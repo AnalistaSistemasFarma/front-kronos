@@ -54,7 +54,7 @@ describe('ocultarSecretos', () => {
     expect(ocultarSecretos('Authorization: Bearer abc.def')).not.toContain('abc.def');
     expect(ocultarSecretos('sk-ant-oat01-AAAAAAAAAAAAAAAA')).toBe('<oculto>');
     expect(ocultarSecretos('ghp_abcdefghijklmnopqrstuvwxyz')).toBe('<oculto>');
-    expect(ocultarSecretos('123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw')).toBe('<oculto>');
+    expect(ocultarSecretos('123456789:AA' + 'FAKE_TEST_TOKEN_'.repeat(2))).toBe('<oculto>');
     expect(ocultarSecretos('https://u:clave@host/x?token=123&a=1')).toBe(
       'https://host/x?token=<oculto>&a=1'
     );
