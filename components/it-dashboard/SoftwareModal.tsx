@@ -27,6 +27,7 @@ import {
   IconCheck,
   IconDeviceFloppy,
   IconEdit,
+  IconGitPullRequest,
   IconLicense,
   IconMail,
   IconPlus,
@@ -46,6 +47,7 @@ import {
   type SoftwareItem,
 } from '../../lib/it-dashboard/software';
 import { formatDate, formatMoney, formatNumber, text } from './assetFormat';
+import ChangeControlPanel from './ChangeControlPanel';
 
 type FieldErrors = Partial<Record<keyof SoftwareInput, string>>;
 type FormState = Omit<SoftwareInput, 'companyId' | 'kind' | 'licenses' | 'cost'> & {
@@ -402,6 +404,7 @@ export default function SoftwareModal({
   const [items, setItems] = useState<SoftwareItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<'list' | 'new' | SoftwareItem>('list');
+  const [changesFor, setChangesFor] = useState<SoftwareItem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -410,6 +413,7 @@ export default function SoftwareModal({
     setItems(null);
     setError(null);
     setMode('list');
+    setChangesFor(null);
     setNotice(null);
     const q = companyId == null ? '' : `?company=${companyId}`;
     fetch(`/api/it-dashboard/software${q}`, { cache: 'no-store' })
@@ -446,14 +450,19 @@ export default function SoftwareModal({
     onChanged();
   };
 
-  const title =
-    mode === 'new' ? 'Registrar software' : typeof mode === 'object' ? `Editar · ${mode.description}` : 'Software';
+  const title = changesFor
+    ? `Control de cambios · ${changesFor.description}`
+    : mode === 'new'
+      ? 'Registrar software'
+      : typeof mode === 'object'
+        ? `Editar · ${mode.description}`
+        : 'Software';
 
   return (
     <Modal
       opened={opened}
       onClose={onClose}
-      size={mode === 'list' ? '80rem' : 'xl'}
+      size={mode === 'list' || changesFor ? '80rem' : 'xl'}
       radius='md'
       centered
       title={
@@ -470,7 +479,16 @@ export default function SoftwareModal({
         </Group>
       }
     >
-      {mode !== 'list' ? (
+      {changesFor ? (
+        <Stack gap='sm'>
+          <Group>
+            <Button size='xs' variant='subtle' leftSection={<IconArrowLeft size={14} />} onClick={() => setChangesFor(null)}>
+              Volver al listado
+            </Button>
+          </Group>
+          <ChangeControlPanel targetType='software' targetId={changesFor.id} companyId={changesFor.companyId} />
+        </Stack>
+      ) : mode !== 'list' ? (
         <SoftwareForm
           key={typeof mode === 'object' ? mode.id : 'new'}
           initial={typeof mode === 'object' ? mode : null}
@@ -501,7 +519,7 @@ export default function SoftwareModal({
           ) : null}
           <Group justify='space-between'>
             <Text size='sm' c='dimmed'>
-              {formatNumber(items.length)} registros
+              {`${formatNumber(items.length)} registros`}
             </Text>
             <Button leftSection={<IconPlus size={16} />} onClick={() => setMode('new')}>
               Registrar software
@@ -572,11 +590,23 @@ export default function SoftwareModal({
                         )}
                       </Table.Td>
                       <Table.Td>
-                        <Tooltip label='Editar' withArrow>
-                          <ActionIcon variant='subtle' aria-label={`Editar ${i.description}`} onClick={() => setMode(i)}>
-                            <IconEdit size={16} />
-                          </ActionIcon>
-                        </Tooltip>
+                        <Group gap={2} wrap='nowrap'>
+                          <Tooltip label='Control de cambios' withArrow>
+                            <ActionIcon
+                              variant='subtle'
+                              color='grape'
+                              aria-label={`Control de cambios de ${i.description}`}
+                              onClick={() => setChangesFor(i)}
+                            >
+                              <IconGitPullRequest size={16} />
+                            </ActionIcon>
+                          </Tooltip>
+                          <Tooltip label='Editar' withArrow>
+                            <ActionIcon variant='subtle' aria-label={`Editar ${i.description}`} onClick={() => setMode(i)}>
+                              <IconEdit size={16} />
+                            </ActionIcon>
+                          </Tooltip>
+                        </Group>
                       </Table.Td>
                     </Table.Tr>
                   ))}

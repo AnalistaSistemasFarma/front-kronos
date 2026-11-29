@@ -168,7 +168,7 @@ export default function MaintenancePanel({ assetId }: { assetId: number }) {
           </Text>
           {logs ? (
             <Text size='xs' c='dimmed'>
-              {logs.length} registro(s)
+              {`${logs.length} registro(s)`}
             </Text>
           ) : null}
         </Group>

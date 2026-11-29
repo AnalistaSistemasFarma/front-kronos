@@ -1,6 +1,6 @@
 /*
   Dashboard TI - table asset_dvr_camera (cameras registered inside a DVR
-  asset: nombre, ubicación, marca, estado). 2026-11-27.
+  asset: name, location, brand, status). 2026-11-27.
 
   - Checks the database before any change (@expected_db).
   - Idempotent: creates the table only if it does not exist.

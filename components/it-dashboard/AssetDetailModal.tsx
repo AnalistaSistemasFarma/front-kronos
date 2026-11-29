@@ -11,6 +11,8 @@ import DvrCamerasPanel from './DvrCamerasPanel';
 import { isDvrType } from '../../lib/it-dashboard/cameras';
 import { isComputerType } from '../../lib/it-dashboard/maintenance';
 import MaintenancePanel from './MaintenancePanel';
+import ChangeControlPanel from './ChangeControlPanel';
+import { isChangeControlAssetType } from '../../lib/it-dashboard/changeControl';
 import { formatDate, formatMoney, isHttpUrl, statusColor, text } from './assetFormat';
 import { iconForAssetType } from './assetTypeIcons';
 
@@ -69,12 +71,13 @@ export default function AssetDetailModal({
   const isServer = isServerType(asset?.type);
   const isDvr = isDvrType(asset?.type);
   const isComputer = isComputerType(asset?.type);
+  const hasChangeControl = isChangeControlAssetType(asset?.type);
 
   return (
     <Modal
       opened={asset != null}
       onClose={onClose}
-      size={isServer ? '80rem' : isDvr || isComputer ? '60rem' : 'xl'}
+      size={isServer ? '80rem' : isDvr || isComputer || hasChangeControl ? '60rem' : 'xl'}
       radius='md'
       zIndex={400}
       centered
@@ -158,6 +161,11 @@ export default function AssetDetailModal({
 
           {/* Maintenance and its log for computers (requested 2026-11-27). */}
           {isComputer ? <MaintenancePanel assetId={asset.id} /> : null}
+
+          {/* Change control history for servers and Fortinet (requested 2026-11-29). */}
+          {hasChangeControl ? (
+            <ChangeControlPanel targetType='asset' targetId={asset.id} companyId={asset.companyId ?? null} />
+          ) : null}
         </Stack>
         </Grid.Col>
         {isServer ? (

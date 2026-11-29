@@ -42,7 +42,7 @@ export interface ProviderRecordsConfig<T extends ProviderRecord, F extends objec
   addLabel: string;
   icon: ReactNode;
   buttonLabel: (item: T, index: number) => string;
-  /** Short text for the company list (Todas las empresas). */
+  /** Short text for the company list (all companies view). */
   summary: (item: T) => string;
   emptyForm: () => F;
   toForm: (item: T) => F;

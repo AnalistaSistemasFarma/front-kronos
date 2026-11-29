@@ -199,7 +199,7 @@ function AssetTypeTile({
 }
 
 /* ------------------------------------------------------------------ */
-/* Section buttons: Activos, Software, Proveedores                     */
+/* Section buttons: assets, software, providers                     */
 /* ------------------------------------------------------------------ */
 
 function SectionButton({

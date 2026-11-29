@@ -47,7 +47,7 @@ const EMPTY: Form = { name: '', location: '', brand: '', status: 'funcional' };
 
 /**
  * «Cámaras» section of the detail window of a DVR: list with status, and a
- * button to register / edit / remove cameras (nombre, ubicación, marca, estado).
+ * button to register / edit / remove cameras (name, location, brand, status).
  */
 export default function DvrCamerasPanel({ dvrId }: { dvrId: number }) {
   const [cameras, setCameras] = useState<Camera[] | null>(null);
