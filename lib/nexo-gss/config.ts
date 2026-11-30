@@ -1,11 +1,11 @@
 /**
- * NEXO GSS — documento firmado con la configuración vigente de reportes (2026-11-30), SOLO servidor.
+ * NEXO GSS — signed document with the current report configuration (2026-11-30), SERVER only.
  *
- * GET /api/integrations/nexo-gss/config lo devuelve como JWS compacto EdDSA firmado con
- * SAP_API_SYNERLINK_PRIVATE_KEY (mismo emisor y audiencia que los demás tokens de SynerLink:
+ * GET /api/integrations/nexo-gss/config returns it as a compact EdDSA JWS signed with
+ * SAP_API_SYNERLINK_PRIVATE_KEY (same issuer and audience as the other SynerLink tokens:
  * resolveSapApiConfig). Payload: iss, aud, sub «synerlink-config», jti, iat, exp = iat + 300,
- * scope «config:reports», views y users (solo activos; ver buildReportConfigBody). Falla cerrado:
- * sin llave, error de base o documento fuera de límites → no se firma nada.
+ * scope «config:reports», views and users (active only; see buildReportConfigBody). Fails closed:
+ * no key, database error or document over the limits → nothing is signed.
  */
 import 'server-only';
 import { randomUUID } from 'node:crypto';

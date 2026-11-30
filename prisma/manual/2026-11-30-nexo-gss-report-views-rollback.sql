@@ -1,17 +1,17 @@
 /*
-  REVERSA — Nexo GSS: vistas y usuarios de reportes. 2026-11-30.
-  Sirve para KRONOSDB_PRUEBAS o KRONOSDB. Borra las tablas nexo_report_* (con sus vistas y
-  usuarios), el permiso nexo_gss_config_read (y lo que los clientes tuvieran marcado de él) y el
-  sistema externo «Nexo GSS» si ningún cliente lo usa. El historial en api_client_audit se queda.
-  OJO: al quitarlo, Nexo GSS sigue con su último documento bueno en disco hasta que se borre allá.
-  ANTES: respaldo COPY_ONLY.
+  ROLLBACK — Nexo GSS: report views and report users. 2026-11-30.
+  For KRONOSDB_PRUEBAS or KRONOSDB. Drops the nexo_report_* tables (with their views and
+  users), the nexo_gss_config_read permission (and any client grants of it) and the external
+  system «Nexo GSS» if no client uses it. The history in api_client_audit stays.
+  NOTE: after this, Nexo GSS keeps its last good document on disk until it is deleted there.
+  BEFORE: COPY_ONLY backup.
 */
 
 SET XACT_ABORT ON;
 SET NOCOUNT ON;
 
 IF DB_NAME() NOT IN (N'KRONOSDB_PRUEBAS', N'kronos_ci', N'KRONOSDB')
-  THROW 53014, N'Base no esperada.', 1;
+  THROW 53014, N'Unexpected database.', 1;
 
 BEGIN TRANSACTION;
 
@@ -34,6 +34,6 @@ IF OBJECT_ID(N'dbo.api_external_system', N'U') IS NOT NULL
 
 COMMIT TRANSACTION;
 
-SELECT DB_NAME() AS base,
-       OBJECT_ID(N'dbo.nexo_report_view', N'U') AS tabla_vistas,
-       (SELECT COUNT(*) FROM [dbo].[api_permission] WHERE [code] = N'nexo_gss_config_read') AS permiso_config;
+SELECT DB_NAME() AS database_name,
+       OBJECT_ID(N'dbo.nexo_report_view', N'U') AS report_view_table,
+       (SELECT COUNT(*) FROM [dbo].[api_permission] WHERE [code] = N'nexo_gss_config_read') AS config_permission;

@@ -1,9 +1,9 @@
 /**
- * NEXO GSS — leer las columnas de una vista para elegir campos en el panel (2026-11-30), SOLO servidor.
+ * NEXO GSS — read the columns of a view to pick fields in the panel (2026-11-30), SERVER only.
  *
- * GET {SAP_API_URL}/admin/vistas/{Vista}/campos con un JWT EdDSA nuevo por llamada (uso único,
- * 60 s, scope «views:inspect», claim company). Igual que portal-terceros.ts: sin caché, sin seguir
- * redirecciones, 10 s máximo y estados genéricos (el detalle técnico solo va al registro).
+ * GET {SAP_API_URL}/admin/vistas/{Vista}/campos with a new EdDSA JWT per call (single use,
+ * 60 s, scope «views:inspect», company claim). Same as portal-terceros.ts: no cache, no
+ * redirects, 10 s at most and generic statuses (technical detail only goes to the log).
  */
 import 'server-only';
 import { privateKey } from '../api-permissions/jws';
@@ -16,13 +16,13 @@ export const VIEWS_INSPECT_SCOPE = 'views:inspect';
 
 export type InspectResult =
   | { status: 'ok'; columns: ReportViewColumn[] }
-  /** La vista no existe en esa empresa (o, por Service Layer, no tiene filas). */
+  /** The view does not exist in that company (or, through the Service Layer, it has no rows). */
   | { status: 'not_found' }
   | { status: 'invalid' }
   | { status: 'not_configured' }
-  /** Nexo GSS rechazó el token (401). */
+  /** Nexo GSS rejected the token (401). */
   | { status: 'unauthorized' }
-  /** SAP no respondió (502/504) o Nexo GSS no está disponible. */
+  /** SAP did not answer (502/504) or Nexo GSS is not available. */
   | { status: 'error' };
 
 export async function inspectViewColumns(view: string, company: string): Promise<InspectResult> {
@@ -46,7 +46,7 @@ export async function inspectViewColumns(view: string, company: string): Promise
     if (res.status === 404) return { status: 'not_found' };
     if (res.status === 400) return { status: 'invalid' };
     if (!res.ok) {
-      // 401 = Nexo GSS no reconoce la llave de SynerLink (SYNERLINK_JWT_PUBLIC_KEY) o no acepta el scope.
+      // 401 = Nexo GSS does not recognize the SynerLink key (SYNERLINK_JWT_PUBLIC_KEY) or rejects the scope.
       console.error(`[nexo-gss] Columnas de vista: Nexo GSS respondió ${res.status} (${company})`);
       return res.status === 401 ? { status: 'unauthorized' } : { status: 'error' };
     }

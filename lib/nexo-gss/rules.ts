@@ -1,23 +1,23 @@
 /**
- * NEXO GSS — reglas PURAS de vistas y usuarios de reportes (2026-11-30), sin base, red ni
- * `node:crypto` (las usa también la pantalla). Contrato «vistas de reportes administradas desde
- * SynerLink (v1)»: SynerLink es la fuente de verdad y Nexo GSS (antes «API SAP») descarga la
- * configuración firmada (GET /api/integrations/nexo-gss/config). Nexo GSS vuelve a validar todo y
- * rechaza el documento entero si algo no cumple, así que aquí se valida igual de estricto.
+ * NEXO GSS — PURE rules for report views and report users (2026-11-30), with no database, network
+ * or `node:crypto` (the screen uses them too). Contract «report views managed from SynerLink (v1)»:
+ * SynerLink is the source of truth and Nexo GSS (formerly «API SAP») downloads the signed
+ * configuration (GET /api/integrations/nexo-gss/config). Nexo GSS validates everything again and
+ * rejects the whole document if anything fails, so validation here is just as strict.
  */
 import { SAP_API_COMPANIES } from '../api-permissions/subject-rules';
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
-/** Solo vistas que SAP marca para el Service Layer (terminan en B1SLQuery). */
+/** Only views that SAP exposes to the Service Layer (they end in B1SLQuery). */
 export const REPORT_VIEW_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,90}B1SLQuery$/;
-/** Campo de una vista: letras (con tildes), números y guion bajo. */
+/** View field: letters (accents allowed), digits and underscore. */
 export const REPORT_FIELD_PATTERN = /^[\p{L}_][\p{L}\p{N}_]{0,127}$/u;
 export const REPORT_USER_NAME_PATTERN = /^[A-Za-z0-9_.-]{3,50}$/;
-/** bcrypt $2a$ / $2b$ con su costo (2 dígitos) y 53 caracteres de sal + hash. */
+/** bcrypt $2a$ / $2b$ with its cost (2 digits) and 53 characters of salt + hash. */
 export const REPORT_HASH_PATTERN = /^\$2[ab]\$(\d{2})\$[./A-Za-z0-9]{53}$/;
 export const REPORT_HASH_MIN_COST = 10;
-/** Costo con el que SynerLink genera los hash. */
+/** Cost that SynerLink uses to create the hashes. */
 export const REPORT_HASH_COST = 12;
 
 export const REPORT_LIMITS = {
@@ -25,11 +25,11 @@ export const REPORT_LIMITS = {
   maxOrderFields: 5,
   maxViews: 200,
   maxUsers: 200,
-  /** Tamaño máximo del documento firmado (bytes). */
+  /** Maximum size of the signed document (bytes). */
   maxDocumentBytes: 1024 * 1024,
 } as const;
 
-/** Contraseña de los usuarios de reportes: 24 caracteres de este alfabeto (64 símbolos). */
+/** Report user password: 24 characters from this alphabet (64 symbols). */
 export const REPORT_PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789-_.!@%*';
 export const REPORT_PASSWORD_LENGTH = 24;
 
@@ -47,16 +47,16 @@ export function isReportUserName(value: unknown): value is string {
   return typeof value === 'string' && REPORT_USER_NAME_PATTERN.test(value);
 }
 
-/** Hash bcrypt aceptado por Nexo GSS ($2a$/$2b$, costo >= 10). */
+/** bcrypt hash that Nexo GSS accepts ($2a$/$2b$, cost >= 10). */
 export function isReportPasswordHash(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   const match = REPORT_HASH_PATTERN.exec(value);
   return Boolean(match) && Number(match![1]) >= REPORT_HASH_MIN_COST;
 }
 
-/* ─────────────────────────────── Campos y orden ─────────────────────────────── */
+/* ─────────────────────────────── Fields and order ─────────────────────────────── */
 
-/** 1 a 200 campos, sin repetir, cada uno con el patrón del contrato. */
+/** 1 to 200 fields, no duplicates, each one matching the contract pattern. */
 export function parseReportFields(value: unknown): Result<string[]> {
   if (!Array.isArray(value) || value.length === 0) return { ok: false, error: 'Elige al menos un campo' };
   if (value.length > REPORT_LIMITS.maxFields) {
@@ -78,7 +78,7 @@ export interface ReportOrderItem {
   desc: boolean;
 }
 
-/** «Tipo,NDocumento,Linea» o «Fecha desc» → partes. null si no cumple el formato. */
+/** «Tipo,NDocumento,Linea» or «Fecha desc» → parts. null when the format does not match. */
 export function splitReportOrder(order: string): ReportOrderItem[] | null {
   const parts = order.split(',');
   if (parts.length === 0 || parts.length > REPORT_LIMITS.maxOrderFields) return null;
@@ -92,14 +92,14 @@ export function splitReportOrder(order: string): ReportOrderItem[] | null {
   return items;
 }
 
-/** Partes → texto canónico del contrato (coma sin espacios, « desc» opcional). */
+/** Parts → canonical contract text (comma without spaces, optional « desc»). */
 export function formatReportOrder(items: readonly ReportOrderItem[]): string {
   return items.map((i) => (i.desc ? `${i.field} desc` : i.field)).join(',');
 }
 
 /**
- * Orden: 1 a 5 campos DE LA LISTA, sin repetir, cada uno con « desc» opcional. Acepta el texto
- * (se normaliza: espacios alrededor de las comas y DESC en mayúsculas) o la lista de partes.
+ * Order: 1 to 5 fields FROM THE LIST, no duplicates, each one with an optional « desc». Accepts the
+ * text (normalized: spaces around commas and uppercase DESC) or the list of parts.
  */
 export function parseReportOrder(value: unknown, fields: readonly string[]): Result<string> {
   let items: ReportOrderItem[] | null = null;
@@ -131,7 +131,7 @@ export function parseReportOrder(value: unknown, fields: readonly string[]): Res
   return { ok: true, value: formatReportOrder(items) };
 }
 
-/* ─────────────────────────────── Cuerpos de la administración ─────────────────────────────── */
+/* ─────────────────────────────── Admin request bodies ─────────────────────────────── */
 
 export interface ReportViewInput {
   name: string;
@@ -145,7 +145,7 @@ function asRecord(body: unknown): Record<string, unknown> | null {
   return body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
 }
 
-/** Crear o editar una vista (cuerpo completo). */
+/** Create or edit a view (full body). */
 export function parseReportViewBody(body: unknown): Result<ReportViewInput> {
   const raw = asRecord(body);
   if (!raw) return { ok: false, error: 'Datos no válidos' };
@@ -163,7 +163,7 @@ export function parseReportViewBody(body: unknown): Result<ReportViewInput> {
   return { ok: true, value: { name, company: raw.company, fields: fields.value, order: order.value, active } };
 }
 
-/** Ids de la base (enteros positivos, sin repetir, máximo 200). */
+/** Database ids (positive integers, no duplicates, 200 at most). */
 export function parseIdList(value: unknown, max: number = REPORT_LIMITS.maxViews): number[] | null {
   if (!Array.isArray(value) || value.length > max) return null;
   const ids: number[] = [];
@@ -215,7 +215,7 @@ export function parseReportUserPatch(body: unknown): Result<ReportUserPatch> {
   return { ok: true, value: patch };
 }
 
-/** Contraseña con los bytes aleatorios dados (uno por carácter; 64 símbolos = sin sesgo). */
+/** Password from the given random bytes (one per character; 64 symbols = no bias). */
 export function passwordFromRandomBytes(bytes: Uint8Array): string {
   if (bytes.length < REPORT_PASSWORD_LENGTH) throw new Error('Faltan bytes aleatorios');
   let out = '';
@@ -223,13 +223,13 @@ export function passwordFromRandomBytes(bytes: Uint8Array): string {
   return out;
 }
 
-/* ─────────────────────────────── Documento de configuración ─────────────────────────────── */
+/* ─────────────────────────────── Configuration document ─────────────────────────────── */
 
 export interface ReportViewRow {
   name: string;
   company: string;
   orderBy: string;
-  /** JSON con la lista de campos (columna fields). */
+  /** JSON with the list of fields (fields column). */
   fieldsJson: string;
   active: boolean;
 }
@@ -239,7 +239,7 @@ export interface ReportUserRow {
   company: string;
   passwordHash: string;
   active: boolean;
-  /** Nombres de las vistas vinculadas (activas o no; aquí se filtran). */
+  /** Names of the linked views (active or not; they are filtered here). */
   viewNames: string[];
 }
 
@@ -271,10 +271,10 @@ function parseFieldsJson(json: string): string[] | null {
 }
 
 /**
- * Vistas y usuarios del documento: solo filas ACTIVAS y válidas. Un usuario recibe solo vistas
- * activas de SU empresa; sin vistas no se envía. Una fila que no cumple las reglas (p. ej.
- * editada a mano en la base) se omite y se anota en `skipped` (falla cerrado: nadie gana acceso).
- * Más de 200 vistas o usuarios = error (no se manda un documento que Nexo GSS rechazaría).
+ * Views and users of the document: only ACTIVE, valid rows. A user only gets active views of
+ * THEIR company; a user with no views is not sent. A row that breaks the rules (for example,
+ * edited by hand in the database) is left out and listed in `skipped` (fails closed: nobody gains access).
+ * More than 200 views or users = error (a document that Nexo GSS would reject is not sent).
  */
 export function buildReportConfigBody(viewRows: readonly ReportViewRow[], userRows: readonly ReportUserRow[]): ReportConfigBody {
   const skipped: string[] = [];
@@ -321,19 +321,19 @@ export function buildReportConfigBody(viewRows: readonly ReportViewRow[], userRo
   return { ok: true, views, users, skipped };
 }
 
-/* ─────────────────────────────── Columnas de una vista (Nexo GSS) ─────────────────────────────── */
+/* ─────────────────────────────── View columns (Nexo GSS) ─────────────────────────────── */
 
 export interface ReportViewColumn {
   name: string;
-  /** Tipo de SAP; "" cuando Nexo GSS lee por Service Layer. */
+  /** SAP type; "" when Nexo GSS reads through the Service Layer. */
   type: string;
-  /** false = el nombre no cumple el patrón del contrato: no se puede publicar. */
+  /** false = the name does not match the contract pattern: it cannot be published. */
   allowed: boolean;
 }
 
 const MAX_COLUMNS = 1000;
 
-/** `{"value":[{"name":"Llave","type":"nvarchar"},…]}` → columnas en el orden de la vista. null si la forma no cuadra. */
+/** `{"value":[{"name":"Llave","type":"nvarchar"},…]}` → columns in view order. null when the shape does not match. */
 export function parseViewColumnsResponse(body: unknown): ReportViewColumn[] | null {
   const raw = asRecord(body);
   if (!raw || !Array.isArray(raw.value) || raw.value.length > MAX_COLUMNS) return null;

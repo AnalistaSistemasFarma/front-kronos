@@ -1,15 +1,15 @@
 /*
-  REVERSA — API SAP: subpágina «Qué es y estado». 2026-11-27.
-  Sirve para KRONOSDB_PRUEBAS o KRONOSDB. Quita las asignaciones del subproceso
-  /process/api-sap/acerca y el subproceso. NO toca «Gestión de la API SAP» ni el proceso «API SAP».
-  ANTES: respaldo COPY_ONLY.
+  ROLLBACK — API SAP: «Qué es y estado» sub-page. 2026-11-27.
+  For KRONOSDB_PRUEBAS or KRONOSDB. Removes the assignments of the subprocess
+  /process/api-sap/acerca and the subprocess. It does NOT touch «Gestión de la API SAP» or the «API SAP» process.
+  BEFORE: COPY_ONLY backup.
 */
 
 SET XACT_ABORT ON;
 SET NOCOUNT ON;
 
 IF DB_NAME() NOT IN (N'KRONOSDB_PRUEBAS', N'kronos_ci', N'KRONOSDB')
-  THROW 51497, N'Base no esperada.', 1;
+  THROW 51497, N'Unexpected database.', 1;
 
 DECLARE @SubUrl NVARCHAR(255) = N'/process/api-sap/acerca';
 
@@ -26,4 +26,4 @@ BEGIN CATCH
   THROW;
 END CATCH;
 
-SELECT DB_NAME() AS base, (SELECT COUNT(*) FROM [dbo].[subprocess] WHERE subprocess_url = @SubUrl) AS subproceso_existe;
+SELECT DB_NAME() AS database_name, (SELECT COUNT(*) FROM [dbo].[subprocess] WHERE subprocess_url = @SubUrl) AS subprocess_exists;

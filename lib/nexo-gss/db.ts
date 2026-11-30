@@ -1,10 +1,10 @@
 /**
- * NEXO GSS — vistas y usuarios de reportes: acceso a datos (mssql, consultas parametrizadas).
+ * NEXO GSS — report views and report users: data access (mssql, parameterized queries).
  *
- * Tablas: prisma/manual/2026-11-30-nexo-gss-vistas-reportes-*.sql (nexo_report_view,
- * nexo_report_user, nexo_report_user_view). Solo se desactiva (no se borra). Cada cambio deja
- * huella en api_client_audit (id_api_client NULL) dentro de la MISMA transacción. El hash de la
- * contraseña nunca va a la auditoría ni a la pantalla.
+ * Tables: prisma/manual/2026-11-30-nexo-gss-report-views-*.sql (nexo_report_view,
+ * nexo_report_user, nexo_report_user_view). Rows are only deactivated (never deleted). Every change
+ * is logged in api_client_audit (id_api_client NULL) inside the SAME transaction. The password
+ * hash never goes to the audit log or to the screen.
  */
 import 'server-only';
 import { sql, withMssqlPool } from '../mssqlPool';
@@ -17,7 +17,7 @@ export interface ReportViewItem {
   fields: string[];
   order: string;
   active: boolean;
-  /** Usuarios activos que la tienen. */
+  /** Active users that have it. */
   userCount: number;
   createdBy: string;
   createdAt: string;
@@ -37,13 +37,13 @@ export interface ReportUserItem {
   updatedAt: string | null;
 }
 
-/** Falta el script 2026-11-30-nexo-gss-vistas-reportes (tablas nexo_report_*). */
+/** The 2026-11-30-nexo-gss-report-views script is missing (nexo_report_* tables). */
 export function isMissingReportTablesError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? '');
   return /nexo_report_/i.test(message) && /invalid object name|no es válido|nombre de objeto/i.test(message);
 }
 
-/** Conflicto que se muestra tal cual (409). */
+/** Conflict shown as is (409). */
 export class ReportConflictError extends Error {}
 
 const iso = (value: Date | string | null): string | null => (value ? new Date(value).toISOString() : null);
@@ -69,7 +69,7 @@ async function inTransaction<T>(fn: (tx: sql.Transaction) => Promise<T>): Promis
       try {
         await tx.rollback();
       } catch {
-        /* el error original es el que importa */
+        /* the original error is the one that matters */
       }
       throw error;
     }
@@ -84,7 +84,7 @@ async function writeAudit(tx: sql.Transaction, action: string, detail: unknown, 
     .query('INSERT INTO dbo.api_client_audit (id_api_client, [action], detail, changed_by) VALUES (NULL, @action, @detail, @actor)');
 }
 
-/* ─────────────────────────────── Listados ─────────────────────────────── */
+/* ─────────────────────────────── Lists ─────────────────────────────── */
 
 interface ViewDbRow {
   id_nexo_report_view: number;
@@ -168,7 +168,7 @@ export async function listReportUsers(): Promise<ReportUserItem[]> {
   });
 }
 
-/* ─────────────────────────────── Vistas ─────────────────────────────── */
+/* ─────────────────────────────── Views ─────────────────────────────── */
 
 export async function createReportView(input: ReportViewInput, actor: string): Promise<number> {
   return inTransaction(async (tx) => {
@@ -191,8 +191,8 @@ export async function createReportView(input: ReportViewInput, actor: string): P
 }
 
 /**
- * Edita una vista. Si cambia de empresa, se le quita a los usuarios de la empresa anterior
- * (un usuario solo ve vistas de su empresa). false = no existe.
+ * Edits a view. If its company changes, it is removed from the users of the old company
+ * (a user only sees views of their own company). false = it does not exist.
  */
 export async function updateReportView(id: number, input: ReportViewInput, actor: string): Promise<boolean> {
   return inTransaction(async (tx) => {
@@ -226,9 +226,9 @@ export async function updateReportView(id: number, input: ReportViewInput, actor
   });
 }
 
-/* ─────────────────────────────── Usuarios ─────────────────────────────── */
+/* ─────────────────────────────── Users ─────────────────────────────── */
 
-/** ¿Todas las vistas existen y son de la empresa? (con bloqueo, dentro de la transacción). */
+/** Do all the views exist and belong to the company? (locked, inside the transaction). */
 async function viewsBelongToCompany(tx: sql.Transaction, viewIds: readonly number[], company: string): Promise<boolean> {
   if (viewIds.length === 0) return true;
   const request = new sql.Request(tx).input('company', sql.NVarChar(20), company);
@@ -256,7 +256,7 @@ async function replaceUserViews(tx: sql.Transaction, userId: number, viewIds: re
 
 const VIEWS_OTHER_COMPANY_MESSAGE = 'Solo se pueden dar vistas de la misma empresa del usuario';
 
-/** Crea el usuario con el hash ya calculado. Lanza ReportConflictError si el nombre existe o las vistas no cuadran. */
+/** Creates the user with an already computed hash. Throws ReportConflictError if the name exists or the views do not match. */
 export async function createReportUser(input: ReportUserCreateInput, passwordHash: string, actor: string): Promise<number> {
   return inTransaction(async (tx) => {
     const taken = await new sql.Request(tx)
@@ -283,7 +283,7 @@ export async function createReportUser(input: ReportUserCreateInput, passwordHas
   });
 }
 
-/** Activa/desactiva o cambia las vistas. false = no existe. */
+/** Activates/deactivates the user or changes its views. false = it does not exist. */
 export async function updateReportUser(id: number, patch: ReportUserPatch, actor: string): Promise<boolean> {
   return inTransaction(async (tx) => {
     const current = await new sql.Request(tx)
@@ -307,7 +307,7 @@ export async function updateReportUser(id: number, patch: ReportUserPatch, actor
   });
 }
 
-/** Cambia el hash de la contraseña. false = no existe. */
+/** Changes the password hash. false = it does not exist. */
 export async function resetReportUserPassword(id: number, passwordHash: string, actor: string): Promise<boolean> {
   return inTransaction(async (tx) => {
     const r = await new sql.Request(tx)
@@ -323,9 +323,9 @@ export async function resetReportUserPassword(id: number, passwordHash: string, 
   });
 }
 
-/* ─────────────────────────────── Documento para Nexo GSS ─────────────────────────────── */
+/* ─────────────────────────────── Document for Nexo GSS ─────────────────────────────── */
 
-/** Filas para buildReportConfigBody (solo activas; las reglas vuelven a filtrar). */
+/** Rows for buildReportConfigBody (active only; the rules filter again). */
 export async function loadReportConfigRows(): Promise<{ views: ReportViewRow[]; users: ReportUserRow[] }> {
   return withMssqlPool(async (pool) => {
     const views = await pool

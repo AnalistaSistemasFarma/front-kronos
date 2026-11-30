@@ -1,6 +1,6 @@
 /**
- * NEXO GSS — respuestas de error de las rutas de administración de vistas y usuarios de reportes
- * (2026-11-30). Sin detalles técnicos al cliente; el resto lo resuelve adminErrorResponse.
+ * NEXO GSS — error responses of the admin routes for report views and report users
+ * (2026-11-30). No technical details go to the client; adminErrorResponse handles the rest.
  */
 import 'server-only';
 import { NextResponse } from 'next/server';
@@ -18,7 +18,7 @@ export function reportErrorResponse(error: unknown, context: string, duplicateMe
   if (isMissingReportTablesError(error)) {
     console.error(`[nexo-gss] Error (${context}): faltan las tablas nexo_report_*`);
     return NextResponse.json(
-      { error: 'Falta aplicar en esta base el script de vistas y reportes (2026-11-30-nexo-gss-vistas-reportes).' },
+      { error: 'Falta aplicar en esta base el script de vistas y reportes (2026-11-30-nexo-gss-report-views).' },
       { status: 503, headers: NO_STORE }
     );
   }

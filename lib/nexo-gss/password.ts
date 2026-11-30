@@ -1,7 +1,7 @@
 /**
- * NEXO GSS — contraseña de un usuario de reportes (2026-11-30), SOLO servidor.
- * Se genera con `node:crypto`, se muestra UNA vez y solo se guarda su hash bcrypt (costo 12,
- * prefijo $2b$ con bcryptjs 3). Nunca se guarda ni se registra en texto.
+ * NEXO GSS — report user password (2026-11-30), SERVER only.
+ * It is generated with `node:crypto`, shown ONCE, and only its bcrypt hash is stored (cost 12,
+ * prefix $2b$ with bcryptjs 3). It is never stored or logged in plain text.
  */
 import 'server-only';
 import { randomBytes } from 'node:crypto';
@@ -12,7 +12,7 @@ export function generateReportPassword(): string {
   return passwordFromRandomBytes(randomBytes(REPORT_PASSWORD_LENGTH));
 }
 
-/** Contraseña nueva y su hash. Lanza si el hash no tiene la forma que exige Nexo GSS. */
+/** New password and its hash. Throws if the hash does not have the shape Nexo GSS requires. */
 export async function newReportPassword(): Promise<{ password: string; hash: string }> {
   const password = generateReportPassword();
   const passwordHash = await hash(password, REPORT_HASH_COST);

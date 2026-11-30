@@ -1,16 +1,16 @@
 /**
- * Estado de la API SAP (2026-11-27) — lado servidor. Por cada servidor:
- *   1. GET /health (sin token): ¿responde?, ¿cuánto tarda?, ¿lee de Service Layer o del espejo?
- *   2. GET /b1s/v1/PurchaseOrders?$top=1 SIN token: debe dar 401. No trae datos de SAP.
- * Solo lectura: nunca firma tokens ni consulta datos. Una foto compartida cada 15 s, así que más
- * personas mirando no significa más consultas a la API.
+ * API SAP status (2026-11-27) — server side. For each server:
+ *   1. GET /health (no token): does it answer? how long does it take? does it read from the Service Layer or the mirror?
+ *   2. GET /b1s/v1/PurchaseOrders?$top=1 WITHOUT a token: it must return 401. It brings no SAP data.
+ * Read only: it never signs tokens or queries data. One shared snapshot every 15 s, so more
+ * people watching does not mean more requests to the API.
  */
 import 'server-only';
 import { hostOf, parseServers, sourceOf, verdictOf, type ApiSapServer, type ServerProbe, type Verdict } from './servers';
 
 const TIMEOUT_MS = 5_000;
 const CACHE_MS = 15_000;
-/** Puntos de latencia por servidor (cada 15 s como mínimo → unos 30 min). */
+/** Latency points per server (every 15 s at least → about 30 min). */
 const HISTORY_POINTS = 120;
 
 export type ApiSapStatusSnapshot = {
@@ -93,7 +93,7 @@ export function getApiSapStatus(): Promise<ApiSapStatusSnapshot> {
   if (!cached || now - cached.at >= CACHE_MS) {
     const promise = build();
     cached = { at: now, promise };
-    // Si falla, la próxima persona vuelve a intentar en lugar de recibir el error guardado.
+    // On failure, the next caller tries again instead of getting the cached error.
     promise.catch(() => {
       if (cached?.promise === promise) cached = null;
     });

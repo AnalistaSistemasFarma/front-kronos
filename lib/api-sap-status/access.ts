@@ -1,7 +1,7 @@
 /**
- * Acceso a la subpágina «API SAP · Qué es y estado» (2026-11-27). Entra quien tenga asignado el
- * subproceso propio (/process/api-sap/acerca) o el de «Gestión de la API SAP» (/process/api-sap),
- * en cualquier empresa. Se asigna desde Administración → Usuarios como cualquier subproceso.
+ * Access to the «API SAP · Qué es y estado» sub-page (2026-11-27). Users get in when they have
+ * its own subprocess (/process/api-sap/acerca) or «Gestión de la API SAP» (/process/api-sap),
+ * in any company. It is assigned in Administración → Usuarios like any other subprocess.
  */
 import 'server-only';
 import { Prisma } from '../../app/generated/prisma';

@@ -1,21 +1,21 @@
 /**
- * Estado de la API SAP (2026-11-27) — funciones PURAS: sin red, sin base y sin `server-only`.
- * Las usan la ruta /api/api-sap-status (servidor) y sus pruebas.
+ * API SAP status (2026-11-27) — PURE functions: no network, no database and no `server-only`.
+ * Used by the /api/api-sap-status route (server) and its tests.
  *
- * Servidores a vigilar, en `SAP_API_SERVERS` (opcional):
+ * Servers to watch, in `SAP_API_SERVERS` (optional):
  *   SAP_API_SERVERS="Pruebas|https://api-pruebas.ejemplo;Producción|https://api-prod.ejemplo"
- * Sin esa variable se vigila solo `SAP_API_URL` (el servidor que SynerLink usa de verdad).
- * Solo se ve el estado: desde aquí no se cambia nada de la API.
+ * Without that variable only `SAP_API_URL` is watched (the server SynerLink really uses).
+ * Status only: nothing in the API is changed from here.
  */
 
-/** URL de la subpágina «Qué es y estado» (subproceso propio, ver prisma/manual/2026-11-27-api-sap-acerca-*.sql). */
+/** URL of the «Qué es y estado» sub-page (its own subprocess, see prisma/manual/2026-11-27-api-sap-acerca-*.sql). */
 export const API_SAP_INFO_URL = '/process/api-sap/acerca';
 
 export type ApiSapServer = {
   id: string;
   label: string;
   url: string;
-  /** Es el `SAP_API_URL`: el servidor al que SynerLink le pide los datos hoy. */
+  /** It is `SAP_API_URL`: the server SynerLink gets its data from today. */
   inUse: boolean;
 };
 
@@ -26,14 +26,14 @@ export type ServerProbe = {
   label: string;
   host: string;
   inUse: boolean;
-  /** /health respondió 200 con {"ok":true}. */
+  /** /health answered 200 with {"ok":true}. */
   ok: boolean;
   status: number | null;
   latencyMs: number | null;
   source: ApiSapSource | null;
   /**
-   * Una consulta SIN token: 401 = protegida (bien); 403 = la IP de SynerLink no está en
-   * ALLOWED_IPS (también protegida); otro código = la API no exige token (grave). null = no se pudo probar.
+   * A request WITHOUT a token: 401 = protected (good); 403 = the SynerLink IP is not in
+   * ALLOWED_IPS (also protected); any other code = the API does not require a token (serious). null = could not test.
    */
   guardStatus: number | null;
   error: string | null;
@@ -46,7 +46,7 @@ export type Finding = { id: string; title: string; detail: string; tone: Tone };
 
 export type Verdict = { tone: Tone; kicker: string; headline: string; sub: string; findings: Finding[] };
 
-/** Más de esto en /health ya se nota en el portal. */
+/** Above this, /health is slow enough to be noticed in the portal. */
 export const SLOW_MS = 1500;
 
 function normalizeUrl(raw: string): string | null {
@@ -59,11 +59,11 @@ function normalizeUrl(raw: string): string | null {
     return null;
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-  if (parsed.username || parsed.password) return null; // nunca credenciales en la URL
+  if (parsed.username || parsed.password) return null; // never credentials in the URL
   return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
 }
 
-/** Lee `SAP_API_SERVERS` (y `SAP_API_URL`). Ignora entradas mal escritas en lugar de fallar. */
+/** Reads `SAP_API_SERVERS` (and `SAP_API_URL`). Skips badly written entries instead of failing. */
 export function parseServers(rawList: string | undefined, inUseUrl: string | undefined): ApiSapServer[] {
   const current = inUseUrl ? normalizeUrl(inUseUrl) : null;
   const out: ApiSapServer[] = [];
@@ -93,7 +93,7 @@ export function hostOf(url: string): string {
   }
 }
 
-/** /health → fuente de datos. Versiones viejas de la API no la informan (null). */
+/** /health → data source. Old API versions do not report it (null). */
 export function sourceOf(body: unknown): ApiSapSource | null {
   if (!body || typeof body !== 'object') return null;
   const source = (body as { source?: unknown }).source;
@@ -110,7 +110,7 @@ export const SOURCE_LABEL: Record<ApiSapSource, string> = {
   espejo: 'Espejo SQL',
 };
 
-/** Resumen en una frase y hallazgos, del peor al mejor. */
+/** One-sentence summary and findings, from worst to best. */
 export function verdictOf(probes: ServerProbe[]): Verdict {
   if (probes.length === 0) {
     return {
