@@ -101,7 +101,7 @@ export async function GET(req) {
     if (priority) query += ` AND c.priority = @priority`;
     if (status && status !== '0') query += ` AND sc.id_status_case = @status`;
     if (date_from && date_to) {
-      // Por día: creation_date ya trae hora y BETWEEN dejaba por fuera el último día.
+      // By calendar day: creation_date now has time, so plain BETWEEN dropped the last day.
       query += ` AND CAST(c.creation_date AS DATE) BETWEEN @date_from AND @date_to`;
     }
 

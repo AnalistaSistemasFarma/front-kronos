@@ -61,8 +61,8 @@ export async function POST(req) {
         VALUES (
           @description,
           @asunto,
-          -- Fecha y hora del servidor, como end_date al cerrar (antes solo el día, y en UTC:
-          -- después de las 7 p. m. quedaba con la fecha de mañana).
+          -- Server date-time, same as end_date on close (was date-only in UTC before:
+          -- after 7 p.m. local it stored tomorrow's date).
           SYSDATETIME(),
           @technician,
           @requester,

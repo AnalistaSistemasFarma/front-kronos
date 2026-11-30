@@ -12,10 +12,10 @@ export function parseTicketDate(value: string | Date | null | undefined): Date |
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * Fecha y hora de un ticket: «27 nov 2026, 10:41 a. m.». SQL Server guarda la hora local
- * (SYSDATETIME) sin zona y llega como «…Z», así que se lee en UTC para mostrarla tal cual
- * (lo mismo que el «+5 horas» de las notas). Los tickets creados antes de guardar la hora
- * quedaron a las 00:00: de esos se muestra solo el día.
+ * Ticket date-time, e.g. "27 nov 2026, 10:41 a. m.". SQL Server stores local time
+ * (SYSDATETIME) with no zone and it arrives as "...Z", so we read it as UTC to show
+ * the stored clock as-is (same idea as the "+5 hours" note offset). Tickets created
+ * before we stored time of day landed at 00:00:00 — those show date only.
  */
 export function formatTicketDateTime(
   value: string | Date | null | undefined,
@@ -37,7 +37,7 @@ export function formatTicketDateTime(
   }).format(parsed);
 }
 
-/** «Ahora» con la hora local escrita como si fuera UTC, igual a como la devuelve el servidor. */
+/** "Now" with local wall-clock written as if it were UTC, matching server timestamps. */
 export function ticketNowIso(now = new Date()): string {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString();
 }

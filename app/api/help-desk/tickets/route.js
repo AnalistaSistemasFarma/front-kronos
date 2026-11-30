@@ -116,7 +116,7 @@ export async function GET(req) {
     } else if (technician) {
       query += ` AND ${TECHNICIAN_PERSON_FILTER_SQL}`;
     }
-    // Por día: creation_date ya trae hora y BETWEEN dejaba por fuera el último día.
+    // By calendar day: creation_date now has time, so plain BETWEEN dropped the last day.
     if (date_from && date_to) query += ` AND CAST(c.creation_date AS DATE) BETWEEN @date_from AND @date_to`;
 
     query += ` ORDER BY c.id_case DESC`;
