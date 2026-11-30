@@ -844,9 +844,9 @@ export default function ChatThread({
      */
     readOnly?: string | null;
     /**
-     * Multiempresa (2026-11-27): la persona escribe como miembro, pero no tiene
-     * asignado el asistente de este hilo. Se muestra este aviso sobre la caja de
-     * escribir; sus mensajes no despiertan al asistente (el servidor lo garantiza).
+     * The person does not have this thread's agent assigned (2026-11-29): they
+     * use it only in this project conversation. This notice is shown above the
+     * composer.
      */
     agentNote?: string | null;
     /**
@@ -1637,7 +1637,7 @@ export default function ChatThread({
                 ? `Escríbale a ${person?.name ?? 'esta persona'}…`
                 : enProyecto
                   ? project?.agentNote
-                    ? `Escriba a los miembros de ${project?.name ?? 'el proyecto'}… (con @ menciona a una persona)`
+                    ? `Escríbale a ${agent?.displayName ?? 'el asistente'} (solo en esta conversación)… (con @ menciona a una persona)`
                     : project?.mencionables && project.mencionables.length > 0
                     ? `Escríbale a ${agent?.displayName ?? 'el asistente'}… (con @ menciona a otro asistente o a una persona del proyecto)`
                     : `Escríbale a ${agent?.displayName ?? 'el asistente'} en ${project?.name ?? 'el proyecto'}…`
