@@ -1,0 +1,259 @@
+/* Subpágina «API SAP · Qué es y estado» (2026-11-27). Solo variables del panel: claro y oscuro. */
+
+.lead {
+  margin: 6px 0 0;
+  max-width: 68ch;
+  color: var(--pn-muted);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+/* Recorrido: Proveedor → Portal → API → SAP */
+.flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+@media (min-width: 760px) {
+  .flow {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.flowStep {
+  position: relative;
+  background: var(--pn-inset);
+  border: 1px solid var(--pn-hairline);
+  border-radius: var(--pn-radius-sm);
+  padding: 14px;
+  min-width: 0;
+}
+.flowStepApi {
+  border-color: var(--mantine-primary-color-filled);
+  box-shadow: 0 0 0 1px var(--mantine-primary-color-filled) inset;
+}
+.flowIcon {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--pn-fill);
+  color: var(--pn-text);
+  margin-bottom: 8px;
+}
+.flowTitle {
+  font-weight: 650;
+  color: var(--pn-text);
+  font-size: 14px;
+}
+.flowSub {
+  color: var(--pn-muted);
+  font-size: 13px;
+  margin-top: 2px;
+}
+.flowArrow {
+  display: none;
+}
+@media (min-width: 760px) {
+  .flowArrow {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    right: -14px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 18px;
+    height: 18px;
+    color: var(--pn-muted);
+    z-index: 1;
+  }
+}
+
+.promise {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.promiseIcon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--pn-fill);
+  color: var(--pn-ok-ink);
+}
+.promiseTitle {
+  font-weight: 650;
+  color: var(--pn-text);
+}
+.promiseText {
+  margin: 4px 0 0;
+  color: var(--pn-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Código y rutas */
+.code {
+  margin: 8px 0 0;
+  padding: 12px 14px;
+  border-radius: var(--pn-radius-sm);
+  background: var(--pn-inset);
+  border: 1px solid var(--pn-hairline);
+  color: var(--pn-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: auto;
+}
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  word-break: break-word;
+}
+.method {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--pn-fill);
+  color: var(--pn-ok-ink);
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  margin-right: 8px;
+  vertical-align: 1px;
+}
+
+/* Tabla simple que en celular se vuelve tarjetas */
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.table th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--pn-muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--pn-hairline);
+}
+.table td {
+  padding: 10px;
+  border-bottom: 1px solid var(--pn-hairline);
+  color: var(--pn-text);
+  vertical-align: top;
+}
+.table tr:last-child td {
+  border-bottom: 0;
+}
+@media (max-width: 640px) {
+  .table thead {
+    display: none;
+  }
+  .table tr {
+    display: block;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--pn-hairline);
+  }
+  .table tr:last-child {
+    border-bottom: 0;
+  }
+  .table td {
+    display: block;
+    padding: 2px 0;
+    border: 0;
+  }
+}
+
+/* Pasos numerados */
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+  counter-reset: paso;
+}
+.step {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 12px;
+  counter-increment: paso;
+}
+.step::before {
+  content: counter(paso);
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--mantine-primary-color-filled);
+  color: var(--mantine-primary-color-contrast, #fff);
+  font-weight: 700;
+  font-size: 14px;
+}
+.stepTitle {
+  font-weight: 650;
+  color: var(--pn-text);
+  padding-top: 4px;
+}
+.stepText {
+  margin: 4px 0 0;
+  color: var(--pn-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.entityGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+@media (min-width: 900px) {
+  .entityGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.serverHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.serverHost {
+  color: var(--pn-muted);
+  font-size: 13px;
+  word-break: break-all;
+}
+.facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.fact {
+  background: var(--pn-inset);
+  border-radius: var(--pn-radius-sm);
+  padding: 10px 12px;
+  min-width: 0;
+}
+.factLabel {
+  color: var(--pn-muted);
+  font-size: 12px;
+}
+.factValue {
+  color: var(--pn-text);
+  font-weight: 650;
+  font-size: 15px;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
