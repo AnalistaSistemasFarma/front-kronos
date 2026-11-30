@@ -9,8 +9,19 @@ export const SOFTWARE_KINDS = [
   { value: 'dominio', label: 'Dominio' },
 ] as const;
 
-/** Days before the expiration date when the notification e-mail is sent. */
-export const NOTIFY_DAYS_BEFORE = 5;
+/** Notices before the expiration date (2026-11-30): one month, two weeks and five days. */
+export const NOTIFY_STAGES = [30, 15, 5] as const;
+/** Widest notice window (kept for texts and the daily query). */
+export const NOTIFY_DAYS_BEFORE = NOTIFY_STAGES[0];
+
+/** Category of a software record (only for kind «software»). Only «licenciado» has renewals. */
+export const SOFTWARE_CATEGORIES = [
+  { value: 'licenciado', label: 'Licenciado' },
+  { value: 'open_source', label: 'Open source' },
+  { value: 'free', label: 'Free' },
+] as const;
+export type SoftwareCategory = (typeof SOFTWARE_CATEGORIES)[number]['value'];
+export const categoryLabel = (v: string | null | undefined) => SOFTWARE_CATEGORIES.find((c) => c.value === v)?.label ?? '';
 /** Max notification e-mails per item. */
 export const MAX_NOTIFY_EMAILS = 10;
 
@@ -29,12 +40,23 @@ export function parseEmailList(value: unknown): string[] {
 
 export const isEmail = (value: string) => EMAIL.test(value) && value.length <= 254;
 
+/**
+ * License types (2026-11-30): paid → subscription (monthly / half-yearly /
+ * yearly), perpetual or pay per use. Stored values stay short.
+ */
 export const LICENSE_TYPES = [
-  { value: 'perpetua', label: 'Perpetua' },
-  { value: 'mensual', label: 'Suscripción mensual' },
-  { value: 'semestral', label: 'Suscripción semestral' },
-  { value: 'anual', label: 'Suscripción anual' },
+  { value: 'mensual', label: 'Suscripción mensual', group: 'Pago · Suscripción' },
+  { value: 'semestral', label: 'Suscripción semestral', group: 'Pago · Suscripción' },
+  { value: 'anual', label: 'Suscripción anual', group: 'Pago · Suscripción' },
+  { value: 'perpetua', label: 'Perpetua', group: 'Pago' },
+  { value: 'pago_por_uso', label: 'Pago por uso', group: 'Pago' },
 ] as const;
+
+/** Select data grouped as Pago · Suscripción / Pago. */
+export const LICENSE_TYPE_GROUPS = ['Pago · Suscripción', 'Pago'].map((group) => ({
+  group,
+  items: LICENSE_TYPES.filter((l) => l.group === group).map((l) => ({ value: l.value, label: l.label })),
+}));
 
 export type SoftwareKind = (typeof SOFTWARE_KINDS)[number]['value'];
 export type LicenseType = (typeof LICENSE_TYPES)[number]['value'];
@@ -54,6 +76,15 @@ export interface SoftwareInput {
   notifyEmails: string[];
   /** Account e-mail used to register on the vendor platform (2026-11-27). */
   platformEmail: string;
+  /** Only for kind software: licenciado / open_source / free (2026-11-30). */
+  category: SoftwareCategory | '';
+  /** Web page of the provider / vendor portal. */
+  providerUrl: string;
+  /** Current version or last update applied. */
+  version: string;
+  lastUpdateDate: string; // YYYY-MM-DD or ''
+  /** Area (department) the software is assigned to. */
+  areaId: number | null;
 }
 
 export interface SoftwareItem extends SoftwareInput {
@@ -63,9 +94,13 @@ export interface SoftwareItem extends SoftwareInput {
   updatedBy: string | null;
   /** Last notification sent (ISO). */
   noticeSentAt: string | null;
+  area: string;
 }
 
-export const SOFTWARE_TEXT_LIMITS = { description: 300, provider: 100, assignedTo: 200 } as const;
+export const SOFTWARE_TEXT_LIMITS = { description: 300, provider: 100, assignedTo: 200, providerUrl: 300, version: 100 } as const;
+
+/** True when the record has renewals (expiration date, notices, license type). */
+export const hasRenewals = (kind: string, category: string) => kind !== 'software' || category === 'licenciado' || category === '';
 
 export const kindLabel = (v: string | null | undefined) => SOFTWARE_KINDS.find((k) => k.value === v)?.label ?? '';
 export const licenseTypeLabel = (v: string | null | undefined) =>
@@ -135,6 +170,22 @@ export function validateSoftwareInput(body: unknown): SoftwareValidation {
   const licenseType = asText(src.licenseType);
   if (licenseType && !LICENSE_TYPES.some((l) => l.value === licenseType)) errors.licenseType = 'Tipo de licencia no válido';
 
+  const category = kind === 'software' ? asText(src.category) : '';
+  // Optional on the API (records made before 2026-11-30 have none); the form asks for it.
+  if (category && !SOFTWARE_CATEGORIES.some((c) => c.value === category)) {
+    errors.category = 'Elija Licenciado, Open source o Free';
+  }
+  const providerUrl = asText(src.providerUrl);
+  if (providerUrl.length > SOFTWARE_TEXT_LIMITS.providerUrl) errors.providerUrl = `Máximo ${SOFTWARE_TEXT_LIMITS.providerUrl} caracteres`;
+  else if (providerUrl && !/^https?:\/\/[^\s]+\.[^\s]+$/i.test(providerUrl)) errors.providerUrl = 'Escriba la dirección completa, con https://';
+  const version = asText(src.version);
+  if (version.length > SOFTWARE_TEXT_LIMITS.version) errors.version = `Máximo ${SOFTWARE_TEXT_LIMITS.version} caracteres`;
+  const lastUpdateDate = asText(src.lastUpdateDate);
+  if (lastUpdateDate && !isValidDate(lastUpdateDate)) errors.lastUpdateDate = 'Fecha no válida';
+  const areaRaw = asNumber(src.areaId);
+  const areaId = typeof areaRaw === 'number' && Number.isSafeInteger(areaRaw) && areaRaw > 0 ? areaRaw : null;
+  if (areaRaw === 'bad') errors.areaId = 'Área no válida';
+
   const platformEmail = asText(src.platformEmail).toLowerCase();
   if (platformEmail && !isEmail(platformEmail)) errors.platformEmail = 'Correo no válido';
 
@@ -160,8 +211,30 @@ export function validateSoftwareInput(body: unknown): SoftwareValidation {
       licenseType: licenseType as LicenseType | '',
       notifyEmails,
       platformEmail,
+      category: category as SoftwareCategory | '',
+      providerUrl,
+      version,
+      lastUpdateDate,
+      areaId,
     },
   };
+}
+
+/**
+ * Stage due today (30, 15 or 5 days before) or null. A stage is sent once per
+ * expiration date: lastStage is the smallest stage already sent for it.
+ */
+export function dueNoticeStage(
+  item: { expirationDate: string; notifyEmails: string[]; noticeSentFor: string | null; noticeStage: number | null },
+  todayIso: string
+): number | null {
+  if (!item.expirationDate || item.notifyEmails.length === 0) return null;
+  const d = daysUntil(item.expirationDate, todayIso);
+  if (d < 0 || d > NOTIFY_STAGES[0]) return null;
+  const stage = [...NOTIFY_STAGES].reverse().find((s) => d <= s)!;
+  const sameDate = item.noticeSentFor != null && item.noticeSentFor.slice(0, 10) === item.expirationDate.slice(0, 10);
+  if (sameDate && item.noticeStage != null && item.noticeStage <= stage) return null;
+  return stage;
 }
 
 /** Whole days from today (Bogotá date, YYYY-MM-DD) to the expiration date. */
@@ -178,13 +251,10 @@ export function daysUntil(expirationDate: string, todayIso: string): number {
  * still sends it on the following days).
  */
 export function needsExpiryNotice(
-  item: { expirationDate: string; notifyEmails: string[]; noticeSentFor: string | null },
+  item: { expirationDate: string; notifyEmails: string[]; noticeSentFor: string | null; noticeStage?: number | null },
   todayIso: string
 ): boolean {
-  if (!item.expirationDate || item.notifyEmails.length === 0) return false;
-  if (item.noticeSentFor && item.noticeSentFor.slice(0, 10) === item.expirationDate.slice(0, 10)) return false;
-  const d = daysUntil(item.expirationDate, todayIso);
-  return d >= 0 && d <= NOTIFY_DAYS_BEFORE;
+  return dueNoticeStage({ ...item, noticeStage: item.noticeStage ?? (item.noticeSentFor ? 5 : null) }, todayIso) != null;
 }
 
 export type ExpiryState = 'expired' | 'soon' | 'ok' | 'none';

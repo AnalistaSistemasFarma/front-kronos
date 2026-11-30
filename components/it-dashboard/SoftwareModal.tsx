@@ -30,9 +30,10 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import {
-  LICENSE_TYPES,
+  LICENSE_TYPE_GROUPS,
+  SOFTWARE_CATEGORIES,
+  hasRenewals,
   MAX_NOTIFY_EMAILS,
-  NOTIFY_DAYS_BEFORE,
   isEmail,
   SOFTWARE_KINDS,
   SOFTWARE_TEXT_LIMITS,
@@ -45,9 +46,10 @@ import ExpiryCalendar from './ExpiryCalendar';
 import SoftwareSections from './SoftwareSections';
 
 type FieldErrors = Partial<Record<keyof SoftwareInput, string>>;
-type FormState = Omit<SoftwareInput, 'companyId' | 'kind' | 'licenses' | 'cost'> & {
+type FormState = Omit<SoftwareInput, 'companyId' | 'kind' | 'licenses' | 'cost' | 'areaId'> & {
   companyId: string;
   kind: string;
+  areaId: string;
   licenses: number | string;
   cost: number | string;
 };
@@ -65,6 +67,11 @@ const EMPTY_FORM: FormState = {
   licenseType: '',
   notifyEmails: [],
   platformEmail: '',
+  category: '',
+  providerUrl: '',
+  version: '',
+  lastUpdateDate: '',
+  areaId: '',
 };
 
 /**
@@ -109,7 +116,7 @@ function NotifyEmailsField({
       <Group gap='xs' align='flex-end' wrap='nowrap'>
         <TextInput
           label='Correos de notificación'
-          description={`Se les envía un aviso ${NOTIFY_DAYS_BEFORE} días antes del vencimiento. Puede agregar varios.`}
+          description='Se les envía un aviso 30, 15 y 5 días antes del vencimiento. Puede agregar varios.'
           placeholder='correo@empresa.com'
           leftSection={<IconBell size={16} />}
           value={draft}
@@ -166,12 +173,14 @@ function NotifyEmailsField({
 function SoftwareForm({
   initial,
   companies,
+  areas,
   lockedCompanyId,
   onCancel,
   onSaved,
 }: {
   initial: SoftwareItem | null;
   companies: Array<{ id: number; name: string }>;
+  areas: Array<{ id: number; name: string }>;
   lockedCompanyId: number | null;
   onCancel: () => void;
   onSaved: (item: SoftwareItem, created: boolean) => void;
@@ -191,6 +200,11 @@ function SoftwareForm({
           licenseType: initial.licenseType,
           notifyEmails: initial.notifyEmails,
           platformEmail: initial.platformEmail,
+          category: initial.category,
+          providerUrl: initial.providerUrl,
+          version: initial.version,
+          lastUpdateDate: initial.lastUpdateDate,
+          areaId: initial.areaId ? String(initial.areaId) : '',
         }
       : { ...EMPTY_FORM, companyId: lockedCompanyId ? String(lockedCompanyId) : '' }
   );
@@ -210,6 +224,9 @@ function SoftwareForm({
         companyId: Number(form.companyId) || 0,
         licenses: form.licenses === '' ? null : form.licenses,
         cost: form.cost === '' ? null : form.cost,
+        areaId: form.areaId ? Number(form.areaId) : null,
+        // Software without renewals (open source / free) keeps no license type or notices.
+        ...(renewals ? {} : { licenseType: '', expirationDate: '', notifyEmails: [] }),
       };
       const res = await fetch(initial ? `/api/it-dashboard/software/${initial.id}` : '/api/it-dashboard/software', {
         method: initial ? 'PUT' : 'POST',
@@ -230,6 +247,8 @@ function SoftwareForm({
   };
 
   const companyOptions = companies.map((c) => ({ value: String(c.id), label: c.name }));
+  const isSoftware = form.kind === 'software';
+  const renewals = hasRenewals(form.kind, form.category);
 
   return (
     <Stack gap='sm'>
@@ -260,6 +279,30 @@ function SoftwareForm({
           allowDeselect={false}
           comboboxProps={{ zIndex: 500, withinPortal: true }}
         />
+        {isSoftware ? (
+          <Select
+            label='Categoría'
+            required
+            description='Solo el licenciado tiene renovaciones'
+            placeholder='Elija'
+            data={SOFTWARE_CATEGORIES.map((c) => ({ value: c.value, label: c.label }))}
+            value={form.category || null}
+            onChange={(v) => set('category', (v ?? '') as FormState['category'])}
+            error={errors.category}
+            comboboxProps={{ zIndex: 500, withinPortal: true }}
+          />
+        ) : null}
+        <Select
+          label='Área'
+          placeholder='Área a la que está asignado'
+          data={areas.map((a) => ({ value: String(a.id), label: a.name }))}
+          value={form.areaId || null}
+          onChange={(v) => set('areaId', v ?? '')}
+          error={errors.areaId}
+          searchable
+          clearable
+          comboboxProps={{ zIndex: 500, withinPortal: true }}
+        />
         <TextInput
           label='Descripción'
           required
@@ -279,6 +322,29 @@ function SoftwareForm({
           onChange={(e) => set('provider', e.currentTarget.value)}
         />
         <TextInput
+          label='URL del proveedor'
+          placeholder='https://portal.proveedor.com'
+          value={form.providerUrl}
+          maxLength={SOFTWARE_TEXT_LIMITS.providerUrl}
+          error={errors.providerUrl}
+          onChange={(e) => set('providerUrl', e.currentTarget.value)}
+        />
+        <TextInput
+          label='Versión / actualización'
+          placeholder='Versión instalada o última actualización'
+          value={form.version}
+          maxLength={SOFTWARE_TEXT_LIMITS.version}
+          error={errors.version}
+          onChange={(e) => set('version', e.currentTarget.value)}
+        />
+        <TextInput
+          type='date'
+          label='Fecha de la última actualización'
+          value={form.lastUpdateDate}
+          error={errors.lastUpdateDate}
+          onChange={(e) => set('lastUpdateDate', e.currentTarget.value)}
+        />
+        <TextInput
           label='Asignado a'
           placeholder='Persona, área o servidor'
           value={form.assignedTo}
@@ -293,13 +359,15 @@ function SoftwareForm({
           error={errors.purchaseDate}
           onChange={(e) => set('purchaseDate', e.currentTarget.value)}
         />
-        <TextInput
-          type='date'
-          label='Fecha de vencimiento'
-          value={form.expirationDate}
-          error={errors.expirationDate}
-          onChange={(e) => set('expirationDate', e.currentTarget.value)}
-        />
+        {renewals ? (
+          <TextInput
+            type='date'
+            label='Fecha de vencimiento'
+            value={form.expirationDate}
+            error={errors.expirationDate}
+            onChange={(e) => set('expirationDate', e.currentTarget.value)}
+          />
+        ) : null}
         <NumberInput
           label='Número de licencias'
           min={0}
@@ -321,16 +389,18 @@ function SoftwareForm({
           error={errors.cost}
           onChange={(v) => set('cost', v)}
         />
-        <Select
-          label='Tipo de licencia'
-          placeholder='Elija'
-          data={[...LICENSE_TYPES]}
-          value={form.licenseType || null}
-          onChange={(v) => set('licenseType', (v ?? '') as FormState['licenseType'])}
-          error={errors.licenseType}
-          clearable
-          comboboxProps={{ zIndex: 500, withinPortal: true }}
-        />
+        {renewals ? (
+          <Select
+            label='Tipo de licencia'
+            placeholder='Elija'
+            data={LICENSE_TYPE_GROUPS}
+            value={form.licenseType || null}
+            onChange={(v) => set('licenseType', (v ?? '') as FormState['licenseType'])}
+            error={errors.licenseType}
+            clearable
+            comboboxProps={{ zIndex: 500, withinPortal: true }}
+          />
+        ) : null}
         <TextInput
           label='Correo de registro en plataforma'
           description='Cuenta con la que se registró en la plataforma del proveedor'
@@ -341,14 +411,16 @@ function SoftwareForm({
           onChange={(e) => set('platformEmail', e.currentTarget.value)}
         />
       </SimpleGrid>
-      <NotifyEmailsField
-        value={form.notifyEmails}
-        onChange={(list) => {
-          setErrors((cur) => ({ ...cur, notifyEmails: undefined }));
-          set('notifyEmails', list);
-        }}
-        error={errors.notifyEmails}
-      />
+      {renewals ? (
+        <NotifyEmailsField
+          value={form.notifyEmails}
+          onChange={(list) => {
+            setErrors((cur) => ({ ...cur, notifyEmails: undefined }));
+            set('notifyEmails', list);
+          }}
+          error={errors.notifyEmails}
+        />
+      ) : null}
       <Group justify='flex-end' gap='xs' mt='xs'>
         <Button variant='default' leftSection={<IconArrowLeft size={16} />} onClick={onCancel} disabled={saving}>
           Volver
@@ -382,6 +454,7 @@ export default function SoftwareModal({
   onChanged: () => void;
 }) {
   const [items, setItems] = useState<SoftwareItem[] | null>(null);
+  const [areas, setAreas] = useState<Array<{ id: number; name: string }>>([]);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<'list' | 'new' | SoftwareItem>('list');
   const [changesFor, setChangesFor] = useState<SoftwareItem | null>(null);
@@ -400,7 +473,10 @@ export default function SoftwareModal({
       .then(async (res) => {
         const json = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(json.error ?? 'No se pudo cargar el software.');
-        if (!cancelled) setItems((json.items ?? []) as SoftwareItem[]);
+        if (!cancelled) {
+          setItems((json.items ?? []) as SoftwareItem[]);
+          setAreas((json.areas ?? []) as Array<{ id: number; name: string }>);
+        }
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : 'No se pudo conectar con el servidor.');
@@ -473,6 +549,7 @@ export default function SoftwareModal({
           key={typeof mode === 'object' ? mode.id : 'new'}
           initial={typeof mode === 'object' ? mode : null}
           companies={companies}
+          areas={areas}
           lockedCompanyId={companyId}
           onCancel={() => setMode('list')}
           onSaved={onSaved}

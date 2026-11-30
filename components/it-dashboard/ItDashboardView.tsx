@@ -31,7 +31,6 @@ import {
   IconBuilding,
   IconBuildingSkyscraper,
   IconCheck,
-  IconCoin,
   IconDeviceDesktop,
   IconLicense,
   IconPackage,
@@ -53,21 +52,12 @@ import TelephonyPanel from './TelephonyPanel';
 import SoftwareModal from './SoftwareModal';
 import TopologyModal from './TopologyModal';
 import RenewalsTodayModal from './RenewalsTodayModal';
-import { formatMoney, formatNumber } from './assetFormat';
+import { formatNumber } from './assetFormat';
 import { iconForAssetType } from './assetTypeIcons';
 import { companyLogoSrc } from '../ui/CompanyLogo';
 
 const ALL = 'all';
 
-/** Short money value for the KPI card so it never overflows: «$ 263,1 M». */
-function formatMoneyShort(n: number): string {
-  const abs = Math.abs(n);
-  const fmt = (v: number, suffix: string) =>
-    `$ ${new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 }).format(v)} ${suffix}`;
-  if (abs >= 1e9) return fmt(n / 1e9, 'mil M');
-  if (abs >= 1e6) return fmt(n / 1e6, 'M');
-  return formatMoney(n);
-}
 
 /* ------------------------------------------------------------------ */
 /* Left panel: companies                                               */
@@ -373,7 +363,7 @@ export default function ItDashboardView() {
 
   if (forbidden) {
     return (
-      <DashboardPageShell title='Dashboard TI'>
+      <DashboardPageShell title='DASHBOARD ACTIVOS TI'>
         <Alert color='red' variant='light' icon={<IconAlertCircle size={20} />} title='Sin acceso'>
           No tiene acceso a este módulo. Si lo necesita, solicítelo al área de Tecnología.
         </Alert>
@@ -383,7 +373,7 @@ export default function ItDashboardView() {
 
   return (
     <DashboardPageShell
-      title='Dashboard TI'
+      title='DASHBOARD ACTIVOS TI'
       description={
         <Text size='sm' c='dimmed'>
           Inventario de activos de tecnología a partir del módulo Activos · {companyName}
@@ -455,7 +445,7 @@ export default function ItDashboardView() {
         {/* Right: indicators and asset types */}
         <Grid.Col span={{ base: 12, md: 8, lg: 9 }}>
           <Stack gap='lg'>
-            <SimpleGrid cols={{ base: 1, xs: 2, xl: 4 }} spacing={{ base: 'sm', sm: 'md' }}>
+            <SimpleGrid cols={{ base: 1, xs: 2, lg: 3 }} spacing={{ base: 'sm', sm: 'md' }}>
               <KpiStatCard
                 label='Total de activos'
                 value={kpis ? formatNumber(kpis.total) : '—'}
@@ -489,19 +479,11 @@ export default function ItDashboardView() {
                 icon={IconArrowsExchange}
                 loading={firstLoad}
               />
-              <KpiStatCard
-                label='Valor del inventario'
-                value={kpis ? formatMoneyShort(kpis.totalCost) : '—'}
-                hint={kpis ? `${formatMoney(kpis.totalCost)} · suma del costo de cada equipo` : ''}
-                color={projectColors.secondary}
-                icon={IconCoin}
-                loading={firstLoad}
-              />
             </SimpleGrid>
 
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing='md'>
               <SectionButton
-                label='Activos'
+                label='Hardware'
                 hint={kpis ? `${formatNumber(kpis.total)} activos · ${data?.types.filter((t) => t.total > 0).length ?? 0} tipos` : ''}
                 color={categoricalPalette[1 % categoricalPalette.length]}
                 icon={IconDeviceDesktop}
@@ -547,7 +529,7 @@ export default function ItDashboardView() {
               <IconDeviceDesktop size={20} />
             </ThemeIcon>
             <Stack gap={0}>
-              <Text fw={700}>Activos</Text>
+              <Text fw={700}>Hardware</Text>
               <Text size='xs' c='dimmed'>
                 {companyName}
               </Text>

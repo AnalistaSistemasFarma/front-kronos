@@ -36,6 +36,7 @@ type NetworkRow = {
   dns_servers: string | null;
   vlan: string | null;
   mac_address: string | null;
+  ilo: string | null;
   notes: string | null;
   updated_at: Date | null;
   updated_by: string | null;
@@ -51,6 +52,7 @@ function toNetwork(row: NetworkRow | undefined): ServerNetwork {
     dnsServers: row.dns_servers ?? '',
     vlan: row.vlan ?? '',
     macAddress: row.mac_address ?? '',
+    ilo: row.ilo ?? '',
     notes: row.notes ?? '',
     updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : null,
     updatedBy: row.updated_by ?? null,
@@ -59,7 +61,7 @@ function toNetwork(row: NetworkRow | undefined): ServerNetwork {
 
 export async function loadServerNetwork(assetId: number): Promise<ServerNetwork> {
   const rows = await prisma.$queryRaw<NetworkRow[]>`
-    SELECT hostname, ip_address, subnet_mask, gateway, dns_servers, vlan, mac_address, notes, updated_at, updated_by
+    SELECT hostname, ip_address, subnet_mask, gateway, dns_servers, vlan, mac_address, ilo, notes, updated_at, updated_by
     FROM asset_server_network
     WHERE id_asset = ${assetId}
   `;
@@ -80,14 +82,15 @@ export async function saveServerNetwork(assetId: number, input: ServerNetworkInp
       dns_servers = ${orNull(input.dnsServers)},
       vlan = ${orNull(input.vlan)},
       mac_address = ${orNull(input.macAddress)},
+      ilo = ${orNull(input.ilo)},
       notes = ${orNull(input.notes)},
       updated_at = SYSUTCDATETIME(),
       updated_by = ${updatedBy}
     WHEN NOT MATCHED THEN INSERT
-      (id_asset, hostname, ip_address, subnet_mask, gateway, dns_servers, vlan, mac_address, notes, updated_at, updated_by)
+      (id_asset, hostname, ip_address, subnet_mask, gateway, dns_servers, vlan, mac_address, ilo, notes, updated_at, updated_by)
       VALUES (${assetId}, ${orNull(input.hostname)}, ${orNull(input.ipAddress)}, ${orNull(input.subnetMask)},
               ${orNull(input.gateway)}, ${orNull(input.dnsServers)}, ${orNull(input.vlan)}, ${orNull(input.macAddress)},
-              ${orNull(input.notes)}, SYSUTCDATETIME(), ${updatedBy});
+              ${orNull(input.ilo)}, ${orNull(input.notes)}, SYSUTCDATETIME(), ${updatedBy});
   `;
   return loadServerNetwork(assetId);
 }

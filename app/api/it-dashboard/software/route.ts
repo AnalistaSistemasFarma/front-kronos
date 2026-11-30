@@ -4,7 +4,7 @@ import { authOptions } from '../../auth/[...nextauth]/route';
 import { canViewItDashboard } from '../../../../lib/it-dashboard/access';
 import { findAllowedCompany } from '../../../../lib/it-dashboard/internetDb';
 import { validateSoftwareInput } from '../../../../lib/it-dashboard/software';
-import { createSoftware, loadSoftware } from '../../../../lib/it-dashboard/softwareDb';
+import { createSoftware, loadAreas, loadSoftware } from '../../../../lib/it-dashboard/softwareDb';
 
 export const dynamic = 'force-dynamic';
 const noStore = { 'Cache-Control': 'no-store' };
@@ -26,8 +26,8 @@ export async function GET(req: Request) {
     if (g instanceof NextResponse) return g;
     const raw = new URL(req.url).searchParams.get('company') ?? '';
     const companyId = /^\d+$/.test(raw) && Number(raw) > 0 ? Number(raw) : null;
-    const items = await loadSoftware(companyId);
-    return NextResponse.json({ items }, { headers: noStore });
+    const [items, areas] = await Promise.all([loadSoftware(companyId), loadAreas()]);
+    return NextResponse.json({ items, areas }, { headers: noStore });
   } catch (err) {
     console.error('Error GET /api/it-dashboard/software:', err);
     return NextResponse.json({ error: 'No se pudo cargar el software.' }, { status: 500 });

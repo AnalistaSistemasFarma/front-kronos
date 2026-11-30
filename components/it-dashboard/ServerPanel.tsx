@@ -50,6 +50,7 @@ const NETWORK_FIELDS: Array<{ key: keyof ServerNetworkInput; label: string; plac
   { key: 'dnsServers', label: 'Servidores DNS', placeholder: '8.8.8.8, 1.1.1.1' },
   { key: 'vlan', label: 'VLAN', placeholder: '10' },
   { key: 'macAddress', label: 'Dirección MAC', placeholder: 'AA:BB:CC:DD:EE:FF' },
+  { key: 'ilo', label: 'iLO del servidor', placeholder: 'https://10.0.0.50 o IP de iLO / iDRAC' },
 ];
 
 function usageColor(pct: number | null): string {
@@ -162,6 +163,7 @@ export default function ServerPanel({ asset }: { asset: ItAssetListItem }) {
       dnsServers: n.dnsServers,
       vlan: n.vlan,
       macAddress: n.macAddress,
+      ilo: n.ilo,
       notes: n.notes,
     });
     setFieldErrors({});

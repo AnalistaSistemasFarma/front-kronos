@@ -5,16 +5,16 @@ import { isExcludedCompany } from './constants';
 import {
   NOTIFY_DAYS_BEFORE,
   daysUntil,
+  dueNoticeStage,
   kindLabel,
   licenseTypeLabel,
-  needsExpiryNotice,
   parseEmailList,
 } from './software';
 
 /**
  * job_type «it_software_expiry» (Dashboard TI, 2026-11-27), daily at 7:00 a. m.:
  * e-mails the «Correos de notificación» of every software / certificate /
- * domain that expires within NOTIFY_DAYS_BEFORE days, once per expiration date.
+ * domain 30, 15 and 5 days before it expires (one notice per stage and date).
  * Uses the shared SynerLink mail service (API_EMAIL, same as the SGC alerts).
  */
 
@@ -30,6 +30,7 @@ type Row = {
   licenseType: string | null;
   notifyEmails: string | null;
   noticeSentFor: Date | null;
+  noticeStage?: number | null;
 };
 
 const day = (d: Date | null) => (d ? new Date(d).toISOString().slice(0, 10) : '');
@@ -114,7 +115,7 @@ export async function runSoftwareExpiryJob(
   const rows = await prisma.$queryRaw<Row[]>`
     SELECT s.id, c.company, s.kind, s.description, s.provider, s.expiration_date AS expirationDate,
            s.licenses, s.assigned_to AS assignedTo, s.license_type AS licenseType,
-           s.notify_emails AS notifyEmails, s.notice_sent_for AS noticeSentFor
+           s.notify_emails AS notifyEmails, s.notice_sent_for AS noticeSentFor, s.notice_stage AS noticeStage
     FROM it_software s
     LEFT JOIN company c ON c.id_company = s.id_company
     WHERE s.notify_emails IS NOT NULL AND s.expiration_date IS NOT NULL
@@ -127,12 +128,18 @@ export async function runSoftwareExpiryJob(
   let failed = 0;
   for (const r of rows) {
     if (isExcludedCompany(r.company)) continue;
-    const item = {
-      expirationDate: day(r.expirationDate),
-      notifyEmails: parseEmailList(r.notifyEmails ?? ''),
-      noticeSentFor: r.noticeSentFor ? day(r.noticeSentFor) : null,
-    };
-    if (!needsExpiryNotice(item, todayIso)) continue;
+    const sentFor = r.noticeSentFor ? day(r.noticeSentFor) : null;
+    const stage = dueNoticeStage(
+      {
+        expirationDate: day(r.expirationDate),
+        notifyEmails: parseEmailList(r.notifyEmails ?? ''),
+        noticeSentFor: sentFor,
+        // Rows notified before the stages existed count as the 5-day notice.
+        noticeStage: r.noticeStage ?? (sentFor ? 5 : null),
+      },
+      todayIso
+    );
+    if (stage == null) continue;
 
     const results = await mailer(buildExpiryMessages(r, todayIso));
     const ok = results.filter((x) => x.ok).length;
@@ -142,7 +149,7 @@ export async function runSoftwareExpiryJob(
     // Marked as notified only when at least one e-mail went out; otherwise it is retried tomorrow.
     if (ok > 0) {
       await prisma.$executeRaw`
-        UPDATE it_software SET notice_sent_for = expiration_date, notice_sent_at = SYSUTCDATETIME() WHERE id = ${r.id}
+        UPDATE it_software SET notice_sent_for = expiration_date, notice_stage = ${stage}, notice_sent_at = SYSUTCDATETIME() WHERE id = ${r.id}
       `;
     } else {
       console.error(`[it_software_expiry] no se pudo notificar el registro ${r.id}:`, results.map((x) => (x.ok ? '' : x.error)).join(' | '));
