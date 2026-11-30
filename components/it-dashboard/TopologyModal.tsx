@@ -10,8 +10,8 @@ import {
   Modal,
   Paper,
   Popover,
+  ScrollArea,
   SegmentedControl,
-  Select,
   Skeleton,
   Stack,
   Text,
@@ -139,6 +139,7 @@ export default function TopologyModal({
   const [group, setGroup] = useState<TopologyGroup>('asset');
   const [options, setOptions] = useState<TopologyOption[] | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
+  const [category, setCategory] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [openNode, setOpenNode] = useState<number | null>(null);
 
@@ -169,6 +170,7 @@ export default function TopologyModal({
     let cancelled = false;
     setOptions(null);
     setPicked(null);
+    setCategory(null);
     fetch(`/api/it-dashboard/topology?company=${companyId}&options=${group}`, { cache: 'no-store' })
       .then(async (r) => {
         const j = await r.json().catch(() => ({}));
@@ -184,19 +186,21 @@ export default function TopologyModal({
   }, [adding, group, companyId, nodes]);
 
   const tree = useMemo(() => buildTopologyTree(nodes ?? []), [nodes]);
-  const selectData = useMemo(() => {
-    const groups = new Map<string, Array<{ value: string; label: string }>>();
-    for (const o of options ?? []) {
-      groups.set(o.group, [...(groups.get(o.group) ?? []), { value: `${o.kind}:${o.refId}`, label: o.label }]);
-    }
-    return [...groups.entries()].map(([g, items]) => ({ group: g, items }));
+  /* Categories of the chosen group (asset type, software kind, Internet / Telefonía) with their items. */
+  const categories = useMemo(() => {
+    const groups = new Map<string, TopologyOption[]>();
+    for (const o of options ?? []) groups.set(o.group, [...(groups.get(o.group) ?? []), o]);
+    return [...groups.entries()]
+      .sort(([a], [b]) => a.localeCompare(b, 'es'))
+      .map(([name, items]) => ({ name, items }));
   }, [options]);
+  const categoryItems = categories.find((c) => c.name === category)?.items ?? [];
 
   const parentNode = adding?.parentId != null ? (nodes ?? []).find((n) => n.id === adding.parentId) : undefined;
 
-  const add = async () => {
-    if (!adding || !picked || companyId == null) return;
-    const [kind, refId] = picked.split(':');
+  const add = async (value: string | null = picked) => {
+    if (!adding || !value || companyId == null) return;
+    const [kind, refId] = value.split(':');
     setBusy(true);
     setError(null);
     try {
@@ -360,32 +364,75 @@ export default function TopologyModal({
                   })}
                   w={{ base: '100%', sm: 480 }}
                 />
-                <Group align='flex-end' gap='xs' wrap='wrap'>
-                  {options == null ? (
-                    <Skeleton height={36} w={420} />
-                  ) : (
-                    <Select
-                      aria-label='Elemento registrado'
-                      placeholder={
-                        options.length
-                          ? 'Busque y elija el elemento'
-                          : group === 'asset'
-                            ? 'No hay más activos de esta empresa'
-                            : group === 'software'
-                              ? 'No hay software registrado para esta empresa'
-                              : 'No hay proveedores registrados para esta empresa'
-                      }
-                      data={selectData}
-                      value={picked}
-                      onChange={setPicked}
-                      searchable
-                      disabled={!options.length}
-                      nothingFoundMessage='Sin coincidencias'
-                      w={420}
-                      maxDropdownHeight={320}
-                      comboboxProps={{ zIndex: 500, withinPortal: true }}
-                    />
-                  )}
+                {/* Step 2: categories of the group as buttons; step 3: the items of the chosen category. */}
+                {options == null ? (
+                  <Skeleton height={36} />
+                ) : categories.length === 0 ? (
+                  <Text size='sm' c='dimmed'>
+                    {group === 'asset'
+                      ? 'No hay más activos de esta empresa para agregar.'
+                      : group === 'software'
+                        ? 'No hay software, certificados ni dominios de esta empresa para agregar.'
+                        : 'No hay proveedores de esta empresa para agregar.'}
+                  </Text>
+                ) : (
+                  <Group gap='xs'>
+                    {categories.map((c) => (
+                      <Button
+                        key={c.name}
+                        size='xs'
+                        radius='xl'
+                        variant={category === c.name ? 'filled' : 'light'}
+                        onClick={() => {
+                          setCategory((cur) => (cur === c.name ? null : c.name));
+                          setPicked(null);
+                        }}
+                        rightSection={
+                          <Badge size='xs' variant={category === c.name ? 'white' : 'light'} circle>
+                            {c.items.length}
+                          </Badge>
+                        }
+                      >
+                        {c.name}
+                      </Button>
+                    ))}
+                  </Group>
+                )}
+                {category && categoryItems.length ? (
+                  <ScrollArea.Autosize mah={220} type='auto'>
+                    <Stack gap={4}>
+                      {categoryItems.map((o) => {
+                        const value = `${o.kind}:${o.refId}`;
+                        const active = picked === value;
+                        return (
+                          <UnstyledButton
+                            key={value}
+                            onClick={() => setPicked(active ? null : value)}
+                            onDoubleClick={() => {
+                              setPicked(value);
+                              void add(value);
+                            }}
+                            style={{
+                              padding: '6px 10px',
+                              borderRadius: 'var(--mantine-radius-sm)',
+                              border: `1px solid ${active ? 'var(--mantine-color-blue-6)' : 'var(--mantine-color-default-border)'}`,
+                              background: active ? 'var(--mantine-color-blue-light)' : 'var(--mantine-color-body)',
+                            }}
+                          >
+                            <Text size='sm' fw={active ? 600 : 400}>
+                              {o.label}
+                            </Text>
+                          </UnstyledButton>
+                        );
+                      })}
+                    </Stack>
+                  </ScrollArea.Autosize>
+                ) : categories.length && !category ? (
+                  <Text size='xs' c='dimmed'>
+                    Elija una categoría para ver sus elementos.
+                  </Text>
+                ) : null}
+                <Group gap='xs' justify='flex-end'>
                   <Button onClick={() => void add()} loading={busy} disabled={!picked}>
                     Agregar
                   </Button>
