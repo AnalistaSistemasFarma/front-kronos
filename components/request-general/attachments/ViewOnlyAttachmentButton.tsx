@@ -8,8 +8,8 @@ import { useState } from 'react';
 const SgcSecureViewer = dynamic(() => import('../../sgc/SgcSecureViewer'), { ssr: false });
 
 /**
- * «Ver sin descargar» (2026-11-24): adjunto de una solicitud de un flujo restringido. Se abre en el visor seguro del SGC
- * (pdf.js en canvas, sin barra del navegador, sin descargar ni imprimir); las imágenes, sin menú contextual ni arrastre.
+ * View without download (2026-11-24): attachment of a request of a restricted flow. It opens in the SGC secure viewer
+ * (pdf.js on canvas, no browser toolbar, no download or print); images without context menu or drag.
  */
 export default function ViewOnlyAttachmentButton({ fileName, src }: { fileName: string; src: string }) {
   const [opened, setOpened] = useState(false);

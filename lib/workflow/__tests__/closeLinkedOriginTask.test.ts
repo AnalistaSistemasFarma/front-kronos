@@ -51,7 +51,7 @@ describe('cierre de la tarea de origen de un subproceso', () => {
     expect(h.closed).toEqual([]);
   });
 
-  it('una tarea con varias solicitudes vinculadas (una NC por hallazgo) NO se cierra cuando se cierra una hija', async () => {
+  it('a task with several linked requests (one NC per finding) is NOT closed when a child request closes', async () => {
     h.origin = { ...h.origin, linked_multiple: true };
     await closeLinkedOriginTask(pool, { originTaskId: 2086, mirroredStatus: 2, closedByUserId: 'u3', linkedRequestId: 10126 });
     expect(h.updates).toEqual([]);

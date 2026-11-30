@@ -118,7 +118,7 @@ export function FollowupsCard({ processId }: { processId: number }) {
               <Text size='sm'>
                 Cronograma anual por «{data.dateFields.find((f) => f.id === data.calendarField)?.label}»
                 {data.calendarGroupField ? ` y «${data.selectFields.find((f) => f.id === data.calendarGroupField)?.label}»` : ''}.{' '}
-                <Anchor component={Link} href={`/process/request-general/cronograma?id=${processId}`} size='sm'>
+                <Anchor component={Link} href={`/process/request-general/calendar?id=${processId}`} size='sm'>
                   Ver cronograma
                 </Anchor>
               </Text>

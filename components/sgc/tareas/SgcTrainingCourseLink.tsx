@@ -6,9 +6,9 @@ import { IconSchool } from '@tabler/icons-react';
 import type { SgcTrainingView } from '../../../lib/sgc/db/training';
 
 /**
- * «Curso de Formación» de la capacitación (2026-11-26; Calidad OLP: «configuro el curso en Formación y en la solicitud
- * documental elijo ese curso»). Quien gestiona la capacitación elige el curso; la divulgación queda inscrita en él y aquí
- * se ve el avance (% de materiales) y el certificado de cada persona.
+ * Formación course of the training (2026-11-26; Calidad OLP: the course is set up in Formación and chosen in the
+ * document request). Whoever manages the training chooses the course; the dissemination is enrolled in it and this card
+ * shows each person's progress (% of materials) and certificate.
  */
 export default function SgcTrainingCourseLink({ requestId, view, onChanged }: { requestId: number; view: SgcTrainingView; onChanged?: () => void }) {
   const [courses, setCourses] = useState<{ id: number; title: string }[] | null>(null);
@@ -95,7 +95,7 @@ export default function SgcTrainingCourseLink({ requestId, view, onChanged }: { 
                       <Text size='xs'>{p.coursePct ?? 0} %</Text>
                     </Group>
                   </Table.Td>
-                  <Table.Td>{p.courseCertified ? <Badge color='green'>Sí</Badge> : <Badge color='gray' variant='light'>No</Badge>}</Table.Td>
+                  <Table.Td>{p.courseCertified ? <Badge color='green'>{'Sí'}</Badge> : <Badge color='gray' variant='light'>No</Badge>}</Table.Td>
                 </Table.Tr>
               ))}
             </Table.Tbody>

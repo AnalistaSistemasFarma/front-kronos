@@ -578,33 +578,33 @@ jobs:
           echo "IF OBJECT_ID(N'dbo.biomed_equipo', N'U') IS NULL OR OBJECT_ID(N'dbo.biomed_valor_unitario', N'U') IS NULL OR OBJECT_ID(N'dbo.biomed_equipo_evento_solo_insercion', N'TR') IS NULL OR NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'biomed_equipo_id_company_serie_key' AND is_unique = 1) THROW 50000, N'La migración del inventario biomédico no dejó sus tablas, la serie única o el disparador.', 1;" > /tmp/biomed-inv-ok.sql
           npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-inv-ok.sql
           if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-10-biomedica-inventario-PROD.sql; then echo "El script de PROD del inventario biomédico debió negarse en kronos_ci"; exit 1; fi
-          # Hoja de vida y mantenimientos biomédicos (fase 3, 2026-11-23): migración y PRUEBAS dos veces (idempotencia), objetos, disparador que impide cambiar o borrar un mantenimiento, y PROD que se niega.
-          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261123150000_biomedica_hoja_vida/migration.sql
-          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261123150000_biomedica_hoja_vida/migration.sql
-          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-23-biomedica-hoja-vida-PRUEBAS.sql
-          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-23-biomedica-hoja-vida-PRUEBAS.sql
-          echo "IF OBJECT_ID(N'dbo.biomed_mantenimiento', N'U') IS NULL OR OBJECT_ID(N'dbo.biomed_mantenimiento_control', N'TR') IS NULL OR COL_LENGTH(N'dbo.biomed_equipo', N'periodicidad_mant_meses') IS NULL OR COL_LENGTH(N'dbo.biomed_registro', N'equipo_json') IS NULL THROW 50000, N'La migración de hoja de vida biomédica no dejó sus columnas, la tabla o el disparador.', 1;" > /tmp/biomed-hv-ok.sql
-          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-hv-ok.sql
-          echo "INSERT INTO dbo.biomed_mantenimiento (id_company, id_biomed_equipo, fecha, tipo, responsables, created_by) VALUES (3, 1, '2026-11-23', N'preventivo', N'CI', N'ci@gsslatam.com');" > /tmp/biomed-hv-ins.sql
-          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-hv-ins.sql
-          echo "UPDATE dbo.biomed_mantenimiento SET responsables = N'otro' WHERE created_by = N'ci@gsslatam.com';" > /tmp/biomed-hv-upd.sql
-          if npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-hv-upd.sql; then echo "Un mantenimiento no debe poder cambiarse"; exit 1; fi
-          echo "DELETE FROM dbo.biomed_mantenimiento WHERE created_by = N'ci@gsslatam.com';" > /tmp/biomed-hv-del.sql
-          if npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-hv-del.sql; then echo "Un mantenimiento no debe poder borrarse"; exit 1; fi
-          echo "UPDATE dbo.biomed_mantenimiento SET estado = N'anulado', anulado_por = N'ci@gsslatam.com', anulado_at = SYSUTCDATETIME(), motivo_anulacion = N'prueba CI' WHERE created_by = N'ci@gsslatam.com';" > /tmp/biomed-hv-anu.sql
-          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-hv-anu.sql
-          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-23-biomedica-hoja-vida-PROD.sql; then echo "El script de PROD de hoja de vida biomédica debió negarse en kronos_ci"; exit 1; fi
-          echo "EXEC sp_set_session_context N'biomedica_hoja_vida_reversa_acepta_perdida', 1;" > /tmp/biomed-hv-rev.sql && cat prisma/manual/2026-11-23-biomedica-hoja-vida-reversa.sql >> /tmp/biomed-hv-rev.sql
-          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-hv-rev.sql
-          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261123150000_biomedica_hoja_vida/migration.sql
-          # Repuestos e insumos biomédicos (2026-11-26): migración y PRUEBAS dos veces (idempotencia), objetos y PROD que se niega.
-          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261126190000_biomedica_repuestos/migration.sql
-          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261126190000_biomedica_repuestos/migration.sql
-          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-26-biomedica-repuestos-PRUEBAS.sql
-          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-26-biomedica-repuestos-PRUEBAS.sql
-          echo "IF OBJECT_ID(N'dbo.biomed_repuesto', N'U') IS NULL OR OBJECT_ID(N'dbo.biomed_repuesto_mov_solo_insercion', N'TR') IS NULL THROW 50000, N'La migración de repuestos biomédicos no dejó sus tablas o el disparador.', 1;" > /tmp/biomed-rep-ok.sql
-          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-rep-ok.sql
-          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-26-biomedica-repuestos-PROD.sql; then echo "El script de PROD de repuestos biomédicos debió negarse en kronos_ci"; exit 1; fi
+          # Biomedical life record and maintenance (phase 3, 2026-11-23): migration and TEST twice (idempotent), objects, trigger that blocks changing or deleting a maintenance, and PROD refusing.
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261123150000_biomed_life_record/migration.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261123150000_biomed_life_record/migration.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-23-biomed-life-record-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-23-biomed-life-record-TEST.sql
+          echo "IF OBJECT_ID(N'dbo.biomed_maintenance', N'U') IS NULL OR OBJECT_ID(N'dbo.biomed_maintenance_guard', N'TR') IS NULL OR COL_LENGTH(N'dbo.biomed_equipo', N'maintenance_interval_months') IS NULL OR COL_LENGTH(N'dbo.biomed_registro', N'equipment_json') IS NULL THROW 50000, N'The biomedical life record migration did not leave its columns, table or trigger.', 1;" > /tmp/biomed-lr-ok.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-lr-ok.sql
+          echo "INSERT INTO dbo.biomed_maintenance (id_company, equipment_id, performed_on, kind, responsible, created_by) VALUES (3, 1, '2026-11-23', N'preventive', N'CI', N'ci@gsslatam.com');" > /tmp/biomed-lr-ins.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-lr-ins.sql
+          echo "UPDATE dbo.biomed_maintenance SET responsible = N'other' WHERE created_by = N'ci@gsslatam.com';" > /tmp/biomed-lr-upd.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-lr-upd.sql; then echo "A maintenance must not be changed"; exit 1; fi
+          echo "DELETE FROM dbo.biomed_maintenance WHERE created_by = N'ci@gsslatam.com';" > /tmp/biomed-lr-del.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-lr-del.sql; then echo "A maintenance must not be deleted"; exit 1; fi
+          echo "UPDATE dbo.biomed_maintenance SET status = N'voided', voided_by = N'ci@gsslatam.com', voided_at = SYSUTCDATETIME(), void_reason = N'CI test' WHERE created_by = N'ci@gsslatam.com';" > /tmp/biomed-lr-void.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-lr-void.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-23-biomed-life-record-PROD.sql; then echo "The PROD biomedical life record script should have refused on kronos_ci"; exit 1; fi
+          echo "EXEC sp_set_session_context N'biomed_life_record_rollback_accepts_loss', 1;" > /tmp/biomed-lr-rollback.sql && cat prisma/manual/2026-11-23-biomed-life-record-rollback.sql >> /tmp/biomed-lr-rollback.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-lr-rollback.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261123150000_biomed_life_record/migration.sql
+          # Biomedical spare parts and supplies (2026-11-26): migration and TEST twice (idempotent), objects and PROD refusing.
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261126190000_biomed_spare_parts/migration.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261126190000_biomed_spare_parts/migration.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-26-biomed-spare-parts-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-26-biomed-spare-parts-TEST.sql
+          echo "IF OBJECT_ID(N'dbo.biomed_spare_part', N'U') IS NULL OR OBJECT_ID(N'dbo.biomed_spare_part_movement_insert_only', N'TR') IS NULL THROW 50000, N'The biomedical spare parts migration did not leave its tables or trigger.', 1;" > /tmp/biomed-sp-ok.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-sp-ok.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-26-biomed-spare-parts-PROD.sql; then echo "The PROD biomedical spare parts script should have refused on kronos_ci"; exit 1; fi
           # Agente de desarrollo en Proyectos (2026-10-27): migración y PRUEBAS dos veces (idempotencia), columna NOT NULL, PROD que se niega y la corrección de proyectos en modo LISTAR (no escribe).
           npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261027170000_agent_es_desarrollo/migration.sql
           npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261027170000_agent_es_desarrollo/migration.sql

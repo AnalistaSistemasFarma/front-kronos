@@ -6,11 +6,11 @@ import type { SgcActor, SgcDb } from './catalogs';
 import { assertTrainingManager, openTrainingTask, trainingOfRequest, trainingScopeEmails } from './training';
 
 /**
- * CAPACITACIÓN DEL SGC CON UN CURSO DE FORMACIÓN (2026-11-26; reunión de Nicolás Rivera con Juan Mora del 2026-11-23:
- * «primero configuro el curso en Formación y en la solicitud documental elijo ese curso»). Quien gestiona la capacitación
- * elige un curso ACTIVO de Formación (de la empresa o de GSS); las personas de la divulgación quedan INSCRITAS en el curso
- * (también las que se agreguen después), y su avance y certificado se ven en la capacitación de la solicitud.
- * El vínculo vive en dbo.sgc_training_course: el esquema validado `sgc` no cambia.
+ * SGC TRAINING WITH A FORMACIÓN COURSE (2026-11-26; meeting of Nicolás Rivera with Juan Mora on 2026-11-23: the course
+ * is set up first in Formación and then chosen in the document request). Whoever manages the training chooses an ACTIVE
+ * Formación course (of the company or of GSS); the people in the dissemination are ENROLLED in the course (also those
+ * added later), and their progress and certificate show in the request's training.
+ * The link lives in dbo.sgc_training_course: the validated `sgc` schema does not change.
  */
 
 type Tx = Prisma.TransactionClient;
@@ -22,7 +22,7 @@ export interface CourseOption {
   title: string;
 }
 
-/** Cursos que se pueden elegir: activos, no eliminados, de la empresa de la solicitud o de GSS (sin empresa dueña). */
+/** Courses that can be chosen: active, not deleted, of the request's company or of GSS (no owner company). */
 export async function availableCourses(db: Db, idCompany: number): Promise<CourseOption[]> {
   const rows = await db.portalCourse.findMany({
     where: { active: true, eliminado_at: null, OR: [{ id_company_owner: idCompany }, { id_company_owner: null }] },
@@ -42,20 +42,20 @@ export async function linkedCourseOfRequest(db: Db, idRequest: number): Promise<
   return c ? { idTraining: t.id_training, course: c } : null;
 }
 
-/** Inscribe en el curso ligado a la capacitación de la solicitud (sin repetir inscripciones). Devuelve cuántas creó. */
+/** Enrolls in the course linked to the request's training (no duplicate enrollments). Returns how many it created. */
 export async function enrollInLinkedCourse(db: Db, idRequest: number, emails: readonly string[]): Promise<number> {
   const linked = await linkedCourseOfRequest(db, idRequest);
   const list = [...new Set(emails.map(lower).filter((e) => e.includes('@')))];
   if (!linked || !list.length) return 0;
-  // SQL Server: Prisma no tiene skipDuplicates; se omiten las inscripciones que ya existen.
+  // SQL Server: Prisma has no skipDuplicates; existing enrollments are skipped.
   const have = new Set((await db.portalCourseEnrollment.findMany({ where: { course_id: linked.course.id, student_email: { in: list } }, select: { student_email: true } })).map((x) => lower(x.student_email)));
-  const nuevos = list.filter((e) => !have.has(e));
-  if (!nuevos.length) return 0;
-  const r = await db.portalCourseEnrollment.createMany({ data: nuevos.map((e) => ({ course_id: linked.course.id, student_email: e })) });
+  const missing = list.filter((e) => !have.has(e));
+  if (!missing.length) return 0;
+  const r = await db.portalCourseEnrollment.createMany({ data: missing.map((e) => ({ course_id: linked.course.id, student_email: e })) });
   return r.count;
 }
 
-/** Elige (o quita, con null) el curso de Formación de la capacitación; inscribe a quienes ya están en la divulgación. */
+/** Chooses (or removes, with null) the training's Formación course; enrolls whoever is already in the dissemination. */
 export async function setTrainingCourse(db: SgcDb, access: SgcCompanyAccess, idRequest: number, rawCourseId: unknown, actor: SgcActor) {
   const { request, task } = await openTrainingTask(db, idRequest);
   if (access.idCompany !== request.id_company) throw new SgcError('Solicitud no encontrada.', 404);
@@ -67,18 +67,18 @@ export async function setTrainingCourse(db: SgcDb, access: SgcCompanyAccess, idR
   const me = lower(actor.email);
   if (courseId === null) {
     await db.sgcTrainingCourse.deleteMany({ where: { id_training: t.id_training } });
-    await writeSgcAudit(db, { idCompany: request.id_company, actorEmail: me, action: SGC_AUDIT_ACTIONS.capacitacionRegistrada, entity: 'training', entityId: t.id_training, before: null, after: { cursoFormacion: null }, ip: actor.ip, userAgent: actor.userAgent });
+    await writeSgcAudit(db, { idCompany: request.id_company, actorEmail: me, action: SGC_AUDIT_ACTIONS.capacitacionRegistrada, entity: 'training', entityId: t.id_training, before: null, after: { trainingCourse: null }, ip: actor.ip, userAgent: actor.userAgent });
     return { courseId: null, enrolled: 0 };
   }
   const ok = (await availableCourses(db, request.id_company)).find((c) => c.id === courseId);
   if (!ok) throw new SgcError('El curso no está activo en Formación o no es de esta empresa.', 400);
   await db.sgcTrainingCourse.upsert({ where: { id_training: t.id_training }, create: { id_training: t.id_training, course_id: courseId, linked_by: me }, update: { course_id: courseId, linked_by: me, linked_at: new Date() } });
   const enrolled = await enrollInLinkedCourse(db, idRequest, await trainingScopeEmails(db, idRequest));
-  await writeSgcAudit(db, { idCompany: request.id_company, actorEmail: me, action: SGC_AUDIT_ACTIONS.capacitacionRegistrada, entity: 'training', entityId: t.id_training, before: null, after: { cursoFormacion: { id: ok.id, titulo: ok.title }, inscritos: enrolled }, ip: actor.ip, userAgent: actor.userAgent });
+  await writeSgcAudit(db, { idCompany: request.id_company, actorEmail: me, action: SGC_AUDIT_ACTIONS.capacitacionRegistrada, entity: 'training', entityId: t.id_training, before: null, after: { trainingCourse: { id: ok.id, title: ok.title }, enrolled }, ip: actor.ip, userAgent: actor.userAgent });
   return { courseId, enrolled };
 }
 
-/** Avance (% de materiales completados) y certificado de cada persona en el curso ligado. */
+/** Progress (% of completed materials) and certificate of each person in the linked course. */
 export async function courseProgress(db: Db, courseId: number, emails: readonly string[]): Promise<Map<string, { pct: number; certified: boolean }>> {
   const out = new Map<string, { pct: number; certified: boolean }>();
   const list = [...new Set(emails.map(lower))];

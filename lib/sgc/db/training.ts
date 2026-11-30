@@ -258,7 +258,7 @@ export interface SgcTrainingView {
   open: boolean;
   /** Sprint 10: «material» = preparación antes de la divulgación; «resultados» = carga y cierre. */
   phase: 'material' | 'resultados';
-  /** 2026-11-26: curso de Formación ligado a la capacitación. */
+  /** 2026-11-26: Formación course linked to the training. */
   course?: { id: number; title: string } | null;
   canManage: boolean;
   /** Sprint 10: Calidad puede cargar resultados (solo en la tarea de capacitación abierta). */
@@ -307,7 +307,7 @@ export interface SgcTrainingView {
     attemptNumber: number | null;
     extraAttempts: number;
     retrainings: { mode: string; sessionDate: string | null; result: string; notes: string | null; registeredBy: string | null; registeredAt: string }[];
-    /** 2026-11-26: avance (%) y certificado en el curso de Formación ligado (null sin curso). */
+    /** 2026-11-26: progress (%) and certificate in the linked Formación course (null without a course). */
     coursePct?: number | null;
     courseCertified?: boolean | null;
   }[];
@@ -337,7 +337,7 @@ export async function getTrainingView(
     (training?.retrainings ?? [])
       .filter((x) => lower(x.user_email) === email)
       .map((x) => ({ mode: x.mode, sessionDate: formatCalendarDate(x.session_date), result: x.result, notes: x.notes, registeredBy: names(x.registered_by), registeredAt: x.registered_at.toISOString() }));
-  // 2026-11-26: curso de Formación ligado (avance y certificado por persona).
+  // 2026-11-26: linked Formación course (progress and certificate per person).
   const link = training ? await db.sgcTrainingCourse.findUnique({ where: { id_training: training.id_training } }) : null;
   const linkedCourse = link ? await db.portalCourse.findUnique({ where: { id: link.course_id }, select: { id: true, title: true } }) : null;
   const progress = linkedCourse ? await courseProgress(db, linkedCourse.id, scope) : new Map<string, { pct: number; certified: boolean }>();

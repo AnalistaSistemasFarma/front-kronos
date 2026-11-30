@@ -43,7 +43,7 @@ interface Config {
   output: 'pdf' | 'pdf_docx';
   mode: 'auto' | 'revisar';
   file_name_pattern: string | null;
-  /** 2026-11-26: anexar al PDF las imágenes adjuntas de la solicitud. */
+  /** 2026-11-26: append the request's image attachments to the PDF. */
   append_images?: boolean | null;
 }
 

@@ -4,8 +4,9 @@ import { stampControlledCopy } from '../sgc/watermark';
 import type { BiomedAccess } from './access';
 import type { SealImageBytes } from '../orion/annotationStamp';
 import { sha256Hex } from '../sgc/storage';
-import { ACTIVIDAD_INSPECCION, ACTIVIDAD_LIBERACION, hoyBogota } from './hojaVida';
-import { datosDe, moverEquipos, type DatosEquipo } from './inventario';
+import { EQUIPMENT_RELEASE_ACTIVITY, LIFE_RECORD_ACTIONS, NEW_EQUIPMENT_INSPECTION_ACTIVITY, todayBogota } from './lifeRecord';
+import { datosDe, moverEquipos } from './inventario';
+import type { DatosEquipo } from './inventario';
 import { AnotacionInvalida, MAX_SELLOS, dibujarAnotaciones, leerDatos, normalizarAnotaciones, validarImagenSello, type BiomedAnotacion, type BiomedSello } from './anotaciones';
 
 /**
@@ -19,9 +20,9 @@ import { AnotacionInvalida, MAX_SELLOS, dibujarAnotaciones, leerDatos, normaliza
  *     ni se cierra; se diligencia de nuevo sobre la versión vigente. Lo ya
  *     cerrado queda como evidencia, con su versión.
  *   - El PDF diligenciado sale con la marca de copia controlada (quién y cuándo).
- *   - Fase 3 (2026-11-23): el registro queda LIGADO a su equipo del inventario
- *     (hoja de vida). En la «Inspección de equipos biomédicos nuevos» se escriben
- *     los datos del equipo y, al CERRAR la inspección, el equipo se crea en bodega.
+ *   - Phase 3 (2026-11-23): the record is LINKED to its inventory equipment
+ *     (life record). In the new-equipment inspection the equipment data is
+ *     written and, when the inspection is CLOSED, the equipment is created in stock.
  *   - Todo queda en biomed_evento (solo inserción).
  */
 
@@ -151,10 +152,10 @@ export interface BiomedRegistroResumenDto {
   createdBy: string;
   createdAt: string;
   closedAt: string | null;
-  /** Equipo del inventario al que pertenece (fase 3). */
-  idEquipo: number | null;
-  /** Inspección de equipos nuevos: el equipo se crea en el inventario al cerrarla. */
-  esInspeccion: boolean;
+  /** Inventory equipment the record belongs to (phase 3). */
+  equipmentId: number | null;
+  /** New-equipment inspection: the equipment is created in the inventory when it is closed. */
+  isNewEquipmentInspection: boolean;
   /** Borrador cuyo formato ya no está vigente: bloqueado. */
   bloqueado: boolean;
 }
@@ -187,8 +188,8 @@ export async function listRegistros(db: BiomedDb, access: BiomedAccess, filtros:
       createdBy: r.created_by,
       createdAt: r.created_at.toISOString(),
       closedAt: r.closed_at?.toISOString() ?? null,
-      idEquipo: r.id_biomed_equipo ?? null,
-      esInspeccion: r.formato.actividad === ACTIVIDAD_INSPECCION,
+      equipmentId: r.equipment_id ?? null,
+      isNewEquipmentInspection: r.formato.actividad === NEW_EQUIPMENT_INSPECTION_ACTIVITY,
       bloqueado: r.estado === 'borrador' && !vigente,
     };
   });
@@ -198,7 +199,7 @@ export async function listRegistros(db: BiomedDb, access: BiomedAccess, filtros:
 export async function createRegistro(
   db: BiomedDb,
   access: BiomedAccess,
-  input: { idFormato?: unknown; equipo?: unknown; serial?: unknown; idEquipo?: unknown; equipoDatos?: unknown },
+  input: { idFormato?: unknown; equipo?: unknown; serial?: unknown; equipmentId?: unknown; equipmentData?: unknown },
   actor: BiomedActor
 ) {
   if (!access.canUse) throw new SgcError('Sin acceso al módulo de Ingeniería biomédica.', 403);
@@ -207,29 +208,31 @@ export async function createRegistro(
   if (!formato) throw new SgcError('El formato no está habilitado en el módulo.', 404);
   const doc = await db.sgcDocument.findUnique({ where: { id_document: formato.id_document }, select: { code: true, status: true, current_version_id: true } });
   if (!doc || doc.status !== 'vigente' || !doc.current_version_id) throw new SgcError('El formato no está vigente en el SGC: no se puede diligenciar.', 409);
-  let equipo: string;
-  let serial: string | null;
-  let idEquipo: number | null = null;
-  let equipoJson: string | null = null;
-  if (formato.actividad === ACTIVIDAD_INSPECCION) {
-    // Fase 3: la inspección de un equipo NUEVO trae sus datos; el equipo se crea en bodega al cerrarla.
-    const d = datosDe((input.equipoDatos ?? {}) as Record<string, unknown>) as DatosEquipo;
+  let equipmentName: string;
+  let serialNumber: string | null;
+  let equipmentId: number | null = null;
+  let equipmentJson: string | null = null;
+  if (formato.actividad === NEW_EQUIPMENT_INSPECTION_ACTIVITY) {
+    // Phase 3: the inspection of a NEW equipment brings its data; the equipment is created in stock when it is closed.
+    const d = datosDe((input.equipmentData ?? {}) as Record<string, unknown>) as DatosEquipo;
     if (!d.equipo) throw new SgcError('Escriba el equipo que se inspecciona.', 400);
     if (!d.serie) throw new SgcError('Escriba la serie del equipo que se inspecciona.', 400);
     if (await db.biomedEquipo.findFirst({ where: { id_company: access.idCompany, serie: d.serie }, select: { id_biomed_equipo: true } })) {
       throw new SgcError(`La serie ${d.serie} ya está en el inventario: la inspección de ingreso es para equipos nuevos.`, 409);
     }
-    equipoJson = JSON.stringify({ ...d, cliente: null, sede: null, zona: null, ciudad: null });
-    equipo = d.equipo;
-    serial = d.serie;
+    equipmentJson = JSON.stringify({ ...d, cliente: null, sede: null, zona: null, ciudad: null });
+    equipmentName = d.equipo;
+    serialNumber = d.serie;
   } else {
-    const id = input.idEquipo === undefined || input.idEquipo === null || input.idEquipo === '' ? null : Number(input.idEquipo);
+    const id = input.equipmentId === undefined || input.equipmentId === null || input.equipmentId === '' ? null : Number(input.equipmentId);
     const eq = id !== null && Number.isInteger(id) ? await db.biomedEquipo.findFirst({ where: { id_biomed_equipo: id, id_company: access.idCompany } }) : null;
     if (id !== null && !eq) throw new SgcError('Equipo no encontrado.', 404);
-    equipo = eq ? eq.equipo : texto(input.equipo, 'El equipo', 200, 2);
-    serial = eq ? eq.serie : typeof input.serial === 'string' && input.serial.trim() ? input.serial.trim().slice(0, 100) : null;
-    // Si el serial es de un equipo del inventario, el formato queda en su hoja de vida.
-    idEquipo = eq?.id_biomed_equipo ?? (serial ? ((await db.biomedEquipo.findFirst({ where: { id_company: access.idCompany, serie: serial }, select: { id_biomed_equipo: true } }))?.id_biomed_equipo ?? null) : null);
+    equipmentName = eq ? eq.equipo : texto(input.equipo, 'El equipo', 200, 2);
+    serialNumber = eq ? eq.serie : typeof input.serial === 'string' && input.serial.trim() ? input.serial.trim().slice(0, 100) : null;
+    // When the serial belongs to an inventory equipment, the form goes to its life record.
+    equipmentId =
+      eq?.id_biomed_equipo ??
+      (serialNumber ? ((await db.biomedEquipo.findFirst({ where: { id_company: access.idCompany, serie: serialNumber }, select: { id_biomed_equipo: true } }))?.id_biomed_equipo ?? null) : null);
   }
   const row = await db.biomedRegistro.create({
     data: {
@@ -237,14 +240,14 @@ export async function createRegistro(
       id_biomed_formato: formato.id_biomed_formato,
       id_document: formato.id_document,
       id_document_version: doc.current_version_id,
-      equipo,
-      serial,
-      id_biomed_equipo: idEquipo,
-      equipo_json: equipoJson,
+      equipo: equipmentName,
+      serial: serialNumber,
+      equipment_id: equipmentId,
+      equipment_json: equipmentJson,
       created_by: lower(actor.email),
     },
   });
-  await evento(db, access.idCompany, 'registro.creado', actor, `${doc.code} · ${equipo}${serial ? ` (serial ${serial})` : ''}`, row.id_biomed_registro);
+  await evento(db, access.idCompany, 'registro.creado', actor, `${doc.code} · ${equipmentName}${serialNumber ? ` (serial ${serialNumber})` : ''}`, row.id_biomed_registro);
   return { id: row.id_biomed_registro };
 }
 
@@ -265,7 +268,7 @@ export async function getRegistro(db: BiomedDb, access: BiomedAccess, idRegistro
   const [resumen] = (await listRegistros(db, access)).filter((x) => x.id === r.id_biomed_registro);
   const vig = await vigenciaDe(db, r.id_document, r.id_document_version);
   const base: BiomedRegistroResumenDto =
-    resumen ?? { id: r.id_biomed_registro, idFormato: r.id_biomed_formato, code: '—', title: '—', actividad: r.formato.actividad, versionNumber: 0, equipo: r.equipo, serial: r.serial, estado: r.estado as BiomedRegistroResumenDto['estado'], createdBy: r.created_by, createdAt: r.created_at.toISOString(), closedAt: r.closed_at?.toISOString() ?? null, idEquipo: r.id_biomed_equipo ?? null, esInspeccion: r.formato.actividad === ACTIVIDAD_INSPECCION, bloqueado: !vig.vigente };
+    resumen ?? { id: r.id_biomed_registro, idFormato: r.id_biomed_formato, code: '—', title: '—', actividad: r.formato.actividad, versionNumber: 0, equipo: r.equipo, serial: r.serial, estado: r.estado as BiomedRegistroResumenDto['estado'], createdBy: r.created_by, createdAt: r.created_at.toISOString(), closedAt: r.closed_at?.toISOString() ?? null, equipmentId: r.equipment_id ?? null, isNewEquipmentInspection: r.formato.actividad === NEW_EQUIPMENT_INSPECTION_ACTIVITY, bloqueado: !vig.vigente };
   const esAutor = lower(r.created_by) === lower(viewerEmail);
   return {
     ...base,
@@ -294,19 +297,19 @@ export async function saveAnotaciones(db: BiomedDb, access: BiomedAccess, idRegi
   return { saved: anotaciones.length };
 }
 
-/** Cierra el registro: queda como evidencia (no se modifica más). En la inspección de ingreso, crea el equipo en bodega. */
+/** Closes the record: it stays as evidence (no more changes). For the intake inspection, creates the equipment in stock. */
 export async function closeRegistro(db: BiomedDb, access: BiomedAccess, idRegistro: number, actor: BiomedActor) {
   const r = await editable(db, access, idRegistro, actor);
   if (leerDatos(r.data_json).anotaciones.length === 0) throw new SgcError('El formato está vacío: diligéncielo antes de cerrarlo.');
   const now = new Date();
   const email = lower(actor.email);
-  if (r.equipo_json && r.id_biomed_equipo === null) {
-    const d = JSON.parse(r.equipo_json) as DatosEquipo;
+  if (r.equipment_json && r.equipment_id === null) {
+    const d = JSON.parse(r.equipment_json) as DatosEquipo;
     const code = (await db.sgcDocument.findUnique({ where: { id_document: r.id_document }, select: { code: true } }))?.code ?? 'inspección';
-    const creado = await db
+    const createdId = await db
       .$transaction(async (tx) => {
         const eq = await tx.biomedEquipo.create({
-          data: { id_company: access.idCompany, ...d, equipo: d.equipo!, serie: d.serie!, estado: 'bodega', fecha_ingreso: hoyBogota(now), created_by: email },
+          data: { id_company: access.idCompany, ...d, equipo: d.equipo!, serie: d.serie!, estado: 'bodega', intake_date: todayBogota(now), created_by: email },
           select: { id_biomed_equipo: true },
         });
         await tx.biomedEquipoEvento.create({
@@ -314,37 +317,45 @@ export async function closeRegistro(db: BiomedDb, access: BiomedAccess, idRegist
             id_company: access.idCompany,
             id_biomed_equipo: eq.id_biomed_equipo,
             accion: 'alta',
-            despues: JSON.stringify({ ...d, estado: 'bodega', inspeccion: r.id_biomed_registro }),
+            despues: JSON.stringify({ ...d, estado: 'bodega', inspectionRecordId: r.id_biomed_registro }),
             justificacion: `Inspección de ingreso ${code} · registro #${r.id_biomed_registro}`,
             actor_email: email,
             ip: actor.ip ?? null,
           },
         });
-        await tx.biomedRegistro.update({ where: { id_biomed_registro: r.id_biomed_registro }, data: { estado: 'cerrado', id_biomed_equipo: eq.id_biomed_equipo, closed_by: email, closed_at: now, updated_by: email, updated_at: now } });
+        await tx.biomedRegistro.update({ where: { id_biomed_registro: r.id_biomed_registro }, data: { estado: 'cerrado', equipment_id: eq.id_biomed_equipo, closed_by: email, closed_at: now, updated_by: email, updated_at: now } });
         return eq.id_biomed_equipo;
       })
       .catch((e: unknown) => {
         if ((e as { code?: string })?.code === 'P2002') throw new SgcError(`La serie ${d.serie} ya está en el inventario: no se puede cerrar la inspección de ingreso.`, 409);
         throw e;
       });
-    await evento(db, access.idCompany, 'registro.cerrado', actor, `${r.equipo} · equipo creado en el inventario (#${creado})`, r.id_biomed_registro);
-    return { closed: true, idEquipo: creado };
+    await evento(db, access.idCompany, 'registro.cerrado', actor, `${r.equipo} · equipo creado en el inventario (#${createdId})`, r.id_biomed_registro);
+    return { closed: true, equipmentId: createdId };
   }
   await db.biomedRegistro.update({ where: { id_biomed_registro: r.id_biomed_registro }, data: { estado: 'cerrado', closed_by: email, closed_at: now, updated_by: email, updated_at: now } });
   await evento(db, access.idCompany, 'registro.cerrado', actor, `${r.equipo}`, r.id_biomed_registro);
-  // 2026-11-26 (Calidad OLP): la LIBERACIÓN tras el acondicionamiento deja el equipo disponible. Si estaba dañado o
-  // faltante, vuelve a bodega (como «Reintegrar», sin cobro); en todo caso queda el evento en su trazabilidad.
-  if (r.formato.actividad === ACTIVIDAD_LIBERACION && r.id_biomed_equipo) {
+  // 2026-11-26 (Calidad OLP): the RELEASE after reconditioning makes the equipment available again. If it was damaged or
+  // missing, it goes back to stock (like «Reintegrar», without a charge); either way the event stays in its traceability.
+  if (r.formato.actividad === EQUIPMENT_RELEASE_ACTIVITY && r.equipment_id) {
     const code = (await db.sgcDocument.findUnique({ where: { id_document: r.id_document }, select: { code: true } }))?.code ?? 'liberación';
-    const motivo = `Liberado tras acondicionamiento: ${code} · registro #${r.id_biomed_registro}`;
-    const eq = await db.biomedEquipo.findFirst({ where: { id_biomed_equipo: r.id_biomed_equipo, id_company: access.idCompany }, select: { estado: true } });
+    const reason = `Liberado tras acondicionamiento: ${code} · registro #${r.id_biomed_registro}`;
+    const eq = await db.biomedEquipo.findFirst({ where: { id_biomed_equipo: r.equipment_id, id_company: access.idCompany }, select: { estado: true } });
     if (eq && (eq.estado === 'danado' || eq.estado === 'faltante')) {
-      await moverEquipos(db, access, { accion: 'reintegrar', ids: [r.id_biomed_equipo], observacion: motivo }, actor);
+      await moverEquipos(db, access, { accion: 'reintegrar', ids: [r.equipment_id], observacion: reason }, actor);
     }
     await db.biomedEquipoEvento.create({
-      data: { id_company: access.idCompany, id_biomed_equipo: r.id_biomed_equipo, accion: 'liberacion', despues: JSON.stringify({ registro: r.id_biomed_registro, estado: 'bodega' }), justificacion: motivo, actor_email: email, ip: actor.ip ?? null },
+      data: {
+        id_company: access.idCompany,
+        id_biomed_equipo: r.equipment_id,
+        accion: LIFE_RECORD_ACTIONS.release,
+        despues: JSON.stringify({ formRecordId: r.id_biomed_registro, status: 'bodega' }),
+        justificacion: reason,
+        actor_email: email,
+        ip: actor.ip ?? null,
+      },
     });
-    return { closed: true, liberado: true };
+    return { closed: true, released: true };
   }
   return { closed: true };
 }

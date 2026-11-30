@@ -29,7 +29,7 @@ export type TableColumnType =
   | 'select'
   | 'yesno'
   | 'url'
-  /** 2026-11-26: persona de SynerLink (p. ej. el grupo auditor), elegida de los usuarios activos. */
+  /** 2026-11-26: a SynerLink person (e.g. the audit team), chosen from the active users. */
   | 'user'
   | 'sap_items'
   | 'sap_business_partners';
