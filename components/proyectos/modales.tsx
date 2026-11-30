@@ -480,6 +480,28 @@ export function InvitarModal({
   const [q, setQ] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Warning (2026-11-29): project agents the selected people do not have assigned.
+  const [warnings, setWarnings] = useState<{ idUser: string; name: string; agents: string[] }[]>([]);
+
+  useEffect(() => {
+    if (!opened || elegidos.length === 0) {
+      setWarnings([]);
+      return;
+    }
+    let active = true;
+    const t = setTimeout(() => {
+      void apiGet<{ warnings: { idUser: string; name: string; agents: string[] }[] }>(
+        `/api/proyectos/${proyecto.idProject}/miembros?agents=${encodeURIComponent(elegidos.join(','))}`,
+        'No se pudo revisar los asistentes.'
+      ).then((r) => {
+        if (active) setWarnings(r.ok ? r.data.warnings : []);
+      });
+    }, 300);
+    return () => {
+      active = false;
+      clearTimeout(t);
+    };
+  }, [opened, elegidos, proyecto.idProject]);
 
   useEffect(() => {
     if (!opened) return;
@@ -528,9 +550,25 @@ export function InvitarModal({
     >
       <ErrorArriba error={error} onClose={() => setError(null)} />
       <Text size='xs' c='dimmed'>
-        Aparecen las personas de cualquier empresa del grupo con el permiso Proyectos. Verán todo lo trabajado en el proyecto; solo hablan con los
-        asistentes que tengan asignados.
+        Aparecen las personas de cualquier empresa del grupo con el permiso Proyectos. Verán todo lo trabajado en el proyecto. Un asistente que no
+        tengan asignado lo usan solo en las conversaciones del proyecto con él.
       </Text>
+      {warnings.length > 0 && (
+        <Alert color='yellow' radius='md' icon={<IconAlertCircle size={18} />} py={8} data-testid='proyecto-invitar-aviso-asistentes'>
+          <Text size='xs' fw={600}>
+            Atención: {warnings.length === 1 ? 'esta persona no tiene asignados' : 'estas personas no tienen asignados'} algunos asistentes del proyecto.
+          </Text>
+          {warnings.map((a) => (
+            <Text size='xs' key={a.idUser}>
+              {a.name}: {a.agents.join(', ')}.
+            </Text>
+          ))}
+          <Text size='xs'>
+            Podrá{warnings.length === 1 ? '' : 'n'} usarlos solo en las conversaciones de este proyecto con esos asistentes, no en otras ni en su chat. Los
+            asistentes trabajan con sus conectores (por ejemplo SAP) también para {warnings.length === 1 ? 'esta persona' : 'estas personas'}.
+          </Text>
+        </Alert>
+      )}
       <Stack gap={4}>
         <Text size='sm' fw={500}>
           Rol

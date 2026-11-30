@@ -71,13 +71,9 @@ export async function publicarMensajeDePersona(
     personasAvisar = r.personas;
   }
 
-  // MIEMBRO SIN EL ASISTENTE (2026-11-27, proyectos multiempresa): escribe como
-  // miembro humano. Su mensaje no despierta al principal ni a ningún asistente
-  // (ni por mención): nace entregado y solo avisa a las personas mencionadas.
-  if (guard.kind === 'project' && guard.projectWritable.ok && guard.projectWritable.soloPersonas) {
-    principalAtiende = false;
-    entregas.idAgents = [];
-  }
+  // MEMBER WITHOUT THE AGENT (2026-11-29, formerly «people only»): uses the
+  // agent of THIS conversation like any member; other agents can be mentioned
+  // only if the person has them (mencionablesDelHilo already filters).
 
   // MESA DE DISCUSIÓN (2026-11-04): lo que escribe una persona en una mesa NO
   // despierta al moderador fuera de turno; todos lo leen en su siguiente turno.
