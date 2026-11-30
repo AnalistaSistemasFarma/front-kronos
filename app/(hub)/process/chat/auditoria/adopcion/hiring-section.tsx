@@ -9,7 +9,7 @@ import { getChartUiColors, mergeChartOptionsForTheme } from "../../../../../../l
 import type { HiringDto } from "../../../../../../lib/agent-audit/hiring-db";
 
 /**
- * CONTRATACIÓN DEL GRUPO VS IA (Nicolás Rivera, 2026-11-30): monthly hires per company (SAP employee business
+ * GROUP HIRING VS AI (requested by Nicolás Rivera, 2026-11-30): monthly hires per company (SAP employee business
  * partners) against cumulative agents and people working with agents; coverage per company and roles with 2+
  * people. Single-person roles are never listed (only totals). THE GATE IS IN THE ENDPOINT.
  */
@@ -32,6 +32,9 @@ const COMPANY_COLORS: Record<string, [string, string]> = {
   MEDITRACK: ["#868e96", "#ced4da"],
 };
 
+
+const ROLES_HINT_START =
+  "Cargos con 2 o más personas por empresa y área. Primero los de oficina; los operativos o de planta (producción, mantenimiento, microbiología, inspección, ventas de campo…) van al final. «Usan IA» = escribieron a un agente en los últimos";
 export default function HiringSection({ companyId, refreshKey, dark }: { companyId: string | null; refreshKey: number; dark: boolean }) {
   const [data, setData] = useState<HiringDto | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -224,9 +227,8 @@ export default function HiringSection({ companyId, refreshKey, dark }: { company
           Cargos con varias personas: oportunidad de cobertura con agentes
         </Text>
         <Text size="xs" c="dimmed" mb="sm">
-          Cargos con 2 o más personas por empresa y área. Primero los de oficina; los operativos o de planta (producción,
-          mantenimiento, microbiología, inspección, ventas de campo…) van al final. «Usan IA» = escribieron a un agente en los
-          últimos {data.aiRecentDays} días. Los cargos de una sola persona no se listan.
+          {ROLES_HINT_START}
+          {data.aiRecentDays} días. Los cargos de una sola persona no se listan.
         </Text>
         {!cov ? (
           <Text size="sm" c="dimmed">

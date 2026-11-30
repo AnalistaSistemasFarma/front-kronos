@@ -1,5 +1,5 @@
 /**
- * AUDITORÍA DE AGENTES → CONTRATACIÓN DEL GRUPO VS IA (Nicolás Rivera, 2026-11-30, project 21 conv 165).
+ * AGENT AUDIT → GROUP HIRING VS AI (requested by Nicolás Rivera, 2026-11-30, project 21 conv 165).
  *
  * Pure rules (no DB, no network):
  *   - Monthly hires per company = SAP B1 business partners of the EMPLOYEE group created that month

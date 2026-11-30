@@ -21,7 +21,7 @@ import {
 } from "./hiring-model";
 
 /**
- * AUDITORÍA DE AGENTES → CONTRATACIÓN DEL GRUPO VS IA (Nicolás Rivera, 2026-11-30). ALL READ-ONLY.
+ * AGENT AUDIT → GROUP HIRING VS AI (requested by Nicolás Rivera, 2026-11-30). ALL READ-ONLY.
  *
  * Sources:
  *   - SAP B1 Service Layer of each company (the active row of dbo.sap_endpoints, same as the other SAP readers):
