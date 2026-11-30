@@ -5,19 +5,17 @@ import {
   Alert,
   Badge,
   Button,
+  Grid,
   Group,
   Modal,
   NumberInput,
-  ScrollArea,
   Select,
   SimpleGrid,
   Skeleton,
   Stack,
-  Table,
   Text,
   TextInput,
   ThemeIcon,
-  Tooltip,
   ActionIcon,
 } from '@mantine/core';
 import {
@@ -26,8 +24,6 @@ import {
   IconBell,
   IconCheck,
   IconDeviceFloppy,
-  IconEdit,
-  IconGitPullRequest,
   IconLicense,
   IconMail,
   IconPlus,
@@ -41,14 +37,12 @@ import {
   SOFTWARE_KINDS,
   SOFTWARE_TEXT_LIMITS,
   expiryState,
-  kindLabel,
-  licenseTypeLabel,
   type SoftwareInput,
   type SoftwareItem,
 } from '../../lib/it-dashboard/software';
-import { formatDate, formatMoney, formatNumber, text } from './assetFormat';
 import ChangeControlPanel from './ChangeControlPanel';
 import ExpiryCalendar from './ExpiryCalendar';
+import SoftwareSections from './SoftwareSections';
 
 type FieldErrors = Partial<Record<keyof SoftwareInput, string>>;
 type FormState = Omit<SoftwareInput, 'companyId' | 'kind' | 'licenses' | 'cost'> & {
@@ -164,21 +158,6 @@ function NotifyEmailsField({
           Aún no hay correos de notificación.
         </Text>
       )}
-    </Stack>
-  );
-}
-
-function ExpiryBadge({ date }: { date: string }) {
-  const state = expiryState(date);
-  if (state === 'none') return <>—</>;
-  const color = state === 'expired' ? 'red' : state === 'soon' ? 'orange' : 'teal';
-  const label = state === 'expired' ? 'Vencido' : state === 'soon' ? 'Por vencer' : 'Vigente';
-  return (
-    <Stack gap={2}>
-      <Text size='sm'>{formatDate(date)}</Text>
-      <Badge size='xs' variant='light' color={color}>
-        {label}
-      </Badge>
     </Stack>
   );
 }
@@ -511,112 +490,32 @@ export default function SoftwareModal({
               {notice}
             </Alert>
           ) : null}
-          {/* Expiry calendar, first thing in the window (requested 2026-11-30). */}
-          <ExpiryCalendar items={items} onOpen={(i) => setMode(i)} />
-          {counts.expired > 0 || counts.soon > 0 ? (
-            <Alert icon={<IconAlertCircle size={18} />} color={counts.expired > 0 ? 'red' : 'orange'} variant='light'>
-              {counts.expired > 0 ? `${counts.expired} vencido(s)` : ''}
-              {counts.expired > 0 && counts.soon > 0 ? ' · ' : ''}
-              {counts.soon > 0 ? `${counts.soon} por vencer en los próximos 30 días` : ''}
-            </Alert>
-          ) : null}
-          <Group justify='space-between'>
-            <Text size='sm' c='dimmed'>
-              {`${formatNumber(items.length)} registros`}
-            </Text>
-            <Button leftSection={<IconPlus size={16} />} onClick={() => setMode('new')}>
-              Registrar software
-            </Button>
-          </Group>
-          {items.length === 0 ? (
-            <Text c='dimmed' ta='center' py='lg' size='sm'>
-              Aún no hay software ni certificados registrados.
-            </Text>
-          ) : (
-            <ScrollArea.Autosize mah='60vh' type='auto'>
-              <Table striped highlightOnHover withTableBorder stickyHeader miw={1250}>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>Tipo</Table.Th>
-                    <Table.Th>Descripción</Table.Th>
-                    {companyId == null ? <Table.Th>Empresa</Table.Th> : null}
-                    <Table.Th>Proveedor</Table.Th>
-                    <Table.Th>Licencia</Table.Th>
-                    <Table.Th ta='right'>Licencias</Table.Th>
-                    <Table.Th>Asignado a</Table.Th>
-                    <Table.Th>Correo de registro</Table.Th>
-                    <Table.Th>Compra</Table.Th>
-                    <Table.Th>Vencimiento</Table.Th>
-                    <Table.Th ta='right'>Costo</Table.Th>
-                    <Table.Th>Aviso</Table.Th>
-                    <Table.Th aria-label='Editar' />
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {items.map((i) => (
-                    <Table.Tr key={i.id}>
-                      <Table.Td>
-                        <Badge variant='light' color={i.kind === 'certificado' ? 'grape' : i.kind === 'dominio' ? 'teal' : 'blue'}>
-                          {kindLabel(i.kind)}
-                        </Badge>
-                      </Table.Td>
-                      <Table.Td>
-                        <Text size='sm' fw={500}>
-                          {i.description}
-                        </Text>
-                      </Table.Td>
-                      {companyId == null ? <Table.Td>{i.company}</Table.Td> : null}
-                      <Table.Td>{text(i.provider)}</Table.Td>
-                      <Table.Td>{licenseTypeLabel(i.licenseType) || '—'}</Table.Td>
-                      <Table.Td ta='right'>{i.licenses == null ? '—' : formatNumber(i.licenses)}</Table.Td>
-                      <Table.Td>{text(i.assignedTo)}</Table.Td>
-                      <Table.Td>{text(i.platformEmail)}</Table.Td>
-                      <Table.Td>{formatDate(i.purchaseDate || null)}</Table.Td>
-                      <Table.Td>
-                        <ExpiryBadge date={i.expirationDate} />
-                      </Table.Td>
-                      <Table.Td ta='right'>{i.cost == null ? '—' : formatMoney(i.cost)}</Table.Td>
-                      <Table.Td>
-                        {i.notifyEmails.length ? (
-                          <Tooltip
-                            label={`${i.notifyEmails.join(', ')}${i.noticeSentAt ? ` · último aviso ${formatDate(i.noticeSentAt)}` : ''}`}
-                            withArrow
-                            multiline
-                            maw={320}
-                          >
-                            <Badge size='sm' variant='light' color='blue' leftSection={<IconBell size={12} />}>
-                              {i.notifyEmails.length}
-                            </Badge>
-                          </Tooltip>
-                        ) : (
-                          '—'
-                        )}
-                      </Table.Td>
-                      <Table.Td>
-                        <Group gap={2} wrap='nowrap'>
-                          <Tooltip label='Control de cambios' withArrow>
-                            <ActionIcon
-                              variant='subtle'
-                              color='grape'
-                              aria-label={`Control de cambios de ${i.description}`}
-                              onClick={() => setChangesFor(i)}
-                            >
-                              <IconGitPullRequest size={16} />
-                            </ActionIcon>
-                          </Tooltip>
-                          <Tooltip label='Editar' withArrow>
-                            <ActionIcon variant='subtle' aria-label={`Editar ${i.description}`} onClick={() => setMode(i)}>
-                              <IconEdit size={16} />
-                            </ActionIcon>
-                          </Tooltip>
-                        </Group>
-                      </Table.Td>
-                    </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
-            </ScrollArea.Autosize>
-          )}
+          {/* Layout requested 2026-11-30: sections list on the left, compact calendar on the right. */}
+          <Grid gutter='md' align='flex-start'>
+            <Grid.Col span={{ base: 12, md: 8 }} order={{ base: 2, md: 1 }}>
+              <SoftwareSections
+                items={items}
+                showCompany={companyId == null}
+                onEdit={(i) => setMode(i)}
+                onChanges={(i) => setChangesFor(i)}
+              />
+            </Grid.Col>
+            <Grid.Col span={{ base: 12, md: 4 }} order={{ base: 1, md: 2 }}>
+              <Stack gap='sm'>
+                <Button leftSection={<IconPlus size={16} />} onClick={() => setMode('new')} fullWidth>
+                  Registrar software
+                </Button>
+                <ExpiryCalendar items={items} onOpen={(i) => setMode(i)} />
+                {counts.expired > 0 || counts.soon > 0 ? (
+                  <Alert icon={<IconAlertCircle size={18} />} color={counts.expired > 0 ? 'red' : 'orange'} variant='light' p='xs'>
+                    {counts.expired > 0 ? `${counts.expired} vencido(s)` : ''}
+                    {counts.expired > 0 && counts.soon > 0 ? ' · ' : ''}
+                    {counts.soon > 0 ? `${counts.soon} por vencer en los próximos 30 días` : ''}
+                  </Alert>
+                ) : null}
+              </Stack>
+            </Grid.Col>
+          </Grid>
         </Stack>
       )}
     </Modal>
