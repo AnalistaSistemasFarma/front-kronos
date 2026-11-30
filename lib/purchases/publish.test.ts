@@ -114,6 +114,7 @@ describe('orphan attachment guard', () => {
     expect(isAttachmentEntryError("Entrada de anexo no válida  [OPRQ.AtcEntry] , '374'")).toBe(true);
     expect(isAttachmentEntryError('A file with this name already exists. [Attachments2_Lines.FileName]')).toBe(false);
     expect(isAttachmentEntryError('Other error')).toBe(false);
+    expect(isAttachmentEntryError('No se encontró el archivo del anexo')).toBe(true);
   });
 
   it('keeps the note within the 254-character SAP limit', () => {

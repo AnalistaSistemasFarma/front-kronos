@@ -55,7 +55,10 @@ const COMMENTS_MAX_LENGTH = 254;
 export function isAttachmentEntryError(message: string | null | undefined): boolean {
   const m = String(message ?? '');
   if (!m || /already exists|ya existe/i.test(m)) return false;
-  return /AtcEntry|AttachmentEntry|attachment entry|entrada de anexo/i.test(m);
+  return (
+    /AtcEntry|AttachmentEntry|attachment entry|entrada de anexo|Attachments2/i.test(m) ||
+    /(file|fichero|archivo|anexo|attachment).{0,60}(not found|cannot be found|does not exist|no existe|no se encontr|no se puede encontrar)|(no se encontr|no se puede encontrar|cannot find|could not find).{0,60}(file|fichero|archivo|anexo|attachment)/i.test(m)
+  );
 }
 
 /** Visible note (Spanish, end users read SAP comments) kept within 254 characters. */
@@ -241,7 +244,7 @@ export async function publishApprovedDraft(sap: PublishSap, draftDocEntry: numbe
     }
   }
 
-  // Paso 2 (con If-Match: si cambio en SAPSEND entretanto, falla y se reintenta luego).
+  // Step 2 (with If-Match: if SAPSEND changed it meanwhile, it fails and is retried later).
   await sap.markDraftApproved(draftDocEntry, firm.DocEntry, etag);
 
   // Step 3, best-effort like SAPSEND: the request is already approved.
