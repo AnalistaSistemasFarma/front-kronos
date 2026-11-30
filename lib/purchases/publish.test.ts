@@ -85,6 +85,27 @@ describe('publishApprovedDraft', () => {
   });
 });
 
+describe('checkAttachmentEntry', () => {
+  it('flags missing files only with a Service Layer error body', async () => {
+    vi.resetModules();
+    const slError = JSON.stringify({ error: { code: -1, message: { value: 'File not found' } } });
+    const getBinary = vi
+      .fn()
+      .mockRejectedValueOnce(new SapError('GET fallo (400)', 400, slError))
+      .mockRejectedValueOnce(new SapError('GET fallo (502)', 502, 'Bad gateway'));
+    vi.doMock('../sap/serviceLayer', async (orig) => ({
+      ...(await orig<typeof import('../sap/serviceLayer')>()),
+      sapGet: vi.fn().mockResolvedValue({ Attachments2_Lines: [{ FileName: 'a', FileExtension: 'pdf' }] }),
+      sapGetBinary: getBinary,
+    }));
+    const mod = await import('./publish');
+    const session = {} as never;
+    expect((await mod.checkAttachmentEntry(session, 374)).status).toBe('broken');
+    expect((await mod.checkAttachmentEntry(session, 374)).status).toBe('unknown');
+    vi.doUnmock('../sap/serviceLayer');
+  });
+});
+
 describe('orphan attachment guard', () => {
   const withAttachment = () => draft({ AttachmentEntry: 374 });
 

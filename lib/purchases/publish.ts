@@ -99,8 +99,9 @@ export interface PublishSap {
   clearDraftAttachment: (docEntry: number) => Promise<void>;
 }
 
+/** Duck-typed SapError status check (robust across module instances). */
 const isSapStatus = (err: unknown, pred: (status: number) => boolean) =>
-  err instanceof SapError && pred(err.status);
+  err instanceof Error && typeof (err as Partial<SapError>).status === 'number' && pred((err as SapError).status);
 
 /** Service Layer check of an attachment entry. Inconclusive results never count as broken. */
 export async function checkAttachmentEntry(
@@ -131,7 +132,11 @@ export async function checkAttachmentEntry(
       );
       return { status: 'valid' };
     } catch (err) {
-      const missing = isSapStatus(err, (s) => s >= 400 && s !== 401 && s !== 403);
+      // Only a Service Layer error body proves the file is missing; auth and
+      // gateway failures are inconclusive and keep the attachment.
+      const missing =
+        isSapStatus(err, (s) => s >= 400 && ![401, 403, 502, 503, 504].includes(s)) &&
+        /"error"\s*:/.test((err as SapError).detail ?? '');
       if (!missing) return { status: 'unknown', reason: 'file_probe_failed' };
     }
   }
@@ -185,7 +190,7 @@ export async function publishApprovedDraft(sap: PublishSap, draftDocEntry: numbe
     };
   }
 
-  // Paso 1, idempotente por la marca.
+  // Step 1, idempotent through the marker.
   const existing = await sap.findFirmByMarker(firmMarker(draftDocEntry));
   let etag = draft['odata.etag'];
   let droppedAttachment: DroppedAttachment | undefined;
@@ -239,7 +244,7 @@ export async function publishApprovedDraft(sap: PublishSap, draftDocEntry: numbe
   // Paso 2 (con If-Match: si cambio en SAPSEND entretanto, falla y se reintenta luego).
   await sap.markDraftApproved(draftDocEntry, firm.DocEntry, etag);
 
-  // Paso 3, best-effort como en SAPSEND: la solicitud ya quedo aprobada.
+  // Step 3, best-effort like SAPSEND: the request is already approved.
   await sap.setFirmSolCom(firm.DocEntry).catch(() => undefined);
 
   return {
