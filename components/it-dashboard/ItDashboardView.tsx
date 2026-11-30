@@ -243,8 +243,11 @@ function SectionButton({
               style={{
                 color,
                 lineHeight: 1.1,
-                fontSize: 'clamp(1.15rem, 1.6vw, 1.6rem)',
-                overflowWrap: 'anywhere',
+                // Smaller title that never splits a word («Proveedore / s» was reported on 2026-11-30).
+                fontSize: 'clamp(1rem, 1.25vw, 1.4rem)',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
               }}
             >
               {label}
@@ -257,7 +260,7 @@ function SectionButton({
               </Text>
             )}
           </Stack>
-          <Icon size={32} stroke={1.6} color={color} style={{ flexShrink: 0 }} />
+          <Icon size={28} stroke={1.6} color={color} style={{ flexShrink: 0 }} />
         </Group>
       </Card>
     </UnstyledButton>
