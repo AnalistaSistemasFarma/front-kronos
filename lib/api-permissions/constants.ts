@@ -95,7 +95,15 @@ export const API_PERMISSION_SYSTEM_LABELS: Record<string, string> = {
   portal_terceros: 'Portal de terceros',
   mexico: 'México',
   sap: 'SAP',
+  nexo_gss: 'Nexo GSS',
 };
+
+/**
+ * Permiso con el que Nexo GSS (antes «API SAP») descarga la configuración de vistas y usuarios de
+ * reportes: GET /api/integrations/nexo-gss/config (2026-11-30). Script:
+ * prisma/manual/2026-11-30-nexo-gss-vistas-reportes-*.sql.
+ */
+export const NEXO_GSS_CONFIG_PERMISSION = 'nexo_gss_config_read';
 
 export function permissionSystemLabel(system: string): string {
   return API_PERMISSION_SYSTEM_LABELS[system] ?? system;

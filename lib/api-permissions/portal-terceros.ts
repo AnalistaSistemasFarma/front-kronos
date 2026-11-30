@@ -11,7 +11,8 @@
  * detalle técnico solo va al registro del servidor.
  */
 import 'server-only';
-import { createPrivateKey, randomUUID, sign, type KeyObject } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { privateKey, signEdDsaJwt } from './jws';
 import {
   mergeSapPartners,
   parsePortalAccess,
@@ -30,35 +31,30 @@ const SAP_API_TIMEOUT_MS = 10_000;
 const SAP_API_PATH = '/b1s/v1/BusinessPartners';
 const TOKEN_LIFETIME_SECONDS = 60;
 /** `sub` del token (auditoría y límite por minuto de la API SAP). */
-const TOKEN_SUBJECT = 'synerlink-permisos-api';
+export const SAP_API_TOKEN_SUBJECT = 'synerlink-permisos-api';
 
 export type PortalResult<T> = { status: 'ok'; value: T } | { status: 'not_configured' } | { status: 'error' };
 
-const b64url = (value: string | Buffer) => Buffer.from(value).toString('base64url');
-
-let cachedKey: { pem: string; key: KeyObject } | null = null;
-function privateKey(pem: string): KeyObject {
-  if (cachedKey?.pem !== pem) cachedKey = { pem, key: createPrivateKey(pem) };
-  return cachedKey.key;
-}
-
-function signToken(config: { privateKeyPem: string; issuer: string; audience: string }, company: string): string {
+/**
+ * Token de uso único (60 s) para la API SAP / Nexo GSS. `scope` por defecto `suppliers:search`;
+ * lib/nexo-gss/inspect.ts lo usa con `views:inspect` (2026-11-30).
+ */
+export function signSapApiToken(
+  config: { privateKeyPem: string; issuer: string; audience: string },
+  company: string,
+  scope = 'suppliers:search'
+): string {
   const now = Math.floor(Date.now() / 1000);
-  const header = b64url(JSON.stringify({ alg: 'EdDSA', typ: 'JWT' }));
-  const payload = b64url(
-    JSON.stringify({
-      iss: config.issuer,
-      aud: config.audience,
-      sub: TOKEN_SUBJECT,
-      jti: randomUUID(),
-      iat: now,
-      exp: now + TOKEN_LIFETIME_SECONDS,
-      scope: 'suppliers:search',
-      company,
-    })
-  );
-  const input = `${header}.${payload}`;
-  return `${input}.${b64url(sign(null, Buffer.from(input), privateKey(config.privateKeyPem)))}`;
+  return signEdDsaJwt(config.privateKeyPem, {
+    iss: config.issuer,
+    aud: config.audience,
+    sub: SAP_API_TOKEN_SUBJECT,
+    jti: randomUUID(),
+    iat: now,
+    exp: now + TOKEN_LIFETIME_SECONDS,
+    scope,
+    company,
+  });
 }
 
 type CompanyResult = { empresa: PortalTerceroEmpresa; body: unknown } | null;
@@ -79,7 +75,7 @@ async function searchSap(query: SapSupplierQuery): Promise<PortalResult<PortalTe
       try {
         const res = await fetch(`${config.baseUrl}${SAP_API_PATH}?${params.toString()}`, {
           method: 'GET',
-          headers: { Authorization: `Bearer ${signToken(config, empresa.clave)}`, Accept: 'application/json' },
+          headers: { Authorization: `Bearer ${signSapApiToken(config, empresa.clave)}`, Accept: 'application/json' },
           cache: 'no-store',
           redirect: 'error',
           signal: AbortSignal.timeout(SAP_API_TIMEOUT_MS),
