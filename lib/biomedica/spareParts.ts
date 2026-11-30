@@ -1,6 +1,7 @@
 import { SgcError } from '../sgc/errors';
 import type { BiomedAccess } from './access';
 import type { BiomedDb, InvActor } from './inventario';
+import type { SheetColumn, SheetRow } from './sheetImport';
 
 /**
  * BIOMEDICAL ENGINEERING · SPARE PARTS AND SUPPLIES (2026-11-26; meeting of Nicolás Rivera with Juan Mora on
@@ -99,9 +100,8 @@ export async function listSpareParts(db: BiomedDb, access: BiomedAccess, f: { ki
   return rows.map(toSparePartDto);
 }
 
-/** Creates or edits a spare part's data (not its stock: that only changes with movements). */
-export async function saveSparePart(db: BiomedDb, access: BiomedAccess, input: Record<string, unknown>, actor: InvActor) {
-  assertCanUse(access);
+/** Validates and normalizes the data of a spare part (shared by the form and the Excel load). */
+export function validateSparePartInput(input: Record<string, unknown>) {
   const kind = String(input.kind ?? '') as SparePartKind;
   if (!SPARE_PART_KINDS.includes(kind)) throw new SgcError('Elija si es repuesto o insumo.', 400);
   const data = {
@@ -115,6 +115,14 @@ export async function saveSparePart(db: BiomedDb, access: BiomedAccess, input: R
     item_code_sap: text(input.itemCodeSap, 'el artículo de SAP', 50),
     active: input.active !== false,
   };
+  const initial = input.initialStock === undefined || input.initialStock === null || input.initialStock === '' ? 0 : parseQuantity(input.initialStock, 'la existencia inicial', true);
+  return { data, initial };
+}
+
+/** Creates or edits a spare part's data (not its stock: that only changes with movements). */
+export async function saveSparePart(db: BiomedDb, access: BiomedAccess, input: Record<string, unknown>, actor: InvActor, ownTransaction = true) {
+  assertCanUse(access);
+  const { data, initial } = validateSparePartInput(input);
   const email = lower(actor.email);
   const id = input.id === undefined || input.id === null ? null : Number(input.id);
   if (id) {
@@ -123,8 +131,7 @@ export async function saveSparePart(db: BiomedDb, access: BiomedAccess, input: R
     await db.biomedSparePart.update({ where: { id_biomed_spare_part: id }, data: { ...data, updated_by: email, updated_at: new Date() } });
     return { id };
   }
-  const initial = input.initialStock === undefined || input.initialStock === null || input.initialStock === '' ? 0 : parseQuantity(input.initialStock, 'la existencia inicial', true);
-  const created = await db.$transaction(async (tx) => {
+  const create = async (tx: BiomedDb) => {
     const row = await tx.biomedSparePart.create({ data: { id_company: access.idCompany, ...data, stock: initial, created_by: email } });
     if (initial > 0) {
       await tx.biomedSparePartMovement.create({
@@ -132,7 +139,8 @@ export async function saveSparePart(db: BiomedDb, access: BiomedAccess, input: R
       });
     }
     return row;
-  });
+  };
+  const created = ownTransaction ? await db.$transaction(async (tx) => create(tx as unknown as BiomedDb)) : await create(db);
   return { id: created.id_biomed_spare_part };
 }
 
@@ -207,4 +215,98 @@ export async function sparePartMovements(db: BiomedDb, access: BiomedAccess, spa
       };
     }),
   };
+}
+
+// ── Bulk load from Excel (2026-11-30) ──────────────────────────────────────
+
+export type SparePartColumn = 'kind' | 'code' | 'name' | 'unit' | 'compatibleModel' | 'location' | 'initialStock' | 'minStock' | 'itemCodeSap';
+export const SPARE_PART_COLUMNS: SheetColumn<SparePartColumn>[] = [
+  { key: 'kind', header: 'TIPO', required: true, help: 'Repuesto o Insumo.', width: 12 },
+  { key: 'code', header: 'CODIGO', aliases: ['CÓDIGO', 'REFERENCIA'], required: false, help: 'Código o referencia. Si ya existe, la fila ACTUALIZA ese repuesto.', width: 16 },
+  { key: 'name', header: 'NOMBRE', aliases: ['DESCRIPCION', 'DESCRIPCIÓN'], required: true, help: 'Nombre del repuesto o insumo.', width: 40 },
+  { key: 'unit', header: 'UNIDAD', required: false, help: 'Unidad de medida (por defecto unidad).', width: 12 },
+  { key: 'compatibleModel', header: 'MODELO COMPATIBLE', required: false, help: 'Modelo de equipo en el que se usa.', width: 24 },
+  { key: 'location', header: 'UBICACION', aliases: ['UBICACIÓN'], required: false, help: 'Dónde se guarda.', width: 18 },
+  { key: 'initialStock', header: 'EXISTENCIA INICIAL', aliases: ['EXISTENCIA', 'CANTIDAD'], required: false, help: 'Solo para repuestos nuevos: queda como entrada inicial. En los que ya existen no cambia la existencia.', width: 18 },
+  { key: 'minStock', header: 'EXISTENCIA MINIMA', aliases: ['EXISTENCIA MÍNIMA', 'MINIMO', 'MÍNIMO'], required: false, help: 'Cantidad mínima para el aviso.', width: 18 },
+  { key: 'itemCodeSap', header: 'ARTICULO SAP', aliases: ['ARTÍCULO SAP', 'ITEMCODE'], required: false, help: 'Código del artículo en SAP, si existe.', width: 16 },
+];
+export const SPARE_PARTS_TEMPLATE_NAME = 'plantilla-repuestos-insumos.xlsx';
+
+export interface SparePartImportResult {
+  read: number;
+  created: number;
+  updated: number;
+  errors: { row: number; name: string | null; reason: string }[];
+  applied?: boolean;
+}
+
+const kindFromSheet = (s: string): SparePartKind | null => {
+  const k = s.trim().toLowerCase();
+  if (k.startsWith('repuesto') || k === 'spare_part') return 'spare_part';
+  if (k.startsWith('insumo') || k === 'supply') return 'supply';
+  return null;
+};
+
+/**
+ * Simulates (or applies, all or nothing) an Excel of spare parts: a row whose code already exists updates its data
+ * (never its stock); a new row is created with its initial stock as the first input movement.
+ */
+export async function importSpareParts(db: BiomedDb, access: BiomedAccess, rows: SheetRow<SparePartColumn>[], apply: boolean, actor: InvActor): Promise<SparePartImportResult> {
+  assertCanUse(access);
+  const existing = await db.biomedSparePart.findMany({ where: { id_company: access.idCompany, code: { not: null } }, select: { id_biomed_spare_part: true, code: true } });
+  const byCode = new Map(existing.map((e) => [e.code!.toLowerCase(), e.id_biomed_spare_part]));
+  const errors: SparePartImportResult['errors'] = [];
+  const seen = new Map<string, number>();
+  const toCreate: Record<string, unknown>[] = [];
+  const toUpdate: { id: number; input: Record<string, unknown> }[] = [];
+  for (const r of rows) {
+    const v = r.values;
+    const kind = kindFromSheet(v.kind);
+    if (!kind) {
+      errors.push({ row: r.row, name: v.name || null, reason: 'Tipo inválido: escriba Repuesto o Insumo.' });
+      continue;
+    }
+    const input: Record<string, unknown> = {
+      kind,
+      code: v.code || null,
+      name: v.name,
+      unit: v.unit || null,
+      compatibleModel: v.compatibleModel || null,
+      location: v.location || null,
+      minStock: v.minStock || null,
+      itemCodeSap: v.itemCodeSap || null,
+      initialStock: v.initialStock || null,
+    };
+    const code = v.code.trim().toLowerCase();
+    if (code) {
+      if (seen.has(code)) {
+        errors.push({ row: r.row, name: v.name || null, reason: `Código repetido (también en la fila ${seen.get(code)}).` });
+        continue;
+      }
+      seen.set(code, r.row);
+    }
+    try {
+      // Validates with the same rules as the form (without writing).
+      validateSparePartInput(input);
+    } catch (e) {
+      errors.push({ row: r.row, name: v.name || null, reason: (e as Error).message });
+      continue;
+    }
+    const id = code ? byCode.get(code) : undefined;
+    if (id) toUpdate.push({ id, input: { ...input, initialStock: null } });
+    else toCreate.push(input);
+  }
+  const result: SparePartImportResult = { read: rows.length, created: toCreate.length, updated: toUpdate.length, errors: errors.slice(0, 200) };
+  if (!apply) return result;
+  if (errors.length) throw new SgcError(`El archivo tiene ${errors.length} fila(s) con error: corríjalas y vuelva a simular.`, 400);
+  await db.$transaction(
+    async (tx) => {
+      const t = tx as unknown as BiomedDb;
+      for (const u of toUpdate) await saveSparePart(t, access, { ...u.input, id: u.id }, actor, false);
+      for (const c of toCreate) await saveSparePart(t, access, c, actor, false);
+    },
+    { timeout: 120_000, maxWait: 10_000 }
+  );
+  return { ...result, applied: true };
 }

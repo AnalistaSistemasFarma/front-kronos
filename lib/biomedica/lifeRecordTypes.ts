@@ -23,7 +23,13 @@ export interface ChecklistItem {
 }
 
 /** Actions recorded in the equipment history by the life record (stored in biomed_equipo_evento). */
-export const LIFE_RECORD_ACTIONS = { lifeRecord: 'life_record', maintenance: 'maintenance', maintenanceVoided: 'maintenance_voided', release: 'release' } as const;
+export const LIFE_RECORD_ACTIONS = {
+  lifeRecord: 'life_record',
+  maintenance: 'maintenance',
+  maintenanceVoided: 'maintenance_voided',
+  maintenanceScheduled: 'maintenance_scheduled',
+  release: 'release',
+} as const;
 
 /** Labels of the equipment history actions (the older inventory actions keep their stored values). */
 export const HISTORY_ACTION_LABELS: Record<string, string> = {
@@ -41,6 +47,7 @@ export const HISTORY_ACTION_LABELS: Record<string, string> = {
   [LIFE_RECORD_ACTIONS.lifeRecord]: 'Hoja de vida actualizada',
   [LIFE_RECORD_ACTIONS.maintenance]: 'Mantenimiento',
   [LIFE_RECORD_ACTIONS.maintenanceVoided]: 'Mantenimiento anulado',
+  [LIFE_RECORD_ACTIONS.maintenanceScheduled]: 'Mantenimiento programado',
   [LIFE_RECORD_ACTIONS.release]: 'Liberado tras acondicionamiento',
 };
 export const historyActionLabel = (action: string) => HISTORY_ACTION_LABELS[action] ?? action.replace(/_/g, ' ');

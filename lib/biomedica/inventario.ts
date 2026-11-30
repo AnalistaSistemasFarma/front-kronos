@@ -463,6 +463,9 @@ export interface MovimientoInput {
   zona?: unknown;
   ciudad?: unknown;
   observacion?: unknown;
+  /** 2026-11-30: SAP customer and delivery point, already checked against SAP by the route. */
+  customerCode?: string | null;
+  shipToCode?: string | null;
 }
 
 export async function moverEquipos(db: BiomedDb, access: BiomedAccess, input: MovimientoInput, actor: InvActor) {
@@ -508,7 +511,9 @@ export async function moverEquipos(db: BiomedDb, access: BiomedAccess, input: Mo
   for (const r of rows) {
     let data: Record<string, unknown>;
     if (destino) {
-      data = { estado: regla.hacia, ...destino, observacion, valor_cobro: null, novedad_at: null };
+      // The SAP delivery point is kept while the equipment is distributed and cleared when it goes back to stock.
+      const sapPoint = accion === 'distribuir' ? { customer_code: input.customerCode ?? null, ship_to_code: input.shipToCode ?? null } : { customer_code: null, ship_to_code: null };
+      data = { estado: regla.hacia, ...destino, ...sapPoint, observacion, valor_cobro: null, novedad_at: null };
     } else {
       const valor = r.codigo_interno ? (valores.get(r.codigo_interno) ?? null) : null;
       data = { estado: regla.hacia, observacion, valor_cobro: valor, novedad_at: now };
