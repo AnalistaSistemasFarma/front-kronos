@@ -376,7 +376,14 @@ export async function onAuthorizationDecision(
                 status: 'ok',
                 sapDocEntry: res.firmDocEntry,
                 sapDocNum: res.firmDocNum ?? null,
-                responseSummary: res.resumed ? 'Reanudada sin duplicar' : 'Creada',
+                responseSummary: res.droppedAttachment
+                  ? {
+                      result: res.resumed ? 'Reanudada sin duplicar' : 'Creada',
+                      droppedAttachment: res.droppedAttachment,
+                    }
+                  : res.resumed
+                    ? 'Reanudada sin duplicar'
+                    : 'Creada',
               }
             : { status: 'error', error: res.error, responseSummary: { estado: res.state } }
       );
