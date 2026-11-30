@@ -48,6 +48,7 @@ import {
 } from '../../lib/it-dashboard/software';
 import { formatDate, formatMoney, formatNumber, text } from './assetFormat';
 import ChangeControlPanel from './ChangeControlPanel';
+import ExpiryCalendar from './ExpiryCalendar';
 
 type FieldErrors = Partial<Record<keyof SoftwareInput, string>>;
 type FormState = Omit<SoftwareInput, 'companyId' | 'kind' | 'licenses' | 'cost'> & {
@@ -510,6 +511,8 @@ export default function SoftwareModal({
               {notice}
             </Alert>
           ) : null}
+          {/* Expiry calendar, first thing in the window (requested 2026-11-30). */}
+          <ExpiryCalendar items={items} onOpen={(i) => setMode(i)} />
           {counts.expired > 0 || counts.soon > 0 ? (
             <Alert icon={<IconAlertCircle size={18} />} color={counts.expired > 0 ? 'red' : 'orange'} variant='light'>
               {counts.expired > 0 ? `${counts.expired} vencido(s)` : ''}
