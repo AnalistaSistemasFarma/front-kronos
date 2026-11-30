@@ -6003,6 +6003,11 @@ model BiomedEquipo {
   intake_date                 DateTime? @db.Date
   useful_life_years           Int?
   maintenance_interval_months Int?
+  /// 2026-11-30: date scheduled by hand (bulk «Programar mantenimiento»); cleared by the next preventive maintenance.
+  scheduled_maintenance_date  DateTime? @db.Date
+  /// 2026-11-30: SAP customer (CardCode) and delivery point (ship-to address) where it was distributed.
+  customer_code               String?   @db.NVarChar(50)
+  ship_to_code                String?   @db.NVarChar(100)
   created_by           String    @db.NVarChar(255)
   created_at           DateTime  @default(now())
   updated_by           String?   @db.NVarChar(255)
@@ -6011,6 +6016,7 @@ model BiomedEquipo {
   @@unique([id_company, serie])
   @@index([id_company, estado])
   @@index([id_company, codigo_interno])
+  @@index([id_company, scheduled_maintenance_date], map: "biomed_equipment_company_scheduled_idx")
   @@map("biomed_equipo")
   @@schema("dbo")
 }

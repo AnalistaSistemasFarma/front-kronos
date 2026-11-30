@@ -52,6 +52,7 @@ function fakeDb(activity = NEW_EQUIPMENT_INSPECTION_ACTIVITY) {
   const db = {
     st,
     addEquipment,
+    user: { findFirst: vi.fn(async ({ where }: { where: Row }) => (where.email === 'ingeniero@olp.com' ? { name: 'Ana Ingeniera' } : null)) },
     sgcDocument: { findUnique: vi.fn(async () => doc), findMany: vi.fn(async () => [doc]) },
     sgcDocumentVersion: { findUnique: vi.fn(async () => ({ version_number: 2, status: 'vigente' })) },
     biomedFormato: { findFirst: vi.fn(async () => form) }, // english-check-ignore: legacy Prisma model
@@ -191,11 +192,10 @@ describe('Biomedical · life record and maintenance', () => {
     expect(JSON.parse(String(db.st.events[1]!.antes))).toEqual({ maintenance_interval_months: 6 });
   });
 
-  it('a maintenance requires a date (not future), kind and responsible people; preventive computes the next one; it is voided with a reason, never deleted', async () => {
+  it('a maintenance requires a date (not future) and kind; the responsible is the session user; preventive computes the next one; it is voided with a reason, never deleted', async () => {
     const db = fakeDb();
     db.addEquipment({ id_company: 3, equipo: 'Bomba', serie: 'S-1', created_by: 'x', maintenance_interval_months: 6 });
     await expect(createMaintenance(db as never, access, 1, { performedOn: '2026-11-01', kind: 'other', responsible: 'Byron' }, actor)).rejects.toThrow('tipo de mantenimiento');
-    await expect(createMaintenance(db as never, access, 1, { performedOn: '2026-11-01', kind: 'preventive' }, actor)).rejects.toThrow('responsables');
     await expect(createMaintenance(db as never, access, 1, { performedOn: '2999-11-01', kind: 'preventive', responsible: 'Byron' }, actor)).rejects.toThrow('futura');
     const r = await createMaintenance(
       db as never,
@@ -205,6 +205,8 @@ describe('Biomedical · life record and maintenance', () => {
       actor
     );
     expect(r).toEqual({ id: 1, nextDue: '2027-05-01' });
+    // 2026-11-30: the responsible is the person registering it, whatever the request says.
+    expect(db.st.maintenance[0]).toMatchObject({ responsible: 'Ana Ingeniera · ingeniero@olp.com' });
     await createMaintenance(db as never, access, 1, { performedOn: '2026-11-02', kind: 'corrective', responsible: 'Byron' }, actor);
     expect(db.st.maintenance[1]).toMatchObject({ kind: 'corrective', next_due: null });
     expect(JSON.parse(String(db.st.events[0]!.despues))).toMatchObject({ kind: 'preventive', notOk: ['Pantalla'], nextDue: '2027-05-01' });

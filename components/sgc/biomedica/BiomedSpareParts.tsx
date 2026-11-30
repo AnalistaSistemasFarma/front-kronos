@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import { ActionIcon, Alert, Badge, Button, Group, Loader, Modal, NumberInput, SegmentedControl, SimpleGrid, Stack, Switch, Table, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
-import { IconArrowDown, IconArrowUp, IconHistory, IconPencil, IconPlus, IconSearch, IconAdjustments } from '@tabler/icons-react';
+import { IconArrowDown, IconArrowUp, IconHistory, IconPencil, IconPlus, IconSearch, IconAdjustments, IconFileSpreadsheet } from '@tabler/icons-react';
+import { SheetImportModal } from './BiomedBulkTools';
 import { sgcSend, useSgcFetch } from '../useSgcFetch';
 import { MOVEMENT_KIND_LABELS, SPARE_PART_KIND_LABELS, type MovementKind, type SparePartDto, type SparePartKind, type SparePartMovementDto } from '../../../lib/biomedica/spareParts';
 
@@ -22,6 +23,8 @@ export default function BiomedSpareParts({ idCompany }: { idCompany: number }) {
   const [editing, setEditing] = useState<SparePartDto | 'new' | null>(null);
   const [moving, setMoving] = useState<{ part: SparePartDto; kind: MovementKind } | null>(null);
   const [historyId, setHistoryId] = useState<number | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
   const items = r.data?.items ?? [];
   const belowMin = items.filter((i) => i.active && i.belowMin).length;
 
@@ -41,10 +44,20 @@ export default function BiomedSpareParts({ idCompany }: { idCompany: number }) {
           />
           <TextInput size='xs' leftSection={<IconSearch size={14} />} placeholder='Buscar por nombre, código o modelo' value={q} onChange={(e) => setQ(e.currentTarget.value)} w={280} {...noAutofill} />
         </Group>
-        <Button size='xs' leftSection={<IconPlus size={14} />} onClick={() => setEditing('new')} data-testid='biomed-rep-nuevo'>
-          Nuevo repuesto o insumo
-        </Button>
+        <Group gap='xs'>
+          <Button size='xs' variant='light' leftSection={<IconFileSpreadsheet size={14} />} onClick={() => setImporting(true)} data-testid='biomed-rep-import'>
+            Cargue masivo (Excel)
+          </Button>
+          <Button size='xs' leftSection={<IconPlus size={14} />} onClick={() => setEditing('new')} data-testid='biomed-rep-nuevo'>
+            Nuevo repuesto o insumo
+          </Button>
+        </Group>
       </Group>
+      {message && (
+        <Alert color='green' withCloseButton onClose={() => setMessage(null)}>
+          {message}
+        </Alert>
+      )}
       {belowMin > 0 && (
         <Alert color='orange' variant='light'>
           {belowMin} referencia(s) en o por debajo de su existencia mínima.
@@ -146,6 +159,23 @@ export default function BiomedSpareParts({ idCompany }: { idCompany: number }) {
           onClose={() => setMoving(null)}
           onDone={() => {
             setMoving(null);
+            r.reload();
+          }}
+        />
+      )}
+      {importing && (
+        <SheetImportModal
+          idCompany={idCompany}
+          title='Cargue masivo de repuestos e insumos'
+          description='Una fila por repuesto o insumo. Si el código ya existe, la fila actualiza sus datos (la existencia solo cambia con movimientos); si es nuevo, se crea con su existencia inicial. Primero se simula.'
+          templateUrl='/api/biomedica/spare-parts/template'
+          templateName='plantilla-repuestos-insumos.xlsx'
+          importUrl='/api/biomedica/spare-parts/import'
+          summary={(res) => `${Number(res.created ?? 0).toLocaleString('es-CO')} nuevo(s) · ${Number(res.updated ?? 0).toLocaleString('es-CO')} actualizado(s)`}
+          onClose={() => setImporting(false)}
+          onDone={(msg) => {
+            setImporting(false);
+            setMessage(msg);
             r.reload();
           }}
         />

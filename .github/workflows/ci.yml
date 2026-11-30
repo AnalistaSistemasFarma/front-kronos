@@ -605,6 +605,15 @@ jobs:
           echo "IF OBJECT_ID(N'dbo.biomed_spare_part', N'U') IS NULL OR OBJECT_ID(N'dbo.biomed_spare_part_movement_insert_only', N'TR') IS NULL THROW 50000, N'The biomedical spare parts migration did not leave its tables or trigger.', 1;" > /tmp/biomed-sp-ok.sql
           npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-sp-ok.sql
           if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-26-biomed-spare-parts-PROD.sql; then echo "The PROD biomedical spare parts script should have refused on kronos_ci"; exit 1; fi
+          # Biomedical bulk operations (2026-11-30): migration and TEST twice (idempotent), rollback (empty columns) and TEST again, and PROD refusing.
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261130160000_biomed_bulk_operations/migration.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-30-biomed-bulk-operations-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-30-biomed-bulk-operations-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-30-biomed-bulk-operations-rollback.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-30-biomed-bulk-operations-TEST.sql
+          echo "IF COL_LENGTH(N'dbo.biomed_equipo', N'scheduled_maintenance_date') IS NULL OR COL_LENGTH(N'dbo.biomed_equipo', N'ship_to_code') IS NULL THROW 50000, N'The biomedical bulk operations migration did not leave its columns.', 1;" > /tmp/biomed-bulk-ok.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-bulk-ok.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-30-biomed-bulk-operations-PROD.sql; then echo "The PROD biomedical bulk operations script should have refused on kronos_ci"; exit 1; fi
           # Agente de desarrollo en Proyectos (2026-10-27): migración y PRUEBAS dos veces (idempotencia), columna NOT NULL, PROD que se niega y la corrección de proyectos en modo LISTAR (no escribe).
           npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261027170000_agent_es_desarrollo/migration.sql
           npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261027170000_agent_es_desarrollo/migration.sql

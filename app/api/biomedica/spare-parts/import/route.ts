@@ -1,0 +1,26 @@
+import { prisma } from '../../../../../lib/prisma';
+import { SPARE_PART_COLUMNS, importSpareParts } from '../../../../../lib/biomedica/spareParts';
+import { MAX_IMPORT_BYTES, readSheet } from '../../../../../lib/biomedica/sheetImport';
+import { errorResponse, jsonNoStore } from '../../../sgc/_lib/context';
+import { biomedContext } from '../../_acceso';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+export const maxDuration = 300;
+
+/** POST multipart: company, file (.xlsx), mode (simulate | apply). «simulate» writes nothing; «apply» simulates again and writes all or nothing. */
+export async function POST(request: Request) {
+  try {
+    if (Number(request.headers.get('content-length') || 0) > MAX_IMPORT_BYTES + 256 * 1024) return jsonNoStore({ error: 'El archivo debe pesar máximo 15 MB.' }, 413);
+    const form = await request.formData().catch(() => null);
+    const file = form?.get('file');
+    const c = await biomedContext(request, form?.get('company'));
+    if (c instanceof Response) return c;
+    if (!(file instanceof Blob)) return jsonNoStore({ error: 'Cargue el archivo.' }, 400);
+    const { rows, sheet } = await readSheet(new Uint8Array(await file.arrayBuffer()), SPARE_PART_COLUMNS, 'los repuestos');
+    const result = await importSpareParts(prisma, c.access, rows, form?.get('mode') === 'apply', c.actor);
+    return jsonNoStore({ sheet, ...result });
+  } catch (error) {
+    return errorResponse(error, 'biomedica:spare-parts:import');
+  }
+}
