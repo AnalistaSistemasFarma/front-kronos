@@ -123,6 +123,7 @@
  *   HILOS_CONECTORES_AGENTE_PROYECTO    Carpeta de trabajo del bot (su vault): elige los MCP de proyecto.
  *   HILOS_CONECTORES_AGENTE_ENV         .env del bot para resolver ${VAR} (no se imprime).
  *   HILOS_CONECTORES_AGENTE_EXCLUIR     Servidores del agente que no entran (coma).
+ *   HILOS_CONECTORES_AGENTE_NEGAR       Extra mcp__ deny rules for project turns only; the chat keeps those tools (comma).
  *                                    Its chat `permissions.deny` mcp__<server>__<tool> rules are applied
  *                                    in the turn (--disallowedTools), so a single denied tool no longer
  *                                    needs the whole server excluded.
@@ -685,12 +686,20 @@ export function cargarConfig(env = process.env) {
         .split(',')
         .map((x) => x.trim())
         .filter(Boolean),
+      // Project-only denies (2026-11-30): tools the chat has but project members must not reach.
+      negar: (env.HILOS_CONECTORES_AGENTE_NEGAR ?? '')
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean),
       engramProyecto: (env.HILOS_CONECTORES_AGENTE_ENGRAM_PROYECTO ?? '').trim() || null,
       // Engram of the agent (2026-11-19): its binary and ITS OWN base, as in its chat (never another agent's).
       engramBin: rutaOpcional('HILOS_CONECTORES_AGENTE_ENGRAM_BIN'),
       engramDataDir: rutaOpcional('HILOS_CONECTORES_AGENTE_ENGRAM_DATA_DIR'),
       engramPort: (env.HILOS_CONECTORES_AGENTE_ENGRAM_PORT ?? '').trim() || null,
     };
+    for (const r of conectoresAgente.negar) {
+      if (!/^mcp__[A-Za-z0-9_-]+(__[A-Za-z0-9_*-]{1,128})?$/.test(r)) throw new ErrorConfig(`HILOS_CONECTORES_AGENTE_NEGAR: invalid rule ${r}.`);
+    }
     if (conectoresAgente.engramPort && !/^[0-9]{2,5}$/.test(conectoresAgente.engramPort)) throw new ErrorConfig('HILOS_CONECTORES_AGENTE_ENGRAM_PORT debe ser un número de puerto.');
     if (conectoresAgente.engramProyecto && !/^[A-Za-z0-9._-]{1,100}$/.test(conectoresAgente.engramProyecto)) {
       throw new ErrorConfig('HILOS_CONECTORES_AGENTE_ENGRAM_PROYECTO solo admite letras, números, punto, guion y guion bajo.');
