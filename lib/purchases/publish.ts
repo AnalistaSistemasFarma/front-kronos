@@ -1,4 +1,4 @@
-import { sapGet, sapPatch, sapPost, type SapSession } from '../sap/serviceLayer';
+import { SapError, sapGet, sapPatch, sapPost, type SapSession } from '../sap/serviceLayer';
 import { todayBogota } from './drafts';
 import { normalizeState } from './states';
 
@@ -14,6 +14,12 @@ import { normalizeState } from './states';
  * huerfana y un reintento creaba otra. Aqui la firme nace con la marca
  * U_SEND_SolCom = 'D<DocEntry del borrador>' y cada ejecucion reanuda desde donde
  * quedo, asi que reintentar nunca duplica.
+ *
+ * Anexo perdido: a veces el borrador apunta a un AttachmentEntry cuyo registro o
+ * archivo ya no esta en el repositorio de SAP, y SAP rechaza la firme. Antes de
+ * crearla se verifica el anexo; si no existe (o SAP rechaza la firme por el
+ * anexo), se deja AttachmentEntry en null en el borrador y se crea sin anexo,
+ * una sola vez. Un anexo valido no se toca.
  */
 
 /** Marca temporal que enlaza la firme con su borrador hasta el paso 3. */
@@ -45,7 +51,7 @@ export function buildFirmPayload(draft: Draft, today: string = todayBogota()) {
 }
 
 export type PublishResult =
-  | { ok: true; firmDocEntry: number; firmDocNum?: number; resumed: boolean }
+  | { ok: true; firmDocEntry: number; firmDocNum?: number; resumed: boolean; attachmentDropped?: number }
   | { ok: false; conflict: true; state: string | null; error: string };
 
 /** Operaciones de SAP que usa la publicacion. Inyectables para tests. */
@@ -55,6 +61,16 @@ export interface PublishSap {
   createFirm: (payload: ReturnType<typeof buildFirmPayload>) => Promise<{ DocEntry: number; DocNum?: number }>;
   markDraftApproved: (docEntry: number, firmDocEntry: number, etag?: string) => Promise<void>;
   setFirmSolCom: (firmDocEntry: number) => Promise<void>;
+  /** true si el anexo existe en SAP y tiene al menos un archivo. */
+  attachmentExists: (attachmentEntry: number) => Promise<boolean>;
+  /** Deja AttachmentEntry en null en el borrador. */
+  clearDraftAttachment: (docEntry: number, etag?: string) => Promise<void>;
+}
+
+/** ¿SAP rechazo la firme por el anexo? */
+export function isAttachmentError(error: unknown): boolean {
+  const message = error instanceof SapError ? `${error.friendly} ${error.message}` : String((error as Error)?.message ?? '');
+  return /attach/i.test(message);
 }
 
 export function publishSap(sap: SapSession): PublishSap {
@@ -74,6 +90,17 @@ export function publishSap(sap: SapSession): PublishSap {
       }),
     setFirmSolCom: (firmDocEntry) =>
       sapPatch(sap, `PurchaseRequests(${firmDocEntry})`, { U_SEND_SolCom: String(firmDocEntry) }),
+    attachmentExists: async (attachmentEntry) => {
+      try {
+        const att = await sapGet<{ Attachments2_Lines?: unknown[] }>(sap, `Attachments2(${attachmentEntry})`);
+        return (att.Attachments2_Lines ?? []).length > 0;
+      } catch (error) {
+        if (error instanceof SapError && error.status === 404) return false;
+        throw error;
+      }
+    },
+    clearDraftAttachment: (docEntry, etag) =>
+      sapPatch(sap, `Drafts(${docEntry})`, { AttachmentEntry: null }, false, { ifMatch: etag }),
   };
 }
 
@@ -104,13 +131,39 @@ export async function publishApprovedDraft(sap: PublishSap, draftDocEntry: numbe
 
   // Paso 1, idempotente por la marca.
   const existing = await sap.findFirmByMarker(firmMarker(draftDocEntry));
-  const firm = existing ?? (await sap.createFirm(buildFirmPayload(draft)));
+  let current = draft;
+  let attachmentDropped: number | undefined;
+  const attachmentEntry = Number(draft.AttachmentEntry) || 0;
+  // Quita el anexo perdido del borrador y relee su ETag para el paso 2.
+  const dropAttachment = async () => {
+    await sap.clearDraftAttachment(draftDocEntry, current['odata.etag']);
+    attachmentDropped = attachmentEntry;
+    current = await sap.getDraft(draftDocEntry);
+  };
+
+  let firm = existing;
+  if (!firm) {
+    if (attachmentEntry && !(await sap.attachmentExists(attachmentEntry))) await dropAttachment();
+    try {
+      firm = await sap.createFirm(buildFirmPayload(current));
+    } catch (error) {
+      if (!attachmentEntry || attachmentDropped || !isAttachmentError(error)) throw error;
+      await dropAttachment();
+      firm = await sap.createFirm(buildFirmPayload(current));
+    }
+  }
 
   // Paso 2 (con If-Match: si cambio en SAPSEND entretanto, falla y se reintenta luego).
-  await sap.markDraftApproved(draftDocEntry, firm.DocEntry, draft['odata.etag']);
+  await sap.markDraftApproved(draftDocEntry, firm.DocEntry, current['odata.etag']);
 
   // Paso 3, best-effort como en SAPSEND: la solicitud ya quedo aprobada.
   await sap.setFirmSolCom(firm.DocEntry).catch(() => undefined);
 
-  return { ok: true, firmDocEntry: firm.DocEntry, firmDocNum: firm.DocNum, resumed: Boolean(existing) };
+  return {
+    ok: true,
+    firmDocEntry: firm.DocEntry,
+    firmDocNum: firm.DocNum,
+    resumed: Boolean(existing),
+    ...(attachmentDropped ? { attachmentDropped } : {}),
+  };
 }

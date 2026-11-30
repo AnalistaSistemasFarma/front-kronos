@@ -21,6 +21,8 @@ function fakeSap(over: Partial<PublishSap> = {}): PublishSap {
     createFirm: vi.fn().mockResolvedValue({ DocEntry: 900, DocNum: 901 }),
     markDraftApproved: vi.fn().mockResolvedValue(undefined),
     setFirmSolCom: vi.fn().mockResolvedValue(undefined),
+    attachmentExists: vi.fn().mockResolvedValue(true),
+    clearDraftAttachment: vi.fn().mockResolvedValue(undefined),
     ...over,
   };
 }
@@ -72,5 +74,50 @@ describe('publishApprovedDraft', () => {
   it('el paso 3 es best-effort', async () => {
     const sap = fakeSap({ setFirmSolCom: vi.fn().mockRejectedValue(new Error('x')) });
     expect(await publishApprovedDraft(sap, 500)).toMatchObject({ ok: true, firmDocEntry: 900 });
+  });
+
+  it('quita el anexo que ya no existe en SAP y crea la firme sin anexo', async () => {
+    const getDraft = vi
+      .fn()
+      .mockResolvedValueOnce(draft({ AttachmentEntry: 77 }))
+      .mockResolvedValueOnce(draft({ AttachmentEntry: null, 'odata.etag': 'W/"def"' }));
+    const sap = fakeSap({ getDraft, attachmentExists: vi.fn().mockResolvedValue(false) });
+    const r = await publishApprovedDraft(sap, 500);
+    expect(r).toMatchObject({ ok: true, firmDocEntry: 900, attachmentDropped: 77 });
+    expect(sap.clearDraftAttachment).toHaveBeenCalledWith(500, 'W/"abc"');
+    expect(sap.createFirm).toHaveBeenCalledWith(expect.objectContaining({ AttachmentEntry: null }));
+    expect(sap.markDraftApproved).toHaveBeenCalledWith(500, 900, 'W/"def"');
+  });
+
+  it('no toca un anexo valido', async () => {
+    const sap = fakeSap({ getDraft: vi.fn().mockResolvedValue(draft({ AttachmentEntry: 77 })) });
+    const r = await publishApprovedDraft(sap, 500);
+    expect(r).not.toHaveProperty('attachmentDropped');
+    expect(sap.clearDraftAttachment).not.toHaveBeenCalled();
+    expect(sap.createFirm).toHaveBeenCalledWith(expect.objectContaining({ AttachmentEntry: 77 }));
+  });
+
+  it('si SAP rechaza la firme por el anexo, lo quita y reintenta una sola vez', async () => {
+    const getDraft = vi
+      .fn()
+      .mockResolvedValueOnce(draft({ AttachmentEntry: 77 }))
+      .mockResolvedValueOnce(draft({ AttachmentEntry: null, 'odata.etag': 'W/"def"' }));
+    const createFirm = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('AttachmentEntry error: file not found'))
+      .mockResolvedValueOnce({ DocEntry: 900 });
+    const sap = fakeSap({ getDraft, createFirm });
+    const r = await publishApprovedDraft(sap, 500);
+    expect(r).toMatchObject({ ok: true, attachmentDropped: 77 });
+    expect(createFirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('otros errores de SAP no quitan el anexo', async () => {
+    const sap = fakeSap({
+      getDraft: vi.fn().mockResolvedValue(draft({ AttachmentEntry: 77 })),
+      createFirm: vi.fn().mockRejectedValue(new Error('The selected BP is not a vendor')),
+    });
+    await expect(publishApprovedDraft(sap, 500)).rejects.toThrow('not a vendor');
+    expect(sap.clearDraftAttachment).not.toHaveBeenCalled();
   });
 });
