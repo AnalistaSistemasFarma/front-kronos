@@ -1,12 +1,14 @@
 import { NextResponse } from 'next/server';
 import { findAllowedCompany } from '../../../../lib/it-dashboard/internetDb';
+import { isTopologyKind } from '../../../../lib/it-dashboard/topology';
 import {
-  assetAlreadyInTopology,
-  assetBelongsToCompany,
   createTopologyNode,
   deleteTopologyBranch,
   loadTopology,
+  loadTopologyOptions,
   nodeInCompany,
+  refAlreadyInTopology,
+  refBelongsToCompany,
 } from '../../../../lib/it-dashboard/topologyDb';
 import { NO_STORE, itDashboardUser, positiveId } from '../_guard';
 
@@ -20,13 +22,24 @@ async function companyFrom(raw: unknown): Promise<number | NextResponse> {
   return companyId;
 }
 
-/** GET /api/it-dashboard/topology?company=N — nodes of the network topology of a company. */
+/**
+ * GET /api/it-dashboard/topology?company=N                      → nodes of the topology
+ * GET /api/it-dashboard/topology?company=N&options=asset|software|provider → items that can be added
+ */
 export async function GET(req: Request) {
   try {
     const user = await itDashboardUser();
     if (user instanceof NextResponse) return user;
-    const companyId = await companyFrom(new URL(req.url).searchParams.get('company'));
+    const params = new URL(req.url).searchParams;
+    const companyId = await companyFrom(params.get('company'));
     if (companyId instanceof NextResponse) return companyId;
+    const group = params.get('options');
+    if (group != null) {
+      if (group !== 'asset' && group !== 'software' && group !== 'provider') {
+        return NextResponse.json({ error: 'Grupo inválido.' }, { status: 400 });
+      }
+      return NextResponse.json({ options: await loadTopologyOptions(companyId, group) }, { headers: NO_STORE });
+    }
     return NextResponse.json({ nodes: await loadTopology(companyId) }, { headers: NO_STORE });
   } catch (err) {
     console.error('Error GET /api/it-dashboard/topology:', err);
@@ -34,7 +47,7 @@ export async function GET(req: Request) {
   }
 }
 
-/** POST { companyId, assetId, parentId? } — adds an asset to the topology (under parentId when given). */
+/** POST { companyId, kind, refId, parentId? } — adds an asset, software or provider to the topology. */
 export async function POST(req: Request) {
   try {
     const user = await itDashboardUser();
@@ -42,12 +55,13 @@ export async function POST(req: Request) {
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
     const companyId = await companyFrom(body?.companyId);
     if (companyId instanceof NextResponse) return companyId;
-    const assetId = positiveId(String(body?.assetId ?? ''));
-    if (assetId == null || !(await assetBelongsToCompany(assetId, companyId))) {
-      return NextResponse.json({ error: 'El activo no pertenece a esta empresa.' }, { status: 400 });
+    const kind = body?.kind;
+    const refId = positiveId(String(body?.refId ?? ''));
+    if (!isTopologyKind(kind) || refId == null || !(await refBelongsToCompany(kind, refId, companyId))) {
+      return NextResponse.json({ error: 'El elemento no pertenece a esta empresa.' }, { status: 400 });
     }
-    if (await assetAlreadyInTopology(assetId, companyId)) {
-      return NextResponse.json({ error: 'Ese activo ya está en la topología.' }, { status: 409 });
+    if (await refAlreadyInTopology(kind, refId, companyId)) {
+      return NextResponse.json({ error: 'Ese elemento ya está en la topología.' }, { status: 409 });
     }
     let parentId: number | null = null;
     if (body?.parentId != null && body.parentId !== '') {
@@ -56,11 +70,11 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: 'El elemento de conexión no es válido.' }, { status: 400 });
       }
     }
-    await createTopologyNode(companyId, assetId, parentId, user);
+    await createTopologyNode(companyId, kind, refId, parentId, user);
     return NextResponse.json({ nodes: await loadTopology(companyId) }, { status: 201, headers: NO_STORE });
   } catch (err) {
     console.error('Error POST /api/it-dashboard/topology:', err);
-    return NextResponse.json({ error: 'No se pudo agregar el activo a la topología.' }, { status: 500 });
+    return NextResponse.json({ error: 'No se pudo agregar el elemento a la topología.' }, { status: 500 });
   }
 }
 

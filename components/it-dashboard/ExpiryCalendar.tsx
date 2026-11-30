@@ -12,7 +12,12 @@ import {
 } from '../../lib/it-dashboard/expiryCalendar';
 import { expiryState, kindLabel, type SoftwareItem } from '../../lib/it-dashboard/software';
 
-const KIND_COLOR: Record<string, string> = { software: 'blue', certificado: 'grape', dominio: 'teal' };
+/** Color per software kind (keys are the stored values of it_software.kind). */
+const KIND_COLOR: Record<string, string> = Object.fromEntries([
+  ['software', 'blue'],
+  ['certificado', 'grape'],
+  ['dominio', 'teal'],
+]);
 const STATE_COLOR: Record<string, string> = { expired: 'red', soon: 'orange', ok: 'teal', none: 'gray' };
 
 const todayIso = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });

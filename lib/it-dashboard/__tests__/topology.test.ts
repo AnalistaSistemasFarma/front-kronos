@@ -1,19 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { buildTopologyTree, descendantIds, nodeCaption, type TopologyNode } from '../topology';
+import {
+  buildTopologyTree,
+  descendantIds,
+  details,
+  firstText,
+  groupOfKind,
+  isTopologyKind,
+  nodeKey,
+  type TopologyNode,
+} from '../topology';
 
-const node = (id: number, parentId: number | null, name: string | null = `N${id}`): TopologyNode => ({
+const node = (id: number, parentId: number | null): TopologyNode => ({
   id,
   parentId,
+  kind: 'asset',
+  refId: 100 + id,
+  title: `N${id}`,
+  subtitle: 'Servidor',
+  iconKey: 'SERVIDOR',
   assetId: 100 + id,
-  name,
-  label: null,
-  serial: null,
-  model: null,
-  type: 'SERVIDOR',
-  subtype: null,
   status: 'En uso',
-  user: null,
-  site: null,
+  statusColor: 'green',
+  details: [],
 });
 
 describe('topology tree', () => {
@@ -30,10 +38,24 @@ describe('topology tree', () => {
     expect(descendantIds(nodes, 1).sort()).toEqual([1, 2, 3, 4]);
     expect(descendantIds(nodes, 5)).toEqual([5]);
   });
+});
 
-  it('caption falls back to label, serial and id', () => {
-    expect(nodeCaption({ name: ' SRV-01 ', label: null, serial: null, assetId: 1 })).toBe('SRV-01');
-    expect(nodeCaption({ name: null, label: 'TI-0001', serial: null, assetId: 1 })).toBe('TI-0001');
-    expect(nodeCaption({ name: '', label: '', serial: '', assetId: 7 })).toBe('Activo 7');
+describe('kinds and helpers', () => {
+  it('kinds and their group', () => {
+    expect(isTopologyKind('software')).toBe(true);
+    expect(isTopologyKind('provider')).toBe(false);
+    expect(groupOfKind('internet')).toBe('provider');
+    expect(groupOfKind('telephony')).toBe('provider');
+    expect(groupOfKind('asset')).toBe('asset');
+    expect(nodeKey('internet', 4)).toBe('internet:4');
+  });
+
+  it('first text and details without empty values', () => {
+    expect(firstText([null, ' ', ' ETB '], 'x')).toBe('ETB');
+    expect(firstText([null], 'Canal 3')).toBe('Canal 3');
+    expect(details([['A', 'x'], ['B', ''], ['C', null], ['D', 0]])).toEqual([
+      { label: 'A', value: 'x' },
+      { label: 'D', value: '0' },
+    ]);
   });
 });

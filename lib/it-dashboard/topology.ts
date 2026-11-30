@@ -1,26 +1,61 @@
 /**
- * Dashboard TI - network topology per company (table it_topology_node): each
- * node is an asset of the company, optionally connected to a parent node.
- * Pure helpers to turn the flat rows into a tree.
+ * Dashboard TI - network topology per company (table it_topology_node). A node
+ * points to an asset, a software / certificate / domain record or a provider
+ * (internet channel or telephone service), optionally connected to a parent.
+ * Pure helpers.
  */
+
+export const TOPOLOGY_KINDS = ['asset', 'software', 'internet', 'telephony'] as const;
+export type TopologyKind = (typeof TOPOLOGY_KINDS)[number];
+
+/** The three groups shown when adding an element. */
+export const TOPOLOGY_GROUPS = [
+  { value: 'asset', label: 'Activos' },
+  { value: 'software', label: 'Software' },
+  { value: 'provider', label: 'Proveedores' },
+] as const;
+export type TopologyGroup = (typeof TOPOLOGY_GROUPS)[number]['value'];
+
+export const isTopologyKind = (v: unknown): v is TopologyKind =>
+  typeof v === 'string' && (TOPOLOGY_KINDS as readonly string[]).includes(v);
+
+export const groupOfKind = (kind: TopologyKind): TopologyGroup =>
+  kind === 'internet' || kind === 'telephony' ? 'provider' : kind;
+
+export interface TopologyDetail {
+  label: string;
+  value: string;
+}
 
 export interface TopologyNode {
   id: number;
   parentId: number | null;
-  assetId: number;
-  name: string | null;
-  label: string | null;
-  serial: string | null;
-  model: string | null;
-  type: string | null;
-  subtype: string | null;
-  status: string | null;
-  user: string | null;
-  site: string | null;
+  kind: TopologyKind;
+  refId: number;
+  /** Main text under the icon. */
+  title: string;
+  /** Second line: asset type, «Certificado», «Internet · ETB»… */
+  subtitle: string;
+  /** Text used to choose the icon (asset type, software kind, internet / telephony). */
+  iconKey: string;
+  /** Asset id when the node is an asset (for its photo). */
+  assetId: number | null;
+  /** Status text and Mantine color for the badge (may be empty). */
+  status: string;
+  statusColor: string;
+  details: TopologyDetail[];
 }
 
 export interface TopologyTreeNode extends TopologyNode {
   children: TopologyTreeNode[];
+}
+
+/** Item that can be added (from GET ?options=…). */
+export interface TopologyOption {
+  kind: TopologyKind;
+  refId: number;
+  label: string;
+  group: string;
 }
 
 /** Builds the tree; nodes whose parent is missing become roots. Order is kept (by id). */
@@ -37,7 +72,7 @@ export function buildTopologyTree(nodes: TopologyNode[]): TopologyTreeNode[] {
 }
 
 /** Ids of a node and all its descendants (used to warn before removing). */
-export function descendantIds(nodes: TopologyNode[], rootId: number): number[] {
+export function descendantIds(nodes: Array<Pick<TopologyNode, 'id' | 'parentId'>>, rootId: number): number[] {
   const children = new Map<number, number[]>();
   for (const n of nodes) {
     if (n.parentId == null) continue;
@@ -56,7 +91,21 @@ export function descendantIds(nodes: TopologyNode[], rootId: number): number[] {
   return out;
 }
 
-/** Short text under the icon: asset name, or label / serial when it has no name. */
-export function nodeCaption(n: Pick<TopologyNode, 'name' | 'label' | 'serial' | 'assetId'>): string {
-  return (n.name ?? '').trim() || (n.label ?? '').trim() || (n.serial ?? '').trim() || `Activo ${n.assetId}`;
+/** «kind:refId» key, to know what is already in the topology. */
+export const nodeKey = (kind: TopologyKind, refId: number) => `${kind}:${refId}`;
+
+/** First non-empty text, or the fallback. */
+export function firstText(values: Array<string | null | undefined>, fallback: string): string {
+  for (const v of values) {
+    const t = (v ?? '').trim();
+    if (t) return t;
+  }
+  return fallback;
+}
+
+/** Detail rows without empty values. */
+export function details(rows: Array<[string, string | number | null | undefined]>): TopologyDetail[] {
+  return rows
+    .map(([label, value]) => ({ label, value: value == null ? '' : String(value).trim() }))
+    .filter((r) => r.value !== '');
 }
