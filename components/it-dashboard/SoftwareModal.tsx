@@ -5,20 +5,17 @@ import {
   Alert,
   Badge,
   Button,
+  Grid,
   Group,
   Modal,
   NumberInput,
-  ScrollArea,
   Select,
   SimpleGrid,
   Skeleton,
   Stack,
-  Table,
-  TagsInput,
   Text,
   TextInput,
   ThemeIcon,
-  Tooltip,
   ActionIcon,
 } from '@mantine/core';
 import {
@@ -27,9 +24,10 @@ import {
   IconBell,
   IconCheck,
   IconDeviceFloppy,
-  IconEdit,
   IconLicense,
+  IconMail,
   IconPlus,
+  IconX,
 } from '@tabler/icons-react';
 import {
   LICENSE_TYPES,
@@ -39,12 +37,12 @@ import {
   SOFTWARE_KINDS,
   SOFTWARE_TEXT_LIMITS,
   expiryState,
-  kindLabel,
-  licenseTypeLabel,
   type SoftwareInput,
   type SoftwareItem,
 } from '../../lib/it-dashboard/software';
-import { formatDate, formatMoney, formatNumber, text } from './assetFormat';
+import ChangeControlPanel from './ChangeControlPanel';
+import ExpiryCalendar from './ExpiryCalendar';
+import SoftwareSections from './SoftwareSections';
 
 type FieldErrors = Partial<Record<keyof SoftwareInput, string>>;
 type FormState = Omit<SoftwareInput, 'companyId' | 'kind' | 'licenses' | 'cost'> & {
@@ -66,19 +64,100 @@ const EMPTY_FORM: FormState = {
   cost: '',
   licenseType: '',
   notifyEmails: [],
+  platformEmail: '',
 };
 
-function ExpiryBadge({ date }: { date: string }) {
-  const state = expiryState(date);
-  if (state === 'none') return <>—</>;
-  const color = state === 'expired' ? 'red' : state === 'soon' ? 'orange' : 'teal';
-  const label = state === 'expired' ? 'Vencido' : state === 'soon' ? 'Por vencer' : 'Vigente';
+/**
+ * «Correos de notificación»: one input + «Agregar» button, and the added
+ * e-mails below as removable chips (several allowed, up to MAX_NOTIFY_EMAILS).
+ */
+function NotifyEmailsField({
+  value,
+  onChange,
+  error,
+}: {
+  value: string[];
+  onChange: (list: string[]) => void;
+  error?: string;
+}) {
+  const [draft, setDraft] = useState('');
+  const [local, setLocal] = useState<string | null>(null);
+
+  const add = () => {
+    const parts = draft
+      .split(/[,;\s]+/)
+      .map((v) => v.trim().toLowerCase())
+      .filter(Boolean);
+    if (!parts.length) return;
+    const bad = parts.find((p) => !isEmail(p));
+    if (bad) {
+      setLocal(`Correo no válido: ${bad}`);
+      return;
+    }
+    const next = Array.from(new Set([...value, ...parts]));
+    if (next.length > MAX_NOTIFY_EMAILS) {
+      setLocal(`Máximo ${MAX_NOTIFY_EMAILS} correos`);
+      return;
+    }
+    onChange(next);
+    setDraft('');
+    setLocal(null);
+  };
+
   return (
-    <Stack gap={2}>
-      <Text size='sm'>{formatDate(date)}</Text>
-      <Badge size='xs' variant='light' color={color}>
-        {label}
-      </Badge>
+    <Stack gap={6}>
+      <Group gap='xs' align='flex-end' wrap='nowrap'>
+        <TextInput
+          label='Correos de notificación'
+          description={`Se les envía un aviso ${NOTIFY_DAYS_BEFORE} días antes del vencimiento. Puede agregar varios.`}
+          placeholder='correo@empresa.com'
+          leftSection={<IconBell size={16} />}
+          value={draft}
+          error={local ?? error}
+          onChange={(e) => {
+            setDraft(e.currentTarget.value);
+            setLocal(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              add();
+            }
+          }}
+          style={{ flex: 1 }}
+        />
+        <Button variant='light' leftSection={<IconPlus size={14} />} onClick={add} disabled={!draft.trim()}>
+          Agregar
+        </Button>
+      </Group>
+      {value.length ? (
+        <Group gap={6}>
+          {value.map((email) => (
+            <Badge
+              key={email}
+              variant='light'
+              size='lg'
+              tt='none'
+              rightSection={
+                <ActionIcon
+                  size='xs'
+                  variant='transparent'
+                  aria-label={`Quitar ${email}`}
+                  onClick={() => onChange(value.filter((v) => v !== email))}
+                >
+                  <IconX size={12} />
+                </ActionIcon>
+              }
+            >
+              {email}
+            </Badge>
+          ))}
+        </Group>
+      ) : (
+        <Text size='xs' c='dimmed'>
+          Aún no hay correos de notificación.
+        </Text>
+      )}
     </Stack>
   );
 }
@@ -111,6 +190,7 @@ function SoftwareForm({
           cost: initial.cost ?? '',
           licenseType: initial.licenseType,
           notifyEmails: initial.notifyEmails,
+          platformEmail: initial.platformEmail,
         }
       : { ...EMPTY_FORM, companyId: lockedCompanyId ? String(lockedCompanyId) : '' }
   );
@@ -251,29 +331,24 @@ function SoftwareForm({
           clearable
           comboboxProps={{ zIndex: 500, withinPortal: true }}
         />
-        <TagsInput
-          label='Correos de notificación'
-          description={`Se les envía un aviso ${NOTIFY_DAYS_BEFORE} días antes del vencimiento`}
-          placeholder={form.notifyEmails.length ? '' : 'correo@empresa.com y Enter'}
-          value={form.notifyEmails}
-          onChange={(values) => {
-            const clean = values.map((v) => v.trim().toLowerCase()).filter(Boolean);
-            setErrors((cur) => ({ ...cur, notifyEmails: undefined }));
-            const bad = clean.find((v) => !isEmail(v));
-            if (bad) {
-              setErrors((cur) => ({ ...cur, notifyEmails: `Correo no válido: ${bad}` }));
-              return;
-            }
-            set('notifyEmails', Array.from(new Set(clean)));
-          }}
-          splitChars={[',', ';', ' ']}
-          maxTags={MAX_NOTIFY_EMAILS}
-          clearable
-          leftSection={<IconBell size={16} />}
-          error={errors.notifyEmails}
-          comboboxProps={{ zIndex: 500, withinPortal: true }}
+        <TextInput
+          label='Correo de registro en plataforma'
+          description='Cuenta con la que se registró en la plataforma del proveedor'
+          placeholder='licencias@gsslatam.com'
+          leftSection={<IconMail size={16} />}
+          value={form.platformEmail}
+          error={errors.platformEmail}
+          onChange={(e) => set('platformEmail', e.currentTarget.value)}
         />
       </SimpleGrid>
+      <NotifyEmailsField
+        value={form.notifyEmails}
+        onChange={(list) => {
+          setErrors((cur) => ({ ...cur, notifyEmails: undefined }));
+          set('notifyEmails', list);
+        }}
+        error={errors.notifyEmails}
+      />
       <Group justify='flex-end' gap='xs' mt='xs'>
         <Button variant='default' leftSection={<IconArrowLeft size={16} />} onClick={onCancel} disabled={saving}>
           Volver
@@ -309,6 +384,7 @@ export default function SoftwareModal({
   const [items, setItems] = useState<SoftwareItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<'list' | 'new' | SoftwareItem>('list');
+  const [changesFor, setChangesFor] = useState<SoftwareItem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -317,6 +393,7 @@ export default function SoftwareModal({
     setItems(null);
     setError(null);
     setMode('list');
+    setChangesFor(null);
     setNotice(null);
     const q = companyId == null ? '' : `?company=${companyId}`;
     fetch(`/api/it-dashboard/software${q}`, { cache: 'no-store' })
@@ -353,14 +430,19 @@ export default function SoftwareModal({
     onChanged();
   };
 
-  const title =
-    mode === 'new' ? 'Registrar software' : typeof mode === 'object' ? `Editar · ${mode.description}` : 'Software';
+  const title = changesFor
+    ? `Control de cambios · ${changesFor.description}`
+    : mode === 'new'
+      ? 'Registrar software'
+      : typeof mode === 'object'
+        ? `Editar · ${mode.description}`
+        : 'Software';
 
   return (
     <Modal
       opened={opened}
       onClose={onClose}
-      size={mode === 'list' ? '80rem' : 'xl'}
+      size={mode === 'list' || changesFor ? '80rem' : 'xl'}
       radius='md'
       centered
       title={
@@ -377,7 +459,16 @@ export default function SoftwareModal({
         </Group>
       }
     >
-      {mode !== 'list' ? (
+      {changesFor ? (
+        <Stack gap='sm'>
+          <Group>
+            <Button size='xs' variant='subtle' leftSection={<IconArrowLeft size={14} />} onClick={() => setChangesFor(null)}>
+              Volver al listado
+            </Button>
+          </Group>
+          <ChangeControlPanel targetType='software' targetId={changesFor.id} companyId={changesFor.companyId} />
+        </Stack>
+      ) : mode !== 'list' ? (
         <SoftwareForm
           key={typeof mode === 'object' ? mode.id : 'new'}
           initial={typeof mode === 'object' ? mode : null}
@@ -399,96 +490,32 @@ export default function SoftwareModal({
               {notice}
             </Alert>
           ) : null}
-          {counts.expired > 0 || counts.soon > 0 ? (
-            <Alert icon={<IconAlertCircle size={18} />} color={counts.expired > 0 ? 'red' : 'orange'} variant='light'>
-              {counts.expired > 0 ? `${counts.expired} vencido(s)` : ''}
-              {counts.expired > 0 && counts.soon > 0 ? ' · ' : ''}
-              {counts.soon > 0 ? `${counts.soon} por vencer en los próximos 30 días` : ''}
-            </Alert>
-          ) : null}
-          <Group justify='space-between'>
-            <Text size='sm' c='dimmed'>
-              {formatNumber(items.length)} registros
-            </Text>
-            <Button leftSection={<IconPlus size={16} />} onClick={() => setMode('new')}>
-              Registrar software
-            </Button>
-          </Group>
-          {items.length === 0 ? (
-            <Text c='dimmed' ta='center' py='lg' size='sm'>
-              Aún no hay software ni certificados registrados.
-            </Text>
-          ) : (
-            <ScrollArea.Autosize mah='60vh' type='auto'>
-              <Table striped highlightOnHover withTableBorder stickyHeader miw={1100}>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>Tipo</Table.Th>
-                    <Table.Th>Descripción</Table.Th>
-                    {companyId == null ? <Table.Th>Empresa</Table.Th> : null}
-                    <Table.Th>Proveedor</Table.Th>
-                    <Table.Th>Licencia</Table.Th>
-                    <Table.Th ta='right'>Licencias</Table.Th>
-                    <Table.Th>Asignado a</Table.Th>
-                    <Table.Th>Compra</Table.Th>
-                    <Table.Th>Vencimiento</Table.Th>
-                    <Table.Th ta='right'>Costo</Table.Th>
-                    <Table.Th>Aviso</Table.Th>
-                    <Table.Th aria-label='Editar' />
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {items.map((i) => (
-                    <Table.Tr key={i.id}>
-                      <Table.Td>
-                        <Badge variant='light' color={i.kind === 'certificado' ? 'grape' : i.kind === 'dominio' ? 'teal' : 'blue'}>
-                          {kindLabel(i.kind)}
-                        </Badge>
-                      </Table.Td>
-                      <Table.Td>
-                        <Text size='sm' fw={500}>
-                          {i.description}
-                        </Text>
-                      </Table.Td>
-                      {companyId == null ? <Table.Td>{i.company}</Table.Td> : null}
-                      <Table.Td>{text(i.provider)}</Table.Td>
-                      <Table.Td>{licenseTypeLabel(i.licenseType) || '—'}</Table.Td>
-                      <Table.Td ta='right'>{i.licenses == null ? '—' : formatNumber(i.licenses)}</Table.Td>
-                      <Table.Td>{text(i.assignedTo)}</Table.Td>
-                      <Table.Td>{formatDate(i.purchaseDate || null)}</Table.Td>
-                      <Table.Td>
-                        <ExpiryBadge date={i.expirationDate} />
-                      </Table.Td>
-                      <Table.Td ta='right'>{i.cost == null ? '—' : formatMoney(i.cost)}</Table.Td>
-                      <Table.Td>
-                        {i.notifyEmails.length ? (
-                          <Tooltip
-                            label={`${i.notifyEmails.join(', ')}${i.noticeSentAt ? ` · último aviso ${formatDate(i.noticeSentAt)}` : ''}`}
-                            withArrow
-                            multiline
-                            maw={320}
-                          >
-                            <Badge size='sm' variant='light' color='blue' leftSection={<IconBell size={12} />}>
-                              {i.notifyEmails.length}
-                            </Badge>
-                          </Tooltip>
-                        ) : (
-                          '—'
-                        )}
-                      </Table.Td>
-                      <Table.Td>
-                        <Tooltip label='Editar' withArrow>
-                          <ActionIcon variant='subtle' aria-label={`Editar ${i.description}`} onClick={() => setMode(i)}>
-                            <IconEdit size={16} />
-                          </ActionIcon>
-                        </Tooltip>
-                      </Table.Td>
-                    </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
-            </ScrollArea.Autosize>
-          )}
+          {/* Layout requested 2026-11-30: sections list on the left, compact calendar on the right. */}
+          <Grid gutter='md' align='flex-start'>
+            <Grid.Col span={{ base: 12, md: 8 }} order={{ base: 2, md: 1 }}>
+              <SoftwareSections
+                items={items}
+                showCompany={companyId == null}
+                onEdit={(i) => setMode(i)}
+                onChanges={(i) => setChangesFor(i)}
+              />
+            </Grid.Col>
+            <Grid.Col span={{ base: 12, md: 4 }} order={{ base: 1, md: 2 }}>
+              <Stack gap='sm'>
+                <Button leftSection={<IconPlus size={16} />} onClick={() => setMode('new')} fullWidth>
+                  Registrar software
+                </Button>
+                <ExpiryCalendar items={items} onOpen={(i) => setMode(i)} />
+                {counts.expired > 0 || counts.soon > 0 ? (
+                  <Alert icon={<IconAlertCircle size={18} />} color={counts.expired > 0 ? 'red' : 'orange'} variant='light' p='xs'>
+                    {counts.expired > 0 ? `${counts.expired} vencido(s)` : ''}
+                    {counts.expired > 0 && counts.soon > 0 ? ' · ' : ''}
+                    {counts.soon > 0 ? `${counts.soon} por vencer en los próximos 30 días` : ''}
+                  </Alert>
+                ) : null}
+              </Stack>
+            </Grid.Col>
+          </Grid>
         </Stack>
       )}
     </Modal>

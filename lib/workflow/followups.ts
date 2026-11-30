@@ -1,8 +1,8 @@
 import { isBusinessDay } from '../requests-general/sla';
 
 /**
- * COMMITTED DATES of a table field of a flow (2026-11-26; Calidad OLP meeting 2026-11-23: «cada acción tiene una
- * fecha comprometida; si no se va a cumplir, una sola prórroga; si se incumple, no conforme»). Pure rules, tested.
+ * COMMITTED DATES of a table field of a flow (2026-11-26; Calidad OLP meeting 2026-11-23: each action has a committed
+ * date; if it will not be met, a single extension; if it is missed, it is non-compliant). Pure rules, tested.
  *
  *  - the committed date of a row cannot be changed once written (the extension column is used instead);
  *  - only ONE extension per row (configurable), later than the committed date and requested before it expires;

@@ -35,6 +35,7 @@ type Row = {
 const day = (d: Date | null) => (d ? new Date(d).toISOString().slice(0, 10) : '');
 
 function formatLongDate(iso: string): string {
+  if (!iso) return '';
   return new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
     new Date(`${iso}T00:00:00Z`)
   );
@@ -62,6 +63,48 @@ export function buildExpiryMessages(r: Row, todayIso: string): SgcEmailMessage[]
     rows,
     outro: 'Aviso automático del Dashboard TI de SynerLink. Para cambiar los destinatarios, edite el registro en Tecnología → Dashboard TI → Software.',
   }));
+}
+
+/**
+ * Manual notice from the calendar («Notificar»): one e-mail per recipient with
+ * every selected record. Returns how many e-mails went out.
+ */
+export async function sendManualExpiryNotice(
+  ids: number[],
+  recipients: string[],
+  sentBy: string,
+  mailer: SgcMailer = createSgcMailer()
+): Promise<{ sent: number; failed: number; items: number }> {
+  const rows = await prisma.$queryRaw<Row[]>`
+    SELECT s.id, c.company, s.kind, s.description, s.provider, s.expiration_date AS expirationDate,
+           s.licenses, s.assigned_to AS assignedTo, s.license_type AS licenseType,
+           s.notify_emails AS notifyEmails, s.notice_sent_for AS noticeSentFor
+    FROM it_software s
+    LEFT JOIN company c ON c.id_company = s.id_company
+    WHERE s.id IN (SELECT CAST(value AS int) FROM OPENJSON(${JSON.stringify(ids)}))
+    ORDER BY s.expiration_date, s.description
+  `;
+  const allowed = rows.filter((r) => !isExcludedCompany(r.company));
+  if (!allowed.length) return { sent: 0, failed: 0, items: 0 };
+
+  const rowsForMail = allowed.flatMap((r) => [
+    { label: `${kindLabel(r.kind) || 'Software'}: ${r.description}`, value: formatLongDate(day(r.expirationDate)) || 'Sin fecha' },
+    { label: 'Empresa / proveedor', value: [cleanLabel(r.company, '—'), r.provider?.trim()].filter(Boolean).join(' · ') },
+  ]);
+  const exp = day(allowed[0].expirationDate);
+  const title =
+    allowed.length === 1
+      ? `Renovación: ${allowed[0].description}${exp ? ` (vence el ${formatLongDate(exp)})` : ''}`
+      : `Renovaciones del ${exp ? formatLongDate(exp) : 'día'}: ${allowed.length} registros`;
+  const messages: SgcEmailMessage[] = recipients.map((to) => ({
+    to,
+    title,
+    rows: rowsForMail,
+    outro: `Aviso enviado desde el Dashboard TI de SynerLink por ${sentBy}.`,
+  }));
+  const results = await mailer(messages);
+  const ok = results.filter((x) => x.ok).length;
+  return { sent: ok, failed: results.length - ok, items: allowed.length };
 }
 
 export async function runSoftwareExpiryJob(

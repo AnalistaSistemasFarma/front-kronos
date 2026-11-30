@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { buildGrid, monthOf, validatePlan } from '../calendar';
 
-/** Cronograma anual (2026-11-26, Calidad OLP): auditorías por área y mes; «Nuevo cronograma» en bloque. */
-describe('Flujos · cronograma anual', () => {
-  it('ubica cada solicitud por área y mes del año pedido', () => {
+/** Annual calendar (2026-11-26, Calidad OLP): audits by area and month; «Nuevo cronograma» in bulk. */
+describe('Workflows · annual calendar', () => {
+  it('places each request by area and month of the requested year', () => {
     expect(monthOf('2027-03-15', 2027)).toBe(3);
     expect(monthOf('2026-03-15', 2027)).toBeNull();
     const g = buildGrid(
@@ -20,7 +20,7 @@ describe('Flujos · cronograma anual', () => {
     expect(g.get(10)?.has(6)).toBe(false);
   });
 
-  it('«Nuevo cronograma» exige fecha del año, área válida, asunto y no repite área y fecha', () => {
+  it('«Nuevo cronograma» requires a date of the year, a valid area and a subject, and never repeats area and date', () => {
     const opts = new Set([10, 11]);
     expect(validatePlan([], 2027, opts)).toEqual({ error: 'Agregue al menos una fecha al cronograma.' });
     expect(validatePlan([{ date: '2026-02-01', groupOptionId: 10, subject: 'Auditoría' }], 2027, opts)).toMatchObject({ error: expect.stringContaining('año 2027') });

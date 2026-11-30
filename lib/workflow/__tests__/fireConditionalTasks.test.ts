@@ -25,7 +25,7 @@ vi.mock('mssql', () => {
       return this;
     }
     async query(q: string) {
-      // Reglas por opción (2026-11-24): responsables según la opción elegida.
+      // Option rules (2026-11-24): assignees from the chosen option.
       if (/task_option_assignee/.test(q)) return { recordset: h.optionAssignees };
       if (/FROM requests_general rg/.test(q)) return { recordset: [{ id_process_category: 5, subject_request: 'QA' }] };
       if (/FROM task_condition_option/.test(q)) return { recordset: h.conds };
@@ -114,7 +114,7 @@ describe('tareas condicionadas al editar un campo (#805) con Workflow SAP', () =
     expect(h.sapRuns).toEqual([]);
   });
 
-  it('reglas por opción: el responsable elegido por la opción (líder del área) reemplaza al de la plantilla', async () => {
+  it('option rules: the assignee chosen by the option (area leader) replaces the template one', async () => {
     h.tasks = [{ id_task: 12, task: 'Plan de acción', is_sequential: false, display_order: 1, is_authorization: 0, task_kind: 'normal', id_user: 'u2', email: 'b@x' }];
     h.conds = [{ id_task: 12, id_option: 5 }];
     h.selected = [{ id_option: 5 }];
