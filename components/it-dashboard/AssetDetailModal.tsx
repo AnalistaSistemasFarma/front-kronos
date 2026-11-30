@@ -12,6 +12,7 @@ import { isDvrType } from '../../lib/it-dashboard/cameras';
 import { isComputerType } from '../../lib/it-dashboard/maintenance';
 import MaintenancePanel from './MaintenancePanel';
 import ChangeControlPanel from './ChangeControlPanel';
+import AssetAttachmentsPanel from './AssetAttachmentsPanel';
 import { isChangeControlAssetType } from '../../lib/it-dashboard/changeControl';
 import { formatDate, formatMoney, isHttpUrl, statusColor, text } from './assetFormat';
 import { iconForAssetType } from './assetTypeIcons';
@@ -166,6 +167,9 @@ export default function AssetDetailModal({
           {hasChangeControl ? (
             <ChangeControlPanel targetType='asset' targetId={asset.id} companyId={asset.companyId ?? null} />
           ) : null}
+
+          {/* Files attached to any asset, below maintenance (requested 2026-11-30). */}
+          <AssetAttachmentsPanel assetId={asset.id} />
         </Stack>
         </Grid.Col>
         {isServer ? (
