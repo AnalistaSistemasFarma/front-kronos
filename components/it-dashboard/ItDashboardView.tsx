@@ -235,9 +235,18 @@ function SectionButton({
           minHeight: 120,
         }}
       >
-        <Group justify='space-between' align='flex-start' wrap='nowrap'>
-          <Stack gap={4} style={{ minWidth: 0 }}>
-            <Title order={2} style={{ color, lineHeight: 1.1, fontSize: 'clamp(1.4rem, 2.6vw, 2rem)' }}>
+        {/* Title and icon never overlap: the text area shrinks and the icon keeps its size. */}
+        <Group justify='space-between' align='flex-start' wrap='nowrap' gap='sm'>
+          <Stack gap={4} style={{ minWidth: 0, flex: 1 }}>
+            <Title
+              order={2}
+              style={{
+                color,
+                lineHeight: 1.1,
+                fontSize: 'clamp(1.15rem, 1.6vw, 1.6rem)',
+                overflowWrap: 'anywhere',
+              }}
+            >
               {label}
             </Title>
             {loading ? (
@@ -248,7 +257,7 @@ function SectionButton({
               </Text>
             )}
           </Stack>
-          <Icon size={36} stroke={1.6} color={color} />
+          <Icon size={32} stroke={1.6} color={color} style={{ flexShrink: 0 }} />
         </Group>
       </Card>
     </UnstyledButton>
