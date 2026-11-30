@@ -22,6 +22,7 @@ import {
 import { IconCheck, IconCopy, IconFileText, IconUpload, IconX } from '@tabler/icons-react';
 import { wordTag, type DocMarker } from '../../lib/workflow-doc/fields';
 import { DocTemplateEditor } from './DocTemplateEditor';
+import { DocPreviewModal, type DocPreview } from './DocPreviewModal';
 
 /**
  * Configuración de la tarea «Plantilla de documento» (pantalla «Ver flujos»): motor (editor de
@@ -53,7 +54,7 @@ interface SgcDoc {
   title: string;
   versionNumber: number | null;
   documentType: string;
-  format: 'docx' | 'html' | null;
+  format: 'docx' | 'xlsx' | 'html' | null;
 }
 
 interface WordTagReport {
@@ -114,6 +115,9 @@ export function TaskDocTemplateConfigModal({ task, onClose }: { task: { id: numb
   const [tags, setTags] = useState<WordTagReport[] | null>(null);
   const [sgcDocs, setSgcDocs] = useState<SgcDoc[] | null>(null);
   const [sgcLabel, setSgcLabel] = useState<string | null>(null);
+  // 2026-11-30: the template is always previewed (each mark shows its label) before it is saved.
+  const [preview, setPreview] = useState<DocPreview | null>(null);
+  const [previewing, setPreviewing] = useState(false);
 
   useEffect(() => {
     if (!task) return;
@@ -197,8 +201,30 @@ export function TaskDocTemplateConfigModal({ task, onClose }: { task: { id: numb
     }
   };
 
+  const openPreview = async () => {
+    if (!task) return;
+    setPreviewing(true);
+    setError(null);
+    setOk(null);
+    try {
+      const d = await readJson(
+        await fetch('/api/workflow-doc/task-template', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id_task: task.id, ...cfg, template_html: cfg.engine === 'editor' ? html : null }),
+        })
+      );
+      setPreview({ pdfBase64: d.pdfBase64, unknown: d.unknown ?? [], filledByLabel: d.filledByLabel ?? [] });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPreviewing(false);
+    }
+  };
+
   const save = async () => {
     if (!task) return;
+    setPreview(null);
     setSaving(true);
     setError(null);
     setOk(null);
@@ -264,7 +290,7 @@ export function TaskDocTemplateConfigModal({ task, onClose }: { task: { id: numb
               }}
               data={[
                 { label: 'Editor SynerLink', value: 'editor' },
-                { label: 'Word', value: 'word' },
+                { label: 'Word o Excel', value: 'word' },
               ]}
             />
           </div>
@@ -299,7 +325,7 @@ export function TaskDocTemplateConfigModal({ task, onClose }: { task: { id: numb
                 onChange={(v) => setCfg((c) => ({ ...c, output: v as Config['output'] }))}
                 data={[
                   { label: 'PDF', value: 'pdf' },
-                  { label: 'PDF + Word', value: 'pdf_docx', disabled: cfg.engine === 'editor' },
+                  { label: 'PDF + original (Word o Excel)', value: 'pdf_docx', disabled: cfg.engine === 'editor' },
                 ]}
               />
             </div>
@@ -335,7 +361,7 @@ export function TaskDocTemplateConfigModal({ task, onClose }: { task: { id: numb
               value={cfg.source}
               onChange={(v) => setCfg((c) => ({ ...c, source: v as Source }))}
               data={[
-                { label: 'Subir Word', value: 'upload' },
+                { label: cfg.engine === 'word' ? 'Subir Word o Excel' : 'Subir Word', value: 'upload' },
                 { label: 'Documento vigente del SGC', value: 'sgc' },
               ]}
             />
@@ -343,14 +369,14 @@ export function TaskDocTemplateConfigModal({ task, onClose }: { task: { id: numb
 
           {cfg.source === 'upload' ? (
             <FileInput
-              label='Word de la plantilla (.docx)'
+              label={cfg.engine === 'word' ? 'Plantilla en Word (.docx) o Excel (.xlsx)' : 'Word de la plantilla (.docx)'}
               description={
                 cfg.engine === 'word'
-                  ? 'Escriba en el Word las marcas @{Etiqueta del campo}; se llenan conservando el formato.'
+                  ? 'Escriba en el Word o en las celdas del Excel las marcas @{Etiqueta del campo}; se llenan conservando el formato.'
                   : 'Se convierte para editarlo aquí; las marcas @{Etiqueta} que coincidan quedan como campos.'
               }
-              placeholder={cfg.source_file_name || 'Seleccione un .docx'}
-              accept='.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+              placeholder={cfg.source_file_name || (cfg.engine === 'word' ? 'Seleccione un .docx o .xlsx' : 'Seleccione un .docx')}
+              accept={cfg.engine === 'word' ? '.docx,.xlsx' : '.docx'}
               leftSection={busy ? <Loader size={14} /> : <IconUpload size={16} />}
               onChange={upload}
               disabled={busy}
@@ -363,12 +389,12 @@ export function TaskDocTemplateConfigModal({ task, onClose }: { task: { id: numb
               placeholder={sgcDocs ? 'Busque por código o título' : 'Cargando…'}
               searchable
               data={(sgcDocs ?? [])
-                .filter((d) => d.format && (cfg.engine === 'editor' || d.format === 'docx'))
+                .filter((d) => d.format && (cfg.engine === 'editor' ? d.format !== 'xlsx' : d.format !== 'html'))
                 .map((d) => ({ value: String(d.idDocument), label: `${d.code} v${d.versionNumber ?? '?'} — ${d.title} (${d.documentType})` }))}
               value={cfg.id_sgc_document ? String(cfg.id_sgc_document) : null}
               onChange={takeSgc}
               disabled={busy}
-              nothingFoundMessage='Sin documentos vigentes con Word en las empresas del flujo'
+              nothingFoundMessage='Sin documentos vigentes con Word o Excel en las empresas del flujo'
             />
           )}
           {sgcLabel && (
@@ -388,17 +414,18 @@ export function TaskDocTemplateConfigModal({ task, onClose }: { task: { id: numb
             <Stack gap='xs'>
               {cfg.source_file_name && !tags && (
                 <Text size='sm'>
-                  Word configurado: <b>{cfg.source_file_name}</b>
+                  Plantilla configurada: <b>{cfg.source_file_name}</b>
                 </Text>
               )}
               {tags && (
                 <>
                   <Text size='sm' fw={500}>
-                    Marcas detectadas en el Word
+                    Marcas detectadas en la plantilla
                   </Text>
                   {tags.length === 0 ? (
                     <Text size='sm' c='dimmed'>
-                      El Word no tiene marcas @{'{'}…{'}'}.
+                      La plantilla no tiene marcas @{'{'}…{'}'}.
+                      {/\.xlsx$/i.test(cfg.source_file_name ?? '') && ' En un Excel sin marcas, cada valor se escribe en la casilla vacía junto al rótulo igual al campo: revíselo en la vista previa.'}
                     </Text>
                   ) : (
                     <Group gap={6}>
@@ -423,7 +450,7 @@ export function TaskDocTemplateConfigModal({ task, onClose }: { task: { id: numb
                 </>
               )}
               <Text size='sm' fw={500}>
-                Campos disponibles (copie la marca y péguela en el Word)
+                Campos disponibles (copie la marca y péguela en el Word o en la celda del Excel)
               </Text>
               <Table striped highlightOnHover withTableBorder>
                 <Table.Tbody>
@@ -459,12 +486,13 @@ export function TaskDocTemplateConfigModal({ task, onClose }: { task: { id: numb
             <Button variant='default' onClick={onClose}>
               Cerrar
             </Button>
-            <Button color='violet' onClick={save} loading={saving} disabled={busy}>
-              Guardar plantilla
+            <Button color='violet' onClick={() => void openPreview()} loading={saving || previewing} disabled={busy} data-testid='doc-template-preview-save'>
+              Vista previa y guardar
             </Button>
           </Group>
         </Stack>
       )}
+      <DocPreviewModal title='Vista previa de la plantilla' preview={preview} onClose={() => setPreview(null)} onConfirm={() => void save()} confirmLabel='Guardar plantilla' busy={saving} />
     </Modal>
   );
 }

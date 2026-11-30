@@ -3,7 +3,7 @@ import { flowEditDecision, logFlowChange } from '../../../../lib/workflow/flowAc
 import { NextRequest, NextResponse } from 'next/server';
 import sqlConfig from '../../../../dbconfig.js';
 import { canManageWorkflows, taskProcessOf } from '../../../../lib/workflow-doc/access';
-import { DocTemplateError, getDocTemplateConfig, loadProcessFields } from '../../../../lib/workflow-doc/engine';
+import { DocTemplateError, getDocTemplateConfig, loadProcessFields, previewTemplateSample } from '../../../../lib/workflow-doc/engine';
 import { buildMarkerCatalog, unresolvedHtmlMarkers } from '../../../../lib/workflow-doc/fields';
 import { mentionsToTokens } from '../../../../lib/workflow-doc/fillHtml';
 import { sgcVigenteSource } from '../../../../lib/workflow-doc/sources';
@@ -15,6 +15,8 @@ import { NO_STORE, fail, sessionEmail } from '../_shared';
  * GET ?id_task=N  -> configuración, marcas disponibles (campos del proceso + sistema).
  * PUT { id_task, engine, source, mode, output, file_name_pattern, template_html?, source_item_id?,
  *       source_file_name?, id_sgc_document?, active? } -> crea o reemplaza la configuración.
+ * POST { id_task, engine, source, source_item_id?, source_file_name?, id_sgc_document?, template_html? } -> 2026-11-30:
+ *       PREVIEW of the template being configured (each mark shows its label); nothing is saved.
  * Acceso: el mismo de la configuración SAP de los flujos.
  */
 
@@ -39,6 +41,32 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ task: { id: g.task.id, task: g.task.task, taskKind: g.task.task_kind, idProcess: g.task.id_process_category }, config, markers: buildMarkerCatalog(fields) }, { headers: NO_STORE });
   } catch (e) {
     return fail(e, 'task-template');
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json().catch(() => ({}));
+    const g = await guard(Number(body?.id_task));
+    if ('error' in g) return g.error;
+    const engine = body.engine === 'word' ? 'word' : 'editor';
+    let sourceItemId: string | null = body.source_item_id ? String(body.source_item_id).slice(0, 200) : null;
+    let sourceFileName: string | null = body.source_file_name ? String(body.source_file_name).slice(0, 260) : null;
+    if (body.source === 'sgc' && body.id_sgc_document) {
+      const s = await sgcVigenteSource(Number(body.id_sgc_document), g.task.companies);
+      sourceItemId = s.version.source_item_id;
+      sourceFileName = s.version.source_file_name;
+    }
+    const r = await previewTemplateSample({
+      idProcessCategory: g.task.id_process_category,
+      engine,
+      sourceItemId,
+      sourceFileName,
+      templateHtml: engine === 'editor' ? sanitizeDraftHtml(mentionsToTokens(String(body.template_html ?? ''))) : null,
+    });
+    return NextResponse.json({ pdfBase64: Buffer.from(r.pdf).toString('base64'), unknown: r.unknown, filledByLabel: r.filledByLabel }, { headers: NO_STORE });
+  } catch (e) {
+    return fail(e, 'task-template:preview');
   }
 }
 

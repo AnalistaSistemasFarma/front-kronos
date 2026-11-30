@@ -25,6 +25,7 @@ import { finishStep, startStep, type TriggeredBy } from '../workflow-sap/executi
 import { buildFileName, buildMarkerCatalog, resolveMarkerValues, type DocFormValue } from './fields';
 import { fillHtml } from './fillHtml';
 import { fillDocx } from './fillDocx';
+import { fillXlsx } from './fillXlsx';
 import { MAX_IMAGES, appendImagesToPdf, isAppendableImage } from './appendImages';
 
 /**
@@ -180,7 +181,7 @@ export async function followCurrentSgcVersion(cfg: DocTemplateConfig): Promise<{
     select: { id_document_version: true, version_number: true, source_item_id: true, source_file_name: true },
   });
   // Without its Word original the current version cannot be filled: stays blocked as before.
-  if (!v?.source_item_id || !/\.docx$/i.test(v.source_file_name ?? '')) return { cfg, followedTo: null };
+  if (!v?.source_item_id || !/\.(docx|xlsx)$/i.test(v.source_file_name ?? '')) return { cfg, followedTo: null };
   return {
     cfg: { ...cfg, id_sgc_version: v.id_document_version, source_item_id: v.source_item_id, source_file_name: v.source_file_name },
     followedTo: { versionNumber: v.version_number, code: doc.code },
@@ -220,10 +221,20 @@ async function uploadToRequest(token: string, idRequest: number, fileName: strin
 export interface RenderedDocument {
   fileBase: string;
   html: string | null;
+  /** The filled Office file (Word or, since 2026-11-30, Excel). */
   docx: Uint8Array | null;
+  /** Extension of the filled Office file. */
+  officeExt?: 'docx' | 'xlsx';
   unknown: string[];
+  /** Excel without marks: labels filled next to their cell. */
+  filledByLabel?: string[];
   sourceLabel: string;
 }
+
+const OFFICE_MIME = {
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+} as const;
 
 /**
  * Llena la plantilla con los valores de la solicitud. `editedHtml` (motor editor, modo revisar):
@@ -254,9 +265,10 @@ export async function renderDocument(cfg: DocTemplateConfig, idRequest: number, 
     return { fileBase, html: sanitizeDraftHtml(r.html), docx: null, unknown: r.unknown, sourceLabel };
   }
 
-  if (!cfg.source_item_id) throw new DocTemplateError('La plantilla no tiene el Word de origen.');
+  if (!cfg.source_item_id) throw new DocTemplateError('La plantilla no tiene el Word o el Excel de origen.');
   const bytes = await downloadSgcFile(cfg.source_item_id);
-  const r = fillDocx(bytes, catalog, values);
+  const isExcel = /\.xlsx$/i.test(cfg.source_file_name ?? '');
+  const r = isExcel ? await fillXlsx(bytes, catalog, values).catch((e: Error) => Promise.reject(new DocTemplateError(e.message))) : { ...fillDocx(bytes, catalog, values), filledByLabel: [] as string[] };
   if (followed.followedTo) {
     // The new version is used only if every mark still has its field; otherwise the flow editors adjust the template.
     if (r.unknown.length) {
@@ -267,7 +279,23 @@ export async function renderDocument(cfg: DocTemplateConfig, idRequest: number, 
     }
     await saveFollowedVersion(cfg, followed.followedTo);
   }
-  return { fileBase, html: null, docx: r.bytes, unknown: r.unknown, sourceLabel };
+  return { fileBase, html: null, docx: r.bytes, officeExt: isExcel ? 'xlsx' : 'docx', unknown: r.unknown, filledByLabel: r.filledByLabel, sourceLabel };
+}
+
+/** PDF of the rendered document, as it will be emitted (Office files are converted by Microsoft, faithful to Word or Excel). */
+export async function renderedToPdf(rendered: RenderedDocument): Promise<Uint8Array> {
+  if (rendered.html != null) return htmlToPdf(wrapDraftForPdf({ title: rendered.fileBase, code: '', contentHtml: rendered.html }));
+  const ext = rendered.officeExt ?? 'docx';
+  return sgcOfficeConverter.bytes(`${oneDriveRoot()}/TEC/${DOC_TEMPLATES_FOLDER}`, `${rendered.fileBase}.${ext}`, rendered.docx!);
+}
+
+/**
+ * PREVIEW (2026-11-30, Nicolás Rivera: «con una previsualización del documento siempre»): the PDF exactly as it would be
+ * emitted, without saving anything (no attachment, no version, no note).
+ */
+export async function previewDocument(cfg: DocTemplateConfig, idRequest: number, idTaskRequest: number | null, editedHtml?: string | null) {
+  const rendered = await renderDocument(cfg, idRequest, idTaskRequest, cfg.engine === 'editor' ? editedHtml : null);
+  return { pdf: await renderedToPdf(rendered), fileBase: rendered.fileBase, unknown: rendered.unknown, filledByLabel: rendered.filledByLabel ?? [] };
 }
 
 export interface EmitParams {
@@ -331,17 +359,14 @@ export async function emitDocument(params: EmitParams): Promise<EmittedDocument>
   let pdf: Uint8Array;
   let docxItemId: string | null = null;
   let fileName = `${rendered.fileBase}.pdf`;
-  if (rendered.html != null) {
-    pdf = await htmlToPdf(wrapDraftForPdf({ title: rendered.fileBase, code: '', contentHtml: rendered.html }));
+  if (rendered.html == null && cfg.output === 'pdf_docx') {
+    // The editable original (Word or Excel) goes with the PDF.
+    const ext = rendered.officeExt ?? 'docx';
+    const up = await uploadToRequest(token, params.idRequest, `${rendered.fileBase}.${ext}`, rendered.docx!, OFFICE_MIME[ext]);
+    docxItemId = up.id;
+    pdf = new Uint8Array(await convertOneDriveItemToPdf(token, up.id));
   } else {
-    const docx = rendered.docx!;
-    if (cfg.output === 'pdf_docx') {
-      const up = await uploadToRequest(token, params.idRequest, `${rendered.fileBase}.docx`, docx, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
-      docxItemId = up.id;
-      pdf = new Uint8Array(await convertOneDriveItemToPdf(token, up.id));
-    } else {
-      pdf = await sgcOfficeConverter.bytes(`${oneDriveRoot()}/TEC/${DOC_TEMPLATES_FOLDER}`, `${rendered.fileBase}.docx`, docx);
-    }
+    pdf = await renderedToPdf(rendered);
   }
   // 2026-11-26: appendix with the request's attached images (e.g. evidence for the audit report).
   if (cfg.append_images) pdf = await appendRequestImages(token, params.idRequest, pdf);
@@ -562,4 +587,32 @@ export async function runDocTemplates(
       .catch((e) => console.error('[workflow-doc] tareas SAP siguientes', e));
   }
   return result;
+}
+
+/**
+ * PREVIEW of a template while it is configured (2026-11-30): each mark shows its label in brackets («[Área auditada]»),
+ * so the person sees where every field lands before saving. Nothing is saved.
+ */
+export async function previewTemplateSample(params: {
+  idProcessCategory: number;
+  engine: 'editor' | 'word';
+  sourceItemId: string | null;
+  sourceFileName: string | null;
+  templateHtml: string | null;
+}) {
+  const catalog = buildMarkerCatalog(await loadProcessFields(params.idProcessCategory));
+  const values = Object.fromEntries(catalog.map((m) => [m.key, { text: `[${m.label}]`, html: `[${m.label}]` }]));
+  const fileBase = 'Vista previa de la plantilla';
+  let rendered: RenderedDocument;
+  if (params.engine === 'editor') {
+    if (!params.templateHtml?.trim()) throw new DocTemplateError('La plantilla no tiene contenido.');
+    rendered = { fileBase, html: sanitizeDraftHtml(fillHtml(params.templateHtml, values).html), docx: null, unknown: [], sourceLabel: '' };
+  } else {
+    if (!params.sourceItemId) throw new DocTemplateError('Cargue primero el Word o el Excel de la plantilla.');
+    const bytes = await downloadSgcFile(params.sourceItemId);
+    const isExcel = /\.xlsx$/i.test(params.sourceFileName ?? '');
+    const r = isExcel ? await fillXlsx(bytes, catalog, values).catch((e: Error) => Promise.reject(new DocTemplateError(e.message))) : { ...fillDocx(bytes, catalog, values), filledByLabel: [] as string[] };
+    rendered = { fileBase, html: null, docx: r.bytes, officeExt: isExcel ? 'xlsx' : 'docx', unknown: r.unknown, filledByLabel: r.filledByLabel, sourceLabel: '' };
+  }
+  return { pdf: await renderedToPdf(rendered), unknown: rendered.unknown, filledByLabel: rendered.filledByLabel ?? [] };
 }
