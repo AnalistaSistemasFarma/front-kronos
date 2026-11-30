@@ -52,6 +52,7 @@ import InternetPanel from './InternetPanel';
 import TelephonyPanel from './TelephonyPanel';
 import SoftwareModal from './SoftwareModal';
 import TopologyModal from './TopologyModal';
+import RenewalsTodayModal from './RenewalsTodayModal';
 import { formatMoney, formatNumber } from './assetFormat';
 import { iconForAssetType } from './assetTypeIcons';
 import { companyLogoSrc } from '../ui/CompanyLogo';
@@ -602,6 +603,14 @@ export default function ItDashboardView() {
             </ChartCard>
         </Stack>
       </Modal>
+
+      {/* Today's renewals pop-up, once per page load (requested 2026-11-30). */}
+      <RenewalsTodayModal
+        onOpenSoftware={() => {
+          setCompany(ALL);
+          setSection('software');
+        }}
+      />
 
       <TopologyModal
         opened={section === 'topology'}
