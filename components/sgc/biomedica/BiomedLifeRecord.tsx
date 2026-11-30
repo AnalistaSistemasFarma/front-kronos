@@ -136,10 +136,9 @@ export default function BiomedLifeRecord({ idCompany, equipmentId, onClose, onCh
         </Stack>
       )}
       {creating && d && (
-        <NewMaintenanceModal
+        <MaintenanceModal
           idCompany={idCompany}
-          equipmentId={equipmentId}
-          d={d}
+          target={{ equipmentId, serial: d.equipment.serie, intervalMonths: d.summary.maintenanceIntervalMonths }}
           onClose={() => setCreating(false)}
           onDone={() => {
             setCreating(false);
@@ -206,7 +205,11 @@ function SummaryPanel({ idCompany, equipmentId, d, onDone }: { idCompany: number
       )}
       <SimpleGrid cols={{ base: 2, md: 4 }} spacing='xs'>
         <StatCard label='Último preventivo' value={formatDate(s.lastPreventive)} />
-        <StatCard label='Próximo preventivo' value={s.nextMaintenance ? `${formatDate(s.nextMaintenance)}${s.overdue ? ' · vencido' : ''}` : 'Sin periodicidad'} color={s.overdue ? 'red' : undefined} />
+        <StatCard
+          label={s.scheduledMaintenance ? 'Próximo mantenimiento (programado)' : 'Próximo preventivo'}
+          value={s.nextMaintenance ? `${formatDate(s.nextMaintenance)}${s.overdue ? ' · vencido' : ''}` : 'Sin periodicidad'}
+          color={s.overdue ? 'red' : undefined}
+        />
         <StatCard label='Fin de vida útil' value={formatDate(s.usefulLifeEnd)} />
         <StatCard label='Registro sanitario · riesgo' value={[d.equipment.registroSanitario, d.equipment.clasificacionRiesgo].filter(Boolean).join(' · ') || '—'} />
       </SimpleGrid>
@@ -335,11 +338,18 @@ function MaintenancePanel({ idCompany, equipmentId, d, onDone }: { idCompany: nu
   );
 }
 
-function NewMaintenanceModal({ idCompany, equipmentId, d, onClose, onDone }: { idCompany: number; equipmentId: number; d: LifeRecordDto; onClose: () => void; onDone: () => void }) {
+/** One equipment (from its life record) or several (bulk maintenance from the inventory selection, 2026-11-30). */
+export type MaintenanceTarget = { equipmentId: number; serial: string; intervalMonths: number | null } | { equipmentIds: number[] };
+
+/**
+ * «Nuevo mantenimiento». The responsible is the person registering it (2026-11-30, Calidad OLP): no field to fill.
+ * With several equipment, the same maintenance is recorded for each one.
+ */
+export function MaintenanceModal({ idCompany, target, onClose, onDone }: { idCompany: number; target: MaintenanceTarget; onClose: () => void; onDone: (created: number) => void }) {
+  const bulk = 'equipmentIds' in target;
   const [performedOn, setPerformedOn] = useState(today());
   const [kind, setKind] = useState<MaintenanceKind>('preventive');
   const [reportNumber, setReportNumber] = useState('');
-  const [responsible, setResponsible] = useState('');
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState<ChecklistItem[]>(SUGGESTED_CHECKLIST.map((item) => ({ item, result: 'ok' as CheckResult, note: null })));
   const [extraItem, setExtraItem] = useState('');
@@ -350,8 +360,14 @@ function NewMaintenanceModal({ idCompany, equipmentId, d, onClose, onDone }: { i
     setBusy(true);
     setError(null);
     try {
-      await sgcSend(`/api/biomedica/inventario/${equipmentId}/maintenance`, 'POST', { company: idCompany, performedOn, kind, reportNumber, responsible, notes, checklist: items });
-      onDone();
+      const payload = { company: idCompany, performedOn, kind, reportNumber, notes, checklist: items };
+      if (bulk) {
+        const r = await sgcSend<{ created: number }>('/api/biomedica/inventario/bulk-maintenance', 'POST', { ...payload, equipmentIds: target.equipmentIds });
+        onDone(r.created);
+      } else {
+        await sgcSend(`/api/biomedica/inventario/${target.equipmentId}/maintenance`, 'POST', payload);
+        onDone(1);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -359,13 +375,22 @@ function NewMaintenanceModal({ idCompany, equipmentId, d, onClose, onDone }: { i
     }
   };
   return (
-    <Modal opened onClose={onClose} size='xl' title={<Text fw={700}>Nuevo mantenimiento · {d.equipment.serie}</Text>} closeOnClickOutside={false} data-testid='biomed-mant-modal'>
+    <Modal
+      opened
+      onClose={onClose}
+      size='xl'
+      title={<Text fw={700}>{bulk ? `Mantenimiento masivo · ${target.equipmentIds.length.toLocaleString('es-CO')} equipo(s)` : `Nuevo mantenimiento · ${target.serial}`}</Text>}
+      closeOnClickOutside={false}
+      data-testid='biomed-mant-modal'
+    >
       <Stack gap='sm'>
-        <SimpleGrid cols={{ base: 1, md: 3 }} spacing='xs'>
+        <SimpleGrid cols={{ base: 1, md: 2 }} spacing='xs'>
           <TextInput type='date' label='Fecha' required max={today()} value={performedOn} onChange={(e) => setPerformedOn(e.currentTarget.value)} {...noAutofill} data-testid='biomed-mant-fecha' />
           <TextInput label='Número de reporte' value={reportNumber} onChange={(e) => setReportNumber(e.currentTarget.value)} maxLength={50} {...noAutofill} />
-          <TextInput label='Responsables' required value={responsible} onChange={(e) => setResponsible(e.currentTarget.value)} maxLength={500} {...noAutofill} data-testid='biomed-mant-responsables' />
         </SimpleGrid>
+        <Text size='xs' c='dimmed'>
+          Responsable: usted, quien registra el mantenimiento.{bulk ? ' Se registra el mismo mantenimiento en cada equipo seleccionado.' : ''}
+        </Text>
         <div>
           <Text size='sm' fw={500} mb={4}>
             Tipo de mantenimiento
@@ -373,9 +398,11 @@ function NewMaintenanceModal({ idCompany, equipmentId, d, onClose, onDone }: { i
           <SegmentedControl value={kind} onChange={(v) => setKind(v as MaintenanceKind)} data={MAINTENANCE_KINDS.map((t) => ({ value: t, label: MAINTENANCE_KIND_LABELS[t] }))} data-testid='biomed-mant-tipo' />
           {kind === 'preventive' && (
             <Text size='xs' c='dimmed' mt={4}>
-              {d.summary.maintenanceIntervalMonths
-                ? `El próximo preventivo queda ${d.summary.maintenanceIntervalMonths} mes(es) después.`
-                : 'Sin periodicidad en la hoja de vida: no se calcula el próximo preventivo.'}
+              {bulk
+                ? 'Cada equipo calcula su próximo preventivo con su propia periodicidad.'
+                : target.intervalMonths
+                  ? `El próximo preventivo queda ${target.intervalMonths} mes(es) después.`
+                  : 'Sin periodicidad en la hoja de vida: no se calcula el próximo preventivo.'}
             </Text>
           )}
         </div>
@@ -422,7 +449,7 @@ function NewMaintenanceModal({ idCompany, equipmentId, d, onClose, onDone }: { i
           <Button variant='default' onClick={onClose}>
             Cancelar
           </Button>
-          <Button loading={busy} disabled={!performedOn || responsible.trim().length < 2} onClick={() => void save()} data-testid='biomed-mant-guardar'>
+          <Button loading={busy} disabled={!performedOn} onClick={() => void save()} data-testid='biomed-mant-guardar'>
             Registrar mantenimiento
           </Button>
         </Group>

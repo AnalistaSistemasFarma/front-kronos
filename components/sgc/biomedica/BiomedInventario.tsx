@@ -43,9 +43,13 @@ import {
   IconTruckDelivery,
   IconUpload,
   IconX,
+  IconCalendarPlus,
+  IconFileZip,
+  IconStethoscope,
 } from '@tabler/icons-react';
 import SgcSelect from '../SgcSelect';
-import BiomedLifeRecord from './BiomedLifeRecord';
+import BiomedLifeRecord, { MaintenanceModal } from './BiomedLifeRecord';
+import { DeliveryPointPicker, ScheduleModal, downloadLifeRecordsZip, type DeliveryPointValue } from './BiomedBulkTools';
 import BiomedMaintenanceSchedule from './BiomedMaintenanceSchedule';
 import BiomedSpareParts from './BiomedSpareParts';
 import { sgcSend, useSgcFetch } from '../useSgcFetch';
@@ -135,6 +139,11 @@ function Equipos({ idCompany, empresa, version, onCambio }: { idCompany: number;
   const [masivo, setMasivo] = useState(false);
   const [historial, setHistorial] = useState<number | null>(null);
   const [sap, setSap] = useState(false);
+  // 2026-11-30: bulk tools over the selection.
+  const [bulkMaintenance, setBulkMaintenance] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
+  const [zipBusy, setZipBusy] = useState(false);
+  const [zipError, setZipError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [cargandoTodos, setCargandoTodos] = useState(false);
@@ -255,12 +264,42 @@ function Equipos({ idCompany, empresa, version, onCambio }: { idCompany: number;
               <Button size='xs' variant='light' color='gray' leftSection={<IconLink size={16} />} onClick={() => setSap(true)}>
                 Artículo SAP
               </Button>
+              <Button size='xs' variant='light' color='teal' leftSection={<IconStethoscope size={16} />} disabled={sel.size > 500} onClick={() => setBulkMaintenance(true)} data-testid='biomed-inv-bulk-maintenance'>
+                Mantenimiento masivo
+              </Button>
+              <Button size='xs' variant='light' color='indigo' leftSection={<IconCalendarPlus size={16} />} disabled={sel.size > 500} onClick={() => setScheduling(true)} data-testid='biomed-inv-schedule'>
+                Programar mantenimiento
+              </Button>
+              <Button
+                size='xs'
+                variant='light'
+                color='grape'
+                leftSection={<IconFileZip size={16} />}
+                disabled={sel.size > 100}
+                loading={zipBusy}
+                title={sel.size > 100 ? 'Máximo 100 equipos por descarga' : undefined}
+                onClick={() => {
+                  setZipBusy(true);
+                  setZipError(null);
+                  downloadLifeRecordsZip(idCompany, [...sel.keys()])
+                    .catch((e: Error) => setZipError(e.message))
+                    .finally(() => setZipBusy(false));
+                }}
+                data-testid='biomed-inv-life-records-zip'
+              >
+                Hojas de vida (ZIP)
+              </Button>
               <Button size='xs' variant='subtle' color='gray' leftSection={<IconX size={14} />} onClick={() => setSel(new Map())}>
                 Limpiar
               </Button>
             </>
           )}
         </Group>
+        {zipError && (
+          <Alert color='red' mt='xs' withCloseButton onClose={() => setZipError(null)}>
+            {zipError}
+          </Alert>
+        )}
       </Card>
 
       {lista.error ? (
@@ -366,6 +405,28 @@ function Equipos({ idCompany, empresa, version, onCambio }: { idCompany: number;
       {masivo && <CargueModal idCompany={idCompany} empresa={empresa} resumen={r} onClose={() => setMasivo(false)} onDone={(msg) => { setMasivo(false); terminado(msg); }} />}
       {copiar && <EquipoModal idCompany={idCompany} equipo={null} base={copiar} resumen={r} onClose={() => setCopiar(null)} onDone={(msg) => { setCopiar(null); terminado(msg); }} />}
       {historial !== null && <BiomedLifeRecord idCompany={idCompany} equipmentId={historial} onClose={() => setHistorial(null)} onChanged={onCambio} />}
+      {bulkMaintenance && (
+        <MaintenanceModal
+          idCompany={idCompany}
+          target={{ equipmentIds: [...sel.keys()] }}
+          onClose={() => setBulkMaintenance(false)}
+          onDone={(n) => {
+            setBulkMaintenance(false);
+            terminado(`Mantenimiento registrado en ${n.toLocaleString('es-CO')} equipo(s).`);
+          }}
+        />
+      )}
+      {scheduling && (
+        <ScheduleModal
+          idCompany={idCompany}
+          equipmentIds={[...sel.keys()]}
+          onClose={() => setScheduling(false)}
+          onDone={(n) => {
+            setScheduling(false);
+            terminado(`Mantenimiento programado en ${n.toLocaleString('es-CO')} equipo(s).`);
+          }}
+        />
+      )}
       {sap && <ArticuloSapModal idCompany={idCompany} ids={[...sel.keys()]} onClose={() => setSap(false)} onDone={(n) => { setSap(false); terminado(`Artículo de SAP actualizado en ${n.toLocaleString('es-CO')} equipo(s).`); }} />}
     </Stack>
   );
@@ -378,6 +439,7 @@ function MovimientoModal({ idCompany, accion, ids, resumen, onClose, onDone }: {
   const [zona, setZona] = useState('');
   const [ciudad, setCiudad] = useState(aBodega ? (resumen?.bodega.ciudad ?? '') : '');
   const [observacion, setObservacion] = useState('');
+  const [deliveryPoint, setDeliveryPoint] = useState<DeliveryPointValue | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const novedad = accion === 'faltante' || accion === 'danado';
@@ -385,7 +447,13 @@ function MovimientoModal({ idCompany, accion, ids, resumen, onClose, onDone }: {
     setBusy(true);
     setError(null);
     try {
-      const res = await sgcSend<{ movidos: number }>('/api/biomedica/inventario/movimiento', 'POST', { company: idCompany, accion, ids, cliente, sede, zona, ciudad, observacion });
+      const res = await sgcSend<{ movidos: number }>(
+        '/api/biomedica/inventario/movimiento',
+        'POST',
+        accion === 'distribuir'
+          ? { company: idCompany, accion, ids, customerCode: deliveryPoint?.customerCode, shipToCode: deliveryPoint?.shipToCode, observacion }
+          : { company: idCompany, accion, ids, cliente, sede, zona, ciudad, observacion }
+      );
       onDone(res.movidos);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -408,12 +476,13 @@ function MovimientoModal({ idCompany, accion, ids, resumen, onClose, onDone }: {
             {error}
           </Alert>
         )}
-        {(accion === 'distribuir' || aBodega) && (
+        {accion === 'distribuir' && <DeliveryPointPicker idCompany={idCompany} value={deliveryPoint} onChange={setDeliveryPoint} />}
+        {aBodega && (
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
-            <Autocomplete label='Cliente' required={accion === 'distribuir'} data={resumen?.clientes ?? []} value={cliente} onChange={setCliente} limit={30} />
+            <Autocomplete label='Cliente' data={resumen?.clientes ?? []} value={cliente} onChange={setCliente} limit={30} />
             <TextInput label='Sede' required value={sede} onChange={(e) => setSede(e.currentTarget.value)} disabled={aBodega} />
             <TextInput label='Zona' value={zona} onChange={(e) => setZona(e.currentTarget.value)} />
-            <Autocomplete label='Ciudad' required={accion === 'distribuir'} data={resumen?.ciudades ?? []} value={ciudad} onChange={setCiudad} limit={30} />
+            <Autocomplete label='Ciudad' data={resumen?.ciudades ?? []} value={ciudad} onChange={setCiudad} limit={30} />
           </SimpleGrid>
         )}
         <Textarea
@@ -430,7 +499,7 @@ function MovimientoModal({ idCompany, accion, ids, resumen, onClose, onDone }: {
           <Button variant='default' onClick={onClose} disabled={busy}>
             Cancelar
           </Button>
-          <Button color={ACCION[accion].color} leftSection={ACCION[accion].icon} loading={busy} onClick={() => void enviar()} data-testid='biomed-inv-confirmar'>
+          <Button color={ACCION[accion].color} leftSection={ACCION[accion].icon} loading={busy} disabled={accion === 'distribuir' && !deliveryPoint} onClick={() => void enviar()} data-testid='biomed-inv-confirmar'>
             {ACCION[accion].boton}
           </Button>
         </Group>

@@ -1,10 +1,11 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ActionIcon, Alert, Badge, Card, Group, Loader, ScrollArea, SegmentedControl, Stack, Table, Text } from '@mantine/core';
-import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
+import { ActionIcon, Alert, Badge, Button, Card, Group, Loader, ScrollArea, SegmentedControl, Stack, Table, Text } from '@mantine/core';
+import { IconChevronLeft, IconChevronRight, IconFileSpreadsheet } from '@tabler/icons-react';
 import { useSgcFetch } from '../useSgcFetch';
 import BiomedLifeRecord from './BiomedLifeRecord';
+import { SheetImportModal } from './BiomedBulkTools';
 import type { MaintenanceScheduleItem } from '../../../lib/biomedica/lifeRecord';
 
 /**
@@ -19,6 +20,8 @@ export default function BiomedMaintenanceSchedule({ idCompany }: { idCompany: nu
   const [year, setYear] = useState(new Date().getFullYear());
   const [mode, setMode] = useState<'month' | 'list'>('month');
   const [openId, setOpenId] = useState<number | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
   const r = useSgcFetch<{ items: MaintenanceScheduleItem[] }>(`/api/biomedica/inventario/maintenance-schedule?company=${idCompany}&year=${year}`);
   const items = r.data?.items ?? [];
   const overdue = items.filter((i) => i.overdue);
@@ -51,13 +54,23 @@ export default function BiomedMaintenanceSchedule({ idCompany }: { idCompany: nu
             <IconChevronRight size={16} />
           </ActionIcon>
         </Group>
-        <SegmentedControl size='xs' value={mode} onChange={(v) => setMode(v as typeof mode)} data={[{ value: 'month', label: 'Por mes' }, { value: 'list', label: 'Lista' }]} />
+        <Group gap='xs'>
+          <Button size='xs' variant='light' leftSection={<IconFileSpreadsheet size={16} />} onClick={() => setImporting(true)} data-testid='biomed-schedule-import'>
+            Cargar programación (Excel)
+          </Button>
+          <SegmentedControl size='xs' value={mode} onChange={(v) => setMode(v as typeof mode)} data={[{ value: 'month', label: 'Por mes' }, { value: 'list', label: 'Lista' }]} />
+        </Group>
       </Group>
+      {message && (
+        <Alert color='green' withCloseButton onClose={() => setMessage(null)}>
+          {message}
+        </Alert>
+      )}
       {r.error && <Alert color='orange'>{r.error}</Alert>}
       {!r.data && !r.error && <Loader />}
       {r.data && items.length === 0 && (
         <Alert color='blue' variant='light'>
-          Ningún equipo tiene periodicidad de mantenimiento. Escríbala en la hoja de vida de cada equipo («Mantenimiento preventivo cada (meses)»).
+          Ningún equipo tiene mantenimiento programado ni periodicidad. Programe varios a la vez desde la lista de equipos (Programar mantenimiento) o con Cargar programación (Excel).
         </Alert>
       )}
       {overdue.length > 0 && (
@@ -114,11 +127,35 @@ export default function BiomedMaintenanceSchedule({ idCompany }: { idCompany: nu
                 <Table.Td>{it.serial}</Table.Td>
                 <Table.Td>{it.model ?? '—'}</Table.Td>
                 <Table.Td>{it.customer ?? '—'}</Table.Td>
-                <Table.Td>{it.intervalMonths} mes(es)</Table.Td>
+                <Table.Td>
+                  {it.intervalMonths ? `${it.intervalMonths} mes(es)` : '—'}
+                  {it.scheduled && (
+                    <Badge ml={6} size='xs' variant='outline'>
+                      Programado
+                    </Badge>
+                  )}
+                </Table.Td>
               </Table.Tr>
             ))}
           </Table.Tbody>
         </Table>
+      )}
+      {importing && (
+        <SheetImportModal
+          idCompany={idCompany}
+          title='Cargar programación de mantenimientos'
+          description='Una fila por equipo: la serie y la fecha programada (y, si quiere, la periodicidad en meses). Primero se simula; no se escribe nada hasta Cargar.'
+          templateUrl='/api/biomedica/inventario/maintenance-schedule/template'
+          templateName='plantilla-programacion-mantenimiento.xlsx'
+          importUrl='/api/biomedica/inventario/maintenance-schedule/import'
+          summary={(res) => `${Number(res.applied ?? res.valid ?? 0).toLocaleString('es-CO')} equipo(s) para programar`}
+          onClose={() => setImporting(false)}
+          onDone={(msg) => {
+            setImporting(false);
+            setMessage(msg);
+            r.reload();
+          }}
+        />
       )}
       {openId !== null && <BiomedLifeRecord idCompany={idCompany} equipmentId={openId} onClose={() => setOpenId(null)} onChanged={() => r.reload()} />}
     </Stack>
