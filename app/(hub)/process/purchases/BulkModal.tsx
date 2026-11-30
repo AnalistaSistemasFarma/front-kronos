@@ -24,7 +24,7 @@ interface GroupResult {
   errors?: { field: string; error: string }[];
 }
 
-/** «DocumentLines[1].ItemCode» -> «Fila 7: » (fila del Excel); otros campos sin prefijo. */
+/** "DocumentLines[1].ItemCode" -> "Fila 7: " (Excel row); other fields get no prefix. */
 function rowLabel(field: string, rows: number[]): string {
   const m = /^DocumentLines\[(\d+)\]/.exec(field);
   if (!m) return '';

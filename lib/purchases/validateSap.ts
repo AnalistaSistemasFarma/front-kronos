@@ -14,10 +14,10 @@ import { odataString, type DraftLine, type ValidationError } from './drafts';
  *  - Consulta cada codigo distinto una sola vez, no una vez por linea.
  *  - Un error de SAP distinto de "no existe" se propaga (SAPSEND lo tomaba como
  *    "no existe" y mostraba un mensaje enganoso).
- *  - Tambien valida el articulo (ItemCode) y que el socio de la linea
- *    (LineVendor) sea proveedor. SAP solo lo rechaza al guardar ("Item number
- *    is missing") o al publicar en firme ("The selected BP is not a vendor"),
- *    con mensajes que no dicen que linea ni que codigo fallo.
+ *  - Also checks the item (ItemCode) and that the line partner (LineVendor)
+ *    is a supplier. SAP only rejects them on save ("Item number is missing")
+ *    or when publishing the firm document ("The selected BP is not a vendor"),
+ *    without saying which line or code failed.
  *  - Norma de reparto: DistributionRulesService_GetDistributionRuleList IGNORA
  *    $filter y $top (verificado en Farmalogica el 2026-10-21: con un FactorCode
  *    inexistente devuelve la lista completa). En SAPSEND esa validacion nunca

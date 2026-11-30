@@ -110,7 +110,7 @@ export async function refreshRequestTexts(sap: SapSession, companyId: number, do
     .query(`UPDATE requests_general SET subject_request = @s, description = @d WHERE id = @id;`);
 }
 
-/** «DocumentLines[2].ItemCode» -> «Línea 3: ». */
+/** "DocumentLines[2].ItemCode" -> "Línea 3: ". */
 function lineLabel(field: string): string {
   const m = /^DocumentLines\[(\d+)\]/.exec(field);
   return m ? `Línea ${Number(m[1]) + 1}: ` : '';
@@ -156,8 +156,8 @@ export async function sendToAuthorize(params: {
   const user = await prisma.user.findUnique({ where: { email: userEmail }, select: { id: true } });
   if (!user) return { ok: false, status: 401, error: 'Usuario no encontrado.' };
 
-  // Antes de abrir el flujo: un articulo inexistente o un socio que no es proveedor
-  // solo fallaria al publicar en firme, con la solicitud ya autorizada.
+  // Before opening the flow: a missing item or a partner that is not a supplier
+  // would only fail when publishing the firm document, after authorization.
   if (!params.asDraft) {
     const full = await sapGet<{ DocumentLines?: DraftLine[] }>(sap, `Drafts(${docEntry})?$select=DocumentLines`);
     const errors = await validateLinesInSap(full.DocumentLines ?? [], sapLookups(sap));

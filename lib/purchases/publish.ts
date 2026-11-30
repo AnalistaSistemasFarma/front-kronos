@@ -15,11 +15,11 @@ import { normalizeState } from './states';
  * U_SEND_SolCom = 'D<DocEntry del borrador>' y cada ejecucion reanuda desde donde
  * quedo, asi que reintentar nunca duplica.
  *
- * Anexo perdido: a veces el borrador apunta a un AttachmentEntry cuyo registro o
- * archivo ya no esta en el repositorio de SAP, y SAP rechaza la firme. Antes de
- * crearla se verifica el anexo; si no existe (o SAP rechaza la firme por el
- * anexo), se deja AttachmentEntry en null en el borrador y se crea sin anexo,
- * una sola vez. Un anexo valido no se toca.
+ * Missing attachment: sometimes the draft points to an AttachmentEntry whose record
+ * or file is no longer in the SAP repository, and SAP rejects the firm document.
+ * The attachment is checked first; if it is missing (or SAP rejects the firm
+ * because of it), the draft's AttachmentEntry is set to null and the firm is
+ * created without it, only once. A valid attachment is never touched.
  */
 
 /** Marca temporal que enlaza la firme con su borrador hasta el paso 3. */
@@ -61,13 +61,13 @@ export interface PublishSap {
   createFirm: (payload: ReturnType<typeof buildFirmPayload>) => Promise<{ DocEntry: number; DocNum?: number }>;
   markDraftApproved: (docEntry: number, firmDocEntry: number, etag?: string) => Promise<void>;
   setFirmSolCom: (firmDocEntry: number) => Promise<void>;
-  /** true si el anexo existe en SAP y tiene al menos un archivo. */
+  /** True if the attachment exists in SAP and has at least one file. */
   attachmentExists: (attachmentEntry: number) => Promise<boolean>;
-  /** Deja AttachmentEntry en null en el borrador. */
+  /** Sets the draft's AttachmentEntry to null. */
   clearDraftAttachment: (docEntry: number, etag?: string) => Promise<void>;
 }
 
-/** ¿SAP rechazo la firme por el anexo? */
+/** Did SAP reject the firm document because of the attachment? */
 export function isAttachmentError(error: unknown): boolean {
   const message = error instanceof SapError ? `${error.friendly} ${error.message}` : String((error as Error)?.message ?? '');
   return /attach/i.test(message);
@@ -134,7 +134,7 @@ export async function publishApprovedDraft(sap: PublishSap, draftDocEntry: numbe
   let current = draft;
   let attachmentDropped: number | undefined;
   const attachmentEntry = Number(draft.AttachmentEntry) || 0;
-  // Quita el anexo perdido del borrador y relee su ETag para el paso 2.
+  // Drop the missing attachment from the draft and re-read its ETag for step 2.
   const dropAttachment = async () => {
     await sap.clearDraftAttachment(draftDocEntry, current['odata.etag']);
     attachmentDropped = attachmentEntry;
