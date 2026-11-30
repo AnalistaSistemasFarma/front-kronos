@@ -35,6 +35,8 @@ export interface AgenteDesignableDto extends AgenteMiniDto {
   profiles: string[];
   /** Agente de DESARROLLO (2026-10-27): solo a estos se les ofrece código y repos. */
   esDesarrollo?: boolean;
+  /** Agente de OTRA empresa (2026-11-25): trabaja con los conectores de esa empresa. */
+  otraEmpresa?: { idCompany: number; companyName: string; profile: string; profileLabel: string } | null;
 }
 
 /** Agente designado en un proyecto, visto por ESTA persona. */
@@ -45,6 +47,8 @@ export interface AgenteProyectoDto extends AgenteMiniDto {
   puedoEscribir: boolean;
   /** Si no puede, por qué (texto para la interfaz). */
   motivo: string | null;
+  /** Agente de OTRA empresa (2026-11-25): el perfil de SU empresa con el que trabaja aquí. */
+  conectoresOtraEmpresa?: { profile: string; profileLabel: string } | null;
 }
 
 export interface ProyectoResumenDto {
@@ -117,6 +121,12 @@ export interface ConversacionDto {
   createdBy: PersonaDto | null;
   /** Null = se puede escribir. Si no, el motivo (rol, agente retirado…). */
   soloLectura: string | null;
+  /**
+   * The person does not have the conversation's agent assigned (2026-11-29):
+   * they use it only here. Null = they have it (or it is read-only). When set,
+   * it is the notice to show.
+   */
+  sinAsistente: string | null;
   /**
    * Puedo RENOMBRAR y ELIMINAR esta conversación (2026-10-29): la creé y sigo
    * escribiendo, soy el dueño del proyecto o administrador. La reja real está
@@ -201,6 +211,8 @@ export interface CandidatoDto {
   id: string;
   name: string;
   email: string;
+  /** Empresas donde tiene el permiso Proyectos (2026-11-27: se invita desde cualquiera). */
+  companies: string[];
 }
 
 /* ───────────────────────────── Cronograma (2026-10-18) ───────────────────────────── */

@@ -480,6 +480,28 @@ export function InvitarModal({
   const [q, setQ] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Warning (2026-11-29): project agents the selected people do not have assigned.
+  const [warnings, setWarnings] = useState<{ idUser: string; name: string; agents: string[] }[]>([]);
+
+  useEffect(() => {
+    if (!opened || elegidos.length === 0) {
+      setWarnings([]);
+      return;
+    }
+    let active = true;
+    const t = setTimeout(() => {
+      void apiGet<{ warnings: { idUser: string; name: string; agents: string[] }[] }>(
+        `/api/proyectos/${proyecto.idProject}/miembros?agents=${encodeURIComponent(elegidos.join(','))}`,
+        'No se pudo revisar los asistentes.'
+      ).then((r) => {
+        if (active) setWarnings(r.ok ? r.data.warnings : []);
+      });
+    }, 300);
+    return () => {
+      active = false;
+      clearTimeout(t);
+    };
+  }, [opened, elegidos, proyecto.idProject]);
 
   useEffect(() => {
     if (!opened) return;
@@ -496,7 +518,7 @@ export function InvitarModal({
 
   const filtrados = (candidatos ?? []).filter((u) => {
     const t = q.trim().toLowerCase();
-    return !t || u.name.toLowerCase().includes(t) || u.email.toLowerCase().includes(t);
+    return !t || u.name.toLowerCase().includes(t) || u.email.toLowerCase().includes(t) || (u.companies ?? []).some((c) => c.toLowerCase().includes(t));
   });
 
   const invitar = async () => {
@@ -528,8 +550,25 @@ export function InvitarModal({
     >
       <ErrorArriba error={error} onClose={() => setError(null)} />
       <Text size='xs' c='dimmed'>
-        Solo aparecen quienes tienen el permiso «Proyectos» en {proyecto.company.companyName}. Verán todo lo trabajado en el proyecto.
+        Aparecen las personas de cualquier empresa del grupo con el permiso Proyectos. Verán todo lo trabajado en el proyecto. Un asistente que no
+        tengan asignado lo usan solo en las conversaciones del proyecto con él.
       </Text>
+      {warnings.length > 0 && (
+        <Alert color='yellow' radius='md' icon={<IconAlertCircle size={18} />} py={8} data-testid='proyecto-invitar-aviso-asistentes'>
+          <Text size='xs' fw={600}>
+            Atención: {warnings.length === 1 ? 'esta persona no tiene asignados' : 'estas personas no tienen asignados'} algunos asistentes del proyecto.
+          </Text>
+          {warnings.map((a) => (
+            <Text size='xs' key={a.idUser}>
+              {a.name}: {a.agents.join(', ')}.
+            </Text>
+          ))}
+          <Text size='xs'>
+            Podrá{warnings.length === 1 ? '' : 'n'} usarlos solo en las conversaciones de este proyecto con esos asistentes, no en otras ni en su chat. Los
+            asistentes trabajan con sus conectores (por ejemplo SAP) también para {warnings.length === 1 ? 'esta persona' : 'estas personas'}.
+          </Text>
+        </Alert>
+      )}
       <Stack gap={4}>
         <Text size='sm' fw={500}>
           Rol
@@ -547,7 +586,7 @@ export function InvitarModal({
           {rol === 'editor' ? 'Conversa con los asistentes, vincula correos y solicitudes y carga archivos.' : 'Solo consulta: no escribe ni vincula.'}
         </Text>
       </Stack>
-      <TextInput placeholder='Buscar por nombre o correo' leftSection={<IconSearch size={16} />} value={q} onChange={(e) => setQ(e.currentTarget.value)} radius='xl' aria-label='Buscar personas' />
+      <TextInput placeholder='Buscar por nombre, correo o empresa' leftSection={<IconSearch size={16} />} value={q} onChange={(e) => setQ(e.currentTarget.value)} radius='xl' aria-label='Buscar personas' />
       {candidatos === null ? (
         <EsqueletoFilas n={4} />
       ) : filtrados.length === 0 ? (
@@ -567,6 +606,7 @@ export function InvitarModal({
                     </Text>
                     <Text size='xs' c='dimmed' className={css.truncar}>
                       {u.email}
+                      {u.companies && u.companies.length > 0 ? ` · ${u.companies.join(', ')}` : ''}
                     </Text>
                   </div>
                 </Group>
@@ -626,7 +666,8 @@ export function DesignarAgenteModal({
     if (!perfiles || !candidatos) return [];
     const marcados = candidatos.filter((a) => elegidos.includes(a.code));
     if (marcados.length === 0) return [];
-    return perfiles.filter((p) => marcados.every((a) => a.profiles.includes(p.key)));
+    // Uno de OTRA empresa trabaja con el perfil de SU empresa: no restringe el del proyecto.
+    return perfiles.filter((p) => marcados.every((a) => Boolean(a.otraEmpresa) || a.profiles.includes(p.key)));
   })();
   const perfilValido = perfil !== null && comunes.some((p) => p.key === perfil) ? perfil : comunes[0]?.key ?? null;
   const avisoNegocio = conCodigo
@@ -669,7 +710,7 @@ export function DesignarAgenteModal({
       <Text size='xs' c='dimmed'>
         {perfiles
           ? `Asistentes que usted tiene en ${proyecto.company.companyName}, con proyectos habilitados. Con el primero se escogen los conectores del proyecto.`
-          : `Asistentes que usted tiene en ${proyecto.company.companyName}, con proyectos habilitados y con el perfil «${proyecto.profile.label}».`}
+          : `Asistentes que usted tiene en ${proyecto.company.companyName}, con proyectos habilitados y con el perfil ${proyecto.profile.label}.`}
       </Text>
       {candidatos === null ? (
         <EsqueletoFilas n={3} />
@@ -685,9 +726,16 @@ export function DesignarAgenteModal({
                 <Group wrap='nowrap' gap='sm'>
                   <Checkbox.Indicator />
                   <AgentAvatar code={a.code} displayName={a.displayName} avatarUrl={a.avatarUrl} avatarVersion={a.avatarVersion} size={30} showStatus={false} withTooltip={false} />
-                  <Text size='sm' fw={600}>
-                    {a.displayName}
-                  </Text>
+                  <Stack gap={0}>
+                    <Text size='sm' fw={600}>
+                      {a.displayName}
+                    </Text>
+                    {a.otraEmpresa && (
+                      <Text size='xs' c='dimmed' data-testid='proyecto-agente-otra-empresa'>
+                        De {a.otraEmpresa.companyName}: trabaja con los conectores de {a.otraEmpresa.profileLabel}
+                      </Text>
+                    )}
+                  </Stack>
                 </Group>
               </Checkbox.Card>
             ))}

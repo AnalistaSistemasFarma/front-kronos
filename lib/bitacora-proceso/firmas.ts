@@ -31,6 +31,7 @@ import { OtError, type OtCompanyAccess } from './rules';
 import {
   OT_CONFIRMACION_TEXTO,
   OT_FIRMA_SIGNIFICADO,
+  OT_INSPECTOR_EN_FLUJO,
   OT_LIMITS,
   OT_METODO_CONFIRMACION,
   OT_PIN_LONGITUD,
@@ -105,7 +106,8 @@ export function vistosRequeridos(o: Pick<OrdenActores, 'inspector' | 'jefe' | 'o
   const cerroElJefe = esCierreDelJefe(vistosDados(firmas).SUPERVISOR);
   return OT_VISTOS_BUENOS.filter((r) => {
     if (r === 'OPERARIO') return false;
-    if (r === 'INSPECTOR') return Boolean(o.inspector);
+    // 2026-11-24: el inspector salió del flujo; tampoco se exige en las bitácoras abiertas que lo tenían.
+    if (r === 'INSPECTOR') return OT_INSPECTOR_EN_FLUJO && Boolean(o.inspector);
     if (r === 'JEFE_PROD') return Boolean(o.jefe) && !cerroElJefe;
     return true;
   });
@@ -165,7 +167,7 @@ export function assertPuedeConfirmar(o: OrdenActores, firmas: readonly FirmaFila
       if (o.jefe && c.idUser === o.jefe) return 'JEFE_PROD';
       if (!c.access?.canManage) {
         throw new OtError(
-          'Para cerrar le falta el permiso «Bitácora de Proceso: Gestión» en esta empresa (supervisor), o ser el jefe de producción designado en esta bitácora.',
+          'Para cerrar le falta el permiso Bitácora de Proceso: Gestión en esta empresa (supervisor), o ser el jefe de producción designado en esta bitácora.',
           403
         );
       }
@@ -173,6 +175,9 @@ export function assertPuedeConfirmar(o: OrdenActores, firmas: readonly FirmaFila
     }
     case 'INSPECTOR':
     case 'JEFE_PROD': {
+      if (c.rol === 'INSPECTOR' && !OT_INSPECTOR_EN_FLUJO) {
+        throw new OtError('El inspector ya no forma parte de la bitácora: el flujo es operario, supervisor y jefe de producción.', 409);
+      }
       const designado = c.rol === 'INSPECTOR' ? o.inspector : o.jefe;
       if (!designado) throw new OtError(`Esta bitácora no tiene ${label.toLowerCase()} designado.`, 409);
       if (c.idUser !== designado) throw new OtError(`Solo el ${label.toLowerCase()} designado en esta bitácora puede dar este visto bueno.`, 403);
@@ -213,7 +218,7 @@ export function parseConfirmacion(body: Record<string, unknown> | null, rolFijo?
   if (!body) throw new OtError('Se esperaba un JSON con la confirmación.', 400);
   const rol = rolFijo ?? body.rol;
   if (!isOtFirmaRol(rol)) throw new OtError('Visto bueno no válido.', 400);
-  if (body.confirmo !== true) throw new OtError('Toque «Sí, confirmo» para dar el visto bueno.', 400);
+  if (body.confirmo !== true) throw new OtError('Toque Sí, confirmo para dar el visto bueno.', 400);
   let persona: string | null = null;
   let idOperador: number | null = null;
   if (rol === 'OPERARIO') {

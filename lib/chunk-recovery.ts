@@ -9,6 +9,8 @@
  * vez (marca en sessionStorage para no entrar en bucle).
  */
 
+export const RECOVERY_ENABLED = process.env.NODE_ENV === 'production';
+
 const PATRONES_CHUNK = [
   /ChunkLoadError/i,
   /Loading (CSS )?chunk [^\s]+ failed/i,

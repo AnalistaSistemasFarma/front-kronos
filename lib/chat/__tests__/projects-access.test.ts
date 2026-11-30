@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /*
  * Puertas del módulo «Proyectos» (lib/chat/projects.ts).
- *   - Entrar: miembro + permiso del módulo en la empresa del proyecto. Un no
+ *   - Entrar: miembro + permiso del módulo en ALGUNA empresa (multiempresa). Un no
  *     miembro, un permiso revocado o un archivado (salvo su dueño) → null (404).
  *   - Escribir: dueño o editor + agente designado y habilitado + la persona lo
  *     tiene asignado en la empresa del proyecto. Un lector lee pero no escribe.
@@ -15,13 +15,17 @@ const moduleCount = vi.hoisted(() => vi.fn());
 const findDesignation = vi.hoisted(() => vi.fn());
 const chatAccess = vi.hoisted(() => vi.fn());
 const configRows = vi.hoisted(() => vi.fn());
+const findUsers = vi.hoisted(() => vi.fn());
+const findDesignations = vi.hoisted(() => vi.fn());
+const findConversations = vi.hoisted(() => vi.fn());
 
 vi.mock('../../prisma', () => ({
   prisma: {
     chatProject: { findUnique: findProject },
-    chatConversation: { findFirst: findConversation },
+    chatConversation: { findFirst: findConversation, findMany: findConversations },
     subprocessUserCompany: { count: moduleCount },
-    chatProjectAgent: { findFirst: findDesignation },
+    chatProjectAgent: { findFirst: findDesignation, findMany: findDesignations },
+    user: { findMany: findUsers },
     // Configuración del módulo por empresa (2026-10-20): vacía = manda CHAT_PROJECTS_AGENTS, como antes.
     chatProjectAgentConfig: { findMany: configRows },
   },
@@ -29,8 +33,11 @@ vi.mock('../../prisma', () => ({
 vi.mock('../access', () => ({ CHAT_MODULE_URL: '/process/chat', getChatAccess: chatAccess, getChatAgentAccess: vi.fn() }));
 
 import {
+  unassignedAgentsFor,
   assertAgentProjectConversation,
   assertProjectConversationAccess,
+  eligibleProjectUsers,
+  NOTA_SIN_ASISTENTE,
   resolveProjectForUser,
   writeAccessForAgent,
 } from '../projects';
@@ -44,7 +51,10 @@ const PLAY = 21;
 function proyecto(over: Record<string, unknown> = {}) {
   return { id_project: 7, name: 'Comex Latam', id_company: EMPRESA, profile: 'comex-latam', archived: false, members: [{ role: 'editor' }], ...over };
 }
-const designado = (over: Record<string, unknown> = {}) => ({ agent: { id_agent: PLAY, code: 'play', is_active: true, ...over } });
+const designado = (over: Record<string, unknown> = {}, addedBy: string | null = 'u-ana') => ({
+  added_by: addedBy,
+  agent: { id_agent: PLAY, code: 'play', is_active: true, companies: [{ id_company: EMPRESA }], ...over },
+});
 const conAgente = (empresas: number[]) => ({
   canUseChat: true,
   companies: [],
@@ -59,6 +69,8 @@ beforeEach(() => {
   process.env.CHAT_PROJECTS_AGENTS = '{"play":["comex-latam","olp"]}';
   moduleCount.mockResolvedValue(1);
   findDesignation.mockResolvedValue(designado());
+  findDesignations.mockResolvedValue([]);
+  findUsers.mockResolvedValue([{ id: ANA.id, email: ANA.email }]);
   chatAccess.mockResolvedValue(conAgente([EMPRESA]));
 });
 
@@ -68,8 +80,9 @@ describe('resolveProjectForUser (entrar)', () => {
     expect(await resolveProjectForUser(ANA, 7)).toMatchObject({ idProject: 7, role: 'editor', idCompany: EMPRESA, archived: false });
     // La pertenencia se consulta SOLO para la persona de la sesión…
     expect(findProject.mock.calls[0][0].select.members.where).toEqual({ id_user: ANA.id });
-    // …y el permiso del módulo, en la empresa DEL PROYECTO.
-    expect(moduleCount.mock.calls[0][0].where.companyUser).toMatchObject({ id_user: ANA.id, id_company: EMPRESA });
+    // …y el permiso del módulo, en CUALQUIER empresa (multiempresa, 2026-11-27).
+    expect(moduleCount.mock.calls[0][0].where.companyUser).toMatchObject({ id_user: ANA.id });
+    expect(moduleCount.mock.calls[0][0].where.companyUser).not.toHaveProperty('id_company');
     expect(moduleCount.mock.calls[0][0].where.subprocess).toEqual({ subprocess_url: '/process/proyectos' });
   });
 
@@ -88,7 +101,7 @@ describe('resolveProjectForUser (entrar)', () => {
     expect(moduleCount).not.toHaveBeenCalled();
   });
 
-  it('sin el permiso del módulo en esa empresa (revocado), tampoco', async () => {
+  it('sin el permiso del módulo en ninguna empresa (revocado), tampoco', async () => {
     findProject.mockResolvedValue(proyecto());
     moduleCount.mockResolvedValue(0);
     expect(await resolveProjectForUser(ANA, 7)).toBeNull();
@@ -190,13 +203,60 @@ describe('assertProjectConversationAccess (conversación)', () => {
     findProject.mockResolvedValue(proyecto({ archived: true, members: [{ role: 'owner' }] }));
     expect(await assertProjectConversationAccess(ANA, 40)).toBeNull();
   });
+  it('sin el asistente asignado (2026-11-29): lo usa solo en esta conversación (onlyInThread, con la nota)', async () => {
+    findConversation.mockResolvedValue({ id: 40, id_project: 7, id_agent: PLAY, archived: false });
+    findProject.mockResolvedValue(proyecto());
+    chatAccess.mockResolvedValue(conAgente([]));
+    const r = await assertProjectConversationAccess(ANA, 40);
+    expect(r?.writable).toEqual({ ok: true, onlyInThread: true, nota: NOTA_SIN_ASISTENTE });
+    // Hablarle al asistente (crear hilos, sugerir equipo, analizar) sigue cerrado.
+    expect(await writeAccessForAgent(ANA, { idProject: 7, name: 'Comex', idCompany: EMPRESA, profile: 'comex-latam', role: 'editor', archived: false }, PLAY)).toMatchObject({
+      ok: false,
+      sinAsignar: true,
+    });
+  });
+
+  it('multiempresa: el lector sin el asistente sigue sin escribir; un asistente retirado no se vuelve conversación de personas', async () => {
+    findConversation.mockResolvedValue({ id: 40, id_project: 7, id_agent: PLAY, archived: false });
+    chatAccess.mockResolvedValue(conAgente([]));
+    findProject.mockResolvedValue(proyecto({ members: [{ role: 'reader' }] }));
+    expect((await assertProjectConversationAccess(ANA, 40))?.writable.ok).toBe(false);
+    findProject.mockResolvedValue(proyecto());
+    findDesignation.mockResolvedValue(null);
+    expect((await assertProjectConversationAccess(ANA, 40))?.writable.ok).toBe(false);
+  });
+});
+
+describe('eligibleProjectUsers (invitar, multiempresa 2026-11-27)', () => {
+  it('cualquier persona activa, no proveedora, con «Proyectos» en ALGUNA empresa; sin mirar la empresa del proyecto ni sus agentes', async () => {
+    findUsers.mockResolvedValue([
+      { id: 'u-sandy', name: ' Sandy ', email: 'sandy@gsslatam.com', image: null, companyUsers: [{ company: { company: 'GSS ' } }, { company: { company: 'ABAMIA' } }] },
+    ]);
+    const r = await eligibleProjectUsers();
+    expect(r).toEqual([{ id: 'u-sandy', name: 'Sandy', email: 'sandy@gsslatam.com', image: null, companies: ['ABAMIA', 'GSS'] }]);
+    const where = findUsers.mock.calls[0][0].where;
+    expect(where).toMatchObject({ isActive: true, NOT: { role: 'supplier' } });
+    expect(where.companyUsers).toEqual({ some: { subprocesses: { some: { subprocess: { subprocess_url: '/process/proyectos' } } } } });
+    expect(JSON.stringify(where)).not.toMatch(/id_company|id_subprocess/);
+    expect(findDesignations).not.toHaveBeenCalled();
+  });
+
+  it('acota por ids o por correo; una lista vacía no consulta', async () => {
+    findUsers.mockResolvedValue([]);
+    await eligibleProjectUsers({ ids: ['u1', 'u2'] });
+    expect(findUsers.mock.calls[0][0].where.id).toEqual({ in: ['u1', 'u2'] });
+    await eligibleProjectUsers({ email: 'x@gsslatam.com' });
+    expect(findUsers.mock.calls[1][0].where.email).toBe('x@gsslatam.com');
+    expect(await eligibleProjectUsers({ ids: [] })).toEqual([]);
+    expect(findUsers).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('assertAgentProjectConversation (llave del puente)', () => {
   const fila = (over: Record<string, unknown> = {}, code = 'play') => ({
     id: 40,
     id_agent: PLAY,
-    project: { id_project: 7, name: 'Comex', profile: 'comex-latam', id_company: EMPRESA, agents: [{ agent: { code } }] },
+    project: { id_project: 7, name: 'Comex', profile: 'comex-latam', id_company: EMPRESA, agents: [{ added_by: 'u-ana', agent: { id_agent: PLAY, code, is_active: true, companies: [{ id_company: EMPRESA }] } }] },
     ...over,
   });
 
@@ -235,17 +295,152 @@ describe('assertAgentProjectConversation (llave del puente)', () => {
   it('sin interruptor para el agente, o sin el perfil del proyecto: nada', async () => {
     findConversation.mockResolvedValue(fila({}, 'horus'));
     expect(await assertAgentProjectConversation(99, 40)).toBeNull();
-    findConversation.mockResolvedValue(fila({ project: { id_project: 7, name: 'X', profile: 'gss', id_company: EMPRESA, agents: [{ agent: { code: 'play' } }] } }));
+    findConversation.mockResolvedValue(fila({ project: { id_project: 7, name: 'X', profile: 'gss', id_company: EMPRESA, agents: [{ added_by: 'u-ana', agent: { id_agent: PLAY, code: 'play', is_active: true, companies: [{ id_company: EMPRESA }] } }] } }));
     expect(await assertAgentProjectConversation(PLAY, 40)).toBeNull();
   });
 
   it('MESA de discusión: sin el perfil del proyecto, el agente entra SIN conectores (2026-11-05)', async () => {
     findConversation.mockResolvedValue(
-      fila({ mesa: { id_mesa: 3 }, project: { id_project: 7, name: 'X', profile: 'gss', id_company: EMPRESA, agents: [{ agent: { code: 'play' } }] } })
+      fila({ mesa: { id_mesa: 3 }, project: { id_project: 7, name: 'X', profile: 'gss', id_company: EMPRESA, agents: [{ added_by: 'u-ana', agent: { id_agent: PLAY, code: 'play', is_active: true, companies: [{ id_company: EMPRESA }] } }] } })
     );
     expect(await assertAgentProjectConversation(PLAY, 40)).toMatchObject({ perfil: 'sin-conectores' });
     // Sin Proyectos habilitado en la empresa, ni en una mesa.
     findConversation.mockResolvedValue(fila({ mesa: { id_mesa: 3 } }, 'horus'));
     expect(await assertAgentProjectConversation(99, 40)).toBeNull();
+  });
+});
+
+/*
+ * Agentes de OTRA empresa (2026-11-25, SynerLink conv 1, msg 39725): Doki (solo
+ * OLP) en un proyecto de GSS. Trabaja con los conectores de SU empresa, nunca
+ * con los del proyecto, y solo le escribe quien lo tiene en esa empresa.
+ */
+describe('agente de OTRA empresa', () => {
+  const GSS = 8;
+  const OLP = 3;
+  const DOKI = 43;
+  const NICO = { id: 'u-nico', email: 'nico@gsslatam.com' };
+  const proyectoGss = { idProject: 32, name: 'GSS', idCompany: GSS, profile: 'gss', role: 'owner' as const, archived: false };
+  const doki = (addedBy: string | null = NICO.id) => ({
+    added_by: addedBy,
+    agent: { id_agent: DOKI, code: 'doki', is_active: true, companies: [{ id_company: OLP }] },
+  });
+  const conDoki = (empresas: number[]) => ({
+    canUseChat: true,
+    companies: [],
+    agents: [{ idAgent: DOKI, code: 'doki', companies: empresas.map((idCompany) => ({ idCompany, companyName: 'OLP', isPrimary: false })) }],
+  });
+
+  beforeEach(() => {
+    process.env.CHAT_PROJECTS_AGENTS = '{"doki":["olp"],"play":["comex-latam","olp"]}';
+    __resetProjectAgentsCache();
+    findUsers.mockResolvedValue([{ id: NICO.id, email: NICO.email }]);
+    chatAccess.mockResolvedValue(conDoki([OLP]));
+  });
+
+  it('quien lo tiene en la empresa de sus conectores (OLP) le escribe, aunque el proyecto sea de GSS', async () => {
+    findDesignation.mockResolvedValue(doki());
+    expect(await writeAccessForAgent(NICO, proyectoGss, DOKI)).toEqual({ ok: true });
+  });
+
+  it('quien no lo tiene en OLP no le escribe (el agente no es una puerta a datos de OLP)', async () => {
+    findDesignation.mockResolvedValue(doki());
+    chatAccess.mockImplementation(async (email: string) => (email === NICO.email ? conDoki([OLP]) : conDoki([])));
+    const juan = { id: 'u-juan', email: 'juan@gsslatam.com' };
+    expect((await writeAccessForAgent(juan, proyectoGss, DOKI)).ok).toBe(false);
+  });
+
+  it('el puente recibe el perfil de SU empresa (olp), nunca el del proyecto (gss)', async () => {
+    findConversation.mockResolvedValue({
+      id: 90,
+      id_agent: DOKI,
+      project: { id_project: 32, name: 'GSS', profile: 'gss', id_company: GSS, agents: [doki()] },
+    });
+    expect(await assertAgentProjectConversation(DOKI, 90)).toMatchObject({ perfil: 'olp' });
+  });
+
+  it('aunque la empresa del proyecto (por el .env) le habilite el perfil del proyecto, no lo usa', async () => {
+    process.env.CHAT_PROJECTS_AGENTS = '{"doki":["gss","olp"]}';
+    __resetProjectAgentsCache();
+    findConversation.mockResolvedValue({
+      id: 90,
+      id_agent: DOKI,
+      project: { id_project: 32, name: 'GSS', profile: 'gss', id_company: GSS, agents: [doki()] },
+    });
+    // SU empresa (OLP, por el .env) lista «gss» primero: igual se salta el del proyecto.
+    expect((await assertAgentProjectConversation(DOKI, 90))?.perfil).toBe('olp');
+    process.env.CHAT_PROJECTS_AGENTS = '{"doki":["gss"]}';
+    __resetProjectAgentsCache();
+    invalidarConfigProyectos();
+    // Solo el del proyecto: sin conectores.
+    expect((await assertAgentProjectConversation(DOKI, 90))?.perfil).toBe('sin-conectores');
+    // Con la tabla de OLP diciendo solo «olp», ese manda.
+    invalidarConfigProyectos();
+    configRows.mockResolvedValue([{ id_company: OLP, id_agent: DOKI, enabled: true, profiles: 'olp', agent: { code: 'doki' } }]);
+    expect((await assertAgentProjectConversation(DOKI, 90))?.perfil).toBe('olp');
+  });
+
+  it('si quien lo agregó ya no lo tiene, o no hay quién, no trabaja (falla cerrado)', async () => {
+    chatAccess.mockResolvedValue(conDoki([]));
+    findConversation.mockResolvedValue({
+      id: 90,
+      id_agent: DOKI,
+      project: { id_project: 32, name: 'GSS', profile: 'gss', id_company: GSS, agents: [doki()] },
+    });
+    expect(await assertAgentProjectConversation(DOKI, 90)).toBeNull();
+    chatAccess.mockResolvedValue(conDoki([OLP]));
+    findConversation.mockResolvedValue({
+      id: 90,
+      id_agent: DOKI,
+      project: { id_project: 32, name: 'GSS', profile: 'gss', id_company: GSS, agents: [doki(null)] },
+    });
+    expect(await assertAgentProjectConversation(DOKI, 90)).toBeNull();
+  });
+
+  it('en una MESA entra sin conectores', async () => {
+    findConversation.mockResolvedValue({
+      id: 90,
+      id_agent: DOKI,
+      mesa: { id_mesa: 1 },
+      project: { id_project: 32, name: 'GSS', profile: 'gss', id_company: GSS, agents: [doki()] },
+    });
+    expect(await assertAgentProjectConversation(DOKI, 90)).toMatchObject({ perfil: 'sin-conectores' });
+  });
+
+  it('entrar (multiempresa, 2026-11-27): miembro con «Proyectos» en otra empresa entra aunque no tenga ninguno de los agentes', async () => {
+    findProject.mockResolvedValue({ id_project: 32, name: 'GSS', id_company: GSS, profile: 'gss', archived: false, members: [{ role: 'editor' }] });
+    moduleCount.mockResolvedValueOnce(1);
+    chatAccess.mockResolvedValue(conDoki([]));
+    expect(await resolveProjectForUser(NICO, 32)).toMatchObject({ idProject: 32, role: 'editor' });
+    // Los agentes del proyecto no se consultan para entrar.
+    expect(findDesignations).not.toHaveBeenCalled();
+    // Sin «Proyectos» en ninguna empresa: no entra.
+    moduleCount.mockResolvedValueOnce(0);
+    expect(await resolveProjectForUser(NICO, 32)).toBeNull();
+  });
+});
+
+describe('unassignedAgentsFor (advertencia al invitar, 2026-11-29)', () => {
+  const P = { idProject: 7, name: 'Comex', idCompany: EMPRESA, profile: 'comex-latam', role: 'owner' as const, archived: false };
+  const PLAYD = { added_by: 'u-ana', agent: { id_agent: PLAY, code: 'play', display_name: 'Play', is_active: true, companies: [{ id_company: EMPRESA }] } };
+
+  it('lista los asistentes de las conversaciones que la persona no tiene asignados', async () => {
+    findUsers.mockResolvedValue([{ id: 'u-beto', name: 'Beto', email: 'beto@gsslatam.com' }]);
+    findDesignations.mockResolvedValue([PLAYD]);
+    findConversations.mockResolvedValue([{ id_agent: PLAY }]);
+    chatAccess.mockResolvedValue(conAgente([]));
+    expect(await unassignedAgentsFor(P, ['u-beto'])).toEqual([{ idUser: 'u-beto', name: 'Beto', agents: ['Play'] }]);
+  });
+
+  it('nada si la persona sí lo tiene, si el asistente no tiene conversaciones o si no hay personas', async () => {
+    findUsers.mockResolvedValue([{ id: 'u-beto', name: 'Beto', email: 'beto@gsslatam.com' }]);
+    findDesignations.mockResolvedValue([PLAYD]);
+    findConversations.mockResolvedValue([{ id_agent: PLAY }]);
+    chatAccess.mockResolvedValue(conAgente([EMPRESA]));
+    expect(await unassignedAgentsFor(P, ['u-beto'])).toEqual([]);
+    findConversations.mockResolvedValue([]);
+    chatAccess.mockResolvedValue(conAgente([]));
+    expect(await unassignedAgentsFor(P, ['u-beto'])).toEqual([]);
+    expect(await unassignedAgentsFor(P, [])).toEqual([]);
   });
 });

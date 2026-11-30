@@ -405,3 +405,63 @@ export function chatCreateOptions(permisos: {
 export function chatCreateHref(tipo: ChatCreateKind): string {
   return `/process/chat?${CHAT_CREATE_PARAM}=${tipo}`;
 }
+
+/* ─────────── Volver a la pantalla de antes al cerrar el chat ampliado ─────────── */
+
+/**
+ * Si maximizó la ventanita (o abrió el chat a página completa) estando en
+ * Solicitudes u otra pantalla, al cerrar debe volver ahí —no a la lista de
+ * chats (pedido de Juan, 2026-11-26).
+ */
+const CHAT_ROUTE_BEFORE_KEY = 'synerlink:chat-ruta-antes';
+
+/**
+ * ¿Es una ruta interna de SynerLink fuera del módulo de chats?
+ * `?from=` llega desde la URL: se rechaza todo lo que el navegador pueda leer como otro sitio
+ * (`//x`, `/\x`, tabuladores o saltos de línea que el parser de URL descarta) para que
+ * `router.push` nunca saque al usuario de SynerLink (redirección abierta).
+ */
+export function isRouteOutsideChat(url: string): boolean {
+  if (!url.startsWith('/') || /[\\\u0000-\u001f\u007f]/.test(url)) return false;
+  const path = url.split(/[?#]/)[0] ?? '';
+  if (path.startsWith('//') || path.startsWith('/process/chat')) return false;
+  try {
+    const base = 'https://synerlink.local';
+    return new URL(url, base).origin === base;
+  } catch {
+    return false;
+  }
+}
+
+/** Guarda de dónde vino al abrir/ampliar el chat a página completa. */
+export function saveRouteBeforeChat(url: string | null | undefined): void {
+  if (typeof window === 'undefined' || !url || !isRouteOutsideChat(url)) return;
+  try {
+    sessionStorage.setItem(CHAT_ROUTE_BEFORE_KEY, url);
+  } catch {
+    /* modo privado / cuota */
+  }
+}
+
+/** Mira la ruta guardada sin borrarla (para el texto del botón Volver). */
+export function peekRouteBeforeChat(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const url = sessionStorage.getItem(CHAT_ROUTE_BEFORE_KEY);
+    return url && isRouteOutsideChat(url) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Lee y borra la ruta guardada (una sola vez al cerrar). */
+export function consumeRouteBeforeChat(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const url = sessionStorage.getItem(CHAT_ROUTE_BEFORE_KEY);
+    sessionStorage.removeItem(CHAT_ROUTE_BEFORE_KEY);
+    return url && isRouteOutsideChat(url) ? url : null;
+  } catch {
+    return null;
+  }
+}

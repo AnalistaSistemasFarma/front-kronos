@@ -18,6 +18,7 @@ import {
 } from '@mantine/core';
 import {
   IconAlertCircle,
+  IconInfoCircle,
   IconLock,
   IconMessage2,
   IconUpload,
@@ -29,6 +30,7 @@ import AgentMetricsBar from './AgentMetricsBar';
 import ChatComposer, { type ChatComposerHandle } from './ChatComposer';
 import { EsqueletoHilo } from './ChatSkeletons';
 import ChatMarkdown from './ChatMarkdown';
+import ChatVoiceNotePlayer from './ChatVoiceNotePlayer';
 import TarjetaAccionCorreo from '../correo/TarjetaAccionCorreo';
 import { useAccionesCorreo } from '../correo/useAccionesCorreo';
 import { useChatConversation, type ChatTarget } from './useChatConversation';
@@ -44,6 +46,7 @@ import {
   type ChatParticipantDto,
 } from '../../lib/chat/client';
 import { esImagenAdjunta, formatBytes } from '../../lib/chat/attachments';
+import { isVoiceNoteMessage } from '../../lib/chat/voice-note';
 import { ChatImageThumb } from './ChatImageViewer';
 import IconoAdjunto from './IconoAdjunto';
 import type { AdjuntoVisor } from './ChatAttachmentViewer';
@@ -72,6 +75,8 @@ import { ReenviarModal } from './CompartirAdjunto';
 import { avisoMensajeReenviado } from '../../lib/chat/reenviar-mensaje-rules';
 import type { MediaParaEnviar } from './useChatConversation';
 import StickerAnimado from './StickerAnimado';
+import CopiarBoton from './CopiarBoton';
+import { AGENT_INITIATED_BADGE } from '../../lib/chat/agent-initiated-rules';
 
 /**
  * GIF o STICKER de un mensaje (2026-10-20). La imagen sale SIEMPRE de la
@@ -385,6 +390,7 @@ const MessageBubble = memo(function MessageBubble({
   }
 
   const esSticker = message.media?.kind === 'sticker';
+  const puedeCopiar = !message.media && message.body.trim().length > 0 && !message.pending;
   const botonReenviar =
     onReenviar && esReenviable(message) ? <BotonReenviar onReenviar={() => onReenviar(message)} /> : null;
   const reaccionarBoton =
@@ -458,6 +464,13 @@ const MessageBubble = memo(function MessageBubble({
           </Text>
         )}
 
+        {/* The agent wrote this on its own, not as a reply (2026-11-24). */}
+        {!isUser && message.agentInitiated && (
+          <Text size='xs' className='chat-bubble__iniciado'>
+            {AGENT_INITIATED_BADGE}
+          </Text>
+        )}
+
         {/* El mensaje CITADO, dentro de la burbuja y encima del texto. Al
             tocarlo salta al original, que es la otra mitad de la función:
             citar sin poder volver al contexto sirve a medias. */}
@@ -479,12 +492,20 @@ const MessageBubble = memo(function MessageBubble({
           </UnstyledButton>
         )}
 
-        {message.media ? (
-          <MediaDelMensaje message={message} />
+        {isVoiceNoteMessage(message) ? (
+          // Voice note (2026-11-26): player + transcript instead of the
+          // descriptive body and the attachment card.
+          <ChatVoiceNotePlayer message={message} />
         ) : (
-          message.body.trim().length > 0 && <ChatMarkdown content={message.body} />
+          <>
+            {message.media ? (
+              <MediaDelMensaje message={message} />
+            ) : (
+              message.body.trim().length > 0 && <ChatMarkdown content={message.body} />
+            )}
+            <MessageAttachments message={message} />
+          </>
         )}
-        <MessageAttachments message={message} />
 
         <FilaReacciones
           reactions={message.reactions}
@@ -498,8 +519,18 @@ const MessageBubble = memo(function MessageBubble({
               ? 'Enviando…'
               : formatChatTime(message.createdAt)}
         </Text>
+
+        {/* Actions row under the reply, like Gemini (msg 39133): copy the
+            whole answer, react and forward. Copy is local (clipboard). */}
+        {!isUser && (puedeCopiar || reaccionarBoton) && (
+          <Group gap={2} wrap='nowrap' className='chat-bubble__acciones'>
+            {puedeCopiar && (
+              <CopiarBoton texto={message.body} etiqueta='Copiar respuesta' className='chat-copiar--mensaje' size={26} />
+            )}
+            {reaccionarBoton}
+          </Group>
+        )}
       </Box>
-      {!isUser && reaccionarBoton}
     </Group>
   );
 });
@@ -813,6 +844,12 @@ export default function ChatThread({
      */
     readOnly?: string | null;
     /**
+     * The person does not have this thread's agent assigned (2026-11-29): they
+     * use it only in this project conversation. This notice is shown above the
+     * composer.
+     */
+    agentNote?: string | null;
+    /**
      * Multiagente (2026-10-29): OTROS asistentes del proyecto que la persona
      * puede mencionar con @ en este hilo. Lo mencionado lo atiende ese
      * asistente con el historial del hilo; el servidor vuelve a validar.
@@ -1044,6 +1081,10 @@ export default function ChatThread({
   // necesita leer el valor VIGENTE, no el del primer render.
   const stickToBottomRef = useRef(true);
   stickToBottomRef.current = stickToBottom;
+  // Turn pinned at the top after sending (see ajustarTurno): active flag and
+  // how many own messages were on screen when it was sent.
+  const turnoActivoRef = useRef(false);
+  const turnoDesdeRef = useRef(0);
   const lastCountRef = useRef(0);
 
   // Qué mensajes ya estaban cuando se abrió la conversación. Solo se animan
@@ -1065,6 +1106,7 @@ export default function ChatThread({
     usuarioMovioRef.current = false;
     lastCountRef.current = 0;
     stickToBottomRef.current = true;
+    turnoActivoRef.current = false;
     if (!stickToBottom) setStickToBottom(true);
   }
   // PARPADEO AL CAMBIAR DE HILO (2026-10-17, «a veces vuelve»): en el render
@@ -1076,6 +1118,56 @@ export default function ChatThread({
   if (yaEstaban.current === null && !thread.stale && thread.messages.length > 0) {
     yaEstaban.current = new Set(thread.messages.map((m) => m.id));
   }
+
+  /*
+   * TURN AT THE TOP (Nicolás, msg 39065, like Gemini): after sending, the new
+   * message is pinned near the top of the conversation and the reply appears
+   * below it, with empty space underneath. A spacer at the end of the list
+   * makes "the bottom" be exactly that position, so every existing
+   * stick-to-bottom path (new messages, keyboard, activity indicator) keeps
+   * the turn at the top. The spacer shrinks as the reply grows; once the
+   * reply no longer fits, the turn ends and the list stops following the
+   * bottom, so a long reply grows without yanking the view.
+   */
+  const espaciadorRef = useRef<HTMLDivElement>(null);
+  const ajustarTurno = useCallback(() => {
+    const viewport = viewportRef.current;
+    const contenido = contenidoRef.current;
+    const espaciador = espaciadorRef.current;
+    if (!viewport || !contenido || !espaciador) return;
+    const poner = (px: number) => {
+      const valor = `${Math.max(0, Math.round(px))}px`;
+      if (espaciador.style.height !== valor) espaciador.style.height = valor;
+    };
+    if (!turnoActivoRef.current) return poner(0);
+    const propios = contenido.querySelectorAll('.chat-bubble--user');
+    // Until the message just sent is on screen there is no turn to pin yet.
+    if (propios.length <= turnoDesdeRef.current) return;
+    const fila = (propios[propios.length - 1]?.closest('.chat-msg') ?? null) as HTMLElement | null;
+    if (!fila) return poner(0);
+    // Everything in scroll coordinates: where the turn starts and how tall
+    // the list is without the spacer.
+    const inicioTurno = fila.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop;
+    const altoSinEspaciador = viewport.scrollHeight - espaciador.offsetHeight;
+    // 8 px under the header, like Gemini.
+    const falta = viewport.clientHeight - (altoSinEspaciador - inicioTurno) - 8;
+    let hayRespuesta = false;
+    for (let n = fila.nextElementSibling; n && !hayRespuesta; n = n.nextElementSibling) {
+      hayRespuesta = Boolean(n.querySelector('.chat-bubble--agent'));
+    }
+    // Only a REPLY that no longer fits ends the turn; a viewport made small
+    // for a moment (keyboard, sticker sheet) does not.
+    if (falta <= 0 && hayRespuesta && espaciador.offsetHeight === 0) {
+      // The reply already fills the screen: stop following the bottom.
+      turnoActivoRef.current = false;
+      stickToBottomRef.current = false;
+      setStickToBottom(false);
+    }
+    poner(falta);
+  }, []);
+  useLayoutEffect(() => {
+    ajustarTurno();
+  }, [thread.messages, thread.status, ajustarTurno]);
 
   // Autoscroll al final SOLO si el usuario ya estaba abajo: si subió a leer
   // algo, un mensaje nuevo no debe arrancarle la vista.
@@ -1182,6 +1274,7 @@ export default function ChatThread({
     if (!contenido || !viewport || typeof ResizeObserver === 'undefined') return;
 
     const observador = new ResizeObserver(() => {
+      ajustarTurno();
       // Nunca re-anclar con el dedo puesto o en plena inercia: eso era lo que
       // "subía" (o bajaba) el hilo en contra del gesto.
       if (!stickToBottomRef.current || usuarioInteractuando()) return;
@@ -1196,8 +1289,10 @@ export default function ChatThread({
       });
     });
     observador.observe(contenido);
+    // The viewport changes size with the keyboard: the turn's spacer too.
+    observador.observe(viewport);
     return () => observador.disconnect();
-  }, [claveHilo]);
+  }, [claveHilo, ajustarTurno]);
 
   // ── Arrastrar y soltar archivos sobre la conversación ────────────────────
   // El área de soltar es TODO el hilo (mensajes + compositor), no solo la caja
@@ -1216,17 +1311,19 @@ export default function ChatThread({
   // render del hilo, o sea en cada vuelta del sondeo.
   const enviarHilo = thread.send;
   const alEnviar = useCallback(
-    async (body: string, files: File[]) => {
+    async (body: string, files: File[], opciones?: { voiceDurationMs?: number }) => {
       // Al ENVIAR se vuelve al fondo aunque el usuario hubiera subido a
       // leer: quiere ver lo que acaba de escribir y la respuesta. Se
       // olvida la interacción previa para que el scroll animado hacia el
       // mensaje optimista no vuelva a soltar el anclaje a mitad de camino.
       usuarioMovioRef.current = false;
       stickToBottomRef.current = true;
+      turnoActivoRef.current = true;
+      turnoDesdeRef.current = contenidoRef.current?.querySelectorAll('.chat-bubble--user').length ?? 0;
       setStickToBottom(true);
       const vp = viewportRef.current;
       if (vp) vp.scrollTop = vp.scrollHeight;
-      const enviado = await enviarHilo(body, files, cita);
+      const enviado = await enviarHilo(body, files, cita, opciones);
       // La cita se limpia solo si el mensaje SALIÓ: si falló, el usuario
       // reintenta y la cita tiene que seguir puesta.
       if (enviado) setCita(null);
@@ -1267,6 +1364,8 @@ export default function ChatThread({
     async (media: MediaParaEnviar) => {
       usuarioMovioRef.current = false;
       stickToBottomRef.current = true;
+      turnoActivoRef.current = true;
+      turnoDesdeRef.current = contenidoRef.current?.querySelectorAll('.chat-bubble--user').length ?? 0;
       setStickToBottom(true);
       const enviado = await enviarMediaHilo(media, cita);
       if (enviado) setCita(null);
@@ -1357,7 +1456,9 @@ export default function ChatThread({
     <AbrirAdjuntoContext.Provider value={abrirAdjunto}>
     <Box
       ref={raizRef}
-      className={`chat-thread${dragging ? ' chat-thread--dragging' : ''}`}
+      // Agent chats (direct and projects) use the Gemini message style:
+      // own message in a neutral pill, the reply as plain text (msg 39133).
+      className={`chat-thread${dragging ? ' chat-thread--dragging' : ''}${!enGrupo && !enPersonas ? ' chat-thread--agente' : ''}`}
       style={height ? { height } : undefined}
       onDragEnter={onDragEnter}
       onDragOver={onDragOver}
@@ -1424,7 +1525,7 @@ export default function ChatThread({
                     : enPersonas
                       ? `Escríbale a ${person?.name ?? 'esta persona'}. Solo ustedes dos ven esta conversación, además de la auditoría del área de Sistemas.`
                       : enProyecto
-                        ? `Escríbale a ${agent?.displayName ?? 'el asistente'}. En este hilo trabaja solo con las instrucciones y los archivos de «${project?.name ?? 'el proyecto'}», aparte de sus demás conversaciones. Los miembros del proyecto ven todo lo que se escriba aquí.`
+                        ? `Escríbale a ${agent?.displayName ?? 'el asistente'}. En este hilo trabaja solo con las instrucciones y los archivos de ${project?.name ?? 'el proyecto'}, aparte de sus demás conversaciones. Los miembros del proyecto ven todo lo que se escriba aquí.`
                         : agent?.description ||
                       `Escríbale a ${agent?.displayName ?? 'el asistente'} para empezar la conversación.`}
                 </Text>
@@ -1479,6 +1580,14 @@ export default function ChatThread({
               status={thread.status}
             />
           )}
+          {/* Empty space under the last turn (see ajustarTurno). The negative
+              margin cancels the Stack gap so it costs nothing when empty. */}
+          <div
+            ref={espaciadorRef}
+            className='chat-thread__espaciador-turno'
+            aria-hidden
+            style={{ height: 0, marginTop: 'calc(-1 * var(--stack-gap, 12px))', flexShrink: 0 }}
+          />
         </Stack>
       </ScrollArea>
 
@@ -1507,6 +1616,11 @@ export default function ChatThread({
         </Box>
       ) : (
       <Box className='chat-thread__composer'>
+        {enProyecto && project?.agentNote ? (
+          <Alert icon={<IconInfoCircle size={16} />} color='yellow' radius='md' py={6} mb={6} data-testid='chat-sin-asistente'>
+            <Text size='xs'>{project.agentNote}</Text>
+          </Alert>
+        ) : null}
         <ChatComposer
           voiceConversationId={!enProyecto && agent?.code === 'duo' ? thread.conversation?.id : undefined}
           ref={composerRef}
@@ -1522,8 +1636,10 @@ export default function ChatThread({
               : enPersonas
                 ? `Escríbale a ${person?.name ?? 'esta persona'}…`
                 : enProyecto
-                  ? project?.mencionables && project.mencionables.length > 0
-                    ? `Escríbale a ${agent?.displayName ?? 'el asistente'}… (con @ consulta a otro asistente del proyecto)`
+                  ? project?.agentNote
+                    ? `Escríbale a ${agent?.displayName ?? 'el asistente'} (solo en esta conversación)… (con @ menciona a una persona)`
+                    : project?.mencionables && project.mencionables.length > 0
+                    ? `Escríbale a ${agent?.displayName ?? 'el asistente'}… (con @ menciona a otro asistente o a una persona del proyecto)`
                     : `Escríbale a ${agent?.displayName ?? 'el asistente'} en ${project?.name ?? 'el proyecto'}…`
                   : `Escríbale a ${agent?.displayName ?? 'el asistente'}…`
           }

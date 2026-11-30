@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'reac
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
+import { handlePersona } from '../../lib/proyectos/menciones-personas-handle';
 import { ActionIcon, Anchor, Badge, Box, Card, Group, Menu, NavLink, Skeleton, Stack, Tabs, Text, ThemeIcon, Title } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import {
@@ -143,7 +144,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     if (creado === '1') setAviso({ tipo: 'ok', texto: 'Proyecto creado. Abra una conversación con uno de sus asistentes.' });
     // Equipo de subagentes (F2): se pidió la sugerencia al crear.
     if (creado === 'equipo') {
-      setAviso({ tipo: 'ok', texto: 'Proyecto creado. El asistente está armando una propuesta de equipo: revísela en «Equipo» en unos minutos.' });
+      setAviso({ tipo: 'ok', texto: 'Proyecto creado. El asistente está armando una propuesta de equipo: revísela en Equipo en unos minutos.' });
     }
   }, [searchParams]);
 
@@ -178,12 +179,20 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
 
   // Multiagente (2026-10-29): OTROS asistentes del proyecto a los que la persona
   // les puede escribir; se mencionan con @ en el hilo (el servidor revalida).
+  // @persona (2026-11-26): también los MIEMBROS (menos uno mismo), por el usuario del
+  // correo. Si el mensaje menciona solo personas, ningún asistente lo atiende.
   const mencionables = useMemo(() => {
     if (!proyecto || !conversacion || conversacion.soloLectura) return [];
-    return proyecto.agents
+    const agentes = proyecto.agents
       .filter((a) => a.puedoEscribir && a.idAgent !== conversacion.agent.idAgent)
       .map((a) => ({ valor: a.code, nombre: a.displayName, avatarUrl: a.avatarUrl }));
-  }, [proyecto, conversacion]);
+    const tomados = new Set([conversacion.agent.code, ...agentes.map((a) => a.valor)].map((v) => v.toLowerCase()));
+    const personas = proyecto.members
+      .filter((m) => m.id !== miId)
+      .map((m) => ({ valor: handlePersona(m.email), nombre: m.name, avatarUrl: m.avatarUrl }))
+      .filter((m): m is { valor: string; nombre: string; avatarUrl: string | null } => m.valor !== null && !tomados.has(m.valor));
+    return [...agentes, ...personas];
+  }, [proyecto, conversacion, miId]);
 
   // CELULAR con una conversación abierta: pantalla completa como el chat. La
   // marca se quita SIEMPRE al salir, o la aplicación quedaría sin navegación.
@@ -259,7 +268,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     pedirConfirmacion({
       titulo: 'Eliminar la conversación',
       texto:
-        `«${c.title ?? 'Conversación'}» dejará de verse en el proyecto y los asistentes dejarán de atenderla. ` +
+        `${c.title ?? 'Conversación'} dejará de verse en el proyecto y los asistentes dejarán de atenderla. ` +
         'Los mensajes y los adjuntos no se borran: quedan guardados para auditoría y el cambio queda registrado con su nombre y la fecha.',
       accion: 'Eliminar',
       hacer: async () => {
@@ -456,7 +465,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
             onArchivar={() =>
               pedirConfirmacion({
                 titulo: 'Archivar el proyecto',
-                texto: 'Los miembros y los asistentes dejan de verlo. Usted lo puede restaurar desde «Archivados».',
+                texto: 'Los miembros y los asistentes dejan de verlo. Usted lo puede restaurar desde Archivados.',
                 accion: 'Archivar',
                 hacer: async () => {
                   const ok = await accion(() => apiSend('DELETE', base), null);
@@ -524,7 +533,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
         <ChatThread
           key={conversacion.id}
           agent={agenteConversacion}
-          project={{ idConversation: conversacion.id, name: proyecto.name, readOnly: conversacion.soloLectura, mencionables }}
+          project={{ idConversation: conversacion.id, name: proyecto.name, readOnly: conversacion.soloLectura, agentNote: conversacion.sinAsistente, mencionables }}
           currentUserId={miId}
           active
         />

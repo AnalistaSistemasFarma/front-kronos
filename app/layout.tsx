@@ -8,7 +8,7 @@ import { ThemeInitScript } from '../components/theme/ThemeInitScript';
 import { FONT_FACE_VARIABLES } from '../lib/theme/fontFaces';
 import AppToaster from '../components/ui/AppToaster';
 import ServiceWorkerRegistrar from '../components/ServiceWorkerRegistrar';
-import RecuperacionActualizacion from '../components/errors/RecuperacionActualizacion';
+import UpdateRecovery from '../components/errors/UpdateRecovery';
 import { ICONOS_PRUEBAS, esEntornoPruebas, tituloSegunEntorno } from '../lib/entorno';
 import FranjaEntornoPruebas from '../components/entorno/FranjaEntornoPruebas';
 
@@ -49,6 +49,11 @@ export function generateMetadata(): Metadata {
 
 export const viewport: Viewport = {
   themeColor: '#0078D4',
+  // Without `cover`, iOS reports env(safe-area-inset-*) as 0 even though the
+  // installed app draws down to the home indicator: the chat composer ended up
+  // under it, cut by the screen corner (Nicolás, msg 39057). The bottom bars
+  // that care already pad with env(safe-area-inset-bottom).
+  viewportFit: 'cover',
 };
 
 export default async function RootLayout({
@@ -73,7 +78,7 @@ export default async function RootLayout({
         <Providers session={session}>{children}</Providers>
         <AppToaster />
         <ServiceWorkerRegistrar />
-        <RecuperacionActualizacion />
+        <UpdateRecovery />
       </body>
     </html>
   );

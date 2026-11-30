@@ -23,6 +23,8 @@ export default defineConfig({
     // `components/sgc/**`: prueba de PARIDAD de las pantallas copiadas de SynerLink (render del marcado).
     include: [
       'lib/**/*.test.ts',
+      // `scripts/ci/**`: English-only guard for code, comments and DB names (2026-11-27).
+      'scripts/ci/**/*.test.ts',
       'app/api/sgc/**/*.test.ts',
       // `app/api/authorization/**`: rutas de Autorizaciones (sesión obligatoria, anti-IDOR).
       'app/api/authorization/**/*.test.ts',
@@ -110,6 +112,8 @@ export default defineConfig({
         'app/api/correo/**/route.ts',
         // Visores de adjuntos del chat (2026-10-22): reglas puras y la ruta de la vista.
         'lib/chat/visor.ts',
+        // Voice call in the background (2026-11-25): app-level session rules.
+        'lib/chat/voice-call-session.ts',
         'app/api/chat/attachments/[[]id]/vista/route.ts',
         // Ventas (2026-10-30): máquina de estados y motor de reglas de la oferta de venta.
         'lib/sales/states.ts',
