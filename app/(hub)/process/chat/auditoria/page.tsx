@@ -440,7 +440,7 @@ export default function AuditoriaAgentesPage() {
             className='chat-text-muted'
             style={{ fontSize: 13 }}
           >
-            Ver adopción de IA vs plantilla
+            Ver contratación del grupo vs IA
           </Link>
           <Text size='xs' c='dimmed'>
             ·
