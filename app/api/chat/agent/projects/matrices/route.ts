@@ -4,7 +4,7 @@ import { badRequest, jsonNoStore, readMessageRequest, rejectOversizedBody, serve
 import { assertAgentProjectConversation } from '../../../../../../lib/chat/projects';
 import { errorDeProyecto } from '../../../../../../lib/proyectos/acciones';
 import { MAX_BYTES_MATRIZ } from '../../../../../../lib/proyectos/matrices';
-import { MAX_AGENT_MATRICES_PER_TURN, uploadAgentMatrices } from '../../../../../../lib/proyectos/matrices-agente';
+import { MAX_AGENT_MATRICES_PER_TURN, uploadAgentMatrices } from '../../../../../../lib/proyectos/agent-matrices';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +18,7 @@ const MATRIX_EXTENSION = /\.(xlsx|xlsm|csv)$/i;
  *   multipart/form-data: idConversation, files (up to 5 .xlsx/.csv, 25 MB each)
  *
  * The agent comes from the key; the conversation must be a project conversation of this agent
- * (404 otherwise). The permission rules live in lib/proyectos/matrices-agente.ts.
+ * (404 otherwise). The permission rules live in lib/proyectos/agent-matrices.ts.
  * Answers { results: [{ fileName, ok, idMatrix, name, versionNo, created, error }] }.
  */
 export async function POST(request: NextRequest) {

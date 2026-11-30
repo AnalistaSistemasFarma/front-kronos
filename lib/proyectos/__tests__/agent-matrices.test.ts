@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentMatrixName } from '../matrices-agente';
+import { agentMatrixName } from '../agent-matrices';
 
 describe('agentMatrixName', () => {
   it('drops the extension and a trailing date so updates land on the same matrix', () => {

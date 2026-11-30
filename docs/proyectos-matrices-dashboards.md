@@ -88,6 +88,6 @@ analizado en el hilo «Reporte de estado de la IA en el Shared Services» (2026-
 Decision of Nicolás Rivera (2026-11-30): designated agents can also create matrices and upload new
 versions, not only read them. Flow: the agent leaves the `.xlsx`/`.csv` in `./trabajo/matrices/`; at the
 end of the turn the thread bridge uploads it with its key to `POST /api/chat/agent/projects/matrices`
-(`lib/proyectos/matrices-agente.ts`). Same name as an active matrix (ignoring a trailing date) = new
+(`lib/proyectos/agent-matrices.ts`). Same name as an active matrix (ignoring a trailing date) = new
 version; otherwise a new matrix. Only when the last person who wrote in the conversation is owner or
 editor of the project. The version is recorded with `id_agent` («subida por <agente> (agente)»).

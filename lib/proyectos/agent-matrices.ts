@@ -1,6 +1,6 @@
 /**
- * MATRICES CREATED OR UPDATED BY AN AGENT (2026-11-30, Nicolás Rivera: «para eso lo hicimos,
- * para que puedas consumir información de las matrices y actualizarlas también»).
+ * MATRICES CREATED OR UPDATED BY AN AGENT (2026-11-30, decision of Nicolás Rivera: agents read
+ * project matrices and can also update them).
  *
  * The thread bridge uploads what the agent left in ./trabajo/matrices/ at the end of a turn.
  * Rules:
