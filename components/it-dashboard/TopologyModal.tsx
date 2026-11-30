@@ -15,6 +15,7 @@ import {
   Skeleton,
   Stack,
   Text,
+  TextInput,
   ThemeIcon,
   Tooltip,
   UnstyledButton,
@@ -26,10 +27,12 @@ import {
   IconLicense,
   IconPhone,
   IconPlus,
+  IconSearch,
   IconSitemap,
   IconTrash,
   IconWorld,
   IconWorldWww,
+  IconX,
 } from '@tabler/icons-react';
 import {
   TOPOLOGY_GROUPS,
@@ -140,6 +143,7 @@ export default function TopologyModal({
   const [options, setOptions] = useState<TopologyOption[] | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [category, setCategory] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [openNode, setOpenNode] = useState<number | null>(null);
 
@@ -171,6 +175,7 @@ export default function TopologyModal({
     setOptions(null);
     setPicked(null);
     setCategory(null);
+    setSearch('');
     fetch(`/api/it-dashboard/topology?company=${companyId}&options=${group}`, { cache: 'no-store' })
       .then(async (r) => {
         const j = await r.json().catch(() => ({}));
@@ -194,7 +199,13 @@ export default function TopologyModal({
       .sort(([a], [b]) => a.localeCompare(b, 'es'))
       .map(([name, items]) => ({ name, items }));
   }, [options]);
-  const categoryItems = categories.find((c) => c.name === category)?.items ?? [];
+  /* Search (requested 2026-11-30): filters the chosen category, or every category of the group when none is chosen. */
+  const normalized = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const query = normalized(search.trim());
+  const categoryItems = (() => {
+    const base = category ? (categories.find((c) => c.name === category)?.items ?? []) : query ? (options ?? []) : [];
+    return query ? base.filter((o) => normalized(`${o.label} ${o.group}`).includes(query)) : base;
+  })();
 
   const parentNode = adding?.parentId != null ? (nodes ?? []).find((n) => n.id === adding.parentId) : undefined;
 
@@ -398,7 +409,23 @@ export default function TopologyModal({
                     ))}
                   </Group>
                 )}
-                {category && categoryItems.length ? (
+                {categories.length ? (
+                  <TextInput
+                    size='xs'
+                    placeholder={category ? `Buscar en ${category}` : 'Buscar en todas las categorías'}
+                    leftSection={<IconSearch size={14} />}
+                    value={search}
+                    onChange={(e) => setSearch(e.currentTarget.value)}
+                    rightSection={
+                      search ? (
+                        <ActionIcon size='sm' variant='subtle' color='gray' aria-label='Limpiar búsqueda' onClick={() => setSearch('')}>
+                          <IconX size={12} />
+                        </ActionIcon>
+                      ) : null
+                    }
+                  />
+                ) : null}
+                {(category || query) && categoryItems.length ? (
                   <ScrollArea.Autosize mah={220} type='auto'>
                     <Stack gap={4}>
                       {categoryItems.map((o) => {
@@ -421,15 +448,24 @@ export default function TopologyModal({
                           >
                             <Text size='sm' fw={active ? 600 : 400}>
                               {o.label}
+                              {!category ? (
+                                <Text span size='xs' c='dimmed'>
+                                  {` · ${o.group}`}
+                                </Text>
+                              ) : null}
                             </Text>
                           </UnstyledButton>
                         );
                       })}
                     </Stack>
                   </ScrollArea.Autosize>
+                ) : query ? (
+                  <Text size='xs' c='dimmed'>
+                    Ningún elemento coincide con la búsqueda.
+                  </Text>
                 ) : categories.length && !category ? (
                   <Text size='xs' c='dimmed'>
-                    Elija una categoría para ver sus elementos.
+                    Elija una categoría o escriba en el buscador para ver los elementos.
                   </Text>
                 ) : null}
                 <Group gap='xs' justify='flex-end'>
