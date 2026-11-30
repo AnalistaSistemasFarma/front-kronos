@@ -22,7 +22,7 @@ describe('constantes', () => {
   it('TABLE_FIELD_TYPE es "table"', () => {
     expect(TABLE_FIELD_TYPE).toBe('table');
   });
-  it('expone los 10 tipos de columna (2026-11-26: + Persona)', () => {
+  it('exposes the 10 column kinds (2026-11-26: + Persona)', () => {
     expect(TABLE_COLUMN_TYPES.map((t) => t.value)).toEqual([
       'text',
       'number',

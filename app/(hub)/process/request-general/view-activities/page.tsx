@@ -165,7 +165,7 @@ interface Request {
   executor_final: string;
   id_linked_process?: number | null;
   linked_process_label?: string | null;
-  /** 2026-11-26: la tarea admite varias solicitudes vinculadas (una NC por hallazgo); la cierra su responsable. */
+  /** 2026-11-26: the task accepts several linked requests (one NC per finding); its assignee closes it. */
   linked_multiple?: boolean | null;
   linked_requests_json?: string | null;
   linked_request_id?: number | null;

@@ -12,8 +12,8 @@ const REMINDER_GAP_MS = 4 * 60 * 60 * 1000;
 const lastSent = new Map<number, number>();
 
 /**
- * POST { taskId } — «Enviar recordatorio» al responsable de una actividad ABIERTA (2026-11-24).
- * Lo envían los participantes de la solicitud (solicitante, responsables, encargado del proceso) o quien administra flujos.
+ * POST { taskId } — «Enviar recordatorio» to the assignee of an OPEN activity (2026-11-24).
+ * Sent by the request participants (requester, assignees, process owner) or by a workflow administrator.
  */
 export async function POST(req: Request) {
   const session = await getServerSession(authOptions);

@@ -45,9 +45,9 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import SgcSelect from '../SgcSelect';
-import BiomedHojaVida from './BiomedHojaVida';
-import BiomedCronograma from './BiomedCronograma';
-import BiomedRepuestos from './BiomedRepuestos';
+import BiomedLifeRecord from './BiomedLifeRecord';
+import BiomedMaintenanceSchedule from './BiomedMaintenanceSchedule';
+import BiomedSpareParts from './BiomedSpareParts';
 import { sgcSend, useSgcFetch } from '../useSgcFetch';
 import type { AccionMovimiento, EquipoDto, EstadoEquipo, ResumenInventario } from '../../../lib/biomedica/inventario';
 
@@ -92,7 +92,7 @@ function query(f: Filtro) {
 }
 
 export default function BiomedInventario({ idCompany, empresa = '' }: { idCompany: number; empresa?: string }) {
-  const [vista, setVista] = useState<'equipos' | 'cronograma' | 'repuestos' | 'cobros' | 'valores'>('equipos');
+  const [vista, setVista] = useState<'equipos' | 'maintenance_schedule' | 'spare_parts' | 'cobros' | 'valores'>('equipos');
   const [version, setVersion] = useState(0);
   const cambio = () => setVersion((v) => v + 1);
   return (
@@ -102,8 +102,8 @@ export default function BiomedInventario({ idCompany, empresa = '' }: { idCompan
         onChange={(v) => setVista(v as typeof vista)}
         data={[
           { value: 'equipos', label: 'Equipos' },
-          { value: 'cronograma', label: 'Cronograma de mantenimiento' },
-          { value: 'repuestos', label: 'Repuestos e insumos' },
+          { value: 'maintenance_schedule', label: 'Cronograma de mantenimiento' },
+          { value: 'spare_parts', label: 'Repuestos e insumos' },
           { value: 'cobros', label: 'Cobros (faltantes y dañados)' },
           { value: 'valores', label: 'Valores unitarios' },
         ]}
@@ -111,8 +111,8 @@ export default function BiomedInventario({ idCompany, empresa = '' }: { idCompan
         data-testid='biomed-inv-vista'
       />
       {vista === 'equipos' && <Equipos idCompany={idCompany} empresa={empresa} version={version} onCambio={cambio} />}
-      {vista === 'cronograma' && <BiomedCronograma idCompany={idCompany} />}
-      {vista === 'repuestos' && <BiomedRepuestos idCompany={idCompany} />}
+      {vista === 'maintenance_schedule' && <BiomedMaintenanceSchedule idCompany={idCompany} />}
+      {vista === 'spare_parts' && <BiomedSpareParts idCompany={idCompany} />}
       {vista === 'cobros' && <Cobros idCompany={idCompany} version={version} />}
       {vista === 'valores' && <Valores idCompany={idCompany} onCambio={cambio} />}
     </Stack>
@@ -365,7 +365,7 @@ function Equipos({ idCompany, empresa, version, onCambio }: { idCompany: number;
       {editar && <EquipoModal idCompany={idCompany} equipo={editar === 'nuevo' ? null : editar} resumen={r} onClose={() => setEditar(null)} onDone={(msg) => { setEditar(null); terminado(msg); }} />}
       {masivo && <CargueModal idCompany={idCompany} empresa={empresa} resumen={r} onClose={() => setMasivo(false)} onDone={(msg) => { setMasivo(false); terminado(msg); }} />}
       {copiar && <EquipoModal idCompany={idCompany} equipo={null} base={copiar} resumen={r} onClose={() => setCopiar(null)} onDone={(msg) => { setCopiar(null); terminado(msg); }} />}
-      {historial !== null && <BiomedHojaVida idCompany={idCompany} idEquipo={historial} onClose={() => setHistorial(null)} onChanged={onCambio} />}
+      {historial !== null && <BiomedLifeRecord idCompany={idCompany} equipmentId={historial} onClose={() => setHistorial(null)} onChanged={onCambio} />}
       {sap && <ArticuloSapModal idCompany={idCompany} ids={[...sel.keys()]} onClose={() => setSap(false)} onDone={(n) => { setSap(false); terminado(`Artículo de SAP actualizado en ${n.toLocaleString('es-CO')} equipo(s).`); }} />}
     </Stack>
   );

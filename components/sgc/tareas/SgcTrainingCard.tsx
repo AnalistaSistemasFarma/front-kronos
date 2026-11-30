@@ -271,7 +271,7 @@ export default function SgcTrainingCard({ view, onSave, onUpload, onRetrain, use
         </Group>
       )}
       {!t && !view.canManage && <Text size='sm' c='dimmed'>{view.byCreator ? 'El creador del documento aún no registra la capacitación.' : 'Calidad aún no registra la capacitación.'}</Text>}
-      {/* 2026-11-26: curso de Formación ligado (inscripción de la divulgación, avance y certificado). */}
+      {/* 2026-11-26: linked Formación course (dissemination enrollment, progress and certificate). */}
       {t && requestId && <SgcTrainingCourseLink requestId={requestId} view={view} onChanged={onChanged} />}
 
       {/* S17 (R30): banco de preguntas de la evaluación en SynerLink (lo arma el creador del documento o Calidad). */}

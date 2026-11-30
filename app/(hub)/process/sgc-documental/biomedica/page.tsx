@@ -10,7 +10,7 @@ import BiomedInventario from '../../../../../components/sgc/biomedica/BiomedInve
 import { sgcSend, useSgcFetch } from '../../../../../components/sgc/useSgcFetch';
 import type { BiomedAccess } from '../../../../../lib/biomedica/access';
 import type { BiomedFormatoDto, BiomedRegistroResumenDto } from '../../../../../lib/biomedica/db';
-import { ACTIVIDAD_INSPECCION } from '../../../../../lib/biomedica/hojaVidaTipos';
+import { NEW_EQUIPMENT_INSPECTION_ACTIVITY } from '../../../../../lib/biomedica/lifeRecordTypes';
 import type { ResumenInventario } from '../../../../../lib/biomedica/inventario';
 import type { SgcCompanyAccess } from '../../../../../lib/sgc/permissions';
 
@@ -20,13 +20,18 @@ import type { SgcCompanyAccess } from '../../../../../lib/sgc/permissions';
  * biomédicos y Aseguramiento de Calidad. Los formatos son los VIGENTES del SGC
  * que Calidad habilita por actividad; se diligencian encima del PDF y, si el
  * formato deja de estar vigente, el borrador se bloquea.
- * Fase 3 (2026-11-23): la «Inspección de equipos biomédicos nuevos» pide los
- * datos del equipo (al elegir el modelo se llenan solos) y, al cerrarla, el
- * equipo entra al inventario en bodega.
+ * Phase 3 (2026-11-23): the new-equipment inspection asks for the equipment
+ * data (choosing the model fills in the rest) and, when it is closed, the
+ * equipment enters the inventory in stock.
  */
 
-const VACIO_EQ = { equipo: '', marca: '', modelo: '', serie: '', codigoInterno: '', clasificacionRiesgo: '', registroSanitario: '' };
-type EquipoInspeccion = typeof VACIO_EQ;
+/** Equipment fields of the inventory API (legacy names, sent as they are to `datosDe`). */
+const INSPECTION_FIELDS = ['equipo', 'marca', 'modelo', 'serie', 'codigoInterno', 'clasificacionRiesgo', 'registroSanitario'] as const;
+type InspectionField = (typeof INSPECTION_FIELDS)[number];
+type InspectionEquipment = Record<InspectionField, string>;
+/** Fields that a known model fills in (from the inventory templates). */
+const TEMPLATE_FIELDS = ['equipo', 'marca', 'codigoInterno', 'clasificacionRiesgo', 'registroSanitario'] as const;
+const EMPTY_INSPECTION_EQUIPMENT = Object.fromEntries(INSPECTION_FIELDS.map((k) => [k, ''])) as InspectionEquipment;
 
 type Datos = { access: BiomedAccess; actividades: string[]; formatos: BiomedFormatoDto[]; registros: BiomedRegistroResumenDto[] };
 
@@ -39,9 +44,9 @@ function Biomedica({ company }: { company: SgcCompanyAccess }) {
   const [nuevo, setNuevo] = useState<BiomedFormatoDto | null>(null);
   const [equipo, setEquipo] = useState('');
   const [serial, setSerial] = useState('');
-  const [eqIns, setEqIns] = useState<EquipoInspeccion>(VACIO_EQ);
-  const esInspeccion = nuevo?.actividad === ACTIVIDAD_INSPECCION;
-  const resumenInv = useSgcFetch<{ resumen: ResumenInventario }>(esInspeccion ? `/api/biomedica/inventario?company=${company.idCompany}&resumen=1&pageSize=1` : null);
+  const [inspected, setInspected] = useState<InspectionEquipment>(EMPTY_INSPECTION_EQUIPMENT);
+  const isInspection = nuevo?.actividad === NEW_EQUIPMENT_INSPECTION_ACTIVITY;
+  const inventorySummary = useSgcFetch<{ resumen: ResumenInventario }>(isInspection ? `/api/biomedica/inventario?company=${company.idCompany}&resumen=1&pageSize=1` : null);
   const [abierto, setAbierto] = useState<number | null>(null);
   const [cfgDoc, setCfgDoc] = useState<string | null>(null);
   const [cfgAct, setCfgAct] = useState<string | null>(null);
@@ -78,12 +83,12 @@ function Biomedica({ company }: { company: SgcCompanyAccess }) {
       const r = await sgcSend<{ id: number }>(
         '/api/biomedica/registros',
         'POST',
-        esInspeccion ? { company: company.idCompany, idFormato: nuevo.id, equipoDatos: eqIns } : { company: company.idCompany, idFormato: nuevo.id, equipo, serial }
+        isInspection ? { company: company.idCompany, idFormato: nuevo.id, equipmentData: inspected } : { company: company.idCompany, idFormato: nuevo.id, equipo, serial }
       );
       setNuevo(null);
       setEquipo('');
       setSerial('');
-      setEqIns(VACIO_EQ);
+      setInspected(EMPTY_INSPECTION_EQUIPMENT);
       datos.reload();
       setAbierto(r.id);
     } catch (e) {
@@ -255,13 +260,13 @@ function Biomedica({ company }: { company: SgcCompanyAccess }) {
         )}
       </Tabs>
 
-      <Modal opened={Boolean(nuevo)} onClose={() => setNuevo(null)} title={nuevo ? `Diligenciar ${nuevo.code}` : ''} size={esInspeccion ? 'lg' : 'md'}>
+      <Modal opened={Boolean(nuevo)} onClose={() => setNuevo(null)} title={nuevo ? `Diligenciar ${nuevo.code}` : ''} size={isInspection ? 'lg' : 'md'}>
         <Stack gap='sm'>
           <Text size='sm' c='dimmed'>
             Se diligencia la versión vigente ({nuevo?.vigente ? `V${nuevo.vigente.versionNumber}` : '—'}). El formato del SGC no cambia: lo escrito va encima.
           </Text>
-          {esInspeccion ? (
-            <InspeccionCampos v={eqIns} onChange={setEqIns} resumen={resumenInv.data?.resumen ?? null} />
+          {isInspection ? (
+            <InspectionFields value={inspected} onChange={setInspected} summary={inventorySummary.data?.resumen ?? null} />
           ) : (
             <>
               <TextInput autoComplete='off' data-1p-ignore='true' data-lpignore='true' label='Equipo' required value={equipo} onChange={(e) => setEquipo(e.currentTarget.value)} data-testid='biomed-equipo' />
@@ -280,7 +285,7 @@ function Biomedica({ company }: { company: SgcCompanyAccess }) {
             <Button variant='default' onClick={() => setNuevo(null)}>
               Cancelar
             </Button>
-            <Button disabled={esInspeccion ? eqIns.equipo.trim().length < 2 || !eqIns.serie.trim() : equipo.trim().length < 2} loading={busy} onClick={() => void crear()} data-testid='biomed-crear'>
+            <Button disabled={isInspection ? inspected.equipo.trim().length < 2 || !inspected.serie.trim() : equipo.trim().length < 2} loading={busy} onClick={() => void crear()} data-testid='biomed-crear'>
               Diligenciar
             </Button>
           </Group>
@@ -292,38 +297,28 @@ function Biomedica({ company }: { company: SgcCompanyAccess }) {
   );
 }
 
-/** Datos del equipo NUEVO que se inspecciona: al elegir un modelo ya usado se llenan los demás. */
-function InspeccionCampos({ v, onChange, resumen }: { v: EquipoInspeccion; onChange: (v: EquipoInspeccion) => void; resumen: ResumenInventario | null }) {
-  const set = (k: keyof EquipoInspeccion, x: string) => {
-    const p = k === 'modelo' ? resumen?.plantillas?.[x] : undefined;
-    onChange({
-      ...v,
-      [k]: x,
-      ...(p
-        ? {
-            equipo: v.equipo || p.equipo || '',
-            marca: v.marca || p.marca || '',
-            codigoInterno: v.codigoInterno || p.codigoInterno || '',
-            clasificacionRiesgo: v.clasificacionRiesgo || p.clasificacionRiesgo || '',
-            registroSanitario: v.registroSanitario || p.registroSanitario || '',
-          }
-        : {}),
-    });
+/** Data of the NEW equipment being inspected: choosing a model already used fills in the rest. */
+function InspectionFields({ value, onChange, summary }: { value: InspectionEquipment; onChange: (v: InspectionEquipment) => void; summary: ResumenInventario | null }) {
+  const update = (field: InspectionField, x: string) => {
+    const next = { ...value, [field]: x };
+    const template = field === 'modelo' ? summary?.plantillas?.[x] : undefined;
+    if (template) for (const k of TEMPLATE_FIELDS) next[k] = value[k] || (template[k] as string | null | undefined) || '';
+    onChange(next);
   };
-  const campo = { autoComplete: 'off', 'data-1p-ignore': 'true', 'data-lpignore': 'true' } as const;
+  const noAutofill = { autoComplete: 'off', 'data-1p-ignore': 'true', 'data-lpignore': 'true' } as const;
   return (
     <Stack gap='xs' data-testid='biomed-inspeccion-campos'>
       <Alert color='blue' variant='light' p='xs'>
         <Text size='sm'>Al cerrar la inspección, el equipo entra al inventario en bodega con su hoja de vida.</Text>
       </Alert>
       <SimpleGrid cols={2} spacing='xs'>
-        <Autocomplete label='Modelo' data={resumen?.modelos ?? []} value={v.modelo} onChange={(x) => set('modelo', x)} limit={30} {...campo} data-testid='biomed-ins-modelo' />
-        <TextInput label='Serie' required value={v.serie} onChange={(e) => set('serie', e.currentTarget.value)} {...campo} data-testid='biomed-ins-serie' />
-        <Autocomplete label='Equipo' required data={resumen?.equipos ?? []} value={v.equipo} onChange={(x) => set('equipo', x)} limit={30} {...campo} data-testid='biomed-ins-equipo' />
-        <Autocomplete label='Marca' data={resumen?.marcas ?? []} value={v.marca} onChange={(x) => set('marca', x)} limit={30} {...campo} />
-        <Autocomplete label='Código interno' data={resumen?.codigos ?? []} value={v.codigoInterno} onChange={(x) => set('codigoInterno', x)} limit={30} {...campo} />
-        <Autocomplete label='Clasificación de riesgo' data={resumen?.clasificaciones ?? []} value={v.clasificacionRiesgo} onChange={(x) => set('clasificacionRiesgo', x)} limit={30} {...campo} />
-        <TextInput label='Registro sanitario' value={v.registroSanitario} onChange={(e) => set('registroSanitario', e.currentTarget.value)} {...campo} />
+        <Autocomplete label='Modelo' data={summary?.modelos ?? []} value={value.modelo} onChange={(x) => update('modelo', x)} limit={30} {...noAutofill} data-testid='biomed-ins-modelo' />
+        <TextInput label='Serie' required value={value.serie} onChange={(e) => update('serie', e.currentTarget.value)} {...noAutofill} data-testid='biomed-ins-serie' />
+        <Autocomplete label='Equipo' required data={summary?.equipos ?? []} value={value.equipo} onChange={(x) => update('equipo', x)} limit={30} {...noAutofill} data-testid='biomed-ins-equipo' />
+        <Autocomplete label='Marca' data={summary?.marcas ?? []} value={value.marca} onChange={(x) => update('marca', x)} limit={30} {...noAutofill} />
+        <Autocomplete label='Código interno' data={summary?.codigos ?? []} value={value.codigoInterno} onChange={(x) => update('codigoInterno', x)} limit={30} {...noAutofill} />
+        <Autocomplete label='Clasificación de riesgo' data={summary?.clasificaciones ?? []} value={value.clasificacionRiesgo} onChange={(x) => update('clasificacionRiesgo', x)} limit={30} {...noAutofill} />
+        <TextInput label='Registro sanitario' value={value.registroSanitario} onChange={(e) => update('registroSanitario', e.currentTarget.value)} {...noAutofill} />
       </SimpleGrid>
     </Stack>
   );
