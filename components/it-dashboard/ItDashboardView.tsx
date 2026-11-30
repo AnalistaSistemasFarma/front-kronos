@@ -38,6 +38,7 @@ import {
   IconPhone,
   IconRefresh,
   IconWorld,
+  IconSitemap,
 } from '@tabler/icons-react';
 import { buildPieChart } from '../../lib/charts/builders';
 import { formatTypeName, type CountedItem, type ItDashboardData } from '../../lib/it-dashboard/aggregate';
@@ -50,6 +51,7 @@ import AssetListModal from './AssetListModal';
 import InternetPanel from './InternetPanel';
 import TelephonyPanel from './TelephonyPanel';
 import SoftwareModal from './SoftwareModal';
+import TopologyModal from './TopologyModal';
 import { formatMoney, formatNumber } from './assetFormat';
 import { iconForAssetType } from './assetTypeIcons';
 import { companyLogoSrc } from '../ui/CompanyLogo';
@@ -199,7 +201,7 @@ function AssetTypeTile({
 }
 
 /* ------------------------------------------------------------------ */
-/* Section buttons: Activos, Software, Proveedores                     */
+/* Section buttons: assets, software, providers                     */
 /* ------------------------------------------------------------------ */
 
 function SectionButton({
@@ -269,7 +271,7 @@ export default function ItDashboardView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
-  const [section, setSection] = useState<'assets' | 'software' | 'providers' | null>(null);
+  const [section, setSection] = useState<'assets' | 'software' | 'providers' | 'topology' | null>(null);
   const [softwareCount, setSoftwareCount] = useState<number | null>(null);
   const [providerKind, setProviderKind] = useState<'internet' | 'telefonia'>('internet');
 
@@ -484,7 +486,7 @@ export default function ItDashboardView() {
               />
             </SimpleGrid>
 
-            <SimpleGrid cols={{ base: 1, sm: 3 }} spacing='md'>
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing='md'>
               <SectionButton
                 label='Activos'
                 hint={kpis ? `${formatNumber(kpis.total)} activos · ${data?.types.filter((t) => t.total > 0).length ?? 0} tipos` : ''}
@@ -506,6 +508,13 @@ export default function ItDashboardView() {
                 color={categoricalPalette[4 % categoricalPalette.length]}
                 icon={IconWorld}
                 onClick={() => setSection('providers')}
+              />
+              <SectionButton
+                label='Topología'
+                hint={companyId == null ? 'Elija una empresa' : 'Mapa de la red de la empresa'}
+                color={categoricalPalette[2 % categoricalPalette.length]}
+                icon={IconSitemap}
+                onClick={() => setSection('topology')}
               />
             </SimpleGrid>
           </Stack>
@@ -581,6 +590,13 @@ export default function ItDashboardView() {
             </ChartCard>
         </Stack>
       </Modal>
+
+      <TopologyModal
+        opened={section === 'topology'}
+        onClose={() => setSection(null)}
+        companyId={companyId}
+        companyName={companyName}
+      />
 
       <SoftwareModal
         opened={section === 'software'}
