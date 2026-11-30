@@ -480,25 +480,25 @@ export function InvitarModal({
   const [q, setQ] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Advertencia (2026-11-29): asistentes del proyecto que las personas elegidas no tienen asignados.
-  const [avisos, setAvisos] = useState<{ idUser: string; name: string; agentes: string[] }[]>([]);
+  // Warning (2026-11-29): project agents the selected people do not have assigned.
+  const [warnings, setWarnings] = useState<{ idUser: string; name: string; agents: string[] }[]>([]);
 
   useEffect(() => {
     if (!opened || elegidos.length === 0) {
-      setAvisos([]);
+      setWarnings([]);
       return;
     }
-    let vigente = true;
+    let active = true;
     const t = setTimeout(() => {
-      void apiGet<{ avisos: { idUser: string; name: string; agentes: string[] }[] }>(
-        `/api/proyectos/${proyecto.idProject}/miembros?asistentes=${encodeURIComponent(elegidos.join(','))}`,
+      void apiGet<{ warnings: { idUser: string; name: string; agents: string[] }[] }>(
+        `/api/proyectos/${proyecto.idProject}/miembros?agents=${encodeURIComponent(elegidos.join(','))}`,
         'No se pudo revisar los asistentes.'
       ).then((r) => {
-        if (vigente) setAvisos(r.ok ? r.data.avisos : []);
+        if (active) setWarnings(r.ok ? r.data.warnings : []);
       });
     }, 300);
     return () => {
-      vigente = false;
+      active = false;
       clearTimeout(t);
     };
   }, [opened, elegidos, proyecto.idProject]);
@@ -553,19 +553,19 @@ export function InvitarModal({
         Aparecen las personas de cualquier empresa del grupo con el permiso Proyectos. Verán todo lo trabajado en el proyecto. Un asistente que no
         tengan asignado lo usan solo en las conversaciones del proyecto con él.
       </Text>
-      {avisos.length > 0 && (
+      {warnings.length > 0 && (
         <Alert color='yellow' radius='md' icon={<IconAlertCircle size={18} />} py={8} data-testid='proyecto-invitar-aviso-asistentes'>
           <Text size='xs' fw={600}>
-            Atención: {avisos.length === 1 ? 'esta persona no tiene asignados' : 'estas personas no tienen asignados'} algunos asistentes del proyecto.
+            Atención: {warnings.length === 1 ? 'esta persona no tiene asignados' : 'estas personas no tienen asignados'} algunos asistentes del proyecto.
           </Text>
-          {avisos.map((a) => (
+          {warnings.map((a) => (
             <Text size='xs' key={a.idUser}>
-              {a.name}: {a.agentes.join(', ')}.
+              {a.name}: {a.agents.join(', ')}.
             </Text>
           ))}
           <Text size='xs'>
-            Podrá{avisos.length === 1 ? '' : 'n'} usarlos solo en las conversaciones de este proyecto con esos asistentes, no en otras ni en su chat. Los
-            asistentes trabajan con sus conectores (por ejemplo SAP) también para {avisos.length === 1 ? 'esta persona' : 'estas personas'}.
+            Podrá{warnings.length === 1 ? '' : 'n'} usarlos solo en las conversaciones de este proyecto con esos asistentes, no en otras ni en su chat. Los
+            asistentes trabajan con sus conectores (por ejemplo SAP) también para {warnings.length === 1 ? 'esta persona' : 'estas personas'}.
           </Text>
         </Alert>
       )}

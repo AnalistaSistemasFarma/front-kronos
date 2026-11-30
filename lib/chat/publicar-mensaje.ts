@@ -71,9 +71,9 @@ export async function publicarMensajeDePersona(
     personasAvisar = r.personas;
   }
 
-  // MIEMBRO SIN EL ASISTENTE (2026-11-29, antes «solo personas»): usa el
-  // asistente de ESTA conversación como cualquier miembro; a otros asistentes
-  // solo los menciona si los tiene (mencionablesDelHilo ya filtra).
+  // MEMBER WITHOUT THE AGENT (2026-11-29, formerly «people only»): uses the
+  // agent of THIS conversation like any member; other agents can be mentioned
+  // only if the person has them (mencionablesDelHilo already filters).
 
   // MESA DE DISCUSIÓN (2026-11-04): lo que escribe una persona en una mesa NO
   // despierta al moderador fuera de turno; todos lo leen en su siguiente turno.

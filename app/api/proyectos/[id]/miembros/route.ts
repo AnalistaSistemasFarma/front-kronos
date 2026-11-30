@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '../../../../../lib/prisma';
 import { badRequest, forbidden, jsonNoStore, readJsonBody, serverError } from '../../../../../lib/chat/http';
-import { asistentesSinAsignar, eligibleProjectUsers } from '../../../../../lib/chat/projects';
+import { unassignedAgentsFor, eligibleProjectUsers } from '../../../../../lib/chat/projects';
 import { errorDeProyecto, invitarMiembros } from '../../../../../lib/proyectos/acciones';
 import { archivedProject, guardProject } from '../../../../../lib/chat/projects-guard';
 import {
@@ -20,9 +20,9 @@ export const dynamic = 'force-dynamic';
  *   GET    ?candidatos=1  personas que se pueden invitar (solo el dueño):
  *          activas, no proveedoras y con el permiso del módulo en ALGUNA
  *          empresa (2026-11-27, multiempresa), con sus empresas como etiqueta.
- *   GET    ?asistentes=<id,id…>  ADVERTENCIA antes de invitar (2026-11-29, solo el
- *          dueño): por persona, los asistentes de las conversaciones del
- *          proyecto que no tiene asignados; los usará solo en esas conversaciones.
+ *   GET    ?agents=<id,id…>  WARNING before inviting (2026-11-29, owner only):
+ *          per person, the agents of the project's conversations they do not
+ *          have assigned; they will use them only in those conversations.
  *   POST   { idUsers: [...], role: 'editor' | 'reader' }  invita (solo el dueño).
  *   PATCH  { idUser, role: 'editor' | 'reader' }  cambia el rol (solo el dueño).
  *   DELETE ?idUser=<id>  retira: el dueño a cualquiera menos a sí mismo; un
@@ -37,13 +37,13 @@ export async function GET(request: NextRequest, { params }: Ctx) {
     if ('response' in guard) return guard.response;
     if (!capabilitiesFor(guard.project.role).manageMembers) return forbidden('Solo el dueño del proyecto puede invitar.');
 
-    const asistentes = request.nextUrl.searchParams.get('asistentes');
-    if (asistentes !== null) {
-      const ids = asistentes
+    const agentsParam = request.nextUrl.searchParams.get('agents');
+    if (agentsParam !== null) {
+      const ids = agentsParam
         .split(',')
         .map((x) => x.trim())
         .filter((x) => x.length > 0 && x.length <= 1000);
-      return jsonNoStore({ avisos: await asistentesSinAsignar(guard.project, ids) });
+      return jsonNoStore({ warnings: await unassignedAgentsFor(guard.project, ids) });
     }
 
     const [elegibles, actuales] = await Promise.all([

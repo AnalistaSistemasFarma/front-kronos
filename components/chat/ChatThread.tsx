@@ -844,9 +844,9 @@ export default function ChatThread({
      */
     readOnly?: string | null;
     /**
-     * La persona no tiene asignado el asistente de este hilo (2026-11-29): lo usa
-     * solo en esta conversación del proyecto. Se muestra este aviso sobre la caja
-     * de escribir.
+     * The person does not have this thread's agent assigned (2026-11-29): they
+     * use it only in this project conversation. This notice is shown above the
+     * composer.
      */
     agentNote?: string | null;
     /**

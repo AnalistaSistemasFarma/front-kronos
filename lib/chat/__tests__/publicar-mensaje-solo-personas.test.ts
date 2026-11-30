@@ -50,7 +50,7 @@ beforeEach(() => {
   personas.mockResolvedValue([{ idUser: 'u-juan', email: 'juan.mora@gsslatam.com', handle: 'juan.mora' }]);
 });
 
-describe('publicarMensajeDePersona — member without the agent (soloEnHilo, 2026-11-29)', () => {
+describe('publicarMensajeDePersona — member without the agent (onlyInThread, 2026-11-29)', () => {
   it('with the agent assigned: the principal is woken as always', async () => {
     const r = await publicarMensajeDePersona(guard({ ok: true }), datos('Hola'));
     expect(r.notifiedAgents).toEqual([PRINCIPAL.idAgent]);
@@ -58,20 +58,20 @@ describe('publicarMensajeDePersona — member without the agent (soloEnHilo, 202
   });
 
   it('without the agent: uses the agent of THIS conversation (the principal is woken)', async () => {
-    const r = await publicarMensajeDePersona(guard({ ok: true, soloEnHilo: true, nota: 'x' }), datos('Hola'));
+    const r = await publicarMensajeDePersona(guard({ ok: true, onlyInThread: true, nota: 'x' }), datos('Hola'));
     expect(r.notifiedAgents).toEqual([PRINCIPAL.idAgent]);
     expect(create.mock.calls[0][0].data).not.toHaveProperty('delivered_at');
   });
 
   it('without the agent: other agents only if mencionablesDelHilo allows them', async () => {
     mencionables.mockResolvedValue({ principal: PRINCIPAL, mencionables: [] });
-    const r = await publicarMensajeDePersona(guard({ ok: true, soloEnHilo: true, nota: 'x' }), datos('@doki revise'));
+    const r = await publicarMensajeDePersona(guard({ ok: true, onlyInThread: true, nota: 'x' }), datos('@doki revise'));
     expect(r.notifiedAgents).toEqual([PRINCIPAL.idAgent]);
     expect(create.mock.calls[0][0].data).not.toHaveProperty('deliveries');
   });
 
   it('without the agent: a mention of only people goes to the people, not to the agent', async () => {
-    const r = await publicarMensajeDePersona(guard({ ok: true, soloEnHilo: true, nota: 'x' }), datos('@juan.mora revise'));
+    const r = await publicarMensajeDePersona(guard({ ok: true, onlyInThread: true, nota: 'x' }), datos('@juan.mora revise'));
     expect(r.notifiedAgents).toEqual([]);
     expect(create.mock.calls[0][0].data.delivered_at).toBeInstanceOf(Date);
   });

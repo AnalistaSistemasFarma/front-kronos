@@ -33,7 +33,7 @@ vi.mock('../../prisma', () => ({
 vi.mock('../access', () => ({ CHAT_MODULE_URL: '/process/chat', getChatAccess: chatAccess, getChatAgentAccess: vi.fn() }));
 
 import {
-  asistentesSinAsignar,
+  unassignedAgentsFor,
   assertAgentProjectConversation,
   assertProjectConversationAccess,
   eligibleProjectUsers,
@@ -203,12 +203,12 @@ describe('assertProjectConversationAccess (conversación)', () => {
     findProject.mockResolvedValue(proyecto({ archived: true, members: [{ role: 'owner' }] }));
     expect(await assertProjectConversationAccess(ANA, 40)).toBeNull();
   });
-  it('sin el asistente asignado (2026-11-29): lo usa solo en esta conversación (soloEnHilo, con la nota)', async () => {
+  it('sin el asistente asignado (2026-11-29): lo usa solo en esta conversación (onlyInThread, con la nota)', async () => {
     findConversation.mockResolvedValue({ id: 40, id_project: 7, id_agent: PLAY, archived: false });
     findProject.mockResolvedValue(proyecto());
     chatAccess.mockResolvedValue(conAgente([]));
     const r = await assertProjectConversationAccess(ANA, 40);
-    expect(r?.writable).toEqual({ ok: true, soloEnHilo: true, nota: NOTA_SIN_ASISTENTE });
+    expect(r?.writable).toEqual({ ok: true, onlyInThread: true, nota: NOTA_SIN_ASISTENTE });
     // Hablarle al asistente (crear hilos, sugerir equipo, analizar) sigue cerrado.
     expect(await writeAccessForAgent(ANA, { idProject: 7, name: 'Comex', idCompany: EMPRESA, profile: 'comex-latam', role: 'editor', archived: false }, PLAY)).toMatchObject({
       ok: false,
@@ -420,7 +420,7 @@ describe('agente de OTRA empresa', () => {
   });
 });
 
-describe('asistentesSinAsignar (advertencia al invitar, 2026-11-29)', () => {
+describe('unassignedAgentsFor (advertencia al invitar, 2026-11-29)', () => {
   const P = { idProject: 7, name: 'Comex', idCompany: EMPRESA, profile: 'comex-latam', role: 'owner' as const, archived: false };
   const PLAYD = { added_by: 'u-ana', agent: { id_agent: PLAY, code: 'play', display_name: 'Play', is_active: true, companies: [{ id_company: EMPRESA }] } };
 
@@ -429,7 +429,7 @@ describe('asistentesSinAsignar (advertencia al invitar, 2026-11-29)', () => {
     findDesignations.mockResolvedValue([PLAYD]);
     findConversations.mockResolvedValue([{ id_agent: PLAY }]);
     chatAccess.mockResolvedValue(conAgente([]));
-    expect(await asistentesSinAsignar(P, ['u-beto'])).toEqual([{ idUser: 'u-beto', name: 'Beto', agentes: ['Play'] }]);
+    expect(await unassignedAgentsFor(P, ['u-beto'])).toEqual([{ idUser: 'u-beto', name: 'Beto', agents: ['Play'] }]);
   });
 
   it('nada si la persona sí lo tiene, si el asistente no tiene conversaciones o si no hay personas', async () => {
@@ -437,10 +437,10 @@ describe('asistentesSinAsignar (advertencia al invitar, 2026-11-29)', () => {
     findDesignations.mockResolvedValue([PLAYD]);
     findConversations.mockResolvedValue([{ id_agent: PLAY }]);
     chatAccess.mockResolvedValue(conAgente([EMPRESA]));
-    expect(await asistentesSinAsignar(P, ['u-beto'])).toEqual([]);
+    expect(await unassignedAgentsFor(P, ['u-beto'])).toEqual([]);
     findConversations.mockResolvedValue([]);
     chatAccess.mockResolvedValue(conAgente([]));
-    expect(await asistentesSinAsignar(P, ['u-beto'])).toEqual([]);
-    expect(await asistentesSinAsignar(P, [])).toEqual([]);
+    expect(await unassignedAgentsFor(P, ['u-beto'])).toEqual([]);
+    expect(await unassignedAgentsFor(P, [])).toEqual([]);
   });
 });
