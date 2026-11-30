@@ -6,6 +6,13 @@ import { IconCpu, IconFileInvoice, IconUser } from '@tabler/icons-react';
 import type { ItAssetListItem } from '../../lib/it-dashboard/db';
 import { isServerType } from '../../lib/it-dashboard/server';
 import ServerPanel from './ServerPanel';
+import AssetPhoto from './AssetPhoto';
+import DvrCamerasPanel from './DvrCamerasPanel';
+import { isDvrType } from '../../lib/it-dashboard/cameras';
+import { isComputerType } from '../../lib/it-dashboard/maintenance';
+import MaintenancePanel from './MaintenancePanel';
+import ChangeControlPanel from './ChangeControlPanel';
+import { isChangeControlAssetType } from '../../lib/it-dashboard/changeControl';
 import { formatDate, formatMoney, isHttpUrl, statusColor, text } from './assetFormat';
 import { iconForAssetType } from './assetTypeIcons';
 
@@ -62,12 +69,15 @@ export default function AssetDetailModal({
   const TypeIcon = iconForAssetType(asset?.type ?? '');
   const cost = asset?.cost == null ? null : Number(asset.cost);
   const isServer = isServerType(asset?.type);
+  const isDvr = isDvrType(asset?.type);
+  const isComputer = isComputerType(asset?.type);
+  const hasChangeControl = isChangeControlAssetType(asset?.type);
 
   return (
     <Modal
       opened={asset != null}
       onClose={onClose}
-      size={isServer ? '80rem' : 'xl'}
+      size={isServer ? '80rem' : isDvr || isComputer || hasChangeControl ? '60rem' : 'xl'}
       radius='md'
       zIndex={400}
       centered
@@ -93,6 +103,7 @@ export default function AssetDetailModal({
         <Grid gutter='lg' align='stretch'>
         <Grid.Col span={{ base: 12, md: isServer ? 7 : 12 }}>
         <Stack gap='lg'>
+          <Group justify='space-between' align='flex-start' wrap='nowrap' gap='md'>
           <Group gap='xs'>
             <Badge variant='light' color={statusColor(asset.status)}>
               {text(asset.status)}
@@ -105,6 +116,9 @@ export default function AssetDetailModal({
                 Renovación {asset.renewalDate ? formatDate(asset.renewalDate) : ''}
               </Badge>
             ) : null}
+          </Group>
+          {/* Picture of the asset (top-right, requested 2026-11-27). */}
+          <AssetPhoto assetId={asset.id} typeName={asset.type} />
           </Group>
 
           <Section title='Identificación' icon={IconFileInvoice}>
@@ -141,6 +155,17 @@ export default function AssetDetailModal({
             <Field label='Sistema operativo'>{text(asset.os)}</Field>
             <Field label='SIM'>{text(asset.sim)}</Field>
           </Section>
+
+          {/* Cameras registered in the DVR (requested 2026-11-27). */}
+          {isDvr ? <DvrCamerasPanel dvrId={asset.id} /> : null}
+
+          {/* Maintenance and its log for computers (requested 2026-11-27). */}
+          {isComputer ? <MaintenancePanel assetId={asset.id} /> : null}
+
+          {/* Change control history for servers and Fortinet (requested 2026-11-29). */}
+          {hasChangeControl ? (
+            <ChangeControlPanel targetType='asset' targetId={asset.id} companyId={asset.companyId ?? null} />
+          ) : null}
         </Stack>
         </Grid.Col>
         {isServer ? (

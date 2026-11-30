@@ -53,6 +53,7 @@ export interface ItAssetListItem {
   user: string | null;
   department: string | null;
   company: string | null;
+  companyId: number | null;
   status: string | null;
   site: string | null;
   purchaseDate: Date | null;
@@ -111,6 +112,7 @@ export async function loadItAssetList(f: ItAssetListFilters): Promise<ItAssetLis
       ua.username_asset  AS [user],
       d.department       AS department,
       c.company          AS company,
+      a.id_company_asset AS companyId,
       sta.status_asset   AS status,
       a.site             AS site,
       a.purchaseDate     AS purchaseDate,

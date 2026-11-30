@@ -11,8 +11,10 @@ import {
   Flex,
   Grid,
   Group,
+  Modal,
   Paper,
   ScrollArea,
+  Select,
   SimpleGrid,
   Skeleton,
   Stack,
@@ -30,8 +32,13 @@ import {
   IconBuildingSkyscraper,
   IconCheck,
   IconCoin,
+  IconDeviceDesktop,
+  IconLicense,
   IconPackage,
+  IconPhone,
   IconRefresh,
+  IconWorld,
+  IconSitemap,
 } from '@tabler/icons-react';
 import { buildPieChart } from '../../lib/charts/builders';
 import { formatTypeName, type CountedItem, type ItDashboardData } from '../../lib/it-dashboard/aggregate';
@@ -41,9 +48,13 @@ import DashboardPageShell from '../dashboard/DashboardPageShell';
 import { useDashboardChartPalette } from '../dashboard/useDashboardChartPalette';
 import { useProjectColors } from '../dashboard/useProjectColors';
 import AssetListModal from './AssetListModal';
-import InternetCard from './InternetCard';
+import InternetPanel from './InternetPanel';
+import TelephonyPanel from './TelephonyPanel';
+import SoftwareModal from './SoftwareModal';
+import TopologyModal from './TopologyModal';
 import { formatMoney, formatNumber } from './assetFormat';
 import { iconForAssetType } from './assetTypeIcons';
+import { companyLogoSrc } from '../ui/CompanyLogo';
 
 const ALL = 'all';
 
@@ -76,6 +87,7 @@ function CompanyButton({
   onClick: () => void;
   icon: typeof IconBuilding;
 }) {
+  const logo = Icon === IconBuildingSkyscraper ? null : companyLogoSrc(name);
   return (
     <UnstyledButton
       onClick={onClick}
@@ -93,9 +105,30 @@ function CompanyButton({
     >
       <Group justify='space-between' wrap='nowrap' gap='sm'>
         <Group gap='sm' wrap='nowrap' style={{ minWidth: 0 }}>
-          <ThemeIcon variant={selected ? 'filled' : 'light'} radius='md' size='md' style={selected ? { background: color } : { color }}>
-            <Icon size={16} />
-          </ThemeIcon>
+          {logo ? (
+            // Company logo from /public/landing/empresas (same files as components/ui/CompanyLogo).
+            <Box
+              style={{
+                width: 44,
+                height: 32,
+                flexShrink: 0,
+                borderRadius: 'var(--mantine-radius-sm)',
+                background: '#fff',
+                border: '1px solid var(--mantine-color-default-border)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: 3,
+              }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- small static logos */}
+              <img src={logo} alt='' style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', display: 'block' }} />
+            </Box>
+          ) : (
+            <ThemeIcon variant={selected ? 'filled' : 'light'} radius='md' size='md' style={selected ? { background: color } : { color }}>
+              <Icon size={16} />
+            </ThemeIcon>
+          )}
           <Text size='sm' fw={selected ? 700 : 500} lineClamp={2} style={{ minWidth: 0 }}>
             {name}
           </Text>
@@ -168,6 +201,61 @@ function AssetTypeTile({
 }
 
 /* ------------------------------------------------------------------ */
+/* Section buttons: assets, software, providers                     */
+/* ------------------------------------------------------------------ */
+
+function SectionButton({
+  label,
+  hint,
+  color,
+  icon: Icon,
+  onClick,
+  loading,
+}: {
+  label: string;
+  hint: string;
+  color: string;
+  icon: typeof IconPackage;
+  onClick: () => void;
+  loading?: boolean;
+}) {
+  return (
+    <UnstyledButton
+      onClick={onClick}
+      aria-label={`Abrir ${label}`}
+      style={{ display: 'block', width: '100%', borderRadius: 'var(--mantine-radius-md)' }}
+    >
+      <Card
+        radius='md'
+        padding='lg'
+        withBorder
+        style={{
+          background: `color-mix(in srgb, ${color} 14%, var(--mantine-color-body))`,
+          borderColor: `color-mix(in srgb, ${color} 45%, transparent)`,
+          minHeight: 120,
+        }}
+      >
+        <Group justify='space-between' align='flex-start' wrap='nowrap'>
+          <Stack gap={4} style={{ minWidth: 0 }}>
+            <Title order={2} style={{ color, lineHeight: 1.1, fontSize: 'clamp(1.4rem, 2.6vw, 2rem)' }}>
+              {label}
+            </Title>
+            {loading ? (
+              <Skeleton height={12} width={120} mt={4} />
+            ) : (
+              <Text size='sm' c='dimmed'>
+                {hint}
+              </Text>
+            )}
+          </Stack>
+          <Icon size={36} stroke={1.6} color={color} />
+        </Group>
+      </Card>
+    </UnstyledButton>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -183,6 +271,9 @@ export default function ItDashboardView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
+  const [section, setSection] = useState<'assets' | 'software' | 'providers' | 'topology' | null>(null);
+  const [softwareCount, setSoftwareCount] = useState<number | null>(null);
+  const [providerKind, setProviderKind] = useState<'internet' | 'telefonia'>('internet');
 
   const filterQuery = useMemo(() => {
     const params = new URLSearchParams();
@@ -213,6 +304,24 @@ export default function ItDashboardView() {
   useEffect(() => {
     if (sessionStatus === 'authenticated') void load();
   }, [sessionStatus, load]);
+
+  const companyId = company === ALL || company === '0' ? null : Number(company);
+
+  const loadSoftwareCount = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/it-dashboard/software${companyId == null ? '' : `?company=${companyId}`}`, {
+        cache: 'no-store',
+      });
+      const json = await res.json().catch(() => ({}));
+      setSoftwareCount(res.ok ? ((json.items ?? []) as unknown[]).length : null);
+    } catch {
+      setSoftwareCount(null);
+    }
+  }, [companyId]);
+
+  useEffect(() => {
+    if (sessionStatus === 'authenticated') void loadSoftwareCount();
+  }, [sessionStatus, loadSoftwareCount]);
 
   const companyName =
     company === ALL
@@ -333,7 +442,7 @@ export default function ItDashboardView() {
         {/* Right: indicators and asset types */}
         <Grid.Col span={{ base: 12, md: 8, lg: 9 }}>
           <Stack gap='lg'>
-            <SimpleGrid cols={{ base: 1, xs: 2, lg: 3, xl: 5 }} spacing={{ base: 'sm', sm: 'md' }}>
+            <SimpleGrid cols={{ base: 1, xs: 2, xl: 4 }} spacing={{ base: 'sm', sm: 'md' }}>
               <KpiStatCard
                 label='Total de activos'
                 value={kpis ? formatNumber(kpis.total) : '—'}
@@ -375,12 +484,65 @@ export default function ItDashboardView() {
                 icon={IconCoin}
                 loading={firstLoad}
               />
-              <InternetCard
-                companyId={company === ALL || company === '0' ? null : Number(company)}
-                color={projectColors.primary}
-              />
             </SimpleGrid>
 
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing='md'>
+              <SectionButton
+                label='Activos'
+                hint={kpis ? `${formatNumber(kpis.total)} activos · ${data?.types.filter((t) => t.total > 0).length ?? 0} tipos` : ''}
+                color={categoricalPalette[1 % categoricalPalette.length]}
+                icon={IconDeviceDesktop}
+                loading={firstLoad}
+                onClick={() => setSection('assets')}
+              />
+              <SectionButton
+                label='Software'
+                hint={softwareCount == null ? 'Licencias y certificados' : `${formatNumber(softwareCount)} registros · licencias y certificados`}
+                color={categoricalPalette[6 % categoricalPalette.length]}
+                icon={IconLicense}
+                onClick={() => setSection('software')}
+              />
+              <SectionButton
+                label='Proveedores'
+                hint='Internet y telefonía'
+                color={categoricalPalette[4 % categoricalPalette.length]}
+                icon={IconWorld}
+                onClick={() => setSection('providers')}
+              />
+              <SectionButton
+                label='Topología'
+                hint={companyId == null ? 'Elija una empresa' : 'Mapa de la red de la empresa'}
+                color={categoricalPalette[2 % categoricalPalette.length]}
+                icon={IconSitemap}
+                onClick={() => setSection('topology')}
+              />
+            </SimpleGrid>
+          </Stack>
+        </Grid.Col>
+      </Grid>
+
+      {/* Activos: types and status of the selected company */}
+      <Modal
+        opened={section === 'assets'}
+        onClose={() => setSection(null)}
+        size='80rem'
+        radius='md'
+        centered
+        title={
+          <Group gap='sm' wrap='nowrap'>
+            <ThemeIcon variant='light' radius='md' size='lg'>
+              <IconDeviceDesktop size={20} />
+            </ThemeIcon>
+            <Stack gap={0}>
+              <Text fw={700}>Activos</Text>
+              <Text size='xs' c='dimmed'>
+                {companyName}
+              </Text>
+            </Stack>
+          </Group>
+        }
+      >
+        <Stack gap='lg'>
             <ActividadesSection
               priority={1}
               title='Activos por tipo'
@@ -426,9 +588,71 @@ export default function ItDashboardView() {
                 </Flex>
               )}
             </ChartCard>
-          </Stack>
-        </Grid.Col>
-      </Grid>
+        </Stack>
+      </Modal>
+
+      <TopologyModal
+        opened={section === 'topology'}
+        onClose={() => setSection(null)}
+        companyId={companyId}
+        companyName={companyName}
+      />
+
+      <SoftwareModal
+        opened={section === 'software'}
+        onClose={() => setSection(null)}
+        companyId={companyId}
+        companyName={companyName}
+        companies={(data?.companies ?? []).filter((c) => c.id !== 0).map((c) => ({ id: c.id, name: c.name }))}
+        onChanged={() => void loadSoftwareCount()}
+      />
+
+      {/* Proveedores: internet channel (more providers can be added here later) */}
+      <Modal
+        opened={section === 'providers'}
+        onClose={() => setSection(null)}
+        size='xl'
+        radius='md'
+        centered
+        title={
+          <Group gap='sm' wrap='nowrap'>
+            <ThemeIcon variant='light' radius='md' size='lg'>
+              <IconWorld size={20} />
+            </ThemeIcon>
+            <Stack gap={0}>
+              <Text fw={700}>Proveedores</Text>
+              <Text size='xs' c='dimmed'>
+                {companyName}
+              </Text>
+            </Stack>
+          </Group>
+        }
+      >
+        <Stack gap='sm'>
+          {/* Kind of provider (requested 2026-11-27): Internet or Telefonía. */}
+          <Select
+            aria-label='Tipo de proveedor'
+            data={[
+              { value: 'internet', label: 'Internet' },
+              { value: 'telefonia', label: 'Telefonía' },
+            ]}
+            value={providerKind}
+            onChange={(v) => setProviderKind((v as 'internet' | 'telefonia') ?? 'internet')}
+            allowDeselect={false}
+            leftSection={providerKind === 'telefonia' ? <IconPhone size={18} /> : <IconWorld size={18} />}
+            w={240}
+            styles={{ input: { fontWeight: 700, fontSize: 'var(--mantine-font-size-md)' } }}
+            comboboxProps={{ zIndex: 500, withinPortal: true }}
+          />
+          {section === 'providers' ? (
+            providerKind === 'telefonia' ? (
+              <TelephonyPanel companyId={companyId} />
+            ) : (
+              <InternetPanel companyId={companyId} />
+            )
+          ) : null}
+        </Stack>
+      </Modal>
 
       <AssetListModal
         opened={selectedType != null && selectedTypeItem != null}

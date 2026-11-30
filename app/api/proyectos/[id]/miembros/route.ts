@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '../../../../../lib/prisma';
 import { badRequest, forbidden, jsonNoStore, readJsonBody, serverError } from '../../../../../lib/chat/http';
-import { eligibleProjectUsers } from '../../../../../lib/chat/projects';
+import { unassignedAgentsFor, eligibleProjectUsers } from '../../../../../lib/chat/projects';
 import { errorDeProyecto, invitarMiembros } from '../../../../../lib/proyectos/acciones';
 import { archivedProject, guardProject } from '../../../../../lib/chat/projects-guard';
 import {
@@ -18,7 +18,11 @@ export const dynamic = 'force-dynamic';
  * MIEMBROS de un proyecto. El DUEÑO administra quién entra y con qué rol.
  *
  *   GET    ?candidatos=1  personas que se pueden invitar (solo el dueño):
- *          activas y con el permiso del módulo en la empresa del proyecto.
+ *          activas, no proveedoras y con el permiso del módulo en ALGUNA
+ *          empresa (2026-11-27, multiempresa), con sus empresas como etiqueta.
+ *   GET    ?agents=<id,id…>  WARNING before inviting (2026-11-29, owner only):
+ *          per person, the agents of the project's conversations they do not
+ *          have assigned; they will use them only in those conversations.
  *   POST   { idUsers: [...], role: 'editor' | 'reader' }  invita (solo el dueño).
  *   PATCH  { idUser, role: 'editor' | 'reader' }  cambia el rol (solo el dueño).
  *   DELETE ?idUser=<id>  retira: el dueño a cualquiera menos a sí mismo; un
@@ -26,20 +30,29 @@ export const dynamic = 'force-dynamic';
  */
 type Ctx = { params: Promise<{ id: string }> };
 
-export async function GET(_request: NextRequest, { params }: Ctx) {
+export async function GET(request: NextRequest, { params }: Ctx) {
   try {
     const { id } = await params;
     const guard = await guardProject(id);
     if ('response' in guard) return guard.response;
     if (!capabilitiesFor(guard.project.role).manageMembers) return forbidden('Solo el dueño del proyecto puede invitar.');
 
+    const agentsParam = request.nextUrl.searchParams.get('agents');
+    if (agentsParam !== null) {
+      const ids = agentsParam
+        .split(',')
+        .map((x) => x.trim())
+        .filter((x) => x.length > 0 && x.length <= 1000);
+      return jsonNoStore({ warnings: await unassignedAgentsFor(guard.project, ids) });
+    }
+
     const [elegibles, actuales] = await Promise.all([
-      eligibleProjectUsers(guard.project.idCompany, undefined, guard.project.idProject),
+      eligibleProjectUsers(),
       prisma.chatProjectMember.findMany({ where: { id_project: guard.project.idProject }, select: { id_user: true } }),
     ]);
     const yaEstan = new Set(actuales.map((m) => m.id_user));
     return jsonNoStore({
-      users: elegibles.filter((u) => !yaEstan.has(u.id)).map((u) => ({ id: u.id, name: u.name, email: u.email })),
+      users: elegibles.filter((u) => !yaEstan.has(u.id)).map((u) => ({ id: u.id, name: u.name, email: u.email, companies: u.companies })),
     });
   } catch (error) {
     return serverError('GET /api/proyectos/[id]/miembros', error);

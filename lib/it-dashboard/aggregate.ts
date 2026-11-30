@@ -72,7 +72,7 @@ export function cleanLabel(text: string | null | undefined, fallback: string): s
   return value || fallback;
 }
 
-/** Maps the status_asset text (En uso, Stock, En prestamo, Baja) to a stable key. */
+/** Maps the status_asset text (in use, stock, on loan, retired) to a stable key. */
 export function statusKey(status: string | null | undefined): StatusKey {
   const s = normalize(status);
   if (s === 'en uso') return 'inUse';

@@ -122,6 +122,12 @@ export interface ConversacionDto {
   /** Null = se puede escribir. Si no, el motivo (rol, agente retirado…). */
   soloLectura: string | null;
   /**
+   * The person does not have the conversation's agent assigned (2026-11-29):
+   * they use it only here. Null = they have it (or it is read-only). When set,
+   * it is the notice to show.
+   */
+  sinAsistente: string | null;
+  /**
    * Puedo RENOMBRAR y ELIMINAR esta conversación (2026-10-29): la creé y sigo
    * escribiendo, soy el dueño del proyecto o administrador. La reja real está
    * en el servidor; esto solo dice si se pintan las acciones.
@@ -205,6 +211,8 @@ export interface CandidatoDto {
   id: string;
   name: string;
   email: string;
+  /** Empresas donde tiene el permiso Proyectos (2026-11-27: se invita desde cualquiera). */
+  companies: string[];
 }
 
 /* ───────────────────────────── Cronograma (2026-10-18) ───────────────────────────── */
