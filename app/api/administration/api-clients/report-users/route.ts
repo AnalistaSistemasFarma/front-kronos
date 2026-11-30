@@ -8,9 +8,9 @@ import { parseReportUserCreateBody } from '@/lib/nexo-gss/rules';
 export const dynamic = 'force-dynamic';
 
 /**
- * POST /api/administration/api-clients/report-users — crea un usuario de reportes
- * { name, company, viewIds } (2026-11-30). La contraseña se genera aquí y se devuelve UNA vez
- * en esta respuesta; la base solo guarda su hash bcrypt.
+ * POST /api/administration/api-clients/report-users — creates a report user
+ * { name, company, viewIds } (2026-11-30). The password is generated here and returned ONCE
+ * in this response; the database only stores its bcrypt hash.
  */
 export async function POST(request: Request) {
   const admin = await requireApiClientAdmin();

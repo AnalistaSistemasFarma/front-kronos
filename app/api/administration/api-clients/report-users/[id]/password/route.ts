@@ -8,9 +8,9 @@ import { newReportPassword } from '@/lib/nexo-gss/password';
 export const dynamic = 'force-dynamic';
 
 /**
- * POST /api/administration/api-clients/report-users/[id]/password — contraseña nueva (2026-11-30).
- * Se devuelve UNA vez en esta respuesta; la anterior deja de servir cuando Nexo GSS descarga la
- * configuración (menos de 1 minuto).
+ * POST /api/administration/api-clients/report-users/[id]/password — new password (2026-11-30).
+ * It is returned ONCE in this response; the old one stops working when Nexo GSS downloads the
+ * configuration (less than 1 minute).
  */
 export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const admin = await requireApiClientAdmin();

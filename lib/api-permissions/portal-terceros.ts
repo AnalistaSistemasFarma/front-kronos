@@ -36,8 +36,8 @@ export const SAP_API_TOKEN_SUBJECT = 'synerlink-permisos-api';
 export type PortalResult<T> = { status: 'ok'; value: T } | { status: 'not_configured' } | { status: 'error' };
 
 /**
- * Token de uso único (60 s) para la API SAP / Nexo GSS. `scope` por defecto `suppliers:search`;
- * lib/nexo-gss/inspect.ts lo usa con `views:inspect` (2026-11-30).
+ * Single-use token (60 s) for API SAP / Nexo GSS. Default `scope` is `suppliers:search`;
+ * lib/nexo-gss/inspect.ts uses it with `views:inspect` (2026-11-30).
  */
 export function signSapApiToken(
   config: { privateKeyPem: string; issuer: string; audience: string },

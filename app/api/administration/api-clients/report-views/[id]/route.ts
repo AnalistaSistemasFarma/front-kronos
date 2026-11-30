@@ -8,8 +8,8 @@ import { parseReportViewBody } from '@/lib/nexo-gss/rules';
 export const dynamic = 'force-dynamic';
 
 /**
- * PATCH /api/administration/api-clients/report-views/[id] — guarda la vista completa
- * { name, company, fields, order, active } (también para activar o desactivar).
+ * PATCH /api/administration/api-clients/report-views/[id] — saves the full view
+ * { name, company, fields, order, active } (also used to activate or deactivate it).
  */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const admin = await requireApiClientAdmin();

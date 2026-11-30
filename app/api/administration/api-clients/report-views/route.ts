@@ -11,7 +11,7 @@ const DUPLICATE = 'Ya existe una vista con ese nombre';
 
 /**
  * GET /api/administration/api-clients/report-views → { views, users, companies } (2026-11-30):
- * vistas que publica Nexo GSS y usuarios de reportes. Nunca devuelve hashes ni contraseñas.
+ * views that Nexo GSS publishes and report users. It never returns hashes or passwords.
  */
 export async function GET() {
   const admin = await requireApiClientAdmin();
@@ -24,7 +24,7 @@ export async function GET() {
   }
 }
 
-/** POST — crea una vista { name, company, fields, order, active? }. */
+/** POST — creates a view { name, company, fields, order, active? }. */
 export async function POST(request: Request) {
   const admin = await requireApiClientAdmin();
   if (admin instanceof NextResponse) return admin;

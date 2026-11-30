@@ -49,7 +49,7 @@ describe('parseServers', () => {
 describe('sourceOf / isProtected', () => {
   it('reconoce la fuente de /health', () => {
     expect(sourceOf({ ok: true, source: 'espejo' })).toBe('espejo');
-    expect(sourceOf({ ok: true })).toBeNull(); // versión anterior de la API
+    expect(sourceOf({ ok: true })).toBeNull(); // older API version
     expect(sourceOf({ ok: true, source: 'otra' })).toBeNull();
   });
 

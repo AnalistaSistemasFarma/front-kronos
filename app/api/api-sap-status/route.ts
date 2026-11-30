@@ -6,7 +6,7 @@ import { getApiSapStatus } from '../../../lib/api-sap-status/probe';
 
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
 
-/** GET /api/api-sap-status — estado de los servidores de la API SAP (solo lectura). */
+/** GET /api/api-sap-status — status of the API SAP servers (read only). */
 export async function GET() {
   try {
     const session = await getServerSession(authOptions);

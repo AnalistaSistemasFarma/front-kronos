@@ -58,8 +58,8 @@ import { formatDateTime, formatRelative, unusedFor, type ApiClientItem, type Api
 const FILTER_KEY = 'kronos.permisosApi.filtro';
 const MAX_COMPANY_CHIPS = 2;
 const UNUSED_DAYS = 30;
-/** Vistas y usuarios de reportes de Nexo GSS (2026-11-30). */
-const API_SAP_REPORT_VIEWS_PATH = `${API_SAP_LIST_PATH}/vistas`;
+/** Nexo GSS report views and report users (2026-11-30). */
+const API_SAP_REPORT_VIEWS_PATH = `${API_SAP_LIST_PATH}/report-views`;
 
 function readFilter(): ApiClientFilter {
   try {

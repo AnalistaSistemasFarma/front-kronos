@@ -8,9 +8,9 @@ export const dynamic = 'force-dynamic';
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
 
 /**
- * GET /api/integrations/nexo-gss/config (2026-11-30) — Nexo GSS descarga cada 60 s las vistas y
- * los usuarios de reportes vigentes. Llave de cliente de API con el permiso nexo_gss_config_read.
- * 200: JWS compacto EdDSA (application/jwt). Falla cerrado: cualquier problema = 503 sin documento.
+ * GET /api/integrations/nexo-gss/config (2026-11-30) — every 60 s Nexo GSS downloads the current
+ * report views and report users. API client key with the nexo_gss_config_read permission.
+ * 200: compact EdDSA JWS (application/jwt). Fails closed: any problem = 503 with no document.
  */
 export async function GET(request: Request) {
   const auth = await requireApiPermission(request, NEXO_GSS_CONFIG_PERMISSION);

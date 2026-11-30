@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * Pestaña «Estado» (2026-11-27): qué servidor de la API SAP responde, cuánto tarda, de dónde lee y
- * si exige token. Solo muestra: desde aquí no se cambia nada de la API.
+ * «Estado» tab (2026-11-27): which API SAP server answers, how long it takes, where it reads from and
+ * whether it requires a token. Display only: nothing in the API is changed from here.
  */
 import { IconActivity, IconApi, IconDatabase, IconServer2, IconShieldCheck } from '@tabler/icons-react';
 import {

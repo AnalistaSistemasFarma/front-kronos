@@ -6183,19 +6183,19 @@ model WorkflowMejoraDecision {
   @@schema("dbo")
 }
 
-/// NEXO GSS (antes «API SAP», 2026-11-30): vista de SAP que Nexo GSS publica a los usuarios de
-/// reportes (GET /b1s/v1/view.svc/<Vista>). SynerLink es la fuente de verdad; Nexo GSS descarga la
-/// configuración firmada (GET /api/integrations/nexo-gss/config). Solo se desactiva, no se borra.
-/// Script: prisma/manual/2026-11-30-nexo-gss-vistas-reportes-*.sql. Código: lib/nexo-gss/ (mssql).
+/// NEXO GSS (formerly «API SAP», 2026-11-30): SAP view that Nexo GSS publishes to report users
+/// (GET /b1s/v1/view.svc/<View>). SynerLink is the source of truth; Nexo GSS downloads the signed
+/// configuration (GET /api/integrations/nexo-gss/config). Rows are only deactivated, never deleted.
+/// Script: prisma/manual/2026-11-30-nexo-gss-report-views-*.sql. Code: lib/nexo-gss/ (mssql).
 model NexoReportView {
   id_nexo_report_view Int       @id(map: "nexo_report_view_pkey") @default(autoincrement())
   /// ^[A-Za-z_][A-Za-z0-9_]{0,90}B1SLQuery$
   name                String    @unique(map: "nexo_report_view_name_key") @db.NVarChar(100)
-  /// Clave de empresa de Nexo GSS (FARMALOGICA, ONELATAM, GSS…).
+  /// Nexo GSS company key (FARMALOGICA, ONELATAM, GSS…).
   company             String    @db.NVarChar(20)
-  /// 1 a 5 campos de la lista separados por coma, cada uno con « desc» opcional.
+  /// 1 to 5 fields from the list, comma-separated, each one with an optional « desc».
   order_by            String    @db.NVarChar(700)
-  /// Lista JSON de campos (1 a 200).
+  /// JSON list of fields (1 to 200).
   fields              String    @db.NVarChar(Max)
   active              Boolean   @default(true, map: "nexo_report_view_active_df")
   created_by          String    @db.NVarChar(320)
@@ -6209,10 +6209,10 @@ model NexoReportView {
   @@schema("dbo")
 }
 
-/// Usuario de reportes de Nexo GSS (Power Automate): entra con POST /b1s/v1/Login como en el
-/// Service Layer. Solo se guarda el hash bcrypt (costo 12). En la base hay además la columna
-/// calculada name_key = LOWER(name) con índice único (nombre único sin distinguir mayúsculas),
-/// que Prisma no modela.
+/// Nexo GSS report user (Power Automate): signs in with POST /b1s/v1/Login, like in the
+/// Service Layer. Only the bcrypt hash is stored (cost 12). The database also has the computed
+/// column name_key = LOWER(name) with a unique index (case-insensitive unique name),
+/// which Prisma does not model.
 model NexoReportUser {
   id_nexo_report_user Int       @id(map: "nexo_report_user_pkey") @default(autoincrement())
   /// ^[A-Za-z0-9_.-]{3,50}$
@@ -6231,7 +6231,7 @@ model NexoReportUser {
   @@schema("dbo")
 }
 
-/// Vistas que puede leer cada usuario de reportes (solo de su misma empresa).
+/// Views that each report user can read (only from their own company).
 model NexoReportUserView {
   id_nexo_report_user Int
   id_nexo_report_view Int

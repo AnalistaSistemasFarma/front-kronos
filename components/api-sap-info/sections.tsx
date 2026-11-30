@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * Pestañas fijas de «API SAP · Qué es y estado» (2026-11-27): presentación, rutas, manual y balanceo.
- * Solo texto: no llaman a la API. El contenido vive en ./content.ts.
+ * Static tabs of «API SAP · Qué es y estado» (2026-11-27): overview, routes, manual and load balancing.
+ * Text only: they do not call the API. The content lives in ./content.ts.
  */
 import type { ReactNode } from 'react';
 import { Alert } from '@mantine/core';

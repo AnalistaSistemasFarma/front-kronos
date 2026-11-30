@@ -1,8 +1,8 @@
 /**
- * Contenido de la subpágina «API SAP · Qué es y estado» (2026-11-27). Textos en español con las
- * reglas de ASD-STE100: frases cortas, voz activa, un término por concepto.
- * Fuente: repositorio api-sap (CONTRATO.md, docs/GUIA.md, deploy/INSTRUCTIVO.md, deploy/PRUEBAS.md).
- * Si la API cambia sus rutas o entidades, actualizar aquí.
+ * Content of the «API SAP · Qué es y estado» sub-page (2026-11-27). UI text is in Spanish and follows
+ * ASD-STE100 rules: short sentences, active voice, one term per concept.
+ * Source: api-sap repository (CONTRATO.md, docs/GUIA.md, deploy/INSTRUCTIVO.md, deploy/PRUEBAS.md).
+ * If the API changes its routes or entities, update them here.
  */
 
 export const PROMISES = [

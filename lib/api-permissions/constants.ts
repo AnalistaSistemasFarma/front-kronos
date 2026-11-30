@@ -99,9 +99,9 @@ export const API_PERMISSION_SYSTEM_LABELS: Record<string, string> = {
 };
 
 /**
- * Permiso con el que Nexo GSS (antes «API SAP») descarga la configuración de vistas y usuarios de
- * reportes: GET /api/integrations/nexo-gss/config (2026-11-30). Script:
- * prisma/manual/2026-11-30-nexo-gss-vistas-reportes-*.sql.
+ * Permission that Nexo GSS (formerly «API SAP») uses to download the report views and report users
+ * configuration: GET /api/integrations/nexo-gss/config (2026-11-30). Script:
+ * prisma/manual/2026-11-30-nexo-gss-report-views-*.sql.
  */
 export const NEXO_GSS_CONFIG_PERMISSION = 'nexo_gss_config_read';
 

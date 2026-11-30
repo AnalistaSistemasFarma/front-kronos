@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/administration/api-clients/report-views/columns?view=…&company=… (2026-11-30):
- * columnas de la vista, leídas en Nexo GSS (GET /admin/vistas/{Vista}/campos).
+ * columns of the view, read from Nexo GSS («GET /admin/vistas/{Vista}/campos»).
  */
 export async function GET(request: Request) {
   const admin = await requireApiClientAdmin();

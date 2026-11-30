@@ -7,7 +7,7 @@ import { parseReportUserPatch } from '@/lib/nexo-gss/rules';
 
 export const dynamic = 'force-dynamic';
 
-/** PATCH /api/administration/api-clients/report-users/[id] — { active?, viewIds? } (solo vistas de su empresa). */
+/** PATCH /api/administration/api-clients/report-users/[id] — { active?, viewIds? } (only views of the user's company). */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const admin = await requireApiClientAdmin();
   if (admin instanceof NextResponse) return admin;

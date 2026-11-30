@@ -1,10 +1,10 @@
 'use client';
 
 /**
- * API SAP → «Qué es y estado» (2026-11-27). Presentación, rutas, manual, balanceo y estado en vivo
- * de los servidores de la API SAP (lee OLP en la .230 o su espejo en la 10.9). Solo muestra: no cambia nada.
- * Entra quien tenga el subproceso /process/api-sap/acerca o «Gestión de la API SAP»; el servidor
- * lo valida en /api/api-sap-status (lib/api-sap-status/access.ts).
+ * «API SAP → Qué es y estado» (2026-11-27). Overview, routes, manual, load balancing and live status
+ * of the API SAP servers (reads OLP on .230 or its mirror on 10.9). Display only: it changes nothing.
+ * Users get in with the /process/api-sap/acerca subprocess or «Gestión de la API SAP»; the server
+ * checks it in /api/api-sap-status (lib/api-sap-status/access.ts).
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
@@ -97,8 +97,8 @@ export default function ApiSapAcercaPage() {
     void load(true);
   }, [load]);
 
-  // Solo en la pestaña Estado y con la pestaña del navegador visible. El servidor comparte una
-  // foto cada 15 s: más personas mirando no significa más consultas a la API.
+  // Only on the status tab and while the browser tab is visible. The server shares one
+  // snapshot every 15 s: more people watching does not mean more requests to the API.
   useEffect(() => {
     if (!autoRefresh || !hasAccess || tab !== 'estado') return;
     const tick = () => {
@@ -126,7 +126,7 @@ export default function ApiSapAcercaPage() {
       </Alert>
     );
   }
-  // Sin confirmar el permiso (p. ej. falló la primera consulta) no se muestra el contenido.
+  // Without a confirmed permission (for example, the first request failed) the content is not shown.
   if (hasAccess !== true) {
     return (
       <Alert color='orange' title='API SAP' mt='md' icon={<IconAlertTriangle size={16} />}>

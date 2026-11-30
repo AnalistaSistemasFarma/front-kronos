@@ -1,11 +1,11 @@
 'use client';
 
 /**
- * API SAP → Gestión de la API SAP → «Vistas y reportes» (2026-11-30).
- * Qué vistas de SAP publica Nexo GSS (antes «API SAP») y qué usuarios de reportes (Power Automate)
- * las leen. SynerLink es la fuente de verdad: Nexo GSS descarga la configuración firmada cada minuto.
- * La contraseña de un usuario se muestra UNA sola vez (al crear o al generar una nueva).
- * La reja la pone el servidor (lib/api-permissions/access.ts).
+ * «API SAP → Gestión de la API SAP → Vistas y reportes» (2026-11-30).
+ * Which SAP views Nexo GSS (formerly «API SAP») publishes and which report users (Power Automate)
+ * read them. SynerLink is the source of truth: Nexo GSS downloads the signed configuration every minute.
+ * A user's password is shown ONLY ONCE (on create or when a new one is generated).
+ * Access control is enforced by the server (lib/api-permissions/access.ts).
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -112,7 +112,7 @@ function normalize(text: string): string {
     .trim();
 }
 
-/** Cuerpo completo de una vista para el PATCH (el servidor exige todo). */
+/** Full view body for the PATCH (the server requires every field). */
 function viewBody(view: ReportView, active: boolean) {
   return { name: view.name, company: view.company, fields: view.fields, order: view.order, active };
 }
@@ -491,7 +491,7 @@ export default function ReportViewsPanel() {
   );
 }
 
-/* ─────────────────────────────── Vista: agregar o editar ─────────────────────────────── */
+/* ─────────────────────────────── View: add or edit ─────────────────────────────── */
 
 function ViewEditor({
   view,
@@ -507,7 +507,7 @@ function ViewEditor({
   const [name, setName] = useState(view?.name ?? '');
   const [company, setCompany] = useState<string | null>(view?.company ?? null);
   const [active, setActive] = useState(view?.active ?? true);
-  // Columnas de la vista. Al editar, de entrada solo las ya elegidas (Leer columnas trae las demás).
+  // View columns. When editing, it starts with the chosen ones only («Leer columnas» brings the rest).
   const [columns, setColumns] = useState<ReportViewColumn[] | null>(
     view ? view.fields.map((f) => ({ name: f, type: '', allowed: true })) : null
   );
@@ -537,7 +537,7 @@ function ViewEditor({
       setColumns(cols);
       setColumnsKey(currentKey);
       const names = new Set(cols.filter((c) => c.allowed).map((c) => c.name));
-      // Se conservan los campos ya elegidos que siguen en la vista; si no había, se marcan todos.
+      // Keep the chosen fields that are still in the view; if there were none, select them all.
       setSelected((prev) => {
         const kept = [...prev].filter((f) => names.has(f));
         return new Set(kept.length > 0 ? kept : [...names].slice(0, REPORT_LIMITS.maxFields));
@@ -550,7 +550,7 @@ function ViewEditor({
     }
   };
 
-  // Campos en el orden de la vista.
+  // Fields in view order.
   const fields = useMemo(() => (columns ?? []).filter((c) => selected.has(c.name)).map((c) => c.name), [columns, selected]);
   const orderValid = order.length > 0 && order.every((o) => fields.includes(o.field));
   const canSave =
@@ -632,7 +632,7 @@ function ViewEditor({
           <div>
             <Group justify='space-between' mb={6}>
               <Text size='sm' fw={600}>
-                Campos ({fields.length} de {columns.length})
+                {`Campos (${fields.length} de ${columns.length})`}
               </Text>
               <Group gap={6}>
                 <Button size='compact-xs' variant='subtle' onClick={() => setSelected(new Set(allowedNames.slice(0, REPORT_LIMITS.maxFields)))}>
@@ -760,7 +760,7 @@ function ViewEditor({
   );
 }
 
-/* ─────────────────────────────── Usuario: crear o cambiar vistas ─────────────────────────────── */
+/* ─────────────────────────────── User: create or change views ─────────────────────────────── */
 
 function UserEditor({
   user,
@@ -782,7 +782,7 @@ function UserEditor({
 
   const trimmed = name.trim();
   const nameOk = isReportUserName(trimmed);
-  // Solo vistas de la misma empresa: activas, más las inactivas que ya tenga.
+  // Only views of the same company: active ones, plus the inactive ones the user already has.
   const options = views.filter((v) => v.company === company && (v.active || viewIds.includes(v.id)));
   const canSave = Boolean(company) && (user !== null || nameOk);
 
@@ -892,7 +892,7 @@ function UserEditor({
   );
 }
 
-/* ─────────────────────────────── Contraseña (una sola vez) ─────────────────────────────── */
+/* ─────────────────────────────── Password (shown once) ─────────────────────────────── */
 
 function PasswordReveal({ reveal, onClose }: { reveal: { userName: string; password: string } | null; onClose: () => void }) {
   return (

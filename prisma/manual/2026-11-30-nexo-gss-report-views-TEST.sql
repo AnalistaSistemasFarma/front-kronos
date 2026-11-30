@@ -4,7 +4,7 @@
 
   WHAT IT IS: Nexo GSS (formerly «API SAP») publishes SAP views to «report users» (Power Automate)
   that sign in with POST /b1s/v1/Login, like in the Service Layer. SynerLink becomes the source of
-  truth: they are managed in API SAP → Gestión de la API SAP → «Vistas y reportes», and Nexo GSS
+  truth: they are managed in «API SAP → Gestión de la API SAP → Vistas y reportes», and Nexo GSS
   downloads the signed configuration from GET /api/integrations/nexo-gss/config.
 
   WHAT IT DOES (idempotent; it only creates what is missing, it does not delete or change existing objects):
