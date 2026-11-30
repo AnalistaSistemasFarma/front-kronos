@@ -31,10 +31,13 @@
  *       conectores de SAP: no debe ser una puerta a datos que la persona no
  *       tiene.
  *
- * MIEMBRO SIN EL ASISTENTE (2026-11-27): si solo falla (f), la persona sigue
- * participando en la conversación como MIEMBRO HUMANO — lee, escribe a los
- * demás miembros, reacciona y sube archivos — pero su mensaje NUNCA despierta
- * al asistente (assertProjectConversationAccess devuelve `soloPersonas`).
+ * MIEMBRO SIN EL ASISTENTE (2026-11-27; cambiado el 2026-11-29, Nicolás
+ * Rivera): si solo falla (f), la persona USA el asistente, pero SOLO en las
+ * conversaciones de ESTE proyecto que son de ese asistente
+ * (assertProjectConversationAccess devuelve `soloEnHilo`). No puede crear una
+ * conversación nueva con él (writeAccessForAgent sigue negando), ni mencionarlo
+ * en otro hilo, ni usarlo en su chat. Quien la invita recibe la advertencia
+ * antes de invitar (asistentesSinAsignar, «Invitar al proyecto»).
  *
  * AGENTE (assertAgentProjectConversation): solo con una llave de alcance
  * 'projects' (la del puente), solo conversaciones de SU agente y solo en
@@ -161,26 +164,25 @@ export async function resolveProjectForUser(
 /* ─────────────────────── Escribirle a un agente ─────────────────────── */
 
 /**
- * `ok: true` con `soloPersonas` (2026-11-27): puede escribir en la conversación
- * como miembro humano, pero el asistente NO atiende sus mensajes (no lo tiene
- * asignado). `nota` es el aviso que ve en la interfaz.
+ * `ok: true` con `soloEnHilo` (2026-11-29): no tiene el asistente asignado, pero
+ * lo usa en ESTA conversación del proyecto. `nota` es el aviso que ve en la interfaz.
  * `ok: false` con `sinAsignar`: lo único que falla es (f).
  */
 export type WriteAccess =
-  | { ok: true; soloPersonas?: false }
-  | { ok: true; soloPersonas: true; nota: string }
+  | { ok: true; soloEnHilo?: false }
+  | { ok: true; soloEnHilo: true; nota: string }
   | { ok: false; motivo: string; sinAsignar?: boolean };
 
-/** Aviso para quien participa en una conversación sin tener asignado su asistente. */
+/** Aviso para quien usa en una conversación un asistente que no tiene asignado. */
 export const NOTA_SIN_ASISTENTE =
-  'No tiene asignado este asistente: sus mensajes los ven los miembros del proyecto, pero el asistente no los atiende.';
+  'No tiene asignado este asistente: lo puede usar solo en las conversaciones de este proyecto con él, no en otras ni en su chat.';
 
 /**
  * Escritura en una CONVERSACIÓN (no en el agente): si solo falta tener el
- * asistente asignado, participa como miembro humano.
+ * asistente asignado, lo usa solo en esa conversación.
  */
-export function comoMiembroHumano(w: WriteAccess): WriteAccess {
-  if (!w.ok && w.sinAsignar) return { ok: true, soloPersonas: true, nota: NOTA_SIN_ASISTENTE };
+export function soloEnEsteHilo(w: WriteAccess): WriteAccess {
+  if (!w.ok && w.sinAsignar) return { ok: true, soloEnHilo: true, nota: NOTA_SIN_ASISTENTE };
   return w;
 }
 
@@ -289,6 +291,50 @@ export async function writeAccessForAgent(user: ProjectUser, project: ProjectAcc
 }
 
 /**
+ * ADVERTENCIA AL INVITAR (2026-11-29, Nicolás Rivera): para cada persona, los
+ * asistentes de las conversaciones del proyecto que NO tiene asignados (solo
+ * falla (f)). Esa persona los usará solo en esas conversaciones. Máximo 20
+ * personas; las que no existen o están inactivas no salen.
+ */
+export async function asistentesSinAsignar(
+  project: ProjectAccess,
+  idUsers: string[]
+): Promise<{ idUser: string; name: string; agentes: string[] }[]> {
+  const ids = [...new Set(idUsers)].slice(0, 20);
+  if (ids.length === 0) return [];
+  const [personas, filas, conConversacion] = await Promise.all([
+    prisma.user.findMany({ where: { id: { in: ids }, isActive: true }, select: { id: true, name: true, email: true } }),
+    prisma.chatProjectAgent.findMany({ where: { id_project: project.idProject }, select: { ...selectDesignacion, agent: { select: { ...selectDesignacion.agent.select, display_name: true } } } }),
+    prisma.chatConversation.findMany({
+      where: { kind: 'project', id_project: project.idProject, archived: false },
+      select: { id_agent: true },
+      distinct: ['id_agent'],
+    }),
+  ]);
+  const enHilos = new Set(conConversacion.map((c) => c.id_agent));
+  const designados = filas.filter((f) => enHilos.has(f.agent.id_agent));
+  if (designados.length === 0) return [];
+  const conectores = await conectoresDeDesignados(project, designados.map(aFilaDesignacion), await cargarConfigProyectos());
+  const out: { idUser: string; name: string; agentes: string[] }[] = [];
+  for (const p of personas) {
+    if (!p.email) continue;
+    const asignados = await agentesAsignados(p.email);
+    const faltan = designados
+      .filter((f) => {
+        const w = evaluarAgente(
+          { idAgent: f.agent.id_agent, code: f.agent.code, isActive: f.agent.is_active, conectores: conectores.get(f.agent.id_agent) ?? null },
+          { role: 'editor' },
+          asignados
+        );
+        return !w.ok && w.sinAsignar === true;
+      })
+      .map((f) => f.agent.display_name);
+    if (faltan.length > 0) out.push({ idUser: p.id, name: p.name?.trim() || p.email, agentes: faltan });
+  }
+  return out;
+}
+
+/**
  * Puerta de la PERSONA sobre una CONVERSACIÓN de proyecto (la usa
  * guardConversation en lib/chat/http.ts). Anclada a kind = 'project'. Leer
  * basta con pasar la puerta del proyecto; `writable` dice si puede escribir.
@@ -308,8 +354,8 @@ export async function assertProjectConversationAccess(
   const acceso = await resolveProjectForUser(user, conv.id_project);
   if (!acceso) return null;
 
-  // Sin el asistente asignado: participa como miembro humano (ver arriba).
-  const writable = comoMiembroHumano(await writeAccessForAgent(user, acceso, conv.id_agent));
+  // Sin el asistente asignado: lo usa solo en esta conversación (ver arriba).
+  const writable = soloEnEsteHilo(await writeAccessForAgent(user, acceso, conv.id_agent));
   return { ...acceso, conversationId: conv.id, idAgent: conv.id_agent, writable };
 }
 
@@ -952,8 +998,8 @@ export async function getProjectDetail(user: ProjectUser, acceso: ProjectAccess,
     })),
     folders: p.folders.map((x) => x.path),
     conversations: p.conversations.map((c) => {
-      // Sin el asistente asignado: escribe como miembro humano (2026-11-27).
-      const w = comoMiembroHumano(motivoDe(c.id_agent));
+      // Sin el asistente asignado: lo usa solo en esta conversación (2026-11-29).
+      const w = soloEnEsteHilo(motivoDe(c.id_agent));
       return {
         id: c.id,
         title: c.title,
@@ -962,7 +1008,7 @@ export async function getProjectDetail(user: ProjectUser, acceso: ProjectAccess,
         agent: aAgenteMini(c.agent),
         createdBy: persona(c.created_by),
         soloLectura: w.ok ? null : w.motivo,
-        sinAsistente: w.ok && w.soloPersonas ? w.nota : null,
+        sinAsistente: w.ok && w.soloEnHilo ? w.nota : null,
         // Renombrar y eliminar (2026-10-29): creador con escritura, dueño o administrador.
         puedoGestionar: puedeGestionarHilo({
           actorId: user.id,
