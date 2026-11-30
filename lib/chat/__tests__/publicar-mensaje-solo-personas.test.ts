@@ -1,10 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /*
- * Multi-company projects (2026-11-27, msg 41680): a member WITHOUT the
- * conversation's agent assigned writes as a human member. Their message never
- * wakes the agent — not the principal and not a mentioned one — and is born
- * delivered; @person mentions still notify people.
+ * Multi-company projects (2026-11-27, msg 41680); changed 2026-11-29 (Nicolás
+ * Rivera): a member WITHOUT the conversation's agent assigned USES that agent,
+ * but only in the project's conversations with it.
  */
 const create = vi.hoisted(() => vi.fn());
 const updateConv = vi.hoisted(() => vi.fn());
@@ -51,24 +50,29 @@ beforeEach(() => {
   personas.mockResolvedValue([{ idUser: 'u-juan', email: 'juan.mora@gsslatam.com', handle: 'juan.mora' }]);
 });
 
-describe('publicarMensajeDePersona — member without the agent (soloPersonas)', () => {
+describe('publicarMensajeDePersona — member without the agent (soloEnHilo, 2026-11-29)', () => {
   it('with the agent assigned: the principal is woken as always', async () => {
     const r = await publicarMensajeDePersona(guard({ ok: true }), datos('Hola'));
     expect(r.notifiedAgents).toEqual([PRINCIPAL.idAgent]);
     expect(create.mock.calls[0][0].data).not.toHaveProperty('delivered_at');
   });
 
-  it('without the agent: no agent turn, the message is born delivered', async () => {
-    const r = await publicarMensajeDePersona(guard({ ok: true, soloPersonas: true, nota: 'x' }), datos('Hola equipo'));
-    expect(r.notifiedAgents).toEqual([]);
-    expect(create.mock.calls[0][0].data.delivered_at).toEqual(new Date('2026-11-27T20:00:00Z'));
+  it('without the agent: uses the agent of THIS conversation (the principal is woken)', async () => {
+    const r = await publicarMensajeDePersona(guard({ ok: true, soloEnHilo: true, nota: 'x' }), datos('Hola'));
+    expect(r.notifiedAgents).toEqual([PRINCIPAL.idAgent]);
+    expect(create.mock.calls[0][0].data).not.toHaveProperty('delivered_at');
+  });
+
+  it('without the agent: other agents only if mencionablesDelHilo allows them', async () => {
+    mencionables.mockResolvedValue({ principal: PRINCIPAL, mencionables: [] });
+    const r = await publicarMensajeDePersona(guard({ ok: true, soloEnHilo: true, nota: 'x' }), datos('@doki revise'));
+    expect(r.notifiedAgents).toEqual([PRINCIPAL.idAgent]);
     expect(create.mock.calls[0][0].data).not.toHaveProperty('deliveries');
   });
 
-  it('without the agent: mentioning the principal or another agent does not wake them either', async () => {
-    const r = await publicarMensajeDePersona(guard({ ok: true, soloPersonas: true, nota: 'x' }), datos('@play @doki revisen'));
+  it('without the agent: a mention of only people goes to the people, not to the agent', async () => {
+    const r = await publicarMensajeDePersona(guard({ ok: true, soloEnHilo: true, nota: 'x' }), datos('@juan.mora revise'));
     expect(r.notifiedAgents).toEqual([]);
-    expect(create.mock.calls[0][0].data).not.toHaveProperty('deliveries');
     expect(create.mock.calls[0][0].data.delivered_at).toBeInstanceOf(Date);
   });
 });

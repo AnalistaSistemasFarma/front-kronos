@@ -122,9 +122,9 @@ export interface ConversacionDto {
   /** Null = se puede escribir. Si no, el motivo (rol, agente retirado…). */
   soloLectura: string | null;
   /**
-   * Multiempresa (2026-11-27): la persona escribe aquí como miembro, pero no
-   * tiene asignado el asistente de la conversación — su mensaje no lo despierta.
-   * Null = sí lo tiene (o es de solo lectura). Si viene, es el aviso a mostrar.
+   * La persona no tiene asignado el asistente de la conversación (2026-11-29):
+   * lo usa solo aquí. Null = sí lo tiene (o es de solo lectura). Si viene, es el
+   * aviso a mostrar.
    */
   sinAsistente: string | null;
   /**
