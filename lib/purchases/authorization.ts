@@ -395,14 +395,14 @@ export async function onAuthorizationDecision(
                 status: 'ok',
                 sapDocEntry: res.firmDocEntry,
                 sapDocNum: res.firmDocNum ?? null,
-                responseSummary: [
-                  res.resumed ? 'Reanudada sin duplicar' : 'Creada',
-                  res.attachmentDropped
-                    ? `sin anexo: el anexo N° ${res.attachmentDropped} no existía en el repositorio de SAP`
-                    : '',
-                ]
-                  .filter(Boolean)
-                  .join(' '),
+                responseSummary: res.droppedAttachment
+                  ? {
+                      result: res.resumed ? 'Reanudada sin duplicar' : 'Creada',
+                      droppedAttachment: res.droppedAttachment,
+                    }
+                  : res.resumed
+                    ? 'Reanudada sin duplicar'
+                    : 'Creada',
               }
             : { status: 'error', error: res.error, responseSummary: { estado: res.state } }
       );

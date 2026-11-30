@@ -1,4 +1,4 @@
-import { SapError, sapGet, sapPatch, sapPost, type SapSession } from '../sap/serviceLayer';
+import { SapError, sapGet, sapGetBinary, sapPatch, sapPost, type SapSession } from '../sap/serviceLayer';
 import { todayBogota } from './drafts';
 import { normalizeState } from './states';
 
@@ -14,12 +14,6 @@ import { normalizeState } from './states';
  * huerfana y un reintento creaba otra. Aqui la firme nace con la marca
  * U_SEND_SolCom = 'D<DocEntry del borrador>' y cada ejecucion reanuda desde donde
  * quedo, asi que reintentar nunca duplica.
- *
- * Missing attachment: sometimes the draft points to an AttachmentEntry whose record
- * or file is no longer in the SAP repository, and SAP rejects the firm document.
- * The attachment is checked first; if it is missing (or SAP rejects the firm
- * because of it), the draft's AttachmentEntry is set to null and the firm is
- * created without it, only once. A valid attachment is never touched.
  */
 
 /** Marca temporal que enlaza la firme con su borrador hasta el paso 3. */
@@ -50,8 +44,49 @@ export function buildFirmPayload(draft: Draft, today: string = todayBogota()) {
   };
 }
 
+/** SAP Comments column limit (OPRQ/OPOR.Comments). */
+const COMMENTS_MAX_LENGTH = 254;
+
+/**
+ * SAP errors that mean the draft's AttachmentEntry points to an attachment that
+ * no longer exists ("Invalid attachment entry [ODRF.AtcEntry]"). The upload error
+ * "a file with this name already exists" is a different problem and never matches.
+ */
+export function isAttachmentEntryError(message: string | null | undefined): boolean {
+  const m = String(message ?? '');
+  if (!m || /already exists|ya existe/i.test(m)) return false;
+  return (
+    /AtcEntry|AttachmentEntry|attachment entry|entrada de anexo|Attachments2/i.test(m) ||
+    /(file|fichero|archivo|anexo|attachment).{0,60}(not found|cannot be found|does not exist|no existe|no se encontr|no se puede encontrar)|(no se encontr|no se puede encontrar|cannot find|could not find).{0,60}(file|fichero|archivo|anexo|attachment)/i.test(m)
+  );
+}
+
+/** Visible note (Spanish, end users read SAP comments) kept within 254 characters. */
+export function appendDroppedAttachmentNote(comments: unknown, attachmentEntry: number): string {
+  const note = `[SynerLink] Anexo SAP #${attachmentEntry} no disponible; se autorizo sin anexo.`;
+  const base = typeof comments === 'string' ? comments.trim() : '';
+  if (!base) return note;
+  const room = COMMENTS_MAX_LENGTH - note.length - 1;
+  if (room <= 0) return note.slice(0, COMMENTS_MAX_LENGTH);
+  return `${base.length > room ? `${base.slice(0, room - 1)}…` : base} ${note}`;
+}
+
+export type AttachmentCheck = 'none' | 'valid' | 'broken' | 'unknown';
+
+export interface DroppedAttachment {
+  attachmentEntry: number;
+  reason: 'attachment_not_found' | 'attachment_files_missing' | 'sap_rejected_attachment_entry';
+  draftCleared: boolean;
+}
+
 export type PublishResult =
-  | { ok: true; firmDocEntry: number; firmDocNum?: number; resumed: boolean; attachmentDropped?: number }
+  | {
+      ok: true;
+      firmDocEntry: number;
+      firmDocNum?: number;
+      resumed: boolean;
+      droppedAttachment?: DroppedAttachment;
+    }
   | { ok: false; conflict: true; state: string | null; error: string };
 
 /** Operaciones de SAP que usa la publicacion. Inyectables para tests. */
@@ -61,16 +96,54 @@ export interface PublishSap {
   createFirm: (payload: ReturnType<typeof buildFirmPayload>) => Promise<{ DocEntry: number; DocNum?: number }>;
   markDraftApproved: (docEntry: number, firmDocEntry: number, etag?: string) => Promise<void>;
   setFirmSolCom: (firmDocEntry: number) => Promise<void>;
-  /** True if the attachment exists in SAP and has at least one file. */
-  attachmentExists: (attachmentEntry: number) => Promise<boolean>;
-  /** Sets the draft's AttachmentEntry to null. */
-  clearDraftAttachment: (docEntry: number, etag?: string) => Promise<void>;
+  /** Checks that Attachments2(entry) exists and at least one of its files is reachable. */
+  checkAttachment: (attachmentEntry: number) => Promise<{ status: AttachmentCheck; reason?: string }>;
+  /** PATCH Drafts(id) { AttachmentEntry: null }. */
+  clearDraftAttachment: (docEntry: number) => Promise<void>;
 }
 
-/** Did SAP reject the firm document because of the attachment? */
-export function isAttachmentError(error: unknown): boolean {
-  const message = error instanceof SapError ? `${error.friendly} ${error.message}` : String((error as Error)?.message ?? '');
-  return /attach/i.test(message);
+/** Duck-typed SapError status check (robust across module instances). */
+const isSapStatus = (err: unknown, pred: (status: number) => boolean) =>
+  err instanceof Error && typeof (err as Partial<SapError>).status === 'number' && pred((err as SapError).status);
+
+/** Service Layer check of an attachment entry. Inconclusive results never count as broken. */
+export async function checkAttachmentEntry(
+  sap: SapSession,
+  attachmentEntry: number
+): Promise<{ status: AttachmentCheck; reason?: string }> {
+  if (!attachmentEntry || !Number.isFinite(Number(attachmentEntry)) || Number(attachmentEntry) <= 0) {
+    return { status: 'none' };
+  }
+  let lines: Array<{ FileName?: string; FileExtension?: string }> = [];
+  try {
+    const att = await sapGet<{ Attachments2_Lines?: Array<{ FileName?: string; FileExtension?: string }> }>(
+      sap,
+      `Attachments2(${attachmentEntry})`
+    );
+    lines = att.Attachments2_Lines ?? [];
+  } catch (err) {
+    if (isSapStatus(err, (s) => s === 404)) return { status: 'broken', reason: 'attachment_not_found' };
+    return { status: 'unknown', reason: 'attachment_lookup_failed' };
+  }
+  if (lines.length === 0) return { status: 'broken', reason: 'attachment_files_missing' };
+  for (const line of lines) {
+    const name = line.FileExtension ? `${line.FileName}.${line.FileExtension}` : String(line.FileName ?? '');
+    try {
+      await sapGetBinary(
+        sap,
+        `Attachments2(${attachmentEntry})/$value?filename='${encodeURIComponent(name.replace(/'/g, "''"))}'`
+      );
+      return { status: 'valid' };
+    } catch (err) {
+      // Only a Service Layer error body proves the file is missing; auth and
+      // gateway failures are inconclusive and keep the attachment.
+      const missing =
+        isSapStatus(err, (s) => s >= 400 && ![401, 403, 502, 503, 504].includes(s)) &&
+        /"error"\s*:/.test((err as SapError).detail ?? '');
+      if (!missing) return { status: 'unknown', reason: 'file_probe_failed' };
+    }
+  }
+  return { status: 'broken', reason: 'attachment_files_missing' };
 }
 
 export function publishSap(sap: SapSession): PublishSap {
@@ -90,17 +163,8 @@ export function publishSap(sap: SapSession): PublishSap {
       }),
     setFirmSolCom: (firmDocEntry) =>
       sapPatch(sap, `PurchaseRequests(${firmDocEntry})`, { U_SEND_SolCom: String(firmDocEntry) }),
-    attachmentExists: async (attachmentEntry) => {
-      try {
-        const att = await sapGet<{ Attachments2_Lines?: unknown[] }>(sap, `Attachments2(${attachmentEntry})`);
-        return (att.Attachments2_Lines ?? []).length > 0;
-      } catch (error) {
-        if (error instanceof SapError && error.status === 404) return false;
-        throw error;
-      }
-    },
-    clearDraftAttachment: (docEntry, etag) =>
-      sapPatch(sap, `Drafts(${docEntry})`, { AttachmentEntry: null }, false, { ifMatch: etag }),
+    checkAttachment: (attachmentEntry) => checkAttachmentEntry(sap, attachmentEntry),
+    clearDraftAttachment: (docEntry) => sapPatch(sap, `Drafts(${docEntry})`, { AttachmentEntry: null }),
   };
 }
 
@@ -129,34 +193,61 @@ export async function publishApprovedDraft(sap: PublishSap, draftDocEntry: numbe
     };
   }
 
-  // Paso 1, idempotente por la marca.
+  // Step 1, idempotent through the marker.
   const existing = await sap.findFirmByMarker(firmMarker(draftDocEntry));
-  let current = draft;
-  let attachmentDropped: number | undefined;
-  const attachmentEntry = Number(draft.AttachmentEntry) || 0;
-  // Drop the missing attachment from the draft and re-read its ETag for step 2.
-  const dropAttachment = async () => {
-    await sap.clearDraftAttachment(draftDocEntry, current['odata.etag']);
-    attachmentDropped = attachmentEntry;
-    current = await sap.getDraft(draftDocEntry);
-  };
-
+  let etag = draft['odata.etag'];
+  let droppedAttachment: DroppedAttachment | undefined;
   let firm = existing;
+
   if (!firm) {
-    if (attachmentEntry && !(await sap.attachmentExists(attachmentEntry))) await dropAttachment();
+    let payload = buildFirmPayload(draft);
+
+    // Orphan attachment guard: a broken AttachmentEntry makes SAP reject the firm
+    // document. Drop it (draft PATCH + visible note) and keep valid attachments.
+    const dropAttachment = async (reason: DroppedAttachment['reason']) => {
+      const attachmentEntry = Number(payload.AttachmentEntry);
+      let draftCleared = false;
+      try {
+        await sap.clearDraftAttachment(draftDocEntry);
+        draftCleared = true;
+        etag = (await sap.getDraft(draftDocEntry))['odata.etag'];
+      } catch {
+        draftCleared = false;
+      }
+      payload = {
+        ...payload,
+        AttachmentEntry: null,
+        Comments: appendDroppedAttachmentNote(payload.Comments, attachmentEntry),
+      };
+      droppedAttachment = { attachmentEntry, reason, draftCleared };
+      console.warn('[purchases] orphan AttachmentEntry dropped on publish', {
+        draftDocEntry,
+        ...droppedAttachment,
+        at: new Date().toISOString(),
+      });
+    };
+
+    if (payload.AttachmentEntry) {
+      const check = await sap.checkAttachment(Number(payload.AttachmentEntry));
+      if (check.status === 'broken') {
+        await dropAttachment(check.reason === 'attachment_not_found' ? 'attachment_not_found' : 'attachment_files_missing');
+      }
+    }
+
     try {
-      firm = await sap.createFirm(buildFirmPayload(current));
-    } catch (error) {
-      if (!attachmentEntry || attachmentDropped || !isAttachmentError(error)) throw error;
-      await dropAttachment();
-      firm = await sap.createFirm(buildFirmPayload(current));
+      firm = await sap.createFirm(payload);
+    } catch (err) {
+      const message = err instanceof SapError ? err.friendly : err instanceof Error ? err.message : String(err);
+      if (!payload.AttachmentEntry || !isAttachmentEntryError(message)) throw err;
+      await dropAttachment('sap_rejected_attachment_entry');
+      firm = await sap.createFirm(payload);
     }
   }
 
-  // Paso 2 (con If-Match: si cambio en SAPSEND entretanto, falla y se reintenta luego).
-  await sap.markDraftApproved(draftDocEntry, firm.DocEntry, current['odata.etag']);
+  // Step 2 (with If-Match: if SAPSEND changed it meanwhile, it fails and is retried later).
+  await sap.markDraftApproved(draftDocEntry, firm.DocEntry, etag);
 
-  // Paso 3, best-effort como en SAPSEND: la solicitud ya quedo aprobada.
+  // Step 3, best-effort like SAPSEND: the request is already approved.
   await sap.setFirmSolCom(firm.DocEntry).catch(() => undefined);
 
   return {
@@ -164,6 +255,6 @@ export async function publishApprovedDraft(sap: PublishSap, draftDocEntry: numbe
     firmDocEntry: firm.DocEntry,
     firmDocNum: firm.DocNum,
     resumed: Boolean(existing),
-    ...(attachmentDropped ? { attachmentDropped } : {}),
+    ...(droppedAttachment ? { droppedAttachment } : {}),
   };
 }
