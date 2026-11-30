@@ -1,9 +1,9 @@
 import { sql, withMssqlPool } from '../mssqlPool';
 
 /**
- * «Ver sin descargar» (2026-11-24, condición de Calidad OLP para no validar los módulos): los adjuntos de una solicitud
- * de un flujo con ACCESO RESTRINGIDO solo los ven sus participantes y solo en el visor seguro (sin descarga ni
- * impresión). Las demás solicitudes siguen igual.
+ * View without download (2026-11-24, Calidad OLP condition to avoid validating the modules): the attachments of a request
+ * of a flow with RESTRICTED ACCESS are only seen by its participants and only in the secure viewer (no download or
+ * print). Other requests are unchanged.
  */
 export async function requestViewOnly(requestId: number): Promise<boolean> {
   if (!Number.isInteger(requestId) || requestId <= 0) return false;

@@ -1,0 +1,503 @@
+'use client';
+
+import React, { useState } from 'react';
+import { ActionIcon, Alert, Badge, Button, Card, Group, Loader, Modal, NumberInput, SegmentedControl, SimpleGrid, Stack, Table, Tabs, Text, Textarea, TextInput, Tooltip } from '@mantine/core';
+import { IconAlertTriangle, IconBan, IconCheck, IconFileTypePdf, IconHistory, IconPlus, IconTool, IconTrash, IconFiles, IconHeartbeat } from '@tabler/icons-react';
+import { sgcSend, useSgcFetch } from '../useSgcFetch';
+import {
+  CHECK_RESULTS,
+  CHECK_RESULT_LABELS,
+  MAINTENANCE_KINDS,
+  MAINTENANCE_KIND_LABELS,
+  SUGGESTED_CHECKLIST,
+  historyActionLabel,
+  type CheckResult,
+  type ChecklistItem,
+  type MaintenanceKind,
+} from '../../../lib/biomedica/lifeRecordTypes';
+import type { LifeRecordDto } from '../../../lib/biomedica/lifeRecord';
+import { ESTADOS_EQUIPO, ETIQUETA_ESTADO } from '../../../lib/biomedica/inventario';
+import type { EstadoEquipo } from '../../../lib/biomedica/inventario';
+
+/**
+ * Equipment LIFE RECORD (Biomedical engineering, phase 3, 2026-11-23; meeting of Nicolás Rivera with Juan Mora):
+ * life record data (intake, useful life, preventive interval), «Nuevo mantenimiento» with its checklist, the filled forms
+ * of the equipment, traceability (history) and «Generar reporte» as a PDF.
+ */
+
+const STATUS_LABELS = ETIQUETA_ESTADO;
+/** Badge color per equipment status (the keys are the stored status values). */
+const STATUS_COLORS = Object.fromEntries(ESTADOS_EQUIPO.map((status, i) => [status, ['blue', 'teal', 'orange', 'red'][i]])) as Record<EstadoEquipo, string>;
+const formatDate = (s: string | null) => (s ? s.split('-').reverse().join('/') : '—');
+const formatDateTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-CO', { timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'short' }) : '—');
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+const noAutofill = { autoComplete: 'off', 'data-1p-ignore': 'true', 'data-lpignore': 'true' } as const;
+
+export default function BiomedLifeRecord({ idCompany, equipmentId, onClose, onChanged }: { idCompany: number; equipmentId: number; onClose: () => void; onChanged?: () => void }) {
+  const record = useSgcFetch<LifeRecordDto>(`/api/biomedica/inventario/${equipmentId}/life-record?company=${idCompany}`);
+  const [tab, setTab] = useState<string | null>('summary');
+  const [creating, setCreating] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const changed = () => {
+    record.reload();
+    onChanged?.();
+  };
+
+  const openReport = async () => {
+    setPdfBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/biomedica/inventario/${equipmentId}/life-record/pdf?company=${idCompany}`, { credentials: 'include', cache: 'no-store' });
+      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `No se pudo generar el reporte (HTTP ${res.status}).`);
+      const url = URL.createObjectURL(new Blob([await res.arrayBuffer()], { type: 'application/pdf' }));
+      window.open(url, '_blank', 'noopener');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
+  const d = record.data;
+  return (
+    <Modal
+      opened
+      onClose={onClose}
+      size='90rem'
+      title={
+        <Group gap='xs'>
+          <IconHeartbeat size={20} />
+          <Text fw={700}>Hoja de vida · {d ? `${d.equipment.equipo} · ${d.equipment.serie}` : '…'}</Text>
+          {d && (
+            <Badge color={STATUS_COLORS[d.equipment.estado]} variant='light'>
+              {STATUS_LABELS[d.equipment.estado]}
+            </Badge>
+          )}
+        </Group>
+      }
+      data-testid='biomed-hoja-vida'
+    >
+      {record.error ? (
+        <Alert color='orange'>{record.error}</Alert>
+      ) : !d ? (
+        <Group justify='center' my='md'>
+          <Loader />
+        </Group>
+      ) : (
+        <Stack gap='sm'>
+          {error && (
+            <Alert color='red' icon={<IconAlertTriangle size={16} />} withCloseButton onClose={() => setError(null)}>
+              {error}
+            </Alert>
+          )}
+          <Group justify='space-between'>
+            <Text size='sm' c='dimmed'>
+              {[d.equipment.marca, d.equipment.modelo, d.equipment.codigoInterno, [d.equipment.cliente, d.equipment.sede, d.equipment.ciudad].filter(Boolean).join(' · ')].filter(Boolean).join(' · ')}
+            </Text>
+            <Group gap='xs'>
+              <Button size='xs' leftSection={<IconPlus size={14} />} onClick={() => setCreating(true)} data-testid='biomed-mant-nuevo'>
+                Nuevo mantenimiento
+              </Button>
+              <Button size='xs' variant='light' leftSection={<IconFileTypePdf size={14} />} loading={pdfBusy} onClick={() => void openReport()} data-testid='biomed-hv-reporte'>
+                Generar reporte
+              </Button>
+            </Group>
+          </Group>
+          <Tabs value={tab} onChange={setTab}>
+            <Tabs.List>
+              <Tabs.Tab value='summary' leftSection={<IconHeartbeat size={14} />}>
+                Hoja de vida
+              </Tabs.Tab>
+              <Tabs.Tab value='maintenance' leftSection={<IconTool size={14} />}>
+                Mantenimientos ({d.maintenance.filter((m) => m.status === 'active').length})
+              </Tabs.Tab>
+              <Tabs.Tab value='forms' leftSection={<IconFiles size={14} />}>
+                Formatos diligenciados ({d.formRecords.length})
+              </Tabs.Tab>
+              <Tabs.Tab value='history' leftSection={<IconHistory size={14} />}>
+                Trazabilidad
+              </Tabs.Tab>
+            </Tabs.List>
+            <Tabs.Panel value='summary' pt='sm'>
+              <SummaryPanel idCompany={idCompany} equipmentId={equipmentId} d={d} onDone={changed} />
+            </Tabs.Panel>
+            <Tabs.Panel value='maintenance' pt='sm'>
+              <MaintenancePanel idCompany={idCompany} equipmentId={equipmentId} d={d} onDone={changed} />
+            </Tabs.Panel>
+            <Tabs.Panel value='forms' pt='sm'>
+              <FormRecordsPanel d={d} />
+            </Tabs.Panel>
+            <Tabs.Panel value='history' pt='sm'>
+              <HistoryPanel d={d} />
+            </Tabs.Panel>
+          </Tabs>
+        </Stack>
+      )}
+      {creating && d && (
+        <NewMaintenanceModal
+          idCompany={idCompany}
+          equipmentId={equipmentId}
+          d={d}
+          onClose={() => setCreating(false)}
+          onDone={() => {
+            setCreating(false);
+            setTab('maintenance');
+            changed();
+          }}
+        />
+      )}
+    </Modal>
+  );
+}
+
+function StatCard({ label, value, color }: { label: string; value: React.ReactNode; color?: string }) {
+  return (
+    <Card withBorder padding='xs' radius='md'>
+      <Text size='xs' c='dimmed'>
+        {label}
+      </Text>
+      <Text fw={600} c={color}>
+        {value}
+      </Text>
+    </Card>
+  );
+}
+
+function SummaryPanel({ idCompany, equipmentId, d, onDone }: { idCompany: number; equipmentId: number; d: LifeRecordDto; onDone: () => void }) {
+  const s = d.summary;
+  const [intakeDate, setIntakeDate] = useState(s.intakeDate ?? '');
+  const [usefulLife, setUsefulLife] = useState<number | string>(s.usefulLifeYears ?? '');
+  const [interval, setInterval] = useState<number | string>(s.maintenanceIntervalMonths ?? '');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const changesWrittenValue =
+    (s.intakeDate && intakeDate !== s.intakeDate) ||
+    (s.usefulLifeYears !== null && String(usefulLife) !== String(s.usefulLifeYears)) ||
+    (s.maintenanceIntervalMonths !== null && String(interval) !== String(s.maintenanceIntervalMonths));
+  const save = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await sgcSend<{ changed: boolean }>(`/api/biomedica/inventario/${equipmentId}/life-record`, 'PATCH', {
+        company: idCompany,
+        intakeDate: intakeDate || null,
+        usefulLifeYears: usefulLife === '' ? null : usefulLife,
+        maintenanceIntervalMonths: interval === '' ? null : interval,
+        reason,
+      });
+      setMsg({ ok: true, text: r.changed ? 'Hoja de vida actualizada.' : 'No había cambios.' });
+      setReason('');
+      if (r.changed) onDone();
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Stack gap='sm'>
+      {msg && (
+        <Alert color={msg.ok ? 'green' : 'red'} icon={msg.ok ? <IconCheck size={16} /> : <IconAlertTriangle size={16} />} withCloseButton onClose={() => setMsg(null)}>
+          {msg.text}
+        </Alert>
+      )}
+      <SimpleGrid cols={{ base: 2, md: 4 }} spacing='xs'>
+        <StatCard label='Último preventivo' value={formatDate(s.lastPreventive)} />
+        <StatCard label='Próximo preventivo' value={s.nextMaintenance ? `${formatDate(s.nextMaintenance)}${s.overdue ? ' · vencido' : ''}` : 'Sin periodicidad'} color={s.overdue ? 'red' : undefined} />
+        <StatCard label='Fin de vida útil' value={formatDate(s.usefulLifeEnd)} />
+        <StatCard label='Registro sanitario · riesgo' value={[d.equipment.registroSanitario, d.equipment.clasificacionRiesgo].filter(Boolean).join(' · ') || '—'} />
+      </SimpleGrid>
+      <Card withBorder padding='sm' radius='md'>
+        <Text fw={600} size='sm' mb='xs'>
+          Datos de la hoja de vida
+        </Text>
+        <SimpleGrid cols={{ base: 1, md: 3 }} spacing='xs'>
+          <TextInput type='date' label='Fecha de ingreso' max={today()} value={intakeDate} onChange={(e) => setIntakeDate(e.currentTarget.value)} {...noAutofill} data-testid='biomed-hv-ingreso' />
+          <NumberInput label='Vida útil (años)' min={1} max={50} allowDecimal={false} value={usefulLife} onChange={setUsefulLife} data-testid='biomed-hv-vida' />
+          <NumberInput label='Mantenimiento preventivo cada (meses)' min={1} max={120} allowDecimal={false} value={interval} onChange={setInterval} data-testid='biomed-hv-periodo' />
+        </SimpleGrid>
+        {changesWrittenValue && <Textarea mt='xs' label='Por qué cambia (queda en el historial)' required minRows={2} value={reason} onChange={(e) => setReason(e.currentTarget.value)} />}
+        <Group justify='flex-end' mt='xs'>
+          <Button size='xs' loading={busy} disabled={Boolean(changesWrittenValue) && reason.trim().length < 5} onClick={() => void save()} data-testid='biomed-hv-guardar'>
+            Guardar
+          </Button>
+        </Group>
+      </Card>
+    </Stack>
+  );
+}
+
+function MaintenancePanel({ idCompany, equipmentId, d, onDone }: { idCompany: number; equipmentId: number; d: LifeRecordDto; onDone: () => void }) {
+  const [voidingId, setVoidingId] = useState<number | null>(null);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const confirmVoid = async () => {
+    if (voidingId === null) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await sgcSend(`/api/biomedica/inventario/${equipmentId}/maintenance/${voidingId}`, 'POST', { company: idCompany, reason });
+      setVoidingId(null);
+      setReason('');
+      onDone();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (d.maintenance.length === 0) return <Text c='dimmed'>Sin mantenimientos registrados. Use «Nuevo mantenimiento».</Text>;
+  return (
+    <>
+      <Table.ScrollContainer minWidth={900}>
+        <Table striped verticalSpacing='xs' fz='sm' data-testid='biomed-mant-tabla'>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Fecha</Table.Th>
+              <Table.Th>Tipo</Table.Th>
+              <Table.Th>Reporte</Table.Th>
+              <Table.Th>Lista de chequeo</Table.Th>
+              <Table.Th>Observaciones</Table.Th>
+              <Table.Th>Responsables</Table.Th>
+              <Table.Th>Próximo</Table.Th>
+              <Table.Th />
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {d.maintenance.map((m) => (
+              <Table.Tr key={m.id} style={m.status === 'voided' ? { opacity: 0.55 } : undefined}>
+                <Table.Td>{formatDate(m.performedOn)}</Table.Td>
+                <Table.Td>
+                  <Badge variant='light' color={m.kind === 'corrective' ? 'orange' : m.kind === 'metrological' ? 'grape' : 'blue'}>
+                    {MAINTENANCE_KIND_LABELS[m.kind]}
+                  </Badge>
+                  {m.status === 'voided' && (
+                    <Badge ml={4} color='gray' variant='outline'>
+                      Anulado
+                    </Badge>
+                  )}
+                </Table.Td>
+                <Table.Td>{m.reportNumber ?? '—'}</Table.Td>
+                <Table.Td>
+                  {m.checklist.length === 0
+                    ? '—'
+                    : m.checklist.map((c) => (
+                        <Text key={c.item} size='xs' c={c.result === 'not_ok' ? 'red' : undefined}>
+                          {c.item}: <b>{CHECK_RESULT_LABELS[c.result]}</b>
+                          {c.note ? ` (${c.note})` : ''}
+                        </Text>
+                      ))}
+                </Table.Td>
+                <Table.Td>
+                  {m.notes ?? '—'}
+                  {m.status === 'voided' && (
+                    <Text size='xs' c='dimmed'>
+                      Anulado por {m.voidedBy} el {formatDateTime(m.voidedAt)}: {m.voidReason}
+                    </Text>
+                  )}
+                </Table.Td>
+                <Table.Td>{m.responsible}</Table.Td>
+                <Table.Td>{formatDate(m.nextDue)}</Table.Td>
+                <Table.Td>
+                  {m.status === 'active' && (
+                    <Tooltip label='Anular (con motivo)'>
+                      <ActionIcon variant='subtle' color='red' aria-label='Anular' onClick={() => setVoidingId(m.id)}>
+                        <IconBan size={16} />
+                      </ActionIcon>
+                    </Tooltip>
+                  )}
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
+      <Modal opened={voidingId !== null} onClose={() => setVoidingId(null)} title={<Text fw={700}>Anular mantenimiento</Text>}>
+        <Stack gap='sm'>
+          <Text size='sm'>El mantenimiento no se borra: queda anulado en la hoja de vida con su motivo.</Text>
+          <Textarea label='Motivo' required minRows={2} value={reason} onChange={(e) => setReason(e.currentTarget.value)} data-testid='biomed-mant-motivo' />
+          {error && <Alert color='red'>{error}</Alert>}
+          <Group justify='flex-end'>
+            <Button variant='default' onClick={() => setVoidingId(null)}>
+              Cancelar
+            </Button>
+            <Button color='red' loading={busy} disabled={reason.trim().length < 5} onClick={() => void confirmVoid()}>
+              Anular
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+    </>
+  );
+}
+
+function NewMaintenanceModal({ idCompany, equipmentId, d, onClose, onDone }: { idCompany: number; equipmentId: number; d: LifeRecordDto; onClose: () => void; onDone: () => void }) {
+  const [performedOn, setPerformedOn] = useState(today());
+  const [kind, setKind] = useState<MaintenanceKind>('preventive');
+  const [reportNumber, setReportNumber] = useState('');
+  const [responsible, setResponsible] = useState('');
+  const [notes, setNotes] = useState('');
+  const [items, setItems] = useState<ChecklistItem[]>(SUGGESTED_CHECKLIST.map((item) => ({ item, result: 'ok' as CheckResult, note: null })));
+  const [extraItem, setExtraItem] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const updateItem = (i: number, p: Partial<ChecklistItem>) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await sgcSend(`/api/biomedica/inventario/${equipmentId}/maintenance`, 'POST', { company: idCompany, performedOn, kind, reportNumber, responsible, notes, checklist: items });
+      onDone();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal opened onClose={onClose} size='xl' title={<Text fw={700}>Nuevo mantenimiento · {d.equipment.serie}</Text>} closeOnClickOutside={false} data-testid='biomed-mant-modal'>
+      <Stack gap='sm'>
+        <SimpleGrid cols={{ base: 1, md: 3 }} spacing='xs'>
+          <TextInput type='date' label='Fecha' required max={today()} value={performedOn} onChange={(e) => setPerformedOn(e.currentTarget.value)} {...noAutofill} data-testid='biomed-mant-fecha' />
+          <TextInput label='Número de reporte' value={reportNumber} onChange={(e) => setReportNumber(e.currentTarget.value)} maxLength={50} {...noAutofill} />
+          <TextInput label='Responsables' required value={responsible} onChange={(e) => setResponsible(e.currentTarget.value)} maxLength={500} {...noAutofill} data-testid='biomed-mant-responsables' />
+        </SimpleGrid>
+        <div>
+          <Text size='sm' fw={500} mb={4}>
+            Tipo de mantenimiento
+          </Text>
+          <SegmentedControl value={kind} onChange={(v) => setKind(v as MaintenanceKind)} data={MAINTENANCE_KINDS.map((t) => ({ value: t, label: MAINTENANCE_KIND_LABELS[t] }))} data-testid='biomed-mant-tipo' />
+          {kind === 'preventive' && (
+            <Text size='xs' c='dimmed' mt={4}>
+              {d.summary.maintenanceIntervalMonths
+                ? `El próximo preventivo queda ${d.summary.maintenanceIntervalMonths} mes(es) después.`
+                : 'Sin periodicidad en la hoja de vida: no se calcula el próximo preventivo.'}
+            </Text>
+          )}
+        </div>
+        <Card withBorder padding='xs' radius='md'>
+          <Text size='sm' fw={600} mb={4}>
+            Lista de chequeo
+          </Text>
+          <Stack gap={6}>
+            {items.map((x, i) => (
+              <Group key={x.item} gap='xs' wrap='nowrap'>
+                <Text size='sm' w={180}>
+                  {x.item}
+                </Text>
+                <SegmentedControl size='xs' value={x.result} onChange={(v) => updateItem(i, { result: v as CheckResult })} data={CHECK_RESULTS.map((r) => ({ value: r, label: CHECK_RESULT_LABELS[r] }))} />
+                <TextInput size='xs' placeholder='Nota (opcional)' style={{ flex: 1 }} value={x.note ?? ''} onChange={(e) => updateItem(i, { note: e.currentTarget.value || null })} maxLength={300} {...noAutofill} />
+                <ActionIcon variant='subtle' color='gray' aria-label='Quitar' onClick={() => setItems((xs) => xs.filter((_, j) => j !== i))}>
+                  <IconTrash size={14} />
+                </ActionIcon>
+              </Group>
+            ))}
+            <Group gap='xs'>
+              <TextInput size='xs' placeholder='Otro ítem' value={extraItem} onChange={(e) => setExtraItem(e.currentTarget.value)} maxLength={120} {...noAutofill} />
+              <Button
+                size='xs'
+                variant='light'
+                disabled={!extraItem.trim() || items.some((x) => x.item.toLowerCase() === extraItem.trim().toLowerCase())}
+                onClick={() => {
+                  setItems((xs) => [...xs, { item: extraItem.trim(), result: 'ok', note: null }]);
+                  setExtraItem('');
+                }}
+              >
+                Agregar
+              </Button>
+            </Group>
+          </Stack>
+        </Card>
+        <Textarea label='Observaciones' minRows={2} maxLength={2000} value={notes} onChange={(e) => setNotes(e.currentTarget.value)} />
+        {error && (
+          <Alert color='red' icon={<IconAlertTriangle size={16} />}>
+            {error}
+          </Alert>
+        )}
+        <Group justify='flex-end'>
+          <Button variant='default' onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button loading={busy} disabled={!performedOn || responsible.trim().length < 2} onClick={() => void save()} data-testid='biomed-mant-guardar'>
+            Registrar mantenimiento
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
+
+function FormRecordsPanel({ d }: { d: LifeRecordDto }) {
+  if (d.formRecords.length === 0)
+    return (
+      <Text c='dimmed' size='sm'>
+        Sin formatos diligenciados ligados al equipo. Los formatos de Ingeniería biomédica quedan aquí cuando se diligencian con la serie de este equipo.
+      </Text>
+    );
+  return (
+    <Table striped verticalSpacing='xs' fz='sm'>
+      <Table.Thead>
+        <Table.Tr>
+          <Table.Th>Formato</Table.Th>
+          <Table.Th>Actividad</Table.Th>
+          <Table.Th>Estado</Table.Th>
+          <Table.Th>Fecha</Table.Th>
+          <Table.Th>Diligenció</Table.Th>
+        </Table.Tr>
+      </Table.Thead>
+      <Table.Tbody>
+        {d.formRecords.map((r) => (
+          <Table.Tr key={r.id}>
+            <Table.Td>{r.code}</Table.Td>
+            <Table.Td>{r.activity}</Table.Td>
+            <Table.Td>{r.status}</Table.Td>
+            <Table.Td>{formatDateTime(r.createdAt)}</Table.Td>
+            <Table.Td>{r.createdBy}</Table.Td>
+          </Table.Tr>
+        ))}
+      </Table.Tbody>
+    </Table>
+  );
+}
+
+function HistoryPanel({ d }: { d: LifeRecordDto }) {
+  const summarize = (o: Record<string, unknown> | null) =>
+    o
+      ? Object.entries(o)
+          .filter(([, x]) => x !== null && x !== undefined && x !== '')
+          .map(([k, x]) => `${k}: ${k === 'estado' ? (STATUS_LABELS[x as EstadoEquipo] ?? String(x)) : Array.isArray(x) ? x.join(', ') : String(x)}`)
+          .join(' · ')
+      : '';
+  return (
+    <Table.ScrollContainer minWidth={700}>
+      <Table striped verticalSpacing='xs' fz='sm' data-testid='biomed-inv-historial'>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>Fecha</Table.Th>
+            <Table.Th>Acción</Table.Th>
+            <Table.Th>Antes</Table.Th>
+            <Table.Th>Después</Table.Th>
+            <Table.Th>Justificación</Table.Th>
+            <Table.Th>Por</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {d.history.map((x) => (
+            <Table.Tr key={x.id}>
+              <Table.Td>{formatDateTime(x.at)}</Table.Td>
+              <Table.Td>{historyActionLabel(x.action)}</Table.Td>
+              <Table.Td>{summarize(x.before)}</Table.Td>
+              <Table.Td>{summarize(x.after)}</Table.Td>
+              <Table.Td>{x.reason ?? '—'}</Table.Td>
+              <Table.Td>{x.actor}</Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+    </Table.ScrollContainer>
+  );
+}

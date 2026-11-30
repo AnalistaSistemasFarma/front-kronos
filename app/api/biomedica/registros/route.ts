@@ -6,8 +6,8 @@ import { biomedContext } from '../_acceso';
 export const dynamic = 'force-dynamic';
 
 /**
- * POST /api/biomedica/registros { company, idFormato, equipo, serial?, idEquipo?, equipoDatos? } — nuevo formato diligenciado sobre
- * la versión vigente. En la inspección de equipos nuevos, equipoDatos trae el equipo que se crea al cerrarla (fase 3).
+ * POST /api/biomedica/registros { company, idFormato, equipo, serial?, equipmentId?, equipmentData? } — new filled form on the
+ * current version. For the new-equipment inspection, equipmentData brings the equipment created when it is closed (phase 3).
  */
 export async function POST(request: Request) {
   try {

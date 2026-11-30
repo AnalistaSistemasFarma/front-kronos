@@ -80,13 +80,13 @@ export async function PUT(req: Request) {
     if ('error' in result) return NextResponse.json({ error: result.error }, { status: 400 });
     const added = editors.filter((u) => !result.before.includes(u));
     const removed = result.before.filter((u) => !editors.includes(u));
-    const cambios = [
+    const changes = [
       d.flags.restricted !== restricted ? `acceso restringido: ${restricted ? 'sí' : 'no'}` : null,
       d.flags.sgcOnly !== sgcOnly ? `solo plantillas del SGC: ${sgcOnly ? 'sí' : 'no'}` : null,
       added.length ? `editores agregados: ${added.length}` : null,
       removed.length ? `editores retirados: ${removed.length}` : null,
     ].filter(Boolean);
-    if (cambios.length) await logFlowChange(id, email, 'acceso', cambios.join(' · '));
+    if (changes.length) await logFlowChange(id, email, 'acceso', changes.join(' · '));
     return NextResponse.json({ ok: true, restricted, sgcOnly, editors: editors.length });
   } catch (e) {
     console.error('Error flow-access PUT:', e);

@@ -162,7 +162,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: 'Documento no encontrado' }, { status: 404 });
     }
 
-    // «Ver sin descargar» (2026-11-24): flujo restringido → solo participantes, solo en línea, solo PDF o imagen.
+    // View without download (2026-11-24): restricted flow → participants only, inline only, PDF or image only.
     const viewOnly = entityType === 'Request' && (await requestViewOnly(requestId));
     if (viewOnly) {
       if (!(await canReadRequestDocuments(String(session.user.email ?? ''), requestId))) return NextResponse.json({ error: 'Solo los participantes de la solicitud ven sus adjuntos.' }, { status: 403 });

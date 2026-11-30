@@ -1491,7 +1491,7 @@ if (session?.user?.id) return session.user.id as unknown as number;
 
   const getBreadcrumbHref = (from: string) => {
     switch (from) {
-      // Administración de flujos: vuelve a su lista, que conserva filtros y búsqueda.
+      // Workflow administration: go back to its list, which keeps filters and search.
       case 'admin-workflow':
         return '/process/request-general/admin-workflow';
       case 'workflows':

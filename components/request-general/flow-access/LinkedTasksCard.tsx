@@ -12,7 +12,7 @@ interface Row {
   linkedMultiple: boolean;
 }
 
-/** «Tareas con flujo vinculado» (2026-11-26): permitir que una tarea cree varias solicitudes del flujo vinculado. */
+/** Tasks with a linked flow (2026-11-26): let a task create several requests of the linked flow. */
 export function LinkedTasksCard({ processId }: { processId: number }) {
   const [data, setData] = useState<{ canEdit: boolean; tasks: Row[] } | null>(null);
   const load = async () => {

@@ -70,7 +70,7 @@ export interface DocTemplateConfig {
   output: 'pdf' | 'pdf_docx';
   mode: 'auto' | 'revisar';
   file_name_pattern: string | null;
-  /** 2026-11-26: anexar al PDF las imágenes adjuntas de la solicitud. */
+  /** 2026-11-26: append the request's image attachments to the PDF. */
   append_images?: boolean | null;
   active: boolean;
   updated_by: string | null;
@@ -343,7 +343,7 @@ export async function emitDocument(params: EmitParams): Promise<EmittedDocument>
       pdf = await sgcOfficeConverter.bytes(`${oneDriveRoot()}/TEC/${DOC_TEMPLATES_FOLDER}`, `${rendered.fileBase}.docx`, docx);
     }
   }
-  // 2026-11-26: anexo con las imágenes adjuntas de la solicitud (p. ej. evidencias del informe de auditoría).
+  // 2026-11-26: appendix with the request's attached images (e.g. evidence for the audit report).
   if (cfg.append_images) pdf = await appendRequestImages(token, params.idRequest, pdf);
   const pdfUp = await uploadToRequest(token, params.idRequest, fileName, pdf, 'application/pdf');
   fileName = pdfUp.name;

@@ -4,11 +4,11 @@ import { useEffect, useState } from 'react';
 import { Select } from '@mantine/core';
 
 /**
- * Celda «Persona» de un campo tabla (2026-11-26; Calidad OLP: «el grupo auditor se elige de todas las personas de la
- * compañía»). Lista los usuarios activos de SynerLink; guarda «Nombre · correo» para que se lea igual en todas partes.
+ * «Persona» cell of a table field (2026-11-26; Calidad OLP: the audit team is chosen from everyone in the company).
+ * Lists the active SynerLink users; stores «Name · email» so it reads the same everywhere.
  */
 let cache: Promise<{ value: string; label: string }[]> | null = null;
-function usuarios() {
+function loadUserOptions() {
   cache ??= fetch('/api/requests-general/users-emails', { cache: 'no-store' })
     .then((r) => r.json())
     .then((d: { users?: { name: string | null; email: string | null }[] }) =>
@@ -29,7 +29,7 @@ function usuarios() {
 export default function UserCellSelect({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
   const [data, setData] = useState<{ value: string; label: string }[]>(value ? [{ value, label: value }] : []);
   useEffect(() => {
-    void usuarios().then((list) => setData(value && !list.some((x) => x.value === value) ? [{ value, label: value }, ...list] : list));
+    void loadUserOptions().then((list) => setData(value && !list.some((x) => x.value === value) ? [{ value, label: value }, ...list] : list));
   }, [value]);
   return (
     <Select

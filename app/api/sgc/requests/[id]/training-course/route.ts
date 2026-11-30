@@ -6,9 +6,9 @@ import { companyAccess, errorResponse, getSgcRequestContext, jsonNoStore, parseI
 export const dynamic = 'force-dynamic';
 
 /**
- * CURSO DE FORMACIÓN de la capacitación (2026-11-26).
- * GET  /api/sgc/requests/<id>/training-course → { linked, courses[] } (cursos activos de la empresa o de GSS).
- * POST /api/sgc/requests/<id>/training-course { courseId | null } → liga (o quita) el curso e inscribe a la divulgación.
+ * FORMACIÓN COURSE of the training (2026-11-26).
+ * GET  /api/sgc/requests/<id>/training-course → { linked, courses[] } (active courses of the company or of GSS).
+ * POST /api/sgc/requests/<id>/training-course { courseId | null } → links (or removes) the course and enrolls the dissemination.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
