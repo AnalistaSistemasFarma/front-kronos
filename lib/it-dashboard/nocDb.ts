@@ -5,6 +5,7 @@ import { isExcludedCompany } from './constants';
 import { isValidHost, type NocKind, type NocResult, type NocTargetInput } from './noc';
 import { diagnoseTarget, runCheck, type DiagnosticResult } from './nocChecks';
 import { openNocCase } from './nocCase';
+import { sendNocAlerts, type NocAlert } from './nocAlerts';
 
 /** Tables it_noc_target and it_noc_check (prisma/manual/2026-12-01-it-dashboard-noc.sql). */
 
@@ -156,28 +157,48 @@ async function saveCheck(targetId: number, r: NocResult): Promise<void> {
 
 /** Runs the checks of one company (or of all when companyId is null), a few at a time. */
 export async function runNocChecks(companyId: number | null): Promise<{ checked: number; red: number; yellow: number; cases: number }> {
-  type T = { id: number; kind: string; target: string; name: string };
-  const targets = companyId == null
-    ? await prisma.$queryRaw<T[]>`SELECT id, kind, target, name FROM it_noc_target WHERE active = 1`
-    : await prisma.$queryRaw<T[]>`SELECT id, kind, target, name FROM it_noc_target WHERE active = 1 AND id_company = ${companyId}`;
+  type T = { id: number; kind: string; target: string; name: string; company: string | null; prev: string | null };
+  const scope = companyId == null ? Prisma.sql`t.active = 1` : Prisma.sql`t.active = 1 AND t.id_company = ${companyId}`;
+  const targets = await prisma.$queryRaw<T[]>(Prisma.sql`
+    SELECT t.id, t.kind, t.target, t.name, c.company, l.status AS prev
+    FROM it_noc_target t
+    LEFT JOIN company c ON c.id_company = t.id_company
+    OUTER APPLY (SELECT TOP 1 x.status FROM it_noc_check x WHERE x.id_target = t.id ORDER BY x.checked_at DESC) l
+    WHERE ${scope}`);
   let red = 0;
   let yellow = 0;
   let cases = 0;
+  const alerts: NocAlert[] = [];
   for (let i = 0; i < targets.length; i += 8) {
     const batch = targets.slice(i, i + 8);
     const results = await Promise.all(batch.map((t) => runCheck(t.kind as NocKind, t.target)));
     for (let j = 0; j < batch.length; j++) {
       await saveCheck(Number(batch[j].id), results[j]);
+      const t = batch[j];
+      const base = { company: cleanLabel(t.company, 'Empresa'), name: t.name, kind: t.kind, target: t.target, detail: results[j].detail, at: new Date() };
       if (results[j].status === 'red') {
         red++;
         // Down → help-desk case (one per outage). A failure here must not stop the checks.
+        let caseId: number | null = null;
         try {
-          if (await openNocCase(Number(batch[j].id), { ...batch[j], detail: results[j].detail })) cases++;
+          caseId = await openNocCase(Number(t.id), { ...t, detail: results[j].detail });
+          if (caseId) cases++;
         } catch (err) {
           console.error('[it-dashboard/noc] could not open the case:', err);
         }
+        // Alert only when it just went down (not every 5 minutes).
+        if (t.prev !== 'red') alerts.push({ ...base, event: 'down', caseId });
+      } else if (t.prev === 'red') {
+        alerts.push({ ...base, event: 'restored', caseId: null });
       }
       if (results[j].status === 'yellow') yellow++;
+    }
+  }
+  if (alerts.length) {
+    try {
+      await sendNocAlerts(alerts);
+    } catch (err) {
+      console.error('[it-dashboard/noc] alerts failed:', err);
     }
   }
   // History is kept for 30 days.
