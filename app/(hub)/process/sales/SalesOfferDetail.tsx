@@ -231,9 +231,9 @@ export default function SalesOfferDetail({ requestId, onLoaded, mb }: { requestI
       </Group>
       {(d.Comments || d.U_SEND_InterComments || d.PickRemark) ? (
         <Group gap='xl' mb='md' wrap='wrap' align='flex-start'>
-          {d.Comments ? <div style={{ maxWidth: 360 }}><Label icon={IconMessage}>Comentario para el cliente</Label><Text size='sm' style={{ whiteSpace: 'pre-line' }}>{String(d.Comments)}</Text></div> : null}
-          {d.U_SEND_InterComments ? <div style={{ maxWidth: 360 }}><Label icon={IconMessage}>Comentario interno (bodega)</Label><Text size='sm' style={{ whiteSpace: 'pre-line' }}>{String(d.U_SEND_InterComments)}</Text></div> : null}
-          {d.PickRemark ? <div style={{ maxWidth: 360 }}><Label icon={IconMessage}>Observaciones de empaque</Label><Text size='sm' style={{ whiteSpace: 'pre-line' }}>{String(d.PickRemark)}</Text></div> : null}
+          {d.Comments ? <div style={{ maxWidth: 360 }}><Label icon={IconMessage}>{'Comentario para el cliente'}</Label><Text size='sm' style={{ whiteSpace: 'pre-line' }}>{String(d.Comments)}</Text></div> : null}
+          {d.U_SEND_InterComments ? <div style={{ maxWidth: 360 }}><Label icon={IconMessage}>{'Comentario interno (bodega)'}</Label><Text size='sm' style={{ whiteSpace: 'pre-line' }}>{String(d.U_SEND_InterComments)}</Text></div> : null}
+          {d.PickRemark ? <div style={{ maxWidth: 360 }}><Label icon={IconMessage}>{'Observaciones de empaque'}</Label><Text size='sm' style={{ whiteSpace: 'pre-line' }}>{String(d.PickRemark)}</Text></div> : null}
         </Group>
       ) : null}
       {sale.attachments && sale.attachments.length > 0 ? (
