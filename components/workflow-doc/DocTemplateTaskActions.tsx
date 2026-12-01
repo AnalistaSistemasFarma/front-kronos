@@ -4,12 +4,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { IconFileText, IconPencil, IconSend } from '@tabler/icons-react';
 import { DocTemplateEditor } from './DocTemplateEditor';
+import { DocPreviewModal, type DocPreview } from './DocPreviewModal';
 
 /**
  * Franja de acciones de las tareas «Plantilla de documento» dentro de «Archivos adjuntos».
  * Los documentos generados se ven en la lista de adjuntos con el distintivo «Autogenerado»;
  * aquí solo queda lo del modo «revisar»: Generar / Reemitir y, en el motor editor, Editar y
  * emitir (cada emisión es una versión). También avisa el error de una tarea automática.
+ * 2026-11-30: every emission shows the PDF preview first; nothing is emitted without seeing it.
  * Sin tareas abiertas que la persona pueda emitir (ni con error) no muestra nada.
  */
 
@@ -38,6 +40,7 @@ export function DocTemplateTaskActions({ requestId, onEmitted }: { requestId: nu
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ task: DocTask; html: string } | null>(null);
   const [editedHtml, setEditedHtml] = useState('');
+  const [previewing, setPreviewing] = useState<{ task: DocTask; html?: string; preview: DocPreview } | null>(null);
 
   const load = useCallback(() => {
     if (!requestId) return;
@@ -67,8 +70,30 @@ export function DocTemplateTaskActions({ requestId, onEmitted }: { requestId: nu
       const missing = d.document?.unknown?.length ? ` Marcas sin campo: ${d.document.unknown.join(', ')}.` : '';
       setNotice(`Documento emitido: ${d.document.fileName} (versión ${d.document.version}).${missing}`);
       setEditing(null);
+      setPreviewing(null);
       load();
       onEmitted?.();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** Preview first: the PDF as it will be emitted. */
+  const preview = async (task: DocTask, html?: string) => {
+    setBusy(task.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const d = await readJson(
+        await fetch('/api/workflow-doc/emit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id_task_request: task.id, action: 'preview_pdf', html }),
+        })
+      );
+      setPreviewing({ task, html, preview: { pdfBase64: d.pdfBase64, unknown: d.unknown ?? [], filledByLabel: d.filledByLabel ?? [] } });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -127,7 +152,7 @@ export function DocTemplateTaskActions({ requestId, onEmitted }: { requestId: nu
                     Editar y emitir
                   </Button>
                 )}
-                <Button size='xs' color='violet' leftSection={<IconSend size={14} />} loading={busy === t.id} onClick={() => emit(t)}>
+                <Button size='xs' color='violet' leftSection={<IconSend size={14} />} loading={busy === t.id} onClick={() => preview(t)}>
                   {emittedTasks.has(t.idTask) ? 'Reemitir' : 'Generar documento'}
                 </Button>
               </Group>
@@ -147,13 +172,20 @@ export function DocTemplateTaskActions({ requestId, onEmitted }: { requestId: nu
               <Button variant='default' onClick={() => setEditing(null)}>
                 Cancelar
               </Button>
-              <Button color='violet' leftSection={<IconSend size={14} />} loading={busy === editing.task.id} onClick={() => emit(editing.task, editedHtml)}>
-                Emitir
+              <Button color='violet' leftSection={<IconSend size={14} />} loading={busy === editing.task.id} onClick={() => preview(editing.task, editedHtml)}>
+                Ver y emitir
               </Button>
             </Group>
           </Stack>
         )}
       </Modal>
+      <DocPreviewModal
+        title={`Vista previa · ${previewing?.task.task ?? ''}`}
+        preview={previewing?.preview ?? null}
+        onClose={() => setPreviewing(null)}
+        onConfirm={() => previewing && void emit(previewing.task, previewing.html)}
+        busy={busy === previewing?.task.id}
+      />
     </Stack>
   );
 }

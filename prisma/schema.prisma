@@ -3853,6 +3853,18 @@ model SgcTraining {
   @@schema("sgc")
 }
 
+/// 2026-11-26: FORMACIÓN course of an SGC request's training (table in dbo, outside the validated schema).
+model SgcTrainingCourse {
+  id_training Int      @id
+  course_id   Int
+  linked_by   String   @db.NVarChar(255)
+  linked_at   DateTime @default(now())
+
+  @@index([course_id])
+  @@map("sgc_training_course")
+  @@schema("dbo")
+}
+
 // Cada carga del Excel de resultados (SOLO INSERCIÓN): la vigente es la última.
 model SgcTrainingUpload {
   id_training_upload Int      @id @default(autoincrement())
@@ -5936,10 +5948,15 @@ model BiomedRegistro {
   closed_by           String?   @db.NVarChar(255)
   closed_at           DateTime?
   annul_reason        String?   @db.NVarChar(1000)
+  /// Phase 3 (2026-11-23): equipment the filled form belongs to (life record).
+  equipment_id        Int?
+  /// Phase 3: for a new-equipment inspection, the data of the equipment created when it is closed (JSON).
+  equipment_json      String?   @db.NVarChar(Max)
 
   formato BiomedFormato @relation(fields: [id_biomed_formato], references: [id_biomed_formato], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([id_company, estado])
+  @@index([equipment_id], map: "biomed_form_record_equipment_idx")
   @@map("biomed_registro")
   @@schema("dbo")
 }
@@ -5982,6 +5999,15 @@ model BiomedEquipo {
   observacion          String?   @db.NVarChar(1000)
   valor_cobro          Decimal?  @db.Decimal(18, 2)
   novedad_at           DateTime?
+  /// Phase 3 (2026-11-23): life record.
+  intake_date                 DateTime? @db.Date
+  useful_life_years           Int?
+  maintenance_interval_months Int?
+  /// 2026-11-30: date scheduled by hand (bulk «Programar mantenimiento»); cleared by the next preventive maintenance.
+  scheduled_maintenance_date  DateTime? @db.Date
+  /// 2026-11-30: SAP customer (CardCode) and delivery point (ship-to address) where it was distributed.
+  customer_code               String?   @db.NVarChar(50)
+  ship_to_code                String?   @db.NVarChar(100)
   created_by           String    @db.NVarChar(255)
   created_at           DateTime  @default(now())
   updated_by           String?   @db.NVarChar(255)
@@ -5990,6 +6016,7 @@ model BiomedEquipo {
   @@unique([id_company, serie])
   @@index([id_company, estado])
   @@index([id_company, codigo_interno])
+  @@index([id_company, scheduled_maintenance_date], map: "biomed_equipment_company_scheduled_idx")
   @@map("biomed_equipo")
   @@schema("dbo")
 }
@@ -6005,6 +6032,81 @@ model BiomedValorUnitario {
 
   @@unique([id_company, codigo_interno])
   @@map("biomed_valor_unitario")
+  @@schema("dbo")
+}
+
+/// BIOMEDICAL ENGINEERING · MAINTENANCE (phase 3, 2026-11-23): preventive, corrective or metrological, with its
+/// checklist. Never deleted or changed: only voided with a reason (database trigger).
+model BiomedMaintenance {
+  id_biomed_maintenance Int       @id @default(autoincrement())
+  id_company            Int
+  equipment_id          Int
+  performed_on          DateTime  @db.Date
+  /// preventive | corrective | metrological
+  kind                  String    @db.NVarChar(20)
+  report_number         String?   @db.NVarChar(50)
+  checklist_json        String    @default("[]") @db.NVarChar(Max)
+  notes                 String?   @db.NVarChar(2000)
+  responsible           String    @db.NVarChar(500)
+  next_due              DateTime? @db.Date
+  form_record_id        Int?
+  /// active | voided
+  status                String    @default("active") @db.NVarChar(20)
+  voided_by             String?   @db.NVarChar(255)
+  voided_at             DateTime?
+  void_reason           String?   @db.NVarChar(1000)
+  created_by            String    @db.NVarChar(255)
+  created_at            DateTime  @default(now())
+
+  @@index([equipment_id, performed_on], map: "biomed_maintenance_equipment_date_idx")
+  @@index([id_company, next_due], map: "biomed_maintenance_company_next_due_idx")
+  @@map("biomed_maintenance")
+  @@schema("dbo")
+}
+
+/// BIOMEDICAL ENGINEERING · SPARE PARTS AND SUPPLIES (2026-11-26): inventory separate from equipment, with stock.
+model BiomedSparePart {
+  id_biomed_spare_part Int       @id @default(autoincrement())
+  id_company           Int
+  /// spare_part | supply
+  kind                 String    @db.NVarChar(20)
+  code                 String?   @db.NVarChar(50)
+  name                 String    @db.NVarChar(200)
+  unit                 String    @default("unidad") @db.NVarChar(30)
+  compatible_model     String?   @db.NVarChar(150)
+  location             String?   @db.NVarChar(100)
+  stock                Decimal   @default(0) @db.Decimal(18, 2)
+  min_stock            Decimal?  @db.Decimal(18, 2)
+  item_code_sap        String?   @db.NVarChar(50)
+  active               Boolean   @default(true)
+  created_by           String    @db.NVarChar(255)
+  created_at           DateTime  @default(now())
+  updated_by           String?   @db.NVarChar(255)
+  updated_at           DateTime?
+
+  @@index([id_company, kind], map: "biomed_spare_part_company_kind_idx")
+  @@map("biomed_spare_part")
+  @@schema("dbo")
+}
+
+/// Spare part and supply movements (in, out, adjustment): insert only (database trigger).
+model BiomedSparePartMovement {
+  id_biomed_spare_part_movement Int      @id @default(autoincrement())
+  id_company                    Int
+  id_biomed_spare_part          Int
+  /// in | out | adjustment
+  kind                          String   @db.NVarChar(20)
+  quantity                      Decimal  @db.Decimal(18, 2)
+  resulting_stock               Decimal  @db.Decimal(18, 2)
+  equipment_id                  Int?
+  reference                     String?  @db.NVarChar(100)
+  notes                         String?  @db.NVarChar(1000)
+  actor_email                   String   @db.NVarChar(255)
+  created_at                    DateTime @default(now())
+
+  @@index([id_biomed_spare_part, created_at], map: "biomed_spare_part_movement_part_idx")
+  @@index([equipment_id], map: "biomed_spare_part_movement_equipment_idx")
+  @@map("biomed_spare_part_movement")
   @@schema("dbo")
 }
 
