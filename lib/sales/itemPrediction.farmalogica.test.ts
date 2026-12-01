@@ -194,9 +194,9 @@ describe('item prediction: Farmalogica PO 11619', () => {
     expect(b.candidates[0].ItemCode).toBe('PTZB0110A');
   });
 
-  it('price list order: history first, then items with a list price (stable)', async () => {
+  it('price list order among equal scores: history first, then items with a list price (stable)', async () => {
     const { preferPriceList } = await import('./itemPrediction');
-    const c = (ItemCode: string, ListPrice: number, history = false) => ({ ItemCode, reason: 'r', line: { ListPrice }, ...(history ? { history } : {}) });
+    const c = (ItemCode: string, ListPrice: number, history = false) => ({ ItemCode, score: 0.5, reason: 'r', line: { ListPrice }, ...(history ? { history } : {}) });
     expect(preferPriceList([c('B', 0), c('H', 0, true), c('L', 1450), c('Z', 0)]).map((x) => x.ItemCode)).toEqual(['H', 'L', 'B', 'Z']);
     expect(preferPriceList([c('B', 0), c('L', 1450)])[0].reason).toBe('r · En lista de precios');
   });

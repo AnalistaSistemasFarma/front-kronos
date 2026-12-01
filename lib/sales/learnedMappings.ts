@@ -9,7 +9,7 @@
  */
 import sql from 'mssql';
 import sqlConfig from '../../dbconfig.js';
-import { normalizeDescription } from './descriptionMatch';
+import { matchDescription, normalizeDescription } from './descriptionMatch';
 import { normalizeBarcode, type Candidate, type Confidence, type LinePrediction } from './itemPrediction';
 
 export type LearnedKeyType = 'cliente' | 'ean' | 'desc';
@@ -191,6 +191,20 @@ export async function changeLearned(
   }
 }
 
+/**
+ * A learned item whose name has another active ingredient than the PO description is not applied (a mapping by
+ * customer reference taught by mistake, or a reference the customer reused): the scored prediction stays. PURE.
+ */
+export function learnedConsistent(description: unknown, itemName: string): boolean {
+  const po = normalizeDescription(String(description ?? ''));
+  if (!po.ingredients.length || !String(itemName ?? '').trim()) return true;
+  return matchDescription(po, itemName).ingredientOk;
+}
+
+function consistent<H extends { mapping: LearnedMapping }>(hit: H | null, description: unknown): H | null {
+  return hit && learnedConsistent(description, hit.mapping.itemName) ? hit : null;
+}
+
 export interface LearnedHit { kind: 'directo' | 'similar'; id: number; itemCode: string; reason: string; userReason: string }
 
 /**
@@ -203,8 +217,8 @@ export function withLearned<T extends { input: { ClientCode?: string; Barcode?: 
   if (!mappings.length) return rows;
   return rows.map((r) => {
     const src = { clientCode: r.input.ClientCode, barcode: r.input.Barcode, description: r.input.ItemDescription };
-    const direct = findLearned(src, mappings);
-    const hit = direct ?? findSimilarLearned(src, mappings);
+    const direct = consistent(findLearned(src, mappings), src.description);
+    const hit = direct ?? consistent(findSimilarLearned(src, mappings), src.description);
     if (!hit) return r;
     const kind = direct ? 'directo' : 'similar';
     const c: Candidate = { ItemCode: hit.mapping.itemCode, ItemName: hit.mapping.itemName, score: 1, reason: hit.reason, factor: hit.mapping.factor, history: true };
