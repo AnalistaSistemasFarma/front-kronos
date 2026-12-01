@@ -10,7 +10,6 @@ import {
   Group,
   Modal,
   Paper,
-  Popover,
   ScrollArea,
   Select,
   SimpleGrid,
@@ -35,11 +34,13 @@ import {
   IconPlus,
   IconRefresh,
   IconServer,
+  IconTerminal2,
   IconTrash,
   IconWorld,
 } from '@tabler/icons-react';
 import { NOC_KINDS, nocKindLabel, worstStatus, type NocStatus } from '../../lib/it-dashboard/noc';
 import type { NocTarget } from '../../lib/it-dashboard/nocDb';
+import type { DiagnosticResult } from '../../lib/it-dashboard/nocChecks';
 
 const COLOR: Record<string, string> = { green: 'teal', yellow: 'yellow', red: 'red', unknown: 'gray' };
 const LABEL: Record<string, string> = { green: 'Operativo', yellow: 'Advertencia', red: 'Caído', unknown: 'Sin revisar' };
@@ -332,9 +333,7 @@ export default function NocModal({
                 const Icon = ICON[t.kind] ?? IconServer;
                 const color = COLOR[t.status] ?? 'gray';
                 return (
-                  <Popover key={t.id} opened={openId === t.id} onChange={(o) => setOpenId(o ? t.id : null)} width={420} withArrow shadow='md' zIndex={400}>
-                    <Popover.Target>
-                      <UnstyledButton onClick={() => setOpenId((cur) => (cur === t.id ? null : t.id))}>
+                  <UnstyledButton key={t.id} onClick={() => setOpenId(t.id)}>
                         <Card
                           withBorder
                           radius='md'
@@ -366,24 +365,7 @@ export default function NocModal({
                             {`Última revisión ${formatTime(t.checkedAt)}${t.uptime24h != null ? ` · disponible ${t.uptime24h.toLocaleString('es-CO')} % en 24 h` : ''}`}
                           </Text>
                         </Card>
-                      </UnstyledButton>
-                    </Popover.Target>
-                    <Popover.Dropdown>
-                      <Stack gap='xs'>
-                        <Group justify='space-between'>
-                          <Text fw={700} size='sm'>
-                            {`Historial · ${t.name}`}
-                          </Text>
-                          <Tooltip label='Dejar de monitorear' withArrow>
-                            <ActionIcon size='sm' variant='subtle' color='red' aria-label='Dejar de monitorear' onClick={() => void remove(t)}>
-                              <IconTrash size={14} />
-                            </ActionIcon>
-                          </Tooltip>
-                        </Group>
-                        {openId === t.id && companyId != null ? <HistoryList companyId={companyId} targetId={t.id} /> : null}
-                      </Stack>
-                    </Popover.Dropdown>
-                  </Popover>
+                  </UnstyledButton>
                 );
               })}
             </SimpleGrid>
@@ -393,6 +375,174 @@ export default function NocModal({
           </Text>
         </Stack>
       )}
+      {companyId != null ? (
+        <ServiceDetailModal
+          companyId={companyId}
+          target={(targets ?? []).find((x) => x.id === openId) ?? null}
+          onClose={() => setOpenId(null)}
+          onRemove={(t) => {
+            setOpenId(null);
+            void remove(t);
+          }}
+        />
+      ) : null}
     </Modal>
   );
+}
+
+/**
+ * Small preview of one service (2026-12-01): data, history and «Validar
+ * servicio», which runs ping + traceroute in a small console.
+ */
+function ServiceDetailModal({
+  companyId,
+  target,
+  onClose,
+  onRemove,
+}: {
+  companyId: number;
+  target: NocTarget | null;
+  onClose: () => void;
+  onRemove: (t: NocTarget) => void;
+}) {
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<DiagnosticResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [showConsole, setShowConsole] = useState(false);
+
+  useEffect(() => {
+    setResult(null);
+    setError(null);
+    setShowConsole(false);
+  }, [target?.id]);
+
+  const validate = async () => {
+    if (!target) return;
+    setShowConsole(true);
+    setRunning(true);
+    setResult(null);
+    setError(null);
+    try {
+      const r = await fetch('/api/it-dashboard/noc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ companyId, action: 'diagnose', id: target.id }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error ?? 'No se pudo validar el servicio.');
+      setResult(j.diagnostic as DiagnosticResult);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo conectar con el servidor.');
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const color = COLOR[target?.status ?? 'unknown'] ?? 'gray';
+  const host = target ? (target.kind === 'http' ? safeHost(target.target) : target.target) : '';
+
+  return (
+    <Modal
+      opened={target != null}
+      onClose={onClose}
+      size={showConsole ? 'xl' : 'md'}
+      radius='md'
+      centered
+      zIndex={450}
+      title={
+        <Group gap='xs' wrap='nowrap'>
+          <Badge color={color} variant='filled'>
+            {LABEL[target?.status ?? 'unknown']}
+          </Badge>
+          <Text fw={700}>{target?.name}</Text>
+        </Group>
+      }
+    >
+      {target ? (
+        <Stack gap='sm'>
+          <SimpleGrid cols={2} spacing='xs' verticalSpacing={6}>
+            <Info label='Tipo' value={nocKindLabel(target.kind)} />
+            <Info label='Dirección' value={target.target} />
+            <Info label='Estado' value={`${target.detail}${target.latencyMs != null ? ` · ${target.latencyMs} ms` : ''}`} />
+            <Info label='Última revisión' value={formatTime(target.checkedAt)} />
+            <Info label='Disponible 24 h' value={target.uptime24h != null ? `${target.uptime24h.toLocaleString('es-CO')} %` : '—'} />
+            <Info label='Origen' value={target.source === 'importado' ? 'Traído de lo registrado' : 'Agregado a mano'} />
+          </SimpleGrid>
+
+          <Group justify='space-between'>
+            <Button leftSection={<IconTerminal2 size={16} />} loading={running} onClick={() => void validate()}>
+              Validar servicio
+            </Button>
+            <Button variant='subtle' color='red' size='xs' leftSection={<IconTrash size={14} />} onClick={() => onRemove(target)}>
+              Dejar de monitorear
+            </Button>
+          </Group>
+
+          {showConsole ? (
+            <Stack gap={6}>
+              <Paper
+                radius='sm'
+                p='sm'
+                style={{ background: '#0f172a', color: '#e2e8f0', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: 12 }}
+              >
+                <ScrollArea.Autosize mah={320} type='auto'>
+                  {running ? (
+                    <>
+                      <div style={{ color: '#38bdf8' }}>{`synerlink$ ping -c 4 ${host}`}</div>
+                      <div style={{ color: '#38bdf8' }}>{`synerlink$ traceroute -n -m 15 ${host}`}</div>
+                      <div style={{ color: '#94a3b8' }}>Ejecutando… puede tardar hasta un minuto.</div>
+                    </>
+                  ) : error ? (
+                    <div style={{ color: '#f87171' }}>{error}</div>
+                  ) : result ? (
+                    result.steps.map((s, i) => (
+                      <div key={i} style={{ marginBottom: 10 }}>
+                        <div style={{ color: '#38bdf8' }}>{`synerlink$ ${s.command}`}</div>
+                        <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{s.output}</pre>
+                        <div style={{ color: s.ok ? '#4ade80' : '#f87171' }}>{`${s.ok ? '✔' : '✖'} ${s.summary}`}</div>
+                      </div>
+                    ))
+                  ) : null}
+                </ScrollArea.Autosize>
+              </Paper>
+              {result ? (
+                <Alert color={result.ok ? 'teal' : 'red'} variant='light' icon={<IconAlertCircle size={18} />} title={result.ok ? 'Servicio correcto' : 'Algo está fallando'}>
+                  {result.verdict}
+                  <Text size='10px' c='dimmed' mt={4}>
+                    {`Ejecutado desde el servidor de SynerLink · ${formatTime(result.ranAt)}`}
+                  </Text>
+                </Alert>
+              ) : null}
+            </Stack>
+          ) : null}
+
+          <Text size='sm' fw={600} mt='xs'>
+            Historial
+          </Text>
+          <HistoryList companyId={companyId} targetId={target.id} />
+        </Stack>
+      ) : null}
+    </Modal>
+  );
+}
+
+function Info({ label, value }: { label: string; value: string }) {
+  return (
+    <Stack gap={0} style={{ minWidth: 0 }}>
+      <Text size='10px' c='dimmed' tt='uppercase' fw={600}>
+        {label}
+      </Text>
+      <Text size='sm' style={{ wordBreak: 'break-word' }}>
+        {value}
+      </Text>
+    </Stack>
+  );
+}
+
+function safeHost(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
+  }
 }
