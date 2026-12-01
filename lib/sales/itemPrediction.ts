@@ -9,7 +9,7 @@
  * PURE: no I/O. The server resolver (itemResolver.ts) gathers the data and calls rankLine.
  */
 import { similarity } from './pdfOrder';
-import { matchDescription, normalizeDescription, priceDistance, type DescriptionMatch, type SalesInfo } from './descriptionMatch';
+import { matchDescription, normalizeDescription, priceDistance, type DescriptionMatch, type NormalizedDescription, type SalesInfo } from './descriptionMatch';
 
 export type { SalesInfo } from './descriptionMatch';
 
@@ -28,6 +28,8 @@ export interface ItemInfo {
   stock?: number;
   /** Raw material / semi-finished / packaging (item group MP, PP…): not what a customer orders. */
   rawMaterial?: boolean;
+  /** Foreign name (OITM.FrgnName) when it differs from the name: the brand in OLP («TAFINLAR 50MG…» for «DABRAFENIB 50MG…»). */
+  foreignName?: string;
 }
 
 export interface HistoryInfo {
@@ -75,6 +77,8 @@ export interface Candidate {
   factor: number;
   /** The customer bought it before (orders or invoices). */
   history?: boolean;
+  /** Foreign name (brand) of the item, when the line matched by it. */
+  foreignName?: string;
 }
 
 export interface LinePrediction {
@@ -96,7 +100,7 @@ export function normalizeBarcode(v: unknown): string {
 
 /** Pack size from the item name («... CAJA X 25» → 25). PURE. */
 export function packFromName(name: string): number {
-  const m = String(name ?? '').toUpperCase().match(/\b(?:CAJA|CJ|BOLSA|PAQUETE|PAQ|FRASCO)\s*X\s*(\d{1,4})\b/);
+  const m = String(name ?? '').toUpperCase().match(/\b(?:CAJA|CAJ|CJ|BOLSA|PAQUETE|PAQ|FRASCO|FCO)\s*X\s*(\d{1,4})\b/);
   return m ? Number(m[1]) : 1;
 }
 
@@ -126,15 +130,34 @@ export function priceFactor(poPrice: number | null, refPrice: number | null, pac
   return null;
 }
 
+/**
+ * How a PO description matches an item: by its name or by its foreign name (the brand: Cruz Verde orders
+ * «CERTICAN 1MG TAB INST CAJ X 60» for 10920 «EVEROLIMUS 1MG TAB INST CAJA X 60»). The brand is used when the name
+ * does not carry the PO ingredient, or when only the brand carries the PO strength. PURE.
+ */
+export function matchItem(po: NormalizedDescription, it: ItemInfo): { dm: DescriptionMatch; byBrand: boolean } {
+  const byName = matchDescription(po, it.ItemName, it.ItemCode);
+  if (!it.foreignName) return { dm: byName, byBrand: false };
+  const brand = matchDescription(po, it.foreignName, it.ItemCode);
+  if (brand.ingredientOk && (!byName.ingredientOk || (brand.strengthOk && !byName.strengthOk))) {
+    // The PO asked for the brand itself: it is not a «brand variant» of a generic order.
+    return { dm: { ...brand, brandVariant: false }, byBrand: true };
+  }
+  return { dm: byName, byBrand: false };
+}
+
 const W = { exact: 1.0, barcode: 0.9, catalog: 0.9, sku: 0.9, clientRef: 0.5, history: 0.3, historyFrequent: 0.05, desc: 0.4, price: 0.15 };
 /** Description model (lines without a strong key): ingredient, strength, presentation, company sales, price, penalties. */
-export const WD = { ingredient: 0.3, strength: 0.2, strengthClash: -0.15, form: 0.03, sold: 0.15, priceClose: 0.15, priceNear: 0.07, exportVariant: -0.3, brandVariant: -0.15, rawMaterial: -0.4, noStock: -0.1, extraIngredient: -0.4, ingredientMismatch: -0.8 };
+export const WD = { ingredient: 0.3, strength: 0.2, strengthClash: -0.15, strengthExact: 0.05, form: 0.03, sold: 0.15, priceClose: 0.15, priceNear: 0.07, exportVariant: -0.3, brandVariant: -0.15, rawMaterial: -0.4, noStock: -0.1, extraIngredient: -0.4, ingredientMismatch: -0.8 };
 /** Months of company-wide sales read for the description model. */
 export const SALES_MONTHS = 6;
 /** Score that maps to 100 % on screen. */
 const FULL = 1.6;
 /** History match by description needs at least this similarity to count as «alta». */
 export const HISTORY_STRICT_SIM = 0.75;
+
+const toCandidate = ({ ItemCode, ItemName, score, reason, factor, inHistory, foreignName }: Scored): Candidate =>
+  ({ ItemCode, ItemName, score, reason, factor, ...(inHistory ? { history: true } : {}), ...(foreignName ? { foreignName } : {}) });
 
 type Scored = Candidate & { raw: number; strong: boolean; inHistory: boolean; descSim: number; priceOk: boolean; dm?: DescriptionMatch; sold: number };
 
@@ -164,7 +187,7 @@ export function rankLine(
     if (codes.has(h.ItemCode)) continue;
     const it = items.get(h.ItemCode);
     if (desc) {
-      if (similarity(desc, h.ItemName) >= 0.34 || (po?.ingredients.length && matchDescription(po, h.ItemName, h.ItemCode).ingredientOk)) codes.add(h.ItemCode);
+      if (similarity(desc, h.ItemName) >= 0.34 || (po?.ingredients.length && (matchDescription(po, h.ItemName, h.ItemCode).ingredientOk || (it && matchItem(po, it).byBrand)))) codes.add(h.ItemCode);
     } else if (!codes.size && it && priceFactorAny(line.UnitPrice, refPricesOf(h), it.pack) != null) {
       codes.add(h.ItemCode);
     }
@@ -197,22 +220,25 @@ export function rankLine(
       raw += W.history + (h.times >= 3 ? W.historyFrequent : 0);
       reasons.push(`${h.source === 'pedido' ? 'Pedido anterior' : 'Factura anterior'} del cliente ${h.lastDate}`);
     }
-    const descSim = desc ? Math.max(similarity(desc, it.ItemName), h ? similarity(desc, h.ItemName) : 0) : 0;
+    const descSim = desc ? Math.max(similarity(desc, it.ItemName), it.foreignName ? similarity(desc, it.foreignName) : 0, h ? similarity(desc, h.ItemName) : 0) : 0;
     if (descSim > 0) raw += W.desc * descSim;
     const strong = isExact || isBarcode || isCatalog || isSku;
     // Description model: candidates found by description, and the customer's own history (ingredient and strength
     // only, so that what the customer already buys stays ahead of a best seller found by description).
     const byDescription = !strong && !h && signals.clientRef !== code;
     let dm: DescriptionMatch | undefined;
+    let byBrand = false;
     let sold = 0;
     let salesFactor: number | null = null;
     if (!strong && signals.clientRef !== code && po?.ingredients.length) {
-      dm = matchDescription(po, it.ItemName, it.ItemCode);
-      if (byDescription && !dm.ingredientOk) continue; // the active ingredient is required
+      ({ dm, byBrand } = matchItem(po, it));
+      if (byDescription && !dm.ingredientOk) continue; // the active ingredient (or the brand) is required
       if (dm.ingredientOk) {
+        // A brand match on the foreign name weighs as an ingredient match on the name.
         raw += WD.ingredient * dm.ingredientShare;
-        if (dm.strengthOk) { raw += WD.strength; reasons.push('Coincide principio activo y concentración'); }
-        else { reasons.push('Coincide principio activo'); if (dm.strengthClash) { raw += WD.strengthClash; reasons.push('Concentración distinta'); } }
+        const what = byBrand ? `Coincide por marca (nombre extranjero ${it.foreignName})` : 'Coincide principio activo';
+        if (dm.strengthOk) { raw += WD.strength; reasons.push(byBrand ? `${what} y concentración` : 'Coincide principio activo y concentración'); if (dm.strengthExact) raw += WD.strengthExact; }
+        else { reasons.push(what); if (dm.strengthClash) { raw += WD.strengthClash; reasons.push('Concentración distinta'); } }
         if (dm.formOk) raw += WD.form;
         if (dm.extraIngredient) { raw += WD.extraIngredient; reasons.push('Combinación con otro principio activo'); }
       } else {
@@ -236,14 +262,21 @@ export function rankLine(
       }
     } else if (!strong && !h && descSim >= 0.34) reasons.push('Parecido por descripción');
     const refs = h ? refPricesOf(h) : strong ? replacedPrices : [];
-    const factor = priceFactorAny(line.UnitPrice, refs, it.pack) ?? (salesFactor && salesFactor > 1 ? salesFactor : null);
+    let factor = priceFactorAny(line.UnitPrice, refs, it.pack) ?? (salesFactor && salesFactor > 1 ? salesFactor : null);
     if (factor != null && salesFactor == null) {
       raw += W.price;
       reasons.push(factor === 1 ? 'Precio igual al anterior' : `Precio por caja x ${factor}`);
       if (!h) raw -= W.price; // price taken from the inactive twin: informative, it does not add confidence
     }
+    // No price evidence, found by description: the PO orders the same package the item is sold in («FCO X 120» and
+    // SAP sells CAPSULA with «CAJA X 120»), so the PO quantity is in packages. Informative: it adds no score.
+    if (factor == null && byDescription && dm?.ingredientOk && it.pack > 1 && packFromName(desc) === it.pack) {
+      factor = it.pack;
+      reasons.push(`La OC pide presentación x ${it.pack}: cantidad en unidades`);
+    }
     all.push({
       ItemCode: it.ItemCode, ItemName: it.ItemName, raw, score: 0, reason: reasons.join(' · '), factor: factor ?? 1,
+      ...(byBrand && it.foreignName ? { foreignName: it.foreignName } : {}),
       strong, inHistory: Boolean(h), descSim, priceOk: factor != null, dm, sold,
     });
   }
@@ -277,7 +310,7 @@ export function rankLine(
   // Description fallback: never empty when the master has plausible items (same active ingredient).
   const plausible = active.filter((c) => c.dm?.ingredientOk);
   if ((!top || top.raw < 0.2) && plausible.length) {
-    const candidates = plausible.slice(0, 3).map(({ ItemCode, ItemName, score, reason, factor, inHistory }) => ({ ItemCode, ItemName, score, reason, factor, ...(inHistory ? { history: true } : {}) }));
+    const candidates = plausible.slice(0, 3).map(toCandidate);
     return { confidence: 'baja', reason: `Coincidencia aproximada por descripción: ${candidates[0].reason}`, candidates, autoSelected: false };
   }
   if (!top || top.raw < 0.2) {
@@ -299,7 +332,7 @@ export function rankLine(
     confidence = clean && evidence && (!second || top.raw - second.raw >= 0.1) ? 'media' : 'baja';
   } else if (top.raw >= 0.5) confidence = 'media';
   else confidence = 'baja';
-  const candidates = active.slice(0, 3).map(({ ItemCode, ItemName, score, reason, factor, inHistory }) => ({ ItemCode, ItemName, score, reason, factor, ...(inHistory ? { history: true } : {}) }));
+  const candidates = active.slice(0, 3).map(toCandidate);
   return { confidence, reason: top.reason, candidates, autoSelected: confidence === 'alta' };
 }
 
