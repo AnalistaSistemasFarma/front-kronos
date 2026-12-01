@@ -26,12 +26,25 @@ export interface LearnedMapping {
   description: string;
   createdBy: string;
   updatedAt: string;
+  /** Why the user chose this item, in their own words (training data for the agent). */
+  reason: string;
 }
 
 /** What the PO prints for a line. */
 export interface PoLineSource { clientCode?: string | null; barcode?: string | null; description?: string | null }
 
-export interface LearnedEntry extends PoLineSource { itemCode: string; itemName?: string; factor?: number }
+export interface LearnedEntry extends PoLineSource { itemCode: string; itemName?: string; factor?: number; reason?: string | null }
+
+/** Max length of the user's reason for a decision. */
+export const LEARNED_REASON_MAX = 1000;
+
+/** Trimmed reason, or null when empty. PURE. */
+export function cleanReason(raw: unknown): string | null {
+  const v = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, LEARNED_REASON_MAX);
+  return v || null;
+}
+
+const withReason = (text: string, m: LearnedMapping) => (m.reason ? `${text}. Motivo: ${m.reason}` : text);
 
 /** Normalized description key: lowercase, no accents, single spaces, max 300 chars. PURE. */
 export function descriptionKey(desc: unknown): string {
@@ -64,7 +77,7 @@ const fmtDate = (iso: string) => String(iso ?? '').slice(0, 10);
 export function findLearned(s: PoLineSource, mappings: LearnedMapping[]): { mapping: LearnedMapping; reason: string } | null {
   for (const k of learnedKeys(s)) {
     const m = mappings.find((x) => x.keyType === k.type && x.keyValue === k.value);
-    if (m) return { mapping: m, reason: `Aprendido: montado así el ${fmtDate(m.updatedAt)} por ${m.createdBy} (por ${KEY_LABEL[k.type]})` };
+    if (m) return { mapping: m, reason: withReason(`Aprendido: montado así el ${fmtDate(m.updatedAt)} por ${m.createdBy} (por ${KEY_LABEL[k.type]})`, m) };
   }
   return null;
 }
@@ -86,7 +99,7 @@ export function findSimilarLearned(s: PoLineSource, mappings: LearnedMapping[]):
   const same = mappings.filter((m) => m.description && ingredientSignature(m.description) === sig);
   if (!same.length || new Set(same.map((m) => m.itemCode)).size !== 1) return null;
   const m = same[0];
-  return { mapping: m, reason: `Sugerencia corregida: el ${fmtDate(m.updatedAt)} ${m.createdBy} montó ${m.itemCode} para el mismo principio activo y concentración` };
+  return { mapping: m, reason: withReason(`Sugerencia corregida: el ${fmtDate(m.updatedAt)} ${m.createdBy} montó ${m.itemCode} para el mismo principio activo y concentración`, m) };
 }
 
 /** Validates the entries sent by the browser. PURE. */
@@ -100,6 +113,7 @@ export function cleanEntries(raw: unknown): LearnedEntry[] {
       itemCode, itemName: String(x.itemName ?? '').slice(0, 200), factor: Number.isFinite(factor) && factor > 0 && factor <= 10000 ? factor : 1,
       clientCode: x.clientCode == null ? null : String(x.clientCode), barcode: x.barcode == null ? null : String(x.barcode),
       description: x.description == null ? null : String(x.description).slice(0, 500),
+      reason: cleanReason(x.reason),
     };
     return learnedKeys(entry).length ? [entry] : [];
   });
@@ -116,12 +130,13 @@ export async function loadLearned(companyId: number, cardCode: string): Promise<
   try {
     const { p } = await pool();
     const r = await p.request().input('c', sql.Int, companyId).input('cc', sql.NVarChar(50), cardCode).query(`
-      SELECT id, key_type, key_value, item_code, item_name, factor, description, created_by, updated_at
+      SELECT id, key_type, key_value, item_code, item_name, factor, description, created_by, updated_at, reason
       FROM dbo.sales_item_mapping_learned WHERE id_company = @c AND card_code = @cc AND active = 1;`);
     return r.recordset.map((x) => ({
       id: Number(x.id), keyType: x.key_type, keyValue: String(x.key_value), itemCode: String(x.item_code), itemName: String(x.item_name ?? ''),
       factor: Number(x.factor) || 1, description: String(x.description ?? ''), createdBy: String(x.created_by ?? ''),
       updatedAt: x.updated_at instanceof Date ? x.updated_at.toISOString() : String(x.updated_at ?? ''),
+      reason: String(x.reason ?? ''),
     }));
   } catch (e) {
     console.warn('Learned item mappings not available:', (e as Error).message);
@@ -145,18 +160,20 @@ export async function changeLearned(
           .input('kt', sql.NVarChar(10), k.type).input('kv', sql.NVarChar(300), k.value)
           .input('ic', sql.NVarChar(50), e.itemCode).input('iname', sql.NVarChar(200), e.itemName ?? '')
           .input('f', sql.Decimal(18, 4), e.factor ?? 1).input('d', sql.NVarChar(500), e.description ?? null)
-          .input('u', sql.NVarChar(320), a.user).input('ue', sql.NVarChar(320), a.userEmail).input('src', sql.NVarChar(10), a.source).input('act', sql.NVarChar(10), action);
+          .input('u', sql.NVarChar(320), a.user).input('ue', sql.NVarChar(320), a.userEmail).input('src', sql.NVarChar(10), a.source).input('act', sql.NVarChar(10), action)
+          .input('why', sql.NVarChar(LEARNED_REASON_MAX), e.reason ?? null);
         const r = await req.query(action === 'save'
           ? `
           MERGE dbo.sales_item_mapping_learned WITH (HOLDLOCK) AS t
           USING (SELECT @c AS id_company, @cc AS card_code, @kt AS key_type, @kv AS key_value) AS s
             ON t.id_company = s.id_company AND t.card_code = s.card_code AND t.key_type = s.key_type AND t.key_value = s.key_value
           WHEN MATCHED THEN UPDATE SET item_code = @ic, item_name = @iname, factor = @f, description = @d, active = 1,
+            reason = CASE WHEN @why IS NOT NULL THEN @why WHEN t.item_code = @ic THEN t.reason ELSE NULL END,
             created_by = @u, updated_at = SYSUTCDATETIME(), times_taught = t.times_taught + 1
-          WHEN NOT MATCHED THEN INSERT (id_company, card_code, key_type, key_value, item_code, item_name, factor, description, created_by)
-            VALUES (@c, @cc, @kt, @kv, @ic, @iname, @f, @d, @u);
-          INSERT INTO dbo.sales_item_mapping_learned_log (id_company, card_code, key_type, key_value, item_code, factor, action, source, user_email)
-            VALUES (@c, @cc, @kt, @kv, @ic, @f, @act, @src, @ue);`
+          WHEN NOT MATCHED THEN INSERT (id_company, card_code, key_type, key_value, item_code, item_name, factor, description, created_by, reason)
+            VALUES (@c, @cc, @kt, @kv, @ic, @iname, @f, @d, @u, @why);
+          INSERT INTO dbo.sales_item_mapping_learned_log (id_company, card_code, key_type, key_value, item_code, factor, action, source, user_email, reason)
+            VALUES (@c, @cc, @kt, @kv, @ic, @f, @act, @src, @ue, @why);`
           : `
           UPDATE dbo.sales_item_mapping_learned SET active = 0, updated_at = SYSUTCDATETIME()
             WHERE id_company = @c AND card_code = @cc AND key_type = @kt AND key_value = @kv AND active = 1;
@@ -174,7 +191,7 @@ export async function changeLearned(
   }
 }
 
-export interface LearnedHit { kind: 'directo' | 'similar'; id: number; itemCode: string; reason: string }
+export interface LearnedHit { kind: 'directo' | 'similar'; id: number; itemCode: string; reason: string; userReason: string }
 
 /**
  * Puts the learned item first in the prediction of each line: a direct mapping (reference, EAN, description) is
@@ -196,7 +213,7 @@ export function withLearned<T extends { input: { ClientCode?: string; Barcode?: 
     return {
       ...r,
       prediction: { confidence, reason: hit.reason, autoSelected: confidence === 'alta', candidates: [c, ...p.candidates.filter((x) => x.ItemCode !== c.ItemCode)].slice(0, 3) },
-      learned: { kind, id: hit.mapping.id, itemCode: c.ItemCode, reason: hit.reason },
+      learned: { kind, id: hit.mapping.id, itemCode: c.ItemCode, reason: hit.reason, userReason: hit.mapping.reason },
     };
   });
 }
