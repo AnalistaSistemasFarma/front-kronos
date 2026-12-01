@@ -13,6 +13,7 @@ import { blockingLines, canApply, lowConfidenceIndexes, offerAiNote } from '../.
 import { agentPatchInstruction, cleanPatch, parseLineCommand, patchContext, reanalysisInstruction, type LinePatch } from '../../../../lib/sales/linePatch';
 import type { LearnedEntry } from '../../../../lib/sales/learnedMappings';
 import { agentOrderInstruction, assembleAgentReply, chunkOrderText, isJsonAttachment, rawLineCount, mergePdfOrders, PDF_ORDER_SCHEMA, PDF_ORDER_SYSTEM_PROMPT, parsePdfOrder, pdfOrderChunkPrompt, tableHeaderRow, type PdfOrderResult } from '../../../../lib/sales/pdfOrder';
+import { formatWholePesos } from '../../../../lib/sales/displayMoney';
 
 /**
  * «Montar oferta desde PDF»: lee la orden de compra del cliente con la IA NATIVA del navegador (Prompt API,
@@ -34,7 +35,8 @@ const AGENT_BUSY_HINT_MS = 2 * 60 * 1000;
 /** A long answer arrives split in several chat messages: wait this long for the missing parts before giving up. */
 const AGENT_PARTS_GRACE_MS = 45 * 1000;
 type ReplyMessage = { id: number; role: string; body: string; attachments?: { fileName: string; contentType: string | null; downloadUrl: string }[] };
-const money = (v: unknown) => (v == null || v === '' ? '—' : `$ ${Number(v).toLocaleString('es-CO')}`);
+/** Display only: whole pesos; the unrounded value is still used for calculations and SAP. */
+const money = formatWholePesos;
 
 /** Item prediction of a PO line (server side, see lib/sales/itemPrediction.ts). */
 type MatchCandidate = { ItemCode: string; ItemName: string; score: number; reason: string; factor: number; line: Line; foreignName?: string };
