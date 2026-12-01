@@ -27,6 +27,9 @@ import {
   escribirHilo,
   leerPropuestas,
   limpiarPropuestas,
+  clearOutgoingMatrices,
+  readOutgoingMatrices,
+  matricesNote,
   registrarConsumoLocal,
   rutasDelHilo,
   sincronizarArchivos,
@@ -152,6 +155,7 @@ export function crearAtenderOpenclaw({
       // Multiagente (2026-10-29): historial del hilo (también lo de otros asistentes).
       escribirHilo(rutas, contexto, 0o600);
       limpiarPropuestas(rutas);
+      clearOutgoingMatrices(rutas);
       // Project note in the agent's vault (vault-proyectos.mjs): current «Estado» to ./contexto.
       const vault = prepareVaultTurn({ dir: cfg.vaultProyectos?.dir, rutas, contexto });
 
@@ -355,6 +359,21 @@ export function crearAtenderOpenclaw({
           log(`conversación ${idConversation}: no se pudieron entregar las propuestas:`, e.message);
           notas = '\n\n⚠️ No pude registrar mis propuestas en el Cronograma por un error. Intente de nuevo.';
         }
+      }
+      // Matrices the model left in ./trabajo/matrices/: created or updated in the project (bridge key).
+      const outgoing = readOutgoingMatrices(rutas);
+      for (const w of outgoing.warnings) log(`conversación ${idConversation}: matriz: ${w}`);
+      if (s.ok && !abortado && (outgoing.files.length > 0 || outgoing.warnings.length > 0)) {
+        let uploaded = [];
+        if (outgoing.files.length > 0) {
+          try {
+            uploaded = (await synerlink.uploadMatrices(idConversation, outgoing.files))?.results ?? [];
+          } catch (e) {
+            log(`conversación ${idConversation}: no se pudieron subir las matrices:`, e.message);
+            uploaded = outgoing.files.map((f) => ({ fileName: f.name, ok: false, error: e.detalle ?? 'error del servidor' }));
+          }
+        }
+        notas += matricesNote(uploaded, outgoing.warnings);
       }
       cuerpo = avisoCodigo + cuerpo.slice(0, MAX_RESPUESTA - notas.length - avisoCodigo.length) + notas;
 

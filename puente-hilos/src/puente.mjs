@@ -87,6 +87,9 @@ import {
   escribirContexto,
   leerPropuestas,
   limpiarPropuestas,
+  clearOutgoingMatrices,
+  readOutgoingMatrices,
+  matricesNote,
   Estado,
   registrarConsumoLocal,
   rutasDelHilo,
@@ -526,6 +529,7 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
         politicaTurno: codigo || indiceRepos ? { ...politicaTurno, bloque: '' } : politicaTurno,
       });
       limpiarPropuestas(rutas);
+      clearOutgoingMatrices(rutas);
       let vigia = null;
       // Lo que el indicador muestra ahora (el aviso y el latido lo conservan, nunca lo apagan),
       // y lo último que se sabe del turno para los avisos y el mensaje de corte.
@@ -835,6 +839,21 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
           log(`conversación ${idConversation}: no se pudieron entregar las propuestas:`, e.message);
           notaPropuestas = '\n\n⚠️ No pude registrar mis propuestas en el Cronograma por un error. Intente de nuevo.';
         }
+      }
+      // Matrices the model left in ./trabajo/matrices/: created or updated in the project (bridge key).
+      const outgoing = readOutgoingMatrices(rutas);
+      for (const w of outgoing.warnings) log(`conversación ${idConversation}: matriz: ${w}`);
+      if (r.resultado?.ok && (outgoing.files.length > 0 || outgoing.warnings.length > 0)) {
+        let uploaded = [];
+        if (outgoing.files.length > 0) {
+          try {
+            uploaded = (await synerlink.uploadMatrices(idConversation, outgoing.files))?.results ?? [];
+          } catch (e) {
+            log(`conversación ${idConversation}: no se pudieron subir las matrices:`, e.message);
+            uploaded = outgoing.files.map((f) => ({ fileName: f.name, ok: false, error: e.detalle ?? 'error del servidor' }));
+          }
+        }
+        notaPropuestas += matricesNote(uploaded, outgoing.warnings);
       }
       const avisoComando = comando?.accion === 'aviso' ? comando.texto : '';
       const notas = notaObjetivo + notaPropuestas;

@@ -142,6 +142,31 @@ export function crearClienteSynerLink({ url, llave, fetchImpl = globalThis.fetch
         clearTimeout(t);
       }
     },
+    /**
+     * Matrices the agent left in ./trabajo/matrices/: created or updated (new version) in the
+     * project's Matrices tab. Returns { results: [{ fileName, ok, idMatrix, name, versionNo, created, error }] }.
+     */
+    async uploadMatrices(idConversation, files) {
+      const form = new FormData();
+      form.append('idConversation', String(idConversation));
+      for (const f of files) form.append('files', new Blob([f.data], { type: f.type }), f.name);
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 120_000);
+      try {
+        const res = await fetchImpl(`${url}/api/chat/agent/projects/matrices`, { method: 'POST', headers: cabeceras, body: form, signal: ctrl.signal });
+        const data = await res.json().catch(() => null);
+        if (!res.ok && !Array.isArray(data?.results)) {
+          const detalle = typeof data?.error === 'string' ? data.error : null;
+          throw new ErrorSynerLink(`POST /api/chat/agent/projects/matrices -> HTTP ${res.status}${detalle ? ` (${detalle})` : ''}`, res.status, {
+            detalle,
+            rutaAusente: res.status === 404 && !detalle,
+          });
+        }
+        return data;
+      } finally {
+        clearTimeout(t);
+      }
+    },
     /** Propuestas de tareas del turno: quedan PENDIENTES hasta que un dueño o editor las confirme. */
     proponer: (idConversation, items) => json('/api/chat/agent/projects/proposals', { method: 'POST', body: { idConversation, items } }),
     consumo: (reporte) => json('/api/chat/agent/usage', { method: 'POST', body: reporte }),
