@@ -152,6 +152,8 @@ export interface DescriptionMatch {
   ingredientShare: number;
   /** Strength matches (same set, or the sum of a combo: 4g + 0.5g = 4.5g). */
   strengthOk: boolean;
+  /** The item states exactly the same strengths as the PO (tie-break between «150MG/ML» and «75MG/0.5ML(150MG/ML)»). */
+  strengthExact: boolean;
   /** The item states a different strength. */
   strengthClash: boolean;
   formOk: boolean;
@@ -182,9 +184,13 @@ export function matchDescription(po: NormalizedDescription, itemName: string, it
   const ingredientShare = shareOf.length ? shareOf.filter(has).length / shareOf.length : 0;
   const poS = new Set(po.strengths);
   const itS = new Set(it.strengths);
+  // The PO may state more than the item: «300MG/2ML(150MG/ML)» for «300MG/ML». Then the first PO strength (the
+  // main one) must be in the item and every item strength in the PO (Cruz Verde PO 3653158, COSENTYX).
+  const subset = poS.size > 1 && itS.size > 0 && itS.has(po.strengths[0]) && [...itS].every((k) => poS.has(k));
   const strengthOk = poS.size > 0 && itS.size > 0 && (
-    [...poS].every((k) => itS.has(k)) || (sumKey([...poS]) != null && itS.has(sumKey([...poS])!))
+    [...poS].every((k) => itS.has(k)) || (sumKey([...poS]) != null && itS.has(sumKey([...poS])!)) || subset
   );
+  const strengthExact = strengthOk && poS.size === itS.size && [...poS].every((k) => itS.has(k));
   const strengthClash = poS.size > 0 && itS.size > 0 && !strengthOk;
   const formOk = po.forms.length > 0 && it.forms.some((f) => po.forms.includes(f));
   const exportVariant = !po.export && (it.export || /EXP/i.test(itemCode));
@@ -195,7 +201,7 @@ export function matchDescription(po: NormalizedDescription, itemName: string, it
   const poIng = new Set(po.ingredients);
   const poHas = (w: string) => poIng.has(w) || [...poIng].some((x) => x.length >= 5 && w.length >= 5 && (x.startsWith(w) || w.startsWith(x)));
   const extraIngredient = it.components.length > 1 && it.components.some((c) => { const m = mainWord(c); return Boolean(m) && !poHas(m); });
-  return { ingredientOk, ingredientShare, strengthOk, strengthClash, formOk, exportVariant, brandVariant, extraIngredient };
+  return { ingredientOk, ingredientShare, strengthOk, strengthExact, strengthClash, formOk, exportVariant, brandVariant, extraIngredient };
 }
 
 /** Company-wide sales of an item (any customer, recent months). */

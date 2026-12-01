@@ -37,7 +37,7 @@ type ReplyMessage = { id: number; role: string; body: string; attachments?: { fi
 const money = (v: unknown) => (v == null || v === '' ? '—' : `$ ${Number(v).toLocaleString('es-CO')}`);
 
 /** Item prediction of a PO line (server side, see lib/sales/itemPrediction.ts). */
-type MatchCandidate = { ItemCode: string; ItemName: string; score: number; reason: string; factor: number; line: Line };
+type MatchCandidate = { ItemCode: string; ItemName: string; score: number; reason: string; factor: number; line: Line; foreignName?: string };
 type Match = {
   confidence: Confidence;
   reason: string;
@@ -116,6 +116,10 @@ async function readPdf(file: File): Promise<{ pages: string[]; images: Blob[] }>
   }
   return { pages: parts, images };
 }
+
+/** A line the prediction left without item that the user or the agent filled afterwards. PURE. */
+const chosenWithoutSuggestion = (l: Record<string, unknown>, m: { confidence: Confidence; confirmed: boolean }) =>
+  m.confidence === 'ninguna' && m.confirmed && Boolean(l.ItemCode);
 
 /** Waits for the agent's JSON answer after message `sentId` (text or attached .json). null on timeout. */
 async function pollAgentJson(convId: number, sentId: number, timeoutMs: number): Promise<string | null> {
@@ -844,16 +848,22 @@ export default function SalesPdfImport({ companyId, companyName, cardCode, onLoa
                               <Stack gap={2}>
                                 <Text size="xs" c="dimmed">En la OC: {fuente || 'sin datos del artículo'}</Text>
                                 <Group gap={6} wrap="nowrap" align="center">
-                                  <Badge size="sm" color={CONFIDENCE_COLOR[m.confidence]} variant={m.confidence === 'alta' ? 'filled' : 'light'} style={{ flexShrink: 0 }}>
-                                    {CONFIDENCE_LABEL[m.confidence]}
-                                  </Badge>
+                                  {/* A line without a suggestion that the user or the agent then filled keeps «ninguna» as its
+                                      prediction, but it HAS an item: it must not look empty (Cruz Verde PO 3653158, 2026-12-01). */}
+                                  {chosenWithoutSuggestion(l, m) ? (
+                                    <Badge size="sm" color="violet" variant="light" style={{ flexShrink: 0 }}>Elegido</Badge>
+                                  ) : (
+                                    <Badge size="sm" color={CONFIDENCE_COLOR[m.confidence]} variant={m.confidence === 'alta' ? 'filled' : 'light'} style={{ flexShrink: 0 }}>
+                                      {CONFIDENCE_LABEL[m.confidence]}
+                                    </Badge>
+                                  )}
                                   {m.candidates.length > 0 ? (
                                     <Select
                                       size="xs" style={{ flex: 1, minWidth: 320 }} comboboxProps={{ zIndex: 1400, withinPortal: true, width: 'max-content', position: 'bottom-start' }} allowDeselect={false}
                                       aria-label="Artículo sugerido"
                                       title={(() => { const c = m.candidates.find((x) => x.ItemCode === String(l.ItemCode || '')); return c ? `${c.ItemCode} · ${c.ItemName}` : undefined; })()}
                                       value={String(l.ItemCode || '') || null}
-                                      data={m.candidates.map((c) => ({ value: c.ItemCode, label: `${c.ItemCode} · ${c.ItemName}${c.score ? ` (${Math.round(c.score * 100)} %)` : ''}` }))}
+                                      data={m.candidates.map((c) => ({ value: c.ItemCode, label: `${c.ItemCode} · ${c.ItemName}${c.foreignName ? ` (${c.foreignName})` : ''}${c.score ? ` (${Math.round(c.score * 100)} %)` : ''}` }))}
                                       onChange={(v) => chooseCandidate(i, v)}
                                     />
                                   ) : (
@@ -866,7 +876,7 @@ export default function SalesPdfImport({ companyId, companyName, cardCode, onLoa
                                     <Button size="compact-xs" variant="subtle" color="violet" onClick={() => setOrdersFor(i)} aria-label="Ver pedidos anteriores"><IconHistory size={14} /></Button>
                                   </Tooltip>
                                 </Group>
-                                <Text size="xs" c={m.confidence === 'ninguna' ? 'red' : 'dimmed'}>{m.reason}</Text>
+                                <Text size="xs" c={m.confidence === 'ninguna' && !chosenWithoutSuggestion(l, m) ? 'red' : 'dimmed'}>{m.reason}</Text>
                                 {(m.learned || l.patched || l.corrected || l.remember !== undefined) && (
                                   <Group gap={6} wrap="wrap">
                                     {l.patched && <Badge size="xs" color="violet" variant="light">{l.patched === 'agente' ? `Cambiado por ${agent?.displayName ?? 'el agente'}` : 'Cambiado por su indicación'}</Badge>}
