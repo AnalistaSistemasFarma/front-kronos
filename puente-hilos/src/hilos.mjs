@@ -24,7 +24,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { textoAdjuntosSalida } from './adjuntos-salida.mjs';
-import { isSidecar, writeOfficeSidecar } from './office-texto.mjs';
+import { isSidecar, sidecarBase, writeOfficeSidecar } from './office-texto.mjs';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -563,7 +563,7 @@ export async function sincronizarArchivos({ rutas, contexto, estado, descargar, 
   const esperados = new Map(p.files.map((f) => [nombreSeguro(f.fileName, `${f.id}-`), f]));
   for (const actual of readdirSync(rutas.archivos)) {
     // The `<file>.md` text of an Office file lives as long as its file (office-texto.mjs).
-    const base = isSidecar(actual) ? actual.slice(0, -3) : actual;
+    const base = sidecarBase(actual) ?? actual;
     if (!esperados.has(base)) rmSync(path.join(rutas.archivos, actual), { force: true });
   }
   let fallaron = 0;
@@ -622,7 +622,7 @@ export function armarPrompt(mensajes, adjuntos, encabezado = '') {
     return `**${autor}** escribió:\n${m.body || '(sin texto)'}`;
   });
   if (adjuntos.length > 0) {
-    const texto = adjuntos.some((a) => isSidecar(a)) ? '\nLos `.md` que terminan en .docx.md, .xlsx.md o .pptx.md son el texto que el puente extrajo del archivo de al lado: léalos con Read (el binario no se abre con Read).' : '';
+    const texto = adjuntos.some((a) => isSidecar(a)) ? '\nLos `.md` que terminan en .docx.md, .xlsx.md o .pptx.md son el texto que el puente extrajo del archivo de al lado: léalos con Read (el binario no se abre con Read). Un Excel con varias hojas trae en su .xlsx.md un índice y un archivo por hoja (.xlsx.hoja-01.md, …): lea solo la hoja que necesite.' : '';
     partes.push(`Adjuntos de estos mensajes (léalos con Read si hacen falta):\n${adjuntos.map((a) => `- ${a}`).join('\n')}${texto}`);
   }
   return encabezado + partes.join('\n\n---\n\n');
