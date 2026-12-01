@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  Anchor,
   Alert,
   Badge,
   Button,
@@ -18,7 +19,8 @@ import {
   ThemeIcon,
   Title,
 } from '@mantine/core';
-import { IconAlertCircle, IconCheck, IconDeviceFloppy, IconHistory, IconTool } from '@tabler/icons-react';
+import { IconAlertCircle, IconCheck, IconDeviceFloppy, IconHistory, IconPaperclip, IconTool } from '@tabler/icons-react';
+import { ATTACHMENT_ACCEPT, ATTACHMENT_MAX_BYTES } from '../../lib/it-dashboard/attachments';
 import {
   MAINTENANCE_KINDS,
   MAINTENANCE_NOTES_LIMIT,
@@ -28,6 +30,15 @@ import {
   type MaintenanceLog,
 } from '../../lib/it-dashboard/maintenance';
 import { formatDate, text } from './assetFormat';
+
+function readAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(new Error('No se pudo leer el archivo.'));
+    reader.readAsDataURL(file);
+  });
+}
 
 type FieldErrors = Partial<Record<keyof MaintenanceInput, string>>;
 
@@ -50,6 +61,8 @@ export default function MaintenancePanel({ assetId }: { assetId: number }) {
   const [date, setDate] = useState(todayBogota());
   const [kind, setKind] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
+  const [evidence, setEvidence] = useState<File | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -85,10 +98,12 @@ export default function MaintenancePanel({ assetId }: { assetId: number }) {
     setErrors({});
     setNotice(null);
     try {
+      if (evidence && evidence.size > ATTACHMENT_MAX_BYTES) throw new Error('La evidencia supera el máximo de 8 MB.');
+      const file = evidence ? { fileName: evidence.name, data: await readAsBase64(evidence) } : undefined;
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date, kind: kind ?? '', notes }),
+        body: JSON.stringify({ date, kind: kind ?? '', notes, file }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -98,6 +113,8 @@ export default function MaintenancePanel({ assetId }: { assetId: number }) {
       setLogs((json.logs ?? []) as MaintenanceLog[]);
       setKind(null);
       setNotes('');
+      setEvidence(null);
+      if (fileInput.current) fileInput.current.value = '';
       setNotice('Mantenimiento registrado.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo conectar con el servidor.');
@@ -155,7 +172,27 @@ export default function MaintenancePanel({ assetId }: { assetId: number }) {
             onChange={(e) => setNotes(e.currentTarget.value)}
           />
         </SimpleGrid>
-        <Group justify='flex-end'>
+        <Group justify='space-between' wrap='wrap' gap='xs'>
+          <Group gap='xs' wrap='nowrap'>
+            <Button
+              size='xs'
+              variant='light'
+              leftSection={<IconPaperclip size={14} />}
+              onClick={() => fileInput.current?.click()}
+            >
+              {evidence ? 'Cambiar evidencia' : 'Adjuntar evidencia'}
+            </Button>
+            <Text size='xs' c='dimmed' lineClamp={1}>
+              {evidence ? evidence.name : 'Opcional · PDF, imagen, Word, Excel… máx. 8 MB'}
+            </Text>
+            <input
+              ref={fileInput}
+              type='file'
+              hidden
+              accept={ATTACHMENT_ACCEPT}
+              onChange={(e) => setEvidence(e.currentTarget.files?.[0] ?? null)}
+            />
+          </Group>
           <Button size='xs' leftSection={<IconDeviceFloppy size={14} />} loading={saving} onClick={() => void save()}>
             Registrar mantenimiento
           </Button>
@@ -199,7 +236,14 @@ export default function MaintenancePanel({ assetId }: { assetId: number }) {
                         {maintenanceKindLabel(l.kind)}
                       </Badge>
                     </Table.Td>
-                    <Table.Td>{text(l.notes)}</Table.Td>
+                    <Table.Td>
+                      <Text size='sm'>{text(l.notes)}</Text>
+                      {(l.files ?? []).map((f) => (
+                        <Anchor key={f.id} href={`/api/it-dashboard/assets/${assetId}/attachments?file=${f.id}`} size='xs' display='block'>
+                          {f.fileName}
+                        </Anchor>
+                      ))}
+                    </Table.Td>
                     <Table.Td>{text(l.createdBy)}</Table.Td>
                     <Table.Td>{formatDateTime(l.createdAt)}</Table.Td>
                   </Table.Tr>

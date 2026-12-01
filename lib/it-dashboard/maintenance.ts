@@ -21,6 +21,8 @@ export interface MaintenanceLog extends MaintenanceInput {
   assetId: number;
   createdAt: string | null;
   createdBy: string | null;
+  /** Evidence files (asset_attachment rows linked to this maintenance). */
+  files?: Array<{ id: number; fileName: string }>;
 }
 
 export const MAINTENANCE_NOTES_LIMIT = 500;
