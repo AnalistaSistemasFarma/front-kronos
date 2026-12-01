@@ -33,7 +33,22 @@ export interface CompanyInternetInput {
   channelType: ChannelType | '';
   connectionType: ConnectionType | '';
   notes: string;
+  /** Secondary public IPs; publicIp is the main one (2026-12-01). */
+  secondaryIps: string[];
+  /** Device that delivers the service (router, ONT, modem…). */
+  deviceBrand: string;
+  deviceReference: string;
+  deviceSerial: string;
+  deviceOwnership: DeviceOwnership | '';
 }
+
+export const DEVICE_OWNERSHIP = [
+  { value: 'propio', label: 'Propio' },
+  { value: 'arriendo', label: 'En arriendo' },
+] as const;
+export type DeviceOwnership = (typeof DEVICE_OWNERSHIP)[number]['value'];
+export const ownershipLabel = (v: string | null | undefined) => DEVICE_OWNERSHIP.find((d) => d.value === v)?.label ?? '';
+export const MAX_SECONDARY_IPS = 15;
 
 export interface CompanyInternet extends CompanyInternetInput {
   id: number;
@@ -55,6 +70,11 @@ export const EMPTY_INTERNET_INPUT: CompanyInternetInput = {
   channelType: '',
   connectionType: '',
   notes: '',
+  secondaryIps: [],
+  deviceBrand: '',
+  deviceReference: '',
+  deviceSerial: '',
+  deviceOwnership: '',
 };
 
 export const INTERNET_FIELD_LIMITS: Record<keyof CompanyInternetInput, number> = {
@@ -69,6 +89,11 @@ export const INTERNET_FIELD_LIMITS: Record<keyof CompanyInternetInput, number> =
   channelType: 20,
   connectionType: 20,
   notes: 1000,
+  secondaryIps: 1000,
+  deviceBrand: 60,
+  deviceReference: 100,
+  deviceSerial: 100,
+  deviceOwnership: 20,
 };
 
 export const channelLabel = (v: string | null | undefined) => CHANNEL_TYPES.find((c) => c.value === v)?.label ?? '';
@@ -102,11 +127,29 @@ export function validateInternetInput(body: unknown): InternetValidation {
     channelType: asText(src.channelType),
     connectionType: asText(src.connectionType),
     notes: asText(src.notes),
+    deviceBrand: asText(src.deviceBrand),
+    deviceReference: asText(src.deviceReference),
+    deviceSerial: asText(src.deviceSerial),
+    deviceOwnership: asText(src.deviceOwnership),
   };
+  const secondaryIps = Array.from(
+    new Set(
+      (Array.isArray(src.secondaryIps) ? src.secondaryIps.map(String) : asText(src.secondaryIps).split(/[,;\s]+/))
+        .map((v) => v.trim())
+        .filter(Boolean)
+    )
+  ).filter((ip) => ip !== raw.publicIp);
   const errors: Partial<Record<keyof CompanyInternetInput, string>> = {};
 
-  for (const key of Object.keys(INTERNET_FIELD_LIMITS) as Array<keyof CompanyInternetInput>) {
+  for (const key of Object.keys(raw) as Array<keyof typeof raw>) {
     if (raw[key].length > INTERNET_FIELD_LIMITS[key]) errors[key] = `Máximo ${INTERNET_FIELD_LIMITS[key]} caracteres`;
+  }
+  const badIp = secondaryIps.find((ip) => !isIpAddress(ip));
+  if (badIp) errors.secondaryIps = `IP no válida: ${badIp}`;
+  else if (secondaryIps.length > MAX_SECONDARY_IPS) errors.secondaryIps = `Máximo ${MAX_SECONDARY_IPS} IP secundarias`;
+  else if (secondaryIps.length && !raw.publicIp) errors.publicIp = 'Defina la IP principal';
+  if (raw.deviceOwnership && !DEVICE_OWNERSHIP.some((d) => d.value === raw.deviceOwnership)) {
+    errors.deviceOwnership = 'Elija Propio o En arriendo';
   }
   if (!raw.label && !raw.provider) errors.provider = 'Escriba el proveedor o un nombre para el canal';
   if (raw.publicIp && !errors.publicIp && !isIpAddress(raw.publicIp)) errors.publicIp = 'Dirección IP no válida';
@@ -130,6 +173,8 @@ export function validateInternetInput(body: unknown): InternetValidation {
       ...raw,
       channelType: raw.channelType as ChannelType | '',
       connectionType: raw.connectionType as ConnectionType | '',
+      deviceOwnership: raw.deviceOwnership as DeviceOwnership | '',
+      secondaryIps,
     },
   };
 }

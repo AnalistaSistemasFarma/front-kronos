@@ -14,6 +14,7 @@ import { FinancePanel, PortsPanel, SuppliesPanel } from './HardwarePanels';
 import MaintenancePanel from './MaintenancePanel';
 import ChangeControlPanel from './ChangeControlPanel';
 import AssetAttachmentsPanel from './AssetAttachmentsPanel';
+import { hasManualsType } from '../../lib/it-dashboard/knowledge';
 import { isChangeControlAssetType } from '../../lib/it-dashboard/changeControl';
 import { formatDate, formatMoney, isHttpUrl, statusColor, text } from './assetFormat';
 import { iconForAssetType } from './assetTypeIcons';
@@ -177,6 +178,17 @@ export default function AssetDetailModal({
 
           {/* Files attached to any asset, below maintenance (requested 2026-11-30). */}
           <AssetAttachmentsPanel assetId={asset.id} />
+
+          {/* Knowledge repository for printers, IP phones, scanners, biometric readers and cameras (2026-12-01). */}
+          {hasManualsType(asset.type) ? (
+            <AssetAttachmentsPanel
+              assetId={asset.id}
+              baseUrl={`/api/it-dashboard/knowledge?type=asset&id=${asset.id}`}
+              title='Manual y configuración'
+              emptyText='Aún no hay manuales ni archivos de configuración.'
+              notePlaceholder='Manual de usuario, configuración, drivers…'
+            />
+          ) : null}
         </Stack>
         </Grid.Col>
         {isServer ? (

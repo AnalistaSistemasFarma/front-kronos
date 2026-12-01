@@ -43,6 +43,8 @@ import {
 } from '../../lib/it-dashboard/software';
 import ChangeControlPanel from './ChangeControlPanel';
 import ExpiryCalendar from './ExpiryCalendar';
+import SoftwareUpdatesPanel from './SoftwareUpdatesPanel';
+import AssetAttachmentsPanel from './AssetAttachmentsPanel';
 import SoftwareSections from './SoftwareSections';
 
 type FieldErrors = Partial<Record<keyof SoftwareInput, string>>;
@@ -507,7 +509,7 @@ export default function SoftwareModal({
   };
 
   const title = changesFor
-    ? `Control de cambios · ${changesFor.description}`
+    ? `Detalle · ${changesFor.description}`
     : mode === 'new'
       ? 'Registrar software'
       : typeof mode === 'object'
@@ -542,6 +544,15 @@ export default function SoftwareModal({
               Volver al listado
             </Button>
           </Group>
+          {/* Detail of a record (2026-12-01): updates, manuals and change control. */}
+          <SoftwareUpdatesPanel softwareId={changesFor.id} />
+          <AssetAttachmentsPanel
+            assetId={changesFor.id}
+            baseUrl={`/api/it-dashboard/knowledge?type=software&id=${changesFor.id}`}
+            title='Manual y configuración'
+            emptyText='Aún no hay manuales ni archivos de configuración.'
+            notePlaceholder='Manual de instalación, configuración, licencia…'
+          />
           <ChangeControlPanel targetType='software' targetId={changesFor.id} companyId={changesFor.companyId} />
         </Stack>
       ) : mode !== 'list' ? (
