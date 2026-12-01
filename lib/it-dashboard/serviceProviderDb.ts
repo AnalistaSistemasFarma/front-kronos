@@ -4,7 +4,7 @@ import { cleanLabel } from './aggregate';
 import { isExcludedCompany } from './constants';
 import type { ServiceProvider, ServiceProviderInput } from './serviceProvider';
 
-/** Table it_service_provider (prisma/manual/2026-12-01-it-dashboard-lote3.sql). */
+/** Table it_service_provider (prisma/manual/2026-12-01-it-dashboard-providers-knowledge.sql). */
 
 type Row = {
   id: number;

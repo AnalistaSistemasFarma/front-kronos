@@ -2,7 +2,7 @@ import { prisma } from '../prisma';
 import type { AssetAttachment } from './attachments';
 import type { KnowledgeTarget, SoftwareUpdate, SoftwareUpdateInput } from './knowledge';
 
-/** Tables it_knowledge_file and it_software_update (prisma/manual/2026-12-01-it-dashboard-lote3.sql). */
+/** Tables it_knowledge_file and it_software_update (prisma/manual/2026-12-01-it-dashboard-providers-knowledge.sql). */
 
 export async function listKnowledgeFiles(target: KnowledgeTarget, targetId: number): Promise<AssetAttachment[]> {
   const rows = await prisma.$queryRaw<
