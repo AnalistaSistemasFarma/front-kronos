@@ -9,6 +9,7 @@ import toast from 'react-hot-toast';
 import SapLookupInput from '../purchases/SapLookupInput';
 import SalesSearchModal, { type SearchKind } from './SalesSearchModal';
 import SalesPdfImport, { type PdfOffer } from './SalesPdfImport';
+import { TransportBadge, TransportSummary, useItemTransport } from './TransportBadge';
 import { sapErrorText } from '../../../../lib/purchases/sapErrorHint';
 
 /**
@@ -254,6 +255,7 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
     }
   };
 
+  const transport = useItemTransport(companyId, lines.map((l) => l.ItemCode));
   const lineTotal = (l: Line) => Number(l.Quantity || 0) * Number(l.UnitPrice || 0);
   const total = lines.reduce((a, l) => a + lineTotal(l), 0);
   const LINES_PER_PAGE = 50;
@@ -480,18 +482,24 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
             </Button>
           </Group>
         </Group>
+        {transport.enabled && (
+          <div style={{ marginBottom: 6 }}>
+            <TransportSummary types={lines.filter((l) => !empty(l.ItemCode)).map((l) => transport.items[String(l.ItemCode).trim()]?.transport)} />
+          </div>
+        )}
         {missingWarehouseCount > 0 && (
           <Alert color="orange" variant="light" p="xs" mb={6}>
             {missingWarehouseCount} línea(s) sin bodega. Elija la bodega arriba y use Asignar a las líneas sin bodega.
           </Alert>
         )}
         <ScrollArea type="auto" offsetScrollbars>
-          <Table withTableBorder withColumnBorders verticalSpacing={4} horizontalSpacing={6} style={{ minWidth: 1100 }}>
+          <Table withTableBorder withColumnBorders verticalSpacing={4} horizontalSpacing={6} style={{ minWidth: transport.enabled ? 1200 : 1100 }}>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th style={{ width: 36 }}>#</Table.Th>
                 <Table.Th style={{ minWidth: 220 }}>Artículo <Text span c="red">*</Text></Table.Th>
                 <Table.Th style={{ minWidth: 220 }}>Descripción</Table.Th>
+                {transport.enabled && <Table.Th style={{ minWidth: 100 }}>Transporte</Table.Th>}
                 <Table.Th style={{ minWidth: 110 }}>Cantidad <Text span c="red">*</Text></Table.Th>
                 <Table.Th style={{ minWidth: 140 }}>Precio de lista</Table.Th>
                 <Table.Th style={{ minWidth: 140 }}>Precio <Text span c="red">*</Text></Table.Th>
@@ -545,6 +553,11 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
                       </Group>
                     )}
                   </Table.Td>
+                  {transport.enabled && (
+                    <Table.Td style={{ verticalAlign: 'top' }}>
+                      {l.ItemCode ? <TransportBadge info={transport.items[String(l.ItemCode).trim()]} /> : null}
+                    </Table.Td>
+                  )}
                   <Table.Td style={{ verticalAlign: 'top' }}>
                     <NumberInput size="xs" min={0} allowNegative={false} thousandSeparator="." decimalSeparator="," value={l.Quantity ?? ''} onChange={(v) => setLine(i, { Quantity: v })}
                       error={errorFor(`DocumentLines[${i}].Quantity`) ?? (tried && !(Number(l.Quantity) > 0) ? 'Obligatorio' : undefined)} aria-label={`Cantidad línea ${i + 1}`} />
