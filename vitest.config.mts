@@ -44,7 +44,7 @@ export default defineConfig({
       'app/api/integrations/orion/**/*.test.ts',
       // `app/api/help-desk/dashboard/**`: Dashboard Helpdesk (subprocess access, aggregates only).
       'app/api/help-desk/dashboard/**/*.test.ts',
-      // Cruce Órdenes de Venta y Compra: rutas OData del Service Layer (funciones puras).
+      // Sales/purchase order match: Service Layer OData paths (pure functions).
       'app/(hub)/process/sales/matchpurchasesalessorders/**/*.test.ts',
       'components/sgc/**/*.test.ts',
       // Medidor del consumo de Anthropic en Proyectos (render del marcado, 2026-10-22).

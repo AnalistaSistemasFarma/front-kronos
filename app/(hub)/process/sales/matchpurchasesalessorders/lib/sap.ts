@@ -415,7 +415,7 @@ export async function getPurchaseOrderAttachmentFile(
           `[cruce OV/OC] Anexo no disponible con ${path} (TargetPath ${String(l.TargetPath ?? '')}):`,
           err instanceof SapError ? `${err.status} ${err.friendly}` : err
         );
-        // Solo se reintenta cuando SAP dice que no encuentra el archivo (4xx); lo demás se propaga.
+        // Retry only when SAP says the file was not found (4xx); anything else is rethrown.
         if (!(err instanceof SapError) || err.status >= 500 || err.status === 401) throw err;
       }
     }

@@ -89,7 +89,7 @@ function queryParams(f: MatchFilters, skip: number): URLSearchParams {
   if (f.hasSalesOrder) params.append('has_sales_order', f.hasSalesOrder);
   if (f.date_from) params.append('date_from', f.date_from);
   if (f.date_to) params.append('date_to', f.date_to);
-  // Cursor de paginación (posición en SAP desde donde se leen las OC).
+  // Pagination cursor (SAP position from which purchase orders are read).
   params.append('skip', String(skip));
   return params;
 }
@@ -219,9 +219,9 @@ function MatchSalesPurchaseOrdersPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
 
-  // Borrador del panel: no consulta hasta pulsar «Aplicar filtros».
+  // Panel draft: no query until «Aplicar filtros» is clicked.
   const [draft, setDraft] = useState<MatchFilters>(EMPTY_MATCH_FILTERS);
-  // Filtros con los que se cargó la lista (se reutilizan al cambiar de página).
+  // Filters the list was loaded with (reused when changing pages).
   const [applied, setApplied] = useState<MatchFilters | null>(null);
   const [rows, setRows] = useState<MatchOrderRow[]>([]);
   const [total, setTotal] = useState<number | null>(0);
@@ -236,25 +236,25 @@ function MatchSalesPurchaseOrdersPage() {
   const [filtersExpanded, setFiltersExpanded] = useState(true);
   const [selected, setSelected] = useState<MatchOrderRow | null>(null);
   const requestSeqRef = useRef(0);
-  // Empresa Cliente (única): empresas del endpoint + externas fijas (sin SAP).
+  // Client company (single): endpoint companies + fixed external ones (no SAP).
   const clientCompanyOptions = [
     { group: 'Empresas con SAP', items: companyOptions },
     { group: 'Empresas externas', items: EXTERNAL_COMPANIES.map((c) => ({ value: String(c.id), label: c.name })) },
   ];
-  // Cursor (posición en SAP) donde empieza cada página: [0, 50, …]. Con filtros de OV no es
-  // (página - 1) * 50, porque se saltan las OC que no cumplen; lo dice el servidor (nextSkip).
+  // Cursor (SAP position) where each page starts: [0, 50, …]. With sales order filters it is not
+  // (page - 1) * 50, because non-matching purchase orders are skipped; the server reports it (nextSkip).
   const pageStartsRef = useRef<number[]>([0]);
-  // Filas mostradas antes de cada página (para el rango «51–100»), por si una página quedó corta.
+  // Rows shown before each page (for the «51–100» range), in case a page came back short.
   const rowOffsetsRef = useRef<number[]>([0]);
-  // OC revisadas en SAP para la página actual (con filtros de OV puede pasar de 50).
+  // Purchase orders scanned in SAP for the current page (with sales order filters it can exceed 50).
   const [scanned, setScanned] = useState(0);
 
   const colWidths = useColumnWidths('cruce-ordenes-venta-compra', {
     empresas: 280,
     ordenes: 190,
-    estados: 190,
-    fechas: 190,
-    comentarios: 320,
+    statuses: 190,
+    dates: 190,
+    comments: 320,
     total: 160,
   });
 
@@ -263,7 +263,7 @@ function MatchSalesPurchaseOrdersPage() {
     if (!session) router.push('/login');
   }, [session, status, router]);
 
-  // Empresas con SAP configurado: opciones de Empresa Cliente (única) y Empresa Proveedor (múltiple).
+  // Companies with SAP configured: options for Client company (single) and Supplier company (multiple).
   useEffect(() => {
     if (!session) return;
     let cancelled = false;
@@ -295,7 +295,7 @@ function MatchSalesPurchaseOrdersPage() {
       const skip = pageStartsRef.current[page - 1] ?? (page - 1) * PAGE_SIZE;
       const data = await fetchMatchOrders(filters, skip);
       if (seq !== requestSeqRef.current) return;
-      // Inicio de la página siguiente; las posteriores se descartan (se recalculan al avanzar).
+      // Start of the next page; later ones are dropped (recomputed when moving forward).
       pageStartsRef.current = pageStartsRef.current.slice(0, page);
       if (data.nextSkip !== null) pageStartsRef.current[page] = data.nextSkip;
       rowOffsetsRef.current = rowOffsetsRef.current.slice(0, page);
@@ -350,7 +350,7 @@ function MatchSalesPurchaseOrdersPage() {
   };
 
   const rowOffset = rowOffsetsRef.current[currentPage - 1] ?? (currentPage - 1) * PAGE_SIZE;
-  // Sin total de SAP, la paginación se extiende una página mientras haya más.
+  // Without a SAP total, pagination extends one page while there are more.
   const totalPages =
     total !== null ? Math.max(1, Math.ceil(total / PAGE_SIZE)) : currentPage + (hasMore ? 1 : 0);
   const activeFilters =
@@ -708,9 +708,9 @@ function MatchSalesPurchaseOrdersPage() {
               <Table.Tr>
                 <ResizableTh col='empresas' width={colWidths.widths.empresas} onResize={colWidths.setWidth}>Empresas</ResizableTh>
                 <ResizableTh col='ordenes' width={colWidths.widths.ordenes} onResize={colWidths.setWidth}>Órdenes</ResizableTh>
-                <ResizableTh col='estados' width={colWidths.widths.estados} onResize={colWidths.setWidth}>Estados</ResizableTh>
-                <ResizableTh col='fechas' width={colWidths.widths.fechas} onResize={colWidths.setWidth}>Fechas de creación</ResizableTh>
-                <ResizableTh col='comentarios' width={colWidths.widths.comentarios} onResize={colWidths.setWidth}>Comentarios</ResizableTh>
+                <ResizableTh col='statuses' width={colWidths.widths.statuses} onResize={colWidths.setWidth}>Estados</ResizableTh>
+                <ResizableTh col='dates' width={colWidths.widths.dates} onResize={colWidths.setWidth}>Fechas de creación</ResizableTh>
+                <ResizableTh col='comments' width={colWidths.widths.comments} onResize={colWidths.setWidth}>Comentarios</ResizableTh>
                 <ResizableTh col='total' width={colWidths.widths.total} onResize={colWidths.setWidth} style={{ textAlign: 'right' }}>Total</ResizableTh>
               </Table.Tr>
             </Table.Thead>
