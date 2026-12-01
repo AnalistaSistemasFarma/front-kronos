@@ -1,13 +1,15 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Alert, Badge, Button, Card, Group, Modal, ScrollArea, Select, Table, Text, Textarea } from '@mantine/core';
-import { IconArrowBackUp, IconCalendar, IconCash, IconFileInvoice, IconFileText, IconMapPin, IconMessage, IconPaperclip, IconPencil, IconSend, IconUser, IconX } from '@tabler/icons-react';
+import { ActionIcon, Alert, Badge, Button, Card, Group, Modal, ScrollArea, Select, Table, Text, Textarea, Tooltip } from '@mantine/core';
+import { IconArrowBackUp, IconChevronDown, IconChevronRight, IconCalendar, IconCash, IconFileInvoice, IconFileText, IconMapPin, IconMessage, IconPaperclip, IconPencil, IconSend, IconUser, IconX } from '@tabler/icons-react';
 import SalesInlineForm from './SalesInlineForm';
 import { STATE_LABELS } from '../../../../lib/sales/states';
 import SalesCreditPanel from './SalesCreditPanel';
 import RelationMap, { type RelDoc } from './RelationMap';
 import { TransportBadge, TransportSummary, useItemTransport } from './TransportBadge';
+import { CUSTOMER_DOC_LABEL } from '../../../../lib/sales/customerOrders';
+import { priceChangePct, type ItemPriceHistory } from '../../../../lib/sales/priceHistory';
 
 /**
  * Bloque «Oferta de venta en SAP» dentro del detalle de la solicitud: datos del borrador,
@@ -116,6 +118,26 @@ export default function SalesOfferDetail({ requestId, onLoaded, mb }: { requestI
   }, [requestId, reload]);
 
   const transport = useItemTransport(sale?.companyId ?? 0, sale?.draft?.DocumentLines?.map((l) => String(l.ItemCode ?? '')) ?? []);
+  // Customer price history per item (invoices and orders, 12 months): the approver sees the previous prices per line.
+  const [history, setHistory] = useState<{ months: number; items: Record<string, ItemPriceHistory> } | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [openLine, setOpenLine] = useState<number | null>(null);
+  useEffect(() => {
+    if (!requestId || !sale) return;
+    let cancelled = false;
+    setHistoryError(null);
+    fetch(`/api/sales/price-history?requestId=${requestId}`, { cache: 'no-store' })
+      .then(async (r) => {
+        const x = await r.json().catch(() => ({}));
+        if (cancelled) return;
+        if (!r.ok) throw new Error(x.error || 'No se pudo leer el historial de precios del cliente');
+        setHistory({ months: Number(x.months ?? 12), items: x.items ?? {} });
+      })
+      .catch((e) => !cancelled && setHistoryError((e as Error).message));
+    return () => {
+      cancelled = true;
+    };
+  }, [requestId, sale]);
 
   if (error) return <Alert color='yellow' title='Oferta de venta en SAP' mb={mb}>{error}</Alert>;
   // Mientras carga no se muestra nada: la mayoría de las solicitudes no son de ventas.
@@ -269,18 +291,77 @@ export default function SalesOfferDetail({ requestId, onLoaded, mb }: { requestI
               <Table.Th>#</Table.Th><Table.Th>Artículo</Table.Th><Table.Th>Descripción</Table.Th>{transport.enabled && <Table.Th>Transporte</Table.Th>}<Table.Th>Bodega</Table.Th>
               <Table.Th style={{ textAlign: 'right' }}>Cantidad</Table.Th><Table.Th style={{ textAlign: 'right' }}>Precio lista</Table.Th>
               <Table.Th style={{ textAlign: 'right' }}>Precio</Table.Th><Table.Th style={{ textAlign: 'right' }}>Total</Table.Th>
+              {requestId ? <Table.Th style={{ minWidth: 190 }}>{`Ventas anteriores al cliente (${history?.months ?? 12} meses)`}</Table.Th> : null}
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {d.DocumentLines.map((l, i) => (
-              <Table.Tr key={i}>
+            {d.DocumentLines.map((l, i) => {
+              const h = history?.items[String(l.ItemCode ?? '')];
+              const pct = h ? priceChangePct(Number(l.UnitPrice ?? 0), h.lastPrice) : null;
+              const differsFromList = l.U_SEND_PriceLP == null || Number(l.U_SEND_PriceLP) !== Number(l.UnitPrice);
+              return (
+              <React.Fragment key={i}>
+              <Table.Tr style={differsFromList ? { background: 'var(--mantine-color-orange-light)' } : undefined}>
                 <Table.Td>{i + 1}</Table.Td><Table.Td>{String(l.ItemCode ?? '')}</Table.Td><Table.Td>{String(l.ItemDescription ?? '')}</Table.Td>
                 {transport.enabled && <Table.Td><TransportBadge info={transport.items[String(l.ItemCode ?? '').trim()]} /></Table.Td>}
                 <Table.Td>{String(l.WarehouseCode ?? '')}</Table.Td><Table.Td style={{ textAlign: 'right' }}>{qty(l.Quantity)}</Table.Td>
                 <Table.Td style={{ textAlign: 'right' }}>{money(l.U_SEND_PriceLP)}</Table.Td><Table.Td style={{ textAlign: 'right' }}>{money(l.UnitPrice)}</Table.Td>
                 <Table.Td style={{ textAlign: 'right' }}>{money(l.LineTotal)}</Table.Td>
+                {requestId ? (
+                  <Table.Td>
+                    {!history && !historyError ? <Text size='xs' c='dimmed'>Cargando…</Text> : null}
+                    {historyError && i === 0 ? <Text size='xs' c='red'>{historyError}</Text> : null}
+                    {h && h.lastPrice == null ? <Text size='xs' c='dimmed'>Sin ventas anteriores</Text> : null}
+                    {h && h.lastPrice != null ? (
+                      <Group gap={4} wrap='nowrap'>
+                        <ActionIcon size='sm' variant='subtle' aria-label={`Ver historial de la línea ${i + 1}`} onClick={() => setOpenLine(openLine === i ? null : i)}>
+                          {openLine === i ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
+                        </ActionIcon>
+                        <Tooltip label={`${h.count} documento(s); mínimo ${money(h.minPrice)}, máximo ${money(h.maxPrice)}`} withArrow>
+                          <Text size='xs'>{`Últ. ${money(h.lastPrice)} · ${h.lastDate ?? ''}`}</Text>
+                        </Tooltip>
+                        {pct != null && pct !== 0 ? <Badge size='xs' variant='light' color={pct < 0 ? 'red' : 'teal'}>{`${pct > 0 ? '+' : ''}${pct.toLocaleString('es-CO')} %`}</Badge> : null}
+                      </Group>
+                    ) : null}
+                  </Table.Td>
+                ) : null}
               </Table.Tr>
-            ))}
+              {openLine === i && h && h.lines.length > 0 ? (
+                <Table.Tr>
+                  <Table.Td colSpan={20} style={{ background: 'var(--mantine-color-default-hover)' }}>
+                    <Text size='xs' fw={600} mb={4}>{`Ventas anteriores de ${String(l.ItemCode ?? '')} a este cliente (más recientes primero)`}</Text>
+                    <Table withTableBorder verticalSpacing={2} fz='xs'>
+                      <Table.Thead>
+                        <Table.Tr>
+                          <Table.Th>Fecha</Table.Th><Table.Th>Documento</Table.Th><Table.Th>OC del cliente</Table.Th>
+                          <Table.Th style={{ textAlign: 'right' }}>Cantidad</Table.Th><Table.Th style={{ textAlign: 'right' }}>Precio</Table.Th>
+                          <Table.Th style={{ textAlign: 'right' }}>{'Precio de esta oferta vs. ese'}</Table.Th>
+                        </Table.Tr>
+                      </Table.Thead>
+                      <Table.Tbody>
+                        {h.lines.map((x) => {
+                          const p = priceChangePct(Number(l.UnitPrice ?? 0), x.unitPrice);
+                          return (
+                            <Table.Tr key={`${x.type}-${x.docEntry}-${x.unitPrice}`}>
+                              <Table.Td>{x.docDate}</Table.Td>
+                              <Table.Td>{`${CUSTOMER_DOC_LABEL[x.type]} ${x.docNum}`}</Table.Td>
+                              <Table.Td>{x.numAtCard || '—'}</Table.Td>
+                              <Table.Td style={{ textAlign: 'right' }}>{qty(x.quantity)}</Table.Td>
+                              <Table.Td style={{ textAlign: 'right' }}>{money(x.unitPrice)}</Table.Td>
+                              <Table.Td style={{ textAlign: 'right' }}>
+                                {p == null ? '—' : <Text span size='xs' c={p < 0 ? 'red' : p > 0 ? 'teal' : undefined}>{`${p > 0 ? '+' : ''}${p.toLocaleString('es-CO')} %`}</Text>}
+                              </Table.Td>
+                            </Table.Tr>
+                          );
+                        })}
+                      </Table.Tbody>
+                    </Table>
+                  </Table.Td>
+                </Table.Tr>
+              ) : null}
+              </React.Fragment>
+              );
+            })}
           </Table.Tbody>
         </Table>
       </ScrollArea>

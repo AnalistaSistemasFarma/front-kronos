@@ -3,9 +3,9 @@
  * enviarlo: autorizacion de precios (AP), extracupo (AE) o pedido directo.
  *
  * Reglas de negocio (Nicolas Rivera, 2026-10-27 y 2026-10-30):
- *  - OLP valida SOLO el cupo (sin autorizacion de precios).
- *  - Las demas compañias (Farmalogica, Ryan, Abamia, Meditrack, Kelab, GSS)
- *    validan precio y cupo con las mismas reglas.
+ *  - Las compañias validan precio y cupo con las mismas reglas.
+ *  - OLP validaba SOLO el cupo; desde 2026-12-01 tambien valida precio, como en
+ *    SAPSEND (valida_precio = 1 y la rama de precios en su flujo).
  * Eso se expresa por empresa con `validaPrecio`; el motor no conoce empresas.
  *
  * Cupo (igual a SAPSEND, useSendToApproveQuotation.jsx):
@@ -21,7 +21,7 @@
  */
 
 export interface SalesRulesConfig {
-  /** Activa la regla y la etapa de precios. OLP = false. */
+  /** Activa la regla y la etapa de precios (por empresa, sales_company_config.valida_precio). */
   validaPrecio: boolean;
   /** Si es true, solo un precio MENOR al de lista pide autorizacion. */
   precioSoloSiMenor: boolean;
