@@ -23,10 +23,10 @@ function chunks<T>(xs: T[], n = CHUNK): T[][] {
 }
 
 type RawItem = {
-  ItemCode: string; ItemName?: string; Frozen?: string; SalesItem?: string; SalesQtyPerPackUnit?: number; BarCode?: string;
+  ItemCode: string; ItemName?: string; ForeignName?: string; Frozen?: string; SalesItem?: string; SalesQtyPerPackUnit?: number; BarCode?: string;
   ItemsGroupCode?: number; QuantityOnStock?: number;
 };
-const ITEM_FIELDS = 'ItemCode,ItemName,Frozen,SalesItem,SalesQtyPerPackUnit,BarCode,ItemsGroupCode,QuantityOnStock';
+const ITEM_FIELDS = 'ItemCode,ItemName,ForeignName,Frozen,SalesItem,SalesQtyPerPackUnit,BarCode,ItemsGroupCode,QuantityOnStock';
 
 /** Item groups that hold raw materials, semi-finished goods or packaging (by name: «MP Cefalosporinas», «PP Penicilinas»…). PURE. */
 export const RAW_GROUP_RE = /^(MP|PP)\b|MATERIA[S]? PRIMA|MATERIAL DE EMPAQUE|INSUMO|ETIQUETA|PLEGADIZA|MANO DE OBRA|^CIF$/i;
@@ -35,8 +35,10 @@ export function toItemInfo(r: RawItem, rawGroups: Set<number> = new Set()): Item
   const name = String(r.ItemName ?? '');
   const pack = Number(r.SalesQtyPerPackUnit) > 1 ? Number(r.SalesQtyPerPackUnit) : packFromName(name);
   const rawMaterial = /^MP/i.test(String(r.ItemCode)) || (r.ItemsGroupCode != null && rawGroups.has(Number(r.ItemsGroupCode)));
+  const foreign = String(r.ForeignName ?? '').trim();
   return {
     ItemCode: String(r.ItemCode), ItemName: name, active: r.Frozen !== 'tYES' && r.SalesItem === 'tYES', pack,
+    ...(foreign && foreign.toUpperCase() !== name.trim().toUpperCase() ? { foreignName: foreign } : {}),
     ...(r.BarCode ? { barcode: String(r.BarCode) } : {}),
     ...(r.QuantityOnStock != null ? { stock: Number(r.QuantityOnStock) } : {}),
     ...(rawMaterial ? { rawMaterial } : {}),
@@ -66,17 +68,40 @@ async function rawItemGroups(sap: SapSession): Promise<Set<number>> {
   });
 }
 
+/**
+ * Item master fields that hold another company's code for the item (OLP: U_IT_SKU_Proveedor, «SKU Proveedor»).
+ * Customer POs often print that code (Cruz Verde, 2026-12-01). Only the fields that exist in the company's SAP are used.
+ */
+export const SKU_FIELDS = ['IT_SKU_Proveedor'];
+
+async function skuFields(sap: SapSession): Promise<string[]> {
+  return cached(`sku|${companyKey(sap)}`, async () => {
+    const filter = SKU_FIELDS.map((f) => `Name eq ${q(f)}`).join(' or ');
+    const r = await sapGet<{ value?: { Name: string }[] }>(sap, `UserFieldsMD?$select=Name&$filter=TableName eq 'OITM' and (${filter})`).catch(() => ({ value: [] }));
+    return (r.value ?? []).map((x) => `U_${x.Name}`);
+  });
+}
+
+/** Codes printed on a PO line that may be an item SKU: the raw code, customer reference and barcode, as written. PURE. */
+export function skuKeys(l: { ItemCode?: unknown; ClientCode?: unknown; Barcode?: unknown }): string[] {
+  return [...new Set([l.ItemCode, l.ClientCode, l.Barcode].map((v) => String(v ?? '').trim().toUpperCase()).filter((v) => v.length >= 3 && v.length <= 50))];
+}
+
 /** Master items cap per ingredient query chunk. */
 export const MASTER_CAP = 400;
 /** Company-wide sales lines read per chunk of item codes (newest first). */
 export const SALES_CAP = 1000;
 
-/** Active sales items whose name contains any of the ingredient tokens. One query per chunk of 10 tokens, cached. */
+/**
+ * Active sales items whose name OR foreign name contains any of the ingredient tokens. One query per chunk of 10
+ * tokens, cached. The foreign name (OITM.FrgnName) holds the brand in OLP («TAFINLAR 50MG…» for «DABRAFENIB 50MG…»)
+ * and Cruz Verde orders by brand (Nicolás Rivera, 2026-12-01, SynerLink msg 43764).
+ */
 async function masterByIngredients(sap: SapSession, tokens: string[]): Promise<RawItem[]> {
   const out: RawItem[] = [];
   for (const part of chunks([...new Set(tokens)].sort(), 10)) {
-    const f = part.map((t) => `contains(ItemName,${q(t.toUpperCase())})`).join(' or ');
-    const rows = await cached(`master|${companyKey(sap)}|${part.join(',')}`, () =>
+    const f = part.flatMap((t) => [`contains(ItemName,${q(t.toUpperCase())})`, `contains(ForeignName,${q(t.toUpperCase())})`]).join(' or ');
+    const rows = await cached(`master2|${companyKey(sap)}|${part.join(',')}`, () =>
       sapGetAll<RawItem>(sap, `Items?$select=${ITEM_FIELDS}&$filter=(${f}) and Frozen eq 'tNO' and SalesItem eq 'tYES'`, { pageSize: 200, cap: MASTER_CAP }).catch(() => [] as RawItem[]));
     out.push(...rows);
   }
@@ -234,6 +259,25 @@ export async function resolveItems(sap: SapSession, a: { cardCode: string; input
     for (const x of r.value ?? []) byCatalog.set(String(x.Substitute), new Set([...(byCatalog.get(String(x.Substitute)) ?? []), String(x.ItemCode)]));
   }
 
+  // 2b) SKU field of the item master (another company's code for the item, e.g. OLP U_IT_SKU_Proveedor).
+  const bySku = new Map<string, Set<string>>();
+  const skuOfLine = input.map((l) => skuKeys(l));
+  const fields = await skuFields(sap);
+  const allSku = [...new Set(skuOfLine.flat())];
+  for (const field of fields) {
+    for (const part of chunks(allSku)) {
+      const r = await sapGet<{ value?: (RawItem & Record<string, unknown>)[] }>(
+        sap, `Items?$select=${ITEM_FIELDS},${field}&$filter=${part.map((c) => `${field} eq ${q(c)}`).join(' or ')}`, { Prefer: `odata.maxpagesize=${CHUNK * 4}` }
+      ).catch(() => ({ value: [] }));
+      for (const it of r.value ?? []) {
+        const sku = String(it[field] ?? '').trim().toUpperCase();
+        if (!sku) continue;
+        items.set(String(it.ItemCode), toItemInfo(it));
+        bySku.set(sku, new Set([...(bySku.get(sku) ?? []), String(it.ItemCode)]));
+      }
+    }
+  }
+
   // 3) Customer history (one bulk read, shared by all lines).
   const history = await customerHistory(sap, cardCode, a.today);
 
@@ -243,7 +287,8 @@ export async function resolveItems(sap: SapSession, a: { cardCode: string; input
   const masterOf = new Map<number, string[]>();
   const strongOf = (i: number) => {
     const k = keys[i];
-    return Boolean((k.code && items.has(k.code)) || (k.barcode && byBarcode.get(k.barcode)?.size) || [k.clientRef, k.barcode, k.code].some((c) => c && byCatalog.get(c)?.size));
+    return Boolean((k.code && items.has(k.code)) || (k.barcode && byBarcode.get(k.barcode)?.size) || [k.clientRef, k.barcode, k.code].some((c) => c && byCatalog.get(c)?.size)
+      || skuOfLine[i].some((c) => bySku.get(c)?.size));
   };
   const descLines = input.map((l, i) => ({ i, l })).filter(({ i, l }) => !strongOf(i) && l.ItemDescription);
   const tokensOf = new Map(descLines.map(({ i, l }) => [i, searchTokens(normalizeDescription(String(l.ItemDescription)))]));
@@ -253,10 +298,11 @@ export async function resolveItems(sap: SapSession, a: { cardCode: string; input
     rawGroups = await rawItemGroups(sap);
     const found = await masterByIngredients(sap, allTokens);
     for (const it of found) items.set(String(it.ItemCode), toItemInfo(it, rawGroups));
-    const norm = new Map(found.map((it) => [String(it.ItemCode), normalizeDescription(String(it.ItemName ?? '')).text]));
+    // Name and foreign name (brand): the tokens must all be in one of them.
+    const norm = new Map(found.map((it) => [String(it.ItemCode), [it.ItemName, it.ForeignName].filter(Boolean).map((x) => normalizeDescription(String(x)).text)]));
     for (const [i, toks] of tokensOf) {
       if (!toks.length) continue;
-      masterOf.set(i, [...norm].filter(([, n]) => toks.every((t) => n.includes(t))).map(([c]) => c));
+      masterOf.set(i, [...norm].filter(([, ns]) => ns.some((n) => toks.every((t) => n.includes(t)))).map(([c]) => c));
     }
   }
   for (const { i, l } of descLines) {
@@ -265,8 +311,8 @@ export async function resolveItems(sap: SapSession, a: { cardCode: string; input
     const key = terms.join('|');
     if (!terms.length) continue;
     if (!masterByKey.has(key)) {
-      const f = terms.map((t) => `contains(ItemName,${q(t)})`).join(' and ');
-      const r = await sapGet<{ value?: RawItem[] }>(sap, `Items?$select=${ITEM_FIELDS}&$filter=${f} and Frozen eq 'tNO' and SalesItem eq 'tYES'&$top=12`, { Prefer: 'odata.maxpagesize=12' }).catch(() => ({ value: [] }));
+      const f = ['ItemName', 'ForeignName'].map((field) => `(${terms.map((t) => `contains(${field},${q(t)})`).join(' and ')})`).join(' or ');
+      const r = await sapGet<{ value?: RawItem[] }>(sap, `Items?$select=${ITEM_FIELDS}&$filter=(${f}) and Frozen eq 'tNO' and SalesItem eq 'tYES'&$top=12`, { Prefer: 'odata.maxpagesize=12' }).catch(() => ({ value: [] }));
       for (const it of r.value ?? []) items.set(String(it.ItemCode), toItemInfo(it, rawGroups));
       masterByKey.set(key, (r.value ?? []).map((x) => String(x.ItemCode)));
     }
@@ -290,6 +336,7 @@ export async function resolveItems(sap: SapSession, a: { cardCode: string; input
       barcode: [...new Set([k.barcode, twinBarcode(k.code), twinBarcode(k.clientRef)].filter(Boolean).flatMap((b) => [...(byBarcode.get(b) ?? [])]))],
       catalog: [...new Set([k.clientRef, k.barcode, k.code].filter(Boolean).flatMap((c) => [...(byCatalog.get(c) ?? [])]))],
       clientRef: k.clientRef && items.has(k.clientRef) ? k.clientRef : undefined,
+      sku: [...new Set(skuOfLine[i].flatMap((c) => [...(bySku.get(c) ?? [])]))],
       master: masterOf.get(i) ?? [],
     };
     return { input: { ...l, Barcode: k.barcode, ClientCode: k.clientRef }, prediction: rankLine(l, signals, items, history, sales) };

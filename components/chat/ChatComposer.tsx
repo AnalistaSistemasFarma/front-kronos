@@ -35,6 +35,7 @@ import {
   IconLink,
   IconList,
   IconListNumbers,
+  IconMicrophone,
   IconMoodSmile,
   IconPaperclip,
   IconPlus,
@@ -55,6 +56,8 @@ import {
 } from '../../lib/chat/attachments';
 import { MAX_UPLOAD_REQUEST_BYTES } from '../../lib/attachments/uploadRules';
 import ChatVoice from './ChatVoice';
+import ChatVoiceRecorderBar from './ChatVoiceRecorderBar';
+import { useVoiceRecorder, type RecordedVoiceNote } from './useVoiceRecorder';
 import ChatExpresiones from './ChatExpresiones';
 import ChatMisStickers from './ChatMisStickers';
 import type { MediaParaEnviar } from './useChatConversation';
@@ -179,7 +182,7 @@ export interface MencionCandidato {
 
 const ChatComposer = forwardRef<ChatComposerHandle, {
   /** Devuelve lo que quiera (p. ej. si el envío tuvo éxito); aquí solo se espera. */
-  onSend: (body: string, files: File[]) => void | Promise<unknown>;
+  onSend: (body: string, files: File[], options?: { voiceDurationMs?: number }) => void | Promise<unknown>;
   disabled?: boolean;
   sending?: boolean;
   placeholder?: string;
@@ -538,6 +541,19 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
     });
   }, [value]);
 
+  /* ─────────── Voice notes (2026-11-26, Nicolás, conv 1 msg 41101) ─────────── */
+  const sendVoiceNote = useCallback(
+    async (note: RecordedVoiceNote | null) => {
+      if (!note) return;
+      await onSend('', [note.file], { voiceDurationMs: note.durationMs });
+    },
+    [onSend]
+  );
+  const grabadora = useVoiceRecorder((note) => void sendVoiceNote(note));
+  const grabando = grabadora.state !== 'idle';
+  // Like WhatsApp/Teams: with nothing written, the send slot is the mic.
+  const showMicrophone = !disabled && !sending && value.trim().length === 0 && files.length === 0 && !preview;
+
   const submit = useCallback(async () => {
     if (!canSend) return;
     const body = value.trim();
@@ -764,7 +780,7 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
   }, [enCelular]);
 
   // Opened from the «+» menu. On the phone the sheet replaces the keyboard.
-  const abrirExpresiones = useCallback(() => {
+  const openExpressions = useCallback(() => {
     if (!expresiones) alternarExpresiones();
   }, [expresiones, alternarExpresiones]);
 
@@ -803,7 +819,7 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
         {onEnviarMedia && (
           <Menu.Item
             leftSection={<IconMoodSmile size={14} />}
-            onClick={abrirExpresiones}
+            onClick={openExpressions}
             data-testid='chat-boton-expresiones'
           >
             Emojis, stickers y GIF
@@ -833,7 +849,7 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
 
   // Phone only: while the sheet replaces the keyboard, the «+» turns into a
   // keyboard button that brings the keyboard back (WhatsApp/Telegram).
-  const botonTeclado = (
+  const keyboardButton = (
     <ActionIcon
       className='chat-composer__plus'
       variant='light'
@@ -850,7 +866,28 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
 
   /* Send: filled circle in the accent color, greyed out while there is nothing
      to send. The Enter / Shift+Enter hint lives in its tooltip. */
-  const botonEnviar = (
+  const microphoneButton = (
+    <Tooltip label='Grabar una nota de voz' withArrow>
+      <ActionIcon
+        className='chat-composer__send chat-composer__send--microfono'
+        size={40}
+        radius='xl'
+        variant='filled'
+        color='blue'
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => {
+          grabadora.clearError();
+          void grabadora.start();
+        }}
+        aria-label='Grabar una nota de voz'
+        data-testid='chat-nota-voz-grabar'
+      >
+        <IconMicrophone size={22} stroke={2} />
+      </ActionIcon>
+    </Tooltip>
+  );
+
+  const botonEnviar = showMicrophone ? microphoneButton : (
     <Tooltip
       label={
         tecladoTactil
@@ -959,7 +996,7 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
         }
       }}
     >
-      {panelAbiertoEnCelular ? botonTeclado : menuMas}
+      {panelAbiertoEnCelular ? keyboardButton : menuMas}
       {preview ? (
         <Box className='chat-composer__preview chat-composer__texto' onDoubleClick={() => setPreview(false)}>
           <ChatMarkdown content={value} />
@@ -1136,6 +1173,12 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
         </Text>
       )}
 
+      {grabadora.error && (
+        <Text size='xs' c='red' mb={4} role='alert' data-testid='chat-nota-voz-error'>
+          {grabadora.error}
+        </Text>
+      )}
+
       {/* La cita, encima de la caja y cancelable. Va ARRIBA y no dentro de la
           caja para no robarle renglones al texto: el compositor arranca en una
           sola fila y así se queda. */}
@@ -1172,7 +1215,17 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
 
       {barraFormato}
 
-      {pillConExpresiones}
+      {grabando ? (
+        <ChatVoiceRecorderBar
+          elapsedMs={grabadora.elapsedMs}
+          levels={grabadora.levels}
+          starting={grabadora.state === 'starting'}
+          onCancel={grabadora.cancel}
+          onSend={() => void grabadora.stop().then(sendVoiceNote)}
+        />
+      ) : (
+        pillConExpresiones
+      )}
 
       {/* Hoja del celular: ocupa el lugar del teclado, debajo de la caja. */}
       {panelAbiertoEnCelular && (

@@ -30,6 +30,7 @@ import AgentMetricsBar from './AgentMetricsBar';
 import ChatComposer, { type ChatComposerHandle } from './ChatComposer';
 import { EsqueletoHilo } from './ChatSkeletons';
 import ChatMarkdown from './ChatMarkdown';
+import ChatVoiceNotePlayer from './ChatVoiceNotePlayer';
 import TarjetaAccionCorreo from '../correo/TarjetaAccionCorreo';
 import { useAccionesCorreo } from '../correo/useAccionesCorreo';
 import { useChatConversation, type ChatTarget } from './useChatConversation';
@@ -45,6 +46,7 @@ import {
   type ChatParticipantDto,
 } from '../../lib/chat/client';
 import { esImagenAdjunta, formatBytes } from '../../lib/chat/attachments';
+import { isVoiceNoteMessage } from '../../lib/chat/voice-note';
 import { ChatImageThumb } from './ChatImageViewer';
 import IconoAdjunto from './IconoAdjunto';
 import type { AdjuntoVisor } from './ChatAttachmentViewer';
@@ -74,6 +76,7 @@ import { avisoMensajeReenviado } from '../../lib/chat/reenviar-mensaje-rules';
 import type { MediaParaEnviar } from './useChatConversation';
 import StickerAnimado from './StickerAnimado';
 import CopiarBoton from './CopiarBoton';
+import { AGENT_INITIATED_BADGE } from '../../lib/chat/agent-initiated-rules';
 
 /**
  * GIF o STICKER de un mensaje (2026-10-20). La imagen sale SIEMPRE de la
@@ -461,6 +464,13 @@ const MessageBubble = memo(function MessageBubble({
           </Text>
         )}
 
+        {/* The agent wrote this on its own, not as a reply (2026-11-24). */}
+        {!isUser && message.agentInitiated && (
+          <Text size='xs' className='chat-bubble__iniciado'>
+            {AGENT_INITIATED_BADGE}
+          </Text>
+        )}
+
         {/* El mensaje CITADO, dentro de la burbuja y encima del texto. Al
             tocarlo salta al original, que es la otra mitad de la función:
             citar sin poder volver al contexto sirve a medias. */}
@@ -482,12 +492,20 @@ const MessageBubble = memo(function MessageBubble({
           </UnstyledButton>
         )}
 
-        {message.media ? (
-          <MediaDelMensaje message={message} />
+        {isVoiceNoteMessage(message) ? (
+          // Voice note (2026-11-26): player + transcript instead of the
+          // descriptive body and the attachment card.
+          <ChatVoiceNotePlayer message={message} />
         ) : (
-          message.body.trim().length > 0 && <ChatMarkdown content={message.body} />
+          <>
+            {message.media ? (
+              <MediaDelMensaje message={message} />
+            ) : (
+              message.body.trim().length > 0 && <ChatMarkdown content={message.body} />
+            )}
+            <MessageAttachments message={message} />
+          </>
         )}
-        <MessageAttachments message={message} />
 
         <FilaReacciones
           reactions={message.reactions}
@@ -826,9 +844,9 @@ export default function ChatThread({
      */
     readOnly?: string | null;
     /**
-     * La persona no tiene asignado el asistente de este hilo (2026-11-29): lo usa
-     * solo en esta conversación del proyecto. Se muestra este aviso sobre la caja
-     * de escribir.
+     * The person does not have this thread's agent assigned (2026-11-29): they
+     * use it only in this project conversation. This notice is shown above the
+     * composer.
      */
     agentNote?: string | null;
     /**
@@ -1293,7 +1311,7 @@ export default function ChatThread({
   // render del hilo, o sea en cada vuelta del sondeo.
   const enviarHilo = thread.send;
   const alEnviar = useCallback(
-    async (body: string, files: File[]) => {
+    async (body: string, files: File[], opciones?: { voiceDurationMs?: number }) => {
       // Al ENVIAR se vuelve al fondo aunque el usuario hubiera subido a
       // leer: quiere ver lo que acaba de escribir y la respuesta. Se
       // olvida la interacción previa para que el scroll animado hacia el
@@ -1305,7 +1323,7 @@ export default function ChatThread({
       setStickToBottom(true);
       const vp = viewportRef.current;
       if (vp) vp.scrollTop = vp.scrollHeight;
-      const enviado = await enviarHilo(body, files, cita);
+      const enviado = await enviarHilo(body, files, cita, opciones);
       // La cita se limpia solo si el mensaje SALIÓ: si falló, el usuario
       // reintenta y la cita tiene que seguir puesta.
       if (enviado) setCita(null);
@@ -1507,7 +1525,7 @@ export default function ChatThread({
                     : enPersonas
                       ? `Escríbale a ${person?.name ?? 'esta persona'}. Solo ustedes dos ven esta conversación, además de la auditoría del área de Sistemas.`
                       : enProyecto
-                        ? `Escríbale a ${agent?.displayName ?? 'el asistente'}. En este hilo trabaja solo con las instrucciones y los archivos de «${project?.name ?? 'el proyecto'}», aparte de sus demás conversaciones. Los miembros del proyecto ven todo lo que se escriba aquí.`
+                        ? `Escríbale a ${agent?.displayName ?? 'el asistente'}. En este hilo trabaja solo con las instrucciones y los archivos de ${project?.name ?? 'el proyecto'}, aparte de sus demás conversaciones. Los miembros del proyecto ven todo lo que se escriba aquí.`
                         : agent?.description ||
                       `Escríbale a ${agent?.displayName ?? 'el asistente'} para empezar la conversación.`}
                 </Text>

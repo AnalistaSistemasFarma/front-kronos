@@ -2334,6 +2334,8 @@ model ChatMessage {
   reactions    ChatMessageReaction[]
   /// GIF o sticker (2026-10-20). Tabla APARTE: el mensaje no cambia.
   media        ChatMessageMedia?
+  /// Agent-initiated message (2026-11-24): audit + marker row. Separate table: the message itself does not change.
+  initiatedByAgent ChatAgentInitiatedMessage?
 
   @@index([id_conversation, id(sort: Desc)])
   @@index([id_conversation, created_at])
@@ -2447,6 +2449,42 @@ model ChatMessageReaction {
 /// `media_url` es la URL del PROVEEDOR (GIPHY) y nunca viaja al navegador: la
 /// imagen se sirve por /api/chat/gifs/proxy con URL firmada, para no exponer la
 /// IP ni la sesión de nadie ante el proveedor.
+/// AGENT-INITIATED MESSAGE (2026-11-24, approved by Nicolás Rivera, conv 1 msgs 38807–38809).
+/// One row per message that an agent posted ON ITS OWN in a person's direct conversation through the
+/// kronos-mcp tool chat_enviar_mensaje_usuario (mcp/src/tools/agentMessage.ts). It is at once:
+///  - the AUDIT (who asked: the MCP key; recipient; reason; when; message id),
+///  - the source of the daily limits (per agent and per recipient, rolling 24 h),
+///  - the MARKER the interface uses for the «Mensaje iniciado por el asistente» badge and that the
+///    agent inbox uses to hand the message to the agent session as context when the person replies
+///    (lib/chat/agent-initiated.ts),
+///  - the once-only guard of the push (push_sent_at, app/api/chat/agent/initiated-notify).
+/// Separate table (like chat_message_media): chat_message and its event_type CHECK do not change.
+/// DDL: prisma/migrations/20261124180000_chat_agent_initiated_message.
+model ChatAgentInitiatedMessage {
+  id_message           Int       @id
+  id_conversation      Int
+  id_agent             Int
+  /// Recipient (chat_conversation.id_user). No FK: the row is an audit record.
+  id_user              String    @db.NVarChar(1000)
+  /// Short reason given by the agent (audit).
+  reason               String    @db.NVarChar(300)
+  /// Who asked: "key:<name of the MCP key>". Never the key itself.
+  requested_by         String    @db.NVarChar(120)
+  /// The conversation did not exist and was created for this message.
+  conversation_created Boolean   @default(false)
+  /// Push sent (set once by the app endpoint; NULL = not sent yet).
+  push_sent_at         DateTime?
+  created_at           DateTime  @default(now())
+
+  message ChatMessage @relation(fields: [id_message], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([id_agent, created_at], map: "chat_agent_initiated_message_agent_idx")
+  @@index([id_user, created_at], map: "chat_agent_initiated_message_user_idx")
+  @@index([id_conversation, id_message], map: "chat_agent_initiated_message_conversation_idx")
+  @@map("chat_agent_initiated_message")
+  @@schema("dbo")
+}
+
 model ChatMessageMedia {
   id_message  Int      @id
   /// 'gif' | 'sticker'. CHECK en la base.
@@ -3851,6 +3889,18 @@ model SgcTraining {
   @@index([id_request])
   @@map("training")
   @@schema("sgc")
+}
+
+/// 2026-11-26: FORMACIÓN course of an SGC request's training (table in dbo, outside the validated schema).
+model SgcTrainingCourse {
+  id_training Int      @id
+  course_id   Int
+  linked_by   String   @db.NVarChar(255)
+  linked_at   DateTime @default(now())
+
+  @@index([course_id])
+  @@map("sgc_training_course")
+  @@schema("dbo")
 }
 
 // Cada carga del Excel de resultados (SOLO INSERCIÓN): la vigente es la última.
@@ -5936,10 +5986,15 @@ model BiomedRegistro {
   closed_by           String?   @db.NVarChar(255)
   closed_at           DateTime?
   annul_reason        String?   @db.NVarChar(1000)
+  /// Phase 3 (2026-11-23): equipment the filled form belongs to (life record).
+  equipment_id        Int?
+  /// Phase 3: for a new-equipment inspection, the data of the equipment created when it is closed (JSON).
+  equipment_json      String?   @db.NVarChar(Max)
 
   formato BiomedFormato @relation(fields: [id_biomed_formato], references: [id_biomed_formato], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([id_company, estado])
+  @@index([equipment_id], map: "biomed_form_record_equipment_idx")
   @@map("biomed_registro")
   @@schema("dbo")
 }
@@ -5982,6 +6037,15 @@ model BiomedEquipo {
   observacion          String?   @db.NVarChar(1000)
   valor_cobro          Decimal?  @db.Decimal(18, 2)
   novedad_at           DateTime?
+  /// Phase 3 (2026-11-23): life record.
+  intake_date                 DateTime? @db.Date
+  useful_life_years           Int?
+  maintenance_interval_months Int?
+  /// 2026-11-30: date scheduled by hand (bulk «Programar mantenimiento»); cleared by the next preventive maintenance.
+  scheduled_maintenance_date  DateTime? @db.Date
+  /// 2026-11-30: SAP customer (CardCode) and delivery point (ship-to address) where it was distributed.
+  customer_code               String?   @db.NVarChar(50)
+  ship_to_code                String?   @db.NVarChar(100)
   created_by           String    @db.NVarChar(255)
   created_at           DateTime  @default(now())
   updated_by           String?   @db.NVarChar(255)
@@ -5990,6 +6054,7 @@ model BiomedEquipo {
   @@unique([id_company, serie])
   @@index([id_company, estado])
   @@index([id_company, codigo_interno])
+  @@index([id_company, scheduled_maintenance_date], map: "biomed_equipment_company_scheduled_idx")
   @@map("biomed_equipo")
   @@schema("dbo")
 }
@@ -6005,6 +6070,81 @@ model BiomedValorUnitario {
 
   @@unique([id_company, codigo_interno])
   @@map("biomed_valor_unitario")
+  @@schema("dbo")
+}
+
+/// BIOMEDICAL ENGINEERING · MAINTENANCE (phase 3, 2026-11-23): preventive, corrective or metrological, with its
+/// checklist. Never deleted or changed: only voided with a reason (database trigger).
+model BiomedMaintenance {
+  id_biomed_maintenance Int       @id @default(autoincrement())
+  id_company            Int
+  equipment_id          Int
+  performed_on          DateTime  @db.Date
+  /// preventive | corrective | metrological
+  kind                  String    @db.NVarChar(20)
+  report_number         String?   @db.NVarChar(50)
+  checklist_json        String    @default("[]") @db.NVarChar(Max)
+  notes                 String?   @db.NVarChar(2000)
+  responsible           String    @db.NVarChar(500)
+  next_due              DateTime? @db.Date
+  form_record_id        Int?
+  /// active | voided
+  status                String    @default("active") @db.NVarChar(20)
+  voided_by             String?   @db.NVarChar(255)
+  voided_at             DateTime?
+  void_reason           String?   @db.NVarChar(1000)
+  created_by            String    @db.NVarChar(255)
+  created_at            DateTime  @default(now())
+
+  @@index([equipment_id, performed_on], map: "biomed_maintenance_equipment_date_idx")
+  @@index([id_company, next_due], map: "biomed_maintenance_company_next_due_idx")
+  @@map("biomed_maintenance")
+  @@schema("dbo")
+}
+
+/// BIOMEDICAL ENGINEERING · SPARE PARTS AND SUPPLIES (2026-11-26): inventory separate from equipment, with stock.
+model BiomedSparePart {
+  id_biomed_spare_part Int       @id @default(autoincrement())
+  id_company           Int
+  /// spare_part | supply
+  kind                 String    @db.NVarChar(20)
+  code                 String?   @db.NVarChar(50)
+  name                 String    @db.NVarChar(200)
+  unit                 String    @default("unidad") @db.NVarChar(30)
+  compatible_model     String?   @db.NVarChar(150)
+  location             String?   @db.NVarChar(100)
+  stock                Decimal   @default(0) @db.Decimal(18, 2)
+  min_stock            Decimal?  @db.Decimal(18, 2)
+  item_code_sap        String?   @db.NVarChar(50)
+  active               Boolean   @default(true)
+  created_by           String    @db.NVarChar(255)
+  created_at           DateTime  @default(now())
+  updated_by           String?   @db.NVarChar(255)
+  updated_at           DateTime?
+
+  @@index([id_company, kind], map: "biomed_spare_part_company_kind_idx")
+  @@map("biomed_spare_part")
+  @@schema("dbo")
+}
+
+/// Spare part and supply movements (in, out, adjustment): insert only (database trigger).
+model BiomedSparePartMovement {
+  id_biomed_spare_part_movement Int      @id @default(autoincrement())
+  id_company                    Int
+  id_biomed_spare_part          Int
+  /// in | out | adjustment
+  kind                          String   @db.NVarChar(20)
+  quantity                      Decimal  @db.Decimal(18, 2)
+  resulting_stock               Decimal  @db.Decimal(18, 2)
+  equipment_id                  Int?
+  reference                     String?  @db.NVarChar(100)
+  notes                         String?  @db.NVarChar(1000)
+  actor_email                   String   @db.NVarChar(255)
+  created_at                    DateTime @default(now())
+
+  @@index([id_biomed_spare_part, created_at], map: "biomed_spare_part_movement_part_idx")
+  @@index([equipment_id], map: "biomed_spare_part_movement_equipment_idx")
+  @@map("biomed_spare_part_movement")
   @@schema("dbo")
 }
 
@@ -6046,5 +6186,67 @@ model WorkflowMejoraDecision {
 
   @@unique([id_process_category, clave], map: "workflow_mejora_decision_flujo_clave_key")
   @@map("workflow_mejora_decision")
+  @@schema("dbo")
+}
+
+/// NEXO GSS (formerly «API SAP», 2026-11-30): SAP view that Nexo GSS publishes to report users
+/// (GET /b1s/v1/view.svc/<View>). SynerLink is the source of truth; Nexo GSS downloads the signed
+/// configuration (GET /api/integrations/nexo-gss/config). Rows are only deactivated, never deleted.
+/// Script: prisma/manual/2026-11-30-nexo-gss-report-views-*.sql. Code: lib/nexo-gss/ (mssql).
+model NexoReportView {
+  id_nexo_report_view Int       @id(map: "nexo_report_view_pkey") @default(autoincrement())
+  /// ^[A-Za-z_][A-Za-z0-9_]{0,90}B1SLQuery$
+  name                String    @unique(map: "nexo_report_view_name_key") @db.NVarChar(100)
+  /// Nexo GSS company key (FARMALOGICA, ONELATAM, GSS…).
+  company             String    @db.NVarChar(20)
+  /// 1 to 5 fields from the list, comma-separated, each one with an optional « desc».
+  order_by            String    @db.NVarChar(700)
+  /// JSON list of fields (1 to 200).
+  fields              String    @db.NVarChar(Max)
+  active              Boolean   @default(true, map: "nexo_report_view_active_df")
+  created_by          String    @db.NVarChar(320)
+  created_at          DateTime  @default(dbgenerated("sysutcdatetime()"), map: "nexo_report_view_created_at_df") @db.DateTime2
+  updated_by          String?   @db.NVarChar(320)
+  updated_at          DateTime? @db.DateTime2
+
+  users NexoReportUserView[]
+
+  @@map("nexo_report_view")
+  @@schema("dbo")
+}
+
+/// Nexo GSS report user (Power Automate): signs in with POST /b1s/v1/Login, like in the
+/// Service Layer. Only the bcrypt hash is stored (cost 12). The database also has the computed
+/// column name_key = LOWER(name) with a unique index (case-insensitive unique name),
+/// which Prisma does not model.
+model NexoReportUser {
+  id_nexo_report_user Int       @id(map: "nexo_report_user_pkey") @default(autoincrement())
+  /// ^[A-Za-z0-9_.-]{3,50}$
+  name                String    @db.NVarChar(50)
+  company             String    @db.NVarChar(20)
+  password_hash       String    @db.NVarChar(100)
+  active              Boolean   @default(true, map: "nexo_report_user_active_df")
+  created_by          String    @db.NVarChar(320)
+  created_at          DateTime  @default(dbgenerated("sysutcdatetime()"), map: "nexo_report_user_created_at_df") @db.DateTime2
+  updated_by          String?   @db.NVarChar(320)
+  updated_at          DateTime? @db.DateTime2
+
+  views NexoReportUserView[]
+
+  @@map("nexo_report_user")
+  @@schema("dbo")
+}
+
+/// Views that each report user can read (only from their own company).
+model NexoReportUserView {
+  id_nexo_report_user Int
+  id_nexo_report_view Int
+
+  user NexoReportUser @relation(fields: [id_nexo_report_user], references: [id_nexo_report_user], onDelete: Cascade, onUpdate: NoAction, map: "nexo_report_user_view_user_fkey")
+  view NexoReportView @relation(fields: [id_nexo_report_view], references: [id_nexo_report_view], onDelete: NoAction, onUpdate: NoAction, map: "nexo_report_user_view_view_fkey")
+
+  @@id([id_nexo_report_user, id_nexo_report_view], map: "nexo_report_user_view_pkey")
+  @@index([id_nexo_report_view], map: "nexo_report_user_view_view_idx")
+  @@map("nexo_report_user_view")
   @@schema("dbo")
 }

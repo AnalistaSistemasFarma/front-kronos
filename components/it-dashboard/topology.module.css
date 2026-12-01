@@ -1,0 +1,149 @@
+/* Network topology tree (Dashboard TI): org-chart style connectors. */
+
+.canvas {
+  overflow: auto;
+  padding: 24px 12px 32px;
+  border-radius: var(--mantine-radius-md);
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--mantine-color-blue-5) 18%, transparent) 1px, transparent 1px) 0 0 / 18px 18px,
+    var(--mantine-color-body);
+  border: 1px solid var(--mantine-color-default-border);
+  min-height: 320px;
+}
+
+.tree,
+.tree ul {
+  display: flex;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tree ul {
+  position: relative;
+  padding-top: 28px;
+}
+
+.tree li {
+  position: relative;
+  padding: 28px 10px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.tree > li {
+  padding-top: 0;
+}
+
+/* Horizontal bar between siblings and vertical drop to each child. */
+.tree ul > li::before,
+.tree ul > li::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 50%;
+  width: 50%;
+  height: 28px;
+  border-top: 3px solid var(--mantine-color-blue-4);
+}
+
+.tree ul > li::after {
+  right: auto;
+  left: 50%;
+  border-left: 3px solid var(--mantine-color-blue-4);
+}
+
+.tree ul > li:only-child::before,
+.tree ul > li:only-child::after {
+  display: none;
+}
+
+.tree ul > li:only-child {
+  padding-top: 0;
+}
+
+.tree ul > li:first-child::before,
+.tree ul > li:last-child::after {
+  border: 0 none;
+}
+
+.tree ul > li:last-child::before {
+  border-right: 3px solid var(--mantine-color-blue-4);
+  border-radius: 0 6px 0 0;
+}
+
+.tree ul > li:first-child::after {
+  border-radius: 6px 0 0 0;
+}
+
+/* Vertical line from a parent down to its children row. */
+.tree ul::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: 28px;
+  border-left: 3px solid var(--mantine-color-blue-4);
+}
+
+.node {
+  width: 116px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 6px;
+  border-radius: 12px;
+  border: 1px solid var(--mantine-color-default-border);
+  background: var(--mantine-color-body);
+  box-shadow: 0 2px 8px rgba(17, 53, 98, 0.12);
+  cursor: pointer;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.node:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(17, 53, 98, 0.2);
+}
+
+.picture {
+  width: 72px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.caption {
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.2;
+  max-width: 104px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.type {
+  font-size: 10px;
+  color: var(--mantine-color-dimmed);
+  text-transform: uppercase;
+}
+
+.plus {
+  margin-top: 8px;
+}

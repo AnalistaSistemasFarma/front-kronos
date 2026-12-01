@@ -18,6 +18,18 @@ const FILLER = new Set([
   'medicamento', 'diluyente', 'recubierta', 'recubiertas', 'liberacion', 'prolongada', 'comprimido', 'comprimidos',
 ]);
 
+/**
+ * Salt, ester and hydrate words: they qualify the active ingredient but never identify it. «AMIODARONA CLORHIDRATO»
+ * and «CLORHIDRATO DE BUPIVACAINA» share «clorhidrato» and nothing else (Davita PO 54147, 2026-12-01).
+ */
+export const SALTS = new Set([
+  'clorhidrato', 'hidrocloruro', 'diclorhidrato', 'bromhidrato', 'hidrobromuro', 'sodico', 'sodica', 'disodico', 'disodica',
+  'potasico', 'potasica', 'calcico', 'calcica', 'magnesico', 'magnesica', 'besilato', 'maleato', 'mesilato', 'tartrato',
+  'bitartrato', 'succinato', 'fumarato', 'citrato', 'sulfato', 'fosfato', 'acetato', 'monohidrato', 'dihidrato', 'trihidrato',
+  'hemihidrato', 'sesquihidrato', 'anhidro', 'anhidra', 'medoxomil', 'medoxomilo', 'cilexetil', 'cilexetilo', 'axetil',
+  'mofetil', 'hiclato', 'propionato', 'dipropionato', 'valerato', 'furoato', 'trometamol', 'arginina', 'base',
+]);
+
 /** Dosage forms: a weak presentation hint when both sides mention one. */
 const FORMS: Record<string, string> = {
   vial: 'vial', viales: 'vial', ampolla: 'ampolla', ampollas: 'ampolla', amp: 'ampolla', tableta: 'tableta', tabletas: 'tableta',
@@ -77,6 +89,8 @@ export function strengthKey(value: number, unit: string): string {
  */
 export function normalizeDescription(desc: string): NormalizedDescription {
   let s = strip(desc)
+    // «TAB. x5mg», «AMP. x10ml»: the «x» glued to the number hides the strength.
+    .replace(/\bx(?=\d)/g, 'x ')
     // «1 G», «1gr», «0,5 G», «4.5g» → «1g», «0.5g»
     .replace(/(\d+[.,]?\d*)\s*(gramos|gramo|grs|gr|g|miligramos|miligramo|mgs|mg|microgramos|mcg|ug|mililitros|mls|ml|cc|litros|lts|lt|u\.i|ui|iu)\b/g, (_m, n: string, u: string) => `${n.replace(',', '.')}${unitOf(u) ?? u}`);
   // Combos: «a + b», «a y b» (only the «+» splits safely; «y» splits when both sides carry words).
@@ -85,6 +99,8 @@ export function normalizeDescription(desc: string): NormalizedDescription {
   const components: string[][] = [[]];
   const strengths: string[] = [];
   const forms: string[] = [];
+  // «SIN EPINEFRINA», «SIN AZUCAR»: what follows «sin» is NOT in the product.
+  let negated = false;
   for (const w0 of raw) {
     const w = w0.replace(/^\.+|\.+$/g, '');
     if (!w) continue;
@@ -101,7 +117,9 @@ export function normalizeDescription(desc: string): NormalizedDescription {
     }
     if (isStrength) continue;
     if (FORMS[w]) forms.push(FORMS[w]);
+    if (w === 'sin') { negated = true; continue; }
     if (FILLER.has(w) || /\d/.test(w) || w.length < 4) continue;
+    if (negated) { negated = false; continue; }
     components[components.length - 1].push(w);
   }
   const comps = components.filter((c) => c.length);
@@ -115,9 +133,16 @@ export function normalizeDescription(desc: string): NormalizedDescription {
   };
 }
 
-/** Main ingredient word of each component (the longest: «acido ascorbico» → «ascorbico»). Used for the SAP search. PURE. */
+/** Main word of one component: the longest that is not a salt («amiodarona clorhidrato» → «amiodarona»). PURE. */
+export function mainWord(component: string[]): string {
+  const byLength = (xs: string[]) => [...xs].sort((a, b) => b.length - a.length || a.localeCompare(b))[0];
+  const own = component.filter((w) => !SALTS.has(w));
+  return byLength(own.length ? own : component) ?? '';
+}
+
+/** Main ingredient word of each component (the longest non-salt word: «acido ascorbico» → «ascorbico»). Used for the SAP search. PURE. */
 export function searchTokens(n: NormalizedDescription): string[] {
-  return n.components.map((c) => [...c].sort((a, b) => b.length - a.length || a.localeCompare(b))[0]).filter(Boolean);
+  return n.components.map(mainWord).filter(Boolean);
 }
 
 export interface DescriptionMatch {
@@ -127,6 +152,8 @@ export interface DescriptionMatch {
   ingredientShare: number;
   /** Strength matches (same set, or the sum of a combo: 4g + 0.5g = 4.5g). */
   strengthOk: boolean;
+  /** The item states exactly the same strengths as the PO (tie-break between «150MG/ML» and «75MG/0.5ML(150MG/ML)»). */
+  strengthExact: boolean;
   /** The item states a different strength. */
   strengthClash: boolean;
   formOk: boolean;
@@ -134,6 +161,8 @@ export interface DescriptionMatch {
   exportVariant: boolean;
   /** Brand item («ZOLIBIOS (CEFAZOLINA 1g …)»): its name starts with a word that is not an ingredient and the PO does not mention it. */
   brandVariant: boolean;
+  /** Combination item with an ingredient the PO does not mention («ACETAMINOFEN 500MG+CAFEINA» for «ACETAMINOFEN 500 mg»). */
+  extraIngredient: boolean;
 }
 
 const sumKey = (keys: string[]): string | null => {
@@ -149,19 +178,30 @@ export function matchDescription(po: NormalizedDescription, itemName: string, it
   const has = (w: string) => words.has(w) || [...words].some((x) => x.length >= 5 && w.length >= 5 && (x.startsWith(w) || w.startsWith(x)));
   const mains = searchTokens(po);
   const ingredientOk = mains.length > 0 && mains.every(has);
-  const ingredientShare = po.ingredients.length ? po.ingredients.filter(has).length / po.ingredients.length : 0;
+  // Salts do not count: «AMLODIPINO BESILATO 5mg» matches «AMLODIPINO 5MG» as well as «AMLODIPINO BESILATO …».
+  const own = po.ingredients.filter((w) => !SALTS.has(w));
+  const shareOf = own.length ? own : po.ingredients;
+  const ingredientShare = shareOf.length ? shareOf.filter(has).length / shareOf.length : 0;
   const poS = new Set(po.strengths);
   const itS = new Set(it.strengths);
+  // The PO may state more than the item: «300MG/2ML(150MG/ML)» for «300MG/ML». Then the first PO strength (the
+  // main one) must be in the item and every item strength in the PO (Cruz Verde PO 3653158, COSENTYX).
+  const subset = poS.size > 1 && itS.size > 0 && itS.has(po.strengths[0]) && [...itS].every((k) => poS.has(k));
   const strengthOk = poS.size > 0 && itS.size > 0 && (
-    [...poS].every((k) => itS.has(k)) || (sumKey([...poS]) != null && itS.has(sumKey([...poS])!))
+    [...poS].every((k) => itS.has(k)) || (sumKey([...poS]) != null && itS.has(sumKey([...poS])!)) || subset
   );
+  const strengthExact = strengthOk && poS.size === itS.size && [...poS].every((k) => itS.has(k));
   const strengthClash = poS.size > 0 && itS.size > 0 && !strengthOk;
   const formOk = po.forms.length > 0 && it.forms.some((f) => po.forms.includes(f));
   const exportVariant = !po.export && (it.export || /EXP/i.test(itemCode));
-  const first = it.text.split(/[^a-z]+/).find((w) => w.length >= 4 && !FILLER.has(w));
+  const first = it.text.split(/[^a-z]+/).find((w) => w.length >= 4 && !FILLER.has(w) && !SALTS.has(w));
   const poWords = new Set(po.text.split(/[^a-z]+/));
   const brandVariant = ingredientOk && Boolean(first) && !po.ingredients.includes(first!) && !mains.some((m) => first!.startsWith(m)) && !poWords.has(first!);
-  return { ingredientOk, ingredientShare, strengthOk, strengthClash, formOk, exportVariant, brandVariant };
+  // Against the PO ingredients (not its raw text): «SIN EPINEFRINA» does not ask for epinefrina.
+  const poIng = new Set(po.ingredients);
+  const poHas = (w: string) => poIng.has(w) || [...poIng].some((x) => x.length >= 5 && w.length >= 5 && (x.startsWith(w) || w.startsWith(x)));
+  const extraIngredient = it.components.length > 1 && it.components.some((c) => { const m = mainWord(c); return Boolean(m) && !poHas(m); });
+  return { ingredientOk, ingredientShare, strengthOk, strengthExact, strengthClash, formOk, exportVariant, brandVariant, extraIngredient };
 }
 
 /** Company-wide sales of an item (any customer, recent months). */

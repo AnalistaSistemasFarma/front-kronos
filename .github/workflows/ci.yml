@@ -24,6 +24,43 @@ concurrency:
 
 jobs:
   # ---------------------------------------------------------------------------
+  # English-only code (rule from Nicolás Rivera, 2026-11-27): identifiers,
+  # comments, file names, DB objects, commit messages and the PR title must be
+  # in English. Only user-facing UI text stays in Spanish. Checks only what the
+  # PR adds; legacy names are in scripts/ci/english-identifiers-baseline.txt.
+  # ---------------------------------------------------------------------------
+  english-only:
+    name: English-only code (identifiers, comments, DB names, PR title)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - name: Checkout (full history for the diff)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: New Spanish names in code, comments, file names and DB objects
+        run: node scripts/ci/check-english-identifiers.mjs --base "origin/${{ github.base_ref }}"
+
+      - name: PR title and commit messages in English
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          node scripts/ci/check-english-identifiers.mjs --text "$PR_TITLE" --label "PR title"
+          status=0
+          while IFS= read -r subject; do
+            [ -z "$subject" ] && continue
+            node scripts/ci/check-english-identifiers.mjs --text "$subject" --label "commit message" || status=1
+          done < <(git log --no-merges --format=%s "origin/${BASE_REF}..HEAD")
+          exit $status
+
+  # ---------------------------------------------------------------------------
   # FRONT (raíz): tsc --noEmit + lint + build + pruebas unitarias (vitest)
   # ---------------------------------------------------------------------------
   front:
@@ -578,6 +615,42 @@ jobs:
           echo "IF OBJECT_ID(N'dbo.biomed_equipo', N'U') IS NULL OR OBJECT_ID(N'dbo.biomed_valor_unitario', N'U') IS NULL OR OBJECT_ID(N'dbo.biomed_equipo_evento_solo_insercion', N'TR') IS NULL OR NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'biomed_equipo_id_company_serie_key' AND is_unique = 1) THROW 50000, N'La migración del inventario biomédico no dejó sus tablas, la serie única o el disparador.', 1;" > /tmp/biomed-inv-ok.sql
           npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-inv-ok.sql
           if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-10-biomedica-inventario-PROD.sql; then echo "El script de PROD del inventario biomédico debió negarse en kronos_ci"; exit 1; fi
+          # Biomedical life record and maintenance (phase 3, 2026-11-23): migration and TEST twice (idempotent), objects, trigger that blocks changing or deleting a maintenance, and PROD refusing.
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261123150000_biomed_life_record/migration.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261123150000_biomed_life_record/migration.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-23-biomed-life-record-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-23-biomed-life-record-TEST.sql
+          echo "IF OBJECT_ID(N'dbo.biomed_maintenance', N'U') IS NULL OR OBJECT_ID(N'dbo.biomed_maintenance_guard', N'TR') IS NULL OR COL_LENGTH(N'dbo.biomed_equipo', N'maintenance_interval_months') IS NULL OR COL_LENGTH(N'dbo.biomed_registro', N'equipment_json') IS NULL THROW 50000, N'The biomedical life record migration did not leave its columns, table or trigger.', 1;" > /tmp/biomed-lr-ok.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-lr-ok.sql
+          echo "INSERT INTO dbo.biomed_maintenance (id_company, equipment_id, performed_on, kind, responsible, created_by) VALUES (3, 1, '2026-11-23', N'preventive', N'CI', N'ci@gsslatam.com');" > /tmp/biomed-lr-ins.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-lr-ins.sql
+          echo "UPDATE dbo.biomed_maintenance SET responsible = N'other' WHERE created_by = N'ci@gsslatam.com';" > /tmp/biomed-lr-upd.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-lr-upd.sql; then echo "A maintenance must not be changed"; exit 1; fi
+          echo "DELETE FROM dbo.biomed_maintenance WHERE created_by = N'ci@gsslatam.com';" > /tmp/biomed-lr-del.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-lr-del.sql; then echo "A maintenance must not be deleted"; exit 1; fi
+          echo "UPDATE dbo.biomed_maintenance SET status = N'voided', voided_by = N'ci@gsslatam.com', voided_at = SYSUTCDATETIME(), void_reason = N'CI test' WHERE created_by = N'ci@gsslatam.com';" > /tmp/biomed-lr-void.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-lr-void.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-23-biomed-life-record-PROD.sql; then echo "The PROD biomedical life record script should have refused on kronos_ci"; exit 1; fi
+          echo "EXEC sp_set_session_context N'biomed_life_record_rollback_accepts_loss', 1;" > /tmp/biomed-lr-rollback.sql && cat prisma/manual/2026-11-23-biomed-life-record-rollback.sql >> /tmp/biomed-lr-rollback.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-lr-rollback.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261123150000_biomed_life_record/migration.sql
+          # Biomedical spare parts and supplies (2026-11-26): migration and TEST twice (idempotent), objects and PROD refusing.
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261126190000_biomed_spare_parts/migration.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261126190000_biomed_spare_parts/migration.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-26-biomed-spare-parts-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-26-biomed-spare-parts-TEST.sql
+          echo "IF OBJECT_ID(N'dbo.biomed_spare_part', N'U') IS NULL OR OBJECT_ID(N'dbo.biomed_spare_part_movement_insert_only', N'TR') IS NULL THROW 50000, N'The biomedical spare parts migration did not leave its tables or trigger.', 1;" > /tmp/biomed-sp-ok.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-sp-ok.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-26-biomed-spare-parts-PROD.sql; then echo "The PROD biomedical spare parts script should have refused on kronos_ci"; exit 1; fi
+          # Biomedical bulk operations (2026-11-30): migration and TEST twice (idempotent), rollback (empty columns) and TEST again, and PROD refusing.
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261130160000_biomed_bulk_operations/migration.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-30-biomed-bulk-operations-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-30-biomed-bulk-operations-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-30-biomed-bulk-operations-rollback.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-30-biomed-bulk-operations-TEST.sql
+          echo "IF COL_LENGTH(N'dbo.biomed_equipo', N'scheduled_maintenance_date') IS NULL OR COL_LENGTH(N'dbo.biomed_equipo', N'ship_to_code') IS NULL THROW 50000, N'The biomedical bulk operations migration did not leave its columns.', 1;" > /tmp/biomed-bulk-ok.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-bulk-ok.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-30-biomed-bulk-operations-PROD.sql; then echo "The PROD biomedical bulk operations script should have refused on kronos_ci"; exit 1; fi
           # Agente de desarrollo en Proyectos (2026-10-27): migración y PRUEBAS dos veces (idempotencia), columna NOT NULL, PROD que se niega y la corrección de proyectos en modo LISTAR (no escribe).
           npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261027170000_agent_es_desarrollo/migration.sql
           npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261027170000_agent_es_desarrollo/migration.sql
@@ -658,6 +731,26 @@ jobs:
           echo "IF OBJECT_ID(N'dbo.chat_project_meeting', N'U') IS NULL OR OBJECT_ID(N'dbo.chat_project_meeting_rule', N'U') IS NULL OR OBJECT_ID(N'dbo.chat_project_meeting_analysis', N'U') IS NULL OR NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'chat_project_meeting_ical_uid' AND is_unique = 1) OR NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'chat_project_meeting_analysis_id_project_meeting_fkey') OR NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'chat_project_event_via_ck' AND definition LIKE N'%reunion%') THROW 50000, N'Project meetings did not leave its tables, the unique iCalUId, the analysis FK or the audit entity reunion.', 1;" > /tmp/project-meetings-ok.sql
           npx prisma db execute --schema prisma/schema.prisma --file /tmp/project-meetings-ok.sql
           if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-24-proyectos-reuniones-PROD.sql; then echo "The PROD project meetings script should have refused on kronos_ci"; exit 1; fi
+          # Agent-initiated chat messages (msgs 38807-38809, 2026-11-24): migration and PRUEBAS twice, reversal twice, PRUEBAS again (idempotent round trip), a row makes the reversal refuse without its flag, table + FK + indexes, and PROD refusing.
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261124180000_chat_agent_initiated_message/migration.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261124180000_chat_agent_initiated_message/migration.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-24-chat-mensaje-iniciado-agente-PRUEBAS.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-24-chat-mensaje-iniciado-agente-PRUEBAS.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-24-chat-mensaje-iniciado-agente-reversa.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-24-chat-mensaje-iniciado-agente-reversa.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-24-chat-mensaje-iniciado-agente-PRUEBAS.sql
+          echo "IF OBJECT_ID(N'dbo.chat_agent_initiated_message', N'U') IS NULL OR NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'chat_agent_initiated_message_id_message_fkey') OR (SELECT COUNT(*) FROM sys.indexes WHERE name IN (N'chat_agent_initiated_message_agent_idx', N'chat_agent_initiated_message_user_idx', N'chat_agent_initiated_message_conversation_idx')) <> 3 THROW 50000, N'Agent-initiated messages did not leave its table, FK or indexes.', 1;" > /tmp/agent-initiated-ok.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/agent-initiated-ok.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-24-chat-mensaje-iniciado-agente-PROD.sql; then echo "The PROD agent-initiated message script should have refused on kronos_ci"; exit 1; fi
+          echo "IF EXISTS (SELECT 1 FROM dbo.chat_message) INSERT INTO dbo.chat_agent_initiated_message (id_message, id_conversation, id_agent, id_user, reason, requested_by) SELECT TOP (1) id, id_conversation, 0, N'ci', N'ci', N'key:ci' FROM dbo.chat_message WHERE id NOT IN (SELECT id_message FROM dbo.chat_agent_initiated_message);" > /tmp/agent-initiated-dato.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/agent-initiated-dato.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-24-chat-mensaje-iniciado-agente-reversa.sql; then
+            echo "IF EXISTS (SELECT 1 FROM dbo.chat_message) THROW 50000, N'The agent-initiated message reversal should have refused without its flag.', 1;" > /tmp/agent-initiated-nego.sql
+            npx prisma db execute --schema prisma/schema.prisma --file /tmp/agent-initiated-nego.sql
+            npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-24-chat-mensaje-iniciado-agente-PRUEBAS.sql
+          fi
+          echo "DELETE FROM dbo.chat_agent_initiated_message WHERE requested_by = N'key:ci';" > /tmp/agent-initiated-limpia.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/agent-initiated-limpia.sql
           # Errores de IA (Auditoría de agentes, 2026-11-03): PRUEBAS dos veces, reversa y otra vez PRUEBAS (idempotencia ida y vuelta) y PROD que se niega. La lógica se prueba en tests/integration/auditoria.
           npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-03-errores-ia-PRUEBAS.sql
           npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-03-errores-ia-PRUEBAS.sql

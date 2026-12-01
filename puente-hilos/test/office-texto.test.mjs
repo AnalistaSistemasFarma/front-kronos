@@ -4,7 +4,7 @@ import { deflateRawSync } from 'node:zlib';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { officeToMarkdown, writeOfficeSidecar, isSidecar, officeExtension, readZip, xmlElements } from '../src/office-texto.mjs';
+import { officeToMarkdown, writeOfficeSidecar, isSidecar, sidecarBase, officeExtension, readZip, xmlElements, MAX_OUTPUT_CHARS, SIDECAR_MARKER } from '../src/office-texto.mjs';
 import { bajarAdjuntos, armarPrompt } from '../src/hilos.mjs';
 
 /** Builds a small deflated ZIP from { name: string }. */
@@ -47,7 +47,7 @@ test('docx: headers, headings, paragraphs, tables, text boxes once', () => {
 
 test('xlsx: shared/inline strings, formulas, merges and dropdown lists', () => {
   const md = officeToMarkdown(XLSX, 'xlsx', 'cargue.xlsx');
-  assert.match(md, /## Hoja «Datos»/);
+  assert.match(md, /## Hoja Datos/);
   assert.match(md, /Fila 1: A1: CUM \| B1: Línea terapéutica/);
   assert.match(md, /A2: 20109639 \| B2: ANALGESICOS \| C2: 40219278 \[fórmula =A2\*2\]/);
   assert.match(md, /Celdas combinadas: A1:B1/);
@@ -133,4 +133,52 @@ test('bajarAdjuntos leaves <file>.md next to Office attachments and the prompt e
   const prompt = armarPrompt([{ body: 'ajuste', author: { name: 'Juan' } }], rel);
   assert.match(prompt, /texto que el puente extrajo/);
   assert.doesNotMatch(armarPrompt([{ body: 'x' }], ['./adjuntos/1-a.pdf']), /extrajo/);
+});
+
+/** Workbook with `sheets` = [[name, rows, cellChars]]: every row has one long inline string. */
+function bigBook(sheets) {
+  const files = {
+    'xl/workbook.xml': `<workbook><sheets>${sheets.map(([n], i) => `<sheet name="${n}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships>${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="x" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}</Relationships>`,
+  };
+  sheets.forEach(([n, rows, len], i) => {
+    const body = Array.from({ length: rows }, (_, r) => `<row r="${r + 1}"><c r="A${r + 1}" t="inlineStr"><is><t>${n}-${r + 1}-${'x'.repeat(len)}</t></is></c></row>`).join('');
+    files[`xl/worksheets/sheet${i + 1}.xml`] = `<worksheet><sheetData>${body}</sheetData></worksheet>`;
+  });
+  return zip(files);
+}
+
+test('big workbook: index + one sidecar per sheet, the last sheet complete', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'office-big-'));
+  const file = path.join(dir, '9-Modelo.xlsx');
+  // ~900k chars in total: the old single blob was cut at 400k and lost the last sheets.
+  writeFileSync(file, bigBook([['Resumen', 200, 100], ['Mexico', 2500, 150], ['One Latam Pharma', 2500, 150]]));
+  assert.equal(writeOfficeSidecar(file), `${file}.md`);
+  const index = readFileSync(`${file}.md`, 'utf8');
+  assert.ok(index.startsWith('# Texto extraído') && index.includes(SIDECAR_MARKER));
+  assert.ok(index.length <= MAX_OUTPUT_CHARS + 1000);
+  assert.match(index, /Índice de hojas \(3\)/);
+  assert.match(index, /\| 3 \| One Latam Pharma \| 2500 \| \d+ \| `9-Modelo\.xlsx\.hoja-03\.md` \|/);
+  const olp = readFileSync(`${file}.hoja-03.md`, 'utf8');
+  assert.match(olp, /hoja 3 de 3: One Latam Pharma/);
+  assert.match(olp, /- Fila 2500: A2500: One Latam Pharma-2500-/);
+  assert.ok(!/recortad/.test(olp));
+  assert.ok(isSidecar('9-Modelo.xlsx.hoja-03.md') && sidecarBase('9-Modelo.xlsx.hoja-03.md') === '9-Modelo.xlsx');
+  assert.equal(sidecarBase('PR.docx.hoja-01.md'), null);
+});
+
+test('small single-sheet workbook keeps one sidecar; old sidecars are rebuilt', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'office-small-'));
+  const file = path.join(dir, 'FR.xlsx');
+  writeFileSync(file, XLSX);
+  writeFileSync(`${file}.md`, '# viejo recortado');
+  writeOfficeSidecar(file);
+  const md = readFileSync(`${file}.md`, 'utf8');
+  assert.match(md, /ANALGESICOS/);
+  assert.ok(!existsSync(`${file}.hoja-01.md`));
+});
+
+test('a wide row is written one cell per line (Read cuts lines above 2000 chars)', () => {
+  const md = officeToMarkdown(bigBook([['Ancha', 2, 2500]]), 'xlsx', 'a.xlsx');
+  assert.match(md, /- Fila 1:\n {2}- A1: Ancha-1-x+\n/);
 });
