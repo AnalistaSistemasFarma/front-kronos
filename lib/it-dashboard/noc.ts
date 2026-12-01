@@ -1,0 +1,110 @@
+/**
+ * Dashboard TI - «Servicios» (NOC, 2026-12-01): monitored services of each
+ * company. Pure helpers: kinds, validation and the green / yellow / red rules
+ * confirmed by Cristian Baldion.
+ */
+
+export const NOC_KINDS = [
+  { value: 'ping', label: 'Ping (equipo / servidor / IP)' },
+  { value: 'http', label: 'Página web' },
+  { value: 'cert', label: 'Certificado SSL' },
+] as const;
+export type NocKind = (typeof NOC_KINDS)[number]['value'];
+export const nocKindLabel = (v: string) => NOC_KINDS.find((k) => k.value === v)?.label ?? v;
+export const isNocKind = (v: unknown): v is NocKind => typeof v === 'string' && NOC_KINDS.some((k) => k.value === v);
+
+export type NocStatus = 'green' | 'yellow' | 'red' | 'unknown';
+
+/** Thresholds: answer under 200 ms is green; certificates expiring within 30 days are yellow. */
+export const SLOW_PING_MS = 200;
+export const SLOW_HTTP_MS = 1500;
+export const CERT_WARNING_DAYS = 30;
+
+export interface NocResult {
+  status: Exclude<NocStatus, 'unknown'>;
+  latencyMs: number | null;
+  detail: string;
+}
+
+export function pingStatus(latencyMs: number | null): NocResult {
+  if (latencyMs == null) return { status: 'red', latencyMs: null, detail: 'No responde' };
+  return {
+    status: latencyMs < SLOW_PING_MS ? 'green' : 'yellow',
+    latencyMs,
+    detail: latencyMs < SLOW_PING_MS ? 'Responde' : 'Responde lento',
+  };
+}
+
+export function httpStatus(code: number | null, latencyMs: number | null, error?: string): NocResult {
+  if (code == null) return { status: 'red', latencyMs, detail: error ? `Sin respuesta: ${error}` : 'Sin respuesta' };
+  if (code >= 500) return { status: 'red', latencyMs, detail: `Error ${code}` };
+  if (code >= 400) return { status: 'yellow', latencyMs, detail: `Responde con ${code}` };
+  if (latencyMs != null && latencyMs >= SLOW_HTTP_MS) return { status: 'yellow', latencyMs, detail: `Responde lento (${code})` };
+  return { status: 'green', latencyMs, detail: `Responde (${code})` };
+}
+
+export function certStatus(validTo: Date | null, now: Date, error?: string): NocResult {
+  if (!validTo || Number.isNaN(validTo.getTime())) {
+    return { status: 'red', latencyMs: null, detail: error ? `No se pudo leer el certificado: ${error}` : 'No se pudo leer el certificado' };
+  }
+  const days = Math.floor((validTo.getTime() - now.getTime()) / 86400000);
+  const until = validTo.toISOString().slice(0, 10);
+  if (days < 0) return { status: 'red', latencyMs: null, detail: `Vencido desde ${until}` };
+  if (days <= CERT_WARNING_DAYS) return { status: 'yellow', latencyMs: null, detail: `Vence en ${days} días (${until})` };
+  return { status: 'green', latencyMs: null, detail: `Vigente hasta ${until} (${days} días)` };
+}
+
+/** Worst status first: red > yellow > unknown > green. */
+export function worstStatus(list: NocStatus[]): NocStatus {
+  for (const s of ['red', 'yellow', 'unknown'] as NocStatus[]) if (list.includes(s)) return s;
+  return list.length ? 'green' : 'unknown';
+}
+
+const HOST = /^[A-Za-z0-9.-]{1,253}$/;
+const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+const LOOKS_NUMERIC = /^[\d.]+$/;
+
+/** Host name or IPv4 (no scheme, no port, no spaces). */
+export function isValidHost(value: string): boolean {
+  if (!HOST.test(value) || value.startsWith('-') || value.startsWith('.') || value.endsWith('.')) return false;
+  const ip = IPV4.exec(value);
+  if (ip) return ip.slice(1).every((n) => Number(n) <= 255);
+  return !LOOKS_NUMERIC.test(value) && /[A-Za-z]/.test(value);
+}
+
+export interface NocTargetInput {
+  kind: NocKind;
+  name: string;
+  /** Host / IP for ping and cert; full URL (https://…) for http. */
+  target: string;
+}
+
+export function validateNocTarget(body: unknown): { ok: true; value: NocTargetInput } | { ok: false; error: string } {
+  const src = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  const kind = src.kind;
+  if (!isNocKind(kind)) return { ok: false, error: 'Elija el tipo de monitoreo.' };
+  const name = String(src.name ?? '').trim().slice(0, 120);
+  let target = String(src.target ?? '').trim();
+  if (kind === 'http') {
+    let url: URL;
+    try {
+      url = new URL(target);
+    } catch {
+      return { ok: false, error: 'Escriba la dirección completa, con https://' };
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return { ok: false, error: 'Solo direcciones http o https.' };
+    if (!isValidHost(url.hostname)) return { ok: false, error: 'Dirección no válida.' };
+    target = url.toString().slice(0, 300);
+  } else {
+    target = target.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
+    if (!isValidHost(target)) return { ok: false, error: 'Escriba un nombre de equipo, dominio o IP válido.' };
+  }
+  return { ok: true, value: { kind, name: name || target, target } };
+}
+
+/** Uptime percent of a list of statuses (green and yellow count as up). */
+export function uptimePercent(statuses: string[]): number | null {
+  if (!statuses.length) return null;
+  const up = statuses.filter((s) => s === 'green' || s === 'yellow').length;
+  return Math.round((up / statuses.length) * 1000) / 10;
+}

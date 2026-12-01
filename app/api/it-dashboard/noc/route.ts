@@ -1,0 +1,93 @@
+import { NextResponse } from 'next/server';
+import { findAllowedCompany } from '../../../../lib/it-dashboard/internetDb';
+import { validateNocTarget } from '../../../../lib/it-dashboard/noc';
+import {
+  createNocTarget,
+  deleteNocTarget,
+  importNocTargets,
+  listNocTargets,
+  nocHistory,
+  runNocChecks,
+} from '../../../../lib/it-dashboard/nocDb';
+import { NO_STORE, itDashboardUser, positiveId } from '../_guard';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
+async function companyFrom(raw: unknown): Promise<number | NextResponse> {
+  const companyId = positiveId(String(raw ?? ''));
+  if (companyId == null || (await findAllowedCompany(companyId)) == null) {
+    return NextResponse.json({ error: 'Elija una empresa.' }, { status: 400 });
+  }
+  return companyId;
+}
+
+/**
+ * GET ?company=N                → monitored services with their last status
+ * GET ?company=N&history=ID     → last 100 checks of one service
+ */
+export async function GET(req: Request) {
+  try {
+    const user = await itDashboardUser();
+    if (user instanceof NextResponse) return user;
+    const params = new URL(req.url).searchParams;
+    const companyId = await companyFrom(params.get('company'));
+    if (companyId instanceof NextResponse) return companyId;
+    const historyId = positiveId(params.get('history'));
+    if (historyId != null) return NextResponse.json({ history: await nocHistory(companyId, historyId) }, { headers: NO_STORE });
+    return NextResponse.json({ targets: await listNocTargets(companyId) }, { headers: NO_STORE });
+  } catch (err) {
+    console.error('Error GET /api/it-dashboard/noc:', err);
+    return NextResponse.json({ error: 'No se pudo cargar el monitoreo.' }, { status: 500 });
+  }
+}
+
+/**
+ * POST { companyId, action: 'add', kind, name, target } · { companyId, action: 'check' } · { companyId, action: 'import' }
+ */
+export async function POST(req: Request) {
+  try {
+    const user = await itDashboardUser();
+    if (user instanceof NextResponse) return user;
+    const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+    const companyId = await companyFrom(body?.companyId);
+    if (companyId instanceof NextResponse) return companyId;
+    const action = body?.action;
+    let info: Record<string, unknown> = {};
+    if (action === 'add') {
+      const v = validateNocTarget(body);
+      if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 });
+      await createNocTarget(companyId, v.value, 'manual', user);
+      await runNocChecks(companyId);
+    } else if (action === 'import') {
+      info = { imported: await importNocTargets(companyId, user) };
+      await runNocChecks(companyId);
+    } else if (action === 'check') {
+      info = await runNocChecks(companyId);
+    } else {
+      return NextResponse.json({ error: 'Acción inválida.' }, { status: 400 });
+    }
+    return NextResponse.json({ ...info, targets: await listNocTargets(companyId) }, { headers: NO_STORE });
+  } catch (err) {
+    console.error('Error POST /api/it-dashboard/noc:', err);
+    return NextResponse.json({ error: 'No se pudo completar la acción.' }, { status: 500 });
+  }
+}
+
+/** DELETE ?company=N&id=M — stops monitoring a service (its history is kept until it ages out). */
+export async function DELETE(req: Request) {
+  try {
+    const user = await itDashboardUser();
+    if (user instanceof NextResponse) return user;
+    const params = new URL(req.url).searchParams;
+    const companyId = await companyFrom(params.get('company'));
+    if (companyId instanceof NextResponse) return companyId;
+    const id = positiveId(params.get('id'));
+    if (id == null) return NextResponse.json({ error: 'Servicio inválido.' }, { status: 400 });
+    if (!(await deleteNocTarget(companyId, id))) return NextResponse.json({ error: 'Servicio no encontrado.' }, { status: 404 });
+    return NextResponse.json({ targets: await listNocTargets(companyId) }, { headers: NO_STORE });
+  } catch (err) {
+    console.error('Error DELETE /api/it-dashboard/noc:', err);
+    return NextResponse.json({ error: 'No se pudo quitar el servicio.' }, { status: 500 });
+  }
+}

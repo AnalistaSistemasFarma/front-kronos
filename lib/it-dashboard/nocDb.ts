@@ -1,0 +1,159 @@
+import { prisma } from '../prisma';
+import { isValidHost, type NocKind, type NocResult, type NocTargetInput } from './noc';
+import { runCheck } from './nocChecks';
+
+/** Tables it_noc_target and it_noc_check (prisma/manual/2026-12-01-it-dashboard-noc.sql). */
+
+export interface NocTarget {
+  id: number;
+  companyId: number;
+  kind: NocKind;
+  name: string;
+  target: string;
+  source: string;
+  status: string;
+  latencyMs: number | null;
+  detail: string;
+  checkedAt: string | null;
+  uptime24h: number | null;
+}
+
+type Row = {
+  id: number;
+  companyId: number;
+  kind: string;
+  name: string;
+  target: string;
+  source: string;
+  status: string | null;
+  latencyMs: number | null;
+  detail: string | null;
+  checkedAt: Date | null;
+  up24: number | null;
+  total24: number | null;
+};
+
+export async function listNocTargets(companyId: number): Promise<NocTarget[]> {
+  const rows = await prisma.$queryRaw<Row[]>`
+    SELECT t.id, t.id_company AS companyId, t.kind, t.name, t.target, t.source,
+           l.status, l.latency_ms AS latencyMs, l.detail, l.checked_at AS checkedAt,
+           h.up24, h.total24
+    FROM it_noc_target t
+    OUTER APPLY (SELECT TOP 1 c.status, c.latency_ms, c.detail, c.checked_at FROM it_noc_check c
+                 WHERE c.id_target = t.id ORDER BY c.checked_at DESC) l
+    OUTER APPLY (SELECT SUM(CASE WHEN c.status IN (N'green', N'yellow') THEN 1 ELSE 0 END) AS up24, COUNT(*) AS total24
+                 FROM it_noc_check c WHERE c.id_target = t.id AND c.checked_at >= DATEADD(hour, -24, SYSUTCDATETIME())) h
+    WHERE t.id_company = ${companyId} AND t.active = 1
+    ORDER BY t.kind, t.name
+  `;
+  return rows.map((r) => ({
+    id: Number(r.id),
+    companyId: Number(r.companyId),
+    kind: r.kind as NocKind,
+    name: r.name,
+    target: r.target,
+    source: r.source,
+    status: r.status ?? 'unknown',
+    latencyMs: r.latencyMs == null ? null : Number(r.latencyMs),
+    detail: r.detail ?? 'Aún sin revisar',
+    checkedAt: r.checkedAt ? new Date(r.checkedAt).toISOString() : null,
+    uptime24h: r.total24 ? Math.round((Number(r.up24) / Number(r.total24)) * 1000) / 10 : null,
+  }));
+}
+
+export async function createNocTarget(companyId: number, v: NocTargetInput, source: string, user: string): Promise<void> {
+  await prisma.$executeRaw`
+    IF NOT EXISTS (SELECT 1 FROM it_noc_target WHERE id_company = ${companyId} AND kind = ${v.kind} AND target = ${v.target} AND active = 1)
+      INSERT INTO it_noc_target (id_company, kind, name, target, source, active, created_at, created_by)
+      VALUES (${companyId}, ${v.kind}, ${v.name}, ${v.target}, ${source}, 1, SYSUTCDATETIME(), ${user})
+  `;
+}
+
+export async function deleteNocTarget(companyId: number, id: number): Promise<boolean> {
+  return (await prisma.$executeRaw`UPDATE it_noc_target SET active = 0 WHERE id = ${id} AND id_company = ${companyId} AND active = 1`) > 0;
+}
+
+export async function nocHistory(companyId: number, id: number) {
+  const rows = await prisma.$queryRaw<Array<{ status: string; latencyMs: number | null; detail: string | null; checkedAt: Date }>>`
+    SELECT TOP 100 c.status, c.latency_ms AS latencyMs, c.detail, c.checked_at AS checkedAt
+    FROM it_noc_check c JOIN it_noc_target t ON t.id = c.id_target
+    WHERE c.id_target = ${id} AND t.id_company = ${companyId}
+    ORDER BY c.checked_at DESC
+  `;
+  return rows.map((r) => ({
+    status: r.status,
+    latencyMs: r.latencyMs == null ? null : Number(r.latencyMs),
+    detail: r.detail ?? '',
+    checkedAt: new Date(r.checkedAt).toISOString(),
+  }));
+}
+
+async function saveCheck(targetId: number, r: NocResult): Promise<void> {
+  await prisma.$executeRaw`
+    INSERT INTO it_noc_check (id_target, checked_at, status, latency_ms, detail)
+    VALUES (${targetId}, SYSUTCDATETIME(), ${r.status}, ${r.latencyMs}, ${r.detail.slice(0, 300)})
+  `;
+}
+
+/** Runs the checks of one company (or of all when companyId is null), a few at a time. */
+export async function runNocChecks(companyId: number | null): Promise<{ checked: number; red: number; yellow: number }> {
+  const targets = companyId == null
+    ? await prisma.$queryRaw<Array<{ id: number; kind: string; target: string }>>`SELECT id, kind, target FROM it_noc_target WHERE active = 1`
+    : await prisma.$queryRaw<Array<{ id: number; kind: string; target: string }>>`SELECT id, kind, target FROM it_noc_target WHERE active = 1 AND id_company = ${companyId}`;
+  let red = 0;
+  let yellow = 0;
+  for (let i = 0; i < targets.length; i += 8) {
+    const batch = targets.slice(i, i + 8);
+    const results = await Promise.all(batch.map((t) => runCheck(t.kind as NocKind, t.target)));
+    for (let j = 0; j < batch.length; j++) {
+      await saveCheck(Number(batch[j].id), results[j]);
+      if (results[j].status === 'red') red++;
+      if (results[j].status === 'yellow') yellow++;
+    }
+  }
+  // History is kept for 30 days.
+  await prisma.$executeRaw`DELETE FROM it_noc_check WHERE checked_at < DATEADD(day, -30, SYSUTCDATETIME())`;
+  return { checked: targets.length, red, yellow };
+}
+
+/**
+ * Suggested services from what is already registered for the company:
+ * server IPs (network data), internet public IPs and certificates / domains.
+ */
+export async function importNocTargets(companyId: number, user: string): Promise<number> {
+  const [servers, internet, software] = await Promise.all([
+    prisma.$queryRaw<Array<{ name: string | null; ip: string | null; host: string | null }>>`
+      SELECT a.name, n.ip_address AS ip, n.hostname AS host
+      FROM asset_server_network n JOIN assets a ON a.id = n.id_asset
+      WHERE a.id_company_asset = ${companyId}
+    `,
+    prisma.$queryRaw<Array<{ label: string | null; provider: string | null; ip: string | null; secondary: string | null }>>`
+      SELECT label, provider, public_ip AS ip, secondary_ips AS secondary FROM company_internet WHERE id_company = ${companyId}
+    `,
+    prisma.$queryRaw<Array<{ kind: string; description: string }>>`
+      SELECT kind, description FROM it_software WHERE id_company = ${companyId} AND kind IN (N'certificado', N'dominio')
+    `,
+  ]);
+  const wanted: NocTargetInput[] = [];
+  for (const s of servers) {
+    const host = (s.ip || s.host || '').trim();
+    if (isValidHost(host)) wanted.push({ kind: 'ping', name: `Servidor ${s.name ?? host}`.trim(), target: host });
+  }
+  for (const i of internet) {
+    const name = i.label || i.provider || 'Internet';
+    for (const ip of [i.ip, ...(i.secondary ?? '').split(',')].map((v) => (v ?? '').trim()).filter(Boolean)) {
+      if (isValidHost(ip)) wanted.push({ kind: 'ping', name: `Internet ${name} (${ip})`, target: ip });
+    }
+  }
+  for (const s of software) {
+    // First word of the description that looks like a domain («SSL *.gsslatam.com» → gsslatam.com).
+    const host =
+      s.description
+        .split(/\s+/)
+        .map((w) => w.replace(/^\*\./, '').replace(/^https?:\/\//i, '').split('/')[0].toLowerCase())
+        .find((w) => w.includes('.') && isValidHost(w) && /[a-z]/.test(w)) ?? '';
+    if (isValidHost(host)) wanted.push({ kind: 'cert', name: `${s.kind === 'dominio' ? 'Dominio' : 'Certificado'} ${host}`, target: host });
+  }
+  for (const w of wanted) await createNocTarget(companyId, w, 'importado', user);
+  return wanted.length;
+}
