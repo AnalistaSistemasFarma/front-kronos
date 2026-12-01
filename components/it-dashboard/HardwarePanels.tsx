@@ -107,11 +107,12 @@ function useHardwareApi<T>(assetId: number, section: string, key: string) {
   }, [base, key]);
 
   const call = useCallback(
-    async (method: 'POST' | 'PUT' | 'DELETE', body?: unknown, item?: number) => {
+    async (method: 'POST' | 'PUT' | 'DELETE', body?: unknown, item?: number, extraQuery?: string) => {
       setBusy(true);
       setError(null);
       try {
-        const r = await fetch(item ? `${base}&item=${item}` : base, {
+        const url = `${item ? `${base}&item=${item}` : base}${extraQuery ? `&${extraQuery}` : ''}`;
+        const r = await fetch(url, {
           method,
           headers: body ? { 'Content-Type': 'application/json' } : undefined,
           body: body ? JSON.stringify(body) : undefined,
@@ -419,16 +420,34 @@ export function PortsPanel({ assetId }: { assetId: number }) {
           title='Puertos y ocupación'
           right={
             editing == null ? (
-              <Button
-                size='xs'
-                leftSection={<IconPlus size={14} />}
-                onClick={() => {
-                  setForm(EMPTY_PORT);
-                  setEditing('new');
-                }}
-              >
-                Agregar puerto
-              </Button>
+              <Group gap='xs'>
+                {data && data.length ? (
+                  <Button
+                    size='xs'
+                    variant='light'
+                    color='red'
+                    leftSection={<IconTrash size={14} />}
+                    loading={busy}
+                    onClick={() => {
+                      if (window.confirm(`¿Eliminar los ${data.length} puertos de este equipo? Esta acción no se puede deshacer.`)) {
+                        void call('DELETE', undefined, undefined, 'all=1');
+                      }
+                    }}
+                  >
+                    Eliminar todos
+                  </Button>
+                ) : null}
+                <Button
+                  size='xs'
+                  leftSection={<IconPlus size={14} />}
+                  onClick={() => {
+                    setForm(EMPTY_PORT);
+                    setEditing('new');
+                  }}
+                >
+                  Agregar puerto
+                </Button>
+              </Group>
             ) : null
           }
         />

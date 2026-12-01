@@ -39,6 +39,7 @@ import {
   IconWorld,
   IconSitemap,
   IconBriefcase,
+  IconActivity,
 } from '@tabler/icons-react';
 import { buildPieChart } from '../../lib/charts/builders';
 import { formatTypeName, type CountedItem, type ItDashboardData } from '../../lib/it-dashboard/aggregate';
@@ -53,6 +54,7 @@ import TelephonyPanel from './TelephonyPanel';
 import ServiceProvidersPanel from './ServiceProvidersPanel';
 import SoftwareModal from './SoftwareModal';
 import TopologyModal from './TopologyModal';
+import NocModal from './NocModal';
 import RenewalsTodayModal from './RenewalsTodayModal';
 import { formatNumber } from './assetFormat';
 import { iconForAssetType } from './assetTypeIcons';
@@ -279,7 +281,7 @@ export default function ItDashboardView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
-  const [section, setSection] = useState<'assets' | 'software' | 'providers' | 'topology' | null>(null);
+  const [section, setSection] = useState<'assets' | 'software' | 'providers' | 'topology' | 'noc' | null>(null);
   const [softwareCount, setSoftwareCount] = useState<number | null>(null);
   const [providerKind, setProviderKind] = useState<ProviderKind>('internet');
 
@@ -486,7 +488,7 @@ export default function ItDashboardView() {
               />
             </SimpleGrid>
 
-            <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing='md'>
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 3, xl: 5 }} spacing='md'>
               <SectionButton
                 label='Hardware'
                 hint={kpis ? `${formatNumber(kpis.total)} activos · ${data?.types.filter((t) => t.total > 0).length ?? 0} tipos` : ''}
@@ -515,6 +517,14 @@ export default function ItDashboardView() {
                 color={categoricalPalette[2 % categoricalPalette.length]}
                 icon={IconSitemap}
                 onClick={() => setSection('topology')}
+              />
+              {/* Services per company, NOC style (2026-12-01). */}
+              <SectionButton
+                label='Servicios'
+                hint={companyId == null ? 'Elija una empresa' : 'Monitoreo en línea'}
+                color={categoricalPalette[3 % categoricalPalette.length]}
+                icon={IconActivity}
+                onClick={() => setSection('noc')}
               />
             </SimpleGrid>
           </Stack>
@@ -597,6 +607,13 @@ export default function ItDashboardView() {
           setCompany(ALL);
           setSection('software');
         }}
+      />
+
+      <NocModal
+        opened={section === 'noc'}
+        onClose={() => setSection(null)}
+        companyId={companyId}
+        companyName={companyName}
       />
 
       <TopologyModal

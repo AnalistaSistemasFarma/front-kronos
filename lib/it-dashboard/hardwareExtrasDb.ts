@@ -131,6 +131,11 @@ export async function updatePort(assetId: number, id: number, v: PortInput, user
   return n > 0;
 }
 
+/** Removes every port of a switch / DVR (button «Eliminar todos», 2026-12-01). */
+export async function deleteAllPorts(assetId: number): Promise<number> {
+  return prisma.$executeRaw`DELETE FROM asset_port WHERE id_asset = ${assetId}`;
+}
+
 export async function deletePort(assetId: number, id: number): Promise<boolean> {
   return (await prisma.$executeRaw`DELETE FROM asset_port WHERE id = ${id} AND id_asset = ${assetId}`) > 0;
 }

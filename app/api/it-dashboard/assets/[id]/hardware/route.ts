@@ -9,6 +9,7 @@ import {
 import {
   createPort,
   createSupply,
+  deleteAllPorts,
   deletePort,
   deleteSupply,
   generatePorts,
@@ -131,14 +132,19 @@ export async function PUT(req: Request, ctx: Ctx) {
   }
 }
 
-/** DELETE ?section=supplies|ports&item=N */
+/** DELETE ?section=supplies|ports&item=N · DELETE ?section=ports&all=1 (every port of the asset) */
 export async function DELETE(req: Request, ctx: Ctx) {
   try {
     const g = await guard(ctx);
     if (g instanceof NextResponse) return g;
     const section = sectionOf(req, g.type);
     if (section instanceof NextResponse) return section;
-    const id = positiveId(new URL(req.url).searchParams.get('item'));
+    const params = new URL(req.url).searchParams;
+    if (section === 'ports' && params.get('all') === '1') {
+      await deleteAllPorts(g.assetId);
+      return NextResponse.json(await payload(section, g.assetId), { headers: NO_STORE });
+    }
+    const id = positiveId(params.get('item'));
     if (id == null || section === 'extra') return NextResponse.json({ error: 'Registro inválido.' }, { status: 400 });
     const ok = section === 'supplies' ? await deleteSupply(g.assetId, id) : await deletePort(g.assetId, id);
     if (!ok) return NextResponse.json({ error: 'Registro no encontrado.' }, { status: 404 });
