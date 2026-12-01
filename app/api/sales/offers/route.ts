@@ -9,7 +9,10 @@ import { applyOfferOptions, buildOfferDraftPayload, buildQuotationPayload, sanit
 import { salesCompanyConfig } from '../../../../lib/sales/companyConfig';
 import { todayBogota } from '../../../../lib/purchases/drafts';
 import { createDraftOfferRequest, startOfferFlow } from '../../../../lib/sales/offerFlow';
-import { sapLogin, sapLogout, sapPost, SapError } from '../../../../lib/sap/serviceLayer';
+import { sapLogin, sapLogout, sapPost, sapUploadFiles, SapError } from '../../../../lib/sap/serviceLayer';
+import { mimeFor, uniqueSapFilename, validateAttachments } from '../../../../lib/purchases/attachments';
+import { SALES_ATTACHMENT_RULES } from '../../../../lib/sales/attachments';
+import { randomUUID } from 'crypto';
 
 /**
  * Crea una oferta de venta desde «Mis solicitudes» y la manda por su flujo:
@@ -22,6 +25,9 @@ import { sapLogin, sapLogout, sapPost, SapError } from '../../../../lib/sap/serv
  * y se envía después. 'directo': solo si la empresa tiene flujo «Pedido directo» (crea el pedido sin
  * autorizaciones, como Kelab/Meditrack en SAPSEND).
  * Requiere «Ventas · Gestionar ofertas» en la empresa.
+ * Annexes (2026-12-01): send multipart/form-data with the JSON above in the «payload» field plus the files. They are
+ * uploaded to SAP Attachments2 BEFORE the offer is created, so the quotation, the draft and the order (even a direct
+ * one created in this same request) carry the same AttachmentEntry. Names are cleaned (accents, ñ, special characters).
  */
 export async function POST(request: NextRequest) {
   try {
@@ -29,7 +35,26 @@ export async function POST(request: NextRequest) {
     const email = session?.user?.email;
     if (!email) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const body = await request.json().catch(() => ({}));
+    let body: Record<string, unknown> = {};
+    let files: File[] = [];
+    if ((request.headers.get('content-type') ?? '').includes('multipart/form-data')) {
+      const form = await request.formData().catch(() => null);
+      if (!form) return NextResponse.json({ error: 'No se pudo leer el formulario' }, { status: 400 });
+      try {
+        body = JSON.parse(String(form.get('payload') ?? '{}'));
+      } catch {
+        return NextResponse.json({ error: 'Datos de la oferta inválidos' }, { status: 400 });
+      }
+      files = [...form.values()].filter((v): v is File => typeof v === 'object' && v !== null && 'arrayBuffer' in v);
+    } else {
+      body = await request.json().catch(() => ({}));
+    }
+    if (files.length) {
+      const check = validateAttachments(files.map((f) => ({ name: f.name, size: f.size })), SALES_ATTACHMENT_RULES);
+      if (check.error || check.rejected.length) {
+        return NextResponse.json({ error: check.error ?? 'Hay anexos que no cumplen las reglas.', rejected: check.rejected }, { status: 422 });
+      }
+    }
     const companyId = Number(body.companyId);
     if (!companyId) return NextResponse.json({ error: 'Falta companyId' }, { status: 400 });
     const header = (body.header ?? {}) as OfferHeader;
@@ -62,8 +87,17 @@ export async function POST(request: NextRequest) {
     let quotation: { DocEntry: number; DocNum?: number; DocumentLines?: { LineNum: number }[] };
     let draft: { DocEntry: number; DocTotal?: number; CardCode?: string; CardName?: string; DocumentLines?: { ItemDescription?: string; ItemCode?: string }[] };
     try {
-      quotation = await sapPost(sap, 'Quotations', buildQuotationPayload(header, lines, today, trace));
-      draft = await sapPost(sap, 'Drafts', buildOfferDraftPayload(header, lines, quotation, today, trace));
+      let attachment: { AttachmentEntry: number } | Record<string, never> = {};
+      if (files.length) {
+        const uniqueId = randomUUID().slice(0, 8);
+        const parts = await Promise.all(files.map(async (f) => ({ filename: uniqueSapFilename(f.name, uniqueId), contentType: mimeFor(f.name), data: Buffer.from(await f.arrayBuffer()) })));
+        const created = await sapUploadFiles<{ AbsoluteEntry: number }>(sap, 'Attachments2', parts, 'POST');
+        const entry = Number(created?.AbsoluteEntry);
+        if (!entry) return NextResponse.json({ error: 'SAP no devolvió el registro de anexos; la oferta no se creó.' }, { status: 502 });
+        attachment = { AttachmentEntry: entry };
+      }
+      quotation = await sapPost(sap, 'Quotations', { ...buildQuotationPayload(header, lines, today, trace), ...attachment });
+      draft = await sapPost(sap, 'Drafts', { ...buildOfferDraftPayload(header, lines, quotation, today, trace), ...attachment });
     } finally {
       await sapLogout(sap);
     }

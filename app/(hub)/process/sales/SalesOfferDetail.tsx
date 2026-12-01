@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Alert, Badge, Button, Card, Group, Modal, ScrollArea, Select, Table, Text, Textarea } from '@mantine/core';
-import { IconArrowBackUp, IconCalendar, IconCash, IconFileInvoice, IconFileText, IconMapPin, IconPencil, IconSend, IconUser, IconX } from '@tabler/icons-react';
+import { IconArrowBackUp, IconCalendar, IconCash, IconFileInvoice, IconFileText, IconMapPin, IconMessage, IconPaperclip, IconPencil, IconSend, IconUser, IconX } from '@tabler/icons-react';
 import SalesInlineForm from './SalesInlineForm';
 import { STATE_LABELS } from '../../../../lib/sales/states';
 import SalesCreditPanel from './SalesCreditPanel';
@@ -23,6 +23,8 @@ interface Sale {
   flowError: string | null;
   draft: Record<string, unknown> & { DocumentLines: Record<string, unknown>[] };
   relations: RelDoc[];
+  /** Annexes of the offer in SAP Attachments2. */
+  attachments?: { line: number; name: string; date: string | null }[];
   warnings: string[];
   sapErrors?: { task: string; error: string }[];
 }
@@ -227,6 +229,25 @@ export default function SalesOfferDetail({ requestId, onLoaded, mb }: { requestI
         <div><Label icon={IconCalendar}>Fecha / entrega</Label><Text size='sm'>{day(d.DocDate)} · {day(d.DocDueDate)}</Text></div>
         <div><Label icon={IconCash}>Total</Label><Text size='sm' fw={700}>{money(d.DocTotal)}</Text><Text size='xs' c='dimmed'>IVA {money(d.VatSum)}</Text></div>
       </Group>
+      {(d.Comments || d.U_SEND_InterComments || d.PickRemark) ? (
+        <Group gap='xl' mb='md' wrap='wrap' align='flex-start'>
+          {d.Comments ? <div style={{ maxWidth: 360 }}><Label icon={IconMessage}>Comentario para el cliente</Label><Text size='sm' style={{ whiteSpace: 'pre-line' }}>{String(d.Comments)}</Text></div> : null}
+          {d.U_SEND_InterComments ? <div style={{ maxWidth: 360 }}><Label icon={IconMessage}>Comentario interno (bodega)</Label><Text size='sm' style={{ whiteSpace: 'pre-line' }}>{String(d.U_SEND_InterComments)}</Text></div> : null}
+          {d.PickRemark ? <div style={{ maxWidth: 360 }}><Label icon={IconMessage}>Observaciones de empaque</Label><Text size='sm' style={{ whiteSpace: 'pre-line' }}>{String(d.PickRemark)}</Text></div> : null}
+        </Group>
+      ) : null}
+      {sale.attachments && sale.attachments.length > 0 ? (
+        <div style={{ marginBottom: 16 }}>
+          <Label icon={IconPaperclip}>Anexos</Label>
+          <Group gap={6} mt={4}>
+            {sale.attachments.map((a) => (
+              <Badge key={a.line} variant='light' color='gray' component='a' href={`/api/sales/attachments/file?requestId=${requestId}&line=${a.line}`} target='_blank' style={{ cursor: 'pointer', textTransform: 'none' }}>
+                {a.name}
+              </Badge>
+            ))}
+          </Group>
+        </div>
+      ) : null}
 
       {/* Decisión de cartera: cupo, % de extracupo y cartera por edades del cliente. Solo en las dos
           autorizaciones de cupo (AE dirección comercial y AEDA dirección administrativa); en borrador,
