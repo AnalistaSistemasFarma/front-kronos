@@ -62,5 +62,11 @@ describe('helpers', () => {
     const t = agentPatchInstruction('Farmalogica', { CardCode: 'C1', CardName: 'Cliente' }, 'la "línea" 2');
     expect(t).toContain('contexto-oferta.json');
     expect(t).not.toMatch(/[«»]/);
+    expect(t).toContain('userReason');
+    expect(ctx[0].userReason).toBeUndefined();
+  });
+  it('patchContext carries the user reason (saved, draft or learned)', () => {
+    expect(patchContext([{ row: 1, whySaved: ' caja x 10 ' }])[0].userReason).toBe('caja x 10');
+    expect(patchContext([{ row: 1, match: { learned: { why: 'genérico autorizado' } } }])[0].userReason).toBe('genérico autorizado');
   });
 });
