@@ -25,6 +25,10 @@ import {
 } from '@mantine/core';
 import {
   IconActivity,
+  IconArrowsMaximize,
+  IconMaximize,
+  IconMinimize,
+  IconMinus,
   IconAlertCircle,
   IconCertificate,
   IconDownload,
@@ -104,6 +108,9 @@ export default function NocModal({
   companyName: string;
 }) {
   const [targets, setTargets] = useState<NocTarget[] | null>(null);
+  /** Window size (2026-12-01): normal, maximized (full screen) or minimized (bar in the corner). */
+  const [view, setView] = useState<'normal' | 'maximized' | 'minimized'>('normal');
+  const minimized = view === 'minimized';
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -174,21 +181,64 @@ export default function NocModal({
   return (
     <Modal
       opened={opened}
-      onClose={onClose}
-      size='90rem'
-      radius='md'
-      centered
+      onClose={() => {
+        setView('normal');
+        onClose();
+      }}
+      size={minimized ? 380 : '90rem'}
+      fullScreen={view === 'maximized'}
+      radius={view === 'maximized' ? 0 : 'md'}
+      centered={!minimized}
+      withOverlay={!minimized}
+      lockScroll={!minimized}
+      trapFocus={!minimized}
+      closeOnClickOutside={!minimized}
+      styles={{
+        title: { flex: 1, minWidth: 0 },
+        // Minimized: a small bar in the bottom-right corner; the dashboard behind stays usable.
+        inner: minimized ? { alignItems: 'flex-end', justifyContent: 'flex-end', padding: 16, pointerEvents: 'none' } : undefined,
+        content: minimized ? { pointerEvents: 'auto', flex: '0 0 380px' } : undefined,
+        body: minimized ? { display: 'none' } : undefined,
+      }}
       title={
-        <Group gap='sm' wrap='nowrap'>
-          <ThemeIcon variant='light' radius='md' size='lg' color={COLOR[overall]}>
-            <IconActivity size={20} />
-          </ThemeIcon>
-          <Stack gap={0}>
-            <Text fw={700}>Servicios · monitoreo</Text>
-            <Text size='xs' c='dimmed'>
-              {companyName}
-            </Text>
-          </Stack>
+        <Group gap='sm' wrap='nowrap' justify='space-between'>
+          <Group gap='sm' wrap='nowrap' style={{ minWidth: 0 }}>
+            <ThemeIcon variant='light' radius='md' size='lg' color={COLOR[overall]}>
+              <IconActivity size={20} />
+            </ThemeIcon>
+            <Stack gap={0} style={{ minWidth: 0 }}>
+              <Text fw={700} truncate>
+                Servicios · monitoreo
+              </Text>
+              <Text size='xs' c='dimmed' truncate>
+                {minimized && targets
+                  ? `${companyName} · ${counts.red ?? 0} caído · ${counts.yellow ?? 0} advertencia`
+                  : companyName}
+              </Text>
+            </Stack>
+          </Group>
+          <Group gap={4} wrap='nowrap'>
+            <Tooltip label={minimized ? 'Restaurar' : 'Minimizar'} withArrow zIndex={600}>
+              <ActionIcon
+                variant='subtle'
+                color='gray'
+                aria-label={minimized ? 'Restaurar' : 'Minimizar'}
+                onClick={() => setView(minimized ? 'normal' : 'minimized')}
+              >
+                {minimized ? <IconArrowsMaximize size={18} /> : <IconMinus size={18} />}
+              </ActionIcon>
+            </Tooltip>
+            <Tooltip label={view === 'maximized' ? 'Restaurar tamaño' : 'Maximizar'} withArrow zIndex={600}>
+              <ActionIcon
+                variant='subtle'
+                color='gray'
+                aria-label={view === 'maximized' ? 'Restaurar tamaño' : 'Maximizar'}
+                onClick={() => setView(view === 'maximized' ? 'normal' : 'maximized')}
+              >
+                {view === 'maximized' ? <IconMinimize size={18} /> : <IconMaximize size={18} />}
+              </ActionIcon>
+            </Tooltip>
+          </Group>
         </Group>
       }
     >
