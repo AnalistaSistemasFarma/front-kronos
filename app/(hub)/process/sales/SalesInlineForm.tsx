@@ -2,8 +2,8 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import type ExcelJS from 'exceljs';
-import { ActionIcon, Alert, Button, Group, Loader, NumberInput, Pagination, ScrollArea, SegmentedControl, Select, Stack, Table, Text, TextInput, Textarea } from '@mantine/core';
-import { IconDownload, IconFileSpreadsheet, IconPlus, IconSend, IconTrash } from '@tabler/icons-react';
+import { ActionIcon, Alert, Badge, Button, FileButton, Group, Loader, NumberInput, Pagination, ScrollArea, SegmentedControl, Select, Stack, Table, Text, TextInput, Textarea } from '@mantine/core';
+import { IconDownload, IconFileSpreadsheet, IconPaperclip, IconPlus, IconSend, IconTrash, IconX } from '@tabler/icons-react';
 import { LINE_HEADERS, MAX_IMPORT_LINES, rowsToLines } from '../../../../lib/sales/linesImport';
 import toast from 'react-hot-toast';
 import SapLookupInput from '../purchases/SapLookupInput';
@@ -11,6 +11,8 @@ import SalesSearchModal, { type SearchKind } from './SalesSearchModal';
 import SalesPdfImport, { type PdfOffer } from './SalesPdfImport';
 import { TransportBadge, TransportSummary, useItemTransport } from './TransportBadge';
 import { sapErrorText } from '../../../../lib/purchases/sapErrorHint';
+import { sapSafeFilename, validateAttachments } from '../../../../lib/purchases/attachments';
+import { SALES_ATTACHMENT_ACCEPT, SALES_ATTACHMENT_RULES, type AttachmentFile } from '../../../../lib/sales/attachments';
 
 /**
  * Oferta de venta DENTRO de «Crear Nueva Solicitud» (Mis solicitudes), debajo del
@@ -76,6 +78,11 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
   const [numAtCard, setNumAtCard] = useState('');
   const [comments, setComments] = useState('');
   const [pickRemark, setPickRemark] = useState('');
+  /** Internal comment for the warehouse (SAP U_SEND_InterComments); Comments is the one for the customer. */
+  const [interComments, setInterComments] = useState('');
+  /** Annexes to upload with the offer (customer PO, supporting files) and the ones already in SAP (editing). */
+  const [annexes, setAnnexes] = useState<File[]>([]);
+  const [savedAnnexes, setSavedAnnexes] = useState<AttachmentFile[]>([]);
   const [opts, setOpts] = useState<CompanyOptions>({ pedidoDirecto: false, descripcionEditable: false, exigeOc: true });
   const [importing, setImporting] = useState(false);
   /** Página de líneas visible: con cientos de líneas (OC grandes) dibujar todas cuelga el navegador. */
@@ -172,6 +179,11 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
         setNumAtCard(String(x.numAtCard ?? ''));
         setPickRemark(String(x.pickRemark ?? ''));
         setComments(String(x.comments ?? ''));
+        setInterComments(String(x.interComments ?? ''));
+        fetch(`/api/sales/attachments?companyId=${companyId}&docEntry=${editDocEntry}`, { cache: 'no-store' })
+          .then((a) => (a.ok ? a.json() : null))
+          .then((a) => !cancelled && a && setSavedAnnexes(a.files ?? []))
+          .catch(() => undefined);
         setLines((x.lines ?? []).length ? x.lines : [{}]);
         loadCustomer(String(x.cardCode ?? ''), String(x.shipTo ?? '')).then(() => x.payTo && setPayTo(String(x.payTo)));
       })
@@ -297,19 +309,29 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
     }
     setSaving(true);
     try {
-      const res = await fetch(editing ? '/api/sales/drafts' : '/api/sales/offers', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...(editing ? { accion: 'actualizar', docEntry: editDocEntry } : {}),
-          companyId: Number(companyId),
-          subject: autoSubject,
-          header: { CardCode: cardCode, DocDueDate: dueDate, NumAtCard: numAtCard, Comments: comments || autoSubject, PickRemark: pickRemark || undefined, ShipToCode: shipTo || undefined, PayToCode: payTo || undefined },
-          lines,
-          modo,
-          enviar,
-        }),
-      });
+      const payload = {
+        ...(editing ? { accion: 'actualizar', docEntry: editDocEntry } : {}),
+        companyId: Number(companyId),
+        subject: autoSubject,
+        header: {
+          CardCode: cardCode, DocDueDate: dueDate, NumAtCard: numAtCard, Comments: comments.trim() || undefined, U_SEND_InterComments: interComments.trim() || undefined,
+          PickRemark: pickRemark || undefined, ShipToCode: shipTo || undefined, PayToCode: payTo || undefined,
+        },
+        lines,
+        modo,
+        enviar,
+      };
+      // New offer with annexes: one multipart request, so SAP gets the annexes before the offer (and a direct order).
+      let body: BodyInit = JSON.stringify(payload);
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (!editing && annexes.length) {
+        const form = new FormData();
+        form.append('payload', JSON.stringify(payload));
+        annexes.forEach((f) => form.append('files', f, f.name));
+        body = form;
+        delete headers['Content-Type'];
+      }
+      const res = await fetch(editing ? '/api/sales/drafts' : '/api/sales/offers', { method: 'POST', headers, body });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         notifySapError(String(data.error || 'No se pudo crear la oferta de venta'));
@@ -317,7 +339,17 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
         return;
       }
       if (editing) {
-        onDone({ ok: true, message: `Borrador #${editDocEntry} actualizado en SAP (cotización y borrador).` });
+        let note = '';
+        if (annexes.length) {
+          const form = new FormData();
+          form.append('companyId', companyId);
+          form.append('docEntry', String(editDocEntry));
+          annexes.forEach((f) => form.append('files', f, f.name));
+          const up = await fetch('/api/sales/attachments', { method: 'POST', body: form });
+          const ud = await up.json().catch(() => ({}));
+          note = up.ok ? ` ${annexes.length} anexo(s) agregado(s).` : ` Los anexos no se agregaron: ${ud.error || 'error de SAP'}.`;
+        }
+        onDone({ ok: true, message: `Borrador #${editDocEntry} actualizado en SAP (cotización y borrador).${note}` });
         return;
       }
       onDone({
@@ -351,6 +383,18 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
     );
   }
 
+  /** Adds annexes (validated like the server: type, size, count); names are cleaned when they go to SAP. */
+  const addAnnexes = (files: File[]) => {
+    setAnnexes((prev) => {
+      const fresh = files.filter((f) => !prev.some((p) => p.name === f.name && p.size === f.size));
+      const all = [...prev, ...fresh];
+      const check = validateAttachments(all.map((f) => ({ name: f.name, size: f.size })), SALES_ATTACHMENT_RULES);
+      if (check.error) { toast.error(check.error); return prev; }
+      if (check.rejected.length) { toast.error(check.rejected.map((r) => r.error).join(' ')); return [...prev, ...fresh.filter((f) => !check.rejected.some((r) => r.name === f.name))]; }
+      return all;
+    });
+  };
+
   /** Oferta montada desde el PDF con la IA del navegador: llena cliente, punto de entrega, OC, fecha y líneas. */
   const loadFromPdf = (r: PdfOffer) => {
     if (!editing) {
@@ -362,6 +406,8 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
     setLines((prev) => [...prev.filter((l) => !empty(l.ItemCode)), ...(r.lines as Line[])]);
     setLinePage(1);
     if (r.numeroOrdenCompra) setNumAtCard(r.numeroOrdenCompra);
+    // The customer PO read by the AI goes as an annex of the offer.
+    if (r.file) addAnnexes([r.file]);
     if (r.fechaEntrega && r.fechaEntrega >= today()) setDueDate(r.fechaEntrega);
     const revisar = (r.lines as Line[]).filter((l) => String(l.aiNote ?? '').startsWith('Revisar')).length;
     setPdfAvisos([
@@ -460,9 +506,43 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
         Consejo: escriba * y Enter (o use la lupa) en cliente, artículo o bodega para abrir la búsqueda ampliada, como en SAP.
       </Text>
       <Group grow align="flex-start">
-        <Textarea label="Comentarios" description="Si lo deja vacío se usa el asunto automático." autosize minRows={2} maxLength={254} value={comments} onChange={(e) => setComments(e.currentTarget.value)} />
-        <Textarea label="Observaciones de empaque" description="Indicaciones para bodega y despacho (como SAPSEND)." autosize minRows={2} maxLength={254} value={pickRemark} onChange={(e) => setPickRemark(e.currentTarget.value)} />
+        <Textarea label="Comentario SAP (para el cliente)" description="Sale en el documento del cliente." placeholder="Algún comentario para el cliente" autosize minRows={2} maxLength={254} value={comments} onChange={(e) => setComments(e.currentTarget.value)} />
+        <Textarea label="Comentario interno (bodega)" description="Solo para la bodega; no lo ve el cliente." placeholder="Lotes sugeridos, enviar a, etc." autosize minRows={2} maxLength={254} value={interComments} onChange={(e) => setInterComments(e.currentTarget.value)} />
+        <Textarea label="Observaciones de empaque" description="Indicaciones para el despacho." autosize minRows={2} maxLength={254} value={pickRemark} onChange={(e) => setPickRemark(e.currentTarget.value)} />
       </Group>
+      <div>
+        <Group gap="xs" align="center" mb={4}>
+          <Text fw={600} size="sm">Anexos</Text>
+          <FileButton multiple accept={SALES_ATTACHMENT_ACCEPT} onChange={(f) => f && addAnnexes(f)}>
+            {(props) => <Button {...props} size="xs" variant="light" leftSection={<IconPaperclip size={14} />}>Agregar anexos</Button>}
+          </FileButton>
+          <Text size="xs" c="dimmed">PDF, imagen, Excel o Word; máximo 10 archivos de 10 MB. Van a SAP con la oferta y pasan al pedido.</Text>
+        </Group>
+        {savedAnnexes.length > 0 && (
+          <Group gap={6} mb={4}>
+            <Text size="xs" c="dimmed">Ya en SAP:</Text>
+            {savedAnnexes.map((a) => (
+              <Badge key={a.line} variant="light" color="gray" component="a" href={`/api/sales/attachments/file?companyId=${companyId}&docEntry=${editDocEntry}&line=${a.line}`} target="_blank" style={{ cursor: 'pointer', textTransform: 'none' }}>
+                {a.name}
+              </Badge>
+            ))}
+          </Group>
+        )}
+        {annexes.length > 0 && (
+          <Stack gap={2}>
+            {annexes.map((f, k) => (
+              <Group key={`${f.name}-${k}`} gap={6} wrap="nowrap">
+                <IconPaperclip size={14} />
+                <Text size="xs">{f.name}</Text>
+                {sapSafeFilename(f.name) !== f.name && <Text size="xs" c="dimmed">se guarda como {sapSafeFilename(f.name)}</Text>}
+                <ActionIcon size="xs" variant="subtle" color="red" aria-label={`Quitar ${f.name}`} onClick={() => setAnnexes((prev) => prev.filter((_, j) => j !== k))}>
+                  <IconX size={12} />
+                </ActionIcon>
+              </Group>
+            ))}
+          </Stack>
+        )}
+      </div>
 
       <div>
         <Group justify="space-between" align="flex-end" mb={6} wrap="wrap" gap="xs">

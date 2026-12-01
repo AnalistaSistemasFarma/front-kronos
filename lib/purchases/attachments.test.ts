@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildMultipartBody } from '../sap/serviceLayer';
-import { mimeFor, uniqueSapFilename, validateAttachments } from './attachments';
+import { mimeFor, sapSafeFilename, uniqueSapFilename, validateAttachments } from './attachments';
 
 describe('validateAttachments', () => {
   it('acepta PDF e imagenes', () => {
@@ -25,7 +25,13 @@ describe('validateAttachments', () => {
 
 describe('uniqueSapFilename y mimeFor', () => {
   it('antepone el id unico y limpia caracteres', () => {
-    expect(uniqueSapFilename('Cotización final.pdf', 'abc')).toBe('abc_Cotizaci_n_final.pdf');
+    expect(uniqueSapFilename('Cotización final.pdf', 'abc')).toBe('abc_Cotizacion_final.pdf');
+  });
+  it('transliterates accents and ñ, removes special characters and keeps the extension', () => {
+    expect(sapSafeFilename('OC Ñandú #45 (copia) – año 2026.PDF')).toBe('OC_Nandu_45_copia_ano_2026.pdf');
+    expect(sapSafeFilename('  ..factura__final..xlsx ')).toBe('factura_final.xlsx');
+    expect(sapSafeFilename('¿¿??.pdf')).toBe('archivo.pdf');
+    expect(sapSafeFilename('sin extension')).toBe('sin_extension');
   });
   it('resuelve el tipo MIME', () => {
     expect(mimeFor('a.JPG')).toBe('image/jpeg');

@@ -66,6 +66,8 @@ export interface PdfOffer {
   warnings: string[];
   /** Líneas que la IA leyó del PDF (para comparar con las que quedaron en la oferta). */
   leidas?: number;
+  /** The customer PO file: it goes as an annex of the offer. */
+  file?: File;
 }
 
 interface Props {
@@ -717,7 +719,7 @@ export default function SalesPdfImport({ companyId, companyName, cardCode, onLoa
     if (!lines.length) return;
     // The review notices of the simulation no longer apply once the lines go to the offer.
     const warnings = sim.warnings.filter((a) => !/por confirmar: revise|confianza Baja: rev|sin artículo en SAP: búsquelo/.test(a));
-    onLoaded({ ...sim, warnings, lines });
+    onLoaded({ ...sim, warnings, lines, ...(docFile ? { file: docFile } : {}) });
     setSim(null);
     setDocFile(null);
     setChatLog([]);

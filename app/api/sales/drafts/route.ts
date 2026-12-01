@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({
           draft: {
             docEntry: one, docNum: d.DocNum, cardCode: d.CardCode, cardName: d.CardName, dueDate: String(d.DocDueDate ?? '').slice(0, 10),
-            numAtCard: d.NumAtCard ?? '', pickRemark: d.PickRemark ?? '', comments: d.Comments ?? '', shipTo: d.ShipToCode ?? '', payTo: d.PayToCode ?? '',
+            numAtCard: d.NumAtCard ?? '', pickRemark: d.PickRemark ?? '', comments: d.Comments ?? '', interComments: d.U_SEND_InterComments ?? '', shipTo: d.ShipToCode ?? '', payTo: d.PayToCode ?? '',
             state: d.U_SEND_State, open: d.DocumentStatus === 'bost_Open',
             lines: (d.DocumentLines ?? []).map((l) => ({
               ItemCode: l.ItemCode, ItemDescription: l.ItemDescription, Quantity: l.Quantity, UnitPrice: l.UnitPrice ?? l.Price,

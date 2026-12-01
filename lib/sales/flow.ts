@@ -1,6 +1,7 @@
 import sql from 'mssql';
 import sqlConfig from '../../dbconfig.js';
 import { companySap } from '../purchases/authorization';
+import { isAttachmentEntryError } from '../purchases/publish';
 import { todayBogota } from '../purchases/drafts';
 import { sapGet, sapGetAll, sapLogout, sapPatch, sapPost, SapError, type SapSession } from '../sap/serviceLayer';
 import { docKey, writeDoc } from '../sap/draftWrite';
@@ -382,7 +383,13 @@ export async function createOrder(idRequest: number, triggeredBy: TriggeredBy): 
       const payload = buildOrderPayload(draft, today, await shipInfoOf(s, draft.CardCode));
       order = await withStep(
         { idRequest, stepKind: 'sap', stepName: 'Crear pedido de venta', actionKey: 'sales.create_order', triggerEvent: 'on_execute', triggeredBy, idCompany: link.id_company, sapEntity: 'Orders', requestSummary: { borrador: link.doc_entry, lineas: payload.DocumentLines.length } },
-        () => sapPost<{ DocEntry: number; DocNum?: number }>(s, 'Orders', payload),
+        // A broken annex record must not block the order: SAP rejects it, so retry once without the annexes.
+        () => sapPost<{ DocEntry: number; DocNum?: number }>(s, 'Orders', payload).catch((err: unknown) => {
+          const { AttachmentEntry: attachment, ...rest } = payload as typeof payload & { AttachmentEntry?: number };
+          if (!attachment || !isAttachmentEntryError(err instanceof Error ? err.message : String(err))) throw err;
+          console.warn('[sales] order created without the offer annexes (broken AttachmentEntry)', { draft: link.doc_entry, attachment });
+          return sapPost<{ DocEntry: number; DocNum?: number }>(s, 'Orders', rest);
+        }),
         (o) => ({ status: 'ok', sapDocEntry: o.DocEntry, sapDocNum: o.DocNum ?? null })
       );
     }
