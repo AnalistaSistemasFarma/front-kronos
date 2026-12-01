@@ -9,6 +9,7 @@ import toast from 'react-hot-toast';
 import SapLookupInput from '../purchases/SapLookupInput';
 import SalesSearchModal, { type SearchKind } from './SalesSearchModal';
 import SalesPdfImport, { type PdfOffer } from './SalesPdfImport';
+import { TransportBadge, TransportSummary, useItemTransport } from './TransportBadge';
 import { sapErrorText } from '../../../../lib/purchases/sapErrorHint';
 
 /**
@@ -254,6 +255,7 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
     }
   };
 
+  const transport = useItemTransport(companyId, lines.map((l) => l.ItemCode));
   const lineTotal = (l: Line) => Number(l.Quantity || 0) * Number(l.UnitPrice || 0);
   const total = lines.reduce((a, l) => a + lineTotal(l), 0);
   const LINES_PER_PAGE = 50;
@@ -262,14 +264,14 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
   const pageStart = (curPage - 1) * LINES_PER_PAGE;
   const money = (v: number) => `$ ${Math.round(v * 100) / 100 === Math.round(v) ? Math.round(v).toLocaleString('es-CO') : v.toLocaleString('es-CO', { maximumFractionDigits: 2 })}`;
   /** Líneas con artículo y sin bodega (llegan así del PDF o del Excel cuando el artículo no tiene bodega por defecto). */
-  const sinBodega = lines.filter((l) => !empty(l.ItemCode) && empty(l.WarehouseCode)).length;
+  const missingWarehouseCount = lines.filter((l) => !empty(l.ItemCode) && empty(l.WarehouseCode)).length;
   /** Asignar una bodega a varias líneas de una vez (Nicolás Rivera, 2026-11-24). */
-  const asignarBodega = (wh: string, soloVacias: boolean) => {
+  const assignWarehouse = (wh: string, onlyEmpty: boolean) => {
     if (!wh.trim()) {
       toast.error('Elija primero la bodega.');
       return;
     }
-    const aplica = (l: Line) => !empty(l.ItemCode) && !(soloVacias && !empty(l.WarehouseCode));
+    const aplica = (l: Line) => !empty(l.ItemCode) && !(onlyEmpty && !empty(l.WarehouseCode));
     const n = lines.filter(aplica).length;
     setLines((prev) => prev.map((l) => (aplica(l) ? { ...l, WarehouseCode: wh.trim() } : l)));
     toast.success(`Bodega ${wh.trim()} asignada a ${n} línea(s).`);
@@ -337,7 +339,7 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
   if (readiness === 'no-write') {
     return (
       <Alert color="yellow" title="Oferta de venta">
-        No tiene permiso para crear ofertas de venta en esta empresa («Ventas · Gestionar ofertas»).
+        No tiene permiso para crear ofertas de venta en esta empresa (Ventas · Gestionar ofertas).
       </Alert>
     );
   }
@@ -364,7 +366,7 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
     const revisar = (r.lines as Line[]).filter((l) => String(l.aiNote ?? '').startsWith('Revisar')).length;
     setPdfAvisos([
       `Oferta montada desde el PDF: ${r.customer.CardName} · ${r.lines.length} línea(s)${r.leidas && r.leidas !== r.lines.length ? ` de ${r.leidas} leídas en el PDF` : ''}${r.numeroOrdenCompra ? ` · OC ${r.numeroOrdenCompra}` : ''}.`,
-      ...(revisar ? [`${revisar} línea(s) marcadas «Revisar»: la IA eligió el artículo por la descripción y hay otros parecidos.`] : []),
+      ...(revisar ? [`${revisar} línea(s) marcadas Revisar: la IA eligió el artículo por la descripción y hay otros parecidos.`] : []),
       ...(!r.fechaEntrega || r.fechaEntrega < today() ? ['El PDF no trae una fecha de entrega válida: indíquela.'] : []),
       ...r.avisos,
     ]);
@@ -455,7 +457,7 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
         </Text>
       )}
       <Text size="xs" c="dimmed">
-        Consejo: escriba «*» y Enter (o use la lupa) en cliente, artículo o bodega para abrir la búsqueda ampliada, como en SAP.
+        Consejo: escriba * y Enter (o use la lupa) en cliente, artículo o bodega para abrir la búsqueda ampliada, como en SAP.
       </Text>
       <Group grow align="flex-start">
         <Textarea label="Comentarios" description="Si lo deja vacío se usa el asunto automático." autosize minRows={2} maxLength={254} value={comments} onChange={(e) => setComments(e.currentTarget.value)} />
@@ -472,26 +474,32 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
               <SapLookupInput size="xs" companyId={companyId} endpoint="/api/sales/lookup" kind="warehouse" value={bulkWh}
                 onChange={(v) => setBulkWh(v)} onSelect={(o) => setBulkWh(o.value)} ariaLabel="Bodega para varias líneas" />
             </div>
-            <Button size="xs" variant="light" disabled={!bulkWh.trim() || !sinBodega} onClick={() => asignarBodega(bulkWh, true)}>
-              Asignar a las líneas sin bodega{sinBodega ? ` (${sinBodega})` : ''}
+            <Button size="xs" variant="light" disabled={!bulkWh.trim() || !missingWarehouseCount} onClick={() => assignWarehouse(bulkWh, true)}>
+              Asignar a las líneas sin bodega{missingWarehouseCount ? ` (${missingWarehouseCount})` : ''}
             </Button>
-            <Button size="xs" variant="subtle" disabled={!bulkWh.trim()} onClick={() => asignarBodega(bulkWh, false)}>
+            <Button size="xs" variant="subtle" disabled={!bulkWh.trim()} onClick={() => assignWarehouse(bulkWh, false)}>
               A todas
             </Button>
           </Group>
         </Group>
-        {sinBodega > 0 && (
+        {transport.enabled && (
+          <div style={{ marginBottom: 6 }}>
+            <TransportSummary types={lines.filter((l) => !empty(l.ItemCode)).map((l) => transport.items[String(l.ItemCode).trim()]?.transport)} />
+          </div>
+        )}
+        {missingWarehouseCount > 0 && (
           <Alert color="orange" variant="light" p="xs" mb={6}>
-            {sinBodega} línea(s) sin bodega. Elija la bodega arriba y use «Asignar a las líneas sin bodega».
+            {missingWarehouseCount} línea(s) sin bodega. Elija la bodega arriba y use Asignar a las líneas sin bodega.
           </Alert>
         )}
         <ScrollArea type="auto" offsetScrollbars>
-          <Table withTableBorder withColumnBorders verticalSpacing={4} horizontalSpacing={6} style={{ minWidth: 1100 }}>
+          <Table withTableBorder withColumnBorders verticalSpacing={4} horizontalSpacing={6} style={{ minWidth: transport.enabled ? 1200 : 1100 }}>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th style={{ width: 36 }}>#</Table.Th>
                 <Table.Th style={{ minWidth: 220 }}>Artículo <Text span c="red">*</Text></Table.Th>
                 <Table.Th style={{ minWidth: 220 }}>Descripción</Table.Th>
+                {transport.enabled && <Table.Th style={{ minWidth: 100 }}>Transporte</Table.Th>}
                 <Table.Th style={{ minWidth: 110 }}>Cantidad <Text span c="red">*</Text></Table.Th>
                 <Table.Th style={{ minWidth: 140 }}>Precio de lista</Table.Th>
                 <Table.Th style={{ minWidth: 140 }}>Precio <Text span c="red">*</Text></Table.Th>
@@ -545,6 +553,11 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
                       </Group>
                     )}
                   </Table.Td>
+                  {transport.enabled && (
+                    <Table.Td style={{ verticalAlign: 'top' }}>
+                      {l.ItemCode ? <TransportBadge info={transport.items[String(l.ItemCode).trim()]} /> : null}
+                    </Table.Td>
+                  )}
                   <Table.Td style={{ verticalAlign: 'top' }}>
                     <NumberInput size="xs" min={0} allowNegative={false} thousandSeparator="." decimalSeparator="," value={l.Quantity ?? ''} onChange={(v) => setLine(i, { Quantity: v })}
                       error={errorFor(`DocumentLines[${i}].Quantity`) ?? (tried && !(Number(l.Quantity) > 0) ? 'Obligatorio' : undefined)} aria-label={`Cantidad línea ${i + 1}`} />
