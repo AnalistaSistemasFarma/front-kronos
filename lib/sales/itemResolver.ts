@@ -66,6 +66,25 @@ async function rawItemGroups(sap: SapSession): Promise<Set<number>> {
   });
 }
 
+/**
+ * Item master fields that hold another company's code for the item (OLP: U_IT_SKU_Proveedor, «SKU Proveedor»).
+ * Customer POs often print that code (Cruz Verde, 2026-12-01). Only the fields that exist in the company's SAP are used.
+ */
+export const SKU_FIELDS = ['IT_SKU_Proveedor'];
+
+async function skuFields(sap: SapSession): Promise<string[]> {
+  return cached(`sku|${companyKey(sap)}`, async () => {
+    const filter = SKU_FIELDS.map((f) => `Name eq ${q(f)}`).join(' or ');
+    const r = await sapGet<{ value?: { Name: string }[] }>(sap, `UserFieldsMD?$select=Name&$filter=TableName eq 'OITM' and (${filter})`).catch(() => ({ value: [] }));
+    return (r.value ?? []).map((x) => `U_${x.Name}`);
+  });
+}
+
+/** Codes printed on a PO line that may be an item SKU: the raw code, customer reference and barcode, as written. PURE. */
+export function skuKeys(l: { ItemCode?: unknown; ClientCode?: unknown; Barcode?: unknown }): string[] {
+  return [...new Set([l.ItemCode, l.ClientCode, l.Barcode].map((v) => String(v ?? '').trim().toUpperCase()).filter((v) => v.length >= 3 && v.length <= 50))];
+}
+
 /** Master items cap per ingredient query chunk. */
 export const MASTER_CAP = 400;
 /** Company-wide sales lines read per chunk of item codes (newest first). */
@@ -234,6 +253,25 @@ export async function resolveItems(sap: SapSession, a: { cardCode: string; input
     for (const x of r.value ?? []) byCatalog.set(String(x.Substitute), new Set([...(byCatalog.get(String(x.Substitute)) ?? []), String(x.ItemCode)]));
   }
 
+  // 2b) SKU field of the item master (another company's code for the item, e.g. OLP U_IT_SKU_Proveedor).
+  const bySku = new Map<string, Set<string>>();
+  const skuOfLine = input.map((l) => skuKeys(l));
+  const fields = await skuFields(sap);
+  const allSku = [...new Set(skuOfLine.flat())];
+  for (const field of fields) {
+    for (const part of chunks(allSku)) {
+      const r = await sapGet<{ value?: (RawItem & Record<string, unknown>)[] }>(
+        sap, `Items?$select=${ITEM_FIELDS},${field}&$filter=${part.map((c) => `${field} eq ${q(c)}`).join(' or ')}`, { Prefer: `odata.maxpagesize=${CHUNK * 4}` }
+      ).catch(() => ({ value: [] }));
+      for (const it of r.value ?? []) {
+        const sku = String(it[field] ?? '').trim().toUpperCase();
+        if (!sku) continue;
+        items.set(String(it.ItemCode), toItemInfo(it));
+        bySku.set(sku, new Set([...(bySku.get(sku) ?? []), String(it.ItemCode)]));
+      }
+    }
+  }
+
   // 3) Customer history (one bulk read, shared by all lines).
   const history = await customerHistory(sap, cardCode, a.today);
 
@@ -243,7 +281,8 @@ export async function resolveItems(sap: SapSession, a: { cardCode: string; input
   const masterOf = new Map<number, string[]>();
   const strongOf = (i: number) => {
     const k = keys[i];
-    return Boolean((k.code && items.has(k.code)) || (k.barcode && byBarcode.get(k.barcode)?.size) || [k.clientRef, k.barcode, k.code].some((c) => c && byCatalog.get(c)?.size));
+    return Boolean((k.code && items.has(k.code)) || (k.barcode && byBarcode.get(k.barcode)?.size) || [k.clientRef, k.barcode, k.code].some((c) => c && byCatalog.get(c)?.size)
+      || skuOfLine[i].some((c) => bySku.get(c)?.size));
   };
   const descLines = input.map((l, i) => ({ i, l })).filter(({ i, l }) => !strongOf(i) && l.ItemDescription);
   const tokensOf = new Map(descLines.map(({ i, l }) => [i, searchTokens(normalizeDescription(String(l.ItemDescription)))]));
@@ -290,6 +329,7 @@ export async function resolveItems(sap: SapSession, a: { cardCode: string; input
       barcode: [...new Set([k.barcode, twinBarcode(k.code), twinBarcode(k.clientRef)].filter(Boolean).flatMap((b) => [...(byBarcode.get(b) ?? [])]))],
       catalog: [...new Set([k.clientRef, k.barcode, k.code].filter(Boolean).flatMap((c) => [...(byCatalog.get(c) ?? [])]))],
       clientRef: k.clientRef && items.has(k.clientRef) ? k.clientRef : undefined,
+      sku: [...new Set(skuOfLine[i].flatMap((c) => [...(bySku.get(c) ?? [])]))],
       master: masterOf.get(i) ?? [],
     };
     return { input: { ...l, Barcode: k.barcode, ClientCode: k.clientRef }, prediction: rankLine(l, signals, items, history, sales) };
