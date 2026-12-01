@@ -1,7 +1,7 @@
 import { Prisma } from '../../app/generated/prisma';
 import { prisma } from '../prisma';
 import type { CatalogItem, ItAssetRow } from './aggregate';
-import { EXCLUDED_COMPANY_NAMES, IT_DASHBOARD_LIST_LIMIT, UNASSIGNED_ID } from './constants';
+import { EXCLUDED_COMPANY_NAMES, IT_DASHBOARD_LIST_LIMIT, UNASSIGNED_ID, isExcludedAssetType } from './constants';
 
 /**
  * Data of the Dashboard TI, read from the same tables as the Activos module
@@ -100,7 +100,7 @@ export async function loadItAssetList(f: ItAssetListFilters): Promise<ItAssetLis
     conditions.push(Prisma.sql`(sta.status_asset IS NULL OR LTRIM(RTRIM(sta.status_asset)) <> N'Baja')`);
   }
 
-  return prisma.$queryRaw<ItAssetListItem[]>(Prisma.sql`
+  const rows = await prisma.$queryRaw<ItAssetListItem[]>(Prisma.sql`
     SELECT TOP (${IT_DASHBOARD_LIST_LIMIT})
       a.id               AS id,
       a.name             AS name,
@@ -139,4 +139,5 @@ export async function loadItAssetList(f: ItAssetListFilters): Promise<ItAssetLis
     WHERE ${Prisma.join(conditions, ' AND ')}
     ORDER BY a.id DESC
   `);
+  return rows.filter((r) => !isExcludedAssetType(r.type));
 }

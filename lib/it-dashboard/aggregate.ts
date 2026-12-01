@@ -1,4 +1,4 @@
-import { isExcludedCompany, UNASSIGNED_ID } from './constants';
+import { isExcludedAssetType, isExcludedCompany, UNASSIGNED_ID } from './constants';
 
 /** One compact row per asset, as loaded by lib/it-dashboard/db.ts. */
 export interface ItAssetRow {
@@ -118,7 +118,7 @@ export function aggregateItDashboard(
   filters: ItDashboardFilters
 ): ItDashboardData {
   // Excluded companies (UNIDOSSIS, ONELATAMONCO, PRUEBAS) disappear from the panel and every count.
-  const allowed = rows.filter((r) => !isExcludedCompany(r.company));
+  const allowed = rows.filter((r) => !isExcludedCompany(r.company) && !isExcludedAssetType(r.type));
   const visible = filters.includeRetired
     ? allowed
     : allowed.filter((r) => statusKey(r.status) !== 'retired');
@@ -184,7 +184,9 @@ export function aggregateItDashboard(
     kpis.totalCost += toNumber(r.cost);
   }
 
-  const types: CountedItem[] = catalog.types.map((t) => ({
+  const types: CountedItem[] = catalog.types
+    .filter((t) => !isExcludedAssetType(t.name))
+    .map((t) => ({
     id: t.id,
     name: cleanLabel(t.name, `Tipo ${t.id}`),
     total: typeCounts.get(t.id) ?? 0,

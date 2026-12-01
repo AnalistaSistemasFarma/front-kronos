@@ -38,6 +38,7 @@ import {
   IconRefresh,
   IconWorld,
   IconSitemap,
+  IconBriefcase,
 } from '@tabler/icons-react';
 import { buildPieChart } from '../../lib/charts/builders';
 import { formatTypeName, type CountedItem, type ItDashboardData } from '../../lib/it-dashboard/aggregate';
@@ -49,12 +50,16 @@ import { useProjectColors } from '../dashboard/useProjectColors';
 import AssetListModal from './AssetListModal';
 import InternetPanel from './InternetPanel';
 import TelephonyPanel from './TelephonyPanel';
+import ServiceProvidersPanel from './ServiceProvidersPanel';
 import SoftwareModal from './SoftwareModal';
 import TopologyModal from './TopologyModal';
 import RenewalsTodayModal from './RenewalsTodayModal';
 import { formatNumber } from './assetFormat';
 import { iconForAssetType } from './assetTypeIcons';
 import { companyLogoSrc } from '../ui/CompanyLogo';
+
+/** Kinds shown in the Proveedores window. */
+type ProviderKind = 'internet' | 'telefonia' | 'servicios';
 
 const ALL = 'all';
 
@@ -276,7 +281,7 @@ export default function ItDashboardView() {
   const [forbidden, setForbidden] = useState(false);
   const [section, setSection] = useState<'assets' | 'software' | 'providers' | 'topology' | null>(null);
   const [softwareCount, setSoftwareCount] = useState<number | null>(null);
-  const [providerKind, setProviderKind] = useState<'internet' | 'telefonia'>('internet');
+  const [providerKind, setProviderKind] = useState<ProviderKind>('internet');
 
   const filterQuery = useMemo(() => {
     const params = new URLSearchParams();
@@ -638,18 +643,29 @@ export default function ItDashboardView() {
             data={[
               { value: 'internet', label: 'Internet' },
               { value: 'telefonia', label: 'Telefonía' },
+              { value: 'servicios', label: 'Proveedores de servicio' },
             ]}
             value={providerKind}
-            onChange={(v) => setProviderKind((v as 'internet' | 'telefonia') ?? 'internet')}
+            onChange={(v) => setProviderKind((v as ProviderKind) ?? 'internet')}
             allowDeselect={false}
-            leftSection={providerKind === 'telefonia' ? <IconPhone size={18} /> : <IconWorld size={18} />}
-            w={240}
+            leftSection={
+              providerKind === 'telefonia' ? (
+                <IconPhone size={18} />
+              ) : providerKind === 'servicios' ? (
+                <IconBriefcase size={18} />
+              ) : (
+                <IconWorld size={18} />
+              )
+            }
+            w={300}
             styles={{ input: { fontWeight: 700, fontSize: 'var(--mantine-font-size-md)' } }}
             comboboxProps={{ zIndex: 500, withinPortal: true }}
           />
           {section === 'providers' ? (
             providerKind === 'telefonia' ? (
               <TelephonyPanel companyId={companyId} />
+            ) : providerKind === 'servicios' ? (
+              <ServiceProvidersPanel companyId={companyId} />
             ) : (
               <InternetPanel companyId={companyId} />
             )

@@ -2,7 +2,7 @@ import { Prisma } from '../../app/generated/prisma';
 import { prisma } from '../prisma';
 import { cleanLabel } from './aggregate';
 import { isExcludedCompany } from './constants';
-import type { ChannelType, CompanyInternet, CompanyInternetInput, ConnectionType } from './internet';
+import type { ChannelType, CompanyInternet, CompanyInternetInput, ConnectionType, DeviceOwnership } from './internet';
 
 /**
  * Internet channels per company (table company_internet; several rows per
@@ -25,6 +25,11 @@ type Row = {
   channel_type: string | null;
   connection_type: string | null;
   notes: string | null;
+  secondary_ips: string | null;
+  device_brand: string | null;
+  device_reference: string | null;
+  device_serial: string | null;
+  device_ownership: string | null;
   updated_at: Date | null;
   updated_by: string | null;
 };
@@ -45,6 +50,11 @@ function toInternet(r: Row): CompanyInternet {
     channelType: (r.channel_type ?? '') as ChannelType | '',
     connectionType: (r.connection_type ?? '') as ConnectionType | '',
     notes: r.notes ?? '',
+    secondaryIps: (r.secondary_ips ?? '').split(',').map((v) => v.trim()).filter(Boolean),
+    deviceBrand: r.device_brand ?? '',
+    deviceReference: r.device_reference ?? '',
+    deviceSerial: r.device_serial ?? '',
+    deviceOwnership: (r.device_ownership ?? '') as DeviceOwnership | '',
     updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : null,
     updatedBy: r.updated_by ?? null,
   };
@@ -53,7 +63,8 @@ function toInternet(r: Row): CompanyInternet {
 const SELECT = Prisma.sql`
   SELECT ci.id, ci.id_company AS companyId, c.company, ci.label, ci.provider, ci.public_ip, ci.subnet_mask,
          ci.gateway, ci.dns_servers, ci.dns_secondary, ci.bandwidth, ci.channel_type, ci.connection_type,
-         ci.notes, ci.updated_at, ci.updated_by
+         ci.notes, ci.secondary_ips, ci.device_brand, ci.device_reference, ci.device_serial, ci.device_ownership,
+         ci.updated_at, ci.updated_by
   FROM company_internet ci
   LEFT JOIN company c ON c.id_company = ci.id_company`;
 
@@ -92,12 +103,15 @@ export async function createInternet(companyId: number, input: CompanyInternetIn
   const rows = await prisma.$queryRaw<Array<{ id: number }>>`
     INSERT INTO company_internet
       (id_company, label, provider, public_ip, subnet_mask, gateway, dns_servers, dns_secondary, bandwidth,
-       channel_type, connection_type, notes, updated_at, updated_by)
+       channel_type, connection_type, notes, secondary_ips, device_brand, device_reference, device_serial, device_ownership,
+       updated_at, updated_by)
     OUTPUT INSERTED.id
     VALUES (${companyId}, ${orNull(input.label)}, ${orNull(input.provider)}, ${orNull(input.publicIp)},
             ${orNull(input.subnetMask)}, ${orNull(input.gateway)}, ${orNull(input.dnsServers)}, ${orNull(input.dns2)},
             ${orNull(input.bandwidth)}, ${orNull(input.channelType)}, ${orNull(input.connectionType)},
-            ${orNull(input.notes)}, SYSUTCDATETIME(), ${user})
+            ${orNull(input.notes)}, ${orNull(input.secondaryIps.join(', '))}, ${orNull(input.deviceBrand)},
+            ${orNull(input.deviceReference)}, ${orNull(input.deviceSerial)}, ${orNull(input.deviceOwnership)},
+            SYSUTCDATETIME(), ${user})
   `;
   return rows[0] ? loadInternetById(Number(rows[0].id)) : null;
 }
@@ -116,6 +130,11 @@ export async function updateInternet(id: number, input: CompanyInternetInput, us
       channel_type = ${orNull(input.channelType)},
       connection_type = ${orNull(input.connectionType)},
       notes = ${orNull(input.notes)},
+      secondary_ips = ${orNull(input.secondaryIps.join(', '))},
+      device_brand = ${orNull(input.deviceBrand)},
+      device_reference = ${orNull(input.deviceReference)},
+      device_serial = ${orNull(input.deviceSerial)},
+      device_ownership = ${orNull(input.deviceOwnership)},
       updated_at = SYSUTCDATETIME(),
       updated_by = ${user}
     WHERE id = ${id}

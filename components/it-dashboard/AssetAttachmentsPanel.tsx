@@ -25,13 +25,27 @@ function readAsBase64(file: File): Promise<string> {
  * «Archivos adjuntos» section of every asset detail (requested 2026-11-30):
  * attach invoices, maintenance reports, photos… and download or remove them.
  */
-export default function AssetAttachmentsPanel({ assetId }: { assetId: number }) {
+export default function AssetAttachmentsPanel({
+  assetId,
+  baseUrl,
+  title = 'Archivos adjuntos',
+  emptyText = 'Este activo aún no tiene archivos adjuntos.',
+  notePlaceholder = 'Factura, informe de mantenimiento, acta…',
+}: {
+  assetId: number;
+  /** Other repositories (2026-12-01: «Manual y configuración») reuse this panel with their own API. */
+  baseUrl?: string;
+  title?: string;
+  emptyText?: string;
+  notePlaceholder?: string;
+}) {
   const [files, setFiles] = useState<AssetAttachment[] | null>(null);
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const url = `/api/it-dashboard/assets/${assetId}/attachments`;
+  const url = baseUrl ?? `/api/it-dashboard/assets/${assetId}/attachments`;
+  const sep = url.includes('?') ? '&' : '?';
 
   useEffect(() => {
     let cancelled = false;
@@ -83,7 +97,7 @@ export default function AssetAttachmentsPanel({ assetId }: { assetId: number }) 
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`${url}?file=${f.id}`, { method: 'DELETE' });
+      const res = await fetch(`${url}${sep}file=${f.id}`, { method: 'DELETE' });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? 'No se pudo eliminar el archivo.');
       setFiles((json.attachments ?? []) as AssetAttachment[]);
@@ -101,7 +115,7 @@ export default function AssetAttachmentsPanel({ assetId }: { assetId: number }) 
           <ThemeIcon variant='light' size='sm' radius='md'>
             <IconPaperclip size={14} />
           </ThemeIcon>
-          <Title order={6}>Archivos adjuntos</Title>
+          <Title order={6}>{title}</Title>
           {files ? (
             <Text size='xs' c='dimmed'>
               {`${files.length} archivo(s)`}
@@ -119,7 +133,7 @@ export default function AssetAttachmentsPanel({ assetId }: { assetId: number }) 
           <TextInput
             size='xs'
             label='Descripción (opcional)'
-            placeholder='Factura, informe de mantenimiento, acta…'
+            placeholder={notePlaceholder}
             value={note}
             maxLength={ATTACHMENT_NOTE_LIMIT}
             onChange={(e) => setNote(e.currentTarget.value)}
@@ -138,7 +152,7 @@ export default function AssetAttachmentsPanel({ assetId }: { assetId: number }) 
           error ? null : <Skeleton height={40} />
         ) : files.length === 0 ? (
           <Text size='sm' c='dimmed'>
-            Este activo aún no tiene archivos adjuntos.
+            {emptyText}
           </Text>
         ) : (
           <Stack gap={4}>
@@ -148,7 +162,7 @@ export default function AssetAttachmentsPanel({ assetId }: { assetId: number }) 
                   <Group gap='xs' wrap='nowrap' style={{ minWidth: 0 }}>
                     <IconFile size={18} style={{ flexShrink: 0 }} />
                     <Stack gap={0} style={{ minWidth: 0 }}>
-                      <Anchor href={`${url}?file=${f.id}`} size='sm' fw={500} lineClamp={1}>
+                      <Anchor href={`${url}${sep}file=${f.id}`} size='sm' fw={500} lineClamp={1}>
                         {f.fileName}
                       </Anchor>
                       <Text size='xs' c='dimmed' lineClamp={1}>
@@ -158,7 +172,7 @@ export default function AssetAttachmentsPanel({ assetId }: { assetId: number }) 
                   </Group>
                   <Group gap={2} wrap='nowrap'>
                     <Tooltip label='Descargar' withArrow>
-                      <ActionIcon component='a' href={`${url}?file=${f.id}`} variant='subtle' aria-label={`Descargar ${f.fileName}`}>
+                      <ActionIcon component='a' href={`${url}${sep}file=${f.id}`} variant='subtle' aria-label={`Descargar ${f.fileName}`}>
                         <IconDownload size={16} />
                       </ActionIcon>
                     </Tooltip>

@@ -1,5 +1,6 @@
 import { prisma } from '../prisma';
 import { formatTypeName } from './aggregate';
+import { isExcludedAssetType } from './constants';
 import { channelLabel, connectionLabel } from './internet';
 import { expiryState, kindLabel, licenseTypeLabel } from './software';
 import { telephonyServiceLabel } from './telephony';
@@ -203,7 +204,7 @@ export async function loadTopologyOptions(companyId: number, group: 'asset' | 's
         AND NOT EXISTS (SELECT 1 FROM it_topology_node n WHERE n.id_company = ${companyId} AND n.node_kind = N'asset' AND n.ref_id = a.id)
       ORDER BY ta.type_asset, a.name
     `;
-    return rows.map((a) => ({
+    return rows.filter((a) => !isExcludedAssetType(a.type)).map((a) => ({
       kind: 'asset' as const,
       refId: Number(a.id),
       group: formatTypeName(a.type ?? 'Sin tipo'),

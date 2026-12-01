@@ -9,10 +9,12 @@ import ServerPanel from './ServerPanel';
 import AssetPhoto from './AssetPhoto';
 import DvrCamerasPanel from './DvrCamerasPanel';
 import { isDvrType } from '../../lib/it-dashboard/cameras';
-import { isComputerType } from '../../lib/it-dashboard/maintenance';
+import { isPortAssetType, isPrinterType } from '../../lib/it-dashboard/hardwareExtras';
+import { FinancePanel, PortsPanel, SuppliesPanel } from './HardwarePanels';
 import MaintenancePanel from './MaintenancePanel';
 import ChangeControlPanel from './ChangeControlPanel';
 import AssetAttachmentsPanel from './AssetAttachmentsPanel';
+import { hasManualsType } from '../../lib/it-dashboard/knowledge';
 import { isChangeControlAssetType } from '../../lib/it-dashboard/changeControl';
 import { formatDate, formatMoney, isHttpUrl, statusColor, text } from './assetFormat';
 import { iconForAssetType } from './assetTypeIcons';
@@ -71,14 +73,13 @@ export default function AssetDetailModal({
   const cost = asset?.cost == null ? null : Number(asset.cost);
   const isServer = isServerType(asset?.type);
   const isDvr = isDvrType(asset?.type);
-  const isComputer = isComputerType(asset?.type);
   const hasChangeControl = isChangeControlAssetType(asset?.type);
 
   return (
     <Modal
       opened={asset != null}
       onClose={onClose}
-      size={isServer ? '80rem' : isDvr || isComputer || hasChangeControl ? '60rem' : 'xl'}
+      size={isServer ? '80rem' : '60rem'}
       radius='md'
       zIndex={400}
       centered
@@ -161,7 +162,14 @@ export default function AssetDetailModal({
           {isDvr ? <DvrCamerasPanel dvrId={asset.id} /> : null}
 
           {/* Maintenance and its log for computers (requested 2026-11-27). */}
-          {isComputer ? <MaintenancePanel assetId={asset.id} /> : null}
+          {/* Hardware extras (2026-12-01): depreciation and warranty for every asset. */}
+          <FinancePanel asset={asset} />
+
+          {isPrinterType(asset.type) ? <SuppliesPanel assetId={asset.id} /> : null}
+          {isPortAssetType(asset.type) ? <PortsPanel assetId={asset.id} /> : null}
+
+          {/* Maintenance with evidence, for every asset since 2026-12-01. */}
+          <MaintenancePanel assetId={asset.id} />
 
           {/* Change control history for servers and Fortinet (requested 2026-11-29). */}
           {hasChangeControl ? (
@@ -170,6 +178,17 @@ export default function AssetDetailModal({
 
           {/* Files attached to any asset, below maintenance (requested 2026-11-30). */}
           <AssetAttachmentsPanel assetId={asset.id} />
+
+          {/* Knowledge repository for printers, IP phones, scanners, biometric readers and cameras (2026-12-01). */}
+          {hasManualsType(asset.type) ? (
+            <AssetAttachmentsPanel
+              assetId={asset.id}
+              baseUrl={`/api/it-dashboard/knowledge?type=asset&id=${asset.id}`}
+              title='Manual y configuración'
+              emptyText='Aún no hay manuales ni archivos de configuración.'
+              notePlaceholder='Manual de usuario, configuración, drivers…'
+            />
+          ) : null}
         </Stack>
         </Grid.Col>
         {isServer ? (

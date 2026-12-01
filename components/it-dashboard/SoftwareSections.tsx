@@ -92,7 +92,7 @@ function Row({
               </Badge>
             </Tooltip>
           ) : null}
-          <Tooltip label='Control de cambios' withArrow>
+          <Tooltip label='Actualizaciones, manuales y control de cambios' withArrow>
             <ActionIcon size='sm' variant='subtle' color='grape' aria-label={`Control de cambios de ${item.description}`} onClick={onChanges}>
               <IconGitPullRequest size={15} />
             </ActionIcon>
