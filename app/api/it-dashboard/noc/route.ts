@@ -7,6 +7,7 @@ import {
   importNocTargets,
   listNocTargets,
   nocHistory,
+  nocOverview,
   runNocChecks,
 } from '../../../../lib/it-dashboard/nocDb';
 import { NO_STORE, itDashboardUser, positiveId } from '../_guard';
@@ -25,12 +26,19 @@ async function companyFrom(raw: unknown): Promise<number | NextResponse> {
 /**
  * GET ?company=N                → monitored services with their last status
  * GET ?company=N&history=ID     → last 100 checks of one service
+ * GET ?overview=1[&company=N]   → last status of the services of one or all companies (main panel)
  */
 export async function GET(req: Request) {
   try {
     const user = await itDashboardUser();
     if (user instanceof NextResponse) return user;
     const params = new URL(req.url).searchParams;
+    if (params.get('overview') === '1') {
+      const raw = params.get('company');
+      const scoped = raw ? await companyFrom(raw) : null;
+      if (scoped instanceof NextResponse) return scoped;
+      return NextResponse.json({ items: await nocOverview(scoped) }, { headers: NO_STORE });
+    }
     const companyId = await companyFrom(params.get('company'));
     if (companyId instanceof NextResponse) return companyId;
     const historyId = positiveId(params.get('history'));

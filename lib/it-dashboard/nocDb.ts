@@ -1,4 +1,7 @@
+import { Prisma } from '../../app/generated/prisma';
 import { prisma } from '../prisma';
+import { cleanLabel } from './aggregate';
+import { isExcludedCompany } from './constants';
 import { isValidHost, type NocKind, type NocResult, type NocTargetInput } from './noc';
 import { runCheck } from './nocChecks';
 
@@ -59,6 +62,48 @@ export async function listNocTargets(companyId: number): Promise<NocTarget[]> {
     checkedAt: r.checkedAt ? new Date(r.checkedAt).toISOString() : null,
     uptime24h: r.total24 ? Math.round((Number(r.up24) / Number(r.total24)) * 1000) / 10 : null,
   }));
+}
+
+export interface NocOverviewItem {
+  id: number;
+  companyId: number;
+  company: string;
+  kind: NocKind;
+  name: string;
+  status: string;
+  detail: string;
+  checkedAt: string | null;
+}
+
+/**
+ * Main panel (2026-12-01): last status of every monitored service, of one
+ * company or of all allowed companies. Excluded companies are left out.
+ */
+export async function nocOverview(companyId: number | null): Promise<NocOverviewItem[]> {
+  const where = companyId == null ? Prisma.sql`t.active = 1` : Prisma.sql`t.active = 1 AND t.id_company = ${companyId}`;
+  const rows = await prisma.$queryRaw<
+    Array<{ id: number; companyId: number; company: string | null; kind: string; name: string; status: string | null; detail: string | null; checkedAt: Date | null }>
+  >(Prisma.sql`
+    SELECT t.id, t.id_company AS companyId, c.company, t.kind, t.name, l.status, l.detail, l.checked_at AS checkedAt
+    FROM it_noc_target t
+    LEFT JOIN company c ON c.id_company = t.id_company
+    OUTER APPLY (SELECT TOP 1 x.status, x.detail, x.checked_at FROM it_noc_check x
+                 WHERE x.id_target = t.id ORDER BY x.checked_at DESC) l
+    WHERE ${where}
+    ORDER BY c.company, t.name
+  `);
+  return rows
+    .filter((r) => !isExcludedCompany(r.company))
+    .map((r) => ({
+      id: Number(r.id),
+      companyId: Number(r.companyId),
+      company: cleanLabel(r.company, `Empresa ${r.companyId}`),
+      kind: r.kind as NocKind,
+      name: r.name,
+      status: r.status ?? 'unknown',
+      detail: r.detail ?? 'Aún sin revisar',
+      checkedAt: r.checkedAt ? new Date(r.checkedAt).toISOString() : null,
+    }));
 }
 
 export async function createNocTarget(companyId: number, v: NocTargetInput, source: string, user: string): Promise<void> {
