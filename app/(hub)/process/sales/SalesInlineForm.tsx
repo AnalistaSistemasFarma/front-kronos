@@ -368,7 +368,7 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
       `Oferta montada desde el PDF: ${r.customer.CardName} · ${r.lines.length} línea(s)${r.leidas && r.leidas !== r.lines.length ? ` de ${r.leidas} leídas en el PDF` : ''}${r.numeroOrdenCompra ? ` · OC ${r.numeroOrdenCompra}` : ''}.`,
       ...(revisar ? [`${revisar} línea(s) marcadas Revisar: la IA eligió el artículo por la descripción y hay otros parecidos.`] : []),
       ...(!r.fechaEntrega || r.fechaEntrega < today() ? ['El PDF no trae una fecha de entrega válida: indíquela.'] : []),
-      ...r.warnings,
+      ...r.avisos,
     ]);
     toast.success(`${r.lines.length} línea(s) agregada(s) desde el PDF. Revise la oferta y créela.`);
   };
