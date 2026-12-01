@@ -10,6 +10,7 @@ import RelationMap, { type RelDoc } from './RelationMap';
 import { TransportBadge, TransportSummary, useItemTransport } from './TransportBadge';
 import { CUSTOMER_DOC_LABEL } from '../../../../lib/sales/customerOrders';
 import { priceChangePct, type ItemPriceHistory } from '../../../../lib/sales/priceHistory';
+import { formatWholePesos } from '../../../../lib/sales/displayMoney';
 
 /**
  * Bloque «Oferta de venta en SAP» dentro del detalle de la solicitud: datos del borrador,
@@ -31,7 +32,8 @@ interface Sale {
   sapErrors?: { task: string; error: string }[];
 }
 
-const money = (v: unknown) => (v == null || v === '' ? '—' : `$ ${Number(v).toLocaleString('es-CO', { maximumFractionDigits: 2 })}`);
+/** Display only: whole pesos; the unrounded value is still used for calculations and SAP. */
+const money = formatWholePesos;
 const qty = (v: unknown) => (v == null ? '' : Number(v).toLocaleString('es-CO', { maximumFractionDigits: 2 }));
 const day = (v: unknown) => (v ? String(v).slice(0, 10) : '');
 /** Etiqueta de un dato de la oferta con su ícono. */
