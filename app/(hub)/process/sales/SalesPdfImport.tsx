@@ -10,7 +10,7 @@ import PoDocumentViewer from './PoDocumentViewer';
 import CustomerOrdersModal, { type PoLineRef } from './CustomerOrdersModal';
 import { CONFIDENCE_LABEL, type Confidence } from '../../../../lib/sales/itemPrediction';
 import { blockingLines, canApply, lowConfidenceIndexes, offerAiNote } from '../../../../lib/sales/pdfReview';
-import { agentPatchInstruction, cleanPatch, parseLineCommand, patchContext, type LinePatch } from '../../../../lib/sales/linePatch';
+import { agentPatchInstruction, cleanPatch, parseLineCommand, patchContext, reanalysisInstruction, type LinePatch } from '../../../../lib/sales/linePatch';
 import type { LearnedEntry } from '../../../../lib/sales/learnedMappings';
 import { agentOrderInstruction, assembleAgentReply, chunkOrderText, isJsonAttachment, rawLineCount, mergePdfOrders, PDF_ORDER_SCHEMA, PDF_ORDER_SYSTEM_PROMPT, parsePdfOrder, pdfOrderChunkPrompt, tableHeaderRow, type PdfOrderResult } from '../../../../lib/sales/pdfOrder';
 
@@ -534,6 +534,26 @@ export default function SalesPdfImport({ companyId, companyName, cardCode, onLoa
     if (await learn('save', [entry])) await selfCorrect();
   };
 
+  /**
+   * The user explained a decision (Cruz Verde test, 2026-12-01): the other lines are analyzed again. First with what
+   * was learned; then, when there is a chat agent, the agent reviews ALL lines with that indication (it may read the
+   * item master in SAP, e.g. the SKU field) and its changes are applied as any other instruction (can be undone).
+   */
+  const reanalyzeWithReason = async (row: number, itemCode: string, reason: string) => {
+    await selfCorrect();
+    const a = agent ?? agents[0] ?? null;
+    if (!a) {
+      say('sistema', 'Motivo guardado. Las líneas se revisaron con lo aprendido; asigne un agente del chat para que aplique la indicación a todas las líneas.');
+      return;
+    }
+    if (chatBusy) {
+      say('sistema', `Motivo guardado. ${a.displayName} está ocupado con otra instrucción: escriba la indicación abajo para aplicarla a todas las líneas.`);
+      return;
+    }
+    say('usuario', `Línea ${row} (${itemCode}): ${reason}`);
+    await askAgent(reanalysisInstruction(row, itemCode, reason), `${a.displayName} está revisando todas las líneas con su indicación…`);
+  };
+
   /** The user picks one of the suggested candidates. */
   const chooseCandidate = (i: number, code: string | null) => {
     if (!sim) return;
@@ -642,12 +662,19 @@ export default function SalesPdfImport({ companyId, companyName, cardCode, onLoa
       }
       return;
     }
-    const a = agent ?? agents[0] ?? null;
-    if (!a) {
+    if (!(agent ?? agents[0])) {
       say('sistema', 'No tiene un agente del chat asignado. Use instrucciones como: la línea 2 es PTCZ0111; quita la línea 3; las cantidades vienen en cajas de 10.');
       return;
     }
-    setChatBusy(`${a.displayName} está revisando la instrucción…`);
+    await askAgent(text);
+  };
+
+  /** Sends an instruction about the lines to the user's chat agent and applies its answer (can be undone). */
+  const askAgent = async (text: string, busyText?: string) => {
+    const a = agent ?? agents[0] ?? null;
+    if (!sim || !a) return;
+    const rows = sim.lines.map((l, i) => Number(l.row ?? i + 1));
+    setChatBusy(busyText ?? `${a.displayName} está revisando la instrucción…`);
     try {
       let convId = conversationId;
       if (!convId) {
@@ -901,7 +928,8 @@ export default function SalesPdfImport({ companyId, companyName, cardCode, onLoa
                                     const e = entryOf(l);
                                     if (e && (await learn('save', [{ ...e, reason: text || null }]))) {
                                       setLine(i, (x) => ({ ...x, remember: true, why: text, whySaved: text }));
-                                      toast.success(text ? 'Motivo guardado: el agente lo tendrá en cuenta.' : 'Motivo borrado.');
+                                      toast.success(text ? 'Motivo guardado: se revisan de nuevo todas las líneas.' : 'Motivo borrado.');
+                                      if (text) void reanalyzeWithReason(Number(l.row ?? i + 1), String(l.ItemCode), text);
                                     }
                                   };
                                   return (

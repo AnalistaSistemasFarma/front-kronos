@@ -3,7 +3,8 @@
  * Real customer POs (e.g. Coopidrogas) rarely carry OUR item code: they carry the EAN/GTIN, the customer's own
  * reference and a short description, and quantities are often in boxes while SAP sells by unit. This module ranks
  * the SAP items that a line may correspond to, using (in order of strength):
- *   1) exact SAP item code, 2) barcode (OITM.CodeBars + additional barcodes), 3) BP catalog number,
+ *   1) exact SAP item code, 2) barcode (OITM.CodeBars + additional barcodes), 3) BP catalog number or the SKU
+ *      field of the item master (OLP: U_IT_SKU_Proveedor),
  *   4) the customer's own sales history (orders + invoices, last 12 months) and 5) item master description match.
  * PURE: no I/O. The server resolver (itemResolver.ts) gathers the data and calls rankLine.
  */
@@ -52,6 +53,8 @@ export interface LineSignals {
   catalog: string[];
   /** Item whose SAP code equals the customer reference printed on the PO. */
   clientRef?: string;
+  /** Items whose SKU field in the item master (OLP: OITM.U_IT_SKU_Proveedor) is a code printed on the PO. */
+  sku?: string[];
   /** Item master matches by description (active sales items). */
   master: string[];
 }
@@ -123,7 +126,7 @@ export function priceFactor(poPrice: number | null, refPrice: number | null, pac
   return null;
 }
 
-const W = { exact: 1.0, barcode: 0.9, catalog: 0.9, clientRef: 0.5, history: 0.3, historyFrequent: 0.05, desc: 0.4, price: 0.15 };
+const W = { exact: 1.0, barcode: 0.9, catalog: 0.9, sku: 0.9, clientRef: 0.5, history: 0.3, historyFrequent: 0.05, desc: 0.4, price: 0.15 };
 /** Description model (lines without a strong key): ingredient, strength, presentation, company sales, price, penalties. */
 export const WD = { ingredient: 0.3, strength: 0.2, strengthClash: -0.15, form: 0.03, sold: 0.15, priceClose: 0.15, priceNear: 0.07, exportVariant: -0.3, brandVariant: -0.15, rawMaterial: -0.4, noStock: -0.1, extraIngredient: -0.4, ingredientMismatch: -0.8 };
 /** Months of company-wide sales read for the description model. */
@@ -152,6 +155,7 @@ export function rankLine(
     ...(signals.exact ? [signals.exact] : []),
     ...signals.barcode,
     ...signals.catalog,
+    ...(signals.sku ?? []),
     ...(signals.clientRef ? [signals.clientRef] : []),
     ...signals.master,
   ]);
@@ -168,7 +172,8 @@ export function rankLine(
 
   // Items the customer bought that are now inactive and share the barcode/reference: their last price still tells
   // whether the PO price is per unit or per box for the active twin.
-  const isStrongKey = (c: string) => signals.exact === c || signals.barcode.includes(c) || signals.catalog.includes(c) || signals.clientRef === c;
+  const skuOf = new Set(signals.sku ?? []);
+  const isStrongKey = (c: string) => signals.exact === c || signals.barcode.includes(c) || signals.catalog.includes(c) || skuOf.has(c) || signals.clientRef === c;
   const replacedHist = [...codes].filter((c) => items.get(c) && !items.get(c)!.active && history.has(c) && isStrongKey(c)).map((c) => history.get(c)!);
   const replacedPrices = replacedHist.flatMap(refPricesOf);
 
@@ -182,9 +187,11 @@ export function rankLine(
     const isExact = signals.exact === code;
     const isBarcode = signals.barcode.includes(code);
     const isCatalog = signals.catalog.includes(code);
+    const isSku = skuOf.has(code);
     if (isExact) { raw += W.exact; reasons.push('Código del artículo en SAP'); }
     if (isBarcode) { raw += W.barcode; reasons.push('Coincide con el código de barras'); }
     if (isCatalog) { raw += W.catalog; reasons.push('Número de catálogo del cliente'); }
+    if (isSku && !isCatalog && !isBarcode) { raw += W.sku; reasons.push('Coincide con el SKU del maestro de artículos'); }
     if (signals.clientRef === code && !isExact) { raw += W.clientRef; reasons.push('La referencia del cliente es el código del artículo'); }
     if (h) {
       raw += W.history + (h.times >= 3 ? W.historyFrequent : 0);
@@ -192,7 +199,7 @@ export function rankLine(
     }
     const descSim = desc ? Math.max(similarity(desc, it.ItemName), h ? similarity(desc, h.ItemName) : 0) : 0;
     if (descSim > 0) raw += W.desc * descSim;
-    const strong = isExact || isBarcode || isCatalog;
+    const strong = isExact || isBarcode || isCatalog || isSku;
     // Description model: candidates found by description, and the customer's own history (ingredient and strength
     // only, so that what the customer already buys stays ahead of a best seller found by description).
     const byDescription = !strong && !h && signals.clientRef !== code;
@@ -228,7 +235,7 @@ export function rankLine(
         else if (pd && pd.diff <= 0.35) { raw += WD.priceNear; reasons.push('Precio parecido'); salesFactor = pd.factor; }
       }
     } else if (!strong && !h && descSim >= 0.34) reasons.push('Parecido por descripción');
-    const refs = h ? refPricesOf(h) : isExact || isBarcode || isCatalog ? replacedPrices : [];
+    const refs = h ? refPricesOf(h) : strong ? replacedPrices : [];
     const factor = priceFactorAny(line.UnitPrice, refs, it.pack) ?? (salesFactor && salesFactor > 1 ? salesFactor : null);
     if (factor != null && salesFactor == null) {
       raw += W.price;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentPatchInstruction, cleanPatch, parseLineCommand, parseNumber, patchContext } from './linePatch';
+import { agentPatchInstruction, cleanPatch, parseLineCommand, parseNumber, patchContext, reanalysisInstruction } from './linePatch';
 
 const rows = [1, 2, 3];
 
@@ -68,5 +68,17 @@ describe('helpers', () => {
   it('patchContext carries the user reason (saved, draft or learned)', () => {
     expect(patchContext([{ row: 1, whySaved: ' caja x 10 ' }])[0].userReason).toBe('caja x 10');
     expect(patchContext([{ row: 1, match: { learned: { why: 'genérico autorizado' } } }])[0].userReason).toBe('genérico autorizado');
+  });
+});
+
+describe('reanalysisInstruction', () => {
+  it('asks to review all lines with the user reason and to read the item master', () => {
+    const t = reanalysisInstruction(3, '10000', 'usa el "SKU" del maestro de artículos');
+    expect(t).toContain('línea 3');
+    expect(t).toContain('10000');
+    expect(t).toContain("usa el 'SKU' del maestro");
+    expect(t).toMatch(/TODAS las líneas/);
+    expect(t).toMatch(/solo en lectura/);
+    expect(t).not.toMatch(/[«»]/);
   });
 });
