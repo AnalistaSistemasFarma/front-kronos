@@ -139,7 +139,11 @@ export function matchItem(po: NormalizedDescription, it: ItemInfo): { dm: Descri
   const byName = matchDescription(po, it.ItemName, it.ItemCode);
   if (!it.foreignName) return { dm: byName, byBrand: false };
   const brand = matchDescription(po, it.foreignName, it.ItemCode);
-  if (brand.ingredientOk && (!byName.ingredientOk || (brand.strengthOk && !byName.strengthOk))) {
+  // The brand is the first word the PO prints: «SEEBRI BREEZHALER» is not «ULTIBRO BREEZHALER» (both share the device
+  // word, the longest one). Cruz Verde PO 3649125.
+  const first = po.components[0]?.[0];
+  const brandWords = new Set(normalizeDescription(it.foreignName).text.split(/[^a-z0-9]+/));
+  if (brand.ingredientOk && first && brandWords.has(first) && (!byName.ingredientOk || (brand.strengthOk && !byName.strengthOk))) {
     // The PO asked for the brand itself: it is not a «brand variant» of a generic order.
     return { dm: { ...brand, brandVariant: false }, byBrand: true };
   }

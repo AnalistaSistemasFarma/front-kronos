@@ -40,6 +40,7 @@ const ITEMS = new Map<string, ItemInfo>([
   item('10949', 'DABRAFENIB 75MG CAP INST CAJA X 120', 'TAFINLAR 75MG CAP INST CAJA X 120', 120),
   item('10952', 'PAZOPANIB 200MG TAB REC INST CAJA X 30', 'VOTRIENT 200MG TAB REC INST CAJA X 30', 30),
   item('10953', 'PAZOPANIB 400MG TAB REC INST CAJA X 60', 'VOTRIENT 400MG TAB REC INST CAJA X 60', 60),
+  item('10914', 'GLICOPIRRONIO BROMURO+INDACATE (50+110)MCG CAP POLV INH INST CAJA X 30', 'ULTIBRO BREEZHALER+INH (50+110)MCG CAP POLV INH INST CAJA X 30', 30),
   item('10954', 'GLICOPIRRONIO BROMURO 63MCG (50GR) CAP INST CAJA X 30', 'SEEBRI BREEZHALER 63MCG (50GR) CAP INST CAJA X 30', 30),
 ].map((it) => [it.ItemCode, it]));
 
@@ -109,6 +110,10 @@ describe('brand match on the foreign name (Cruz Verde)', () => {
     const it2 = matchItem(normalizeDescription('EVEROLIMUS 1MG TAB'), ITEMS.get('10920')!);
     expect(it2.byBrand).toBe(false);
     expect(it2.dm).toMatchObject({ ingredientOk: true, strengthOk: true });
+  });
+  it('the brand is the first word: SEEBRI BREEZHALER is not ULTIBRO BREEZHALER', () => {
+    expect(matchItem(normalizeDescription('SEEBRI BREEZHALER 50MCG CAP POLV INH INST CAJ X 30'), ITEMS.get('10914')!).byBrand).toBe(false);
+    expect(rank('SEEBRI BREEZHALER 50MCG CAP POLV INH INST CAJ X 30', 24, 112560).candidates.map((c) => c.ItemCode)).toEqual(['10954']);
   });
   it('the brand item is not penalised as a «brand variant» when the PO asks for the brand', () => {
     expect(matchItem(normalizeDescription('TAFINLAR 50MG CAP INST FCO X 120'), ITEMS.get('10948')!).dm.brandVariant).toBe(false);
