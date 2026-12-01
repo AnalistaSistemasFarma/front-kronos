@@ -70,7 +70,7 @@ for (const oscuro of [false, true]) {
       const alta = (await caja(page).boundingBox())!.height;
       expect(alta).toBeGreaterThan(120);
       expect(alta).toBeLessThan(24 * 6 + 30);
-      await expect(sendButton).toBeEnabled();
+      await expect(enviar).toBeEnabled();
       await caja(page).fill('');
 
       // «+» holds attach, emoji/stickers/GIF, format and the old extras.
