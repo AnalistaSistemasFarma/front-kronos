@@ -7,6 +7,7 @@ import SalesInlineForm from './SalesInlineForm';
 import { STATE_LABELS } from '../../../../lib/sales/states';
 import SalesCreditPanel from './SalesCreditPanel';
 import RelationMap, { type RelDoc } from './RelationMap';
+import { TransportBadge, TransportSummary, useItemTransport } from './TransportBadge';
 
 /**
  * Bloque «Oferta de venta en SAP» dentro del detalle de la solicitud: datos del borrador,
@@ -111,6 +112,8 @@ export default function SalesOfferDetail({ requestId, onLoaded, mb }: { requestI
       cancelled = true;
     };
   }, [requestId, reload]);
+
+  const transport = useItemTransport(sale?.companyId ?? 0, sale?.draft?.DocumentLines?.map((l) => String(l.ItemCode ?? '')) ?? []);
 
   if (error) return <Alert color='yellow' title='Oferta de venta en SAP' mb={mb}>{error}</Alert>;
   // Mientras carga no se muestra nada: la mayoría de las solicitudes no son de ventas.
@@ -232,11 +235,17 @@ export default function SalesOfferDetail({ requestId, onLoaded, mb }: { requestI
 
       <RelationMap relations={sale.relations} warnings={sale.warnings} />
 
+      {transport.enabled && (
+        <div style={{ marginBottom: 8 }}>
+          <TransportSummary types={d.DocumentLines.map((l) => transport.items[String(l.ItemCode ?? '').trim()]?.transport)} />
+        </div>
+      )}
+
       <ScrollArea type='auto'>
         <Table withTableBorder striped verticalSpacing={4} style={{ minWidth: 760 }}>
           <Table.Thead>
             <Table.Tr>
-              <Table.Th>#</Table.Th><Table.Th>Artículo</Table.Th><Table.Th>Descripción</Table.Th><Table.Th>Bodega</Table.Th>
+              <Table.Th>#</Table.Th><Table.Th>Artículo</Table.Th><Table.Th>Descripción</Table.Th>{transport.enabled && <Table.Th>Transporte</Table.Th>}<Table.Th>Bodega</Table.Th>
               <Table.Th style={{ textAlign: 'right' }}>Cantidad</Table.Th><Table.Th style={{ textAlign: 'right' }}>Precio lista</Table.Th>
               <Table.Th style={{ textAlign: 'right' }}>Precio</Table.Th><Table.Th style={{ textAlign: 'right' }}>Total</Table.Th>
             </Table.Tr>
@@ -245,6 +254,7 @@ export default function SalesOfferDetail({ requestId, onLoaded, mb }: { requestI
             {d.DocumentLines.map((l, i) => (
               <Table.Tr key={i}>
                 <Table.Td>{i + 1}</Table.Td><Table.Td>{String(l.ItemCode ?? '')}</Table.Td><Table.Td>{String(l.ItemDescription ?? '')}</Table.Td>
+                {transport.enabled && <Table.Td><TransportBadge info={transport.items[String(l.ItemCode ?? '').trim()]} /></Table.Td>}
                 <Table.Td>{String(l.WarehouseCode ?? '')}</Table.Td><Table.Td style={{ textAlign: 'right' }}>{qty(l.Quantity)}</Table.Td>
                 <Table.Td style={{ textAlign: 'right' }}>{money(l.U_SEND_PriceLP)}</Table.Td><Table.Td style={{ textAlign: 'right' }}>{money(l.UnitPrice)}</Table.Td>
                 <Table.Td style={{ textAlign: 'right' }}>{money(l.LineTotal)}</Table.Td>
