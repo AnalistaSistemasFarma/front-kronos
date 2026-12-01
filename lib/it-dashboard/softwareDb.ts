@@ -2,12 +2,19 @@ import { Prisma } from '../../app/generated/prisma';
 import { prisma } from '../prisma';
 import { cleanLabel } from './aggregate';
 import { isExcludedCompany } from './constants';
-import { parseEmailList, type LicenseType, type SoftwareInput, type SoftwareItem, type SoftwareKind } from './software';
+import {
+  parseEmailList,
+  type LicenseType,
+  type SoftwareCategory,
+  type SoftwareInput,
+  type SoftwareItem,
+  type SoftwareKind,
+} from './software';
 
 /**
- * Software and certificates per company (table it_software, see
- * prisma/manual/2026-11-27-it-dashboard-software.sql). Excluded companies are
- * left out.
+ * Software, certificates and domains per company (table it_software, see
+ * prisma/manual/2026-11-27-it-dashboard-software.sql and later scripts).
+ * Excluded companies are left out.
  */
 
 type Row = {
@@ -28,6 +35,12 @@ type Row = {
   notifyEmails: string | null;
   noticeSentAt: Date | null;
   platformEmail: string | null;
+  category: string | null;
+  providerUrl: string | null;
+  version: string | null;
+  lastUpdateDate: Date | null;
+  areaId: number | null;
+  area: string | null;
 };
 
 const day = (d: Date | null) => (d ? new Date(d).toISOString().slice(0, 10) : '');
@@ -51,23 +64,35 @@ function toItem(r: Row): SoftwareItem {
     notifyEmails: parseEmailList(r.notifyEmails ?? ''),
     noticeSentAt: r.noticeSentAt ? new Date(r.noticeSentAt).toISOString() : null,
     platformEmail: r.platformEmail ?? '',
+    category: (r.category ?? '') as SoftwareCategory | '',
+    providerUrl: r.providerUrl ?? '',
+    version: r.version ?? '',
+    lastUpdateDate: day(r.lastUpdateDate),
+    areaId: r.areaId == null ? null : Number(r.areaId),
+    area: cleanLabel(r.area, ''),
   };
 }
 
 const joinEmails = (list: string[]) => (list.length ? list.join(', ') : null);
 
+const SELECT = Prisma.sql`
+  SELECT
+    s.id, s.id_company AS companyId, c.company, s.kind, s.description, s.provider,
+    s.purchase_date AS purchaseDate, s.expiration_date AS expirationDate, s.licenses,
+    s.assigned_to AS assignedTo, CAST(s.cost AS float) AS cost, s.license_type AS licenseType,
+    s.updated_at AS updatedAt, s.updated_by AS updatedBy,
+    s.notify_emails AS notifyEmails, s.notice_sent_at AS noticeSentAt, s.platform_email AS platformEmail,
+    s.category, s.provider_url AS providerUrl, s.version, s.last_update_date AS lastUpdateDate,
+    s.id_department AS areaId, d.department AS area
+  FROM it_software s
+  LEFT JOIN company c ON c.id_company = s.id_company
+  LEFT JOIN department d ON d.id_department = s.id_department`;
+
 /** Software of one company (or every allowed company when companyId is null), by expiration date. */
 export async function loadSoftware(companyId: number | null): Promise<SoftwareItem[]> {
   const where = companyId == null ? Prisma.empty : Prisma.sql`WHERE s.id_company = ${companyId}`;
   const rows = await prisma.$queryRaw<Row[]>(Prisma.sql`
-    SELECT
-      s.id, s.id_company AS companyId, c.company, s.kind, s.description, s.provider,
-      s.purchase_date AS purchaseDate, s.expiration_date AS expirationDate, s.licenses,
-      s.assigned_to AS assignedTo, CAST(s.cost AS float) AS cost, s.license_type AS licenseType,
-      s.updated_at AS updatedAt, s.updated_by AS updatedBy,
-      s.notify_emails AS notifyEmails, s.notice_sent_at AS noticeSentAt, s.platform_email AS platformEmail
-    FROM it_software s
-    LEFT JOIN company c ON c.id_company = s.id_company
+    ${SELECT}
     ${where}
     ORDER BY CASE WHEN s.expiration_date IS NULL THEN 1 ELSE 0 END, s.expiration_date, s.description
   `);
@@ -75,18 +100,16 @@ export async function loadSoftware(companyId: number | null): Promise<SoftwareIt
 }
 
 export async function loadSoftwareById(id: number): Promise<SoftwareItem | null> {
-  const rows = await prisma.$queryRaw<Row[]>`
-    SELECT
-      s.id, s.id_company AS companyId, c.company, s.kind, s.description, s.provider,
-      s.purchase_date AS purchaseDate, s.expiration_date AS expirationDate, s.licenses,
-      s.assigned_to AS assignedTo, CAST(s.cost AS float) AS cost, s.license_type AS licenseType,
-      s.updated_at AS updatedAt, s.updated_by AS updatedBy,
-      s.notify_emails AS notifyEmails, s.notice_sent_at AS noticeSentAt, s.platform_email AS platformEmail
-    FROM it_software s
-    LEFT JOIN company c ON c.id_company = s.id_company
-    WHERE s.id = ${id}
-  `;
+  const rows = await prisma.$queryRaw<Row[]>(Prisma.sql`${SELECT} WHERE s.id = ${id}`);
   return rows[0] ? toItem(rows[0]) : null;
+}
+
+/** Areas for the software form: the departments used by help desk tickets. */
+export async function loadAreas(): Promise<Array<{ id: number; name: string }>> {
+  const rows = await prisma.$queryRaw<Array<{ id: number; name: string | null }>>`
+    SELECT id_department AS id, department AS name FROM department ORDER BY department
+  `;
+  return rows.map((r) => ({ id: Number(r.id), name: cleanLabel(r.name, `Área ${r.id}`) }));
 }
 
 const orNull = (v: string) => (v ? v : null);
@@ -95,12 +118,17 @@ export async function createSoftware(input: SoftwareInput, user: string): Promis
   const rows = await prisma.$queryRaw<Array<{ id: number }>>`
     INSERT INTO it_software
       (id_company, kind, description, provider, purchase_date, expiration_date, licenses,
-       assigned_to, cost, license_type, notify_emails, platform_email, created_at, created_by, updated_at, updated_by)
+       assigned_to, cost, license_type, notify_emails, platform_email,
+       category, provider_url, version, last_update_date, id_department,
+       created_at, created_by, updated_at, updated_by)
     OUTPUT INSERTED.id
     VALUES (${input.companyId}, ${input.kind}, ${input.description}, ${orNull(input.provider)},
             ${orNull(input.purchaseDate)}, ${orNull(input.expirationDate)}, ${input.licenses},
             ${orNull(input.assignedTo)}, ${input.cost}, ${orNull(input.licenseType)},
-            ${joinEmails(input.notifyEmails)}, ${orNull(input.platformEmail)}, SYSUTCDATETIME(), ${user}, SYSUTCDATETIME(), ${user})
+            ${joinEmails(input.notifyEmails)}, ${orNull(input.platformEmail)},
+            ${orNull(input.category)}, ${orNull(input.providerUrl)}, ${orNull(input.version)},
+            ${orNull(input.lastUpdateDate)}, ${input.areaId},
+            SYSUTCDATETIME(), ${user}, SYSUTCDATETIME(), ${user})
   `;
   return rows[0] ? loadSoftwareById(Number(rows[0].id)) : null;
 }
@@ -120,6 +148,11 @@ export async function updateSoftware(id: number, input: SoftwareInput, user: str
       license_type = ${orNull(input.licenseType)},
       notify_emails = ${joinEmails(input.notifyEmails)},
       platform_email = ${orNull(input.platformEmail)},
+      category = ${orNull(input.category)},
+      provider_url = ${orNull(input.providerUrl)},
+      version = ${orNull(input.version)},
+      last_update_date = ${orNull(input.lastUpdateDate)},
+      id_department = ${input.areaId},
       updated_at = SYSUTCDATETIME(),
       updated_by = ${user}
     WHERE id = ${id}

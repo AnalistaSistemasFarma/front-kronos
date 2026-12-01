@@ -7,6 +7,7 @@ const m = vi.hoisted(() => ({
   canViewItDashboard: vi.fn(),
   findAllowedCompany: vi.fn(),
   loadSoftware: vi.fn(),
+  loadAreas: vi.fn(),
   loadSoftwareById: vi.fn(),
   createSoftware: vi.fn(),
   updateSoftware: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock('../../../../lib/it-dashboard/access', () => ({ canViewItDashboard: m.ca
 vi.mock('../../../../lib/it-dashboard/internetDb', () => ({ findAllowedCompany: m.findAllowedCompany }));
 vi.mock('../../../../lib/it-dashboard/softwareDb', () => ({
   loadSoftware: m.loadSoftware,
+  loadAreas: m.loadAreas,
   loadSoftwareById: m.loadSoftwareById,
   createSoftware: m.createSoftware,
   updateSoftware: m.updateSoftware,
@@ -38,6 +40,7 @@ beforeEach(() => {
   m.canViewItDashboard.mockResolvedValue(true);
   m.findAllowedCompany.mockResolvedValue('GSS');
   m.loadSoftware.mockResolvedValue([{ id: 1 }]);
+  m.loadAreas.mockResolvedValue([{ id: 10, name: 'SISTEMAS' }]);
   m.loadSoftwareById.mockResolvedValue({ id: 5 });
   m.createSoftware.mockResolvedValue({ id: 6 });
   m.updateSoftware.mockResolvedValue({ id: 5 });

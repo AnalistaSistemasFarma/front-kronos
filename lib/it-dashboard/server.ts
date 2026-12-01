@@ -22,6 +22,8 @@ export interface ServerNetwork {
   dnsServers: string;
   vlan: string;
   macAddress: string;
+  /** iLO / IPMI / iDRAC management address of the server (2026-11-30). */
+  ilo: string;
   notes: string;
   updatedAt: string | null;
   updatedBy: string | null;
@@ -35,6 +37,7 @@ export const EMPTY_NETWORK: ServerNetwork = {
   dnsServers: '',
   vlan: '',
   macAddress: '',
+  ilo: '',
   notes: '',
   updatedAt: null,
   updatedBy: null,
@@ -50,6 +53,7 @@ export const NETWORK_FIELD_LIMITS: Record<keyof ServerNetworkInput, number> = {
   dnsServers: 200,
   vlan: 50,
   macAddress: 30,
+  ilo: 200,
   notes: 1000,
 };
 
@@ -82,6 +86,7 @@ export function validateNetworkInput(body: unknown): NetworkValidation {
     dnsServers: asText(src.dnsServers),
     vlan: asText(src.vlan),
     macAddress: asText(src.macAddress),
+    ilo: asText(src.ilo),
     notes: asText(src.notes),
   };
   const errors: Partial<Record<keyof ServerNetworkInput, string>> = {};

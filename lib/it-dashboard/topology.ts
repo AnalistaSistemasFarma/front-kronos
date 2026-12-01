@@ -10,7 +10,7 @@ export type TopologyKind = (typeof TOPOLOGY_KINDS)[number];
 
 /** The three groups shown when adding an element. */
 export const TOPOLOGY_GROUPS = [
-  { value: 'asset', label: 'Activos' },
+  { value: 'asset', label: 'Hardware' },
   { value: 'software', label: 'Software' },
   { value: 'provider', label: 'Proveedores' },
 ] as const;

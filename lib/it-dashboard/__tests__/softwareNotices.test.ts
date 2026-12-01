@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const m = vi.hoisted(() => ({ queryRaw: vi.fn(), executeRaw: vi.fn() }));
 vi.mock('../../prisma', () => ({ prisma: { $queryRaw: m.queryRaw, $executeRaw: m.executeRaw } }));
 
-import { needsExpiryNotice, parseEmailList, validateSoftwareInput } from '../software';
+import { dueNoticeStage, needsExpiryNotice, parseEmailList, validateSoftwareInput } from '../software';
 import { buildExpiryMessages, runSoftwareExpiryJob } from '../softwareExpiryJob';
 
 const TODAY = '2026-11-27';
@@ -31,10 +31,22 @@ describe('notification e-mails and type «dominio»', () => {
     expect(noDate.ok).toBe(false);
   });
 
-  it('needsExpiryNotice: within 5 days, not expired, once per expiration date', () => {
+  it('dueNoticeStage: 30, 15 and 5 days, once per stage and expiration date', () => {
+    const b = { notifyEmails: ['a@b.co'], noticeSentFor: null, noticeStage: null };
+    expect(dueNoticeStage({ ...b, expirationDate: '2026-12-27' }, TODAY)).toBe(30); // 30 days
+    expect(dueNoticeStage({ ...b, expirationDate: '2026-12-28' }, TODAY)).toBeNull(); // 31 days
+    expect(dueNoticeStage({ ...b, expirationDate: '2026-12-12' }, TODAY)).toBe(15); // 15 days
+    expect(dueNoticeStage({ ...b, expirationDate: '2026-12-02' }, TODAY)).toBe(5); // 5 days
+    const sent30 = { ...b, noticeSentFor: '2026-12-27', noticeStage: 30 };
+    expect(dueNoticeStage({ ...sent30, expirationDate: '2026-12-27' }, TODAY)).toBeNull(); // already sent
+    const sent30b = { ...b, noticeSentFor: '2026-12-12', noticeStage: 30 };
+    expect(dueNoticeStage({ ...sent30b, expirationDate: '2026-12-12' }, TODAY)).toBe(15); // next stage
+  });
+
+  it('needsExpiryNotice: within the notice window, not expired, once per stage', () => {
     const base = { notifyEmails: ['a@b.co'], noticeSentFor: null };
     expect(needsExpiryNotice({ ...base, expirationDate: '2026-12-02' }, TODAY)).toBe(true); // 5 days
-    expect(needsExpiryNotice({ ...base, expirationDate: '2026-12-03' }, TODAY)).toBe(false); // 6 days
+    expect(needsExpiryNotice({ ...base, expirationDate: '2026-12-28' }, TODAY)).toBe(false); // 31 days
     expect(needsExpiryNotice({ ...base, expirationDate: '2026-11-27' }, TODAY)).toBe(true); // today
     expect(needsExpiryNotice({ ...base, expirationDate: '2026-11-26' }, TODAY)).toBe(false); // expired
     expect(needsExpiryNotice({ ...base, expirationDate: '2026-12-01', noticeSentFor: '2026-12-01' }, TODAY)).toBe(false);

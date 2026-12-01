@@ -1,9 +1,9 @@
 'use client';
 
 import type { ComponentType } from 'react';
-import { ActionIcon, Badge, Group, Paper, ScrollArea, Stack, Text, ThemeIcon, Title, Tooltip, UnstyledButton } from '@mantine/core';
+import { ActionIcon, Anchor, Badge, Group, Paper, ScrollArea, Stack, Text, ThemeIcon, Title, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconBell, IconCertificate, IconEdit, IconGitPullRequest, IconLicense, IconWorldWww } from '@tabler/icons-react';
-import { expiryState, licenseTypeLabel, type SoftwareItem } from '../../lib/it-dashboard/software';
+import { categoryLabel, expiryState, licenseTypeLabel, type SoftwareItem } from '../../lib/it-dashboard/software';
 import { formatDate, formatMoney } from './assetFormat';
 
 type IconType = ComponentType<{ size?: number }>;
@@ -49,20 +49,36 @@ function Row({
 }) {
   const meta = [
     showCompany ? item.company : '',
+    categoryLabel(item.category),
+    item.area,
     item.provider,
     licenseTypeLabel(item.licenseType),
     item.licenses != null ? `${item.licenses} licencia(s)` : '',
     item.assignedTo,
     item.cost != null ? formatMoney(item.cost) : '',
+    item.version ? `Versión ${item.version}` : '',
   ].filter(Boolean);
 
   return (
     <Paper withBorder radius='sm' px='sm' py={6}>
       <Group justify='space-between' wrap='nowrap' gap='sm'>
-        <UnstyledButton onClick={onEdit} style={{ minWidth: 0, flex: 1 }} aria-label={`Ver ${item.description}`}>
-          <Text size='sm' fw={600} lineClamp={1}>
-            {item.description}
-          </Text>
+        <UnstyledButton component='div' role='button' tabIndex={0} onClick={onEdit} style={{ minWidth: 0, flex: 1 }} aria-label={`Ver ${item.description}`}>
+          <Group gap={6} wrap='nowrap'>
+            <Text size='sm' fw={600} lineClamp={1}>
+              {item.description}
+            </Text>
+            {item.providerUrl ? (
+              <Anchor
+                href={item.providerUrl}
+                target='_blank'
+                rel='noopener noreferrer'
+                size='xs'
+                onClick={(e) => e.stopPropagation()}
+              >
+                Proveedor
+              </Anchor>
+            ) : null}
+          </Group>
           <Text size='xs' c='dimmed' lineClamp={1}>
             {meta.join(' · ') || '—'}
           </Text>
