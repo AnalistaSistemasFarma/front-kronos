@@ -177,3 +177,8 @@ test('small single-sheet workbook keeps one sidecar; old sidecars are rebuilt', 
   assert.match(md, /ANALGESICOS/);
   assert.ok(!existsSync(`${file}.hoja-01.md`));
 });
+
+test('a wide row is written one cell per line (Read cuts lines above 2000 chars)', () => {
+  const md = officeToMarkdown(bigBook([['Ancha', 2, 2500]]), 'xlsx', 'a.xlsx');
+  assert.match(md, /- Fila 1:\n {2}- A1: Ancha-1-x+\n/);
+});

@@ -31,6 +31,7 @@ export const MAX_OUTPUT_CHARS = 400_000;
 export const MAX_SHEET_CHARS = 2_000_000;
 const MAX_ROWS_PER_SHEET = 50_000;
 const MAX_SHEET_FILES = 200;
+const MAX_LINE_CHARS = 1800;
 /** Marker of the current sidecar format: an older sidecar (without it) is rebuilt. */
 export const SIDECAR_MARKER = '<!-- office-texto v2 -->';
 const RE_SHEET_SIDECAR = /\.hoja-\d{2,3}\.md$/;
@@ -359,7 +360,9 @@ export function xlsxSheets(zip) {
         cells.push(`${ref}: ${cellText(String(value))}`);
       }
       if (!cells.length) continue;
-      const line = `- Fila ${num}: ${cells.join(' | ')}`;
+      // Claude Code's Read cuts lines above 2000 chars: a wide row goes one cell per line.
+      const flat = `- Fila ${num}: ${cells.join(' | ')}`;
+      const line = flat.length <= MAX_LINE_CHARS ? flat : [`- Fila ${num}:`, ...cells.map((c) => `  - ${c}`)].join('\n');
       if (rows >= MAX_ROWS_PER_SHEET || chars + line.length > MAX_SHEET_CHARS) {
         out.push(`_(… la hoja sigue después de la fila ${num - 1 >= 1 ? num - 1 : num}; se cortó en ${rows} filas / ${chars} caracteres. Para el resto pida el archivo por partes o use un lector de Excel por rangos.)_`);
         cut = true;
