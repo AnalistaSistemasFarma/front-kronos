@@ -124,6 +124,14 @@
     [
       "company_internet",
       "secondary_ips"
+    ],
+    [
+      "company_internet",
+      "contact_email"
+    ],
+    [
+      "company_telephony",
+      "contact_email"
     ]
   ],
   "tablas": [

@@ -20,6 +20,7 @@ import {
 import { isIpAddress } from '../../lib/it-dashboard/server';
 import { text } from './assetFormat';
 import ProviderRecords, { type FieldErrors, type ProviderRecordsConfig } from './ProviderRecords';
+import { ProviderContactButton, ProviderContactFields } from './ProviderContact';
 
 type TextKey = 'provider' | 'subnetMask' | 'gateway' | 'dnsServers' | 'dns2' | 'bandwidth';
 
@@ -165,6 +166,10 @@ const config: ProviderRecordsConfig<CompanyInternet, CompanyInternetInput> = {
     deviceReference: i.deviceReference,
     deviceSerial: i.deviceSerial,
     deviceOwnership: i.deviceOwnership,
+    providerTaxId: i.providerTaxId,
+    contactName: i.contactName,
+    contactPhone: i.contactPhone,
+    contactEmail: i.contactEmail,
   }),
   toBody: (f) => ({ ...f }),
   renderView: (i) => (
@@ -178,6 +183,9 @@ const config: ProviderRecordsConfig<CompanyInternet, CompanyInternetInput> = {
         ))}
         <KeyValue label='Tipo de canal' value={channelLabel(i.channelType) || '—'} />
         <KeyValue label='Conexión' value={connectionLabel(i.connectionType) || '—'} />
+        <Group justify='flex-end' align='flex-end' style={{ gridColumn: 'span 2' }}>
+          <ProviderContactButton provider={i.provider} contact={i} />
+        </Group>
       </SimpleGrid>
       <Divider label='Hardware asociado al servicio' labelPosition='left' />
       <SimpleGrid cols={{ base: 1, xs: 2, sm: 4 }} spacing='md'>
@@ -270,6 +278,7 @@ const config: ProviderRecordsConfig<CompanyInternet, CompanyInternetInput> = {
         error={errors.notes}
         onChange={(e) => set({ notes: e.currentTarget.value })}
       />
+      <ProviderContactFields form={form} set={set} errors={errors} />
     </>
   ),
 };

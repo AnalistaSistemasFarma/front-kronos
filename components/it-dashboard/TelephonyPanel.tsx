@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { NumberInput, Select, SimpleGrid, Stack, Text, TextInput, Textarea } from '@mantine/core';
+import { Group, NumberInput, Select, SimpleGrid, Stack, Text, TextInput, Textarea } from '@mantine/core';
 import { IconPhone } from '@tabler/icons-react';
 import {
   TELEPHONY_SERVICES,
@@ -13,6 +13,8 @@ import {
 } from '../../lib/it-dashboard/telephony';
 import { formatMoney, formatNumber, text } from './assetFormat';
 import ProviderRecords, { type ProviderRecordsConfig } from './ProviderRecords';
+import { ProviderContactButton, ProviderContactFields } from './ProviderContact';
+import { EMPTY_PROVIDER_CONTACT } from '../../lib/it-dashboard/providerContact';
 
 type Form = Omit<CompanyTelephonyInput, 'lines' | 'extensions' | 'monthlyCost'> & {
   lines: number | string;
@@ -52,6 +54,7 @@ const config: ProviderRecordsConfig<CompanyTelephony, Form> = {
     contractNumber: '',
     supportContact: '',
     notes: '',
+    ...EMPTY_PROVIDER_CONTACT,
   }),
   toForm: (t) => ({
     label: t.label,
@@ -65,6 +68,10 @@ const config: ProviderRecordsConfig<CompanyTelephony, Form> = {
     contractNumber: t.contractNumber,
     supportContact: t.supportContact,
     notes: t.notes,
+    providerTaxId: t.providerTaxId,
+    contactName: t.contactName,
+    contactPhone: t.contactPhone,
+    contactEmail: t.contactEmail,
   }),
   toBody: (f) => ({
     ...f,
@@ -85,6 +92,9 @@ const config: ProviderRecordsConfig<CompanyTelephony, Form> = {
         <KeyValue label='Costo mensual' value={i.monthlyCost == null ? '—' : formatMoney(i.monthlyCost)} />
         <KeyValue label='Número de contrato' value={text(i.contractNumber)} />
         <KeyValue label='Contacto de soporte' value={text(i.supportContact)} />
+        <Group justify='flex-end' align='flex-end' style={{ gridColumn: '1 / -1' }}>
+          <ProviderContactButton provider={i.provider} contact={i} />
+        </Group>
       </SimpleGrid>
       <KeyValue label='Observaciones' value={text(i.notes)} />
     </Stack>
@@ -175,6 +185,7 @@ const config: ProviderRecordsConfig<CompanyTelephony, Form> = {
         error={errors.notes}
         onChange={(e) => set({ notes: e.currentTarget.value })}
       />
+      <ProviderContactFields form={form} set={set} errors={errors} />
     </>
   ),
 };
