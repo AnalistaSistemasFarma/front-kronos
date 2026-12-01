@@ -361,6 +361,11 @@ export default function NocModal({
                             {t.detail}
                             {t.latencyMs != null ? ` · ${t.latencyMs} ms` : ''}
                           </Text>
+                          {t.caseId && t.status === 'red' ? (
+                            <Badge size='xs' variant='light' color='red' mt={4}>
+                              {`Caso de soporte #${t.caseId}`}
+                            </Badge>
+                          ) : null}
                           <Text size='10px' c='dimmed' mt={2}>
                             {`Última revisión ${formatTime(t.checkedAt)}${t.uptime24h != null ? ` · disponible ${t.uptime24h.toLocaleString('es-CO')} % en 24 h` : ''}`}
                           </Text>
@@ -371,7 +376,7 @@ export default function NocModal({
             </SimpleGrid>
           )}
           <Text size='10px' c='dimmed'>
-            Se revisa solo cada 5 minutos. Verde: responde en menos de 200 ms o el certificado vence en más de 30 días. Amarillo: responde lento o el certificado vence en 30 días o menos. Rojo: no responde o el certificado está vencido.
+            Se revisa solo cada 5 minutos. Verde: responde en menos de 200 ms o el certificado vence en más de 30 días. Amarillo: responde lento o el certificado vence en 30 días o menos. Rojo: no responde o el certificado está vencido; se abre un caso de soporte «Validar Servicio Afectado» (uno por caída).
           </Text>
         </Stack>
       )}
@@ -467,6 +472,7 @@ function ServiceDetailModal({
             <Info label='Última revisión' value={formatTime(target.checkedAt)} />
             <Info label='Disponible 24 h' value={target.uptime24h != null ? `${target.uptime24h.toLocaleString('es-CO')} %` : '—'} />
             <Info label='Origen' value={target.source === 'importado' ? 'Traído de lo registrado' : 'Agregado a mano'} />
+            <Info label='Caso de soporte' value={target.caseId ? `#${target.caseId} (creado al quedar caído)` : 'Ninguno'} />
           </SimpleGrid>
 
           <Group justify='space-between'>

@@ -132,6 +132,10 @@
     [
       "company_telephony",
       "contact_email"
+    ],
+    [
+      "it_noc_target",
+      "id_case"
     ]
   ],
   "tablas": [
