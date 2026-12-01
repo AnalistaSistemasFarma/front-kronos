@@ -140,7 +140,7 @@ async function predictLines(
     const learnedOk = r.learned && candidates[0]?.ItemCode === r.learned.itemCode ? r.learned : undefined;
     const confidence = !candidates.length ? 'ninguna' : r.learned && !learnedOk ? (candidates.length ? 'baja' : 'ninguna') : p.confidence;
     const match = {
-      ...(learnedOk ? { learned: { kind: learnedOk.kind, id: learnedOk.id } } : {}),
+      ...(learnedOk ? { learned: { kind: learnedOk.kind, id: learnedOk.id, why: learnedOk.userReason || '' } } : {}),
       confidence, reason: candidates.length ? candidates[0].reason : p.reason,
       autoSelected: confidence === 'alta', confirmed: confidence === 'alta',
       source: { barcode: r.input.Barcode ?? '', clientCode: r.input.ClientCode ?? '', description: r.input.ItemDescription, quantity: r.input.Quantity, price: r.input.UnitPrice },

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { Alert, Badge, Button, Checkbox, Group, Menu, Modal, Progress, ScrollArea, Select, Stack, Table, Tabs, Text, Textarea, Tooltip } from '@mantine/core';
+import { Alert, Badge, Button, Checkbox, Group, Menu, Modal, Progress, ScrollArea, Select, Stack, Table, Tabs, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { IconAlertCircle, IconArrowBackUp, IconCircleCheck, IconSchool, IconSend, IconFileText, IconHistory, IconLoader2, IconRobot, IconSearch, IconSparkles } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
@@ -47,10 +47,14 @@ type Match = {
   source: { barcode: string; clientCode: string; description: string; quantity: number; price: number | null };
   candidates: MatchCandidate[];
   /** The item comes from what the users taught for this customer (directo) or for the same ingredient (similar). */
-  learned?: { kind: 'directo' | 'similar'; id: number };
+  learned?: { kind: 'directo' | 'similar'; id: number; why?: string };
 };
 /** Extra state of a line in the review: remember the item for this customer, changed by an instruction, corrected from what was learned. */
-type LineExtra = { remember?: boolean; patched?: 'usuario' | 'agente'; corrected?: boolean; factor?: number };
+type LineExtra = {
+  remember?: boolean; patched?: 'usuario' | 'agente'; corrected?: boolean; factor?: number;
+  /** The user's reason for the chosen item (draft on screen) and the last saved one. */
+  why?: string; whySaved?: string;
+};
 const CONFIDENCE_COLOR: Record<Confidence, string> = { alta: 'green', media: 'yellow', baja: 'red', ninguna: 'gray' };
 const matchOf = (l: Line) => (l.match ?? null) as Match | null;
 
@@ -538,7 +542,7 @@ export default function SalesPdfImport({ companyId, companyName, cardCode, onLoa
     setLine(i, (l) => {
       const m = matchOf(l);
       if (!m || !c) return l;
-      return { ...l, ...c.line, include: true, remember: true, factor: c.factor, corrected: false, match: { ...m, confirmed: true, reason: c.reason } };
+      return { ...l, ...c.line, include: true, remember: true, factor: c.factor, corrected: false, ...(c.ItemCode !== l.ItemCode ? { why: undefined, whySaved: '' } : {}), match: { ...m, confirmed: true, reason: c.reason } };
     });
     if (c && c.ItemCode !== cur.ItemCode) void rememberChoice(entryOf(cur, { ItemCode: c.ItemCode, ItemDescription: c.ItemName }, c.factor));
   };
@@ -566,7 +570,7 @@ export default function SalesPdfImport({ companyId, companyName, cardCode, onLoa
         const mm = matchOf(x);
         const cand: MatchCandidate = { ItemCode: String(v.ItemCode), ItemName: String(v.ItemDescription ?? ''), score: 0, reason, factor, line: { ...v, row: x.row } };
         return {
-          ...x, ...v, row: x.row, include: true, remember, factor, corrected: false, ...(opts.patched ? { patched: opts.patched } : {}),
+          ...x, ...v, row: x.row, include: true, remember, factor, corrected: false, ...(String(v.ItemCode) !== String(x.ItemCode ?? '') ? { why: undefined, whySaved: '' } : {}), ...(opts.patched ? { patched: opts.patched } : {}),
           match: mm ? { ...mm, learned: undefined, confirmed: true, reason: cand.reason, candidates: [cand, ...mm.candidates.filter((c) => c.ItemCode !== cand.ItemCode)] } : undefined,
         };
       });
@@ -888,6 +892,32 @@ export default function SalesPdfImport({ companyId, companyName, cardCode, onLoa
                                     )}
                                   </Group>
                                 )}
+                                {Boolean(l.ItemCode) && (l.remember || m.learned) && (() => {
+                                  const saved = l.whySaved ?? m.learned?.why ?? '';
+                                  const value = l.why ?? saved;
+                                  const save = async () => {
+                                    const text = value.trim();
+                                    if (text === saved.trim()) return;
+                                    const e = entryOf(l);
+                                    if (e && (await learn('save', [{ ...e, reason: text || null }]))) {
+                                      setLine(i, (x) => ({ ...x, remember: true, why: text, whySaved: text }));
+                                      toast.success(text ? 'Motivo guardado: el agente lo tendrá en cuenta.' : 'Motivo borrado.');
+                                    }
+                                  };
+                                  return (
+                                    <TextInput
+                                      size="xs" maxLength={1000} value={value}
+                                      placeholder="¿Por qué este artículo? Ej.: el cliente solo recibe la caja x 10"
+                                      aria-label={`Motivo de la decisión, línea ${l.row ?? i + 1}`}
+                                      leftSection={<IconSchool size={12} />}
+                                      rightSection={value.trim() !== saved.trim() ? <Text size="xs" c="orange" pr={6}>sin guardar</Text> : null}
+                                      rightSectionWidth={value.trim() !== saved.trim() ? 84 : undefined}
+                                      onChange={(ev) => { const v = ev.currentTarget.value; setLine(i, (x) => ({ ...x, why: v })); }}
+                                      onBlur={() => void save()}
+                                      onKeyDown={(ev) => { if (ev.key === 'Enter') { ev.preventDefault(); void save(); } }}
+                                    />
+                                  );
+                                })()}
                               </Stack>
                             );
                           })()}
