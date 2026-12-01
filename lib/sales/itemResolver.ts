@@ -23,10 +23,10 @@ function chunks<T>(xs: T[], n = CHUNK): T[][] {
 }
 
 type RawItem = {
-  ItemCode: string; ItemName?: string; Frozen?: string; SalesItem?: string; SalesQtyPerPackUnit?: number; BarCode?: string;
+  ItemCode: string; ItemName?: string; ForeignName?: string; Frozen?: string; SalesItem?: string; SalesQtyPerPackUnit?: number; BarCode?: string;
   ItemsGroupCode?: number; QuantityOnStock?: number;
 };
-const ITEM_FIELDS = 'ItemCode,ItemName,Frozen,SalesItem,SalesQtyPerPackUnit,BarCode,ItemsGroupCode,QuantityOnStock';
+const ITEM_FIELDS = 'ItemCode,ItemName,ForeignName,Frozen,SalesItem,SalesQtyPerPackUnit,BarCode,ItemsGroupCode,QuantityOnStock';
 
 /** Item groups that hold raw materials, semi-finished goods or packaging (by name: «MP Cefalosporinas», «PP Penicilinas»…). PURE. */
 export const RAW_GROUP_RE = /^(MP|PP)\b|MATERIA[S]? PRIMA|MATERIAL DE EMPAQUE|INSUMO|ETIQUETA|PLEGADIZA|MANO DE OBRA|^CIF$/i;
@@ -35,8 +35,10 @@ export function toItemInfo(r: RawItem, rawGroups: Set<number> = new Set()): Item
   const name = String(r.ItemName ?? '');
   const pack = Number(r.SalesQtyPerPackUnit) > 1 ? Number(r.SalesQtyPerPackUnit) : packFromName(name);
   const rawMaterial = /^MP/i.test(String(r.ItemCode)) || (r.ItemsGroupCode != null && rawGroups.has(Number(r.ItemsGroupCode)));
+  const foreign = String(r.ForeignName ?? '').trim();
   return {
     ItemCode: String(r.ItemCode), ItemName: name, active: r.Frozen !== 'tYES' && r.SalesItem === 'tYES', pack,
+    ...(foreign && foreign.toUpperCase() !== name.trim().toUpperCase() ? { foreignName: foreign } : {}),
     ...(r.BarCode ? { barcode: String(r.BarCode) } : {}),
     ...(r.QuantityOnStock != null ? { stock: Number(r.QuantityOnStock) } : {}),
     ...(rawMaterial ? { rawMaterial } : {}),
@@ -90,12 +92,16 @@ export const MASTER_CAP = 400;
 /** Company-wide sales lines read per chunk of item codes (newest first). */
 export const SALES_CAP = 1000;
 
-/** Active sales items whose name contains any of the ingredient tokens. One query per chunk of 10 tokens, cached. */
+/**
+ * Active sales items whose name OR foreign name contains any of the ingredient tokens. One query per chunk of 10
+ * tokens, cached. The foreign name (OITM.FrgnName) holds the brand in OLP («TAFINLAR 50MG…» for «DABRAFENIB 50MG…»)
+ * and Cruz Verde orders by brand (Nicolás Rivera, 2026-12-01, SynerLink msg 43764).
+ */
 async function masterByIngredients(sap: SapSession, tokens: string[]): Promise<RawItem[]> {
   const out: RawItem[] = [];
   for (const part of chunks([...new Set(tokens)].sort(), 10)) {
-    const f = part.map((t) => `contains(ItemName,${q(t.toUpperCase())})`).join(' or ');
-    const rows = await cached(`master|${companyKey(sap)}|${part.join(',')}`, () =>
+    const f = part.flatMap((t) => [`contains(ItemName,${q(t.toUpperCase())})`, `contains(ForeignName,${q(t.toUpperCase())})`]).join(' or ');
+    const rows = await cached(`master2|${companyKey(sap)}|${part.join(',')}`, () =>
       sapGetAll<RawItem>(sap, `Items?$select=${ITEM_FIELDS}&$filter=(${f}) and Frozen eq 'tNO' and SalesItem eq 'tYES'`, { pageSize: 200, cap: MASTER_CAP }).catch(() => [] as RawItem[]));
     out.push(...rows);
   }
@@ -292,10 +298,11 @@ export async function resolveItems(sap: SapSession, a: { cardCode: string; input
     rawGroups = await rawItemGroups(sap);
     const found = await masterByIngredients(sap, allTokens);
     for (const it of found) items.set(String(it.ItemCode), toItemInfo(it, rawGroups));
-    const norm = new Map(found.map((it) => [String(it.ItemCode), normalizeDescription(String(it.ItemName ?? '')).text]));
+    // Name and foreign name (brand): the tokens must all be in one of them.
+    const norm = new Map(found.map((it) => [String(it.ItemCode), [it.ItemName, it.ForeignName].filter(Boolean).map((x) => normalizeDescription(String(x)).text)]));
     for (const [i, toks] of tokensOf) {
       if (!toks.length) continue;
-      masterOf.set(i, [...norm].filter(([, n]) => toks.every((t) => n.includes(t))).map(([c]) => c));
+      masterOf.set(i, [...norm].filter(([, ns]) => ns.some((n) => toks.every((t) => n.includes(t)))).map(([c]) => c));
     }
   }
   for (const { i, l } of descLines) {
@@ -304,8 +311,8 @@ export async function resolveItems(sap: SapSession, a: { cardCode: string; input
     const key = terms.join('|');
     if (!terms.length) continue;
     if (!masterByKey.has(key)) {
-      const f = terms.map((t) => `contains(ItemName,${q(t)})`).join(' and ');
-      const r = await sapGet<{ value?: RawItem[] }>(sap, `Items?$select=${ITEM_FIELDS}&$filter=${f} and Frozen eq 'tNO' and SalesItem eq 'tYES'&$top=12`, { Prefer: 'odata.maxpagesize=12' }).catch(() => ({ value: [] }));
+      const f = ['ItemName', 'ForeignName'].map((field) => `(${terms.map((t) => `contains(${field},${q(t)})`).join(' and ')})`).join(' or ');
+      const r = await sapGet<{ value?: RawItem[] }>(sap, `Items?$select=${ITEM_FIELDS}&$filter=(${f}) and Frozen eq 'tNO' and SalesItem eq 'tYES'&$top=12`, { Prefer: 'odata.maxpagesize=12' }).catch(() => ({ value: [] }));
       for (const it of r.value ?? []) items.set(String(it.ItemCode), toItemInfo(it, rawGroups));
       masterByKey.set(key, (r.value ?? []).map((x) => String(x.ItemCode)));
     }
