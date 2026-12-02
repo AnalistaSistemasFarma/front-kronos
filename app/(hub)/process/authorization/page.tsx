@@ -1,26 +1,20 @@
 'use client';
 
-import { Suspense, useMemo, useState, useEffect, useRef, type CSSProperties } from 'react';
+import { Suspense, useDeferredValue, useMemo, useState, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import {
-  Title,
   Text,
   Badge,
   Button,
   Group,
-  Card,
   TextInput,
   Textarea,
   Select,
   Grid,
   Alert,
   LoadingOverlay,
-  Breadcrumbs,
-  Anchor,
-  Flex,
-  ActionIcon,
   Box,
   Collapse,
   Table,
@@ -32,6 +26,8 @@ import {
   ThemeIcon,
   UnstyledButton,
   SimpleGrid,
+  Skeleton,
+  Pagination,
 } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import {
@@ -52,11 +48,19 @@ import {
   IconNotes,
   IconListDetails,
   IconProgress,
+  IconClock,
 } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import AuthorizationDetailModal from './AuthorizationDetailModal';
+import ActionFeedbackHud, { type ActionHudState } from './ActionFeedbackHud';
+import styles from './authorization.module.css';
+import IosSearchField from '../../../../components/ui/IosSearchField';
 import type { DocumentFlowTarget } from '../../../../components/orion/DocumentFlowModal';
-import { StatFilterTile } from '../../../../components/request-general/list/RequestListUi';
+import {
+  FilterPanel,
+  RequestsPage,
+  StatFilterTile,
+} from '../../../../components/request-general/list/RequestListUi';
 import { panelStyles as ps } from '../../../../components/ui/panel/Panel';
 import requestListStyles from '../../../../components/request-general/list/requestList.module.css';
 import {
@@ -133,19 +137,6 @@ const mapStatus = (idStatus: number): AuthorizationRequest['status'] => {
   }
 };
 
-const getStatusColor = (status: string) => {
-  switch (status) {
-    case 'pendiente':
-      return 'yellow';
-    case 'autorizado':
-      return 'green';
-    case 'rechazado':
-      return 'red';
-    default:
-      return 'gray';
-  }
-};
-
 const getStatusLabel = (status: string) => {
   switch (status) {
     case 'pendiente':
@@ -159,15 +150,6 @@ const getStatusLabel = (status: string) => {
     default:
       return status;
   }
-};
-
-/** Columna Acciones fija a la derecha: Autorizar/Rechazar visibles aunque la tabla se desplace. */
-const STICKY_ACTIONS_STYLE: CSSProperties = {
-  position: 'sticky',
-  right: 0,
-  zIndex: 1,
-  backgroundColor: 'var(--mantine-color-body)',
-  boxShadow: '-8px 0 8px -8px rgba(0, 0, 0, 0.25)',
 };
 
 const DATE_CELL_FORMAT: Intl.DateTimeFormatOptions = {
@@ -190,6 +172,125 @@ const resolvedDateLabel = (status: AuthorizationRequest['status']) => {
       return null;
   }
 };
+
+const normalizeSearch = (value: string): string =>
+  value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+const toLocalDayKey = (value?: string | null): string => {
+  if (!value) return '';
+  const m = String(value).match(/^(\d{4}-\d{2}-\d{2})/);
+  if (m) return m[1];
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const mo = String(d.getMonth() + 1).padStart(2, '0');
+  const da = String(d.getDate()).padStart(2, '0');
+  return `${y}-${mo}-${da}`;
+};
+
+/**
+ * Estado de la lista en sessionStorage (2026-12-02), como en Solicitudes y Administración de
+ * flujos: al abrir una solicitud y volver se conservan la tarjeta de estado, el buscador, los
+ * filtros, la página y el scroll. La selección NO se guarda (nadie autoriza algo sin verlo).
+ */
+const LIST_STATE_KEY = 'kronos:authorization-list-state';
+const LIST_FILTER_KEYS = ['id', 'status', 'company', 'type', 'date_from', 'date_to'] as const;
+type AuthorizationListFilters = Record<(typeof LIST_FILTER_KEYS)[number], string>;
+type AuthorizationListState = {
+  filters: AuthorizationListFilters;
+  search: string;
+  page: number;
+  scrollY?: number;
+};
+
+const EMPTY_LIST_FILTERS: AuthorizationListFilters = {
+  id: '',
+  status: '0',
+  company: '',
+  type: '',
+  date_from: '',
+  date_to: '',
+};
+
+/** Firma de buscador + filtros: si cambia de verdad, la lista vuelve a la página 1. */
+const listFilterKey = (search: string, f: AuthorizationListFilters): string =>
+  JSON.stringify([search, ...LIST_FILTER_KEYS.map((k) => f[k])]);
+
+function loadAuthorizationListState(): AuthorizationListState | null {
+  try {
+    const parsed = JSON.parse(window.sessionStorage.getItem(LIST_STATE_KEY) || 'null');
+    if (!parsed || typeof parsed !== 'object') return null;
+    const raw = (parsed.filters ?? {}) as Record<string, unknown>;
+    const filters = Object.fromEntries(
+      LIST_FILTER_KEYS.map((k) => [k, typeof raw[k] === 'string' ? raw[k] : EMPTY_LIST_FILTERS[k]])
+    ) as AuthorizationListFilters;
+    if (!filters.status) filters.status = '0';
+    const page = Number(parsed.page);
+    const scrollY = Number(parsed.scrollY);
+    return {
+      filters,
+      search: typeof parsed.search === 'string' ? parsed.search : '',
+      page: Number.isInteger(page) && page > 0 ? page : 1,
+      scrollY: Number.isFinite(scrollY) && scrollY > 0 ? scrollY : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveAuthorizationListState(state: AuthorizationListState): void {
+  try {
+    window.sessionStorage.setItem(LIST_STATE_KEY, JSON.stringify(state));
+  } catch {
+    /* sin espacio o modo privado */
+  }
+}
+
+const QUICK_REJECT_REASONS = [
+  'Falta soporte documental',
+  'Información incompleta',
+  'Valores o datos por corregir',
+  'No corresponde al presupuesto',
+];
+
+function StatusPill({
+  status,
+  pop,
+}: {
+  status: AuthorizationRequest['status'];
+  pop?: boolean;
+}) {
+  const toneClass =
+    status === 'autorizado'
+      ? styles.statusApproved
+      : status === 'rechazado'
+        ? styles.statusRejected
+        : status === 'pendiente'
+          ? styles.statusPending
+          : styles.statusMuted;
+
+  const icon =
+    status === 'autorizado' ? (
+      <IconCheck size={13} stroke={2.4} aria-hidden />
+    ) : status === 'rechazado' ? (
+      <IconX size={13} stroke={2.4} aria-hidden />
+    ) : status === 'pendiente' ? (
+      <IconClock size={13} stroke={2.2} aria-hidden />
+    ) : (
+      <IconAlertCircle size={13} stroke={2.2} aria-hidden />
+    );
+
+  return (
+    <span className={`${styles.statusPill} ${toneClass} ${pop ? styles.statusPop : ''}`}>
+      {icon}
+      <span>{getStatusLabel(status)}</span>
+    </span>
+  );
+}
 
 /** Punto verde: Word que le toca validar ahora (al tocarlo abre el tablero del documento). */
 function DraftTurnDot() {
@@ -222,8 +323,112 @@ function AuthorizationBoard() {
     const useCardLayout = useMediaQuery('(max-width: 1100px)');
 
     const [loading, setLoading] = useState(false);
+    const [actionSubmitting, setActionSubmitting] = useState(false);
     /** Overlay a pantalla completa tras autorizar firma (hasta navegar al documento). */
     const [openingSignDocument, setOpeningSignDocument] = useState<false | 'sign' | 'review'>(false);
+    /** HUD cristalino estilo iOS/macOS para progreso y confirmación animada tras acciones. */
+    const [actionHud, setActionHud] = useState<ActionHudState>(null);
+    const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    /** Filas que acaban de cambiar de estado (destello + pop en la pastilla). */
+    const [recentOutcomes, setRecentOutcomes] = useState<Record<number, 'autorizado' | 'rechazado'>>({});
+    /** Filas saliendo suavemente cuando el filtro activo es «Pendientes». */
+    const [exitingRows, setExitingRows] = useState<Record<number, 'autorizado' | 'rechazado'>>({});
+    /** Pulso sutil en los KPIs cuando cambian los contadores tras una acción. */
+    const [statPulse, setStatPulse] = useState<null | 'ok' | 'reject'>(null);
+    const animTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+    useEffect(() => {
+        return () => {
+            if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
+            if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+            animTimersRef.current.forEach((t) => clearTimeout(t));
+        };
+    }, []);
+
+    const dismissHud = () => {
+        if (hudTimerRef.current) {
+            clearTimeout(hudTimerRef.current);
+            hudTimerRef.current = null;
+        }
+        setActionHud(null);
+    };
+
+    const showDoneHud = (
+        tone: 'ok' | 'reject',
+        title: string,
+        subtitle: string,
+        meta?: string,
+        autoCloseMs = 2100
+    ) => {
+        if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
+        setActionHud({ phase: 'done', tone, title, subtitle, meta, durationMs: autoCloseMs });
+        hudTimerRef.current = setTimeout(() => {
+            setActionHud(null);
+            hudTimerRef.current = null;
+        }, autoCloseMs);
+    };
+
+    const triggerRowOutcome = (ids: number[], outcome: 'autorizado' | 'rechazado') => {
+        if (ids.length === 0) return;
+        const idSet = new Set(ids);
+        const nowIso = new Date().toISOString();
+
+        setStatPulse(outcome === 'autorizado' ? 'ok' : 'reject');
+        const pulseTimer = setTimeout(() => setStatPulse(null), 620);
+        animTimersRef.current.push(pulseTimer);
+
+        if (filters.status === '4') {
+            // En «Pendientes»: primero mostrar el destello + salida suave, luego retirar de la vista
+            // (el registro permanece en `requests` con su nuevo estado para poder verlo en Autorizadas/Rechazadas).
+            setRequests((prev) =>
+                prev.map((r) =>
+                    idSet.has(r.id) ? { ...r, status: outcome, resolved_at: nowIso } : r
+                )
+            );
+            setExitingRows((prev) => {
+                const next = { ...prev };
+                ids.forEach((id) => {
+                    next[id] = outcome;
+                });
+                return next;
+            });
+            const exitTimer = setTimeout(() => {
+                setExitingRows((prev) => {
+                    const next = { ...prev };
+                    ids.forEach((id) => {
+                        delete next[id];
+                    });
+                    return next;
+                });
+            }, 520);
+            animTimersRef.current.push(exitTimer);
+        } else {
+            // En «Todos» u otro estado: actualizar in-place con flash lateral + pop de la pastilla.
+            setRequests((prev) =>
+                prev.map((r) =>
+                    idSet.has(r.id) ? { ...r, status: outcome, resolved_at: nowIso } : r
+                )
+            );
+            setRecentOutcomes((prev) => {
+                const next = { ...prev };
+                ids.forEach((id) => {
+                    next[id] = outcome;
+                });
+                return next;
+            });
+            const flashTimer = setTimeout(() => {
+                setRecentOutcomes((prev) => {
+                    const next = { ...prev };
+                    ids.forEach((id) => {
+                        delete next[id];
+                    });
+                    return next;
+                });
+            }, 1950);
+            animTimersRef.current.push(flashTimer);
+        }
+    };
+
     const [error, setError] = useState<string | null>(null);
     /** Bloqueo al autorizar que debe quedar visible (p. ej. Ventas sin TRM del día en SAP). */
     const [authorizeBlock, setAuthorizeBlock] = useState<string | null>(null);
@@ -232,16 +437,27 @@ function AuthorizationBoard() {
     const [userId, setUserId] = useState<string | null>(null);
 
     const [requests, setRequests] = useState<AuthorizationRequest[]>([]);
+    const [activitiesLoaded, setActivitiesLoaded] = useState(false);
     const [companyOptions, setCompanyOptions] = useState<{ value: string; label: string }[]>([]);
+    const [typeOptions, setTypeOptions] = useState<{ value: string; label: string }[]>([]);
 
     // Por defecto «Todos» (pedido de Juan, 2026-11-13): se ve el historial completo al entrar.
     const [filters, setFilters] = useState({
         id: '',
         status: '0',
         company: '',
+        type: '',
         date_from: '',
         date_to: '',
     });
+    const [searchQuery, setSearchQuery] = useState('');
+    const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const cancelScheduledSync = () => {
+        if (syncTimerRef.current) {
+            clearTimeout(syncTimerRef.current);
+            syncTimerRef.current = null;
+        }
+    };
     const [filtersExpanded, setFiltersExpanded] = useState(false);
 
     const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -315,8 +531,8 @@ function AuthorizationBoard() {
               if (id) {
                 setUserId(id);
                 setUserIdInitialized(true);
-                fetchActivities(id, filters);
-                void fetchStats(id, filters);
+                fetchActivities(id);
+                void fetchStats(id);
               } else {
                 setUserIdInitialized(true);
               }
@@ -327,11 +543,203 @@ function AuthorizationBoard() {
         }
     }, [status, session, userName, userId, userIdInitialized, router]);
 
-    const filteredRequests = requests;
+    const deferredSearchQuery = useDeferredValue(searchQuery);
+    const deferredFilterId = useDeferredValue(filters.id);
+    const [page, setPage] = useState(1);
+    const PAGE_SIZE = 50;
 
+    // Pre-indexado una sola vez al cambiar `requests`: evita recalcular normalización,
+    // regex de Orion y formato Intl de fechas en cada pulsación de tecla.
+    const indexedRequests = useMemo(() => {
+        return requests.map((req) => {
+            const isFirma = isFirmaAuthorizationItem({
+                resolution: req.resolution,
+                typeAuthorization: req.type_authorization,
+                taskName: req.task,
+            });
+            const isReview = isOrionReviewResolution(req.resolution);
+            const docName = isReview
+                ? parseOrionReviewFileName(req.resolution)
+                : isFirma
+                  ? parseOrionFileNameFromResolution(req.resolution)
+                  : null;
+            const isDraftReview = isReview && /\.docx$/i.test(docName || '');
+            const idText = String(req.id_request_general);
+            const searchText = normalizeSearch(
+                [
+                    `#${idText}`,
+                    idText,
+                    req.subject,
+                    docName || '',
+                    req.company,
+                    req.requester,
+                    req.type_authorization,
+                    getStatusLabel(req.status),
+                ].join(' ')
+            );
+            return {
+                req,
+                idText,
+                arrivedDay: toLocalDayKey(req.arrived_at),
+                arrivedFormatted: formatDbDateTime(req.arrived_at, DATE_CELL_FORMAT),
+                resolvedFormatted: req.resolved_at
+                    ? formatDbDateTime(req.resolved_at, DATE_CELL_FORMAT)
+                    : null,
+                isFirma,
+                isReview,
+                isDraftReview,
+                docName,
+                searchText,
+            };
+        });
+    }, [requests]);
+
+    // Filtra en vivo por buscador, ID, empresa, tipo y fechas (sin filtrar aún por estado)
+    // para que las tarjetas KPI reflejen siempre el universo actual.
+    const baseFilteredIndexed = useMemo(() => {
+        const idNeedle = deferredFilterId.replace(/#/g, '').trim();
+        const searchNeedle = normalizeSearch(deferredSearchQuery);
+        const searchTokens = searchNeedle ? searchNeedle.split(/\s+/).filter(Boolean) : [];
+
+        return indexedRequests.filter((item) => {
+            const { req } = item;
+            if (idNeedle && !item.idText.includes(idNeedle)) {
+                return false;
+            }
+            if (filters.company && String(req.id_company) !== filters.company) {
+                return false;
+            }
+            if (filters.type && req.type_authorization !== filters.type) {
+                return false;
+            }
+            if (filters.date_from || filters.date_to) {
+                if (filters.date_from && (!item.arrivedDay || item.arrivedDay < filters.date_from)) {
+                    return false;
+                }
+                if (filters.date_to && (!item.arrivedDay || item.arrivedDay > filters.date_to)) {
+                    return false;
+                }
+            }
+            if (searchTokens.length > 0 && !searchTokens.every((tok) => item.searchText.includes(tok))) {
+                return false;
+            }
+            return true;
+        });
+    }, [
+        indexedRequests,
+        deferredFilterId,
+        filters.company,
+        filters.type,
+        filters.date_from,
+        filters.date_to,
+        deferredSearchQuery,
+    ]);
+
+    const displayStats = useMemo(() => {
+        if (!activitiesLoaded) return stats;
+        let pendientes = 0;
+        let autorizadas = 0;
+        let rechazadas = 0;
+        for (const { req: r } of baseFilteredIndexed) {
+            if (r.status === 'autorizado') autorizadas += 1;
+            else if (r.status === 'rechazado') rechazadas += 1;
+            else pendientes += 1;
+        }
+        return {
+            total: baseFilteredIndexed.length,
+            pendientes,
+            autorizadas,
+            rechazadas,
+        };
+    }, [activitiesLoaded, stats, baseFilteredIndexed]);
+
+    const filteredIndexed = useMemo(() => {
+        const statusFilter = filters.status || '0';
+        if (statusFilter === '0') return baseFilteredIndexed;
+        return baseFilteredIndexed.filter(({ req: r }) => {
+            if (exitingRows[r.id]) return true;
+            if (statusFilter === '4') return r.status === 'pendiente';
+            if (statusFilter === '2') return r.status === 'autorizado';
+            if (statusFilter === '3') return r.status === 'rechazado';
+            return true;
+        });
+    }, [baseFilteredIndexed, filters.status, exitingRows]);
+
+    const totalPages = Math.max(1, Math.ceil(filteredIndexed.length / PAGE_SIZE));
+    const safePage = Math.min(page, totalPages);
+    const pagedIndexed = useMemo(() => {
+        const start = (safePage - 1) * PAGE_SIZE;
+        return filteredIndexed.slice(start, start + PAGE_SIZE);
+    }, [filteredIndexed, safePage]);
+
+    // Un cambio real de buscador o filtros vuelve a la página 1. Mientras se restaura el estado
+    // guardado (el buscador diferido llega un render después) no se reinicia la página.
+    const pageFilterKey = listFilterKey(deferredSearchQuery, { ...filters, id: deferredFilterId });
+    const pageFilterKeyRef = useRef(pageFilterKey);
+    const restoreTargetKeyRef = useRef<string | null>(null);
+    useEffect(() => {
+        if (restoreTargetKeyRef.current !== null) {
+            if (pageFilterKey === restoreTargetKeyRef.current) restoreTargetKeyRef.current = null;
+            pageFilterKeyRef.current = pageFilterKey;
+            return;
+        }
+        if (pageFilterKeyRef.current !== pageFilterKey) setPage(1);
+        pageFilterKeyRef.current = pageFilterKey;
+    }, [pageFilterKey]);
+
+    // Al volver de una solicitud: restaura el estado guardado (en efecto, no al iniciar el estado,
+    // para no romper la hidratación). Un enlace de notificación (?highlight=) entra limpio.
+    const [listStateRestored, setListStateRestored] = useState(false);
+    const savedScrollRef = useRef<number | null>(null);
+    useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        const saved =
+            params.has('highlight') || params.has('orionReviewFileId') ? null : loadAuthorizationListState();
+        if (saved) {
+            const targetKey = listFilterKey(saved.search, saved.filters);
+            if (targetKey !== pageFilterKeyRef.current) restoreTargetKeyRef.current = targetKey;
+            setFilters(saved.filters);
+            setSearchQuery(saved.search);
+            setPage(saved.page);
+            if (saved.filters.id || saved.filters.company || saved.filters.type || saved.filters.date_from || saved.filters.date_to) {
+                setFiltersExpanded(true);
+            }
+            savedScrollRef.current = saved.scrollY ?? null;
+        }
+        setListStateRestored(true);
+    }, []);
+    const listStateRef = useRef({ filters, search: searchQuery, page });
+    listStateRef.current = { filters, search: searchQuery, page };
+    useEffect(() => {
+        if (!listStateRestored) return;
+        saveAuthorizationListState({ filters, search: searchQuery, page, scrollY: window.scrollY });
+    }, [listStateRestored, filters, searchQuery, page]);
+    useEffect(() => {
+        if (!listStateRestored) return;
+        let frame = 0;
+        const persistScroll = () => {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(() =>
+                saveAuthorizationListState({ ...listStateRef.current, scrollY: window.scrollY })
+            );
+        };
+        window.addEventListener('scroll', persistScroll, { passive: true });
+        return () => {
+            cancelAnimationFrame(frame);
+            window.removeEventListener('scroll', persistScroll);
+        };
+    }, [listStateRestored]);
+    useEffect(() => {
+        const y = savedScrollRef.current;
+        if (!listStateRestored || !activitiesLoaded || requests.length === 0 || y === null) return;
+        savedScrollRef.current = null;
+        window.setTimeout(() => window.scrollTo({ top: y, behavior: 'auto' }), 60);
+    }, [listStateRestored, activitiesLoaded, requests.length]);
+
+    // «Seleccionar todo» marca solo lo que se ve (la página actual), no las demás páginas.
     const selectableRequests = useMemo(
-        () => filteredRequests.filter((r) => r.status === 'pendiente'),
-        [filteredRequests]
+        () => pagedIndexed.filter(({ req: r }) => r.status === 'pendiente').map(({ req }) => req),
+        [pagedIndexed]
     );
 
     const allSelectableSelected =
@@ -379,14 +787,11 @@ function AuthorizationBoard() {
         }
     };
 
-    const fetchStats = async (id: string, f = filters) => {
+    const fetchStats = async (id: string) => {
         void id;
         try {
-          const params = new URLSearchParams({ counts: '1' });
-          if (f.id) params.set('id', f.id);
-          if (f.company) params.set('company', f.company);
           const response = await fetch(
-            `/api/authorization/authorization-activities?${params.toString()}`,
+            '/api/authorization/authorization-activities?counts=1',
             { cache: 'no-store' }
           );
           if (!response.ok) return;
@@ -399,20 +804,19 @@ function AuthorizationBoard() {
         }
     };
 
-    const fetchActivities = async (id: string, f = filters) => {
-        setLoading(true);
+    const fetchActivities = async (
+        id: string,
+        options?: { silent?: boolean }
+    ) => {
+        void id;
+        const silent = Boolean(options?.silent);
+        if (!silent) setLoading(true);
         setError(null);
         try {
-            // El servidor toma el usuario de la sesión; `id` solo indica que ya se resolvió.
-            const params = new URLSearchParams();
-            params.set('status', f.status || '0');
-            if (f.id) params.set('id', f.id);
-            if (f.company) params.set('company', f.company);
-            if (f.date_from) params.set('date_from', f.date_from);
-            if (f.date_to) params.set('date_to', f.date_to);
-
+            // Trae todas las autorizaciones del usuario (`status=0`) y los filtros + buscador
+            // se aplican en vivo al escribir, igual que en Solicitudes.
             const response = await fetch(
-                `/api/authorization/authorization-activities?${params.toString()}`,
+                '/api/authorization/authorization-activities?status=0',
                 { cache: 'no-store' }
             );
 
@@ -439,57 +843,54 @@ function AuthorizationBoard() {
             }));
 
             setRequests(mapped);
+            setActivitiesLoaded(true);
 
-            if (!f.company) {
-                const seen = new Map<number, string>();
-                mapped.forEach((m) => {
-                    if (m.id_company != null && !seen.has(m.id_company)) {
-                        seen.set(m.id_company, m.company);
-                    }
-                });
-                setCompanyOptions(
-                    Array.from(seen, ([value, label]) => ({ value: value.toString(), label }))
-                );
-            }
+            const seenCompanies = new Map<number, string>();
+            const seenTypes = new Set<string>();
+            mapped.forEach((m) => {
+                if (m.id_company != null && !seenCompanies.has(m.id_company)) {
+                    seenCompanies.set(m.id_company, m.company);
+                }
+                if (m.type_authorization) {
+                    seenTypes.add(m.type_authorization);
+                }
+            });
+            setCompanyOptions(
+                Array.from(seenCompanies, ([value, label]) => ({ value: value.toString(), label }))
+            );
+            setTypeOptions(
+                Array.from(seenTypes)
+                    .sort((a, b) => a.localeCompare(b, 'es'))
+                    .map((t) => ({ value: t, label: t }))
+            );
         } catch (e) {
             console.error('Error fetching authorization activities:', e);
-            setError(e instanceof Error ? e.message : 'Error al cargar solicitudes');
-            setRequests([]);
+            if (!silent) {
+                setError(e instanceof Error ? e.message : 'Error al cargar solicitudes');
+                setRequests([]);
+            }
         } finally {
-            setLoading(false);
+            if (!silent) setLoading(false);
         }
     };
 
     const applyStatusFilter = (statusValue: string) => {
-        const next = { ...filters, status: statusValue };
-        setFilters(next);
+        // Al tocar la tarjeta ya marcada (si no es «Todos») se vuelve a «Todos», igual que en Solicitudes.
+        const nextStatus =
+            filters.status === statusValue && statusValue !== '0' ? '0' : statusValue;
+        setFilters((prev) => ({ ...prev, status: nextStatus }));
         setSelectedIds(new Set());
-        if (userId) {
-          fetchActivities(userId, next);
-          void fetchStats(userId, next);
-        }
     };
 
     const handleFilterChange = (field: string, value: string) => {
         setFilters((prev) => ({ ...prev, [field]: value }));
-    };
-
-    const applyFilters = () => {
-        setSelectedIds(new Set());
-        if (userId) {
-          fetchActivities(userId, filters);
-          void fetchStats(userId, filters);
-        }
+        setSelectedIds((prev) => (prev.size > 0 ? new Set() : prev));
     };
 
     const clearFilters = () => {
-        const empty = { id: '', status: '0', company: '', date_from: '', date_to: '' };
-        setFilters(empty);
+        setFilters({ ...EMPTY_LIST_FILTERS });
+        setSearchQuery('');
         setSelectedIds(new Set());
-        if (userId) {
-          fetchActivities(userId, empty);
-          void fetchStats(userId, empty);
-        }
     };
 
     const toggleSelect = (id: number) => {
@@ -581,6 +982,12 @@ function AuthorizationBoard() {
             return;
         }
         setOpeningSignDocument('review');
+        setActionHud({
+            phase: 'loading',
+            tone: 'info',
+            title: 'Abriendo documento para validar…',
+            subtitle: 'Podrá revisar el documento, comentar y aprobarlo en el tablero.',
+        });
         const qs = new URLSearchParams({ requestId: String(row.id_request_general), fileId });
         router.push(`/process/request-general/draft-board?${qs.toString()}`);
     };
@@ -719,6 +1126,18 @@ function AuthorizationBoard() {
     }) => {
         const action = params.action ?? 'sign';
         setOpeningSignDocument(action);
+        setActionHud({
+            phase: 'loading',
+            tone: 'info',
+            title:
+                action === 'review'
+                    ? 'Abriendo documento para validar…'
+                    : 'Abriendo documento para firmar…',
+            subtitle:
+                action === 'review'
+                    ? 'Podrá revisar el PDF y validarlo o devolverlo.'
+                    : 'Se firmará el documento; si faltan datos del sello, se le pedirán.',
+        });
         const qs = new URLSearchParams({
             id: String(params.requestId),
             from: 'authorization',
@@ -765,8 +1184,17 @@ function AuthorizationBoard() {
             return;
         }
 
-        setLoading(true);
+        setActionSubmitting(true);
         setAuthorizeModalOpened(false);
+        setActionHud({
+            phase: 'loading',
+            tone: 'ok',
+            title:
+                authorizedRows.length > 1
+                    ? `Autorizando ${authorizedRows.length} solicitudes…`
+                    : 'Autorizando solicitud…',
+            subtitle: 'Confirmando la autorización en SynerLink.',
+        });
         try {
             const results = await Promise.all(
                 authorizedRows.map(async (row) => {
@@ -828,52 +1256,66 @@ function AuthorizationBoard() {
                 Boolean(singleOk?.row.id_request_general) &&
                 isFirmaAuthorizationRow(singleOk!.row);
 
-            const okIds = new Set(okResults.map((r) => r.row.id));
-            if (okIds.size > 0) {
-              // Actualización inmediata: no esperar el listado completo (~20s).
-              setRequests((prev) =>
-                filters.status === '4'
-                  ? prev.filter((r) => !okIds.has(r.id))
-                  : prev.map((r) =>
-                      okIds.has(r.id)
-                        ? { ...r, status: 'autorizado' as const, resolved_at: new Date().toISOString() }
-                        : r
-                    )
-              );
-              setStats((prev) => ({
-                ...prev,
-                pendientes: Math.max(0, prev.pendientes - okIds.size),
-                autorizadas: prev.autorizadas + okIds.size,
-              }));
+            const okIdsArr = okResults.map((r) => r.row.id);
+            if (okIdsArr.length > 0) {
+                triggerRowOutcome(okIdsArr, 'autorizado');
+                setStats((prev) => ({
+                    ...prev,
+                    pendientes: Math.max(0, prev.pendientes - okIdsArr.length),
+                    autorizadas: prev.autorizadas + okIdsArr.length,
+                }));
             }
 
             if (shouldOpenSignFlow && singleOk) {
-                toast.success('Autorizado. Firmando el documento…');
-                setLoading(false);
-                void fetchActivities(userId, filters);
-                void fetchStats(userId, filters);
-                redirectToSignDocument({
-                    requestId: singleOk.row.id_request_general!,
-                    fileId: singleOk.fileId,
+                setActionSubmitting(false);
+                setActionHud({
+                    phase: 'done',
+                    tone: 'ok',
+                    title: 'Autorización confirmada',
+                    subtitle: 'Abriendo el documento para firmar…',
+                    meta: `Solicitud #${singleOk.row.id_request_general}`,
                 });
+                void fetchActivities(userId, { silent: true });
+                void fetchStats(userId);
+                const navTimer = setTimeout(() => {
+                    redirectToSignDocument({
+                        requestId: singleOk.row.id_request_general!,
+                        fileId: singleOk.fileId,
+                    });
+                }, 480);
+                animTimersRef.current.push(navTimer);
                 return;
             }
 
             // TESORERIA / normal (1 o N): autorizar y permanecer en /process/authorization.
             if (okResults.length > 0) {
-                toast.success(
-                    okResults.length > 1
-                        ? `${okResults.length} solicitudes autorizadas`
-                        : 'Solicitud autorizada'
+                const meta =
+                    okResults.length === 1
+                        ? `Solicitud #${okResults[0].row.id_request_general}`
+                        : `${okResults.length} solicitudes actualizadas`;
+                showDoneHud(
+                    'ok',
+                    okResults.length > 1 ? 'Solicitudes autorizadas' : 'Solicitud autorizada',
+                    fail > 0
+                        ? `Se autorizaron ${okResults.length} y ${fail} no pudieron procesarse.`
+                        : 'La autorización quedó registrada correctamente.',
+                    meta
                 );
+            } else {
+                setActionHud(null);
             }
-            setLoading(false);
+            setActionSubmitting(false);
             setOpeningSignDocument(false);
-            void fetchActivities(userId, filters);
-            void fetchStats(userId, filters);
+            cancelScheduledSync();
+            syncTimerRef.current = setTimeout(() => {
+                syncTimerRef.current = null;
+                void fetchActivities(userId, { silent: true });
+                void fetchStats(userId);
+            }, 680);
         } catch {
-            setLoading(false);
+            setActionSubmitting(false);
             setOpeningSignDocument(false);
+            setActionHud(null);
         }
     };
 
@@ -886,106 +1328,139 @@ function AuthorizationBoard() {
         const ids = targetIds();
         if (ids.length === 0) return;
 
-        setLoading(true);
-        const reason = rejectReason.trim();
-        const results = await Promise.all(
-            ids.map((id) => {
-                const row = requests.find((r) => r.id === id);
-                return row && isDraftReviewRow(row)
-                    ? returnDraftReview(row, reason)
-                    : row && isReviewRow(row)
-                      ? decideReview(row, 'return', reason)
-                      : updateActivityStatus(id, 3, reason);
-            })
-        );
-        const ok = results.filter((r) => r.ok).length;
-        const fail = results.length - ok;
-
+        const targetRows = requests.filter((r) => ids.includes(r.id));
         setRejectModalOpened(false);
-        setSelectedIds(new Set());
-        if (ok > 0) {
-            toast.success(ok > 1 ? `${ok} solicitudes rechazadas` : 'Solicitud rechazada');
+        setActionSubmitting(true);
+        setActionHud({
+            phase: 'loading',
+            tone: 'reject',
+            title:
+                ids.length > 1 ? `Rechazando ${ids.length} solicitudes…` : 'Rechazando solicitud…',
+            subtitle: 'Registrando el motivo y notificando al solicitante.',
+        });
+
+        try {
+            const reason = rejectReason.trim();
+            const results = await Promise.all(
+                ids.map((id) => {
+                    const row = requests.find((r) => r.id === id);
+                    return row && isDraftReviewRow(row)
+                        ? returnDraftReview(row, reason)
+                        : row && isReviewRow(row)
+                          ? decideReview(row, 'return', reason)
+                          : updateActivityStatus(id, 3, reason);
+                })
+            );
+            const ok = results.filter((r) => r.ok).length;
+            const fail = results.length - ok;
+
+            setSelectedIds(new Set());
+            if (fail > 0) {
+                toast.error(`${fail} solicitud(es) no se pudieron rechazar`);
+            }
+            const rejectedIdsArr = ids.filter((_, i) => results[i]?.ok);
+            if (rejectedIdsArr.length > 0) {
+                triggerRowOutcome(rejectedIdsArr, 'rechazado');
+                setStats((prev) => ({
+                    ...prev,
+                    pendientes: Math.max(0, prev.pendientes - rejectedIdsArr.length),
+                    rechazadas: prev.rechazadas + rejectedIdsArr.length,
+                }));
+                const firstRow = targetRows.find((r) => rejectedIdsArr.includes(r.id));
+                const meta =
+                    rejectedIdsArr.length === 1 && firstRow
+                        ? `Solicitud #${firstRow.id_request_general}`
+                        : `${rejectedIdsArr.length} solicitudes rechazadas`;
+                showDoneHud(
+                    'reject',
+                    ok > 1 ? 'Solicitudes rechazadas' : 'Solicitud rechazada',
+                    'El motivo fue enviado al solicitante.',
+                    meta
+                );
+            } else {
+                setActionHud(null);
+            }
+            setActionSubmitting(false);
+            cancelScheduledSync();
+            syncTimerRef.current = setTimeout(() => {
+                syncTimerRef.current = null;
+                void fetchActivities(userId, { silent: true });
+                void fetchStats(userId);
+            }, 680);
+        } catch {
+            setActionSubmitting(false);
+            setActionHud(null);
         }
-        if (fail > 0) {
-            toast.error(`${fail} solicitud(es) no se pudieron rechazar`);
-        }
-        const rejectedIds = new Set(
-          ids.filter((_, i) => results[i]?.ok)
-        );
-        if (rejectedIds.size > 0) {
-          setRequests((prev) =>
-            filters.status === '4'
-              ? prev.filter((r) => !rejectedIds.has(r.id))
-              : prev.map((r) =>
-                  rejectedIds.has(r.id)
-                    ? { ...r, status: 'rechazado' as const, resolved_at: new Date().toISOString() }
-                    : r
-                )
-          );
-          setStats((prev) => ({
-            ...prev,
-            pendientes: Math.max(0, prev.pendientes - rejectedIds.size),
-            rechazadas: prev.rechazadas + rejectedIds.size,
-          }));
-        }
-        setLoading(false);
-        void fetchActivities(userId, filters);
-        void fetchStats(userId, filters);
     };
 
+    const actionTargetIds = targetIds();
+    const actionTargetRows = useMemo(
+        () => requests.filter((r) => actionTargetIds.includes(r.id)),
+        [requests, actionTarget, selectedIds]
+    );
     const actionCount = actionTarget !== null ? 1 : selectedIds.size;
     // Una sola autorización de firma: al autorizar se firma el documento (2026-11-19).
     const authorizeSignsDocument =
         actionCount === 1 &&
-        requests.some((r) => targetIds().includes(r.id) && isFirmaAuthorizationRow(r));
+        actionTargetRows.some((r) => isFirmaAuthorizationRow(r));
 
-    const breadcrumbItems = [
-        { title: 'Procesos', href: '/process' },
-        { title: 'Autorización', href: '#' },
-    ].map((item, index) =>
-        item.href !== '#' ? (
-        <Link key={`auth-bc-${item.title}-${index}`} href={item.href} passHref>
-            <Anchor component='span'>{item.title}</Anchor>
-        </Link>
-        ) : (
-        <span key={`auth-bc-${item.title}-${index}`} className='text-gray-500'>
-            {item.title}
-        </span>
-        )
-    );
+    const activeFiltersCount = useMemo(() => {
+        let n = 0;
+        if (filters.id.trim()) n += 1;
+        if (filters.status && filters.status !== '0') n += 1;
+        if (filters.company) n += 1;
+        if (filters.type) n += 1;
+        if (filters.date_from) n += 1;
+        if (filters.date_to) n += 1;
+        if (searchQuery.trim()) n += 1;
+        return n;
+    }, [filters, searchQuery]);
 
     if (status === 'loading') {
         return (
-        <div
-            style={{ minHeight: '100vh', backgroundColor: 'var(--mantine-color-body)' }}
-            className='flex items-center justify-center'
-        >
-            <Group gap='sm'>
-            <Loader size='sm' />
-            <Text c='dimmed'>Cargando...</Text>
-            </Group>
-        </div>
+        <RequestsPage>
+            <div className='flex items-center justify-center' style={{ minHeight: '60vh' }}>
+                <Group gap='sm'>
+                    <Loader size='sm' />
+                    <Text c='dimmed'>Cargando...</Text>
+                </Group>
+            </div>
+        </RequestsPage>
         );
     }
 
-    const renderRow = (req: AuthorizationRequest, index: number) => {
+    const renderRow = (item: (typeof indexedRequests)[number], index: number) => {
+        const {
+            req,
+            isFirma,
+            isReview,
+            isDraftReview,
+            docName,
+            arrivedFormatted,
+            resolvedFormatted,
+        } = item;
         const isPending = req.status === 'pendiente';
-        const isFirma = isFirmaAuthorizationRow(req);
-        const isReview = isReviewRow(req);
         const isLinked = isFirma || isReview;
-        const docName = isReview
-            ? parseOrionReviewFileName(req.resolution)
-            : isFirma
-              ? parseOrionFileNameFromResolution(req.resolution)
-              : null;
+        const isSelected = selectedIds.has(req.id);
+        const recent = recentOutcomes[req.id];
+        const exiting = exitingRows[req.id];
+        const rowAnimClass = exiting
+            ? exiting === 'autorizado'
+                ? styles.rowExitingOk
+                : styles.rowExitingReject
+            : recent
+              ? recent === 'autorizado'
+                  ? styles.rowFlashOk
+                  : styles.rowFlashReject
+              : '';
         return (
         <Table.Tr
             key={`auth-row-${req.id}-${req.id_request_general}-${index}`}
-            bg={selectedIds.has(req.id) ? 'var(--mantine-color-blue-light)' : undefined}
+            className={`${styles.tableRow} ${isSelected ? styles.tableRowSelected : ''} ${rowAnimClass}`}
         >
             <Table.Td>
             <Checkbox
-                checked={selectedIds.has(req.id)}
+                checked={isSelected}
                 onChange={() => toggleSelect(req.id)}
                 disabled={!isPending}
                 aria-label={`Seleccionar solicitud ${req.id_request_general}`}
@@ -999,7 +1474,7 @@ function AuthorizationBoard() {
                     aria-label={`Abrir solicitud ${req.id_request_general}`}
                 >
                     <Group gap={6} wrap='nowrap'>
-                        {isPending && isDraftReviewRow(req) ? <DraftTurnDot /> : null}
+                        {isPending && isDraftReview ? <DraftTurnDot /> : null}
                         <Text size='sm' fw={700} c='var(--mantine-color-blue-light-color)'>
                             #{req.id_request_general}
                         </Text>
@@ -1040,16 +1515,16 @@ function AuthorizationBoard() {
             </Table.Td>
             <Table.Td>
             <Group gap={6} wrap='wrap'>
-                <Badge variant='light' color={isFirma ? 'violet' : 'indigo'} size='sm'>
+                <Badge variant='light' color={isFirma ? 'violet' : 'indigo'} size='sm' radius='xl'>
                     {req.type_authorization}
                 </Badge>
                 {isFirma ? (
-                    <Badge variant='outline' color='violet' size='xs'>
+                    <Badge variant='outline' color='violet' size='xs' radius='xl'>
                         Firma
                     </Badge>
                 ) : isReview ? (
-                    <Badge variant='outline' color='grape' size='xs'>
-                        {isDraftReviewRow(req) ? 'Validación · Word' : 'Validación'}
+                    <Badge variant='outline' color='grape' size='xs' radius='xl'>
+                        {isDraftReview ? 'Validación · Word' : 'Validación'}
                     </Badge>
                 ) : null}
             </Group>
@@ -1059,70 +1534,68 @@ function AuthorizationBoard() {
                 <IconCalendarEvent size={14} className='text-gray-400' style={{ marginTop: 3 }} />
                 <div>
                   <Text size='xs' c='dimmed' style={{ whiteSpace: 'nowrap' }}>
-                    {formatDbDateTime(req.arrived_at, DATE_CELL_FORMAT)}
+                    {arrivedFormatted}
                   </Text>
-                  {resolvedDateLabel(req.status) && req.resolved_at ? (
+                  {resolvedDateLabel(req.status) && resolvedFormatted ? (
                     <Text size='10px' c='dimmed' style={{ whiteSpace: 'nowrap' }}>
-                      {resolvedDateLabel(req.status)}: {formatDbDateTime(req.resolved_at, DATE_CELL_FORMAT)}
+                      {resolvedDateLabel(req.status)}: {resolvedFormatted}
                     </Text>
                   ) : null}
                 </div>
             </Group>
             </Table.Td>
             <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                <Badge variant='light' color={getStatusColor(req.status)} size='sm'>
-                    {getStatusLabel(req.status)}
-                </Badge>
+                <StatusPill status={req.status} pop={Boolean(recent || exiting)} />
             </Table.Td>
             <Table.Td
-              style={STICKY_ACTIONS_STYLE}
+              className={styles.stickyActions}
               onMouseEnter={() => prefetchAcciones(req)}
               onFocusCapture={() => prefetchAcciones(req)}
             >
-            <Group gap='xs' wrap='nowrap'>
+            <Group gap={6} wrap='nowrap'>
                 {isLinked ? (
-                <Tooltip label={relatedLinkLabel(req)}>
-                <ActionIcon
-                    variant='light'
-                    color='blue'
+                <Tooltip label={relatedLinkLabel(req)} withArrow>
+                <button
+                    type='button'
+                    className={`${styles.actionBtn} ${styles.actionBtnView}`}
                     onClick={() => goToRelatedRequest(req)}
                     aria-label={relatedLinkLabel(req)}
                 >
                     <IconEye size={16} />
-                </ActionIcon>
+                </button>
                 </Tooltip>
                 ) : null}
-                <Tooltip label='Ver detalle'>
-                <ActionIcon
-                    variant='subtle'
-                    color='gray'
+                <Tooltip label='Ver detalle' withArrow>
+                <button
+                    type='button'
+                    className={`${styles.actionBtn} ${styles.actionBtnDetail}`}
                     onClick={() => openDetailModal(req)}
                     aria-label='Ver detalle'
                 >
                     <IconNotes size={16} />
-                </ActionIcon>
+                </button>
                 </Tooltip>
                 {isPending && (
                 <>
-                    <Tooltip label='Autorizar'>
-                    <ActionIcon
-                        variant='light'
-                        color='green'
+                    <Tooltip label='Autorizar' withArrow>
+                    <button
+                        type='button'
+                        className={`${styles.actionBtn} ${styles.actionBtnApprove}`}
                         onClick={() => openAuthorizeModal(req.id)}
                         aria-label='Autorizar'
                     >
                         <IconThumbUp size={16} />
-                    </ActionIcon>
+                    </button>
                     </Tooltip>
-                    <Tooltip label='Rechazar'>
-                    <ActionIcon
-                        variant='light'
-                        color='red'
+                    <Tooltip label='Rechazar' withArrow>
+                    <button
+                        type='button'
+                        className={`${styles.actionBtn} ${styles.actionBtnReject}`}
                         onClick={() => openRejectModal(req.id)}
                         aria-label='Rechazar'
                     >
                         <IconThumbDown size={16} />
-                    </ActionIcon>
+                    </button>
                     </Tooltip>
                 </>
                 )}
@@ -1132,31 +1605,40 @@ function AuthorizationBoard() {
         );
     };
 
-    const renderCard = (req: AuthorizationRequest, index: number) => {
+    const renderCard = (item: (typeof indexedRequests)[number], index: number) => {
+        const {
+            req,
+            isFirma,
+            isReview,
+            isDraftReview,
+            docName,
+            arrivedFormatted,
+            resolvedFormatted,
+        } = item;
         const isPending = req.status === 'pendiente';
-        const isFirma = isFirmaAuthorizationRow(req);
-        const isReview = isReviewRow(req);
         const isLinked = isFirma || isReview;
-        const docName = isReview
-            ? parseOrionReviewFileName(req.resolution)
-            : isFirma
-              ? parseOrionFileNameFromResolution(req.resolution)
-              : null;
+        const isSelected = selectedIds.has(req.id);
+        const recent = recentOutcomes[req.id];
+        const exiting = exitingRows[req.id];
+        const cardAnimClass = exiting
+            ? exiting === 'autorizado'
+                ? styles.rowExitingOk
+                : styles.rowExitingReject
+            : recent
+              ? recent === 'autorizado'
+                  ? styles.rowFlashOk
+                  : styles.rowFlashReject
+              : '';
         return (
-        <Card
+        <div
             key={`auth-card-${req.id}-${req.id_request_general}-${index}`}
-            withBorder
-            radius='md'
-            p='md'
-            style={{
-            backgroundColor: selectedIds.has(req.id) ? 'var(--mantine-color-blue-light)' : undefined,
-            }}
+            className={`${styles.mobileCard} ${isSelected ? styles.mobileCardSelected : ''} ${cardAnimClass}`}
         >
             <Stack gap='xs'>
             <Group justify='space-between' wrap='nowrap'>
                 <Group gap='xs' wrap='nowrap'>
                 <Checkbox
-                    checked={selectedIds.has(req.id)}
+                    checked={isSelected}
                     onChange={() => toggleSelect(req.id)}
                     disabled={!isPending}
                     aria-label={`Seleccionar solicitud ${req.id_request_general}`}
@@ -1164,7 +1646,7 @@ function AuthorizationBoard() {
                 {isLinked ? (
                 <UnstyledButton onClick={() => goToRelatedRequest(req)}>
                 <Group gap={6} wrap='nowrap'>
-                    {isPending && isDraftReviewRow(req) ? <DraftTurnDot /> : null}
+                    {isPending && isDraftReview ? <DraftTurnDot /> : null}
                     <Text size='sm' fw={700} c='var(--mantine-color-blue-light-color)'>
                         #{req.id_request_general}
                     </Text>
@@ -1176,12 +1658,10 @@ function AuthorizationBoard() {
                 </Text>
                 )}
                 </Group>
-                <Badge variant='light' color={getStatusColor(req.status)} size='sm'>
-                {getStatusLabel(req.status)}
-                </Badge>
+                <StatusPill status={req.status} pop={Boolean(recent || exiting)} />
             </Group>
 
-            <Text size='sm' fw={500} lineClamp={2}>
+            <Text size='sm' fw={600} lineClamp={2}>
                 {req.subject}
             </Text>
 
@@ -1201,6 +1681,7 @@ function AuthorizationBoard() {
                     variant='light'
                     color={isFirma ? 'violet' : 'indigo'}
                     size='xs'
+                    radius='xl'
                     ml='auto'
                 >
                 {req.type_authorization}
@@ -1209,15 +1690,15 @@ function AuthorizationBoard() {
 
             <Group gap={6} wrap='nowrap'>
                 <IconUser size={14} className='text-gray-400' />
-                <Text size='sm'>{req.requester}</Text>
+                <Text size='sm' c='dimmed'>{req.requester}</Text>
             </Group>
 
             <Group gap={6} wrap='nowrap'>
                 <IconCalendarEvent size={14} className='text-gray-400' />
                 <Text size='xs' c='dimmed'>
-                {formatDbDateTime(req.arrived_at, DATE_CELL_FORMAT)}
-                {resolvedDateLabel(req.status) && req.resolved_at
-                  ? ` · ${resolvedDateLabel(req.status)}: ${formatDbDateTime(req.resolved_at, DATE_CELL_FORMAT)}`
+                {arrivedFormatted}
+                {resolvedDateLabel(req.status) && resolvedFormatted
+                  ? ` · ${resolvedDateLabel(req.status)}: ${resolvedFormatted}`
                   : ''}
                 </Text>
             </Group>
@@ -1227,6 +1708,7 @@ function AuthorizationBoard() {
                 size='xs'
                 variant='light'
                 color='blue'
+                radius='xl'
                 mt='xs'
                 fullWidth
                 leftSection={<IconEye size={14} />}
@@ -1240,6 +1722,7 @@ function AuthorizationBoard() {
                 size='xs'
                 variant='subtle'
                 color='gray'
+                radius='xl'
                 fullWidth
                 leftSection={<IconNotes size={14} />}
                 onMouseEnter={() => prefetchAcciones(req)}
@@ -1254,6 +1737,7 @@ function AuthorizationBoard() {
                     size='xs'
                     color='green'
                     variant='light'
+                    radius='xl'
                     leftSection={<IconThumbUp size={14} />}
                     onClick={() => openAuthorizeModal(req.id)}
                 >
@@ -1263,6 +1747,7 @@ function AuthorizationBoard() {
                     size='xs'
                     color='red'
                     variant='light'
+                    radius='xl'
                     leftSection={<IconThumbDown size={14} />}
                     onClick={() => openRejectModal(req.id)}
                 >
@@ -1271,83 +1756,126 @@ function AuthorizationBoard() {
                 </Group>
             )}
             </Stack>
-        </Card>
+        </div>
         );
     };
 
     return (
-        <div style={{ minHeight: '100vh', backgroundColor: 'var(--mantine-color-body)' }}>
-        <div className='max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8'>
-            {/* Header */}
-            <Card shadow='sm' p='xl' radius='md' withBorder mb='6'>
-            <Breadcrumbs separator={<IconChevronRight size={16} />} className='mb-4'>
-                {breadcrumbItems}
-            </Breadcrumbs>
-
-            <Flex justify='space-between' align='center' mb='4'>
-                <div>
-                <Title order={1} className='text-3xl font-bold mb-2 flex items-center gap-3'>
-                    <IconShieldCheck size={32} className='text-blue-600' />
-                    Autorizaciones
-                </Title>
-                <Text size='lg' c='dimmed'>
-                    Autoriza o rechaza solicitudes de forma individual o masiva
-                </Text>
+        <RequestsPage>
+            {/* Encabezado estilo SynerLink (iOS / macOS) */}
+            <header className={ps.header}>
+                <div style={{ minWidth: 0 }}>
+                    <nav className={requestListStyles.crumbs} aria-label='Ruta'>
+                        <span className={requestListStyles.crumbs}>
+                            <Link href='/process'>Procesos</Link>
+                        </span>
+                        <span className={requestListStyles.crumbs}>
+                            <IconChevronRight size={14} aria-hidden />
+                            <span>Autorizaciones</span>
+                        </span>
+                    </nav>
+                    <div className={requestListStyles.titleRow} style={{ marginTop: 10 }}>
+                        <span className={styles.headerIcon} aria-hidden>
+                            <IconShieldCheck size={24} stroke={2} />
+                        </span>
+                        <h1 className={ps.largeTitle} style={{ margin: 0 }}>
+                            Autorizaciones
+                        </h1>
+                    </div>
+                    <p className={requestListStyles.subtitle}>
+                        Autoriza o rechaza solicitudes de forma individual o masiva
+                    </p>
                 </div>
-            </Flex>
 
-            {/* Mismo diseño de indicadores que Solicitudes Generales (filtran el listado). */}
-            <div className={ps.root} style={{ background: 'transparent', minHeight: 0 }}>
-              <div className={requestListStyles.statGrid}>
-                <StatFilterTile
-                  icon={<IconListDetails size={20} />}
-                  label='Total'
-                  value={stats.total}
-                  tone='info'
-                  active={filters.status === '0'}
-                  onClick={() => applyStatusFilter('0')}
-                  ariaLabel='Mostrar todas las autorizaciones'
-                />
-                <StatFilterTile
-                  icon={<IconProgress size={20} />}
-                  label='Pendientes'
-                  value={stats.pendientes}
-                  tone='warning'
-                  active={filters.status === '4'}
-                  onClick={() => applyStatusFilter('4')}
-                  ariaLabel='Mostrar pendientes'
-                />
-                <StatFilterTile
-                  icon={<IconCheck size={20} />}
-                  label='Autorizadas'
-                  value={stats.autorizadas}
-                  tone='ok'
-                  active={filters.status === '2'}
-                  onClick={() => applyStatusFilter('2')}
-                  ariaLabel='Mostrar autorizadas'
-                />
-                <StatFilterTile
-                  icon={<IconX size={20} />}
-                  label='Rechazadas'
-                  value={stats.rechazadas}
-                  tone='critical'
-                  active={filters.status === '3'}
-                  onClick={() => applyStatusFilter('3')}
-                  ariaLabel='Mostrar rechazadas'
-                />
-              </div>
+                <div className={ps.headerControls}>
+                    <button
+                        type='button'
+                        className={styles.refreshBtn}
+                        disabled={loading || !userId}
+                        onClick={() => {
+                            if (!userId) return;
+                            void fetchActivities(userId);
+                            void fetchStats(userId);
+                        }}
+                        aria-label='Actualizar listado de autorizaciones'
+                    >
+                        <IconRefresh size={15} className={loading ? styles.refreshSpin : undefined} />
+                        <span>Actualizar</span>
+                    </button>
+                </div>
+            </header>
+
+            {/* Indicadores interactivos que filtran el listado */}
+            <div className={requestListStyles.statGrid}>
+                <div className={styles.statWrap}>
+                    <StatFilterTile
+                        icon={<IconListDetails size={20} />}
+                        label='Total'
+                        value={displayStats.total}
+                        tone='info'
+                        active={filters.status === '0'}
+                        onClick={() => applyStatusFilter('0')}
+                        ariaLabel='Mostrar todas las autorizaciones'
+                    />
+                </div>
+                <div
+                    className={`${styles.statWrap} ${
+                        statPulse === 'ok'
+                            ? styles.statPulseOk
+                            : statPulse === 'reject'
+                              ? styles.statPulseCritical
+                              : ''
+                    }`}
+                >
+                    <StatFilterTile
+                        icon={<IconProgress size={20} />}
+                        label='Pendientes'
+                        value={displayStats.pendientes}
+                        tone='warning'
+                        active={filters.status === '4'}
+                        onClick={() => applyStatusFilter('4')}
+                        ariaLabel='Mostrar pendientes'
+                    />
+                </div>
+                <div
+                    className={`${styles.statWrap} ${statPulse === 'ok' ? styles.statPulseOk : ''}`}
+                >
+                    <StatFilterTile
+                        icon={<IconCheck size={20} />}
+                        label='Autorizadas'
+                        value={displayStats.autorizadas}
+                        tone='ok'
+                        active={filters.status === '2'}
+                        onClick={() => applyStatusFilter('2')}
+                        ariaLabel='Mostrar autorizadas'
+                    />
+                </div>
+                <div
+                    className={`${styles.statWrap} ${
+                        statPulse === 'reject' ? styles.statPulseCritical : ''
+                    }`}
+                >
+                    <StatFilterTile
+                        icon={<IconX size={20} />}
+                        label='Rechazadas'
+                        value={displayStats.rechazadas}
+                        tone='critical'
+                        active={filters.status === '3'}
+                        onClick={() => applyStatusFilter('3')}
+                        ariaLabel='Mostrar rechazadas'
+                    />
+                </div>
             </div>
-            </Card>
 
             {authorizeBlock && (
             <Alert
                 icon={<IconAlertCircle size={20} />}
                 title='No se pudo autorizar'
                 color='red'
-                mb='md'
+                radius='lg'
+                mt='lg'
                 withCloseButton
                 onClose={() => setAuthorizeBlock(null)}
-                className='border-red-200 bg-red-50'
             >
                 {authorizeBlock}
             </Alert>
@@ -1358,343 +1886,498 @@ function AuthorizationBoard() {
                 icon={<IconAlertCircle size={20} />}
                 title='Error'
                 color='red'
-                mb='md'
-                className='border-red-200 bg-red-50'
+                radius='lg'
+                mt='lg'
             >
                 {error}
             </Alert>
             )}
 
-            {/* Filtros */}
-            <Card shadow='sm' p='lg' radius='md' withBorder mb='6'>
-            <Group justify='space-between' mb='md'>
-                <Title order={3} className='flex items-center gap-2'>
-                <IconFilter size={20} />
-                Filtros de Búsqueda
-                </Title>
-                <ActionIcon
-                variant='subtle'
-                onClick={() => setFiltersExpanded(!filtersExpanded)}
-                aria-label={filtersExpanded ? 'Ocultar filtros' : 'Mostrar filtros'}
-                >
-                {filtersExpanded ? <IconX size={16} /> : <IconFilter size={16} />}
-                </ActionIcon>
-            </Group>
-
-            <Collapse in={filtersExpanded}>
-                <Box mt='md'>
-                <Grid>
-                    <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-                    <TextInput
-                        label='ID Solicitud'
-                        type='text'
-                        value={filters.id}
-                        onChange={(e) => handleFilterChange('id', e.target.value)}
-                        leftSection={<IconFilter size={16} />}
-                    />
-                    </Grid.Col>
-                    <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-                    <Select
-                        label='Estado'
-                        placeholder='Todos los estados'
-                        clearable
-                        data={STATUS_OPTIONS}
-                        value={filters.status || null}
-                        onChange={(value) => handleFilterChange('status', value || '')}
-                    />
-                    </Grid.Col>
-                    <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-                    <Select
-                        label='Empresa'
-                        placeholder='Todas las empresas'
-                        clearable
-                        searchable
-                        data={companyOptions}
-                        value={filters.company || null}
-                        onChange={(value) => handleFilterChange('company', value || '')}
-                        leftSection={<IconBuilding size={16} />}
-                    />
-                    </Grid.Col>
-                    <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-                    <TextInput
-                        label='Fecha Desde'
-                        type='date'
-                        value={filters.date_from}
-                        onChange={(e) => handleFilterChange('date_from', e.target.value)}
-                        leftSection={<IconCalendarEvent size={16} />}
-                    />
-                    </Grid.Col>
-                    <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-                    <TextInput
-                        label='Fecha Hasta'
-                        type='date'
-                        value={filters.date_to}
-                        onChange={(e) => handleFilterChange('date_to', e.target.value)}
-                        leftSection={<IconCalendarEvent size={16} />}
-                    />
-                    </Grid.Col>
-                </Grid>
-
-                <Group justify='flex-end' mt='md'>
-                    <Button variant='outline' leftSection={<IconX size={16} />} onClick={clearFilters}>
-                    Limpiar Filtros
-                    </Button>
-                    <Button leftSection={<IconRefresh size={16} />} onClick={applyFilters}>
-                    Aplicar Filtros
-                    </Button>
-                </Group>
-                </Box>
-            </Collapse>
-            </Card>
-
-            {/* Barra de acciones masivas */}
-            {selectedIds.size > 0 && (
-            <Card
-                shadow='sm'
-                p='md'
-                radius='md'
-                withBorder
-                mb='6'
-                style={{ backgroundColor: 'var(--mantine-color-blue-light)' }}
+            {/* Filtros plegables en vivo (mismo comportamiento que Solicitudes) */}
+            <FilterPanel
+                expanded={filtersExpanded}
+                onToggle={() => setFiltersExpanded((prev) => !prev)}
+                icon={
+                    <>
+                        <IconFilter size={18} />
+                        {activeFiltersCount > 0 ? (
+                            <span className={styles.filterBadge}>{activeFiltersCount}</span>
+                        ) : null}
+                    </>
+                }
             >
-                <Flex
-                justify='space-between'
-                align={{ base: 'stretch', sm: 'center' }}
-                direction={{ base: 'column', sm: 'row' }}
-                gap='sm'
-                >
-                <Group gap='xs'>
-                    <ThemeIcon variant='light' color='blue' radius='xl'>
-                    <IconShieldCheck size={16} />
-                    </ThemeIcon>
-                    <Text fw={600}>{selectedIds.size} seleccionada(s)</Text>
-                </Group>
-                <Group grow={isMobile}>
-                    <Button
-                    color='green'
-                    leftSection={<IconCheck size={16} />}
-                    onClick={() => openAuthorizeModal(null)}
-                    >
-                    Autorizar seleccionadas
-                    </Button>
-                    <Button
-                    color='red'
-                    leftSection={<IconX size={16} />}
-                    onClick={() => openRejectModal(null)}
-                    >
-                    Rechazar seleccionadas
-                    </Button>
-                </Group>
-                </Flex>
-            </Card>
-            )}
+                {activeFiltersCount > 0 && !filtersExpanded ? (
+                    <Text size='sm' c='dimmed' mt={6}>
+                        {activeFiltersCount} filtro{activeFiltersCount === 1 ? '' : 's'} activo
+                        {activeFiltersCount === 1 ? '' : 's'}
+                    </Text>
+                ) : null}
+                <Collapse in={filtersExpanded}>
+                    <Box mt='md'>
+                    <Grid>
+                        <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+                        <TextInput
+                            label='ID Solicitud'
+                            placeholder='Ej: 10089'
+                            type='text'
+                            radius='md'
+                            value={filters.id}
+                            onChange={(e) => handleFilterChange('id', e.target.value)}
+                            leftSection={<IconFilter size={16} />}
+                        />
+                        </Grid.Col>
+                        <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+                        <Select
+                            label='Estado'
+                            placeholder='Todos los estados'
+                            radius='md'
+                            clearable
+                            data={STATUS_OPTIONS}
+                            value={filters.status || '0'}
+                            onChange={(value) => handleFilterChange('status', value || '0')}
+                        />
+                        </Grid.Col>
+                        <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+                        <Select
+                            label='Empresa'
+                            placeholder='Todas las empresas'
+                            radius='md'
+                            clearable
+                            searchable
+                            data={companyOptions}
+                            value={filters.company || null}
+                            onChange={(value) => handleFilterChange('company', value || '')}
+                            leftSection={<IconBuilding size={16} />}
+                        />
+                        </Grid.Col>
+                        <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+                        <Select
+                            label='Tipo de autorización'
+                            placeholder='Todos los tipos'
+                            radius='md'
+                            clearable
+                            searchable
+                            data={typeOptions}
+                            value={filters.type || null}
+                            onChange={(value) => handleFilterChange('type', value || '')}
+                            leftSection={<IconShieldCheck size={16} />}
+                        />
+                        </Grid.Col>
+                        <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+                        <TextInput
+                            label='Fecha Desde'
+                            type='date'
+                            radius='md'
+                            value={filters.date_from}
+                            onChange={(e) => handleFilterChange('date_from', e.target.value)}
+                            leftSection={<IconCalendarEvent size={16} />}
+                        />
+                        </Grid.Col>
+                        <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+                        <TextInput
+                            label='Fecha Hasta'
+                            type='date'
+                            radius='md'
+                            value={filters.date_to}
+                            onChange={(e) => handleFilterChange('date_to', e.target.value)}
+                            leftSection={<IconCalendarEvent size={16} />}
+                        />
+                        </Grid.Col>
+                    </Grid>
 
-            {/* Contenido */}
-            <Card shadow='sm' radius='md' withBorder className='overflow-hidden' pos='relative'>
-            <LoadingOverlay
-                visible={loading && !openingSignDocument}
-                zIndex={20}
-                overlayProps={{ blur: 1 }}
-            />
+                    {activeFiltersCount > 0 && (
+                        <Group justify='flex-end' mt='md'>
+                            <Button
+                                variant='default'
+                                radius='xl'
+                                leftSection={<IconX size={15} />}
+                                onClick={clearFilters}
+                            >
+                            Limpiar filtros
+                            </Button>
+                        </Group>
+                    )}
+                    </Box>
+                </Collapse>
+            </FilterPanel>
 
-            {(loading || openingSignDocument) && (
-                <Box
-                    role='status'
-                    aria-live='polite'
-                    style={{
-                        position: 'fixed',
-                        inset: 0,
-                        zIndex: 400,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        background: 'color-mix(in srgb, var(--mantine-color-body) 72%, transparent)',
-                        backdropFilter: 'blur(3px)',
-                        padding: 24,
-                    }}
-                >
-                    <Card shadow='md' radius='md' withBorder p='xl' style={{ maxWidth: 420, width: '100%' }}>
-                        <Stack align='center' gap='md'>
-                            <Loader size='lg' />
-                            <Text fw={700} ta='center'>
-                                {openingSignDocument === 'review'
-                                    ? 'Abriendo el documento para validar…'
-                                    : openingSignDocument
-                                      ? 'Abriendo el documento para firmar…'
-                                      : 'Autorizando…'}
-                            </Text>
-                            <Text size='sm' c='dimmed' ta='center'>
-                                {openingSignDocument === 'review'
-                                    ? 'Espere un momento. Podrá revisar el PDF y validarlo o devolverlo.'
-                                    : openingSignDocument
-                                      ? 'Espere un momento. Se firmará el documento; si faltan datos del sello, se le pedirán.'
-                                      : 'Confirmando la autorización en SynerLink.'}
-                            </Text>
-                        </Stack>
-                    </Card>
-                </Box>
-            )}
-
-            <Group justify='space-between' mb='md'>
-                <Title order={3} className='flex items-center gap-2'>
-                <IconShieldCheck size={20} />
-                Solicitudes por autorizar
-                </Title>
-                {!useCardLayout && selectableRequests.length > 0 && (
-                <Checkbox
-                    label='Seleccionar todo'
-                    checked={allSelectableSelected}
-                    indeterminate={someSelectableSelected && !allSelectableSelected}
-                    onChange={toggleSelectAll}
+            {/* Tarjeta principal del listado */}
+            <section className={styles.tableCard} aria-label='Listado de solicitudes por autorizar'>
+                <LoadingOverlay
+                    visible={loading && requests.length > 0}
+                    zIndex={20}
+                    overlayProps={{ blur: 2, radius: 22 }}
                 />
-                )}
-            </Group>
 
-            {filteredRequests.length === 0 ? (
-                <Stack align='center' gap='xs' py='xl'>
-                <IconShieldCheck size={48} className='text-gray-300' />
-                <Text size='lg' fw={500}>
-                    No se encontraron solicitudes
-                </Text>
-                <Text size='sm' c='dimmed'>
-                    No hay solicitudes que coincidan con los filtros
-                </Text>
-                </Stack>
-            ) : useCardLayout ? (
-                <Stack gap='sm'>
-                {selectableRequests.length > 0 && (
+                <div className={styles.tableHeader}>
+                    <div className={styles.tableTitleGroup}>
+                        <IconShieldCheck size={20} style={{ color: 'var(--pn-info)' }} />
+                        <h2 className={ps.cardTitle} style={{ margin: 0 }}>
+                            Solicitudes por autorizar
+                        </h2>
+                        <span className={styles.countPill}>{filteredIndexed.length}</span>
+                    </div>
+                    {!useCardLayout && selectableRequests.length > 0 && (
                     <Checkbox
-                    label='Seleccionar todo'
-                    checked={allSelectableSelected}
-                    indeterminate={someSelectableSelected && !allSelectableSelected}
-                    onChange={toggleSelectAll}
+                        label='Seleccionar todo'
+                        checked={allSelectableSelected}
+                        indeterminate={someSelectableSelected && !allSelectableSelected}
+                        onChange={toggleSelectAll}
                     />
-                )}
-                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing='sm'>
-                    {filteredRequests.map((req, index) => renderCard(req, index))}
-                </SimpleGrid>
-                </Stack>
-            ) : (
-                <div className='overflow-x-auto'>
-                <Table striped highlightOnHover verticalSpacing='sm'>
-                    <Table.Thead>
-                    <Table.Tr>
-                        <Table.Th w={40}>
-                        <Checkbox
+                    )}
+                </div>
+
+                <Box px='lg' pt='md' pb='sm'>
+                    <IosSearchField
+                        value={searchQuery}
+                        onChange={(val) => {
+                            setSearchQuery(val);
+                            setSelectedIds((prev) => (prev.size > 0 ? new Set() : prev));
+                        }}
+                        placeholder='Buscar por ID, asunto, documento, empresa, tipo o solicitante'
+                        ariaLabel='Buscar autorizaciones'
+                        meta={
+                            searchQuery.trim()
+                                ? `${filteredIndexed.length} de ${requests.length} resultado${filteredIndexed.length === 1 ? '' : 's'}`
+                                : 'Filtra al instante mientras escribes; no importan tildes ni mayúsculas'
+                        }
+                    />
+                </Box>
+
+                {loading && filteredIndexed.length === 0 ? (
+                    <Box p='lg'>
+                        <Stack gap='sm'>
+                            <Skeleton height={44} radius='md' />
+                            <Skeleton height={44} radius='md' />
+                            <Skeleton height={44} radius='md' />
+                            <Skeleton height={44} radius='md' />
+                        </Stack>
+                    </Box>
+                ) : filteredIndexed.length === 0 ? (
+                    <div className={styles.emptyState}>
+                        <div className={styles.emptyIconWrap}>
+                            <IconShieldCheck size={30} />
+                        </div>
+                        <Text size='md' fw={600}>
+                            No se encontraron solicitudes
+                        </Text>
+                        <Text size='sm' c='dimmed'>
+                            No hay solicitudes que coincidan con los filtros seleccionados
+                        </Text>
+                        {activeFiltersCount > 0 ? (
+                            <Button
+                                size='xs'
+                                variant='light'
+                                radius='xl'
+                                mt='xs'
+                                onClick={clearFilters}
+                            >
+                                Limpiar filtros
+                            </Button>
+                        ) : null}
+                    </div>
+                ) : useCardLayout ? (
+                    <Box p='md'>
+                        <Stack gap='sm'>
+                        {selectableRequests.length > 0 && (
+                            <Checkbox
+                            label='Seleccionar todo'
                             checked={allSelectableSelected}
                             indeterminate={someSelectableSelected && !allSelectableSelected}
                             onChange={toggleSelectAll}
-                            disabled={selectableRequests.length === 0}
-                            aria-label='Seleccionar todo'
+                            />
+                        )}
+                        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing='sm'>
+                            {pagedIndexed.map((item, index) => renderCard(item, index))}
+                        </SimpleGrid>
+                        </Stack>
+                    </Box>
+                ) : (
+                    <div className='overflow-x-auto'>
+                    <Table verticalSpacing='sm' horizontalSpacing='md'>
+                        <Table.Thead>
+                        <Table.Tr>
+                            <Table.Th w={44}>
+                            <Checkbox
+                                checked={allSelectableSelected}
+                                indeterminate={someSelectableSelected && !allSelectableSelected}
+                                onChange={toggleSelectAll}
+                                disabled={selectableRequests.length === 0}
+                                aria-label='Seleccionar todo'
+                            />
+                            </Table.Th>
+                            <Table.Th>ID</Table.Th>
+                            <Table.Th>Asunto</Table.Th>
+                            <Table.Th>Empresa / Solicitante</Table.Th>
+                            <Table.Th>Tipo de autorización</Table.Th>
+                            <Table.Th>Fecha</Table.Th>
+                            <Table.Th>Estado</Table.Th>
+                            <Table.Th className={styles.stickyActions}>Acciones</Table.Th>
+                        </Table.Tr>
+                        </Table.Thead>
+                        <Table.Tbody>
+                          {pagedIndexed.map((item, index) => renderRow(item, index))}
+                        </Table.Tbody>
+                    </Table>
+                    </div>
+                )}
+
+                {totalPages > 1 && (
+                    <Group
+                        justify='space-between'
+                        align='center'
+                        px='lg'
+                        py='md'
+                        style={{ borderTop: '1px solid var(--pn-hairline)' }}
+                    >
+                        <Text size='xs' c='dimmed'>
+                            Mostrando {(safePage - 1) * PAGE_SIZE + 1}–
+                            {Math.min(safePage * PAGE_SIZE, filteredIndexed.length)} de{' '}
+                            {filteredIndexed.length}
+                        </Text>
+                        <Pagination
+                            total={totalPages}
+                            value={safePage}
+                            onChange={(next) => {
+                                setPage(next);
+                                // Lo marcado en otra página no queda escondido en la barra de acciones.
+                                setSelectedIds((prev) => (prev.size > 0 ? new Set() : prev));
+                            }}
+                            size='sm'
+                            radius='xl'
                         />
-                        </Table.Th>
-                        <Table.Th>ID</Table.Th>
-                        <Table.Th>Asunto</Table.Th>
-                        <Table.Th>Empresa / Solicitante</Table.Th>
-                        <Table.Th>Tipo de autorización</Table.Th>
-                        <Table.Th>Fecha</Table.Th>
-                        <Table.Th>Estado</Table.Th>
-                        <Table.Th style={STICKY_ACTIONS_STYLE}>Acciones</Table.Th>
-                    </Table.Tr>
-                    </Table.Thead>
-                    <Table.Tbody>
-                      {filteredRequests.map((req, index) => renderRow(req, index))}
-                    </Table.Tbody>
-                </Table>
+                    </Group>
+                )}
+            </section>
+
+            {/* Dock flotante estilo macOS / iOS para acciones masivas */}
+            {selectedIds.size > 0 && (
+                <div className={styles.bulkDockWrap} role='region' aria-label='Acciones masivas'>
+                    <div className={styles.bulkDock}>
+                        <Group gap='xs' wrap='nowrap'>
+                            <span className={styles.bulkCountBadge}>{selectedIds.size}</span>
+                            <Text size='sm' fw={600}>
+                                {selectedIds.size === 1 ? 'seleccionada' : 'seleccionadas'}
+                            </Text>
+                            <Button
+                                size='xs'
+                                variant='subtle'
+                                color='gray'
+                                radius='xl'
+                                onClick={() => setSelectedIds(new Set())}
+                            >
+                                Limpiar
+                            </Button>
+                        </Group>
+                        <Group gap='xs' grow={Boolean(isMobile)}>
+                            <Button
+                                size='sm'
+                                color='green'
+                                radius='xl'
+                                leftSection={<IconCheck size={16} />}
+                                onClick={() => openAuthorizeModal(null)}
+                            >
+                                Autorizar
+                            </Button>
+                            <Button
+                                size='sm'
+                                color='red'
+                                variant='light'
+                                radius='xl'
+                                leftSection={<IconX size={16} />}
+                                onClick={() => openRejectModal(null)}
+                            >
+                                Rechazar
+                            </Button>
+                        </Group>
+                    </div>
                 </div>
             )}
-            </Card>
-        </div>
 
-        {/* Modal de autorización (confirmación simple) */}
-        <Modal
-            opened={authorizeModalOpened}
-            onClose={() => setAuthorizeModalOpened(false)}
-            title='Confirmar autorización'
-            centered
-        >
-            <Stack>
-            <Group gap='sm'>
-                <ThemeIcon variant='light' color='green' size='lg' radius='xl'>
-                <IconThumbUp size={20} />
-                </ThemeIcon>
-                <Text>
-                ¿Deseas autorizar{' '}
-                <strong>
-                    {actionCount} solicitud{actionCount !== 1 ? 'es' : ''}
-                </strong>
-                ?
-                </Text>
-            </Group>
-            {authorizeSignsDocument && (
-                <Text size='sm' c='dimmed'>
-                    Al autorizar se firma el documento con su firma y sus datos del sello (Mi perfil →
-                    Mi firma). Si le falta alguno (cédula, cargo) o el documento exige huella, se le
-                    pedirá antes de firmar.
-                </Text>
-            )}
-            <Group justify='flex-end'>
-                <Button
-                    variant='default'
-                    onClick={() => setAuthorizeModalOpened(false)}
-                    disabled={loading || Boolean(openingSignDocument)}
-                >
-                Cancelar
-                </Button>
-                <Button
-                    color='green'
-                    leftSection={<IconCheck size={16} />}
-                    onClick={() => void confirmAuthorize()}
-                    loading={loading || Boolean(openingSignDocument)}
-                >
-                {authorizeSignsDocument ? 'Autorizar y firmar' : 'Autorizar'}
-                </Button>
-            </Group>
-            </Stack>
-        </Modal>
+            {/* Modal de autorización */}
+            <Modal
+                opened={authorizeModalOpened}
+                onClose={() => setAuthorizeModalOpened(false)}
+                title='Confirmar autorización'
+                radius='lg'
+                centered
+            >
+                <Stack gap='md'>
+                <Group gap='sm' wrap='nowrap'>
+                    <ThemeIcon variant='light' color='green' size={44} radius='xl'>
+                    <IconThumbUp size={22} />
+                    </ThemeIcon>
+                    <div>
+                        <Text fw={600} size='md'>
+                            ¿Deseas autorizar{' '}
+                            {actionCount === 1
+                                ? 'esta solicitud'
+                                : `${actionCount} solicitudes`}
+                            ?
+                        </Text>
+                        <Text size='xs' c='dimmed'>
+                            La decisión quedará registrada de inmediato en el historial.
+                        </Text>
+                    </div>
+                </Group>
 
-        {/* Modal de rechazo (con motivo obligatorio) */}
-        <Modal
-            opened={rejectModalOpened}
-            onClose={() => setRejectModalOpened(false)}
-            title={`Rechazar ${actionCount} solicitud${actionCount !== 1 ? 'es' : ''}`}
-            centered
-        >
-            <Stack>
-            <Text size='sm' c='dimmed'>
-                Indica el motivo del rechazo. Esta información será visible para el solicitante.
-            </Text>
-            <Textarea
-                label='Motivo del rechazo'
-                placeholder='Escribe el motivo...'
-                required
-                minRows={3}
-                autosize
-                value={rejectReason}
-                error={rejectReasonError ? 'El motivo es obligatorio' : undefined}
-                onChange={(e) => {
-                setRejectReason(e.currentTarget.value);
-                if (rejectReasonError) setRejectReasonError(false);
-                }}
+                {actionTargetRows.length > 0 && (
+                    <div className={styles.modalPreviewList}>
+                        {actionTargetRows.slice(0, 5).map((r) => (
+                            <div key={r.id} className={styles.modalPreviewItem}>
+                                <Text size='xs' fw={700} c='blue' style={{ flexShrink: 0 }}>
+                                    #{r.id_request_general}
+                                </Text>
+                                <Text size='xs' lineClamp={1} style={{ minWidth: 0 }}>
+                                    {r.subject}
+                                </Text>
+                                <Text size='xs' c='dimmed' ml='auto' style={{ flexShrink: 0 }}>
+                                    {r.company}
+                                </Text>
+                            </div>
+                        ))}
+                        {actionTargetRows.length > 5 && (
+                            <Text size='xs' c='dimmed' ta='center'>
+                                y {actionTargetRows.length - 5} solicitud(es) más…
+                            </Text>
+                        )}
+                    </div>
+                )}
+
+                {authorizeSignsDocument && (
+                    <Alert color='violet' variant='light' radius='md' icon={<IconFileText size={16} />}>
+                        <Text size='xs'>
+                            Al autorizar se firma el documento con su firma y sus datos del sello
+                            (Mi perfil → Mi firma). Si le falta alguno (cédula, cargo) o el documento
+                            exige huella, se le pedirá antes de firmar.
+                        </Text>
+                    </Alert>
+                )}
+
+                <Group justify='flex-end' mt='xs'>
+                    <Button
+                        variant='default'
+                        radius='xl'
+                        onClick={() => setAuthorizeModalOpened(false)}
+                        disabled={actionSubmitting || Boolean(openingSignDocument)}
+                    >
+                    Cancelar
+                    </Button>
+                    <Button
+                        color='green'
+                        radius='xl'
+                        leftSection={<IconCheck size={16} />}
+                        onClick={() => void confirmAuthorize()}
+                        loading={actionSubmitting || Boolean(openingSignDocument)}
+                    >
+                    {authorizeSignsDocument ? 'Autorizar y firmar' : 'Autorizar'}
+                    </Button>
+                </Group>
+                </Stack>
+            </Modal>
+
+            {/* Modal de rechazo (con motivo obligatorio y chips rápidos) */}
+            <Modal
+                opened={rejectModalOpened}
+                onClose={() => setRejectModalOpened(false)}
+                title={`Rechazar ${actionCount} solicitud${actionCount !== 1 ? 'es' : ''}`}
+                radius='lg'
+                centered
+            >
+                <Stack gap='md'>
+                <Group gap='sm' wrap='nowrap'>
+                    <ThemeIcon variant='light' color='red' size={44} radius='xl'>
+                        <IconThumbDown size={22} />
+                    </ThemeIcon>
+                    <Text size='sm' c='dimmed'>
+                        Indica el motivo del rechazo. Esta información será visible para el solicitante.
+                    </Text>
+                </Group>
+
+                {actionTargetRows.length > 0 && (
+                    <div className={styles.modalPreviewList}>
+                        {actionTargetRows.slice(0, 4).map((r) => (
+                            <div key={r.id} className={styles.modalPreviewItem}>
+                                <Text size='xs' fw={700} c='red' style={{ flexShrink: 0 }}>
+                                    #{r.id_request_general}
+                                </Text>
+                                <Text size='xs' lineClamp={1} style={{ minWidth: 0 }}>
+                                    {r.subject}
+                                </Text>
+                            </div>
+                        ))}
+                        {actionTargetRows.length > 4 && (
+                            <Text size='xs' c='dimmed' ta='center'>
+                                y {actionTargetRows.length - 4} solicitud(es) más…
+                            </Text>
+                        )}
+                    </div>
+                )}
+
+                <div>
+                    <Text size='xs' fw={600} c='dimmed' mb={6}>
+                        Motivos frecuentes
+                    </Text>
+                    <div className={styles.reasonChipRow}>
+                        {QUICK_REJECT_REASONS.map((chip) => (
+                            <button
+                                key={chip}
+                                type='button'
+                                className={styles.reasonChip}
+                                onClick={() => {
+                                    setRejectReason((prev) =>
+                                        prev.trim() ? `${prev.trim()}. ${chip}` : chip
+                                    );
+                                    if (rejectReasonError) setRejectReasonError(false);
+                                }}
+                            >
+                                + {chip}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+
+                <Textarea
+                    label='Motivo del rechazo'
+                    placeholder='Escribe el motivo...'
+                    radius='md'
+                    required
+                    minRows={3}
+                    autosize
+                    value={rejectReason}
+                    error={rejectReasonError ? 'El motivo es obligatorio' : undefined}
+                    onChange={(e) => {
+                    setRejectReason(e.currentTarget.value);
+                    if (rejectReasonError) setRejectReasonError(false);
+                    }}
+                />
+                <Group justify='flex-end'>
+                    <Button variant='default' radius='xl' onClick={() => setRejectModalOpened(false)}>
+                    Cancelar
+                    </Button>
+                    <Button
+                        color='red'
+                        radius='xl'
+                        leftSection={<IconX size={16} />}
+                        onClick={confirmReject}
+                        loading={actionSubmitting}
+                    >
+                    Rechazar
+                    </Button>
+                </Group>
+                </Stack>
+            </Modal>
+
+            {/* HUD cristalino animado tras acciones */}
+            <ActionFeedbackHud hud={actionHud} onDismiss={dismissHud} />
+
+            {/* Modal de detalle (solo lectura) */}
+            <AuthorizationDetailModal
+                opened={detailModalOpened}
+                onClose={() => setDetailModalOpened(false)}
+                request={detailRequest}
             />
-            <Group justify='flex-end'>
-                <Button variant='default' onClick={() => setRejectModalOpened(false)}>
-                Cancelar
-                </Button>
-                <Button color='red' leftSection={<IconX size={16} />} onClick={confirmReject}>
-                Rechazar
-                </Button>
-            </Group>
-            </Stack>
-        </Modal>
-
-        {/* Modal de detalle (solo lectura) */}
-        <AuthorizationDetailModal
-            opened={detailModalOpened}
-            onClose={() => setDetailModalOpened(false)}
-            request={detailRequest}
-        />
-        </div>
+        </RequestsPage>
     );
     }
 
