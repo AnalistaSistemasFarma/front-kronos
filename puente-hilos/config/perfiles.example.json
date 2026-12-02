@@ -2,7 +2,7 @@
   "sin-conectores": {
     "mcpServers": {},
     "herramientas": [],
-    "web": false
+    "web": true
   },
   "farmalogica": {
     "mcpServers": {
