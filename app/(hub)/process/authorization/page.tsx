@@ -193,9 +193,9 @@ const toLocalDayKey = (value?: string | null): string => {
 };
 
 /**
- * Estado de la lista en sessionStorage (2026-12-02), como en Solicitudes y Administración de
- * flujos: al abrir una solicitud y volver se conservan la tarjeta de estado, el buscador, los
- * filtros, la página y el scroll. La selección NO se guarda (nadie autoriza algo sin verlo).
+ * List state in sessionStorage (2026-12-02), like the request lists and workflow admin:
+ * opening a request and coming back keeps the status tile, search, filters, page and scroll.
+ * The selection is NOT saved (nobody approves something they cannot see).
  */
 const LIST_STATE_KEY = 'kronos:authorization-list-state';
 const LIST_FILTER_KEYS = ['id', 'status', 'company', 'type', 'date_from', 'date_to'] as const;
@@ -216,7 +216,7 @@ const EMPTY_LIST_FILTERS: AuthorizationListFilters = {
   date_to: '',
 };
 
-/** Firma de buscador + filtros: si cambia de verdad, la lista vuelve a la página 1. */
+/** Search + filters signature: when it really changes, the list goes back to page 1. */
 const listFilterKey = (search: string, f: AuthorizationListFilters): string =>
   JSON.stringify([search, ...LIST_FILTER_KEYS.map((k) => f[k])]);
 
@@ -326,14 +326,14 @@ function AuthorizationBoard() {
     const [actionSubmitting, setActionSubmitting] = useState(false);
     /** Overlay a pantalla completa tras autorizar firma (hasta navegar al documento). */
     const [openingSignDocument, setOpeningSignDocument] = useState<false | 'sign' | 'review'>(false);
-    /** HUD cristalino estilo iOS/macOS para progreso y confirmación animada tras acciones. */
+    /** Frosted iOS/macOS style HUD for progress and animated confirmation after actions. */
     const [actionHud, setActionHud] = useState<ActionHudState>(null);
     const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    /** Filas que acaban de cambiar de estado (destello + pop en la pastilla). */
+    /** Rows whose status just changed (flash + pop on the status pill). */
     const [recentOutcomes, setRecentOutcomes] = useState<Record<number, 'autorizado' | 'rechazado'>>({});
-    /** Filas saliendo suavemente cuando el filtro activo es «Pendientes». */
+    /** Rows fading out when the active filter is "Pending". */
     const [exitingRows, setExitingRows] = useState<Record<number, 'autorizado' | 'rechazado'>>({});
-    /** Pulso sutil en los KPIs cuando cambian los contadores tras una acción. */
+    /** Subtle KPI pulse when the counters change after an action. */
     const [statPulse, setStatPulse] = useState<null | 'ok' | 'reject'>(null);
     const animTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
@@ -378,8 +378,8 @@ function AuthorizationBoard() {
         animTimersRef.current.push(pulseTimer);
 
         if (filters.status === '4') {
-            // En «Pendientes»: primero mostrar el destello + salida suave, luego retirar de la vista
-            // (el registro permanece en `requests` con su nuevo estado para poder verlo en Autorizadas/Rechazadas).
+            // In "Pending": show the flash and a smooth exit first, then remove it from the view
+            // (the row stays in `requests` with its new status so it shows up under Approved/Rejected).
             setRequests((prev) =>
                 prev.map((r) =>
                     idSet.has(r.id) ? { ...r, status: outcome, resolved_at: nowIso } : r
@@ -403,7 +403,7 @@ function AuthorizationBoard() {
             }, 520);
             animTimersRef.current.push(exitTimer);
         } else {
-            // En «Todos» u otro estado: actualizar in-place con flash lateral + pop de la pastilla.
+            // In "All" or another status: update in place with a side flash + pill pop.
             setRequests((prev) =>
                 prev.map((r) =>
                     idSet.has(r.id) ? { ...r, status: outcome, resolved_at: nowIso } : r
@@ -548,8 +548,8 @@ function AuthorizationBoard() {
     const [page, setPage] = useState(1);
     const PAGE_SIZE = 50;
 
-    // Pre-indexado una sola vez al cambiar `requests`: evita recalcular normalización,
-    // regex de Orion y formato Intl de fechas en cada pulsación de tecla.
+    // Indexed once whenever `requests` changes: avoids recomputing normalization,
+    // Orion regexes and Intl date formatting on every keystroke.
     const indexedRequests = useMemo(() => {
         return requests.map((req) => {
             const isFirma = isFirmaAuthorizationItem({
@@ -594,8 +594,8 @@ function AuthorizationBoard() {
         });
     }, [requests]);
 
-    // Filtra en vivo por buscador, ID, empresa, tipo y fechas (sin filtrar aún por estado)
-    // para que las tarjetas KPI reflejen siempre el universo actual.
+    // Live filter by search, ID, company, type and dates (status is not applied yet)
+    // so the KPI tiles always reflect the current universe.
     const baseFilteredIndexed = useMemo(() => {
         const idNeedle = deferredFilterId.replace(/#/g, '').trim();
         const searchNeedle = normalizeSearch(deferredSearchQuery);
@@ -672,8 +672,8 @@ function AuthorizationBoard() {
         return filteredIndexed.slice(start, start + PAGE_SIZE);
     }, [filteredIndexed, safePage]);
 
-    // Un cambio real de buscador o filtros vuelve a la página 1. Mientras se restaura el estado
-    // guardado (el buscador diferido llega un render después) no se reinicia la página.
+    // A real change in search or filters goes back to page 1. While the saved state is being
+    // restored (the deferred search arrives one render later) the page is not reset.
     const pageFilterKey = listFilterKey(deferredSearchQuery, { ...filters, id: deferredFilterId });
     const pageFilterKeyRef = useRef(pageFilterKey);
     const restoreTargetKeyRef = useRef<string | null>(null);
@@ -687,8 +687,8 @@ function AuthorizationBoard() {
         pageFilterKeyRef.current = pageFilterKey;
     }, [pageFilterKey]);
 
-    // Al volver de una solicitud: restaura el estado guardado (en efecto, no al iniciar el estado,
-    // para no romper la hidratación). Un enlace de notificación (?highlight=) entra limpio.
+    // Coming back from a request: restore the saved state (in an effect, not in the initial state,
+    // so hydration does not break). A notification link (?highlight=) starts clean.
     const [listStateRestored, setListStateRestored] = useState(false);
     const savedScrollRef = useRef<number | null>(null);
     useEffect(() => {
@@ -736,7 +736,7 @@ function AuthorizationBoard() {
         window.setTimeout(() => window.scrollTo({ top: y, behavior: 'auto' }), 60);
     }, [listStateRestored, activitiesLoaded, requests.length]);
 
-    // «Seleccionar todo» marca solo lo que se ve (la página actual), no las demás páginas.
+    // "Select all" only marks what is visible (the current page), not the other pages.
     const selectableRequests = useMemo(
         () => pagedIndexed.filter(({ req: r }) => r.status === 'pendiente').map(({ req }) => req),
         [pagedIndexed]
@@ -813,8 +813,8 @@ function AuthorizationBoard() {
         if (!silent) setLoading(true);
         setError(null);
         try {
-            // Trae todas las autorizaciones del usuario (`status=0`) y los filtros + buscador
-            // se aplican en vivo al escribir, igual que en Solicitudes.
+            // Loads all of the user's authorizations (`status=0`); filters and search
+            // are applied live while typing, same as in the request lists.
             const response = await fetch(
                 '/api/authorization/authorization-activities?status=0',
                 { cache: 'no-store' }
@@ -875,7 +875,7 @@ function AuthorizationBoard() {
     };
 
     const applyStatusFilter = (statusValue: string) => {
-        // Al tocar la tarjeta ya marcada (si no es «Todos») se vuelve a «Todos», igual que en Solicitudes.
+        // Tapping the active tile again (unless it is "All") goes back to "All", same as in the request lists.
         const nextStatus =
             filters.status === statusValue && statusValue !== '0' ? '0' : statusValue;
         setFilters((prev) => ({ ...prev, status: nextStatus }));
@@ -1805,7 +1805,7 @@ function AuthorizationBoard() {
                 </div>
             </header>
 
-            {/* Indicadores interactivos que filtran el listado */}
+            {/* Interactive tiles that filter the list */}
             <div className={requestListStyles.statGrid}>
                 <div className={styles.statWrap}>
                     <StatFilterTile
@@ -1893,7 +1893,7 @@ function AuthorizationBoard() {
             </Alert>
             )}
 
-            {/* Filtros plegables en vivo (mismo comportamiento que Solicitudes) */}
+            {/* Collapsible live filters (same behavior as the request lists) */}
             <FilterPanel
                 expanded={filtersExpanded}
                 onToggle={() => setFiltersExpanded((prev) => !prev)}
@@ -2140,7 +2140,7 @@ function AuthorizationBoard() {
                             value={safePage}
                             onChange={(next) => {
                                 setPage(next);
-                                // Lo marcado en otra página no queda escondido en la barra de acciones.
+                                // Rows marked on another page do not stay hidden behind the action bar.
                                 setSelectedIds((prev) => (prev.size > 0 ? new Set() : prev));
                             }}
                             size='sm'
@@ -2194,7 +2194,7 @@ function AuthorizationBoard() {
                 </div>
             )}
 
-            {/* Modal de autorización */}
+            {/* Approval modal */}
             <Modal
                 opened={authorizeModalOpened}
                 onClose={() => setAuthorizeModalOpened(false)}
@@ -2276,7 +2276,7 @@ function AuthorizationBoard() {
                 </Stack>
             </Modal>
 
-            {/* Modal de rechazo (con motivo obligatorio y chips rápidos) */}
+            {/* Rejection modal (required reason and quick chips) */}
             <Modal
                 opened={rejectModalOpened}
                 onClose={() => setRejectModalOpened(false)}
@@ -2371,7 +2371,7 @@ function AuthorizationBoard() {
             {/* HUD cristalino animado tras acciones */}
             <ActionFeedbackHud hud={actionHud} onDismiss={dismissHud} />
 
-            {/* Modal de detalle (solo lectura) */}
+            {/* Detail modal (read only) */}
             <AuthorizationDetailModal
                 opened={detailModalOpened}
                 onClose={() => setDetailModalOpened(false)}

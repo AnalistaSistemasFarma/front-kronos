@@ -39,9 +39,9 @@ interface Props {
 }
 
 /**
- * Pop-up cristalino estilo iOS / macOS que celebra la autorización o confirma
- * el rechazo con animación expresiva de la manita (pulgar arriba / abajo),
- * destellos radiales, mini sello de confirmación y barra de autocierre.
+ * Frosted iOS / macOS style pop-up that celebrates an approval or confirms a
+ * rejection with an animated thumb (up / down), radial sparks, a small
+ * confirmation badge and an auto-close bar.
  */
 export default function ActionFeedbackHud({ hud, onDismiss }: Props) {
   useEffect(() => {
