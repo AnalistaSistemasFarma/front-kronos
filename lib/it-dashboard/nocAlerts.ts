@@ -11,6 +11,14 @@ import { nocKindLabel } from './noc';
  *    request is received», created by the channel owner). Without it, only
  *    the e-mail is sent.
  *
+ * 3. WhatsApp (2026-12-02) through the WhatsApp Business Platform (Meta Cloud
+ *    API) of the corporate number, when these server variables are set:
+ *    IT_NOC_WHATSAPP_TOKEN, IT_NOC_WHATSAPP_PHONE_ID, IT_NOC_WHATSAPP_TO (numbers
+ *    separated by comma; 10 digits are taken as Colombia +57) and
+ *    IT_NOC_WHATSAPP_TEMPLATE (approved template with 4 body variables:
+ *    {{1}} event, {{2}} company, {{3}} service and address, {{4}} detail and time).
+ *    IT_NOC_WHATSAPP_LANG defaults to es_CO.
+ *
  * Sent only when the status changes (up → down and down → up), never every 5 minutes.
  */
 
@@ -51,6 +59,60 @@ export function alertRows(a: NocAlert): Array<{ label: string; value: string }> 
   ];
 }
 
+/** WhatsApp numbers in international format without «+»: 10-digit Colombian mobiles get 57. */
+export function whatsappNumbers(raw: string | undefined): string[] {
+  return Array.from(
+    new Set(
+      (raw ?? '')
+        .split(/[,;]+/)
+        .map((v) => v.replace(/\D/g, ''))
+        .map((v) => (v.length === 10 && v.startsWith('3') ? `57${v}` : v))
+        .filter((v) => v.length >= 11 && v.length <= 15)
+    )
+  );
+}
+
+/** The 4 template variables of a WhatsApp alert (Meta rejects new lines and long texts). */
+export function whatsappParams(a: NocAlert): string[] {
+  const when = new Intl.DateTimeFormat('es-CO', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Bogota' }).format(a.at);
+  const clean = (v: string) => v.replace(/\s+/g, ' ').trim().slice(0, 200) || '-';
+  return [
+    a.event === 'down' ? 'CAÍDO' : 'RESTABLECIDO',
+    clean(a.company),
+    clean(`${a.name} (${a.target})`),
+    clean(`${a.detail} · ${when}${a.caseId ? ` · caso #${a.caseId}` : ''}`),
+  ];
+}
+
+async function postWhatsapp(env: Record<string, string | undefined>, to: string, a: NocAlert): Promise<void> {
+  const phoneId = (env.IT_NOC_WHATSAPP_PHONE_ID ?? '').replace(/\D/g, '');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${env.IT_NOC_WHATSAPP_TOKEN}` },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        to,
+        type: 'template',
+        template: {
+          name: env.IT_NOC_WHATSAPP_TEMPLATE,
+          language: { code: env.IT_NOC_WHATSAPP_LANG?.trim() || 'es_CO' },
+          components: [{ type: 'body', parameters: whatsappParams(a).map((text) => ({ type: 'text', text })) }],
+        },
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { error?: { message?: string; code?: number } };
+      throw new Error(`WhatsApp respondió ${res.status}${body.error?.code ? ` (${body.error.code})` : ''}: ${body.error?.message ?? ''}`);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function postTeams(url: string, a: NocAlert): Promise<void> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
@@ -86,8 +148,8 @@ export async function sendNocAlerts(
   alerts: NocAlert[],
   env: Record<string, string | undefined> = process.env as Record<string, string | undefined>,
   mailer: SgcMailer = createSgcMailer()
-): Promise<{ emails: number; teams: number }> {
-  if (!alerts.length || env.IT_NOC_ALERTS_ENABLED === 'false') return { emails: 0, teams: 0 };
+): Promise<{ emails: number; teams: number; whatsapp: number }> {
+  if (!alerts.length || env.IT_NOC_ALERTS_ENABLED === 'false') return { emails: 0, teams: 0, whatsapp: 0 };
   const to = recipients(env);
   let emails = 0;
   let teams = 0;
@@ -119,5 +181,20 @@ export async function sendNocAlerts(
       }
     }
   }
-  return { emails, teams };
+  let whatsapp = 0;
+  const waTo = whatsappNumbers(env.IT_NOC_WHATSAPP_TO);
+  if (env.IT_NOC_WHATSAPP_TOKEN?.trim() && env.IT_NOC_WHATSAPP_PHONE_ID?.trim() && env.IT_NOC_WHATSAPP_TEMPLATE?.trim() && waTo.length) {
+    for (const a of alerts) {
+      for (const to of waTo) {
+        try {
+          await postWhatsapp(env, to, a);
+          whatsapp++;
+        } catch (err) {
+          // Never log the token or the full number.
+          console.warn(`[it-dashboard/noc] WhatsApp …${to.slice(-4)}:`, err instanceof Error ? err.message : err);
+        }
+      }
+    }
+  }
+  return { emails, teams, whatsapp };
 }
