@@ -95,7 +95,15 @@ export const API_PERMISSION_SYSTEM_LABELS: Record<string, string> = {
   portal_terceros: 'Portal de terceros',
   mexico: 'México',
   sap: 'SAP',
+  nexo_gss: 'Nexo GSS',
 };
+
+/**
+ * Permission that Nexo GSS (formerly «API SAP») uses to download the report views and report users
+ * configuration: GET /api/integrations/nexo-gss/config (2026-11-30). Script:
+ * prisma/manual/2026-11-30-nexo-gss-report-views-*.sql.
+ */
+export const NEXO_GSS_CONFIG_PERMISSION = 'nexo_gss_config_read';
 
 export function permissionSystemLabel(system: string): string {
   return API_PERMISSION_SYSTEM_LABELS[system] ?? system;
@@ -141,7 +149,7 @@ export function permissionRequiresAgentCode(code: string): boolean {
 
 /** Mensaje común (servidor y pantalla) cuando faltan el código de agente. */
 export const AGENT_CODE_REQUIRED_MESSAGE =
-  'Los permisos de Proyectos, Correo y «Solicitar conectores de IA» exigen elegir el agente';
+  'Los permisos de Proyectos, Correo y Solicitar conectores de IA exigen elegir el agente';
 
 export const API_CLIENT_LIMITS = {
   name: 120,
@@ -292,7 +300,7 @@ export function normalizePermissionAccessKind(value: unknown): ApiPermissionAcce
 }
 
 export const WRITE_PERMISSION_NEEDS_WRITE_MODE_MESSAGE =
-  'Para marcar permisos de escritura activa «Permitir escritura» en este cliente';
+  'Para marcar permisos de escritura activa Permitir escritura en este cliente';
 
 /* ─────────────────────────────── Copiar permisos a otros clientes (2026-11-11) ─────────────────────────────── */
 

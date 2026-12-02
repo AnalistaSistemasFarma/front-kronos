@@ -3,6 +3,7 @@ import { downloadSgcFile } from '../sgc/onedrive';
 import { docxToHtml } from '../sgc/pdf/render';
 import { sanitizeDraftHtml } from '../sgc/draft/html';
 import { generatorSourceFormat } from '../sgc/generator';
+import { detectXlsxTags } from './fillXlsx';
 import { htmlToken, resolveWordLabel, unresolvedHtmlMarkers, type DocMarker } from './fields';
 import { detectDocxTags, type WordTagReport } from './fillDocx';
 import { DocTemplateError } from './engine';
@@ -11,6 +12,13 @@ import { DocTemplateError } from './engine';
  * Origen de la plantilla de una tarea «Plantilla de documento»: Word subido o documento
  * VIGENTE del SGC de una empresa del flujo (codificados o no, decisión de Nicolás 2026-11-18).
  */
+
+/** Template file format: Word, Excel (2026-11-30) or the SGC editor HTML. */
+export type TemplateSourceFormat = 'docx' | 'xlsx' | 'html';
+export function templateSourceFormat(fileName: string | null | undefined): TemplateSourceFormat | null {
+  if (/\.xlsx$/i.test((fileName ?? '').trim())) return 'xlsx';
+  return generatorSourceFormat(fileName);
+}
 
 /** Vigentes del SGC de las empresas del flujo (con su versión vigente y si tiene Word/HTML fuente). */
 export async function listSgcVigentes(companies: readonly number[]) {
@@ -37,7 +45,7 @@ export async function listSgcVigentes(companies: readonly number[]) {
       documentType: d.documentType.name,
       idVersion: d.current_version_id!,
       versionNumber: v?.version_number ?? null,
-      format: v?.source_item_id ? generatorSourceFormat(v.source_file_name) : null,
+      format: v?.source_item_id ? templateSourceFormat(v.source_file_name) : null,
     };
   });
 }
@@ -54,8 +62,8 @@ export async function sgcVigenteSource(idDocument: number, companies: readonly n
     where: { id_document_version: doc.current_version_id },
     select: { id_document_version: true, version_number: true, source_item_id: true, source_file_name: true },
   });
-  const format = v?.source_item_id ? generatorSourceFormat(v.source_file_name) : null;
-  if (!v || !format) throw new DocTemplateError(`${doc.code} solo tiene el PDF controlado: la plantilla debe partir de un Word o del editor del SGC.`, 409);
+  const format = v?.source_item_id ? templateSourceFormat(v.source_file_name) : null;
+  if (!v || !format) throw new DocTemplateError(`${doc.code} solo tiene el PDF controlado: la plantilla debe partir de un Word, un Excel o del editor del SGC.`, 409);
   return { doc, version: v, format };
 }
 
@@ -74,9 +82,20 @@ export interface PreparedSource {
 }
 
 /** Prepara el origen según el motor: HTML editable (editor) o marcas detectadas (word). */
-export async function prepareSource(bytes: Uint8Array, format: 'docx' | 'html', engine: 'editor' | 'word', catalog: readonly DocMarker[]): Promise<PreparedSource> {
+export async function prepareSource(bytes: Uint8Array, format: TemplateSourceFormat, engine: 'editor' | 'word', catalog: readonly DocMarker[]): Promise<PreparedSource> {
+  if (format === 'xlsx') {
+    // 2026-11-30: an Excel template is always filled as a file (the «word» engine); the editor does not open Excel.
+    if (engine !== 'word') throw new DocTemplateError('Un Excel se usa con el motor Word / Excel, no con el editor.');
+    let tags: WordTagReport[];
+    try {
+      tags = await detectXlsxTags(bytes, catalog);
+    } catch (e) {
+      throw new DocTemplateError((e as Error).message);
+    }
+    return { html: null, tags, unresolved: tags.filter((t) => !t.key).map((t) => t.tag) };
+  }
   if (engine === 'word') {
-    if (format !== 'docx') throw new DocTemplateError('El motor Word necesita un archivo .docx.');
+    if (format !== 'docx') throw new DocTemplateError('El motor Word necesita un archivo .docx o .xlsx.');
     const tags = detectDocxTags(bytes, catalog);
     return { html: null, tags, unresolved: tags.filter((t) => !t.key).map((t) => t.tag) };
   }

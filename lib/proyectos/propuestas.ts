@@ -302,7 +302,7 @@ export async function confirmarPropuesta(user: ProjectUser, project: ProjectAcce
       idAgent: p.id_agent,
       via: 'web',
     });
-    await contarEnElChat(p, user, `✅ Confirmé la propuesta #${p.id_proposal} en el proyecto «${project.name}»: ${p.summary}. ${resultado}`);
+    await contarEnElChat(p, user, `✅ Confirmé la propuesta #${p.id_proposal} en el proyecto ${project.name}: ${p.summary}. ${resultado}`);
     return { resultado };
   } catch (err) {
     // Nada se ejecutó (cada acción es todo o nada): vuelve a pendiente para corregir o rechazar.
@@ -346,5 +346,5 @@ export async function rechazarPropuesta(user: ProjectUser, project: ProjectAcces
     idAgent: p.id_agent,
     via: 'web',
   });
-  await contarEnElChat(p, user, `❌ Rechacé la propuesta #${p.id_proposal} en el proyecto «${project.name}»: ${p.summary}.`);
+  await contarEnElChat(p, user, `❌ Rechacé la propuesta #${p.id_proposal} en el proyecto ${project.name}: ${p.summary}.`);
 }

@@ -764,7 +764,7 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
   }, [enCelular]);
 
   // Opened from the «+» menu. On the phone the sheet replaces the keyboard.
-  const abrirExpresiones = useCallback(() => {
+  const openExpressions = useCallback(() => {
     if (!expresiones) alternarExpresiones();
   }, [expresiones, alternarExpresiones]);
 
@@ -803,7 +803,7 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
         {onEnviarMedia && (
           <Menu.Item
             leftSection={<IconMoodSmile size={14} />}
-            onClick={abrirExpresiones}
+            onClick={openExpressions}
             data-testid='chat-boton-expresiones'
           >
             Emojis, stickers y GIF
@@ -833,7 +833,7 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
 
   // Phone only: while the sheet replaces the keyboard, the «+» turns into a
   // keyboard button that brings the keyboard back (WhatsApp/Telegram).
-  const botonTeclado = (
+  const keyboardButton = (
     <ActionIcon
       className='chat-composer__plus'
       variant='light'
@@ -959,7 +959,7 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
         }
       }}
     >
-      {panelAbiertoEnCelular ? botonTeclado : menuMas}
+      {panelAbiertoEnCelular ? keyboardButton : menuMas}
       {preview ? (
         <Box className='chat-composer__preview chat-composer__texto' onDoubleClick={() => setPreview(false)}>
           <ChatMarkdown content={value} />

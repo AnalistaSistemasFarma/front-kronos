@@ -1,9 +1,21 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { Anchor, Badge, Divider, Group, Modal, SimpleGrid, Stack, Text, ThemeIcon, Title } from '@mantine/core';
+import { Anchor, Badge, Divider, Grid, Group, Modal, SimpleGrid, Stack, Text, ThemeIcon, Title } from '@mantine/core';
 import { IconCpu, IconFileInvoice, IconUser } from '@tabler/icons-react';
 import type { ItAssetListItem } from '../../lib/it-dashboard/db';
+import { isServerType } from '../../lib/it-dashboard/server';
+import ServerPanel from './ServerPanel';
+import AssetPhoto from './AssetPhoto';
+import DvrCamerasPanel from './DvrCamerasPanel';
+import { isDvrType } from '../../lib/it-dashboard/cameras';
+import { isPortAssetType, isPrinterType } from '../../lib/it-dashboard/hardwareExtras';
+import { FinancePanel, PortsPanel, SuppliesPanel } from './HardwarePanels';
+import MaintenancePanel from './MaintenancePanel';
+import ChangeControlPanel from './ChangeControlPanel';
+import AssetAttachmentsPanel from './AssetAttachmentsPanel';
+import { hasManualsType } from '../../lib/it-dashboard/knowledge';
+import { isChangeControlAssetType } from '../../lib/it-dashboard/changeControl';
 import { formatDate, formatMoney, isHttpUrl, statusColor, text } from './assetFormat';
 import { iconForAssetType } from './assetTypeIcons';
 
@@ -59,12 +71,15 @@ export default function AssetDetailModal({
 }) {
   const TypeIcon = iconForAssetType(asset?.type ?? '');
   const cost = asset?.cost == null ? null : Number(asset.cost);
+  const isServer = isServerType(asset?.type);
+  const isDvr = isDvrType(asset?.type);
+  const hasChangeControl = isChangeControlAssetType(asset?.type);
 
   return (
     <Modal
       opened={asset != null}
       onClose={onClose}
-      size='xl'
+      size={isServer ? '80rem' : '60rem'}
       radius='md'
       zIndex={400}
       centered
@@ -87,7 +102,10 @@ export default function AssetDetailModal({
       }
     >
       {asset ? (
+        <Grid gutter='lg' align='stretch'>
+        <Grid.Col span={{ base: 12, md: isServer ? 7 : 12 }}>
         <Stack gap='lg'>
+          <Group justify='space-between' align='flex-start' wrap='nowrap' gap='md'>
           <Group gap='xs'>
             <Badge variant='light' color={statusColor(asset.status)}>
               {text(asset.status)}
@@ -100,6 +118,9 @@ export default function AssetDetailModal({
                 Renovación {asset.renewalDate ? formatDate(asset.renewalDate) : ''}
               </Badge>
             ) : null}
+          </Group>
+          {/* Picture of the asset (top-right, requested 2026-11-27). */}
+          <AssetPhoto assetId={asset.id} typeName={asset.type} />
           </Group>
 
           <Section title='Identificación' icon={IconFileInvoice}>
@@ -136,7 +157,46 @@ export default function AssetDetailModal({
             <Field label='Sistema operativo'>{text(asset.os)}</Field>
             <Field label='SIM'>{text(asset.sim)}</Field>
           </Section>
+
+          {/* Cameras registered in the DVR (requested 2026-11-27). */}
+          {isDvr ? <DvrCamerasPanel dvrId={asset.id} /> : null}
+
+          {/* Maintenance and its log for computers (requested 2026-11-27). */}
+          {/* Hardware extras (2026-12-01): depreciation and warranty for every asset. */}
+          <FinancePanel asset={asset} />
+
+          {isPrinterType(asset.type) ? <SuppliesPanel assetId={asset.id} /> : null}
+          {isPortAssetType(asset.type) ? <PortsPanel assetId={asset.id} /> : null}
+
+          {/* Maintenance with evidence, for every asset since 2026-12-01. */}
+          <MaintenancePanel assetId={asset.id} />
+
+          {/* Change control history for servers and Fortinet (requested 2026-11-29). */}
+          {hasChangeControl ? (
+            <ChangeControlPanel targetType='asset' targetId={asset.id} companyId={asset.companyId ?? null} />
+          ) : null}
+
+          {/* Files attached to any asset, below maintenance (requested 2026-11-30). */}
+          <AssetAttachmentsPanel assetId={asset.id} />
+
+          {/* Knowledge repository for printers, IP phones, scanners, biometric readers and cameras (2026-12-01). */}
+          {hasManualsType(asset.type) ? (
+            <AssetAttachmentsPanel
+              assetId={asset.id}
+              baseUrl={`/api/it-dashboard/knowledge?type=asset&id=${asset.id}`}
+              title='Manual y configuración'
+              emptyText='Aún no hay manuales ni archivos de configuración.'
+              notePlaceholder='Manual de usuario, configuración, drivers…'
+            />
+          ) : null}
         </Stack>
+        </Grid.Col>
+        {isServer ? (
+          <Grid.Col span={{ base: 12, md: 5 }}>
+            <ServerPanel asset={asset} />
+          </Grid.Col>
+        ) : null}
+        </Grid>
       ) : null}
     </Modal>
   );

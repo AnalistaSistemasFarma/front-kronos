@@ -74,6 +74,7 @@ import { avisoMensajeReenviado } from '../../lib/chat/reenviar-mensaje-rules';
 import type { MediaParaEnviar } from './useChatConversation';
 import StickerAnimado from './StickerAnimado';
 import CopiarBoton from './CopiarBoton';
+import { AGENT_INITIATED_BADGE } from '../../lib/chat/agent-initiated-rules';
 
 /**
  * GIF o STICKER de un mensaje (2026-10-20). La imagen sale SIEMPRE de la
@@ -461,6 +462,13 @@ const MessageBubble = memo(function MessageBubble({
           </Text>
         )}
 
+        {/* The agent wrote this on its own, not as a reply (2026-11-24). */}
+        {!isUser && message.agentInitiated && (
+          <Text size='xs' className='chat-bubble__iniciado'>
+            {AGENT_INITIATED_BADGE}
+          </Text>
+        )}
+
         {/* El mensaje CITADO, dentro de la burbuja y encima del texto. Al
             tocarlo salta al original, que es la otra mitad de la función:
             citar sin poder volver al contexto sirve a medias. */}
@@ -826,9 +834,9 @@ export default function ChatThread({
      */
     readOnly?: string | null;
     /**
-     * La persona no tiene asignado el asistente de este hilo (2026-11-29): lo usa
-     * solo en esta conversación del proyecto. Se muestra este aviso sobre la caja
-     * de escribir.
+     * The person does not have this thread's agent assigned (2026-11-29): they
+     * use it only in this project conversation. This notice is shown above the
+     * composer.
      */
     agentNote?: string | null;
     /**
@@ -1507,7 +1515,7 @@ export default function ChatThread({
                     : enPersonas
                       ? `Escríbale a ${person?.name ?? 'esta persona'}. Solo ustedes dos ven esta conversación, además de la auditoría del área de Sistemas.`
                       : enProyecto
-                        ? `Escríbale a ${agent?.displayName ?? 'el asistente'}. En este hilo trabaja solo con las instrucciones y los archivos de «${project?.name ?? 'el proyecto'}», aparte de sus demás conversaciones. Los miembros del proyecto ven todo lo que se escriba aquí.`
+                        ? `Escríbale a ${agent?.displayName ?? 'el asistente'}. En este hilo trabaja solo con las instrucciones y los archivos de ${project?.name ?? 'el proyecto'}, aparte de sus demás conversaciones. Los miembros del proyecto ven todo lo que se escriba aquí.`
                         : agent?.description ||
                       `Escríbale a ${agent?.displayName ?? 'el asistente'} para empezar la conversación.`}
                 </Text>

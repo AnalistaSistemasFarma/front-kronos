@@ -16,6 +16,7 @@ import {
   IconChevronRight,
   IconCircleCheck,
   IconEye,
+  IconInfoCircle,
   IconPencil,
   IconClockPause,
   IconKey,
@@ -25,9 +26,11 @@ import {
   IconRefresh,
   IconSearch,
   IconShieldCheck,
+  IconTable,
   IconX,
 } from '@tabler/icons-react';
 import { ToneChip, avatarColor, initialsOf, panelStyles as ps, toneClass } from '@/components/ui/panel/Panel';
+import { API_SAP_INFO_URL } from '@/lib/api-sap-status/servers';
 import {
   API_ACCESS_MODE_LABELS,
   API_CLIENT_FILTERS,
@@ -45,7 +48,7 @@ import {
 } from '@/lib/api-permissions/constants';
 import { useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
-import { apiClientPath } from './ApiClientPage';
+import { API_SAP_LIST_PATH, apiClientPath } from './ApiClientPage';
 import { readApiClientsCache, writeApiClientsCache } from './apiClientsCache';
 import { ActionSheet, TonePill, TypeIcon } from './InsetList';
 import s from './apiPermissions.module.css';
@@ -55,6 +58,8 @@ import { formatDateTime, formatRelative, unusedFor, type ApiClientItem, type Api
 const FILTER_KEY = 'kronos.permisosApi.filtro';
 const MAX_COMPANY_CHIPS = 2;
 const UNUSED_DAYS = 30;
+/** Nexo GSS report views and report users (2026-11-30). */
+const API_SAP_REPORT_VIEWS_PATH = `${API_SAP_LIST_PATH}/report-views`;
 
 function readFilter(): ApiClientFilter {
   try {
@@ -442,9 +447,17 @@ export default function ApiPermissionsPanel() {
           <h2 className={s.pageTitle}>Quiénes tienen acceso</h2>
           <p className={s.pageSub}>Agentes, México, portal u otros: rutas y lectura o escritura.</p>
         </div>
-        <Button leftSection={<IconPlus size={16} />} onClick={openNew} disabled={!data} className={s.press}>
-          Dar acceso
-        </Button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Button variant='light' leftSection={<IconInfoCircle size={16} />} onClick={() => router.push(API_SAP_INFO_URL)} className={s.press}>
+            Qué es y estado
+          </Button>
+          <Button variant='light' leftSection={<IconTable size={16} />} onClick={() => router.push(API_SAP_REPORT_VIEWS_PATH)} className={s.press}>
+            Vistas y reportes
+          </Button>
+          <Button leftSection={<IconPlus size={16} />} onClick={openNew} disabled={!data} className={s.press}>
+            Dar acceso
+          </Button>
+        </div>
       </header>
 
       {error && (
@@ -537,7 +550,7 @@ export default function ApiPermissionsPanel() {
               <IconApi size={28} stroke={1.4} className={s.emptyIcon} />
               <div className={s.emptyTitle}>
                 {needle
-                  ? `Nadie coincide con «${query.trim()}»`
+                  ? `Nadie coincide con ${query.trim()}`
                   : filter === 'all'
                     ? 'Aún no hay nadie con acceso'
                     : `Nadie en ${API_CLIENT_FILTERS.find((f) => f.value === filter)?.label ?? 'este filtro'}`}
@@ -561,7 +574,7 @@ export default function ApiPermissionsPanel() {
 
       <ActionSheet
         opened={accessConfirm !== null}
-        title={`¿Permitir escritura a «${accessConfirm?.name ?? ''}»?`}
+        title={`¿Permitir escritura a ${accessConfirm?.name ?? ''}?`}
         message='Podrá cambiar datos con los permisos de escritura que le marques (crear solicitudes, agregar notas, subir adjuntos…). Mientras no tenga ninguno marcado, sigue solo consultando.'
         confirmLabel='Permitir escritura'
         confirmIcon={<IconPencil size={18} />}
