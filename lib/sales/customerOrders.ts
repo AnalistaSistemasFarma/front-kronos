@@ -66,12 +66,16 @@ export function filterByItems(lines: CustomerOrderLine[], codes: string[]): Cust
 const TTL_MS = 10 * 60 * 1000;
 const cache = new Map<string, { at: number; lines: CustomerOrderLine[] }>();
 
-export async function customerOrders(sap: SapSession, cardCode: string, today: string): Promise<CustomerOrderLine[]> {
-  const from = monthsBefore(today, CUSTOMER_ORDERS_MONTHS);
-  const key = `${sap.baseUrl ?? ''}|${sap.companyDB ?? ''}|${cardCode}|${from}`;
+export async function customerOrders(
+  sap: SapSession, cardCode: string, today: string,
+  opts: { months?: number; docs?: CustomerDocType[] } = {}
+): Promise<CustomerOrderLine[]> {
+  const from = monthsBefore(today, opts.months ?? CUSTOMER_ORDERS_MONTHS);
+  const docs = opts.docs ?? (['Quotations', 'Orders', 'Invoices'] as CustomerDocType[]);
+  const key = `${sap.baseUrl ?? ''}|${sap.companyDB ?? ''}|${cardCode}|${from}|${docs.join(',')}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.lines;
-  const parts = await Promise.all((['Quotations', 'Orders', 'Invoices'] as const).map(async (doc) =>
+  const parts = await Promise.all(docs.map(async (doc) =>
     toCustomerOrderLines(doc, await sapGetAll<Record<string, unknown>>(sap, customerOrdersPath(doc, cardCode, from), { pageSize: 500, cap: CUSTOMER_ORDERS_CAP }).catch(() => []))));
   const lines = sortCustomerOrderLines(parts.flat());
   if (cache.size > 200) cache.clear();
