@@ -47,3 +47,12 @@ test('salida grande guardada por Claude Code: solo lee tool-results de la propia
   const j = JSON.parse(procesar({ tool_name: 'mcp__x__correo_descargar_adjunto', cwd, transcript_path: transcript, tool_response: aviso(guardado) })[0].text);
   assert.deepEqual(readFileSync(j.archivo_local), pdf);
 });
+
+test('kronos_get_attachment: base64 dentro de result, nombre en result.file.name', () => {
+  const cwd = mkdtempSync(path.join(tmpdir(), 'adj-'));
+  const texto = JSON.stringify({ result: { mode: 'onedrive_file', file: { name: 'soporte.pdf', mime_type: 'application/pdf' }, content_base64: pdf.toString('base64') }, rows: 1 });
+  const j = JSON.parse(procesar({ tool_name: 'mcp__kronos-synerlink__kronos_get_attachment', cwd, tool_response: [{ type: 'text', text: texto }] })[0].text);
+  assert.equal(j.rows, 1);
+  assert.equal(j.result.content_base64, undefined);
+  assert.equal(j.result.archivo_local, path.join(cwd, 'trabajo/adjuntos-correo/soporte.pdf'));
+});
