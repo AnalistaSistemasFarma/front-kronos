@@ -59,6 +59,10 @@ jobs:
         run: git fetch origin main:refs/remotes/origin/main || true
 
       - name: Ejecutar compuerta GO / NO-GO
+        # Same heap headroom as the tsc step of ci.yml: without it the full tsc
+        # sometimes dies with "heap out of memory" and the gate reports 0 errors as a failure.
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: |
           BASE="${{ github.event.inputs.base || 'origin/main' }}"
           node scripts/prod-gate-check.mjs --base "$BASE"
