@@ -34,3 +34,16 @@ export async function canReadLinkedSale(email: string, requestId: number, idComp
   if (r.recordset.length > 0) return true;
   return (await getSalesAccess(email)).some((a) => a.idCompany === idCompany && a.canRead);
 }
+
+/** Offer linked to a request: the flow link (sales_authorization) or the offer saved as draft (sales_offer_draft). */
+export async function saleLinkOfRequest(requestId: number): Promise<{ idCompany: number; docEntry: number; orderDocEntry: number | null } | null> {
+  const pool = await sql.connect(sqlConfig);
+  const r = await pool.request().input('r', sql.Int, requestId).query(
+    `SELECT TOP 1 id_company, doc_entry, order_doc_entry FROM dbo.sales_authorization WHERE id_request_general = @r
+     IF @@ROWCOUNT = 0
+       SELECT TOP 1 id_company, doc_entry, NULL AS order_doc_entry FROM dbo.sales_offer_draft WHERE id_request_general = @r;`
+  );
+  const sets = (r.recordsets as unknown as Record<string, unknown>[][]) ?? [];
+  const row = (sets.find((x) => x.length) ?? [])[0] as { id_company: number; doc_entry: number; order_doc_entry: number | null } | undefined;
+  return row ? { idCompany: Number(row.id_company), docEntry: Number(row.doc_entry), orderDocEntry: row.order_doc_entry == null ? null : Number(row.order_doc_entry) } : null;
+}

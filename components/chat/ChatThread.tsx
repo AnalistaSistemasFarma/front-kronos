@@ -18,6 +18,7 @@ import {
 } from '@mantine/core';
 import {
   IconAlertCircle,
+  IconInfoCircle,
   IconLock,
   IconMessage2,
   IconUpload,
@@ -73,6 +74,7 @@ import { avisoMensajeReenviado } from '../../lib/chat/reenviar-mensaje-rules';
 import type { MediaParaEnviar } from './useChatConversation';
 import StickerAnimado from './StickerAnimado';
 import CopiarBoton from './CopiarBoton';
+import { AGENT_INITIATED_BADGE } from '../../lib/chat/agent-initiated-rules';
 
 /**
  * GIF o STICKER de un mensaje (2026-10-20). La imagen sale SIEMPRE de la
@@ -460,6 +462,13 @@ const MessageBubble = memo(function MessageBubble({
           </Text>
         )}
 
+        {/* The agent wrote this on its own, not as a reply (2026-11-24). */}
+        {!isUser && message.agentInitiated && (
+          <Text size='xs' className='chat-bubble__iniciado'>
+            {AGENT_INITIATED_BADGE}
+          </Text>
+        )}
+
         {/* El mensaje CITADO, dentro de la burbuja y encima del texto. Al
             tocarlo salta al original, que es la otra mitad de la función:
             citar sin poder volver al contexto sirve a medias. */}
@@ -824,6 +833,12 @@ export default function ChatThread({
      * escribir se muestra este motivo. El servidor también rechaza el envío.
      */
     readOnly?: string | null;
+    /**
+     * The person does not have this thread's agent assigned (2026-11-29): they
+     * use it only in this project conversation. This notice is shown above the
+     * composer.
+     */
+    agentNote?: string | null;
     /**
      * Multiagente (2026-10-29): OTROS asistentes del proyecto que la persona
      * puede mencionar con @ en este hilo. Lo mencionado lo atiende ese
@@ -1500,7 +1515,7 @@ export default function ChatThread({
                     : enPersonas
                       ? `Escríbale a ${person?.name ?? 'esta persona'}. Solo ustedes dos ven esta conversación, además de la auditoría del área de Sistemas.`
                       : enProyecto
-                        ? `Escríbale a ${agent?.displayName ?? 'el asistente'}. En este hilo trabaja solo con las instrucciones y los archivos de «${project?.name ?? 'el proyecto'}», aparte de sus demás conversaciones. Los miembros del proyecto ven todo lo que se escriba aquí.`
+                        ? `Escríbale a ${agent?.displayName ?? 'el asistente'}. En este hilo trabaja solo con las instrucciones y los archivos de ${project?.name ?? 'el proyecto'}, aparte de sus demás conversaciones. Los miembros del proyecto ven todo lo que se escriba aquí.`
                         : agent?.description ||
                       `Escríbale a ${agent?.displayName ?? 'el asistente'} para empezar la conversación.`}
                 </Text>
@@ -1591,6 +1606,11 @@ export default function ChatThread({
         </Box>
       ) : (
       <Box className='chat-thread__composer'>
+        {enProyecto && project?.agentNote ? (
+          <Alert icon={<IconInfoCircle size={16} />} color='yellow' radius='md' py={6} mb={6} data-testid='chat-sin-asistente'>
+            <Text size='xs'>{project.agentNote}</Text>
+          </Alert>
+        ) : null}
         <ChatComposer
           voiceConversationId={!enProyecto && agent?.code === 'duo' ? thread.conversation?.id : undefined}
           ref={composerRef}
@@ -1606,8 +1626,10 @@ export default function ChatThread({
               : enPersonas
                 ? `Escríbale a ${person?.name ?? 'esta persona'}…`
                 : enProyecto
-                  ? project?.mencionables && project.mencionables.length > 0
-                    ? `Escríbale a ${agent?.displayName ?? 'el asistente'}… (con @ consulta a otro asistente del proyecto)`
+                  ? project?.agentNote
+                    ? `Escríbale a ${agent?.displayName ?? 'el asistente'} (solo en esta conversación)… (con @ menciona a una persona)`
+                    : project?.mencionables && project.mencionables.length > 0
+                    ? `Escríbale a ${agent?.displayName ?? 'el asistente'}… (con @ menciona a otro asistente o a una persona del proyecto)`
                     : `Escríbale a ${agent?.displayName ?? 'el asistente'} en ${project?.name ?? 'el proyecto'}…`
                   : `Escríbale a ${agent?.displayName ?? 'el asistente'}…`
           }

@@ -7,6 +7,7 @@ import { closeRequestGeneral } from '../workflow/closeRequestGeneral.js';
 import { orionInternalTaskSql } from '../orion/internalTasks';
 import { getSapAction } from './catalog';
 import { createOrder, evaluateRules, moveToStage, reevaluateCredit, salesLinkOf } from '../sales/flow';
+import { applyPrices } from '../prices/service';
 import { processActions } from './config';
 import { finishStep, startStep, type TriggeredBy } from './executionLog';
 
@@ -105,7 +106,7 @@ async function complete(task: PendingExecutor, idRequest: number, resolution: st
       await closeRequestGeneral(pool, {
         requestId: idRequest,
         closedByUserId: null,
-        resolution: `Cerrada automáticamente al ejecutar en SAP la tarea «${task.task}».`,
+        resolution: `Cerrada automáticamente al ejecutar en SAP la tarea ${task.task}.`,
       });
     }
   }
@@ -137,7 +138,7 @@ async function runAction(
       const link = await prisma.purchaseAuthorization.findUnique({ where: { id_request_general: idRequest } });
       if (!link) return { ok: false, error: 'La solicitud no está enlazada a un borrador de compra.' };
       if (link.status === want) {
-        return { ok: true, detail: want === 'rejected' ? 'Borrador en «No aprobado»' : 'Borrador en «En cotización»' };
+        return { ok: true, detail: want === 'rejected' ? 'Borrador en No aprobado' : 'Borrador en En cotización' };
       }
       if (link.status === 'reject_error') return { ok: false, error: link.error ?? 'No se pudo aplicar el rechazo en SAP.' };
       return { ok: false, wait: true, error: 'Esperando que se aplique la decisión en SAP.' };
@@ -167,8 +168,11 @@ async function runAction(
       if (link.status === 'reject_error') return { ok: false, error: 'No se pudo aplicar el rechazo en SAP.' };
       return { ok: false, wait: true, error: 'Esperando que se aplique el rechazo en SAP.' };
     }
+    // ── Sales · customer price list updates (lib/prices/service.ts) ──
+    case 'prices.apply':
+      return applyPrices(idRequest, triggeredBy);
     default:
-      return { ok: false, error: `La acción «${actionKey}» no tiene ejecutor automático.` };
+      return { ok: false, error: `La acción ${actionKey} no tiene ejecutor automático.` };
   }
 }
 
@@ -232,7 +236,7 @@ async function markError(
     idTaskRequest: task.id,
     idTask: task.id_task,
     stepKind: 'system',
-    stepName: `Tarea «${task.task}» quedó en error`,
+    stepName: `Tarea ${task.task} quedó en error`,
     actionKey,
     triggerEvent: 'on_execute',
     triggeredBy,

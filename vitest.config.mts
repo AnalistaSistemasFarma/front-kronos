@@ -23,6 +23,8 @@ export default defineConfig({
     // `components/sgc/**`: prueba de PARIDAD de las pantallas copiadas de SynerLink (render del marcado).
     include: [
       'lib/**/*.test.ts',
+      // `scripts/ci/**`: English-only guard for code, comments and DB names (2026-11-27).
+      'scripts/ci/**/*.test.ts',
       'app/api/sgc/**/*.test.ts',
       // `app/api/authorization/**`: rutas de Autorizaciones (sesión obligatoria, anti-IDOR).
       'app/api/authorization/**/*.test.ts',
@@ -42,7 +44,7 @@ export default defineConfig({
       'app/api/integrations/orion/**/*.test.ts',
       // `app/api/help-desk/dashboard/**`: Dashboard Helpdesk (subprocess access, aggregates only).
       'app/api/help-desk/dashboard/**/*.test.ts',
-      // Cruce Órdenes de Venta y Compra: rutas OData del Service Layer (funciones puras).
+      // Sales/purchase order match: Service Layer OData paths (pure functions).
       'app/(hub)/process/sales/matchpurchasesalessorders/**/*.test.ts',
       'components/sgc/**/*.test.ts',
       // Medidor del consumo de Anthropic en Proyectos (render del marcado, 2026-10-22).

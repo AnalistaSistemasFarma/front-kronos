@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // INVENTARIO DE EQUIPOS BIOMÉDICOS (fase 2, 2026-11-10): rutas con la sesión y la base simuladas.
 
 const m = vi.hoisted(() => {
-  const names = ['getServerSession', 'getSgcAccessForUser', 'getAccessSubject', 'getBiomedAccessForUser', 'listEquipos', 'resumenInventario', 'crearEquipo', 'idsFiltrados', 'historialEquipo', 'editarEquipo', 'moverEquipos', 'listValores', 'saveValor', 'cobros', 'simularCargue', 'aplicarCargue', 'leerInventarioXlsx', 'asignarArticuloSap', 'findFirst', 'sapLogin', 'sapGet', 'sapLogout'] as const;
+  const names = ['getServerSession', 'getSgcAccessForUser', 'getAccessSubject', 'getBiomedAccessForUser', 'listEquipos', 'resumenInventario', 'crearEquipo', 'idsFiltrados', 'historialEquipo', 'editarEquipo', 'moverEquipos', 'listValores', 'saveValor', 'cobros', 'simularCargue', 'aplicarCargue', 'leerInventarioXlsx', 'asignarArticuloSap', 'findFirst', 'sapLogin', 'sapGet', 'sapLogout', 'resolveDeliveryPoint'] as const;
   return Object.fromEntries(names.map((n) => [n, vi.fn()])) as Record<(typeof names)[number], ReturnType<typeof vi.fn>>;
 });
 
@@ -28,6 +28,7 @@ vi.mock('../../../../lib/biomedica/inventario', () => ({
   aplicarCargue: m.aplicarCargue,
   asignarArticuloSap: m.asignarArticuloSap,
 }));
+vi.mock('../../../../lib/biomedica/sapCustomers', () => ({ withCompanySap: (_db: unknown, _id: number, fn: (get: unknown) => unknown) => fn(vi.fn()), resolveDeliveryPoint: m.resolveDeliveryPoint }));
 vi.mock('../../../../lib/biomedica/inventarioExcel', () => ({ leerInventarioXlsx: m.leerInventarioXlsx, MAX_BYTES_CARGUE: 15 * 1024 * 1024 }));
 vi.mock('../../../../lib/sap/serviceLayer', () => ({ sapLogin: m.sapLogin, sapGet: m.sapGet, sapLogout: m.sapLogout, SapError: class SapError extends Error { status = 502; } }));
 
@@ -87,8 +88,11 @@ describe('Rutas del inventario biomédico', () => {
     m.historialEquipo.mockResolvedValue({ historial: [] });
     expect((await equipo.GET(get('/x?company=3'), params('9'))).status).toBe(200);
     m.moverEquipos.mockResolvedValue({ movidos: 3 });
-    expect(await (await movimiento.POST(send('POST', { company: 3, accion: 'distribuir', ids: [1, 2, 3], cliente: 'SANSMED' }))).json()).toEqual({ movidos: 3 });
-    expect(m.moverEquipos.mock.calls[0][2]).toMatchObject({ accion: 'distribuir', ids: [1, 2, 3], cliente: 'SANSMED' });
+    // 2026-11-30: distribution goes to a SAP delivery point, resolved (read only) before moving the equipment.
+    m.resolveDeliveryPoint.mockResolvedValue({ customerCode: 'C-1', shipToCode: 'URGENCIAS', cliente: 'SANSMED', sede: 'URGENCIAS', zona: null, ciudad: 'Bogotá' });
+    expect(await (await movimiento.POST(send('POST', { company: 3, accion: 'distribuir', ids: [1, 2, 3], customerCode: 'C-1', shipToCode: 'URGENCIAS', cliente: 'otro' }))).json()).toEqual({ movidos: 3 });
+    expect(m.resolveDeliveryPoint.mock.calls[0].slice(1)).toEqual(['C-1', 'URGENCIAS']);
+    expect(m.moverEquipos.mock.calls[0][2]).toMatchObject({ accion: 'distribuir', ids: [1, 2, 3], cliente: 'SANSMED', customerCode: 'C-1', shipToCode: 'URGENCIAS' });
     m.listValores.mockResolvedValue([]);
     expect(await (await valores.GET(get('/x?company=3'))).json()).toEqual({ valores: [] });
     m.saveValor.mockResolvedValue({ codigo: '1', valor: 2, cobrosCompletados: 0 });

@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import { certStatus, httpStatus, isValidHost, pingStatus, uptimePercent, validateNocTarget, worstStatus } from './noc';
+
+describe('noc status rules', () => {
+  it('ping: green when fast, yellow when slow, red when no answer', () => {
+    expect(pingStatus(12).status).toBe('green');
+    expect(pingStatus(350).status).toBe('yellow');
+    expect(pingStatus(null).status).toBe('red');
+  });
+
+  it('http: 2xx green, 4xx yellow, 5xx and no answer red', () => {
+    expect(httpStatus(200, 100).status).toBe('green');
+    expect(httpStatus(200, 4000).status).toBe('yellow');
+    expect(httpStatus(404, 100).status).toBe('yellow');
+    expect(httpStatus(503, 100).status).toBe('red');
+    expect(httpStatus(null, null, 'tiempo agotado').status).toBe('red');
+  });
+
+  it('cert: green over 30 days, yellow within 30 days, red when expired', () => {
+    const now = new Date('2026-12-01T12:00:00Z');
+    expect(certStatus(new Date('2027-06-01T00:00:00Z'), now).status).toBe('green');
+    expect(certStatus(new Date('2026-12-20T00:00:00Z'), now).status).toBe('yellow');
+    expect(certStatus(new Date('2026-11-20T00:00:00Z'), now).status).toBe('red');
+    expect(certStatus(null, now).status).toBe('red');
+  });
+
+  it('worst status and uptime', () => {
+    expect(worstStatus(['green', 'yellow', 'red'])).toBe('red');
+    expect(worstStatus(['green', 'yellow'])).toBe('yellow');
+    expect(worstStatus([])).toBe('unknown');
+    expect(uptimePercent(['green', 'yellow', 'red', 'green'])).toBe(75);
+    expect(uptimePercent([])).toBeNull();
+  });
+});
+
+describe('noc target validation', () => {
+  it('accepts hosts and IPv4, rejects injections and bad IPs', () => {
+    expect(isValidHost('10.0.0.10')).toBe(true);
+    expect(isValidHost('gsslatam.com')).toBe(true);
+    expect(isValidHost('300.1.1.1')).toBe(false);
+    expect(isValidHost('1.2.3')).toBe(false);
+    expect(isValidHost('-c 5 host')).toBe(false);
+    expect(isValidHost('host;rm')).toBe(false);
+  });
+
+  it('normalizes ping and cert targets and requires a URL for http', () => {
+    const ping = validateNocTarget({ kind: 'ping', name: '', target: 'https://Server.local/x' });
+    expect(ping).toEqual({ ok: true, value: { kind: 'ping', name: 'server.local', target: 'server.local' } });
+    expect(validateNocTarget({ kind: 'http', name: 'Web', target: 'gsslatam.com' }).ok).toBe(false);
+    expect(validateNocTarget({ kind: 'http', name: 'Web', target: 'https://www.gsslatam.com' }).ok).toBe(true);
+    expect(validateNocTarget({ kind: 'ftp', target: 'x' }).ok).toBe(false);
+  });
+});

@@ -29,7 +29,7 @@ async function ctx(companyIdRaw: unknown) {
   const companyId = Number(companyIdRaw);
   if (!companyId) return { error: NextResponse.json({ error: 'Falta companyId' }, { status: 400 }) };
   const access = await salesEndpointForUser(email, companyId, 'write');
-  if (!access?.endpoint) return { error: NextResponse.json({ error: 'Sin permiso «Ventas · Gestionar ofertas» en esta empresa.' }, { status: 403 }) };
+  if (!access?.endpoint) return { error: NextResponse.json({ error: 'Sin permiso Ventas · Gestionar ofertas en esta empresa.' }, { status: 403 }) };
   const user = await prisma.user.findUnique({ where: { email }, select: { id: true } });
   if (!user) return { error: NextResponse.json({ error: 'Usuario no encontrado.' }, { status: 401 }) };
   return { companyId, endpoint: access.endpoint, userId: user.id };
@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({
           draft: {
             docEntry: one, docNum: d.DocNum, cardCode: d.CardCode, cardName: d.CardName, dueDate: String(d.DocDueDate ?? '').slice(0, 10),
-            numAtCard: d.NumAtCard ?? '', pickRemark: d.PickRemark ?? '', comments: d.Comments ?? '', shipTo: d.ShipToCode ?? '', payTo: d.PayToCode ?? '',
+            numAtCard: d.NumAtCard ?? '', pickRemark: d.PickRemark ?? '', comments: d.Comments ?? '', interComments: d.U_SEND_InterComments ?? '', shipTo: d.ShipToCode ?? '', payTo: d.PayToCode ?? '',
             state: d.U_SEND_State, open: d.DocumentStatus === 'bost_Open',
             lines: (d.DocumentLines ?? []).map((l) => ({
               ItemCode: l.ItemCode, ItemDescription: l.ItemDescription, Quantity: l.Quantity, UnitPrice: l.UnitPrice ?? l.Price,

@@ -6,6 +6,8 @@ import { createAndSendNotifications } from '../notifications.js';
 import { createGeneralRequest } from '../requests-general/createGeneralRequest';
 import { sapGet, sapLogin, sapLogout, sapPatch, SapError, type SapSession } from '../sap/serviceLayer';
 import { publishApprovedDraft, publishSap } from './publish';
+import { sapLookups, validateLinesInSap } from './validateSap';
+import type { DraftLine } from './drafts';
 import { startStep, finishStep, withStep, type TriggeredBy } from '../workflow-sap/executionLog';
 import { isAuthorizationEffectEnabled } from '../workflow-sap/config';
 import { instantiateOutcomeTasks } from '../workflow-sap/outcomeTasks';
@@ -108,6 +110,12 @@ export async function refreshRequestTexts(sap: SapSession, companyId: number, do
     .query(`UPDATE requests_general SET subject_request = @s, description = @d WHERE id = @id;`);
 }
 
+/** "DocumentLines[2].ItemCode" -> "Línea 3: ". */
+function lineLabel(field: string): string {
+  const m = /^DocumentLines\[(\d+)\]/.exec(field);
+  return m ? `Línea ${Number(m[1]) + 1}: ` : '';
+}
+
 /** Envia un borrador a autorizar. `sap` es la sesion abierta con el permiso del usuario. */
 export async function sendToAuthorize(params: {
   sap: SapSession;
@@ -147,6 +155,17 @@ export async function sendToAuthorize(params: {
   }
   const user = await prisma.user.findUnique({ where: { email: userEmail }, select: { id: true } });
   if (!user) return { ok: false, status: 401, error: 'Usuario no encontrado.' };
+
+  // Before opening the flow: a missing item or a partner that is not a supplier
+  // would only fail when publishing the firm document, after authorization.
+  if (!params.asDraft) {
+    const full = await sapGet<{ DocumentLines?: DraftLine[] }>(sap, `Drafts(${docEntry})?$select=DocumentLines`);
+    const errors = await validateLinesInSap(full.DocumentLines ?? [], sapLookups(sap));
+    if (errors.length > 0) {
+      const detail = errors.map((e) => `${lineLabel(e.field)}${e.error}`).join(' ');
+      return { ok: false, status: 422, error: `No se envió a autorizar. ${detail}` };
+    }
+  }
 
   const texts = await requestTextsFromSap(sap, docEntry);
   const subject = texts.subject;
@@ -226,7 +245,7 @@ export async function sendToAuthorize(params: {
       const id = await startStep({
         idRequest,
         stepKind: 'sap',
-        stepName: 'Pasar a «Por autorizar»',
+        stepName: 'Pasar a Por autorizar',
         actionKey: 'purchase.state_to_authorize',
         triggerEvent: 'on_start',
         triggeredBy: 'user',
@@ -238,7 +257,7 @@ export async function sendToAuthorize(params: {
       {
         idRequest,
         stepKind: 'sap',
-        stepName: 'Pasar a «Por autorizar»',
+        stepName: 'Pasar a Por autorizar',
         actionKey: 'purchase.state_to_authorize',
         triggerEvent: 'on_start',
         triggeredBy: 'user',
@@ -376,7 +395,14 @@ export async function onAuthorizationDecision(
                 status: 'ok',
                 sapDocEntry: res.firmDocEntry,
                 sapDocNum: res.firmDocNum ?? null,
-                responseSummary: res.resumed ? 'Reanudada sin duplicar' : 'Creada',
+                responseSummary: res.droppedAttachment
+                  ? {
+                      result: res.resumed ? 'Reanudada sin duplicar' : 'Creada',
+                      droppedAttachment: res.droppedAttachment,
+                    }
+                  : res.resumed
+                    ? 'Reanudada sin duplicar'
+                    : 'Creada',
               }
             : { status: 'error', error: res.error, responseSummary: { estado: res.state } }
       );
@@ -394,7 +420,7 @@ export async function onAuthorizationDecision(
       const id = await startStep({
         idRequest: link.id_request_general,
         stepKind: 'sap',
-        stepName: 'Pasar a «No aprobado»',
+        stepName: 'Pasar a No aprobado',
         actionKey: 'purchase.state_rejected',
         triggerEvent: 'on_reject',
         triggeredBy,
@@ -418,7 +444,7 @@ export async function onAuthorizationDecision(
       {
         idRequest: link.id_request_general,
         stepKind: 'sap',
-        stepName: 'Pasar a «No aprobado»',
+        stepName: 'Pasar a No aprobado',
         actionKey: 'purchase.state_rejected',
         triggerEvent: 'on_reject',
         triggeredBy,
@@ -512,7 +538,7 @@ export async function sendToQuotation(params: {
   if (!link) return { ok: false, status: 404, error: 'La solicitud no tiene una autorizacion pendiente.' };
 
   if (!(await isAuthorizationEffectEnabled(link.id_request_general, 'on_quote', 'purchase.state_quotation'))) {
-    return { ok: false, status: 409, error: 'El flujo de esta solicitud no tiene habilitado «Enviar a cotizar».' };
+    return { ok: false, status: 409, error: 'El flujo de esta solicitud no tiene habilitado Enviar a cotizar.' };
   }
 
   const user = await prisma.user.findUnique({ where: { email: userEmail }, select: { id: true } });
@@ -538,7 +564,7 @@ export async function sendToQuotation(params: {
       {
         idRequest: link.id_request_general,
         stepKind: 'sap',
-        stepName: 'Pasar a «En cotización»',
+        stepName: 'Pasar a En cotización',
         actionKey: 'purchase.state_quotation',
         triggerEvent: 'on_quote',
         triggeredBy: 'user',
@@ -611,14 +637,14 @@ export async function moveDraftToAuthorize(
   try {
     const draft = await sapGet<Record<string, unknown>>(sap, `Drafts(${link.doc_entry})?$select=DocEntry,U_SEND_State`);
     const state = normalizeState(draft.U_SEND_State);
-    if (state === 'LA') return { ok: true, detail: `Borrador ${link.doc_entry} ya está «Por autorizar»` };
+    if (state === 'LA') return { ok: true, detail: `Borrador ${link.doc_entry} ya está Por autorizar` };
     const check = checkTransition(state, state === 'ENC' ? 'reenviar' : 'enviar');
     if (!check.ok) return { ok: false, error: check.error };
     await withStep(
       {
         idRequest,
         stepKind: 'sap',
-        stepName: 'Pasar a «Por autorizar»',
+        stepName: 'Pasar a Por autorizar',
         actionKey: 'purchase.state_to_authorize',
         triggerEvent: 'on_execute',
         triggeredBy,
@@ -632,7 +658,7 @@ export async function moveDraftToAuthorize(
         }),
       () => ({ status: 'ok', sapDocEntry: link.doc_entry })
     );
-    return { ok: true, detail: `Borrador ${link.doc_entry} pasó a «Por autorizar»` };
+    return { ok: true, detail: `Borrador ${link.doc_entry} pasó a Por autorizar` };
   } catch (e) {
     return { ok: false, error: e instanceof SapError ? e.friendly : (e as Error).message };
   } finally {

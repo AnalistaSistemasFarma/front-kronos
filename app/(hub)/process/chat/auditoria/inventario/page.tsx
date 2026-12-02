@@ -10,6 +10,7 @@ import {
   Center,
   Group,
   Loader,
+  SegmentedControl,
   Select,
   SimpleGrid,
   Stack,
@@ -29,6 +30,7 @@ import {
   IconRefresh,
   IconSearch,
 } from '@tabler/icons-react';
+import MachinesSection from './machines-section';
 
 /**
  * AUDITORÍA DE AGENTES → INVENTARIO (F1, solo lectura) — qué tiene cada agente.
@@ -478,6 +480,7 @@ export default function AuditoriaInventarioPage() {
   const [q, setQ] = useState('');
   const [equipo, setEquipo] = useState<string | null>(null);
   const [riesgo, setRiesgo] = useState<string | null>(null);
+  const [view, setView] = useState<'agents' | 'machines'>('agents');
 
   const cargar = useCallback(async () => {
     try {
@@ -672,168 +675,185 @@ export default function AuditoriaInventarioPage() {
           {ultimo?.finishedAt && ` Último escaneo: ${fechaHora(ultimo.finishedAt)}`}
         </Text>
 
-        {aviso && (
-          <Alert
-            color={aviso.color}
-            radius='md'
-            mb='md'
-            title={aviso.titulo}
-            withCloseButton
-            onClose={() => setAviso(null)}
-            icon={
-              aviso.color === 'green' ? (
-                <IconCircleCheck size={18} />
-              ) : aviso.color === 'yellow' ? (
-                <IconAlertTriangle size={18} />
-              ) : (
-                <IconAlertCircle size={18} />
-              )
-            }
-          >
-            {aviso.texto}
-          </Alert>
-        )}
+        <SegmentedControl
+          mb='md'
+          value={view}
+          onChange={(v) => setView(v === 'machines' ? 'machines' : 'agents')}
+          data={[
+            { value: 'agents', label: 'Agentes' },
+            { value: 'machines', label: 'Máquinas' },
+          ]}
+        />
 
-        {pendiente && (
-          <Alert color='blue' radius='md' mb='md' icon={<Loader size={16} />}>
-            Escaneo #{pendiente.id} {pendiente.status === 'en_curso' ? 'en curso' : 'pendiente'}
-            {pendiente.requestedBy ? `, pedido por ${pendiente.requestedBy}` : ''} el{' '}
-            {fechaHora(pendiente.requestedAt)}
-          </Alert>
-        )}
-
-        {ultimo?.errorSummary && (
-          <Alert color='yellow' radius='md' mb='md' icon={<IconAlertTriangle size={18} />}>
-            Último escaneo con novedades: {ultimo.errorSummary}
-          </Alert>
-        )}
-
-        <Card withBorder radius='md' padding='md' mb='md' className='chat-surface'>
-          <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing='sm'>
-            <TextInput
-              label='Buscar'
-              size='xs'
-              placeholder='Agente, empresa, MCP o skill'
-              leftSection={<IconSearch size={14} />}
-              value={q}
-              onChange={(e) => setQ(e.currentTarget.value)}
-            />
-            <Select
-              label='Equipo'
-              size='xs'
-              placeholder='Todos'
-              clearable
-              value={equipo}
-              onChange={setEquipo}
-              data={opcionesEquipo}
-            />
-            <Select
-              label='Riesgo'
-              size='xs'
-              placeholder='Todos'
-              clearable
-              value={riesgo}
-              onChange={setRiesgo}
-              data={[
-                { value: 'con-hallazgos', label: 'Con hallazgos abiertos' },
-                { value: 'critico', label: 'Con hallazgos críticos' },
-                { value: 'alto', label: 'Con hallazgos altos' },
-                { value: 'medio', label: 'Con hallazgos medios' },
-                { value: 'bajo', label: 'Con hallazgos bajos' },
-                { value: 'sin-escanear', label: 'Sin escanear' },
-              ]}
-            />
-            {datos?.puedeEscanear && (
-              <Group mt={20} gap='xs'>
-                <Button
-                  size='xs'
-                  leftSection={<IconRefresh size={14} />}
-                  loading={pidiendo}
-                  disabled={Boolean(pendiente)}
-                  onClick={() => void reescanear()}
-                >
-                  Re-escanear
-                </Button>
-              </Group>
-            )}
-          </SimpleGrid>
-        </Card>
-
-        {error && (
-          <Alert color='red' radius='md' icon={<IconAlertCircle size={18} />} mb='md'>
-            {error}
-          </Alert>
-        )}
-
-        {!datos && !error && (
-          <Center py='xl'>
-            <Loader size='sm' />
-          </Center>
-        )}
-
-        {datos && (
+        {view === 'machines' ? (
+          <MachinesSection />
+        ) : (
           <>
+
+            {aviso && (
+              <Alert
+                color={aviso.color}
+                radius='md'
+                mb='md'
+                title={aviso.titulo}
+                withCloseButton
+                onClose={() => setAviso(null)}
+                icon={
+                  aviso.color === 'green' ? (
+                    <IconCircleCheck size={18} />
+                  ) : aviso.color === 'yellow' ? (
+                    <IconAlertTriangle size={18} />
+                  ) : (
+                    <IconAlertCircle size={18} />
+                  )
+                }
+              >
+                {aviso.texto}
+              </Alert>
+            )}
+
+            {pendiente && (
+              <Alert color='blue' radius='md' mb='md' icon={<Loader size={16} />}>
+                Escaneo #{pendiente.id} {pendiente.status === 'en_curso' ? 'en curso' : 'pendiente'}
+                {pendiente.requestedBy ? `, pedido por ${pendiente.requestedBy}` : ''} el{' '}
+                {fechaHora(pendiente.requestedAt)}
+              </Alert>
+            )}
+
+            {ultimo?.errorSummary && (
+              <Alert color='yellow' radius='md' mb='md' icon={<IconAlertTriangle size={18} />}>
+                Último escaneo con novedades: {ultimo.errorSummary}
+              </Alert>
+            )}
+
             <Card withBorder radius='md' padding='md' mb='md' className='chat-surface'>
-              <Text fw={600} size='sm' mb={6}>
-                Resumen
-              </Text>
-              <Group gap='xl' wrap='wrap'>
-                <div>
-                  <Text size='xs' c='dimmed'>
-                    Agentes registrados
-                  </Text>
-                  <Text fw={700}>{agentes.length}</Text>
-                </div>
-                <div>
-                  <Text size='xs' c='dimmed'>
-                    Escaneados
-                  </Text>
-                  <Text fw={700}>{resumen.escaneados}</Text>
-                </div>
-                <div>
-                  <Text size='xs' c='dimmed'>
-                    Sin escanear
-                  </Text>
-                  <Text>{resumen.sinEscanear}</Text>
-                </div>
-                <div>
-                  <Text size='xs' c='dimmed'>
-                    MCP con escritura
-                  </Text>
-                  <Text>{resumen.mcpEscritura}</Text>
-                </div>
-                {SEVERIDADES.map((s) => (
-                  <div key={s}>
-                    <Text size='xs' c='dimmed'>
-                      Hallazgos {PLURAL_SEVERIDAD[s]}
-                    </Text>
-                    <Text
-                      fw={resumen[s] > 0 && (s === 'critico' || s === 'alto') ? 700 : undefined}
-                      c={resumen[s] > 0 ? COLOR_SEVERIDAD[s] : undefined}
+              <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing='sm'>
+                <TextInput
+                  label='Buscar'
+                  size='xs'
+                  placeholder='Agente, empresa, MCP o skill'
+                  leftSection={<IconSearch size={14} />}
+                  value={q}
+                  onChange={(e) => setQ(e.currentTarget.value)}
+                />
+                <Select
+                  label='Equipo'
+                  size='xs'
+                  placeholder='Todos'
+                  clearable
+                  value={equipo}
+                  onChange={setEquipo}
+                  data={opcionesEquipo}
+                />
+                <Select
+                  label='Riesgo'
+                  size='xs'
+                  placeholder='Todos'
+                  clearable
+                  value={riesgo}
+                  onChange={setRiesgo}
+                  data={[
+                    { value: 'con-hallazgos', label: 'Con hallazgos abiertos' },
+                    { value: 'critico', label: 'Con hallazgos críticos' },
+                    { value: 'alto', label: 'Con hallazgos altos' },
+                    { value: 'medio', label: 'Con hallazgos medios' },
+                    { value: 'bajo', label: 'Con hallazgos bajos' },
+                    { value: 'sin-escanear', label: 'Sin escanear' },
+                  ]}
+                />
+                {datos?.puedeEscanear && (
+                  <Group mt={20} gap='xs'>
+                    <Button
+                      size='xs'
+                      leftSection={<IconRefresh size={14} />}
+                      loading={pidiendo}
+                      disabled={Boolean(pendiente)}
+                      onClick={() => void reescanear()}
                     >
-                      {resumen[s]}
-                    </Text>
-                  </div>
-                ))}
-              </Group>
-              <Text size='xs' c='dimmed' mt={8}>
-                Los hallazgos se calculan solos con cada escaneo: si el riesgo deja de aparecer, el
-                hallazgo se cierra. Solo se incluyen los agentes registrados en SynerLink.
-              </Text>
+                      Re-escanear
+                    </Button>
+                  </Group>
+                )}
+              </SimpleGrid>
             </Card>
 
-            <Text size='sm' c='dimmed' mb={6}>
-              {filtrados.length} de {agentes.length} agentes
-            </Text>
-            <SimpleGrid cols={{ base: 1, md: 2, xl: 3 }} spacing='sm'>
-              {filtrados.map((a) => (
-                <TarjetaAgente key={a.idAgent} a={a} />
-              ))}
-            </SimpleGrid>
-            {filtrados.length === 0 && (
-              <Text size='sm' c='dimmed' ta='center' py='xl'>
-                Ningún agente coincide con esos filtros.
-              </Text>
+            {error && (
+              <Alert color='red' radius='md' icon={<IconAlertCircle size={18} />} mb='md'>
+                {error}
+              </Alert>
+            )}
+
+            {!datos && !error && (
+              <Center py='xl'>
+                <Loader size='sm' />
+              </Center>
+            )}
+
+            {datos && (
+              <>
+                <Card withBorder radius='md' padding='md' mb='md' className='chat-surface'>
+                  <Text fw={600} size='sm' mb={6}>
+                    Resumen
+                  </Text>
+                  <Group gap='xl' wrap='wrap'>
+                    <div>
+                      <Text size='xs' c='dimmed'>
+                        Agentes registrados
+                      </Text>
+                      <Text fw={700}>{agentes.length}</Text>
+                    </div>
+                    <div>
+                      <Text size='xs' c='dimmed'>
+                        Escaneados
+                      </Text>
+                      <Text fw={700}>{resumen.escaneados}</Text>
+                    </div>
+                    <div>
+                      <Text size='xs' c='dimmed'>
+                        Sin escanear
+                      </Text>
+                      <Text>{resumen.sinEscanear}</Text>
+                    </div>
+                    <div>
+                      <Text size='xs' c='dimmed'>
+                        MCP con escritura
+                      </Text>
+                      <Text>{resumen.mcpEscritura}</Text>
+                    </div>
+                    {SEVERIDADES.map((s) => (
+                      <div key={s}>
+                        <Text size='xs' c='dimmed'>
+                          Hallazgos {PLURAL_SEVERIDAD[s]}
+                        </Text>
+                        <Text
+                          fw={resumen[s] > 0 && (s === 'critico' || s === 'alto') ? 700 : undefined}
+                          c={resumen[s] > 0 ? COLOR_SEVERIDAD[s] : undefined}
+                        >
+                          {resumen[s]}
+                        </Text>
+                      </div>
+                    ))}
+                  </Group>
+                  <Text size='xs' c='dimmed' mt={8}>
+                    Los hallazgos se calculan solos con cada escaneo: si el riesgo deja de aparecer, el
+                    hallazgo se cierra. Solo se incluyen los agentes registrados en SynerLink.
+                  </Text>
+                </Card>
+
+                <Text size='sm' c='dimmed' mb={6}>
+                  {filtrados.length} de {agentes.length} agentes
+                </Text>
+                <SimpleGrid cols={{ base: 1, md: 2, xl: 3 }} spacing='sm'>
+                  {filtrados.map((a) => (
+                    <TarjetaAgente key={a.idAgent} a={a} />
+                  ))}
+                </SimpleGrid>
+                {filtrados.length === 0 && (
+                  <Text size='sm' c='dimmed' ta='center' py='xl'>
+                    Ningún agente coincide con esos filtros.
+                  </Text>
+                )}
+              </>
             )}
           </>
         )}

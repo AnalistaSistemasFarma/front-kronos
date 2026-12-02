@@ -6,6 +6,7 @@ import { authOptions } from '../../auth/[...nextauth]/route';
 import { companySap } from '../../../../lib/purchases/authorization';
 import { canReadLinkedSale } from '../../../../lib/sales/requestAccess';
 import { orderLookupFilter } from '../../../../lib/sales/publish';
+import { attachmentFiles, type AttachmentFile } from '../../../../lib/sales/attachments';
 import { OBJ, quotationOf, targetsPath, toDoc, uniqueDocs, type RelDoc } from '../../../../lib/sales/relations';
 import { sapGet, sapLogout, SapError } from '../../../../lib/sap/serviceLayer';
 
@@ -25,7 +26,7 @@ export async function GET(request: NextRequest) {
     const r = await pool.request().input('r', sql.Int, requestId).query(
       `SELECT TOP 1 id_company, doc_entry, status, order_doc_entry, error FROM dbo.sales_authorization WHERE id_request_general = @r
        IF @@ROWCOUNT = 0
-         -- Oferta guardada en borrador (sin flujo todavía): su solicitud está «En Borrador».
+         -- Oferta guardada en borrador (sin flujo todavía): su solicitud está En Borrador.
          SELECT TOP 1 id_company, doc_entry, CASE status WHEN N'anulado' THEN N'cancelled' ELSE N'borrador' END AS status, NULL AS order_doc_entry, NULL AS error
          FROM dbo.sales_offer_draft WHERE id_request_general = @r AND status IN (N'borrador', N'anulado');`
     );
@@ -78,6 +79,12 @@ export async function GET(request: NextRequest) {
           }
         }
       }
+      // Annexes of the offer (SAP Attachments2): a broken entry never hides the offer.
+      let attachments: AttachmentFile[] = [];
+      if (draft.AttachmentEntry) {
+        const att = await sapGet<{ Attachments2_Lines?: Record<string, unknown>[] }>(sap, `Attachments2(${Number(draft.AttachmentEntry)})`).catch(() => null);
+        attachments = attachmentFiles(att);
+      }
       return NextResponse.json(
         {
           sale: {
@@ -88,7 +95,7 @@ export async function GET(request: NextRequest) {
             draft: {
               DocNum: draft.DocNum, CardCode: draft.CardCode, CardName: draft.CardName, NumAtCard: draft.NumAtCard,
               DocDate: draft.DocDate, DocDueDate: draft.DocDueDate, ShipToCode: draft.ShipToCode, Address2: draft.Address2,
-              Comments: draft.Comments, DocTotal: draft.DocTotal, VatSum: draft.VatSum, DocCurrency: draft.DocCurrency,
+              Comments: draft.Comments, U_SEND_InterComments: draft.U_SEND_InterComments, PickRemark: draft.PickRemark, DocTotal: draft.DocTotal, VatSum: draft.VatSum, DocCurrency: draft.DocCurrency,
               U_SEND_State: draft.U_SEND_State, DocumentStatus: draft.DocumentStatus,
               DocumentLines: (draft.DocumentLines ?? []).map((l) => ({
                 ItemCode: l.ItemCode, ItemDescription: l.ItemDescription, Quantity: l.Quantity, UnitPrice: l.UnitPrice ?? l.Price,
@@ -96,6 +103,7 @@ export async function GET(request: NextRequest) {
               })),
             },
             relations: docs,
+            attachments,
             warnings,
             sapErrors,
           },
