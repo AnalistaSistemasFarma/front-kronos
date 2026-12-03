@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '../../../../../../../../lib/prisma';
 import { serializeMessage } from '../../../../../../../../lib/chat/conversations';
+import { deletedMessageIds } from '../../../../../../../../lib/chat/message-edit';
 import { readClientOrigin } from '../../../../../../../../lib/chat/client-origin';
 import { normalizeMessageBody } from '../../../../../../../../lib/chat/constants';
 import { MAX_CHAT_ATTACHMENT_BYTES, isBlockedAttachmentExtension } from '../../../../../../../../lib/chat/attachments';
@@ -180,6 +181,8 @@ async function mensajeVisible(rawId: string, rawMessageId: string) {
   // Mismo 404 para «no existe» y «es de otra conversación».
   if (!mensaje || mensaje.id_conversation !== guard.conversationId) return { response: noEncontrado() };
   if (mensaje.role === 'system') return { response: badRequest('Los avisos del sistema no se reenvían.') };
+  // Deleted message (2026-12-03): nothing left to forward.
+  if ((await deletedMessageIds([idMessage])).size > 0) return { response: badRequest('Un mensaje eliminado no se reenvía.') };
 
   // Si la tabla de stickers aún no existe en esa base, no hay stickers que frenar.
   const media = await prisma.chatMessageMedia

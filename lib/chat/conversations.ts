@@ -73,6 +73,12 @@ export interface ChatMessagePayload {
   media?: ChatMediaDto;
   /** The agent sent it on its own (chat_agent_initiated_message, 2026-11-24). Only travels when true. */
   agentInitiated?: boolean;
+  /** Last edit time (chat_message_edit, 2026-12-03). Only travels on edited messages. */
+  editedAt?: string;
+  /** Deleted by its author (2026-12-03): no content, no attachments. Only travels when true. */
+  deleted?: boolean;
+  /** This message is the notice posted for an agent about message `noticeFor` (2026-12-03). */
+  noticeFor?: number;
 }
 
 /**

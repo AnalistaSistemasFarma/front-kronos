@@ -165,6 +165,10 @@ export interface ChatThreadState {
   react: (idMessage: number, emoji: string) => Promise<void>;
   /** Envía un GIF o un sticker (2026-10-20). */
   sendMedia: (media: MediaParaEnviar, cita?: ChatReplyToDto | null) => Promise<boolean>;
+  /** Edit MY message (2026-12-03). Resolves to an error text for the person, or null on success. */
+  editMessage: (idMessage: number, body: string) => Promise<string | null>;
+  /** Delete MY message (2026-12-03). Resolves to an error text for the person, or null on success. */
+  deleteMessage: (idMessage: number) => Promise<string | null>;
   loadOlder: () => Promise<void>;
   markRead: () => Promise<void>;
 }
@@ -245,6 +249,10 @@ export function useChatConversation(
   const reaccionCursorRef = useRef<number | null>(null);
   // El servidor no tiene las tablas de reacciones: se deja de preguntar.
   const sinReaccionesRef = useRef(false);
+  // Edit cursor (2026-12-03): highest chat_message_edit id seen in this thread (null = unknown).
+  const editCursorRef = useRef<number | null>(null);
+  // The server has no chat_message_edit table: stop asking.
+  const noEditsRef = useRef(false);
   const olderCursorRef = useRef<number | null>(null);
   const timerRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -324,6 +332,7 @@ export function useChatConversation(
     setError(null);
     setClaveCargada(targetKey);
     reaccionCursorRef.current = null;
+    editCursorRef.current = null;
 
     if (target === null) return;
 
@@ -349,6 +358,8 @@ export function useChatConversation(
       nextCursor: number | null;
       /** Desde dónde preguntar por reacciones nuevas (2026-10-20). */
       reactionCursor?: number;
+      /** Where to ask for edited/deleted messages from (2026-12-03). */
+      editCursor?: number;
     };
     const pedirHistorial = (idConversation: number) =>
       chatGetJson<Historial>(
@@ -367,6 +378,7 @@ export function useChatConversation(
       olderCursorRef.current = history?.nextCursor ?? null;
       cursorRef.current = ordered.length > 0 ? ordered[ordered.length - 1].id : 0;
       if (typeof history?.reactionCursor === 'number') reaccionCursorRef.current = history.reactionCursor;
+      if (typeof history?.editCursor === 'number') editCursorRef.current = history.editCursor;
     };
 
     void (async () => {
@@ -537,8 +549,10 @@ export function useChatConversation(
     try {
       const preguntaReacciones = !sinReaccionesRef.current;
       const rq = preguntaReacciones ? `&rafter=${reaccionCursorRef.current ?? 0}` : '';
+      const asksEdits = !noEditsRef.current;
+      const eq = asksEdits ? `&eafter=${editCursorRef.current ?? 0}` : '';
       const data = await chatGetJson<ChatPollDto>(
-        `/api/chat/conversations/${conversationId}/poll?after=${cursorRef.current}&hidden=${hidden ? 1 : 0}${rq}`,
+        `/api/chat/conversations/${conversationId}/poll?after=${cursorRef.current}&hidden=${hidden ? 1 : 0}${rq}${eq}`,
         controller.signal
       );
 
@@ -562,6 +576,19 @@ export function useChatConversation(
             setMessages((prev) =>
               prev.map((m) => (cambios[m.id] !== undefined ? { ...m, reactions: cambios[m.id] } : m))
             );
+          }
+        }
+      }
+
+      // Edited / deleted messages (by anyone, also mine from another tab): replaced whole.
+      if (asksEdits) {
+        if (!data.edits) {
+          noEditsRef.current = true;
+        } else {
+          editCursorRef.current = Math.max(editCursorRef.current ?? 0, data.edits.cursor);
+          const changedById = new Map(data.edits.messages.map((m) => [m.id, m]));
+          if (changedById.size > 0) {
+            setMessages((prev) => prev.map((m) => changedById.get(m.id) ?? m));
           }
         }
       }
@@ -769,6 +796,47 @@ export function useChatConversation(
     [poll]
   );
 
+  /* ─────────────── Edit / delete my message (2026-12-03) ─────────────── */
+
+  const changeMessage = useCallback(
+    async (idMessage: number, method: 'PATCH' | 'DELETE', body?: string): Promise<string | null> => {
+      const conversationId = conversationIdRef.current;
+      if (conversationId === null || idMessage <= 0) return 'El mensaje aún no se ha guardado.';
+      try {
+        const res = await chatFetch(`/api/chat/conversations/${conversationId}/messages/${idMessage}`, {
+          method,
+          // A body also on DELETE: IIS answers 411 to some body-less requests.
+          body: JSON.stringify(method === 'PATCH' ? { body } : {}),
+        });
+        const payload = (await res.json().catch(() => null)) as {
+          message?: ChatMessageDto | null;
+          notice?: ChatMessageDto | null;
+          error?: string;
+        } | null;
+        if (!res.ok) {
+          return payload?.error ?? (method === 'PATCH' ? 'No se pudo editar el mensaje.' : 'No se pudo eliminar el mensaje.');
+        }
+        const updated = payload?.message;
+        if (updated) setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+        // The notice shows at once; the poll cursor is NOT moved (it could skip an agent reply
+        // written in between) — the poll returns it again and mergeMessages drops the duplicate.
+        if (payload?.notice) mergeMessages([payload.notice]);
+        notifyChatRefresh();
+        return null;
+      } catch (err) {
+        if (isAbortError(err)) return null;
+        return method === 'PATCH' ? 'No se pudo editar el mensaje.' : 'No se pudo eliminar el mensaje.';
+      }
+    },
+    [mergeMessages]
+  );
+
+  const editMessage = useCallback(
+    (idMessage: number, body: string) => changeMessage(idMessage, 'PATCH', body),
+    [changeMessage]
+  );
+  const deleteMessage = useCallback((idMessage: number) => changeMessage(idMessage, 'DELETE'), [changeMessage]);
+
   /* ─────────────── Reacciones, GIF y stickers (2026-10-20) ─────────────── */
 
   const react = useCallback(async (idMessage: number, emoji: string) => {
@@ -953,6 +1021,8 @@ export function useChatConversation(
     send,
     react,
     sendMedia,
+    editMessage,
+    deleteMessage,
     loadOlder,
     markRead,
   };

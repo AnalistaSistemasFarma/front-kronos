@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { destinosDe, reenviarArchivo } from '../../../../../../lib/chat/reenviar-archivo';
 import { prisma } from '../../../../../../lib/prisma';
+import { deletedMessageIds } from '../../../../../../lib/chat/message-edit';
 import {
   guardConversation,
   jsonNoStore,
@@ -97,10 +98,13 @@ async function adjuntoVisible(
       content_type: true,
       size_bytes: true,
       onedrive_item_id: true,
+      id_message: true,
       message: { select: { id_conversation: true } },
     },
   });
   if (!fila || !fila.onedrive_item_id) return { response: notFound() };
+  // Deleted message (2026-12-03): its files are not forwarded.
+  if ((await deletedMessageIds([fila.id_message])).size > 0) return { response: notFound() };
 
   const guard = await guardConversation(String(fila.message.id_conversation));
   if ('response' in guard) return { response: notFound() };
