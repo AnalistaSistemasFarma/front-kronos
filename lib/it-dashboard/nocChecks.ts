@@ -100,6 +100,7 @@ export function hostOf(kind: NocKind, target: string): string {
   }
 }
 
+// eslint-disable-next-line security/detect-unsafe-regex -- bounded repetitions, no nested unbounded quantifier
 const IPV4_IN_LINE = /(\d{1,3}(?:\.\d{1,3}){3})/;
 
 /** Reads the ping output: packets received and average time. */
