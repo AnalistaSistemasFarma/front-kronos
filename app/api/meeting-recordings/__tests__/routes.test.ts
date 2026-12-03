@@ -90,16 +90,16 @@ describe('browser routes', () => {
 
   it('chunk upload: 401 without session, 400 bad indexes, owner-only load, stores bytes', async () => {
     m.resolveSessionUser.mockResolvedValue(null);
-    const r1 = await chunkPUT(new NextRequest('http://x/api/meeting-recordings/7/chunks?segment=0&seq=0', { method: 'PUT', body: new Uint8Array([1]) }), params('7'));
+    const r1 = (await chunkPUT(new NextRequest('http://x/api/meeting-recordings/7/chunks?segment=0&seq=0', { method: 'PUT', body: new Uint8Array([1]) }), params('7'))) as Response;
     expect(r1.status).toBe(401);
 
     m.resolveSessionUser.mockResolvedValue(user);
-    const r2 = await chunkPUT(new NextRequest('http://x/api/meeting-recordings/7/chunks?segment=a&seq=0', { method: 'PUT', body: new Uint8Array([1]) }), params('7'));
+    const r2 = (await chunkPUT(new NextRequest('http://x/api/meeting-recordings/7/chunks?segment=a&seq=0', { method: 'PUT', body: new Uint8Array([1]) }), params('7'))) as Response;
     expect(r2.status).toBe(400);
 
     m.loadRecordingForUser.mockResolvedValue({ recording: { id_recording: 7 } });
     m.appendChunk.mockResolvedValue({ duplicate: false });
-    const r3 = await chunkPUT(new NextRequest('http://x/api/meeting-recordings/7/chunks?segment=0&seq=2', { method: 'PUT', body: new Uint8Array([1, 2]) }), params('7'));
+    const r3 = (await chunkPUT(new NextRequest('http://x/api/meeting-recordings/7/chunks?segment=0&seq=2', { method: 'PUT', body: new Uint8Array([1, 2]) }), params('7'))) as Response;
     expect(r3.status).toBe(200);
     expect(m.loadRecordingForUser).toHaveBeenCalledWith(user, 7, { ownerOnly: true });
     expect(m.appendChunk).toHaveBeenCalledWith({ id_recording: 7 }, 0, 2, expect.any(Uint8Array));
@@ -107,10 +107,10 @@ describe('browser routes', () => {
 
   it('chunk upload rejects oversized bodies (413)', async () => {
     m.resolveSessionUser.mockResolvedValue(user);
-    const res = await chunkPUT(
+    const res = (await chunkPUT(
       new NextRequest('http://x/api/meeting-recordings/7/chunks?segment=0&seq=0', { method: 'PUT', body: new Uint8Array([1]), headers: { 'content-length': String(9 * 1024 * 1024) } }),
       params('7')
-    );
+    )) as Response;
     expect(res.status).toBe(413);
   });
 });

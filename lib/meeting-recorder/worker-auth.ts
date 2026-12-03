@@ -19,7 +19,7 @@ function digest(value: string): Buffer {
 
 export type WorkerAuth = { ok: true; workerId: string } | { ok: false; status: 401 | 503; error: string };
 
-export function checkWorkerAuth(headers: Headers, env: NodeJS.ProcessEnv = process.env): WorkerAuth {
+export function checkWorkerAuth(headers: Headers, env: Record<string, string | undefined> = process.env): WorkerAuth {
   const expected = String(env.MEETING_TRANSCRIBER_TOKEN ?? '').trim();
   if (expected.length < MIN_TOKEN_CHARS) return { ok: false, status: 503, error: 'Transcriptor no configurado.' };
   const header = headers.get('authorization') ?? '';

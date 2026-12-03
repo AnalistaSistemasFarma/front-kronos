@@ -19,7 +19,7 @@ import path from 'node:path';
  * The bytes are written to a temp name and renamed, so a cut request never leaves half a chunk.
  */
 
-export function recordingsRoot(env: NodeJS.ProcessEnv = process.env): string {
+export function recordingsRoot(env: Record<string, string | undefined> = process.env): string {
   const configured = String(env.MEETING_RECORDING_DIR ?? '').trim();
   return configured && path.isAbsolute(configured) ? configured : path.join(os.homedir(), 'synerlink-meeting-recordings');
 }
