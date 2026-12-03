@@ -5,11 +5,16 @@
  * (sin librería para abrir el .xlsx). De cada fila toma SOLO empresa, nombre, área, cargo, correo corporativo y estado:
  * la CÉDULA y el resto de columnas no se leen y jamás salen de aquí.
  *
+ * Since 2026-12-03 (agent audit, staff type of SAP hires): `readBaseRolesById` also reads the ID column ONLY to build
+ * an in-memory map «normalized ID → company + role» used on the server to match SAP business partners. The IDs never
+ * leave the server (the API returns counts only).
+ *
  *   PORTAL_TH_SP_BASE_PERSONAL   ruta del archivo (por defecto `CONTACTOS/BASE PERSONAL.xlsx`)
  */
 import { FormacionStorageError, FormacionStorageNoConfigurado, esSegmentoValido, obtenerToken } from './formacion-storage';
 import { leerConfigPoliticas, type ConfigPoliticas } from './politicas-storage';
 import { normalizarCargo, type PersonaOrganigrama } from './organigrama';
+import { normalizeTaxId } from '../agent-audit/role-category';
 
 export const RUTA_BASE_PERSONAL_POR_DEFECTO = 'CONTACTOS/BASE PERSONAL.xlsx';
 /** Corto: Talento Humano actualiza el archivo cuando quiere y se espera verlo pronto. */
@@ -70,17 +75,75 @@ export function personasDesdeHoja(valores: unknown[][]): PersonaOrganigrama[] {
   return personas;
 }
 
-let cache: { clave: string; cuando: number; personas: PersonaOrganigrama[] } | null = null;
+/** Header names of the national ID column (optional: without it the map is empty). */
+const ID_HEADERS = ['CEDULA', 'NUMERO DE DOCUMENTO', 'DOCUMENTO DE IDENTIDAD', 'IDENTIFICACION'];
+
+export interface BaseRoleById {
+  empresa: string;
+  cargo: string;
+}
+
+/**
+ * Normalized national ID → company and role, from every row with a role (active or not: a person who left keeps
+ * the role they were hired for). Rows without a usable ID are skipped.
+ */
+export function rolesByIdFromSheet(values: unknown[][]): Map<string, BaseRoleById> {
+  const out = new Map<string, BaseRoleById>();
+  if (values.length < 2) return out;
+  const headers = values[0].map((h) => normalizarCargo(h));
+  const idCol = headers.findIndex((h) => ID_HEADERS.some((o) => h === o || h.startsWith(`${o} `)));
+  if (idCol < 0) return out;
+  const col = ubicarColumnas(values[0]);
+  for (const row of values.slice(1)) {
+    const id = normalizeTaxId(row[idCol]);
+    const cargo = texto(row[col.cargo]);
+    if (!id || !cargo) continue;
+    const isActive = col.estado < 0 || normalizarCargo(row[col.estado]) !== 'NO';
+    // An active row wins over an inactive one with the same ID.
+    if (out.has(id) && !isActive) continue;
+    out.set(id, { empresa: texto(row[col.empresa]), cargo });
+  }
+  return out;
+}
+
+type BaseCache = { clave: string; cuando: number; personas: PersonaOrganigrama[]; rolesById: Map<string, BaseRoleById> };
+let cache: BaseCache | null = null;
 export function _reiniciarCacheBasePersonal() {
   cache = null;
 }
 
-export async function leerBasePersonal(deps: { config?: ConfigBasePersonal; fetch?: Fetch; ahora?: () => number } = {}): Promise<PersonaOrganigrama[]> {
+type BaseDeps = { config?: ConfigBasePersonal; fetch?: Fetch; ahora?: () => number };
+
+export async function leerBasePersonal(deps: BaseDeps = {}): Promise<PersonaOrganigrama[]> {
+  return (await loadBase(deps)).personas;
+}
+
+/** Normalized national ID → company and role (server-side only; never send it to a client). */
+export async function readBaseRolesById(deps: BaseDeps = {}): Promise<Map<string, BaseRoleById>> {
+  return (await loadBase(deps)).rolesById;
+}
+
+/** Concurrent cold reads share one Graph download. */
+let inflight: { key: string; promise: Promise<BaseCache> } | null = null;
+
+async function loadBase(deps: BaseDeps): Promise<BaseCache> {
+  const key = deps.config ? `${deps.config.siteId}|${deps.config.ruta.join('/')}` : 'env';
+  if (inflight && inflight.key === key && !deps.fetch) return inflight.promise;
+  const promise = downloadBase(deps);
+  inflight = { key, promise };
+  try {
+    return await promise;
+  } finally {
+    if (inflight?.promise === promise) inflight = null;
+  }
+}
+
+async function downloadBase(deps: BaseDeps): Promise<BaseCache> {
   const cfg = deps.config ?? leerConfigBasePersonal();
   const f = deps.fetch ?? fetch;
   const ahora = deps.ahora ?? Date.now;
   const clave = `${cfg.siteId}|${cfg.ruta.join('/')}`;
-  if (cache && cache.clave === clave && ahora() - cache.cuando < BASE_PERSONAL_CACHE_MS) return cache.personas;
+  if (cache && cache.clave === clave && ahora() - cache.cuando < BASE_PERSONAL_CACHE_MS) return cache;
 
   const token = await obtenerToken(cfg as unknown as Parameters<typeof obtenerToken>[0], f);
   const cabecera = { Authorization: `Bearer ${token}` };
@@ -104,6 +167,6 @@ export async function leerBasePersonal(deps: { config?: ConfigBasePersonal; fetc
   if (!Array.isArray(valores)) throw new FormacionStorageError('Graph devolvió la hoja de BASE PERSONAL sin datos.');
 
   const personas = personasDesdeHoja(valores);
-  cache = { clave, cuando: ahora(), personas };
-  return personas;
+  cache = { clave, cuando: ahora(), personas, rolesById: rolesByIdFromSheet(valores) };
+  return cache;
 }
