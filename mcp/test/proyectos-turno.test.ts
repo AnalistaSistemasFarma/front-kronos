@@ -12,6 +12,9 @@ import type { PrismaClient } from '../../app/generated/prisma/index.js';
 import { setPrisma } from '../src/db.js';
 import type { AuthScope } from '../src/auth.js';
 import {
+  bypassesPersonGate,
+  elevatedReadReason,
+  isAdminUserRole,
   motivoRechazoTurno,
   prsEnGithub,
   prsEnTexto,
@@ -46,6 +49,12 @@ const filaOk = (p: Partial<FilaTurno> = {}): FilaTurno => ({
 
 interface Estado {
   turno: FilaTurno[];
+  /** agent_profile.owner_email rows for agent 27 (main-channel owner rule). */
+  ownerEmails: string[];
+  /** Simulates an environment without agent_profile / agent_memory_setting (SQL error 208). */
+  ownerTablesMissing: boolean;
+  /** Projects returned by the owner/admin query (LEFT JOIN, no module gate). role null = not a member. */
+  allDesignated: Array<{ id_project: number; name: string; description: string | null; id_company: number; company: string; role: string | null; ultima: Date | null; updated_at: Date | null }>;
   visibles: Array<{ id_project: number; name: string; description: string | null; id_company: number; company: string; role: string; ultima: Date | null; updated_at: Date | null }>;
 }
 
@@ -56,6 +65,12 @@ const norm = (q: CapturedRawQuery) => q.text.replace(/\s+/g, ' ');
 function preparar(parcial: Partial<Estado> = {}) {
   estado = {
     turno: [filaOk()],
+    ownerEmails: [],
+    ownerTablesMissing: false,
+    allDesignated: [
+      { id_project: 44, name: 'Estrategia General OLP', description: null, id_company: 3, company: 'ONE LATAM PHARMA', role: null, ultima: null, updated_at: new Date('2026-12-01T00:00:00Z') },
+      { id_project: 51, name: 'Resultados y Finanzas', description: null, id_company: 3, company: 'ONE LATAM PHARMA', role: null, ultima: null, updated_at: new Date('2026-11-30T00:00:00Z') },
+    ],
     visibles: [{ id_project: 22, name: 'Seguimiento Comercial', description: 'Dashboards', id_company: 3, company: 'ONE LATAM PHARMA', role: 'owner', ultima: new Date('2026-11-06T15:00:00Z'), updated_at: new Date('2026-11-01T00:00:00Z') }],
     ...parcial,
   };
@@ -88,6 +103,20 @@ function preparar(parcial: Partial<Estado> = {}) {
           { id: 3003, role: 'agent', body: 'Listo: abrí el PR https://github.com/AnalistaSistemasFarma/front-kronos/pull/898', created_at: new Date('2026-11-06T15:00:00Z'), user_name: null, user_email: null, agent_name: 'Kepler' },
           { id: 3002, role: 'user', body: 'Súbalo a testing', created_at: new Date('2026-11-06T14:00:00Z'), user_name: 'Neider Navarrete', user_email: 'n@olp.com', agent_name: null },
         ];
+      }
+      if (/FROM (agent_profile ap|agent_memory_setting ms) WHERE/.test(t)) {
+        if (estado.ownerTablesMissing) throw Object.assign(new Error("Invalid object name 'agent_profile'."), { number: 208 });
+        if (!/agent_profile/.test(t)) return [];
+        expect(q.values[0]).toBe(27);
+        return estado.ownerEmails.includes(String(q.values[1])) ? [{ ok: 1 }] : [];
+      }
+      if (/FROM chat_project p LEFT JOIN chat_project_member m/.test(t)) {
+        // Owner/admin read: agent filter still mandatory, no module-permission gate.
+        expect(t).toMatch(/chat_project_agent pa WHERE pa\.id_project = p\.id_project AND pa\.id_agent =/);
+        expect(q.values.filter((v) => v === 27).length).toBe(2);
+        expect(t).not.toMatch(/subprocess_url/);
+        const asked = q.values.filter((v): v is number => typeof v === 'number' && v !== 27);
+        return estado.allDesignated.filter((p) => asked.every((n) => n === p.id_project));
       }
       if (/FROM chat_attachment WHERE id_message IN/.test(t)) return [{ id_message: 3002, file_name: 'ventas.xlsx', content_type: 'application/vnd.ms-excel', size_bytes: 1200 }];
       if (/FROM chat_project_agent_policy_repo pr INNER JOIN chat_project_repo_catalog/.test(t)) return [{ github: 'AnalistaSistemasFarma/front-kronos' }];
@@ -206,6 +235,92 @@ describe('desde el chat normal', () => {
 
   it('las propuestas siguen exigiendo concesión (el turno NO sirve para escribir)', async () => {
     const r = await callJson(await cliente(), 'proyecto_proponer_tarea', { ...TURNO, concesion_id: undefined, id_proyecto: 22, titulo: 'x', inicio: '2026-11-07' });
+    expect(r.isError).toBe(true);
+    expect(escrituras().some((t) => /chat_project_proposal/.test(t))).toBe(false);
+  });
+});
+
+describe('main channel: agent owner and administrators read every designated project', () => {
+  const ADMIN = { id_user_author: 'u-nicolas', conv_user: 'u-nicolas', name: 'Nicolás Rivera', email: 'nicolas.rivera@gsslatam.com', user_role: 'admin' };
+  const OWNER = { id_user_author: 'u-andrea', conv_user: 'u-andrea', name: 'Andrea Duque', email: 'Andrea.Duque@onelatampharma.com', user_role: 'user' };
+
+  it('pure rules: owner first, then admin/super_user; the bypass only applies to turn reads bound to a designated agent', () => {
+    expect(isAdminUserRole(' Admin ')).toBe(true);
+    expect(isAdminUserRole('super_user')).toBe(true);
+    expect(isAdminUserRole('user')).toBe(false);
+    expect(isAdminUserRole(null)).toBe(false);
+    expect(elevatedReadReason({ userRole: 'admin', isAgentOwner: true })).toBe('agent_owner');
+    expect(elevatedReadReason({ userRole: 'admin', isAgentOwner: false })).toBe('admin');
+    expect(elevatedReadReason({ userRole: 'user', isAgentOwner: false })).toBeNull();
+    const base = { id: 0, idUser: 'u', persona: 'p', idAgent: 27, idProject: null, idChat: 1, venceEn: '' };
+    expect(bypassesPersonGate({ ...base, origen: 'turno', idAgenteDesignado: 27, elevatedReadAccess: 'admin' })).toBe(true);
+    expect(bypassesPersonGate({ ...base, origen: 'concesion', idAgenteDesignado: 27, elevatedReadAccess: 'admin' })).toBe(false);
+    expect(bypassesPersonGate({ ...base, origen: 'turno', elevatedReadAccess: 'admin' })).toBe(false);
+    expect(bypassesPersonGate({ ...base, origen: 'turno', idAgenteDesignado: 27 })).toBe(false);
+  });
+
+  it('administrator who is NOT a member: proyectos_listar returns every project where the agent is designated', async () => {
+    preparar({ turno: [filaOk(ADMIN)] });
+    const r = await callJson(await cliente(), 'proyectos_listar', TURNO);
+    expect(r.isError).toBeFalsy();
+    const d = r.data as { persona: string; alcance: string; proyectos: Array<Record<string, unknown>> };
+    expect(d.persona).toBe('Nicolás Rivera');
+    expect(d.alcance).toMatch(/todos los proyectos activos donde usted está designado/);
+    expect(d.alcance).toMatch(/administradora/);
+    expect(d.proyectos.map((p) => p.id_proyecto)).toEqual([44, 51]);
+    expect(d.proyectos[0]).toMatchObject({ rol_de_la_persona: 'no es miembro' });
+    expect(mock.capturedRaw.some((q) => /FROM chat_project p INNER JOIN/.test(norm(q)))).toBe(false);
+    expect(escrituras()).toEqual([]);
+  });
+
+  it('administrator: detail, history, PRs and schedule of a designated project; the read is audited as administrator', async () => {
+    preparar({ turno: [filaOk(ADMIN)] });
+    const c = await cliente();
+    for (const tool of ['proyecto_detalle', 'proyecto_historial', 'proyecto_prs', 'proyecto_cronograma']) {
+      const r = await callJson(c, tool, { ...TURNO, id_proyecto: 44 });
+      expect(r.isError, tool).toBeFalsy();
+    }
+    const audits = mock.capturedWrite.filter((w) => /INSERT INTO chat_project_event/.test(norm(w)));
+    expect(audits.length).toBe(4);
+    expect(audits.every((w) => /\(administrador\)/.test(String(w.values[4])))).toBe(true);
+  });
+
+  it('administrator: a project where the agent is NOT designated is still «No autorizado»', async () => {
+    preparar({ turno: [filaOk(ADMIN)] });
+    const r = await callJson(await cliente(), 'proyecto_detalle', { ...TURNO, id_proyecto: 99 });
+    expect(r.isError).toBe(true);
+    expect(String(r.data)).toContain(RECHAZO_PROYECTO_TURNO);
+  });
+
+  it('agent owner (agent_profile.owner_email, case-insensitive) gets the same read', async () => {
+    preparar({ turno: [filaOk(OWNER)], ownerEmails: ['andrea.duque@onelatampharma.com'] });
+    const r = await callJson(await cliente(), 'proyectos_listar', TURNO);
+    expect(r.isError).toBeFalsy();
+    const d = r.data as { alcance: string; proyectos: Array<Record<string, unknown>> };
+    expect(d.alcance).toMatch(/su responsable/);
+    expect(d.proyectos.map((p) => p.id_proyecto)).toEqual([44, 51]);
+  });
+
+  it('anyone else keeps the normal gate (member + module permission)', async () => {
+    preparar({ turno: [filaOk({ email: 'otra@olp.com' })], ownerEmails: ['andrea.duque@onelatampharma.com'] });
+    const r = await callJson(await cliente(), 'proyectos_listar', TURNO);
+    expect(r.isError).toBeFalsy();
+    expect((r.data as { proyectos: Array<{ id_proyecto: number }> }).proyectos.map((p) => p.id_proyecto)).toEqual([22]);
+    const gate = mock.capturedRaw.map(norm).find((t) => /FROM chat_project p INNER JOIN chat_project_member m/.test(t));
+    expect(gate).toMatch(/subprocess_url/);
+    expect(mock.capturedRaw.some((q) => /FROM chat_project p LEFT JOIN/.test(norm(q)))).toBe(false);
+  });
+
+  it('owner tables missing (older environment) → normal gate, no error', async () => {
+    preparar({ turno: [filaOk({ email: OWNER.email })], ownerEmails: ['andrea.duque@onelatampharma.com'], ownerTablesMissing: true });
+    const r = await callJson(await cliente(), 'proyectos_listar', TURNO);
+    expect(r.isError).toBeFalsy();
+    expect((r.data as { proyectos: Array<{ id_proyecto: number }> }).proyectos.map((p) => p.id_proyecto)).toEqual([22]);
+  });
+
+  it('proposals still require a grant, even for an administrator', async () => {
+    preparar({ turno: [filaOk(ADMIN)] });
+    const r = await callJson(await cliente(), 'proyecto_proponer_tarea', { ...TURNO, concesion_id: undefined, id_proyecto: 44, titulo: 'x', inicio: '2026-12-03' });
     expect(r.isError).toBe(true);
     expect(escrituras().some((t) => /chat_project_proposal/.test(t))).toBe(false);
   });
