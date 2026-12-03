@@ -1,6 +1,6 @@
 'use client';
 
-import { apiGet, type Resultado } from './api';
+import { apiGet, type Resultado } from './api'; // english-check-ignore: legacy type from ./api
 import type { ProyectoDetalleDto } from '../../lib/proyectos/tipos';
 
 /**

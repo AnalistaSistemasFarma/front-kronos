@@ -9,6 +9,7 @@ function makeMessage(overrides: Partial<ChatMessageDto> & { id: number }): ChatM
     createdAt: '2026-12-03T12:00:00.000Z',
     deliveredAt: null,
     readAt: null,
+    attachments: [],
     ...overrides,
   };
 }
@@ -35,7 +36,7 @@ describe('reconcileMessages', () => {
       makeMessage({
         id: 2,
         body: 'World',
-        reactions: [{ emoji: '👍', count: 1, mine: true, users: ['Ana'] }],
+        reactions: [{ emoji: '👍', count: 1, mine: true, users: [{ id: 'u1', name: 'Ana' }] }],
       }),
     ];
 

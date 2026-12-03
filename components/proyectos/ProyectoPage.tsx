@@ -108,7 +108,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
   const { agentes: consumo, cargado: consumoCargado } = useConsumoAnthropic(idProject);
 
   const [proyecto, setProyecto] = useState<ProyectoDetalleDto | null>(null);
-  const cargadoIdRef = useRef<number | null>(null);
+  const loadedIdRef = useRef<number | null>(null);
   // Left project menu on desktop (2026-12-03): open by default, the person's choice is remembered.
   const [sidebarOpen, setSidebarOpen] = useState(true);
   useEffect(() => {
@@ -174,8 +174,8 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
   const cargar = useCallback(async () => {
     // First load: reuse the request the header bubble started on hover (projectPrefetch.ts).
     // Per project: switching projects reuses this component, so «first» is tracked by id.
-    const prefetched = cargadoIdRef.current !== idProject ? takePrefetchedProjectDetail(idProject) : null;
-    cargadoIdRef.current = idProject;
+    const prefetched = loadedIdRef.current !== idProject ? takePrefetchedProjectDetail(idProject) : null;
+    loadedIdRef.current = idProject;
     const r = await (prefetched ?? fetchProjectDetail(idProject));
     // Any outcome (data, no access, error): the launch animation from the header can fade out.
     notifyProjectReady(idProject);
