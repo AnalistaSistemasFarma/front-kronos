@@ -206,6 +206,12 @@ export interface ChatMessageDto {
   media?: ChatMediaDto;
   /** The agent sent it on its own, not as a reply (2026-11-24). */
   agentInitiated?: boolean;
+  /** Last edit time (2026-12-03). Without the field = never edited. */
+  editedAt?: string;
+  /** Deleted by its author (2026-12-03): paint «Mensaje eliminado». */
+  deleted?: boolean;
+  /** Notice posted for an agent about message `noticeFor` (2026-12-03). */
+  noticeFor?: number;
   /** Marca local: mensaje aún no confirmado por el servidor (envío optimista). */
   pending?: boolean;
   /** Marca local: el envío falló y el usuario puede reintentar. */
@@ -303,6 +309,8 @@ export interface ChatPollDto {
    * cliente mandó `rafter`; por mensaje trae el resumen COMPLETO vigente.
    */
   reactions?: { cursor: number; changes: Record<string, ChatReactionDto[]> };
+  /** Edited / deleted messages since `eafter` (2026-12-03), whole: the client replaces them. */
+  edits?: { cursor: number; messages: ChatMessageDto[] };
   /** Cadencia que ORDENA el servidor. El cliente la respeta tal cual. */
   nextPollMs: number;
   serverTime: string;

@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '../../../../../../lib/prisma';
+import { deletedMessageIds } from '../../../../../../lib/chat/message-edit';
 import { parseNonNegativeInt, parsePositiveInt } from '../../../../../../lib/chat/constants';
 import { badRequest, guardConversation, jsonNoStore, serverError } from '../../../../../../lib/chat/http';
 import { esImagenAdjunta } from '../../../../../../lib/chat/attachments';
@@ -58,6 +59,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         content_type: true,
         size_bytes: true,
         created_at: true,
+        id_message: true,
         message: {
           select: {
             role: true,
@@ -70,7 +72,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     });
 
     const hayMas = filas.length > limit;
-    const pagina = hayMas ? filas.slice(0, limit) : filas;
+    // Files of deleted messages (2026-12-03) are hidden; the cursor still advances over them.
+    const borrados = await deletedMessageIds([...new Set(filas.map((f) => f.id_message))]);
+    const paginaCompleta = hayMas ? filas.slice(0, limit) : filas;
+    const pagina = paginaCompleta.filter((f) => !borrados.has(f.id_message));
 
     const items: ChatSharedFileDto[] = pagina.map((f) => {
       const m = f.message;
@@ -96,7 +101,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     return jsonNoStore({
       items,
-      nextCursor: hayMas ? pagina[pagina.length - 1].id : null,
+      nextCursor: hayMas ? paginaCompleta[paginaCompleta.length - 1].id : null,
     });
   } catch (error) {
     return serverError('GET /api/chat/conversations/[id]/attachments', error);

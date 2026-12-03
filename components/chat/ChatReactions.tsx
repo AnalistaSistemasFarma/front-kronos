@@ -14,7 +14,7 @@ import {
   Tooltip,
   UnstyledButton,
 } from '@mantine/core';
-import { IconArrowBackUp, IconCopy, IconMessageForward, IconMoodPlus, IconPlus, IconSearch } from '@tabler/icons-react';
+import { IconArrowBackUp, IconCopy, IconMessageForward, IconMoodPlus, IconPencil, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import {
   CATEGORIAS_EMOJI,
   REACCIONES_RAPIDAS,
@@ -148,7 +148,7 @@ export function SelectorEmoji({ onElegir, alto = 260 }: { onElegir: (emoji: stri
  */
 /** Se puede reenviar: mensaje ya guardado, no aviso del sistema, ni sticker/GIF. */
 export function esReenviable(m: ChatMessageDto): boolean {
-  return m.id > 0 && !m.pending && !m.failed && m.role !== 'system' && !m.media;
+  return m.id > 0 && !m.pending && !m.failed && m.role !== 'system' && !m.media && !m.deleted && m.noticeFor === undefined;
 }
 
 /** Botón de escritorio, junto al de reaccionar (aparece al pasar el mouse). */
@@ -236,6 +236,8 @@ export function HojaMensaje({
   onCitar,
   onReenviar,
   puedeReaccionar,
+  onEditar,
+  onEliminar,
 }: {
   mensaje: ChatMessageDto | null;
   onCerrar: () => void;
@@ -244,6 +246,9 @@ export function HojaMensaje({
   /** Reenviar ESTE mensaje a otra conversación (2026-11-17). */
   onReenviar?: (mensaje: ChatMessageDto) => void;
   puedeReaccionar: boolean;
+  /** Edit / delete MY message (2026-12-03); the caller passes them only when allowed. */
+  onEditar?: (mensaje: ChatMessageDto) => void;
+  onEliminar?: (mensaje: ChatMessageDto) => void;
 }) {
   const [completo, setCompleto] = useState(false);
   const [copiado, setCopiado] = useState(false);
@@ -316,6 +321,32 @@ export function HojaMensaje({
               >
                 <IconMessageForward size={18} />
                 <Text size='sm'>Reenviar</Text>
+              </UnstyledButton>
+            )}
+            {onEditar && mensaje && (
+              <UnstyledButton
+                className='chat-hoja__accion'
+                onClick={() => {
+                  onEditar(mensaje);
+                  cerrar();
+                }}
+                data-testid='chat-hoja-editar'
+              >
+                <IconPencil size={18} />
+                <Text size='sm'>Editar</Text>
+              </UnstyledButton>
+            )}
+            {onEliminar && mensaje && (
+              <UnstyledButton
+                className='chat-hoja__accion chat-hoja__accion--peligro'
+                onClick={() => {
+                  onEliminar(mensaje);
+                  cerrar();
+                }}
+                data-testid='chat-hoja-eliminar'
+              >
+                <IconTrash size={18} />
+                <Text size='sm'>Eliminar</Text>
               </UnstyledButton>
             )}
             {texto && (
