@@ -6312,3 +6312,86 @@ model NexoReportUserView {
   @@map("nexo_report_user_view")
   @@schema("dbo")
 }
+
+/// «Grabar reunión» (2026-12-03, approved by Nicolás Rivera, SynerLink prod conv 1 msg 45989): a meeting
+/// recorded from the browser inside a chat or project thread. The audio is stored in chunks on the server
+/// disk (lib/meeting-recorder/storage.ts, never sent to a third party) and transcribed by a self-hosted
+/// Whisper worker that POLLS SynerLink (scripts/meeting-transcriber). See lib/meeting-recorder/.
+/// No foreign key to chat_conversation / user on purpose (like chat_project_mute.id_user): a thread is
+/// archived, never deleted, and a deactivated user must not block anything.
+/// status: 'recording' | 'pending' | 'transcribing' | 'ready' | 'error' | 'canceled' (CHECK in the database).
+model MeetingRecording {
+  id_recording       Int       @id @default(autoincrement())
+  id_conversation    Int
+  /// Only for project threads (denormalized for listing and cleanup).
+  id_project         Int?
+  /// Who recorded it (session user). Only this person can upload, stop or cancel it.
+  id_user            String    @db.NVarChar(1000)
+  title              String    @db.NVarChar(200)
+  status             String    @default("recording") @db.NVarChar(20)
+  /// MediaRecorder mime type (audio/webm;codecs=opus or audio/mp4).
+  mime_type          String    @db.NVarChar(100)
+  /// The meeting audio (tab/screen) was mixed with the microphone.
+  with_meeting_audio Boolean   @default(false)
+  started_at         DateTime  @default(now())
+  ended_at           DateTime?
+  duration_ms        Int?
+  total_bytes        BigInt    @default(0)
+  chunk_count        Int       @default(0)
+  /// Last chunk received (to show «última copia de seguridad» and detect abandoned recordings).
+  last_chunk_at      DateTime?
+  /// Transcription job (pull worker).
+  worker_id          String?   @db.NVarChar(100)
+  claimed_at         DateTime?
+  attempts           Int       @default(0)
+  error              String?   @db.NVarChar(500)
+  /// Message where the transcript was handed to the thread's agent (summary path).
+  id_message_summary Int?
+  summary_posted_at  DateTime?
+  /// The audio files were deleted from disk (retention or cancel).
+  audio_deleted_at   DateTime?
+  created_at         DateTime  @default(now())
+  updated_at         DateTime  @updatedAt
+
+  chunks     MeetingRecordingChunk[]
+  transcript MeetingTranscript?
+
+  @@index([id_conversation, created_at], map: "meeting_recording_conversation_idx")
+  @@index([status, created_at], map: "meeting_recording_status_idx")
+  @@map("meeting_recording")
+  @@schema("dbo")
+}
+
+/// One uploaded piece of a recording (~30 s). `segment` changes each time the browser starts a new
+/// MediaRecorder (resume after a reload); chunks of one segment concatenated form one playable file.
+model MeetingRecordingChunk {
+  id_chunk     Int      @id @default(autoincrement())
+  id_recording Int
+  segment      Int
+  seq          Int
+  size_bytes   Int
+  created_at   DateTime @default(now())
+
+  recording MeetingRecording @relation(fields: [id_recording], references: [id_recording], onDelete: Cascade)
+
+  @@unique([id_recording, segment, seq], map: "meeting_recording_chunk_unique")
+  @@map("meeting_recording_chunk")
+  @@schema("dbo")
+}
+
+/// Transcript of a recording (self-hosted Whisper). segments_json = [{ start, end, text }] in seconds.
+model MeetingTranscript {
+  id_transcript Int      @id @default(autoincrement())
+  id_recording  Int      @unique(map: "meeting_transcript_recording_unique")
+  language      String   @db.NVarChar(10)
+  text          String   @db.NVarChar(Max)
+  segments_json String?  @db.NVarChar(Max)
+  model         String?  @db.NVarChar(100)
+  processing_ms Int?
+  created_at    DateTime @default(now())
+
+  recording MeetingRecording @relation(fields: [id_recording], references: [id_recording], onDelete: Cascade)
+
+  @@map("meeting_transcript")
+  @@schema("dbo")
+}
