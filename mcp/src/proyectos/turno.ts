@@ -19,6 +19,14 @@
  * exige que ESTE agente esté designado en el proyecto. Si la persona del turno
  * no tiene acceso: «No autorizado».
  *
+ * MAIN CHANNEL FOR THE AGENT'S OWNER AND ADMINISTRATORS (2026-12-02, Nicolás
+ * Rivera, msg 44696): if the verified person of the turn is the agent's OWNER
+ * (agent_profile.owner_email, or agent_memory_setting.private_owner_email) or an
+ * ADMINISTRATOR (user.role 'admin' / 'super_user', same rule as isAdminRole in
+ * lib/access-control.ts), the READ covers every active project where this agent
+ * is designated, even if that person is not a member. Everyone else keeps the
+ * gate above. Proposals are unchanged (grant only).
+ *
  * El modelo no puede escoger a nombre de quién lee: solo pasa los ids que le
  * llegaron; la persona la deduce el servidor del mensaje. Riesgo residual
  * (documentado): un agente podría pasar el id de OTRO mensaje reciente de su
@@ -32,6 +40,7 @@ import {
   ProyectosRechazo,
   type AgenteFila,
   type ConcesionProyectos,
+  type ElevatedReadReason,
   type Lector,
 } from './nucleo.js';
 import { queryReadOnly } from '../db.js';
@@ -87,6 +96,42 @@ export function motivoRechazoTurno(f: FilaTurno | undefined, idAgent: number): s
   return null;
 }
 
+/** Same rule as isAdminRole in lib/access-control.ts (user.role only; no subprocess fallback). */
+export function isAdminUserRole(role: string | null | undefined): boolean {
+  const r = String(role ?? '').trim().toLowerCase();
+  return r === 'admin' || r === 'super_user';
+}
+
+/** PURE: why the person of the turn may read every project where the agent is designated (null = normal gate). */
+export function elevatedReadReason(p: { userRole: string | null | undefined; isAgentOwner: boolean }): ElevatedReadReason | null {
+  if (p.isAgentOwner) return 'agent_owner';
+  if (isAdminUserRole(p.userRole)) return 'admin';
+  return null;
+}
+
+/**
+ * Is the person the agent's owner? Sources: agent_profile.owner_email (agent CV,
+ * same source as lib/avatar/responsables.ts) and agent_memory_setting.private_owner_email.
+ * A missing table (older environment) or any error means "not the owner".
+ */
+export async function isAgentOwner(idAgent: number, email: string | null | undefined, db?: Lector): Promise<boolean> {
+  const mail = String(email ?? '').trim().toLowerCase();
+  if (!mail) return false;
+  const read = q(db);
+  const sources = [
+    Prisma.sql`SELECT TOP 1 1 AS ok FROM agent_profile ap WHERE ap.id_agent = ${idAgent} AND LOWER(LTRIM(RTRIM(ap.owner_email))) = ${mail}`,
+    Prisma.sql`SELECT TOP 1 1 AS ok FROM agent_memory_setting ms WHERE ms.id_agent = ${idAgent} AND LOWER(LTRIM(RTRIM(ms.private_owner_email))) = ${mail}`,
+  ];
+  for (const sql of sources) {
+    try {
+      if ((await read<{ ok: number }>(sql)).length > 0) return true;
+    } catch (err) {
+      console.error('[proyectos-mcp] owner lookup skipped:', (err as Error).message);
+    }
+  }
+  return false;
+}
+
 /**
  * Resuelve la persona del TURNO para el agente de la llave. Cualquier falla →
  * el mismo rechazo (no confirma si el mensaje existe).
@@ -126,6 +171,8 @@ export async function resolverTurnoProyectos(
     console.error(`[proyectos-mcp] turno rechazado para ${agente.code} (conv ${idConversation}, msg ${idMessage}): ${motivo}`);
     throw new ProyectosRechazo(RECHAZO_TURNO);
   }
+  const owner = isAdminUserRole(f!.user_role) ? false : await isAgentOwner(Number(agente.id_agent), f!.email, db);
+  const elevated = elevatedReadReason({ userRole: f!.user_role, isAgentOwner: owner });
   return {
     agente,
     concesion: {
@@ -138,6 +185,7 @@ export async function resolverTurnoProyectos(
       venceEn: '',
       idAgenteDesignado: Number(agente.id_agent),
       origen: 'turno',
+      ...(elevated ? { elevatedReadAccess: elevated } : {}),
     },
   };
 }
@@ -150,7 +198,9 @@ export async function auditarLectura(agente: AgenteFila, c: ConcesionProyectos, 
     entity: 'concesion',
     idEntity: c.origen === 'turno' ? null : c.id,
     action: 'leer',
-    detail: `Agente ${agente.code} leyó ${que} ${via}${c.origen === 'turno' ? `, para ${c.persona}` : ''}`,
+    detail: `Agente ${agente.code} leyó ${que} ${via}${c.origen === 'turno' ? `, para ${c.persona}` : ''}${
+      c.origen === 'turno' && c.elevatedReadAccess ? (c.elevatedReadAccess === 'admin' ? ' (administrador)' : ' (responsable del agente)') : ''
+    }`,
     idUser: c.idUser,
     idAgent: agente.id_agent,
   });
