@@ -10,6 +10,7 @@
  *  - weighted overdue days of the open invoices (by balance) and open credit notes.
  * PURE: the route reads SAP and calls these helpers.
  */
+import type { OpenInvoice } from './credit';
 
 export interface PaymentRow {
   docNum: number;
@@ -117,7 +118,7 @@ export function paymentBehavior(payments: PaymentRow[], invoiceDates: Map<number
 }
 
 /** Overdue open invoices: count and days overdue weighted by balance. PURE. */
-export function overdueProfile(invoices: { pendiente: number; diasVencida: number }[]) {
+export function overdueProfile(invoices: OpenInvoice[]) {
   const overdue = invoices.filter((i) => i.diasVencida > 0);
   const balance = overdue.reduce((a, i) => a + i.pendiente, 0);
   return {

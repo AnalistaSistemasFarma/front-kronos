@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { toOpenInvoices } from './credit';
 import { overdueProfile, paymentBehavior, toOpenCreditNotes, toPaymentRow, yearStart, type InvoiceDates } from './paymentBehavior';
 
 describe('payment behavior', () => {
@@ -45,7 +46,12 @@ describe('payment behavior', () => {
   });
 
   it('overdue days weighted by balance and open credit notes', () => {
-    expect(overdueProfile([{ pendiente: 100, diasVencida: 10 }, { pendiente: 300, diasVencida: 30 }, { pendiente: 50, diasVencida: -5 }]))
+    const open = toOpenInvoices([
+      { DocNum: 1, DocDate: '2026-01-01', DocDueDate: '2026-11-23', DocTotal: 100, PaidToDate: 0 },
+      { DocNum: 2, DocDate: '2026-01-01', DocDueDate: '2026-11-03', DocTotal: 300, PaidToDate: 0 },
+      { DocNum: 3, DocDate: '2026-01-01', DocDueDate: '2026-12-08', DocTotal: 50, PaidToDate: 0 },
+    ], '2026-12-03');
+    expect(overdueProfile(open))
       .toEqual({ openCount: 3, overdueCount: 2, weightedDays: 25 });
     expect(toOpenCreditNotes([{ DocNum: 7686, DocDate: '2026-09-10', DocTotal: 13112587, PaidToDate: 0, Comments: 'SD-4831' }, { DocNum: 1, DocTotal: 5, PaidToDate: 5 }]))
       .toEqual([{ docNum: 7686, date: '2026-09-10', balance: 13112587, comments: 'SD-4831' }]);
