@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
@@ -20,7 +20,14 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
-import { IconCheck, IconChevronRight, IconFolders, IconRobot, IconUser } from '@tabler/icons-react';
+import { IconArrowUpRight, IconCheck, IconChevronRight, IconFolders, IconMessages, IconRobot, IconUser, IconUsers } from '@tabler/icons-react';
+import bubbleStyles from './projectsBubble.module.css';
+import { apiGet } from './api';
+import ProjectLogo from './ProjectLogo';
+import ProjectLaunchOverlay, { type ProjectLaunch } from './ProjectLaunchOverlay';
+import { PROJECT_READY_EVENT, prefetchProjectDetail } from './projectPrefetch';
+import { PROJECT_LOGO_CHANGED_EVENT } from './ProjectLogoField';
+import type { ListaProyectosDto, ProyectoResumenDto } from '../../lib/proyectos/tipos';
 import { chatFetch } from '../../lib/chat/client';
 import {
   EVENTO_ACTIVIDAD_PROYECTOS,
@@ -101,6 +108,12 @@ type Panel = { cargando: boolean; error: boolean; items: ItemNoLeidoDto[] };
 
 // Agentes trabajando (2026-10-20): lo último que trajo el panel, compartido entre montajes.
 let memoriaTrabajando: EstadoAgenteProyectoDto[] = [];
+// Cached recent projects for instant hover-bubble rendering across route changes. Older than
+// RECENT_TTL_MS it is still shown right away, and refreshed in the background.
+let cachedProjectsForEmail: { email: string; projects: ProyectoResumenDto[]; at: number } | null = null;
+const RECENT_TTL_MS = 60_000;
+// Minimum gap between unread-detail reloads when the bubble opens on hover.
+const PANEL_RELOAD_MS = 10_000;
 
 export default function ProyectosHeaderIcon() {
   const { data: session, status } = useSession();
@@ -110,6 +123,12 @@ export default function ProyectosHeaderIcon() {
   const celular = useMediaQuery('(max-width: 48em)') ?? false;
   const [estado, setEstado] = useState<EstadoIconoProyectos | null>(null);
   const [abierto, setAbierto] = useState(false);
+  const [bubbleOpen, setBubbleOpen] = useState(false);
+  const [hoveredProjectId, setHoveredProjectId] = useState<number | null>(null);
+  const [recentProjects, setRecentProjects] = useState<ProyectoResumenDto[]>(() =>
+    email && cachedProjectsForEmail?.email.toLowerCase() === email.toLowerCase() ? cachedProjectsForEmail.projects : []
+  );
+  const [loadingRecent, setLoadingRecent] = useState(false);
   const [panel, setPanel] = useState<Panel>({ cargando: false, error: false, items: [] });
   const [marcando, setMarcando] = useState(false);
   // «Orus está trabajando…» (2026-10-20): semilla del panel + lo que entrega el pulso del chat.
@@ -122,7 +141,12 @@ export default function ProyectosHeaderIcon() {
   emailRef.current = email;
   const abiertoRef = useRef(abierto);
   abiertoRef.current = abierto;
-
+  // Quick-access bubble open (hover): it also shows the unread details, so it counts as «open».
+  const bubbleOpenRef = useRef(bubbleOpen);
+  bubbleOpenRef.current = bubbleOpen;
+  // Last time the unread details were requested (any trigger), to throttle reloads on hover.
+  const panelRequestedAtRef = useRef(0);
+  const bubbleCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const aplicar = useCallback(
     (e: EstadoIconoProyectos | null, paraEmail: string) => {
       if (e && emailRef.current === paraEmail) setEstado(e);
@@ -133,6 +157,7 @@ export default function ProyectosHeaderIcon() {
   const cargarPanel = useCallback(async () => {
     const paraEmail = emailRef.current;
     if (!paraEmail) return;
+    panelRequestedAtRef.current = Date.now();
     setPanel((p) => ({ ...p, cargando: true, error: false }));
     try {
       const res = await chatFetch('/api/proyectos/no-leidos?detalle=1');
@@ -213,7 +238,10 @@ export default function ProyectosHeaderIcon() {
       if (t) clearTimeout(t);
       t = setTimeout(() => {
         t = null;
-        if (abiertoRef.current) void cargarPanel();
+        // Details only when someone is looking (panel or bubble open). Closed: just the count,
+        // the light query, for every person on every screen. Opening the bubble reloads the
+        // details, so its preview is never stale.
+        if (abiertoRef.current || bubbleOpenRef.current) void cargarPanel();
         else void consultar(email).then((e) => aplicar(e, email));
       }, ICONO_PROYECTOS_ANTIRREBOTE_MS);
     };
@@ -228,7 +256,99 @@ export default function ProyectosHeaderIcon() {
 
   useEffect(() => {
     setAbierto(false);
+    setBubbleOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    return () => {
+      if (bubbleCloseTimerRef.current) clearTimeout(bubbleCloseTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onLogoChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ idProject?: number; logoVersion?: string | null }>).detail;
+      if (!detail || typeof detail.idProject !== 'number') return;
+      const { idProject, logoVersion = null } = detail;
+      const updateList = (list: ProyectoResumenDto[]) =>
+        list.map((p) => (p.idProject === idProject ? { ...p, logoVersion } : p));
+      if (cachedProjectsForEmail) {
+        cachedProjectsForEmail = {
+          ...cachedProjectsForEmail,
+          projects: updateList(cachedProjectsForEmail.projects),
+        };
+      }
+      setRecentProjects((prev) => updateList(prev));
+    };
+    window.addEventListener(PROJECT_LOGO_CHANGED_EVENT, onLogoChanged);
+    return () => window.removeEventListener(PROJECT_LOGO_CHANGED_EVENT, onLogoChanged);
+  }, []);
+
+  // «Opening the app» animation when a project is opened from the bubble (2026-12-03).
+  const [launch, setLaunch] = useState<ProjectLaunch | null>(null);
+  const launchRef = useRef(launch);
+  launchRef.current = launch;
+  const launchTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const prefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const endLaunch = useCallback(() => {
+    setLaunch((current) => (current && !current.leaving ? { ...current, leaving: true } : current));
+    launchTimersRef.current.push(setTimeout(() => setLaunch(null), 320));
+  }, []);
+
+  useEffect(() => {
+    const onReady = (ev: Event) => {
+      const id = (ev as CustomEvent<{ idProject?: number }>).detail?.idProject;
+      if (launchRef.current && launchRef.current.idProject === id) endLaunch();
+    };
+    window.addEventListener(PROJECT_READY_EVENT, onReady);
+    const timers = launchTimersRef.current;
+    return () => {
+      window.removeEventListener(PROJECT_READY_EVENT, onReady);
+      timers.forEach((t) => clearTimeout(t));
+      if (prefetchTimerRef.current) clearTimeout(prefetchTimerRef.current);
+    };
+  }, [endLaunch]);
+
+  /** Hover: the route code right away, the project data after a short rest (not while sweeping across). */
+  const warmProject = useCallback(
+    (idProject: number) => {
+      router.prefetch(`/process/proyectos/${idProject}`);
+      if (prefetchTimerRef.current) clearTimeout(prefetchTimerRef.current);
+      prefetchTimerRef.current = setTimeout(() => {
+        prefetchTimerRef.current = null;
+        prefetchProjectDetail(idProject);
+      }, 150);
+    },
+    [router]
+  );
+
+  const coolProject = useCallback(() => {
+    if (prefetchTimerRef.current) clearTimeout(prefetchTimerRef.current);
+    prefetchTimerRef.current = null;
+  }, []);
+
+  const loadRecentProjects = useCallback(async () => {
+    const forEmail = emailRef.current;
+    if (!forEmail) return;
+    const cached =
+      cachedProjectsForEmail && cachedProjectsForEmail.email.toLowerCase() === forEmail.toLowerCase() ? cachedProjectsForEmail : null;
+    if (cached) {
+      setRecentProjects(cached.projects);
+      if (Date.now() - cached.at < RECENT_TTL_MS) return;
+    }
+    if (!cached) setLoadingRecent(true);
+    try {
+      const res = await apiGet<ListaProyectosDto>('/api/proyectos');
+      if (emailRef.current !== forEmail) return;
+      if (res.ok && Array.isArray(res.data.projects)) {
+        cachedProjectsForEmail = { email: forEmail, projects: res.data.projects, at: Date.now() };
+        setRecentProjects(res.data.projects);
+      }
+    } finally {
+      if (emailRef.current === forEmail) setLoadingRecent(false);
+    }
+  }, []);
 
   if (!debeMostrarIconoProyectos(email, estado)) return null;
 
@@ -236,10 +356,35 @@ export default function ProyectosHeaderIcon() {
   const etiqueta = etiquetaNoLeidos(noLeidos);
   const activo = pathname?.startsWith(PROYECTOS_HREF) ?? false;
 
+  const openBubble = () => {
+    if (celular || abierto) return;
+    if (bubbleCloseTimerRef.current) {
+      clearTimeout(bubbleCloseTimerRef.current);
+      bubbleCloseTimerRef.current = null;
+    }
+    setBubbleOpen(true);
+    void loadRecentProjects();
+    // Opening refreshes the unread details so the preview is current, at most once every
+    // PANEL_RELOAD_MS: moving the mouse in and out does not fire a request each time.
+    if (Date.now() - panelRequestedAtRef.current >= PANEL_RELOAD_MS) void cargarPanel();
+  };
+
+  const scheduleCloseBubble = () => {
+    if (bubbleCloseTimerRef.current) clearTimeout(bubbleCloseTimerRef.current);
+    bubbleCloseTimerRef.current = setTimeout(() => {
+      bubbleCloseTimerRef.current = null;
+      setBubbleOpen(false);
+      setHoveredProjectId(null);
+    }, 180);
+  };
+
   const alternar = () => {
     const abrir = !abierto;
+    setBubbleOpen(false);
     setAbierto(abrir);
-    if (abrir) void cargarPanel();
+    if (abrir) {
+      void cargarPanel();
+    }
   };
 
   const abrirConversacion = (item: ItemNoLeidoDto) => {
@@ -284,7 +429,7 @@ export default function ProyectosHeaderIcon() {
         withBorder
         data-testid='header-proyectos-trabajando'
       >
-      <Tooltip label={textoTrabajando ? `Proyectos · ${textoTrabajando}` : 'Proyectos'} withArrow disabled={abierto}>
+      <Tooltip label={textoTrabajando ? `Proyectos · ${textoTrabajando}` : 'Proyectos'} withArrow disabled={abierto || bubbleOpen}>
         <ActionIcon
           variant='subtle'
           color='gray'
@@ -397,13 +542,233 @@ export default function ProyectosHeaderIcon() {
     );
   }
 
+  const unreadByProject = new Map<number, number>();
+  const latestUnreadByProject = new Map<number, ItemNoLeidoDto>();
+  for (const item of panel.items) {
+    unreadByProject.set(item.idProject, (unreadByProject.get(item.idProject) ?? 0) + item.noLeidos);
+    if (!latestUnreadByProject.has(item.idProject)) {
+      latestUnreadByProject.set(item.idProject, item);
+    }
+  }
+  const workingByProject = new Map<number, EstadoAgenteProyectoDto>();
+  for (const e of trabajando) {
+    if (!workingByProject.has(e.idProject)) workingByProject.set(e.idProject, e);
+  }
+  const workingProjectIds = new Set(trabajando.map((e) => e.idProject));
+  const bubbleProjects = recentProjects.slice(0, 6);
+  const hoveredProject =
+    hoveredProjectId !== null ? (bubbleProjects.find((p) => p.idProject === hoveredProjectId) ?? null) : null;
+  const hoveredUnread = hoveredProject ? (latestUnreadByProject.get(hoveredProject.idProject) ?? null) : null;
+  const hoveredWorking = hoveredProject ? (workingByProject.get(hoveredProject.idProject) ?? null) : null;
+  const hoveredWorkingView = hoveredWorking
+    ? vistaEstadoAgente(hoveredWorking, hoveredWorking.agent.displayName)
+    : null;
+
   return (
-    <Popover opened={abierto} onChange={setAbierto} position='bottom-end' width={400} withArrow shadow='md'>
-      <Popover.Target>{boton}</Popover.Target>
-      <Popover.Dropdown p={0} className='notification-bell-dropdown' aria-label='Mensajes nuevos en Proyectos'>
-        {contenido}
-      </Popover.Dropdown>
-    </Popover>
+    <>
+    <div
+      className={bubbleStyles.wrapper}
+      data-bubble-open={bubbleOpen && !abierto ? 'true' : 'false'}
+      onMouseEnter={openBubble}
+      onMouseLeave={scheduleCloseBubble}
+    >
+      <Popover opened={abierto} onChange={setAbierto} position='bottom-end' width={400} withArrow shadow='md'>
+        <Popover.Target>
+          <span className={bubbleStyles.triggerWrap}>{boton}</span>
+        </Popover.Target>
+        <Popover.Dropdown p={0} className='notification-bell-dropdown' aria-label='Mensajes nuevos en Proyectos'>
+          {contenido}
+        </Popover.Dropdown>
+      </Popover>
+
+      <div
+        className={bubbleStyles.bubble}
+        data-open={bubbleOpen && !abierto ? 'true' : 'false'}
+        role='region'
+        aria-label='Acceso rápido a Proyectos'
+        onMouseLeave={() => setHoveredProjectId(null)}
+      >
+        <div className={bubbleStyles.itemsRow}>
+          {bubbleProjects.map((project, idx) => {
+            const unread = unreadByProject.get(project.idProject) ?? 0;
+            const isWorking = workingProjectIds.has(project.idProject);
+            return (
+              <button
+                key={project.idProject}
+                type='button'
+                className={`${bubbleStyles.bubbleItem} ${isWorking ? `${bubbleStyles.bubbleItemWorking} ${bubbleStyles.glowRing}` : ''}`}
+                style={{ '--item-index': idx } as CSSProperties}
+                onMouseEnter={() => {
+                  setHoveredProjectId(project.idProject);
+                  warmProject(project.idProject);
+                }}
+                onMouseLeave={coolProject}
+                onFocus={() => {
+                  setHoveredProjectId(project.idProject);
+                  warmProject(project.idProject);
+                }}
+                onClick={(ev) => {
+                  const href = `/process/proyectos/${project.idProject}`;
+                  setBubbleOpen(false);
+                  setHoveredProjectId(null);
+                  coolProject();
+                  // Already on this project: nothing to open (and no «ready» signal would come).
+                  if (pathname === href) return;
+                  prefetchProjectDetail(project.idProject);
+                  const rect = ev.currentTarget.getBoundingClientRect();
+                  launchTimersRef.current.forEach((t) => clearTimeout(t));
+                  launchTimersRef.current = [setTimeout(endLaunch, 8000)]; // never stuck if the page does not answer
+                  setLaunch({
+                    idProject: project.idProject,
+                    name: project.name,
+                    description: project.description,
+                    logoVersion: project.logoVersion ?? null,
+                    x: rect.left + rect.width / 2,
+                    y: rect.top + rect.height / 2,
+                  });
+                  router.push(href);
+                }}
+                aria-label={isWorking ? `Abrir proyecto ${project.name} (trabajando ahora)` : `Abrir proyecto ${project.name}`}
+              >
+                <ProjectLogo
+                  idProject={project.idProject}
+                  name={project.name}
+                  description={project.description}
+                  logoVersion={project.logoVersion}
+                  iconSize={18}
+                  className={bubbleStyles.itemLogo}
+                  initialsClassName={bubbleStyles.itemInitials}
+                />
+                {unread > 0 && (
+                  <span className={bubbleStyles.unreadBadge}>{unread > 99 ? '99+' : unread}</span>
+                )}
+                {isWorking && <span className={bubbleStyles.workingDot} aria-hidden />}
+              </button>
+            );
+          })}
+
+          {bubbleProjects.length === 0 && loadingRecent ? (
+            <span className={bubbleStyles.statusPill}>
+              <Loader size={12} />
+              Cargando…
+            </span>
+          ) : bubbleProjects.length === 0 ? (
+            <span className={bubbleStyles.statusPill}>Sin proyectos recientes</span>
+          ) : null}
+        </div>
+
+        {workingProjectIds.size > 0 && (
+          <span className={bubbleStyles.workingChip} role='status'>
+            <span className={bubbleStyles.workingChipDot} aria-hidden />
+            {workingProjectIds.size === 1 ? '1 trabajando' : `${workingProjectIds.size} trabajando`}
+          </span>
+        )}
+
+        <span className={bubbleStyles.divider} aria-hidden />
+
+        <Link
+          href={PROYECTOS_HREF}
+          prefetch={false}
+          className={`${bubbleStyles.allLink} ${bubbleStyles.glowRing}`}
+          onMouseEnter={() => setHoveredProjectId(null)}
+          onClick={() => {
+            setBubbleOpen(false);
+            setHoveredProjectId(null);
+          }}
+        >
+          <span>Proyectos</span>
+          <IconArrowUpRight size={14} />
+        </Link>
+
+        {bubbleOpen && !abierto && hoveredProject && (
+          <div className={bubbleStyles.previewCard} role='status' aria-live='polite'>
+            <div className={bubbleStyles.previewHeader}>
+              <span className={bubbleStyles.previewLogoBox}>
+                <ProjectLogo
+                  idProject={hoveredProject.idProject}
+                  name={hoveredProject.name}
+                  description={hoveredProject.description}
+                  logoVersion={hoveredProject.logoVersion}
+                  iconSize={18}
+                  className={bubbleStyles.itemLogo}
+                  initialsClassName={bubbleStyles.itemInitials}
+                />
+              </span>
+              <div className={bubbleStyles.previewTitleWrap}>
+                <div className={bubbleStyles.previewTitle}>{hoveredProject.name}</div>
+                <div className={bubbleStyles.previewSub}>
+                  {hoveredProject.company.companyName} · {hoveredProject.profile.label}
+                </div>
+              </div>
+            </div>
+
+            {hoveredProject.description && (
+              <p className={bubbleStyles.previewDesc}>{hoveredProject.description}</p>
+            )}
+
+            {hoveredWorkingView ? (
+              <div className={bubbleStyles.previewSnippet}>
+                <div className={bubbleStyles.previewSnippetMeta}>
+                  <span className={bubbleStyles.previewSnippetConv}>{hoveredWorking?.conversationTitle}</span>
+                  <span className={bubbleStyles.previewSnippetTime}>Ahora</span>
+                </div>
+                <div className={bubbleStyles.previewSnippetBody}>
+                  {hoveredWorkingView.texto}
+                  {hoveredWorkingView.actividad ? ` · ${hoveredWorkingView.actividad}` : ''}
+                </div>
+              </div>
+            ) : hoveredUnread?.ultimo ? (
+              <div className={bubbleStyles.previewSnippet}>
+                <div className={bubbleStyles.previewSnippetMeta}>
+                  <span className={bubbleStyles.previewSnippetConv}>{hoveredUnread.conversationTitle}</span>
+                  <span className={bubbleStyles.previewSnippetTime}>{horaCorta(hoveredUnread.ultimo.createdAt)}</span>
+                </div>
+                <div className={bubbleStyles.previewSnippetBody}>
+                  <b>{hoveredUnread.ultimo.autor}:</b> {hoveredUnread.ultimo.fragmento}
+                </div>
+              </div>
+            ) : null}
+
+            <div className={bubbleStyles.previewFooter}>
+              <div className={bubbleStyles.previewAgents}>
+                {hoveredProject.agents.slice(0, 3).map((a) => (
+                  <AgentAvatar
+                    key={a.idAgent}
+                    code={a.code}
+                    displayName={a.displayName}
+                    avatarUrl={a.avatarUrl}
+                    avatarVersion={a.avatarVersion}
+                    size={20}
+                    showStatus={false}
+                    withTooltip={false}
+                  />
+                ))}
+                {hoveredProject.agents.length > 0 && (
+                  <span>
+                    {hoveredProject.agents
+                      .slice(0, 2)
+                      .map((a) => a.displayName)
+                      .join(', ')}
+                    {hoveredProject.agents.length > 2 ? ` +${hoveredProject.agents.length - 2}` : ''}
+                  </span>
+                )}
+              </div>
+              <div className={bubbleStyles.previewStats}>
+                <span className={bubbleStyles.previewStat}>
+                  <IconMessages size={12} /> {hoveredProject.conversationCount}
+                </span>
+                <span className={bubbleStyles.previewStat}>
+                  <IconUsers size={12} /> {hoveredProject.memberCount}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+    {/* Outside the wrapper: React events from a portal bubble up, and hovering it would reopen the bubble. */}
+    <ProjectLaunchOverlay launch={launch} />
+    </>
   );
 }
 

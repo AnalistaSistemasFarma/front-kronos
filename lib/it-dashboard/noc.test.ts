@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { certStatus, httpStatus, isValidHost, pingStatus, uptimePercent, validateNocTarget, worstStatus } from './noc';
+import { certStatus, httpStatus, isValidHost, nocCaseDescription, pingStatus, uptimePercent, validateNocTarget, worstStatus } from './noc';
+
+describe('noc automatic case', () => {
+  it('keeps the requested text and fills the parentheses with the service data', () => {
+    const d = nocCaseDescription({
+      name: 'Servidor SAP',
+      kind: 'ping',
+      target: '192.168.10.3',
+      detail: 'No responde',
+      detectedAt: new Date('2026-12-01T21:01:00Z'),
+    });
+    expect(d.startsWith('Validar servicio afectado (Servidor SAP · Ping (equipo / servidor / IP) · 192.168.10.3 · No responde')).toBe(true);
+    expect(d.endsWith(') y restablecerlo')).toBe(true);
+    expect(d.length).toBeLessThanOrEqual(1000);
+  });
+});
 
 describe('noc status rules', () => {
   it('ping: green when fast, yellow when slow, red when no answer', () => {

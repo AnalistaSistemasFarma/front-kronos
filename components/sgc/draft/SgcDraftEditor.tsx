@@ -32,6 +32,7 @@ import { formatDateCO } from '../tareas/format';
 import { draftBackTarget, draftEditorHref, parseTaskParam } from '../../../lib/sgc/draft/view';
 import { SGC_PROCEDURE_TEMPLATE_HTML } from '../../../lib/sgc/draft/template';
 import { SgcImage } from './sgcImage';
+import s from './SgcDraftEditor.module.css';
 
 /**
  * EDITOR DEL BORRADOR en la app (Sprint 3). Copia adaptada del editor Tiptap
@@ -339,7 +340,7 @@ export default function SgcDraftEditor({ idRequest }: { idRequest: number }) {
               <Divider mb='md' />
             </>
           )}
-          <div className='sgc-editor-wrapper' data-testid='sgc-borrador-editor'>
+          <div className={s.editorWrapper} data-testid='sgc-borrador-editor'>
             <EditorContent editor={editor} />
           </div>
         </Card>
@@ -401,20 +402,6 @@ export default function SgcDraftEditor({ idRequest }: { idRequest: number }) {
             </Button>
           </Group>
         </Card>
-
-        <style jsx global>{`
-          .sgc-editor-wrapper .ProseMirror { min-height: 480px; padding: 24px 32px; background: white; border: 1px solid var(--mantine-color-gray-3); border-radius: 8px; outline: none; font-size: 14px; line-height: 1.6; color: #1a1a1a; }
-          .sgc-editor-wrapper .ProseMirror h1 { font-size: 1.6em; font-weight: 700; margin: 0 0 0.4em; }
-          .sgc-editor-wrapper .ProseMirror h2 { font-size: 1.3em; font-weight: 700; margin: 1em 0 0.4em; }
-          .sgc-editor-wrapper .ProseMirror h3 { font-size: 1.1em; font-weight: 700; margin: 0.8em 0 0.4em; }
-          .sgc-editor-wrapper .ProseMirror p { margin: 0 0 0.6em; }
-          .sgc-editor-wrapper .ProseMirror ul { list-style: disc; padding-left: 1.4em; }
-          .sgc-editor-wrapper .ProseMirror ol { list-style: decimal; padding-left: 1.4em; }
-          .sgc-editor-wrapper .ProseMirror table { border-collapse: collapse; width: 100%; margin: 0.6em 0; }
-          .sgc-editor-wrapper .ProseMirror td, .sgc-editor-wrapper .ProseMirror th { border: 1px solid #ccc; padding: 6px 10px; min-width: 60px; }
-          .sgc-editor-wrapper .ProseMirror th { background: #f2f2f2; font-weight: 600; }
-          .sgc-editor-wrapper .ProseMirror img { max-width: 100%; height: auto; }
-        `}</style>
       </div>
     </div>
   );

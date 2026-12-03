@@ -2071,9 +2071,146 @@ html[data-mantine-color-scheme='dark'] .chat-bubble--user .chat-cita--burbuja {
   color: #ffffff;
 }
 
-/* ── Indicador "qué está haciendo el agente" ── */
+/* ── Indicador "qué está haciendo el agente" ──
+   Avatar del agente con un aro que gira en el color del tema (mismo lenguaje
+   que el botón y los proyectos activos de la burbuja de Proyectos) y el texto
+   con un brillo que lo recorre. Más rápido cuando el agente ejecuta una
+   herramienta. Con `prefers-reduced-motion` queda fijo. */
+@property --chat-aro-angulo {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
 .chat-activity__label {
   color: var(--app-text-muted, #64748b);
+}
+
+/* Brillo que recorre el texto (estilo Google/Gemini). */
+.chat-activity__brillo {
+  --chat-activity-shine: var(--mantine-primary-color-filled);
+  background-image: linear-gradient(
+    90deg,
+    var(--app-text-muted, #64748b) 0%,
+    var(--chat-activity-shine) 45%,
+    var(--app-text-muted, #64748b) 90%
+  );
+  background-size: 220% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: chat-activity-brillo 2.6s linear infinite;
+}
+
+html[data-mantine-color-scheme='dark'] .chat-activity__brillo {
+  --chat-activity-shine: color-mix(in srgb, var(--mantine-primary-color-filled) 48%, #ffffff);
+}
+
+.chat-aro {
+  --chat-aro-color: var(--mantine-primary-color-filled);
+  --chat-aro-giro: 2.4s;
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  border-radius: 999px;
+  padding: 3px;
+  isolation: isolate;
+}
+
+html[data-mantine-color-scheme='dark'] .chat-aro {
+  --chat-aro-color: color-mix(in srgb, var(--mantine-primary-color-filled) 48%, #ffffff);
+}
+
+.chat-aro[data-variante='tool'] {
+  --chat-aro-giro: 1.1s;
+}
+
+/* El aro: un degradado cónico recortado a solo el borde. */
+.chat-aro::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  padding: 2px;
+  background: conic-gradient(
+    from var(--chat-aro-angulo),
+    transparent 0deg,
+    color-mix(in srgb, var(--chat-aro-color) 35%, transparent) 70deg,
+    var(--chat-aro-color) 150deg,
+    color-mix(in srgb, var(--chat-aro-color) 35%, white) 210deg,
+    transparent 300deg
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: chat-aro-giro var(--chat-aro-giro) linear infinite;
+}
+
+/* Separación blanca entre el aro y el avatar. */
+.chat-aro::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--app-surface, #ffffff);
+}
+
+.chat-aro > * {
+  position: relative;
+  z-index: 1;
+}
+
+@keyframes chat-aro-giro {
+  to {
+    --chat-aro-angulo: 360deg;
+  }
+}
+
+@keyframes chat-activity-brillo {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@keyframes chat-activity-entra {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-activity {
+    animation: chat-activity-entra 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-aro::before {
+    animation: none;
+    background: var(--chat-aro-color);
+  }
+
+  .chat-activity__brillo {
+    animation: none;
+    background-image: none;
+    color: var(--app-text-muted, #64748b);
+  }
 }
 
 /* ── Logo de SynerLink "pensando" (components/chat/LogoPensando.tsx) ──
@@ -3519,6 +3656,13 @@ body.chat-inmersivo .chat-page-thread--completa {
   flex-shrink: 0;
   margin-bottom: 4px;
   transition: opacity 120ms ease;
+}
+
+/* Skip layout & paint for off-screen message bubbles on initial thread open and scroll.
+   Not for animated stickers: their IntersectionObserver must see the real box to play and pause. */
+.chat-msg:not(:has(.chat-sticker-anim)) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
 }
 
 .chat-msg:hover .chat-reaccionar-btn,
@@ -7754,4 +7898,190 @@ summary {
   body {
     overscroll-behavior-y: none;
   }
+}
+
+/* ── Voice notes (2026-11-26) ──
+   Recorder: takes the place of the pill with the same shape (discard | timer +
+   live waveform | send). Player: inside the bubble, colors from currentColor so
+   it works on the accent bubble, the agent-thread bubble and dark mode. */
+.chat-composer .chat-composer__pill.chat-composer__pill--grabando {
+  grid-template-columns: 40px minmax(0, 1fr) 40px;
+  grid-template-areas: 'plus text send';
+  align-items: center;
+}
+
+.chat-nota-voz-grabando {
+  grid-area: text;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 10px 0 12px;
+}
+
+.chat-nota-voz-grabando__punto {
+  flex: 0 0 10px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: #e03131;
+}
+
+.chat-nota-voz-grabando__tiempo {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-nota-voz-grabando__aviso {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.chat-nota-voz-onda {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 28px;
+  overflow: hidden;
+}
+
+.chat-nota-voz-onda > span {
+  flex: 1 1 0;
+  max-width: 4px;
+  min-width: 2px;
+  height: 100%;
+  border-radius: 2px;
+  background-color: var(--app-accent, #2563eb);
+  transform-origin: center;
+  transition: transform 90ms linear;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-nota-voz-grabando__punto {
+    animation: chat-nota-voz-pulso 1.2s ease-in-out infinite;
+  }
+}
+
+@keyframes chat-nota-voz-pulso {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+.chat-nota-voz {
+  width: min(320px, 68vw);
+  max-width: 100%;
+}
+
+.chat-nota-voz__fila {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-nota-voz .chat-nota-voz__play {
+  flex: 0 0 36px;
+  background-color: var(--app-accent, #2563eb);
+  color: #ffffff;
+}
+
+.chat-bubble--user .chat-nota-voz .chat-nota-voz__play {
+  background-color: #ffffff;
+  color: var(--app-accent, #2563eb);
+}
+
+.chat-thread--agente .chat-bubble--user .chat-nota-voz .chat-nota-voz__play {
+  background-color: var(--app-accent, #2563eb);
+  color: #ffffff;
+}
+
+.chat-nota-voz__centro {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.chat-nota-voz__barra {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin: 8px 0 6px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    currentColor 0 var(--progreso, 0%),
+    color-mix(in srgb, currentColor 28%, transparent) var(--progreso, 0%) 100%
+  );
+  cursor: pointer;
+}
+
+.chat-nota-voz__barra:disabled {
+  cursor: default;
+}
+
+.chat-nota-voz__barra::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background-color: currentColor;
+  border: 0;
+}
+
+.chat-nota-voz__barra::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background-color: currentColor;
+  border: 0;
+}
+
+.chat-nota-voz__tiempos {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  line-height: 14px;
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-nota-voz__tiempos svg {
+  vertical-align: -2px;
+}
+
+.chat-nota-voz__velocidad {
+  flex: 0 0 auto;
+  min-width: 36px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  color: inherit;
+  background-color: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.chat-nota-voz__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: inherit;
+  opacity: 0.85;
+}
+
+.chat-nota-voz__texto {
+  margin-top: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-nota-voz .mantine-ActionIcon-root[data-variant='subtle'] {
+  color: inherit;
 }

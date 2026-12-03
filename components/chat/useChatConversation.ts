@@ -21,6 +21,12 @@ import type { AgentMetricsDto } from '../../lib/chat/agent-metrics';
 import { avisarMensajeEntrante, mensajeFresco } from '../../lib/chat/message-sound';
 import { avisarProyectoLeido } from '../../lib/proyectos/iconoHeader';
 import { alternarReaccion, type ChatReactionDto } from '../../lib/chat/media-rules';
+import { buildVoiceNoteBody } from '../../lib/chat/voice-note';
+import {
+  FRESH_THREAD_CACHE_MS,
+  LruThreadCache,
+  reconcileMessages,
+} from '../../lib/chat/threadCache';
 
 /** Lo que se manda para un GIF o un sticker (POST /api/chat/conversations/[id]/media). */
 export type MediaParaEnviar =
@@ -65,8 +71,9 @@ interface HiloEnCache {
   messages: ChatMessageDto[];
   hasOlder: boolean;
   olderCursor: number | null;
+  cachedAt: number;
 }
-const cacheHilos = new Map<string, HiloEnCache>();
+const cacheHilos = new LruThreadCache<HiloEnCache>();
 
 /** Precargas en curso, para no repetir la misma petición por cada toque. */
 const precargasEnCurso = new Set<string>();
@@ -98,6 +105,7 @@ export function precargarHiloDeAgente(
         messages: [...(history.messages ?? [])].sort((a, b) => a.id - b.id),
         hasOlder: Boolean(history.hasMore),
         olderCursor: history.nextCursor ?? null,
+        cachedAt: Date.now(),
       });
     })
     .catch(() => null)
@@ -152,7 +160,7 @@ export interface ChatThreadState {
   hasOlder: boolean;
   loadingOlder: boolean;
   /** `cita` = mensaje al que responde, o null. */
-  send: (body: string, files?: File[], cita?: ChatReplyToDto | null) => Promise<boolean>;
+  send: (body: string, files?: File[], cita?: ChatReplyToDto | null, opciones?: { voiceDurationMs?: number }) => Promise<boolean>;
   /** Pone o quita MI reacción (optimista; 2026-10-20). */
   react: (idMessage: number, emoji: string) => Promise<void>;
   /** Envía un GIF o un sticker (2026-10-20). */
@@ -319,7 +327,18 @@ export function useChatConversation(
 
     if (target === null) return;
 
+    // Fresh cache hit: skip the heavy 2-request full reload and let the
+    // lightweight incremental `/poll?after=cursor` fetch only new messages.
+    if (enCache && Date.now() - enCache.cachedAt < FRESH_THREAD_CACHE_MS) {
+      setLoading(false);
+      return () => {
+        clearTimer();
+        abortRef.current?.abort();
+      };
+    }
+
     let cancelled = false;
+    const openAbort = new AbortController();
     // Con caché no se vuelve a "cargar": nada de esqueleto ni compositor
     // deshabilitado. La recarga es silenciosa.
     setLoading(!enCache);
@@ -333,16 +352,17 @@ export function useChatConversation(
     };
     const pedirHistorial = (idConversation: number) =>
       chatGetJson<Historial>(
-        `/api/chat/conversations/${idConversation}/messages?limit=${MESSAGES_PAGE_DEFAULT}`
+        `/api/chat/conversations/${idConversation}/messages?limit=${MESSAGES_PAGE_DEFAULT}`,
+        openAbort.signal
       );
 
     const aplicarHistorial = (history: Historial | null) => {
       // El endpoint devuelve del más nuevo al más viejo; la vista los quiere
       // en orden cronológico.
       const ordered = [...(history?.messages ?? [])].sort((a, b) => a.id - b.id);
-      // Se conservan los optimistas que el usuario haya enviado mientras
-      // tanto (con caché el compositor ya estaba habilitado).
-      setMessages((prev) => [...ordered, ...prev.filter((m) => m.pending || m.failed)]);
+      // Preserve existing message references for unchanged items so React.memo
+      // bubbles and ReactMarkdown do not re-render when nothing changed.
+      setMessages((prev) => reconcileMessages(prev, ordered));
       setHasOlder(Boolean(history?.hasMore));
       olderCursorRef.current = history?.nextCursor ?? null;
       cursorRef.current = ordered.length > 0 ? ordered[ordered.length - 1].id : 0;
@@ -389,6 +409,7 @@ export function useChatConversation(
           const res = await chatFetch('/api/chat/conversations', {
             method: 'POST',
             body: JSON.stringify({ idAgent: target.idAgent }),
+            signal: openAbort.signal,
           });
 
           if (!res.ok) {
@@ -408,7 +429,9 @@ export function useChatConversation(
           // Un grupo (o un hilo entre personas) ya existe: se lee su ficha.
           // 404 = no es suyo o no está en él (el servidor no distingue las dos
           // cosas a propósito).
-          const res = await chatFetch(`/api/chat/conversations/${target.idConversation}`);
+          const res = await chatFetch(`/api/chat/conversations/${target.idConversation}`, {
+            signal: openAbort.signal,
+          });
           if (!res.ok) {
             if (cancelled) return;
             const esPersonas = target.kind === 'people' || target.kind === 'project';
@@ -444,6 +467,17 @@ export function useChatConversation(
         if (cancelled) return;
 
         aplicarHistorial(history);
+        if (targetKey !== null) {
+          const ordered = [...(history?.messages ?? [])].sort((a, b) => a.id - b.id);
+          const prevCached = cacheHilos.get(targetKey);
+          cacheHilos.set(targetKey, {
+            conversation: data.conversation,
+            messages: prevCached ? reconcileMessages(prevCached.messages, ordered) : ordered,
+            hasOlder: Boolean(history?.hasMore),
+            olderCursor: history?.nextCursor ?? null,
+            cachedAt: Date.now(),
+          });
+        }
       } catch (err) {
         if (!cancelled && !isAbortError(err)) {
           setError('No se pudo abrir la conversación.');
@@ -455,6 +489,7 @@ export function useChatConversation(
 
     return () => {
       cancelled = true;
+      openAbort.abort();
       clearTimer();
       abortRef.current?.abort();
     };
@@ -468,11 +503,13 @@ export function useChatConversation(
   useEffect(() => {
     if (targetKey === null || conversation === null) return;
     if (conversationIdRef.current !== conversation.id) return;
+    const prevCached = cacheHilos.get(targetKey);
     cacheHilos.set(targetKey, {
       conversation,
       messages,
       hasOlder,
       olderCursor: olderCursorRef.current,
+      cachedAt: prevCached?.cachedAt ?? Date.now(),
     });
   }, [targetKey, conversation, messages, hasOlder]);
 
@@ -622,10 +659,14 @@ export function useChatConversation(
     async (
       body: string,
       files: File[] = [],
-      cita: ChatReplyToDto | null = null
+      cita: ChatReplyToDto | null = null,
+      opciones: { voiceDurationMs?: number } = {}
     ): Promise<boolean> => {
       const conversationId = conversationIdRef.current;
-      const text = body.trim();
+      // Voice note (2026-11-26): the server writes the real body (with the
+      // transcript); the optimistic one only lets the bubble draw the player.
+      const voiceDurationMs = files.length === 1 ? opciones.voiceDurationMs : undefined;
+      const text = voiceDurationMs !== undefined ? buildVoiceNoteBody(voiceDurationMs, null) : body.trim();
       // Con adjuntos el texto puede ir vacío; sin nada de nada, no se envía.
       if (conversationId === null || (text.length === 0 && files.length === 0)) return false;
 
@@ -666,7 +707,11 @@ export function useChatConversation(
         let res: Response;
         if (files.length > 0) {
           const form = new FormData();
-          form.append('body', text);
+          form.append('body', voiceDurationMs !== undefined ? '' : text);
+          if (voiceDurationMs !== undefined) {
+            form.append('voiceNote', '1');
+            form.append('voiceDurationMs', String(Math.round(voiceDurationMs)));
+          }
           if (cita) form.append('replyTo', String(cita.idMessage));
           for (const file of files) form.append('files', file);
           // Sin `Content-Type` a mano: el navegador tiene que ponerlo con su

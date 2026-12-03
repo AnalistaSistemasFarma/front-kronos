@@ -4,8 +4,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ActionIcon, Badge, Button, Card, Group, SegmentedControl, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
-import { IconBrandGithub, IconFolderPlus, IconFolders, IconLink, IconMessages, IconSearch, IconSettings, IconUsers } from '@tabler/icons-react';
+import { IconArrowUpRight, IconBrandGithub, IconFolderPlus, IconFolders, IconLink, IconMessages, IconSearch, IconSettings, IconUsers } from '@tabler/icons-react';
 import { apiGet, fechaCorta } from './api';
+import ProjectLogo from './ProjectLogo';
 import NuevoProyectoModal from './NuevoProyectoModal';
 import CatalogoReposModal from './permisos/CatalogoReposModal';
 import type { OpcionesPermisosDto } from '../../lib/proyectos/permisos-agentes-tipos';
@@ -36,8 +37,8 @@ function TarjetaProyecto({ p, onAbrir, estados }: { p: ProyectoResumenDto; onAbr
   return (
     <Card
       withBorder
-      radius='md'
-      p='md'
+      radius='lg'
+      p='lg'
       component='button'
       type='button'
       onClick={onAbrir}
@@ -45,45 +46,60 @@ function TarjetaProyecto({ p, onAbrir, estados }: { p: ProyectoResumenDto; onAbr
       data-testid='proyecto-tarjeta'
       data-trabajando={r.n > 0 ? 'true' : undefined}
     >
-      <Group justify='space-between' wrap='nowrap' gap='xs' align='flex-start'>
-        <Text fw={600} size='md' lineClamp={2} style={{ minWidth: 0 }}>
-          {p.name}
-        </Text>
-        <BadgeRol role={p.myRole} />
+      <Group justify='space-between' wrap='nowrap' gap='sm' align='flex-start'>
+        <Group gap='sm' wrap='nowrap' align='flex-start' style={{ minWidth: 0, flex: 1 }}>
+          <span className={css.cardMonogram} aria-hidden>
+            <ProjectLogo idProject={p.idProject} name={p.name} description={p.description} logoVersion={p.logoVersion} className={css.cardMonogramImg} />
+          </span>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <Text fw={700} size='md' lineClamp={2} lh={1.3} style={{ minWidth: 0 }}>
+              {p.name}
+            </Text>
+            <Group gap={6} wrap='wrap' mt={6}>
+              <Badge size='xs' variant='light' color='blue' radius='sm' style={{ textTransform: 'none' }}>
+                {p.company.companyName}
+              </Badge>
+              <Badge size='xs' variant='default' radius='sm' style={{ textTransform: 'none' }}>
+                {p.profile.label}
+              </Badge>
+              {p.muted && <BadgeSilenciado />}
+              {p.archived && (
+                <Badge size='xs' variant='light' color='yellow' radius='sm'>
+                  Archivado
+                </Badge>
+              )}
+            </Group>
+          </div>
+        </Group>
+        <Group gap={6} wrap='nowrap' align='center' style={{ flexShrink: 0 }}>
+          <BadgeRol role={p.myRole} />
+          <IconArrowUpRight size={16} className={css.cardArrow} aria-hidden />
+        </Group>
       </Group>
-      <Group gap={6} wrap='wrap'>
-        <Badge size='sm' variant='light' color='blue' style={{ textTransform: 'none' }}>
-          {p.company.companyName}
-        </Badge>
-        <Badge size='sm' variant='outline' color='gray' style={{ textTransform: 'none' }}>
-          {p.profile.label}
-        </Badge>
-        {p.muted && <BadgeSilenciado />}
-        {p.archived && (
-          <Badge size='sm' variant='light' color='yellow'>
-            Archivado
-          </Badge>
-        )}
-      </Group>
+
       {p.description && (
-        <Text size='sm' c='dimmed' lineClamp={2}>
+        <Text size='sm' c='dimmed' lineClamp={2} lh={1.45}>
           {p.description}
         </Text>
       )}
+
       {vista && <LineaEstadoAgente vista={vista} subagentes={r.n > 1 ? 'no' : 'resumen'} testId='proyecto-tarjeta-estado' />}
-      <Group justify='space-between' wrap='nowrap' gap='xs' mt='auto'>
+
+      <Group justify='space-between' wrap='nowrap' gap='xs' className={css.cardFooter}>
         <AgentesApilados agentes={p.agents} />
-        <Group gap={10} wrap='nowrap' c='dimmed' style={{ fontSize: 12 }}>
-          <Group gap={3} wrap='nowrap' aria-label={`${p.conversationCount} conversaciones`}>
-            <IconMessages size={14} /> {p.conversationCount}
-          </Group>
-          <Group gap={3} wrap='nowrap' aria-label={`${p.linkCount} vinculados`}>
-            <IconLink size={14} /> {p.linkCount}
-          </Group>
-          <Group gap={3} wrap='nowrap' aria-label={`${p.memberCount} miembros`}>
-            <IconUsers size={14} /> {p.memberCount}
-          </Group>
-          <span>{fechaCorta(p.updatedAt)}</span>
+        <Group gap={6} wrap='nowrap'>
+          <span className={css.cardStatChip} aria-label={`${p.conversationCount} conversaciones`}>
+            <IconMessages size={12} /> {p.conversationCount}
+          </span>
+          <span className={css.cardStatChip} aria-label={`${p.linkCount} vinculados`}>
+            <IconLink size={12} /> {p.linkCount}
+          </span>
+          <span className={css.cardStatChip} aria-label={`${p.memberCount} miembros`}>
+            <IconUsers size={12} /> {p.memberCount}
+          </span>
+          <Text size='xs' c='dimmed' ml={2} style={{ whiteSpace: 'nowrap' }}>
+            {fechaCorta(p.updatedAt)}
+          </Text>
         </Group>
       </Group>
     </Card>
@@ -288,9 +304,9 @@ export default function ProyectosPage() {
           opened={nuevoAbierto}
           datos={datos}
           onClose={() => setNuevoAbierto(false)}
-          onCreado={(id, equipoPedido) => {
+          onCreado={(id, equipoPedido, logoFailed) => {
             setNuevoAbierto(false);
-            router.push(`/process/proyectos/${id}?creado=${equipoPedido ? 'equipo' : '1'}`);
+            router.push(`/process/proyectos/${id}?creado=${equipoPedido ? 'equipo' : '1'}${logoFailed ? '&logo=fallo' : ''}`);
           }}
         />
       )}

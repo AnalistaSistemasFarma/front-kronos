@@ -2,6 +2,11 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import type { AppTheme } from '../../lib/theme/constants';
+import s from './LoginPharmacyBackground.module.css';
+
+/** Faint colors set on the SVG itself, so the shapes are never solid black without the stylesheet. */
+const FALLBACK_FILL = 'rgba(126, 200, 239, 0.25)';
+const FALLBACK_STROKE = 'rgba(126, 200, 239, 0.15)';
 
 type Node = { x: number; y: number; r: number; delay: number };
 
@@ -95,20 +100,13 @@ export default function LoginPharmacyBackground({ theme }: LoginPharmacyBackgrou
   }, [handlePointer]);
 
   return (
-    <div
-      ref={rootRef}
-      className={`login-pharmacy-bg ${isDark ? 'login-pharmacy-bg--dark' : 'login-pharmacy-bg--light'}`}
-      aria-hidden
-    >
-      <div className='login-pharmacy-bg__gradient' />
+    <div ref={rootRef} className={`${s.root} ${isDark ? s.dark : s.light}`} aria-hidden>
+      <div className={s.gradient} />
 
-      <div className='login-pharmacy-bg__parallax'>
-        <svg
-          className='login-pharmacy-bg__molecule'
-          viewBox='0 0 100 100'
-          preserveAspectRatio='xMidYMid slice'
-        >
-          <g className='login-pharmacy-bg__bonds'>
+      <div className={s.parallax}>
+        {/* fill / stroke attributes are a fallback: if the stylesheet ever fails, the shapes stay faint, never black */}
+        <svg className={s.molecule} viewBox='0 0 100 100' preserveAspectRatio='xMidYMid slice'>
+          <g>
             {MOLECULE_EDGES.map(([a, b], i) => {
               const n1 = MOLECULE_NODES[a];
               const n2 = MOLECULE_NODES[b];
@@ -119,339 +117,37 @@ export default function LoginPharmacyBackground({ theme }: LoginPharmacyBackgrou
                   y1={n1.y}
                   x2={n2.x}
                   y2={n2.y}
-                  className='login-pharmacy-bg__bond'
+                  className={s.bond}
+                  stroke={FALLBACK_STROKE}
+                  strokeWidth={0.35}
                 />
               );
             })}
           </g>
-          <g className='login-pharmacy-bg__atoms'>
+          <g>
             {MOLECULE_NODES.map((node, i) => (
               <circle
                 key={`atom-${i}`}
                 cx={node.x}
                 cy={node.y}
                 r={node.r}
-                className='login-pharmacy-bg__atom'
+                className={s.atom}
+                fill={FALLBACK_FILL}
                 style={{ animationDelay: `${node.delay}s` }}
               />
             ))}
           </g>
         </svg>
 
-        <div className='login-pharmacy-bg__capsules'>
-          <span className='login-pharmacy-bg__capsule login-pharmacy-bg__capsule--1' />
-          <span className='login-pharmacy-bg__capsule login-pharmacy-bg__capsule--2' />
-          <span className='login-pharmacy-bg__capsule login-pharmacy-bg__capsule--3' />
+        <div className={s.capsules}>
+          <span className={`${s.capsule} ${s.capsule1}`} />
+          <span className={`${s.capsule} ${s.capsule2}`} />
+          <span className={`${s.capsule} ${s.capsule3}`} />
         </div>
 
-        <div className='login-pharmacy-bg__pulse login-pharmacy-bg__pulse--1' />
-        <div className='login-pharmacy-bg__pulse login-pharmacy-bg__pulse--2' />
+        <div className={`${s.pulse} ${s.pulse1}`} />
+        <div className={`${s.pulse} ${s.pulse2}`} />
       </div>
-
-      <style jsx>{`
-        .login-pharmacy-bg {
-          --px: 0.5;
-          --py: 0.5;
-          position: absolute;
-          inset: 0;
-          z-index: 0;
-          overflow: hidden;
-          pointer-events: none;
-        }
-
-        .login-pharmacy-bg__gradient {
-          position: absolute;
-          inset: 0;
-          transition: background 0.6s ease;
-        }
-
-        .login-pharmacy-bg--light .login-pharmacy-bg__gradient {
-          background:
-            radial-gradient(ellipse 70% 55% at 18% 8%, rgba(17, 53, 98, 0.04), transparent 58%),
-            radial-gradient(ellipse 60% 45% at 88% 92%, rgba(61, 182, 224, 0.05), transparent 52%),
-            linear-gradient(165deg, #f8f9fb 0%, #f4f6f8 45%, #eef1f5 100%);
-        }
-
-        .login-pharmacy-bg--dark .login-pharmacy-bg__gradient {
-          background:
-            radial-gradient(ellipse 75% 55% at 15% 15%, rgba(94, 179, 232, 0.18), transparent 55%),
-            radial-gradient(ellipse 65% 45% at 88% 85%, rgba(45, 212, 191, 0.1), transparent 50%),
-            linear-gradient(155deg, #0a101c 0%, #121c30 35%, #152238 68%, #1a2d48 100%);
-        }
-
-        .login-pharmacy-bg__parallax {
-          position: absolute;
-          inset: -5%;
-          transform: translate(
-            calc((var(--px) - 0.5) * -28px),
-            calc((var(--py) - 0.5) * -22px)
-          );
-          transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
-          will-change: transform;
-        }
-
-        .login-pharmacy-bg__molecule {
-          position: absolute;
-          inset: 0;
-          width: 100%;
-          height: 100%;
-          opacity: 0.55;
-        }
-
-        .login-pharmacy-bg--light .login-pharmacy-bg__molecule {
-          opacity: 0.26;
-        }
-
-        .login-pharmacy-bg--dark .login-pharmacy-bg__molecule {
-          opacity: 0.75;
-        }
-
-        .login-pharmacy-bg__bond {
-          stroke-width: 0.35;
-          stroke-linecap: round;
-          animation: bondPulse 6s ease-in-out infinite;
-        }
-
-        .login-pharmacy-bg--light .login-pharmacy-bg__parallax {
-          transform: translate(
-            calc((var(--px) - 0.5) * -14px),
-            calc((var(--py) - 0.5) * -10px)
-          );
-        }
-
-        .login-pharmacy-bg--light .login-pharmacy-bg__bond {
-          stroke: rgba(17, 53, 98, 0.09);
-          animation: bondPulseLight 8s ease-in-out infinite;
-        }
-
-        .login-pharmacy-bg--dark .login-pharmacy-bg__bond {
-          stroke: rgba(126, 200, 239, 0.28);
-        }
-
-        .login-pharmacy-bg__atom {
-          animation: atomBreath 5s ease-in-out infinite;
-          transform-origin: center;
-          transform-box: fill-box;
-        }
-
-        .login-pharmacy-bg--light .login-pharmacy-bg__atom {
-          fill: rgba(17, 53, 98, 0.12);
-          animation: atomBreathLight 7s ease-in-out infinite;
-        }
-
-        .login-pharmacy-bg--dark .login-pharmacy-bg__atom {
-          fill: rgba(126, 200, 239, 0.55);
-          filter: drop-shadow(0 0 6px rgba(94, 179, 232, 0.45));
-        }
-
-        .login-pharmacy-bg__capsules {
-          position: absolute;
-          inset: 0;
-        }
-
-        .login-pharmacy-bg__capsule {
-          position: absolute;
-          width: 52px;
-          height: 20px;
-          border-radius: 999px;
-          opacity: 0.2;
-          animation: capsuleDrift 18s ease-in-out infinite;
-        }
-
-        .login-pharmacy-bg__capsule::before {
-          content: '';
-          position: absolute;
-          inset: 0;
-          border-radius: inherit;
-          border: 1px solid rgba(255, 255, 255, 0.35);
-        }
-
-        .login-pharmacy-bg__capsule::after {
-          content: '';
-          position: absolute;
-          top: 2px;
-          bottom: 2px;
-          left: 50%;
-          width: 1px;
-          transform: translateX(-50%);
-          background: rgba(255, 255, 255, 0.45);
-        }
-
-        .login-pharmacy-bg--light .login-pharmacy-bg__capsule {
-          background: linear-gradient(
-            90deg,
-            rgba(17, 53, 98, 0.14) 50%,
-            rgba(92, 118, 140, 0.12) 50%
-          );
-          opacity: 0.35;
-        }
-
-        .login-pharmacy-bg--light .login-pharmacy-bg__capsule::before {
-          border-color: rgba(17, 53, 98, 0.08);
-        }
-
-        .login-pharmacy-bg--light .login-pharmacy-bg__capsule::after {
-          background: rgba(17, 53, 98, 0.1);
-        }
-
-        .login-pharmacy-bg--dark .login-pharmacy-bg__capsule {
-          background: linear-gradient(90deg, rgba(94, 179, 232, 0.5) 50%, rgba(45, 212, 191, 0.45) 50%);
-          opacity: 0.28;
-          filter: drop-shadow(0 0 12px rgba(94, 179, 232, 0.25));
-        }
-
-        .login-pharmacy-bg__capsule--1 {
-          top: 18%;
-          left: 8%;
-          animation-delay: 0s;
-          transform: rotate(-18deg);
-        }
-
-        .login-pharmacy-bg__capsule--2 {
-          top: 62%;
-          right: 10%;
-          width: 44px;
-          height: 17px;
-          animation-delay: -6s;
-          transform: rotate(22deg);
-        }
-
-        .login-pharmacy-bg__capsule--3 {
-          bottom: 14%;
-          left: 22%;
-          width: 38px;
-          height: 15px;
-          animation-delay: -11s;
-          transform: rotate(-8deg);
-        }
-
-        .login-pharmacy-bg__pulse {
-          position: absolute;
-          border-radius: 50%;
-          border: 1px solid transparent;
-          animation: carePulse 4.5s ease-out infinite;
-        }
-
-        .login-pharmacy-bg--light .login-pharmacy-bg__pulse {
-          display: none;
-        }
-
-        .login-pharmacy-bg--dark .login-pharmacy-bg__pulse {
-          border-color: rgba(94, 179, 232, 0.4);
-        }
-
-        .login-pharmacy-bg__pulse--1 {
-          width: 120px;
-          height: 120px;
-          top: 28%;
-          right: 18%;
-        }
-
-        .login-pharmacy-bg__pulse--2 {
-          width: 90px;
-          height: 90px;
-          bottom: 22%;
-          right: 32%;
-          animation-delay: -2.2s;
-        }
-
-        @keyframes atomBreathLight {
-          0%,
-          100% {
-            transform: scale(1);
-            opacity: 0.7;
-          }
-          50% {
-            transform: scale(1.08);
-            opacity: 0.9;
-          }
-        }
-
-        @keyframes bondPulseLight {
-          0%,
-          100% {
-            opacity: 0.55;
-          }
-          50% {
-            opacity: 0.85;
-          }
-        }
-
-        @keyframes atomBreath {
-          0%,
-          100% {
-            transform: scale(1);
-            opacity: 0.85;
-          }
-          50% {
-            transform: scale(1.18);
-            opacity: 1;
-          }
-        }
-
-        @keyframes bondPulse {
-          0%,
-          100% {
-            opacity: 0.65;
-          }
-          50% {
-            opacity: 1;
-          }
-        }
-
-        @keyframes capsuleDrift {
-          0%,
-          100% {
-            translate: 0 0;
-          }
-          33% {
-            translate: 12px -18px;
-          }
-          66% {
-            translate: -8px 10px;
-          }
-        }
-
-        @keyframes carePulse {
-          0% {
-            transform: scale(0.6);
-            opacity: 0.55;
-          }
-          70% {
-            transform: scale(1.4);
-            opacity: 0;
-          }
-          100% {
-            transform: scale(1.4);
-            opacity: 0;
-          }
-        }
-
-        @media (prefers-reduced-motion: reduce) {
-          .login-pharmacy-bg__parallax {
-            transform: none !important;
-            transition: none;
-          }
-
-          .login-pharmacy-bg__atom,
-          .login-pharmacy-bg__bond,
-          .login-pharmacy-bg__capsule,
-          .login-pharmacy-bg__pulse {
-            animation: none !important;
-          }
-        }
-
-        @media (max-width: 768px) {
-          .login-pharmacy-bg__capsule {
-            width: 36px;
-            height: 14px;
-          }
-
-          .login-pharmacy-bg__pulse {
-            display: none;
-          }
-        }
-      `}</style>
     </div>
   );
 }

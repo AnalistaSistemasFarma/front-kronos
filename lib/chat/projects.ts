@@ -65,6 +65,7 @@ import { idsDesarrollo } from '../proyectos/agentes-desarrollo';
 import type { ConfigProyectos } from '../proyectos/config-agentes-rules';
 import { resolverConectoresAgente, type ConectoresAgente } from '../proyectos/agentes-otra-empresa-rules';
 import { agentesMencionables, puedeGestionarHilo } from '../proyectos/hilos-rules';
+import { projectLogoVersions } from '../proyectos/logo';
 import type { AgenteMencionable } from './groups';
 
 /** Proyecto resuelto para una persona que SÍ puede entrar. */
@@ -765,6 +766,8 @@ export async function listProjectsForUser(user: ProjectUser, opciones: { archiva
     take: 200,
   });
   const muted = await mutedProjectIds(user.id);
+  // Project logos (2026-12-03): one query for the whole list, versions only (no bytes).
+  const logos = await projectLogoVersions(filas.map((p) => p.id_project));
 
   return {
     companies: empresas,
@@ -784,6 +787,7 @@ export async function listProjectsForUser(user: ProjectUser, opciones: { archiva
       taskCount: p._count.tasks,
       updatedAt: p.updated_at.toISOString(),
       muted: muted.has(p.id_project),
+      logoVersion: logos.get(p.id_project) ?? null,
     })),
   };
 }
@@ -955,6 +959,8 @@ export async function getProjectDetail(user: ProjectUser, acceso: ProjectAccess,
     archived: p.archived,
     // «Silenciar notificaciones» (2026-11-23): only for this person.
     muted: await isProjectMuted(p.id_project, user.id),
+    // Project logo (2026-12-03): version only; the image is served by /api/proyectos/[id]/logo.
+    logoVersion: (await projectLogoVersions([p.id_project])).get(p.id_project) ?? null,
     // Agregar y retirar asistentes (2026-11-10): también la administración de SynerLink.
     capabilities: p.archived ? { ...capabilitiesFor(null), archive: caps.archive } : { ...caps, manageAgents: caps.manageAgents || opciones.esAdmin === true },
     createdAt: p.created_at.toISOString(),
