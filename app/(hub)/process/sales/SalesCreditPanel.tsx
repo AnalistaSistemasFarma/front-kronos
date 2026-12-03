@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Alert, Badge, Card, Group, Loader, Progress, ScrollArea, SimpleGrid, Table, Text } from '@mantine/core';
-import { IconAlertTriangle, IconCash, IconReportMoney } from '@tabler/icons-react';
+import { Alert, Badge, Card, Group, Loader, Progress, ScrollArea, SimpleGrid, Table, Text, Tooltip } from '@mantine/core';
+import { IconAlertTriangle, IconCash, IconReceipt2, IconReportMoney } from '@tabler/icons-react';
 
 /**
  * Cupo y cartera por edades del cliente de la oferta (decisión de cartera para el
@@ -17,7 +17,66 @@ interface Credit {
 }
 interface Aging { buckets: { key: string; label: string; amount: number; count: number }[]; total: number; vencido: number; pctVencido: number; maxDias: number }
 interface Inv { docNum: number; docDate: string; dueDate: string; total: number; pendiente: number; diasVencida: number }
-interface Data { credit: Credit; aging: Aging; invoices: Inv[]; invoiceCount: number; today: string }
+interface Payments {
+  from: string; to: string; monthsElapsed: number; total: number; count: number; monthlyAverage: number;
+  lastPayment: { date: string; amount: number; docNum: number } | null;
+  months: { month: string; amount: number; count: number }[];
+  avgDaysToPay: number | null; avgDaysLate: number | null; pctOnTime: number | null; avgTermDays: number | null;
+  paymentTerms: string | null;
+  openCreditNotes: { docNum: number; date: string; balance: number; comments: string }[];
+}
+interface Overdue { openCount: number; overdueCount: number; weightedDays: number }
+interface Data { credit: Credit; aging: Aging; invoices: Inv[]; invoiceCount: number; today: string; overdue?: Overdue; payments?: Payments | null; paymentError?: string | null }
+
+const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const monthLabel = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1] ?? m}-${m.slice(2, 4)}`;
+
+/** Collections of the current year, real days to pay and open credit notes (payment behavior). */
+function PaymentBehaviorBlock({ p, overdue, today }: { p: Payments; overdue?: Overdue; today: string }) {
+  const max = Math.max(1, ...p.months.map((m) => m.amount));
+  const late = p.avgDaysLate ?? 0;
+  const lateColor = p.avgDaysToPay == null ? undefined : late > 60 ? 'red' : late > 15 ? 'orange' : 'green';
+  const notesTotal = p.openCreditNotes.reduce((a, n) => a + n.balance, 0);
+  return (
+    <>
+      <Group gap={8} mt='md' mb='xs'>
+        <IconReceipt2 size={18} />
+        <Text fw={600} size='sm'>Comportamiento de pago</Text>
+        <Text size='xs' c='dimmed'>{`(recibos de caja vigentes del ${p.from} al ${today}; efectivo, transferencia y cheques)`}</Text>
+      </Group>
+      <SimpleGrid cols={{ base: 2, sm: 3, md: 6 }} mb='xs'>
+        <Kpi label='Recaudo del año' value={money(p.total)} hint={`${p.count} pago(s)`} />
+        <Kpi label='Promedio mensual' value={money(p.monthlyAverage)} hint={`Recaudo ÷ ${p.monthsElapsed} mes(es)`} />
+        <Kpi label='Último pago' value={p.lastPayment ? money(p.lastPayment.amount) : 'Sin pagos'} hint={p.lastPayment ? `${p.lastPayment.date} · RC ${p.lastPayment.docNum}` : `Desde el ${p.from}`} color={p.lastPayment ? undefined : 'red'} />
+        <Kpi label='Días reales de pago' value={p.avgDaysToPay == null ? '—' : `${p.avgDaysToPay.toLocaleString('es-CO')} días`}
+          hint={p.avgDaysToPay == null ? 'Sin facturas pagadas en el año' : `Plazo ${p.paymentTerms ?? `${p.avgTermDays ?? '—'} días`} · ${late.toLocaleString('es-CO')} días después del vencimiento`} color={lateColor} />
+        <Kpi label='Pagado a tiempo' value={p.pctOnTime == null ? '—' : pct(p.pctOnTime)} hint='Del valor aplicado a facturas en el año' color={p.pctOnTime == null ? undefined : p.pctOnTime >= 80 ? 'green' : p.pctOnTime >= 50 ? 'orange' : 'red'} />
+        <Kpi label='Mora ponderada (vencidas)' value={overdue ? `${overdue.weightedDays.toLocaleString('es-CO')} días` : '—'} hint={overdue ? `${overdue.overdueCount} de ${overdue.openCount} factura(s) vencida(s)` : undefined} color={overdue && overdue.weightedDays > 60 ? 'red' : undefined} />
+      </SimpleGrid>
+      <Group gap={4} align='flex-end' wrap='nowrap' mb='xs' style={{ overflowX: 'auto' }}>
+        {p.months.map((m) => (
+          <Tooltip key={m.month} label={`${monthLabel(m.month)}: ${money(m.amount)} · ${m.count} pago(s)`} withArrow>
+            <div style={{ flex: 1, minWidth: 34, textAlign: 'center' }}>
+              <div style={{ height: 56, display: 'flex', alignItems: 'flex-end' }}>
+                <div style={{ width: '100%', height: `${Math.max(m.amount > 0 ? 6 : 2, (m.amount / max) * 56)}px`, background: m.amount > 0 ? 'var(--mantine-color-teal-6)' : 'var(--mantine-color-gray-4)', borderRadius: 3 }} />
+              </div>
+              <Text size='10px' c='dimmed'>{monthLabel(m.month)}</Text>
+            </div>
+          </Tooltip>
+        ))}
+      </Group>
+      {p.openCreditNotes.length > 0 ? (
+        <Text size='sm'>
+          {'Notas crédito abiertas sin cruzar: '}<b>{p.openCreditNotes.length}</b>{' por '}<b>{money(notesTotal)}</b>{' ('}
+          {p.openCreditNotes.slice(0, 5).map((n) => `NC ${n.docNum} ${money(n.balance)}`).join(', ')}
+          {p.openCreditNotes.length > 5 ? '…' : ''}{').'}
+        </Text>
+      ) : (
+        <Text size='xs' c='dimmed'>Sin notas crédito abiertas.</Text>
+      )}
+    </>
+  );
+}
 
 const money = (v: number | null | undefined) => (v == null ? '—' : `$ ${Math.round(v).toLocaleString('es-CO')}`);
 const pct = (v: number | null | undefined) => (v == null ? '—' : `${v.toLocaleString('es-CO', { maximumFractionDigits: 1 })} %`);
@@ -122,6 +181,8 @@ export default function SalesCreditPanel({ requestId }: { requestId: number | st
         </ScrollArea>
       )}
       {data.invoiceCount > data.invoices.length && <Text size='xs' c='dimmed' mt={4}>Se muestran las {data.invoices.length} más vencidas de {data.invoiceCount}.</Text>}
+      {data.payments ? <PaymentBehaviorBlock p={data.payments} overdue={data.overdue} today={data.today} /> : null}
+      {data.paymentError ? <Alert color='yellow' mt='sm' p='xs'>{`Comportamiento de pago: ${data.paymentError}`}</Alert> : null}
     </Card>
   );
 }
