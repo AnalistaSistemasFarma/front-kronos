@@ -4,6 +4,7 @@ import { messageInclude, serializeMessage } from '../../../../../../lib/chat/con
 import { publicarMensajeDePersona } from '../../../../../../lib/chat/publicar-mensaje';
 import { conExtras, cursorReacciones } from '../../../../../../lib/chat/message-extras';
 import { readClientOrigin } from '../../../../../../lib/chat/client-origin';
+import { editCursor } from '../../../../../../lib/chat/message-edit';
 import {
   MAX_USER_MESSAGE_CHARS,
   MESSAGES_PAGE_DEFAULT,
@@ -80,9 +81,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     // Reacciones y GIF/stickers (2026-10-20), aparte y tolerantes a que las
     // tablas aún no existan. El cursor de reacciones solo va en la PRIMERA
     // página: es desde donde el sondeo pregunta «¿qué cambió?».
-    const [messages, reactionCursor] = await Promise.all([
+    // Edit cursor (2026-12-03): same idea, for edited/deleted messages; null if the table is missing.
+    const [messages, reactionCursor, messageEditCursor] = await Promise.all([
       conExtras(page.map(serializeMessage), guard.user.id),
       before ? Promise.resolve(undefined) : cursorReacciones(guard.conversationId),
+      before ? Promise.resolve(undefined) : editCursor(guard.conversationId).catch(() => null),
     ]);
 
     return jsonNoStore({
@@ -90,6 +93,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       hasMore,
       nextCursor: hasMore ? page[page.length - 1].id : null,
       ...(reactionCursor !== undefined && reactionCursor !== null ? { reactionCursor } : {}),
+      ...(messageEditCursor !== undefined && messageEditCursor !== null ? { editCursor: messageEditCursor } : {}),
     });
   } catch (error) {
     return serverError('GET /api/chat/conversations/[id]/messages', error);

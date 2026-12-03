@@ -2354,6 +2354,8 @@ model ChatMessage {
   media        ChatMessageMedia?
   /// Agent-initiated message (2026-11-24): audit + marker row. Separate table: the message itself does not change.
   initiatedByAgent ChatAgentInitiatedMessage?
+  /// Edit / delete history (2026-12-03). Separate table: chat_message gains no columns.
+  edits        ChatMessageEdit[]
 
   @@index([id_conversation, id(sort: Desc)])
   @@index([id_conversation, created_at])
@@ -2414,6 +2416,48 @@ model ChatAttachment {
 
   @@index([id_message])
   @@map("chat_attachment")
+  @@schema("dbo")
+}
+
+/// EDIT and DELETE of a person's own chat message (2026-12-03, requested by Nicolás Rivera,
+/// SynerLink conv 1 msg 45430). One row per change; it is at once:
+///  - the AUDIT trail: the text BEFORE the change (`previous_text`), who did it and when, from where;
+///  - the marker the interface uses for «editado» / «Mensaje eliminado» (lib/chat/message-edit.ts);
+///  - the live-update cursor: `id` only grows, so the open-thread poll asks «is there an id greater
+///    than the last one I saw in this conversation?» with a seek on (id_conversation, id), exactly
+///    like chat_message_reaction.
+///
+/// chat_message gains NO columns on purpose (covering index IX_chat_message_bandeja_agentes, and
+/// code shipped before the DDL must not break the whole chat): an edit overwrites
+/// chat_message.body with the new text, a delete overwrites it with '' so every reader (agents,
+/// search, previews) stops seeing the content. The original text stays here.
+///
+/// `id_notice_message`: when the change happened AFTER an agent already received the message, a
+/// short notice message is posted for that agent (role 'user', same author); this column links it so
+/// the interface can paint it as a notice. No FK (a second cascade path is rejected by SQL Server).
+model ChatMessageEdit {
+  id                Int      @id @default(autoincrement())
+  id_message        Int
+  /// Copied from the message for the poll seek and access filtering.
+  id_conversation   Int
+  /// 'edit' | 'delete' (CHECK in the database).
+  action            String   @db.NVarChar(10)
+  previous_text     String   @db.NVarChar(Max)
+  /// The new text of an edit; NULL on a delete.
+  new_text          String?  @db.NVarChar(Max)
+  /// User id (session), never from the payload.
+  edited_by         String   @db.NVarChar(1000)
+  edited_at         DateTime @default(now())
+  id_notice_message Int?
+  client_ip         String?  @db.NVarChar(64)
+  user_agent        String?  @db.NVarChar(400)
+
+  message ChatMessage @relation(fields: [id_message], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([id_message, id], map: "chat_message_edit_message_idx")
+  @@index([id_conversation, id], map: "chat_message_edit_conversation_idx")
+  @@index([id_notice_message], map: "chat_message_edit_notice_idx")
+  @@map("chat_message_edit")
   @@schema("dbo")
 }
 
