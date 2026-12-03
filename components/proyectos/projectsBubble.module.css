@@ -46,6 +46,8 @@
 }
 
 :global([data-mantine-color-scheme='dark']) .wrapper {
+  /* Lightened primary color so glowing rings and active indicators stay visible on dark surfaces */
+  --glow: color-mix(in srgb, var(--mantine-primary-color-filled) 48%, #ffffff);
   --surface-translucent: rgba(15, 23, 42, 0.84);
   --surface-sheen: rgba(255, 255, 255, 0.06);
   --glass-line: rgba(203, 213, 225, 0.22);
@@ -535,6 +537,7 @@
 }
 
 :global([data-mantine-color-scheme='dark']) .launch {
+  --glow: color-mix(in srgb, var(--mantine-primary-color-filled) 48%, #ffffff);
   --launch-bg: color-mix(in srgb, var(--app-surface, #0f172a) 82%, transparent);
   --launch-text: rgba(241, 245, 249, 0.95);
   --launch-muted: rgba(203, 213, 225, 0.7);
