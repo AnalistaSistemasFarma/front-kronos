@@ -1309,8 +1309,8 @@ export default function ChatWorkspace({
         companies={empresasDisponibles}
         onCreado={(grupo) => {
           setGrupoNuevoAbierto(false);
-          // La bandeja se refresca para que el grupo nuevo aparezca en la lista,
-          // y de una se abre: acabar de crearlo y tener que buscarlo sería raro.
+          // Refresh the inbox so the new group shows up in the list, and open it
+          // right away: having to search for a group you just created would be odd.
           overview.refresh();
           selectGroup(grupo.id);
         }}
@@ -1414,9 +1414,8 @@ export default function ChatWorkspace({
         abierto
         onCerrar={() => setDetalleAbierto(false)}
         onFotoCambiada={() => {
-          // Se recarga la bandeja completa: de ahí sale la versión nueva de la
-          // foto, y con ella la URL cambia y el navegador pide la imagen nueva
-          // sin que nadie tenga que recargar la página.
+          // Reload the whole inbox: it carries the new photo version, so the URL
+          // changes and the browser fetches the new image without a page reload.
           overview.refresh();
         }}
       />

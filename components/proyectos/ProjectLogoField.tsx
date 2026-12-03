@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Button, FileButton, Group, Stack, Text } from '@mantine/core';
 import { IconLibraryPhoto, IconPhotoUp, IconTrash } from '@tabler/icons-react';
-import { apiSend, type Resultado } from './api';
+import { apiSend, type Resultado } from './api'; // english-check-ignore: legacy type from ./api
 import LogoLibraryModal from './LogoLibraryModal';
 import {
   PROJECT_LOGO_ACCEPT,

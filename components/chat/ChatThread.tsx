@@ -50,7 +50,7 @@ import { ChatImageThumb } from './ChatImageViewer';
 import IconoAdjunto from './IconoAdjunto';
 import type { AdjuntoVisor } from './ChatAttachmentViewer';
 
-// El visor (pdf.js, tablas, reproductor) y los modales secundarios se cargan solo al usarse.
+// The viewer (pdf.js, tables, player) and the secondary modals load only when used.
 const ChatAttachmentViewer = dynamic(() => import('./ChatAttachmentViewer'), { ssr: false });
 const TarjetaAccionCorreo = dynamic(() => import('../correo/TarjetaAccionCorreo'), { ssr: false });
 const ReenviarModal = dynamic(
