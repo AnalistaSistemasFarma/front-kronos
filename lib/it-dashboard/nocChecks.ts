@@ -1,24 +1,43 @@
 import { execFile } from 'node:child_process';
 import tls from 'node:tls';
 import { certStatus, httpStatus, isValidHost, pingStatus, type NocKind, type NocResult } from './noc';
+import {
+  currentOs,
+  decodeConsole,
+  parsePing,
+  parseTrace,
+  pingCommand,
+  quickPingArgs,
+  readQuickPing,
+  traceCommand,
+  type NocOs,
+} from './nocPlatform';
+
+export { parsePing, parseTrace } from './nocPlatform';
 
 /**
- * Network checks of the NOC, run on the SynerLink server. Hosts are validated
+ * Network checks of the NOC, run on the SynerLink server (Windows in
+ * production, Linux in PRUEBAS: see nocPlatform.ts). Hosts are validated
  * again here (isValidHost) before any command or socket is opened.
  */
 
 const TIMEOUT_MS = 5000;
 
-/** One ICMP echo with the system «ping» (Linux syntax); latency from «time=… ms». */
-export function checkPing(host: string): Promise<NocResult> {
-  if (!isValidHost(host)) return Promise.resolve({ status: 'red', latencyMs: null, detail: 'Host no válido' });
+function run(os: NocOs, cmd: string, args: string[], timeoutMs: number): Promise<{ out: string; missing: boolean }> {
   return new Promise((resolve) => {
-    execFile('ping', ['-c', '1', '-W', '2', host], { timeout: TIMEOUT_MS }, (err, stdout) => {
-      const m = /time[=<]([\d.]+)\s*ms/.exec(String(stdout ?? ''));
-      if (err || !m) return resolve(pingStatus(null));
-      resolve(pingStatus(Math.round(Number(m[1]))));
+    execFile(cmd, args, { timeout: timeoutMs, maxBuffer: 256 * 1024, encoding: 'buffer', windowsHide: true }, (err, stdout, stderr) => {
+      const e = err as NodeJS.ErrnoException | null;
+      const out = `${decodeConsole(stdout ?? Buffer.alloc(0), os)}${stderr?.length ? `\n${decodeConsole(stderr, os)}` : ''}`.trim();
+      resolve({ out, missing: e?.code === 'ENOENT' });
     });
   });
+}
+
+/** One ICMP echo with the system «ping»; a real reply has «TTL». */
+export async function checkPing(host: string, os: NocOs = currentOs()): Promise<NocResult> {
+  if (!isValidHost(host)) return { status: 'red', latencyMs: null, detail: 'Host no válido' };
+  const r = await run(os, 'ping', quickPingArgs(os, host), TIMEOUT_MS);
+  return pingStatus(r.missing ? null : readQuickPing(r.out));
 }
 
 export async function checkHttp(url: string): Promise<NocResult> {
@@ -57,6 +76,94 @@ export function checkCert(host: string): Promise<NocResult> {
     });
     socket.on('error', () => finish(certStatus(null, new Date(), 'no se pudo conectar')));
   });
+}
+
+/* ------------------------------------------------------------------ */
+/* «Validar servicio»: only ping, then only tracert, to the registered  */
+/* address (2026-12-03, Cristian Baldion).                             */
+/* ------------------------------------------------------------------ */
+
+export interface DiagnosticStep {
+  /** Command as shown in the console, e.g. «ping -n 4 192.168.10.3». */
+  command: string;
+  output: string;
+  ok: boolean;
+  summary: string;
+}
+
+export interface DiagnosticResult {
+  host: string;
+  ok: boolean;
+  verdict: string;
+  steps: DiagnosticStep[];
+  ranAt: string;
+}
+
+/** Host of a target: the hostname of a URL, or the value itself. */
+export function hostOf(kind: NocKind, target: string): string {
+  if (kind !== 'http') return target;
+  try {
+    return new URL(target).hostname;
+  } catch {
+    return '';
+  }
+}
+
+export async function diagnoseHost(host: string, os: NocOs = currentOs()): Promise<DiagnosticResult> {
+  const ranAt = new Date().toISOString();
+  if (!isValidHost(host)) {
+    return { host, ok: false, verdict: 'La dirección registrada no es válida.', steps: [], ranAt };
+  }
+  const steps: DiagnosticStep[] = [];
+
+  const pc = pingCommand(os, host);
+  const ping = await run(os, pc.cmd, pc.args, 20_000);
+  const p = parsePing(ping.out);
+  const pingOk = !ping.missing && p.received > 0;
+  steps.push({
+    command: `${pc.cmd} ${pc.args.join(' ')}`,
+    output: ping.missing ? 'El comando ping no está disponible en el servidor.' : ping.out || '(sin salida)',
+    ok: pingOk,
+    summary: ping.missing
+      ? 'No se pudo ejecutar ping en el servidor.'
+      : p.received === 0
+        ? `Sin respuesta: 0 de ${p.sent} paquetes.`
+        : `${p.received} de ${p.sent} paquetes respondieron${p.avgMs != null ? `, promedio ${p.avgMs} ms` : ''}${p.received < p.sent ? ' (hay pérdida)' : ''}.`,
+  });
+
+  const tc = traceCommand(os, host);
+  const trace = await run(os, tc.cmd, tc.args, 75_000);
+  const t = parseTrace(trace.out, host);
+  const traceOk = !trace.missing && t.reached;
+  steps.push({
+    command: `${tc.cmd} ${tc.args.join(' ')}`,
+    output: trace.missing ? `El comando ${tc.cmd} no está disponible en el servidor.` : trace.out || '(sin salida)',
+    ok: traceOk,
+    summary: trace.missing
+      ? `No se pudo trazar la ruta: falta ${tc.cmd} en el servidor.`
+      : t.reached
+        ? `La ruta llega al destino en ${t.hops} saltos.`
+        : t.answered === 0
+          ? 'Ningún salto respondió: el servidor no tiene ruta hacia esa red o un firewall la bloquea.'
+          : `La ruta se corta después de ${t.lastIp} (salto ${t.answered} con respuesta).`,
+  });
+
+  let verdict: string;
+  if (pingOk && p.received === p.sent) verdict = 'Todo correcto: responde al ping y la ruta está bien.';
+  else if (pingOk) verdict = 'Responde, pero con pérdida de paquetes: revise la conexión o el canal.';
+  else if (traceOk) verdict = 'La ruta llega al destino pero no responde al ping: es probable que un firewall bloquee el ping.';
+  else if (!trace.missing && t.answered === 0) {
+    verdict = 'Falla: el servidor de SynerLink no alcanza esa red. Revise la VPN o la ruta hacia la sede, o si el equipo está en una red interna sin acceso.';
+  } else if (!trace.missing && t.lastIp) {
+    verdict = `Falla: la ruta llega hasta ${t.lastIp} y se corta ahí. El equipo puede estar apagado, sin red, o un firewall bloquea el ping.`;
+  } else verdict = 'Falla: no responde al ping.';
+
+  return { host, ok: pingOk, verdict, steps, ranAt };
+}
+
+/** «Validar servicio» of a monitored service: only ping and tracert to the registered address. */
+export function diagnoseTarget(kind: NocKind, target: string): Promise<DiagnosticResult> {
+  return diagnoseHost(hostOf(kind, target));
 }
 
 export function runCheck(kind: NocKind, target: string): Promise<NocResult> {

@@ -7,7 +7,40 @@ import { companySap } from '../../../../lib/purchases/authorization';
 import { canReadLinkedSale } from '../../../../lib/sales/requestAccess';
 import { rulesFor } from '../../../../lib/sales/flow';
 import { aging, analyzeCredit, toOpenInvoices } from '../../../../lib/sales/credit';
-import { sapGet, sapGetAll, sapLogout, SapError } from '../../../../lib/sap/serviceLayer';
+import { overdueProfile, paymentBehavior, toOpenCreditNotes, toPaymentRow, yearStart, type InvoiceDates } from '../../../../lib/sales/paymentBehavior';
+import { sapGet, sapGetAll, sapLogout, SapError, type SapSession } from '../../../../lib/sap/serviceLayer';
+
+/**
+ * Payment behavior of the customer (current year): collections, real days to pay and open credit notes. Read in
+ * bulk; a failure here never hides the credit panel (it returns paymentError instead).
+ */
+async function readPaymentBehavior(sap: SapSession, card: string, today: string, payTermsCode: unknown) {
+  const from = yearStart(today);
+  const raw = await sapGetAll<Record<string, unknown>>(
+    sap,
+    `IncomingPayments?$select=DocEntry,DocNum,DocDate,CashSum,TransferSum,PaymentChecks,PaymentInvoices&$filter=CardCode eq '${card}' and Cancelled eq 'tNO' and DocDate ge '${from}'`,
+    { pageSize: 100, cap: 1500 }
+  );
+  const payments = raw.map(toPaymentRow);
+  const entries = [...new Set(payments.flatMap((p) => p.invoices.map((i) => i.docEntry)))];
+  const dates = new Map<number, InvoiceDates>();
+  for (let i = 0; i < entries.length; i += 20) {
+    const part = entries.slice(i, i + 20).map((e) => `DocEntry eq ${e}`).join(' or ');
+    const r = await sapGet<{ value?: Record<string, unknown>[] }>(sap, `Invoices?$select=DocEntry,DocDate,DocDueDate&$filter=${part}`, { Prefer: 'odata.maxpagesize=40' });
+    for (const x of r.value ?? []) dates.set(Number(x.DocEntry), { docDate: String(x.DocDate ?? '').slice(0, 10), dueDate: String(x.DocDueDate ?? '').slice(0, 10) });
+  }
+  const notes = await sapGetAll<Record<string, unknown>>(
+    sap,
+    `CreditNotes?$select=DocNum,DocDate,DocTotal,PaidToDate,Comments&$filter=CardCode eq '${card}' and DocumentStatus eq 'bost_Open'`,
+    { cap: 500 }
+  );
+  let terms: string | null = null;
+  if (payTermsCode != null && payTermsCode !== '') {
+    const t = await sapGet<{ PaymentTermsGroupName?: string }>(sap, `PaymentTermsTypes(${Number(payTermsCode)})?$select=PaymentTermsGroupName`).catch(() => null);
+    terms = t?.PaymentTermsGroupName ?? null;
+  }
+  return { ...paymentBehavior(payments, dates, from, today), paymentTerms: terms, openCreditNotes: toOpenCreditNotes(notes) };
+}
 
 /**
  * Cupo y cartera por edades del cliente de la oferta enlazada a una solicitud, para que
@@ -41,7 +74,7 @@ export async function GET(request: NextRequest) {
       const card = String(draft.CardCode).replace(/'/g, "''");
       const bp = await sapGet<Record<string, number>>(
         sap,
-        `BusinessPartners('${encodeURIComponent(card)}')?$select=CreditLimit,CurrentAccountBalance,OpenDeliveryNotesBalance,OpenOrdersBalance`
+        `BusinessPartners('${encodeURIComponent(card)}')?$select=CreditLimit,CurrentAccountBalance,OpenDeliveryNotesBalance,OpenOrdersBalance,PayTermsGrpCode`
       );
       let otras = 0;
       if (rules.estadosSumaCupo.length) {
@@ -68,8 +101,19 @@ export async function GET(request: NextRequest) {
         { cap: 5000 }
       );
       const invoices = toOpenInvoices(invRows, today);
+      let payments: Awaited<ReturnType<typeof readPaymentBehavior>> | null = null;
+      let paymentError: string | null = null;
+      try {
+        payments = await readPaymentBehavior(sap, card, today, (bp as Record<string, unknown>).PayTermsGrpCode);
+      } catch (e) {
+        paymentError = e instanceof SapError ? e.friendly : 'No se pudo leer el comportamiento de pago en SAP.';
+        console.warn('[sales] payment behavior not available', (e as Error).message);
+      }
       return NextResponse.json(
-        { cardCode: draft.CardCode, cardName: draft.CardName, today, credit, aging: aging(invoices), invoices: invoices.slice(0, 100), invoiceCount: invoices.length },
+        {
+          cardCode: draft.CardCode, cardName: draft.CardName, today, credit, aging: aging(invoices), invoices: invoices.slice(0, 100), invoiceCount: invoices.length,
+          overdue: overdueProfile(invoices), payments, paymentError,
+        },
         { headers: { 'Cache-Control': 'no-store' } }
       );
     } finally {

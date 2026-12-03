@@ -102,6 +102,34 @@ export function validateNocTarget(body: unknown): { ok: true; value: NocTargetIn
   return { ok: true, value: { kind, name: name || target, target } };
 }
 
+/**
+ * Automatic help-desk case when a service goes down (2026-12-01, Cristian Baldion).
+ * Category / subcategory / activity / department are looked up by name so the
+ * same code works in PRUEBAS and production.
+ */
+export const NOC_CASE = {
+  subject: 'Validar Servicio Afectado',
+  caseType: 'Incidente',
+  priority: 'Alta',
+  site: 'Administrativa',
+  category: 'Soporte Area De Sistemas',
+  subcategory: 'Validación de Servicios',
+  activity: 'Revisión de servicios sede Admin',
+  department: 'SISTEMAS',
+} as const;
+
+/** «Validar servicio afectado (<service data>) y restablecerlo», at most 1000 characters. */
+export function nocCaseDescription(s: { name: string; kind: string; target: string; detail: string; detectedAt: Date }): string {
+  const when = new Intl.DateTimeFormat('es-CO', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Bogota' }).format(s.detectedAt);
+  const data = [s.name, nocKindLabel(s.kind), s.target, s.detail, `detectado caído el ${when}`]
+    .map((v) => v.trim())
+    .filter(Boolean)
+    .join(' · ');
+  const head = 'Validar servicio afectado (';
+  const tail = ') y restablecerlo';
+  return `${head}${data.slice(0, 1000 - head.length - tail.length)}${tail}`;
+}
+
 /** Uptime percent of a list of statuses (green and yellow count as up). */
 export function uptimePercent(statuses: string[]): number | null {
   if (!statuses.length) return null;

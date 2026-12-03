@@ -828,6 +828,11 @@ jobs:
           echo "IF OBJECT_ID(N'dbo.biomed_registro', N'U') IS NOT NULL OR EXISTS (SELECT 1 FROM dbo.subprocess WHERE subprocess_url = N'/process/sgc-documental/biomedica') THROW 50000, N'La reversa de Ingeniería biomédica no quitó sus tablas o su permiso.', 1;" > /tmp/biomedica-quitado.sql
           npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomedica-quitado.sql
           migra 20261106150000_biomedica
+          # Project logo (2026-12-03): chat_project_logo points to chat_project, so its rollback goes FIRST (twice, idempotent).
+          # It is created again at the end, with the F1, from the TEST script.
+          reversa prisma/manual/2026-12-03-project-logo-rollback.sql
+          echo "IF OBJECT_ID(N'dbo.chat_project_logo', N'U') IS NOT NULL THROW 50000, N'The project logo rollback did not drop chat_project_logo.', 1;" > /tmp/logo-quitado.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/logo-quitado.sql
           # Project meetings (2026-11-24): its tables point to chat_project, so their reversal goes FIRST; with a test row,
           # without the flag it must refuse. It is migrated again at the end, with the F1.
           echo "INSERT INTO dbo.chat_project_meeting (id_project, ical_uid, event_id, mailbox, subject, start_at, end_at, scheduled_minutes, origin, linked_by) SELECT TOP (1) id_project, N'ci-ical', N'ci-event', N'ci@x.com', N'ci', SYSUTCDATETIME(), SYSUTCDATETIME(), 30, N'manual', N'ci' FROM dbo.chat_project;" > /tmp/meetings-dato.sql
@@ -973,6 +978,12 @@ jobs:
           migra 20261106120000_chat_project_folders
           migra 20261123200000_chat_project_mute
           migra 20261124150000_chat_project_meetings
+          # Project logo (2026-12-03): TEST script twice (idempotent), table + FK + checks, and PROD refusing on kronos_ci.
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-03-project-logo-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-03-project-logo-TEST.sql
+          echo "IF OBJECT_ID(N'dbo.chat_project_logo', N'U') IS NULL OR OBJECT_ID(N'dbo.chat_project_logo_project_fkey', N'F') IS NULL OR OBJECT_ID(N'dbo.chat_project_logo_size_ck', N'C') IS NULL OR OBJECT_ID(N'dbo.chat_project_logo_content_type_ck', N'C') IS NULL THROW 50000, N'The project logo TEST script did not leave the table, FK and checks.', 1;" > /tmp/logo-ok.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/logo-ok.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-03-project-logo-PROD.sql; then echo "The PROD project logo script should have refused on kronos_ci"; exit 1; fi
           # Padres e hijos (2026-10-19): con tipos padre marcados y relaciones creadas solas (integración), sin la bandera debe negarse.
           if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-10-19-sgc-padres-hijos-reversa.sql; then echo "La reversa de padres e hijos debió negarse sin su bandera"; exit 1; fi
           reversa prisma/manual/2026-10-19-sgc-padres-hijos-reversa.sql
