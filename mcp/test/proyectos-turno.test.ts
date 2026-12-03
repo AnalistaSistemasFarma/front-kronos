@@ -253,10 +253,10 @@ describe('main channel: agent owner and administrators read every designated pro
     expect(elevatedReadReason({ userRole: 'admin', isAgentOwner: false })).toBe('admin');
     expect(elevatedReadReason({ userRole: 'user', isAgentOwner: false })).toBeNull();
     const base = { id: 0, idUser: 'u', persona: 'p', idAgent: 27, idProject: null, idChat: 1, venceEn: '' };
-    expect(bypassesPersonGate({ ...base, origen: 'turno', idAgenteDesignado: 27, elevatedReadAccess: 'admin' })).toBe(true);
-    expect(bypassesPersonGate({ ...base, origen: 'concesion', idAgenteDesignado: 27, elevatedReadAccess: 'admin' })).toBe(false);
+    expect(bypassesPersonGate({ ...base, origen: 'turno', idAgenteDesignado: 27, elevatedReadAccess: 'admin' })).toBe(true); // english-check-ignore: legacy ConcesionProyectos field
+    expect(bypassesPersonGate({ ...base, origen: 'concesion', idAgenteDesignado: 27, elevatedReadAccess: 'admin' })).toBe(false); // english-check-ignore: legacy ConcesionProyectos field
     expect(bypassesPersonGate({ ...base, origen: 'turno', elevatedReadAccess: 'admin' })).toBe(false);
-    expect(bypassesPersonGate({ ...base, origen: 'turno', idAgenteDesignado: 27 })).toBe(false);
+    expect(bypassesPersonGate({ ...base, origen: 'turno', idAgenteDesignado: 27 })).toBe(false); // english-check-ignore: legacy ConcesionProyectos field
   });
 
   it('administrator who is NOT a member: proyectos_listar returns every project where the agent is designated', async () => {
