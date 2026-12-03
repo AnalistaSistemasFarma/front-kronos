@@ -22,7 +22,7 @@
  *   FFMPEG_BIN / FFPROBE_BIN   default /opt/homebrew/bin/ffmpeg|ffprobe
  *   POLL_MS                    default 20000
  *   WORK_DIR                   temp folder (default <tmp>/meeting-transcriber); cleaned after each job
- *   PROMPT                     vocabulary hint for Whisper (default company and product names)
+ *   PROMPT                     vocabulary hint (whisper.cpp only; it breaks whisperkit-cli output)
  *
  * Usage:  node worker.mjs --env ~/.horus/meeting-transcriber.env [--once]
  */
@@ -125,7 +125,8 @@ async function transcribe(wav, dir) {
   if (cfg.engine === 'whisperkit') {
     const report = path.join(dir, 'report');
     await mkdir(report, { recursive: true });
-    const argv = ['transcribe', '--audio-path', wav, '--model', cfg.whisperkitModel, '--language', 'es', '--report', '--report-path', report, '--prompt', cfg.prompt];
+    const argv = ['transcribe', '--audio-path', wav, '--model', cfg.whisperkitModel, '--language', 'es', '--report', '--report-path', report];
+    // No --prompt here: with whisperkit-cli 0.x a prompt made it return empty text (tested 2026-12-03).
     if (cfg.whisperkitModelDir) argv.push('--download-model-path', cfg.whisperkitModelDir);
     await run(cfg.whisperkitBin, argv);
     const json = JSON.parse(await readFile(path.join(report, `${path.basename(wav, '.wav')}.json`), 'utf8'));
