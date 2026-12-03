@@ -156,6 +156,11 @@ export default function MeetingRecorder({ conversationId }: { conversationId: nu
   const rec = useMeetingRecorder(conversationId, load);
   const active = rec.state !== 'idle';
 
+  // Once recording starts the setup panel is closed: after Detener the thread shows the status list again.
+  useEffect(() => {
+    if (active) setOpen(false);
+  }, [active]);
+
   useEffect(() => {
     void load();
     setPending(readPending(conversationId));
