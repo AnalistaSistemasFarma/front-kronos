@@ -980,10 +980,28 @@ model ChatProject {
   /// Meetings assigned to the project and «whole series» rules (2026-11-24).
   meetings     ChatProjectMeeting[]
   meetingRules ChatProjectMeetingRule[]
+  /// Project logo (2026-12-03).
+  logo         ChatProjectLogo?
 
   @@index([id_agent, archived])
   @@index([id_company])
   @@map("chat_project")
+  @@schema("dbo")
+}
+
+/// Project logo (2026-12-03): PNG, JPEG or WebP, max 256 KB, one per project. Separate table so the
+/// project list never loads the bytes (it only reads updated_at as the version). Code: lib/proyectos/logo.ts.
+/// Script: prisma/manual/2026-12-03-project-logo-*.sql.
+model ChatProjectLogo {
+  id_project   Int      @id(map: "chat_project_logo_pkey")
+  content_type String   @db.NVarChar(20)
+  image        Bytes    @db.VarBinary(Max)
+  updated_by   String   @db.NVarChar(320)
+  updated_at   DateTime @default(dbgenerated("sysutcdatetime()"), map: "chat_project_logo_updated_at_df") @db.DateTime2
+
+  project ChatProject @relation(fields: [id_project], references: [id_project], onDelete: Cascade, onUpdate: NoAction, map: "chat_project_logo_project_fkey")
+
+  @@map("chat_project_logo")
   @@schema("dbo")
 }
 

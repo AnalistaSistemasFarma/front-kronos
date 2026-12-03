@@ -1301,33 +1301,35 @@ export default function ChatWorkspace({
   // Se define una sola vez y se monta en los dos armazones (escritorio y
   // rejilla): duplicar el cuadro llevaría a que uno de los dos se quede sin
   // los arreglos del otro.
-  const modalDeGrupo = overview.canCreateGroups ? (
-    <ChatGroupModal
-      abierto={grupoNuevoAbierto}
-      onCerrar={() => setGrupoNuevoAbierto(false)}
-      companies={empresasDisponibles}
-      onCreado={(grupo) => {
-        setGrupoNuevoAbierto(false);
-        // La bandeja se refresca para que el grupo nuevo aparezca en la lista,
-        // y de una se abre: acabar de crearlo y tener que buscarlo sería raro.
-        overview.refresh();
-        selectGroup(grupo.id);
-      }}
-    />
-  ) : null;
+  const modalDeGrupo =
+    overview.canCreateGroups && grupoNuevoAbierto ? (
+      <ChatGroupModal
+        abierto
+        onCerrar={() => setGrupoNuevoAbierto(false)}
+        companies={empresasDisponibles}
+        onCreado={(grupo) => {
+          setGrupoNuevoAbierto(false);
+          // Refresh the inbox so the new group shows up in the list, and open it
+          // right away: having to search for a group you just created would be odd.
+          overview.refresh();
+          selectGroup(grupo.id);
+        }}
+      />
+    ) : null;
 
-  const modalDePersonas = overview.canMessagePeople ? (
-    <ChatPeopleModal
-      abierto={personasAbierto}
-      onCerrar={() => setPersonasAbierto(false)}
-      onAbierto={(conversacion) => {
-        setPersonasAbierto(false);
-        setPersonaRecienAbierta(conversacion);
-        overview.refresh();
-        selectPersona(conversacion.id);
-      }}
-    />
-  ) : null;
+  const modalDePersonas =
+    overview.canMessagePeople && personasAbierto ? (
+      <ChatPeopleModal
+        abierto
+        onCerrar={() => setPersonasAbierto(false)}
+        onAbierto={(conversacion) => {
+          setPersonasAbierto(false);
+          setPersonaRecienAbierta(conversacion);
+          overview.refresh();
+          selectPersona(conversacion.id);
+        }}
+      />
+    ) : null;
 
   /**
    * La FICHA del asistente abierto. Se define junto al modal de grupo y por la
@@ -1403,21 +1405,21 @@ export default function ChatWorkspace({
     </Modal>
   );
 
-  const modalDeDetalle = (
-    <AgentDetailModal
-      agent={selectedAgent}
-      status={selectedAgent ? (overview.statusByAgent.get(selectedAgent.idAgent) ?? null) : null}
-      puedeEditar={overview.canBroadcast}
-      abierto={detalleAbierto && Boolean(selectedAgent)}
-      onCerrar={() => setDetalleAbierto(false)}
-      onFotoCambiada={() => {
-        // Se recarga la bandeja completa: de ahí sale la versión nueva de la
-        // foto, y con ella la URL cambia y el navegador pide la imagen nueva
-        // sin que nadie tenga que recargar la página.
-        overview.refresh();
-      }}
-    />
-  );
+  const modalDeDetalle =
+    detalleAbierto && Boolean(selectedAgent) ? (
+      <AgentDetailModal
+        agent={selectedAgent}
+        status={selectedAgent ? (overview.statusByAgent.get(selectedAgent.idAgent) ?? null) : null}
+        puedeEditar={overview.canBroadcast}
+        abierto
+        onCerrar={() => setDetalleAbierto(false)}
+        onFotoCambiada={() => {
+          // Reload the whole inbox: it carries the new photo version, so the URL
+          // changes and the browser fetches the new image without a page reload.
+          overview.refresh();
+        }}
+      />
+    ) : null;
 
   // Los dos botones de la derecha del encabezado. Iguales para el hilo de un
   // asistente y para el de un grupo: un encabezado que cambia de botones según
@@ -1757,12 +1759,14 @@ export default function ChatWorkspace({
           {renderConversacion('chat-page-thread chat-page-thread--panel')}
         </section>
 
-        <ChatBroadcastModal
-          opened={masivoAbierto}
-          onClose={() => setMasivoAbierto(false)}
-          agents={overview.agents}
-          onEnviado={overview.refresh}
-        />
+        {masivoAbierto && (
+          <ChatBroadcastModal
+            opened
+            onClose={() => setMasivoAbierto(false)}
+            agents={overview.agents}
+            onEnviado={overview.refresh}
+          />
+        )}
 
         {modalDeGrupo}
         {modalDePersonas}
@@ -1937,12 +1941,14 @@ export default function ChatWorkspace({
         </Grid>
       </div>
 
-      <ChatBroadcastModal
-        opened={masivoAbierto}
-        onClose={() => setMasivoAbierto(false)}
-        agents={overview.agents}
-        onEnviado={overview.refresh}
-      />
+      {masivoAbierto && (
+        <ChatBroadcastModal
+          opened
+          onClose={() => setMasivoAbierto(false)}
+          agents={overview.agents}
+          onEnviado={overview.refresh}
+        />
+      )}
 
       {modalDeGrupo}
         {modalDePersonas}
