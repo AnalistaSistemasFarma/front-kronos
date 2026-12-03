@@ -252,7 +252,9 @@ export function validarPerfiles(json) {
   }
   if (!perfiles.has('sin-conectores')) {
     // Siempre debe existir el perfil neutro.
-    perfiles.set('sin-conectores', { mcpServers: {}, herramientas: [], web: false });
+    // Web en todos los perfiles, incluido el neutro (regla de Nicolás, 2026-12-02: ningún agente
+    // dice «no puedo abrir el enlace»; paridad con el chat). Solo lectura de información pública.
+    perfiles.set('sin-conectores', { mcpServers: {}, herramientas: [], web: true });
   }
   return perfiles;
 }
@@ -449,7 +451,9 @@ export function configOpenclaw(env, { entorno, hilosDir, perfiles, perfilAgente,
   ].filter(([v, modo]) => (env[v] ?? '').trim() && modo === 'si');
   if (explicitas.length) throw new ErrorConfig(`Con HILOS_RUNNER=openclaw quedan apagados: ${explicitas.map(([v]) => v).join(', ')} (ponga no o quítelos).`);
   for (const [clave, p] of perfiles) {
-    if (Object.keys(p.mcpServers).length || p.herramientas.length || p.web) {
+    // `web` no aplica al runner openclaw (el agente usa sus propias web_fetch/web_search); el
+    // perfil neutro implícito lo trae en true y no debe tumbar la configuración.
+    if (Object.keys(p.mcpServers).length || p.herramientas.length || (p.web && clave !== 'sin-conectores')) {
       throw new ErrorConfig(`Con HILOS_RUNNER=openclaw los perfiles no llevan conectores ni web (el agente usa los suyos): revise ${clave} en perfiles.json.`);
     }
   }
