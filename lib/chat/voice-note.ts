@@ -6,7 +6,7 @@
  * (lib/chat/message-extras.ts):
  *
  *   [Nota de voz · 0:42]
- *   Transcripción automática: hola, le comento que…
+ *   Transcripción automática: hola, le comento que… english-check-ignore: example of the Spanish user-facing body
  *
  * The body is what agents, bridges, the inbox, search, push notifications and
  * reply previews read, so none of them has to change, and agents (which cannot
