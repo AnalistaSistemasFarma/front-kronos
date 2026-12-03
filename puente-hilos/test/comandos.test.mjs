@@ -143,13 +143,15 @@ test('rutaTranscripcion: la ruta de Claude Code y, si no está, la busca por id'
   assert.equal(rutaTranscripcion(dir, cwd, '00000000-0000-0000-0000-000000000000'), null);
 });
 
-test('armarArgumentos: hooks SOLO en turnos con objetivo, y sin ningún hook propio', () => {
+test('armarArgumentos: hooks SOLO en turnos con objetivo (o el de adjuntos base64), y ningún otro hook propio', () => {
   const base = { perfil: { mcpServers: {}, herramientas: [], web: false }, sesion: { id: '11111111-2222-3333-4444-555555555555', nueva: true }, rutaMcp: '/m', rutaSistema: '/s' };
   const settings = (a) => JSON.parse(a[a.indexOf('--settings') + 1]);
-  assert.equal(settings(armarArgumentos(base)).disableAllHooks, true);
-  const con = settings(armarArgumentos({ ...base, objetivo: true }));
+  assert.equal(settings(armarArgumentos({ ...base, adjuntos: null })).disableAllHooks, true);
+  const con = settings(armarArgumentos({ ...base, objetivo: true, adjuntos: null }));
   assert.equal(con.disableAllHooks, false);
   assert.deepEqual(con.hooks, {});
+  const conAdj = settings(armarArgumentos({ ...base, objetivo: true }));
+  assert.deepEqual(Object.keys(conAdj.hooks), ['PostToolUse']);
   assert.equal(con.permissions.disableBypassPermissionsMode, 'disable');
   assert.equal(con.enabledPlugins['telegram@claude-plugins-official'], false);
 });
@@ -287,11 +289,11 @@ test('puente: /ayuda y un comando no disponible se responden SIN correr el model
   assert.equal(p.s.llamadas.filter((l) => l[0] === 'confirmar').length, 2);
 });
 
-test('puente: un mensaje normal sigue igual (sin hooks, con encabezado de autor)', async () => {
+test('puente: un mensaje normal sigue igual (solo el hook de adjuntos base64, con encabezado de autor)', async () => {
   const p = puenteDePrueba();
   await p.turno('hola');
   assert.match(p.corridas[0].prompt, /^\*\*Silvia\*\* escribió:\nhola$/);
-  assert.equal(JSON.parse(p.corridas[0].args[p.corridas[0].args.indexOf('--settings') + 1]).disableAllHooks, true);
+  assert.deepEqual(Object.keys(JSON.parse(p.corridas[0].args[p.corridas[0].args.indexOf('--settings') + 1]).hooks), ['PostToolUse']);
   assert.equal(p.corridas[0].maxRevisionesObjetivo, 0);
 });
 
@@ -318,9 +320,9 @@ test('puente: /goal se guarda por conversación, va en el encabezado de cada tur
   assert.match(r2, /Objetivo cumplido/);
   assert.equal(p.estado.objetivoDe(40), null);
 
-  // Ya sin objetivo: el turno vuelve a ir sin hooks.
+  // Ya sin objetivo: el turno vuelve a ir solo con el hook de adjuntos base64.
   await p.turno('gracias');
-  assert.equal(JSON.parse(p.corridas[2].args[p.corridas[2].args.indexOf('--settings') + 1]).disableAllHooks, true);
+  assert.deepEqual(Object.keys(JSON.parse(p.corridas[2].args[p.corridas[2].args.indexOf('--settings') + 1]).hooks), ['PostToolUse']);
   assert.match(await p.turno('/goal'), /no tiene un objetivo activo/);
 });
 

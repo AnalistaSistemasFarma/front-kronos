@@ -419,7 +419,7 @@ test('«Sugerir equipo» pasa por la cola, corre sin herramientas y entrega lo v
   assert.equal(opciones.cwd, path.join(dir, 'proyectos', '7', 'equipo'));
   const [, id, cuerpo] = s.llamadas.find((l) => l[0] === 'sugerencia');
   assert.equal(id, 5);
-  // Perfil sin conectores ni web: solo «archivos».
-  assert.deepEqual(cuerpo.items.map((i) => i.tools), [['archivos'], ['archivos'], ['archivos']]);
+  // Perfil sin conectores, con web (regla 2026-12-02): «archivos» y, a quien la pidió, «web».
+  assert.deepEqual(cuerpo.items.map((i) => i.tools), [['archivos'], ['archivos', 'web'], ['archivos']]);
   assert.equal(puente.enProceso.size, 0);
 });
