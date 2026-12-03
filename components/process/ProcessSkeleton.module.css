@@ -1,0 +1,28 @@
+/* Loading skeleton of the process cards. CSS Module (not styled-jsx) so it applies from the first paint. */
+
+.skel {
+  border-radius: 10px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--app-text) 8%, transparent) 25%,
+    color-mix(in srgb, var(--app-text) 14%, transparent) 50%,
+    color-mix(in srgb, var(--app-text) 8%, transparent) 75%
+  );
+  background-size: 200% 100%;
+  animation: skelShimmer 1.4s ease infinite;
+}
+
+@keyframes skelShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skel {
+    animation: none;
+  }
+}

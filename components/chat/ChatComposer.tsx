@@ -55,13 +55,17 @@ import {
   getChatAttachmentError,
 } from '../../lib/chat/attachments';
 import { MAX_UPLOAD_REQUEST_BYTES } from '../../lib/attachments/uploadRules';
+import dynamic from 'next/dynamic';
 import ChatVoice from './ChatVoice';
-import ChatVoiceRecorderBar from './ChatVoiceRecorderBar';
 import { useVoiceRecorder, type RecordedVoiceNote } from './useVoiceRecorder';
-import ChatExpresiones from './ChatExpresiones';
-import ChatMisStickers from './ChatMisStickers';
 import type { MediaParaEnviar } from './useChatConversation';
 import type { ChatReplyToDto } from '../../lib/chat/client';
+
+// Deferred until opened: keeps Emoji/Stickers/GIFs, custom stickers and audio
+// recorder out of the initial chat open bundle and hydration path.
+const ChatVoiceRecorderBar = dynamic(() => import('./ChatVoiceRecorderBar'), { ssr: false });
+const ChatExpresiones = dynamic(() => import('./ChatExpresiones'), { ssr: false });
+const ChatMisStickers = dynamic(() => import('./ChatMisStickers'), { ssr: false });
 
 /**
  * Tope de caracteres para la animación de letras (ComposerLetterFx). Mensajes
@@ -1239,7 +1243,9 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
         </Box>
       )}
 
-      {onEnviarMedia && <ChatMisStickers abierto={misStickersAbierto} onCerrar={() => setMisStickersAbierto(false)} />}
+      {onEnviarMedia && misStickersAbierto && (
+        <ChatMisStickers abierto={misStickersAbierto} onCerrar={() => setMisStickersAbierto(false)} />
+      )}
 
       {/* NO va con `hidden`. Con `hidden` (o sea `display:none`) el input no se
           renderiza, y varios navegadores móviles se niegan a abrir el selector

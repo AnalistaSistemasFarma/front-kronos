@@ -31,7 +31,6 @@ import ChatComposer, { type ChatComposerHandle } from './ChatComposer';
 import { EsqueletoHilo } from './ChatSkeletons';
 import ChatMarkdown from './ChatMarkdown';
 import ChatVoiceNotePlayer from './ChatVoiceNotePlayer';
-import TarjetaAccionCorreo from '../correo/TarjetaAccionCorreo';
 import { useAccionesCorreo } from '../correo/useAccionesCorreo';
 import { useChatConversation, type ChatTarget } from './useChatConversation';
 import { useAltoVisible, usuarioInteractuando } from './useAltoVisible';
@@ -51,8 +50,13 @@ import { ChatImageThumb } from './ChatImageViewer';
 import IconoAdjunto from './IconoAdjunto';
 import type { AdjuntoVisor } from './ChatAttachmentViewer';
 
-// El visor (pdf.js, tablas, reproductor) se carga solo cuando alguien abre un adjunto.
+// El visor (pdf.js, tablas, reproductor) y los modales secundarios se cargan solo al usarse.
 const ChatAttachmentViewer = dynamic(() => import('./ChatAttachmentViewer'), { ssr: false });
+const TarjetaAccionCorreo = dynamic(() => import('../correo/TarjetaAccionCorreo'), { ssr: false });
+const ReenviarModal = dynamic(
+  () => import('./CompartirAdjunto').then((m) => m.ReenviarModal),
+  { ssr: false }
+);
 
 /**
  * Abre el VISOR de un adjunto (2026-10-22). Lo provee el hilo, que conoce todas
@@ -71,7 +75,6 @@ import {
 import { registrarHiloAbierto, soltarHiloAbierto } from '../../lib/chat/message-sound';
 import type { ChatAttachmentDto, ChatReplyToDto } from '../../lib/chat/client';
 import { BotonReaccionar, BotonReenviar, FilaReacciones, HojaMensaje, esReenviable } from './ChatReactions';
-import { ReenviarModal } from './CompartirAdjunto';
 import { avisoMensajeReenviado } from '../../lib/chat/reenviar-mensaje-rules';
 import type { MediaParaEnviar } from './useChatConversation';
 import StickerAnimado from './StickerAnimado';
@@ -638,8 +641,10 @@ function GroupActivity({ statuses }: { statuses: ChatAgentStatusDto[] }) {
                 showStatus={false}
                 withTooltip={false}
               />
-              <LogoPensando variante={varianteDeEstado(s.state)} />
-              <Text size='xs' className='chat-activity__label'>
+              <span className='chat-aro' data-variante={varianteDeEstado(s.state)}>
+                <LogoPensando variante={varianteDeEstado(s.state)} size={22} />
+              </span>
+              <Text size='xs' className='chat-activity__label chat-activity__brillo'>
                 <b>{s.agentName ?? 'Asistente'}</b> · {view.label}
               </Text>
             </Group>
@@ -673,8 +678,10 @@ const AgentActivity = memo(function AgentActivity({
           showStatus={false}
           withTooltip={false}
         />
-        <LogoPensando variante={varianteDeEstado(status?.state)} />
-        <Text size='xs' className='chat-activity__label'>
+        <span className='chat-aro' data-variante={varianteDeEstado(status?.state)}>
+          <LogoPensando variante={varianteDeEstado(status?.state)} size={22} />
+        </span>
+        <Text key={view.label} size='xs' className='chat-activity__label chat-activity__brillo'>
           {view.label}
         </Text>
       </Group>
@@ -1273,16 +1280,27 @@ export default function ChatThread({
     const viewport = viewportRef.current;
     if (!contenido || !viewport || typeof ResizeObserver === 'undefined') return;
 
+    let raf1 = 0;
+    let raf2 = 0;
+    const cancelPendingScroll = () => {
+      if (raf1) cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+      raf1 = 0;
+      raf2 = 0;
+    };
+
     const observador = new ResizeObserver(() => {
       ajustarTurno();
       // Nunca re-anclar con el dedo puesto o en plena inercia: eso era lo que
       // "subía" (o bajaba) el hilo en contra del gesto.
       if (!stickToBottomRef.current || usuarioInteractuando()) return;
-      // Mismo motivo del doble rAF de arriba: si el contenido crece justo
-      // mientras el teclado todavía está animando el viewport, un solo
-      // cuadro puede leer un `scrollHeight` que no es el final.
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
+      // Coalesce pending rAFs so rapid layout changes on mobile do not stack
+      // redundant scrollHeight reads.
+      cancelPendingScroll();
+      raf1 = requestAnimationFrame(() => {
+        raf1 = 0;
+        raf2 = requestAnimationFrame(() => {
+          raf2 = 0;
           if (!stickToBottomRef.current || usuarioInteractuando()) return;
           viewport.scrollTop = viewport.scrollHeight;
         });
@@ -1291,7 +1309,10 @@ export default function ChatThread({
     observador.observe(contenido);
     // The viewport changes size with the keyboard: the turn's spacer too.
     observador.observe(viewport);
-    return () => observador.disconnect();
+    return () => {
+      cancelPendingScroll();
+      observador.disconnect();
+    };
   }, [claveHilo, ajustarTurno]);
 
   // ── Arrastrar y soltar archivos sobre la conversación ────────────────────

@@ -1,0 +1,300 @@
+/*
+ * Login background (molecular network, capsules and pulses).
+ * CSS Module instead of styled-jsx (2026-12-03): styled-jsx has no SSR registry in this App Router
+ * project, so its styles were injected only after hydration. On slow devices, or when the
+ * JavaScript failed (extensions, proxies), the SVG circles stayed unstyled: solid black discs.
+ * A CSS Module ships as a stylesheet with the page, so it applies from the first paint.
+ */
+
+.root {
+  --px: 0.5;
+  --py: 0.5;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.gradient {
+  position: absolute;
+  inset: 0;
+  transition: background 0.6s ease;
+}
+
+.light .gradient {
+  background:
+    radial-gradient(ellipse 70% 55% at 18% 8%, rgba(17, 53, 98, 0.04), transparent 58%),
+    radial-gradient(ellipse 60% 45% at 88% 92%, rgba(61, 182, 224, 0.05), transparent 52%),
+    linear-gradient(165deg, #f8f9fb 0%, #f4f6f8 45%, #eef1f5 100%);
+}
+
+.dark .gradient {
+  background:
+    radial-gradient(ellipse 75% 55% at 15% 15%, rgba(94, 179, 232, 0.18), transparent 55%),
+    radial-gradient(ellipse 65% 45% at 88% 85%, rgba(45, 212, 191, 0.1), transparent 50%),
+    linear-gradient(155deg, #0a101c 0%, #121c30 35%, #152238 68%, #1a2d48 100%);
+}
+
+.parallax {
+  position: absolute;
+  inset: -5%;
+  transform: translate(calc((var(--px) - 0.5) * -28px), calc((var(--py) - 0.5) * -22px));
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.light .parallax {
+  transform: translate(calc((var(--px) - 0.5) * -14px), calc((var(--py) - 0.5) * -10px));
+}
+
+.molecule {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.55;
+}
+
+.light .molecule {
+  opacity: 0.26;
+}
+
+.dark .molecule {
+  opacity: 0.75;
+}
+
+.bond {
+  stroke-width: 0.35;
+  stroke-linecap: round;
+  animation: bondPulse 6s ease-in-out infinite;
+}
+
+.light .bond {
+  stroke: rgba(17, 53, 98, 0.09);
+  animation: bondPulseLight 8s ease-in-out infinite;
+}
+
+.dark .bond {
+  stroke: rgba(126, 200, 239, 0.28);
+}
+
+.atom {
+  animation: atomBreath 5s ease-in-out infinite;
+  transform-origin: center;
+  transform-box: fill-box;
+}
+
+.light .atom {
+  fill: rgba(17, 53, 98, 0.12);
+  animation: atomBreathLight 7s ease-in-out infinite;
+}
+
+.dark .atom {
+  fill: rgba(126, 200, 239, 0.55);
+  filter: drop-shadow(0 0 6px rgba(94, 179, 232, 0.45));
+}
+
+.capsules {
+  position: absolute;
+  inset: 0;
+}
+
+.capsule {
+  position: absolute;
+  width: 52px;
+  height: 20px;
+  border-radius: 999px;
+  opacity: 0.2;
+  animation: capsuleDrift 18s ease-in-out infinite;
+}
+
+.capsule::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.capsule::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.light .capsule {
+  background: linear-gradient(90deg, rgba(17, 53, 98, 0.14) 50%, rgba(92, 118, 140, 0.12) 50%);
+  opacity: 0.35;
+}
+
+.light .capsule::before {
+  border-color: rgba(17, 53, 98, 0.08);
+}
+
+.light .capsule::after {
+  background: rgba(17, 53, 98, 0.1);
+}
+
+.dark .capsule {
+  background: linear-gradient(90deg, rgba(94, 179, 232, 0.5) 50%, rgba(45, 212, 191, 0.45) 50%);
+  opacity: 0.28;
+  filter: drop-shadow(0 0 12px rgba(94, 179, 232, 0.25));
+}
+
+.capsule1 {
+  top: 18%;
+  left: 8%;
+  animation-delay: 0s;
+  transform: rotate(-18deg);
+}
+
+.capsule2 {
+  top: 62%;
+  right: 10%;
+  width: 44px;
+  height: 17px;
+  animation-delay: -6s;
+  transform: rotate(22deg);
+}
+
+.capsule3 {
+  bottom: 14%;
+  left: 22%;
+  width: 38px;
+  height: 15px;
+  animation-delay: -11s;
+  transform: rotate(-8deg);
+}
+
+.pulse {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  animation: carePulse 4.5s ease-out infinite;
+}
+
+.light .pulse {
+  display: none;
+}
+
+.dark .pulse {
+  border-color: rgba(94, 179, 232, 0.4);
+}
+
+.pulse1 {
+  width: 120px;
+  height: 120px;
+  top: 28%;
+  right: 18%;
+}
+
+.pulse2 {
+  width: 90px;
+  height: 90px;
+  bottom: 22%;
+  right: 32%;
+  animation-delay: -2.2s;
+}
+
+@keyframes atomBreathLight {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 0.9;
+  }
+}
+
+@keyframes bondPulseLight {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+@keyframes atomBreath {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.18);
+    opacity: 1;
+  }
+}
+
+@keyframes bondPulse {
+  0%,
+  100% {
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes capsuleDrift {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  33% {
+    translate: 12px -18px;
+  }
+  66% {
+    translate: -8px 10px;
+  }
+}
+
+@keyframes carePulse {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .parallax {
+    transform: none !important;
+    transition: none;
+  }
+
+  .atom,
+  .bond,
+  .capsule,
+  .pulse {
+    animation: none !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .capsule {
+    width: 36px;
+    height: 14px;
+  }
+
+  .pulse {
+    display: none;
+  }
+}

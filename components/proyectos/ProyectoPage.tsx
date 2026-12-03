@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { handlePersona } from '../../lib/proyectos/menciones-personas-handle';
-import { ActionIcon, Anchor, Badge, Box, Card, Group, Menu, NavLink, Skeleton, Stack, Tabs, Text, ThemeIcon, Title } from '@mantine/core';
+import { ActionIcon, Anchor, Badge, Box, Button, Card, Group, Menu, NavLink, Skeleton, Stack, Tabs, Text, ThemeIcon, Title, Tooltip } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import {
   IconArrowLeft,
@@ -13,6 +14,8 @@ import {
   IconFile,
   IconFolder,
   IconInfoCircle,
+  IconLayoutSidebarLeftCollapse,
+  IconLayoutSidebarLeftExpand,
   IconLink,
   IconLock,
   IconMessages,
@@ -32,7 +35,8 @@ import ChatThread from '../chat/ChatThread';
 import { EsqueletoHilo } from '../chat/ChatSkeletons';
 import type { ChatAgentDto } from '../../lib/chat/client';
 import type { ProyectoDetalleDto } from '../../lib/proyectos/tipos';
-import { apiGet, apiSend } from './api';
+import { apiSend } from './api';
+import { fetchProjectDetail, notifyProjectReady, takePrefetchedProjectDetail } from './projectPrefetch';
 import {
   ConfirmarModal,
   DesignarAgenteModal,
@@ -43,14 +47,19 @@ import {
   VincularSolicitudModal,
 } from './modales';
 import { ListaConversaciones, SeccionArchivos, SeccionDetalles, SeccionMiembros, SeccionVinculados, type LoteArchivos } from './secciones';
-import SeccionCronograma from './cronograma/SeccionCronograma';
-import SeccionEquipo from './equipo/SeccionEquipo';
-import SeccionPermisos from './permisos/SeccionPermisos';
-import SeccionMesas from './mesas/SeccionMesas';
-import SeccionMatrices from './matrices/SeccionMatrices';
-import SeccionReuniones from './reuniones/SeccionReuniones';
+// Sections that are not the first view load on demand (2026-12-03): opening a project only
+// downloads the conversations view. Measured in dev: Cronograma ~367 KB, Equipo ~201 KB, plus
+// Mesas, Matrices, Reuniones and Permisos, all downloaded before anything was shown.
+const SectionLoading = () => <EsqueletoFilas />;
+const SeccionCronograma = dynamic(() => import('./cronograma/SeccionCronograma'), { ssr: false, loading: SectionLoading });
+const SeccionEquipo = dynamic(() => import('./equipo/SeccionEquipo'), { ssr: false, loading: SectionLoading });
+const SeccionPermisos = dynamic(() => import('./permisos/SeccionPermisos'), { ssr: false, loading: SectionLoading });
+const SeccionMesas = dynamic(() => import('./mesas/SeccionMesas'), { ssr: false, loading: SectionLoading });
+const SeccionMatrices = dynamic(() => import('./matrices/SeccionMatrices'), { ssr: false, loading: SectionLoading });
+const SeccionReuniones = dynamic(() => import('./reuniones/SeccionReuniones'), { ssr: false, loading: SectionLoading });
 import { AgentesApilados, AvisoArriba, BadgeRol, CONSULTA_ESCRITORIO, Encabezado, EsqueletoFilas, type Aviso } from './ui';
 import css from './proyectos.module.css';
+import ProjectLogo from './ProjectLogo';
 import { useEstadosAgentes } from './useEstadosAgentes';
 import { BadgeSilenciado, BotonSilenciar } from './BotonSilenciar';
 import MedidorConsumo, { useConsumoAnthropic } from './MedidorConsumo';
@@ -85,6 +94,9 @@ function esSeccion(v: string | null): v is Seccion {
 
 type Confirmacion = { titulo: string; texto: string; accion: string; color?: string; hacer: () => Promise<boolean> } | null;
 
+/** localStorage key: «open» / «closed» for the left project menu on desktop. */
+const SIDEBAR_KEY = 'kronos:project-sidebar';
+
 export default function ProyectoPage({ idProject }: { idProject: number }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -96,7 +108,48 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
   const { agentes: consumo, cargado: consumoCargado } = useConsumoAnthropic(idProject);
 
   const [proyecto, setProyecto] = useState<ProyectoDetalleDto | null>(null);
+  const cargadoIdRef = useRef<number | null>(null);
+  // Left project menu on desktop (2026-12-03): open by default, the person's choice is remembered.
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(SIDEBAR_KEY) === 'closed') setSidebarOpen(false);
+    } catch {
+      /* private mode */
+    }
+  }, []);
+  const toggleSidebar = () => {
+    const next = !sidebarOpen;
+    setSidebarOpen(next);
+    try {
+      window.localStorage.setItem(SIDEBAR_KEY, next ? 'open' : 'closed');
+    } catch {
+      /* private mode */
+    }
+  };
   const [sinAcceso, setSinAcceso] = useState(false);
+
+  // Keyboard shortcut: Ctrl+B (Windows/Linux) or Cmd+B (Mac) toggles the project sidebar.
+  useEffect(() => {
+    if (!escritorio) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== 'b') return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setSidebarOpen((open) => !open);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [escritorio]);
   const [aviso, setAviso] = useState<Aviso>(null);
   const [seccion, setSeccion] = useState<Seccion>(() => {
     const s = searchParams.get('seccion');
@@ -119,7 +172,13 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
   }, []);
 
   const cargar = useCallback(async () => {
-    const r = await apiGet<{ project: ProyectoDetalleDto }>(`/api/proyectos/${idProject}`, 'No se pudo cargar el proyecto.');
+    // First load: reuse the request the header bubble started on hover (projectPrefetch.ts).
+    // Per project: switching projects reuses this component, so «first» is tracked by id.
+    const prefetched = cargadoIdRef.current !== idProject ? takePrefetchedProjectDetail(idProject) : null;
+    cargadoIdRef.current = idProject;
+    const r = await (prefetched ?? fetchProjectDetail(idProject));
+    // Any outcome (data, no access, error): the launch animation from the header can fade out.
+    notifyProjectReady(idProject);
     if (r.ok) {
       setProyecto(r.data.project);
       setVersion((v) => v + 1);
@@ -145,6 +204,13 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     // Equipo de subagentes (F2): se pidió la sugerencia al crear.
     if (creado === 'equipo') {
       setAviso({ tipo: 'ok', texto: 'Proyecto creado. El asistente está armando una propuesta de equipo: revísela en Equipo en unos minutos.' });
+    }
+    // Project logo (2026-12-03): the project was created but its logo could not be saved.
+    if (searchParams.get('logo') === 'fallo') {
+      setAviso({
+        tipo: 'advertencia',
+        texto: 'El proyecto se creó, pero el logo no se guardó. Vuelva a ponerlo en Detalles: allí verá el motivo.',
+      });
     }
   }, [searchParams]);
 
@@ -475,6 +541,10 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
               })
             }
             onRestaurar={() => void accion(() => apiSend('PATCH', base, { archived: false }), 'Proyecto restaurado.')}
+            onLogoChanged={(logoVersion) => {
+              setProyecto((p) => (p ? { ...p, logoVersion } : p));
+              setAviso({ tipo: 'ok', texto: logoVersion ? 'Logo guardado.' : 'Logo quitado.' });
+            }}
           />
         );
     }
@@ -655,9 +725,20 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
       {proyecto ? (
         <>
           <Group gap={6} mt={6} wrap='nowrap' align='flex-start' justify='space-between'>
-            <Title order={2} fz={18} fw={700} lineClamp={2} style={{ minWidth: 0 }} data-testid='proyecto-nombre'>
-              {proyecto.name}
-            </Title>
+            <Group gap={8} wrap='nowrap' align='center' style={{ minWidth: 0 }}>
+              <span className={css.cardMonogram} aria-hidden>
+                <ProjectLogo
+                  idProject={proyecto.idProject}
+                  name={proyecto.name}
+                  description={proyecto.description}
+                  logoVersion={proyecto.logoVersion}
+                  className={css.cardMonogramImg}
+                />
+              </span>
+              <Title order={2} fz={18} fw={700} lineClamp={2} style={{ minWidth: 0 }} data-testid='proyecto-nombre'>
+                {proyecto.name}
+              </Title>
+            </Group>
             {botonSilenciar}
           </Group>
           <Group gap={6} mt={6} wrap='wrap'>
@@ -689,13 +770,51 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
   );
 
   // ─── Escritorio: dos columnas ───
+  // The left panel can be hidden; the choice is remembered in this browser (SIDEBAR_KEY).
   if (escritorio) {
     return (
       <div className={css.pantalla}>
-        <Encabezado titulo={proyecto?.name ?? 'Proyecto'} derecha={<MedidorConsumo agentes={consumo} cargado={consumoCargado} />} />
+        <Encabezado
+          titulo={proyecto?.name ?? 'Proyecto'}
+          derecha={
+            <Group gap='xs' wrap='nowrap' style={{ flexShrink: 0 }}>
+              <Tooltip
+                label={
+                  sidebarOpen
+                    ? 'Ocultar menú del proyecto (Ctrl+B / ⌘B)'
+                    : 'Mostrar menú del proyecto (Ctrl+B / ⌘B)'
+                }
+                withArrow
+              >
+                <Button
+                  size='xs'
+                  variant={sidebarOpen ? 'light' : 'default'}
+                  radius='xl'
+                  leftSection={
+                    sidebarOpen ? <IconLayoutSidebarLeftCollapse size={16} /> : <IconLayoutSidebarLeftExpand size={16} />
+                  }
+                  onClick={toggleSidebar}
+                  aria-expanded={sidebarOpen}
+                  data-testid='proyecto-toggle-sidebar'
+                >
+                  {sidebarOpen ? 'Ocultar menú' : 'Menú'}
+                </Button>
+              </Tooltip>
+              <MedidorConsumo agentes={consumo} cargado={consumoCargado} />
+            </Group>
+          }
+        />
         {aviso && <AvisoArriba aviso={aviso} onClose={() => setAviso(null)} />}
-        <div className={css.layout}>
-          <Card withBorder radius='md' p={0} className={css.columna}>
+        <div className={`${css.layout} ${sidebarOpen ? '' : css.layoutCollapsed}`}>
+          <Card
+            withBorder
+            radius='md'
+            p={0}
+            className={`${css.columna} ${sidebarOpen ? '' : css.sidebarHidden}`}
+            aria-hidden={!sidebarOpen}
+            // Hidden panel: out of the Tab order and of screen readers (it is only transparent).
+            inert={!sidebarOpen}
+          >
             {cabeceraProyecto}
             <div className={css.desplazable}>
               <Stack gap={2} p={8}>

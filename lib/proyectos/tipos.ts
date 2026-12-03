@@ -78,6 +78,11 @@ export interface ProyectoResumenDto {
    * Optional: an older response does not carry it and it reads as not muted.
    */
   muted?: boolean;
+  /**
+   * Logo version (its updated_at) or null without a logo (2026-12-03). The image is at
+   * projectLogoUrl(idProject, logoVersion). Optional: an older response shows the initials.
+   */
+  logoVersion?: string | null;
 }
 
 export interface ListaProyectosDto {

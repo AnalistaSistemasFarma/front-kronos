@@ -59,6 +59,7 @@ import { autoriaAgente } from '../../lib/proyectos/archivos-agente';
 import { LineaEstadoAgente } from './EstadoAgente';
 import { fechaCorta } from './api';
 import { BadgeRol } from './ui';
+import ProjectLogoField from './ProjectLogoField';
 import css from './proyectos.module.css';
 
 /* ───────────────────────────── Conversaciones ───────────────────────────── */
@@ -650,10 +651,13 @@ export function SeccionDetalles({
   onRetirarAgente,
   onArchivar,
   onRestaurar,
+  onLogoChanged,
 }: {
   proyecto: ProyectoDetalleDto;
   guardando: boolean;
   onGuardar: (cambios: { name: string; description: string; instructions: string }) => void;
+  /** Project logo saved or removed (2026-12-03); it is stored right away, not with «Guardar cambios». */
+  onLogoChanged: (logoVersion: string | null) => void;
   onDesignar: () => void;
   onRetirarAgente: (code: string) => void;
   onArchivar: () => void;
@@ -673,6 +677,15 @@ export function SeccionDetalles({
   return (
     <Stack gap='lg'>
       <Stack gap='sm'>
+        {puedeEditar && (
+          <ProjectLogoField
+            mode='live'
+            idProject={proyecto.idProject}
+            name={proyecto.name}
+            logoVersion={proyecto.logoVersion ?? null}
+            onChanged={onLogoChanged}
+          />
+        )}
         <TextInput label='Nombre' value={nombre} onChange={(e) => setNombre(e.currentTarget.value)} readOnly={!puedeEditar} maxLength={MAX_PROJECT_NAME_CHARS} />
         <Textarea
           label='Descripción'
