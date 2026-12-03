@@ -424,6 +424,7 @@ function ServiceDetailModal({
   target,
   onClose,
   onRemove,
+  onSaved,
 }: {
   companyId: number;
   target: NocTarget | null;
