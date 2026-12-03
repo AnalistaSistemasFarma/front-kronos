@@ -549,8 +549,8 @@ export function useChatConversation(
     try {
       const preguntaReacciones = !sinReaccionesRef.current;
       const rq = preguntaReacciones ? `&rafter=${reaccionCursorRef.current ?? 0}` : '';
-      const preguntaEdiciones = !noEditsRef.current;
-      const eq = preguntaEdiciones ? `&eafter=${editCursorRef.current ?? 0}` : '';
+      const asksEdits = !noEditsRef.current;
+      const eq = asksEdits ? `&eafter=${editCursorRef.current ?? 0}` : '';
       const data = await chatGetJson<ChatPollDto>(
         `/api/chat/conversations/${conversationId}/poll?after=${cursorRef.current}&hidden=${hidden ? 1 : 0}${rq}${eq}`,
         controller.signal
@@ -581,14 +581,14 @@ export function useChatConversation(
       }
 
       // Edited / deleted messages (by anyone, also mine from another tab): replaced whole.
-      if (preguntaEdiciones) {
+      if (asksEdits) {
         if (!data.edits) {
           noEditsRef.current = true;
         } else {
           editCursorRef.current = Math.max(editCursorRef.current ?? 0, data.edits.cursor);
-          const cambiados = new Map(data.edits.messages.map((m) => [m.id, m]));
-          if (cambiados.size > 0) {
-            setMessages((prev) => prev.map((m) => cambiados.get(m.id) ?? m));
+          const changedById = new Map(data.edits.messages.map((m) => [m.id, m]));
+          if (changedById.size > 0) {
+            setMessages((prev) => prev.map((m) => changedById.get(m.id) ?? m));
           }
         }
       }
@@ -816,8 +816,8 @@ export function useChatConversation(
         if (!res.ok) {
           return payload?.error ?? (method === 'PATCH' ? 'No se pudo editar el mensaje.' : 'No se pudo eliminar el mensaje.');
         }
-        const actualizado = payload?.message;
-        if (actualizado) setMessages((prev) => prev.map((m) => (m.id === actualizado.id ? actualizado : m)));
+        const updated = payload?.message;
+        if (updated) setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
         // The notice shows at once; the poll cursor is NOT moved (it could skip an agent reply
         // written in between) — the poll returns it again and mergeMessages drops the duplicate.
         if (payload?.notice) mergeMessages([payload.notice]);
