@@ -135,7 +135,7 @@ async function resolverAcceso(scope: AuthScope, args: AccesoArgs) {
 }
 
 const NOTA_CHAT_NORMAL =
-  ' Desde su CHAT NORMAL use conversation_id + message_id del mensaje que atiende: verá SUS proyectos (donde está designado) a los que la persona que le escribe también tiene acceso. Si le preguntan por trabajo de un proyecto, consúltelo aquí; no niegue lo que hizo en un proyecto. El código y los PR solo se hacen dentro del proyecto.';
+  ' Desde su CHAT NORMAL use conversation_id + message_id del mensaje que atiende: verá SUS proyectos (donde está designado) a los que la persona que le escribe también tiene acceso; si quien le escribe es su responsable o un administrador de SynerLink, verá TODOS los proyectos donde usted está designado (solo lectura). Si le preguntan por trabajo de un proyecto, consúltelo aquí; no niegue lo que hizo en un proyecto. El código y los PR solo se hacen dentro del proyecto.';
 const proyectoParam = z.number().int().positive().describe('Número del proyecto (idProject), tal como lo devuelve proyectos_listar.');
 const fechaParam = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use AAAA-MM-DD');
 const estadoParam = z.enum(['pendiente', 'en_curso', 'hecha', 'bloqueada']);
@@ -172,14 +172,20 @@ export function registerProyectosTools(server: McpServer, ctx: ProyectosCtx): vo
         return texto({
           persona: concesion.persona,
           ...(concesion.origen === 'turno'
-            ? { alcance: 'proyectos donde usted está designado y la persona del turno tiene acceso' }
+            ? {
+                alcance: concesion.elevatedReadAccess
+                  ? `todos los proyectos activos donde usted está designado (la persona del turno es ${
+                      concesion.elevatedReadAccess === 'admin' ? 'administradora de SynerLink' : 'su responsable'
+                    }; solo lectura)`
+                  : 'proyectos donde usted está designado y la persona del turno tiene acceso',
+              }
             : { concesion_vence: concesion.venceEn, alcance: concesion.idProject ? 'un proyecto' : 'todos sus proyectos' }),
           proyectos: lista.map((p) => ({
             id_proyecto: p.idProject,
             nombre: p.name,
             descripcion: p.description,
             empresa: p.company,
-            rol_de_la_persona: p.role === 'owner' ? 'dueño' : p.role === 'editor' ? 'editor' : 'lector',
+            rol_de_la_persona: p.isMember === false ? 'no es miembro' : p.role === 'owner' ? 'dueño' : p.role === 'editor' ? 'editor' : 'lector',
             ultima_actividad: p.ultimaActividad,
             tareas: Number(porId.get(p.idProject)?.tareas ?? 0),
             solicitudes: Number(porId.get(p.idProject)?.solicitudes ?? 0),
@@ -217,7 +223,7 @@ export function registerProyectosTools(server: McpServer, ctx: ProyectosCtx): vo
           nombre: p.name,
           descripcion: p.description,
           empresa: p.company,
-          rol_de_la_persona: p.role,
+          rol_de_la_persona: p.isMember === false ? 'no es miembro' : p.role,
           ultima_actividad: p.ultimaActividad,
           miembros: miembros.map((m) => ({ nombre: m.name?.trim() || m.email, correo: m.email.toLowerCase(), rol: m.role === 'member' ? 'editor' : m.role })),
           asistentes: agentes.map((a) => ({ code: a.code, nombre: a.display_name })),
@@ -244,7 +250,7 @@ export function registerProyectosTools(server: McpServer, ctx: ProyectosCtx): vo
         const hoy = hoyBogota();
         const [tareas, solicitudes] = await Promise.all([tareasDe(p.idProject, hoy), solicitudesDe(p.idProject, hoy)]);
         await auditarLectura(agente, concesion, p.idProject, 'el cronograma');
-        return texto({ id_proyecto: p.idProject, nombre: p.name, hoy, rol_de_la_persona: p.role, tareas, solicitudes });
+        return texto({ id_proyecto: p.idProject, nombre: p.name, hoy, rol_de_la_persona: p.isMember === false ? 'no es miembro' : p.role, tareas, solicitudes });
       })
   );
 

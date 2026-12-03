@@ -74,6 +74,22 @@ export interface ConcesionProyectos {
   idAgenteDesignado?: number;
   /** 'turno' = lectura desde el chat normal (sin concesión). */
   origen?: 'concesion' | 'turno';
+  /**
+   * Main-channel read for privileged askers (2026-12-02, Nicolás Rivera, msg 44696):
+   * when the person of the turn is the agent's OWNER or an ADMINISTRATOR, the
+   * read covers EVERY active project where this agent is designated, without the
+   * person's membership/module gate. Only valid with origen 'turno' and
+   * idAgenteDesignado (see bypassesPersonGate). Reads only; proposals still
+   * require a grant.
+   */
+  elevatedReadAccess?: ElevatedReadReason;
+}
+
+export type ElevatedReadReason = 'agent_owner' | 'admin';
+
+/** PURE: does this read skip the person's membership/module gate? Only turn-mode reads restricted to a designated agent. */
+export function bypassesPersonGate(c: ConcesionProyectos): boolean {
+  return c.origen === 'turno' && Boolean(c.elevatedReadAccess) && Number(c.idAgenteDesignado) > 0;
 }
 
 export type Rol = 'owner' | 'editor' | 'reader';
@@ -85,6 +101,8 @@ export interface ProyectoVisible {
   idCompany: number;
   company: string;
   role: Rol;
+  /** False when the person is not a member (only possible with an owner/admin main-channel read). */
+  isMember?: boolean;
   /** Último mensaje en cualquiera de sus conversaciones (o la última edición del proyecto). */
   ultimaActividad: string | null;
 }
@@ -225,19 +243,29 @@ export async function proyectosVisibles(c: ConcesionProyectos, idProject?: numbe
   const filtroAgente = c.idAgenteDesignado
     ? Prisma.sql`AND (p.id_agent = ${c.idAgenteDesignado} OR EXISTS (SELECT 1 FROM chat_project_agent pa WHERE pa.id_project = p.id_project AND pa.id_agent = ${c.idAgenteDesignado}))`
     : Prisma.empty;
-  const filas = await leer<{ id_project: number; name: string; description: string | null; id_company: number; company: string | null; role: string | null; ultima: Date | null; updated_at: Date | null }>(Prisma.sql`
-    SELECT TOP 200 p.id_project, p.name, p.description, p.id_company, c.company, m.role, p.updated_at,
-      (SELECT MAX(cc.last_message_at) FROM chat_conversation cc WHERE cc.id_project = p.id_project AND cc.kind = N'project') AS ultima
-    FROM chat_project p
-    INNER JOIN chat_project_member m ON m.id_project = p.id_project AND m.id_user = ${c.idUser}
-    LEFT JOIN company c ON c.id_company = p.id_company
-    WHERE p.archived = 0 ${filtroConcesion} ${filtroPedido} ${filtroAgente}
-      AND EXISTS (
+  // Owner/admin of the agent in its main channel: every project where the agent is designated
+  // (filtroAgente stays mandatory); membership is optional (role falls back to reader) and the
+  // module permission is not required.
+  const elevated = bypassesPersonGate(c);
+  const memberJoin = elevated
+    ? Prisma.sql`LEFT JOIN chat_project_member m ON m.id_project = p.id_project AND m.id_user = ${c.idUser}`
+    : Prisma.sql`INNER JOIN chat_project_member m ON m.id_project = p.id_project AND m.id_user = ${c.idUser}`;
+  const moduleGate = elevated
+    ? Prisma.empty
+    : Prisma.sql`AND EXISTS (
         SELECT 1 FROM subprocess_user_company suc
         INNER JOIN company_user cu ON cu.id_company_user = suc.id_company_user
         INNER JOIN subprocess s ON s.id_subprocess = suc.id_subprocess
         WHERE cu.id_user = ${c.idUser} AND cu.id_company = p.id_company AND s.subprocess_url = ${URL_MODULO}
-      )
+      )`;
+  const filas = await leer<{ id_project: number; name: string; description: string | null; id_company: number; company: string | null; role: string | null; ultima: Date | null; updated_at: Date | null }>(Prisma.sql`
+    SELECT TOP 200 p.id_project, p.name, p.description, p.id_company, c.company, m.role, p.updated_at,
+      (SELECT MAX(cc.last_message_at) FROM chat_conversation cc WHERE cc.id_project = p.id_project AND cc.kind = N'project') AS ultima
+    FROM chat_project p
+    ${memberJoin}
+    LEFT JOIN company c ON c.id_company = p.id_company
+    WHERE p.archived = 0 ${filtroConcesion} ${filtroPedido} ${filtroAgente}
+      ${moduleGate}
     ORDER BY p.updated_at DESC
   `);
   return filas.map((f) => ({
@@ -247,6 +275,7 @@ export async function proyectosVisibles(c: ConcesionProyectos, idProject?: numbe
     idCompany: Number(f.id_company),
     company: String(f.company ?? '').trim(),
     role: rolDeDb(f.role),
+    isMember: f.role !== null && f.role !== undefined,
     ultimaActividad: masReciente(f.ultima, f.updated_at),
   }));
 }
