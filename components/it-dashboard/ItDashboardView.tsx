@@ -55,6 +55,7 @@ import ServiceProvidersPanel from './ServiceProvidersPanel';
 import SoftwareModal from './SoftwareModal';
 import TopologyModal from './TopologyModal';
 import NocModal from './NocModal';
+import NocOverviewPanel from './NocOverviewPanel';
 import RenewalsTodayModal from './RenewalsTodayModal';
 import { formatNumber } from './assetFormat';
 import { iconForAssetType } from './assetTypeIcons';
@@ -452,6 +453,14 @@ export default function ItDashboardView() {
         {/* Right: indicators and asset types */}
         <Grid.Col span={{ base: 12, md: 8, lg: 9 }}>
           <Stack gap='lg'>
+            {/* Services of the «Servicios» module with their status (2026-12-01). */}
+            <NocOverviewPanel
+              companyId={companyId}
+              onOpenCompany={(id) => {
+                setCompany(String(id));
+                setSection('noc');
+              }}
+            />
             <SimpleGrid cols={{ base: 1, xs: 2, lg: 3 }} spacing={{ base: 'sm', sm: 'md' }}>
               <KpiStatCard
                 label='Total de activos'
