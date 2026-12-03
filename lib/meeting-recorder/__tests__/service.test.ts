@@ -100,7 +100,7 @@ describe('chunks', () => {
     await expect(appendChunk(base as never, 0, 0, new Uint8Array([1, 2, 3]), new Date('2026-12-03T20:01:00Z'))).resolves.toEqual({ duplicate: false });
     expect(m.writeChunk).toHaveBeenCalledWith(7, 0, 0, expect.any(Uint8Array));
     m.prisma.meetingRecordingChunk.findUnique.mockResolvedValueOnce({ id_chunk: 1 });
-    await expect(appendChunk(base as never, 0, 0, new Uint8Array([1]))).resolves.toEqual({ duplicate: true });
+    await expect(appendChunk(base as never, 0, 0, new Uint8Array([1]), new Date('2026-12-03T20:02:00Z'))).resolves.toEqual({ duplicate: true });
     expect(m.writeChunk).toHaveBeenCalledTimes(1);
   });
 
