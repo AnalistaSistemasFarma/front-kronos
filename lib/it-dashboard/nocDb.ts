@@ -23,6 +23,8 @@ export interface NocTarget {
   uptime24h: number | null;
   /** Last help-desk case opened because the service was down. */
   caseId: number | null;
+  /** Free notes of the service (2026-12-03). */
+  notes: string;
 }
 
 type Row = {
@@ -39,13 +41,14 @@ type Row = {
   up24: number | null;
   total24: number | null;
   caseId: number | null;
+  notes: string | null;
 };
 
 export async function listNocTargets(companyId: number): Promise<NocTarget[]> {
   const rows = await prisma.$queryRaw<Row[]>`
     SELECT t.id, t.id_company AS companyId, t.kind, t.name, t.target, t.source,
            l.status, l.latency_ms AS latencyMs, l.detail, l.checked_at AS checkedAt,
-           h.up24, h.total24, t.id_case AS caseId
+           h.up24, h.total24, t.id_case AS caseId, t.notes
     FROM it_noc_target t
     OUTER APPLY (SELECT TOP 1 c.status, c.latency_ms, c.detail, c.checked_at FROM it_noc_check c
                  WHERE c.id_target = t.id ORDER BY c.checked_at DESC) l
@@ -67,6 +70,7 @@ export async function listNocTargets(companyId: number): Promise<NocTarget[]> {
     checkedAt: r.checkedAt ? new Date(r.checkedAt).toISOString() : null,
     uptime24h: r.total24 ? Math.round((Number(r.up24) / Number(r.total24)) * 1000) / 10 : null,
     caseId: r.caseId == null ? null : Number(r.caseId),
+    notes: r.notes ?? '',
   }));
 }
 
@@ -115,9 +119,27 @@ export async function nocOverview(companyId: number | null): Promise<NocOverview
 export async function createNocTarget(companyId: number, v: NocTargetInput, source: string, user: string): Promise<void> {
   await prisma.$executeRaw`
     IF NOT EXISTS (SELECT 1 FROM it_noc_target WHERE id_company = ${companyId} AND kind = ${v.kind} AND target = ${v.target} AND active = 1)
-      INSERT INTO it_noc_target (id_company, kind, name, target, source, active, created_at, created_by)
-      VALUES (${companyId}, ${v.kind}, ${v.name}, ${v.target}, ${source}, 1, SYSUTCDATETIME(), ${user})
+      INSERT INTO it_noc_target (id_company, kind, name, target, source, active, created_at, created_by, notes)
+      VALUES (${companyId}, ${v.kind}, ${v.name}, ${v.target}, ${source}, 1, SYSUTCDATETIME(), ${user}, ${v.notes || null})
   `;
+}
+
+/**
+ * Edits a registered service (2026-12-03). Changing the kind or the address
+ * starts a new history: old checks and the open case link are kept but the
+ * next check decides the status. Returns false when not found or duplicated.
+ */
+export async function updateNocTarget(companyId: number, id: number, v: NocTargetInput): Promise<'ok' | 'not-found' | 'duplicate'> {
+  const dup = await prisma.$queryRaw<Array<{ id: number }>>`
+    SELECT TOP 1 id FROM it_noc_target
+    WHERE id_company = ${companyId} AND kind = ${v.kind} AND target = ${v.target} AND active = 1 AND id <> ${id}
+  `;
+  if (dup.length) return 'duplicate';
+  const n = await prisma.$executeRaw`
+    UPDATE it_noc_target SET kind = ${v.kind}, name = ${v.name}, target = ${v.target}, notes = ${v.notes || null}
+    WHERE id = ${id} AND id_company = ${companyId} AND active = 1
+  `;
+  return n > 0 ? 'ok' : 'not-found';
 }
 
 export async function deleteNocTarget(companyId: number, id: number): Promise<boolean> {
@@ -227,12 +249,12 @@ export async function importNocTargets(companyId: number, user: string): Promise
   const wanted: NocTargetInput[] = [];
   for (const s of servers) {
     const host = (s.ip || s.host || '').trim();
-    if (isValidHost(host)) wanted.push({ kind: 'ping', name: `Servidor ${s.name ?? host}`.trim(), target: host });
+    if (isValidHost(host)) wanted.push({ kind: 'ping', name: `Servidor ${s.name ?? host}`.trim(), target: host, notes: '' });
   }
   for (const i of internet) {
     const name = i.label || i.provider || 'Internet';
     for (const ip of [i.ip, ...(i.secondary ?? '').split(',')].map((v) => (v ?? '').trim()).filter(Boolean)) {
-      if (isValidHost(ip)) wanted.push({ kind: 'ping', name: `Internet ${name} (${ip})`, target: ip });
+      if (isValidHost(ip)) wanted.push({ kind: 'ping', name: `Internet ${name} (${ip})`, target: ip, notes: '' });
     }
   }
   for (const s of software) {
@@ -242,7 +264,7 @@ export async function importNocTargets(companyId: number, user: string): Promise
         .split(/\s+/)
         .map((w) => w.replace(/^\*\./, '').replace(/^https?:\/\//i, '').split('/')[0].toLowerCase())
         .find((w) => w.includes('.') && isValidHost(w) && /[a-z]/.test(w)) ?? '';
-    if (isValidHost(host)) wanted.push({ kind: 'cert', name: `${s.kind === 'dominio' ? 'Dominio' : 'Certificado'} ${host}`, target: host });
+    if (isValidHost(host)) wanted.push({ kind: 'cert', name: `${s.kind === 'dominio' ? 'Dominio' : 'Certificado'} ${host}`, target: host, notes: '' });
   }
   for (const w of wanted) await createNocTarget(companyId, w, 'importado', user);
   return wanted.length;

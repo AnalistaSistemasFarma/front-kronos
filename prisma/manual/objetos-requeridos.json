@@ -136,6 +136,10 @@
     [
       "it_noc_target",
       "id_case"
+    ],
+    [
+      "it_noc_target",
+      "notes"
     ]
   ],
   "tablas": [
