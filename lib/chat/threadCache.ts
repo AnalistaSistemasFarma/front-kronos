@@ -20,7 +20,10 @@ function sameMessageContent(a: ChatMessageDto, b: ChatMessageDto): boolean {
     a.pending !== b.pending ||
     a.failed !== b.failed ||
     a.eventType !== b.eventType ||
-    a.createdAt !== b.createdAt
+    a.createdAt !== b.createdAt ||
+    a.editedAt !== b.editedAt ||
+    a.deleted !== b.deleted ||
+    a.noticeFor !== b.noticeFor
   ) {
     return false;
   }

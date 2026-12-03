@@ -3,6 +3,7 @@ import { prisma } from '../../../../../../lib/prisma';
 import { parseAgentTasks } from '../../../../../../lib/chat/status-tasks';
 import { messageInclude, serializeMessage } from '../../../../../../lib/chat/conversations';
 import { cambiosDeReacciones, conExtras } from '../../../../../../lib/chat/message-extras';
+import { changedMessageIds } from '../../../../../../lib/chat/message-edit';
 import {
   POLL_PAGE_MAX,
   parseNonNegativeInt,
@@ -96,6 +97,22 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       rafter === null ? null : await cambiosDeReacciones(guard.conversationId, rafter, guard.user.id);
     const hayCambiosDeReacciones = Boolean(reacciones && Object.keys(reacciones.cambios).length > 0);
 
+    // EDITED / DELETED messages (2026-12-03): cursor over chat_message_edit, like the reactions one.
+    // Only a new client sends it; the changed messages travel whole (already re-serialized) and the
+    // browser replaces them. null = the table does not exist yet.
+    const rawEafter = sp.get('eafter');
+    const eafter = rawEafter === null ? null : parseNonNegativeInt(rawEafter);
+    const ediciones = eafter === null ? null : await changedMessageIds(guard.conversationId, eafter).catch(() => null);
+    let editados: Awaited<ReturnType<typeof conExtras>> = [];
+    if (ediciones && ediciones.ids.length > 0) {
+      const filas = await prisma.chatMessage.findMany({
+        where: { id_conversation: guard.conversationId, id: { in: ediciones.ids } },
+        orderBy: { id: 'asc' },
+        include: messageInclude,
+      });
+      editados = await conExtras(filas.map(serializeMessage), guard.user.id);
+    }
+
     const hasMore = rows.length > limit;
     const page = hasMore ? rows.slice(0, limit) : rows;
 
@@ -160,7 +177,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     const nextPollMs = computeNextPollMs({
       // Una reacción nueva también es actividad: se sigue en vivo un momento.
-      hasNewMessages: page.length > 0 || hayCambiosDeReacciones,
+      hasNewMessages: page.length > 0 || hayCambiosDeReacciones || editados.length > 0,
       agentState:
         (!estadoCadencia || estadoCadencia.state === 'idle') && conSubagentes ? 'tool' : (estadoCadencia?.state ?? null),
       msSinceLastActivity,
@@ -186,6 +203,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       // undefined (no se manda) = este usuario no ve métricas; null = no hay.
       ...(metrics !== undefined ? { metrics } : {}),
       ...(reacciones ? { reactions: { cursor: reacciones.cursor, changes: reacciones.cambios } } : {}),
+      ...(ediciones ? { edits: { cursor: ediciones.cursor, messages: editados } } : {}),
       nextPollMs,
       serverTime: new Date().toISOString(),
     });

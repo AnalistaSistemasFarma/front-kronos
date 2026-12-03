@@ -79,6 +79,8 @@ import { avisoMensajeReenviado } from '../../lib/chat/reenviar-mensaje-rules';
 import type { MediaParaEnviar } from './useChatConversation';
 import StickerAnimado from './StickerAnimado';
 import CopiarBoton from './CopiarBoton';
+import { DeleteMessageModal, DeletedMessageContent, InlineMessageEditor, MessageMenu } from './ChatMessageActions';
+import { messageActions, noticeLabel } from '../../lib/chat/message-edit-rules';
 import { AGENT_INITIATED_BADGE } from '../../lib/chat/agent-initiated-rules';
 
 /**
@@ -240,6 +242,11 @@ const MessageBubble = memo(function MessageBubble({
   onReaccionar,
   onAbrirHoja,
   onReenviar,
+  editando = false,
+  onEditar,
+  onEliminar,
+  onGuardarEdicion,
+  onCancelarEdicion,
 }: {
   message: ChatMessageDto;
   /** El agente del hilo directo. En un grupo no hay "uno". */
@@ -263,6 +270,14 @@ const MessageBubble = memo(function MessageBubble({
   onAbrirHoja?: (message: ChatMessageDto) => void;
   /** Reenviar ESTE mensaje a otra conversación (2026-11-17). */
   onReenviar?: (message: ChatMessageDto) => void;
+  /** This bubble is being edited inline (2026-12-03). */
+  editando?: boolean;
+  /** Start editing / ask to delete MY message (2026-12-03). Without them, no ⋯ menu. */
+  onEditar?: (message: ChatMessageDto) => void;
+  onEliminar?: (message: ChatMessageDto) => void;
+  /** Save the inline edit: resolves to an error text, or null when saved. */
+  onGuardarEdicion?: (message: ChatMessageDto, text: string) => Promise<string | null>;
+  onCancelarEdicion?: () => void;
 }) {
   const isSystem = message.role === 'system';
 
@@ -285,8 +300,10 @@ const MessageBubble = memo(function MessageBubble({
   const [arrastre, setArrastre] = useState(0);
   const UMBRAL = 55;
 
-  const puedeCitar = Boolean(onCitar) && !message.pending && !message.failed && message.id > 0;
-  const real = !message.pending && !message.failed && message.id > 0;
+  // A deleted message or one being edited takes no gestures (quote, react, long press).
+  const inerte = Boolean(message.deleted) || editando;
+  const puedeCitar = Boolean(onCitar) && !message.pending && !message.failed && message.id > 0 && !inerte;
+  const real = !message.pending && !message.failed && message.id > 0 && !inerte;
   const puedeReaccionar = Boolean(onReaccionar) && real;
 
   /*
@@ -378,6 +395,21 @@ const MessageBubble = memo(function MessageBubble({
       ? null
       : agent?.avatarVersion ?? null;
 
+  // Notice posted for an agent after an edit/delete (2026-12-03): a quiet line, not the raw text.
+  if (message.noticeFor !== undefined) {
+    return (
+      <Center>
+        <Box
+          id={`msg-${message.id}`}
+          className={`chat-bubble chat-bubble--system chat-bubble--aviso-edicion${nueva ? ' chat-bubble--nueva' : ''}`}
+          data-testid='chat-aviso-edicion'
+        >
+          <Text size='xs'>{noticeLabel(message.body)}</Text>
+        </Box>
+      </Center>
+    );
+  }
+
   if (isSystem) {
     return (
       <Center>
@@ -391,6 +423,21 @@ const MessageBubble = memo(function MessageBubble({
       </Center>
     );
   }
+
+  // ⋯ menu: only MY saved person's messages (the server checks again).
+  const acciones = messageActions(
+    { ...message, hasMedia: Boolean(message.media), isVoiceNote: isVoiceNoteMessage(message) },
+    isUser
+  );
+  const menuMensaje =
+    !editando && (onEditar || onEliminar) && (acciones.canEdit || acciones.canDelete) ? (
+      <MessageMenu
+        canEdit={acciones.canEdit && Boolean(onEditar)}
+        canDelete={acciones.canDelete && Boolean(onEliminar)}
+        onEdit={() => onEditar?.(message)}
+        onDelete={() => onEliminar?.(message)}
+      />
+    ) : null;
 
   const esSticker = message.media?.kind === 'sticker';
   const puedeCopiar = !message.media && message.body.trim().length > 0 && !message.pending;
@@ -415,6 +462,7 @@ const MessageBubble = memo(function MessageBubble({
       wrap='nowrap'
       className='chat-msg'
     >
+      {isUser && menuMensaje}
       {isUser && reaccionarBoton}
       {!isUser && (
         <Box className='chat-msg__avatar' style={{ flexShrink: 0 }}>
@@ -440,6 +488,8 @@ const MessageBubble = memo(function MessageBubble({
           message.pending ? 'chat-bubble--pending' : '',
           message.failed ? 'chat-bubble--failed' : '',
           message.media ? `chat-bubble--media chat-bubble--${message.media.kind}` : '',
+          message.deleted ? 'chat-bubble--eliminado' : '',
+          editando ? 'chat-bubble--editando' : '',
         ]
           .filter(Boolean)
           .join(' ')}
@@ -495,7 +545,18 @@ const MessageBubble = memo(function MessageBubble({
           </UnstyledButton>
         )}
 
-        {isVoiceNoteMessage(message) ? (
+        {message.deleted ? (
+          <DeletedMessageContent />
+        ) : editando ? (
+          <>
+            <InlineMessageEditor
+              initial={message.body}
+              onSave={(text) => onGuardarEdicion?.(message, text) ?? Promise.resolve(null)}
+              onCancel={() => onCancelarEdicion?.()}
+            />
+            <MessageAttachments message={message} />
+          </>
+        ) : isVoiceNoteMessage(message) ? (
           // Voice note (2026-11-26): player + transcript instead of the
           // descriptive body and the attachment card.
           <ChatVoiceNotePlayer message={message} />
@@ -521,6 +582,11 @@ const MessageBubble = memo(function MessageBubble({
             : message.pending
               ? 'Enviando…'
               : formatChatTime(message.createdAt)}
+          {message.editedAt && !message.deleted && !message.pending && (
+            <span className='chat-bubble__editado' title={`Editado: ${formatChatTime(message.editedAt)}`} data-testid='chat-mensaje-editado'>
+              {' · editado'}
+            </span>
+          )}
         </Text>
 
         {/* Actions row under the reply, like Gemini (msg 39133): copy the
@@ -1368,6 +1434,50 @@ export default function ChatThread({
   const abrirHoja = useCallback((message: ChatMessageDto) => setIdHoja(message.id), []);
   const mensajeHoja = idHoja === null ? null : (thread.messages.find((m) => m.id === idHoja) ?? null);
 
+  // EDIT / DELETE my message (2026-12-03). Only one bubble is edited at a time.
+  const [idEditando, setIdEditando] = useState<number | null>(null);
+  const [eliminando, setEliminando] = useState<ChatMessageDto | null>(null);
+  const [avisoEdicion, setAvisoEdicion] = useState<{ color: 'green' | 'red'; texto: string } | null>(null);
+  const editarHilo = thread.editMessage;
+  const eliminarHilo = thread.deleteMessage;
+  const empezarEdicion = useCallback((message: ChatMessageDto) => setIdEditando(message.id), []);
+  const cancelarEdicion = useCallback(() => setIdEditando(null), []);
+  const pedirEliminar = useCallback((message: ChatMessageDto) => setEliminando(message), []);
+  const guardarEdicion = useCallback(
+    async (message: ChatMessageDto, texto: string) => {
+      const error = await editarHilo(message.id, texto);
+      if (!error) {
+        setIdEditando(null);
+        setAvisoEdicion({ color: 'green', texto: 'Mensaje editado.' });
+      }
+      return error;
+    },
+    [editarHilo]
+  );
+  const confirmarEliminar = useCallback(async () => {
+    if (!eliminando) return null;
+    const error = await eliminarHilo(eliminando.id);
+    if (!error) {
+      setEliminando(null);
+      setAvisoEdicion({ color: 'green', texto: 'Mensaje eliminado.' });
+    }
+    return error;
+  }, [eliminando, eliminarHilo]);
+  useEffect(() => {
+    if (!avisoEdicion) return;
+    const t = window.setTimeout(() => setAvisoEdicion(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [avisoEdicion]);
+  // The phone sheet offers the same actions, for MY messages only (same rule as the bubble).
+  const accionesHoja = mensajeHoja
+    ? messageActions(
+        { ...mensajeHoja, hasMedia: Boolean(mensajeHoja.media), isVoiceNote: isVoiceNoteMessage(mensajeHoja) },
+        esHiloDirecto
+          ? mensajeHoja.role === 'user'
+          : mensajeHoja.author?.kind === 'user' && currentUserId !== undefined && String(mensajeHoja.author.id) === currentUserId
+      )
+    : { canEdit: false, canDelete: false };
+
   // REENVIAR un mensaje a una persona, un grupo o un proyecto (2026-11-17).
   const [reenviando, setReenviando] = useState<ChatMessageDto | null>(null);
   const [avisoReenvio, setAvisoReenvio] = useState<string | null>(null);
@@ -1579,6 +1689,11 @@ export default function ChatThread({
                 onReaccionar={soloLectura ? undefined : reaccionar}
                 onAbrirHoja={abrirHoja}
                 onReenviar={idHiloAbierto ? reenviar : undefined}
+                editando={idEditando === message.id}
+                onEditar={soloLectura ? undefined : empezarEdicion}
+                onEliminar={soloLectura ? undefined : pedirEliminar}
+                onGuardarEdicion={guardarEdicion}
+                onCancelarEdicion={cancelarEdicion}
               />
             );
           })}
@@ -1677,7 +1792,27 @@ export default function ChatThread({
         onCitar={soloLectura ? undefined : citar}
         onReenviar={idHiloAbierto ? reenviar : undefined}
         puedeReaccionar={!soloLectura}
+        onEditar={!soloLectura && accionesHoja.canEdit ? empezarEdicion : undefined}
+        onEliminar={!soloLectura && accionesHoja.canDelete ? pedirEliminar : undefined}
       />
+      <DeleteMessageModal
+        opened={eliminando !== null}
+        onClose={() => setEliminando(null)}
+        onConfirm={confirmarEliminar}
+      />
+      {avisoEdicion && (
+        <Alert
+          color={avisoEdicion.color}
+          variant='filled'
+          role='status'
+          withCloseButton
+          onClose={() => setAvisoEdicion(null)}
+          className='chat-aviso-reenvio'
+          data-testid='chat-aviso-edicion-resultado'
+        >
+          {avisoEdicion.texto}
+        </Alert>
+      )}
       {reenviando && idHiloAbierto && (
         <ReenviarModal
           titulo='Reenviar mensaje'

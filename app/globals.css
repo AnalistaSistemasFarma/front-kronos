@@ -8085,3 +8085,26 @@ summary {
 .chat-nota-voz .mantine-ActionIcon-root[data-variant='subtle'] {
   color: inherit;
 }
+
+/* Edit / delete of my own chat messages (2026-12-03). Theme tokens only. */
+.chat-bubble__editado {
+  font-style: italic;
+  opacity: 0.85;
+}
+.chat-bubble--eliminado {
+  opacity: 0.75;
+}
+.chat-mensaje-eliminado {
+  color: inherit;
+  opacity: 0.85;
+}
+.chat-bubble--editando {
+  min-width: min(420px, 75vw);
+}
+.chat-bubble--aviso-edicion {
+  opacity: 0.8;
+  font-size: var(--mantine-font-size-xs);
+}
+.chat-hoja__accion--peligro {
+  color: var(--mantine-color-red-6);
+}
