@@ -494,8 +494,8 @@ function ServiceDetailModal({
                 <ScrollArea.Autosize mah={320} type='auto'>
                   {running ? (
                     <>
-                      <div style={{ color: '#38bdf8' }}>{`synerlink$ ping -c 4 ${host}`}</div>
-                      <div style={{ color: '#38bdf8' }}>{`synerlink$ traceroute -n -m 15 ${host}`}</div>
+                      <div style={{ color: '#38bdf8' }}>{`synerlink> ping ${host}`}</div>
+                      <div style={{ color: '#38bdf8' }}>{`synerlink> tracert ${host}`}</div>
                       <div style={{ color: '#94a3b8' }}>Ejecutando… puede tardar hasta un minuto.</div>
                     </>
                   ) : error ? (
@@ -503,7 +503,7 @@ function ServiceDetailModal({
                   ) : result ? (
                     result.steps.map((s, i) => (
                       <div key={i} style={{ marginBottom: 10 }}>
-                        <div style={{ color: '#38bdf8' }}>{`synerlink$ ${s.command}`}</div>
+                        <div style={{ color: '#38bdf8' }}>{`synerlink> ${s.command}`}</div>
                         <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{s.output}</pre>
                         <div style={{ color: s.ok ? '#4ade80' : '#f87171' }}>{`${s.ok ? '✔' : '✖'} ${s.summary}`}</div>
                       </div>
