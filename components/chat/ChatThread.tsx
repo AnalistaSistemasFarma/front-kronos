@@ -1311,7 +1311,7 @@ export default function ChatThread({
   // render del hilo, o sea en cada vuelta del sondeo.
   const enviarHilo = thread.send;
   const alEnviar = useCallback(
-    async (body: string, files: File[], opciones?: { voiceDurationMs?: number }) => {
+    async (body: string, files: File[], options?: { voiceDurationMs?: number }) => {
       // Al ENVIAR se vuelve al fondo aunque el usuario hubiera subido a
       // leer: quiere ver lo que acaba de escribir y la respuesta. Se
       // olvida la interacción previa para que el scroll animado hacia el
@@ -1323,7 +1323,7 @@ export default function ChatThread({
       setStickToBottom(true);
       const vp = viewportRef.current;
       if (vp) vp.scrollTop = vp.scrollHeight;
-      const enviado = await enviarHilo(body, files, cita, opciones);
+      const enviado = await enviarHilo(body, files, cita, options);
       // La cita se limpia solo si el mensaje SALIÓ: si falló, el usuario
       // reintenta y la cita tiene que seguir puesta.
       if (enviado) setCita(null);
