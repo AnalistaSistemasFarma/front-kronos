@@ -7,6 +7,7 @@ import { IconAlertCircle, IconFolderPlus, IconInfoCircle, IconShieldLock } from 
 import SgcSelect from '../sgc/SgcSelect';
 import AgentAvatar from '../chat/AgentAvatar';
 import { apiGet, apiSend } from './api';
+import ProjectLogoField, { uploadProjectLogo } from './ProjectLogoField';
 import { CONSULTA_ESCRITORIO } from './ui';
 import {
   MAX_PROJECT_AGENTS,
@@ -42,10 +43,12 @@ export default function NuevoProyectoModal({
   opened: boolean;
   datos: ListaProyectosDto;
   onClose: () => void;
-  onCreado: (idProject: number, equipoPedido: boolean) => void;
+  onCreado: (idProject: number, equipoPedido: boolean, logoFailed?: boolean) => void;
 }) {
   const escritorio = useMediaQuery(CONSULTA_ESCRITORIO) ?? true;
   const [nombre, setNombre] = useState('');
+  // Project logo (2026-12-03): prepared in the browser, uploaded once the project exists.
+  const [logo, setLogo] = useState<Blob | null>(null);
   const [empresa, setEmpresa] = useState<string | null>(null);
   const [descripcion, setDescripcion] = useState('');
   const [camino, setCamino] = useState<'con' | 'sin'>('con');
@@ -66,6 +69,7 @@ export default function NuevoProyectoModal({
     if (!opened) return;
     const primera = datos.companies.find((c) => (datos.designables[String(c.idCompany)] ?? []).length > 0) ?? datos.companies[0];
     setNombre('');
+    setLogo(null);
     setDescripcion('');
     setInstrucciones('');
     setSugerirEquipo(true);
@@ -148,8 +152,18 @@ export default function NuevoProyectoModal({
       },
       'No se pudo crear el proyecto.'
     );
+    let logoFailed = false;
+    if (r.ok && r.data.idProject && logo) {
+      // The project already exists: a failed logo upload does not undo it, but it must be visible
+      // (the preview was only local, so it looked saved). The project page shows a warning.
+      const subida = await uploadProjectLogo(r.data.idProject, logo);
+      if (!subida.ok) {
+        logoFailed = true;
+        console.warn('[projects] Logo not saved on create:', subida.error);
+      }
+    }
     setEnviando(false);
-    if (r.ok && r.data.idProject) onCreado(r.data.idProject, r.data.teamRequested === true);
+    if (r.ok && r.data.idProject) onCreado(r.data.idProject, r.data.teamRequested === true, logoFailed);
     else if (!r.ok) setError(r.error);
   };
 
@@ -188,6 +202,7 @@ export default function NuevoProyectoModal({
           required
           data-autofocus
         />
+        <ProjectLogoField mode='pending' name={nombre} value={logo} onChange={setLogo} disabled={enviando} />
         <SgcSelect
           label='Empresa'
           description='Solo los miembros con el permiso Proyectos en esta empresa podrán entrar.'
