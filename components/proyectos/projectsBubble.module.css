@@ -1,0 +1,624 @@
+/*
+ * Projects quick-access bubble: iOS-style horizontal glass dock.
+ * The glass is neutral (almost transparent gray). Only two things glow, both
+ * with the user's palette (--mantine-primary-color-filled): the «Proyectos»
+ * button and the projects where an agent is working right now.
+ */
+
+@property --glow-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes glowSpin {
+  to {
+    --glow-angle: 360deg;
+  }
+}
+
+@keyframes workingPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+.wrapper {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  --glow: var(--mantine-primary-color-filled);
+  --surface-translucent: color-mix(in srgb, var(--app-surface, #ffffff) 86%, transparent);
+  --surface-sheen: rgba(255, 255, 255, 0.45);
+  --glass-line: rgba(15, 23, 42, 0.14);
+  --glass-highlight: rgba(255, 255, 255, 0.9);
+  --item-bg: rgba(15, 23, 42, 0.06);
+  --item-line: rgba(15, 23, 42, 0.12);
+  --item-text: var(--app-text, #0f172a);
+  --shadow: rgba(15, 23, 42, 0.22);
+  --shadow-tight: rgba(15, 23, 42, 0.1);
+}
+
+:global([data-mantine-color-scheme='dark']) .wrapper {
+  /* Lightened primary color so glowing rings and active indicators stay visible on dark surfaces */
+  --glow: color-mix(in srgb, var(--mantine-primary-color-filled) 48%, #ffffff);
+  --surface-translucent: rgba(15, 23, 42, 0.84);
+  --surface-sheen: rgba(255, 255, 255, 0.06);
+  --glass-line: rgba(203, 213, 225, 0.22);
+  --glass-highlight: rgba(255, 255, 255, 0.14);
+  --item-bg: rgba(255, 255, 255, 0.08);
+  --item-line: rgba(203, 213, 225, 0.18);
+  --item-text: rgba(241, 245, 249, 0.95);
+  --shadow: rgba(0, 0, 0, 0.58);
+  --shadow-tight: rgba(0, 0, 0, 0.36);
+}
+
+.triggerWrap {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.wrapper[data-bubble-open='true'] .triggerWrap {
+  transform: scale(1.08);
+}
+
+.bubble {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: -6px;
+  z-index: 260;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--surface-sheen) 0%, transparent 55%), var(--surface-translucent);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border: 1px solid var(--glass-line);
+  box-shadow:
+    0 14px 32px -8px var(--shadow),
+    0 4px 12px -2px var(--shadow-tight),
+    inset 0 1px 0 var(--glass-highlight);
+  transform-origin: top right;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-6px) scaleX(0.72) scaleY(0.86);
+  transition:
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    visibility 0ms linear 220ms;
+  white-space: nowrap;
+}
+
+/* Invisible hover bridge between the header icon and the bubble */
+.bubble::before {
+  content: '';
+  position: absolute;
+  top: -14px;
+  left: 0;
+  right: 0;
+  height: 14px;
+}
+
+.bubble[data-open='true'] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0) scaleX(1) scaleY(1);
+  transition:
+    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 340ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    visibility 0ms linear 0ms;
+}
+
+.itemsRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bubbleItem {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid var(--item-line);
+  background: var(--item-bg);
+  box-shadow: inset 0 1px 1px var(--glass-highlight);
+  color: var(--item-text);
+  cursor: pointer;
+  padding: 0;
+  opacity: 0;
+  transform: translateX(8px) scale(0.78);
+  transition:
+    transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 160ms ease,
+    box-shadow 180ms ease,
+    opacity 200ms ease;
+}
+
+.bubble[data-open='true'] .bubbleItem {
+  opacity: 1;
+  transform: translateX(0) scale(1);
+  transition-delay: calc(var(--item-index, 0) * 30ms);
+}
+
+.bubble[data-open='true'] .bubbleItem:hover {
+  transition-delay: 0ms;
+  transform: translateY(-4px) scale(1.14);
+  box-shadow:
+    0 8px 18px -6px var(--shadow),
+    inset 0 1px 1px var(--glass-highlight);
+}
+
+.bubble[data-open='true'] .bubbleItem:active {
+  transition-delay: 0ms;
+  transform: translateY(-1px) scale(0.96);
+}
+
+.bubbleItem:focus-visible,
+.allLink:focus-visible {
+  outline: 2px solid var(--glow);
+  outline-offset: 2px;
+}
+
+/* Logo (or initials) inside the circle */
+.itemLogo {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+.itemInitials {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: var(--item-text);
+}
+
+/* Theme-colored light running around the border (Proyectos button and working projects) */
+.glowRing::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  padding: 2px;
+  background: conic-gradient(
+    from var(--glow-angle),
+    transparent 0deg,
+    color-mix(in srgb, var(--glow) 35%, transparent) 70deg,
+    var(--glow) 140deg,
+    color-mix(in srgb, var(--glow) 35%, transparent) 210deg,
+    transparent 280deg
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: glowSpin 2.8s linear infinite;
+}
+
+.bubbleItemWorking {
+  border-color: color-mix(in srgb, var(--glow) 45%, transparent);
+  box-shadow:
+    0 0 14px -4px var(--glow),
+    inset 0 1px 1px var(--glass-highlight);
+}
+
+.workingDot {
+  position: absolute;
+  bottom: -1px;
+  right: -1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--glow);
+  box-shadow: 0 0 0 2px var(--app-surface, #ffffff);
+  animation: workingPulse 1.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.unreadBadge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  z-index: 1;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--app-surface, #ffffff);
+  pointer-events: none;
+}
+
+.divider {
+  width: 1px;
+  height: 20px;
+  background: var(--glass-line);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+.statusPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--app-text-muted, #64748b);
+}
+
+/* «N trabajando» chip: only when an agent is working */
+.workingChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--item-text);
+  background: color-mix(in srgb, var(--glow) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--glow) 30%, transparent);
+}
+
+.workingChipDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--glow);
+  animation: workingPulse 1.6s ease-in-out infinite;
+}
+
+.allLink {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  color: var(--item-text);
+  border: 1px solid var(--item-line);
+  background: linear-gradient(180deg, var(--surface-sheen) 0%, transparent 100%), var(--item-bg);
+  box-shadow: inset 0 1px 1px var(--glass-highlight);
+  transition:
+    transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 220ms ease;
+}
+
+.allLink:hover {
+  transform: translateY(-1px) scale(1.04);
+  box-shadow:
+    0 0 16px -4px var(--glow),
+    inset 0 1px 1px var(--glass-highlight);
+}
+
+.allLink:active {
+  transform: scale(0.97);
+}
+
+/* Rich friendly preview card shown below the bubble when hovering a project */
+.previewCard {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 310px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--surface-sheen) 0%, transparent 50%), var(--surface-translucent);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid var(--glass-line);
+  box-shadow:
+    0 18px 40px -10px var(--shadow),
+    0 6px 14px -4px var(--shadow-tight),
+    inset 0 1px 0 var(--glass-highlight);
+  color: var(--item-text);
+  white-space: normal;
+  pointer-events: none;
+  animation: previewEnter 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes previewEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.previewHeader {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.previewLogoBox {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  background: var(--item-bg);
+  border: 1px solid var(--item-line);
+}
+
+.previewTitleWrap {
+  min-width: 0;
+  flex: 1;
+}
+
+.previewTitle {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--item-text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.previewSub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--app-text-muted, #64748b);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.previewDesc {
+  margin: 9px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--app-text-muted, #64748b);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.previewSnippet {
+  margin-top: 9px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--item-bg);
+  border: 1px solid var(--item-line);
+}
+
+.previewSnippetMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--item-text);
+  margin-bottom: 3px;
+}
+
+.previewSnippetConv {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.previewSnippetTime {
+  font-weight: 500;
+  color: var(--app-text-muted, #64748b);
+  flex-shrink: 0;
+}
+
+.previewSnippetBody {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--app-text-muted, #64748b);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.previewFooter {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--item-line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--app-text-muted, #64748b);
+}
+
+.previewAgents {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.previewStats {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.previewStat {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .triggerWrap,
+  .bubble,
+  .bubbleItem,
+  .allLink,
+  .previewCard {
+    transition: none !important;
+    transform: none !important;
+    animation: none !important;
+  }
+  .glowRing::after,
+  .workingDot,
+  .workingChipDot {
+    animation: none !important;
+  }
+}
+
+/* ── «Opening the app» animation (2026-12-03): rendered in a portal, so it has its own variables ── */
+.launch {
+  --glow: var(--mantine-primary-color-filled);
+  --launch-bg: color-mix(in srgb, var(--app-surface, #ffffff) 78%, transparent);
+  --launch-text: var(--app-text, #0f172a);
+  --launch-muted: var(--app-text-muted, #64748b);
+  --launch-logo-bg: rgba(148, 163, 184, 0.16);
+  --launch-logo-line: rgba(148, 163, 184, 0.3);
+  --glass-highlight: rgba(255, 255, 255, 0.8);
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(circle at var(--launch-x) var(--launch-y), color-mix(in srgb, var(--glow) 14%, transparent), transparent 60%),
+    var(--launch-bg);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  clip-path: circle(18px at var(--launch-x) var(--launch-y));
+  transition:
+    clip-path 460ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 280ms ease;
+}
+
+:global([data-mantine-color-scheme='dark']) .launch {
+  --glow: color-mix(in srgb, var(--mantine-primary-color-filled) 48%, #ffffff);
+  --launch-bg: color-mix(in srgb, var(--app-surface, #0f172a) 82%, transparent);
+  --launch-text: rgba(241, 245, 249, 0.95);
+  --launch-muted: rgba(203, 213, 225, 0.7);
+  --launch-logo-bg: rgba(203, 213, 225, 0.08);
+  --launch-logo-line: rgba(203, 213, 225, 0.16);
+  --glass-highlight: rgba(255, 255, 255, 0.16);
+}
+
+.launch[data-expanded='true'] {
+  clip-path: circle(150vmax at var(--launch-x) var(--launch-y));
+}
+
+.launch[data-leaving='true'] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.launchContent {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  opacity: 0;
+  transform: scale(0.82) translateY(8px);
+  transition:
+    opacity 300ms ease 140ms,
+    transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1) 120ms;
+}
+
+.launch[data-expanded='true'] .launchContent {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+}
+
+.launchLogo {
+  position: relative;
+  width: 88px;
+  height: 88px;
+  border-radius: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--launch-text);
+  background: linear-gradient(180deg, var(--glass-highlight), transparent 70%), var(--launch-logo-bg);
+  border: 1px solid var(--launch-logo-line);
+  box-shadow: 0 18px 40px -16px color-mix(in srgb, var(--glow) 55%, transparent);
+}
+
+.launchLogoImg {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.launchTitle {
+  max-width: min(80vw, 520px);
+  text-align: center;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--launch-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.launchSub {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--launch-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launch,
+  .launchContent {
+    transition: opacity 120ms linear !important;
+    transform: none !important;
+  }
+  .launch {
+    clip-path: none;
+  }
+}
