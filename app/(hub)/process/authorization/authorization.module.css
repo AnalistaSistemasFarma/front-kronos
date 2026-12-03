@@ -1,0 +1,973 @@
+/*
+ * Módulo de Autorizaciones — Estética SynerLink (iOS / macOS).
+ * Vive dentro de <RequestsPage> (panelStyles.root), de donde hereda --pn-* y modo oscuro.
+ */
+
+/* ---------- Encabezado ---------- */
+
+.headerIcon {
+  flex: 0 0 auto;
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--pn-info) 74%, #ffffff),
+    var(--pn-info)
+  );
+  box-shadow:
+    0 8px 20px color-mix(in srgb, var(--pn-info) 32%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.refreshBtn {
+  appearance: none;
+  border: 1px solid var(--pn-hairline);
+  background: var(--pn-card);
+  color: var(--pn-text);
+  border-radius: 999px;
+  padding: 8px 14px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.refreshBtn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--pn-info) 45%, transparent);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--pn-info) 16%, transparent);
+  transform: translateY(-1px);
+}
+
+.refreshBtn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.refreshBtn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.refreshSpin {
+  animation: authSpin 850ms linear infinite;
+}
+
+@keyframes authSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- KPIs con pulso al actualizar ---------- */
+
+.statWrap {
+  position: relative;
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.statPulseOk {
+  animation: statPopOk 540ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.statPulseCritical {
+  animation: statPopCritical 540ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes statPopOk {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.035);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes statPopCritical {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.035);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* ---------- Tarjeta de tabla / listado ---------- */
+
+.tableCard {
+  background: var(--pn-card);
+  border-radius: var(--pn-radius);
+  box-shadow: var(--pn-shadow);
+  border: 1px solid var(--pn-hairline);
+  margin-top: 20px;
+  overflow: hidden;
+  position: relative;
+}
+
+.tableHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--pn-hairline);
+}
+
+.tableTitleGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.countPill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--pn-muted);
+  background: var(--pn-fill);
+}
+
+.filterBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--pn-info);
+  margin-left: 4px;
+}
+
+/* ---------- Filas y tarjetas interactivas ---------- */
+
+.tableRow {
+  transition:
+    background-color 220ms ease,
+    transform 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 320ms ease;
+}
+
+.tableRow:hover {
+  background-color: var(--pn-fill) !important;
+}
+
+.tableRowSelected {
+  background-color: color-mix(in srgb, var(--pn-info) 10%, transparent) !important;
+}
+
+.stickyActions {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background-color: var(--pn-card);
+  box-shadow: -10px 0 14px -10px rgba(0, 0, 0, 0.16);
+  transition: background-color 220ms ease;
+}
+
+.tableRowSelected .stickyActions {
+  background-color: color-mix(in srgb, var(--pn-info) 10%, var(--pn-card));
+}
+
+.mobileCard {
+  background: var(--pn-card);
+  border-radius: 18px;
+  border: 1px solid var(--pn-hairline);
+  padding: 16px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms ease,
+    border-color 220ms ease,
+    background-color 220ms ease,
+    opacity 320ms ease;
+}
+
+.mobileCard:hover {
+  border-color: color-mix(in srgb, var(--pn-info) 30%, var(--pn-hairline));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+}
+
+.mobileCardSelected {
+  border-color: var(--pn-info);
+  background: color-mix(in srgb, var(--pn-info) 7%, var(--pn-card));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pn-info) 14%, transparent);
+}
+
+/* ---------- Animaciones tras acción (Autorizar / Rechazar) ---------- */
+
+.rowFlashOk {
+  animation: rowFlashOkAnim 1900ms cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: inset 4px 0 0 var(--pn-ok);
+}
+
+.rowFlashReject {
+  animation: rowFlashRejectAnim 1900ms cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: inset 4px 0 0 var(--pn-critical);
+}
+
+@keyframes rowFlashOkAnim {
+  0% {
+    background-color: color-mix(in srgb, var(--pn-ok) 24%, transparent);
+  }
+  35% {
+    background-color: color-mix(in srgb, var(--pn-ok) 15%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes rowFlashRejectAnim {
+  0% {
+    background-color: color-mix(in srgb, var(--pn-critical) 22%, transparent);
+  }
+  35% {
+    background-color: color-mix(in srgb, var(--pn-critical) 14%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.rowExitingOk {
+  pointer-events: none;
+  background-color: color-mix(in srgb, var(--pn-ok) 18%, transparent) !important;
+  box-shadow: inset 4px 0 0 var(--pn-ok);
+  animation: rowSlideOutRight 520ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+.rowExitingReject {
+  pointer-events: none;
+  background-color: color-mix(in srgb, var(--pn-critical) 16%, transparent) !important;
+  box-shadow: inset 4px 0 0 var(--pn-critical);
+  animation: rowSlideOutLeft 520ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+@keyframes rowSlideOutRight {
+  0% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+  35% {
+    opacity: 1;
+    transform: translateX(8px) scale(1.005);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(42px) scale(0.97);
+  }
+}
+
+@keyframes rowSlideOutLeft {
+  0% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+  35% {
+    opacity: 1;
+    transform: translateX(-8px) scale(1.005);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-42px) scale(0.97);
+  }
+}
+
+/* ---------- Pastillas de estado con ícono + texto ---------- */
+
+.statusPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  letter-spacing: -0.005em;
+}
+
+.statusPending {
+  color: var(--pn-warning-ink);
+  background: color-mix(in srgb, var(--pn-warning) 15%, transparent);
+}
+
+.statusApproved {
+  color: var(--pn-ok-ink);
+  background: color-mix(in srgb, var(--pn-ok) 15%, transparent);
+}
+
+.statusRejected {
+  color: var(--pn-critical-ink);
+  background: color-mix(in srgb, var(--pn-critical) 15%, transparent);
+}
+
+.statusMuted {
+  color: var(--pn-idle-ink);
+  background: var(--pn-fill);
+}
+
+.statusPop {
+  animation: statusPopSpring 480ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes statusPopSpring {
+  0% {
+    transform: scale(0.72);
+    opacity: 0.4;
+  }
+  60% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* ---------- Botones de acción táctiles ---------- */
+
+.actionBtn {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  background: var(--pn-fill);
+  color: var(--pn-muted);
+  transition:
+    transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 150ms ease,
+    color 150ms ease,
+    box-shadow 160ms ease,
+    border-color 150ms ease;
+}
+
+.actionBtn:hover {
+  transform: translateY(-1px) scale(1.06);
+}
+
+.actionBtn:active {
+  transform: scale(0.9);
+}
+
+.actionBtn:focus-visible {
+  outline: 2px solid var(--pn-info);
+  outline-offset: 2px;
+}
+
+.actionBtnView {
+  color: var(--pn-info-ink);
+  background: color-mix(in srgb, var(--pn-info) 12%, transparent);
+}
+
+.actionBtnView:hover {
+  background: color-mix(in srgb, var(--pn-info) 20%, transparent);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--pn-info) 24%, transparent);
+}
+
+.actionBtnDetail {
+  color: var(--pn-muted);
+  background: var(--pn-fill);
+}
+
+.actionBtnDetail:hover {
+  color: var(--pn-text);
+  background: var(--pn-fill-strong);
+}
+
+.actionBtnApprove {
+  color: var(--pn-ok-ink);
+  background: color-mix(in srgb, var(--pn-ok) 14%, transparent);
+}
+
+.actionBtnApprove:hover {
+  color: #fff;
+  background: var(--pn-ok);
+  box-shadow: 0 5px 14px color-mix(in srgb, var(--pn-ok) 36%, transparent);
+}
+
+.actionBtnApprove:hover svg {
+  transform: rotate(-12deg) translateY(-1px) scale(1.08);
+  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.actionBtnReject {
+  color: var(--pn-critical-ink);
+  background: color-mix(in srgb, var(--pn-critical) 14%, transparent);
+}
+
+.actionBtnReject:hover {
+  color: #fff;
+  background: var(--pn-critical);
+  box-shadow: 0 5px 14px color-mix(in srgb, var(--pn-critical) 36%, transparent);
+}
+
+.actionBtnReject:hover svg {
+  transform: rotate(10deg) translateY(1px) scale(1.08);
+  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* ---------- Dock flotante de acciones masivas (estilo macOS / iOS) ---------- */
+
+.bulkDockWrap {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 250;
+  width: min(calc(100vw - 24px), 680px);
+  pointer-events: none;
+  animation: dockSlideUp 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes dockSlideUp {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(28px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+
+.bulkDock {
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--pn-card) 82%, transparent);
+  backdrop-filter: blur(22px) saturate(190%);
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  border: 1px solid color-mix(in srgb, var(--pn-info) 24%, var(--pn-hairline));
+  box-shadow:
+    0 16px 40px rgba(0, 0, 0, 0.18),
+    0 2px 8px rgba(0, 0, 0, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+:global([data-mantine-color-scheme='dark']) .bulkDock {
+  background: color-mix(in srgb, #1c1c1e 84%, transparent);
+  box-shadow:
+    0 20px 48px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.bulkCountBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--pn-info);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--pn-info) 38%, transparent);
+}
+
+/* ---------- HUD de feedback tras acción (Apple Pay / macOS) ---------- */
+
+.hudBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 420;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--mantine-color-body) 42%, transparent);
+  backdrop-filter: blur(10px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  animation: hudFadeIn 220ms ease;
+}
+
+@keyframes hudFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.hudCard {
+  position: relative;
+  overflow: hidden;
+  width: min(100%, 368px);
+  padding: 30px 26px 24px;
+  border-radius: 28px;
+  background: color-mix(in srgb, var(--app-surface, #ffffff) 88%, transparent);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid rgba(60, 60, 67, 0.14);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.18),
+    0 4px 14px rgba(0, 0, 0, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  animation: hudCardSpring 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.hudSheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 28%,
+    rgba(255, 255, 255, 0.42) 48%,
+    transparent 68%
+  );
+  transform: translateX(-120%);
+  animation: hudSheenSweep 950ms cubic-bezier(0.22, 1, 0.36, 1) 180ms forwards;
+}
+
+:global([data-mantine-color-scheme='dark']) .hudSheen {
+  background: linear-gradient(
+    115deg,
+    transparent 28%,
+    rgba(255, 255, 255, 0.14) 48%,
+    transparent 68%
+  );
+}
+
+@keyframes hudSheenSweep {
+  to {
+    transform: translateX(120%);
+  }
+}
+
+:global([data-mantine-color-scheme='dark']) .hudCard {
+  background: color-mix(in srgb, #1c1c1e 88%, transparent);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 28px 68px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+@keyframes hudCardSpring {
+  0% {
+    opacity: 0;
+    transform: scale(0.84) translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.hudIconStage {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+}
+
+.hudRipple,
+.hudRippleDelayed {
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  border: 2.5px solid currentColor;
+  opacity: 0;
+  animation: hudRippleOut 880ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.hudRippleDelayed {
+  border-width: 1.5px;
+  animation-delay: 190ms;
+}
+
+@keyframes hudRippleOut {
+  0% {
+    transform: scale(0.68);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(1.62);
+    opacity: 0;
+  }
+}
+
+.hudCircleBg {
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  position: relative;
+  z-index: 1;
+}
+
+.hudToneOk {
+  color: #34c759;
+}
+
+.hudToneOk .hudCircleBg {
+  background: radial-gradient(
+    circle at 30% 25%,
+    color-mix(in srgb, #34c759 24%, transparent),
+    color-mix(in srgb, #34c759 12%, transparent)
+  );
+  box-shadow:
+    0 12px 28px color-mix(in srgb, #34c759 30%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+.hudToneReject {
+  color: #ff3b30;
+}
+
+.hudToneReject .hudCircleBg {
+  background: radial-gradient(
+    circle at 30% 25%,
+    color-mix(in srgb, #ff3b30 22%, transparent),
+    color-mix(in srgb, #ff3b30 11%, transparent)
+  );
+  box-shadow:
+    0 12px 28px color-mix(in srgb, #ff3b30 26%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.hudToneInfo {
+  color: #007aff;
+}
+
+.hudToneInfo .hudCircleBg {
+  background: color-mix(in srgb, #007aff 14%, transparent);
+}
+
+/* Gesto animado de la manita: pulgar arriba (autorizar) */
+.hudThumbUp {
+  display: inline-flex;
+  transform-origin: 35% 75%;
+  animation: hudThumbUpBounce 760ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes hudThumbUpBounce {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.42) rotate(-28deg);
+  }
+  42% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1.2) rotate(12deg);
+  }
+  66% {
+    transform: translateY(2px) scale(0.95) rotate(-7deg);
+  }
+  84% {
+    transform: translateY(-2px) scale(1.04) rotate(3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+/* Gesto animado de la manita: pulgar abajo (rechazar) */
+.hudThumbDown {
+  display: inline-flex;
+  transform-origin: 65% 25%;
+  animation: hudThumbDownBounce 700ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes hudThumbDownBounce {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.48) rotate(22deg);
+  }
+  45% {
+    opacity: 1;
+    transform: translateY(6px) scale(1.16) rotate(-10deg);
+  }
+  70% {
+    transform: translateY(-2px) scale(0.96) rotate(5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+.hudCornerBadge {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  z-index: 2;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: currentColor;
+  color: #fff;
+  box-shadow:
+    0 4px 12px color-mix(in srgb, currentColor 45%, transparent),
+    0 0 0 3px var(--app-surface, #ffffff);
+  animation: hudBadgePop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) 240ms both;
+}
+
+:global([data-mantine-color-scheme='dark']) .hudCornerBadge {
+  box-shadow:
+    0 4px 12px color-mix(in srgb, currentColor 45%, transparent),
+    0 0 0 3px #1c1c1e;
+}
+
+@keyframes hudBadgePop {
+  0% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.hudSpinnerRing {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-top-color: currentColor;
+  animation: authSpin 750ms linear infinite;
+}
+
+.hudSpark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--size, 6px);
+  height: var(--size, 6px);
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0;
+  transform: translate(-50%, -50%) rotate(var(--deg)) translateY(0) scale(0.4);
+  animation: hudSparkBurst 700ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes hudSparkBurst {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(var(--deg)) translateY(-20px) scale(0.5);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(var(--deg)) translateY(calc(var(--dist, 48px) * -1)) scale(0.15);
+  }
+}
+
+.hudTimerTrack {
+  margin-top: 6px;
+  width: 100%;
+  height: 3.5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  overflow: hidden;
+}
+
+.hudTimerBar {
+  display: block;
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: currentColor;
+  transform-origin: left center;
+  animation-name: hudTimerShrink;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@keyframes hudTimerShrink {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.hudTitle {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--app-text, #1c1c1e);
+}
+
+.hudSubtitle {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--app-text-muted, #6c6c70);
+}
+
+.hudMetaPill {
+  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+
+/* ---------- Modales estilo hoja iOS / macOS ---------- */
+
+.modalPreviewList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 170px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--pn-fill);
+  border: 1px solid var(--pn-hairline);
+}
+
+.modalPreviewItem {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.reasonChipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.reasonChip {
+  appearance: none;
+  border: 1px solid var(--pn-hairline);
+  background: var(--pn-fill);
+  color: var(--pn-text);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    transform 140ms ease;
+}
+
+.reasonChip:hover {
+  border-color: color-mix(in srgb, var(--pn-critical) 42%, transparent);
+  background: color-mix(in srgb, var(--pn-critical) 10%, transparent);
+}
+
+.reasonChip:active {
+  transform: scale(0.95);
+}
+
+/* ---------- Estado vacío ---------- */
+
+.emptyState {
+  padding: 48px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.emptyIconWrap {
+  width: 62px;
+  height: 62px;
+  border-radius: 20px;
+  display: grid;
+  place-items: center;
+  background: var(--pn-fill);
+  color: var(--pn-muted);
+}
+
+/* ---------- Accesibilidad: reducir movimiento ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .refreshBtn,
+  .refreshSpin,
+  .statWrap,
+  .statPulseOk,
+  .statPulseCritical,
+  .tableRow,
+  .mobileCard,
+  .rowFlashOk,
+  .rowFlashReject,
+  .rowExitingOk,
+  .rowExitingReject,
+  .statusPop,
+  .actionBtn,
+  .bulkDockWrap,
+  .hudBackdrop,
+  .hudCard,
+  .hudSheen,
+  .hudRipple,
+  .hudRippleDelayed,
+  .hudThumbUp,
+  .hudThumbDown,
+  .hudCornerBadge,
+  .hudSpinnerRing,
+  .hudSpark,
+  .hudTimerBar,
+  .reasonChip {
+    animation: none !important;
+    transition: none !important;
+  }
+}

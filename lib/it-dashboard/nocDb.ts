@@ -1,6 +1,11 @@
+import { Prisma } from '../../app/generated/prisma';
 import { prisma } from '../prisma';
+import { cleanLabel } from './aggregate';
+import { isExcludedCompany } from './constants';
 import { isValidHost, type NocKind, type NocResult, type NocTargetInput } from './noc';
-import { runCheck } from './nocChecks';
+import { diagnoseTarget, runCheck, type DiagnosticResult } from './nocChecks';
+import { openNocCase } from './nocCase';
+import { sendNocAlerts, type NocAlert } from './nocAlerts';
 
 /** Tables it_noc_target and it_noc_check (prisma/manual/2026-12-01-it-dashboard-noc.sql). */
 
@@ -16,6 +21,8 @@ export interface NocTarget {
   detail: string;
   checkedAt: string | null;
   uptime24h: number | null;
+  /** Last help-desk case opened because the service was down. */
+  caseId: number | null;
 }
 
 type Row = {
@@ -31,13 +38,14 @@ type Row = {
   checkedAt: Date | null;
   up24: number | null;
   total24: number | null;
+  caseId: number | null;
 };
 
 export async function listNocTargets(companyId: number): Promise<NocTarget[]> {
   const rows = await prisma.$queryRaw<Row[]>`
     SELECT t.id, t.id_company AS companyId, t.kind, t.name, t.target, t.source,
            l.status, l.latency_ms AS latencyMs, l.detail, l.checked_at AS checkedAt,
-           h.up24, h.total24
+           h.up24, h.total24, t.id_case AS caseId
     FROM it_noc_target t
     OUTER APPLY (SELECT TOP 1 c.status, c.latency_ms, c.detail, c.checked_at FROM it_noc_check c
                  WHERE c.id_target = t.id ORDER BY c.checked_at DESC) l
@@ -58,7 +66,50 @@ export async function listNocTargets(companyId: number): Promise<NocTarget[]> {
     detail: r.detail ?? 'Aún sin revisar',
     checkedAt: r.checkedAt ? new Date(r.checkedAt).toISOString() : null,
     uptime24h: r.total24 ? Math.round((Number(r.up24) / Number(r.total24)) * 1000) / 10 : null,
+    caseId: r.caseId == null ? null : Number(r.caseId),
   }));
+}
+
+export interface NocOverviewItem {
+  id: number;
+  companyId: number;
+  company: string;
+  kind: NocKind;
+  name: string;
+  status: string;
+  detail: string;
+  checkedAt: string | null;
+}
+
+/**
+ * Main panel (2026-12-01): last status of every monitored service, of one
+ * company or of all allowed companies. Excluded companies are left out.
+ */
+export async function nocOverview(companyId: number | null): Promise<NocOverviewItem[]> {
+  const where = companyId == null ? Prisma.sql`t.active = 1` : Prisma.sql`t.active = 1 AND t.id_company = ${companyId}`;
+  const rows = await prisma.$queryRaw<
+    Array<{ id: number; companyId: number; company: string | null; kind: string; name: string; status: string | null; detail: string | null; checkedAt: Date | null }>
+  >(Prisma.sql`
+    SELECT t.id, t.id_company AS companyId, c.company, t.kind, t.name, l.status, l.detail, l.checked_at AS checkedAt
+    FROM it_noc_target t
+    LEFT JOIN company c ON c.id_company = t.id_company
+    OUTER APPLY (SELECT TOP 1 x.status, x.detail, x.checked_at FROM it_noc_check x
+                 WHERE x.id_target = t.id ORDER BY x.checked_at DESC) l
+    WHERE ${where}
+    ORDER BY c.company, t.name
+  `);
+  return rows
+    .filter((r) => !isExcludedCompany(r.company))
+    .map((r) => ({
+      id: Number(r.id),
+      companyId: Number(r.companyId),
+      company: cleanLabel(r.company, `Empresa ${r.companyId}`),
+      kind: r.kind as NocKind,
+      name: r.name,
+      status: r.status ?? 'unknown',
+      detail: r.detail ?? 'Aún sin revisar',
+      checkedAt: r.checkedAt ? new Date(r.checkedAt).toISOString() : null,
+    }));
 }
 
 export async function createNocTarget(companyId: number, v: NocTargetInput, source: string, user: string): Promise<void> {
@@ -88,6 +139,15 @@ export async function nocHistory(companyId: number, id: number) {
   }));
 }
 
+/** «Validar servicio»: ping + traceroute of one service of the company. Null when it does not exist. */
+export async function diagnoseNocTarget(companyId: number, id: number): Promise<DiagnosticResult | null> {
+  const rows = await prisma.$queryRaw<Array<{ kind: string; target: string }>>`
+    SELECT kind, target FROM it_noc_target WHERE id = ${id} AND id_company = ${companyId} AND active = 1
+  `;
+  if (!rows[0]) return null;
+  return diagnoseTarget(rows[0].kind as NocKind, rows[0].target);
+}
+
 async function saveCheck(targetId: number, r: NocResult): Promise<void> {
   await prisma.$executeRaw`
     INSERT INTO it_noc_check (id_target, checked_at, status, latency_ms, detail)
@@ -96,24 +156,54 @@ async function saveCheck(targetId: number, r: NocResult): Promise<void> {
 }
 
 /** Runs the checks of one company (or of all when companyId is null), a few at a time. */
-export async function runNocChecks(companyId: number | null): Promise<{ checked: number; red: number; yellow: number }> {
-  const targets = companyId == null
-    ? await prisma.$queryRaw<Array<{ id: number; kind: string; target: string }>>`SELECT id, kind, target FROM it_noc_target WHERE active = 1`
-    : await prisma.$queryRaw<Array<{ id: number; kind: string; target: string }>>`SELECT id, kind, target FROM it_noc_target WHERE active = 1 AND id_company = ${companyId}`;
+export async function runNocChecks(companyId: number | null): Promise<{ checked: number; red: number; yellow: number; cases: number }> {
+  type T = { id: number; kind: string; target: string; name: string; company: string | null; prev: string | null };
+  const scope = companyId == null ? Prisma.sql`t.active = 1` : Prisma.sql`t.active = 1 AND t.id_company = ${companyId}`;
+  const targets = await prisma.$queryRaw<T[]>(Prisma.sql`
+    SELECT t.id, t.kind, t.target, t.name, c.company, l.status AS prev
+    FROM it_noc_target t
+    LEFT JOIN company c ON c.id_company = t.id_company
+    OUTER APPLY (SELECT TOP 1 x.status FROM it_noc_check x WHERE x.id_target = t.id ORDER BY x.checked_at DESC) l
+    WHERE ${scope}`);
   let red = 0;
   let yellow = 0;
+  let cases = 0;
+  const alerts: NocAlert[] = [];
   for (let i = 0; i < targets.length; i += 8) {
     const batch = targets.slice(i, i + 8);
     const results = await Promise.all(batch.map((t) => runCheck(t.kind as NocKind, t.target)));
     for (let j = 0; j < batch.length; j++) {
       await saveCheck(Number(batch[j].id), results[j]);
-      if (results[j].status === 'red') red++;
+      const t = batch[j];
+      const base = { company: cleanLabel(t.company, 'Empresa'), name: t.name, kind: t.kind, target: t.target, detail: results[j].detail, at: new Date() };
+      if (results[j].status === 'red') {
+        red++;
+        // Down → help-desk case (one per outage). A failure here must not stop the checks.
+        let caseId: number | null = null;
+        try {
+          caseId = await openNocCase(Number(t.id), { ...t, detail: results[j].detail });
+          if (caseId) cases++;
+        } catch (err) {
+          console.error('[it-dashboard/noc] could not open the case:', err);
+        }
+        // Alert only when it just went down (not every 5 minutes).
+        if (t.prev !== 'red') alerts.push({ ...base, event: 'down', caseId });
+      } else if (t.prev === 'red') {
+        alerts.push({ ...base, event: 'restored', caseId: null });
+      }
       if (results[j].status === 'yellow') yellow++;
+    }
+  }
+  if (alerts.length) {
+    try {
+      await sendNocAlerts(alerts);
+    } catch (err) {
+      console.error('[it-dashboard/noc] alerts failed:', err);
     }
   }
   // History is kept for 30 days.
   await prisma.$executeRaw`DELETE FROM it_noc_check WHERE checked_at < DATEADD(day, -30, SYSUTCDATETIME())`;
-  return { checked: targets.length, red, yellow };
+  return { checked: targets.length, red, yellow, cases };
 }
 
 /**

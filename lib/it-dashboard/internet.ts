@@ -3,6 +3,7 @@
  * typed in by hand (table company_internet, SEVERAL rows per company since
  * 2026-11-27). Pure helpers.
  */
+import { EMPTY_PROVIDER_CONTACT, validateProviderContact, type ProviderContact } from './providerContact';
 import { CIDR, IPV4, isIpAddress } from './server';
 
 export const CHANNEL_TYPES = [
@@ -18,7 +19,8 @@ export const CONNECTION_TYPES = [
 export type ChannelType = (typeof CHANNEL_TYPES)[number]['value'];
 export type ConnectionType = (typeof CONNECTION_TYPES)[number]['value'];
 
-export interface CompanyInternetInput {
+/** Includes the provider's NIT and contact data (2026-12-01). */
+export interface CompanyInternetInput extends ProviderContact {
   /** Name shown on the button, e.g. «Canal principal» (optional; falls back to the provider). */
   label: string;
   provider: string;
@@ -75,9 +77,10 @@ export const EMPTY_INTERNET_INPUT: CompanyInternetInput = {
   deviceReference: '',
   deviceSerial: '',
   deviceOwnership: '',
+  ...EMPTY_PROVIDER_CONTACT,
 };
 
-export const INTERNET_FIELD_LIMITS: Record<keyof CompanyInternetInput, number> = {
+export const INTERNET_FIELD_LIMITS: Record<Exclude<keyof CompanyInternetInput, keyof ProviderContact>, number> = {
   label: 100,
   provider: 100,
   publicIp: 45,
@@ -139,7 +142,8 @@ export function validateInternetInput(body: unknown): InternetValidation {
         .filter(Boolean)
     )
   ).filter((ip) => ip !== raw.publicIp);
-  const errors: Partial<Record<keyof CompanyInternetInput, string>> = {};
+  const contact = validateProviderContact(src);
+  const errors: Partial<Record<keyof CompanyInternetInput, string>> = { ...contact.errors };
 
   for (const key of Object.keys(raw) as Array<keyof typeof raw>) {
     if (raw[key].length > INTERNET_FIELD_LIMITS[key]) errors[key] = `Máximo ${INTERNET_FIELD_LIMITS[key]} caracteres`;
@@ -175,6 +179,7 @@ export function validateInternetInput(body: unknown): InternetValidation {
       connectionType: raw.connectionType as ConnectionType | '',
       deviceOwnership: raw.deviceOwnership as DeviceOwnership | '',
       secondaryIps,
+      ...contact.value,
     },
   };
 }
