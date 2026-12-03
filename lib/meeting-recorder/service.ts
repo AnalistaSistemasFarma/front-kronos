@@ -40,7 +40,7 @@ import {
  * that person still has access) with the request «resumen, decisiones, compromisos» + the transcript
  * (inline when it fits, full .md attached). The thread's agent picks it up through its normal inbox /
  * project bridge and answers in the thread. In a project the agent can propose tasks with its existing
- * project tools (proyecto_proponer_tarea).
+ * project tools (the task proposal tool).
  */
 
 export class MeetingRecorderError extends Error {

@@ -20,7 +20,7 @@ const m = vi.hoisted(() => ({
 
 vi.mock('../../prisma', () => ({ prisma: m.prisma }));
 vi.mock('../../chat/http', () => ({ guardConversation: m.guardConversation, guardConversationForUser: m.guardConversationForUser }));
-vi.mock('../../chat/publicar-mensaje', () => ({ publicarMensajeDePersona: m.publicar }));
+vi.mock('../../chat/publicar-mensaje', () => ({ publicarMensajeDePersona: m.publicar })); // english-check-ignore: mock of a legacy export
 vi.mock('../../chat/attachmentStorage', () => ({ uploadChatAttachments: m.upload }));
 vi.mock('../storage', () => ({ writeChunk: m.writeChunk, deleteRecordingAudio: m.deleteAudio }));
 
