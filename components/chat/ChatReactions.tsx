@@ -236,8 +236,8 @@ export function HojaMensaje({
   onCitar,
   onReenviar,
   puedeReaccionar,
-  onEditar,
-  onEliminar,
+  onEditMessage,
+  onDeleteMessage,
 }: {
   mensaje: ChatMessageDto | null;
   onCerrar: () => void;
@@ -247,8 +247,8 @@ export function HojaMensaje({
   onReenviar?: (mensaje: ChatMessageDto) => void;
   puedeReaccionar: boolean;
   /** Edit / delete MY message (2026-12-03); the caller passes them only when allowed. */
-  onEditar?: (mensaje: ChatMessageDto) => void;
-  onEliminar?: (mensaje: ChatMessageDto) => void;
+  onEditMessage?: (mensaje: ChatMessageDto) => void;
+  onDeleteMessage?: (mensaje: ChatMessageDto) => void;
 }) {
   const [completo, setCompleto] = useState(false);
   const [copiado, setCopiado] = useState(false);
@@ -323,11 +323,11 @@ export function HojaMensaje({
                 <Text size='sm'>Reenviar</Text>
               </UnstyledButton>
             )}
-            {onEditar && mensaje && (
+            {onEditMessage && mensaje && (
               <UnstyledButton
                 className='chat-hoja__accion'
                 onClick={() => {
-                  onEditar(mensaje);
+                  onEditMessage(mensaje);
                   cerrar();
                 }}
                 data-testid='chat-hoja-editar'
@@ -336,11 +336,11 @@ export function HojaMensaje({
                 <Text size='sm'>Editar</Text>
               </UnstyledButton>
             )}
-            {onEliminar && mensaje && (
+            {onDeleteMessage && mensaje && (
               <UnstyledButton
                 className='chat-hoja__accion chat-hoja__accion--peligro'
                 onClick={() => {
-                  onEliminar(mensaje);
+                  onDeleteMessage(mensaje);
                   cerrar();
                 }}
                 data-testid='chat-hoja-eliminar'

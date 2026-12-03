@@ -102,15 +102,15 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     // browser replaces them. null = the table does not exist yet.
     const rawEafter = sp.get('eafter');
     const eafter = rawEafter === null ? null : parseNonNegativeInt(rawEafter);
-    const ediciones = eafter === null ? null : await changedMessageIds(guard.conversationId, eafter).catch(() => null);
-    let editados: Awaited<ReturnType<typeof conExtras>> = [];
-    if (ediciones && ediciones.ids.length > 0) {
-      const filas = await prisma.chatMessage.findMany({
-        where: { id_conversation: guard.conversationId, id: { in: ediciones.ids } },
+    const editChanges = eafter === null ? null : await changedMessageIds(guard.conversationId, eafter).catch(() => null);
+    let changedMessages: Awaited<ReturnType<typeof conExtras>> = [];
+    if (editChanges && editChanges.ids.length > 0) {
+      const changedRows = await prisma.chatMessage.findMany({
+        where: { id_conversation: guard.conversationId, id: { in: editChanges.ids } },
         orderBy: { id: 'asc' },
         include: messageInclude,
       });
-      editados = await conExtras(filas.map(serializeMessage), guard.user.id);
+      changedMessages = await conExtras(changedRows.map(serializeMessage), guard.user.id);
     }
 
     const hasMore = rows.length > limit;
@@ -177,7 +177,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     const nextPollMs = computeNextPollMs({
       // Una reacción nueva también es actividad: se sigue en vivo un momento.
-      hasNewMessages: page.length > 0 || hayCambiosDeReacciones || editados.length > 0,
+      hasNewMessages: page.length > 0 || hayCambiosDeReacciones || changedMessages.length > 0,
       agentState:
         (!estadoCadencia || estadoCadencia.state === 'idle') && conSubagentes ? 'tool' : (estadoCadencia?.state ?? null),
       msSinceLastActivity,
@@ -203,7 +203,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       // undefined (no se manda) = este usuario no ve métricas; null = no hay.
       ...(metrics !== undefined ? { metrics } : {}),
       ...(reacciones ? { reactions: { cursor: reacciones.cursor, changes: reacciones.cambios } } : {}),
-      ...(ediciones ? { edits: { cursor: ediciones.cursor, messages: editados } } : {}),
+      ...(editChanges ? { edits: { cursor: editChanges.cursor, messages: changedMessages } } : {}),
       nextPollMs,
       serverTime: new Date().toISOString(),
     });

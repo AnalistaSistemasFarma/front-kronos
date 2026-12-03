@@ -153,7 +153,7 @@ export async function conExtras(mensajes: ChatMessagePayload[], yo: string): Pro
     return new Set<number>();
   });
   // Edit / delete markers (2026-12-03): own tolerant read (never throws for a missing table).
-  const edicionesPromesa = editInfoFor(ids).catch((error) => {
+  const editsPromise = editInfoFor(ids).catch((error) => {
     console.error('[chat] message edit markers', error);
     return emptyEditInfo();
   });
@@ -162,16 +162,16 @@ export async function conExtras(mensajes: ChatMessagePayload[], yo: string): Pro
   } catch (error) {
     if (!tablaAusente(error)) throw error;
   }
-  const [iniciados, ediciones] = await Promise.all([iniciadosPromesa, edicionesPromesa]);
+  const [iniciados, edits] = await Promise.all([iniciadosPromesa, editsPromise]);
   return mensajes.map((m) => {
     const r = reacciones.get(m.id);
     const md = media.get(m.id);
     const ini = iniciados.has(m.id);
-    const borrado = ediciones.deleted.has(m.id);
-    const editado = ediciones.editedAt.get(m.id);
-    const aviso = ediciones.noticeFor.get(m.id);
-    if (!r && !md && !ini && !borrado && !editado && aviso === undefined) return m;
-    if (borrado) {
+    const isDeleted = edits.deleted.has(m.id);
+    const editedTime = edits.editedAt.get(m.id);
+    const noticeOf = edits.noticeFor.get(m.id);
+    if (!r && !md && !ini && !isDeleted && !editedTime && noticeOf === undefined) return m;
+    if (isDeleted) {
       // Deleted: nothing of the content travels (text, files, GIF, quote). The row stays for audit.
       return { ...m, body: '', attachments: [], replyTo: null, deleted: true, ...(r ? { reactions: r } : {}) };
     }
@@ -180,8 +180,8 @@ export async function conExtras(mensajes: ChatMessagePayload[], yo: string): Pro
       ...(r ? { reactions: r } : {}),
       ...(md ? { media: md } : {}),
       ...(ini ? { agentInitiated: true } : {}),
-      ...(editado ? { editedAt: editado } : {}),
-      ...(aviso !== undefined ? { noticeFor: aviso } : {}),
+      ...(editedTime ? { editedAt: editedTime } : {}),
+      ...(noticeOf !== undefined ? { noticeFor: noticeOf } : {}),
     };
   });
 }

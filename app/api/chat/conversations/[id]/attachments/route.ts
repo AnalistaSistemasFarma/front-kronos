@@ -73,9 +73,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     const hayMas = filas.length > limit;
     // Files of deleted messages (2026-12-03) are hidden; the cursor still advances over them.
-    const borrados = await deletedMessageIds([...new Set(filas.map((f) => f.id_message))]);
-    const paginaCompleta = hayMas ? filas.slice(0, limit) : filas;
-    const pagina = paginaCompleta.filter((f) => !borrados.has(f.id_message));
+    const deletedIds = await deletedMessageIds([...new Set(filas.map((f) => f.id_message))]);
+    const fullPage = hayMas ? filas.slice(0, limit) : filas;
+    const pagina = fullPage.filter((f) => !deletedIds.has(f.id_message));
 
     const items: ChatSharedFileDto[] = pagina.map((f) => {
       const m = f.message;
@@ -101,7 +101,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     return jsonNoStore({
       items,
-      nextCursor: hayMas ? paginaCompleta[paginaCompleta.length - 1].id : null,
+      nextCursor: hayMas ? fullPage[fullPage.length - 1].id : null,
     });
   } catch (error) {
     return serverError('GET /api/chat/conversations/[id]/attachments', error);
