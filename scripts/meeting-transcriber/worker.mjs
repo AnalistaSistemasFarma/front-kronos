@@ -120,6 +120,29 @@ async function durationOf(file) {
 
 const SPECIAL = /<\|[^|]*\|>/g;
 
+/**
+ * Company vocabulary Whisper tends to misspell (seen in the PRUEBAS run: «Cinerlink», «de gram»).
+ * Conservative, whole-word fixes only; extend with VOCABULARY_FIXES='wrong=>Right;other=>Right'.
+ */
+const DEFAULT_FIXES = [
+  [/\b[CS]i[nñ]er[ -]?l[iy]n?k?s?\b/gi, 'SynerLink'],
+  [/\bsap[ -]send\b/gi, 'SAPSEND'],
+  [/\bde ?gram\b/gi, 'Deepgram'],
+  [/\bone ?latam\b/gi, 'OneLATAM'],
+  [/\bfarma ?l[oó]gica\b/gi, 'Farmalogica'],
+];
+const EXTRA_FIXES = String(process.env.VOCABULARY_FIXES ?? '')
+  .split(';')
+  .map((pair) => pair.split('=>'))
+  .filter((p) => p.length === 2 && p[0].trim() && p[1].trim())
+  .map(([from, to]) => [new RegExp(`\\b${from.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi'), to.trim()]);
+
+export function fixVocabulary(text) {
+  let out = text;
+  for (const [re, to] of [...DEFAULT_FIXES, ...EXTRA_FIXES]) out = out.replace(re, to);
+  return out;
+}
+
 /** Transcribes one WAV file → [{ start, end, text }] relative to the file. */
 async function transcribe(wav, dir) {
   if (cfg.engine === 'whisperkit') {
@@ -131,7 +154,7 @@ async function transcribe(wav, dir) {
     await run(cfg.whisperkitBin, argv);
     const json = JSON.parse(await readFile(path.join(report, `${path.basename(wav, '.wav')}.json`), 'utf8'));
     return (json.segments ?? [])
-      .map((s) => ({ start: Number(s.start) || 0, end: Number(s.end) || 0, text: String(s.text ?? '').replace(SPECIAL, '').trim() }))
+      .map((s) => ({ start: Number(s.start) || 0, end: Number(s.end) || 0, text: fixVocabulary(String(s.text ?? '').replace(SPECIAL, '').trim()) }))
       .filter((s) => s.text);
   }
   if (!cfg.whispercppModel) throw new Error('WHISPERCPP_MODEL no está configurado');
@@ -139,7 +162,7 @@ async function transcribe(wav, dir) {
   await run(cfg.whispercppBin, ['-m', cfg.whispercppModel, '-l', 'es', '-oj', '-of', base, '--prompt', cfg.prompt, '-t', String(Math.max(2, Math.floor(os.cpus().length / 2))), wav]);
   const json = JSON.parse(await readFile(`${base}.json`, 'utf8'));
   return (json.transcription ?? [])
-    .map((s) => ({ start: (s.offsets?.from ?? 0) / 1000, end: (s.offsets?.to ?? 0) / 1000, text: String(s.text ?? '').trim() }))
+    .map((s) => ({ start: (s.offsets?.from ?? 0) / 1000, end: (s.offsets?.to ?? 0) / 1000, text: fixVocabulary(String(s.text ?? '').trim()) }))
     .filter((s) => s.text);
 }
 
