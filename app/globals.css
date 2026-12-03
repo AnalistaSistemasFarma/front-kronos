@@ -3649,8 +3649,9 @@ body.chat-inmersivo .chat-page-thread--completa {
   transition: opacity 120ms ease;
 }
 
-/* Skip layout & paint for off-screen message bubbles on initial thread open and scroll */
-.chat-msg {
+/* Skip layout & paint for off-screen message bubbles on initial thread open and scroll.
+   Not for animated stickers: their IntersectionObserver must see the real box to play and pause. */
+.chat-msg:not(:has(.chat-sticker-anim)) {
   content-visibility: auto;
   contain-intrinsic-size: auto 76px;
 }
