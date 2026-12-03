@@ -53,6 +53,8 @@ import type { AdjuntoVisor } from './ChatAttachmentViewer';
 
 // The viewer (pdf.js, tables, player) and the secondary modals load only when used.
 const ChatAttachmentViewer = dynamic(() => import('./ChatAttachmentViewer'), { ssr: false });
+// «Grabar reunión» (2026-12-03): loaded only where it is shown (agent and project threads).
+const MeetingRecorder = dynamic(() => import('./MeetingRecorder'), { ssr: false });
 const TarjetaAccionCorreo = dynamic(() => import('../correo/TarjetaAccionCorreo'), { ssr: false });
 const ReenviarModal = dynamic(
   () => import('./CompartirAdjunto').then((m) => m.ReenviarModal),
@@ -1781,6 +1783,9 @@ export default function ChatThread({
           <Alert icon={<IconInfoCircle size={16} />} color='yellow' radius='md' py={6} mb={6} data-testid='chat-sin-asistente'>
             <Text size='xs'>{project.agentNote}</Text>
           </Alert>
+        ) : null}
+        {(esHiloDirecto || enProyecto) && idHiloAbierto !== null ? (
+          <MeetingRecorder key={idHiloAbierto} conversationId={idHiloAbierto} />
         ) : null}
         <ChatComposer
           voiceConversationId={!enProyecto && agent?.code === 'duo' ? thread.conversation?.id : undefined}
