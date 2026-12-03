@@ -1,8 +1,8 @@
 'use client';
 
-import type { ReactNode } from 'react';
-import { Anchor, Badge, Divider, Grid, Group, Modal, SimpleGrid, Stack, Text, ThemeIcon, Title } from '@mantine/core';
-import { IconCpu, IconFileInvoice, IconUser } from '@tabler/icons-react';
+import { useState, type ReactNode } from 'react';
+import { Anchor, Badge, Button, Divider, Grid, Group, Modal, SimpleGrid, Stack, Text, ThemeIcon, Title } from '@mantine/core';
+import { IconCpu, IconFileInvoice, IconTicket, IconUser } from '@tabler/icons-react';
 import type { ItAssetListItem } from '../../lib/it-dashboard/db';
 import { isServerType } from '../../lib/it-dashboard/server';
 import ServerPanel from './ServerPanel';
@@ -14,6 +14,7 @@ import { FinancePanel, PortsPanel, SuppliesPanel } from './HardwarePanels';
 import MaintenancePanel from './MaintenancePanel';
 import ChangeControlPanel from './ChangeControlPanel';
 import AssetAttachmentsPanel from './AssetAttachmentsPanel';
+import AssetTicketsModal from './AssetTicketsModal';
 import { hasManualsType } from '../../lib/it-dashboard/knowledge';
 import { isChangeControlAssetType } from '../../lib/it-dashboard/changeControl';
 import { formatDate, formatMoney, isHttpUrl, statusColor, text } from './assetFormat';
@@ -74,6 +75,7 @@ export default function AssetDetailModal({
   const isServer = isServerType(asset?.type);
   const isDvr = isDvrType(asset?.type);
   const hasChangeControl = isChangeControlAssetType(asset?.type);
+  const [ticketsOpen, setTicketsOpen] = useState(false);
 
   return (
     <Modal
@@ -118,6 +120,10 @@ export default function AssetDetailModal({
                 Renovación {asset.renewalDate ? formatDate(asset.renewalDate) : ''}
               </Badge>
             ) : null}
+            {/* Help-desk tickets linked to the asset (2026-12-03). */}
+            <Button size='compact-sm' variant='light' leftSection={<IconTicket size={14} />} onClick={() => setTicketsOpen(true)}>
+              Tickets asociados
+            </Button>
           </Group>
           {/* Picture of the asset (top-right, requested 2026-11-27). */}
           <AssetPhoto assetId={asset.id} typeName={asset.type} />
@@ -197,6 +203,14 @@ export default function AssetDetailModal({
           </Grid.Col>
         ) : null}
         </Grid>
+      ) : null}
+      {asset ? (
+        <AssetTicketsModal
+          assetId={asset.id}
+          assetName={text(asset.name)}
+          opened={ticketsOpen}
+          onClose={() => setTicketsOpen(false)}
+        />
       ) : null}
     </Modal>
   );
