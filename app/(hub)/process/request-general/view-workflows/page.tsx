@@ -1570,22 +1570,29 @@ if (session?.user?.id) return session.user.id as unknown as number;
 
   return (
     <div style={{ minHeight: '100vh', backgroundColor: 'var(--mantine-color-body)' }}>
-      <div className='max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8'>
-        <Card shadow='sm' p='xl' radius='md' withBorder mb='6'>
-          <Breadcrumbs separator={<IconChevronRight size={16} />} className='mb-4'>
+      <div className='max-w-7xl mx-auto py-4 sm:py-8 px-3 sm:px-6 lg:px-8'>
+        <Card shadow='sm' p={{ base: 'md', sm: 'xl' }} radius='md' withBorder mb='6'>
+          <Breadcrumbs separator={<IconChevronRight size={14} />} className='mb-3 sm:mb-4 flex-wrap'>
             {breadcrumbItems}
           </Breadcrumbs>
 
-          <Flex justify='space-between' align='center'>
-            <div>
+          <Flex
+            direction={{ base: 'column', sm: 'row' }}
+            justify='space-between'
+            align={{ base: 'flex-start', sm: 'center' }}
+            gap='sm'
+          >
+            <div className='min-w-0'>
               <Title
                 order={1}
-                className='text-3xl font-bold mb-2 flex items-center gap-3'
+                fz={{ base: '1.125rem', sm: '1.75rem' }}
+                lh={1.25}
+                className='font-bold mb-1 flex items-center gap-2 sm:gap-3'
               >
-                <IconProgress size={32} className='text-blue-6' />
-                Flujo de Trabajo #{workflow.id}
+                <IconProgress className='text-blue-6 shrink-0 w-5 h-5 sm:w-7 sm:h-7' />
+                <span>Flujo de Trabajo #{workflow.id}</span>
               </Title>
-              <Text size='lg' c='dimmed'>
+              <Text fz={{ base: 'sm', sm: 'md' }} c='dimmed'>
                 {workflow.process}
               </Text>
             </div>
