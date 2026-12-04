@@ -31,7 +31,7 @@ export default function ChatThreadHeader({
   /** The face of the thread (agent, person, group icon or project logo). */
   avatar: ReactNode;
   title: ReactNode;
-  /** Status line under the name ("Disponible", "Escribiendo…", ...). */
+  /** Line under the name: activity ("Pensando…") or context; never an idle status. */
   subtitle?: ReactNode;
   /** Buttons on the left (back). */
   left?: ReactNode;
@@ -73,6 +73,9 @@ export default function ChatThreadHeader({
     </>
   );
 
+  // Name only (no line under it): a slimmer, evenly padded pill.
+  const pillClass = `chat-glass-header__pill chat-glass${subtitle ? '' : ' chat-glass-header__pill--single'}`;
+
   return (
     <div
       ref={rootRef}
@@ -94,14 +97,14 @@ export default function ChatThreadHeader({
         <div className='chat-glass-header__side chat-glass-header__side--right'>{right}</div>
         {onIdentityClick ? (
           <UnstyledButton
-            className='chat-glass-header__pill chat-glass'
+            className={pillClass}
             onClick={onIdentityClick}
             aria-label={identityLabel}
           >
             {labels}
           </UnstyledButton>
         ) : (
-          <div className='chat-glass-header__pill chat-glass'>{labels}</div>
+          <div className={pillClass}>{labels}</div>
         )}
       </div>
       {below ? <div className='chat-glass-header__below'>{below}</div> : null}
