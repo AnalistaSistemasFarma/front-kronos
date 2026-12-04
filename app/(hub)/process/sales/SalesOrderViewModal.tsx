@@ -112,7 +112,7 @@ export default function SalesOrderViewModal({ detail, companyId, onClose, onChan
                     <Table.Th style={{ textAlign: 'right' }}>{'Cantidad solicitada'}</Table.Th>
                     <Table.Th style={{ textAlign: 'right' }}>{'Cantidad en la orden'}</Table.Th>
                     <Table.Th style={{ textAlign: 'right' }}>Pendiente</Table.Th>
-                    <Table.Th>Moneda</Table.Th><Table.Th style={{ textAlign: 'right' }}>Precio</Table.Th>
+                    <Table.Th>{'Moneda'}</Table.Th><Table.Th style={{ textAlign: 'right' }}>Precio</Table.Th>
                     <Table.Th style={{ textAlign: 'right' }}>Total</Table.Th><Table.Th>{'Almacén'}</Table.Th><Table.Th>{'Línea'}</Table.Th>
                   </Table.Tr>
                 </Table.Thead>
