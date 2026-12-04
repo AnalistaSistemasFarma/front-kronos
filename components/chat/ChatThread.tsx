@@ -1207,17 +1207,17 @@ export default function ChatThread({
   const espaciadorRef = useRef<HTMLDivElement>(null);
 
   // Height of the bars above the list, published for the glass header layout.
-  const barrasRef = useRef<HTMLDivElement>(null);
+  const barsRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const barras = barrasRef.current;
-    const raiz = raizRef.current;
-    if (!barras || !raiz) return;
-    const publicar = () => raiz.style.setProperty('--chat-barras-alto', `${Math.ceil(barras.offsetHeight)}px`);
-    publicar();
+    const bars = barsRef.current;
+    const root = raizRef.current;
+    if (!bars || !root) return;
+    const publish = () => root.style.setProperty('--chat-bars-height', `${Math.ceil(bars.offsetHeight)}px`);
+    publish();
     if (typeof ResizeObserver === 'undefined') return;
-    const observador = new ResizeObserver(publicar);
-    observador.observe(barras);
-    return () => observador.disconnect();
+    const observer = new ResizeObserver(publish);
+    observer.observe(bars);
+    return () => observer.disconnect();
   }, []);
   const ajustarTurno = useCallback(() => {
     const viewport = viewportRef.current;
@@ -1240,11 +1240,11 @@ export default function ChatThread({
     const altoSinEspaciador = viewport.scrollHeight - espaciador.offsetHeight;
     // 8 px under the header, like Gemini. With the floating glass header the
     // list runs behind it, so the part it covers does not count.
-    const estilo = getComputedStyle(viewport);
-    const tapado =
-      (parseFloat(estilo.getPropertyValue('--chat-tapa-superior')) || 0) +
-      (parseFloat(estilo.getPropertyValue('--chat-barras-alto')) || 0);
-    const falta = viewport.clientHeight - (altoSinEspaciador - inicioTurno) - 8 - tapado;
+    const viewportStyle = getComputedStyle(viewport);
+    const covered =
+      (parseFloat(viewportStyle.getPropertyValue('--chat-header-offset')) || 0) +
+      (parseFloat(viewportStyle.getPropertyValue('--chat-bars-height')) || 0);
+    const falta = viewport.clientHeight - (altoSinEspaciador - inicioTurno) - 8 - covered;
     let hayRespuesta = false;
     for (let n = fila.nextElementSibling; n && !hayRespuesta; n = n.nextElementSibling) {
       hayRespuesta = Boolean(n.querySelector('.chat-bubble--agent'));
@@ -1632,8 +1632,8 @@ export default function ChatThread({
         </Box>
       )}
       {/* Under the glass header these bars float right below it (see
-          .chat-thread__barras); their height goes to --chat-barras-alto. */}
-      <div ref={barrasRef} className='chat-thread__barras'>
+          .chat-thread__bars); their height goes to --chat-bars-height. */}
+      <div ref={barsRef} className='chat-thread__bars'>
         {enPersonas && <AvisoPrivacidadPersonas />}
         {esHiloDirecto && !ocultarMetricas && <AgentMetricsBar metrics={thread.metrics} />}
       </div>

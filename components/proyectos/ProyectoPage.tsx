@@ -559,7 +559,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
       testId='proyecto-hilo-cabecera'
       avatar={
         proyecto.logoVersion ? (
-          <span className='chat-cabecera__logo'>
+          <span className='chat-glass-header__logo'>
             <ProjectLogo idProject={proyecto.idProject} name={proyecto.name} description={proyecto.description} logoVersion={proyecto.logoVersion} />
           </span>
         ) : (
