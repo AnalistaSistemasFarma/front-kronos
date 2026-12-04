@@ -3525,8 +3525,11 @@ html.chat-ventana-animando .chat-escritorio {
    redondeadas y posición pegajosa). Los bordes ya los da la división de la
    pantalla. */
 .chat-page-thread--panel {
-  /* relative, not static: the glass header is absolute inside it. */
+  /* relative, not static: the glass header is absolute inside it. `top`
+     resets the sticky offset of .chat-page-thread, which a relative box
+     would otherwise apply as a shift. */
   position: relative;
+  top: auto;
   flex: 1 1 auto;
   min-height: 0;
   height: auto;
