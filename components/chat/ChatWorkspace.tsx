@@ -77,6 +77,7 @@ const ChatMediaPanel = dynamic(() => import('./ChatMediaPanel'), { ssr: false })
 const ChatConsumoBoton = dynamic(() => import('./ChatConsumoBoton'), { ssr: false });
 import { useChatOverview } from './useChatOverview';
 import { precargarHiloDeAgente } from './useChatConversation';
+import { readChatListHidden, saveChatListHidden } from './chatListPreference';
 import {
   CHAT_CREATE_PARAM,
   CHAT_RAIL_CREATE_EVENT,
@@ -538,6 +539,36 @@ export default function ChatWorkspace({
     setClaveHerramientasVista(claveHerramientas);
     setHerramientasAbiertas(false);
   }
+
+  // Desktop conversation list hidden with Ctrl+B / Cmd+B (2026-12-04, same as the project menu):
+  // the thread then takes the whole width and centers like Gemini. Remembered in this browser.
+  const [listHidden, setListHidden] = useState(false);
+  // Animate only a toggle the person makes: restoring the saved choice on load must not slide.
+  const [listAnimated, setListAnimated] = useState(false);
+  // Layout effect: the saved choice applies before the first paint, so the thread does not
+  // show edge to edge and then jump to the centered column.
+  useLayoutEffect(() => {
+    setListHidden(readChatListHidden());
+  }, []);
+  useEffect(() => {
+    if (!modoEscritorio) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== 'b') return;
+      // In the composer Ctrl+B is bold: leave it alone.
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      event.preventDefault();
+      setListAnimated(true);
+      setListHidden((hidden) => {
+        const next = !hidden;
+        saveChatListHidden(next);
+        return next;
+      });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modoEscritorio]);
 
   const [expandido, setExpandido] = useState(false);
   // La animación de cerrar la conversación está en curso (evita dos cierres con doble clic).
@@ -1727,8 +1758,8 @@ export default function ChatWorkspace({
 
   if (modoEscritorio && hayAlgoAbierto) {
     return (
-      <div className='chat-escritorio'>
-        <aside className='chat-escritorio__lateral'>
+      <div className={`chat-escritorio${listHidden ? ' chat-escritorio--lista-oculta' : ''}${listAnimated ? ' chat-escritorio--animado' : ''}`}>
+        <aside className='chat-escritorio__lateral' aria-hidden={listHidden || undefined} inert={listHidden}>
           <div className='chat-escritorio__buscador'>
             <TextInput
               value={search}

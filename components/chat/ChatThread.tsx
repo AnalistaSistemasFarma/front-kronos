@@ -708,6 +708,7 @@ function GroupActivity({ statuses }: { statuses: ChatAgentStatusDto[] }) {
                 size={24}
                 showStatus={false}
                 withTooltip={false}
+                working={view.busy}
               />
               <span className='chat-aro' data-variante={varianteDeEstado(s.state)}>
                 <LogoPensando variante={varianteDeEstado(s.state)} size={22} />
@@ -745,6 +746,7 @@ const AgentActivity = memo(function AgentActivity({
           size={24}
           showStatus={false}
           withTooltip={false}
+          working
         />
         <span className='chat-aro' data-variante={varianteDeEstado(status?.state)}>
           <LogoPensando variante={varianteDeEstado(status?.state)} size={22} />
@@ -1219,6 +1221,17 @@ export default function ChatThread({
     observer.observe(bars);
     return () => observer.disconnect();
   }, []);
+  // Pinning the sent turn at the top (like Gemini) is desktop-only and only for
+  // agent/project/group chats: on mobile and in 1-to-1 personal chats pushing
+  // the message to the top leaves a huge empty gap and makes the chat jump up.
+  const shouldPinTurn = useCallback(() => {
+    if (enPersonas) return false;
+    if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)').matches) {
+      return false;
+    }
+    return true;
+  }, [enPersonas]);
+
   const ajustarTurno = useCallback(() => {
     const viewport = viewportRef.current;
     const contenido = contenidoRef.current;
@@ -1228,7 +1241,7 @@ export default function ChatThread({
       const valor = `${Math.max(0, Math.round(px))}px`;
       if (espaciador.style.height !== valor) espaciador.style.height = valor;
     };
-    if (!turnoActivoRef.current) return poner(0);
+    if (!turnoActivoRef.current || !shouldPinTurn()) return poner(0);
     const propios = contenido.querySelectorAll('.chat-bubble--user');
     // Until the message just sent is on screen there is no turn to pin yet.
     if (propios.length <= turnoDesdeRef.current) return;
@@ -1258,7 +1271,7 @@ export default function ChatThread({
       setStickToBottom(false);
     }
     poner(falta);
-  }, []);
+  }, [shouldPinTurn]);
   useLayoutEffect(() => {
     ajustarTurno();
   }, [thread.messages, thread.status, ajustarTurno]);
@@ -1426,8 +1439,11 @@ export default function ChatThread({
       // mensaje optimista no vuelva a soltar el anclaje a mitad de camino.
       usuarioMovioRef.current = false;
       stickToBottomRef.current = true;
-      turnoActivoRef.current = true;
-      turnoDesdeRef.current = contenidoRef.current?.querySelectorAll('.chat-bubble--user').length ?? 0;
+      const pinTurn = shouldPinTurn();
+      turnoActivoRef.current = pinTurn;
+      turnoDesdeRef.current = pinTurn
+        ? (contenidoRef.current?.querySelectorAll('.chat-bubble--user').length ?? 0)
+        : 0;
       setStickToBottom(true);
       const vp = viewportRef.current;
       if (vp) vp.scrollTop = vp.scrollHeight;
@@ -1436,7 +1452,7 @@ export default function ChatThread({
       // reintenta y la cita tiene que seguir puesta.
       if (enviado) setCita(null);
     },
-    [enviarHilo, cita]
+    [enviarHilo, cita, shouldPinTurn]
   );
   const quitarCita = useCallback(() => setCita(null), []);
 
@@ -1516,13 +1532,16 @@ export default function ChatThread({
     async (media: MediaParaEnviar) => {
       usuarioMovioRef.current = false;
       stickToBottomRef.current = true;
-      turnoActivoRef.current = true;
-      turnoDesdeRef.current = contenidoRef.current?.querySelectorAll('.chat-bubble--user').length ?? 0;
+      const pinTurn = shouldPinTurn();
+      turnoActivoRef.current = pinTurn;
+      turnoDesdeRef.current = pinTurn
+        ? (contenidoRef.current?.querySelectorAll('.chat-bubble--user').length ?? 0)
+        : 0;
       setStickToBottom(true);
       const enviado = await enviarMediaHilo(media, cita);
       if (enviado) setCita(null);
     },
-    [enviarMediaHilo, cita]
+    [enviarMediaHilo, cita, shouldPinTurn]
   );
   const enviarMediaCompositor = useCallback((media: MediaParaEnviar) => void enviarMedia(media), [enviarMedia]);
 
