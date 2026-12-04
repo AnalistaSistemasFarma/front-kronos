@@ -220,6 +220,10 @@
   display: grid;
   grid-template-columns: 340px minmax(0, 1fr);
   gap: 12px;
+}
+
+/* Slides only after a toggle by the person; the saved choice on load applies at once. */
+.layoutAnimated {
   transition: grid-template-columns 240ms cubic-bezier(0.22, 1, 0.36, 1), gap 240ms ease;
 }
 
@@ -283,6 +287,96 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  --proyecto-hilo-ancho: 820px;
+}
+
+/* Thread header logo while the agent works (2026-12-04): the same spinning,
+   glowing ring in the theme color as the header projects bubble. */
+@property --hilo-glow-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes hiloGlowSpin {
+  to {
+    --hilo-glow-angle: 360deg;
+  }
+}
+
+.hiloAro {
+  position: relative;
+  display: inline-flex;
+  border-radius: 999px;
+  --hilo-glow: var(--mantine-primary-color-filled);
+}
+
+:global([data-mantine-color-scheme='dark']) .hiloAro {
+  --hilo-glow: color-mix(in srgb, var(--mantine-primary-color-filled) 48%, #ffffff);
+}
+
+.hiloAro[data-trabajando='true'] {
+  box-shadow: 0 0 18px -4px var(--hilo-glow);
+}
+
+.hiloAro[data-trabajando='true']::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  padding: 2.5px;
+  background: conic-gradient(
+    from var(--hilo-glow-angle),
+    transparent 0deg,
+    color-mix(in srgb, var(--hilo-glow) 35%, transparent) 70deg,
+    var(--hilo-glow) 140deg,
+    color-mix(in srgb, var(--hilo-glow) 35%, transparent) 210deg,
+    transparent 280deg
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: hiloGlowSpin 2.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hiloAro[data-trabajando='true']::after {
+    animation: none;
+  }
+}
+
+/* The column eases in and out with the menu instead of jumping. */
+.layoutAnimated .hilo :global(.chat-thread__contenido),
+.layoutAnimated .hilo :global(.chat-thread__composer) {
+  transition:
+    padding-left 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding-right 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layoutAnimated .hilo :global(.chat-thread__contenido),
+  .layoutAnimated .hilo :global(.chat-thread__composer) {
+    transition: none;
+  }
+}
+
+/* Centered reading column (2026-12-04, like Gemini): only when the left menu is
+   hidden and the thread takes the whole screen; with the menu open it stays
+   edge to edge (Juan's call). */
+.layoutCollapsed .hilo :global(.chat-thread__contenido) {
+  padding-left: max(var(--mantine-spacing-sm), calc((100% - var(--proyecto-hilo-ancho)) / 2)) !important;
+  padding-right: max(var(--mantine-spacing-sm), calc((100% - var(--proyecto-hilo-ancho)) / 2)) !important;
+}
+
+.layoutCollapsed .hilo :global(.chat-thread__composer) {
+  padding-left: max(16px, calc((100% - var(--proyecto-hilo-ancho)) / 2));
+  padding-right: max(16px, calc((100% - var(--proyecto-hilo-ancho)) / 2));
 }
 
 .fila {

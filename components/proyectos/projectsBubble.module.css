@@ -238,6 +238,20 @@
   pointer-events: none;
 }
 
+/* «You are here»: a small dot centered under the open project, like a dock. */
+.currentDot {
+  position: absolute;
+  bottom: -5px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--glow);
+  box-shadow: 0 0 6px var(--glow);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
 .unreadBadge {
   position: absolute;
   top: -3px;

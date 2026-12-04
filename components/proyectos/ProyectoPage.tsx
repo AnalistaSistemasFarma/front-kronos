@@ -61,10 +61,11 @@ const SeccionReuniones = dynamic(() => import('./reuniones/SeccionReuniones'), {
 import { AgentesApilados, AvisoArriba, BadgeRol, CONSULTA_ESCRITORIO, Encabezado, EsqueletoFilas, type Aviso } from './ui';
 import css from './proyectos.module.css';
 import ProjectLogo from './ProjectLogo';
+import CompanyMark from './CompanyMark';
 import { useEstadosAgentes } from './useEstadosAgentes';
 import { BadgeSilenciado, BotonSilenciar } from './BotonSilenciar';
 import MedidorConsumo, { useConsumoAnthropic } from './MedidorConsumo';
-import type { EstadoAgenteProyectoDto } from '../../lib/proyectos/estado-agente';
+import { vistaEstadoAgente, type EstadoAgenteProyectoDto } from '../../lib/proyectos/estado-agente';
 
 /**
  * UN PROYECTO — /process/proyectos/<id>.
@@ -112,7 +113,10 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
   const loadedIdRef = useRef<number | null>(null);
   // Left project menu on desktop (2026-12-03): open by default, the person's choice is remembered.
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  useEffect(() => {
+  // Animate only a toggle the person makes; restoring the saved choice on load must not slide.
+  const [sidebarAnimated, setSidebarAnimated] = useState(false);
+  // Layout effect: the saved choice applies before the first paint (no edge-to-edge flash).
+  useLayoutEffect(() => {
     try {
       if (window.localStorage.getItem(SIDEBAR_KEY) === 'closed') setSidebarOpen(false);
     } catch {
@@ -121,6 +125,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
   }, []);
   const toggleSidebar = () => {
     const next = !sidebarOpen;
+    setSidebarAnimated(true);
     setSidebarOpen(next);
     try {
       window.localStorage.setItem(SIDEBAR_KEY, next ? 'open' : 'closed');
@@ -146,6 +151,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
         return;
       }
       event.preventDefault();
+      setSidebarAnimated(true);
       setSidebarOpen((open) => !open);
     };
     window.addEventListener('keydown', onKeyDown);
@@ -231,6 +237,15 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     [proyecto]
   );
   const estados = useEstadosAgentes(semillaEstados, (e) => e.idProject === idProject);
+
+  // Agents working now in any conversation of this project: ring on their stacked avatars.
+  const agentesTrabajandoIds = useMemo(
+    () =>
+      new Set(
+        [...estados.values()].filter((e) => vistaEstadoAgente(e, e.agent.displayName).trabajando).map((e) => e.agent.idAgent)
+      ),
+    [estados]
+  );
 
   const conversacion = proyecto?.conversations.find((c) => c.id === idConversacion) ?? null;
   const agenteConversacion: ChatAgentDto | null = useMemo(() => {
@@ -553,18 +568,24 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
 
   // Glass header (2026-12-04, as in the chat): the project logo when it has
   // one, otherwise the agent, centered; the name in a pill.
+  // Same pulsing ring as the chat avatar while the thread agent is working (2026-12-04).
+  const hiloTrabajando =
+    !!conversacion &&
+    vistaEstadoAgente(estados.get(conversacion.id) ?? conversacion.agentStatus ?? null, conversacion.agent.displayName).trabajando;
   const cabeceraHilo = conversacion && agenteConversacion && proyecto && (
     <ChatThreadHeader
       compact={escritorio}
       testId='proyecto-hilo-cabecera'
       avatar={
-        proyecto.logoVersion ? (
-          <span className='chat-glass-header__logo'>
-            <ProjectLogo idProject={proyecto.idProject} name={proyecto.name} description={proyecto.description} logoVersion={proyecto.logoVersion} />
-          </span>
-        ) : (
-          <AgentAvatar code={agenteConversacion.code} displayName={agenteConversacion.displayName} avatarUrl={agenteConversacion.avatarUrl} avatarVersion={agenteConversacion.avatarVersion} size={escritorio ? 46 : 60} showStatus={false} withTooltip={false} />
-        )
+        <span className={css.hiloAro} data-trabajando={hiloTrabajando ? 'true' : undefined}>
+          {proyecto.logoVersion ? (
+            <span className='chat-glass-header__logo'>
+              <ProjectLogo idProject={proyecto.idProject} name={proyecto.name} description={proyecto.description} logoVersion={proyecto.logoVersion} />
+            </span>
+          ) : (
+            <AgentAvatar code={agenteConversacion.code} displayName={agenteConversacion.displayName} avatarUrl={agenteConversacion.avatarUrl} avatarVersion={agenteConversacion.avatarVersion} size={escritorio ? 46 : 60} showStatus={false} withTooltip={false} />
+          )}
+        </span>
       }
       title={conversacion.title ?? 'Conversación'}
       subtitle={
@@ -758,7 +779,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
             {botonSilenciar}
           </Group>
           <Group gap={6} mt={6} wrap='wrap'>
-            <Badge size='sm' variant='light' color='blue' style={{ textTransform: 'none' }}>
+            <Badge size='sm' variant='light' color='blue' style={{ textTransform: 'none' }} leftSection={<CompanyMark name={proyecto.company.companyName} size={11} />}>
               {proyecto.company.companyName}
             </Badge>
             <BadgeRol role={proyecto.myRole} />
@@ -770,7 +791,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
             )}
           </Group>
           <Group gap={8} mt={8} wrap='nowrap'>
-            <AgentesApilados agentes={proyecto.agents} size={24} />
+            <AgentesApilados agentes={proyecto.agents} size={24} trabajando={agentesTrabajandoIds} />
             <Text size='xs' c='dimmed' className={css.truncar}>
               {proyecto.agents.map((a) => a.displayName).join(', ')}
             </Text>
@@ -821,7 +842,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
           }
         />
         {aviso && <AvisoArriba aviso={aviso} onClose={() => setAviso(null)} />}
-        <div className={`${css.layout} ${sidebarOpen ? '' : css.layoutCollapsed}`}>
+        <div className={`${css.layout} ${sidebarOpen ? '' : css.layoutCollapsed} ${sidebarAnimated ? css.layoutAnimated : ''}`}>
           <Card
             withBorder
             radius='md'
@@ -905,6 +926,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
                 {proyecto.name}
               </Title>
               <Group gap={6} wrap='nowrap'>
+                <CompanyMark name={proyecto.company.companyName} size={11} />
                 <Text size='xs' c='dimmed' className={css.truncar}>
                   {proyecto.company.companyName} · {proyecto.agents.map((a) => a.displayName).join(', ')}
                 </Text>
