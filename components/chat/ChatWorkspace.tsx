@@ -1511,10 +1511,10 @@ export default function ChatWorkspace({
       </ActionIcon>
     </Tooltip>
   );
-  // Glass header (2026-12-04): «volver» floats on the left; the rest on the
-  // right (on the phone, behind «Herramientas»).
+  // Glass header (2026-12-04): the back button floats on the left; the rest on
+  // the right (on the phone, behind the tools button).
   const botonesDelEncabezado = modoEscritorio ? botonesExtra : botonHerramientas;
-  const tamanoAvatarCabecera = modoEscritorio ? 46 : 60;
+  const headerAvatarSize = modoEscritorio ? 46 : 60;
   /** Fila desplegable del celular, debajo de la cabecera. */
   const filaHerramientas = (antes?: ReactNode) =>
     !modoEscritorio && herramientasAbiertas ? (
@@ -1542,7 +1542,7 @@ export default function ChatWorkspace({
       <Box className={clase}>
         <ChatThreadHeader
           compact={modoEscritorio}
-          testId='chat-cabecera-grupo'
+          testId='chat-glass-header-grupo'
           avatar={
             <Box className='chat-grupo__icono chat-grupo__icono--grande' style={{ flexShrink: 0 }}>
               <IconUsersGroup size={modoEscritorio ? 24 : 30} />
@@ -1606,13 +1606,13 @@ export default function ChatWorkspace({
       <Box className={clase}>
         <ChatThreadHeader
           compact={modoEscritorio}
-          testId='chat-cabecera-persona'
+          testId='chat-glass-header-persona'
           avatar={
             <AgentAvatar
               code={String(otra?.id ?? selectedPersona.id)}
               displayName={nombre}
               avatarUrl={otra?.avatarUrl ?? null}
-              size={tamanoAvatarCabecera}
+              size={headerAvatarSize}
               showStatus={false}
               withTooltip={false}
             />
@@ -1667,7 +1667,7 @@ export default function ChatWorkspace({
       <Box className={clase}>
         <ChatThreadHeader
           compact={modoEscritorio}
-          testId='chat-cabecera-agente'
+          testId='chat-glass-header-agente'
           onIdentityClick={() => setDetalleAbierto(true)}
           identityLabel={`Ver el detalle de ${selectedAgent.displayName}`}
           avatar={
@@ -1678,7 +1678,7 @@ export default function ChatWorkspace({
               avatarUrl={selectedAgent.avatarUrl}
               avatarVersion={selectedAgent.avatarVersion}
               status={overview.statusByAgent.get(selectedAgent.idAgent) ?? null}
-              size={tamanoAvatarCabecera}
+              size={headerAvatarSize}
               withTooltip={false}
             />
           }
@@ -1688,9 +1688,9 @@ export default function ChatWorkspace({
           below={filaHerramientas(botonConsumo)}
           right={
             <>
-              {/* Consumo de Anthropic del agente (2026-10-22) y contexto de su sesión (2026-10-29):
-                  solo si el agente publica alguno de los dos. En el celular va
-                  dentro de «Herramientas». */}
+              {/* Agent Anthropic usage (2026-10-22) and session context (2026-10-29),
+                  only when the agent publishes either; on the phone it goes
+                  inside «Herramientas». */}
               {modoEscritorio && botonConsumo}
               {botonesDelEncabezado}
             </>

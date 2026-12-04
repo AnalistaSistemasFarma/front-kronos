@@ -186,7 +186,7 @@ async function instalarMedidor(page: Page) {
 
       // Cada cuadro: ¿el encabezado dice un agente y las burbujas son de otro?
       const cuadro = () => {
-        const cabecera = document.querySelector('.chat-cabecera')?.textContent ?? '';
+        const cabecera = document.querySelector('.chat-glass-header')?.textContent ?? '';
         const textos = Array.from(document.querySelectorAll('.chat-thread .chat-bubble')).map((b) => b.textContent ?? '');
         for (const nombre of ['Orus', 'Mark']) {
           const otro = nombre === 'Orus' ? 'Mark' : 'Orus';

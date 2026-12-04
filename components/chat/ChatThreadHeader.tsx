@@ -11,7 +11,7 @@ import { UnstyledButton } from '@mantine/core';
  * both sides.
  *
  * It is absolutely positioned over the thread, so it publishes its own height
- * as `--chat-tapa-superior` on the thread container. The message list uses that
+ * as `--chat-header-offset` on the thread container. The message list uses that
  * variable as top padding, so the first message is never hidden.
  *
  * Design only: every action is the same node the old header rendered.
@@ -46,65 +46,65 @@ export default function ChatThreadHeader({
   identityLabel?: string;
   testId?: string;
 }) {
-  const raizRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   // Publish the header height on the thread container (the positioned parent).
   useLayoutEffect(() => {
-    const raiz = raizRef.current;
-    const contenedor = raiz?.parentElement;
-    if (!raiz || !contenedor) return;
-    const publicar = () => {
-      contenedor.style.setProperty('--chat-tapa-superior', `${Math.ceil(raiz.offsetHeight)}px`);
+    const root = rootRef.current;
+    const container = root?.parentElement;
+    if (!root || !container) return;
+    const publish = () => {
+      container.style.setProperty('--chat-header-offset', `${Math.ceil(root.offsetHeight)}px`);
     };
-    publicar();
+    publish();
     if (typeof ResizeObserver === 'undefined') return;
-    const observador = new ResizeObserver(publicar);
-    observador.observe(raiz);
+    const observer = new ResizeObserver(publish);
+    observer.observe(root);
     return () => {
-      observador.disconnect();
-      contenedor.style.removeProperty('--chat-tapa-superior');
+      observer.disconnect();
+      container.style.removeProperty('--chat-header-offset');
     };
   }, []);
 
-  const textos = (
+  const labels = (
     <>
-      <span className='chat-cabecera__nombre'>{title}</span>
-      {subtitle ? <span className='chat-cabecera__estado'>{subtitle}</span> : null}
+      <span className='chat-glass-header__name'>{title}</span>
+      {subtitle ? <span className='chat-glass-header__status'>{subtitle}</span> : null}
     </>
   );
 
   return (
     <div
-      ref={raizRef}
-      className={`chat-cabecera${compact ? ' chat-cabecera--compacta' : ''}`}
+      ref={rootRef}
+      className={`chat-glass-header${compact ? ' chat-glass-header--compact' : ''}`}
       data-testid={testId}
     >
-      <div className='chat-cabecera__fondo' aria-hidden />
-      <div className='chat-cabecera__fila'>
-        <div className='chat-cabecera__lado chat-cabecera__lado--izquierdo'>{left}</div>
+      <div className='chat-glass-header__backdrop' aria-hidden />
+      <div className='chat-glass-header__row'>
+        <div className='chat-glass-header__side chat-glass-header__side--left'>{left}</div>
         {/* The avatar repeats the pill's action for the pointer; the keyboard
             and screen readers use the pill, which carries the label. */}
         <div
-          className={`chat-cabecera__avatar${onIdentityClick ? ' chat-cabecera__avatar--accion' : ''}`}
+          className={`chat-glass-header__avatar${onIdentityClick ? ' chat-glass-header__avatar--action' : ''}`}
           onClick={onIdentityClick}
           aria-hidden={onIdentityClick ? true : undefined}
         >
           {avatar}
         </div>
-        <div className='chat-cabecera__lado chat-cabecera__lado--derecho'>{right}</div>
+        <div className='chat-glass-header__side chat-glass-header__side--right'>{right}</div>
         {onIdentityClick ? (
           <UnstyledButton
-            className='chat-cabecera__pildora chat-cabecera__vidrio'
+            className='chat-glass-header__pill chat-glass'
             onClick={onIdentityClick}
             aria-label={identityLabel}
           >
-            {textos}
+            {labels}
           </UnstyledButton>
         ) : (
-          <div className='chat-cabecera__pildora chat-cabecera__vidrio'>{textos}</div>
+          <div className='chat-glass-header__pill chat-glass'>{labels}</div>
         )}
       </div>
-      {below ? <div className='chat-cabecera__debajo'>{below}</div> : null}
+      {below ? <div className='chat-glass-header__below'>{below}</div> : null}
     </div>
   );
 }

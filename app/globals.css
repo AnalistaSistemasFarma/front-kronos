@@ -1745,14 +1745,14 @@ body.chat-inmersivo.con-chat-rail .chat-escritorio {
    the header, blurred and faded by a gradient; on top float a large centered
    avatar, the name in a translucent pill and round glass buttons on both
    sides. The header is absolute over the thread and publishes its height as
-   --chat-tapa-superior (ChatThreadHeader); the message list uses it as top
+   --chat-header-offset (ChatThreadHeader); the message list uses it as top
    padding so the first message is never hidden. */
-.chat-cabecera {
-  --chat-vidrio-fondo: color-mix(in srgb, var(--app-surface, var(--surface)) 70%, transparent);
-  --chat-vidrio-borde: color-mix(in srgb, var(--app-text, var(--foreground)) 10%, transparent);
-  --chat-vidrio-sombra: 0 4px 18px rgba(15, 23, 42, 0.1), 0 1px 2px rgba(15, 23, 42, 0.06);
-  --chat-cabecera-avatar: 60px;
-  --chat-cabecera-boton: 44px;
+.chat-glass-header {
+  --chat-glass-bg: color-mix(in srgb, var(--app-surface, var(--surface)) 70%, transparent);
+  --chat-glass-border: color-mix(in srgb, var(--app-text, var(--foreground)) 10%, transparent);
+  --chat-glass-shadow: 0 4px 18px rgba(15, 23, 42, 0.1), 0 1px 2px rgba(15, 23, 42, 0.06);
+  --chat-header-avatar: 60px;
+  --chat-header-button: 44px;
   position: absolute;
   top: 0;
   left: 0;
@@ -1764,20 +1764,20 @@ body.chat-inmersivo.con-chat-rail .chat-escritorio {
   pointer-events: none;
 }
 
-.dark .chat-cabecera {
-  --chat-vidrio-fondo: color-mix(in srgb, var(--app-surface-raised, var(--surface-muted)) 66%, transparent);
-  --chat-vidrio-borde: rgba(255, 255, 255, 0.1);
-  --chat-vidrio-sombra: 0 6px 20px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.3);
+.dark .chat-glass-header {
+  --chat-glass-bg: color-mix(in srgb, var(--app-surface-raised, var(--surface-muted)) 66%, transparent);
+  --chat-glass-border: rgba(255, 255, 255, 0.1);
+  --chat-glass-shadow: 0 6px 20px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
 /* Immersive phone thread: below the status bar / notch. */
-body.chat-inmersivo .chat-cabecera {
+body.chat-inmersivo .chat-glass-header {
   padding-top: max(8px, env(safe-area-inset-top));
 }
 
 /* The blur band: frosted and tinted at the top, fading to nothing so the
    messages dissolve under the header instead of being cut by a line. */
-.chat-cabecera__fondo {
+.chat-glass-header__backdrop {
   position: absolute;
   inset: 0 0 -28px 0;
   background: linear-gradient(
@@ -1793,7 +1793,7 @@ body.chat-inmersivo .chat-cabecera {
   pointer-events: none;
 }
 
-.chat-cabecera__fila {
+.chat-glass-header__row {
   position: relative;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
@@ -1801,66 +1801,66 @@ body.chat-inmersivo .chat-cabecera {
   column-gap: 8px;
 }
 
-.chat-cabecera__lado {
+.chat-glass-header__side {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
   /* Buttons centered on the avatar. */
-  margin-top: calc((var(--chat-cabecera-avatar) - var(--chat-cabecera-boton)) / 2);
+  margin-top: calc((var(--chat-header-avatar) - var(--chat-header-button)) / 2);
   pointer-events: auto;
 }
 
-.chat-cabecera__lado--derecho {
+.chat-glass-header__side--right {
   justify-content: flex-end;
 }
 
-.chat-cabecera__lado:empty {
+.chat-glass-header__side:empty {
   pointer-events: none;
 }
 
 /* Every icon button in the header is a round glass button. */
-.chat-cabecera__lado .mantine-ActionIcon-root,
-.chat-cabecera__debajo .mantine-ActionIcon-root {
-  --ai-size: var(--chat-cabecera-boton);
-  width: var(--chat-cabecera-boton);
-  height: var(--chat-cabecera-boton);
-  min-width: var(--chat-cabecera-boton);
-  min-height: var(--chat-cabecera-boton);
+.chat-glass-header__side .mantine-ActionIcon-root,
+.chat-glass-header__below .mantine-ActionIcon-root {
+  --ai-size: var(--chat-header-button);
+  width: var(--chat-header-button);
+  height: var(--chat-header-button);
+  min-width: var(--chat-header-button);
+  min-height: var(--chat-header-button);
   border-radius: 999px;
   flex-shrink: 0;
-  background-color: var(--chat-vidrio-fondo);
-  border: 1px solid var(--chat-vidrio-borde);
-  box-shadow: var(--chat-vidrio-sombra);
+  background-color: var(--chat-glass-bg);
+  border: 1px solid var(--chat-glass-border);
+  box-shadow: var(--chat-glass-shadow);
   -webkit-backdrop-filter: blur(18px) saturate(180%);
   backdrop-filter: blur(18px) saturate(180%);
   transition: background-color 150ms ease, transform 150ms ease;
 }
 
-.chat-cabecera__lado .mantine-ActionIcon-root:hover,
-.chat-cabecera__debajo .mantine-ActionIcon-root:hover {
+.chat-glass-header__side .mantine-ActionIcon-root:hover,
+.chat-glass-header__below .mantine-ActionIcon-root:hover {
   background-color: color-mix(in srgb, var(--app-surface, var(--surface)) 92%, transparent);
 }
 
-.chat-cabecera__lado .mantine-ActionIcon-root:active,
-.chat-cabecera__debajo .mantine-ActionIcon-root:active {
+.chat-glass-header__side .mantine-ActionIcon-root:active,
+.chat-glass-header__below .mantine-ActionIcon-root:active {
   transform: scale(0.94);
 }
 
-.chat-cabecera__lado .mantine-ActionIcon-root:focus-visible,
-.chat-cabecera__debajo .mantine-ActionIcon-root:focus-visible,
-.chat-cabecera__pildora:focus-visible {
+.chat-glass-header__side .mantine-ActionIcon-root:focus-visible,
+.chat-glass-header__below .mantine-ActionIcon-root:focus-visible,
+.chat-glass-header__pill:focus-visible {
   outline: 2px solid var(--app-primary, #1a3c6e);
   outline-offset: 2px;
 }
 
 /* Pressed toggles (tools open, full screen) read as pressed on the glass. */
-.chat-cabecera .mantine-ActionIcon-root[data-variant='light'],
-.chat-cabecera .mantine-ActionIcon-root[aria-pressed='true'] {
-  background-color: color-mix(in srgb, var(--app-primary, #1a3c6e) 18%, var(--chat-vidrio-fondo));
+.chat-glass-header .mantine-ActionIcon-root[data-variant='light'],
+.chat-glass-header .mantine-ActionIcon-root[aria-pressed='true'] {
+  background-color: color-mix(in srgb, var(--app-primary, #1a3c6e) 18%, var(--chat-glass-bg));
 }
 
-.chat-cabecera__avatar {
+.chat-glass-header__avatar {
   grid-column: 2;
   display: flex;
   justify-content: center;
@@ -1868,23 +1868,23 @@ body.chat-inmersivo .chat-cabecera {
   filter: drop-shadow(0 6px 14px rgba(15, 23, 42, 0.18));
 }
 
-.dark .chat-cabecera__avatar {
+.dark .chat-glass-header__avatar {
   filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.45));
 }
 
 /* Group icon and project logo take the avatar size, on a glass disc. */
-.chat-cabecera__avatar .chat-grupo__icono,
-.chat-cabecera__logo {
-  width: var(--chat-cabecera-avatar);
-  height: var(--chat-cabecera-avatar);
+.chat-glass-header__avatar .chat-grupo__icono,
+.chat-glass-header__logo {
+  width: var(--chat-header-avatar);
+  height: var(--chat-header-avatar);
   border-radius: 50%;
-  background-color: var(--chat-vidrio-fondo);
-  border: 1px solid var(--chat-vidrio-borde);
+  background-color: var(--chat-glass-bg);
+  border: 1px solid var(--chat-glass-border);
   -webkit-backdrop-filter: blur(18px) saturate(180%);
   backdrop-filter: blur(18px) saturate(180%);
 }
 
-.chat-cabecera__logo {
+.chat-glass-header__logo {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1892,18 +1892,18 @@ body.chat-inmersivo .chat-cabecera {
   background-color: var(--app-surface, var(--surface));
 }
 
-.chat-cabecera__logo img {
+.chat-glass-header__logo img {
   width: 100%;
   height: 100%;
 }
 
-.chat-cabecera__avatar--accion {
+.chat-glass-header__avatar--action {
   cursor: pointer;
 }
 
 /* The name pill spans the whole row (so a long name never squeezes the side
    buttons) and climbs over the bottom of the avatar, like the reference. */
-.chat-cabecera__pildora {
+.chat-glass-header__pill {
   grid-column: 1 / -1;
   justify-self: center;
   position: relative;
@@ -1921,40 +1921,40 @@ body.chat-inmersivo .chat-cabecera {
   pointer-events: auto;
 }
 
-.chat-cabecera__vidrio {
-  background-color: var(--chat-vidrio-fondo);
-  border: 1px solid var(--chat-vidrio-borde);
-  box-shadow: var(--chat-vidrio-sombra);
+.chat-glass {
+  background-color: var(--chat-glass-bg);
+  border: 1px solid var(--chat-glass-border);
+  box-shadow: var(--chat-glass-shadow);
   -webkit-backdrop-filter: blur(18px) saturate(180%);
   backdrop-filter: blur(18px) saturate(180%);
 }
 
-button.chat-cabecera__pildora {
+button.chat-glass-header__pill {
   cursor: pointer;
 }
 
-.chat-cabecera__nombre,
-.chat-cabecera__estado {
+.chat-glass-header__name,
+.chat-glass-header__status {
   max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.chat-cabecera__nombre {
+.chat-glass-header__name {
   font-size: 16px;
   font-weight: 700;
   line-height: 1.25;
 }
 
-.chat-cabecera__estado {
+.chat-glass-header__status {
   font-size: 12px;
   line-height: 1.3;
   color: var(--app-text-muted, var(--mantine-color-dimmed));
 }
 
 /* Rows under the identity (phone tools, project meter). */
-.chat-cabecera__debajo {
+.chat-glass-header__below {
   position: relative;
   display: flex;
   justify-content: center;
@@ -1962,76 +1962,76 @@ button.chat-cabecera__pildora {
   pointer-events: auto;
 }
 
-.chat-cabecera__debajo .chat-panel__herramientas {
-  border: 1px solid var(--chat-vidrio-borde);
+.chat-glass-header__below .chat-panel__herramientas {
+  border: 1px solid var(--chat-glass-border);
   border-radius: 999px;
-  background-color: var(--chat-vidrio-fondo);
-  box-shadow: var(--chat-vidrio-sombra);
+  background-color: var(--chat-glass-bg);
+  box-shadow: var(--chat-glass-shadow);
   -webkit-backdrop-filter: blur(18px) saturate(180%);
   backdrop-filter: blur(18px) saturate(180%);
   max-width: 100%;
   gap: 6px;
 }
 
-.chat-cabecera__debajo .chat-panel__herramientas .mantine-ActionIcon-root {
+.chat-glass-header__below .chat-panel__herramientas .mantine-ActionIcon-root {
   box-shadow: none;
 }
 
 /* Desktop: same centered layout, compact. */
-.chat-cabecera--compacta {
-  --chat-cabecera-avatar: 46px;
-  --chat-cabecera-boton: 40px;
+.chat-glass-header--compact {
+  --chat-header-avatar: 46px;
+  --chat-header-button: 40px;
   padding: 10px 16px 8px;
 }
 
-.chat-cabecera--compacta .chat-cabecera__pildora {
+.chat-glass-header--compact .chat-glass-header__pill {
   margin-top: -10px;
   padding: 3px 14px 4px;
 }
 
-.chat-cabecera--compacta .chat-cabecera__nombre {
+.chat-glass-header--compact .chat-glass-header__name {
   font-size: 14px;
 }
 
-.chat-cabecera--compacta .chat-cabecera__estado {
+.chat-glass-header--compact .chat-glass-header__status {
   font-size: 11.5px;
 }
 
 /* The thread under the glass header: the list starts at the very top (so it
    scrolls behind) but its first message waits below the header. */
-.chat-page-thread:has(> .chat-cabecera) .chat-thread__contenido {
-  padding-top: calc(var(--chat-tapa-superior, 0px) + var(--chat-barras-alto, 0px) + 12px) !important;
+.chat-page-thread:has(> .chat-glass-header) .chat-thread__contenido {
+  padding-top: calc(var(--chat-header-offset, 0px) + var(--chat-bars-height, 0px) + 12px) !important;
 }
 
-.chat-page-thread:has(> .chat-cabecera) .chat-thread__scroll .mantine-ScrollArea-viewport {
-  scroll-padding-top: calc(var(--chat-tapa-superior, 0px) + var(--chat-barras-alto, 0px));
+.chat-page-thread:has(> .chat-glass-header) .chat-thread__scroll .mantine-ScrollArea-viewport {
+  scroll-padding-top: calc(var(--chat-header-offset, 0px) + var(--chat-bars-height, 0px));
 }
 
 /* The bars on top of the list (privacy notice, agent metrics) float right
    under the header instead of pushing the list down. */
-.chat-page-thread:has(> .chat-cabecera) .chat-thread__barras {
+.chat-page-thread:has(> .chat-glass-header) .chat-thread__bars {
   position: absolute;
-  top: var(--chat-tapa-superior, 0px);
+  top: var(--chat-header-offset, 0px);
   left: 0;
   right: 0;
   z-index: 3;
 }
 
-.chat-page-thread:has(> .chat-cabecera) .chat-thread__barras .chat-thread__metricas {
+.chat-page-thread:has(> .chat-glass-header) .chat-thread__bars .chat-thread__metricas {
   border-bottom: none;
-  background-color: var(--chat-vidrio-fondo-barras, color-mix(in srgb, var(--app-surface, var(--surface)) 80%, transparent));
+  background-color: color-mix(in srgb, var(--app-surface, var(--surface)) 80%, transparent);
   -webkit-backdrop-filter: blur(14px) saturate(160%);
   backdrop-filter: blur(14px) saturate(160%);
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .chat-cabecera__fondo {
+  .chat-glass-header__backdrop {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     background: linear-gradient(to bottom, var(--app-surface, var(--surface)) 70%, transparent 100%);
   }
-  .chat-cabecera {
-    --chat-vidrio-fondo: var(--app-surface-raised, var(--surface-muted));
+  .chat-glass-header {
+    --chat-glass-bg: var(--app-surface-raised, var(--surface-muted));
   }
 }
 
