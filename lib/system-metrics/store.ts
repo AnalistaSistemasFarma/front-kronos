@@ -205,8 +205,16 @@ export async function insertUserModuleSummaries(
   }
 }
 
+/** Error 207 (invalid column): page_life_expectancy_s is not created yet (2026-12-04 capacity script). */
+function isMissingColumnError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { number?: number }).number === 207;
+}
+
+let dbSamplePleColumnMissing = false;
+
 export async function insertDbSample(pool: Pool, sampledAt: Date, s: DbSample): Promise<void> {
-  await pool
+  const withPle = !dbSamplePleColumnMissing;
+  const request = pool
     .request()
     .input('sampled_at', sql.DateTime2(0), sampledAt)
     .input('has_server_state', sql.Bit, s.hasServerState)
@@ -218,14 +226,23 @@ export async function insertDbSample(pool: Pool, sampledAt: Date, s: DbSample): 
     .input('blocked_requests', sql.Int, s.blockedRequests)
     .input('longest_wait_ms', sql.Int, s.longestWaitMs)
     .input('db_size_mb', sql.Int, s.dbSizeMb)
-    .input('log_used_pct', sql.Decimal(5, 2), s.logUsedPct).query(`
+    .input('log_used_pct', sql.Decimal(5, 2), s.logUsedPct);
+  if (withPle) request.input('ple_s', sql.Int, s.pageLifeSec == null ? null : Math.min(s.pageLifeSec, 2_000_000_000));
+  try {
+    await request.query(`
       INSERT INTO dbo.system_metric_db (
         sampled_at, has_server_state, sql_cpu_pct, other_cpu_pct, user_connections, db_sessions,
-        active_requests, blocked_requests, longest_wait_ms, db_size_mb, log_used_pct
+        active_requests, blocked_requests, longest_wait_ms, db_size_mb, log_used_pct${withPle ? ', page_life_expectancy_s' : ''}
       ) VALUES (
         @sampled_at, @has_server_state, @sql_cpu_pct, @other_cpu_pct, @user_connections, @db_sessions,
-        @active_requests, @blocked_requests, @longest_wait_ms, @db_size_mb, @log_used_pct
+        @active_requests, @blocked_requests, @longest_wait_ms, @db_size_mb, @log_used_pct${withPle ? ', @ple_s' : ''}
       )`);
+  } catch (error) {
+    // Before the capacity script the column does not exist: store the sample without it.
+    if (!withPle || !isMissingColumnError(error)) throw error;
+    dbSamplePleColumnMissing = true;
+    await insertDbSample(pool, sampledAt, s);
+  }
 }
 
 /**
@@ -233,6 +250,7 @@ export async function insertDbSample(pool: Pool, sampledAt: Date, s: DbSample): 
  * corrida: si queda algo, lo termina la corrida del día siguiente.
  */
 const ALERT_RETENTION_DAYS = 90;
+const CAPACITY_RETENTION_DAYS = { blockers: 30, volumes: 90, queries: 30 } as const;
 
 export async function deleteOldMetrics(pool: Pool, retentionDays: number): Promise<number> {
   const targets: Array<[string, string, number]> = [
@@ -242,8 +260,19 @@ export async function deleteOldMetrics(pool: Pool, retentionDays: number): Promi
     ['dbo.system_metric_user', 'bucket_at', retentionDays],
     ['dbo.system_metric_user_module', 'bucket_at', retentionDays],
     ['dbo.system_metric_alert', 'raised_at', Math.max(retentionDays, ALERT_RETENTION_DAYS)],
+    // Capacity tables (2026-12-04 script): longer history for trends.
+    ['dbo.system_metric_db_blocker', 'sampled_at', Math.max(retentionDays, CAPACITY_RETENTION_DAYS.blockers)],
+    ['dbo.system_metric_db_volume', 'sampled_at', Math.max(retentionDays, CAPACITY_RETENTION_DAYS.volumes)],
+    ['dbo.system_metric_db_query', 'sampled_at', Math.max(retentionDays, CAPACITY_RETENTION_DAYS.queries)],
   ];
-  const optional = new Set(['dbo.system_metric_user', 'dbo.system_metric_user_module', 'dbo.system_metric_alert']);
+  const optional = new Set([
+    'dbo.system_metric_user',
+    'dbo.system_metric_user_module',
+    'dbo.system_metric_alert',
+    'dbo.system_metric_db_blocker',
+    'dbo.system_metric_db_volume',
+    'dbo.system_metric_db_query',
+  ]);
   let deleted = 0;
   for (const [table, column, days] of targets) {
     for (let batch = 0; batch < 40; batch += 1) {
