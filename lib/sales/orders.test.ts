@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ORDERS_PAGE, ordersPath, toOrderRow } from './orders';
+import { createdByOf, ORDERS_PAGE, ordersPath, toOrderRow } from './orders';
 
 describe('panel de pedidos · ruta', () => {
   it('busca por cliente, NIT, OC y número; fechas, estado y origen', () => {
@@ -26,5 +26,20 @@ describe('panel de pedidos · filas', () => {
     expect(r).toMatchObject({ docNum: 2761, docDate: '2026-11-03', status: 'Abierto', draftDocEntry: 866, total: 4648 });
     expect(toOrderRow({ DocEntry: 1, Cancelled: 'tYES', DocumentStatus: 'bost_Close' }).status).toBe('Cancelado');
     expect(toOrderRow({ DocEntry: 1, U_SEND_SolCom: null }).draftDocEntry).toBeNull();
+  });
+});
+
+describe('orders board · SAPSEND fields', () => {
+  it('reads the internal comment and who created the order', () => {
+    const r = toOrderRow({ DocEntry: 1, U_SEND_InterComments: 'Lote 123', U_SEND_TraCreatedBy: '2026-11-05 10:20 | Oferta Creada por Ana Pérez' });
+    expect(r.interComments).toBe('Lote 123');
+    expect(r.createdBy).toBe('Ana Pérez');
+    expect(ordersPath({})).toContain('U_SEND_InterComments,U_SEND_TraCreatedBy');
+  });
+  it('keeps traces it does not understand and handles SynerLink traces', () => {
+    expect(createdByOf('03/12/26 7:00 | Oferta creada por Luis en SynerLink')).toBe('Luis');
+    expect(createdByOf('2026-11-05 | Orden Directa creada por Eva ✅')).toBe('Eva');
+    expect(createdByOf('Importado')).toBe('Importado');
+    expect(createdByOf(null)).toBe('');
   });
 });

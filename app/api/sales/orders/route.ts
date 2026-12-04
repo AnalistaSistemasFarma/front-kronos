@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import sql from 'mssql';
 import sqlConfig from '../../../../dbconfig.js';
 import { authOptions } from '../../auth/[...nextauth]/route';
-import { salesEndpointForUser } from '../../../../lib/sales/access';
+import { getSalesOrdersAccess, isReady } from '../../../../lib/sales/access';
 import { ORDERS_PAGE, ordersPath, toOrderRow, type OrderFilters } from '../../../../lib/sales/orders';
 import { OBJ, quotationOf, targetsPath, toDoc, uniqueDocs, type RelDoc } from '../../../../lib/sales/relations';
 import { sapGet, sapGetAll, sapLogin, sapLogout, SapError, type SapSession } from '../../../../lib/sap/serviceLayer';
@@ -13,7 +13,8 @@ import { sapGet, sapGetAll, sapLogin, sapLogout, SapError, type SapSession } fro
  *  GET ?companyId&q&desde&hasta&estado&origen&page   -> { rows, hasMore }
  *  GET ?companyId&...&export=1                       -> { rows } (hasta 2000, para Excel)
  *  GET ?companyId&docEntry=N                         -> { order, lines, relations }
- * Requiere «Ventas · Ofertas» (lectura) en la empresa. Solo lectura.
+ *  GET ?companies=1 -> { companies } (companies of the board, without credentials)
+ * Access: «Ordenes de Venta» (/process/sells/salesorders) or any sales offers permission in the company. Read only.
  */
 async function requestsByDraft(companyId: number, drafts: number[]): Promise<Map<number, number>> {
   const ids = [...new Set(drafts.filter((n) => Number.isInteger(n) && n > 0))];
@@ -87,10 +88,14 @@ export async function GET(request: NextRequest) {
     const session = await getServerSession(authOptions);
     if (!session?.user?.email) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const sp = new URL(request.url).searchParams;
+    const access = await getSalesOrdersAccess(session.user.email);
+    if (sp.get('companies') === '1') {
+      return NextResponse.json({ companies: access.map((x) => ({ idCompany: x.idCompany, companyName: x.companyName, ready: isReady(x) })) });
+    }
     const companyId = Number(sp.get('companyId'));
     if (!companyId) return NextResponse.json({ error: 'Falta companyId' }, { status: 400 });
-    const a = await salesEndpointForUser(session.user.email, companyId);
-    if (!a?.endpoint) return NextResponse.json({ error: 'Sin acceso a Ventas en esta empresa (Ventas · Ofertas).' }, { status: 403 });
+    const a = access.find((x) => x.idCompany === companyId && isReady(x));
+    if (!a?.endpoint) return NextResponse.json({ error: 'Sin acceso a las órdenes de venta de esta empresa.' }, { status: 403 });
     const sap = await sapLogin(a.endpoint);
     try {
       const docEntry = Number(sp.get('docEntry'));
