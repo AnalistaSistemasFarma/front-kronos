@@ -48,6 +48,7 @@ import {
 import AgentAvatar from './AgentAvatar';
 import { EsqueletoPantallaChat } from './ChatSkeletons';
 import ChatThread from './ChatThread';
+import ChatThreadHeader from './ChatThreadHeader';
 import {
   GENIE_CLOSE_EASING,
   GENIE_CLOSE_MS,
@@ -1510,12 +1511,10 @@ export default function ChatWorkspace({
       </ActionIcon>
     </Tooltip>
   );
-  const botonesDelEncabezado = (
-    <Group gap={4} wrap='nowrap'>
-      {modoEscritorio ? botonesExtra : botonHerramientas}
-      {botonVolver}
-    </Group>
-  );
+  // Glass header (2026-12-04): «volver» floats on the left; the rest on the
+  // right (on the phone, behind «Herramientas»).
+  const botonesDelEncabezado = modoEscritorio ? botonesExtra : botonHerramientas;
+  const tamanoAvatarCabecera = modoEscritorio ? 46 : 60;
   /** Fila desplegable del celular, debajo de la cabecera. */
   const filaHerramientas = (antes?: ReactNode) =>
     !modoEscritorio && herramientasAbiertas ? (
@@ -1541,23 +1540,26 @@ export default function ChatWorkspace({
 
     return (
       <Box className={clase}>
-        <Group justify='space-between' p='sm' className='chat-panel__header' wrap='nowrap'>
-          <Group gap='sm' wrap='nowrap' style={{ minWidth: 0 }}>
+        <ChatThreadHeader
+          compact={modoEscritorio}
+          testId='chat-cabecera-grupo'
+          avatar={
             <Box className='chat-grupo__icono chat-grupo__icono--grande' style={{ flexShrink: 0 }}>
-              <IconUsersGroup size={22} />
+              <IconUsersGroup size={modoEscritorio ? 24 : 30} />
             </Box>
-            <Box style={{ minWidth: 0 }}>
-              <Text fw={600} size='sm' lineClamp={1}>
-                {selectedGroup.title ?? 'Grupo'}
-              </Text>
-              <Text size='xs' className='chat-text-muted' lineClamp={1}>
-                {selectedGroup.company?.companyName ?? 'Sin empresa'} · {personas.length}{' '}
-                {personas.length === 1 ? 'persona' : 'personas'} ·{' '}
-                {agentes.map((a) => a.name).join(', ') || 'sin asistentes'}
-              </Text>
-            </Box>
-          </Group>
-          <Group gap={4} wrap='nowrap'>
+          }
+          title={selectedGroup.title ?? 'Grupo'}
+          subtitle={
+            <>
+              {selectedGroup.company?.companyName ?? 'Sin empresa'} · {personas.length}{' '}
+              {personas.length === 1 ? 'persona' : 'personas'} ·{' '}
+              {agentes.map((a) => a.name).join(', ') || 'sin asistentes'}
+            </>
+          }
+          left={botonVolver}
+          below={filaHerramientas()}
+          right={
+          <>
             {puedeBorrarGrupo(selectedGroup) && (
               <Tooltip label='Borrar el grupo' withArrow>
                 <ActionIcon
@@ -1574,9 +1576,9 @@ export default function ChatWorkspace({
               </Tooltip>
             )}
             {botonesDelEncabezado}
-          </Group>
-        </Group>
-        {filaHerramientas()}
+          </>
+          }
+        />
 
         <ChatThread
           group={{
@@ -1602,36 +1604,35 @@ export default function ChatWorkspace({
 
     return (
       <Box className={clase}>
-        <Group justify='space-between' p='sm' className='chat-panel__header' wrap='nowrap'>
-          <Group gap='sm' wrap='nowrap' style={{ minWidth: 0 }}>
+        <ChatThreadHeader
+          compact={modoEscritorio}
+          testId='chat-cabecera-persona'
+          avatar={
             <AgentAvatar
               code={String(otra?.id ?? selectedPersona.id)}
               displayName={nombre}
               avatarUrl={otra?.avatarUrl ?? null}
-              size={36}
+              size={tamanoAvatarCabecera}
               showStatus={false}
               withTooltip={false}
             />
-            <Box style={{ minWidth: 0 }}>
-              <Text fw={600} size='sm' lineClamp={1}>
-                {nombre}
-              </Text>
-              <Text size='xs' className='chat-text-muted' lineClamp={1}>
-                Conversación privada
-              </Text>
-            </Box>
-          </Group>
-          <Group gap={4} wrap='nowrap'>
-            <ChatNudgeButton idConversation={selectedPersona.id} nombre={nombre} />
-            <ChatNudgeMenu
-              idConversation={selectedPersona.id}
-              silenciado={Boolean(selectedPersona.nudgesMuted)}
-              onCambio={overview.refresh}
-            />
-            {botonesDelEncabezado}
-          </Group>
-        </Group>
-        {filaHerramientas()}
+          }
+          title={nombre}
+          subtitle='Conversación privada'
+          left={botonVolver}
+          below={filaHerramientas()}
+          right={
+            <>
+              <ChatNudgeButton idConversation={selectedPersona.id} nombre={nombre} />
+              <ChatNudgeMenu
+                idConversation={selectedPersona.id}
+                silenciado={Boolean(selectedPersona.nudgesMuted)}
+                onCambio={overview.refresh}
+              />
+              {botonesDelEncabezado}
+            </>
+          }
+        />
 
         <ChatThread
           person={{
@@ -1664,42 +1665,37 @@ export default function ChatWorkspace({
       renderGrupo(clase)
     ) : selectedAgent ? (
       <Box className={clase}>
-        <Group justify='space-between' p={modoEscritorio ? 'sm' : 'xs'} className='chat-panel__header' wrap='nowrap'>
-          <UnstyledButton
-            onClick={() => setDetalleAbierto(true)}
-            style={{ minWidth: 0, flex: 1 }}
-            aria-label={`Ver el detalle de ${selectedAgent.displayName}`}
-          >
-            <Group gap='sm' wrap='nowrap' style={{ minWidth: 0 }}>
-              <AgentAvatar
-                code={selectedAgent.code}
-                working={selectedAgent.busy}
-                displayName={selectedAgent.displayName}
-                avatarUrl={selectedAgent.avatarUrl}
-                avatarVersion={selectedAgent.avatarVersion}
-                status={overview.statusByAgent.get(selectedAgent.idAgent) ?? null}
-                size={modoEscritorio ? 36 : 30}
-                withTooltip={false}
-              />
-              <Box style={{ minWidth: 0 }}>
-                <Text fw={600} size='sm' lineClamp={1}>
-                  {selectedAgent.displayName}
-                </Text>
-                <Text size='xs' className='chat-text-muted' lineClamp={1}>
-                  {describeAgentStatus(overview.statusByAgent.get(selectedAgent.idAgent) ?? null).label}
-                </Text>
-              </Box>
-            </Group>
-          </UnstyledButton>
-          <Group gap={4} wrap='nowrap'>
-            {/* Consumo de Anthropic del agente (2026-10-22) y contexto de su sesión (2026-10-29):
-                solo si el agente publica alguno de los dos. En el celular va
-                dentro de «Herramientas». */}
-            {modoEscritorio && botonConsumo}
-            {botonesDelEncabezado}
-          </Group>
-        </Group>
-        {filaHerramientas(botonConsumo)}
+        <ChatThreadHeader
+          compact={modoEscritorio}
+          testId='chat-cabecera-agente'
+          onIdentityClick={() => setDetalleAbierto(true)}
+          identityLabel={`Ver el detalle de ${selectedAgent.displayName}`}
+          avatar={
+            <AgentAvatar
+              code={selectedAgent.code}
+              working={selectedAgent.busy}
+              displayName={selectedAgent.displayName}
+              avatarUrl={selectedAgent.avatarUrl}
+              avatarVersion={selectedAgent.avatarVersion}
+              status={overview.statusByAgent.get(selectedAgent.idAgent) ?? null}
+              size={tamanoAvatarCabecera}
+              withTooltip={false}
+            />
+          }
+          title={selectedAgent.displayName}
+          subtitle={describeAgentStatus(overview.statusByAgent.get(selectedAgent.idAgent) ?? null).label}
+          left={botonVolver}
+          below={filaHerramientas(botonConsumo)}
+          right={
+            <>
+              {/* Consumo de Anthropic del agente (2026-10-22) y contexto de su sesión (2026-10-29):
+                  solo si el agente publica alguno de los dos. En el celular va
+                  dentro de «Herramientas». */}
+              {modoEscritorio && botonConsumo}
+              {botonesDelEncabezado}
+            </>
+          }
+        />
 
         {/* Sin `height`: el alto lo acota el contenedor, y dentro del hilo solo
             scrollea la lista de mensajes — el compositor queda fijo abajo. */}
