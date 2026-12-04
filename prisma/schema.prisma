@@ -2356,6 +2356,8 @@ model ChatMessage {
   initiatedByAgent ChatAgentInitiatedMessage?
   /// Edit / delete history (2026-12-03). Separate table: chat_message gains no columns.
   edits        ChatMessageEdit[]
+  /// Self-hosted transcription job of a voice note (2026-12-04). Separate table: chat_message gains no columns.
+  voiceTranscription ChatVoiceTranscription?
 
   @@index([id_conversation, id(sort: Desc)])
   @@index([id_conversation, created_at])
@@ -6310,5 +6312,37 @@ model NexoReportUserView {
   @@id([id_nexo_report_user, id_nexo_report_view], map: "nexo_report_user_view_pkey")
   @@index([id_nexo_report_view], map: "nexo_report_user_view_view_idx")
   @@map("nexo_report_user_view")
+  @@schema("dbo")
+}
+
+/// TRANSCRIPTION JOB of a chat voice note with the company's own Whisper (2026-12-04, Nicolás Rivera,
+/// SynerLink conv 1 msg 46266). One row per voice note when CHAT_VOICE_STT_PROVIDER=whisper-local.
+///
+/// The same pull-based worker as «Grabar reunión» (scripts/meeting-transcriber/worker.mjs) claims the
+/// job, downloads the audio, transcribes it on a fleet Mac and posts the text back. Meanwhile the
+/// message is HELD from the agents' inbox while `status` is pending/processing and `hold_until` is in
+/// the future (lib/chat/voice-transcription-queue.ts); after that it goes out audio-only and the
+/// transcript follows as a notice. The transcript itself is written into chat_message.body.
+/// Statuses: pending | processing | done | empty | error.
+model ChatVoiceTranscription {
+  id_message          Int       @id
+  status              String    @default("pending") @db.NVarChar(20)
+  duration_ms         Int
+  hold_until          DateTime
+  attempts            Int       @default(0)
+  worker_id           String?   @db.NVarChar(100)
+  claimed_at          DateTime?
+  transcript          String?   @db.NVarChar(Max)
+  model               String?   @db.NVarChar(100)
+  processing_ms       Int?
+  error               String?   @db.NVarChar(500)
+  id_followup_message Int?
+  created_at          DateTime  @default(now())
+  completed_at        DateTime?
+
+  message ChatMessage @relation(fields: [id_message], references: [id], onDelete: Cascade)
+
+  @@index([status, duration_ms, id_message], map: "chat_voice_transcription_queue_idx")
+  @@map("chat_voice_transcription")
   @@schema("dbo")
 }

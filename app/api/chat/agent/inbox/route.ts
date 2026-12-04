@@ -18,6 +18,7 @@ import { mensajesConEntregaPendiente } from '../../../../../lib/chat/entregas-pe
 import { EVENT_TYPE_TURNO, tickMesas, turnoParaAgente } from '../../../../../lib/proyectos/mesas';
 import { ANALYSIS_AUTHOR_NAME, analysisTurnForAgent } from '../../../../../lib/meetings/projects/analysis';
 import { withInitiatedContext } from '../../../../../lib/chat/agent-initiated';
+import { voiceHoldWhere } from '../../../../../lib/chat/voice-transcription-queue';
 
 // El long-poll obliga a que la ruta sea dinámica: nada de esto se cachea.
 export const dynamic = 'force-dynamic';
@@ -114,6 +115,8 @@ export async function GET(request: NextRequest) {
           delivered_at: null,
           // ANCLA DE SEGURIDAD: solo hilos DIRECTOS de ESTE agente.
           conversation: { kind: 'direct', id_agent: agent.idAgent },
+          // Voice note waiting for its transcript (self-hosted Whisper, 2026-12-04): not yet.
+          ...voiceHoldWhere(),
         },
         orderBy: { id: 'asc' },
         take: limit,
@@ -134,6 +137,7 @@ export async function GET(request: NextRequest) {
             // hay entregas en conversaciones de proyecto, y esas son del PUENTE
             // (llave 'projects'), nunca de la sesión viva del bot.
             conversation: { kind: 'group' },
+            ...voiceHoldWhere(),
           },
           orderBy: { id: 'asc' },
           take,
@@ -306,6 +310,7 @@ async function bandejaDeProyectos(opciones: {
           // …y solo de empresas donde el agente está habilitado para Proyectos (o de otra empresa, ver filtroProyectosDelPuente).
           project: bridgeFilter,
         },
+        ...voiceHoldWhere(),
       },
       orderBy: { id: 'asc' },
       take: limit,
@@ -339,6 +344,7 @@ async function bandejaDeProyectos(opciones: {
             archived: false,
             project: bridgeFilter,
           },
+          ...voiceHoldWhere(),
         },
         orderBy: { id: 'asc' },
         take,
