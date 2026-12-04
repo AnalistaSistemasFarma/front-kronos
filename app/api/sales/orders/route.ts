@@ -13,7 +13,7 @@ import { sapGet, sapGetAll, sapLogin, sapLogout, SapError, type SapSession } fro
  *  GET ?companyId&q&desde&hasta&estado&origen&page   -> { rows, hasMore }
  *  GET ?companyId&...&export=1                       -> { rows } (hasta 2000, para Excel)
  *  GET ?companyId&docEntry=N                         -> { order, lines, relations }
- *  GET ?companies=1                                  -> { companies } (empresas del tablero, sin credenciales)
+ *  GET ?companies=1 -> { companies } (companies of the board, without credentials)
  * Access: «Ordenes de Venta» (/process/sells/salesorders) or any sales offers permission in the company. Read only.
  */
 async function requestsByDraft(companyId: number, drafts: number[]): Promise<Map<number, number>> {

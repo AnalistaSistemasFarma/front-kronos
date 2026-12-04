@@ -32,7 +32,9 @@ interface Detail {
 
 const money = (v: number | null | undefined) => (v == null ? '—' : `$ ${Math.round(v).toLocaleString('es-CO')}`);
 const qty = (v: number) => v.toLocaleString('es-CO', { maximumFractionDigits: 2 });
-const STATUS_COLOR: Record<string, string> = { Abierto: 'blue', Cerrado: 'gray', Cancelado: 'red' };
+/** Badge color by the status text the API returns. */
+const STATUS_COLOR = new Map<string, string>([['Abierto', 'blue'], ['Cerrado', 'gray'], ['Cancelado', 'red']]);
+const statusColor = (status: string) => STATUS_COLOR.get(status) ?? 'gray';
 const isoDay = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(d);
 
 /** SAPSEND exports the previous and the current month when no dates are given. */
@@ -44,7 +46,11 @@ function defaultExportRange(): { from: string; to: string } {
   return { from: `${prev.y}-${String(prev.m).padStart(2, '0')}-01`, to: today };
 }
 
-export default function SalesOrdersBoard({ crumbs }: { crumbs: { label: string; href?: string }[] }) {
+export default function SalesOrdersBoard({ crumbs, showDetail = true }: {
+  crumbs: { label: string; href?: string }[];
+  /** Open the order detail on row click. Off in /process/sells/salesorders until its own order view is defined. */
+  showDetail?: boolean;
+}) {
   const [companies, setCompanies] = useState<Company[] | null>(null);
   const [companyId, setCompanyId] = useState<string | null>(null);
   const [q, setQ] = useState('');
@@ -73,7 +79,10 @@ export default function SalesOrdersBoard({ crumbs }: { crumbs: { label: string; 
   }, []);
 
   const params = useCallback(
-    (pg: number) => new URLSearchParams({ companyId: companyId ?? '', q, desde: from, hasta: to, estado: status, origen: origin, page: String(pg) }),
+    // Query parameter names are the existing /api/sales/orders contract.
+    (pg: number) => new URLSearchParams([
+      ['companyId', companyId ?? ''], ['q', q], ['desde', from], ['hasta', to], ['estado', status], ['origen', origin], ['page', String(pg)],
+    ]),
     [companyId, q, from, to, status, origin]
   );
 
@@ -225,7 +234,7 @@ export default function SalesOrdersBoard({ crumbs }: { crumbs: { label: string; 
               </Table.Thead>
               <Table.Tbody>
                 {rows.map((r) => (
-                  <Table.Tr key={r.docEntry} onClick={() => openDetail(r)} style={{ cursor: 'pointer' }}>
+                  <Table.Tr key={r.docEntry} onClick={showDetail ? () => openDetail(r) : undefined} style={showDetail ? { cursor: 'pointer' } : undefined}>
                     <Table.Td style={{ minWidth: 260 }}>
                       <Group gap={6} wrap='nowrap'>
                         <Text fw={700} size='sm'>{r.docNum}</Text>
@@ -244,7 +253,7 @@ export default function SalesOrdersBoard({ crumbs }: { crumbs: { label: string; 
                       {!r.comments && !r.interComments ? <Text size='xs' c='dimmed'>—</Text> : null}
                     </Table.Td>
                     <Table.Td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><Text size='sm' fw={600}>{money(r.total)}</Text><Text size='xs' c='dimmed'>{r.currency}</Text></Table.Td>
-                    <Table.Td><Badge variant='light' color={STATUS_COLOR[r.status]} style={{ overflow: 'visible' }} miw={84}>{r.status}</Badge></Table.Td>
+                    <Table.Td><Badge variant='light' color={statusColor(r.status)} style={{ overflow: 'visible' }} miw={84}>{r.status}</Badge></Table.Td>
                     <Table.Td><Text size='xs'>{r.createdBy || '—'}</Text></Table.Td>
                     <Table.Td>
                       {r.draftDocEntry ? (
@@ -261,7 +270,7 @@ export default function SalesOrdersBoard({ crumbs }: { crumbs: { label: string; 
           {!loading && !rows.length && !error && <Text c='dimmed' size='sm' ta='center' my='md'>{'No hay órdenes de venta con esos filtros.'}</Text>}
           {loading && <Group justify='center' my='md'><Loader size='sm' /></Group>}
           <Group justify='space-between' mt='sm'>
-            <Text size='xs' c='dimmed'>{`${rows.length} orden(es) · clic en una fila para ver el detalle`}</Text>
+            <Text size='xs' c='dimmed'>{showDetail ? `${rows.length} orden(es) · clic en una fila para ver el detalle` : `${rows.length} orden(es)`}</Text>
             {hasMore && <Button size='xs' variant='light' loading={loading} onClick={() => load(page + 1, true)}>{'Cargar más'}</Button>}
           </Group>
         </Card>
@@ -276,7 +285,7 @@ export default function SalesOrdersBoard({ crumbs }: { crumbs: { label: string; 
               <div><Text size='xs' c='dimmed'>Referencia (OC del cliente)</Text><Text size='sm'>{detail.order.numAtCard || '—'}</Text></div>
               <div><Text size='xs' c='dimmed'>{'Creación / entrega'}</Text><Text size='sm'>{`${detail.order.docDate} · ${detail.order.dueDate}`}</Text></div>
               <div><Text size='xs' c='dimmed'>Total</Text><Text size='sm' fw={700}>{money(detail.order.total)}</Text><Text size='xs' c='dimmed'>IVA {money(detail.order.vat)}</Text></div>
-              <div><Text size='xs' c='dimmed'>Estado</Text><Badge variant='light' color={STATUS_COLOR[detail.order.status]}>{detail.order.status}</Badge></div>
+              <div><Text size='xs' c='dimmed'>Estado</Text><Badge variant='light' color={statusColor(detail.order.status)}>{detail.order.status}</Badge></div>
               <div><Text size='xs' c='dimmed'>Creado por</Text><Text size='sm'>{detail.order.createdBy || '—'}</Text></div>
               {detail.order.requestId && (
                 <div><Text size='xs' c='dimmed'>Solicitud</Text><Anchor size='sm' component={Link} href={`/process/request-general/view-request?id=${detail.order.requestId}`}>#{detail.order.requestId}</Anchor></div>
