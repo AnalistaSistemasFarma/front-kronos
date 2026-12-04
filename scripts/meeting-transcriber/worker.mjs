@@ -125,7 +125,8 @@ const SPECIAL = /<\|[^|]*\|>/g;
  * Conservative, whole-word fixes only; extend with VOCABULARY_FIXES='wrong=>Right;other=>Right'.
  */
 const DEFAULT_FIXES = [
-  [/\b[CS]i[nñ]er[ -]?l[iy]n?k?s?\b/gi, 'SynerLink'],
+  // \b does not see accented letters, so the end of the word is checked with a lookahead.
+  [/\b[CS]i[nñ]er[ -]?l[iíy]n?[kgc]?s?(?![\p{L}])/giu, 'SynerLink'],
   [/\bsap[ -]send\b/gi, 'SAPSEND'],
   [/\bde ?gram\b/gi, 'Deepgram'],
   [/\bone ?latam\b/gi, 'OneLATAM'],
