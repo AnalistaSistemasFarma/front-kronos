@@ -7,6 +7,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import { IconArrowUpRight, IconBrandGithub, IconFolderPlus, IconFolders, IconLink, IconMessages, IconSearch, IconSettings, IconUsers } from '@tabler/icons-react';
 import { apiGet, fechaCorta } from './api';
 import ProjectLogo from './ProjectLogo';
+import CompanyMark from './CompanyMark';
 import NuevoProyectoModal from './NuevoProyectoModal';
 import CatalogoReposModal from './permisos/CatalogoReposModal';
 import type { OpcionesPermisosDto } from '../../lib/proyectos/permisos-agentes-tipos';
@@ -27,6 +28,11 @@ import { resumenTrabajando, vistaEstadoAgente, type EstadoAgenteProyectoDto } fr
  * solicitudes que se le vinculan. Aquí solo aparecen los proyectos donde la
  * persona es miembro; el servidor no devuelve nada más.
  */
+
+/** idAgent of the agents whose live status says they are working now (fresh, not stale). */
+function workingAgents(estados: readonly EstadoAgenteProyectoDto[]): Set<number> {
+  return new Set(estados.filter((e) => vistaEstadoAgente(e, e.agent.displayName).trabajando).map((e) => e.agent.idAgent));
+}
 
 function TarjetaProyecto({ p, onAbrir, estados }: { p: ProyectoResumenDto; onAbrir: () => void; estados: EstadoAgenteProyectoDto[] }) {
   // «Orus está trabajando…» (2026-10-20): quién trabaja ahora en alguna conversación del proyecto.
@@ -56,7 +62,7 @@ function TarjetaProyecto({ p, onAbrir, estados }: { p: ProyectoResumenDto; onAbr
               {p.name}
             </Text>
             <Group gap={6} wrap='wrap' mt={6}>
-              <Badge size='xs' variant='light' color='blue' radius='sm' style={{ textTransform: 'none' }}>
+              <Badge size='xs' variant='light' color='blue' radius='sm' style={{ textTransform: 'none' }} leftSection={<CompanyMark name={p.company.companyName} size={10} />}>
                 {p.company.companyName}
               </Badge>
               <Badge size='xs' variant='default' radius='sm' style={{ textTransform: 'none' }}>
@@ -86,7 +92,7 @@ function TarjetaProyecto({ p, onAbrir, estados }: { p: ProyectoResumenDto; onAbr
       {vista && <LineaEstadoAgente vista={vista} subagentes={r.n > 1 ? 'no' : 'resumen'} testId='proyecto-tarjeta-estado' />}
 
       <Group justify='space-between' wrap='nowrap' gap='xs' className={css.cardFooter}>
-        <AgentesApilados agentes={p.agents} />
+        <AgentesApilados agentes={p.agents} trabajando={workingAgents(estados)} />
         <Group gap={6} wrap='nowrap'>
           <span className={css.cardStatChip} aria-label={`${p.conversationCount} conversaciones`}>
             <IconMessages size={12} /> {p.conversationCount}
