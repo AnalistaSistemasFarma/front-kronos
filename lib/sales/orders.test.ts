@@ -1,5 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { createdByOf, ORDERS_PAGE, ordersPath, toOrderRow } from './orders';
+import { canCloseOrder, closeTrace, CLOSE_TRACE_MAX, createdByOf, orderLogistics, ORDERS_PAGE, ordersPath, toOrderLine, toOrderRow } from './orders';
+
+describe('orders board · order view and close', () => {
+  it('logistics block and lines with requested quantity', () => {
+    expect(orderLogistics({ Address2: 'CRA 1', AddressExtension: { ShipToCity: 'Cali', ShipToCountry: 'CO', ShipToZipCode: '760001' }, PickRemark: 'Frágil' }))
+      .toEqual({ destination: 'CRA 1', city: 'Cali', country: 'CO', zipCode: '760001', pickRemark: 'Frágil' });
+    expect(orderLogistics({ Address: 'CLL 2' }).destination).toBe('CLL 2');
+    expect(toOrderLine({ ItemCode: 'A', U_HBT_Cantidad: 10, Quantity: 8, RemainingOpenQuantity: 8, Currency: 'COP', Price: 5, LineStatus: 'bost_Open' }))
+      .toMatchObject({ itemCode: 'A', requested: 10, quantity: 8, open: 8, currency: 'COP', price: 5, status: 'Abierta' });
+    expect(toOrderLine({ ItemCode: 'B' }).requested).toBeNull();
+  });
+  it('close reason as SAPSEND and only open orders can be closed', () => {
+    expect(closeTrace('Ana', '  cliente   canceló ')).toBe('Ana: cliente canceló');
+    expect(closeTrace('Ana', 'x'.repeat(400))).toHaveLength(CLOSE_TRACE_MAX);
+    expect(canCloseOrder({ DocumentStatus: 'bost_Open', Cancelled: 'tNO' })).toBe(true);
+    expect(canCloseOrder({ DocumentStatus: 'bost_Close', Cancelled: 'tNO' })).toBe(false);
+    expect(canCloseOrder({ DocumentStatus: 'bost_Open', Cancelled: 'tYES' })).toBe(false);
+  });
+});
 
 describe('panel de pedidos · ruta', () => {
   it('busca por cliente, NIT, OC y número; fechas, estado y origen', () => {

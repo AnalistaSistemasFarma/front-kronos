@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
-  Alert, Anchor, Badge, Breadcrumbs, Button, Card, Group, Loader, Modal, ScrollArea, SegmentedControl, Select, Table, Text, TextInput, Title,
+  Alert, Anchor, Badge, Breadcrumbs, Button, Card, Group, Loader, ScrollArea, SegmentedControl, Select, Table, Text, TextInput, Title,
 } from '@mantine/core';
 import { IconChevronRight, IconDownload, IconFileInvoice, IconSearch } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
-import RelationMap, { type RelDoc } from './RelationMap';
+import SalesOrderViewModal, { type OrderDetail } from './SalesOrderViewModal';
 
 /**
  * Sales orders board: firm sales orders in SAP (Orders), as the SAPSEND «Ordenes de Venta» board
@@ -23,15 +23,9 @@ interface Row {
   total: number; vat: number; currency: string; status: 'Abierto' | 'Cerrado' | 'Cancelado'; comments: string; interComments: string; createdBy: string;
   draftDocEntry: number | null; requestId: number | null;
 }
-interface Detail {
-  order: Row & { address: string };
-  lines: { itemCode: string; description: string; warehouse: string; quantity: number; open: number; price: number; total: number; status: string }[];
-  relations: RelDoc[];
-  warnings: string[];
-}
+type Detail = OrderDetail;
 
 const money = (v: number | null | undefined) => (v == null ? '—' : `$ ${Math.round(v).toLocaleString('es-CO')}`);
-const qty = (v: number) => v.toLocaleString('es-CO', { maximumFractionDigits: 2 });
 /** Badge color by the status text the API returns. */
 const STATUS_COLOR = new Map<string, string>([['Abierto', 'blue'], ['Cerrado', 'gray'], ['Cancelado', 'red']]);
 const statusColor = (status: string) => STATUS_COLOR.get(status) ?? 'gray';
@@ -276,49 +270,7 @@ export default function SalesOrdersBoard({ crumbs, showDetail = true }: {
         </Card>
       </div>
 
-      <Modal opened={Boolean(detail)} onClose={() => setDetail(null)} size='90%' title={<Text fw={700}>{`Orden de venta #${detail?.order.docNum ?? ''}`}</Text>} centered>
-        {detail && (
-          <>
-            <Group gap='xl' mb='md' wrap='wrap'>
-              <div><Text size='xs' c='dimmed'>Cliente</Text><Text size='sm' fw={600}>{detail.order.cardName}</Text><Text size='xs'>{detail.order.cardCode}</Text></div>
-              <div><Text size='xs' c='dimmed'>Punto de entrega</Text><Text size='sm'>{detail.order.shipTo || '—'}</Text><Text size='xs' c='dimmed' style={{ whiteSpace: 'pre-line', maxWidth: 280 }}>{detail.order.address}</Text></div>
-              <div><Text size='xs' c='dimmed'>Referencia (OC del cliente)</Text><Text size='sm'>{detail.order.numAtCard || '—'}</Text></div>
-              <div><Text size='xs' c='dimmed'>{'Creación / entrega'}</Text><Text size='sm'>{`${detail.order.docDate} · ${detail.order.dueDate}`}</Text></div>
-              <div><Text size='xs' c='dimmed'>Total</Text><Text size='sm' fw={700}>{money(detail.order.total)}</Text><Text size='xs' c='dimmed'>IVA {money(detail.order.vat)}</Text></div>
-              <div><Text size='xs' c='dimmed'>Estado</Text><Badge variant='light' color={statusColor(detail.order.status)}>{detail.order.status}</Badge></div>
-              <div><Text size='xs' c='dimmed'>Creado por</Text><Text size='sm'>{detail.order.createdBy || '—'}</Text></div>
-              {detail.order.requestId && (
-                <div><Text size='xs' c='dimmed'>Solicitud</Text><Anchor size='sm' component={Link} href={`/process/request-general/view-request?id=${detail.order.requestId}`}>#{detail.order.requestId}</Anchor></div>
-              )}
-            </Group>
-            {detail.order.comments && <Text size='sm' mb={4}><Text span c='dimmed'>{'Comentario para el cliente: '}</Text>{detail.order.comments}</Text>}
-            {detail.order.interComments && <Text size='sm' mb='md'><Text span c='dimmed'>{'Comentario interno (bodega): '}</Text>{detail.order.interComments}</Text>}
-            <RelationMap relations={detail.relations} warnings={detail.warnings} />
-            <ScrollArea type='auto'>
-              <Table withTableBorder striped verticalSpacing={4} style={{ minWidth: 820 }}>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>#</Table.Th><Table.Th>{'Artículo'}</Table.Th><Table.Th>{'Descripción'}</Table.Th><Table.Th>Bodega</Table.Th>
-                    <Table.Th style={{ textAlign: 'right' }}>Cantidad</Table.Th><Table.Th style={{ textAlign: 'right' }}>Pendiente</Table.Th>
-                    <Table.Th style={{ textAlign: 'right' }}>Precio</Table.Th><Table.Th style={{ textAlign: 'right' }}>Total</Table.Th><Table.Th>{'Línea'}</Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {detail.lines.map((l, i) => (
-                    <Table.Tr key={i}>
-                      <Table.Td>{i + 1}</Table.Td><Table.Td>{l.itemCode}</Table.Td><Table.Td>{l.description}</Table.Td><Table.Td>{l.warehouse}</Table.Td>
-                      <Table.Td style={{ textAlign: 'right' }}>{qty(l.quantity)}</Table.Td>
-                      <Table.Td style={{ textAlign: 'right' }}><Text size='sm' c={l.open > 0 ? 'orange' : 'dimmed'}>{qty(l.open)}</Text></Table.Td>
-                      <Table.Td style={{ textAlign: 'right' }}>{money(l.price)}</Table.Td><Table.Td style={{ textAlign: 'right' }}>{money(l.total)}</Table.Td>
-                      <Table.Td><Badge size='xs' variant='light' color={l.status === 'Abierta' ? 'blue' : 'gray'}>{l.status}</Badge></Table.Td>
-                    </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
-            </ScrollArea>
-          </>
-        )}
-      </Modal>
+      <SalesOrderViewModal detail={detail} companyId={companyId} onClose={() => setDetail(null)} onChanged={() => load(0, false)} />
     </div>
   );
 }
