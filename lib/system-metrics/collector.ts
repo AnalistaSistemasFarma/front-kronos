@@ -347,7 +347,10 @@ export function startSystemMetrics(): void {
         alertsPausedUntil = Number.POSITIVE_INFINITY;
         return;
       }
-      const { notified } = await job.runEarlyWarnings(pool, status.host, await job.defaultAlertDeps());
+      const { isBlockerCaptureActive } = await import('./capacityJob');
+      const { notified } = await job.runEarlyWarnings(pool, status.host, await job.defaultAlertDeps(), new Date(), {
+        blockerCaptureActive: isBlockerCaptureActive(),
+      });
       alertsTableWarned = false;
       if (notified.length) {
         console.warn(`[system-metrics] Alertas tempranas enviadas: ${notified.map((w) => w.key).join(', ')}`);
@@ -502,7 +505,13 @@ export function startSystemMetrics(): void {
       status.lastFlushAt = new Date().toISOString();
       status.pausedReason = null;
       status.lastError = null;
-      if (isPrimaryInstance()) void runAlerts(pool);
+      if (isPrimaryInstance()) {
+        // Capacity: 1-minute head-blocker capture, hourly disk/top queries, weekly report.
+        void import('./capacityJob')
+          .then((capacity) => capacity.runCapacityCycle(pool, status.host, sample.sampledAt))
+          .catch((error) => console.warn('[system-metrics] Capacidad:', errorMessage(error)));
+        void runAlerts(pool);
+      }
     } catch (error) {
       if (isMissingTableError(error)) {
         pausedUntil = Date.now() + PAUSE_WHEN_TABLE_MISSING_MS;
