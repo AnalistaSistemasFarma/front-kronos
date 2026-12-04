@@ -4,6 +4,11 @@
  * HTTPS for pending recordings, downloads the audio, transcribes it on THIS machine with Whisper and
  * posts the transcript back. No inbound port, no third party: the audio never leaves the company.
  *
+ * Since 2026-12-04 it also transcribes CHAT VOICE NOTES (CHAT_VOICE_STT_PROVIDER=whisper-local on the
+ * server). That is a second, independent loop: it long-polls /api/chat/voice-transcriptions/worker/claim
+ * (the server answers as soon as a note arrives, shortest first) so a note is never stuck behind a
+ * long meeting, and the agent gets the text within seconds.
+ *
  * Engines (both local):
  *   whisperkit  `whisperkit-cli` (Apple Silicon, Neural Engine) — default on the fleet Macs.
  *   whispercpp  `whisper-cli` from whisper.cpp with a ggml model file.
@@ -23,6 +28,8 @@
  *   POLL_MS                    default 20000
  *   WORK_DIR                   temp folder (default <tmp>/meeting-transcriber); cleaned after each job
  *   PROMPT                     vocabulary hint (whisper.cpp only; it breaks whisperkit-cli output)
+ *   VOICE_NOTES                1 (default) = also transcribe chat voice notes; 0 = meetings only
+ *   VOICE_WAIT_S               long-poll seconds of the voice note claim (default 20, max 25)
  *
  * Usage:  node worker.mjs --env ~/.horus/meeting-transcriber.env [--once]
  */
@@ -61,6 +68,8 @@ const cfg = {
   ffprobe: process.env.FFPROBE_BIN || '/opt/homebrew/bin/ffprobe',
   pollMs: Math.max(5000, Number(process.env.POLL_MS) || 20000),
   workDir: process.env.WORK_DIR || path.join(os.tmpdir(), 'meeting-transcriber'),
+  voiceNotes: process.env.VOICE_NOTES !== '0',
+  voiceWaitS: Math.min(25, Math.max(0, Number(process.env.VOICE_WAIT_S ?? 20) || 0)),
   prompt: process.env.PROMPT || 'Reunión de trabajo en español de Colombia. SynerLink, SAP, SAPSEND, Kronos, OneLATAM, Farmalogica, Abamia, Meditrack, Kelab, GSS.',
 };
 
@@ -207,25 +216,83 @@ async function processJob(job) {
   }
 }
 
+/* ───────────── Chat voice notes (2026-12-04) ───────────── */
+
+async function processVoiceJob(job) {
+  const started = Date.now();
+  const dir = path.join(cfg.workDir, `voice-${job.id}-${started}`);
+  await mkdir(dir, { recursive: true });
+  try {
+    const ext = String(job.mimeType).includes('mp4') ? 'm4a' : String(job.mimeType).includes('ogg') ? 'ogg' : 'webm';
+    const src = path.join(dir, `nota.${ext}`);
+    const wav = path.join(dir, 'nota.wav');
+    const res = await fetch(`${cfg.url}/api/chat/voice-transcriptions/worker/${job.id}/audio`, { headers });
+    if (!res.ok) throw new Error(`audio de la nota → HTTP ${res.status}`);
+    await writeFile(src, Buffer.from(await res.arrayBuffer()));
+    await run(cfg.ffmpeg, ['-nostdin', '-y', '-loglevel', 'error', '-i', src, '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', wav], { timeoutMs: 5 * 60_000 });
+    const parts = await transcribe(wav, dir);
+    const text = parts.map((p) => p.text).join(' ').replace(/\s+/g, ' ').trim();
+    const r = await api('POST', `/api/chat/voice-transcriptions/worker/${job.id}/result`, { text, model: modelName(), processingMs: Date.now() - started });
+    log(`nota de voz ${job.id} (${Math.round((job.durationMs ?? 0) / 1000)} s de audio): ${r.status ?? 'lista'} en ${((Date.now() - started) / 1000).toFixed(1)} s${r.lateNotice ? ', con aviso aparte al asistente' : ''}`);
+  } catch (error) {
+    log(`nota de voz ${job.id}: error`, error.message);
+    await api('POST', `/api/chat/voice-transcriptions/worker/${job.id}/result`, { error: String(error.message).slice(0, 400) }).catch((e) => log('no se pudo reportar el error', e.message));
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
 let stopping = false;
 process.on('SIGTERM', () => (stopping = true));
 process.on('SIGINT', () => (stopping = true));
 
-log(`transcriptor iniciado: motor ${modelName()}, servidor ${new URL(cfg.url).host}, sondeo cada ${cfg.pollMs / 1000} s`);
-let failures = 0;
-while (!stopping) {
-  try {
-    const { job } = await api('POST', '/api/meeting-recordings/worker/claim');
-    failures = 0;
-    if (job) {
-      await processJob(job);
-      continue; // look for the next one right away
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function meetingLoop() {
+  let failures = 0;
+  while (!stopping) {
+    try {
+      const { job } = await api('POST', '/api/meeting-recordings/worker/claim');
+      failures = 0;
+      if (job) {
+        await processJob(job);
+        continue; // look for the next one right away
+      }
+    } catch (error) {
+      failures += 1;
+      if (failures === 1 || failures % 30 === 0) log('sondeo falló:', error.message);
     }
-  } catch (error) {
-    failures += 1;
-    if (failures === 1 || failures % 30 === 0) log('sondeo falló:', error.message);
+    if (once) break;
+    await sleep(Math.min(cfg.pollMs * 2 ** Math.min(failures, 4), 5 * 60_000));
   }
-  if (once) break;
-  await new Promise((r) => setTimeout(r, Math.min(cfg.pollMs * 2 ** Math.min(failures, 4), 5 * 60_000)));
 }
+
+async function voiceLoop() {
+  let failures = 0;
+  while (!stopping) {
+    try {
+      const { job, enabled } = await api('POST', `/api/chat/voice-transcriptions/worker/claim?wait=${cfg.voiceWaitS}`);
+      failures = 0;
+      if (job) {
+        await processVoiceJob(job);
+        continue;
+      }
+      if (once) break;
+      // Feature off on the server: ask again in a minute (no busy loop).
+      if (enabled === false) await sleep(60_000);
+      else if (cfg.voiceWaitS < 5) await sleep(5_000);
+    } catch (error) {
+      failures += 1;
+      if (failures === 1 || failures % 30 === 0) log('sondeo de notas de voz falló:', error.message);
+      if (once) break;
+      await sleep(Math.min(5_000 * 2 ** Math.min(failures, 6), 5 * 60_000));
+    }
+  }
+}
+
+log(
+  `transcriptor iniciado: motor ${modelName()}, servidor ${new URL(cfg.url).host}, reuniones cada ${cfg.pollMs / 1000} s` +
+    (cfg.voiceNotes ? `, notas de voz por sondeo largo de ${cfg.voiceWaitS} s` : ', sin notas de voz')
+);
+await Promise.all([meetingLoop(), cfg.voiceNotes ? voiceLoop() : Promise.resolve()]);
 log('transcriptor detenido');
