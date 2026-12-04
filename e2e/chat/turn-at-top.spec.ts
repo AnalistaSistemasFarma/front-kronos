@@ -30,7 +30,12 @@ test.describe('Chat · turno arriba · celular', () => {
         const vp = document.querySelector('.chat-thread__scroll .mantine-ScrollArea-viewport') as HTMLElement;
         const ownBubbles = document.querySelectorAll('.chat-bubble--user');
         const row = ownBubbles[ownBubbles.length - 1].closest('.chat-msg') as HTMLElement;
-        return Math.round(row.getBoundingClientRect().top - vp.getBoundingClientRect().top);
+        // The glass header floats over the list: measure from its bottom edge.
+        const style = getComputedStyle(vp);
+        const covered =
+          (parseFloat(style.getPropertyValue('--chat-header-offset')) || 0) +
+          (parseFloat(style.getPropertyValue('--chat-bars-height')) || 0);
+        return Math.round(row.getBoundingClientRect().top - vp.getBoundingClientRect().top - covered);
       });
     await expect.poll(distancia).toBeGreaterThanOrEqual(4);
     await expect.poll(distancia).toBeLessThanOrEqual(12);

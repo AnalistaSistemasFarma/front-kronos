@@ -32,6 +32,7 @@ import {
 import toast from 'react-hot-toast';
 import AgentAvatar from '../chat/AgentAvatar';
 import ChatThread from '../chat/ChatThread';
+import ChatThreadHeader from '../chat/ChatThreadHeader';
 import { EsqueletoHilo } from '../chat/ChatSkeletons';
 import type { ChatAgentDto } from '../../lib/chat/client';
 import type { ProyectoDetalleDto } from '../../lib/proyectos/tipos';
@@ -550,56 +551,71 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     }
   };
 
+  // Glass header (2026-12-04, as in the chat): the project logo when it has
+  // one, otherwise the agent, centered; the name in a pill.
   const cabeceraHilo = conversacion && agenteConversacion && proyecto && (
-    // Celular (2026-11-14): cabecera de UNA fila compacta, como el chat interno.
-    <Group justify='space-between' p={escritorio ? 'sm' : 'xs'} className='chat-panel__header' wrap='nowrap'>
-      <Group gap={escritorio ? 'sm' : 'xs'} wrap='nowrap' style={{ minWidth: 0 }}>
-        {!escritorio && (
+    <ChatThreadHeader
+      compact={escritorio}
+      testId='proyecto-hilo-cabecera'
+      avatar={
+        proyecto.logoVersion ? (
+          <span className='chat-glass-header__logo'>
+            <ProjectLogo idProject={proyecto.idProject} name={proyecto.name} description={proyecto.description} logoVersion={proyecto.logoVersion} />
+          </span>
+        ) : (
+          <AgentAvatar code={agenteConversacion.code} displayName={agenteConversacion.displayName} avatarUrl={agenteConversacion.avatarUrl} avatarVersion={agenteConversacion.avatarVersion} size={escritorio ? 46 : 60} showStatus={false} withTooltip={false} />
+        )
+      }
+      title={conversacion.title ?? 'Conversación'}
+      subtitle={
+        <>
+          {proyecto.name} · {agenteConversacion.displayName}
+          {mencionables.length > 0 && ` · con @: ${mencionables.map((m) => m.nombre).join(', ')}`}
+        </>
+      }
+      left={
+        !escritorio ? (
           <ActionIcon variant='subtle' color='gray' size={44} onClick={() => setIdConversacion(null)} aria-label='Volver al proyecto'>
             <IconArrowLeft size={20} />
           </ActionIcon>
-        )}
-        <AgentAvatar code={agenteConversacion.code} displayName={agenteConversacion.displayName} avatarUrl={agenteConversacion.avatarUrl} avatarVersion={agenteConversacion.avatarVersion} size={escritorio ? 36 : 30} showStatus={false} withTooltip={false} />
-        <Box style={{ minWidth: 0 }}>
-          <Text fw={600} size='sm' className={css.truncar}>
-            {conversacion.title ?? 'Conversación'}
-          </Text>
-          <Text size='xs' c='dimmed' className={css.truncar}>
-            {proyecto.name} · {agenteConversacion.displayName}
-            {mencionables.length > 0 && ` · con @: ${mencionables.map((m) => m.nombre).join(', ')}`}
-          </Text>
-        </Box>
-      </Group>
-      {conversacion.puedoGestionar && (
-        <Menu position='bottom-end' withinPortal shadow='md'>
-          <Menu.Target>
-            <ActionIcon variant='subtle' color='gray' size={44} aria-label='Opciones de la conversación' data-testid='proyecto-hilo-opciones'>
-              <IconDotsVertical size={20} />
-            </ActionIcon>
-          </Menu.Target>
-          <Menu.Dropdown>
-            <Menu.Item leftSection={<IconPencil size={16} />} onClick={() => setModal('renombrar')} data-testid='proyecto-hilo-renombrar'>
-              Renombrar
-            </Menu.Item>
-            <Menu.Item color='red' leftSection={<IconTrash size={16} />} onClick={() => eliminarConversacion(conversacion)} data-testid='proyecto-hilo-eliminar'>
-              Eliminar
-            </Menu.Item>
-          </Menu.Dropdown>
-        </Menu>
-      )}
-    </Group>
+        ) : null
+      }
+      right={
+        <>
+          {conversacion.puedoGestionar && (
+            <Menu position='bottom-end' withinPortal shadow='md'>
+              <Menu.Target>
+                <ActionIcon variant='subtle' color='gray' size={44} aria-label='Opciones de la conversación' data-testid='proyecto-hilo-opciones'>
+                  <IconDotsVertical size={20} />
+                </ActionIcon>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Item leftSection={<IconPencil size={16} />} onClick={() => setModal('renombrar')} data-testid='proyecto-hilo-renombrar'>
+                  Renombrar
+                </Menu.Item>
+                <Menu.Item color='red' leftSection={<IconTrash size={16} />} onClick={() => eliminarConversacion(conversacion)} data-testid='proyecto-hilo-eliminar'>
+                  Eliminar
+                </Menu.Item>
+              </Menu.Dropdown>
+            </Menu>
+          )}
+        </>
+      }
+      below={
+        // Phone: the thread covers the project header; the meter pill stays on top.
+        !escritorio ? (
+          <div className={css.medidorMovil}>
+            <MedidorConsumo agentes={consumo} cargado={consumoCargado} />
+          </div>
+        ) : null
+      }
+    />
   );
 
   const hilo =
     conversacion && agenteConversacion && proyecto ? (
       <>
         {cabeceraHilo}
-        {/* Celular: el hilo va a pantalla completa y tapa el encabezado; la píldora sigue arriba, a la derecha. */}
-        {!escritorio && (
-          <div className={css.medidorMovil}>
-            <MedidorConsumo agentes={consumo} cargado={consumoCargado} />
-          </div>
-        )}
         <ChatThread
           key={conversacion.id}
           agent={agenteConversacion}
