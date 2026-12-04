@@ -35,13 +35,13 @@ describe('voice note body', () => {
   it('round-trips a transcript and the duration', () => {
     const body = buildVoiceNoteBody(42_000, '  hola,\n le comento   que ya quedó ');
     expect(body).toBe('[Nota de voz · 0:42]\nTranscripción automática: hola, le comento que ya quedó');
-    expect(parseVoiceNoteBody(body)).toEqual({ durationMs: 42_000, transcript: 'hola, le comento que ya quedó' });
+    expect(parseVoiceNoteBody(body)).toEqual({ durationMs: 42_000, transcript: 'hola, le comento que ya quedó', pending: false });
   });
 
   it('says when there is no transcript', () => {
     const body = buildVoiceNoteBody(5_000, null);
     expect(body).toContain('Sin transcripción automática');
-    expect(parseVoiceNoteBody(body)).toEqual({ durationMs: 5_000, transcript: null });
+    expect(parseVoiceNoteBody(body)).toEqual({ durationMs: 5_000, transcript: null, pending: false });
   });
 
   it('caps very long transcripts under the body limit', () => {

@@ -7,6 +7,7 @@ import { notifyProjectMention, personasDelProyecto } from './notifyProjectMentio
 import { notifyPeopleMessage } from './notifyPeople';
 import type { ConversationGuard } from './http';
 import type { UploadedChatAttachment } from './attachmentStorage';
+import type { Prisma } from '../../app/generated/prisma';
 
 /** Una puerta de conversación YA superada (sin la rama de error). */
 export type ConversationGuardOk = Exclude<ConversationGuard, { response: unknown }>;
@@ -32,6 +33,8 @@ export async function publicarMensajeDePersona(
     clientIp: string | null;
     userAgent: string | null;
     now: Date;
+    /** Voice note for the self-hosted worker (2026-12-04): created in the SAME write as the message. */
+    voiceJob?: Prisma.ChatVoiceTranscriptionCreateWithoutMessageInput | null;
   }
 ) {
   const { body, uploaded, now } = datos;
@@ -104,6 +107,9 @@ export async function publicarMensajeDePersona(
         ...(idReplyTo !== null ? { id_reply_to: idReplyTo } : {}),
         // Mensaje y adjuntos, una sola escritura: o entran los dos o ninguno.
         ...(uploaded.length > 0 ? { attachments: { create: uploaded } } : {}),
+        // Transcription job, also in the same write: an agent must never see the note without it
+        // (the row is what holds the message back from the inbox until the text is in).
+        ...(datos.voiceJob ? { voiceTranscription: { create: datos.voiceJob } } : {}),
         // Mensaje y entregas, también: ver la nota de arriba.
         ...(entregas.idAgents.length > 0
           ? {

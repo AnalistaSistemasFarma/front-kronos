@@ -8286,6 +8286,11 @@ summary {
   opacity: 0.85;
 }
 
+.chat-nota-voz__transcribiendo {
+  display: inline-flex;
+  align-items: center;
+}
+
 .chat-nota-voz__texto {
   margin-top: 4px;
   white-space: pre-wrap;
