@@ -29,6 +29,8 @@
  *   WORK_DIR                   temp folder (default <tmp>/meeting-transcriber); cleaned after each job
  *   PROMPT                     vocabulary hint (whisper.cpp only; it breaks whisperkit-cli output)
  *   VOICE_NOTES                1 (default) = also transcribe chat voice notes; 0 = meetings only
+ *   MEETINGS                   1 (default) = meeting recordings too; 0 = voice notes only (a server
+ *                              without «Grabar reunión», e.g. production before that release)
  *   VOICE_WAIT_S               long-poll seconds of the voice note claim (default 20, max 25)
  *
  * Usage:  node worker.mjs --env ~/.horus/meeting-transcriber.env [--once]
@@ -69,6 +71,7 @@ const cfg = {
   pollMs: Math.max(5000, Number(process.env.POLL_MS) || 20000),
   workDir: process.env.WORK_DIR || path.join(os.tmpdir(), 'meeting-transcriber'),
   voiceNotes: process.env.VOICE_NOTES !== '0',
+  meetings: process.env.MEETINGS !== '0',
   voiceWaitS: Math.min(25, Math.max(0, Number(process.env.VOICE_WAIT_S ?? 20) || 0)),
   prompt: process.env.PROMPT || 'Reunión de trabajo en español de Colombia. SynerLink, SAP, SAPSEND, Kronos, OneLATAM, Farmalogica, Abamia, Meditrack, Kelab, GSS.',
 };
@@ -291,8 +294,9 @@ async function voiceLoop() {
 }
 
 log(
-  `transcriptor iniciado: motor ${modelName()}, servidor ${new URL(cfg.url).host}, reuniones cada ${cfg.pollMs / 1000} s` +
+  `transcriptor iniciado: motor ${modelName()}, servidor ${new URL(cfg.url).host}, ` +
+    (cfg.meetings ? `reuniones cada ${cfg.pollMs / 1000} s` : 'sin reuniones') +
     (cfg.voiceNotes ? `, notas de voz por sondeo largo de ${cfg.voiceWaitS} s` : ', sin notas de voz')
 );
-await Promise.all([meetingLoop(), cfg.voiceNotes ? voiceLoop() : Promise.resolve()]);
+await Promise.all([cfg.meetings ? meetingLoop() : Promise.resolve(), cfg.voiceNotes ? voiceLoop() : Promise.resolve()]);
 log('transcriptor detenido');
