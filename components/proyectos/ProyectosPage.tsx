@@ -30,7 +30,7 @@ import { resumenTrabajando, vistaEstadoAgente, type EstadoAgenteProyectoDto } fr
  */
 
 /** idAgent of the agents whose live status says they are working now (fresh, not stale). */
-function agentesTrabajando(estados: readonly EstadoAgenteProyectoDto[]): Set<number> {
+function workingAgents(estados: readonly EstadoAgenteProyectoDto[]): Set<number> {
   return new Set(estados.filter((e) => vistaEstadoAgente(e, e.agent.displayName).trabajando).map((e) => e.agent.idAgent));
 }
 
@@ -92,7 +92,7 @@ function TarjetaProyecto({ p, onAbrir, estados }: { p: ProyectoResumenDto; onAbr
       {vista && <LineaEstadoAgente vista={vista} subagentes={r.n > 1 ? 'no' : 'resumen'} testId='proyecto-tarjeta-estado' />}
 
       <Group justify='space-between' wrap='nowrap' gap='xs' className={css.cardFooter}>
-        <AgentesApilados agentes={p.agents} trabajando={agentesTrabajando(estados)} />
+        <AgentesApilados agentes={p.agents} trabajando={workingAgents(estados)} />
         <Group gap={6} wrap='nowrap'>
           <span className={css.cardStatChip} aria-label={`${p.conversationCount} conversaciones`}>
             <IconMessages size={12} /> {p.conversationCount}
