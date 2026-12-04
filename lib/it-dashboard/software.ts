@@ -102,6 +102,15 @@ export const SOFTWARE_TEXT_LIMITS = { description: 300, provider: 100, assignedT
 /** True when the record has renewals (expiration date, notices, license type). */
 export const hasRenewals = (kind: string, category: string) => kind !== 'software' || category === 'licenciado' || category === '';
 
+/** Costo total = number of licenses × unit cost (2026-12-04). Null when either is missing. */
+export function softwareTotalCost(licenses: number | string | null | undefined, unitCost: number | string | null | undefined): number | null {
+  if (licenses === '' || licenses == null || unitCost === '' || unitCost == null) return null;
+  const l = Number(licenses);
+  const c = Number(unitCost);
+  if (!Number.isFinite(l) || !Number.isFinite(c)) return null;
+  return Math.round(l * c * 100) / 100;
+}
+
 export const kindLabel = (v: string | null | undefined) => SOFTWARE_KINDS.find((k) => k.value === v)?.label ?? '';
 export const licenseTypeLabel = (v: string | null | undefined) =>
   LICENSE_TYPES.find((k) => k.value === v)?.label ?? '';
