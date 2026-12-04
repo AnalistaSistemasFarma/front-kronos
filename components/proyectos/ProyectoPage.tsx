@@ -239,7 +239,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
   const estados = useEstadosAgentes(semillaEstados, (e) => e.idProject === idProject);
 
   // Agents working now in any conversation of this project: ring on their stacked avatars.
-  const agentesTrabajandoIds = useMemo(
+  const workingAgentIds = useMemo(
     () =>
       new Set(
         [...estados.values()].filter((e) => vistaEstadoAgente(e, e.agent.displayName).trabajando).map((e) => e.agent.idAgent)
@@ -569,7 +569,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
   // Glass header (2026-12-04, as in the chat): the project logo when it has
   // one, otherwise the agent, centered; the name in a pill.
   // Same pulsing ring as the chat avatar while the thread agent is working (2026-12-04).
-  const hiloTrabajando =
+  const threadWorking =
     !!conversacion &&
     vistaEstadoAgente(estados.get(conversacion.id) ?? conversacion.agentStatus ?? null, conversacion.agent.displayName).trabajando;
   const cabeceraHilo = conversacion && agenteConversacion && proyecto && (
@@ -577,7 +577,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
       compact={escritorio}
       testId='proyecto-hilo-cabecera'
       avatar={
-        <span className={css.hiloAro} data-trabajando={hiloTrabajando ? 'true' : undefined}>
+        <span className={css.threadRing} data-trabajando={threadWorking ? 'true' : undefined}>
           {proyecto.logoVersion ? (
             <span className='chat-glass-header__logo'>
               <ProjectLogo idProject={proyecto.idProject} name={proyecto.name} description={proyecto.description} logoVersion={proyecto.logoVersion} />
@@ -791,7 +791,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
             )}
           </Group>
           <Group gap={8} mt={8} wrap='nowrap'>
-            <AgentesApilados agentes={proyecto.agents} size={24} trabajando={agentesTrabajandoIds} />
+            <AgentesApilados agentes={proyecto.agents} size={24} trabajando={workingAgentIds} />
             <Text size='xs' c='dimmed' className={css.truncar}>
               {proyecto.agents.map((a) => a.displayName).join(', ')}
             </Text>
