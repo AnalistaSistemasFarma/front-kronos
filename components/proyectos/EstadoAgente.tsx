@@ -36,7 +36,10 @@ export function LineaEstadoAgente({
   return (
     <Box role='status' aria-live='polite' data-testid={testId} className={css.estadoAgente}>
       <Group gap={6} wrap='nowrap' align='center'>
-        <LogoPensando variante={vista.variante} size={20} />
+        {/* Same spinning ring as the chat activity row (2026-12-04). */}
+        <span className='chat-aro' data-variante={vista.variante}>
+          <LogoPensando variante={vista.variante} size={20} />
+        </span>
         <div style={{ minWidth: 0, flex: 1 }}>
           <Text size='xs' c='blue' fw={600} className={css.truncar}>
             {nombre ?? vista.texto}

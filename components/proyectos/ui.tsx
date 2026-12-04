@@ -23,7 +23,16 @@ export function BadgeRol({ role }: { role: ProjectRole }) {
 }
 
 /** Avatares de los agentes del proyecto, encimados (máx. 4 + contador). */
-export function AgentesApilados({ agentes, size = 26 }: { agentes: AgenteMiniDto[]; size?: number }) {
+export function AgentesApilados({
+  agentes,
+  size = 26,
+  trabajando,
+}: {
+  agentes: AgenteMiniDto[];
+  size?: number;
+  /** idAgent of the agents working right now: they get the spinning chat ring (2026-12-04). */
+  trabajando?: ReadonlySet<number>;
+}) {
   const visibles = agentes.slice(0, 4);
   const resto = agentes.length - visibles.length;
   return (
@@ -39,6 +48,7 @@ export function AgentesApilados({ agentes, size = 26 }: { agentes: AgenteMiniDto
             size={size}
             showStatus={false}
             withTooltip={false}
+            working={trabajando?.has(a.idAgent) ?? false}
           />
         ))}
         {resto > 0 && (
