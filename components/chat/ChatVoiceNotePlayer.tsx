@@ -15,6 +15,51 @@ import { formatVoiceDuration, parseVoiceNoteBody } from '../../lib/chat/voice-no
 
 const SPEEDS = [1, 1.5, 2] as const;
 
+/** How often the bubble asks for the transcript of a note the self-hosted worker is transcribing. */
+const TRANSCRIPT_POLL_MS = 2500;
+/** After this the bubble stops asking (the worker is down; the note still plays). */
+const TRANSCRIPT_POLL_MAX_MS = 10 * 60_000;
+
+type LiveTranscript = { status: 'waiting' | 'done' | 'none' | 'stale'; text: string | null };
+
+/**
+ * Transcript of a note the self-hosted Whisper is still working on (2026-12-04): the body says
+ * «en curso», so the bubble asks /api/chat/voice-transcriptions/<id> until the text is in.
+ */
+function useLiveTranscript(messageId: number, active: boolean): LiveTranscript | null {
+  const [live, setLive] = useState<LiveTranscript | null>(null);
+  useEffect(() => {
+    if (!active || messageId <= 0) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const started = Date.now();
+    const tick = async () => {
+      try {
+        const res = await fetch(`/api/chat/voice-transcriptions/${messageId}`, { credentials: 'same-origin', cache: 'no-store' });
+        if (res.ok) {
+          const data = (await res.json()) as { status?: string; transcript?: string | null; stale?: boolean };
+          if (stopped) return;
+          if (data.status === 'done' && data.transcript) return setLive({ status: 'done', text: data.transcript });
+          if (data.status === 'empty' || data.status === 'error' || data.status === 'none') return setLive({ status: 'none', text: null });
+          if (data.stale) return setLive({ status: 'stale', text: null });
+          setLive({ status: 'waiting', text: null });
+        } else if (res.status === 404 || res.status === 401) {
+          return;
+        }
+      } catch {
+        /* network hiccup: try again on the next tick */
+      }
+      if (!stopped && Date.now() - started < TRANSCRIPT_POLL_MAX_MS) timer = setTimeout(() => void tick(), TRANSCRIPT_POLL_MS);
+    };
+    timer = setTimeout(() => void tick(), 1200);
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [messageId, active]);
+  return live;
+}
+
 /**
  * Voice note inside a bubble (2026-11-26): play/pause, progress you can drag,
  * time, speed 1x/1.5x/2x, download, and the automatic transcript collapsed
@@ -33,6 +78,7 @@ export default function ChatVoiceNotePlayer({ message }: { message: ChatMessageD
   const parsed = parseVoiceNoteBody(message.body);
   const attachment = message.attachments[0];
   const pending = Boolean(message.pending) || !attachment?.downloadUrl;
+  const live = useLiveTranscript(message.id, !pending && parsed?.pending === true);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const urlRef = useRef<string | null>(null);
@@ -129,7 +175,8 @@ export default function ChatVoiceNotePlayer({ message }: { message: ChatMessageD
   };
 
   const progress = durationS > 0 ? Math.min(1, current / durationS) : 0;
-  const transcript = parsed?.transcript ?? null;
+  const transcript = parsed?.transcript ?? (live?.status === 'done' ? live.text : null);
+  const transcribing = !transcript && parsed?.pending === true && live?.status !== 'none' && live?.status !== 'stale';
 
   return (
     <div className='chat-nota-voz' data-testid='chat-nota-voz'>
@@ -209,6 +256,11 @@ export default function ChatVoiceNotePlayer({ message }: { message: ChatMessageD
         <Text size='xs' className='chat-text-muted' mt={4}>
           {message.failed ? 'No se pudo enviar la nota de voz.' : 'Enviando y transcribiendo…'}
         </Text>
+      ) : transcribing ? (
+        <Text size='xs' className='chat-text-muted chat-nota-voz__transcribiendo' mt={4} data-testid='chat-nota-voz-transcribiendo'>
+          <Loader size={10} type='dots' mr={6} aria-hidden />
+          Transcribiendo…
+        </Text>
       ) : transcript ? (
         <>
           <UnstyledButton
@@ -228,7 +280,7 @@ export default function ChatVoiceNotePlayer({ message }: { message: ChatMessageD
         </>
       ) : (
         <Text size='xs' className='chat-text-muted' mt={4}>
-          Sin transcripción automática.
+          {live?.status === 'stale' ? 'La transcripción está demorada; el audio sigue disponible.' : 'Sin transcripción automática.'}
         </Text>
       )}
     </div>

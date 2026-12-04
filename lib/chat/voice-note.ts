@@ -41,6 +41,14 @@ export const MAX_VOICE_TRANSCRIPT_CHARS = 7000;
 const BODY_HEADER = /^\[Nota de voz · (\d{1,2}):(\d{2})\]/;
 const TRANSCRIPT_LABEL = 'Transcripción automática:';
 const NO_TRANSCRIPT_TEXT = 'Sin transcripción automática; el audio va adjunto.';
+/**
+ * Body while the self-hosted worker transcribes (2026-12-04, CHAT_VOICE_STT_PROVIDER=whisper-local).
+ * Agents normally never see it (the message is held until the transcript is in); if the worker is
+ * late, the agent gets the audio with this line and the transcript follows in a separate notice.
+ */
+const PENDING_TEXT = 'Transcripción automática en curso; el audio va adjunto y el texto llegará en un mensaje aparte.';
+/** First line of the notice that carries a transcript that arrived after the agent got the audio. */
+const LATE_NOTICE_HEADER = 'Transcripción de la nota de voz anterior';
 
 /* ─────────────────────────── Duration ─────────────────────────── */
 
@@ -74,17 +82,25 @@ export function cleanTranscript(raw: unknown): string {
   return `${text.slice(0, MAX_VOICE_TRANSCRIPT_CHARS - 1).trimEnd()}…`;
 }
 
-/** The stored body of a voice note. */
-export function buildVoiceNoteBody(durationMs: number, transcript: string | null): string {
+/** The stored body of a voice note. `pending` = the self-hosted worker has not answered yet. */
+export function buildVoiceNoteBody(durationMs: number, transcript: string | null, options: { pending?: boolean } = {}): string {
   const header = `[Nota de voz · ${formatVoiceDuration(durationMs)}]`;
   const text = cleanTranscript(transcript);
-  return text ? `${header}\n${TRANSCRIPT_LABEL} ${text}` : `${header}\n${NO_TRANSCRIPT_TEXT}`;
+  if (text) return `${header}\n${TRANSCRIPT_LABEL} ${text}`;
+  return `${header}\n${options.pending ? PENDING_TEXT : NO_TRANSCRIPT_TEXT}`;
+}
+
+/** Notice for the agents when the transcript arrived after they had picked up the audio. */
+export function buildLateTranscriptNotice(durationMs: number, transcript: string): string {
+  return `[${LATE_NOTICE_HEADER} · ${formatVoiceDuration(durationMs)}]\n${TRANSCRIPT_LABEL} ${cleanTranscript(transcript)}`;
 }
 
 export interface ParsedVoiceNoteBody {
   durationMs: number;
-  /** null = no automatic transcript (not configured, failed or silence). */
+  /** null = no automatic transcript (not configured, failed, silence or still pending). */
   transcript: string | null;
+  /** The self-hosted worker is still transcribing it. */
+  pending: boolean;
 }
 
 /** Reads a body written by buildVoiceNoteBody, or null when it is not one. */
@@ -95,7 +111,7 @@ export function parseVoiceNoteBody(body: string | null | undefined): ParsedVoice
   const durationMs = (Number(match[1]) * 60 + Number(match[2])) * 1000;
   const rest = text.slice(match[0].length).trim();
   const transcript = rest.startsWith(TRANSCRIPT_LABEL) ? rest.slice(TRANSCRIPT_LABEL.length).trim() : '';
-  return { durationMs, transcript: transcript || null };
+  return { durationMs, transcript: transcript || null, pending: !transcript && rest === PENDING_TEXT };
 }
 
 /* ─────────────────────────── Audio files ─────────────────────────── */

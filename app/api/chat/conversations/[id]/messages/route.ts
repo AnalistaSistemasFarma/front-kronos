@@ -33,6 +33,7 @@ import {
 import { prepareVoiceNote } from '../../../../../../lib/chat/voice-note-server';
 import { transcribeVoiceNote, type VoiceTranscriptionResult } from '../../../../../../lib/chat/voice-transcription';
 import { buildVoiceNoteBody, type AudioContainer } from '../../../../../../lib/chat/voice-note';
+import { voiceJobCreate } from '../../../../../../lib/chat/voice-transcription-queue';
 
 /**
  * Histórico de mensajes de una conversación, MÁS RECIENTES PRIMERO y paginado
@@ -241,12 +242,18 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       }
     }
 
+    // Self-hosted Whisper (CHAT_VOICE_STT_PROVIDER=whisper-local, 2026-12-04): the note is saved now
+    // with a «transcribing» body and a job for the worker; the agents get it when the text is in
+    // (lib/chat/voice-transcription-queue.ts).
+    const voiceJob = voice ? voiceJobCreate(voice.durationMs, now) : null;
     if (voice) {
       const result = await transcription;
       if (result && result.status === 'failed') {
         console.warn(`[chat] voice note transcription failed (${result.reason}); saved without transcript.`);
       }
-      body = buildVoiceNoteBody(voice.durationMs, result?.status === 'ok' ? result.text : null);
+      body = voiceJob
+        ? buildVoiceNoteBody(voice.durationMs, null, { pending: true })
+        : buildVoiceNoteBody(voice.durationMs, result?.status === 'ok' ? result.text : null);
     }
 
     // Mensaje + adjuntos + entregas + bandeja en una transacción, y el push
@@ -258,6 +265,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       clientIp,
       userAgent,
       now,
+      voiceJob,
     });
 
     return jsonNoStore(
