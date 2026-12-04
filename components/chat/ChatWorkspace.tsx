@@ -132,6 +132,12 @@ type Seleccion =
   | { tipo: 'persona'; id: number }
   | null;
 
+/** Header status line of an agent thread: only while it is working. */
+function headerAgentActivity(status: Parameters<typeof describeAgentStatus>[0]): string | undefined {
+  const view = describeAgentStatus(status);
+  return view.busy ? view.label : undefined;
+}
+
 function AgentCard({
   agent,
   unread,
@@ -1618,7 +1624,6 @@ export default function ChatWorkspace({
             />
           }
           title={nombre}
-          subtitle='Conversación privada'
           left={botonVolver}
           below={filaHerramientas()}
           right={
@@ -1679,11 +1684,15 @@ export default function ChatWorkspace({
               avatarVersion={selectedAgent.avatarVersion}
               status={overview.statusByAgent.get(selectedAgent.idAgent) ?? null}
               size={headerAvatarSize}
+              showStatus={false}
               withTooltip={false}
             />
           }
           title={selectedAgent.displayName}
-          subtitle={describeAgentStatus(overview.statusByAgent.get(selectedAgent.idAgent) ?? null).label}
+          // No idle line ("Disponible") and no presence dot (2026-12-04, Nicolás
+          // msg 46254): the pill only shows the name, plus the activity
+          // ("Pensando…", "Consultando…") while the agent is working.
+          subtitle={headerAgentActivity(overview.statusByAgent.get(selectedAgent.idAgent) ?? null)}
           left={botonVolver}
           below={filaHerramientas(botonConsumo)}
           right={

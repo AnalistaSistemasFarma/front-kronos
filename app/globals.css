@@ -1933,6 +1933,11 @@ button.chat-glass-header__pill {
   cursor: pointer;
 }
 
+/* Name only (2026-12-04, no idle status line): even padding around one line. */
+.chat-glass-header__pill--single {
+  padding: 6px 18px;
+}
+
 .chat-glass-header__name,
 .chat-glass-header__status {
   max-width: 100%;
@@ -1987,6 +1992,10 @@ button.chat-glass-header__pill {
 .chat-glass-header--compact .chat-glass-header__pill {
   margin-top: -10px;
   padding: 3px 14px 4px;
+}
+
+.chat-glass-header--compact .chat-glass-header__pill--single {
+  padding: 5px 16px;
 }
 
 .chat-glass-header--compact .chat-glass-header__name {
