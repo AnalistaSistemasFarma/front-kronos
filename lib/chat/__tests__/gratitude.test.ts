@@ -124,3 +124,39 @@ describe('Gratitude celebration · formal and subtle', () => {
     expect(gratitudeBurst('ssr', { x: 0, y: 0 }, 'thumbs-up')).toBe(false);
   });
 });
+
+describe('Grateful avatar · prefetch and play token', () => {
+  it('the prefetched URL is exactly the one the next gesture shows, then a new one is prepared', async () => {
+    const calls: string[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = ((url: string) => {
+      calls.push(url);
+      return Promise.resolve(new Response(''));
+    }) as typeof fetch;
+    try {
+      const { prefetchGratefulAvatar, markAgentGrateful, agentGratefulPlay, gratefulAvatarUrl } = await import('../agent-grateful');
+      const src = '/api/avatar/agent/horus?v=1';
+      prefetchGratefulAvatar('horus', src);
+      prefetchGratefulAvatar('horus', src); // no duplicate download
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatch(/^\/api\/avatar\/agent\/horus\?v=1&state=grateful&play=\w+$/);
+      markAgentGrateful('horus', 50);
+      const play = agentGratefulPlay('horus');
+      expect(play && gratefulAvatarUrl(src, play)).toBe(calls[0]);
+      prefetchGratefulAvatar('horus', src); // ready for the next «gracias»
+      expect(calls).toHaveLength(2);
+      expect(calls[1]).not.toBe(calls[0]);
+      expect(gratefulAvatarUrl('/api/chat/agents/nova/avatar?v=9', 'x')).toBeNull(); // photos: CSS badge
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
+describe('Gratitude celebration · thumbs-up alternative placement', () => {
+  it('sits above the composer box border', async () => {
+    const { composerClearance } = await import('../gratitude-burst');
+    expect(composerClearance({ x: 0, y: 800, boxTop: 760 })).toBe(50); // 40 to the border + 10 gap
+    expect(composerClearance({ x: 0, y: 800 })).toBeGreaterThanOrEqual(40);
+  });
+});

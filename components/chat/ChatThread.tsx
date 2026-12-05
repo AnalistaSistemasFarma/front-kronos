@@ -25,7 +25,7 @@ import {
 } from '@tabler/icons-react';
 import AgentAvatar from './AgentAvatar';
 import { registerConversationAgent } from '../../lib/chat/agent-speaking';
-import { markAgentGrateful } from '../../lib/chat/agent-grateful';
+import { markAgentGrateful, prefetchGratefulAvatar } from '../../lib/chat/agent-grateful';
 import { isGratitudeMessage } from '../../lib/chat/gratitude';
 import { gratitudeBurst } from '../../lib/chat/gratitude-burst';
 import { clearLiveAgentStatus, publishLiveAgentStatus } from '../../lib/chat/live-agent-status';
@@ -39,6 +39,7 @@ import { useAccionesCorreo } from '../correo/useAccionesCorreo';
 import { useChatConversation, type ChatTarget } from './useChatConversation';
 import { useAltoVisible, usuarioInteractuando } from './useAltoVisible';
 import {
+  agentAvatarSrc,
   describeAgentStatus,
   formatChatTime,
   SIN_RESPUESTA_MS,
@@ -1421,16 +1422,27 @@ export default function ChatThread({
   // (also from the empty «greeting» screen, which uses the same composer).
   const composerBoxRef = useRef<HTMLDivElement>(null);
   const gratefulAgentCode = !group && !person ? agent?.code ?? null : null;
+  // Prefetch the grateful drawing when the composer mounts (and after each
+  // gesture, for the next one), so the thumbs-up enters without delay.
+  const gratefulAvatarSrc = gratefulAgentCode
+    ? agentAvatarSrc({ code: gratefulAgentCode, avatarUrl: agent?.avatarUrl ?? null, avatarVersion: agent?.avatarVersion ?? null })
+    : null;
+  useEffect(() => {
+    if (gratefulAgentCode) prefetchGratefulAvatar(gratefulAgentCode, gratefulAvatarSrc);
+  }, [gratefulAgentCode, gratefulAvatarSrc]);
   const burstKey = idHiloAbierto ?? claveHilo;
   const alEnviar = useCallback(
     async (body: string, files: File[], options?: { voiceDurationMs?: number }) => {
       if (gratefulAgentCode && isGratitudeMessage(body)) {
         markAgentGrateful(gratefulAgentCode);
+        prefetchGratefulAvatar(gratefulAgentCode, gratefulAvatarSrc);
         const box = composerBoxRef.current;
         const sendButton = box?.querySelector('.chat-composer__send') ?? box;
         const rect = sendButton?.getBoundingClientRect();
+        // boxTop: top of the composer box, so the thumbs-up alternative sits above its border.
+        const boxTop = box?.querySelector('.chat-composer')?.getBoundingClientRect().top;
         const origin = rect
-          ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+          ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, boxTop }
           : { x: window.innerWidth / 2, y: window.innerHeight - 60 };
         gratitudeBurst(burstKey, origin);
       }
@@ -1453,7 +1465,7 @@ export default function ChatThread({
       // reintenta y la cita tiene que seguir puesta.
       if (enviado) setCita(null);
     },
-    [enviarHilo, cita, shouldPinTurn, gratefulAgentCode, burstKey]
+    [enviarHilo, cita, shouldPinTurn, gratefulAgentCode, gratefulAvatarSrc, burstKey]
   );
   const quitarCita = useCallback(() => setCita(null), []);
 

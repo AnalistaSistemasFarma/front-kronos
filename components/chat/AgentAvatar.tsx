@@ -4,7 +4,7 @@ import { Avatar, Tooltip } from '@mantine/core';
 import { IconMessageCircle, IconPencil, IconSearch, IconVolume } from '@tabler/icons-react';
 import { AVATAR_STATE_LABEL, avatarStateFromStatus, avatarUrlWithState, type AvatarState } from '../../lib/avatar/agent-states';
 import { isNotionAvatarUrl } from '../../lib/avatar/urls';
-import { agentGratefulSince, useAgentGrateful } from '../../lib/chat/agent-grateful';
+import { agentGratefulPlay, gratefulAvatarUrl, useAgentGrateful } from '../../lib/chat/agent-grateful';
 import { thumbsUpSvg } from '../../lib/avatar/thumbs-up';
 import { useAgentSpeaking } from '../../lib/chat/agent-speaking';
 import {
@@ -76,8 +76,8 @@ export default function AgentAvatar({
   const src = agentAvatarSrc({ code, avatarUrl, avatarVersion });
   const drawn = isNotionAvatarUrl(src);
   // A fresh image per «gracias», so its entry/hold/exit animation restarts.
-  const since = state === 'grateful' && drawn ? agentGratefulSince(code) : null;
-  const stateSrc = src ? avatarUrlWithState(src, state) + (since ? `&play=${since}` : '') : undefined;
+  const play = state === 'grateful' && drawn ? agentGratefulPlay(code) : null;
+  const stateSrc = (play && gratefulAvatarUrl(src, play)) || (src ? avatarUrlWithState(src, state) : undefined);
   const avatar = (
     <Avatar
       src={stateSrc}

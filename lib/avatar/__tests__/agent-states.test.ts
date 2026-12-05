@@ -58,8 +58,8 @@ describe('Avatar states · the drawn versions', () => {
     expect(svg).toContain('scale(.6)');
     expect(svg).toContain('scale(1.08)');
     expect(svg).toMatch(/animation: as-thumb-bob [^"]*infinite/); // gentle hold
-    expect(svg).toMatch(/animation: as-thumb-out 250ms 2600ms ease-in forwards/); // exit before the state ends
-    expect(THUMB_EXIT_AT_MS + THUMB_EXIT_MS).toBeLessThan(GRATEFUL_MS);
+    expect(svg).toMatch(/animation: as-thumb-out 250ms 2350ms ease-in forwards/); // exit done by 2.6 s, inside the 3 s state
+    expect(THUMB_EXIT_AT_MS + THUMB_EXIT_MS).toBeLessThanOrEqual(GRATEFUL_MS - 400); // margin for a slow image
     expect(svg).toContain('url(#as-thumb-fill)'); // tint under the black stroke
     expect(svg).toContain('thumb-accent'); // motion lines
     expect(svg).toContain('prefers-reduced-motion: reduce'); // static final frame

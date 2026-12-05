@@ -3873,9 +3873,9 @@ body.chat-inmersivo .chat-page-thread--completa {
     animation: agent-avatar-search 1.6s ease-in-out infinite;
   }
   /* Grateful badge on photos (2026-12-05 msg 47385): same three phases as
-     the drawn avatar — entry 350 ms, gentle bob, exit 250 ms at 2.6 s. */
+     the drawn avatar — entry 350 ms, gentle bob, exit 250 ms at 2.35 s. */
   .agent-avatar__state--grateful {
-    animation: thumb-exit 250ms ease-in 2600ms forwards;
+    animation: thumb-exit 250ms ease-in 2350ms forwards;
   }
   .agent-avatar__state--grateful .agent-avatar__thumb {
     transform-origin: 50% 100%;
