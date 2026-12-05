@@ -1,9 +1,10 @@
 'use client';
 
 import { Avatar, Tooltip } from '@mantine/core';
-import { IconMessageCircle, IconPencil, IconSearch, IconVolume } from '@tabler/icons-react';
+import { IconHeart, IconMessageCircle, IconPencil, IconSearch, IconVolume } from '@tabler/icons-react';
 import { AVATAR_STATE_LABEL, avatarStateFromStatus, avatarUrlWithState, type AvatarState } from '../../lib/avatar/agent-states';
 import { isNotionAvatarUrl } from '../../lib/avatar/urls';
+import { useAgentGrateful } from '../../lib/chat/agent-grateful';
 import { useAgentSpeaking } from '../../lib/chat/agent-speaking';
 import {
   agentAvatarSrc,
@@ -54,7 +55,7 @@ export default function AgentAvatar({
    */
   working?: boolean;
   /**
-   * Avatar VERSION (2026-12-04): thinking, writing, analyzing, speaking. When
+   * Avatar VERSION (2026-12-04): thinking, writing, analyzing, speaking, grateful. When
    * not given it comes from the thread `status` (or `working`), and speaking
    * from the voice note or the voice call (lib/chat/agent-speaking).
    */
@@ -62,8 +63,12 @@ export default function AgentAvatar({
 }) {
   const view = describeAgentStatus(status);
   const speaking = useAgentSpeaking(code);
+  // Thanked a moment ago (lib/chat/agent-grateful): ~3 s of the grateful
+  // gesture, then back to its state (thinking, if it started working).
+  const grateful = useAgentGrateful(code);
   const state: AvatarState =
-    forcedState ?? (speaking ? 'speaking' : view.busy ? avatarStateFromStatus(status) : working ? 'thinking' : 'idle');
+    forcedState ??
+    (speaking ? 'speaking' : grateful ? 'grateful' : view.busy ? avatarStateFromStatus(status) : working ? 'thinking' : 'idle');
 
   // Notion-style avatar: the drawn version of the state. Uploaded photo: the
   // same photo with an animated badge of the state on top.
@@ -162,6 +167,7 @@ function StateIcon({ state, size }: { state: AvatarState; size: number }) {
   if (state === 'writing') return <IconPencil size={size} stroke={2.4} />;
   if (state === 'analyzing') return <IconSearch size={size} stroke={2.4} />;
   if (state === 'speaking') return <IconVolume size={size} stroke={2.4} />;
+  if (state === 'grateful') return <IconHeart size={size} stroke={2.4} />;
   return <IconMessageCircle size={size} stroke={2.4} />;
 }
 
