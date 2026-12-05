@@ -3,14 +3,17 @@ import type { AvatarConfig } from './types';
 import type { AvatarState } from './agent-states';
 
 /**
- * AVATAR VERSIONS per state (2026-12-04): the SAME avatar (its Lorelei parts
- * and head) with the eyes and mouth of the state, plus an animated prop drawn
- * with the same black Notion-style stroke:
+ * AVATAR VERSIONS per state (2026-12-04): the SAME avatar (its Lorelei parts,
+ * head and EYES) with the mouth of the state, plus an animated prop drawn with
+ * the same black Notion-style stroke:
  *
- *   - thinking:  looks aside and a thought bubble with pulsing dots appears;
- *   - writing:   looks down, focused, with a pencil that writes;
- *   - analyzing: attentive eyes, reading glasses (when it has none) and a moving magnifier;
+ *   - thinking:  twinkling sparkles by the head;
+ *   - writing:   a pencil that writes;
+ *   - analyzing: reading glasses (when it has none) and a moving magnifier;
  *   - speaking:  the mouth opens and closes, with sound waves.
+ *
+ * The eyes never change (Nicolás, 2026-12-05: «the eyes it has are usually
+ * the ideal ones»); the thought bubble was replaced by sparkles at his request.
  *
  * Generated on the fly (like the regular avatar): no stored images and no
  * external services. The animations are CSS inside the SVG; with «reduce
@@ -24,11 +27,11 @@ const SPEAKING_MOUTHS = ['happy05', 'happy08'] as const;
 export function configForState(config: AvatarConfig, state: AvatarState): AvatarConfig {
   switch (state) {
     case 'thinking':
-      return { ...config, eyes: 'variant05', mouth: 'happy13' };
+      return { ...config, mouth: 'happy13' };
     case 'writing':
-      return { ...config, eyes: 'variant03', mouth: 'happy01' };
+      return { ...config, mouth: 'happy01' };
     case 'analyzing':
-      return { ...config, eyes: 'variant13', mouth: 'happy13', glasses: config.glasses ?? 'variant05' };
+      return { ...config, mouth: 'happy13', glasses: config.glasses ?? 'variant05' };
     default:
       return config;
   }
@@ -38,7 +41,7 @@ const STROKE = 'stroke="#111" stroke-linecap="round" stroke-linejoin="round"';
 
 const STYLE = `<style>
 @media (prefers-reduced-motion: reduce) { .as * { animation: none !important; } }
-@keyframes as-dot { 0%, 70%, 100% { opacity: .2 } 25% { opacity: 1 } }
+@keyframes as-spark { 0%, 100% { opacity: .25; transform: scale(.7) } 50% { opacity: 1; transform: scale(1) } }
 @keyframes as-pencil { 0%, 100% { transform: translate(0, 0) } 50% { transform: translate(-46px, 10px) } }
 @keyframes as-line { 0% { stroke-dashoffset: 260 } 80%, 100% { stroke-dashoffset: 0 } }
 @keyframes as-lens { 0%, 100% { transform: translate(0, 0) } 33% { transform: translate(-40px, -26px) } 66% { transform: translate(22px, -40px) } }
@@ -46,15 +49,15 @@ const STYLE = `<style>
 @keyframes as-wave { 0%, 100% { opacity: .15 } 50% { opacity: 1 } }
 </style>`;
 
-function thoughtBubble(): string {
-  return `<g class="as" transform="translate(-150 70) scale(1.12)">
-  <circle cx="640" cy="330" r="22" fill="#fff" stroke-width="16" ${STROKE}/>
-  <circle cx="690" cy="262" r="34" fill="#fff" stroke-width="16" ${STROKE}/>
-  <path d="M700 205 C680 140 750 95 800 120 C830 70 920 90 915 150 C965 165 960 245 905 255 C900 300 820 310 800 280 C760 310 690 285 700 240 C660 235 665 205 700 205 Z" fill="#fff" stroke-width="18" ${STROKE}/>
-  <circle cx="760" cy="195" r="20" fill="#111" style="animation: as-dot 1.4s infinite"/>
-  <circle cx="815" cy="195" r="20" fill="#111" style="animation: as-dot 1.4s .2s infinite"/>
-  <circle cx="870" cy="195" r="20" fill="#111" style="animation: as-dot 1.4s .4s infinite"/>
-</g>`;
+/** A four-point sparkle centered on (x, y), white halo so it shows on dark hair. */
+function sparkle(x: number, y: number, r: number, delay: string): string {
+  const d = `M${x} ${y - r} Q${x} ${y} ${x + r} ${y} Q${x} ${y} ${x} ${y + r} Q${x} ${y} ${x - r} ${y} Q${x} ${y} ${x} ${y - r} Z`;
+  return `<path d="${d}" fill="#111" stroke="#fff" stroke-width="14" stroke-linejoin="round" paint-order="stroke"
+    style="transform-box: fill-box; transform-origin: center; animation: as-spark 1.6s ${delay} ease-in-out infinite"/>`;
+}
+
+function sparkles(): string {
+  return `<g class="as">${sparkle(720, 250, 64, '0s')}${sparkle(838, 170, 46, '.4s')}${sparkle(842, 322, 36, '.8s')}</g>`;
 }
 
 function pencil(): string {
@@ -105,7 +108,7 @@ export function composeAvatarStateSvg(config: AvatarConfig, state: AvatarState, 
     const [open, half] = SPEAKING_MOUTHS.map((m) => inner(composeAvatarSvg({ ...config, mouth: m })));
     body = `<g>${half}</g><g class="as"><g style="animation: as-mouth .36s steps(1) infinite">${open}</g></g>${soundWaves()}`;
   } else {
-    const prop = state === 'thinking' ? thoughtBubble() : state === 'writing' ? pencil() : magnifier();
+    const prop = state === 'thinking' ? sparkles() : state === 'writing' ? pencil() : magnifier();
     body = `${inner(base)}${prop}`;
   }
   return `${openingTag}${STYLE}${body}</svg>`;
