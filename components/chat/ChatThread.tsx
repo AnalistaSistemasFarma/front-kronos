@@ -26,6 +26,7 @@ import {
 import AgentAvatar from './AgentAvatar';
 import { avatarStateFromStatus } from '../../lib/avatar/agent-states';
 import { registerConversationAgent } from '../../lib/chat/agent-speaking';
+import { clearLiveAgentStatus, publishLiveAgentStatus } from '../../lib/chat/live-agent-status';
 import AgentTaskTable from './AgentTaskTable';
 import LogoPensando, { varianteDeEstado } from './LogoPensando';
 import AgentMetricsBar from './AgentMetricsBar';
@@ -1029,6 +1030,18 @@ export default function ChatThread({
   // Sonido de mensaje nuevo: este hilo está a la vista, así que lo que llegue
   // aquí no suena mientras la ventana tenga el foco (ver message-sound.ts).
   const idHiloAbierto = thread.conversation?.id ?? null;
+  // The header reads the LIVE status of this direct thread (2026-12-05): the
+  // conversation list refreshes too slowly for the avatar to follow the agent.
+  const liveAgentId = esHiloDirecto ? agent?.idAgent ?? null : null;
+  useEffect(() => {
+    if (liveAgentId === null) return;
+    publishLiveAgentStatus(liveAgentId, thread.status ?? null);
+  }, [liveAgentId, thread.status]);
+  useEffect(() => {
+    if (liveAgentId === null) return;
+    return () => clearLiveAgentStatus(liveAgentId);
+  }, [liveAgentId]);
+
   // Voice call: this direct thread tells the avatar which assistant speaks in it (2026-12-04).
   useEffect(() => {
     if (esHiloDirecto && idHiloAbierto && agent?.code) registerConversationAgent(idHiloAbierto, agent.code);
