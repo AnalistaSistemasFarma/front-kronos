@@ -1014,10 +1014,11 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
             onKeyDown={onKeyDown}
             onPaste={onPaste}
             placeholder={placeholder}
-            /* Sin corrector del navegador (Nicolás, 2026-09-09). */
-            spellCheck={false}
-            autoCorrect='off'
-            autoCapitalize='off'
+            /* Keyboard suggestions, autocorrect and sentence capitalization on (Nicolás, 2026-12-04).
+               The red spellcheck underline stays off on desktop (Nicolás, 2026-09-09). */
+            spellCheck={enCelular}
+            autoCorrect='on'
+            autoCapitalize='sentences'
             autosize
             /* size='md' keeps the real <textarea> at 16 px: below that, Safari
                on iPhone zooms in on focus (see `.chat-composer__input`). */
