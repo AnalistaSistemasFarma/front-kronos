@@ -21,7 +21,7 @@
 // (queda impreso en la consola del navegador al activarse).
 // =============================================================================
 
-const SW_VERSION = '2026-12-05.1';
+const SW_VERSION = '2026-12-05.2';
 
 // Toma el control de inmediato en lugar de quedarse "esperando" a que se
 // cierren todas las pestañas con la versión anterior del service worker.
@@ -391,6 +391,12 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (req.mode === 'navigate') {
     event.respondWith(navigateOrOffline(event));
+    return;
+  }
+  // The offline page's own files are served from the offline cache (they were stored at
+  // install time; the generic asset rule looks in a different cache and missed them offline).
+  if (OFFLINE_ASSETS.includes(url.pathname)) {
+    event.respondWith(caches.match(req, { cacheName: CACHE_OFFLINE }).then((hit) => hit || fetch(req)));
     return;
   }
   if (esFijo(url)) {
