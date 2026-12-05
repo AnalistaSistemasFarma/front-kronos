@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useSession } from 'next-auth/react';
 import {
@@ -239,6 +239,9 @@ function vibrateBriefly(): void {
     /* no vibration support: nothing to do */
   }
 }
+
+/** Messages drawn first when a thread opens (about one screen); the rest follow right after. */
+const INITIAL_DRAWN_MESSAGES = 10;
 
 const MessageBubble = memo(function MessageBubble({
   message,
@@ -1087,6 +1090,32 @@ export default function ChatThread({
         ? `proyecto:${project.idConversation}`
         : `agente:${agent?.idAgent ?? 0}`;
 
+  // Progressive history (2026-12-05, performance plan T6): when a thread opens, only the last
+  // messages (the ones that fit on screen) are drawn first; the rest follow in a low-priority
+  // transition right after the first paint. Drawing all of them at once (Markdown, tables,
+  // code) was the remaining long task when opening a thread.
+  const [allMessagesDrawn, setAllMessagesDrawn] = useState(false);
+  const [progressiveKey, setProgressiveKey] = useState(claveHilo);
+  if (progressiveKey !== claveHilo) {
+    setProgressiveKey(claveHilo);
+    setAllMessagesDrawn(false);
+  }
+  const hasHiddenMessages = !allMessagesDrawn && thread.messages.length > INITIAL_DRAWN_MESSAGES;
+  useEffect(() => {
+    if (!hasHiddenMessages) return;
+    let timer = 0;
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => startTransition(() => setAllMessagesDrawn(true)), 0);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [hasHiddenMessages]);
+  const drawnMessages = hasHiddenMessages
+    ? thread.messages.slice(-INITIAL_DRAWN_MESSAGES)
+    : thread.messages;
+
   // Clave del BORRADOR del compositor: persona + hilo. Sin saber quién es la
   // persona (sesión cargando) o sin hilo, no se guarda borrador.
   const { data: sesionBorrador } = useSession();
@@ -1711,7 +1740,7 @@ export default function ChatThread({
             </Center>
           )}
 
-          {thread.messages.map((message) => {
+          {drawnMessages.map((message) => {
             const accion = message.role === 'agent' ? accionesCorreo.porMensaje.get(message.id) : undefined;
             if (accion) {
               return (
