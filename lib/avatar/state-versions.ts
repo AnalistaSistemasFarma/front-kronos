@@ -1,6 +1,7 @@
 import { composeAvatarSvg } from './compose';
 import type { AvatarConfig } from './types';
 import type { AvatarState } from './agent-states';
+import { THUMB_TINT, THUMB_TINT_TO, thumbsUpShapes } from './thumbs-up';
 
 /**
  * AVATAR VERSIONS per state (2026-12-04): the SAME avatar (its Lorelei parts,
@@ -51,7 +52,10 @@ const STYLE = `<style>
 @keyframes as-lens { 0%, 100% { transform: translate(0, 0) } 33% { transform: translate(-40px, -26px) } 66% { transform: translate(22px, -40px) } }
 @keyframes as-mouth { 0%, 49% { opacity: 1 } 50%, 100% { opacity: 0 } }
 @keyframes as-wave { 0%, 100% { opacity: .15 } 50% { opacity: 1 } }
-@keyframes as-thumb { 0% { opacity: 0; transform: translate(0, 60px) scale(.3) rotate(-18deg) } 60% { opacity: 1; transform: translate(0, -8px) scale(1.12) rotate(4deg) } 100% { opacity: 1; transform: none } }
+@keyframes as-thumb-in { 0% { opacity: 0; transform: translate(0, 170px) scale(.6) rotate(-10deg) } 70% { opacity: 1; transform: translate(0, -6px) scale(1.08) rotate(4deg) } 100% { opacity: 1; transform: none } }
+@keyframes as-thumb-bob { 0%, 100% { transform: translate(0, 0) } 50% { transform: translate(0, -14px) } }
+@keyframes as-thumb-out { to { opacity: 0; transform: translate(0, 40px) scale(.85) } }
+@keyframes as-thumb-accent { from { opacity: 0 } to { opacity: 1 } }
 </style>`;
 
 /** A four-point sparkle centered on (x, y), white halo so it shows on dark hair. */
@@ -97,18 +101,28 @@ function soundWaves(): string {
 }
 
 /**
- * A clean thumbs-up 👍 in the same black Notion line as the other props: white
- * hand, black cuff, finger lines. It pops in once (≈ 0.5 s) and then holds while
- * the state lasts (lib/chat/agent-grateful.ts). With «reduce motion» it is just
- * there, without the pop.
+ * The grateful thumbs-up (lib/avatar/thumbs-up.ts) with its three phases, so
+ * it lives inside the ~3 s state (lib/chat/agent-grateful.ts, GRATEFUL_MS):
+ *   - entry (350 ms): rises from below the avatar edge, scale .6 → 1.08 → 1
+ *     with a few degrees of rotation (ease-out-back);
+ *   - hold (~2.2 s): a gentle bob of about 1–2 px at chat size;
+ *   - exit (250 ms, at 2.6 s): fades while it shrinks and slides down.
+ * With «reduce motion» there is no animation: the final frame, static.
  */
+export const THUMB_ENTRY_MS = 350;
+export const THUMB_EXIT_AT_MS = 2600;
+export const THUMB_EXIT_MS = 250;
+
 export function thumbsUp(): string {
-  return `<g class="as" transform="translate(585 520) scale(1.65)"><g style="transform-box: fill-box; transform-origin: 50% 100%; animation: as-thumb .5s cubic-bezier(.3, 1.4, .5, 1) both">
-  <rect x="22" y="92" width="40" height="88" rx="8" fill="#111" stroke-width="10" ${STROKE}/>
-  <path d="M62 98 L90 62 C98 50 100 36 98 24 C97 12 112 6 122 14 C134 24 132 50 124 80 L164 80 C180 80 186 96 174 102 C188 106 188 124 172 127 C186 132 184 150 168 152 C180 158 176 176 158 176 L62 176 Z"
-        fill="#fff" stroke-width="10" ${STROKE}/>
-  <path d="M138 102 L172 102 M140 127 L170 127 M142 152 L166 152" fill="none" stroke-width="8" ${STROKE}/>
-</g></g>`;
+  const box = 'transform-box: fill-box; transform-origin: 50% 100%';
+  const gradient = `<defs><linearGradient id="as-thumb-fill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${THUMB_TINT}"/><stop offset="1" stop-color="${THUMB_TINT_TO}"/></linearGradient></defs>`;
+  return `${gradient}<g class="as" transform="translate(585 520) scale(1.65)">
+<g style="${box}; animation: as-thumb-out ${THUMB_EXIT_MS}ms ${THUMB_EXIT_AT_MS}ms ease-in forwards">
+<g style="${box}; animation: as-thumb-in ${THUMB_ENTRY_MS}ms cubic-bezier(.34, 1.56, .64, 1) both">
+<g style="animation: as-thumb-bob 1.1s ${THUMB_ENTRY_MS}ms ease-in-out infinite">
+<style>.thumb-accent { animation: as-thumb-accent 200ms ${THUMB_ENTRY_MS - 50}ms ease-out both }</style>
+${thumbsUpShapes({ fill: 'url(#as-thumb-fill)' })}
+</g></g></g></g>`;
 }
 
 /** Strips the outer <svg …> tag to nest one drawing inside another. */
