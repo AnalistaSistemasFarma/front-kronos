@@ -45,6 +45,7 @@ import {
   IconX,
   IconDots,
 } from '@tabler/icons-react';
+import { useLiveAgentStatus } from '../../lib/chat/live-agent-status';
 import AgentAvatar from './AgentAvatar';
 import { EsqueletoPantallaChat } from './ChatSkeletons';
 import ChatThread from './ChatThread';
@@ -730,6 +731,10 @@ export default function ChatWorkspace({
     () => findAgentByRouteKey(overview.agents, selectedCode),
     [overview.agents, selectedCode]
   );
+  // Live status of the open thread first; the conversation list status as fallback (2026-12-05).
+  const liveStatus = useLiveAgentStatus(selectedAgent?.idAgent);
+  const headerStatus =
+    liveStatus !== undefined ? liveStatus : selectedAgent ? overview.statusByAgent.get(selectedAgent.idAgent) ?? null : null;
 
   // Ficha del agente para el HILO, sin `busy`: ese campo cambia cada vez que
   // CUALQUIER agente empieza o termina de trabajar y, con un objeto nuevo,
@@ -1713,7 +1718,7 @@ export default function ChatWorkspace({
               displayName={selectedAgent.displayName}
               avatarUrl={selectedAgent.avatarUrl}
               avatarVersion={selectedAgent.avatarVersion}
-              status={overview.statusByAgent.get(selectedAgent.idAgent) ?? null}
+              status={headerStatus}
               size={headerAvatarSize}
               showStatus={false}
               withTooltip={false}
@@ -1723,7 +1728,7 @@ export default function ChatWorkspace({
           // No idle line ("Disponible") and no presence dot (2026-12-04, Nicolás
           // msg 46254): the pill only shows the name, plus the activity
           // ("Pensando…", "Consultando…") while the agent is working.
-          subtitle={headerAgentActivity(overview.statusByAgent.get(selectedAgent.idAgent) ?? null)}
+          subtitle={headerAgentActivity(headerStatus)}
           left={botonVolver}
           below={filaHerramientas(botonConsumo)}
           right={
