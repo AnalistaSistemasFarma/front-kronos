@@ -1,7 +1,7 @@
 'use client';
 
 import { Avatar, Tooltip } from '@mantine/core';
-import { IconHeart, IconMessageCircle, IconPencil, IconSearch, IconVolume } from '@tabler/icons-react';
+import { IconMessageCircle, IconPencil, IconSearch, IconThumbUp, IconVolume } from '@tabler/icons-react';
 import { AVATAR_STATE_LABEL, avatarStateFromStatus, avatarUrlWithState, type AvatarState } from '../../lib/avatar/agent-states';
 import { isNotionAvatarUrl } from '../../lib/avatar/urls';
 import { useAgentGrateful } from '../../lib/chat/agent-grateful';
@@ -167,7 +167,7 @@ function StateIcon({ state, size }: { state: AvatarState; size: number }) {
   if (state === 'writing') return <IconPencil size={size} stroke={2.4} />;
   if (state === 'analyzing') return <IconSearch size={size} stroke={2.4} />;
   if (state === 'speaking') return <IconVolume size={size} stroke={2.4} />;
-  if (state === 'grateful') return <IconHeart size={size} stroke={2.4} />;
+  if (state === 'grateful') return <IconThumbUp size={size} stroke={2.4} />;
   return <IconMessageCircle size={size} stroke={2.4} />;
 }
 
