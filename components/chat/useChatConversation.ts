@@ -244,6 +244,9 @@ export function useChatConversation(
 
   // Cursor del sondeo: id del último mensaje REAL que ya tenemos.
   const cursorRef = useRef(0);
+  // History (or the cache) already applied for the open thread (2026-12-04). Until then the
+  // poll does not run: with cursor 0, `/poll?after=0` returned the 100 OLDEST messages.
+  const historyReadyRef = useRef(false);
   // Cursor de REACCIONES (2026-10-20): el id más alto de chat_message_reaction
   // que ya se vio en este hilo. null = todavía no se conoce (se pide con 0).
   const reaccionCursorRef = useRef<number | null>(null);
@@ -311,6 +314,7 @@ export function useChatConversation(
       const reales = enCache.messages.filter((m) => !m.pending && !m.failed);
       conversationIdRef.current = enCache.conversation.id;
       cursorRef.current = reales.length > 0 ? reales[reales.length - 1].id : 0;
+      historyReadyRef.current = true;
       olderCursorRef.current = enCache.olderCursor;
       setConversation(enCache.conversation);
       setMessages(reales);
@@ -321,6 +325,7 @@ export function useChatConversation(
     } else {
       conversationIdRef.current = null;
       cursorRef.current = 0;
+      historyReadyRef.current = false;
       olderCursorRef.current = null;
       setConversation(null);
       setMessages([]);
@@ -376,7 +381,8 @@ export function useChatConversation(
       setMessages((prev) => reconcileMessages(prev, ordered));
       setHasOlder(Boolean(history?.hasMore));
       olderCursorRef.current = history?.nextCursor ?? null;
-      cursorRef.current = ordered.length > 0 ? ordered[ordered.length - 1].id : 0;
+      cursorRef.current = Math.max(cursorRef.current, ordered.length > 0 ? ordered[ordered.length - 1].id : 0);
+      historyReadyRef.current = true;
       if (typeof history?.reactionCursor === 'number') reaccionCursorRef.current = history.reactionCursor;
       if (typeof history?.editCursor === 'number') editCursorRef.current = history.editCursor;
     };
@@ -539,6 +545,11 @@ export function useChatConversation(
   const poll = useCallback(async () => {
     const conversationId = conversationIdRef.current;
     if (conversationId === null) return;
+    // Wait for the history: polling with cursor 0 would bring the oldest messages.
+    if (!historyReadyRef.current) {
+      scheduleNext(300);
+      return;
+    }
 
     const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
@@ -557,6 +568,8 @@ export function useChatConversation(
       );
 
       if (controller.signal.aborted) return;
+      // The person switched threads while this poll was in flight: discard it.
+      if (conversationIdRef.current !== conversationId) return;
 
       if (!data) {
         // Un fallo puntual no debe matar el sondeo: se reintenta despacio.
@@ -595,7 +608,8 @@ export function useChatConversation(
 
       if (data.messages.length > 0) {
         mergeMessages(data.messages);
-        cursorRef.current = data.cursor;
+        // Never move the cursor back (an older poll answer cannot undo the history).
+        cursorRef.current = Math.max(cursorRef.current, data.cursor);
         // Zumbidos de OTRA persona que llegan en esta vuelta (los del
         // historial al abrir no pasan por aquí: no se sacude por lo viejo).
         const yo = miIdRef.current;

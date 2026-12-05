@@ -2033,13 +2033,17 @@ button.chat-glass-header__pill {
   backdrop-filter: blur(14px) saturate(160%);
 }
 
-/* On mobile, avoid stacking multiple backdrop-filter layers over the scrolling
-   thread: keeping only a lighter single backdrop prevents scroll and animation jank. */
+/* A single blur layer at EVERY width (2026-12-04, performance): the buttons and the
+   pill sit on top of the header backdrop, which is already blurred, so blurring them
+   again only re-filtered the scrolling thread 5–7 times per frame (desktop, floating
+   chat window). Mobile also uses a lighter backdrop. */
 @media (max-width: 767px) {
   .chat-glass-header__backdrop {
     -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
   }
+}
+@media all {
   .chat-glass-header__side .mantine-ActionIcon-root,
   .chat-glass-header__below .mantine-ActionIcon-root,
   .chat-glass-header__avatar .chat-grupo__icono,

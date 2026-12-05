@@ -727,6 +727,7 @@ export default function ChatRail({
       conversation={openAgent ? null : openConversation}
       currentUserId={session?.user?.id}
       status={openAgent ? overview.statusByAgent.get(openAgent.idAgent) ?? null : null}
+      idConversacion={openAgent ? (overview.conversationByAgent.get(openAgent.idAgent)?.id ?? null) : null}
       opened={openAgent !== null || openConversation !== null}
       onClose={() => {
         setOpenAgentId(null);
