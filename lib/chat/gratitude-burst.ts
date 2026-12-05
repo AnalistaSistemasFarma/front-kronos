@@ -91,13 +91,22 @@ function confettiPieces(layer: HTMLElement, origin: { x: number; y: number }, wi
  * entry 350 ms (rises with a slight overshoot), a short bob, exit 250 ms.
  * The phases are CSS (app/globals.css, .gratitude-burst__thumb).
  */
-function thumbsUpPiece(layer: HTMLElement, origin: { x: number; y: number }) {
+/** Distance from the origin (send button center) to just above the composer box. */
+export function composerClearance(origin: { x: number; y: number; boxTop?: number }): number {
+  const fromBox = origin.boxTop !== undefined ? origin.y - origin.boxTop : 30;
+  return Math.max(30, fromBox) + 10;
+}
+
+function thumbsUpPiece(layer: HTMLElement, origin: { x: number; y: number; boxTop?: number }) {
   const size = 42;
   const piece = document.createElement('span');
   piece.className = 'gratitude-burst__thumb';
   piece.innerHTML = thumbsUpSvg();
   piece.style.left = `${origin.x - size / 2}px`;
-  piece.style.top = `${origin.y - size - 22}px`;
+  // Above the composer box, not over its border: the box top is about half
+  // the button height above the button center, plus a small gap.
+  const clearance = composerClearance(origin);
+  piece.style.top = `${origin.y - clearance - size}px`;
   piece.style.width = `${size}px`;
   piece.style.height = `${size}px`;
   layer.appendChild(piece);
@@ -109,7 +118,7 @@ function thumbsUpPiece(layer: HTMLElement, origin: { x: number; y: number }) {
  */
 export function gratitudeBurst(
   conversationKey: number | string,
-  origin: { x: number; y: number },
+  origin: { x: number; y: number; boxTop?: number },
   kind: GratitudeCelebration = GRATITUDE_CELEBRATION
 ): boolean {
   if (typeof document === 'undefined' || prefersReducedMotion()) return false;
