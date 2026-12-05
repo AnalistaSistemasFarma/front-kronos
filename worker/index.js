@@ -330,6 +330,12 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(navigateOrOffline(event));
     return;
   }
+  // The offline page's own files are served from the offline cache (they were stored at
+  // install time; the generic asset rule looks in a different cache and missed them offline).
+  if (OFFLINE_ASSETS.includes(url.pathname)) {
+    event.respondWith(caches.match(req, { cacheName: CACHE_OFFLINE }).then((hit) => hit || fetch(req)));
+    return;
+  }
   if (esFijo(url)) {
     event.respondWith(cachePrimero(event, CACHE_FIJOS, MAX_FIJOS, false));
   } else if (esActivo(url)) {
