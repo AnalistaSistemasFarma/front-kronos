@@ -49,12 +49,13 @@ describe('Avatar states · the drawn versions', () => {
     expect(configForState({ ...base, glasses: 'variant02' }, 'analyzing').glasses).toBe('variant02');
   });
 
-  it('versions keep the identity: head, hair and colors', () => {
+  it('versions keep the identity: head, hair, EYES and colors', () => {
     for (const state of AVATAR_STATES) {
       const c = configForState(base, state);
-      expect([c.head, c.hair, c.skinColor, c.hairColor, c.backgroundColor]).toEqual([
+      expect([c.head, c.hair, c.eyes, c.skinColor, c.hairColor, c.backgroundColor]).toEqual([
         base.head,
         base.hair,
+        base.eyes,
         base.skinColor,
         base.hairColor,
         base.backgroundColor,
