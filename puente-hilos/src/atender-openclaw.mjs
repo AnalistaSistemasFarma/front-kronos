@@ -52,6 +52,7 @@ import {
   unirConMedios,
 } from './openclaw.mjs';
 import { textoDeMensaje } from './openclaw/seguimiento.mjs';
+import { chatStyleRules, createProgressPublisher, deviceHeaderLine, finalAnswerText } from './chat-style.mjs';
 import { convertirHtmlAPdf, convertirMarcasPdf, resolverChrome } from './pdf.mjs';
 import { archivosDelTurno, archivosModificadosDesde, crearSupervisor, duracionLegible, errorSinReintento, PROMPT_REINTENTO_ERROR, textoAvisoProgreso, textoCorte, TEXTO_ERROR_FINAL } from './progreso.mjs';
 
@@ -104,6 +105,8 @@ export function crearAtenderOpenclaw({
   // HTML → PDF en el puente (pdf.mjs), igual que con Claude Code: Chrome en sandbox, sin red.
   const chromePdf = cfg.pdf?.habilitado ? (chrome !== undefined ? chrome : resolverChrome({ explicito: cfg.pdf?.chrome ?? null, home: process.env.HOME })) : null;
   const recursos = oc.recursos ?? [];
+  // Interim progress messages (chat-style.mjs, 2026-12-04; HILOS_AVANCE_EN_CHAT=no turns them off).
+  const interimOn = cfg.interimProgress !== false;
 
   async function atender(claveConv, lote) {
     const idConversation = Number(claveConv);
@@ -112,6 +115,8 @@ export function crearAtenderOpenclaw({
     let supervisor = null;
     let observador = null;
     let archivoMensaje = null;
+    let progress = null;
+    let stopProgressPoll = null;
     try {
       await synerlink.estado(idConversation, 'thinking', 'Preparando el proyecto…').catch(() => null);
       const contexto = await synerlink.contexto(idConversation);
@@ -191,6 +196,8 @@ export function crearAtenderOpenclaw({
         archivar: Boolean(archivador),
         outbox: oc.outbox,
         bloquePdf: cfg.pdf?.habilitado ? textoPdfOpenclaw({ disponible: Boolean(chromePdf), recursos, trabajo: rutas.trabajo }) : '',        bloqueCodigo,
+        // Interim progress messages + device of the person (chat-style.mjs, 2026-12-04).
+        chatStyleBlock: [chatStyleRules({ interim: interimOn }), deviceHeaderLine(lote)].filter(Boolean).join('\n'),
       });
       const avisoDescargas = textoFallosDescarga(fallosDescarga).trim();
       const bloqueVault = vault.ok ? vaultHeaderText({ file: vault.file, trabajo: rutas.trabajo, contexto: rutas.contexto }).trim() : '';
@@ -209,6 +216,17 @@ export function crearAtenderOpenclaw({
         return synerlink.estado(conv, state, label, tasks);
       };
       await publicar(idConversation, 'thinking', indicador.label).catch(() => null);
+      // Interim messages: the `AVANCE:` lines the agent writes while it works. The openclaw CLI only
+      // returns the final text, and the Gateway `agent` stream carries no text, so the bridge polls
+      // the session history (chat.history, read scope) while the turn runs. Same caps as Claude Code.
+      progress = createProgressPublisher({
+        enabled: interimOn && Boolean(leerSesionGateway) && !oc.local && Boolean(synerlink.avisar),
+        publish: async (phrase) => {
+          await synerlink.avisar(idConversation, phrase, indicador.state, indicador.label);
+          log(`conversación ${idConversation}: interim message published.`);
+        },
+        log: (m) => log(`conversación ${idConversation}: ${m}`),
+      });
       supervisor = crearSupervisor({
         intervaloAvisoMs: cfg.avisoProgresoMs ?? 0,
         alAviso: async (ms) => {
@@ -241,6 +259,9 @@ export function crearAtenderOpenclaw({
       } catch {}
       log(`conversación ${idConversation}: turno openclaw (${completa}${sesion.nueva ? ', sesión nueva' : ''}).`);
       observador?.armar?.();
+      if (interimOn && leerSesionGateway && !oc.local) {
+        stopProgressPoll = startProgressPoll({ read: () => leerSesionGateway(completa), sinceMs: inicio, progress, intervalMs: oc.avancePollMs ?? PROGRESS_POLL_MS, log: (m) => log(`conversación ${idConversation}: ${m}`) });
+      }
       const correrTurno = (timeoutMs) =>
         correr({
           bin: oc.bin,
@@ -273,6 +294,8 @@ export function crearAtenderOpenclaw({
         }
       } finally {
         await observador?.cerrar?.().catch?.(() => null);
+        await stopProgressPoll?.();
+        stopProgressPoll = null;
       }
 
       // Cedió el turno a un sub-agente: se espera su resultado DENTRO de este turno.
@@ -300,6 +323,9 @@ export function crearAtenderOpenclaw({
       // La sesión existe en openclaw desde que el turno arrancó: «continúa» retoma la misma.
       if (r.salida || abortado) estado.marcarIniciada(idConversation, sesion.id);
       await supervisor.detener();
+      // Interim messages in flight go out BEFORE the final answer; their lines are not repeated in it.
+      await progress?.flush();
+      if (s?.texto) s = { ...s, texto: finalAnswerText(s.texto) };
       const transcurridoMs = ahora() - inicio;
       const archivos = () => archivosDelTurno({ cwd: rutas.cwd, escaneados: archivosModificadosDesde(rutas.trabajo, inicio, { base: rutas.cwd, excluir: [path.basename(rutas.propuestas)] }) });
 
@@ -411,6 +437,7 @@ export function crearAtenderOpenclaw({
         await synerlink.responder(idConversation, 'No pude atender el mensaje por un error del puente. Tecnología ya quedó con el registro.').catch(() => null);
       }
     } finally {
+      await stopProgressPoll?.();
       await supervisor?.detener().catch(() => null);
       if (archivoMensaje) rmSync(archivoMensaje, { force: true });
       // ack al final (con ack=false en la bandeja): si el puente se cae a mitad, el mensaje vuelve.
@@ -427,4 +454,47 @@ export function crearAtenderOpenclaw({
   }
 
   return { atender, sugerirEquipo };
+}
+
+/** How often the openclaw runner reads the session history for `AVANCE:` lines while a turn runs. */
+export const PROGRESS_POLL_MS = 8_000;
+
+/**
+ * Polls the openclaw session history while the turn runs and offers the text of each assistant
+ * message written since `sinceMs` to the interim publisher (which keeps the caps and dedupe).
+ * One read at a time; read errors are logged once and ignored. Returns an async stop function.
+ */
+export function startProgressPoll({ read, sinceMs, progress, intervalMs = PROGRESS_POLL_MS, log = () => {} }) {
+  let busy = false;
+  let stopped = false;
+  let warned = false;
+  let running = Promise.resolve();
+  const tick = () => {
+    if (busy || stopped) return;
+    busy = true;
+    running = (async () => {
+      try {
+        const session = await read();
+        for (const m of Array.isArray(session?.messages) ? session.messages : []) {
+          if (m?.role !== 'assistant') continue;
+          const ts = Number(m?.__openclaw?.recordTimestampMs ?? m?.timestamp ?? 0);
+          if (!ts || ts < sinceMs) continue;
+          const text = textoDeMensaje(m);
+          if (text) progress.offer(text);
+        }
+      } catch (e) {
+        if (!warned) log(`interim messages: could not read the session (${e?.message ?? e}).`);
+        warned = true;
+      } finally {
+        busy = false;
+      }
+    })();
+  };
+  const timer = setInterval(tick, intervalMs);
+  timer.unref?.();
+  return async () => {
+    stopped = true;
+    clearInterval(timer);
+    await running;
+  };
 }

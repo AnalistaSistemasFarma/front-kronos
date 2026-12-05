@@ -24,11 +24,9 @@ import {
   IconUpload,
 } from '@tabler/icons-react';
 import AgentAvatar from './AgentAvatar';
-import { avatarStateFromStatus } from '../../lib/avatar/agent-states';
 import { registerConversationAgent } from '../../lib/chat/agent-speaking';
 import { clearLiveAgentStatus, publishLiveAgentStatus } from '../../lib/chat/live-agent-status';
-import AgentTaskTable from './AgentTaskTable';
-import LogoPensando, { varianteDeEstado } from './LogoPensando';
+import AgentWorkingPanel, { type WorkingEntry } from './AgentWorkingPanel';
 import AgentMetricsBar from './AgentMetricsBar';
 import ChatComposer, { type ChatComposerHandle } from './ChatComposer';
 import { EsqueletoHilo } from './ChatSkeletons';
@@ -55,6 +53,8 @@ import type { AdjuntoVisor } from './ChatAttachmentViewer';
 
 // The viewer (pdf.js, tables, player) and the secondary modals load only when used.
 const ChatAttachmentViewer = dynamic(() => import('./ChatAttachmentViewer'), { ssr: false });
+// «Grabar reunión» (2026-12-03): loaded only where it is shown (agent and project threads).
+const MeetingRecorder = dynamic(() => import('./MeetingRecorder'), { ssr: false });
 const TarjetaAccionCorreo = dynamic(() => import('../correo/TarjetaAccionCorreo'), { ssr: false });
 const ReenviarModal = dynamic(
   () => import('./CompartirAdjunto').then((m) => m.ReenviarModal),
@@ -85,6 +85,7 @@ import CopiarBoton from './CopiarBoton';
 import { DeleteMessageModal, DeletedMessageContent, InlineMessageEditor, MessageMenu } from './ChatMessageActions';
 import { messageActions, noticeLabel } from '../../lib/chat/message-edit-rules';
 import { AGENT_INITIATED_BADGE } from '../../lib/chat/agent-initiated-rules';
+import { groupPositions, type GroupPosition } from '../../lib/chat/message-grouping';
 
 /**
  * GIF o STICKER de un mensaje (2026-10-20). La imagen sale SIEMPRE de la
@@ -262,7 +263,10 @@ const MessageBubble = memo(function MessageBubble({
   onDeleteMessage,
   onSaveEdit,
   onCancelEdit,
+  groupPosition = 'single',
 }: {
+  /** Place inside a run of consecutive messages of the same author (lib/chat/message-grouping.ts). */
+  groupPosition?: GroupPosition;
   message: ChatMessageDto;
   /** El agente del hilo directo. En un grupo no hay "uno". */
   agent?: ChatAgentDto;
@@ -471,11 +475,15 @@ const MessageBubble = memo(function MessageBubble({
       gap='xs'
       justify={isUser ? 'flex-end' : 'flex-start'}
       wrap='nowrap'
-      className='chat-msg'
+      className={`chat-msg chat-msg--group-${groupPosition}`}
     >
       {isUser && messageMenu}
       {isUser && reaccionarBoton}
-      {!isUser && (
+      {/* In a run of bubbles the avatar goes only on the LAST one; the others keep its space. */}
+      {!isUser && (groupPosition === 'first' || groupPosition === 'middle') && (
+        <Box className='chat-msg__avatar chat-msg__avatar--hueco' style={{ flexShrink: 0, width: 28 }} aria-hidden />
+      )}
+      {!isUser && (groupPosition === 'single' || groupPosition === 'last') && (
         <Box className='chat-msg__avatar' style={{ flexShrink: 0 }}>
           <AgentAvatar
             code={codigoAutor}
@@ -525,7 +533,7 @@ const MessageBubble = memo(function MessageBubble({
           onCitar?.(message);
         }}
       >
-        {!isUser && (
+        {!isUser && (groupPosition === 'single' || groupPosition === 'first') && (
           <Text size='xs' fw={600} className='chat-bubble__author'>
             {nombreAutor}
           </Text>
@@ -695,85 +703,6 @@ function SinRespuesta({
 }
 
 /**
- * Indicador de varios agentes a la vez, para los GRUPOS.
- *
- * En un grupo el indicador no puede ser uno solo: si tres agentes están
- * trabajando y se muestra "Pensando…" sin decir quién, el usuario no sabe si
- * le contesta el que le importa. Se pinta una línea por agente ocupado, y
- * ninguna cuando están todos quietos.
- */
-function GroupActivity({ statuses }: { statuses: ChatAgentStatusDto[] }) {
-  const ocupados = statuses.filter((s) => describeAgentStatus(s).busy);
-  if (ocupados.length === 0) return null;
-
-  return (
-    <Stack gap={4} role='status' aria-live='polite'>
-      {ocupados.map((s) => {
-        const view = describeAgentStatus(s);
-        return (
-          <Box key={s.idAgent}>
-            <Group gap='xs' align='center' className='chat-activity'>
-              <AgentAvatar
-                code={String(s.idAgent)}
-                displayName={s.agentName ?? 'Asistente'}
-                avatarUrl={s.agentAvatarUrl ?? null}
-                size={24}
-                showStatus={false}
-                withTooltip={false}
-                working={view.busy}
-                state={avatarStateFromStatus(s)}
-              />
-              <span className='chat-aro' data-variante={varianteDeEstado(s.state)}>
-                <LogoPensando variante={varianteDeEstado(s.state)} size={22} />
-              </span>
-              <Text size='xs' className='chat-activity__label chat-activity__brillo'>
-                <b>{s.agentName ?? 'Asistente'}</b> · {view.label}
-              </Text>
-            </Group>
-          </Box>
-        );
-      })}
-    </Stack>
-  );
-}
-
-/** Indicador de "qué está haciendo el agente" — lo que evita el efecto congelado. */
-const AgentActivity = memo(function AgentActivity({
-  agent,
-  status,
-}: {
-  agent: ChatAgentDto;
-  status: Parameters<typeof describeAgentStatus>[0];
-}) {
-  const view = describeAgentStatus(status);
-  if (!view.busy) return null;
-
-  return (
-    <Box role='status' aria-live='polite'>
-      <Group gap='xs' align='center' className='chat-activity'>
-        <AgentAvatar
-          code={agent.code}
-          displayName={agent.displayName}
-          avatarUrl={agent.avatarUrl}
-          avatarVersion={agent.avatarVersion}
-          size={24}
-          showStatus={false}
-          withTooltip={false}
-          working
-          state={avatarStateFromStatus(status)}
-        />
-        <span className='chat-aro' data-variante={varianteDeEstado(status?.state)}>
-          <LogoPensando variante={varianteDeEstado(status?.state)} size={22} />
-        </span>
-        <Text key={view.label} size='xs' className='chat-activity__label chat-activity__brillo'>
-          {view.label}
-        </Text>
-      </Group>
-    </Box>
-  );
-});
-
-/**
  * La caja de SUB-AGENTES EN CURSO, anclada entre la conversación y el
  * compositor.
  *
@@ -789,39 +718,28 @@ function SubagentesAnclados({
   enGrupo,
   status,
   statuses,
+  idAgentPrincipal,
 }: {
   enGrupo: boolean;
   status: Parameters<typeof subagentesEnCurso>[0];
   statuses: ChatAgentStatusDto[];
+  /** Project thread: the main agent goes first and without a name; the mentioned ones with theirs. */
+  idAgentPrincipal?: number | null;
 }) {
+  const busyLabel = (st: Parameters<typeof describeAgentStatus>[0]) => {
+    const view = describeAgentStatus(st);
+    return view.busy ? view.label : null;
+  };
+  const entries: WorkingEntry[] = [];
   if (!enGrupo) {
-    const tareas = subagentesEnCurso(status);
-    if (tareas.length === 0) return null;
-    return (
-      <Box className='chat-thread__subagentes'>
-        <AgentTaskTable tasks={tareas} />
-      </Box>
-    );
+    entries.push({ key: 'main', label: busyLabel(status as Parameters<typeof describeAgentStatus>[0]), tasks: subagentesEnCurso(status) });
   }
-
-  // En un grupo, una caja por agente que tenga sub-agentes, con su nombre:
-  // sin él no se sabe de quién es cada trabajo.
-  const conTareas = statuses
-    .map((s) => ({ s, tareas: subagentesEnCurso(s) }))
-    .filter((x) => x.tareas.length > 0);
-  if (conTareas.length === 0) return null;
-  return (
-    <Box className='chat-thread__subagentes'>
-      {conTareas.map(({ s, tareas }) => (
-        <Box key={s.idAgent}>
-          <Text size='xs' fw={600} className='chat-thread__subagentes-autor'>
-            {s.agentName ?? 'Asistente'}
-          </Text>
-          <AgentTaskTable tasks={tareas} />
-        </Box>
-      ))}
-    </Box>
-  );
+  // Groups: one block per agent, with its name. Projects: the mentioned agents besides the main one.
+  for (const st of statuses) {
+    if (!enGrupo && (idAgentPrincipal === null || idAgentPrincipal === undefined || st.idAgent === idAgentPrincipal)) continue;
+    entries.push({ key: st.idAgent, name: st.agentName ?? 'Asistente', label: busyLabel(st), tasks: subagentesEnCurso(st) });
+  }
+  return <AgentWorkingPanel entries={entries} />;
 }
 
 /** Clave de localStorage: el aviso de privacidad ya se vio en este equipo. */
@@ -1139,6 +1057,14 @@ export default function ChatThread({
   const drawnMessages = hasHiddenMessages
     ? thread.messages.slice(-INITIAL_DRAWN_MESSAGES)
     : thread.messages;
+  // Runs of consecutive bubbles of the same author (2026-12-04): agents narrate with short messages.
+  const positions = useMemo(
+    () =>
+      groupPositions(drawnMessages, {
+        isBreak: (i) => drawnMessages[i].role === 'agent' && accionesCorreo.porMensaje.has(drawnMessages[i].id),
+      }),
+    [drawnMessages, accionesCorreo.porMensaje]
+  );
 
   // Clave del BORRADOR del compositor: persona + hilo. Sin saber quién es la
   // persona (sesión cargando) o sin hilo, no se guarda borrador.
@@ -1764,7 +1690,7 @@ export default function ChatThread({
             </Center>
           )}
 
-          {drawnMessages.map((message) => {
+          {drawnMessages.map((message, index) => {
             const accion = message.role === 'agent' ? accionesCorreo.porMensaje.get(message.id) : undefined;
             if (accion) {
               return (
@@ -1783,6 +1709,7 @@ export default function ChatThread({
                 agent={agent}
                 currentUserId={currentUserId}
                 porAutor={!esHiloDirecto}
+                groupPosition={positions[index]}
                 nueva={yaEstaban.current ? !yaEstaban.current.has(message.id) : false}
                 onCitar={citar}
                 onIrAlCitado={irAlMensaje}
@@ -1798,13 +1725,8 @@ export default function ChatThread({
             );
           })}
 
-          {enGrupo ? (
-            <GroupActivity statuses={thread.statuses} />
-          ) : (
-            !enPersonas && agent && <AgentActivity agent={agent} status={thread.status} />
-          )}
-          {/* Proyecto con varios asistentes (2026-10-29): los MENCIONADOS que estén trabajando. */}
-          {enProyecto && agent && <GroupActivity statuses={thread.statuses.filter((s) => s.idAgent !== agent.idAgent)} />}
+          {/* What the agent is doing lives ONLY in the working panel above the composer
+              (2026-12-04, Nicolás msg 47334): the thread keeps just the chat bubbles. */}
 
           {/* El aviso de "nadie ha contestado" NO va en los grupos: allí un
               mensaje sin menciones no espera respuesta de nadie, así que el
@@ -1828,7 +1750,12 @@ export default function ChatThread({
       </ScrollArea>
 
       {!enPersonas && (
-        <SubagentesAnclados enGrupo={enGrupo} status={thread.status} statuses={thread.statuses} />
+        <SubagentesAnclados
+          enGrupo={enGrupo}
+          status={thread.status}
+          statuses={thread.statuses}
+          idAgentPrincipal={enProyecto && agent ? agent.idAgent : null}
+        />
       )}
 
       {thread.error && (
@@ -1856,6 +1783,9 @@ export default function ChatThread({
           <Alert icon={<IconInfoCircle size={16} />} color='yellow' radius='md' py={6} mb={6} data-testid='chat-sin-asistente'>
             <Text size='xs'>{project.agentNote}</Text>
           </Alert>
+        ) : null}
+        {(esHiloDirecto || enProyecto) && idHiloAbierto !== null ? (
+          <MeetingRecorder key={idHiloAbierto} conversationId={idHiloAbierto} />
         ) : null}
         <ChatComposer
           voiceConversationId={!enProyecto && agent?.code === 'duo' ? thread.conversation?.id : undefined}

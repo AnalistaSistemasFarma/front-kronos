@@ -134,12 +134,6 @@ type Seleccion =
   | { tipo: 'persona'; id: number }
   | null;
 
-/** Header status line of an agent thread: only while it is working. */
-function headerAgentActivity(status: Parameters<typeof describeAgentStatus>[0]): string | undefined {
-  const view = describeAgentStatus(status);
-  return view.busy ? view.label : undefined;
-}
-
 function AgentCard({
   agent,
   unread,
@@ -1725,10 +1719,9 @@ export default function ChatWorkspace({
             />
           }
           title={selectedAgent.displayName}
-          // No idle line ("Disponible") and no presence dot (2026-12-04, Nicolás
-          // msg 46254): the pill only shows the name, plus the activity
-          // ("Pensando…", "Consultando…") while the agent is working.
-          subtitle={headerAgentActivity(headerStatus)}
+          // Name only (2026-12-04, Nicolás msgs 46254 and 47334): no idle line, no presence dot and
+          // no activity text either. The avatar animates while the agent works; WHAT it is doing is
+          // shown only in the working panel above the composer (AgentWorkingPanel).
           left={botonVolver}
           below={filaHerramientas(botonConsumo)}
           right={

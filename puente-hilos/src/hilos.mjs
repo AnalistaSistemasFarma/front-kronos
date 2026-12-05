@@ -25,6 +25,7 @@
 import { randomUUID } from 'node:crypto';
 import { textoAdjuntosSalida } from './adjuntos-salida.mjs';
 import { isSidecar, sidecarBase, writeOfficeSidecar } from './office-texto.mjs';
+import { chatStyleRules, deviceLabel } from './chat-style.mjs';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -170,7 +171,7 @@ export function asegurarCarpetas(rutas) {
 }
 
 /** Encabezado de sistema de cada turno. Breve: las instrucciones del proyecto van aparte o aquí. */
-export function textoSistema({ agente, contexto, instruccionesEn, bloqueEquipo = '', bloqueCodigo = '', bloqueMemoria = '', bloqueConectores = '', bloquePdf = '', bloqueTiempo = '', bloquePruebas = '', bloqueObjetivo = '', bloqueArchivar = '', bloquePolitica = '' }) {
+export function textoSistema({ agente, contexto, instruccionesEn, bloqueEquipo = '', bloqueCodigo = '', bloqueMemoria = '', bloqueConectores = '', bloquePdf = '', bloqueTiempo = '', bloquePruebas = '', bloqueObjetivo = '', bloqueArchivar = '', bloquePolitica = '', chatStyleBlock = chatStyleRules() }) {
   const p = contexto.project;
   const lineas = [
     `Usted es ${agente}, asistente de inteligencia artificial de la organización Group Shared Services Latinoamérica.`,
@@ -194,6 +195,8 @@ export function textoSistema({ agente, contexto, instruccionesEn, bloqueEquipo =
     ...(bloquePdf ? [bloquePdf] : []),
     // Tiempo máximo del turno y cómo dejar el avance a salvo (progreso.mjs → textoTiempoTurno).
     ...(bloqueTiempo ? [bloqueTiempo] : []),
+    // Interim progress messages and device-aware replies (chat-style.mjs, 2026-12-04).
+    ...(chatStyleBlock ? [chatStyleBlock] : []),
     '- Su respuesta final se publica TAL CUAL en el hilo del proyecto, en Markdown estándar (sin HTML). Varias personas leen este hilo.',
     '- Responda en español colombiano formal, trato de usted.',
   ];
@@ -474,10 +477,10 @@ export function limpiarPropuestas(rutas) {
 }
 
 /** Escribe sistema.md, CLAUDE.md, mcp.json, vinculados.md, cronograma.md e hilo.md del hilo. */
-export function escribirContexto({ rutas, agente, contexto, perfil, instruccionesEn, equipoTurno = null, bloqueCodigo = '', bloqueMemoria = '', bloqueConectores = '', bloquePdf = '', bloqueTiempo = '', bloquePruebas = '', bloqueObjetivo = '', bloqueArchivar = '', politicaTurno = null }) {
+export function escribirContexto({ rutas, agente, contexto, perfil, instruccionesEn, equipoTurno = null, bloqueCodigo = '', bloqueMemoria = '', bloqueConectores = '', bloquePdf = '', bloqueTiempo = '', bloquePruebas = '', bloqueObjetivo = '', bloqueArchivar = '', politicaTurno = null, chatStyleBlock = undefined }) {
   writeFileSync(
     rutas.sistema,
-    textoSistema({ agente, contexto, instruccionesEn, bloqueEquipo: equipoTurno?.bloque ?? '', bloqueCodigo, bloqueMemoria, bloqueConectores, bloquePdf, bloqueTiempo, bloquePruebas, bloqueObjetivo, bloqueArchivar, bloquePolitica: politicaTurno?.bloque ?? '' }),
+    textoSistema({ agente, contexto, instruccionesEn, bloqueEquipo: equipoTurno?.bloque ?? '', bloqueCodigo, bloqueMemoria, bloqueConectores, bloquePdf, bloqueTiempo, bloquePruebas, bloqueObjetivo, bloqueArchivar, bloquePolitica: politicaTurno?.bloque ?? '', chatStyleBlock }),
     { mode: MODO_ARCHIVO }
   );
   // Copia de lo que se aplicó en el turno (para revisar después; el modelo no escribe en .puente).
@@ -619,7 +622,8 @@ export async function bajarAdjuntos({ rutas, mensajes, descargar, log = () => {}
 export function armarPrompt(mensajes, adjuntos, encabezado = '') {
   const partes = mensajes.map((m) => {
     const autor = m.author?.name?.trim() || m.author?.email || 'Una persona';
-    return `**${autor}** escribió:\n${m.body || '(sin texto)'}`;
+    const device = m.author?.kind === 'agent' ? null : deviceLabel(m.device);
+    return `**${autor}** escribió${device ? ` (desde ${device === 'celular' ? 'el celular' : 'el computador'})` : ''}:\n${m.body || '(sin texto)'}`;
   });
   if (adjuntos.length > 0) {
     const texto = adjuntos.some((a) => isSidecar(a)) ? '\nLos `.md` que terminan en .docx.md, .xlsx.md o .pptx.md son el texto que el puente extrajo del archivo de al lado: léalos con Read (el binario no se abre con Read). Un Excel con varias hojas trae en su .xlsx.md un índice y un archivo por hoja (.xlsx.hoja-01.md, …): lea solo la hoja que necesite.' : '';

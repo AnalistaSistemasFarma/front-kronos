@@ -221,7 +221,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     // Origen de la conexión, para la auditoría. Sale de las cabeceras de la
     // petición, nunca del cuerpo; queda NULL si el proxy no las manda.
-    const { clientIp, userAgent } = readClientOrigin(request);
+    const { clientIp, userAgent, clientDevice } = readClientOrigin(request);
 
     // OneDrive primero (operación externa, no transaccional). Si falla, se
     // responde sin haber escrito nada: no hay mensaje ni adjunto a medias.
@@ -264,6 +264,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       idReplyTo,
       clientIp,
       userAgent,
+      clientDevice,
       now,
       voiceJob,
     });
