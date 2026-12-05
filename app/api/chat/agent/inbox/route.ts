@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { storedDevice } from '../../../../../lib/chat/client-device';
 import { prisma } from '../../../../../lib/prisma';
 import { authenticateAgent } from '../../../../../lib/chat/agent-auth';
 import { serializeAttachment } from '../../../../../lib/chat/conversations';
@@ -206,6 +207,9 @@ export async function GET(request: NextRequest) {
         role: m.role,
         body: m.body,
         createdAt: m.created_at.toISOString(),
+        // Phone or computer of the person who wrote it (2026-12-04, lib/chat/client-device.ts):
+        // the agent shapes its answer with it. null for agent/system messages or when unknown.
+        device: storedDevice(m.client_device),
         // Quién escribió: en un grupo puede ser una persona o OTRO agente.
         author: m.agentAuthor
           ? {
@@ -421,6 +425,8 @@ async function bandejaDeProyectos(opciones: {
       role: m.role,
       body: analyses.get(m.id) ?? turnos.get(m.id)?.body ?? m.body,
       createdAt: m.created_at.toISOString(),
+      // Phone or computer of the person (2026-12-04): the bridge puts it in the turn header.
+      device: storedDevice(m.client_device),
       author: m.userAuthor
         ? { kind: 'user' as const, id: m.userAuthor.id, name: m.userAuthor.name, email: m.userAuthor.email }
         : m.agentAuthor

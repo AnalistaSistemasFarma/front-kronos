@@ -2327,6 +2327,14 @@ model ChatMessage {
   /// puede mentir; sirve para distinguir un celular de un equipo de escritorio
   /// en una revisión, no como prueba.
   user_agent String? @db.NVarChar(400)
+  /// Device of the PERSON who wrote it (2026-12-04): 'mobile' (phone or tablet) | 'desktop' | NULL.
+  /// Declared by the client (header, client hint, user agent); a style hint for the agent, never an
+  /// audit fact. See lib/chat/client-device.ts.
+  client_device String? @db.NVarChar(16)
+  /// Agent message sent in the SAME turn and shortly after the same agent's previous message (progress
+  /// bubbles, a long answer split in several): no push and not counted as unread, so a turn
+  /// notifies once. NULL = normal message. See lib/chat/agent-followup.ts.
+  is_followup Boolean?
 
   /// Momento en que el agente confirmó la recepción (puente con Telegram).
   /// SOLO SIRVE EN HILOS DIRECTOS, donde hay un único agente. En un grupo la
