@@ -24,11 +24,9 @@ import {
   IconUpload,
 } from '@tabler/icons-react';
 import AgentAvatar from './AgentAvatar';
-import { avatarStateFromStatus } from '../../lib/avatar/agent-states';
 import { registerConversationAgent } from '../../lib/chat/agent-speaking';
 import { clearLiveAgentStatus, publishLiveAgentStatus } from '../../lib/chat/live-agent-status';
-import AgentTaskTable from './AgentTaskTable';
-import LogoPensando, { varianteDeEstado } from './LogoPensando';
+import AgentWorkingPanel, { type WorkingEntry } from './AgentWorkingPanel';
 import AgentMetricsBar from './AgentMetricsBar';
 import ChatComposer, { type ChatComposerHandle } from './ChatComposer';
 import { EsqueletoHilo } from './ChatSkeletons';
@@ -705,85 +703,6 @@ function SinRespuesta({
 }
 
 /**
- * Indicador de varios agentes a la vez, para los GRUPOS.
- *
- * En un grupo el indicador no puede ser uno solo: si tres agentes están
- * trabajando y se muestra "Pensando…" sin decir quién, el usuario no sabe si
- * le contesta el que le importa. Se pinta una línea por agente ocupado, y
- * ninguna cuando están todos quietos.
- */
-function GroupActivity({ statuses }: { statuses: ChatAgentStatusDto[] }) {
-  const ocupados = statuses.filter((s) => describeAgentStatus(s).busy);
-  if (ocupados.length === 0) return null;
-
-  return (
-    <Stack gap={4} role='status' aria-live='polite'>
-      {ocupados.map((s) => {
-        const view = describeAgentStatus(s);
-        return (
-          <Box key={s.idAgent}>
-            <Group gap='xs' align='center' className='chat-activity'>
-              <AgentAvatar
-                code={String(s.idAgent)}
-                displayName={s.agentName ?? 'Asistente'}
-                avatarUrl={s.agentAvatarUrl ?? null}
-                size={24}
-                showStatus={false}
-                withTooltip={false}
-                working={view.busy}
-                state={avatarStateFromStatus(s)}
-              />
-              <span className='chat-aro' data-variante={varianteDeEstado(s.state)}>
-                <LogoPensando variante={varianteDeEstado(s.state)} size={22} />
-              </span>
-              <Text size='xs' className='chat-activity__label chat-activity__brillo'>
-                <b>{s.agentName ?? 'Asistente'}</b> · {view.label}
-              </Text>
-            </Group>
-          </Box>
-        );
-      })}
-    </Stack>
-  );
-}
-
-/** Indicador de "qué está haciendo el agente" — lo que evita el efecto congelado. */
-const AgentActivity = memo(function AgentActivity({
-  agent,
-  status,
-}: {
-  agent: ChatAgentDto;
-  status: Parameters<typeof describeAgentStatus>[0];
-}) {
-  const view = describeAgentStatus(status);
-  if (!view.busy) return null;
-
-  return (
-    <Box role='status' aria-live='polite'>
-      <Group gap='xs' align='center' className='chat-activity'>
-        <AgentAvatar
-          code={agent.code}
-          displayName={agent.displayName}
-          avatarUrl={agent.avatarUrl}
-          avatarVersion={agent.avatarVersion}
-          size={24}
-          showStatus={false}
-          withTooltip={false}
-          working
-          state={avatarStateFromStatus(status)}
-        />
-        <span className='chat-aro' data-variante={varianteDeEstado(status?.state)}>
-          <LogoPensando variante={varianteDeEstado(status?.state)} size={22} />
-        </span>
-        <Text key={view.label} size='xs' className='chat-activity__label chat-activity__brillo'>
-          {view.label}
-        </Text>
-      </Group>
-    </Box>
-  );
-});
-
-/**
  * La caja de SUB-AGENTES EN CURSO, anclada entre la conversación y el
  * compositor.
  *
@@ -799,39 +718,28 @@ function SubagentesAnclados({
   enGrupo,
   status,
   statuses,
+  idAgentPrincipal,
 }: {
   enGrupo: boolean;
   status: Parameters<typeof subagentesEnCurso>[0];
   statuses: ChatAgentStatusDto[];
+  /** Project thread: the main agent goes first and without a name; the mentioned ones with theirs. */
+  idAgentPrincipal?: number | null;
 }) {
+  const busyLabel = (st: Parameters<typeof describeAgentStatus>[0]) => {
+    const view = describeAgentStatus(st);
+    return view.busy ? view.label : null;
+  };
+  const entries: WorkingEntry[] = [];
   if (!enGrupo) {
-    const tareas = subagentesEnCurso(status);
-    if (tareas.length === 0) return null;
-    return (
-      <Box className='chat-thread__subagentes'>
-        <AgentTaskTable tasks={tareas} />
-      </Box>
-    );
+    entries.push({ key: 'main', label: busyLabel(status as Parameters<typeof describeAgentStatus>[0]), tasks: subagentesEnCurso(status) });
   }
-
-  // En un grupo, una caja por agente que tenga sub-agentes, con su nombre:
-  // sin él no se sabe de quién es cada trabajo.
-  const conTareas = statuses
-    .map((s) => ({ s, tareas: subagentesEnCurso(s) }))
-    .filter((x) => x.tareas.length > 0);
-  if (conTareas.length === 0) return null;
-  return (
-    <Box className='chat-thread__subagentes'>
-      {conTareas.map(({ s, tareas }) => (
-        <Box key={s.idAgent}>
-          <Text size='xs' fw={600} className='chat-thread__subagentes-autor'>
-            {s.agentName ?? 'Asistente'}
-          </Text>
-          <AgentTaskTable tasks={tareas} />
-        </Box>
-      ))}
-    </Box>
-  );
+  // Groups: one block per agent, with its name. Projects: the mentioned agents besides the main one.
+  for (const st of statuses) {
+    if (!enGrupo && (idAgentPrincipal === null || idAgentPrincipal === undefined || st.idAgent === idAgentPrincipal)) continue;
+    entries.push({ key: st.idAgent, name: st.agentName ?? 'Asistente', label: busyLabel(st), tasks: subagentesEnCurso(st) });
+  }
+  return <AgentWorkingPanel entries={entries} />;
 }
 
 /** Clave de localStorage: el aviso de privacidad ya se vio en este equipo. */
@@ -1817,13 +1725,8 @@ export default function ChatThread({
             );
           })}
 
-          {enGrupo ? (
-            <GroupActivity statuses={thread.statuses} />
-          ) : (
-            !enPersonas && agent && <AgentActivity agent={agent} status={thread.status} />
-          )}
-          {/* Proyecto con varios asistentes (2026-10-29): los MENCIONADOS que estén trabajando. */}
-          {enProyecto && agent && <GroupActivity statuses={thread.statuses.filter((s) => s.idAgent !== agent.idAgent)} />}
+          {/* What the agent is doing lives ONLY in the working panel above the composer
+              (2026-12-04, Nicolás msg 47334): the thread keeps just the chat bubbles. */}
 
           {/* El aviso de "nadie ha contestado" NO va en los grupos: allí un
               mensaje sin menciones no espera respuesta de nadie, así que el
@@ -1847,7 +1750,12 @@ export default function ChatThread({
       </ScrollArea>
 
       {!enPersonas && (
-        <SubagentesAnclados enGrupo={enGrupo} status={thread.status} statuses={thread.statuses} />
+        <SubagentesAnclados
+          enGrupo={enGrupo}
+          status={thread.status}
+          statuses={thread.statuses}
+          idAgentPrincipal={enProyecto && agent ? agent.idAgent : null}
+        />
       )}
 
       {thread.error && (

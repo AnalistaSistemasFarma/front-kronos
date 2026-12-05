@@ -8535,3 +8535,123 @@ summary {
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.25);
   pointer-events: none;
 }
+
+/* ── Single working panel (2026-12-04, Nicolás msg 47334) ──
+   The only place that says what the agent is doing (AgentWorkingPanel): robot + «Trabajando» +
+   the current label, and the sub-agent rows. No logo, no emoji, no second row in the thread. */
+.chat-working__entry + .chat-working__entry {
+  margin-top: 6px;
+}
+
+.chat-working__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 0;
+}
+
+.chat-working__robot {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--app-accent, #2563eb);
+}
+
+.chat-working__title {
+  flex-shrink: 0;
+  color: var(--app-text, var(--foreground));
+}
+
+.chat-working__label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--app-text-muted, #64748b);
+  animation: chat-working-label-in 220ms ease-out both;
+}
+
+.chat-tasks--bare {
+  margin: 2px 0 0 26px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.chat-tasks__cell .working-robot {
+  color: var(--app-accent, #2563eb);
+  vertical-align: middle;
+}
+
+.working-robot__body {
+  animation: working-robot-bob 1.6s ease-in-out infinite;
+  transform-origin: 12px 20px;
+}
+
+.working-robot__light {
+  animation: working-robot-light 1.2s ease-in-out infinite;
+}
+
+.working-robot__eyes {
+  animation: working-robot-blink 3.2s ease-in-out infinite;
+  transform-origin: 12px 11px;
+}
+
+@keyframes working-robot-bob {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  25% { transform: translateY(-0.8px) rotate(-4deg); }
+  75% { transform: translateY(-0.8px) rotate(4deg); }
+}
+
+@keyframes working-robot-light {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+
+@keyframes working-robot-blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  96% { transform: scaleY(0.15); }
+}
+
+@keyframes chat-working-label-in {
+  from { opacity: 0; transform: translateY(2px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .working-robot__body,
+  .working-robot__light,
+  .working-robot__eyes,
+  .chat-working__label {
+    animation: none;
+  }
+}
+
+/* ── Name pill of the glass header, readable over any content (2026-12-04, Nicolás msg 47339) ──
+   It was translucent glass: in dark mode the white name sat over the message text scrolling
+   behind it. Now a near-opaque chip with its own border and shadow (like the reference «Tars»
+   pill). Text vs background contrast > 12:1 in both themes (WCAG AA needs 4.5:1). */
+.chat-glass-header__pill.chat-glass {
+  background-color: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14), 0 1px 2px rgba(15, 23, 42, 0.08);
+  color: #0f172a;
+}
+
+.dark .chat-glass-header__pill.chat-glass,
+[data-mantine-color-scheme='dark'] .chat-glass-header__pill.chat-glass {
+  background-color: rgba(30, 35, 46, 0.94);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.35);
+  color: #f8fafc;
+}
+
+@media (max-width: 600px) {
+  .chat-glass-header__pill--single {
+    padding: 4px 14px;
+  }
+
+  .chat-glass-header__name {
+    font-size: 15px;
+  }
+}
