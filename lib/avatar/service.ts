@@ -97,7 +97,60 @@ export async function removeUserAvatar(userId: string, email: string): Promise<s
 
 /* ──────────────────────────────── Agentes ──────────────────────────────── */
 
-export type MotivoGestion = 'responsable' | 'administrador';
+export type MotivoGestion = 'responsable' | 'administrador' | 'assigned';
+
+/**
+ * Anyone with permission on MORE than this many assistants is cross-cutting
+ * (Technology, administration): they do not count when deciding whether an
+ * assistant belongs to a single person. Same criterion as the departments per
+ * operator of the memory map (lib/agent-audit/memories-db.ts).
+ */
+export const MAX_AGENTS_PER_PERSONAL_OPERATOR = 5;
+
+/**
+ * Assistants ASSIGNED to this person and nobody else (2026-12-04): among their
+ * operators (permission on the agent's subprocess), leaving out the
+ * cross-cutting ones, this person is the only one. Request from Nicolás:
+ * every user can configure the avatar of their assigned agent. A shared
+ * assistant (several people use it) stays with its owner or an administrator:
+ * everyone sees its face, so not any of them can change it.
+ */
+export async function readAgentsAssignedOnlyTo(email: string, agentIds: number[]): Promise<Set<number>> {
+  const assigned = new Set<number>();
+  const mail = email.trim().toLowerCase();
+  if (!mail || agentIds.length === 0) return assigned;
+
+  const agents = await prisma.agent.findMany({
+    where: { is_active: true, id_subprocess: { not: null } },
+    select: { id_agent: true, id_subprocess: true },
+  });
+  const agentBySubprocess = new Map(agents.map((a) => [a.id_subprocess as number, a.id_agent]));
+  const grants = await prisma.subprocessUserCompany.findMany({
+    where: { id_subprocess: { in: [...agentBySubprocess.keys()] } },
+    select: { id_subprocess: true, companyUser: { select: { user: { select: { email: true } } } } },
+  });
+
+  // agent -> emails of its operators; email -> agents it operates.
+  const operatorsByAgent = new Map<number, Set<string>>();
+  const agentsByOperator = new Map<string, Set<number>>();
+  for (const grant of grants) {
+    const agentId = agentBySubprocess.get(grant.id_subprocess);
+    const operator = grant.companyUser.user.email?.trim().toLowerCase();
+    if (agentId === undefined || !operator) continue;
+    if (!operatorsByAgent.has(agentId)) operatorsByAgent.set(agentId, new Set());
+    operatorsByAgent.get(agentId)!.add(operator);
+    if (!agentsByOperator.has(operator)) agentsByOperator.set(operator, new Set());
+    agentsByOperator.get(operator)!.add(agentId);
+  }
+  const isCrossCutting = (operator: string) => (agentsByOperator.get(operator)?.size ?? 0) > MAX_AGENTS_PER_PERSONAL_OPERATOR;
+  if (isCrossCutting(mail)) return assigned;
+
+  for (const id of agentIds) {
+    const personal = [...(operatorsByAgent.get(id) ?? [])].filter((operator) => !isCrossCutting(operator));
+    if (personal.length === 1 && personal[0] === mail) assigned.add(id);
+  }
+  return assigned;
+}
 
 export interface ManagedAgent {
   idAgent: number;
@@ -111,30 +164,33 @@ export interface ManagedAgent {
 }
 
 /**
- * Agentes cuyo avatar puede cambiar la persona. Regla (pendiente de
- * confirmar con Nicolás, ver el PR):
- *   - tiene que VER el agente en el chat (getChatAccess), y además
- *   - ser su RESPONSABLE en la hoja de vida (agent_profile.owner_email; si la
- *     tabla no existe en la base, nadie es responsable), o
- *   - ser administrador (la misma reja que ya protege "cambiar la foto").
- * Tener permiso para CHATEAR con un agente no basta: su cara la ve toda la
- * empresa, así que no la puede cambiar cualquiera que hable con él.
+ * Agents whose avatar this person can change:
+ *   - they must SEE the agent in the chat (getChatAccess), and also
+ *   - be its OWNER in the agent profile (agent_profile.owner_email; when the
+ *     table does not exist in the database, nobody is owner), or
+ *   - have it ASSIGNED and be the only one who operates it (readAgentsAssignedOnlyTo, 2026-12-04), or
+ *   - be an administrator (the same gate that already protects «change the photo»).
+ * Being allowed to CHAT with an agent is not enough: the whole company sees its
+ * face, so not everyone who talks to it can change it.
  */
 export async function listManagedAgents(email: string): Promise<ManagedAgent[]> {
   const access = await getChatAccess(email);
   if (!access.canUseChat || access.agents.length === 0) return [];
 
   const esAdmin = await checkAdminPrivileges(email);
-  // Sin dbo.agent_profile (producción hoy) el conjunto llega vacío: solo administradores.
-  const propios = await readAgentOwnerIds(email, access.agents.map((a) => a.idAgent));
+  // Without dbo.agent_profile the owner set is empty.
+  const agentIds = access.agents.map((a) => a.idAgent);
+  const [propios, assigned] = await Promise.all([readAgentOwnerIds(email, agentIds), readAgentsAssignedOnlyTo(email, agentIds)]);
 
   const gestionables: Array<ChatAgentAccess & { motivo: MotivoGestion }> = [];
   for (const a of access.agents) {
     if (propios.has(a.idAgent)) gestionables.push({ ...a, motivo: 'responsable' });
+    else if (assigned.has(a.idAgent)) gestionables.push({ ...a, motivo: 'assigned' });
     else if (esAdmin) gestionables.push({ ...a, motivo: 'administrador' });
   }
-  // Primero los suyos; luego los demás en el orden del chat.
-  gestionables.sort((x, y) => (x.motivo === y.motivo ? 0 : x.motivo === 'responsable' ? -1 : 1));
+  // Their own first (owner or assignee); then the rest in chat order.
+  const rank = (reason: MotivoGestion) => (reason === 'administrador' ? 1 : 0);
+  gestionables.sort((x, y) => rank(x.motivo) - rank(y.motivo));
 
   let filas = new Map<string, AvatarConfigRow>();
   try {

@@ -7,6 +7,7 @@
  * call is active the page asks for confirmation before unloading.
  */
 import { createVoiceCallSession, type VoiceCallSession } from './voice-call-session';
+import { markCallVoice } from './agent-speaking';
 
 /**
  * Interval driven by a dedicated Worker: background tabs throttle page timers
@@ -37,7 +38,11 @@ export function getVoiceCallSession(): VoiceCallSession | null {
     fetch: (input, init) => window.fetch(input, init),
     getUserMedia: (constraints) => navigator.mediaDevices.getUserMedia(constraints),
     createPeerConnection: () => new RTCPeerConnection(),
-    createAudio: () => new Audio(),
+    createAudio: () => {
+      const audio = new Audio();
+      watchAssistantVoice(audio, () => s.getSnapshot().conversationId);
+      return audio;
+    },
     createTicker: createWorkerTicker,
     setTimeout: (fn, ms) => window.setTimeout(fn, ms),
     clearTimeout: (handle) => window.clearTimeout(handle as number | undefined),
@@ -64,3 +69,77 @@ export function getVoiceCallSession(): VoiceCallSession | null {
 export function isVoiceCallActive(): boolean {
   return session?.isActive() ?? false;
 }
+
+/**
+ * Is the assistant speaking in the call? (2026-12-04) Measures the level of the
+ * INCOMING audio (the other end, never the microphone) and marks the
+ * conversation as speaking so the avatar switches version. It only reads the
+ * level in this browser: nothing is recorded or sent. If the browser does not
+ * allow measuring, the call goes on as usual and the avatar just does not change.
+ */
+function watchAssistantVoice(audio: HTMLAudioElement, currentConversation: () => number | null) {
+  const THRESHOLD = 0.02;
+  const HOLD_MS = 350;
+  const startedAt = Date.now();
+  let ctx: AudioContext | null = null;
+  let analyser: AnalyserNode | null = null;
+  let stream: MediaStream | null = null;
+  let lastVoiceAt = 0;
+  let timer: number | null = null;
+  let marked: number | null = null;
+  const samples = new Float32Array(1024);
+
+  const stop = () => {
+    if (timer !== null) window.clearInterval(timer);
+  };
+  const release = () => {
+    if (marked !== null) markCallVoice(marked, false);
+    marked = null;
+    void ctx?.close().catch(() => {});
+    ctx = null;
+    analyser = null;
+    stream = null;
+  };
+
+  timer = window.setInterval(() => {
+    const current = audio.srcObject instanceof MediaStream ? audio.srcObject : null;
+    // The call never connected (there was never audio): stop watching.
+    if (!current && !stream && Date.now() - startedAt > 60_000) return stop();
+    if (current !== stream) {
+      const hadAudio = stream !== null;
+      release();
+      // It had audio and it was released: the call ended.
+      if (!current) return hadAudio ? stop() : undefined;
+      try {
+        ctx = new AudioContext();
+        analyser = ctx.createAnalyser();
+        analyser.fftSize = 2048;
+        ctx.createMediaStreamSource(current).connect(analyser);
+        stream = current;
+      } catch {
+        release();
+        return stop();
+      }
+    }
+    if (!analyser) return;
+    analyser.getFloatTimeDomainData(samples);
+    let sum = 0;
+    for (let i = 0; i < samples.length; i += 1) sum += samples[i] * samples[i];
+    const level = Math.sqrt(sum / samples.length);
+    const now = Date.now();
+    if (level > THRESHOLD) lastVoiceAt = now;
+    const speaking = now - lastVoiceAt < HOLD_MS;
+    const conversationId = currentConversation();
+    if (speaking && conversationId !== null) {
+      if (marked !== conversationId) {
+        if (marked !== null) markCallVoice(marked, false);
+        marked = conversationId;
+      }
+      markCallVoice(conversationId, true);
+    } else if (marked !== null) {
+      markCallVoice(marked, false);
+      marked = null;
+    }
+  }, 120);
+}
+

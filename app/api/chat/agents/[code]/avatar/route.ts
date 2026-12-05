@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '../../../../../../lib/prisma';
-import { checkAdminPrivileges } from '../../../../../../lib/access-control';
+import { findManagedAgent } from '../../../../../../lib/avatar/service';
 import { getChatAccess, invalidateChatAccessCache } from '../../../../../../lib/chat/access';
 import {
   badRequest,
@@ -19,7 +19,7 @@ import {
  * FOTO DE UN AGENTE — leer y reemplazar.
  *
  *   GET  /api/chat/agents/<code>/avatar        → la imagen
- *   POST /api/chat/agents/<code>/avatar        → la reemplaza (solo administradores)
+ *   POST /api/chat/agents/<code>/avatar        → replaces it (administrator, owner or assignee: findManagedAgent)
  *
  * Por qué la imagen se sirve desde aquí y no desde /public: Next resuelve esa
  * carpeta con una lista armada en tiempo de compilación, así que un archivo
@@ -77,15 +77,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const user = await resolveSessionUser();
     if (!user) return unauthorized();
 
-    // La reja de verdad: cambiarle la cara a un agente lo ve TODA la empresa,
-    // así que es cosa de administradores. Esconder el botón no protege nada.
-    if (!(await checkAdminPrivileges(user.email))) {
-      return forbidden('Solo un administrador puede cambiar la foto de un asistente.');
-    }
-
+    // The real gate: the whole company sees an agent's face. Since 2026-12-04
+    // the same rule as the Profile avatar (findManagedAgent): administrator,
+    // owner in the agent profile, or the person it is assigned to when it is
+    // THEIR assistant (nobody else operates it). Hiding the button protects nothing.
     const { code } = await params;
-    const agente = await prisma.agent.findUnique({ where: { code }, select: { id_agent: true } });
-    if (!agente) return badRequest('Ese asistente no existe.');
+    const managed = await findManagedAgent(user.email, code);
+    if (!managed) {
+      return forbidden('Solo un administrador, su responsable o la persona a la que está asignado pueden cambiar la foto de este asistente.');
+    }
+    const agente = { id_agent: managed.idAgent };
 
     const form = await request.formData();
     const archivo = form.get('file');
