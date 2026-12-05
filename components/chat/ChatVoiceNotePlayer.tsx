@@ -12,6 +12,7 @@ import {
 } from '@tabler/icons-react';
 import type { ChatMessageDto } from '../../lib/chat/client';
 import { formatVoiceDuration, parseVoiceNoteBody } from '../../lib/chat/voice-note';
+import { markVoiceNote } from '../../lib/chat/agent-speaking';
 
 const SPEEDS = [1, 1.5, 2] as const;
 
@@ -90,6 +91,14 @@ export default function ChatVoiceNotePlayer({ message }: { message: ChatMessageD
   const [showTranscript, setShowTranscript] = useState(false);
   const [mediaDuration, setMediaDuration] = useState<number | null>(null);
   const [ready, setReady] = useState(false);
+
+  // An ASSISTANT's voice note playing: its avatar switches to «speaking» (2026-12-04).
+  const agentCode = message.author?.kind === 'agent' ? message.author.code ?? '' : '';
+  useEffect(() => {
+    if (!playing || !agentCode) return;
+    markVoiceNote(agentCode, true);
+    return () => markVoiceNote(agentCode, false);
+  }, [playing, agentCode]);
 
   useEffect(
     () => () => {
