@@ -6323,35 +6323,6 @@ model NexoReportUserView {
   @@schema("dbo")
 }
 
-/// TRANSCRIPTION JOB of a chat voice note with the company's own Whisper (2026-12-04, Nicolás Rivera,
-/// SynerLink conv 1 msg 46266). One row per voice note when CHAT_VOICE_STT_PROVIDER=whisper-local.
-///
-/// The same pull-based worker as «Grabar reunión» (scripts/meeting-transcriber/worker.mjs) claims the
-/// job, downloads the audio, transcribes it on a fleet Mac and posts the text back. Meanwhile the
-/// message is HELD from the agents' inbox while `status` is pending/processing and `hold_until` is in
-/// the future (lib/chat/voice-transcription-queue.ts); after that it goes out audio-only and the
-/// transcript follows as a notice. The transcript itself is written into chat_message.body.
-/// Statuses: pending | processing | done | empty | error.
-model ChatVoiceTranscription {
-  id_message          Int       @id
-  status              String    @default("pending") @db.NVarChar(20)
-  duration_ms         Int
-  hold_until          DateTime
-  attempts            Int       @default(0)
-  worker_id           String?   @db.NVarChar(100)
-  claimed_at          DateTime?
-  transcript          String?   @db.NVarChar(Max)
-  model               String?   @db.NVarChar(100)
-  processing_ms       Int?
-  error               String?   @db.NVarChar(500)
-  id_followup_message Int?
-  created_at          DateTime  @default(now())
-  completed_at        DateTime?
-
-  message ChatMessage @relation(fields: [id_message], references: [id], onDelete: Cascade)
-
-  @@index([status, duration_ms, id_message], map: "chat_voice_transcription_queue_idx")
-  @@map("chat_voice_transcription")
 /// «Grabar reunión» (2026-12-03, approved by Nicolás Rivera, SynerLink prod conv 1 msg 45989): a meeting
 /// recorded from the browser inside a chat or project thread. The audio is stored in chunks on the server
 /// disk (lib/meeting-recorder/storage.ts, never sent to a third party) and transcribed by a self-hosted
@@ -6432,5 +6403,37 @@ model MeetingTranscript {
   recording MeetingRecording @relation(fields: [id_recording], references: [id_recording], onDelete: Cascade)
 
   @@map("meeting_transcript")
+  @@schema("dbo")
+}
+
+/// TRANSCRIPTION JOB of a chat voice note with the company's own Whisper (2026-12-04, Nicolás Rivera,
+/// SynerLink conv 1 msg 46266). One row per voice note when CHAT_VOICE_STT_PROVIDER=whisper-local.
+///
+/// The same pull-based worker as «Grabar reunión» (scripts/meeting-transcriber/worker.mjs) claims the
+/// job, downloads the audio, transcribes it on a fleet Mac and posts the text back. Meanwhile the
+/// message is HELD from the agents' inbox while `status` is pending/processing and `hold_until` is in
+/// the future (lib/chat/voice-transcription-queue.ts); after that it goes out audio-only and the
+/// transcript follows as a notice. The transcript itself is written into chat_message.body.
+/// Statuses: pending | processing | done | empty | error.
+model ChatVoiceTranscription {
+  id_message          Int       @id
+  status              String    @default("pending") @db.NVarChar(20)
+  duration_ms         Int
+  hold_until          DateTime
+  attempts            Int       @default(0)
+  worker_id           String?   @db.NVarChar(100)
+  claimed_at          DateTime?
+  transcript          String?   @db.NVarChar(Max)
+  model               String?   @db.NVarChar(100)
+  processing_ms       Int?
+  error               String?   @db.NVarChar(500)
+  id_followup_message Int?
+  created_at          DateTime  @default(now())
+  completed_at        DateTime?
+
+  message ChatMessage @relation(fields: [id_message], references: [id], onDelete: Cascade)
+
+  @@index([status, duration_ms, id_message], map: "chat_voice_transcription_queue_idx")
+  @@map("chat_voice_transcription")
   @@schema("dbo")
 }
