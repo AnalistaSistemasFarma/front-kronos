@@ -99,3 +99,28 @@ describe('Gratitude burst · throttle', () => {
     expect(takeBurstSlot(901, 1_000 + BURST_THROTTLE_MS)).toBe(true);
   });
 });
+
+describe('Gratitude celebration · formal and subtle', () => {
+  it('default is the 🎉 confetti; the thumbs-up is the one-constant alternative', async () => {
+    const { GRATITUDE_CELEBRATION } = await import('../gratitude-burst');
+    expect(GRATITUDE_CELEBRATION).toBe('confetti');
+  });
+
+  it('under 1 s, few pieces, brand-neutral colors (no pink)', async () => {
+    const { BURST_DURATION_MS, CONFETTI_COLORS, confettiCount } = await import('../gratitude-burst');
+    expect(BURST_DURATION_MS).toBeLessThanOrEqual(1000);
+    expect(confettiCount(390)).toBeLessThanOrEqual(12);
+    expect(confettiCount(1400)).toBeLessThanOrEqual(16);
+    for (const hex of CONFETTI_COLORS) {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+      // Pink = red dominant with blue above green; none of the colors is.
+      expect(r > g && b > g && r > 180).toBe(false);
+    }
+  });
+
+  it('does nothing without a DOM (server render)', async () => {
+    const { gratitudeBurst } = await import('../gratitude-burst');
+    expect(gratitudeBurst('ssr', { x: 0, y: 0 })).toBe(false);
+    expect(gratitudeBurst('ssr', { x: 0, y: 0 }, 'thumbs-up')).toBe(false);
+  });
+});

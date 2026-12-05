@@ -1416,8 +1416,8 @@ export default function ChatThread({
   // Props del compositor ESTABLES (va en `memo`): sin esto se recreaban en cada
   // render del hilo, o sea en cada vuelta del sondeo.
   const enviarHilo = thread.send;
-  // Gratitude (2026-12-05, msg 47371): thanking an assistant makes its avatar
-  // grateful for ~3 s and sends a brief burst of hearts from the composer
+  // Gratitude (2026-12-05, msgs 47371/47381): thanking an assistant shows a
+  // thumbs-up on its avatar for ~3 s and a brief, formal 🎉 from the composer
   // (also from the empty «greeting» screen, which uses the same composer).
   const composerBoxRef = useRef<HTMLDivElement>(null);
   const gratefulAgentCode = !group && !person ? agent?.code ?? null : null;
