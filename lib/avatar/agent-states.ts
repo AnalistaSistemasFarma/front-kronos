@@ -11,11 +11,13 @@
  *   - writing:   `thinking` with a drafting label («✍️ Redactando la respuesta…»);
  *   - analyzing: status `tool` (querying tools, SAP, files…);
  *   - speaking:  its voice note is playing, or its voice is heard in the voice call;
+ *   - grateful:  the person just thanked it (2026-12-05, lib/chat/gratitude.ts):
+ *                for ~3 s after sending «gracias», «mil gracias», 🙏…;
  *   - idle:      anything else (including a stale «working», see describeAgentStatus).
  */
 import { isNotionAvatarUrl } from './urls';
 
-export const AVATAR_STATES = ['idle', 'thinking', 'writing', 'analyzing', 'speaking'] as const;
+export const AVATAR_STATES = ['idle', 'thinking', 'writing', 'analyzing', 'speaking', 'grateful'] as const;
 export type AvatarState = (typeof AVATAR_STATES)[number];
 
 /** Text shown to people (Spanish UI). */
@@ -25,6 +27,7 @@ export const AVATAR_STATE_LABEL: Readonly<Record<AvatarState, string>> = {
   writing: 'Escribiendo',
   analyzing: 'Analizando',
   speaking: 'Hablando',
+  grateful: 'Agradecido',
 };
 
 export function parseAvatarState(value: unknown): AvatarState | null {

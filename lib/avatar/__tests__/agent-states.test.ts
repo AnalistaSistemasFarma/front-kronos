@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { composeAvatarSvg, sugerenciaParaAgente } from '../compose';
-import { composeAvatarStateSvg, configForState } from '../state-versions';
+import { GRATEFUL_EYES, GRATEFUL_MOUTH, composeAvatarStateSvg, configForState } from '../state-versions';
 import { AVATAR_STATES, avatarStateFromStatus, avatarUrlWithState, parseAvatarState } from '../agent-states';
 
 const base = sugerenciaParaAgente('Orus');
@@ -15,7 +15,7 @@ describe('Avatar states · where each one comes from', () => {
     expect(avatarStateFromStatus(null)).toBe('idle');
   });
 
-  it('parseAvatarState only accepts the five states', () => {
+  it('parseAvatarState only accepts the six states', () => {
     expect(AVATAR_STATES.map(parseAvatarState)).toEqual([...AVATAR_STATES]);
     expect(parseAvatarState('<script>')).toBeNull();
     expect(parseAvatarState(null)).toBeNull();
@@ -34,7 +34,7 @@ describe('Avatar states · the drawn versions', () => {
   });
 
   it('each version is the same avatar with its eyes, mouth and animated prop', () => {
-    for (const state of ['thinking', 'writing', 'analyzing', 'speaking'] as const) {
+    for (const state of ['thinking', 'writing', 'analyzing', 'speaking', 'grateful'] as const) {
       const svg = composeAvatarStateSvg(base, state, { title: 'Orus' });
       expect(svg.startsWith('<svg')).toBe(true);
       expect(svg.trim().endsWith('</svg>')).toBe(true);
@@ -49,13 +49,23 @@ describe('Avatar states · the drawn versions', () => {
     expect(configForState({ ...base, glasses: 'variant02' }, 'analyzing').glasses).toBe('variant02');
   });
 
-  it('versions keep the identity: head, hair, EYES and colors', () => {
+  it('grateful: closed happy eyes (^ ^), a bigger smile, blush and floating hearts', () => {
+    const c = configForState(base, 'grateful');
+    expect([c.eyes, c.mouth]).toEqual([GRATEFUL_EYES, GRATEFUL_MOUTH]);
+    const svg = composeAvatarStateSvg(base, 'grateful');
+    expect(svg).toContain('matrix(1 0 0 -1 0 1044)'); // ∪ ∪ turned into ^ ^
+    expect(svg).toContain('#ff8fa3'); // blush
+    expect(svg).toContain('as-heart'); // hearts floating up
+    expect(avatarUrlWithState('/api/avatar/agent/horus?v=1', 'grateful')).toBe('/api/avatar/agent/horus?v=1&state=grateful');
+  });
+
+  it('versions keep the identity: head, hair, EYES (except grateful) and colors', () => {
     for (const state of AVATAR_STATES) {
       const c = configForState(base, state);
-      expect([c.head, c.hair, c.eyes, c.skinColor, c.hairColor, c.backgroundColor]).toEqual([
+      if (state !== 'grateful') expect(c.eyes).toBe(base.eyes);
+      expect([c.head, c.hair, c.skinColor, c.hairColor, c.backgroundColor]).toEqual([
         base.head,
         base.hair,
-        base.eyes,
         base.skinColor,
         base.hairColor,
         base.backgroundColor,

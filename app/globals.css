@@ -3854,6 +3854,7 @@ body.chat-inmersivo .chat-page-thread--completa {
 }
 .agent-avatar__state--analyzing { background: var(--mantine-color-teal-filled); }
 .agent-avatar__state--speaking { background: var(--mantine-color-green-filled); }
+.agent-avatar__state--grateful { background: var(--mantine-color-pink-filled); }
 
 @media (prefers-reduced-motion: no-preference) {
   .agent-avatar__state--thinking svg,
@@ -3866,6 +3867,44 @@ body.chat-inmersivo .chat-page-thread--completa {
   .agent-avatar__state--analyzing svg {
     animation: agent-avatar-search 1.6s ease-in-out infinite;
   }
+  .agent-avatar__state--grateful svg {
+    animation: agent-avatar-heartbeat 0.8s ease-in-out infinite;
+  }
+}
+@keyframes agent-avatar-heartbeat {
+  0%, 100% { transform: scale(0.9); }
+  30% { transform: scale(1.18); }
+  60% { transform: scale(1); }
+}
+
+/* Full-screen gratitude burst (lib/chat/gratitude-burst.ts, 2026-12-05):
+   decoration only, transform/opacity only, gone in 1.2 s. */
+.gratitude-burst {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 400;
+}
+.gratitude-burst__piece {
+  position: absolute;
+  display: block;
+  color: #ff7a93;
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: gratitude-rise 1000ms cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+.gratitude-burst__piece:nth-child(3n) { color: #ffb3c6; }
+.gratitude-burst__piece--sparkle { color: #ffd166; }
+.gratitude-burst__piece svg { display: block; width: 100%; height: 100%; }
+@keyframes gratitude-rise {
+  0% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.4) rotate(0deg); }
+  15% { opacity: 0.7; }
+  70% { opacity: 0.5; }
+  100% { opacity: 0; transform: translate3d(var(--dx), var(--dy), 0) scale(1) rotate(var(--rot)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gratitude-burst { display: none; }
 }
 @keyframes agent-avatar-pulse {
   0%, 100% { transform: scale(0.85); }

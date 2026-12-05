@@ -10,10 +10,13 @@ import type { AvatarState } from './agent-states';
  *   - thinking:  twinkling sparkles by the head;
  *   - writing:   a pencil that writes;
  *   - analyzing: reading glasses (when it has none) and a moving magnifier;
- *   - speaking:  the mouth opens and closes, with sound waves.
+ *   - speaking:  the mouth opens and closes, with sound waves;
+ *   - grateful:  happy closed eyes (^ ^), a bigger smile, a small blush and
+ *                little hearts floating up (the person just thanked it).
  *
  * The eyes never change (Nicolás, 2026-12-05: «the eyes it has are usually
- * the ideal ones»); the thought bubble was replaced by sparkles at his request.
+ * the ideal ones»), EXCEPT in grateful, where he asked for closed happy eyes
+ * (msg 47371); the thought bubble was replaced by sparkles at his request.
  *
  * Generated on the fly (like the regular avatar): no stored images and no
  * external services. The animations are CSS inside the SVG; with «reduce
@@ -24,6 +27,18 @@ import type { AvatarState } from './agent-states';
 /** Open and half-open mouths of the speaking loop (happy* only: assistants always smile). */
 const SPEAKING_MOUTHS = ['happy05', 'happy08'] as const;
 
+/**
+ * Grateful face: Lorelei's closed eyes «variant19» (a ∪ ∪ smile-line) turned
+ * upside down so they read as ^ ^, and the wide open smile «happy06».
+ * GRATEFUL_EYES_PATH is how that eyes drawing starts in Lorelei 9.4.3 (pinned
+ * in package.json); if a future version changes it, the eyes simply stay ∪ ∪.
+ */
+export const GRATEFUL_EYES = 'variant19';
+export const GRATEFUL_MOUTH = 'happy06';
+const GRATEFUL_EYES_PATH = '<path d="M623 498c';
+/** Mirror line of the eyes (2 × their vertical center on the 980 canvas). */
+const EYES_FLIP_Y = 1044;
+
 export function configForState(config: AvatarConfig, state: AvatarState): AvatarConfig {
   switch (state) {
     case 'thinking':
@@ -32,6 +47,8 @@ export function configForState(config: AvatarConfig, state: AvatarState): Avatar
       return { ...config, mouth: 'happy01' };
     case 'analyzing':
       return { ...config, mouth: 'happy13', glasses: config.glasses ?? 'variant05' };
+    case 'grateful':
+      return { ...config, eyes: GRATEFUL_EYES, mouth: GRATEFUL_MOUTH };
     default:
       return config;
   }
@@ -47,6 +64,7 @@ const STYLE = `<style>
 @keyframes as-lens { 0%, 100% { transform: translate(0, 0) } 33% { transform: translate(-40px, -26px) } 66% { transform: translate(22px, -40px) } }
 @keyframes as-mouth { 0%, 49% { opacity: 1 } 50%, 100% { opacity: 0 } }
 @keyframes as-wave { 0%, 100% { opacity: .15 } 50% { opacity: 1 } }
+@keyframes as-heart { 0% { opacity: 0; transform: translate(0, 40px) scale(.6) } 20% { opacity: 1 } 75% { opacity: 1 } 100% { opacity: 0; transform: translate(0, -70px) scale(1) } }
 </style>`;
 
 /** A four-point sparkle centered on (x, y), white halo so it shows on dark hair. */
@@ -91,6 +109,28 @@ function soundWaves(): string {
 </g>`;
 }
 
+/** A small heart centered on (x, y), Notion-style black stroke. */
+function heart(x: number, y: number, r: number, delay: string): string {
+  const d = `M${x} ${y + r * 0.9} C${x - r * 1.7} ${y - r * 0.2} ${x - r * 0.75} ${y - r * 1.45} ${x} ${y - r * 0.5} C${x + r * 0.75} ${y - r * 1.45} ${x + r * 1.7} ${y - r * 0.2} ${x} ${y + r * 0.9} Z`;
+  return `<path d="${d}" fill="#ff7a93" stroke-width="14" ${STROKE}
+    style="transform-box: fill-box; transform-origin: center; animation: as-heart 2.4s ${delay} ease-out infinite"/>`;
+}
+
+function hearts(): string {
+  return `<g class="as">${heart(760, 250, 58, '0s')}${heart(860, 360, 40, '.8s')}${heart(680, 150, 34, '1.6s')}${sparkle(860, 200, 34, '.4s')}</g>`;
+}
+
+/** Soft blush on both cheeks, in the face's own coordinates (so it follows `flip`). */
+const BLUSH = `<g fill="#ff8fa3" opacity=".45"><ellipse cx="420" cy="590" rx="52" ry="26"/><ellipse cx="660" cy="578" rx="38" ry="21"/></g>`;
+
+/** Turns the closed eyes upside down (∪ ∪ → ^ ^) and adds the blush right after them. */
+function gratefulFace(svg: string): string {
+  const start = svg.indexOf(GRATEFUL_EYES_PATH);
+  if (start < 0) return svg;
+  const end = svg.indexOf('/>', start) + 2;
+  return `${svg.slice(0, start)}<g transform="matrix(1 0 0 -1 0 ${EYES_FLIP_Y})">${svg.slice(start, end)}</g>${BLUSH}${svg.slice(end)}`;
+}
+
 /** Strips the outer <svg …> tag to nest one drawing inside another. */
 function inner(svg: string): string {
   return svg.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
@@ -107,6 +147,8 @@ export function composeAvatarStateSvg(config: AvatarConfig, state: AvatarState, 
     // Two frames of the same avatar, open and half-open mouth, alternating.
     const [open, half] = SPEAKING_MOUTHS.map((m) => inner(composeAvatarSvg({ ...config, mouth: m })));
     body = `<g>${half}</g><g class="as"><g style="animation: as-mouth .36s steps(1) infinite">${open}</g></g>${soundWaves()}`;
+  } else if (state === 'grateful') {
+    body = `${inner(gratefulFace(base))}${hearts()}`;
   } else {
     const prop = state === 'thinking' ? sparkles() : state === 'writing' ? pencil() : magnifier();
     body = `${inner(base)}${prop}`;
