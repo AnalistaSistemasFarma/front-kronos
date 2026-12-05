@@ -25,6 +25,9 @@ import {
 } from '@tabler/icons-react';
 import AgentAvatar from './AgentAvatar';
 import { registerConversationAgent } from '../../lib/chat/agent-speaking';
+import { markAgentGrateful } from '../../lib/chat/agent-grateful';
+import { isGratitudeMessage } from '../../lib/chat/gratitude';
+import { gratitudeBurst } from '../../lib/chat/gratitude-burst';
 import { clearLiveAgentStatus, publishLiveAgentStatus } from '../../lib/chat/live-agent-status';
 import AgentWorkingPanel, { type WorkingEntry } from './AgentWorkingPanel';
 import AgentMetricsBar from './AgentMetricsBar';
@@ -1413,8 +1416,24 @@ export default function ChatThread({
   // Props del compositor ESTABLES (va en `memo`): sin esto se recreaban en cada
   // render del hilo, o sea en cada vuelta del sondeo.
   const enviarHilo = thread.send;
+  // Gratitude (2026-12-05, msg 47371): thanking an assistant makes its avatar
+  // grateful for ~3 s and sends a brief burst of hearts from the composer
+  // (also from the empty «greeting» screen, which uses the same composer).
+  const composerBoxRef = useRef<HTMLDivElement>(null);
+  const gratefulAgentCode = !group && !person ? agent?.code ?? null : null;
+  const burstKey = idHiloAbierto ?? claveHilo;
   const alEnviar = useCallback(
     async (body: string, files: File[], options?: { voiceDurationMs?: number }) => {
+      if (gratefulAgentCode && isGratitudeMessage(body)) {
+        markAgentGrateful(gratefulAgentCode);
+        const box = composerBoxRef.current;
+        const sendButton = box?.querySelector('.chat-composer__send') ?? box;
+        const rect = sendButton?.getBoundingClientRect();
+        const origin = rect
+          ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+          : { x: window.innerWidth / 2, y: window.innerHeight - 60 };
+        gratitudeBurst(burstKey, origin);
+      }
       // Al ENVIAR se vuelve al fondo aunque el usuario hubiera subido a
       // leer: quiere ver lo que acaba de escribir y la respuesta. Se
       // olvida la interacción previa para que el scroll animado hacia el
@@ -1434,7 +1453,7 @@ export default function ChatThread({
       // reintenta y la cita tiene que seguir puesta.
       if (enviado) setCita(null);
     },
-    [enviarHilo, cita, shouldPinTurn]
+    [enviarHilo, cita, shouldPinTurn, gratefulAgentCode, burstKey]
   );
   const quitarCita = useCallback(() => setCita(null), []);
 
@@ -1778,7 +1797,7 @@ export default function ChatThread({
           </Alert>
         </Box>
       ) : (
-      <Box className='chat-thread__composer'>
+      <Box className='chat-thread__composer' ref={composerBoxRef}>
         {enProyecto && project?.agentNote ? (
           <Alert icon={<IconInfoCircle size={16} />} color='yellow' radius='md' py={6} mb={6} data-testid='chat-sin-asistente'>
             <Text size='xs'>{project.agentNote}</Text>
