@@ -11,6 +11,7 @@ import { useSyncExternalStore } from 'react';
 export const GRATEFUL_MS = 3000;
 
 const untilByCode = new Map<string, number>();
+const sinceByCode = new Map<string, number>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const listeners = new Set<() => void>();
 let version = 0;
@@ -23,13 +24,16 @@ function notify() {
 /** Assistant `code` was just thanked: show the gesture for `ms`. */
 export function markAgentGrateful(code: string, ms = GRATEFUL_MS) {
   if (!code) return;
-  untilByCode.set(code, Date.now() + ms);
+  const now = Date.now();
+  untilByCode.set(code, now + ms);
+  sinceByCode.set(code, now);
   const previous = timers.get(code);
   if (previous) clearTimeout(previous);
   timers.set(
     code,
     setTimeout(() => {
       untilByCode.delete(code);
+      sinceByCode.delete(code);
       timers.delete(code);
       notify();
     }, ms)
@@ -52,4 +56,13 @@ function subscribe(listener: () => void) {
 export function useAgentGrateful(code: string): boolean {
   useSyncExternalStore(subscribe, () => version, () => 0);
   return code ? isAgentGrateful(code) : false;
+}
+
+/**
+ * When the current gesture started (ms), or null. The drawn avatar adds it to
+ * the image URL: the browser keeps one animation timeline per SVG image URL,
+ * so without it a second «gracias» would show the thumbs-up already gone.
+ */
+export function agentGratefulSince(code: string): number | null {
+  return isAgentGrateful(code) ? sinceByCode.get(code) ?? null : null;
 }

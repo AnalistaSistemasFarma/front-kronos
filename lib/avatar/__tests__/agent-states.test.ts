@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { composeAvatarSvg, sugerenciaParaAgente } from '../compose';
-import { composeAvatarStateSvg, configForState } from '../state-versions';
+import { THUMB_EXIT_AT_MS, THUMB_EXIT_MS, composeAvatarStateSvg, configForState } from '../state-versions';
+import { thumbsUpShapes, thumbsUpSvg } from '../thumbs-up';
+import { GRATEFUL_MS } from '../../chat/agent-grateful';
 import { AVATAR_STATES, avatarStateFromStatus, avatarUrlWithState, parseAvatarState } from '../agent-states';
 
 const base = sugerenciaParaAgente('Orus');
@@ -49,14 +51,26 @@ describe('Avatar states · the drawn versions', () => {
     expect(configForState({ ...base, glasses: 'variant02' }, 'analyzing').glasses).toBe('variant02');
   });
 
-  it('grateful: formal thumbs-up prop that pops in once; usual face, no blush, no hearts', () => {
+  it('grateful: refined thumbs-up with entry, hold (bob) and exit inside the ~3 s state', () => {
     expect(configForState(base, 'grateful')).toEqual(base); // same eyes and mouth
     const svg = composeAvatarStateSvg(base, 'grateful');
-    expect(svg).toContain('animation: as-thumb'); // the thumbs-up pops in…
-    expect(svg).toMatch(/as-thumb[^"]*both/); // …and holds (no infinite loop)
-    expect(svg).not.toMatch(/as-thumb[^"]*infinite/);
+    expect(svg).toMatch(/animation: as-thumb-in 350ms cubic-bezier\(\.34, 1\.56, \.64, 1\) both/); // ease-out-back entry
+    expect(svg).toContain('scale(.6)');
+    expect(svg).toContain('scale(1.08)');
+    expect(svg).toMatch(/animation: as-thumb-bob [^"]*infinite/); // gentle hold
+    expect(svg).toMatch(/animation: as-thumb-out 250ms 2600ms ease-in forwards/); // exit before the state ends
+    expect(THUMB_EXIT_AT_MS + THUMB_EXIT_MS).toBeLessThan(GRATEFUL_MS);
+    expect(svg).toContain('url(#as-thumb-fill)'); // tint under the black stroke
+    expect(svg).toContain('thumb-accent'); // motion lines
+    expect(svg).toContain('prefers-reduced-motion: reduce'); // static final frame
     expect(svg).not.toMatch(/as-heart|#ff7a93|#ff8fa3|matrix\(1 0 0 -1/); // no hearts, blush or flipped eyes
-    expect(avatarUrlWithState('/api/avatar/agent/horus?v=1', 'grateful')).toBe('/api/avatar/agent/horus?v=1&state=grateful');
+  });
+
+  it('the thumbs-up markup is static and shared (badge, avatar, full-screen)', () => {
+    const svg = thumbsUpSvg();
+    expect(svg.startsWith('<svg viewBox="0 0 200 200"')).toBe(true);
+    expect(svg).not.toMatch(/<script|on\w+=/i);
+    expect(thumbsUpShapes({ withAccent: false })).not.toContain('thumb-accent');
   });
 
   it('versions keep the identity: head, hair, EYES and colors', () => {

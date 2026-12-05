@@ -1,10 +1,11 @@
 'use client';
 
 import { Avatar, Tooltip } from '@mantine/core';
-import { IconMessageCircle, IconPencil, IconSearch, IconThumbUp, IconVolume } from '@tabler/icons-react';
+import { IconMessageCircle, IconPencil, IconSearch, IconVolume } from '@tabler/icons-react';
 import { AVATAR_STATE_LABEL, avatarStateFromStatus, avatarUrlWithState, type AvatarState } from '../../lib/avatar/agent-states';
 import { isNotionAvatarUrl } from '../../lib/avatar/urls';
-import { useAgentGrateful } from '../../lib/chat/agent-grateful';
+import { agentGratefulSince, useAgentGrateful } from '../../lib/chat/agent-grateful';
+import { thumbsUpSvg } from '../../lib/avatar/thumbs-up';
 import { useAgentSpeaking } from '../../lib/chat/agent-speaking';
 import {
   agentAvatarSrc,
@@ -74,9 +75,12 @@ export default function AgentAvatar({
   // same photo with an animated badge of the state on top.
   const src = agentAvatarSrc({ code, avatarUrl, avatarVersion });
   const drawn = isNotionAvatarUrl(src);
+  // A fresh image per «gracias», so its entry/hold/exit animation restarts.
+  const since = state === 'grateful' && drawn ? agentGratefulSince(code) : null;
+  const stateSrc = src ? avatarUrlWithState(src, state) + (since ? `&play=${since}` : '') : undefined;
   const avatar = (
     <Avatar
-      src={(src && avatarUrlWithState(src, state)) || undefined}
+      src={stateSrc}
       alt={displayName}
       size={size}
       radius='xl'
@@ -121,7 +125,11 @@ export default function AgentAvatar({
           role='img'
           aria-label={AVATAR_STATE_LABEL[state]}
         >
-          <StateIcon state={state} size={Math.max(8, Math.round(size * 0.3))} />
+          {state === 'grateful' ? (
+            <span className='agent-avatar__thumb' dangerouslySetInnerHTML={{ __html: THUMB_BADGE }} />
+          ) : (
+            <StateIcon state={state} size={Math.max(8, Math.round(size * 0.3))} />
+          )}
         </span>
       )}
 
@@ -163,11 +171,13 @@ export default function AgentAvatar({
   );
 }
 
+/** The refined thumbs-up (lib/avatar/thumbs-up.ts): static markup, no user data. */
+const THUMB_BADGE = thumbsUpSvg();
+
 function StateIcon({ state, size }: { state: AvatarState; size: number }) {
   if (state === 'writing') return <IconPencil size={size} stroke={2.4} />;
   if (state === 'analyzing') return <IconSearch size={size} stroke={2.4} />;
   if (state === 'speaking') return <IconVolume size={size} stroke={2.4} />;
-  if (state === 'grateful') return <IconThumbUp size={size} stroke={2.4} />;
   return <IconMessageCircle size={size} stroke={2.4} />;
 }
 
