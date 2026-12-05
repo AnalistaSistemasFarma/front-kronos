@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import {
   CHAT_THREAD_POKE_EVENT,
   chatFetch,
@@ -378,8 +378,13 @@ export function useChatConversation(
       const ordered = [...(history?.messages ?? [])].sort((a, b) => a.id - b.id);
       // Preserve existing message references for unchanged items so React.memo
       // bubbles and ReactMarkdown do not re-render when nothing changed.
-      setMessages((prev) => reconcileMessages(prev, ordered));
-      setHasOlder(Boolean(history?.hasMore));
+      // Low-priority update (2026-12-04): drawing the whole history (Markdown, tables, code)
+      // in one blocking render froze the screen right after opening; as a transition React
+      // splits it and keeps typing and scrolling responsive.
+      startTransition(() => {
+        setMessages((prev) => reconcileMessages(prev, ordered));
+        setHasOlder(Boolean(history?.hasMore));
+      });
       olderCursorRef.current = history?.nextCursor ?? null;
       cursorRef.current = Math.max(cursorRef.current, ordered.length > 0 ? ordered[ordered.length - 1].id : 0);
       historyReadyRef.current = true;
@@ -501,7 +506,9 @@ export function useChatConversation(
           setError('No se pudo abrir la conversación.');
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        // Same transition as the history: the skeleton gives way to the messages in one
+        // commit (otherwise the empty state would flash in between).
+        if (!cancelled) startTransition(() => setLoading(false));
       }
     })();
 
