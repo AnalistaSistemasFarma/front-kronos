@@ -87,6 +87,7 @@ import CopiarBoton from './CopiarBoton';
 import { DeleteMessageModal, DeletedMessageContent, InlineMessageEditor, MessageMenu } from './ChatMessageActions';
 import { messageActions, noticeLabel } from '../../lib/chat/message-edit-rules';
 import { AGENT_INITIATED_BADGE } from '../../lib/chat/agent-initiated-rules';
+import { groupPositions, type GroupPosition } from '../../lib/chat/message-grouping';
 
 /**
  * GIF o STICKER de un mensaje (2026-10-20). La imagen sale SIEMPRE de la
@@ -264,7 +265,10 @@ const MessageBubble = memo(function MessageBubble({
   onDeleteMessage,
   onSaveEdit,
   onCancelEdit,
+  groupPosition = 'single',
 }: {
+  /** Place inside a run of consecutive messages of the same author (lib/chat/message-grouping.ts). */
+  groupPosition?: GroupPosition;
   message: ChatMessageDto;
   /** El agente del hilo directo. En un grupo no hay "uno". */
   agent?: ChatAgentDto;
@@ -473,11 +477,15 @@ const MessageBubble = memo(function MessageBubble({
       gap='xs'
       justify={isUser ? 'flex-end' : 'flex-start'}
       wrap='nowrap'
-      className='chat-msg'
+      className={`chat-msg chat-msg--group-${groupPosition}`}
     >
       {isUser && messageMenu}
       {isUser && reaccionarBoton}
-      {!isUser && (
+      {/* In a run of bubbles the avatar goes only on the LAST one; the others keep its space. */}
+      {!isUser && (groupPosition === 'first' || groupPosition === 'middle') && (
+        <Box className='chat-msg__avatar chat-msg__avatar--hueco' style={{ flexShrink: 0, width: 28 }} aria-hidden />
+      )}
+      {!isUser && (groupPosition === 'single' || groupPosition === 'last') && (
         <Box className='chat-msg__avatar' style={{ flexShrink: 0 }}>
           <AgentAvatar
             code={codigoAutor}
@@ -527,7 +535,7 @@ const MessageBubble = memo(function MessageBubble({
           onCitar?.(message);
         }}
       >
-        {!isUser && (
+        {!isUser && (groupPosition === 'single' || groupPosition === 'first') && (
           <Text size='xs' fw={600} className='chat-bubble__author'>
             {nombreAutor}
           </Text>
@@ -1141,6 +1149,14 @@ export default function ChatThread({
   const drawnMessages = hasHiddenMessages
     ? thread.messages.slice(-INITIAL_DRAWN_MESSAGES)
     : thread.messages;
+  // Runs of consecutive bubbles of the same author (2026-12-04): agents narrate with short messages.
+  const positions = useMemo(
+    () =>
+      groupPositions(drawnMessages, {
+        isBreak: (i) => drawnMessages[i].role === 'agent' && accionesCorreo.porMensaje.has(drawnMessages[i].id),
+      }),
+    [drawnMessages, accionesCorreo.porMensaje]
+  );
 
   // Clave del BORRADOR del compositor: persona + hilo. Sin saber quién es la
   // persona (sesión cargando) o sin hilo, no se guarda borrador.
@@ -1766,7 +1782,7 @@ export default function ChatThread({
             </Center>
           )}
 
-          {drawnMessages.map((message) => {
+          {drawnMessages.map((message, index) => {
             const accion = message.role === 'agent' ? accionesCorreo.porMensaje.get(message.id) : undefined;
             if (accion) {
               return (
@@ -1785,6 +1801,7 @@ export default function ChatThread({
                 agent={agent}
                 currentUserId={currentUserId}
                 porAutor={!esHiloDirecto}
+                groupPosition={positions[index]}
                 nueva={yaEstaban.current ? !yaEstaban.current.has(message.id) : false}
                 onCitar={citar}
                 onIrAlCitado={irAlMensaje}

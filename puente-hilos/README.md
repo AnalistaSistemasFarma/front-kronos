@@ -287,6 +287,16 @@ Play (comercio exterior) recibía en su proyecto opciones y textos de desarrollo
 - `HILOS_PERFIL=negocio` (Play): el contexto de código no se activa **nunca**, aunque el proyecto tenga repos vinculados en la pantalla de Permisos. No hay carpeta `codigo/`, worktrees, token de GitHub, terminal, índice de repos, guía de desarrollo, grafos de Graphify ni las skills `/code-review`, `/simplify`, `/security-review`, `/verify` y `/claude-api`. El bloque de memoria no habla de ramas, pases ni servidores. El encabezado lleva el enfoque del agente (`HILOS_ENFOQUE`, una línea).
 - Con `negocio`, el puente no arranca si el `.env` trae `HILOS_REPOS_POR_PROYECTO`, `HILOS_GITHUB_TOKEN_ARCHIVO` o `HILOS_GRAFOS_DIR`. La línea «listo:» dice el perfil.
 
+## Avance en vivo y dispositivo (2026-12-04, pedido de Nicolás Rivera)
+
+Vale para todos los agentes y proyectos, con Claude Code y con openclaw (`src/chat-style.mjs`).
+
+- **Dispositivo.** SynerLink marca cada mensaje de una persona con `device` (`mobile`, `desktop` o `null`). El encabezado del turno dice `Dispositivo de la persona: celular` o `computador` (el del último mensaje de una persona del lote), y cada mensaje del lote lo repite junto al autor. En celular el agente responde corto y con listas; en computador, un mensaje estructurado con tablas.
+- **Mensajes de avance.** El modelo no tiene el `reply` del canal, así que escribe una línea sola `AVANCE: <frase corta>` en un texto intermedio. El puente la publica de una vez como mensaje aparte (por `POST /api/chat/agent/messages`, sin apagar el indicador) y la quita de la respuesta final. Topes: 3 por turno, 15 s entre uno y otro, 300 caracteres; lo que pase el tope se descarta, no se encola.
+  - Claude Code: se leen los textos del hilo principal en el `stream-json` (nunca los de un subagente).
+  - openclaw: la CLI solo devuelve el texto final y el flujo `agent` del Gateway no trae texto, así que el puente lee el historial de la sesión (`chat.history`, solo lectura) cada 8 s mientras corre el turno. Un turno de menos de 8 s no publica avances (no hacen falta); sus líneas `AVANCE:` igual se quitan de la respuesta.
+- **Apagar:** `HILOS_AVANCE_EN_CHAT=no` en el `.env` del puente (el encabezado pide entonces solo la respuesta final). El cambio necesita reiniciar el puente.
+
 ## Pruebas
 
 ```bash

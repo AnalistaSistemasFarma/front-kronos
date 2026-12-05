@@ -8492,6 +8492,30 @@ summary {
   color: var(--mantine-color-red-6);
 }
 
+/* ── Runs of consecutive bubbles of the same author (2026-12-04, lib/chat/message-grouping.ts) ──
+   Agents narrate their work with short messages («Voy a revisar…», then the answer). Like a phone
+   messenger: tight gap, the name only on the first bubble, the avatar only on the last one and
+   softer inner corners. No animation involved (nothing to reduce for prefers-reduced-motion). */
+.chat-msg--group-middle,
+.chat-msg--group-last {
+  margin-top: calc(3px - var(--stack-gap, 12px));
+}
+
+.chat-msg--group-middle .chat-bubble--agent,
+.chat-msg--group-last .chat-bubble--agent {
+  border-top-left-radius: 0.35rem;
+}
+
+.chat-msg--group-first .chat-bubble--agent,
+.chat-msg--group-middle .chat-bubble--agent {
+  border-bottom-left-radius: 0.35rem;
+}
+
+.chat-thread:not(.chat-thread--agente) .chat-msg--group-middle .chat-bubble--user,
+.chat-thread:not(.chat-thread--agente) .chat-msg--group-last .chat-bubble--user {
+  border-top-right-radius: 0.35rem;
+}
+
 /* No-connection notice (PWA offline phase 1, 2026-12-05): small bar at the bottom, above the
    safe area, while the browser reports no network. */
 .app-offline-notice {

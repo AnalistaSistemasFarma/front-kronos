@@ -22,6 +22,7 @@ import { avisarMensajeEntrante, mensajeFresco } from '../../lib/chat/message-sou
 import { avisarProyectoLeido } from '../../lib/proyectos/iconoHeader';
 import { alternarReaccion, type ChatReactionDto } from '../../lib/chat/media-rules';
 import { buildVoiceNoteBody } from '../../lib/chat/voice-note';
+import { clientDeviceHeaders } from '../../lib/chat/client-device-browser';
 import {
   FRESH_THREAD_CACHE_MS,
   LruThreadCache,
@@ -769,12 +770,14 @@ export function useChatConversation(
             body: form,
             credentials: 'same-origin',
             cache: 'no-store',
-            headers: { Accept: 'application/json' },
+            headers: { Accept: 'application/json', ...clientDeviceHeaders() },
           });
         } else {
           res = await chatFetch(`/api/chat/conversations/${conversationId}/messages`, {
             method: 'POST',
             body: JSON.stringify({ body: text, ...(cita ? { replyTo: cita.idMessage } : {}) }),
+            // Phone or computer, so the agent can shape its answer (lib/chat/client-device.ts).
+            headers: clientDeviceHeaders(),
           });
         }
 

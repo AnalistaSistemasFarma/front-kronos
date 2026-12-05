@@ -55,7 +55,7 @@ export function textoTiempoTurno({ topeMs, avisoMs = 0 }) {
   if (!topeMs) return '';
   return [
     `- TIEMPO: cada turno tiene un máximo de ${duracionLegible(topeMs)}; si se cumple, el puente detiene el proceso.${avisoMs ? ` Mientras trabaja, el puente le avisa a la persona en el hilo cada ${duracionLegible(avisoMs)} que usted sigue en ello (no lo haga usted).` : ''}`,
-    '  En tareas grandes, guarde el avance en ./trabajo a medida que avanza (no todo al final) y escriba de vez en cuando una frase corta de lo que va haciendo: si el turno se corta, eso es lo que la persona ve, y la sesión conserva su avance para cuando escriba continúa.',
+    '  En tareas grandes, guarde el avance en ./trabajo a medida que avanza (no todo al final): si el turno se corta, la sesión conserva su avance para cuando la persona escriba continúa. Para contarle a la persona lo que va haciendo, use las líneas AVANCE: del estilo de respuesta (máximo 3 por turno).',
     TEXTO_ESPERAS,
   ].join('\n');
 }
