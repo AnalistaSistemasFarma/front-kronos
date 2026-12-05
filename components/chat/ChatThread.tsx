@@ -233,6 +233,15 @@ function MessageAttachments({ message }: { message: ChatMessageDto }) {
  * (perceptible como lentitud en celulares con hilos largos), aun cuando el
  * `message` de cada una seguía siendo el mismo objeto.
  */
+/** Short haptic tick; outside the component so the React Compiler can optimize MessageBubble. */
+function vibrateBriefly(): void {
+  try {
+    navigator.vibrate?.(10);
+  } catch {
+    /* no vibration support: nothing to do */
+  }
+}
+
 const MessageBubble = memo(function MessageBubble({
   message,
   agent,
@@ -336,11 +345,7 @@ const MessageBubble = memo(function MessageBubble({
         largo.current = null;
         gesto.current = null;
         setArrastre(0);
-        try {
-          navigator.vibrate?.(10);
-        } catch {
-          /* sin vibración: no pasa nada */
-        }
+        vibrateBriefly();
         onAbrirHoja(message);
       }, 450);
     }
