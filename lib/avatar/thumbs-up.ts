@@ -1,51 +1,73 @@
 /**
- * THE THUMBS-UP 👍 of the «grateful» gesture (2026-12-05), shared by the drawn
- * avatar (state-versions.ts), the photo badge (AgentAvatar) and the alternative
+ * THE THUMBS-UP 👍 of the «grateful» gesture, shared by the drawn avatar
+ * (state-versions.ts), the photo badge (AgentAvatar) and the alternative
  * full-screen celebration (lib/chat/gratitude-burst.ts).
  *
- * Nicolás (msg 47385): «muy sencillo… dale más diseño». Same black Notion line
- * as the avatar, with a well-proportioned hand (thumb knuckle, four stacked
- * fingers), a cuff with a seam and a button, a subtle light blue/teal tint
- * under the stroke and three short motion lines as the accent.
+ * 2026-12-05 (msg 47397): Nicolás approved a FLUX drawing in the same Notion
+ * line style as the avatars — black hand-drawn stroke, white hand, a shirt
+ * cuff with a button and three motion lines. These paths are that image,
+ * vectorized with potrace (scratch script, not part of the build):
+ *   - THUMB_FILL:   the hand and cuff silhouette, painted white so the
+ *                   drawing reads over any avatar background;
+ *   - THUMB_STROKE: the black hand-drawn lines (filled outlines, even-odd);
+ *   - THUMB_MOTION: the three motion lines, one path each, so every line
+ *                   can animate on its own (group `thumb-accent`, each
+ *                   line a `thumb-accent__line` group: white halo + ink).
+ * Outside the drawing is transparent. Static markup only (no user data), so
+ * it is safe to inline.
  *
- * Drawn on a 200 × 200 box. Static markup only (no user data), so it is safe
- * to inline.
+ * `weight` thickens the black line (an extra stroke of the same ink, in
+ * viewBox units) so it matches the avatar stroke at small sizes: the traced
+ * line is ~4 units on the 200 box, which is too thin at 16–42 px.
  */
 export const THUMB_VIEWBOX = '0 0 200 200';
 
-/** Light brand tint under the black stroke (flat; the drawn avatar adds a gradient). */
-export const THUMB_TINT = '#dcedf8';
-export const THUMB_TINT_TO = '#d7f3ec';
+const INK = '#111';
 
-const LINE = 'stroke="#111" stroke-linecap="round" stroke-linejoin="round"';
+const THUMB_FILL =
+  "M92.5 196.5C83.1 194.5 65.1 187.8 49.8 180.8C28.6 171 29 171.5 31.9 162.8C38.9 141.3 38.9 141.2 46.9 144.3C47.3 144.5 47.8 143.8 48.8 141.3C49.5 139.5 51.8 134.5 53.7 130.3C57.9 121.3 58 120.3 56.3 111.2C53.3 95 55.6 84.6 67.6 60.3C77.7 39.9 78.6 35.7 76 21.2C75.4 17.4 74.8 13.5 74.8 12.7C74.8 7.1 79.3 3.2 85.5 3.2C100.2 3.1 110.3 22.1 106.5 42.9C104.9 52.3 103.9 58 104.1 58.2C104.2 58.2 107.1 57.7 110.7 56.9C125.8 53.7 129.7 53.1 139.2 52.3C149.9 51.5 156.8 53.2 161.4 57.8C166.1 62.6 167.3 69.7 164.2 75.6C163.1 77.8 163.1 77.8 165.2 79.7C171.5 85.2 171.4 95.6 165 101.2C163.8 102.4 163.8 102.4 165.2 104.4C169 110 168.3 116.9 163.3 122.2C162 123.6 161.2 124.8 161.4 125C161.6 125.1 162.1 126.4 162.6 127.8C167.7 144.3 146.5 156.2 109.7 157.4L102.2 157.7L101.1 161.4C99.9 165.7 99.9 165.6 102 165.9C104.2 166.3 106 167.9 106 169.7C106 170.9 103.6 180.5 101.6 187.2C101.1 188.7 100.4 191.1 100 192.5C98.8 196.8 97.5 197.5 92.5 196.5Z";
 
-const HAND =
-  'M60 104 C74 96 84 84 90 70 C95 58 96 44 95 32 C94 18 104 10 115 13 C128 17 133 31 131 46 ' +
-  'C129 60 125 72 122 82 L160 82 C175 82 182 94 175 104 C187 108 188 126 174 129 ' +
-  'C185 134 185 151 171 154 C180 159 177 176 162 177 L84 177 C72 177 64 172 60 166 Z';
+const THUMB_STROKE =
+  "M92.5 196.5C83.1 194.5 65.1 187.8 49.8 180.8C40.7 176.6 40 176.3 36 174.1C31.5 171.7 30.3 170.6 30.3 168.8C30.3 167.4 32.2 161.3 35.6 152.1C39.4 141.5 39.5 141.4 46.9 144.3C47.3 144.5 47.8 143.8 48.8 141.3C49.5 139.5 51.8 134.5 53.7 130.3C57.9 121.3 58 120.3 56.3 111.2C54.6 101.8 55.1 92.1 57.9 82.7C59.7 76.7 61 73.7 67.6 60.3C77.7 39.9 78.6 35.7 76 21.2C75.4 17.4 74.8 13.5 74.8 12.7C74.8 7.1 79.3 3.2 85.5 3.2C100.2 3.1 110.3 22.1 106.5 42.9C104.9 52.3 103.9 58 104.1 58.2C104.2 58.2 107.1 57.7 110.7 56.9C125.8 53.7 129.7 53.1 139.2 52.3C149.9 51.5 156.8 53.2 161.4 57.8C166.1 62.6 167.3 69.7 164.2 75.6L163.1 77.8L165.2 79.7C167.7 81.9 169.6 85.4 169.9 88.6C170.4 92.7 168.1 98.5 165 101.2L163.8 102.4L165.2 104.4C169 110 168.3 116.9 163.3 122.2C162 123.6 161.2 124.8 161.4 125C162.1 125.4 163.4 130.3 163.4 132.3C163.4 136.9 160.5 142.3 156.2 145.7C148 152.2 130.1 156.8 109.7 157.4L102.2 157.7L101.1 161.4C99.9 165.7 99.9 165.6 102 165.9C104.2 166.3 106 167.9 106 169.7C106 170.9 103.6 180.5 101.6 187.2C101.1 188.7 100.4 191.1 100 192.5C98.8 196.8 97.5 197.5 92.5 196.5ZM95.8 192.2C95.9 191.8 96.7 189 97.6 185.8C98.5 182.7 99.9 178 100.6 175.5C101.4 172.9 101.9 170.6 101.9 170.4C101.8 170.1 100.2 169.6 98.2 169.2C87.5 167.1 68.2 159.8 50.8 151.3C46.1 149 42.2 147.2 42.2 147.2C41.8 147.2 34.6 167.6 34.6 168.4C34.6 170 68.1 184.7 82 189.2C93.3 192.9 95.5 193.4 95.8 192.2ZM85 183.6C81.1 181.5 80.9 176.4 84.7 174C89.3 171.2 94.9 176.8 92.1 181.4C90.6 183.9 87.5 184.9 85 183.6ZM88.6 180.7C90.5 179.7 89.6 176.4 87.4 176.4C85.2 176.4 84.4 178.6 86 180.1C87.1 181.2 87.5 181.3 88.6 180.7ZM97.1 161.1C97.6 159.2 98.1 157.4 98.2 157.1C98.4 156.6 97.8 156.3 95.7 155.8C92.3 154.9 90.9 153.9 90.9 152.3C90.9 150.4 92 150.2 95.8 151.4C107.2 155 132.6 152.5 146.5 146.4C157.4 141.7 161.8 133.7 157.3 126.7C155.7 124.3 155.7 123.4 156.9 122.3C157.5 121.9 158.9 120.6 160 119.5C164.5 115 164.5 108.6 160 104.8C159.1 104 158.2 103.2 158.1 102.9C157.7 101.9 158.8 100.4 160.4 99.4C164.2 97.2 166.4 91.7 165.1 87.3C164.4 84.9 161.1 81.3 159.2 80.9C156.3 80.2 156 78.4 158.3 76.2C164.6 70.1 161.6 60.6 152.3 57.3C146.9 55.3 133.5 56.1 117.9 59.4C114.9 60.1 110.4 61 108 61.5C103.6 62.3 103.5 62.3 102.9 63.7C102.1 65.3 100.5 65.8 99.4 64.9C98.5 64.2 98.7 62.6 100.9 49.9C103.9 32.3 103.7 27 99.4 18.2C95.3 9.8 87.7 5.1 82.4 7.8C78.8 9.7 78.5 11.6 80.4 20C83.5 33.6 81.7 42.3 71.1 63C64.4 76.1 61.1 85.2 60.2 92.8C59.5 98.9 59.9 107.8 61.4 114.5L62.6 120.1L61.5 122.9C61 124.5 59.6 127.8 58.5 130.3C53.6 140.9 51.2 146.4 51.2 146.7C51.2 147.3 70.3 155.9 78.1 158.8C82.8 160.4 95.2 164.5 95.9 164.5C96.1 164.6 96.6 163 97.1 161.1ZM124.8 146C117.2 145.4 112.6 142.6 110.8 137.5C109.8 134.7 110.4 130.5 112.1 128.7C112.7 127.9 112.5 127.2 111.6 127.2C110.7 127.2 108 124.5 106.8 122.6C104.9 119.2 105.1 113.5 107.2 110.3L108.5 108.4L107.4 107.7C104.4 105.9 102.4 101.9 102.4 97.8C102.4 94.3 102.8 92.7 104.7 89.9L106.2 87.6L104.7 86C101.8 82.8 101.3 77.9 103.3 73.4C105.3 69 108.5 66.9 115.9 65.1C122 63.7 133.3 60.8 135.3 60.2C137.2 59.6 138.2 60.1 138.2 61.7C138.2 63.4 134.4 64.8 120.6 68.1C112.1 70.2 110.1 70.9 108.5 72.9C104 78.2 106.7 85.4 113.1 85.4C114 85.4 116.4 85.1 118.5 84.6C124.2 83.4 147.3 78.7 148.5 78.4C149.8 78.2 150.8 78.9 150.8 80.1C150.8 82 150.6 82.1 134.1 85.5C128.9 86.5 122.5 87.8 119.9 88.4C117.3 88.9 114.1 89.4 112.7 89.4C110.4 89.4 110.3 89.4 109 90.8C104.5 95.9 106 103.4 111.9 105.3C115.3 106.5 126.6 105.5 143.8 102.5C148.9 101.6 150.1 101.5 150.6 101.9C151.4 102.6 151.3 104.1 150.5 104.8C149.2 105.9 121.2 110.2 115.1 110.2C113 110.2 112.6 110.4 111.7 111.3C108.8 114.4 108.8 119.1 111.7 122.2C115.1 125.8 119.8 126 140.4 123.4C147.2 122.6 148.3 122.6 149 123.8C149.6 124.6 149.3 126.4 148.6 126.4C148.6 126.4 145.3 126.8 141.4 127.4C131.2 128.8 121.4 129.6 119.1 129.4C117.3 129.2 117 129.3 116.3 130C112.9 133.7 114.6 138.7 120 141C122.3 142 127.5 142.5 134.9 142.5C140.6 142.5 140.9 142.6 141.5 143.4C141.9 144 142 144.4 141.7 145.1C141.1 146.4 134.2 146.8 124.8 146Z";
+
+const THUMB_MOTION = [
+  "M57.5 35.6C56.4 34.8 49.6 29 46.9 26.5C45.1 24.8 44.9 23.7 46 22.7C47.2 21.6 47.7 21.9 51.8 25.5C54 27.4 56.8 29.9 58.2 31C60.8 33.3 61.4 35 59.9 35.8C58.8 36.4 58.6 36.3 57.5 35.6Z",
+  "M51.9 46.9C50.7 46.5 47.4 45.6 44.5 44.9C39.1 43.5 38.3 43 38.8 41.3C39.3 39.7 40.1 39.7 47.2 41.5C54.9 43.5 56 44 55.8 45.6C55.6 47.3 54.5 47.7 51.9 46.9Z",
+  "M36.5 60.3C35.8 59.3 36 58 37 57.5C37.7 57.1 49.3 55.5 51.5 55.5C54 55.5 54.1 58.7 51.7 59.2C51.1 59.4 48.5 59.7 45.9 60.1C36.7 61.2 37.2 61.2 36.5 60.3Z",
+];
+
+/** Extra line weight for the 16–42 px uses (badge, full-screen). */
+export const THUMB_SMALL_WEIGHT = 7;
+
+function ink(weight: number): string {
+  return weight > 0 ? ` stroke="${INK}" stroke-width="${weight}" stroke-linejoin="round"` : '';
+}
 
 /**
- * Inner markup of the thumbs-up. `fill` is the hand paint (a color or
- * `url(#id)`). `withAccent` adds the three motion lines (class
- * `thumb-accent` so each host can animate them).
+ * Inner markup of the thumbs-up. The hand (fill + line) is wrapped in a group
+ * with class `thumb-hand` so a host can nudge it; `withAccent` adds the three
+ * motion lines (class `thumb-accent`) with a thin white halo so they read on
+ * dark hair or a dark surface.
  */
-export function thumbsUpShapes({ fill = THUMB_TINT, withAccent = true }: { fill?: string; withAccent?: boolean } = {}): string {
+export function thumbsUpShapes({ weight = 0, withAccent = true }: { weight?: number; withAccent?: boolean } = {}): string {
   const accent = withAccent
-    ? `<g class="thumb-accent" fill="none" stroke-width="9" ${LINE}><path d="M146 30 L162 16"/><path d="M152 50 L174 44"/><path d="M136 18 L142 7"/></g>`
+    ? `<g class="thumb-accent">` +
+      THUMB_MOTION.map(
+        (d, i) =>
+          `<g class="thumb-accent__line thumb-accent__line--${i + 1}">` +
+          `<path d="${d}" fill="#fff" stroke="#fff" stroke-width="${weight + 5}" stroke-linejoin="round"/>` +
+          `<path d="${d}" fill="${INK}"${ink(weight)}/></g>`
+      ).join('') +
+      `</g>`
     : '';
   return (
-    `<rect x="18" y="96" width="44" height="86" rx="10" fill="#111" stroke-width="10" ${LINE}/>` +
-    `<path d="M49 108 L49 170" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".85"/>` +
-    `<circle cx="33" cy="139" r="5" fill="#fff"/>` +
-    `<path d="${HAND}" fill="${fill}" stroke-width="10" ${LINE}/>` +
-    `<path d="M104 26 C103 40 102 52 98 64" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".9"/>` +
-    `<path d="M132 104 L173 104 M134 129 L172 129 M136 154 L169 154" fill="none" stroke-width="7" ${LINE}/>` +
-    `<path d="M100 80 C108 84 114 84 122 82" fill="none" stroke-width="6" ${LINE}/>` +
+    `<g class="thumb-hand"><path d="${THUMB_FILL}" fill="#fff"/>` +
+    `<path d="${THUMB_STROKE}" fill="${INK}" fill-rule="evenodd"${ink(weight)}/></g>` +
     accent
   );
 }
 
 /** Full standalone <svg> (photo badge and full-screen alternative). */
-export function thumbsUpSvg(): string {
-  return `<svg viewBox="${THUMB_VIEWBOX}" aria-hidden="true">${thumbsUpShapes()}</svg>`;
+export function thumbsUpSvg({ weight = THUMB_SMALL_WEIGHT }: { weight?: number } = {}): string {
+  return `<svg viewBox="${THUMB_VIEWBOX}" aria-hidden="true">${thumbsUpShapes({ weight })}</svg>`;
 }

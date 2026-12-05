@@ -11,7 +11,7 @@ import { thumbsUpSvg } from '../avatar/thumbs-up';
  *
  *   - 'confetti' (default): a small 🎉 burst of a few neutral-colored pieces
  *     from the send button, under 1 s, low opacity.
- *   - 'thumbs-up': the refined 👍 of the avatar (lib/avatar/thumbs-up.ts),
+ *   - 'thumbs-up': the line 👍 of the avatar (lib/avatar/thumbs-up.ts),
  *     with entry, short bob and exit above the send button.
  *
  * Switch between them with GRATITUDE_CELEBRATION (one constant).
@@ -87,8 +87,9 @@ function confettiPieces(layer: HTMLElement, origin: { x: number; y: number }, wi
 }
 
 /**
- * The refined thumbs-up (lib/avatar/thumbs-up.ts) just above the send button:
- * entry 350 ms (rises with a slight overshoot), a short bob, exit 250 ms.
+ * The approved line thumbs-up (lib/avatar/thumbs-up.ts) just above the send
+ * button: entry 350 ms (rises with a slight overshoot), a 300 ms tic (hand
+ * nudge + motion lines flicking on), exit 250 ms.
  * The phases are CSS (app/globals.css, .gratitude-burst__thumb).
  */
 /** Distance from the origin (send button center) to just above the composer box. */
