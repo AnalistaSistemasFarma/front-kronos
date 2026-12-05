@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { composeAvatarSvg, sugerenciaParaAgente } from '../compose';
-import { THUMB_EXIT_AT_MS, THUMB_EXIT_MS, composeAvatarStateSvg, configForState } from '../state-versions';
-import { thumbsUpShapes, thumbsUpSvg } from '../thumbs-up';
+import { THUMB_ENTRY_MS, THUMB_EXIT_AT_MS, THUMB_EXIT_MS, THUMB_TIC_MS, composeAvatarStateSvg, configForState } from '../state-versions';
+import { THUMB_SMALL_WEIGHT, thumbsUpShapes, thumbsUpSvg } from '../thumbs-up';
 import { GRATEFUL_MS } from '../../chat/agent-grateful';
 import { AVATAR_STATES, avatarStateFromStatus, avatarUrlWithState, parseAvatarState } from '../agent-states';
 
@@ -51,26 +51,36 @@ describe('Avatar states · the drawn versions', () => {
     expect(configForState({ ...base, glasses: 'variant02' }, 'analyzing').glasses).toBe('variant02');
   });
 
-  it('grateful: refined thumbs-up with entry, hold (bob) and exit inside the ~3 s state', () => {
+  it('grateful: approved line thumbs-up with entry, tic, hold (bob) and exit inside the ~3 s state', () => {
     expect(configForState(base, 'grateful')).toEqual(base); // same eyes and mouth
     const svg = composeAvatarStateSvg(base, 'grateful');
     expect(svg).toMatch(/animation: as-thumb-in 350ms cubic-bezier\(\.34, 1\.56, \.64, 1\) both/); // ease-out-back entry
     expect(svg).toContain('scale(.6)');
     expect(svg).toContain('scale(1.08)');
-    expect(svg).toMatch(/animation: as-thumb-bob [^"]*infinite/); // gentle hold
+    // tic right after the entry: hand nudge + motion lines flicking on, staggered
+    expect(svg).toMatch(/\.thumb-hand \{[^}]*animation: as-thumb-tic 300ms 350ms/);
+    expect(svg).toContain('.thumb-accent__line--1 { animation-delay: 350ms }');
+    expect(svg).toContain('.thumb-accent__line--3 { animation-delay: 450ms }');
+    expect(svg).toMatch(/animation: as-thumb-bob 1\.1s 650ms ease-in-out infinite/); // gentle hold after the tic
+    expect(THUMB_ENTRY_MS + THUMB_TIC_MS).toBe(650);
     expect(svg).toMatch(/animation: as-thumb-out 250ms 2350ms ease-in forwards/); // exit done by 2.6 s, inside the 3 s state
     expect(THUMB_EXIT_AT_MS + THUMB_EXIT_MS).toBeLessThanOrEqual(GRATEFUL_MS - 400); // margin for a slow image
-    expect(svg).toContain('url(#as-thumb-fill)'); // tint under the black stroke
-    expect(svg).toContain('thumb-accent'); // motion lines
+    expect(THUMB_ENTRY_MS + THUMB_TIC_MS).toBeLessThan(THUMB_EXIT_AT_MS);
+    expect(svg).toContain('fill="#fff"'); // white hand, reads over the avatar
+    expect(svg.match(/class="thumb-accent__line /g)).toHaveLength(3); // three independent motion lines
     expect(svg).toContain('prefers-reduced-motion: reduce'); // static final frame
-    expect(svg).not.toMatch(/as-heart|#ff7a93|#ff8fa3|matrix\(1 0 0 -1/); // no hearts, blush or flipped eyes
+    expect(svg).not.toMatch(/as-heart|#ff7a93|#ff8fa3|matrix\(1 0 0 -1|#dcedf8/); // no hearts, blush, flipped eyes or old tint
   });
 
-  it('the thumbs-up markup is static and shared (badge, avatar, full-screen)', () => {
+  it('the thumbs-up markup is static, small and shared (badge, avatar, full-screen)', () => {
     const svg = thumbsUpSvg();
     expect(svg.startsWith('<svg viewBox="0 0 200 200"')).toBe(true);
     expect(svg).not.toMatch(/<script|on\w+=/i);
+    expect(svg.length).toBeLessThan(15_000);
+    expect(svg).toContain(`stroke-width="${THUMB_SMALL_WEIGHT}"`); // heavier line at badge size
+    expect(svg).toMatch(/<g class="thumb-hand">/);
     expect(thumbsUpShapes({ withAccent: false })).not.toContain('thumb-accent');
+    expect(thumbsUpShapes({ weight: 0 })).not.toMatch(/fill-rule="evenodd" stroke=/); // no thickening at weight 0
   });
 
   it('versions keep the identity: head, hair, EYES and colors', () => {

@@ -171,7 +171,7 @@ export default function AgentAvatar({
   );
 }
 
-/** The refined thumbs-up (lib/avatar/thumbs-up.ts): static markup, no user data. */
+/** The line thumbs-up (lib/avatar/thumbs-up.ts): static markup, no user data. */
 const THUMB_BADGE = thumbsUpSvg();
 
 function StateIcon({ state, size }: { state: AvatarState; size: number }) {

@@ -1,7 +1,7 @@
 import { composeAvatarSvg } from './compose';
 import type { AvatarConfig } from './types';
 import type { AvatarState } from './agent-states';
-import { THUMB_TINT, THUMB_TINT_TO, thumbsUpShapes } from './thumbs-up';
+import { thumbsUpShapes } from './thumbs-up';
 
 /**
  * AVATAR VERSIONS per state (2026-12-04): the SAME avatar (its Lorelei parts,
@@ -55,7 +55,8 @@ const STYLE = `<style>
 @keyframes as-thumb-in { 0% { opacity: 0; transform: translate(0, 170px) scale(.6) rotate(-10deg) } 70% { opacity: 1; transform: translate(0, -6px) scale(1.08) rotate(4deg) } 100% { opacity: 1; transform: none } }
 @keyframes as-thumb-bob { 0%, 100% { transform: translate(0, 0) } 50% { transform: translate(0, -14px) } }
 @keyframes as-thumb-out { to { opacity: 0; transform: translate(0, 40px) scale(.85) } }
-@keyframes as-thumb-accent { from { opacity: 0 } to { opacity: 1 } }
+@keyframes as-thumb-tic { 0%, 100% { transform: none } 40% { transform: rotate(-8deg) } 75% { transform: rotate(2deg) } }
+@keyframes as-thumb-flick { 0% { opacity: 0; transform: translate(6px, 3px) scale(.3) } 60% { opacity: 1; transform: translate(-1px, -1px) scale(1.15) } 100% { opacity: 1; transform: none } }
 </style>`;
 
 /** A four-point sparkle centered on (x, y), white halo so it shows on dark hair. */
@@ -101,28 +102,38 @@ function soundWaves(): string {
 }
 
 /**
- * The grateful thumbs-up (lib/avatar/thumbs-up.ts) with its three phases, so
- * it lives inside the ~3 s state (lib/chat/agent-grateful.ts, GRATEFUL_MS):
+ * The grateful thumbs-up (lib/avatar/thumbs-up.ts, the approved FLUX drawing)
+ * with its phases, all inside the ~3 s state (lib/chat/agent-grateful.ts,
+ * GRATEFUL_MS):
  *   - entry (350 ms): rises from below the avatar edge, scale .6 → 1.08 → 1
  *     with a few degrees of rotation (ease-out-back);
- *   - hold (~2 s): a gentle bob of about 1–2 px at chat size;
- *   - exit (250 ms, at 2.35 s): fades while it shrinks and slides down,
- *     done by 2.6 s, with margin before the 3 s state ends.
+ *   - tic (300 ms): the hand nudges back and forth from the wrist while the
+ *     three motion lines flick on, one after the other;
+ *   - hold: a gentle bob;
+ *   - exit (250 ms, at 2.35 s): fades while it shrinks, done by 2.6 s, with
+ *     margin before the 3 s state ends.
  * With «reduce motion» there is no animation: the final frame, static.
  */
 export const THUMB_ENTRY_MS = 350;
+export const THUMB_TIC_MS = 300;
 export const THUMB_EXIT_AT_MS = 2350;
 export const THUMB_EXIT_MS = 250;
+/** Extra line weight so the traced line matches the avatar stroke (~16 on the 980 canvas). */
+export const THUMB_AVATAR_WEIGHT = 4;
 
 export function thumbsUp(): string {
   const box = 'transform-box: fill-box; transform-origin: 50% 100%';
-  const gradient = `<defs><linearGradient id="as-thumb-fill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${THUMB_TINT}"/><stop offset="1" stop-color="${THUMB_TINT_TO}"/></linearGradient></defs>`;
-  return `${gradient}<g class="as" transform="translate(585 520) scale(1.65)">
+  const ticEnd = THUMB_ENTRY_MS + THUMB_TIC_MS;
+  const lines = [0, 50, 100]
+    .map((d, i) => `.thumb-accent__line--${i + 1} { animation-delay: ${THUMB_ENTRY_MS + d}ms }`)
+    .join(' ');
+  return `<g class="as" transform="translate(615 545) scale(1.6)">
+<style>.thumb-hand { transform-box: fill-box; transform-origin: 40% 100%; animation: as-thumb-tic ${THUMB_TIC_MS}ms ${THUMB_ENTRY_MS}ms ease-in-out both }
+.thumb-accent__line { transform-box: fill-box; transform-origin: 100% 50%; animation: as-thumb-flick 200ms ease-out both } ${lines}</style>
 <g style="${box}; animation: as-thumb-out ${THUMB_EXIT_MS}ms ${THUMB_EXIT_AT_MS}ms ease-in forwards">
 <g style="${box}; animation: as-thumb-in ${THUMB_ENTRY_MS}ms cubic-bezier(.34, 1.56, .64, 1) both">
-<g style="animation: as-thumb-bob 1.1s ${THUMB_ENTRY_MS}ms ease-in-out infinite">
-<style>.thumb-accent { animation: as-thumb-accent 200ms ${THUMB_ENTRY_MS - 50}ms ease-out both }</style>
-${thumbsUpShapes({ fill: 'url(#as-thumb-fill)' })}
+<g style="animation: as-thumb-bob 1.1s ${ticEnd}ms ease-in-out infinite">
+${thumbsUpShapes({ weight: THUMB_AVATAR_WEIGHT })}
 </g></g></g></g>`;
 }
 
