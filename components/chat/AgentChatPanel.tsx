@@ -74,14 +74,14 @@ export default function AgentChatPanel({
   status,
   opened,
   onClose,
-  idConversacion = null,
+  conversationId = null,
 }: {
   agent: ChatAgentDto | null;
   /**
    * Id of the direct thread when the inbox already knows it (2026-12-04): the history is
    * requested in parallel with opening the conversation, the same as the full chat page.
    */
-  idConversacion?: number | null;
+  conversationId?: number | null;
   /** Chat con una persona o un grupo (en lugar de `agent`). */
   conversation?: FloatingConversation | null;
   /** Quién soy: distingue mis mensajes en los chats de personas y grupos. */
@@ -471,7 +471,7 @@ export default function AgentChatPanel({
               {/* `key`: al pasar de un chat a otro, el hilo arranca limpio. */}
               <Box key={panelWindow.clave} style={{ flex: 1, minHeight: 0, display: 'flex' }}>
                 {visibleAgent ? (
-                  <ChatThread agent={visibleAgent} idConversacion={idConversacion} active={isOpen} />
+                  <ChatThread agent={visibleAgent} idConversacion={conversationId} active={isOpen} />
                 ) : visibleConversation?.kind === 'group' ? (
                   <ChatThread
                     group={{
