@@ -8514,6 +8514,7 @@ summary {
 .chat-thread:not(.chat-thread--agente) .chat-msg--group-middle .chat-bubble--user,
 .chat-thread:not(.chat-thread--agente) .chat-msg--group-last .chat-bubble--user {
   border-top-right-radius: 0.35rem;
+}
 
 /* No-connection notice (PWA offline phase 1, 2026-12-05): small bar at the bottom, above the
    safe area, while the browser reports no network. */
