@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { composeAvatarSvg, sugerenciaParaAgente } from '../compose';
-import { GRATEFUL_EYES, GRATEFUL_MOUTH, composeAvatarStateSvg, configForState } from '../state-versions';
+import { composeAvatarStateSvg, configForState } from '../state-versions';
 import { AVATAR_STATES, avatarStateFromStatus, avatarUrlWithState, parseAvatarState } from '../agent-states';
 
 const base = sugerenciaParaAgente('Orus');
@@ -49,20 +49,20 @@ describe('Avatar states · the drawn versions', () => {
     expect(configForState({ ...base, glasses: 'variant02' }, 'analyzing').glasses).toBe('variant02');
   });
 
-  it('grateful: closed happy eyes (^ ^), a bigger smile, blush and floating hearts', () => {
-    const c = configForState(base, 'grateful');
-    expect([c.eyes, c.mouth]).toEqual([GRATEFUL_EYES, GRATEFUL_MOUTH]);
+  it('grateful: formal thumbs-up prop that pops in once; usual face, no blush, no hearts', () => {
+    expect(configForState(base, 'grateful')).toEqual(base); // same eyes and mouth
     const svg = composeAvatarStateSvg(base, 'grateful');
-    expect(svg).toContain('matrix(1 0 0 -1 0 1044)'); // ∪ ∪ turned into ^ ^
-    expect(svg).toContain('#ff8fa3'); // blush
-    expect(svg).toContain('as-heart'); // hearts floating up
+    expect(svg).toContain('animation: as-thumb'); // the thumbs-up pops in…
+    expect(svg).toMatch(/as-thumb[^"]*both/); // …and holds (no infinite loop)
+    expect(svg).not.toMatch(/as-thumb[^"]*infinite/);
+    expect(svg).not.toMatch(/as-heart|#ff7a93|#ff8fa3|matrix\(1 0 0 -1/); // no hearts, blush or flipped eyes
     expect(avatarUrlWithState('/api/avatar/agent/horus?v=1', 'grateful')).toBe('/api/avatar/agent/horus?v=1&state=grateful');
   });
 
-  it('versions keep the identity: head, hair, EYES (except grateful) and colors', () => {
+  it('versions keep the identity: head, hair, EYES and colors', () => {
     for (const state of AVATAR_STATES) {
       const c = configForState(base, state);
-      if (state !== 'grateful') expect(c.eyes).toBe(base.eyes);
+      expect(c.eyes).toBe(base.eyes);
       expect([c.head, c.hair, c.skinColor, c.hairColor, c.backgroundColor]).toEqual([
         base.head,
         base.hair,
