@@ -1,5 +1,7 @@
 'use client';
 
+import { thumbsUpSvg } from '../avatar/thumbs-up';
+
 /**
  * FULL-SCREEN MICRO-INTERACTION when the person thanks an assistant.
  *
@@ -9,7 +11,8 @@
  *
  *   - 'confetti' (default): a small 🎉 burst of a few neutral-colored pieces
  *     from the send button, under 1 s, low opacity.
- *   - 'thumbs-up': a single clean 👍 that pops up from the send button.
+ *   - 'thumbs-up': the refined 👍 of the avatar (lib/avatar/thumbs-up.ts),
+ *     with entry, short bob and exit above the send button.
  *
  * Switch between them with GRATITUDE_CELEBRATION (one constant).
  *
@@ -58,14 +61,6 @@ function prefersReducedMotion(): boolean {
   }
 }
 
-/** The same clean thumbs-up as the avatar prop (lib/avatar/state-versions.ts), black Notion line. */
-const THUMBS_UP =
-  '<svg viewBox="0 0 200 200" aria-hidden="true" stroke="#111" stroke-linecap="round" stroke-linejoin="round">' +
-  '<rect x="22" y="92" width="40" height="88" rx="8" fill="#111" stroke-width="10"/>' +
-  '<path d="M62 98 L90 62 C98 50 100 36 98 24 C97 12 112 6 122 14 C134 24 132 50 124 80 L164 80 C180 80 186 96 174 102 C188 106 188 124 172 127 C186 132 184 150 168 152 C180 158 176 176 158 176 L62 176 Z" fill="#fff" stroke-width="10"/>' +
-  '<path d="M138 102 L172 102 M140 127 L170 127 M142 152 L166 152" fill="none" stroke-width="8"/>' +
-  '</svg>';
-
 function confettiPieces(layer: HTMLElement, origin: { x: number; y: number }, width: number) {
   const count = confettiCount(width);
   for (let i = 0; i < count; i += 1) {
@@ -91,16 +86,20 @@ function confettiPieces(layer: HTMLElement, origin: { x: number; y: number }, wi
   }
 }
 
+/**
+ * The refined thumbs-up (lib/avatar/thumbs-up.ts) just above the send button:
+ * entry 350 ms (rises with a slight overshoot), a short bob, exit 250 ms.
+ * The phases are CSS (app/globals.css, .gratitude-burst__thumb).
+ */
 function thumbsUpPiece(layer: HTMLElement, origin: { x: number; y: number }) {
-  const size = 34;
+  const size = 42;
   const piece = document.createElement('span');
   piece.className = 'gratitude-burst__thumb';
-  piece.innerHTML = THUMBS_UP;
+  piece.innerHTML = thumbsUpSvg();
   piece.style.left = `${origin.x - size / 2}px`;
-  piece.style.top = `${origin.y - size / 2}px`;
+  piece.style.top = `${origin.y - size - 22}px`;
   piece.style.width = `${size}px`;
   piece.style.height = `${size}px`;
-  piece.style.animationDuration = `${BURST_DURATION_MS - 60}ms`;
   layer.appendChild(piece);
 }
 
