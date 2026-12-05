@@ -24,6 +24,9 @@ import {
   IconUpload,
 } from '@tabler/icons-react';
 import AgentAvatar from './AgentAvatar';
+import { avatarStateFromStatus } from '../../lib/avatar/agent-states';
+import { registerConversationAgent } from '../../lib/chat/agent-speaking';
+import { clearLiveAgentStatus, publishLiveAgentStatus } from '../../lib/chat/live-agent-status';
 import AgentTaskTable from './AgentTaskTable';
 import LogoPensando, { varianteDeEstado } from './LogoPensando';
 import AgentMetricsBar from './AgentMetricsBar';
@@ -482,6 +485,9 @@ const MessageBubble = memo(function MessageBubble({
             size={28}
             showStatus={false}
             withTooltip={false}
+            // Bubbles stay idle: the state version goes in the header and the
+            // activity indicator, not in every message.
+            state='idle'
           />
         </Box>
       )}
@@ -715,6 +721,7 @@ function GroupActivity({ statuses }: { statuses: ChatAgentStatusDto[] }) {
                 showStatus={false}
                 withTooltip={false}
                 working={view.busy}
+                state={avatarStateFromStatus(s)}
               />
               <span className='chat-aro' data-variante={varianteDeEstado(s.state)}>
                 <LogoPensando variante={varianteDeEstado(s.state)} size={22} />
@@ -753,6 +760,7 @@ const AgentActivity = memo(function AgentActivity({
           showStatus={false}
           withTooltip={false}
           working
+          state={avatarStateFromStatus(status)}
         />
         <span className='chat-aro' data-variante={varianteDeEstado(status?.state)}>
           <LogoPensando variante={varianteDeEstado(status?.state)} size={22} />
@@ -1023,6 +1031,22 @@ export default function ChatThread({
   // Sonido de mensaje nuevo: este hilo está a la vista, así que lo que llegue
   // aquí no suena mientras la ventana tenga el foco (ver message-sound.ts).
   const idHiloAbierto = thread.conversation?.id ?? null;
+  // The header reads the LIVE status of this direct thread (2026-12-05): the
+  // conversation list refreshes too slowly for the avatar to follow the agent.
+  const liveAgentId = esHiloDirecto ? agent?.idAgent ?? null : null;
+  useEffect(() => {
+    if (liveAgentId === null) return;
+    publishLiveAgentStatus(liveAgentId, thread.status ?? null);
+  }, [liveAgentId, thread.status]);
+  useEffect(() => {
+    if (liveAgentId === null) return;
+    return () => clearLiveAgentStatus(liveAgentId);
+  }, [liveAgentId]);
+
+  // Voice call: this direct thread tells the avatar which assistant speaks in it (2026-12-04).
+  useEffect(() => {
+    if (esHiloDirecto && idHiloAbierto && agent?.code) registerConversationAgent(idHiloAbierto, agent.code);
+  }, [esHiloDirecto, idHiloAbierto, agent?.code]);
   useEffect(() => {
     if (idHiloAbierto === null || !active) return;
     prepararAudioZumbido();
