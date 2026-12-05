@@ -218,6 +218,15 @@
   animation: glowSpin 2.8s linear infinite;
 }
 
+/* Closed bubble (2026-12-04, performance): it stays mounted but hidden, and the
+   running glow/pulse animations kept the browser recalculating styles on every
+   frame on EVERY screen. Paused while closed; they resume when it opens. */
+.bubble:not([data-open='true']) .glowRing::after,
+.bubble:not([data-open='true']) .workingDot,
+.bubble:not([data-open='true']) .workingChipDot {
+  animation-play-state: paused;
+}
+
 .bubbleItemWorking {
   border-color: color-mix(in srgb, var(--glow) 45%, transparent);
   box-shadow:
