@@ -105,12 +105,13 @@ function soundWaves(): string {
  * it lives inside the ~3 s state (lib/chat/agent-grateful.ts, GRATEFUL_MS):
  *   - entry (350 ms): rises from below the avatar edge, scale .6 → 1.08 → 1
  *     with a few degrees of rotation (ease-out-back);
- *   - hold (~2.2 s): a gentle bob of about 1–2 px at chat size;
- *   - exit (250 ms, at 2.6 s): fades while it shrinks and slides down.
+ *   - hold (~2 s): a gentle bob of about 1–2 px at chat size;
+ *   - exit (250 ms, at 2.35 s): fades while it shrinks and slides down,
+ *     done by 2.6 s, with margin before the 3 s state ends.
  * With «reduce motion» there is no animation: the final frame, static.
  */
 export const THUMB_ENTRY_MS = 350;
-export const THUMB_EXIT_AT_MS = 2600;
+export const THUMB_EXIT_AT_MS = 2350;
 export const THUMB_EXIT_MS = 250;
 
 export function thumbsUp(): string {
