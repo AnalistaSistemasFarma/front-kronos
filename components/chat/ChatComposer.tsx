@@ -230,7 +230,11 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
   // justo antes de que llegue el borrador cargado) borre lo que se cargó.
   const claveBorradorRef = useRef<string | null>(null);
   const valorRef = useRef(value);
-  valorRef.current = value;
+  // Kept in sync in a layout effect (not during render) so the React Compiler can
+  // optimize this component; it runs before the draft effect below.
+  useLayoutEffect(() => {
+    valorRef.current = value;
+  }, [value]);
   const saltarGuardadoRef = useRef(false);
   useLayoutEffect(() => {
     claveBorradorRef.current = draftKey;
