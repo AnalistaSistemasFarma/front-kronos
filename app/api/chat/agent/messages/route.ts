@@ -30,6 +30,7 @@ import {
   type UploadedChatAttachment,
 } from '../../../../../lib/chat/attachmentStorage';
 import { notifyAgentReply } from '../../../../../lib/chat/notifyAgentReply';
+import { isAgentFollowup } from '../../../../../lib/chat/agent-followup';
 import { alPublicarAgenteEnMesa } from '../../../../../lib/proyectos/mesas';
 import { onAgentPublishedAnalysis } from '../../../../../lib/meetings/projects/analysis';
 import { projectMutedUserIds, projectPushRecipients } from '../../../../../lib/proyectos/mute';
@@ -209,11 +210,20 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const { created: message, entregas } = await prisma.$transaction(async (tx) => {
+    const { created: message, entregas, isFollowup } = await prisma.$transaction(async (tx) => {
       // A quién le pasa el turno este mensaje. Solo aplica en grupos; en un
       // hilo directo no hay nadie más a quien mencionar.
       let entregas = { idAgents: [] as number[], cadenaCortada: false };
       let avisoYaEstaba = false;
+
+      // One notification per turn (lib/chat/agent-followup.ts): a quick extra bubble of the same
+      // agent in the same turn sends no push and is not counted as unread.
+      const previous = await tx.chatMessage.findFirst({
+        where: { id_conversation: conversation.id, role: { not: 'system' } },
+        orderBy: { id: 'desc' },
+        select: { role: true, id_agent_author: true, created_at: true },
+      });
+      const isFollowup = isAgentFollowup(previous, agent.idAgent, now);
 
       if (conversation.kind === 'group') {
         // El conteo va DENTRO de la transacción: si se hiciera antes, dos
@@ -300,6 +310,7 @@ export async function POST(request: NextRequest) {
           id_agent_author: agent.idAgent,
           // El agente escribe: su propio mensaje nace ya entregado.
           delivered_at: now,
+          ...(isFollowup ? { is_followup: true } : {}),
           // Mensaje y adjuntos, una sola escritura: o entran los dos o ninguno.
           ...(uploaded.length > 0 ? { attachments: { create: uploaded } } : {}),
           // Mensaje y entregas, también: un mensaje que menciona a alguien que
@@ -343,7 +354,7 @@ export async function POST(request: NextRequest) {
         update: { state, label },
       });
 
-      return { created, entregas };
+      return { created, entregas, isFollowup };
     });
 
     // AVISO A QUIEN CORRESPONDA. Va DESPUÉS de la transacción y sin `await`: la
@@ -381,6 +392,10 @@ export async function POST(request: NextRequest) {
 
     if (conversation.kind === 'project' && mesaSinPush) {
       // Mesa de discusión: sin push en cada turno (ver arriba).
+    } else if (isFollowup && !body.includes('@')) {
+      // Quick extra bubble of the same turn (progress or a split answer): the first message of the
+      // turn already notified (lib/chat/agent-followup.ts). A bubble with an @mention still goes
+      // through the normal path so the mentioned person is told.
     } else if (conversation.kind === 'project') {
       // En un PROYECTO se le avisa a sus miembros (la pertenencia sale de
       // chat_project_member, nunca de chat_participant).

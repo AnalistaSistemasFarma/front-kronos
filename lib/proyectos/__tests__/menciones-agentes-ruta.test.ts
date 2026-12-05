@@ -20,7 +20,8 @@ vi.mock('../mesas', () => ({ alPublicarAgenteEnMesa: vi.fn().mockResolvedValue({
 vi.mock('../../chat/conversations', () => ({ messageInclude: {}, serializeMessage: (m: unknown) => m }));
 vi.mock('../../prisma', () => {
   const tx = {
-    chatMessage: { findMany, count, create },
+    // Previous message of the thread (one notification per turn): none here.
+    chatMessage: { findMany, count, create, findFirst: vi.fn().mockResolvedValue(null) },
     chatConversation: { update: vi.fn() },
     chatAgentStatus: { upsert: vi.fn() },
   };

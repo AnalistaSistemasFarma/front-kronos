@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const notify = vi.hoisted(() => vi.fn());
 const members = vi.hoisted(() => vi.fn());
 const mutes = vi.hoisted(() => vi.fn());
+const previous = vi.hoisted(() => vi.fn());
 
 vi.mock('../../chat/agent-auth', () => ({
   authenticateAgent: vi.fn().mockResolvedValue({ idAgent: 1, code: 'horus', displayName: 'Orus', avatarUrl: null, scope: 'projects' }),
@@ -19,7 +20,7 @@ vi.mock('../../meetings/projects/analysis', () => ({ onAgentPublishedAnalysis: v
 vi.mock('../../chat/conversations', () => ({ messageInclude: {}, serializeMessage: (x: unknown) => x }));
 vi.mock('../../prisma', () => {
   const tx = {
-    chatMessage: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0), create: vi.fn(async ({ data }) => ({ id: 99, ...data })) },
+    chatMessage: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(0), create: vi.fn(async ({ data }) => ({ id: 99, ...data })), findFirst: previous },
     chatConversation: { update: vi.fn() },
     chatAgentStatus: { upsert: vi.fn() },
   };
@@ -53,6 +54,7 @@ beforeEach(() => {
     { id_user: 'u-cy', user: { email: 'cy@x', isActive: false } },
   ]);
   mutes.mockResolvedValue([]);
+  previous.mockResolvedValue({ role: 'user', id_agent_author: null, created_at: new Date() });
 });
 
 describe('project push and mute', () => {
@@ -75,5 +77,17 @@ describe('project push and mute', () => {
     await publish();
     expect(notify.mock.calls[0][0].groupEmails).toEqual(['ana@x', 'bob@x']);
     err.mockRestore();
+  });
+
+  it('a quick extra bubble of the same agent (same turn): marked follow-up, no second push', async () => {
+    previous.mockResolvedValue({ role: 'agent', id_agent_author: 1, created_at: new Date(Date.now() - 10_000) });
+    expect((await publish()).status).toBe(201);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('an answer minutes after the previous bubble notifies again', async () => {
+    previous.mockResolvedValue({ role: 'agent', id_agent_author: 1, created_at: new Date(Date.now() - 10 * 60_000) });
+    await publish();
+    expect(notify).toHaveBeenCalledTimes(1);
   });
 });

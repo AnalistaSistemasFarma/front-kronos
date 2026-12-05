@@ -19,6 +19,8 @@
  * dejar que cada quien declare desde dónde escribió.
  */
 
+import { readClientDevice, type ClientDevice } from './client-device';
+
 /** Tope de la columna chat_message.user_agent. */
 const MAX_USER_AGENT_CHARS = 400;
 /** Tope de la columna chat_message.client_ip. */
@@ -63,6 +65,8 @@ function stripPort(raw: string): string {
 export function readClientOrigin(request: Request): {
   clientIp: string | null;
   userAgent: string | null;
+  /** Phone or computer (lib/chat/client-device.ts). A style hint for the agent, not an audit fact. */
+  clientDevice: ClientDevice | null;
 } {
   const headers = request.headers;
 
@@ -90,5 +94,5 @@ export function readClientOrigin(request: Request): {
   const rawAgent = headers.get('user-agent');
   const userAgent = rawAgent && rawAgent.trim() ? rawAgent.trim().slice(0, MAX_USER_AGENT_CHARS) : null;
 
-  return { clientIp, userAgent };
+  return { clientIp, userAgent, clientDevice: readClientDevice(headers) };
 }
