@@ -48,7 +48,7 @@ import { CustomColorPicker } from '../theme/CustomColorPicker';
 import { FONTS } from '../../lib/theme/fonts';
 import { PALETTES } from '../../lib/theme/palettes';
 import { DUO_PALETTES } from '../../lib/theme/duoPalettes';
-import { AvataresAgentesSection, MiAvatarSection, type Resultado } from '../avatar/ProfileAvatarSections';
+import { AvataresAgentesSection, MiAvatarSection, type Resultado as ActionResult } from '../avatar/ProfileAvatarSections';
 import MiFirmaGssSection from '../firma-gss/MiFirmaGssSection';
 import styles from './profileSettings.module.css';
 
@@ -285,7 +285,7 @@ export default function ProfileSettingsPanel({
   };
 
   // The result goes on top (colored alert) and as a toast, so it does not depend on the scroll.
-  const mostrarResultado = (r: Resultado) => {
+  const showResult = (r: ActionResult) => {
     if (r.tipo === 'ok') {
       setErrorMessage('');
       setSuccessMessage(r.mensaje);
@@ -298,7 +298,7 @@ export default function ProfileSettingsPanel({
     scrollContentTop();
   };
 
-  const aplicarImagen = async (image: string | null) => {
+  const applyImage = async (image: string | null) => {
     setFormData((prev) => ({ ...prev, image: image ?? '' }));
     setProfile((prev) => (prev ? { ...prev, image } : prev));
     // Refresh the session: the header reads the photo from the JWT.
@@ -425,7 +425,7 @@ export default function ProfileSettingsPanel({
         return (
           <Stack gap='xl'>
             {/* Biometric sign-in: Face ID, fingerprint or Windows Hello (passkeys) */}
-            <PasskeysSection onResultado={mostrarResultado} />
+            <PasskeysSection onResultado={showResult} />
 
             <Card withBorder padding='lg' radius='md'>
               <Title order={3} mb='md'>
@@ -480,16 +480,16 @@ export default function ProfileSettingsPanel({
         );
 
       case 'avatar':
-        return <MiAvatarSection onResultado={mostrarResultado} onImagen={aplicarImagen} />;
+        return <MiAvatarSection onResultado={showResult} onImagen={applyImage} />;
 
       case 'asistentes':
-        return <AvataresAgentesSection onResultado={mostrarResultado} />;
+        return <AvataresAgentesSection onResultado={showResult} />;
 
       case 'firma':
-        return <MiFirmaGssSection onResultado={mostrarResultado} />;
+        return <MiFirmaGssSection onResultado={showResult} />;
 
       case 'inicio':
-        return <StartPageSection onResultado={mostrarResultado} />;
+        return <StartPageSection onResultado={showResult} />;
 
       case 'apariencia':
         return (

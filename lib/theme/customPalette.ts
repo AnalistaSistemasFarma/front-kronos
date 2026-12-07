@@ -9,11 +9,11 @@ import type { PaletteMode, PaletteVars } from './palettes';
  * Keys: `custom:#rrggbb` (main color only) or `custom:#rrggbb:#rrggbb` (main + secondary).
  *   - Main color: filled buttons, links, accents, the active state; the page background and
  *     cards are derived from it.
- *   - Secondary color (2026-12-07, Juan: "son más que todo como botones, cosas secundarias,
- *     no todas"): the secondary pieces only: light/outline/subtle buttons, action icons and
+ *   - Secondary color (2026-12-07, Juan: mostly buttons and secondary pieces,
+ *     not all of them): the secondary pieces only: light/outline/subtle buttons, action icons and
  *     badges (mantineTheme variantColorResolver) and `--app-accent-secondary`.
  *
- * Fidelity first (2026-12-07, Juan: "si pongo un negro se pone como un azul oscuro"): the
+ * Fidelity first (2026-12-07, Juan: picking black turned it into a dark blue): the
  * backgrounds are built FROM the chosen hue and saturation, never by tinting the navy/blue
  * defaults, and a neutral color (black, gray, white) stays neutral. Colors are only moved in
  * LIGHTNESS, and only as much as needed to keep text and accents readable (WCAG AA 4.5:1).

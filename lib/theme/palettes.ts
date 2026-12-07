@@ -207,7 +207,7 @@ export function paletteDarkScale(key: unknown): MantineColorsTuple | null {
 }
 
 /**
- * Mapa nombre-de-variable-CSS -> valor, para una apariencia dada. Text and borders fall back to
+ * Map of CSS variable name -> value for a given appearance. Text and borders fall back to
  * the mode tokens, so leaving a free color theme also restores them.
  */
 export function paletteVarsToCss(v: PaletteVars, mode: PaletteMode = 'light'): Record<string, string> {
