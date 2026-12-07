@@ -7,6 +7,7 @@ import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useMediaQuery } from '@mantine/hooks';
+import { useSoftAccentColor } from '../../hooks/useSoftAccentColor';
 import {
   ActionIcon,
   Alert,
@@ -402,6 +403,7 @@ export default function ChatWorkspace({
   abrirBuscadorPersonas?: boolean;
 }) {
   const overview = useChatOverview({ primeraCargaInmediata: true });
+  const softAccent = useSoftAccentColor();
   const searchParams = useSearchParams();
   const router = useRouter();
   const { data: session } = useSession();
@@ -1431,7 +1433,7 @@ export default function ChatWorkspace({
         )}
 
         <Group justify='flex-end' gap='xs'>
-          <Button variant='subtle' color='gray' onClick={() => setGrupoABorrar(null)} disabled={borrando}>
+          <Button variant='subtle' color={softAccent} onClick={() => setGrupoABorrar(null)} disabled={borrando}>
             Cancelar
           </Button>
           <Button color='red' onClick={() => void borrarGrupo()} loading={borrando}>
@@ -1703,6 +1705,7 @@ export default function ChatWorkspace({
         <ChatThreadHeader
           compact={modoEscritorio}
           testId='chat-glass-header-agente'
+          pinned={selectedAgent.busy}
           onIdentityClick={() => setDetalleAbierto(true)}
           identityLabel={`Ver el detalle de ${selectedAgent.displayName}`}
           avatar={
