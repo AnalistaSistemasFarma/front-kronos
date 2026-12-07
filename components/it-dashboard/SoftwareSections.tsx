@@ -3,7 +3,7 @@
 import type { ComponentType } from 'react';
 import { ActionIcon, Anchor, Badge, Group, Paper, ScrollArea, Stack, Text, ThemeIcon, Title, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconBell, IconCertificate, IconEdit, IconGitPullRequest, IconLicense, IconWorldWww } from '@tabler/icons-react';
-import { categoryLabel, expiryState, licenseTypeLabel, type SoftwareItem } from '../../lib/it-dashboard/software';
+import { categoryLabel, expiryState, licenseTypeLabel, softwareTotalCost, type SoftwareItem } from '../../lib/it-dashboard/software';
 import { formatDate, formatMoney } from './assetFormat';
 
 type IconType = ComponentType<{ size?: number }>;
@@ -47,6 +47,7 @@ function Row({
   onEdit: () => void;
   onChanges: () => void;
 }) {
+  const total = softwareTotalCost(item.licenses, item.cost);
   const meta = [
     showCompany ? item.company : '',
     categoryLabel(item.category),
@@ -55,7 +56,8 @@ function Row({
     licenseTypeLabel(item.licenseType),
     item.licenses != null ? `${item.licenses} licencia(s)` : '',
     item.assignedTo,
-    item.cost != null ? formatMoney(item.cost) : '',
+    item.cost != null ? `${formatMoney(item.cost)} c/u` : '',
+    total != null ? `Total ${formatMoney(total)}` : '',
     item.version ? `Versión ${item.version}` : '',
   ].filter(Boolean);
 

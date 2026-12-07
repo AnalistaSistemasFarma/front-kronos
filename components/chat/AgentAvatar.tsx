@@ -4,6 +4,8 @@ import { Avatar, Tooltip } from '@mantine/core';
 import { IconMessageCircle, IconPencil, IconSearch, IconVolume } from '@tabler/icons-react';
 import { AVATAR_STATE_LABEL, avatarStateFromStatus, avatarUrlWithState, type AvatarState } from '../../lib/avatar/agent-states';
 import { isNotionAvatarUrl } from '../../lib/avatar/urls';
+import { agentGratefulPlay, gratefulAvatarUrl, useAgentGrateful } from '../../lib/chat/agent-grateful';
+import { thumbsUpSvg } from '../../lib/avatar/thumbs-up';
 import { useAgentSpeaking } from '../../lib/chat/agent-speaking';
 import {
   agentAvatarSrc,
@@ -54,7 +56,7 @@ export default function AgentAvatar({
    */
   working?: boolean;
   /**
-   * Avatar VERSION (2026-12-04): thinking, writing, analyzing, speaking. When
+   * Avatar VERSION (2026-12-04): thinking, writing, analyzing, speaking, grateful. When
    * not given it comes from the thread `status` (or `working`), and speaking
    * from the voice note or the voice call (lib/chat/agent-speaking).
    */
@@ -62,16 +64,23 @@ export default function AgentAvatar({
 }) {
   const view = describeAgentStatus(status);
   const speaking = useAgentSpeaking(code);
+  // Thanked a moment ago (lib/chat/agent-grateful): ~3 s of the grateful
+  // gesture, then back to its state (thinking, if it started working).
+  const grateful = useAgentGrateful(code);
   const state: AvatarState =
-    forcedState ?? (speaking ? 'speaking' : view.busy ? avatarStateFromStatus(status) : working ? 'thinking' : 'idle');
+    forcedState ??
+    (speaking ? 'speaking' : grateful ? 'grateful' : view.busy ? avatarStateFromStatus(status) : working ? 'thinking' : 'idle');
 
   // Notion-style avatar: the drawn version of the state. Uploaded photo: the
   // same photo with an animated badge of the state on top.
   const src = agentAvatarSrc({ code, avatarUrl, avatarVersion });
   const drawn = isNotionAvatarUrl(src);
+  // A fresh image per «gracias», so its entry/hold/exit animation restarts.
+  const play = state === 'grateful' && drawn ? agentGratefulPlay(code) : null;
+  const stateSrc = (play && gratefulAvatarUrl(src, play)) || (src ? avatarUrlWithState(src, state) : undefined);
   const avatar = (
     <Avatar
-      src={(src && avatarUrlWithState(src, state)) || undefined}
+      src={stateSrc}
       alt={displayName}
       size={size}
       radius='xl'
@@ -116,7 +125,11 @@ export default function AgentAvatar({
           role='img'
           aria-label={AVATAR_STATE_LABEL[state]}
         >
-          <StateIcon state={state} size={Math.max(8, Math.round(size * 0.3))} />
+          {state === 'grateful' ? (
+            <span className='agent-avatar__thumb' dangerouslySetInnerHTML={{ __html: THUMB_BADGE }} />
+          ) : (
+            <StateIcon state={state} size={Math.max(8, Math.round(size * 0.3))} />
+          )}
         </span>
       )}
 
@@ -157,6 +170,9 @@ export default function AgentAvatar({
     </Tooltip>
   );
 }
+
+/** The line thumbs-up (lib/avatar/thumbs-up.ts): static markup, no user data. */
+const THUMB_BADGE = thumbsUpSvg();
 
 function StateIcon({ state, size }: { state: AvatarState; size: number }) {
   if (state === 'writing') return <IconPencil size={size} stroke={2.4} />;
