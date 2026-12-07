@@ -13,6 +13,8 @@ import { IconClipboardList, IconHistory, IconMessage, IconPackage, IconReportMon
  */
 
 export interface OfferLogDetail {
+  /** Drafts (offer in process) or Quotations (source quotation). */
+  entity?: 'Drafts' | 'Quotations';
   offer: {
     docEntry: number; docNum: number; docDate: string; dueDate: string; cardCode: string; cardName: string; numAtCard: string;
     total: number; vat: number; currency: string; open: boolean; state: string | null; stateLabel: string; createdBy: string;
@@ -50,7 +52,7 @@ export default function SalesOfferLogModal({ detail, onClose }: { detail: OfferL
         <Group gap='sm'>
           <IconClipboardList size={22} style={{ color: 'var(--mantine-primary-color-filled)' }} />
           <Text fw={700} fz='lg'>{`Oferta de venta origen ${detail?.quotationNum ?? '—'}`}</Text>
-          {o && <Text size='sm' c='dimmed'>{`Borrador ${o.docNum}`}</Text>}
+          {o && detail?.entity !== 'Quotations' && <Text size='sm' c='dimmed'>{`Borrador ${o.docNum}`}</Text>}
           {o && (o.open ? (o.stateLabel ? <Badge variant='light'>{o.stateLabel}</Badge> : null) : <Badge color='gray' variant='light'>Cerrada</Badge>)}
         </Group>
       }
