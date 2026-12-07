@@ -32,6 +32,7 @@ import {
   IconUser,
   IconUsersGroup,
 } from '@tabler/icons-react';
+import { useSoftCancelButtonProps } from '../../hooks/useSoftAccentColor';
 import { chatFetch } from '../../lib/chat/client';
 import { urlReenviarAdjunto } from '../../lib/chat/visor';
 import {
@@ -277,6 +278,7 @@ export function ReenviarModal({
   onClose: () => void;
   onListo: (elegido: DestinoReenvio) => void;
 }) {
+  const cancelButtonProps = useSoftCancelButtonProps();
   const movil = useMediaQuery('(max-width: 768px)') ?? false;
   const [destinos, setDestinos] = useState<DestinoReenvio[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -417,7 +419,7 @@ export function ReenviarModal({
           aria-label='Comentario'
         />
         <Group justify='flex-end' gap='xs'>
-          <Button variant='default' onClick={onClose} disabled={enviando}>
+          <Button {...cancelButtonProps} onClick={onClose} disabled={enviando}>
             Cancelar
           </Button>
           <Button

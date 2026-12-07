@@ -1,9 +1,14 @@
+import type { MantineColorsTuple } from '@mantine/core';
+import { contrastRatio } from './contrast';
 import {
-  appearanceFromHex,
+  appearanceFromColors,
   isCustomPaletteKey,
+  mantineDarkScaleFromVars,
+  parseCustomPalette,
   parseCustomPaletteHex,
 } from './customPalette';
 import { appearanceFromDuo, DUO_PALETTES, findDuoPalette } from './duoPalettes';
+import { getAppTokens } from './tokens';
 
 /**
  * Catálogo de paletas de color seleccionables por el usuario.
@@ -104,6 +109,13 @@ export interface PaletteVars {
   accent: string;
   /** Acento en hover */
   accentHover: string;
+  /** Free color theme only: readable secondary accent (light/outline/subtle buttons, badges). */
+  accentSecondary?: string;
+  /** Free color theme only: text, secondary text and borders tuned to its own background. */
+  text?: string;
+  textMuted?: string;
+  border?: string;
+  borderSubtle?: string;
 }
 
 /**
@@ -154,18 +166,71 @@ export const PALETTE_APPEARANCE: Record<string, { light: PaletteVars; dark: Pale
 
 /** Devuelve las variables de apariencia de una paleta+modo, con fallback al default */
 export function getPaletteAppearance(key: unknown, mode: PaletteMode): PaletteVars {
-  const customHex = typeof key === 'string' ? parseCustomPaletteHex(key) : null;
-  if (customHex) {
-    return appearanceFromHex(customHex)[mode];
+  const custom = parseCustomPalette(key);
+  if (custom) {
+    return appearanceFromColors(custom.primary, custom.secondary)[mode];
   }
   const entry =
     PALETTE_APPEARANCE[typeof key === 'string' && PALETTE_KEY_SET.has(key) ? key : DEFAULT_PALETTE_KEY];
   return entry[mode];
 }
 
-/** Mapa nombre-de-variable-CSS -> valor, para una apariencia dada */
-export function paletteVarsToCss(v: PaletteVars): Record<string, string> {
+/**
+ * Color of the filled buttons (index 6 of the Mantine `custom` scale) for a mode: the chosen
+ * color itself. In dark mode, if it would vanish on the dark page (e.g. black buttons on a
+ * black page, < 3:1), the readable accent of that mode is used instead.
+ */
+export function paletteButtonHex(key: unknown, mode: PaletteMode): string | null {
+  const hex = paletteCustomHex(key);
+  if (!hex) return null;
+  if (mode === 'light') return hex;
+  const vars = getPaletteAppearance(key, 'dark');
+  return contrastRatio(hex, vars.bg) >= 3 ? hex : vars.accent;
+}
+
+/**
+ * Color of the secondary pieces (light/outline/subtle buttons, action icons, badges) for a
+ * mode: the chosen secondary itself, or its readable version if it would not read on the page
+ * (< 3:1). null when the palette has no secondary color.
+ */
+export function paletteSecondaryHex(key: unknown, mode: PaletteMode): string | null {
+  const secondary = parseCustomPalette(key)?.secondary;
+  if (!secondary) return null;
+  const vars = getPaletteAppearance(key, mode);
+  return contrastRatio(secondary, vars.bg) >= 3 ? secondary : vars.accentSecondary ?? secondary;
+}
+
+/** Mantine `dark` scale for a free color theme in dark mode; null keeps the default navy one. */
+export function paletteDarkScale(key: unknown): MantineColorsTuple | null {
+  if (!isCustomPaletteKey(key)) return null;
+  return mantineDarkScaleFromVars(getPaletteAppearance(key, 'dark'));
+}
+
+/**
+ * Mapa nombre-de-variable-CSS -> valor, para una apariencia dada. Text and borders fall back to
+ * the mode tokens, so leaving a free color theme also restores them.
+ */
+export function paletteVarsToCss(v: PaletteVars, mode: PaletteMode = 'light'): Record<string, string> {
+  const tokens = getAppTokens(mode);
+  const text = v.text ?? tokens.text;
+  const muted = v.textMuted ?? tokens.textMuted;
+  const border = v.border ?? tokens.border;
   return {
+    '--app-text': text,
+    '--foreground': text,
+    '--app-text-muted': muted,
+    '--app-accent-secondary': v.accentSecondary ?? v.accent,
+    // Glow of new chat replies: only with a chosen secondary color. Empty removes it
+    // (setProperty with '') so the CSS fallback color applies.
+    '--app-reply-glow': v.accentSecondary ?? '',
+    '--app-border': border,
+    '--app-border-subtle': v.borderSubtle ?? tokens.borderSubtle,
+    // Keep Mantine text/borders in sync with the free theme (inputs, menus, dimmed labels).
+    '--mantine-color-text': text,
+    '--mantine-color-bright': text,
+    '--mantine-color-default-color': text,
+    '--mantine-color-dimmed': muted,
+    '--mantine-color-default-border': border,
     '--app-bg': v.bg,
     '--background': v.bg,
     '--mantine-color-body': v.bg,
@@ -183,9 +248,25 @@ export function paletteVarsToCss(v: PaletteVars): Record<string, string> {
 /** Aplica el tinte + acento de la paleta activa como estilos inline en :root */
 export function applyPaletteAppearanceToDocument(key: string, mode: PaletteMode) {
   if (typeof document === 'undefined') return;
-  const vars = paletteVarsToCss(getPaletteAppearance(key, mode));
+  const vars = paletteVarsToCss(getPaletteAppearance(key, mode), mode);
   const root = document.documentElement;
   for (const [k, val] of Object.entries(vars)) {
     root.style.setProperty(k, val);
   }
+  // The first-paint script (ThemeInitScript) reuses these exact values on the next load, so a
+  // free color theme does not flash the default colors before React starts.
+  try {
+    const other: PaletteMode = mode === 'dark' ? 'light' : 'dark';
+    const cache = {
+      key,
+      [mode]: vars,
+      [other]: paletteVarsToCss(getPaletteAppearance(key, other), other),
+    };
+    localStorage.setItem(PALETTE_CSS_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // Storage blocked: the next load just paints the default colors for a moment.
+  }
 }
+
+/** localStorage key with the CSS variables of the last applied palette + mode. */
+export const PALETTE_CSS_CACHE_KEY = 'theme-palette-css';

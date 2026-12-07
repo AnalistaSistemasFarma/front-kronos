@@ -1,0 +1,164 @@
+/*
+ * Settings window (2026-12-07): sidebar with search and sections on the left, the chosen section
+ * on the right, like a desktop app «Configuración» window. Sections keep their own cards, but here
+ * they are drawn flat (no border/background) so the right side reads as one clean page.
+ */
+
+.root {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  height: min(760px, calc(100dvh - 180px));
+  min-height: 420px;
+  border: 1px solid var(--app-border, var(--mantine-color-default-border));
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--app-surface, var(--mantine-color-body));
+}
+
+.root[data-fill='true'] {
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  /* Inside the translucent modal: let the frosted glass show through. */
+  background: transparent;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 14px 10px;
+  border-right: 1px solid var(--app-border, var(--mantine-color-default-border));
+  background: color-mix(in srgb, var(--app-bg, var(--mantine-color-body)) 70%, transparent);
+}
+
+.search {
+  flex: none;
+}
+
+.navList {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.navGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.divider {
+  display: block;
+  height: 1px;
+  margin: 8px 10px;
+  background: var(--app-border, var(--mantine-color-default-border));
+}
+
+.navItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 14px;
+  color: var(--app-text, var(--mantine-color-text));
+  transition: background-color 120ms ease;
+}
+
+.navItem:hover {
+  background: color-mix(in srgb, var(--app-text, #000) 6%, transparent);
+}
+
+.navItem[data-active='true'] {
+  background: color-mix(in srgb, var(--app-text, #000) 10%, transparent);
+  font-weight: 600;
+}
+
+.navItem:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.content {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 24px 28px;
+}
+
+/* Flat sections: the top-level card becomes the page itself (cards nested inside keep their look).
+   !important beats the global dark-mode card background in globals.css. */
+.section > :global(.mantine-Card-root),
+.section > :global(.mantine-Stack-root) > :global(.mantine-Card-root) {
+  border: 0 !important;
+  padding: 0;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.section > :global(.mantine-Card-root) > :global(.mantine-Title-root),
+.section > :global(.mantine-Stack-root) > :global(.mantine-Card-root) > :global(.mantine-Title-root) {
+  font-size: 16px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .section {
+    animation: settingsSectionIn 160ms ease-out both;
+  }
+}
+
+@keyframes settingsSectionIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Phone: sections become a horizontal row on top, content below. */
+@media (max-width: 640px) {
+  .root {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: calc(100dvh - 140px);
+  }
+
+  .sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--app-border, var(--mantine-color-default-border));
+    padding: 10px;
+  }
+
+  .navList {
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .navGroup {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .divider {
+    width: 1px;
+    height: 20px;
+    margin: 0 6px;
+  }
+
+  .navItem {
+    width: auto;
+    white-space: nowrap;
+  }
+
+  .content {
+    padding: 16px;
+  }
+}
