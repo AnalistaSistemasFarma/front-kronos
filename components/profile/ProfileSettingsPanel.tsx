@@ -48,7 +48,7 @@ import { CustomColorPicker } from '../theme/CustomColorPicker';
 import { FONTS } from '../../lib/theme/fonts';
 import { PALETTES } from '../../lib/theme/palettes';
 import { DUO_PALETTES } from '../../lib/theme/duoPalettes';
-import { AvataresAgentesSection, MiAvatarSection, type Resultado as ActionResult } from '../avatar/ProfileAvatarSections';
+import { AvataresAgentesSection, MiAvatarSection, type Resultado as ActionResult } from '../avatar/ProfileAvatarSections'; // english-check-ignore: legacy type name exported by ProfileAvatarSections
 import MiFirmaGssSection from '../firma-gss/MiFirmaGssSection';
 import styles from './profileSettings.module.css';
 
