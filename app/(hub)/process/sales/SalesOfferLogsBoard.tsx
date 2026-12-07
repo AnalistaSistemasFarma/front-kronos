@@ -178,10 +178,10 @@ export default function SalesOfferLogsBoard({ crumbs }: { crumbs: { label: strin
             <Table striped highlightOnHover verticalSpacing='xs' style={{ minWidth: 1250 }}>
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th>Oferta</Table.Th><Table.Th>{'En borrador'}</Table.Th><Table.Th>{'Autorización cantidades'}</Table.Th>
+                  <Table.Th>{'Oferta'}</Table.Th><Table.Th>{'En borrador'}</Table.Th><Table.Th>{'Autorización cantidades'}</Table.Th>
                   <Table.Th>{'Autorización precios'}</Table.Th><Table.Th>{'Autorización dirección comercial'}</Table.Th>
-                  <Table.Th>{'Autorización dirección administrativa'}</Table.Th><Table.Th style={{ textAlign: 'right' }}>Total documento</Table.Th>
-                  <Table.Th>Estado del documento</Table.Th>
+                  <Table.Th>{'Autorización dirección administrativa'}</Table.Th><Table.Th style={{ textAlign: 'right' }}>{'Total documento'}</Table.Th>
+                  <Table.Th>{'Estado del documento'}</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
