@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useSession } from 'next-auth/react';
 import {
@@ -24,8 +24,12 @@ import {
   IconUpload,
 } from '@tabler/icons-react';
 import AgentAvatar from './AgentAvatar';
-import AgentTaskTable from './AgentTaskTable';
-import LogoPensando, { varianteDeEstado } from './LogoPensando';
+import { registerConversationAgent } from '../../lib/chat/agent-speaking';
+import { markAgentGrateful, prefetchGratefulAvatar } from '../../lib/chat/agent-grateful';
+import { isGratitudeMessage } from '../../lib/chat/gratitude';
+import { gratitudeBurst } from '../../lib/chat/gratitude-burst';
+import { clearLiveAgentStatus, publishLiveAgentStatus } from '../../lib/chat/live-agent-status';
+import AgentWorkingPanel, { type WorkingEntry } from './AgentWorkingPanel';
 import AgentMetricsBar from './AgentMetricsBar';
 import ChatComposer, { type ChatComposerHandle } from './ChatComposer';
 import { EsqueletoHilo } from './ChatSkeletons';
@@ -35,6 +39,7 @@ import { useAccionesCorreo } from '../correo/useAccionesCorreo';
 import { useChatConversation, type ChatTarget } from './useChatConversation';
 import { useAltoVisible, usuarioInteractuando } from './useAltoVisible';
 import {
+  agentAvatarSrc,
   describeAgentStatus,
   formatChatTime,
   SIN_RESPUESTA_MS,
@@ -84,6 +89,7 @@ import CopiarBoton from './CopiarBoton';
 import { DeleteMessageModal, DeletedMessageContent, InlineMessageEditor, MessageMenu } from './ChatMessageActions';
 import { messageActions, noticeLabel } from '../../lib/chat/message-edit-rules';
 import { AGENT_INITIATED_BADGE } from '../../lib/chat/agent-initiated-rules';
+import { groupPositions, type GroupPosition } from '../../lib/chat/message-grouping';
 
 /**
  * GIF o STICKER de un mensaje (2026-10-20). La imagen sale SIEMPRE de la
@@ -233,6 +239,18 @@ function MessageAttachments({ message }: { message: ChatMessageDto }) {
  * (perceptible como lentitud en celulares con hilos largos), aun cuando el
  * `message` de cada una seguía siendo el mismo objeto.
  */
+/** Short haptic tick; outside the component so the React Compiler can optimize MessageBubble. */
+function vibrateBriefly(): void {
+  try {
+    navigator.vibrate?.(10);
+  } catch {
+    /* no vibration support: nothing to do */
+  }
+}
+
+/** Messages drawn first when a thread opens (about one screen); the rest follow right after. */
+const INITIAL_DRAWN_MESSAGES = 10;
+
 const MessageBubble = memo(function MessageBubble({
   message,
   agent,
@@ -249,7 +267,10 @@ const MessageBubble = memo(function MessageBubble({
   onDeleteMessage,
   onSaveEdit,
   onCancelEdit,
+  groupPosition = 'single',
 }: {
+  /** Place inside a run of consecutive messages of the same author (lib/chat/message-grouping.ts). */
+  groupPosition?: GroupPosition;
   message: ChatMessageDto;
   /** El agente del hilo directo. En un grupo no hay "uno". */
   agent?: ChatAgentDto;
@@ -336,11 +357,7 @@ const MessageBubble = memo(function MessageBubble({
         largo.current = null;
         gesto.current = null;
         setArrastre(0);
-        try {
-          navigator.vibrate?.(10);
-        } catch {
-          /* sin vibración: no pasa nada */
-        }
+        vibrateBriefly();
         onAbrirHoja(message);
       }, 450);
     }
@@ -462,11 +479,15 @@ const MessageBubble = memo(function MessageBubble({
       gap='xs'
       justify={isUser ? 'flex-end' : 'flex-start'}
       wrap='nowrap'
-      className='chat-msg'
+      className={`chat-msg chat-msg--group-${groupPosition}`}
     >
       {isUser && messageMenu}
       {isUser && reaccionarBoton}
-      {!isUser && (
+      {/* In a run of bubbles the avatar goes only on the LAST one; the others keep its space. */}
+      {!isUser && (groupPosition === 'first' || groupPosition === 'middle') && (
+        <Box className='chat-msg__avatar chat-msg__avatar--hueco' style={{ flexShrink: 0, width: 28 }} aria-hidden />
+      )}
+      {!isUser && (groupPosition === 'single' || groupPosition === 'last') && (
         <Box className='chat-msg__avatar' style={{ flexShrink: 0 }}>
           <AgentAvatar
             code={codigoAutor}
@@ -476,6 +497,9 @@ const MessageBubble = memo(function MessageBubble({
             size={28}
             showStatus={false}
             withTooltip={false}
+            // Bubbles stay idle: the state version goes in the header and the
+            // activity indicator, not in every message.
+            state='idle'
           />
         </Box>
       )}
@@ -513,7 +537,7 @@ const MessageBubble = memo(function MessageBubble({
           onCitar?.(message);
         }}
       >
-        {!isUser && (
+        {!isUser && (groupPosition === 'single' || groupPosition === 'first') && (
           <Text size='xs' fw={600} className='chat-bubble__author'>
             {nombreAutor}
           </Text>
@@ -683,83 +707,6 @@ function SinRespuesta({
 }
 
 /**
- * Indicador de varios agentes a la vez, para los GRUPOS.
- *
- * En un grupo el indicador no puede ser uno solo: si tres agentes están
- * trabajando y se muestra "Pensando…" sin decir quién, el usuario no sabe si
- * le contesta el que le importa. Se pinta una línea por agente ocupado, y
- * ninguna cuando están todos quietos.
- */
-function GroupActivity({ statuses }: { statuses: ChatAgentStatusDto[] }) {
-  const ocupados = statuses.filter((s) => describeAgentStatus(s).busy);
-  if (ocupados.length === 0) return null;
-
-  return (
-    <Stack gap={4} role='status' aria-live='polite'>
-      {ocupados.map((s) => {
-        const view = describeAgentStatus(s);
-        return (
-          <Box key={s.idAgent}>
-            <Group gap='xs' align='center' className='chat-activity'>
-              <AgentAvatar
-                code={String(s.idAgent)}
-                displayName={s.agentName ?? 'Asistente'}
-                avatarUrl={s.agentAvatarUrl ?? null}
-                size={24}
-                showStatus={false}
-                withTooltip={false}
-                working={view.busy}
-              />
-              <span className='chat-aro' data-variante={varianteDeEstado(s.state)}>
-                <LogoPensando variante={varianteDeEstado(s.state)} size={22} />
-              </span>
-              <Text size='xs' className='chat-activity__label chat-activity__brillo'>
-                <b>{s.agentName ?? 'Asistente'}</b> · {view.label}
-              </Text>
-            </Group>
-          </Box>
-        );
-      })}
-    </Stack>
-  );
-}
-
-/** Indicador de "qué está haciendo el agente" — lo que evita el efecto congelado. */
-const AgentActivity = memo(function AgentActivity({
-  agent,
-  status,
-}: {
-  agent: ChatAgentDto;
-  status: Parameters<typeof describeAgentStatus>[0];
-}) {
-  const view = describeAgentStatus(status);
-  if (!view.busy) return null;
-
-  return (
-    <Box role='status' aria-live='polite'>
-      <Group gap='xs' align='center' className='chat-activity'>
-        <AgentAvatar
-          code={agent.code}
-          displayName={agent.displayName}
-          avatarUrl={agent.avatarUrl}
-          avatarVersion={agent.avatarVersion}
-          size={24}
-          showStatus={false}
-          withTooltip={false}
-          working
-        />
-        <span className='chat-aro' data-variante={varianteDeEstado(status?.state)}>
-          <LogoPensando variante={varianteDeEstado(status?.state)} size={22} />
-        </span>
-        <Text key={view.label} size='xs' className='chat-activity__label chat-activity__brillo'>
-          {view.label}
-        </Text>
-      </Group>
-    </Box>
-  );
-});
-
-/**
  * La caja de SUB-AGENTES EN CURSO, anclada entre la conversación y el
  * compositor.
  *
@@ -775,39 +722,28 @@ function SubagentesAnclados({
   enGrupo,
   status,
   statuses,
+  idAgentPrincipal,
 }: {
   enGrupo: boolean;
   status: Parameters<typeof subagentesEnCurso>[0];
   statuses: ChatAgentStatusDto[];
+  /** Project thread: the main agent goes first and without a name; the mentioned ones with theirs. */
+  idAgentPrincipal?: number | null;
 }) {
+  const busyLabel = (st: Parameters<typeof describeAgentStatus>[0]) => {
+    const view = describeAgentStatus(st);
+    return view.busy ? view.label : null;
+  };
+  const entries: WorkingEntry[] = [];
   if (!enGrupo) {
-    const tareas = subagentesEnCurso(status);
-    if (tareas.length === 0) return null;
-    return (
-      <Box className='chat-thread__subagentes'>
-        <AgentTaskTable tasks={tareas} />
-      </Box>
-    );
+    entries.push({ key: 'main', label: busyLabel(status as Parameters<typeof describeAgentStatus>[0]), tasks: subagentesEnCurso(status) });
   }
-
-  // En un grupo, una caja por agente que tenga sub-agentes, con su nombre:
-  // sin él no se sabe de quién es cada trabajo.
-  const conTareas = statuses
-    .map((s) => ({ s, tareas: subagentesEnCurso(s) }))
-    .filter((x) => x.tareas.length > 0);
-  if (conTareas.length === 0) return null;
-  return (
-    <Box className='chat-thread__subagentes'>
-      {conTareas.map(({ s, tareas }) => (
-        <Box key={s.idAgent}>
-          <Text size='xs' fw={600} className='chat-thread__subagentes-autor'>
-            {s.agentName ?? 'Asistente'}
-          </Text>
-          <AgentTaskTable tasks={tareas} />
-        </Box>
-      ))}
-    </Box>
-  );
+  // Groups: one block per agent, with its name. Projects: the mentioned agents besides the main one.
+  for (const st of statuses) {
+    if (!enGrupo && (idAgentPrincipal === null || idAgentPrincipal === undefined || st.idAgent === idAgentPrincipal)) continue;
+    entries.push({ key: st.idAgent, name: st.agentName ?? 'Asistente', label: busyLabel(st), tasks: subagentesEnCurso(st) });
+  }
+  return <AgentWorkingPanel entries={entries} />;
 }
 
 /** Clave de localStorage: el aviso de privacidad ya se vio en este equipo. */
@@ -1017,6 +953,22 @@ export default function ChatThread({
   // Sonido de mensaje nuevo: este hilo está a la vista, así que lo que llegue
   // aquí no suena mientras la ventana tenga el foco (ver message-sound.ts).
   const idHiloAbierto = thread.conversation?.id ?? null;
+  // The header reads the LIVE status of this direct thread (2026-12-05): the
+  // conversation list refreshes too slowly for the avatar to follow the agent.
+  const liveAgentId = esHiloDirecto ? agent?.idAgent ?? null : null;
+  useEffect(() => {
+    if (liveAgentId === null) return;
+    publishLiveAgentStatus(liveAgentId, thread.status ?? null);
+  }, [liveAgentId, thread.status]);
+  useEffect(() => {
+    if (liveAgentId === null) return;
+    return () => clearLiveAgentStatus(liveAgentId);
+  }, [liveAgentId]);
+
+  // Voice call: this direct thread tells the avatar which assistant speaks in it (2026-12-04).
+  useEffect(() => {
+    if (esHiloDirecto && idHiloAbierto && agent?.code) registerConversationAgent(idHiloAbierto, agent.code);
+  }, [esHiloDirecto, idHiloAbierto, agent?.code]);
   useEffect(() => {
     if (idHiloAbierto === null || !active) return;
     prepararAudioZumbido();
@@ -1083,6 +1035,40 @@ export default function ChatThread({
       : project
         ? `proyecto:${project.idConversation}`
         : `agente:${agent?.idAgent ?? 0}`;
+
+  // Progressive history (2026-12-05, performance plan T6): when a thread opens, only the last
+  // messages (the ones that fit on screen) are drawn first; the rest follow in a low-priority
+  // transition right after the first paint. Drawing all of them at once (Markdown, tables,
+  // code) was the remaining long task when opening a thread.
+  const [allMessagesDrawn, setAllMessagesDrawn] = useState(false);
+  const [progressiveKey, setProgressiveKey] = useState(claveHilo);
+  if (progressiveKey !== claveHilo) {
+    setProgressiveKey(claveHilo);
+    setAllMessagesDrawn(false);
+  }
+  const hasHiddenMessages = !allMessagesDrawn && thread.messages.length > INITIAL_DRAWN_MESSAGES;
+  useEffect(() => {
+    if (!hasHiddenMessages) return;
+    let timer = 0;
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => startTransition(() => setAllMessagesDrawn(true)), 0);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [hasHiddenMessages]);
+  const drawnMessages = hasHiddenMessages
+    ? thread.messages.slice(-INITIAL_DRAWN_MESSAGES)
+    : thread.messages;
+  // Runs of consecutive bubbles of the same author (2026-12-04): agents narrate with short messages.
+  const positions = useMemo(
+    () =>
+      groupPositions(drawnMessages, {
+        isBreak: (i) => drawnMessages[i].role === 'agent' && accionesCorreo.porMensaje.has(drawnMessages[i].id),
+      }),
+    [drawnMessages, accionesCorreo.porMensaje]
+  );
 
   // Clave del BORRADOR del compositor: persona + hilo. Sin saber quién es la
   // persona (sesión cargando) o sin hilo, no se guarda borrador.
@@ -1431,8 +1417,35 @@ export default function ChatThread({
   // Props del compositor ESTABLES (va en `memo`): sin esto se recreaban en cada
   // render del hilo, o sea en cada vuelta del sondeo.
   const enviarHilo = thread.send;
+  // Gratitude (2026-12-05, msgs 47371/47381): thanking an assistant shows a
+  // thumbs-up on its avatar for ~3 s and a brief, formal 🎉 from the composer
+  // (also from the empty «greeting» screen, which uses the same composer).
+  const composerBoxRef = useRef<HTMLDivElement>(null);
+  const gratefulAgentCode = !group && !person ? agent?.code ?? null : null;
+  // Prefetch the grateful drawing when the composer mounts (and after each
+  // gesture, for the next one), so the thumbs-up enters without delay.
+  const gratefulAvatarSrc = gratefulAgentCode
+    ? agentAvatarSrc({ code: gratefulAgentCode, avatarUrl: agent?.avatarUrl ?? null, avatarVersion: agent?.avatarVersion ?? null })
+    : null;
+  useEffect(() => {
+    if (gratefulAgentCode) prefetchGratefulAvatar(gratefulAgentCode, gratefulAvatarSrc);
+  }, [gratefulAgentCode, gratefulAvatarSrc]);
+  const burstKey = idHiloAbierto ?? claveHilo;
   const alEnviar = useCallback(
     async (body: string, files: File[], options?: { voiceDurationMs?: number }) => {
+      if (gratefulAgentCode && isGratitudeMessage(body)) {
+        markAgentGrateful(gratefulAgentCode);
+        prefetchGratefulAvatar(gratefulAgentCode, gratefulAvatarSrc);
+        const box = composerBoxRef.current;
+        const sendButton = box?.querySelector('.chat-composer__send') ?? box;
+        const rect = sendButton?.getBoundingClientRect();
+        // boxTop: top of the composer box, so the thumbs-up alternative sits above its border.
+        const boxTop = box?.querySelector('.chat-composer')?.getBoundingClientRect().top;
+        const origin = rect
+          ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, boxTop }
+          : { x: window.innerWidth / 2, y: window.innerHeight - 60 };
+        gratitudeBurst(burstKey, origin);
+      }
       // Al ENVIAR se vuelve al fondo aunque el usuario hubiera subido a
       // leer: quiere ver lo que acaba de escribir y la respuesta. Se
       // olvida la interacción previa para que el scroll animado hacia el
@@ -1452,7 +1465,7 @@ export default function ChatThread({
       // reintenta y la cita tiene que seguir puesta.
       if (enviado) setCita(null);
     },
-    [enviarHilo, cita, shouldPinTurn]
+    [enviarHilo, cita, shouldPinTurn, gratefulAgentCode, gratefulAvatarSrc, burstKey]
   );
   const quitarCita = useCallback(() => setCita(null), []);
 
@@ -1708,7 +1721,7 @@ export default function ChatThread({
             </Center>
           )}
 
-          {thread.messages.map((message) => {
+          {drawnMessages.map((message, index) => {
             const accion = message.role === 'agent' ? accionesCorreo.porMensaje.get(message.id) : undefined;
             if (accion) {
               return (
@@ -1727,6 +1740,7 @@ export default function ChatThread({
                 agent={agent}
                 currentUserId={currentUserId}
                 porAutor={!esHiloDirecto}
+                groupPosition={positions[index]}
                 nueva={yaEstaban.current ? !yaEstaban.current.has(message.id) : false}
                 onCitar={citar}
                 onIrAlCitado={irAlMensaje}
@@ -1742,13 +1756,8 @@ export default function ChatThread({
             );
           })}
 
-          {enGrupo ? (
-            <GroupActivity statuses={thread.statuses} />
-          ) : (
-            !enPersonas && agent && <AgentActivity agent={agent} status={thread.status} />
-          )}
-          {/* Proyecto con varios asistentes (2026-10-29): los MENCIONADOS que estén trabajando. */}
-          {enProyecto && agent && <GroupActivity statuses={thread.statuses.filter((s) => s.idAgent !== agent.idAgent)} />}
+          {/* What the agent is doing lives ONLY in the working panel above the composer
+              (2026-12-04, Nicolás msg 47334): the thread keeps just the chat bubbles. */}
 
           {/* El aviso de "nadie ha contestado" NO va en los grupos: allí un
               mensaje sin menciones no espera respuesta de nadie, así que el
@@ -1772,7 +1781,12 @@ export default function ChatThread({
       </ScrollArea>
 
       {!enPersonas && (
-        <SubagentesAnclados enGrupo={enGrupo} status={thread.status} statuses={thread.statuses} />
+        <SubagentesAnclados
+          enGrupo={enGrupo}
+          status={thread.status}
+          statuses={thread.statuses}
+          idAgentPrincipal={enProyecto && agent ? agent.idAgent : null}
+        />
       )}
 
       {thread.error && (
@@ -1795,7 +1809,7 @@ export default function ChatThread({
           </Alert>
         </Box>
       ) : (
-      <Box className='chat-thread__composer'>
+      <Box className='chat-thread__composer' ref={composerBoxRef}>
         {enProyecto && project?.agentNote ? (
           <Alert icon={<IconInfoCircle size={16} />} color='yellow' radius='md' py={6} mb={6} data-testid='chat-sin-asistente'>
             <Text size='xs'>{project.agentNote}</Text>

@@ -15,6 +15,7 @@
  * grupo; `agentStatus`, en un hilo directo).
  */
 import type { Prisma } from '../../app/generated/prisma';
+import { NOT_FOLLOWUP_WHERE } from './agent-followup';
 import { prisma } from '../prisma';
 import { getChatAccess } from './access';
 import { visiblePeopleConversationIds } from './people';
@@ -601,7 +602,8 @@ export async function listUserConversations(
   if (directos.length > 0) {
     const unread = await prisma.chatMessage.groupBy({
       by: ['id_conversation'],
-      where: { id_conversation: { in: directos }, role: 'agent', read_at: null },
+      // Follow-up bubbles of a turn do not add to the badge (lib/chat/agent-followup.ts).
+      where: { id_conversation: { in: directos }, role: 'agent', read_at: null, ...NOT_FOLLOWUP_WHERE },
       _count: { _all: true },
     });
     for (const u of unread) noLeidos.set(u.id_conversation, u._count._all);
@@ -630,6 +632,8 @@ export async function listUserConversations(
           // Lo que yo mismo escribí nunca es un no leído.
           NOT: { id_user_author: userId },
           role: { not: 'system' },
+          // Follow-up bubbles of an agent turn (lib/chat/agent-followup.ts). AND because OR is taken.
+          AND: [NOT_FOLLOWUP_WHERE],
         },
         _count: { _all: true },
       });
@@ -670,12 +674,13 @@ export async function getConversationPayload(
           id: { gt: mio?.last_read_message_id ?? 0 },
           NOT: { id_user_author: userId },
           role: { not: 'system' },
+          ...NOT_FOLLOWUP_WHERE,
         },
       });
     }
   } else {
     unreadCount = await prisma.chatMessage.count({
-      where: { id_conversation: conversationId, role: 'agent', read_at: null },
+      where: { id_conversation: conversationId, role: 'agent', read_at: null, ...NOT_FOLLOWUP_WHERE },
     });
   }
 

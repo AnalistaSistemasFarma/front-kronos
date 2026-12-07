@@ -2033,13 +2033,17 @@ button.chat-glass-header__pill {
   backdrop-filter: blur(14px) saturate(160%);
 }
 
-/* On mobile, avoid stacking multiple backdrop-filter layers over the scrolling
-   thread: keeping only a lighter single backdrop prevents scroll and animation jank. */
+/* A single blur layer at EVERY width (2026-12-04, performance): the buttons and the
+   pill sit on top of the header backdrop, which is already blurred, so blurring them
+   again only re-filtered the scrolling thread 5–7 times per frame (desktop, floating
+   chat window). Mobile also uses a lighter backdrop. */
 @media (max-width: 767px) {
   .chat-glass-header__backdrop {
     -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
   }
+}
+@media all {
   .chat-glass-header__side .mantine-ActionIcon-root,
   .chat-glass-header__below .mantine-ActionIcon-root,
   .chat-glass-header__avatar .chat-grupo__icono,
@@ -3828,6 +3832,156 @@ body.chat-inmersivo .chat-page-thread--completa {
 .agent-avatar:has(> .agent-avatar__aro) {
   border-radius: 999px;
   box-shadow: 0 0 14px -4px var(--mantine-primary-color-filled, #2563eb);
+}
+
+/* STATE badge on an assistant PHOTO (2026-12-04): thinking, writing,
+   analyzing or speaking. Notion-style avatars do not get it: they switch to
+   their drawn version. Top left, away from the status dot (bottom right) and
+   the counter (top right). */
+.agent-avatar__state {
+  position: absolute;
+  top: -3px;
+  left: -3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: #fff;
+  background: var(--mantine-primary-color-filled, #2563eb);
+  border: 2px solid var(--app-surface, #fff);
+  pointer-events: none;
+  z-index: 1;
+}
+.agent-avatar__state--analyzing { background: var(--mantine-color-teal-filled); }
+.agent-avatar__state--speaking { background: var(--mantine-color-green-filled); }
+.agent-avatar__state--grateful {
+  background: #fff;
+  box-shadow: inset 0 0 0 1px rgba(17, 17, 17, 0.18);
+}
+.agent-avatar__thumb { display: block; width: 82%; height: 82%; }
+.agent-avatar__thumb svg { display: block; width: 100%; height: 100%; overflow: visible; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .agent-avatar__state--thinking svg,
+  .agent-avatar__state--speaking svg {
+    animation: agent-avatar-pulse 1s ease-in-out infinite;
+  }
+  .agent-avatar__state--writing svg {
+    animation: agent-avatar-write 0.9s ease-in-out infinite;
+  }
+  .agent-avatar__state--analyzing svg {
+    animation: agent-avatar-search 1.6s ease-in-out infinite;
+  }
+  /* Grateful badge on photos (2026-12-05 msg 47385): same three phases as
+     the drawn avatar — entry 350 ms, gentle bob, exit 250 ms at 2.35 s. */
+  .agent-avatar__state--grateful {
+    animation: thumb-exit 250ms ease-in 2350ms forwards;
+  }
+  .agent-avatar__state--grateful .agent-avatar__thumb {
+    transform-origin: 50% 100%;
+    animation: thumb-entry 350ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+  .agent-avatar__state--grateful .agent-avatar__thumb svg {
+    animation: thumb-bob 1.1s ease-in-out 650ms infinite;
+  }
+  /* Tic after the entry (2026-12-05 msg 47397): the hand nudges from the
+     wrist and the three motion lines flick on, one after the other. */
+  .agent-avatar__state--grateful .thumb-hand,
+  .gratitude-burst__thumb .thumb-hand {
+    transform-box: fill-box;
+    transform-origin: 40% 100%;
+    animation: thumb-tic 300ms ease-in-out 350ms both;
+  }
+  .agent-avatar__state--grateful .thumb-accent__line,
+  .gratitude-burst__thumb .thumb-accent__line {
+    transform-box: fill-box;
+    transform-origin: 100% 50%;
+    animation: thumb-flick 200ms ease-out 350ms both;
+  }
+  .agent-avatar__state--grateful .thumb-accent__line--2,
+  .gratitude-burst__thumb .thumb-accent__line--2 { animation-delay: 400ms; }
+  .agent-avatar__state--grateful .thumb-accent__line--3,
+  .gratitude-burst__thumb .thumb-accent__line--3 { animation-delay: 450ms; }
+}
+/* Thumbs-up phases (badge and full-screen alternative). */
+@keyframes thumb-entry {
+  0% { opacity: 0; transform: translateY(60%) scale(0.6) rotate(-10deg); }
+  70% { opacity: 1; transform: translateY(-3%) scale(1.08) rotate(4deg); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes thumb-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-1.5px); }
+}
+@keyframes thumb-tic {
+  0%, 100% { transform: none; }
+  40% { transform: rotate(-8deg); }
+  75% { transform: rotate(2deg); }
+}
+@keyframes thumb-flick {
+  0% { opacity: 0; transform: translate(6px, 3px) scale(0.3); }
+  60% { opacity: 1; transform: translate(-1px, -1px) scale(1.15); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes thumb-exit {
+  to { opacity: 0; transform: translateY(3px) scale(0.85); }
+}
+
+/* Gratitude celebration (lib/chat/gratitude-burst.ts, 2026-12-05 msg 47381):
+   a small, formal 🎉 confetti pop (or a 👍) from the send button. Decoration
+   only, transform/opacity only, gone in under 1 s. */
+.gratitude-burst {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 400;
+}
+.gratitude-burst__confetti,
+.gratitude-burst__thumb {
+  position: absolute;
+  display: block;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+.gratitude-burst__confetti {
+  border-radius: 1.5px;
+  animation: gratitude-confetti 720ms cubic-bezier(0.15, 0.7, 0.35, 1) forwards;
+}
+.gratitude-burst__confetti--dot { border-radius: 50%; }
+.gratitude-burst__thumb {
+  opacity: 1;
+  transform-origin: 50% 100%;
+  animation:
+    thumb-entry 350ms cubic-bezier(0.34, 1.56, 0.64, 1) both,
+    thumb-exit 250ms ease-in 650ms forwards;
+}
+.gratitude-burst__thumb svg {
+  animation: thumb-bob 0.6s ease-in-out 650ms 1;
+}
+.gratitude-burst__thumb svg { display: block; width: 100%; height: 100%; }
+@keyframes gratitude-confetti {
+  0% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.5) rotate(0deg); }
+  15% { opacity: 0.75; }
+  65% { opacity: 0.6; transform: translate3d(var(--dx), var(--dy), 0) scale(1) rotate(calc(var(--rot) * 0.7)); }
+  100% { opacity: 0; transform: translate3d(var(--dx), calc(var(--dy) + 26px), 0) scale(0.9) rotate(var(--rot)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gratitude-burst { display: none; }
+}
+@keyframes agent-avatar-pulse {
+  0%, 100% { transform: scale(0.85); }
+  50% { transform: scale(1.1); }
+}
+@keyframes agent-avatar-write {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  50% { transform: translate(-1px, 1px) rotate(-12deg); }
+}
+@keyframes agent-avatar-search {
+  0%, 100% { transform: translate(0, 0); }
+  33% { transform: translate(-1px, -1px); }
+  66% { transform: translate(1px, -1px); }
 }
 
 [data-mantine-color-scheme='dark'] .agent-avatar__aro {
@@ -8439,4 +8593,168 @@ summary {
 }
 .chat-hoja__accion--peligro {
   color: var(--mantine-color-red-6);
+}
+
+/* ── Runs of consecutive bubbles of the same author (2026-12-04, lib/chat/message-grouping.ts) ──
+   Agents narrate their work with short messages («Voy a revisar…», then the answer). Like a phone
+   messenger: tight gap, the name only on the first bubble, the avatar only on the last one and
+   softer inner corners. No animation involved (nothing to reduce for prefers-reduced-motion). */
+.chat-msg--group-middle,
+.chat-msg--group-last {
+  margin-top: calc(3px - var(--stack-gap, 12px));
+}
+
+.chat-msg--group-middle .chat-bubble--agent,
+.chat-msg--group-last .chat-bubble--agent {
+  border-top-left-radius: 0.35rem;
+}
+
+.chat-msg--group-first .chat-bubble--agent,
+.chat-msg--group-middle .chat-bubble--agent {
+  border-bottom-left-radius: 0.35rem;
+}
+
+.chat-thread:not(.chat-thread--agente) .chat-msg--group-middle .chat-bubble--user,
+.chat-thread:not(.chat-thread--agente) .chat-msg--group-last .chat-bubble--user {
+  border-top-right-radius: 0.35rem;
+}
+
+/* No-connection notice (PWA offline phase 1, 2026-12-05): small bar at the bottom, above the
+   safe area, while the browser reports no network. */
+.app-offline-notice {
+  position: fixed;
+  left: 50%;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 4000;
+  max-width: calc(100vw - 24px);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--app-text, #1b2333);
+  color: var(--app-surface, #ffffff);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.25);
+  pointer-events: none;
+}
+
+/* ── Single working panel (2026-12-04, Nicolás msg 47334) ──
+   The only place that says what the agent is doing (AgentWorkingPanel): robot + «Trabajando» +
+   the current label, and the sub-agent rows. No logo, no emoji, no second row in the thread. */
+.chat-working__entry + .chat-working__entry {
+  margin-top: 6px;
+}
+
+.chat-working__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 0;
+}
+
+.chat-working__robot {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--app-accent, #2563eb);
+}
+
+.chat-working__title {
+  flex-shrink: 0;
+  color: var(--app-text, var(--foreground));
+}
+
+.chat-working__label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--app-text-muted, #64748b);
+  animation: chat-working-label-in 220ms ease-out both;
+}
+
+.chat-tasks--bare {
+  margin: 2px 0 0 26px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.chat-tasks__cell .working-robot {
+  color: var(--app-accent, #2563eb);
+  vertical-align: middle;
+}
+
+.working-robot__body {
+  animation: working-robot-bob 1.6s ease-in-out infinite;
+  transform-origin: 12px 20px;
+}
+
+.working-robot__light {
+  animation: working-robot-light 1.2s ease-in-out infinite;
+}
+
+.working-robot__eyes {
+  animation: working-robot-blink 3.2s ease-in-out infinite;
+  transform-origin: 12px 11px;
+}
+
+@keyframes working-robot-bob {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  25% { transform: translateY(-0.8px) rotate(-4deg); }
+  75% { transform: translateY(-0.8px) rotate(4deg); }
+}
+
+@keyframes working-robot-light {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+
+@keyframes working-robot-blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  96% { transform: scaleY(0.15); }
+}
+
+@keyframes chat-working-label-in {
+  from { opacity: 0; transform: translateY(2px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .working-robot__body,
+  .working-robot__light,
+  .working-robot__eyes,
+  .chat-working__label {
+    animation: none;
+  }
+}
+
+/* ── Name pill of the glass header, readable over any content (2026-12-04, Nicolás msg 47339) ──
+   It was translucent glass: in dark mode the white name sat over the message text scrolling
+   behind it. Now a near-opaque chip with its own border and shadow (like the reference «Tars»
+   pill). Text vs background contrast > 12:1 in both themes (WCAG AA needs 4.5:1). */
+.chat-glass-header__pill.chat-glass {
+  background-color: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14), 0 1px 2px rgba(15, 23, 42, 0.08);
+  color: #0f172a;
+}
+
+.dark .chat-glass-header__pill.chat-glass,
+[data-mantine-color-scheme='dark'] .chat-glass-header__pill.chat-glass {
+  background-color: rgba(30, 35, 46, 0.94);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.35);
+  color: #f8fafc;
+}
+
+@media (max-width: 600px) {
+  .chat-glass-header__pill--single {
+    padding: 4px 14px;
+  }
+
+  .chat-glass-header__name {
+    font-size: 15px;
+  }
 }

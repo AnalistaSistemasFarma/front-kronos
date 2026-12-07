@@ -1,6 +1,6 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { cargarConfig, validarPerfiles } from '../src/config.mjs';
@@ -347,4 +347,63 @@ test('sin continuación automática por defecto, y tope de gasto (si se configur
   const cuerpo = s.llamadas.find((l) => l[0] === 'responder')[2];
   assert.match(cuerpo, /tope de gasto de este pedido \(2 USD\)[\s\S]*continúa/);
   assert.doesNotMatch(cuerpo, /acotada/);
+});
+
+test('chat style (2026-12-04): AVANCE lines go out at once as interim messages, the answer without them; device in the header', async () => {
+  const dir = tmp('puente-avance-');
+  const s = synerlinkFalso();
+  const corridas = [];
+  const puente = crearPuente({
+    cfg: cfgBase(dir),
+    synerlink: s,
+    estado: new Estado(dir),
+    correr: async (opts) => {
+      corridas.push(opts);
+      const ev = { type: 'assistant', message: { content: [{ type: 'text', text: 'AVANCE: Voy a revisar las solicitudes de compra.' }, { type: 'tool_use', name: 'Read', input: {} }] } };
+      opts.alEvento(ev, acumularEvento({}, ev));
+      // A subagent's progress line is never published.
+      const sub = { type: 'assistant', parent_tool_use_id: 't1', message: { content: [{ type: 'text', text: 'AVANCE: soy un subagente' }] } };
+      opts.alEvento(sub, acumularEvento({}, sub));
+      return { resultado: { ok: true, texto: 'AVANCE: Voy a revisar las solicitudes de compra.\n\nListo: 40 solicitudes revisadas.' }, sessionId: 's', tokens: { input: 1, cacheCreation: 0, cacheRead: 0, output: 1 }, modelos: ['m'], apiMessages: 1 };
+    },
+  });
+  puente.recibir([{ id: 1, idConversation: 130, body: 'revise las compras', device: 'mobile', author: { kind: 'user', name: 'Ana', email: 'ana@gsslatam.com' }, conversation: { kind: 'project' } }]);
+  await puente.cola.vacia();
+  const interim = s.llamadas.filter((l) => l[0] === 'avisar');
+  assert.equal(interim.length, 1);
+  assert.equal(interim[0][2], 'Voy a revisar las solicitudes de compra.');
+  assert.notEqual(interim[0][3], 'idle', 'the interim message keeps the indicator busy');
+  const answer = s.llamadas.find((l) => l[0] === 'responder');
+  assert.equal(answer[2], 'Listo: 40 solicitudes revisadas.');
+  assert.ok(s.llamadas.indexOf(interim[0]) < s.llamadas.indexOf(answer), 'interim before the answer');
+  assert.match(corridas[0].prompt, /\*\*Ana\*\* escribió \(desde el celular\)/);
+  const sistema = readFileSync(corridas[0].args[corridas[0].args.indexOf('--append-system-prompt-file') + 1], 'utf8');
+  assert.match(sistema, /Dispositivo de la persona: celular\./);
+  assert.match(sistema, /AVANCE: <frase corta>/);
+});
+
+test('chat style: HILOS_AVANCE_EN_CHAT=no publishes no interim message (and the answer stays clean)', async () => {
+  assert.equal(cargarConfig(envBase(tmp())).interimProgress, true);
+  assert.equal(cargarConfig(envBase(tmp(), { HILOS_AVANCE_EN_CHAT: 'no' })).interimProgress, false); // english-check-ignore: env var follows the HILOS_* contract
+  assert.throws(() => cargarConfig(envBase(tmp(), { HILOS_AVANCE_EN_CHAT: 'tal vez' })), /HILOS_AVANCE_EN_CHAT/); // english-check-ignore: env var follows the HILOS_* contract
+  const dir = tmp('puente-avance-off-');
+  const s = synerlinkFalso();
+  const corridas = [];
+  const puente = crearPuente({
+    cfg: cfgBase(dir, { interimProgress: false }),
+    synerlink: s,
+    estado: new Estado(dir),
+    correr: async (opts) => {
+      corridas.push(opts);
+      const ev = { type: 'assistant', message: { content: [{ type: 'text', text: 'AVANCE: Reviso.' }] } };
+      opts.alEvento(ev, acumularEvento({}, ev));
+      return { resultado: { ok: true, texto: 'AVANCE: Reviso.\nListo.' }, sessionId: 's', tokens: { input: 1, cacheCreation: 0, cacheRead: 0, output: 1 }, modelos: ['m'], apiMessages: 1 };
+    },
+  });
+  puente.recibir([{ id: 1, idConversation: 131, body: 'x', author: { kind: 'user', name: 'Ana', email: 'ana@gsslatam.com' }, conversation: { kind: 'project' } }]);
+  await puente.cola.vacia();
+  assert.equal(s.llamadas.filter((l) => l[0] === 'avisar').length, 0);
+  assert.equal(s.llamadas.find((l) => l[0] === 'responder')[2], 'Listo.');
+  const sistema = readFileSync(corridas[0].args[corridas[0].args.indexOf('--append-system-prompt-file') + 1], 'utf8');
+  assert.match(sistema, /solo se publica su respuesta final/);
 });

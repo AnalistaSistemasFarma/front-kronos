@@ -45,6 +45,7 @@ import {
   IconX,
   IconDots,
 } from '@tabler/icons-react';
+import { useLiveAgentStatus } from '../../lib/chat/live-agent-status';
 import AgentAvatar from './AgentAvatar';
 import { EsqueletoPantallaChat } from './ChatSkeletons';
 import ChatThread from './ChatThread';
@@ -132,12 +133,6 @@ type Seleccion =
   | { tipo: 'grupo'; id: number }
   | { tipo: 'persona'; id: number }
   | null;
-
-/** Header status line of an agent thread: only while it is working. */
-function headerAgentActivity(status: Parameters<typeof describeAgentStatus>[0]): string | undefined {
-  const view = describeAgentStatus(status);
-  return view.busy ? view.label : undefined;
-}
 
 function AgentCard({
   agent,
@@ -730,6 +725,10 @@ export default function ChatWorkspace({
     () => findAgentByRouteKey(overview.agents, selectedCode),
     [overview.agents, selectedCode]
   );
+  // Live status of the open thread first; the conversation list status as fallback (2026-12-05).
+  const liveStatus = useLiveAgentStatus(selectedAgent?.idAgent);
+  const headerStatus =
+    liveStatus !== undefined ? liveStatus : selectedAgent ? overview.statusByAgent.get(selectedAgent.idAgent) ?? null : null;
 
   // Ficha del agente para el HILO, sin `busy`: ese campo cambia cada vez que
   // CUALQUIER agente empieza o termina de trabajar y, con un objeto nuevo,
@@ -1713,17 +1712,16 @@ export default function ChatWorkspace({
               displayName={selectedAgent.displayName}
               avatarUrl={selectedAgent.avatarUrl}
               avatarVersion={selectedAgent.avatarVersion}
-              status={overview.statusByAgent.get(selectedAgent.idAgent) ?? null}
+              status={headerStatus}
               size={headerAvatarSize}
               showStatus={false}
               withTooltip={false}
             />
           }
           title={selectedAgent.displayName}
-          // No idle line ("Disponible") and no presence dot (2026-12-04, Nicolás
-          // msg 46254): the pill only shows the name, plus the activity
-          // ("Pensando…", "Consultando…") while the agent is working.
-          subtitle={headerAgentActivity(overview.statusByAgent.get(selectedAgent.idAgent) ?? null)}
+          // Name only (2026-12-04, Nicolás msgs 46254 and 47334): no idle line, no presence dot and
+          // no activity text either. The avatar animates while the agent works; WHAT it is doing is
+          // shown only in the working panel above the composer (AgentWorkingPanel).
           left={botonVolver}
           below={filaHerramientas(botonConsumo)}
           right={

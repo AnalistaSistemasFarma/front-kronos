@@ -48,7 +48,20 @@ vi.mock('../../chat/access', () => ({
   })),
 }));
 // Si el servicio volviera a usar prisma.agentProfile, esta prueba fallaría: el doble no lo trae.
-vi.mock('../../prisma', () => ({ prisma: {} }));
+// Operators per agent (2026-12-04, «assigned» rule): [id_agent, email].
+const operadores = vi.hoisted(() => ({ filas: [] as Array<[number, string]> }));
+vi.mock('../../prisma', () => ({
+  prisma: {
+    agent: {
+      findMany: vi.fn(async () => Array.from({ length: 9 }, (_, i) => ({ id_agent: i + 1, id_subprocess: 100 + i + 1 }))),
+    },
+    subprocessUserCompany: {
+      findMany: vi.fn(async () =>
+        operadores.filas.map(([id, email]) => ({ id_subprocess: 100 + id, companyUser: { user: { email } } }))
+      ),
+    },
+  },
+}));
 vi.mock('../store', () => ({
   AvatarStoreUnavailableError: class extends Error {},
   readAvatarConfigs: vi.fn(async () => new Map()),
@@ -66,6 +79,7 @@ beforeEach(() => {
   estado.consultas = [];
   estado.errorEnConsulta = null;
   esAdmin.valor = false;
+  operadores.filas = [];
 });
 
 describe('readAgentOwnerIds', () => {
@@ -118,3 +132,25 @@ describe('listManagedAgents con la tabla agent_profile', () => {
     expect(lista.map((a) => [a.code, a.motivo])).toEqual([['orion', 'responsable']]);
   });
 });
+
+describe('listManagedAgents · asistente asignado (2026-12-04)', () => {
+  it('quien es la única persona que opera el asistente lo gestiona como «asignado»', async () => {
+    operadores.filas = [[1, 'ana@gsslatam.com'], [2, 'ana@gsslatam.com'], [2, 'luis@gsslatam.com']];
+    const lista = await listManagedAgents('Ana@gsslatam.com');
+    expect(lista.map((a) => [a.code, a.motivo])).toEqual([['horus', 'assigned']]);
+  });
+
+  it('los transversales (más de 5 asistentes) no le quitan el asistente a su dueña', async () => {
+    const ti = 'ti@gsslatam.com';
+    operadores.filas = [[1, 'ana@gsslatam.com'], ...[1, 2, 3, 4, 5, 6].map((id) => [id, ti] as [number, string])];
+    const lista = await listManagedAgents('ana@gsslatam.com');
+    expect(lista.map((a) => [a.code, a.motivo])).toEqual([['horus', 'assigned']]);
+  });
+
+  it('un transversal no gana asistentes por «asignado» (solo como administrador o responsable)', async () => {
+    const ti = 'ti@gsslatam.com';
+    operadores.filas = [1, 2, 3, 4, 5, 6].map((id) => [id, ti] as [number, string]);
+    expect(await listManagedAgents(ti)).toEqual([]);
+  });
+});
+

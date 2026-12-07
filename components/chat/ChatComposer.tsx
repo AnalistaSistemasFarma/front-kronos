@@ -230,7 +230,11 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
   // justo antes de que llegue el borrador cargado) borre lo que se cargó.
   const claveBorradorRef = useRef<string | null>(null);
   const valorRef = useRef(value);
-  valorRef.current = value;
+  // Kept in sync in a layout effect (not during render) so the React Compiler can
+  // optimize this component; it runs before the draft effect below.
+  useLayoutEffect(() => {
+    valorRef.current = value;
+  }, [value]);
   const saltarGuardadoRef = useRef(false);
   useLayoutEffect(() => {
     claveBorradorRef.current = draftKey;
@@ -1010,10 +1014,11 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
             onKeyDown={onKeyDown}
             onPaste={onPaste}
             placeholder={placeholder}
-            /* Sin corrector del navegador (Nicolás, 2026-09-09). */
-            spellCheck={false}
-            autoCorrect='off'
-            autoCapitalize='off'
+            /* Keyboard suggestions, autocorrect and sentence capitalization on (Nicolás, 2026-12-04).
+               The red spellcheck underline stays off on desktop (Nicolás, 2026-09-09). */
+            spellCheck={enCelular}
+            autoCorrect='on'
+            autoCapitalize='sentences'
             autosize
             /* size='md' keeps the real <textarea> at 16 px: below that, Safari
                on iPhone zooms in on focus (see `.chat-composer__input`). */

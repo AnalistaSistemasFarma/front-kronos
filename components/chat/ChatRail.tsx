@@ -38,8 +38,19 @@ import dynamic from 'next/dynamic';
 
 // El panel (hilo, editor, voz, markdown) solo se descarga al abrir un asistente: la barra
 // va en la cabecera de TODAS las páginas.
-const AgentChatPanel = dynamic(() => import('./AgentChatPanel'), { ssr: false });
+const loadAgentChatPanel = () => import('./AgentChatPanel');
+const AgentChatPanel = dynamic(loadAgentChatPanel, { ssr: false });
+
+// Warms the floating window code before the click (2026-12-05, performance plan T5): the
+// first open used to download and compile it at click time. One request per page.
+let floatingPanelPreload: Promise<unknown> | null = null;
+function preloadFloatingPanel(): void {
+  floatingPanelPreload ??= loadAgentChatPanel().catch(() => {
+    floatingPanelPreload = null;
+  });
+}
 import type { FloatingConversation } from './AgentChatPanel';
+import { precargarHiloDeAgente as preloadAgentThread } from './useChatConversation';
 import { useChatOverview } from './useChatOverview';
 import { useChatPins } from './useChatPins';
 import { useTituloDeEstado } from './useTituloDeEstado';
@@ -211,6 +222,7 @@ const RailRow = memo(function RailRow({
   puedeAnclar,
   onOpen,
   onTogglePin,
+  onPreload,
 }: {
   item: ChatRailItem;
   expandida: boolean;
@@ -220,7 +232,10 @@ const RailRow = memo(function RailRow({
   puedeAnclar: boolean;
   onOpen: (item: ChatRailItem) => void;
   onTogglePin: (key: string, pinned: boolean) => void;
+  /** Pointer over / touch / keyboard focus: warm the window code and the thread history. */
+  onPreload?: (item: ChatRailItem) => void;
 }) {
+  const preload = onPreload ? () => onPreload(item) : undefined;
   const esAgente = item.kind === 'agent';
   const view = esAgente ? describeAgentStatus(status) : null;
   const pendientes = formatUnread(item.unread);
@@ -259,6 +274,9 @@ const RailRow = memo(function RailRow({
             // Destino de la animación "genio" de la ventana flotante (components/chat/genie.ts).
             data-chat-key={item.key}
             onClick={() => onOpen(item)}
+            onPointerEnter={preload}
+            onPointerDown={preload}
+            onFocus={preload}
             aria-label={etiqueta}
             aria-current={activo ? 'page' : undefined}
           >
@@ -278,6 +296,9 @@ const RailRow = memo(function RailRow({
         className='chat-rail__fila-boton'
         data-chat-key={item.key}
         onClick={() => onOpen(item)}
+        onPointerEnter={preload}
+        onPointerDown={preload}
+        onFocus={preload}
         aria-label={etiqueta}
         aria-current={activo ? 'page' : undefined}
       >
@@ -335,6 +356,7 @@ function RailList({
   puedeAnclar,
   onOpen,
   onTogglePin,
+  onPreload,
   busqueda,
 }: {
   sections: ChatRailSection[];
@@ -345,6 +367,7 @@ function RailList({
   puedeAnclar: boolean;
   onOpen: (item: ChatRailItem) => void;
   onTogglePin: (key: string, pinned: boolean) => void;
+  onPreload?: (item: ChatRailItem) => void;
   busqueda: string;
 }) {
   if (sections.length === 0) {
@@ -382,6 +405,7 @@ function RailList({
                 puedeAnclar={puedeAnclar}
                 onOpen={onOpen}
                 onTogglePin={onTogglePin}
+                onPreload={onPreload}
               />
             ))}
           </ul>
@@ -578,6 +602,19 @@ export default function ChatRail({
     pathnameRef.current = pathname;
   }, [enCelular, pathname]);
 
+  // Before the click: the window code and, for an agent, its history (same helper the full
+  // chat page uses), so opening does not wait for either.
+  const conversationByAgent = overview.conversationByAgent;
+  const onPreload = useCallback(
+    (item: ChatRailItem) => {
+      preloadFloatingPanel();
+      if (item.kind === 'agent' && item.idAgent) {
+        preloadAgentThread(item.idAgent, conversationByAgent.get(item.idAgent) ?? null);
+      }
+    },
+    [conversationByAgent]
+  );
+
   const onOpen = useCallback(
     (item: ChatRailItem) => {
       setDrawerAbierto(false);
@@ -708,6 +745,7 @@ export default function ChatRail({
       puedeAnclar={pins.available}
       onOpen={onOpen}
       onTogglePin={onTogglePin}
+      onPreload={onPreload}
       busqueda={busqueda}
     />
   );
@@ -727,6 +765,7 @@ export default function ChatRail({
       conversation={openAgent ? null : openConversation}
       currentUserId={session?.user?.id}
       status={openAgent ? overview.statusByAgent.get(openAgent.idAgent) ?? null : null}
+      conversationId={openAgent ? (overview.conversationByAgent.get(openAgent.idAgent)?.id ?? null) : null}
       opened={openAgent !== null || openConversation !== null}
       onClose={() => {
         setOpenAgentId(null);

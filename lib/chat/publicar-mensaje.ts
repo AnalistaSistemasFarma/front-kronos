@@ -32,6 +32,8 @@ export async function publicarMensajeDePersona(
     idReplyTo?: number | null;
     clientIp: string | null;
     userAgent: string | null;
+    /** Phone or computer of the sender (lib/chat/client-device.ts); delivered to the agents. */
+    clientDevice?: string | null;
     now: Date;
     /** Voice note for the self-hosted worker (2026-12-04): created in the SAME write as the message. */
     voiceJob?: Prisma.ChatVoiceTranscriptionCreateWithoutMessageInput | null;
@@ -102,6 +104,7 @@ export async function publicarMensajeDePersona(
         // personas: el agente entra por la API con su llave, sin navegador.
         client_ip: datos.clientIp,
         user_agent: datos.userAgent,
+        client_device: datos.clientDevice ?? null,
         // Proyecto con menciones solo a otros agentes: el principal no lo recoge.
         ...(guard.kind === 'project' && !principalAtiende ? { delivered_at: now } : {}),
         ...(idReplyTo !== null ? { id_reply_to: idReplyTo } : {}),
