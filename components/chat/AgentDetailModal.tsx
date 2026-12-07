@@ -24,8 +24,8 @@ import {
 import { uploadAgentPhoto } from '../../lib/chat/agent-photo';
 
 /**
- * DETALLE DE UN ASISTENTE — quién es, dónde está y, si usted lo gestiona
- * (administrador, responsable o asignado solo a usted), su foto.
+ * ASSISTANT DETAIL — who it is, where it is and, for whoever manages it
+ * (administrator, owner or the only person it is assigned to), its photo.
  *
  * Pedido de Nicolás (2026-09-09): "cuando le dé click a Orus o a la foto de
  * perfil debería ver el detalle del agente, y en ese detalle poderle cambiar
