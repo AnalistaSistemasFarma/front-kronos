@@ -168,7 +168,7 @@ export function AvataresAgentesSection({ onResultado }: { onResultado: (r: Resul
   const [agentes, setAgentes] = useState<AgenteGestionable[] | null>(null);
   const [editando, setEditando] = useState<string | null>(null);
   const [config, setConfig] = useState<AvatarConfig | null>(null);
-  const [ocupado, setOcupado] = useState<'guardar' | 'quitar' | 'foto' | null>(null);
+  const [ocupado, setOcupado] = useState<'guardar' | 'quitar' | 'foto' | 'quitarFoto' | null>(null);
   const photoInput = useRef<HTMLInputElement | null>(null);
   const [photoTarget, setPhotoTarget] = useState<AgenteGestionable | null>(null);
 
@@ -257,6 +257,27 @@ export function AvataresAgentesSection({ onResultado }: { onResultado: (r: Resul
     }
   };
 
+  // Back to the drawn avatar: removes the uploaded photo (same gate as the upload).
+  const removePhoto = async (a: AgenteGestionable) => {
+    setOcupado('quitarFoto');
+    try {
+      const r = await fetch(`/api/chat/agents/${encodeURIComponent(a.code)}/avatar`, { method: 'DELETE' });
+      if (!r.ok) throw new Error(await leerError(r, 'No se pudo quitar la foto.'));
+      const data = (await r.json()) as { avatarUrl: string | null };
+      actualizar(a.code, { avatarVersion: null, avatarUrl: data.avatarUrl });
+      onResultado({
+        tipo: 'ok',
+        mensaje: a.config
+          ? `Foto de ${a.displayName} retirada. Volvió su avatar dibujado.`
+          : `Foto de ${a.displayName} retirada. Use Editar avatar para crearle su avatar dibujado.`,
+      });
+    } catch (e) {
+      onResultado({ tipo: 'error', mensaje: e instanceof Error ? e.message : 'No se pudo quitar la foto.' });
+    } finally {
+      setOcupado(null);
+    }
+  };
+
   return (
     <Card withBorder padding='lg' radius='md'>
       <input
@@ -274,10 +295,11 @@ export function AvataresAgentesSection({ onResultado }: { onResultado: (r: Resul
         </Group>
       </Title>
       <Text size='sm' c='dimmed' mb='md'>
-        Asistentes del chat de los que usted es responsable (o todos, si es administrador). Su avatar es estilo Notion (DiceBear ·
+        Asistentes del chat de los que usted es responsable, los asignados solo a usted (o todos, si es administrador). Su avatar es estilo Notion (DiceBear ·
         Lorelei), siempre sonriente; en Cabeza, además de las cuatro de persona, puede elegir un animal, planeta, constelación,
         estrella o robot, y sobre él se siguen poniendo ojos, boca, gafas, pelo y demás. Si aún no tiene, el editor arranca con el
-        que sale de su nombre. También puede subirle una foto. El cambio lo ve toda la empresa.
+        que sale de su nombre. También puede subirle una foto, reemplazarla o quitarla para volver al avatar dibujado. El
+        cambio lo ve toda la empresa.
       </Text>
       <Text size='sm' c='dimmed' mb='md'>
         Con su avatar se generan solas sus versiones <b>pensando</b>, <b>escribiendo</b>, <b>analizando</b> y <b>hablando</b>:
@@ -309,8 +331,20 @@ export function AvataresAgentesSection({ onResultado }: { onResultado: (r: Resul
                     loading={ocupado === 'foto' && photoTarget?.code === a.code}
                     disabled={!!ocupado}
                   >
-                    Subir foto
+                    {a.avatarVersion ? 'Reemplazar foto' : 'Subir foto'}
                   </Button>
+                  {!!a.avatarVersion && (
+                    <Button
+                      variant='subtle'
+                      color='gray'
+                      onClick={() => void removePhoto(a)}
+                      loading={ocupado === 'quitarFoto'}
+                      disabled={!!ocupado}
+                      data-testid='perfil-agente-quitar-foto'
+                    >
+                      Quitar foto
+                    </Button>
+                  )}
                   <Button variant='light' onClick={() => abrir(a)} disabled={!!ocupado}>
                     Editar avatar
                   </Button>
