@@ -22,7 +22,13 @@ export interface OrderFilters {
 
 const isDate = (v?: string) => Boolean(v && /^\d{4}-\d{2}-\d{2}$/.test(v));
 
-export function ordersPath(f: OrderFilters): string {
+/**
+ * SAPSEND fields of the order header used by the board. Not every database has all of them (OLP production has
+ * U_SEND_UserName but not U_SEND_TraCreatedBy): the route selects only the existing ones (see sendFields.ts).
+ */
+export const ORDER_SEND_FIELDS = ['U_SEND_InterComments', 'U_SEND_TraCreatedBy', 'U_SEND_UserName', 'U_SEND_State', 'U_SEND_SolCom'] as const;
+
+export function ordersPath(f: OrderFilters, sendFields: readonly string[] = ORDER_SEND_FIELDS): string {
   const parts: string[] = [];
   const q = (f.q ?? '').trim();
   if (q) {
@@ -35,10 +41,11 @@ export function ordersPath(f: OrderFilters): string {
   if (f.estado === 'abiertos') parts.push("DocumentStatus eq 'bost_Open'");
   if (f.estado === 'cerrados') parts.push("DocumentStatus eq 'bost_Close' and Cancelled eq 'tNO'");
   if (f.estado === 'cancelados') parts.push("Cancelled eq 'tYES'");
-  if (f.origen === 'synerlink') parts.push("startswith(U_SEND_SolCom,'V')");
+  if (f.origen === 'synerlink' && sendFields.includes('U_SEND_SolCom')) parts.push("startswith(U_SEND_SolCom,'V')");
   const skip = Math.max(0, Math.trunc(f.page ?? 0)) * ORDERS_PAGE;
   const filter = parts.length ? `&$filter=${parts.join(' and ')}` : '';
-  return `Orders?$select=DocEntry,DocNum,DocDate,DocDueDate,CardCode,CardName,NumAtCard,ShipToCode,DocTotal,VatSum,DocCurrency,DocumentStatus,Cancelled,Comments,U_SEND_InterComments,U_SEND_TraCreatedBy,U_SEND_State,U_SEND_SolCom,SalesPersonCode${filter}&$orderby=DocEntry desc&$top=${ORDERS_PAGE}&$skip=${skip}`;
+  const select = ['DocEntry', 'DocNum', 'DocDate', 'DocDueDate', 'CardCode', 'CardName', 'NumAtCard', 'ShipToCode', 'DocTotal', 'VatSum', 'DocCurrency', 'DocumentStatus', 'Cancelled', 'Comments', ...sendFields, 'SalesPersonCode'];
+  return `Orders?$select=${select.join(',')}${filter}&$orderby=DocEntry desc&$top=${ORDERS_PAGE}&$skip=${skip}`;
 }
 
 export interface OrderRow {
@@ -94,7 +101,7 @@ export function toOrderRow(r: Record<string, unknown>): OrderRow {
     status: cancelled ? 'Cancelado' : s(r.DocumentStatus) === 'bost_Open' ? 'Abierto' : 'Cerrado',
     comments: s(r.Comments),
     interComments: s(r.U_SEND_InterComments),
-    createdBy: createdByOf(r.U_SEND_TraCreatedBy),
+    createdBy: createdByOf(r.U_SEND_TraCreatedBy) || s(r.U_SEND_UserName),
     draftDocEntry: parseOrderMarker(r.U_SEND_SolCom),
     sendState: r.U_SEND_State == null ? null : s(r.U_SEND_State),
   };
