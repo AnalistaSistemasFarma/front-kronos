@@ -1762,6 +1762,26 @@ body.chat-inmersivo.con-chat-rail .chat-escritorio {
   /* Only the glass pieces catch the pointer: the faded band lets you select
      and tap the messages that scroll under it. */
   pointer-events: none;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+}
+
+/* Auto-hide while scrolling down the thread (2026-12-07, ChatThreadHeader). */
+.chat-glass-header[data-hidden='true'] {
+  transform: translateY(calc(-100% - 12px));
+  opacity: 0;
+}
+
+.chat-glass-header[data-hidden='true'] * {
+  pointer-events: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-glass-header {
+    transition: opacity 150ms ease;
+  }
+  .chat-glass-header[data-hidden='true'] {
+    transform: none;
+  }
 }
 
 .dark .chat-glass-header {
@@ -1779,17 +1799,22 @@ body.chat-inmersivo .chat-glass-header {
    messages dissolve under the header instead of being cut by a line. */
 .chat-glass-header__backdrop {
   position: absolute;
-  inset: 0 0 -28px 0;
+  /* Shorter and softer (2026-12-07, Juan: "más pequeño, más difuminado"): the
+     band ends around the name pill instead of 28px below the header, with a
+     lighter tint and a long fade, so it reads as a haze rather than a bar. */
+  /* Wider and more visible again (2026-12-07, Juan: "casi ni se ve"): reaches
+     56px under the header with a stronger tint and blur. */
+  inset: 0 0 -56px 0;
   background: linear-gradient(
     to bottom,
     color-mix(in srgb, var(--app-surface, var(--surface)) 88%, transparent) 0%,
-    color-mix(in srgb, var(--app-surface, var(--surface)) 60%, transparent) 55%,
+    color-mix(in srgb, var(--app-surface, var(--surface)) 62%, transparent) 55%,
     color-mix(in srgb, var(--app-surface, var(--surface)) 0%, transparent) 100%
   );
   -webkit-backdrop-filter: blur(14px) saturate(160%);
   backdrop-filter: blur(14px) saturate(160%);
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 55%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 55%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.85) 60%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.85) 60%, transparent 100%);
   pointer-events: none;
 }
 
@@ -2024,6 +2049,12 @@ button.chat-glass-header__pill {
   left: 0;
   right: 0;
   z-index: 3;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Header hidden: the bars slide up to the top edge with it. */
+.chat-page-thread[data-chat-header-hidden='true'] .chat-thread__bars {
+  transform: translateY(calc(-1 * var(--chat-header-offset, 0px)));
 }
 
 .chat-page-thread:has(> .chat-glass-header) .chat-thread__bars .chat-thread__metricas {
@@ -2804,6 +2835,66 @@ html[data-mantine-color-scheme='dark'] .sl-pensando {
     transform-origin: bottom right;
   }
 
+  /* New message glow (2026-12-07): a light runs once around the border, like
+     the «Proyectos» button, then fades out. Own messages use the primary
+     color; replies (agent or another person) use the secondary color when the
+     user picked one, otherwise the primary hue turned around the color wheel. */
+  .chat-bubble--nueva:not(.chat-bubble--media):not(.chat-bubble--system) {
+    --chat-envio-glow: var(--mantine-primary-color-filled);
+    --chat-envio-radio: 1rem;
+    position: relative;
+  }
+
+  .chat-thread--agente .chat-bubble--user.chat-bubble--nueva:not(.chat-bubble--media) {
+    --chat-envio-radio: 24px;
+  }
+
+  html[data-mantine-color-scheme='dark'] .chat-bubble--user.chat-bubble--nueva:not(.chat-bubble--media) {
+    --chat-envio-glow: color-mix(in srgb, var(--mantine-primary-color-filled) 48%, #ffffff);
+  }
+
+  .chat-bubble--agent.chat-bubble--nueva:not(.chat-bubble--media) {
+    --chat-envio-glow: var(--app-reply-glow, #0ca678);
+  }
+
+  @supports (color: oklch(from red l c h)) {
+    .chat-bubble--agent.chat-bubble--nueva:not(.chat-bubble--media) {
+      --chat-envio-glow: var(
+        --app-reply-glow,
+        oklch(from var(--mantine-primary-color-filled) clamp(0.55, l, 0.7) max(c, 0.12) calc(h + 150))
+      );
+    }
+  }
+
+  .chat-bubble--user.chat-bubble--nueva:not(.chat-bubble--media):not(.chat-bubble--pending):not(.chat-bubble--failed)::after,
+  .chat-bubble--agent.chat-bubble--nueva:not(.chat-bubble--media)::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+    /* Same rounding on every corner (the bubble tail corner is almost square). */
+    border-radius: calc(var(--chat-envio-radio) + 3px);
+    padding: 2px;
+    background: conic-gradient(
+      from var(--chat-envio-angulo),
+      transparent 0deg,
+      color-mix(in srgb, var(--chat-envio-glow) 35%, transparent) 70deg,
+      var(--chat-envio-glow) 140deg,
+      color-mix(in srgb, var(--chat-envio-glow) 35%, transparent) 210deg,
+      transparent 280deg
+    );
+    -webkit-mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    pointer-events: none;
+    opacity: 0;
+    animation: chat-envio-aro 1300ms ease-out 180ms both;
+  }
+
   .chat-attachment--draft {
     animation: chat-burbuja-entra 150ms ease-out both;
   }
@@ -2837,6 +2928,29 @@ html[data-mantine-color-scheme='dark'] .sl-pensando {
 
   .chat-agent-card:active {
     transform: scale(0.99);
+  }
+}
+
+@property --chat-envio-angulo {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes chat-envio-aro {
+  0% {
+    opacity: 0;
+    --chat-envio-angulo: 0deg;
+  }
+  15% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    --chat-envio-angulo: 420deg;
   }
 }
 
