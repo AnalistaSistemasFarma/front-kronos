@@ -34,7 +34,11 @@ export type WarningRule =
   | 'sap-consulta'
   | 'sap-transaccion'
   | 'sap-vista-timeouts'
-  | 'sap-sl-handles';
+  | 'sap-sl-handles'
+  // Capacity (lib/system-metrics/capacity.ts): 1-minute head-blocker capture and weekly report.
+  | 'sql-head-blocker'
+  | 'sql-open-tx'
+  | 'capacity-weekly';
 
 /** Una fila de system_metric_sample (un proceso de Kronos, un minuto). */
 export type WatchSample = {
@@ -69,6 +73,11 @@ export type WatchInput = {
   /** Estado del log de la base (si puede crecer, disco libre…); sin él se usan umbrales fijos. */
   logContext?: LogContext | null;
   timeZone?: string;
+  /**
+   * True while the 1-minute head-blocker capture runs (capacityJob.ts). Then that probe raises
+   * the blocking alerts with the head statement, and the 5-minute rule below stays quiet.
+   */
+  blockerCaptureActive?: boolean;
 };
 
 export type EarlyWarning = {
@@ -122,6 +131,8 @@ export const WATCH_LIST: Array<{ rule: WarningRule; label: string }> = [
   { rule: 'memoria-kronos', label: 'Un proceso de Kronos usando demasiada memoria' },
   { rule: 'conexiones-sql', label: 'Peticiones haciendo fila para conseguir conexión a SQL' },
   { rule: 'bloqueos-sql', label: 'Consultas de SQL bloqueadas esperando a otras' },
+  { rule: 'sql-head-blocker', label: 'Bloqueo de SQL de más de 1 minuto, con la sesión y la sentencia que bloquea (crítico desde 6 consultas o 2 minutos)' },
+  { rule: 'sql-open-tx', label: 'Transacción de SQL abierta más de 60 segundos' },
   { rule: 'log-sql', label: 'Log de transacciones de la base que no se libera o se puede llenar' },
   { rule: 'errores', label: 'Muchas peticiones terminando en error del servidor' },
   { rule: 'sap-bloqueo', label: 'SAP: una sesión bloqueando a otras más de 2 minutos (si el monitor SAP está configurado)' },
@@ -512,7 +523,7 @@ export function evaluateEarlyWarnings(input: WatchInput): EarlyWarning[] {
     const waitLevel = blocked > 0 ? levelOf(waitMs, T.sqlWaitMs) : null;
     const sqlLevel: WarningSeverity | null =
       blockedLevel === 'critical' || waitLevel === 'critical' ? 'critical' : blockedLevel ?? waitLevel;
-    if (sqlLevel) {
+    if (sqlLevel && !input.blockerCaptureActive) {
       out.push({
         key: 'bloqueos-sql',
         rule: 'bloqueos-sql',

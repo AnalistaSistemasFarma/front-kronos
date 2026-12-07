@@ -24,6 +24,8 @@ export type DbSample = {
   longestWaitMs: number | null;
   dbSizeMb: number | null;
   logUsedPct: number | null;
+  /** Buffer pool page life expectancy, seconds (capacity semaphore). */
+  pageLifeSec?: number | null;
 };
 
 async function safe<T>(fn: () => Promise<T>): Promise<T | null> {
@@ -205,6 +207,13 @@ export async function probeDatabase(pool: mssql.ConnectionPool): Promise<DbSampl
     sample.blockedRequests = num(a.blocked_requests);
     sample.longestWaitMs = num(a.longest_wait_ms) ?? 0;
   }
+
+  const ple = await safe(() =>
+    pool.request().query<{ v: number }>(`
+      SELECT MIN(cntr_value) AS v FROM sys.dm_os_performance_counters
+      WHERE counter_name = N'Page life expectancy' AND object_name LIKE N'%Buffer Manager%'`)
+  );
+  sample.pageLifeSec = num(ple?.recordset?.[0]?.v);
 
   return sample;
 }
