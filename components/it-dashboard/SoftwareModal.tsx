@@ -38,6 +38,7 @@ import {
   SOFTWARE_KINDS,
   SOFTWARE_TEXT_LIMITS,
   expiryState,
+  softwareTotalCost,
   type SoftwareInput,
   type SoftwareItem,
 } from '../../lib/it-dashboard/software';
@@ -381,7 +382,8 @@ function SoftwareForm({
           onChange={(v) => set('licenses', v)}
         />
         <NumberInput
-          label='Costo'
+          label='Costo UND'
+          description='Costo de cada licencia'
           min={0}
           prefix='$ '
           thousandSeparator='.'
@@ -390,6 +392,19 @@ function SoftwareForm({
           value={form.cost}
           error={errors.cost}
           onChange={(v) => set('cost', v)}
+        />
+        {/* Costo total = licencias × costo UND, computed (2026-12-04). */}
+        <NumberInput
+          label='Costo total'
+          description='Número de licencias × costo UND'
+          readOnly
+          variant='filled'
+          prefix='$ '
+          thousandSeparator='.'
+          decimalSeparator=','
+          decimalScale={2}
+          value={softwareTotalCost(form.licenses, form.cost) ?? ''}
+          placeholder='—'
         />
         {renewals ? (
           <Select
