@@ -100,6 +100,25 @@ export async function removeUserAvatar(userId: string, email: string): Promise<s
 export type MotivoGestion = 'responsable' | 'administrador' | 'assigned';
 
 /**
+ * Why a person may manage an assistant's face (drawn avatar AND uploaded
+ * photo, the same rule for both since 2026-12-07, Nicolás msg 48169/48171):
+ *   - owner in the agent profile (agent_profile.owner_email) -> 'responsable';
+ *   - assigned only to them (readAgentsAssignedOnlyTo) -> 'assigned';
+ *   - administrator -> 'administrador';
+ *   - anyone else -> null (denied, even if they can chat with it).
+ * Decision on 'assigned': it is treated as a manager for the photo too, because
+ * the drawn-avatar rule already does (2026-12-04) and a photo is just another
+ * face; a SHARED assistant is never 'assigned', so it stays with its owner or
+ * an administrator. Pure function so the matrix is unit-tested.
+ */
+export function resolveManageReason(flags: { isOwner: boolean; isAssigned: boolean; isAdmin: boolean }): MotivoGestion | null {
+  if (flags.isOwner) return 'responsable';
+  if (flags.isAssigned) return 'assigned';
+  if (flags.isAdmin) return 'administrador';
+  return null;
+}
+
+/**
  * Anyone with permission on MORE than this many assistants is cross-cutting
  * (Technology, administration): they do not count when deciding whether an
  * assistant belongs to a single person. Same criterion as the departments per
@@ -164,12 +183,13 @@ export interface ManagedAgent {
 }
 
 /**
- * Agents whose avatar this person can change:
+ * Agents whose avatar AND photo this person can change (resolveManageReason):
  *   - they must SEE the agent in the chat (getChatAccess), and also
  *   - be its OWNER in the agent profile (agent_profile.owner_email; when the
  *     table does not exist in the database, nobody is owner), or
  *   - have it ASSIGNED and be the only one who operates it (readAgentsAssignedOnlyTo, 2026-12-04), or
- *   - be an administrator (the same gate that already protects «change the photo»).
+ *   - be an administrator.
+ * The photo upload/removal (/api/chat/agents/<code>/avatar) uses this same gate.
  * Being allowed to CHAT with an agent is not enough: the whole company sees its
  * face, so not everyone who talks to it can change it.
  */
@@ -184,9 +204,8 @@ export async function listManagedAgents(email: string): Promise<ManagedAgent[]> 
 
   const gestionables: Array<ChatAgentAccess & { motivo: MotivoGestion }> = [];
   for (const a of access.agents) {
-    if (propios.has(a.idAgent)) gestionables.push({ ...a, motivo: 'responsable' });
-    else if (assigned.has(a.idAgent)) gestionables.push({ ...a, motivo: 'assigned' });
-    else if (esAdmin) gestionables.push({ ...a, motivo: 'administrador' });
+    const motivo = resolveManageReason({ isOwner: propios.has(a.idAgent), isAssigned: assigned.has(a.idAgent), isAdmin: esAdmin });
+    if (motivo) gestionables.push({ ...a, motivo });
   }
   // Their own first (owner or assignee); then the rest in chat order.
   const rank = (reason: MotivoGestion) => (reason === 'administrador' ? 1 : 0);
@@ -244,5 +263,44 @@ export async function removeAgentAvatar(agent: ManagedAgent, email: string): Pro
   }
   await deleteAvatarConfig('agent', String(agent.idAgent));
   console.info(`[avatar] ${email} retiró el avatar estilo Notion del agente ${agent.code}`);
+  return url;
+}
+
+/* ───────────────────────────── Agent photo ───────────────────────────── */
+
+/** Stores the uploaded photo (already validated by the route). Returns its version. */
+export async function saveAgentPhoto(agent: ManagedAgent, email: string, bytes: Buffer, mime: string): Promise<number> {
+  const when = new Date();
+  await prisma.agent.update({
+    where: { id_agent: agent.idAgent },
+    data: { avatar_blob: bytes, avatar_mime: mime, avatar_updated_at: when },
+  });
+  console.info(`[avatar] ${email} (${agent.motivo}) subió la foto del agente ${agent.code} (${bytes.byteLength} B, ${mime})`);
+  return when.getTime();
+}
+
+/**
+ * Removes the uploaded photo so the assistant goes back to its drawn avatar.
+ * When it has a saved drawn avatar but `avatar_url` still points to an old
+ * static photo (e.g. /agents/nova.jpg), it is re-pointed to the drawn one;
+ * that static URL already sits in avatar_config.previous_image, so «Quitar
+ * avatar» can still bring it back. Without a drawn avatar only the photo goes.
+ * Returns the resulting avatar_url.
+ */
+export async function removeAgentPhoto(agent: ManagedAgent, email: string): Promise<string | null> {
+  const [row, current] = await Promise.all([
+    readAvatarConfig('agent', String(agent.idAgent)).catch((error) => {
+      if (error instanceof AvatarStoreUnavailableError) return null;
+      throw error;
+    }),
+    prisma.agent.findUnique({ where: { id_agent: agent.idAgent }, select: { avatar_url: true } }),
+  ]);
+  let url = current?.avatar_url ?? null;
+  if (row && !isNotionAvatarUrl(url)) url = agentAvatarNotionUrl(agent.code, Date.now());
+  await prisma.agent.update({
+    where: { id_agent: agent.idAgent },
+    data: { avatar_blob: null, avatar_mime: null, avatar_updated_at: null, avatar_url: url },
+  });
+  console.info(`[avatar] ${email} (${agent.motivo}) quitó la foto del agente ${agent.code} -> ${url ?? 'sin imagen'}`);
   return url;
 }
