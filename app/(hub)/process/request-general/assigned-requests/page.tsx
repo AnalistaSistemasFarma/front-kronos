@@ -1,5 +1,6 @@
 'use client';
 
+import { RequestIdLabel } from '../../../../../components/request-general/RequestIdLabel';
 import { Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
@@ -150,6 +151,8 @@ import { companyRowStyle } from '../../../../../lib/ui/companyColors';
 const ITEMS_PER_PAGE = 100;
 
 interface Ticket {
+  /** 2026-12-07: flow consecutive (AU-0002), when the flow has one. */
+  consecutive?: string | null;
   id: number;
   subject: string;
   description: string;
@@ -1558,9 +1561,7 @@ function RequestBoard() {
                     >
                       <Table.Td style={{ whiteSpace: 'nowrap' }}>
                         <Stack gap={4} align='flex-start'>
-                          <Text size='sm' fw={700} c='var(--mantine-color-blue-light-color)'>
-                            {ticket.id}
-                          </Text>
+                          <RequestIdLabel id={ticket.id} consecutive={ticket.consecutive} />
                           {renderTypeBadge('request')}
                         </Stack>
                       </Table.Td>
