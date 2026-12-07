@@ -20,6 +20,7 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
+import { useSoftAccentColor } from '../../hooks/useSoftAccentColor';
 import {
   IconCertificate,
   IconCheck,
@@ -162,6 +163,7 @@ export default function OrionDocumentEditor({
   initialStep = 0,
   openNonce = 0,
 }: Props) {
+  const softAccent = useSoftAccentColor();
   const [editorStep, setEditorStep] = useState<EditorStep>(() => clampStep(initialStep));
 
   useEffect(() => {
@@ -1382,7 +1384,7 @@ export default function OrionDocumentEditor({
             {placedCount} de {assignedParticipants.length} firmante(s) con cajas listas
           </Text>
         ) : (
-          <Button variant='subtle' color='gray' onClick={onClose} disabled={saving} radius='md'>
+          <Button variant='subtle' color={softAccent} onClick={onClose} disabled={saving} radius='md'>
             Cancelar
           </Button>
         )}

@@ -576,6 +576,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     <ChatThreadHeader
       compact={escritorio}
       testId='proyecto-hilo-cabecera'
+      pinned={threadWorking}
       avatar={
         <span className={css.threadRing} data-trabajando={threadWorking ? 'true' : undefined}>
           {proyecto.logoVersion ? (

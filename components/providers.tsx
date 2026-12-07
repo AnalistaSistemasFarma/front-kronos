@@ -26,7 +26,9 @@ import {
   applyPaletteAppearanceToDocument,
   applyPaletteToDocument,
   isValidPaletteKey,
-  paletteCustomHex,
+  paletteButtonHex,
+  paletteDarkScale,
+  paletteSecondaryHex,
   readStoredPalette,
   resolvePrimaryColor,
 } from '../lib/theme/palettes';
@@ -185,11 +187,16 @@ function ThemeProvider({ children }: { children: ReactNode }) {
 
   const primaryColor = resolvePrimaryColor(visualPalette);
   const mantineTheme = useMemo(() => {
-    const hex = paletteCustomHex(visualPalette);
+    // Custom/duo palettes: the scale is anchored on the exact chosen color for this mode.
+    const mode = visualTheme === 'dark' ? 'dark' : 'light';
+    const hex = paletteButtonHex(visualPalette, mode);
     const customColors = hex ? mantineTupleFromHex(hex) : undefined;
+    // Free theme with a secondary color: its scale for the secondary pieces.
+    const secondaryHex = paletteSecondaryHex(visualPalette, mode);
+    const secondaryColors = secondaryHex ? mantineTupleFromHex(secondaryHex) : undefined;
     return visualTheme === 'dark'
-      ? buildDarkTheme(primaryColor, customColors)
-      : buildLightTheme(primaryColor, customColors);
+      ? buildDarkTheme(primaryColor, customColors, paletteDarkScale(visualPalette) ?? undefined, secondaryColors)
+      : buildLightTheme(primaryColor, customColors, secondaryColors);
   }, [visualTheme, primaryColor, visualPalette]);
 
   return (

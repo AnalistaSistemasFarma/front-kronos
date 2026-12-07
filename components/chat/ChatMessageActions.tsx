@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActionIcon, Alert, Button, Group, Menu, Modal, Stack, Text, Textarea } from '@mantine/core';
 import { IconAlertCircle, IconBan, IconDots, IconPencil, IconTrash } from '@tabler/icons-react';
+import { useSoftCancelButtonProps } from '../../hooks/useSoftAccentColor';
 import { DELETED_MESSAGE_LABEL } from '../../lib/chat/message-edit-rules';
 
 /**
@@ -72,6 +73,7 @@ export function InlineMessageEditor({
   onSave: (text: string) => Promise<string | null>;
   onCancel: () => void;
 }) {
+  const cancelButtonProps = useSoftCancelButtonProps();
   const [text, setText] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -128,7 +130,7 @@ export function InlineMessageEditor({
         }}
       />
       <Group gap='xs' justify='flex-end'>
-        <Button size='xs' variant='default' onClick={onCancel} disabled={saving} data-testid='chat-editor-cancelar'>
+        <Button size='xs' {...cancelButtonProps} onClick={onCancel} disabled={saving} data-testid='chat-editor-cancelar'>
           Cancelar
         </Button>
         <Button size='xs' onClick={() => void save()} loading={saving} disabled={empty} data-testid='chat-editor-guardar'>
@@ -150,6 +152,7 @@ export function DeleteMessageModal({
   /** Resolves to an error text, or null when deleted. */
   onConfirm: () => Promise<string | null>;
 }) {
+  const cancelButtonProps = useSoftCancelButtonProps();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -175,7 +178,7 @@ export function DeleteMessageModal({
           <b>{DELETED_MESSAGE_LABEL}</b>. Esta acción no se puede deshacer.
         </Text>
         <Group justify='flex-end' gap='xs'>
-          <Button variant='default' onClick={onClose} disabled={busy}>
+          <Button {...cancelButtonProps} onClick={onClose} disabled={busy}>
             Cancelar
           </Button>
           <Button color='red' onClick={() => void confirm()} loading={busy} data-testid='chat-confirmar-eliminar'>

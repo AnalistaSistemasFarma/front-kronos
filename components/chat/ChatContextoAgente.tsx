@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Group, Progress, Stack, Text } from '@mantine/core';
 import { IconEraser } from '@tabler/icons-react';
+import { useSoftCancelButtonProps } from '../../hooks/useSoftAccentColor';
 import { apiGet, apiSend } from '../proyectos/api';
 import {
   colorDeContexto,
@@ -107,6 +108,7 @@ export function DetalleContexto({
   estado: EstadoContexto & { recargar: () => Promise<void> };
   onOrden: (orden: OrdenDto | null) => void;
 }) {
+  const cancelButtonProps = useSoftCancelButtonProps();
   const { contexto, puedeLimpiar, ocupado, orden } = estado;
   const [confirmando, setConfirmando] = useState(false);
   const [enviando, setEnviando] = useState(false);
@@ -192,7 +194,7 @@ export function DetalleContexto({
               ¿Limpiar el contexto de {displayName}? {alcance} El historial del chat no se borra.
             </Text>
             <Group gap='xs' justify='flex-end'>
-              <Button size='compact-xs' variant='default' onClick={() => setConfirmando(false)} disabled={enviando}>
+              <Button size='compact-xs' {...cancelButtonProps} onClick={() => setConfirmando(false)} disabled={enviando}>
                 Cancelar
               </Button>
               <Button size='compact-xs' color='red' onClick={() => void limpiar()} loading={enviando} data-testid='contexto-confirmar'>
