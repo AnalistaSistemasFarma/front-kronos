@@ -34,6 +34,14 @@ export async function getSalesOrdersAccess(userEmail: string): Promise<SalesComp
   return accessFor(userEmail, [SALES_READ_URL, SALES_WRITE_URL, SALES_ORDERS_URL]);
 }
 
+/** SAPSEND «Ofertas de Ventas» board (subprocess of the Ventas menu): read-only list of the sales offers. */
+export const SALES_OFFERS_URL = '/process/sells/salesoffers';
+
+/** Companies where the user may see the offers board: «Ofertas de Ventas» or any sales offers permission. */
+export async function getSalesOffersBoardAccess(userEmail: string): Promise<SalesCompanyAccess[]> {
+  return accessFor(userEmail, [SALES_READ_URL, SALES_WRITE_URL, SALES_OFFERS_URL]);
+}
+
 /** SAPSEND «Logs Proceso Ventas» board (subprocess of the Ventas menu): read-only trace of the sales offers. */
 export const SALES_LOGS_URL = '/process/sells/logsells';
 
