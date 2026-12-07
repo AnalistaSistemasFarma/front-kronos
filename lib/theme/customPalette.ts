@@ -7,11 +7,12 @@ import type { PaletteMode, PaletteVars } from './palettes';
  * Free color theme chosen in the profile.
  *
  * Keys: `custom:#rrggbb` (main color only) or `custom:#rrggbb:#rrggbb` (main + secondary).
- *   - Main color: filled buttons, links, accents, the active state; the page background and
- *     cards are derived from it.
- *   - Secondary color (2026-12-07, Juan: mostly buttons and secondary pieces,
- *     not all of them): the secondary pieces only: light/outline/subtle buttons, action icons and
- *     badges (mantineTheme variantColorResolver) and `--app-accent-secondary`.
+ *   - Main color: the page background, cards and header are derived from it.
+ *   - Secondary color (2026-12-07, Juan: "the main one for the background and the secondary
+ *     for the buttons"): every button and interactive accent (filled/soft buttons, links,
+ *     switches, active tabs). Without a secondary, the main color is used for those too.
+ *   - `accentSecondary` is then the readable main color: the "other" color of the theme
+ *     (e.g. the glow of chat replies).
  *
  * Fidelity first (2026-12-07, Juan: picking black turned it into a dark blue): the
  * backgrounds are built FROM the chosen hue and saturation, never by tinting the navy/blue
@@ -84,7 +85,8 @@ function readableText(h: number, s: number, startL: number, mode: PaletteMode, b
   return hslToHex(h, s, l);
 }
 
-function lightAppearance(primary: string, secondary: string): PaletteVars {
+/** `primary` builds the background; `button` is the color of buttons and accents. */
+function lightAppearance(primary: string, button: string): PaletteVars {
   const [h, s0] = hexToHsl(primary);
   const neutral = s0 < NEUTRAL_SATURATION;
   // A calmer version of the main color, so the page does not shout.
@@ -95,7 +97,7 @@ function lightAppearance(primary: string, secondary: string): PaletteVars {
   const textS = neutral ? 0 : Math.min(s, 14);
   const text = readableText(h, textS, 11, 'light', [bg, surface]);
   const textMuted = readableText(h, neutral ? 0 : Math.min(s, 18), 38, 'light', [bg, surface]);
-  const accent = tuneAccent(primary, bg, 'light');
+  const accent = tuneAccent(button, bg, 'light');
   return {
     bg,
     surface,
@@ -103,7 +105,7 @@ function lightAppearance(primary: string, secondary: string): PaletteVars {
     header: surface,
     accent,
     accentHover: mixHex(accent, '#000000', 0.12),
-    accentSecondary: tuneAccent(secondary, bg, 'light'),
+    ...(button !== primary ? { accentSecondary: tuneAccent(primary, bg, 'light') } : {}),
     text,
     textMuted,
     border: mixHex(bg, text, 0.14),
@@ -111,7 +113,7 @@ function lightAppearance(primary: string, secondary: string): PaletteVars {
   };
 }
 
-function darkAppearance(primary: string, secondary: string): PaletteVars {
+function darkAppearance(primary: string, button: string): PaletteVars {
   const [h, s0, l0] = hexToHsl(primary);
   const neutral = s0 < NEUTRAL_SATURATION;
   const s = neutral ? 0 : Math.min(s0, 55) * 0.8;
@@ -123,7 +125,7 @@ function darkAppearance(primary: string, secondary: string): PaletteVars {
   const header = hslToHex(h, s, Math.max(l - 2, 2));
   const text = readableText(h, neutral ? 0 : Math.min(s, 30), 96, 'dark', [bg, surface, raised]);
   const textMuted = readableText(h, neutral ? 0 : Math.min(s, 22), 70, 'dark', [bg, surface]);
-  const accent = tuneAccent(primary, bg, 'dark');
+  const accent = tuneAccent(button, bg, 'dark');
   return {
     bg,
     surface,
@@ -131,7 +133,7 @@ function darkAppearance(primary: string, secondary: string): PaletteVars {
     header,
     accent,
     accentHover: mixHex(accent, '#ffffff', 0.14),
-    accentSecondary: tuneAccent(secondary, bg, 'dark'),
+    ...(button !== primary ? { accentSecondary: tuneAccent(primary, bg, 'dark') } : {}),
     text,
     textMuted,
     // Same idea as light: borders come from this theme, not from the navy tokens.
@@ -140,7 +142,7 @@ function darkAppearance(primary: string, secondary: string): PaletteVars {
   };
 }
 
-/** Light and dark appearance for a main color and an optional secondary (accent) color. */
+/** Light and dark appearance for a main (background) color and an optional secondary (buttons) color. */
 export function appearanceFromColors(
   primary: string,
   secondary: string | null = null,

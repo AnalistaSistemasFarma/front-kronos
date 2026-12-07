@@ -17,10 +17,12 @@ function resolve(theme: ReturnType<typeof buildLightTheme>, variant: string, col
   } as never);
 }
 
-describe('color secundario en Mantine', () => {
+// Theme builder API (separate soft scale). Since 2026-12-07 the app no longer passes a
+// secondary scale (the secondary color drives every button), but the builder still supports it.
+describe('color secundario en Mantine (API del tema)', () => {
   const key = toCustomPaletteKey('#7a1f3d', '#d6336c')!;
   const primary = resolvePrimaryColor(key);
-  const secondaryHex = paletteSecondaryHex(key, 'light')!;
+  const secondaryHex = '#d6336c';
   const theme = buildLightTheme(primary, mantineTupleFromHex('#7a1f3d'), mantineTupleFromHex(secondaryHex));
 
   it('crea la escala secondary con el hex elegido en el tono 6', () => {
@@ -64,7 +66,7 @@ describe('color secundario en Mantine', () => {
   });
 
   it('en oscuro también monta secondary', () => {
-    const darkSec = paletteSecondaryHex(key, 'dark')!;
+    const darkSec = '#d6336c';
     const dark = buildDarkTheme(
       primary,
       mantineTupleFromHex('#7a1f3d'),
@@ -76,9 +78,31 @@ describe('color secundario en Mantine', () => {
     expect(outline.color).toBeTruthy();
   });
 
-  it('useSoftAccentColor: secondary solo si la paleta libre trae secundario', () => {
-    expect(softAccentFor(key, 'light')).toBe('secondary');
+  it('useSoftAccentColor: Cancel buttons keep their original look (no separate soft scale)', () => {
+    expect(softAccentFor(key, 'light')).toBe('gray');
     expect(softAccentFor('custom:#7a1f3d', 'light')).toBe('gray');
     expect(softAccentFor('gss', 'light')).toBe('gray');
+  });
+});
+
+describe('dark mode soft variants of the free theme', () => {
+  it('light/outline buttons use the readable button color, not an almost-white shade', async () => {
+    const { appCssVariablesResolver } = await import('../mantineTheme');
+    const { paletteSoftVariantText, paletteButtonHex } = await import('../palettes');
+    const key = toCustomPaletteKey('#1f3a8a', '#e8590c')!;
+    const soft = paletteSoftVariantText(key);
+    const theme = buildDarkTheme('custom', mantineTupleFromHex(paletteButtonHex(key, 'dark')!), undefined, undefined, true, soft);
+    const { DEFAULT_THEME, mergeMantineTheme } = await import('@mantine/core');
+    const dark = appCssVariablesResolver(mergeMantineTheme(DEFAULT_THEME, theme)).dark;
+    // The orange secondary is the button color, and it reads on the dark page as is.
+    expect(soft.custom).toBe('#e8590c');
+    expect(dark['--mantine-color-custom-light-color']).toBe('#e8590c');
+    expect(dark['--mantine-color-custom-outline']).toBe('#e8590c');
+  });
+
+  it('fixed and two-tone palettes are untouched', async () => {
+    const { paletteSoftVariantText } = await import('../palettes');
+    expect(paletteSoftVariantText('gss')).toEqual({});
+    expect(paletteSoftVariantText('duo-coral')).toEqual({});
   });
 });

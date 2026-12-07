@@ -176,12 +176,14 @@ export function getPaletteAppearance(key: unknown, mode: PaletteMode): PaletteVa
 }
 
 /**
- * Color of the filled buttons (index 6 of the Mantine `custom` scale) for a mode: the chosen
- * color itself. In dark mode, if it would vanish on the dark page (e.g. black buttons on a
- * black page, < 3:1), the readable accent of that mode is used instead.
+ * Color of the buttons (index 6 of the Mantine `custom` scale) for a mode: the secondary color
+ * when there is one (the main one paints the background), otherwise the main color. In dark
+ * mode, if it would vanish on the dark page (< 3:1), the readable accent is used instead.
  */
 export function paletteButtonHex(key: unknown, mode: PaletteMode): string | null {
-  const hex = paletteCustomHex(key);
+  // Free color themes only: two-tone palettes keep their original scale (duoMantineTuple).
+  const custom = parseCustomPalette(key);
+  const hex = custom ? custom.secondary ?? custom.primary : null;
   if (!hex) return null;
   if (mode === 'light') return hex;
   const vars = getPaletteAppearance(key, 'dark');
@@ -189,15 +191,22 @@ export function paletteButtonHex(key: unknown, mode: PaletteMode): string | null
 }
 
 /**
- * Color of the secondary pieces (light/outline/subtle buttons, action icons, badges) for a
- * mode: the chosen secondary itself, or its readable version if it would not read on the page
- * (< 3:1). null when the palette has no secondary color.
+ * Separate scale for the soft (light/outline/subtle) pieces. Always null since 2026-12-07: the
+ * secondary color now drives EVERY button through the main Mantine scale (paletteButtonHex),
+ * so there is no second button color. Kept so callers (useSoftAccentColor) fall back to their
+ * original look.
  */
-export function paletteSecondaryHex(key: unknown, mode: PaletteMode): string | null {
-  const secondary = parseCustomPalette(key)?.secondary;
-  if (!secondary) return null;
-  const vars = getPaletteAppearance(key, mode);
-  return contrastRatio(secondary, vars.bg) >= 3 ? secondary : vars.accentSecondary ?? secondary;
+export function paletteSecondaryHex(_key: unknown, _mode: PaletteMode): string | null {
+  return null;
+}
+
+/**
+ * Free color theme, dark mode: readable text color of the soft (light/outline/subtle) variants
+ * of the button scale (`custom`). Empty for any other palette.
+ */
+export function paletteSoftVariantText(key: unknown): Partial<Record<'custom' | 'secondary', string>> {
+  if (!parseCustomPalette(key)) return {};
+  return { custom: getPaletteAppearance(key, 'dark').accent };
 }
 
 /** Mantine `dark` scale for a free color theme in dark mode; null keeps the default navy one. */
@@ -207,7 +216,7 @@ export function paletteDarkScale(key: unknown): MantineColorsTuple | null {
 }
 
 /**
- * Map of CSS variable name -> value for a given appearance. Text and borders fall back to
+ * CSS variable name -> value map for a given appearance. Text and borders fall back to
  * the mode tokens, so leaving a free color theme also restores them.
  */
 export function paletteVarsToCss(v: PaletteVars, mode: PaletteMode = 'light'): Record<string, string> {
@@ -245,7 +254,7 @@ export function paletteVarsToCss(v: PaletteVars, mode: PaletteMode = 'light'): R
   };
 }
 
-/** Aplica el tinte + acento de la paleta activa como estilos inline en :root */
+/** Applies the active palette tint + accent as inline styles on :root */
 export function applyPaletteAppearanceToDocument(key: string, mode: PaletteMode) {
   if (typeof document === 'undefined') return;
   const vars = paletteVarsToCss(getPaletteAppearance(key, mode), mode);
