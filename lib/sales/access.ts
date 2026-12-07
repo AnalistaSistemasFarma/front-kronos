@@ -34,6 +34,14 @@ export async function getSalesOrdersAccess(userEmail: string): Promise<SalesComp
   return accessFor(userEmail, [SALES_READ_URL, SALES_WRITE_URL, SALES_ORDERS_URL]);
 }
 
+/** SAPSEND «Logs Proceso Ventas» board (subprocess of the Ventas menu): read-only trace of the sales offers. */
+export const SALES_LOGS_URL = '/process/sells/logsells';
+
+/** Companies where the user may see the offers log board: «Logs Proceso Ventas» or any sales offers permission. */
+export async function getSalesLogsAccess(userEmail: string): Promise<SalesCompanyAccess[]> {
+  return accessFor(userEmail, [SALES_READ_URL, SALES_WRITE_URL, SALES_LOGS_URL]);
+}
+
 async function accessFor(userEmail: string, urls: string[]): Promise<SalesCompanyAccess[]> {
   const rows = await prisma.subprocessUserCompany.findMany({
     where: {
