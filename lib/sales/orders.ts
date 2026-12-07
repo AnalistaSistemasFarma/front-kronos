@@ -99,3 +99,45 @@ export function toOrderRow(r: Record<string, unknown>): OrderRow {
     sendState: r.U_SEND_State == null ? null : s(r.U_SEND_State),
   };
 }
+
+/** Logistics block of the order view (SAPSEND ModalViewSalesOrder: destination, city, country, zip, package notes). PURE. */
+export function orderLogistics(o: Record<string, unknown>) {
+  const ext = (o.AddressExtension ?? {}) as Record<string, unknown>;
+  return {
+    destination: s(o.Address2 || o.Address),
+    city: s(ext.ShipToCity),
+    country: s(ext.ShipToCountry),
+    zipCode: s(ext.ShipToZipCode),
+    pickRemark: s(o.PickRemark),
+  };
+}
+
+/** Order line of the order view: requested quantity (U_HBT_Cantidad), quantity in the order, open quantity. PURE. */
+export function toOrderLine(l: Record<string, unknown>) {
+  const requested = l.U_HBT_Cantidad == null || l.U_HBT_Cantidad === '' ? null : Number(l.U_HBT_Cantidad);
+  return {
+    itemCode: s(l.ItemCode),
+    description: s(l.ItemDescription),
+    warehouse: s(l.WarehouseCode),
+    requested: Number.isFinite(requested) ? requested : null,
+    quantity: Number(l.Quantity ?? 0),
+    open: Number(l.RemainingOpenQuantity ?? 0),
+    currency: s(l.Currency),
+    price: Number(l.UnitPrice ?? l.Price ?? 0),
+    total: Number(l.LineTotal ?? 0),
+    status: s(l.LineStatus) === 'bost_Open' ? 'Abierta' : 'Cerrada',
+  };
+}
+
+/** Max length of the SAP field that keeps the close reason (U_SEND_Transability). */
+export const CLOSE_TRACE_MAX = 254;
+
+/** Close reason as SAPSEND writes it: «Name: comment», trimmed to the SAP field size. PURE. */
+export function closeTrace(name: string, comment: string): string {
+  return `${name.trim() || 'SynerLink'}: ${comment.replace(/\s+/g, ' ').trim()}`.slice(0, CLOSE_TRACE_MAX);
+}
+
+/** An order can be closed while it is open and not cancelled. PURE. */
+export function canCloseOrder(o: Record<string, unknown>): boolean {
+  return s(o.DocumentStatus) === 'bost_Open' && s(o.Cancelled) !== 'tYES';
+}
