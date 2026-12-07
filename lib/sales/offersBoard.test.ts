@@ -12,12 +12,12 @@ describe('offers board · views', () => {
     expect(offersFilter({ view: 'AE' })).toContain("U_SEND_State eq 'AE'");
   });
   it('quotation views: pending quantities and backorder are open quotations; all has no status filter', () => {
-    expect(offersEntity('pendientes')).toBe('Quotations');
-    expect(offersFilter({ view: 'pendientes' })).toBe("DocumentStatus eq 'bost_Open'");
-    expect(offersFilter({ view: 'todas' })).toBe('');
-    expect(offersPath({ view: 'todas' }, [])).not.toContain('$filter');
+    expect(offersEntity('pending')).toBe('Quotations');
+    expect(offersFilter({ view: 'pending' })).toBe("DocumentStatus eq 'bost_Open'");
+    expect(offersFilter({ view: 'all' })).toBe('');
+    expect(offersPath({ view: 'all' }, [])).not.toContain('$filter');
     expect(offersPath({ view: 'backorder' }, [])).toContain('DocumentLines');
-    expect(offersPath({ view: 'pendientes' }, [])).not.toContain('DocumentLines');
+    expect(offersPath({ view: 'pending' }, [])).not.toContain('DocumentLines');
   });
   it('search, dates, existing fields and paging', () => {
     const p = offersPath({ q: '77', from: '2026-11-01', to: '2026-11-30', page: 2 }, [F.state]);

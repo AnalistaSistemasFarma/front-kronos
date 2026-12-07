@@ -53,7 +53,7 @@ export async function GET(request: NextRequest) {
         q: (sp.get('q') ?? '').slice(0, 60),
         from: sp.get('from') ?? undefined,
         to: sp.get('to') ?? undefined,
-        view: OFFERS_VIEWS.includes(view) ? view : 'por_tramitar',
+        view: OFFERS_VIEWS.includes(view) ? view : 'in_process',
         page: Number(sp.get('page') ?? 0) || 0,
       };
       const entity = offersEntity(f.view);

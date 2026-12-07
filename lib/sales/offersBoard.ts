@@ -14,15 +14,16 @@ import { STATE_LABELS } from './states';
 
 export const OFFERS_PAGE = 50;
 export const OFFER_STATES = ['B', 'AP', 'NAP', 'AE', 'AEDA', 'NADC', 'NADA'] as const;
-export type OffersView = 'por_tramitar' | 'pendientes' | 'backorder' | 'todas' | (typeof OFFER_STATES)[number];
-export const OFFERS_VIEWS: OffersView[] = ['por_tramitar', ...OFFER_STATES, 'pendientes', 'backorder', 'todas'];
+/** in_process = SAPSEND «Por tramitar»; pending = open quotations with pending quantities; all = all quotations. */
+export type OffersView = 'in_process' | 'pending' | 'backorder' | 'all' | (typeof OFFER_STATES)[number];
+export const OFFERS_VIEWS: OffersView[] = ['in_process', ...OFFER_STATES, 'pending', 'backorder', 'all'];
 
 export const OFFERS_VIEW_LABELS: Record<OffersView, string> = {
-  por_tramitar: 'Por tramitar',
+  in_process: 'Por tramitar',
   ...(Object.fromEntries(OFFER_STATES.map((s) => [s, (STATE_LABELS as Record<string, string>)[s]])) as Record<(typeof OFFER_STATES)[number], string>),
-  pendientes: 'Ofertas abiertas y con cantidades pendientes',
+  pending: 'Ofertas abiertas y con cantidades pendientes',
   backorder: 'Ofertas marcadas en backorder',
-  todas: 'Todas las ofertas',
+  all: 'Todas las ofertas',
 };
 
 /** SAPSEND fields of the board header (only the ones the database has are selected). */
@@ -38,18 +39,18 @@ export interface OffersFilters {
 
 /** Drafts (offers in process) or Quotations (pending quantities, backorder, all). PURE. */
 export function offersEntity(view: OffersView | undefined): 'Drafts' | 'Quotations' {
-  return view === 'pendientes' || view === 'backorder' || view === 'todas' ? 'Quotations' : 'Drafts';
+  return view === 'pending' || view === 'backorder' || view === 'all' ? 'Quotations' : 'Drafts';
 }
 
 const isDate = (v?: string) => Boolean(v && /^\d{4}-\d{2}-\d{2}$/.test(v));
 
 export function offersFilter(f: OffersFilters): string {
-  const view = f.view ?? 'por_tramitar';
+  const view = f.view ?? 'in_process';
   const parts: string[] = [];
   if (offersEntity(view) === 'Drafts') {
     parts.push("DocObjectCode eq 'oOrders'", "DocumentStatus eq 'bost_Open'");
-    parts.push(view === 'por_tramitar' ? "U_SEND_State ne 'A'" : `U_SEND_State eq '${view}'`);
-  } else if (view !== 'todas') {
+    parts.push(view === 'in_process' ? "U_SEND_State ne 'A'" : `U_SEND_State eq '${view}'`);
+  } else if (view !== 'all') {
     parts.push("DocumentStatus eq 'bost_Open'");
   }
   const q = (f.q ?? '').trim();
@@ -65,7 +66,7 @@ export function offersFilter(f: OffersFilters): string {
 
 /** Board path. The backorder view also reads the lines (to keep only quotations with backorder lines). PURE. */
 export function offersPath(f: OffersFilters, sendFields: readonly string[]): string {
-  const view = f.view ?? 'por_tramitar';
+  const view = f.view ?? 'in_process';
   const select = [
     'DocEntry', 'DocNum', 'DocDate', 'CreationDate', 'DocDueDate', 'CardCode', 'CardName', 'NumAtCard', 'Comments', 'DocTotal', 'DocCurrency', 'DocumentStatus',
     ...sendFields, ...(view === 'backorder' ? ['DocumentLines'] : []),

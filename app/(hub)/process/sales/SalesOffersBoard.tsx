@@ -34,11 +34,11 @@ const STATE_COLOR = new Map<string, string>([
   ['B', 'gray'], ['AP', 'orange'], ['NAP', 'yellow'], ['AE', 'red'], ['AEDA', 'indigo'], ['NADC', 'red'], ['NADA', 'red'], ['A', 'green'],
 ]);
 const VIEW_OPTIONS = [
-  { value: 'por_tramitar', label: 'Por tramitar' },
+  { value: 'in_process', label: 'Por tramitar' },
   ...STATES.map((s) => ({ value: s, label: STATE_LABEL.get(s) ?? s })),
-  { value: 'pendientes', label: 'Ofertas abiertas y con cantidades pendientes' },
+  { value: 'pending', label: 'Ofertas abiertas y con cantidades pendientes' },
   { value: 'backorder', label: 'Ofertas marcadas en backorder' },
-  { value: 'todas', label: 'Todas las ofertas' },
+  { value: 'all', label: 'Todas las ofertas' },
 ];
 
 export default function SalesOffersBoard({ crumbs }: { crumbs: { label: string; href?: string }[] }) {
@@ -47,7 +47,7 @@ export default function SalesOffersBoard({ crumbs }: { crumbs: { label: string; 
   const [q, setQ] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const [view, setView] = useState('por_tramitar');
+  const [view, setView] = useState('in_process');
   const [rows, setRows] = useState<Row[]>([]);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -127,7 +127,7 @@ export default function SalesOffersBoard({ crumbs }: { crumbs: { label: string; 
     return <Alert color='yellow' m='md' title={'Ofertas de venta'}>{'No tiene acceso a las ofertas de venta en ninguna empresa con SAP configurado (Ventas · Ofertas de Ventas).'}</Alert>;
   }
 
-  const quotations = view === 'pendientes' || view === 'backorder' || view === 'todas';
+  const quotations = view === 'pending' || view === 'backorder' || view === 'all';
 
   return (
     <div style={{ minHeight: '100vh', backgroundColor: 'var(--mantine-color-body)' }}>
@@ -153,7 +153,7 @@ export default function SalesOffersBoard({ crumbs }: { crumbs: { label: string; 
 
         <SimpleGrid cols={{ base: 2, sm: 4, lg: 7 }} mb='md'>
           {STATES.map((st) => (
-            <UnstyledButton key={st} onClick={() => setView(view === st ? 'por_tramitar' : st)} aria-pressed={view === st}>
+            <UnstyledButton key={st} onClick={() => setView(view === st ? 'in_process' : st)} aria-pressed={view === st}>
               <Card withBorder radius='md' p='sm' h='100%'
                 style={{ borderLeft: `4px solid var(--mantine-color-${STATE_COLOR.get(st) ?? 'gray'}-6)`, outline: view === st ? '2px solid var(--mantine-primary-color-filled)' : undefined }}>
                 <Text size='xs' c='dimmed' lineClamp={2}>{STATE_LABEL.get(st)}</Text>
@@ -168,7 +168,7 @@ export default function SalesOffersBoard({ crumbs }: { crumbs: { label: string; 
             <TextInput label='Buscar' placeholder='Cliente, NIT, referencia u oferta' leftSection={<IconSearch size={16} />} value={q} onChange={(e) => setQ(e.currentTarget.value)} w={300} />
             <TextInput label='Desde' type='date' value={from} onChange={(e) => setFrom(e.currentTarget.value)} />
             <TextInput label='Hasta' type='date' value={to} onChange={(e) => setTo(e.currentTarget.value)} />
-            <Select label='Ver' data={VIEW_OPTIONS} value={view} onChange={(v) => setView(v ?? 'por_tramitar')} allowDeselect={false} w={340} />
+            <Select label='Ver' data={VIEW_OPTIONS} value={view} onChange={(v) => setView(v ?? 'in_process')} allowDeselect={false} w={340} />
           </Group>
         </Card>
 
