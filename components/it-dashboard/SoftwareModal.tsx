@@ -21,6 +21,7 @@ import {
 import {
   IconAlertCircle,
   IconArrowLeft,
+  IconCopy,
   IconBell,
   IconCheck,
   IconDeviceFloppy,
@@ -47,6 +48,7 @@ import ExpiryCalendar from './ExpiryCalendar';
 import SoftwareUpdatesPanel from './SoftwareUpdatesPanel';
 import AssetAttachmentsPanel from './AssetAttachmentsPanel';
 import SoftwareSections from './SoftwareSections';
+import DuplicateDialog from './DuplicateDialog';
 
 type FieldErrors = Partial<Record<keyof SoftwareInput, string>>;
 type FormState = Omit<SoftwareInput, 'companyId' | 'kind' | 'licenses' | 'cost' | 'areaId'> & {
@@ -180,7 +182,9 @@ function SoftwareForm({
   lockedCompanyId,
   onCancel,
   onSaved,
+  onDuplicated,
 }: {
+  onDuplicated?: () => void;
   initial: SoftwareItem | null;
   companies: Array<{ id: number; name: string }>;
   areas: Array<{ id: number; name: string }>;
@@ -214,6 +218,7 @@ function SoftwareForm({
   const [errors, setErrors] = useState<FieldErrors>({});
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((cur) => ({ ...cur, [key]: value }));
 
@@ -439,6 +444,11 @@ function SoftwareForm({
         />
       ) : null}
       <Group justify='flex-end' gap='xs' mt='xs'>
+        {initial ? (
+          <Button variant='light' leftSection={<IconCopy size={16} />} onClick={() => setDuplicating(true)} disabled={saving} mr='auto'>
+            Duplicar
+          </Button>
+        ) : null}
         <Button variant='default' leftSection={<IconArrowLeft size={16} />} onClick={onCancel} disabled={saving}>
           Volver
         </Button>
@@ -446,6 +456,52 @@ function SoftwareForm({
           {initial ? 'Guardar cambios' : 'Registrar'}
         </Button>
       </Group>
+      {initial ? (
+        <DuplicateDialog
+          opened={duplicating}
+          onClose={() => setDuplicating(false)}
+          title={initial.description}
+          companies={companies}
+          currentCompanyId={initial.companyId}
+          sections={SOFTWARE_KINDS.map((k) => ({ value: k.value, label: k.label }))}
+          currentSection={initial.kind}
+          onDuplicate={async (companyId, section) => {
+            // Copy of the saved record (not unsaved edits) into another company / section.
+            const copyRenewals = hasRenewals(section, section === 'software' ? initial.category : '');
+            const body = {
+              companyId,
+              kind: section,
+              description: initial.description,
+              provider: initial.provider,
+              purchaseDate: initial.purchaseDate,
+              expirationDate: copyRenewals ? initial.expirationDate : '',
+              licenses: initial.licenses,
+              assignedTo: initial.assignedTo,
+              cost: initial.cost,
+              licenseType: copyRenewals ? initial.licenseType : '',
+              notifyEmails: copyRenewals ? initial.notifyEmails : [],
+              platformEmail: initial.platformEmail,
+              category: section === 'software' ? initial.category : '',
+              providerUrl: initial.providerUrl,
+              version: initial.version,
+              lastUpdateDate: initial.lastUpdateDate,
+              areaId: initial.areaId ?? null,
+            };
+            const res = await fetch('/api/it-dashboard/software', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+            });
+            const json = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              const fields = json.fields ? Object.values(json.fields as Record<string, string>).filter(Boolean).join(' · ') : '';
+              return { companyId, ok: false, error: fields || json.error || 'No se pudo copiar.' };
+            }
+            onDuplicated?.();
+            return { companyId, ok: true };
+          }}
+        />
+      ) : null}
     </Stack>
   );
 }
@@ -476,15 +532,20 @@ export default function SoftwareModal({
   const [mode, setMode] = useState<'list' | 'new' | SoftwareItem>('list');
   const [changesFor, setChangesFor] = useState<SoftwareItem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** Bumped after duplicating, to reload the list without leaving the form. */
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    if (!opened) return;
+    setMode('list');
+    setChangesFor(null);
+    setNotice(null);
+  }, [opened, companyId]);
 
   useEffect(() => {
     if (!opened) return;
     let cancelled = false;
-    setItems(null);
     setError(null);
-    setMode('list');
-    setChangesFor(null);
-    setNotice(null);
     const q = companyId == null ? '' : `?company=${companyId}`;
     fetch(`/api/it-dashboard/software${q}`, { cache: 'no-store' })
       .then(async (res) => {
@@ -501,7 +562,7 @@ export default function SoftwareModal({
     return () => {
       cancelled = true;
     };
-  }, [opened, companyId]);
+  }, [opened, companyId, reloadKey]);
 
   const counts = useMemo(() => {
     const list = items ?? [];
@@ -579,6 +640,10 @@ export default function SoftwareModal({
           lockedCompanyId={companyId}
           onCancel={() => setMode('list')}
           onSaved={onSaved}
+          onDuplicated={() => {
+            setReloadKey((k) => k + 1);
+            onChanged();
+          }}
         />
       ) : error ? (
         <Alert icon={<IconAlertCircle size={18} />} color='red' variant='light' title='Error al cargar'>
