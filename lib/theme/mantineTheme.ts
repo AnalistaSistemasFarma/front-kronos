@@ -1,4 +1,5 @@
 import {
+  alpha,
   createTheme,
   defaultCssVariablesResolver,
   defaultVariantColorsResolver,
@@ -66,12 +67,14 @@ export function buildLightTheme(
   primaryColor: string = 'blue',
   customColors?: MantineColorsTuple,
   secondaryColors?: MantineColorsTuple,
+  /** false for two-tone palettes: their scale keeps Mantine's default primary shade. */
+  exactShade: boolean = true,
 ) {
   const secondary = secondaryOptions(primaryColor, secondaryColors);
   return createTheme({
     ...makeShared(primaryColor),
     // A custom scale has the exact chosen color at index 6: use it for filled buttons.
-    ...(customColors ? { primaryShade: 6 as const } : {}),
+    ...(customColors && exactShade ? { primaryShade: 6 as const } : {}),
     ...secondary.extra,
     white: '#ffffff',
     black: '#1a1d21',
@@ -90,12 +93,21 @@ export function buildDarkTheme(
   /** Free color theme: its own dark scale instead of the navy one. */
   darkScale?: MantineColorsTuple,
   secondaryColors?: MantineColorsTuple,
+  exactShade: boolean = true,
+  /**
+   * Free color theme: readable color (on the dark page) per scale name for the soft variants.
+   * With the exact color at index 6, Mantine's dark formulas pick index 1 for light buttons:
+   * almost white, so the color did not show. appCssVariablesResolver uses these instead.
+   */
+  softVariantText?: Partial<Record<'custom' | 'secondary', string>>,
 ) {
   const secondary = secondaryOptions(primaryColor, secondaryColors);
+  const shared = makeShared(primaryColor);
   return createTheme({
-    ...makeShared(primaryColor),
-    ...(customColors ? { primaryShade: 6 as const } : {}),
+    ...shared,
+    ...(customColors && exactShade ? { primaryShade: 6 as const } : {}),
     ...secondary.extra,
+    other: { ...shared.other, softVariantText: softVariantText ?? {} },
     white: darkScale ? darkScale[0] : '#f0f4ff',
     black: darkScale ? darkScale[9] : '#121824',
     colors: {
@@ -104,6 +116,22 @@ export function buildDarkTheme(
       ...secondary.colors,
     },
   });
+}
+
+/** Dark mode light/outline/subtle colors of the free theme scales (see buildDarkTheme). */
+function softVariantVariables(map: unknown): Record<string, string> {
+  if (!map || typeof map !== 'object') return {};
+  const out: Record<string, string> = {};
+  for (const [name, hex] of Object.entries(map as Record<string, string | undefined>)) {
+    if (!hex) continue;
+    out[`--mantine-color-${name}-text`] = hex;
+    out[`--mantine-color-${name}-light-color`] = hex;
+    out[`--mantine-color-${name}-outline`] = hex;
+    out[`--mantine-color-${name}-light`] = alpha(hex, 0.16);
+    out[`--mantine-color-${name}-light-hover`] = alpha(hex, 0.22);
+    out[`--mantine-color-${name}-outline-hover`] = alpha(hex, 0.08);
+  }
+  return out;
 }
 
 export const appCssVariablesResolver: CSSVariablesResolver = (theme) => {
@@ -140,6 +168,7 @@ export const appCssVariablesResolver: CSSVariablesResolver = (theme) => {
     },
     dark: {
       ...base.dark,
+      ...softVariantVariables(theme.other?.softVariantText),
       '--mantine-color-body': darkTokens.bg,
       '--mantine-color-text': darkTokens.text,
       '--mantine-color-dimmed': darkTokens.textMuted,

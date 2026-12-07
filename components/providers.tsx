@@ -29,10 +29,12 @@ import {
   paletteButtonHex,
   paletteDarkScale,
   paletteSecondaryHex,
+  paletteSoftVariantText,
   readStoredPalette,
   resolvePrimaryColor,
 } from '../lib/theme/palettes';
 import { mantineTupleFromHex } from '../lib/theme/customPalette';
+import { duoMantineTuple, findDuoPalette } from '../lib/theme/duoPalettes';
 import { UserProvider } from '../lib/user-context';
 import { SapProvider } from '../lib/sap-context';
 import VoiceCallBar from './chat/VoiceCallBar';
@@ -187,16 +189,26 @@ function ThemeProvider({ children }: { children: ReactNode }) {
 
   const primaryColor = resolvePrimaryColor(visualPalette);
   const mantineTheme = useMemo(() => {
-    // Custom/duo palettes: the scale is anchored on the exact chosen color for this mode.
+    // Free color theme: the scale is anchored on the exact chosen color for this mode.
+    // Two-tone palettes keep their original scale and Mantine's default shade.
     const mode = visualTheme === 'dark' ? 'dark' : 'light';
     const hex = paletteButtonHex(visualPalette, mode);
-    const customColors = hex ? mantineTupleFromHex(hex) : undefined;
+    const duo = findDuoPalette(visualPalette);
+    const customColors = hex ? mantineTupleFromHex(hex) : duo ? duoMantineTuple(duo.accent) : undefined;
+    const exactShade = Boolean(hex);
     // Free theme with a secondary color: its scale for the secondary pieces.
     const secondaryHex = paletteSecondaryHex(visualPalette, mode);
     const secondaryColors = secondaryHex ? mantineTupleFromHex(secondaryHex) : undefined;
     return visualTheme === 'dark'
-      ? buildDarkTheme(primaryColor, customColors, paletteDarkScale(visualPalette) ?? undefined, secondaryColors)
-      : buildLightTheme(primaryColor, customColors, secondaryColors);
+      ? buildDarkTheme(
+          primaryColor,
+          customColors,
+          paletteDarkScale(visualPalette) ?? undefined,
+          secondaryColors,
+          exactShade,
+          paletteSoftVariantText(visualPalette)
+        )
+      : buildLightTheme(primaryColor, customColors, secondaryColors, exactShade);
   }, [visualTheme, primaryColor, visualPalette]);
 
   return (
