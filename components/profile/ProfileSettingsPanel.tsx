@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType } from 'react';
 import { useSession } from 'next-auth/react';
 import {
   Switch,
@@ -48,9 +48,12 @@ import { CustomColorPicker } from '../theme/CustomColorPicker';
 import { FONTS } from '../../lib/theme/fonts';
 import { PALETTES } from '../../lib/theme/palettes';
 import { DUO_PALETTES } from '../../lib/theme/duoPalettes';
-import { AvataresAgentesSection, MiAvatarSection, type Resultado as ActionResult } from '../avatar/ProfileAvatarSections'; // english-check-ignore: legacy type name exported by ProfileAvatarSections
+import { AvataresAgentesSection, MiAvatarSection } from '../avatar/ProfileAvatarSections';
 import MiFirmaGssSection from '../firma-gss/MiFirmaGssSection';
 import styles from './profileSettings.module.css';
+
+/** Result the profile sections report (ok / error message). */
+type ActionResult = Parameters<ComponentProps<typeof MiAvatarSection>['onResultado']>[0];
 
 interface UserProfile {
   id: string;

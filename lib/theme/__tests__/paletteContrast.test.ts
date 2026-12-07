@@ -10,6 +10,7 @@ import {
 import {
   getPaletteAppearance,
   isValidPaletteKey,
+  paletteButtonHex,
   paletteCustomHex,
   paletteSecondaryHex,
   PALETTES,
@@ -118,27 +119,27 @@ describe('paleta personalizada', () => {
 
   it('el color principal se respeta tal cual si ya se lee', () => {
     expect(getPaletteAppearance('custom:#111111', 'light').accent).toBe('#111111');
-    expect(getPaletteAppearance('custom:#7a1f3d:#f6e9ee', 'light').accent).toBe('#7a1f3d');
+    expect(getPaletteAppearance('custom:#f6e9ee:#7a1f3d', 'light').accent).toBe('#7a1f3d');
   });
 
-  it('el secundario es un acento: no cambia el fondo, que sale del principal', () => {
+  it('principal = fondo, secundario = botones (Juan, 2026-12-07)', () => {
     for (const mode of MODES) {
-      const withSecondary = getPaletteAppearance('custom:#7a1f3d:#d6336c', mode);
+      const withSecondary = getPaletteAppearance('custom:#7a1f3d:#e8590c', mode);
       const mainOnly = getPaletteAppearance('custom:#7a1f3d', mode);
+      // The background comes from the main color only.
       expect(withSecondary.bg).toBe(mainOnly.bg);
       expect(withSecondary.surface).toBe(mainOnly.surface);
-      expect(withSecondary.accent).toBe(mainOnly.accent);
+      // Buttons and accents come from the secondary.
+      expect(withSecondary.accent).not.toBe(mainOnly.accent);
     }
-    // Same hue as the chosen secondary (only lightness may move for text readability).
-    expect(getPaletteAppearance('custom:#7a1f3d:#d6336c', 'light').accentSecondary).not.toBe(
-      getPaletteAppearance('custom:#7a1f3d:#d6336c', 'light').accent,
-    );
+    expect(paletteButtonHex('custom:#7a1f3d:#e8590c', 'light')).toBe('#e8590c');
+    expect(paletteButtonHex('custom:#7a1f3d', 'light')).toBe('#7a1f3d');
+    // No separate soft scale anymore.
+    expect(paletteSecondaryHex('custom:#7a1f3d:#e8590c', 'light')).toBeNull();
   });
 
-  it('el color de los botones secundarios es el secundario elegido (o legible en oscuro)', () => {
-    expect(paletteSecondaryHex('custom:#7a1f3d:#d6336c', 'light')).toBe('#d6336c');
-    expect(paletteSecondaryHex('custom:#7a1f3d', 'light')).toBeNull();
-    const darkBlack = paletteSecondaryHex('custom:#111111:#000000', 'dark')!;
+  it('botones negros sobre fondo negro se aclaran en oscuro', () => {
+    const darkBlack = paletteButtonHex('custom:#111111:#000000', 'dark')!;
     expect(contrastRatio(darkBlack, getPaletteAppearance('custom:#111111:#000000', 'dark').bg)).toBeGreaterThanOrEqual(3);
   });
 
@@ -155,7 +156,7 @@ describe('paleta personalizada', () => {
       it(`${main}${second ? ` + ${second}` : ''} (${mode}): texto y acento legibles`, () => {
         const v = appearanceFromColors(main, second)[mode];
         expect(contrastRatio(v.accent, v.bg)).toBeGreaterThanOrEqual(WCAG_AA);
-        expect(contrastRatio(v.accentSecondary!, v.bg)).toBeGreaterThanOrEqual(WCAG_AA);
+        if (v.accentSecondary) expect(contrastRatio(v.accentSecondary, v.bg)).toBeGreaterThanOrEqual(WCAG_AA);
         expect(contrastRatio(v.text!, v.bg)).toBeGreaterThanOrEqual(WCAG_AA);
         expect(contrastRatio(v.text!, v.surface)).toBeGreaterThanOrEqual(WCAG_AA);
         expect(contrastRatio(v.textMuted!, v.bg)).toBeGreaterThanOrEqual(WCAG_AA);

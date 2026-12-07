@@ -27,9 +27,9 @@ interface CustomColorPickerProps {
   onPreview: (key: string) => void;
 }
 
-/** Ready-made free themes (main + secondary accent), to start from something nice. */
+/** Ready-made free themes (background color + button color), to start from something nice. */
 const IDEAS: { label: string; primary: string; secondary: string | null }[] = [
-  { label: 'Negro y gris', primary: '#111111', secondary: '#6b7280' },
+  { label: 'Negro y azul', primary: '#111111', secondary: '#1c7ed6' },
   { label: 'Grafito y dorado', primary: '#2b2b2b', secondary: '#b8860b' },
   { label: 'Vino y rosa', primary: '#7a1f3d', secondary: '#d6336c' },
   { label: 'Esmeralda y menta', primary: '#047857', secondary: '#0ca678' },
@@ -151,15 +151,13 @@ function MiniPreview({
 }) {
   const text = vars.text ?? (dark ? '#f0f4ff' : '#1a1d21');
   const muted = vars.textMuted ?? (dark ? '#9ca8c7' : '#5c6370');
-  // Same rule as the real filled buttons (palettes.paletteButtonHex + Mantine autoContrast).
-  const button = !dark || contrastRatio(primary, vars.bg) >= 3 ? primary : vars.accent;
+  // Buttons use the secondary color (the main one paints the background), same rule as the
+  // real ones (palettes.paletteButtonHex + Mantine autoContrast).
+  const chosen = secondary ?? primary;
+  const button = !dark || contrastRatio(chosen, vars.bg) >= 3 ? chosen : vars.accent;
   const buttonText = contrastRatio(button, '#ffffff') >= contrastRatio(button, '#111111') ? '#ffffff' : '#111111';
-  // Secondary pieces (outline button, soft badge): the secondary color, or the main one.
-  const second = secondary
-    ? contrastRatio(secondary, vars.bg) >= 3
-      ? secondary
-      : (vars.accentSecondary ?? secondary)
-    : button;
+  // Soft pieces (outline button, soft badge): same color; in dark the readable accent.
+  const second = dark ? vars.accent : button;
   return (
     <div
       aria-hidden
@@ -273,9 +271,9 @@ export function CustomColorPicker({ palette, onSelect, onPreview }: CustomColorP
         ) : null}
       </Group>
       <Text size='xs' c='dimmed' mb='sm'>
-        El principal va en los botones principales, enlaces y acentos, y de él sale el fondo. El secundario, si lo
-        activa, va en los botones secundarios (suaves, con borde o de texto), las etiquetas y los íconos de acción. Se
-        aplican tal cual: solo se aclaran u oscurecen lo justo para que se lean. Queda guardado en su perfil.
+        Del principal sale el fondo: la página, las tarjetas y el encabezado. El secundario, si lo activa, va en todos
+        los botones, enlaces y acentos; sin secundario, esos también usan el principal. Se aplican tal cual: solo se
+        aclaran u oscurecen lo justo para que se lean. Queda guardado en su perfil.
       </Text>
 
       <Text size='xs' fw={600} c='dimmed' mb={6}>
@@ -320,7 +318,7 @@ export function CustomColorPicker({ palette, onSelect, onPreview }: CustomColorP
       <SimpleGrid cols={{ base: 1, sm: 2 }} spacing='sm'>
         <ColorField
           label='Principal'
-          hint='Botones principales, enlaces, acentos y fondo'
+          hint={useSecondary ? 'Fondo, tarjetas y encabezado' : 'Fondo, botones, enlaces y acentos'}
           value={primary}
           onChange={(hex) => {
             setPrimary(hex);
@@ -346,7 +344,7 @@ export function CustomColorPicker({ palette, onSelect, onPreview }: CustomColorP
           {useSecondary ? (
             <ColorField
               label='Secundario'
-              hint='Botones secundarios, etiquetas e íconos de acción'
+              hint='Botones, enlaces y acentos'
               value={secondary}
               onChange={(hex) => {
                 setSecondary(hex);
@@ -359,7 +357,7 @@ export function CustomColorPicker({ palette, onSelect, onPreview }: CustomColorP
             />
           ) : (
             <Text size='xs' c='dimmed'>
-              Sin secundario, todo usa el color principal.
+              Sin secundario, los botones también usan el color principal.
             </Text>
           )}
         </div>
