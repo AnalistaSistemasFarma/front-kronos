@@ -1,9 +1,9 @@
 /**
- * kronos_resolve_task: la creación diferida de la siguiente tarea secuencial
- * debe respetar las condiciones por opción (task_condition_option) y los
- * responsables por opción (task_option_assignee), igual que la app.
+ * kronos_resolve_task: lazy creation of the next sequential task must honor
+ * option conditions (task_condition_option) and option assignees
+ * (task_option_assignee), same as the app.
  *
- * Prisma está mockeado (helpers.ts) — no requiere DB real.
+ * Prisma is mocked (helpers.ts); no real DB needed.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -19,7 +19,7 @@ let mock: MockPrisma;
 
 beforeEach(() => {
   mock = createMockPrisma();
-  // @ts-expect-error mock parcial compatible para pruebas
+  // @ts-expect-error partial mock compatible for tests
   setPrisma(mock);
 });
 
@@ -56,11 +56,11 @@ function resolver(optionRows: unknown[], templateRows: unknown[]) {
   };
 }
 
-describe('kronos_resolve_task: siguiente tarea condicionada', () => {
-  it('filtra la siguiente plantilla por las opciones elegidas en la solicitud', async () => {
+describe('kronos_resolve_task: conditional next task', () => {
+  it('filters the next template by the options chosen in the request', async () => {
     mock.rawResolvers = [resolver([], [{ id_user: 'mc', email: 'mc@x.com' }])];
     const client = await connectClient(buildServer());
-    const { isError } = await callJson(client, 'kronos_resolve_task', { taskId: 900, resolution: 'Revisado' });
+    const { isError } = await callJson(client, 'kronos_resolve_task', { taskId: 900, resolution: 'Reviewed' });
     expect(isError ?? false).toBe(false);
 
     const next = mock.capturedRaw.find((q) => /SELECT ntpc\.id AS id_task/i.test(q.text));
@@ -70,20 +70,20 @@ describe('kronos_resolve_task: siguiente tarea condicionada', () => {
     expect(sqlText).toMatch(/request_form_value rfv ON rfv\.id_option = tco\.id_option/i);
   });
 
-  it('usa los responsables de la plantilla si no hay responsables por opción', async () => {
+  it('uses the template assignees when there are no option assignees', async () => {
     mock.rawResolvers = [resolver([], [{ id_user: 'mc', email: 'mc@x.com' }])];
     const client = await connectClient(buildServer());
-    const { data } = await callJson(client, 'kronos_resolve_task', { taskId: 900, resolution: 'Revisado' });
+    const { data } = await callJson(client, 'kronos_resolve_task', { taskId: 900, resolution: 'Reviewed' });
     const r = data as { nextTasksCreated: { id_task: number; assignees: string[] }[] };
     expect(r.nextTasksCreated).toEqual([{ id_task: 20, assignees: ['mc'] }]);
   });
 
-  it('los responsables por opción reemplazan a los de la plantilla', async () => {
+  it('option assignees replace the template assignees', async () => {
     mock.rawResolvers = [
       resolver([{ id_user: 'laura', email: 'laura@x.com' }], [{ id_user: 'mc', email: 'mc@x.com' }]),
     ];
     const client = await connectClient(buildServer());
-    const { data } = await callJson(client, 'kronos_resolve_task', { taskId: 900, resolution: 'Revisado' });
+    const { data } = await callJson(client, 'kronos_resolve_task', { taskId: 900, resolution: 'Reviewed' });
     const r = data as { nextTasksCreated: { id_task: number; assignees: string[] }[] };
     expect(r.nextTasksCreated).toEqual([{ id_task: 20, assignees: ['laura'] }]);
 

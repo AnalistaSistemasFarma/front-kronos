@@ -2834,8 +2834,8 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
                         WHERE etrg.id_request_general = ${task.id_request_general}
                           AND etrg.id_task = ntpc.id
                       )
-                  -- Tareas condicionadas: solo si la solicitud eligió una de sus
-                  -- opciones (OR), igual que la app (advanceSequentialTask).
+                  -- Conditional tasks: only if the request chose one of their
+                  -- options (OR), same as the app (advanceSequentialTask).
                   AND (
                         NOT EXISTS (SELECT 1 FROM task_condition_option tco WHERE tco.id_task = ntpc.id)
                      OR EXISTS (
@@ -2849,8 +2849,8 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
               `);
               const nextTemplate = nextTemplates[0];
               if (nextTemplate) {
-                // Responsables por opción (task_option_assignee) reemplazan a los
-                // de la plantilla, igual que la app (optionAssignees).
+                // Option assignees (task_option_assignee) replace the template
+                // assignees, same as the app (optionAssignees).
                 const optionAssignees = await t.$queryRaw<{ id_user: string; email: string | null }[]>(
                   Prisma.sql`
                     SELECT DISTINCT toa.id_user, u.email
