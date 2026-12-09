@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import ChatMarkdown from '@/components/chat/ChatMarkdown';
 import {
   ActionIcon,
   Alert,
@@ -134,8 +135,9 @@ function rangoPorDefecto(): { desde: string; hasta: string } {
 function FilaMensaje({ m, verTexto }: { m: MensajeAuditoria; verTexto: boolean }) {
   const [abierto, setAbierto] = useState(false);
   const body = m.body ?? '';
+  // Long messages start collapsed. The FULL text is rendered as Markdown and
+  // clipped by height (CSS), so a cut never breaks a code fence or a list.
   const largo = body.length > 180;
-  const texto = abierto || !largo ? body : `${body.slice(0, 180)}…`;
 
   return (
     <Table.Tr>
@@ -196,15 +198,20 @@ function FilaMensaje({ m, verTexto }: { m: MensajeAuditoria; verTexto: boolean }
         )}
       </Table.Td>
       {verTexto && (
-        <Table.Td style={{ verticalAlign: 'top', minWidth: 320 }}>
+        <Table.Td style={{ verticalAlign: 'top', minWidth: 320, maxWidth: 560 }}>
           {m.body === null ? (
             <Text size='xs' c='dimmed'>
               Sin permiso de conversaciones en esta empresa.
             </Text>
           ) : (
-            <Text size='xs' style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-              {texto}
-            </Text>
+            // Same renderer as the chat (all roles): closed element whitelist,
+            // no raw HTML, no images, safe URL schemes only (lib/chat/markdown.ts).
+            <div
+              className={`audit-md-cell${largo && !abierto ? ' audit-md-cell--collapsed' : ''}`}
+              data-testid='audit-message-markdown'
+            >
+              <ChatMarkdown content={body} className='audit-md' />
+            </div>
           )}
           {m.adjuntos.length > 0 && (
             <Text size='xs' c='dimmed' mt={4}>

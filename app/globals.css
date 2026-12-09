@@ -8891,3 +8891,74 @@ summary {
   font-size: 14px;
   line-height: 1.55;
 }
+
+/* Chat audit table: the «Mensaje» column renders Markdown with the chat
+   renderer (.chat-md), scaled down to the table's compact typography. */
+.audit-md-cell {
+  position: relative;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.audit-md-cell--collapsed {
+  max-height: 7.6em;
+  overflow: hidden;
+}
+
+.audit-md-cell--collapsed::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1.8em;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--app-surface, var(--mantine-color-body)));
+}
+
+.audit-md.chat-md,
+html[data-font='gemini'] .audit-md.chat-md {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.audit-md .chat-md__h1,
+.audit-md .chat-md__h2,
+.audit-md .chat-md__h3 {
+  font-size: 12.5px;
+  margin: 4px 0 2px;
+}
+
+.audit-md .chat-md__p,
+.audit-md .chat-md__ul,
+.audit-md .chat-md__ol {
+  margin-bottom: 4px;
+}
+
+.audit-md .chat-md__ul,
+.audit-md .chat-md__ol {
+  padding-left: 16px;
+}
+
+.audit-md .chat-md__code-inline,
+.audit-md .chat-md__code-block {
+  font-size: 11px;
+}
+
+/* Long code wraps inside the cell instead of scrolling the table sideways. */
+.audit-md .chat-md__pre {
+  padding: 6px 8px;
+  border-radius: 6px;
+  overflow-x: visible;
+}
+
+.audit-md .chat-md__code-block {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.audit-md .chat-md__table {
+  font-size: 11px;
+}
