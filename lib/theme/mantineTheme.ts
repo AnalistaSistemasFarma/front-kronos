@@ -1,7 +1,10 @@
 import {
+  alpha,
   createTheme,
   defaultCssVariablesResolver,
+  defaultVariantColorsResolver,
   type CSSVariablesResolver,
+  type VariantColorsResolver,
   type MantineColorsTuple,
 } from '@mantine/core';
 import { darkTokens, lightTokens } from './tokens';
@@ -38,18 +41,47 @@ const makeShared = (primaryColor: string) => ({
   luminanceThreshold: 0.35,
 });
 
+/** Variants that count as "secondary" pieces: soft, outlined and text-like buttons/badges. */
+const SECONDARY_VARIANTS = new Set(['light', 'outline', 'subtle']);
+
+/**
+ * Free color theme with a secondary color (2026-12-07): the secondary pieces that did not ask
+ * for a specific color (light/outline/subtle Button, ActionIcon, Badge, ThemeIcon…) use the
+ * `secondary` scale; filled ones and anything with an explicit color keep theirs.
+ */
+function secondaryOptions(primaryColor: string, secondaryColors?: MantineColorsTuple) {
+  if (!secondaryColors) return { colors: {}, extra: {} };
+  const variantColorResolver: VariantColorsResolver = (input) => {
+    // Always resolve a concrete color: Mantine may call with `color` undefined (uses primary).
+    const color = input.color ?? primaryColor;
+    if (color === primaryColor && SECONDARY_VARIANTS.has(input.variant)) {
+      return defaultVariantColorsResolver({ ...input, color: 'secondary' });
+    }
+    return defaultVariantColorsResolver({ ...input, color });
+  };
+  return { colors: { secondary: secondaryColors }, extra: { variantColorResolver } };
+}
+
 /** Construye el tema claro inyectando el color primario de la paleta activa */
 export function buildLightTheme(
   primaryColor: string = 'blue',
   customColors?: MantineColorsTuple,
+  secondaryColors?: MantineColorsTuple,
+  /** false for two-tone palettes: their scale keeps Mantine's default primary shade. */
+  exactShade: boolean = true,
 ) {
+  const secondary = secondaryOptions(primaryColor, secondaryColors);
   return createTheme({
     ...makeShared(primaryColor),
+    // A custom scale has the exact chosen color at index 6: use it for filled buttons.
+    ...(customColors && exactShade ? { primaryShade: 6 as const } : {}),
+    ...secondary.extra,
     white: '#ffffff',
     black: '#1a1d21',
     colors: {
       dark: appDark,
       ...(customColors ? { custom: customColors } : {}),
+      ...secondary.colors,
     },
   });
 }
@@ -58,16 +90,48 @@ export function buildLightTheme(
 export function buildDarkTheme(
   primaryColor: string = 'blue',
   customColors?: MantineColorsTuple,
+  /** Free color theme: its own dark scale instead of the navy one. */
+  darkScale?: MantineColorsTuple,
+  secondaryColors?: MantineColorsTuple,
+  exactShade: boolean = true,
+  /**
+   * Free color theme: readable color (on the dark page) per scale name for the soft variants.
+   * With the exact color at index 6, Mantine's dark formulas pick index 1 for light buttons:
+   * almost white, so the color did not show. appCssVariablesResolver uses these instead.
+   */
+  softVariantText?: Partial<Record<'custom' | 'secondary', string>>,
 ) {
+  const secondary = secondaryOptions(primaryColor, secondaryColors);
+  const shared = makeShared(primaryColor);
   return createTheme({
-    ...makeShared(primaryColor),
-    white: '#f0f4ff',
-    black: '#121824',
+    ...shared,
+    ...(customColors && exactShade ? { primaryShade: 6 as const } : {}),
+    ...secondary.extra,
+    other: { ...shared.other, softVariantText: softVariantText ?? {} },
+    white: darkScale ? darkScale[0] : '#f0f4ff',
+    black: darkScale ? darkScale[9] : '#121824',
     colors: {
-      dark: appDark,
+      dark: darkScale ?? appDark,
       ...(customColors ? { custom: customColors } : {}),
+      ...secondary.colors,
     },
   });
+}
+
+/** Dark mode light/outline/subtle colors of the free theme scales (see buildDarkTheme). */
+function softVariantVariables(map: unknown): Record<string, string> {
+  if (!map || typeof map !== 'object') return {};
+  const out: Record<string, string> = {};
+  for (const [name, hex] of Object.entries(map as Record<string, string | undefined>)) {
+    if (!hex) continue;
+    out[`--mantine-color-${name}-text`] = hex;
+    out[`--mantine-color-${name}-light-color`] = hex;
+    out[`--mantine-color-${name}-outline`] = hex;
+    out[`--mantine-color-${name}-light`] = alpha(hex, 0.16);
+    out[`--mantine-color-${name}-light-hover`] = alpha(hex, 0.22);
+    out[`--mantine-color-${name}-outline-hover`] = alpha(hex, 0.08);
+  }
+  return out;
 }
 
 export const appCssVariablesResolver: CSSVariablesResolver = (theme) => {
@@ -104,6 +168,7 @@ export const appCssVariablesResolver: CSSVariablesResolver = (theme) => {
     },
     dark: {
       ...base.dark,
+      ...softVariantVariables(theme.other?.softVariantText),
       '--mantine-color-body': darkTokens.bg,
       '--mantine-color-text': darkTokens.text,
       '--mantine-color-dimmed': darkTokens.textMuted,

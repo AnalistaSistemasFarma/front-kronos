@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import DuplicateDialog from './DuplicateDialog';
 import {
   Alert,
   Badge,
@@ -17,6 +18,7 @@ import {
   IconAlertCircle,
   IconArrowLeft,
   IconCheck,
+  IconCopy,
   IconDeviceFloppy,
   IconEdit,
   IconPlus,
@@ -81,6 +83,7 @@ export default function ProviderRecords<T extends ProviderRecord, F extends obje
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
 
   useEffect(() => {
     setPicked(companyId);
@@ -355,6 +358,9 @@ export default function ProviderRecords<T extends ProviderRecord, F extends obje
                 >
                   Eliminar
                 </Button>
+                <Button variant='light' leftSection={<IconCopy size={16} />} disabled={saving} onClick={() => setDuplicating(true)}>
+                  Duplicar
+                </Button>
                 <Button variant='light' leftSection={<IconEdit size={16} />} onClick={() => startEdit(current)}>
                   Editar
                 </Button>
@@ -362,6 +368,33 @@ export default function ProviderRecords<T extends ProviderRecord, F extends obje
             </Group>
           </Stack>
         </Paper>
+      ) : null}
+      {current ? (
+        <DuplicateDialog
+          opened={duplicating}
+          onClose={() => setDuplicating(false)}
+          title={config.buttonLabel(current, companyItems.indexOf(current))}
+          companies={companies}
+          currentCompanyId={current.companyId}
+          sections={[{ value: 'same', label: config.addLabel }]}
+          currentSection='same'
+          onDuplicate={async (targetCompanyId) => {
+            // Same type of record (internet, telephony or service provider) in another company.
+            const res = await fetch(config.endpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ...config.toBody(config.toForm(current)), companyId: targetCompanyId }),
+            });
+            const json = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              const fields = json.fields ? Object.values(json.fields as Record<string, string>).filter(Boolean).join(' · ') : '';
+              return { companyId: targetCompanyId, ok: false, error: fields || json.error || 'No se pudo copiar.' };
+            }
+            const item = json.item as T | undefined;
+            if (item) setItems((cur) => [...(cur ?? []).filter((i) => i.id !== item.id), item].sort((a, b) => a.id - b.id));
+            return { companyId: targetCompanyId, ok: true };
+          }}
+        />
       ) : null}
     </Stack>
   );

@@ -1,5 +1,6 @@
 'use client';
 
+import { RequestIdLabel } from '../../../../../components/request-general/RequestIdLabel';
 import { Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
@@ -146,10 +147,13 @@ import { ResizableTh, useColumnWidths } from '../../../../../components/ui/Resiz
 import { useUiPreference } from '../../../../../components/ui/useUiPreference';
 import { PREF_COMPANY_COLORS } from '../../../../../lib/ui/preferences';
 import { companyRowStyle } from '../../../../../lib/ui/companyColors';
+import { taskStatusLabel } from '../../../../../lib/requests-general/taskStatus';
 
 const ITEMS_PER_PAGE = 100;
 
 interface Ticket {
+  /** 2026-12-07: flow consecutive (AU-0002), when the flow has one. */
+  consecutive?: string | null;
   id: number;
   subject: string;
   description: string;
@@ -1195,7 +1199,9 @@ function RequestBoard() {
   // Etiqueta pequeña que dice qué es cada fila (va debajo del ID): «Solicitud» azul o «Tarea» morada.
   const renderTypeBadge = (kind: AssignedItem['kind']) => <RequestTypeBadge kind={kind} />;
 
-  const renderStatusBadge = (status: string) => <RequestStatusBadge status={status} />;
+  const renderStatusBadge = (status: string, isTask = false) => (
+    <RequestStatusBadge status={status} label={isTask ? taskStatusLabel(status) : undefined} />
+  );
 
   const renderTaskRow = (key: string, task: AssignedTask) => (
     <Table.Tr
@@ -1231,7 +1237,7 @@ function RequestBoard() {
       <Table.Td>{renderCompanyCell(task.company, task.category, task.process)}</Table.Td>
       <Table.Td style={{ whiteSpace: 'nowrap' }}>
         <Stack gap={4} align='flex-start'>
-          {renderStatusBadge(task.status_task)}
+          {renderStatusBadge(task.status_task, true)}
           <DueBadge {...rowSla({ kind: 'task', key, data: task, createdAt: task.created_at })} />
         </Stack>
       </Table.Td>
@@ -1468,7 +1474,7 @@ function RequestBoard() {
                       </Group>
                       <Group gap={4} wrap='nowrap'>
                         <DueBadge {...rowSla(item)} />
-                        {renderStatusBadge(isTask ? t!.status_task : r!.status)}
+                        {renderStatusBadge(isTask ? t!.status_task : r!.status, isTask)}
                       </Group>
                     </Group>
                     <Text size='sm' fw={600} lineClamp={2} style={{ overflowWrap: 'anywhere' }}>
@@ -1558,9 +1564,7 @@ function RequestBoard() {
                     >
                       <Table.Td style={{ whiteSpace: 'nowrap' }}>
                         <Stack gap={4} align='flex-start'>
-                          <Text size='sm' fw={700} c='var(--mantine-color-blue-light-color)'>
-                            {ticket.id}
-                          </Text>
+                          <RequestIdLabel id={ticket.id} consecutive={ticket.consecutive} />
                           {renderTypeBadge('request')}
                         </Stack>
                       </Table.Td>
