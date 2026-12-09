@@ -37,6 +37,8 @@ export type FlowStep = {
   sequential: boolean;
   /** Valor que dejó la Tarea SAP de este paso (se muestra en la barra de avance). */
   detail?: string | null;
+  /** 2026-12-09: the current step has a task already in progress (status 1), not only created (status 4). */
+  started?: boolean;
 };
 
 export type RequestFlow = {
@@ -48,10 +50,13 @@ export type RequestFlow = {
   /** Paso en el que va (1 = primero) y su nombre; null si terminó o no tiene pasos. */
   currentIndex: number | null;
   currentName: string | null;
+  /** 2026-12-09: the current step is in progress (someone started it). */
+  currentStarted?: boolean;
 };
 
 const STATUS_RESOLVED = 2;
 const STATUS_CANCELLED = 3;
+const STATUS_IN_PROGRESS = 1;
 
 function stepStatus(instances: FlowTaskInstance[]): FlowStepStatus {
   if (instances.length === 0) return 'pending';
@@ -100,6 +105,7 @@ export function buildRequestFlow(template: FlowTemplateTask[], instances: FlowTa
     totalCount: list.length,
     sequential,
     detail: sapDetailOf(list),
+    started: list.some((i) => i.idStatus === STATUS_IN_PROGRESS),
   });
 
   for (const t of template) {
@@ -126,5 +132,6 @@ export function buildRequestFlow(template: FlowTemplateTask[], instances: FlowTa
     percent: total === 0 ? 0 : Math.round((done / total) * 100),
     currentIndex: current ? counted.indexOf(current) + 1 : null,
     currentName: current?.name ?? null,
+    currentStarted: current?.status === 'current' && Boolean(current.started),
   };
 }
