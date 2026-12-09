@@ -1,5 +1,6 @@
 'use client';
 
+import { RequestIdLabel } from '../../../../../components/request-general/RequestIdLabel';
 import { useState, useEffect, useMemo, useDeferredValue, useRef, Suspense } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
@@ -83,6 +84,8 @@ interface RequestTask {
 }
 
 interface Ticket {
+  /** 2026-12-07: flow consecutive (AU-0002), when the flow has one. */
+  consecutive?: string | null;
   id: number;
   description: string;
   user: string;
@@ -569,9 +572,7 @@ function ViewerRequestGeneralPage() {
                     }}
                   >
                     <Table.Td>
-                      <Text size='sm' fw={700} c='var(--mantine-color-blue-light-color)'>
-                        {ticket.id}
-                      </Text>
+                      <RequestIdLabel id={ticket.id} consecutive={ticket.consecutive} />
                     </Table.Td>
                     <Table.Td style={{ minWidth: 240, maxWidth: 320 }}>
                       <Text size='sm' fw={500} lineClamp={2}>

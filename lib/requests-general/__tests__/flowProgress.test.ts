@@ -70,3 +70,23 @@ describe('valor de las Tareas SAP en la barra', () => {
     expect(flow.steps[1].detail).toBeNull();
   });
 });
+
+describe('flow progress · started step (2026-12-09)', () => {
+  const template: FlowTemplateTask[] = [
+    { id: 1, task: 'Análisis de causa raíz', displayOrder: 1, isSequential: true },
+    { id: 2, task: 'Aprobación', displayOrder: 2, isSequential: true },
+  ];
+  const instance = (idStatus: number): FlowTaskInstance => ({ idTask: 1, task: 'Análisis de causa raíz', displayOrder: 1, idStatus, assigned: 'Cristian Baldion' });
+
+  it('a created task not started yet is the current step, not started', () => {
+    const flow = buildRequestFlow(template, [instance(4)]);
+    expect(flow.steps[0]).toMatchObject({ status: 'current', started: false });
+    expect(flow.currentStarted).toBe(false);
+  });
+
+  it('a task in progress marks the current step as started', () => {
+    const flow = buildRequestFlow(template, [instance(1)]);
+    expect(flow.steps[0]).toMatchObject({ status: 'current', started: true });
+    expect(flow.currentStarted).toBe(true);
+  });
+});

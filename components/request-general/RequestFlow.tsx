@@ -109,7 +109,7 @@ export function RequestFlowBar({ flow }: { flow: RequestFlow | null | undefined 
         {finished
           ? 'Flujo completo'
           : flow.currentIndex
-            ? `Paso ${flow.currentIndex} de ${flow.total} · ${flow.currentName}`
+            ? `Paso ${flow.currentIndex} de ${flow.total} · ${flow.currentName}${flow.currentStarted ? ' · en progreso' : ''}`
             : null}
       </Text>
     </Stack>
@@ -118,10 +118,17 @@ export function RequestFlowBar({ flow }: { flow: RequestFlow | null | undefined 
 
 const STEP_META: Record<FlowStep['status'], { color: string; label: string }> = {
   done: { color: 'teal', label: 'Resuelta' },
-  current: { color: 'blue', label: 'En curso' },
+  current: { color: 'blue', label: 'En progreso' },
   pending: { color: 'gray', label: 'Por hacer' },
   cancelled: { color: 'gray', label: 'Cancelada' },
 };
+
+const NOT_STARTED_META = { color: 'yellow', label: 'Sin empezar' };
+
+/** Label and color of a step; a current step says whether its task was already started (2026-12-09). */
+function stepMeta(step: FlowStep) {
+  return step.status === 'current' ? (step.started ? STEP_META.current : NOT_STARTED_META) : STEP_META[step.status];
+}
 
 /** Secuencia completa: qué se hizo, en qué va y qué falta. */
 export function RequestFlowSteps({ flow, highlightTask }: { flow: RequestFlow; highlightTask?: string | null }) {
@@ -130,7 +137,7 @@ export function RequestFlowSteps({ flow, highlightTask }: { flow: RequestFlow; h
   return (
     <Timeline active={active} bulletSize={24} lineWidth={2} color='teal'>
       {flow.steps.map((step) => {
-        const meta = STEP_META[step.status];
+        const meta = stepMeta(step);
         const isMine = Boolean(mine) && step.name.trim().toLowerCase() === mine;
         return (
           <Timeline.Item
@@ -230,7 +237,7 @@ function StepIcon({ step }: { step: FlowStep }) {
 
 /** Globo del paso (al pasar el mouse o tocarlo): estado y responsables. */
 function FlowStepTip({ step, index, total, isMine }: { step: FlowStep; index: number; total: number; isMine: boolean }) {
-  const meta = STEP_META[step.status];
+  const meta = stepMeta(step);
   return (
     <Stack gap={2} maw={260}>
       <Text size='xs' opacity={0.75}>
@@ -268,7 +275,7 @@ function FlowStepsRow({ flow, highlightTask }: { flow: RequestFlow; highlightTas
     <div className={styles.flow}>
       <div className={styles.steps} style={{ ['--steps' as string]: steps.length }} role='group' aria-label='Pasos del flujo'>
         {steps.map((step, i) => {
-          const meta = STEP_META[step.status];
+          const meta = stepMeta(step);
           const isMine = isMineStep(step, mine);
           return (
             <Tooltip

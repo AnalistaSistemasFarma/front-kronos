@@ -39,6 +39,7 @@ export async function GET(req) {
         u.image as requester_image,
         sc.status as [status],
         rg.subject_request as [subject],
+        rg.consecutive,
         pc.process,
         cr.id as id_category,
         rg.resolution,
