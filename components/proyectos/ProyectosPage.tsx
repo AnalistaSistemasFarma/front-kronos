@@ -42,7 +42,7 @@ function TarjetaProyecto({ p, onAbrir, estados }: { p: ProyectoResumenDto; onAbr
   // Con varias conversaciones, la actividad de una sola confundiría: solo con una.
   if (vista && r.n > 1) vista.actividad = null;
   // The description is Markdown (2026-12-09); the clamped card shows it without the marks.
-  const descripcionPlana = useMemo(() => markdownToPlainText(p.description), [p.description]);
+  const plainDescription = useMemo(() => markdownToPlainText(p.description), [p.description]);
   return (
     <Card
       withBorder
@@ -86,9 +86,9 @@ function TarjetaProyecto({ p, onAbrir, estados }: { p: ProyectoResumenDto; onAbr
         </Group>
       </Group>
 
-      {descripcionPlana && (
+      {plainDescription && (
         <Text size='sm' c='dimmed' lineClamp={2} lh={1.45}>
-          {descripcionPlana}
+          {plainDescription}
         </Text>
       )}
 
