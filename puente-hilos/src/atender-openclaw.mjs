@@ -169,7 +169,7 @@ export function crearAtenderOpenclaw({
           const pol = await politicaDelTurno({ cfg, synerlink, idConversation, idProject: contexto.project.idProject });
           if (pol.api?.estado === 'error') log(`conversación ${idConversation}: no se pudo leer la política (${pol.api.error}); turno sin código.`);
           const jsonCodigo = jsonParaCodigo(pol.politica, pol.archivo, contexto.project.idProject);
-          const codigo = jsonCodigo ? prepararCodigo({ cfg, jsonCodigo, rutas, idProject: contexto.project.idProject, idConversation }) : null;
+          const codigo = jsonCodigo ? prepararCodigo({ cfg, jsonCodigo, rutas, idProject: contexto.project.idProject, idConversation, projectName: contexto.project.name }) : null;
           if (codigo) {
             bloqueCodigo = codigo.bloque;
             log(`conversación ${idConversation}: código ${codigo.worktrees.map((w) => `${w.nombre}@${w.rama}`).join(', ')}; token ${codigo.tokenListo ? 'sí' : 'NO (sin push ni PR)'}; PR solo a testing, sin pases.`);
