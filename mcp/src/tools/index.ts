@@ -2834,18 +2834,44 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
                         WHERE etrg.id_request_general = ${task.id_request_general}
                           AND etrg.id_task = ntpc.id
                       )
+                  -- Tareas condicionadas: solo si la solicitud eligió una de sus
+                  -- opciones (OR), igual que la app (advanceSequentialTask).
+                  AND (
+                        NOT EXISTS (SELECT 1 FROM task_condition_option tco WHERE tco.id_task = ntpc.id)
+                     OR EXISTS (
+                          SELECT 1 FROM task_condition_option tco
+                          INNER JOIN request_form_value rfv ON rfv.id_option = tco.id_option
+                          WHERE tco.id_task = ntpc.id
+                            AND rfv.id_request_general = ${task.id_request_general}
+                        )
+                      )
                 ORDER BY ISNULL(ntpc.display_order, 2147483647) ASC, ntpc.id ASC
               `);
               const nextTemplate = nextTemplates[0];
               if (nextTemplate) {
-                const assignees = await t.$queryRaw<{ id_user: string; email: string | null }[]>(
+                // Responsables por opción (task_option_assignee) reemplazan a los
+                // de la plantilla, igual que la app (optionAssignees).
+                const optionAssignees = await t.$queryRaw<{ id_user: string; email: string | null }[]>(
                   Prisma.sql`
-                    SELECT utrg.id_user, u.email
-                    FROM user_task_request_general utrg
-                    INNER JOIN [user] u ON u.id = utrg.id_user
-                    WHERE utrg.id_task = ${nextTemplate.id_task}
+                    SELECT DISTINCT toa.id_user, u.email
+                    FROM task_option_assignee toa
+                    INNER JOIN request_form_value rfv ON rfv.id_option = toa.id_option
+                    INNER JOIN [user] u ON u.id = toa.id_user
+                    WHERE toa.id_task = ${nextTemplate.id_task}
+                      AND rfv.id_request_general = ${task.id_request_general}
+                      AND u.isActive = 1
                   `
                 );
+                const assignees = optionAssignees.length
+                  ? optionAssignees
+                  : await t.$queryRaw<{ id_user: string; email: string | null }[]>(
+                      Prisma.sql`
+                        SELECT utrg.id_user, u.email
+                        FROM user_task_request_general utrg
+                        INNER JOIN [user] u ON u.id = utrg.id_user
+                        WHERE utrg.id_task = ${nextTemplate.id_task}
+                      `
+                    );
                 for (const a of assignees) {
                   await t.$executeRaw(Prisma.sql`
                     INSERT INTO task_request_general (id_request_general, id_task, id_status, id_assigned)
