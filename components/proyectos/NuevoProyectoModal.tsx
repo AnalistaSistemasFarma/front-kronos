@@ -8,6 +8,7 @@ import SgcSelect from '../sgc/SgcSelect';
 import AgentAvatar from '../chat/AgentAvatar';
 import { apiGet, apiSend } from './api';
 import ProjectLogoField, { uploadProjectLogo } from './ProjectLogoField';
+import ProjectMarkdownField from './ProjectMarkdownField';
 import { CONSULTA_ESCRITORIO } from './ui';
 import {
   MAX_PROJECT_AGENTS,
@@ -212,15 +213,15 @@ export default function NuevoProyectoModal({
           allowDeselect={false}
           required
         />
-        <Textarea
+        <ProjectMarkdownField
           label='Descripción'
           description='Una o dos líneas: de qué se trata. La ven todos los miembros.'
           value={descripcion}
-          onChange={(e) => setDescripcion(e.currentTarget.value)}
+          onChange={setDescripcion}
           maxLength={MAX_PROJECT_DESCRIPTION_CHARS}
-          autosize
           minRows={2}
           maxRows={4}
+          testId='nuevo-proyecto-descripcion'
         />
         <Stack gap={6}>
           <Text size='sm' fw={500}>
@@ -298,15 +299,15 @@ export default function NuevoProyectoModal({
             required
           />
         )}
-        <Textarea
+        <ProjectMarkdownField
           label='Instrucciones para los asistentes'
           description='Qué papel cumplen aquí y de qué temas se ocupan. Las leen en cada respuesta del proyecto.'
           value={instrucciones}
-          onChange={(e) => setInstrucciones(e.currentTarget.value)}
+          onChange={setInstrucciones}
           maxLength={MAX_PROJECT_INSTRUCTIONS_CHARS}
-          autosize
           minRows={3}
           maxRows={8}
+          testId='nuevo-proyecto-instrucciones'
         />
         {conAgentes && (
           <>
