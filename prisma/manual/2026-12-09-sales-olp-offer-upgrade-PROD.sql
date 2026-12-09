@@ -19,7 +19,7 @@ IF DB_NAME() <> N'KRONOSDB'
 DECLARE @company INT = 3;
 DECLARE @oldOffer INT = 370;
 DECLARE @owner_email NVARCHAR(320) = N'nicolas.rivera@gsslatam.com';
-DECLARE @prices_email NVARCHAR(320) = N'';  -- FILL: who authorizes prices in OLP.
+DECLARE @prices_email NVARCHAR(320) = N'nicolas.rivera@gsslatam.com';  -- Provisional (2026-12-09): change it in the process admin when OLP names the price approver.
 DECLARE @commercial_email NVARCHAR(320) = N'mauricio.duque@onelatampharma.com';
 DECLARE @admin_email NVARCHAR(320) = N'catalina.sanchez@gsslatam.com';
 
