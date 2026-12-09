@@ -228,8 +228,13 @@ BEGIN TRY
     IF NOT EXISTS (SELECT 1 FROM dbo.sales_company_config WHERE id_company = @company)
       INSERT INTO dbo.sales_company_config (id_company, activo, valida_precio, precio_solo_si_menor, tolerancia_precio, pct_tolerancia_cupo, estados_suma_cupo, default_currency)
       VALUES (@company, 1, 1, 0, 0, 20, N'AE,AEDA', N'COP');
+    -- The price check is switched on only when the linked offer process has the price authorization task
+    -- (an older offer process without it, as OLP production on 2026-12-09, keeps its current value).
+    DECLARE @linkedOffer INT = (SELECT ISNULL(id_process_category_oferta, @offer) FROM dbo.sales_company_config WHERE id_company = @company);
+    DECLARE @hasPriceTask BIT = CASE WHEN EXISTS (SELECT 1 FROM dbo.task_process_category t WHERE t.id_process_category = @linkedOffer
+                                                   AND t.type_authorization = @priceType AND t.active = 1) THEN 1 ELSE 0 END;
     UPDATE dbo.sales_company_config SET
-      activo = 1, valida_precio = 1, precio_solo_si_menor = 0, tolerancia_precio = 0, pct_tolerancia_cupo = 20, estados_suma_cupo = N'AE,AEDA',
+      activo = 1, valida_precio = CASE WHEN @hasPriceTask = 1 THEN 1 ELSE valida_precio END, precio_solo_si_menor = 0, tolerancia_precio = 0, pct_tolerancia_cupo = 20, estados_suma_cupo = N'AE,AEDA',
       default_currency = ISNULL(default_currency, N'COP'),
       descripcion_editable = @editable, exige_oc = 1,
       id_price_list_default = ISNULL(id_price_list_default, @priceList),
