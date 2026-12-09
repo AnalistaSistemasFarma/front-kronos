@@ -37,7 +37,7 @@ export function AgentesApilados({
   const resto = agentes.length - visibles.length;
   return (
     <Tooltip label={agentes.map((a) => a.displayName).join(', ')} withArrow openDelay={300} disabled={agentes.length === 0}>
-      <Avatar.Group spacing={size / 3}>
+      <Avatar.Group spacing={size / 3} className={css.stackedAgents}>
         {visibles.map((a) => (
           <AgentAvatar
             key={a.idAgent}
