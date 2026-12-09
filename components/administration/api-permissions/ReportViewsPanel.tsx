@@ -55,6 +55,8 @@ import {
   splitReportOrder,
   type ReportOrderItem,
   type ReportViewColumn,
+  type ServerReportUser,
+  type ServerReportView,
 } from '@/lib/nexo-gss/rules';
 import { API_SAP_LIST_PATH } from './ApiClientPage';
 import { ActionSheet } from './InsetList';
@@ -85,11 +87,40 @@ interface Company {
   nombre: string;
 }
 
+/** What is configured on the Nexo GSS server itself (code catalog and .env): read-only here. */
+type ServerProblemStatus = 'unsupported' | 'unauthorized' | 'error';
+
+interface ServerInfo {
+  status: 'ok' | 'not_configured';
+  views: ServerReportView[];
+  users: ServerReportUser[];
+  /** Nexo GSS servers that could not be read. */
+  problems: { server: string; status: ServerProblemStatus }[];
+}
+
 interface ReportData {
   views: ReportView[];
   users: ReportUser[];
   companies: Company[];
+  server?: ServerInfo;
 }
+
+const SERVER_HINT =
+  'Está en la configuración del servidor de Nexo GSS (código o archivo .env), no en SynerLink. Se ve aquí, pero para cambiarlo o desactivarlo hay que hacerlo en el servidor.';
+
+const SERVER_PROBLEM: Record<ServerProblemStatus, string> = {
+  unsupported: 'tiene una versión de Nexo GSS que todavía no informa sus vistas y usuarios propios; hay que actualizarlo',
+  unauthorized: 'no reconoció la llave de SynerLink',
+  error: 'no respondió',
+};
+
+const NOT_CONFIGURED = 'SynerLink no tiene configurada la conexión con Nexo GSS, así que no puede mostrar las vistas y usuarios de los servidores.';
+
+const serverChip = (servers: string[]) => (
+  <span title={`${SERVER_HINT} Servidor: ${servers.join(', ')}.`}>
+    <ToneChip tone='info' label={`En Nexo: ${servers.join(' y ')}`} />
+  </span>
+);
 
 type Tab = 'vistas' | 'usuarios';
 
@@ -165,6 +196,20 @@ export default function ReportViewsPanel() {
   );
   const visibleUsers = useMemo(
     () => (data?.users ?? []).filter((u) => !needle || normalize(`${u.name} ${u.company} ${companyName.get(u.company) ?? ''}`).includes(needle)),
+    [data, needle, companyName]
+  );
+  const visibleServerViews = useMemo(
+    () =>
+      (data?.server?.views ?? []).filter(
+        (v) => !needle || normalize(`${v.name} ${v.companies.map((c) => `${c} ${companyName.get(c) ?? ''}`).join(' ')}`).includes(needle)
+      ),
+    [data, needle, companyName]
+  );
+  const visibleServerUsers = useMemo(
+    () =>
+      (data?.server?.users ?? []).filter(
+        (u) => !needle || normalize(`${u.name} ${u.company} ${companyName.get(u.company) ?? ''} ${u.views.join(' ')}`).includes(needle)
+      ),
     [data, needle, companyName]
   );
 
@@ -321,8 +366,70 @@ export default function ReportViewsPanel() {
     );
   };
 
-  const list = tab === 'vistas' ? visibleViews : visibleUsers;
-  const total = tab === 'vistas' ? data?.views.length ?? 0 : data?.users.length ?? 0;
+  /** Users (server ones and SynerLink ones) that can read a server view. */
+  const serverViewUsers = (name: string) =>
+    (data?.server?.users ?? []).filter((u) => u.views.includes(name)).length +
+    (data?.users ?? []).filter((u) => u.active && u.viewIds.some((id) => viewsById.get(id)?.name === name)).length;
+
+  const renderServerView = (view: ServerReportView) => (
+    <div key={`server-${view.name}`} className={`${ps.listRow} ${s.clientRow}`} role='listitem'>
+      <div className={s.rowMain}>
+        <div className={s.rowTitleLine}>
+          <span className={`${ps.rowTitle} ${s.mono}`}>{view.name}</span>
+        </div>
+        <div className={s.rowSubWrap}>
+          {view.companies.map((c) => (
+            <span key={c}>{companyChip(c)}</span>
+          ))}
+          <span title={view.fields.join(', ')}>
+            {view.fields.length} {view.fields.length === 1 ? 'campo' : 'campos'}
+          </span>
+          <span title='Orden'>Orden: {view.order}</span>
+        </div>
+      </div>
+      <div className={s.rowSide}>
+        <span className={s.metric} title='Usuarios que pueden leer esta vista'>
+          <IconUser size={14} />
+          <span className={s.metricStrong}>{serverViewUsers(view.name)}</span>
+        </span>
+        {serverChip(view.servers)}
+        <ToneChip tone='ok' label='Activa' />
+      </div>
+    </div>
+  );
+
+  const renderServerUser = (user: ServerReportUser) => (
+    <div key={`server-${user.name}`} className={`${ps.listRow} ${s.clientRow}`} role='listitem'>
+      <div className={s.rowMain}>
+        <div className={s.rowTitleLine}>
+          <span className={`${ps.rowTitle} ${s.mono}`}>{user.name}</span>
+        </div>
+        <div className={s.rowSubWrap}>
+          {companyChip(user.company)}
+          {user.views.map((v) => (
+            <span key={v} className={s.chip}>
+              {v}
+            </span>
+          ))}
+        </div>
+      </div>
+      <div className={s.rowSide}>
+        {serverChip(user.servers)}
+        <ToneChip tone='ok' label='Activo' />
+      </div>
+    </div>
+  );
+
+  const serverViewCount = data?.server?.views.length ?? 0;
+  const serverUserCount = data?.server?.users.length ?? 0;
+  const list = tab === 'vistas' ? [...visibleServerViews, ...visibleViews] : [...visibleServerUsers, ...visibleUsers];
+  const total = tab === 'vistas' ? (data?.views.length ?? 0) + serverViewCount : (data?.users.length ?? 0) + serverUserCount;
+  const serverProblems: string[] = !data?.server
+    ? []
+    : data.server.status === 'not_configured'
+      ? [NOT_CONFIGURED]
+      : data.server.problems.map((p) => `${p.server}: ${SERVER_PROBLEM[p.status]}.`);
+  const serverProblem = serverProblems.length > 0;
 
   return (
     <div className={`${ps.root} ${s.root}`}>
@@ -330,7 +437,7 @@ export default function ReportViewsPanel() {
         <div style={{ minWidth: 0, flex: '1 1 280px' }}>
           <span className={ps.eyebrow}>
             <IconTable size={14} />
-            API SAP · Nexo GSS
+            Nexo GSS
           </span>
           <h2 className={s.pageTitle}>Vistas y reportes</h2>
           <p className={s.pageSub}>Qué vistas de SAP publica Nexo GSS y qué usuarios de reportes las leen.</p>
@@ -376,8 +483,8 @@ export default function ReportViewsPanel() {
             <div className={s.filterRow} role='tablist' aria-label='Vistas o usuarios'>
               {(
                 [
-                  { value: 'vistas', label: 'Vistas', count: data.views.length },
-                  { value: 'usuarios', label: 'Usuarios de reportes', count: data.users.length },
+                  { value: 'vistas', label: 'Vistas', count: data.views.length + serverViewCount },
+                  { value: 'usuarios', label: 'Usuarios de reportes', count: data.users.length + serverUserCount },
                 ] as const
               ).map((f) => (
                 <button
@@ -425,8 +532,27 @@ export default function ReportViewsPanel() {
             </div>
           ) : (
             <div className={`${ps.list} ${s.listCard}`} role='list' aria-label={tab === 'vistas' ? 'Vistas' : 'Usuarios de reportes'}>
-              {tab === 'vistas' ? visibleViews.map(renderView) : visibleUsers.map(renderUser)}
+              {tab === 'vistas'
+                ? [...visibleServerViews.map(renderServerView), ...visibleViews.map(renderView)]
+                : [...visibleServerUsers.map(renderServerUser), ...visibleUsers.map(renderUser)]}
             </div>
+          )}
+
+          {serverProblem && (
+            <Alert icon={<IconAlertTriangle size={16} />} title='La lista puede estar incompleta' color='yellow' mt='md' radius='md'>
+              Faltan las vistas y usuarios configurados en estos servidores de Nexo GSS:
+              <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                {serverProblems.map((text) => (
+                  <li key={text}>{text}</li>
+                ))}
+              </ul>
+            </Alert>
+          )}
+          {!serverProblem && (serverViewCount > 0 || serverUserCount > 0) && (
+            <Text size='xs' c='dimmed' mt='sm'>
+              Las marcadas «En Nexo: …» están en la configuración del propio servidor (código o archivo .env): se ven aquí, pero
+              no se pueden editar ni desactivar desde SynerLink.
+            </Text>
           )}
         </>
       ) : null}
