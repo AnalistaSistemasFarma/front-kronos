@@ -4,7 +4,8 @@ import sql from 'mssql';
 import sqlConfig from '../../../../dbconfig.js';
 import { authOptions } from '../../auth/[...nextauth]/route';
 import { getSalesOrdersAccess, isReady } from '../../../../lib/sales/access';
-import { canCloseOrder, closeTrace, orderLogistics, ORDERS_PAGE, ordersPath, toOrderLine, toOrderRow, type OrderFilters } from '../../../../lib/sales/orders';
+import { existingSendFields, pickExisting } from '../../../../lib/sales/sendFields';
+import { canCloseOrder, closeTrace, ORDER_SEND_FIELDS, orderLogistics, ORDERS_PAGE, ordersPath, toOrderLine, toOrderRow, type OrderFilters } from '../../../../lib/sales/orders';
 import { OBJ, quotationOf, targetsPath, toDoc, uniqueDocs, type RelDoc } from '../../../../lib/sales/relations';
 import { prisma } from '../../../../lib/prisma';
 import { sapGet, sapGetAll, sapLogin, sapLogout, sapPatch, sapPostText, SapError, type SapSession } from '../../../../lib/sap/serviceLayer';
@@ -148,11 +149,13 @@ export async function GET(request: NextRequest) {
         page: Number(sp.get('page') ?? 0) || 0,
       };
       let raw: Record<string, unknown>[];
+      // Only the SAPSEND fields this database has (a missing one makes the Service Layer reject the query).
+      const fields = pickExisting(ORDER_SEND_FIELDS, await existingSendFields(sap, 'ORDR'));
       if (sp.get('export') === '1') {
-        const path = ordersPath({ ...f, page: 0 }).replace(/&\$top=\d+&\$skip=\d+$/, '');
+        const path = ordersPath({ ...f, page: 0 }, fields).replace(/&\$top=\d+&\$skip=\d+$/, '');
         raw = await sapGetAll<Record<string, unknown>>(sap, path, { cap: 2000 });
       } else {
-        const d = await sapGet<{ value?: Record<string, unknown>[] }>(sap, ordersPath(f), { Prefer: `odata.maxpagesize=${ORDERS_PAGE}` });
+        const d = await sapGet<{ value?: Record<string, unknown>[] }>(sap, ordersPath(f, fields), { Prefer: `odata.maxpagesize=${ORDERS_PAGE}` });
         raw = d.value ?? [];
       }
       const rows = raw.map(toOrderRow);
