@@ -367,6 +367,13 @@ export default function FichaIndicadorPage() {
                 persona sin IA − persona con IA. Abra un caso para ver cómo se
                 hace a mano, paso a paso.
               </Text>
+              {casosValidos.length === 0 && (
+                <Text size="sm" c="dimmed" mb="sm">
+                  Este agente todavía no tiene casos de uso medidos. Aparece en
+                  el indicador porque está activo; sus horas se calculan cuando
+                  el catálogo de casos de uso incluya sus tareas.
+                </Text>
+              )}
               <ScrollArea type="auto">
                 <Table verticalSpacing={6} fz="sm" miw={900}>
                   <Table.Thead>
