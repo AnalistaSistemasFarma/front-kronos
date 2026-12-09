@@ -96,7 +96,7 @@ export interface ApiClientsResponse {
 
 /** «hace 5 min», «hace 3 días»… para actividad (último uso). null = «Sin uso». */
 export function formatRelative(value: string | null, nowMs: number = Date.now()): string {
-  if (!value) return 'Sin uso';
+  if (!value) return 'Nunca se ha conectado';
   const time = new Date(value).getTime();
   if (Number.isNaN(time)) return '—';
   const minutes = Math.max(0, Math.floor((nowMs - time) / 60_000));
