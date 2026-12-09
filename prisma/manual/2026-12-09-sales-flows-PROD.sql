@@ -18,8 +18,7 @@
        description, default price list, PO required, default warehouse) and the three process pointers.
        Existing rows: only NULL pointers are filled; the rules are updated to the testing values.
     4. Approvers (@approvers): users of each authorization task and of its authorization type.
-       The script STOPS if an approver is empty or does not exist. The testing approvers are test users:
-       fill the real ones before running.
+       The script STOPS if an approver is empty or does not exist. It carries the same approvers as testing.
 
   Tables required: 2026-10-30-ventas-autorizacion-PROD, 2026-11-09-ventas-config-empresa-PROD,
   2026-11-27-sales-price-lists-PROD.
@@ -51,28 +50,32 @@ INSERT INTO @companies VALUES
   (8, 0, 0, NULL, NULL),   -- GSS
   (9, 1, 1, NULL, N'0101');-- KELAB (direct order only, warehouse 0101)
 
--- Approvers per company and stage: prices = "Autorizar precios" (offer and price list),
--- commercial = "Autorizar extracupo · Dirección comercial", administrative = "Autorizar extracupo · Dirección administrativa".
--- owner = person in charge of the processes. One row per approver (several rows = several approvers).
--- FILL WITH THE REAL APPROVERS. Empty emails stop the script.
+-- Approvers per company and stage: prices = "Autorizar precios" of the offer, price_list = "Autorizar precios" of the
+-- price list process, commercial = "Autorizar extracupo · Dirección comercial",
+-- administrative = "Autorizar extracupo · Dirección administrativa", owner = person in charge of the processes.
+-- One row per approver (several rows = several approvers). Empty emails stop the script.
+-- Values: the same approvers as KRONOSDB_PRUEBAS on 2026-12-09. Change them here or later in the process admin.
+DECLARE @r NVARCHAR(320) = N'nicolas.rivera@gsslatam.com', @v NVARCHAR(320) = N'viviana.gaitan@farmalogica.com',
+        @j NVARCHAR(320) = N'nicolas.rojas@gsslatam.com';
 DECLARE @approvers TABLE (id_company INT, stage NVARCHAR(20), email NVARCHAR(320));
 INSERT INTO @approvers VALUES
-  (1, N'owner', N''), (1, N'prices', N'viviana.gaitan@farmalogica.com'), (1, N'commercial', N''), (1, N'administrative', N''),
-  (2, N'owner', N''), (2, N'prices', N'viviana.gaitan@farmalogica.com'), (2, N'commercial', N''), (2, N'administrative', N''),
-  (3, N'owner', N''), (3, N'prices', N''), (3, N'commercial', N''), (3, N'administrative', N''),
-  (6, N'owner', N''), (6, N'prices', N''), (6, N'commercial', N''), (6, N'administrative', N''),
-  (7, N'owner', N''), (7, N'prices', N''), (7, N'commercial', N''), (7, N'administrative', N''),
-  (8, N'owner', N''), (8, N'prices', N''), (8, N'commercial', N''), (8, N'administrative', N''),
-  (9, N'owner', N''), (9, N'prices', N''), (9, N'commercial', N''), (9, N'administrative', N'');
+  (1, N'owner', @r), (1, N'prices', @v), (1, N'price_list', @r), (1, N'commercial', @r), (1, N'administrative', @r),
+  (2, N'owner', @r), (2, N'prices', @v), (2, N'price_list', @r), (2, N'commercial', @r), (2, N'administrative', @r),
+  (3, N'owner', @r), (3, N'prices', @j), (3, N'price_list', @r), (3, N'commercial', @j), (3, N'administrative', @j),
+  (6, N'owner', @r), (6, N'prices', @r), (6, N'price_list', @r), (6, N'commercial', @r), (6, N'administrative', @r),
+  (7, N'owner', @r), (7, N'prices', @r), (7, N'price_list', @r), (7, N'commercial', @r), (7, N'administrative', @r),
+  (8, N'owner', @r), (8, N'prices', @r), (8, N'price_list', @r), (8, N'commercial', @r), (8, N'administrative', @r),
+  (9, N'owner', @r), (9, N'prices', @r), (9, N'price_list', @r), (9, N'commercial', @r), (9, N'administrative', @r);
 
 /* ---------------------------------------------------------------- CHECKS (before any change) */
 IF EXISTS (SELECT 1 FROM @approvers WHERE LTRIM(RTRIM(email)) = N'')
   THROW 51602, N'There are empty approvers in @approvers. Fill them before running. Nothing was changed.', 1;
 IF EXISTS (SELECT 1 FROM @companies c WHERE NOT EXISTS (SELECT 1 FROM @approvers a WHERE a.id_company = c.id_company AND a.stage = N'owner')
                                        OR NOT EXISTS (SELECT 1 FROM @approvers a WHERE a.id_company = c.id_company AND a.stage = N'prices')
+                                       OR NOT EXISTS (SELECT 1 FROM @approvers a WHERE a.id_company = c.id_company AND a.stage = N'price_list')
                                        OR NOT EXISTS (SELECT 1 FROM @approvers a WHERE a.id_company = c.id_company AND a.stage = N'commercial')
                                        OR NOT EXISTS (SELECT 1 FROM @approvers a WHERE a.id_company = c.id_company AND a.stage = N'administrative'))
-  THROW 51603, N'Every company needs owner, prices, commercial and administrative approvers. Nothing was changed.', 1;
+  THROW 51603, N'Every company needs owner, prices, price_list, commercial and administrative approvers. Nothing was changed.', 1;
 IF EXISTS (SELECT 1 FROM @approvers a WHERE NOT EXISTS (SELECT 1 FROM dbo.[user] u WHERE u.email = a.email))
 BEGIN
   SELECT a.id_company, a.stage, a.email AS missing_user FROM @approvers a WHERE NOT EXISTS (SELECT 1 FROM dbo.[user] u WHERE u.email = a.email);
@@ -209,7 +212,7 @@ BEGIN TRY
       VALUES (N'Aplicar precios en SAP', @prices, 1, 0, NULL, 1, 1, 0, NULL, NULL, N'sap_executor', 1); SET @tp1 = SCOPE_IDENTITY();
       INSERT INTO dbo.task_sap_action (id_task, trigger_event, action_key, mapping, display_order, active) VALUES (@tp1, N'on_execute', N'prices.apply', NULL, 1, 1);
       INSERT INTO dbo.user_task_request_general (id_task, id_user)
-        SELECT @tp0, u.id FROM @approvers a JOIN dbo.[user] u ON u.email = a.email WHERE a.id_company = @company AND a.stage = N'prices';
+        SELECT @tp0, u.id FROM @approvers a JOIN dbo.[user] u ON u.email = a.email WHERE a.id_company = @company AND a.stage = N'price_list';
     END
 
     /* ---- Approvers in the pool of each authorization type */
@@ -217,7 +220,7 @@ BEGIN TRY
       SELECT DISTINCT x.type_id, u.id
       FROM @approvers a
       JOIN dbo.[user] u ON u.email = a.email
-      JOIN (VALUES (N'prices', @priceType), (N'commercial', @commercialType), (N'administrative', @adminType)) AS x(stage, type_id) ON x.stage = a.stage
+      JOIN (VALUES (N'prices', @priceType), (N'price_list', @priceType), (N'commercial', @commercialType), (N'administrative', @adminType)) AS x(stage, type_id) ON x.stage = a.stage
       WHERE a.id_company = @company
         AND NOT EXISTS (SELECT 1 FROM dbo.user_types_authorization ut WHERE ut.id_user = u.id AND ut.type_authorization = x.type_id);
 
