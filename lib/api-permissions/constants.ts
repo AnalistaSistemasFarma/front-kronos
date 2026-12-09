@@ -221,9 +221,9 @@ export function formatSubject(type: ApiClientType, ref: string | null, label: st
 
 /** Mensajes de proveedores y clientes (API SAP; la llamada sale solo del servidor de Kronos). */
 export const PORTAL_TERCEROS_NOT_CONFIGURED_MESSAGE =
-  'Falta configurar la conexión con la API SAP (SAP_API_URL y SAP_API_SYNERLINK_PRIVATE_KEY)';
+  'Falta configurar la conexión con Nexo GSS (SAP_API_URL y SAP_API_SYNERLINK_PRIVATE_KEY)';
 export const PORTAL_TERCEROS_UNREACHABLE_MESSAGE = 'No se pudo confirmar el proveedor o cliente en SAP';
-export const PORTAL_TERCEROS_SEARCH_ERROR_MESSAGE = 'No se pudo consultar la API SAP. Intenta de nuevo.';
+export const PORTAL_TERCEROS_SEARCH_ERROR_MESSAGE = 'No se pudo consultar Nexo GSS. Intenta de nuevo.';
 
 /** Mensajes de «qué ve en el portal» (API de la landing). */
 export const PORTAL_ACCESS_NOT_CONFIGURED_MESSAGE =

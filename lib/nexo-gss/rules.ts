@@ -349,3 +349,95 @@ export function parseViewColumnsResponse(body: unknown): ReportViewColumn[] | nu
   }
   return columns;
 }
+
+/* ───────────── Configured on the Nexo GSS server (GET /admin/catalogo) ───────────── */
+
+/** A view from Nexo GSS's code catalog: SynerLink shows it but cannot change it. */
+export interface ServerReportView {
+  name: string;
+  companies: string[];
+  fields: string[];
+  order: string;
+  /** Labels of the Nexo GSS servers that have it (filled by mergeServerCatalogs). */
+  servers: string[];
+}
+
+/** A report user from Nexo GSS's .env (REPORTES_USUARIOS): shown read-only, never with its hash. */
+export interface ServerReportUser {
+  name: string;
+  company: string;
+  views: string[];
+  /** Labels of the Nexo GSS servers that have it (filled by mergeServerCatalogs). */
+  servers: string[];
+}
+
+export interface ServerCatalog {
+  views: ServerReportView[];
+  users: ServerReportUser[];
+}
+
+const MAX_SERVER_ITEMS = 500;
+
+function stringList(value: unknown, max: number): string[] | null {
+  if (!Array.isArray(value) || value.length > max) return null;
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string' || item.length === 0 || item.length > 256) return null;
+    out.push(item);
+  }
+  return out;
+}
+
+/** `{"views":[…],"users":[…]}` from Nexo GSS → catalog. null when the shape does not match. */
+export function parseServerCatalogResponse(body: unknown): ServerCatalog | null {
+  const raw = asRecord(body);
+  if (!raw || !Array.isArray(raw.views) || !Array.isArray(raw.users)) return null;
+  if (raw.views.length > MAX_SERVER_ITEMS || raw.users.length > MAX_SERVER_ITEMS) return null;
+  const views: ServerReportView[] = [];
+  for (const item of raw.views) {
+    const v = asRecord(item);
+    if (!v || !isReportViewName(v.name)) return null;
+    const companies = stringList(v.companies, 50);
+    const fields = stringList(v.fields, MAX_COLUMNS);
+    if (!companies || !fields || typeof v.order !== 'string') return null;
+    views.push({ name: v.name, companies, fields, order: v.order.slice(0, 500), servers: [] });
+  }
+  const users: ServerReportUser[] = [];
+  for (const item of raw.users) {
+    const u = asRecord(item);
+    if (!u || typeof u.name !== 'string' || u.name.length === 0 || u.name.length > 50 || typeof u.company !== 'string') return null;
+    const userViews = stringList(u.views, MAX_SERVER_ITEMS);
+    if (!userViews) return null;
+    users.push({ name: u.name, company: u.company.slice(0, 50), views: userViews, servers: [] });
+  }
+  return { views, users };
+}
+
+/**
+ * Joins the catalogs of several Nexo GSS servers: the same view (by name) or the same user (by
+ * name, case-insensitive) appears once, with every server that has it. If a user differs between
+ * servers (company or views), each version is kept apart so nothing is hidden.
+ */
+export function mergeServerCatalogs(list: { server: string; catalog: ServerCatalog }[]): ServerCatalog {
+  const views = new Map<string, ServerReportView>();
+  const users = new Map<string, ServerReportUser>();
+  for (const { server, catalog } of list) {
+    for (const v of catalog.views) {
+      const found = views.get(v.name);
+      if (found) {
+        if (!found.servers.includes(server)) found.servers.push(server);
+      } else views.set(v.name, { ...v, servers: [server] });
+    }
+    for (const u of catalog.users) {
+      const key = `${u.name.toLowerCase()}|${u.company}|${[...u.views].sort().join('+')}`;
+      const found = users.get(key);
+      if (found) {
+        if (!found.servers.includes(server)) found.servers.push(server);
+      } else users.set(key, { ...u, servers: [server] });
+    }
+  }
+  return {
+    views: [...views.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    users: [...users.values()].sort((a, b) => a.name.localeCompare(b.name)),
+  };
+}
