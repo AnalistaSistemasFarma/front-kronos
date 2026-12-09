@@ -17,6 +17,7 @@ import type { AccesoConfigDto } from '../../lib/proyectos/config-agentes-tipos';
 import css from './proyectos.module.css';
 import { LineaEstadoAgente } from './EstadoAgente';
 import { useEstadosAgentes } from './useEstadosAgentes';
+import { markdownToPlainText } from '../../lib/proyectos/markdown-plain';
 import { BadgeSilenciado } from './BotonSilenciar';
 import { resumenTrabajando, vistaEstadoAgente, type EstadoAgenteProyectoDto } from '../../lib/proyectos/estado-agente';
 
@@ -40,6 +41,8 @@ function TarjetaProyecto({ p, onAbrir, estados }: { p: ProyectoResumenDto; onAbr
   const vista = r.primero ? { ...vistaEstadoAgente(r.primero, r.primero.agent.displayName), texto: r.texto } : null;
   // Con varias conversaciones, la actividad de una sola confundiría: solo con una.
   if (vista && r.n > 1) vista.actividad = null;
+  // The description is Markdown (2026-12-09); the clamped card shows it without the marks.
+  const descripcionPlana = useMemo(() => markdownToPlainText(p.description), [p.description]);
   return (
     <Card
       withBorder
@@ -83,9 +86,9 @@ function TarjetaProyecto({ p, onAbrir, estados }: { p: ProyectoResumenDto; onAbr
         </Group>
       </Group>
 
-      {p.description && (
+      {descripcionPlana && (
         <Text size='sm' c='dimmed' lineClamp={2} lh={1.45}>
-          {p.description}
+          {descripcionPlana}
         </Text>
       )}
 

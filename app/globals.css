@@ -8872,3 +8872,22 @@ summary {
     font-size: 15px;
   }
 }
+
+/* Project description / instructions rendered as Markdown (2026-12-09).
+   Same renderer as the chat (.chat-md); the box mimics a read-only input. */
+.proyecto-md-box {
+  border: 1px solid var(--app-border, var(--mantine-color-default-border));
+  border-radius: var(--mantine-radius-sm, 4px);
+  background-color: var(--app-surface, var(--mantine-color-body));
+  color: var(--app-text, var(--mantine-color-text));
+  padding: 8px 12px;
+  min-height: 60px;
+  max-height: 420px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.proyecto-md.chat-md {
+  font-size: 14px;
+  line-height: 1.55;
+}
