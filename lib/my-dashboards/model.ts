@@ -67,6 +67,8 @@ export interface SourceModel {
   maxLineMonths: number;
   /** Facts loaded per query (safety cap before aggregation). */
   maxFacts: number;
+  /** Oldest month a comparison (compare / ytd) may read, counted back from today (default 24). */
+  maxLookbackMonths?: number;
 }
 
 export const QUERY_LIMITS = {

@@ -41,6 +41,7 @@ import {
   type SourceModel,
 } from './model';
 import { filtersForBlock, type CrossFilter } from './cross-filter';
+import { DEFAULT_LOOKBACK_MONTHS, resolveTimeBlock, timeSpecOf, type TimeSpec } from './time-intelligence';
 import { blockSpecKey } from './live';
 import type { AuditEvent } from './resolve';
 import { resolveSourceNode } from './resolve';
@@ -156,7 +157,11 @@ export interface PivotView {
   columnLabel: string | null;
   measureLabel: string;
   agg: Aggregation;
-  format: MeasureDecl['format'];
+  /** 'percent' for pct_of_total; the time-intelligence comparison puts a % variation in the total column. */
+  format: MeasureDecl['format'] | 'percent';
+  /** Header and format of the total column when it is not a plain total (compare: "Variación %"). */
+  totalLabel?: string;
+  totalFormat?: 'percent';
   columnKeys: string[];
   rows: Array<{ key: string; cells: number[]; total: number }>;
   columnTotals: number[];
@@ -303,6 +308,8 @@ interface Plan {
   lines: boolean;
   role?: 'any' | 'requester' | 'responsible';
   filters: DimensionFilter[];
+  /** Filters without the block fixed ones (base of a stat pct_of_total). */
+  baseFilters: DimensionFilter[];
   ignored: string[];
   dateFilter: DateRangeValue | null;
 }
@@ -368,7 +375,8 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
     const ignored = all.filter((f) => !findDimension(model, f.dimension)?.filterable).map((f) => f.dimension);
     // Fixed filters of the block params (e.g. my_requests {sla: "overdue"}), checked like any filter.
     const fixed = SOURCE_REGISTRY.get(node.source)?.blockFilters?.(node.params) ?? [];
-    const filters = [...validateFilters(model, applicable), ...validateFilters(model, fixed)];
+    const baseFilters = validateFilters(model, applicable);
+    const filters = [...baseFilters, ...validateFilters(model, fixed)];
     const dims: string[] = [];
     const measures: string[] = [];
     if (node.view === 'pivot') {
@@ -395,7 +403,7 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
       );
     }
     const role = typeof params.role === 'string' ? (params.role as Plan['role']) : undefined;
-    return { node, id, entry, model, window, lines, role, filters, ignored, dateFilter };
+    return { node, id, entry, model, window, lines, role, filters, baseFilters, ignored, dateFilter };
   }
 
   async function resolveModelBlock(p: Plan): Promise<ResolvedBlock> {
@@ -413,6 +421,9 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
       truncated: set.truncated,
     };
     const displayCap = (n: number) => (exportMode ? entry.maxRows : Math.min(n, entry.maxRows));
+
+    const time = timeSpecOf(params);
+    if (time && node.view !== 'table') return resolveTimeModelBlock(p, base, time, displayCap);
 
     if (node.view === 'pivot') {
       const config = validatePivotConfig(model, { ...(params as Partial<PivotConfig>), ...(state.pivots[String(id)] ?? {}) });
@@ -601,6 +612,103 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
       out.export = {
         columns: [{ label: dim.label, numeric: false }, ...measures.map((m, i) => ({ label: measureTitle(decls[i], m.agg), numeric: true, format: decls[i].format }))],
         rows: result.rows.map((r) => [r.keys[0], ...r.values.map((v, i) => (decls[i].format === 'money' ? Math.round(v) : v))]),
+      };
+    }
+    return out;
+  }
+
+  /** compare / calc (./time-intelligence.ts): every window goes through the same factsFor (scope, cache, audit). */
+  async function resolveTimeModelBlock(p: Plan, base: ResolvedBlock, time: TimeSpec, displayCap: (n: number) => number): Promise<ResolvedBlock> {
+    const { node, id, model, entry } = p;
+    const params = node.params as Record<string, unknown>;
+    const view = node.view as 'chart' | 'stat' | 'pivot';
+    const pivotConfig = view === 'pivot' ? validatePivotConfig(model, { ...(params as Partial<PivotConfig>), ...(state.pivots[String(id)] ?? {}), ...(time.compare ? { columns: null } : {}) }) : undefined;
+    const measureKey = String(pivotConfig?.values ?? params.measure ?? model.measures[0].key);
+    const measure = findMeasure(model, measureKey);
+    if (!measure) throw new QueryValidationError(`unknown measure: ${measureKey}`);
+    const agg = pivotConfig?.agg ?? (params.agg as Aggregation | undefined) ?? measure.defaultAggregation;
+    if (!measure.aggregations.includes(agg)) throw new QueryValidationError(`aggregation not allowed for ${measure.key}`);
+    const requested = typeof params.limit === 'number' ? params.limit : 15;
+    const r = await resolveTimeBlock({
+      model,
+      view,
+      time,
+      measure,
+      agg,
+      filters: p.filters,
+      baseFilters: p.baseFilters,
+      range: p.dateFilter ?? p.window,
+      today,
+      maxWindowMonths: p.lines ? model.maxLineMonths : model.maxMonths,
+      maxLookbackMonths: model.maxLookbackMonths ?? DEFAULT_LOOKBACK_MONTHS,
+      groupBy: typeof params.groupBy === 'string' ? params.groupBy : undefined,
+      limit: exportMode ? entry.maxRows : Math.min(OPENUI_LIMITS.maxChartLabels, requested, entry.maxRows),
+      sort: params.sort === 'asc' || params.sort === 'desc' ? params.sort : undefined,
+      pivotConfig,
+      maxRows: displayCap(OPENUI_LIMITS.maxTableRows),
+      load: async (range) => (await factsFor(node.source, entry, { window: range, lines: p.lines, role: p.role }, id)).facts,
+    });
+    if (r.kind === 'stat') {
+      const leaf: ChatUiLeaf = { kind: 'stat', label: node.title ?? measureTitle(measure, agg), value: r.text, ...(node.hint || r.hint ? { hint: [node.hint, r.hint].filter(Boolean).join(' · ') } : {}), ...(r.trend ? { trend: r.trend } : {}) };
+      const out: ResolvedBlock = { ...base, leaf };
+      if (exportMode) out.export = { columns: [{ label: 'Indicador', numeric: false }, { label: 'Valor', numeric: true, format: r.percent ? undefined : measure.format }], rows: [[leaf.label, r.value]] };
+      return out;
+    }
+    if (r.kind === 'pivot') {
+      const res = r.result;
+      const pv: PivotView = {
+        rowLabel: findDimension(model, pivotConfig!.rows)!.label,
+        columnLabel: r.columnLabel ?? (pivotConfig!.columns ? findDimension(model, pivotConfig!.columns)!.label : null),
+        measureLabel: measureTitle(measure, agg),
+        agg,
+        format: r.percent ? 'percent' : measure.format,
+        ...(r.totalLabel ? { totalLabel: r.totalLabel } : {}),
+        ...(r.totalPercent ? { totalFormat: 'percent' as const } : {}),
+        columnKeys: res.columnKeys,
+        rows: res.rows,
+        columnTotals: res.columnTotals,
+        grandTotal: res.grandTotal,
+        hiddenRows: res.hiddenRows,
+        hiddenColumns: res.hiddenColumns,
+        config: pivotConfig!,
+        options: {
+          dimensions: model.dimensions.filter((d) => d.groupable).map((d) => ({ key: d.key, label: d.label })),
+          measures: model.measures.map((m) => ({ key: m.key, label: m.label, aggregations: m.aggregations })),
+        },
+      };
+      const out: ResolvedBlock = { ...base, pivot: pv, truncated: base.truncated || res.hiddenRows > 0 };
+      if (exportMode) {
+        const fmt = r.percent ? undefined : measure.format;
+        out.export = {
+          columns: [
+            { label: pv.rowLabel, numeric: false },
+            ...(pv.columnLabel ? res.columnKeys.map((c) => ({ label: c, numeric: true, format: fmt })) : []),
+            { label: r.totalLabel ?? `Total ${pv.measureLabel}`, numeric: true, format: r.totalPercent ? undefined : fmt },
+          ],
+          rows: [...res.rows.map((x) => [x.key, ...(pv.columnLabel ? x.cells : []), x.total]), ['Total', ...(pv.columnLabel ? res.columnTotals : []), res.grandTotal]],
+        };
+      }
+      return out;
+    }
+    const dimKey = typeof params.groupBy === 'string' ? params.groupBy : model.dimensions.find((d) => d.groupable)!.key;
+    const dim = findDimension(model, dimKey)!;
+    const leaf: ChatUiLeaf =
+      r.keys.length === 0
+        ? { kind: 'notice', tone: 'info', title: node.title ?? 'Gráfico', text: 'Sin datos con los filtros actuales.' }
+        : {
+            kind: 'chart',
+            chartType: node.chartType ?? 'bar',
+            title: node.title,
+            labels: r.labels.map((k) => k.slice(0, OPENUI_LIMITS.maxLabelChars)),
+            series: r.series.map((x) => ({ name: x.name.slice(0, OPENUI_LIMITS.maxLabelChars), values: measure.format === 'money' && !r.percent ? x.values.map(Math.round) : x.values })),
+            ...(r.format ? { format: r.format } : {}),
+          };
+    const interaction: BlockInteraction | undefined = dim.filterable ? { mode: 'filter', dimension: dimKey, dimensionLabel: dim.label, keys: r.keys } : undefined;
+    const out: ResolvedBlock = { ...base, leaf, interaction };
+    if (exportMode) {
+      out.export = {
+        columns: r.export.columns.map((c, i) => ({ label: c.label, numeric: i > 0, ...(i > 0 && !c.percent ? { format: measure.format } : {}) })),
+        rows: r.export.rows,
       };
     }
     return out;
