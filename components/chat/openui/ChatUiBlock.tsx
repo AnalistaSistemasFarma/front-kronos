@@ -1,12 +1,13 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Box, Button, Group, Paper, Stack, Table, Text } from '@mantine/core';
 import { IconArrowDownRight, IconArrowRight, IconArrowUpRight } from '@tabler/icons-react';
 import { trendDownColor, trendFlatColor, trendUpColor } from '../../../lib/charts/defaults';
 import { parseChatUi, type ChatUiNode } from '../../../lib/chat/openui/parse';
 import { useChatUiActions } from './ChatUiActions';
-import { ChartView, Sparkline } from './ChatUiCharts';
+import { ChartView, Sparkline, usePrefersReducedMotion } from './ChatUiCharts';
+import { countUpText } from '../../../lib/my-dashboards/count-up';
 
 /**
  * Renders one ```openui block of a chat message with SynerLink components
@@ -89,6 +90,36 @@ export function DataTableView({
 const TREND_ICON = { up: IconArrowUpRight, down: IconArrowDownRight, flat: IconArrowRight } as const;
 const TREND_COLOR = { up: trendUpColor, down: trendDownColor, flat: trendFlatColor } as const;
 
+const COUNT_UP_MS = 800;
+
+/**
+ * KPI value that counts up/down to a new value ("Mis tableros" live edit, 2026-12-10): the first
+ * value shows as is; later changes animate keeping the es-CO format of the text. Reduced motion jumps.
+ */
+function CountUpValue({ value }: { value: string }) {
+  const reduced = usePrefersReducedMotion();
+  const [shown, setShown] = useState(value);
+  const fromRef = useRef(value);
+  useEffect(() => {
+    const from = fromRef.current;
+    fromRef.current = value;
+    if (reduced || from === value || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+      setShown(value);
+      return;
+    }
+    let frame = 0;
+    const start = performance.now();
+    const step = (t: number) => {
+      const p = Math.min(1, (t - start) / COUNT_UP_MS);
+      setShown(countUpText(from, value, p));
+      if (p < 1) frame = window.requestAnimationFrame(step);
+    };
+    frame = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(frame);
+  }, [value, reduced]);
+  return <>{shown}</>;
+}
+
 export function StatCardView({ node }: { node: Extract<ChatUiNode, { kind: 'stat' }> }) {
   const Icon = node.trend ? TREND_ICON[node.trend] : null;
   return (
@@ -97,8 +128,8 @@ export function StatCardView({ node }: { node: Extract<ChatUiNode, { kind: 'stat
         {node.label}
       </Text>
       <Group gap={6} align='center' wrap='nowrap'>
-        <Text size='xl' fw={700}>
-          {node.value}
+        <Text size='xl' fw={700} style={{ fontVariantNumeric: 'tabular-nums' }} aria-label={node.value}>
+          <CountUpValue value={node.value} />
         </Text>
         {Icon && <Icon size={18} aria-hidden />}
       </Group>

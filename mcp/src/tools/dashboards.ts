@@ -2,6 +2,8 @@
  * "Mis tableros" tools (pilot 2026-12-10, Nicolás Rivera, SynerLink conv 6 msgs 1698–1712).
  *
  *   dashboard_sources_list (READ)  — data sources the OWNER may use, with their parameters.
+ *   dashboard_get (READ)           — current definition and recent versions of a page the
+ *                                    OWNER owns, so an agent can edit it ("Editar con IA", 2026-12-10).
  *   dashboard_save (WRITE, narrow) — validates a page definition against the component allowlist
  *                                    AND the sources the OWNER may use, then saves it as a PRIVATE
  *                                    page of the owner (generated_page + version + sources) and audits it.
@@ -35,7 +37,7 @@ import {
   type OwnerFacts,
 } from './dashboardsPolicy.js';
 
-export const DASHBOARD_TOOLS = ['dashboard_sources_list', 'dashboard_save'] as const;
+export const DASHBOARD_TOOLS = ['dashboard_sources_list', 'dashboard_get', 'dashboard_save'] as const;
 export const MY_DASHBOARDS_URL = '/process/my-dashboards';
 
 interface Ctx {
@@ -159,6 +161,50 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
     );
   }
 
+  if (allowed.has('dashboard_get')) {
+    server.tool(
+      'dashboard_get',
+      'Mis tableros (LECTURA). Devuelve la definición ACTUAL (OpenUI Lang) y las últimas versiones de un tablero de la persona dueña, para editarlo: cambie la definición y guárdela con dashboard_save (pageId) como una versión NUEVA. No devuelve datos.',
+      {
+        ...ownerArgs,
+        pageId: z.number().int().positive().describe('Id del tablero (el número de /process/my-dashboards/<id>).'),
+      },
+      async (args) => {
+        const audit = base('dashboard_get', { ownerEmail: args.ownerEmail, ownerUserId: args.ownerUserId, pageId: args.pageId });
+        try {
+          const owner = await resolveOwner(ctx.scope, args);
+          const pages = await queryReadOnly<{ id_page: number; title: string; owner_user_id: string; status: string; current_version_id: number | null }>(Prisma.sql`
+            SELECT id_page, title, owner_user_id, status, current_version_id FROM generated_page WHERE id_page = ${args.pageId}`);
+          const page = pages[0];
+          if (!page || page.status !== 'active' || page.owner_user_id !== owner.id) throw new DashboardRejection('el tablero no existe o no es de esa persona');
+          const versions = await queryReadOnly<{ id_version: number; version: number; spec: string; created_by_agent: string | null; created_at: Date }>(Prisma.sql`
+            SELECT TOP 10 id_version, version, spec, created_by_agent, created_at FROM generated_page_version WHERE id_page = ${page.id_page} ORDER BY version DESC`);
+          const current = versions.find((v) => v.id_version === page.current_version_id) ?? null;
+          await ctx.audit.log({ ...audit, outcome: 'ok', rows: 1 });
+          return textResult({
+            pageId: page.id_page,
+            title: page.title,
+            owner: { email: owner.email, name: owner.name },
+            currentVersion: current ? current.version : null,
+            definition: current?.spec ?? null,
+            versions: versions.map((v) => ({
+              version: v.version,
+              current: v.id_version === page.current_version_id,
+              createdByAgent: v.created_by_agent,
+              createdAt: new Date(v.created_at).toISOString(),
+            })),
+            url: `${MY_DASHBOARDS_URL}/${page.id_page}`,
+            next: 'Para cambiarlo, envíe la definición completa modificada a dashboard_save con este pageId: se crea una versión nueva y la persona puede deshacerla.',
+          });
+        } catch (err) {
+          const rejected = err instanceof DashboardRejection;
+          await ctx.audit.log({ ...audit, outcome: rejected ? 'denied' : 'error', error: (err as Error).message });
+          return textResult(rejected ? `Rechazado: ${(err as Error).message}` : 'Error: no se pudo leer el tablero.', true);
+        }
+      }
+    );
+  }
+
   if (allowed.has('dashboard_save') && ctx.scope.agentCode) {
     server.tool(
       'dashboard_save',
@@ -167,7 +213,12 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
         ...ownerArgs,
         title: z.string().trim().min(1).max(PAGE_POLICY.maxTitleChars).describe('Título del tablero.'),
         definition: z.string().min(1).max(PAGE_POLICY.maxSpecChars).describe('Definición en OpenUI Lang (ver la guía de dashboard_sources_list).'),
-        pageId: z.number().int().positive().optional().describe('Para guardar una NUEVA VERSIÓN de un tablero existente de la misma persona.'),
+        pageId: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe('Para guardar una NUEVA VERSIÓN de un tablero existente de la misma persona (nunca sobrescribe: la persona puede deshacerla). Lea antes la definición actual con dashboard_get.'),
       },
       async (args) => {
         const audit = base('dashboard_save', { ownerEmail: args.ownerEmail, ownerUserId: args.ownerUserId, title: args.title, pageId: args.pageId, characters: args.definition.length });

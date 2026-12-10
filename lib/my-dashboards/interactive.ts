@@ -40,6 +40,7 @@ import {
   type SourceModel,
 } from './model';
 import { filtersForBlock, type CrossFilter } from './cross-filter';
+import { blockSpecKey } from './live';
 import type { AuditEvent } from './resolve';
 import { resolveSourceNode } from './resolve';
 import { salesWindow } from './sources/olp-sales-summary';
@@ -176,6 +177,8 @@ export interface BlockExport {
 
 export interface ResolvedBlock {
   id: number;
+  /** Fingerprint of the block DEFINITION (./live.ts): lets the page highlight what a new version changed. */
+  specKey?: string;
   view: PageSourceNode['view'];
   source: string;
   title?: string;
@@ -614,7 +617,7 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
     }
   }
 
-  const blocks = await Promise.all(nodes.map((n, i) => resolveBlock(n, i)));
+  const blocks = await Promise.all(nodes.map(async (n, i) => ({ ...(await resolveBlock(n, i)), specKey: blockSpecKey(n) })));
 
   // Slicers: value lists come from the source facts in the viewer's scope (same window as the page).
   const slicers: Slicer[] = [];
