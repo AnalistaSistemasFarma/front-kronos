@@ -1,18 +1,18 @@
 'use client';
 
 /**
- * One "Mis tableros" page. The server resolves every data component with the permissions of the person
- * who opens it (/api/my-dashboards/[id]) and returns a closed tree drawn with the chat OpenUI renderer.
+ * One "Mis tableros" page. Page meta comes from /api/my-dashboards/[id]?meta=1; the data is resolved by the
+ * interactive view (components/my-dashboards/InteractiveDashboard) through /query with the permissions of the
+ * person who opens it: slicers, cross-filter, drill-down, pivot, refresh and Excel export.
  * The owner can edit the definition, archive the page or ask to share it (that creates a SynerLink request;
  * nothing is shared until an administrator approves it).
  */
 import { use, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Alert, Anchor, Badge, Button, Group, Loader, Modal, Stack, Text, Textarea, TextInput } from '@mantine/core';
-import { IconArrowLeft, IconRefresh, IconShare } from '@tabler/icons-react';
+import { IconArrowLeft, IconShare } from '@tabler/icons-react';
 import DashboardPageShell from '@/components/dashboard/DashboardPageShell';
-import { ChatUiTree } from '@/components/chat/openui/ChatUiBlock';
-import type { ChatUiNode } from '@/lib/chat/openui/parse';
+import InteractiveDashboard from '@/components/my-dashboards/InteractiveDashboard';
 
 interface PageData {
   id: number;
@@ -22,7 +22,6 @@ interface PageData {
   authorAgentCode: string | null;
   updatedAt: string;
   spec: string | null;
-  tree: ChatUiNode;
 }
 
 export default function MyDashboardPage({ params }: { params: Promise<{ id: string }> }) {
@@ -39,11 +38,12 @@ export default function MyDashboardPage({ params }: { params: Promise<{ id: stri
   const [reason, setReason] = useState('');
   const [shareResult, setShareResult] = useState<string | null>(null);
   const [shareBusy, setShareBusy] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const r = await fetch(`/api/my-dashboards/${encodeURIComponent(id)}`, { cache: 'no-store' });
+    const r = await fetch(`/api/my-dashboards/${encodeURIComponent(id)}?meta=1`, { cache: 'no-store' });
     const d = await r.json().catch(() => ({}));
     setLoading(false);
     if (!r.ok) {
@@ -75,6 +75,7 @@ export default function MyDashboardPage({ params }: { params: Promise<{ id: stri
     }
     setEditing(false);
     await load();
+    setReloadKey((k) => k + 1);
   };
 
   const archive = async () => {
@@ -126,9 +127,6 @@ export default function MyDashboardPage({ params }: { params: Promise<{ id: stri
       }
       toolbar={
         <Group gap='xs'>
-          <Button variant='default' leftSection={<IconRefresh size={16} />} onClick={() => void load()} loading={loading}>
-            Actualizar
-          </Button>
           {data?.isOwner && (
             <>
               <Button variant='light' leftSection={<IconShare size={16} />} onClick={() => setSharing(true)}>
@@ -178,7 +176,7 @@ export default function MyDashboardPage({ params }: { params: Promise<{ id: stri
           <Loader size='sm' />
         </Group>
       ) : (
-        data && <ChatUiTree root={data.tree} />
+        data && <InteractiveDashboard pageId={id} reloadKey={reloadKey} />
       )}
 
       <Modal opened={sharing} onClose={() => setSharing(false)} title='Compartir tablero' centered>

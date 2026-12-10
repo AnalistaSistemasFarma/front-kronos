@@ -139,7 +139,7 @@ export default function MyDashboardsPage() {
                 <TextInput label='Título' value={title} onChange={(e) => setTitle(e.currentTarget.value)} maxLength={200} />
                 <Textarea
                   label='Definición'
-                  description='Lenguaje OpenUI. Componentes: Stack, SourceTable, SourceChart y SourceStat. Un agente también puede crearlo por usted.'
+                  description='Lenguaje OpenUI. Componentes: Stack, SourceTable, SourceChart, SourceStat, PivotTable, Slicer (filtro) y DateRange (fechas). Un agente también puede crearlo por usted.'
                   value={spec}
                   onChange={(e) => setSpec(e.currentTarget.value)}
                   autosize

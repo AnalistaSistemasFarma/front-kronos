@@ -31,7 +31,16 @@ function SourceFallback({ source }: { source: string }) {
   );
 }
 
-function DataTableView({ node }: { node: Extract<ChatUiNode, { kind: 'table' }> }) {
+/** `onRowClick` (Mis tableros): clicking a row cross-filters or drills; `selectedRow` highlights it. */
+export function DataTableView({
+  node,
+  onRowClick,
+  selectedRow,
+}: {
+  node: Extract<ChatUiNode, { kind: 'table' }>;
+  onRowClick?: (index: number) => void;
+  selectedRow?: number | null;
+}) {
   return (
     <Box>
       {node.caption && (
@@ -52,7 +61,12 @@ function DataTableView({ node }: { node: Extract<ChatUiNode, { kind: 'table' }> 
           </Table.Thead>
           <Table.Tbody>
             {node.rows.map((row, r) => (
-              <Table.Tr key={r}>
+              <Table.Tr
+                key={r}
+                onClick={onRowClick ? () => onRowClick(r) : undefined}
+                style={onRowClick ? { cursor: 'pointer', fontWeight: selectedRow === r ? 700 : undefined } : undefined}
+                bg={selectedRow === r ? 'var(--mantine-primary-color-light)' : undefined}
+              >
                 {row.map((cell, i) => (
                   <Table.Td key={i} className='chat-md__td'>
                     {cell}
@@ -75,7 +89,7 @@ function DataTableView({ node }: { node: Extract<ChatUiNode, { kind: 'table' }> 
 const TREND_ICON = { up: IconArrowUpRight, down: IconArrowDownRight, flat: IconArrowRight } as const;
 const TREND_COLOR = { up: trendUpColor, down: trendDownColor, flat: trendFlatColor } as const;
 
-function StatCardView({ node }: { node: Extract<ChatUiNode, { kind: 'stat' }> }) {
+export function StatCardView({ node }: { node: Extract<ChatUiNode, { kind: 'stat' }> }) {
   const Icon = node.trend ? TREND_ICON[node.trend] : null;
   return (
     <Paper withBorder radius='md' p='sm' className='chat-ui__stat' style={{ minWidth: 140, flex: '1 1 140px' }}>
@@ -161,7 +175,7 @@ function ApprovalCardView({ node }: { node: Extract<ChatUiNode, { kind: 'approva
   );
 }
 
-function NoticeView({ node }: { node: Extract<ChatUiNode, { kind: 'notice' }> }) {
+export function NoticeView({ node }: { node: Extract<ChatUiNode, { kind: 'notice' }> }) {
   return (
     <Paper withBorder radius='md' p='sm' className='chat-ui__notice' data-testid='chat-ui-notice'>
       <Text size='sm' fw={600} c={node.tone === 'warning' ? 'orange' : undefined}>
