@@ -20,6 +20,15 @@ import { formatChartValue, formatPercent, rightAxisFormat } from '../../../lib/c
 
 export type ChartNode = Extract<ChatUiNode, { kind: 'chart' }>;
 
+/**
+ * Optional click support (used by "Mis tableros" for cross-filter and drill-down):
+ * `onSelect(index)` receives the index of the clicked label; `selected` dims the others.
+ */
+export interface ChartSelection {
+  onSelect?: (index: number) => void;
+  selected?: number | null;
+}
+
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 export function usePrefersReducedMotion(): boolean {
@@ -66,7 +75,7 @@ function ariaLabel(node: ChartNode): string {
 
 type CartesianKind = 'bar' | 'barH' | 'stacked' | 'line' | 'area' | 'combo';
 
-function CartesianChart({ node, kind, reduced }: { node: ChartNode; kind: CartesianKind; reduced: boolean }) {
+function CartesianChart({ node, kind, reduced, onSelect, selected }: { node: ChartNode; kind: CartesianKind; reduced: boolean } & ChartSelection) {
   const { categoricalPalette, labelColor } = useDashboardChartPalette();
   const format = node.format;
   const horizontal = kind === 'barH';
@@ -106,11 +115,12 @@ function CartesianChart({ node, kind, reduced }: { node: ChartNode; kind: Cartes
             order: 0,
           };
         }
+        const dimmed = selected !== null && selected !== undefined;
         return {
           type: 'bar' as const,
           label: s.name,
           data: s.values,
-          backgroundColor: color,
+          backgroundColor: dimmed ? node.labels.map((_, j) => (j === selected ? color : alpha(color, 0.3))) : color,
           borderColor: color,
           borderWidth: 0,
           borderRadius: 4,
@@ -120,7 +130,7 @@ function CartesianChart({ node, kind, reduced }: { node: ChartNode; kind: Cartes
         };
       }),
     };
-  }, [node, categoricalPalette, kind, lineLike, horizontal, lastIndex]);
+  }, [node, categoricalPalette, kind, lineLike, horizontal, lastIndex, selected]);
 
   const options = useMemo(() => {
     const valueTicks = { color: labelColor, callback: (v: string | number) => formatChartValue(Number(v), format, { compact: true }) };
@@ -173,18 +183,24 @@ function CartesianChart({ node, kind, reduced }: { node: ChartNode; kind: Cartes
         options={options as unknown as ChartOptions<typeof boxType>}
         height={height}
         entranceKey={reduced ? 'static' : `${kind}-${node.labels.length}`}
+        onChartClick={onSelect ? (index) => index !== null && onSelect(index) : undefined}
       />
     </div>
   );
 }
 
 /** Legend below a pie/donut: swatch, label, value and share. */
-function SliceLegend({ node, colors, total }: { node: ChartNode; colors: readonly string[]; total: number }) {
+function SliceLegend({ node, colors, total, onSelect, selected }: { node: ChartNode; colors: readonly string[]; total: number } & ChartSelection) {
   const values = node.series[0].values;
   return (
     <Box component='ul' className='chat-ui__legend' style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, display: 'flex', flexWrap: 'wrap', gap: '4px 14px' }}>
       {node.labels.map((label, i) => (
-        <Box component='li' key={i} style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+        <Box
+          component='li'
+          key={i}
+          onClick={onSelect ? () => onSelect(i) : undefined}
+          style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, cursor: onSelect ? 'pointer' : undefined, opacity: selected !== null && selected !== undefined && selected !== i ? 0.5 : 1 }}
+        >
           <span aria-hidden style={{ width: 10, height: 10, borderRadius: 3, background: colors[i % colors.length], flex: '0 0 auto' }} />
           <Text size='xs' style={{ overflowWrap: 'anywhere' }}>
             {label}: <b>{formatChartValue(values[i] ?? 0, node.format)}</b>{' '}
@@ -198,7 +214,7 @@ function SliceLegend({ node, colors, total }: { node: ChartNode; colors: readonl
   );
 }
 
-function PieChart({ node, reduced }: { node: ChartNode; reduced: boolean }) {
+function PieChart({ node, reduced, onSelect, selected }: { node: ChartNode; reduced: boolean } & ChartSelection) {
   const { categoricalPalette, isDark } = useDashboardChartPalette();
   const donut = node.chartType === 'donut';
   const values = node.series[0].values;
@@ -210,14 +226,17 @@ function PieChart({ node, reduced }: { node: ChartNode; reduced: boolean }) {
         {
           label: node.series[0].name,
           data: node.labels.map((_, i) => values[i] ?? 0),
-          backgroundColor: node.labels.map((_, i) => categoricalPalette[i % categoricalPalette.length]),
+          backgroundColor: node.labels.map((_, i) => {
+            const c = categoricalPalette[i % categoricalPalette.length];
+            return selected !== null && selected !== undefined && selected !== i ? alpha(c, 0.3) : c;
+          }),
           borderColor: isDark ? '#1f2840' : '#ffffff',
           borderWidth: 2,
           hoverOffset: 6,
         },
       ],
     }),
-    [node, values, categoricalPalette, isDark]
+    [node, values, categoricalPalette, isDark, selected]
   );
   const options = useMemo(
     () => ({
@@ -248,6 +267,7 @@ function PieChart({ node, reduced }: { node: ChartNode; reduced: boolean }) {
           options={options as ChartOptions<'doughnut'>}
           height={220}
           entranceKey={reduced ? 'static' : 'pie'}
+          onChartClick={onSelect ? (index) => index !== null && onSelect(index) : undefined}
         />
         {donut && (
           <Box
@@ -263,7 +283,7 @@ function PieChart({ node, reduced }: { node: ChartNode; reduced: boolean }) {
           </Box>
         )}
       </Box>
-      <SliceLegend node={node} colors={categoricalPalette} total={total} />
+      <SliceLegend node={node} colors={categoricalPalette} total={total} onSelect={onSelect} selected={selected} />
     </div>
   );
 }
@@ -286,7 +306,7 @@ function useEntrance(reduced: boolean): boolean {
   return shown;
 }
 
-function FunnelChart({ node, reduced }: { node: ChartNode; reduced: boolean }) {
+function FunnelChart({ node, reduced, onSelect, selected }: { node: ChartNode; reduced: boolean } & ChartSelection) {
   const { categoricalPalette } = useDashboardChartPalette();
   const shown = useEntrance(reduced);
   const values = node.labels.map((_, i) => node.series[0].values[i] ?? 0);
@@ -303,7 +323,10 @@ function FunnelChart({ node, reduced }: { node: ChartNode; reduced: boolean }) {
         const color = categoricalPalette[i % categoricalPalette.length];
         return (
           <Tooltip key={i} label={fromPrev ? `${fromPrev} de la etapa anterior` : node.series[0].name} withArrow>
-            <Box style={{ marginBottom: 6 }}>
+            <Box
+              style={{ marginBottom: 6, cursor: onSelect ? 'pointer' : undefined, opacity: selected !== null && selected !== undefined && selected !== i ? 0.5 : 1 }}
+              onClick={onSelect ? () => onSelect(i) : undefined}
+            >
               <Group justify='space-between' gap={6} wrap='nowrap'>
                 <Text size='xs' fw={600} style={{ overflowWrap: 'anywhere' }}>
                   {label}
@@ -457,16 +480,16 @@ function HeatmapChart({ node, reduced }: { node: ChartNode; reduced: boolean }) 
   );
 }
 
-export function ChartView({ node }: { node: ChartNode }) {
+export function ChartView({ node, onSelect, selected }: { node: ChartNode } & ChartSelection) {
   const reduced = usePrefersReducedMotion();
   let body: ReactNode;
   switch (node.chartType) {
     case 'pie':
     case 'donut':
-      body = <PieChart node={node} reduced={reduced} />;
+      body = <PieChart node={node} reduced={reduced} onSelect={onSelect} selected={selected} />;
       break;
     case 'funnel':
-      body = <FunnelChart node={node} reduced={reduced} />;
+      body = <FunnelChart node={node} reduced={reduced} onSelect={onSelect} selected={selected} />;
       break;
     case 'gauge':
       body = <GaugeChart node={node} reduced={reduced} />;
@@ -475,7 +498,7 @@ export function ChartView({ node }: { node: ChartNode }) {
       body = <HeatmapChart node={node} reduced={reduced} />;
       break;
     default:
-      body = <CartesianChart node={node} kind={node.chartType} reduced={reduced} />;
+      body = <CartesianChart node={node} kind={node.chartType} reduced={reduced} onSelect={onSelect} selected={selected} />;
   }
   return (
     <Box className='chat-ui__chart' style={{ minWidth: 0, maxWidth: '100%' }}>
