@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SAP_COLUMN_NAMES, sapDocumentRows, sapFamilyPaths, SAP_FAMILIES, type SapDocument } from '../sap-documents';
-import { buildCatalogSource, buildModel } from '../source-factory';
+import { buildCatalogSource, buildModel, type CatalogSapDeps } from '../source-factory';
 import { baseCatalogEntry } from '../entry';
 import { checkSourceConfig } from '../validate';
 import { effectiveModel, aggregate } from '../../my-dashboards/model';
@@ -96,7 +96,7 @@ describe('purchases_summary through the catalog (configuration, not code)', () =
       if (path.startsWith('PurchaseCreditNotes')) return companyId === 3 ? [credit] : [];
       return [];
     });
-    const sap = { enabled: true, companies: async () => [{ id: 3, name: 'ONELATAMPHARMA' }, { id: 8, name: 'GSS' }, { id: 1, name: 'FARMALOGICA S.A.' }], getAll };
+    const sap: CatalogSapDeps = { enabled: true, companies: async () => [{ id: 3, name: 'ONELATAMPHARMA' }, { id: 8, name: 'GSS' }, { id: 1, name: 'FARMALOGICA S.A.' }], getAll: getAll as unknown as CatalogSapDeps['getAll'] };
     const built = buildCatalogSource(checkSourceConfig(purchases(), SAP_COLUMN_NAMES).config, new Set(SAP_COLUMN_NAMES.map((c) => c.toLowerCase())), { exec: vi.fn(), departmentsOf: async () => [], sap, now: () => new Date('2026-12-10T15:00:00Z') });
     return { built, getAll };
   }
