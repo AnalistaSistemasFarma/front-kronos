@@ -13,6 +13,8 @@ import { isSensitiveColumn } from '../my-dashboards/columns';
 import { formatHierarchies, parseHierarchies, parseMapping } from './db-format';
 import { familyColumns, SAP_CONNECTION_KEY, SAP_DOCUMENT_COLUMNS, SAP_FAMILIES } from './sap-documents';
 import type { ValueMapRow } from './value-maps';
+import { parseViewMetadata, SAP_VIEW_EXTRA_COLUMNS, SAP_VIEW_NAME_PATTERN, SAP_VIEWS_CONNECTION_KEY, type SapViewColumn } from './sap-views';
+import { companySapGetAll, companySapGetText, sapCompanies, sapSourcesEnabled } from '../my-dashboards/db';
 import {
   CATALOG_AGGREGATIONS,
   type CatalogAggregation,
@@ -139,7 +141,7 @@ export async function loadCatalogConfigs(): Promise<CatalogSourceConfig[]> {
     sourceId: s.id_data_source,
     key: s.source_key,
     label: s.label,
-    originType: s.origin_type === 'sap_documents' ? ('sap_documents' as const) : ('sql_view' as const),
+    originType: s.origin_type === 'sap_documents' ? ('sap_documents' as const) : s.origin_type === 'sap_view' ? ('sap_view' as const) : ('sql_view' as const),
     connection: s.origin_connection,
     object: s.origin_object,
     dateColumn: s.date_column,
@@ -163,6 +165,7 @@ export interface ViewColumn {
 
 /** sys.columns of a view on an allowlisted connection (empty when it does not exist). */
 export async function viewColumns(connection: string, object: string): Promise<ViewColumn[]> {
+  if (connection === SAP_VIEWS_CONNECTION_KEY) return sapViewColumns(object);
   if (connection === SAP_CONNECTION_KEY) {
     const family = SAP_FAMILIES.get(object);
     return family ? familyColumns(family).map((c) => ({ name: c.name, typeName: c.typeName, nullable: true })) : [];
@@ -173,6 +176,7 @@ export async function viewColumns(connection: string, object: string): Promise<V
 
 export async function listViews(connection: string): Promise<string[]> {
   if (connection === SAP_CONNECTION_KEY) return [...SAP_FAMILIES.keys()];
+  if (connection === SAP_VIEWS_CONNECTION_KEY) return (await sapViewsCatalog()).names;
   const rows = await execOnConnection(connection, buildViewsQuery());
   return rows.map((r) => String(r.object_name));
 }
@@ -249,12 +253,20 @@ export interface NewSourceInput {
 }
 
 /** Suggested fields of a new source from its columns (the admin reviews them before activating). */
+/**
+ * Column names suggested as SENSITIVE when a source is registered (the admin may change it):
+ * prices, unit costs, margins and payment amounts (Nicolás Rivera, 2026-12-10). SAP views use
+ * Spanish column names, so both languages are matched. Names that look like costs or margins
+ * are already blocked by the code floor (lib/my-dashboards/columns.ts).
+ */
+const SENSITIVE_BY_DEFAULT = /(price|precio|unit_?cost|costo|margin|margen|payment|pago|paid|pagado)/i;
+
 export function suggestFields(columns: readonly ViewColumn[]): Array<Omit<CatalogField, 'id'>> {
   return columns.slice(0, 60).map((c, i) => {
     const dataType = suggestDataType(c.typeName);
     const key = c.name.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^[^a-z]+/, '').slice(0, 32) || `field_${i + 1}`;
     const blocked = isSensitiveColumn(c.name);
-    const sensitive = SAP_DOCUMENT_COLUMNS.some((s) => s.name === c.name && s.sensitive);
+    const sensitive = SAP_DOCUMENT_COLUMNS.some((s) => s.name === c.name && s.sensitive) || SENSITIVE_BY_DEFAULT.test(c.name);
     const measure = dataType === 'number' && !/(^id$|_id$|^id_|code|year|month)/i.test(c.name);
     return {
       columnName: c.name,
@@ -288,7 +300,7 @@ export async function createSource(input: NewSourceInput, fields: ReadonlyArray<
     const id = created[0].id;
     await tx.$executeRaw`
       INSERT INTO dbo.data_catalog_source (id_data_source, origin_type, origin_connection, origin_object, date_column, max_lookback_months, max_facts, summary_label, override_code, version, updated_by)
-      VALUES (${id}, ${input.connection === SAP_CONNECTION_KEY ? 'sap_documents' : 'sql_view'}, ${input.connection}, ${input.object}, ${input.dateColumn}, ${input.maxLookbackMonths}, ${input.maxFacts}, ${input.summaryLabel}, 0, 1, ${by})`;
+      VALUES (${id}, ${input.connection === SAP_CONNECTION_KEY ? 'sap_documents' : input.connection === SAP_VIEWS_CONNECTION_KEY ? 'sap_view' : 'sql_view'}, ${input.connection}, ${input.object}, ${input.dateColumn}, ${input.maxLookbackMonths}, ${input.maxFacts}, ${input.summaryLabel}, 0, 1, ${by})`;
     await insertFields(tx, id, fields);
     await logChange(tx, id, input.key, 'source', 'create', by, { ...input, fields: fields.length });
     return id;
@@ -538,4 +550,41 @@ export async function deleteValueMapRow(id: number, by: string): Promise<void> {
     await tx.$executeRaw`DELETE FROM dbo.data_catalog_value_map WHERE id_map = ${id}`;
     await logChange(tx, null, prev[0].map_key, 'value_map', 'delete', by, { before: toValueMapRow(prev[0]) });
   });
+}
+
+// ---------------------------------------------------------------------------
+// SAP views exposed to the Service Layer (./sap-views.ts), read only
+// ---------------------------------------------------------------------------
+
+let viewsCache: { at: number; value: { names: string[]; columns: Map<string, SapViewColumn[]> } } | null = null;
+
+/** Views of every company with Service Layer (SQLViews) and their columns ($metadata), cached 10 minutes. */
+export async function sapViewsCatalog(): Promise<{ names: string[]; columns: Map<string, SapViewColumn[]> }> {
+  if (viewsCache && Date.now() - viewsCache.at < 10 * 60_000) return viewsCache.value;
+  const columns = new Map<string, SapViewColumn[]>();
+  if (sapSourcesEnabled()) {
+    for (const company of await sapCompanies()) {
+      try {
+        const listed = await companySapGetAll<{ Name?: string }>(company.id, 'SQLViews?$select=Name', 1000);
+        const missing = listed.map((v) => String(v.Name ?? '')).filter((n) => SAP_VIEW_NAME_PATTERN.test(n) && !columns.has(n));
+        if (missing.length === 0) continue;
+        const meta = parseViewMetadata(await companySapGetText(company.id, 'view.svc/$metadata'));
+        for (const n of missing) {
+          const cols = meta.get(n) ?? [...meta.entries()].find(([k]) => k.toLowerCase() === n.toLowerCase())?.[1];
+          if (cols) columns.set(n, cols);
+        }
+      } catch (error) {
+        console.warn(`[data-catalog] SAP views of company ${company.id}:`, error instanceof Error ? error.message.slice(0, 200) : error);
+      }
+    }
+  }
+  const value = { names: [...columns.keys()].sort((a, b) => a.localeCompare(b)), columns };
+  viewsCache = { at: Date.now(), value };
+  return value;
+}
+
+async function sapViewColumns(view: string): Promise<ViewColumn[]> {
+  const cols = (await sapViewsCatalog()).columns.get(view);
+  if (!cols) return [];
+  return [...SAP_VIEW_EXTRA_COLUMNS, ...cols].map((c) => ({ name: c.name, typeName: c.typeName, nullable: true }));
 }

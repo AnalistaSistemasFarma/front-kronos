@@ -12,6 +12,7 @@
  * The administrator picks one of these keys; a connection string never comes from the database
  * or the browser.
  */
+import { SAP_VIEWS_CONNECTION_KEY } from './sap-views';
 import 'server-only';
 import sql from 'mssql';
 import { getPool, sql as appSql } from '../mssqlPool';
@@ -60,6 +61,7 @@ export function listConnections() {
   return [
     ...connectionKeysFromEnv(process.env).map(describeConnection),
     { key: SAP_CONNECTION_KEY, label: 'SAP Business One · Service Layer (documentos, solo lectura)', available: sap, readOnlyLogin: true },
+    { key: SAP_VIEWS_CONNECTION_KEY, label: 'SAP Business One · vistas expuestas al Service Layer (solo lectura)', available: sap, readOnlyLogin: true },
   ];
 }
 
