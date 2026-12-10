@@ -41,6 +41,8 @@ export interface SapEntity {
   label: string;
   /** Prefix of DocLabel, e.g. "OC 123 · Proveedor". */
   short: string;
+  /** Purchase requests have no business partner nor salesperson: the person is the requester (RequesterName). */
+  requester?: boolean;
 }
 
 export type SapFamilyGroup = 'purchasing' | 'sales' | 'banking' | 'inventory';
@@ -68,7 +70,7 @@ export interface SapFamily {
 }
 
 const E = {
-  purchaseRequest: { name: 'PurchaseRequests', objectType: 1470000113, sign: 1, label: 'Solicitud de compra', short: 'SC' },
+  purchaseRequest: { name: 'PurchaseRequests', objectType: 1470000113, sign: 1, label: 'Solicitud de compra', short: 'SC', requester: true },
   purchaseOrder: { name: 'PurchaseOrders', objectType: 22, sign: 1, label: 'Orden de compra', short: 'OC' },
   goodsReceiptPo: { name: 'PurchaseDeliveryNotes', objectType: 20, sign: 1, label: 'Entrada de mercancía', short: 'EM' },
   apInvoice: { name: 'PurchaseInvoices', objectType: 18, sign: 1, label: 'Factura de proveedor', short: 'F' },
@@ -228,6 +230,8 @@ export function lookupsNeeded(columns: Iterable<string>): Set<NonNullable<SapCol
 
 const LEGACY_HEADER = 'DocEntry,DocNum,DocDate,CardCode,CardName,SalesPersonCode,DocCurrency,DocTotal,VatSum,WTAmount,DiscountPercent,Cancelled';
 const DOCUMENT_HEADER = `${LEGACY_HEADER},CreationDate,DocumentStatus`;
+/** Purchase requests: the Service Layer refuses CardCode / CardName / SalesPersonCode on them. */
+const REQUEST_HEADER = 'DocEntry,DocNum,DocDate,RequesterName,DocCurrency,DocTotal,VatSum,WTAmount,DiscountPercent,Cancelled,CreationDate,DocumentStatus';
 const DOCUMENT_LINE = 'LineNum,ItemCode,ItemDescription,Quantity,LineTotal,WarehouseCode,CostingCode,AccountCode,UnitPrice,LineStatus,BaseType,BaseEntry,BaseLine';
 const TRANSFER_HEADER = 'DocEntry,DocNum,DocDate,CreationDate,CardCode,CardName,SalesPersonCode,DocumentStatus';
 const TRANSFER_LINE = 'LineNum,ItemCode,ItemDescription,Quantity,WarehouseCode,FromWarehouseCode,BaseType,BaseEntry,LineStatus';
@@ -257,7 +261,7 @@ export function sapFamilyPaths(family: SapFamily, window: { from: string; to: st
     // $orderby is REQUIRED: without it the Service Layer pages ($skip) over an unstable order and
     // repeats some rows while it skips others (verified in PRUEBAS 2026-12-10: 5.985 purchase orders
     // read as 5.411 to 5.630 distinct ones, different on every run).
-    const out: SapPath = { entity, path: `${entity.name}?$select=${header}&$filter=${range('')}&$orderby=DocEntry` };
+    const out: SapPath = { entity, path: `${entity.name}?$select=${entity.requester ? REQUEST_HEADER : header}&$filter=${range('')}&$orderby=DocEntry` };
     if (lines && family.kind !== 'payment') {
       const coll = linesCollection(family.kind);
       const e = entity.name;
@@ -303,6 +307,7 @@ export interface SapDocument {
   DiscountPercent?: number;
   Cancelled?: string;
   DocumentStatus?: string | null;
+  RequesterName?: string | null;
   DocumentLines?: SapDocumentLine[];
   CashSum?: number;
   TransferSum?: number;
@@ -388,7 +393,7 @@ export function sapDocumentRows(
       CardCode: cardCode,
       CardName: txt(d.CardName),
       CardGroup: cardCode ? lookups.partnerGroups?.get(cardCode) ?? 'Sin grupo' : 'Sin grupo',
-      SalesPersonName: salesPerson ?? options.buyerFallback ?? 'Sin comprador',
+      SalesPersonName: entity.requester ? txt(d.RequesterName) ?? 'Sin solicitante' : salesPerson ?? options.buyerFallback ?? 'Sin comprador',
       DocStatus: payment ? (d.Cancelled === 'tYES' ? 'Cancelado' : 'Registrado') : statusOf(d),
       // Ryan's local currency code is "$": every company of the group keeps its books in COP.
       DocCurrency: txt(d.DocCurrency) === '$' ? 'COP' : txt(d.DocCurrency),
