@@ -51,6 +51,11 @@ describe('theme validation', () => {
     expect(olp.logo?.light).toMatch(/^\/brands\/olp\//);
   });
 
+  it('GSS uses the corporate logo (not the SynerLink product logo) in light and dark', () => {
+    const gss = DASHBOARD_THEMES.gss;
+    expect(gss.logo).toEqual({ light: '/brands/gss/logo-gss.png', dark: '/brands/gss/logo-gss.png' });
+  });
+
   it('every theme has 8-color palettes for both schemes; non-official ones are flagged', () => {
     for (const k of THEME_KEYS) {
       const t = DASHBOARD_THEMES[k];

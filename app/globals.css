@@ -9091,10 +9091,14 @@ body.dashboard-chat-docked .app-page-shell {
   background-position: bottom;
 }
 .dash-theme__logo {
-  height: 40px;
+  /* Fixed height, natural width: square logos (GSS) and wide logos (OLP) keep their ratio. */
+  display: block;
+  height: 44px;
   width: auto;
-  max-width: 180px;
+  max-width: min(180px, 40vw);
+  flex-shrink: 0;
   object-fit: contain;
+  border-radius: 6px;
 }
 .dash-theme__wordmark {
   color: var(--dash-brand);
