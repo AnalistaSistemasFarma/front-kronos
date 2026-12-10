@@ -1,37 +1,89 @@
 /**
- * Catalog origin "sap_documents": standard SAP Business One marketing documents read from
- * the Service Layer of each company (sap_endpoints), GET only — the same read path as
- * olp_sales_summary. No SQL against SAP and no SAP objects are created.
+ * Catalog origin "sap_documents": standard SAP Business One documents read from the Service
+ * Layer of each company (sap_endpoints), GET only — the same read path as olp_sales_summary.
+ * No SQL against SAP and no SAP objects are created.
  *
- * A FAMILY is a fixed set of SAP entities with a sign (e.g. purchases = purchase invoices
+ * A FAMILY is a fixed set of SAP entities (with a sign, e.g. purchases = purchase invoices
  * minus purchase credit notes). Its COLUMNS play the role sys.columns plays for a SQL view:
  * the administrator maps catalog fields to them, and only these names are accepted. Adding a
  * family or a column is a code change (reviewed); using them is configuration.
  *
+ * Every family exposes the same standard columns (company, number, date, business partner,
+ * salesperson / buyer, status, currency, amounts in local currency and, on lines, item, item
+ * group, quantity and line total), so any family can be registered from the admin screen.
+ *
  * Two fact grains (like olp_sales_summary):
- *   - header: one row per document (NetAmount = DocTotal − VatSum + WTAmount, signed);
- *   - line:   one row per document line (NetAmount = LineTotal × (1 − header discount %), signed),
- *             needed by line columns (item, item group, quantity, cost center, unit price).
- * Cancelled documents are skipped. Amounts are in local currency.
+ *   - header: one row per document;
+ *   - line:   one row per document line, needed by line columns (item, item group, quantity…).
+ *     Lines are read with $crossjoin and a short $select (about 10 fields instead of ~140 per
+ *     line): verified in PRUEBAS 2026-12-10, 20.000 lines of Farmalógica in 16 s.
+ *     Document-level columns (DocCountFlag, CancelledPct…) are filled only on the FIRST line of
+ *     each document, so an average or median over line facts is still one value per document.
+ *
+ * Amounts are in local currency. Families with includeCancelled = false skip cancelled
+ * documents (purchases / sales: net amounts); the others keep them with status "Cancelado" and
+ * a null amount, so "% cancelados" can be measured while sums ignore them.
  */
 export const SAP_CONNECTION_KEY = 'sap_sl';
 
+/** Shape of the entity: marketing documents (OPOR, OINV…), stock transfers or payments. */
+export type SapEntityKind = 'document' | 'transfer' | 'payment';
+
 export interface SapEntity {
+  /** Service Layer entity set. */
   name: string;
+  /** SAP object type (ObjType / BaseType), e.g. 22 = purchase order. */
+  objectType: number;
   sign: 1 | -1;
   /** Value of the DocType column. */
   label: string;
+  /** Prefix of DocLabel, e.g. "OC 123 · Proveedor". */
+  short: string;
 }
+
+export type SapFamilyGroup = 'purchasing' | 'sales' | 'banking' | 'inventory';
 
 export interface SapFamily {
   key: string;
   label: string;
+  group: SapFamilyGroup;
+  kind: SapEntityKind;
   entities: readonly SapEntity[];
   /** Months a header query may span. */
   maxMonths: number;
-  /** Months a line-level query may span (lines are heavy). */
+  /** Months a line-level query may span. */
   maxLineMonths: number;
+  /** false: cancelled documents are skipped (net amount families). */
+  includeCancelled: boolean;
+  /** Label of the business partner for this family (Proveedor / Cliente / Socio de negocios). */
+  partnerLabel: string;
 }
+
+const E = {
+  purchaseRequest: { name: 'PurchaseRequests', objectType: 1470000113, sign: 1, label: 'Solicitud de compra', short: 'SC' },
+  purchaseOrder: { name: 'PurchaseOrders', objectType: 22, sign: 1, label: 'Orden de compra', short: 'OC' },
+  goodsReceiptPo: { name: 'PurchaseDeliveryNotes', objectType: 20, sign: 1, label: 'Entrada de mercancía', short: 'EM' },
+  apInvoice: { name: 'PurchaseInvoices', objectType: 18, sign: 1, label: 'Factura de proveedor', short: 'F' },
+  apCreditNote: { name: 'PurchaseCreditNotes', objectType: 19, sign: -1, label: 'Nota crédito de proveedor', short: 'NC' },
+  quotation: { name: 'Quotations', objectType: 23, sign: 1, label: 'Oferta de venta', short: 'OV' },
+  salesOrder: { name: 'Orders', objectType: 17, sign: 1, label: 'Pedido de cliente', short: 'PED' },
+  delivery: { name: 'DeliveryNotes', objectType: 15, sign: 1, label: 'Entrega', short: 'ENT' },
+  arInvoice: { name: 'Invoices', objectType: 13, sign: 1, label: 'Factura', short: 'F' },
+  arCreditNote: { name: 'CreditNotes', objectType: 14, sign: -1, label: 'Nota crédito', short: 'NC' },
+} satisfies Record<string, SapEntity>;
+
+/** Documents with the standard marketing shape (header + DocumentLines). */
+const doc = (key: string, label: string, group: SapFamilyGroup, entity: SapEntity, partnerLabel: string): SapFamily => ({
+  key,
+  label,
+  group,
+  kind: 'document',
+  entities: [entity],
+  maxMonths: 24,
+  maxLineMonths: 24,
+  includeCancelled: true,
+  partnerLabel,
+});
 
 export const SAP_FAMILIES: ReadonlyMap<string, SapFamily> = new Map(
   (
@@ -39,23 +91,35 @@ export const SAP_FAMILIES: ReadonlyMap<string, SapFamily> = new Map(
       {
         key: 'purchases',
         label: 'Compras: facturas de proveedor menos notas crédito de proveedor',
-        entities: [
-          { name: 'PurchaseInvoices', sign: 1, label: 'Factura de proveedor' },
-          { name: 'PurchaseCreditNotes', sign: -1, label: 'Nota crédito de proveedor' },
-        ],
+        group: 'purchasing',
+        kind: 'document',
+        entities: [E.apInvoice, E.apCreditNote],
         maxMonths: 12,
         maxLineMonths: 6,
+        includeCancelled: false,
+        partnerLabel: 'Proveedor',
       },
       {
         key: 'sales',
         label: 'Ventas: facturas de cliente menos notas crédito de cliente',
-        entities: [
-          { name: 'Invoices', sign: 1, label: 'Factura' },
-          { name: 'CreditNotes', sign: -1, label: 'Nota crédito' },
-        ],
+        group: 'sales',
+        kind: 'document',
+        entities: [E.arInvoice, E.arCreditNote],
         maxMonths: 12,
         maxLineMonths: 3,
+        includeCancelled: false,
+        partnerLabel: 'Cliente',
       },
+      doc('purchase_requests', 'Solicitudes de compra (OPRQ)', 'purchasing', E.purchaseRequest, 'Proveedor'),
+      doc('purchase_orders', 'Órdenes de compra (OPOR)', 'purchasing', E.purchaseOrder, 'Proveedor'),
+      doc('goods_receipt_po', 'Entradas de mercancía de compra (OPDN)', 'purchasing', E.goodsReceiptPo, 'Proveedor'),
+      doc('ap_invoices', 'Facturas de proveedor (OPCH)', 'purchasing', E.apInvoice, 'Proveedor'),
+      doc('ap_credit_notes', 'Notas crédito de proveedor (ORPC)', 'purchasing', E.apCreditNote, 'Proveedor'),
+      doc('sales_quotations', 'Ofertas de venta (OQUT)', 'sales', E.quotation, 'Cliente'),
+      doc('sales_orders', 'Pedidos de cliente (ORDR)', 'sales', E.salesOrder, 'Cliente'),
+      doc('deliveries', 'Entregas (ODLN)', 'sales', E.delivery, 'Cliente'),
+      doc('ar_invoices', 'Facturas de cliente (OINV)', 'sales', E.arInvoice, 'Cliente'),
+      doc('ar_credit_notes', 'Notas crédito de cliente (ORIN)', 'sales', E.arCreditNote, 'Cliente'),
     ] satisfies SapFamily[]
   ).map((f) => [f.key, f])
 );
@@ -69,10 +133,14 @@ export interface SapColumn {
   signed?: boolean;
   /** Suggested sensitivity when the field is created. */
   sensitive?: boolean;
+  /** Kinds of family that have this column (default: every kind). */
+  kinds?: readonly SapEntityKind[];
+  /** Needs a lookup read from SAP only when a field uses it. */
+  lookup?: 'itemGroups' | 'partnerGroups';
   description: string;
 }
 
-/** The "columns" of every family (what sys.columns is for a view). */
+/** The "columns" of the families (what sys.columns is for a view). */
 export const SAP_DOCUMENT_COLUMNS: readonly SapColumn[] = [
   { name: 'CompanyId', typeName: 'int', line: false, description: 'Empresa (id SynerLink)' },
   { name: 'CompanyName', typeName: 'nvarchar', line: false, description: 'Empresa' },
@@ -81,42 +149,110 @@ export const SAP_DOCUMENT_COLUMNS: readonly SapColumn[] = [
   { name: 'DocNum', typeName: 'int', line: false, description: 'Número del documento' },
   { name: 'DocLabel', typeName: 'nvarchar', line: false, description: 'Documento: tipo, número y socio' },
   { name: 'DocDate', typeName: 'date', line: false, description: 'Fecha contable' },
+  { name: 'CreationDate', typeName: 'date', line: false, description: 'Fecha de creación en SAP' },
   { name: 'CardCode', typeName: 'nvarchar', line: false, description: 'Código del socio de negocios' },
   { name: 'CardName', typeName: 'nvarchar', line: false, description: 'Socio de negocios (proveedor o cliente)' },
+  { name: 'CardGroup', typeName: 'nvarchar', line: false, lookup: 'partnerGroups', description: 'Grupo del socio de negocios' },
   { name: 'SalesPersonName', typeName: 'nvarchar', line: false, description: 'Comprador o vendedor del documento (SalesPersons)' },
+  { name: 'DocStatus', typeName: 'nvarchar', line: false, description: 'Estado: Abierto, Cerrado o Cancelado' },
   { name: 'DocCurrency', typeName: 'nvarchar', line: false, description: 'Moneda del documento' },
-  { name: 'NetAmount', typeName: 'decimal', line: false, signed: true, description: 'Neto sin IVA en moneda local (cabecera o línea según el detalle)' },
+  { name: 'NetAmount', typeName: 'decimal', line: false, signed: true, description: 'Neto sin IVA en moneda local (cabecera o línea según el detalle); vacío si el documento está cancelado' },
+  { name: 'DocTotal', typeName: 'decimal', line: false, signed: true, kinds: ['document'], description: 'Total del documento con impuestos, moneda local; vacío si está cancelado' },
+  { name: 'ActiveDocKey', typeName: 'nvarchar', line: false, description: 'Documento único si NO está cancelado (contar documentos vigentes)' },
+  { name: 'CancelledDocKey', typeName: 'nvarchar', line: false, description: 'Documento único si está cancelado (contar cancelados)' },
+  { name: 'CancelledPct', typeName: 'decimal', line: false, description: '100 si el documento está cancelado, 0 si no (promedio = % cancelados), una vez por documento' },
+  { name: 'LineKey', typeName: 'nvarchar', line: true, description: 'Línea única de un documento NO cancelado (contar líneas o ítems)' },
   { name: 'ItemCode', typeName: 'nvarchar', line: true, description: 'Código del artículo' },
   { name: 'ItemLabel', typeName: 'nvarchar', line: true, description: 'Artículo: código y descripción' },
-  { name: 'ItemGroup', typeName: 'nvarchar', line: true, description: 'Grupo de artículos' },
+  { name: 'ItemGroup', typeName: 'nvarchar', line: true, lookup: 'itemGroups', description: 'Grupo de artículos' },
   { name: 'Quantity', typeName: 'decimal', line: true, signed: true, description: 'Cantidad' },
   { name: 'WarehouseCode', typeName: 'nvarchar', line: true, description: 'Bodega' },
-  { name: 'CostingCode', typeName: 'nvarchar', line: true, description: 'Centro de costo (norma de reparto 1)' },
-  { name: 'UnitPrice', typeName: 'decimal', line: true, sensitive: true, description: 'Precio unitario (sensible)' },
+  { name: 'FromWarehouseCode', typeName: 'nvarchar', line: true, kinds: ['transfer'], description: 'Bodega de origen (traslados)' },
+  { name: 'CostingCode', typeName: 'nvarchar', line: true, kinds: ['document'], description: 'Centro de costo (norma de reparto 1)' },
+  { name: 'LineStatus', typeName: 'nvarchar', line: true, kinds: ['document', 'transfer'], description: 'Estado de la línea: Abierta o Cerrada' },
+  { name: 'UnitPrice', typeName: 'decimal', line: true, sensitive: true, kinds: ['document'], description: 'Precio unitario (sensible)' },
 ];
 
 export const SAP_COLUMN_NAMES: readonly string[] = SAP_DOCUMENT_COLUMNS.map((c) => c.name);
 const LINE_COLUMNS = new Set(SAP_DOCUMENT_COLUMNS.filter((c) => c.line).map((c) => c.name.toLowerCase()));
 
+/** Columns a family exposes (sys.columns of the family). */
+export function familyColumns(family: Pick<SapFamily, 'kind'>): SapColumn[] {
+  return SAP_DOCUMENT_COLUMNS.filter((c) => !c.kinds || c.kinds.includes(family.kind));
+}
+
+export function familyColumnNames(familyKey: string): string[] {
+  const family = SAP_FAMILIES.get(familyKey);
+  return family ? familyColumns(family).map((c) => c.name) : [];
+}
+
 export function isSapLineColumn(name: string | null | undefined): boolean {
   return Boolean(name) && LINE_COLUMNS.has(String(name).toLowerCase());
 }
 
-const HEADER_SELECT = 'DocEntry,DocNum,DocDate,CardCode,CardName,SalesPersonCode,DocCurrency,DocTotal,VatSum,WTAmount,DiscountPercent,Cancelled';
+/** Lookups a set of columns needs (read from SAP only when a field uses them). */
+export function lookupsNeeded(columns: Iterable<string>): Set<NonNullable<SapColumn['lookup']>> {
+  const wanted = new Set([...columns].map((c) => c.toLowerCase()));
+  return new Set(SAP_DOCUMENT_COLUMNS.filter((c) => c.lookup && wanted.has(c.name.toLowerCase())).map((c) => c.lookup!));
+}
+
+const LEGACY_HEADER = 'DocEntry,DocNum,DocDate,CardCode,CardName,SalesPersonCode,DocCurrency,DocTotal,VatSum,WTAmount,DiscountPercent,Cancelled';
+const DOCUMENT_HEADER = `${LEGACY_HEADER},CreationDate,DocumentStatus`;
+const DOCUMENT_LINE = 'LineNum,ItemCode,ItemDescription,Quantity,LineTotal,WarehouseCode,CostingCode,UnitPrice,LineStatus,BaseType,BaseEntry,BaseLine';
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+export interface SapPath {
+  entity: SapEntity;
+  /** Header GET path. */
+  path: string;
+  /** Line GET path ($crossjoin with a short $select), only when lines are needed. */
+  linesPath?: string;
+}
+
+function linesCollection(kind: SapEntityKind): string {
+  return kind === 'transfer' ? 'StockTransferLines' : 'DocumentLines';
+}
+
 /** Service Layer GET paths of a family for a validated window (dates YYYY-MM-DD, never user text). */
-export function sapFamilyPaths(family: SapFamily, window: { from: string; to: string }, lines: boolean): Array<{ entity: SapEntity; path: string }> {
+export function sapFamilyPaths(family: SapFamily, window: { from: string; to: string }, lines: boolean): SapPath[] {
   if (!DATE.test(window.from) || !DATE.test(window.to)) throw new Error('invalid window');
-  const select = lines ? `${HEADER_SELECT},DocumentLines` : HEADER_SELECT;
-  const filter = `$filter=DocDate ge '${window.from}' and DocDate le '${window.to}'`;
-  return family.entities.map((entity) => ({ entity, path: `${entity.name}?$select=${select}&${filter}` }));
+  const header = family.includeCancelled ? DOCUMENT_HEADER : LEGACY_HEADER;
+  const range = (prefix: string) => `${prefix}DocDate ge '${window.from}' and ${prefix}DocDate le '${window.to}'`;
+  return family.entities.map((entity) => {
+    const out: SapPath = { entity, path: `${entity.name}?$select=${header}&$filter=${range('')}` };
+    if (lines) {
+      const coll = linesCollection(family.kind);
+      const e = entity.name;
+      out.linesPath =
+        `$crossjoin(${e},${e}/${coll})?$expand=${e}($select=DocEntry),${e}/${coll}($select=${DOCUMENT_LINE})` +
+        `&$filter=${e}/DocEntry eq ${e}/${coll}/DocEntry and ${range(`${e}/`)}`;
+    }
+    return out;
+  });
+}
+
+export interface SapDocumentLine {
+  LineNum?: number;
+  ItemCode?: string | null;
+  ItemDescription?: string | null;
+  Quantity?: number;
+  LineTotal?: number;
+  WarehouseCode?: string | null;
+  FromWarehouseCode?: string | null;
+  CostingCode?: string | null;
+  UnitPrice?: number;
+  Price?: number;
+  LineStatus?: string | null;
+  BaseType?: number | null;
+  BaseEntry?: number | null;
+  BaseLine?: number | null;
 }
 
 export interface SapDocument {
   DocEntry?: number;
   DocNum?: number;
   DocDate?: string;
+  CreationDate?: string | null;
   CardCode?: string | null;
   CardName?: string | null;
   SalesPersonCode?: number | null;
@@ -126,26 +262,45 @@ export interface SapDocument {
   WTAmount?: number;
   DiscountPercent?: number;
   Cancelled?: string;
-  DocumentLines?: Array<{
-    ItemCode?: string | null;
-    ItemDescription?: string | null;
-    Quantity?: number;
-    LineTotal?: number;
-    WarehouseCode?: string | null;
-    CostingCode?: string | null;
-    UnitPrice?: number;
-    Price?: number;
-  }>;
+  DocumentStatus?: string | null;
+  DocumentLines?: SapDocumentLine[];
+}
+
+/** One row of a $crossjoin(Entity,Entity/DocumentLines) answer. */
+export type SapCrossjoinRow = Record<string, { DocEntry?: number } & SapDocumentLine>;
+
+/** Attaches the $crossjoin lines to their documents (by DocEntry), keeping the line order. */
+export function attachLines(docs: SapDocument[], rows: readonly SapCrossjoinRow[], entityName: string, collection = 'DocumentLines'): SapDocument[] {
+  const byEntry = new Map<number, SapDocumentLine[]>();
+  for (const r of rows) {
+    const head = r[entityName];
+    const line = r[`${entityName}/${collection}`];
+    if (!head || !line || head.DocEntry === undefined) continue;
+    const list = byEntry.get(head.DocEntry) ?? [];
+    list.push(line);
+    byEntry.set(head.DocEntry, list);
+  }
+  return docs.map((d) => ({ ...d, DocumentLines: (byEntry.get(Number(d.DocEntry)) ?? []).sort((a, b) => Number(a.LineNum ?? 0) - Number(b.LineNum ?? 0)) }));
 }
 
 export interface SapLookups {
   salesPeople: ReadonlyMap<number, string>;
   /** ItemCode -> group name (only loaded when a field needs ItemGroup). */
   itemGroups?: ReadonlyMap<string, string>;
+  /** CardCode -> business partner group name (only loaded when a field needs CardGroup). */
+  partnerGroups?: ReadonlyMap<string, string>;
 }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : Number(v ?? 0) || 0);
 const txt = (v: unknown) => (v === null || v === undefined || v === '' ? null : String(v).trim());
+const day = (v: unknown) => (typeof v === 'string' && v.length >= 10 ? v.slice(0, 10) : null);
+
+function statusOf(d: SapDocument): string {
+  if (d.Cancelled === 'tYES') return 'Cancelado';
+  if (d.DocumentStatus === 'bost_Close') return 'Cerrado';
+  if (d.DocumentStatus === 'bost_Open') return 'Abierto';
+  return d.DocumentStatus ? 'Cerrado' : 'Abierto';
+}
 
 /** Documents of one company -> rows keyed by SAP_DOCUMENT_COLUMNS (pure). */
 export function sapDocumentRows(
@@ -153,44 +308,70 @@ export function sapDocumentRows(
   entity: SapEntity,
   company: { id: number; name: string },
   lookups: SapLookups,
-  lines: boolean
+  lines: boolean,
+  options: { includeCancelled?: boolean; buyerFallback?: string } = {}
 ): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = [];
   for (const d of docs) {
-    if (d.Cancelled === 'tYES') continue;
+    const cancelled = d.Cancelled === 'tYES';
+    if (cancelled && !options.includeCancelled) continue;
     const salesPerson = d.SalesPersonCode != null && d.SalesPersonCode >= 0 ? lookups.salesPeople.get(Number(d.SalesPersonCode)) ?? null : null;
+    const docKey = `${company.id}-${entity.name}-${d.DocEntry}`;
+    const cardCode = txt(d.CardCode);
     const header = {
       CompanyId: company.id,
       CompanyName: company.name,
-      DocKey: `${company.id}-${entity.name}-${d.DocEntry}`,
+      DocKey: docKey,
       DocType: entity.label,
       DocNum: d.DocNum ?? null,
-      DocLabel: `${entity.sign < 0 ? 'NC' : 'F'} ${d.DocNum ?? ''} · ${txt(d.CardName) ?? ''}`.trim(),
-      DocDate: typeof d.DocDate === 'string' ? d.DocDate.slice(0, 10) : null,
-      CardCode: txt(d.CardCode),
+      DocLabel: `${entity.short} ${d.DocNum ?? ''} · ${txt(d.CardName) ?? ''}`.trim(),
+      DocDate: day(d.DocDate),
+      CreationDate: day(d.CreationDate) ?? day(d.DocDate),
+      CardCode: cardCode,
       CardName: txt(d.CardName),
-      SalesPersonName: salesPerson ?? 'Sin comprador',
-      DocCurrency: txt(d.DocCurrency),
+      CardGroup: cardCode ? lookups.partnerGroups?.get(cardCode) ?? 'Sin grupo' : 'Sin grupo',
+      SalesPersonName: salesPerson ?? options.buyerFallback ?? 'Sin comprador',
+      DocStatus: statusOf(d),
+      // Ryan's local currency code is "$": every company of the group keeps its books in COP.
+      DocCurrency: txt(d.DocCurrency) === '$' ? 'COP' : txt(d.DocCurrency),
+      ActiveDocKey: cancelled ? null : docKey,
+      CancelledDocKey: cancelled ? docKey : null,
     };
+    const headerNet = cancelled ? null : entity.sign * (num(d.DocTotal) - num(d.VatSum) + num(d.WTAmount));
+    const docTotal = cancelled ? null : entity.sign * num(d.DocTotal);
+    const cancelledPct = cancelled ? 100 : 0;
     if (!lines) {
-      out.push({ ...header, NetAmount: entity.sign * (num(d.DocTotal) - num(d.VatSum) + num(d.WTAmount)) });
+      out.push({ ...header, NetAmount: headerNet, DocTotal: docTotal, CancelledPct: cancelledPct });
       continue;
     }
     const discount = 1 - num(d.DiscountPercent) / 100;
-    for (const l of d.DocumentLines ?? []) {
+    const docLines = d.DocumentLines ?? [];
+    if (docLines.length === 0) {
+      // A document without lines still counts once (status, cancellations).
+      out.push({ ...header, NetAmount: null, DocTotal: docTotal, CancelledPct: cancelledPct, LineKey: null });
+      continue;
+    }
+    docLines.forEach((l, i) => {
       const code = txt(l.ItemCode);
       out.push({
         ...header,
-        NetAmount: entity.sign * num(l.LineTotal) * discount,
+        // Document-level values only once per document (first line).
+        ActiveDocKey: header.ActiveDocKey,
+        CancelledPct: i === 0 ? cancelledPct : null,
+        DocTotal: i === 0 ? docTotal : null,
+        NetAmount: cancelled ? null : entity.sign * num(l.LineTotal) * discount,
+        LineKey: cancelled ? null : `${docKey}-${l.LineNum ?? i}`,
         ItemCode: code,
         ItemLabel: code ? (txt(l.ItemDescription) ? `${code} · ${txt(l.ItemDescription)}` : code) : txt(l.ItemDescription) ?? 'Servicio',
         ItemGroup: code ? lookups.itemGroups?.get(code) ?? 'Sin grupo' : 'Servicios',
         Quantity: entity.sign * num(l.Quantity),
         WarehouseCode: txt(l.WarehouseCode),
+        FromWarehouseCode: txt(l.FromWarehouseCode),
         CostingCode: txt(l.CostingCode) ?? 'Sin centro de costo',
+        LineStatus: l.LineStatus === 'bost_Close' ? 'Cerrada' : 'Abierta',
         UnitPrice: num(l.UnitPrice ?? l.Price),
       });
-    }
+    });
   }
   return out;
 }

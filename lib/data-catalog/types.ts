@@ -105,7 +105,8 @@ export const CATALOG_LIMITS = {
   maxFields: 60,
   maxRules: 12,
   maxLookbackMonths: 36,
-  maxFacts: 20000,
+  /** Facts read per query: 100.000 fits 2 years of PO lines of the 7 companies (≈ 43.000 in PRUEBAS). */
+  maxFacts: 100000,
   maxRows: 500,
   previewRows: 20,
   maxCompaniesPerViewer: 50,
