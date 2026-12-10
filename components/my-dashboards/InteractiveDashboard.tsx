@@ -1,0 +1,409 @@
+'use client';
+
+/**
+ * Interactive view of a "Mis tableros" page: slicers, date range, cross-filter
+ * on click, drill-down with breadcrumb, pivot table, manual refresh and Excel
+ * export. The browser only keeps the STATE (dimension keys and values); every
+ * change is sent (debounced) to /api/my-dashboards/[id]/query, where the server
+ * validates it against the source models and resolves the data with the
+ * viewer's identity.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Anchor, Badge, Box, Breadcrumbs, Button, CloseButton, Group, Loader, LoadingOverlay, MultiSelect, Stack, Text, TextInput } from '@mantine/core';
+import { IconDownload, IconFilterOff, IconRefresh } from '@tabler/icons-react';
+import { ChartView } from '../chat/openui/ChatUiCharts';
+import { DataTableView, NoticeView, StatCardView } from '../chat/openui/ChatUiBlock';
+import PivotTableView from './PivotTableView';
+import { toggleCrossFilter, type CrossFilter } from '../../lib/my-dashboards/cross-filter';
+import type { InteractiveResult, LayoutNode, ResolvedBlock, Slicer } from '../../lib/my-dashboards/interactive';
+import type { DateRangeValue, PivotConfig } from '../../lib/my-dashboards/model';
+
+const DEBOUNCE_MS = 400;
+
+interface ViewState {
+  slicers: Record<string, string[]>;
+  dateRange: DateRangeValue | null;
+  crossFilters: CrossFilter[];
+  drill: Record<string, string[]>;
+  pivots: Record<string, Partial<PivotConfig>>;
+}
+
+const EMPTY: ViewState = { slicers: {}, dateRange: null, crossFilters: [], drill: {}, pivots: {} };
+
+function toBody(state: ViewState, fresh: boolean) {
+  return {
+    filters: Object.entries(state.slicers)
+      .filter(([, values]) => values.length > 0)
+      .map(([dimension, values]) => ({ dimension, values })),
+    crossFilters: state.crossFilters,
+    dateRange: state.dateRange,
+    drill: state.drill,
+    pivots: state.pivots,
+    fresh,
+  };
+}
+
+function ago(iso: string | null, now: number): string {
+  if (!iso) return '';
+  const seconds = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
+  if (seconds < 45) return 'actualizado hace unos segundos';
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `actualizado hace ${minutes} min`;
+  return `actualizado hace ${Math.round(minutes / 60)} h`;
+}
+
+function BlockView({
+  block,
+  state,
+  onCross,
+  onDrill,
+  onPivot,
+  labels,
+}: {
+  block: ResolvedBlock;
+  state: ViewState;
+  onCross: (block: ResolvedBlock, index: number) => void;
+  onDrill: (blockId: number, path: string[]) => void;
+  onPivot: (blockId: number, config: Partial<PivotConfig>) => void;
+  labels: Record<string, string>;
+}) {
+  const own = state.crossFilters.find((c) => c.origin === block.id);
+  const selected = own && block.interaction?.mode === 'filter' ? block.interaction.keys.indexOf(own.value) : null;
+  const clickable = Boolean(block.interaction);
+  const onSelect = clickable ? (i: number) => onCross(block, i) : undefined;
+  const leaf = block.leaf;
+  return (
+    <Box style={{ minWidth: 0 }} data-testid={`dashboard-block-${block.id}`}>
+      {block.drill && (
+        <Group gap={6} mb={4} wrap='wrap'>
+          <Breadcrumbs separator='›' separatorMargin={4}>
+            <Anchor size='xs' component='button' type='button' onClick={() => onDrill(block.id, [])}>
+              {block.drill.levels[0]?.label ?? 'Inicio'}
+            </Anchor>
+            {block.drill.path.map((value, i) => (
+              <Anchor key={i} size='xs' component='button' type='button' onClick={() => onDrill(block.id, block.drill!.path.slice(0, i + 1))}>
+                {value}
+              </Anchor>
+            ))}
+          </Breadcrumbs>
+          {block.interaction?.mode === 'drill' && (
+            <Text size='xs' c='dimmed'>
+              · clic para ver {block.drill.levels[block.drill.path.length + 1]?.label.toLowerCase() ?? 'el detalle'}
+            </Text>
+          )}
+        </Group>
+      )}
+      {block.pivot ? (
+        <PivotTableView title={block.title} view={block.pivot} onChange={(cfg) => onPivot(block.id, cfg)} />
+      ) : leaf?.kind === 'chart' ? (
+        <ChartView node={leaf} onSelect={onSelect} selected={selected !== null && selected >= 0 ? selected : null} />
+      ) : leaf?.kind === 'table' ? (
+        <DataTableView node={leaf} onRowClick={onSelect} selectedRow={selected !== null && selected >= 0 ? selected : null} />
+      ) : leaf?.kind === 'stat' ? (
+        <StatCardView node={leaf} />
+      ) : leaf?.kind === 'notice' ? (
+        <NoticeView node={leaf} />
+      ) : null}
+      {clickable && block.interaction?.mode === 'filter' && !block.drill && (
+        <Text size='xs' c='dimmed' mt={2}>
+          Clic en {leaf?.kind === 'table' ? 'una fila' : 'un valor'} para filtrar el resto del tablero por {block.interaction.dimensionLabel.toLowerCase()}.
+        </Text>
+      )}
+      {block.ignored.length > 0 && (
+        <Text size='xs' c='dimmed' mt={2}>
+          Este bloque no usa el filtro de {[...new Set(block.ignored)].map((d) => labels[d] ?? d).join(', ')}.
+        </Text>
+      )}
+    </Box>
+  );
+}
+
+function LayoutView(props: {
+  node: LayoutNode;
+  blocks: Map<number, ResolvedBlock>;
+  state: ViewState;
+  onCross: (block: ResolvedBlock, index: number) => void;
+  onDrill: (blockId: number, path: string[]) => void;
+  onPivot: (blockId: number, config: Partial<PivotConfig>) => void;
+  labels: Record<string, string>;
+}) {
+  const { node, blocks } = props;
+  if (node.kind === 'block') {
+    const block = blocks.get(node.id);
+    return block ? <BlockView {...props} block={block} /> : null;
+  }
+  if (node.direction === 'row') {
+    return (
+      <Group gap='sm' align='stretch' wrap='wrap'>
+        {node.children.map((child, i) => {
+          const isStat = child.kind === 'block' && blocks.get(child.id)?.leaf?.kind === 'stat';
+          return (
+            <Box key={i} style={isStat ? { flex: '1 1 160px', minWidth: 0 } : { flex: '1 1 280px', minWidth: 0, maxWidth: '100%' }}>
+              <LayoutView {...props} node={child} />
+            </Box>
+          );
+        })}
+      </Group>
+    );
+  }
+  return (
+    <Stack gap='md'>
+      {node.children.map((child, i) => (
+        <LayoutView key={i} {...props} node={child} />
+      ))}
+    </Stack>
+  );
+}
+
+function SlicerBar({ slicers, state, setState }: { slicers: Slicer[]; state: ViewState; setState: (fn: (s: ViewState) => ViewState) => void }) {
+  if (slicers.length === 0) return null;
+  return (
+    <Group gap='sm' align='flex-end' wrap='wrap' data-testid='dashboard-slicers'>
+      {slicers.map((s) =>
+        s.kind === 'date' ? (
+          <Group key={`d-${s.dimension}`} gap={6} align='flex-end' wrap='nowrap'>
+            <TextInput
+              type='date'
+              size='sm'
+              label={`${s.label} desde`}
+              value={state.dateRange?.from ?? s.range?.from ?? ''}
+              onChange={(e) => {
+                const from = e.currentTarget.value;
+                if (!from) return;
+                setState((st) => ({ ...st, dateRange: { from, to: st.dateRange?.to ?? s.range?.to ?? from } }));
+              }}
+              styles={{ input: { fontSize: 16 } }}
+            />
+            <TextInput
+              type='date'
+              size='sm'
+              label='hasta'
+              value={state.dateRange?.to ?? s.range?.to ?? ''}
+              onChange={(e) => {
+                const to = e.currentTarget.value;
+                if (!to) return;
+                setState((st) => ({ ...st, dateRange: { from: st.dateRange?.from ?? s.range?.from ?? to, to } }));
+              }}
+              styles={{ input: { fontSize: 16 } }}
+            />
+          </Group>
+        ) : (
+          <MultiSelect
+            key={`v-${s.dimension}`}
+            size='sm'
+            label={s.label}
+            placeholder={(state.slicers[s.dimension] ?? []).length ? undefined : 'Todos'}
+            data={s.values ?? []}
+            value={state.slicers[s.dimension] ?? []}
+            onChange={(values) => setState((st) => ({ ...st, slicers: { ...st.slicers, [s.dimension]: values.slice(0, 50) } }))}
+            searchable
+            clearable
+            limit={100}
+            maxValues={50}
+            nothingFoundMessage='Sin coincidencias'
+            w={220}
+            styles={{ input: { fontSize: 16 } }}
+          />
+        )
+      )}
+    </Group>
+  );
+}
+
+export default function InteractiveDashboard({ pageId, reloadKey }: { pageId: string; reloadKey: number }) {
+  const [state, setStateRaw] = useState<ViewState>(EMPTY);
+  const [data, setData] = useState<InteractiveResult | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const abortRef = useRef<AbortController | null>(null);
+  const freshRef = useRef(false);
+
+  const setState = useCallback((fn: (s: ViewState) => ViewState) => setStateRaw((s) => fn(s)), []);
+
+  const load = useCallback(
+    async (s: ViewState, fresh: boolean) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setLoading(true);
+      setError(null);
+      try {
+        const r = await fetch(`/api/my-dashboards/${encodeURIComponent(pageId)}/query`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(toBody(s, fresh)),
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        const d = await r.json().catch(() => ({}));
+        if (controller.signal.aborted) return;
+        if (!r.ok) {
+          setError(d.error ?? 'No se pudo consultar el tablero.');
+        } else {
+          setData(d as InteractiveResult);
+          setNow(Date.now());
+        }
+      } catch (e) {
+        if ((e as Error).name !== 'AbortError') setError('No se pudo consultar el tablero.');
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    },
+    [pageId]
+  );
+
+  // Debounced re-query on every state change (and on "Actualizar" / a new version).
+  useEffect(() => {
+    const fresh = freshRef.current;
+    freshRef.current = false;
+    const t = window.setTimeout(() => void load(state, fresh), fresh ? 0 : DEBOUNCE_MS);
+    return () => window.clearTimeout(t);
+  }, [state, load, reloadKey]);
+
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 15_000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  const blocks = useMemo(() => new Map((data?.blocks ?? []).map((b) => [b.id, b])), [data]);
+  const labels = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const s of data?.slicers ?? []) out[s.dimension] = s.label;
+    for (const b of data?.blocks ?? []) {
+      if (b.interaction) out[b.interaction.dimension] ??= b.interaction.dimensionLabel;
+      for (const l of b.drill?.levels ?? []) out[l.key] ??= l.label;
+    }
+    return out;
+  }, [data]);
+
+  const onCross = useCallback(
+    (block: ResolvedBlock, index: number) => {
+      const it = block.interaction;
+      if (!it) return;
+      const value = it.keys[index];
+      if (value === undefined) return;
+      if (it.mode === 'drill') {
+        setState((s) => ({ ...s, drill: { ...s.drill, [block.id]: [...(block.drill?.path ?? []), value] } }));
+        return;
+      }
+      setState((s) => ({ ...s, crossFilters: toggleCrossFilter(s.crossFilters, { dimension: it.dimension, value, origin: block.id }) }));
+    },
+    [setState]
+  );
+  const onDrill = useCallback((blockId: number, path: string[]) => setState((s) => ({ ...s, drill: { ...s.drill, [blockId]: path } })), [setState]);
+  const onPivot = useCallback(
+    (blockId: number, config: Partial<PivotConfig>) => setState((s) => ({ ...s, pivots: { ...s.pivots, [blockId]: { ...(s.pivots[blockId] ?? {}), ...config } } })),
+    [setState]
+  );
+
+  const refresh = () => {
+    freshRef.current = true;
+    setState((s) => ({ ...s }));
+  };
+
+  const exportXlsx = async () => {
+    setExporting(true);
+    setError(null);
+    try {
+      const r = await fetch(`/api/my-dashboards/${encodeURIComponent(pageId)}/export`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(toBody(state, false)),
+      });
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        setError(d.error ?? 'No se pudo exportar el tablero.');
+        return;
+      }
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') ?? '')?.[1] ?? `tablero-${pageId}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const chips: Array<{ key: string; text: string; clear: () => void }> = [
+    ...Object.entries(state.slicers)
+      .filter(([, v]) => v.length > 0)
+      .map(([dim, values]) => ({
+        key: `s-${dim}`,
+        text: `${labels[dim] ?? dim}: ${values.length > 3 ? `${values.slice(0, 3).join(', ')} y ${values.length - 3} más` : values.join(', ')}`,
+        clear: () => setState((s) => ({ ...s, slicers: { ...s.slicers, [dim]: [] } })),
+      })),
+    ...state.crossFilters.map((c) => ({
+      key: `c-${c.origin}-${c.dimension}`,
+      text: `${labels[c.dimension] ?? c.dimension}: ${c.value}${blocks.get(c.origin)?.title ? ` (desde ${blocks.get(c.origin)!.title})` : ''}`,
+      clear: () => setState((s) => ({ ...s, crossFilters: s.crossFilters.filter((x) => x !== c) })),
+    })),
+    ...(state.dateRange
+      ? [{ key: 'date', text: `Fechas: ${state.dateRange.from} a ${state.dateRange.to}`, clear: () => setState((s) => ({ ...s, dateRange: null })) }]
+      : []),
+  ];
+
+  return (
+    <Stack gap='sm'>
+      <Group justify='space-between' wrap='wrap' gap='xs'>
+        <Text size='xs' c='dimmed'>
+          {loading && !data ? 'Consultando…' : ago(data?.refreshedAt ?? null, now)}
+          {loading && data ? ' · actualizando…' : ''}
+        </Text>
+        <Group gap='xs'>
+          <Button size='xs' variant='default' leftSection={<IconRefresh size={14} />} onClick={refresh} loading={loading}>
+            Actualizar
+          </Button>
+          <Button size='xs' variant='light' leftSection={<IconDownload size={14} />} onClick={() => void exportXlsx()} loading={exporting} disabled={!data}>
+            Exportar a Excel
+          </Button>
+        </Group>
+      </Group>
+      {data && <SlicerBar slicers={data.slicers} state={state} setState={setState} />}
+      {chips.length > 0 && (
+        <Group gap={6} wrap='wrap' data-testid='dashboard-filter-chips'>
+          {chips.map((c) => (
+            <Badge
+              key={c.key}
+              variant='light'
+              size='lg'
+              radius='sm'
+              style={{ textTransform: 'none', fontWeight: 500 }}
+              rightSection={<CloseButton size='xs' aria-label={`Quitar filtro ${c.text}`} onClick={c.clear} />}
+            >
+              {c.text}
+            </Badge>
+          ))}
+          <Button size='compact-xs' variant='subtle' leftSection={<IconFilterOff size={14} />} onClick={() => setState((s) => ({ ...EMPTY, pivots: s.pivots }))}>
+            Quitar filtros
+          </Button>
+        </Group>
+      )}
+      {error && (
+        <Alert color='red' variant='light'>
+          {error}
+        </Alert>
+      )}
+      {!data && loading ? (
+        <Group justify='center' py='xl'>
+          <Loader size='sm' />
+        </Group>
+      ) : (
+        data && (
+          <Box pos='relative' className='chat-ui' data-testid='interactive-dashboard'>
+            <LoadingOverlay visible={loading} zIndex={5} overlayProps={{ blur: 1, backgroundOpacity: 0.25 }} loaderProps={{ size: 'sm' }} />
+            <LayoutView node={data.layout} blocks={blocks} state={state} onCross={onCross} onDrill={onDrill} onPivot={onPivot} labels={labels} />
+          </Box>
+        )
+      )}
+    </Stack>
+  );
+}
