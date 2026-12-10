@@ -77,7 +77,8 @@ export function datasetToLeaf(node: PageSourceNode, dataset: SourceDataset): Cha
         text: 'Este gráfico necesita una vista agrupada del origen de datos (por ejemplo, por mes o por proceso).',
       };
     }
-    const rows = dataset.rows.slice(0, L.maxChartLabels);
+    const sliced = node.chartType === 'pie' || node.chartType === 'donut' || node.chartType === 'funnel';
+    const rows = dataset.rows.slice(0, sliced ? L.maxChartSlices : L.maxChartLabels);
     return {
       kind: 'chart',
       chartType: node.chartType ?? 'bar',
