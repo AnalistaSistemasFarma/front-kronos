@@ -73,7 +73,9 @@ export function olpFactPaths(window: { from: string; to: string }, lines: boolea
   if (!/^\d{4}-\d{2}-\d{2}$/.test(window.from) || !/^\d{4}-\d{2}-\d{2}$/.test(window.to)) throw new Error('invalid window');
   const select = lines ? OLP_LINE_SELECT : OLP_HEADER_SELECT;
   const filter = `$filter=DocDate ge '${window.from}' and DocDate le '${window.to}'`;
-  return { invoices: `Invoices?$select=${select}&${filter}`, creditNotes: `CreditNotes?$select=${select}&${filter}` };
+  // $orderby keeps the Service Layer paging stable: without it some documents repeat and others are
+  // skipped (PRUEBAS 2026-12-10: 5.985 purchase orders read as 5.411 to 5.630 distinct ones).
+  return { invoices: `Invoices?$select=${select}&${filter}&$orderby=DocEntry`, creditNotes: `CreditNotes?$select=${select}&${filter}&$orderby=DocEntry` };
 }
 
 function text(value: unknown): string | null {
