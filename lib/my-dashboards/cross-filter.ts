@@ -17,6 +17,17 @@ export function toggleCrossFilter(current: readonly CrossFilter[], click: CrossF
   return same ? others : [...others, click];
 }
 
+/**
+ * Click on a heatmap cell: cross-filters both dimensions (row and column) from the same block.
+ * Click again on the same cell clears them; any other click of that block replaces them.
+ */
+export function toggleCrossFilterCell(current: readonly CrossFilter[], row: CrossFilter, column: CrossFilter): CrossFilter[] {
+  const own = current.filter((c) => c.origin === row.origin);
+  const same = own.length === 2 && [row, column].every((x) => own.some((c) => c.dimension === x.dimension && c.value === x.value));
+  const others = current.filter((c) => c.origin !== row.origin);
+  return same ? others : [...others, row, column];
+}
+
 /** Filters that apply to one block: slicers + cross-filters from OTHER blocks, merged per dimension (intersection). */
 export function filtersForBlock(state: { filters: readonly DimensionFilter[]; crossFilters: readonly CrossFilter[] }, blockId: number): DimensionFilter[] {
   const out = new Map<string, Set<string>>();

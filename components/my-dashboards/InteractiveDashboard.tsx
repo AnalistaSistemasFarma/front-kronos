@@ -14,7 +14,7 @@ import { IconDownload, IconFilterOff, IconPresentation, IconPrinter, IconRefresh
 import { ChartView } from '../chat/openui/ChatUiCharts';
 import { DataTableView, NoticeView, StatCardView } from '../chat/openui/ChatUiBlock';
 import PivotTableView from './PivotTableView';
-import { toggleCrossFilter, type CrossFilter } from '../../lib/my-dashboards/cross-filter';
+import { toggleCrossFilter, toggleCrossFilterCell, type CrossFilter } from '../../lib/my-dashboards/cross-filter';
 import { changedBlockIds, changedChipText } from '../../lib/my-dashboards/live';
 import type { InteractiveResult, LayoutNode, ResolvedBlock, Slicer } from '../../lib/my-dashboards/interactive';
 import type { DateRangeValue, PivotConfig } from '../../lib/my-dashboards/model';
@@ -57,6 +57,7 @@ function BlockView({
   block,
   state,
   onCross,
+  onCrossCell,
   onDrill,
   onPivot,
   labels,
@@ -67,14 +68,19 @@ function BlockView({
   block: ResolvedBlock;
   state: ViewState;
   onCross: (block: ResolvedBlock, index: number) => void;
+  onCrossCell: (block: ResolvedBlock, row: number, column: number) => void;
   onDrill: (blockId: number, path: string[]) => void;
   onPivot: (blockId: number, config: Partial<PivotConfig>) => void;
   labels: Record<string, string>;
 }) {
-  const own = state.crossFilters.find((c) => c.origin === block.id);
-  const selected = own && block.interaction?.mode === 'filter' ? block.interaction.keys.indexOf(own.value) : null;
-  const clickable = Boolean(block.interaction);
+  const it = block.interaction;
+  const own = state.crossFilters.find((c) => c.origin === block.id && c.dimension === it?.dimension);
+  const selected = own && it?.mode === 'filter' ? it.keys.indexOf(own.value) : null;
+  const ownColumn = it?.columns ? state.crossFilters.find((c) => c.origin === block.id && c.dimension === it.columns!.dimension) : undefined;
+  const selectedColumn = ownColumn && it?.columns ? it.columns.keys.indexOf(ownColumn.value) : null;
+  const clickable = Boolean(it);
   const onSelect = clickable ? (i: number) => onCross(block, i) : undefined;
+  const onSelectCell = it?.columns ? (row: number, column: number) => onCrossCell(block, row, column) : undefined;
   const leaf = block.leaf;
   return (
     <Box
@@ -110,7 +116,13 @@ function BlockView({
       {block.pivot ? (
         <PivotTableView title={block.title} view={block.pivot} onChange={(cfg) => onPivot(block.id, cfg)} />
       ) : leaf?.kind === 'chart' ? (
-        <ChartView node={leaf} onSelect={onSelect} selected={selected !== null && selected >= 0 ? selected : null} />
+        <ChartView
+          node={leaf}
+          onSelect={onSelect}
+          selected={selected !== null && selected >= 0 ? selected : null}
+          onSelectCell={onSelectCell}
+          selectedColumn={selectedColumn !== null && selectedColumn >= 0 ? selectedColumn : null}
+        />
       ) : leaf?.kind === 'table' ? (
         <DataTableView node={leaf} onRowClick={onSelect} selectedRow={selected !== null && selected >= 0 ? selected : null} />
       ) : leaf?.kind === 'stat' ? (
@@ -120,7 +132,9 @@ function BlockView({
       ) : null}
       {clickable && block.interaction?.mode === 'filter' && !block.drill && (
         <Text size='xs' c='dimmed' mt={2}>
-          Clic en {leaf?.kind === 'table' ? 'una fila' : 'un valor'} para filtrar el resto del tablero por {block.interaction.dimensionLabel.toLowerCase()}.
+          {block.interaction.columns
+            ? `Clic en una celda para filtrar el resto del tablero por ${block.interaction.dimensionLabel.toLowerCase()} y ${block.interaction.columns.dimensionLabel.toLowerCase()}.`
+            : `Clic en ${leaf?.kind === 'table' ? 'una fila' : 'un valor'} para filtrar el resto del tablero por ${block.interaction.dimensionLabel.toLowerCase()}.`}
         </Text>
       )}
       {block.ignored.length > 0 && (
@@ -138,6 +152,7 @@ function LayoutView(props: {
   blocks: Map<number, ResolvedBlock>;
   state: ViewState;
   onCross: (block: ResolvedBlock, index: number) => void;
+  onCrossCell: (block: ResolvedBlock, row: number, column: number) => void;
   onDrill: (blockId: number, path: string[]) => void;
   onPivot: (blockId: number, config: Partial<PivotConfig>) => void;
   labels: Record<string, string>;
@@ -333,6 +348,7 @@ export default function InteractiveDashboard({
     for (const s of data?.slicers ?? []) out[s.dimension] = s.label;
     for (const b of data?.blocks ?? []) {
       if (b.interaction) out[b.interaction.dimension] ??= b.interaction.dimensionLabel;
+      if (b.interaction?.columns) out[b.interaction.columns.dimension] ??= b.interaction.columns.dimensionLabel;
       for (const l of b.drill?.levels ?? []) out[l.key] ??= l.label;
     }
     return out;
@@ -349,6 +365,23 @@ export default function InteractiveDashboard({
         return;
       }
       setState((s) => ({ ...s, crossFilters: toggleCrossFilter(s.crossFilters, { dimension: it.dimension, value, origin: block.id }) }));
+    },
+    [setState]
+  );
+  const onCrossCell = useCallback(
+    (block: ResolvedBlock, row: number, column: number) => {
+      const it = block.interaction;
+      const rowValue = it?.keys[row];
+      const columnValue = it?.columns?.keys[column];
+      if (!it || it.mode !== 'filter' || rowValue === undefined || columnValue === undefined) return;
+      setState((s) => ({
+        ...s,
+        crossFilters: toggleCrossFilterCell(
+          s.crossFilters,
+          { dimension: it.dimension, value: rowValue, origin: block.id },
+          { dimension: it.columns!.dimension, value: columnValue, origin: block.id }
+        ),
+      }));
     },
     [setState]
   );
@@ -464,7 +497,7 @@ export default function InteractiveDashboard({
         data && (
           <Box pos='relative' className='chat-ui' data-testid='interactive-dashboard'>
             <LoadingOverlay visible={loading} zIndex={5} overlayProps={{ blur: 1, backgroundOpacity: 0.25 }} loaderProps={{ size: 'sm' }} />
-            <LayoutView node={data.layout} changed={changed} blocks={blocks} state={state} onCross={onCross} onDrill={onDrill} onPivot={onPivot} labels={labels} />
+            <LayoutView node={data.layout} changed={changed} blocks={blocks} state={state} onCross={onCross} onCrossCell={onCrossCell} onDrill={onDrill} onPivot={onPivot} labels={labels} />
           </Box>
         )
       )}

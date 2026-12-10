@@ -27,6 +27,12 @@ const blocks: ResolvedBlock[] = [
   }),
   block(3, { view: 'chart', title: 'Avance', leaf: { kind: 'chart', chartType: 'gauge', labels: ['Meta'], series: [{ name: 'Venta', values: [70] }], target: 100 } }),
   block(4, { view: 'table', title: 'Clientes', truncated: true, leaf: { kind: 'table', columns: ['Cliente', 'Venta'], rows, hiddenRows: 0 } }),
+  block(6, { view: 'chart', title: 'Apiladas', leaf: { kind: 'chart', chartType: 'stackedH', labels: ['Compras', 'Pagos'], series: [{ name: 'Vencida', values: [1, 2] }, { name: 'A tiempo', values: [3, 4] }] } }),
+  block(7, {
+    view: 'chart',
+    title: 'Calor',
+    leaf: { kind: 'chart', chartType: 'heatmap', labels: ['Sem 49 · 30 nov', 'Sem 50 · 7 dic'], series: [{ name: 'Compras', values: [1, 2] }, { name: 'Pagos', values: [0, 5] }] },
+  }),
   block(5, { view: 'chart', title: 'Costos', leaf: { kind: 'notice', tone: 'warning', title: 'Sin permiso', text: 'No tiene permiso para ver este origen de datos.' } }),
 ];
 
@@ -52,6 +58,18 @@ describe('deck model', () => {
     expect(model.slides.find((s) => s.title === 'Avance')).toMatchObject({ kind: 'table' });
   });
 
+  it('stackedH is a native horizontal stacked chart; heatmap is a table with one row per heatmap row', () => {
+    expect(model.slides.find((s) => s.title === 'Apiladas')).toMatchObject({ kind: 'chart', chart: 'stackedH', labels: ['Compras', 'Pagos'] });
+    expect(model.slides.find((s) => s.title === 'Calor')).toMatchObject({
+      kind: 'table',
+      columns: ['', 'Sem 49 · 30 nov', 'Sem 50 · 7 dic'],
+      rows: [
+        ['Compras', '1', '2'],
+        ['Pagos', '0', '5'],
+      ],
+    });
+  });
+
   it('tables are capped and point to Excel for the full detail', () => {
     const t = model.slides.find((s) => s.kind === 'table' && s.title === 'Clientes') as { rows: string[][]; note?: string };
     expect(t.rows).toHaveLength(DECK_LIMITS.tableRows);
@@ -67,7 +85,7 @@ describe('deck model', () => {
 
   it('rows in the deck are counted for the audit', () => {
     // 2 KPIs + 24 chart labels + 2 gauge rows + 15 table rows
-    expect(model.rows).toBe(2 + 24 + 2 + 15);
+    expect(model.rows).toBe(2 + 24 + 2 + 2 + 2 + 15);
   });
 });
 

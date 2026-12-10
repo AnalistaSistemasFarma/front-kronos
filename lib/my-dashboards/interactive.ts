@@ -16,6 +16,7 @@ import type { PageFilterNode, PageNode, PageSourceNode } from './definition';
 import { collectFilterNodes, collectSourceNodes } from './definition';
 import {
   aggregate,
+  chronoOrder,
   declaredOrder,
   distinctValues,
   drillState,
@@ -34,6 +35,7 @@ import {
   type Aggregation,
   type DataQuery,
   type DateRangeValue,
+  type DimensionDecl,
   type DimensionFilter,
   type FactRow,
   type MeasureDecl,
@@ -143,6 +145,8 @@ export interface BlockInteraction {
   dimensionLabel: string;
   /** Raw value of each label / row, in display order. */
   keys: string[];
+  /** Heatmap: second dimension (the columns); a cell click cross-filters both dimensions. */
+  columns?: { dimension: string; dimensionLabel: string; keys: string[] };
 }
 
 export interface BlockDrill {
@@ -526,14 +530,18 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
     }
     const dim = findDimension(model, groupDim);
     if (!dim || !dim.groupable) throw new QueryValidationError(`dimension not groupable: ${groupDim}`);
-    const chrono = dim.kind === 'month' || dim.kind === 'date';
+    const chrono = dim.kind === 'month' || dim.kind === 'date' || dim.kind === 'week';
     const sliced = node.chartType === 'pie' || node.chartType === 'donut' || node.chartType === 'funnel';
+    // Heatmap: the groupBy values are the rows (Y) and the series dimension the columns (X).
+    const heatmap = node.view === 'chart' && node.chartType === 'heatmap';
     const requested = typeof params.limit === 'number' ? params.limit : 15;
     const limit =
       node.view === 'chart'
         ? exportMode
           ? entry.maxRows
-          : Math.min(sliced ? OPENUI_LIMITS.maxChartSlices : OPENUI_LIMITS.maxChartLabels, chrono ? OPENUI_LIMITS.maxChartLabels : requested, entry.maxRows)
+          : heatmap
+            ? Math.min(OPENUI_LIMITS.maxHeatmapRows, requested, entry.maxRows)
+            : Math.min(sliced ? OPENUI_LIMITS.maxChartSlices : OPENUI_LIMITS.maxChartLabels, chrono ? OPENUI_LIMITS.maxChartLabels : requested, entry.maxRows)
         : displayCap(chrono ? OPENUI_LIMITS.maxTableRows : Math.max(requested, 1));
     const measures =
       node.view === 'table'
@@ -551,7 +559,7 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
           : undefined;
     const decls = measures.map((m) => findMeasure(model, m.key)!);
     // Optional second dimension of a chart (series), e.g. requests by process split by SLA bucket (stacked).
-    let split: { names: string[]; values: number[][]; hidden: number } | undefined;
+    let split: { names: string[]; values: number[][]; hidden: number; dim: DimensionDecl } | undefined;
     if (node.view === 'chart' && params.series !== undefined && !sliced) {
       const seriesDim = findDimension(model, String(params.series));
       if (!seriesDim || !seriesDim.groupable || seriesDim.key === groupDim) throw new QueryValidationError('series dimension not allowed');
@@ -565,12 +573,18 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
         cell.set(JSON.stringify(r.keys), r.values[0]);
       }
       const order = declaredOrder(model, seriesDim.key);
-      const all = [...totals.keys()].sort(order ?? ((a, b) => (totals.get(b) ?? 0) - (totals.get(a) ?? 0) || a.localeCompare(b, 'es')));
-      const names = all.slice(0, OPENUI_LIMITS.maxChartSeries);
+      const time = chronoOrder(model, seriesDim.key);
+      const all = [...totals.keys()].sort(order ?? time ?? ((a, b) => (totals.get(b) ?? 0) - (totals.get(a) ?? 0) || a.localeCompare(b, 'es')));
+      // Heatmap columns: up to the label cap and the cell cap; a time axis keeps the latest periods.
+      const max = heatmap
+        ? Math.min(OPENUI_LIMITS.maxChartLabels, Math.floor(OPENUI_LIMITS.maxHeatmapCells / Math.max(1, keys.length)))
+        : OPENUI_LIMITS.maxChartSeries;
+      const names = heatmap && time && !order ? all.slice(Math.max(0, all.length - max)) : all.slice(0, max);
       split = {
         names,
         values: names.map((n) => keys.map((k) => cell.get(JSON.stringify([k, n])) ?? 0)),
         hidden: all.length - names.length,
+        dim: seriesDim,
       };
     }
     let leaf: ChatUiLeaf;
@@ -580,6 +594,20 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
         leaf = notice(node, 'Este tipo de gráfico no admite valores negativos (por ejemplo, notas crédito mayores que la venta). Use barras.');
       } else if (keys.length === 0) {
         leaf = { kind: 'notice', tone: 'info', title: node.title ?? 'Gráfico', text: 'Sin datos con los filtros actuales.' };
+      } else if (heatmap && split) {
+        // Rows = groupBy values (series of the leaf), columns = series dimension values (labels).
+        const s = split;
+        leaf = {
+          kind: 'chart',
+          chartType: 'heatmap',
+          title: node.title,
+          labels: s.names.map((n) => n.slice(0, OPENUI_LIMITS.maxLabelChars)),
+          series: keys.map((k, r) => ({
+            name: k.slice(0, OPENUI_LIMITS.maxLabelChars),
+            values: s.names.map((_, c) => (measure.format === 'money' ? Math.round(s.values[c][r]) : s.values[c][r])),
+          })),
+          ...(measureFormat(measure) ? { format: measureFormat(measure) } : {}),
+        };
       } else {
         leaf = {
           kind: 'chart',
@@ -601,6 +629,9 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
         rows: result.rows.map((r) => [r.keys[0], ...r.values.map((v, i) => formatMeasure(v, decls[i], measures[i].agg))].slice(0, OPENUI_LIMITS.maxTableColumns)),
         hiddenRows: result.hiddenRows,
       };
+    }
+    if (interaction && heatmap && split && interaction.mode === 'filter' && split.dim.filterable) {
+      interaction.columns = { dimension: split.dim.key, dimensionLabel: split.dim.label, keys: split.names };
     }
     const out: ResolvedBlock = { ...base, leaf, interaction, drill: drillInfo, truncated: base.truncated || result.hiddenRows > 0 || (split?.hidden ?? 0) > 0 };
     if (exportMode && split) {
@@ -797,7 +828,7 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
         continue;
       }
       const set = await factsFor(sourceKey, entry, { window, lines }, -1);
-      const { values, truncated } = distinctValues(set.facts, dim.key, undefined, dim.order);
+      const { values, truncated } = distinctValues(set.facts, dim.key, undefined, dim.order, chronoOrder(model, dim.key) ?? undefined);
       slicers.push({ kind: 'values', dimension: f.dimension, label: f.label, values, valuesTruncated: truncated });
     } catch {
       slicers.push({ kind: 'values', dimension: f.dimension, label: f.label, values: [] });
@@ -830,4 +861,4 @@ export function estimatedQueries(root: PageNode): number {
 }
 
 export { keyOf };
-export { filtersForBlock, toggleCrossFilter, type CrossFilter } from './cross-filter';
+export { filtersForBlock, toggleCrossFilter, toggleCrossFilterCell, type CrossFilter } from './cross-filter';

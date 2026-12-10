@@ -97,7 +97,7 @@ describe('sla params and model', () => {
 // End to end (fake runtime)
 // ---------------------------------------------------------------------------
 
-const ALL_COLUMNS = ['id', 'subject', 'process', 'company', 'status', 'created_at', 'age_days', 'group', 'count', 'month', 'date', 'request', 'requests', 'sla_status', 'days_to_due'];
+const ALL_COLUMNS = ['id', 'subject', 'process', 'company', 'status', 'created_at', 'age_days', 'group', 'count', 'month', 'week', 'date', 'request', 'requests', 'sla_status', 'days_to_due'];
 
 function entry(allowedColumns: string[]): CatalogEntry {
   return {
@@ -211,5 +211,76 @@ describe('ANS on an interactive page', () => {
     const facts = toMyRequestsFacts(sqlRows, NOW);
     expect(facts.map((f) => f.sla_status)).toEqual(['Vencida', 'Vence hoy', 'Vence en ≤3 días', 'A tiempo', 'Sin ANS']);
     expect(facts.map((f) => f.days_to_due)).toEqual([-0.1, 0.8, 2, 9.8, null]);
+  });
+});
+
+describe('heatmap by process and week', () => {
+  const weekRows = [
+    { ...sqlRows[0], id: 11, created_at: wall('2026-12-07T08:00:00') }, // Compras, Sem 50, overdue
+    { ...sqlRows[1], id: 12, created_at: wall('2026-11-30T09:00:00') }, // Compras, Sem 49
+    { ...sqlRows[2], id: 13, created_at: wall('2026-11-23T09:00:00') }, // Pagos, Sem 48
+    { ...sqlRows[3], id: 14, created_at: wall('2026-12-08T09:00:00') }, // Pagos, Sem 50
+    { ...sqlRows[4], id: 15, created_at: wall('2025-12-29T09:00:00') }, // Pagos, Sem 1 of 2026
+  ];
+  const heatPage = parsePageDefinition(
+    [
+      'root = Stack([row, other])',
+      'row = Stack([heat], "row")',
+      'heat = SourceChart("my_requests", {role: "requester", groupBy: "process", series: "week", months: 12, limit: 15}, "heatmap", "Solicitudes por proceso y semana")',
+      'other = SourceChart("my_requests", {groupBy: "process"}, "stackedH", "Por proceso")',
+    ].join('\n')
+  );
+  if (!heatPage.ok) throw new Error(heatPage.reason);
+
+  function heatDeps() {
+    const d = deps(ALL_COLUMNS);
+    d.rt.query = vi.fn(async () => weekRows) as SourceRuntime['query'];
+    return d;
+  }
+
+  it('rows = groupBy, columns = weeks in chronological order; cell click filters both dimensions', async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+    try {
+      if (!heatPage.ok) return;
+      const r = await resolveInteractive(viewer, heatPage.root, state(), heatDeps());
+      const [heat, other] = r.blocks;
+      expect(heat.leaf).toMatchObject({
+        kind: 'chart',
+        chartType: 'heatmap',
+        labels: ['Sem 1 · 29 dic', 'Sem 48 · 23 nov', 'Sem 49 · 30 nov', 'Sem 50 · 7 dic'],
+        series: [
+          { name: 'Pagos', values: [1, 1, 0, 1] },
+          { name: 'Compras', values: [0, 0, 1, 1] },
+        ],
+      });
+      expect(heat.interaction).toMatchObject({
+        mode: 'filter',
+        dimension: 'process',
+        keys: ['Pagos', 'Compras'],
+        columns: { dimension: 'week', dimensionLabel: 'Semana', keys: ['Sem 1 · 29 dic', 'Sem 48 · 23 nov', 'Sem 49 · 30 nov', 'Sem 50 · 7 dic'] },
+      });
+      expect(other.leaf).toMatchObject({ kind: 'chart', chartType: 'stackedH' });
+      const cross = await resolveInteractive(
+        viewer,
+        heatPage.root,
+        state({
+          crossFilters: [
+            { dimension: 'process', value: 'Pagos', origin: 0 },
+            { dimension: 'week', value: 'Sem 50 · 7 dic', origin: 0 },
+          ],
+        }),
+        heatDeps()
+      );
+      expect(cross.blocks[1].leaf).toMatchObject({ labels: ['Pagos'], series: [{ values: [1] }] });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the MCP mirror accepts the heatmap, stackedH and the week dimension', () => {
+    expect(checkSourceParams('my_requests', { groupBy: 'process', series: 'week', sla: 'overdue', months: 3, limit: 15 }, 'chart')).toBeNull();
+    const spec = 'root = Stack([h])\nh = SourceChart("my_requests", {role: "requester", groupBy: "process", series: "week", sla: "overdue", months: 3, limit: 15}, "heatmap", "Vencidas por proceso y semana")';
+    expect(mcp.checkPageDefinition(spec, new Set(['my_requests']))).toMatchObject({ ok: true });
+    expect(parsePageDefinition(spec).ok).toBe(true);
   });
 });
