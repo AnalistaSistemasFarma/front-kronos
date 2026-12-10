@@ -252,6 +252,8 @@ export interface StoredPage {
   spec: string | null;
   version: number | null;
   updatedAt: string;
+  /** Company brand theme key (NULL = GSS). */
+  theme: string | null;
 }
 
 export async function getPage(pageId: number): Promise<StoredPage | null> {
@@ -269,6 +271,7 @@ export async function getPage(pageId: number): Promise<StoredPage | null> {
     spec: version?.spec ?? null,
     version: version?.version ?? null,
     updatedAt: page.updated_at.toISOString(),
+    theme: page.theme ?? null,
   };
 }
 
@@ -297,12 +300,14 @@ export async function savePageVersion(input: {
   libraryVersion: string;
   createdBy: string;
   agentCode: string | null;
+  /** Brand theme already validated against the owner's companies; null = keep the current one. */
+  theme?: string | null;
 }): Promise<{ pageId: number; version: number }> {
   return prisma.$transaction(async (tx) => {
     let pageId = input.pageId;
     if (pageId === null) {
       const page = await tx.generatedPage.create({
-        data: { title: input.title, owner_user_id: input.ownerUserId, author_agent_code: input.agentCode, status: 'active' },
+        data: { title: input.title, owner_user_id: input.ownerUserId, author_agent_code: input.agentCode, status: 'active', theme: input.theme ?? null },
       });
       pageId = page.id_page;
     }
@@ -322,7 +327,7 @@ export async function savePageVersion(input: {
     });
     await tx.generatedPage.update({
       where: { id_page: pageId },
-      data: { current_version_id: version.id_version, title: input.title, updated_at: new Date() },
+      data: { current_version_id: version.id_version, title: input.title, updated_at: new Date(), ...(input.theme ? { theme: input.theme } : {}) },
     });
     return { pageId, version: versionNumber };
   });
@@ -330,6 +335,33 @@ export async function savePageVersion(input: {
 
 export async function archivePage(pageId: number): Promise<void> {
   await prisma.generatedPage.update({ where: { id_page: pageId }, data: { status: 'archived', updated_at: new Date() } });
+}
+
+// ---------------------------------------------------------------------------
+// Brand theme
+// ---------------------------------------------------------------------------
+
+/** Names of the companies of a person (company_user), for the brand themes they may choose. */
+export async function ownerCompanyNames(userId: string): Promise<string[]> {
+  const rows = await prisma.companyUser.findMany({ where: { id_user: userId }, select: { company: { select: { company: true } } } });
+  return [...new Set(rows.map((r) => r.company.company.trim()))];
+}
+
+export async function setPageTheme(pageId: number, theme: string): Promise<void> {
+  await prisma.generatedPage.update({ where: { id_page: pageId }, data: { theme, updated_at: new Date() } });
+}
+
+/** Logo URL stored for a company (company.company_logo), for brands without a logo file in the repo. */
+export async function companyLogoByName(names: readonly string[]): Promise<string | null> {
+  if (names.length === 0) return null;
+  const wanted = new Set(names.map((n) => n.trim().toUpperCase()));
+  // Small table; names in the database may carry stray spaces ("LABORATORIOS RYAN ").
+  const rows = await prisma.company.findMany({ where: { company_logo: { not: null } }, select: { company: true, company_logo: true } });
+  const url = rows
+    .filter((r) => wanted.has(r.company.trim().toUpperCase()))
+    .map((r) => r.company_logo?.trim())
+    .find((u) => u && /^https:\/\/[^\s"'<>]+$/.test(u));
+  return url ?? null;
 }
 
 // ---------------------------------------------------------------------------
