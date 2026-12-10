@@ -57,8 +57,8 @@ export async function handleAccountLocked(event: LockedAccountEvent, settings: S
         userEmail: event.userEmail,
         title: 'Su acceso con contraseña a SynerLink fue bloqueado',
         table: [
-          { Detalle: 'Motivo', Valor: `${event.failedAttempts} intentos fallidos de inicio de sesión` },
-          { Detalle: 'Bloqueado', Valor: untilText(event.lockedUntil) },
+          { 'Detalle': 'Motivo', 'Valor': `${event.failedAttempts} intentos fallidos de inicio de sesión` },
+          { 'Detalle': 'Bloqueado', 'Valor': untilText(event.lockedUntil) },
         ],
         outro:
           'Si no fue usted, cambie su contraseña al recuperar el acceso y avise al equipo de tecnología. Si tiene cuenta Microsoft de la compañía, puede seguir ingresando con ella según la política vigente.',
