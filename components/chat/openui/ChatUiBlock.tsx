@@ -3,11 +3,10 @@
 import { useMemo, useState } from 'react';
 import { Badge, Box, Button, Group, Paper, Stack, Table, Text } from '@mantine/core';
 import { IconArrowDownRight, IconArrowRight, IconArrowUpRight } from '@tabler/icons-react';
-import type { ChartData, ChartOptions } from 'chart.js';
-import { ChartBox } from '../../charts/ChartBox';
-import { useDashboardChartPalette } from '../../dashboard/useDashboardChartPalette';
+import { trendDownColor, trendFlatColor, trendUpColor } from '../../../lib/charts/defaults';
 import { parseChatUi, type ChatUiNode } from '../../../lib/chat/openui/parse';
 import { useChatUiActions } from './ChatUiActions';
+import { ChartView, Sparkline } from './ChatUiCharts';
 
 /**
  * Renders one ```openui block of a chat message with SynerLink components
@@ -73,57 +72,8 @@ function DataTableView({ node }: { node: Extract<ChatUiNode, { kind: 'table' }> 
   );
 }
 
-function ChartView({ node }: { node: Extract<ChatUiNode, { kind: 'chart' }> }) {
-  const { categoricalPalette, labelColor } = useDashboardChartPalette();
-  const data = useMemo(
-    () => ({
-      labels: node.labels,
-      datasets: node.series.map((s, i) => {
-        const color = categoricalPalette[i % categoricalPalette.length];
-        return {
-          label: s.name,
-          data: s.values,
-          backgroundColor: color,
-          borderColor: color,
-          borderWidth: node.chartType === 'line' ? 2 : 0,
-          tension: 0.3,
-        };
-      }),
-    }),
-    [node, categoricalPalette]
-  );
-  const options = useMemo(
-    () => ({
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { display: node.series.length > 1, labels: { color: labelColor } },
-        title: { display: false },
-      },
-      scales: {
-        x: { ticks: { color: labelColor } },
-        y: { ticks: { color: labelColor }, beginAtZero: true },
-      },
-    }),
-    [node.series.length, labelColor]
-  );
-  return (
-    <Box>
-      {node.title && (
-        <Text size='sm' fw={600} mb={4}>
-          {node.title}
-        </Text>
-      )}
-      {node.chartType === 'line' ? (
-        <ChartBox type='line' data={data as ChartData<'line'>} options={options as ChartOptions<'line'>} height={220} />
-      ) : (
-        <ChartBox type='bar' data={data as ChartData<'bar'>} options={options as ChartOptions<'bar'>} height={220} />
-      )}
-    </Box>
-  );
-}
-
 const TREND_ICON = { up: IconArrowUpRight, down: IconArrowDownRight, flat: IconArrowRight } as const;
+const TREND_COLOR = { up: trendUpColor, down: trendDownColor, flat: trendFlatColor } as const;
 
 function StatCardView({ node }: { node: Extract<ChatUiNode, { kind: 'stat' }> }) {
   const Icon = node.trend ? TREND_ICON[node.trend] : null;
@@ -142,6 +92,13 @@ function StatCardView({ node }: { node: Extract<ChatUiNode, { kind: 'stat' }> })
         <Text size='xs' c='dimmed'>
           {node.hint}
         </Text>
+      )}
+      {node.sparkline && (
+        <Sparkline
+          points={node.sparkline}
+          color={node.trend ? TREND_COLOR[node.trend] : 'var(--app-accent, #2563eb)'}
+          label={`Tendencia de ${node.label}`}
+        />
       )}
     </Paper>
   );
@@ -222,9 +179,16 @@ function NodeView({ node }: { node: ChatUiNode }) {
     case 'stack':
       return node.direction === 'row' ? (
         <Group gap='sm' align='stretch' wrap='wrap'>
-          {node.children.map((child, i) => (
-            <NodeView key={i} node={child} />
-          ))}
+          {node.children.map((child, i) =>
+            child.kind === 'stat' ? (
+              <NodeView key={i} node={child} />
+            ) : (
+              // Charts, tables and nested stacks share the row and wrap on a phone (min 240 px each).
+              <Box key={i} style={{ flex: '1 1 240px', minWidth: 0, maxWidth: '100%' }}>
+                <NodeView node={child} />
+              </Box>
+            )
+          )}
         </Group>
       ) : (
         <Stack gap='sm'>

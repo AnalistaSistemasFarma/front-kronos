@@ -34,6 +34,18 @@ export const OPENUI_LIMITS = {
   maxCellChars: 300,
   maxChartLabels: 60,
   maxChartSeries: 6,
+  /** Slices of a pie/donut and stages of a funnel. */
+  maxChartSlices: 12,
+  /** Rows (Y labels) of a heatmap; its columns use maxChartLabels. */
+  maxHeatmapRows: 24,
+  /** Cells (rows x columns) of a heatmap. */
+  maxHeatmapCells: 600,
+  /** Points of a StatCard sparkline. */
+  maxSparklinePoints: 60,
+  /** Characters of a unit such as "%", "COP" or "días". */
+  maxUnitChars: 12,
+  /** Decimals shown when formatting numbers. */
+  maxDecimals: 4,
   maxApprovalOptions: 4,
   maxReplyChars: 500,
   maxLabelChars: 60,
@@ -54,28 +66,68 @@ export const DataTable = defineComponent({
   component: null,
 });
 
+/** Chart kinds. 'bar' and 'line' are the original ones; the rest were added on 2026-12-10. */
+export const CHART_TYPES = [
+  'bar',
+  'barH',
+  'stacked',
+  'line',
+  'area',
+  'pie',
+  'donut',
+  'combo',
+  'funnel',
+  'gauge',
+  'heatmap',
+] as const;
+export type ChartKind = (typeof CHART_TYPES)[number];
+
+/** Kinds that draw only the FIRST series (extra series are dropped). */
+export const SINGLE_SERIES_CHART_TYPES: readonly ChartKind[] = ['pie', 'donut', 'funnel', 'gauge'];
+
+export const chartOptionsSchema = z
+  .object({
+    unit: z.string().optional().describe('Unit appended to values, e.g. "%", "días", "COP"'),
+    currency: z.boolean().optional().describe('true formats values as Colombian pesos ($ 1.234.567)'),
+    decimals: z.number().optional().describe('Decimals to show (0-4); numbers use es-CO format 1.234,5'),
+    target: z.number().optional().describe('gauge: goal the value is compared with (100 %)'),
+    max: z.number().optional().describe('gauge: end of the scale (default: the larger of target and value)'),
+    rightUnit: z.string().optional().describe('combo: unit of the secondary (right) axis of the line series'),
+  })
+  .describe('Formatting options');
+
 export const Chart = defineComponent({
   name: 'Chart',
-  description: 'Bar or line chart. labels are the X axis categories; each series has one value per label.',
+  description: [
+    'Chart. labels are the categories (X axis, slices or stages); each series has one value per label.',
+    'Types: "bar" vertical bars; "barH" horizontal bars (long names, rankings); "stacked" stacked bars (parts of a total);',
+    '"line" trend; "area" trend with filled area; "pie" and "donut" share of a total (first series only; donut shows the total in the center);',
+    '"combo" bars plus the LAST series as a line on a secondary right axis (e.g. amount + % of goal);',
+    '"funnel" stages in order (first series only, e.g. oferta -> pedido -> factura);',
+    '"gauge" progress of series[0].values[0] against options.target (shows %);',
+    '"heatmap" matrix: labels are the columns (X) and each series is a row (Y) named by series.name.',
+  ].join(' '),
   props: z.object({
-    type: z.enum(['bar', 'line']).describe('Chart kind'),
-    labels: z.array(z.string()).describe('X axis categories'),
+    type: z.enum(CHART_TYPES).describe('Chart kind'),
+    labels: z.array(z.string()).describe('Categories: X axis, slices, stages or heatmap columns'),
     series: z
       .array(z.object({ name: z.string(), values: z.array(z.number()) }))
-      .describe('Data series, e.g. [{name: "2026", values: [1, 2, 3]}]'),
+      .describe('Data series, e.g. [{name: "2026", values: [1, 2, 3]}]; in a heatmap each series is a row'),
     title: z.string().optional().describe('Chart title'),
+    options: chartOptionsSchema.optional(),
   }),
   component: null,
 });
 
 export const StatCard = defineComponent({
   name: 'StatCard',
-  description: 'KPI card: one metric with a label, an optional hint and an optional trend arrow.',
+  description: 'KPI card: one metric with a label, an optional hint, an optional trend arrow and an optional sparkline.',
   props: z.object({
     label: z.string().describe('Metric name'),
     value: z.union([z.string(), z.number()]).describe('Metric value, already formatted if needed'),
     hint: z.string().optional().describe('Short context, e.g. "vs. mes anterior"'),
     trend: z.enum(['up', 'down', 'flat']).optional().describe('Trend arrow'),
+    sparkline: z.array(z.number()).optional().describe('Recent values drawn as a mini line, e.g. [3, 5, 4, 8]'),
   }),
   component: null,
 });
@@ -132,7 +184,9 @@ export function buildChatUiPrompt(): string {
     additionalRules: [
       'Only static data: no Query, Mutation, $variables or @Run/@OpenUrl actions — they are rejected.',
       'A button (ApprovalCard option) only posts its reply text as the person\'s message; you must still validate permissions before acting on it.',
-      `At most ${OPENUI_LIMITS.maxTableRows} table rows, ${OPENUI_LIMITS.maxTableColumns} columns, ${OPENUI_LIMITS.maxChartSeries} chart series and ${OPENUI_LIMITS.maxApprovalOptions} approval options.`,
+      `At most ${OPENUI_LIMITS.maxTableRows} table rows, ${OPENUI_LIMITS.maxTableColumns} columns, ${OPENUI_LIMITS.maxChartSeries} chart series, ${OPENUI_LIMITS.maxChartSlices} pie/donut/funnel items, ${OPENUI_LIMITS.maxHeatmapRows} heatmap rows (${OPENUI_LIMITS.maxHeatmapCells} cells) and ${OPENUI_LIMITS.maxApprovalOptions} approval options.`,
+      'Write numbers as plain numbers (1234567.5, never "1.234.567"); the chart formats them in Colombian Spanish. Use options {unit: "%"} or {currency: true} instead of putting units in labels.',
+      'Pick the chart for the question: trend -> line/area; compare categories -> bar/barH; parts of a total -> stacked/pie/donut; amount + rate -> combo; process stages -> funnel; goal progress -> gauge; day x hour patterns -> heatmap.',
       'Always write a one-line plain-text summary outside the block: Teams, Telegram and email only show text.',
     ],
     examples: [
@@ -142,6 +196,14 @@ export function buildChatUiPrompt(): string {
         'k1 = StatCard("Solicitudes abiertas", 42, "hoy", "down")',
         'k2 = StatCard("Tiempo medio", "3,2 días", "últimos 30 días", "flat")',
         'chart = Chart("bar", ["Sep", "Oct", "Nov"], [{name: "Resueltas", values: [120, 135, 150]}], "Resueltas por mes")',
+      ].join('\n'),
+      [
+        'root = Stack([kpis, combo, share])',
+        'kpis = Stack([k1, goal], "row")',
+        'k1 = StatCard("Ventas del mes", "$ 1.250 M", "vs. mes anterior", "up", [980, 1040, 1100, 1250])',
+        'goal = Chart("gauge", ["Meta"], [{name: "Ventas", values: [1250]}], "Cumplimiento de meta", {target: 1500, unit: "M"})',
+        'combo = Chart("combo", ["Sep", "Oct", "Nov"], [{name: "Ventas (M)", values: [980, 1100, 1250]}, {name: "% meta", values: [82, 91, 96]}], "Ventas y cumplimiento", {rightUnit: "%"})',
+        'share = Chart("donut", ["OLP", "Farmalogica", "Ryan"], [{name: "Ventas", values: [540, 410, 300]}], "Participación por empresa")',
       ].join('\n'),
       [
         'root = ApprovalCard("¿Creo la solicitud de compra?", "Proveedor ACME, 3 ítems, $ 2.500.000", [{label: "Aprobar", reply: "1", tone: "primary"}, {label: "Rechazar", reply: "2", tone: "danger"}])',

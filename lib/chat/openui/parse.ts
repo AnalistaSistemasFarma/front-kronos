@@ -16,9 +16,25 @@
  * escaping is needed; they are still trimmed and capped in length.
  */
 import { createParser, type ElementNode, type ParseResult } from '@openuidev/lang-core';
-import { ALLOWED_OPENUI_COMPONENTS, OPENUI_LIMITS, chatUiLibrary } from './library';
+import {
+  ALLOWED_OPENUI_COMPONENTS,
+  CHART_TYPES,
+  OPENUI_LIMITS,
+  SINGLE_SERIES_CHART_TYPES,
+  chatUiLibrary,
+  type ChartKind,
+} from './library';
 
 export type ChatUiTone = 'primary' | 'danger' | 'default';
+
+/** Number formatting of a chart (see lib/chat/openui/format.ts). */
+export interface ChartFormat {
+  unit?: string;
+  currency?: boolean;
+  decimals?: number;
+  /** combo: unit of the secondary axis. */
+  rightUnit?: string;
+}
 
 /**
  * Leaf nodes the renderer can draw. `notice` is never produced by the chat
@@ -29,12 +45,23 @@ export type ChatUiLeaf =
   | { kind: 'table'; caption?: string; columns: string[]; rows: string[][]; hiddenRows: number }
   | {
       kind: 'chart';
-      chartType: 'bar' | 'line';
+      chartType: ChartKind;
       title?: string;
       labels: string[];
       series: { name: string; values: number[] }[];
+      format?: ChartFormat;
+      /** gauge: goal (100 %) and end of the scale. */
+      target?: number;
+      max?: number;
     }
-  | { kind: 'stat'; label: string; value: string; hint?: string; trend?: 'up' | 'down' | 'flat' }
+  | {
+      kind: 'stat';
+      label: string;
+      value: string;
+      hint?: string;
+      trend?: 'up' | 'down' | 'flat';
+      sparkline?: number[];
+    }
   | {
       kind: 'approval';
       title: string;
@@ -110,6 +137,90 @@ export interface OpenUiExtension<X> {
   leaf: (node: ElementNode) => X;
 }
 
+function finiteNumber(value: unknown, field: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) fail(`${field}: expected numbers`);
+  return value as number;
+}
+
+function optionalNumber(value: unknown, field: string): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  return finiteNumber(value, field);
+}
+
+function sparkline(value: unknown): number[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  const points = list(value, 'StatCard.sparkline', OPENUI_LIMITS.maxSparklinePoints).map((v) =>
+    finiteNumber(v, 'StatCard.sparkline')
+  );
+  return points.length >= 2 ? points : undefined;
+}
+
+function chartFormat(value: unknown): { format?: ChartFormat; target?: number; max?: number } {
+  if (value === undefined || value === null) return {};
+  if (typeof value !== 'object' || Array.isArray(value) || isElement(value)) fail('Chart.options: expected {key: value}');
+  const raw = value as Record<string, unknown>;
+  const L = OPENUI_LIMITS;
+  const format: ChartFormat = {};
+  const unit = optionalText(raw.unit, L.maxUnitChars, 'Chart.options.unit');
+  if (unit) format.unit = unit;
+  const rightUnit = optionalText(raw.rightUnit, L.maxUnitChars, 'Chart.options.rightUnit');
+  if (rightUnit) format.rightUnit = rightUnit;
+  if (raw.currency !== undefined && raw.currency !== null) {
+    if (typeof raw.currency !== 'boolean') fail('Chart.options.currency: expected true or false');
+    if (raw.currency) format.currency = true;
+  }
+  const decimals = optionalNumber(raw.decimals, 'Chart.options.decimals');
+  if (decimals !== undefined) format.decimals = Math.min(L.maxDecimals, Math.max(0, Math.round(decimals)));
+  const target = optionalNumber(raw.target, 'Chart.options.target');
+  const max = optionalNumber(raw.max, 'Chart.options.max');
+  return { format: Object.keys(format).length > 0 ? format : undefined, target, max };
+}
+
+/** Normalizes a Chart node; the limits depend on the chart type. */
+function normalizeChart(p: Record<string, unknown>): ChatUiLeaf {
+  const L = OPENUI_LIMITS;
+  const chartType = oneOf(p.type, CHART_TYPES, 'bar', 'Chart.type');
+  const single = SINGLE_SERIES_CHART_TYPES.includes(chartType);
+  const maxLabels = chartType === 'pie' || chartType === 'donut' || chartType === 'funnel' ? L.maxChartSlices : L.maxChartLabels;
+  const maxSeries = chartType === 'heatmap' ? L.maxHeatmapRows : L.maxChartSeries;
+  const labels = list(p.labels ?? [], 'Chart.labels', maxLabels).map((l, i) => text(l, L.maxLabelChars, `Chart.labels[${i}]`));
+  let series = list(p.series, 'Chart.series', maxSeries).map((s, i) => {
+    if (typeof s !== 'object' || s === null || isElement(s)) fail(`Chart.series[${i}]: expected {name, values}`);
+    const raw = s as { name?: unknown; values?: unknown };
+    const values = list(raw.values, `Chart.series[${i}].values`, L.maxChartLabels).map((v) =>
+      finiteNumber(v, `Chart.series[${i}].values`)
+    );
+    return { name: requiredText(raw.name, L.maxLabelChars, `Chart.series[${i}].name`), values };
+  });
+  if (single) series = series.slice(0, 1);
+  if (series.length === 0 || series.every((s) => s.values.length === 0)) fail('Chart without data');
+  if (chartType !== 'gauge' && labels.length === 0) fail('Chart without data');
+  if (chartType === 'pie' || chartType === 'donut' || chartType === 'funnel') {
+    if (series[0].values.some((v) => v < 0)) fail(`Chart.${chartType}: values must not be negative`);
+  }
+  if (chartType === 'combo' && series.length < 2) fail('Chart.combo: needs at least two series (bars + line)');
+  if (chartType === 'heatmap') {
+    const cells = labels.length * series.length;
+    if (cells > L.maxHeatmapCells) fail(`Chart.heatmap: more than ${L.maxHeatmapCells} cells`);
+  }
+  const { format, target, max } = chartFormat(p.options);
+  if (chartType === 'gauge') {
+    const value = series[0].values[0];
+    const end = max ?? Math.max(target ?? 0, value);
+    if (target === undefined && max === undefined) fail('Chart.gauge: needs options.target or options.max');
+    if (!(end > 0)) fail('Chart.gauge: the scale must be greater than zero');
+  }
+  return {
+    kind: 'chart',
+    chartType,
+    title: optionalText(p.title, L.maxTextChars, 'Chart.title'),
+    labels,
+    series,
+    ...(format ? { format } : {}),
+    ...(chartType === 'gauge' ? { target, max } : {}),
+  };
+}
+
 function normalize<X>(node: unknown, depth: number, ext?: OpenUiExtension<X>): ChatUiNodeOf<X> {
   if (!isElement(node)) fail('expected a component');
   const allowed: readonly string[] = ext?.allowed ?? ALLOWED_OPENUI_COMPONENTS;
@@ -155,28 +266,8 @@ function normalize<X>(node: unknown, depth: number, ext?: OpenUiExtension<X>): C
         hiddenRows: Math.max(0, allRows.length - rows.length),
       };
     }
-    case 'Chart': {
-      const labels = list(p.labels, 'Chart.labels', L.maxChartLabels).map((l, i) =>
-        text(l, L.maxLabelChars, `Chart.labels[${i}]`)
-      );
-      const series = list(p.series, 'Chart.series', L.maxChartSeries).map((s, i) => {
-        if (typeof s !== 'object' || s === null || isElement(s)) fail(`Chart.series[${i}]: expected {name, values}`);
-        const raw = s as { name?: unknown; values?: unknown };
-        const values = list(raw.values, `Chart.series[${i}].values`, L.maxChartLabels).map((v) => {
-          if (typeof v !== 'number' || !Number.isFinite(v)) fail(`Chart.series[${i}].values: expected numbers`);
-          return v;
-        });
-        return { name: requiredText(raw.name, L.maxLabelChars, `Chart.series[${i}].name`), values };
-      });
-      if (labels.length === 0 || series.length === 0) fail('Chart without data');
-      return {
-        kind: 'chart',
-        chartType: oneOf(p.type, ['bar', 'line'] as const, 'bar', 'Chart.type'),
-        title: optionalText(p.title, L.maxTextChars, 'Chart.title'),
-        labels,
-        series,
-      };
-    }
+    case 'Chart':
+      return normalizeChart(p);
     case 'StatCard':
       return {
         kind: 'stat',
@@ -184,6 +275,7 @@ function normalize<X>(node: unknown, depth: number, ext?: OpenUiExtension<X>): C
         value: requiredText(p.value, L.maxLabelChars, 'StatCard.value'),
         hint: optionalText(p.hint, L.maxTextChars, 'StatCard.hint'),
         trend: p.trend === undefined || p.trend === null ? undefined : oneOf(p.trend, ['up', 'down', 'flat'] as const, 'flat', 'StatCard.trend'),
+        sparkline: sparkline(p.sparkline),
       };
     case 'ApprovalCard': {
       const options = list(p.options, 'ApprovalCard.options', L.maxApprovalOptions).map((o, i) => {

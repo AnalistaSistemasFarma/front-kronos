@@ -24,6 +24,8 @@ export const PAGE_POLICY = {
   pagesPerOwner: 30,
   savesPerMinute: 10,
 } as const;
+/** Same as PAGE_CHART_TYPES in lib/my-dashboards/definition.ts. */
+export const PAGE_CHART_TYPES = ['bar', 'barH', 'stacked', 'line', 'area', 'pie', 'donut', 'funnel'] as const;
 export const SOURCE_KEY_PATTERN = /^[a-z][a-z0-9_]{1,63}$/;
 const PARAM_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]{0,31}$/;
 
@@ -33,7 +35,7 @@ const SourceTable = defineComponent({ name: 'SourceTable', description: 'Table f
 const SourceChart = defineComponent({
   name: 'SourceChart',
   description: 'Chart of a grouped view of an approved data source.',
-  props: z4.object({ ...sourceProps, type: z4.enum(['bar', 'line']).optional(), title: z4.string().optional() }),
+  props: z4.object({ ...sourceProps, type: z4.enum(PAGE_CHART_TYPES).optional(), title: z4.string().optional() }),
   component: null,
 });
 const SourceStat = defineComponent({
@@ -128,7 +130,7 @@ function walk(node: unknown, depth: number, out: SourceRef[]): void {
     }
   }
   if (el.typeName === 'SourceStat' && (typeof p.label !== 'string' || !p.label.trim())) fail('SourceStat.label: required');
-  if (el.typeName === 'SourceChart' && p.type !== undefined && p.type !== null && p.type !== 'bar' && p.type !== 'line') fail('SourceChart.type: unexpected value');
+  if (el.typeName === 'SourceChart' && p.type !== undefined && p.type !== null && !(PAGE_CHART_TYPES as readonly unknown[]).includes(p.type)) fail('SourceChart.type: unexpected value');
   out.push({ source, params });
 }
 
@@ -220,7 +222,7 @@ export function cleanTitle(value: unknown): string | null {
 /** Short guide for the agent (returned by dashboard_sources_list). */
 export function pageGuide(): string {
   return [
-    'Write the page in OpenUI Lang. Allowed components: Stack([children], "row"|"column"), SourceTable(source, params, caption), SourceChart(source, params, "bar"|"line", title), SourceStat(source, params, label, hint).',
+    'Write the page in OpenUI Lang. Allowed components: Stack([children], "row"|"column"), SourceTable(source, params, caption), SourceChart(source, params, "bar"|"barH"|"stacked"|"line"|"area"|"pie"|"donut"|"funnel", title), SourceStat(source, params, label, hint).',
     'The page stores only this definition: never data, SQL or URLs. The server fills every component with the data of the person who opens the page.',
     `Use only the sources listed for the owner. SourceChart needs a grouped view. At most ${PAGE_POLICY.maxSourceNodes} data components and ${PAGE_POLICY.maxDepth} levels of Stack.`,
     'Example:',
