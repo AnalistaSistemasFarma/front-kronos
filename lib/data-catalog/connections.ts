@@ -18,6 +18,7 @@ import { getPool, sql as appSql } from '../mssqlPool';
 import { parseViewsDatabaseUrl } from '../custom-views/roDb';
 import { connectionKeysFromEnv, CONNECTION_ENV_PREFIX } from './connection-keys';
 import type { CatalogSqlQuery } from './sql-builder';
+import { SAP_CONNECTION_KEY } from './sap-documents';
 
 export { connectionKeysFromEnv };
 
@@ -55,7 +56,11 @@ export function describeConnection(key: string): { key: string; label: string; a
 }
 
 export function listConnections() {
-  return connectionKeysFromEnv(process.env).map(describeConnection);
+  const sap = (process.env.MY_DASHBOARDS_SAP_SOURCES ?? 'on').trim().toLowerCase() !== 'off';
+  return [
+    ...connectionKeysFromEnv(process.env).map(describeConnection),
+    { key: SAP_CONNECTION_KEY, label: 'SAP Business One · Service Layer (documentos, solo lectura)', available: sap, readOnlyLogin: true },
+  ];
 }
 
 /** Runs a query built by sql-builder.ts on an allowlisted connection. */

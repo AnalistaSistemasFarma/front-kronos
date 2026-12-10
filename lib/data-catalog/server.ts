@@ -8,7 +8,8 @@ import { authOptions } from '../../app/api/auth/[...nextauth]/route';
 import * as mdb from '../my-dashboards/db';
 import { CODE_SOURCE_REGISTRY } from '../my-dashboards/sources/registry';
 import { CatalogAdminError, type Admin, type CatalogAdminDeps } from './admin';
-import { execOnConnection, listConnections } from './connections';
+import { listConnections } from './connections';
+import { catalogRuntime } from './loader';
 import * as db from './db';
 import { invalidateCatalogSources } from './registry-layer';
 
@@ -34,7 +35,7 @@ export const catalogAdminDeps: CatalogAdminDeps = {
   invalidate: invalidateCatalogSources,
   viewerByEmail: mdb.getViewerByEmail,
   userFacts: mdb.getUserFacts,
-  runtime: { exec: execOnConnection, departmentsOf: db.departmentsOf },
+  runtime: catalogRuntime(),
 };
 
 /** Administrator of the current session (id + email), or null (401). */

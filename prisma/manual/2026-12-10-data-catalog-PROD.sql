@@ -41,7 +41,7 @@ IF OBJECT_ID(N'dbo.data_catalog_source', N'U') IS NULL
   CREATE TABLE dbo.data_catalog_source (
     id_data_source      INT            NOT NULL CONSTRAINT data_catalog_source_pk PRIMARY KEY
                         CONSTRAINT data_catalog_source_source_fk REFERENCES dbo.data_source (id_data_source) ON DELETE CASCADE,
-    origin_type         NVARCHAR(20)   NOT NULL CONSTRAINT data_catalog_source_origin_type_ck CHECK (origin_type IN (N'sql_view')),
+    origin_type         NVARCHAR(20)   NOT NULL CONSTRAINT data_catalog_source_origin_type_ck CHECK (origin_type IN (N'sql_view', N'sap_documents')),
     origin_connection   NVARCHAR(40)   NOT NULL,
     origin_object       NVARCHAR(256)  NOT NULL,
     date_column         NVARCHAR(128)  NULL,

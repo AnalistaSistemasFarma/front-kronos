@@ -22,13 +22,82 @@ import { derivationOf } from './derivations';
 import { buildCatalogParamsSchema, catalogParamsHelp, type CatalogParamsShape } from './params';
 import { buildFactsQuery, CatalogSqlError, type CatalogSqlQuery } from './sql-builder';
 import type { CatalogField, CatalogSourceConfig } from './types';
+import { isSapLineColumn, SAP_FAMILIES, sapDocumentRows, sapFamilyPaths, type SapDocument, type SapLookups } from './sap-documents';
+
+/** Read-only Service Layer access (the same path as olp_sales_summary). */
+export interface CatalogSapDeps {
+  enabled: boolean;
+  /** Companies with an active Service Layer endpoint (id + name). */
+  companies(): Promise<Array<{ id: number; name: string }>>;
+  getAll<T>(companyId: number, path: string, cap: number): Promise<T[]>;
+}
 
 export interface CatalogRuntimeDeps {
   /** Runs a read-only query on an allowlisted connection (./connections.ts). */
   exec(connection: string, q: CatalogSqlQuery): Promise<Array<Record<string, unknown>>>;
   /** Departments of the viewer (department rules). */
   departmentsOf(userId: string): Promise<number[]>;
+  /** sap_documents origins. */
+  sap?: CatalogSapDeps;
   now?(): Date;
+}
+
+/** True when the field only exists on line facts (sap_documents line columns). */
+export function isLineField(config: Pick<CatalogSourceConfig, 'originType'>, f: Pick<CatalogField, 'columnName'>): boolean {
+  return config.originType === 'sap_documents' && isSapLineColumn(f.columnName);
+}
+
+const lookupCache = new Map<string, { at: number; value: unknown }>();
+async function cachedLookup<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const hit = lookupCache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.value as T;
+  const value = await load();
+  lookupCache.set(key, { at: Date.now(), value });
+  return value;
+}
+
+/**
+ * Rows of a sap_documents origin for the viewer: companies = viewer companies ∩ companies with
+ * Service Layer ∩ company rules. GET only, one company at a time in parallel.
+ */
+async function loadSapRows(config: CatalogSourceConfig, viewer: Viewer, window: { from: string; to: string }, lines: boolean, needItemGroups: boolean, sap: CatalogSapDeps): Promise<{ rows: Array<Record<string, unknown>>; truncated: boolean; companyId: number | null }> {
+  if (!sap.enabled) throw new SourceUserError('Las fuentes de SAP están apagadas en este ambiente.', 503);
+  const family = SAP_FAMILIES.get(config.object);
+  if (!family) throw new SourceUserError('La configuración de este origen de datos no es válida.', 422);
+  if (config.rules.length === 0) return { rows: [], truncated: false, companyId: null }; // no rule = no rows
+  let allowed = viewer.companyIds;
+  for (const r of config.rules) if (r.type === 'company' && r.mapping.companies?.length) allowed = allowed.filter((c) => r.mapping.companies!.includes(c));
+  const companies = (await sap.companies()).filter((c) => allowed.includes(c.id));
+  const cap = config.maxFacts;
+  let truncated = false;
+  // One company after another (the Service Layer reads are serialized anyway: my-dashboards/db.ts).
+  const perCompany: Array<Array<Record<string, unknown>>> = [];
+  for (const company of companies) {
+    perCompany.push(
+      await (async () => {
+      const people = await cachedLookup(`sp|${company.id}`, () => sap.getAll<{ SalesEmployeeCode?: number; SalesEmployeeName?: string }>(company.id, 'SalesPersons?$select=SalesEmployeeCode,SalesEmployeeName', 2000));
+      const lookups: SapLookups = { salesPeople: new Map(people.map((p) => [Number(p.SalesEmployeeCode), String(p.SalesEmployeeName ?? '').trim()])) };
+      if (lines && needItemGroups) {
+        const map = await cachedLookup(`ig|${company.id}`, async () => {
+          const items = await sap.getAll<{ ItemCode?: string; ItemsGroupCode?: number }>(company.id, 'Items?$select=ItemCode,ItemsGroupCode', 50000);
+          const groups = await sap.getAll<{ Number?: number; GroupName?: string }>(company.id, 'ItemGroups?$select=Number,GroupName', 2000);
+          const names = new Map(groups.map((g) => [Number(g.Number), String(g.GroupName ?? '').trim()]));
+          return new Map(items.map((i) => [String(i.ItemCode), names.get(Number(i.ItemsGroupCode)) ?? 'Sin grupo']));
+        });
+        lookups.itemGroups = map;
+      }
+      const rows: Array<Record<string, unknown>> = [];
+      for (const { entity, path } of sapFamilyPaths(family, window, lines)) {
+        const docs = await sap.getAll<SapDocument>(company.id, path, cap);
+        if (docs.length >= cap) truncated = true;
+        rows.push(...sapDocumentRows(docs, entity, company, lookups, lines));
+      }
+      return rows;
+      })()
+    );
+  }
+  const rows = perCompany.flat();
+  return { rows, truncated: truncated || rows.length > cap, companyId: companies.length === 1 ? companies[0].id : null };
 }
 
 export interface BuiltCatalogSource {
@@ -67,11 +136,15 @@ export function factValue(f: Pick<CatalogField, 'kind' | 'dataType'>, raw: unkno
   if (raw === null || raw === undefined) return null;
   if (f.dataType === 'date') return dateOnly(raw);
   if (f.dataType === 'bool') return raw === true || raw === 1 || raw === '1' ? 'Sí' : 'No';
-  if (f.kind === 'measure' || f.dataType === 'number') {
+  if (f.dataType === 'number') {
     const n = typeof raw === 'number' ? raw : Number(raw);
     return Number.isFinite(n) ? n : null;
   }
   return String(raw).trim().slice(0, 200);
+}
+
+function sapFamily(config: Pick<CatalogSourceConfig, 'originType' | 'object'>) {
+  return config.originType === 'sap_documents' ? SAP_FAMILIES.get(config.object) : undefined;
 }
 
 export function buildModel(config: CatalogSourceConfig): SourceModel {
@@ -87,6 +160,7 @@ export function buildModel(config: CatalogSourceConfig): SourceModel {
         groupable: f.groupable,
         kind: f.dataType === 'date' ? 'date' : 'text',
         ...(order ? { order } : {}),
+        ...(isLineField(config, f) ? { lineLevel: true } : {}),
       };
     });
   if (config.dateColumn) {
@@ -101,6 +175,9 @@ export function buildModel(config: CatalogSourceConfig): SourceModel {
       aggregations: f.allowedAggs,
       defaultAggregation: f.defaultAgg ?? f.allowedAggs[0],
       format: measureFormat(f),
+      // A count-only measure counts DISTINCT values (e.g. documents over line facts).
+      ...(f.allowedAggs.length === 1 && f.allowedAggs[0] === 'count' ? { distinctOf: f.key } : {}),
+      ...(isLineField(config, f) ? { lineLevel: true } : {}),
     }));
   const byKey = new Map<string, Array<{ key: string; label: string; level: number }>>();
   for (const f of fields) {
@@ -122,8 +199,8 @@ export function buildModel(config: CatalogSourceConfig): SourceModel {
     measures,
     hierarchies,
     dateDimension: config.dateColumn ? 'date' : null,
-    maxMonths: config.maxLookbackMonths,
-    maxLineMonths: config.maxLookbackMonths,
+    maxMonths: Math.min(config.maxLookbackMonths, sapFamily(config)?.maxMonths ?? config.maxLookbackMonths),
+    maxLineMonths: Math.min(config.maxLookbackMonths, sapFamily(config)?.maxLineMonths ?? config.maxLookbackMonths),
     maxFacts: config.maxFacts,
     maxLookbackMonths: config.maxLookbackMonths,
   };
@@ -174,6 +251,14 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
       else if (f.columnName) columns.push(f.columnName);
     }
     if (config.dateColumn) columns.push(config.dateColumn);
+    if (config.originType === 'sap_documents') {
+      if (!deps.sap) throw new SourceUserError('Las fuentes de SAP no están disponibles.', 503);
+      const earliestSap = salesWindow(config.maxLookbackMonths, now()).from;
+      const w = { from: req.window.from < earliestSap ? earliestSap : req.window.from, to: req.window.to };
+      const needItemGroups = fields.some((f) => f.columnName?.toLowerCase() === 'itemgroup');
+      const sapRows = await loadSapRows(config, viewer, w, req.lines, needItemGroups, deps.sap);
+      return { facts: toFacts(sapRows.rows.slice(0, config.maxFacts), fields), truncated: sapRows.truncated, companyId: sapRows.companyId };
+    }
     const needsDepartments = config.rules.some((r) => r.type === 'department');
     const scope = {
       userId: viewer.userId,
@@ -192,8 +277,13 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
     }
     const rows = await deps.exec(config.connection, q);
     const cap = config.maxFacts;
+    return { facts: toFacts(rows.slice(0, cap), fields), truncated: rows.length > cap, companyId: null };
+  }
+
+  /** Source rows (view columns) -> facts keyed by field keys (+ date / month). */
+  function toFacts(rows: ReadonlyArray<Record<string, unknown>>, fields: readonly CatalogField[]): FactRow[] {
     const at = now();
-    const facts: FactRow[] = rows.slice(0, cap).map((r) => {
+    return rows.map((r) => {
       const lower: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(r)) lower[k.toLowerCase()] = v;
       const fact: FactRow = {};
@@ -214,7 +304,6 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
       }
       return fact;
     });
-    return { facts, truncated: rows.length > cap, companyId: null };
   }
 
   const definition: SourceDefinition = {
@@ -245,8 +334,14 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
     loadFacts: (viewer, req, entry) => loadFacts(viewer, req, entry),
     async run(viewer, rawParams, entry): Promise<SourceDataset> {
       const params = paramsSchema.parse(rawParams) as { view: string; role: string; months: number; limit: number };
-      const window = salesWindow(Math.min(params.months, config.maxLookbackMonths), now());
-      const set = await loadFacts(viewer, { window, lines: false, role: params.role as FactRequest['role'] }, entry);
+      const allowedKeys = new Set(entry.allowedColumns.map((c) => c.toLowerCase()));
+      const lines =
+        params.view === 'list'
+          ? visible.some((f) => f.list && allowedKeys.has(f.key.toLowerCase()) && isLineField(config, f))
+          : Boolean(model.dimensions.find((d) => d.key === params.view.slice(3))?.lineLevel);
+      const months = Math.min(params.months, lines ? model.maxLineMonths : model.maxMonths);
+      const window = salesWindow(months, now());
+      const set = await loadFacts(viewer, { window, lines, role: params.role as FactRequest['role'] }, entry);
       const summary = { label: config.summaryLabel ?? config.label, value: set.facts.length, format: 'count' as const };
       const cap = Math.min(params.limit, entry.maxRows);
       if (params.view === 'list') {
