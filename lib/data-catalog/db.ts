@@ -11,6 +11,7 @@ import { describeConnection, execOnConnection, listConnections } from './connect
 import { buildColumnsQuery, buildViewsQuery, suggestDataType } from './sql-builder';
 import { isSensitiveColumn } from '../my-dashboards/columns';
 import { formatHierarchies, parseHierarchies, parseMapping } from './db-format';
+import { SAP_CONNECTION_KEY, SAP_DOCUMENT_COLUMNS, SAP_FAMILIES } from './sap-documents';
 import {
   CATALOG_AGGREGATIONS,
   type CatalogAggregation,
@@ -137,7 +138,7 @@ export async function loadCatalogConfigs(): Promise<CatalogSourceConfig[]> {
     sourceId: s.id_data_source,
     key: s.source_key,
     label: s.label,
-    originType: 'sql_view' as const,
+    originType: s.origin_type === 'sap_documents' ? ('sap_documents' as const) : ('sql_view' as const),
     connection: s.origin_connection,
     object: s.origin_object,
     dateColumn: s.date_column,
@@ -161,11 +162,15 @@ export interface ViewColumn {
 
 /** sys.columns of a view on an allowlisted connection (empty when it does not exist). */
 export async function viewColumns(connection: string, object: string): Promise<ViewColumn[]> {
+  if (connection === SAP_CONNECTION_KEY) {
+    return SAP_FAMILIES.has(object) ? SAP_DOCUMENT_COLUMNS.map((c) => ({ name: c.name, typeName: c.typeName, nullable: true })) : [];
+  }
   const rows = await execOnConnection(connection, buildColumnsQuery(object));
   return rows.map((r) => ({ name: String(r.column_name), typeName: String(r.type_name), nullable: Boolean(r.is_nullable) }));
 }
 
 export async function listViews(connection: string): Promise<string[]> {
+  if (connection === SAP_CONNECTION_KEY) return [...SAP_FAMILIES.keys()];
   const rows = await execOnConnection(connection, buildViewsQuery());
   return rows.map((r) => String(r.object_name));
 }
@@ -247,6 +252,7 @@ export function suggestFields(columns: readonly ViewColumn[]): Array<Omit<Catalo
     const dataType = suggestDataType(c.typeName);
     const key = c.name.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^[^a-z]+/, '').slice(0, 32) || `field_${i + 1}`;
     const blocked = isSensitiveColumn(c.name);
+    const sensitive = SAP_DOCUMENT_COLUMNS.some((s) => s.name === c.name && s.sensitive);
     const measure = dataType === 'number' && !/(^id$|_id$|^id_|code|year|month)/i.test(c.name);
     return {
       columnName: c.name,
@@ -257,7 +263,7 @@ export function suggestFields(columns: readonly ViewColumn[]): Array<Omit<Catalo
       dataType,
       allowedAggs: measure ? ['sum', 'avg', 'min', 'max', 'count'] : [],
       defaultAgg: measure ? 'sum' : null,
-      sensitivity: blocked ? 'blocked' : 'normal',
+      sensitivity: blocked ? 'blocked' : sensitive ? 'sensitive' : 'normal',
       filterable: !measure && dataType === 'text',
       groupable: !measure && dataType !== 'bool',
       list: i < 8,
@@ -280,7 +286,7 @@ export async function createSource(input: NewSourceInput, fields: ReadonlyArray<
     const id = created[0].id;
     await tx.$executeRaw`
       INSERT INTO dbo.data_catalog_source (id_data_source, origin_type, origin_connection, origin_object, date_column, max_lookback_months, max_facts, summary_label, override_code, version, updated_by)
-      VALUES (${id}, N'sql_view', ${input.connection}, ${input.object}, ${input.dateColumn}, ${input.maxLookbackMonths}, ${input.maxFacts}, ${input.summaryLabel}, 0, 1, ${by})`;
+      VALUES (${id}, ${input.connection === SAP_CONNECTION_KEY ? 'sap_documents' : 'sql_view'}, ${input.connection}, ${input.object}, ${input.dateColumn}, ${input.maxLookbackMonths}, ${input.maxFacts}, ${input.summaryLabel}, 0, 1, ${by})`;
     await insertFields(tx, id, fields);
     await logChange(tx, id, input.key, 'source', 'create', by, { ...input, fields: fields.length });
     return id;

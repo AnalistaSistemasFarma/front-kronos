@@ -71,9 +71,10 @@ export interface CatalogSourceConfig {
   sourceId: number;
   key: string;
   label: string;
-  originType: 'sql_view';
+  /** sql_view: a view on an allowlisted SQL connection; sap_documents: a SAP document family read by Service Layer. */
+  originType: 'sql_view' | 'sap_documents';
   connection: string;
-  /** schema.view */
+  /** schema.view (sql_view) or the family key (sap_documents, e.g. purchases). */
   object: string;
   dateColumn: string | null;
   maxLookbackMonths: number;
@@ -96,7 +97,9 @@ export const SOURCE_KEY_PATTERN = /^[a-z][a-z0-9_]{1,63}$/;
 export const COLUMN_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 /** schema.view, both parts plain identifiers. */
 export const OBJECT_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,127}\.[A-Za-z_][A-Za-z0-9_]{0,127}$/;
-export const CONNECTION_KEY_PATTERN = /^(kronos|sap_views_[a-z0-9_]{2,30})$/;
+export const CONNECTION_KEY_PATTERN = /^(kronos|sap_sl|sap_views_[a-z0-9_]{2,30})$/;
+/** Family key of a sap_documents origin (lib/data-catalog/sap-documents.ts). */
+export const SAP_FAMILY_PATTERN = /^[a-z][a-z_]{1,30}$/;
 
 export const CATALOG_LIMITS = {
   maxFields: 60,

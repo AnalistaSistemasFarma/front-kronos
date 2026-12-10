@@ -16,6 +16,18 @@ import { buildCatalogSource, type BuiltCatalogSource } from './source-factory';
 import { catalogStamp, installCatalogSources, installedCatalogSource } from './registry-layer';
 import { departmentsOf, loadCatalogConfigs, readCatalogStamp, viewColumns } from './db';
 import { execOnConnection } from './connections';
+import { companySapGetAll, sapCompanies, sapSourcesEnabled } from '../my-dashboards/db';
+import { SAP_COLUMN_NAMES } from './sap-documents';
+import type { CatalogRuntimeDeps } from './source-factory';
+
+/** Runtime of the catalog sources: SQL connections + read-only Service Layer. */
+export function catalogRuntime(): CatalogRuntimeDeps {
+  return {
+    exec: execOnConnection,
+    departmentsOf,
+    sap: { enabled: sapSourcesEnabled(), companies: sapCompanies, getAll: companySapGetAll },
+  };
+}
 
 const COLUMNS_TTL_MS = 5 * 60_000;
 let lastBuild = 0;
@@ -46,7 +58,7 @@ async function rebuild(stamp: string): Promise<void> {
     let columns = columnsCache.get(cacheKey);
     if (!columns) {
       try {
-        columns = (await viewColumns(config.connection, config.object)).map((c) => c.name);
+        columns = config.originType === 'sap_documents' ? [...SAP_COLUMN_NAMES] : (await viewColumns(config.connection, config.object)).map((c) => c.name);
       } catch (error) {
         console.error(`[data-catalog] cannot read the columns of ${config.key}:`, error instanceof Error ? error.message : error);
         columns = [];
@@ -58,7 +70,7 @@ async function rebuild(stamp: string): Promise<void> {
     if (check.errors.length) continue; // fail closed: an invalid source is not served
     built.set(
       config.key,
-      buildCatalogSource(check.config, new Set(columns.map((c) => c.toLowerCase())), { exec: execOnConnection, departmentsOf })
+      buildCatalogSource(check.config, new Set(columns.map((c) => c.toLowerCase())), catalogRuntime())
     );
   }
   problems = found;
