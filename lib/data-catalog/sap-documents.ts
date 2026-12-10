@@ -59,6 +59,12 @@ export interface SapFamily {
   includeCancelled: boolean;
   /** Label of the business partner for this family (Proveedor / Cliente / Socio de negocios). */
   partnerLabel: string;
+  /**
+   * 'line': the facts are ALWAYS one row per line (document-level values on the first line), so
+   * every block of a page shares ONE read of the family. 'auto': header facts unless a block
+   * needs a line field (the net families purchases / sales).
+   */
+  grain: 'line' | 'auto';
 }
 
 const E = {
@@ -85,6 +91,7 @@ const doc = (key: string, label: string, group: SapFamilyGroup, entity: SapEntit
   maxLineMonths: 24,
   includeCancelled: true,
   partnerLabel,
+  grain: 'line',
 });
 
 export const SAP_FAMILIES: ReadonlyMap<string, SapFamily> = new Map(
@@ -100,6 +107,7 @@ export const SAP_FAMILIES: ReadonlyMap<string, SapFamily> = new Map(
         maxLineMonths: 6,
         includeCancelled: false,
         partnerLabel: 'Proveedor',
+        grain: 'auto',
       },
       {
         key: 'sales',
@@ -111,6 +119,7 @@ export const SAP_FAMILIES: ReadonlyMap<string, SapFamily> = new Map(
         maxLineMonths: 3,
         includeCancelled: false,
         partnerLabel: 'Cliente',
+        grain: 'auto',
       },
       doc('purchase_requests', 'Solicitudes de compra (OPRQ)', 'purchasing', E.purchaseRequest, 'Proveedor'),
       doc('purchase_orders', 'Órdenes de compra (OPOR)', 'purchasing', E.purchaseOrder, 'Proveedor'),

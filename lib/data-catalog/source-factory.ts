@@ -44,8 +44,10 @@ export interface CatalogRuntimeDeps {
 }
 
 /** True when the field only exists on line facts (sap_documents line columns). */
-export function isLineField(config: Pick<CatalogSourceConfig, 'originType'>, f: Pick<CatalogField, 'columnName'>): boolean {
-  return config.originType === 'sap_documents' && isSapLineColumn(f.columnName);
+export function isLineField(config: Pick<CatalogSourceConfig, 'originType' | 'object'>, f: Pick<CatalogField, 'columnName'>): boolean {
+  // Families read at line grain always: no field forces a second (line) read.
+  if (config.originType !== 'sap_documents' || SAP_FAMILIES.get(config.object)?.grain === 'line') return false;
+  return isSapLineColumn(f.columnName);
 }
 
 const lookupCache = new Map<string, { at: number; value: unknown }>();
@@ -84,7 +86,7 @@ async function loadSapRows(
   for (const company of companies) {
     const people = await cachedLookup(`sp|${company.id}`, () => sap.getAll<{ SalesEmployeeCode?: number; SalesEmployeeName?: string }>(company.id, 'SalesPersons?$select=SalesEmployeeCode,SalesEmployeeName', 2000));
     const lookups: SapLookups = { salesPeople: new Map(people.map((p) => [Number(p.SalesEmployeeCode), String(p.SalesEmployeeName ?? '').trim()])) };
-    if (lines && needs.has('itemGroups')) {
+    if ((lines || family.grain === 'line') && needs.has('itemGroups')) {
       lookups.itemGroups = await cachedLookup(`ig|${company.id}`, async () => {
         const items = await sap.getAll<{ ItemCode?: string; ItemsGroupCode?: number }>(company.id, 'Items?$select=ItemCode,ItemsGroupCode', 50000);
         const groups = await sap.getAll<{ Number?: number; GroupName?: string }>(company.id, 'ItemGroups?$select=Number,GroupName', 2000);
@@ -102,7 +104,8 @@ async function loadSapRows(
     }
     // Links need the line bases even for header facts.
     const withLinks = needs.has('links');
-    for (const { entity, path, linesPath } of sapFamilyPaths(family, window, lines || withLinks)) {
+    const lineFacts = lines || family.grain === 'line';
+    for (const { entity, path, linesPath } of sapFamilyPaths(family, window, lineFacts || withLinks)) {
       let docs = await sap.getAll<SapDocument>(company.id, path, cap);
       if (docs.length >= cap) truncated = true;
       if (linesPath) {
@@ -121,7 +124,7 @@ async function loadSapRows(
         lookups.bases = index;
       }
       rows.push(
-        ...sapDocumentRows(docs, entity, company, lookups, lines, {
+        ...sapDocumentRows(docs, entity, company, lookups, lineFacts, {
           includeCancelled: family.includeCancelled,
           buyerFallback: family.group === 'sales' ? 'Sin vendedor' : 'Sin comprador',
         })
