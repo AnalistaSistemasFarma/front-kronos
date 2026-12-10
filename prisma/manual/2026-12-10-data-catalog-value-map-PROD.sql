@@ -1,7 +1,7 @@
 /*
   KRONOSDB (PROD, NOT RUN): value maps of the data catalog (lib/data-catalog/value-maps.ts).
   First map: cost_factor (item group or GL account prefix of a document line -> cost factor),
-  edited by the catalog administrator in Administración > Catálogo de datos.
+  edited by the catalog administrator in the data catalog admin screen.
   Also widens the CHECK of data_catalog_change_log.entity with 'value_map' (every edit is logged
   there, which also changes the catalog stamp so every process reloads the map).
   SQL RULE 2026-11-25: one batch, XACT_ABORT, LOCK_TIMEOUT 5000, validation -> COMMIT or ROLLBACK+THROW.
