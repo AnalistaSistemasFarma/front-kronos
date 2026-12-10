@@ -29,6 +29,7 @@ import type { ChatUiNode } from '../chat/openui/parse';
 import type { AccessRule, CatalogEntry, UserFacts, Viewer } from './types';
 import type { PageSummary, PageVersionRow, PendingShare, StoredPage } from './db';
 import { canRestoreVersion, previousVersion, type VersionInfo } from './live';
+import { allowedThemes, checkTheme, type ThemeKey } from './themes';
 
 export const MY_DASHBOARDS_LIMITS = {
   /** Source queries per viewer per minute (each SourceTable/Chart/Stat is one query). */
@@ -61,11 +62,15 @@ export interface MyDashboardsDeps {
     libraryVersion: string;
     createdBy: string;
     agentCode: string | null;
+    theme?: string | null;
   }): Promise<{ pageId: number; version: number }>;
   archivePage(pageId: number): Promise<void>;
   getCurrentVersionInfo(pageId: number): Promise<VersionInfo | null>;
   listPageVersions(pageId: number): Promise<PageVersionRow[]>;
   setCurrentVersion(pageId: number, idVersion: number): Promise<boolean>;
+  /** Company names of a person (company_user): the brand themes they may choose. */
+  ownerCompanyNames(userId: string): Promise<string[]>;
+  setPageTheme(pageId: number, theme: string): Promise<void>;
   findShareProcess(): Promise<{ processId: number; companyId: number } | null>;
   findActiveUsersByEmail(emails: string[]): Promise<Array<{ id: string; email: string; name: string | null }>>;
   existingShares(pageId: number): Promise<Array<{ granteeUserId: string; status: string }>>;
@@ -136,7 +141,7 @@ export async function openPage(deps: MyDashboardsDeps, viewer: Viewer, pageId: n
 export async function savePage(
   deps: MyDashboardsDeps,
   owner: Viewer,
-  input: { pageId: number | null; title: unknown; spec: unknown; agentCode: string | null }
+  input: { pageId: number | null; title: unknown; spec: unknown; agentCode: string | null; theme?: unknown }
 ): Promise<{ pageId: number; version: number; sourceKeys: string[] }> {
   await requireMenu(deps, owner);
   const title = cleanTitle(input.title);
@@ -150,6 +155,12 @@ export async function savePage(
     if (!page || page.status !== 'active' || page.ownerUserId !== owner.userId) throw new MyDashboardsError('Solo el dueño puede cambiar este tablero.', 403);
   } else if ((await deps.countOwnerPages(owner.userId)) >= MY_DASHBOARDS_LIMITS.pagesPerOwner) {
     throw new MyDashboardsError(`Tiene el máximo de ${MY_DASHBOARDS_LIMITS.pagesPerOwner} tableros activos.`, 409);
+  }
+  let theme: ThemeKey | null = null;
+  if (input.theme !== undefined && input.theme !== null && input.theme !== '') {
+    const themeCheck = checkTheme(input.theme, await deps.ownerCompanyNames(owner.userId));
+    if (!themeCheck.ok) throw new MyDashboardsError(`No se puede usar esa línea gráfica: ${themeCheck.reason}.`, themeCheck.status);
+    theme = themeCheck.theme;
   }
   const sources = await listAllowedSources(deps, owner);
   const check = validatePageDefinition(spec, {
@@ -173,6 +184,7 @@ export async function savePage(
     libraryVersion: PAGE_LIBRARY_VERSION,
     createdBy: owner.userId,
     agentCode: input.agentCode,
+    theme,
   });
   await deps.logEvent({ event: 'save', pageId: saved.pageId, sourceKey: null, viewerUserId: owner.userId, agentCode: input.agentCode, detail: `v${saved.version} ${check.sourceKeys.join(',')}` });
   return { ...saved, sourceKeys: check.sourceKeys };
@@ -315,6 +327,27 @@ export async function restorePageVersion(
     detail: `restore v${current?.version ?? '?'} -> v${chosen.version}${target === 'previous' ? ' (undo)' : ''}`,
   });
   return { idVersion: chosen.idVersion, version: chosen.version };
+}
+
+/** Brand themes the OWNER may choose for their pages (their companies). */
+export async function themeOptions(deps: MyDashboardsDeps, owner: Viewer): Promise<ThemeKey[]> {
+  return allowedThemes(await deps.ownerCompanyNames(owner.userId));
+}
+
+/** Changes the brand theme of an owned page ("Línea gráfica"): validated against the owner's companies. */
+export async function setOwnedPageTheme(deps: MyDashboardsDeps, owner: Viewer, pageId: number, value: unknown): Promise<ThemeKey> {
+  await requireMenu(deps, owner);
+  const page = await deps.getPage(pageId);
+  if (!page || page.status !== 'active' || page.ownerUserId !== owner.userId) throw new MyDashboardsError('Solo el dueño puede cambiar la línea gráfica.', 403);
+  const check = checkTheme(value, await deps.ownerCompanyNames(owner.userId));
+  if (!check.ok) {
+    await deps.logEvent({ event: 'denied', pageId, sourceKey: null, viewerUserId: owner.userId, detail: `theme: ${check.reason}`.slice(0, 400) });
+    throw new MyDashboardsError(`No se puede usar esa línea gráfica: ${check.reason}.`, check.status);
+  }
+  if (!check.theme) throw new MyDashboardsError('Elija una línea gráfica.', 400);
+  await deps.setPageTheme(pageId, check.theme);
+  await deps.logEvent({ event: 'save', pageId, sourceKey: null, viewerUserId: owner.userId, detail: `theme ${page.theme ?? 'gss'} -> ${check.theme}` });
+  return check.theme;
 }
 
 export async function archiveOwnedPage(deps: MyDashboardsDeps, owner: Viewer, pageId: number): Promise<void> {

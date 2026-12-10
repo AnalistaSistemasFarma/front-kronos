@@ -15,6 +15,8 @@ import { IconArrowBackUp, IconArrowLeft, IconHistory, IconShare, IconSparkles } 
 import DashboardPageShell from '@/components/dashboard/DashboardPageShell';
 import InteractiveDashboard, { type DashboardChangeNotice } from '@/components/my-dashboards/InteractiveDashboard';
 import { useVersionWatch } from '@/components/my-dashboards/useVersionWatch';
+import DashboardBrandFrame from '@/components/my-dashboards/DashboardBrandFrame';
+import type { ThemeKey } from '@/lib/my-dashboards/themes';
 import { useChatOverview } from '@/components/chat/useChatOverview';
 import type { PageVersionRow } from '@/lib/my-dashboards/db';
 import type { VersionInfo } from '@/lib/my-dashboards/live';
@@ -43,6 +45,9 @@ interface PageData {
   authorAgentCode: string | null;
   updatedAt: string;
   spec: string | null;
+  theme: ThemeKey;
+  companyLogo: string | null;
+  themeOptions: ThemeKey[];
 }
 
 export default function MyDashboardPage({ params }: { params: Promise<{ id: string }> }) {
@@ -64,6 +69,7 @@ export default function MyDashboardPage({ params }: { params: Promise<{ id: stri
   const [changeNotice, setChangeNotice] = useState<DashboardChangeNotice | null>(null);
   const [versions, setVersions] = useState<VersionsData | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const [themeSaving, setThemeSaving] = useState(false);
   const overview = useChatOverview();
   const agentName = useCallback(
     (code: string) => overview.agents.find((a) => a.code === code)?.displayName ?? code,
@@ -128,6 +134,23 @@ export default function MyDashboardPage({ params }: { params: Promise<{ id: stri
       return;
     }
     await applyNewVersion(null);
+  };
+
+  const changeTheme = async (theme: ThemeKey) => {
+    setThemeSaving(true);
+    setError(null);
+    const r = await fetch(`/api/my-dashboards/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ theme }),
+    });
+    const d = await r.json().catch(() => ({}));
+    setThemeSaving(false);
+    if (!r.ok) {
+      setError(d.error ?? 'No se pudo cambiar la línea gráfica.');
+      return;
+    }
+    await load();
   };
 
   const dockPage = useMemo(
@@ -294,7 +317,18 @@ export default function MyDashboardPage({ params }: { params: Promise<{ id: stri
           <Loader size='sm' />
         </Group>
       ) : (
-        data && <InteractiveDashboard pageId={id} reloadKey={reloadKey} changeNotice={changeNotice} />
+        data && (
+          <DashboardBrandFrame
+            themeKey={data.theme}
+            companyLogo={data.companyLogo}
+            title={data.title}
+            options={data.isOwner ? data.themeOptions : []}
+            saving={themeSaving}
+            onChange={(t) => void changeTheme(t)}
+          >
+            <InteractiveDashboard pageId={id} reloadKey={reloadKey} changeNotice={changeNotice} />
+          </DashboardBrandFrame>
+        )
       )}
 
       {aiOpen && dockPage && <DashboardAiDock page={dockPage} onClose={() => setAiOpen(false)} />}

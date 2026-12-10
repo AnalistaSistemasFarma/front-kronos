@@ -6496,6 +6496,8 @@ model GeneratedPage {
   author_agent_code  String?  @db.NVarChar(60)
   status             String   @default("active", map: "generated_page_status_df") @db.NVarChar(20)
   current_version_id Int?
+  /// Company brand theme key (lib/my-dashboards/themes.ts); NULL = GSS. Validated against the owner's companies.
+  theme              String?  @db.NVarChar(20)
   created_at         DateTime @default(now(), map: "generated_page_created_df") @db.DateTime2
   updated_at         DateTime @default(now(), map: "generated_page_updated_df") @db.DateTime2
 

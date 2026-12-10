@@ -360,3 +360,34 @@ export function pageGuide(): string {
     'pivot = PivotTable("olp_sales_summary", {rows: "zone", columns: "month", values: "net_sales", agg: "sum"}, "Zona por mes")',
   ].join('\n');
 }
+
+// ---------------------------------------------------------------------------
+// Company brand themes ("Línea gráfica", 2026-12-10). Mirror of lib/my-dashboards/themes.ts
+// (key -> company names that grant it); the parity test compares both.
+// ---------------------------------------------------------------------------
+
+export const THEME_COMPANIES: Record<string, readonly string[]> = {
+  gss: ['GSS'],
+  olp: ['ONELATAMPHARMA', 'ONELATAMONCO'],
+  farmalogica: ['FARMALOGICA S.A.', 'FARMALOGICA'],
+  ryan: ['LABORATORIOS RYAN'],
+  kelab: ['KELAB'],
+  abamia: ['ABAMIA'],
+  meditrack: ['MEDITRACK'],
+};
+export const THEME_KEYS = Object.keys(THEME_COMPANIES);
+
+/** Themes an owner may choose: those of the companies they belong to. */
+export function allowedThemeKeys(ownerCompanyNames: readonly string[]): string[] {
+  const mine = new Set(ownerCompanyNames.map((n) => n.trim().toUpperCase()));
+  return THEME_KEYS.filter((k) => (THEME_COMPANIES[k] ?? []).some((c) => mine.has(c.trim().toUpperCase())));
+}
+
+export type ThemePolicyResult = { ok: true; theme: string | null } | { ok: false; reason: string };
+
+export function checkThemeKey(value: string | undefined | null, ownerCompanyNames: readonly string[]): ThemePolicyResult {
+  if (value === undefined || value === null || value === '') return { ok: true, theme: null };
+  if (!THEME_KEYS.includes(value)) return { ok: false, reason: `línea gráfica desconocida: ${value.slice(0, 40)}` };
+  if (!allowedThemeKeys(ownerCompanyNames).includes(value)) return { ok: false, reason: `la persona no pertenece a la empresa de la línea gráfica ${value}` };
+  return { ok: true, theme: value };
+}

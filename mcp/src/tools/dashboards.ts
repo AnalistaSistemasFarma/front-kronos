@@ -32,6 +32,8 @@ import {
   pageGuide,
   SOURCE_MODELS,
   SOURCE_PARAMS_HELP,
+  THEME_KEYS,
+  checkThemeKey,
   type AccessRuleRow,
   type CatalogRow,
   type OwnerFacts,
@@ -52,6 +54,8 @@ interface Owner {
   email: string;
   name: string | null;
   facts: OwnerFacts;
+  /** Company names (company_user): the brand themes the owner may choose. */
+  companyNames: string[];
 }
 
 /** Resolves the owner and checks: active, "Mis tableros" subprocess, a company inside the key scope. */
@@ -67,7 +71,8 @@ export async function resolveOwner(scope: AuthScope, args: { ownerEmail?: string
   const u = users[0];
   if (!u || u.isActive === false) throw new DashboardRejection('la persona no existe o está inactiva en SynerLink');
   const [companies, departments, subprocesses] = await Promise.all([
-    queryReadOnly<{ id_company: number }>(Prisma.sql`SELECT id_company FROM company_user WHERE id_user = ${u.id}`),
+    queryReadOnly<{ id_company: number; company: string }>(Prisma.sql`
+      SELECT cu.id_company, c.company FROM company_user cu INNER JOIN company c ON c.id_company = cu.id_company WHERE cu.id_user = ${u.id}`),
     queryReadOnly<{ id_department: number }>(Prisma.sql`SELECT id_department FROM department_user WHERE id_user = ${u.id}`),
     queryReadOnly<{ id_subprocess: number; id_company: number; subprocess_url: string | null }>(Prisma.sql`
       SELECT suc.id_subprocess, cu.id_company, s.subprocess_url
@@ -87,6 +92,7 @@ export async function resolveOwner(scope: AuthScope, args: { ownerEmail?: string
     id: u.id,
     email: u.email,
     name: u.name?.trim() ?? null,
+    companyNames: [...new Set(companies.map((c) => String(c.company ?? '').trim()).filter(Boolean))],
     facts: {
       userId: u.id,
       role: u.role,
@@ -173,8 +179,8 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
         const audit = base('dashboard_get', { ownerEmail: args.ownerEmail, ownerUserId: args.ownerUserId, pageId: args.pageId });
         try {
           const owner = await resolveOwner(ctx.scope, args);
-          const pages = await queryReadOnly<{ id_page: number; title: string; owner_user_id: string; status: string; current_version_id: number | null }>(Prisma.sql`
-            SELECT id_page, title, owner_user_id, status, current_version_id FROM generated_page WHERE id_page = ${args.pageId}`);
+          const pages = await queryReadOnly<{ id_page: number; title: string; owner_user_id: string; status: string; current_version_id: number | null; theme: string | null }>(Prisma.sql`
+            SELECT id_page, title, owner_user_id, status, current_version_id, theme FROM generated_page WHERE id_page = ${args.pageId}`);
           const page = pages[0];
           if (!page || page.status !== 'active' || page.owner_user_id !== owner.id) throw new DashboardRejection('el tablero no existe o no es de esa persona');
           const versions = await queryReadOnly<{ id_version: number; version: number; spec: string; created_by_agent: string | null; created_at: Date }>(Prisma.sql`
@@ -186,6 +192,7 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
             title: page.title,
             owner: { email: owner.email, name: owner.name },
             currentVersion: current ? current.version : null,
+            theme: page.theme ?? 'gss',
             definition: current?.spec ?? null,
             versions: versions.map((v) => ({
               version: v.version,
@@ -213,6 +220,10 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
         ...ownerArgs,
         title: z.string().trim().min(1).max(PAGE_POLICY.maxTitleChars).describe('Título del tablero.'),
         definition: z.string().min(1).max(PAGE_POLICY.maxSpecChars).describe('Definición en OpenUI Lang (ver la guía de dashboard_sources_list).'),
+        theme: z
+          .enum(THEME_KEYS as [string, ...string[]])
+          .optional()
+          .describe('Línea gráfica (marca) del tablero: solo una empresa a la que pertenece la persona dueña (gss, olp, farmalogica, ryan, kelab, abamia, meditrack). Sin valor, se conserva la actual.'),
         pageId: z
           .number()
           .int()
@@ -230,6 +241,9 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
           const sources = await ownerAllowedSources(owner);
           const check = checkPageDefinition(spec, new Set(sources.map((s) => s.source_key)));
           if (!check.ok) throw new DashboardRejection(check.reason);
+          const themeCheck = checkThemeKey(args.theme, owner.companyNames);
+          if (!themeCheck.ok) throw new DashboardRejection(themeCheck.reason);
+          const theme = themeCheck.theme;
           const saved = await executeWrite(async (tx) => {
             const recent = await tx.$queryRaw<{ n: number }[]>(Prisma.sql`
               SELECT COUNT(*) AS n FROM data_source_query_log
@@ -247,8 +261,8 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
                 SELECT COUNT(*) AS n FROM generated_page WHERE owner_user_id = ${owner.id} AND status = N'active'`);
               if (Number(count[0]?.n ?? 0) >= PAGE_POLICY.pagesPerOwner) throw new DashboardRejection(`la persona ya tiene ${PAGE_POLICY.pagesPerOwner} tableros activos`);
               const created = await tx.$queryRaw<{ id_page: number }[]>(Prisma.sql`
-                INSERT INTO generated_page (title, owner_user_id, author_agent_code, status)
-                OUTPUT INSERTED.id_page VALUES (${title}, ${owner.id}, ${ctx.scope.agentCode}, N'active')`);
+                INSERT INTO generated_page (title, owner_user_id, author_agent_code, status, theme)
+                OUTPUT INSERTED.id_page VALUES (${title}, ${owner.id}, ${ctx.scope.agentCode}, N'active', ${theme})`);
               pageId = Number(created[0]?.id_page);
             }
             const last = await tx.$queryRaw<{ v: number | null }[]>(Prisma.sql`SELECT MAX(version) AS v FROM generated_page_version WHERE id_page = ${pageId}`);
@@ -262,7 +276,8 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
               await tx.$executeRaw(Prisma.sql`INSERT INTO generated_page_data_source (id_version, source_key) VALUES (${idVersion}, ${key})`);
             }
             await tx.$executeRaw(Prisma.sql`
-              UPDATE generated_page SET current_version_id = ${idVersion}, title = ${title}, updated_at = SYSUTCDATETIME() WHERE id_page = ${pageId}`);
+              UPDATE generated_page SET current_version_id = ${idVersion}, title = ${title}, updated_at = SYSUTCDATETIME(),
+                     theme = COALESCE(${theme}, theme) WHERE id_page = ${pageId}`);
             await tx.$executeRaw(Prisma.sql`
               INSERT INTO data_source_query_log (event, id_page, viewer_user_id, agent_code, detail)
               VALUES (N'save', ${pageId}, ${owner.id}, ${ctx.scope.agentCode}, ${`mcp v${version} ${check.sourceKeys.join(',')}`.slice(0, 400)})`);
@@ -275,6 +290,7 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
             title,
             owner: { email: owner.email, name: owner.name },
             sources: check.sourceKeys,
+            ...(theme ? { theme } : {}),
             url: `/process/my-dashboards/${saved.pageId}`,
             next: 'El tablero quedó PRIVADO de la persona. Ella lo abre en Mis tableros; para compartirlo usa el botón Compartir (crea una solicitud que aprueba Tecnología).',
           });
