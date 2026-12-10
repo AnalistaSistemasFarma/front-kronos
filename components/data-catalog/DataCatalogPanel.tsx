@@ -573,8 +573,9 @@ function FieldsEditor({ detail, derivations, busy, onSave }: { detail: Detail; d
   return (
     <Stack gap='sm'>
       <Text size='xs' c='dimmed'>
-        Dimensión = se filtra o se agrupa; medida = se suma, promedia o cuenta. Sensible = solo quien tenga acceso a datos sensibles; bloqueado = nunca
-        sale. Profundizar: «jerarquía:nivel», por ejemplo «process:2».
+        {
+          'Dimensión: se filtra o se agrupa. Medida: se suma, promedia o cuenta. Sensible: solo quien tenga acceso a datos sensibles. Bloqueado: nunca sale. Profundizar: jerarquía:nivel, por ejemplo process:2.'
+        }
       </Text>
       <Table.ScrollContainer minWidth={1300}>
         <Table verticalSpacing={4} horizontalSpacing={6}>
@@ -778,8 +779,9 @@ function RulesEditor({ detail, busy, onSave }: { detail: Detail; busy: boolean; 
   return (
     <Stack gap='sm'>
       <Text size='xs' c='dimmed'>
-        Se aplican con la identidad de quien abre el tablero. Empresa, departamento y valor fijo se combinan con «y»; las reglas de usuario se combinan
-        con «o» (por ejemplo, solicitante o responsable) y el bloque puede elegir una con el parámetro role. Sin reglas nadie ve datos.
+        {
+          'Se aplican con la identidad de quien abre el tablero. Empresa, departamento y valor fijo se combinan con "y"; las reglas de usuario se combinan con "o" (por ejemplo, solicitante o responsable) y el bloque puede elegir una con el parámetro role. Sin reglas nadie ve datos.'
+        }
       </Text>
       {rules.map((r, i) => (
         <Group key={i} gap='xs' wrap='wrap' align='flex-end'>
@@ -884,8 +886,9 @@ function AccessEditor({ detail, busy, onSave }: { detail: Detail; busy: boolean;
   return (
     <Stack gap='sm'>
       <Text size='xs' c='dimmed'>
-        Una fila aplica cuando coinciden todos sus criterios llenos (vacío = cualquiera). Sin filas nadie usa el origen. «Ve datos sensibles» habilita los
-        campos marcados como sensibles para quien cumpla esa fila.
+        {
+          'Una fila aplica cuando coinciden todos sus criterios llenos (un criterio vacío acepta cualquiera). Sin filas nadie usa el origen. "Ve datos sensibles" habilita los campos marcados como sensibles para quien cumpla esa fila.'
+        }
       </Text>
       {rows.map((r, i) => (
         <Group key={i} gap='xs' wrap='wrap' align='flex-end'>
