@@ -34,6 +34,7 @@ import AgentMetricsBar from './AgentMetricsBar';
 import ChatComposer, { type ChatComposerHandle } from './ChatComposer';
 import { EsqueletoHilo } from './ChatSkeletons';
 import ChatMarkdown from './ChatMarkdown';
+import { ChatUiActionsProvider, type ChatUiActions } from './openui/ChatUiActions';
 import ChatVoiceNotePlayer from './ChatVoiceNotePlayer';
 import { useAccionesCorreo } from '../correo/useAccionesCorreo';
 import { useChatConversation, type ChatTarget } from './useChatConversation';
@@ -1464,6 +1465,7 @@ export default function ChatThread({
       // La cita se limpia solo si el mensaje SALIÓ: si falló, el usuario
       // reintenta y la cita tiene que seguir puesta.
       if (enviado) setCita(null);
+      return Boolean(enviado);
     },
     [enviarHilo, cita, shouldPinTurn, gratefulAgentCode, gratefulAvatarSrc, burstKey]
   );
@@ -1473,6 +1475,12 @@ export default function ChatThread({
 
   // En un proyecto de solo lectura no se reacciona (el servidor también lo niega).
   const soloLectura = Boolean(enProyecto && project?.readOnly);
+  // OpenUI approval buttons post a normal reply through the same send path as
+  // the composer (2026-12-10 pilot). Read-only threads get no actions.
+  const chatUiActions = useMemo<ChatUiActions | null>(
+    () => (soloLectura ? null : { sendReply: (text: string) => alEnviar(text, []) }),
+    [soloLectura, alEnviar]
+  );
   const reaccionarHilo = thread.react;
   const reaccionar = useCallback(
     (message: ChatMessageDto, emoji: string) => void reaccionarHilo(message.id, emoji),
@@ -1721,6 +1729,7 @@ export default function ChatThread({
             </Center>
           )}
 
+          <ChatUiActionsProvider value={chatUiActions}>
           {drawnMessages.map((message, index) => {
             const accion = message.role === 'agent' ? accionesCorreo.porMensaje.get(message.id) : undefined;
             if (accion) {
@@ -1755,6 +1764,7 @@ export default function ChatThread({
               />
             );
           })}
+          </ChatUiActionsProvider>
 
           {/* What the agent is doing lives ONLY in the working panel above the composer
               (2026-12-04, Nicolás msg 47334): the thread keeps just the chat bubbles. */}
