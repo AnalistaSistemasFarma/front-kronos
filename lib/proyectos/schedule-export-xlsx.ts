@@ -6,9 +6,9 @@
  *   - "Cronograma": the timeline as a Gantt, one column per week (lib/proyectos/gantt-sheet-xlsx.ts).
  * Server side only (ExcelJS).
  */
-import { ESTADO_VISUAL_LABELS, fechaLargaIso, type EstadoVisual } from './cronograma-rules';
+import { ESTADO_VISUAL_LABELS, fechaLargaIso } from './cronograma-rules';
 import { addGanttSheet, argb, dateCell, type GanttSheetRow } from './gantt-sheet-xlsx';
-import { SCHEDULE_KIND_LABELS, SCHEDULE_VISUAL_COLOR, type ScheduleExportModel, type ScheduleExportRow } from './schedule-export';
+import { SCHEDULE_KIND_LABELS, SCHEDULE_VISUAL_COLOR, type ScheduleExportModel, type ScheduleExportRow, type VisualStatus } from './schedule-export';
 
 export const SCHEDULE_COLUMNS: { header: string; width: number }[] = [
   { header: 'Tipo', width: 11 },
@@ -50,7 +50,7 @@ export function scheduleGanttRows(model: ScheduleExportModel): GanttSheetRow[] {
   return out;
 }
 
-const LEGEND_ORDER: EstadoVisual[] = ['pendiente', 'en_curso', 'hecha', 'bloqueada', 'vencida', 'abierta', 'cancelada'];
+const LEGEND_ORDER: VisualStatus[] = ['pendiente', 'en_curso', 'hecha', 'bloqueada', 'vencida', 'abierta', 'cancelada'];
 
 export async function buildScheduleWorkbook(model: ScheduleExportModel, logoPng: Buffer | null): Promise<Buffer> {
   const ExcelJS = (await import('exceljs')).default;

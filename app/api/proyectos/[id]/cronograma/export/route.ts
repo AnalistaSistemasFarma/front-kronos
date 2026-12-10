@@ -33,12 +33,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     });
     if (!row) return notFoundProject();
 
-    const cronograma = await cronogramaDelProyecto(guard.user, guard.project);
+    const timeline = await cronogramaDelProyecto(guard.user, guard.project);
     const tasks = (await scheduleTasksByProject([guard.project.idProject])).get(guard.project.idProject) ?? [];
-    const model = buildScheduleExportModel(cronograma, {
+    const model = buildScheduleExportModel(timeline, {
       projectName: row.name,
       companyName: row.company.company.trim(),
-      schedule: scheduleDtoOf(row, tasks, cronograma.hoy),
+      schedule: scheduleDtoOf(row, tasks, timeline.hoy),
       generatedAt: new Date(),
       viewerEmail: guard.user.email,
       groupByResponsible: req.groupByResponsible,

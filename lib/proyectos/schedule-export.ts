@@ -21,11 +21,13 @@ import {
   fechasDeActividad,
   fechasDeSolicitud,
   solicitudCerrada,
-  type EstadoVisual,
 } from './cronograma-rules';
 import { pickPortfolioBrand, type PortfolioExportBrand } from './portfolio-export';
 import { isClosedStatus, PROJECT_STATUS_LABELS } from './schedule-rules';
 import type { CronogramaDto, ProjectScheduleDto } from './tipos';
+
+/** Visual status of a bar (same keys as the screen legend). */
+export type VisualStatus = keyof typeof ESTADO_VISUAL_LABELS;
 
 export type ScheduleRowKind = 'project' | 'task' | 'milestone' | 'request' | 'activity';
 
@@ -52,7 +54,7 @@ export interface ScheduleExportRow {
   barEnd: string;
   statusLabel: string;
   /** Color key of the bar (the screen's visual status). */
-  visual: EstadoVisual;
+  visual: VisualStatus;
   progress: number | null;
   /** Days late: open and past its planned end (until today), or closed after it. */
   delayDays: number;
@@ -216,13 +218,13 @@ export function buildScheduleExportModel(
 }
 
 /** Bar colors of the Excel timeline, by visual status (same hues as the screen, Mantine palette). */
-export const SCHEDULE_VISUAL_COLOR: Record<EstadoVisual, string> = {
-  pendiente: '#868e96',
+export const SCHEDULE_VISUAL_COLOR: Record<VisualStatus, string> = {
+  'pendiente': '#868e96',
   en_curso: '#228be6',
   hecha: '#40c057',
   bloqueada: '#fd7e14',
-  abierta: '#15aabf',
-  vencida: '#fa5252',
+  'abierta': '#15aabf',
+  'vencida': '#fa5252',
   cancelada: '#495057',
 };
 

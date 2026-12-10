@@ -27,14 +27,14 @@ function task(o: Partial<TareaDto> & { id: number; title: string; startDate: str
     createdAt: '2026-11-01T00:00:00.000Z',
     updatedBy: null,
     updatedAt: null,
-    puedoEditar: true,
-    puedoBorrar: true,
+    'puedoEditar': true,
+    'puedoBorrar': true,
     ...o,
   };
 }
 
-const cronograma: CronogramaDto = {
-  hoy: TODAY,
+const timeline: CronogramaDto = {
+  'hoy': TODAY,
   tasks: [
     task({ id: 1, title: 'Levantamiento', startDate: '2026-11-02', endDate: '2026-11-20', status: 'hecha', responsible: { id: 'u1', name: 'Ana Pérez' } }),
     task({ id: 2, title: 'Desarrollo', startDate: '2026-11-16', endDate: '2026-12-05', status: 'en_curso', progress: 60, responsible: { id: 'u2', name: 'Bruno Díaz' } }),
@@ -54,12 +54,12 @@ const cronograma: CronogramaDto = {
       url: '/x',
       linkedBy: null,
       actividades: [{ id: 91, task: 'Aprobar acceso', idStatus: 2, status: 'Resuelta', assignedTo: 'Carla Ruiz', startDate: '2026-11-03', endDate: '2026-11-05', resolvedAt: '2026-11-06' }],
-      puedoFijarFecha: false,
-      puedoQuitar: false,
+      'puedoFijarFecha': false,
+      'puedoQuitar': false,
     },
   ],
   members: [],
-  capabilities: { crear: true, vincular: true, fijarFecha: true },
+  capabilities: { 'crear': true, vincular: true, 'fijarFecha': true },
   proposals: [],
   avisos: [],
 };
@@ -78,7 +78,7 @@ const schedule: ProjectScheduleDto = {
 };
 
 function model(groupByResponsible = false, companyName = 'GSS'): ScheduleExportModel {
-  return buildScheduleExportModel(cronograma, {
+  return buildScheduleExportModel(timeline, {
     projectName: 'Migración Ñandú',
     companyName,
     schedule,
@@ -184,7 +184,7 @@ describe('schedule workbook', () => {
   });
 
   it('an empty schedule still exports', async () => {
-    const empty = buildScheduleExportModel({ ...cronograma, tasks: [], requests: [] }, { projectName: 'X', companyName: 'GSS', schedule: null, generatedAt: new Date(), viewerEmail: 'a@b.c', groupByResponsible: false });
+    const empty = buildScheduleExportModel({ ...timeline, tasks: [], requests: [] }, { projectName: 'X', companyName: 'GSS', schedule: null, generatedAt: new Date(), viewerEmail: 'a@b.c', groupByResponsible: false });
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load((await buildScheduleWorkbook(empty, null)) as unknown as ArrayBuffer);
     expect(wb.getWorksheet('Detalle')!.getCell('A7').value).toBe('El cronograma está vacío.');
