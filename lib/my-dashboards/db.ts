@@ -163,16 +163,39 @@ async function runReadQuery(q: SqlQuery): Promise<Array<Record<string, unknown>>
   return (result.recordset ?? []) as Array<Record<string, unknown>>;
 }
 
-async function companySapGetAll<T>(companyId: number, path: string, cap: number): Promise<T[]> {
-  const company = await prisma.company.findUnique({ where: { id_company: companyId }, select: { sap_endpoints: true } });
-  const creds = company ? endpointListo(company.sap_endpoints) : null;
-  if (!creds) throw new Error('company without an active Service Layer endpoint');
-  const session = await sapLogin(creds);
-  try {
-    return await sapGetAll<T>(session, path, { cap });
-  } finally {
-    await sapLogout(session);
-  }
+/** Companies with an active Service Layer endpoint (catalog sap_documents origins). */
+export async function sapCompanies(): Promise<Array<{ id: number; name: string }>> {
+  const rows = await prisma.company.findMany({ select: { id_company: true, company: true, sap_endpoints: true } });
+  return rows.filter((c) => endpointListo(c.sap_endpoints)).map((c) => ({ id: c.id_company, name: (c.company ?? '').trim() }));
+}
+
+export function sapSourcesEnabled(): boolean {
+  return (process.env.MY_DASHBOARDS_SAP_SOURCES ?? 'on').trim().toLowerCase() !== 'off';
+}
+
+/**
+ * Dashboard reads of the Service Layer run ONE AT A TIME in this process. Verified in PRUEBAS
+ * (2026-12-10): concurrent sessions of the same SAP user on different company databases of the
+ * same Service Layer sometimes answered with the OTHER company's documents. Serializing keeps
+ * every answer in its own company (cost: a multi-company page waits for each company in turn).
+ */
+let sapQueue: Promise<unknown> = Promise.resolve();
+
+export async function companySapGetAll<T>(companyId: number, path: string, cap: number): Promise<T[]> {
+  const run = async (): Promise<T[]> => {
+    const company = await prisma.company.findUnique({ where: { id_company: companyId }, select: { sap_endpoints: true } });
+    const creds = company ? endpointListo(company.sap_endpoints) : null;
+    if (!creds) throw new Error('company without an active Service Layer endpoint');
+    const session = await sapLogin(creds);
+    try {
+      return await sapGetAll<T>(session, path, { cap });
+    } finally {
+      await sapLogout(session);
+    }
+  };
+  const result = sapQueue.then(run, run);
+  sapQueue = result.catch(() => undefined);
+  return result;
 }
 
 export function sourceRuntime(): SourceRuntime {

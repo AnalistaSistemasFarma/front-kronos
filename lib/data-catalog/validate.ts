@@ -10,6 +10,7 @@
  * columns the database reports for the configured view. Never from the browser.
  */
 import { derivationOf } from './derivations';
+import { SAP_CONNECTION_KEY, SAP_FAMILIES } from './sap-documents';
 import {
   CATALOG_AGGREGATIONS,
   CATALOG_LIMITS,
@@ -17,6 +18,7 @@ import {
   CONNECTION_KEY_PATTERN,
   FIELD_KEY_PATTERN,
   OBJECT_NAME_PATTERN,
+  SAP_FAMILY_PATTERN,
   RESERVED_FIELD_KEYS,
   SOURCE_KEY_PATTERN,
   type CatalogField,
@@ -75,9 +77,17 @@ export function checkSourceConfig(config: CatalogSourceConfig, knownColumns: Ite
   const errors: string[] = [];
   const warnings: string[] = [];
   if (!SOURCE_KEY_PATTERN.test(config.key)) errors.push('clave de origen inválida');
-  if (config.originType !== 'sql_view') errors.push('tipo de origen no soportado');
-  if (!CONNECTION_KEY_PATTERN.test(config.connection)) errors.push('conexión no permitida');
-  if (!OBJECT_NAME_PATTERN.test(config.object)) errors.push('la vista debe ser esquema.vista');
+  if (config.originType === 'sql_view') {
+    if (!CONNECTION_KEY_PATTERN.test(config.connection) || config.connection === SAP_CONNECTION_KEY) errors.push('conexión no permitida');
+    if (!OBJECT_NAME_PATTERN.test(config.object)) errors.push('la vista debe ser esquema.vista');
+  } else if (config.originType === 'sap_documents') {
+    if (config.connection !== SAP_CONNECTION_KEY) errors.push('los documentos SAP se leen solo por Service Layer');
+    if (!SAP_FAMILY_PATTERN.test(config.object) || !SAP_FAMILIES.has(config.object)) errors.push('familia de documentos SAP desconocida');
+    // SAP rows carry no SynerLink user or department: only company rules (and "all") make sense.
+    if (config.rules.some((r) => r.type !== 'all' && r.type !== 'company')) errors.push('en documentos SAP solo aplican las reglas de empresa o todas');
+  } else {
+    errors.push('tipo de origen no soportado');
+  }
   if (known.size === 0) errors.push('la vista no existe o la conexión no la puede leer');
   if (config.dateColumn !== null && !isKnownColumn(config.dateColumn, known)) errors.push('la columna de fecha no existe en la vista');
   if (!Number.isInteger(config.maxLookbackMonths) || config.maxLookbackMonths < 1 || config.maxLookbackMonths > CATALOG_LIMITS.maxLookbackMonths) errors.push('meses hacia atrás fuera de rango');

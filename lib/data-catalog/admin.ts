@@ -29,6 +29,7 @@ import {
   FIELD_KINDS,
   FIELD_SENSITIVITIES,
   OBJECT_NAME_PATTERN,
+  SAP_FAMILY_PATTERN,
   ROW_RULE_TYPES,
   SOURCE_KEY_PATTERN,
   type CatalogField,
@@ -117,7 +118,7 @@ export const newSourceSchema = z.object({
   description: optText(500),
   ownerArea: text(120),
   connection: z.string().trim().regex(CONNECTION_KEY_PATTERN),
-  object: z.string().trim().regex(OBJECT_NAME_PATTERN, 'vista: esquema.vista'),
+  object: z.string().trim().refine((v) => OBJECT_NAME_PATTERN.test(v) || SAP_FAMILY_PATTERN.test(v), 'vista: esquema.vista (o familia de documentos SAP)'),
   dateColumn: z.string().trim().regex(COLUMN_NAME_PATTERN).nullish().transform((v) => v ?? null),
   maxRows: z.number().int().min(1).max(CATALOG_LIMITS.maxRows).default(200),
   maxLookbackMonths: z.number().int().min(1).max(CATALOG_LIMITS.maxLookbackMonths).default(24),
@@ -258,7 +259,7 @@ export async function listConnectionViews(deps: CatalogAdminDeps, admin: Admin, 
 export async function introspect(deps: CatalogAdminDeps, admin: Admin, connection: string, object: string): Promise<{ columns: ViewColumn[]; suggested: Array<Omit<CatalogField, 'id'>> }> {
   await requireAdmin(deps, admin);
   requireConnection(deps, connection);
-  if (!OBJECT_NAME_PATTERN.test(object)) throw new CatalogAdminError('La vista debe escribirse como esquema.vista.', 400);
+  if (!OBJECT_NAME_PATTERN.test(object) && !SAP_FAMILY_PATTERN.test(object)) throw new CatalogAdminError('La vista debe escribirse como esquema.vista.', 400);
   const columns = await deps.viewColumns(connection, object);
   if (columns.length === 0) throw new CatalogAdminError('La vista no existe o la conexión no la puede leer.', 404);
   return { columns, suggested: deps.suggestFields(columns) };
