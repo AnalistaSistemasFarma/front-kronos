@@ -13,7 +13,8 @@ import type { PivotView } from '../../lib/my-dashboards/interactive';
 
 const AGG_LABELS: Record<string, string> = { sum: 'Suma', avg: 'Promedio', count: 'Conteo', min: 'Mínimo', max: 'Máximo' };
 
-function fmt(value: number, view: PivotView): string {
+function fmt(value: number, view: PivotView, percent = view.format === 'percent'): string {
+  if (percent) return formatChartValue(value, { decimals: 1, unit: '%' });
   if (view.format === 'money' && view.agg !== 'count') return formatChartValue(Math.round(value), { currency: true });
   if (view.agg === 'avg') return formatChartValue(value, { decimals: 1 });
   return formatChartValue(value, { decimals: 0 });
@@ -80,7 +81,7 @@ export default function PivotTableView({
                   </Table.Th>
                 ))}
               <Table.Th className='chat-md__th' style={{ textAlign: 'right' }}>
-                {hasColumns ? 'Total' : view.measureLabel}
+                {view.totalLabel ?? (hasColumns ? 'Total' : view.measureLabel)}
               </Table.Th>
             </Table.Tr>
           </Table.Thead>
@@ -95,7 +96,7 @@ export default function PivotTableView({
                     </Table.Td>
                   ))}
                 <Table.Td className='chat-md__td' style={{ textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                  {fmt(r.total, view)}
+                  {fmt(r.total, view, view.totalFormat === 'percent' || view.format === 'percent')}
                 </Table.Td>
               </Table.Tr>
             ))}
@@ -108,7 +109,7 @@ export default function PivotTableView({
                   </Table.Td>
                 ))}
               <Table.Td className='chat-md__td' style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                {fmt(view.grandTotal, view)}
+                {fmt(view.grandTotal, view, view.totalFormat === 'percent' || view.format === 'percent')}
               </Table.Td>
             </Table.Tr>
           </Table.Tbody>
