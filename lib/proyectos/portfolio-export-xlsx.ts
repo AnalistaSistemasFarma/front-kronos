@@ -2,10 +2,12 @@
  * Projects portfolio export to Excel (2026-12-10). Same columns and grouping as the PDF
  * (lib/proyectos/portfolio-export.ts): a branded title block, a header row in the brand color, one
  * row per project sorted by company, real date cells (dd/mm/yyyy) and an auto filter.
+ * A second sheet, "Cronograma", draws the timeline as a Gantt (lib/proyectos/gantt-sheet-xlsx.ts).
  * ExcelJS is already a dependency (lib/my-dashboards/export-xlsx.ts); server side only.
  */
-import type { PortfolioExportModel } from './portfolio-export';
+import { PORTFOLIO_GANTT_LEGEND, portfolioGanttStatus, type PortfolioExportModel } from './portfolio-export';
 import { fechaLargaIso } from './cronograma-rules';
+import { addGanttSheet, argb, dateCell, type GanttSheetRow } from './gantt-sheet-xlsx';
 
 const COLUMNS: { header: string; width: number }[] = [
   { header: 'Proyecto', width: 42 },
@@ -21,14 +23,23 @@ const COLUMNS: { header: string; width: number }[] = [
   { header: 'Fechas sugeridas', width: 15 },
 ];
 
-/** '#1a3c6e' -> 'FF1A3C6E' (ExcelJS ARGB). */
-function argb(hex: string): string {
-  return `FF${hex.replace('#', '').toUpperCase().padStart(6, '0').slice(0, 6)}`;
-}
-
-/** YYYY-MM-DD as a date cell (noon UTC, so no time zone moves it a day). */
-function dateCell(iso: string | null): Date | null {
-  return iso ? new Date(`${iso}T12:00:00.000Z`) : null;
+/** Rows of the "Cronograma" sheet: one group per company, one bar per project. */
+export function portfolioGanttRows(model: PortfolioExportModel): GanttSheetRow[] {
+  return model.groups.flatMap((g) => [
+    { kind: 'group' as const, label: `${g.company} · ${g.rows.length}` },
+    ...g.rows.map<GanttSheetRow>((row) => ({
+      kind: 'item',
+      label: row.project,
+      responsible: row.responsibles,
+      start: row.startDate,
+      plannedEnd: row.plannedEndDate,
+      // Closed: the real end. Open and past its planned end: the bar runs to the cut date (red tail).
+      end: row.actualEndDate ?? (row.delayDays > 0 ? model.today : row.plannedEndDate),
+      statusLabel: portfolioGanttStatus(row),
+      progress: row.progress,
+      delayDays: row.delayDays,
+    })),
+  ]);
 }
 
 export async function buildPortfolioWorkbook(model: PortfolioExportModel, logoPng: Buffer | null): Promise<Buffer> {
@@ -97,6 +108,20 @@ export async function buildPortfolioWorkbook(model: PortfolioExportModel, logoPn
   }
   if (r > 7) ws.autoFilter = { from: { row: 6, column: 1 }, to: { row: r - 1, column: COLUMNS.length } };
   else ws.getCell('A7').value = 'No hay proyectos con estos filtros.';
+
+  // Second sheet: the timeline drawn as a Gantt (one column per week, colored by conditional formatting).
+  addGanttSheet(wb, {
+    sheetName: 'Cronograma',
+    title: `${model.title} · línea de tiempo`,
+    brandLabel,
+    today: model.today,
+    accent: theme.primary.light,
+    accent2: theme.secondary.light,
+    font,
+    legend: PORTFOLIO_GANTT_LEGEND,
+    rows: portfolioGanttRows(model),
+    nameHeader: 'Proyecto',
+  });
 
   return Buffer.from(await wb.xlsx.writeBuffer());
 }

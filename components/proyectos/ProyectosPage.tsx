@@ -40,6 +40,8 @@ import { HealthBadge, ProgressLine, StatusBadge } from './portfolio/SchedulePart
 import { activeKpi, countActiveFilters, filterForKpi, PortfolioFilters, PortfolioKpiCards, type KpiKey } from './portfolio/PortfolioPanel';
 import PortfolioGantt, { type PortfolioRow } from './portfolio/PortfolioGantt';
 import PortfolioExportMenu from './portfolio/PortfolioExportMenu';
+import { FullscreenButton, TimelineFrame, useTimelineFullscreen } from './cronograma/TimelineFullscreen';
+import cssTimeline from './cronograma/cronograma.module.css';
 
 /** Portfolio view remembered in this browser (2026-12-10). Storage can be blocked: always try/catch. */
 const VIEW_KEY = 'projects.portfolio.view';
@@ -174,6 +176,8 @@ export default function ProyectosPage() {
   const [zoom, setZoom] = useState<ZoomGantt>('mes');
   const [filter, setFilter] = useState<PortfolioFilter>(EMPTY_PORTFOLIO_FILTER);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // Full screen of the portfolio timeline (2026-12-10): zoom, filters and the chart.
+  const fs = useTimelineFullscreen();
   useEffect(() => setView(readStoredView()), []);
   const changeView = (v: PortfolioView) => {
     setView(v);
@@ -359,14 +363,11 @@ export default function ProyectosPage() {
       {portfolio && (
         <>
           <PortfolioKpiCards kpis={kpis} active={kpiActive} onToggle={toggleKpi} />
-          <Collapse in={escritorio || filtersOpen}>
-            <PortfolioFilters filter={filter} onChange={setFilter} companies={companyOptions} responsibles={responsibleOptions} />
-          </Collapse>
-          {showTimeline && (
-            <Group gap='xs' px={4} wrap='wrap' justify='space-between'>
-              <SegmentedControl value={zoom} onChange={(v) => setZoom(v as ZoomGantt)} data={ZOOMS.map((z) => ({ value: z, label: ZOOM_LABELS[z] }))} size='xs' data-testid='portafolio-zoom' />
-              <PortfolioLegend />
-            </Group>
+          {/* In full screen the filters move into the timeline frame (only that element is shown). */}
+          {!fs.active && (
+            <Collapse in={escritorio || filtersOpen}>
+              <PortfolioFilters filter={filter} onChange={setFilter} companies={companyOptions} responsibles={responsibleOptions} />
+            </Collapse>
           )}
         </>
       )}
@@ -390,6 +391,48 @@ export default function ProyectosPage() {
           </Stack>
         ) : cargando && !datos ? (
           <EsqueletoTarjetas />
+        ) : showTimeline && (filtrados.length > 0 || activeFilters > 0) ? (
+          <TimelineFrame fs={fs} title='Portafolio de proyectos · línea de tiempo' testId='portafolio-marco'>
+            <Group gap='xs' px={4} wrap='wrap' justify='space-between'>
+              <Group gap='xs' wrap='wrap'>
+                <SegmentedControl value={zoom} onChange={(v) => setZoom(v as ZoomGantt)} data={ZOOMS.map((z) => ({ value: z, label: ZOOM_LABELS[z] }))} size='xs' data-testid='portafolio-zoom' />
+                {fs.active ? (
+                  <>
+                    <PortfolioExportMenu filter={filter} search={busqueda} compact onError={(texto) => setAviso({ tipo: 'error', texto })} />
+                    {!escritorio && (
+                      <Button
+                        variant={activeFilters > 0 ? 'light' : 'default'}
+                        size='xs'
+                        leftSection={<IconAdjustmentsHorizontal size={14} />}
+                        onClick={() => setFiltersOpen((o) => !o)}
+                        aria-expanded={filtersOpen}
+                      >
+                        Filtros{activeFilters > 0 ? ` (${activeFilters})` : ''}
+                      </Button>
+                    )}
+                  </>
+                ) : (
+                  <FullscreenButton fs={fs} compact={!escritorio} testId='portafolio-pantalla-completa' />
+                )}
+              </Group>
+              <PortfolioLegend />
+            </Group>
+            {fs.active && (escritorio || filtersOpen) && (
+              <PortfolioFilters filter={filter} onChange={setFilter} companies={companyOptions} responsibles={responsibleOptions} />
+            )}
+            <div className={cssTimeline.fullscreenBody}>
+              {filtrados.length === 0 ? (
+                <Stack align='center' gap={8} py={48} px='md'>
+                  <Text fw={600}>Ningún proyecto coincide con los filtros</Text>
+                  <Button variant='light' onClick={() => setFilter(EMPTY_PORTFOLIO_FILTER)}>
+                    Limpiar filtros
+                  </Button>
+                </Stack>
+              ) : (
+                <PortfolioGantt rows={timelineRows} today={today} zoom={zoom} onOpen={(id) => router.push(`/process/proyectos/${id}?seccion=cronograma`)} />
+              )}
+            </div>
+          </TimelineFrame>
         ) : filtrados.length === 0 && activeFilters > 0 && portfolio ? (
           <Stack align='center' gap={8} py={48} px='md'>
             <Text fw={600}>Ningún proyecto coincide con los filtros</Text>
@@ -415,8 +458,6 @@ export default function ProyectosPage() {
               </Button>
             )}
           </Stack>
-        ) : showTimeline ? (
-          <PortfolioGantt rows={timelineRows} today={today} zoom={zoom} onOpen={(id) => router.push(`/process/proyectos/${id}?seccion=cronograma`)} />
         ) : (
           <div className={css.rejilla} style={cargando ? { opacity: 0.6 } : undefined}>
             {filtrados.map((p) => (
