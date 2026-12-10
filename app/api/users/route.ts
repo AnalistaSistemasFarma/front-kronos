@@ -2,6 +2,8 @@ import bcrypt from 'bcryptjs';
 import { getServerSession } from 'next-auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { checkAdminPrivileges } from '../../../lib/access-control';
+import { lockIdentifier } from '../../../lib/auth/account-security/lockout';
+import { getActiveLocks, type LockStatus } from '../../../lib/auth/account-security/lockout-store';
 import { prisma } from '../../../lib/prisma';
 import { authOptions } from '../auth/[...nextauth]/route';
 
@@ -75,8 +77,19 @@ export async function GET(request: NextRequest) {
       prisma.user.count({ where }),
     ]);
 
+    // Active failed-login locks (account lockout, 2026-12-10). Without the table the list still works.
+    let locks = new Map<string, LockStatus>();
+    try {
+      locks = await getActiveLocks(users.map((u) => lockIdentifier('credentials', u.email) ?? ''));
+    } catch (error) {
+      console.error('[account-security] Could not read the active locks:', error instanceof Error ? error.message : error);
+    }
+
     return NextResponse.json({
-      users,
+      users: users.map((u) => {
+        const lock = locks.get(lockIdentifier('credentials', u.email) ?? '');
+        return { ...u, lock: lock ? { lockedAt: lock.lockedAt, lockedUntil: lock.lockedUntil, failedAttempts: lock.failedAttempts } : null };
+      }),
       pagination: {
         page,
         limit,

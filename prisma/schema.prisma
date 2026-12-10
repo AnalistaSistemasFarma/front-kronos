@@ -6595,3 +6595,116 @@ model DataSourceQueryLog {
   @@map("data_source_query_log")
   @@schema("dbo")
 }
+
+// =============================================================================
+// ACCOUNT SECURITY (2026-12-10, Nicolás Rivera, SynerLink prod conversation 1, message 50459):
+// URS VIS / 21 CFR Part 11 gaps. Account lockout, idle and absolute session limits and the full
+// password policy, all parametrizable. Migration 20261210180000_account_security and the manual
+// scripts prisma/manual/2026-12-10-account-security-{TEST,PROD,rollback}.sql. Logic in
+// lib/auth/account-security/.
+// =============================================================================
+
+/// One row (id = 1): the single source of truth of the security settings. Missing row = code defaults.
+model SecuritySetting {
+  id                         Int      @id @default(1)
+  max_failed_attempts        Int      @default(5)
+  failure_window_minutes     Int      @default(15)
+  /// 0 = locked until an administrator unlocks the account.
+  lockout_minutes            Int      @default(15)
+  /// 0 = no per-IP rate limit.
+  ip_max_failed_attempts     Int      @default(30)
+  lockout_blocks_sso         Boolean  @default(false)
+  notify_user_on_lockout     Boolean  @default(true)
+  notify_admins_on_lockout   Boolean  @default(true)
+  /// 0 = no idle timeout.
+  idle_timeout_minutes       Int      @default(30)
+  idle_warning_seconds       Int      @default(60)
+  /// 0 = no absolute limit.
+  absolute_session_hours     Int      @default(12)
+  password_min_length        Int      @default(8)
+  password_require_uppercase Boolean  @default(true)
+  password_require_lowercase Boolean  @default(true)
+  password_require_digit     Boolean  @default(true)
+  password_require_symbol    Boolean  @default(true)
+  /// 0 = passwords never expire.
+  password_expiry_days       Int      @default(0)
+  password_history_count     Int      @default(5)
+  force_change_first_login   Boolean  @default(true)
+  force_change_after_reset   Boolean  @default(true)
+  updated_at                 DateTime @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+  updated_by                 String?  @db.NVarChar(320)
+
+  @@map("security_setting")
+  @@schema("dbo")
+}
+
+/// One row per changed setting: who, when, old -> new. Insert only.
+model SecuritySettingAudit {
+  id          Int      @id @default(autoincrement())
+  setting_key String   @db.NVarChar(64)
+  old_value   String?  @db.NVarChar(200)
+  new_value   String?  @db.NVarChar(200)
+  changed_by  String   @db.NVarChar(320)
+  changed_at  DateTime @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+  client_ip   String?  @db.NVarChar(64)
+
+  @@index([changed_at(sort: Desc)], map: "IX_security_setting_audit_changed_at")
+  @@map("security_setting_audit")
+  @@schema("dbo")
+}
+
+/// Failed credentials logins still inside the counting window (operational; the audit trail is user_login_audit).
+model LoginFailure {
+  id         Int      @id @default(autoincrement())
+  /// Lower-case email, or `nit:<nit>` for suppliers. Also unknown identifiers (no account enumeration).
+  identifier String   @db.NVarChar(320)
+  client_ip  String?  @db.NVarChar(64)
+  provider   String   @db.NVarChar(20)
+  failed_at  DateTime @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+
+  @@index([identifier, failed_at], map: "IX_login_failure_identifier")
+  @@index([client_ip, failed_at], map: "IX_login_failure_client_ip")
+  @@index([failed_at], map: "IX_login_failure_failed_at")
+  @@map("login_failure")
+  @@schema("dbo")
+}
+
+/// Active lock of an identifier. Unlock = delete the row. locked_until NULL = until an administrator unlocks.
+model LoginLockout {
+  identifier      String    @id @db.NVarChar(320)
+  id_user         String?   @db.NVarChar(64)
+  provider        String    @db.NVarChar(20)
+  failed_attempts Int
+  locked_at       DateTime  @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+  locked_until    DateTime? @db.DateTime2
+
+  @@index([id_user], map: "IX_login_lockout_user")
+  @@map("login_lockout")
+  @@schema("dbo")
+}
+
+/// Previous password hashes (bcrypt only, never the password) to block reuse of the last N.
+model UserPasswordHistory {
+  id            Int      @id @default(autoincrement())
+  id_user       String   @db.NVarChar(64)
+  password_hash String   @db.NVarChar(100)
+  created_at    DateTime @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+  created_by    String?  @db.NVarChar(320)
+
+  @@index([id_user, created_at(sort: Desc)], map: "IX_user_password_history_user")
+  @@map("user_password_history")
+  @@schema("dbo")
+}
+
+/// Password lifecycle per user: last change (expiry) and the forced change flag. No row = nothing pending.
+model UserCredentialState {
+  id_user              String    @id @db.NVarChar(64)
+  password_changed_at  DateTime? @db.DateTime2
+  must_change_password Boolean   @default(false)
+  /// first_login | admin_reset
+  must_change_reason   String?   @db.NVarChar(20)
+  updated_at           DateTime  @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+
+  @@map("user_credential_state")
+  @@schema("dbo")
+}

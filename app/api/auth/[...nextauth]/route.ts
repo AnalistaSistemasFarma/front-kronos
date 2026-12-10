@@ -11,6 +11,15 @@ import { resolveAuthRedirect } from '../../../../lib/auth/safe-redirect';
 import { sessionUserCache, type SessionUserRow } from '../../../../lib/auth/sessionUserCache';
 import { PASSKEY_CHALLENGE_COOKIE, consumeChallenge, readCookie } from '../../../../lib/auth/passkeys/challenge';
 import { PasskeysUnavailableError, verifyLogin } from '../../../../lib/auth/passkeys/service';
+import {
+  LoginBlockedError,
+  beginPasswordLogin,
+  failPasswordLogin,
+  ssoBlockedByLock,
+  succeedPasswordLogin,
+} from '../../../../lib/auth/account-security/login-guard';
+import { encodeLoginError } from '../../../../lib/auth/account-security/lockout';
+import { equalizeMissingUserTiming } from '../../../../lib/auth/account-security/timing';
 
 const azureConfigured =
   Boolean(process.env.AZURE_AD_CLIENT_ID) &&
@@ -62,6 +71,17 @@ export const authOptions: AuthOptions = {
           return null;
         }
         const emailInput = credentials.email.trim();
+        // Account lockout (2026-12-10): a locked identifier or an IP over its limit is refused
+        // BEFORE the password is compared. The thrown code reaches the login page as `error`.
+        let attemptGuard;
+        try {
+          attemptGuard = await beginPasswordLogin('credentials', emailInput);
+        } catch (error) {
+          if (error instanceof LoginBlockedError) {
+            noteLoginAttempt({ identifier: emailInput, success: false, reason: error.code });
+          }
+          throw error;
+        }
         // Búsqueda case-insensitive (SQL Server): evita fallos por mayúsculas en el correo.
         const rows = await prisma.$queryRaw<
           Array<{
@@ -82,24 +102,30 @@ export const authOptions: AuthOptions = {
         const attempt = { identifier: emailInput, userId: user?.id ?? null, userName: user?.name ?? null };
         if (!user || !user.password) {
           noteLoginAttempt({ ...attempt, success: false, reason: user ? 'SIN_CONTRASENA' : 'USUARIO_NO_EXISTE' });
+          await equalizeMissingUserTiming(credentials.password);
+          await failPasswordLogin(attemptGuard, user);
           return null;
         }
         // AISLAMIENTO: un proveedor NUNCA entra por el login interno (correo),
         // aunque tenga correo registrado. El proveedor solo entra por /proveedor/login.
         if (user.role === SUPPLIER_ROLE) {
           noteLoginAttempt({ ...attempt, success: false, reason: 'PROVEEDOR_EN_LOGIN_INTERNO' });
+          await failPasswordLogin(attemptGuard, user);
           return null;
         }
         if (!user.isActive) {
           noteLoginAttempt({ ...attempt, success: false, reason: 'USUARIO_INACTIVO' });
+          await failPasswordLogin(attemptGuard, user);
           return null;
         }
         const isPasswordValid = await bcrypt.compare(credentials.password, user.password);
         if (!isPasswordValid) {
           noteLoginAttempt({ ...attempt, success: false, reason: 'CONTRASENA_INCORRECTA' });
+          await failPasswordLogin(attemptGuard, user);
           return null;
         }
         noteLoginAttempt({ ...attempt, success: true });
+        await succeedPasswordLogin(attemptGuard);
         return {
           id: user.id,
           email: user.email,
@@ -124,6 +150,16 @@ export const authOptions: AuthOptions = {
           noteLoginAttempt({ identifier: nit || credentials?.nit || null, success: false, reason: 'DATOS_INCOMPLETOS' });
           return null;
         }
+        // Account lockout also on the supplier login (identifier `nit:<nit>`).
+        let attemptGuard;
+        try {
+          attemptGuard = await beginPasswordLogin('supplier-nit', nit);
+        } catch (error) {
+          if (error instanceof LoginBlockedError) {
+            noteLoginAttempt({ identifier: nit, success: false, reason: error.code });
+          }
+          throw error;
+        }
         // La columna nit tiene índice único filtrado: a lo sumo un proveedor por NIT.
         const user = await prisma.user.findFirst({
           where: { nit, role: SUPPLIER_ROLE, isActive: true },
@@ -131,14 +167,18 @@ export const authOptions: AuthOptions = {
         const attempt = { identifier: nit, userId: user?.id ?? null, userName: user?.name ?? null };
         if (!user || !user.password) {
           noteLoginAttempt({ ...attempt, success: false, reason: user ? 'SIN_CONTRASENA' : 'NIT_NO_REGISTRADO' });
+          await equalizeMissingUserTiming(credentials.password);
+          await failPasswordLogin(attemptGuard, user);
           return null;
         }
         const isPasswordValid = await bcrypt.compare(credentials.password, user.password);
         if (!isPasswordValid) {
           noteLoginAttempt({ ...attempt, success: false, reason: 'CONTRASENA_INCORRECTA' });
+          await failPasswordLogin(attemptGuard, user);
           return null;
         }
         noteLoginAttempt({ ...attempt, success: true });
+        await succeedPasswordLogin(attemptGuard);
         return {
           id: user.id,
           email: user.email,
@@ -186,9 +226,16 @@ export const authOptions: AuthOptions = {
             });
             return null;
           }
+          // A locked account is refused here only when lockoutBlocksSso is on (default off).
+          const blocked = await ssoBlockedByLock(result.user.email);
+          if (blocked) {
+            noteLoginAttempt({ identifier: result.user.email, userId: result.user.id, userName: result.user.name, success: false, reason: 'ACCOUNT_LOCKED' });
+            throw blocked;
+          }
           noteLoginAttempt({ identifier: result.user.email, userId: result.user.id, userName: result.user.name, success: true });
           return result.user;
         } catch (error) {
+          if (error instanceof LoginBlockedError) throw error;
           if (!(error instanceof PasskeysUnavailableError)) console.error('[passkey] authorize:', error);
           noteLoginAttempt({ identifier: null, success: false, reason: 'ERROR_INTERNO' });
           return null;
@@ -209,6 +256,17 @@ export const authOptions: AuthOptions = {
     strategy: 'jwt' as const,
   },
   callbacks: {
+    // Microsoft (Entra ID): refused only when lockoutBlocksSso is on and the email is locked.
+    async signIn({ user, account }) {
+      if (account?.provider === 'azure-ad') {
+        const blocked = await ssoBlockedByLock(user?.email ?? null);
+        if (blocked) {
+          noteLoginAttempt({ identifier: user?.email ?? null, userName: user?.name ?? null, success: false, reason: 'ACCOUNT_LOCKED' });
+          return `/login?error=${encodeURIComponent(encodeLoginError(blocked.code, blocked.minutes))}`;
+        }
+      }
+      return true;
+    },
     async jwt({ token, user, trigger }: { token: JWT; user?: User; trigger?: string }) {
       const email = (user?.email ?? token.email) as string | undefined;
 
