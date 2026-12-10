@@ -258,6 +258,18 @@ export async function sapGet<T = unknown>(
   return response.json() as Promise<T>;
 }
 
+/** GET returning the raw text (e.g. `view.svc/$metadata`, XML). */
+export async function sapGetText(session: SapSession, path: string): Promise<string> {
+  const url = `${session.baseUrl}/b1s/v1/${path.replace(/^\/+/, '')}`;
+  const response = await sapFetch(url, { method: 'GET', headers: { Cookie: `B1SESSION=${session.sessionId}` } }, dbOf(session));
+  if (response.status === 401) throw new SapError('Sesion SAP expirada o invalida', 401);
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new SapError(sapErrorMessage(`SAP GET ${path} fallo (${response.status})`, detail), response.status, detail);
+  }
+  return response.text();
+}
+
 /** GET de un archivo (p. ej. `Attachments2(n)/$value?filename='x.pdf'`): devuelve el contenido crudo. */
 export async function sapGetBinary(session: SapSession, path: string): Promise<{ data: Buffer; contentType: string }> {
   const url = `${session.baseUrl}/b1s/v1/${path.replace(/^\/+/, '')}`;
@@ -298,7 +310,9 @@ export async function sapGetAll<T = Record<string, unknown>>(
       await sapGet(session, next, headers);
     out.push(...(page.value ?? []));
     const link = page['@odata.nextLink'] ?? page['odata.nextLink'] ?? null;
-    next = link ? link.replace(/^\/+/, '') : null;
+    next = link ? link.replace(/^\/+/, '').replace(/^b1s\/v1\//, '') : null;
+    // view.svc answers with a nextLink relative to view.svc/ ("Vista?$skip=500").
+    if (next && path.replace(/^\/+/, '').startsWith('view.svc/') && !next.startsWith('view.svc/')) next = `view.svc/${next}`;
   }
 
   return out.slice(0, cap);
