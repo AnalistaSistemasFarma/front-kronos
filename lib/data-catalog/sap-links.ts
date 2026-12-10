@@ -67,7 +67,7 @@ export function baseRanges(refs: Iterable<BaseRef>): Map<number, { min: number; 
 export function baseHeadersPath(type: number, range: { min: number; max: number }): string {
   const t = SAP_OBJECT_TYPES.get(type);
   if (!t || !Number.isInteger(range.min) || !Number.isInteger(range.max)) throw new Error('invalid base');
-  return `${t.entity}?$select=DocEntry,DocNum,DocDate,CreationDate&$filter=DocEntry ge ${range.min} and DocEntry le ${range.max}`;
+  return `${t.entity}?$select=DocEntry,DocNum,DocDate,CreationDate&$filter=DocEntry ge ${range.min} and DocEntry le ${range.max}&$orderby=DocEntry`;
 }
 
 export interface BaseHeader {

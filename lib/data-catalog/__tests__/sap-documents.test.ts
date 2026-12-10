@@ -60,8 +60,8 @@ describe('sap_documents rows (Service Layer, GET only)', () => {
 
   it('paths: only validated dates, GET entity names of the family', () => {
     expect(sapFamilyPaths(family, { from: '2026-06-01', to: '2026-12-10' }, false).map((p) => p.path)).toEqual([
-      "PurchaseInvoices?$select=DocEntry,DocNum,DocDate,CardCode,CardName,SalesPersonCode,DocCurrency,DocTotal,VatSum,WTAmount,DiscountPercent,Cancelled&$filter=DocDate ge '2026-06-01' and DocDate le '2026-12-10'",
-      "PurchaseCreditNotes?$select=DocEntry,DocNum,DocDate,CardCode,CardName,SalesPersonCode,DocCurrency,DocTotal,VatSum,WTAmount,DiscountPercent,Cancelled&$filter=DocDate ge '2026-06-01' and DocDate le '2026-12-10'",
+      "PurchaseInvoices?$select=DocEntry,DocNum,DocDate,CardCode,CardName,SalesPersonCode,DocCurrency,DocTotal,VatSum,WTAmount,DiscountPercent,Cancelled&$filter=DocDate ge '2026-06-01' and DocDate le '2026-12-10'&$orderby=DocEntry",
+      "PurchaseCreditNotes?$select=DocEntry,DocNum,DocDate,CardCode,CardName,SalesPersonCode,DocCurrency,DocTotal,VatSum,WTAmount,DiscountPercent,Cancelled&$filter=DocDate ge '2026-06-01' and DocDate le '2026-12-10'&$orderby=DocEntry",
     ]);
     expect(() => sapFamilyPaths(family, { from: "2026-01-01' or 1 eq 1", to: '2026-02-01' }, false)).toThrow();
   });

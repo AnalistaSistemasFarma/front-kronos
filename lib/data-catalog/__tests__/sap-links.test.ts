@@ -16,7 +16,7 @@ describe('document links (base documents, lead time, traceability)', () => {
     const r = baseRanges([{ type: 1470000113, entry: 50 }, { type: 1470000113, entry: 12 }, { type: 999, entry: 1 }, { type: 22, entry: 0 }]);
     expect([...r.keys()]).toEqual([1470000113]);
     expect(r.get(1470000113)).toMatchObject({ min: 12, max: 50 });
-    expect(baseHeadersPath(1470000113, { min: 12, max: 50 })).toBe('PurchaseRequests?$select=DocEntry,DocNum,DocDate,CreationDate&$filter=DocEntry ge 12 and DocEntry le 50');
+    expect(baseHeadersPath(1470000113, { min: 12, max: 50 })).toBe('PurchaseRequests?$select=DocEntry,DocNum,DocDate,CreationDate&$filter=DocEntry ge 12 and DocEntry le 50&$orderby=DocEntry');
     expect(() => baseHeadersPath(999, { min: 1, max: 2 })).toThrow();
   });
 

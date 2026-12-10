@@ -236,13 +236,17 @@ export function sapFamilyPaths(family: SapFamily, window: { from: string; to: st
   const header = family.includeCancelled ? DOCUMENT_HEADER : LEGACY_HEADER;
   const range = (prefix: string) => `${prefix}DocDate ge '${window.from}' and ${prefix}DocDate le '${window.to}'`;
   return family.entities.map((entity) => {
-    const out: SapPath = { entity, path: `${entity.name}?$select=${header}&$filter=${range('')}` };
+    // $orderby is REQUIRED: without it the Service Layer pages ($skip) over an unstable order and
+    // repeats some rows while it skips others (verified in PRUEBAS 2026-12-10: 5.985 purchase orders
+    // read as 5.411 to 5.630 distinct ones, different on every run).
+    const out: SapPath = { entity, path: `${entity.name}?$select=${header}&$filter=${range('')}&$orderby=DocEntry` };
     if (lines) {
       const coll = linesCollection(family.kind);
       const e = entity.name;
       out.linesPath =
         `$crossjoin(${e},${e}/${coll})?$expand=${e}($select=DocEntry),${e}/${coll}($select=${DOCUMENT_LINE})` +
-        `&$filter=${e}/DocEntry eq ${e}/${coll}/DocEntry and ${range(`${e}/`)}`;
+        `&$filter=${e}/DocEntry eq ${e}/${coll}/DocEntry and ${range(`${e}/`)}` +
+        `&$orderby=${e}/DocEntry,${e}/${coll}/LineNum`;
     }
     return out;
   });

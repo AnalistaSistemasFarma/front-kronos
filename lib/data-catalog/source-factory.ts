@@ -84,20 +84,20 @@ async function loadSapRows(
   const rows: Array<Record<string, unknown>> = [];
   // One company after another (the Service Layer reads are serialized anyway: my-dashboards/db.ts).
   for (const company of companies) {
-    const people = await cachedLookup(`sp|${company.id}`, () => sap.getAll<{ SalesEmployeeCode?: number; SalesEmployeeName?: string }>(company.id, 'SalesPersons?$select=SalesEmployeeCode,SalesEmployeeName', 2000));
+    const people = await cachedLookup(`sp|${company.id}`, () => sap.getAll<{ SalesEmployeeCode?: number; SalesEmployeeName?: string }>(company.id, 'SalesPersons?$select=SalesEmployeeCode,SalesEmployeeName&$orderby=SalesEmployeeCode', 2000));
     const lookups: SapLookups = { salesPeople: new Map(people.map((p) => [Number(p.SalesEmployeeCode), String(p.SalesEmployeeName ?? '').trim()])) };
     if ((lines || family.grain === 'line') && needs.has('itemGroups')) {
       lookups.itemGroups = await cachedLookup(`ig|${company.id}`, async () => {
-        const items = await sap.getAll<{ ItemCode?: string; ItemsGroupCode?: number }>(company.id, 'Items?$select=ItemCode,ItemsGroupCode', 50000);
-        const groups = await sap.getAll<{ Number?: number; GroupName?: string }>(company.id, 'ItemGroups?$select=Number,GroupName', 2000);
+        const items = await sap.getAll<{ ItemCode?: string; ItemsGroupCode?: number }>(company.id, 'Items?$select=ItemCode,ItemsGroupCode&$orderby=ItemCode', 50000);
+        const groups = await sap.getAll<{ Number?: number; GroupName?: string }>(company.id, 'ItemGroups?$select=Number,GroupName&$orderby=Number', 2000);
         const names = new Map(groups.map((g) => [Number(g.Number), String(g.GroupName ?? '').trim()]));
         return new Map(items.map((i) => [String(i.ItemCode), names.get(Number(i.ItemsGroupCode)) ?? 'Sin grupo']));
       });
     }
     if (needs.has('partnerGroups')) {
       lookups.partnerGroups = await cachedLookup(`bpg|${company.id}`, async () => {
-        const partners = await sap.getAll<{ CardCode?: string; GroupCode?: number }>(company.id, 'BusinessPartners?$select=CardCode,GroupCode', 50000);
-        const groups = await sap.getAll<{ Code?: number; Name?: string }>(company.id, 'BusinessPartnerGroups?$select=Code,Name', 2000);
+        const partners = await sap.getAll<{ CardCode?: string; GroupCode?: number }>(company.id, 'BusinessPartners?$select=CardCode,GroupCode&$orderby=CardCode', 50000);
+        const groups = await sap.getAll<{ Code?: number; Name?: string }>(company.id, 'BusinessPartnerGroups?$select=Code,Name&$orderby=Code', 2000);
         const names = new Map(groups.map((g) => [Number(g.Code), String(g.Name ?? '').trim()]));
         return new Map(partners.map((p) => [String(p.CardCode), names.get(Number(p.GroupCode)) ?? 'Sin grupo']));
       });
