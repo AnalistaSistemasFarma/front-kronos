@@ -6,7 +6,9 @@
  * (`data_source.source_key`) plus a few typed parameters, and the server
  * resolves it live with the VIEWER's identity (./resolve.ts).
  *
- * Page allowlist (closed): Stack, SourceTable, SourceChart, SourceStat.
+ * Page allowlist (closed): Stack, SourceTable, SourceChart, SourceStat,
+ * PivotTable, Slicer and DateRange (pages-2: interactive filters, cross-filter,
+ * drill-down and pivot; see ./model.ts and ./interactive.ts).
  * Static DataTable / Chart / StatCard / ApprovalCard are NOT allowed in pages,
  * so a page cannot smuggle data copied from someone else's view.
  *
@@ -36,7 +38,7 @@ import {
 } from '../chat/openui/parse';
 
 /** Version tag stored with each page version (generated_page_version.library_version). */
-export const PAGE_LIBRARY_VERSION = 'pages-1';
+export const PAGE_LIBRARY_VERSION = 'pages-2';
 
 export const PAGE_LIMITS = {
   /** Characters of one page definition (the column allows 50.000; the parser caps it lower). */
@@ -47,7 +49,11 @@ export const PAGE_LIMITS = {
   maxParams: 8,
   maxParamChars: 100,
   maxTitleChars: 200,
+  /** Slicer and DateRange components in one page. */
+  maxFilterNodes: 8,
 } as const;
+
+export const DIMENSION_KEY_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 
 export const SOURCE_KEY_PATTERN = /^[a-z][a-z0-9_]{1,63}$/;
 export const PARAM_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]{0,31}$/;
@@ -55,7 +61,7 @@ export const PARAM_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]{0,31}$/;
 export type SourceParamValue = string | number | boolean;
 export type SourceParams = Record<string, SourceParamValue>;
 
-export type SourceView = 'table' | 'chart' | 'stat';
+export type SourceView = 'table' | 'chart' | 'stat' | 'pivot';
 
 /** A data component of a page, before it is resolved. */
 export interface PageSourceNode {
@@ -71,7 +77,21 @@ export interface PageSourceNode {
   hint?: string;
 }
 
-export type PageNode = ChatUiNodeOf<PageSourceNode>;
+/** A global filter (slicer) of a page, bound to a dimension declared by the sources. */
+export interface PageFilterNode {
+  kind: 'filter';
+  /** 'values' = Filter (pick values); 'date' = DateRange (from/to). */
+  filter: 'values' | 'date';
+  dimension: string;
+  label: string;
+  /** Source that lists the values (Filter) — default: first source on the page that declares the dimension. */
+  source?: string;
+  /** DateRange: default window in months (1–12). */
+  months?: number;
+}
+
+export type PageLeaf = PageSourceNode | PageFilterNode;
+export type PageNode = ChatUiNodeOf<PageLeaf>;
 
 const paramValue = z.union([z.string(), z.number(), z.boolean()]);
 const sourceProps = {
@@ -109,20 +129,50 @@ export const SourceStat = defineComponent({
   component: null,
 });
 
+export const PivotTable = defineComponent({
+  name: 'PivotTable',
+  description:
+    'Pivot table of an approved data source: {rows: dimension, columns: dimension, values: measure, agg: "sum"|"avg"|"count"|"min"|"max"}. The viewer can change rows, columns, values and aggregation (only declared fields). Shows subtotals and totals.',
+  props: z.object({ ...sourceProps, title: z.string().optional().describe('Title above the pivot') }),
+  component: null,
+});
+
+export const Slicer = defineComponent({
+  name: 'Slicer',
+  description: 'Global filter (slicer) bound to a filterable dimension declared by the page sources, e.g. Slicer("zone", "Zona"). Applies to every block whose source declares it.',
+  props: z.object({
+    dimension: z.string().describe('Dimension key, e.g. "zone"'),
+    label: z.string().describe('Label shown to the viewer'),
+    source: z.string().optional().describe('Source that lists the values (default: the first one on the page that declares the dimension)'),
+  }),
+  component: null,
+});
+
+export const DateRange = defineComponent({
+  name: 'DateRange',
+  description: 'Global date range bound to the date dimension of the sources, e.g. DateRange("date", "Fecha", 6).',
+  props: z.object({
+    dimension: z.string().describe('Date dimension key, usually "date"'),
+    label: z.string().describe('Label shown to the viewer'),
+    months: z.number().optional().describe('Default window in months (1–12, default 6)'),
+  }),
+  component: null,
+});
+
 export const PageStack = defineComponent({
   name: 'Stack',
   description: 'Layout container that places its children in a column (default) or a row.',
   props: z.object({
-    children: z.array(z.union([SourceTable.ref, SourceChart.ref, SourceStat.ref, z.any()])),
+    children: z.array(z.union([SourceTable.ref, SourceChart.ref, SourceStat.ref, PivotTable.ref, Slicer.ref, DateRange.ref, z.any()])),
     direction: z.enum(['row', 'column']).optional(),
   }),
   component: null,
 });
 
-export const ALLOWED_PAGE_COMPONENTS = ['Stack', 'SourceTable', 'SourceChart', 'SourceStat'] as const;
+export const ALLOWED_PAGE_COMPONENTS = ['Stack', 'SourceTable', 'SourceChart', 'SourceStat', 'PivotTable', 'Slicer', 'DateRange'] as const;
 
 export const pageLibrary = createLibrary({
-  components: [PageStack, SourceTable, SourceChart, SourceStat],
+  components: [PageStack, SourceTable, SourceChart, SourceStat, PivotTable, Slicer, DateRange],
   root: 'Stack',
   id: 'synerlink-pages',
 });
@@ -154,9 +204,29 @@ function sourceParams(value: unknown, field: string): SourceParams {
   return out;
 }
 
-function sourceLeaf(node: ElementNode): PageSourceNode {
+function filterLeaf(node: ElementNode): PageFilterNode {
   const p = node.props ?? {};
   const name = node.typeName;
+  const dimension = requiredText(p.dimension, 32, `${name}.dimension`);
+  if (!DIMENSION_KEY_PATTERN.test(dimension)) fail(`${name}.dimension: invalid dimension key`);
+  const label = requiredText(p.label, OPENUI_LIMITS.maxLabelChars, `${name}.label`);
+  if (name === 'Slicer') {
+    const source = optionalText(p.source, 64, 'Slicer.source');
+    if (source !== undefined && !SOURCE_KEY_PATTERN.test(source)) fail('Slicer.source: invalid data source key');
+    return { kind: 'filter', filter: 'values', dimension, label, ...(source ? { source } : {}) };
+  }
+  let months: number | undefined;
+  if (p.months !== undefined && p.months !== null) {
+    if (typeof p.months !== 'number' || !Number.isInteger(p.months) || p.months < 1 || p.months > 12) fail('DateRange.months: 1 to 12');
+    months = p.months;
+  }
+  return { kind: 'filter', filter: 'date', dimension, label, ...(months ? { months } : {}) };
+}
+
+function sourceLeaf(node: ElementNode): PageLeaf {
+  const p = node.props ?? {};
+  const name = node.typeName;
+  if (name === 'Slicer' || name === 'DateRange') return filterLeaf(node);
   const source = requiredText(p.source, 64, `${name}.source`);
   if (!SOURCE_KEY_PATTERN.test(source)) fail(`${name}.source: invalid data source key`);
   const params = sourceParams(p.params, `${name}.params`);
@@ -182,25 +252,36 @@ function sourceLeaf(node: ElementNode): PageSourceNode {
         title: requiredText(p.label, L.maxLabelChars, 'SourceStat.label'),
         hint: optionalText(p.hint, L.maxTextChars, 'SourceStat.hint'),
       };
+    case 'PivotTable':
+      return { kind: 'source', view: 'pivot', source, params, title: optionalText(p.title, L.maxTextChars, 'PivotTable.title') };
     default:
       return fail(`component not allowed: ${name}`);
   }
 }
 
-/** Every source node of a tree, in document order. */
+/** Every source node of a tree, in document order (its index is the block id). */
 export function collectSourceNodes(node: PageNode): PageSourceNode[] {
   if (node.kind === 'source') return [node];
   if (node.kind === 'stack') return node.children.flatMap(collectSourceNodes);
   return [];
 }
 
-export type PageParseResult = { ok: true; root: PageNode; sources: PageSourceNode[] } | { ok: false; reason: string };
+/** Every Slicer / DateRange of a tree, in document order. */
+export function collectFilterNodes(node: PageNode): PageFilterNode[] {
+  if (node.kind === 'filter') return [node];
+  if (node.kind === 'stack') return node.children.flatMap(collectFilterNodes);
+  return [];
+}
+
+export type PageParseResult =
+  | { ok: true; root: PageNode; sources: PageSourceNode[]; filters: PageFilterNode[] }
+  | { ok: false; reason: string };
 
 /** Parses a page definition with the closed page allowlist (fails closed, like the chat parser). */
 export function parsePageDefinition(spec: string): PageParseResult {
   if (typeof spec !== 'string') return { ok: false, reason: 'empty definition' };
   if (spec.length > PAGE_LIMITS.maxSpecChars) return { ok: false, reason: 'definition too long' };
-  const parsed = parseOpenUiWith<PageSourceNode>(spec, pageParser, {
+  const parsed = parseOpenUiWith<PageLeaf>(spec, pageParser, {
     allowed: ALLOWED_PAGE_COMPONENTS,
     leaf: sourceLeaf,
   });
@@ -208,14 +289,24 @@ export function parsePageDefinition(spec: string): PageParseResult {
   const sources = collectSourceNodes(parsed.root);
   if (sources.length === 0) return { ok: false, reason: 'the page does not use any data source' };
   if (sources.length > PAGE_LIMITS.maxSourceNodes) return { ok: false, reason: `more than ${PAGE_LIMITS.maxSourceNodes} data components` };
-  return { ok: true, root: parsed.root, sources };
+  const filters = collectFilterNodes(parsed.root);
+  if (filters.length > PAGE_LIMITS.maxFilterNodes) return { ok: false, reason: `more than ${PAGE_LIMITS.maxFilterNodes} filters` };
+  const seen = new Set<string>();
+  for (const f of filters) {
+    const id = `${f.filter}:${f.dimension}`;
+    if (seen.has(id)) return { ok: false, reason: `duplicated filter: ${f.dimension}` };
+    seen.add(id);
+  }
+  return { ok: true, root: parsed.root, sources, filters };
 }
 
 export interface DefinitionCheckDeps {
   /** Keys of the data sources the OWNER may use (catalog + data_source_access). */
   allowedSourceKeys: ReadonlySet<string>;
   /** Validates the params of one source (registry schema); returns an error text or null. */
-  checkParams: (sourceKey: string, params: SourceParams) => string | null;
+  checkParams: (sourceKey: string, params: SourceParams, view?: SourceView) => string | null;
+  /** Validates a Slicer / DateRange against the page sources (declared dimensions); error text or null. */
+  checkFilter?: (filter: PageFilterNode, pageSourceKeys: readonly string[]) => string | null;
 }
 
 export type DefinitionCheckResult =
@@ -233,8 +324,13 @@ export function validatePageDefinition(spec: string, deps: DefinitionCheckDeps):
   const denied = keys.filter((k) => !deps.allowedSourceKeys.has(k));
   if (denied.length > 0) return { ok: false, reason: `data source not allowed for the owner: ${denied.join(', ')}`, status: 403 };
   for (const node of parsed.sources) {
-    const error = deps.checkParams(node.source, node.params);
+    const error = deps.checkParams(node.source, node.params, node.view);
     if (error) return { ok: false, reason: `${node.source}: ${error}`, status: 400 };
+  }
+  for (const filter of parsed.filters) {
+    if (filter.source && !keys.includes(filter.source)) return { ok: false, reason: `${filter.dimension}: the filter source is not used by the page`, status: 400 };
+    const error = deps.checkFilter?.(filter, keys) ?? null;
+    if (error) return { ok: false, reason: `${filter.dimension}: ${error}`, status: 400 };
   }
   return { ok: true, root: parsed.root, sourceKeys: keys };
 }
@@ -252,10 +348,12 @@ export function buildPagePrompt(): string {
     preamble:
       'You write a SynerLink personal dashboard ("Mis tableros") in OpenUI Lang. The page stores ONLY this definition: never data, never SQL, never URLs. Every data component names an approved data source and the server fills it with the data of the person who opens the page.',
     additionalRules: [
-      'Only Stack, SourceTable, SourceChart and SourceStat are allowed.',
-      'Use only data sources returned by dashboard_sources_list for the owner, with their documented parameters.',
-      'SourceChart needs a grouped view (for example {view: "by_month"} or {groupBy: "customer"}).',
-      `At most ${PAGE_LIMITS.maxSourceNodes} data components per page.`,
+      'Only Stack, SourceTable, SourceChart, SourceStat, PivotTable, Slicer and DateRange are allowed.',
+      'Use only data sources returned by dashboard_sources_list for the owner, with their documented parameters, dimensions and measures.',
+      'SourceChart needs a grouped view (for example {view: "by_month"} or {groupBy: "customer"}). Add {drill: "<hierarchy>"} to let the viewer drill down level by level.',
+      'Slicer(dimension, label) and DateRange("date", label, months) are global: they filter every block whose source declares that dimension. Clicking a bar, slice or row cross-filters the other blocks.',
+      'SourceStat accepts {measure, sparkline: true} to draw the monthly trend.',
+      `At most ${PAGE_LIMITS.maxSourceNodes} data components and ${PAGE_LIMITS.maxFilterNodes} filters per page.`,
     ],
     examples: [
       [
@@ -265,6 +363,18 @@ export function buildPagePrompt(): string {
         'mine = SourceStat("my_requests", {view: "list", role: "requester"}, "Radicadas por mí")',
         'chart = SourceChart("my_requests", {view: "by_process"}, "bar", "Abiertas por proceso")',
         'table = SourceTable("my_requests", {view: "list"}, "Detalle")',
+      ].join('\n'),
+      [
+        'root = Stack([filters, kpis, byZone, drill, pivot])',
+        'filters = Stack([zone, seller, dates], "row")',
+        'zone = Slicer("zone", "Zona")',
+        'seller = Slicer("salesperson", "Vendedor")',
+        'dates = DateRange("date", "Fecha", 6)',
+        'kpis = Stack([sales], "row")',
+        'sales = SourceStat("olp_sales_summary", {measure: "net_sales", sparkline: true}, "Venta neta")',
+        'byZone = SourceChart("olp_sales_summary", {groupBy: "zone"}, "bar", "Venta por zona")',
+        'drill = SourceChart("olp_sales_summary", {drill: "sales"}, "barH", "Explorar ventas")',
+        'pivot = PivotTable("olp_sales_summary", {rows: "zone", columns: "month", values: "net_sales", agg: "sum"}, "Zona por mes")',
       ].join('\n'),
     ],
   });

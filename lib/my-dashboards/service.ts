@@ -16,7 +16,15 @@
 import { allowedSourceKeys } from './access-rules';
 import { cleanTitle, PAGE_LIBRARY_VERSION, parsePageDefinition, validatePageDefinition } from './definition';
 import { resolvePageTree, type AuditEvent } from './resolve';
-import { checkSourceParams, type SourceRuntime } from './sources/registry';
+import { checkPageFilter, checkSourceParams, type SourceRuntime } from './sources/registry';
+import {
+  estimatedQueries,
+  parseDashboardState,
+  resolveInteractive,
+  type FactCache,
+  type InteractiveResult,
+} from './interactive';
+import { QueryValidationError } from './model';
 import type { ChatUiNode } from '../chat/openui/parse';
 import type { AccessRule, CatalogEntry, UserFacts, Viewer } from './types';
 import type { PageSummary, PendingShare, StoredPage } from './db';
@@ -28,6 +36,8 @@ export const MY_DASHBOARDS_LIMITS = {
   savesPerMinute: 10,
   pagesPerOwner: 30,
   shareTargetsPerRequest: 10,
+  /** Excel exports per viewer per minute. */
+  exportsPerMinute: 5,
 } as const;
 
 export interface MyDashboardsDeps {
@@ -60,6 +70,8 @@ export interface MyDashboardsDeps {
   listPendingShares(): Promise<PendingShare[]>;
   decideShare(accessId: number, decision: 'active' | 'rejected', decidedBy: string): Promise<boolean>;
   isAdmin(email: string): Promise<boolean>;
+  /** Short per-viewer fact cache for the interactive view (optional). */
+  factCache?: FactCache;
 }
 
 export class MyDashboardsError extends Error {
@@ -136,7 +148,11 @@ export async function savePage(
     throw new MyDashboardsError(`Tiene el máximo de ${MY_DASHBOARDS_LIMITS.pagesPerOwner} tableros activos.`, 409);
   }
   const sources = await listAllowedSources(deps, owner);
-  const check = validatePageDefinition(spec, { allowedSourceKeys: new Set(sources.map((s) => s.key)), checkParams: checkSourceParams });
+  const check = validatePageDefinition(spec, {
+    allowedSourceKeys: new Set(sources.map((s) => s.key)),
+    checkParams: checkSourceParams,
+    checkFilter: checkPageFilter,
+  });
   if (!check.ok) {
     await deps.logEvent({ event: 'denied', pageId: input.pageId, sourceKey: null, viewerUserId: owner.userId, agentCode: input.agentCode, detail: `save: ${check.reason}` });
     throw new MyDashboardsError(
@@ -156,6 +172,74 @@ export async function savePage(
   });
   await deps.logEvent({ event: 'save', pageId: saved.pageId, sourceKey: null, viewerUserId: owner.userId, agentCode: input.agentCode, detail: `v${saved.version} ${check.sourceKeys.join(',')}` });
   return { ...saved, sourceKeys: check.sourceKeys };
+}
+
+/** Page meta for the interactive view (no data resolution). */
+export async function openPageMeta(deps: MyDashboardsDeps, viewer: Viewer, pageId: number): Promise<{ page: StoredPage; isOwner: boolean }> {
+  await requireMenu(deps, viewer);
+  const page = await deps.getPage(pageId);
+  if (!page || !(await deps.canViewPage(page, viewer.userId))) {
+    await deps.logEvent({ event: 'denied', pageId, sourceKey: null, viewerUserId: viewer.userId, detail: 'page' });
+    throw new MyDashboardsError('No tiene acceso a este tablero.', 403);
+  }
+  await deps.logEvent({ event: 'page_view', pageId, sourceKey: null, viewerUserId: viewer.userId, detail: `v${page.version ?? 0} interactive` });
+  return { page, isOwner: page.ownerUserId === viewer.userId };
+}
+
+/**
+ * Interactive view / export of a page: the browser state (filters, cross-filters,
+ * date range, drill, pivot) is validated against the source models and the data
+ * is resolved NOW with the VIEWER's identity. Same access checks as openPage.
+ */
+export async function queryPage(
+  deps: MyDashboardsDeps,
+  viewer: Viewer,
+  pageId: number,
+  rawState: unknown,
+  mode: 'view' | 'export' = 'view'
+): Promise<InteractiveResult & { page: StoredPage }> {
+  await requireMenu(deps, viewer);
+  const page = await deps.getPage(pageId);
+  if (!page || !(await deps.canViewPage(page, viewer.userId))) {
+    await deps.logEvent({ event: 'denied', pageId, sourceKey: null, viewerUserId: viewer.userId, detail: mode === 'export' ? 'export page' : 'page' });
+    throw new MyDashboardsError('No tiene acceso a este tablero.', 403);
+  }
+  const parsed = parsePageDefinition(page.spec ?? '');
+  if (!parsed.ok) throw new MyDashboardsError('La definición del tablero no es válida.', 422);
+  let state;
+  try {
+    state = parseDashboardState(rawState);
+  } catch (error) {
+    if (error instanceof QueryValidationError) {
+      await deps.logEvent({ event: 'denied', pageId, sourceKey: null, viewerUserId: viewer.userId, detail: `state: ${error.message}`.slice(0, 400) });
+      throw new MyDashboardsError('Los filtros enviados no son válidos.', 400);
+    }
+    throw error;
+  }
+  if (mode === 'export') {
+    const recentExports = await deps.countRecentEvents(viewer.userId, ['export'], 60);
+    if (recentExports >= MY_DASHBOARDS_LIMITS.exportsPerMinute) {
+      await deps.logEvent({ event: 'rate_limited', pageId, sourceKey: null, viewerUserId: viewer.userId, detail: `export recent ${recentExports}` });
+      throw new MyDashboardsError('Demasiadas exportaciones seguidas. Espere un minuto.', 429);
+    }
+  }
+  const recent = await deps.countRecentEvents(viewer.userId, ['query'], 60);
+  if (recent + estimatedQueries(parsed.root) > MY_DASHBOARDS_LIMITS.queriesPerMinute) {
+    await deps.logEvent({ event: 'rate_limited', pageId, sourceKey: null, viewerUserId: viewer.userId, detail: `recent ${recent}` });
+    throw new MyDashboardsError('Demasiadas consultas en el último minuto. Espere un momento y vuelva a intentar.', 429);
+  }
+  const [{ catalog, rules }, facts] = await Promise.all([deps.loadCatalog(), deps.getUserFacts(viewer)]);
+  const allowed = allowedSourceKeys([...catalog.values()], rules, facts);
+  const result = await resolveInteractive(viewer, parsed.root, state, {
+    catalog,
+    allowedKeys: allowed,
+    runtime: deps.runtime(),
+    log: deps.logEvent,
+    pageId,
+    cache: deps.factCache,
+    mode,
+  });
+  return { ...result, page };
 }
 
 export async function archiveOwnedPage(deps: MyDashboardsDeps, owner: Viewer, pageId: number): Promise<void> {

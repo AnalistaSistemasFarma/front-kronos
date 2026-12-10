@@ -1,0 +1,716 @@
+/**
+ * Interactive resolution of a "Mis tableros" page (pure: database, SAP, cache
+ * and audit arrive through InteractiveDeps).
+ *
+ * The browser sends only a STATE: slicer values, cross-filter clicks, a date
+ * range, drill paths and pivot layouts. Every part is validated against the
+ * model each source declares (./model.ts); the facts are loaded server-side
+ * with the VIEWER's identity (parameterized SQL / Service Layer GET) and the
+ * blocks are computed from them. A block that fails becomes a notice; the
+ * rest of the page still renders.
+ */
+import { OPENUI_LIMITS } from '../chat/openui/library';
+import type { ChartFormat, ChatUiLeaf } from '../chat/openui/parse';
+import { formatChartValue } from '../chat/openui/format';
+import type { PageFilterNode, PageNode, PageSourceNode } from './definition';
+import { collectFilterNodes, collectSourceNodes } from './definition';
+import {
+  aggregate,
+  distinctValues,
+  drillState,
+  effectiveModel,
+  findDimension,
+  findMeasure,
+  isValidDate,
+  keyOf,
+  monthsSpanned,
+  needsLineFacts,
+  pivot,
+  QUERY_LIMITS,
+  QueryValidationError,
+  validateFilters,
+  validatePivotConfig,
+  type Aggregation,
+  type DataQuery,
+  type DateRangeValue,
+  type DimensionFilter,
+  type FactRow,
+  type MeasureDecl,
+  type PivotConfig,
+  type SourceModel,
+} from './model';
+import type { AuditEvent } from './resolve';
+import { resolveSourceNode } from './resolve';
+import { salesWindow } from './sources/olp-sales-summary';
+import { checkSourceParams, SOURCE_REGISTRY, type FactSet, type SourceRuntime } from './sources/registry';
+import { SourceAccessError, SourceUserError, type CatalogEntry, type Viewer } from './types';
+
+// ---------------------------------------------------------------------------
+// State sent by the browser
+// ---------------------------------------------------------------------------
+
+export interface CrossFilter {
+  dimension: string;
+  value: string;
+  /** Block that produced the click: the filter applies to every OTHER block. */
+  origin: number;
+}
+
+export interface DashboardState {
+  filters: DimensionFilter[];
+  crossFilters: CrossFilter[];
+  dateRange: DateRangeValue | null;
+  /** Block id -> values chosen so far in its hierarchy. */
+  drill: Record<string, string[]>;
+  /** Block id -> pivot layout chosen by the viewer. */
+  pivots: Record<string, Partial<PivotConfig>>;
+  /** Skip the short fact cache ("Actualizar"). */
+  fresh: boolean;
+}
+
+export const EMPTY_STATE: DashboardState = { filters: [], crossFilters: [], dateRange: null, drill: {}, pivots: {}, fresh: false };
+
+const DIM_KEY = /^[a-z][a-z0-9_]{0,31}$/;
+
+function shortText(v: unknown, field: string): string {
+  if (typeof v !== 'string' || v.length > QUERY_LIMITS.maxValueChars) throw new QueryValidationError(`invalid ${field}`);
+  return v;
+}
+
+function dimKey(v: unknown, field: string): string {
+  if (typeof v !== 'string' || !DIM_KEY.test(v)) throw new QueryValidationError(`invalid ${field}`);
+  return v;
+}
+
+/**
+ * Shape and size check of the raw state (no field is trusted yet: dimensions,
+ * measures and hierarchies are checked against each source model later).
+ */
+export function parseDashboardState(raw: unknown): DashboardState {
+  if (raw === undefined || raw === null) return { ...EMPTY_STATE };
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new QueryValidationError('invalid state');
+  const r = raw as Record<string, unknown>;
+  const filtersRaw = r.filters ?? [];
+  if (!Array.isArray(filtersRaw) || filtersRaw.length > QUERY_LIMITS.maxFilters) throw new QueryValidationError('invalid filters');
+  const filters = filtersRaw.map((f) => {
+    const o = (f ?? {}) as Record<string, unknown>;
+    const values = o.values;
+    if (!Array.isArray(values) || values.length === 0 || values.length > QUERY_LIMITS.maxFilterValues) throw new QueryValidationError('invalid filter values');
+    return { dimension: dimKey(o.dimension, 'filter dimension'), values: values.map((v) => shortText(v, 'filter value')) };
+  });
+  const crossRaw = r.crossFilters ?? [];
+  if (!Array.isArray(crossRaw) || crossRaw.length > QUERY_LIMITS.maxFilters) throw new QueryValidationError('invalid cross-filters');
+  const crossFilters = crossRaw.map((c) => {
+    const o = (c ?? {}) as Record<string, unknown>;
+    const origin = Number(o.origin);
+    if (!Number.isInteger(origin) || origin < 0 || origin > 50) throw new QueryValidationError('invalid cross-filter origin');
+    return { dimension: dimKey(o.dimension, 'cross-filter dimension'), value: shortText(o.value, 'cross-filter value'), origin };
+  });
+  let dateRange: DateRangeValue | null = null;
+  if (r.dateRange !== undefined && r.dateRange !== null) {
+    const d = r.dateRange as Record<string, unknown>;
+    if (!isValidDate(d.from) || !isValidDate(d.to) || d.from > d.to) throw new QueryValidationError('invalid date range');
+    dateRange = { from: d.from, to: d.to };
+  }
+  const drill: Record<string, string[]> = {};
+  const drillRaw = (r.drill ?? {}) as Record<string, unknown>;
+  if (typeof drillRaw !== 'object' || Array.isArray(drillRaw) || Object.keys(drillRaw).length > 12) throw new QueryValidationError('invalid drill');
+  for (const [k, v] of Object.entries(drillRaw)) {
+    if (!/^\d{1,2}$/.test(k) || !Array.isArray(v) || v.length > QUERY_LIMITS.maxDrillDepth) throw new QueryValidationError('invalid drill');
+    drill[k] = v.map((x) => shortText(x, 'drill value'));
+  }
+  const pivots: Record<string, Partial<PivotConfig>> = {};
+  const pivotsRaw = (r.pivots ?? {}) as Record<string, unknown>;
+  if (typeof pivotsRaw !== 'object' || Array.isArray(pivotsRaw) || Object.keys(pivotsRaw).length > 12) throw new QueryValidationError('invalid pivot');
+  for (const [k, v] of Object.entries(pivotsRaw)) {
+    if (!/^\d{1,2}$/.test(k) || typeof v !== 'object' || v === null) throw new QueryValidationError('invalid pivot');
+    const o = v as Record<string, unknown>;
+    pivots[k] = {
+      ...(o.rows !== undefined ? { rows: dimKey(o.rows, 'pivot rows') } : {}),
+      ...(o.columns !== undefined ? { columns: o.columns === null || o.columns === '' ? null : dimKey(o.columns, 'pivot columns') } : {}),
+      ...(o.values !== undefined ? { values: dimKey(o.values, 'pivot values') } : {}),
+      ...(o.agg !== undefined ? { agg: dimKey(o.agg, 'pivot aggregation') as Aggregation } : {}),
+    };
+  }
+  return { filters, crossFilters, dateRange, drill, pivots, fresh: r.fresh === true };
+}
+
+// ---------------------------------------------------------------------------
+// Cross-filter state (pure helpers shared with the browser)
+// ---------------------------------------------------------------------------
+
+/** Click on a value of a block: toggles the cross-filter (click again clears it). One cross-filter per block. */
+export function toggleCrossFilter(current: readonly CrossFilter[], click: CrossFilter): CrossFilter[] {
+  const same = current.find((c) => c.origin === click.origin && c.dimension === click.dimension && c.value === click.value);
+  const others = current.filter((c) => c.origin !== click.origin);
+  return same ? others : [...others, click];
+}
+
+/** Filters that apply to one block: slicers + cross-filters from OTHER blocks, merged per dimension (intersection). */
+export function filtersForBlock(state: Pick<DashboardState, 'filters' | 'crossFilters'>, blockId: number): DimensionFilter[] {
+  const out = new Map<string, Set<string>>();
+  const add = (dimension: string, values: readonly string[]) => {
+    const prev = out.get(dimension);
+    if (!prev) out.set(dimension, new Set(values));
+    else out.set(dimension, new Set(values.filter((v) => prev.has(v))));
+  };
+  for (const f of state.filters) add(f.dimension, f.values);
+  for (const c of state.crossFilters) if (c.origin !== blockId) add(c.dimension, [c.value]);
+  return [...out.entries()].map(([dimension, values]) => ({ dimension, values: [...values] }));
+}
+
+// ---------------------------------------------------------------------------
+// Result sent to the browser
+// ---------------------------------------------------------------------------
+
+export interface BlockInteraction {
+  /** 'filter' = click cross-filters the other blocks; 'drill' = click goes one level down. */
+  mode: 'filter' | 'drill';
+  dimension: string;
+  dimensionLabel: string;
+  /** Raw value of each label / row, in display order. */
+  keys: string[];
+}
+
+export interface BlockDrill {
+  hierarchy: string;
+  hierarchyLabel: string;
+  levels: Array<{ key: string; label: string }>;
+  path: string[];
+}
+
+export interface PivotView {
+  rowLabel: string;
+  columnLabel: string | null;
+  measureLabel: string;
+  agg: Aggregation;
+  format: MeasureDecl['format'];
+  columnKeys: string[];
+  rows: Array<{ key: string; cells: number[]; total: number }>;
+  columnTotals: number[];
+  grandTotal: number;
+  hiddenRows: number;
+  hiddenColumns: number;
+  config: PivotConfig;
+  options: {
+    dimensions: Array<{ key: string; label: string }>;
+    measures: Array<{ key: string; label: string; aggregations: readonly Aggregation[] }>;
+  };
+}
+
+/** Raw (unformatted) rows of a block, used by the Excel export. */
+export interface BlockExport {
+  columns: Array<{ label: string; numeric: boolean; format?: MeasureDecl['format'] }>;
+  rows: Array<Array<string | number | null>>;
+}
+
+export interface ResolvedBlock {
+  id: number;
+  view: PageSourceNode['view'];
+  source: string;
+  title?: string;
+  leaf?: ChatUiLeaf;
+  pivot?: PivotView;
+  interaction?: BlockInteraction;
+  drill?: BlockDrill;
+  /** Dimensions of the active filters this block honored / could not apply. */
+  applied: string[];
+  ignored: string[];
+  truncated: boolean;
+  export?: BlockExport;
+}
+
+export interface Slicer {
+  kind: 'values' | 'date';
+  dimension: string;
+  label: string;
+  values?: string[];
+  valuesTruncated?: boolean;
+  /** DateRange: the range in effect and the default window. */
+  range?: DateRangeValue;
+  maxMonths?: number;
+}
+
+/** Layout tree with blocks referenced by id (filters are drawn in the slicer bar). */
+export type LayoutNode = { kind: 'stack'; direction: 'row' | 'column'; children: LayoutNode[] } | { kind: 'block'; id: number };
+
+export interface InteractiveResult {
+  layout: LayoutNode;
+  blocks: ResolvedBlock[];
+  slicers: Slicer[];
+  /** Oldest load time of the facts used (cache), ISO. */
+  refreshedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// Dependencies
+// ---------------------------------------------------------------------------
+
+export interface FactCache {
+  get(key: string): { set: FactSet; loadedAt: number } | undefined;
+  put(key: string, value: { set: FactSet; loadedAt: number }): void;
+}
+
+export interface InteractiveDeps {
+  catalog: ReadonlyMap<string, CatalogEntry>;
+  allowedKeys: ReadonlySet<string>;
+  runtime: SourceRuntime;
+  log: (event: AuditEvent) => Promise<void>;
+  pageId: number | null;
+  cache?: FactCache;
+  now?: () => number;
+  /** 'export' lifts the display caps up to the catalog max_rows and fills block.export. */
+  mode?: 'view' | 'export';
+  today?: Date;
+}
+
+/** Process-wide short cache of facts (key includes the viewer: facts are never shared between people). */
+export function memoryFactCache(ttlMs = 120_000, maxEntries = 40): FactCache {
+  const map = new Map<string, { set: FactSet; loadedAt: number }>();
+  return {
+    get(key) {
+      const hit = map.get(key);
+      if (!hit) return undefined;
+      if (Date.now() - hit.loadedAt > ttlMs) {
+        map.delete(key);
+        return undefined;
+      }
+      return hit;
+    },
+    put(key, value) {
+      if (map.size >= maxEntries) map.delete(map.keys().next().value as string);
+      map.set(key, value);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Resolution
+// ---------------------------------------------------------------------------
+
+function layoutOf(node: PageNode, counter: { n: number }): LayoutNode | null {
+  if (node.kind === 'source') return { kind: 'block', id: counter.n++ };
+  if (node.kind === 'stack') {
+    const children = node.children.map((c) => layoutOf(c, counter)).filter((c): c is LayoutNode => c !== null);
+    return children.length ? { kind: 'stack', direction: node.direction, children } : null;
+  }
+  return null;
+}
+
+const DEFAULT_WINDOW_MONTHS = 6;
+
+function measureFormat(m: MeasureDecl | undefined): ChartFormat | undefined {
+  if (!m) return undefined;
+  if (m.format === 'money') return { currency: true };
+  if (m.format === 'number') return { decimals: 0 };
+  return undefined;
+}
+
+function formatMeasure(value: number, m: MeasureDecl | undefined, agg: Aggregation): string {
+  if (m?.format === 'money') return formatChartValue(Math.round(value), { currency: true });
+  if (agg === 'avg') return formatChartValue(value, { decimals: 1 });
+  return formatChartValue(value, { decimals: 0 });
+}
+
+function aggLabel(agg: Aggregation): string {
+  return { sum: 'suma', avg: 'promedio', count: 'conteo', min: 'mínimo', max: 'máximo' }[agg];
+}
+
+function measureTitle(m: MeasureDecl, agg: Aggregation): string {
+  return agg === m.defaultAggregation ? m.label : `${m.label} (${aggLabel(agg)})`;
+}
+
+interface Plan {
+  node: PageSourceNode;
+  id: number;
+  entry: CatalogEntry;
+  model: SourceModel;
+  window: DateRangeValue;
+  lines: boolean;
+  role?: 'any' | 'requester' | 'responsible';
+  filters: DimensionFilter[];
+  ignored: string[];
+  dateFilter: DateRangeValue | null;
+}
+
+function notice(node: PageSourceNode, text: string, tone: 'info' | 'warning' = 'warning'): ChatUiLeaf {
+  return { kind: 'notice', tone, title: node.title ?? 'Origen de datos', text };
+}
+
+/** The window to load: the DateRange in effect (if the page has one bound to this model) or the block months. */
+function windowFor(model: SourceModel, params: Record<string, unknown>, dateFilterNode: PageFilterNode | undefined, state: DashboardState, today: Date): { window: DateRangeValue; dateFilter: DateRangeValue | null } {
+  if (dateFilterNode && model.dateDimension === dateFilterNode.dimension) {
+    if (state.dateRange) return { window: state.dateRange, dateFilter: state.dateRange };
+    const w = salesWindow(dateFilterNode.months ?? DEFAULT_WINDOW_MONTHS, today);
+    return { window: w, dateFilter: w };
+  }
+  const months = typeof params.months === 'number' ? params.months : DEFAULT_WINDOW_MONTHS;
+  return { window: salesWindow(Math.min(months, model.maxMonths), today), dateFilter: null };
+}
+
+export async function resolveInteractive(viewer: Viewer, root: PageNode, state: DashboardState, deps: InteractiveDeps): Promise<InteractiveResult> {
+  const now = deps.now ?? Date.now;
+  const today = deps.today ?? new Date();
+  const exportMode = deps.mode === 'export';
+  const nodes = collectSourceNodes(root);
+  const filterNodes = collectFilterNodes(root);
+  const dateFilterNode = filterNodes.find((f) => f.filter === 'date');
+  const factMemo = new Map<string, Promise<{ set: FactSet; loadedAt: number }>>();
+  const loadedAt: number[] = [];
+  const queryLog = new Map<string, { blocks: number[]; rows: number; ms: number; cached: boolean; companyId: number | null }>();
+
+  async function factsFor(sourceKey: string, entry: CatalogEntry, req: { window: DateRangeValue; lines: boolean; role?: Plan['role'] }, blockId: number): Promise<FactSet> {
+    const def = SOURCE_REGISTRY.get(sourceKey)!;
+    const key = `${viewer.userId}|${sourceKey}|${req.window.from}|${req.window.to}|${req.lines ? 'L' : 'H'}|${req.role ?? ''}`;
+    let p = factMemo.get(key);
+    if (!p) {
+      const cached = state.fresh ? undefined : deps.cache?.get(key);
+      const started = now();
+      p = cached
+        ? Promise.resolve(cached)
+        : def.loadFacts!(viewer, req, entry, deps.runtime).then((set) => {
+            const value = { set, loadedAt: now() };
+            deps.cache?.put(key, value);
+            return value;
+          });
+      factMemo.set(key, p);
+      p.then((v) => {
+        queryLog.set(key, { blocks: [], rows: v.set.facts.length, ms: now() - started, cached: Boolean(cached), companyId: v.set.companyId });
+      }).catch(() => undefined);
+    }
+    const value = await p;
+    loadedAt.push(value.loadedAt);
+    const log = queryLog.get(key);
+    if (log) log.blocks.push(blockId);
+    return value.set;
+  }
+
+  /** Plans a model block: validates params/state against the model; throws QueryValidationError. */
+  function plan(node: PageSourceNode, id: number, entry: CatalogEntry, model: SourceModel): Plan {
+    const params = node.params as Record<string, unknown>;
+    const { window, dateFilter } = windowFor(model, params, dateFilterNode, state, today);
+    const all = filtersForBlock(state, id);
+    const applicable = all.filter((f) => findDimension(model, f.dimension)?.filterable);
+    const ignored = all.filter((f) => !findDimension(model, f.dimension)?.filterable).map((f) => f.dimension);
+    const filters = validateFilters(model, applicable);
+    const dims: string[] = [];
+    const measures: string[] = [];
+    if (node.view === 'pivot') {
+      const cfg = { ...params, ...(state.pivots[String(id)] ?? {}) } as Record<string, unknown>;
+      dims.push(String(cfg.rows ?? ''));
+      if (cfg.columns) dims.push(String(cfg.columns));
+      measures.push(String(cfg.values ?? ''));
+    } else {
+      if (params.drill) {
+        const h = model.hierarchies.find((x) => x.key === params.drill);
+        if (h) dims.push(...h.levels.slice(0, (state.drill[String(id)]?.length ?? 0) + 1));
+      } else if (params.groupBy) dims.push(String(params.groupBy));
+      measures.push(String(params.measure ?? params.values ?? model.measures[0]?.key ?? ''));
+    }
+    const lines = needsLineFacts(model, dims, measures, filters.map((f) => f.dimension));
+    const maxMonths = lines ? model.maxLineMonths : model.maxMonths;
+    if (monthsSpanned(window.from, window.to) > maxMonths) {
+      throw new SourceUserError(
+        lines
+          ? `Con producto o unidades, el rango de fechas puede ser de máximo ${model.maxLineMonths} meses. Acorte las fechas.`
+          : `El rango de fechas puede ser de máximo ${model.maxMonths} meses.`,
+        422
+      );
+    }
+    const role = typeof params.role === 'string' ? (params.role as Plan['role']) : undefined;
+    return { node, id, entry, model, window, lines, role, filters, ignored, dateFilter };
+  }
+
+  async function resolveModelBlock(p: Plan): Promise<ResolvedBlock> {
+    const { node, id, model, entry } = p;
+    const params = node.params as Record<string, unknown>;
+    const set = await factsFor(node.source, entry, { window: p.window, lines: p.lines, role: p.role }, id);
+    const facts: FactRow[] = set.facts;
+    const base: ResolvedBlock = {
+      id,
+      view: node.view,
+      source: node.source,
+      title: node.title,
+      applied: [...p.filters.map((f) => f.dimension), ...(p.dateFilter ? [model.dateDimension ?? 'date'] : [])],
+      ignored: p.ignored,
+      truncated: set.truncated,
+    };
+    const displayCap = (n: number) => (exportMode ? entry.maxRows : Math.min(n, entry.maxRows));
+
+    if (node.view === 'pivot') {
+      const config = validatePivotConfig(model, { ...(params as Partial<PivotConfig>), ...(state.pivots[String(id)] ?? {}) });
+      const result = pivot(model, facts, config, p.filters, p.dateFilter, displayCap(OPENUI_LIMITS.maxTableRows));
+      const measure = findMeasure(model, config.values)!;
+      const view: PivotView = {
+        rowLabel: findDimension(model, config.rows)!.label,
+        columnLabel: config.columns ? findDimension(model, config.columns)!.label : null,
+        measureLabel: measureTitle(measure, config.agg),
+        agg: config.agg,
+        format: measure.format,
+        columnKeys: result.columnKeys,
+        rows: result.rows,
+        columnTotals: result.columnTotals,
+        grandTotal: result.grandTotal,
+        hiddenRows: result.hiddenRows,
+        hiddenColumns: result.hiddenColumns,
+        config,
+        options: {
+          dimensions: model.dimensions.filter((d) => d.groupable).map((d) => ({ key: d.key, label: d.label })),
+          measures: model.measures.map((m) => ({ key: m.key, label: m.label, aggregations: m.aggregations })),
+        },
+      };
+      const out: ResolvedBlock = { ...base, pivot: view, truncated: base.truncated || result.hiddenRows > 0 };
+      if (exportMode) {
+        const cols = config.columns ? result.columnKeys : [];
+        out.export = {
+          columns: [
+            { label: view.rowLabel, numeric: false },
+            ...cols.map((c) => ({ label: c, numeric: true, format: measure.format })),
+            { label: `Total ${view.measureLabel}`, numeric: true, format: measure.format },
+          ],
+          rows: [
+            ...result.rows.map((r) => [r.key, ...(config.columns ? r.cells : []), r.total]),
+            ['Total', ...(config.columns ? result.columnTotals : []), result.grandTotal],
+          ],
+        };
+      }
+      return out;
+    }
+
+    const measureKey = String(params.measure ?? model.measures[0].key);
+    const measure = findMeasure(model, measureKey);
+    if (!measure) throw new QueryValidationError(`unknown measure: ${measureKey}`);
+    const agg = (params.agg as Aggregation | undefined) ?? measure.defaultAggregation;
+    if (!measure.aggregations.includes(agg)) throw new QueryValidationError(`aggregation not allowed for ${measure.key}`);
+
+    if (node.view === 'stat') {
+      const total = aggregate(model, facts, { groupBy: [], measures: [{ key: measure.key, agg }], filters: p.filters, dateRange: p.dateFilter, limit: 1 });
+      const value = total.totals[0] ?? 0;
+      let sparkline: number[] | undefined;
+      let trend: 'up' | 'down' | 'flat' | undefined;
+      const monthDim = model.dimensions.find((d) => d.kind === 'month');
+      if (params.sparkline === true && monthDim) {
+        const byMonth = aggregate(model, facts, {
+          groupBy: [monthDim.key],
+          measures: [{ key: measure.key, agg }],
+          filters: p.filters,
+          dateRange: p.dateFilter,
+          limit: OPENUI_LIMITS.maxSparklinePoints,
+        });
+        const points = byMonth.rows.map((r) => r.values[0]);
+        if (points.length >= 2) {
+          sparkline = points;
+          const [a, b] = points.slice(-2);
+          trend = b > a ? 'up' : b < a ? 'down' : 'flat';
+        }
+      }
+      const leaf: ChatUiLeaf = {
+        kind: 'stat',
+        label: node.title ?? measureTitle(measure, agg),
+        value: formatMeasure(value, measure, agg),
+        hint: node.hint,
+        ...(trend ? { trend } : {}),
+        ...(sparkline ? { sparkline } : {}),
+      };
+      const out: ResolvedBlock = { ...base, leaf };
+      if (exportMode) out.export = { columns: [{ label: 'Indicador', numeric: false }, { label: 'Valor', numeric: true, format: measure.format }], rows: [[leaf.label, value]] };
+      return out;
+    }
+
+    // chart / table: group by the drill level or groupBy
+    let groupDim: string;
+    let drillInfo: BlockDrill | undefined;
+    let drillFilters: DimensionFilter[] = [];
+    let atLeaf = true;
+    if (params.drill) {
+      const ds = drillState(model, String(params.drill), state.drill[String(id)] ?? []);
+      groupDim = ds.level;
+      drillFilters = ds.filters;
+      atLeaf = ds.atLeaf;
+      drillInfo = {
+        hierarchy: ds.hierarchy.key,
+        hierarchyLabel: ds.hierarchy.label,
+        levels: ds.hierarchy.levels.map((k) => ({ key: k, label: findDimension(model, k)?.label ?? k })),
+        path: ds.path,
+      };
+    } else {
+      groupDim = String(params.groupBy ?? model.dimensions.find((d) => d.groupable)!.key);
+    }
+    const dim = findDimension(model, groupDim);
+    if (!dim || !dim.groupable) throw new QueryValidationError(`dimension not groupable: ${groupDim}`);
+    const chrono = dim.kind === 'month' || dim.kind === 'date';
+    const sliced = node.chartType === 'pie' || node.chartType === 'donut' || node.chartType === 'funnel';
+    const requested = typeof params.limit === 'number' ? params.limit : 15;
+    const limit =
+      node.view === 'chart'
+        ? exportMode
+          ? entry.maxRows
+          : Math.min(sliced ? OPENUI_LIMITS.maxChartSlices : OPENUI_LIMITS.maxChartLabels, chrono ? OPENUI_LIMITS.maxChartLabels : requested, entry.maxRows)
+        : displayCap(chrono ? OPENUI_LIMITS.maxTableRows : Math.max(requested, 1));
+    const measures =
+      node.view === 'table'
+        ? [{ key: measure.key, agg }, ...model.measures.filter((m) => m.key !== measure.key && (!m.lineLevel || p.lines)).map((m) => ({ key: m.key, agg: m.defaultAggregation }))]
+        : [{ key: measure.key, agg }];
+    const query: DataQuery = { groupBy: [groupDim], measures, filters: [...p.filters, ...drillFilters], dateRange: p.dateFilter, limit };
+    const result = aggregate(model, facts, query);
+    const keys = result.rows.map((r) => r.keys[0]);
+    const interaction: BlockInteraction | undefined =
+      drillInfo && !atLeaf
+        ? { mode: 'drill', dimension: groupDim, dimensionLabel: dim.label, keys }
+        : dim.filterable
+          ? { mode: 'filter', dimension: groupDim, dimensionLabel: dim.label, keys }
+          : undefined;
+    const decls = measures.map((m) => findMeasure(model, m.key)!);
+    let leaf: ChatUiLeaf;
+    if (node.view === 'chart') {
+      const values = result.rows.map((r) => (measure.format === 'money' ? Math.round(r.values[0]) : r.values[0]));
+      if (sliced && values.some((v) => v < 0)) {
+        leaf = notice(node, 'Este tipo de gráfico no admite valores negativos (por ejemplo, notas crédito mayores que la venta). Use barras.');
+      } else if (keys.length === 0) {
+        leaf = { kind: 'notice', tone: 'info', title: node.title ?? 'Gráfico', text: 'Sin datos con los filtros actuales.' };
+      } else {
+        leaf = {
+          kind: 'chart',
+          chartType: node.chartType ?? 'bar',
+          title: node.title,
+          labels: keys.map((k) => k.slice(0, OPENUI_LIMITS.maxLabelChars)),
+          series: [{ name: measureTitle(measure, agg), values }],
+          ...(measureFormat(measure) ? { format: measureFormat(measure) } : {}),
+        };
+      }
+    } else {
+      const columns = [dim.label, ...measures.map((m, i) => measureTitle(decls[i], m.agg))].slice(0, OPENUI_LIMITS.maxTableColumns);
+      leaf = {
+        kind: 'table',
+        caption: node.title,
+        columns,
+        rows: result.rows.map((r) => [r.keys[0], ...r.values.map((v, i) => formatMeasure(v, decls[i], measures[i].agg))].slice(0, OPENUI_LIMITS.maxTableColumns)),
+        hiddenRows: result.hiddenRows,
+      };
+    }
+    const out: ResolvedBlock = { ...base, leaf, interaction, drill: drillInfo, truncated: base.truncated || result.hiddenRows > 0 };
+    if (exportMode) {
+      out.export = {
+        columns: [{ label: dim.label, numeric: false }, ...measures.map((m, i) => ({ label: measureTitle(decls[i], m.agg), numeric: true, format: decls[i].format }))],
+        rows: result.rows.map((r) => [r.keys[0], ...r.values.map((v, i) => (decls[i].format === 'money' ? Math.round(v) : v))]),
+      };
+    }
+    return out;
+  }
+
+  async function resolveBlock(node: PageSourceNode, id: number): Promise<ResolvedBlock> {
+    const base: ResolvedBlock = { id, view: node.view, source: node.source, title: node.title, applied: [], ignored: [], truncated: false };
+    const entry = deps.catalog.get(node.source);
+    const def = SOURCE_REGISTRY.get(node.source);
+    try {
+      if (!entry || !def || !entry.active || !deps.allowedKeys.has(node.source)) throw new SourceAccessError(`data source not allowed: ${node.source}`);
+      const paramsError = checkSourceParams(node.source, node.params, node.view);
+      if (paramsError) throw new SourceUserError(paramsError, 400);
+      if (def.model && def.loadFacts && def.isModelBlock?.(node.params, node.view)) {
+        const model = effectiveModel(def.model, entry.allowedColumns);
+        return await resolveModelBlock(plan(node, id, entry, model));
+      }
+      // Static block (e.g. my_requests {view: "list"}): same resolver as before, no interaction.
+      const started = now();
+      const leaf = await resolveSourceNode(viewer, node, { catalog: deps.catalog, allowedKeys: deps.allowedKeys, runtime: deps.runtime, log: deps.log, pageId: deps.pageId });
+      await deps.log({
+        event: 'query',
+        pageId: deps.pageId,
+        sourceKey: node.source,
+        viewerUserId: viewer.userId,
+        companyId: entry.companyScope === 'fixed' ? entry.companyId : null,
+        rowCount: leaf.kind === 'table' ? leaf.rows.length : leaf.kind === 'chart' ? leaf.labels.length : 1,
+        durationMs: now() - started,
+        detail: `${exportMode ? 'export ' : ''}static #${id} ${node.view} ${JSON.stringify(node.params)}`.slice(0, 400),
+      });
+      const out: ResolvedBlock = { ...base, leaf, ignored: [...state.filters.map((f) => f.dimension), ...state.crossFilters.filter((c) => c.origin !== id).map((c) => c.dimension)] };
+      if (exportMode && leaf.kind === 'table') out.export = { columns: leaf.columns.map((c) => ({ label: c, numeric: false })), rows: leaf.rows };
+      if (exportMode && leaf.kind === 'stat') out.export = { columns: [{ label: 'Indicador', numeric: false }, { label: 'Valor', numeric: false }], rows: [[leaf.label, leaf.value]] };
+      if (exportMode && leaf.kind === 'chart') out.export = { columns: [{ label: 'Grupo', numeric: false }, { label: leaf.series[0]?.name ?? 'Valor', numeric: true }], rows: leaf.labels.map((l, i) => [l, leaf.series[0]?.values[i] ?? null]) };
+      return out;
+    } catch (error) {
+      const denied = error instanceof SourceAccessError;
+      await deps.log({
+        event: denied ? 'denied' : 'error',
+        pageId: deps.pageId,
+        sourceKey: node.source,
+        viewerUserId: viewer.userId,
+        detail: `#${id} ${(error instanceof Error ? error.message : String(error)).slice(0, 380)}`,
+      });
+      if (denied) return { ...base, leaf: notice(node, 'No tiene permiso para ver este origen de datos. El tablero solo muestra lo que su usuario puede consultar.') };
+      if (error instanceof QueryValidationError) return { ...base, leaf: notice(node, 'El filtro o la configuración pedida no es válida para este origen de datos.') };
+      if (error instanceof SourceUserError) return { ...base, leaf: notice(node, error.status === 400 ? 'Los parámetros de este origen de datos no son válidos.' : error.message) };
+      return { ...base, leaf: notice(node, 'No se pudo consultar este origen de datos en este momento.') };
+    }
+  }
+
+  const blocks = await Promise.all(nodes.map((n, i) => resolveBlock(n, i)));
+
+  // Slicers: value lists come from the source facts in the viewer's scope (same window as the page).
+  const slicers: Slicer[] = [];
+  for (const f of filterNodes) {
+    if (f.filter === 'date') {
+      const model = nodes.map((n) => SOURCE_REGISTRY.get(n.source)?.model).find((m) => m?.dateDimension === f.dimension);
+      const range = state.dateRange ?? salesWindow(f.months ?? DEFAULT_WINDOW_MONTHS, today);
+      slicers.push({ kind: 'date', dimension: f.dimension, label: f.label, range, maxMonths: model?.maxMonths ?? 12 });
+      continue;
+    }
+    const sourceKey =
+      f.source ??
+      nodes.find((n) => {
+        const def = SOURCE_REGISTRY.get(n.source);
+        return def?.model && deps.allowedKeys.has(n.source) && findDimension(def.model, f.dimension)?.filterable;
+      })?.source;
+    const entry = sourceKey ? deps.catalog.get(sourceKey) : undefined;
+    const def = sourceKey ? SOURCE_REGISTRY.get(sourceKey) : undefined;
+    if (!sourceKey || !entry || !def?.model || !def.loadFacts || !entry.active || !deps.allowedKeys.has(sourceKey)) {
+      slicers.push({ kind: 'values', dimension: f.dimension, label: f.label, values: [] });
+      continue;
+    }
+    const model = effectiveModel(def.model, entry.allowedColumns);
+    const dim = findDimension(model, f.dimension);
+    if (!dim?.filterable) {
+      slicers.push({ kind: 'values', dimension: f.dimension, label: f.label, values: [] });
+      continue;
+    }
+    try {
+      const { window } = windowFor(model, {}, dateFilterNode, state, today);
+      const lines = Boolean(dim.lineLevel);
+      if (lines && monthsSpanned(window.from, window.to) > model.maxLineMonths) {
+        slicers.push({ kind: 'values', dimension: f.dimension, label: f.label, values: [] });
+        continue;
+      }
+      const set = await factsFor(sourceKey, entry, { window, lines }, -1);
+      const { values, truncated } = distinctValues(set.facts, dim.key);
+      slicers.push({ kind: 'values', dimension: f.dimension, label: f.label, values, valuesTruncated: truncated });
+    } catch {
+      slicers.push({ kind: 'values', dimension: f.dimension, label: f.label, values: [] });
+    }
+  }
+
+  // One audit row per data access (source + window), listing the blocks it served.
+  for (const [key, q] of queryLog) {
+    const sourceKey = key.split('|')[1];
+    await deps.log({
+      event: 'query',
+      pageId: deps.pageId,
+      sourceKey,
+      viewerUserId: viewer.userId,
+      companyId: q.companyId,
+      rowCount: q.rows,
+      durationMs: q.ms,
+      detail: `${exportMode ? 'export' : 'interactive'}${q.cached ? ' cache' : ''} ${key.split('|').slice(2).join(' ')} blocks=${q.blocks.filter((b) => b >= 0).join(',')} filters=${JSON.stringify(state.filters.map((f) => f.dimension).concat(state.crossFilters.map((c) => c.dimension)))}`.slice(0, 400),
+    });
+  }
+
+  const layout = layoutOf(root, { n: 0 }) ?? { kind: 'stack', direction: 'column', children: [] };
+  const oldest = loadedAt.length ? Math.min(...loadedAt) : now();
+  return { layout, blocks, slicers, refreshedAt: new Date(oldest).toISOString() };
+}
+
+/** Number of data accesses a state will cost at most (rate limit): one per distinct source on the page. */
+export function estimatedQueries(root: PageNode): number {
+  return new Set(collectSourceNodes(root).map((n) => n.source)).size;
+}
+
+export { keyOf };

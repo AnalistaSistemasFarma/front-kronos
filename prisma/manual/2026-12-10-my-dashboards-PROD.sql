@@ -116,7 +116,7 @@ IF OBJECT_ID(N'dbo.data_source_query_log', N'U') IS NULL
   CREATE TABLE dbo.data_source_query_log (
     id_log         BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT data_source_query_log_pk PRIMARY KEY,
     event          NVARCHAR(20)  NOT NULL CONSTRAINT data_source_query_log_event_ck
-                   CHECK (event IN (N'page_view', N'query', N'denied', N'error', N'save', N'share', N'rate_limited')),
+                   CHECK (event IN (N'page_view', N'query', N'denied', N'error', N'save', N'share', N'rate_limited', N'export')),
     id_page        INT           NULL,
     source_key     NVARCHAR(64)  NULL,
     viewer_user_id NVARCHAR(255) NOT NULL,

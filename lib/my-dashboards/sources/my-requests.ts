@@ -9,10 +9,16 @@
  * other read-only dashboards; created_at window of 1–24 months.
  */
 import { z } from 'zod';
+import type { FactRow, SourceModel } from '../model';
 import type { SourceDataset, Viewer } from '../types';
 
 /** Closed statuses (status_case): 2 Resuelto, 3 Cancelado, 6 En Borrador. Everything else is open. */
 export const CLOSED_REQUEST_STATUSES = [2, 3, 6] as const;
+
+export const MY_REQUESTS_DIMENSION_KEYS = ['company', 'process', 'status', 'month', 'date', 'request'] as const;
+export const MY_REQUESTS_MEASURE_KEYS = ['requests', 'age_days'] as const;
+export const MY_REQUESTS_HIERARCHY_KEYS = ['process'] as const;
+const AGG = ['sum', 'avg', 'count', 'min', 'max'] as const;
 
 export const myRequestsParams = z
   .object({
@@ -20,8 +26,38 @@ export const myRequestsParams = z
     role: z.enum(['any', 'requester', 'responsible']).default('any'),
     months: z.number().int().min(1).max(24).default(12),
     limit: z.number().int().min(1).max(200).default(50),
+    // Interactive model (pages-2): any of these keys turns the block into a model block.
+    groupBy: z.enum(MY_REQUESTS_DIMENSION_KEYS).optional(),
+    measure: z.enum(MY_REQUESTS_MEASURE_KEYS).optional(),
+    agg: z.enum(AGG).optional(),
+    drill: z.enum(MY_REQUESTS_HIERARCHY_KEYS).optional(),
+    sparkline: z.boolean().optional(),
+    rows: z.enum(MY_REQUESTS_DIMENSION_KEYS).optional(),
+    columns: z.enum(MY_REQUESTS_DIMENSION_KEYS).optional(),
+    values: z.enum(MY_REQUESTS_MEASURE_KEYS).optional(),
   })
   .strict();
+
+/** Interactive model of my_requests: facts are the viewer's open requests (one row per request). */
+export const MY_REQUESTS_MODEL: SourceModel = {
+  dimensions: [
+    { key: 'company', label: 'Empresa', filterable: true, groupable: true, kind: 'text' },
+    { key: 'process', label: 'Proceso', filterable: true, groupable: true, kind: 'text' },
+    { key: 'status', label: 'Estado', filterable: true, groupable: true, kind: 'text' },
+    { key: 'month', label: 'Mes', filterable: true, groupable: true, kind: 'month' },
+    { key: 'date', label: 'Fecha', filterable: false, groupable: true, kind: 'date' },
+    { key: 'request', label: 'Solicitud', filterable: false, groupable: true, kind: 'text' },
+  ],
+  measures: [
+    { key: 'requests', label: 'Solicitudes', aggregations: ['count'], defaultAggregation: 'count', format: 'count', distinctOf: 'doc' },
+    { key: 'age_days', label: 'Días abierta', aggregations: ['avg', 'min', 'max', 'sum'], defaultAggregation: 'avg', format: 'number' },
+  ],
+  hierarchies: [{ key: 'process', label: 'Empresa › proceso › estado › solicitud', levels: ['company', 'process', 'status', 'request'] }],
+  dateDimension: 'date',
+  maxMonths: 24,
+  maxLineMonths: 24,
+  maxFacts: 5000,
+};
 
 export type MyRequestsParams = z.infer<typeof myRequestsParams>;
 
@@ -114,6 +150,38 @@ export function buildMyRequestsQueries(viewer: Viewer, params: MyRequestsParams,
     },
     total,
   };
+}
+
+/** Facts query: one row per open request of the viewer (same scope as the views). */
+export function buildMyRequestsFactsQuery(viewer: Viewer, params: Pick<MyRequestsParams, 'role' | 'months'>, maxFacts: number): SqlQuery {
+  const { sql: from, inputs } = scopedFrom(viewer, { ...myRequestsParams.parse({}), role: params.role, months: params.months });
+  return {
+    text: `${READ_PREAMBLE}
+    SELECT TOP (${Math.max(1, Math.floor(maxFacts)) + 1}) rg.id, LTRIM(RTRIM(rg.subject_request)) AS subject,
+      ISNULL(LTRIM(RTRIM(pc.process)), 'Sin proceso') AS process, LTRIM(RTRIM(c.company)) AS company,
+      ISNULL(LTRIM(RTRIM(sc.status)), 'Sin estado') AS status, rg.created_at, DATEDIFF(day, rg.created_at, GETDATE()) AS age_days
+    ${from}
+    ORDER BY rg.created_at DESC;`,
+    inputs,
+  };
+}
+
+/** SQL rows -> facts (pure). A request linked to several processes counts once (distinct doc). */
+export function toMyRequestsFacts(rows: Array<Record<string, unknown>>): FactRow[] {
+  return rows.map((r) => {
+    const date = dateOnly(r.created_at);
+    const subject = r.subject == null ? '' : String(r.subject).slice(0, 60);
+    return {
+      company: r.company == null ? null : String(r.company),
+      process: r.process == null ? null : String(r.process),
+      status: r.status == null ? null : String(r.status),
+      month: date ? date.slice(0, 7) : null,
+      date,
+      request: `#${Number(r.id)} ${subject}`.trim(),
+      doc: String(r.id),
+      age_days: r.age_days == null ? null : Number(r.age_days),
+    };
+  });
 }
 
 const LIST_COLUMNS = [

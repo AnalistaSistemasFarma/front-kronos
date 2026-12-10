@@ -28,6 +28,7 @@ import {
   PAGE_LIBRARY_VERSION,
   PAGE_POLICY,
   pageGuide,
+  SOURCE_MODELS,
   SOURCE_PARAMS_HELP,
   type AccessRuleRow,
   type CatalogRow,
@@ -143,6 +144,9 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
               description: s.description,
               ownerArea: s.owner_area,
               params: SOURCE_PARAMS_HELP[s.source_key] ?? '',
+              filterableDimensions: SOURCE_MODELS[s.source_key]?.filterable ?? [],
+              dateDimension: SOURCE_MODELS[s.source_key]?.dateDimension ?? null,
+              measures: SOURCE_MODELS[s.source_key]?.measureAggregations ?? {},
             })),
             guide: pageGuide(),
           });
@@ -158,7 +162,7 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
   if (allowed.has('dashboard_save') && ctx.scope.agentCode) {
     server.tool(
       'dashboard_save',
-      'Mis tableros (ESCRITURA acotada). Valida la definición (OpenUI Lang con Stack, SourceTable, SourceChart y SourceStat) y que cada origen de datos esté permitido para la persona dueña, y la guarda como tablero PRIVADO de esa persona. No guarda datos: al abrir el tablero, SynerLink consulta los datos con los permisos de quien lo ve. Para compartirlo, la persona usa Compartir en SynerLink (crea una solicitud). Devuelve el enlace /process/my-dashboards/<id>.',
+      'Mis tableros (ESCRITURA acotada). Valida la definición (OpenUI Lang con Stack, SourceTable, SourceChart, SourceStat, PivotTable, Slicer y DateRange) y que cada origen de datos esté permitido para la persona dueña, y la guarda como tablero PRIVADO de esa persona. No guarda datos: al abrir el tablero, SynerLink consulta los datos con los permisos de quien lo ve. Para compartirlo, la persona usa Compartir en SynerLink (crea una solicitud). Devuelve el enlace /process/my-dashboards/<id>.',
       {
         ...ownerArgs,
         title: z.string().trim().min(1).max(PAGE_POLICY.maxTitleChars).describe('Título del tablero.'),

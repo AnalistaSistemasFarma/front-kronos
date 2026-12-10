@@ -8,6 +8,7 @@ import { authOptions } from '../../app/api/auth/[...nextauth]/route';
 import { checkAdminPrivileges } from '../access-control';
 import { createGeneralRequest } from '../requests-general/createGeneralRequest';
 import * as db from './db';
+import { memoryFactCache } from './interactive';
 import { MyDashboardsError, type MyDashboardsDeps } from './service';
 import type { Viewer } from './types';
 
@@ -45,6 +46,8 @@ export const dbDeps: MyDashboardsDeps = {
   listPendingShares: db.listPendingShares,
   decideShare: db.decideShare,
   isAdmin: checkAdminPrivileges,
+  // Facts are cached 2 minutes per viewer + source + window ("Actualizar" skips it).
+  factCache: memoryFactCache(120_000, 40),
 };
 
 /** Viewer of the current session, or null (401). */

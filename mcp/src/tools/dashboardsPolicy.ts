@@ -11,8 +11,8 @@ import { createLibrary, createParser, defineComponent, type ElementNode } from '
 import { z as z4 } from 'zod/v4';
 import { z } from 'zod';
 
-export const PAGE_LIBRARY_VERSION = 'pages-1';
-export const ALLOWED_PAGE_COMPONENTS = ['Stack', 'SourceTable', 'SourceChart', 'SourceStat'] as const;
+export const PAGE_LIBRARY_VERSION = 'pages-2';
+export const ALLOWED_PAGE_COMPONENTS = ['Stack', 'SourceTable', 'SourceChart', 'SourceStat', 'PivotTable', 'Slicer', 'DateRange'] as const;
 export const PAGE_POLICY = {
   maxSpecChars: 20_000,
   maxSourceNodes: 12,
@@ -23,11 +23,13 @@ export const PAGE_POLICY = {
   maxTitleChars: 200,
   pagesPerOwner: 30,
   savesPerMinute: 10,
+  maxFilterNodes: 8,
 } as const;
 /** Same as PAGE_CHART_TYPES in lib/my-dashboards/definition.ts. */
 export const PAGE_CHART_TYPES = ['bar', 'barH', 'stacked', 'line', 'area', 'pie', 'donut', 'funnel'] as const;
 export const SOURCE_KEY_PATTERN = /^[a-z][a-z0-9_]{1,63}$/;
 const PARAM_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]{0,31}$/;
+const DIMENSION_KEY_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 
 const paramValue = z4.union([z4.string(), z4.number(), z4.boolean()]);
 const sourceProps = { source: z4.string(), params: z4.record(z4.string(), paramValue).optional() };
@@ -44,16 +46,57 @@ const SourceStat = defineComponent({
   props: z4.object({ ...sourceProps, label: z4.string(), hint: z4.string().optional() }),
   component: null,
 });
+const PivotTable = defineComponent({
+  name: 'PivotTable',
+  description: 'Pivot table of an approved data source.',
+  props: z4.object({ ...sourceProps, title: z4.string().optional() }),
+  component: null,
+});
+const Slicer = defineComponent({
+  name: 'Slicer',
+  description: 'Global filter bound to a dimension.',
+  props: z4.object({ dimension: z4.string(), label: z4.string(), source: z4.string().optional() }),
+  component: null,
+});
+const DateRange = defineComponent({
+  name: 'DateRange',
+  description: 'Global date range.',
+  props: z4.object({ dimension: z4.string(), label: z4.string(), months: z4.number().optional() }),
+  component: null,
+});
 const Stack = defineComponent({
   name: 'Stack',
   description: 'Layout container.',
-  props: z4.object({ children: z4.array(z4.union([SourceTable.ref, SourceChart.ref, SourceStat.ref, z4.any()])), direction: z4.enum(['row', 'column']).optional() }),
+  props: z4.object({
+    children: z4.array(z4.union([SourceTable.ref, SourceChart.ref, SourceStat.ref, PivotTable.ref, Slicer.ref, DateRange.ref, z4.any()])),
+    direction: z4.enum(['row', 'column']).optional(),
+  }),
   component: null,
 });
-const library = createLibrary({ components: [Stack, SourceTable, SourceChart, SourceStat], root: 'Stack', id: 'synerlink-pages' });
+const library = createLibrary({ components: [Stack, SourceTable, SourceChart, SourceStat, PivotTable, Slicer, DateRange], root: 'Stack', id: 'synerlink-pages' });
 
 let cachedParser: ReturnType<typeof createParser> | null = null;
 const parser = () => (cachedParser ??= createParser(library.toJSONSchema(), 'Stack'));
+
+const AGG = ['sum', 'avg', 'count', 'min', 'max'] as const;
+const MY_REQUESTS_DIMS = ['company', 'process', 'status', 'month', 'date', 'request'] as const;
+const MY_REQUESTS_MEASURES = ['requests', 'age_days'] as const;
+const OLP_DIMS = ['company', 'zone', 'department', 'city', 'salesperson', 'customer', 'invoice', 'product', 'month', 'date'] as const;
+const OLP_MEASURES = ['net_sales', 'invoices', 'units'] as const;
+
+/** Declared model of each source (same as the models in lib/my-dashboards/sources/*.ts). */
+export const SOURCE_MODELS: Record<string, { filterable: readonly string[]; dateDimension: string | null; measureAggregations: Record<string, readonly string[]> }> = {
+  my_requests: {
+    filterable: ['company', 'process', 'status', 'month'],
+    dateDimension: 'date',
+    measureAggregations: { requests: ['count'], age_days: ['avg', 'min', 'max', 'sum'] },
+  },
+  olp_sales_summary: {
+    filterable: ['company', 'zone', 'department', 'city', 'salesperson', 'customer', 'product', 'month'],
+    dateDimension: 'date',
+    measureAggregations: { net_sales: ['sum', 'avg', 'min', 'max', 'count'], invoices: ['count'], units: ['sum', 'avg', 'min', 'max'] },
+  },
+};
 
 /** Params of each source (same as lib/my-dashboards/sources/*.ts). */
 export const SOURCE_PARAMS: Record<string, z.ZodTypeAny> = {
@@ -63,23 +106,59 @@ export const SOURCE_PARAMS: Record<string, z.ZodTypeAny> = {
       role: z.enum(['any', 'requester', 'responsible']).default('any'),
       months: z.number().int().min(1).max(24).default(12),
       limit: z.number().int().min(1).max(200).default(50),
+      groupBy: z.enum(MY_REQUESTS_DIMS).optional(),
+      measure: z.enum(MY_REQUESTS_MEASURES).optional(),
+      agg: z.enum(AGG).optional(),
+      drill: z.enum(['process']).optional(),
+      sparkline: z.boolean().optional(),
+      rows: z.enum(MY_REQUESTS_DIMS).optional(),
+      columns: z.enum(MY_REQUESTS_DIMS).optional(),
+      values: z.enum(MY_REQUESTS_MEASURES).optional(),
     })
     .strict(),
   olp_sales_summary: z
     .object({
-      groupBy: z.enum(['month', 'customer', 'salesperson', 'product']).default('month'),
+      groupBy: z.enum(OLP_DIMS).default('month'),
       months: z.number().int().min(1).max(12).default(6),
-      limit: z.number().int().min(1).max(50).default(15),
+      limit: z.number().int().min(1).max(200).default(15),
+      measure: z.enum(OLP_MEASURES).optional(),
+      agg: z.enum(AGG).optional(),
+      drill: z.enum(['sales', 'geo']).optional(),
+      sparkline: z.boolean().optional(),
+      rows: z.enum(OLP_DIMS).optional(),
+      columns: z.enum(OLP_DIMS).optional(),
+      values: z.enum(OLP_MEASURES).optional(),
     })
     .strict()
-    .refine((p) => p.groupBy !== 'product' || p.months <= 3, { message: 'by product, at most 3 months' }),
+    .refine(
+      (p) =>
+        !(p.groupBy === 'product' || p.rows === 'product' || p.columns === 'product' || p.measure === 'units' || p.values === 'units') ||
+        p.months <= 3,
+      { message: 'by product or units, at most 3 months' }
+    ),
 };
+
+/** Same extra checks as checkSourceParams in lib/my-dashboards/sources/registry.ts (pivot and aggregation). */
+function checkModelParams(source: string, kind: string, params: Record<string, string | number | boolean>): string | null {
+  const model = SOURCE_MODELS[source];
+  if (kind === 'PivotTable') {
+    if (!model) return 'this source has no pivot model';
+    if (typeof params.rows !== 'string' || typeof params.values !== 'string') return 'PivotTable needs {rows, values}';
+    if (params.columns !== undefined && params.columns === params.rows) return 'pivot rows and columns must differ';
+  }
+  if (params.agg !== undefined && model) {
+    const aggs = model.measureAggregations[String(params.values ?? params.measure ?? '')];
+    if (!aggs) return 'agg needs a measure';
+    if (!aggs.includes(String(params.agg))) return 'aggregation not allowed';
+  }
+  return null;
+}
 
 export const SOURCE_PARAMS_HELP: Record<string, string> = {
   my_requests:
-    'view: "list" | "by_process" | "by_month" | "by_status" | "by_company" (default "list"); role: "any" | "requester" | "responsible"; months: 1-24 (default 12); limit: 1-200 (default 50).',
+    'view: "list" | "by_process" | "by_month" | "by_status" | "by_company" (default "list"); role: "any" | "requester" | "responsible"; months: 1-24 (default 12); limit: 1-200 (default 50). Interactive (filters, cross-filter, drill, pivot): groupBy: "company" | "process" | "status" | "month" | "date" | "request"; measure: "requests" (count) | "age_days" (avg/min/max/sum); agg; drill: "process"; sparkline: true; PivotTable {rows, columns, values, agg}. Filterable: company, process, status, month; DateRange("date").',
   olp_sales_summary:
-    'groupBy: "month" | "customer" | "salesperson" | "product" (default "month"); months: 1-12 (default 6; product at most 3); limit: 1-50 top rows (default 15).',
+    'groupBy: "company" | "zone" | "department" | "city" | "salesperson" | "customer" | "invoice" | "product" | "month" | "date" (default "month"); measure: "net_sales" (sum/avg/min/max/count) | "invoices" (count) | "units" (sum/avg/min/max); agg; months: 1-12 (default 6; product or units at most 3); limit: 1-200 top rows (default 15); drill: "sales" (company > zone > salesperson > customer > document) | "geo" (zone > department > city > customer); sparkline: true; PivotTable {rows, columns, values, agg}. Filterable: company, zone, department, city, salesperson, customer, product, month; DateRange("date").',
 };
 
 class PolicyError extends Error {}
@@ -90,13 +169,20 @@ const fail = (reason: string): never => {
 export interface SourceRef {
   source: string;
   params: Record<string, string | number | boolean>;
+  kind: string;
+}
+
+export interface FilterRef {
+  filter: 'values' | 'date';
+  dimension: string;
+  source?: string;
 }
 
 function isElement(v: unknown): v is ElementNode {
   return typeof v === 'object' && v !== null && (v as { type?: unknown }).type === 'element';
 }
 
-function walk(node: unknown, depth: number, out: SourceRef[]): void {
+function walk(node: unknown, depth: number, out: SourceRef[], filters: FilterRef[]): void {
   if (!isElement(node)) fail('expected a component');
   const el = node as ElementNode;
   if (!(ALLOWED_PAGE_COMPONENTS as readonly string[]).includes(el.typeName)) fail(`component not allowed: ${el.typeName}`);
@@ -110,7 +196,21 @@ function walk(node: unknown, depth: number, out: SourceRef[]): void {
     if (children.length === 0) fail('empty Stack');
     if (children.length > PAGE_POLICY.maxChildren) fail('Stack.children: too many items');
     if (p.direction !== undefined && p.direction !== null && p.direction !== 'row' && p.direction !== 'column') fail('Stack.direction: unexpected value');
-    for (const c of children) walk(c, depth + 1, out);
+    for (const c of children) walk(c, depth + 1, out, filters);
+    return;
+  }
+  if (el.typeName === 'Slicer' || el.typeName === 'DateRange') {
+    const dimension = typeof p.dimension === 'string' ? p.dimension.trim() : '';
+    if (!DIMENSION_KEY_PATTERN.test(dimension)) fail(`${el.typeName}.dimension: invalid dimension key`);
+    if (typeof p.label !== 'string' || !p.label.trim()) fail(`${el.typeName}.label: required`);
+    if (el.typeName === 'Slicer') {
+      const src = typeof p.source === 'string' ? p.source.trim() : undefined;
+      if (src !== undefined && src !== '' && !SOURCE_KEY_PATTERN.test(src)) fail('Slicer.source: invalid data source key');
+      filters.push({ filter: 'values', dimension, ...(src ? { source: src } : {}) });
+    } else {
+      if (p.months !== undefined && p.months !== null && (typeof p.months !== 'number' || !Number.isInteger(p.months) || p.months < 1 || p.months > 12)) fail('DateRange.months: 1 to 12');
+      filters.push({ filter: 'date', dimension });
+    }
     return;
   }
   const source = typeof p.source === 'string' ? p.source.trim() : '';
@@ -131,7 +231,7 @@ function walk(node: unknown, depth: number, out: SourceRef[]): void {
   }
   if (el.typeName === 'SourceStat' && (typeof p.label !== 'string' || !p.label.trim())) fail('SourceStat.label: required');
   if (el.typeName === 'SourceChart' && p.type !== undefined && p.type !== null && !(PAGE_CHART_TYPES as readonly unknown[]).includes(p.type)) fail('SourceChart.type: unexpected value');
-  out.push({ source, params });
+  out.push({ source, params, kind: el.typeName });
 }
 
 export type PolicyResult = { ok: true; sourceKeys: string[] } | { ok: false; reason: string; status: 400 | 403 };
@@ -141,6 +241,7 @@ export function checkPageDefinition(spec: string, allowedSourceKeys: ReadonlySet
   if (typeof spec !== 'string' || !spec.trim()) return { ok: false, reason: 'empty definition', status: 400 };
   if (spec.length > PAGE_POLICY.maxSpecChars) return { ok: false, reason: 'definition too long', status: 400 };
   const refs: SourceRef[] = [];
+  const filters: FilterRef[] = [];
   try {
     const r = parser().parse(spec);
     if (r.meta.errors.length > 0) fail(`invalid block: ${r.meta.errors[0]?.code ?? 'error'}`);
@@ -150,12 +251,19 @@ export function checkPageDefinition(spec: string, allowedSourceKeys: ReadonlySet
     if (Object.keys(r.stateDeclarations ?? {}).length > 0) fail('$variables are not allowed');
     if (r.rootExpression) fail('dynamic root is not allowed');
     if (!r.root) fail('no root');
-    walk(r.root, 0, refs);
+    walk(r.root, 0, refs, filters);
   } catch (error) {
     return { ok: false, reason: error instanceof PolicyError ? error.message : 'parser error', status: 400 };
   }
   if (refs.length === 0) return { ok: false, reason: 'the page does not use any data source', status: 400 };
   if (refs.length > PAGE_POLICY.maxSourceNodes) return { ok: false, reason: `more than ${PAGE_POLICY.maxSourceNodes} data components`, status: 400 };
+  if (filters.length > PAGE_POLICY.maxFilterNodes) return { ok: false, reason: `more than ${PAGE_POLICY.maxFilterNodes} filters`, status: 400 };
+  const seen = new Set<string>();
+  for (const f of filters) {
+    const id = `${f.filter}:${f.dimension}`;
+    if (seen.has(id)) return { ok: false, reason: `duplicated filter: ${f.dimension}`, status: 400 };
+    seen.add(id);
+  }
   const keys = [...new Set(refs.map((r) => r.source))];
   const denied = keys.filter((k) => !allowedSourceKeys.has(k));
   if (denied.length > 0) return { ok: false, reason: `data source not allowed for the owner: ${denied.join(', ')}`, status: 403 };
@@ -163,6 +271,14 @@ export function checkPageDefinition(spec: string, allowedSourceKeys: ReadonlySet
     const schema = SOURCE_PARAMS[ref.source];
     if (!schema) return { ok: false, reason: `${ref.source}: unknown data source`, status: 400 };
     if (!schema.safeParse(ref.params).success) return { ok: false, reason: `${ref.source}: invalid parameters`, status: 400 };
+    const extra = checkModelParams(ref.source, ref.kind, ref.params);
+    if (extra) return { ok: false, reason: `${ref.source}: ${extra}`, status: 400 };
+  }
+  for (const f of filters) {
+    if (f.source && !keys.includes(f.source)) return { ok: false, reason: `${f.dimension}: the filter source is not used by the page`, status: 400 };
+    const models = (f.source ? [f.source] : keys).flatMap((k) => (SOURCE_MODELS[k] ? [SOURCE_MODELS[k]] : []));
+    const ok = f.filter === 'date' ? models.some((m) => m.dateDimension === f.dimension) : models.some((m) => m.filterable.includes(f.dimension));
+    if (!ok) return { ok: false, reason: `${f.dimension}: no source on the page declares this dimension`, status: 400 };
   }
   return { ok: true, sourceKeys: keys };
 }
@@ -222,7 +338,8 @@ export function cleanTitle(value: unknown): string | null {
 /** Short guide for the agent (returned by dashboard_sources_list). */
 export function pageGuide(): string {
   return [
-    'Write the page in OpenUI Lang. Allowed components: Stack([children], "row"|"column"), SourceTable(source, params, caption), SourceChart(source, params, "bar"|"barH"|"stacked"|"line"|"area"|"pie"|"donut"|"funnel", title), SourceStat(source, params, label, hint).',
+    'Write the page in OpenUI Lang. Allowed components: Stack([children], "row"|"column"), SourceTable(source, params, caption), SourceChart(source, params, "bar"|"barH"|"stacked"|"line"|"area"|"pie"|"donut"|"funnel", title), SourceStat(source, params, label, hint), PivotTable(source, {rows, columns, values, agg}, title), Slicer(dimension, label) and DateRange("date", label, months).',
+    'Interactivity: Slicer and DateRange are global slicers for every block whose source declares the dimension; clicking a bar, slice or table row cross-filters the other blocks; {drill: "<hierarchy>"} drills down level by level; the viewer can change the pivot rows, columns, values and aggregation, and export the current view to Excel.',
     'The page stores only this definition: never data, SQL or URLs. The server fills every component with the data of the person who opens the page.',
     `Use only the sources listed for the owner. SourceChart needs a grouped view. At most ${PAGE_POLICY.maxSourceNodes} data components and ${PAGE_POLICY.maxDepth} levels of Stack.`,
     'Example:',
@@ -231,5 +348,15 @@ export function pageGuide(): string {
     'open = SourceStat("my_requests", {view: "list"}, "Solicitudes abiertas")',
     'chart = SourceChart("my_requests", {view: "by_process"}, "bar", "Abiertas por proceso")',
     'table = SourceTable("my_requests", {view: "list"}, "Detalle")',
+    'Interactive example (sales):',
+    'root = Stack([filters, kpi, byZone, drill, pivot])',
+    'filters = Stack([zone, seller, dates], "row")',
+    'zone = Slicer("zone", "Zona")',
+    'seller = Slicer("salesperson", "Vendedor")',
+    'dates = DateRange("date", "Fecha", 6)',
+    'kpi = SourceStat("olp_sales_summary", {measure: "net_sales", sparkline: true}, "Venta neta")',
+    'byZone = SourceChart("olp_sales_summary", {groupBy: "zone"}, "bar", "Venta por zona")',
+    'drill = SourceChart("olp_sales_summary", {drill: "sales"}, "barH", "Explorar ventas")',
+    'pivot = PivotTable("olp_sales_summary", {rows: "zone", columns: "month", values: "net_sales", agg: "sum"}, "Zona por mes")',
   ].join('\n');
 }
