@@ -71,23 +71,23 @@ export function responsiblesOf(p: ProyectoResumenDto): PersonaAvatarDto[] {
  * Avatars of people (photo, else initials with a stable color — the same face as in the chat and the
  * project team), overlapped: up to `max` and then "+N". Each avatar has its own tooltip with the full name.
  */
-export function PersonasApiladas({ personas, size = 22, max = 3 }: { personas: readonly PersonaAvatarDto[]; size?: number; max?: number }) {
-  if (personas.length === 0) return null;
-  const visibles = personas.slice(0, max);
-  const resto = personas.slice(max);
+export function StackedPeople({ people, size = 22, max = 3 }: { people: readonly PersonaAvatarDto[]; size?: number; max?: number }) {
+  if (people.length === 0) return null;
+  const visible = people.slice(0, max);
+  const rest = people.slice(max);
   return (
-    <Avatar.Group spacing={size / 3} className={css.stackedPeople} data-testid='personas-apiladas'>
-      {visibles.map((p) => (
+    <Avatar.Group spacing={size / 3} className={css.stackedPeople} data-testid='stacked-people'>
+      {visible.map((p) => (
         <Tooltip key={p.id} label={p.name} withArrow openDelay={250}>
           <span className={css.stackedPerson} aria-label={p.name} role='img'>
             <AgentAvatar code={p.id} displayName={p.name} avatarUrl={p.avatarUrl} size={size} showStatus={false} withTooltip={false} />
           </span>
         </Tooltip>
       ))}
-      {resto.length > 0 && (
-        <Tooltip label={resto.map((p) => p.name).join(', ')} withArrow openDelay={250}>
-          <Avatar size={size} radius='xl' aria-label={`y ${resto.length} más: ${resto.map((p) => p.name).join(', ')}`}>
-            +{resto.length}
+      {rest.length > 0 && (
+        <Tooltip label={rest.map((p) => p.name).join(', ')} withArrow openDelay={250}>
+          <Avatar size={size} radius='xl' aria-label={`y ${rest.length} más: ${rest.map((p) => p.name).join(', ')}`}>
+            +{rest.length}
           </Avatar>
         </Tooltip>
       )}

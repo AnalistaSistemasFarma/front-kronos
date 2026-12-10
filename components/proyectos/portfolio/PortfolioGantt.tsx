@@ -7,7 +7,7 @@ import { diasEntre, fechaCortaIso, marcasGantt, posicionBarra, PX_POR_DIA, rango
 import { PROJECT_HEALTH_LABELS, PROJECT_STATUS_LABELS, isClosedStatus } from '../../../lib/proyectos/schedule-rules';
 import type { ProjectScheduleDto, ProyectoResumenDto } from '../../../lib/proyectos/tipos';
 import AgentAvatar from '../../chat/AgentAvatar';
-import { CONSULTA_ESCRITORIO, PersonasApiladas, responsiblesOf } from '../ui';
+import { CONSULTA_ESCRITORIO, StackedPeople, responsiblesOf } from '../ui';
 import { scheduleColor } from './ScheduleParts';
 import css from '../cronograma/cronograma.module.css';
 
@@ -193,7 +193,7 @@ function PortfolioBarRow({
             {subtitle}
           </Text>
         </button>
-        <PersonasApiladas personas={responsibles} size={desktop ? 24 : 20} max={desktop ? 3 : 2} />
+        <StackedPeople people={responsibles} size={desktop ? 24 : 20} max={desktop ? 3 : 2} />
       </div>
       <div className={css.pista} style={{ width }}>
         {!outside && (
