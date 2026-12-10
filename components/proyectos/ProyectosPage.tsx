@@ -24,7 +24,7 @@ import CompanyMark from './CompanyMark';
 import NuevoProyectoModal from './NuevoProyectoModal';
 import CatalogoReposModal from './permisos/CatalogoReposModal';
 import type { OpcionesPermisosDto } from '../../lib/proyectos/permisos-agentes-tipos';
-import { AgentesApilados, AvisoArriba, BadgeRol, CONSULTA_ESCRITORIO, Encabezado, EsqueletoTarjetas, responsiblesOf, type Aviso } from './ui';
+import { AgentesApilados, AvisoArriba, BadgeRol, CONSULTA_ESCRITORIO, Encabezado, EsqueletoTarjetas, type Aviso } from './ui';
 import type { ListaProyectosDto, PersonaAvatarDto, ProyectoResumenDto } from '../../lib/proyectos/tipos';
 import type { AccesoConfigDto } from '../../lib/proyectos/config-agentes-tipos';
 import css from './proyectos.module.css';
@@ -34,10 +34,12 @@ import { markdownToPlainText } from '../../lib/proyectos/markdown-plain';
 import { BadgeSilenciado } from './BotonSilenciar';
 import { resumenTrabajando, vistaEstadoAgente, type EstadoAgenteProyectoDto } from '../../lib/proyectos/estado-agente';
 import { hoyBogota, ZOOM_LABELS, ZOOMS, type ZoomGantt } from '../../lib/proyectos/cronograma-rules';
-import { EMPTY_PORTFOLIO_FILTER, matchesPortfolioFilter, portfolioKpis, type PortfolioFilter, type PortfolioItem } from '../../lib/proyectos/schedule-rules';
+import { EMPTY_PORTFOLIO_FILTER, portfolioKpis, type PortfolioFilter, type PortfolioItem } from '../../lib/proyectos/schedule-rules';
+import { filterPortfolioProjects, portfolioItemOf, responsiblesOf } from '../../lib/proyectos/portfolio-view';
 import { HealthBadge, ProgressLine, StatusBadge } from './portfolio/ScheduleParts';
 import { activeKpi, countActiveFilters, filterForKpi, PortfolioFilters, PortfolioKpiCards, type KpiKey } from './portfolio/PortfolioPanel';
 import PortfolioGantt, { type PortfolioRow } from './portfolio/PortfolioGantt';
+import PortfolioExportMenu from './portfolio/PortfolioExportMenu';
 
 /** Portfolio view remembered in this browser (2026-12-10). Storage can be blocked: always try/catch. */
 const VIEW_KEY = 'projects.portfolio.view';
@@ -51,20 +53,6 @@ function readStoredView(): PortfolioView {
   }
 }
 
-/** Portfolio fields of a project (schedule-rules), or null when the response has no schedule. */
-function portfolioItemOf(p: ProyectoResumenDto): PortfolioItem | null {
-  const s = p.schedule;
-  if (!s) return null;
-  return {
-    status: s.status,
-    health: s.health,
-    startDate: s.startDate,
-    plannedEndDate: s.plannedEndDate,
-    actualEndDate: s.actualEndDate,
-    companyId: p.company.idCompany,
-    responsibleIds: responsiblesOf(p).map((r) => r.id),
-  };
-}
 
 /**
  * Módulo «Proyectos» — la lista (/process/proyectos).
@@ -266,25 +254,7 @@ export default function ProyectosPage() {
   const toggleKpi = (k: KpiKey) => setFilter(kpiActive === k ? EMPTY_PORTFOLIO_FILTER : filterForKpi(k, today));
   const activeFilters = countActiveFilters(filter);
 
-  const filtrados = useMemo(() => {
-    const q = busqueda.trim().toLowerCase();
-    const todos = datos?.projects ?? [];
-    // Portfolio filters (2026-12-10): only on active projects with a schedule.
-    const lista = portfolio && countActiveFilters(filter) > 0
-      ? todos.filter((p) => {
-          const item = portfolioItemOf(p);
-          return item !== null && matchesPortfolioFilter(item, filter);
-        })
-      : todos;
-    if (!q) return lista;
-    return lista.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.company.companyName.toLowerCase().includes(q) ||
-        (p.description ?? '').toLowerCase().includes(q) ||
-        p.agents.some((a) => a.displayName.toLowerCase().includes(q))
-    );
-  }, [datos, busqueda, portfolio, filter]);
+  const filtrados = useMemo(() => filterPortfolioProjects(datos?.projects ?? [], filter, busqueda, portfolio), [datos, busqueda, portfolio, filter]);
   const timelineRows = useMemo<PortfolioRow[]>(
     () => filtrados.filter((p) => p.schedule).map((p) => ({ project: p, schedule: p.schedule! })),
     [filtrados]
@@ -368,6 +338,9 @@ export default function ProyectosPage() {
             aria-label='Vista de los proyectos'
             data-testid='portafolio-vista'
           />
+        )}
+        {portfolio && (
+          <PortfolioExportMenu filter={filter} search={busqueda} compact={!escritorio} onError={(texto) => setAviso({ tipo: 'error', texto })} />
         )}
         {portfolio && !escritorio && (
           <Button

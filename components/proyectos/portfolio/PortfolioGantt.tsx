@@ -7,7 +7,8 @@ import { diasEntre, fechaCortaIso, marcasGantt, posicionBarra, PX_POR_DIA, rango
 import { PROJECT_HEALTH_LABELS, PROJECT_STATUS_LABELS, isClosedStatus } from '../../../lib/proyectos/schedule-rules';
 import type { ProjectScheduleDto, ProyectoResumenDto } from '../../../lib/proyectos/tipos';
 import AgentAvatar from '../../chat/AgentAvatar';
-import { CONSULTA_ESCRITORIO, StackedPeople, responsiblesOf } from '../ui';
+import { CONSULTA_ESCRITORIO, StackedPeople } from '../ui';
+import { groupPortfolioByCompany, responsiblesOf } from '../../../lib/proyectos/portfolio-view';
 import { scheduleColor } from './ScheduleParts';
 import css from '../cronograma/cronograma.module.css';
 
@@ -63,16 +64,7 @@ export default function PortfolioGantt({
     el.scrollLeft = Math.max(0, xToday - (el.clientWidth - labelWidth) / 3);
   }, [xToday, labelWidth, zoom]);
 
-  const groups = useMemo(() => {
-    const m = new Map<string, PortfolioRow[]>();
-    for (const r of rows) {
-      const k = r.project.company.companyName;
-      m.set(k, [...(m.get(k) ?? []), r]);
-    }
-    return [...m.entries()]
-      .sort(([a], [b]) => a.localeCompare(b, 'es'))
-      .map(([company, items]) => ({ company, items: items.sort((a, b) => (a.schedule.startDate < b.schedule.startDate ? -1 : a.schedule.startDate > b.schedule.startDate ? 1 : a.project.name.localeCompare(b.project.name, 'es'))) }));
-  }, [rows]);
+  const groups = useMemo(() => groupPortfolioByCompany(rows.map((r) => r.project)), [rows]);
 
   const height = 48 + groups.reduce((s, g) => s + 32 + g.items.length * 44, 0);
   const year = Number(today.slice(0, 4));

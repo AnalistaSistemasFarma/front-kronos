@@ -1,0 +1,80 @@
+'use client';
+
+import { useState } from 'react';
+import { ActionIcon, Button, Loader, Menu } from '@mantine/core';
+import { IconDownload, IconFileSpreadsheet, IconFileTypePdf } from '@tabler/icons-react';
+import type { PortfolioFilter } from '../../../lib/proyectos/schedule-rules';
+
+/**
+ * "Exportar" of the projects portfolio (2026-12-10): PDF or Excel of the CURRENT view (filters,
+ * search and grouping by company). The server rebuilds the list for the person and applies the same
+ * filter (app/api/proyectos/portfolio/export/route.ts).
+ */
+export default function PortfolioExportMenu({
+  filter,
+  search,
+  compact,
+  onError,
+}: {
+  filter: PortfolioFilter;
+  search: string;
+  compact: boolean;
+  onError: (message: string) => void;
+}) {
+  const [busy, setBusy] = useState<'pdf' | 'xlsx' | null>(null);
+
+  const download = async (format: 'pdf' | 'xlsx') => {
+    setBusy(format);
+    try {
+      const r = await fetch(`/api/proyectos/portfolio/export?format=${format}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filter, search }),
+      });
+      if (!r.ok) {
+        const d = (await r.json().catch(() => ({}))) as { error?: string };
+        onError(d.error ?? 'No se pudo exportar el portafolio.');
+        return;
+      }
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') ?? '')?.[1] ?? `portafolio-proyectos.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      onError('No se pudo exportar el portafolio. Revise la conexión e intente de nuevo.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const icon = busy ? <Loader size={16} /> : <IconDownload size={16} />;
+  return (
+    <Menu position='bottom-end' withinPortal>
+      <Menu.Target>
+        {compact ? (
+          <ActionIcon variant='default' size={36} radius='xl' aria-label='Exportar el portafolio' disabled={busy !== null} data-testid='portafolio-exportar'>
+            {icon}
+          </ActionIcon>
+        ) : (
+          <Button variant='default' radius='xl' leftSection={icon} disabled={busy !== null} data-testid='portafolio-exportar'>
+            Exportar
+          </Button>
+        )}
+      </Menu.Target>
+      <Menu.Dropdown>
+        <Menu.Label>Vista actual (filtros aplicados)</Menu.Label>
+        <Menu.Item leftSection={<IconFileTypePdf size={18} />} onClick={() => void download('pdf')} style={{ minHeight: 44 }} data-testid='portafolio-exportar-pdf'>
+          PDF
+        </Menu.Item>
+        <Menu.Item leftSection={<IconFileSpreadsheet size={18} />} onClick={() => void download('xlsx')} style={{ minHeight: 44 }} data-testid='portafolio-exportar-excel'>
+          Excel
+        </Menu.Item>
+      </Menu.Dropdown>
+    </Menu>
+  );
+}
