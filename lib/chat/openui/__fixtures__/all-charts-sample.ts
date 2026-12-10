@@ -21,6 +21,7 @@ export const ALL_CHARTS_SAMPLE = [
   'funnel = Chart("funnel", ["Ofertas", "Pedidos", "Facturas", "Recaudo"], [{name: "Documentos", values: [480, 312, 268, 231]}], "Embudo oferta → pedido → factura")',
   'goal = Chart("gauge", ["Meta diciembre"], [{name: "Ventas", values: [1250]}], "Cumplimiento de meta", {target: 1200, max: 1500, unit: "M"})',
   'mixStack = Chart("stacked", ["Bogotá", "Medellín", "Cali", "Barranquilla"], [{name: "Abiertas", values: [42, 28, 19, 11]}, {name: "En proceso", values: [35, 22, 14, 9]}, {name: "Cerradas", values: [120, 84, 61, 40]}], "Solicitudes por sede y estado")',
-  'heat = Stack([mixStack, hm])',
+  'mixStackH = Chart("stackedH", ["Compras", "Tesorería", "Contabilidad"], [{name: "Vencidas", values: [6, 3, 2]}, {name: "A tiempo", values: [21, 14, 9]}], "ANS por proceso")',
+  'heat = Stack([mixStack, mixStackH, hm])',
   'hm = Chart("heatmap", ["7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18"], [{name: "Lun", values: [4, 12, 18, 21, 17, 9, 6, 14, 19, 16, 11, 5]}, {name: "Mar", values: [3, 10, 16, 19, 15, 8, 5, 13, 17, 15, 10, 4]}, {name: "Mié", values: [5, 11, 17, 22, 18, 10, 7, 15, 20, 17, 12, 6]}, {name: "Jue", values: [4, 9, 15, 18, 16, 9, 6, 12, 16, 14, 9, 4]}, {name: "Vie", values: [6, 13, 19, 24, 20, 11, 5, 10, 13, 11, 7, 3]}], "Solicitudes por día y hora")',
 ].join('\n');

@@ -25,12 +25,13 @@ import {
 } from '../../requests-general/sla';
 import type { DimensionFilter, FactRow, SourceModel } from '../model';
 import { timeParamsShape } from '../time-intelligence';
+import { weekLabel } from '../week';
 import type { SourceDataset, Viewer } from '../types';
 
 /** Closed statuses (status_case): 2 Resuelto, 3 Cancelado, 6 En Borrador. Everything else is open. */
 export const CLOSED_REQUEST_STATUSES = [2, 3, 6] as const;
 
-export const MY_REQUESTS_DIMENSION_KEYS = ['company', 'process', 'status', 'sla_status', 'month', 'date', 'request'] as const;
+export const MY_REQUESTS_DIMENSION_KEYS = ['company', 'process', 'status', 'sla_status', 'month', 'week', 'date', 'request'] as const;
 export const MY_REQUESTS_MEASURE_KEYS = ['requests', 'age_days', 'days_to_due'] as const;
 export const MY_REQUESTS_HIERARCHY_KEYS = ['process', 'sla'] as const;
 const AGG = ['sum', 'avg', 'count', 'min', 'max'] as const;
@@ -80,6 +81,8 @@ export const MY_REQUESTS_MODEL: SourceModel = {
     { key: 'status', label: 'Estado', filterable: true, groupable: true, kind: 'text' },
     { key: 'sla_status', label: 'ANS', filterable: true, groupable: true, kind: 'text', order: SLA_STATUS_ORDER },
     { key: 'month', label: 'Mes', filterable: true, groupable: true, kind: 'month' },
+    // ISO week (Monday start) of the creation date, Bogotá calendar: "Sem 49 · 30 nov".
+    { key: 'week', label: 'Semana', filterable: true, groupable: true, kind: 'week' },
     { key: 'date', label: 'Fecha', filterable: false, groupable: true, kind: 'date' },
     { key: 'request', label: 'Solicitud', filterable: false, groupable: true, kind: 'text' },
   ],
@@ -250,6 +253,7 @@ export function toMyRequestsFacts(rows: Array<Record<string, unknown>>, now: Dat
       process: r.process == null ? null : String(r.process),
       status: r.status == null ? null : String(r.status),
       month: date ? date.slice(0, 7) : null,
+      week: weekLabel(date),
       date,
       request: `#${Number(r.id)} ${subject}`.trim(),
       doc: String(r.id),

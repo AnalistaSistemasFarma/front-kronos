@@ -25,7 +25,7 @@ import { OPENUI_LIMITS } from '../chat/openui/library';
  * Chart kinds a SourceChart may use: the ones that draw a grouped view (one value per group).
  * combo, gauge and heatmap need more than one series or a target, so they stay chat-only.
  */
-export const PAGE_CHART_TYPES = ['bar', 'barH', 'stacked', 'line', 'area', 'pie', 'donut', 'funnel'] as const;
+export const PAGE_CHART_TYPES = ['bar', 'barH', 'stacked', 'stackedH', 'line', 'area', 'pie', 'donut', 'funnel', 'heatmap'] as const;
 export type PageChartType = (typeof PAGE_CHART_TYPES)[number];
 import {
   fail,
@@ -109,7 +109,7 @@ export const SourceTable = defineComponent({
 export const SourceChart = defineComponent({
   name: 'SourceChart',
   description:
-    'Chart of a GROUPED view of an approved data source (e.g. {view: "by_month"}). Types: "bar", "barH" (horizontal, rankings), "stacked", "line", "area", "pie", "donut" (share of the total) and "funnel".',
+    'Chart of a GROUPED view of an approved data source (e.g. {view: "by_month"}). Types: "bar", "barH" (horizontal, rankings), "stacked", "stackedH" (horizontal stacked), "line", "area", "pie", "donut" (share of the total), "funnel" and "heatmap" (model block with groupBy = rows and series = columns, e.g. {groupBy: "process", series: "week"}).',
   props: z.object({
     ...sourceProps,
     type: z.enum(PAGE_CHART_TYPES).optional().describe('Chart kind (default "bar")'),

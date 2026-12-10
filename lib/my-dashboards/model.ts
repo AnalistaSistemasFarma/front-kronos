@@ -15,6 +15,7 @@
  * rejected. The client never sends SQL, OData or field expressions.
  */
 import { isSensitiveColumn } from './columns';
+import { compareWeeks } from './week';
 
 export const AGGREGATIONS = ['sum', 'avg', 'count', 'min', 'max'] as const;
 export type Aggregation = (typeof AGGREGATIONS)[number];
@@ -28,8 +29,8 @@ export interface DimensionDecl {
   label: string;
   filterable: boolean;
   groupable: boolean;
-  /** 'month' and 'date' sort ascending (chronological); 'text' sorts by value. */
-  kind: 'text' | 'month' | 'date';
+  /** 'month', 'date' and 'week' sort ascending (chronological); 'text' sorts by value. 'week' values are labels "Sem 49 · 30 nov" (./week.ts). */
+  kind: 'text' | 'month' | 'date' | 'week';
   /** true when the value only exists on line-level facts (product). */
   lineLevel?: boolean;
   /** Fixed display order of the values (e.g. SLA buckets); values not listed go last. */
@@ -305,7 +306,15 @@ export interface GroupedResult {
 
 function sortKeysFor(model: SourceModel, dim: string): 'chrono' | 'value' {
   const d = findDimension(model, dim);
-  return d && (d.kind === 'month' || d.kind === 'date') ? 'chrono' : 'value';
+  return d && (d.kind === 'month' || d.kind === 'date' || d.kind === 'week') ? 'chrono' : 'value';
+}
+
+/** Chronological comparator of a month / date / week dimension, or null for other kinds. */
+export function chronoOrder(model: SourceModel, dim: string | null | undefined): ((a: string, b: string) => number) | null {
+  const d = dim ? findDimension(model, dim) : undefined;
+  if (d?.kind === 'week') return compareWeeks;
+  if (d?.kind === 'month' || d?.kind === 'date') return (a, b) => a.localeCompare(b);
+  return null;
 }
 
 /** Comparator of a dimension with a declared value order (unlisted values last), or null. */
@@ -350,7 +359,8 @@ export function aggregate(model: SourceModel, facts: readonly FactRow[], q: Data
   if (ordered) {
     rows.sort((a, b) => ordered(a.keys[0], b.keys[0]) || a.keys.join().localeCompare(b.keys.join()));
   } else if (q.groupBy.length > 0 && sortKeysFor(model, q.groupBy[0]) === 'chrono') {
-    rows.sort((a, b) => a.keys.join('\u0000').localeCompare(b.keys.join('\u0000')));
+    const chrono = chronoOrder(model, q.groupBy[0])!;
+    rows.sort((a, b) => chrono(a.keys[0], b.keys[0]) || a.keys.join('\u0000').localeCompare(b.keys.join('\u0000')));
   } else {
     rows.sort((a, b) => dir * ((b.values[0] ?? 0) - (a.values[0] ?? 0)) || a.keys.join().localeCompare(b.keys.join()));
   }
@@ -371,11 +381,12 @@ export function distinctValues(
   facts: readonly FactRow[],
   dimension: string,
   cap: number = QUERY_LIMITS.maxSlicerValues,
-  order?: readonly string[]
+  order?: readonly string[],
+  compare?: (a: string, b: string) => number
 ): { values: string[]; truncated: boolean } {
   const set = new Set<string>();
   for (const row of facts) set.add(keyOf(row[dimension] ?? null));
-  const values = [...set].sort(orderComparator(order) ?? ((a, b) => a.localeCompare(b, 'es')));
+  const values = [...set].sort(orderComparator(order) ?? compare ?? ((a, b) => a.localeCompare(b, 'es')));
   return { values: values.slice(0, cap), truncated: values.length > cap };
 }
 
@@ -456,15 +467,17 @@ export function pivot(
   }
   const value = (a: Accumulator | undefined) => (a ? finish(a, config.agg, measure) : 0);
   const colChrono = config.columns ? sortKeysFor(model, config.columns) === 'chrono' : true;
+  const colTime = chronoOrder(model, config.columns) ?? ((a: string, b: string) => a.localeCompare(b));
   const colOrder = declaredOrder(model, config.columns);
   let columnKeys = [...colAccs.keys()];
-  columnKeys.sort((a, b) => (colOrder ? colOrder(a, b) : colChrono ? a.localeCompare(b) : value(colAccs.get(b)) - value(colAccs.get(a))));
+  columnKeys.sort((a, b) => (colOrder ? colOrder(a, b) : colChrono ? colTime(a, b) : value(colAccs.get(b)) - value(colAccs.get(a))));
   const hiddenColumns = Math.max(0, columnKeys.length - QUERY_LIMITS.maxPivotColumns);
   columnKeys = columnKeys.slice(0, QUERY_LIMITS.maxPivotColumns);
   const rowChrono = sortKeysFor(model, config.rows) === 'chrono';
+  const rowTime = chronoOrder(model, config.rows) ?? ((a: string, b: string) => a.localeCompare(b));
   const rowOrder = declaredOrder(model, config.rows);
   let rowKeys = [...rowAccs.keys()];
-  rowKeys.sort((a, b) => (rowOrder ? rowOrder(a, b) : rowChrono ? a.localeCompare(b) : value(rowAccs.get(b)) - value(rowAccs.get(a))));
+  rowKeys.sort((a, b) => (rowOrder ? rowOrder(a, b) : rowChrono ? rowTime(a, b) : value(rowAccs.get(b)) - value(rowAccs.get(a))));
   const hiddenRows = Math.max(0, rowKeys.length - maxRows);
   rowKeys = rowKeys.slice(0, maxRows);
   return {

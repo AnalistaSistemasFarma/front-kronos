@@ -30,7 +30,7 @@ export const DECK_LIMITS = {
   cellChars: 60,
 } as const;
 
-export type NativeChartKind = 'bar' | 'barH' | 'stacked' | 'line' | 'area' | 'pie' | 'doughnut';
+export type NativeChartKind = 'bar' | 'barH' | 'stacked' | 'stackedH' | 'line' | 'area' | 'pie' | 'doughnut';
 
 export type DeckSlide =
   | { kind: 'title'; title: string; subtitle: string; filters: string; generated: string; viewer: string }
@@ -58,6 +58,7 @@ const NATIVE: Record<string, NativeChartKind | undefined> = {
   bar: 'bar',
   barH: 'barH',
   stacked: 'stacked',
+  stackedH: 'stackedH',
   line: 'line',
   area: 'area',
   pie: 'pie',
@@ -110,8 +111,14 @@ function chartSlides(title: string, leaf: Extract<ChatUiLeaf, { kind: 'chart' }>
   const notes: string[] = [];
   if (leaf.labels.length > labels.length) notes.push(`Muestra ${labels.length} de ${leaf.labels.length} categorías.`);
   if (leaf.series.length > series.length) notes.push(`Muestra ${series.length} de ${leaf.series.length} series.`);
+  if (leaf.chartType === 'heatmap') {
+    // Heatmap: one table row per heatmap row (series), the columns are the labels.
+    const columns = ['', ...labels.map(clip)];
+    const rows = leaf.series.map((s) => [clip(s.name), ...labels.map((_, i) => formatChartValue(Number(s.values[i] ?? 0), leaf.format))]);
+    return tableSlide(title, columns, rows, rows.length, false);
+  }
   if (!native) {
-    // gauge / heatmap: the values as a table.
+    // gauge: the values as a table.
     const columns = ['', ...series.map((s) => s.name)];
     const rows = labels.map((l, i) => [clip(l), ...series.map((s) => formatChartValue(s.values[i], leaf.format))]);
     if (leaf.chartType === 'gauge' && leaf.target !== undefined) rows.push(['Meta', formatChartValue(leaf.target, leaf.format)]);
@@ -268,8 +275,8 @@ export async function renderDeck(model: DeckModel, theme: DashboardTheme, logo: 
         w: 12.3,
         h: 5.6,
         chartColors: round ? palette.slice(0, Math.max(1, s.labels.length)) : palette.slice(0, Math.max(1, s.series.length)),
-        barDir: s.chart === 'barH' ? 'bar' : 'col',
-        barGrouping: s.chart === 'stacked' ? 'stacked' : 'clustered',
+        barDir: s.chart === 'barH' || s.chart === 'stackedH' ? 'bar' : 'col',
+        barGrouping: s.chart === 'stacked' || s.chart === 'stackedH' ? 'stacked' : 'clustered',
         holeSize: s.chart === 'doughnut' ? 55 : undefined,
         showLegend: round || s.series.length > 1,
         legendPos: 'b',
