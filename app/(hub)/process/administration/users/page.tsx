@@ -82,7 +82,8 @@ import {
   isLoginAuditMarkerSubprocess,
 } from '@/lib/auth/login-audit/constants';
 import LoginAuditPanel from '@/components/users/LoginAuditPanel';
-import ApiPermissionsPanel from '@/components/administration/api-permissions/ApiPermissionsPanel';import { isPermisosAgentesMarkerSubprocess, PERMISOS_AGENTES_MARKER_DESCRIPTION } from '@/lib/proyectos/permisos-agentes-rules';
+import ApiPermissionsPanel from '@/components/administration/api-permissions/ApiPermissionsPanel';
+import DataCatalogPanel from '@/components/data-catalog/DataCatalogPanel';import { isPermisosAgentesMarkerSubprocess, PERMISOS_AGENTES_MARKER_DESCRIPTION } from '@/lib/proyectos/permisos-agentes-rules';
 import { sendMessage } from '../../../../../components/email/utils/sendMessage';
 
 const AVATAR_COLORS = ['blue', 'teal', 'violet', 'indigo', 'cyan', 'grape', 'orange'] as const;
@@ -194,12 +195,14 @@ function UserManagement() {
   // Pestaña «Inicios de sesión» (auditoría de seguridad, 2026-10-16): solo se muestra si
   // el servidor confirma el permiso (lib/auth/login-audit/access.ts). ?vista=inicios-sesion abre directo.
   // Pestaña «Permisos API» (2026-11-09): misma idea, reja en lib/api-permissions/access.ts. ?vista=permisos-api.
-  const [view, setView] = useState<'usuarios' | 'inicios-sesion' | 'permisos-api'>(() => {
+  // "Catálogo de datos" tab (2026-12-10): gate in lib/data-catalog/db.ts (subprocess /process/data-catalog). ?vista=catalogo-datos.
+  const [view, setView] = useState<'usuarios' | 'inicios-sesion' | 'permisos-api' | 'catalogo-datos'>(() => {
     const vista = searchParams.get('vista');
-    return vista === 'inicios-sesion' || vista === 'permisos-api' ? vista : 'usuarios';
+    return vista === 'inicios-sesion' || vista === 'permisos-api' || vista === 'catalogo-datos' ? vista : 'usuarios';
   });
   const [canViewLoginAudit, setCanViewLoginAudit] = useState(false);
   const [canManageApiClients, setCanManageApiClients] = useState(false);
+  const [canManageDataCatalog, setCanManageDataCatalog] = useState(false);
 
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
@@ -424,6 +427,16 @@ function UserManagement() {
       .catch(() => {
         if (!cancelled) setCanManageApiClients(false);
       });
+    fetch('/api/data-catalog?check=1', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { allowed: false }))
+      .then((body: { allowed?: boolean }) => {
+        if (cancelled) return;
+        setCanManageDataCatalog(Boolean(body?.allowed));
+        if (!body?.allowed) setView((v) => (v === 'catalogo-datos' ? 'usuarios' : v));
+      })
+      .catch(() => {
+        if (!cancelled) setCanManageDataCatalog(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -431,7 +444,8 @@ function UserManagement() {
 
   const showLoginAudit = canViewLoginAudit && view === 'inicios-sesion';
   const showApiPermissions = canManageApiClients && view === 'permisos-api';
-  const showUsers = !showLoginAudit && !showApiPermissions;
+  const showDataCatalog = canManageDataCatalog && view === 'catalogo-datos';
+  const showUsers = !showLoginAudit && !showApiPermissions && !showDataCatalog;
 
   // Load department catalog for the MultiSelect (used in create/edit modals)
   useEffect(() => {
@@ -1578,7 +1592,9 @@ function UserManagement() {
                       ? 'Auditoría de seguridad · intentos de inicio de sesión, IP y país'
                       : showApiPermissions
                         ? 'Clientes de API · permisos, empresas y llaves de agentes e integraciones'
-                        : `Gestiona accesos, roles y subprocesos · ${pagination.total} usuarios`}
+                        : showDataCatalog
+                          ? 'Orígenes de datos aprobados para Mis tableros · campos, reglas de filas y acceso'
+                          : `Gestiona accesos, roles y subprocesos · ${pagination.total} usuarios`}
                   </Text>
                 </div>
               </Group>
@@ -1617,11 +1633,11 @@ function UserManagement() {
             )}
           </Flex>
 
-          {(canViewLoginAudit || canManageApiClients) && (
+          {(canViewLoginAudit || canManageApiClients || canManageDataCatalog) && (
             <Tabs
               value={view}
               onChange={(value) =>
-                setView(value === 'inicios-sesion' || value === 'permisos-api' ? value : 'usuarios')
+                setView(value === 'inicios-sesion' || value === 'permisos-api' || value === 'catalogo-datos' ? value : 'usuarios')
               }
               mt='sm'
             >
@@ -1639,6 +1655,11 @@ function UserManagement() {
                     Permisos API
                   </Tabs.Tab>
                 )}
+                {canManageDataCatalog && (
+                  <Tabs.Tab value='catalogo-datos' leftSection={<IconDatabase size={14} />}>
+                    Catálogo de datos
+                  </Tabs.Tab>
+                )}
               </Tabs.List>
             </Tabs>
           )}
@@ -1648,6 +1669,8 @@ function UserManagement() {
           <LoginAuditPanel />
         ) : showApiPermissions ? (
           <ApiPermissionsPanel />
+        ) : showDataCatalog ? (
+          <DataCatalogPanel />
         ) : (
         <>
 

@@ -16,7 +16,7 @@
 import { allowedSourceKeys } from './access-rules';
 import { cleanTitle, PAGE_LIBRARY_VERSION, parsePageDefinition, validatePageDefinition } from './definition';
 import { resolvePageTree, type AuditEvent } from './resolve';
-import { checkPageFilter, checkSourceParams, type SourceRuntime } from './sources/registry';
+import { checkPageFilter, checkSourceParams, SOURCE_REGISTRY, type SourceRuntime } from './sources/registry';
 import {
   estimatedQueries,
   parseDashboardState,
@@ -79,6 +79,11 @@ export interface MyDashboardsDeps {
   listPendingShares(): Promise<PendingShare[]>;
   decideShare(accessId: number, decision: 'active' | 'rejected', decidedBy: string): Promise<boolean>;
   isAdmin(email: string): Promise<boolean>;
+  /**
+   * Catalog as THIS viewer sees it (optional): catalog sources add their 'sensitive' fields only
+   * for viewers with an explicit grant (lib/data-catalog/entry.ts).
+   */
+  viewerCatalog?(catalog: Map<string, CatalogEntry>, rules: AccessRule[], facts: UserFacts): Map<string, CatalogEntry>;
   /** Short per-viewer fact cache for the interactive view (optional). */
   factCache?: FactCache;
 }
@@ -97,7 +102,8 @@ async function requireMenu(deps: MyDashboardsDeps, viewer: Viewer): Promise<void
 export async function listAllowedSources(deps: MyDashboardsDeps, viewer: Viewer): Promise<CatalogEntry[]> {
   const [{ catalog, rules }, facts] = await Promise.all([deps.loadCatalog(), deps.getUserFacts(viewer)]);
   const keys = allowedSourceKeys([...catalog.values()], rules, facts);
-  return [...catalog.values()].filter((e) => keys.has(e.key));
+  // Only sources the engine can serve (code, or a valid catalog source).
+  return [...catalog.values()].filter((e) => keys.has(e.key) && SOURCE_REGISTRY.has(e.key));
 }
 
 export async function listPages(deps: MyDashboardsDeps, viewer: Viewer) {
@@ -122,9 +128,10 @@ export async function openPage(deps: MyDashboardsDeps, viewer: Viewer, pageId: n
   }
   const [{ catalog, rules }, facts] = await Promise.all([deps.loadCatalog(), deps.getUserFacts(viewer)]);
   const allowed = allowedSourceKeys([...catalog.values()], rules, facts);
+  const viewerCatalog = deps.viewerCatalog ? deps.viewerCatalog(catalog, rules, facts) : catalog;
   await deps.logEvent({ event: 'page_view', pageId, sourceKey: null, viewerUserId: viewer.userId, detail: `v${page.version ?? 0}` });
   const tree = await resolvePageTree(viewer, parsed.root, {
-    catalog,
+    catalog: viewerCatalog,
     allowedKeys: allowed,
     runtime: deps.runtime(),
     log: deps.logEvent,
@@ -246,8 +253,9 @@ export async function queryPage(
   }
   const [{ catalog, rules }, facts] = await Promise.all([deps.loadCatalog(), deps.getUserFacts(viewer)]);
   const allowed = allowedSourceKeys([...catalog.values()], rules, facts);
+  const viewerCatalog = deps.viewerCatalog ? deps.viewerCatalog(catalog, rules, facts) : catalog;
   const result = await resolveInteractive(viewer, parsed.root, state, {
-    catalog,
+    catalog: viewerCatalog,
     allowedKeys: allowed,
     runtime: deps.runtime(),
     log: deps.logEvent,
