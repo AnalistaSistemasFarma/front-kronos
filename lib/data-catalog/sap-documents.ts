@@ -231,7 +231,7 @@ export function lookupsNeeded(columns: Iterable<string>): Set<NonNullable<SapCol
 const LEGACY_HEADER = 'DocEntry,DocNum,DocDate,CardCode,CardName,SalesPersonCode,DocCurrency,DocTotal,VatSum,WTAmount,DiscountPercent,Cancelled';
 const DOCUMENT_HEADER = `${LEGACY_HEADER},CreationDate,DocumentStatus`;
 /** Purchase requests: the Service Layer refuses CardCode / CardName / SalesPersonCode on them. */
-const REQUEST_HEADER = 'DocEntry,DocNum,DocDate,RequesterName,DocCurrency,DocTotal,VatSum,WTAmount,DiscountPercent,Cancelled,CreationDate,DocumentStatus';
+const REQUEST_HEADER = 'DocEntry,DocNum,DocDate,RequesterName,DocCurrency,DiscountPercent,Cancelled,CreationDate,DocumentStatus';
 const DOCUMENT_LINE = 'LineNum,ItemCode,ItemDescription,Quantity,LineTotal,WarehouseCode,CostingCode,AccountCode,UnitPrice,LineStatus,BaseType,BaseEntry,BaseLine';
 const TRANSFER_HEADER = 'DocEntry,DocNum,DocDate,CreationDate,CardCode,CardName,SalesPersonCode,DocumentStatus';
 const TRANSFER_LINE = 'LineNum,ItemCode,ItemDescription,Quantity,WarehouseCode,FromWarehouseCode,BaseType,BaseEntry,LineStatus';
@@ -349,6 +349,24 @@ const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : N
 const txt = (v: unknown) => (v === null || v === undefined || v === '' ? null : String(v).trim());
 const day = (v: unknown) => (typeof v === 'string' && v.length >= 10 ? v.slice(0, 10) : null);
 
+/** InvoiceType of a payment line: an object type ("13") or the Service Layer enum ("it_Invoice"). */
+const INVOICE_TYPES: Record<string, number> = {
+  it_Invoice: 13,
+  it_CredItnote: 14,
+  it_CreditNote: 14,
+  it_PurchaseInvoice: 18,
+  it_PurchaseCreditNote: 19,
+  it_DownPayment: 203,
+  it_PurchaseDownPayment: 204,
+  it_JournalEntry: 30,
+};
+export function paymentInvoiceType(v: unknown): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  if (Number.isInteger(n) && n > 0) return n;
+  return INVOICE_TYPES[String(v)] ?? null;
+}
+
 function statusOf(d: SapDocument): string {
   if (d.Cancelled === 'tYES') return 'Cancelado';
   if (d.DocumentStatus === 'bost_Close') return 'Cerrado';
@@ -372,7 +390,7 @@ export function sapDocumentRows(
     const d: SapDocument = payment
       ? {
           ...raw,
-          DocumentLines: (raw.PaymentInvoices ?? []).map((p, i) => ({ LineNum: p.LineNum ?? i, BaseType: Number(p.InvoiceType) || null, BaseEntry: p.DocEntry ?? null, LineTotal: num(p.SumApplied) })),
+          DocumentLines: (raw.PaymentInvoices ?? []).map((p, i) => ({ LineNum: p.LineNum ?? i, BaseType: paymentInvoiceType(p.InvoiceType), BaseEntry: p.DocEntry ?? null, LineTotal: num(p.SumApplied) })),
         }
       : raw;
     const paid = payment ? num(d.CashSum) + num(d.TransferSum) + (d.PaymentChecks ?? []).reduce((a, c) => a + num(c.CheckSum), 0) + (d.PaymentCreditCards ?? []).reduce((a, c) => a + num(c.CreditSum), 0) : 0;
