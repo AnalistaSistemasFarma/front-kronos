@@ -11,6 +11,7 @@ import { USUARIOS_TOOL_NAMES, type ApiKeyEntry, type McpConfig } from '../src/co
 import { createDbKeyStore, isDbKeyExpired, type DbApiKeyEntry } from '../src/dbKeys.js';
 import { createApp, KNOWN_TOOLS } from '../src/server.js';
 import { AGENT_MESSAGE_TOOLS } from '../src/tools/agentMessage.js';
+import { DASHBOARD_TOOLS } from '../src/tools/dashboards.js';
 import { CORREO_AGENTE_TOOLS } from '../src/tools/correoAgente.js';
 import { IA_ACCESS_TOOL } from '../src/tools/iaAccess.js';
 import { PROYECTOS_TOOLS } from '../src/tools/proyectos.js';
@@ -94,7 +95,10 @@ describe('catálogo api_permission (semilla) frente a las herramientas del MCP',
 
   it('la semilla (PRUEBAS y PROD) trae exactamente las herramientas registradas', () => {
     // chat_enviar_mensaje_usuario (2026-11-24) is file-key only for now: not in the DB catalog.
-    const conocidas = [...KNOWN_TOOLS].filter((t) => !(AGENT_MESSAGE_TOOLS as readonly string[]).includes(t)).sort();
+    // dashboard_* (2026-12-10) are seeded by 2026-12-10-my-dashboards-seed-TEST.sql, not by this seed.
+    const conocidas = [...KNOWN_TOOLS]
+      .filter((t) => !(AGENT_MESSAGE_TOOLS as readonly string[]).includes(t) && !(DASHBOARD_TOOLS as readonly string[]).includes(t))
+      .sort();
     expect(conocidas).toHaveLength(58);
     expect(filas(sqlDe('2026-11-09-permisos-api-PRUEBAS.sql')).map((f) => f.code).sort()).toEqual(conocidas);
     expect(filas(sqlDe('2026-11-09-permisos-api-PROD.sql')).map((f) => f.code).sort()).toEqual(conocidas);
