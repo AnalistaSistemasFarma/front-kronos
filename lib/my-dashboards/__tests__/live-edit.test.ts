@@ -99,8 +99,8 @@ describe('previous version', () => {
 // Undo permission (service with fakes)
 // ---------------------------------------------------------------------------
 
-const owner: Viewer = { userId: 'u-nico', email: 'nicolas.rivera@gsslatam.com', name: 'Nicolás' } as Viewer;
-const grantee: Viewer = { userId: 'u-neider', email: 'neider@onelatampharma.com', name: 'Neider' } as Viewer;
+const owner: Viewer = { userId: 'u-nico', email: 'nicolas.rivera@gsslatam.com', role: 'admin', companyIds: [8, 3] };
+const grantee: Viewer = { userId: 'u-neider', email: 'neider@onelatampharma.com', role: 'user', companyIds: [3] };
 
 function deps(over: Partial<MyDashboardsDeps> = {}) {
   const events: AuditEvent[] = [];
@@ -111,7 +111,7 @@ function deps(over: Partial<MyDashboardsDeps> = {}) {
     { idVersion: 3, version: 2, createdAt: '2026-12-10T11:00:00Z', createdByName: 'Nicolás', createdByAgent: null },
     { idVersion: 2, version: 1, createdAt: '2026-12-10T10:00:00Z', createdByName: 'Nicolás', createdByAgent: 'horus' },
   ];
-  const page: StoredPage = { id: 2, title: 'Ventas OLP (piloto)', ownerUserId: 'u-nico', status: 'active', authorAgentCode: 'horus', spec: '', version: 3, updatedAt: '' };
+  const page = { id: 2, title: 'Ventas OLP (piloto)', ownerUserId: 'u-nico', status: 'active', authorAgentCode: 'horus', spec: '', version: 3, updatedAt: '' } as StoredPage;
   const d = {
     hasMenuAccess: async () => true,
     getPage: async (id: number) => (id === 2 ? page : null),
@@ -149,7 +149,7 @@ describe('undo permission', () => {
   });
 
   it('an archived page cannot be restored even by its owner', async () => {
-    const { d } = deps({ getPage: async () => ({ id: 2, title: 'x', ownerUserId: 'u-nico', status: 'archived', authorAgentCode: null, spec: '', version: 1, updatedAt: '' }) });
+    const { d } = deps({ getPage: async () => ({ id: 2, title: 'x', ownerUserId: 'u-nico', status: 'archived', authorAgentCode: null, spec: '', version: 1, updatedAt: '' }) as StoredPage });
     await expect(restorePageVersion(d, owner, 2, 'previous')).rejects.toMatchObject({ status: 403 });
   });
 
@@ -182,7 +182,7 @@ describe('undo permission', () => {
 
   it('polling needs access to the page', async () => {
     const { d } = deps();
-    const stranger = { userId: 'u-x', email: 'x@x.com', name: 'X' } as Viewer;
+    const stranger: Viewer = { userId: 'u-x', email: 'x@x.com', role: 'user', companyIds: [] };
     await expect(pageVersionInfo(d, stranger, 2)).rejects.toMatchObject({ status: 403 });
   });
 
