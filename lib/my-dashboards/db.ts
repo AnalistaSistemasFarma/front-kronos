@@ -7,7 +7,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { prisma } from '../prisma';
 import { getPool, sql } from '../mssqlPool';
-import { sapGetAll, sapLogin, sapLogout } from '../sap/serviceLayer';
+import { sapGetAll, sapGetText, sapLogin, sapLogout } from '../sap/serviceLayer';
 import { endpointListo } from '../dashboards/venta-diaria/access';
 import type { AuditEvent } from './resolve';
 import type { VersionInfo } from './live';
@@ -208,8 +208,9 @@ function scheduleIdleLogout(): void {
   idleTimer.unref?.();
 }
 
-export async function companySapGetAll<T>(companyId: number, path: string, cap: number): Promise<T[]> {
-  const run = async (): Promise<T[]> => {
+/** Runs one read with the (reused) session of a company, through the single queue. */
+function withCompanySession<R>(companyId: number, read: (session: Awaited<ReturnType<typeof sapLogin>>) => Promise<R>): Promise<R> {
+  const run = async (): Promise<R> => {
     if (openSession && (openSession.companyId !== companyId || Date.now() - openSession.usedAt > SESSION_IDLE_MS)) await closeOpenSession();
     if (!openSession) {
       const company = await prisma.company.findUnique({ where: { id_company: companyId }, select: { sap_endpoints: true } });
@@ -219,7 +220,7 @@ export async function companySapGetAll<T>(companyId: number, path: string, cap: 
     }
     const current = openSession;
     try {
-      return await sapGetAll<T>(current.session, path, { cap });
+      return await read(current.session);
     } catch (error) {
       // A failed read may leave the session unusable (expired, 401): start clean next time.
       await closeOpenSession();
@@ -232,6 +233,15 @@ export async function companySapGetAll<T>(companyId: number, path: string, cap: 
   sapQueue = result.catch(() => undefined);
   scheduleIdleLogout();
   return result;
+}
+
+export async function companySapGetAll<T>(companyId: number, path: string, cap: number): Promise<T[]> {
+  return withCompanySession(companyId, (session) => sapGetAll<T>(session, path, { cap }));
+}
+
+/** Raw text GET of a company (e.g. view.svc/$metadata), same queue and session. */
+export async function companySapGetText(companyId: number, path: string): Promise<string> {
+  return withCompanySession(companyId, (session) => sapGetText(session, path));
 }
 
 export function sourceRuntime(): SourceRuntime {
