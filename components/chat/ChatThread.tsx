@@ -34,6 +34,7 @@ import AgentMetricsBar from './AgentMetricsBar';
 import ChatComposer, { type ChatComposerHandle } from './ChatComposer';
 import { EsqueletoHilo } from './ChatSkeletons';
 import ChatMarkdown from './ChatMarkdown';
+import { splitPageContext, withPageContext } from '../../lib/chat/page-context';
 import { ChatUiActionsProvider, type ChatUiActions } from './openui/ChatUiActions';
 import ChatVoiceNotePlayer from './ChatVoiceNotePlayer';
 import { useAccionesCorreo } from '../correo/useAccionesCorreo';
@@ -592,7 +593,7 @@ const MessageBubble = memo(function MessageBubble({
             {message.media ? (
               <MediaDelMensaje message={message} />
             ) : (
-              message.body.trim().length > 0 && <ChatMarkdown content={message.body} />
+              message.body.trim().length > 0 && <BodyWithPageContext body={message.body} />
             )}
             <MessageAttachments message={message} />
           </>
@@ -800,6 +801,18 @@ function AvisoPrivacidadPersonas() {
   );
 }
 
+/** Message text without its page-context line (lib/chat/page-context.ts), plus a small note. */
+function BodyWithPageContext({ body }: { body: string }) {
+  const { text, pageId } = splitPageContext(body);
+  if (pageId === null) return <ChatMarkdown content={body} />;
+  return (
+    <>
+      {text.trim().length > 0 && <ChatMarkdown content={text} />}
+      <div className='chat-page-context-note'>Sobre el tablero #{pageId}</div>
+    </>
+  );
+}
+
 export default function ChatThread({
   agent,
   group,
@@ -810,7 +823,13 @@ export default function ChatThread({
   height,
   idConversacion,
   ocultarMetricas = false,
+  outgoingContext = null,
 }: {
+  /**
+   * Context line appended to every text message sent from this thread (lib/chat/page-context.ts),
+   * e.g. the dashboard being edited from the docked chat of "Mis tableros".
+   */
+  outgoingContext?: string | null;
   /**
    * Celular (2026-11-14): la franja de métricas del asistente queda guardada
    * tras el botón «Herramientas» de la cabecera, para que el hilo tenga más
@@ -1461,13 +1480,14 @@ export default function ChatThread({
       setStickToBottom(true);
       const vp = viewportRef.current;
       if (vp) vp.scrollTop = vp.scrollHeight;
-      const enviado = await enviarHilo(body, files, cita, options);
+      const bodyWithContext = options?.voiceDurationMs === undefined ? withPageContext(body, outgoingContext) : body;
+      const enviado = await enviarHilo(bodyWithContext, files, cita, options);
       // La cita se limpia solo si el mensaje SALIÓ: si falló, el usuario
       // reintenta y la cita tiene que seguir puesta.
       if (enviado) setCita(null);
       return Boolean(enviado);
     },
-    [enviarHilo, cita, shouldPinTurn, gratefulAgentCode, gratefulAvatarSrc, burstKey]
+    [enviarHilo, cita, shouldPinTurn, gratefulAgentCode, gratefulAvatarSrc, burstKey, outgoingContext]
   );
   const quitarCita = useCallback(() => setCita(null), []);
 

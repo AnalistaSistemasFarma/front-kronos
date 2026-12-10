@@ -27,7 +27,8 @@ import {
 import { QueryValidationError } from './model';
 import type { ChatUiNode } from '../chat/openui/parse';
 import type { AccessRule, CatalogEntry, UserFacts, Viewer } from './types';
-import type { PageSummary, PendingShare, StoredPage } from './db';
+import type { PageSummary, PageVersionRow, PendingShare, StoredPage } from './db';
+import { canRestoreVersion, previousVersion, type VersionInfo } from './live';
 
 export const MY_DASHBOARDS_LIMITS = {
   /** Source queries per viewer per minute (each SourceTable/Chart/Stat is one query). */
@@ -62,6 +63,9 @@ export interface MyDashboardsDeps {
     agentCode: string | null;
   }): Promise<{ pageId: number; version: number }>;
   archivePage(pageId: number): Promise<void>;
+  getCurrentVersionInfo(pageId: number): Promise<VersionInfo | null>;
+  listPageVersions(pageId: number): Promise<PageVersionRow[]>;
+  setCurrentVersion(pageId: number, idVersion: number): Promise<boolean>;
   findShareProcess(): Promise<{ processId: number; companyId: number } | null>;
   findActiveUsersByEmail(emails: string[]): Promise<Array<{ id: string; email: string; name: string | null }>>;
   existingShares(pageId: number): Promise<Array<{ granteeUserId: string; status: string }>>;
@@ -240,6 +244,77 @@ export async function queryPage(
     mode,
   });
   return { ...result, page };
+}
+
+async function requireViewable(deps: MyDashboardsDeps, viewer: Viewer, pageId: number): Promise<StoredPage> {
+  await requireMenu(deps, viewer);
+  const page = await deps.getPage(pageId);
+  if (!page || !(await deps.canViewPage(page, viewer.userId))) throw new MyDashboardsError('No tiene acceso a este tablero.', 403);
+  return page;
+}
+
+/**
+ * Current version of a page, for the live view (polled every 3 s while "Editar con IA" is open).
+ * Same access check as opening the page; it is NOT audited (it reads no data and no definition).
+ */
+export async function pageVersionInfo(deps: MyDashboardsDeps, viewer: Viewer, pageId: number): Promise<VersionInfo> {
+  await requireViewable(deps, viewer, pageId);
+  const info = await deps.getCurrentVersionInfo(pageId);
+  if (!info) throw new MyDashboardsError('No tiene acceso a este tablero.', 403);
+  return info;
+}
+
+/** Version history: the owner sees every version; anyone else only learns the current one. */
+export async function pageVersions(
+  deps: MyDashboardsDeps,
+  viewer: Viewer,
+  pageId: number
+): Promise<{ isOwner: boolean; current: VersionInfo; versions: PageVersionRow[]; canUndo: boolean }> {
+  const page = await requireViewable(deps, viewer, pageId);
+  const current = await deps.getCurrentVersionInfo(pageId);
+  if (!current) throw new MyDashboardsError('No tiene acceso a este tablero.', 403);
+  const isOwner = canRestoreVersion(page, viewer.userId);
+  const versions = isOwner ? await deps.listPageVersions(pageId) : [];
+  return { isOwner, current, versions, canUndo: isOwner && previousVersion(versions, current.currentVersionId) !== null };
+}
+
+/**
+ * "Deshacer" (target 'previous') or restore a chosen version (target = id_version). Owner only.
+ * It does not create a version: it moves current_version_id, so a later save (app or MCP) still
+ * gets the next version number. Audited as a 'save' event ("restore vX -> vY").
+ */
+export async function restorePageVersion(
+  deps: MyDashboardsDeps,
+  viewer: Viewer,
+  pageId: number,
+  target: unknown
+): Promise<{ idVersion: number; version: number }> {
+  await requireMenu(deps, viewer);
+  const page = await deps.getPage(pageId);
+  if (!canRestoreVersion(page, viewer.userId)) {
+    await deps.logEvent({ event: 'denied', pageId, sourceKey: null, viewerUserId: viewer.userId, detail: 'restore version' });
+    throw new MyDashboardsError('Solo el dueño puede deshacer cambios de este tablero.', 403);
+  }
+  const recentSaves = await deps.countRecentEvents(viewer.userId, ['save'], 60);
+  if (recentSaves >= MY_DASHBOARDS_LIMITS.savesPerMinute) throw new MyDashboardsError('Demasiados cambios seguidos. Espere un minuto.', 429);
+  const [current, versions] = await Promise.all([deps.getCurrentVersionInfo(pageId), deps.listPageVersions(pageId)]);
+  const chosen =
+    target === 'previous'
+      ? previousVersion(versions, current?.currentVersionId ?? null)
+      : typeof target === 'number' && Number.isInteger(target)
+        ? versions.find((v) => v.idVersion === target) ?? null
+        : null;
+  if (!chosen) throw new MyDashboardsError(target === 'previous' ? 'No hay una versión anterior.' : 'Esa versión no existe.', target === 'previous' ? 409 : 404);
+  if (chosen.idVersion === current?.currentVersionId) return { idVersion: chosen.idVersion, version: chosen.version };
+  if (!(await deps.setCurrentVersion(pageId, chosen.idVersion))) throw new MyDashboardsError('Esa versión no existe.', 404);
+  await deps.logEvent({
+    event: 'save',
+    pageId,
+    sourceKey: null,
+    viewerUserId: viewer.userId,
+    detail: `restore v${current?.version ?? '?'} -> v${chosen.version}${target === 'previous' ? ' (undo)' : ''}`,
+  });
+  return { idVersion: chosen.idVersion, version: chosen.version };
 }
 
 export async function archiveOwnedPage(deps: MyDashboardsDeps, owner: Viewer, pageId: number): Promise<void> {

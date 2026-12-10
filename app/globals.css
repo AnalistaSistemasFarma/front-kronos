@@ -8962,3 +8962,111 @@ html[data-font='gemini'] .audit-md.chat-md {
 .audit-md .chat-md__table {
   font-size: 11px;
 }
+
+/* ── "Mis tableros" > "Editar con IA" (2026-12-10): chat docked next to the dashboard ──
+   The page reserves the panel's space (no overlay): --dashboard-dock-w on desktop,
+   --dashboard-dock-h (bottom sheet) on phones. Set by components/my-dashboards/DashboardAiDock. */
+body.dashboard-chat-docked .app-page-shell {
+  padding-right: var(--dashboard-dock-w, 0px);
+  padding-bottom: var(--dashboard-dock-h, 0px);
+  transition: padding-right 180ms ease;
+}
+.dashboard-ai-dock {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  background: var(--app-surface, var(--mantine-color-body));
+  box-shadow: 0 0 24px rgba(15, 23, 42, 0.08);
+}
+.dashboard-ai-dock--side,
+.dashboard-ai-dock--collapsed {
+  top: var(--app-header-height);
+  right: 0;
+  bottom: 0;
+  border-left: 1px solid var(--app-border, var(--mantine-color-default-border));
+}
+.dashboard-ai-dock--collapsed {
+  align-items: center;
+  padding-top: 12px;
+}
+.dashboard-ai-dock--sheet {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-top: 1px solid var(--app-border, var(--mantine-color-default-border));
+  border-radius: 16px 16px 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.dashboard-ai-dock__header {
+  border-bottom: 1px solid var(--app-border, var(--mantine-color-default-border));
+}
+.dashboard-ai-dock__resize {
+  position: absolute;
+  left: -4px;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  z-index: 2;
+}
+.dashboard-ai-dock__resize:hover,
+.dashboard-ai-dock__resize:focus-visible {
+  background: linear-gradient(90deg, transparent 3px, var(--mantine-primary-color-filled) 3px, var(--mantine-primary-color-filled) 5px, transparent 5px);
+  outline: none;
+}
+.dashboard-ai-dock__grip {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 4px;
+  cursor: row-resize;
+  touch-action: none;
+}
+.dashboard-ai-dock__grip span {
+  width: 40px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--app-border, var(--mantine-color-default-border));
+}
+/* Note under a message sent with a page context (lib/chat/page-context.ts). */
+.chat-page-context-note {
+  margin-top: 4px;
+  font-size: 11px;
+  opacity: 0.7;
+}
+/* Block an assistant just changed: ~2 s glow and a chip. Static outline with reduced motion. */
+.dash-block {
+  position: relative;
+  border-radius: 8px;
+}
+.dash-block--changed {
+  animation: dash-block-glow 2.2s ease-out;
+}
+@keyframes dash-block-glow {
+  0% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); }
+  15% { box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.55), 0 0 18px 4px rgba(59, 130, 246, 0.35); }
+  100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); }
+}
+.dash-block__chip {
+  position: absolute;
+  top: -10px;
+  right: 8px;
+  z-index: 3;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--mantine-primary-color-filled);
+  color: var(--mantine-primary-color-contrast, #fff);
+  pointer-events: none;
+  animation: dash-block-chip 2.2s ease-out forwards;
+}
+@keyframes dash-block-chip {
+  0% { opacity: 0; transform: translateY(4px); }
+  10%, 80% { opacity: 1; transform: none; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.dashboard-chat-docked .app-page-shell { transition: none; }
+  .dash-block--changed { animation: none; outline: 2px solid var(--mantine-primary-color-filled); outline-offset: 2px; }
+  .dash-block__chip { animation: none; }
+}

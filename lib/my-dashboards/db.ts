@@ -10,6 +10,7 @@ import { getPool, sql } from '../mssqlPool';
 import { sapGetAll, sapLogin, sapLogout } from '../sap/serviceLayer';
 import { endpointListo } from '../dashboards/venta-diaria/access';
 import type { AuditEvent } from './resolve';
+import type { VersionInfo } from './live';
 import type { SqlQuery } from './sources/my-requests';
 import type { SourceRuntime } from './sources/registry';
 import type { AccessRule, CatalogEntry, UserFacts, Viewer } from './types';
@@ -329,6 +330,63 @@ export async function savePageVersion(input: {
 
 export async function archivePage(pageId: number): Promise<void> {
   await prisma.generatedPage.update({ where: { id_page: pageId }, data: { status: 'archived', updated_at: new Date() } });
+}
+
+// ---------------------------------------------------------------------------
+// Versions ("Editar con IA": live update and undo)
+// ---------------------------------------------------------------------------
+
+export interface PageVersionRow {
+  idVersion: number;
+  version: number;
+  createdAt: string;
+  createdByName: string | null;
+  createdByAgent: string | null;
+}
+
+/** Light read for the 3 s polling: current version id, number and author agent (no spec). */
+export async function getCurrentVersionInfo(pageId: number): Promise<VersionInfo | null> {
+  const page = await prisma.generatedPage.findUnique({ where: { id_page: pageId }, select: { current_version_id: true } });
+  if (!page) return null;
+  const v = page.current_version_id
+    ? await prisma.generatedPageVersion.findUnique({
+        where: { id_version: page.current_version_id },
+        select: { version: true, created_by_agent: true, created_at: true },
+      })
+    : null;
+  return {
+    currentVersionId: page.current_version_id ?? null,
+    version: v?.version ?? null,
+    createdByAgent: v?.created_by_agent ?? null,
+    createdAt: v?.created_at.toISOString() ?? null,
+  };
+}
+
+export async function listPageVersions(pageId: number, take = 50): Promise<PageVersionRow[]> {
+  const rows = await prisma.generatedPageVersion.findMany({
+    where: { id_page: pageId },
+    orderBy: { version: 'desc' },
+    take,
+    select: { id_version: true, version: true, created_at: true, created_by: true, created_by_agent: true },
+  });
+  const ids = [...new Set(rows.map((r) => r.created_by))];
+  const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
+  const names = new Map(users.map((u) => [u.id, u.name?.trim() ?? null]));
+  return rows.map((r) => ({
+    idVersion: r.id_version,
+    version: r.version,
+    createdAt: r.created_at.toISOString(),
+    createdByName: names.get(r.created_by) ?? null,
+    createdByAgent: r.created_by_agent,
+  }));
+}
+
+/** Points the page at one of ITS versions (undo / restore). False when the version is not of that page. */
+export async function setCurrentVersion(pageId: number, idVersion: number): Promise<boolean> {
+  const v = await prisma.generatedPageVersion.findFirst({ where: { id_version: idVersion, id_page: pageId }, select: { id_version: true } });
+  if (!v) return false;
+  await prisma.generatedPage.update({ where: { id_page: pageId }, data: { current_version_id: idVersion, updated_at: new Date() } });
+  return true;
 }
 
 // ---------------------------------------------------------------------------
