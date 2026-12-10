@@ -21,6 +21,11 @@ export interface PersonaDto {
   name: string;
 }
 
+/** A person shown with an avatar (photo or initials), e.g. a project responsible (2026-12-10). */
+export interface PersonaAvatarDto extends PersonaDto {
+  avatarUrl: string | null;
+}
+
 /** Lo mínimo para pintar un agente (avatar y nombre). */
 export interface AgenteMiniDto {
   idAgent: number;
@@ -111,6 +116,11 @@ export interface ProyectoResumenDto {
   schedule?: ProjectScheduleDto;
   /** Project owner (2026-12-10), for the portfolio owner filter. */
   owner?: PersonaDto | null;
+  /**
+   * Project responsibles (2026-12-10): the people shown as avatars on the portfolio and used by the
+   * "Responsable" filter. Today the owner (the only leading role). Optional: an older response does not carry it.
+   */
+  responsibles?: PersonaAvatarDto[];
 }
 
 export interface ListaProyectosDto {

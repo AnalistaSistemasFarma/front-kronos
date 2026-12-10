@@ -6,7 +6,7 @@ import { IconAlertCircle, IconAlertTriangle, IconChevronRight, IconCircleCheck, 
 import type { ReactNode } from 'react';
 import AgentAvatar from '../chat/AgentAvatar';
 import { PROJECT_ROLE_LABELS, type ProjectRole } from '../../lib/chat/projects-rules';
-import type { AgenteMiniDto } from '../../lib/proyectos/tipos';
+import type { AgenteMiniDto, PersonaAvatarDto, ProyectoResumenDto } from '../../lib/proyectos/tipos';
 import css from './proyectos.module.css';
 
 /** Corte de celular/tableta: el mismo del chat y del Correo (62em). */
@@ -58,6 +58,40 @@ export function AgentesApilados({
         )}
       </Avatar.Group>
     </Tooltip>
+  );
+}
+
+/** Responsible people of a project (owner first); an older response only carries the owner. */
+export function responsiblesOf(p: ProyectoResumenDto): PersonaAvatarDto[] {
+  if (p.responsibles) return p.responsibles;
+  return p.owner ? [{ ...p.owner, avatarUrl: null }] : [];
+}
+
+/**
+ * Avatars of people (photo, else initials with a stable color — the same face as in the chat and the
+ * project team), overlapped: up to `max` and then "+N". Each avatar has its own tooltip with the full name.
+ */
+export function PersonasApiladas({ personas, size = 22, max = 3 }: { personas: readonly PersonaAvatarDto[]; size?: number; max?: number }) {
+  if (personas.length === 0) return null;
+  const visibles = personas.slice(0, max);
+  const resto = personas.slice(max);
+  return (
+    <Avatar.Group spacing={size / 3} className={css.stackedPeople} data-testid='personas-apiladas'>
+      {visibles.map((p) => (
+        <Tooltip key={p.id} label={p.name} withArrow openDelay={250}>
+          <span className={css.stackedPerson} aria-label={p.name} role='img'>
+            <AgentAvatar code={p.id} displayName={p.name} avatarUrl={p.avatarUrl} size={size} showStatus={false} withTooltip={false} />
+          </span>
+        </Tooltip>
+      ))}
+      {resto.length > 0 && (
+        <Tooltip label={resto.map((p) => p.name).join(', ')} withArrow openDelay={250}>
+          <Avatar size={size} radius='xl' aria-label={`y ${resto.length} más: ${resto.map((p) => p.name).join(', ')}`}>
+            +{resto.length}
+          </Avatar>
+        </Tooltip>
+      )}
+    </Avatar.Group>
   );
 }
 

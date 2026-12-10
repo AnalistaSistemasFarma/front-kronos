@@ -6,7 +6,8 @@ import { useMediaQuery } from '@mantine/hooks';
 import { diasEntre, fechaCortaIso, marcasGantt, posicionBarra, PX_POR_DIA, rangoGantt, type ZoomGantt } from '../../../lib/proyectos/cronograma-rules';
 import { PROJECT_HEALTH_LABELS, PROJECT_STATUS_LABELS, isClosedStatus } from '../../../lib/proyectos/schedule-rules';
 import type { ProjectScheduleDto, ProyectoResumenDto } from '../../../lib/proyectos/tipos';
-import { CONSULTA_ESCRITORIO } from '../ui';
+import AgentAvatar from '../../chat/AgentAvatar';
+import { CONSULTA_ESCRITORIO, PersonasApiladas, responsiblesOf } from '../ui';
 import { scheduleColor } from './ScheduleParts';
 import css from '../cronograma/cronograma.module.css';
 
@@ -126,7 +127,7 @@ export default function PortfolioGantt({
               <div className={css.pista} style={{ width }} />
             </div>
             {g.items.map((r) => (
-              <PortfolioBarRow key={r.project.idProject} row={r} labelWidth={labelWidth} width={width} from={range.desde} to={range.hasta} px={px} year={year} today={today} onOpen={() => onOpen(r.project.idProject)} />
+              <PortfolioBarRow key={r.project.idProject} row={r} desktop={desktop} labelWidth={labelWidth} width={width} from={range.desde} to={range.hasta} px={px} year={year} today={today} onOpen={() => onOpen(r.project.idProject)} />
             ))}
           </div>
         ))}
@@ -137,6 +138,7 @@ export default function PortfolioGantt({
 
 function PortfolioBarRow({
   row,
+  desktop,
   labelWidth,
   width,
   from,
@@ -147,6 +149,7 @@ function PortfolioBarRow({
   onOpen,
 }: {
   row: PortfolioRow;
+  desktop: boolean;
   labelWidth: number;
   width: number;
   from: string;
@@ -168,10 +171,13 @@ function PortfolioBarRow({
   const open = !isClosedStatus(s.status);
   const overrunEnd = open && today > s.plannedEndDate ? today : null;
   const overrun = overrunEnd ? posicionBarra(s.plannedEndDate, overrunEnd, from, px) : null;
+  const responsibles = responsiblesOf(p);
+  const lead = responsibles[0] ?? null;
   const dates = `${fechaCortaIso(s.startDate, year)} → ${fechaCortaIso(s.plannedEndDate, year)}`;
   const description =
     `${p.name}. ${PROJECT_STATUS_LABELS[s.status]}${open ? `, ${PROJECT_HEALTH_LABELS[s.health].toLowerCase()}` : ''}. ` +
     `${dates}. Avance ${s.progress} %.` +
+    (responsibles.length > 0 ? ` ${responsibles.length === 1 ? 'Responsable' : 'Responsables'}: ${responsibles.map((r) => r.name).join(', ')}.` : '') +
     (s.actualEndDate ? ` Cierre real: ${fechaCortaIso(s.actualEndDate, year)}.` : '') +
     (s.datesSuggested ? ' Fechas sugeridas, sin confirmar.' : '');
   const subtitle = [p.owner?.name, PROJECT_STATUS_LABELS[s.status]].filter(Boolean).join(' · ');
@@ -187,6 +193,7 @@ function PortfolioBarRow({
             {subtitle}
           </Text>
         </button>
+        <PersonasApiladas personas={responsibles} size={desktop ? 24 : 20} max={desktop ? 3 : 2} />
       </div>
       <div className={css.pista} style={{ width }}>
         {!outside && (
@@ -194,11 +201,20 @@ function PortfolioBarRow({
             <button type='button' className={css.zonaBarra} style={{ ...style, left: pos.left, width: pos.width }} onClick={onOpen} aria-label={description} data-testid='portafolio-barra'>
               <span className={`${css.barraItem} ${s.status === 'cancelled' ? css.rayada : ''}`} style={s.datesSuggested ? { borderStyle: 'dashed', borderColor: 'var(--mantine-color-dimmed)' } : undefined}>
                 <span className={css.relleno} style={{ width: `${s.progress}%` }} />
-                {pos.width >= 70 && (
-                  <span className={css.barraTexto}>
-                    {s.progress} % · {p.name}
+                {(lead && pos.width >= 26) || pos.width >= 70 ? (
+                  <span style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 2, height: '100%', paddingLeft: lead && pos.width >= 26 ? 2 : 0, minWidth: 0 }}>
+                    {lead && pos.width >= 26 && (
+                      <span aria-hidden='true' style={{ display: 'inline-flex', flexShrink: 0 }} data-testid='portafolio-barra-avatar'>
+                        <AgentAvatar code={lead.id} displayName={lead.name} avatarUrl={lead.avatarUrl} size={16} showStatus={false} withTooltip={false} />
+                      </span>
+                    )}
+                    {pos.width >= 70 && (
+                      <span className={css.barraTexto} style={{ minWidth: 0, flex: 1 }}>
+                        {s.progress} % · {p.name}
+                      </span>
+                    )}
                   </span>
-                )}
+                ) : null}
               </span>
             </button>
           </Tooltip>
