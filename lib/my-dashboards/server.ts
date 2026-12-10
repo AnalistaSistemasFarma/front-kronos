@@ -1,0 +1,70 @@
+/**
+ * Database-backed dependencies of "Mis tableros" for the API routes (server only).
+ */
+import 'server-only';
+import { getServerSession } from 'next-auth';
+import { NextResponse } from 'next/server';
+import { authOptions } from '../../app/api/auth/[...nextauth]/route';
+import { checkAdminPrivileges } from '../access-control';
+import { createGeneralRequest } from '../requests-general/createGeneralRequest';
+import * as db from './db';
+import { MyDashboardsError, type MyDashboardsDeps } from './service';
+import type { Viewer } from './types';
+
+export const NO_STORE = { 'Cache-Control': 'no-store' } as const;
+
+export const dbDeps: MyDashboardsDeps = {
+  hasMenuAccess: db.hasMenuAccess,
+  getUserFacts: db.getUserFacts,
+  loadCatalog: db.loadCatalog,
+  runtime: db.sourceRuntime,
+  logEvent: db.logEvent,
+  countRecentEvents: db.countRecentEvents,
+  listPagesForViewer: db.listPagesForViewer,
+  getPage: db.getPage,
+  canViewPage: db.canViewPage,
+  countOwnerPages: db.countOwnerPages,
+  savePageVersion: db.savePageVersion,
+  archivePage: db.archivePage,
+  findShareProcess: db.findShareProcess,
+  findActiveUsersByEmail: db.findActiveUsersByEmail,
+  existingShares: db.existingShares,
+  async createShareRequest(input) {
+    const { id_request } = await createGeneralRequest({
+      company: input.companyId,
+      subject: input.subject,
+      descripcion: input.description,
+      process: input.processId,
+      createdby: input.requesterId,
+      url: '/process/my-dashboards',
+      formValues: [],
+    });
+    return Number(id_request);
+  },
+  insertPendingShares: db.insertPendingShares,
+  listPendingShares: db.listPendingShares,
+  decideShare: db.decideShare,
+  isAdmin: checkAdminPrivileges,
+};
+
+/** Viewer of the current session, or null (401). */
+export async function sessionViewer(): Promise<Viewer | null> {
+  const session = await getServerSession(authOptions);
+  const email = session?.user?.email;
+  if (!email) return null;
+  return db.getViewerByEmail(email);
+}
+
+/** Maps errors to JSON responses without leaking internals. */
+export function errorResponse(error: unknown, scope: string): NextResponse {
+  if (error instanceof MyDashboardsError) {
+    return NextResponse.json({ error: error.message }, { status: error.status, headers: NO_STORE });
+  }
+  console.error(`[my-dashboards] ${scope}:`, error instanceof Error ? error.message : error);
+  return NextResponse.json({ error: 'Error interno' }, { status: 500, headers: NO_STORE });
+}
+
+export function parseId(value: string): number | null {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}

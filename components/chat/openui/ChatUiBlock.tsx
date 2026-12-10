@@ -204,6 +204,19 @@ function ApprovalCardView({ node }: { node: Extract<ChatUiNode, { kind: 'approva
   );
 }
 
+function NoticeView({ node }: { node: Extract<ChatUiNode, { kind: 'notice' }> }) {
+  return (
+    <Paper withBorder radius='md' p='sm' className='chat-ui__notice' data-testid='chat-ui-notice'>
+      <Text size='sm' fw={600} c={node.tone === 'warning' ? 'orange' : undefined}>
+        {node.title}
+      </Text>
+      <Text size='xs' c='dimmed'>
+        {node.text}
+      </Text>
+    </Paper>
+  );
+}
+
 function NodeView({ node }: { node: ChatUiNode }) {
   switch (node.kind) {
     case 'stack':
@@ -228,7 +241,18 @@ function NodeView({ node }: { node: ChatUiNode }) {
       return <StatCardView node={node} />;
     case 'approval':
       return <ApprovalCardView node={node} />;
+    case 'notice':
+      return <NoticeView node={node} />;
   }
+}
+
+/** Renders an already normalized tree (used by «Mis tableros», whose data is resolved on the server). */
+export function ChatUiTree({ root }: { root: ChatUiNode }) {
+  return (
+    <Box className='chat-ui' data-testid='chat-ui-tree'>
+      <NodeView node={root} />
+    </Box>
+  );
 }
 
 export default function ChatUiBlock({ source, closed }: { source: string; closed: boolean }) {
