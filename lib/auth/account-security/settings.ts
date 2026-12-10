@@ -163,7 +163,7 @@ export const SECURITY_SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     column: 'idle_warning_seconds',
     group: 'session',
     label: 'Aviso antes del cierre (segundos)',
-    help: 'Muestra el aviso con el botón «Seguir conectado» este tiempo antes del cierre.',
+    help: 'Muestra el aviso con el botón "Seguir conectado" este tiempo antes del cierre.',
     spec: { kind: 'number', min: 10, max: 600 },
   },
   {
