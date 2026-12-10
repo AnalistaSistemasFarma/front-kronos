@@ -33,6 +33,8 @@ export interface DashboardTheme {
   officeFont: string;
   /** Logo in /public (light and dark backgrounds); null = use company.company_logo or the name. */
   logo: { light: string; dark: string } | null;
+  /** PNG logo in /public for Office exports (PowerPoint); null = no logo on the slides. */
+  officeLogo: string | null;
   /** Official brand assets are in the repo. False = GSS look with the company accent (pending). */
   official: boolean;
 }
@@ -54,6 +56,7 @@ function accentTheme(key: ThemeKey, label: string, companyNames: string[], accen
     font: null,
     officeFont: 'Calibri',
     logo: null,
+    officeLogo: null,
     official: false,
   };
 }
@@ -69,6 +72,7 @@ export const DASHBOARD_THEMES: Record<ThemeKey, DashboardTheme> = {
     font: null,
     officeFont: 'Calibri',
     logo: { light: '/Logo_Principal.svg', dark: '/Logo_Principal_Blanco_Ancho.svg' },
+    officeLogo: '/brands/gss/logo-gss.png',
     official: true,
   },
   olp: {
@@ -84,6 +88,7 @@ export const DASHBOARD_THEMES: Record<ThemeKey, DashboardTheme> = {
     font: 'Arial, "Helvetica Neue", Helvetica, sans-serif',
     officeFont: 'Arial',
     logo: { light: '/brands/olp/olp-logo.png', dark: '/brands/olp/olp-logo-white.svg' },
+    officeLogo: '/brands/olp/olp-logo.png',
     official: true,
   },
   farmalogica: accentTheme('farmalogica', 'Farmalógica', ['FARMALOGICA S.A.', 'FARMALOGICA'], '#2a8a5f', '#5cc79a'),

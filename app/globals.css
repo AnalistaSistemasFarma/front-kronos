@@ -9109,3 +9109,25 @@ body.dashboard-chat-docked .app-page-shell {
 .dash-theme .mantine-Button-root[data-variant='light'] {
   color: var(--dash-brand);
 }
+
+/* "Mis tableros" > PDF (browser print, 2026-12-10): only the dashboard, with its brand header. */
+@media print {
+  body:has(.dash-theme) .app-header,
+  body:has(.dash-theme) .chat-rail,
+  body:has(.dash-theme) .dashboard-ai-dock,
+  body:has(.dash-theme) .app-page-shell button,
+  body:has(.dash-theme) [data-testid='dashboard-slicers'],
+  body:has(.dash-theme) .mantine-LoadingOverlay-root {
+    display: none !important;
+  }
+  body:has(.dash-theme) .app-page-shell {
+    padding: 0 !important;
+  }
+  .dash-theme .dash-block {
+    break-inside: avoid;
+  }
+  .dash-theme {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
