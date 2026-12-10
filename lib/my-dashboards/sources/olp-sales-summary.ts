@@ -14,6 +14,7 @@
  */
 import { z } from 'zod';
 import type { SourceDataset } from '../types';
+import { timeParamsShape } from '../time-intelligence';
 
 /** Dimension / measure / hierarchy keys of the interactive model (sources/olp-sales-model.ts). */
 export const OLP_DIMENSION_KEYS = ['company', 'zone', 'department', 'city', 'salesperson', 'customer', 'invoice', 'product', 'month', 'date'] as const;
@@ -33,6 +34,7 @@ export const olpSalesParams = z
     rows: z.enum(OLP_DIMENSION_KEYS).optional(),
     columns: z.enum(OLP_DIMENSION_KEYS).optional(),
     values: z.enum(OLP_MEASURE_KEYS).optional(),
+    ...timeParamsShape,
   })
   .strict()
   .refine(

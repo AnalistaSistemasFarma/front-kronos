@@ -87,18 +87,70 @@ const OLP_DIMS = ['company', 'zone', 'department', 'city', 'salesperson', 'custo
 const OLP_MEASURES = ['net_sales', 'invoices', 'units'] as const;
 
 /** Declared model of each source (same as the models in lib/my-dashboards/sources/*.ts). */
-export const SOURCE_MODELS: Record<string, { filterable: readonly string[]; dateDimension: string | null; measureAggregations: Record<string, readonly string[]> }> = {
+export interface SourceModelMirror {
+  filterable: readonly string[];
+  dateDimension: string | null;
+  /** Measures in declaration order (the first one is the default measure). */
+  measureAggregations: Record<string, readonly string[]>;
+  defaultAggregations: Record<string, string>;
+  /** Dimensions of kind month / date. */
+  monthDimensions: readonly string[];
+  dateDimensions: readonly string[];
+}
+
+export const SOURCE_MODELS: Record<string, SourceModelMirror> = {
   my_requests: {
     filterable: ['company', 'process', 'status', 'sla_status', 'month'],
     dateDimension: 'date',
     measureAggregations: { requests: ['count'], age_days: ['avg', 'min', 'max', 'sum'], days_to_due: ['min', 'avg', 'max'] },
+    defaultAggregations: { requests: 'count', age_days: 'avg', days_to_due: 'min' },
+    monthDimensions: ['month'],
+    dateDimensions: ['date'],
   },
   olp_sales_summary: {
     filterable: ['company', 'zone', 'department', 'city', 'salesperson', 'customer', 'product', 'month'],
     dateDimension: 'date',
     measureAggregations: { net_sales: ['sum', 'avg', 'min', 'max', 'count'], invoices: ['count'], units: ['sum', 'avg', 'min', 'max'] },
+    defaultAggregations: { net_sales: 'sum', invoices: 'count', units: 'sum' },
+    monthDimensions: ['month'],
+    dateDimensions: ['date'],
   },
 };
+
+/** Same as COMPARE_MODES / CALC_MODES in lib/my-dashboards/time-intelligence.ts. */
+const COMPARE_MODES = ['previous_year', 'previous_period'] as const;
+const CALC_MODES = ['ytd', 'running_total', 'pct_of_total', 'variation_pct'] as const;
+const timeParams = { compare: z.enum(COMPARE_MODES).optional(), calc: z.enum(CALC_MODES).optional() };
+
+const VIEW_OF_KIND: Record<string, string> = { SourceTable: 'table', SourceChart: 'chart', SourceStat: 'stat', PivotTable: 'pivot' };
+
+/** Same as checkTimeParams in lib/my-dashboards/time-intelligence.ts. */
+function checkTimeParams(model: SourceModelMirror | undefined, params: Record<string, string | number | boolean>, kind: string): string | null {
+  if (params.compare === undefined && params.calc === undefined) return null;
+  if (!model?.dateDimension) return 'compare and calc need a source with a date dimension';
+  const view = VIEW_OF_KIND[kind];
+  if (view === 'table') return 'compare and calc apply to SourceChart, SourceStat and PivotTable';
+  if (params.drill !== undefined || params.series !== undefined) return 'compare and calc cannot be combined with drill or series';
+  const calc = params.calc;
+  if (calc === 'variation_pct' && params.compare === undefined) return 'calc variation_pct needs compare';
+  const measureKey = String((view === 'pivot' ? params.values : params.measure) ?? params.measure ?? params.values ?? Object.keys(model.measureAggregations)[0] ?? '');
+  const agg = params.agg !== undefined ? String(params.agg) : model.defaultAggregations[measureKey];
+  if ((calc === 'ytd' || calc === 'running_total' || calc === 'pct_of_total') && (!agg || (agg !== 'sum' && agg !== 'count'))) {
+    return `calc ${calc} needs a sum or count measure`;
+  }
+  const axis = String((view === 'pivot' ? params.rows : params.groupBy) ?? '');
+  const chrono = model.monthDimensions.includes(axis) || model.dateDimensions.includes(axis);
+  if (calc === 'running_total') {
+    if (view === 'stat') return 'calc running_total needs a month or date axis (SourceChart or PivotTable)';
+    if (!chrono) return 'calc running_total needs groupBy (or pivot rows) on a month or date dimension';
+  }
+  if (calc === 'ytd') {
+    if (view === 'pivot') return 'calc ytd applies to SourceChart and SourceStat';
+    if (view === 'chart' && !model.monthDimensions.includes(axis)) return 'calc ytd on a chart needs groupBy on the month dimension';
+  }
+  if (view === 'pivot' && params.compare !== undefined && params.columns !== undefined) return 'a compared PivotTable takes no columns (the periods are the columns)';
+  return null;
+}
 
 /** Params of each source (same as lib/my-dashboards/sources/*.ts). */
 export const SOURCE_PARAMS: Record<string, z.ZodTypeAny> = {
@@ -119,6 +171,7 @@ export const SOURCE_PARAMS: Record<string, z.ZodTypeAny> = {
       sla: z.string().max(80).regex(SLA_PARAM).optional(),
       series: z.enum(MY_REQUESTS_DIMS).optional(),
       sort: z.enum(['asc', 'desc']).optional(),
+      ...timeParams,
     })
     .strict(),
   olp_sales_summary: z
@@ -133,6 +186,7 @@ export const SOURCE_PARAMS: Record<string, z.ZodTypeAny> = {
       rows: z.enum(OLP_DIMS).optional(),
       columns: z.enum(OLP_DIMS).optional(),
       values: z.enum(OLP_MEASURES).optional(),
+      ...timeParams,
     })
     .strict()
     .refine(
@@ -155,6 +209,8 @@ function checkModelParams(source: string, kind: string, params: Record<string, s
     if (kind !== 'SourceChart') return 'series only applies to SourceChart';
     if (params.series === params.groupBy || params.drill !== undefined) return 'series needs a groupBy dimension different from it (no drill)';
   }
+  const timeError = checkTimeParams(model, params, kind);
+  if (timeError) return timeError;
   if (params.agg !== undefined && model) {
     const aggs = model.measureAggregations[String(params.values ?? params.measure ?? '')];
     if (!aggs) return 'agg needs a measure';
@@ -163,11 +219,15 @@ function checkModelParams(source: string, kind: string, params: Record<string, s
   return null;
 }
 
+/** Same as TIME_PARAMS_HELP in lib/my-dashboards/time-intelligence.ts. */
+export const TIME_PARAMS_HELP =
+  'Time intelligence (any source with a date dimension; SourceChart, SourceStat, PivotTable): compare: "previous_year" | "previous_period" (chart: two series, labels Ene-Dic for previous_year by month, Excel export adds "Variación %"; stat: previous value and variation in the hint; PivotTable without columns: the periods as columns and "Variación %" as total); calc: "ytd" (chart with groupBy "month", or stat) | "running_total" (chart groupBy or pivot rows on month/date) | "pct_of_total" | "variation_pct" (needs compare); ytd, running_total and pct_of_total need a sum or count measure; not with drill or series; each period keeps the source month cap and the oldest date is at most 24 months back.';
+
 export const SOURCE_PARAMS_HELP: Record<string, string> = {
   my_requests:
-    'view: "list" | "by_process" | "by_month" | "by_status" | "by_company" (default "list"); role: "any" | "requester" | "responsible"; months: 1-24 (default 12); limit: 1-200 (default 50). Interactive (filters, cross-filter, drill, pivot): groupBy: "company" | "process" | "status" | "sla_status" | "month" | "date" | "request"; measure: "requests" (count) | "age_days" (avg/min/max/sum) | "days_to_due" (min/avg/max; negative = overdue); agg; drill: "process" (company > process > status > request) | "sla" (sla_status > process > request); sparkline: true; PivotTable {rows, columns, values, agg}. ANS (same rule as the request lists): sla_status values in order "Vencida", "Vence hoy", "Vence en ≤3 días", "A tiempo", "ANS en pausa", "Sin ANS"; sla: fixed block filter by bucket code "overdue" | "due_today" | "due_soon" | "on_time" | "paused" | "no_sla", several joined with "," (e.g. "due_today,due_soon"); series: second dimension of a chart (use type "stacked", e.g. {groupBy: "process", series: "sla_status"}); sort: "asc" | "desc" by the measure (e.g. table {groupBy: "request", measure: "days_to_due", sort: "asc"}). Filterable: company, process, status, sla_status, month; DateRange("date").',
+    `view: "list" | "by_process" | "by_month" | "by_status" | "by_company" (default "list"); role: "any" | "requester" | "responsible"; months: 1-24 (default 12); limit: 1-200 (default 50). Interactive (filters, cross-filter, drill, pivot): groupBy: "company" | "process" | "status" | "sla_status" | "month" | "date" | "request"; measure: "requests" (count) | "age_days" (avg/min/max/sum) | "days_to_due" (min/avg/max; negative = overdue); agg; drill: "process" (company > process > status > request) | "sla" (sla_status > process > request); sparkline: true; PivotTable {rows, columns, values, agg}. ANS (same rule as the request lists): sla_status values in order "Vencida", "Vence hoy", "Vence en ≤3 días", "A tiempo", "ANS en pausa", "Sin ANS"; sla: fixed block filter by bucket code "overdue" | "due_today" | "due_soon" | "on_time" | "paused" | "no_sla", several joined with "," (e.g. "due_today,due_soon"); series: second dimension of a chart (use type "stacked", e.g. {groupBy: "process", series: "sla_status"}); sort: "asc" | "desc" by the measure (e.g. table {groupBy: "request", measure: "days_to_due", sort: "asc"}). Filterable: company, process, status, sla_status, month; DateRange("date"). ${TIME_PARAMS_HELP}`,
   olp_sales_summary:
-    'groupBy: "company" | "zone" | "department" | "city" | "salesperson" | "customer" | "invoice" | "product" | "month" | "date" (default "month"); measure: "net_sales" (sum/avg/min/max/count) | "invoices" (count) | "units" (sum/avg/min/max); agg; months: 1-12 (default 6; product or units at most 3); limit: 1-200 top rows (default 15); drill: "sales" (company > zone > salesperson > customer > document) | "geo" (zone > department > city > customer); sparkline: true; PivotTable {rows, columns, values, agg}. Filterable: company, zone, department, city, salesperson, customer, product, month; DateRange("date").',
+    `groupBy: "company" | "zone" | "department" | "city" | "salesperson" | "customer" | "invoice" | "product" | "month" | "date" (default "month"); measure: "net_sales" (sum/avg/min/max/count) | "invoices" (count) | "units" (sum/avg/min/max); agg; months: 1-12 (default 6; product or units at most 3); limit: 1-200 top rows (default 15); drill: "sales" (company > zone > salesperson > customer > document) | "geo" (zone > department > city > customer); sparkline: true; PivotTable {rows, columns, values, agg}. Filterable: company, zone, department, city, salesperson, customer, product, month; DateRange("date"). ${TIME_PARAMS_HELP}`,
 };
 
 class PolicyError extends Error {}

@@ -24,6 +24,7 @@ import {
   type SlaPause,
 } from '../../requests-general/sla';
 import type { DimensionFilter, FactRow, SourceModel } from '../model';
+import { timeParamsShape } from '../time-intelligence';
 import type { SourceDataset, Viewer } from '../types';
 
 /** Closed statuses (status_case): 2 Resuelto, 3 Cancelado, 6 En Borrador. Everything else is open. */
@@ -67,6 +68,7 @@ export const myRequestsParams = z
     sla: z.string().max(80).regex(SLA_PARAM).optional(),
     series: z.enum(MY_REQUESTS_DIMENSION_KEYS).optional(),
     sort: z.enum(['asc', 'desc']).optional(),
+    ...timeParamsShape,
   })
   .strict();
 
