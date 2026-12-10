@@ -97,7 +97,7 @@ describe('normalizeAgentCodes', () => {
 describe('POST /api/proyectos SIN asistentes (el caso de Juan Mora)', () => {
   it('crea el proyecto de personas: id_agent NULL, perfil «sin-conectores», sin filas de agente', async () => {
     h.designables.mockResolvedValue(new Map()); // Juan no tiene asistentes en OLP
-    const r = await crearProyecto(req('/api/proyectos', 'POST', { name: 'Regulatorio OLP', idCompany: 3, agentCodes: [], suggestTeam: true }));
+    const r = await crearProyecto(req('/api/proyectos', 'POST', { startDate: '2026-12-01', plannedEndDate: '2026-12-31', name: 'Regulatorio OLP', idCompany: 3, agentCodes: [], suggestTeam: true }));
     expect(r.status).toBe(201);
     const data = db.chatProject.create.mock.calls[0][0].data;
     expect(data).toMatchObject({ id_agent: null, profile: 'sin-conectores', id_company: 3 });
@@ -107,19 +107,19 @@ describe('POST /api/proyectos SIN asistentes (el caso de Juan Mora)', () => {
   });
 
   it('sin agentCodes en el cuerpo, igual', async () => {
-    const r = await crearProyecto(req('/api/proyectos', 'POST', { name: 'Regulatorio OLP', idCompany: 3 }));
+    const r = await crearProyecto(req('/api/proyectos', 'POST', { startDate: '2026-12-01', plannedEndDate: '2026-12-31', name: 'Regulatorio OLP', idCompany: 3 }));
     expect(r.status).toBe(201);
   });
 
   it('pedir acceso a código sin asistentes: 400 y no se crea', async () => {
-    const r = await crearProyecto(req('/api/proyectos', 'POST', { name: 'X', idCompany: 3, agentCodes: [], agentPolicy: { codeLevel: 'lectura', repos: ['sapsend'] } }));
+    const r = await crearProyecto(req('/api/proyectos', 'POST', { startDate: '2026-12-01', plannedEndDate: '2026-12-31', name: 'X', idCompany: 3, agentCodes: [], agentPolicy: { codeLevel: 'lectura', repos: ['sapsend'] } }));
     expect([400, 403]).toContain(r.status);
     expect(db.chatProject.create).not.toHaveBeenCalled();
   });
 
   it('CON asistentes sigue igual: perfil obligatorio y agente con el que se creó', async () => {
-    expect((await crearProyecto(req('/api/proyectos', 'POST', { name: 'X', idCompany: 3, agentCodes: ['kepler'] }))).status).toBe(400);
-    const r = await crearProyecto(req('/api/proyectos', 'POST', { name: 'X', idCompany: 3, agentCodes: ['kepler'], profile: 'olp' }));
+    expect((await crearProyecto(req('/api/proyectos', 'POST', { startDate: '2026-12-01', plannedEndDate: '2026-12-31', name: 'X', idCompany: 3, agentCodes: ['kepler'] }))).status).toBe(400);
+    const r = await crearProyecto(req('/api/proyectos', 'POST', { startDate: '2026-12-01', plannedEndDate: '2026-12-31', name: 'X', idCompany: 3, agentCodes: ['kepler'], profile: 'olp' }));
     expect(r.status).toBe(201);
     expect(db.chatProject.create.mock.calls[0][0].data).toMatchObject({ id_agent: 27, profile: 'olp', agents: { create: [{ id_agent: 27, added_by: 'u-juan' }] } });
   });

@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
  */
 const m = vi.hoisted(() => ({ findUnique: vi.fn(), userFindMany: vi.fn() }));
 vi.mock('../../prisma', () => ({
-  prisma: { chatProject: { findUnique: m.findUnique }, user: { findMany: m.userFindMany } },
+  prisma: { chatProject: { findUnique: m.findUnique }, chatProjectTask: { findMany: async () => [] }, user: { findMany: m.userFindMany } },
 }));
 vi.mock('../access', () => ({ getChatAccess: vi.fn() }));
 

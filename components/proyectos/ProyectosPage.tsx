@@ -2,9 +2,22 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ActionIcon, Badge, Button, Card, Group, SegmentedControl, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
+import { ActionIcon, Badge, Button, Card, Collapse, Group, SegmentedControl, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
-import { IconArrowUpRight, IconBrandGithub, IconFolderPlus, IconFolders, IconLink, IconMessages, IconSearch, IconSettings, IconUsers } from '@tabler/icons-react';
+import {
+  IconAdjustmentsHorizontal,
+  IconArrowUpRight,
+  IconBrandGithub,
+  IconFolderPlus,
+  IconFolders,
+  IconLayoutGrid,
+  IconLink,
+  IconMessages,
+  IconSearch,
+  IconSettings,
+  IconTimeline,
+  IconUsers,
+} from '@tabler/icons-react';
 import { apiGet, fechaCorta } from './api';
 import ProjectLogo from './ProjectLogo';
 import CompanyMark from './CompanyMark';
@@ -20,6 +33,38 @@ import { useEstadosAgentes } from './useEstadosAgentes';
 import { markdownToPlainText } from '../../lib/proyectos/markdown-plain';
 import { BadgeSilenciado } from './BotonSilenciar';
 import { resumenTrabajando, vistaEstadoAgente, type EstadoAgenteProyectoDto } from '../../lib/proyectos/estado-agente';
+import { hoyBogota, ZOOM_LABELS, ZOOMS, type ZoomGantt } from '../../lib/proyectos/cronograma-rules';
+import { EMPTY_PORTFOLIO_FILTER, matchesPortfolioFilter, portfolioKpis, type PortfolioFilter, type PortfolioItem } from '../../lib/proyectos/schedule-rules';
+import { HealthBadge, ProgressLine, StatusBadge } from './portfolio/ScheduleParts';
+import { activeKpi, countActiveFilters, filterForKpi, PortfolioFilters, PortfolioKpiCards, type KpiKey } from './portfolio/PortfolioPanel';
+import PortfolioGantt, { type PortfolioRow } from './portfolio/PortfolioGantt';
+
+/** Portfolio view remembered in this browser (2026-12-10). Storage can be blocked: always try/catch. */
+const VIEW_KEY = 'projects.portfolio.view';
+type PortfolioView = 'cards' | 'timeline';
+
+function readStoredView(): PortfolioView {
+  try {
+    return window.localStorage.getItem(VIEW_KEY) === 'timeline' ? 'timeline' : 'cards';
+  } catch {
+    return 'cards';
+  }
+}
+
+/** Portfolio fields of a project (schedule-rules), or null when the response has no schedule. */
+function portfolioItemOf(p: ProyectoResumenDto): PortfolioItem | null {
+  const s = p.schedule;
+  if (!s) return null;
+  return {
+    status: s.status,
+    health: s.health,
+    startDate: s.startDate,
+    plannedEndDate: s.plannedEndDate,
+    actualEndDate: s.actualEndDate,
+    companyId: p.company.idCompany,
+    ownerId: p.owner?.id ?? null,
+  };
+}
 
 /**
  * Módulo «Proyectos» — la lista (/process/proyectos).
@@ -92,6 +137,16 @@ function TarjetaProyecto({ p, onAbrir, estados }: { p: ProyectoResumenDto; onAbr
         </Text>
       )}
 
+      {p.schedule && (
+        <Stack gap={6} data-testid='proyecto-tarjeta-cronograma'>
+          <Group gap={6} wrap='wrap'>
+            <StatusBadge status={p.schedule.status} size='xs' />
+            <HealthBadge health={p.schedule.health} size='xs' />
+          </Group>
+          <ProgressLine schedule={p.schedule} size='xs' />
+        </Stack>
+      )}
+
       {vista && <LineaEstadoAgente vista={vista} subagentes={r.n > 1 ? 'no' : 'resumen'} testId='proyecto-tarjeta-estado' />}
 
       <Group justify='space-between' wrap='nowrap' gap='xs' className={css.cardFooter}>
@@ -126,6 +181,20 @@ export default function ProyectosPage() {
   const [estado, setEstado] = useState<'activos' | 'archivados'>('activos');
   const [busqueda, setBusqueda] = useState('');
   const [nuevoAbierto, setNuevoAbierto] = useState(false);
+  // Portfolio (2026-12-10): cards or timeline, its zoom, the filters and (on the phone) whether they show.
+  const [view, setView] = useState<PortfolioView>('cards');
+  const [zoom, setZoom] = useState<ZoomGantt>('mes');
+  const [filter, setFilter] = useState<PortfolioFilter>(EMPTY_PORTFOLIO_FILTER);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  useEffect(() => setView(readStoredView()), []);
+  const changeView = (v: PortfolioView) => {
+    setView(v);
+    try {
+      window.localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      /* Blocked storage: the choice only lasts this visit. */
+    }
+  };
   // Catálogo de repositorios (2026-10-20): solo la administración ve el botón.
   const [catalogoAdmin, setCatalogoAdmin] = useState(false);
   const [catalogoAbierto, setCatalogoAbierto] = useState(false);
@@ -176,9 +245,37 @@ export default function ProyectosPage() {
     return m;
   }, [estados]);
 
+  const today = datos?.projects.find((p) => p.schedule)?.schedule?.today ?? hoyBogota();
+  // The portfolio (KPIs, filters, timeline) is for active projects that carry a schedule.
+  const portfolio = estado === 'activos' && (datos?.projects ?? []).some((p) => p.schedule);
+  const kpis = useMemo(
+    () => portfolioKpis((datos?.projects ?? []).map(portfolioItemOf).filter((x): x is PortfolioItem => x !== null), today),
+    [datos, today]
+  );
+  const companyOptions = useMemo(() => {
+    const m = new Map<number, string>();
+    for (const p of datos?.projects ?? []) m.set(p.company.idCompany, p.company.companyName);
+    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1], 'es')).map(([id, name]) => ({ value: String(id), label: name }));
+  }, [datos]);
+  const ownerOptions = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const p of datos?.projects ?? []) if (p.owner) m.set(p.owner.id, p.owner.name);
+    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1], 'es')).map(([id, name]) => ({ value: id, label: name }));
+  }, [datos]);
+  const kpiActive = activeKpi(filter, today);
+  const toggleKpi = (k: KpiKey) => setFilter(kpiActive === k ? EMPTY_PORTFOLIO_FILTER : filterForKpi(k, today));
+  const activeFilters = countActiveFilters(filter);
+
   const filtrados = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
-    const lista = datos?.projects ?? [];
+    const todos = datos?.projects ?? [];
+    // Portfolio filters (2026-12-10): only on active projects with a schedule.
+    const lista = portfolio && countActiveFilters(filter) > 0
+      ? todos.filter((p) => {
+          const item = portfolioItemOf(p);
+          return item !== null && matchesPortfolioFilter(item, filter);
+        })
+      : todos;
     if (!q) return lista;
     return lista.filter(
       (p) =>
@@ -187,7 +284,12 @@ export default function ProyectosPage() {
         (p.description ?? '').toLowerCase().includes(q) ||
         p.agents.some((a) => a.displayName.toLowerCase().includes(q))
     );
-  }, [datos, busqueda]);
+  }, [datos, busqueda, portfolio, filter]);
+  const timelineRows = useMemo<PortfolioRow[]>(
+    () => filtrados.filter((p) => p.schedule).map((p) => ({ project: p, schedule: p.schedule! })),
+    [filtrados]
+  );
+  const showTimeline = portfolio && view === 'timeline';
 
   // El asistente es opcional desde el 2026-11-10: basta el permiso del módulo en alguna empresa.
   const puedeCrear = (datos?.companies.length ?? 0) > 0;
@@ -254,7 +356,47 @@ export default function ProyectosPage() {
           radius='xl'
           aria-label='Estado de los proyectos'
         />
+        {portfolio && (
+          <SegmentedControl
+            value={view}
+            onChange={(v) => changeView(v === 'timeline' ? 'timeline' : 'cards')}
+            data={[
+              { value: 'cards', label: <Group gap={6} wrap='nowrap'><IconLayoutGrid size={16} />{escritorio && <span>Tarjetas</span>}</Group> },
+              { value: 'timeline', label: <Group gap={6} wrap='nowrap'><IconTimeline size={16} />{escritorio && <span>Línea de tiempo</span>}</Group> },
+            ]}
+            radius='xl'
+            aria-label='Vista de los proyectos'
+            data-testid='portafolio-vista'
+          />
+        )}
+        {portfolio && !escritorio && (
+          <Button
+            variant={activeFilters > 0 ? 'light' : 'default'}
+            radius='xl'
+            leftSection={<IconAdjustmentsHorizontal size={16} />}
+            onClick={() => setFiltersOpen((o) => !o)}
+            aria-expanded={filtersOpen}
+            data-testid='portafolio-ver-filtros'
+          >
+            Filtros{activeFilters > 0 ? ` (${activeFilters})` : ''}
+          </Button>
+        )}
       </div>
+
+      {portfolio && (
+        <>
+          <PortfolioKpiCards kpis={kpis} active={kpiActive} onToggle={toggleKpi} />
+          <Collapse in={escritorio || filtersOpen}>
+            <PortfolioFilters filter={filter} onChange={setFilter} companies={companyOptions} owners={ownerOptions} />
+          </Collapse>
+          {showTimeline && (
+            <Group gap='xs' px={4} wrap='wrap' justify='space-between'>
+              <SegmentedControl value={zoom} onChange={(v) => setZoom(v as ZoomGantt)} data={ZOOMS.map((z) => ({ value: z, label: ZOOM_LABELS[z] }))} size='xs' data-testid='portafolio-zoom' />
+              <PortfolioLegend />
+            </Group>
+          )}
+        </>
+      )}
 
       {aviso && (
         <div style={{ padding: '0 4px' }}>
@@ -275,6 +417,13 @@ export default function ProyectosPage() {
           </Stack>
         ) : cargando && !datos ? (
           <EsqueletoTarjetas />
+        ) : filtrados.length === 0 && activeFilters > 0 && portfolio ? (
+          <Stack align='center' gap={8} py={48} px='md'>
+            <Text fw={600}>Ningún proyecto coincide con los filtros</Text>
+            <Button variant='light' onClick={() => setFilter(EMPTY_PORTFOLIO_FILTER)}>
+              Limpiar filtros
+            </Button>
+          </Stack>
         ) : filtrados.length === 0 ? (
           <Stack align='center' gap={8} py={48} px='md'>
             <ThemeIcon size={48} radius='xl' variant='light'>
@@ -293,6 +442,8 @@ export default function ProyectosPage() {
               </Button>
             )}
           </Stack>
+        ) : showTimeline ? (
+          <PortfolioGantt rows={timelineRows} today={today} zoom={zoom} onOpen={(id) => router.push(`/process/proyectos/${id}?seccion=cronograma`)} />
         ) : (
           <div className={css.rejilla} style={cargando ? { opacity: 0.6 } : undefined}>
             {filtrados.map((p) => (
@@ -320,5 +471,46 @@ export default function ProyectosPage() {
         />
       )}
     </div>
+  );
+}
+
+/** Legend of the portfolio timeline: health colors while open, status colors once closed. */
+function PortfolioLegend() {
+  const items: { label: string; color: string; hatched?: boolean }[] = [
+    { label: 'Al día', color: 'teal' },
+    { label: 'En riesgo', color: 'orange' },
+    { label: 'Atrasado', color: 'red' },
+    { label: 'Finalizado', color: 'green' },
+    { label: 'Cancelado', color: 'dark' },
+  ];
+  return (
+    <Group gap={12} wrap='wrap' aria-label='Colores de la línea de tiempo' data-testid='portafolio-leyenda'>
+      {items.map((i) => (
+        <Group key={i.label} gap={4} wrap='nowrap'>
+          <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 3, background: `var(--mantine-color-${i.color}-filled)` }} />
+          <Text size='xs' c='dimmed'>
+            {i.label}
+          </Text>
+        </Group>
+      ))}
+      <Group gap={4} wrap='nowrap'>
+        <span style={{ display: 'inline-block', width: 14, height: 8, borderRadius: 2, background: 'repeating-linear-gradient(45deg, var(--mantine-color-red-filled) 0 3px, transparent 3px 6px)' }} />
+        <Text size='xs' c='dimmed'>
+          Atraso sobre el fin planeado
+        </Text>
+      </Group>
+      <Group gap={4} wrap='nowrap'>
+        <span style={{ display: 'inline-block', width: 3, height: 12, borderRadius: 2, background: 'var(--mantine-color-text)' }} />
+        <Text size='xs' c='dimmed'>
+          Cierre real
+        </Text>
+      </Group>
+      <Group gap={4} wrap='nowrap'>
+        <span style={{ display: 'inline-block', width: 2, height: 12, background: 'var(--mantine-color-red-filled)' }} />
+        <Text size='xs' c='dimmed'>
+          Hoy
+        </Text>
+      </Group>
+    </Group>
   );
 }
