@@ -336,9 +336,12 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
             for (const key of check.sourceKeys) {
               await tx.$executeRaw(Prisma.sql`INSERT INTO generated_page_data_source (id_version, source_key) VALUES (${idVersion}, ${key})`);
             }
+            // A null parameter goes as an INT-typed NULL: COALESCE(NULL int, theme) would convert theme to INT
+            // ("Conversion failed ... 'gss' to data type int"). Only touch the column when a theme was given.
+            const themeSet = theme ? Prisma.sql`, theme = ${theme}` : Prisma.empty;
             await tx.$executeRaw(Prisma.sql`
-              UPDATE generated_page SET current_version_id = ${idVersion}, title = ${title}, updated_at = SYSUTCDATETIME(),
-                     theme = COALESCE(${theme}, theme) WHERE id_page = ${pageId}`);
+              UPDATE generated_page SET current_version_id = ${idVersion}, title = ${title}, updated_at = SYSUTCDATETIME()${themeSet}
+               WHERE id_page = ${pageId}`);
             await tx.$executeRaw(Prisma.sql`
               INSERT INTO data_source_query_log (event, id_page, viewer_user_id, agent_code, detail)
               VALUES (N'save', ${pageId}, ${owner.id}, ${ctx.scope.agentCode}, ${`mcp v${version} ${check.sourceKeys.join(',')}`.slice(0, 400)})`);
@@ -358,6 +361,7 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
         } catch (err) {
           const rejected = err instanceof DashboardRejection;
           await ctx.audit.log({ ...audit, outcome: rejected ? 'denied' : 'error', error: (err as Error).message });
+          if (!rejected) console.error('[dashboard_save] error', (err as Error).message);
           return textResult(rejected ? `Rechazado: ${(err as Error).message}` : 'Error: no se pudo guardar el tablero.', true);
         }
       }
