@@ -11,6 +11,7 @@
  */
 import { derivationOf } from './derivations';
 import { SAP_CONNECTION_KEY, SAP_FAMILIES } from './sap-documents';
+import { SAP_VIEW_NAME_PATTERN, SAP_VIEWS_CONNECTION_KEY } from './sap-views';
 import {
   CATALOG_AGGREGATIONS,
   CATALOG_LIMITS,
@@ -78,8 +79,12 @@ export function checkSourceConfig(config: CatalogSourceConfig, knownColumns: Ite
   const warnings: string[] = [];
   if (!SOURCE_KEY_PATTERN.test(config.key)) errors.push('clave de origen inválida');
   if (config.originType === 'sql_view') {
-    if (!CONNECTION_KEY_PATTERN.test(config.connection) || config.connection === SAP_CONNECTION_KEY) errors.push('conexión no permitida');
+    if (!CONNECTION_KEY_PATTERN.test(config.connection) || config.connection === SAP_CONNECTION_KEY || config.connection === SAP_VIEWS_CONNECTION_KEY) errors.push('conexión no permitida');
     if (!OBJECT_NAME_PATTERN.test(config.object)) errors.push('la vista debe ser esquema.vista');
+  } else if (config.originType === 'sap_view') {
+    if (config.connection !== SAP_VIEWS_CONNECTION_KEY) errors.push('las vistas de SAP se leen solo por el Service Layer (sap_sl_views)');
+    if (!SAP_VIEW_NAME_PATTERN.test(config.object)) errors.push('nombre de vista SAP inválido');
+    if (config.rules.some((r) => r.type !== 'all' && r.type !== 'company')) errors.push('en vistas SAP solo aplican las reglas de empresa o todas');
   } else if (config.originType === 'sap_documents') {
     if (config.connection !== SAP_CONNECTION_KEY) errors.push('los documentos SAP se leen solo por Service Layer');
     if (!SAP_FAMILY_PATTERN.test(config.object) || !SAP_FAMILIES.has(config.object)) errors.push('familia de documentos SAP desconocida');

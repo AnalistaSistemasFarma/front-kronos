@@ -25,6 +25,7 @@ import type { CatalogField, CatalogSourceConfig } from './types';
 import { VALUE_MAPS, valueMapResolver, type ValueMapRow } from './value-maps';
 import { baseHeadersPath, baseRanges, indexBaseHeaders, type BaseHeader, type BaseRef } from './sap-links';
 import { attachLines, isSapLineColumn, paymentInvoiceType, lookupsNeeded, SAP_FAMILIES, sapDocumentRows, sapFamilyPaths, type SapCrossjoinRow, type SapDocument, type SapLookups } from './sap-documents';
+import { sapViewPath } from './sap-views';
 
 /** Read-only Service Layer access (the same path as olp_sales_summary). */
 export interface CatalogSapDeps {
@@ -34,6 +35,39 @@ export interface CatalogSapDeps {
   /** Companies with an active Service Layer endpoint (id + name). */
   companies(): Promise<Array<{ id: number; name: string }>>;
   getAll<T>(companyId: number, path: string, cap: number): Promise<T[]>;
+}
+
+/**
+ * Rows of a sap_view origin (./sap-views.ts): the view exposed to the Service Layer, read from each
+ * viewer company that has it (SQLViews), one after another, with only the columns the fields use.
+ */
+async function loadSapViewRows(config: CatalogSourceConfig, viewer: Viewer, window: { from: string; to: string } | null, columns: readonly string[], sap: CatalogSapDeps): Promise<{ rows: Array<Record<string, unknown>>; truncated: boolean; companyId: number | null }> {
+  if (!sap.enabled) throw new SourceUserError('Las fuentes de SAP están apagadas en este ambiente.', 503);
+  if (config.rules.length === 0) return { rows: [], truncated: false, companyId: null };
+  let allowed = viewer.companyIds;
+  for (const r of config.rules) if (r.type === 'company' && r.mapping.companies?.length) allowed = allowed.filter((c) => r.mapping.companies!.includes(c));
+  const companies = (await sap.companies()).filter((c) => allowed.includes(c.id));
+  const cap = config.maxFacts;
+  const path = sapViewPath(config.object, columns, config.dateColumn, window);
+  const rows: Array<Record<string, unknown>> = [];
+  let truncated = false;
+  let read = 0;
+  let lastCompany: number | null = null;
+  for (const company of companies) {
+    const views = await cachedLookup(`views|${company.id}`, () => sap.getAll<{ Name?: string }>(company.id, 'SQLViews?$select=Name', 1000));
+    if (!views.some((v) => String(v.Name ?? '').toLowerCase() === config.object.toLowerCase())) continue;
+    try {
+      const got = await sap.getAll<Record<string, unknown>>(company.id, path, cap);
+      if (got.length >= cap) truncated = true;
+      for (const r of got) rows.push({ ...r, CompanyId: company.id, CompanyName: company.name });
+      read += 1;
+      lastCompany = company.id;
+    } catch (error) {
+      // A company whose copy of the view lacks a column answers 400: the others still count.
+      console.warn(`[data-catalog] ${config.key}: view ${config.object} of company ${company.id} failed:`, error instanceof Error ? error.message.slice(0, 200) : error);
+    }
+  }
+  return { rows, truncated: truncated || rows.length > cap, companyId: read === 1 ? lastCompany : null };
 }
 
 export interface CatalogRuntimeDeps {
@@ -309,6 +343,13 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
       else if (f.columnName) columns.push(f.columnName);
     }
     if (config.dateColumn) columns.push(config.dateColumn);
+    if (config.originType === 'sap_view') {
+      if (!deps.sap) throw new SourceUserError('Las fuentes de SAP no están disponibles.', 503);
+      const earliestSap = salesWindow(config.maxLookbackMonths, now()).from;
+      const w = config.dateColumn ? { from: req.window.from < earliestSap ? earliestSap : req.window.from, to: req.window.to } : null;
+      const viewRows = await loadSapViewRows(config, viewer, w, columns, deps.sap);
+      return { facts: toFacts(viewRows.rows.slice(0, config.maxFacts), fields), truncated: viewRows.truncated, companyId: viewRows.companyId };
+    }
     if (config.originType === 'sap_documents') {
       if (!deps.sap) throw new SourceUserError('Las fuentes de SAP no están disponibles.', 503);
       const earliestSap = salesWindow(config.maxLookbackMonths, now()).from;
