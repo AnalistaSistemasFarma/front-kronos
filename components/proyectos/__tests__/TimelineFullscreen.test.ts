@@ -33,9 +33,14 @@ describe('FullscreenButton', () => {
   });
 });
 
+type FrameProps = Parameters<typeof TimelineFrame>[0];
+// Children go as createElement's third argument (react/no-children-prop).
+const frame = (props: Omit<FrameProps, 'children'>, child: FrameProps['children']) =>
+  createElement(TimelineFrame, props as FrameProps, child);
+
 describe('TimelineFrame', () => {
   it('normal: no header, no full-screen attribute, children inside', () => {
-    const html = render(createElement(TimelineFrame, { fs: state(null), title: 'Cronograma', testId: 'marco', children: createElement('p', null, 'chart') }));
+    const html = render(frame({ fs: state(null), title: 'Cronograma', testId: 'marco' }, createElement('p', null, 'chart')));
     expect(html).toContain('class="fullscreenFrame"');
     expect(html).not.toContain('data-fullscreen');
     expect(html).not.toContain('marco-salir');
@@ -43,7 +48,7 @@ describe('TimelineFrame', () => {
   });
 
   it('native: header with the title and "Salir (Esc)"', () => {
-    const html = render(createElement(TimelineFrame, { fs: state('native'), title: 'Cronograma · Alfa', testId: 'marco', children: 'x' }));
+    const html = render(frame({ fs: state('native'), title: 'Cronograma · Alfa', testId: 'marco' }, 'x'));
     expect(html).toContain('data-fullscreen="native"');
     expect(html).toContain('Cronograma · Alfa');
     expect(html).toContain('Salir (Esc)');
@@ -51,7 +56,7 @@ describe('TimelineFrame', () => {
   });
 
   it('overlay (iPhone): the fixed layer with a close button', () => {
-    const html = render(createElement(TimelineFrame, { fs: state('overlay'), title: 'Cronograma', testId: 'marco', children: 'x' }));
+    const html = render(frame({ fs: state('overlay'), title: 'Cronograma', testId: 'marco' }, 'x'));
     expect(html).toContain('data-fullscreen="overlay"');
     expect(html).toContain('data-testid="marco-salir"');
     expect(html).not.toContain('(Esc)');
