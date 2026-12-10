@@ -26,7 +26,7 @@ export const PAGE_POLICY = {
   maxFilterNodes: 8,
 } as const;
 /** Same as PAGE_CHART_TYPES in lib/my-dashboards/definition.ts. */
-export const PAGE_CHART_TYPES = ['bar', 'barH', 'stacked', 'line', 'area', 'pie', 'donut', 'funnel'] as const;
+export const PAGE_CHART_TYPES = ['bar', 'barH', 'stacked', 'stackedH', 'line', 'area', 'pie', 'donut', 'funnel', 'heatmap'] as const;
 export const SOURCE_KEY_PATTERN = /^[a-z][a-z0-9_]{1,63}$/;
 const PARAM_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]{0,31}$/;
 const DIMENSION_KEY_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
@@ -79,7 +79,7 @@ let cachedParser: ReturnType<typeof createParser> | null = null;
 const parser = () => (cachedParser ??= createParser(library.toJSONSchema(), 'Stack'));
 
 const AGG = ['sum', 'avg', 'count', 'min', 'max'] as const;
-const MY_REQUESTS_DIMS = ['company', 'process', 'status', 'sla_status', 'month', 'date', 'request'] as const;
+const MY_REQUESTS_DIMS = ['company', 'process', 'status', 'sla_status', 'month', 'week', 'date', 'request'] as const;
 const MY_REQUESTS_MEASURES = ['requests', 'age_days', 'days_to_due'] as const;
 /** Same as SLA_PARAM in lib/my-dashboards/sources/my-requests.ts (bucket codes of DUE_BUCKETS, joined with ","). */
 export const SLA_PARAM = /^(overdue|due_today|due_soon|on_time|paused|no_sla)(,(overdue|due_today|due_soon|on_time|paused|no_sla)){0,5}$/;
@@ -100,7 +100,7 @@ export interface SourceModelMirror {
 
 export const SOURCE_MODELS: Record<string, SourceModelMirror> = {
   my_requests: {
-    filterable: ['company', 'process', 'status', 'sla_status', 'month'],
+    filterable: ['company', 'process', 'status', 'sla_status', 'month', 'week'],
     dateDimension: 'date',
     measureAggregations: { requests: ['count'], age_days: ['avg', 'min', 'max', 'sum'], days_to_due: ['min', 'avg', 'max'] },
     defaultAggregations: { requests: 'count', age_days: 'avg', days_to_due: 'min' },
@@ -225,7 +225,7 @@ export const TIME_PARAMS_HELP =
 
 export const SOURCE_PARAMS_HELP: Record<string, string> = {
   my_requests:
-    `view: "list" | "by_process" | "by_month" | "by_status" | "by_company" (default "list"); role: "any" | "requester" | "responsible"; months: 1-24 (default 12); limit: 1-200 (default 50). Interactive (filters, cross-filter, drill, pivot): groupBy: "company" | "process" | "status" | "sla_status" | "month" | "date" | "request"; measure: "requests" (count) | "age_days" (avg/min/max/sum) | "days_to_due" (min/avg/max; negative = overdue); agg; drill: "process" (company > process > status > request) | "sla" (sla_status > process > request); sparkline: true; PivotTable {rows, columns, values, agg}. ANS (same rule as the request lists): sla_status values in order "Vencida", "Vence hoy", "Vence en ≤3 días", "A tiempo", "ANS en pausa", "Sin ANS"; sla: fixed block filter by bucket code "overdue" | "due_today" | "due_soon" | "on_time" | "paused" | "no_sla", several joined with "," (e.g. "due_today,due_soon"); series: second dimension of a chart (use type "stacked", e.g. {groupBy: "process", series: "sla_status"}); sort: "asc" | "desc" by the measure (e.g. table {groupBy: "request", measure: "days_to_due", sort: "asc"}). Filterable: company, process, status, sla_status, month; DateRange("date"). ${TIME_PARAMS_HELP}`,
+    `view: "list" | "by_process" | "by_month" | "by_status" | "by_company" (default "list"); role: "any" | "requester" | "responsible"; months: 1-24 (default 12); limit: 1-200 (default 50). Interactive (filters, cross-filter, drill, pivot): groupBy: "company" | "process" | "status" | "sla_status" | "month" | "week" | "date" | "request"; measure: "requests" (count) | "age_days" (avg/min/max/sum) | "days_to_due" (min/avg/max; negative = overdue); agg; drill: "process" (company > process > status > request) | "sla" (sla_status > process > request); sparkline: true; PivotTable {rows, columns, values, agg}. ANS (same rule as the request lists): sla_status values in order "Vencida", "Vence hoy", "Vence en ≤3 días", "A tiempo", "ANS en pausa", "Sin ANS"; sla: fixed block filter by bucket code "overdue" | "due_today" | "due_soon" | "on_time" | "paused" | "no_sla", several joined with "," (e.g. "due_today,due_soon"); series: second dimension of a chart (use type "stacked" or "stackedH", e.g. {groupBy: "process", series: "sla_status"}; with type "heatmap" groupBy is the rows and series the columns, e.g. {groupBy: "process", series: "week"}); week = ISO week (Monday start) of the creation date, labels "Sem 49 · 30 nov" in chronological order; sort: "asc" | "desc" by the measure (e.g. table {groupBy: "request", measure: "days_to_due", sort: "asc"}). Filterable: company, process, status, sla_status, month, week; DateRange("date"). ${TIME_PARAMS_HELP}`,
   olp_sales_summary:
     `groupBy: "company" | "zone" | "department" | "city" | "salesperson" | "customer" | "invoice" | "product" | "month" | "date" (default "month"); measure: "net_sales" (sum/avg/min/max/count) | "invoices" (count) | "units" (sum/avg/min/max); agg; months: 1-12 (default 6; product or units at most 3); limit: 1-200 top rows (default 15); drill: "sales" (company > zone > salesperson > customer > document) | "geo" (zone > department > city > customer); sparkline: true; PivotTable {rows, columns, values, agg}. Filterable: company, zone, department, city, salesperson, customer, product, month; DateRange("date"). ${TIME_PARAMS_HELP}`,
 };
@@ -407,7 +407,7 @@ export function cleanTitle(value: unknown): string | null {
 /** Short guide for the agent (returned by dashboard_sources_list). */
 export function pageGuide(): string {
   return [
-    'Write the page in OpenUI Lang. Allowed components: Stack([children], "row"|"column"), SourceTable(source, params, caption), SourceChart(source, params, "bar"|"barH"|"stacked"|"line"|"area"|"pie"|"donut"|"funnel", title), SourceStat(source, params, label, hint), PivotTable(source, {rows, columns, values, agg}, title), Slicer(dimension, label) and DateRange("date", label, months).',
+    'Write the page in OpenUI Lang. Allowed components: Stack([children], "row"|"column"), SourceTable(source, params, caption), SourceChart(source, params, "bar"|"barH"|"stacked"|"stackedH"|"line"|"area"|"pie"|"donut"|"funnel"|"heatmap", title), SourceStat(source, params, label, hint), PivotTable(source, {rows, columns, values, agg}, title), Slicer(dimension, label) and DateRange("date", label, months).',
     'Interactivity: Slicer and DateRange are global slicers for every block whose source declares the dimension; clicking a bar, slice or table row cross-filters the other blocks; {drill: "<hierarchy>"} drills down level by level; the viewer can change the pivot rows, columns, values and aggregation, and export the current view to Excel.',
     'The page stores only this definition: never data, SQL or URLs. The server fills every component with the data of the person who opens the page.',
     `Use only the sources listed for the owner. SourceChart needs a grouped view. At most ${PAGE_POLICY.maxSourceNodes} data components and ${PAGE_POLICY.maxDepth} levels of Stack.`,

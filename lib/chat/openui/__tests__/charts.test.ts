@@ -31,7 +31,7 @@ function collectCharts(node: ChatUiNode): ChartLeaf[] {
 }
 
 describe('Chart types', () => {
-  it.each(['bar', 'barH', 'stacked', 'line', 'area', 'combo', 'heatmap'] as const)('%s keeps every series', (type) => {
+  it.each(['bar', 'barH', 'stacked', 'stackedH', 'line', 'area', 'combo', 'heatmap'] as const)('%s keeps every series', (type) => {
     const c = chart(`root = Chart("${type}", ${labels}, ${two}, "T")`);
     expect(c.chartType).toBe(type);
     expect(c.series).toHaveLength(2);

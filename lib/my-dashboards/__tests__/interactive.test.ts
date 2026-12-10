@@ -8,6 +8,7 @@ import {
   parseDashboardState,
   resolveInteractive,
   toggleCrossFilter,
+  toggleCrossFilterCell,
   type DashboardState,
   type InteractiveDeps,
 } from '../interactive';
@@ -106,6 +107,22 @@ describe('cross-filter state', () => {
     expect(state).toHaveLength(2);
     state = toggleCrossFilter(state, { dimension: 'zone', value: 'Andina', origin: 1 });
     expect(state).toEqual([{ dimension: 'salesperson', value: 'Ana', origin: 2 }]);
+  });
+
+  it('a heatmap cell filters both dimensions; the same cell clears them; a row click replaces them', () => {
+    const row = { dimension: 'process', value: 'Compras', origin: 3 };
+    const col = { dimension: 'week', value: 'Sem 50 · 7 dic', origin: 3 };
+    let state = toggleCrossFilterCell([{ dimension: 'zone', value: 'Caribe', origin: 1 }], row, col);
+    expect(state).toEqual([{ dimension: 'zone', value: 'Caribe', origin: 1 }, row, col]);
+    expect(filtersForBlock({ filters: [], crossFilters: state }, 0)).toEqual([
+      { dimension: 'zone', values: ['Caribe'] },
+      { dimension: 'process', values: ['Compras'] },
+      { dimension: 'week', values: ['Sem 50 · 7 dic'] },
+    ]);
+    expect(toggleCrossFilterCell(state, row, col)).toEqual([{ dimension: 'zone', value: 'Caribe', origin: 1 }]);
+    // A row-header click of the same block replaces the cell filter (the same row toggles off).
+    state = toggleCrossFilter(state, { dimension: 'process', value: 'Pagos', origin: 3 });
+    expect(state).toEqual([{ dimension: 'zone', value: 'Caribe', origin: 1 }, { dimension: 'process', value: 'Pagos', origin: 3 }]);
   });
 
   it('the origin block is not filtered by its own click; slicers and clicks intersect', () => {

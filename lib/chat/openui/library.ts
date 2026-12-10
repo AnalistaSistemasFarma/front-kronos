@@ -71,6 +71,7 @@ export const CHART_TYPES = [
   'bar',
   'barH',
   'stacked',
+  'stackedH',
   'line',
   'area',
   'pie',
@@ -100,7 +101,7 @@ export const Chart = defineComponent({
   name: 'Chart',
   description: [
     'Chart. labels are the categories (X axis, slices or stages); each series has one value per label.',
-    'Types: "bar" vertical bars; "barH" horizontal bars (long names, rankings); "stacked" stacked bars (parts of a total);',
+    'Types: "bar" vertical bars; "barH" horizontal bars (long names, rankings); "stacked" stacked bars (parts of a total); "stackedH" horizontal stacked bars (parts of a total with long names);',
     '"line" trend; "area" trend with filled area; "pie" and "donut" share of a total (first series only; donut shows the total in the center);',
     '"combo" bars plus the LAST series as a line on a secondary right axis (e.g. amount + % of goal);',
     '"funnel" stages in order (first series only, e.g. oferta -> pedido -> factura);',
@@ -186,7 +187,7 @@ export function buildChatUiPrompt(): string {
       'A button (ApprovalCard option) only posts its reply text as the person\'s message; you must still validate permissions before acting on it.',
       `At most ${OPENUI_LIMITS.maxTableRows} table rows, ${OPENUI_LIMITS.maxTableColumns} columns, ${OPENUI_LIMITS.maxChartSeries} chart series, ${OPENUI_LIMITS.maxChartSlices} pie/donut/funnel items, ${OPENUI_LIMITS.maxHeatmapRows} heatmap rows (${OPENUI_LIMITS.maxHeatmapCells} cells) and ${OPENUI_LIMITS.maxApprovalOptions} approval options.`,
       'Write numbers as plain numbers (1234567.5, never "1.234.567"); the chart formats them in Colombian Spanish. Use options {unit: "%"} or {currency: true} instead of putting units in labels.',
-      'Pick the chart for the question: trend -> line/area; compare categories -> bar/barH; parts of a total -> stacked/pie/donut; amount + rate -> combo; process stages -> funnel; goal progress -> gauge; day x hour patterns -> heatmap.',
+      'Pick the chart for the question: trend -> line/area; compare categories -> bar/barH; parts of a total -> stacked/stackedH/pie/donut; amount + rate -> combo; process stages -> funnel; goal progress -> gauge; day x hour patterns -> heatmap.',
       'Always write a one-line plain-text summary outside the block: Teams, Telegram and email only show text.',
     ],
     examples: [

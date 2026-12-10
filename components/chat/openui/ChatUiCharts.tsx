@@ -12,7 +12,7 @@ import { formatChartValue, formatPercent, rightAxisFormat } from '../../../lib/c
  * OpenUI Chart renderer (all chart kinds) and the StatCard sparkline.
  *
  * Chart.js (already used by the dashboards through ChartBox) draws bar, barH,
- * stacked, line, area, pie, donut and combo. Funnel, gauge and heatmap are
+ * stacked, stackedH, line, area, pie, donut and combo. Funnel, gauge and heatmap are
  * plain HTML/SVG: Chart.js has no native kind for them and no plugin is added.
  * Colors come from the dashboard palette (light/dark); motion is turned off
  * with prefers-reduced-motion.
@@ -27,6 +27,10 @@ export type ChartNode = Extract<ChatUiNode, { kind: 'chart' }>;
 export interface ChartSelection {
   onSelect?: (index: number) => void;
   selected?: number | null;
+  /** Heatmap: click on a cell (row = series index, column = label index). */
+  onSelectCell?: (row: number, column: number) => void;
+  /** Heatmap: selected column (label index); `selected` is the selected row. */
+  selectedColumn?: number | null;
 }
 
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
@@ -57,6 +61,7 @@ function ariaLabel(node: ChartNode): string {
     bar: 'Gráfico de barras',
     barH: 'Gráfico de barras horizontales',
     stacked: 'Gráfico de barras apiladas',
+    stackedH: 'Gráfico de barras horizontales apiladas',
     line: 'Gráfico de líneas',
     area: 'Gráfico de área',
     pie: 'Gráfico circular',
@@ -73,12 +78,12 @@ function ariaLabel(node: ChartNode): string {
 // Chart.js kinds
 // ---------------------------------------------------------------------------
 
-type CartesianKind = 'bar' | 'barH' | 'stacked' | 'line' | 'area' | 'combo';
+type CartesianKind = 'bar' | 'barH' | 'stacked' | 'stackedH' | 'line' | 'area' | 'combo';
 
 function CartesianChart({ node, kind, reduced, onSelect, selected }: { node: ChartNode; kind: CartesianKind; reduced: boolean } & ChartSelection) {
   const { categoricalPalette, labelColor } = useDashboardChartPalette();
   const format = node.format;
-  const horizontal = kind === 'barH';
+  const horizontal = kind === 'barH' || kind === 'stackedH';
   const lineLike = kind === 'line' || kind === 'area';
   const lastIndex = node.series.length - 1;
 
@@ -135,9 +140,9 @@ function CartesianChart({ node, kind, reduced, onSelect, selected }: { node: Cha
   const options = useMemo(() => {
     const valueTicks = { color: labelColor, callback: (v: string | number) => formatChartValue(Number(v), format, { compact: true }) };
     const categoryTicks = { color: labelColor, autoSkip: true, maxRotation: 30 };
-    const stacked = kind === 'stacked';
+    const stacked = kind === 'stacked' || kind === 'stackedH';
     const scales: Record<string, unknown> = horizontal
-      ? { x: { beginAtZero: true, ticks: valueTicks }, y: { ticks: { ...categoryTicks, maxRotation: 0 } } }
+      ? { x: { stacked, beginAtZero: true, ticks: valueTicks }, y: { stacked, ticks: { ...categoryTicks, maxRotation: 0 } } }
       : {
           x: { stacked, ticks: categoryTicks },
           y: { stacked, beginAtZero: true, ticks: valueTicks },
@@ -414,7 +419,7 @@ function GaugeChart({ node, reduced }: { node: ChartNode; reduced: boolean }) {
   );
 }
 
-function HeatmapChart({ node, reduced }: { node: ChartNode; reduced: boolean }) {
+function HeatmapChart({ node, reduced, onSelect, selected, onSelectCell, selectedColumn }: { node: ChartNode; reduced: boolean } & ChartSelection) {
   const { categoricalPalette, isDark } = useDashboardChartPalette();
   const shown = useEntrance(reduced);
   const base = categoricalPalette[0];
@@ -422,6 +427,8 @@ function HeatmapChart({ node, reduced }: { node: ChartNode; reduced: boolean }) 
   const min = Math.min(...all);
   const max = Math.max(...all);
   const span = max - min || 1;
+  const hasRow = selected !== null && selected !== undefined;
+  const hasColumn = selectedColumn !== null && selectedColumn !== undefined;
   const cellStyle: CSSProperties = { padding: '4px 2px', textAlign: 'center', fontSize: 11, minWidth: 30, borderRadius: 4 };
   return (
     <Box>
@@ -440,22 +447,30 @@ function HeatmapChart({ node, reduced }: { node: ChartNode; reduced: boolean }) 
           <tbody>
             {node.series.map((s, r) => (
               <tr key={r}>
-                <th scope='row' style={{ fontSize: 11, fontWeight: 600, textAlign: 'left', paddingRight: 6, whiteSpace: 'nowrap' }}>
+                <th
+                  scope='row'
+                  onClick={onSelect ? () => onSelect(r) : undefined}
+                  style={{ fontSize: 11, fontWeight: 600, textAlign: 'left', paddingRight: 6, whiteSpace: 'nowrap', cursor: onSelect ? 'pointer' : undefined }}
+                >
                   {s.name}
                 </th>
                 {node.labels.map((l, c) => {
                   const v = s.values[c];
                   const t = v === undefined ? 0 : (v - min) / span;
                   const strong = t > 0.55;
+                  const dimmed = (hasRow && selected !== r) || (hasColumn && selectedColumn !== c);
+                  const click = onSelectCell ? () => onSelectCell(r, c) : onSelect ? () => onSelect(r) : undefined;
                   return (
                     <td
                       key={c}
                       title={`${s.name} · ${l}: ${v === undefined ? '-' : formatChartValue(v, node.format)}`}
+                      onClick={click}
                       style={{
                         ...cellStyle,
+                        cursor: click ? 'pointer' : undefined,
                         background: v === undefined ? 'transparent' : alpha(base, 0.08 + t * 0.87),
                         color: strong ? '#ffffff' : undefined,
-                        opacity: shown ? 1 : 0,
+                        opacity: shown ? (dimmed ? 0.35 : 1) : 0,
                         transition: reduced ? undefined : `opacity 500ms ease ${Math.min(400, (r + c) * 15)}ms, background-color 600ms ease`,
                       }}
                     >
@@ -481,7 +496,7 @@ function HeatmapChart({ node, reduced }: { node: ChartNode; reduced: boolean }) 
   );
 }
 
-export function ChartView({ node, onSelect, selected }: { node: ChartNode } & ChartSelection) {
+export function ChartView({ node, onSelect, selected, onSelectCell, selectedColumn }: { node: ChartNode } & ChartSelection) {
   const reduced = usePrefersReducedMotion();
   let body: ReactNode;
   switch (node.chartType) {
@@ -496,7 +511,7 @@ export function ChartView({ node, onSelect, selected }: { node: ChartNode } & Ch
       body = <GaugeChart node={node} reduced={reduced} />;
       break;
     case 'heatmap':
-      body = <HeatmapChart node={node} reduced={reduced} />;
+      body = <HeatmapChart node={node} reduced={reduced} onSelect={onSelect} selected={selected} onSelectCell={onSelectCell} selectedColumn={selectedColumn} />;
       break;
     default:
       body = <CartesianChart node={node} kind={node.chartType} reduced={reduced} onSelect={onSelect} selected={selected} />;
