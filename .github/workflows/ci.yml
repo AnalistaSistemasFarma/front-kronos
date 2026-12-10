@@ -22,6 +22,12 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# @openuidev/lang-core sends anonymous install telemetry from its postinstall
+# script; opt out on every install this workflow runs.
+env:
+  OPENUI_TELEMETRY_DISABLED: '1'
+  DO_NOT_TRACK: '1'
+
 jobs:
   # ---------------------------------------------------------------------------
   # English-only code (rule from Nicolás Rivera, 2026-11-27): identifiers,
