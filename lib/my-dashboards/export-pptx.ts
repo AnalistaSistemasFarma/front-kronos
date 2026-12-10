@@ -30,7 +30,7 @@ export const DECK_LIMITS = {
   cellChars: 60,
 } as const;
 
-export type NativeChartKind = 'bar' | 'barH' | 'stacked' | 'stackedH' | 'line' | 'area' | 'pie' | 'doughnut';
+export type NativeChartKind = 'bar' | 'barH' | 'stacked' | 'stackedH' | 'line' | 'area' | 'pie' | 'doughnut' | 'combo';
 
 export type DeckSlide =
   | { kind: 'title'; title: string; subtitle: string; filters: string; generated: string; viewer: string }
@@ -42,6 +42,8 @@ export type DeckSlide =
       labels: string[];
       series: Array<{ name: string; values: number[] }>;
       valueFormat: string;
+      /** combo: number format of the line on the right axis. */
+      rightFormat?: string;
       note?: string;
     }
   | { kind: 'table'; title: string; columns: string[]; rows: string[][]; note?: string }
@@ -63,7 +65,7 @@ const NATIVE: Record<string, NativeChartKind | undefined> = {
   area: 'area',
   pie: 'pie',
   donut: 'doughnut',
-  combo: 'bar',
+  combo: 'combo',
   funnel: 'barH',
 };
 
@@ -131,6 +133,7 @@ function chartSlides(title: string, leaf: Extract<ChatUiLeaf, { kind: 'chart' }>
     labels: labels.map(clip),
     series: native === 'pie' || native === 'doughnut' ? series.slice(0, 1) : series,
     valueFormat: chartFormatCode(leaf),
+    ...(native === 'combo' ? { rightFormat: leaf.format?.rightUnit === '%' ? '0"%"' : chartFormatCode(leaf) } : {}),
     ...(notes.length ? { note: notes.join(' ') } : {}),
   };
 }
@@ -163,10 +166,10 @@ export function buildDeckModel(
   for (const group of groups) {
     const kpis: Array<{ label: string; value: string; hint?: string }> = [];
     const body: DeckSlide[] = [];
-    const prefix = group.section ? `${group.section} · ` : '';
     for (const block of group.blocks) {
       const leaf = block.leaf;
-      const name = `${prefix}${blockTitle(block, leaf)}`;
+      const own = blockTitle(block, leaf);
+      const name = group.section && own.toLowerCase() !== group.section.toLowerCase() ? `${group.section} · ${own}` : own;
       if (block.insights?.length) {
         body.push({ kind: 'notes', title: name, lines: block.insights.map((l) => l.map((x) => x.text).join('').slice(0, 200)) });
         rows += block.insights.length;
@@ -281,6 +284,33 @@ export async function renderDeck(model: DeckModel, theme: DashboardTheme, logo: 
         slide.addText(k.value, { x: x + 0.25, y: y + 0.75, w: w - 0.5, h: 0.9, fontFace: font, fontSize: 30, bold: true, color: brand, fit: 'shrink' });
         if (k.hint) slide.addText(k.hint, { x: x + 0.25, y: y + 1.65, w: w - 0.5, h: 0.4, fontFace: font, fontSize: 11, color: muted });
       });
+      continue;
+    }
+    if (s.kind === 'chart' && s.chart === 'combo' && s.series.length >= 2) {
+      // Bars plus the LAST series as a line on a secondary axis (Pareto: % and cumulative %).
+      const bars = s.series.slice(0, -1).map((ser) => ({ name: ser.name, labels: s.labels, values: ser.values }));
+      const last = s.series[s.series.length - 1];
+      const axis = { valAxisLabelFontFace: font, valAxisLabelFontSize: 10 };
+      slide.addChart(
+        [
+          { type: pptx.ChartType.bar, data: bars, options: { barDir: 'col', barGrouping: 'clustered', chartColors: palette.slice(0, Math.max(1, bars.length)) } },
+          { type: pptx.ChartType.line, data: [{ name: last.name, labels: s.labels, values: last.values }], options: { secondaryValAxis: true, secondaryCatAxis: true, chartColors: [palette[1] ?? palette[0]], lineSize: 2 } },
+        ] as never,
+        {
+          x: 0.5,
+          y: 1.1,
+          w: 12.3,
+          h: 5.6,
+          showLegend: true,
+          legendPos: 'b',
+          legendFontFace: font,
+          catAxisLabelFontFace: font,
+          catAxisLabelFontSize: 10,
+          valAxes: [{ ...axis, valAxisLabelFormatCode: s.valueFormat }, { ...axis, valAxisLabelFormatCode: s.rightFormat ?? s.valueFormat, valGridLine: { style: 'none' } }],
+          catAxes: [{ catAxisLabelFontFace: font }, { catAxisHidden: true }],
+        } as never
+      );
+      note(slide, s.note);
       continue;
     }
     if (s.kind === 'chart') {

@@ -147,3 +147,14 @@ describe('Section headings', () => {
     expect(deck.slides.map((s) => `${s.kind}:${s.title}`)).toEqual(['title:T', 'kpis:Resumen ejecutivo', 'chart:Resumen ejecutivo · C1', 'kpis:Concentración', 'notes:Notas']);
   });
 });
+
+describe('PowerPoint of a combo (Pareto)', () => {
+  it('keeps the combo as a native bar + line chart with a % right axis, and does not repeat the section in the title', async () => {
+    const { buildDeckModel } = await import('../export-pptx');
+    const blocks = [
+      { id: 0, view: 'chart', source: 's', section: 'Pareto', title: 'Pareto', applied: [], ignored: [], truncated: false, leaf: { kind: 'chart', chartType: 'combo', labels: ['A', 'B'], series: [{ name: '% de Gasto', values: [60, 40] }, { name: '% acumulado', values: [60, 100] }], format: { decimals: 1, unit: '%', rightUnit: '%' } } },
+    ] as never;
+    const deck = buildDeckModel('T', { blocks }, { viewerEmail: 'x', filtersText: '', generatedAt: new Date('2026-12-10T12:00:00Z'), themeLabel: 'GSS' });
+    expect(deck.slides[1]).toMatchObject({ kind: 'chart', chart: 'combo', title: 'Pareto', rightFormat: '0"%"' });
+  });
+});
