@@ -25,6 +25,7 @@ import {
 } from '../../requests-general/sla';
 import type { DimensionFilter, FactRow, SourceModel } from '../model';
 import { timeParamsShape } from '../time-intelligence';
+import { analyticsParamsShape } from '../analytics';
 import { weekLabel } from '../week';
 import type { SourceDataset, Viewer } from '../types';
 
@@ -70,6 +71,7 @@ export const myRequestsParams = z
     series: z.enum(MY_REQUESTS_DIMENSION_KEYS).optional(),
     sort: z.enum(['asc', 'desc']).optional(),
     ...timeParamsShape,
+    ...analyticsParamsShape,
   })
   .strict();
 

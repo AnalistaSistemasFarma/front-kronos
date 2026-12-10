@@ -110,7 +110,7 @@ export interface BuiltCatalogSource {
   shape: CatalogParamsShape;
 }
 
-const MODEL_PARAM_KEYS = ['groupBy', 'measure', 'agg', 'drill', 'sparkline', 'rows', 'columns', 'values', 'series', 'sort', 'compare', 'calc'];
+const MODEL_PARAM_KEYS = ['groupBy', 'measure', 'agg', 'drill', 'sparkline', 'rows', 'columns', 'values', 'series', 'sort', 'compare', 'calc', 'measures', 'top'];
 /** Columns of the static views (group/count) and the date dimensions the factory adds. */
 export const STATIC_KEYS = ['group', 'count'] as const;
 
@@ -122,6 +122,7 @@ export function visibleFields(config: Pick<CatalogSourceConfig, 'fields'>): Cata
 function measureFormat(f: CatalogField): MeasureDecl['format'] {
   if (f.format === 'money') return 'money';
   if (f.format === 'count') return 'count';
+  if (f.format === 'percent') return 'percent';
   return 'number';
 }
 

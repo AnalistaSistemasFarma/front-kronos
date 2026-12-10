@@ -15,7 +15,7 @@ export const PAGE_LIBRARY_VERSION = 'pages-2';
 export const ALLOWED_PAGE_COMPONENTS = ['Stack', 'SourceTable', 'SourceChart', 'SourceStat', 'PivotTable', 'Slicer', 'DateRange'] as const;
 export const PAGE_POLICY = {
   maxSpecChars: 20_000,
-  maxSourceNodes: 12,
+  maxSourceNodes: 40,
   maxDepth: 3,
   maxChildren: 12,
   maxParams: 8,
@@ -24,9 +24,10 @@ export const PAGE_POLICY = {
   pagesPerOwner: 30,
   savesPerMinute: 10,
   maxFilterNodes: 8,
+  maxDateRangeMonths: 24,
 } as const;
 /** Same as PAGE_CHART_TYPES in lib/my-dashboards/definition.ts. */
-export const PAGE_CHART_TYPES = ['bar', 'barH', 'stacked', 'stackedH', 'line', 'area', 'pie', 'donut', 'funnel', 'heatmap'] as const;
+export const PAGE_CHART_TYPES = ['bar', 'barH', 'stacked', 'stackedH', 'line', 'area', 'pie', 'donut', 'funnel', 'heatmap', 'combo'] as const;
 export const SOURCE_KEY_PATTERN = /^[a-z][a-z0-9_]{1,63}$/;
 const PARAM_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]{0,31}$/;
 const DIMENSION_KEY_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
@@ -120,7 +121,25 @@ export const SOURCE_MODELS: Record<string, SourceModelMirror> = {
 /** Same as COMPARE_MODES / CALC_MODES in lib/my-dashboards/time-intelligence.ts. */
 const COMPARE_MODES = ['previous_year', 'previous_period'] as const;
 const CALC_MODES = ['ytd', 'running_total', 'pct_of_total', 'variation_pct'] as const;
-const timeParams = { compare: z.enum(COMPARE_MODES).optional(), calc: z.enum(CALC_MODES).optional() };
+/** Same as analyticsParamsShape in lib/my-dashboards/analytics.ts (shared by every model source). */
+const MEASURES_PARAM = /^[a-z0-9_:,]{1,100}$/;
+const MEASURE_KEY = /^[a-z][a-z0-9_]{0,31}$/;
+const TOKEN_SUFFIXES = ['sum', 'avg', 'count', 'min', 'max', 'median', 'pct'];
+/** "cumulative_pct", "m" or "m:agg|pct" (checked without a nested-quantifier regex). */
+const MEASURE_TOKEN = {
+  test(t: string): boolean {
+    if (t === 'cumulative_pct') return true;
+    const parts = t.split(':');
+    return parts.length <= 2 && MEASURE_KEY.test(parts[0] ?? '') && (parts.length === 1 || TOKEN_SUFFIXES.includes(parts[1] ?? ''));
+  },
+};
+const TOP_PARAM = /^[0-9,]{1,23}$/;
+const timeParams = {
+  compare: z.enum(COMPARE_MODES).optional(),
+  calc: z.enum(CALC_MODES).optional(),
+  measures: z.string().max(100).regex(MEASURES_PARAM).optional(),
+  top: z.union([z.number().int().min(1).max(500), z.string().max(30).regex(TOP_PARAM)]).optional(),
+};
 /** Shared time-intelligence params, also used by the catalog sources (dataCatalogPolicy.ts). */
 export const TIME_PARAMS_SHAPE = timeParams;
 
@@ -205,6 +224,59 @@ export const SOURCE_PARAMS: Record<string, z.ZodTypeAny> = {
     ),
 };
 
+function topTiers(value: unknown): number[] {
+  if (typeof value === 'number') return [value];
+  if (typeof value !== 'string') return [];
+  return value.split(',').map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n >= 1 && n <= 500);
+}
+
+/** Same as checkAnalyticsParams in lib/my-dashboards/analytics.ts. */
+function checkAnalyticsParams(model: SourceModelMirror | undefined, params: Record<string, string | number | boolean>, kind: string): string | null {
+  const hasMeasures = params.measures !== undefined;
+  const hasTop = params.top !== undefined;
+  if (!hasMeasures && !hasTop) return null;
+  if (!model) return 'measures and top need an interactive source';
+  if (hasMeasures && hasTop) return 'use measures or top, not both';
+  if (params.drill !== undefined || params.series !== undefined || params.compare !== undefined || params.calc !== undefined) {
+    return 'measures and top cannot be combined with drill, series, compare or calc';
+  }
+  const view = VIEW_OF_KIND[kind];
+  const additive = (a: string | undefined) => a === 'sum' || a === 'count';
+  if (hasMeasures) {
+    if (view === 'stat' || view === 'pivot') return 'measures applies to SourceChart and SourceTable';
+    const raw = String(params.measures).split(',').map((t) => t.trim());
+    if (raw.length > 6 || raw.some((t) => !MEASURE_TOKEN.test(t))) return 'invalid measures';
+    if (raw[0] === 'cumulative_pct') return 'measures must start with a measure';
+    for (const t of raw) {
+      if (t === 'cumulative_pct') {
+        if (view === 'table') return 'cumulative_pct applies to SourceChart';
+        continue;
+      }
+      const [key = '', suffix] = t.split(':');
+      const aggs = model.measureAggregations[key];
+      if (!aggs) return `unknown measure: ${key}`;
+      const agg = suffix && suffix !== 'pct' ? suffix : model.defaultAggregations[key] ?? '';
+      if (!aggs.includes(agg)) return `aggregation not allowed for ${key}`;
+      if (suffix === 'pct' && !additive(model.defaultAggregations[key])) return `${key}:pct needs a sum or count measure`;
+    }
+    const [firstKey = '', firstSuffix] = (raw[0] ?? '').split(':');
+    const firstAgg = firstSuffix && firstSuffix !== 'pct' ? firstSuffix : model.defaultAggregations[firstKey];
+    if (raw.includes('cumulative_pct') && !additive(firstAgg)) return 'cumulative_pct needs a first measure with sum or count';
+    if (params.groupBy === undefined) return 'measures needs groupBy';
+  }
+  if (hasTop) {
+    if (view === 'table' || view === 'pivot') return 'top applies to SourceChart and SourceStat';
+    const tiers = topTiers(params.top);
+    if (tiers.length === 0 || tiers.length > 6) return 'invalid top';
+    if (view === 'stat' && tiers.length !== 1) return 'a SourceStat takes one top tier';
+    if (typeof params.groupBy !== 'string') return 'top needs groupBy on a groupable dimension';
+    const measureKey = String(params.measure ?? Object.keys(model.measureAggregations)[0] ?? '');
+    const agg = params.agg !== undefined ? String(params.agg) : model.defaultAggregations[measureKey];
+    if (!model.measureAggregations[measureKey] || !additive(agg)) return 'top needs a sum or count measure';
+  }
+  return null;
+}
+
 /** Same extra checks as checkSourceParams in lib/my-dashboards/sources/registry.ts (pivot and aggregation). */
 function checkModelParams(model: SourceModelMirror | undefined, kind: string, params: Record<string, string | number | boolean>): string | null {
   if (kind === 'PivotTable') {
@@ -218,6 +290,8 @@ function checkModelParams(model: SourceModelMirror | undefined, kind: string, pa
   }
   const timeError = checkTimeParams(model, params, kind);
   if (timeError) return timeError;
+  const analyticsError = checkAnalyticsParams(model, params, kind);
+  if (analyticsError) return analyticsError;
   if (params.agg !== undefined && model) {
     const aggs = model.measureAggregations[String(params.values ?? params.measure ?? '')];
     if (!aggs) return 'agg needs a measure';
@@ -284,7 +358,7 @@ function walk(node: unknown, depth: number, out: SourceRef[], filters: FilterRef
       if (src !== undefined && src !== '' && !SOURCE_KEY_PATTERN.test(src)) fail('Slicer.source: invalid data source key');
       filters.push({ filter: 'values', dimension, ...(src ? { source: src } : {}) });
     } else {
-      if (p.months !== undefined && p.months !== null && (typeof p.months !== 'number' || !Number.isInteger(p.months) || p.months < 1 || p.months > 12)) fail('DateRange.months: 1 to 12');
+      if (p.months !== undefined && p.months !== null && (typeof p.months !== 'number' || !Number.isInteger(p.months) || p.months < 1 || p.months > PAGE_POLICY.maxDateRangeMonths)) fail(`DateRange.months: 1 to ${PAGE_POLICY.maxDateRangeMonths}`);
       filters.push({ filter: 'date', dimension });
     }
     return;
@@ -307,6 +381,9 @@ function walk(node: unknown, depth: number, out: SourceRef[], filters: FilterRef
   }
   if (el.typeName === 'SourceStat' && (typeof p.label !== 'string' || !p.label.trim())) fail('SourceStat.label: required');
   if (el.typeName === 'SourceChart' && p.type !== undefined && p.type !== null && !(PAGE_CHART_TYPES as readonly unknown[]).includes(p.type)) fail('SourceChart.type: unexpected value');
+  if (el.typeName === 'SourceChart' && p.type === 'combo' && (typeof params.measures !== 'string' || params.measures.split(',').filter((t) => t.trim()).length < 2)) {
+    fail('SourceChart: a combo chart needs measures with at least two series (the last one is the line)');
+  }
   out.push({ source, params, kind: el.typeName });
 }
 
@@ -418,7 +495,7 @@ export function cleanTitle(value: unknown): string | null {
 /** Short guide for the agent (returned by dashboard_sources_list). */
 export function pageGuide(): string {
   return [
-    'Write the page in OpenUI Lang. Allowed components: Stack([children], "row"|"column"), SourceTable(source, params, caption), SourceChart(source, params, "bar"|"barH"|"stacked"|"stackedH"|"line"|"area"|"pie"|"donut"|"funnel"|"heatmap", title), SourceStat(source, params, label, hint), PivotTable(source, {rows, columns, values, agg}, title), Slicer(dimension, label) and DateRange("date", label, months).',
+    'Write the page in OpenUI Lang. Allowed components: Stack([children], "row"|"column"), SourceTable(source, params, caption), SourceChart(source, params, "bar"|"barH"|"stacked"|"stackedH"|"line"|"area"|"pie"|"donut"|"funnel"|"heatmap"|"combo", title), SourceStat(source, params, label, hint), PivotTable(source, {rows, columns, values, agg}, title), Slicer(dimension, label) and DateRange("date", label, months).',
     'Interactivity: Slicer and DateRange are global slicers for every block whose source declares the dimension; clicking a bar, slice or table row cross-filters the other blocks; {drill: "<hierarchy>"} drills down level by level; the viewer can change the pivot rows, columns, values and aggregation, and export the current view to Excel.',
     'The page stores only this definition: never data, SQL or URLs. The server fills every component with the data of the person who opens the page.',
     `Use only the sources listed for the owner. SourceChart needs a grouped view. At most ${PAGE_POLICY.maxSourceNodes} data components and ${PAGE_POLICY.maxDepth} levels of Stack.`,

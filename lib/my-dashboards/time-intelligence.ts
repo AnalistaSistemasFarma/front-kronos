@@ -229,7 +229,8 @@ const PCT_FORMAT: ChartFormat = { decimals: 1, unit: '%' };
 export function formatTimeValue(value: number, measure: MeasureDecl, agg: Aggregation, percent: boolean): string {
   if (percent) return formatChartValue(value, PCT_FORMAT);
   if (measure.format === 'money' && agg !== 'count') return formatChartValue(Math.round(value), { currency: true });
-  return formatChartValue(value, { decimals: agg === 'avg' ? 1 : 0 });
+  if (measure.format === 'percent' && agg !== 'count') return formatChartValue(value, PCT_FORMAT);
+  return formatChartValue(value, { decimals: agg === 'avg' || agg === 'median' ? 1 : 0 });
 }
 
 export async function resolveTimeBlock(input: TimeBlockInput): Promise<TimeBlockResult> {
@@ -405,7 +406,7 @@ export async function resolveTimeBlock(input: TimeBlockInput): Promise<TimeBlock
       keys,
       labels,
       series: [{ name, values: curValues }],
-      format: percent ? PCT_FORMAT : measure.format === 'money' ? { currency: true } : measure.format === 'number' ? { decimals: 0 } : undefined,
+      format: percent || measure.format === 'percent' ? PCT_FORMAT : measure.format === 'money' ? { currency: true } : measure.format === 'number' ? { decimals: 0 } : undefined,
       percent,
       export: { columns: [{ label: dim.label, percent: false }, { label: name, percent }], rows: keys.map((k, i) => [k, curValues[i]]) },
     };
@@ -428,7 +429,7 @@ export async function resolveTimeBlock(input: TimeBlockInput): Promise<TimeBlock
     keys,
     labels,
     series,
-    format: percent ? PCT_FORMAT : measure.format === 'money' ? { currency: true } : measure.format === 'number' ? { decimals: 0 } : undefined,
+    format: percent || measure.format === 'percent' ? PCT_FORMAT : measure.format === 'money' ? { currency: true } : measure.format === 'number' ? { decimals: 0 } : undefined,
     percent,
     export: {
       columns: [
