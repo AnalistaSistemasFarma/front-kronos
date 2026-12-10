@@ -9,17 +9,20 @@
  * use fakes.
  */
 import type { ZodTypeAny } from 'zod';
-import type { SourceParams } from '../definition';
+import type { SourceParams, SourceView } from '../definition';
+import { aggregate, effectiveModel, type FactRow, type SourceModel } from '../model';
 import { SourceAccessError, SourceUserError, type CatalogEntry, type SourceDataset, type Viewer } from '../types';
-import { buildMyRequestsQueries, myRequestsParams, toMyRequestsDataset, type SqlQuery } from './my-requests';
 import {
-  aggregateOlpSales,
-  olpSalesParams,
-  salesPaths,
-  salesWindow,
-  type SalesPerson,
-  type SapSalesDocument,
-} from './olp-sales-summary';
+  buildMyRequestsFactsQuery,
+  buildMyRequestsQueries,
+  MY_REQUESTS_MODEL,
+  myRequestsParams,
+  toMyRequestsDataset,
+  toMyRequestsFacts,
+  type SqlQuery,
+} from './my-requests';
+import { olpSalesParams, salesPeopleMap, salesWindow, type SalesPerson } from './olp-sales-summary';
+import { buildOlpFacts, OLP_SALES_MODEL, olpFactPaths, type SapSalesDocumentFull } from './olp-sales-model';
 
 export interface SourceRuntime {
   /** Read-only SQL against KRONOSDB (parameterized). */
@@ -36,21 +39,62 @@ export interface SourceDefinition {
   /** One-line parameter help for agents (dashboard_sources_list). */
   paramsHelp: string;
   /** Views that make sense for this source. */
-  views: Array<'table' | 'chart' | 'stat'>;
+  views: Array<'table' | 'chart' | 'stat' | 'pivot'>;
   run(viewer: Viewer, params: unknown, entry: CatalogEntry, rt: SourceRuntime): Promise<SourceDataset>;
+  /** Interactive model (dimensions, measures, hierarchies). */
+  model?: SourceModel;
+  /** true when a block with these params uses the model (filters, cross-filter, drill, pivot). */
+  isModelBlock?(params: SourceParams, view: SourceView): boolean;
+  /**
+   * Loads the viewer-scoped facts of a window. Access is checked by the caller
+   * (catalog + data_source_access) and again here (defense in depth).
+   */
+  loadFacts?(viewer: Viewer, req: FactRequest, entry: CatalogEntry, rt: SourceRuntime): Promise<FactSet>;
+}
+
+export interface FactRequest {
+  window: { from: string; to: string };
+  /** Line-level facts (product, units). */
+  lines: boolean;
+  /** my_requests: role filter of the block. */
+  role?: 'any' | 'requester' | 'responsible';
+}
+
+export interface FactSet {
+  facts: FactRow[];
+  /** true when the source cap cut the facts. */
+  truncated: boolean;
+  companyId: number | null;
+}
+
+const MODEL_PARAM_KEYS = ['groupBy', 'measure', 'agg', 'drill', 'sparkline', 'rows', 'columns', 'values'];
+
+function monthsBack(from: string, today: Date = new Date()): number {
+  const [y, m] = from.split('-').map(Number);
+  return (today.getUTCFullYear() - y) * 12 + (today.getUTCMonth() + 1 - m) + 1;
 }
 
 const myRequests: SourceDefinition = {
   key: 'my_requests',
   paramsSchema: myRequestsParams,
   paramsHelp:
-    'view: "list" | "by_process" | "by_month" | "by_status" | "by_company" (default "list"); role: "any" | "requester" | "responsible"; months: 1–24 (default 12); limit: 1–200 (default 50).',
-  views: ['table', 'chart', 'stat'],
+    'view: "list" | "by_process" | "by_month" | "by_status" | "by_company" (default "list"); role: "any" | "requester" | "responsible"; months: 1–24 (default 12); limit: 1–200 (default 50). Interactive (filters, cross-filter, drill, pivot): groupBy: "company" | "process" | "status" | "month" | "date" | "request"; measure: "requests" (count) | "age_days" (avg/min/max/sum); agg; drill: "process"; sparkline: true; PivotTable {rows, columns, values, agg}.',
+  views: ['table', 'chart', 'stat', 'pivot'],
   async run(viewer, rawParams, entry, rt) {
     const params = myRequestsParams.parse(rawParams);
     const queries = buildMyRequestsQueries(viewer, params, entry.maxRows);
     const [rows, totalRows] = await Promise.all([rt.query(queries.rows), rt.query(queries.total)]);
     return toMyRequestsDataset(params, rows, Number(totalRows[0]?.total ?? 0), entry.maxRows);
+  },
+  model: MY_REQUESTS_MODEL,
+  isModelBlock(params, view) {
+    return view === 'pivot' || MODEL_PARAM_KEYS.some((k) => params[k] !== undefined);
+  },
+  async loadFacts(viewer, req, _entry, rt) {
+    const months = Math.max(1, Math.min(MY_REQUESTS_MODEL.maxMonths, monthsBack(req.window.from)));
+    const cap = MY_REQUESTS_MODEL.maxFacts;
+    const rows = await rt.query(buildMyRequestsFactsQuery(viewer, { role: req.role ?? 'any', months }, cap));
+    return { facts: toMyRequestsFacts(rows.slice(0, cap)), truncated: rows.length > cap, companyId: null };
   },
 };
 
@@ -58,25 +102,58 @@ const olpSalesSummary: SourceDefinition = {
   key: 'olp_sales_summary',
   paramsSchema: olpSalesParams,
   paramsHelp:
-    'groupBy: "month" | "customer" | "salesperson" | "product" (default "month"); months: 1–12 (default 6; product at most 3); limit: 1–50 top rows (default 15).',
-  views: ['table', 'chart', 'stat'],
+    'groupBy: "company" | "zone" | "department" | "city" | "salesperson" | "customer" | "invoice" | "product" | "month" | "date" (default "month"); measure: "net_sales" (sum/avg/min/max/count) | "invoices" (count) | "units" (sum/avg/min/max); agg; months: 1–12 (default 6; product or units at most 3); limit: 1–200 top rows (default 15); drill: "sales" (company › zone › salesperson › customer › document) | "geo" (zone › department › city › customer); sparkline: true; PivotTable {rows, columns, values, agg}. Filterable: company, zone, department, city, salesperson, customer, product, month; DateRange("date").',
+  views: ['table', 'chart', 'stat', 'pivot'],
+  /** Static (non-interactive) resolution: same facts and engine as the interactive view. */
   async run(viewer, rawParams, entry, rt) {
+    const params = olpSalesParams.parse(rawParams);
+    const lines = params.groupBy === 'product';
+    const set = await olpSalesSummary.loadFacts!(viewer, { window: salesWindow(params.months), lines }, entry, rt);
+    const model = effectiveModel(OLP_SALES_MODEL, [...entry.allowedColumns, 'net_sales', 'invoices', params.groupBy]);
+    const result = aggregate(model, set.facts, {
+      groupBy: [params.groupBy],
+      measures: [
+        { key: 'net_sales', agg: 'sum' },
+        { key: 'invoices', agg: 'count' },
+      ],
+      filters: [],
+      dateRange: null,
+      limit: params.groupBy === 'month' ? 60 : params.limit,
+    });
+    const label = OLP_SALES_MODEL.dimensions.find((d) => d.key === params.groupBy)?.label ?? 'Grupo';
+    return {
+      columns: [
+        { key: 'group', label },
+        { key: 'net_sales', label: 'Venta neta (sin IVA)', numeric: true },
+        { key: 'documents', label: 'Documentos', numeric: true },
+      ],
+      rows: result.rows.map((r) => ({ group: r.keys[0], net_sales: Math.round(r.values[0]), documents: r.values[1] })),
+      summary: { label: 'Venta neta (sin IVA)', value: Math.round(result.totals[0] ?? 0), format: 'money' },
+      truncated: set.truncated || result.hiddenRows > 0,
+      companyId: set.companyId,
+    };
+  },
+  model: OLP_SALES_MODEL,
+  isModelBlock() {
+    return true;
+  },
+  async loadFacts(viewer, req, entry, rt) {
     if (entry.companyId === null || !viewer.companyIds.includes(entry.companyId)) {
       throw new SourceAccessError('viewer does not belong to the company of the source');
     }
     if (!rt.sapEnabled) throw new SourceUserError('Las fuentes de SAP están apagadas en este ambiente.', 503);
-    const params = olpSalesParams.parse(rawParams);
-    const paths = salesPaths(params, salesWindow(params.months));
-    const cap = params.groupBy === 'product' ? 5000 : 20000;
+    const paths = olpFactPaths(req.window, req.lines);
+    const cap = req.lines ? 5000 : OLP_SALES_MODEL.maxFacts;
     const [invoices, creditNotes, people] = await Promise.all([
-      rt.sapGetAll<SapSalesDocument>(entry.companyId, paths.invoices, cap),
-      rt.sapGetAll<SapSalesDocument>(entry.companyId, paths.creditNotes, cap),
-      params.groupBy === 'salesperson'
-        ? rt.sapGetAll<SalesPerson>(entry.companyId, 'SalesPersons?$select=SalesEmployeeCode,SalesEmployeeName', 2000)
-        : Promise.resolve([] as SalesPerson[]),
+      rt.sapGetAll<SapSalesDocumentFull>(entry.companyId, paths.invoices, cap),
+      rt.sapGetAll<SapSalesDocumentFull>(entry.companyId, paths.creditNotes, cap),
+      rt.sapGetAll<SalesPerson>(entry.companyId, 'SalesPersons?$select=SalesEmployeeCode,SalesEmployeeName', 2000),
     ]);
-    const dataset = aggregateOlpSales(params, invoices, creditNotes, people);
-    return { ...dataset, companyId: entry.companyId, truncated: dataset.truncated || invoices.length >= cap || creditNotes.length >= cap };
+    return {
+      facts: buildOlpFacts(invoices, creditNotes, salesPeopleMap(people), req.lines),
+      truncated: invoices.length >= cap || creditNotes.length >= cap,
+      companyId: entry.companyId,
+    };
   },
 };
 
@@ -85,11 +162,36 @@ export const SOURCE_REGISTRY: ReadonlyMap<string, SourceDefinition> = new Map(
 );
 
 /** Error text when the params of a source are invalid, or null (used on save and on render). */
-export function checkSourceParams(sourceKey: string, params: SourceParams): string | null {
+export function checkSourceParams(sourceKey: string, params: SourceParams, view?: SourceView): string | null {
   const def = SOURCE_REGISTRY.get(sourceKey);
   if (!def) return 'unknown data source';
   const parsed = def.paramsSchema.safeParse(params);
-  if (parsed.success) return null;
-  const issue = parsed.error.issues[0];
-  return `invalid parameters${issue ? ` (${issue.path.join('.') || 'params'}: ${issue.message})` : ''}`;
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return `invalid parameters${issue ? ` (${issue.path.join('.') || 'params'}: ${issue.message})` : ''}`;
+  }
+  if (view === 'pivot') {
+    if (!def.model) return 'this source has no pivot model';
+    if (typeof params.rows !== 'string' || typeof params.values !== 'string') return 'PivotTable needs {rows, values}';
+    if (params.columns !== undefined && params.columns === params.rows) return 'pivot rows and columns must differ';
+  }
+  if (params.agg !== undefined && def.model) {
+    const measureKey = String(params.values ?? params.measure ?? '');
+    const measure = def.model.measures.find((m) => m.key === measureKey);
+    if (!measure) return 'agg needs a measure';
+    if (!measure.aggregations.includes(params.agg as never)) return `aggregation not allowed for ${measure.key}`;
+  }
+  return null;
+}
+
+/** Validates a Slicer / DateRange against the models of the page sources. */
+export function checkPageFilter(filter: { filter: 'values' | 'date'; dimension: string; source?: string }, pageSourceKeys: readonly string[]): string | null {
+  const keys = filter.source ? [filter.source] : pageSourceKeys;
+  const models = keys.map((k) => SOURCE_REGISTRY.get(k)?.model).filter((m): m is SourceModel => Boolean(m));
+  if (filter.filter === 'date') {
+    return models.some((m) => m.dateDimension === filter.dimension) ? null : 'no source on the page has this date dimension';
+  }
+  return models.some((m) => m.dimensions.some((d) => d.key === filter.dimension && d.filterable))
+    ? null
+    : 'no source on the page declares this filterable dimension';
 }
