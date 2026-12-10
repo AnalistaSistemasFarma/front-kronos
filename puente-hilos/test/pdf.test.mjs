@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { argumentosChrome, contarPaginasPdf, convertirHtmlAPdf, convertirMarcasPdf, erroresJsDeChrome, extraerMarcasPdf, paginasEsperadasDeHtml, perfilSandbox, recursosDePlugins, resolverChrome, textoPdf, MAX_CONVERSIONES } from '../src/pdf.mjs';
+import { argumentosChrome, countPdfPages, convertirHtmlAPdf, convertirMarcasPdf, uncaughtJsErrors, extraerMarcasPdf, expectedPagesFromHtml, perfilSandbox, recursosDePlugins, resolverChrome, textoPdf, MAX_CONVERSIONES } from '../src/pdf.mjs';
 import { cargarConfig, validarPerfiles } from '../src/config.mjs';
 import { crearPuente } from '../src/puente.mjs';
 import { Estado } from '../src/hilos.mjs';
@@ -276,30 +276,30 @@ test('Chrome real en el sandbox: genera el PDF, no lee archivos fuera de lo perm
   }
 });
 
-// ---------- Verificación del resultado (caso Dosi 2026-12-10: 89 de 137 páginas) ----------
+// ---------- Output verification (Dosi case 2026-12-10: 89 of 137 pages) ----------
 
-test('erroresJsDeChrome: solo «Uncaught …» de la consola, con la línea y sin la ruta', () => {
+test('uncaughtJsErrors: solo «Uncaught …» de la consola, con la línea y sin la ruta', () => {
   const log = [
     '[1210/095031.557853:ERROR:ui/display/mac/cv_display_link_mac.mm:195] CVDisplayLinkCreateWithCGDisplay failed. CVReturn: -6670',
     '[1210/095031.675424:INFO:CONSOLE:4] "Uncaught SyntaxError: Unexpected token \';\'", source: file:///Users/x/trabajo/doc.html (4)',
     '[1210/095031.675737:INFO:CONSOLE(5)] "Uncaught ReferenceError: f is not defined", source: file:///Users/x/trabajo/doc.html (5)',
     '[1210/095108.260663:INFO:CONSOLE:1] "aviso normal", source: file:///Users/x/trabajo/doc.html (1)',
   ];
-  assert.deepEqual(erroresJsDeChrome(log), [
-    { mensaje: "Uncaught SyntaxError: Unexpected token ';'", linea: 4 },
-    { mensaje: 'Uncaught ReferenceError: f is not defined', linea: 5 },
+  assert.deepEqual(uncaughtJsErrors(log), [
+    { message: "Uncaught SyntaxError: Unexpected token ';'", line: 4 },
+    { message: 'Uncaught ReferenceError: f is not defined', line: 5 },
   ]);
-  assert.deepEqual(erroresJsDeChrome(undefined), []);
+  assert.deepEqual(uncaughtJsErrors(undefined), []);
 });
 
-test('contarPaginasPdf y paginasEsperadasDeHtml', () => {
-  assert.equal(contarPaginasPdf(Buffer.from('%PDF-1.4\n1 0 obj\n<</Type /Pages\n/Count 137\n/Kids [2 0 R]>>\nendobj\n<</Type /Pages /Count 3>>')), 137);
-  assert.equal(contarPaginasPdf(Buffer.from('%PDF-1.4\n<</Type /Page /Parent 1 0 R>>\n<</Type /Page>>')), 2);
-  assert.equal(contarPaginasPdf(PDF_FALSO), null);
-  assert.equal(paginasEsperadasDeHtml('<head><meta name="expected-pages" content="137"></head>'), 137);
-  assert.equal(paginasEsperadasDeHtml("<META content='12' name=expected-pages>"), 12);
-  assert.equal(paginasEsperadasDeHtml('<meta name="expected-pages" content="x">'), null);
-  assert.equal(paginasEsperadasDeHtml('<h1>sin meta</h1>'), null);
+test('countPdfPages y expectedPagesFromHtml', () => {
+  assert.equal(countPdfPages(Buffer.from('%PDF-1.4\n1 0 obj\n<</Type /Pages\n/Count 137\n/Kids [2 0 R]>>\nendobj\n<</Type /Pages /Count 3>>')), 137);
+  assert.equal(countPdfPages(Buffer.from('%PDF-1.4\n<</Type /Page /Parent 1 0 R>>\n<</Type /Page>>')), 2);
+  assert.equal(countPdfPages(PDF_FALSO), null);
+  assert.equal(expectedPagesFromHtml('<head><meta name="expected-pages" content="137"></head>'), 137);
+  assert.equal(expectedPagesFromHtml("<META content='12' name=expected-pages>"), 12);
+  assert.equal(expectedPagesFromHtml('<meta name="expected-pages" content="x">'), null);
+  assert.equal(expectedPagesFromHtml('<h1>sin meta</h1>'), null);
 });
 
 test('argumentos de Chrome: la consola va a stderr para detectar errores de JavaScript', () => {
@@ -313,7 +313,7 @@ test('convertirMarcasPdf: un error de JavaScript falla la conversión y se dice 
   writeFileSync(path.join(trabajo, 'doc.html'), '<h1>x</h1>');
   const r = await convertirMarcasPdf('Listo.\nPDF:trabajo/doc.html', {
     cwd, trabajo, chrome: '/c',
-    convertir: async () => ({ ok: true, datos: PDF_FALSO, ms: 5, paginas: 89, erroresJs: [{ mensaje: 'Uncaught SyntaxError: Unexpected token', linea: 812 }] }),
+    convertir: async () => ({ ok: true, datos: PDF_FALSO, ms: 5, pages: 89, jsErrors: [{ message: 'Uncaught SyntaxError: Unexpected token', line: 812 }] }),
   });
   assert.equal(r.convertidos.length, 0);
   assert.doesNotMatch(r.texto, /MEDIA:/);
@@ -328,13 +328,13 @@ test('convertirMarcasPdf: páginas declaradas (expected-pages): menos falla, igu
   writeFileSync(path.join(trabajo, 'justo.html'), meta(137));
   writeFileSync(path.join(trabajo, 'largo.html'), meta(10));
   writeFileSync(path.join(trabajo, 'libre.html'), '<p>x</p>');
-  const paginas = { 'corto.html': 89, 'justo.html': 137, 'largo.html': 12, 'libre.html': 4 };
+  const pageCounts = { 'corto.html': 89, 'justo.html': 137, 'largo.html': 12, 'libre.html': 4 };
   const logs = [];
   const r = await convertirMarcasPdf(['PDF:trabajo/corto.html', 'PDF:trabajo/justo.html', 'PDF:trabajo/largo.html', 'PDF:trabajo/libre.html'].join('\n'), {
     cwd, trabajo, chrome: '/c', log: (m) => logs.push(m),
-    convertir: async (o) => ({ ok: true, datos: PDF_FALSO, ms: 1, paginas: paginas[path.basename(o.html)], erroresJs: [] }),
+    convertir: async (o) => ({ ok: true, datos: PDF_FALSO, ms: 1, pages: pageCounts[path.basename(o.html)], jsErrors: [] }),
   });
-  assert.deepEqual(r.convertidos.map((c) => [c.pdf, c.paginas]), [['justo.pdf', 137], ['largo.pdf', 12], ['libre.pdf', 4]]);
+  assert.deepEqual(r.convertidos.map((c) => [c.pdf, c.pages]), [['justo.pdf', 137], ['largo.pdf', 12], ['libre.pdf', 4]]);
   assert.match(r.texto, /corto\.html \(salió con 89 páginas y el HTML declara 137/);
   assert.match(r.texto, /📄 justo\.pdf: 137 páginas · largo\.pdf: ⚠️ 12 páginas, 2 más de las 10 declaradas · libre\.pdf: 4 páginas\./);
   assert.ok(logs.some((l) => l.includes('justo.pdf (') && l.includes('137 páginas de 137 declaradas')));
@@ -342,19 +342,19 @@ test('convertirMarcasPdf: páginas declaradas (expected-pages): menos falla, igu
 
 test('Chrome real: cuenta las páginas y detecta el error de JavaScript que deja páginas sin armar', { skip: !chromeReal || !existsSync('/usr/bin/sandbox-exec') ? 'sin chrome-headless-shell' : false, timeout: 90000 }, async () => {
   const { trabajo } = conversacion();
-  const paginas = (extra) => `<!doctype html><meta charset="utf-8"><style>@page{size:A4;margin:16mm}.p{break-after:page}</style>
+  const buildPages = (extra) => `<!doctype html><meta charset="utf-8"><style>@page{size:A4;margin:16mm}.p{break-after:page}</style>
 <div class="p">1</div><div id="x"></div>
 <script>for (let i = 0; i < 4; i++) { const d = document.createElement('div'); d.className = 'p'; d.textContent = 'gen ' + i; document.getElementById('x').appendChild(d); }</script>
 ${extra}<div>fin</div>`;
-  writeFileSync(path.join(trabajo, 'bien.html'), paginas(''));
-  writeFileSync(path.join(trabajo, 'mal.html'), paginas('<script>const t = {;</script>'));
+  writeFileSync(path.join(trabajo, 'bien.html'), buildPages(''));
+  writeFileSync(path.join(trabajo, 'mal.html'), buildPages('<script>const t = {;</script>'));
   const bien = await convertirHtmlAPdf({ html: path.join(trabajo, 'bien.html'), chrome: chromeReal, lecturas: [trabajo] });
   assert.equal(bien.ok, true, bien.motivo);
-  assert.equal(bien.paginas, 6);
-  assert.deepEqual(bien.erroresJs, []);
+  assert.equal(bien.pages, 6);
+  assert.deepEqual(bien.jsErrors, []);
   const mal = await convertirHtmlAPdf({ html: path.join(trabajo, 'mal.html'), chrome: chromeReal, lecturas: [trabajo] });
   assert.equal(mal.ok, true, mal.motivo);
-  assert.equal(mal.erroresJs.length, 1);
-  assert.match(mal.erroresJs[0].mensaje, /^Uncaught SyntaxError/);
-  assert.equal(mal.erroresJs[0].linea, 4);
+  assert.equal(mal.jsErrors.length, 1);
+  assert.match(mal.jsErrors[0].message, /^Uncaught SyntaxError/);
+  assert.equal(mal.jsErrors[0].line, 4);
 });
