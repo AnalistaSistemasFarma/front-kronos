@@ -71,6 +71,18 @@ export function noteLoginAttempt(note: LoginAttemptNote): void {
   }
 }
 
+/**
+ * Client IP of the login attempt in progress (account lockout: per-IP rate limit).
+ * Null outside a NextAuth callback or when the proxy did not send it. Never throws.
+ */
+export function currentLoginClientIp(): string | null {
+  try {
+    return storage.getStore()?.clientIp ?? null;
+  } catch {
+    return null;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Tope de escrituras por IP: si alguien martilla el login, se guardan las
 // primeras 60 por minuto (evidencia suficiente) y no se inunda la base.

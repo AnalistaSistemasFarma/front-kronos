@@ -59,6 +59,8 @@ import {
   IconLayoutGrid,
   IconListCheck,
   IconMinus,
+  IconLock,
+  IconLockOpen,
 } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import { notifySubprocessAssignmentsChanged } from '@/lib/process/subprocessAssignmentsEvents';
@@ -82,6 +84,7 @@ import {
   isLoginAuditMarkerSubprocess,
 } from '@/lib/auth/login-audit/constants';
 import LoginAuditPanel from '@/components/users/LoginAuditPanel';
+import SecuritySettingsPanel from '@/components/users/SecuritySettingsPanel';
 import ApiPermissionsPanel from '@/components/administration/api-permissions/ApiPermissionsPanel';
 import DataCatalogPanel from '@/components/data-catalog/DataCatalogPanel';import { isPermisosAgentesMarkerSubprocess, PERMISOS_AGENTES_MARKER_DESCRIPTION } from '@/lib/proyectos/permisos-agentes-rules';
 import { sendMessage } from '../../../../../components/email/utils/sendMessage';
@@ -114,6 +117,15 @@ interface User {
   createdAt: string;
   phone?: string | null;
   identification?: string | null;
+  /** Active failed-login lock (account lockout, 2026-12-10). */
+  lock?: { lockedAt: string; lockedUntil: string | null; failedAttempts: number } | null;
+}
+
+/** Spanish text for the lock badge tooltip. */
+function describeLock(lock: NonNullable<User['lock']>): string {
+  if (!lock.lockedUntil) return `Bloqueada por ${lock.failedAttempts} intentos fallidos, hasta que un administrador la desbloquee`;
+  const until = new Date(lock.lockedUntil).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' });
+  return `Bloqueada por ${lock.failedAttempts} intentos fallidos, hasta ${until}`;
 }
 
 interface Subprocess {
@@ -196,10 +208,15 @@ function UserManagement() {
   // el servidor confirma el permiso (lib/auth/login-audit/access.ts). ?vista=inicios-sesion abre directo.
   // Pestaña «Permisos API» (2026-11-09): misma idea, reja en lib/api-permissions/access.ts. ?vista=permisos-api.
   // "Catálogo de datos" tab (2026-12-10): gate in lib/data-catalog/db.ts (subprocess /process/data-catalog). ?vista=catalogo-datos.
-  const [view, setView] = useState<'usuarios' | 'inicios-sesion' | 'permisos-api' | 'catalogo-datos'>(() => {
+  // "Seguridad" tab (2026-12-10): account security settings, gate in lib/auth/account-security/access.ts. ?vista=seguridad.
+  const [view, setView] = useState<'usuarios' | 'inicios-sesion' | 'permisos-api' | 'catalogo-datos' | 'seguridad'>(() => {
     const vista = searchParams.get('vista');
-    return vista === 'inicios-sesion' || vista === 'permisos-api' || vista === 'catalogo-datos' ? vista : 'usuarios';
+    return vista === 'inicios-sesion' || vista === 'permisos-api' || vista === 'catalogo-datos' || vista === 'seguridad'
+      ? vista
+      : 'usuarios';
   });
+  const [canManageSecurity, setCanManageSecurity] = useState(false);
+  const [unlockingId, setUnlockingId] = useState<string | null>(null);
   const [canViewLoginAudit, setCanViewLoginAudit] = useState(false);
   const [canManageApiClients, setCanManageApiClients] = useState(false);
   const [canManageDataCatalog, setCanManageDataCatalog] = useState(false);
@@ -427,6 +444,16 @@ function UserManagement() {
       .catch(() => {
         if (!cancelled) setCanManageApiClients(false);
       });
+    fetch('/api/administration/security-settings/access', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { allowed: false }))
+      .then((body: { allowed?: boolean }) => {
+        if (cancelled) return;
+        setCanManageSecurity(Boolean(body?.allowed));
+        if (!body?.allowed) setView((v) => (v === 'seguridad' ? 'usuarios' : v));
+      })
+      .catch(() => {
+        if (!cancelled) setCanManageSecurity(false);
+      });
     fetch('/api/data-catalog?check=1', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : { allowed: false }))
       .then((body: { allowed?: boolean }) => {
@@ -445,7 +472,32 @@ function UserManagement() {
   const showLoginAudit = canViewLoginAudit && view === 'inicios-sesion';
   const showApiPermissions = canManageApiClients && view === 'permisos-api';
   const showDataCatalog = canManageDataCatalog && view === 'catalogo-datos';
-  const showUsers = !showLoginAudit && !showApiPermissions && !showDataCatalog;
+  const showSecurity = canManageSecurity && view === 'seguridad';
+  const showUsers = !showLoginAudit && !showApiPermissions && !showDataCatalog && !showSecurity;
+
+  const unlockUser = async (user: User) => {
+    setUnlockingId(user.id);
+    try {
+      const res = await fetch(`/api/users/${encodeURIComponent(user.id)}/unlock`, { method: 'POST' });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error || 'No se pudo desbloquear la cuenta');
+      toast.success(body.unlocked ? `Cuenta de ${user.email} desbloqueada` : 'La cuenta no tenía bloqueo activo');
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, lock: null } : u)));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo desbloquear la cuenta');
+    } finally {
+      setUnlockingId(null);
+    }
+  };
+
+  const renderLockBadge = (user: User, size: 'xs' | 'sm') =>
+    user.lock ? (
+      <Tooltip label={describeLock(user.lock)} withArrow multiline w={260}>
+        <Badge color='orange' variant='light' size={size} leftSection={<IconLock size={10} />}>
+          Bloqueada
+        </Badge>
+      </Tooltip>
+    ) : null;
 
   // Load department catalog for the MultiSelect (used in create/edit modals)
   useEffect(() => {
@@ -1517,6 +1569,20 @@ function UserManagement() {
 
   const renderUserActions = (user: User) => (
     <Group gap={2} wrap='nowrap' justify='flex-end'>
+      {user.lock && (
+        <Tooltip label='Desbloquear cuenta (intentos fallidos)' withArrow>
+          <ActionIcon
+            variant='subtle'
+            color='orange'
+            size='sm'
+            loading={unlockingId === user.id}
+            onClick={() => void unlockUser(user)}
+            aria-label='Desbloquear cuenta'
+          >
+            <IconLockOpen size={15} />
+          </ActionIcon>
+        </Tooltip>
+      )}
       <Tooltip label='Editar usuario' withArrow>
         <ActionIcon
           variant='subtle'
@@ -1590,6 +1656,8 @@ function UserManagement() {
                   <Text size='xs' c='dimmed'>
                     {showLoginAudit
                       ? 'Auditoría de seguridad · intentos de inicio de sesión, IP y país'
+                      : showSecurity
+                        ? 'Seguridad de cuentas · bloqueo por intentos, sesión y política de contraseñas'
                       : showApiPermissions
                         ? 'Clientes de API · permisos, empresas y llaves de agentes e integraciones'
                         : showDataCatalog
@@ -1633,11 +1701,15 @@ function UserManagement() {
             )}
           </Flex>
 
-          {(canViewLoginAudit || canManageApiClients || canManageDataCatalog) && (
+          {(canViewLoginAudit || canManageApiClients || canManageDataCatalog || canManageSecurity) && (
             <Tabs
               value={view}
               onChange={(value) =>
-                setView(value === 'inicios-sesion' || value === 'permisos-api' || value === 'catalogo-datos' ? value : 'usuarios')
+                setView(
+                  value === 'inicios-sesion' || value === 'permisos-api' || value === 'catalogo-datos' || value === 'seguridad'
+                    ? value
+                    : 'usuarios'
+                )
               }
               mt='sm'
             >
@@ -1648,6 +1720,11 @@ function UserManagement() {
                 {canViewLoginAudit && (
                   <Tabs.Tab value='inicios-sesion' leftSection={<IconLogin2 size={14} />}>
                     Inicios de sesión
+                  </Tabs.Tab>
+                )}
+                {canManageSecurity && (
+                  <Tabs.Tab value='seguridad' leftSection={<IconShield size={14} />}>
+                    Seguridad
                   </Tabs.Tab>
                 )}
                 {canManageApiClients && (
@@ -1667,6 +1744,8 @@ function UserManagement() {
 
         {showLoginAudit ? (
           <LoginAuditPanel />
+        ) : showSecurity ? (
+          <SecuritySettingsPanel />
         ) : showApiPermissions ? (
           <ApiPermissionsPanel />
         ) : showDataCatalog ? (
@@ -1787,6 +1866,7 @@ function UserManagement() {
                     <Badge color={user.isActive ? 'green' : 'red'} variant='light' size='xs'>
                       {user.isActive ? 'Activo' : 'Inactivo'}
                     </Badge>
+                    {renderLockBadge(user, 'xs')}
                     <Text size='xs' c='dimmed'>
                       {formatRegisteredAt(user.createdAt)}
                     </Text>
@@ -1849,9 +1929,12 @@ function UserManagement() {
                         </Badge>
                       </Table.Td>
                       <Table.Td>
-                        <Badge color={user.isActive ? 'green' : 'red'} variant='light' size='sm'>
-                          {user.isActive ? 'Activo' : 'Inactivo'}
-                        </Badge>
+                        <Group gap={4} wrap='wrap'>
+                          <Badge color={user.isActive ? 'green' : 'red'} variant='light' size='sm'>
+                            {user.isActive ? 'Activo' : 'Inactivo'}
+                          </Badge>
+                          {renderLockBadge(user, 'sm')}
+                        </Group>
                       </Table.Td>
                       <Table.Td>
                         <Text size='sm'>{formatRegisteredAt(user.createdAt)}</Text>
