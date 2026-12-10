@@ -12,6 +12,7 @@ import { buildColumnsQuery, buildViewsQuery, suggestDataType } from './sql-build
 import { isSensitiveColumn } from '../my-dashboards/columns';
 import { formatHierarchies, parseHierarchies, parseMapping } from './db-format';
 import { familyColumns, SAP_CONNECTION_KEY, SAP_DOCUMENT_COLUMNS, SAP_FAMILIES } from './sap-documents';
+import type { ValueMapRow } from './value-maps';
 import {
   CATALOG_AGGREGATIONS,
   type CatalogAggregation,
@@ -458,4 +459,83 @@ export async function accessOptions(): Promise<{
     prisma.$queryRaw<Array<{ id: number; name: string }>>`SELECT id_subprocess AS id, LTRIM(RTRIM(subprocess)) AS name FROM subprocess WITH (NOLOCK) ORDER BY subprocess`,
   ]);
   return { companies, departments, subprocesses };
+}
+
+// ---------------------------------------------------------------------------
+// Value maps (./value-maps.ts): e.g. cost_factor, item group / GL account -> factor
+// ---------------------------------------------------------------------------
+
+interface ValueMapDbRow {
+  id_map: number;
+  map_key: string;
+  id_company: number | null;
+  source_kind: string;
+  source_value: string;
+  target_value: string;
+}
+
+const toValueMapRow = (r: ValueMapDbRow): ValueMapRow => ({
+  id: Number(r.id_map),
+  mapKey: r.map_key,
+  companyId: r.id_company === null ? null : Number(r.id_company),
+  kind: r.source_kind as ValueMapRow['kind'],
+  sourceValue: r.source_value,
+  targetValue: r.target_value,
+});
+
+/** Every row of every value map (read at each catalog rebuild). Empty when the table is missing. */
+export async function loadValueMaps(): Promise<Map<string, ValueMapRow[]>> {
+  const out = new Map<string, ValueMapRow[]>();
+  try {
+    const rows = await prisma.$queryRaw<ValueMapDbRow[]>`
+      SELECT TOP (10000) id_map, map_key, id_company, source_kind, source_value, target_value
+        FROM dbo.data_catalog_value_map WITH (NOLOCK) ORDER BY map_key, id_map`;
+    for (const r of rows) {
+      const row = toValueMapRow(r);
+      out.set(row.mapKey, [...(out.get(row.mapKey) ?? []), row]);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/Invalid object name 'dbo\.data_catalog_value_map/i.test(message)) throw error;
+  }
+  return out;
+}
+
+export async function listValueMap(mapKey: string): Promise<ValueMapRow[]> {
+  return (await loadValueMaps()).get(mapKey) ?? [];
+}
+
+/** Inserts or updates one row (by id) and logs the change; the catalog stamp changes, so every process reloads. */
+export async function saveValueMapRow(row: Omit<ValueMapRow, 'id'> & { id?: number }, by: string): Promise<number> {
+  return prisma.$transaction(async (tx) => {
+    let id = row.id ?? 0;
+    let before: unknown = null;
+    if (id) {
+      const prev = await tx.$queryRaw<ValueMapDbRow[]>`SELECT id_map, map_key, id_company, source_kind, source_value, target_value FROM dbo.data_catalog_value_map WITH (UPDLOCK) WHERE id_map = ${id}`;
+      if (!prev[0]) throw new CatalogConflictError('La fila del mapa ya no existe.');
+      before = toValueMapRow(prev[0]);
+      await tx.$executeRaw`
+        UPDATE dbo.data_catalog_value_map
+           SET id_company = ${row.companyId}, source_kind = ${row.kind}, source_value = ${row.sourceValue.trim()}, target_value = ${row.targetValue.trim()},
+               updated_by = ${by}, updated_at = SYSUTCDATETIME()
+         WHERE id_map = ${id}`;
+    } else {
+      const created = await tx.$queryRaw<Array<{ id_map: number }>>`
+        INSERT INTO dbo.data_catalog_value_map (map_key, id_company, source_kind, source_value, target_value, updated_by)
+        OUTPUT INSERTED.id_map
+        VALUES (${row.mapKey}, ${row.companyId}, ${row.kind}, ${row.sourceValue.trim()}, ${row.targetValue.trim()}, ${by})`;
+      id = Number(created[0]?.id_map);
+    }
+    await logChange(tx, null, row.mapKey, 'value_map', before ? 'update' : 'create', by, { before, after: { ...row, id } });
+    return id;
+  });
+}
+
+export async function deleteValueMapRow(id: number, by: string): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const prev = await tx.$queryRaw<ValueMapDbRow[]>`SELECT id_map, map_key, id_company, source_kind, source_value, target_value FROM dbo.data_catalog_value_map WITH (UPDLOCK) WHERE id_map = ${id}`;
+    if (!prev[0]) return;
+    await tx.$executeRaw`DELETE FROM dbo.data_catalog_value_map WHERE id_map = ${id}`;
+    await logChange(tx, null, prev[0].map_key, 'value_map', 'delete', by, { before: toValueMapRow(prev[0]) });
+  });
 }

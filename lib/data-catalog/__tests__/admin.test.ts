@@ -56,6 +56,10 @@ function deps(over: Partial<CatalogAdminDeps> = {}) {
     viewerByEmail: vi.fn(async (email: string) => (email === 'ana@gsslatam.com' ? { userId: 'u-ana', email, role: 'user', companyIds: [8] } : null)),
     userFacts: vi.fn(async (v) => ({ userId: v.userId, role: v.role, companyIds: v.companyIds, departmentIds: [], subprocesses: [] })),
     runtime: { exec: vi.fn(async () => rows), departmentsOf: async () => [] },
+    listValueMap: vi.fn(async () => []),
+    saveValueMapRow: vi.fn(async () => 11),
+    deleteValueMapRow: vi.fn(async () => undefined),
+    sapCompanies: vi.fn(async () => [{ id: 1, name: 'FARMALOGICA S.A.' }]),
     ...over,
   };
   return d;
@@ -146,5 +150,20 @@ describe('Ver como usuario X', () => {
     expect(r.rows).toEqual([]);
     expect(d.runtime.exec).not.toHaveBeenCalled();
     await expect(previewAsUser(d, admin, 1, { email: 'nobody@gsslatam.com' })).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('value maps (cost factor)', () => {
+  it('only the admin edits them; rows are validated; every change reloads the catalog', async () => {
+    const { getValueMap, saveValueMap, removeValueMapRow } = await import('../admin');
+    const d = deps();
+    await expect(saveValueMap(d, stranger, { mapKey: 'cost_factor', companyId: null, kind: 'account_prefix', sourceValue: '1405', targetValue: 'Materia prima' })).rejects.toMatchObject({ status: 403 });
+    await expect(saveValueMap(d, admin, { mapKey: 'payroll', companyId: null, kind: 'account_prefix', sourceValue: '1405', targetValue: 'X' })).rejects.toMatchObject({ status: 400 });
+    await expect(saveValueMap(d, admin, { mapKey: 'cost_factor', companyId: null, kind: 'account_prefix', sourceValue: "14' OR 1=1", targetValue: 'X' })).rejects.toMatchObject({ status: 400 });
+    expect(await saveValueMap(d, admin, { mapKey: 'cost_factor', companyId: 1, kind: 'item_group', sourceValue: 'CAJA PLEGADIZAS', targetValue: 'Material de empaque' })).toEqual({ id: 11 });
+    expect(d.saveValueMapRow).toHaveBeenCalledTimes(1);
+    await removeValueMapRow(d, admin, 11);
+    expect(d.invalidate).toHaveBeenCalledTimes(2);
+    expect((await getValueMap(d, admin, 'cost_factor')).map.targets).toContain('Materia prima');
   });
 });

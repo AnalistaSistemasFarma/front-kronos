@@ -36,6 +36,10 @@ export const catalogAdminDeps: CatalogAdminDeps = {
   viewerByEmail: mdb.getViewerByEmail,
   userFacts: mdb.getUserFacts,
   runtime: catalogRuntime(),
+  listValueMap: db.listValueMap,
+  saveValueMapRow: db.saveValueMapRow,
+  deleteValueMapRow: db.deleteValueMapRow,
+  sapCompanies: mdb.sapCompanies,
 };
 
 /** Administrator of the current session (id + email), or null (401). */

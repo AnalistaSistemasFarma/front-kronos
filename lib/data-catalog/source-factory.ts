@@ -22,12 +22,15 @@ import { derivationOf } from './derivations';
 import { buildCatalogParamsSchema, catalogParamsHelp, type CatalogParamsShape } from './params';
 import { buildFactsQuery, CatalogSqlError, type CatalogSqlQuery } from './sql-builder';
 import type { CatalogField, CatalogSourceConfig } from './types';
+import { VALUE_MAPS, valueMapResolver, type ValueMapRow } from './value-maps';
 import { baseHeadersPath, baseRanges, indexBaseHeaders, type BaseHeader, type BaseRef } from './sap-links';
 import { attachLines, isSapLineColumn, lookupsNeeded, SAP_FAMILIES, sapDocumentRows, sapFamilyPaths, type SapCrossjoinRow, type SapDocument, type SapLookups } from './sap-documents';
 
 /** Read-only Service Layer access (the same path as olp_sales_summary). */
 export interface CatalogSapDeps {
   enabled: boolean;
+  /** Rows of a value map of the catalog (./value-maps.ts), e.g. cost_factor. */
+  valueMap?(key: string): readonly ValueMapRow[];
   /** Companies with an active Service Layer endpoint (id + name). */
   companies(): Promise<Array<{ id: number; name: string }>>;
   getAll<T>(companyId: number, path: string, cap: number): Promise<T[]>;
@@ -86,6 +89,11 @@ async function loadSapRows(
   for (const company of companies) {
     const people = await cachedLookup(`sp|${company.id}`, () => sap.getAll<{ SalesEmployeeCode?: number; SalesEmployeeName?: string }>(company.id, 'SalesPersons?$select=SalesEmployeeCode,SalesEmployeeName&$orderby=SalesEmployeeCode', 2000));
     const lookups: SapLookups = { salesPeople: new Map(people.map((p) => [Number(p.SalesEmployeeCode), String(p.SalesEmployeeName ?? '').trim()])) };
+    if (needs.has('factor')) {
+      const def = VALUE_MAPS.get('cost_factor')!;
+      lookups.factor = valueMapResolver(sap.valueMap?.('cost_factor') ?? [], def.fallback);
+      needs.add('itemGroups'); // the factor falls back to the item group
+    }
     if ((lines || family.grain === 'line') && needs.has('itemGroups')) {
       lookups.itemGroups = await cachedLookup(`ig|${company.id}`, async () => {
         const items = await sap.getAll<{ ItemCode?: string; ItemsGroupCode?: number }>(company.id, 'Items?$select=ItemCode,ItemsGroupCode&$orderby=ItemCode', 50000);
