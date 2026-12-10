@@ -71,7 +71,8 @@ export const DASHBOARD_THEMES: Record<ThemeKey, DashboardTheme> = {
     palette: { light: GSS_PALETTE_LIGHT, dark: GSS_PALETTE_DARK },
     font: null,
     officeFont: 'Calibri',
-    logo: { light: '/Logo_Principal.svg', dark: '/Logo_Principal_Blanco_Ancho.svg' },
+    // Corporate logo (own blue background): same image in light and dark mode.
+    logo: { light: '/brands/gss/logo-gss.png', dark: '/brands/gss/logo-gss.png' },
     officeLogo: '/brands/gss/logo-gss.png',
     official: true,
   },
