@@ -181,20 +181,56 @@ export function sapSourcesEnabled(): boolean {
  */
 let sapQueue: Promise<unknown> = Promise.resolve();
 
+/**
+ * One open session at a time, reused by consecutive reads of the SAME company (a page reads a
+ * company with several GETs: lookups, headers, lines, bases). Asking for another company, or
+ * 60 s without use, logs it out first: never two sessions of the same SAP user at once.
+ */
+let openSession: { companyId: number; session: Awaited<ReturnType<typeof sapLogin>>; usedAt: number } | null = null;
+const SESSION_IDLE_MS = 60_000;
+
+async function closeOpenSession(): Promise<void> {
+  const s = openSession;
+  openSession = null;
+  if (s) await sapLogout(s.session).catch(() => undefined);
+}
+
+let idleTimer: ReturnType<typeof setTimeout> | null = null;
+/** Logs the reused session out after SESSION_IDLE_MS without reads (through the same queue). */
+function scheduleIdleLogout(): void {
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    sapQueue = sapQueue.then(async () => {
+      if (openSession && Date.now() - openSession.usedAt >= SESSION_IDLE_MS) await closeOpenSession();
+    });
+  }, SESSION_IDLE_MS + 1_000);
+  idleTimer.unref?.();
+}
+
 export async function companySapGetAll<T>(companyId: number, path: string, cap: number): Promise<T[]> {
   const run = async (): Promise<T[]> => {
-    const company = await prisma.company.findUnique({ where: { id_company: companyId }, select: { sap_endpoints: true } });
-    const creds = company ? endpointListo(company.sap_endpoints) : null;
-    if (!creds) throw new Error('company without an active Service Layer endpoint');
-    const session = await sapLogin(creds);
+    if (openSession && (openSession.companyId !== companyId || Date.now() - openSession.usedAt > SESSION_IDLE_MS)) await closeOpenSession();
+    if (!openSession) {
+      const company = await prisma.company.findUnique({ where: { id_company: companyId }, select: { sap_endpoints: true } });
+      const creds = company ? endpointListo(company.sap_endpoints) : null;
+      if (!creds) throw new Error('company without an active Service Layer endpoint');
+      openSession = { companyId, session: await sapLogin(creds), usedAt: Date.now() };
+    }
+    const current = openSession;
     try {
-      return await sapGetAll<T>(session, path, { cap });
+      return await sapGetAll<T>(current.session, path, { cap });
+    } catch (error) {
+      // A failed read may leave the session unusable (expired, 401): start clean next time.
+      await closeOpenSession();
+      throw error;
     } finally {
-      await sapLogout(session);
+      if (openSession === current) current.usedAt = Date.now();
     }
   };
   const result = sapQueue.then(run, run);
   sapQueue = result.catch(() => undefined);
+  scheduleIdleLogout();
   return result;
 }
 

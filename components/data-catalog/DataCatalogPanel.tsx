@@ -953,7 +953,7 @@ function SettingsEditor({ detail, busy, onSave }: { detail: Detail; busy: boolea
       <Group grow wrap='wrap'>
         <NumberInput label='Máximo de filas por bloque' min={1} max={500} value={form.maxRows} onChange={(v) => setForm({ ...form, maxRows: Number(v) || 1 })} />
         <NumberInput label='Meses hacia atrás' min={1} max={36} value={form.maxLookbackMonths} onChange={(v) => setForm({ ...form, maxLookbackMonths: Number(v) || 1 })} />
-        <NumberInput label='Filas leídas por consulta' min={1} max={20000} value={form.maxFacts} onChange={(v) => setForm({ ...form, maxFacts: Number(v) || 1 })} />
+        <NumberInput label='Filas leídas por consulta' min={1} max={100000} value={form.maxFacts} onChange={(v) => setForm({ ...form, maxFacts: Number(v) || 1 })} />
       </Group>
       <TextInput label='Nombre del total (KPI)' value={form.summaryLabel} onChange={(e) => setForm({ ...form, summaryLabel: e.currentTarget.value })} />
       <Group justify='flex-end'>

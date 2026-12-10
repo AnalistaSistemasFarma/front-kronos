@@ -332,7 +332,8 @@ export function sapDocumentRows(
       CardGroup: cardCode ? lookups.partnerGroups?.get(cardCode) ?? 'Sin grupo' : 'Sin grupo',
       SalesPersonName: salesPerson ?? options.buyerFallback ?? 'Sin comprador',
       DocStatus: statusOf(d),
-      DocCurrency: txt(d.DocCurrency),
+      // Ryan's local currency code is "$": every company of the group keeps its books in COP.
+      DocCurrency: txt(d.DocCurrency) === '$' ? 'COP' : txt(d.DocCurrency),
       ActiveDocKey: cancelled ? null : docKey,
       CancelledDocKey: cancelled ? docKey : null,
     };
