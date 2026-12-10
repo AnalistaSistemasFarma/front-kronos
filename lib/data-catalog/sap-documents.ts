@@ -24,6 +24,8 @@
  * documents (purchases / sales: net amounts); the others keep them with status "Cancelado" and
  * a null amount, so "% cancelados" can be measured while sums ignore them.
  */
+import { documentLinks, type BaseIndex, type LinkValues } from './sap-links';
+
 export const SAP_CONNECTION_KEY = 'sap_sl';
 
 /** Shape of the entity: marketing documents (OPOR, OINV…), stock transfers or payments. */
@@ -136,7 +138,7 @@ export interface SapColumn {
   /** Kinds of family that have this column (default: every kind). */
   kinds?: readonly SapEntityKind[];
   /** Needs a lookup read from SAP only when a field uses it. */
-  lookup?: 'itemGroups' | 'partnerGroups';
+  lookup?: 'itemGroups' | 'partnerGroups' | 'links';
   description: string;
 }
 
@@ -161,6 +163,12 @@ export const SAP_DOCUMENT_COLUMNS: readonly SapColumn[] = [
   { name: 'ActiveDocKey', typeName: 'nvarchar', line: false, description: 'Documento único si NO está cancelado (contar documentos vigentes)' },
   { name: 'CancelledDocKey', typeName: 'nvarchar', line: false, description: 'Documento único si está cancelado (contar cancelados)' },
   { name: 'CancelledPct', typeName: 'decimal', line: false, description: '100 si el documento está cancelado, 0 si no (promedio = % cancelados), una vez por documento' },
+  // Document links (./sap-links.ts): one value per document, read from the line bases.
+  { name: 'BaseDocType', typeName: 'nvarchar', line: false, kinds: ['document'], lookup: 'links', description: 'Tipo del documento base (de qué documento se copió), o "Sin documento base"' },
+  { name: 'BaseDocLabel', typeName: 'nvarchar', line: false, kinds: ['document'], lookup: 'links', description: 'Documento base, p. ej. "SC 123"' },
+  { name: 'BaseLinkedPct', typeName: 'decimal', line: false, kinds: ['document'], lookup: 'links', description: '100 si alguna línea viene de un documento base, 0 si no (promedio = trazabilidad %), una vez por documento' },
+  { name: 'LinkedDocKey', typeName: 'nvarchar', line: false, kinds: ['document'], lookup: 'links', description: 'Documento único si tiene documento base (contar documentos con base)' },
+  { name: 'LeadTimeDays', typeName: 'decimal', line: false, kinds: ['document'], lookup: 'links', description: 'Días hábiles (Colombia) desde la creación del documento base más antiguo hasta la creación de este documento' },
   { name: 'LineKey', typeName: 'nvarchar', line: true, description: 'Línea única de un documento NO cancelado (contar líneas o ítems)' },
   { name: 'ItemCode', typeName: 'nvarchar', line: true, description: 'Código del artículo' },
   { name: 'ItemLabel', typeName: 'nvarchar', line: true, description: 'Artículo: código y descripción' },
@@ -289,6 +297,8 @@ export interface SapLookups {
   itemGroups?: ReadonlyMap<string, string>;
   /** CardCode -> business partner group name (only loaded when a field needs CardGroup). */
   partnerGroups?: ReadonlyMap<string, string>;
+  /** Base document headers (only loaded when a field needs a link column). */
+  bases?: BaseIndex;
 }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : Number(v ?? 0) || 0);
@@ -337,24 +347,30 @@ export function sapDocumentRows(
       ActiveDocKey: cancelled ? null : docKey,
       CancelledDocKey: cancelled ? docKey : null,
     };
+    const links: Partial<LinkValues> = lookups.bases
+      ? documentLinks({ key: docKey, cancelled, createdDay: header.CreationDate, lines: d.DocumentLines ?? [] }, lookups.bases)
+      : {};
+    const noLinks: Partial<LinkValues> = lookups.bases ? { BaseLinkedPct: null, LinkedDocKey: null, LeadTimeDays: null } : {};
     const headerNet = cancelled ? null : entity.sign * (num(d.DocTotal) - num(d.VatSum) + num(d.WTAmount));
     const docTotal = cancelled ? null : entity.sign * num(d.DocTotal);
     const cancelledPct = cancelled ? 100 : 0;
     if (!lines) {
-      out.push({ ...header, NetAmount: headerNet, DocTotal: docTotal, CancelledPct: cancelledPct });
+      out.push({ ...header, ...links, NetAmount: headerNet, DocTotal: docTotal, CancelledPct: cancelledPct });
       continue;
     }
     const discount = 1 - num(d.DiscountPercent) / 100;
     const docLines = d.DocumentLines ?? [];
     if (docLines.length === 0) {
       // A document without lines still counts once (status, cancellations).
-      out.push({ ...header, NetAmount: null, DocTotal: docTotal, CancelledPct: cancelledPct, LineKey: null });
+      out.push({ ...header, ...links, NetAmount: null, DocTotal: docTotal, CancelledPct: cancelledPct, LineKey: null });
       continue;
     }
     docLines.forEach((l, i) => {
       const code = txt(l.ItemCode);
       out.push({
         ...header,
+        ...links,
+        ...(i === 0 ? {} : noLinks),
         // Document-level values only once per document (first line).
         ActiveDocKey: header.ActiveDocKey,
         CancelledPct: i === 0 ? cancelledPct : null,

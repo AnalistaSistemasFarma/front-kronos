@@ -22,6 +22,7 @@ import { derivationOf } from './derivations';
 import { buildCatalogParamsSchema, catalogParamsHelp, type CatalogParamsShape } from './params';
 import { buildFactsQuery, CatalogSqlError, type CatalogSqlQuery } from './sql-builder';
 import type { CatalogField, CatalogSourceConfig } from './types';
+import { baseHeadersPath, baseRanges, indexBaseHeaders, type BaseHeader, type BaseRef } from './sap-links';
 import { attachLines, isSapLineColumn, lookupsNeeded, SAP_FAMILIES, sapDocumentRows, sapFamilyPaths, type SapCrossjoinRow, type SapDocument, type SapLookups } from './sap-documents';
 
 /** Read-only Service Layer access (the same path as olp_sales_summary). */
@@ -99,13 +100,25 @@ async function loadSapRows(
         return new Map(partners.map((p) => [String(p.CardCode), names.get(Number(p.GroupCode)) ?? 'Sin grupo']));
       });
     }
-    for (const { entity, path, linesPath } of sapFamilyPaths(family, window, lines)) {
+    // Links need the line bases even for header facts.
+    const withLinks = needs.has('links');
+    for (const { entity, path, linesPath } of sapFamilyPaths(family, window, lines || withLinks)) {
       let docs = await sap.getAll<SapDocument>(company.id, path, cap);
       if (docs.length >= cap) truncated = true;
       if (linesPath) {
         const lineRows = await sap.getAll<SapCrossjoinRow>(company.id, linesPath, cap * 10);
         if (lineRows.length >= cap * 10) truncated = true;
         docs = attachLines(docs, lineRows, entity.name);
+      }
+      if (withLinks) {
+        const refs: BaseRef[] = [];
+        for (const d of docs) for (const l of d.DocumentLines ?? []) if (l.BaseType && l.BaseEntry) refs.push({ type: Number(l.BaseType), entry: Number(l.BaseEntry) });
+        const index = new Map<string, { day: string; docNum: number | null }>();
+        for (const [type, range] of baseRanges(refs)) {
+          const headers = await sap.getAll<BaseHeader>(company.id, baseHeadersPath(type, range), 200000);
+          for (const [k, v] of indexBaseHeaders(type, headers)) if (range.entries.has(Number(k.split('|')[1]))) index.set(k, v);
+        }
+        lookups.bases = index;
       }
       rows.push(
         ...sapDocumentRows(docs, entity, company, lookups, lines, {
