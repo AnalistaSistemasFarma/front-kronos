@@ -1,0 +1,419 @@
+/**
+ * Database access of "Mis tableros" (server only). Tables from
+ * prisma/manual/2026-12-10-my-dashboards-*.sql; reads of SynerLink data go
+ * through the shared mssql pool with READ UNCOMMITTED and LOCK_TIMEOUT.
+ */
+import 'server-only';
+import { createHash } from 'node:crypto';
+import { prisma } from '../prisma';
+import { getPool, sql } from '../mssqlPool';
+import { sapGetAll, sapLogin, sapLogout } from '../sap/serviceLayer';
+import { endpointListo } from '../dashboards/venta-diaria/access';
+import type { AuditEvent } from './resolve';
+import type { SqlQuery } from './sources/my-requests';
+import type { SourceRuntime } from './sources/registry';
+import type { AccessRule, CatalogEntry, UserFacts, Viewer } from './types';
+
+/** Menu subprocess that enables "Mis tableros" for a person (granted per user in Administración → Usuarios). */
+export const MY_DASHBOARDS_URL = '/process/my-dashboards';
+/** SynerLink workflow created for the GSS company by the seed script. */
+export const SHARE_PROCESS_NAME = 'Solicitud para compartir tablero';
+export const SHARE_COMPANY_NAME = 'GSS';
+
+const READ = 'SET NOCOUNT ON; SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED; SET LOCK_TIMEOUT 3000;';
+
+export function specHash(spec: string): string {
+  return createHash('sha256').update(spec, 'utf8').digest('hex');
+}
+
+function splitList(value: string | null | undefined): string[] {
+  return (value ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+// ---------------------------------------------------------------------------
+// People
+// ---------------------------------------------------------------------------
+
+export async function getViewerByEmail(email: string): Promise<Viewer | null> {
+  const rows = await prisma.$queryRaw<Array<{ id: string; email: string; role: string | null; isActive: boolean | null }>>`
+    SELECT TOP 1 id, email, role, isActive FROM [user]
+     WHERE LOWER(LTRIM(RTRIM(email))) = LOWER(LTRIM(RTRIM(${email})))`;
+  const u = rows[0];
+  if (!u || u.isActive === false) return null;
+  return getViewerById(u.id);
+}
+
+export async function getViewerById(userId: string): Promise<Viewer | null> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, email: true, role: true, isActive: true, companyUsers: { select: { id_company: true } } },
+  });
+  if (!user || user.isActive === false) return null;
+  return {
+    userId: user.id,
+    email: user.email ?? '',
+    role: user.role ?? null,
+    companyIds: [...new Set(user.companyUsers.map((c) => c.id_company))],
+  };
+}
+
+export async function getUserFacts(viewer: Viewer): Promise<UserFacts> {
+  const [departments, subprocesses] = await Promise.all([
+    prisma.departmentUser.findMany({ where: { id_user: viewer.userId }, select: { id_department: true } }),
+    prisma.subprocessUserCompany.findMany({
+      where: { companyUser: { id_user: viewer.userId } },
+      select: { id_subprocess: true, companyUser: { select: { id_company: true } } },
+    }),
+  ]);
+  return {
+    userId: viewer.userId,
+    role: viewer.role,
+    companyIds: viewer.companyIds,
+    departmentIds: departments.map((d) => d.id_department),
+    subprocesses: subprocesses.map((s) => ({ companyId: s.companyUser.id_company, subprocessId: s.id_subprocess })),
+  };
+}
+
+/** The person has the "Mis tableros" subprocess in at least one company. */
+export async function hasMenuAccess(userId: string): Promise<boolean> {
+  const row = await prisma.subprocessUserCompany.findFirst({
+    where: { companyUser: { id_user: userId }, subprocess: { subprocess_url: MY_DASHBOARDS_URL } },
+    select: { id_subprocess_user_company: true },
+  });
+  return Boolean(row);
+}
+
+// ---------------------------------------------------------------------------
+// Catalog
+// ---------------------------------------------------------------------------
+
+export async function loadCatalog(): Promise<{ catalog: Map<string, CatalogEntry>; rules: AccessRule[] }> {
+  const [sources, access] = await Promise.all([
+    prisma.dataSource.findMany(),
+    prisma.dataSourceAccess.findMany(),
+  ]);
+  const catalog = new Map<string, CatalogEntry>();
+  for (const s of sources) {
+    catalog.set(s.source_key, {
+      id: s.id_data_source,
+      key: s.source_key,
+      label: s.label,
+      description: s.description,
+      ownerArea: s.owner_area,
+      companyScope: s.company_scope === 'fixed' ? 'fixed' : 'viewer',
+      companyId: s.id_company,
+      allowedColumns: splitList(s.allowed_columns),
+      excludedColumns: splitList(s.excluded_columns),
+      rowFilter: s.row_filter,
+      maxRows: s.max_rows,
+      active: s.active,
+    });
+  }
+  const rules: AccessRule[] = access.map((a) => ({
+    sourceId: a.id_data_source,
+    companyId: a.id_company,
+    departmentId: a.id_department,
+    subprocessId: a.id_subprocess,
+    userRole: a.user_role,
+    userId: a.id_user,
+  }));
+  return { catalog, rules };
+}
+
+// ---------------------------------------------------------------------------
+// Runtime for the source resolvers
+// ---------------------------------------------------------------------------
+
+async function runReadQuery(q: SqlQuery): Promise<Array<Record<string, unknown>>> {
+  const pool = await getPool();
+  const request = pool.request();
+  for (const input of q.inputs) {
+    request.input(input.name, input.type === 'int' ? sql.Int : sql.NVarChar(255), input.value);
+  }
+  const result = await request.query(q.text);
+  return (result.recordset ?? []) as Array<Record<string, unknown>>;
+}
+
+async function companySapGetAll<T>(companyId: number, path: string, cap: number): Promise<T[]> {
+  const company = await prisma.company.findUnique({ where: { id_company: companyId }, select: { sap_endpoints: true } });
+  const creds = company ? endpointListo(company.sap_endpoints) : null;
+  if (!creds) throw new Error('company without an active Service Layer endpoint');
+  const session = await sapLogin(creds);
+  try {
+    return await sapGetAll<T>(session, path, { cap });
+  } finally {
+    await sapLogout(session);
+  }
+}
+
+export function sourceRuntime(): SourceRuntime {
+  return {
+    query: runReadQuery,
+    sapGetAll: companySapGetAll,
+    sapEnabled: (process.env.MY_DASHBOARDS_SAP_SOURCES ?? 'on').trim().toLowerCase() !== 'off',
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Audit and rate limit
+// ---------------------------------------------------------------------------
+
+/** Never throws: an audit failure must not break the page, but it is reported in the server log. */
+export async function logEvent(e: AuditEvent): Promise<void> {
+  try {
+    await prisma.dataSourceQueryLog.create({
+      data: {
+        event: e.event,
+        id_page: e.pageId,
+        source_key: e.sourceKey,
+        viewer_user_id: e.viewerUserId,
+        agent_code: e.agentCode ?? null,
+        id_company: e.companyId ?? null,
+        row_count: e.rowCount ?? null,
+        duration_ms: e.durationMs ?? null,
+        detail: e.detail ? e.detail.slice(0, 400) : null,
+      },
+    });
+  } catch (error) {
+    console.error('[my-dashboards] audit log failed:', error instanceof Error ? error.message : error);
+  }
+}
+
+export async function countRecentEvents(userId: string, events: string[], seconds: number): Promise<number> {
+  const pool = await getPool();
+  const request = pool.request().input('u', sql.NVarChar(255), userId).input('s', sql.Int, seconds);
+  events.forEach((e, i) => request.input(`e${i}`, sql.NVarChar(20), e));
+  const r = await request.query(`${READ}
+    SELECT COUNT(*) AS n FROM dbo.data_source_query_log
+     WHERE viewer_user_id = @u AND event IN (${events.map((_, i) => `@e${i}`).join(', ')})
+       AND created_at >= DATEADD(second, -@s, SYSUTCDATETIME());`);
+  return Number(r.recordset?.[0]?.n ?? 0);
+}
+
+// ---------------------------------------------------------------------------
+// Pages
+// ---------------------------------------------------------------------------
+
+export interface PageSummary {
+  id: number;
+  title: string;
+  ownerUserId: string;
+  ownerName: string | null;
+  isOwner: boolean;
+  authorAgentCode: string | null;
+  updatedAt: string;
+  version: number | null;
+}
+
+export async function listPagesForViewer(userId: string): Promise<PageSummary[]> {
+  const pages = await prisma.generatedPage.findMany({
+    where: {
+      status: 'active',
+      OR: [{ owner_user_id: userId }, { access: { some: { grantee_user_id: userId, status: 'active' } } }],
+    },
+    orderBy: { updated_at: 'desc' },
+    take: 100,
+    select: {
+      id_page: true,
+      title: true,
+      owner_user_id: true,
+      author_agent_code: true,
+      updated_at: true,
+      versions: { orderBy: { version: 'desc' }, take: 1, select: { version: true } },
+    },
+  });
+  const ownerIds = [...new Set(pages.map((p) => p.owner_user_id))];
+  const owners = ownerIds.length
+    ? await prisma.user.findMany({ where: { id: { in: ownerIds } }, select: { id: true, name: true } })
+    : [];
+  const names = new Map(owners.map((o) => [o.id, o.name?.trim() ?? null]));
+  return pages.map((p) => ({
+    id: p.id_page,
+    title: p.title,
+    ownerUserId: p.owner_user_id,
+    ownerName: names.get(p.owner_user_id) ?? null,
+    isOwner: p.owner_user_id === userId,
+    authorAgentCode: p.author_agent_code,
+    updatedAt: p.updated_at.toISOString(),
+    version: p.versions[0]?.version ?? null,
+  }));
+}
+
+export interface StoredPage {
+  id: number;
+  title: string;
+  ownerUserId: string;
+  status: string;
+  authorAgentCode: string | null;
+  spec: string | null;
+  version: number | null;
+  updatedAt: string;
+}
+
+export async function getPage(pageId: number): Promise<StoredPage | null> {
+  const page = await prisma.generatedPage.findUnique({ where: { id_page: pageId } });
+  if (!page) return null;
+  const version = page.current_version_id
+    ? await prisma.generatedPageVersion.findUnique({ where: { id_version: page.current_version_id } })
+    : null;
+  return {
+    id: page.id_page,
+    title: page.title,
+    ownerUserId: page.owner_user_id,
+    status: page.status,
+    authorAgentCode: page.author_agent_code,
+    spec: version?.spec ?? null,
+    version: version?.version ?? null,
+    updatedAt: page.updated_at.toISOString(),
+  };
+}
+
+/** Owner, or an ACTIVE share for the viewer. Archived pages are invisible. */
+export async function canViewPage(page: StoredPage, userId: string): Promise<boolean> {
+  if (page.status !== 'active') return false;
+  if (page.ownerUserId === userId) return true;
+  const share = await prisma.generatedPageAccess.findFirst({
+    where: { id_page: page.id, grantee_user_id: userId, status: 'active' },
+    select: { id_page_access: true },
+  });
+  return Boolean(share);
+}
+
+export async function countOwnerPages(userId: string): Promise<number> {
+  return prisma.generatedPage.count({ where: { owner_user_id: userId, status: 'active' } });
+}
+
+/** Creates a page (pageId null) or a new version of an owned page, in one transaction. */
+export async function savePageVersion(input: {
+  pageId: number | null;
+  ownerUserId: string;
+  title: string;
+  spec: string;
+  sourceKeys: string[];
+  libraryVersion: string;
+  createdBy: string;
+  agentCode: string | null;
+}): Promise<{ pageId: number; version: number }> {
+  return prisma.$transaction(async (tx) => {
+    let pageId = input.pageId;
+    if (pageId === null) {
+      const page = await tx.generatedPage.create({
+        data: { title: input.title, owner_user_id: input.ownerUserId, author_agent_code: input.agentCode, status: 'active' },
+      });
+      pageId = page.id_page;
+    }
+    const last = await tx.generatedPageVersion.findFirst({ where: { id_page: pageId }, orderBy: { version: 'desc' }, select: { version: true } });
+    const versionNumber = (last?.version ?? 0) + 1;
+    const version = await tx.generatedPageVersion.create({
+      data: {
+        id_page: pageId,
+        version: versionNumber,
+        spec: input.spec,
+        spec_hash: specHash(input.spec),
+        library_version: input.libraryVersion,
+        created_by: input.createdBy,
+        created_by_agent: input.agentCode,
+        sources: { create: input.sourceKeys.map((k) => ({ source_key: k })) },
+      },
+    });
+    await tx.generatedPage.update({
+      where: { id_page: pageId },
+      data: { current_version_id: version.id_version, title: input.title, updated_at: new Date() },
+    });
+    return { pageId, version: versionNumber };
+  });
+}
+
+export async function archivePage(pageId: number): Promise<void> {
+  await prisma.generatedPage.update({ where: { id_page: pageId }, data: { status: 'archived', updated_at: new Date() } });
+}
+
+// ---------------------------------------------------------------------------
+// Sharing
+// ---------------------------------------------------------------------------
+
+export async function findShareProcess(): Promise<{ processId: number; companyId: number } | null> {
+  const rows = await prisma.$queryRaw<Array<{ id: number; id_company: number }>>`
+    SELECT TOP 1 pc.id, ccr.id_company
+      FROM process_category pc
+      INNER JOIN company_category_request ccr ON ccr.id_category_request = pc.id_category_request
+      INNER JOIN company c ON c.id_company = ccr.id_company
+     WHERE pc.active = 1 AND LTRIM(RTRIM(pc.process)) = ${SHARE_PROCESS_NAME} AND LTRIM(RTRIM(c.company)) = ${SHARE_COMPANY_NAME}
+     ORDER BY pc.id`;
+  const r = rows[0];
+  return r ? { processId: Number(r.id), companyId: Number(r.id_company) } : null;
+}
+
+export async function findActiveUsersByEmail(emails: string[]): Promise<Array<{ id: string; email: string; name: string | null }>> {
+  if (emails.length === 0) return [];
+  const users = await prisma.user.findMany({
+    where: { email: { in: emails }, isActive: true },
+    select: { id: true, email: true, name: true },
+  });
+  return users.map((u) => ({ id: u.id, email: u.email ?? '', name: u.name?.trim() ?? null }));
+}
+
+export async function existingShares(pageId: number): Promise<Array<{ granteeUserId: string; status: string }>> {
+  const rows = await prisma.generatedPageAccess.findMany({
+    where: { id_page: pageId, status: { in: ['pending', 'active'] } },
+    select: { grantee_user_id: true, status: true },
+  });
+  return rows.map((r) => ({ granteeUserId: r.grantee_user_id, status: r.status }));
+}
+
+export async function insertPendingShares(pageId: number, granteeIds: string[], requestId: number, requestedBy: string): Promise<void> {
+  await prisma.generatedPageAccess.createMany({
+    data: granteeIds.map((g) => ({
+      id_page: pageId,
+      grantee_user_id: g,
+      status: 'pending',
+      id_request_general: requestId,
+      requested_by: requestedBy,
+    })),
+  });
+}
+
+export interface PendingShare {
+  accessId: number;
+  pageId: number;
+  pageTitle: string;
+  granteeName: string | null;
+  granteeEmail: string | null;
+  requestedByName: string | null;
+  requestId: number | null;
+  createdAt: string;
+}
+
+export async function listPendingShares(): Promise<PendingShare[]> {
+  const rows = await prisma.generatedPageAccess.findMany({
+    where: { status: 'pending' },
+    orderBy: { created_at: 'asc' },
+    take: 100,
+    select: { id_page_access: true, id_page: true, grantee_user_id: true, requested_by: true, id_request_general: true, created_at: true, page: { select: { title: true } } },
+  });
+  const ids = [...new Set(rows.flatMap((r) => [r.grantee_user_id, r.requested_by]))];
+  const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, email: true } }) : [];
+  const byId = new Map(users.map((u) => [u.id, u]));
+  return rows.map((r) => ({
+    accessId: r.id_page_access,
+    pageId: r.id_page,
+    pageTitle: r.page.title,
+    granteeName: byId.get(r.grantee_user_id)?.name?.trim() ?? null,
+    granteeEmail: byId.get(r.grantee_user_id)?.email ?? null,
+    requestedByName: byId.get(r.requested_by)?.name?.trim() ?? null,
+    requestId: r.id_request_general,
+    createdAt: r.created_at.toISOString(),
+  }));
+}
+
+/** pending -> active | rejected. Returns false when the row is not pending anymore. */
+export async function decideShare(accessId: number, decision: 'active' | 'rejected', decidedBy: string): Promise<boolean> {
+  const r = await prisma.generatedPageAccess.updateMany({
+    where: { id_page_access: accessId, status: 'pending' },
+    data: { status: decision, decided_by: decidedBy, decided_at: new Date() },
+  });
+  return r.count === 1;
+}

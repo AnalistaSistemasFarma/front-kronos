@@ -36,7 +36,8 @@ function nodeToText(node: ChatUiNode): string {
     case 'approval': {
       const options = node.options.map((o) => `- ${o.label}: responda "${o.reply}"`);
       return [`**${node.title}**`, ...(node.description ? [node.description] : []), ...options].join('\n');
-    }
+    }    case 'notice':
+      return `**${node.title}:** ${node.text}`;
   }
 }
 
