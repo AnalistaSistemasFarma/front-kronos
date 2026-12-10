@@ -32,6 +32,8 @@ export const SAP_OBJECT_TYPES: ReadonlyMap<number, { entity: string; label: stri
   [17, { entity: 'Orders', label: 'Pedido de cliente', short: 'PED' }],
   [15, { entity: 'DeliveryNotes', label: 'Entrega', short: 'ENT' }],
   [13, { entity: 'Invoices', label: 'Factura', short: 'F' }],
+  [14, { entity: 'CreditNotes', label: 'Nota crédito', short: 'NC' }],
+  [19, { entity: 'PurchaseCreditNotes', label: 'Nota crédito de proveedor', short: 'NC' }],
   [16, { entity: 'Returns', label: 'Devolución', short: 'DEV' }],
   [1250000001, { entity: 'InventoryTransferRequests', label: 'Solicitud de traslado', short: 'ST' }],
 ]);

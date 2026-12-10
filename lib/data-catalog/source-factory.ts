@@ -24,7 +24,7 @@ import { buildFactsQuery, CatalogSqlError, type CatalogSqlQuery } from './sql-bu
 import type { CatalogField, CatalogSourceConfig } from './types';
 import { VALUE_MAPS, valueMapResolver, type ValueMapRow } from './value-maps';
 import { baseHeadersPath, baseRanges, indexBaseHeaders, type BaseHeader, type BaseRef } from './sap-links';
-import { attachLines, isSapLineColumn, lookupsNeeded, SAP_FAMILIES, sapDocumentRows, sapFamilyPaths, type SapCrossjoinRow, type SapDocument, type SapLookups } from './sap-documents';
+import { attachLines, isSapLineColumn, paymentInvoiceType, lookupsNeeded, SAP_FAMILIES, sapDocumentRows, sapFamilyPaths, type SapCrossjoinRow, type SapDocument, type SapLookups } from './sap-documents';
 
 /** Read-only Service Layer access (the same path as olp_sales_summary). */
 export interface CatalogSapDeps {
@@ -119,11 +119,18 @@ async function loadSapRows(
       if (linesPath) {
         const lineRows = await sap.getAll<SapCrossjoinRow>(company.id, linesPath, cap * 10);
         if (lineRows.length >= cap * 10) truncated = true;
-        docs = attachLines(docs, lineRows, entity.name);
+        docs = attachLines(docs, lineRows, entity.name, family.kind === 'transfer' ? 'StockTransferLines' : 'DocumentLines');
       }
       if (withLinks) {
         const refs: BaseRef[] = [];
-        for (const d of docs) for (const l of d.DocumentLines ?? []) if (l.BaseType && l.BaseEntry) refs.push({ type: Number(l.BaseType), entry: Number(l.BaseEntry) });
+        for (const d of docs) {
+          for (const l of d.DocumentLines ?? []) if (l.BaseType && l.BaseEntry) refs.push({ type: Number(l.BaseType), entry: Number(l.BaseEntry) });
+          // Payments: the applied invoices are the bases.
+          for (const p of d.PaymentInvoices ?? []) {
+            const type = paymentInvoiceType(p.InvoiceType);
+            if (type && p.DocEntry) refs.push({ type, entry: Number(p.DocEntry) });
+          }
+        }
         const index = new Map<string, { day: string; docNum: number | null }>();
         for (const [type, range] of baseRanges(refs)) {
           const headers = await sap.getAll<BaseHeader>(company.id, baseHeadersPath(type, range), 200000);
@@ -134,6 +141,7 @@ async function loadSapRows(
       rows.push(
         ...sapDocumentRows(docs, entity, company, lookups, lineFacts, {
           includeCancelled: family.includeCancelled,
+          kind: family.kind,
           buyerFallback: family.group === 'sales' ? 'Sin vendedor' : 'Sin comprador',
         })
       );
