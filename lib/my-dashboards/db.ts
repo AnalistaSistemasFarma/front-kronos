@@ -14,6 +14,10 @@ import type { VersionInfo } from './live';
 import type { SqlQuery } from './sources/my-requests';
 import type { SourceRuntime } from './sources/registry';
 import type { AccessRule, CatalogEntry, UserFacts, Viewer } from './types';
+import { refreshCatalogSources } from '../data-catalog/loader';
+import { activeCatalogSource } from '../data-catalog/registry-layer';
+import { baseCatalogEntry } from '../data-catalog/entry';
+import { CODE_SOURCE_REGISTRY } from './sources/registry';
 
 /** Menu subprocess that enables "Mis tableros" for a person (granted per user in Administración → Usuarios). */
 export const MY_DASHBOARDS_URL = '/process/my-dashboards';
@@ -91,10 +95,24 @@ export async function hasMenuAccess(userId: string): Promise<boolean> {
 // Catalog
 // ---------------------------------------------------------------------------
 
+/** Access rows that grant sensitive catalog fields (column added by 2026-12-10-data-catalog; absent = none). */
+async function sensitiveGrantIds(): Promise<Set<number>> {
+  try {
+    const rows = await prisma.$queryRaw<Array<{ id: number }>>`
+      SELECT id_data_source_access AS id FROM dbo.data_source_access WITH (NOLOCK) WHERE can_view_sensitive = 1`;
+    return new Set(rows.map((r) => r.id));
+  } catch {
+    return new Set();
+  }
+}
+
 export async function loadCatalog(): Promise<{ catalog: Map<string, CatalogEntry>; rules: AccessRule[] }> {
-  const [sources, access] = await Promise.all([
+  const [sources, access, sensitive] = await Promise.all([
     prisma.dataSource.findMany(),
     prisma.dataSourceAccess.findMany(),
+    sensitiveGrantIds(),
+    // Catalog sources ("Catálogo de datos") are rebuilt only when an administrator changed them.
+    refreshCatalogSources(),
   ]);
   const catalog = new Map<string, CatalogEntry>();
   for (const s of sources) {
@@ -112,6 +130,9 @@ export async function loadCatalog(): Promise<{ catalog: Map<string, CatalogEntry
       maxRows: s.max_rows,
       active: s.active,
     });
+    // A catalog source: the visible columns come from its fields (sensitive ones per viewer, see entry.ts).
+    const built = activeCatalogSource(s.source_key, CODE_SOURCE_REGISTRY.has(s.source_key));
+    if (built) catalog.set(s.source_key, baseCatalogEntry(catalog.get(s.source_key)!, built));
   }
   const rules: AccessRule[] = access.map((a) => ({
     sourceId: a.id_data_source,
@@ -120,6 +141,7 @@ export async function loadCatalog(): Promise<{ catalog: Map<string, CatalogEntry
     subprocessId: a.id_subprocess,
     userRole: a.user_role,
     userId: a.id_user,
+    canViewSensitive: sensitive.has(a.id_data_source_access),
   }));
   return { catalog, rules };
 }

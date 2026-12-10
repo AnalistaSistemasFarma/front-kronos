@@ -36,6 +36,8 @@ export interface AccessRule {
   subprocessId: number | null;
   userRole: string | null;
   userId: string | null;
+  /** Catalog sources: this row also grants the fields marked 'sensitive' (data_catalog_field). */
+  canViewSensitive?: boolean;
 }
 
 /** What the database knows about a user, to evaluate AccessRule rows. */

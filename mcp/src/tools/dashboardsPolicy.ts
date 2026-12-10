@@ -121,6 +121,14 @@ export const SOURCE_MODELS: Record<string, SourceModelMirror> = {
 const COMPARE_MODES = ['previous_year', 'previous_period'] as const;
 const CALC_MODES = ['ytd', 'running_total', 'pct_of_total', 'variation_pct'] as const;
 const timeParams = { compare: z.enum(COMPARE_MODES).optional(), calc: z.enum(CALC_MODES).optional() };
+/** Shared time-intelligence params, also used by the catalog sources (dataCatalogPolicy.ts). */
+export const TIME_PARAMS_SHAPE = timeParams;
+
+/** Catalog sources ("Catálogo de datos") of the owner: params schema and model by key (dataCatalogPolicy.ts). */
+export interface CatalogPolicies {
+  params: Record<string, z.ZodTypeAny>;
+  models: Record<string, SourceModelMirror>;
+}
 
 const VIEW_OF_KIND: Record<string, string> = { SourceTable: 'table', SourceChart: 'chart', SourceStat: 'stat', PivotTable: 'pivot' };
 
@@ -198,8 +206,7 @@ export const SOURCE_PARAMS: Record<string, z.ZodTypeAny> = {
 };
 
 /** Same extra checks as checkSourceParams in lib/my-dashboards/sources/registry.ts (pivot and aggregation). */
-function checkModelParams(source: string, kind: string, params: Record<string, string | number | boolean>): string | null {
-  const model = SOURCE_MODELS[source];
+function checkModelParams(model: SourceModelMirror | undefined, kind: string, params: Record<string, string | number | boolean>): string | null {
   if (kind === 'PivotTable') {
     if (!model) return 'this source has no pivot model';
     if (typeof params.rows !== 'string' || typeof params.values !== 'string') return 'PivotTable needs {rows, values}';
@@ -306,7 +313,11 @@ function walk(node: unknown, depth: number, out: SourceRef[], filters: FilterRef
 export type PolicyResult = { ok: true; sourceKeys: string[] } | { ok: false; reason: string; status: 400 | 403 };
 
 /** Allowlist + limits + sources allowed for the OWNER + params. Same contract as validatePageDefinition in the app. */
-export function checkPageDefinition(spec: string, allowedSourceKeys: ReadonlySet<string>): PolicyResult {
+export function checkPageDefinition(spec: string, allowedSourceKeys: ReadonlySet<string>, catalog?: CatalogPolicies): PolicyResult {
+  // A catalog source (listed in `catalog`) wins over the code mirror with the same key: the caller only
+  // passes it when the app would serve it (new key, or override_code on).
+  const paramsOf = (key: string) => catalog?.params[key] ?? SOURCE_PARAMS[key];
+  const modelOf = (key: string) => catalog?.models[key] ?? SOURCE_MODELS[key];
   if (typeof spec !== 'string' || !spec.trim()) return { ok: false, reason: 'empty definition', status: 400 };
   if (spec.length > PAGE_POLICY.maxSpecChars) return { ok: false, reason: 'definition too long', status: 400 };
   const refs: SourceRef[] = [];
@@ -337,15 +348,15 @@ export function checkPageDefinition(spec: string, allowedSourceKeys: ReadonlySet
   const denied = keys.filter((k) => !allowedSourceKeys.has(k));
   if (denied.length > 0) return { ok: false, reason: `data source not allowed for the owner: ${denied.join(', ')}`, status: 403 };
   for (const ref of refs) {
-    const schema = SOURCE_PARAMS[ref.source];
+    const schema = paramsOf(ref.source);
     if (!schema) return { ok: false, reason: `${ref.source}: unknown data source`, status: 400 };
     if (!schema.safeParse(ref.params).success) return { ok: false, reason: `${ref.source}: invalid parameters`, status: 400 };
-    const extra = checkModelParams(ref.source, ref.kind, ref.params);
+    const extra = checkModelParams(modelOf(ref.source), ref.kind, ref.params);
     if (extra) return { ok: false, reason: `${ref.source}: ${extra}`, status: 400 };
   }
   for (const f of filters) {
     if (f.source && !keys.includes(f.source)) return { ok: false, reason: `${f.dimension}: the filter source is not used by the page`, status: 400 };
-    const models = (f.source ? [f.source] : keys).flatMap((k) => (SOURCE_MODELS[k] ? [SOURCE_MODELS[k]] : []));
+    const models = (f.source ? [f.source] : keys).flatMap((k) => (modelOf(k) ? [modelOf(k)!] : []));
     const ok = f.filter === 'date' ? models.some((m) => m.dateDimension === f.dimension) : models.some((m) => m.filterable.includes(f.dimension));
     if (!ok) return { ok: false, reason: `${f.dimension}: no source on the page declares this dimension`, status: 400 };
   }
@@ -388,9 +399,9 @@ export function ruleMatches(rule: AccessRuleRow, f: OwnerFacts): boolean {
   return true;
 }
 
-export function allowedSources(catalog: readonly CatalogRow[], rules: readonly AccessRuleRow[], f: OwnerFacts): CatalogRow[] {
+export function allowedSources(catalog: readonly CatalogRow[], rules: readonly AccessRuleRow[], f: OwnerFacts, catalogKeys: ReadonlySet<string> = new Set()): CatalogRow[] {
   return catalog.filter((c) => {
-    if (!c.active || !SOURCE_PARAMS[c.source_key]) return false;
+    if (!c.active || (!SOURCE_PARAMS[c.source_key] && !catalogKeys.has(c.source_key))) return false;
     if (c.company_scope === 'fixed') {
       if (c.id_company === null || !f.companyIds.includes(c.id_company)) return false;
     } else if (f.companyIds.length === 0) return false;
