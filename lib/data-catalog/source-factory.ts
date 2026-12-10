@@ -119,7 +119,7 @@ async function loadSapRows(
       if (linesPath) {
         const lineRows = await sap.getAll<SapCrossjoinRow>(company.id, linesPath, cap * 10);
         if (lineRows.length >= cap * 10) truncated = true;
-        docs = attachLines(docs, lineRows, entity.name);
+        docs = attachLines(docs, lineRows, entity.name, family.kind === 'transfer' ? 'StockTransferLines' : 'DocumentLines');
       }
       if (withLinks) {
         const refs: BaseRef[] = [];
@@ -134,6 +134,7 @@ async function loadSapRows(
       rows.push(
         ...sapDocumentRows(docs, entity, company, lookups, lineFacts, {
           includeCancelled: family.includeCancelled,
+          kind: family.kind,
           buyerFallback: family.group === 'sales' ? 'Sin vendedor' : 'Sin comprador',
         })
       );
