@@ -69,7 +69,7 @@ export const PARAM_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]{0,31}$/;
 export type SourceParamValue = string | number | boolean;
 export type SourceParams = Record<string, SourceParamValue>;
 
-export type SourceView = 'table' | 'chart' | 'stat' | 'pivot';
+export type SourceView = 'table' | 'chart' | 'stat' | 'pivot' | 'insights';
 
 /** A data component of a page, before it is resolved. */
 export interface PageSourceNode {
@@ -98,7 +98,18 @@ export interface PageFilterNode {
   months?: number;
 }
 
-export type PageLeaf = PageSourceNode | PageFilterNode;
+/**
+ * A section heading of a long page ("report" pages, e.g. the purchasing template): title and
+ * optional subtitle. Blocks after it belong to the section until the next one; the PDF prints
+ * each section on its own page and the PowerPoint groups its slides.
+ */
+export interface PageHeadingNode {
+  kind: 'heading';
+  title: string;
+  subtitle?: string;
+}
+
+export type PageLeaf = PageSourceNode | PageFilterNode | PageHeadingNode;
 export type PageNode = ChatUiNodeOf<PageLeaf>;
 
 const paramValue = z.union([z.string(), z.number(), z.boolean()]);
@@ -167,20 +178,35 @@ export const DateRange = defineComponent({
   component: null,
 });
 
+export const SourceInsights = defineComponent({
+  name: 'SourceInsights',
+  description:
+    'Key findings written from the data of an approved source with fixed sentence templates (no AI). Params i1..i6, each one "share:<dimension>" (largest group and its % of the total), "below:<measure>:<dimension>:<value>" or "above:..." (how many groups are under/over a threshold), "top:<dimension>:<n>" (% held by the n largest) or "range:<measure>:<agg>:<dimension>" (min and max among the groups); measure: the amount used by share and top.',
+  props: z.object({ ...sourceProps, title: z.string().optional().describe('Title, e.g. "Hallazgos clave"') }),
+  component: null,
+});
+
+export const Section = defineComponent({
+  name: 'Section',
+  description: 'Section heading of a long page, e.g. Section("Resumen ejecutivo", "Visión general del periodo"). Blocks after it belong to the section; the PDF prints each section on its own page.',
+  props: z.object({ title: z.string().describe('Section title'), subtitle: z.string().optional().describe('Short context under the title') }),
+  component: null,
+});
+
 export const PageStack = defineComponent({
   name: 'Stack',
   description: 'Layout container that places its children in a column (default) or a row.',
   props: z.object({
-    children: z.array(z.union([SourceTable.ref, SourceChart.ref, SourceStat.ref, PivotTable.ref, Slicer.ref, DateRange.ref, z.any()])),
+    children: z.array(z.union([SourceTable.ref, SourceChart.ref, SourceStat.ref, PivotTable.ref, SourceInsights.ref, Section.ref, Slicer.ref, DateRange.ref, z.any()])),
     direction: z.enum(['row', 'column']).optional(),
   }),
   component: null,
 });
 
-export const ALLOWED_PAGE_COMPONENTS = ['Stack', 'SourceTable', 'SourceChart', 'SourceStat', 'PivotTable', 'Slicer', 'DateRange'] as const;
+export const ALLOWED_PAGE_COMPONENTS = ['Stack', 'SourceTable', 'SourceChart', 'SourceStat', 'PivotTable', 'SourceInsights', 'Section', 'Slicer', 'DateRange'] as const;
 
 export const pageLibrary = createLibrary({
-  components: [PageStack, SourceTable, SourceChart, SourceStat, PivotTable, Slicer, DateRange],
+  components: [PageStack, SourceTable, SourceChart, SourceStat, PivotTable, SourceInsights, Section, Slicer, DateRange],
   root: 'Stack',
   id: 'synerlink-pages',
 });
@@ -235,6 +261,13 @@ function sourceLeaf(node: ElementNode): PageLeaf {
   const p = node.props ?? {};
   const name = node.typeName;
   if (name === 'Slicer' || name === 'DateRange') return filterLeaf(node);
+  if (name === 'Section') {
+    return {
+      kind: 'heading',
+      title: requiredText(p.title, OPENUI_LIMITS.maxLabelChars, 'Section.title'),
+      ...(optionalText(p.subtitle, OPENUI_LIMITS.maxTextChars, 'Section.subtitle') ? { subtitle: optionalText(p.subtitle, OPENUI_LIMITS.maxTextChars, 'Section.subtitle') } : {}),
+    };
+  }
   const source = requiredText(p.source, 64, `${name}.source`);
   if (!SOURCE_KEY_PATTERN.test(source)) fail(`${name}.source: invalid data source key`);
   const params = sourceParams(p.params, `${name}.params`);
@@ -268,6 +301,8 @@ function sourceLeaf(node: ElementNode): PageLeaf {
       };
     case 'PivotTable':
       return { kind: 'source', view: 'pivot', source, params, title: optionalText(p.title, L.maxTextChars, 'PivotTable.title') };
+    case 'SourceInsights':
+      return { kind: 'source', view: 'insights', source, params, title: optionalText(p.title, L.maxTextChars, 'SourceInsights.title') };
     default:
       return fail(`component not allowed: ${name}`);
   }
@@ -362,7 +397,8 @@ export function buildPagePrompt(): string {
     preamble:
       'You write a SynerLink personal dashboard ("Mis tableros") in OpenUI Lang. The page stores ONLY this definition: never data, never SQL, never URLs. Every data component names an approved data source and the server fills it with the data of the person who opens the page.',
     additionalRules: [
-      'Only Stack, SourceTable, SourceChart, SourceStat, PivotTable, Slicer and DateRange are allowed.',
+      'Only Stack, SourceTable, SourceChart, SourceStat, PivotTable, SourceInsights, Section, Slicer and DateRange are allowed.',
+      'Long report-like pages: start each part with Section("Title", "subtitle") inside a Stack; SourceInsights(source, {measure, i1: "share:company", i2: "below:<measure>:company:50", i3: "top:supplier:50", i4: "range:<measure>:median:company"}, "Hallazgos clave") writes key findings from the data.',
       'Use only data sources returned by dashboard_sources_list for the owner, with their documented parameters, dimensions and measures.',
       'SourceChart needs a grouped view (for example {view: "by_month"} or {groupBy: "customer"}). Add {drill: "<hierarchy>"} to let the viewer drill down level by level.',
       'Slicer(dimension, label) and DateRange("date", label, months) are global: they filter every block whose source declares that dimension. Clicking a bar, slice or row cross-filters the other blocks.',
