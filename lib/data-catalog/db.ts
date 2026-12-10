@@ -11,7 +11,7 @@ import { describeConnection, execOnConnection, listConnections } from './connect
 import { buildColumnsQuery, buildViewsQuery, suggestDataType } from './sql-builder';
 import { isSensitiveColumn } from '../my-dashboards/columns';
 import { formatHierarchies, parseHierarchies, parseMapping } from './db-format';
-import { SAP_CONNECTION_KEY, SAP_DOCUMENT_COLUMNS, SAP_FAMILIES } from './sap-documents';
+import { familyColumns, SAP_CONNECTION_KEY, SAP_DOCUMENT_COLUMNS, SAP_FAMILIES } from './sap-documents';
 import {
   CATALOG_AGGREGATIONS,
   type CatalogAggregation,
@@ -163,7 +163,8 @@ export interface ViewColumn {
 /** sys.columns of a view on an allowlisted connection (empty when it does not exist). */
 export async function viewColumns(connection: string, object: string): Promise<ViewColumn[]> {
   if (connection === SAP_CONNECTION_KEY) {
-    return SAP_FAMILIES.has(object) ? SAP_DOCUMENT_COLUMNS.map((c) => ({ name: c.name, typeName: c.typeName, nullable: true })) : [];
+    const family = SAP_FAMILIES.get(object);
+    return family ? familyColumns(family).map((c) => ({ name: c.name, typeName: c.typeName, nullable: true })) : [];
   }
   const rows = await execOnConnection(connection, buildColumnsQuery(object));
   return rows.map((r) => ({ name: String(r.column_name), typeName: String(r.type_name), nullable: Boolean(r.is_nullable) }));
