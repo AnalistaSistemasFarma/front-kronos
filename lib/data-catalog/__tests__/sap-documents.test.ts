@@ -212,3 +212,31 @@ describe('generic SAP document families (purchase orders and the rest)', () => {
     expect(rows.map((r) => r.NetAmount)).toEqual([600, 400, null]);
   });
 });
+
+describe('banking and inventory families', () => {
+  it('payments: amount = cash + transfer + checks + cards (sensitive); applied invoices are the lines and the links', () => {
+    const fam = SAP_FAMILIES.get('outgoing_payments')!;
+    expect(fam.kind).toBe('payment');
+    const [p] = sapFamilyPaths(fam, { from: '2026-01-01', to: '2026-01-31' }, true);
+    expect(p.linesPath).toBeUndefined();
+    expect(p.path).toContain('PaymentInvoices,PaymentChecks,PaymentCreditCards');
+    const cols = familyColumnNames('outgoing_payments');
+    expect(cols).toEqual(expect.arrayContaining(['PaymentAmount', 'LeadTimeDays', 'CardName']));
+    expect(cols).not.toContain('NetAmount');
+    expect(cols).not.toContain('ItemGroup');
+    const pay: SapDocument = { DocEntry: 5, DocNum: 50, DocDate: '2026-01-20', CardName: 'Prov', DocCurrency: 'COP', CashSum: 10, TransferSum: 100, Cancelled: 'tNO', PaymentChecks: [{ CheckSum: 5 }], PaymentInvoices: [{ LineNum: 0, DocEntry: 77, SumApplied: 115, InvoiceType: 'it_PurchaseInvoice' }] };
+    const bases = new Map([['18|77', { day: '2026-01-13', docNum: 700 }]]);
+    const [head] = sapDocumentRows([pay], fam.entities[0], { id: 1, name: 'F' }, { salesPeople: new Map(), bases }, false, { includeCancelled: true, kind: 'payment' });
+    expect(head).toMatchObject({ PaymentAmount: 115, NetAmount: null, DocStatus: 'Registrado', BaseDocType: 'Factura de proveedor', BaseDocLabel: 'F 700', LeadTimeDays: 5 });
+  });
+  it('transfers and goods issues/receipts read their own line collection', () => {
+    const tr = SAP_FAMILIES.get('stock_transfers')!;
+    const [p] = sapFamilyPaths(tr, { from: '2026-01-01', to: '2026-01-31' }, true);
+    expect(p.linesPath).toContain('$crossjoin(StockTransfers,StockTransfers/StockTransferLines)');
+    expect(p.linesPath).toContain('FromWarehouseCode');
+    expect(familyColumnNames('stock_transfers')).toEqual(expect.arrayContaining(['FromWarehouseCode', 'ItemGroup', 'Quantity']));
+    expect(familyColumnNames('stock_transfers')).not.toContain('NetAmount');
+    expect(SAP_FAMILIES.get('goods_issues')!.kind).toBe('document');
+    expect(SAP_FAMILIES.get('goods_receipts')!.entities[0].name).toBe('InventoryGenEntries');
+  });
+});
