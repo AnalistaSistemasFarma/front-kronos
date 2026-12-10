@@ -269,6 +269,13 @@ export function suggestScheduleDefaults(createdDate: string, taskEndDates: reado
 
 /* ───────────────────────────── Portfolio ───────────────────────────── */
 
+/**
+ * Member roles that make a person a project RESPONSIBLE (avatars and "Responsable" filter of the
+ * portfolio, 2026-12-10). Projects have owner / editor / reader and no leader role yet, so today it
+ * is the owner. A future leader role only needs to be added here.
+ */
+export const PROJECT_RESPONSIBLE_ROLES: readonly string[] = ['owner'];
+
 export interface PortfolioItem {
   status: ProjectStatus;
   health: ProjectHealth;
@@ -276,7 +283,8 @@ export interface PortfolioItem {
   plannedEndDate: string | null;
   actualEndDate: string | null;
   companyId: number;
-  ownerId: string | null;
+  /** Responsible people (owner first). */
+  responsibleIds: readonly string[];
 }
 
 export interface PortfolioKpis {
@@ -303,19 +311,20 @@ export interface PortfolioFilter {
   /** Health filter, used by the KPI cards ("show me the delayed ones"). Empty = any. */
   healths?: readonly ProjectHealth[];
   companyId: number | null;
-  ownerId: string | null;
+  /** Responsible filter (multi-select): keeps a project when ANY selected person is one of its responsibles. Empty = any. */
+  responsibleIds: readonly string[];
   /** Date range: the project's span (start -> real or planned end) must overlap it. */
   from: string | null;
   to: string | null;
 }
 
-export const EMPTY_PORTFOLIO_FILTER: PortfolioFilter = { statuses: [], healths: [], companyId: null, ownerId: null, from: null, to: null };
+export const EMPTY_PORTFOLIO_FILTER: PortfolioFilter = { statuses: [], healths: [], companyId: null, responsibleIds: [], from: null, to: null };
 
 export function matchesPortfolioFilter(i: PortfolioItem, f: PortfolioFilter): boolean {
   if (f.statuses.length > 0 && !f.statuses.includes(i.status)) return false;
   if (f.healths && f.healths.length > 0 && !f.healths.includes(i.health)) return false;
   if (f.companyId !== null && i.companyId !== f.companyId) return false;
-  if (f.ownerId !== null && i.ownerId !== f.ownerId) return false;
+  if (f.responsibleIds.length > 0 && !f.responsibleIds.some((id) => i.responsibleIds.includes(id))) return false;
   if (f.from || f.to) {
     if (!i.startDate) return false;
     const end = i.actualEndDate ?? i.plannedEndDate ?? i.startDate;

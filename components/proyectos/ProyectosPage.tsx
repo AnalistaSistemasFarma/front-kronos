@@ -24,8 +24,8 @@ import CompanyMark from './CompanyMark';
 import NuevoProyectoModal from './NuevoProyectoModal';
 import CatalogoReposModal from './permisos/CatalogoReposModal';
 import type { OpcionesPermisosDto } from '../../lib/proyectos/permisos-agentes-tipos';
-import { AgentesApilados, AvisoArriba, BadgeRol, CONSULTA_ESCRITORIO, Encabezado, EsqueletoTarjetas, type Aviso } from './ui';
-import type { ListaProyectosDto, ProyectoResumenDto } from '../../lib/proyectos/tipos';
+import { AgentesApilados, AvisoArriba, BadgeRol, CONSULTA_ESCRITORIO, Encabezado, EsqueletoTarjetas, responsiblesOf, type Aviso } from './ui';
+import type { ListaProyectosDto, PersonaAvatarDto, ProyectoResumenDto } from '../../lib/proyectos/tipos';
 import type { AccesoConfigDto } from '../../lib/proyectos/config-agentes-tipos';
 import css from './proyectos.module.css';
 import { LineaEstadoAgente } from './EstadoAgente';
@@ -62,7 +62,7 @@ function portfolioItemOf(p: ProyectoResumenDto): PortfolioItem | null {
     plannedEndDate: s.plannedEndDate,
     actualEndDate: s.actualEndDate,
     companyId: p.company.idCompany,
-    ownerId: p.owner?.id ?? null,
+    responsibleIds: responsiblesOf(p).map((r) => r.id),
   };
 }
 
@@ -257,10 +257,10 @@ export default function ProyectosPage() {
     for (const p of datos?.projects ?? []) m.set(p.company.idCompany, p.company.companyName);
     return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1], 'es')).map(([id, name]) => ({ value: String(id), label: name }));
   }, [datos]);
-  const ownerOptions = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const p of datos?.projects ?? []) if (p.owner) m.set(p.owner.id, p.owner.name);
-    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1], 'es')).map(([id, name]) => ({ value: id, label: name }));
+  const responsibleOptions = useMemo(() => {
+    const m = new Map<string, PersonaAvatarDto>();
+    for (const p of datos?.projects ?? []) for (const r of responsiblesOf(p)) if (!m.has(r.id)) m.set(r.id, r);
+    return [...m.values()].sort((a, b) => a.name.localeCompare(b.name, 'es'));
   }, [datos]);
   const kpiActive = activeKpi(filter, today);
   const toggleKpi = (k: KpiKey) => setFilter(kpiActive === k ? EMPTY_PORTFOLIO_FILTER : filterForKpi(k, today));
@@ -387,7 +387,7 @@ export default function ProyectosPage() {
         <>
           <PortfolioKpiCards kpis={kpis} active={kpiActive} onToggle={toggleKpi} />
           <Collapse in={escritorio || filtersOpen}>
-            <PortfolioFilters filter={filter} onChange={setFilter} companies={companyOptions} owners={ownerOptions} />
+            <PortfolioFilters filter={filter} onChange={setFilter} companies={companyOptions} responsibles={responsibleOptions} />
           </Collapse>
           {showTimeline && (
             <Group gap='xs' px={4} wrap='wrap' justify='space-between'>
