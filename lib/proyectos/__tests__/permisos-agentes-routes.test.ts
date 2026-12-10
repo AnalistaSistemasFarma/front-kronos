@@ -323,7 +323,7 @@ describe('GET /api/chat/agent/projects/policy (el puente)', () => {
 });
 
 describe('POST /api/proyectos con permisos', () => {
-  const base = { name: 'Ajustes SAPSEND', idCompany: 8, agentCodes: ['horus'], profile: 'gss' };
+  const base = { startDate: '2026-12-01', plannedEndDate: '2026-12-31', name: 'Ajustes SAPSEND', idCompany: 8, agentCodes: ['horus'], profile: 'gss' };
   beforeEach(() => {
     h.moduleCompanies.mockResolvedValue([{ idCompany: 8, companyName: 'GSS' }]);
     h.designables.mockResolvedValue(
@@ -342,13 +342,13 @@ describe('POST /api/proyectos con permisos', () => {
   });
 
   it('pedir acceso a código sin permiso: 403 y no se crea el proyecto', async () => {
-    const r = await crearProyecto(req('/api/proyectos', 'POST', { ...base, agentPolicy: { codeLevel: 'lectura', repos: ['sapsend'] } }));
+    const r = await crearProyecto(req('/api/proyectos', 'POST', { startDate: '2026-12-01', plannedEndDate: '2026-12-31', ...base, agentPolicy: { codeLevel: 'lectura', repos: ['sapsend'] } }));
     expect(r.status).toBe(403);
     expect(db.chatProject.create).not.toHaveBeenCalled();
   });
 
   it('sin permiso y «ninguno» (o sin agentPolicy): se crea sin fila de política', async () => {
-    const r = await crearProyecto(req('/api/proyectos', 'POST', { ...base, agentPolicy: { codeLevel: 'ninguno' } }));
+    const r = await crearProyecto(req('/api/proyectos', 'POST', { startDate: '2026-12-01', plannedEndDate: '2026-12-31', ...base, agentPolicy: { codeLevel: 'ninguno' } }));
     expect(r.status).toBe(201);
     expect(db.$transaction).not.toHaveBeenCalled();
     expect(db.chatProjectAgentPolicy.create).not.toHaveBeenCalled();
@@ -359,7 +359,7 @@ describe('POST /api/proyectos con permisos', () => {
     db.chatProjectRepoCatalog.findMany.mockImplementation(async (q: { where?: { slug?: unknown } }) =>
       q?.where?.slug ? [{ id_repo: 2, slug: 'sapsend' }] : [repo('front-kronos'), repo('sapsend')]
     );
-    const r = await crearProyecto(req('/api/proyectos', 'POST', { ...base, agentPolicy: { codeLevel: 'desarrollo', repos: ['sapsend'], reason: MOTIVO } }));
+    const r = await crearProyecto(req('/api/proyectos', 'POST', { startDate: '2026-12-01', plannedEndDate: '2026-12-31', ...base, agentPolicy: { codeLevel: 'desarrollo', repos: ['sapsend'], reason: MOTIVO } }));
     expect(r.status).toBe(201);
     expect(db.$transaction).toHaveBeenCalledTimes(1);
     expect(db.chatProjectAgentPolicy.create).toHaveBeenCalledWith({ data: expect.objectContaining({ id_project: 40, code_level: 'desarrollo', reason: MOTIVO }) });
@@ -425,7 +425,7 @@ describe('agentes de negocio en proyectos con código (2026-10-27 → 2026-11-11
   });
 
   describe('POST /api/proyectos (agentes mixtos)', () => {
-    const base = { name: 'Comercio Exterior LATAM', idCompany: 8, profile: 'gss' };
+    const base = { startDate: '2026-12-01', plannedEndDate: '2026-12-31', name: 'Comercio Exterior LATAM', idCompany: 8, profile: 'gss' };
     beforeEach(() => {
       h.moduleCompanies.mockResolvedValue([{ idCompany: 8, companyName: 'GSS' }]);
       h.designables.mockResolvedValue(
@@ -446,7 +446,7 @@ describe('agentes de negocio en proyectos con código (2026-10-27 → 2026-11-11
 
     it('Orus + Play con código: se crea con la política y avisa de Play', async () => {
       conPermisoEn(8);
-      const r = await crearProyecto(req('/api/proyectos', 'POST', { ...base, agentCodes: ['horus', 'play'], agentPolicy: { codeLevel: 'desarrollo', repos: ['sapsend'], reason: MOTIVO } }));
+      const r = await crearProyecto(req('/api/proyectos', 'POST', { startDate: '2026-12-01', plannedEndDate: '2026-12-31', ...base, agentCodes: ['horus', 'play'], agentPolicy: { codeLevel: 'desarrollo', repos: ['sapsend'], reason: MOTIVO } }));
       expect(r.status).toBe(201);
       expect((await r.json()).avisos).toEqual([AVISO_PLAY]);
       expect(db.chatProjectAgentPolicy.create).toHaveBeenCalledWith({ data: expect.objectContaining({ id_project: 41, code_level: 'desarrollo' }) });
@@ -454,10 +454,10 @@ describe('agentes de negocio en proyectos con código (2026-10-27 → 2026-11-11
 
     it('Play con «ninguno» (o sin agentPolicy): se crea normal y sin avisos', async () => {
       conPermisoEn(8);
-      const r = await crearProyecto(req('/api/proyectos', 'POST', { ...base, agentCodes: ['play'], agentPolicy: { codeLevel: 'ninguno', repos: [] } }));
+      const r = await crearProyecto(req('/api/proyectos', 'POST', { startDate: '2026-12-01', plannedEndDate: '2026-12-31', ...base, agentCodes: ['play'], agentPolicy: { codeLevel: 'ninguno', repos: [] } }));
       expect(r.status).toBe(201);
       expect((await r.json()).avisos).toEqual([]);
-      const sin = await crearProyecto(req('/api/proyectos', 'POST', { ...base, agentCodes: ['play'] }));
+      const sin = await crearProyecto(req('/api/proyectos', 'POST', { startDate: '2026-12-01', plannedEndDate: '2026-12-31', ...base, agentCodes: ['play'] }));
       expect(sin.status).toBe(201);
     });
   });

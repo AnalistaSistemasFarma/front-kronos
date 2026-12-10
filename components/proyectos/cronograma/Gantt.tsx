@@ -37,11 +37,17 @@ export default function Gantt({
   expandidas,
   onAlternar,
   onAbrir,
+  projectBounds,
 }: {
   grupos: GrupoGantt[];
   hoy: string;
   zoom: ZoomGantt;
   expandidas: Set<string>;
+  /**
+   * Project dates (2026-12-10): the visible range always covers them, and the start and planned end
+   * are drawn as dashed lines (the real end, when there is one, as a solid line).
+   */
+  projectBounds?: { startDate: string; plannedEndDate: string; actualEndDate: string | null };
   onAlternar: (key: string) => void;
   onAbrir: (item: ItemGantt) => void;
 }) {
@@ -51,7 +57,23 @@ export default function Gantt({
   const px = PX_POR_DIA[zoom];
 
   const todos = useMemo(() => grupos.flatMap((g) => g.items), [grupos]);
-  const rango = useMemo(() => rangoGantt(todos.map((i) => ({ inicio: i.inicio, fin: i.objetivo && i.objetivo > i.fin ? i.objetivo : i.fin })), hoy, zoom), [todos, hoy, zoom]);
+  const rango = useMemo(() => {
+    const spans = todos.map((i) => ({ inicio: i.inicio, fin: i.objetivo && i.objetivo > i.fin ? i.objetivo : i.fin }));
+    if (projectBounds) {
+      const end = projectBounds.actualEndDate && projectBounds.actualEndDate > projectBounds.plannedEndDate ? projectBounds.actualEndDate : projectBounds.plannedEndDate;
+      spans.push({ inicio: projectBounds.startDate, fin: end });
+    }
+    return rangoGantt(spans, hoy, zoom);
+  }, [todos, hoy, zoom, projectBounds]);
+  const boundMarks = useMemo(() => {
+    if (!projectBounds) return [];
+    const marks: { key: string; label: string; x: number; solid: boolean }[] = [
+      { key: 'start', label: 'Inicio del proyecto', x: diasEntre(rango.desde, projectBounds.startDate) * px, solid: false },
+      { key: 'planned', label: 'Fin planeado', x: (diasEntre(rango.desde, projectBounds.plannedEndDate) + 1) * px, solid: false },
+    ];
+    if (projectBounds.actualEndDate) marks.push({ key: 'actual', label: 'Cierre real', x: (diasEntre(rango.desde, projectBounds.actualEndDate) + 1) * px, solid: true });
+    return marks.filter((m) => m.x >= 0 && m.x <= rango.dias * px);
+  }, [projectBounds, rango, px]);
   const marcas = useMemo(() => marcasGantt(rango.desde, rango.hasta, zoom), [rango, zoom]);
   const ancho = rango.dias * px;
   const xHoy = diasEntre(rango.desde, hoy) * px + px / 2;
@@ -114,6 +136,21 @@ export default function Gantt({
             <div key={m.fecha} className={css.rejilla} style={{ left: m.left }} />
           ))}
           {xHoy >= 0 && xHoy <= ancho && <div className={css.hoy} style={{ left: xHoy - 1 }} data-testid='cronograma-hoy' />}
+          {boundMarks.map((m) => (
+            <div
+              key={m.key}
+              data-testid={`cronograma-limite-${m.key}`}
+              style={{
+                position: 'absolute',
+                top: 0,
+                bottom: 0,
+                left: m.x - 1,
+                borderLeft: `2px ${m.solid ? 'solid' : 'dashed'} var(--mantine-color-${m.solid ? 'dark' : 'violet'}-filled)`,
+                opacity: 0.8,
+                zIndex: 2,
+              }}
+            />
+          ))}
         </div>
         {xHoy >= 0 && xHoy <= ancho && (
           <div className={css.hoyEtiqueta} style={{ left: anchoEtiqueta + xHoy, top: 50 }} aria-hidden='true'>

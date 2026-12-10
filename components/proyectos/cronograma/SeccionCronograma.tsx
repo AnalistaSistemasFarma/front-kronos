@@ -6,7 +6,9 @@ import { useMediaQuery } from '@mantine/hooks';
 import { IconAlertTriangle, IconCalendarMonth, IconCheck, IconKey, IconPlus, IconTicket, IconTimeline, IconX } from '@tabler/icons-react';
 import AgentAvatar from '../../chat/AgentAvatar';
 import { ESTADO_VISUAL_COLOR, ESTADO_VISUAL_LABELS, ZOOM_LABELS, ZOOMS, type EstadoVisual, type EventoCalendario, type ZoomGantt } from '../../../lib/proyectos/cronograma-rules';
-import type { CronogramaDto, PropuestaDto, ProyectoDetalleDto } from '../../../lib/proyectos/tipos';
+import type { CronogramaDto, ProjectScheduleDto, PropuestaDto, ProyectoDetalleDto } from '../../../lib/proyectos/tipos';
+import { ScheduleSummary, withLiveTasks } from '../portfolio/ScheduleParts';
+import ProjectScheduleModal from '../portfolio/ProjectScheduleModal';
 import { apiGet, apiSend, fechaCorta } from '../api';
 import { ConfirmarModal } from '../modales';
 import { CONSULTA_ESCRITORIO, type Aviso } from '../ui';
@@ -33,8 +35,11 @@ export default function SeccionCronograma({
   version,
   avisar,
   onVincularSolicitud,
+  onScheduleChange,
 }: {
   proyecto: ProyectoDetalleDto;
+  /** Project dates/status saved (2026-12-10): the page updates its header. */
+  onScheduleChange?: (s: ProjectScheduleDto) => void;
   /** Cambia cuando el proyecto se recarga (p. ej. tras vincular una solicitud). */
   version: number;
   avisar: (a: Aviso) => void;
@@ -52,6 +57,7 @@ export default function SeccionCronograma({
   const [idSolicitud, setIdSolicitud] = useState<number | null>(null);
   const [editando, setEditando] = useState(false);
   const [decidiendo, setDecidiendo] = useState<number | null>(null);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   // En el celular las propuestas arrancan plegadas (un aviso de una línea) para no tapar el cronograma.
   const [verPropuestas, setVerPropuestas] = useState<boolean | null>(null);
   const propuestasAbiertas = verPropuestas ?? escritorio;
@@ -69,6 +75,12 @@ export default function SeccionCronograma({
   }, [cargar, version]);
 
   const grupos = useMemo(() => (datos ? gruposGantt(datos, porResponsable) : []), [datos, porResponsable]);
+  // Project schedule (2026-12-10): progress and health recomputed with the tasks loaded here, so a
+  // task change shows at once; the Gantt is aligned to the project dates.
+  const schedule = useMemo(
+    () => (proyecto.schedule ? withLiveTasks(proyecto.schedule, datos ? datos.tasks : null) : null),
+    [proyecto.schedule, datos]
+  );
   const eventos = useMemo(() => (datos ? eventosDeCronograma(datos) : []), [datos]);
   const tarea = datos?.tasks.find((t) => t.id === idTarea) ?? null;
   const solicitud = datos?.requests.find((s) => s.idRequest === idSolicitud) ?? null;
@@ -155,6 +167,20 @@ export default function SeccionCronograma({
 
   return (
     <Stack gap='sm' data-testid='cronograma'>
+      {schedule && <ScheduleSummary schedule={schedule} canEdit={proyecto.canEditSchedule === true} onEdit={() => setScheduleOpen(true)} />}
+      {schedule && proyecto.canEditSchedule && (
+        <ProjectScheduleModal
+          opened={scheduleOpen}
+          idProject={proyecto.idProject}
+          schedule={schedule}
+          onClose={() => setScheduleOpen(false)}
+          onSaved={(s) => {
+            setScheduleOpen(false);
+            onScheduleChange?.(s);
+            avisar({ tipo: 'ok', texto: 'Fechas y estado del proyecto guardados.' });
+          }}
+        />
+      )}
       {datos.avisos.map((a) => (
         <Alert key={a} color='yellow' radius='md' icon={<IconAlertTriangle size={18} />} py={8}>
           {a}
@@ -262,6 +288,14 @@ export default function SeccionCronograma({
       {vista === 'gantt' && !vacio && (
         <Group justify='space-between' gap='xs' wrap='wrap'>
           <div className={css.leyenda} aria-label='Colores por estado'>
+            {schedule && (
+              <Group gap={4} wrap='nowrap'>
+                <span aria-hidden style={{ display: 'inline-block', width: 0, height: 12, borderLeft: '2px dashed var(--mantine-color-violet-filled)' }} />
+                <Text size='xs' c='dimmed'>
+                  Inicio y fin planeado del proyecto
+                </Text>
+              </Group>
+            )}
             {LEYENDA.map((e) => (
               <Group key={e} gap={4} wrap='nowrap'>
                 <span className={css.punto} style={{ ...(coloresDe(e, ESTADO_VISUAL_COLOR[e]) as CSSProperties), background: `var(--mantine-color-${ESTADO_VISUAL_COLOR[e]}-filled)` }} />
@@ -293,6 +327,7 @@ export default function SeccionCronograma({
           hoy={datos.hoy}
           zoom={zoom}
           expandidas={expandidas}
+          projectBounds={schedule ? { startDate: schedule.startDate, plannedEndDate: schedule.plannedEndDate, actualEndDate: schedule.actualEndDate } : undefined}
           onAlternar={(k) => {
             const n = new Set(expandidas);
             if (n.has(k)) n.delete(k);

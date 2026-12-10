@@ -990,6 +990,21 @@ jobs:
           echo "IF OBJECT_ID(N'dbo.chat_project_logo', N'U') IS NULL OR OBJECT_ID(N'dbo.chat_project_logo_project_fkey', N'F') IS NULL OR OBJECT_ID(N'dbo.chat_project_logo_size_ck', N'C') IS NULL OR OBJECT_ID(N'dbo.chat_project_logo_content_type_ck', N'C') IS NULL THROW 50000, N'The project logo TEST script did not leave the table, FK and checks.', 1;" > /tmp/logo-ok.sql
           npx prisma db execute --schema prisma/schema.prisma --file /tmp/logo-ok.sql
           if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-03-project-logo-PROD.sql; then echo "The PROD project logo script should have refused on kronos_ci"; exit 1; fi
+          # Project schedule (2026-12-10): TEST script and backfill twice (idempotent), columns + checks, a project
+          # without dates gets suggested ones, rollback and re-apply, and both PROD scripts refusing on kronos_ci.
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-10-project-schedule-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-10-project-schedule-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-10-project-schedule-backfill-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-10-project-schedule-backfill-TEST.sql
+          echo "IF (SELECT COUNT(*) FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.chat_project') AND name IN (N'chat_project_status_ck', N'chat_project_progress_override_ck', N'chat_project_planned_end_ck', N'chat_project_actual_end_ck')) <> 4 OR EXISTS (SELECT 1 FROM dbo.chat_project WHERE start_date IS NULL OR planned_end_date IS NULL OR planned_end_date < start_date) THROW 50000, N'The project schedule scripts did not leave the checks or the suggested dates.', 1;" > /tmp/schedule-ok.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/schedule-ok.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-10-project-schedule-rollback.sql
+          echo "IF COL_LENGTH(N'dbo.chat_project', N'start_date') IS NOT NULL OR COL_LENGTH(N'dbo.chat_project', N'status') IS NOT NULL THROW 50000, N'The project schedule rollback did not drop its columns.', 1;" > /tmp/schedule-gone.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/schedule-gone.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-10-project-schedule-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-10-project-schedule-backfill-TEST.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-10-project-schedule-PROD.sql; then echo "The PROD project schedule script should have refused on kronos_ci"; exit 1; fi
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-10-project-schedule-backfill-PROD.sql; then echo "The PROD project schedule backfill should have refused on kronos_ci"; exit 1; fi
           # Padres e hijos (2026-10-19): con tipos padre marcados y relaciones creadas solas (integración), sin la bandera debe negarse.
           if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-10-19-sgc-padres-hijos-reversa.sql; then echo "La reversa de padres e hijos debió negarse sin su bandera"; exit 1; fi
           reversa prisma/manual/2026-10-19-sgc-padres-hijos-reversa.sql
