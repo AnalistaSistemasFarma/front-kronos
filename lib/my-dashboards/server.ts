@@ -30,6 +30,8 @@ export const dbDeps: MyDashboardsDeps = {
   getCurrentVersionInfo: db.getCurrentVersionInfo,
   listPageVersions: db.listPageVersions,
   setCurrentVersion: db.setCurrentVersion,
+  ownerCompanyNames: db.ownerCompanyNames,
+  setPageTheme: db.setPageTheme,
   findShareProcess: db.findShareProcess,
   findActiveUsersByEmail: db.findActiveUsersByEmail,
   existingShares: db.existingShares,

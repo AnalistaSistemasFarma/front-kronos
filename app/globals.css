@@ -9070,3 +9070,42 @@ body.dashboard-chat-docked .app-page-shell {
   .dash-block--changed { animation: none; outline: 2px solid var(--mantine-primary-color-filled); outline-offset: 2px; }
   .dash-block__chip { animation: none; }
 }
+
+/* ── "Mis tableros" company brand themes ("Línea gráfica", lib/my-dashboards/themes.ts) ──
+   --dash-brand / --dash-brand-2 / --dash-font are set per theme and color scheme by DashboardBrandFrame. */
+.dash-theme {
+  font-family: var(--dash-font, inherit);
+}
+.dash-theme .mantine-Text-root,
+.dash-theme .mantine-Table-table,
+.dash-theme .chat-ui {
+  font-family: var(--dash-font, inherit);
+}
+.dash-theme__header {
+  padding: 8px 0 10px;
+  margin-bottom: 8px;
+  /* Brand bar under the header: primary to secondary color. */
+  background-image: linear-gradient(90deg, var(--dash-brand), var(--dash-brand-2));
+  background-size: 100% 3px;
+  background-repeat: no-repeat;
+  background-position: bottom;
+}
+.dash-theme__logo {
+  height: 40px;
+  width: auto;
+  max-width: 180px;
+  object-fit: contain;
+}
+.dash-theme__wordmark {
+  color: var(--dash-brand);
+  letter-spacing: 0.02em;
+}
+.dash-theme__title {
+  color: var(--dash-brand);
+}
+.dash-theme .chat-ui__stat {
+  border-top: 3px solid var(--dash-brand);
+}
+.dash-theme .mantine-Button-root[data-variant='light'] {
+  color: var(--dash-brand);
+}
