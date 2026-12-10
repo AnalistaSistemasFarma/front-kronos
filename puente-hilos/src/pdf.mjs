@@ -182,19 +182,20 @@ export function argumentosChrome({ tmp, salida, html }) {
 }
 
 // eslint-disable-next-line security/detect-unsafe-regex -- single Chrome log line; reviewed 2026-12-10
-const RE_CONSOLA_UNCAUGHT = /:CONSOLE(?::\d+|\(\d+\))\]\s+"(Uncaught[^\n]*?)",\s+source:[^\n]*?\((\d+)\)\s*$/;
+const RE_CONSOLA_UNCAUGHT = /:CONSOLE(?::\d+|\(\d+\))\]\s+"(Uncaught[^\n]*?)",\s+source:\s*([^\n]*?)\s*\((\d+)\)\s*$/;
 
 /**
  * Uncaught JavaScript errors in the Chrome log (one entry per stderr line).
- * Without the file path: only the message and the HTML line number.
- * @returns {{ message: string, line: number }[]}
+ * Without the directory: only the message, the file name (the HTML or one of its
+ * scripts) and the line number.
+ * @returns {{ message: string, file: string, line: number }[]}
  */
 export function uncaughtJsErrors(logLines) {
   const out = [];
   for (const l of logLines ?? []) {
     const m = RE_CONSOLA_UNCAUGHT.exec(String(l));
     if (!m) continue;
-    out.push({ message: m[1].slice(0, 300), line: Number(m[2]) });
+    out.push({ message: m[1].slice(0, 300), file: nombreSeguro(m[2]).slice(0, 80), line: Number(m[3]) });
     if (out.length >= MAX_ERRORES_JS) break;
   }
   return out;
@@ -227,7 +228,7 @@ export function expectedPagesFromHtml(html) {
 
 /**
  * Convierte UN HTML a PDF dentro del sandbox. Nunca lanza.
- * @returns {Promise<{ ok: true, datos: Buffer, ms: number, pages: number|null, jsErrors: { message: string, line: number }[] } | { ok: false, motivo: string }>}
+ * @returns {Promise<{ ok: true, datos: Buffer, ms: number, pages: number|null, jsErrors: { message: string, file: string, line: number }[] } | { ok: false, motivo: string }>}
  */
 export async function convertirHtmlAPdf({ html, chrome, lecturas = [], timeoutMs = TIMEOUT_PDF_MS, spawnImpl = spawn }) {
   const t0 = Date.now();
@@ -405,7 +406,7 @@ export async function convertirMarcasPdf(texto, { cwd, trabajo, lecturas = [], c
         // Verification (Dosi case 2026-12-10): a JavaScript error can leave pages unbuilt.
         const jsErrors = r.jsErrors ?? [];
         if (jsErrors.length) {
-          const details = jsErrors.slice(0, 3).map((x) => `"${x.message}" en la línea ${x.line}`).join('; ');
+          const details = jsErrors.slice(0, 3).map((x) => `"${x.message}" en ${x.file ? `${x.file}, ` : ''}línea ${x.line}`).join('; ');
           throw new Error(`el HTML tiene ${jsErrors.length} error(es) de JavaScript y pueden faltar páginas: ${details}. Corríjalo y vuelva a pedir el PDF`);
         }
         const pages = Number.isInteger(r.pages) ? r.pages : null;

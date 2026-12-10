@@ -282,12 +282,12 @@ test('uncaughtJsErrors: solo «Uncaught …» de la consola, con la línea y sin
   const log = [
     '[1210/095031.557853:ERROR:ui/display/mac/cv_display_link_mac.mm:195] CVDisplayLinkCreateWithCGDisplay failed. CVReturn: -6670',
     '[1210/095031.675424:INFO:CONSOLE:4] "Uncaught SyntaxError: Unexpected token \';\'", source: file:///Users/x/trabajo/doc.html (4)',
-    '[1210/095031.675737:INFO:CONSOLE(5)] "Uncaught ReferenceError: f is not defined", source: file:///Users/x/trabajo/doc.html (5)',
+    '[1210/095031.675737:INFO:CONSOLE(5)] "Uncaught ReferenceError: f is not defined", source: file:///Users/x/trabajo/pv/p04.js (5)',
     '[1210/095108.260663:INFO:CONSOLE:1] "aviso normal", source: file:///Users/x/trabajo/doc.html (1)',
   ];
   assert.deepEqual(uncaughtJsErrors(log), [
-    { message: "Uncaught SyntaxError: Unexpected token ';'", line: 4 },
-    { message: 'Uncaught ReferenceError: f is not defined', line: 5 },
+    { message: "Uncaught SyntaxError: Unexpected token ';'", file: 'doc.html', line: 4 },
+    { message: 'Uncaught ReferenceError: f is not defined', file: 'p04.js', line: 5 },
   ]);
   assert.deepEqual(uncaughtJsErrors(undefined), []);
 });
@@ -313,11 +313,11 @@ test('convertirMarcasPdf: un error de JavaScript falla la conversión y se dice 
   writeFileSync(path.join(trabajo, 'doc.html'), '<h1>x</h1>');
   const r = await convertirMarcasPdf('Listo.\nPDF:trabajo/doc.html', {
     cwd, trabajo, chrome: '/c',
-    convertir: async () => ({ ok: true, datos: PDF_FALSO, ms: 5, pages: 89, jsErrors: [{ message: 'Uncaught SyntaxError: Unexpected token', line: 812 }] }),
+    convertir: async () => ({ ok: true, datos: PDF_FALSO, ms: 5, pages: 89, jsErrors: [{ message: 'Uncaught SyntaxError: Unexpected token', file: 'p04.js', line: 812 }] }),
   });
   assert.equal(r.convertidos.length, 0);
   assert.doesNotMatch(r.texto, /MEDIA:/);
-  assert.match(r.texto, /No pude convertir a PDF: doc\.html \(el HTML tiene 1 error\(es\) de JavaScript .*línea 812/);
+  assert.match(r.texto, /No pude convertir a PDF: doc\.html \(el HTML tiene 1 error\(es\) de JavaScript .*p04\.js, línea 812/);
   assert.ok(!existsSync(path.join(trabajo, 'doc.pdf')));
 });
 
