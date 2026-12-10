@@ -122,7 +122,7 @@ export default function PurchasesModal({
           />
           {period === 'range' ? <TextInput type='date' label='Hasta' value={to} onChange={(e) => setTo(e.currentTarget.value)} /> : null}
           <Button variant='light' leftSection={<IconDownload size={16} />} disabled={!data?.rows.length} onClick={download} ml='auto'>
-            Descargar (Excel)
+            {'Descargar (Excel)'}
           </Button>
         </Group>
 
