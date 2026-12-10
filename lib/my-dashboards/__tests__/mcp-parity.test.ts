@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALLOWED_PAGE_COMPONENTS, PAGE_LIBRARY_VERSION, PAGE_LIMITS, validatePageDefinition } from '../definition';
+import { ALLOWED_PAGE_COMPONENTS, PAGE_CHART_TYPES, PAGE_LIBRARY_VERSION, PAGE_LIMITS, validatePageDefinition } from '../definition';
 import { checkSourceParams, SOURCE_REGISTRY } from '../sources/registry';
 import * as mcp from '../../../mcp/src/tools/dashboardsPolicy';
 
@@ -21,6 +21,10 @@ const cases = [
   'root = Stack([s])\ns = Stack([x])\nx = Stack([y])\ny = Stack([t])\nt = SourceTable("my_requests")',
   'root = Stack([t])\nt = SourceStat("my_requests", {})',
   'root = Stack([])',
+  ...PAGE_CHART_TYPES.map((type) => `root = Stack([c])\nc = SourceChart("my_requests", {view: "by_month"}, "${type}", "Por mes")`),
+  'root = Stack([c])\nc = SourceChart("my_requests", {view: "by_month"}, "gauge")',
+  'root = Stack([c])\nc = SourceChart("my_requests", {view: "by_month"}, "heatmap")',
+  'root = Stack([c])\nc = SourceChart("my_requests", {view: "by_month"}, "radar")',
 ];
 
 describe('MCP page policy parity', () => {
@@ -29,6 +33,7 @@ describe('MCP page policy parity', () => {
     expect(mcp.PAGE_LIBRARY_VERSION).toBe(PAGE_LIBRARY_VERSION);
     expect(mcp.PAGE_POLICY.maxSourceNodes).toBe(PAGE_LIMITS.maxSourceNodes);
     expect(mcp.PAGE_POLICY.maxSpecChars).toBe(PAGE_LIMITS.maxSpecChars);
+    expect([...mcp.PAGE_CHART_TYPES]).toEqual([...PAGE_CHART_TYPES]);
     expect(Object.keys(mcp.SOURCE_PARAMS).sort()).toEqual([...SOURCE_REGISTRY.keys()].sort());
   });
 

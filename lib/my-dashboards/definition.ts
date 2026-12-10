@@ -18,6 +18,13 @@
 import { createLibrary, createParser, defineComponent, type ElementNode } from '@openuidev/lang-core';
 import { z } from 'zod/v4';
 import { OPENUI_LIMITS } from '../chat/openui/library';
+
+/**
+ * Chart kinds a SourceChart may use: the ones that draw a grouped view (one value per group).
+ * combo, gauge and heatmap need more than one series or a target, so they stay chat-only.
+ */
+export const PAGE_CHART_TYPES = ['bar', 'barH', 'stacked', 'line', 'area', 'pie', 'donut', 'funnel'] as const;
+export type PageChartType = (typeof PAGE_CHART_TYPES)[number];
 import {
   fail,
   isElement,
@@ -59,7 +66,7 @@ export interface PageSourceNode {
   /** Table caption, chart title or stat label. */
   title?: string;
   /** Chart type (chart view). */
-  chartType?: 'bar' | 'line';
+  chartType?: PageChartType;
   /** Stat hint (stat view). */
   hint?: string;
 }
@@ -81,10 +88,11 @@ export const SourceTable = defineComponent({
 
 export const SourceChart = defineComponent({
   name: 'SourceChart',
-  description: 'Bar or line chart of a GROUPED view of an approved data source (e.g. {view: "by_month"}).',
+  description:
+    'Chart of a GROUPED view of an approved data source (e.g. {view: "by_month"}). Types: "bar", "barH" (horizontal, rankings), "stacked", "line", "area", "pie", "donut" (share of the total) and "funnel".',
   props: z.object({
     ...sourceProps,
-    type: z.enum(['bar', 'line']).optional().describe('Chart kind'),
+    type: z.enum(PAGE_CHART_TYPES).optional().describe('Chart kind (default "bar")'),
     title: z.string().optional().describe('Chart title'),
   }),
   component: null,
@@ -162,7 +170,7 @@ function sourceLeaf(node: ElementNode): PageSourceNode {
         view: 'chart',
         source,
         params,
-        chartType: oneOf(p.type, ['bar', 'line'] as const, 'bar', 'SourceChart.type'),
+        chartType: oneOf(p.type, PAGE_CHART_TYPES, 'bar', 'SourceChart.type'),
         title: optionalText(p.title, L.maxTextChars, 'SourceChart.title'),
       };
     case 'SourceStat':
