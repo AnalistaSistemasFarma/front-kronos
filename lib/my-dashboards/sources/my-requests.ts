@@ -7,18 +7,46 @@
  * params only choose the view, the role filter, the time window and a row cap.
  * Read with READ UNCOMMITTED (NOLOCK-equivalent), LOCK_TIMEOUT and TOP, like the
  * other read-only dashboards; created_at window of 1–24 months.
+ *
+ * ANS (SLA): `sla_status` and `days_to_due` come from `classifyDue` in
+ * lib/requests-general/sla.ts, the same clock, SLA configuration and pauses as the
+ * badge of the request lists ("Vence en 3 d").
  */
 import { z } from 'zod';
-import type { FactRow, SourceModel } from '../model';
+import {
+  bogotaWallNow,
+  classifyDue,
+  DUE_BUCKET_LABEL,
+  DUE_BUCKETS,
+  SLA_CONFIG_SELECT_SQL,
+  SLA_RUNNING_STATUSES,
+  type DueBucket,
+  type SlaPause,
+} from '../../requests-general/sla';
+import type { DimensionFilter, FactRow, SourceModel } from '../model';
 import type { SourceDataset, Viewer } from '../types';
 
 /** Closed statuses (status_case): 2 Resuelto, 3 Cancelado, 6 En Borrador. Everything else is open. */
 export const CLOSED_REQUEST_STATUSES = [2, 3, 6] as const;
 
-export const MY_REQUESTS_DIMENSION_KEYS = ['company', 'process', 'status', 'month', 'date', 'request'] as const;
-export const MY_REQUESTS_MEASURE_KEYS = ['requests', 'age_days'] as const;
-export const MY_REQUESTS_HIERARCHY_KEYS = ['process'] as const;
+export const MY_REQUESTS_DIMENSION_KEYS = ['company', 'process', 'status', 'sla_status', 'month', 'date', 'request'] as const;
+export const MY_REQUESTS_MEASURE_KEYS = ['requests', 'age_days', 'days_to_due'] as const;
+export const MY_REQUESTS_HIERARCHY_KEYS = ['process', 'sla'] as const;
 const AGG = ['sum', 'avg', 'count', 'min', 'max'] as const;
+
+/** Values of `sla_status`, in display order (Spanish labels, as the viewer sees them). */
+export const SLA_STATUS_ORDER: readonly string[] = DUE_BUCKETS.map((b) => DUE_BUCKET_LABEL[b]);
+
+/** `sla` block param: one bucket code or several joined with "," (e.g. "due_today,due_soon"). */
+/** Literal on purpose (no dynamic RegExp); a test checks it lists exactly DUE_BUCKETS. */
+export const SLA_PARAM = /^(overdue|due_today|due_soon|on_time|paused|no_sla)(,(overdue|due_today|due_soon|on_time|paused|no_sla)){0,5}$/;
+
+/** Fixed filter of a block from its `sla` param (bucket codes -> the labels stored in the facts). */
+export function slaBlockFilters(params: Record<string, unknown>): DimensionFilter[] {
+  if (typeof params.sla !== 'string' || !SLA_PARAM.test(params.sla)) return [];
+  const values = [...new Set(params.sla.split(',') as DueBucket[])].map((b) => DUE_BUCKET_LABEL[b]);
+  return [{ dimension: 'sla_status', values }];
+}
 
 export const myRequestsParams = z
   .object({
@@ -35,6 +63,10 @@ export const myRequestsParams = z
     rows: z.enum(MY_REQUESTS_DIMENSION_KEYS).optional(),
     columns: z.enum(MY_REQUESTS_DIMENSION_KEYS).optional(),
     values: z.enum(MY_REQUESTS_MEASURE_KEYS).optional(),
+    // ANS: fixed bucket filter of the block, second dimension of a chart (stacked), sort by the measure.
+    sla: z.string().max(80).regex(SLA_PARAM).optional(),
+    series: z.enum(MY_REQUESTS_DIMENSION_KEYS).optional(),
+    sort: z.enum(['asc', 'desc']).optional(),
   })
   .strict();
 
@@ -44,6 +76,7 @@ export const MY_REQUESTS_MODEL: SourceModel = {
     { key: 'company', label: 'Empresa', filterable: true, groupable: true, kind: 'text' },
     { key: 'process', label: 'Proceso', filterable: true, groupable: true, kind: 'text' },
     { key: 'status', label: 'Estado', filterable: true, groupable: true, kind: 'text' },
+    { key: 'sla_status', label: 'ANS', filterable: true, groupable: true, kind: 'text', order: SLA_STATUS_ORDER },
     { key: 'month', label: 'Mes', filterable: true, groupable: true, kind: 'month' },
     { key: 'date', label: 'Fecha', filterable: false, groupable: true, kind: 'date' },
     { key: 'request', label: 'Solicitud', filterable: false, groupable: true, kind: 'text' },
@@ -51,8 +84,12 @@ export const MY_REQUESTS_MODEL: SourceModel = {
   measures: [
     { key: 'requests', label: 'Solicitudes', aggregations: ['count'], defaultAggregation: 'count', format: 'count', distinctOf: 'doc' },
     { key: 'age_days', label: 'Días abierta', aggregations: ['avg', 'min', 'max', 'sum'], defaultAggregation: 'avg', format: 'number' },
+    { key: 'days_to_due', label: 'Días para vencer', aggregations: ['min', 'avg', 'max'], defaultAggregation: 'min', format: 'number' },
   ],
-  hierarchies: [{ key: 'process', label: 'Empresa › proceso › estado › solicitud', levels: ['company', 'process', 'status', 'request'] }],
+  hierarchies: [
+    { key: 'process', label: 'Empresa › proceso › estado › solicitud', levels: ['company', 'process', 'status', 'request'] },
+    { key: 'sla', label: 'ANS › proceso › solicitud', levels: ['sla_status', 'process', 'request'] },
+  ],
   dateDimension: 'date',
   maxMonths: 24,
   maxLineMonths: 24,
@@ -159,19 +196,54 @@ export function buildMyRequestsFactsQuery(viewer: Viewer, params: Pick<MyRequest
     text: `${READ_PREAMBLE}
     SELECT TOP (${Math.max(1, Math.floor(maxFacts)) + 1}) rg.id, LTRIM(RTRIM(rg.subject_request)) AS subject,
       ISNULL(LTRIM(RTRIM(pc.process)), 'Sin proceso') AS process, LTRIM(RTRIM(c.company)) AS company,
-      ISNULL(LTRIM(RTRIM(sc.status)), 'Sin estado') AS status, rg.created_at, DATEDIFF(day, rg.created_at, GETDATE()) AS age_days
+      ISNULL(LTRIM(RTRIM(sc.status)), 'Sin estado') AS status, rg.created_at, DATEDIFF(day, rg.created_at, GETDATE()) AS age_days,
+      rg.status_req, ${SLA_CONFIG_SELECT_SQL},
+      (SELECT sp.paused_at, sp.resumed_at FROM request_sla_pause sp WHERE sp.id_request_general = rg.id FOR JSON PATH) AS sla_pauses
     ${from}
     ORDER BY rg.created_at DESC;`,
     inputs,
   };
 }
 
+/** FOR JSON timestamps carry no zone: they are Bogotá wall clock, read into UTC fields like the driver does. */
+function wallClock(value: unknown): Date | null {
+  if (value instanceof Date) return value;
+  if (typeof value !== 'string' || !value) return null;
+  const d = new Date(/[zZ]|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function parsePauses(raw: unknown): SlaPause[] {
+  if (typeof raw !== 'string' || !raw) return [];
+  try {
+    const list = JSON.parse(raw) as Array<{ paused_at?: string; resumed_at?: string | null }>;
+    return list.flatMap((p) => {
+      const pausedAt = wallClock(p.paused_at);
+      return pausedAt ? [{ pausedAt, resumedAt: wallClock(p.resumed_at ?? null) }] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+const RUNNING = new Set<number>(SLA_RUNNING_STATUSES);
+
+/** ANS of one facts row (same rule as the request lists). `now` = real instant; the clock runs in Bogotá. */
+export function slaOfRow(r: Record<string, unknown>, now: Date): { sla_status: string; days_to_due: number | null } {
+  const createdAt = wallClock(r.created_at);
+  const cfg = { value: r.sla_value as number | null, unit: r.sla_unit as string | null, warnPct: r.sla_warn_pct as number | null };
+  if (!createdAt) return { sla_status: DUE_BUCKET_LABEL.no_sla, days_to_due: null };
+  const due = classifyDue(createdAt, cfg, bogotaWallNow(now), { running: RUNNING.has(Number(r.status_req)), pauses: parsePauses(r.sla_pauses) });
+  return { sla_status: DUE_BUCKET_LABEL[due.bucket], days_to_due: due.daysToDue };
+}
+
 /** SQL rows -> facts (pure). A request linked to several processes counts once (distinct doc). */
-export function toMyRequestsFacts(rows: Array<Record<string, unknown>>): FactRow[] {
+export function toMyRequestsFacts(rows: Array<Record<string, unknown>>, now: Date = new Date()): FactRow[] {
   return rows.map((r) => {
     const date = dateOnly(r.created_at);
     const subject = r.subject == null ? '' : String(r.subject).slice(0, 60);
     return {
+      ...slaOfRow(r, now),
       company: r.company == null ? null : String(r.company),
       process: r.process == null ? null : String(r.process),
       status: r.status == null ? null : String(r.status),

@@ -32,6 +32,8 @@ export interface DimensionDecl {
   kind: 'text' | 'month' | 'date';
   /** true when the value only exists on line-level facts (product). */
   lineLevel?: boolean;
+  /** Fixed display order of the values (e.g. SLA buckets); values not listed go last. */
+  order?: readonly string[];
 }
 
 export interface MeasureDecl {
@@ -128,6 +130,8 @@ export interface DataQuery {
   filters: DimensionFilter[];
   dateRange: DateRangeValue | null;
   limit: number;
+  /** Rows of a non-ordered dimension sort by the first measure: 'desc' (default) or 'asc'. */
+  sort?: 'asc' | 'desc';
 }
 
 export class QueryValidationError extends Error {}
@@ -302,6 +306,20 @@ function sortKeysFor(model: SourceModel, dim: string): 'chrono' | 'value' {
   return d && (d.kind === 'month' || d.kind === 'date') ? 'chrono' : 'value';
 }
 
+/** Comparator of a dimension with a declared value order (unlisted values last), or null. */
+export function declaredOrder(model: SourceModel, dim: string | null | undefined): ((a: string, b: string) => number) | null {
+  return orderComparator(dim ? findDimension(model, dim)?.order : undefined);
+}
+
+function orderComparator(order: readonly string[] | undefined): ((a: string, b: string) => number) | null {
+  if (!order?.length) return null;
+  const rank = (v: string) => {
+    const i = order.indexOf(v);
+    return i < 0 ? order.length : i;
+  };
+  return (a, b) => rank(a) - rank(b) || a.localeCompare(b, 'es');
+}
+
 /** Groups and aggregates facts (pure). Chronological dimensions sort ascending; others by the first measure, descending. */
 export function aggregate(model: SourceModel, facts: readonly FactRow[], q: DataQuery): GroupedResult {
   const filtered = applyFilters(facts, q.filters, q.dateRange, model.dateDimension);
@@ -325,10 +343,14 @@ export function aggregate(model: SourceModel, facts: readonly FactRow[], q: Data
     keys: g.keys,
     values: g.accs.map((a, i) => finish(a, q.measures[i].agg, decls[i])),
   }));
-  if (q.groupBy.length > 0 && sortKeysFor(model, q.groupBy[0]) === 'chrono') {
+  const ordered = q.groupBy.length > 0 ? declaredOrder(model, q.groupBy[0]) : null;
+  const dir = q.sort === 'asc' ? -1 : 1;
+  if (ordered) {
+    rows.sort((a, b) => ordered(a.keys[0], b.keys[0]) || a.keys.join().localeCompare(b.keys.join()));
+  } else if (q.groupBy.length > 0 && sortKeysFor(model, q.groupBy[0]) === 'chrono') {
     rows.sort((a, b) => a.keys.join('\u0000').localeCompare(b.keys.join('\u0000')));
   } else {
-    rows.sort((a, b) => (b.values[0] ?? 0) - (a.values[0] ?? 0) || a.keys.join().localeCompare(b.keys.join()));
+    rows.sort((a, b) => dir * ((b.values[0] ?? 0) - (a.values[0] ?? 0)) || a.keys.join().localeCompare(b.keys.join()));
   }
   const hiddenRows = Math.max(0, rows.length - q.limit);
   rows = rows.slice(0, q.limit);
@@ -343,10 +365,15 @@ export function aggregate(model: SourceModel, facts: readonly FactRow[], q: Data
 }
 
 /** Distinct values of a filterable dimension inside the viewer's facts (slicer list). */
-export function distinctValues(facts: readonly FactRow[], dimension: string, cap: number = QUERY_LIMITS.maxSlicerValues): { values: string[]; truncated: boolean } {
+export function distinctValues(
+  facts: readonly FactRow[],
+  dimension: string,
+  cap: number = QUERY_LIMITS.maxSlicerValues,
+  order?: readonly string[]
+): { values: string[]; truncated: boolean } {
   const set = new Set<string>();
   for (const row of facts) set.add(keyOf(row[dimension] ?? null));
-  const values = [...set].sort((a, b) => a.localeCompare(b, 'es'));
+  const values = [...set].sort(orderComparator(order) ?? ((a, b) => a.localeCompare(b, 'es')));
   return { values: values.slice(0, cap), truncated: values.length > cap };
 }
 
@@ -427,13 +454,15 @@ export function pivot(
   }
   const value = (a: Accumulator | undefined) => (a ? finish(a, config.agg, measure) : 0);
   const colChrono = config.columns ? sortKeysFor(model, config.columns) === 'chrono' : true;
+  const colOrder = declaredOrder(model, config.columns);
   let columnKeys = [...colAccs.keys()];
-  columnKeys.sort((a, b) => (colChrono ? a.localeCompare(b) : value(colAccs.get(b)) - value(colAccs.get(a))));
+  columnKeys.sort((a, b) => (colOrder ? colOrder(a, b) : colChrono ? a.localeCompare(b) : value(colAccs.get(b)) - value(colAccs.get(a))));
   const hiddenColumns = Math.max(0, columnKeys.length - QUERY_LIMITS.maxPivotColumns);
   columnKeys = columnKeys.slice(0, QUERY_LIMITS.maxPivotColumns);
   const rowChrono = sortKeysFor(model, config.rows) === 'chrono';
+  const rowOrder = declaredOrder(model, config.rows);
   let rowKeys = [...rowAccs.keys()];
-  rowKeys.sort((a, b) => (rowChrono ? a.localeCompare(b) : value(rowAccs.get(b)) - value(rowAccs.get(a))));
+  rowKeys.sort((a, b) => (rowOrder ? rowOrder(a, b) : rowChrono ? a.localeCompare(b) : value(rowAccs.get(b)) - value(rowAccs.get(a))));
   const hiddenRows = Math.max(0, rowKeys.length - maxRows);
   rowKeys = rowKeys.slice(0, maxRows);
   return {

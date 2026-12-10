@@ -10,13 +10,14 @@
  */
 import type { ZodTypeAny } from 'zod';
 import type { SourceParams, SourceView } from '../definition';
-import { aggregate, effectiveModel, type FactRow, type SourceModel } from '../model';
+import { aggregate, effectiveModel, type DimensionFilter, type FactRow, type SourceModel } from '../model';
 import { SourceAccessError, SourceUserError, type CatalogEntry, type SourceDataset, type Viewer } from '../types';
 import {
   buildMyRequestsFactsQuery,
   buildMyRequestsQueries,
   MY_REQUESTS_MODEL,
   myRequestsParams,
+  slaBlockFilters,
   toMyRequestsDataset,
   toMyRequestsFacts,
   type SqlQuery,
@@ -50,6 +51,8 @@ export interface SourceDefinition {
    * (catalog + data_source_access) and again here (defense in depth).
    */
   loadFacts?(viewer: Viewer, req: FactRequest, entry: CatalogEntry, rt: SourceRuntime): Promise<FactSet>;
+  /** Fixed filters a block sets through its params (e.g. my_requests {sla: "overdue"}); always applied. */
+  blockFilters?(params: SourceParams): DimensionFilter[];
 }
 
 export interface FactRequest {
@@ -67,7 +70,7 @@ export interface FactSet {
   companyId: number | null;
 }
 
-const MODEL_PARAM_KEYS = ['groupBy', 'measure', 'agg', 'drill', 'sparkline', 'rows', 'columns', 'values'];
+const MODEL_PARAM_KEYS = ['groupBy', 'measure', 'agg', 'drill', 'sparkline', 'rows', 'columns', 'values', 'sla', 'series', 'sort'];
 
 function monthsBack(from: string, today: Date = new Date()): number {
   const [y, m] = from.split('-').map(Number);
@@ -78,7 +81,7 @@ const myRequests: SourceDefinition = {
   key: 'my_requests',
   paramsSchema: myRequestsParams,
   paramsHelp:
-    'view: "list" | "by_process" | "by_month" | "by_status" | "by_company" (default "list"); role: "any" | "requester" | "responsible"; months: 1–24 (default 12); limit: 1–200 (default 50). Interactive (filters, cross-filter, drill, pivot): groupBy: "company" | "process" | "status" | "month" | "date" | "request"; measure: "requests" (count) | "age_days" (avg/min/max/sum); agg; drill: "process"; sparkline: true; PivotTable {rows, columns, values, agg}.',
+    'view: "list" | "by_process" | "by_month" | "by_status" | "by_company" (default "list"); role: "any" | "requester" | "responsible"; months: 1–24 (default 12); limit: 1–200 (default 50). Interactive (filters, cross-filter, drill, pivot): groupBy: "company" | "process" | "status" | "sla_status" | "month" | "date" | "request"; measure: "requests" (count) | "age_days" (avg/min/max/sum) | "days_to_due" (min/avg/max; negative = overdue); agg; drill: "process" (company > process > status > request) | "sla" (sla_status > process > request); sparkline: true; PivotTable {rows, columns, values, agg}. ANS (same rule as the request lists): sla_status values in order "Vencida", "Vence hoy", "Vence en ≤3 días", "A tiempo", "ANS en pausa", "Sin ANS"; sla: fixed block filter by bucket code "overdue" | "due_today" | "due_soon" | "on_time" | "paused" | "no_sla", several joined with "," (e.g. "due_today,due_soon"); series: second dimension of a chart (use type "stacked", e.g. {groupBy: "process", series: "sla_status"}); sort: "asc" | "desc" by the measure (e.g. table {groupBy: "request", measure: "days_to_due", sort: "asc"}). Filterable: company, process, status, sla_status, month; DateRange("date").',
   views: ['table', 'chart', 'stat', 'pivot'],
   async run(viewer, rawParams, entry, rt) {
     const params = myRequestsParams.parse(rawParams);
@@ -90,6 +93,7 @@ const myRequests: SourceDefinition = {
   isModelBlock(params, view) {
     return view === 'pivot' || MODEL_PARAM_KEYS.some((k) => params[k] !== undefined);
   },
+  blockFilters: slaBlockFilters,
   async loadFacts(viewer, req, _entry, rt) {
     const months = Math.max(1, Math.min(MY_REQUESTS_MODEL.maxMonths, monthsBack(req.window.from)));
     const cap = MY_REQUESTS_MODEL.maxFacts;
@@ -174,6 +178,10 @@ export function checkSourceParams(sourceKey: string, params: SourceParams, view?
     if (!def.model) return 'this source has no pivot model';
     if (typeof params.rows !== 'string' || typeof params.values !== 'string') return 'PivotTable needs {rows, values}';
     if (params.columns !== undefined && params.columns === params.rows) return 'pivot rows and columns must differ';
+  }
+  if (params.series !== undefined) {
+    if (view !== undefined && view !== 'chart') return 'series only applies to SourceChart';
+    if (params.series === params.groupBy || params.drill !== undefined) return 'series needs a groupBy dimension different from it (no drill)';
   }
   if (params.agg !== undefined && def.model) {
     const measureKey = String(params.values ?? params.measure ?? '');
