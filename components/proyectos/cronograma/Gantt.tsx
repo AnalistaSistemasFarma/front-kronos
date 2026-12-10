@@ -103,7 +103,7 @@ export default function Gantt({
     <div className={css.gantt} ref={caja} data-testid='cronograma-gantt' role='region' aria-label='Línea de tiempo del proyecto'>
       <div className={css.lienzo} style={{ width: anchoEtiqueta + ancho, minHeight: alto }}>
         {/* Encabezado: meses o trimestres arriba; días, semanas o meses abajo. */}
-        <div className={css.fila} style={{ minHeight: 48 }}>
+        <div className={`${css.fila} ${css.headerRow}`} style={{ minHeight: 48 }}>
           <div className={css.etiqueta} style={{ width: anchoEtiqueta }}>
             <Text size='xs' fw={600} c='dimmed'>
               Tarea o solicitud

@@ -209,6 +209,21 @@ function barColor(r: PortfolioExportRow): string {
   return BAR_COLOR[r.health] ?? '#868e96';
 }
 
+/** Legend of the timeline (PDF and the Excel "Cronograma" sheet): label and bar color. */
+export const PORTFOLIO_GANTT_LEGEND: { label: string; color: string }[] = [
+  { label: PROJECT_HEALTH_LABELS.on_track, color: BAR_COLOR.on_track },
+  { label: PROJECT_HEALTH_LABELS.at_risk, color: BAR_COLOR.at_risk },
+  { label: PROJECT_HEALTH_LABELS.delayed, color: BAR_COLOR.delayed },
+  { label: PROJECT_STATUS_LABELS.finished, color: BAR_COLOR.finished },
+  { label: PROJECT_STATUS_LABELS.cancelled, color: BAR_COLOR.cancelled },
+];
+
+/** Label that colors a row's bar: the health while open, the status once closed (same as the screen). */
+export function portfolioGanttStatus(r: PortfolioExportRow): string {
+  if (r.status === 'finished' || r.status === 'cancelled') return r.statusLabel;
+  return r.health === 'closed' ? PROJECT_HEALTH_LABELS.on_track : r.healthLabel;
+}
+
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
 /** Timeline of the PDF: plain HTML rows (they break across pages cleanly), months as columns. */
