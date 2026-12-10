@@ -96,12 +96,15 @@ export async function hasMenuAccess(userId: string): Promise<boolean> {
 // ---------------------------------------------------------------------------
 
 /** Access rows that grant sensitive catalog fields (column added by 2026-12-10-data-catalog; absent = none). */
+let sensitiveColumnMissingUntil = 0;
 async function sensitiveGrantIds(): Promise<Set<number>> {
+  if (Date.now() < sensitiveColumnMissingUntil) return new Set();
   try {
     const rows = await prisma.$queryRaw<Array<{ id: number }>>`
       SELECT id_data_source_access AS id FROM dbo.data_source_access WITH (NOLOCK) WHERE can_view_sensitive = 1`;
     return new Set(rows.map((r) => r.id));
   } catch {
+    sensitiveColumnMissingUntil = Date.now() + 5 * 60_000; // database without the catalog script
     return new Set();
   }
 }

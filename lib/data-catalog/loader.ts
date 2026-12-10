@@ -21,6 +21,8 @@ const COLUMNS_TTL_MS = 5 * 60_000;
 let lastBuild = 0;
 let pending: Promise<void> | null = null;
 let warnedMissing = false;
+/** Without the catalog tables, look again only every 5 minutes (no failing query per request). */
+let missingUntil = 0;
 
 export interface CatalogProblems {
   key: string;
@@ -67,6 +69,7 @@ async function rebuild(stamp: string): Promise<void> {
 /** Brings the installed catalog sources up to date (never throws). */
 export async function refreshCatalogSources(): Promise<void> {
   if (pending) return pending;
+  if (Date.now() < missingUntil) return;
   pending = (async () => {
     try {
       const stamp = await readCatalogStamp();
@@ -77,6 +80,7 @@ export async function refreshCatalogSources(): Promise<void> {
       if (/Invalid object name 'dbo\.data_catalog/i.test(message)) {
         if (!warnedMissing) console.warn('[data-catalog] catalog tables not found: only code sources are served.');
         warnedMissing = true;
+        missingUntil = Date.now() + COLUMNS_TTL_MS;
         installCatalogSources(null, new Map());
       } else {
         console.error('[data-catalog] refresh failed:', message);
