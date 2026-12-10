@@ -16,6 +16,12 @@ import { prisma } from '../../../lib/prisma';
 import { DEFAULT_SECURITY_SETTINGS, SecuritySettingsValidationError } from '../../../lib/auth/account-security/settings';
 import { getSecuritySettings, listSecuritySettingsAudit, updateSecuritySettings } from '../../../lib/auth/account-security/settings-store';
 import {
+  PasswordPolicyError,
+  changeUserPassword,
+  passwordChangeRequiredAtLogin,
+  readCredentialState,
+} from '../../../lib/auth/account-security/password-store';
+import {
   checkLoginAllowed,
   clearLoginFailures,
   getActiveLocks,
@@ -111,4 +117,21 @@ describe.skipIf(!url)('Account security · integration with SQL Server', () => {
     expect(gate).toMatchObject({ allowed: false, code: 'IP_RATE_LIMITED' });
     await prisma.loginFailure.deleteMany({ where: { client_ip: ip } });
   });
+
+  it('password history and forced change: admin reset forces, self change clears, reuse is refused', async () => {
+    const settings = { ...(await getSecuritySettings({ fresh: true })), passwordHistoryCount: 2 };
+    await changeUserPassword({ userId, newPassword: 'Primera#2026', actorEmail: 'admin@x.com', action: 'admin_reset', settings });
+    expect(await readCredentialState(userId)).toMatchObject({ mustChangePassword: true, mustChangeReason: 'admin_reset' });
+    expect(await passwordChangeRequiredAtLogin(userId, settings)).toBe('admin_reset');
+
+    await changeUserPassword({ userId, newPassword: 'Segunda#2026', actorEmail: email, action: 'self_change', settings });
+    expect(await readCredentialState(userId)).toMatchObject({ mustChangePassword: false, mustChangeReason: null });
+    await expect(
+      changeUserPassword({ userId, newPassword: 'Primera#2026', actorEmail: email, action: 'self_change', settings })
+    ).rejects.toBeInstanceOf(PasswordPolicyError);
+
+    const history = await prisma.userPasswordHistory.findMany({ where: { id_user: userId } });
+    expect(history).toHaveLength(2);
+    for (const h of history) expect(h.password_hash).toMatch(/^\$2[aby]\$12\$/);
+  }, 60_000);
 });

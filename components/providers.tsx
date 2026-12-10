@@ -38,6 +38,7 @@ import { duoMantineTuple, findDuoPalette } from '../lib/theme/duoPalettes';
 import { UserProvider } from '../lib/user-context';
 import { SapProvider } from '../lib/sap-context';
 import VoiceCallBar from './chat/VoiceCallBar';
+import IdleSessionGuard from './auth/IdleSessionGuard';
 import {
   appCssVariablesResolver,
   buildDarkTheme,
@@ -243,6 +244,8 @@ export function Providers({
             {children}
             {/* App-level voice call controls: survive navigation (2026-11-25). */}
             <VoiceCallBar />
+            {/* Idle timeout and absolute session limit (account security, 2026-12-10). */}
+            <IdleSessionGuard />
           </SapProvider>
         </UserProvider>
       </ThemeProvider>
