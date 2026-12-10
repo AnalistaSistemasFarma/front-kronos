@@ -171,6 +171,8 @@ export function buildCatalogPolicy(
   if (source.date_column) {
     fields.push({ key: 'month', label: 'Mes', kind: 'dimension', dataType: 'text', aggregations: [], filterable: true, groupable: true, format: 'text', sensitive: false });
     fields.push({ key: 'date', label: 'Fecha', kind: 'dimension', dataType: 'date', aggregations: [], filterable: false, groupable: true, format: 'date', sensitive: false });
+    fields.push({ key: 'year', label: 'Año', kind: 'dimension', dataType: 'text', aggregations: [], filterable: true, groupable: true, format: 'text', sensitive: false });
+    fields.push({ key: 'month_of_year', label: 'Mes del año', kind: 'dimension', dataType: 'text', aggregations: [], filterable: true, groupable: true, format: 'text', sensitive: false });
   }
   const levels = new Map<string, Array<{ key: string; level: number }>>();
   for (const f of visible) {

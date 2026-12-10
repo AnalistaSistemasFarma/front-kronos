@@ -144,6 +144,10 @@ export interface BuiltCatalogSource {
 const MODEL_PARAM_KEYS = ['groupBy', 'measure', 'agg', 'drill', 'sparkline', 'rows', 'columns', 'values', 'series', 'sort', 'compare', 'calc', 'measures', 'top'];
 /** Columns of the static views (group/count) and the date dimensions the factory adds. */
 export const STATIC_KEYS = ['group', 'count'] as const;
+/** Values of the month_of_year dimension, in calendar order. */
+export const MONTH_NAMES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'] as const;
+/** Years in ascending order (2000–2049), so year series and rows read left to right. */
+const YEAR_ORDER = Array.from({ length: 50 }, (_, i) => String(2000 + i));
 
 /** Fields that may ever be shown: not blocked and without a sensitive-looking key (code floor). */
 export function visibleFields(config: Pick<CatalogSourceConfig, 'fields'>): CatalogField[] {
@@ -198,6 +202,9 @@ export function buildModel(config: CatalogSourceConfig): SourceModel {
   if (config.dateColumn) {
     dimensions.push({ key: 'month', label: 'Mes', filterable: true, groupable: true, kind: 'month' });
     dimensions.push({ key: 'date', label: 'Fecha', filterable: false, groupable: true, kind: 'date' });
+    // Year and month of the year: year-over-year charts and tables (series "year", rows "month_of_year").
+    dimensions.push({ key: 'year', label: 'Año', filterable: true, groupable: true, kind: 'text', order: YEAR_ORDER });
+    dimensions.push({ key: 'month_of_year', label: 'Mes del año', filterable: true, groupable: true, kind: 'text', order: MONTH_NAMES });
   }
   const measures: MeasureDecl[] = fields
     .filter((f) => f.kind === 'measure')
@@ -263,7 +270,7 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
   const shape = paramsShapeOf(config, model);
   const paramsSchema = buildCatalogParamsSchema(shape);
   const visible = visibleFields(config);
-  const dateKeys = config.dateColumn ? ['month', 'date'] : [];
+  const dateKeys = config.dateColumn ? ['month', 'date', 'year', 'month_of_year'] : [];
   const normalKeys = [...visible.filter((f) => f.sensitivity === 'normal').map((f) => f.key), ...dateKeys, ...STATIC_KEYS];
   const sensitiveKeys = visible.filter((f) => f.sensitivity === 'sensitive').map((f) => f.key);
   const now = () => deps.now?.() ?? new Date();
@@ -332,6 +339,8 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
         const day = dateOnly(lower[config.dateColumn.toLowerCase()]);
         fact.date = day;
         fact.month = day ? day.slice(0, 7) : null;
+        fact.year = day ? day.slice(0, 4) : null;
+        fact.month_of_year = day ? MONTH_NAMES[Number(day.slice(5, 7)) - 1] ?? null : null;
       }
       return fact;
     });
