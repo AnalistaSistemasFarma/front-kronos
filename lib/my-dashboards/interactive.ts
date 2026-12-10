@@ -16,6 +16,7 @@ import type { PageFilterNode, PageNode, PageSourceNode } from './definition';
 import { collectFilterNodes, collectSourceNodes } from './definition';
 import {
   aggregate,
+  declaredOrder,
   distinctValues,
   drillState,
   effectiveModel,
@@ -365,7 +366,9 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
     const all = filtersForBlock(state, id);
     const applicable = all.filter((f) => findDimension(model, f.dimension)?.filterable);
     const ignored = all.filter((f) => !findDimension(model, f.dimension)?.filterable).map((f) => f.dimension);
-    const filters = validateFilters(model, applicable);
+    // Fixed filters of the block params (e.g. my_requests {sla: "overdue"}), checked like any filter.
+    const fixed = SOURCE_REGISTRY.get(node.source)?.blockFilters?.(node.params) ?? [];
+    const filters = [...validateFilters(model, applicable), ...validateFilters(model, fixed)];
     const dims: string[] = [];
     const measures: string[] = [];
     if (node.view === 'pivot') {
@@ -378,6 +381,7 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
         const h = model.hierarchies.find((x) => x.key === params.drill);
         if (h) dims.push(...h.levels.slice(0, (state.drill[String(id)]?.length ?? 0) + 1));
       } else if (params.groupBy) dims.push(String(params.groupBy));
+      if (typeof params.series === 'string') dims.push(params.series);
       measures.push(String(params.measure ?? params.values ?? model.measures[0]?.key ?? ''));
     }
     const lines = needsLineFacts(model, dims, measures, filters.map((f) => f.dimension));
@@ -524,7 +528,8 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
       node.view === 'table'
         ? [{ key: measure.key, agg }, ...model.measures.filter((m) => m.key !== measure.key && (!m.lineLevel || p.lines)).map((m) => ({ key: m.key, agg: m.defaultAggregation }))]
         : [{ key: measure.key, agg }];
-    const query: DataQuery = { groupBy: [groupDim], measures, filters: [...p.filters, ...drillFilters], dateRange: p.dateFilter, limit };
+    const sort = params.sort === 'asc' || params.sort === 'desc' ? params.sort : undefined;
+    const query: DataQuery = { groupBy: [groupDim], measures, filters: [...p.filters, ...drillFilters], dateRange: p.dateFilter, limit, sort };
     const result = aggregate(model, facts, query);
     const keys = result.rows.map((r) => r.keys[0]);
     const interaction: BlockInteraction | undefined =
@@ -534,6 +539,29 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
           ? { mode: 'filter', dimension: groupDim, dimensionLabel: dim.label, keys }
           : undefined;
     const decls = measures.map((m) => findMeasure(model, m.key)!);
+    // Optional second dimension of a chart (series), e.g. requests by process split by SLA bucket (stacked).
+    let split: { names: string[]; values: number[][]; hidden: number } | undefined;
+    if (node.view === 'chart' && params.series !== undefined && !sliced) {
+      const seriesDim = findDimension(model, String(params.series));
+      if (!seriesDim || !seriesDim.groupable || seriesDim.key === groupDim) throw new QueryValidationError('series dimension not allowed');
+      const cells = aggregate(model, facts, { ...query, groupBy: [groupDim, seriesDim.key], limit: Number.MAX_SAFE_INTEGER });
+      const shown = new Set(keys);
+      const totals = new Map<string, number>();
+      const cell = new Map<string, number>();
+      for (const r of cells.rows) {
+        if (!shown.has(r.keys[0])) continue;
+        totals.set(r.keys[1], (totals.get(r.keys[1]) ?? 0) + r.values[0]);
+        cell.set(JSON.stringify(r.keys), r.values[0]);
+      }
+      const order = declaredOrder(model, seriesDim.key);
+      const all = [...totals.keys()].sort(order ?? ((a, b) => (totals.get(b) ?? 0) - (totals.get(a) ?? 0) || a.localeCompare(b, 'es')));
+      const names = all.slice(0, OPENUI_LIMITS.maxChartSeries);
+      split = {
+        names,
+        values: names.map((n) => keys.map((k) => cell.get(JSON.stringify([k, n])) ?? 0)),
+        hidden: all.length - names.length,
+      };
+    }
     let leaf: ChatUiLeaf;
     if (node.view === 'chart') {
       const values = result.rows.map((r) => (measure.format === 'money' ? Math.round(r.values[0]) : r.values[0]));
@@ -547,7 +575,9 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
           chartType: node.chartType ?? 'bar',
           title: node.title,
           labels: keys.map((k) => k.slice(0, OPENUI_LIMITS.maxLabelChars)),
-          series: [{ name: measureTitle(measure, agg), values }],
+          series: split
+            ? split.names.map((n, i) => ({ name: n.slice(0, OPENUI_LIMITS.maxLabelChars), values: split!.values[i].map((v) => (measure.format === 'money' ? Math.round(v) : v)) }))
+            : [{ name: measureTitle(measure, agg), values }],
           ...(measureFormat(measure) ? { format: measureFormat(measure) } : {}),
         };
       }
@@ -561,8 +591,13 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
         hiddenRows: result.hiddenRows,
       };
     }
-    const out: ResolvedBlock = { ...base, leaf, interaction, drill: drillInfo, truncated: base.truncated || result.hiddenRows > 0 };
-    if (exportMode) {
+    const out: ResolvedBlock = { ...base, leaf, interaction, drill: drillInfo, truncated: base.truncated || result.hiddenRows > 0 || (split?.hidden ?? 0) > 0 };
+    if (exportMode && split) {
+      out.export = {
+        columns: [{ label: dim.label, numeric: false }, ...split.names.map((n) => ({ label: n, numeric: true, format: measure.format }))],
+        rows: keys.map((k, i) => [k, ...split!.values.map((v) => v[i])]),
+      };
+    } else if (exportMode) {
       out.export = {
         columns: [{ label: dim.label, numeric: false }, ...measures.map((m, i) => ({ label: measureTitle(decls[i], m.agg), numeric: true, format: decls[i].format }))],
         rows: result.rows.map((r) => [r.keys[0], ...r.values.map((v, i) => (decls[i].format === 'money' ? Math.round(v) : v))]),
@@ -654,7 +689,7 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
         continue;
       }
       const set = await factsFor(sourceKey, entry, { window, lines }, -1);
-      const { values, truncated } = distinctValues(set.facts, dim.key);
+      const { values, truncated } = distinctValues(set.facts, dim.key, undefined, dim.order);
       slicers.push({ kind: 'values', dimension: f.dimension, label: f.label, values, valuesTruncated: truncated });
     } catch {
       slicers.push({ kind: 'values', dimension: f.dimension, label: f.label, values: [] });

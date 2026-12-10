@@ -79,17 +79,19 @@ let cachedParser: ReturnType<typeof createParser> | null = null;
 const parser = () => (cachedParser ??= createParser(library.toJSONSchema(), 'Stack'));
 
 const AGG = ['sum', 'avg', 'count', 'min', 'max'] as const;
-const MY_REQUESTS_DIMS = ['company', 'process', 'status', 'month', 'date', 'request'] as const;
-const MY_REQUESTS_MEASURES = ['requests', 'age_days'] as const;
+const MY_REQUESTS_DIMS = ['company', 'process', 'status', 'sla_status', 'month', 'date', 'request'] as const;
+const MY_REQUESTS_MEASURES = ['requests', 'age_days', 'days_to_due'] as const;
+/** Same as SLA_PARAM in lib/my-dashboards/sources/my-requests.ts (bucket codes of DUE_BUCKETS, joined with ","). */
+export const SLA_PARAM = /^(overdue|due_today|due_soon|on_time|paused|no_sla)(,(overdue|due_today|due_soon|on_time|paused|no_sla)){0,5}$/;
 const OLP_DIMS = ['company', 'zone', 'department', 'city', 'salesperson', 'customer', 'invoice', 'product', 'month', 'date'] as const;
 const OLP_MEASURES = ['net_sales', 'invoices', 'units'] as const;
 
 /** Declared model of each source (same as the models in lib/my-dashboards/sources/*.ts). */
 export const SOURCE_MODELS: Record<string, { filterable: readonly string[]; dateDimension: string | null; measureAggregations: Record<string, readonly string[]> }> = {
   my_requests: {
-    filterable: ['company', 'process', 'status', 'month'],
+    filterable: ['company', 'process', 'status', 'sla_status', 'month'],
     dateDimension: 'date',
-    measureAggregations: { requests: ['count'], age_days: ['avg', 'min', 'max', 'sum'] },
+    measureAggregations: { requests: ['count'], age_days: ['avg', 'min', 'max', 'sum'], days_to_due: ['min', 'avg', 'max'] },
   },
   olp_sales_summary: {
     filterable: ['company', 'zone', 'department', 'city', 'salesperson', 'customer', 'product', 'month'],
@@ -109,11 +111,14 @@ export const SOURCE_PARAMS: Record<string, z.ZodTypeAny> = {
       groupBy: z.enum(MY_REQUESTS_DIMS).optional(),
       measure: z.enum(MY_REQUESTS_MEASURES).optional(),
       agg: z.enum(AGG).optional(),
-      drill: z.enum(['process']).optional(),
+      drill: z.enum(['process', 'sla']).optional(),
       sparkline: z.boolean().optional(),
       rows: z.enum(MY_REQUESTS_DIMS).optional(),
       columns: z.enum(MY_REQUESTS_DIMS).optional(),
       values: z.enum(MY_REQUESTS_MEASURES).optional(),
+      sla: z.string().max(80).regex(SLA_PARAM).optional(),
+      series: z.enum(MY_REQUESTS_DIMS).optional(),
+      sort: z.enum(['asc', 'desc']).optional(),
     })
     .strict(),
   olp_sales_summary: z
@@ -146,6 +151,10 @@ function checkModelParams(source: string, kind: string, params: Record<string, s
     if (typeof params.rows !== 'string' || typeof params.values !== 'string') return 'PivotTable needs {rows, values}';
     if (params.columns !== undefined && params.columns === params.rows) return 'pivot rows and columns must differ';
   }
+  if (params.series !== undefined) {
+    if (kind !== 'SourceChart') return 'series only applies to SourceChart';
+    if (params.series === params.groupBy || params.drill !== undefined) return 'series needs a groupBy dimension different from it (no drill)';
+  }
   if (params.agg !== undefined && model) {
     const aggs = model.measureAggregations[String(params.values ?? params.measure ?? '')];
     if (!aggs) return 'agg needs a measure';
@@ -156,7 +165,7 @@ function checkModelParams(source: string, kind: string, params: Record<string, s
 
 export const SOURCE_PARAMS_HELP: Record<string, string> = {
   my_requests:
-    'view: "list" | "by_process" | "by_month" | "by_status" | "by_company" (default "list"); role: "any" | "requester" | "responsible"; months: 1-24 (default 12); limit: 1-200 (default 50). Interactive (filters, cross-filter, drill, pivot): groupBy: "company" | "process" | "status" | "month" | "date" | "request"; measure: "requests" (count) | "age_days" (avg/min/max/sum); agg; drill: "process"; sparkline: true; PivotTable {rows, columns, values, agg}. Filterable: company, process, status, month; DateRange("date").',
+    'view: "list" | "by_process" | "by_month" | "by_status" | "by_company" (default "list"); role: "any" | "requester" | "responsible"; months: 1-24 (default 12); limit: 1-200 (default 50). Interactive (filters, cross-filter, drill, pivot): groupBy: "company" | "process" | "status" | "sla_status" | "month" | "date" | "request"; measure: "requests" (count) | "age_days" (avg/min/max/sum) | "days_to_due" (min/avg/max; negative = overdue); agg; drill: "process" (company > process > status > request) | "sla" (sla_status > process > request); sparkline: true; PivotTable {rows, columns, values, agg}. ANS (same rule as the request lists): sla_status values in order "Vencida", "Vence hoy", "Vence en ≤3 días", "A tiempo", "ANS en pausa", "Sin ANS"; sla: fixed block filter by bucket code "overdue" | "due_today" | "due_soon" | "on_time" | "paused" | "no_sla", several joined with "," (e.g. "due_today,due_soon"); series: second dimension of a chart (use type "stacked", e.g. {groupBy: "process", series: "sla_status"}); sort: "asc" | "desc" by the measure (e.g. table {groupBy: "request", measure: "days_to_due", sort: "asc"}). Filterable: company, process, status, sla_status, month; DateRange("date").',
   olp_sales_summary:
     'groupBy: "company" | "zone" | "department" | "city" | "salesperson" | "customer" | "invoice" | "product" | "month" | "date" (default "month"); measure: "net_sales" (sum/avg/min/max/count) | "invoices" (count) | "units" (sum/avg/min/max); agg; months: 1-12 (default 6; product or units at most 3); limit: 1-200 top rows (default 15); drill: "sales" (company > zone > salesperson > customer > document) | "geo" (zone > department > city > customer); sparkline: true; PivotTable {rows, columns, values, agg}. Filterable: company, zone, department, city, salesperson, customer, product, month; DateRange("date").',
 };

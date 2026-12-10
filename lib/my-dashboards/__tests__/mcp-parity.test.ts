@@ -49,6 +49,20 @@ const cases = [
   'root = Stack([p])\np = PivotTable("olp_sales_summary", {rows: "gross_profit", values: "net_sales"})',
   'root = Stack([p])\np = PivotTable("my_requests", {rows: "process", columns: "status", values: "age_days", agg: "count"})',
   'root = Stack([p])\np = PivotTable("my_requests", {rows: "process", columns: "status", values: "requests"})',
+  // ANS (sla_status, days_to_due, sla / series / sort params)
+  'root = Stack([f, s])\nf = Slicer("sla_status", "ANS")\ns = SourceStat("my_requests", {measure: "requests", sla: "overdue"}, "Vencidas")',
+  'root = Stack([s])\ns = SourceStat("my_requests", {measure: "requests", sla: "due_today,due_soon"}, "Por vencer")',
+  'root = Stack([s])\ns = SourceStat("my_requests", {measure: "requests", sla: "late"}, "X")',
+  'root = Stack([s])\ns = SourceStat("my_requests", {measure: "requests", sla: "overdue,"}, "X")',
+  'root = Stack([c])\nc = SourceChart("my_requests", {groupBy: "process", series: "sla_status"}, "stacked", "ANS por proceso")',
+  'root = Stack([c])\nc = SourceChart("my_requests", {groupBy: "process", series: "process"}, "stacked")',
+  'root = Stack([c])\nc = SourceChart("my_requests", {drill: "sla", series: "status"}, "stacked")',
+  'root = Stack([t])\nt = SourceTable("my_requests", {groupBy: "process", series: "sla_status"})',
+  'root = Stack([c])\nc = SourceChart("my_requests", {drill: "sla"}, "bar", "Explorar ANS")',
+  'root = Stack([t])\nt = SourceTable("my_requests", {groupBy: "request", measure: "days_to_due", sort: "asc", limit: 50}, "Detalle")',
+  'root = Stack([t])\nt = SourceTable("my_requests", {groupBy: "request", measure: "days_to_due", sort: "up"})',
+  'root = Stack([s])\ns = SourceStat("my_requests", {measure: "days_to_due", agg: "sum"}, "X")',
+  'root = Stack([p])\np = PivotTable("my_requests", {rows: "process", columns: "sla_status", values: "requests"}, "ANS")',
 ];
 
 describe('MCP page policy parity', () => {
