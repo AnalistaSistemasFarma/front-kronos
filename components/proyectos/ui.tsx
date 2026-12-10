@@ -6,7 +6,7 @@ import { IconAlertCircle, IconAlertTriangle, IconChevronRight, IconCircleCheck, 
 import type { ReactNode } from 'react';
 import AgentAvatar from '../chat/AgentAvatar';
 import { PROJECT_ROLE_LABELS, type ProjectRole } from '../../lib/chat/projects-rules';
-import type { AgenteMiniDto, PersonaAvatarDto, ProyectoResumenDto } from '../../lib/proyectos/tipos';
+import type { AgenteMiniDto, PersonaAvatarDto } from '../../lib/proyectos/tipos';
 import css from './proyectos.module.css';
 
 /** Corte de celular/tableta: el mismo del chat y del Correo (62em). */
@@ -59,12 +59,6 @@ export function AgentesApilados({
       </Avatar.Group>
     </Tooltip>
   );
-}
-
-/** Responsible people of a project (owner first); an older response only carries the owner. */
-export function responsiblesOf(p: ProyectoResumenDto): PersonaAvatarDto[] {
-  if (p.responsibles) return p.responsibles;
-  return p.owner ? [{ ...p.owner, avatarUrl: null }] : [];
 }
 
 /**
