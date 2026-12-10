@@ -222,6 +222,7 @@ export function buildCatalogPolicy(
       measureAggregations,
       defaultAggregations,
       monthDimensions: dateDimension ? ['month'] : [],
+      groupable: shape.groupable,
       dateDimensions: [...fields.filter((f) => f.kind === 'dimension' && f.dataType === 'date').map((f) => f.key).filter((k) => k !== 'date'), ...(dateDimension ? ['date'] : [])],
     },
     fields,

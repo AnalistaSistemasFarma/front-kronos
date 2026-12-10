@@ -129,6 +129,8 @@ function BlockView({
         <StatCardView node={leaf} />
       ) : leaf?.kind === 'notice' ? (
         <NoticeView node={leaf} />
+      ) : block.insights ? (
+        <InsightsView title={block.title} lines={block.insights} />
       ) : null}
       {clickable && block.interaction?.mode === 'filter' && !block.drill && (
         <Text size='xs' c='dimmed' mt={2}>
@@ -146,8 +148,57 @@ function BlockView({
   );
 }
 
+/** Section heading of a report-like page; the PDF starts a new page at each one. */
+function SectionHeading({ title, subtitle, first }: { title: string; subtitle?: string; first: boolean }) {
+  return (
+    <Box className={first ? 'dash-section dash-section--first' : 'dash-section'} pb={6} mt='sm' style={{ borderBottom: '2px solid var(--dash-brand, var(--mantine-color-blue-8))' }}>
+      <Text component='h2' fw={700} fz={22} lh={1.2} c='var(--dash-brand, var(--mantine-color-blue-9))' m={0}>
+        {title}
+      </Text>
+      {subtitle && (
+        <Text size='sm' c='dimmed'>
+          {subtitle}
+        </Text>
+      )}
+    </Box>
+  );
+}
+
+/** Key findings written from the data (SourceInsights: fixed templates, no AI). */
+function InsightsView({ title, lines }: { title?: string; lines: NonNullable<ResolvedBlock['insights']> }) {
+  return (
+    <Box className='chat-ui__stat' p='md' style={{ borderRadius: 8, border: '1px solid var(--mantine-color-default-border)' }}>
+      {title && (
+        <Text fw={700} mb={6}>
+          {title}
+        </Text>
+      )}
+      <Box component='ul' m={0} pl={18}>
+        {lines.map((line, i) => (
+          <Text component='li' key={i} size='sm' mb={4}>
+            {line.map((seg, j) => (seg.strong ? <strong key={j}>{seg.text}</strong> : <span key={j}>{seg.text}</span>))}
+          </Text>
+        ))}
+      </Box>
+    </Box>
+  );
+}
+
+/** First Section heading of a layout (the PDF does not break the page before it). */
+function firstHeadingOf(node: LayoutNode): LayoutNode | null {
+  if (node.kind === 'heading') return node;
+  if (node.kind === 'stack') {
+    for (const c of node.children) {
+      const h = firstHeadingOf(c);
+      if (h) return h;
+    }
+  }
+  return null;
+}
+
 function LayoutView(props: {
   node: LayoutNode;
+  firstHeading?: LayoutNode | null;
   changed: { ids: ReadonlySet<number>; chip: string } | null;
   blocks: Map<number, ResolvedBlock>;
   state: ViewState;
@@ -158,6 +209,7 @@ function LayoutView(props: {
   labels: Record<string, string>;
 }) {
   const { node, blocks } = props;
+  if (node.kind === 'heading') return <SectionHeading title={node.title} subtitle={node.subtitle} first={node === props.firstHeading} />;
   if (node.kind === 'block') {
     const block = blocks.get(node.id);
     return block ? <BlockView {...props} block={block} changedChip={props.changed?.ids.has(block.id) ? props.changed.chip : null} /> : null;
@@ -497,7 +549,7 @@ export default function InteractiveDashboard({
         data && (
           <Box pos='relative' className='chat-ui' data-testid='interactive-dashboard'>
             <LoadingOverlay visible={loading} zIndex={5} overlayProps={{ blur: 1, backgroundOpacity: 0.25 }} loaderProps={{ size: 'sm' }} />
-            <LayoutView node={data.layout} changed={changed} blocks={blocks} state={state} onCross={onCross} onCrossCell={onCrossCell} onDrill={onDrill} onPivot={onPivot} labels={labels} />
+            <LayoutView node={data.layout} firstHeading={firstHeadingOf(data.layout)} changed={changed} blocks={blocks} state={state} onCross={onCross} onCrossCell={onCrossCell} onDrill={onDrill} onPivot={onPivot} labels={labels} />
           </Box>
         )
       )}

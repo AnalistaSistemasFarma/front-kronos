@@ -44,7 +44,7 @@ import {
 } from './model';
 import { filtersForBlock, type CrossFilter } from './cross-filter';
 import { DEFAULT_LOOKBACK_MONTHS, resolveTimeBlock, timeSpecOf, type TimeSpec } from './time-intelligence';
-import { concentration, multiMeasure, parseMeasureTokens, parseTopTiers } from './analytics';
+import { concentration, insights, insightSpecs, multiMeasure, parseInsight, parseMeasureTokens, parseTopTiers, type InsightLine } from './analytics';
 import { blockSpecKey } from './live';
 import type { AuditEvent } from './resolve';
 import { resolveSourceNode } from './resolve';
@@ -202,6 +202,10 @@ export interface ResolvedBlock {
   ignored: string[];
   truncated: boolean;
   export?: BlockExport;
+  /** SourceInsights: sentences written from the data (fixed templates). */
+  insights?: InsightLine[];
+  /** Title of the Section the block belongs to (export groups by it). */
+  section?: string;
 }
 
 export interface Slicer {
@@ -216,7 +220,10 @@ export interface Slicer {
 }
 
 /** Layout tree with blocks referenced by id (filters are drawn in the slicer bar). */
-export type LayoutNode = { kind: 'stack'; direction: 'row' | 'column'; children: LayoutNode[] } | { kind: 'block'; id: number };
+export type LayoutNode =
+  | { kind: 'stack'; direction: 'row' | 'column'; children: LayoutNode[] }
+  | { kind: 'block'; id: number }
+  | { kind: 'heading'; title: string; subtitle?: string };
 
 export interface InteractiveResult {
   layout: LayoutNode;
@@ -274,6 +281,7 @@ export function memoryFactCache(ttlMs = 120_000, maxEntries = 40): FactCache {
 
 function layoutOf(node: PageNode, counter: { n: number }): LayoutNode | null {
   if (node.kind === 'source') return { kind: 'block', id: counter.n++ };
+  if (node.kind === 'heading') return { kind: 'heading', title: node.title, ...(node.subtitle ? { subtitle: node.subtitle } : {}) };
   if (node.kind === 'stack') {
     const children = node.children.map((c) => layoutOf(c, counter)).filter((c): c is LayoutNode => c !== null);
     return children.length ? { kind: 'stack', direction: node.direction, children } : null;
@@ -401,6 +409,12 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
       if (typeof params.measures === 'string') {
         for (const t of parseMeasureTokens(params.measures)) if (t.kind === 'measure') measures.push(t.key);
       }
+      for (const text of insightSpecs(params)) {
+        const spec = parseInsight(text);
+        if (!spec) continue;
+        dims.push(spec.dimension);
+        if ('measure' in spec) measures.push(spec.measure);
+      }
     }
     const lines = needsLineFacts(model, dims, measures, filters.map((f) => f.dimension));
     const maxMonths = lines ? model.maxLineMonths : model.maxMonths;
@@ -434,6 +448,12 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
 
     const time = timeSpecOf(params);
     if (time && node.view !== 'table') return resolveTimeModelBlock(p, base, time, displayCap);
+    if (node.view === 'insights') {
+      const lines = insights(model, facts, { filters: p.filters, dateRange: p.dateFilter }, params);
+      const out: ResolvedBlock = { ...base, insights: lines, ...(lines.length === 0 ? { leaf: { kind: 'notice', tone: 'info', title: node.title ?? 'Hallazgos', text: 'Sin datos con los filtros actuales.' } } : {}) };
+      if (exportMode) out.export = { columns: [{ label: node.title ?? 'Hallazgos', numeric: false }], rows: lines.map((l) => [l.map((x) => x.text).join('')]) };
+      return out;
+    }
     if (params.top !== undefined && (node.view === 'chart' || node.view === 'stat')) return resolveConcentrationBlock(p, base, facts);
     if (typeof params.measures === 'string' && (node.view === 'chart' || node.view === 'table')) return resolveMultiMeasureBlock(p, base, facts, displayCap);
 
@@ -892,7 +912,8 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
     }
   }
 
-  const blocks = await Promise.all(nodes.map(async (n, i) => ({ ...(await resolveBlock(n, i)), specKey: blockSpecKey(n) })));
+  const sections = sectionsOf(root);
+  const blocks = await Promise.all(nodes.map(async (n, i) => ({ ...(await resolveBlock(n, i)), specKey: blockSpecKey(n), ...(sections[i] ? { section: sections[i] } : {}) })));
 
   // Slicers: value lists come from the source facts in the viewer's scope (same window as the page).
   const slicers: Slicer[] = [];
@@ -954,6 +975,19 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
   const layout = layoutOf(root, { n: 0 }) ?? { kind: 'stack', direction: 'column', children: [] };
   const oldest = loadedAt.length ? Math.min(...loadedAt) : now();
   return { layout, blocks, slicers, refreshedAt: new Date(oldest).toISOString() };
+}
+
+/** Section title of every source node, in document order (a Section applies until the next one). */
+export function sectionsOf(root: PageNode): Array<string | undefined> {
+  const out: Array<string | undefined> = [];
+  let current: string | undefined;
+  const walk = (node: PageNode) => {
+    if (node.kind === 'heading') current = node.title;
+    else if (node.kind === 'source') out.push(current);
+    else if (node.kind === 'stack') node.children.forEach(walk);
+  };
+  walk(root);
+  return out;
 }
 
 /** Number of data accesses a state will cost at most (rate limit): one per distinct source on the page. */

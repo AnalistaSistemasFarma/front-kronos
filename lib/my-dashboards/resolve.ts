@@ -162,9 +162,11 @@ async function resolveAndAudit(viewer: Viewer, node: PageSourceNode, deps: Resol
 export async function resolvePageTree(viewer: Viewer, root: PageNode, deps: ResolveDeps): Promise<ChatUiNode> {
   if (root.kind === 'source') {
     if (root.view === 'pivot') return notice(root, 'La tabla dinámica se muestra en la vista interactiva del tablero.', 'info');
+    if (root.view === 'insights') return notice(root, 'Los hallazgos se muestran en la vista interactiva del tablero.', 'info');
     return resolveAndAudit(viewer, root, deps);
   }
   if (root.kind === 'filter') return { kind: 'notice', tone: 'info', title: root.label, text: 'Filtro disponible en la vista interactiva del tablero.' };
+  if (root.kind === 'heading') return { kind: 'notice', tone: 'info', title: root.title, text: root.subtitle ?? '' };
   if (root.kind === 'stack') {
     // Filters are drawn by the interactive view (toolbar), not inside the static tree.
     const children = await Promise.all(root.children.filter((c) => c.kind !== 'filter').map((child) => resolvePageTree(viewer, child, deps)));

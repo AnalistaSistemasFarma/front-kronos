@@ -148,45 +148,64 @@ export function buildDeckModel(
   const generated = meta.generatedAt.toLocaleString('es-CO', { dateStyle: 'long', timeStyle: 'short', timeZone: 'America/Bogota' });
   slides.push({ kind: 'title', title, subtitle: meta.themeLabel, filters: meta.filtersText, generated, viewer: meta.viewerEmail });
 
-  const kpis: Array<{ label: string; value: string; hint?: string }> = [];
-  const body: DeckSlide[] = [];
+  // Report pages (Section headings): every section keeps its own KPIs and slides, in page order,
+  // and the slide titles carry the section. Pages without sections: all KPIs first (as before).
+  const hasSections = result.blocks.some((b) => b.section);
+  const groups: Array<{ section: string | undefined; blocks: typeof result.blocks }> = [];
+  for (const block of result.blocks) {
+    const key = hasSections ? block.section : undefined;
+    const last = groups[groups.length - 1];
+    if (last && last.section === key) last.blocks.push(block);
+    else groups.push({ section: key, blocks: [block] });
+  }
   const notes: string[] = [];
   let rows = 0;
-  for (const block of result.blocks) {
-    const leaf = block.leaf;
-    const name = blockTitle(block, leaf);
-    if (block.pivot) {
-      const s = pivotSlide(name, block.pivot);
-      if (s.kind === 'table') rows += s.rows.length;
-      body.push(s);
-      continue;
+  for (const group of groups) {
+    const kpis: Array<{ label: string; value: string; hint?: string }> = [];
+    const body: DeckSlide[] = [];
+    const prefix = group.section ? `${group.section} · ` : '';
+    for (const block of group.blocks) {
+      const leaf = block.leaf;
+      const name = `${prefix}${blockTitle(block, leaf)}`;
+      if (block.insights?.length) {
+        body.push({ kind: 'notes', title: name, lines: block.insights.map((l) => l.map((x) => x.text).join('').slice(0, 200)) });
+        rows += block.insights.length;
+        continue;
+      }
+      if (block.pivot) {
+        const s = pivotSlide(name, block.pivot);
+        if (s.kind === 'table') rows += s.rows.length;
+        body.push(s);
+        continue;
+      }
+      if (!leaf || leaf.kind === 'notice') {
+        notes.push(`${name}: ${leaf?.kind === 'notice' ? leaf.text : 'sin datos'}`);
+        continue;
+      }
+      if (leaf.kind === 'stat') {
+        kpis.push({ label: clip(leaf.label), value: clip(leaf.value), ...(leaf.hint ? { hint: clip(leaf.hint) } : {}) });
+        rows += 1;
+        continue;
+      }
+      if (leaf.kind === 'chart') {
+        const s = chartSlides(name, leaf);
+        rows += s.kind === 'chart' ? s.labels.length : s.kind === 'table' ? s.rows.length : 0;
+        body.push(s);
+        continue;
+      }
+      if (leaf.kind === 'table') {
+        const total = leaf.rows.length + (leaf.hiddenRows ?? 0);
+        const s = tableSlide(name, leaf.columns, leaf.rows, total, block.truncated);
+        if (s.kind === 'table') rows += s.rows.length;
+        body.push(s);
+      }
     }
-    if (!leaf || leaf.kind === 'notice') {
-      notes.push(`${name}: ${leaf?.kind === 'notice' ? leaf.text : 'sin datos'}`);
-      continue;
+    const kpiTitle = group.section ?? 'Indicadores';
+    for (let i = 0; i < kpis.length; i += DECK_LIMITS.kpisPerSlide) {
+      slides.push({ kind: 'kpis', title: kpis.length > DECK_LIMITS.kpisPerSlide ? `${kpiTitle} (${i / DECK_LIMITS.kpisPerSlide + 1})` : kpiTitle, items: kpis.slice(i, i + DECK_LIMITS.kpisPerSlide) });
     }
-    if (leaf.kind === 'stat') {
-      kpis.push({ label: clip(leaf.label), value: clip(leaf.value), ...(leaf.hint ? { hint: clip(leaf.hint) } : {}) });
-      rows += 1;
-      continue;
-    }
-    if (leaf.kind === 'chart') {
-      const s = chartSlides(name, leaf);
-      rows += s.kind === 'chart' ? s.labels.length : s.kind === 'table' ? s.rows.length : 0;
-      body.push(s);
-      continue;
-    }
-    if (leaf.kind === 'table') {
-      const total = leaf.rows.length + (leaf.hiddenRows ?? 0);
-      const s = tableSlide(name, leaf.columns, leaf.rows, total, block.truncated);
-      if (s.kind === 'table') rows += s.rows.length;
-      body.push(s);
-    }
+    slides.push(...body);
   }
-  for (let i = 0; i < kpis.length; i += DECK_LIMITS.kpisPerSlide) {
-    slides.push({ kind: 'kpis', title: kpis.length > DECK_LIMITS.kpisPerSlide ? `Indicadores (${i / DECK_LIMITS.kpisPerSlide + 1})` : 'Indicadores', items: kpis.slice(i, i + DECK_LIMITS.kpisPerSlide) });
-  }
-  slides.push(...body);
   const footer = ['Datos consultados con los permisos de quien exporta. No incluye costos, márgenes ni datos personales.'];
   slides.push({ kind: 'notes', title: 'Notas', lines: [...notes, ...footer] });
   return { title, slides, rows };

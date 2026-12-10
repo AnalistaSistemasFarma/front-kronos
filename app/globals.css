@@ -9130,6 +9130,13 @@ body.dashboard-chat-docked .app-page-shell {
   .dash-theme .dash-block {
     break-inside: avoid;
   }
+  /* Report pages (Section headings): one section per printed page, like the purchasing template. */
+  .dash-theme .dash-section {
+    break-before: page;
+  }
+  .dash-theme .dash-section--first {
+    break-before: auto;
+  }
   .dash-theme {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
