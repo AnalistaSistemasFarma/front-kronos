@@ -20,7 +20,7 @@ import { checkSourceParams, SOURCE_REGISTRY, type SourceRuntime } from './source
 import { SourceAccessError, SourceUserError, type CatalogEntry, type CellValue, type SourceDataset, type Viewer } from './types';
 
 export interface AuditEvent {
-  event: 'page_view' | 'query' | 'denied' | 'error' | 'save' | 'share' | 'rate_limited';
+  event: 'page_view' | 'query' | 'denied' | 'error' | 'save' | 'share' | 'rate_limited' | 'export';
   pageId: number | null;
   sourceKey: string | null;
   viewerUserId: string;
@@ -160,10 +160,15 @@ async function resolveAndAudit(viewer: Viewer, node: PageSourceNode, deps: Resol
 
 /** Resolves every source node of the tree (in parallel, max 12 per page by definition.ts). */
 export async function resolvePageTree(viewer: Viewer, root: PageNode, deps: ResolveDeps): Promise<ChatUiNode> {
-  if (root.kind === 'source') return resolveAndAudit(viewer, root, deps);
+  if (root.kind === 'source') {
+    if (root.view === 'pivot') return notice(root, 'La tabla dinámica se muestra en la vista interactiva del tablero.', 'info');
+    return resolveAndAudit(viewer, root, deps);
+  }
+  if (root.kind === 'filter') return { kind: 'notice', tone: 'info', title: root.label, text: 'Filtro disponible en la vista interactiva del tablero.' };
   if (root.kind === 'stack') {
-    const children = await Promise.all(root.children.map((child) => resolvePageTree(viewer, child, deps)));
-    return { kind: 'stack', direction: root.direction, children };
+    // Filters are drawn by the interactive view (toolbar), not inside the static tree.
+    const children = await Promise.all(root.children.filter((c) => c.kind !== 'filter').map((child) => resolvePageTree(viewer, child, deps)));
+    return { kind: 'stack', direction: root.direction, children: children.length ? children : [{ kind: 'notice', tone: 'info', title: 'Filtros', text: 'Filtros del tablero.' }] };
   }
   return root;
 }

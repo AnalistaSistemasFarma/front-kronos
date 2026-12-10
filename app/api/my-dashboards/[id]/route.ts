@@ -1,21 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { archiveOwnedPage, openPage, savePage } from '../../../../lib/my-dashboards/service';
+import { archiveOwnedPage, openPage, openPageMeta, savePage } from '../../../../lib/my-dashboards/service';
 import { dbDeps, errorResponse, NO_STORE, parseId, sessionViewer } from '../../../../lib/my-dashboards/server';
 
 /**
  * One page of "Mis tableros".
  *   GET    -> { id, title, isOwner, version, spec (owner only), tree }  tree = data resolved NOW with the VIEWER's permissions
+ *   GET ?meta=1 -> same without tree (the interactive view loads data through ./query)
  *   PUT    { title, spec } -> new version (owner only)
  *   DELETE -> archive (owner only)
  */
 type Ctx = { params: Promise<{ id: string }> };
 
-export async function GET(_request: NextRequest, { params }: Ctx) {
+export async function GET(request: NextRequest, { params }: Ctx) {
   try {
     const viewer = await sessionViewer();
     if (!viewer) return NextResponse.json({ error: 'No autenticado' }, { status: 401, headers: NO_STORE });
     const id = parseId((await params).id);
     if (!id) return NextResponse.json({ error: 'Tablero inválido' }, { status: 400, headers: NO_STORE });
+    if (request.nextUrl.searchParams.get('meta') === '1') {
+      const { page, isOwner } = await openPageMeta(dbDeps, viewer, id);
+      return NextResponse.json(
+        { id: page.id, title: page.title, isOwner, version: page.version, authorAgentCode: page.authorAgentCode, updatedAt: page.updatedAt, spec: isOwner ? page.spec : null },
+        { headers: NO_STORE }
+      );
+    }
     const { page, tree, isOwner } = await openPage(dbDeps, viewer, id);
     return NextResponse.json(
       {

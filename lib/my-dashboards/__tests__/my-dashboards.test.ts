@@ -5,7 +5,8 @@ import { buildPagePrompt, parsePageDefinition, validatePageDefinition } from '..
 import { datasetToLeaf, resolvePageTree, resolveSourceNode, type AuditEvent, type ResolveDeps } from '../resolve';
 import { decideShareRequest, MyDashboardsError, openPage, requestShare, savePage, type MyDashboardsDeps } from '../service';
 import { buildMyRequestsQueries, CLOSED_REQUEST_STATUSES, myRequestsParams } from '../sources/my-requests';
-import { aggregateOlpSales, olpSalesParams, salesPaths } from '../sources/olp-sales-summary';
+import { olpSalesParams } from '../sources/olp-sales-summary';
+import { buildOlpFacts, olpFactPaths } from '../sources/olp-sales-model';
 import { checkSourceParams, SOURCE_REGISTRY, type SourceRuntime } from '../sources/registry';
 import { SourceAccessError, type AccessRule, type CatalogEntry, type UserFacts, type Viewer } from '../types';
 
@@ -242,25 +243,29 @@ describe('sensitive column exclusion', () => {
     expect(out.rows).toEqual([{ group: 'X', net_sales: 10 }]);
   });
 
-  it('the OLP aggregation only emits group, net_sales and documents', () => {
+  it('OLP facts carry only declared fields (no costs) and subtract credit notes', () => {
     const invoices = [
-      { DocEntry: 1, DocDate: '2026-11-03', CardName: 'Cliente A', SalesPersonCode: 4, DocTotal: 119, VatSum: 19, GrossProfit: 50, DocumentLines: [] },
-      { DocEntry: 2, DocDate: '2026-11-20', CardName: 'Cliente A', SalesPersonCode: 4, DocTotal: 238, VatSum: 38, Cancelled: 'tNO' },
-      { DocEntry: 3, DocDate: '2026-12-01', CardName: 'Cliente B', SalesPersonCode: 4, DocTotal: 999, VatSum: 0, Cancelled: 'tYES' },
+      { DocEntry: 1, DocNum: 11, DocDate: '2026-11-03', CardName: 'Cliente A', SalesPersonCode: 4, DocTotal: 119, VatSum: 19, WTAmount: 0, GrossProfit: 50 },
+      { DocEntry: 2, DocNum: 12, DocDate: '2026-11-20', CardName: 'Cliente A', SalesPersonCode: 4, DocTotal: 228, VatSum: 38, WTAmount: 10, Cancelled: 'tNO' },
+      { DocEntry: 3, DocNum: 13, DocDate: '2026-12-01', CardName: 'Cliente B', SalesPersonCode: 4, DocTotal: 999, VatSum: 0, Cancelled: 'tYES' },
     ] as never[];
-    const credit = [{ DocEntry: 9, DocDate: '2026-11-25', CardName: 'Cliente A', DocTotal: 59.5, VatSum: 9.5 }] as never[];
-    const ds = aggregateOlpSales(olpSalesParams.parse({ groupBy: 'customer' }), invoices, credit, []);
-    expect(ds.rows).toEqual([{ group: 'Cliente A', net_sales: 250, documents: 3 }]);
-    for (const row of ds.rows) expect(Object.keys(row).sort()).toEqual(['documents', 'group', 'net_sales']);
-    expect(ds.summary.value).toBe(250);
+    const credit = [{ DocEntry: 9, DocNum: 9, DocDate: '2026-11-25', CardName: 'Cliente A', DocTotal: 59.5, VatSum: 9.5 }] as never[];
+    const rows = buildOlpFacts(invoices, credit, new Map([[4, 'Vendedora']]), false);
+    expect(rows.map((r) => r.net_sales)).toEqual([100, 200, -50]);
+    for (const row of rows) {
+      expect(Object.keys(row).sort()).toEqual(['city', 'company', 'customer', 'date', 'department', 'doc', 'invoice', 'month', 'net_sales', 'salesperson', 'zone']);
+    }
   });
 
   it('builds read-only Service Layer paths without costs and validates the window', () => {
-    const p = salesPaths(olpSalesParams.parse({}), { from: '2026-07-01', to: '2026-12-10' });
-    expect(p.invoices).toMatch(/^Invoices\?\$select=DocEntry,DocDate,CardCode,CardName,SalesPersonCode,DocTotal,VatSum,Cancelled&/);
+    const p = olpFactPaths({ from: '2026-07-01', to: '2026-12-10' }, false);
+    expect(p.invoices).toMatch(/^Invoices\?\$select=DocEntry,DocNum,DocDate,CardCode,CardName,SalesPersonCode,DocTotal,VatSum,WTAmount,Cancelled,TaxExtension&/);
     expect(p.invoices).not.toMatch(/Cost|Profit|Price/);
-    expect(() => salesPaths(olpSalesParams.parse({}), { from: "2026-01-01' or 1 eq 1", to: '2026-12-10' })).toThrow();
+    expect(() => olpFactPaths({ from: "2026-01-01' or 1 eq 1", to: '2026-12-10' }, false)).toThrow();
     expect(olpSalesParams.safeParse({ groupBy: 'product', months: 6 }).success).toBe(false);
+    expect(olpSalesParams.safeParse({ measure: 'units', months: 6 }).success).toBe(false);
+    expect(olpSalesParams.safeParse({ groupBy: 'zone', measure: 'net_sales', drill: 'sales' }).success).toBe(true);
+    expect(olpSalesParams.safeParse({ groupBy: 'gross_profit' }).success).toBe(false);
   });
 
   it('a chart needs a grouped view', () => {
