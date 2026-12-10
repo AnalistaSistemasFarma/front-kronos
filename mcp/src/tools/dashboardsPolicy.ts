@@ -12,7 +12,7 @@ import { z as z4 } from 'zod/v4';
 import { z } from 'zod';
 
 export const PAGE_LIBRARY_VERSION = 'pages-2';
-export const ALLOWED_PAGE_COMPONENTS = ['Stack', 'SourceTable', 'SourceChart', 'SourceStat', 'PivotTable', 'Slicer', 'DateRange'] as const;
+export const ALLOWED_PAGE_COMPONENTS = ['Stack', 'SourceTable', 'SourceChart', 'SourceStat', 'PivotTable', 'SourceInsights', 'Section', 'Slicer', 'DateRange'] as const;
 export const PAGE_POLICY = {
   maxSpecChars: 20_000,
   maxSourceNodes: 40,
@@ -53,6 +53,18 @@ const PivotTable = defineComponent({
   props: z4.object({ ...sourceProps, title: z4.string().optional() }),
   component: null,
 });
+const SourceInsights = defineComponent({
+  name: 'SourceInsights',
+  description: 'Key findings written from the data of an approved source.',
+  props: z4.object({ ...sourceProps, title: z4.string().optional() }),
+  component: null,
+});
+const Section = defineComponent({
+  name: 'Section',
+  description: 'Section heading of a long page.',
+  props: z4.object({ title: z4.string(), subtitle: z4.string().optional() }),
+  component: null,
+});
 const Slicer = defineComponent({
   name: 'Slicer',
   description: 'Global filter bound to a dimension.',
@@ -69,12 +81,12 @@ const Stack = defineComponent({
   name: 'Stack',
   description: 'Layout container.',
   props: z4.object({
-    children: z4.array(z4.union([SourceTable.ref, SourceChart.ref, SourceStat.ref, PivotTable.ref, Slicer.ref, DateRange.ref, z4.any()])),
+    children: z4.array(z4.union([SourceTable.ref, SourceChart.ref, SourceStat.ref, PivotTable.ref, SourceInsights.ref, Section.ref, Slicer.ref, DateRange.ref, z4.any()])),
     direction: z4.enum(['row', 'column']).optional(),
   }),
   component: null,
 });
-const library = createLibrary({ components: [Stack, SourceTable, SourceChart, SourceStat, PivotTable, Slicer, DateRange], root: 'Stack', id: 'synerlink-pages' });
+const library = createLibrary({ components: [Stack, SourceTable, SourceChart, SourceStat, PivotTable, SourceInsights, Section, Slicer, DateRange], root: 'Stack', id: 'synerlink-pages' });
 
 let cachedParser: ReturnType<typeof createParser> | null = null;
 const parser = () => (cachedParser ??= createParser(library.toJSONSchema(), 'Stack'));
@@ -96,6 +108,8 @@ export interface SourceModelMirror {
   defaultAggregations: Record<string, string>;
   /** Dimensions of kind month / date. */
   monthDimensions: readonly string[];
+  /** Groupable dimensions (insights templates). */
+  groupable?: readonly string[];
   dateDimensions: readonly string[];
 }
 
@@ -107,6 +121,7 @@ export const SOURCE_MODELS: Record<string, SourceModelMirror> = {
     defaultAggregations: { requests: 'count', age_days: 'avg', days_to_due: 'min' },
     monthDimensions: ['month'],
     dateDimensions: ['date'],
+    groupable: MY_REQUESTS_DIMS,
   },
   olp_sales_summary: {
     filterable: ['company', 'zone', 'department', 'city', 'salesperson', 'customer', 'product', 'month'],
@@ -115,12 +130,16 @@ export const SOURCE_MODELS: Record<string, SourceModelMirror> = {
     defaultAggregations: { net_sales: 'sum', invoices: 'count', units: 'sum' },
     monthDimensions: ['month'],
     dateDimensions: ['date'],
+    groupable: OLP_DIMS,
   },
 };
 
 /** Same as COMPARE_MODES / CALC_MODES in lib/my-dashboards/time-intelligence.ts. */
 const COMPARE_MODES = ['previous_year', 'previous_period'] as const;
 const CALC_MODES = ['ytd', 'running_total', 'pct_of_total', 'variation_pct'] as const;
+/** Same as INSIGHT_KEYS / INSIGHT_PARAM in lib/my-dashboards/analytics.ts. */
+const INSIGHT_KEYS = ['i1', 'i2', 'i3', 'i4', 'i5', 'i6'] as const;
+const INSIGHT_PARAM = /^(?:share|below|above|top|range):[a-z0-9_:.]{1,90}$/;
 /** Same as analyticsParamsShape in lib/my-dashboards/analytics.ts (shared by every model source). */
 const MEASURES_PARAM = /^[a-z0-9_:,]{1,100}$/;
 const MEASURE_KEY = /^[a-z][a-z0-9_]{0,31}$/;
@@ -139,6 +158,7 @@ const timeParams = {
   calc: z.enum(CALC_MODES).optional(),
   measures: z.string().max(100).regex(MEASURES_PARAM).optional(),
   top: z.union([z.number().int().min(1).max(500), z.string().max(30).regex(TOP_PARAM)]).optional(),
+  ...Object.fromEntries(INSIGHT_KEYS.map((k) => [k, z.string().max(100).regex(INSIGHT_PARAM).optional()])),
 };
 /** Shared time-intelligence params, also used by the catalog sources (dataCatalogPolicy.ts). */
 export const TIME_PARAMS_SHAPE = timeParams;
@@ -149,7 +169,7 @@ export interface CatalogPolicies {
   models: Record<string, SourceModelMirror>;
 }
 
-const VIEW_OF_KIND: Record<string, string> = { SourceTable: 'table', SourceChart: 'chart', SourceStat: 'stat', PivotTable: 'pivot' };
+const VIEW_OF_KIND: Record<string, string> = { SourceTable: 'table', SourceChart: 'chart', SourceStat: 'stat', PivotTable: 'pivot', SourceInsights: 'insights' };
 
 /** Same as checkTimeParams in lib/my-dashboards/time-intelligence.ts. */
 function checkTimeParams(model: SourceModelMirror | undefined, params: Record<string, string | number | boolean>, kind: string): string | null {
@@ -230,8 +250,41 @@ function topTiers(value: unknown): number[] {
   return value.split(',').map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n >= 1 && n <= 500);
 }
 
+/** Same as checkInsightParams in lib/my-dashboards/analytics.ts. */
+function checkInsightParams(model: SourceModelMirror | undefined, params: Record<string, string | number | boolean>, kind: string): string | null {
+  const view = VIEW_OF_KIND[kind];
+  const texts = INSIGHT_KEYS.map((k) => params[k]).filter((v): v is string => typeof v === 'string');
+  if (texts.length === 0) return view === 'insights' ? 'SourceInsights needs at least one of i1..i6' : null;
+  if (view !== 'insights') return 'i1..i6 only apply to SourceInsights';
+  if (!model) return 'insights need an interactive source';
+  const additive = (a: string | undefined) => a === 'sum' || a === 'count';
+  const amountKey = String(params.measure ?? Object.keys(model.measureAggregations)[0] ?? '');
+  for (const t of texts) {
+    const [k, ...rest] = t.split(':');
+    let dimension = '';
+    let measure: string | null = null;
+    let agg: string | null = null;
+    if (k === 'share' && rest.length === 1) dimension = rest[0] ?? '';
+    else if ((k === 'below' || k === 'above') && rest.length === 3 && Number.isFinite(Number(rest[2]))) [measure, dimension] = [rest[0] ?? '', rest[1] ?? ''];
+    else if (k === 'top' && rest.length === 2 && Number.isInteger(Number(rest[1])) && Number(rest[1]) >= 1 && Number(rest[1]) <= 500) dimension = rest[0] ?? '';
+    else if (k === 'range' && rest.length === 3 && ['sum', 'avg', 'count', 'min', 'max', 'median'].includes(rest[1] ?? '')) [measure, agg, dimension] = [rest[0] ?? '', rest[1] ?? '', rest[2] ?? ''];
+    else return `invalid insight: ${t.slice(0, 40)}`;
+    if (model.groupable && !model.groupable.includes(dimension)) return `insight dimension not allowed: ${dimension}`;
+    if (measure === null) {
+      if (!model.measureAggregations[amountKey] || !additive(model.defaultAggregations[amountKey])) return 'share and top insights need a sum or count measure';
+    } else {
+      const aggs = model.measureAggregations[measure];
+      if (!aggs) return `unknown measure: ${measure}`;
+      if (!aggs.includes(agg ?? model.defaultAggregations[measure] ?? '')) return `aggregation not allowed for ${measure}`;
+    }
+  }
+  return null;
+}
+
 /** Same as checkAnalyticsParams in lib/my-dashboards/analytics.ts. */
 function checkAnalyticsParams(model: SourceModelMirror | undefined, params: Record<string, string | number | boolean>, kind: string): string | null {
+  const insightError = checkInsightParams(model, params, kind);
+  if (insightError) return insightError;
   const hasMeasures = params.measures !== undefined;
   const hasTop = params.top !== undefined;
   if (!hasMeasures && !hasTop) return null;
@@ -347,6 +400,10 @@ function walk(node: unknown, depth: number, out: SourceRef[], filters: FilterRef
     if (children.length > PAGE_POLICY.maxChildren) fail('Stack.children: too many items');
     if (p.direction !== undefined && p.direction !== null && p.direction !== 'row' && p.direction !== 'column') fail('Stack.direction: unexpected value');
     for (const c of children) walk(c, depth + 1, out, filters);
+    return;
+  }
+  if (el.typeName === 'Section') {
+    if (typeof p.title !== 'string' || !p.title.trim()) fail('Section.title: required');
     return;
   }
   if (el.typeName === 'Slicer' || el.typeName === 'DateRange') {
@@ -495,7 +552,7 @@ export function cleanTitle(value: unknown): string | null {
 /** Short guide for the agent (returned by dashboard_sources_list). */
 export function pageGuide(): string {
   return [
-    'Write the page in OpenUI Lang. Allowed components: Stack([children], "row"|"column"), SourceTable(source, params, caption), SourceChart(source, params, "bar"|"barH"|"stacked"|"stackedH"|"line"|"area"|"pie"|"donut"|"funnel"|"heatmap"|"combo", title), SourceStat(source, params, label, hint), PivotTable(source, {rows, columns, values, agg}, title), Slicer(dimension, label) and DateRange("date", label, months).',
+    'Write the page in OpenUI Lang. Allowed components: Stack([children], "row"|"column"), SourceTable(source, params, caption), SourceChart(source, params, "bar"|"barH"|"stacked"|"stackedH"|"line"|"area"|"pie"|"donut"|"funnel"|"heatmap"|"combo", title), SourceStat(source, params, label, hint), PivotTable(source, {rows, columns, values, agg}, title), SourceInsights(source, {measure, i1..i6}, title), Section(title, subtitle), Slicer(dimension, label) and DateRange("date", label, months).',
     'Interactivity: Slicer and DateRange are global slicers for every block whose source declares the dimension; clicking a bar, slice or table row cross-filters the other blocks; {drill: "<hierarchy>"} drills down level by level; the viewer can change the pivot rows, columns, values and aggregation, and export the current view to Excel.',
     'The page stores only this definition: never data, SQL or URLs. The server fills every component with the data of the person who opens the page.',
     `Use only the sources listed for the owner. SourceChart needs a grouped view. At most ${PAGE_POLICY.maxSourceNodes} data components and ${PAGE_POLICY.maxDepth} levels of Stack.`,

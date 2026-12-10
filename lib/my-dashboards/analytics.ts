@@ -16,6 +16,7 @@
  * and again when it is opened. The MCP mirrors the rules (mcp/src/tools/dashboardsPolicy.ts).
  */
 import { z } from 'zod';
+import { formatChartValue } from '../chat/openui/format';
 import { aggregate, findDimension, findMeasure, type Aggregation, type DataQuery, type FactRow, type MeasureDecl, type SourceModel } from './model';
 
 export const MAX_MEASURE_TOKENS = 6;
@@ -37,7 +38,13 @@ const MEASURES_PARAM = /^[a-z0-9_:,]{1,100}$/;
 const TOP_PARAM = /^[0-9,]{1,23}$/;
 
 /** Block params shared by every model source schema (spread next to the time params). */
+const INSIGHT_PARAM = /^(?:share|below|above|top|range):[a-z0-9_:.]{1,90}$/;
+/** SourceInsights params: i1..i6, one sentence template each. */
+export const INSIGHT_KEYS = ['i1', 'i2', 'i3', 'i4', 'i5', 'i6'] as const;
+const insightParams = Object.fromEntries(INSIGHT_KEYS.map((k) => [k, z.string().max(100).regex(INSIGHT_PARAM).optional()]));
+
 export const analyticsParamsShape = {
+  ...insightParams,
   measures: z.string().max(100).regex(MEASURES_PARAM).optional(),
   top: z.union([z.number().int().min(1).max(MAX_TOP_N), z.string().max(30).regex(TOP_PARAM)]).optional(),
 };
@@ -72,6 +79,8 @@ const ADDITIVE: readonly Aggregation[] = ['sum', 'count'];
 
 /** Rules of `measures` / `top` for one block; view undefined = not known yet. Error text or null. */
 export function checkAnalyticsParams(model: SourceModel | undefined, params: Record<string, unknown>, view?: string): string | null {
+  const insightError = checkInsightParams(model, params, view);
+  if (insightError) return insightError;
   const hasMeasures = params.measures !== undefined;
   const hasTop = params.top !== undefined;
   if (!hasMeasures && !hasTop) return null;
@@ -205,4 +214,137 @@ export function concentration(model: SourceModel, facts: readonly FactRow[], bas
   const total = sorted.reduce((a, b) => a + b, 0);
   const values = tiers.map((n) => pct(sorted.slice(0, n).reduce((a, b) => a + b, 0), total));
   return { tiers: [...tiers], labels: tiers.map((n) => `Top ${n}`), values, groups: sorted.length };
+}
+
+// ---------------------------------------------------------------------------
+// Insights: key findings written from the data with fixed templates (no AI)
+// ---------------------------------------------------------------------------
+
+export type InsightSpec =
+  | { kind: 'share'; dimension: string }
+  | { kind: 'below' | 'above'; measure: string; dimension: string; threshold: number }
+  | { kind: 'top'; dimension: string; n: number }
+  | { kind: 'range'; measure: string; agg: Aggregation; dimension: string };
+
+const AGG_KEYS: readonly string[] = ['sum', 'avg', 'count', 'min', 'max', 'median'];
+
+/** "below:traceability:company:50" -> spec; null when the shape is wrong. */
+export function parseInsight(text: string): InsightSpec | null {
+  const [kind, ...rest] = text.split(':');
+  if (kind === 'share' && rest.length === 1) return { kind, dimension: rest[0] };
+  if ((kind === 'below' || kind === 'above') && rest.length === 3) {
+    const threshold = Number(rest[2]);
+    return Number.isFinite(threshold) ? { kind, measure: rest[0], dimension: rest[1], threshold } : null;
+  }
+  if (kind === 'top' && rest.length === 2) {
+    const n = Number(rest[1]);
+    return Number.isInteger(n) && n >= 1 && n <= MAX_TOP_N ? { kind, dimension: rest[0], n } : null;
+  }
+  if (kind === 'range' && rest.length === 3 && AGG_KEYS.includes(rest[1])) return { kind, measure: rest[0], agg: rest[1] as Aggregation, dimension: rest[2] };
+  return null;
+}
+
+export function insightSpecs(params: Record<string, unknown>): string[] {
+  return INSIGHT_KEYS.map((k) => params[k]).filter((v): v is string => typeof v === 'string');
+}
+
+function checkInsightParams(model: SourceModel | undefined, params: Record<string, unknown>, view?: string): string | null {
+  const texts = insightSpecs(params);
+  if (texts.length === 0) return view === 'insights' ? 'SourceInsights needs at least one of i1..i6' : null;
+  if (view !== undefined && view !== 'insights') return 'i1..i6 only apply to SourceInsights';
+  if (!model) return 'insights need an interactive source';
+  const amount = findMeasure(model, String(params.measure ?? model.measures[0]?.key ?? ''));
+  for (const t of texts) {
+    const spec = parseInsight(t);
+    if (!spec) return `invalid insight: ${t.slice(0, 40)}`;
+    const dim = findDimension(model, spec.dimension);
+    if (!dim?.groupable) return `insight dimension not allowed: ${spec.dimension}`;
+    if (spec.kind === 'share' || spec.kind === 'top') {
+      if (!amount || !ADDITIVE.includes(amount.defaultAggregation)) return 'share and top insights need a sum or count measure';
+    } else {
+      const m = findMeasure(model, spec.measure);
+      if (!m) return `unknown measure: ${spec.measure}`;
+      const agg = spec.kind === 'range' ? spec.agg : m.defaultAggregation;
+      if (!m.aggregations.includes(agg)) return `aggregation not allowed for ${m.key}`;
+    }
+  }
+  return null;
+}
+
+/** A sentence: plain and bold segments. */
+export type InsightLine = Array<{ text: string; strong?: boolean }>;
+
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+/** Spanish plural of a label: the first word gets s / es ("Empresa" -> "empresas", "Grupo de artículos" -> "grupos de artículos"). */
+export function pluralLabel(label: string): string {
+  const [first, ...rest] = lower(label).split(' ');
+  const plural = /[aeiouáéó]$/.test(first) ? `${first}s` : /z$/.test(first) ? `${first.slice(0, -1)}ces` : `${first}es`;
+  return [plural, ...rest].join(' ');
+}
+
+const PCT = { decimals: 1, unit: '%' };
+function formatValue(v: number, m: MeasureDecl, agg: Aggregation): string {
+  if (m.format === 'percent' && agg !== 'count') return formatChartValue(v, PCT);
+  if (m.format === 'money' && agg !== 'count') return formatChartValue(Math.round(v), { currency: true });
+  return formatChartValue(v, { decimals: Number.isInteger(Math.round(v * 10) / 10) ? 0 : 1 });
+}
+
+/** Sentences of the insights of a block (pure). Groups with no value are left out. */
+export function insights(model: SourceModel, facts: readonly FactRow[], base: Omit<DataQuery, 'measures' | 'groupBy' | 'limit'>, params: Record<string, unknown>): InsightLine[] {
+  const amount = findMeasure(model, String(params.measure ?? model.measures[0]?.key ?? ''))!;
+  const out: InsightLine[] = [];
+  for (const text of insightSpecs(params)) {
+    const spec = parseInsight(text);
+    if (!spec) continue;
+    const dim = findDimension(model, spec.dimension)!;
+    if (spec.kind === 'share') {
+      const r = aggregate(model, facts, { ...base, groupBy: [dim.key], measures: [{ key: amount.key, agg: amount.defaultAggregation }], limit: 1, sort: 'desc' });
+      const total = r.totals[0] ?? 0;
+      const top = r.rows[0];
+      if (!top || !total) continue;
+      out.push([
+        { text: `${dim.label} con mayor ${lower(amount.label)}: ` },
+        { text: top.keys[0], strong: true },
+        { text: ', con el ' },
+        { text: formatChartValue(Math.round((top.values[0] / total) * 1000) / 10, PCT), strong: true },
+        { text: ' del total.' },
+      ]);
+    } else if (spec.kind === 'top') {
+      const r = concentration(model, facts, base, dim.key, { key: amount.key, agg: amount.defaultAggregation }, [spec.n]);
+      if (!r.groups) continue;
+      out.push([
+        { text: `Los ${Math.min(spec.n, r.groups)} primeros ${pluralLabel(dim.label)} concentran el ` },
+        { text: formatChartValue(r.values[0], PCT), strong: true },
+        { text: ` de ${lower(amount.label)}${r.groups < spec.n ? ` (hay ${r.groups})` : ''}.` },
+      ]);
+    } else {
+      const m = findMeasure(model, spec.measure)!;
+      const agg = spec.kind === 'range' ? spec.agg : m.defaultAggregation;
+      const r = aggregate(model, facts, { ...base, groupBy: [dim.key], measures: [{ key: m.key, agg }], limit: Number.MAX_SAFE_INTEGER });
+      // Groups without any value of the measure (e.g. no lead time) are not counted.
+      const counted = aggregate(model, facts, { ...base, groupBy: [dim.key], measures: [{ key: m.key, agg: 'count' }], limit: Number.MAX_SAFE_INTEGER });
+      const withValues = new Set(counted.rows.filter((x) => (x.values[0] ?? 0) > 0).map((x) => JSON.stringify(x.keys)));
+      const rows = r.rows.filter((x) => withValues.has(JSON.stringify(x.keys)));
+      if (rows.length === 0) continue;
+      if (spec.kind === 'range') {
+        const values = rows.map((x) => x.values[0]);
+        out.push([
+          { text: `${m.label} (${AGG_LABEL[agg]}) va de ` },
+          { text: formatValue(Math.min(...values), m, agg), strong: true },
+          { text: ' a ' },
+          { text: formatValue(Math.max(...values), m, agg), strong: true },
+          { text: ` según ${lower(dim.label)}.` },
+        ]);
+      } else {
+        const hits = rows.filter((x) => (spec.kind === 'below' ? x.values[0] < spec.threshold : x.values[0] > spec.threshold)).length;
+        out.push([
+          { text: `${hits} de ${rows.length}`, strong: true },
+          { text: ` ${pluralLabel(dim.label)} tienen ${lower(m.label)} ` },
+          { text: `${spec.kind === 'below' ? 'por debajo' : 'por encima'} de ${formatValue(spec.threshold, m, agg)}`, strong: true },
+          { text: '.' },
+        ]);
+      }
+    }
+  }
+  return out;
 }

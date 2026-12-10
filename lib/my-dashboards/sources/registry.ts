@@ -43,7 +43,7 @@ export interface SourceDefinition {
   /** One-line parameter help for agents (dashboard_sources_list). */
   paramsHelp: string;
   /** Views that make sense for this source. */
-  views: Array<'table' | 'chart' | 'stat' | 'pivot'>;
+  views: Array<'table' | 'chart' | 'stat' | 'pivot' | 'insights'>;
   run(viewer: Viewer, params: unknown, entry: CatalogEntry, rt: SourceRuntime): Promise<SourceDataset>;
   /** Interactive model (dimensions, measures, hierarchies). */
   model?: SourceModel;
@@ -85,7 +85,7 @@ const myRequests: SourceDefinition = {
   paramsSchema: myRequestsParams,
   paramsHelp:
     `view: "list" | "by_process" | "by_month" | "by_status" | "by_company" (default "list"); role: "any" | "requester" | "responsible"; months: 1–24 (default 12); limit: 1–200 (default 50). Interactive (filters, cross-filter, drill, pivot): groupBy: "company" | "process" | "status" | "sla_status" | "month" | "week" | "date" | "request"; measure: "requests" (count) | "age_days" (avg/min/max/sum) | "days_to_due" (min/avg/max; negative = overdue); agg; drill: "process" (company > process > status > request) | "sla" (sla_status > process > request); sparkline: true; PivotTable {rows, columns, values, agg}. ANS (same rule as the request lists): sla_status values in order "Vencida", "Vence hoy", "Vence en ≤3 días", "A tiempo", "ANS en pausa", "Sin ANS"; sla: fixed block filter by bucket code "overdue" | "due_today" | "due_soon" | "on_time" | "paused" | "no_sla", several joined with "," (e.g. "due_today,due_soon"); series: second dimension of a chart (use type "stacked" or "stackedH", e.g. {groupBy: "process", series: "sla_status"}; with type "heatmap" groupBy is the rows and series the columns, e.g. {groupBy: "process", series: "week"}); week = ISO week (Monday start) of the creation date, labels "Sem 49 · 30 nov" in chronological order; sort: "asc" | "desc" by the measure (e.g. table {groupBy: "request", measure: "days_to_due", sort: "asc"}). Filterable: company, process, status, sla_status, month, week; DateRange("date"). ${TIME_PARAMS_HELP} ${ANALYTICS_PARAMS_HELP}`,
-  views: ['table', 'chart', 'stat', 'pivot'],
+  views: ['table', 'chart', 'stat', 'pivot', 'insights'],
   async run(viewer, rawParams, entry, rt) {
     const params = myRequestsParams.parse(rawParams);
     const queries = buildMyRequestsQueries(viewer, params, entry.maxRows);
@@ -94,7 +94,7 @@ const myRequests: SourceDefinition = {
   },
   model: MY_REQUESTS_MODEL,
   isModelBlock(params, view) {
-    return view === 'pivot' || MODEL_PARAM_KEYS.some((k) => params[k] !== undefined);
+    return view === 'pivot' || view === 'insights' || MODEL_PARAM_KEYS.some((k) => params[k] !== undefined);
   },
   blockFilters: slaBlockFilters,
   async loadFacts(viewer, req, _entry, rt) {
@@ -110,7 +110,7 @@ const olpSalesSummary: SourceDefinition = {
   paramsSchema: olpSalesParams,
   paramsHelp:
     `groupBy: "company" | "zone" | "department" | "city" | "salesperson" | "customer" | "invoice" | "product" | "month" | "date" (default "month"); measure: "net_sales" (sum/avg/min/max/count) | "invoices" (count) | "units" (sum/avg/min/max); agg; months: 1–12 (default 6; product or units at most 3); limit: 1–200 top rows (default 15); drill: "sales" (company › zone › salesperson › customer › document) | "geo" (zone › department › city › customer); sparkline: true; PivotTable {rows, columns, values, agg}. Filterable: company, zone, department, city, salesperson, customer, product, month; DateRange("date"). ${TIME_PARAMS_HELP} ${ANALYTICS_PARAMS_HELP}`,
-  views: ['table', 'chart', 'stat', 'pivot'],
+  views: ['table', 'chart', 'stat', 'pivot', 'insights'],
   /** Static (non-interactive) resolution: same facts and engine as the interactive view. */
   async run(viewer, rawParams, entry, rt) {
     const params = olpSalesParams.parse(rawParams);

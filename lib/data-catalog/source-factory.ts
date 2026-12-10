@@ -317,10 +317,10 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
       dateDimension: model.dateDimension,
       extraHelp: visible.map((f) => derivationOf(f.derivation)?.param?.help).filter((h): h is string => Boolean(h)),
     }),
-    views: ['table', 'chart', 'stat', 'pivot'],
+    views: ['table', 'chart', 'stat', 'pivot', 'insights'],
     model,
     isModelBlock(params: SourceParams, view: SourceView) {
-      return view === 'pivot' || [...MODEL_PARAM_KEYS, ...shape.extra.map((e) => e.name)].some((k) => params[k] !== undefined);
+      return view === 'pivot' || view === 'insights' || [...MODEL_PARAM_KEYS, ...shape.extra.map((e) => e.name)].some((k) => params[k] !== undefined);
     },
     blockFilters(params: SourceParams): DimensionFilter[] {
       const out: DimensionFilter[] = [];
