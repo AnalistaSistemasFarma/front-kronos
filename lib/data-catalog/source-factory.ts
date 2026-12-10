@@ -22,6 +22,7 @@ import { derivationOf } from './derivations';
 import { buildCatalogParamsSchema, catalogParamsHelp, type CatalogParamsShape } from './params';
 import { buildFactsQuery, CatalogSqlError, type CatalogSqlQuery } from './sql-builder';
 import type { CatalogField, CatalogSourceConfig } from './types';
+import { baseHeadersPath, baseRanges, indexBaseHeaders, type BaseHeader, type BaseRef } from './sap-links';
 import { attachLines, isSapLineColumn, lookupsNeeded, SAP_FAMILIES, sapDocumentRows, sapFamilyPaths, type SapCrossjoinRow, type SapDocument, type SapLookups } from './sap-documents';
 
 /** Read-only Service Layer access (the same path as olp_sales_summary). */
@@ -43,8 +44,10 @@ export interface CatalogRuntimeDeps {
 }
 
 /** True when the field only exists on line facts (sap_documents line columns). */
-export function isLineField(config: Pick<CatalogSourceConfig, 'originType'>, f: Pick<CatalogField, 'columnName'>): boolean {
-  return config.originType === 'sap_documents' && isSapLineColumn(f.columnName);
+export function isLineField(config: Pick<CatalogSourceConfig, 'originType' | 'object'>, f: Pick<CatalogField, 'columnName'>): boolean {
+  // Families read at line grain always: no field forces a second (line) read.
+  if (config.originType !== 'sap_documents' || SAP_FAMILIES.get(config.object)?.grain === 'line') return false;
+  return isSapLineColumn(f.columnName);
 }
 
 const lookupCache = new Map<string, { at: number; value: unknown }>();
@@ -81,25 +84,28 @@ async function loadSapRows(
   const rows: Array<Record<string, unknown>> = [];
   // One company after another (the Service Layer reads are serialized anyway: my-dashboards/db.ts).
   for (const company of companies) {
-    const people = await cachedLookup(`sp|${company.id}`, () => sap.getAll<{ SalesEmployeeCode?: number; SalesEmployeeName?: string }>(company.id, 'SalesPersons?$select=SalesEmployeeCode,SalesEmployeeName', 2000));
+    const people = await cachedLookup(`sp|${company.id}`, () => sap.getAll<{ SalesEmployeeCode?: number; SalesEmployeeName?: string }>(company.id, 'SalesPersons?$select=SalesEmployeeCode,SalesEmployeeName&$orderby=SalesEmployeeCode', 2000));
     const lookups: SapLookups = { salesPeople: new Map(people.map((p) => [Number(p.SalesEmployeeCode), String(p.SalesEmployeeName ?? '').trim()])) };
-    if (lines && needs.has('itemGroups')) {
+    if ((lines || family.grain === 'line') && needs.has('itemGroups')) {
       lookups.itemGroups = await cachedLookup(`ig|${company.id}`, async () => {
-        const items = await sap.getAll<{ ItemCode?: string; ItemsGroupCode?: number }>(company.id, 'Items?$select=ItemCode,ItemsGroupCode', 50000);
-        const groups = await sap.getAll<{ Number?: number; GroupName?: string }>(company.id, 'ItemGroups?$select=Number,GroupName', 2000);
+        const items = await sap.getAll<{ ItemCode?: string; ItemsGroupCode?: number }>(company.id, 'Items?$select=ItemCode,ItemsGroupCode&$orderby=ItemCode', 50000);
+        const groups = await sap.getAll<{ Number?: number; GroupName?: string }>(company.id, 'ItemGroups?$select=Number,GroupName&$orderby=Number', 2000);
         const names = new Map(groups.map((g) => [Number(g.Number), String(g.GroupName ?? '').trim()]));
         return new Map(items.map((i) => [String(i.ItemCode), names.get(Number(i.ItemsGroupCode)) ?? 'Sin grupo']));
       });
     }
     if (needs.has('partnerGroups')) {
       lookups.partnerGroups = await cachedLookup(`bpg|${company.id}`, async () => {
-        const partners = await sap.getAll<{ CardCode?: string; GroupCode?: number }>(company.id, 'BusinessPartners?$select=CardCode,GroupCode', 50000);
-        const groups = await sap.getAll<{ Code?: number; Name?: string }>(company.id, 'BusinessPartnerGroups?$select=Code,Name', 2000);
+        const partners = await sap.getAll<{ CardCode?: string; GroupCode?: number }>(company.id, 'BusinessPartners?$select=CardCode,GroupCode&$orderby=CardCode', 50000);
+        const groups = await sap.getAll<{ Code?: number; Name?: string }>(company.id, 'BusinessPartnerGroups?$select=Code,Name&$orderby=Code', 2000);
         const names = new Map(groups.map((g) => [Number(g.Code), String(g.Name ?? '').trim()]));
         return new Map(partners.map((p) => [String(p.CardCode), names.get(Number(p.GroupCode)) ?? 'Sin grupo']));
       });
     }
-    for (const { entity, path, linesPath } of sapFamilyPaths(family, window, lines)) {
+    // Links need the line bases even for header facts.
+    const withLinks = needs.has('links');
+    const lineFacts = lines || family.grain === 'line';
+    for (const { entity, path, linesPath } of sapFamilyPaths(family, window, lineFacts || withLinks)) {
       let docs = await sap.getAll<SapDocument>(company.id, path, cap);
       if (docs.length >= cap) truncated = true;
       if (linesPath) {
@@ -107,8 +113,18 @@ async function loadSapRows(
         if (lineRows.length >= cap * 10) truncated = true;
         docs = attachLines(docs, lineRows, entity.name);
       }
+      if (withLinks) {
+        const refs: BaseRef[] = [];
+        for (const d of docs) for (const l of d.DocumentLines ?? []) if (l.BaseType && l.BaseEntry) refs.push({ type: Number(l.BaseType), entry: Number(l.BaseEntry) });
+        const index = new Map<string, { day: string; docNum: number | null }>();
+        for (const [type, range] of baseRanges(refs)) {
+          const headers = await sap.getAll<BaseHeader>(company.id, baseHeadersPath(type, range), 200000);
+          for (const [k, v] of indexBaseHeaders(type, headers)) if (range.entries.has(Number(k.split('|')[1]))) index.set(k, v);
+        }
+        lookups.bases = index;
+      }
       rows.push(
-        ...sapDocumentRows(docs, entity, company, lookups, lines, {
+        ...sapDocumentRows(docs, entity, company, lookups, lineFacts, {
           includeCancelled: family.includeCancelled,
           buyerFallback: family.group === 'sales' ? 'Sin vendedor' : 'Sin comprador',
         })
@@ -131,6 +147,10 @@ export interface BuiltCatalogSource {
 const MODEL_PARAM_KEYS = ['groupBy', 'measure', 'agg', 'drill', 'sparkline', 'rows', 'columns', 'values', 'series', 'sort', 'compare', 'calc', 'measures', 'top'];
 /** Columns of the static views (group/count) and the date dimensions the factory adds. */
 export const STATIC_KEYS = ['group', 'count'] as const;
+/** Values of the month_of_year dimension, in calendar order. */
+export const MONTH_NAMES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'] as const;
+/** Years in ascending order (2000–2049), so year series and rows read left to right. */
+const YEAR_ORDER = Array.from({ length: 50 }, (_, i) => String(2000 + i));
 
 /** Fields that may ever be shown: not blocked and without a sensitive-looking key (code floor). */
 export function visibleFields(config: Pick<CatalogSourceConfig, 'fields'>): CatalogField[] {
@@ -185,6 +205,9 @@ export function buildModel(config: CatalogSourceConfig): SourceModel {
   if (config.dateColumn) {
     dimensions.push({ key: 'month', label: 'Mes', filterable: true, groupable: true, kind: 'month' });
     dimensions.push({ key: 'date', label: 'Fecha', filterable: false, groupable: true, kind: 'date' });
+    // Year and month of the year: year-over-year charts and tables (series "year", rows "month_of_year").
+    dimensions.push({ key: 'year', label: 'Año', filterable: true, groupable: true, kind: 'text', order: YEAR_ORDER });
+    dimensions.push({ key: 'month_of_year', label: 'Mes del año', filterable: true, groupable: true, kind: 'text', order: MONTH_NAMES });
   }
   const measures: MeasureDecl[] = fields
     .filter((f) => f.kind === 'measure')
@@ -250,7 +273,7 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
   const shape = paramsShapeOf(config, model);
   const paramsSchema = buildCatalogParamsSchema(shape);
   const visible = visibleFields(config);
-  const dateKeys = config.dateColumn ? ['month', 'date'] : [];
+  const dateKeys = config.dateColumn ? ['month', 'date', 'year', 'month_of_year'] : [];
   const normalKeys = [...visible.filter((f) => f.sensitivity === 'normal').map((f) => f.key), ...dateKeys, ...STATIC_KEYS];
   const sensitiveKeys = visible.filter((f) => f.sensitivity === 'sensitive').map((f) => f.key);
   const now = () => deps.now?.() ?? new Date();
@@ -319,6 +342,8 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
         const day = dateOnly(lower[config.dateColumn.toLowerCase()]);
         fact.date = day;
         fact.month = day ? day.slice(0, 7) : null;
+        fact.year = day ? day.slice(0, 4) : null;
+        fact.month_of_year = day ? MONTH_NAMES[Number(day.slice(5, 7)) - 1] ?? null : null;
       }
       return fact;
     });
