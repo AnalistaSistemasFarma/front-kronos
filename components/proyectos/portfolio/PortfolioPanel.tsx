@@ -11,6 +11,8 @@ import {
   type PortfolioKpis,
   type ProjectStatus,
 } from '../../../lib/proyectos/schedule-rules';
+import type { PersonaAvatarDto } from '../../../lib/proyectos/tipos';
+import AgentAvatar from '../../chat/AgentAvatar';
 import css from './portfolio.module.css';
 
 /**
@@ -42,7 +44,7 @@ export function filterForKpi(key: KpiKey, today: string): PortfolioFilter {
 export function activeKpi(f: PortfolioFilter, today: string): KpiKey | null {
   const same = (a: PortfolioFilter, b: PortfolioFilter) =>
     a.companyId === b.companyId &&
-    a.ownerId === b.ownerId &&
+    a.responsibleIds.join() === b.responsibleIds.join() &&
     a.from === b.from &&
     a.to === b.to &&
     a.statuses.join() === b.statuses.join() &&
@@ -84,21 +86,23 @@ export function PortfolioKpiCards({ kpis, active, onToggle }: { kpis: PortfolioK
 }
 
 export function countActiveFilters(f: PortfolioFilter): number {
-  return (f.statuses.length > 0 ? 1 : 0) + ((f.healths?.length ?? 0) > 0 ? 1 : 0) + (f.companyId !== null ? 1 : 0) + (f.ownerId !== null ? 1 : 0) + (f.from || f.to ? 1 : 0);
+  return (f.statuses.length > 0 ? 1 : 0) + ((f.healths?.length ?? 0) > 0 ? 1 : 0) + (f.companyId !== null ? 1 : 0) + (f.responsibleIds.length > 0 ? 1 : 0) + (f.from || f.to ? 1 : 0);
 }
 
 export function PortfolioFilters({
   filter,
   onChange,
   companies,
-  owners,
+  responsibles,
 }: {
   filter: PortfolioFilter;
   onChange: (f: PortfolioFilter) => void;
   companies: { value: string; label: string }[];
-  owners: { value: string; label: string }[];
+  /** Everyone who is responsible of some project (owner + leading roles), with their avatar. */
+  responsibles: PersonaAvatarDto[];
 }) {
   const n = countActiveFilters(filter);
+  const byId = new Map(responsibles.map((r) => [r.id, r]));
   return (
     <div className={css.filters} data-testid='portafolio-filtros'>
       <MultiSelect
@@ -124,17 +128,28 @@ export function PortfolioFilters({
         comboboxProps={{ withinPortal: true }}
         data-testid='portafolio-filtro-empresa'
       />
-      <Select
-        className={css.filter}
-        placeholder='Dueño'
-        aria-label='Filtrar por dueño'
-        data={owners}
-        value={filter.ownerId}
-        onChange={(v) => onChange({ ...filter, ownerId: v ?? null })}
+      <MultiSelect
+        className={css.statusFilter}
+        placeholder={filter.responsibleIds.length ? undefined : 'Responsable'}
+        aria-label='Filtrar por responsable'
+        data={responsibles.map((r) => ({ value: r.id, label: r.name }))}
+        value={[...filter.responsibleIds]}
+        onChange={(v) => onChange({ ...filter, responsibleIds: v })}
+        renderOption={({ option }) => {
+          const r = byId.get(option.value);
+          return (
+            <Group gap={8} wrap='nowrap' style={{ minWidth: 0 }}>
+              <AgentAvatar code={option.value} displayName={option.label} avatarUrl={r?.avatarUrl ?? null} size={22} showStatus={false} withTooltip={false} />
+              <Text size='sm' truncate>
+                {option.label}
+              </Text>
+            </Group>
+          );
+        }}
         clearable
         searchable
         comboboxProps={{ withinPortal: true }}
-        data-testid='portafolio-filtro-dueno'
+        data-testid='portafolio-filtro-responsable'
       />
       <Group gap={6} wrap='nowrap' className={css.dateFilter}>
         <TextInput type='date' aria-label='Desde' value={filter.from ?? ''} onChange={(e) => onChange({ ...filter, from: e.currentTarget.value || null })} style={{ flex: 1, minWidth: 0 }} data-testid='portafolio-filtro-desde' />

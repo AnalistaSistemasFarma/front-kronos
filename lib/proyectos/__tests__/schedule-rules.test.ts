@@ -194,7 +194,7 @@ describe('portfolio KPIs and filters', () => {
     plannedEndDate: '2026-12-31',
     actualEndDate: null,
     companyId: 1,
-    ownerId: 'u1',
+    responsibleIds: ['u1', 'u3'],
     ...o,
   });
 
@@ -212,13 +212,17 @@ describe('portfolio KPIs and filters', () => {
     expect(k).toEqual({ inProgress: 2, delayed: 1, atRisk: 1, finishedThisMonth: 1 });
   });
 
-  it('filters by status, health, company, owner and overlapping date range', () => {
+  it('filters by status, health, company, responsible and overlapping date range', () => {
     const a = item({});
     expect(matchesPortfolioFilter(a, EMPTY_PORTFOLIO_FILTER)).toBe(true);
     expect(matchesPortfolioFilter(a, { ...EMPTY_PORTFOLIO_FILTER, statuses: ['planned'] })).toBe(false);
     expect(matchesPortfolioFilter(a, { ...EMPTY_PORTFOLIO_FILTER, healths: ['delayed'] })).toBe(false);
     expect(matchesPortfolioFilter(a, { ...EMPTY_PORTFOLIO_FILTER, companyId: 2 })).toBe(false);
-    expect(matchesPortfolioFilter(a, { ...EMPTY_PORTFOLIO_FILTER, ownerId: 'u2' })).toBe(false);
+    expect(matchesPortfolioFilter(a, { ...EMPTY_PORTFOLIO_FILTER, responsibleIds: ['u2'] })).toBe(false);
+    // Any selected person among the project's responsibles keeps it.
+    expect(matchesPortfolioFilter(a, { ...EMPTY_PORTFOLIO_FILTER, responsibleIds: ['u2', 'u3'] })).toBe(true);
+    expect(matchesPortfolioFilter(a, { ...EMPTY_PORTFOLIO_FILTER, responsibleIds: ['u1'] })).toBe(true);
+    expect(matchesPortfolioFilter(item({ responsibleIds: [] }), { ...EMPTY_PORTFOLIO_FILTER, responsibleIds: ['u1'] })).toBe(false);
     expect(matchesPortfolioFilter(a, { ...EMPTY_PORTFOLIO_FILTER, from: '2026-12-15', to: '2027-01-15' })).toBe(true);
     expect(matchesPortfolioFilter(a, { ...EMPTY_PORTFOLIO_FILTER, from: '2027-01-01' })).toBe(false);
     expect(matchesPortfolioFilter(a, { ...EMPTY_PORTFOLIO_FILTER, to: '2026-10-31' })).toBe(false);

@@ -199,6 +199,25 @@
   margin-inline-start: 0;
 }
 
+/* Stacked people avatars (project responsibles, 2026-12-10): each one is wrapped by its tooltip
+   target, so the wrapper carries the overlap and the inner avatar keeps no margin. */
+.stackedPeople {
+  flex-shrink: 0;
+}
+
+.stackedPerson {
+  display: inline-flex;
+  border-radius: 50%;
+}
+
+.stackedPeople > .stackedPerson {
+  margin-inline-start: var(--ag-offset);
+}
+
+.stackedPerson :global(.mantine-Avatar-root) {
+  margin-inline-start: 0;
+}
+
 .cardFooter {
   margin-top: auto;
   padding-top: 10px;
