@@ -34,6 +34,17 @@
  *    en cada conversión, tiempo máximo (60 s por defecto) con muerte del grupo
  *    de procesos, y el PDF solo si empieza por %PDF- y pesa hasta 25 MB.
  *  - Máximo 5 conversiones por respuesta (el tope de adjuntos).
+ *
+ * VERIFICACIÓN DEL RESULTADO (2026-12-10, caso Dosi: un PDF de 137 páginas
+ * salió con 89 porque un error de JavaScript en el HTML cortó el armado de
+ * páginas y la conversión no dijo nada):
+ *  - Chrome escribe en stderr los mensajes de consola (--enable-logging=stderr).
+ *    Un error de JavaScript sin capturar ("Uncaught …") FALLA la conversión:
+ *    el PDF no se adjunta y el hilo recibe el error con su línea.
+ *  - Se cuentan las páginas del PDF y van al log y al hilo.
+ *  - Si el HTML declara las páginas esperadas con
+ *    `<meta name="expected-pages" content="137">`, un PDF con MENOS páginas
+ *    falla; uno con más sale con aviso.
  */
 import { spawn } from 'node:child_process';
 import { constants as FS, existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
@@ -47,6 +58,7 @@ export const MAX_BYTES_HTML = 10 * 1024 * 1024;
 export const MAX_BYTES_PDF = MAX_BYTES_ADJUNTO;
 export const MAX_CONVERSIONES = MAX_ADJUNTOS;
 export const TIMEOUT_PDF_MS = 60 * 1000;
+const MAX_ERRORES_JS = 10;
 const SANDBOX_EXEC = '/usr/bin/sandbox-exec';
 
 const RE_CERCO = /^ {0,3}(`{3,}|~{3,})/;
@@ -161,14 +173,61 @@ export function argumentosChrome({ tmp, salida, html }) {
     '--proxy-bypass-list=<-loopback>',
     '--host-resolver-rules=MAP * ~NOTFOUND',
     '--virtual-time-budget=8000',
+    // Mensajes de consola a stderr: así se detectan los errores de JavaScript del HTML.
+    '--enable-logging=stderr',
+    '--v=0',
     `--print-to-pdf=${salida}`,
     pathToFileURL(html).href,
   ];
 }
 
+// eslint-disable-next-line security/detect-unsafe-regex -- una línea de log de Chrome; revisado 2026-12-10
+const RE_CONSOLA_UNCAUGHT = /:CONSOLE(?::\d+|\(\d+\))\]\s+"(Uncaught[^\n]*?)",\s+source:[^\n]*?\((\d+)\)\s*$/;
+
+/**
+ * Errores de JavaScript sin capturar en el log de Chrome (una entrada por línea de stderr).
+ * Sin la ruta del archivo: solo el mensaje y la línea del HTML.
+ * @returns {{ mensaje: string, linea: number }[]}
+ */
+export function erroresJsDeChrome(lineas) {
+  const out = [];
+  for (const l of lineas ?? []) {
+    const m = RE_CONSOLA_UNCAUGHT.exec(String(l));
+    if (!m) continue;
+    out.push({ mensaje: m[1].slice(0, 300), linea: Number(m[2]) });
+    if (out.length >= MAX_ERRORES_JS) break;
+  }
+  return out;
+}
+
+/**
+ * Páginas de un PDF de Chrome: el /Count del árbol /Pages raíz (el mayor), o,
+ * si no está a la vista, las entradas /Type /Page. null si no se puede saber.
+ */
+export function contarPaginasPdf(datos) {
+  const t = Buffer.isBuffer(datos) ? datos.toString('latin1') : String(datos ?? '');
+  let max = 0;
+  // eslint-disable-next-line security/detect-unsafe-regex -- clases negadas sin anidar; revisado 2026-12-10
+  const reArbol = /\/Type\s*\/Pages\b[^>]*?\/Count\s+(\d+)|\/Count\s+(\d+)[^>]*?\/Type\s*\/Pages\b/g;
+  for (const m of t.matchAll(reArbol)) max = Math.max(max, Number(m[1] ?? m[2]));
+  if (max > 0) return max;
+  const hojas = (t.match(/\/Type\s*\/Page\b(?!s)/g) ?? []).length;
+  return hojas > 0 ? hojas : null;
+}
+
+/** Páginas que el HTML declara con <meta name="expected-pages" content="N">, o null. */
+export function paginasEsperadasDeHtml(html) {
+  const t = String(html ?? '');
+  // eslint-disable-next-line security/detect-unsafe-regex -- etiqueta acotada con clases negadas; revisado 2026-12-10
+  const etiqueta = /<meta\b[^>]*\bname\s*=\s*["']?expected-pages["']?[^>]*>/i.exec(t)?.[0];
+  if (!etiqueta) return null;
+  const n = Number(/\bcontent\s*=\s*["']?\s*(\d{1,5})\b/i.exec(etiqueta)?.[1]);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
 /**
  * Convierte UN HTML a PDF dentro del sandbox. Nunca lanza.
- * @returns {Promise<{ ok: true, datos: Buffer, ms: number } | { ok: false, motivo: string }>}
+ * @returns {Promise<{ ok: true, datos: Buffer, ms: number, paginas: number|null, erroresJs: { mensaje: string, linea: number }[] } | { ok: false, motivo: string }>}
  */
 export async function convertirHtmlAPdf({ html, chrome, lecturas = [], timeoutMs = TIMEOUT_PDF_MS, spawnImpl = spawn }) {
   const t0 = Date.now();
@@ -199,6 +258,8 @@ export async function convertirHtmlAPdf({ html, chrome, lecturas = [], timeoutMs
         return;
       }
       let err = '';
+      let resto = '';
+      const consola = [];
       let vencido = false;
       const matar = () => {
         try {
@@ -214,7 +275,12 @@ export async function convertirHtmlAPdf({ html, chrome, lecturas = [], timeoutMs
         matar();
       }, timeoutMs);
       hijo.stderr?.on('data', (c) => {
-        err = (err + c.toString('utf8')).slice(-2000);
+        const txt = c.toString('utf8');
+        err = (err + txt).slice(-2000);
+        // Solo las líneas de consola con «Uncaught», acotadas: el resto del log no se guarda.
+        const partes = (resto + txt).split('\n');
+        resto = partes.pop().slice(-4000);
+        for (const l of partes) if (consola.length < MAX_ERRORES_JS && l.includes(':CONSOLE') && l.includes('Uncaught')) consola.push(l.slice(0, 4000));
       });
       hijo.on('error', (e) => {
         clearTimeout(t);
@@ -224,7 +290,8 @@ export async function convertirHtmlAPdf({ html, chrome, lecturas = [], timeoutMs
         clearTimeout(t);
         // Ningún proceso de Chrome queda vivo después de la conversión.
         matar();
-        resolve({ codigo, err, vencido });
+        if (resto && consola.length < MAX_ERRORES_JS && resto.includes(':CONSOLE') && resto.includes('Uncaught')) consola.push(resto);
+        resolve({ codigo, err, vencido, consola });
       });
     });
     if (r.vencido) return { ok: false, motivo: `superó ${Math.round(timeoutMs / 1000)} s` };
@@ -244,7 +311,7 @@ export async function convertirHtmlAPdf({ html, chrome, lecturas = [], timeoutMs
     }
     if (datos.length > MAX_BYTES_PDF) return { ok: false, motivo: 'el PDF supera 25 MB' };
     if (datos.subarray(0, 5).toString('latin1') !== '%PDF-') return { ok: false, motivo: 'la salida no es un PDF' };
-    return { ok: true, datos, ms: Date.now() - t0 };
+    return { ok: true, datos, ms: Date.now() - t0, paginas: contarPaginasPdf(datos), erroresJs: erroresJsDeChrome(r.consola) };
   } catch (e) {
     return { ok: false, motivo: e?.message ?? 'error' };
   } finally {
@@ -331,15 +398,28 @@ export async function convertirMarcasPdf(texto, { cwd, trabajo, lecturas = [], c
         reemplazo = hechos.get(real);
       } else {
         if (convertidos.length >= MAX_CONVERSIONES) throw new Error(`máximo ${MAX_CONVERSIONES} por respuesta`);
-        if (token && (await readFile(real)).includes(token)) throw new Error('contiene una credencial');
+        const fuente = await readFile(real);
+        if (token && fuente.includes(token)) throw new Error('contiene una credencial');
         const r = await convertir({ html: real, chrome, lecturas, timeoutMs });
         if (!r.ok) throw new Error(r.motivo);
+        // Verificación (caso Dosi 2026-12-10): un error de JavaScript puede dejar páginas sin armar.
+        const erroresJs = r.erroresJs ?? [];
+        if (erroresJs.length) {
+          const detalle = erroresJs.slice(0, 3).map((x) => `«${x.mensaje}» en la línea ${x.linea}`).join('; ');
+          throw new Error(`el HTML tiene ${erroresJs.length} error(es) de JavaScript y pueden faltar páginas: ${detalle}. Corríjalo y vuelva a pedir el PDF`);
+        }
+        const paginas = Number.isInteger(r.paginas) ? r.paginas : null;
+        const esperadas = paginasEsperadasDeHtml(fuente.toString('utf8'));
+        if (esperadas && paginas !== null && paginas < esperadas) {
+          throw new Error(`salió con ${paginas} páginas y el HTML declara ${esperadas} (expected-pages); faltan ${esperadas - paginas}`);
+        }
+        const aviso = esperadas && paginas !== null && paginas > esperadas ? `${paginas} páginas, ${paginas - esperadas} más de las ${esperadas} declaradas` : null;
         const relPdf = rel.replace(/\.html?$/i, '.pdf');
         await guardarPdf(path.join(path.dirname(real), path.basename(relPdf)), r.datos);
         reemplazo = `MEDIA:${path.posix.join('trabajo', ...relPdf.split(path.sep))}`;
         hechos.set(real, reemplazo);
-        convertidos.push({ html: nombre, pdf: path.basename(relPdf), bytes: r.datos.length, ms: r.ms ?? 0 });
-        log?.(`PDF generado: ${nombre} → ${path.basename(relPdf)} (${r.datos.length} B, ${r.ms ?? 0} ms)`);
+        convertidos.push({ html: nombre, pdf: path.basename(relPdf), bytes: r.datos.length, ms: r.ms ?? 0, paginas, esperadas, aviso });
+        log?.(`PDF generado: ${nombre} → ${path.basename(relPdf)} (${r.datos.length} B, ${r.ms ?? 0} ms, ${paginas ?? '?'} páginas${esperadas ? ` de ${esperadas} declaradas` : ''})`);
       }
     } catch (e) {
       const motivo = e?.message ?? 'error';
@@ -349,6 +429,10 @@ export async function convertirMarcasPdf(texto, { cwd, trabajo, lecturas = [], c
     lineas[m.indice] = reemplazo ?? '\u0000';
   }
   let final = lineas.filter((l) => l !== '\u0000').join('\n');
+  const conPaginas = convertidos.filter((c) => Number.isInteger(c.paginas));
+  if (conPaginas.length) {
+    final = `${final.trim()}\n\n📄 ${conPaginas.map((c) => `${c.pdf}: ${c.aviso ? `⚠️ ${c.aviso}` : `${c.paginas} páginas`}`).join(' · ')}.`;
+  }
   if (fallidos.length) final = `${final.trim()}\n\n⚠️ No pude convertir a PDF: ${fallidos.map((f) => `${f.nombre} (${f.motivo})`).join(', ')}.`;
   return { texto: final, convertidos, fallidos };
 }
@@ -359,7 +443,8 @@ export function textoPdf({ disponible, recursos = [] }) {
   if (disponible) {
     l.push(
       '- DOCUMENTOS EN PDF: SÍ puede entregar PDF en cualquier turno, aunque no tenga terminal. 1) Escriba el documento como HTML completo en ./trabajo (por ejemplo ./trabajo/salida/informe.html) con Write. 2) En su respuesta final escriba, en una línea sola y fuera de bloques de código, `PDF:trabajo/salida/informe.html`. El puente lo convierte con Chrome sin ventana y adjunta `informe.pdf` (el HTML no se adjunta). También sirve `MEDIA:` con un .html.',
-      `  Al convertir NO hay internet: Google Fonts, CDN e imágenes por URL no cargan; use solo archivos locales (de ./trabajo, ./adjuntos, ./contexto, los archivos del proyecto${recursos.length ? ' y los recursos de solo lectura de abajo' : ''}) con rutas absolutas o relativas al HTML. Tamaño de página con \`@page { size: A4; margin: 16mm }\` (o \`size: 1920px 1080px\` para diapositivas). Máximo ${MAX_CONVERSIONES} por respuesta, ${Math.round(TIMEOUT_PDF_MS / 1000)} s cada uno, 25 MB. Si no se puede convertir, el puente lo dice en el hilo.`
+      `  Al convertir NO hay internet: Google Fonts, CDN e imágenes por URL no cargan; use solo archivos locales (de ./trabajo, ./adjuntos, ./contexto, los archivos del proyecto${recursos.length ? ' y los recursos de solo lectura de abajo' : ''}) con rutas absolutas o relativas al HTML. Tamaño de página con \`@page { size: A4; margin: 16mm }\` (o \`size: 1920px 1080px\` para diapositivas). Máximo ${MAX_CONVERSIONES} por respuesta, ${Math.round(TIMEOUT_PDF_MS / 1000)} s cada uno, 25 MB. Si no se puede convertir, el puente lo dice en el hilo.`,
+      '  VERIFICACIÓN: un error de JavaScript sin capturar en el HTML hace FALLAR la conversión (pueden faltar páginas); pruebe sus scripts. En documentos largos declare las páginas esperadas con `<meta name="expected-pages" content="137">` en el <head>: si el PDF sale con menos, no se entrega y el hilo lo dice. El puente informa en el hilo cuántas páginas salieron.'
     );
   } else {
     l.push('- DOCUMENTOS EN PDF: en este momento el puente no puede convertir HTML a PDF; entregue el documento como .md o .csv y dígalo.');
