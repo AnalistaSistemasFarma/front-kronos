@@ -1,12 +1,12 @@
 /**
- * PILOTO ASISTENCIA (reemplazo de CronoSeg) — réplica de `Extra.Aprobar` de CronoSeg (Syklo).
+ * ATTENDANCE PILOT (CronoSeg replacement) - replica of CronoSeg (Syklo) `Extra.Aprobar`.
  *
- * Función pura: dado el tipo de aprobación anterior y el nuevo, devuelve las filas de cálculo que CronoSeg inserta en
- * crsCalculo (aquí att.Calculation). CronoSeg nunca borra al revertir: inserta movimientos con signo contrario.
- * Fuente: especificación 06-spec-piloto.md §6.5 (BIZ/Extra.cs:351-500). Se replica tal cual, incluidos dos defectos
- * conocidos (al pasar de Aprobada a otro tipo no se resta HEA; ver nota P7), porque la meta del piloto es ser idéntico.
+ * Pure function: given the previous and the new approval type, returns the calculation rows that CronoSeg inserts into
+ * crsCalculo (here att.Calculation). CronoSeg never deletes on reversal: it inserts opposite-sign movements.
+ * Source: pilot spec 06-spec-piloto.md section 6.5 (BIZ/Extra.cs:351-500). Replicated as is, including two known
+ * defects (moving from Approved to another type does not subtract HEA; note P7), because the pilot must be identical.
  *
- * Tipos: 0 No aprobada, 1 Aprobada, 2 Normal, 3 Día normal.
+ * Types: 0 not approved, 1 approved, 2 normal, 3 normal day.
  */
 
 export const APPROVAL_NOT_APPROVED = 0;
@@ -16,33 +16,33 @@ export const APPROVAL_NORMAL_DAY = 3;
 
 export type ApprovalType = 0 | 1 | 2 | 3;
 
-/** Códigos de concepto que usa la aprobación. */
+/** Concept codes used by the approval. */
 export type ConceptCode = string;
 
 export interface CalcMovement {
-  /** Código del concepto (HEA, HEN, HEP, D o el de la extra: ED, EN, EFD...). */
+  /** Concept code (HEA, HEN, HEP, D or the overtime concept: ED, EN, EFD...). */
   conceptCode: ConceptCode;
-  /** Minutos con signo. */
+  /** Signed minutes. */
   minutes: number;
-  /** CronoSeg deja IdExtra en null solo en la fila HEP negativa de la primera aprobación. */
+  /** CronoSeg leaves IdExtra null only on the negative HEP row of the first approval. */
   linkOvertime: boolean;
 }
 
 const ORDINARY_OF: Record<string, string> = { ED: 'D', EN: 'N', EFD: 'FD', EFN: 'FN', EDD: 'DD', EDN: 'DN' };
 
-/** ConvertirAOrdinario de CronoSeg: la extra pasa a su equivalente ordinario; sin concepto, D. */
+/** CronoSeg ConvertirAOrdinario: overtime maps to its ordinary equivalent; without concept, D. */
 export function toOrdinaryConcept(code: string | null | undefined): string {
   if (!code) return 'D';
   return ORDINARY_OF[code] ?? 'D';
 }
 
 export interface ApprovalInput {
-  /** Tipo actual en BD; null si la extra nunca se ha decidido. */
+  /** Current type in the DB; null when the overtime was never decided. */
   previousType: ApprovalType | null;
-  /** true si la extra ya tiene fecha de autorización (CronoSeg usa ambas para decidir "primera aprobación"). */
+  /** true when the overtime already has an authorization date (CronoSeg uses both to detect a first approval). */
   previouslyAuthorized: boolean;
   newType: ApprovalType;
-  /** Código del concepto de la extra (ED, EN, EFD, EFN, EDD, EDN...). */
+  /** Overtime concept code (ED, EN, EFD, EFN, EDD, EDN...). */
   overtimeConcept: string | null;
   minutes: number;
 }
@@ -58,7 +58,7 @@ export function buildApprovalMovements(input: ApprovalInput): CalcMovement[] {
   const firstApproval = previousType === null || !previouslyAuthorized;
   if (firstApproval) {
     if (newType === APPROVAL_APPROVED) {
-      // Caso normal: la extra trae concepto. (Sin concepto CronoSeg recalcula con el motor; fuera del piloto.)
+      // Usual case: the overtime has a concept. (Without one CronoSeg reruns the engine; out of pilot scope.)
       add(concept ?? 'D', 1);
       add('HEA', 1);
     } else if (newType === APPROVAL_NORMAL) {
@@ -105,7 +105,7 @@ export function buildApprovalMovements(input: ApprovalInput): CalcMovement[] {
   return out;
 }
 
-/** Formato HH:mm de CronoSeg para Tiempo_H (minutos negativos con signo). */
+/** CronoSeg HH:mm format for Tiempo_H (negative minutes keep the sign). */
 export function minutesToHoursText(minutes: number): string {
   const sign = minutes < 0 ? '-' : '';
   const abs = Math.abs(Math.trunc(minutes));

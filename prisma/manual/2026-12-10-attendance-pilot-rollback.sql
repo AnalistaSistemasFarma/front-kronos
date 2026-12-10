@@ -1,4 +1,4 @@
--- Reversa del piloto de asistencia: borra el esquema att completo en PRUEBAS
+-- Attendance pilot rollback: drops the whole att schema in the testing database
 IF DB_NAME() <> 'KRONOSDB_PRUEBAS' BEGIN RAISERROR('Solo PRUEBAS',16,1); RETURN; END
 GO
 DECLARE @s NVARCHAR(MAX)=N'';

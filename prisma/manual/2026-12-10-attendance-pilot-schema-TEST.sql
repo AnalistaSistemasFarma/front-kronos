@@ -1,7 +1,7 @@
--- Piloto Asistencia (reemplazo de CronoSeg) - esquema att en KRONOSDB_PRUEBAS
--- Espejo fiel de las tablas de CronoSeg que usan las pantallas del piloto, con nombres en inglés.
--- Los id son los mismos de CronoSeg (legacy) para poder comparar 1 a 1.
--- Idempotente: crea solo lo que no existe. Reversa: piloto-att-99-rollback.sql
+-- Attendance pilot (CronoSeg replacement) - att schema in KRONOSDB_PRUEBAS
+-- Faithful mirror of the CronoSeg tables used by the pilot screens, with English names.
+-- Ids are the CronoSeg (legacy) ids to compare one to one.
+-- Idempotent: creates only what is missing. Rollback: 2026-12-10-attendance-pilot-rollback.sql
 IF DB_NAME() <> 'KRONOSDB_PRUEBAS' BEGIN RAISERROR('Solo PRUEBAS',16,1); RETURN; END
 GO
 IF SCHEMA_ID('att') IS NULL EXEC('CREATE SCHEMA att');

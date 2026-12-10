@@ -2,8 +2,8 @@ import 'server-only';
 import { checkAdminPrivileges } from '../access-control';
 
 /**
- * PILOTO ASISTENCIA — quién puede ver el piloto: administradores de SynerLink y las cuentas de ATT_PILOT_EMAILS
- * (separadas por coma). Por defecto incluye al usuario QA de pruebas para las capturas de verificación.
+ * ATTENDANCE PILOT - who can open the pilot: SynerLink admins and the accounts in ATT_PILOT_EMAILS (comma separated).
+ * By default it includes the testing QA user for verification screenshots.
  */
 const DEFAULT_PILOT_EMAILS = ['qa.sgc@gsslatam.com'];
 

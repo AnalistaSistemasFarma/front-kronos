@@ -25,9 +25,9 @@ import {
 import { IconAlertTriangle, IconCheck, IconClockHour4, IconDownload, IconFlask, IconSearch } from '@tabler/icons-react';
 
 /**
- * PILOTO ASISTENCIA — réplica de CronoSeg en testing (proyecto 64).
- * Tres pantallas que copian a CronoSeg: Reporte de marcaciones, Reporte de agendas y Aprobación de horas extras,
- * con las mismas columnas, orden y exportación (CSV con `;`, extras con `~`). Datos: espejo `att` en PRUEBAS.
+ * ATTENDANCE PILOT - CronoSeg replica in testing (project 64).
+ * Three screens copied from CronoSeg: punch report, schedule report and overtime approval, with the same columns,
+ * order and export (CSV with `;`, overtime with `~`). Data: `att` mirror in the testing database.
  */
 
 type Unit = { kind: string; id: number; name: string };

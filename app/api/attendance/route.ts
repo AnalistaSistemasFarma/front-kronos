@@ -16,8 +16,8 @@ import {
 import { isApprovalType } from '../../../lib/attendance/overtimeApproval';
 
 /**
- * PILOTO ASISTENCIA (reemplazo de CronoSeg). GET ?view=meta|punches|schedule|overtime ; POST = aprobar extras.
- * Solo funciona donde existe el esquema `att` (PRUEBAS); en otro ambiente responde 404 "no disponible".
+ * ATTENDANCE PILOT (CronoSeg replacement). GET ?view=meta|punches|schedule|overtime ; POST = approve overtime.
+ * Works only where the `att` schema exists (testing database); elsewhere it answers 404 "not available".
  */
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;

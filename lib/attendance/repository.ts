@@ -4,11 +4,10 @@ import { prisma } from '../prisma';
 import { buildApprovalMovements, isApprovalType, minutesToHoursText, type ApprovalType } from './overtimeApproval';
 
 /**
- * PILOTO ASISTENCIA — consultas sobre el esquema `att` (espejo de CronoSeg cargado en PRUEBAS).
- * El esquema solo existe en PRUEBAS: `isPilotAvailable` lo comprueba antes de cualquier consulta, así en otros ambientes
- * el módulo responde "no disponible" en lugar de fallar. Fechas y horas se formatean en SQL (hora local de Colombia tal
- * como la guarda CronoSeg) para no correrlas por zona horaria.
- * SQL Server 2016 (compat 130): sin STRING_AGG; las listas usan FOR XML PATH.
+ * ATTENDANCE PILOT - queries over the `att` schema (CronoSeg mirror loaded in the testing database).
+ * The schema exists only in testing: `isPilotAvailable` checks it first, so other environments answer "not available"
+ * instead of failing. Dates and times are formatted in SQL (Colombia local time, as CronoSeg stores them) to avoid
+ * time zone shifts. SQL Server 2016 (compat 130): no STRING_AGG; lists use FOR XML PATH.
  */
 
 export interface EmployeeFilter {
@@ -47,7 +46,7 @@ export async function getCatalogs() {
   return { units, clocks, loadedAt: sync[0]?.loadedAt ?? null };
 }
 
-/** Condiciones del filtro general de empleados de CronoSeg (ucFiltroGeneral) sobre el alias `e`. */
+/** CronoSeg general employee filter (ucFiltroGeneral) conditions over alias `e`. */
 function employeeConditions(f: EmployeeFilter): Prisma.Sql[] {
   const c: Prisma.Sql[] = [];
   const viaUnit = (kind: string, id?: number) => {
@@ -82,7 +81,7 @@ export const PUNCH_REPORT_COLUMNS = [
   'FUNCION', 'RELOJ', 'DEPENDENCIA', 'DEPARTAMENTO', 'AREA', 'DIVISION', 'CENTROCOSTO', 'CIUDAD',
 ] as const;
 
-/** Reporte de marcaciones: mismas 19 columnas y orden que CRS_RPT_Marcacion (IDENTIFICACION, FECHA, HORA). */
+/** Punch report: same 19 columns and order as CRS_RPT_Marcacion (IDENTIFICACION, FECHA, HORA). Column names are the CronoSeg export contract. */
 export async function getPunchReport(from: string, to: string, f: EmployeeFilter, clockCode?: string) {
   const conds = [Prisma.sql`p.punchedAt >= ${from}`, Prisma.sql`p.punchedAt < DATEADD(day, 1, CAST(${to} AS date))`, ...employeeConditions(f)];
   if (clockCode) conds.push(Prisma.sql`p.clockCode = ${clockCode}`);
@@ -104,7 +103,7 @@ export async function getPunchReport(from: string, to: string, f: EmployeeFilter
     ORDER BY e.identification, p.punchedAt`;
 }
 
-/** Reporte de agendas: matriz empleado x día con `[CodExportar].` por ausencia y `CodTurno.` por turno, `---` si vacío. */
+/** Schedule report: employee x day matrix with `[ExportCode].` per absence, `ShiftCode.` per shift, `---` when empty. */
 export async function getScheduleMatrix(from: string, to: string, f: EmployeeFilter) {
   const employees = await prisma.$queryRaw<Array<{ id: number; fullName: string; identification: string }>>`
     SELECT TOP 2000 e.id, e.fullName, e.identification
@@ -126,7 +125,7 @@ export interface OvertimeFilter extends EmployeeFilter {
   status?: 'pending' | 'decided' | 'all';
 }
 
-/** Grilla de aprobación de extras (ucExtras): 18 columnas, orden empleado y fecha. */
+/** Overtime approval grid (ucExtras): 18 columns, ordered by employee and date. */
 export async function getOvertimeList(from: string, to: string, f: OvertimeFilter) {
   const conds = [Prisma.sql`o.startAt >= ${from}`, Prisma.sql`o.startAt < DATEADD(day, 1, CAST(${to} AS date))`, ...employeeConditions(f)];
   if (f.status === 'pending') conds.push(Prisma.sql`o.authorizedAt IS NULL AND o.approvalTypeId IS NULL`);
@@ -163,8 +162,8 @@ export interface ApproveRequest {
 }
 
 /**
- * Aprobación completa (sin parcial) con la lógica de CronoSeg: actualiza la extra y anota en att.Calculation los
- * movimientos de buildApprovalMovements, todo en una transacción por lote. CronoSeg exige motivo.
+ * Full approval (no partial) with CronoSeg logic: updates the overtime and writes the buildApprovalMovements rows into
+ * att.Calculation, in one transaction per batch. CronoSeg requires a reason.
  */
 export async function approveOvertime(req: ApproveRequest) {
   if (!isApprovalType(req.newType)) throw new Error('Tipo de aprobación inválido');
