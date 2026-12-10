@@ -17,7 +17,7 @@ import { catalogStamp, installCatalogSources, installedCatalogSource } from './r
 import { departmentsOf, loadCatalogConfigs, readCatalogStamp, viewColumns } from './db';
 import { execOnConnection } from './connections';
 import { companySapGetAll, sapCompanies, sapSourcesEnabled } from '../my-dashboards/db';
-import { SAP_COLUMN_NAMES } from './sap-documents';
+import { familyColumnNames } from './sap-documents';
 import type { CatalogRuntimeDeps } from './source-factory';
 
 /** Runtime of the catalog sources: SQL connections + read-only Service Layer. */
@@ -58,7 +58,7 @@ async function rebuild(stamp: string): Promise<void> {
     let columns = columnsCache.get(cacheKey);
     if (!columns) {
       try {
-        columns = config.originType === 'sap_documents' ? [...SAP_COLUMN_NAMES] : (await viewColumns(config.connection, config.object)).map((c) => c.name);
+        columns = config.originType === 'sap_documents' ? familyColumnNames(config.object) : (await viewColumns(config.connection, config.object)).map((c) => c.name);
       } catch (error) {
         console.error(`[data-catalog] cannot read the columns of ${config.key}:`, error instanceof Error ? error.message : error);
         columns = [];

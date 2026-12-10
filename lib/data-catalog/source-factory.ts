@@ -22,7 +22,7 @@ import { derivationOf } from './derivations';
 import { buildCatalogParamsSchema, catalogParamsHelp, type CatalogParamsShape } from './params';
 import { buildFactsQuery, CatalogSqlError, type CatalogSqlQuery } from './sql-builder';
 import type { CatalogField, CatalogSourceConfig } from './types';
-import { isSapLineColumn, SAP_FAMILIES, sapDocumentRows, sapFamilyPaths, type SapDocument, type SapLookups } from './sap-documents';
+import { attachLines, isSapLineColumn, lookupsNeeded, SAP_FAMILIES, sapDocumentRows, sapFamilyPaths, type SapCrossjoinRow, type SapDocument, type SapLookups } from './sap-documents';
 
 /** Read-only Service Layer access (the same path as olp_sales_summary). */
 export interface CatalogSapDeps {
@@ -60,7 +60,14 @@ async function cachedLookup<T>(key: string, load: () => Promise<T>): Promise<T> 
  * Rows of a sap_documents origin for the viewer: companies = viewer companies ∩ companies with
  * Service Layer ∩ company rules. GET only, one company at a time in parallel.
  */
-async function loadSapRows(config: CatalogSourceConfig, viewer: Viewer, window: { from: string; to: string }, lines: boolean, needItemGroups: boolean, sap: CatalogSapDeps): Promise<{ rows: Array<Record<string, unknown>>; truncated: boolean; companyId: number | null }> {
+async function loadSapRows(
+  config: CatalogSourceConfig,
+  viewer: Viewer,
+  window: { from: string; to: string },
+  lines: boolean,
+  columns: readonly string[],
+  sap: CatalogSapDeps
+): Promise<{ rows: Array<Record<string, unknown>>; truncated: boolean; companyId: number | null }> {
   if (!sap.enabled) throw new SourceUserError('Las fuentes de SAP están apagadas en este ambiente.', 503);
   const family = SAP_FAMILIES.get(config.object);
   if (!family) throw new SourceUserError('La configuración de este origen de datos no es válida.', 422);
@@ -69,34 +76,45 @@ async function loadSapRows(config: CatalogSourceConfig, viewer: Viewer, window: 
   for (const r of config.rules) if (r.type === 'company' && r.mapping.companies?.length) allowed = allowed.filter((c) => r.mapping.companies!.includes(c));
   const companies = (await sap.companies()).filter((c) => allowed.includes(c.id));
   const cap = config.maxFacts;
+  const needs = lookupsNeeded(columns);
   let truncated = false;
+  const rows: Array<Record<string, unknown>> = [];
   // One company after another (the Service Layer reads are serialized anyway: my-dashboards/db.ts).
-  const perCompany: Array<Array<Record<string, unknown>>> = [];
   for (const company of companies) {
-    perCompany.push(
-      await (async () => {
-      const people = await cachedLookup(`sp|${company.id}`, () => sap.getAll<{ SalesEmployeeCode?: number; SalesEmployeeName?: string }>(company.id, 'SalesPersons?$select=SalesEmployeeCode,SalesEmployeeName', 2000));
-      const lookups: SapLookups = { salesPeople: new Map(people.map((p) => [Number(p.SalesEmployeeCode), String(p.SalesEmployeeName ?? '').trim()])) };
-      if (lines && needItemGroups) {
-        const map = await cachedLookup(`ig|${company.id}`, async () => {
-          const items = await sap.getAll<{ ItemCode?: string; ItemsGroupCode?: number }>(company.id, 'Items?$select=ItemCode,ItemsGroupCode', 50000);
-          const groups = await sap.getAll<{ Number?: number; GroupName?: string }>(company.id, 'ItemGroups?$select=Number,GroupName', 2000);
-          const names = new Map(groups.map((g) => [Number(g.Number), String(g.GroupName ?? '').trim()]));
-          return new Map(items.map((i) => [String(i.ItemCode), names.get(Number(i.ItemsGroupCode)) ?? 'Sin grupo']));
-        });
-        lookups.itemGroups = map;
+    const people = await cachedLookup(`sp|${company.id}`, () => sap.getAll<{ SalesEmployeeCode?: number; SalesEmployeeName?: string }>(company.id, 'SalesPersons?$select=SalesEmployeeCode,SalesEmployeeName', 2000));
+    const lookups: SapLookups = { salesPeople: new Map(people.map((p) => [Number(p.SalesEmployeeCode), String(p.SalesEmployeeName ?? '').trim()])) };
+    if (lines && needs.has('itemGroups')) {
+      lookups.itemGroups = await cachedLookup(`ig|${company.id}`, async () => {
+        const items = await sap.getAll<{ ItemCode?: string; ItemsGroupCode?: number }>(company.id, 'Items?$select=ItemCode,ItemsGroupCode', 50000);
+        const groups = await sap.getAll<{ Number?: number; GroupName?: string }>(company.id, 'ItemGroups?$select=Number,GroupName', 2000);
+        const names = new Map(groups.map((g) => [Number(g.Number), String(g.GroupName ?? '').trim()]));
+        return new Map(items.map((i) => [String(i.ItemCode), names.get(Number(i.ItemsGroupCode)) ?? 'Sin grupo']));
+      });
+    }
+    if (needs.has('partnerGroups')) {
+      lookups.partnerGroups = await cachedLookup(`bpg|${company.id}`, async () => {
+        const partners = await sap.getAll<{ CardCode?: string; GroupCode?: number }>(company.id, 'BusinessPartners?$select=CardCode,GroupCode', 50000);
+        const groups = await sap.getAll<{ Code?: number; Name?: string }>(company.id, 'BusinessPartnerGroups?$select=Code,Name', 2000);
+        const names = new Map(groups.map((g) => [Number(g.Code), String(g.Name ?? '').trim()]));
+        return new Map(partners.map((p) => [String(p.CardCode), names.get(Number(p.GroupCode)) ?? 'Sin grupo']));
+      });
+    }
+    for (const { entity, path, linesPath } of sapFamilyPaths(family, window, lines)) {
+      let docs = await sap.getAll<SapDocument>(company.id, path, cap);
+      if (docs.length >= cap) truncated = true;
+      if (linesPath) {
+        const lineRows = await sap.getAll<SapCrossjoinRow>(company.id, linesPath, cap * 10);
+        if (lineRows.length >= cap * 10) truncated = true;
+        docs = attachLines(docs, lineRows, entity.name);
       }
-      const rows: Array<Record<string, unknown>> = [];
-      for (const { entity, path } of sapFamilyPaths(family, window, lines)) {
-        const docs = await sap.getAll<SapDocument>(company.id, path, cap);
-        if (docs.length >= cap) truncated = true;
-        rows.push(...sapDocumentRows(docs, entity, company, lookups, lines));
-      }
-      return rows;
-      })()
-    );
+      rows.push(
+        ...sapDocumentRows(docs, entity, company, lookups, lines, {
+          includeCancelled: family.includeCancelled,
+          buyerFallback: family.group === 'sales' ? 'Sin vendedor' : 'Sin comprador',
+        })
+      );
+    }
   }
-  const rows = perCompany.flat();
   return { rows, truncated: truncated || rows.length > cap, companyId: companies.length === 1 ? companies[0].id : null };
 }
 
@@ -256,8 +274,7 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
       if (!deps.sap) throw new SourceUserError('Las fuentes de SAP no están disponibles.', 503);
       const earliestSap = salesWindow(config.maxLookbackMonths, now()).from;
       const w = { from: req.window.from < earliestSap ? earliestSap : req.window.from, to: req.window.to };
-      const needItemGroups = fields.some((f) => f.columnName?.toLowerCase() === 'itemgroup');
-      const sapRows = await loadSapRows(config, viewer, w, req.lines, needItemGroups, deps.sap);
+      const sapRows = await loadSapRows(config, viewer, w, req.lines, columns, deps.sap);
       return { facts: toFacts(sapRows.rows.slice(0, config.maxFacts), fields), truncated: sapRows.truncated, companyId: sapRows.companyId };
     }
     const needsDepartments = config.rules.some((r) => r.type === 'department');

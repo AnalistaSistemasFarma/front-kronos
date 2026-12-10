@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SAP_COLUMN_NAMES, sapDocumentRows, sapFamilyPaths, SAP_FAMILIES, type SapDocument } from '../sap-documents';
+import { attachLines, familyColumnNames, SAP_COLUMN_NAMES, sapDocumentRows, sapFamilyPaths, SAP_FAMILIES, type SapDocument } from '../sap-documents';
 import { buildCatalogSource, buildModel, type CatalogSapDeps } from '../source-factory';
 import { baseCatalogEntry } from '../entry';
 import { checkSourceConfig } from '../validate';
@@ -92,8 +92,15 @@ describe('purchases_summary through the catalog (configuration, not code)', () =
       if (path.startsWith('SalesPersons')) return [{ SalesEmployeeCode: 5, SalesEmployeeName: 'Compras Ana' }];
       if (path.startsWith('Items?')) return [{ ItemCode: 'A1', ItemsGroupCode: 7 }];
       if (path.startsWith('ItemGroups')) return [{ Number: 7, GroupName: 'Medicamentos' }];
-      if (path.startsWith('PurchaseInvoices')) return companyId === 3 ? [invoice] : [{ ...invoice, DocEntry: 99, CardName: 'GSS Proveedor' }];
-      if (path.startsWith('PurchaseCreditNotes')) return companyId === 3 ? [credit] : [];
+      const crossjoin = (entity: string, docs: SapDocument[]) =>
+        docs.flatMap((d) => (d.DocumentLines ?? []).map((l, i) => ({ [entity]: { DocEntry: d.DocEntry }, [`${entity}/DocumentLines`]: { LineNum: i, ...l } })));
+      const strip = (docs: SapDocument[]) => docs.map(({ DocumentLines: _lines, ...h }) => h);
+      const inv = companyId === 3 ? [invoice] : [{ ...invoice, DocEntry: 99, CardName: 'GSS Proveedor' }];
+      const cns = companyId === 3 ? [credit] : [];
+      if (path.startsWith('$crossjoin(PurchaseInvoices,')) return crossjoin('PurchaseInvoices', inv);
+      if (path.startsWith('$crossjoin(PurchaseCreditNotes,')) return crossjoin('PurchaseCreditNotes', cns);
+      if (path.startsWith('PurchaseInvoices')) return strip(inv);
+      if (path.startsWith('PurchaseCreditNotes')) return strip(cns);
       return [];
     });
     const sap: CatalogSapDeps = { enabled: true, companies: async () => [{ id: 3, name: 'ONELATAMPHARMA' }, { id: 8, name: 'GSS' }, { id: 1, name: 'FARMALOGICA S.A.' }], getAll: getAll as unknown as CatalogSapDeps['getAll'] };
@@ -150,5 +157,58 @@ describe('purchases_summary through the catalog (configuration, not code)', () =
     const set = await built.definition.loadFacts!({ ...viewer, companyIds: [5] }, { window: { from: '2026-06-01', to: '2026-12-10' }, lines: false }, baseCatalogEntry(entry, built), undefined as never);
     expect(set.facts).toEqual([]);
     expect(getAll).not.toHaveBeenCalled();
+  });
+});
+
+describe('generic SAP document families (purchase orders and the rest)', () => {
+  const po = SAP_FAMILIES.get('purchase_orders')!;
+  const [entity] = po.entities;
+  const company = { id: 1, name: 'FARMALOGICA S.A.' };
+  const lookups = { salesPeople: new Map([[5, 'Compras Ana']]), itemGroups: new Map([['A1', 'Materia prima']]), partnerGroups: new Map([['P1', 'Proveedores nacionales']]) };
+  const open: SapDocument = { ...invoice, DocEntry: 1, DocNum: 7, CardCode: 'P1', CreationDate: '2026-11-02', DocumentStatus: 'bost_Open' };
+  const closed: SapDocument = { ...invoice, DocEntry: 2, DocNum: 8, DocumentStatus: 'bost_Close' };
+  const cancelledPo: SapDocument = { ...invoice, DocEntry: 3, DocNum: 9, Cancelled: 'tYES', DocumentStatus: 'bost_Close' };
+
+  it('the main families exist, each with the standard columns', () => {
+    for (const key of ['purchase_requests', 'purchase_orders', 'goods_receipt_po', 'ap_invoices', 'ap_credit_notes', 'sales_quotations', 'sales_orders', 'deliveries', 'ar_invoices', 'ar_credit_notes']) {
+      const f = SAP_FAMILIES.get(key)!;
+      expect(f.includeCancelled).toBe(true);
+      const cols = familyColumnNames(key);
+      for (const c of ['CompanyName', 'DocNum', 'DocDate', 'CardName', 'SalesPersonName', 'DocStatus', 'DocCurrency', 'NetAmount', 'ItemCode', 'ItemGroup', 'Quantity', 'CancelledPct', 'LineKey']) expect(cols).toContain(c);
+    }
+    expect(familyColumnNames('nope')).toEqual([]);
+  });
+
+  it('paths: header GET plus a $crossjoin with a short line $select', () => {
+    const [p] = sapFamilyPaths(po, { from: '2025-01-01', to: '2026-11-30' }, true);
+    expect(p.path).toContain('PurchaseOrders?$select=');
+    expect(p.path).toContain('CreationDate,DocumentStatus');
+    expect(p.linesPath).toMatch(/^\$crossjoin\(PurchaseOrders,PurchaseOrders\/DocumentLines\)\?\$expand=PurchaseOrders\(\$select=DocEntry\)/);
+    expect(p.linesPath).toContain("PurchaseOrders/DocDate ge '2025-01-01' and PurchaseOrders/DocDate le '2026-11-30'");
+    expect(sapFamilyPaths(po, { from: '2025-01-01', to: '2026-11-30' }, false)[0].linesPath).toBeUndefined();
+  });
+
+  it('cancelled documents stay (status, % cancelled) but never add amounts or lines', () => {
+    const rows = sapDocumentRows([open, closed, cancelledPo], entity, company, lookups, false, { includeCancelled: true });
+    expect(rows.map((r) => r.DocStatus)).toEqual(['Abierto', 'Cerrado', 'Cancelado']);
+    expect(rows.map((r) => r.NetAmount)).toEqual([1000, 1000, null]);
+    expect(rows.map((r) => r.CancelledPct)).toEqual([0, 0, 100]);
+    expect(rows.map((r) => r.ActiveDocKey)).toEqual(['1-PurchaseOrders-1', '1-PurchaseOrders-2', null]);
+    expect(rows[2].CancelledDocKey).toBe('1-PurchaseOrders-3');
+    expect(rows[0]).toMatchObject({ DocLabel: 'OC 7 · Proveedor Uno', CardGroup: 'Proveedores nacionales', CreationDate: '2026-11-02' });
+  });
+
+  it('line facts: document-level values only on the first line; $crossjoin rows attach by DocEntry', () => {
+    const cj = [
+      { PurchaseOrders: { DocEntry: 1 }, 'PurchaseOrders/DocumentLines': { LineNum: 1, ItemCode: null, ItemDescription: 'Flete', Quantity: 0, LineTotal: 400 } },
+      { PurchaseOrders: { DocEntry: 1 }, 'PurchaseOrders/DocumentLines': { LineNum: 0, ItemCode: 'A1', Quantity: 10, LineTotal: 600 } },
+      { PurchaseOrders: { DocEntry: 3 }, 'PurchaseOrders/DocumentLines': { LineNum: 0, ItemCode: 'A1', Quantity: 1, LineTotal: 50 } },
+    ];
+    const docs = attachLines([{ ...open, DocumentLines: undefined, DiscountPercent: 0 }, { ...cancelledPo, DocumentLines: undefined }], cj, 'PurchaseOrders');
+    const rows = sapDocumentRows(docs, entity, company, lookups, true, { includeCancelled: true });
+    expect(rows.map((r) => r.ItemGroup)).toEqual(['Materia prima', 'Servicios', 'Materia prima']);
+    expect(rows.map((r) => r.CancelledPct)).toEqual([0, null, 100]);
+    expect(rows.map((r) => r.LineKey)).toEqual(['1-PurchaseOrders-1-0', '1-PurchaseOrders-1-1', null]);
+    expect(rows.map((r) => r.NetAmount)).toEqual([600, 400, null]);
   });
 });

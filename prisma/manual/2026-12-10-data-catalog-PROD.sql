@@ -48,7 +48,7 @@ IF OBJECT_ID(N'dbo.data_catalog_source', N'U') IS NULL
     max_lookback_months INT            NOT NULL CONSTRAINT data_catalog_source_lookback_df DEFAULT (24)
                         CONSTRAINT data_catalog_source_lookback_ck CHECK (max_lookback_months BETWEEN 1 AND 36),
     max_facts           INT            NOT NULL CONSTRAINT data_catalog_source_facts_df DEFAULT (5000)
-                        CONSTRAINT data_catalog_source_facts_ck CHECK (max_facts BETWEEN 1 AND 20000),
+                        CONSTRAINT data_catalog_source_facts_ck CHECK (max_facts BETWEEN 1 AND 100000),
     summary_label       NVARCHAR(120)  NULL,
     override_code       BIT            NOT NULL CONSTRAINT data_catalog_source_override_df DEFAULT (0),
     version             INT            NOT NULL CONSTRAINT data_catalog_source_version_df DEFAULT (1),
