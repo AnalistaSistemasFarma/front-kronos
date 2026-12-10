@@ -1,0 +1,64 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { archiveOwnedPage, openPage, savePage } from '../../../../lib/my-dashboards/service';
+import { dbDeps, errorResponse, NO_STORE, parseId, sessionViewer } from '../../../../lib/my-dashboards/server';
+
+/**
+ * One page of "Mis tableros".
+ *   GET    -> { id, title, isOwner, version, spec (owner only), tree }  tree = data resolved NOW with the VIEWER's permissions
+ *   PUT    { title, spec } -> new version (owner only)
+ *   DELETE -> archive (owner only)
+ */
+type Ctx = { params: Promise<{ id: string }> };
+
+export async function GET(_request: NextRequest, { params }: Ctx) {
+  try {
+    const viewer = await sessionViewer();
+    if (!viewer) return NextResponse.json({ error: 'No autenticado' }, { status: 401, headers: NO_STORE });
+    const id = parseId((await params).id);
+    if (!id) return NextResponse.json({ error: 'Tablero inválido' }, { status: 400, headers: NO_STORE });
+    const { page, tree, isOwner } = await openPage(dbDeps, viewer, id);
+    return NextResponse.json(
+      {
+        id: page.id,
+        title: page.title,
+        isOwner,
+        version: page.version,
+        authorAgentCode: page.authorAgentCode,
+        updatedAt: page.updatedAt,
+        // The definition is shown only to the owner (it is their design; others only see the result).
+        spec: isOwner ? page.spec : null,
+        tree,
+      },
+      { headers: NO_STORE }
+    );
+  } catch (error) {
+    return errorResponse(error, 'GET page');
+  }
+}
+
+export async function PUT(request: NextRequest, { params }: Ctx) {
+  try {
+    const viewer = await sessionViewer();
+    if (!viewer) return NextResponse.json({ error: 'No autenticado' }, { status: 401, headers: NO_STORE });
+    const id = parseId((await params).id);
+    if (!id) return NextResponse.json({ error: 'Tablero inválido' }, { status: 400, headers: NO_STORE });
+    const body = await request.json().catch(() => ({}));
+    const saved = await savePage(dbDeps, viewer, { pageId: id, title: body?.title, spec: body?.spec, agentCode: null });
+    return NextResponse.json(saved, { headers: NO_STORE });
+  } catch (error) {
+    return errorResponse(error, 'PUT page');
+  }
+}
+
+export async function DELETE(_request: NextRequest, { params }: Ctx) {
+  try {
+    const viewer = await sessionViewer();
+    if (!viewer) return NextResponse.json({ error: 'No autenticado' }, { status: 401, headers: NO_STORE });
+    const id = parseId((await params).id);
+    if (!id) return NextResponse.json({ error: 'Tablero inválido' }, { status: 400, headers: NO_STORE });
+    await archiveOwnedPage(dbDeps, viewer, id);
+    return NextResponse.json({ ok: true }, { headers: NO_STORE });
+  } catch (error) {
+    return errorResponse(error, 'DELETE page');
+  }
+}

@@ -20,8 +20,12 @@ import { ALLOWED_OPENUI_COMPONENTS, OPENUI_LIMITS, chatUiLibrary } from './libra
 
 export type ChatUiTone = 'primary' | 'danger' | 'default';
 
-export type ChatUiNode =
-  | { kind: 'stack'; direction: 'row' | 'column'; children: ChatUiNode[] }
+/**
+ * Leaf nodes the renderer can draw. `notice` is never produced by the chat
+ * parser: the dashboard resolver (lib/my-dashboards) uses it for a data source
+ * the viewer may not read or that failed.
+ */
+export type ChatUiLeaf =
   | { kind: 'table'; caption?: string; columns: string[]; rows: string[][]; hiddenRows: number }
   | {
       kind: 'chart';
@@ -36,15 +40,21 @@ export type ChatUiNode =
       title: string;
       description?: string;
       options: { label: string; reply: string; tone: ChatUiTone }[];
-    };
+    }
+  | { kind: 'notice'; tone: 'info' | 'warning'; title: string; text: string };
+
+/** A normalized tree whose leaves are ChatUiLeaf or an extension node X (see parseOpenUiWith). */
+export type ChatUiNodeOf<X> = { kind: 'stack'; direction: 'row' | 'column'; children: ChatUiNodeOf<X>[] } | ChatUiLeaf | X;
+
+export type ChatUiNode = ChatUiNodeOf<never>;
 
 export type ChatUiParseResult =
   | { ok: true; root: ChatUiNode }
   | { ok: false; reason: string };
 
-class ChatUiPolicyError extends Error {}
+export class ChatUiPolicyError extends Error {}
 
-function fail(reason: string): never {
+export function fail(reason: string): never {
   throw new ChatUiPolicyError(reason);
 }
 
@@ -53,7 +63,7 @@ function parser() {
   return (cachedParser ??= createParser(chatUiLibrary.toJSONSchema(), 'Stack'));
 }
 
-function text(value: unknown, max: number, field: string): string {
+export function text(value: unknown, max: number, field: string): string {
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   if (typeof value === 'boolean') return value ? 'Sí' : 'No';
   if (value === null || value === undefined) return '';
@@ -62,37 +72,48 @@ function text(value: unknown, max: number, field: string): string {
   return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed;
 }
 
-function requiredText(value: unknown, max: number, field: string): string {
+export function requiredText(value: unknown, max: number, field: string): string {
   const out = text(value, max, field);
   if (!out) fail(`${field}: required`);
   return out;
 }
 
-function optionalText(value: unknown, max: number, field: string): string | undefined {
+export function optionalText(value: unknown, max: number, field: string): string | undefined {
   if (value === undefined || value === null) return undefined;
   const out = text(value, max, field);
   return out || undefined;
 }
 
-function list(value: unknown, field: string, max: number): unknown[] {
+export function list(value: unknown, field: string, max: number): unknown[] {
   if (!Array.isArray(value)) fail(`${field}: expected a list`);
   if (value.length > max) fail(`${field}: more than ${max} items`);
   return value;
 }
 
-function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T, field: string): T {
+export function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T, field: string): T {
   if (value === undefined || value === null) return fallback;
   if (typeof value === 'string' && (allowed as readonly string[]).includes(value)) return value as T;
   return fail(`${field}: unexpected value`);
 }
 
-function isElement(value: unknown): value is ElementNode {
+export function isElement(value: unknown): value is ElementNode {
   return typeof value === 'object' && value !== null && (value as { type?: unknown }).type === 'element';
 }
 
-function normalize(node: unknown, depth: number): ChatUiNode {
+/**
+ * How a caller extends the closed allowlist (lib/my-dashboards adds the
+ * Source* components). `allowed` REPLACES the chat allowlist; `leaf` normalizes
+ * the extra components and must fail() on anything unexpected.
+ */
+export interface OpenUiExtension<X> {
+  allowed: readonly string[];
+  leaf: (node: ElementNode) => X;
+}
+
+function normalize<X>(node: unknown, depth: number, ext?: OpenUiExtension<X>): ChatUiNodeOf<X> {
   if (!isElement(node)) fail('expected a component');
-  if (!(ALLOWED_OPENUI_COMPONENTS as readonly string[]).includes(node.typeName)) {
+  const allowed: readonly string[] = ext?.allowed ?? ALLOWED_OPENUI_COMPONENTS;
+  if (!allowed.includes(node.typeName)) {
     fail(`component not allowed: ${node.typeName}`);
   }
   if (node.partial) fail('incomplete component');
@@ -100,12 +121,16 @@ function normalize(node: unknown, depth: number): ChatUiNode {
   const p = node.props ?? {};
   const L = OPENUI_LIMITS;
 
+  if (ext && node.typeName !== 'Stack' && !(ALLOWED_OPENUI_COMPONENTS as readonly string[]).includes(node.typeName)) {
+    return ext.leaf(node);
+  }
+
   switch (node.typeName) {
     case 'Stack': {
       if (depth >= L.maxDepth) fail('nesting too deep');
       const children = list(p.children, 'Stack.children', L.maxChildren)
         .filter((child) => child !== null && child !== undefined)
-        .map((child) => normalize(child, depth + 1));
+        .map((child) => normalize(child, depth + 1, ext));
       if (children.length === 0) fail('empty Stack');
       return { kind: 'stack', direction: oneOf(p.direction, ['row', 'column'] as const, 'column', 'Stack.direction'), children };
     }
@@ -195,12 +220,24 @@ function checkParseResult(result: ParseResult): void {
 }
 
 export function parseChatUi(source: string): ChatUiParseResult {
+  return parseOpenUiWith<never>(source, parser);
+}
+
+/**
+ * Same policy as parseChatUi with another parser (library) and an optional
+ * extension of the allowlist. Used by «Mis tableros» (lib/my-dashboards/definition.ts).
+ */
+export function parseOpenUiWith<X>(
+  source: string,
+  getParser: () => ReturnType<typeof createParser>,
+  ext?: OpenUiExtension<X>
+): { ok: true; root: ChatUiNodeOf<X> } | { ok: false; reason: string } {
   if (source.length > OPENUI_LIMITS.maxSourceChars) return { ok: false, reason: 'block too long' };
   if (source.trim().length === 0) return { ok: false, reason: 'empty block' };
   try {
-    const result = parser().parse(source);
+    const result = getParser().parse(source);
     checkParseResult(result);
-    return { ok: true, root: normalize(result.root, 0) };
+    return { ok: true, root: normalize(result.root, 0, ext) };
   } catch (error) {
     if (error instanceof ChatUiPolicyError) return { ok: false, reason: error.message };
     return { ok: false, reason: 'parser error' };

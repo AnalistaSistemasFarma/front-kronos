@@ -6437,3 +6437,145 @@ model ChatVoiceTranscription {
   @@map("chat_voice_transcription")
   @@schema("dbo")
 }
+
+/// «Mis tableros» pilot (2026-12-10, Nicolás Rivera, SynerLink conv 6 msgs 1698–1712).
+/// Catalog of APPROVED data sources for generated dashboards. A page references a source by `source_key`;
+/// the server resolver (lib/my-dashboards/sources) reads the data live with the VIEWER's identity.
+/// company_scope: 'viewer' = the viewer's companies; 'fixed' = only `id_company` (the viewer must belong to it).
+/// allowed_columns: comma list of columns the resolver may return (anything else is dropped).
+/// Script: prisma/manual/2026-12-10-my-dashboards-*.sql.
+model DataSource {
+  id_data_source   Int      @id(map: "data_source_pk") @default(autoincrement())
+  source_key       String   @unique(map: "data_source_key_uq") @db.NVarChar(64)
+  label            String   @db.NVarChar(120)
+  description      String?  @db.NVarChar(500)
+  owner_area       String   @db.NVarChar(120)
+  company_scope    String   @db.NVarChar(20)
+  id_company       Int?
+  allowed_columns  String   @db.NVarChar(1000)
+  excluded_columns String?  @db.NVarChar(1000)
+  row_filter       String   @db.NVarChar(40)
+  max_rows         Int
+  active           Boolean  @default(true, map: "data_source_active_df")
+  created_at       DateTime @default(now(), map: "data_source_created_df") @db.DateTime2
+  updated_at       DateTime @default(now(), map: "data_source_updated_df") @db.DateTime2
+
+  accessRules DataSourceAccess[]
+
+  @@map("data_source")
+  @@schema("dbo")
+}
+
+/// Who may use a data source. A row matches when EVERY non-null criterion matches the user
+/// (company_user, department_user, subprocess_user_company, user.role, user.id). All-null = any user with the menu.
+model DataSourceAccess {
+  id_data_source_access Int      @id(map: "data_source_access_pk") @default(autoincrement())
+  id_data_source        Int
+  id_company            Int?
+  id_department         Int?
+  id_subprocess         Int?
+  user_role             String?  @db.NVarChar(40)
+  id_user               String?  @db.NVarChar(255)
+  note                  String?  @db.NVarChar(300)
+  created_by            String?  @db.NVarChar(255)
+  created_at            DateTime @default(now(), map: "data_source_access_created_df") @db.DateTime2
+
+  source DataSource @relation(fields: [id_data_source], references: [id_data_source], onDelete: Cascade, map: "data_source_access_source_fk")
+
+  @@index([id_data_source], map: "data_source_access_source_idx")
+  @@map("data_source_access")
+  @@schema("dbo")
+}
+
+/// One personal dashboard. Private to the owner; other people see it only through an ACTIVE generated_page_access row.
+/// status: active | archived.
+model GeneratedPage {
+  id_page            Int      @id(map: "generated_page_pk") @default(autoincrement())
+  title              String   @db.NVarChar(200)
+  owner_user_id      String   @db.NVarChar(255)
+  author_agent_code  String?  @db.NVarChar(60)
+  status             String   @default("active", map: "generated_page_status_df") @db.NVarChar(20)
+  current_version_id Int?
+  created_at         DateTime @default(now(), map: "generated_page_created_df") @db.DateTime2
+  updated_at         DateTime @default(now(), map: "generated_page_updated_df") @db.DateTime2
+
+  versions GeneratedPageVersion[]
+  access   GeneratedPageAccess[]
+
+  @@index([owner_user_id, status], map: "generated_page_owner_idx")
+  @@map("generated_page")
+  @@schema("dbo")
+}
+
+/// Every saved definition of a page (OpenUI Lang; never data, never SQL).
+model GeneratedPageVersion {
+  id_version       Int      @id(map: "generated_page_version_pk") @default(autoincrement())
+  id_page          Int
+  version          Int
+  spec             String   @db.NVarChar(Max)
+  spec_hash        String   @db.Char(64)
+  library_version  String   @db.NVarChar(20)
+  created_by       String   @db.NVarChar(255)
+  created_by_agent String?  @db.NVarChar(60)
+  created_at       DateTime @default(now(), map: "generated_page_version_created_df") @db.DateTime2
+
+  page    GeneratedPage             @relation(fields: [id_page], references: [id_page], onDelete: Cascade, map: "generated_page_version_page_fk")
+  sources GeneratedPageDataSource[]
+
+  @@unique([id_page, version], map: "generated_page_version_uq")
+  @@map("generated_page_version")
+  @@schema("dbo")
+}
+
+/// Data sources referenced by a page version.
+model GeneratedPageDataSource {
+  id_page_data_source Int    @id(map: "generated_page_data_source_pk") @default(autoincrement())
+  id_version          Int
+  source_key          String @db.NVarChar(64)
+
+  version GeneratedPageVersion @relation(fields: [id_version], references: [id_version], onDelete: Cascade, map: "generated_page_data_source_version_fk")
+
+  @@unique([id_version, source_key], map: "generated_page_data_source_uq")
+  @@map("generated_page_data_source")
+  @@schema("dbo")
+}
+
+/// Sharing of a page with one person. «Compartir» creates a SynerLink request («Solicitud para compartir tablero»)
+/// and PENDING rows; an administrator approves (active) or rejects. status: pending | active | rejected | revoked.
+model GeneratedPageAccess {
+  id_page_access     Int       @id(map: "generated_page_access_pk") @default(autoincrement())
+  id_page            Int
+  grantee_user_id    String    @db.NVarChar(255)
+  status             String    @default("pending", map: "generated_page_access_status_df") @db.NVarChar(20)
+  id_request_general Int?
+  requested_by       String    @db.NVarChar(255)
+  decided_by         String?   @db.NVarChar(255)
+  created_at         DateTime  @default(now(), map: "generated_page_access_created_df") @db.DateTime2
+  decided_at         DateTime? @db.DateTime2
+
+  page GeneratedPage @relation(fields: [id_page], references: [id_page], onDelete: Cascade, map: "generated_page_access_page_fk")
+
+  @@index([grantee_user_id, status], map: "generated_page_access_grantee_idx")
+  @@map("generated_page_access")
+  @@schema("dbo")
+}
+
+/// Audit of «Mis tableros»: page views, source queries, denials, saves and share requests (who, when, source, rows).
+/// Also feeds the per-user rate limit. event: page_view | query | denied | error | save | share | rate_limited.
+model DataSourceQueryLog {
+  id_log         BigInt   @id(map: "data_source_query_log_pk") @default(autoincrement())
+  event          String   @db.NVarChar(20)
+  id_page        Int?
+  source_key     String?  @db.NVarChar(64)
+  viewer_user_id String   @db.NVarChar(255)
+  agent_code     String?  @db.NVarChar(60)
+  id_company     Int?
+  row_count      Int?
+  duration_ms    Int?
+  detail         String?  @db.NVarChar(400)
+  created_at     DateTime @default(now(), map: "data_source_query_log_created_df") @db.DateTime2
+
+  @@index([viewer_user_id, event, created_at], map: "data_source_query_log_viewer_idx")
+  @@map("data_source_query_log")
+  @@schema("dbo")
+}
