@@ -37,7 +37,10 @@ import {
   type AccessRuleRow,
   type CatalogRow,
   type OwnerFacts,
+  ruleMatches,
+  SOURCE_PARAMS,
 } from './dashboardsPolicy.js';
+import { buildCatalogPolicy, type CatalogFieldRow, type CatalogRuleRow, type CatalogSourcePolicy, type CatalogSourceRow } from './dataCatalogPolicy.js';
 
 export const DASHBOARD_TOOLS = ['dashboard_sources_list', 'dashboard_get', 'dashboard_save'] as const;
 export const MY_DASHBOARDS_URL = '/process/my-dashboards';
@@ -103,14 +106,47 @@ export async function resolveOwner(scope: AuthScope, args: { ownerEmail?: string
   };
 }
 
-export async function ownerAllowedSources(owner: Owner): Promise<CatalogRow[]> {
+/**
+ * Catalog sources ("Catálogo de datos", 2026-12-10) the app would serve, as the OWNER sees them:
+ * fields, params and model built from data_catalog_* rows; 'sensitive' fields only when a
+ * data_source_access row that matches the owner has can_view_sensitive = 1. A key that is also
+ * a code source is included only with override_code. Without the tables: none (code sources only).
+ */
+export async function ownerCatalogPolicies(owner: Owner): Promise<Map<string, CatalogSourcePolicy>> {
+  try {
+    const [sources, fields, rules, grants] = await Promise.all([
+      queryReadOnly<CatalogSourceRow>(Prisma.sql`
+        SELECT cs.id_data_source, ds.source_key, ds.max_rows, cs.max_lookback_months, cs.date_column, cs.override_code
+          FROM data_catalog_source cs INNER JOIN data_source ds ON ds.id_data_source = cs.id_data_source
+         WHERE ds.active = 1`),
+      queryReadOnly<CatalogFieldRow>(Prisma.sql`
+        SELECT id_data_source, field_key, label, kind, data_type, allowed_aggs, default_agg, sensitivity, is_filterable, is_groupable,
+               is_list, hierarchies, derivation, format, sort_order
+          FROM data_catalog_field ORDER BY id_data_source, sort_order, id_field`),
+      queryReadOnly<CatalogRuleRow>(Prisma.sql`SELECT id_data_source, rule_type, rule_key FROM data_catalog_row_rule`),
+      queryReadOnly<AccessRuleRow>(Prisma.sql`
+        SELECT id_data_source, id_company, id_department, id_subprocess, user_role, id_user FROM data_source_access WHERE can_view_sensitive = 1`),
+    ]);
+    const out = new Map<string, CatalogSourcePolicy>();
+    for (const src of sources) {
+      if (SOURCE_PARAMS[src.source_key] && !src.override_code) continue;
+      const granted = grants.some((g) => g.id_data_source === src.id_data_source && ruleMatches(g, owner.facts));
+      out.set(src.source_key, buildCatalogPolicy(src, fields, rules, granted));
+    }
+    return out;
+  } catch {
+    return new Map();
+  }
+}
+
+export async function ownerAllowedSources(owner: Owner, catalogKeys: ReadonlySet<string> = new Set()): Promise<CatalogRow[]> {
   const [catalog, rules] = await Promise.all([
     queryReadOnly<CatalogRow>(Prisma.sql`
       SELECT id_data_source, source_key, label, description, owner_area, company_scope, id_company, active FROM data_source`),
     queryReadOnly<AccessRuleRow>(Prisma.sql`
       SELECT id_data_source, id_company, id_department, id_subprocess, user_role, id_user FROM data_source_access`),
   ]);
-  return allowedSources(catalog, rules, owner.facts);
+  return allowedSources(catalog, rules, owner.facts, catalogKeys);
 }
 
 function textResult(data: unknown, isError = false) {
@@ -142,20 +178,41 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
         const audit = base('dashboard_sources_list', args);
         try {
           const owner = await resolveOwner(ctx.scope, args);
-          const sources = await ownerAllowedSources(owner);
+          const policies = await ownerCatalogPolicies(owner);
+          const sources = await ownerAllowedSources(owner, new Set(policies.keys()));
           await ctx.audit.log({ ...audit, outcome: 'ok', rows: sources.length });
           return textResult({
             owner: { id: owner.id, email: owner.email, name: owner.name },
-            sources: sources.map((s) => ({
-              key: s.source_key,
-              label: s.label,
-              description: s.description,
-              ownerArea: s.owner_area,
-              params: SOURCE_PARAMS_HELP[s.source_key] ?? '',
-              filterableDimensions: SOURCE_MODELS[s.source_key]?.filterable ?? [],
-              dateDimension: SOURCE_MODELS[s.source_key]?.dateDimension ?? null,
-              measures: SOURCE_MODELS[s.source_key]?.measureAggregations ?? {},
-            })),
+            sources: sources.map((s) => {
+              const policy = policies.get(s.source_key);
+              if (policy) {
+                // Catalog source: every approved field, so the agent can build any chart without code.
+                return {
+                  key: s.source_key,
+                  label: s.label,
+                  description: s.description,
+                  ownerArea: s.owner_area,
+                  origin: 'catalog',
+                  params: policy.help,
+                  filterableDimensions: policy.model.filterable,
+                  dateDimension: policy.model.dateDimension,
+                  measures: policy.model.measureAggregations,
+                  fields: policy.fields,
+                  hierarchies: policy.hierarchies,
+                };
+              }
+              return {
+                key: s.source_key,
+                label: s.label,
+                description: s.description,
+                ownerArea: s.owner_area,
+                origin: 'code',
+                params: SOURCE_PARAMS_HELP[s.source_key] ?? '',
+                filterableDimensions: SOURCE_MODELS[s.source_key]?.filterable ?? [],
+                dateDimension: SOURCE_MODELS[s.source_key]?.dateDimension ?? null,
+                measures: SOURCE_MODELS[s.source_key]?.measureAggregations ?? {},
+              };
+            }),
             guide: pageGuide(),
           });
         } catch (err) {
@@ -238,8 +295,12 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
           const title = cleanTitle(args.title);
           if (!title) throw new DashboardRejection('falta el título');
           const spec = args.definition.replace(/\r\n/g, '\n').trim();
-          const sources = await ownerAllowedSources(owner);
-          const check = checkPageDefinition(spec, new Set(sources.map((s) => s.source_key)));
+          const policies = await ownerCatalogPolicies(owner);
+          const sources = await ownerAllowedSources(owner, new Set(policies.keys()));
+          const check = checkPageDefinition(spec, new Set(sources.map((s) => s.source_key)), {
+            params: Object.fromEntries([...policies].map(([k, p]) => [k, p.schema])),
+            models: Object.fromEntries([...policies].map(([k, p]) => [k, p.model])),
+          });
           if (!check.ok) throw new DashboardRejection(check.reason);
           const themeCheck = checkThemeKey(args.theme, owner.companyNames);
           if (!themeCheck.ok) throw new DashboardRejection(themeCheck.reason);

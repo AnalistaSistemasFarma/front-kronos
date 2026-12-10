@@ -9,6 +9,7 @@
  * use fakes.
  */
 import type { ZodTypeAny } from 'zod';
+import { layeredRegistry } from '../../data-catalog/registry-layer';
 import type { SourceParams, SourceView } from '../definition';
 import { checkTimeParams, TIME_PARAMS_HELP } from '../time-intelligence';
 import { aggregate, effectiveModel, type DimensionFilter, type FactRow, type SourceModel } from '../model';
@@ -162,9 +163,17 @@ const olpSalesSummary: SourceDefinition = {
   },
 };
 
-export const SOURCE_REGISTRY: ReadonlyMap<string, SourceDefinition> = new Map(
+/** Sources written in code (reviewed in a PR). */
+export const CODE_SOURCE_REGISTRY: ReadonlyMap<string, SourceDefinition> = new Map(
   [myRequests, olpSalesSummary].map((s) => [s.key, s])
 );
+
+/**
+ * Every source the engine may serve: the code sources plus the catalog sources an administrator
+ * configured in "Catálogo de datos" (lib/data-catalog). A catalog source with the key of a code
+ * source replaces it only when its override_code flag is on.
+ */
+export const SOURCE_REGISTRY: ReadonlyMap<string, SourceDefinition> = layeredRegistry(CODE_SOURCE_REGISTRY);
 
 /** Error text when the params of a source are invalid, or null (used on save and on render). */
 export function checkSourceParams(sourceKey: string, params: SourceParams, view?: SourceView): string | null {
