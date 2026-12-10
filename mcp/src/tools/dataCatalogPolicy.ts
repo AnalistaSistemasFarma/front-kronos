@@ -15,7 +15,7 @@
 import { z, type ZodTypeAny } from 'zod';
 import { TIME_PARAMS_HELP, TIME_PARAMS_SHAPE, type SourceModelMirror } from './dashboardsPolicy.js';
 
-export const CATALOG_AGG = ['sum', 'avg', 'count', 'min', 'max'] as const;
+export const CATALOG_AGG = ['sum', 'avg', 'count', 'min', 'max', 'median'] as const;
 /** Same as SENSITIVE_COLUMN_PATTERN in lib/my-dashboards/columns.ts. */
 export const SENSITIVE_KEY_PATTERN =
   /(cost|margin|gross_?profit|profit|purchase|stock_?price|salary|payroll|wage|identification|document_?number|phone|e_?mail|address|birth|password|secret|token)/i;

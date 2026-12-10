@@ -17,7 +17,7 @@
 import { isSensitiveColumn } from './columns';
 import { compareWeeks } from './week';
 
-export const AGGREGATIONS = ['sum', 'avg', 'count', 'min', 'max'] as const;
+export const AGGREGATIONS = ['sum', 'avg', 'count', 'min', 'max', 'median'] as const;
 export type Aggregation = (typeof AGGREGATIONS)[number];
 
 export type FactValue = string | number | null;
@@ -42,7 +42,8 @@ export interface MeasureDecl {
   label: string;
   aggregations: readonly Aggregation[];
   defaultAggregation: Aggregation;
-  format: 'money' | 'count' | 'number';
+  /** 'percent': the values are already percentages (0–100), e.g. the average of a 0/100 flag = a rate. */
+  format: 'money' | 'count' | 'number' | 'percent';
   /**
    * 'count_distinct_doc' counts distinct values of the `doc` fact field (invoices),
    * instead of adding the field. Only `count` is allowed for those.
@@ -249,10 +250,20 @@ interface Accumulator {
   min: number;
   max: number;
   distinct?: Set<string>;
+  /** Every value, kept only for the median. */
+  values?: number[];
 }
 
-function newAcc(): Accumulator {
-  return { sum: 0, count: 0, min: Number.POSITIVE_INFINITY, max: Number.NEGATIVE_INFINITY };
+function newAcc(keepValues = false): Accumulator {
+  return { sum: 0, count: 0, min: Number.POSITIVE_INFINITY, max: Number.NEGATIVE_INFINITY, ...(keepValues ? { values: [] } : {}) };
+}
+
+/** Median of a list (average of the two central values when the count is even); 0 when empty. */
+export function median(values: readonly number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
 function addTo(acc: Accumulator, row: FactRow, measure: MeasureDecl): void {
@@ -269,6 +280,7 @@ function addTo(acc: Accumulator, row: FactRow, measure: MeasureDecl): void {
   if (!Number.isFinite(v)) return;
   acc.sum += v;
   acc.count += 1;
+  acc.values?.push(v);
   if (v < acc.min) acc.min = v;
   if (v > acc.max) acc.max = v;
 }
@@ -286,6 +298,8 @@ function finish(acc: Accumulator, agg: Aggregation, measure: MeasureDecl): numbe
       return acc.count > 0 ? acc.min : 0;
     case 'max':
       return acc.count > 0 ? acc.max : 0;
+    case 'median':
+      return median(acc.values ?? []);
   }
 }
 
@@ -335,14 +349,15 @@ function orderComparator(order: readonly string[] | undefined): ((a: string, b: 
 export function aggregate(model: SourceModel, facts: readonly FactRow[], q: DataQuery): GroupedResult {
   const filtered = applyFilters(facts, q.filters, q.dateRange, model.dateDimension);
   const decls = q.measures.map((m) => findMeasure(model, m.key)!);
+  const keep = q.measures.map((m) => m.agg === 'median');
   const groups = new Map<string, { keys: string[]; accs: Accumulator[] }>();
-  const totalAccs = decls.map(() => newAcc());
+  const totalAccs = decls.map((_, i) => newAcc(keep[i]));
   for (const row of filtered) {
     const keys = q.groupBy.map((g) => keyOf(row[g] ?? null));
     const id = JSON.stringify(keys);
     let g = groups.get(id);
     if (!g) {
-      g = { keys, accs: decls.map(() => newAcc()) };
+      g = { keys, accs: decls.map((_, i) => newAcc(keep[i])) };
       groups.set(id, g);
     }
     decls.forEach((d, i) => {
@@ -445,23 +460,24 @@ export function pivot(
 ): PivotResult {
   const measure = findMeasure(model, config.values)!;
   const filtered = applyFilters(facts, filters, dateRange, model.dateDimension);
+  const keep = config.agg === 'median';
   const cellAccs = new Map<string, Map<string, Accumulator>>();
   const rowAccs = new Map<string, Accumulator>();
   const colAccs = new Map<string, Accumulator>();
-  const grand = newAcc();
+  const grand = newAcc(keep);
   for (const row of filtered) {
     const r = keyOf(row[config.rows] ?? null);
     const c = config.columns ? keyOf(row[config.columns] ?? null) : '';
     let line = cellAccs.get(r);
     if (!line) cellAccs.set(r, (line = new Map()));
     let acc = line.get(c);
-    if (!acc) line.set(c, (acc = newAcc()));
+    if (!acc) line.set(c, (acc = newAcc(keep)));
     addTo(acc, row, measure);
     let ra = rowAccs.get(r);
-    if (!ra) rowAccs.set(r, (ra = newAcc()));
+    if (!ra) rowAccs.set(r, (ra = newAcc(keep)));
     addTo(ra, row, measure);
     let ca = colAccs.get(c);
-    if (!ca) colAccs.set(c, (ca = newAcc()));
+    if (!ca) colAccs.set(c, (ca = newAcc(keep)));
     addTo(ca, row, measure);
     addTo(grand, row, measure);
   }

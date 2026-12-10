@@ -125,9 +125,10 @@ describe('page definition validation', () => {
   });
 
   it('limits the number of data components per page', () => {
-    const many = Array.from({ length: 13 }, (_, i) => `t${i} = SourceStat("my_requests", {}, "K${i}")`);
-    const spec = [`root = Stack([a, b])`, `a = Stack([${many.slice(0, 7).map((_, i) => `t${i}`).join(', ')}])`, `b = Stack([${many.slice(7).map((_, i) => `t${i + 7}`).join(', ')}])`, ...many].join('\n');
-    expect(parsePageDefinition(spec)).toMatchObject({ ok: false, reason: expect.stringContaining('12') });
+    const many = Array.from({ length: 41 }, (_, i) => `t${i} = SourceStat("my_requests", {}, "K${i}")`);
+    const groups = [0, 11, 22, 33].map((start, g) => `g${g} = Stack([${many.slice(start, start + 11).map((_, i) => `t${start + i}`).join(', ')}])`);
+    const spec = [`root = Stack([g0, g1, g2, g3])`, ...groups, ...many].join('\n');
+    expect(parsePageDefinition(spec)).toMatchObject({ ok: false, reason: expect.stringContaining('40') });
   });
 
   it('on save, every source must be allowed for the OWNER (403) and params must be valid (400)', () => {

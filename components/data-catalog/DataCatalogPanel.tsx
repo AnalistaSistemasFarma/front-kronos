@@ -32,7 +32,7 @@ import {
 } from '@mantine/core';
 import { IconDatabase, IconEye, IconHistory, IconLock, IconPlus, IconRefresh, IconTrash, IconUsers } from '@tabler/icons-react';
 
-type Agg = 'sum' | 'avg' | 'count' | 'min' | 'max';
+type Agg = 'sum' | 'avg' | 'count' | 'min' | 'max' | 'median';
 
 interface Field {
   columnName: string | null;
@@ -129,8 +129,8 @@ interface Options {
   subprocesses: Array<{ id: number; name: string }>;
 }
 
-const AGGS: Agg[] = ['sum', 'avg', 'count', 'min', 'max'];
-const AGG_LABEL: Record<Agg, string> = { sum: 'Suma', avg: 'Promedio', count: 'Conteo', min: 'Mínimo', max: 'Máximo' };
+const AGGS: Agg[] = ['sum', 'avg', 'count', 'min', 'max', 'median'];
+const AGG_LABEL: Record<Agg, string> = { sum: 'Suma', avg: 'Promedio', count: 'Conteo', min: 'Mínimo', max: 'Máximo', median: 'Mediana' };
 const RULE_LABEL: Record<Rule['type'], string> = {
   all: 'Todas las filas',
   company: 'Empresas de quien ve',

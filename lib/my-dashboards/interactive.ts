@@ -44,6 +44,7 @@ import {
 } from './model';
 import { filtersForBlock, type CrossFilter } from './cross-filter';
 import { DEFAULT_LOOKBACK_MONTHS, resolveTimeBlock, timeSpecOf, type TimeSpec } from './time-intelligence';
+import { concentration, multiMeasure, parseMeasureTokens, parseTopTiers } from './analytics';
 import { blockSpecKey } from './live';
 import type { AuditEvent } from './resolve';
 import { resolveSourceNode } from './resolve';
@@ -286,17 +287,19 @@ function measureFormat(m: MeasureDecl | undefined): ChartFormat | undefined {
   if (!m) return undefined;
   if (m.format === 'money') return { currency: true };
   if (m.format === 'number') return { decimals: 0 };
+  if (m.format === 'percent') return { decimals: 1, unit: '%' };
   return undefined;
 }
 
 function formatMeasure(value: number, m: MeasureDecl | undefined, agg: Aggregation): string {
-  if (m?.format === 'money') return formatChartValue(Math.round(value), { currency: true });
-  if (agg === 'avg') return formatChartValue(value, { decimals: 1 });
+  if (m?.format === 'money' && agg !== 'count') return formatChartValue(Math.round(value), { currency: true });
+  if (m?.format === 'percent' && agg !== 'count') return formatChartValue(value, { decimals: 1, unit: '%' });
+  if (agg === 'avg' || agg === 'median') return formatChartValue(value, { decimals: 1 });
   return formatChartValue(value, { decimals: 0 });
 }
 
 function aggLabel(agg: Aggregation): string {
-  return { sum: 'suma', avg: 'promedio', count: 'conteo', min: 'mínimo', max: 'máximo' }[agg];
+  return { sum: 'suma', avg: 'promedio', count: 'conteo', min: 'mínimo', max: 'máximo', median: 'mediana' }[agg];
 }
 
 function measureTitle(m: MeasureDecl, agg: Aggregation): string {
@@ -395,6 +398,9 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
       } else if (params.groupBy) dims.push(String(params.groupBy));
       if (typeof params.series === 'string') dims.push(params.series);
       measures.push(String(params.measure ?? params.values ?? model.measures[0]?.key ?? ''));
+      if (typeof params.measures === 'string') {
+        for (const t of parseMeasureTokens(params.measures)) if (t.kind === 'measure') measures.push(t.key);
+      }
     }
     const lines = needsLineFacts(model, dims, measures, filters.map((f) => f.dimension));
     const maxMonths = lines ? model.maxLineMonths : model.maxMonths;
@@ -428,6 +434,8 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
 
     const time = timeSpecOf(params);
     if (time && node.view !== 'table') return resolveTimeModelBlock(p, base, time, displayCap);
+    if (params.top !== undefined && (node.view === 'chart' || node.view === 'stat')) return resolveConcentrationBlock(p, base, facts);
+    if (typeof params.measures === 'string' && (node.view === 'chart' || node.view === 'table')) return resolveMultiMeasureBlock(p, base, facts, displayCap);
 
     if (node.view === 'pivot') {
       const config = validatePivotConfig(model, { ...(params as Partial<PivotConfig>), ...(state.pivots[String(id)] ?? {}) });
@@ -643,6 +651,99 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
       out.export = {
         columns: [{ label: dim.label, numeric: false }, ...measures.map((m, i) => ({ label: measureTitle(decls[i], m.agg), numeric: true, format: decls[i].format }))],
         rows: result.rows.map((r) => [r.keys[0], ...r.values.map((v, i) => (decls[i].format === 'money' ? Math.round(v) : v))]),
+      };
+    }
+    return out;
+  }
+
+  /** top: share of the total held by the N largest groups (./analytics.ts). */
+  function resolveConcentrationBlock(p: Plan, base: ResolvedBlock, facts: FactRow[]): ResolvedBlock {
+    const { node, model } = p;
+    const params = node.params as Record<string, unknown>;
+    const measure = findMeasure(model, String(params.measure ?? model.measures[0].key));
+    if (!measure) throw new QueryValidationError('unknown measure');
+    const agg = (params.agg as Aggregation | undefined) ?? measure.defaultAggregation;
+    const groupBy = String(params.groupBy ?? '');
+    const dim = findDimension(model, groupBy);
+    if (!dim?.groupable) throw new QueryValidationError(`dimension not groupable: ${groupBy}`);
+    const tiers = parseTopTiers(params.top);
+    const r = concentration(model, facts, { filters: p.filters, dateRange: p.dateFilter }, groupBy, { key: measure.key, agg }, tiers);
+    const pctFormat = { decimals: 1, unit: '%' };
+    if (node.view === 'stat') {
+      const leaf: ChatUiLeaf = {
+        kind: 'stat',
+        label: node.title ?? `Top ${tiers[0]} de ${dim.label}`,
+        value: formatChartValue(r.values[0] ?? 0, pctFormat),
+        hint: node.hint ?? `del total de ${measure.label.toLowerCase()} (${r.groups} en total)`,
+      };
+      const out: ResolvedBlock = { ...base, leaf };
+      if (exportMode) out.export = { columns: [{ label: 'Indicador', numeric: false }, { label: 'Valor %', numeric: true, format: 'percent' }], rows: [[leaf.label, r.values[0] ?? 0]] };
+      return out;
+    }
+    const leaf: ChatUiLeaf =
+      r.groups === 0
+        ? { kind: 'notice', tone: 'info', title: node.title ?? 'Gráfico', text: 'Sin datos con los filtros actuales.' }
+        : { kind: 'chart', chartType: node.chartType ?? 'barH', title: node.title, labels: r.labels, series: [{ name: `% de ${measure.label}`, values: r.values }], format: pctFormat };
+    const out: ResolvedBlock = { ...base, leaf };
+    if (exportMode) out.export = { columns: [{ label: dim.label, numeric: false }, { label: `% de ${measure.label}`, numeric: true, format: 'percent' }], rows: r.labels.map((l, i) => [l, r.values[i]]) };
+    return out;
+  }
+
+  /** measures: several series (chart, the last one a line on a combo) or columns (table) (./analytics.ts). */
+  function resolveMultiMeasureBlock(p: Plan, base: ResolvedBlock, facts: FactRow[], displayCap: (n: number) => number): ResolvedBlock {
+    const { node, model, entry } = p;
+    const params = node.params as Record<string, unknown>;
+    const groupBy = String(params.groupBy ?? '');
+    const dim = findDimension(model, groupBy);
+    if (!dim?.groupable) throw new QueryValidationError(`dimension not groupable: ${groupBy}`);
+    const chrono = dim.kind === 'month' || dim.kind === 'date' || dim.kind === 'week';
+    const requested = typeof params.limit === 'number' ? params.limit : 15;
+    const limit =
+      node.view === 'chart'
+        ? exportMode
+          ? entry.maxRows
+          : Math.min(OPENUI_LIMITS.maxChartLabels, chrono ? OPENUI_LIMITS.maxChartLabels : requested, entry.maxRows)
+        : displayCap(chrono ? OPENUI_LIMITS.maxTableRows : Math.max(requested, 1));
+    const sort = params.sort === 'asc' || params.sort === 'desc' ? params.sort : undefined;
+    const r = multiMeasure(model, facts, { groupBy: [groupBy], filters: p.filters, dateRange: p.dateFilter, limit, sort }, String(params.measures));
+    const fmtOf = (f: string, agg: Aggregation) =>
+      f === 'percent' ? { decimals: 1, unit: '%' } : f === 'money' && agg !== 'count' ? { currency: true } : { decimals: agg === 'avg' || agg === 'median' ? 1 : 0 };
+    const interaction: BlockInteraction | undefined = dim.filterable ? { mode: 'filter', dimension: groupBy, dimensionLabel: dim.label, keys: r.keys } : undefined;
+    let leaf: ChatUiLeaf;
+    if (node.view === 'chart') {
+      const combo = node.chartType === 'combo';
+      const sliced = node.chartType === 'pie' || node.chartType === 'donut' || node.chartType === 'funnel';
+      const series = sliced ? r.series.slice(0, 1) : r.series.slice(0, OPENUI_LIMITS.maxChartSeries);
+      const left = combo ? series.slice(0, -1) : series;
+      const last = series[series.length - 1];
+      const leftFmt = fmtOf(left[0]?.format ?? 'number', left[0]?.agg ?? 'sum');
+      const format = { ...leftFmt, ...(combo && last ? { rightUnit: last.format === 'percent' ? '%' : undefined } : {}) };
+      leaf =
+        r.keys.length === 0
+          ? { kind: 'notice', tone: 'info', title: node.title ?? 'Gráfico', text: 'Sin datos con los filtros actuales.' }
+          : {
+              kind: 'chart',
+              chartType: node.chartType ?? 'bar',
+              title: node.title,
+              labels: r.keys.map((k) => k.slice(0, OPENUI_LIMITS.maxLabelChars)),
+              series: series.map((x) => ({ name: x.name.slice(0, OPENUI_LIMITS.maxLabelChars), values: x.values })),
+              format,
+            };
+    } else {
+      const shown = r.series.slice(0, OPENUI_LIMITS.maxTableColumns - 1);
+      leaf = {
+        kind: 'table',
+        caption: node.title,
+        columns: [dim.label, ...shown.map((x) => x.name)],
+        rows: r.keys.map((k, i) => [k, ...shown.map((x) => formatChartValue(x.values[i] ?? 0, fmtOf(x.format, x.agg)))]),
+        hiddenRows: r.hiddenRows,
+      };
+    }
+    const out: ResolvedBlock = { ...base, leaf, interaction, truncated: base.truncated || r.hiddenRows > 0 };
+    if (exportMode) {
+      out.export = {
+        columns: [{ label: dim.label, numeric: false }, ...r.series.map((x) => ({ label: x.name, numeric: true, format: x.format }))],
+        rows: r.keys.map((k, i) => [k, ...r.series.map((x) => x.values[i] ?? 0)]),
       };
     }
     return out;

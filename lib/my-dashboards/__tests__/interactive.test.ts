@@ -93,7 +93,7 @@ describe('source contract: validation against the declaration', () => {
     const deps = { allowedSourceKeys: new Set(['olp_sales_summary']), checkParams: checkSourceParams, checkFilter: checkPageFilter };
     expect(validatePageDefinition(spec('Slicer("zone", "Zona")'), deps).ok).toBe(true);
     expect(validatePageDefinition(spec('Slicer("cost", "Costo")'), deps)).toMatchObject({ ok: false, status: 400 });
-    expect(validatePageDefinition(spec('DateRange("date", "Fecha", 24)'), deps)).toMatchObject({ ok: false });
+    expect(validatePageDefinition(spec('DateRange("date", "Fecha", 25)'), deps)).toMatchObject({ ok: false });
   });
 });
 
