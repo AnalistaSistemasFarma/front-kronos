@@ -7,7 +7,6 @@
  */
 import 'server-only';
 import { sendServerMessage } from '../../email/sendServerMessage';
-import { createAndSendNotifications } from '../../notifications.js';
 import { prisma } from '../../prisma';
 import type { SecuritySettings } from './settings';
 
@@ -67,14 +66,17 @@ export async function handleAccountLocked(event: LockedAccountEvent, settings: S
   }
   if (settings.notifyAdminsOnLockout) {
     tasks.push(
-      adminEmails().then((emails) =>
-        createAndSendNotifications(emails, {
+      adminEmails().then(async (emails) => {
+        // Lazy: notifications.js pulls dbconfig.js; loading it only when a lock happens keeps the
+        // NextAuth route light for every module (and test) that imports authOptions.
+        const { createAndSendNotifications } = await import('../../notifications.js');
+        return createAndSendNotifications(emails, {
           title: 'Cuenta bloqueada por intentos fallidos',
           body: `${event.userName || event.userEmail || event.identifier}: ${event.failedAttempts} intentos fallidos; bloqueada ${untilText(event.lockedUntil)}.`,
           url: '/process/administration/users',
           tag: 'account-lockout',
-        })
-      )
+        });
+      })
     );
   }
   const results = await Promise.allSettled(tasks);
