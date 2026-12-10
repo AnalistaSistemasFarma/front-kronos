@@ -10,7 +10,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Anchor, Badge, Box, Breadcrumbs, Button, CloseButton, Group, Loader, LoadingOverlay, MultiSelect, Stack, Text, TextInput } from '@mantine/core';
-import { IconDownload, IconFilterOff, IconRefresh } from '@tabler/icons-react';
+import { IconDownload, IconFilterOff, IconPresentation, IconPrinter, IconRefresh } from '@tabler/icons-react';
 import { ChartView } from '../chat/openui/ChatUiCharts';
 import { DataTableView, NoticeView, StatCardView } from '../chat/openui/ChatUiBlock';
 import PivotTableView from './PivotTableView';
@@ -248,7 +248,7 @@ export default function InteractiveDashboard({
   const [data, setData] = useState<InteractiveResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<'xlsx' | 'pptx' | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const abortRef = useRef<AbortController | null>(null);
   const freshRef = useRef(false);
@@ -363,11 +363,11 @@ export default function InteractiveDashboard({
     setState((s) => ({ ...s }));
   };
 
-  const exportXlsx = async () => {
-    setExporting(true);
+  const exportFile = async (format: 'xlsx' | 'pptx') => {
+    setExporting(format);
     setError(null);
     try {
-      const r = await fetch(`/api/my-dashboards/${encodeURIComponent(pageId)}/export`, {
+      const r = await fetch(`/api/my-dashboards/${encodeURIComponent(pageId)}/export${format === 'pptx' ? '?format=pptx' : ''}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(toBody(state, false)),
@@ -381,13 +381,13 @@ export default function InteractiveDashboard({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') ?? '')?.[1] ?? `tablero-${pageId}.xlsx`;
+      a.download = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') ?? '')?.[1] ?? `tablero-${pageId}.${format}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
     } finally {
-      setExporting(false);
+      setExporting(null);
     }
   };
 
@@ -420,8 +420,14 @@ export default function InteractiveDashboard({
           <Button size='xs' variant='default' leftSection={<IconRefresh size={14} />} onClick={refresh} loading={loading}>
             Actualizar
           </Button>
-          <Button size='xs' variant='light' leftSection={<IconDownload size={14} />} onClick={() => void exportXlsx()} loading={exporting} disabled={!data}>
+          <Button size='xs' variant='light' leftSection={<IconDownload size={14} />} onClick={() => void exportFile('xlsx')} loading={exporting === 'xlsx'} disabled={!data || exporting !== null}>
             Exportar a Excel
+          </Button>
+          <Button size='xs' variant='light' leftSection={<IconPresentation size={14} />} onClick={() => void exportFile('pptx')} loading={exporting === 'pptx'} disabled={!data || exporting !== null}>
+            Exportar a PowerPoint
+          </Button>
+          <Button size='xs' variant='subtle' leftSection={<IconPrinter size={14} />} onClick={() => window.print()} disabled={!data}>
+            PDF
           </Button>
         </Group>
       </Group>
