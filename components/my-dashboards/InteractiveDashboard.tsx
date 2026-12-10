@@ -15,6 +15,7 @@ import { ChartView } from '../chat/openui/ChatUiCharts';
 import { DataTableView, NoticeView, StatCardView } from '../chat/openui/ChatUiBlock';
 import PivotTableView from './PivotTableView';
 import { toggleCrossFilter, type CrossFilter } from '../../lib/my-dashboards/cross-filter';
+import { changedBlockIds, changedChipText } from '../../lib/my-dashboards/live';
 import type { InteractiveResult, LayoutNode, ResolvedBlock, Slicer } from '../../lib/my-dashboards/interactive';
 import type { DateRangeValue, PivotConfig } from '../../lib/my-dashboards/model';
 
@@ -59,7 +60,10 @@ function BlockView({
   onDrill,
   onPivot,
   labels,
+  changedChip,
 }: {
+  /** Text of the "just changed" chip when a new version changed this block (glow ~2 s). */
+  changedChip?: string | null;
   block: ResolvedBlock;
   state: ViewState;
   onCross: (block: ResolvedBlock, index: number) => void;
@@ -73,7 +77,17 @@ function BlockView({
   const onSelect = clickable ? (i: number) => onCross(block, i) : undefined;
   const leaf = block.leaf;
   return (
-    <Box style={{ minWidth: 0 }} data-testid={`dashboard-block-${block.id}`}>
+    <Box
+      style={{ minWidth: 0 }}
+      className={`dash-block${changedChip ? ' dash-block--changed' : ''}`}
+      data-testid={`dashboard-block-${block.id}`}
+      data-changed={changedChip ? 'true' : undefined}
+    >
+      {changedChip && (
+        <span className='dash-block__chip' role='status'>
+          {changedChip}
+        </span>
+      )}
       {block.drill && (
         <Group gap={6} mb={4} wrap='wrap'>
           <Breadcrumbs separator='›' separatorMargin={4}>
@@ -120,6 +134,7 @@ function BlockView({
 
 function LayoutView(props: {
   node: LayoutNode;
+  changed: { ids: ReadonlySet<number>; chip: string } | null;
   blocks: Map<number, ResolvedBlock>;
   state: ViewState;
   onCross: (block: ResolvedBlock, index: number) => void;
@@ -130,7 +145,7 @@ function LayoutView(props: {
   const { node, blocks } = props;
   if (node.kind === 'block') {
     const block = blocks.get(node.id);
-    return block ? <BlockView {...props} block={block} /> : null;
+    return block ? <BlockView {...props} block={block} changedChip={props.changed?.ids.has(block.id) ? props.changed.chip : null} /> : null;
   }
   if (node.direction === 'row') {
     return (
@@ -210,7 +225,25 @@ function SlicerBar({ slicers, state, setState }: { slicers: Slicer[]; state: Vie
   );
 }
 
-export default function InteractiveDashboard({ pageId, reloadKey }: { pageId: string; reloadKey: number }) {
+export interface DashboardChangeNotice {
+  /** Increments with every new current version (agent save, own save or undo). */
+  token: number;
+  /** Who made the change, for the chip ("Orus acaba de cambiar esto"); null = a person. */
+  author: string | null;
+}
+
+const CHANGED_HIGHLIGHT_MS = 2400;
+
+export default function InteractiveDashboard({
+  pageId,
+  reloadKey,
+  changeNotice = null,
+}: {
+  pageId: string;
+  reloadKey: number;
+  /** A new version arrived: once its data loads, the blocks whose definition changed glow. */
+  changeNotice?: DashboardChangeNotice | null;
+}) {
   const [state, setStateRaw] = useState<ViewState>(EMPTY);
   const [data, setData] = useState<InteractiveResult | null>(null);
   const [loading, setLoading] = useState(true);
@@ -219,6 +252,23 @@ export default function InteractiveDashboard({ pageId, reloadKey }: { pageId: st
   const [now, setNow] = useState(() => Date.now());
   const abortRef = useRef<AbortController | null>(null);
   const freshRef = useRef(false);
+  const lastBlocksRef = useRef<ResolvedBlock[] | null>(null);
+  const pendingChangeRef = useRef<{ before: ResolvedBlock[] | null; author: string | null } | null>(null);
+  const [changed, setChanged] = useState<{ ids: ReadonlySet<number>; chip: string } | null>(null);
+
+  // A new version was announced: remember the blocks shown before it to diff when the data arrives.
+  const noticeToken = changeNotice?.token ?? 0;
+  const noticeAuthor = changeNotice?.author ?? null;
+  useEffect(() => {
+    if (!noticeToken) return;
+    pendingChangeRef.current = { before: lastBlocksRef.current, author: noticeAuthor };
+  }, [noticeToken, noticeAuthor]);
+
+  useEffect(() => {
+    if (!changed) return;
+    const t = window.setTimeout(() => setChanged(null), CHANGED_HIGHLIGHT_MS);
+    return () => window.clearTimeout(t);
+  }, [changed]);
 
   const setState = useCallback((fn: (s: ViewState) => ViewState) => setStateRaw((s) => fn(s)), []);
 
@@ -242,7 +292,15 @@ export default function InteractiveDashboard({ pageId, reloadKey }: { pageId: st
         if (!r.ok) {
           setError(d.error ?? 'No se pudo consultar el tablero.');
         } else {
-          setData(d as InteractiveResult);
+          const result = d as InteractiveResult;
+          const pending = pendingChangeRef.current;
+          if (pending) {
+            pendingChangeRef.current = null;
+            const ids = changedBlockIds(pending.before, result.blocks);
+            if (ids.length > 0) setChanged({ ids: new Set(ids), chip: changedChipText(pending.author) });
+          }
+          lastBlocksRef.current = result.blocks;
+          setData(result);
           setNow(Date.now());
         }
       } catch (e) {
@@ -400,7 +458,7 @@ export default function InteractiveDashboard({ pageId, reloadKey }: { pageId: st
         data && (
           <Box pos='relative' className='chat-ui' data-testid='interactive-dashboard'>
             <LoadingOverlay visible={loading} zIndex={5} overlayProps={{ blur: 1, backgroundOpacity: 0.25 }} loaderProps={{ size: 'sm' }} />
-            <LayoutView node={data.layout} blocks={blocks} state={state} onCross={onCross} onDrill={onDrill} onPivot={onPivot} labels={labels} />
+            <LayoutView node={data.layout} changed={changed} blocks={blocks} state={state} onCross={onCross} onDrill={onDrill} onPivot={onPivot} labels={labels} />
           </Box>
         )
       )}

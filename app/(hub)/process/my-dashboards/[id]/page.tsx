@@ -7,12 +7,33 @@
  * The owner can edit the definition, archive the page or ask to share it (that creates a SynerLink request;
  * nothing is shared until an administrator approves it).
  */
-import { use, useCallback, useEffect, useState } from 'react';
+import { use, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Alert, Anchor, Badge, Button, Group, Loader, Modal, Stack, Text, Textarea, TextInput } from '@mantine/core';
-import { IconArrowLeft, IconShare } from '@tabler/icons-react';
+import dynamic from 'next/dynamic';
+import { Alert, Anchor, Badge, Button, Group, Loader, Menu, Modal, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { IconArrowBackUp, IconArrowLeft, IconHistory, IconShare, IconSparkles } from '@tabler/icons-react';
 import DashboardPageShell from '@/components/dashboard/DashboardPageShell';
-import InteractiveDashboard from '@/components/my-dashboards/InteractiveDashboard';
+import InteractiveDashboard, { type DashboardChangeNotice } from '@/components/my-dashboards/InteractiveDashboard';
+import { useVersionWatch } from '@/components/my-dashboards/useVersionWatch';
+import { useChatOverview } from '@/components/chat/useChatOverview';
+import type { PageVersionRow } from '@/lib/my-dashboards/db';
+import type { VersionInfo } from '@/lib/my-dashboards/live';
+
+// The docked chat (thread, composer, markdown) downloads only when "Editar con IA" opens.
+const DashboardAiDock = dynamic(() => import('@/components/my-dashboards/DashboardAiDock'), { ssr: false });
+
+interface VersionsData {
+  isOwner: boolean;
+  current: VersionInfo;
+  versions: PageVersionRow[];
+  canUndo: boolean;
+}
+
+function versionLabel(v: PageVersionRow, agentName: (code: string) => string): string {
+  const when = new Date(v.createdAt).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' });
+  const who = v.createdByAgent ? agentName(v.createdByAgent) : v.createdByName ?? 'el dueño';
+  return `Versión ${v.version} · ${when} · ${who}`;
+}
 
 interface PageData {
   id: number;
@@ -39,6 +60,15 @@ export default function MyDashboardPage({ params }: { params: Promise<{ id: stri
   const [shareResult, setShareResult] = useState<string | null>(null);
   const [shareBusy, setShareBusy] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [changeNotice, setChangeNotice] = useState<DashboardChangeNotice | null>(null);
+  const [versions, setVersions] = useState<VersionsData | null>(null);
+  const [restoring, setRestoring] = useState(false);
+  const overview = useChatOverview();
+  const agentName = useCallback(
+    (code: string) => overview.agents.find((a) => a.code === code)?.displayName ?? code,
+    [overview.agents]
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -59,6 +89,52 @@ export default function MyDashboardPage({ params }: { params: Promise<{ id: stri
     void load();
   }, [load]);
 
+  const loadVersions = useCallback(async () => {
+    const r = await fetch(`/api/my-dashboards/${encodeURIComponent(id)}/versions`, { cache: 'no-store' });
+    if (r.ok) setVersions((await r.json()) as VersionsData);
+  }, [id]);
+  const isOwner = Boolean(data?.isOwner);
+  useEffect(() => {
+    if (isOwner) void loadVersions();
+  }, [isOwner, loadVersions]);
+
+  /** A new current version: reload meta + data and let the dashboard highlight what changed. */
+  const applyNewVersion = useCallback(
+    async (author: string | null) => {
+      setChangeNotice((n) => ({ token: (n?.token ?? 0) + 1, author }));
+      setReloadKey((k) => k + 1);
+      await load();
+      if (isOwner) await loadVersions();
+    },
+    [load, loadVersions, isOwner]
+  );
+
+  // Live update while the edit panel is open (agent saves through dashboard_save).
+  useVersionWatch(id, aiOpen, (next) => void applyNewVersion(next.createdByAgent ? agentName(next.createdByAgent) : null));
+
+  const restore = async (target: { action: 'undo' } | { idVersion: number }, label: string) => {
+    if (!window.confirm(`¿${label}? El tablero vuelve a esa definición; las versiones no se borran.`)) return;
+    setRestoring(true);
+    setError(null);
+    const r = await fetch(`/api/my-dashboards/${encodeURIComponent(id)}/versions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(target),
+    });
+    const d = await r.json().catch(() => ({}));
+    setRestoring(false);
+    if (!r.ok) {
+      setError(d.error ?? 'No se pudo deshacer el cambio.');
+      return;
+    }
+    await applyNewVersion(null);
+  };
+
+  const dockPage = useMemo(
+    () => (data ? { id: data.id, title: data.title, version: data.version } : null),
+    [data]
+  );
+
   const save = async () => {
     setSaving(true);
     setError(null);
@@ -74,8 +150,7 @@ export default function MyDashboardPage({ params }: { params: Promise<{ id: stri
       return;
     }
     setEditing(false);
-    await load();
-    setReloadKey((k) => k + 1);
+    await applyNewVersion(null);
   };
 
   const archive = async () => {
@@ -129,6 +204,49 @@ export default function MyDashboardPage({ params }: { params: Promise<{ id: stri
         <Group gap='xs'>
           {data?.isOwner && (
             <>
+              <Button
+                variant={aiOpen ? 'filled' : 'light'}
+                leftSection={<IconSparkles size={16} />}
+                onClick={() => setAiOpen((v) => !v)}
+                aria-pressed={aiOpen}
+              >
+                Editar con IA
+              </Button>
+              {versions?.canUndo && (
+                <Button
+                  variant='default'
+                  leftSection={<IconArrowBackUp size={16} />}
+                  loading={restoring}
+                  onClick={() => void restore({ action: 'undo' }, 'Deshacer el último cambio')}
+                >
+                  Deshacer
+                </Button>
+              )}
+              {versions && versions.versions.length > 1 && (
+                <Menu position='bottom-end' withinPortal shadow='md' width={320}>
+                  <Menu.Target>
+                    <Button variant='default' leftSection={<IconHistory size={16} />} aria-label='Historial de versiones'>
+                      Historial
+                    </Button>
+                  </Menu.Target>
+                  <Menu.Dropdown style={{ maxHeight: 360, overflowY: 'auto' }}>
+                    <Menu.Label>Versiones del tablero</Menu.Label>
+                    {versions.versions.map((v) => {
+                      const current = v.idVersion === versions.current.currentVersionId;
+                      return (
+                        <Menu.Item
+                          key={v.idVersion}
+                          disabled={current || restoring}
+                          rightSection={current ? <Badge size='xs' variant='light'>Actual</Badge> : null}
+                          onClick={() => void restore({ idVersion: v.idVersion }, `Volver a la versión ${v.version}`)}
+                        >
+                          <Text size='sm'>{versionLabel(v, agentName)}</Text>
+                        </Menu.Item>
+                      );
+                    })}
+                  </Menu.Dropdown>
+                </Menu>
+              )}
               <Button variant='light' leftSection={<IconShare size={16} />} onClick={() => setSharing(true)}>
                 Compartir
               </Button>
@@ -176,8 +294,10 @@ export default function MyDashboardPage({ params }: { params: Promise<{ id: stri
           <Loader size='sm' />
         </Group>
       ) : (
-        data && <InteractiveDashboard pageId={id} reloadKey={reloadKey} />
+        data && <InteractiveDashboard pageId={id} reloadKey={reloadKey} changeNotice={changeNotice} />
       )}
+
+      {aiOpen && dockPage && <DashboardAiDock page={dockPage} onClose={() => setAiOpen(false)} />}
 
       <Modal opened={sharing} onClose={() => setSharing(false)} title='Compartir tablero' centered>
         <Stack gap='sm'>

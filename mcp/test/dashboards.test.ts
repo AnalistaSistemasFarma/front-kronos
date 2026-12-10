@@ -36,6 +36,14 @@ describe('registration', () => {
     expect(withAgent).toEqual(expect.arrayContaining([...DASHBOARD_TOOLS]));
   });
 
+  it('dashboard_get (read the definition to edit it) is its own grant', async () => {
+    const onlySave = await toolNames({ ...base, agentCode: 'horus', allowedTools: ['dashboard_save'] });
+    expect(onlySave).not.toContain('dashboard_get');
+    const read = await toolNames({ ...base, allowedTools: ['dashboard_get'] });
+    expect(read).toContain('dashboard_get');
+    expect(read).not.toContain('dashboard_save');
+  });
+
   it('the tools are known (file keys may list them)', () => {
     for (const t of DASHBOARD_TOOLS) expect(KNOWN_TOOLS.has(t)).toBe(true);
   });

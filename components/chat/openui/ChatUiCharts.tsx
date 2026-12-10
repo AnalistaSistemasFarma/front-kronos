@@ -182,7 +182,8 @@ function CartesianChart({ node, kind, reduced, onSelect, selected }: { node: Cha
         data={data as unknown as ChartData<typeof boxType>}
         options={options as unknown as ChartOptions<typeof boxType>}
         height={height}
-        entranceKey={reduced ? 'static' : `${kind}-${node.labels.length}`}
+        // Same key across data changes: Chart.js updates the same instance and animates the values.
+        entranceKey={reduced ? 'static' : kind}
         onChartClick={onSelect ? (index) => index !== null && onSelect(index) : undefined}
       />
     </div>
@@ -455,7 +456,7 @@ function HeatmapChart({ node, reduced }: { node: ChartNode; reduced: boolean }) 
                         background: v === undefined ? 'transparent' : alpha(base, 0.08 + t * 0.87),
                         color: strong ? '#ffffff' : undefined,
                         opacity: shown ? 1 : 0,
-                        transition: reduced ? undefined : `opacity 500ms ease ${Math.min(400, (r + c) * 15)}ms`,
+                        transition: reduced ? undefined : `opacity 500ms ease ${Math.min(400, (r + c) * 15)}ms, background-color 600ms ease`,
                       }}
                     >
                       {v === undefined ? '' : formatChartValue(v, node.format, { compact: Math.abs(v) >= 10_000 })}
