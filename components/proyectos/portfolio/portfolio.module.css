@@ -1,0 +1,102 @@
+/*
+ * Projects portfolio (2026-12-10): KPI cards and filters of the main Projects panel. Only Mantine and
+ * app variables, so light and dark themes work by themselves (like proyectos.module.css).
+ */
+
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 0 4px;
+}
+
+@media (max-width: 720px) {
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.kpi {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  align-items: center;
+  min-height: 64px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--app-border, var(--mantine-color-default-border));
+  border-left: 4px solid var(--kpi-color);
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-body);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.kpi:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.kpi[data-active='true'] {
+  background: var(--kpi-light);
+  box-shadow: 0 0 0 2px var(--kpi-color);
+}
+
+.kpi:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+.kpiIcon {
+  grid-row: span 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  color: var(--kpi-color);
+  background: var(--kpi-light);
+}
+
+.kpiValue {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--mantine-color-text);
+}
+
+.kpiLabel {
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--mantine-color-dimmed);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 0 4px;
+  min-width: 0;
+}
+
+.statusFilter {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.filter {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+
+.dateFilter {
+  flex: 1 1 280px;
+  min-width: 0;
+}

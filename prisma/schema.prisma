@@ -951,6 +951,20 @@ model ChatProject {
   team_enabled      Boolean @default(true)
   /// Subagentes a la vez en un turno (1 a 5). El puente lo acota con su propio tope.
   team_max_parallel Int     @default(3) @db.TinyInt
+  /// Project schedule (2026-12-10): start and planned end (required by the API on create),
+  /// real end when finished or cancelled. Rules: lib/proyectos/schedule-rules.ts.
+  /// Script: prisma/manual/2026-12-10-project-schedule-*.sql (CHECK constraints live there).
+  start_date          DateTime? @db.Date
+  planned_end_date    DateTime? @db.Date
+  actual_end_date     DateTime? @db.Date
+  /// 'planned' | 'in_progress' | 'on_hold' | 'finished' | 'cancelled' (CHECK in the database).
+  status              String    @default("in_progress", map: "chat_project_status_df") @db.NVarChar(20)
+  /// Manual progress 0-100; NULL = computed from the schedule tasks.
+  progress_override   Int?      @db.TinyInt
+  /// True when the dates were suggested by the backfill and nobody confirmed them yet.
+  dates_suggested     Boolean   @default(false, map: "chat_project_dates_suggested_df")
+  schedule_updated_by String?   @db.NVarChar(320)
+  schedule_updated_at DateTime? @db.DateTime2
   created_at   DateTime @default(now())
   updated_at   DateTime @updatedAt
 

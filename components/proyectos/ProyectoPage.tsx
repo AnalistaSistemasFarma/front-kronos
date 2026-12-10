@@ -59,6 +59,7 @@ const SeccionMesas = dynamic(() => import('./mesas/SeccionMesas'), { ssr: false,
 const SeccionMatrices = dynamic(() => import('./matrices/SeccionMatrices'), { ssr: false, loading: SectionLoading });
 const SeccionReuniones = dynamic(() => import('./reuniones/SeccionReuniones'), { ssr: false, loading: SectionLoading });
 import { AgentesApilados, AvisoArriba, BadgeRol, CONSULTA_ESCRITORIO, Encabezado, EsqueletoFilas, type Aviso } from './ui';
+import { ScheduleCompact } from './portfolio/ScheduleParts';
 import css from './proyectos.module.css';
 import ProjectLogo from './ProjectLogo';
 import CompanyMark from './CompanyMark';
@@ -462,7 +463,15 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
       case 'matrices':
         return <SeccionMatrices proyecto={proyecto} version={version} avisar={avisar} />;
       case 'cronograma':
-        return <SeccionCronograma proyecto={proyecto} version={version} avisar={avisar} onVincularSolicitud={() => setModal('solicitud')} />;
+        return (
+          <SeccionCronograma
+            proyecto={proyecto}
+            version={version}
+            avisar={avisar}
+            onVincularSolicitud={() => setModal('solicitud')}
+            onScheduleChange={(schedule) => setProyecto((p) => (p ? { ...p, schedule } : p))}
+          />
+        );
       case 'reuniones':
         return <SeccionReuniones proyecto={proyecto} version={version} avisar={avisar} onIrACronograma={() => setSeccion('cronograma')} />;
       case 'equipo':
@@ -791,6 +800,11 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
               </Badge>
             )}
           </Group>
+          {proyecto.schedule && (
+            <Box mt={8}>
+              <ScheduleCompact schedule={proyecto.schedule} />
+            </Box>
+          )}
           <Group gap={8} mt={8} wrap='nowrap'>
             <AgentesApilados agentes={proyecto.agents} size={24} trabajando={workingAgentIds} />
             <Text size='xs' c='dimmed' className={css.truncar}>
@@ -947,6 +961,11 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
         <div className={css.medidorMovil}>
           <MedidorConsumo agentes={consumo} cargado={consumoCargado} />
         </div>
+      )}
+      {proyecto?.schedule && (
+        <Box px={8}>
+          <ScheduleCompact schedule={proyecto.schedule} />
+        </Box>
       )}
       <div className={css.pestanas}>
         <Tabs value={seccion} onChange={(v) => esSeccion(v) && setSeccion(v)} variant='default'>
