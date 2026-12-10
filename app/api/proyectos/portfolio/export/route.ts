@@ -1,5 +1,3 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
 import { jsonNoStore, NO_STORE, readJsonBody, resolveSessionUser, serverError, unauthorized } from '../../../../../lib/chat/http';
 import { listProjectsForUser } from '../../../../../lib/chat/projects';
@@ -15,7 +13,7 @@ import {
 import { buildPortfolioWorkbook } from '../../../../../lib/proyectos/portfolio-export-xlsx';
 import { htmlToPdf } from '../../../../../lib/sgc/pdf/render';
 import { SgcError } from '../../../../../lib/sgc/errors';
-import type { DashboardTheme } from '../../../../../lib/my-dashboards/themes';
+import { exportBrandLogo } from '../../../../../lib/proyectos/export-logo';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -31,18 +29,6 @@ export const runtime = 'nodejs';
  * list the server already scoped to the person. PDF = Chrome headless of the SGC (no JavaScript,
  * no network); Excel = ExcelJS. Brand: lib/proyectos/portfolio-export.ts.
  */
-
-/** Brand PNG logo from /public (fixed theme catalog), or null. */
-async function brandLogo(theme: DashboardTheme): Promise<Buffer | null> {
-  if (!theme.officeLogo || !/^\/brands\/[a-z0-9-]+\/[a-z0-9-]+\.png$/.test(theme.officeLogo)) return null;
-  try {
-    // The path comes from the fixed theme catalog and was checked by the pattern above.
-    // eslint-disable-next-line security/detect-non-literal-fs-filename
-    return await readFile(path.join(process.cwd(), 'public', theme.officeLogo));
-  } catch {
-    return null;
-  }
-}
 
 export async function POST(request: NextRequest) {
   try {
@@ -67,7 +53,7 @@ export async function POST(request: NextRequest) {
       companyFilterName: req.filter.companyId !== null ? (companies.get(req.filter.companyId) ?? null) : null,
     });
     // Brands without their own logo in the repo keep the GSS logo.
-    const logo = (await brandLogo(model.brand.theme)) ?? (model.brand.theme.key === 'gss' ? null : await brandLogo({ ...model.brand.theme, officeLogo: '/brands/gss/logo-gss.png' }));
+    const logo = await exportBrandLogo(model.brand.theme);
 
     if (req.format === 'pdf') {
       const html = portfolioPdfHtml(model, logo ? `data:image/png;base64,${logo.toString('base64')}` : null);

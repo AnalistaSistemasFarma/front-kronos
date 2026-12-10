@@ -72,7 +72,7 @@ export default function PortfolioGantt({
   return (
     <div className={css.gantt} ref={box} data-testid='portafolio-gantt' role='region' aria-label='Línea de tiempo del portafolio de proyectos'>
       <div className={css.lienzo} style={{ width: labelWidth + width, minHeight: height }}>
-        <div className={css.fila} style={{ minHeight: 48 }}>
+        <div className={`${css.fila} ${css.headerRow}`} style={{ minHeight: 48 }}>
           <div className={css.etiqueta} style={{ width: labelWidth }}>
             <Text size='xs' fw={600} c='dimmed'>
               Proyecto
