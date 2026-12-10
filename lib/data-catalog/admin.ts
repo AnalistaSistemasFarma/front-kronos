@@ -11,6 +11,7 @@
  *   - "Ver como usuario X" runs the source as that person (their companies, departments,
  *     access rules and sensitive grants), at most 20 rows, and is logged.
  */
+import { checkValueMapRow, VALUE_MAP_KINDS, VALUE_MAP_LIMITS, VALUE_MAPS, type ValueMapRow } from './value-maps';
 import { z } from 'zod';
 import { allowedSourceKeys } from '../my-dashboards/access-rules';
 import type { AccessRule, CatalogEntry, SourceDataset, UserFacts, Viewer } from '../my-dashboards/types';
@@ -68,6 +69,12 @@ export interface CatalogAdminDeps {
   viewerByEmail(email: string): Promise<Viewer | null>;
   userFacts(viewer: Viewer): Promise<UserFacts>;
   runtime: CatalogRuntimeDeps;
+  /** Value maps (./value-maps.ts). */
+  listValueMap(mapKey: string): Promise<ValueMapRow[]>;
+  saveValueMapRow(row: Omit<ValueMapRow, 'id'> & { id?: number }, by: string): Promise<number>;
+  deleteValueMapRow(id: number, by: string): Promise<void>;
+  /** Companies with an active Service Layer endpoint (for the company of a map row). */
+  sapCompanies(): Promise<Array<{ id: number; name: string }>>;
 }
 
 export interface Admin {
@@ -406,4 +413,43 @@ export async function previewAsUser(deps: CatalogAdminDeps, admin: Admin, source
     truncated: dataset.truncated,
     notice: null,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Value maps (e.g. cost_factor: item group or GL account prefix -> factor)
+// ---------------------------------------------------------------------------
+
+const valueMapRowSchema = z.object({
+  id: z.number().int().positive().optional(),
+  mapKey: z.string().trim().min(1).max(40),
+  companyId: z.number().int().positive().nullable(),
+  kind: z.enum(VALUE_MAP_KINDS),
+  sourceValue: z.string().trim().min(1).max(VALUE_MAP_LIMITS.sourceChars),
+  targetValue: z.string().trim().min(1).max(VALUE_MAP_LIMITS.targetChars),
+});
+
+export async function getValueMap(deps: CatalogAdminDeps, admin: Admin, mapKey: string) {
+  await requireAdmin(deps, admin);
+  const def = VALUE_MAPS.get(mapKey);
+  if (!def) throw new CatalogAdminError('Ese mapa no existe.', 404);
+  const [rows, companies] = await Promise.all([deps.listValueMap(mapKey), deps.sapCompanies().catch(() => [])]);
+  return { map: { key: def.key, label: def.label, fallback: def.fallback, targets: def.targets }, rows, companies, kinds: VALUE_MAP_KINDS };
+}
+
+export async function saveValueMap(deps: CatalogAdminDeps, admin: Admin, raw: unknown): Promise<{ id: number }> {
+  await requireAdmin(deps, admin);
+  const parsed = valueMapRowSchema.safeParse(raw);
+  if (!parsed.success) throw new CatalogAdminError('Datos del mapa inválidos.', 400);
+  const error = checkValueMapRow(parsed.data);
+  if (error) throw new CatalogAdminError(error, 400);
+  const id = await deps.saveValueMapRow(parsed.data, admin.userId);
+  deps.invalidate();
+  return { id };
+}
+
+export async function removeValueMapRow(deps: CatalogAdminDeps, admin: Admin, id: number): Promise<void> {
+  await requireAdmin(deps, admin);
+  if (!Number.isInteger(id) || id <= 0) throw new CatalogAdminError('Fila inválida.', 400);
+  await deps.deleteValueMapRow(id, admin.userId);
+  deps.invalidate();
 }

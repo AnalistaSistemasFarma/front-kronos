@@ -300,6 +300,8 @@ export default function DataCatalogPanel() {
         />
       )}
 
+      <ValueMapsCard />
+
       <NewSourceModal
         opened={creating}
         connections={list.connections}
@@ -311,6 +313,179 @@ export default function DataCatalogPanel() {
         }}
       />
     </Stack>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Value maps (cost factor: GL account prefix or item group -> factor)
+// ---------------------------------------------------------------------------
+
+interface ValueMapRowView {
+  id: number;
+  mapKey: string;
+  companyId: number | null;
+  kind: 'item_group' | 'account_prefix';
+  sourceValue: string;
+  targetValue: string;
+}
+
+interface ValueMapData {
+  map: { key: string; label: string; fallback: string; targets: string[] };
+  rows: ValueMapRowView[];
+  companies: Array<{ id: number; name: string }>;
+}
+
+const KIND_LABEL: Record<ValueMapRowView['kind'], string> = { account_prefix: 'Cuenta contable (prefijo)', item_group: 'Grupo de artículos' };
+
+function ValueMapsCard() {
+  const [data, setData] = useState<ValueMapData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState('');
+  const [draft, setDraft] = useState<Omit<ValueMapRowView, 'id' | 'mapKey'> & { id?: number }>({ companyId: null, kind: 'account_prefix', sourceValue: '', targetValue: '' });
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      setData(await api<ValueMapData>('/api/data-catalog/value-maps?map=cost_factor'));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo cargar el mapa.');
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const companyName = (id: number | null) => (id === null ? 'Todas' : data?.companies.find((c) => c.id === id)?.name ?? `Empresa ${id}`);
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api('/api/data-catalog/value-maps', { method: 'POST', body: JSON.stringify({ ...draft, mapKey: 'cost_factor' }) });
+      setDraft({ companyId: draft.companyId, kind: draft.kind, sourceValue: '', targetValue: draft.targetValue });
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo guardar.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async (id: number) => {
+    setBusy(true);
+    try {
+      await api(`/api/data-catalog/value-maps?id=${id}`, { method: 'DELETE' });
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo eliminar.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const rows = (data?.rows ?? []).filter((r) => !filter || `${r.sourceValue} ${r.targetValue} ${companyName(r.companyId)}`.toLowerCase().includes(filter.toLowerCase()));
+
+  return (
+    <Card withBorder radius='md' p='md'>
+      <Stack gap='sm'>
+        <div>
+          <Title order={5}>Factor de costo</Title>
+          <Text size='sm' c='dimmed'>
+            Clasifica cada línea de compra en un factor. Primero se busca el prefijo de cuenta contable más largo (la empresa antes que &quot;Todas&quot;); si
+            no hay, el grupo de artículos. Sin regla queda en &quot;{data?.map.fallback ?? 'Sin clasificar'}&quot;. Los cambios aplican de inmediato en
+            todos los tableros.
+          </Text>
+        </div>
+        {error && (
+          <Alert color='red' variant='light'>
+            {error}
+          </Alert>
+        )}
+        <Group gap='xs' align='flex-end' wrap='wrap'>
+          <Select
+            label='Empresa'
+            w={200}
+            data={[{ value: '', label: 'Todas' }, ...(data?.companies ?? []).map((c) => ({ value: String(c.id), label: c.name }))]}
+            value={draft.companyId === null ? '' : String(draft.companyId)}
+            onChange={(v) => setDraft({ ...draft, companyId: v ? Number(v) : null })}
+            allowDeselect={false}
+          />
+          <Select
+            label='Regla por'
+            w={210}
+            data={Object.entries(KIND_LABEL).map(([value, label]) => ({ value, label }))}
+            value={draft.kind}
+            onChange={(v) => setDraft({ ...draft, kind: (v as ValueMapRowView['kind']) ?? 'account_prefix' })}
+            allowDeselect={false}
+          />
+          <TextInput
+            label={draft.kind === 'account_prefix' ? 'Prefijo de cuenta' : 'Grupo de artículos (nombre en SAP)'}
+            w={240}
+            value={draft.sourceValue}
+            onChange={(e) => setDraft({ ...draft, sourceValue: e.currentTarget.value })}
+            placeholder={draft.kind === 'account_prefix' ? '1405' : 'MATERIA PRIMA NACIONAL'}
+          />
+          <Select
+            label='Factor'
+            w={220}
+            searchable
+            data={[...new Set([...(data?.map.targets ?? []), ...(data?.rows ?? []).map((r) => r.targetValue)])]}
+            value={draft.targetValue || null}
+            onChange={(v) => setDraft({ ...draft, targetValue: v ?? '' })}
+            onSearchChange={(v) => v && !(data?.map.targets ?? []).includes(v) && setDraft((d) => ({ ...d, targetValue: v }))}
+          />
+          <Button size='sm' onClick={() => void save()} loading={busy} disabled={!draft.sourceValue.trim() || !draft.targetValue.trim()}>
+            {draft.id ? 'Guardar cambio' : 'Agregar regla'}
+          </Button>
+          {draft.id && (
+            <Button size='sm' variant='default' onClick={() => setDraft({ companyId: null, kind: 'account_prefix', sourceValue: '', targetValue: '' })}>
+              Cancelar
+            </Button>
+          )}
+        </Group>
+        <TextInput size='xs' w={260} placeholder='Buscar regla' value={filter} onChange={(e) => setFilter(e.currentTarget.value)} />
+        <Table.ScrollContainer minWidth={640}>
+          <Table striped verticalSpacing={4}>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Empresa</Table.Th>
+                <Table.Th>Regla por</Table.Th>
+                <Table.Th>Valor en SAP</Table.Th>
+                <Table.Th>Factor</Table.Th>
+                <Table.Th />
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {rows.map((r) => (
+                <Table.Tr key={r.id}>
+                  <Table.Td>{companyName(r.companyId)}</Table.Td>
+                  <Table.Td>{KIND_LABEL[r.kind]}</Table.Td>
+                  <Table.Td>{r.sourceValue}</Table.Td>
+                  <Table.Td>{r.targetValue}</Table.Td>
+                  <Table.Td>
+                    <Group gap={4} justify='flex-end' wrap='nowrap'>
+                      <Button size='compact-xs' variant='subtle' onClick={() => setDraft({ id: r.id, companyId: r.companyId, kind: r.kind, sourceValue: r.sourceValue, targetValue: r.targetValue })}>
+                        Editar
+                      </Button>
+                      <ActionIcon size='sm' variant='subtle' color='red' aria-label='Eliminar regla' onClick={() => void remove(r.id)} disabled={busy}>
+                        <IconTrash size={14} />
+                      </ActionIcon>
+                    </Group>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+              {rows.length === 0 && (
+                <Table.Tr>
+                  <Table.Td colSpan={5}>
+                    <Text size='sm' c='dimmed'>
+                      Sin reglas.
+                    </Text>
+                  </Table.Td>
+                </Table.Tr>
+              )}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+      </Stack>
+    </Card>
   );
 }
 
