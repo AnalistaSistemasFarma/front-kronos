@@ -14,18 +14,22 @@ import 'server-only';
 import { checkSourceConfig } from './validate';
 import { buildCatalogSource, type BuiltCatalogSource } from './source-factory';
 import { catalogStamp, installCatalogSources, installedCatalogSource } from './registry-layer';
-import { departmentsOf, loadCatalogConfigs, readCatalogStamp, viewColumns } from './db';
+import { departmentsOf, loadCatalogConfigs, loadValueMaps, readCatalogStamp, viewColumns } from './db';
+import type { ValueMapRow } from './value-maps';
 import { execOnConnection } from './connections';
 import { companySapGetAll, sapCompanies, sapSourcesEnabled } from '../my-dashboards/db';
 import { familyColumnNames } from './sap-documents';
 import type { CatalogRuntimeDeps } from './source-factory';
+
+/** Value maps of the catalog (cost_factor…), reloaded with the catalog (its edits change the stamp). */
+let valueMaps = new Map<string, ValueMapRow[]>();
 
 /** Runtime of the catalog sources: SQL connections + read-only Service Layer. */
 export function catalogRuntime(): CatalogRuntimeDeps {
   return {
     exec: execOnConnection,
     departmentsOf,
-    sap: { enabled: sapSourcesEnabled(), companies: sapCompanies, getAll: companySapGetAll },
+    sap: { enabled: sapSourcesEnabled(), companies: sapCompanies, getAll: companySapGetAll, valueMap: (key) => valueMaps.get(key) ?? [] },
   };
 }
 
@@ -50,6 +54,7 @@ export function lastCatalogProblems(): CatalogProblems[] {
 
 async function rebuild(stamp: string): Promise<void> {
   const configs = await loadCatalogConfigs();
+  valueMaps = await loadValueMaps();
   const built = new Map<string, BuiltCatalogSource>();
   const found: CatalogProblems[] = [];
   const columnsCache = new Map<string, string[]>();

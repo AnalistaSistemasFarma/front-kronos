@@ -147,7 +147,7 @@ export interface SapColumn {
   /** Kinds of family that have this column (default: every kind). */
   kinds?: readonly SapEntityKind[];
   /** Needs a lookup read from SAP only when a field uses it. */
-  lookup?: 'itemGroups' | 'partnerGroups' | 'links';
+  lookup?: 'itemGroups' | 'partnerGroups' | 'links' | 'factor';
   description: string;
 }
 
@@ -182,6 +182,8 @@ export const SAP_DOCUMENT_COLUMNS: readonly SapColumn[] = [
   { name: 'ItemCode', typeName: 'nvarchar', line: true, description: 'Código del artículo' },
   { name: 'ItemLabel', typeName: 'nvarchar', line: true, description: 'Artículo: código y descripción' },
   { name: 'ItemGroup', typeName: 'nvarchar', line: true, lookup: 'itemGroups', description: 'Grupo de artículos' },
+  { name: 'ItemFactor', typeName: 'nvarchar', line: true, kinds: ['document'], lookup: 'factor', description: 'Factor de costo: mapa configurable del catálogo (cuenta contable o grupo de artículos), "Sin clasificar" si no hay regla' },
+  { name: 'AccountCode', typeName: 'nvarchar', line: true, kinds: ['document'], description: 'Cuenta contable de la línea' },
   { name: 'Quantity', typeName: 'decimal', line: true, signed: true, description: 'Cantidad' },
   { name: 'WarehouseCode', typeName: 'nvarchar', line: true, description: 'Bodega' },
   { name: 'FromWarehouseCode', typeName: 'nvarchar', line: true, kinds: ['transfer'], description: 'Bodega de origen (traslados)' },
@@ -215,7 +217,7 @@ export function lookupsNeeded(columns: Iterable<string>): Set<NonNullable<SapCol
 
 const LEGACY_HEADER = 'DocEntry,DocNum,DocDate,CardCode,CardName,SalesPersonCode,DocCurrency,DocTotal,VatSum,WTAmount,DiscountPercent,Cancelled';
 const DOCUMENT_HEADER = `${LEGACY_HEADER},CreationDate,DocumentStatus`;
-const DOCUMENT_LINE = 'LineNum,ItemCode,ItemDescription,Quantity,LineTotal,WarehouseCode,CostingCode,UnitPrice,LineStatus,BaseType,BaseEntry,BaseLine';
+const DOCUMENT_LINE = 'LineNum,ItemCode,ItemDescription,Quantity,LineTotal,WarehouseCode,CostingCode,AccountCode,UnitPrice,LineStatus,BaseType,BaseEntry,BaseLine';
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface SapPath {
@@ -261,6 +263,7 @@ export interface SapDocumentLine {
   WarehouseCode?: string | null;
   FromWarehouseCode?: string | null;
   CostingCode?: string | null;
+  AccountCode?: string | null;
   UnitPrice?: number;
   Price?: number;
   LineStatus?: string | null;
@@ -312,6 +315,8 @@ export interface SapLookups {
   partnerGroups?: ReadonlyMap<string, string>;
   /** Base document headers (only loaded when a field needs a link column). */
   bases?: BaseIndex;
+  /** Cost factor of a line (value map cost_factor, ./value-maps.ts), only when a field needs ItemFactor. */
+  factor?: (companyId: number, itemGroup: string | null, account: string | null) => string;
 }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : Number(v ?? 0) || 0);
@@ -380,6 +385,7 @@ export function sapDocumentRows(
     }
     docLines.forEach((l, i) => {
       const code = txt(l.ItemCode);
+      const itemGroup = code ? lookups.itemGroups?.get(code) ?? 'Sin grupo' : 'Servicios';
       out.push({
         ...header,
         ...links,
@@ -392,7 +398,9 @@ export function sapDocumentRows(
         LineKey: cancelled ? null : `${docKey}-${l.LineNum ?? i}`,
         ItemCode: code,
         ItemLabel: code ? (txt(l.ItemDescription) ? `${code} · ${txt(l.ItemDescription)}` : code) : txt(l.ItemDescription) ?? 'Servicio',
-        ItemGroup: code ? lookups.itemGroups?.get(code) ?? 'Sin grupo' : 'Servicios',
+        ItemGroup: itemGroup,
+        ItemFactor: lookups.factor ? lookups.factor(company.id, itemGroup, txt(l.AccountCode)) : null,
+        AccountCode: txt(l.AccountCode),
         Quantity: entity.sign * num(l.Quantity),
         WarehouseCode: txt(l.WarehouseCode),
         FromWarehouseCode: txt(l.FromWarehouseCode),
