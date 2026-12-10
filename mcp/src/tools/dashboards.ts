@@ -1,0 +1,234 @@
+/**
+ * "Mis tableros" tools (pilot 2026-12-10, Nicolás Rivera, SynerLink conv 6 msgs 1698–1712).
+ *
+ *   dashboard_sources_list (READ)  — data sources the OWNER may use, with their parameters.
+ *   dashboard_save (WRITE, narrow) — validates a page definition against the component allowlist
+ *                                    AND the sources the OWNER may use, then saves it as a PRIVATE
+ *                                    page of the owner (generated_page + version + sources) and audits it.
+ *
+ * The agent never chooses whose data is shown: a page only stores the definition; the app reads the
+ * data live with the identity of whoever opens the page. Sharing is not possible from here (the owner
+ * asks for it in SynerLink, which creates a request).
+ *
+ * Enabled per key ONLY: each tool is registered only when the key's allowedTools lists it explicitly
+ * (keys without allowedTools never get them). dashboard_save also needs the key's agentCode.
+ * The owner must be an active user with the "Mis tableros" subprocess and a company inside the key scope.
+ */
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import type { AuditLogger } from '../audit.js';
+import type { AuthScope } from '../auth.js';
+import { Prisma, queryReadOnly } from '../db.js';
+import { executeWrite } from '../write.js';
+import {
+  allowedSources,
+  checkPageDefinition,
+  cleanTitle,
+  PAGE_LIBRARY_VERSION,
+  PAGE_POLICY,
+  pageGuide,
+  SOURCE_PARAMS_HELP,
+  type AccessRuleRow,
+  type CatalogRow,
+  type OwnerFacts,
+} from './dashboardsPolicy.js';
+
+export const DASHBOARD_TOOLS = ['dashboard_sources_list', 'dashboard_save'] as const;
+export const MY_DASHBOARDS_URL = '/process/my-dashboards';
+
+interface Ctx {
+  scope: AuthScope;
+  audit: AuditLogger;
+}
+
+export class DashboardRejection extends Error {}
+
+interface Owner {
+  id: string;
+  email: string;
+  name: string | null;
+  facts: OwnerFacts;
+}
+
+/** Resolves the owner and checks: active, "Mis tableros" subprocess, a company inside the key scope. */
+export async function resolveOwner(scope: AuthScope, args: { ownerEmail?: string; ownerUserId?: string }): Promise<Owner> {
+  const email = args.ownerEmail?.trim().toLowerCase();
+  const id = args.ownerUserId?.trim();
+  if (!email && !id) throw new DashboardRejection('indique ownerEmail u ownerUserId');
+  const users = await queryReadOnly<{ id: string; email: string; name: string | null; role: string | null; isActive: boolean | null }>(
+    email
+      ? Prisma.sql`SELECT TOP 1 id, email, name, role, isActive FROM [user] WHERE LOWER(LTRIM(RTRIM(email))) = ${email}`
+      : Prisma.sql`SELECT TOP 1 id, email, name, role, isActive FROM [user] WHERE id = ${id}`
+  );
+  const u = users[0];
+  if (!u || u.isActive === false) throw new DashboardRejection('la persona no existe o está inactiva en SynerLink');
+  const [companies, departments, subprocesses] = await Promise.all([
+    queryReadOnly<{ id_company: number }>(Prisma.sql`SELECT id_company FROM company_user WHERE id_user = ${u.id}`),
+    queryReadOnly<{ id_department: number }>(Prisma.sql`SELECT id_department FROM department_user WHERE id_user = ${u.id}`),
+    queryReadOnly<{ id_subprocess: number; id_company: number; subprocess_url: string | null }>(Prisma.sql`
+      SELECT suc.id_subprocess, cu.id_company, s.subprocess_url
+        FROM subprocess_user_company suc
+        INNER JOIN company_user cu ON cu.id_company_user = suc.id_company_user
+        INNER JOIN subprocess s ON s.id_subprocess = suc.id_subprocess
+       WHERE cu.id_user = ${u.id}`),
+  ]);
+  const companyIds = [...new Set(companies.map((c) => Number(c.id_company)))];
+  if (!scope.allCompanies && !companyIds.some((c) => scope.companyIds.includes(c))) {
+    throw new DashboardRejection('la persona no pertenece a ninguna empresa del alcance de esta llave');
+  }
+  if (!subprocesses.some((s) => (s.subprocess_url ?? '').trim().toLowerCase() === MY_DASHBOARDS_URL)) {
+    throw new DashboardRejection('la persona no tiene habilitado Mis tableros');
+  }
+  return {
+    id: u.id,
+    email: u.email,
+    name: u.name?.trim() ?? null,
+    facts: {
+      userId: u.id,
+      role: u.role,
+      companyIds,
+      departmentIds: departments.map((d) => Number(d.id_department)),
+      subprocesses: subprocesses.map((s) => ({ companyId: Number(s.id_company), subprocessId: Number(s.id_subprocess) })),
+    },
+  };
+}
+
+export async function ownerAllowedSources(owner: Owner): Promise<CatalogRow[]> {
+  const [catalog, rules] = await Promise.all([
+    queryReadOnly<CatalogRow>(Prisma.sql`
+      SELECT id_data_source, source_key, label, description, owner_area, company_scope, id_company, active FROM data_source`),
+    queryReadOnly<AccessRuleRow>(Prisma.sql`
+      SELECT id_data_source, id_company, id_department, id_subprocess, user_role, id_user FROM data_source_access`),
+  ]);
+  return allowedSources(catalog, rules, owner.facts);
+}
+
+function textResult(data: unknown, isError = false) {
+  return { ...(isError ? { isError: true } : {}), content: [{ type: 'text' as const, text: typeof data === 'string' ? data : JSON.stringify(data, null, 2) }] };
+}
+
+const ownerArgs = {
+  ownerEmail: z.string().trim().email().max(255).optional().describe('Correo de la persona dueña del tablero (preferido).'),
+  ownerUserId: z.string().trim().min(1).max(255).optional().describe('Id de usuario de la persona dueña (si no hay correo).'),
+};
+
+export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
+  const allowed = new Set(ctx.scope.allowedTools ?? []);
+  const base = (tool: string, params: unknown) => ({
+    ts: new Date().toISOString(),
+    agent: ctx.scope.agent,
+    role: ctx.scope.role,
+    companyIds: ctx.scope.companyIds,
+    tool,
+    params,
+  });
+
+  if (allowed.has('dashboard_sources_list')) {
+    server.tool(
+      'dashboard_sources_list',
+      'Mis tableros (LECTURA). Devuelve SOLO los orígenes de datos que la persona dueña puede usar en sus tableros personales, con sus parámetros, y la guía del lenguaje de la página. Úselo antes de dashboard_save.',
+      ownerArgs,
+      async (args) => {
+        const audit = base('dashboard_sources_list', args);
+        try {
+          const owner = await resolveOwner(ctx.scope, args);
+          const sources = await ownerAllowedSources(owner);
+          await ctx.audit.log({ ...audit, outcome: 'ok', rows: sources.length });
+          return textResult({
+            owner: { id: owner.id, email: owner.email, name: owner.name },
+            sources: sources.map((s) => ({
+              key: s.source_key,
+              label: s.label,
+              description: s.description,
+              ownerArea: s.owner_area,
+              params: SOURCE_PARAMS_HELP[s.source_key] ?? '',
+            })),
+            guide: pageGuide(),
+          });
+        } catch (err) {
+          const rejected = err instanceof DashboardRejection;
+          await ctx.audit.log({ ...audit, outcome: rejected ? 'denied' : 'error', error: (err as Error).message });
+          return textResult(rejected ? `Rechazado: ${(err as Error).message}` : 'Error: no se pudieron leer los orígenes de datos.', true);
+        }
+      }
+    );
+  }
+
+  if (allowed.has('dashboard_save') && ctx.scope.agentCode) {
+    server.tool(
+      'dashboard_save',
+      'Mis tableros (ESCRITURA acotada). Valida la definición (OpenUI Lang con Stack, SourceTable, SourceChart y SourceStat) y que cada origen de datos esté permitido para la persona dueña, y la guarda como tablero PRIVADO de esa persona. No guarda datos: al abrir el tablero, SynerLink consulta los datos con los permisos de quien lo ve. Para compartirlo, la persona usa Compartir en SynerLink (crea una solicitud). Devuelve el enlace /process/my-dashboards/<id>.',
+      {
+        ...ownerArgs,
+        title: z.string().trim().min(1).max(PAGE_POLICY.maxTitleChars).describe('Título del tablero.'),
+        definition: z.string().min(1).max(PAGE_POLICY.maxSpecChars).describe('Definición en OpenUI Lang (ver la guía de dashboard_sources_list).'),
+        pageId: z.number().int().positive().optional().describe('Para guardar una NUEVA VERSIÓN de un tablero existente de la misma persona.'),
+      },
+      async (args) => {
+        const audit = base('dashboard_save', { ownerEmail: args.ownerEmail, ownerUserId: args.ownerUserId, title: args.title, pageId: args.pageId, characters: args.definition.length });
+        try {
+          const owner = await resolveOwner(ctx.scope, args);
+          const title = cleanTitle(args.title);
+          if (!title) throw new DashboardRejection('falta el título');
+          const spec = args.definition.replace(/\r\n/g, '\n').trim();
+          const sources = await ownerAllowedSources(owner);
+          const check = checkPageDefinition(spec, new Set(sources.map((s) => s.source_key)));
+          if (!check.ok) throw new DashboardRejection(check.reason);
+          const saved = await executeWrite(async (tx) => {
+            const recent = await tx.$queryRaw<{ n: number }[]>(Prisma.sql`
+              SELECT COUNT(*) AS n FROM data_source_query_log
+               WHERE viewer_user_id = ${owner.id} AND event = N'save' AND created_at >= DATEADD(second, -60, SYSUTCDATETIME())`);
+            if (Number(recent[0]?.n ?? 0) >= PAGE_POLICY.savesPerMinute) throw new DashboardRejection('demasiados guardados seguidos; espere un minuto');
+            let pageId = args.pageId ?? null;
+            if (pageId !== null) {
+              const rows = await tx.$queryRaw<{ owner_user_id: string; status: string }[]>(Prisma.sql`
+                SELECT owner_user_id, status FROM generated_page WITH (UPDLOCK) WHERE id_page = ${pageId}`);
+              if (!rows[0] || rows[0].owner_user_id !== owner.id || rows[0].status !== 'active') {
+                throw new DashboardRejection('ese tablero no existe o no es de esa persona');
+              }
+            } else {
+              const count = await tx.$queryRaw<{ n: number }[]>(Prisma.sql`
+                SELECT COUNT(*) AS n FROM generated_page WHERE owner_user_id = ${owner.id} AND status = N'active'`);
+              if (Number(count[0]?.n ?? 0) >= PAGE_POLICY.pagesPerOwner) throw new DashboardRejection(`la persona ya tiene ${PAGE_POLICY.pagesPerOwner} tableros activos`);
+              const created = await tx.$queryRaw<{ id_page: number }[]>(Prisma.sql`
+                INSERT INTO generated_page (title, owner_user_id, author_agent_code, status)
+                OUTPUT INSERTED.id_page VALUES (${title}, ${owner.id}, ${ctx.scope.agentCode}, N'active')`);
+              pageId = Number(created[0]?.id_page);
+            }
+            const last = await tx.$queryRaw<{ v: number | null }[]>(Prisma.sql`SELECT MAX(version) AS v FROM generated_page_version WHERE id_page = ${pageId}`);
+            const version = Number(last[0]?.v ?? 0) + 1;
+            const hash = createHash('sha256').update(spec, 'utf8').digest('hex');
+            const v = await tx.$queryRaw<{ id_version: number }[]>(Prisma.sql`
+              INSERT INTO generated_page_version (id_page, version, spec, spec_hash, library_version, created_by, created_by_agent)
+              OUTPUT INSERTED.id_version VALUES (${pageId}, ${version}, ${spec}, ${hash}, ${PAGE_LIBRARY_VERSION}, ${owner.id}, ${ctx.scope.agentCode})`);
+            const idVersion = Number(v[0]?.id_version);
+            for (const key of check.sourceKeys) {
+              await tx.$executeRaw(Prisma.sql`INSERT INTO generated_page_data_source (id_version, source_key) VALUES (${idVersion}, ${key})`);
+            }
+            await tx.$executeRaw(Prisma.sql`
+              UPDATE generated_page SET current_version_id = ${idVersion}, title = ${title}, updated_at = SYSUTCDATETIME() WHERE id_page = ${pageId}`);
+            await tx.$executeRaw(Prisma.sql`
+              INSERT INTO data_source_query_log (event, id_page, viewer_user_id, agent_code, detail)
+              VALUES (N'save', ${pageId}, ${owner.id}, ${ctx.scope.agentCode}, ${`mcp v${version} ${check.sourceKeys.join(',')}`.slice(0, 400)})`);
+            return { pageId, version };
+          });
+          await ctx.audit.log({ ...audit, outcome: 'ok', rows: 1 });
+          return textResult({
+            pageId: saved.pageId,
+            version: saved.version,
+            title,
+            owner: { email: owner.email, name: owner.name },
+            sources: check.sourceKeys,
+            url: `/process/my-dashboards/${saved.pageId}`,
+            next: 'El tablero quedó PRIVADO de la persona. Ella lo abre en Mis tableros; para compartirlo usa el botón Compartir (crea una solicitud que aprueba Tecnología).',
+          });
+        } catch (err) {
+          const rejected = err instanceof DashboardRejection;
+          await ctx.audit.log({ ...audit, outcome: rejected ? 'denied' : 'error', error: (err as Error).message });
+          return textResult(rejected ? `Rechazado: ${(err as Error).message}` : 'Error: no se pudo guardar el tablero.', true);
+        }
+      }
+    );
+  }
+}
