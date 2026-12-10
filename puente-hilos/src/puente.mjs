@@ -59,7 +59,7 @@ import { carpetaAgenteOpenclaw, crearLectorCredencialOpenclaw } from './openclaw
 import { crearArchivador, textoArchivarProyecto } from './archivar-proyecto.mjs';
 import { prepareVaultTurn, saveProjectToEngram, updateProjectNote, vaultHeaderText } from './vault-proyectos.mjs';
 import { prepararAdjuntos } from './adjuntos-salida.mjs';
-import { archivosDelTurno, archivosModificadosDesde, crearSupervisor, duracionLegible, errorSinReintento, PROMPT_CONTINUACION, PROMPT_REINTENTO_ERROR, textoAvisoProgreso, textoCorte, TEXTO_ERROR_FINAL, textoTiempoTurno } from './progreso.mjs';
+import { archivosDelTurno, archivosModificadosDesde, crearSupervisor, duracionLegible, errorSinReintento, PROMPT_CONTINUACION, PROMPT_REINTENTO_ERROR, textoAvisoProgreso, textoCorte, TEXTO_ERROR_FINAL, textoTiempoTurno, usageLimitNotice } from './progreso.mjs';
 import { chatStyleRules, createProgressPublisher, deviceHeaderLine, finalAnswerText, mainThreadAssistantText } from './chat-style.mjs';
 import { convertirHtmlAPdf, convertirMarcasPdf, recursosDePlugins, resolverChrome, textoPdf } from './pdf.mjs';
 import { crearAtenderOpenclaw } from './atender-openclaw.mjs';
@@ -768,10 +768,15 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
       } else if (!r.resultado?.ok) {
         // Con avance visible, el mismo mensaje útil del corte; sin avance, el de siempre.
         const archivos = archivosTurno();
-        cuerpo =
-          ultimoTexto || archivos.length > 0
-            ? textoCorte({ motivo: 'error', transcurridoMs, ultimoTexto, archivos })
-            : TEXTO_ERROR_FINAL;
+        const limitNotice = usageLimitNotice(`${r.resultado?.texto ?? ''}\n${String(r.stderr ?? '').slice(-600)}`);
+        if (limitNotice) {
+          cuerpo = ultimoTexto || archivos.length > 0 ? `${textoCorte({ motivo: 'error', transcurridoMs, ultimoTexto, archivos })}\n\n${limitNotice}` : limitNotice;
+        } else {
+          cuerpo =
+            ultimoTexto || archivos.length > 0
+              ? textoCorte({ motivo: 'error', transcurridoMs, ultimoTexto, archivos })
+              : TEXTO_ERROR_FINAL;
+        }
         log(`conversación ${idConversation}: turno con error (código ${r.codigo}, ${r.resultado?.subtipo ?? 'sin resultado'})`);
       } else if (nativo?.objetivo?.quitar) {
         cuerpo = '🧹 Listo: quité el objetivo (/goal) de esta conversación.';
