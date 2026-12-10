@@ -75,7 +75,7 @@ export async function buildDashboardWorkbook(
     block.export.columns.forEach((c, i) => {
       const col = ws.getColumn(i + 1);
       col.width = c.numeric ? 18 : 40;
-      if (c.numeric) col.numFmt = c.format === 'money' ? '"$" #,##0' : '#,##0.##';
+      if (c.numeric) col.numFmt = c.format === 'money' ? '"$" #,##0' : c.format === 'percent' ? '0.0"%"' : '#,##0.##';
     });
     ws.views = [{ state: 'frozen', ySplit: 1 }];
     rows += block.export.rows.length;

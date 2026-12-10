@@ -15,8 +15,9 @@
  */
 import { z, type ZodTypeAny } from 'zod';
 import { TIME_PARAMS_HELP, timeParamsShape } from '../my-dashboards/time-intelligence';
+import { ANALYTICS_PARAMS_HELP, analyticsParamsShape } from '../my-dashboards/analytics';
 
-export const CATALOG_AGG = ['sum', 'avg', 'count', 'min', 'max'] as const;
+export const CATALOG_AGG = ['sum', 'avg', 'count', 'min', 'max', 'median'] as const;
 
 /** Just what the schema needs (so the MCP mirror can build it from database rows). */
 export interface CatalogParamsShape {
@@ -61,6 +62,7 @@ export function buildCatalogParamsSchema(shape: CatalogParamsShape): ZodTypeAny 
     sort: z.enum(['asc', 'desc']).optional(),
     // Generic time intelligence (compare / calc), shared by every model source.
     ...timeParamsShape,
+    ...analyticsParamsShape,
   };
   for (const e of shape.extra) base[e.name] = z.string().max(80).regex(e.pattern).optional();
   return z.object(base).strict();
@@ -86,6 +88,7 @@ export function catalogParamsHelp(shape: CatalogParamsShape & { measureAggs: Rec
     `Filterable: ${shape.filterable.join(', ') || '(none)'}`,
     shape.dateDimension ? `DateRange("${shape.dateDimension}")` : 'no date dimension',
     ...(shape.dateDimension ? [TIME_PARAMS_HELP] : []),
+    ANALYTICS_PARAMS_HELP,
   ];
   return `${parts.join('; ')}.`;
 }

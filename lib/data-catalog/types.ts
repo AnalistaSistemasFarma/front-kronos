@@ -19,7 +19,7 @@ export type FieldSensitivity = (typeof FIELD_SENSITIVITIES)[number];
 export const FIELD_FORMATS = ['money', 'number', 'percent', 'date', 'text', 'count'] as const;
 export type FieldFormat = (typeof FIELD_FORMATS)[number];
 
-export const CATALOG_AGGREGATIONS = ['sum', 'avg', 'count', 'min', 'max'] as const;
+export const CATALOG_AGGREGATIONS = ['sum', 'avg', 'count', 'min', 'max', 'median'] as const;
 export type CatalogAggregation = (typeof CATALOG_AGGREGATIONS)[number];
 
 export const ROW_RULE_TYPES = ['all', 'company', 'user_column', 'department', 'fixed'] as const;

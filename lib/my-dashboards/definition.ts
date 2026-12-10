@@ -20,12 +20,14 @@
 import { createLibrary, createParser, defineComponent, type ElementNode } from '@openuidev/lang-core';
 import { z } from 'zod/v4';
 import { OPENUI_LIMITS } from '../chat/openui/library';
+import { comboError } from './analytics';
 
 /**
  * Chart kinds a SourceChart may use: the ones that draw a grouped view (one value per group).
- * combo, gauge and heatmap need more than one series or a target, so they stay chat-only.
+ * combo takes its series from the block param `measures` (the last one is a line on the right axis);
+ * gauge needs a target, so it stays chat-only.
  */
-export const PAGE_CHART_TYPES = ['bar', 'barH', 'stacked', 'stackedH', 'line', 'area', 'pie', 'donut', 'funnel', 'heatmap'] as const;
+export const PAGE_CHART_TYPES = ['bar', 'barH', 'stacked', 'stackedH', 'line', 'area', 'pie', 'donut', 'funnel', 'heatmap', 'combo'] as const;
 export type PageChartType = (typeof PAGE_CHART_TYPES)[number];
 import {
   fail,
@@ -43,14 +45,20 @@ export const PAGE_LIBRARY_VERSION = 'pages-2';
 export const PAGE_LIMITS = {
   /** Characters of one page definition (the column allows 50.000; the parser caps it lower). */
   maxSpecChars: OPENUI_LIMITS.maxSourceChars,
-  /** Source components in one page (each one is a live query when the page opens). */
-  maxSourceNodes: 12,
+  /**
+   * Source components in one page. The facts of a source and window are loaded ONCE per page
+   * open and shared by its blocks (interactive.ts factsFor), so blocks are cheap; 40 fits a
+   * report-like page (e.g. the purchasing template, 9 sections).
+   */
+  maxSourceNodes: 40,
   /** Keys in the params object of one source component. */
   maxParams: 8,
   maxParamChars: 100,
   maxTitleChars: 200,
   /** Slicer and DateRange components in one page. */
   maxFilterNodes: 8,
+  /** DateRange default window (months); the source model still caps what a query may span. */
+  maxDateRangeMonths: 24,
 } as const;
 
 export const DIMENSION_KEY_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
@@ -86,7 +94,7 @@ export interface PageFilterNode {
   label: string;
   /** Source that lists the values (Filter) — default: first source on the page that declares the dimension. */
   source?: string;
-  /** DateRange: default window in months (1–12). */
+  /** DateRange: default window in months (1–24; the source caps the span). */
   months?: number;
 }
 
@@ -109,7 +117,7 @@ export const SourceTable = defineComponent({
 export const SourceChart = defineComponent({
   name: 'SourceChart',
   description:
-    'Chart of a GROUPED view of an approved data source (e.g. {view: "by_month"}). Types: "bar", "barH" (horizontal, rankings), "stacked", "stackedH" (horizontal stacked), "line", "area", "pie", "donut" (share of the total), "funnel" and "heatmap" (model block with groupBy = rows and series = columns, e.g. {groupBy: "process", series: "week"}).',
+    'Chart of a GROUPED view of an approved data source (e.g. {view: "by_month"}). Types: "bar", "barH" (horizontal, rankings), "stacked", "stackedH" (horizontal stacked), "line", "area", "pie", "donut" (share of the total), "funnel", "heatmap" (model block with groupBy = rows and series = columns, e.g. {groupBy: "process", series: "week"}) and "combo" (bars plus the LAST series of {measures: "..."} as a line on a right axis, e.g. a Pareto {groupBy: "supplier", measures: "net_amount:pct,cumulative_pct", limit: 50}).',
   props: z.object({
     ...sourceProps,
     type: z.enum(PAGE_CHART_TYPES).optional().describe('Chart kind (default "bar")'),
@@ -154,7 +162,7 @@ export const DateRange = defineComponent({
   props: z.object({
     dimension: z.string().describe('Date dimension key, usually "date"'),
     label: z.string().describe('Label shown to the viewer'),
-    months: z.number().optional().describe('Default window in months (1–12, default 6)'),
+    months: z.number().optional().describe('Default window in months (1–24, default 6; the source caps the span)'),
   }),
   component: null,
 });
@@ -217,7 +225,7 @@ function filterLeaf(node: ElementNode): PageFilterNode {
   }
   let months: number | undefined;
   if (p.months !== undefined && p.months !== null) {
-    if (typeof p.months !== 'number' || !Number.isInteger(p.months) || p.months < 1 || p.months > 12) fail('DateRange.months: 1 to 12');
+    if (typeof p.months !== 'number' || !Number.isInteger(p.months) || p.months < 1 || p.months > PAGE_LIMITS.maxDateRangeMonths) fail(`DateRange.months: 1 to ${PAGE_LIMITS.maxDateRangeMonths}`);
     months = p.months;
   }
   return { kind: 'filter', filter: 'date', dimension, label, ...(months ? { months } : {}) };
@@ -234,15 +242,21 @@ function sourceLeaf(node: ElementNode): PageLeaf {
   switch (name) {
     case 'SourceTable':
       return { kind: 'source', view: 'table', source, params, title: optionalText(p.caption, L.maxTextChars, 'SourceTable.caption') };
-    case 'SourceChart':
+    case 'SourceChart': {
+      const chartType = oneOf(p.type, PAGE_CHART_TYPES, 'bar', 'SourceChart.type');
+      if (chartType === 'combo') {
+        const error = comboError(params);
+        if (error) fail(`SourceChart: ${error}`);
+      }
       return {
         kind: 'source',
         view: 'chart',
         source,
         params,
-        chartType: oneOf(p.type, PAGE_CHART_TYPES, 'bar', 'SourceChart.type'),
+        chartType,
         title: optionalText(p.title, L.maxTextChars, 'SourceChart.title'),
       };
+    }
     case 'SourceStat':
       return {
         kind: 'source',

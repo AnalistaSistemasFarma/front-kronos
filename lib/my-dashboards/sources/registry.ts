@@ -12,6 +12,7 @@ import type { ZodTypeAny } from 'zod';
 import { layeredRegistry } from '../../data-catalog/registry-layer';
 import type { SourceParams, SourceView } from '../definition';
 import { checkTimeParams, TIME_PARAMS_HELP } from '../time-intelligence';
+import { ANALYTICS_PARAMS_HELP, checkAnalyticsParams } from '../analytics';
 import { aggregate, effectiveModel, type DimensionFilter, type FactRow, type SourceModel } from '../model';
 import { SourceAccessError, SourceUserError, type CatalogEntry, type SourceDataset, type Viewer } from '../types';
 import {
@@ -72,7 +73,7 @@ export interface FactSet {
   companyId: number | null;
 }
 
-const MODEL_PARAM_KEYS = ['groupBy', 'measure', 'agg', 'drill', 'sparkline', 'rows', 'columns', 'values', 'sla', 'series', 'sort', 'compare', 'calc'];
+const MODEL_PARAM_KEYS = ['groupBy', 'measure', 'agg', 'drill', 'sparkline', 'rows', 'columns', 'values', 'sla', 'series', 'sort', 'compare', 'calc', 'measures', 'top'];
 
 function monthsBack(from: string, today: Date = new Date()): number {
   const [y, m] = from.split('-').map(Number);
@@ -83,7 +84,7 @@ const myRequests: SourceDefinition = {
   key: 'my_requests',
   paramsSchema: myRequestsParams,
   paramsHelp:
-    `view: "list" | "by_process" | "by_month" | "by_status" | "by_company" (default "list"); role: "any" | "requester" | "responsible"; months: 1–24 (default 12); limit: 1–200 (default 50). Interactive (filters, cross-filter, drill, pivot): groupBy: "company" | "process" | "status" | "sla_status" | "month" | "week" | "date" | "request"; measure: "requests" (count) | "age_days" (avg/min/max/sum) | "days_to_due" (min/avg/max; negative = overdue); agg; drill: "process" (company > process > status > request) | "sla" (sla_status > process > request); sparkline: true; PivotTable {rows, columns, values, agg}. ANS (same rule as the request lists): sla_status values in order "Vencida", "Vence hoy", "Vence en ≤3 días", "A tiempo", "ANS en pausa", "Sin ANS"; sla: fixed block filter by bucket code "overdue" | "due_today" | "due_soon" | "on_time" | "paused" | "no_sla", several joined with "," (e.g. "due_today,due_soon"); series: second dimension of a chart (use type "stacked" or "stackedH", e.g. {groupBy: "process", series: "sla_status"}; with type "heatmap" groupBy is the rows and series the columns, e.g. {groupBy: "process", series: "week"}); week = ISO week (Monday start) of the creation date, labels "Sem 49 · 30 nov" in chronological order; sort: "asc" | "desc" by the measure (e.g. table {groupBy: "request", measure: "days_to_due", sort: "asc"}). Filterable: company, process, status, sla_status, month, week; DateRange("date"). ${TIME_PARAMS_HELP}`,
+    `view: "list" | "by_process" | "by_month" | "by_status" | "by_company" (default "list"); role: "any" | "requester" | "responsible"; months: 1–24 (default 12); limit: 1–200 (default 50). Interactive (filters, cross-filter, drill, pivot): groupBy: "company" | "process" | "status" | "sla_status" | "month" | "week" | "date" | "request"; measure: "requests" (count) | "age_days" (avg/min/max/sum) | "days_to_due" (min/avg/max; negative = overdue); agg; drill: "process" (company > process > status > request) | "sla" (sla_status > process > request); sparkline: true; PivotTable {rows, columns, values, agg}. ANS (same rule as the request lists): sla_status values in order "Vencida", "Vence hoy", "Vence en ≤3 días", "A tiempo", "ANS en pausa", "Sin ANS"; sla: fixed block filter by bucket code "overdue" | "due_today" | "due_soon" | "on_time" | "paused" | "no_sla", several joined with "," (e.g. "due_today,due_soon"); series: second dimension of a chart (use type "stacked" or "stackedH", e.g. {groupBy: "process", series: "sla_status"}; with type "heatmap" groupBy is the rows and series the columns, e.g. {groupBy: "process", series: "week"}); week = ISO week (Monday start) of the creation date, labels "Sem 49 · 30 nov" in chronological order; sort: "asc" | "desc" by the measure (e.g. table {groupBy: "request", measure: "days_to_due", sort: "asc"}). Filterable: company, process, status, sla_status, month, week; DateRange("date"). ${TIME_PARAMS_HELP} ${ANALYTICS_PARAMS_HELP}`,
   views: ['table', 'chart', 'stat', 'pivot'],
   async run(viewer, rawParams, entry, rt) {
     const params = myRequestsParams.parse(rawParams);
@@ -108,7 +109,7 @@ const olpSalesSummary: SourceDefinition = {
   key: 'olp_sales_summary',
   paramsSchema: olpSalesParams,
   paramsHelp:
-    `groupBy: "company" | "zone" | "department" | "city" | "salesperson" | "customer" | "invoice" | "product" | "month" | "date" (default "month"); measure: "net_sales" (sum/avg/min/max/count) | "invoices" (count) | "units" (sum/avg/min/max); agg; months: 1–12 (default 6; product or units at most 3); limit: 1–200 top rows (default 15); drill: "sales" (company › zone › salesperson › customer › document) | "geo" (zone › department › city › customer); sparkline: true; PivotTable {rows, columns, values, agg}. Filterable: company, zone, department, city, salesperson, customer, product, month; DateRange("date"). ${TIME_PARAMS_HELP}`,
+    `groupBy: "company" | "zone" | "department" | "city" | "salesperson" | "customer" | "invoice" | "product" | "month" | "date" (default "month"); measure: "net_sales" (sum/avg/min/max/count) | "invoices" (count) | "units" (sum/avg/min/max); agg; months: 1–12 (default 6; product or units at most 3); limit: 1–200 top rows (default 15); drill: "sales" (company › zone › salesperson › customer › document) | "geo" (zone › department › city › customer); sparkline: true; PivotTable {rows, columns, values, agg}. Filterable: company, zone, department, city, salesperson, customer, product, month; DateRange("date"). ${TIME_PARAMS_HELP} ${ANALYTICS_PARAMS_HELP}`,
   views: ['table', 'chart', 'stat', 'pivot'],
   /** Static (non-interactive) resolution: same facts and engine as the interactive view. */
   async run(viewer, rawParams, entry, rt) {
@@ -195,6 +196,8 @@ export function checkSourceParams(sourceKey: string, params: SourceParams, view?
   }
   const timeError = checkTimeParams(def.model, params, view);
   if (timeError) return timeError;
+  const analyticsError = checkAnalyticsParams(def.model, params, view);
+  if (analyticsError) return analyticsError;
   if (params.agg !== undefined && def.model) {
     const measureKey = String(params.values ?? params.measure ?? '');
     const measure = def.model.measures.find((m) => m.key === measureKey);

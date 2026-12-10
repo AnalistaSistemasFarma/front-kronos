@@ -90,7 +90,7 @@ function tableSlide(title: string, columns: string[], rows: string[][], totalRow
 
 function pivotSlide(title: string, p: PivotView): DeckSlide {
   const columns = [p.rowLabel, ...p.columnKeys, 'Total'];
-  const fmt = (n: number) => formatChartValue(n, p.format === 'money' ? { currency: true } : undefined);
+  const fmt = (n: number) => formatChartValue(n, p.format === 'money' ? { currency: true } : p.format === 'percent' ? { decimals: 1, unit: '%' } : p.agg === 'avg' || p.agg === 'median' ? { decimals: 1 } : undefined);
   const rows = p.rows.map((r) => [r.key, ...r.cells.map(fmt), fmt(r.total)]);
   rows.push(['Total', ...p.columnTotals.map(fmt), fmt(p.grandTotal)]);
   const slide = tableSlide(title, columns, rows, rows.length, p.hiddenRows > 0);
