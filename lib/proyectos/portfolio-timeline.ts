@@ -9,17 +9,14 @@
  *   - "year": a fixed 2 px per day, quarter + month header;
  *   - "all": FIT the whole range of the visible projects (and today) into the box width.
  */
-import { diasEntre, isoDeUtc, marcasGantt, PX_POR_DIA, rangoGantt, sumarDias, type MarcaGantt, type ZoomGantt } from './cronograma-rules';
+import { diasEntre, isoDeUtc, marcasGantt, PX_POR_DIA, rangoGantt, sumarDias, ZOOM_LABELS, ZOOMS, type ZoomGantt } from './cronograma-rules';
+
+/** A header mark of the timeline (same shape as the task schedule's). */
+type TimelineMark = ReturnType<typeof marcasGantt>['mayores'][number];
 
 export type PortfolioZoom = ZoomGantt | 'year' | 'all';
-export const PORTFOLIO_ZOOMS: readonly PortfolioZoom[] = ['semana', 'mes', 'trimestre', 'year', 'all'];
-export const PORTFOLIO_ZOOM_LABELS: Record<PortfolioZoom, string> = {
-  semana: 'Semana',
-  mes: 'Mes',
-  trimestre: 'Trimestre',
-  year: 'Año',
-  all: 'Todo',
-};
+export const PORTFOLIO_ZOOMS: readonly PortfolioZoom[] = [...ZOOMS, 'year', 'all'];
+export const PORTFOLIO_ZOOM_LABELS: Record<PortfolioZoom, string> = { ...ZOOM_LABELS, year: 'Año', all: 'Todo' };
 
 export function isPortfolioZoom(v: unknown): v is PortfolioZoom {
   return typeof v === 'string' && (PORTFOLIO_ZOOMS as readonly string[]).includes(v);
@@ -44,8 +41,8 @@ export interface TimelineGeometry {
   to: string;
   days: number;
   pxPerDay: number;
-  majors: MarcaGantt[];
-  minors: MarcaGantt[];
+  majors: TimelineMark[];
+  minors: TimelineMark[];
 }
 
 const MONTHS_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -97,11 +94,11 @@ export function fitPxPerDay(days: number, trackWidth: number): number {
 }
 
 /** Quarter + month header for the wide zooms ("year" and "all"); months too narrow lose the label. */
-function wideMarks(from: string, to: string, px: number): { majors: MarcaGantt[]; minors: MarcaGantt[] } {
+function wideMarks(from: string, to: string, px: number): { majors: TimelineMark[]; minors: TimelineMark[] } {
   const total = (diasEntre(from, to) + 1) * px;
   const pos = (d: string) => Math.max(0, diasEntre(from, d) * px);
   const endPos = (d: string) => Math.min(total, (diasEntre(from, d) + 1) * px);
-  const majors: MarcaGantt[] = [];
+  const majors: TimelineMark[] = [];
   for (let d = quarterStart(from); d <= to; d = sumarDias(quarterEnd(d), 1)) {
     const [y, m] = d.split('-').map(Number);
     const left = pos(d);
@@ -110,7 +107,7 @@ function wideMarks(from: string, to: string, px: number): { majors: MarcaGantt[]
     const label = width >= 52 || majors.length === 0 || m === 1 ? `T${Math.floor((m - 1) / 3) + 1} ${y}` : `T${Math.floor((m - 1) / 3) + 1}`;
     majors.push({ fecha: d, left, width, etiqueta: width >= 18 ? label : '' });
   }
-  const minors: MarcaGantt[] = [];
+  const minors: TimelineMark[] = [];
   for (let d = monthStart(from); d <= to; d = sumarDias(monthEnd(d), 1)) {
     const left = pos(d);
     const width = endPos(monthEnd(d)) - left;
