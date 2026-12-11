@@ -71,15 +71,47 @@ export async function GET(req) {
       WHERE rg.id = @id
     `;
 
-    const result = await withMssqlPool(async (pool) => {
-      return pool.request().input('id', sql.Int, Number(id)).query(query);
-    });
+    const originQuery = `
+      SELECT TOP 1 o.id, o.consecutive, o.subject_request, o.status_req, pc.process, tpc.task AS origin_task
+      FROM requests_general rg
+      INNER JOIN task_request_general trg ON trg.id = rg.id_origin_task
+      INNER JOIN requests_general o ON o.id = trg.id_request_general
+      INNER JOIN task_process_category tpc ON tpc.id = trg.id_task
+      LEFT JOIN process_category_request_general pcrg ON pcrg.id_request_general = o.id
+      LEFT JOIN process_category pc ON pc.id = pcrg.id_process_category
+      WHERE rg.id = @id
+    `;
+    const derivedQuery = `
+      SELECT d.id, d.consecutive, d.subject_request, d.status_req, pc.process, tpc.task AS origin_task
+      FROM task_request_general trg
+      INNER JOIN requests_general d ON d.id_origin_task = trg.id
+      INNER JOIN task_process_category tpc ON tpc.id = trg.id_task
+      LEFT JOIN process_category_request_general pcrg ON pcrg.id_request_general = d.id
+      LEFT JOIN process_category pc ON pc.id = pcrg.id_process_category
+      WHERE trg.id_request_general = @id
+      ORDER BY d.id
+    `;
+
+    const [result, originResult, derivedResult] = await withMssqlPool(async (pool) =>
+      Promise.all([
+        pool.request().input('id', sql.Int, Number(id)).query(query),
+        pool.request().input('id', sql.Int, Number(id)).query(originQuery),
+        pool.request().input('id', sql.Int, Number(id)).query(derivedQuery),
+      ])
+    );
 
     if (result.recordset.length === 0) {
       return NextResponse.json({ error: 'Solicitud no encontrada' }, { status: 404 });
     }
 
-    return NextResponse.json(result.recordset[0], { status: 200 });
+    return NextResponse.json(
+      {
+        ...result.recordset[0],
+        originRequest: originResult.recordset[0] ?? null,
+        derivedRequests: derivedResult.recordset,
+      },
+      { status: 200 }
+    );
   } catch (err) {
     console.error('Error al obtener la solicitud:', err);
     return NextResponse.json(

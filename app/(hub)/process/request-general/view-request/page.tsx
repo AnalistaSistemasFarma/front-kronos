@@ -47,6 +47,8 @@ import {
   UnstyledButton,
   Tooltip,
   Progress,
+  Accordion,
+  Loader,
 } from '@mantine/core';
 import {
   IconCalendar,
@@ -77,6 +79,9 @@ import {
   IconLock,
   IconArrowBackUp,
   IconPencil,
+  IconSitemap,
+  IconExternalLink,
+  IconDownload,
 } from '@tabler/icons-react';
 import Link from 'next/link';
 import { sendMessage } from '../../../../../components/email/utils/sendMessage';
@@ -265,6 +270,29 @@ interface UserEmail {
   label: string;
 }
 
+interface RelatedRequest {
+  id: number;
+  consecutive?: string | null;
+  subject_request?: string | null;
+  status_req?: number | null;
+  process?: string | null;
+  origin_task?: string | null;
+}
+
+interface RelatedFilesState {
+  loading: boolean;
+  error: string | null;
+  files: FolderFile[];
+  viewOnly: boolean;
+}
+
+const RELATED_STATUS: Record<number, { label: string; color: string }> = {
+  1: { label: 'Abierto', color: 'blue' },
+  2: { label: 'Resuelto', color: 'green' },
+  3: { label: 'Cancelado', color: 'gray' },
+  7: { label: 'Devuelta', color: 'orange' },
+};
+
 function getFolderFileUrl(file: FolderFile): string | null {
   const download = file['@microsoft.graph.downloadUrl'];
   if (typeof download === 'string' && download.trim()) return download;
@@ -357,7 +385,9 @@ function ViewRequestPage() {
   } | null>(null);
   const [attachedFiles, setAttachedFiles] = useState<UploadedFile[]>([]);
   const [folderContents, setFolderContents] = useState<FolderFile[]>([]);
-  // View without download (2026-11-24): attachments of a restricted flow, only in the secure viewer.
+  const [originRequest, setOriginRequest] = useState<RelatedRequest | null>(null);
+  const [derivedRequests, setDerivedRequests] = useState<RelatedRequest[]>([]);
+  const [relatedFiles, setRelatedFiles] = useState<Record<number, RelatedFilesState>>({});
   const [viewOnlyAttachments, setViewOnlyAttachments] = useState(false);
   const [canDeleteAttachments, setCanDeleteAttachments] = useState(false);
   const [showResolution, setShowResolution] = useState(false);
@@ -445,6 +475,9 @@ function ViewRequestPage() {
     // “borre” la tabla mientras llega el listado de OneDrive.
     setNotes([]);
     setFolderContents(hydrateAttachments(urlId) as FolderFile[]);
+    setOriginRequest(null);
+    setDerivedRequests([]);
+    setRelatedFiles({});
     setTaskRQ([]);
     setRequestFormValues([]);
 
@@ -515,6 +548,8 @@ function ViewRequestPage() {
         merged.executor_final_image = data.executor_final_image ?? null;
         merged.id = urlId;
 
+        setOriginRequest(data.originRequest ?? null);
+        setDerivedRequests(Array.isArray(data.derivedRequests) ? data.derivedRequests : []);
         setRequest(merged);
         setOriginalRequest(merged);
         setLoading(false);
@@ -1191,6 +1226,54 @@ function ViewRequestPage() {
     }
   };
 
+  const fetchRelatedFiles = async (relatedId: number) => {
+    const current = relatedFiles[relatedId];
+    if (current && !current.error) return;
+    setRelatedFiles((prev) => ({
+      ...prev,
+      [relatedId]: { loading: true, error: null, files: [], viewOnly: false },
+    }));
+    try {
+      const response = await fetch(
+        `/api/requests-general/list-attachments?requestId=${encodeURIComponent(String(relatedId))}&storagePath=SG&entityType=Request`
+      );
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        files?: FolderFile[];
+        viewOnly?: boolean;
+      };
+      if (!response.ok) {
+        throw new Error(
+          response.status === 403
+            ? 'No tienes acceso a los archivos de esa solicitud.'
+            : data.error || 'No se pudieron cargar los archivos de esa solicitud.'
+        );
+      }
+      setRelatedFiles((prev) => ({
+        ...prev,
+        [relatedId]: {
+          loading: false,
+          error: null,
+          files: Array.isArray(data.files) ? data.files : [],
+          viewOnly: Boolean(data.viewOnly),
+        },
+      }));
+    } catch (err) {
+      setRelatedFiles((prev) => ({
+        ...prev,
+        [relatedId]: {
+          loading: false,
+          error:
+            err instanceof Error && err.message
+              ? err.message
+              : 'No se pudieron cargar los archivos de esa solicitud.',
+          files: [],
+          viewOnly: false,
+        },
+      }));
+    }
+  };
+
   const refreshAttachmentsAfterUpload = useCallback(() => {
     // Dar tiempo a Graph a indexar; no pisar al instante el merge optimista.
     window.setTimeout(() => {
@@ -1734,6 +1817,156 @@ function ViewRequestPage() {
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
   };
+
+  const openRelatedRequest = (relatedId: number) => {
+    window.open(`/process/request-general/view-request?id=${relatedId}`, '_blank', 'noopener');
+  };
+
+  const renderRelatedStatus = (status?: number | null) => {
+    const info = status != null ? RELATED_STATUS[Number(status)] : undefined;
+    return (
+      <Badge size='sm' variant='light' color={info?.color ?? 'gray'}>
+        {info?.label ?? 'Sin estado'}
+      </Badge>
+    );
+  };
+
+  const renderRelatedFiles = (relatedId: number) => {
+    const state = relatedFiles[relatedId];
+    if (!state || state.loading) {
+      return (
+        <Group justify='center' py='md'>
+          <Loader size='sm' />
+        </Group>
+      );
+    }
+    if (state.error) {
+      return (
+        <Alert icon={<IconAlertCircle size={18} />} color='red' radius='md'>
+          <Group justify='space-between' wrap='wrap' gap='xs'>
+            <Text size='sm'>{state.error}</Text>
+            <Button size='xs' variant='light' color='red' onClick={() => void fetchRelatedFiles(relatedId)}>
+              Reintentar
+            </Button>
+          </Group>
+        </Alert>
+      );
+    }
+    if (state.files.length === 0) {
+      return (
+        <Text size='sm' c='dimmed' ta='center' py='sm'>
+          Esta solicitud no tiene archivos
+        </Text>
+      );
+    }
+    return (
+      <Table horizontalSpacing='sm' verticalSpacing='xs' highlightOnHover withTableBorder>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>Archivo</Table.Th>
+            <Table.Th visibleFrom='sm'>Tamaño</Table.Th>
+            <Table.Th visibleFrom='sm'>Fecha</Table.Th>
+            <Table.Th style={{ width: 1 }} />
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {state.files.map((file) => {
+            const url = getFolderFileUrl(file);
+            return (
+              <Table.Tr key={file.id}>
+                <Table.Td>
+                  <Group gap={6} wrap='nowrap'>
+                    <IconFile size={16} className='text-gray-400' style={{ flexShrink: 0 }} />
+                    <Text size='sm' style={{ overflowWrap: 'anywhere' }}>
+                      {file.name}
+                    </Text>
+                  </Group>
+                </Table.Td>
+                <Table.Td visibleFrom='sm'>
+                  <Text size='xs' c='dimmed' style={{ whiteSpace: 'nowrap' }}>
+                    {typeof file.size === 'number' ? formatFileSize(file.size) : '—'}
+                  </Text>
+                </Table.Td>
+                <Table.Td visibleFrom='sm'>
+                  <Text size='xs' c='dimmed' style={{ whiteSpace: 'nowrap' }}>
+                    {file.lastModifiedDateTime
+                      ? new Date(file.lastModifiedDateTime).toLocaleDateString('es-CO')
+                      : '—'}
+                  </Text>
+                </Table.Td>
+                <Table.Td>
+                  {state.viewOnly || !url ? (
+                    // Restricted flow: no direct link, same viewer the request itself uses.
+                    <ViewOnlyAttachmentButton
+                      fileName={file.name}
+                      src={buildSynerLinkAttachmentFileUrl({ requestId: relatedId, fileId: String(file.id) })}
+                    />
+                  ) : (
+                    <Tooltip label='Ver / Descargar' withArrow>
+                      <ActionIcon
+                        component='a'
+                        href={url}
+                        target='_blank'
+                        rel='noopener noreferrer'
+                        variant='light'
+                        color='blue'
+                        radius='xl'
+                        aria-label={`Ver o descargar ${file.name}`}
+                      >
+                        <IconDownload size={16} />
+                      </ActionIcon>
+                    </Tooltip>
+                  )}
+                </Table.Td>
+              </Table.Tr>
+            );
+          })}
+        </Table.Tbody>
+      </Table>
+    );
+  };
+
+  const renderRelatedRequest = (related: RelatedRequest, caption: string) => (
+    <Accordion.Item key={related.id} value={String(related.id)}>
+      <Accordion.Control>
+        <Group justify='space-between' wrap='wrap' gap='xs'>
+          <Stack gap={2} style={{ minWidth: 0, flex: '1 1 240px' }}>
+            <Group gap={6} wrap='wrap'>
+              <Text size='sm' fw={700}>
+                Solicitud #{related.id}
+                {related.consecutive ? ` · ${related.consecutive}` : ''}
+              </Text>
+              {renderRelatedStatus(related.status_req)}
+            </Group>
+            {related.subject_request && (
+              <Text size='sm' lineClamp={1}>
+                {related.subject_request}
+              </Text>
+            )}
+            <Text size='xs' c='dimmed'>
+              {[related.process, caption].filter(Boolean).join(' · ')}
+            </Text>
+          </Stack>
+          <Text size='xs' c='dimmed'>
+            Archivos de la solicitud #{related.id}
+          </Text>
+        </Group>
+      </Accordion.Control>
+      <Accordion.Panel>
+        <Group justify='flex-end' mb='xs'>
+          <Button
+            size='xs'
+            variant='light'
+            leftSection={<IconExternalLink size={14} />}
+            onClick={() => openRelatedRequest(related.id)}
+          >
+            Abrir solicitud
+          </Button>
+        </Group>
+        {renderRelatedFiles(related.id)}
+      </Accordion.Panel>
+    </Accordion.Item>
+  );
 
   const isRequestResolved = () => {
     const statusText = request?.status?.toLowerCase() ?? '';
@@ -2944,6 +3177,47 @@ function ViewRequestPage() {
                 );
               })}
             </Grid>
+          </Card>
+        )}
+
+        {(originRequest || derivedRequests.length > 0) && (
+          <Card shadow='sm' p='lg' radius='md' withBorder mt='6'>
+            <Title order={3} className='flex items-center gap-2' mb='xs'>
+              <IconSitemap size={20} />
+              Solicitudes relacionadas
+            </Title>
+            <Text size='sm' c='dimmed' mb='md'>
+              Despliega una solicitud para ver sus archivos. Solo se pueden ver o descargar; se
+              gestionan desde su propia solicitud.
+            </Text>
+            <Accordion
+              variant='separated'
+              radius='md'
+              multiple
+              onChange={(values) => values.forEach((v) => void fetchRelatedFiles(Number(v)))}
+            >
+              {originRequest && (
+                <>
+                  <Text size='sm' fw={600} mb={6}>
+                    Se desprende de
+                  </Text>
+                  {renderRelatedRequest(
+                    originRequest,
+                    originRequest.origin_task ? `Tarea «${originRequest.origin_task}»` : ''
+                  )}
+                </>
+              )}
+              {derivedRequests.length > 0 && (
+                <>
+                  <Text size='sm' fw={600} mb={6} mt={originRequest ? 'md' : 0}>
+                    Solicitudes derivadas ({derivedRequests.length})
+                  </Text>
+                  {derivedRequests.map((d) =>
+                    renderRelatedRequest(d, d.origin_task ? `Generada por la tarea «${d.origin_task}»` : '')
+                  )}
+                </>
+              )}
+            </Accordion>
           </Card>
         )}
 
