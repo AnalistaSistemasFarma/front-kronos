@@ -21,7 +21,7 @@ export const runtime = 'nodejs';
 /**
  * Projects portfolio export (2026-12-10).
  *
- *   POST /api/proyectos/portfolio/export?format=pdf|xlsx   { filter, search }
+ *   POST /api/proyectos/portfolio/export?format=pdf|xlsx   { filter, search, sort? }
  *
  * Exports the CURRENT view of the portfolio: the person's ACTIVE projects (same listing and
  * membership rule as GET /api/proyectos), filtered and grouped exactly like the screen
@@ -51,6 +51,8 @@ export async function POST(request: NextRequest) {
       viewerEmail: user.email,
       filtersText: describePortfolioFilters(req, { companies, people }),
       companyFilterName: req.filter.companyId !== null ? (companies.get(req.filter.companyId) ?? null) : null,
+      // Same order as the screen (2026-12-11, "Ordenar por"; default priority).
+      sort: req.sort,
     });
     // Brands without their own logo in the repo keep the GSS logo.
     const logo = await exportBrandLogo(model.brand.theme);

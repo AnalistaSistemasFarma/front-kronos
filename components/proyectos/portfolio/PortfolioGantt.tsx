@@ -14,6 +14,8 @@ import { scheduleColor } from './ScheduleParts';
 import css from '../cronograma/cronograma.module.css';
 import portfolioCss from './portfolio.module.css';
 import { ProjectHoverPreview, ProjectPreviewButton } from './ProjectPreview';
+import { PriorityMenu } from './PriorityParts';
+import { priorityLabel, type PortfolioSort } from '../../../lib/proyectos/priority-rules';
 
 /**
  * Portfolio timeline (2026-12-10): one bar per project, from its start to its planned end, grouped by
@@ -45,10 +47,18 @@ export default function PortfolioGantt({
   onFitAll,
   restoreScrollLeft,
   onScrollLeftChange,
+  sort,
+  onScheduleSaved,
+  onError,
 }: {
   rows: PortfolioRow[];
   today: string;
   zoom: PortfolioZoom;
+  /** Order inside each company group (2026-12-11, "Ordenar por"; default priority). */
+  sort?: PortfolioSort;
+  /** Priority changed from a row's menu (2026-12-11). Without it the row shows the plain badge. */
+  onScheduleSaved?: (idProject: number, schedule: ProjectScheduleDto) => void;
+  onError?: (message: string) => void;
   onOpen: (idProject: number) => void;
   /** "Ver todo" of the outside-the-view hint (switches the zoom to "all"). */
   onFitAll?: () => void;
@@ -126,7 +136,7 @@ export default function PortfolioGantt({
     recount();
   }, [spans, geo.from, px, today, trackWidth, width, labelWidth, recount]);
 
-  const groups = useMemo(() => groupPortfolioByCompany(rows.map((r) => r.project)), [rows]);
+  const groups = useMemo(() => groupPortfolioByCompany(rows.map((r) => r.project), sort), [rows, sort]);
 
   const height = 48 + groups.reduce((s, g) => s + 32 + g.items.length * 44, 0);
   const year = Number(today.slice(0, 4));
@@ -192,7 +202,21 @@ export default function PortfolioGantt({
               <div className={css.pista} style={{ width }} />
             </div>
             {g.items.map((r) => (
-              <PortfolioBarRow key={r.project.idProject} row={r} desktop={desktop} labelWidth={labelWidth} width={width} from={range.desde} to={range.hasta} px={px} year={year} today={today} onOpen={() => onOpen(r.project.idProject)} />
+              <PortfolioBarRow
+                key={r.project.idProject}
+                row={r}
+                desktop={desktop}
+                labelWidth={labelWidth}
+                width={width}
+                from={range.desde}
+                to={range.hasta}
+                px={px}
+                year={year}
+                today={today}
+                onOpen={() => onOpen(r.project.idProject)}
+                onScheduleSaved={onScheduleSaved ? (s) => onScheduleSaved(r.project.idProject, s) : undefined}
+                onError={onError}
+              />
             ))}
           </div>
         ))}
@@ -213,6 +237,8 @@ function PortfolioBarRow({
   year,
   today,
   onOpen,
+  onScheduleSaved,
+  onError,
 }: {
   row: PortfolioRow;
   desktop: boolean;
@@ -224,6 +250,8 @@ function PortfolioBarRow({
   year: number;
   today: string;
   onOpen: () => void;
+  onScheduleSaved?: (schedule: ProjectScheduleDto) => void;
+  onError?: (message: string) => void;
 }) {
   const { project: p, schedule: s } = row;
   const color = scheduleColor(s);
@@ -241,7 +269,7 @@ function PortfolioBarRow({
   const lead = responsibles[0] ?? null;
   const dates = `${fechaCortaIso(s.startDate, year)} → ${fechaCortaIso(s.plannedEndDate, year)}`;
   const description =
-    `${p.name}. ${PROJECT_STATUS_LABELS[s.status]}${open ? `, ${PROJECT_HEALTH_LABELS[s.health].toLowerCase()}` : ''}. ` +
+    `${p.name}. Prioridad: ${priorityLabel(s.priority).toLowerCase()}. ${PROJECT_STATUS_LABELS[s.status]}${open ? `, ${PROJECT_HEALTH_LABELS[s.health].toLowerCase()}` : ''}. ` +
     `${dates}. Avance ${s.progress} %.` +
     (responsibles.length > 0 ? ` ${responsibles.length === 1 ? 'Responsable' : 'Responsables'}: ${responsibles.map((r) => r.name).join(', ')}.` : '') +
     (s.actualEndDate ? ` Cierre real: ${fechaCortaIso(s.actualEndDate, year)}.` : '') +
@@ -261,6 +289,18 @@ function PortfolioBarRow({
             </Text>
           </button>
         </ProjectHoverPreview>
+        <PriorityMenu
+          idProject={p.idProject}
+          priority={s.priority}
+          canEdit={p.canEditSchedule === true && onScheduleSaved !== undefined}
+          onSaved={(saved) => onScheduleSaved?.(saved)}
+          onError={onError}
+          // Desktop: the colored badge when there is a priority; a dot (to set one) when there is none.
+          // Phone: always the dot (the names column is 150 px wide).
+          compact={!desktop || !s.priority}
+          withIcon={false}
+          hideEmpty
+        />
         <StackedPeople people={responsibles} size={desktop ? 24 : 20} max={desktop ? 3 : 1} />
         <ProjectPreviewButton project={p} />
       </div>

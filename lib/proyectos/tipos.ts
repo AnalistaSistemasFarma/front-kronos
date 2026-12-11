@@ -8,6 +8,7 @@
 import type { ProjectCapabilities, ProjectProfile, ProjectRole } from '../chat/projects-rules';
 import type { EstadoAgenteProyectoDto } from './estado-agente';
 import type { ProjectHealth, ProjectStatus } from './schedule-rules';
+import type { ProjectPriority } from './priority-rules';
 
 export type { ProjectCapabilities, ProjectRole };
 
@@ -57,6 +58,11 @@ export interface ProjectScheduleDto {
   datesSuggested: boolean;
   /** Today in Bogotá, the reference for the health. */
   today: string;
+  /**
+   * Project priority (2026-12-11): critical | high | medium | low, null = "Sin prioridad".
+   * Optional: an older response does not carry it and it reads as "Sin prioridad".
+   */
+  priority?: ProjectPriority | null;
 }
 
 /** Agente que el dueño PUEDE designar en una empresa, con los perfiles que admite. */
@@ -114,6 +120,11 @@ export interface ProyectoResumenDto {
   logoVersion?: string | null;
   /** Dates, status, progress and health (2026-12-10). Optional: an older response does not carry it. */
   schedule?: ProjectScheduleDto;
+  /**
+   * The person can change dates, status, progress and priority: the owner or a SynerLink admin,
+   * never on an archived project (2026-12-10; on the list since 2026-12-11 for the priority menu).
+   */
+  canEditSchedule?: boolean;
   /** Project owner (2026-12-10), for the portfolio owner filter. */
   owner?: PersonaDto | null;
   /**
@@ -237,8 +248,6 @@ export interface ProyectoDetalleDto extends ProyectoResumenDto {
   links: { emails: CorreoVinculadoDto[]; requests: SolicitudVinculadaDto[] };
   /** Subagentes APROBADOS del equipo (F2, 2026-10-18). */
   teamCount: number;
-  /** The person can change dates, status and manual progress: the owner or a SynerLink admin (2026-12-10). */
-  canEditSchedule?: boolean;
 }
 
 /** Un hilo del buzón PROPIO, para escoger cuál vincular. */
