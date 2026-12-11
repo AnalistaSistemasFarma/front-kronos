@@ -48,6 +48,8 @@ export default defineConfig({
       'app/(hub)/process/sales/matchpurchasesalessorders/**/*.test.ts',
       // `app/api/meeting-recordings/**`: «Grabar reunión» (session gate, owner-only, worker token, 2026-12-03).
       'app/api/meeting-recordings/**/*.test.ts',
+      // `app/api/virtual-warehouses/**`: Virtual warehouses (session, company grant, geometry parsing).
+      'app/api/virtual-warehouses/**/*.test.ts',
       'components/sgc/**/*.test.ts',
       // Medidor del consumo de Anthropic en Proyectos (render del marcado, 2026-10-22).
       'components/proyectos/**/*.test.ts',
@@ -123,6 +125,10 @@ export default defineConfig({
         'lib/sales/states.ts',
         'lib/sales/rules.ts',
         'lib/sales/publish.ts',
+        // Virtual warehouses (2026-12-11): geometry, walkthrough timeline, access rules and API routes.
+        'lib/virtual-warehouse/geometry.ts',
+        'lib/virtual-warehouse/rules.ts',
+        'app/api/virtual-warehouses/**/route.ts',
       ],
       exclude: [
         '**/__tests__/**',
