@@ -64,7 +64,7 @@ function shapeFrom(poly: readonly Point[]): THREE.Shape {
   return s;
 }
 
-/** Extruded polygon from y=0 to y=height (shape x/y -> world x/z). */
+/** Floor polygon extruded up to the given height (the shape plane maps to the world floor). */
 function extrude(poly: readonly Point[], height: number): THREE.BufferGeometry {
   const g = new THREE.ExtrudeGeometry(shapeFrom(poly), { depth: height, bevelEnabled: false });
   g.rotateX(Math.PI / 2);
