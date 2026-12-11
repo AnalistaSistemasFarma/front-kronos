@@ -174,3 +174,47 @@
   font-size: 12px;
   color: var(--mantine-color-dimmed);
 }
+
+/* Project preview of the timeline (2026-12-11): hover card / tap popover. Never wider than the screen. */
+.previewDropdown {
+  max-width: calc(100vw - 32px);
+  padding: 12px 14px;
+}
+
+.previewSection {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.previewLabel {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 10px;
+}
+
+.previewTruncate {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.previewDates {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.previewCount {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--mantine-color-dimmed);
+  background: var(--mantine-color-default-hover);
+  white-space: nowrap;
+}

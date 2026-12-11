@@ -121,6 +121,16 @@ export interface ProyectoResumenDto {
    * "Responsable" filter. Today the owner (the only leading role). Optional: an older response does not carry it.
    */
   responsibles?: PersonaAvatarDto[];
+  /**
+   * Portfolio preview (2026-12-11), all optional (an older response does not carry them):
+   * members with avatars (owner first, up to 12; memberCount has the total), open schedule tasks,
+   * linked requests and emails, and the last activity (project update or last conversation message).
+   */
+  members?: PersonaAvatarDto[];
+  openTaskCount?: number;
+  requestCount?: number;
+  emailCount?: number;
+  lastActivityAt?: string | null;
 }
 
 export interface ListaProyectosDto {

@@ -52,7 +52,7 @@ import type { Prisma } from '../../app/generated/prisma';
 import { isProjectMuted, mutedProjectIds } from '../proyectos/mute';
 import { hoyBogota } from '../proyectos/cronograma-rules';
 import { scheduleDtoOf, scheduleSelect, scheduleTasksByProject } from '../proyectos/schedule';
-import { PROJECT_RESPONSIBLE_ROLES } from '../proyectos/schedule-rules';
+import { lastActivityOf, loadLastConversationActivity, loadProjectPeople } from '../proyectos/portfolio-preview-server';
 import { getChatAccess } from './access';
 import { parseAgentTasks } from './status-tasks';
 import type { EstadoAgenteProyectoDto } from '../proyectos/estado-agente';
@@ -773,29 +773,10 @@ export async function listProjectsForUser(user: ProjectUser, opciones: { archiva
   const muted = await mutedProjectIds(user.id);
   // Project logos (2026-12-03): one query for the whole list, versions only (no bytes).
   const logos = await projectLogoVersions(filas.map((p) => p.id_project));
-  // Project schedule (2026-12-10): one task query and one owner query for the whole list.
+  // Project schedule (2026-12-10): one task query for the whole list. People (owner, responsibles,
+  // members) and the last conversation activity for the preview (2026-12-11): one query each.
   const ids = filas.map((p) => p.id_project);
-  const [tasks, owners] = await Promise.all([
-    scheduleTasksByProject(ids),
-    ids.length === 0
-      ? Promise.resolve([])
-      : prisma.chatProjectMember.findMany({
-          where: { id_project: { in: ids }, role: { in: [...PROJECT_RESPONSIBLE_ROLES] } },
-          select: { id_project: true, id_user: true, role: true, user: { select: { name: true, email: true, image: true } } },
-        }),
-  ]);
-  const ownerOf = new Map<number, { id: string; name: string }>();
-  const responsiblesOf = new Map<number, { id: string; name: string; avatarUrl: string | null }[]>();
-  for (const o of owners) {
-    const person = { id: o.id_user, name: o.user.name?.trim() || o.user.email };
-    if (o.role === 'owner') ownerOf.set(o.id_project, person);
-    const list = responsiblesOf.get(o.id_project) ?? [];
-    // The owner always goes first.
-    const entry = { ...person, avatarUrl: o.user.image ?? null };
-    if (o.role === 'owner') list.unshift(entry);
-    else list.push(entry);
-    responsiblesOf.set(o.id_project, list);
-  }
+  const [tasks, people, lastMessages] = await Promise.all([scheduleTasksByProject(ids), loadProjectPeople(ids), loadLastConversationActivity(ids)]);
   const today = hoyBogota();
 
   return {
@@ -818,8 +799,13 @@ export async function listProjectsForUser(user: ProjectUser, opciones: { archiva
       muted: muted.has(p.id_project),
       logoVersion: logos.get(p.id_project) ?? null,
       schedule: scheduleDtoOf(p, tasks.get(p.id_project) ?? [], today),
-      owner: ownerOf.get(p.id_project) ?? null,
-      responsibles: responsiblesOf.get(p.id_project) ?? [],
+      owner: people.get(p.id_project)?.owner ?? null,
+      responsibles: people.get(p.id_project)?.responsibles ?? [],
+      members: people.get(p.id_project)?.members ?? [],
+      openTaskCount: (tasks.get(p.id_project) ?? []).filter((t) => t.status !== 'hecha').length,
+      requestCount: p._count.requests,
+      emailCount: p._count.emails,
+      lastActivityAt: lastActivityOf(p.updated_at, lastMessages.get(p.id_project)),
     })),
   };
 }
