@@ -89,21 +89,20 @@ export default function AttendanceDashboard({ data, onOpen }: { data: DashboardD
 
   return (
     <div className={ps.stack}>
-      <PanelSection title='Así va el periodo' hint='Toque un indicador de extras para ir a aprobarlas'>
+      <PanelSection title='Periodo'>
         <div className={styles.kpiGrid}>
           <KpiTile icon={<IconFingerprint size={16} />} label='Marcaciones' value={fmtInt(k.punches)} foot={`${fmtInt(k.employeesPunching)} personas marcaron`} tone='info' />
           <KpiTile
             icon={<IconAlertTriangle size={16} />}
             label='Jornadas incompletas'
             value={fmtInt(k.incompleteDays)}
-            foot='Sin entrada o sin salida: ese día queda en cero'
-            tone={(k.incompleteDays ?? 0) > 0 ? 'warning' : 'ok'}
+                        tone={(k.incompleteDays ?? 0) > 0 ? 'warning' : 'ok'}
           />
           <KpiTile
             icon={<IconUserOff size={16} />}
             label='Activos sin marcar'
             value={fmtInt(k.activeWithoutPunches)}
-            foot={`de ${fmtInt(k.activeEmployees)} activos (incluye quien no usa reloj)`}
+            foot={`de ${fmtInt(k.activeEmployees)} activos`}
             tone='idle'
           />
           <div className={styles.clickable} onClick={() => onOpen('overtime')} role='button' tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && onOpen('overtime')}>
@@ -131,16 +130,16 @@ export default function AttendanceDashboard({ data, onOpen }: { data: DashboardD
       </PanelSection>
 
       <div className={styles.cardsGrid}>
-        <PanelCard title='Personas que marcaron por día' description='Cuántas personas distintas pasaron por un reloj cada día.'>
+        <PanelCard title='Personas que marcaron por día'>
           <ChartContainer type='bar' height={240} data={peopleChart.data} options={peopleChart.options} />
         </PanelCard>
-        <PanelCard title='Horas extras por día' description='Aprobadas, no aprobadas y las que siguen esperando decisión.'>
+        <PanelCard title='Horas extras por día'>
           <ChartContainer type='bar' height={240} data={overtimeChart.data} options={overtimeChart.options} />
         </PanelCard>
       </div>
 
       <div className={`${styles.cardsGrid} ${styles.cardsGrid3}`}>
-        <PanelCard title='Relojes' description='Marcaciones del periodo y la última recibida. Si un reloj no aparece, no envió nada.'>
+        <PanelCard title='Relojes'>
           <div className={styles.list}>
             {data.byClock.map((c) => (
               <div key={c.clock} className={styles.listRow} style={{ display: 'block' }}>
@@ -158,7 +157,7 @@ export default function AttendanceDashboard({ data, onOpen }: { data: DashboardD
           </div>
         </PanelCard>
 
-        <PanelCard title='Extras por aprobar' description='Dependencias con más horas esperando decisión y su antigüedad.'>
+        <PanelCard title='Extras por aprobar'>
           <div className={styles.list}>
             {data.pendingByDependency.map((r) => (
               <div key={r.dependency} className={`${styles.listRow} ${styles.clickable}`} onClick={() => onOpen('overtime')}>
@@ -176,7 +175,7 @@ export default function AttendanceDashboard({ data, onOpen }: { data: DashboardD
           </div>
         </PanelCard>
 
-        <PanelCard title='Más jornadas incompletas' description='Personas a las que les falta una entrada o una salida en el periodo.'>
+        <PanelCard title='Más jornadas incompletas'>
           <div className={styles.list}>
             {data.incompleteByEmployee.map((r) => (
               <div key={r.identification} className={styles.listRow}>

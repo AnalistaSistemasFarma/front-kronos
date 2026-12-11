@@ -76,12 +76,6 @@ const OVERTIME_COLUMNS: Array<[string, string]> = [
   ['modifiedBy', 'Funcionario'], ['comments', 'Comentarios'],
 ];
 
-const VIEW_HINT: Record<View, string> = {
-  summary: 'Lo que pasó en la semana: quién marcó, qué jornadas quedaron incompletas y cuántas horas extras esperan decisión.',
-  punches: 'Cada vez que alguien puso el dedo en un reloj. Mismas columnas y exportación que el reporte de marcaciones de CronoSeg.',
-  schedule: 'Turno programado de cada persona por día. Entre corchetes las ausencias (vacaciones, incapacidad); --- es día sin programación.',
-  overtime: 'Horas trabajadas por fuera del turno. Solo se pagan las aprobadas. Seleccione las extras y elija Aprobar o No aprobar.',
-};
 
 const DAY_NAMES = ['DOM', 'LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB'];
 const PAGE = 25;
@@ -291,7 +285,7 @@ export default function AttendancePilotPage() {
       if (!r.ok) throw new Error(j.error || 'No se pudo guardar');
       setSheetOpen(false);
       setNote('');
-      setNotice(`Se guardaron ${j.updated} extras. Las horas quedaron registradas igual que en CronoSeg.`);
+      setNotice(`${j.updated} extras guardadas`);
       await search();
     } catch (e) {
       setError((e as Error).message);
@@ -332,13 +326,6 @@ export default function AttendancePilotPage() {
                 <IconClockHour4 size={24} stroke={2} />
               </span>
               <h1 className={ps.largeTitle} style={{ margin: 0 }}>Asistencia</h1>
-            </div>
-            <p className={styles.subtitle}>Marcaciones, turnos y horas extras de los relojes.</p>
-            <div className={styles.pilotNote}>
-              <ToneChip
-                tone='info'
-                label={`Piloto · copia de CronoSeg${meta?.loadedAt ? ` del ${new Date(meta.loadedAt).toLocaleDateString('es-CO')}` : ''}`}
-              />
             </div>
           </div>
           <div className={ps.headerControls}>
@@ -382,7 +369,6 @@ export default function AttendancePilotPage() {
             ]}
           />
         </div>
-        <p className={styles.viewHint}>{VIEW_HINT[view]}</p>
 
         <div className={ps.card} style={{ marginTop: 16 }}>
           <button
@@ -702,14 +688,13 @@ export default function AttendancePilotPage() {
         <Stack>
           <Radio.Group value={approvalType} onChange={setApprovalType} label='Tipo de aprobación'>
             <Stack gap={10} mt={8}>
-              <Radio value='1' label='Aprobada: se paga como hora extra' />
-              <Radio value='3' label='Día normal: se paga como hora ordinaria' />
-              <Radio value='0' label='No aprobada: no se paga' />
+              <Radio value='1' label='Aprobada' />
+              <Radio value='3' label='Día normal' />
+              <Radio value='0' label='No aprobada' />
             </Stack>
           </Radio.Group>
           <Select
             label='Motivo'
-            description='Obligatorio si la extra no tiene motivo.'
             placeholder='Seleccione'
             data={(meta?.reasons ?? []).map((r) => ({ value: String(r.id), label: r.name }))}
             value={reasonId}
@@ -718,7 +703,6 @@ export default function AttendancePilotPage() {
             radius='md'
           />
           <Textarea label='Observaciones' maxLength={255} autosize minRows={2} value={note} onChange={(e) => setNote(e.currentTarget.value)} radius='md' />
-          <Text size='xs' c='dimmed'>Piloto: solo cambia la copia de pruebas. CronoSeg sigue siendo el oficial.</Text>
           <Button radius='xl' size='md' onClick={saveApproval} loading={saving} color={approvalType === '0' ? 'red' : 'green'}>
             Guardar decisión
           </Button>
