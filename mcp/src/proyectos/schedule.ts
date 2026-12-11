@@ -6,6 +6,10 @@
  *   - health = closed (finished/cancelled) | delayed (today > planned end) | at_risk (>= 80 % of the
  *     time with < 60 % progress, or >= 50 % of the time and more than 30 points behind) | on_track.
  *
+ * PRIORITY (2026-12-11): `priority` = critical | high | medium | low | null (null = "sin prioridad"),
+ * read in its own query so a database without the 2026-12-11-project-priority script still answers
+ * the schedule (with priority null). Read only: it is changed in SynerLink, never from the MCP.
+ *
  * BACKWARD COMPATIBLE: where the schedule columns do not exist yet (database without the
  * 2026-12-10-project-schedule script) the query fails and every project answers `null`; the tools
  * keep their old fields.
@@ -24,6 +28,18 @@ const STATUS_LABELS: Record<ProjectStatus, string> = {
   cancelled: 'cancelado',
 };
 const HEALTH_LABELS: Record<ProjectHealth, string> = { on_track: 'al día', at_risk: 'en riesgo', delayed: 'atrasado', closed: 'cerrado' };
+
+export type ProjectPriority = 'critical' | 'high' | 'medium' | 'low';
+const PRIORITY_LABELS: Record<ProjectPriority, string> = { critical: 'crítica', high: 'alta', medium: 'media', low: 'baja' };
+export const NO_PRIORITY_LABEL = 'sin prioridad';
+
+export function priorityOf(v: unknown): ProjectPriority | null {
+  return v === 'critical' || v === 'high' || v === 'medium' || v === 'low' ? v : null;
+}
+
+export function priorityLabelOf(p: ProjectPriority | null): string {
+  return p ? PRIORITY_LABELS[p] : NO_PRIORITY_LABEL;
+}
 
 export interface ScheduleTaskRow {
   startDate: string;
@@ -73,6 +89,24 @@ export interface ScheduleMcp {
   health: ProjectHealth;
   health_label: string;
   dates_suggested: boolean;
+  /** Project priority (2026-12-11); null = sin prioridad. */
+  priority: ProjectPriority | null;
+  priority_label: string;
+}
+
+/** Priority of each project; an empty map when the column is not there yet (old database). */
+export async function prioritiesOf(idProjects: readonly number[]): Promise<Map<number, ProjectPriority | null>> {
+  const out = new Map<number, ProjectPriority | null>();
+  if (idProjects.length === 0) return out;
+  try {
+    const rows = await queryReadOnly<{ id_project: number; priority: string | null }>(Prisma.sql`
+      SELECT p.id_project, p.priority FROM chat_project p WHERE p.id_project IN (${Prisma.join([...idProjects])})
+    `);
+    for (const r of rows) out.set(Number(r.id_project), priorityOf(r.priority));
+  } catch {
+    /* Column missing: every project reads "sin prioridad". */
+  }
+  return out;
 }
 
 /** Schedule of each project, or an empty map when the columns are not there (old database). */
@@ -101,6 +135,7 @@ export async function schedulesOf(idProjects: readonly number[], today: string):
     SELECT t.id_project, t.start_date, t.end_date, t.status, t.progress, t.is_milestone
     FROM chat_project_task t WHERE t.id_project IN (${Prisma.join([...idProjects])})
   `);
+  const priorities = await prioritiesOf(idProjects);
   const byProject = new Map<number, ScheduleTaskRow[]>();
   for (const t of tasks) {
     const id = Number(t.id_project);
@@ -141,6 +176,8 @@ export async function schedulesOf(idProjects: readonly number[], today: string):
       health,
       health_label: HEALTH_LABELS[health],
       dates_suggested: suggested,
+      priority: priorities.get(id) ?? null,
+      priority_label: priorityLabelOf(priorities.get(id) ?? null),
     });
   }
   return out;

@@ -31,6 +31,7 @@
  *   not move the planned end by itself; the owner edits the date when the plan changes).
  */
 import { diasEntre, esFechaIso, sumarDias, type Validacion } from './cronograma-rules';
+import { matchesPriorityFilter, type PriorityFilterValue, type ProjectPriority } from './priority-rules';
 
 export const PROJECT_STATUSES = ['planned', 'in_progress', 'on_hold', 'finished', 'cancelled'] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
@@ -185,6 +186,13 @@ export interface ProjectScheduleValues {
 
 const SCHEDULE_FIELDS = ['startDate', 'plannedEndDate', 'actualEndDate', 'status', 'progressOverride'] as const;
 
+/** Whether a PATCH body changes any schedule field (dates, status, progress). Priority alone does not. */
+export function hasScheduleFields(raw: unknown): boolean {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return false;
+  const r = raw as Record<string, unknown>;
+  return SCHEDULE_FIELDS.some((c) => r[c] !== undefined);
+}
+
 /** Status of a new project when none is chosen: planned if it starts in the future. */
 export function initialStatus(startDate: string, today: string): ProjectStatus {
   return startDate > today ? 'planned' : 'in_progress';
@@ -293,6 +301,8 @@ export interface PortfolioItem {
   companyId: number;
   /** Responsible people (owner first). */
   responsibleIds: readonly string[];
+  /** Project priority (2026-12-11); null = "Sin prioridad". Optional for older callers. */
+  priority?: ProjectPriority | null;
 }
 
 export interface PortfolioKpis {
@@ -328,15 +338,18 @@ export interface PortfolioFilter {
   /** Date range: the project's span (start -> real or planned end) must overlap it. */
   from: string | null;
   to: string | null;
+  /** Priority filter (2026-12-11), multi-select; 'none' = without priority. Empty = any. */
+  priorities?: readonly PriorityFilterValue[];
 }
 
-export const EMPTY_PORTFOLIO_FILTER: PortfolioFilter = { statuses: [], healths: [], companyId: null, responsibleIds: [], from: null, to: null };
+export const EMPTY_PORTFOLIO_FILTER: PortfolioFilter = { statuses: [], healths: [], companyId: null, responsibleIds: [], from: null, to: null, priorities: [] };
 
 export function matchesPortfolioFilter(i: PortfolioItem, f: PortfolioFilter): boolean {
   if (f.statuses.length > 0 && !f.statuses.includes(i.status)) return false;
   if (f.healths && f.healths.length > 0 && !f.healths.includes(i.health)) return false;
   if (f.companyId !== null && i.companyId !== f.companyId) return false;
   if (f.responsibleIds.length > 0 && !f.responsibleIds.some((id) => i.responsibleIds.includes(id))) return false;
+  if (!matchesPriorityFilter(i.priority ?? null, f.priorities)) return false;
   if (f.from || f.to) {
     if (!i.startDate) return false;
     const end = i.actualEndDate ?? i.plannedEndDate ?? i.startDate;

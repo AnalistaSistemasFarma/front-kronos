@@ -8,9 +8,15 @@
 import { PORTFOLIO_GANTT_LEGEND, portfolioGanttStatus, type PortfolioExportModel } from './portfolio-export';
 import { fechaLargaIso } from './cronograma-rules';
 import { addGanttSheet, argb, dateCell, type GanttSheetRow } from './gantt-sheet-xlsx';
+import type { ProjectPriority } from './priority-rules';
 
-const COLUMNS: { header: string; width: number }[] = [
+/** Text color of the "Prioridad" cell (same hues as the screen badges). */
+const PRIORITY_ARGB: Record<ProjectPriority, string> = { critical: 'FFC92A2A', high: 'FFD9480F', medium: 'FF946800', low: 'FF495057' };
+
+export const PORTFOLIO_XLSX_COLUMNS: { header: string; width: number }[] = [
   { header: 'Proyecto', width: 42 },
+  // Project priority (2026-12-11): critical, high, medium, low or none (Spanish labels in the cell).
+  { header: 'Prioridad', width: 13 },
   { header: 'Empresa', width: 24 },
   { header: 'Responsable', width: 28 },
   { header: 'Estado', width: 13 },
@@ -53,7 +59,7 @@ export async function buildPortfolioWorkbook(model: PortfolioExportModel, logoPn
   const font = theme.officeFont;
 
   const ws = wb.addWorksheet('Portafolio', { views: [{ state: 'frozen', ySplit: 6 }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 } });
-  ws.columns = COLUMNS.map((c) => ({ width: c.width }));
+  ws.columns = PORTFOLIO_XLSX_COLUMNS.map((c) => ({ width: c.width }));
 
   // Title block (rows 1-4); the logo sits on the right of it.
   const brandLabel = model.brand.companyName && model.brand.official ? theme.label : 'Group Shared Services';
@@ -68,12 +74,12 @@ export async function buildPortfolioWorkbook(model: PortfolioExportModel, logoPn
   ws.getRow(2).height = 24;
   if (logoPng) {
     const id = wb.addImage({ buffer: logoPng as unknown as ArrayBuffer, extension: 'png' });
-    ws.addImage(id, { tl: { col: COLUMNS.length - 2, row: 0 }, ext: { width: 70, height: 70 } });
+    ws.addImage(id, { tl: { col: PORTFOLIO_XLSX_COLUMNS.length - 2, row: 0 }, ext: { width: 70, height: 70 } });
   }
 
   // Header row (6) in the brand color.
   const header = ws.getRow(6);
-  header.values = COLUMNS.map((c) => c.header);
+  header.values = PORTFOLIO_XLSX_COLUMNS.map((c) => c.header);
   header.height = 20;
   header.eachCell((cell) => {
     cell.font = { name: font, bold: true, color: { argb: 'FFFFFFFF' } };
@@ -88,6 +94,7 @@ export async function buildPortfolioWorkbook(model: PortfolioExportModel, logoPn
       const x = ws.getRow(r++);
       x.values = [
         row.project,
+        row.priorityLabel,
         row.company,
         row.responsibles || '—',
         row.statusLabel,
@@ -100,13 +107,14 @@ export async function buildPortfolioWorkbook(model: PortfolioExportModel, logoPn
         row.datesSuggested ? 'Sí' : 'No',
       ];
       x.font = { name: font, size: 10 };
-      for (const c of [6, 7, 8]) x.getCell(c).numFmt = 'dd/mm/yyyy';
-      x.getCell(9).numFmt = '0%';
-      x.getCell(10).numFmt = '0';
-      if (row.delayDays > 0) x.getCell(10).font = { name: font, size: 10, bold: true, color: { argb: 'FFE03131' } };
+      for (const c of [7, 8, 9]) x.getCell(c).numFmt = 'dd/mm/yyyy';
+      x.getCell(10).numFmt = '0%';
+      x.getCell(11).numFmt = '0';
+      if (row.delayDays > 0) x.getCell(11).font = { name: font, size: 10, bold: true, color: { argb: 'FFE03131' } };
+      if (row.priority) x.getCell(2).font = { name: font, size: 10, bold: true, color: { argb: PRIORITY_ARGB[row.priority] } };
     }
   }
-  if (r > 7) ws.autoFilter = { from: { row: 6, column: 1 }, to: { row: r - 1, column: COLUMNS.length } };
+  if (r > 7) ws.autoFilter = { from: { row: 6, column: 1 }, to: { row: r - 1, column: PORTFOLIO_XLSX_COLUMNS.length } };
   else ws.getCell('A7').value = 'No hay proyectos con estos filtros.';
 
   // Second sheet: the timeline drawn as a Gantt (one column per week, colored by conditional formatting).

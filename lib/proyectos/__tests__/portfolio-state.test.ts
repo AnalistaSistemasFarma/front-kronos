@@ -34,7 +34,8 @@ const full: PortfolioUrlState = {
   zoom: 'all',
   scope: 'archived',
   search: 'Synerlink pagos',
-  filter: { statuses: ['in_progress', 'on_hold'], healths: ['delayed'], companyId: 4, responsibleIds: ['u-1', 'u-2'], from: '2026-01-01', to: '2026-12-31' },
+  filter: { statuses: ['in_progress', 'on_hold'], healths: ['delayed'], companyId: 4, responsibleIds: ['u-1', 'u-2'], from: '2026-01-01', to: '2026-12-31', priorities: ['critical', 'none'] },
+  sort: 'end',
 };
 
 describe('portfolio state in the URL', () => {
@@ -48,7 +49,9 @@ describe('portfolio state in the URL', () => {
     const q = serializePortfolioState({ view: 'cards', zoom: 'mes', scope: 'active', search: '  ', filter: EMPTY_PORTFOLIO_FILTER });
     expect(q).toBe('');
     const back = parsePortfolioState(new URLSearchParams(''));
-    expect(back).toEqual({ view: null, zoom: 'mes', scope: 'active', search: '', filter: EMPTY_PORTFOLIO_FILTER });
+    expect(back).toEqual({ view: null, zoom: 'mes', scope: 'active', search: '', filter: EMPTY_PORTFOLIO_FILTER, sort: 'priority' });
+    // The default order (priority) is not written either.
+    expect(serializePortfolioState({ view: 'cards', zoom: 'mes', scope: 'active', search: '', filter: EMPTY_PORTFOLIO_FILTER, sort: 'priority' })).toBe('');
   });
 
   it('ignores malformed or unknown values instead of breaking', () => {
@@ -59,6 +62,17 @@ describe('portfolio state in the URL', () => {
     expect(back.zoom).toBe('mes');
     expect(back.scope).toBe('active');
     expect(back.filter).toEqual({ ...EMPTY_PORTFOLIO_FILTER, statuses: ['in_progress'] });
+  });
+
+  it('sort and priority filter (2026-12-11): kept in the URL, unknown values fall back', () => {
+    const q = serializePortfolioState({ view: 'cards', zoom: 'mes', scope: 'active', search: '', filter: { ...EMPTY_PORTFOLIO_FILTER, priorities: ['high', 'low'] }, sort: 'progress' });
+    expect(q).toBe('priority=high%2Clow&sort=progress');
+    const back = parsePortfolioState(new URLSearchParams(q));
+    expect(back.sort).toBe('progress');
+    expect(back.filter.priorities).toEqual(['high', 'low']);
+    const bad = parsePortfolioState(new URLSearchParams('sort=health&priority=urgent,none,none'));
+    expect(bad.sort).toBe('priority');
+    expect(bad.filter.priorities).toEqual(['none']);
   });
 
   it('keeps the keys that are not the portfolio\'s (e.g. nuevo=1)', () => {

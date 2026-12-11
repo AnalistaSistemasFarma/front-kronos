@@ -8,7 +8,7 @@ import {
   portfolioFileName,
   portfolioPdfHtml,
 } from '../portfolio-export';
-import { buildPortfolioWorkbook } from '../portfolio-export-xlsx';
+import { buildPortfolioWorkbook, PORTFOLIO_XLSX_COLUMNS } from '../portfolio-export-xlsx';
 import { filterPortfolioProjects, groupPortfolioByCompany } from '../portfolio-view';
 import { EMPTY_PORTFOLIO_FILTER } from '../schedule-rules';
 import type { ProyectoResumenDto } from '../tipos';
@@ -71,7 +71,7 @@ describe('portfolio view', () => {
 describe('portfolio export', () => {
   it('parses the request defensively', () => {
     const r = parsePortfolioExportRequest('pdf', { filter: { statuses: ['in_progress', 'x'], companyId: '2', responsibleIds: ['u1', 5], from: 'bad' }, search: 'a' });
-    expect(r).toEqual({ format: 'pdf', search: 'a', filter: { statuses: ['in_progress'], healths: [], companyId: 2, responsibleIds: ['u1'], from: null, to: null } });
+    expect(r).toEqual({ format: 'pdf', search: 'a', sort: 'priority', filter: { statuses: ['in_progress'], healths: [], companyId: 2, responsibleIds: ['u1'], from: null, to: null, priorities: [] } });
     expect(parsePortfolioExportRequest('exe', null).format).toBe('xlsx');
     expect(parsePortfolioExportRequest('xlsx', { filter: { companyId: null } }).filter.companyId).toBeNull();
   });
@@ -122,8 +122,10 @@ describe('portfolio export', () => {
     const ws = wb.getWorksheet('Portafolio')!;
     expect(ws.getRow(6).getCell(1).value).toBe('Proyecto');
     expect(ws.getRow(7).getCell(1).value).toBe('Beta');
-    expect(ws.getRow(7).getCell(6).value).toBeInstanceOf(Date);
-    expect(ws.getRow(9).getCell(10).value).toBe(9);
+    expect(ws.getRow(6).getCell(2).value).toBe('Prioridad');
+    expect(ws.getRow(7).getCell(2).value).toBe('Sin prioridad');
+    expect(ws.getRow(7).getCell(7).value).toBeInstanceOf(Date);
+    expect(ws.getRow(9).getCell(11).value).toBe(9);
   });
 
   it('shows every finished project in the KPI, with this month below, like the screen (2026-12-11)', () => {
@@ -141,5 +143,60 @@ describe('portfolio export', () => {
     const html = portfolioPdfHtml(model, null);
     expect(html).toContain('<div class="kpi"><b>2</b>Finalizados<small>1 este mes</small></div>');
     expect(html).not.toContain('Finalizados este mes');
+  });
+
+  it('has the Prioridad column in PDF and Excel, colored, and sorts by priority inside each company (2026-12-11)', async () => {
+    const withPriority = (p: ProyectoResumenDto, priority: 'critical' | 'high' | 'medium' | 'low' | null) => ({ ...p, schedule: { ...p.schedule!, priority } });
+    const list = [
+      withPriority(projects[0], 'low'), // Zeta, GSS
+      withPriority(projects[2], null), // Beta, GSS
+      withPriority(project({ idProject: 4, name: 'Gamma', company: 'GSS' }), 'critical'),
+      withPriority(projects[1], 'high'), // Alfa, OLP
+    ];
+    const model = buildPortfolioExportModel(list, { today: TODAY, generatedAt: new Date('2026-12-10T15:00:00Z'), viewerEmail: 'a@b.co', filtersText: 'x', companyFilterName: null });
+    expect(model.groups.map((g) => g.company)).toEqual(['GSS', 'ONELATAMPHARMA']);
+    expect(model.groups[0].rows.map((r) => [r.project, r.priorityLabel])).toEqual([
+      ['Gamma', 'Crítica'],
+      ['Zeta <script>', 'Baja'],
+      ['Beta', 'Sin prioridad'],
+    ]);
+
+    const html = portfolioPdfHtml(model, null);
+    expect(html).toContain('<th>Proyecto</th><th>Prioridad</th><th>Empresa</th>');
+    expect(html).toContain('<span class="prio prio-critical">Crítica</span>');
+    expect(html).toContain('<span class="prio prio-none">Sin prioridad</span>');
+    expect(html).toContain('colspan="10"');
+
+    expect(PORTFOLIO_XLSX_COLUMNS.map((c) => c.header)).toEqual([
+      'Proyecto',
+      'Prioridad',
+      'Empresa',
+      'Responsable',
+      'Estado',
+      'Salud',
+      'Inicio',
+      'Fin planeado',
+      'Fin real',
+      'Avance',
+      'Días de atraso',
+      'Fechas sugeridas',
+    ]);
+    const ExcelJS = (await import('exceljs')).default;
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await buildPortfolioWorkbook(model, null)) as unknown as ArrayBuffer);
+    const ws = wb.getWorksheet('Portafolio')!;
+    expect([7, 8, 9, 10].map((r) => ws.getRow(r).getCell(2).value)).toEqual(['Crítica', 'Baja', 'Sin prioridad', 'Alta']);
+    expect(ws.getRow(7).getCell(2).font?.bold).toBe(true);
+    expect(ws.getRow(7).getCell(10).value).toBe(0.4);
+  });
+
+  it('keeps the screen order in the export (Nombre) and tells it with the filters', () => {
+    const model = buildPortfolioExportModel(projects, { today: TODAY, generatedAt: new Date(), viewerEmail: 'a@b.co', filtersText: 'x', companyFilterName: null, sort: 'name' });
+    expect(model.groups[0].rows.map((r) => r.project)).toEqual(['Beta', 'Zeta <script>']);
+    const r = parsePortfolioExportRequest('xlsx', { sort: 'name', filter: { priorities: ['critical', 'none', 'bogus', 'critical'] } });
+    expect(r.sort).toBe('name');
+    expect(r.filter.priorities).toEqual(['critical', 'none']);
+    expect(parsePortfolioExportRequest('xlsx', { sort: 'drop table' }).sort).toBe('priority');
+    expect(describePortfolioFilters({ ...r, search: '' }, { companies: new Map(), people: new Map() })).toBe('Prioridad: Crítica, Sin prioridad · Orden: Nombre');
   });
 });
