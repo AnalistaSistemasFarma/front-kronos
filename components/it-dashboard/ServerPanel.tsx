@@ -252,7 +252,7 @@ export default function ServerPanel({ asset }: { asset: ItAssetListItem }) {
           ) : !perf || perf.state === 'none' ? (
             <Text size='sm' c='dimmed'>
               {net?.hostname
-                ? `No hay métricas para ${net.hostname}. Hoy reportan rendimiento los servidores que tienen el recolector de métricas de SynerLink.`
+                ? `No hay métricas para ${net.hostname}. Instale en el servidor el agente de rendimiento del Dashboard TI (tarea programada cada 5 minutos).`
                 : 'Registre el nombre del equipo (hostname) en Datos de red para enlazar las métricas del servidor.'}
             </Text>
           ) : (
@@ -267,6 +267,20 @@ export default function ServerPanel({ asset }: { asset: ItAssetListItem }) {
                 value={perf.memPct}
                 hint={`Últimas 24 h: promedio ${pctText(perf.memAvg24h)} · pico ${pctText(perf.memMax24h)}`}
               />
+              {/* Disks and uptime from the server agent (2026-12-11). */}
+              {(perf.disks ?? []).map((d) => (
+                <UsageBar
+                  key={d.name}
+                  label={`Disco ${d.name}`}
+                  value={d.sizeGb > 0 ? Math.round(((d.sizeGb - d.freeGb) / d.sizeGb) * 1000) / 10 : null}
+                  hint={`${d.freeGb.toLocaleString('es-CO')} GB libres de ${d.sizeGb.toLocaleString('es-CO')} GB`}
+                />
+              ))}
+              {perf.uptimeHours != null ? (
+                <Text size='xs' c='dimmed'>
+                  {`Encendido hace ${perf.uptimeHours >= 48 ? `${Math.floor(perf.uptimeHours / 24)} días` : `${Math.round(perf.uptimeHours)} horas`}${perf.osName ? ` · ${perf.osName}` : ''}`}
+                </Text>
+              ) : null}
               <Text size='xs' c='dimmed'>
                 Equipo {perf.host} · última medición {formatDateTime(perf.lastSampleAt)}
               </Text>

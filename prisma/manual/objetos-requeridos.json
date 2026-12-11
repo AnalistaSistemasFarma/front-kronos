@@ -189,6 +189,7 @@
     "it_service_provider",
     "it_knowledge_file",
     "it_noc_target",
-    "it_noc_check"
+    "it_noc_check",
+    "it_server_metric"
   ]
 }

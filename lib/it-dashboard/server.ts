@@ -140,6 +140,11 @@ export interface ServerPerformance {
   cpuMax24h: number | null;
   memAvg24h: number | null;
   memMax24h: number | null;
+  /** «agent»: values from the server agent (2026-12-11), which also sends disks and uptime. */
+  source?: 'collector' | 'agent';
+  uptimeHours?: number | null;
+  osName?: string;
+  disks?: Array<{ name: string; sizeGb: number; freeGb: number }>;
 }
 
 export const LIVE_WINDOW_MINUTES = 10;
