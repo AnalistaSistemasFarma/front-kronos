@@ -1,12 +1,14 @@
 /*
-  Rooms module (/process/salas) — sites and room catalog. 2026-12-11.
-  Request of Cristian Baldión (SynerLink project «MÓDULO DE SALAS»).
+  Rooms module (/process/salas) — room catalog by company. 2026-12-11.
+  Request of Cristian Baldión (SynerLink project «MÓDULO DE SALAS»):
+  the sites (sedes) are ALL the companies of SynerLink (dbo.company).
 
-  1. Creates (if missing) the catalog tables:
-       dbo.room_site   sites (sedes)
-       dbo.room        rooms (soft delete with is_active = 0)
+  1. Creates (if missing) dbo.room: each room belongs to a company
+     (dbo.company.id_company); soft delete with is_active = 0.
      The first time the module reads an EMPTY dbo.room it imports the rooms of
-     SALAS_ROOMS under «Sede principal», so nothing has to be loaded by hand.
+     SALAS_ROOMS into the GSS company, so nothing has to be loaded by hand.
+     If a previous draft of this script was run (dbo.room with id_room_site and
+     dbo.room_site), and dbo.room is still empty, both are replaced.
   2. Creates (if missing) the three module subprocesses (same as 01-rooms-permissions.sql).
   3. Grants the menu entry «Salas» (/process/salas) to Nicolás Rivera and
      Cristian Baldión in all their companies. Their administrator role
@@ -38,22 +40,25 @@ END;
 BEGIN TRY
   BEGIN TRAN;
 
-  /* 1. Catalog tables ------------------------------------------------------ */
-  IF OBJECT_ID(N'dbo.room_site', N'U') IS NULL
+  /* 0. Replace an empty table from the previous draft (sites table) -------- */
+  IF OBJECT_ID(N'dbo.room', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.room', N'id_company') IS NULL
   BEGIN
-    CREATE TABLE dbo.room_site (
-      id_room_site int IDENTITY(1,1) NOT NULL CONSTRAINT PK_room_site PRIMARY KEY,
-      name         nvarchar(120) NOT NULL CONSTRAINT UQ_room_site_name UNIQUE,
-      created_at   datetime2(0)  NOT NULL CONSTRAINT DF_room_site_created_at DEFAULT SYSUTCDATETIME(),
-      created_by   nvarchar(320) NOT NULL
-    );
+    DECLARE @old_rows int;
+    EXEC sp_executesql N'SELECT @n = COUNT(*) FROM dbo.room', N'@n int OUTPUT', @n = @old_rows OUTPUT;
+    IF @old_rows > 0
+      THROW 50003, N'dbo.room already has rows in the old format (by site). Not changed: ask Senhatsumi for a migration.', 1;
+    DROP TABLE dbo.room;
   END;
+  IF OBJECT_ID(N'dbo.room_site', N'U') IS NOT NULL AND OBJECT_ID(N'dbo.room', N'U') IS NULL
+    DROP TABLE dbo.room_site;
 
+  /* 1. Catalog table -------------------------------------------------------- */
+  -- Dynamic SQL so the batch compiles even if an old dbo.room existed when it started.
   IF OBJECT_ID(N'dbo.room', N'U') IS NULL
-  BEGIN
+  EXEC sp_executesql N'
     CREATE TABLE dbo.room (
       id_room      int IDENTITY(1,1) NOT NULL CONSTRAINT PK_room PRIMARY KEY,
-      id_room_site int           NOT NULL CONSTRAINT FK_room_room_site REFERENCES dbo.room_site (id_room_site),
+      id_company   int           NOT NULL CONSTRAINT FK_room_company REFERENCES dbo.company (id_company),
       room_key     nvarchar(64)  NOT NULL,
       mailbox      nvarchar(320) NOT NULL CONSTRAINT UQ_room_mailbox UNIQUE,
       name         nvarchar(120) NOT NULL,
@@ -65,10 +70,10 @@ BEGIN TRY
       deleted_at   datetime2(0)  NULL,
       deleted_by   nvarchar(320) NULL
     );
-    -- room_key (mailbox local part) must be unique among ACTIVE rooms: enforced in code
-    -- (lib/rooms/catalog.ts), not with a filtered index, to avoid SET-option issues on app inserts.
     CREATE INDEX IX_room_room_key ON dbo.room (room_key);
-  END;
+    CREATE INDEX IX_room_company ON dbo.room (id_company);';
+  -- room_key (mailbox local part) must be unique among ACTIVE rooms: enforced in code
+  -- (lib/rooms/catalog.ts), not with a filtered index, to avoid SET-option issues on app inserts.
 
   /* 2. Subprocesses -------------------------------------------------------- */
   DECLARE @id_process int = (SELECT TOP 1 id_process FROM dbo.process WHERE process = @process_name ORDER BY id_process);
@@ -99,8 +104,8 @@ BEGIN TRY
                     WHERE x.id_subprocess = s.id_subprocess AND x.id_company_user = cu.id_company_user);
 
   /* Validation ------------------------------------------------------------- */
-  DECLARE @tables int =
-    (SELECT COUNT(*) FROM sys.tables WHERE object_id IN (OBJECT_ID(N'dbo.room_site'), OBJECT_ID(N'dbo.room')));
+  DECLARE @room_ok int =
+    CASE WHEN OBJECT_ID(N'dbo.room', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.room', N'id_company') IS NOT NULL THEN 1 ELSE 0 END;
   DECLARE @subprocesses int =
     (SELECT COUNT(*) FROM dbo.subprocess
      WHERE subprocess_url IN (N'/process/salas', N'/process/salas/reservar', N'/process/salas/admin'));
@@ -114,16 +119,17 @@ BEGIN TRY
      JOIN dbo.subprocess_user_company suc ON suc.id_company_user = cu.id_company_user
      JOIN dbo.subprocess s ON s.id_subprocess = suc.id_subprocess AND s.subprocess_url = N'/process/salas');
 
-  IF @tables <> 2 OR @subprocesses <> 3 OR @admins_granted <> @admins_found
+  IF @room_ok <> 1 OR @subprocesses <> 3 OR @admins_granted <> @admins_found
   BEGIN
     ROLLBACK;
-    THROW 50001, N'Validation failed: tables, subprocesses or grants do not match. Everything was rolled back.', 1;
+    THROW 50001, N'Validation failed: table, subprocesses or grants do not match. Everything was rolled back.', 1;
   END;
 
   COMMIT;
 
-  SELECT N'OK' AS result, @tables AS tables_present, @subprocesses AS subprocesses,
-         @admins_found AS admins_in_synerlink, @admins_granted AS admins_with_menu;
+  SELECT N'OK' AS result, @room_ok AS room_table_ready, @subprocesses AS subprocesses,
+         @admins_found AS admins_in_synerlink, @admins_granted AS admins_with_menu,
+         (SELECT COUNT(*) FROM dbo.company) AS companies_as_sites;
 END TRY
 BEGIN CATCH
   IF @@TRANCOUNT > 0 ROLLBACK;
@@ -131,14 +137,13 @@ BEGIN CATCH
 END CATCH;
 
 /* ---------------------------------------------------------------------------
-   ROLLBACK — drops the catalog tables (the module falls back to SALAS_ROOMS).
+   ROLLBACK — drops the catalog table (the module falls back to SALAS_ROOMS).
    Subprocesses and grants are removed with the rollback of 01-rooms-permissions.sql.
 
 SET XACT_ABORT ON; SET LOCK_TIMEOUT 5000;
 IF DB_NAME() <> N'KRONOSDB_PRUEBAS' THROW 50000, N'Wrong database', 1;
 BEGIN TRAN;
 IF OBJECT_ID(N'dbo.room', N'U') IS NOT NULL DROP TABLE dbo.room;
-IF OBJECT_ID(N'dbo.room_site', N'U') IS NOT NULL DROP TABLE dbo.room_site;
-IF OBJECT_ID(N'dbo.room', N'U') IS NULL AND OBJECT_ID(N'dbo.room_site', N'U') IS NULL COMMIT;
+IF OBJECT_ID(N'dbo.room', N'U') IS NULL COMMIT;
 ELSE BEGIN ROLLBACK; THROW 50002, N'Rollback failed', 1; END;
 --------------------------------------------------------------------------- */

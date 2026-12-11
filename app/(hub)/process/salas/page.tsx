@@ -145,7 +145,8 @@ export default function RoomsPage() {
   const [cancelling, setCancelling] = useState(false);
   const [site, setSite] = useState<string>(ALL_SITES);
   const [roomFormOpen, setRoomFormOpen] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<RoomOccupancy | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteRoomId, setDeleteRoomId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const loadConfig = useCallback(async (keepDate: boolean) => {
@@ -155,8 +156,12 @@ export default function RoomsPage() {
       const json = (await res.json()) as ModuleConfig;
       setConfig(json);
       if (json.today && !keepDate) setDate(json.today);
-      // With a single site there is nothing to choose: select it directly.
-      if (!keepDate && json.sites?.length === 1) setSite(String(json.sites[0].id));
+      // Start on the company that has rooms (sites are all the companies), so the
+      // room managers see the create/delete buttons of that company right away.
+      if (!keepDate) {
+        const first = json.rooms?.[0]?.siteId ?? json.sites?.[0]?.id;
+        if (first !== undefined) setSite(String(first));
+      }
       if (!json.level) setLoading(false);
     } catch (err) {
       setConfig({ level: null });
@@ -193,22 +198,24 @@ export default function RoomsPage() {
   }, [config, date, site, load]);
 
   const confirmDeleteRoom = async () => {
-    if (!pendingDelete) return;
+    const room = (config?.rooms ?? []).find((r) => r.id === deleteRoomId);
+    if (!room) return;
     setDeleting(true);
     try {
-      const res = await fetch(`/api/rooms/catalog/${encodeURIComponent(pendingDelete.id)}`, { method: 'DELETE' });
+      const res = await fetch(`/api/rooms/catalog/${encodeURIComponent(room.id)}`, { method: 'DELETE' });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setNotice({ color: 'red', text: json.error ?? 'No se pudo eliminar la sala.' });
       } else {
-        setNotice({ color: 'green', text: `Sala «${pendingDelete.name}» eliminada del módulo.` });
+        setNotice({ color: 'green', text: `Sala «${room.name}» eliminada del módulo.` });
         await loadConfig(true);
       }
     } catch {
       setNotice({ color: 'red', text: 'No se pudo conectar con el servidor.' });
     } finally {
       setDeleting(false);
-      setPendingDelete(null);
+      setDeleteOpen(false);
+      setDeleteRoomId(null);
     }
   };
 
@@ -277,7 +284,7 @@ export default function RoomsPage() {
   const isToday = date === today;
   const sites = config.sites ?? [];
   const siteRooms = (config.rooms ?? []).filter((r) => site === ALL_SITES || String(r.siteId) === site);
-  const selectedSiteName = sites.find((s) => String(s.id) === site)?.name ?? null;
+  const selectedSite = sites.find((s) => String(s.id) === site) ?? null;
   const showSiteOnCards = site === ALL_SITES && sites.length > 1;
 
   return (
@@ -299,17 +306,6 @@ export default function RoomsPage() {
               </Text>
             </div>
             <Group gap="sm">
-              {canManage && (
-                <Button
-                  variant="light"
-                  leftSection={<IconPlus size={18} />}
-                  onClick={() => setRoomFormOpen(true)}
-                  disabled={!config.catalogReady}
-                  title={config.catalogReady ? undefined : 'Falta crear el catálogo de salas en la base de datos.'}
-                >
-                  Crear sala
-                </Button>
-              )}
               {userCanBook && config.configured && siteRooms.length > 0 && (
                 <Button leftSection={<IconCalendarPlus size={18} />} onClick={() => setDrawer({ open: true, room: null })}>
                   Reservar
@@ -319,18 +315,19 @@ export default function RoomsPage() {
           </Flex>
 
           <Group mt="md" gap="sm" align="flex-end" wrap="wrap">
-            {sites.length > 1 && (
+            {sites.length > 0 && (
               <Select
-                label="Sede"
+                label="Sede (empresa)"
                 leftSection={<IconBuilding size={16} />}
                 data={[
-                  { value: ALL_SITES, label: 'Todas las sedes' },
+                  { value: ALL_SITES, label: 'Todas las empresas' },
                   ...sites.map((s) => ({ value: String(s.id), label: s.name })),
                 ]}
                 value={site}
                 onChange={(v) => setSite(v ?? ALL_SITES)}
                 allowDeselect={false}
-                style={{ minWidth: 200 }}
+                searchable
+                style={{ minWidth: 240 }}
               />
             )}
             <TextInput
@@ -352,7 +349,45 @@ export default function RoomsPage() {
           {date && (
             <Text size="sm" c="dimmed" mt="xs" tt="capitalize">
               {longDate(date)}
-              {sites.length === 1 ? ` · ${sites[0].name}` : ''}
+            </Text>
+          )}
+
+          {canManage && selectedSite && (
+            <Group
+              mt="md"
+              pt="md"
+              gap="sm"
+              wrap="wrap"
+              style={{ borderTop: '1px solid var(--mantine-color-default-border)' }}
+            >
+              <Text size="sm" fw={600} style={{ flex: '1 1 auto' }}>
+                Gestionar salas de {selectedSite.name}
+              </Text>
+              <Button
+                variant="light"
+                leftSection={<IconPlus size={18} />}
+                onClick={() => setRoomFormOpen(true)}
+                disabled={!config.catalogReady}
+              >
+                Crear sala
+              </Button>
+              <Button
+                variant="light"
+                color="red"
+                leftSection={<IconTrash size={18} />}
+                onClick={() => {
+                  setDeleteRoomId(siteRooms[0]?.id ?? null);
+                  setDeleteOpen(true);
+                }}
+                disabled={!config.catalogReady || siteRooms.length === 0}
+              >
+                Eliminar sala
+              </Button>
+            </Group>
+          )}
+          {canManage && !selectedSite && (
+            <Text size="xs" c="dimmed" mt="sm">
+              Elija una empresa para crear o eliminar sus salas.
             </Text>
           )}
         </Card>
@@ -389,7 +424,9 @@ export default function RoomsPage() {
 
         {!loading && occupancy.length === 0 && (
           <Alert color="gray" variant="light" mb="md">
-            {canManage ? 'No hay salas en esta sede. Use «Crear sala» para agregar una.' : 'No hay salas en esta sede.'}
+            {canManage && selectedSite
+              ? 'No hay salas en esta empresa. Use «Crear sala» para agregar una.'
+              : 'No hay salas en esta empresa.'}
           </Alert>
         )}
 
@@ -412,23 +449,9 @@ export default function RoomsPage() {
                       )}
                     </div>
                   </Group>
-                  <Group gap={4} wrap="nowrap">
-                    <Badge color={busyNow ? 'red' : 'green'} variant="light">
-                      {busyNow ? 'Ocupada ahora' : isToday ? 'Libre ahora' : `${room.events.length} reuniones`}
-                    </Badge>
-                    {canManage && config.catalogReady && (
-                      <Tooltip label="Eliminar sala">
-                        <ActionIcon
-                          variant="subtle"
-                          color="red"
-                          onClick={() => setPendingDelete(room)}
-                          aria-label={`Eliminar sala ${room.name}`}
-                        >
-                          <IconTrash size={16} />
-                        </ActionIcon>
-                      </Tooltip>
-                    )}
-                  </Group>
+                  <Badge color={busyNow ? 'red' : 'green'} variant="light">
+                    {busyNow ? 'Ocupada ahora' : isToday ? 'Libre ahora' : `${room.events.length} reuniones`}
+                  </Badge>
                 </Group>
 
                 {room.error ? (
@@ -512,12 +535,12 @@ export default function RoomsPage() {
         </SimpleGrid>
       </div>
 
-      {canManage && (
+      {canManage && selectedSite && (
         <RoomFormModal
           opened={roomFormOpen}
           onClose={() => setRoomFormOpen(false)}
-          siteNames={sites.map((s) => s.name)}
-          initialSite={selectedSiteName}
+          companyId={selectedSite.id}
+          companyName={selectedSite.name}
           onCreated={(text) => {
             setRoomFormOpen(false);
             setNotice({ color: 'green', text });
@@ -526,23 +549,42 @@ export default function RoomsPage() {
         />
       )}
 
-      <Modal opened={Boolean(pendingDelete)} onClose={() => setPendingDelete(null)} title="Eliminar sala" centered>
-        {pendingDelete && (
-          <Stack gap="sm">
-            <Text size="sm">
-              ¿Eliminar «{pendingDelete.name}» ({pendingDelete.siteName}) del módulo? Dejará de verse y no se podrá
-              reservar desde SynerLink. No se borra el buzón de la sala ni sus reuniones en Microsoft 365.
-            </Text>
-            <Group justify="flex-end" gap="sm">
-              <Button variant="default" onClick={() => setPendingDelete(null)} disabled={deleting}>
-                Volver
-              </Button>
-              <Button color="red" loading={deleting} onClick={confirmDeleteRoom} leftSection={<IconTrash size={16} />}>
-                Eliminar sala
-              </Button>
+      <Modal opened={deleteOpen} onClose={() => setDeleteOpen(false)} title="Eliminar sala" centered>
+        <Stack gap="sm">
+          {selectedSite && (
+            <Group gap="xs">
+              <IconBuilding size={16} />
+              <Text size="sm" fw={600}>
+                {selectedSite.name}
+              </Text>
             </Group>
-          </Stack>
-        )}
+          )}
+          <Select
+            label="Sala"
+            data={siteRooms.map((r) => ({ value: r.id, label: r.name }))}
+            value={deleteRoomId}
+            onChange={setDeleteRoomId}
+            allowDeselect={false}
+          />
+          <Text size="sm">
+            La sala dejará de verse y no se podrá reservar desde SynerLink. No se borra el buzón de la sala ni sus
+            reuniones en Microsoft 365.
+          </Text>
+          <Group justify="flex-end" gap="sm">
+            <Button variant="default" onClick={() => setDeleteOpen(false)} disabled={deleting}>
+              Volver
+            </Button>
+            <Button
+              color="red"
+              loading={deleting}
+              onClick={confirmDeleteRoom}
+              disabled={!deleteRoomId}
+              leftSection={<IconTrash size={16} />}
+            >
+              Eliminar sala
+            </Button>
+          </Group>
+        </Stack>
       </Modal>
 
       {userCanBook && siteRooms.length > 0 && (

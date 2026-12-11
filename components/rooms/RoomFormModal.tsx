@@ -1,21 +1,20 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Alert, Autocomplete, Button, Group, Modal, NumberInput, Stack, Text, TextInput } from '@mantine/core';
-import { IconAlertTriangle, IconDoorEnter } from '@tabler/icons-react';
+import { Alert, Button, Group, Modal, NumberInput, Stack, Text, TextInput } from '@mantine/core';
+import { IconAlertTriangle, IconBuilding, IconDoorEnter } from '@tabler/icons-react';
 
 interface Props {
   opened: boolean;
   onClose: () => void;
-  /** Existing site names, offered as suggestions (a new name creates the site). */
-  siteNames: string[];
-  initialSite?: string | null;
+  /** Company (sede) where the room is created. */
+  companyId: number;
+  companyName: string;
   onCreated: (message: string) => void;
 }
 
-/** «Crear sala» form. Only shown to room managers; the API re-checks. UI texts in Spanish. */
-export default function RoomFormModal({ opened, onClose, siteNames, initialSite, onCreated }: Props) {
-  const [siteName, setSiteName] = useState('');
+/** «Crear sala» form for one company. Only shown to room managers; the API re-checks. UI texts in Spanish. */
+export default function RoomFormModal({ opened, onClose, companyId, companyName, onCreated }: Props) {
   const [name, setName] = useState('');
   const [mailbox, setMailbox] = useState('');
   const [windowDays, setWindowDays] = useState<number | string>(15);
@@ -24,12 +23,11 @@ export default function RoomFormModal({ opened, onClose, siteNames, initialSite,
 
   useEffect(() => {
     if (!opened) return;
-    setSiteName(initialSite ?? '');
     setName('');
     setMailbox('');
     setWindowDays(15);
     setError(null);
-  }, [opened, initialSite]);
+  }, [opened]);
 
   const submit = async () => {
     setSaving(true);
@@ -38,14 +36,14 @@ export default function RoomFormModal({ opened, onClose, siteNames, initialSite,
       const res = await fetch('/api/rooms/catalog', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ siteName, name, mailbox, windowDays: Number(windowDays) }),
+        body: JSON.stringify({ companyId, name, mailbox, windowDays: Number(windowDays) }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(json.error ?? 'No se pudo crear la sala.');
         return;
       }
-      onCreated(`Sala «${name.trim()}» creada en ${siteName.trim()}.`);
+      onCreated(`Sala «${name.trim()}» creada en ${companyName}.`);
     } catch {
       setError('No se pudo conectar con el servidor.');
     } finally {
@@ -53,7 +51,7 @@ export default function RoomFormModal({ opened, onClose, siteNames, initialSite,
     }
   };
 
-  const ready = Boolean(siteName.trim() && name.trim() && mailbox.trim());
+  const ready = Boolean(name.trim() && mailbox.trim());
 
   return (
     <Modal opened={opened} onClose={onClose} title="Crear sala" centered>
@@ -63,15 +61,12 @@ export default function RoomFormModal({ opened, onClose, siteNames, initialSite,
             {error}
           </Alert>
         )}
-        <Autocomplete
-          label="Sede"
-          description="Elija una sede o escriba el nombre de una nueva."
-          data={siteNames}
-          value={siteName}
-          onChange={setSiteName}
-          maxLength={120}
-          required
-        />
+        <Group gap="xs">
+          <IconBuilding size={16} />
+          <Text size="sm" fw={600}>
+            {companyName}
+          </Text>
+        </Group>
         <TextInput
           label="Nombre de la sala"
           value={name}

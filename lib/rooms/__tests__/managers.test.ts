@@ -17,17 +17,18 @@ describe('room managers', () => {
 });
 
 describe('new room validation', () => {
-  const ok = { siteName: ' Bogotá  Calle 100 ', name: 'Sala 3', mailbox: ' Sala3@GssLatam.com ', windowDays: 15 };
+  const ok = { companyId: 4, name: ' Sala   3 ', mailbox: ' Sala3@GssLatam.com ', windowDays: 15 };
   it('normalizes a valid room', () => {
     expect(validateNewRoom(ok)).toEqual({
-      siteName: 'Bogotá Calle 100',
+      companyId: 4,
       name: 'Sala 3',
       mailbox: 'sala3@gsslatam.com',
       windowDays: 15,
     });
   });
-  it('requires site, name and a valid mailbox', () => {
-    expect(validateNewRoom({ ...ok, siteName: ' ' })).toMatch(/sede/);
+  it('requires company, name and a valid mailbox', () => {
+    expect(validateNewRoom({ ...ok, companyId: 0 })).toMatch(/empresa/);
+    expect(validateNewRoom({ ...ok, companyId: 'x' })).toMatch(/empresa/);
     expect(validateNewRoom({ ...ok, name: '' })).toMatch(/nombre de la sala/);
     expect(validateNewRoom({ ...ok, mailbox: 'not-an-email' })).toMatch(/buzón/);
   });
