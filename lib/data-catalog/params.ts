@@ -17,6 +17,10 @@ import { z, type ZodTypeAny } from 'zod';
 import { TIME_PARAMS_HELP, timeParamsShape } from '../my-dashboards/time-intelligence';
 import { ANALYTICS_PARAMS_HELP, analyticsParamsShape } from '../my-dashboards/analytics';
 
+/** Dimensions derived from the date column of any catalog source (lib/data-catalog/source-factory.ts). */
+export const DATE_DIMENSIONS_HELP =
+  'date dimensions: "month" (YYYY-MM), "week" (ISO week, Monday start, labels "Sem 49 · 30 nov" in chronological order; e.g. heatmap {groupBy: "process", series: "week"}), "date", "year", "month_of_year" ("Ene"-"Dic")';
+
 export const CATALOG_AGG = ['sum', 'avg', 'count', 'min', 'max', 'median'] as const;
 
 /** Just what the schema needs (so the MCP mirror can build it from database rows). */
@@ -87,6 +91,7 @@ export function catalogParamsHelp(shape: CatalogParamsShape & { measureAggs: Rec
     ...shape.extraHelp,
     `Filterable: ${shape.filterable.join(', ') || '(none)'}`,
     shape.dateDimension ? `DateRange("${shape.dateDimension}")` : 'no date dimension',
+    ...(shape.dateDimension ? [DATE_DIMENSIONS_HELP] : []),
     ...(shape.dateDimension ? [TIME_PARAMS_HELP] : []),
     ANALYTICS_PARAMS_HELP,
   ];

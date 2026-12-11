@@ -90,7 +90,7 @@ export interface CatalogSourceConfig {
 }
 
 /** Keys the factory adds from the date column (never configurable). */
-export const RESERVED_FIELD_KEYS = ['month', 'date', 'year', 'month_of_year', 'group', 'count', 'doc'] as const;
+export const RESERVED_FIELD_KEYS = ['month', 'week', 'date', 'year', 'month_of_year', 'group', 'count', 'doc'] as const;
 export const FIELD_KEY_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 export const SOURCE_KEY_PATTERN = /^[a-z][a-z0-9_]{1,63}$/;
 /** SQL identifier of a view column (validated again against sys.columns before use). */
