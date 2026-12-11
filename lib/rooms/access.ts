@@ -1,12 +1,14 @@
 import { prisma } from '../prisma';
+import { isRoomManager } from './managers';
 import { ROOMS_ADMIN_URL, ROOMS_BOOK_URL, ROOMS_VIEW_URL, levelFromUrls, type RoomsLevel } from './permissions';
 
 /**
  * User's access level to the Rooms module. Having the subprocess in any of
- * their companies is enough: the rooms belong to the office and are shared by
- * every company of the group.
+ * their companies is enough: the rooms are shared by every company of the
+ * group. Room managers (lib/rooms/managers.ts) are always administrators.
  */
 export async function getRoomsLevel(userEmail: string): Promise<RoomsLevel | null> {
+  if (isRoomManager(userEmail)) return 'admin';
   const rows = await prisma.subprocessUserCompany.findMany({
     where: {
       companyUser: { user: { email: userEmail } },
