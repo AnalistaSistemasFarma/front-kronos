@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseRooms, toPublicRooms, DEFAULT_SITE_NAME } from '../config';
-import { ROOM_MANAGERS, isRoomManager, validateNewRoom } from '../managers';
+import { ROOM_MANAGERS, isRoomManager, validateNewRoom, validateRoomUpdate } from '../managers';
 
 describe('room managers', () => {
   it('only Nicolás Rivera and Cristian Baldión', () => {
@@ -36,6 +36,20 @@ describe('new room validation', () => {
     expect(validateNewRoom({ ...ok, windowDays: 0 })).toMatch(/ventana/);
     expect(validateNewRoom({ ...ok, windowDays: 2.5 })).toMatch(/ventana/);
     expect(validateNewRoom({ ...ok, windowDays: 365 })).toMatchObject({ windowDays: 365 });
+  });
+});
+
+describe('room edit validation', () => {
+  it('accepts name, company and window; never a mailbox', () => {
+    expect(validateRoomUpdate({ companyId: 2, name: ' Sala  Norte ', windowDays: 30 })).toEqual({
+      companyId: 2,
+      name: 'Sala Norte',
+      windowDays: 30,
+    });
+  });
+  it('rejects an empty name or a missing company', () => {
+    expect(validateRoomUpdate({ companyId: 2, name: '', windowDays: 30 })).toMatch(/nombre/);
+    expect(validateRoomUpdate({ name: 'Sala', windowDays: 30 })).toMatch(/empresa/);
   });
 });
 

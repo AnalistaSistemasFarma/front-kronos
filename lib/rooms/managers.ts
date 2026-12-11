@@ -30,6 +30,23 @@ export interface NewRoomInput {
 
 export const MAX_ROOM_NAME = 120;
 
+export interface RoomUpdateInput {
+  companyId: number;
+  name: string;
+  windowDays: number;
+}
+
+/**
+ * Validates an edit of an existing room: name, company and booking window.
+ * The mailbox is the room's identity in Microsoft 365 and cannot be edited
+ * (to change it, delete the room and create it again).
+ */
+export function validateRoomUpdate(raw: Partial<Record<keyof RoomUpdateInput, unknown>>): RoomUpdateInput | string {
+  const result = validateNewRoom({ ...raw, mailbox: 'placeholder@room.local' });
+  if (typeof result === 'string') return result;
+  return { companyId: result.companyId, name: result.name, windowDays: result.windowDays };
+}
+
 /** Validates and normalizes a new room. Returns an error message (Spanish, for the UI) or the clean input. */
 export function validateNewRoom(raw: Partial<Record<keyof NewRoomInput, unknown>>): NewRoomInput | string {
   const companyId = Number(raw.companyId);

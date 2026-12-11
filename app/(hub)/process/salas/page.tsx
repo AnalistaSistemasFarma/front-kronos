@@ -32,6 +32,7 @@ import {
   IconChevronRight,
   IconDoor,
   IconLock,
+  IconPencil,
   IconPlus,
   IconRefresh,
   IconRepeat,
@@ -39,6 +40,7 @@ import {
 } from '@tabler/icons-react';
 import BookingDrawer, { type RoomOption } from '../../../../components/rooms/BookingDrawer';
 import RoomFormModal from '../../../../components/rooms/RoomFormModal';
+import RoomEditModal from '../../../../components/rooms/RoomEditModal';
 import { formatTime12h } from '../../../../lib/rooms/dates';
 
 /**
@@ -145,6 +147,7 @@ export default function RoomsPage() {
   const [cancelling, setCancelling] = useState(false);
   const [site, setSite] = useState<string>(ALL_SITES);
   const [roomFormOpen, setRoomFormOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteRoomId, setDeleteRoomId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -373,6 +376,15 @@ export default function RoomsPage() {
               </Button>
               <Button
                 variant="light"
+                color="gray"
+                leftSection={<IconPencil size={18} />}
+                onClick={() => setEditOpen(true)}
+                disabled={!config.catalogReady || siteRooms.length === 0}
+              >
+                Editar sala
+              </Button>
+              <Button
+                variant="light"
                 color="red"
                 leftSection={<IconTrash size={18} />}
                 onClick={() => {
@@ -543,6 +555,20 @@ export default function RoomsPage() {
           companyName={selectedSite.name}
           onCreated={(text) => {
             setRoomFormOpen(false);
+            setNotice({ color: 'green', text });
+            void loadConfig(true);
+          }}
+        />
+      )}
+
+      {canManage && (
+        <RoomEditModal
+          opened={editOpen}
+          onClose={() => setEditOpen(false)}
+          rooms={siteRooms}
+          companies={sites}
+          onSaved={(text) => {
+            setEditOpen(false);
             setNotice({ color: 'green', text });
             void loadConfig(true);
           }}

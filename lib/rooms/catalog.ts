@@ -1,7 +1,7 @@
 import 'server-only';
 import { prisma } from '../prisma';
 import { DEFAULT_SITE_NAME, environmentRooms, type Room, type Site } from './config';
-import type { NewRoomInput } from './managers';
+import type { NewRoomInput, RoomUpdateInput } from './managers';
 import { BookingError } from './rules';
 
 /**
@@ -148,6 +148,23 @@ export async function createRoom(input: NewRoomInput, by: string): Promise<Room>
     siteId: company.id,
     siteName: company.name,
   };
+}
+
+/** Edits a room's name, company and booking window (the mailbox does not change). */
+export async function updateRoom(roomKey: string, input: RoomUpdateInput): Promise<Room> {
+  const catalog = await loadCatalog();
+  if (!catalog.persistent) throw new BookingError(NOT_READY, 503);
+  const key = String(roomKey ?? '').trim().toLowerCase();
+  const room = catalog.rooms.find((r) => r.id === key);
+  if (!room) throw new BookingError('La sala no existe.', 404);
+  const company = catalog.sites.find((s) => s.id === input.companyId);
+  if (!company) throw new BookingError('La empresa no existe.', 404);
+  await prisma.$executeRaw`
+    UPDATE dbo.room
+    SET id_company = ${company.id}, name = ${input.name}, window_days = ${input.windowDays}
+    WHERE room_key = ${key} AND is_active = 1
+  `;
+  return { ...room, name: input.name, windowDays: input.windowDays, siteId: company.id, siteName: company.name };
 }
 
 /**
