@@ -100,8 +100,20 @@ export const MAX_OWNED_PROJECTS_PER_AGENT = 10;
 /** Conversaciones activas por proyecto. */
 export const MAX_PROJECT_CONVERSATIONS = 50;
 
-/** Proyectos ACTIVOS por empresa en los que una persona es dueña (módulo, 2026-10-18). */
+/**
+ * OPEN projects a person can own (module, 2026-10-18). Open = not archived and status other than
+ * finished or cancelled (2026-12-11, Nicolás Rivera, conv 1 msgs 51099–51103: a finished project
+ * does not consume agent usage). Enforced on create, reopen (closed -> open status) and restore
+ * of an archived project (lib/proyectos/owner-cap.ts).
+ */
 export const MAX_OWNED_PROJECTS = 30;
+const OPEN_PROJECTS_NOTE = `${MAX_OWNED_PROJECTS} proyectos abiertos (sin contar finalizados ni cancelados)`;
+/** 409 on create: the person already owns the cap of open projects. */
+export const OWNER_CAP_CREATE_ERROR = `Ya es dueño de ${OPEN_PROJECTS_NOTE}. Archive o finalice uno antes de crear otro.`;
+/** 409 on restoring an open archived project. */
+export const OWNER_CAP_RESTORE_ERROR = `Ya es dueño de ${OPEN_PROJECTS_NOTE}. Archive o finalice uno antes de restaurar este.`;
+/** 409 on reopening a finished or cancelled project (the owner or an admin may try it). */
+export const OWNER_CAP_REOPEN_ERROR = `El dueño de este proyecto ya tiene ${OPEN_PROJECTS_NOTE}. Archive o finalice uno de ellos antes de reabrir este.`;
 /** Agentes designados por proyecto. */
 export const MAX_PROJECT_AGENTS = 6;
 /** Descripción corta del proyecto (la ven todos los miembros en la lista). */

@@ -4,12 +4,12 @@ import { badRequest, jsonNoStore, readJsonBody, resolveSessionUser, serverError,
 import { designableAgents, listProjectsForUser, projectModuleCompanies } from '../../../lib/chat/projects';
 import {
   isKnownProfile,
-  MAX_OWNED_PROJECTS,
   normalizeAgentCodes,
   normalizeProjectDescription,
   normalizeProjectInstructions,
   normalizeProjectName,
   PERFIL_PROYECTO_SIN_AGENTES,
+  OWNER_CAP_CREATE_ERROR,
   PROJECT_PROFILES,
 } from '../../../lib/chat/projects-rules';
 import type { ListaProyectosDto } from '../../../lib/proyectos/tipos';
@@ -19,7 +19,8 @@ import { cargarOperadoresPases, normalizarMotivo, normalizarPolitica, type Polit
 import { catalogoActivo, ErrorPermisos, guardarPolitica, puedeGestionarPermisos, tablaNoExiste } from '../../../lib/proyectos/permisos-agentes';
 import { agentesDeNegocio, avisoSinCodigo, pideCodigo } from '../../../lib/proyectos/agentes-desarrollo-rules';
 import { hoyBogota } from '../../../lib/proyectos/cronograma-rules';
-import { normalizeProjectSchedule } from '../../../lib/proyectos/schedule-rules';
+import { isClosedStatus, normalizeProjectSchedule } from '../../../lib/proyectos/schedule-rules';
+import { ownerAtCap } from '../../../lib/proyectos/owner-cap';
 import { scheduleCreateData } from '../../../lib/proyectos/schedule';
 
 export const dynamic = 'force-dynamic';
@@ -142,16 +143,11 @@ export async function POST(request: NextRequest) {
     }
     const agentes = codigos.value.map((c) => porCodigo.get(c)!);
 
-    // Tope de proyectos activos por dueño: cada proyecto despierta sesiones
-    // del modelo, y el consumo sale del plan de cada agente.
-    const propios = await prisma.chatProject.count({
-      where: { archived: false, members: { some: { id_user: user.id, role: 'owner' } } },
-    });
-    if (propios >= MAX_OWNED_PROJECTS) {
-      return jsonNoStore(
-        { error: `Ya es dueño de ${MAX_OWNED_PROJECTS} proyectos activos. Archive uno antes de crear otro.` },
-        { status: 409 }
-      );
+    // Owner cap: only OPEN projects count (not archived, not finished/cancelled). Each open project
+    // wakes model sessions, and the usage comes out of each agent's plan. A project created
+    // already closed does not add to the count.
+    if (!isClosedStatus(schedule.value.status) && (await ownerAtCap(user.id))) {
+      return jsonNoStore({ error: OWNER_CAP_CREATE_ERROR }, { status: 409 });
     }
 
     // Permisos de los agentes (2026-10-20). Por defecto «ninguno» y sin repos.
