@@ -74,3 +74,23 @@ describe('editar oferta en borrador', () => {
     expect(d.DocumentLines.map((l) => [(l as Record<string, unknown>).ItemCode, l.BaseEntry, l.BaseLine])).toEqual([['A', 25, 0], ['B', 25, 2]]);
   });
 });
+
+describe('line discount (Meditrack)', () => {
+  const withDiscount = [sanitizeOfferLine({ ItemCode: '07606', Quantity: 1, UnitPrice: 1000, WarehouseCode: 'BNINV', DiscountPercent: '10,5' })];
+  it('sends DiscountPercent only when the company allows it', () => {
+    expect(buildQuotationPayload(h, applyOfferOptions(withDiscount, { allowLineDiscount: true }), '2026-12-10', 't').DocumentLines[0]).toMatchObject({ DiscountPercent: 10.5 });
+    expect(buildQuotationPayload(h, applyOfferOptions(withDiscount, {}), '2026-12-10', 't').DocumentLines[0]).not.toHaveProperty('DiscountPercent');
+  });
+  it('copies the discount to the order draft linked to the quotation', () => {
+    const lines = applyOfferOptions(withDiscount, { allowLineDiscount: true });
+    expect(buildOfferDraftPayload(h, lines, { DocEntry: 7, DocumentLines: [{ LineNum: 0 }] }, '2026-12-10', 't').DocumentLines[0]).toMatchObject({ DiscountPercent: 10.5, BaseEntry: 7, BaseLine: 0 });
+  });
+  it('rejects a discount outside 0-100', () => {
+    const bad = applyOfferOptions([sanitizeOfferLine({ ItemCode: '07606', Quantity: 1, UnitPrice: 1000, WarehouseCode: 'BNINV', DiscountPercent: 120 })], { allowLineDiscount: true });
+    expect(validateOffer(h, bad, '2026-10-30').map((e) => e.field)).toEqual(['DocumentLines[0].DiscountPercent']);
+  });
+  it('a zero or empty discount is not sent', () => {
+    const zero = applyOfferOptions([sanitizeOfferLine({ ItemCode: '07606', Quantity: 1, UnitPrice: 1000, WarehouseCode: 'BNINV', DiscountPercent: '' })], { allowLineDiscount: true });
+    expect(buildQuotationPayload(h, zero, '2026-12-10', 't').DocumentLines[0]).not.toHaveProperty('DiscountPercent');
+  });
+});
