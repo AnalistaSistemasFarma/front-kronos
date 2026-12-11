@@ -170,6 +170,8 @@ export function buildCatalogPolicy(
   }));
   if (source.date_column) {
     fields.push({ key: 'month', label: 'Mes', kind: 'dimension', dataType: 'text', aggregations: [], filterable: true, groupable: true, format: 'text', sensitive: false });
+    // ISO week of the date column ("Sem 49 · 30 nov"), like lib/data-catalog/source-factory.ts.
+    fields.push({ key: 'week', label: 'Semana', kind: 'dimension', dataType: 'text', aggregations: [], filterable: true, groupable: true, format: 'text', sensitive: false });
     fields.push({ key: 'date', label: 'Fecha', kind: 'dimension', dataType: 'date', aggregations: [], filterable: false, groupable: true, format: 'date', sensitive: false });
     fields.push({ key: 'year', label: 'Año', kind: 'dimension', dataType: 'text', aggregations: [], filterable: true, groupable: true, format: 'text', sensitive: false });
     fields.push({ key: 'month_of_year', label: 'Mes del año', kind: 'dimension', dataType: 'text', aggregations: [], filterable: true, groupable: true, format: 'text', sensitive: false });
@@ -209,6 +211,9 @@ export function buildCatalogPolicy(
     'sparkline: true; sort: "asc" | "desc"; PivotTable {rows, columns, values, agg}',
     ...extra.map((p) => p.help),
     dateDimension ? 'DateRange("date")' : 'no date dimension',
+    dateDimension
+      ? 'date dimensions: "month" (YYYY-MM), "week" (ISO week, Monday start, labels "Sem 49 · 30 nov" in chronological order; e.g. heatmap {groupBy: "process", series: "week"}), "date", "year", "month_of_year" ("Ene"-"Dic")'
+      : '',
     dateDimension ? TIME_PARAMS_HELP : '',
   ]
     .filter(Boolean)
