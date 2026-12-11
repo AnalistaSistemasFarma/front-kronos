@@ -158,7 +158,7 @@ export default function PortfolioGantt({
           {xToday >= 0 && xToday <= width && <div className={css.hoy} style={{ left: xToday - 1 }} data-testid='portafolio-hoy' />}
         </div>
         {xToday >= 0 && xToday <= width && (
-          <div className={css.hoyEtiqueta} style={{ left: labelWidth + xToday, top: 50 }} aria-hidden='true'>
+          <div className={css.hoyEtiqueta} style={{ left: labelWidth + Math.min(Math.max(xToday, 18), width - 18), top: 50 }} aria-hidden='true'>
             Hoy
           </div>
         )}
