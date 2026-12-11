@@ -1,10 +1,11 @@
 'use client';
 
-import { Button, Group, MultiSelect, Select, Text, TextInput, UnstyledButton } from '@mantine/core';
-import { IconAlertTriangle, IconCircleCheck, IconClockExclamation, IconPlayerPlay, IconX } from '@tabler/icons-react';
+import { Button, Collapse, Group, MultiSelect, SegmentedControl, Select, Text, TextInput, UnstyledButton } from '@mantine/core';
+import { IconAlertTriangle, IconChevronDown, IconCircleCheck, IconClockExclamation, IconPlayerPlay, IconX } from '@tabler/icons-react';
 import type { CSSProperties, ReactNode } from 'react';
 import {
   EMPTY_PORTFOLIO_FILTER,
+  isClosedStatus,
   PROJECT_STATUSES,
   PROJECT_STATUS_LABELS,
   type PortfolioFilter,
@@ -18,12 +19,16 @@ import css from './portfolio.module.css';
 /**
  * Projects portfolio (2026-12-10): KPI cards and filters of the main Projects panel.
  * A KPI card is also a quick filter: clicking it shows only those projects (click again to clear).
+ *
+ * 2026-12-11 (Nicolás: "ya se ve muy cargado" / "no me aparecen los que hemos finalizado"): the cards
+ * can be collapsed to a one-line summary, the last card counts every finished project (this month's
+ * count goes below), and the Abiertos / Finalizados / Todos chips scope the list and the timeline.
  */
 
-export type KpiKey = 'inProgress' | 'delayed' | 'atRisk' | 'finishedThisMonth';
+export type KpiKey = 'inProgress' | 'delayed' | 'atRisk' | 'finished';
 
-/** Filter that each KPI card applies (finished this month = status finished + the month range). */
-export function filterForKpi(key: KpiKey, today: string): PortfolioFilter {
+/** Filter that each KPI card applies (finished = every finished project, 2026-12-11). */
+export function filterForKpi(key: KpiKey): PortfolioFilter {
   switch (key) {
     case 'inProgress':
       return { ...EMPTY_PORTFOLIO_FILTER, statuses: ['in_progress'] };
@@ -31,56 +36,147 @@ export function filterForKpi(key: KpiKey, today: string): PortfolioFilter {
       return { ...EMPTY_PORTFOLIO_FILTER, healths: ['delayed'] };
     case 'atRisk':
       return { ...EMPTY_PORTFOLIO_FILTER, healths: ['at_risk'] };
-    case 'finishedThisMonth': {
-      const month = today.slice(0, 7);
-      const [y, m] = month.split('-').map(Number);
-      const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-      return { ...EMPTY_PORTFOLIO_FILTER, statuses: ['finished'], from: `${month}-01`, to: last };
-    }
+    case 'finished':
+      return { ...EMPTY_PORTFOLIO_FILTER, statuses: ['finished'] };
   }
 }
 
-/** Which KPI card the current filter corresponds to (to highlight it), or null. */
-export function activeKpi(f: PortfolioFilter, today: string): KpiKey | null {
-  const same = (a: PortfolioFilter, b: PortfolioFilter) =>
+function sameFilter(a: PortfolioFilter, b: PortfolioFilter): boolean {
+  return (
     a.companyId === b.companyId &&
     a.responsibleIds.join() === b.responsibleIds.join() &&
     a.from === b.from &&
     a.to === b.to &&
     a.statuses.join() === b.statuses.join() &&
-    (a.healths ?? []).join() === (b.healths ?? []).join();
-  for (const k of ['inProgress', 'delayed', 'atRisk', 'finishedThisMonth'] as KpiKey[]) if (same(f, filterForKpi(k, today))) return k;
+    (a.healths ?? []).join() === (b.healths ?? []).join()
+  );
+}
+
+/** Which KPI card the current filter corresponds to (to highlight it), or null. */
+export function activeKpi(f: PortfolioFilter): KpiKey | null {
+  for (const k of ['inProgress', 'delayed', 'atRisk', 'finished'] as KpiKey[]) if (sameFilter(f, filterForKpi(k))) return k;
   return null;
+}
+
+/*
+ * Status scope chips (2026-12-11): Abiertos / Finalizados / Todos. They are a shortcut over the status
+ * filter, so the export (which receives the same filter) shows the same projects.
+ */
+export type StatusScope = 'open' | 'finished' | 'all';
+export const OPEN_PROJECT_STATUSES: readonly ProjectStatus[] = PROJECT_STATUSES.filter((s) => !isClosedStatus(s));
+const SCOPE_STATUSES: Record<StatusScope, readonly ProjectStatus[]> = { open: OPEN_PROJECT_STATUSES, finished: ['finished'], all: [] };
+export const STATUS_SCOPE_LABELS: Record<StatusScope, string> = { open: 'Abiertos', finished: 'Finalizados', all: 'Todos' };
+
+/** The filter with the scope applied: it sets the statuses and clears the health quick filter; the rest stays. */
+export function filterForScope(f: PortfolioFilter, scope: StatusScope): PortfolioFilter {
+  return { ...f, statuses: [...SCOPE_STATUSES[scope]], healths: [] };
+}
+
+/** Scope that the filter's statuses match exactly, or null (e.g. only "En pausa" chosen in the filters). */
+export function scopeOf(f: PortfolioFilter): StatusScope | null {
+  const key = [...f.statuses].sort().join();
+  for (const k of ['all', 'open', 'finished'] as StatusScope[]) if ([...SCOPE_STATUSES[k]].sort().join() === key) return k;
+  return null;
+}
+
+export function StatusScopeControl({ filter, onChange }: { filter: PortfolioFilter; onChange: (f: PortfolioFilter) => void }) {
+  const scope = scopeOf(filter);
+  return (
+    <SegmentedControl
+      size='xs'
+      radius='xl'
+      // No scope matches (a custom status filter): nothing is highlighted.
+      value={scope ?? ''}
+      onChange={(v) => onChange(filterForScope(filter, v as StatusScope))}
+      data={(['open', 'finished', 'all'] as StatusScope[]).map((k) => ({ value: k, label: STATUS_SCOPE_LABELS[k] }))}
+      aria-label='Mostrar proyectos abiertos, finalizados o todos'
+      data-testid='portafolio-alcance'
+    />
+  );
 }
 
 const KPI_CARDS: { key: KpiKey; label: string; color: string; icon: ReactNode }[] = [
   { key: 'inProgress', label: 'En curso', color: 'blue', icon: <IconPlayerPlay size={18} /> },
   { key: 'delayed', label: 'Atrasados', color: 'red', icon: <IconClockExclamation size={18} /> },
   { key: 'atRisk', label: 'En riesgo', color: 'orange', icon: <IconAlertTriangle size={18} /> },
-  { key: 'finishedThisMonth', label: 'Finalizados este mes', color: 'green', icon: <IconCircleCheck size={18} /> },
+  { key: 'finished', label: 'Finalizados', color: 'green', icon: <IconCircleCheck size={18} /> },
 ];
+
+/** One-line summary shown when the cards are collapsed: "35 en curso · 16 atrasados · 13 en riesgo · 18 finalizados". */
+export function kpiSummary(k: PortfolioKpis): string {
+  return `${k.inProgress} en curso · ${k.delayed} ${k.delayed === 1 ? 'atrasado' : 'atrasados'} · ${k.atRisk} en riesgo · ${k.finished} ${k.finished === 1 ? 'finalizado' : 'finalizados'}`;
+}
 
 export function PortfolioKpiCards({ kpis, active, onToggle }: { kpis: PortfolioKpis; active: KpiKey | null; onToggle: (k: KpiKey) => void }) {
   return (
     <div className={css.kpis} data-testid='portafolio-kpis'>
-      {KPI_CARDS.map((c) => (
+      {KPI_CARDS.map((c) => {
+        const sub = c.key === 'finished' ? `${kpis.finishedThisMonth} este mes` : null;
+        return (
+          <UnstyledButton
+            key={c.key}
+            className={css.kpi}
+            data-active={active === c.key ? 'true' : undefined}
+            style={{ '--kpi-color': `var(--mantine-color-${c.color}-filled)`, '--kpi-light': `var(--mantine-color-${c.color}-light)` } as CSSProperties}
+            onClick={() => onToggle(c.key)}
+            aria-pressed={active === c.key}
+            aria-label={`${c.label}: ${kpis[c.key]}${sub ? ` (${sub})` : ''}. ${active === c.key ? 'Quitar el filtro' : 'Ver solo estos proyectos'}`}
+            data-testid={`portafolio-kpi-${c.key}`}
+          >
+            <span className={css.kpiIcon} aria-hidden>
+              {c.icon}
+            </span>
+            <span className={css.kpiValue}>{kpis[c.key]}</span>
+            <span className={css.kpiLabel}>
+              {c.label}
+              {sub && <span className={css.kpiSub}>{sub}</span>}
+            </span>
+          </UnstyledButton>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * KPI block with its toggle (2026-12-11). Header row: a chevron button ("Indicadores" when open, the
+ * one-line summary when collapsed, both tap to toggle) and, on the right, `extra` (the status scope
+ * chips). The page remembers the choice (lib/proyectos/portfolio-prefs.ts).
+ */
+export function PortfolioKpiSection({
+  kpis,
+  active,
+  onToggle,
+  collapsed,
+  onCollapsedChange,
+  extra,
+}: {
+  kpis: PortfolioKpis;
+  active: KpiKey | null;
+  onToggle: (k: KpiKey) => void;
+  collapsed: boolean;
+  onCollapsedChange: (collapsed: boolean) => void;
+  extra?: ReactNode;
+}) {
+  return (
+    <div className={css.kpiSection} data-testid='portafolio-indicadores'>
+      <div className={css.kpiHeader}>
         <UnstyledButton
-          key={c.key}
-          className={css.kpi}
-          data-active={active === c.key ? 'true' : undefined}
-          style={{ '--kpi-color': `var(--mantine-color-${c.color}-filled)`, '--kpi-light': `var(--mantine-color-${c.color}-light)` } as CSSProperties}
-          onClick={() => onToggle(c.key)}
-          aria-pressed={active === c.key}
-          aria-label={`${c.label}: ${kpis[c.key]}. ${active === c.key ? 'Quitar el filtro' : 'Ver solo estos proyectos'}`}
-          data-testid={`portafolio-kpi-${c.key}`}
+          className={css.kpiToggle}
+          onClick={() => onCollapsedChange(!collapsed)}
+          aria-expanded={!collapsed}
+          aria-controls='portafolio-kpis-panel'
+          aria-label={collapsed ? `Mostrar los indicadores: ${kpiSummary(kpis)}` : 'Ocultar los indicadores'}
+          data-testid='portafolio-indicadores-toggle'
         >
-          <span className={css.kpiIcon} aria-hidden>
-            {c.icon}
-          </span>
-          <span className={css.kpiValue}>{kpis[c.key]}</span>
-          <span className={css.kpiLabel}>{c.label}</span>
+          <IconChevronDown size={16} className={css.kpiChevron} data-collapsed={collapsed ? 'true' : undefined} aria-hidden />
+          <span className={css.kpiToggleText}>{collapsed ? kpiSummary(kpis) : 'Indicadores'}</span>
         </UnstyledButton>
-      ))}
+        {extra}
+      </div>
+      <Collapse in={!collapsed} id='portafolio-kpis-panel'>
+        <PortfolioKpiCards kpis={kpis} active={active} onToggle={onToggle} />
+      </Collapse>
     </div>
   );
 }
