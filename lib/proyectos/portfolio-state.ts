@@ -1,6 +1,6 @@
 /**
- * Projects portfolio state that survives opening a project and coming back (2026-12-11, Nicolás:
- * "cuando vuelvo con «← Proyectos» se pierde el zoom y los filtros").
+ * Projects portfolio state that survives opening a project and coming back (2026-12-11, requested
+ * by Nicolás: the zoom, filters and scroll were lost after "← Proyectos").
  *
  * - The VIEW STATE (cards/timeline, zoom, Active/Archived, filters, search) lives in the URL query of
  *   /process/proyectos, so the browser Back button restores it and the link can be shared.
