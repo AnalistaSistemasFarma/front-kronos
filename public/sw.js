@@ -21,7 +21,7 @@
 // (queda impreso en la consola del navegador al activarse).
 // =============================================================================
 
-const SW_VERSION = '2026-11-26.1';
+const SW_VERSION = '2026-12-05.2';
 
 // Toma el control de inmediato en lugar de quedarse "esperando" a que se
 // cierren todas las pestañas con la versión anterior del service worker.
@@ -289,7 +289,34 @@ self.addEventListener('fetch', (event) => {
 //   - íconos, stickers y fuentes → caché primero y se refresca por detrás.
 const CACHE_FIJOS = 'synerlink-fijos-v1';
 const CACHE_ACTIVOS = 'synerlink-activos-v1';
-const CACHES_VIGENTES = [CACHE_FIJOS, CACHE_ACTIVOS];
+// Offline phase 1 (2026-12-05): the self-contained «Sin conexión» page and its icon, stored
+// when the worker installs. Pages and data are still never cached.
+const CACHE_OFFLINE = 'synerlink-offline-v1';
+const OFFLINE_URL = '/offline.html';
+const OFFLINE_ASSETS = [OFFLINE_URL, '/icons/icon-192.png'];
+const CACHES_VIGENTES = [CACHE_FIJOS, CACHE_ACTIVOS, CACHE_OFFLINE];
+
+self.addEventListener('install', (event) => {
+  if (ES_LOCAL) return;
+  event.waitUntil(
+    caches
+      .open(CACHE_OFFLINE)
+      .then((cache) => cache.addAll(OFFLINE_ASSETS))
+      .catch(() => undefined)
+  );
+});
+
+// Navigation with no network: the offline page instead of the browser error. Network first,
+// always; the real page is never stored (it carries the person's session data).
+async function navigateOrOffline(event) {
+  try {
+    return await fetch(event.request);
+  } catch (err) {
+    const offline = await caches.match(OFFLINE_URL, { cacheName: CACHE_OFFLINE });
+    if (offline) return offline;
+    throw err;
+  }
+}
 // Cada despliegue trae archivos nuevos: se conservan los más recientes.
 const MAX_FIJOS = 400;
 const MAX_ACTIVOS = 300;
@@ -362,6 +389,16 @@ self.addEventListener('fetch', (event) => {
   if (req.headers.has('range')) return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (req.mode === 'navigate') {
+    event.respondWith(navigateOrOffline(event));
+    return;
+  }
+  // The offline page's own files are served from the offline cache (they were stored at
+  // install time; the generic asset rule looks in a different cache and missed them offline).
+  if (OFFLINE_ASSETS.includes(url.pathname)) {
+    event.respondWith(caches.match(req, { cacheName: CACHE_OFFLINE }).then((hit) => hit || fetch(req)));
+    return;
+  }
   if (esFijo(url)) {
     event.respondWith(cachePrimero(event, CACHE_FIJOS, MAX_FIJOS, false));
   } else if (esActivo(url)) {

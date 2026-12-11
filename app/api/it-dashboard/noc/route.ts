@@ -10,6 +10,7 @@ import {
   nocHistory,
   nocOverview,
   runNocChecks,
+  updateNocTarget,
 } from '../../../../lib/it-dashboard/nocDb';
 import { NO_STORE, itDashboardUser, positiveId } from '../_guard';
 
@@ -77,6 +78,16 @@ export async function POST(req: Request) {
       const v = validateNocTarget(body);
       if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 });
       await createNocTarget(companyId, v.value, 'manual', user);
+      await runNocChecks(companyId);
+    } else if (action === 'update') {
+      // Edit a registered service: kind, name, address and notes (2026-12-03).
+      const id = positiveId(String(body?.id ?? ''));
+      if (id == null) return NextResponse.json({ error: 'Servicio inválido.' }, { status: 400 });
+      const v = validateNocTarget(body);
+      if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 });
+      const r = await updateNocTarget(companyId, id, v.value);
+      if (r === 'not-found') return NextResponse.json({ error: 'Servicio no encontrado.' }, { status: 404 });
+      if (r === 'duplicate') return NextResponse.json({ error: 'Ya hay otro servicio con ese tipo y esa dirección.' }, { status: 409 });
       await runNocChecks(companyId);
     } else if (action === 'import') {
       info = { imported: await importNocTargets(companyId, user) };

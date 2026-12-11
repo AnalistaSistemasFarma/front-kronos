@@ -41,6 +41,8 @@ export function sqlLikeWords(query: string | null | undefined, max = 6): string[
 /** Campos de una solicitud general en los que busca el buscador de los listados. */
 export function requestSearchParts(t: {
   id?: unknown;
+  /** 2026-12-07: consecutive from option rules (AU-0001). */
+  consecutive?: unknown;
   subject?: unknown;
   description?: unknown;
   company?: unknown;
@@ -53,6 +55,7 @@ export function requestSearchParts(t: {
 }): unknown[] {
   return [
     t.id,
+    t.consecutive,
     t.subject,
     t.description,
     t.company,

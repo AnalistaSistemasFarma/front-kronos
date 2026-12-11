@@ -11,6 +11,7 @@ import {
   buildTopWeek,
   consolidarDepartamentos,
   previousWeek,
+  sortAgents,
   type AgenteIndicadorDto,
 } from '../automation-db';
 
@@ -22,6 +23,7 @@ const agente = (over: Partial<AgenteIndicadorDto>): AgenteIndicadorDto => ({
   displayName: 'A',
   empresa: 'OLP',
   departamento: 'COMPRAS',
+  measured: true,
   casos: 1,
   casosValidos: 1,
   ocurrencias: 10,
@@ -132,5 +134,17 @@ describe('buildTopWeek', () => {
       resumen: 'Ajusta formatos a la plantilla.',
     });
     expect(r.casos[1].resumen).toBe('Alta.');
+  });
+});
+
+describe('sortAgents (every active agent is listed, 2026-12-09)', () => {
+  it('lists measured agents by hours per month, then the not-yet-measured ones by name', () => {
+    const r = sortAgents([
+      agente({ idAgent: 1, displayName: 'Nova', measured: false, casos: 0, horasMes: 0 }),
+      agente({ idAgent: 2, displayName: 'Cosmo', horasMes: 4 }),
+      agente({ idAgent: 3, displayName: 'Axel', measured: false, casos: 0, horasMes: 0 }),
+      agente({ idAgent: 4, displayName: 'Lexa', horasMes: 9 }),
+    ]);
+    expect(r.map((a) => a.displayName)).toEqual(['Lexa', 'Cosmo', 'Axel', 'Nova']);
   });
 });

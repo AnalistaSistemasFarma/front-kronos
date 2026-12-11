@@ -19,6 +19,8 @@ import {
 import { useTheme } from '../../components/providers';
 import LoginPharmacyBackground from '../../components/login/LoginPharmacyBackground';
 import { getSafeCallbackUrl } from '../../lib/auth/logout';
+import { loginErrorMessage } from '../../lib/auth/account-security/lockout';
+import { logoutReasonMessage } from '../../lib/auth/account-security/session-policy';
 
 function LoginForm() {
   const { theme, toggleTheme } = useTheme();
@@ -36,6 +38,19 @@ function LoginForm() {
   useEffect(() => {
     setPasskeySupported(browserSupportsWebAuthn());
   }, []);
+
+  // Messages that arrive in the URL: a lock refused by Microsoft (?error=ACCOUNT_LOCKED:n).
+  const urlError = searchParams.get('error');
+  const logoutReason = searchParams.get('reason');
+  useEffect(() => {
+    const lockMessage = loginErrorMessage(urlError);
+    if (lockMessage) toast.error(lockMessage, { id: 'login-url-error', duration: 10000 });
+  }, [urlError]);
+  // Automatic logout (idle or absolute session limit).
+  useEffect(() => {
+    const message = logoutReasonMessage(logoutReason);
+    if (message) toast(message, { id: 'login-logout-reason', duration: 10000 });
+  }, [logoutReason]);
 
   const goAfterLogin = () => {
     const callbackUrl = getSafeCallbackUrl(
@@ -59,7 +74,11 @@ function LoginForm() {
       const response = await startAuthentication({ optionsJSON });
       const result = await signIn('passkey', { response: JSON.stringify(response), redirect: false });
       if (result?.error) {
-        toast.error('No se pudo entrar con el biométrico. Si es la primera vez, actívelo en Mi perfil después de entrar con su contraseña.');
+        toast.error(
+          loginErrorMessage(result.error) ??
+            'No se pudo entrar con el biométrico. Si es la primera vez, actívelo en Mi perfil después de entrar con su contraseña.',
+          { duration: 8000 }
+        );
       } else {
         goAfterLogin();
       }
@@ -87,7 +106,10 @@ function LoginForm() {
       });
 
       if (result?.error) {
-        toast.error('Credenciales inválidas. Por favor, inténtalo de nuevo.');
+        // Lock or IP limit: clear message with the minutes left (it never says whether the account exists).
+        const lockMessage = loginErrorMessage(result.error);
+        if (lockMessage) toast.error(lockMessage, { duration: 10000 });
+        else toast.error('Credenciales inválidas. Por favor, inténtalo de nuevo.');
       } else {
         goAfterLogin();
       }

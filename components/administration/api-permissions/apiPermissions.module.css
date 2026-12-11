@@ -166,9 +166,10 @@
 }
 
 .filterChipActive {
-  background: color-mix(in srgb, var(--mantine-primary-color-filled) 14%, transparent);
-  border-color: color-mix(in srgb, var(--mantine-primary-color-filled) 35%, transparent);
-  color: var(--mantine-primary-color-filled);
+  background: var(--mantine-primary-color-light);
+  border-color: color-mix(in srgb, var(--mantine-primary-color-light-color) 40%, transparent);
+  /* light-color reads in both modes (filled was navy on the dark page: «Todos» looked empty). */
+  color: var(--mantine-primary-color-light-color);
 }
 
 .filterCount {
@@ -1726,4 +1727,47 @@
   font-weight: 600;
   color: var(--pn-muted);
   white-space: nowrap;
+}
+
+/* «¿Cómo leer esta lista?» (2026-12-09): plain-language legend of the row metrics. */
+.legend {
+  margin: -4px 0 14px;
+  border: 1px solid var(--app-border, var(--mantine-color-default-border));
+  border-radius: 14px;
+  background: var(--app-surface, transparent);
+  padding: 0 14px;
+}
+
+.legendSummary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-text-muted, var(--mantine-color-dimmed));
+  list-style: none;
+}
+
+.legendSummary::-webkit-details-marker {
+  display: none;
+}
+
+.legend[open] .legendSummary {
+  color: var(--app-text, var(--mantine-color-text));
+}
+
+.legendList {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--app-text-muted, var(--mantine-color-dimmed));
+}
+
+.legendList strong {
+  color: var(--app-text, var(--mantine-color-text));
 }

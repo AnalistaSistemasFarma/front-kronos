@@ -4,6 +4,7 @@ import { messageInclude, serializeMessage } from '../../../../../../lib/chat/con
 import { publicarMensajeDePersona } from '../../../../../../lib/chat/publicar-mensaje';
 import { conExtras, cursorReacciones } from '../../../../../../lib/chat/message-extras';
 import { readClientOrigin } from '../../../../../../lib/chat/client-origin';
+import { editCursor } from '../../../../../../lib/chat/message-edit';
 import {
   MAX_USER_MESSAGE_CHARS,
   MESSAGES_PAGE_DEFAULT,
@@ -32,6 +33,7 @@ import {
 import { prepareVoiceNote } from '../../../../../../lib/chat/voice-note-server';
 import { transcribeVoiceNote, type VoiceTranscriptionResult } from '../../../../../../lib/chat/voice-transcription';
 import { buildVoiceNoteBody, type AudioContainer } from '../../../../../../lib/chat/voice-note';
+import { voiceJobCreate } from '../../../../../../lib/chat/voice-transcription-queue';
 
 /**
  * Histórico de mensajes de una conversación, MÁS RECIENTES PRIMERO y paginado
@@ -80,9 +82,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     // Reacciones y GIF/stickers (2026-10-20), aparte y tolerantes a que las
     // tablas aún no existan. El cursor de reacciones solo va en la PRIMERA
     // página: es desde donde el sondeo pregunta «¿qué cambió?».
-    const [messages, reactionCursor] = await Promise.all([
+    // Edit cursor (2026-12-03): same idea, for edited/deleted messages; null if the table is missing.
+    const [messages, reactionCursor, messageEditCursor] = await Promise.all([
       conExtras(page.map(serializeMessage), guard.user.id),
       before ? Promise.resolve(undefined) : cursorReacciones(guard.conversationId),
+      before ? Promise.resolve(undefined) : editCursor(guard.conversationId).catch(() => null),
     ]);
 
     return jsonNoStore({
@@ -90,6 +94,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       hasMore,
       nextCursor: hasMore ? page[page.length - 1].id : null,
       ...(reactionCursor !== undefined && reactionCursor !== null ? { reactionCursor } : {}),
+      ...(messageEditCursor !== undefined && messageEditCursor !== null ? { editCursor: messageEditCursor } : {}),
     });
   } catch (error) {
     return serverError('GET /api/chat/conversations/[id]/messages', error);
@@ -216,7 +221,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     // Origen de la conexión, para la auditoría. Sale de las cabeceras de la
     // petición, nunca del cuerpo; queda NULL si el proxy no las manda.
-    const { clientIp, userAgent } = readClientOrigin(request);
+    const { clientIp, userAgent, clientDevice } = readClientOrigin(request);
 
     // OneDrive primero (operación externa, no transaccional). Si falla, se
     // responde sin haber escrito nada: no hay mensaje ni adjunto a medias.
@@ -237,12 +242,18 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       }
     }
 
+    // Self-hosted Whisper (CHAT_VOICE_STT_PROVIDER=whisper-local, 2026-12-04): the note is saved now
+    // with a «transcribing» body and a job for the worker; the agents get it when the text is in
+    // (lib/chat/voice-transcription-queue.ts).
+    const voiceJob = voice ? voiceJobCreate(voice.durationMs, now) : null;
     if (voice) {
       const result = await transcription;
       if (result && result.status === 'failed') {
         console.warn(`[chat] voice note transcription failed (${result.reason}); saved without transcript.`);
       }
-      body = buildVoiceNoteBody(voice.durationMs, result?.status === 'ok' ? result.text : null);
+      body = voiceJob
+        ? buildVoiceNoteBody(voice.durationMs, null, { pending: true })
+        : buildVoiceNoteBody(voice.durationMs, result?.status === 'ok' ? result.text : null);
     }
 
     // Mensaje + adjuntos + entregas + bandeja en una transacción, y el push
@@ -253,7 +264,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       idReplyTo,
       clientIp,
       userAgent,
+      clientDevice,
       now,
+      voiceJob,
     });
 
     return jsonNoStore(

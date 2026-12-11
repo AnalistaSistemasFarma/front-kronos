@@ -59,7 +59,8 @@ import { carpetaAgenteOpenclaw, crearLectorCredencialOpenclaw } from './openclaw
 import { crearArchivador, textoArchivarProyecto } from './archivar-proyecto.mjs';
 import { prepareVaultTurn, saveProjectToEngram, updateProjectNote, vaultHeaderText } from './vault-proyectos.mjs';
 import { prepararAdjuntos } from './adjuntos-salida.mjs';
-import { archivosDelTurno, archivosModificadosDesde, crearSupervisor, duracionLegible, errorSinReintento, PROMPT_CONTINUACION, PROMPT_REINTENTO_ERROR, textoAvisoProgreso, textoCorte, TEXTO_ERROR_FINAL, textoTiempoTurno } from './progreso.mjs';
+import { archivosDelTurno, archivosModificadosDesde, crearSupervisor, duracionLegible, errorSinReintento, PROMPT_CONTINUACION, PROMPT_REINTENTO_ERROR, textoAvisoProgreso, textoCorte, TEXTO_ERROR_FINAL, textoTiempoTurno, usageLimitNotice } from './progreso.mjs';
+import { chatStyleRules, createProgressPublisher, deviceHeaderLine, finalAnswerText, mainThreadAssistantText } from './chat-style.mjs';
 import { convertirHtmlAPdf, convertirMarcasPdf, recursosDePlugins, resolverChrome, textoPdf } from './pdf.mjs';
 import { crearAtenderOpenclaw } from './atender-openclaw.mjs';
 import { observarActividad } from './openclaw/actividad.mjs';
@@ -520,6 +521,8 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
         bloquePruebas: pruebas.bloque,
         bloquePdf: textoPdf({ disponible: Boolean(chromePdf), recursos }),
         bloqueTiempo: textoTiempoTurno({ topeMs: cfg.timeoutTurnoMs, avisoMs: cfg.avisoProgresoMs ?? 0 }),
+        // Interim progress messages + device of the person (chat-style.mjs, 2026-12-04).
+        chatStyleBlock: [chatStyleRules({ interim: cfg.interimProgress !== false }), deviceHeaderLine(lote)].filter(Boolean).join('\n'),
         bloqueObjetivo: textoObjetivo(objetivo),
         bloqueArchivar: (archivador ? textoArchivarProyecto() : '') + (vault.ok ? vaultHeaderText({ file: vault.file }) : ''),
         // Con worktree (o con el índice de repos bajo demanda), las reglas del código ya dicen todo; sin él, el bloque de la política (lectura o «ninguno»).
@@ -532,6 +535,16 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
       let indicador = { state: 'thinking', label: 'Pensando…' };
       let ultimoTexto = null;
       const tocados = new Set();
+      // Interim messages: the model's `AVANCE:` lines are published at once, without turning the
+      // indicator off (synerlink.avisar keeps state/label). Shared by retries and continuation.
+      const progress = createProgressPublisher({
+        enabled: cfg.interimProgress !== false && Boolean(synerlink.avisar),
+        publish: async (phrase) => {
+          await synerlink.avisar(idConversation, codigo ? ocultarSecreto(phrase, codigo.token) : phrase, indicador.state, indicador.label);
+          log(`conversación ${idConversation}: interim message published.`);
+        },
+        log: (m) => log(`conversación ${idConversation}: ${m}`),
+      });
 
       const promptTurno = nativo?.prompt ?? armarPrompt(lote, adjuntos, (completo ? encabezadoMensajeCompleto(completo.autores) : '') + encabezadoObjetivo(objetivo) + textoFallosDescarga(fallosDescarga));
       // Recuperación al reiniciar: en una sesión NUEVA de un hilo que ya tenía mensajes, el
@@ -606,6 +619,9 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
               medidor?.registrarEvento(evento);
               return;
             }
+            // Interim progress lines of the main thread (never a subagent's text).
+            const mainText = mainThreadAssistantText(evento);
+            if (mainText) void progress.offer(mainText);
             if (completo) for (const f of filasAuditoriaCompleto(evento)) auditarCompleto(idConversation, f, codigo);
             else if (codigo) auditarCodigo(idConversation, evento, codigo);
             if (acc.ultimoTexto) ultimoTexto = acc.ultimoTexto;
@@ -714,6 +730,8 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
       // Fin del trabajo del modelo: se apagan los avisos y el latido, y se espera lo que esté en
       // vuelo (un latido tardío no debe volver a encender el indicador tras la respuesta).
       await supervisor.detener();
+      // Interim messages in flight go out BEFORE the final answer (keeps the order in the thread).
+      await progress.flush();
       const transcurridoMs = Date.now() - inicio.getTime();
       const archivosTurno = () =>
         archivosDelTurno({
@@ -750,16 +768,22 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
       } else if (!r.resultado?.ok) {
         // Con avance visible, el mismo mensaje útil del corte; sin avance, el de siempre.
         const archivos = archivosTurno();
-        cuerpo =
-          ultimoTexto || archivos.length > 0
-            ? textoCorte({ motivo: 'error', transcurridoMs, ultimoTexto, archivos })
-            : TEXTO_ERROR_FINAL;
+        const limitNotice = usageLimitNotice(`${r.resultado?.texto ?? ''}\n${String(r.stderr ?? '').slice(-600)}`);
+        if (limitNotice) {
+          cuerpo = ultimoTexto || archivos.length > 0 ? `${textoCorte({ motivo: 'error', transcurridoMs, ultimoTexto, archivos })}\n\n${limitNotice}` : limitNotice;
+        } else {
+          cuerpo =
+            ultimoTexto || archivos.length > 0
+              ? textoCorte({ motivo: 'error', transcurridoMs, ultimoTexto, archivos })
+              : TEXTO_ERROR_FINAL;
+        }
         log(`conversación ${idConversation}: turno con error (código ${r.codigo}, ${r.resultado?.subtipo ?? 'sin resultado'})`);
       } else if (nativo?.objetivo?.quitar) {
         cuerpo = '🧹 Listo: quité el objetivo (/goal) de esta conversación.';
       } else {
         const sinTexto = nativo ? (ultimoTexto ? ultimoTexto : nativo.nombre === 'compact' ? '✅ Listo: compacté la memoria de este hilo; seguimos desde el resumen.' : `✅ \`/${nativo.nombre}\` listo.`) : '_(El asistente terminó sin texto.)_';
-        cuerpo = r.resultado.texto.trim() || sinTexto;
+        // `AVANCE:` lines were already published as interim messages: not repeated in the answer.
+        cuerpo = finalAnswerText(r.resultado.texto.trim()) || sinTexto;
       }
       // /goal: ¿el evaluador de Claude Code ya lo dio por cumplido? (adjunto goal_status de la transcripción)
       let notaObjetivo = '';

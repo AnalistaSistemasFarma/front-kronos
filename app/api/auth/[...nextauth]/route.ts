@@ -11,6 +11,24 @@ import { resolveAuthRedirect } from '../../../../lib/auth/safe-redirect';
 import { sessionUserCache, type SessionUserRow } from '../../../../lib/auth/sessionUserCache';
 import { PASSKEY_CHALLENGE_COOKIE, consumeChallenge, readCookie } from '../../../../lib/auth/passkeys/challenge';
 import { PasskeysUnavailableError, verifyLogin } from '../../../../lib/auth/passkeys/service';
+import {
+  LoginBlockedError,
+  beginPasswordLogin,
+  failPasswordLogin,
+  ssoBlockedByLock,
+  succeedPasswordLogin,
+} from '../../../../lib/auth/account-security/login-guard';
+import { encodeLoginError } from '../../../../lib/auth/account-security/lockout';
+import { equalizeMissingUserTiming } from '../../../../lib/auth/account-security/timing';
+import { getSecuritySettings } from '../../../../lib/auth/account-security/settings-store';
+import {
+  SessionExpiredError,
+  absoluteExpiresAt,
+  isSessionExpiredError,
+  sessionExpiry,
+} from '../../../../lib/auth/account-security/session-policy';
+import { passwordChangeRequirement } from '../../../../lib/auth/account-security/password-policy';
+import { passwordChangeRequiredAtLogin, readCredentialState } from '../../../../lib/auth/account-security/password-store';
 
 const azureConfigured =
   Boolean(process.env.AZURE_AD_CLIENT_ID) &&
@@ -55,13 +73,24 @@ export const authOptions: AuthOptions = {
         password: { label: 'Password', type: 'password' },
       },
       async authorize(credentials) {
-        // Auditoría de inicios de sesión: cada salida anota el resultado (sin la
-        // contraseña). La escritura la hace withLoginAudit después de responder.
+        // Login audit: every exit notes the outcome (never the password). withLoginAudit
+        // writes it after the response.
         if (!credentials?.email || !credentials?.password) {
           noteLoginAttempt({ identifier: credentials?.email ?? null, success: false, reason: 'DATOS_INCOMPLETOS' });
           return null;
         }
         const emailInput = credentials.email.trim();
+        // Account lockout (2026-12-10): a locked identifier or an IP over its limit is refused
+        // BEFORE the password is compared. The thrown code reaches the login page as `error`.
+        let attemptGuard;
+        try {
+          attemptGuard = await beginPasswordLogin('credentials', emailInput);
+        } catch (error) {
+          if (error instanceof LoginBlockedError) {
+            noteLoginAttempt({ identifier: emailInput, success: false, reason: error.code });
+          }
+          throw error;
+        }
         // Búsqueda case-insensitive (SQL Server): evita fallos por mayúsculas en el correo.
         const rows = await prisma.$queryRaw<
           Array<{
@@ -82,29 +111,38 @@ export const authOptions: AuthOptions = {
         const attempt = { identifier: emailInput, userId: user?.id ?? null, userName: user?.name ?? null };
         if (!user || !user.password) {
           noteLoginAttempt({ ...attempt, success: false, reason: user ? 'SIN_CONTRASENA' : 'USUARIO_NO_EXISTE' });
+          await equalizeMissingUserTiming(credentials.password);
+          await failPasswordLogin(attemptGuard, user);
           return null;
         }
-        // AISLAMIENTO: un proveedor NUNCA entra por el login interno (correo),
+        // ISOLATION: a supplier NEVER signs in through the internal (email) login,
         // aunque tenga correo registrado. El proveedor solo entra por /proveedor/login.
         if (user.role === SUPPLIER_ROLE) {
           noteLoginAttempt({ ...attempt, success: false, reason: 'PROVEEDOR_EN_LOGIN_INTERNO' });
+          await failPasswordLogin(attemptGuard, user);
           return null;
         }
         if (!user.isActive) {
           noteLoginAttempt({ ...attempt, success: false, reason: 'USUARIO_INACTIVO' });
+          await failPasswordLogin(attemptGuard, user);
           return null;
         }
         const isPasswordValid = await bcrypt.compare(credentials.password, user.password);
         if (!isPasswordValid) {
           noteLoginAttempt({ ...attempt, success: false, reason: 'CONTRASENA_INCORRECTA' });
+          await failPasswordLogin(attemptGuard, user);
           return null;
         }
         noteLoginAttempt({ ...attempt, success: true });
+        await succeedPasswordLogin(attemptGuard);
+        // Password policy (2026-12-10): first login, admin reset or expiry -> forced change.
+        const passwordChangeReason = await passwordChangeRequiredAtLogin(user.id, attemptGuard.settings);
         return {
           id: user.id,
           email: user.email,
           name: user.name,
           image: user.image,
+          ...(passwordChangeReason ? { passwordChangeReason } : {}),
         };
       },
     }),
@@ -124,6 +162,16 @@ export const authOptions: AuthOptions = {
           noteLoginAttempt({ identifier: nit || credentials?.nit || null, success: false, reason: 'DATOS_INCOMPLETOS' });
           return null;
         }
+        // Account lockout also on the supplier login (identifier `nit:<nit>`).
+        let attemptGuard;
+        try {
+          attemptGuard = await beginPasswordLogin('supplier-nit', nit);
+        } catch (error) {
+          if (error instanceof LoginBlockedError) {
+            noteLoginAttempt({ identifier: nit, success: false, reason: error.code });
+          }
+          throw error;
+        }
         // La columna nit tiene índice único filtrado: a lo sumo un proveedor por NIT.
         const user = await prisma.user.findFirst({
           where: { nit, role: SUPPLIER_ROLE, isActive: true },
@@ -131,14 +179,18 @@ export const authOptions: AuthOptions = {
         const attempt = { identifier: nit, userId: user?.id ?? null, userName: user?.name ?? null };
         if (!user || !user.password) {
           noteLoginAttempt({ ...attempt, success: false, reason: user ? 'SIN_CONTRASENA' : 'NIT_NO_REGISTRADO' });
+          await equalizeMissingUserTiming(credentials.password);
+          await failPasswordLogin(attemptGuard, user);
           return null;
         }
         const isPasswordValid = await bcrypt.compare(credentials.password, user.password);
         if (!isPasswordValid) {
           noteLoginAttempt({ ...attempt, success: false, reason: 'CONTRASENA_INCORRECTA' });
+          await failPasswordLogin(attemptGuard, user);
           return null;
         }
         noteLoginAttempt({ ...attempt, success: true });
+        await succeedPasswordLogin(attemptGuard);
         return {
           id: user.id,
           email: user.email,
@@ -186,9 +238,16 @@ export const authOptions: AuthOptions = {
             });
             return null;
           }
+          // A locked account is refused here only when lockoutBlocksSso is on (default off).
+          const blocked = await ssoBlockedByLock(result.user.email);
+          if (blocked) {
+            noteLoginAttempt({ identifier: result.user.email, userId: result.user.id, userName: result.user.name, success: false, reason: 'ACCOUNT_LOCKED' });
+            throw blocked;
+          }
           noteLoginAttempt({ identifier: result.user.email, userId: result.user.id, userName: result.user.name, success: true });
           return result.user;
         } catch (error) {
+          if (error instanceof LoginBlockedError) throw error;
           if (!(error instanceof PasskeysUnavailableError)) console.error('[passkey] authorize:', error);
           noteLoginAttempt({ identifier: null, success: false, reason: 'ERROR_INTERNO' });
           return null;
@@ -208,8 +267,74 @@ export const authOptions: AuthOptions = {
   session: {
     strategy: 'jwt' as const,
   },
+  // An expired session (idle or absolute limit) ends by throwing in the jwt callback: NextAuth
+  // clears the cookie and answers without a session. That is expected, not an error to log.
+  logger: {
+    error(code, metadata) {
+      if (isSessionExpiredError(metadata)) return;
+      const message = (metadata as { message?: unknown } | null)?.message;
+      console.error(`[next-auth][error][${code}]`, typeof message === 'string' ? message : '', metadata);
+    },
+    warn(code) {
+      console.warn(`[next-auth][warn][${code}]`);
+    },
+    debug(code, metadata) {
+      if (process.env.NEXTAUTH_DEBUG === 'true') console.log(`[next-auth][debug][${code}]`, metadata);
+    },
+  },
   callbacks: {
-    async jwt({ token, user, trigger }: { token: JWT; user?: User; trigger?: string }) {
+    // Microsoft (Entra ID): refused only when lockoutBlocksSso is on and the email is locked.
+    async signIn({ user, account }) {
+      if (account?.provider === 'azure-ad') {
+        const blocked = await ssoBlockedByLock(user?.email ?? null);
+        if (blocked) {
+          noteLoginAttempt({ identifier: user?.email ?? null, userName: user?.name ?? null, success: false, reason: 'ACCOUNT_LOCKED' });
+          return `/login?error=${encodeURIComponent(encodeLoginError(blocked.code, blocked.minutes))}`;
+        }
+      }
+      return true;
+    },
+    async jwt({
+      token,
+      user,
+      account,
+      trigger,
+    }: {
+      token: JWT;
+      user?: User;
+      account?: { provider?: string } | null;
+      trigger?: string;
+    }) {
+      // Session limits (2026-12-10): idle timeout and absolute duration from the security settings.
+      const security = await getSecuritySettings();
+      const now = Date.now();
+      if (user) {
+        token.authAt = now;
+        token.lastActivityAt = now;
+        token.authProvider = account?.provider ?? undefined;
+        token.passwordChangeReason = (user as { passwordChangeReason?: string }).passwordChangeReason;
+      } else {
+        // Sessions opened before this change start their clock now (nobody is logged out at deploy).
+        if (typeof token.authAt !== 'number') token.authAt = now;
+        if (typeof token.lastActivityAt !== 'number') token.lastActivityAt = now;
+        const expired = sessionExpiry(token, security, now);
+        if (expired) throw new SessionExpiredError(expired);
+        // update() from the browser = real activity (the idle guard heartbeat, profile changes).
+        if (trigger === 'update') token.lastActivityAt = now;
+      }
+      token.idleTimeoutMinutes = security.idleTimeoutMinutes;
+      token.idleWarningSeconds = security.idleWarningSeconds;
+      token.absoluteSessionHours = security.absoluteSessionHours;
+      // After the forced change, update() re-reads the state and lifts the block.
+      if (trigger === 'update' && token.passwordChangeReason && typeof token.kronosUserId === 'string') {
+        try {
+          const state = await readCredentialState(token.kronosUserId);
+          token.passwordChangeReason = passwordChangeRequirement(state, security, new Date(now)) ?? undefined;
+        } catch (err) {
+          console.error('[nextauth] could not re-read the credential state:', err);
+        }
+      }
+
       const email = (user?.email ?? token.email) as string | undefined;
 
       if (email) {
@@ -258,6 +383,16 @@ export const authOptions: AuthOptions = {
         session.user.uiFont = token.uiFont as string | undefined;
         session.user.colorScheme = token.colorScheme as string | undefined;
       }
+      // What the idle guard and the forced password change page need in the browser.
+      session.security = {
+        idleTimeoutMinutes: typeof token.idleTimeoutMinutes === 'number' ? token.idleTimeoutMinutes : 0,
+        idleWarningSeconds: typeof token.idleWarningSeconds === 'number' ? token.idleWarningSeconds : 60,
+        absoluteExpiresAt: absoluteExpiresAt(token.authAt, {
+          idleTimeoutMinutes: 0,
+          absoluteSessionHours: typeof token.absoluteSessionHours === 'number' ? token.absoluteSessionHours : 0,
+        }),
+        passwordChangeReason: token.passwordChangeReason ?? null,
+      };
       return session;
     },
   },

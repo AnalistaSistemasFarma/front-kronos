@@ -114,7 +114,7 @@ export async function requireApiClientAdmin(): Promise<{ email: string } | NextR
   const email = session?.user?.email?.trim().toLowerCase();
   if (!email) return NextResponse.json({ error: 'No autenticado' }, { status: 401, headers: NO_STORE });
   if (!(await canManageApiClients(email))) {
-    return NextResponse.json({ error: 'No tiene permiso para administrar los permisos API' }, { status: 403, headers: NO_STORE });
+    return NextResponse.json({ error: 'No tiene permiso para administrar Nexo GSS. Pida el subproceso «Gestión de la API SAP».' }, { status: 403, headers: NO_STORE });
   }
   return { email };
 }

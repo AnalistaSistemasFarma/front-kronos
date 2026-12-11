@@ -106,8 +106,8 @@ export function isProtected(guardStatus: number | null): boolean | null {
 }
 
 export const SOURCE_LABEL: Record<ApiSapSource, string> = {
-  'service-layer': 'Service Layer',
-  espejo: 'Espejo SQL',
+  'service-layer': 'SAP directo (Service Layer)',
+  espejo: 'Copia SQL de SAP (espejo)',
 };
 
 /** One-sentence summary and findings, from worst to best. */
@@ -116,7 +116,7 @@ export function verdictOf(probes: ServerProbe[]): Verdict {
     return {
       tone: 'idle',
       kicker: 'Sin configurar',
-      headline: 'No hay servidores de la API SAP para vigilar',
+      headline: 'No hay servidores de Nexo GSS para vigilar',
       sub: 'Configure SAP_API_URL (y si quiere SAP_API_SERVERS) en el servidor de SynerLink.',
       findings: [],
     };
@@ -138,8 +138,8 @@ export function verdictOf(probes: ServerProbe[]): Verdict {
     if (prot === false) {
       findings.push({
         id: `${p.id}-open`,
-        title: `${where} responde sin token`,
-        detail: `Una consulta sin token dio ${p.guardStatus}. Debe dar 401. Detenga el servicio y avise a Desarrollo.`,
+        title: `${where} responde sin token: está abierto`,
+        detail: `Una consulta sin permiso (sin token) dio ${p.guardStatus}; debería rechazarla (401). Detenga el servicio y avise a Desarrollo.`,
         tone: 'critical',
       });
     }
@@ -147,7 +147,7 @@ export function verdictOf(probes: ServerProbe[]): Verdict {
       findings.push({
         id: `${p.id}-slow`,
         title: `${where} está lenta`,
-        detail: `/health tardó ${Math.round(p.latencyMs)} ms (lo normal es menos de ${SLOW_MS} ms).`,
+        detail: `Tardó ${Math.round(p.latencyMs)} ms en contestar (lo normal es menos de ${SLOW_MS} ms).`,
         tone: 'warning',
       });
     }
@@ -155,7 +155,7 @@ export function verdictOf(probes: ServerProbe[]): Verdict {
       findings.push({
         id: `${p.id}-ip`,
         title: `${where} no deja entrar a SynerLink`,
-        detail: 'La API respondió 403: la IP de SynerLink no está en ALLOWED_IPS. Los datos siguen protegidos.',
+        detail: 'Nexo respondió 403: la dirección (IP) de SynerLink no está en su lista de permitidas (ALLOWED_IPS). Los datos siguen protegidos.',
         tone: 'info',
       });
     }
@@ -166,7 +166,7 @@ export function verdictOf(probes: ServerProbe[]): Verdict {
         detail: [
           p.latencyMs != null ? `${Math.round(p.latencyMs)} ms` : null,
           p.source ? `lee de ${SOURCE_LABEL[p.source]}` : null,
-          prot ? 'exige token' : null,
+          prot ? 'protegido: exige token' : null,
         ]
           .filter(Boolean)
           .join(' · '),
@@ -189,7 +189,7 @@ export function verdictOf(probes: ServerProbe[]): Verdict {
     return {
       tone: 'warning',
       kicker: 'Atención',
-      headline: down ? `${down} de ${probes.length} servidores no responden` : 'La API responde, pero hay avisos',
+      headline: down ? `${down} de ${probes.length} servidores no responden` : 'Nexo GSS responde, pero hay avisos',
       sub: inUse?.ok ? 'El servidor que usa SynerLink sí responde.' : 'Revise los hallazgos.',
       findings,
     };
@@ -197,8 +197,8 @@ export function verdictOf(probes: ServerProbe[]): Verdict {
   return {
     tone: 'ok',
     kicker: 'Todo en orden',
-    headline: probes.length === 1 ? 'La API SAP responde con normalidad' : `Los ${probes.length} servidores de la API SAP responden`,
-    sub: 'Cada consulta exige token y la API solo lee.',
+    headline: probes.length === 1 ? 'Nexo GSS responde con normalidad' : `Los ${probes.length} servidores de Nexo GSS responden`,
+    sub: 'Nadie entra sin permiso (token) y Nexo solo lee: no cambia nada en SAP.',
     findings,
   };
 }

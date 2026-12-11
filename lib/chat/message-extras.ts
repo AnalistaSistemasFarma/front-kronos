@@ -5,6 +5,7 @@ import { gifConfig, rutaProxyFirmada, urlDeGiphyValida } from './gif';
 import { resumirReacciones, type ChatMediaDto, type ChatReactionDto } from './media-rules';
 import { stickerPropio } from './stickers-paquetes';
 import { agentInitiatedIds } from './agent-initiated';
+import { editInfoFor, emptyEditInfo } from './message-edit';
 
 /**
  * REACCIONES y GIF/STICKERS de los mensajes (2026-10-20) — la parte que toca
@@ -151,18 +152,37 @@ export async function conExtras(mensajes: ChatMessagePayload[], yo: string): Pro
     console.error('[chat] agent-initiated badge', error);
     return new Set<number>();
   });
+  // Edit / delete markers (2026-12-03): own tolerant read (never throws for a missing table).
+  const editsPromise = editInfoFor(ids).catch((error) => {
+    console.error('[chat] message edit markers', error);
+    return emptyEditInfo();
+  });
   try {
     [reacciones, media] = await Promise.all([reaccionesDe(ids, yo), mediaDe(ids)]);
   } catch (error) {
     if (!tablaAusente(error)) throw error;
   }
-  const iniciados = await iniciadosPromesa;
+  const [iniciados, edits] = await Promise.all([iniciadosPromesa, editsPromise]);
   return mensajes.map((m) => {
     const r = reacciones.get(m.id);
     const md = media.get(m.id);
     const ini = iniciados.has(m.id);
-    if (!r && !md && !ini) return m;
-    return { ...m, ...(r ? { reactions: r } : {}), ...(md ? { media: md } : {}), ...(ini ? { agentInitiated: true } : {}) };
+    const isDeleted = edits.deleted.has(m.id);
+    const editedTime = edits.editedAt.get(m.id);
+    const noticeOf = edits.noticeFor.get(m.id);
+    if (!r && !md && !ini && !isDeleted && !editedTime && noticeOf === undefined) return m;
+    if (isDeleted) {
+      // Deleted: nothing of the content travels (text, files, GIF, quote). The row stays for audit.
+      return { ...m, body: '', attachments: [], replyTo: null, deleted: true, ...(r ? { reactions: r } : {}) };
+    }
+    return {
+      ...m,
+      ...(r ? { reactions: r } : {}),
+      ...(md ? { media: md } : {}),
+      ...(ini ? { agentInitiated: true } : {}),
+      ...(editedTime ? { editedAt: editedTime } : {}),
+      ...(noticeOf !== undefined ? { noticeFor: noticeOf } : {}),
+    };
   });
 }
 

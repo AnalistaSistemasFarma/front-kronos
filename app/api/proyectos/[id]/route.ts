@@ -11,7 +11,10 @@ import {
   normalizeProjectDescription,
   normalizeProjectInstructions,
   normalizeProjectName,
+  OWNER_CAP_RESTORE_ERROR,
 } from '../../../../lib/chat/projects-rules';
+import { isOpenProjectStatus } from '../../../../lib/proyectos/schedule-rules';
+import { ownerAtCap } from '../../../../lib/proyectos/owner-cap';
 
 export const dynamic = 'force-dynamic';
 
@@ -66,6 +69,11 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     // Restaurar: lo único que se puede hacer sobre un archivado.
     if (payload.archived === false) {
       if (!guard.project.archived) return jsonNoStore({ archived: false });
+      // Restoring an OPEN project adds it back to the owner cap (lib/proyectos/owner-cap.ts).
+      const current = await prisma.chatProject.findUnique({ where: { id_project: guard.project.idProject }, select: { status: true } });
+      if (isOpenProjectStatus(current?.status) && (await ownerAtCap(guard.user.id, guard.project.idProject))) {
+        return jsonNoStore({ error: OWNER_CAP_RESTORE_ERROR }, { status: 409 });
+      }
       await prisma.chatProject.update({ where: { id_project: guard.project.idProject }, data: { archived: false } });
       return jsonNoStore({ archived: false });
     }

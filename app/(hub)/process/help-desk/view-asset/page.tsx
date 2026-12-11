@@ -1423,21 +1423,26 @@ function ViewAsset() {
 
   return (
     <div className='app-canvas'>
-      <div className='max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8'>
-        <Card shadow='sm' p='xl' radius='md' withBorder mb='6'>
-          <Breadcrumbs separator={<IconChevronRight size={16} />} className='mb-4'>
+      <div className='max-w-7xl mx-auto py-4 sm:py-8 px-3 sm:px-6 lg:px-8'>
+        <Card shadow='sm' p={{ base: 'md', sm: 'xl' }} radius='md' withBorder mb='6'>
+          <Breadcrumbs separator={<IconChevronRight size={14} />} className='mb-3 sm:mb-4 flex-wrap'>
             {breadcrumbItems}
           </Breadcrumbs>
 
-          <Flex justify='space-between' align='flex-start' gap='md' wrap='wrap'>
-            <div>
-              <Title order={1} className='text-3xl font-bold mb-2 flex items-center gap-3'>
-                <IconDeviceLaptop size={32} className='text-blue-600' />
-                Detalle del Activo {asset?.etiqueta ? asset.etiqueta : ''}
+          <Flex justify='space-between' align='flex-start' gap='sm' wrap='wrap'>
+            <div className='min-w-0'>
+              <Title
+                order={1}
+                fz={{ base: '1.125rem', sm: '1.75rem' }}
+                lh={1.25}
+                className='font-bold mb-1 flex items-center gap-2 sm:gap-3'
+              >
+                <IconDeviceLaptop className='text-blue-600 shrink-0 w-5 h-5 sm:w-7 sm:h-7' />
+                <span>Detalle del Activo {asset?.etiqueta ? asset.etiqueta : ''}</span>
               </Title>
               {asset && (
-                <Group gap='sm'>
-                  <Text size='lg' c='dimmed'>
+                <Group gap='xs' wrap='wrap'>
+                  <Text fz={{ base: 'sm', sm: 'md' }} c='dimmed'>
                     {[asset.modelo, asset.nombre].filter(Boolean).join(' · ')}
                   </Text>
                   <Badge

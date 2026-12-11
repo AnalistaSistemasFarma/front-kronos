@@ -153,6 +153,81 @@ export function evaluateSla(createdAt: Date, cfg: SlaConfig, now: Date, pauses: 
 }
 
 /**
+ * SELECT columns of the SLA configuration of a request: the request override first, else the
+ * one of its subprocess (aliases `rg` = requests_general, `pc` = process_category). Shared by
+ * the inbox scope (slaScope.ts) and the "Mis tableros" source my_requests.
+ */
+export const SLA_CONFIG_SELECT_SQL =
+  'COALESCE(rg.sla_value, pc.sla_value) AS sla_value, CASE WHEN rg.sla_value IS NOT NULL THEN rg.sla_unit ELSE pc.sla_unit END AS sla_unit, pc.sla_warn_pct';
+
+/* ------------------------------------------------------------------------------------------
+ * Due buckets by calendar day ("Mis tableros", Nicolás Rivera 2026-12-10). Built on top of
+ * `evaluateSla` (same clock, same SLA, same pauses as the list badge "Vence en 3 d"):
+ *   - overdue:   evaluateSla says overdue (remaining < 0);
+ *   - due_today: the remaining time fits in what is left of today's clock (Bogotá day);
+ *   - due_soon:  it fits in today plus the next DUE_SOON_DAYS days of the clock;
+ *   - on_time:   everything else with a running SLA;
+ *   - paused:    the clock is stopped (returned request, status outside SLA_RUNNING_STATUSES);
+ *   - no_sla:    the subprocess has no SLA.
+ * A "day" of the clock is 9 business hours (business units, like formatRemaining) or 24 h
+ * (calendar_hours).
+ * ---------------------------------------------------------------------------------------- */
+
+export const DUE_SOON_DAYS = 3;
+export const DUE_BUCKETS = ['overdue', 'due_today', 'due_soon', 'on_time', 'paused', 'no_sla'] as const;
+export type DueBucket = (typeof DUE_BUCKETS)[number];
+export const DUE_BUCKET_LABEL: Record<DueBucket, string> = {
+  overdue: 'Vencida',
+  due_today: 'Vence hoy',
+  due_soon: `Vence en ≤${DUE_SOON_DAYS} días`,
+  on_time: 'A tiempo',
+  paused: 'ANS en pausa',
+  no_sla: 'Sin ANS',
+};
+
+/** Hours of one "day" of the SLA clock: 9 business hours, or 24 for calendar_hours. */
+export function slaDayHours(unit: string | null | undefined): number {
+  return unit === 'calendar_hours' ? 24 : BUSINESS_HOURS_PER_DAY;
+}
+
+/** Time left today on the SLA clock, hours (`now` = Bogotá wall clock in UTC fields). */
+export function clockHoursLeftToday(now: Date, unit: string | null | undefined): number {
+  const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) + DAY_MS;
+  if (unit === 'calendar_hours') return (midnight - now.getTime()) / HOUR_MS;
+  const endOfDay = new Date(midnight - DAY_MS + BUSINESS_END_HOUR * HOUR_MS);
+  return businessMsBetween(now, endOfDay) / HOUR_MS;
+}
+
+export interface DueClassification {
+  bucket: DueBucket;
+  /** Remaining days of the SLA clock (negative when overdue), 1 decimal; null without a running SLA. */
+  daysToDue: number | null;
+}
+
+/**
+ * Due bucket of an open request. `running` = its status is in SLA_RUNNING_STATUSES; `now` is the
+ * Bogotá wall clock in UTC fields (`bogotaWallNow()`).
+ */
+export function classifyDue(
+  createdAt: Date,
+  cfg: SlaConfig,
+  now: Date,
+  opts: { running: boolean; pauses?: SlaPause[] }
+): DueClassification {
+  if (slaDurationMs(cfg) == null) return { bucket: 'no_sla', daysToDue: null };
+  if (!opts.running) return { bucket: 'paused', daysToDue: null };
+  const ev = evaluateSla(createdAt, cfg, now, opts.pauses ?? []);
+  const remaining = ev.remainingHours ?? 0;
+  const dayHours = slaDayHours(cfg.unit);
+  const daysToDue = Math.round((remaining / dayHours) * 10) / 10 || 0;
+  if (ev.state === 'overdue') return { bucket: 'overdue', daysToDue };
+  const today = clockHoursLeftToday(now, cfg.unit);
+  if (remaining <= today) return { bucket: 'due_today', daysToDue };
+  if (remaining <= today + DUE_SOON_DAYS * dayHours) return { bucket: 'due_soon', daysToDue };
+  return { bucket: 'on_time', daysToDue };
+}
+
+/**
  * Baseline rounding (Nicolás, 2026-11-18): the average resolution time rounded UP to whole
  * business hours, or to whole business days (9 h) when it is 9 h or more. Result in hours.
  */

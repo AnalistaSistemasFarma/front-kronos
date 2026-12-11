@@ -14,7 +14,7 @@ test.describe('Chat · turno arriba · celular', () => {
     await sesion(context, baseURL!);
   });
 
-  test('al enviar, el mensaje queda arriba con espacio debajo', async ({ page }) => {
+  test('on mobile, sending keeps the message at the bottom without pushing the chat up', async ({ page }) => {
     await simularChat(page, { largo: true, gif: true });
     await page.goto('/process/chat?agent=horus');
     await expect(hilo(page).getByText('número 24')).toBeVisible();
@@ -25,16 +25,7 @@ test.describe('Chat · turno arriba · celular', () => {
     await page.locator('.chat-expresiones-hoja').getByRole('button', { name: /^Enviar sticker/ }).first().tap();
     await page.getByRole('button', { name: 'Volver al teclado' }).tap();
 
-    const distancia = async () =>
-      page.evaluate(() => {
-        const vp = document.querySelector('.chat-thread__scroll .mantine-ScrollArea-viewport') as HTMLElement;
-        const ownBubbles = document.querySelectorAll('.chat-bubble--user');
-        const row = ownBubbles[ownBubbles.length - 1].closest('.chat-msg') as HTMLElement;
-        return Math.round(row.getBoundingClientRect().top - vp.getBoundingClientRect().top);
-      });
-    await expect.poll(distancia).toBeGreaterThanOrEqual(4);
-    await expect.poll(distancia).toBeLessThanOrEqual(12);
-    expect(await espaciador.evaluate((el) => (el as HTMLElement).offsetHeight)).toBeGreaterThan(100);
-    await capturar(page, 'celular-turno-arriba');
+    await expect(espaciador).toHaveJSProperty('offsetHeight', 0);
+    await capturar(page, 'celular-turno-abajo');
   });
 });

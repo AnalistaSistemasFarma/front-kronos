@@ -32,6 +32,7 @@ import {
 import toast from 'react-hot-toast';
 import AgentAvatar from '../chat/AgentAvatar';
 import ChatThread from '../chat/ChatThread';
+import ChatThreadHeader from '../chat/ChatThreadHeader';
 import { EsqueletoHilo } from '../chat/ChatSkeletons';
 import type { ChatAgentDto } from '../../lib/chat/client';
 import type { ProyectoDetalleDto } from '../../lib/proyectos/tipos';
@@ -58,12 +59,14 @@ const SeccionMesas = dynamic(() => import('./mesas/SeccionMesas'), { ssr: false,
 const SeccionMatrices = dynamic(() => import('./matrices/SeccionMatrices'), { ssr: false, loading: SectionLoading });
 const SeccionReuniones = dynamic(() => import('./reuniones/SeccionReuniones'), { ssr: false, loading: SectionLoading });
 import { AgentesApilados, AvisoArriba, BadgeRol, CONSULTA_ESCRITORIO, Encabezado, EsqueletoFilas, type Aviso } from './ui';
+import { ScheduleCompact } from './portfolio/ScheduleParts';
 import css from './proyectos.module.css';
 import ProjectLogo from './ProjectLogo';
+import CompanyMark from './CompanyMark';
 import { useEstadosAgentes } from './useEstadosAgentes';
 import { BadgeSilenciado, BotonSilenciar } from './BotonSilenciar';
 import MedidorConsumo, { useConsumoAnthropic } from './MedidorConsumo';
-import type { EstadoAgenteProyectoDto } from '../../lib/proyectos/estado-agente';
+import { vistaEstadoAgente, type EstadoAgenteProyectoDto } from '../../lib/proyectos/estado-agente';
 
 /**
  * UN PROYECTO — /process/proyectos/<id>.
@@ -111,7 +114,10 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
   const loadedIdRef = useRef<number | null>(null);
   // Left project menu on desktop (2026-12-03): open by default, the person's choice is remembered.
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  useEffect(() => {
+  // Animate only a toggle the person makes; restoring the saved choice on load must not slide.
+  const [sidebarAnimated, setSidebarAnimated] = useState(false);
+  // Layout effect: the saved choice applies before the first paint (no edge-to-edge flash).
+  useLayoutEffect(() => {
     try {
       if (window.localStorage.getItem(SIDEBAR_KEY) === 'closed') setSidebarOpen(false);
     } catch {
@@ -120,6 +126,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
   }, []);
   const toggleSidebar = () => {
     const next = !sidebarOpen;
+    setSidebarAnimated(true);
     setSidebarOpen(next);
     try {
       window.localStorage.setItem(SIDEBAR_KEY, next ? 'open' : 'closed');
@@ -145,6 +152,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
         return;
       }
       event.preventDefault();
+      setSidebarAnimated(true);
       setSidebarOpen((open) => !open);
     };
     window.addEventListener('keydown', onKeyDown);
@@ -230,6 +238,15 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     [proyecto]
   );
   const estados = useEstadosAgentes(semillaEstados, (e) => e.idProject === idProject);
+
+  // Agents working now in any conversation of this project: ring on their stacked avatars.
+  const workingAgentIds = useMemo(
+    () =>
+      new Set(
+        [...estados.values()].filter((e) => vistaEstadoAgente(e, e.agent.displayName).trabajando).map((e) => e.agent.idAgent)
+      ),
+    [estados]
+  );
 
   const conversacion = proyecto?.conversations.find((c) => c.id === idConversacion) ?? null;
   const agenteConversacion: ChatAgentDto | null = useMemo(() => {
@@ -446,7 +463,15 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
       case 'matrices':
         return <SeccionMatrices proyecto={proyecto} version={version} avisar={avisar} />;
       case 'cronograma':
-        return <SeccionCronograma proyecto={proyecto} version={version} avisar={avisar} onVincularSolicitud={() => setModal('solicitud')} />;
+        return (
+          <SeccionCronograma
+            proyecto={proyecto}
+            version={version}
+            avisar={avisar}
+            onVincularSolicitud={() => setModal('solicitud')}
+            onScheduleChange={(schedule) => setProyecto((p) => (p ? { ...p, schedule } : p))}
+          />
+        );
       case 'reuniones':
         return <SeccionReuniones proyecto={proyecto} version={version} avisar={avisar} onIrACronograma={() => setSeccion('cronograma')} />;
       case 'equipo':
@@ -550,56 +575,78 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     }
   };
 
+  // Glass header (2026-12-04, as in the chat): the project logo when it has
+  // one, otherwise the agent, centered; the name in a pill.
+  // Same pulsing ring as the chat avatar while the thread agent is working (2026-12-04).
+  const threadWorking =
+    !!conversacion &&
+    vistaEstadoAgente(estados.get(conversacion.id) ?? conversacion.agentStatus ?? null, conversacion.agent.displayName).trabajando;
   const cabeceraHilo = conversacion && agenteConversacion && proyecto && (
-    // Celular (2026-11-14): cabecera de UNA fila compacta, como el chat interno.
-    <Group justify='space-between' p={escritorio ? 'sm' : 'xs'} className='chat-panel__header' wrap='nowrap'>
-      <Group gap={escritorio ? 'sm' : 'xs'} wrap='nowrap' style={{ minWidth: 0 }}>
-        {!escritorio && (
+    <ChatThreadHeader
+      compact={escritorio}
+      testId='proyecto-hilo-cabecera'
+      pinned={threadWorking}
+      avatar={
+        <span className={css.threadRing} data-trabajando={threadWorking ? 'true' : undefined}>
+          {proyecto.logoVersion ? (
+            <span className='chat-glass-header__logo'>
+              <ProjectLogo idProject={proyecto.idProject} name={proyecto.name} description={proyecto.description} logoVersion={proyecto.logoVersion} />
+            </span>
+          ) : (
+            <AgentAvatar code={agenteConversacion.code} displayName={agenteConversacion.displayName} avatarUrl={agenteConversacion.avatarUrl} avatarVersion={agenteConversacion.avatarVersion} size={escritorio ? 46 : 60} showStatus={false} withTooltip={false} />
+          )}
+        </span>
+      }
+      title={conversacion.title ?? 'Conversación'}
+      subtitle={
+        <>
+          {proyecto.name} · {agenteConversacion.displayName}
+          {mencionables.length > 0 && ` · con @: ${mencionables.map((m) => m.nombre).join(', ')}`}
+        </>
+      }
+      left={
+        !escritorio ? (
           <ActionIcon variant='subtle' color='gray' size={44} onClick={() => setIdConversacion(null)} aria-label='Volver al proyecto'>
             <IconArrowLeft size={20} />
           </ActionIcon>
-        )}
-        <AgentAvatar code={agenteConversacion.code} displayName={agenteConversacion.displayName} avatarUrl={agenteConversacion.avatarUrl} avatarVersion={agenteConversacion.avatarVersion} size={escritorio ? 36 : 30} showStatus={false} withTooltip={false} />
-        <Box style={{ minWidth: 0 }}>
-          <Text fw={600} size='sm' className={css.truncar}>
-            {conversacion.title ?? 'Conversación'}
-          </Text>
-          <Text size='xs' c='dimmed' className={css.truncar}>
-            {proyecto.name} · {agenteConversacion.displayName}
-            {mencionables.length > 0 && ` · con @: ${mencionables.map((m) => m.nombre).join(', ')}`}
-          </Text>
-        </Box>
-      </Group>
-      {conversacion.puedoGestionar && (
-        <Menu position='bottom-end' withinPortal shadow='md'>
-          <Menu.Target>
-            <ActionIcon variant='subtle' color='gray' size={44} aria-label='Opciones de la conversación' data-testid='proyecto-hilo-opciones'>
-              <IconDotsVertical size={20} />
-            </ActionIcon>
-          </Menu.Target>
-          <Menu.Dropdown>
-            <Menu.Item leftSection={<IconPencil size={16} />} onClick={() => setModal('renombrar')} data-testid='proyecto-hilo-renombrar'>
-              Renombrar
-            </Menu.Item>
-            <Menu.Item color='red' leftSection={<IconTrash size={16} />} onClick={() => eliminarConversacion(conversacion)} data-testid='proyecto-hilo-eliminar'>
-              Eliminar
-            </Menu.Item>
-          </Menu.Dropdown>
-        </Menu>
-      )}
-    </Group>
+        ) : null
+      }
+      right={
+        <>
+          {conversacion.puedoGestionar && (
+            <Menu position='bottom-end' withinPortal shadow='md'>
+              <Menu.Target>
+                <ActionIcon variant='subtle' color='gray' size={44} aria-label='Opciones de la conversación' data-testid='proyecto-hilo-opciones'>
+                  <IconDotsVertical size={20} />
+                </ActionIcon>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Item leftSection={<IconPencil size={16} />} onClick={() => setModal('renombrar')} data-testid='proyecto-hilo-renombrar'>
+                  Renombrar
+                </Menu.Item>
+                <Menu.Item color='red' leftSection={<IconTrash size={16} />} onClick={() => eliminarConversacion(conversacion)} data-testid='proyecto-hilo-eliminar'>
+                  Eliminar
+                </Menu.Item>
+              </Menu.Dropdown>
+            </Menu>
+          )}
+        </>
+      }
+      below={
+        // Phone: the thread covers the project header; the meter pill stays on top.
+        !escritorio ? (
+          <div className={css.medidorMovil}>
+            <MedidorConsumo agentes={consumo} cargado={consumoCargado} />
+          </div>
+        ) : null
+      }
+    />
   );
 
   const hilo =
     conversacion && agenteConversacion && proyecto ? (
       <>
         {cabeceraHilo}
-        {/* Celular: el hilo va a pantalla completa y tapa el encabezado; la píldora sigue arriba, a la derecha. */}
-        {!escritorio && (
-          <div className={css.medidorMovil}>
-            <MedidorConsumo agentes={consumo} cargado={consumoCargado} />
-          </div>
-        )}
         <ChatThread
           key={conversacion.id}
           agent={agenteConversacion}
@@ -742,7 +789,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
             {botonSilenciar}
           </Group>
           <Group gap={6} mt={6} wrap='wrap'>
-            <Badge size='sm' variant='light' color='blue' style={{ textTransform: 'none' }}>
+            <Badge size='sm' variant='light' color='blue' style={{ textTransform: 'none' }} leftSection={<CompanyMark name={proyecto.company.companyName} size={11} />}>
               {proyecto.company.companyName}
             </Badge>
             <BadgeRol role={proyecto.myRole} />
@@ -753,8 +800,13 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
               </Badge>
             )}
           </Group>
+          {proyecto.schedule && (
+            <Box mt={8}>
+              <ScheduleCompact schedule={proyecto.schedule} />
+            </Box>
+          )}
           <Group gap={8} mt={8} wrap='nowrap'>
-            <AgentesApilados agentes={proyecto.agents} size={24} />
+            <AgentesApilados agentes={proyecto.agents} size={24} trabajando={workingAgentIds} />
             <Text size='xs' c='dimmed' className={css.truncar}>
               {proyecto.agents.map((a) => a.displayName).join(', ')}
             </Text>
@@ -805,7 +857,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
           }
         />
         {aviso && <AvisoArriba aviso={aviso} onClose={() => setAviso(null)} />}
-        <div className={`${css.layout} ${sidebarOpen ? '' : css.layoutCollapsed}`}>
+        <div className={`${css.layout} ${sidebarOpen ? '' : css.layoutCollapsed} ${sidebarAnimated ? css.layoutAnimated : ''}`}>
           <Card
             withBorder
             radius='md'
@@ -889,6 +941,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
                 {proyecto.name}
               </Title>
               <Group gap={6} wrap='nowrap'>
+                <CompanyMark name={proyecto.company.companyName} size={11} />
                 <Text size='xs' c='dimmed' className={css.truncar}>
                   {proyecto.company.companyName} · {proyecto.agents.map((a) => a.displayName).join(', ')}
                 </Text>
@@ -908,6 +961,11 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
         <div className={css.medidorMovil}>
           <MedidorConsumo agentes={consumo} cargado={consumoCargado} />
         </div>
+      )}
+      {proyecto?.schedule && (
+        <Box px={8}>
+          <ScheduleCompact schedule={proyecto.schedule} />
+        </Box>
       )}
       <div className={css.pestanas}>
         <Tabs value={seccion} onChange={(v) => esSeccion(v) && setSeccion(v)} variant='default'>

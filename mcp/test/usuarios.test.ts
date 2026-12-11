@@ -311,6 +311,12 @@ describe('kronos_usuarios_crear — creación', () => {
       expect(a.values).toContain('agente:mechita (kronos-mcp) a pedido de nicolas.rojas@gsslatam.com');
     }
     expect(auditoria[0]!.text).toMatch(/'CREATE'/);
+    // Password history (hash only) and forced change on the first login (account security, 2026-12-10).
+    const credentialState = mock.capturedWrite.filter((q) => /INSERT INTO dbo\.user_credential_state/.test(q.text));
+    expect(credentialState).toHaveLength(1);
+    expect(credentialState[0]!.text).toMatch(/first_login/);
+    expect(credentialState[0]!.values).toContain(String(data.password));
+    expect(d.contrasena_inicial).toMatch(/\d\*$/);
 
     // La contraseña en claro no viaja a la base ni a la auditoría del MCP.
     const todo = JSON.stringify([mock.capturedRaw, mock.capturedWrite, creados, eventos]);

@@ -1740,6 +1740,365 @@ body.chat-inmersivo.con-chat-rail .chat-escritorio {
   overflow-x: auto;
 }
 
+/* ── Floating glass header of a thread (2026-12-04, Nicolás msgs 46133/46134) ──
+   Like a ChatGPT-style mobile app: no solid bar. The messages scroll BEHIND
+   the header, blurred and faded by a gradient; on top float a large centered
+   avatar, the name in a translucent pill and round glass buttons on both
+   sides. The header is absolute over the thread and publishes its height as
+   --chat-header-offset (ChatThreadHeader); the message list uses it as top
+   padding so the first message is never hidden. */
+.chat-glass-header {
+  --chat-glass-bg: color-mix(in srgb, var(--app-surface, var(--surface)) 70%, transparent);
+  --chat-glass-border: color-mix(in srgb, var(--app-text, var(--foreground)) 10%, transparent);
+  --chat-glass-shadow: 0 4px 18px rgba(15, 23, 42, 0.1), 0 1px 2px rgba(15, 23, 42, 0.06);
+  --chat-header-avatar: 60px;
+  --chat-header-button: 44px;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  padding: 8px max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left));
+  /* Only the glass pieces catch the pointer: the faded band lets you select
+     and tap the messages that scroll under it. */
+  pointer-events: none;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+}
+
+/* Auto-hide while scrolling down the thread (2026-12-07, ChatThreadHeader). */
+.chat-glass-header[data-hidden='true'] {
+  transform: translateY(calc(-100% - 12px));
+  opacity: 0;
+}
+
+.chat-glass-header[data-hidden='true'] * {
+  pointer-events: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-glass-header {
+    transition: opacity 150ms ease;
+  }
+  .chat-glass-header[data-hidden='true'] {
+    transform: none;
+  }
+}
+
+.dark .chat-glass-header {
+  --chat-glass-bg: color-mix(in srgb, var(--app-surface-raised, var(--surface-muted)) 66%, transparent);
+  --chat-glass-border: rgba(255, 255, 255, 0.1);
+  --chat-glass-shadow: 0 6px 20px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+/* Immersive phone thread: below the status bar / notch. */
+body.chat-inmersivo .chat-glass-header {
+  padding-top: max(8px, env(safe-area-inset-top));
+}
+
+/* The blur band: frosted and tinted at the top, fading to nothing so the
+   messages dissolve under the header instead of being cut by a line. */
+.chat-glass-header__backdrop {
+  position: absolute;
+  /* Shorter and softer (2026-12-07, Juan: "más pequeño, más difuminado"): the
+     band ends around the name pill instead of 28px below the header, with a
+     lighter tint and a long fade, so it reads as a haze rather than a bar. */
+  /* Wider and more visible again (2026-12-07, Juan: "casi ni se ve"): reaches
+     56px under the header with a stronger tint and blur. */
+  inset: 0 0 -56px 0;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--app-surface, var(--surface)) 88%, transparent) 0%,
+    color-mix(in srgb, var(--app-surface, var(--surface)) 62%, transparent) 55%,
+    color-mix(in srgb, var(--app-surface, var(--surface)) 0%, transparent) 100%
+  );
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.85) 60%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.85) 60%, transparent 100%);
+  pointer-events: none;
+}
+
+.chat-glass-header__row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: start;
+  column-gap: 8px;
+}
+
+.chat-glass-header__side {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  /* Buttons centered on the avatar. */
+  margin-top: calc((var(--chat-header-avatar) - var(--chat-header-button)) / 2);
+  pointer-events: auto;
+}
+
+.chat-glass-header__side--right {
+  justify-content: flex-end;
+}
+
+.chat-glass-header__side:empty {
+  pointer-events: none;
+}
+
+/* Every icon button in the header is a round glass button. */
+.chat-glass-header__side .mantine-ActionIcon-root,
+.chat-glass-header__below .mantine-ActionIcon-root {
+  --ai-size: var(--chat-header-button);
+  width: var(--chat-header-button);
+  height: var(--chat-header-button);
+  min-width: var(--chat-header-button);
+  min-height: var(--chat-header-button);
+  border-radius: 999px;
+  flex-shrink: 0;
+  background-color: var(--chat-glass-bg);
+  border: 1px solid var(--chat-glass-border);
+  box-shadow: var(--chat-glass-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+  transition: background-color 150ms ease, transform 150ms ease;
+}
+
+.chat-glass-header__side .mantine-ActionIcon-root:hover,
+.chat-glass-header__below .mantine-ActionIcon-root:hover {
+  background-color: color-mix(in srgb, var(--app-surface, var(--surface)) 92%, transparent);
+}
+
+.chat-glass-header__side .mantine-ActionIcon-root:active,
+.chat-glass-header__below .mantine-ActionIcon-root:active {
+  transform: scale(0.94);
+}
+
+.chat-glass-header__side .mantine-ActionIcon-root:focus-visible,
+.chat-glass-header__below .mantine-ActionIcon-root:focus-visible,
+.chat-glass-header__pill:focus-visible {
+  outline: 2px solid var(--app-primary, #1a3c6e);
+  outline-offset: 2px;
+}
+
+/* Pressed toggles (tools open, full screen) read as pressed on the glass. */
+.chat-glass-header .mantine-ActionIcon-root[data-variant='light'],
+.chat-glass-header .mantine-ActionIcon-root[aria-pressed='true'] {
+  background-color: color-mix(in srgb, var(--app-primary, #1a3c6e) 18%, var(--chat-glass-bg));
+}
+
+.chat-glass-header__avatar {
+  grid-column: 2;
+  display: flex;
+  justify-content: center;
+  pointer-events: auto;
+  filter: drop-shadow(0 6px 14px rgba(15, 23, 42, 0.18));
+}
+
+.dark .chat-glass-header__avatar {
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.45));
+}
+
+/* Group icon and project logo take the avatar size, on a glass disc. */
+.chat-glass-header__avatar .chat-grupo__icono,
+.chat-glass-header__logo {
+  width: var(--chat-header-avatar);
+  height: var(--chat-header-avatar);
+  border-radius: 50%;
+  background-color: var(--chat-glass-bg);
+  border: 1px solid var(--chat-glass-border);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+}
+
+.chat-glass-header__logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background-color: var(--app-surface, var(--surface));
+}
+
+.chat-glass-header__logo img {
+  width: 100%;
+  height: 100%;
+}
+
+.chat-glass-header__avatar--action {
+  cursor: pointer;
+}
+
+/* The name pill spans the whole row (so a long name never squeezes the side
+   buttons) and climbs over the bottom of the avatar, like the reference. */
+.chat-glass-header__pill {
+  grid-column: 1 / -1;
+  justify-self: center;
+  position: relative;
+  z-index: 1;
+  margin-top: -14px;
+  max-width: min(78%, 420px);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 5px 16px 6px;
+  border-radius: 999px;
+  color: var(--app-text, var(--foreground));
+  text-align: center;
+  pointer-events: auto;
+}
+
+.chat-glass {
+  background-color: var(--chat-glass-bg);
+  border: 1px solid var(--chat-glass-border);
+  box-shadow: var(--chat-glass-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+}
+
+button.chat-glass-header__pill {
+  cursor: pointer;
+}
+
+/* Name only (2026-12-04, no idle status line): even padding around one line. */
+.chat-glass-header__pill--single {
+  padding: 6px 18px;
+}
+
+.chat-glass-header__name,
+.chat-glass-header__status {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chat-glass-header__name {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.chat-glass-header__status {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--app-text-muted, var(--mantine-color-dimmed));
+}
+
+/* Rows under the identity (phone tools, project meter). */
+.chat-glass-header__below {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  margin-top: 8px;
+  pointer-events: auto;
+}
+
+.chat-glass-header__below .chat-panel__herramientas {
+  border: 1px solid var(--chat-glass-border);
+  border-radius: 999px;
+  background-color: var(--chat-glass-bg);
+  box-shadow: var(--chat-glass-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+  max-width: 100%;
+  gap: 6px;
+}
+
+.chat-glass-header__below .chat-panel__herramientas .mantine-ActionIcon-root {
+  box-shadow: none;
+}
+
+/* Desktop: same centered layout, compact. */
+.chat-glass-header--compact {
+  --chat-header-avatar: 46px;
+  --chat-header-button: 40px;
+  padding: 10px 16px 8px;
+}
+
+.chat-glass-header--compact .chat-glass-header__pill {
+  margin-top: -10px;
+  padding: 3px 14px 4px;
+}
+
+.chat-glass-header--compact .chat-glass-header__pill--single {
+  padding: 5px 16px;
+}
+
+.chat-glass-header--compact .chat-glass-header__name {
+  font-size: 14px;
+}
+
+.chat-glass-header--compact .chat-glass-header__status {
+  font-size: 11.5px;
+}
+
+/* The thread under the glass header: the list starts at the very top (so it
+   scrolls behind) but its first message waits below the header. */
+.chat-page-thread:has(> .chat-glass-header) .chat-thread__contenido {
+  padding-top: calc(var(--chat-header-offset, 0px) + var(--chat-bars-height, 0px) + 12px) !important;
+}
+
+.chat-page-thread:has(> .chat-glass-header) .chat-thread__scroll .mantine-ScrollArea-viewport {
+  scroll-padding-top: calc(var(--chat-header-offset, 0px) + var(--chat-bars-height, 0px));
+}
+
+/* The bars on top of the list (privacy notice, agent metrics) float right
+   under the header instead of pushing the list down. */
+.chat-page-thread:has(> .chat-glass-header) .chat-thread__bars {
+  position: absolute;
+  top: var(--chat-header-offset, 0px);
+  left: 0;
+  right: 0;
+  z-index: 3;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Header hidden: the bars slide up to the top edge with it. */
+.chat-page-thread[data-chat-header-hidden='true'] .chat-thread__bars {
+  transform: translateY(calc(-1 * var(--chat-header-offset, 0px)));
+}
+
+.chat-page-thread:has(> .chat-glass-header) .chat-thread__bars .chat-thread__metricas {
+  border-bottom: none;
+  background-color: color-mix(in srgb, var(--app-surface, var(--surface)) 80%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
+}
+
+/* A single blur layer at EVERY width (2026-12-04, performance): the buttons and the
+   pill sit on top of the header backdrop, which is already blurred, so blurring them
+   again only re-filtered the scrolling thread 5–7 times per frame (desktop, floating
+   chat window). Mobile also uses a lighter backdrop. */
+@media (max-width: 767px) {
+  .chat-glass-header__backdrop {
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+}
+@media all {
+  .chat-glass-header__side .mantine-ActionIcon-root,
+  .chat-glass-header__below .mantine-ActionIcon-root,
+  .chat-glass-header__avatar .chat-grupo__icono,
+  .chat-glass-header__logo,
+  .chat-glass-header__pill,
+  .chat-glass-header__below .chat-panel__herramientas,
+  .chat-page-thread:has(> .chat-glass-header) .chat-thread__bars .chat-thread__metricas {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: color-mix(in srgb, var(--app-surface-raised, var(--surface-muted)) 92%, transparent);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .chat-glass-header__backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: linear-gradient(to bottom, var(--app-surface, var(--surface)) 70%, transparent 100%);
+  }
+  .chat-glass-header {
+    --chat-glass-bg: var(--app-surface-raised, var(--surface-muted));
+  }
+}
+
 /* ── Hilo ── */
 .chat-thread {
   display: flex;
@@ -2125,7 +2484,8 @@ html[data-mantine-color-scheme='dark'] .chat-aro {
   --chat-aro-giro: 1.1s;
 }
 
-/* El aro: un degradado cónico recortado a solo el borde. */
+/* Static conic gradient rotated via GPU transform instead of animating a
+   @property angle (avoids per-frame CPU repaints during chat animations). */
 .chat-aro::before {
   content: '';
   position: absolute;
@@ -2134,7 +2494,6 @@ html[data-mantine-color-scheme='dark'] .chat-aro {
   border-radius: inherit;
   padding: 2px;
   background: conic-gradient(
-    from var(--chat-aro-angulo),
     transparent 0deg,
     color-mix(in srgb, var(--chat-aro-color) 35%, transparent) 70deg,
     var(--chat-aro-color) 150deg,
@@ -2150,6 +2509,7 @@ html[data-mantine-color-scheme='dark'] .chat-aro {
     linear-gradient(#fff 0 0);
   mask-composite: exclude;
   pointer-events: none;
+  will-change: transform;
   animation: chat-aro-giro var(--chat-aro-giro) linear infinite;
 }
 
@@ -2170,7 +2530,7 @@ html[data-mantine-color-scheme='dark'] .chat-aro {
 
 @keyframes chat-aro-giro {
   to {
-    --chat-aro-angulo: 360deg;
+    transform: rotate(360deg);
   }
 }
 
@@ -2475,6 +2835,66 @@ html[data-mantine-color-scheme='dark'] .sl-pensando {
     transform-origin: bottom right;
   }
 
+  /* New message glow (2026-12-07): a light runs once around the border, like
+     the «Proyectos» button, then fades out. Own messages use the primary
+     color; replies (agent or another person) use the secondary color when the
+     user picked one, otherwise the primary hue turned around the color wheel. */
+  .chat-bubble--nueva:not(.chat-bubble--media):not(.chat-bubble--system) {
+    --chat-envio-glow: var(--mantine-primary-color-filled);
+    --chat-envio-radio: 1rem;
+    position: relative;
+  }
+
+  .chat-thread--agente .chat-bubble--user.chat-bubble--nueva:not(.chat-bubble--media) {
+    --chat-envio-radio: 24px;
+  }
+
+  html[data-mantine-color-scheme='dark'] .chat-bubble--user.chat-bubble--nueva:not(.chat-bubble--media) {
+    --chat-envio-glow: color-mix(in srgb, var(--mantine-primary-color-filled) 48%, #ffffff);
+  }
+
+  .chat-bubble--agent.chat-bubble--nueva:not(.chat-bubble--media) {
+    --chat-envio-glow: var(--app-reply-glow, #0ca678);
+  }
+
+  @supports (color: oklch(from red l c h)) {
+    .chat-bubble--agent.chat-bubble--nueva:not(.chat-bubble--media) {
+      --chat-envio-glow: var(
+        --app-reply-glow,
+        oklch(from var(--mantine-primary-color-filled) clamp(0.55, l, 0.7) max(c, 0.12) calc(h + 150))
+      );
+    }
+  }
+
+  .chat-bubble--user.chat-bubble--nueva:not(.chat-bubble--media):not(.chat-bubble--pending):not(.chat-bubble--failed)::after,
+  .chat-bubble--agent.chat-bubble--nueva:not(.chat-bubble--media)::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+    /* Same rounding on every corner (the bubble tail corner is almost square). */
+    border-radius: calc(var(--chat-envio-radio) + 3px);
+    padding: 2px;
+    background: conic-gradient(
+      from var(--chat-envio-angulo),
+      transparent 0deg,
+      color-mix(in srgb, var(--chat-envio-glow) 35%, transparent) 70deg,
+      var(--chat-envio-glow) 140deg,
+      color-mix(in srgb, var(--chat-envio-glow) 35%, transparent) 210deg,
+      transparent 280deg
+    );
+    -webkit-mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    pointer-events: none;
+    opacity: 0;
+    animation: chat-envio-aro 1300ms ease-out 180ms both;
+  }
+
   .chat-attachment--draft {
     animation: chat-burbuja-entra 150ms ease-out both;
   }
@@ -2508,6 +2928,29 @@ html[data-mantine-color-scheme='dark'] .sl-pensando {
 
   .chat-agent-card:active {
     transform: scale(0.99);
+  }
+}
+
+@property --chat-envio-angulo {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes chat-envio-aro {
+  0% {
+    opacity: 0;
+    --chat-envio-angulo: 0deg;
+  }
+  15% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    --chat-envio-angulo: 420deg;
   }
 }
 
@@ -2786,104 +3229,6 @@ html[data-mantine-color-scheme='dark'] .sl-pensando {
   select,
   [contenteditable]:not([contenteditable='false']) {
     font-size: max(16px, var(--input-fz, 1em)) !important;
-  }
-}
-
-/* ── Animación de letras del compositor (ComposerLetterFx.tsx, 2026-09-22) ──
-   Capa puramente decorativa: cada carácter que se escribe o se borra al final
-   del mensaje entra/sale con un fundido + leve escala, usando SOLO
-   opacity/transform (nunca `height` ni nada que dispare reflow) para no
-   repetir el tirón que causaba animar el alto del renglón (ver el comentario
-   de `.chat-composer__input` más arriba, 2026-09-09: "SIN transición de
-   height, a propósito"). El componente decide cuándo es seguro activarla
-   (cursor libre, sin menciones abiertas, mensaje corto, sin
-   prefers-reduced-motion); fuera de eso esta clase ni se aplica y el campo
-   se ve y se comporta exactamente como siempre. */
-.chat-composer--letterfx-active .chat-composer__input {
-  color: transparent !important;
-  caret-color: var(--app-text, var(--foreground));
-}
-
-/* CURSOR QUE "SE SEPARA O SE JUNTA" CON LA LETRA (Nicolás, 2026-09-29).
-   El texto real (invisible) aplica kerning y ligaduras al par de letras; el
-   espejo dibuja cada letra en su propio <span>, y entre elementos distintos
-   el navegador NO aplica kerning ni ligaduras. Cada par ajustado ("Te", "Va",
-   "fi"…) dejaba una fracción de píxel de diferencia, que se acumula a lo
-   largo del renglón: el cursor nativo —que sigue al texto real— terminaba
-   corrido respecto a la última letra dibujada. Se apagan en LOS DOS, siempre
-   (no solo con la animación activa, para que el texto no se reacomode al
-   prender/apagar la capa), y así ambos miden exactamente igual. */
-.chat-composer__input,
-.chat-composer__letterfx {
-  font-kerning: none;
-  font-variant-ligatures: none;
-  font-feature-settings: 'kern' 0, 'liga' 0, 'clig' 0, 'calt' 0;
-  -webkit-text-size-adjust: 100%;
-  text-size-adjust: 100%;
-}
-
-.chat-composer__letterfx {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: var(--app-text, var(--foreground));
-  /* El preflight de Tailwind pone `border: 0 solid` en TODO elemento (color
-     implícito `currentColor`, ancho 0). El efecto de espejo de
-     ComposerLetterFx.tsx copia el ancho de borde REAL del textarea (para que
-     la caja de contenido coincida en tamaño), pero nunca su color — así que
-     ese borde, antes invisible por ancho 0, pasaba a dibujarse con
-     `currentColor` (el texto del tema, casi blanco en oscuro) y sin
-     `border-radius` (que tampoco se espeja), como un rectángulo blanco de
-     esquinas cuadradas encima de la cápsula redondeada del input (reportado
-     por Nicolás, 2026-09-22). Desde 2026-09-29 el espejo ya no copia bordes:
-     se coloca sobre la caja interior del textarea y lleva `border-width: 0`
-     en línea (ver `sincronizarCaja`); el color transparente se deja de
-     respaldo. */
-  border-color: transparent;
-  background-color: transparent;
-}
-
-/* `inline` y no `inline-block` (2026-09-29): una caja `inline-block` por letra
-   redondea su ancho a la unidad de diseño del navegador y cada redondeo se
-   suma a lo largo del renglón; además partía los renglones distinto al
-   textarea (de ahí la agrupación por palabra que se quitó). Con `inline` las
-   letras fluyen como texto corrido, igual que en el campo real. El precio es
-   que `transform` no aplica a cajas inline: la entrada y la salida quedan
-   solo con fundido, que es lo que se ve de todos modos a 16 px. */
-.chat-composer__letterfx-char {
-  display: inline;
-  animation: chat-letterfx-in 200ms cubic-bezier(0.2, 0.7, 0.3, 1);
-}
-
-.chat-composer__letterfx-char.is-leaving {
-  animation: chat-letterfx-out 160ms ease-in forwards;
-}
-
-@keyframes chat-letterfx-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes chat-letterfx-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .chat-composer__letterfx-char,
-  .chat-composer__letterfx-char.is-leaving {
-    animation: none;
   }
 }
 
@@ -3324,11 +3669,86 @@ html.chat-ventana-animando .chat-escritorio {
   flex-direction: column;
 }
 
+/* Ctrl+B hides the conversation list (2026-12-04, same as the project menu).
+   It slides closed; its content keeps 340 px so it does not reflow meanwhile. */
+.chat-escritorio__lateral {
+  overflow: hidden;
+}
+
+/* Only after a Ctrl+B by the person (--animado): loading the saved choice does not slide. */
+.chat-escritorio--animado .chat-escritorio__lateral {
+  transition:
+    flex-basis 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease;
+}
+
+.chat-escritorio__lateral > * {
+  min-width: 340px;
+}
+
+.chat-escritorio--lista-oculta .chat-escritorio__lateral {
+  flex-basis: 0;
+  width: 0;
+  opacity: 0;
+  border-right-width: 0;
+}
+
+/* With the list hidden the thread takes the whole screen: messages and
+   composer go to a centered column (like Gemini). With the list visible they
+   stay edge to edge. The padding eases, so the change is not abrupt. */
+.chat-escritorio {
+  --chat-centrado-ancho: 820px;
+}
+
+.chat-escritorio--animado .chat-thread__contenido,
+.chat-escritorio--animado .chat-thread__composer {
+  transition:
+    padding-left 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding-right 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chat-escritorio--lista-oculta .chat-thread__contenido {
+  padding-left: max(var(--mantine-spacing-sm), calc((100% - var(--chat-centrado-ancho)) / 2)) !important;
+  padding-right: max(var(--mantine-spacing-sm), calc((100% - var(--chat-centrado-ancho)) / 2)) !important;
+}
+
+/* Floating window growing into the page while the list is hidden (AgentChatPanel
+   maximize): the same centered column, so it lands exactly like the page. The
+   padding follows the growing width frame by frame. */
+[data-maximize-centered='true'] .chat-thread__contenido {
+  padding-left: max(var(--mantine-spacing-sm), calc((100% - 820px) / 2)) !important;
+  padding-right: max(var(--mantine-spacing-sm), calc((100% - 820px) / 2)) !important;
+}
+
+[data-maximize-centered='true'] .chat-thread__composer {
+  padding-left: max(16px, calc((100% - 820px) / 2));
+  padding-right: max(16px, calc((100% - 820px) / 2));
+}
+
+/* Doubled class: must beat `body.chat-inmersivo .chat-thread__composer` (expanded mode). */
+.chat-escritorio.chat-escritorio--lista-oculta .chat-thread__composer {
+  padding-left: max(16px, calc((100% - var(--chat-centrado-ancho)) / 2));
+  padding-right: max(16px, calc((100% - var(--chat-centrado-ancho)) / 2));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-escritorio--animado .chat-escritorio__lateral,
+  .chat-escritorio--animado .chat-thread__contenido,
+  .chat-escritorio--animado .chat-thread__composer {
+    transition: none;
+  }
+}
+
 /* El hilo como PANEL: llena la columna y pierde la tarjeta (borde, esquinas
    redondeadas y posición pegajosa). Los bordes ya los da la división de la
    pantalla. */
 .chat-page-thread--panel {
-  position: static;
+  /* relative, not static: the glass header is absolute inside it. `top`
+     resets the sticky offset of .chat-page-thread, which a relative box
+     would otherwise apply as a shift. */
+  position: relative;
+  top: auto;
   flex: 1 1 auto;
   min-height: 0;
   height: auto;
@@ -3493,29 +3913,204 @@ body.chat-inmersivo .chat-page-thread--completa {
    Solo anima `transform` y `opacity`, que el navegador resuelve sin recalcular
    el diseño. El chat pinta muchos avatares a la vez y una animación que toque
    el layout se sentiría en todos. */
+/* 2026-12-04 (Juan): the same spinning, glowing ring in the theme color as the
+   «Proyectos» button of the header bubble, instead of the pulsing gray border.
+   A static conic gradient masked to a ring that ROTATES (transform only), so it
+   stays as cheap as before with many avatars on screen. */
 .agent-avatar__aro {
+  --aro-glow: var(--mantine-primary-color-filled, #2563eb);
   position: absolute;
   inset: -3px;
   border-radius: 999px;
-  border: 2px solid var(--app-accent, #2563eb);
+  padding: 2.5px;
+  background: conic-gradient(
+    transparent 0deg,
+    color-mix(in srgb, var(--aro-glow) 35%, transparent) 70deg,
+    var(--aro-glow) 140deg,
+    color-mix(in srgb, var(--aro-glow) 35%, transparent) 210deg,
+    transparent 280deg
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
   pointer-events: none;
+}
+
+/* Soft halo of the same color (the ring itself is masked, so the glow goes on the
+   avatar box, like the bubble's working projects). */
+.agent-avatar:has(> .agent-avatar__aro) {
+  border-radius: 999px;
+  box-shadow: 0 0 14px -4px var(--mantine-primary-color-filled, #2563eb);
+}
+
+/* STATE badge on an assistant PHOTO (2026-12-04): thinking, writing,
+   analyzing or speaking. Notion-style avatars do not get it: they switch to
+   their drawn version. Top left, away from the status dot (bottom right) and
+   the counter (top right). */
+.agent-avatar__state {
+  position: absolute;
+  top: -3px;
+  left: -3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: #fff;
+  background: var(--mantine-primary-color-filled, #2563eb);
+  border: 2px solid var(--app-surface, #fff);
+  pointer-events: none;
+  z-index: 1;
+}
+.agent-avatar__state--analyzing { background: var(--mantine-color-teal-filled); }
+.agent-avatar__state--speaking { background: var(--mantine-color-green-filled); }
+.agent-avatar__state--grateful {
+  background: #fff;
+  box-shadow: inset 0 0 0 1px rgba(17, 17, 17, 0.18);
+}
+.agent-avatar__thumb { display: block; width: 82%; height: 82%; }
+.agent-avatar__thumb svg { display: block; width: 100%; height: 100%; overflow: visible; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .agent-avatar__state--thinking svg,
+  .agent-avatar__state--speaking svg {
+    animation: agent-avatar-pulse 1s ease-in-out infinite;
+  }
+  .agent-avatar__state--writing svg {
+    animation: agent-avatar-write 0.9s ease-in-out infinite;
+  }
+  .agent-avatar__state--analyzing svg {
+    animation: agent-avatar-search 1.6s ease-in-out infinite;
+  }
+  /* Grateful badge on photos (2026-12-05 msg 47385): same three phases as
+     the drawn avatar — entry 350 ms, gentle bob, exit 250 ms at 2.35 s. */
+  .agent-avatar__state--grateful {
+    animation: thumb-exit 250ms ease-in 2350ms forwards;
+  }
+  .agent-avatar__state--grateful .agent-avatar__thumb {
+    transform-origin: 50% 100%;
+    animation: thumb-entry 350ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+  .agent-avatar__state--grateful .agent-avatar__thumb svg {
+    animation: thumb-bob 1.1s ease-in-out 650ms infinite;
+  }
+  /* Tic after the entry (2026-12-05 msg 47397): the hand nudges from the
+     wrist and the three motion lines flick on, one after the other. */
+  .agent-avatar__state--grateful .thumb-hand,
+  .gratitude-burst__thumb .thumb-hand {
+    transform-box: fill-box;
+    transform-origin: 40% 100%;
+    animation: thumb-tic 300ms ease-in-out 350ms both;
+  }
+  .agent-avatar__state--grateful .thumb-accent__line,
+  .gratitude-burst__thumb .thumb-accent__line {
+    transform-box: fill-box;
+    transform-origin: 100% 50%;
+    animation: thumb-flick 200ms ease-out 350ms both;
+  }
+  .agent-avatar__state--grateful .thumb-accent__line--2,
+  .gratitude-burst__thumb .thumb-accent__line--2 { animation-delay: 400ms; }
+  .agent-avatar__state--grateful .thumb-accent__line--3,
+  .gratitude-burst__thumb .thumb-accent__line--3 { animation-delay: 450ms; }
+}
+/* Thumbs-up phases (badge and full-screen alternative). */
+@keyframes thumb-entry {
+  0% { opacity: 0; transform: translateY(60%) scale(0.6) rotate(-10deg); }
+  70% { opacity: 1; transform: translateY(-3%) scale(1.08) rotate(4deg); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes thumb-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-1.5px); }
+}
+@keyframes thumb-tic {
+  0%, 100% { transform: none; }
+  40% { transform: rotate(-8deg); }
+  75% { transform: rotate(2deg); }
+}
+@keyframes thumb-flick {
+  0% { opacity: 0; transform: translate(6px, 3px) scale(0.3); }
+  60% { opacity: 1; transform: translate(-1px, -1px) scale(1.15); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes thumb-exit {
+  to { opacity: 0; transform: translateY(3px) scale(0.85); }
+}
+
+/* Gratitude celebration (lib/chat/gratitude-burst.ts, 2026-12-05 msg 47381):
+   a small, formal 🎉 confetti pop (or a 👍) from the send button. Decoration
+   only, transform/opacity only, gone in under 1 s. */
+.gratitude-burst {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 400;
+}
+.gratitude-burst__confetti,
+.gratitude-burst__thumb {
+  position: absolute;
+  display: block;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+.gratitude-burst__confetti {
+  border-radius: 1.5px;
+  animation: gratitude-confetti 720ms cubic-bezier(0.15, 0.7, 0.35, 1) forwards;
+}
+.gratitude-burst__confetti--dot { border-radius: 50%; }
+.gratitude-burst__thumb {
+  opacity: 1;
+  transform-origin: 50% 100%;
+  animation:
+    thumb-entry 350ms cubic-bezier(0.34, 1.56, 0.64, 1) both,
+    thumb-exit 250ms ease-in 650ms forwards;
+}
+.gratitude-burst__thumb svg {
+  animation: thumb-bob 0.6s ease-in-out 650ms 1;
+}
+.gratitude-burst__thumb svg { display: block; width: 100%; height: 100%; }
+@keyframes gratitude-confetti {
+  0% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.5) rotate(0deg); }
+  15% { opacity: 0.75; }
+  65% { opacity: 0.6; transform: translate3d(var(--dx), var(--dy), 0) scale(1) rotate(calc(var(--rot) * 0.7)); }
+  100% { opacity: 0; transform: translate3d(var(--dx), calc(var(--dy) + 26px), 0) scale(0.9) rotate(var(--rot)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gratitude-burst { display: none; }
+}
+@keyframes agent-avatar-pulse {
+  0%, 100% { transform: scale(0.85); }
+  50% { transform: scale(1.1); }
+}
+@keyframes agent-avatar-write {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  50% { transform: translate(-1px, 1px) rotate(-12deg); }
+}
+@keyframes agent-avatar-search {
+  0%, 100% { transform: translate(0, 0); }
+  33% { transform: translate(-1px, -1px); }
+  66% { transform: translate(1px, -1px); }
+}
+
+[data-mantine-color-scheme='dark'] .agent-avatar__aro {
+  --aro-glow: color-mix(in srgb, var(--mantine-primary-color-filled, #2563eb) 48%, #ffffff);
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .agent-avatar__aro {
-    animation: agent-avatar-aro 1.6s ease-in-out infinite;
+    animation: agent-avatar-aro 2.8s linear infinite;
   }
 }
 
 @keyframes agent-avatar-aro {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 0.95;
-  }
-  50% {
-    transform: scale(1.09);
-    opacity: 0.35;
+  to {
+    transform: rotate(360deg);
   }
 }
 
@@ -8076,6 +8671,11 @@ summary {
   opacity: 0.85;
 }
 
+.chat-nota-voz__transcribiendo {
+  display: inline-flex;
+  align-items: center;
+}
+
 .chat-nota-voz__texto {
   margin-top: 4px;
   white-space: pre-wrap;
@@ -8084,4 +8684,461 @@ summary {
 
 .chat-nota-voz .mantine-ActionIcon-root[data-variant='subtle'] {
   color: inherit;
+}
+
+/* Edit / delete of my own chat messages (2026-12-03). Theme tokens only. */
+.chat-bubble__editado {
+  font-style: italic;
+  opacity: 0.85;
+}
+.chat-bubble--eliminado {
+  opacity: 0.75;
+}
+.chat-mensaje-eliminado {
+  color: inherit;
+  opacity: 0.85;
+}
+.chat-bubble--editando {
+  min-width: min(420px, 75vw);
+}
+.chat-bubble--aviso-edicion {
+  opacity: 0.8;
+  font-size: var(--mantine-font-size-xs);
+}
+.chat-hoja__accion--peligro {
+  color: var(--mantine-color-red-6);
+}
+
+/* ── Runs of consecutive bubbles of the same author (2026-12-04, lib/chat/message-grouping.ts) ──
+   Agents narrate their work with short messages («Voy a revisar…», then the answer). Like a phone
+   messenger: tight gap, the name only on the first bubble, the avatar only on the last one and
+   softer inner corners. No animation involved (nothing to reduce for prefers-reduced-motion). */
+.chat-msg--group-middle,
+.chat-msg--group-last {
+  margin-top: calc(3px - var(--stack-gap, 12px));
+}
+
+.chat-msg--group-middle .chat-bubble--agent,
+.chat-msg--group-last .chat-bubble--agent {
+  border-top-left-radius: 0.35rem;
+}
+
+.chat-msg--group-first .chat-bubble--agent,
+.chat-msg--group-middle .chat-bubble--agent {
+  border-bottom-left-radius: 0.35rem;
+}
+
+.chat-thread:not(.chat-thread--agente) .chat-msg--group-middle .chat-bubble--user,
+.chat-thread:not(.chat-thread--agente) .chat-msg--group-last .chat-bubble--user {
+  border-top-right-radius: 0.35rem;
+}
+
+/* No-connection notice (PWA offline phase 1, 2026-12-05): small bar at the bottom, above the
+   safe area, while the browser reports no network. */
+.app-offline-notice {
+  position: fixed;
+  left: 50%;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 4000;
+  max-width: calc(100vw - 24px);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--app-text, #1b2333);
+  color: var(--app-surface, #ffffff);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.25);
+  pointer-events: none;
+}
+
+/* ── Single working panel (2026-12-04, Nicolás msg 47334) ──
+   The only place that says what the agent is doing (AgentWorkingPanel): robot + «Trabajando» +
+   the current label, and the sub-agent rows. No logo, no emoji, no second row in the thread. */
+.chat-working__entry + .chat-working__entry {
+  margin-top: 6px;
+}
+
+.chat-working__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 0;
+}
+
+.chat-working__robot {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--app-accent, #2563eb);
+}
+
+.chat-working__title {
+  flex-shrink: 0;
+  color: var(--app-text, var(--foreground));
+}
+
+.chat-working__label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--app-text-muted, #64748b);
+  animation: chat-working-label-in 220ms ease-out both;
+}
+
+.chat-tasks--bare {
+  margin: 2px 0 0 26px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.chat-tasks__cell .working-robot {
+  color: var(--app-accent, #2563eb);
+  vertical-align: middle;
+}
+
+.working-robot__body {
+  animation: working-robot-bob 1.6s ease-in-out infinite;
+  transform-origin: 12px 20px;
+}
+
+.working-robot__light {
+  animation: working-robot-light 1.2s ease-in-out infinite;
+}
+
+.working-robot__eyes {
+  animation: working-robot-blink 3.2s ease-in-out infinite;
+  transform-origin: 12px 11px;
+}
+
+@keyframes working-robot-bob {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  25% { transform: translateY(-0.8px) rotate(-4deg); }
+  75% { transform: translateY(-0.8px) rotate(4deg); }
+}
+
+@keyframes working-robot-light {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+
+@keyframes working-robot-blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  96% { transform: scaleY(0.15); }
+}
+
+@keyframes chat-working-label-in {
+  from { opacity: 0; transform: translateY(2px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .working-robot__body,
+  .working-robot__light,
+  .working-robot__eyes,
+  .chat-working__label {
+    animation: none;
+  }
+}
+
+/* ── Name pill of the glass header, readable over any content (2026-12-04, Nicolás msg 47339) ──
+   It was translucent glass: in dark mode the white name sat over the message text scrolling
+   behind it. Now a near-opaque chip with its own border and shadow (like the reference «Tars»
+   pill). Text vs background contrast > 12:1 in both themes (WCAG AA needs 4.5:1). */
+.chat-glass-header__pill.chat-glass {
+  background-color: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14), 0 1px 2px rgba(15, 23, 42, 0.08);
+  color: #0f172a;
+}
+
+.dark .chat-glass-header__pill.chat-glass,
+[data-mantine-color-scheme='dark'] .chat-glass-header__pill.chat-glass {
+  background-color: rgba(30, 35, 46, 0.94);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.35);
+  color: #f8fafc;
+}
+
+@media (max-width: 600px) {
+  .chat-glass-header__pill--single {
+    padding: 4px 14px;
+  }
+
+  .chat-glass-header__name {
+    font-size: 15px;
+  }
+}
+
+/* Project description / instructions rendered as Markdown (2026-12-09).
+   Same renderer as the chat (.chat-md); the box mimics a read-only input. */
+.proyecto-md-box {
+  border: 1px solid var(--app-border, var(--mantine-color-default-border));
+  border-radius: var(--mantine-radius-sm, 4px);
+  background-color: var(--app-surface, var(--mantine-color-body));
+  color: var(--app-text, var(--mantine-color-text));
+  padding: 8px 12px;
+  min-height: 60px;
+  max-height: 420px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.proyecto-md.chat-md {
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+/* Chat audit table: the «Mensaje» column renders Markdown with the chat
+   renderer (.chat-md), scaled down to the table's compact typography. */
+.audit-md-cell {
+  position: relative;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.audit-md-cell--collapsed {
+  max-height: 7.6em;
+  overflow: hidden;
+}
+
+.audit-md-cell--collapsed::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1.8em;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--app-surface, var(--mantine-color-body)));
+}
+
+.audit-md.chat-md,
+html[data-font='gemini'] .audit-md.chat-md {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.audit-md .chat-md__h1,
+.audit-md .chat-md__h2,
+.audit-md .chat-md__h3 {
+  font-size: 12.5px;
+  margin: 4px 0 2px;
+}
+
+.audit-md .chat-md__p,
+.audit-md .chat-md__ul,
+.audit-md .chat-md__ol {
+  margin-bottom: 4px;
+}
+
+.audit-md .chat-md__ul,
+.audit-md .chat-md__ol {
+  padding-left: 16px;
+}
+
+.audit-md .chat-md__code-inline,
+.audit-md .chat-md__code-block {
+  font-size: 11px;
+}
+
+/* Long code wraps inside the cell instead of scrolling the table sideways. */
+.audit-md .chat-md__pre {
+  padding: 6px 8px;
+  border-radius: 6px;
+  overflow-x: visible;
+}
+
+.audit-md .chat-md__code-block {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.audit-md .chat-md__table {
+  font-size: 11px;
+}
+
+/* ── "Mis tableros" > "Editar con IA" (2026-12-10): chat docked next to the dashboard ──
+   The page reserves the panel's space (no overlay): --dashboard-dock-w on desktop,
+   --dashboard-dock-h (bottom sheet) on phones. Set by components/my-dashboards/DashboardAiDock. */
+body.dashboard-chat-docked .app-page-shell {
+  padding-right: var(--dashboard-dock-w, 0px);
+  padding-bottom: var(--dashboard-dock-h, 0px);
+  transition: padding-right 180ms ease;
+}
+.dashboard-ai-dock {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  background: var(--app-surface, var(--mantine-color-body));
+  box-shadow: 0 0 24px rgba(15, 23, 42, 0.08);
+}
+.dashboard-ai-dock--side,
+.dashboard-ai-dock--collapsed {
+  top: var(--app-header-height);
+  right: 0;
+  bottom: 0;
+  border-left: 1px solid var(--app-border, var(--mantine-color-default-border));
+}
+.dashboard-ai-dock--collapsed {
+  align-items: center;
+  padding-top: 12px;
+}
+.dashboard-ai-dock--sheet {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-top: 1px solid var(--app-border, var(--mantine-color-default-border));
+  border-radius: 16px 16px 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.dashboard-ai-dock__header {
+  border-bottom: 1px solid var(--app-border, var(--mantine-color-default-border));
+}
+.dashboard-ai-dock__resize {
+  position: absolute;
+  left: -4px;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  z-index: 2;
+}
+.dashboard-ai-dock__resize:hover,
+.dashboard-ai-dock__resize:focus-visible {
+  background: linear-gradient(90deg, transparent 3px, var(--mantine-primary-color-filled) 3px, var(--mantine-primary-color-filled) 5px, transparent 5px);
+  outline: none;
+}
+.dashboard-ai-dock__grip {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 4px;
+  cursor: row-resize;
+  touch-action: none;
+}
+.dashboard-ai-dock__grip span {
+  width: 40px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--app-border, var(--mantine-color-default-border));
+}
+/* Note under a message sent with a page context (lib/chat/page-context.ts). */
+.chat-page-context-note {
+  margin-top: 4px;
+  font-size: 11px;
+  opacity: 0.7;
+}
+/* Block an assistant just changed: ~2 s glow and a chip. Static outline with reduced motion. */
+.dash-block {
+  position: relative;
+  border-radius: 8px;
+}
+.dash-block--changed {
+  animation: dash-block-glow 2.2s ease-out;
+}
+@keyframes dash-block-glow {
+  0% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); }
+  15% { box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.55), 0 0 18px 4px rgba(59, 130, 246, 0.35); }
+  100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); }
+}
+.dash-block__chip {
+  position: absolute;
+  top: -10px;
+  right: 8px;
+  z-index: 3;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--mantine-primary-color-filled);
+  color: var(--mantine-primary-color-contrast, #fff);
+  pointer-events: none;
+  animation: dash-block-chip 2.2s ease-out forwards;
+}
+@keyframes dash-block-chip {
+  0% { opacity: 0; transform: translateY(4px); }
+  10%, 80% { opacity: 1; transform: none; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.dashboard-chat-docked .app-page-shell { transition: none; }
+  .dash-block--changed { animation: none; outline: 2px solid var(--mantine-primary-color-filled); outline-offset: 2px; }
+  .dash-block__chip { animation: none; }
+}
+
+/* ── "Mis tableros" company brand themes ("Línea gráfica", lib/my-dashboards/themes.ts) ──
+   --dash-brand / --dash-brand-2 / --dash-font are set per theme and color scheme by DashboardBrandFrame. */
+.dash-theme {
+  font-family: var(--dash-font, inherit);
+}
+.dash-theme .mantine-Text-root,
+.dash-theme .mantine-Table-table,
+.dash-theme .chat-ui {
+  font-family: var(--dash-font, inherit);
+}
+.dash-theme__header {
+  padding: 8px 0 10px;
+  margin-bottom: 8px;
+  /* Brand bar under the header: primary to secondary color. */
+  background-image: linear-gradient(90deg, var(--dash-brand), var(--dash-brand-2));
+  background-size: 100% 3px;
+  background-repeat: no-repeat;
+  background-position: bottom;
+}
+.dash-theme__logo {
+  /* Fixed height, natural width: square logos (GSS) and wide logos (OLP) keep their ratio. */
+  display: block;
+  height: 44px;
+  width: auto;
+  max-width: min(180px, 40vw);
+  flex-shrink: 0;
+  object-fit: contain;
+  border-radius: 6px;
+}
+.dash-theme__wordmark {
+  color: var(--dash-brand);
+  letter-spacing: 0.02em;
+}
+.dash-theme__title {
+  color: var(--dash-brand);
+}
+.dash-theme .chat-ui__stat {
+  border-top: 3px solid var(--dash-brand);
+}
+.dash-theme .mantine-Button-root[data-variant='light'] {
+  color: var(--dash-brand);
+}
+
+/* "Mis tableros" > PDF (browser print, 2026-12-10): only the dashboard, with its brand header. */
+@media print {
+  body:has(.dash-theme) .app-header,
+  body:has(.dash-theme) .chat-rail,
+  body:has(.dash-theme) .dashboard-ai-dock,
+  body:has(.dash-theme) .app-page-shell button,
+  body:has(.dash-theme) [data-testid='dashboard-slicers'],
+  body:has(.dash-theme) .mantine-LoadingOverlay-root {
+    display: none !important;
+  }
+  body:has(.dash-theme) .app-page-shell {
+    padding: 0 !important;
+  }
+  .dash-theme .dash-block {
+    break-inside: avoid;
+  }
+  /* Report pages (Section headings): one section per printed page, like the purchasing template. */
+  .dash-theme .dash-section {
+    break-before: page;
+  }
+  .dash-theme .dash-section--first {
+    break-before: auto;
+  }
+  .dash-theme {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }

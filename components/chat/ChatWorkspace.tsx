@@ -7,6 +7,7 @@ import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { useMediaQuery } from '@mantine/hooks';
+import { useSoftAccentColor } from '../../hooks/useSoftAccentColor';
 import {
   ActionIcon,
   Alert,
@@ -45,9 +46,11 @@ import {
   IconX,
   IconDots,
 } from '@tabler/icons-react';
+import { useLiveAgentStatus } from '../../lib/chat/live-agent-status';
 import AgentAvatar from './AgentAvatar';
 import { EsqueletoPantallaChat } from './ChatSkeletons';
 import ChatThread from './ChatThread';
+import ChatThreadHeader from './ChatThreadHeader';
 import {
   GENIE_CLOSE_EASING,
   GENIE_CLOSE_MS,
@@ -76,6 +79,7 @@ const ChatMediaPanel = dynamic(() => import('./ChatMediaPanel'), { ssr: false })
 const ChatConsumoBoton = dynamic(() => import('./ChatConsumoBoton'), { ssr: false });
 import { useChatOverview } from './useChatOverview';
 import { precargarHiloDeAgente } from './useChatConversation';
+import { readChatListHidden, saveChatListHidden } from './chatListPreference';
 import {
   CHAT_CREATE_PARAM,
   CHAT_RAIL_CREATE_EVENT,
@@ -399,6 +403,7 @@ export default function ChatWorkspace({
   abrirBuscadorPersonas?: boolean;
 }) {
   const overview = useChatOverview({ primeraCargaInmediata: true });
+  const softAccent = useSoftAccentColor();
   const searchParams = useSearchParams();
   const router = useRouter();
   const { data: session } = useSession();
@@ -531,6 +536,36 @@ export default function ChatWorkspace({
     setClaveHerramientasVista(claveHerramientas);
     setHerramientasAbiertas(false);
   }
+
+  // Desktop conversation list hidden with Ctrl+B / Cmd+B (2026-12-04, same as the project menu):
+  // the thread then takes the whole width and centers like Gemini. Remembered in this browser.
+  const [listHidden, setListHidden] = useState(false);
+  // Animate only a toggle the person makes: restoring the saved choice on load must not slide.
+  const [listAnimated, setListAnimated] = useState(false);
+  // Layout effect: the saved choice applies before the first paint, so the thread does not
+  // show edge to edge and then jump to the centered column.
+  useLayoutEffect(() => {
+    setListHidden(readChatListHidden());
+  }, []);
+  useEffect(() => {
+    if (!modoEscritorio) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== 'b') return;
+      // In the composer Ctrl+B is bold: leave it alone.
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      event.preventDefault();
+      setListAnimated(true);
+      setListHidden((hidden) => {
+        const next = !hidden;
+        saveChatListHidden(next);
+        return next;
+      });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modoEscritorio]);
 
   const [expandido, setExpandido] = useState(false);
   // La animación de cerrar la conversación está en curso (evita dos cierres con doble clic).
@@ -692,6 +727,10 @@ export default function ChatWorkspace({
     () => findAgentByRouteKey(overview.agents, selectedCode),
     [overview.agents, selectedCode]
   );
+  // Live status of the open thread first; the conversation list status as fallback (2026-12-05).
+  const liveStatus = useLiveAgentStatus(selectedAgent?.idAgent);
+  const headerStatus =
+    liveStatus !== undefined ? liveStatus : selectedAgent ? overview.statusByAgent.get(selectedAgent.idAgent) ?? null : null;
 
   // Ficha del agente para el HILO, sin `busy`: ese campo cambia cada vez que
   // CUALQUIER agente empieza o termina de trabajar y, con un objeto nuevo,
@@ -1394,7 +1433,7 @@ export default function ChatWorkspace({
         )}
 
         <Group justify='flex-end' gap='xs'>
-          <Button variant='subtle' color='gray' onClick={() => setGrupoABorrar(null)} disabled={borrando}>
+          <Button variant='subtle' color={softAccent} onClick={() => setGrupoABorrar(null)} disabled={borrando}>
             Cancelar
           </Button>
           <Button color='red' onClick={() => void borrarGrupo()} loading={borrando}>
@@ -1510,12 +1549,10 @@ export default function ChatWorkspace({
       </ActionIcon>
     </Tooltip>
   );
-  const botonesDelEncabezado = (
-    <Group gap={4} wrap='nowrap'>
-      {modoEscritorio ? botonesExtra : botonHerramientas}
-      {botonVolver}
-    </Group>
-  );
+  // Glass header (2026-12-04): the back button floats on the left; the rest on
+  // the right (on the phone, behind the tools button).
+  const botonesDelEncabezado = modoEscritorio ? botonesExtra : botonHerramientas;
+  const headerAvatarSize = modoEscritorio ? 46 : 60;
   /** Fila desplegable del celular, debajo de la cabecera. */
   const filaHerramientas = (antes?: ReactNode) =>
     !modoEscritorio && herramientasAbiertas ? (
@@ -1541,23 +1578,26 @@ export default function ChatWorkspace({
 
     return (
       <Box className={clase}>
-        <Group justify='space-between' p='sm' className='chat-panel__header' wrap='nowrap'>
-          <Group gap='sm' wrap='nowrap' style={{ minWidth: 0 }}>
+        <ChatThreadHeader
+          compact={modoEscritorio}
+          testId='chat-glass-header-grupo'
+          avatar={
             <Box className='chat-grupo__icono chat-grupo__icono--grande' style={{ flexShrink: 0 }}>
-              <IconUsersGroup size={22} />
+              <IconUsersGroup size={modoEscritorio ? 24 : 30} />
             </Box>
-            <Box style={{ minWidth: 0 }}>
-              <Text fw={600} size='sm' lineClamp={1}>
-                {selectedGroup.title ?? 'Grupo'}
-              </Text>
-              <Text size='xs' className='chat-text-muted' lineClamp={1}>
-                {selectedGroup.company?.companyName ?? 'Sin empresa'} · {personas.length}{' '}
-                {personas.length === 1 ? 'persona' : 'personas'} ·{' '}
-                {agentes.map((a) => a.name).join(', ') || 'sin asistentes'}
-              </Text>
-            </Box>
-          </Group>
-          <Group gap={4} wrap='nowrap'>
+          }
+          title={selectedGroup.title ?? 'Grupo'}
+          subtitle={
+            <>
+              {selectedGroup.company?.companyName ?? 'Sin empresa'} · {personas.length}{' '}
+              {personas.length === 1 ? 'persona' : 'personas'} ·{' '}
+              {agentes.map((a) => a.name).join(', ') || 'sin asistentes'}
+            </>
+          }
+          left={botonVolver}
+          below={filaHerramientas()}
+          right={
+          <>
             {puedeBorrarGrupo(selectedGroup) && (
               <Tooltip label='Borrar el grupo' withArrow>
                 <ActionIcon
@@ -1574,9 +1614,9 @@ export default function ChatWorkspace({
               </Tooltip>
             )}
             {botonesDelEncabezado}
-          </Group>
-        </Group>
-        {filaHerramientas()}
+          </>
+          }
+        />
 
         <ChatThread
           group={{
@@ -1602,36 +1642,34 @@ export default function ChatWorkspace({
 
     return (
       <Box className={clase}>
-        <Group justify='space-between' p='sm' className='chat-panel__header' wrap='nowrap'>
-          <Group gap='sm' wrap='nowrap' style={{ minWidth: 0 }}>
+        <ChatThreadHeader
+          compact={modoEscritorio}
+          testId='chat-glass-header-persona'
+          avatar={
             <AgentAvatar
               code={String(otra?.id ?? selectedPersona.id)}
               displayName={nombre}
               avatarUrl={otra?.avatarUrl ?? null}
-              size={36}
+              size={headerAvatarSize}
               showStatus={false}
               withTooltip={false}
             />
-            <Box style={{ minWidth: 0 }}>
-              <Text fw={600} size='sm' lineClamp={1}>
-                {nombre}
-              </Text>
-              <Text size='xs' className='chat-text-muted' lineClamp={1}>
-                Conversación privada
-              </Text>
-            </Box>
-          </Group>
-          <Group gap={4} wrap='nowrap'>
-            <ChatNudgeButton idConversation={selectedPersona.id} nombre={nombre} />
-            <ChatNudgeMenu
-              idConversation={selectedPersona.id}
-              silenciado={Boolean(selectedPersona.nudgesMuted)}
-              onCambio={overview.refresh}
-            />
-            {botonesDelEncabezado}
-          </Group>
-        </Group>
-        {filaHerramientas()}
+          }
+          title={nombre}
+          left={botonVolver}
+          below={filaHerramientas()}
+          right={
+            <>
+              <ChatNudgeButton idConversation={selectedPersona.id} nombre={nombre} />
+              <ChatNudgeMenu
+                idConversation={selectedPersona.id}
+                silenciado={Boolean(selectedPersona.nudgesMuted)}
+                onCambio={overview.refresh}
+              />
+              {botonesDelEncabezado}
+            </>
+          }
+        />
 
         <ChatThread
           person={{
@@ -1664,42 +1702,41 @@ export default function ChatWorkspace({
       renderGrupo(clase)
     ) : selectedAgent ? (
       <Box className={clase}>
-        <Group justify='space-between' p={modoEscritorio ? 'sm' : 'xs'} className='chat-panel__header' wrap='nowrap'>
-          <UnstyledButton
-            onClick={() => setDetalleAbierto(true)}
-            style={{ minWidth: 0, flex: 1 }}
-            aria-label={`Ver el detalle de ${selectedAgent.displayName}`}
-          >
-            <Group gap='sm' wrap='nowrap' style={{ minWidth: 0 }}>
-              <AgentAvatar
-                code={selectedAgent.code}
-                working={selectedAgent.busy}
-                displayName={selectedAgent.displayName}
-                avatarUrl={selectedAgent.avatarUrl}
-                avatarVersion={selectedAgent.avatarVersion}
-                status={overview.statusByAgent.get(selectedAgent.idAgent) ?? null}
-                size={modoEscritorio ? 36 : 30}
-                withTooltip={false}
-              />
-              <Box style={{ minWidth: 0 }}>
-                <Text fw={600} size='sm' lineClamp={1}>
-                  {selectedAgent.displayName}
-                </Text>
-                <Text size='xs' className='chat-text-muted' lineClamp={1}>
-                  {describeAgentStatus(overview.statusByAgent.get(selectedAgent.idAgent) ?? null).label}
-                </Text>
-              </Box>
-            </Group>
-          </UnstyledButton>
-          <Group gap={4} wrap='nowrap'>
-            {/* Consumo de Anthropic del agente (2026-10-22) y contexto de su sesión (2026-10-29):
-                solo si el agente publica alguno de los dos. En el celular va
-                dentro de «Herramientas». */}
-            {modoEscritorio && botonConsumo}
-            {botonesDelEncabezado}
-          </Group>
-        </Group>
-        {filaHerramientas(botonConsumo)}
+        <ChatThreadHeader
+          compact={modoEscritorio}
+          testId='chat-glass-header-agente'
+          pinned={selectedAgent.busy}
+          onIdentityClick={() => setDetalleAbierto(true)}
+          identityLabel={`Ver el detalle de ${selectedAgent.displayName}`}
+          avatar={
+            <AgentAvatar
+              code={selectedAgent.code}
+              working={selectedAgent.busy}
+              displayName={selectedAgent.displayName}
+              avatarUrl={selectedAgent.avatarUrl}
+              avatarVersion={selectedAgent.avatarVersion}
+              status={headerStatus}
+              size={headerAvatarSize}
+              showStatus={false}
+              withTooltip={false}
+            />
+          }
+          title={selectedAgent.displayName}
+          // Name only (2026-12-04, Nicolás msgs 46254 and 47334): no idle line, no presence dot and
+          // no activity text either. The avatar animates while the agent works; WHAT it is doing is
+          // shown only in the working panel above the composer (AgentWorkingPanel).
+          left={botonVolver}
+          below={filaHerramientas(botonConsumo)}
+          right={
+            <>
+              {/* Agent Anthropic usage (2026-10-22) and session context (2026-10-29),
+                  only when the agent publishes either; on the phone it goes
+                  inside «Herramientas». */}
+              {modoEscritorio && botonConsumo}
+              {botonesDelEncabezado}
+            </>
+          }
+        />
 
         {/* Sin `height`: el alto lo acota el contenedor, y dentro del hilo solo
             scrollea la lista de mensajes — el compositor queda fijo abajo. */}
@@ -1722,8 +1759,8 @@ export default function ChatWorkspace({
 
   if (modoEscritorio && hayAlgoAbierto) {
     return (
-      <div className='chat-escritorio'>
-        <aside className='chat-escritorio__lateral'>
+      <div className={`chat-escritorio${listHidden ? ' chat-escritorio--lista-oculta' : ''}${listAnimated ? ' chat-escritorio--animado' : ''}`}>
+        <aside className='chat-escritorio__lateral' aria-hidden={listHidden || undefined} inert={listHidden}>
           <div className='chat-escritorio__buscador'>
             <TextInput
               value={search}

@@ -7,6 +7,7 @@ import { notifyProjectMention, personasDelProyecto } from './notifyProjectMentio
 import { notifyPeopleMessage } from './notifyPeople';
 import type { ConversationGuard } from './http';
 import type { UploadedChatAttachment } from './attachmentStorage';
+import type { Prisma } from '../../app/generated/prisma';
 
 /** Una puerta de conversación YA superada (sin la rama de error). */
 export type ConversationGuardOk = Exclude<ConversationGuard, { response: unknown }>;
@@ -31,7 +32,11 @@ export async function publicarMensajeDePersona(
     idReplyTo?: number | null;
     clientIp: string | null;
     userAgent: string | null;
+    /** Phone or computer of the sender (lib/chat/client-device.ts); delivered to the agents. */
+    clientDevice?: string | null;
     now: Date;
+    /** Voice note for the self-hosted worker (2026-12-04): created in the SAME write as the message. */
+    voiceJob?: Prisma.ChatVoiceTranscriptionCreateWithoutMessageInput | null;
   }
 ) {
   const { body, uploaded, now } = datos;
@@ -99,11 +104,15 @@ export async function publicarMensajeDePersona(
         // personas: el agente entra por la API con su llave, sin navegador.
         client_ip: datos.clientIp,
         user_agent: datos.userAgent,
+        client_device: datos.clientDevice ?? null,
         // Proyecto con menciones solo a otros agentes: el principal no lo recoge.
         ...(guard.kind === 'project' && !principalAtiende ? { delivered_at: now } : {}),
         ...(idReplyTo !== null ? { id_reply_to: idReplyTo } : {}),
         // Mensaje y adjuntos, una sola escritura: o entran los dos o ninguno.
         ...(uploaded.length > 0 ? { attachments: { create: uploaded } } : {}),
+        // Transcription job, also in the same write: an agent must never see the note without it
+        // (the row is what holds the message back from the inbox until the text is in).
+        ...(datos.voiceJob ? { voiceTranscription: { create: datos.voiceJob } } : {}),
         // Mensaje y entregas, también: ver la nota de arriba.
         ...(entregas.idAgents.length > 0
           ? {
