@@ -1,6 +1,6 @@
 /**
- * Project preview of the portfolio timeline (2026-12-11, Nicolás: "al pasar por encima de un
- * proyecto quiero ver una vista previa completa"). Pure builder: it turns what GET /api/proyectos
+ * Project preview of the portfolio timeline (2026-12-11, requested by Nicolás: a complete preview
+ * when hovering a project). Pure builder: it turns what GET /api/proyectos
  * already returns into the ordered sections the hover card shows. No extra request per hover.
  * Tested in __tests__/portfolio-preview.test.ts.
  */
