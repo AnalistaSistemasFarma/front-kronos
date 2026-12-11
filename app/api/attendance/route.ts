@@ -2,25 +2,19 @@ import { getServerSession } from 'next-auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { authOptions } from '../auth/[...nextauth]/route';
 import { canUseAttendancePilot } from '../../../lib/attendance/access';
-import {
-  approveOvertime,
-  getCatalogs,
-  getDashboard,
-  getRecentPeriods,
-  getOvertimeList,
-  getOvertimeReasons,
-  getPunchReport,
-  getScheduleMatrix,
-  isPilotAvailable,
-  type EmployeeFilter,
-  type OvertimeFilter,
-} from '../../../lib/attendance/repository';
+import * as copySource from '../../../lib/attendance/repository';
+import { type EmployeeFilter, type OvertimeFilter } from '../../../lib/attendance/repository';
+import * as liveSource from '../../../lib/attendance/cronosegRepository';
+import { isCronosegSource } from '../../../lib/attendance/cronosegSource';
 import { isApprovalType } from '../../../lib/attendance/overtimeApproval';
 
 /**
- * ATTENDANCE PILOT (CronoSeg replacement). GET ?view=meta|punches|schedule|overtime ; POST = approve overtime.
- * Works only where the `att` schema exists (testing database); elsewhere it answers 404 "not available".
+ * ATTENDANCE PILOT (CronoSeg replacement). GET ?view=meta|dashboard|punches|schedule|overtime ; POST = approve overtime.
+ * Source: live CronoSeg tables when ATT_SOURCE=cronoseg (read only, approvals disabled); otherwise the `att` copy,
+ * which exists only in the testing database (elsewhere it answers 404 "not available").
  */
+const live = () => isCronosegSource();
+const source = () => (live() ? liveSource : copySource);
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const num = (v: string | null) => (v && /^\d+$/.test(v) ? Number(v) : undefined);
@@ -50,7 +44,7 @@ async function guard() {
   const email = session?.user?.email;
   if (!email) return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
   if (!(await canUseAttendancePilot(email))) return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) };
-  if (!(await isPilotAvailable())) {
+  if (!live() && !(await copySource.isPilotAvailable())) {
     return { error: NextResponse.json({ error: 'El piloto de asistencia no está disponible en este ambiente.' }, { status: 404 }) };
   }
   return { email };
@@ -63,8 +57,9 @@ export async function GET(req: NextRequest) {
     const sp = req.nextUrl.searchParams;
     const view = sp.get('view') ?? 'meta';
     if (view === 'meta') {
-      const [catalogs, reasons, periods] = await Promise.all([getCatalogs(), getOvertimeReasons(), getRecentPeriods()]);
-      return NextResponse.json(jsonSafe({ ...catalogs, reasons, periods }));
+      const src = source();
+      const [catalogs, reasons, periods] = await Promise.all([src.getCatalogs(), src.getOvertimeReasons(), src.getRecentPeriods()]);
+      return NextResponse.json(jsonSafe({ ...catalogs, reasons, periods, readOnly: live() }));
     }
     const from = sp.get('from') ?? '';
     const to = sp.get('to') ?? '';
@@ -73,18 +68,18 @@ export async function GET(req: NextRequest) {
     }
     const filter = readFilter(sp);
     if (view === 'dashboard') {
-      return NextResponse.json(jsonSafe(await getDashboard(from, to, filter)));
+      return NextResponse.json(jsonSafe(await source().getDashboard(from, to, filter)));
     }
     if (view === 'punches') {
-      const rows = await getPunchReport(from, to, filter, sp.get('clock') || undefined);
+      const rows = await source().getPunchReport(from, to, filter, sp.get('clock') || undefined);
       return NextResponse.json(jsonSafe({ rows }));
     }
     if (view === 'schedule') {
-      return NextResponse.json(jsonSafe(await getScheduleMatrix(from, to, filter)));
+      return NextResponse.json(jsonSafe(await source().getScheduleMatrix(from, to, filter)));
     }
     if (view === 'overtime') {
       const status = (sp.get('status') as OvertimeFilter['status']) || 'pending';
-      const rows = await getOvertimeList(from, to, { ...filter, status });
+      const rows = await source().getOvertimeList(from, to, { ...filter, status });
       return NextResponse.json(jsonSafe({ rows }));
     }
     return NextResponse.json({ error: 'Vista desconocida' }, { status: 400 });
@@ -98,6 +93,7 @@ export async function POST(req: NextRequest) {
   try {
     const g = await guard();
     if (g.error) return g.error;
+    if (live()) return NextResponse.json({ error: 'Solo lectura: las extras se deciden en CronoSeg' }, { status: 409 });
     const body = (await req.json().catch(() => null)) as {
       ids?: unknown; newType?: unknown; reasonId?: unknown; note?: unknown;
     } | null;
@@ -107,7 +103,7 @@ export async function POST(req: NextRequest) {
     const reasonId = typeof body?.reasonId === 'number' && body.reasonId > 0 ? body.reasonId : null;
     const note = typeof body?.note === 'string' ? body.note.slice(0, 255) : '';
     try {
-      const result = await approveOvertime({ ids, newType: body!.newType as 0 | 1 | 2 | 3, reasonId, note, user: g.email! });
+      const result = await copySource.approveOvertime({ ids, newType: body!.newType as 0 | 1 | 2 | 3, reasonId, note, user: g.email! });
       return NextResponse.json(result);
     } catch (e) {
       const msg = e instanceof Error ? e.message : '';

@@ -51,6 +51,7 @@ type Meta = {
   reasons: Array<{ id: number; name: string }>;
   periods: Period[];
   loadedAt: string | null;
+  readOnly?: boolean;
 };
 type Row = Record<string, unknown>;
 type View = 'summary' | 'punches' | 'schedule' | 'overtime';
@@ -253,7 +254,8 @@ export default function AttendancePilotPage() {
     }
   };
 
-  const pendingIds = (overtime ?? []).filter((r) => !r.approvedAt).map((r) => Number(r.id));
+  const readOnly = Boolean(meta?.readOnly);
+  const pendingIds = readOnly ? [] : (overtime ?? []).filter((r) => !r.approvedAt).map((r) => Number(r.id));
   const selectedMinutes = (overtime ?? []).filter((r) => selected.has(Number(r.id))).reduce((s, r) => s + Number(r.minutes ?? 0), 0);
 
   const toggle = (id: number) => {
@@ -579,7 +581,7 @@ export default function AttendancePilotPage() {
                   {overtime.slice((otPage - 1) * PAGE, otPage * PAGE).map((r) => {
                     const id = Number(r.id);
                     const st = approvalTone(r);
-                    const canPick = !r.approvedAt;
+                    const canPick = !readOnly && !r.approvedAt;
                     return (
                       <div
                         key={id}
@@ -617,7 +619,7 @@ export default function AttendancePilotPage() {
                   <table className={styles.table}>
                     <thead>
                       <tr>
-                        <th>Aprobar?</th>
+                        {!readOnly && <th>Aprobar?</th>}
                         <th>Estado</th>
                         {OVERTIME_COLUMNS.map(([, label]) => <th key={label}>{label}</th>)}
                       </tr>
@@ -628,9 +630,11 @@ export default function AttendancePilotPage() {
                         const st = approvalTone(r);
                         return (
                           <tr key={id} className={selected.has(id) ? styles.rowSelected : undefined}>
-                            <td>
-                              <Checkbox checked={selected.has(id)} disabled={Boolean(r.approvedAt)} onChange={() => toggle(id)} aria-label='Seleccionar' />
-                            </td>
+                            {!readOnly && (
+                              <td>
+                                <Checkbox checked={selected.has(id)} disabled={Boolean(r.approvedAt)} onChange={() => toggle(id)} aria-label='Seleccionar' />
+                              </td>
+                            )}
                             <td><ToneChip tone={st.tone} label={st.label} /></td>
                             {OVERTIME_COLUMNS.map(([k]) => {
                               const v = cell(r[k]);
@@ -659,7 +663,7 @@ export default function AttendancePilotPage() {
         </div>
       </div>
 
-      {view === 'overtime' && selected.size > 0 && (
+      {view === 'overtime' && !readOnly && selected.size > 0 && (
         <div className={styles.dockWrap}>
           <div className={styles.dock}>
             <div>
