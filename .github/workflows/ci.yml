@@ -1225,6 +1225,53 @@ jobs:
           x "$R"; x "$R"; x /tmp/verifica-reversa-evento.sql
           x "$M"; x /tmp/verifica-evento.sql
 
+      - name: Virtual warehouses — schema, seed and rollback (round trip)
+        # 2026-12-11: the TEST schema script and the seed run twice (idempotent) over a database without the
+        # tables, the checks reject bad geometry, the seed rollback and the full rollback leave nothing, the
+        # scripts run again, and both PROD scripts refuse on kronos_ci.
+        env:
+          DATABASE_URL: ${{ env.SGC_IT_DATABASE_URL }}
+        run: |
+          set -e
+          D=prisma/manual/2026-12-11-virtual-warehouses
+          x() { npx prisma db execute --schema prisma/schema.prisma --file "$1"; }
+          cat > /tmp/wh-fixture.sql <<'SQL'
+          IF NOT EXISTS (SELECT 1 FROM dbo.company WHERE company = N'UNIDOSSIS') INSERT INTO dbo.company (company) VALUES (N'UNIDOSSIS');
+          IF NOT EXISTS (SELECT 1 FROM dbo.process WHERE process = N'Asuntos regulatorios') INSERT INTO dbo.process (process) VALUES (N'Asuntos regulatorios');
+          IF NOT EXISTS (SELECT 1 FROM dbo.[user] WHERE email = N'nicolas.rivera@gsslatam.com') INSERT INTO dbo.[user] (id, email, isActive, role) VALUES (N'ci-wh-nicolas', N'nicolas.rivera@gsslatam.com', 1, N'user');
+          INSERT INTO dbo.company_user (id_company, id_user)
+          SELECT c.id_company, u.id FROM dbo.company c CROSS JOIN dbo.[user] u
+           WHERE c.company = N'UNIDOSSIS' AND u.email = N'nicolas.rivera@gsslatam.com'
+             AND NOT EXISTS (SELECT 1 FROM dbo.company_user cu WHERE cu.id_company = c.id_company AND cu.id_user = u.id);
+          SQL
+          cat > /tmp/wh-ok.sql <<'SQL'
+          IF (SELECT COUNT(*) FROM dbo.warehouse_zone) <> 17 OR (SELECT COUNT(*) FROM dbo.warehouse_route) <> 10 OR (SELECT COUNT(*) FROM dbo.warehouse_rack) <> 9
+             OR (SELECT COUNT(*) FROM dbo.subprocess_user_company suc JOIN dbo.subprocess s ON s.id_subprocess = suc.id_subprocess WHERE s.subprocess_url = N'/process/virtual-warehouses') <> 1
+            THROW 50000, N'The virtual warehouse seed did not leave 17 zones, 10 routes, 9 racks and one grant.', 1;
+          BEGIN TRY
+            INSERT INTO dbo.warehouse_route (id_warehouse, route_type, name, color, points) SELECT TOP 1 id_warehouse, N'teleport', N'x', N'#000000', N'[[0,0],[1,1]]' FROM dbo.warehouse;
+            THROW 50001, N'The route type CHECK accepted an unknown value.', 1;
+          END TRY BEGIN CATCH IF ERROR_NUMBER() = 50001 THROW; END CATCH;
+          BEGIN TRY
+            INSERT INTO dbo.warehouse_zone (id_warehouse, zone_number, name, category, color, polygon) SELECT TOP 1 id_warehouse, 900, N'x', N'cold_chain', N'#000000', N'not json' FROM dbo.warehouse;
+            THROW 50002, N'The polygon CHECK accepted text that is not JSON.', 1;
+          END TRY BEGIN CATCH IF ERROR_NUMBER() = 50002 THROW; END CATCH;
+          SQL
+          cat > /tmp/wh-gone.sql <<'SQL'
+          IF OBJECT_ID(N'dbo.warehouse', N'U') IS NOT NULL OR EXISTS (SELECT 1 FROM dbo.subprocess WHERE subprocess_url = N'/process/virtual-warehouses')
+            THROW 50003, N'The virtual warehouse rollback left objects behind.', 1;
+          SQL
+          x /tmp/wh-fixture.sql
+          # db push created the tables without the checks: start from the full rollback.
+          x "$D-rollback.sql"; x /tmp/wh-gone.sql
+          x "$D-TEST.sql"; x "$D-TEST.sql"
+          x "$D-seed-TEST.sql"; x "$D-seed-TEST.sql"; x /tmp/wh-ok.sql
+          x "$D-seed-rollback.sql"; x "$D-seed-TEST.sql"; x /tmp/wh-ok.sql
+          x "$D-rollback.sql"; x "$D-rollback.sql"; x /tmp/wh-gone.sql
+          x "$D-TEST.sql"; x "$D-seed-TEST.sql"; x /tmp/wh-ok.sql
+          if x "$D-PROD.sql"; then echo "The PROD virtual warehouse script should have refused on kronos_ci"; exit 1; fi
+          if x "$D-seed-PROD.sql"; then echo "The PROD virtual warehouse seed should have refused on kronos_ci"; exit 1; fi
+
       - name: Evidencia SGC (manifiesto + matriz de trazabilidad)
         if: always()
         env:
