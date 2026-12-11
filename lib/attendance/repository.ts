@@ -133,11 +133,11 @@ export async function getOvertimeList(from: string, to: string, f: OvertimeFilte
   return prisma.$queryRaw<Record<string, unknown>[]>`
     SELECT TOP 5000
       o.id, o.employeeId, e.identification, e.fullName,
-      REPLACE(CONVERT(varchar(10), o.startAt, 111), '/', '.') AS fecha, CONVERT(varchar(5), o.startAt, 108) AS desde,
-      CONVERT(varchar(5), o.endAt, 108) AS hasta, o.hoursText AS tiempo, o.minutes,
-      r.name AS motivo, c.name AS concepto, c.code AS conceptCode, s.name AS turno, o.approvalTypeId, t.name AS tipoAprobacion,
-      CONVERT(varchar(16), o.preApprovedAt, 120) AS preaprobacion, o.preApprovedBy AS preaprobo,
-      CONVERT(varchar(16), o.authorizedAt, 120) AS aprobacion, o.approvedBy AS aprobo, o.modifiedBy AS funcionario, o.note AS comentarios
+      REPLACE(CONVERT(varchar(10), o.startAt, 111), '/', '.') AS date, CONVERT(varchar(5), o.startAt, 108) AS fromTime,
+      CONVERT(varchar(5), o.endAt, 108) AS toTime, o.hoursText AS duration, o.minutes,
+      r.name AS reason, c.name AS concept, c.code AS conceptCode, s.name AS shift, o.approvalTypeId, t.name AS approvalTypeName,
+      CONVERT(varchar(16), o.preApprovedAt, 120) AS preApprovedAt, o.preApprovedBy,
+      CONVERT(varchar(16), o.authorizedAt, 120) AS approvedAt, o.approvedBy, o.modifiedBy, o.note AS comments
     FROM att.Overtime o
     JOIN att.Employee e ON e.id = o.employeeId
     LEFT JOIN att.OrgUnit dep ON dep.kind = 'dependency' AND dep.id = e.dependencyId

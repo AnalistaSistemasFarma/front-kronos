@@ -70,10 +70,10 @@ const PUNCH_COLUMNS = [
 ];
 
 const OVERTIME_COLUMNS: Array<[string, string]> = [
-  ['identification', 'Identificación'], ['fullName', 'Empleado'], ['fecha', 'Fecha'], ['desde', 'Desde'], ['hasta', 'Hasta'],
-  ['tiempo', 'Tiempo'], ['motivo', 'Motivo'], ['concepto', 'Concepto'], ['turno', 'Turno'], ['tipoAprobacion', 'T. Aprobación'],
-  ['preaprobacion', 'Preaprobación'], ['preaprobo', 'Preaprobó'], ['aprobacion', 'Aprobación'], ['aprobo', 'Aprobó'],
-  ['funcionario', 'Funcionario'], ['comentarios', 'Comentarios'],
+  ['identification', 'Identificación'], ['fullName', 'Empleado'], ['date', 'Fecha'], ['fromTime', 'Desde'], ['toTime', 'Hasta'],
+  ['duration', 'Tiempo'], ['reason', 'Motivo'], ['concept', 'Concepto'], ['shift', 'Turno'], ['approvalTypeName', 'T. Aprobación'],
+  ['preApprovedAt', 'Preaprobación'], ['preApprovedBy', 'Preaprobó'], ['approvedAt', 'Aprobación'], ['approvedBy', 'Aprobó'],
+  ['modifiedBy', 'Funcionario'], ['comments', 'Comentarios'],
 ];
 
 const VIEW_HINT: Record<View, string> = {
@@ -121,7 +121,7 @@ function downloadCsv(name: string, header: string[], rows: string[][], sep: stri
 function approvalTone(r: Row): { tone: StatusTone; label: string } {
   if (r.approvalTypeId === 1) return { tone: 'ok', label: 'Aprobada' };
   if (r.approvalTypeId === 0) return { tone: 'critical', label: 'No aprobada' };
-  if (r.approvalTypeId === 2 || r.approvalTypeId === 3) return { tone: 'info', label: cell(r.tipoAprobacion) || 'Normal' };
+  if (r.approvalTypeId === 2 || r.approvalTypeId === 3) return { tone: 'info', label: cell(r.approvalTypeName) || 'Normal' };
   return { tone: 'warning', label: 'Por aprobar' };
 }
 
@@ -259,7 +259,7 @@ export default function AttendancePilotPage() {
     }
   };
 
-  const pendingIds = (overtime ?? []).filter((r) => !r.aprobacion).map((r) => Number(r.id));
+  const pendingIds = (overtime ?? []).filter((r) => !r.approvedAt).map((r) => Number(r.id));
   const selectedMinutes = (overtime ?? []).filter((r) => selected.has(Number(r.id))).reduce((s, r) => s + Number(r.minutes ?? 0), 0);
 
   const toggle = (id: number) => {
@@ -275,7 +275,7 @@ export default function AttendancePilotPage() {
   };
 
   const saveApproval = async () => {
-    if (!reasonId && (overtime ?? []).some((r) => selected.has(Number(r.id)) && !r.motivo)) {
+    if (!reasonId && (overtime ?? []).some((r) => selected.has(Number(r.id)) && !r.reason)) {
       setError('El motivo de extras es un campo obligatorio.');
       return;
     }
@@ -593,7 +593,7 @@ export default function AttendancePilotPage() {
                   {overtime.slice((otPage - 1) * PAGE, otPage * PAGE).map((r) => {
                     const id = Number(r.id);
                     const st = approvalTone(r);
-                    const canPick = !r.aprobacion;
+                    const canPick = !r.approvedAt;
                     return (
                       <div
                         key={id}
@@ -603,7 +603,7 @@ export default function AttendancePilotPage() {
                         <div className={styles.mobileHead}>
                           <div style={{ minWidth: 0 }}>
                             <div className={styles.mobileName}>{cell(r.fullName)}</div>
-                            <div className={styles.mobileSub}>{cell(r.identification)} · {cell(r.turno)}</div>
+                            <div className={styles.mobileSub}>{cell(r.identification)} · {cell(r.shift)}</div>
                           </div>
                           {canPick ? (
                             <Checkbox checked={selected.has(id)} onChange={() => toggle(id)} onClick={(e) => e.stopPropagation()} aria-label='Seleccionar' size='md' />
@@ -612,15 +612,15 @@ export default function AttendancePilotPage() {
                           )}
                         </div>
                         <div className={styles.pills}>
-                          <span className={styles.pill}>{cell(r.fecha)}</span>
-                          <span className={styles.pill}>{cell(r.desde)} – {cell(r.hasta)}</span>
-                          <span className={styles.pill}><b>{cell(r.tiempo)}</b>&nbsp;h</span>
+                          <span className={styles.pill}>{cell(r.date)}</span>
+                          <span className={styles.pill}>{cell(r.fromTime)} – {cell(r.toTime)}</span>
+                          <span className={styles.pill}><b>{cell(r.duration)}</b>&nbsp;h</span>
                         </div>
                         <dl className={styles.mobileGrid}>
-                          <div><dt>Concepto</dt><dd>{cell(r.concepto) || '—'}</dd></div>
-                          <div><dt>Motivo</dt><dd>{cell(r.motivo) || '—'}</dd></div>
-                          {r.aprobo ? <div><dt>Decidió</dt><dd>{cell(r.aprobo)}</dd></div> : null}
-                          {r.comentarios ? <div><dt>Comentarios</dt><dd>{cell(r.comentarios)}</dd></div> : null}
+                          <div><dt>Concepto</dt><dd>{cell(r.concept) || '—'}</dd></div>
+                          <div><dt>Motivo</dt><dd>{cell(r.reason) || '—'}</dd></div>
+                          {r.approvedBy ? <div><dt>{'Decidió'}</dt><dd>{cell(r.approvedBy)}</dd></div> : null}
+                          {r.comments ? <div><dt>{'Comentarios'}</dt><dd>{cell(r.comments)}</dd></div> : null}
                         </dl>
                       </div>
                     );
@@ -643,14 +643,14 @@ export default function AttendancePilotPage() {
                         return (
                           <tr key={id} className={selected.has(id) ? styles.rowSelected : undefined}>
                             <td>
-                              <Checkbox checked={selected.has(id)} disabled={Boolean(r.aprobacion)} onChange={() => toggle(id)} aria-label='Seleccionar' />
+                              <Checkbox checked={selected.has(id)} disabled={Boolean(r.approvedAt)} onChange={() => toggle(id)} aria-label='Seleccionar' />
                             </td>
                             <td><ToneChip tone={st.tone} label={st.label} /></td>
                             {OVERTIME_COLUMNS.map(([k]) => {
                               const v = cell(r[k]);
                               return (
                                 <td key={k} className={v ? undefined : styles.cellEmpty}>
-                                  {v || (k === 'preaprobacion' || k === 'aprobacion' ? '---' : '')}
+                                  {v || (k === 'preApprovedAt' || k === 'approvedAt' ? '---' : '')}
                                 </td>
                               );
                             })}
@@ -734,8 +734,8 @@ function PunchCards({ rows }: { rows: Row[] }) {
     const m = new Map<string, { name: string; id: string; date: string; clock: string; dependency: string; times: string[] }>();
     for (const r of rows) {
       const key = `${cell(r.IDENTIFICACION)}|${cell(r.FECHA)}`;
-      const g = m.get(key) ?? { name: cell(r.EMPLEADO), id: cell(r.IDENTIFICACION), date: cell(r.FECHA), clock: cell(r.RELOJ), dependency: cell(r.DEPENDENCIA), times: [] };
-      g.times.push(cell(r.HORA));
+      const g = m.get(key) ?? { name: cell(r.EMPLEADO), id: cell(r.IDENTIFICACION), date: cell(r.FECHA), clock: cell(r.RELOJ), dependency: cell(r.DEPENDENCIA), times: [] }; // english-check-ignore: CronoSeg report column names
+      g.times.push(cell(r.HORA)); // english-check-ignore: CronoSeg report column name
       m.set(key, g);
     }
     return [...m.values()];
