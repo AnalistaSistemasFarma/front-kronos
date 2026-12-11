@@ -95,8 +95,8 @@ function header(h: OfferHeader) {
 }
 
 /**
- * Quita la descripción escrita si la empresa no la permite (SAP pone la del artículo) y el descuento por
- * línea si la empresa no lo tiene habilitado. PURA.
+ * Drops the typed description when the company does not allow it (SAP uses the item name) and the line
+ * discount when the company does not have it enabled. Pure.
  */
 export function applyOfferOptions(lines: OfferLine[], opts: OfferOptions): OfferLine[] {
   return lines.map((l) => ({
