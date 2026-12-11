@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Anchor, Text, Tooltip } from '@mantine/core';
+import { Anchor, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { diasEntre, fechaCortaIso, posicionBarra } from '../../../lib/proyectos/cronograma-rules';
 import { countOutsideView, initialScrollLeft, portfolioTimelineGeometry, type PortfolioZoom, type TimelineSpan } from '../../../lib/proyectos/portfolio-timeline';
@@ -13,6 +13,7 @@ import { groupPortfolioByCompany, responsiblesOf } from '../../../lib/proyectos/
 import { scheduleColor } from './ScheduleParts';
 import css from '../cronograma/cronograma.module.css';
 import portfolioCss from './portfolio.module.css';
+import { ProjectHoverPreview, ProjectPreviewButton } from './ProjectPreview';
 
 /**
  * Portfolio timeline (2026-12-10): one bar per project, from its start to its planned end, grouped by
@@ -26,6 +27,10 @@ import portfolioCss from './portfolio.module.css';
  * lib/proyectos/portfolio-timeline.ts. On open, when no bar would be visible around today (e.g. only
  * finished projects), the box scrolls to the nearest bar; a hint counts the projects outside the view
  * and offers "Ver todo".
+ *
+ * 2026-12-11 (afternoon): hovering a row or a bar opens the project preview (ProjectPreview.tsx; on a
+ * touch screen, the info button of the row). The horizontal scroll can be restored when coming back
+ * from a project (`restoreScrollLeft`) and is reported on scroll (`onScrollLeftChange`).
  */
 export interface PortfolioRow {
   project: ProyectoResumenDto;
@@ -38,6 +43,8 @@ export default function PortfolioGantt({
   zoom,
   onOpen,
   onFitAll,
+  restoreScrollLeft,
+  onScrollLeftChange,
 }: {
   rows: PortfolioRow[];
   today: string;
@@ -45,6 +52,10 @@ export default function PortfolioGantt({
   onOpen: (idProject: number) => void;
   /** "Ver todo" of the outside-the-view hint (switches the zoom to "all"). */
   onFitAll?: () => void;
+  /** Horizontal scroll to restore once, on the first layout (coming back from a project). */
+  restoreScrollLeft?: number | null;
+  /** Reports the horizontal scroll (once per frame) so the page can remember it. */
+  onScrollLeftChange?: (left: number) => void;
 }) {
   const desktop = useMediaQuery(CONSULTA_ESCRITORIO) ?? true;
   const labelWidth = desktop ? 280 : 150;
@@ -80,10 +91,13 @@ export default function PortfolioGantt({
 
   // Projects outside the visible window, recounted on scroll (once per frame).
   const [outside, setOutside] = useState(0);
+  const reportScroll = useRef(onScrollLeftChange);
+  reportScroll.current = onScrollLeftChange;
   const recount = useCallback(() => {
     const el = box.current;
     if (!el || trackWidth <= 0) return;
     setOutside(countOutsideView(spans, geo.from, px, el.scrollLeft, trackWidth));
+    reportScroll.current?.(el.scrollLeft);
   }, [spans, geo.from, px, trackWidth]);
   useEffect(() => {
     const el = box.current;
@@ -101,12 +115,16 @@ export default function PortfolioGantt({
   }, [recount]);
 
   // On open, zoom or filter change: today a third into the box, or the nearest bar when none shows there.
+  // Coming back from a project, the remembered position wins once.
+  const pendingRestore = useRef<number | null>(restoreScrollLeft ?? null);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el || trackWidth <= 0) return;
-    el.scrollLeft = initialScrollLeft(spans, geo.from, px, today, trackWidth, width);
+    const restore = pendingRestore.current;
+    pendingRestore.current = null;
+    el.scrollLeft = restore !== null ? Math.min(restore, Math.max(0, width + labelWidth - el.clientWidth)) : initialScrollLeft(spans, geo.from, px, today, trackWidth, width);
     recount();
-  }, [spans, geo.from, px, today, trackWidth, width, recount]);
+  }, [spans, geo.from, px, today, trackWidth, width, labelWidth, recount]);
 
   const groups = useMemo(() => groupPortfolioByCompany(rows.map((r) => r.project)), [rows]);
 
@@ -233,19 +251,22 @@ function PortfolioBarRow({
   return (
     <div className={css.fila} data-testid={`portafolio-fila-${p.idProject}`}>
       <div className={css.etiqueta} style={{ width: labelWidth, paddingLeft: 4 }}>
-        <button type='button' className={css.etiquetaBoton} onClick={onOpen} aria-label={`Abrir el proyecto: ${description}`}>
-          <Text size='sm' fw={600} className={css.truncar} lh={1.25}>
-            {p.name}
-          </Text>
-          <Text size='xs' c='dimmed' className={css.truncar} lh={1.2}>
-            {subtitle}
-          </Text>
-        </button>
-        <StackedPeople people={responsibles} size={desktop ? 24 : 20} max={desktop ? 3 : 2} />
+        <ProjectHoverPreview project={p}>
+          <button type='button' className={css.etiquetaBoton} onClick={onOpen} aria-label={`Abrir el proyecto: ${description}`}>
+            <Text size='sm' fw={600} className={css.truncar} lh={1.25}>
+              {p.name}
+            </Text>
+            <Text size='xs' c='dimmed' className={css.truncar} lh={1.2}>
+              {subtitle}
+            </Text>
+          </button>
+        </ProjectHoverPreview>
+        <StackedPeople people={responsibles} size={desktop ? 24 : 20} max={desktop ? 3 : 1} />
+        <ProjectPreviewButton project={p} />
       </div>
       <div className={css.pista} style={{ width }}>
         {!outside && (
-          <Tooltip label={description} withArrow openDelay={250} multiline maw={300}>
+          <ProjectHoverPreview project={p}>
             <button type='button' className={css.zonaBarra} style={{ ...style, left: pos.left, width: Math.max(4, pos.width) }} onClick={onOpen} aria-label={description} data-testid='portafolio-barra'>
               <span className={`${css.barraItem} ${s.status === 'cancelled' ? css.rayada : ''}`} style={s.datesSuggested ? { borderStyle: 'dashed', borderColor: 'var(--mantine-color-dimmed)' } : undefined}>
                 <span className={css.relleno} style={{ width: `${s.progress}%` }} />
@@ -265,7 +286,7 @@ function PortfolioBarRow({
                 ) : null}
               </span>
             </button>
-          </Tooltip>
+          </ProjectHoverPreview>
         )}
         {overrun && overrunEnd && overrunEnd >= from && (
           <span
