@@ -212,3 +212,64 @@ export async function approveOvertime(req: ApproveRequest) {
     return { updated: rows.length, movements };
   });
 }
+
+/** Recent weekly periods (CronoSeg works Monday to Sunday) for the period selector. */
+export async function getRecentPeriods() {
+  return prisma.$queryRaw<Array<{ id: number; name: string; startDate: string; endDate: string; closed: boolean | null }>>`
+    SELECT TOP 20 id, name, CONVERT(varchar(10), startDate, 23) AS startDate, CONVERT(varchar(10), endDate, 23) AS endDate, closed
+    FROM att.Period WHERE startDate <= CAST(GETDATE() AS date) AND endDate >= startDate
+    ORDER BY startDate DESC`;
+}
+
+/** Summary dashboard for a date range and the general employee filter. */
+export async function getDashboard(from: string, to: string, f: EmployeeFilter) {
+  const emp = employeeConditions(f);
+  const empWhere = emp.length ? Prisma.sql`AND ${Prisma.join(emp, ' AND ')}` : Prisma.empty;
+  const base = Prisma.sql`JOIN att.Employee e ON e.id = x.employeeId LEFT JOIN att.OrgUnit dep ON dep.kind = 'dependency' AND dep.id = e.dependencyId`;
+  const [kpi] = await prisma.$queryRaw<Array<Record<string, number | null>>>`
+    SELECT
+      (SELECT COUNT(*) FROM att.Punch x ${base} WHERE x.punchedAt >= ${from} AND x.punchedAt < DATEADD(day, 1, CAST(${to} AS date)) ${empWhere}) AS punches,
+      (SELECT COUNT(DISTINCT x.employeeId) FROM att.Punch x ${base} WHERE x.punchedAt >= ${from} AND x.punchedAt < DATEADD(day, 1, CAST(${to} AS date)) ${empWhere}) AS employeesPunching,
+      (SELECT COUNT(*) FROM att.Employee e LEFT JOIN att.OrgUnit dep ON dep.kind = 'dependency' AND dep.id = e.dependencyId WHERE e.active = 1 ${empWhere}) AS activeEmployees,
+      (SELECT COUNT(*) FROM att.Employee e LEFT JOIN att.OrgUnit dep ON dep.kind = 'dependency' AND dep.id = e.dependencyId WHERE e.active = 1 ${empWhere}
+         AND NOT EXISTS (SELECT 1 FROM att.Punch p WHERE p.employeeId = e.id AND p.punchedAt >= ${from} AND p.punchedAt < DATEADD(day, 1, CAST(${to} AS date)))) AS activeWithoutPunches,
+      (SELECT COUNT(*) FROM att.WorkDay x ${base} WHERE x.inAt >= ${from} AND x.inAt < DATEADD(day, 1, CAST(${to} AS date)) AND x.error LIKE '%?%' ${empWhere}) AS incompleteDays,
+      (SELECT COUNT(*) FROM att.Overtime x ${base} WHERE x.startAt >= ${from} AND x.startAt < DATEADD(day, 1, CAST(${to} AS date)) ${empWhere}) AS overtimeCount,
+      (SELECT SUM(x.minutes) FROM att.Overtime x ${base} WHERE x.startAt >= ${from} AND x.startAt < DATEADD(day, 1, CAST(${to} AS date)) AND x.approvalTypeId = 1 ${empWhere}) AS approvedMinutes,
+      (SELECT SUM(x.minutes) FROM att.Overtime x ${base} WHERE x.startAt >= ${from} AND x.startAt < DATEADD(day, 1, CAST(${to} AS date)) AND x.approvalTypeId = 0 ${empWhere}) AS rejectedMinutes,
+      (SELECT SUM(x.minutes) FROM att.Overtime x ${base} WHERE x.startAt >= ${from} AND x.startAt < DATEADD(day, 1, CAST(${to} AS date)) AND x.approvalTypeId IS NULL AND x.authorizedAt IS NULL ${empWhere}) AS pendingMinutes,
+      (SELECT COUNT(*) FROM att.Overtime x ${base} WHERE x.approvalTypeId IS NULL AND x.authorizedAt IS NULL ${empWhere}) AS pendingAllTime,
+      (SELECT SUM(x.minutes) FROM att.Overtime x ${base} WHERE x.approvalTypeId IS NULL AND x.authorizedAt IS NULL ${empWhere}) AS pendingAllTimeMinutes,
+      (SELECT DATEDIFF(day, MIN(x.startAt), GETDATE()) FROM att.Overtime x ${base} WHERE x.approvalTypeId IS NULL AND x.authorizedAt IS NULL ${empWhere}) AS oldestPendingDays`;
+  const daily = await prisma.$queryRaw<Array<{ d: string; punches: number; people: number }>>`
+    SELECT CONVERT(varchar(10), x.punchedAt, 23) AS d, COUNT(*) AS punches, COUNT(DISTINCT x.employeeId) AS people
+    FROM att.Punch x ${base}
+    WHERE x.punchedAt >= ${from} AND x.punchedAt < DATEADD(day, 1, CAST(${to} AS date)) ${empWhere}
+    GROUP BY CONVERT(varchar(10), x.punchedAt, 23) ORDER BY 1`;
+  const overtimeDaily = await prisma.$queryRaw<Array<{ d: string; approved: number; rejected: number; pending: number }>>`
+    SELECT CONVERT(varchar(10), x.startAt, 23) AS d,
+      SUM(CASE WHEN x.approvalTypeId = 1 THEN x.minutes ELSE 0 END) AS approved,
+      SUM(CASE WHEN x.approvalTypeId = 0 THEN x.minutes ELSE 0 END) AS rejected,
+      SUM(CASE WHEN x.approvalTypeId IS NULL AND x.authorizedAt IS NULL THEN x.minutes ELSE 0 END) AS pending
+    FROM att.Overtime x ${base}
+    WHERE x.startAt >= ${from} AND x.startAt < DATEADD(day, 1, CAST(${to} AS date)) ${empWhere}
+    GROUP BY CONVERT(varchar(10), x.startAt, 23) ORDER BY 1`;
+  const byClock = await prisma.$queryRaw<Array<{ clock: string; punches: number; people: number; lastPunch: string }>>`
+    SELECT ISNULL(x.clockCode, '?') AS clock, COUNT(*) AS punches, COUNT(DISTINCT x.employeeId) AS people,
+      CONVERT(varchar(16), MAX(x.punchedAt), 120) AS lastPunch
+    FROM att.Punch x ${base}
+    WHERE x.punchedAt >= ${from} AND x.punchedAt < DATEADD(day, 1, CAST(${to} AS date)) ${empWhere}
+    GROUP BY x.clockCode ORDER BY punches DESC`;
+  const pendingByDependency = await prisma.$queryRaw<Array<{ dependency: string; count: number; minutes: number; oldestDays: number }>>`
+    SELECT TOP 10 ISNULL(dep.name, 'Sin dependencia') AS dependency, COUNT(*) AS count, SUM(x.minutes) AS minutes,
+      DATEDIFF(day, MIN(x.startAt), GETDATE()) AS oldestDays
+    FROM att.Overtime x ${base}
+    WHERE x.approvalTypeId IS NULL AND x.authorizedAt IS NULL ${empWhere}
+    GROUP BY dep.name ORDER BY SUM(x.minutes) DESC`;
+  const incompleteByEmployee = await prisma.$queryRaw<Array<{ fullName: string; identification: string; days: number }>>`
+    SELECT TOP 10 e.fullName, e.identification, COUNT(*) AS days
+    FROM att.WorkDay x ${base}
+    WHERE x.inAt >= ${from} AND x.inAt < DATEADD(day, 1, CAST(${to} AS date)) AND x.error LIKE '%?%' ${empWhere}
+    GROUP BY e.fullName, e.identification ORDER BY COUNT(*) DESC`;
+  return { kpi, daily, overtimeDaily, byClock, pendingByDependency, incompleteByEmployee };
+}
