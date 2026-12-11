@@ -25,6 +25,8 @@ export interface OfferOptions {
   descripcionEditable?: boolean;
   /** La OC / referencia del cliente es obligatoria (como SAPSEND). */
   exigeOc?: boolean;
+  /** The company allows a discount percentage per line (Meditrack services). */
+  allowLineDiscount?: boolean;
 }
 
 export interface OfferLine {
@@ -36,6 +38,8 @@ export interface OfferLine {
   ListPrice?: number | null;
   WarehouseCode?: string;
   TaxCode?: string;
+  /** Line discount in percent (0-100); only for companies with allowLineDiscount. */
+  DiscountPercent?: number | null;
 }
 
 export interface OfferError {
@@ -55,6 +59,7 @@ export function sanitizeOfferLine(raw: Record<string, unknown>): OfferLine {
     UnitPrice: num(raw.UnitPrice),
     ListPrice: lp == null || lp === '' ? null : num(lp),
     WarehouseCode: txt(raw.WarehouseCode, 8) || undefined,
+    DiscountPercent: raw.DiscountPercent == null || raw.DiscountPercent === '' ? null : num(raw.DiscountPercent),
     // El IVA no lo elige el usuario: SAP aplica el parametrizado del artículo / socio de negocio.
   };
 }
@@ -71,6 +76,9 @@ export function validateOffer(h: OfferHeader, lines: OfferLine[], today: string,
     if (!Number.isFinite(l.Quantity) || l.Quantity <= 0) e.push({ field: `DocumentLines[${i}].Quantity`, error: 'La cantidad debe ser mayor que 0.' });
     if (!Number.isFinite(l.UnitPrice) || l.UnitPrice < 0) e.push({ field: `DocumentLines[${i}].UnitPrice`, error: 'El precio no puede ser negativo.' });
     if (!l.WarehouseCode) e.push({ field: `DocumentLines[${i}].WarehouseCode`, error: 'Falta la bodega.' });
+    if (l.DiscountPercent != null && (!Number.isFinite(l.DiscountPercent) || l.DiscountPercent < 0 || l.DiscountPercent > 100)) {
+      e.push({ field: `DocumentLines[${i}].DiscountPercent`, error: 'El descuento debe estar entre 0 y 100 %.' });
+    }
   });
   return e;
 }
@@ -86,9 +94,16 @@ function header(h: OfferHeader) {
   return out;
 }
 
-/** Quita la descripción escrita si la empresa no la permite (SAP pone la del artículo). PURA. */
+/**
+ * Drops the typed description when the company does not allow it (SAP uses the item name) and the line
+ * discount when the company does not have it enabled. Pure.
+ */
 export function applyOfferOptions(lines: OfferLine[], opts: OfferOptions): OfferLine[] {
-  return opts.descripcionEditable ? lines : lines.map((l) => ({ ...l, ItemDescription: undefined }));
+  return lines.map((l) => ({
+    ...l,
+    ItemDescription: opts.descripcionEditable ? l.ItemDescription : undefined,
+    DiscountPercent: opts.allowLineDiscount ? l.DiscountPercent ?? null : null,
+  }));
 }
 
 function line(l: OfferLine) {
@@ -103,6 +118,7 @@ function line(l: OfferLine) {
   if (l.ItemDescription) out.ItemDescription = l.ItemDescription;
   if (l.WarehouseCode) out.WarehouseCode = l.WarehouseCode;
   if (l.TaxCode) out.TaxCode = l.TaxCode;
+  if (l.DiscountPercent) out.DiscountPercent = l.DiscountPercent;
   return out;
 }
 

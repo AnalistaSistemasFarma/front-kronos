@@ -57,6 +57,7 @@ export async function GET(request: NextRequest) {
             lines: (d.DocumentLines ?? []).map((l) => ({
               ItemCode: l.ItemCode, ItemDescription: l.ItemDescription, Quantity: l.Quantity, UnitPrice: l.UnitPrice ?? l.Price,
               ListPrice: l.U_SEND_PriceLP ?? null, WarehouseCode: l.WarehouseCode, TaxCode: l.TaxCode, BaseLine: l.BaseLine ?? null,
+              DiscountPercent: Number(l.DiscountPercent ?? 0) || null,
             })),
           },
         }, { headers: { 'Cache-Control': 'no-store' } });
@@ -147,7 +148,7 @@ export async function POST(request: NextRequest) {
         const h = { ...(body.header ?? {}), CardCode: String(draft.CardCode ?? '') } as OfferHeader;
         const raw = (Array.isArray(body.lines) ? body.lines : []) as Record<string, unknown>[];
         const conf = await salesCompanyConfig(c.companyId);
-        const opts = { descripcionEditable: Boolean(conf?.descripcionEditable), exigeOc: conf?.exigeOc ?? true };
+        const opts = { descripcionEditable: Boolean(conf?.descripcionEditable), exigeOc: conf?.exigeOc ?? true, allowLineDiscount: Boolean(conf?.allowLineDiscount) };
         const clean = applyOfferOptions(raw.map((l) => sanitizeOfferLine(l)), opts);
         const lines: EditLine[] = clean.map((l, i) => ({ ...l, BaseLine: raw[i].BaseLine == null || raw[i].BaseLine === '' ? null : Number(raw[i].BaseLine) }));
         const errors = validateOffer(h, lines, todayBogota(), opts);

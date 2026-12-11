@@ -15,7 +15,7 @@ export async function GET() {
       const c = await salesCompanyConfig(a.idCompany).catch(() => null);
       return {
         idCompany: a.idCompany, companyName: a.companyName, canRead: a.canRead, canWrite: a.canWrite, ready: isReady(a),
-        options: c ? { pedidoDirecto: Boolean(c.processDirecta), descripcionEditable: c.descripcionEditable, exigeOc: c.exigeOc } : null,
+        options: c ? { pedidoDirecto: Boolean(c.processDirecta), descripcionEditable: c.descripcionEditable, exigeOc: c.exigeOc, allowLineDiscount: c.allowLineDiscount } : null,
       };
     })
   );
