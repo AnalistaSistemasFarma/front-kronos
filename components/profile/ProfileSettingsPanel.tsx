@@ -44,6 +44,7 @@ import { PREF_COMPANY_COLORS } from '../../lib/ui/preferences';
 import { useTheme } from '../providers';
 import StartPageSection from './StartPageSection';
 import PasskeysSection from './PasskeysSection';
+import { usePasswordPolicyRules } from '../auth/usePasswordPolicyRules';
 import { CustomColorPicker } from '../theme/CustomColorPicker';
 import { FONTS } from '../../lib/theme/fonts';
 import { PALETTES } from '../../lib/theme/palettes';
@@ -119,6 +120,7 @@ export default function ProfileSettingsPanel({
   fill?: boolean;
 }) {
   const { data: session, update } = useSession();
+  const passwordRules = usePasswordPolicyRules(Boolean(session));
   const [active, setActive] = useState<ProfileSectionKey>(initialSection);
   const [query, setQuery] = useState('');
   const contentRef = useRef<HTMLDivElement>(null);
@@ -457,7 +459,11 @@ export default function ProfileSettingsPanel({
                   <PasswordInput
                     label='Nueva Contraseña'
                     placeholder='Ingresa la nueva contraseña'
-                    description='Debe tener al menos 8 caracteres con mayúscula, minúscula, número y carácter especial'
+                    description={
+                      passwordRules.length
+                        ? passwordRules.join(' ')
+                        : 'Debe tener al menos 8 caracteres con mayúscula, minúscula, número y carácter especial'
+                    }
                     value={passwordFormData.newPassword}
                     onChange={(e) => setPasswordFormData({ ...passwordFormData, newPassword: e.target.value })}
                     required

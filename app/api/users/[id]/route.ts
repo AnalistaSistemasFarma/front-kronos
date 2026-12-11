@@ -1,7 +1,7 @@
-import bcrypt from 'bcryptjs';
 import { getServerSession } from 'next-auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { checkAdminPrivileges } from '../../../../lib/access-control';
+import { PasswordPolicyError, changeUserPassword } from '../../../../lib/auth/account-security/password-store';
 import { prisma } from '../../../../lib/prisma';
 import { authOptions } from '../../auth/[...nextauth]/route';
 
@@ -46,7 +46,6 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       email?: string;
       role?: string;
       isActive?: boolean;
-      password?: string;
       phone?: string | null;
       identification?: string | null;
     } = {};
@@ -57,15 +56,17 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     if (phone !== undefined) updateData.phone = phone || null;
     if (identification !== undefined) updateData.identification = identification || null;
 
-    // Handle password update
+    // Admin password reset: policy, history and forced change on the next login come from the
+    // security settings (2026-12-10). It is applied before the other fields.
     if (password) {
-      if (password.length < 8) {
-        return NextResponse.json(
-          { error: 'Password must be at least 8 characters long' },
-          { status: 400 }
-        );
+      try {
+        await changeUserPassword({ userId: id, newPassword: password, actorEmail: session.user.email, action: 'admin_reset' });
+      } catch (error) {
+        if (error instanceof PasswordPolicyError) {
+          return NextResponse.json({ error: `Contraseña: ${error.errors.join(' ')}`, errors: error.errors }, { status: 400 });
+        }
+        throw error;
       }
-      updateData.password = await bcrypt.hash(password, 12);
     }
 
     // Update user

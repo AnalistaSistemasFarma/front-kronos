@@ -2,6 +2,16 @@ import bcrypt from 'bcryptjs';
 import { getServerSession } from 'next-auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { checkAdminPrivileges } from '../../../lib/access-control';
+import { lockIdentifier } from '../../../lib/auth/account-security/lockout';
+import { getActiveLocks, type LockStatus } from '../../../lib/auth/account-security/lockout-store';
+import {
+  PASSWORD_BCRYPT_COST,
+  PasswordPolicyError,
+  assertPasswordPolicy,
+  recordPasswordSet,
+} from '../../../lib/auth/account-security/password-store';
+import { forcedChangeAfter } from '../../../lib/auth/account-security/password-policy';
+import { getSecuritySettings } from '../../../lib/auth/account-security/settings-store';
 import { prisma } from '../../../lib/prisma';
 import { authOptions } from '../auth/[...nextauth]/route';
 
@@ -75,8 +85,19 @@ export async function GET(request: NextRequest) {
       prisma.user.count({ where }),
     ]);
 
+    // Active failed-login locks (account lockout, 2026-12-10). Without the table the list still works.
+    let locks = new Map<string, LockStatus>();
+    try {
+      locks = await getActiveLocks(users.map((u) => lockIdentifier('credentials', u.email) ?? ''));
+    } catch (error) {
+      console.error('[account-security] Could not read the active locks:', error instanceof Error ? error.message : error);
+    }
+
     return NextResponse.json({
-      users,
+      users: users.map((u) => {
+        const lock = locks.get(lockIdentifier('credentials', u.email) ?? '');
+        return { ...u, lock: lock ? { lockedAt: lock.lockedAt, lockedUntil: lock.lockedUntil, failedAttempts: lock.failedAttempts } : null };
+      }),
       pagination: {
         page,
         limit,
@@ -112,11 +133,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (password.length < 8) {
-      return NextResponse.json(
-        { error: 'Password must be at least 8 characters long' },
-        { status: 400 }
-      );
+    // Password policy from the security settings (2026-12-10), same as every other path.
+    const security = await getSecuritySettings({ fresh: true });
+    try {
+      assertPasswordPolicy(password, security);
+    } catch (error) {
+      if (error instanceof PasswordPolicyError) {
+        return NextResponse.json({ error: `Contraseña: ${error.errors.join(' ')}`, errors: error.errors }, { status: 400 });
+      }
+      throw error;
     }
 
     const existingUser = await prisma.user.findUnique({
@@ -127,27 +152,37 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'User with this email already exists' }, { status: 400 });
     }
 
-    const hashedPassword = await bcrypt.hash(password, 12);
+    const hashedPassword = await bcrypt.hash(password, PASSWORD_BCRYPT_COST);
 
-    const user = await prisma.user.create({
-      data: {
-        name,
-        email,
-        password: hashedPassword,
-        role,
-        ...(phone && { phone }),
-        ...(identification && { identification }),
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        isActive: true,
-        createdAt: true,
-        phone: true,
-        identification: true,
-      },
+    // User + password history + credential state (forced change on the first login) together.
+    const user = await prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          name,
+          email,
+          password: hashedPassword,
+          role,
+          ...(phone && { phone }),
+          ...(identification && { identification }),
+        },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          isActive: true,
+          createdAt: true,
+          phone: true,
+          identification: true,
+        },
+      });
+      await recordPasswordSet(tx, {
+        userId: created.id,
+        hash: hashedPassword,
+        actorEmail: session.user!.email!,
+        forcedReason: forcedChangeAfter('admin_create', security),
+      });
+      return created;
     });
 
     await prisma.userAuditLog.create({

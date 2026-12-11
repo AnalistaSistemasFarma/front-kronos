@@ -40,6 +40,8 @@ import {
   IconSitemap,
   IconBriefcase,
   IconActivity,
+  IconShoppingCart,
+  IconReportAnalytics,
 } from '@tabler/icons-react';
 import { buildPieChart } from '../../lib/charts/builders';
 import { formatTypeName, type CountedItem, type ItDashboardData } from '../../lib/it-dashboard/aggregate';
@@ -56,6 +58,9 @@ import SoftwareModal from './SoftwareModal';
 import TopologyModal from './TopologyModal';
 import NocModal from './NocModal';
 import NocOverviewPanel from './NocOverviewPanel';
+import PurchasesModal from './PurchasesModal';
+import ExecutiveReportModal from './ExecutiveReportModal';
+import ThreatsPanel from './ThreatsPanel';
 import RenewalsTodayModal from './RenewalsTodayModal';
 import { formatNumber } from './assetFormat';
 import { iconForAssetType } from './assetTypeIcons';
@@ -282,7 +287,7 @@ export default function ItDashboardView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
-  const [section, setSection] = useState<'assets' | 'software' | 'providers' | 'topology' | 'noc' | null>(null);
+  const [section, setSection] = useState<'assets' | 'software' | 'providers' | 'topology' | 'noc' | 'purchases' | 'report' | null>(null);
   const [softwareCount, setSoftwareCount] = useState<number | null>(null);
   const [providerKind, setProviderKind] = useState<ProviderKind>('internet');
 
@@ -536,6 +541,31 @@ export default function ItDashboardView() {
                 onClick={() => setSection('noc')}
               />
             </SimpleGrid>
+
+            {/* Compras, Informe ejecutivo and cybersecurity alerts (2026-12-10). */}
+            <Grid gutter='md' align='stretch'>
+              <Grid.Col span={{ base: 12, lg: 8 }}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing='md'>
+                  <SectionButton
+                    label='COMPRAS'
+                    hint='Hardware y software por fecha de compra'
+                    color={categoricalPalette[5 % categoricalPalette.length]}
+                    icon={IconShoppingCart}
+                    onClick={() => setSection('purchases')}
+                  />
+                  <SectionButton
+                    label='INFORME EJECUTIVO'
+                    hint={companyId == null ? 'Elija la empresa en el informe' : 'Hardware, software y proveedores'}
+                    color={categoricalPalette[0]}
+                    icon={IconReportAnalytics}
+                    onClick={() => setSection('report')}
+                  />
+                </SimpleGrid>
+              </Grid.Col>
+              <Grid.Col span={{ base: 12, lg: 4 }}>
+                <ThreatsPanel />
+              </Grid.Col>
+            </Grid>
           </Stack>
         </Grid.Col>
       </Grid>
@@ -616,6 +646,20 @@ export default function ItDashboardView() {
           setCompany(ALL);
           setSection('software');
         }}
+      />
+
+      <PurchasesModal
+        opened={section === 'purchases'}
+        onClose={() => setSection(null)}
+        companyId={companyId}
+        companyName={companyName}
+      />
+
+      <ExecutiveReportModal
+        opened={section === 'report'}
+        onClose={() => setSection(null)}
+        companyId={companyId}
+        companies={(data?.companies ?? []).filter((c) => c.id !== 0).map((c) => ({ id: c.id, name: c.name }))}
       />
 
       <NocModal

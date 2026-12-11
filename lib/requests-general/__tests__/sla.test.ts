@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   bogotaWallNow,
   businessHoursBetween,
+  classifyDue,
+  clockHoursLeftToday,
+  DUE_BUCKET_LABEL,
+  DUE_BUCKETS,
   evaluateSla,
   formatRemaining,
   formatSla,
@@ -138,5 +142,50 @@ describe('parseSlaInput', () => {
 describe('bogotaWallNow', () => {
   it('shifts UTC by -5 h', () => {
     expect(bogotaWallNow(new Date('2026-11-18T15:00:00Z')).toISOString()).toBe('2026-11-18T10:00:00.000Z');
+  });
+});
+
+describe('classifyDue (due buckets of "Mis tableros", same clock as evaluateSla)', () => {
+  // Wednesday 2026-12-09 10:00 Bogotá: 7 business hours left today.
+  const now = w('2026-12-09T10:00:00');
+  const created = w('2026-12-09T08:00:00'); // 2 business hours elapsed
+  const bh = (value: number | null) => ({ value, unit: 'business_hours' });
+  const run = { running: true };
+
+  it('time left today on the clock', () => {
+    expect(clockHoursLeftToday(now, 'business_hours')).toBe(7);
+    expect(clockHoursLeftToday(w('2026-12-09T17:30:00'), 'business_hours')).toBe(0);
+    expect(clockHoursLeftToday(w('2026-12-12T10:00:00'), 'business_days')).toBe(0); // Saturday
+    expect(clockHoursLeftToday(now, 'calendar_hours')).toBe(14);
+  });
+
+  it('overdue / due today / due soon / on time boundaries (business hours)', () => {
+    expect(classifyDue(created, bh(1), now, run)).toEqual({ bucket: 'overdue', daysToDue: -0.1 });
+    expect(classifyDue(created, bh(2), now, run)).toEqual({ bucket: 'due_today', daysToDue: 0 }); // remaining 0 is not overdue
+    expect(classifyDue(created, bh(9), now, run).bucket).toBe('due_today'); // remaining 7 = rest of today
+    expect(classifyDue(created, bh(10), now, run).bucket).toBe('due_soon'); // 8 h: tomorrow
+    expect(classifyDue(created, bh(36), now, run)).toEqual({ bucket: 'due_soon', daysToDue: 3.8 }); // 34 h = today + 3 days
+    expect(classifyDue(created, bh(37), now, run).bucket).toBe('on_time'); // 35 h
+    expect(classifyDue(created, { value: 1, unit: 'business_days' }, now, run).bucket).toBe('due_today'); // 9 h
+  });
+
+  it('after 17:00 nothing is left today: what remains is due on the next business day', () => {
+    expect(classifyDue(created, bh(11), w('2026-12-09T17:30:00'), run).bucket).toBe('due_soon');
+  });
+
+  it('calendar hours use the calendar day', () => {
+    expect(classifyDue(created, { value: 16, unit: 'calendar_hours' }, now, run).bucket).toBe('due_today'); // due 24:00
+    expect(classifyDue(created, { value: 20, unit: 'calendar_hours' }, now, run)).toEqual({ bucket: 'due_soon', daysToDue: 0.8 });
+  });
+
+  it('no SLA, stopped clock and pauses', () => {
+    expect(classifyDue(created, bh(null), now, run)).toEqual({ bucket: 'no_sla', daysToDue: null });
+    expect(classifyDue(created, bh(1), now, { running: false })).toEqual({ bucket: 'paused', daysToDue: null });
+    const pauses = [{ pausedAt: w('2026-12-09T08:00:00'), resumedAt: w('2026-12-09T09:30:00') }];
+    expect(classifyDue(created, bh(1), now, { running: true, pauses }).bucket).toBe('due_today'); // 0.5 h elapsed
+  });
+
+  it('labels and order of the buckets', () => {
+    expect(DUE_BUCKETS.map((b) => DUE_BUCKET_LABEL[b])).toEqual(['Vencida', 'Vence hoy', 'Vence en ≤3 días', 'A tiempo', 'ANS en pausa', 'Sin ANS']);
   });
 });

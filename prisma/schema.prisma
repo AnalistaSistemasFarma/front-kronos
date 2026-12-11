@@ -6451,3 +6451,260 @@ model ChatVoiceTranscription {
   @@map("chat_voice_transcription")
   @@schema("dbo")
 }
+
+/// «Mis tableros» pilot (2026-12-10, Nicolás Rivera, SynerLink conv 6 msgs 1698–1712).
+/// Catalog of APPROVED data sources for generated dashboards. A page references a source by `source_key`;
+/// the server resolver (lib/my-dashboards/sources) reads the data live with the VIEWER's identity.
+/// company_scope: 'viewer' = the viewer's companies; 'fixed' = only `id_company` (the viewer must belong to it).
+/// allowed_columns: comma list of columns the resolver may return (anything else is dropped).
+/// Script: prisma/manual/2026-12-10-my-dashboards-*.sql.
+model DataSource {
+  id_data_source   Int      @id(map: "data_source_pk") @default(autoincrement())
+  source_key       String   @unique(map: "data_source_key_uq") @db.NVarChar(64)
+  label            String   @db.NVarChar(120)
+  description      String?  @db.NVarChar(500)
+  owner_area       String   @db.NVarChar(120)
+  company_scope    String   @db.NVarChar(20)
+  id_company       Int?
+  allowed_columns  String   @db.NVarChar(1000)
+  excluded_columns String?  @db.NVarChar(1000)
+  row_filter       String   @db.NVarChar(40)
+  max_rows         Int
+  active           Boolean  @default(true, map: "data_source_active_df")
+  created_at       DateTime @default(now(), map: "data_source_created_df") @db.DateTime2
+  updated_at       DateTime @default(now(), map: "data_source_updated_df") @db.DateTime2
+
+  accessRules DataSourceAccess[]
+
+  @@map("data_source")
+  @@schema("dbo")
+}
+
+/// Who may use a data source. A row matches when EVERY non-null criterion matches the user
+/// (company_user, department_user, subprocess_user_company, user.role, user.id). All-null = any user with the menu.
+model DataSourceAccess {
+  id_data_source_access Int      @id(map: "data_source_access_pk") @default(autoincrement())
+  id_data_source        Int
+  id_company            Int?
+  id_department         Int?
+  id_subprocess         Int?
+  user_role             String?  @db.NVarChar(40)
+  id_user               String?  @db.NVarChar(255)
+  note                  String?  @db.NVarChar(300)
+  created_by            String?  @db.NVarChar(255)
+  created_at            DateTime @default(now(), map: "data_source_access_created_df") @db.DateTime2
+
+  source DataSource @relation(fields: [id_data_source], references: [id_data_source], onDelete: Cascade, map: "data_source_access_source_fk")
+
+  @@index([id_data_source], map: "data_source_access_source_idx")
+  @@map("data_source_access")
+  @@schema("dbo")
+}
+
+/// One personal dashboard. Private to the owner; other people see it only through an ACTIVE generated_page_access row.
+/// status: active | archived.
+model GeneratedPage {
+  id_page            Int      @id(map: "generated_page_pk") @default(autoincrement())
+  title              String   @db.NVarChar(200)
+  owner_user_id      String   @db.NVarChar(255)
+  author_agent_code  String?  @db.NVarChar(60)
+  status             String   @default("active", map: "generated_page_status_df") @db.NVarChar(20)
+  current_version_id Int?
+  /// Company brand theme key (lib/my-dashboards/themes.ts); NULL = GSS. Validated against the owner's companies.
+  theme              String?  @db.NVarChar(20)
+  created_at         DateTime @default(now(), map: "generated_page_created_df") @db.DateTime2
+  updated_at         DateTime @default(now(), map: "generated_page_updated_df") @db.DateTime2
+
+  versions GeneratedPageVersion[]
+  access   GeneratedPageAccess[]
+
+  @@index([owner_user_id, status], map: "generated_page_owner_idx")
+  @@map("generated_page")
+  @@schema("dbo")
+}
+
+/// Every saved definition of a page (OpenUI Lang; never data, never SQL).
+model GeneratedPageVersion {
+  id_version       Int      @id(map: "generated_page_version_pk") @default(autoincrement())
+  id_page          Int
+  version          Int
+  spec             String   @db.NVarChar(Max)
+  spec_hash        String   @db.Char(64)
+  library_version  String   @db.NVarChar(20)
+  created_by       String   @db.NVarChar(255)
+  created_by_agent String?  @db.NVarChar(60)
+  created_at       DateTime @default(now(), map: "generated_page_version_created_df") @db.DateTime2
+
+  page    GeneratedPage             @relation(fields: [id_page], references: [id_page], onDelete: Cascade, map: "generated_page_version_page_fk")
+  sources GeneratedPageDataSource[]
+
+  @@unique([id_page, version], map: "generated_page_version_uq")
+  @@map("generated_page_version")
+  @@schema("dbo")
+}
+
+/// Data sources referenced by a page version.
+model GeneratedPageDataSource {
+  id_page_data_source Int    @id(map: "generated_page_data_source_pk") @default(autoincrement())
+  id_version          Int
+  source_key          String @db.NVarChar(64)
+
+  version GeneratedPageVersion @relation(fields: [id_version], references: [id_version], onDelete: Cascade, map: "generated_page_data_source_version_fk")
+
+  @@unique([id_version, source_key], map: "generated_page_data_source_uq")
+  @@map("generated_page_data_source")
+  @@schema("dbo")
+}
+
+/// Sharing of a page with one person. «Compartir» creates a SynerLink request («Solicitud para compartir tablero»)
+/// and PENDING rows; an administrator approves (active) or rejects. status: pending | active | rejected | revoked.
+model GeneratedPageAccess {
+  id_page_access     Int       @id(map: "generated_page_access_pk") @default(autoincrement())
+  id_page            Int
+  grantee_user_id    String    @db.NVarChar(255)
+  status             String    @default("pending", map: "generated_page_access_status_df") @db.NVarChar(20)
+  id_request_general Int?
+  requested_by       String    @db.NVarChar(255)
+  decided_by         String?   @db.NVarChar(255)
+  created_at         DateTime  @default(now(), map: "generated_page_access_created_df") @db.DateTime2
+  decided_at         DateTime? @db.DateTime2
+
+  page GeneratedPage @relation(fields: [id_page], references: [id_page], onDelete: Cascade, map: "generated_page_access_page_fk")
+
+  @@index([grantee_user_id, status], map: "generated_page_access_grantee_idx")
+  @@map("generated_page_access")
+  @@schema("dbo")
+}
+
+/// Audit of «Mis tableros»: page views, source queries, denials, saves and share requests (who, when, source, rows).
+/// Also feeds the per-user rate limit. event: page_view | query | denied | error | save | share | rate_limited.
+model DataSourceQueryLog {
+  id_log         BigInt   @id(map: "data_source_query_log_pk") @default(autoincrement())
+  event          String   @db.NVarChar(20)
+  id_page        Int?
+  source_key     String?  @db.NVarChar(64)
+  viewer_user_id String   @db.NVarChar(255)
+  agent_code     String?  @db.NVarChar(60)
+  id_company     Int?
+  row_count      Int?
+  duration_ms    Int?
+  detail         String?  @db.NVarChar(400)
+  created_at     DateTime @default(now(), map: "data_source_query_log_created_df") @db.DateTime2
+
+  @@index([viewer_user_id, event, created_at], map: "data_source_query_log_viewer_idx")
+  @@map("data_source_query_log")
+  @@schema("dbo")
+}
+
+// =============================================================================
+// ACCOUNT SECURITY (2026-12-10, Nicolás Rivera, SynerLink prod conversation 1, message 50459):
+// URS VIS / 21 CFR Part 11 gaps. Account lockout, idle and absolute session limits and the full
+// password policy, all parametrizable. Migration 20261210180000_account_security and the manual
+// scripts prisma/manual/2026-12-10-account-security-{TEST,PROD,rollback}.sql. Logic in
+// lib/auth/account-security/.
+// =============================================================================
+
+/// One row (id = 1): the single source of truth of the security settings. Missing row = code defaults.
+model SecuritySetting {
+  id                         Int      @id @default(1)
+  max_failed_attempts        Int      @default(5)
+  failure_window_minutes     Int      @default(15)
+  /// 0 = locked until an administrator unlocks the account.
+  lockout_minutes            Int      @default(15)
+  /// 0 = no per-IP rate limit.
+  ip_max_failed_attempts     Int      @default(30)
+  lockout_blocks_sso         Boolean  @default(false)
+  notify_user_on_lockout     Boolean  @default(true)
+  notify_admins_on_lockout   Boolean  @default(true)
+  /// 0 = no idle timeout.
+  idle_timeout_minutes       Int      @default(30)
+  idle_warning_seconds       Int      @default(60)
+  /// 0 = no absolute limit.
+  absolute_session_hours     Int      @default(12)
+  password_min_length        Int      @default(8)
+  password_require_uppercase Boolean  @default(true)
+  password_require_lowercase Boolean  @default(true)
+  password_require_digit     Boolean  @default(true)
+  password_require_symbol    Boolean  @default(true)
+  /// 0 = passwords never expire.
+  password_expiry_days       Int      @default(0)
+  password_history_count     Int      @default(5)
+  force_change_first_login   Boolean  @default(true)
+  force_change_after_reset   Boolean  @default(true)
+  updated_at                 DateTime @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+  updated_by                 String?  @db.NVarChar(320)
+
+  @@map("security_setting")
+  @@schema("dbo")
+}
+
+/// One row per changed setting: who, when, old -> new. Insert only.
+model SecuritySettingAudit {
+  id          Int      @id @default(autoincrement())
+  setting_key String   @db.NVarChar(64)
+  old_value   String?  @db.NVarChar(200)
+  new_value   String?  @db.NVarChar(200)
+  changed_by  String   @db.NVarChar(320)
+  changed_at  DateTime @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+  client_ip   String?  @db.NVarChar(64)
+
+  @@index([changed_at(sort: Desc)], map: "IX_security_setting_audit_changed_at")
+  @@map("security_setting_audit")
+  @@schema("dbo")
+}
+
+/// Failed credentials logins still inside the counting window (operational; the audit trail is user_login_audit).
+model LoginFailure {
+  id         Int      @id @default(autoincrement())
+  /// Lower-case email, or `nit:<nit>` for suppliers. Also unknown identifiers (no account enumeration).
+  identifier String   @db.NVarChar(320)
+  client_ip  String?  @db.NVarChar(64)
+  provider   String   @db.NVarChar(20)
+  failed_at  DateTime @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+
+  @@index([identifier, failed_at], map: "IX_login_failure_identifier")
+  @@index([client_ip, failed_at], map: "IX_login_failure_client_ip")
+  @@index([failed_at], map: "IX_login_failure_failed_at")
+  @@map("login_failure")
+  @@schema("dbo")
+}
+
+/// Active lock of an identifier. Unlock = delete the row. locked_until NULL = until an administrator unlocks.
+model LoginLockout {
+  identifier      String    @id @db.NVarChar(320)
+  id_user         String?   @db.NVarChar(64)
+  provider        String    @db.NVarChar(20)
+  failed_attempts Int
+  locked_at       DateTime  @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+  locked_until    DateTime? @db.DateTime2
+
+  @@index([id_user], map: "IX_login_lockout_user")
+  @@map("login_lockout")
+  @@schema("dbo")
+}
+
+/// Previous password hashes (bcrypt only, never the password) to block reuse of the last N.
+model UserPasswordHistory {
+  id            Int      @id @default(autoincrement())
+  id_user       String   @db.NVarChar(64)
+  password_hash String   @db.NVarChar(100)
+  created_at    DateTime @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+  created_by    String?  @db.NVarChar(320)
+
+  @@index([id_user, created_at(sort: Desc)], map: "IX_user_password_history_user")
+  @@map("user_password_history")
+  @@schema("dbo")
+}
+
+/// Password lifecycle per user: last change (expiry) and the forced change flag. No row = nothing pending.
+model UserCredentialState {
+  id_user              String    @id @db.NVarChar(64)
+  password_changed_at  DateTime? @db.DateTime2
+  must_change_password Boolean   @default(false)
+  /// first_login | admin_reset
+  must_change_reason   String?   @db.NVarChar(20)
+  updated_at           DateTime  @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+
+  @@map("user_credential_state")
+  @@schema("dbo")
+}

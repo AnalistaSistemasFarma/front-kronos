@@ -50,6 +50,7 @@ function preloadFloatingPanel(): void {
   });
 }
 import type { FloatingConversation } from './AgentChatPanel';
+import { DOCKED_CHAT_OPENED_EVENT, offerAgentToDockedChat } from '../../lib/chat/docked-chat';
 import { precargarHiloDeAgente as preloadAgentThread } from './useChatConversation';
 import { useChatOverview } from './useChatOverview';
 import { useChatPins } from './useChatPins';
@@ -615,6 +616,16 @@ export default function ChatRail({
     [conversationByAgent]
   );
 
+  // Opening a docked chat closes the floating window (lib/chat/docked-chat.ts).
+  useEffect(() => {
+    const close = () => {
+      setOpenAgentId(null);
+      setOpenConversationId(null);
+    };
+    window.addEventListener(DOCKED_CHAT_OPENED_EVENT, close);
+    return () => window.removeEventListener(DOCKED_CHAT_OPENED_EVENT, close);
+  }, []);
+
   const onOpen = useCallback(
     (item: ChatRailItem) => {
       setDrawerAbierto(false);
@@ -631,6 +642,13 @@ export default function ChatRail({
           setOpenConversationId(null);
           return;
         }
+      }
+
+      // A chat docked next to the page ("Editar con IA") takes the assistant: no second window.
+      if (item.kind === 'agent' && item.idAgent && offerAgentToDockedChat(item.idAgent)) {
+        setOpenAgentId(null);
+        setOpenConversationId(null);
+        return;
       }
 
       if (item.kind === 'agent' && !enCelularRef.current && item.idAgent) {
