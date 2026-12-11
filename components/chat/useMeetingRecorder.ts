@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CHUNK_INTERVAL_MS, MAX_RECORDING_MS, pickMeetingMimeType } from '../../lib/meeting-recorder/rules';
+import { holdSessionActivity } from '../../lib/auth/account-security/activity-hold';
 
 /**
  * «Grabar reunión» recorder (2026-12-03): microphone + optional meeting audio (a tab or the screen
@@ -98,6 +99,12 @@ export function useMeetingRecorder(conversationId: number | null, onChange?: () 
   const accumulatedRef = useRef(0);
   const runningSinceRef = useRef<number | null>(null);
   const stateRef = useRef<MeetingRecorderState>('idle');
+
+  // A recording keeps the session alive: no idle logout in the middle of a meeting (2026-12-10).
+  useEffect(() => {
+    if (state === 'idle') return;
+    return holdSessionActivity();
+  }, [state]);
   stateRef.current = state;
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;

@@ -20,6 +20,7 @@ import { useTheme } from '../../components/providers';
 import LoginPharmacyBackground from '../../components/login/LoginPharmacyBackground';
 import { getSafeCallbackUrl } from '../../lib/auth/logout';
 import { loginErrorMessage } from '../../lib/auth/account-security/lockout';
+import { logoutReasonMessage } from '../../lib/auth/account-security/session-policy';
 
 function LoginForm() {
   const { theme, toggleTheme } = useTheme();
@@ -40,10 +41,16 @@ function LoginForm() {
 
   // Messages that arrive in the URL: a lock refused by Microsoft (?error=ACCOUNT_LOCKED:n).
   const urlError = searchParams.get('error');
+  const logoutReason = searchParams.get('reason');
   useEffect(() => {
     const lockMessage = loginErrorMessage(urlError);
     if (lockMessage) toast.error(lockMessage, { id: 'login-url-error', duration: 10000 });
   }, [urlError]);
+  // Automatic logout (idle or absolute session limit).
+  useEffect(() => {
+    const message = logoutReasonMessage(logoutReason);
+    if (message) toast(message, { id: 'login-logout-reason', duration: 10000 });
+  }, [logoutReason]);
 
   const goAfterLogin = () => {
     const callbackUrl = getSafeCallbackUrl(

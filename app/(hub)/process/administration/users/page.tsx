@@ -85,6 +85,7 @@ import {
 } from '@/lib/auth/login-audit/constants';
 import LoginAuditPanel from '@/components/users/LoginAuditPanel';
 import SecuritySettingsPanel from '@/components/users/SecuritySettingsPanel';
+import { usePasswordPolicyRules } from '@/components/auth/usePasswordPolicyRules';
 import ApiPermissionsPanel from '@/components/administration/api-permissions/ApiPermissionsPanel';
 import DataCatalogPanel from '@/components/data-catalog/DataCatalogPanel';import { isPermisosAgentesMarkerSubprocess, PERMISOS_AGENTES_MARKER_DESCRIPTION } from '@/lib/proyectos/permisos-agentes-rules';
 import { sendMessage } from '../../../../../components/email/utils/sendMessage';
@@ -216,6 +217,7 @@ function UserManagement() {
       : 'usuarios';
   });
   const [canManageSecurity, setCanManageSecurity] = useState(false);
+  const passwordRules = usePasswordPolicyRules(status === 'authenticated');
   const [unlockingId, setUnlockingId] = useState<string | null>(null);
   const [canViewLoginAudit, setCanViewLoginAudit] = useState(false);
   const [canManageApiClients, setCanManageApiClients] = useState(false);
@@ -2419,7 +2421,8 @@ function UserManagement() {
           <TextInput
             label='Contraseña'
             type='password'
-            placeholder='Mínimo 8 caracteres'
+            placeholder='Contraseña inicial'
+            description={passwordRules.length ? passwordRules.join(' ') : undefined}
             value={formData.password}
             onChange={(e) => setFormData({ ...formData, password: e.target.value })}
             required
@@ -2493,6 +2496,7 @@ function UserManagement() {
             label='Nueva contraseña (opcional)'
             type='password'
             placeholder='Dejar vacío para mantener la actual'
+            description={passwordRules.length ? passwordRules.join(' ') : undefined}
             value={formData.password}
             onChange={(e) => setFormData({ ...formData, password: e.target.value })}
           />
