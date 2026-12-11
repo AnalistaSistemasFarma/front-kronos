@@ -6,7 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 const h = vi.hoisted(() => {
   const db = {
-    chatProject: { count: vi.fn(), create: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+    chatProject: { count: vi.fn(), findMany: vi.fn(), create: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+    chatProjectMember: { findMany: vi.fn() },
     chatProjectTask: { findMany: vi.fn() },
     $transaction: vi.fn(),
   };
@@ -37,7 +38,11 @@ vi.mock('../cronograma-rules', async (importOriginal) => {
 import { NextRequest } from 'next/server';
 import { POST as createProject } from '../../../app/api/proyectos/route';
 import { PATCH as patchSchedule } from '../../../app/api/proyectos/[id]/schedule/route';
+import { PATCH as patchProject } from '../../../app/api/proyectos/[id]/route';
 import { scheduleDtoOf } from '../schedule';
+import { isOpenProjectStatus } from '../schedule-rules';
+import { MAX_OWNED_PROJECTS, OWNER_CAP_CREATE_ERROR, OWNER_CAP_REOPEN_ERROR, OWNER_CAP_RESTORE_ERROR } from '../../chat/projects-rules';
+import { countOpenOwnedProjects } from '../owner-cap';
 
 const { db } = h;
 const params = (id = '7') => ({ params: Promise.resolve({ id }) });
@@ -64,6 +69,8 @@ beforeEach(() => {
   h.moduleCompanies.mockResolvedValue([{ idCompany: 3, companyName: 'GSS' }]);
   h.designables.mockResolvedValue(new Map([[3, []]]));
   db.chatProject.count.mockResolvedValue(0);
+  db.chatProject.findMany.mockResolvedValue([]);
+  db.chatProjectMember.findMany.mockResolvedValue([{ id_user: 'u-owner' }]);
   db.chatProject.create.mockResolvedValue({ id_project: 50 });
   db.chatProject.findUnique.mockResolvedValue(row);
   db.chatProject.update.mockResolvedValue({});
@@ -150,5 +157,103 @@ describe('scheduleDtoOf (before the backfill)', () => {
   it('past its planned end and still open: delayed', () => {
     const dto = scheduleDtoOf({ ...row, planned_end_date: d('2026-12-01'), dates_suggested: false }, [], '2026-12-10');
     expect(dto.health).toBe('delayed');
+  });
+});
+
+/*
+ * Owner cap (2026-12-11, Nicolás Rivera, conv 1 msgs 51099–51103): only OPEN projects count
+ * (not archived; status not finished/cancelled; NULL status counts as open).
+ */
+const owned = (open: number, extra: { status: string | null }[] = []) => [
+  ...Array.from({ length: open }, () => ({ status: 'in_progress' })),
+  ...extra,
+];
+
+describe('owner cap counts only open projects', () => {
+  it('isOpenProjectStatus: finished/cancelled are closed; NULL and unknown are open', () => {
+    expect(isOpenProjectStatus('finished')).toBe(false);
+    expect(isOpenProjectStatus('cancelled')).toBe(false);
+    for (const s of ['planned', 'in_progress', 'on_hold', null, undefined, 'legacy']) expect(isOpenProjectStatus(s)).toBe(true);
+  });
+
+  it('countOpenOwnedProjects: finished and cancelled are not counted, NULL is', async () => {
+    db.chatProject.findMany.mockResolvedValue([{ status: 'in_progress' }, { status: 'finished' }, { status: 'cancelled' }, { status: null }, { status: 'on_hold' }]);
+    expect(await countOpenOwnedProjects('u-owner')).toBe(3);
+    expect(db.chatProject.findMany.mock.calls[0][0].where).toMatchObject({ archived: false, members: { some: { id_user: 'u-owner', role: 'owner' } } });
+  });
+
+  const body = { name: 'X', idCompany: 3, startDate: '2027-01-04', plannedEndDate: '2027-03-31' };
+
+  it('create: 29 open + 18 finished + cancelled → created (closed ones do not count)', async () => {
+    db.chatProject.findMany.mockResolvedValue(owned(MAX_OWNED_PROJECTS - 1, [...Array(18).fill({ status: 'finished' }), { status: 'cancelled' }]));
+    const r = await createProject(req('/api/proyectos', 'POST', body));
+    expect(r.status).toBe(201);
+  });
+
+  it('create: NULL status counts as open → 29 open + 1 NULL is at the cap → 409', async () => {
+    db.chatProject.findMany.mockResolvedValue(owned(MAX_OWNED_PROJECTS - 1, [{ status: null }]));
+    const r = await createProject(req('/api/proyectos', 'POST', body));
+    expect(r.status).toBe(409);
+    expect(db.chatProject.create).not.toHaveBeenCalled();
+  });
+
+  it('create at the cap: 409 with the new message', async () => {
+    db.chatProject.findMany.mockResolvedValue(owned(MAX_OWNED_PROJECTS));
+    const r = await createProject(req('/api/proyectos', 'POST', body));
+    expect(r.status).toBe(409);
+    expect((await r.json()).error).toBe(OWNER_CAP_CREATE_ERROR);
+    expect(OWNER_CAP_CREATE_ERROR).toBe('Ya es dueño de 30 proyectos abiertos (sin contar finalizados ni cancelados). Archive o finalice uno antes de crear otro.');
+    expect(db.chatProject.create).not.toHaveBeenCalled();
+  });
+
+  it('reopen (finished → in_progress) with the owner at the cap: 409 and nothing changes', async () => {
+    db.chatProject.findUnique.mockResolvedValue({ ...row, status: 'finished', actual_end_date: d('2026-12-01') });
+    db.chatProject.findMany.mockResolvedValue(owned(MAX_OWNED_PROJECTS));
+    const r = await patchSchedule(req('/api/proyectos/7/schedule', 'PATCH', { status: 'in_progress' }), params());
+    expect(r.status).toBe(409);
+    expect((await r.json()).error).toBe(OWNER_CAP_REOPEN_ERROR);
+    expect(db.chatProject.update).not.toHaveBeenCalled();
+    // The project being reopened is excluded from its own count.
+    expect(db.chatProject.findMany.mock.calls[0][0].where).toMatchObject({ NOT: { id_project: 7 } });
+  });
+
+  it('reopen (cancelled → planned) by an admin: the cap applies to the OWNER, not the admin', async () => {
+    h.resolveProject.mockResolvedValue(project('reader'));
+    h.admin.mockResolvedValue(true);
+    db.chatProject.findUnique.mockResolvedValue({ ...row, status: 'cancelled' });
+    db.chatProject.findMany.mockResolvedValue(owned(MAX_OWNED_PROJECTS));
+    const r = await patchSchedule(req('/api/proyectos/7/schedule', 'PATCH', { status: 'planned' }), params());
+    expect(r.status).toBe(409);
+    expect(db.chatProjectMember.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id_project: 7, role: 'owner' } }));
+  });
+
+  it('reopen below the cap: allowed', async () => {
+    db.chatProject.findUnique.mockResolvedValue({ ...row, status: 'finished', actual_end_date: d('2026-12-01') });
+    db.chatProject.findMany.mockResolvedValue(owned(MAX_OWNED_PROJECTS - 1, [{ status: 'finished' }]));
+    const r = await patchSchedule(req('/api/proyectos/7/schedule', 'PATCH', { status: 'in_progress' }), params());
+    expect(r.status).toBe(200);
+    expect(db.chatProject.update).toHaveBeenCalled();
+  });
+
+  it('closing or editing an open project never checks the cap', async () => {
+    db.chatProject.findMany.mockResolvedValue(owned(MAX_OWNED_PROJECTS + 5));
+    const r = await patchSchedule(req('/api/proyectos/7/schedule', 'PATCH', { status: 'finished' }), params());
+    expect(r.status).toBe(200);
+    expect(db.chatProjectMember.findMany).not.toHaveBeenCalled();
+  });
+
+  it('restore an archived OPEN project at the cap: 409; an archived FINISHED one restores', async () => {
+    h.resolveProject.mockResolvedValue(project('owner', true));
+    db.chatProject.findMany.mockResolvedValue(owned(MAX_OWNED_PROJECTS));
+    db.chatProject.findUnique.mockResolvedValue({ status: 'in_progress' });
+    const r = await patchProject(req('/api/proyectos/7', 'PATCH', { archived: false }), params());
+    expect(r.status).toBe(409);
+    expect((await r.json()).error).toBe(OWNER_CAP_RESTORE_ERROR);
+    expect(db.chatProject.update).not.toHaveBeenCalled();
+
+    db.chatProject.findUnique.mockResolvedValue({ status: 'finished' });
+    const ok = await patchProject(req('/api/proyectos/7', 'PATCH', { archived: false }), params());
+    expect(ok.status).toBe(200);
+    expect(db.chatProject.update).toHaveBeenCalledWith({ where: { id_project: 7 }, data: { archived: false } });
   });
 });
