@@ -6,12 +6,14 @@ import { useMediaQuery } from '@mantine/hooks';
 import { IconAlertCircle, IconCalendarEvent } from '@tabler/icons-react';
 import { isClosedStatus, PROJECT_STATUSES, PROJECT_STATUS_LABELS, type ProjectStatus } from '../../../lib/proyectos/schedule-rules';
 import type { ProjectScheduleDto } from '../../../lib/proyectos/tipos';
+import { NO_PRIORITY, PRIORITY_FILTER_VALUES, priorityFilterLabel, type PriorityFilterValue } from '../../../lib/proyectos/priority-rules';
 import { apiSend } from '../api';
 import { CONSULTA_ESCRITORIO } from '../ui';
 import css from '../proyectos.module.css';
 
 /**
  * Edit the project schedule (2026-12-10): start, planned end, status, real end and manual progress.
+ * Priority (2026-12-11): critical, high, medium, low or none, saved in the same PATCH.
  * The server validates again (PATCH /api/proyectos/[id]/schedule); this only avoids obvious mistakes.
  */
 export default function ProjectScheduleModal({
@@ -34,6 +36,7 @@ export default function ProjectScheduleModal({
   const [actualEndDate, setActualEndDate] = useState(schedule.actualEndDate ?? '');
   const [manual, setManual] = useState(schedule.progressOverride !== null);
   const [override, setOverride] = useState<number | string>(schedule.progressOverride ?? schedule.computedProgress ?? 0);
+  const [priority, setPriority] = useState<PriorityFilterValue>(schedule.priority ?? NO_PRIORITY);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,6 +48,7 @@ export default function ProjectScheduleModal({
     setActualEndDate(schedule.actualEndDate ?? '');
     setManual(schedule.progressOverride !== null);
     setOverride(schedule.progressOverride ?? schedule.computedProgress ?? 0);
+    setPriority(schedule.priority ?? NO_PRIORITY);
     setError(null);
   }, [opened, schedule]);
 
@@ -65,8 +69,9 @@ export default function ProjectScheduleModal({
         // Empty real end on a closed status: the server uses today.
         actualEndDate: closed ? actualEndDate || null : null,
         progressOverride: manual ? Number(override) : null,
+        priority: priority === NO_PRIORITY ? null : priority,
       },
-      'No se pudieron guardar las fechas del proyecto.'
+      'No se pudieron guardar las fechas, el estado y la prioridad del proyecto.'
     );
     setSaving(false);
     if (r.ok) onSaved(r.data.schedule);
@@ -86,7 +91,7 @@ export default function ProjectScheduleModal({
       title={
         <Group gap={8}>
           <IconCalendarEvent size={20} />
-          <Text fw={700}>Fechas y estado del proyecto</Text>
+          <Text fw={700}>Fechas, estado y prioridad</Text>
         </Group>
       }
       data-testid='proyecto-modal-cronograma'
@@ -119,6 +124,16 @@ export default function ProjectScheduleModal({
           allowDeselect={false}
           comboboxProps={{ withinPortal: true }}
           data-testid='proyecto-estado-select'
+        />
+        <Select
+          label='Prioridad'
+          description='Ordena el portafolio de proyectos: Crítica, Alta, Media, Baja y luego Sin prioridad.'
+          data={PRIORITY_FILTER_VALUES.map((v) => ({ value: v, label: priorityFilterLabel(v) }))}
+          value={priority}
+          onChange={(v) => v && setPriority(v as PriorityFilterValue)}
+          allowDeselect={false}
+          comboboxProps={{ withinPortal: true }}
+          data-testid='proyecto-prioridad-select'
         />
         {closed && (
           <TextInput

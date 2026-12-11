@@ -218,3 +218,75 @@
   background: var(--mantine-color-default-hover);
   white-space: nowrap;
 }
+
+/* Project priority (2026-12-11): badge with its menu, and the dot of the phone timeline. */
+.priorityMenuWrap {
+  display: inline-flex;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.priorityButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 28px;
+  padding: 2px 2px;
+  border-radius: 6px;
+}
+
+.priorityButton:hover,
+.priorityButton:focus-visible {
+  background: var(--mantine-color-default-hover);
+}
+
+.priorityChevron {
+  color: var(--mantine-color-dimmed);
+}
+
+.priorityDot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  flex-shrink: 0;
+}
+
+.priorityDotBox {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.priorityDotButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.priorityDotButton:hover,
+.priorityDotButton:focus-visible {
+  background: var(--mantine-color-default-hover);
+}
+
+.sortSelect {
+  width: 170px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 768px) {
+  .priorityButton {
+    min-height: 36px;
+  }
+  .sortSelect {
+    width: 100%;
+  }
+}

@@ -965,6 +965,11 @@ model ChatProject {
   dates_suggested     Boolean   @default(false, map: "chat_project_dates_suggested_df")
   schedule_updated_by String?   @db.NVarChar(320)
   schedule_updated_at DateTime? @db.DateTime2
+  /// Project priority (2026-12-11): 'critical' | 'high' | 'medium' | 'low'; NULL = "Sin prioridad".
+  /// Rules: lib/proyectos/priority-rules.ts. CHECK chat_project_priority_ck lives in
+  /// prisma/manual/2026-12-11-project-priority-*.sql (migration 20261211150000_project_priority).
+  /// Changes are audited in schedule_updated_by / schedule_updated_at.
+  priority            String?   @db.NVarChar(10)
   created_at   DateTime @default(now())
   updated_at   DateTime @updatedAt
 

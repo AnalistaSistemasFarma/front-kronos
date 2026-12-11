@@ -10,6 +10,7 @@ import AgentAvatar from '../../chat/AgentAvatar';
 import CompanyMark from '../CompanyMark';
 import { AgentesApilados, StackedPeople } from '../ui';
 import { HealthBadge, ProgressLine, StatusBadge } from './ScheduleParts';
+import { PriorityBadge } from './PriorityParts';
 import css from './portfolio.module.css';
 
 /**
@@ -53,6 +54,7 @@ export function ProjectPreviewContent({ project, preview }: { project: ProyectoR
           <Badge size='xs' variant='light' color='blue' radius='sm' style={{ textTransform: 'none' }} leftSection={<CompanyMark name={p.company} size={10} />}>
             {p.company}
           </Badge>
+          {p.priority && <PriorityBadge priority={p.priority.value} size='xs' />}
           {p.status && <StatusBadge status={p.status.value} size='xs' />}
           {p.health && <HealthBadge health={p.health.value} size='xs' />}
         </Group>
