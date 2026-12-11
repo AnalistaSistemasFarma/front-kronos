@@ -23,6 +23,7 @@ import {
   Title,
 } from '@mantine/core';
 import { IconAlertTriangle, IconCheck, IconClockHour4, IconDownload, IconFlask, IconSearch } from '@tabler/icons-react';
+import AttendanceDashboard, { type DashboardData } from './Dashboard';
 
 /**
  * ATTENDANCE PILOT - CronoSeg replica in testing (project 64).
@@ -31,7 +32,14 @@ import { IconAlertTriangle, IconCheck, IconClockHour4, IconDownload, IconFlask, 
  */
 
 type Unit = { kind: string; id: number; name: string };
-type Meta = { units: Unit[]; clocks: Array<{ code: string; name: string }>; reasons: Array<{ id: number; name: string }>; loadedAt: string | null };
+type Period = { id: number; name: string; startDate: string; endDate: string; closed: boolean | null };
+type Meta = {
+  units: Unit[];
+  clocks: Array<{ code: string; name: string }>;
+  reasons: Array<{ id: number; name: string }>;
+  periods: Period[];
+  loadedAt: string | null;
+};
 type Row = Record<string, unknown>;
 
 const FILTERS: Array<{ key: string; kind: string; label: string }> = [
@@ -92,7 +100,9 @@ function downloadCsv(name: string, header: string[], rows: string[][], sep: stri
 export default function AttendancePilotPage() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [metaError, setMetaError] = useState<string | null>(null);
-  const [tab, setTab] = useState<string | null>('punches');
+  const [tab, setTab] = useState<string | null>('summary');
+  const [periodId, setPeriodId] = useState<string | null>(null);
+  const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [from, setFrom] = useState(shift(today(), -7));
   const [to, setTo] = useState(today());
   const [filters, setFilters] = useState<Record<string, string | null>>({});
@@ -121,6 +131,12 @@ export default function AttendancePilotPage() {
         const j = await r.json();
         if (!r.ok) throw new Error(j.error || 'No se pudo cargar el piloto');
         setMeta(j);
+        const current = (j.periods as Period[] | undefined)?.[0];
+        if (current) {
+          setPeriodId(String(current.id));
+          setFrom(current.startDate);
+          setTo(current.endDate > today() ? today() : current.endDate);
+        }
       })
       .catch((e: Error) => setMetaError(e.message));
   }, []);
@@ -154,7 +170,9 @@ export default function AttendancePilotPage() {
     setError(null);
     setNotice(null);
     try {
-      if (tab === 'punches') {
+      if (tab === 'summary') {
+        setDashboard(await query('dashboard'));
+      } else if (tab === 'punches') {
         const j = await query('punches', clock ? { clock } : {});
         setPunches(j.rows);
         setPunchPage(1);
@@ -176,6 +194,20 @@ export default function AttendancePilotPage() {
       setLoading(false);
     }
   }, [clock, otStatus, query, tab]);
+
+  // Reload when the page opens, when the tab changes and when another week is picked.
+  useEffect(() => {
+    if (meta) void search();
+  }, [meta, tab, periodId]);
+
+  const pickPeriod = (id: string | null) => {
+    const p = meta?.periods.find((x) => String(x.id) === id);
+    if (p) {
+      setFrom(p.startDate);
+      setTo(p.endDate > today() ? today() : p.endDate);
+    }
+    setPeriodId(id);
+  };
 
   const days = useMemo(() => daysBetween(from, to), [from, to]);
 
@@ -246,8 +278,15 @@ export default function AttendancePilotPage() {
       </Group>
 
       <Group align="end" gap="xs" wrap="wrap">
-        <TextInput type="date" label="Desde" value={from} onChange={(e) => setFrom(e.currentTarget.value)} w={150} />
-        <TextInput type="date" label="Hasta" value={to} onChange={(e) => setTo(e.currentTarget.value)} w={150} />
+        <Select
+          label="Semana (periodo)"
+          data={meta.periods.map((p) => ({ value: String(p.id), label: `${p.name}${p.closed ? ' · cerrado' : ''}` }))}
+          value={periodId}
+          onChange={pickPeriod}
+          w={220}
+        />
+        <TextInput type="date" label="Desde" value={from} onChange={(e) => { setFrom(e.currentTarget.value); setPeriodId(null); }} w={150} />
+        <TextInput type="date" label="Hasta" value={to} onChange={(e) => { setTo(e.currentTarget.value); setPeriodId(null); }} w={150} />
         {FILTERS.map((f) => (
           <Select
             key={f.key}
@@ -270,12 +309,24 @@ export default function AttendancePilotPage() {
 
       <Tabs value={tab} onChange={setTab}>
         <Tabs.List>
+          <Tabs.Tab value="summary">Resumen</Tabs.Tab>
           <Tabs.Tab value="punches">Reporte de marcaciones</Tabs.Tab>
           <Tabs.Tab value="schedule">Reporte de agendas</Tabs.Tab>
           <Tabs.Tab value="overtime">Aprobación de horas extras</Tabs.Tab>
         </Tabs.List>
 
+        <Tabs.Panel value="summary" pt="sm">
+          <Text size="sm" c="dimmed" mb="sm">
+            Lo que pasó en el periodo: quién marcó, qué jornadas quedaron incompletas y cuántas horas extras esperan decisión.
+          </Text>
+          {loading && !dashboard && <Loader />}
+          {dashboard && <AttendanceDashboard data={dashboard} onOpen={(t) => setTab(t)} />}
+        </Tabs.Panel>
+
         <Tabs.Panel value="punches" pt="sm">
+          <Text size="sm" c="dimmed" mb="sm">
+            Cada vez que alguien puso el dedo en un reloj. Mismas columnas y exportación que el reporte de marcaciones de CronoSeg.
+          </Text>
           <Group mb="xs">
             <Select
               label="Reloj"
@@ -313,6 +364,9 @@ export default function AttendancePilotPage() {
         </Tabs.Panel>
 
         <Tabs.Panel value="schedule" pt="sm">
+          <Text size="sm" c="dimmed" mb="sm">
+            Turno programado de cada persona por día. Entre corchetes las ausencias (vacaciones, incapacidad...); --- es día sin programación.
+          </Text>
           {schedule && (
             <>
               <Text size="sm" mb="xs">Total registros: <b>{schedule.employees.length}</b></Text>
@@ -346,6 +400,9 @@ export default function AttendancePilotPage() {
         </Tabs.Panel>
 
         <Tabs.Panel value="overtime" pt="sm">
+          <Text size="sm" c="dimmed" mb="sm">
+            Horas trabajadas por fuera del turno. Solo se pagan las aprobadas. Marque las filas y elija Aprobar o No aprobar.
+          </Text>
           <Group mb="xs" justify="space-between">
             <SegmentedControl
               value={otStatus}

@@ -5,6 +5,8 @@ import { canUseAttendancePilot } from '../../../lib/attendance/access';
 import {
   approveOvertime,
   getCatalogs,
+  getDashboard,
+  getRecentPeriods,
   getOvertimeList,
   getOvertimeReasons,
   getPunchReport,
@@ -61,8 +63,8 @@ export async function GET(req: NextRequest) {
     const sp = req.nextUrl.searchParams;
     const view = sp.get('view') ?? 'meta';
     if (view === 'meta') {
-      const [catalogs, reasons] = await Promise.all([getCatalogs(), getOvertimeReasons()]);
-      return NextResponse.json(jsonSafe({ ...catalogs, reasons }));
+      const [catalogs, reasons, periods] = await Promise.all([getCatalogs(), getOvertimeReasons(), getRecentPeriods()]);
+      return NextResponse.json(jsonSafe({ ...catalogs, reasons, periods }));
     }
     const from = sp.get('from') ?? '';
     const to = sp.get('to') ?? '';
@@ -70,6 +72,9 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Rango de fechas inválido' }, { status: 400 });
     }
     const filter = readFilter(sp);
+    if (view === 'dashboard') {
+      return NextResponse.json(jsonSafe(await getDashboard(from, to, filter)));
+    }
     if (view === 'punches') {
       const rows = await getPunchReport(from, to, filter, sp.get('clock') || undefined);
       return NextResponse.json(jsonSafe({ rows }));
