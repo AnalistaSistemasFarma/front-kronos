@@ -2,28 +2,11 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
-import {
-  Container,
-  Paper,
-  Title,
-  Text,
-  Stack,
-  Select,
-  TextInput,
-  NumberInput,
-  Button,
-  Alert,
-  Loader,
-  Group,
-  Divider,
-  Center,
-} from '@mantine/core';
-import { IconCheck, IconAlertCircle, IconSend } from '@tabler/icons-react';
+import { Loader } from '@mantine/core';
+import styles from './externalForm.module.css';
 
-// Página PÚBLICA (fuera de (hub), SIN login): expone SOLO los campos parametrizados de un
-// proceso marcado como "Formulario externo" y permite enviar la solicitud sin iniciar sesión.
-// El render de campos se replica de forma mínima (select / texto / número / fecha / monto);
-// tipos avanzados (SAP, tabla) caen a un input de texto para no exponer lógica interna.
+// Public form (no login): shows only the fields of a process marked is_external.
+// Multi-step layout grouped by field labels; advanced types fall back to text.
 
 interface ExternalOption {
   id: number;
@@ -42,7 +25,113 @@ interface ExternalField {
 
 interface ExternalFormConfig {
   process_name: string;
+  company_name?: string | null;
+  company_logo?: string | null;
   fields: ExternalField[];
+}
+
+const FARMALOGICA_LOGO_FALLBACK = '/landing/empresas/logofarma25.svg';
+
+type StepDef = {
+  key: string;
+  title: string;
+  hint: string;
+  match: RegExp;
+};
+
+const STEP_DEFS: StepDef[] = [
+  {
+    key: 'origin',
+    title: 'Origen del reporte',
+    hint: 'Indique dónde ocurrió el evento.',
+    match: /\b(pa[ií]s|municipio|distrito|comuna|ciudad)\b/i,
+  },
+  {
+    key: 'patient',
+    title: 'Datos del paciente',
+    hint: 'Información básica de quien presentó el evento.',
+    match: /\b(iniciales|edad|peso|talla|grupo etario|sexo|embaraz)/i,
+  },
+  {
+    key: 'event',
+    title: 'Evento adverso',
+    hint: 'Describa qué ocurrió y cuándo.',
+    match: /\b(descripci[oó]n del evento|fecha del evento|resultado del evento|evento serio|seriedad)\b/i,
+  },
+  {
+    key: 'medicine',
+    title: 'Medicamento sospechoso',
+    hint: 'Datos del medicamento relacionado con el evento.',
+    match:
+      /\b(medicamento|indicaci[oó]n|dosis|frecuencia|tratamiento|v[ií]a de administraci[oó]n|registro sanitario|lote|diluyente|acci[oó]n tomada)\b/i,
+  },
+  {
+    key: 'history',
+    title: 'Historial y estudios',
+    hint: 'Antecedentes, otros medicamentos y exámenes (si aplica).',
+    match: /\b(antecedentes|concomitantes|estudios|laboratorio|historial)\b/i,
+  },
+  {
+    key: 'reporter',
+    title: 'Datos del reportante',
+    hint: 'Quién envía el reporte y cómo contactarlo.',
+    match: /\b(reportante|profesi[oó]n|instituci[oó]n|tel[eé]fono|correo)\b/i,
+  },
+];
+
+const LONG_TEXT = /\b(descripci[oó]n|antecedentes|concomitantes|estudios|observaciones)\b/i;
+
+function groupFields(fields: ExternalField[]) {
+  const buckets = new Map<string, ExternalField[]>();
+  const other: ExternalField[] = [];
+
+  for (const field of fields) {
+    const def = STEP_DEFS.find((s) => s.match.test(field.field_label));
+    if (!def) {
+      other.push(field);
+      continue;
+    }
+    const list = buckets.get(def.key) || [];
+    list.push(field);
+    buckets.set(def.key, list);
+  }
+
+  const steps = STEP_DEFS.filter((d) => (buckets.get(d.key) || []).length > 0).map((d) => ({
+    key: d.key,
+    title: d.title,
+    hint: d.hint,
+    fields: buckets.get(d.key) || [],
+  }));
+
+  if (other.length) {
+    steps.push({
+      key: 'extra',
+      title: 'Información adicional',
+      hint: 'Complete los datos restantes.',
+      fields: other,
+    });
+  }
+
+  if (steps.length === 0) {
+    return [
+      {
+        key: 'all',
+        title: 'Formulario',
+        hint: 'Complete los campos y envíe su solicitud.',
+        fields,
+      },
+    ];
+  }
+
+  return steps;
+}
+
+function isWideField(field: ExternalField) {
+  if (LONG_TEXT.test(field.field_label)) return true;
+  if (field.field_type === 'text' && /descripci|anteced|concomit|estudio|acci[oó]n/i.test(field.field_label)) {
+    return true;
+  }
+  return false;
 }
 
 export default function ExternalFormPage() {
@@ -58,6 +147,8 @@ export default function ExternalFormPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState<number | null>(null);
+  const [stepIndex, setStepIndex] = useState(0);
+  const [privacyOk, setPrivacyOk] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -88,9 +179,7 @@ export default function ExternalFormPage() {
     };
   }, [id]);
 
-  // Visibilidad condicional: un campo se muestra si no tiene condiciones o si alguna de
-  // sus opciones-condición fue elegida. Solo los campos tipo lista aportan opción.
-  const { visibleFields } = useMemo(() => {
+  const visibleFields = useMemo(() => {
     const selected = new Set<number>();
     const vis: ExternalField[] = [];
     for (const field of config?.fields || []) {
@@ -102,8 +191,28 @@ export default function ExternalFormPage() {
         if (field.field_type === 'select' && typeof val === 'number') selected.add(val);
       }
     }
-    return { visibleFields: vis };
+    return vis;
   }, [config, fieldValues]);
+
+  const steps = useMemo(() => groupFields(visibleFields), [visibleFields]);
+  const safeStep = Math.min(stepIndex, Math.max(steps.length - 1, 0));
+  const current = steps[safeStep];
+  const isLast = safeStep >= steps.length - 1;
+  const progressPct = steps.length ? ((safeStep + 1) / steps.length) * 100 : 0;
+  const isPharmacovigilance = /farmaco|evento advers/i.test(config?.process_name || '');
+  const companyName = (config?.company_name || '').replace(/\s+S\.?A\.?\s*$/i, '').trim();
+  const isFarmalogica = /farmal[oó]gica/i.test(companyName) || isPharmacovigilance;
+  const brandName = companyName || (isFarmalogica ? 'Farmalógica' : 'SynerLink');
+  const brandSub = isPharmacovigilance ? 'Farmacovigilancia' : 'Formulario externo';
+  const kicker = isPharmacovigilance ? 'Reporte de evento adverso' : 'Solicitud externa';
+  const successTitle = isPharmacovigilance ? 'Reporte enviado' : 'Solicitud enviada';
+  const successLead = isPharmacovigilance
+    ? 'Recibimos su reporte de farmacovigilancia. El equipo lo revisará y hará seguimiento según corresponda.'
+    : 'Hemos recibido su solicitud correctamente. El área encargada la revisará.';
+  const submitLabel = isPharmacovigilance ? 'Enviar reporte' : 'Enviar solicitud';
+  const logoSrc =
+    config?.company_logo ||
+    (isFarmalogica ? FARMALOGICA_LOGO_FALLBACK : null);
 
   const isMoneyField = (label: string) => /valor a pagar|monto/i.test(label);
 
@@ -122,9 +231,9 @@ export default function ExternalFormPage() {
     });
   };
 
-  const validate = () => {
+  const validateFields = (fields: ExternalField[]) => {
     const errors: Record<number, string> = {};
-    for (const field of visibleFields) {
+    for (const field of fields) {
       if (!field.required) continue;
       const val = fieldValues[field.id];
       const empty = val === undefined || val === null || val === '';
@@ -135,13 +244,40 @@ export default function ExternalFormPage() {
             : `Debe completar: ${field.field_label}`;
       }
     }
-    setFormErrors(errors);
+    setFormErrors((prev) => {
+      const kept = { ...prev };
+      for (const f of fields) delete kept[f.id];
+      return { ...kept, ...errors };
+    });
     return Object.keys(errors).length === 0;
+  };
+
+  const goNext = () => {
+    if (!current) return;
+    if (!validateFields(current.fields)) return;
+    setSubmitError(null);
+    setStepIndex((i) => Math.min(i + 1, steps.length - 1));
+  };
+
+  const goPrev = () => {
+    setSubmitError(null);
+    setStepIndex((i) => Math.max(i - 1, 0));
   };
 
   const handleSubmit = async () => {
     setSubmitError(null);
-    if (!validate()) return;
+    if (!validateFields(visibleFields)) {
+      const firstBadStep = steps.findIndex((s) =>
+        s.fields.some((f) => f.required && (fieldValues[f.id] === undefined || fieldValues[f.id] === ''))
+      );
+      if (firstBadStep >= 0) setStepIndex(firstBadStep);
+      return;
+    }
+    if (!privacyOk) {
+      setSubmitError('Debe aceptar el tratamiento de datos personales para enviar el reporte.');
+      return;
+    }
+
     try {
       setSubmitting(true);
       const formValues = visibleFields
@@ -183,179 +319,290 @@ export default function ExternalFormPage() {
     }
   };
 
+  const renderField = (field: ExternalField) => {
+    const raw = fieldValues[field.id];
+    const err = formErrors[field.id];
+    const wide = isWideField(field);
+    const wrapClass = wide ? `${styles.span2}` : undefined;
+
+    const label = (
+      <label className={styles.fieldLabel} htmlFor={`ef-${field.id}`}>
+        {field.field_label}
+        {field.required ? <span className={styles.req}>*</span> : null}
+      </label>
+    );
+
+    if (field.field_type === 'select') {
+      return (
+        <div key={field.id} className={wrapClass}>
+          {label}
+          <select
+            id={`ef-${field.id}`}
+            className={`${styles.select} ${err ? styles.invalid : ''}`}
+            required={field.required}
+            value={typeof raw === 'number' ? String(raw) : ''}
+            onChange={(e) =>
+              setValue(field.id, e.target.value ? parseInt(e.target.value, 10) : undefined)
+            }
+          >
+            <option value="">Seleccione una opción</option>
+            {field.options.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.option_label}
+              </option>
+            ))}
+          </select>
+          {err ? <div className={styles.errorText}>{err}</div> : null}
+        </div>
+      );
+    }
+
+    if (isMoneyField(field.field_label) || field.field_type === 'number') {
+      return (
+        <div key={field.id} className={wrapClass}>
+          {label}
+          <input
+            id={`ef-${field.id}`}
+            className={`${styles.control} ${err ? styles.invalid : ''}`}
+            type="number"
+            inputMode="decimal"
+            required={field.required}
+            value={raw === undefined || raw === '' ? '' : String(raw)}
+            onChange={(e) => {
+              const v = e.target.value;
+              setValue(field.id, v === '' ? undefined : Number(v));
+            }}
+          />
+          {err ? <div className={styles.errorText}>{err}</div> : null}
+        </div>
+      );
+    }
+
+    if (field.field_type === 'date') {
+      return (
+        <div key={field.id} className={wrapClass}>
+          {label}
+          <input
+            id={`ef-${field.id}`}
+            className={`${styles.control} ${err ? styles.invalid : ''}`}
+            type="date"
+            required={field.required}
+            value={typeof raw === 'string' ? raw : ''}
+            onChange={(e) => setValue(field.id, e.currentTarget.value)}
+          />
+          {err ? <div className={styles.errorText}>{err}</div> : null}
+        </div>
+      );
+    }
+
+    if (LONG_TEXT.test(field.field_label) || field.field_label.length > 40) {
+      return (
+        <div key={field.id} className={styles.span2}>
+          {label}
+          <textarea
+            id={`ef-${field.id}`}
+            className={`${styles.textarea} ${err ? styles.invalid : ''}`}
+            required={field.required}
+            value={typeof raw === 'string' ? raw : ''}
+            onChange={(e) => setValue(field.id, e.currentTarget.value)}
+            placeholder="Escriba aquí…"
+          />
+          {err ? <div className={styles.errorText}>{err}</div> : null}
+        </div>
+      );
+    }
+
+    return (
+      <div key={field.id} className={wrapClass}>
+        {label}
+        <input
+          id={`ef-${field.id}`}
+          className={`${styles.control} ${err ? styles.invalid : ''}`}
+          type="text"
+          required={field.required}
+          value={typeof raw === 'string' ? raw : ''}
+          onChange={(e) => setValue(field.id, e.currentTarget.value)}
+          placeholder="Ingrese el valor"
+        />
+        {err ? <div className={styles.errorText}>{err}</div> : null}
+      </div>
+    );
+  };
+
   if (loading) {
     return (
-      <Center style={{ minHeight: '100vh' }}>
-        <Group gap='sm'>
-          <Loader size='sm' />
-          <Text c='dimmed'>Cargando formulario…</Text>
-        </Group>
-      </Center>
+      <div className={styles.stateCard}>
+        <div className={styles.stateInner}>
+          <Loader size="sm" color="teal" />
+          <p className={styles.lead} style={{ marginTop: '0.85rem' }}>
+            Cargando formulario…
+          </p>
+        </div>
+      </div>
     );
   }
 
   if (loadError) {
     return (
-      <Container size='sm' py='xl'>
-        <Alert icon={<IconAlertCircle size={20} />} title='No disponible' color='red'>
-          {loadError}
-        </Alert>
-      </Container>
+      <div className={styles.stateCard}>
+        <div className={styles.stateInner}>
+          <h1 className={styles.title}>No disponible</h1>
+          <p className={styles.lead}>{loadError}</p>
+        </div>
+      </div>
     );
   }
 
   if (submitted !== null) {
     return (
-      <Container size='sm' py='xl'>
-        <Paper withBorder radius='md' p='xl' shadow='sm'>
-          <Stack align='center' gap='md'>
-            <IconCheck size={48} color='var(--mantine-color-green-6)' />
-            <Title order={3} ta='center'>
-              Solicitud enviada
-            </Title>
-            <Text ta='center' c='dimmed'>
-              Hemos recibido su solicitud correctamente
-              {submitted ? ` (radicado #${submitted})` : ''}. El área encargada la revisará.
-            </Text>
-          </Stack>
-        </Paper>
-      </Container>
+      <div className={styles.page}>
+        <div className={styles.stateCard}>
+          <div className={styles.stateInner}>
+            <div className={styles.successIcon} aria-hidden>
+              ✓
+            </div>
+            <h1 className={styles.title}>{successTitle}</h1>
+            <p className={styles.lead}>{successLead}</p>
+            {submitted ? <div className={styles.radicado}>Radicado #{submitted}</div> : null}
+          </div>
+        </div>
+      </div>
     );
   }
 
   return (
-    <Container size='sm' py='xl'>
-      <Paper withBorder radius='md' p='xl' shadow='sm'>
-        <Stack gap='lg'>
-          <div>
-            <Text size='sm' c='dimmed' tt='uppercase' fw={600}>
-              Formulario externo
-            </Text>
-            <Title order={2}>{config?.process_name || 'Solicitud'}</Title>
-            <Text size='sm' c='dimmed' mt={4}>
-              Complete los campos y envíe su solicitud. No necesita iniciar sesión.
-            </Text>
+    <div className={styles.page}>
+      <div className={styles.shell}>
+        <div className={styles.brandBar}>
+          <div className={styles.brandMark}>
+            {logoSrc ? (
+              <div className={styles.logoWrap}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  className={styles.logo}
+                  src={logoSrc}
+                  alt={`Logo ${brandName}`}
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (isFarmalogica && !img.dataset.fallback) {
+                      img.dataset.fallback = '1';
+                      img.src = FARMALOGICA_LOGO_FALLBACK;
+                      return;
+                    }
+                    img.style.display = 'none';
+                  }}
+                />
+              </div>
+            ) : null}
+            <div className={styles.brandText}>
+              <span className={styles.brandName}>{brandName}</span>
+              <span className={styles.brandSub}>{brandSub}</span>
+            </div>
+          </div>
+          <span className={styles.secureHint}>Formulario seguro · sin inicio de sesión</span>
+        </div>
+
+        <header className={styles.hero}>
+          <div className={styles.kicker}>{kicker}</div>
+          <h1 className={styles.title}>{config?.process_name || 'Solicitud'}</h1>
+          <p className={styles.lead}>
+            Complete el formulario por pasos. Al enviarlo se crea la solicitud automáticamente.
+          </p>
+        </header>
+
+        <div className={styles.card}>
+          {steps.length > 1 ? (
+            <div className={styles.steps} role="tablist" aria-label="Pasos del formulario">
+              {steps.map((step, idx) => {
+                const done = idx < safeStep;
+                const active = idx === safeStep;
+                return (
+                  <button
+                    key={step.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={`${styles.stepChip} ${active ? styles.stepChipActive : ''} ${done ? styles.stepChipDone : ''}`}
+                    onClick={() => {
+                      if (idx <= safeStep) setStepIndex(idx);
+                    }}
+                  >
+                    <span className={styles.stepIndex}>{done ? '✓' : idx + 1}</span>
+                    {step.title}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
+          <div className={styles.progressTrack} aria-hidden>
+            <div className={styles.progressFill} style={{ width: `${progressPct}%` }} />
           </div>
 
-          <Divider />
+          <div className={styles.body}>
+            {submitError ? <div className={styles.alert}>{submitError}</div> : null}
 
-          {submitError && (
-            <Alert icon={<IconAlertCircle size={20} />} title='Error' color='red'>
-              {submitError}
-            </Alert>
-          )}
+            {current ? (
+              <>
+                <h2 className={styles.sectionTitle}>{current.title}</h2>
+                <p className={styles.sectionHint}>{current.hint}</p>
+                <div className={styles.grid}>
+                  {current.fields.length === 0 ? (
+                    <p className={styles.sectionHint}>No hay campos en este paso.</p>
+                  ) : (
+                    current.fields.map(renderField)
+                  )}
+                </div>
+              </>
+            ) : null}
 
-          <Stack gap='md'>
-            {visibleFields.length === 0 && (
-              <Text c='dimmed' size='sm'>
-                Este formulario no tiene campos configurados.
-              </Text>
-            )}
-
-            {visibleFields.map((field) => {
-              const raw = fieldValues[field.id];
-              const err = formErrors[field.id];
-
-              if (field.field_type === 'select') {
-                return (
-                  <Select
-                    key={field.id}
-                    label={field.field_label}
-                    placeholder='Seleccione una opción'
-                    required={field.required}
-                    clearable
-                    data={field.options.map((o) => ({
-                      value: o.id.toString(),
-                      label: o.option_label,
-                    }))}
-                    value={typeof raw === 'number' ? raw.toString() : null}
-                    onChange={(value) =>
-                      setValue(field.id, value ? parseInt(value, 10) : undefined)
-                    }
-                    error={err}
-                  />
-                );
-              }
-
-              if (isMoneyField(field.field_label)) {
-                return (
-                  <NumberInput
-                    key={field.id}
-                    label={field.field_label}
-                    placeholder='Ingrese el valor'
-                    required={field.required}
-                    value={raw === undefined || raw === '' ? '' : (raw as number | string)}
-                    onChange={(value) =>
-                      setValue(field.id, value === '' ? undefined : (value as number))
-                    }
-                    thousandSeparator='.'
-                    decimalSeparator=','
-                    decimalScale={0}
-                    allowNegative={false}
-                    hideControls
-                    min={0}
-                    error={err}
-                  />
-                );
-              }
-
-              if (field.field_type === 'number') {
-                return (
-                  <NumberInput
-                    key={field.id}
-                    label={field.field_label}
-                    placeholder='Ingrese un valor'
-                    required={field.required}
-                    value={raw === undefined ? '' : (raw as number | string)}
-                    onChange={(value) =>
-                      setValue(field.id, value === '' ? undefined : (value as number))
-                    }
-                    error={err}
-                  />
-                );
-              }
-
-              if (field.field_type === 'date') {
-                return (
-                  <TextInput
-                    key={field.id}
-                    type='date'
-                    label={field.field_label}
-                    required={field.required}
-                    value={typeof raw === 'string' ? raw : ''}
-                    onChange={(e) => setValue(field.id, e.currentTarget.value)}
-                    error={err}
-                  />
-                );
-              }
-
-              // texto / SAP / tabla y cualquier otro tipo: input de texto simple.
-              return (
-                <TextInput
-                  key={field.id}
-                  label={field.field_label}
-                  placeholder='Ingrese el valor'
-                  required={field.required}
-                  value={typeof raw === 'string' ? raw : ''}
-                  onChange={(e) => setValue(field.id, e.currentTarget.value)}
-                  error={err}
+            {isLast ? (
+              <label className={styles.privacy}>
+                <input
+                  type="checkbox"
+                  checked={privacyOk}
+                  onChange={(e) => setPrivacyOk(e.target.checked)}
                 />
-              );
-            })}
-          </Stack>
+                <span className={styles.privacyText}>
+                  {isPharmacovigilance
+                    ? `Autorizo el tratamiento de mis datos personales para la gestión de farmacovigilancia y el seguimiento del reporte, de acuerdo con la política de privacidad de ${brandName}.`
+                    : 'Autorizo el tratamiento de mis datos personales para gestionar esta solicitud.'}
+                </span>
+              </label>
+            ) : null}
 
-          <Group justify='flex-end' mt='md'>
-            <Button
-              onClick={handleSubmit}
-              loading={submitting}
-              disabled={submitting}
-              leftSection={<IconSend size={16} />}
-            >
-              Enviar solicitud
-            </Button>
-          </Group>
-        </Stack>
-      </Paper>
-    </Container>
+            <div className={styles.footer}>
+              <span className={styles.brandSub}>
+                Paso {safeStep + 1} de {steps.length}
+              </span>
+              <div className={styles.navBtns}>
+                <button
+                  type="button"
+                  className={styles.btn}
+                  onClick={goPrev}
+                  disabled={safeStep === 0 || submitting}
+                >
+                  Anterior
+                </button>
+                {isLast ? (
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.btnPrimary}`}
+                    onClick={handleSubmit}
+                    disabled={submitting}
+                  >
+                    {submitting ? 'Enviando…' : submitLabel}
+                  </button>
+                ) : (
+                  <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={goNext}>
+                    Siguiente
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
