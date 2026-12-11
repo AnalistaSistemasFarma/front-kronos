@@ -125,4 +125,21 @@ describe('portfolio export', () => {
     expect(ws.getRow(7).getCell(6).value).toBeInstanceOf(Date);
     expect(ws.getRow(9).getCell(10).value).toBe(9);
   });
+
+  it('shows every finished project in the KPI, with this month below, like the screen (2026-12-11)', () => {
+    const done = (id: number, end: string) => {
+      const p = project({ idProject: id, name: `F${id}`, company: 'GSS', status: 'finished', start: '2026-02-01', end });
+      return { ...p, schedule: { ...p.schedule!, actualEndDate: end, health: 'closed' as const } };
+    };
+    const model = buildPortfolioExportModel([...projects, done(10, '2026-03-15'), done(11, '2026-12-04')], {
+      today: TODAY,
+      generatedAt: new Date('2026-12-10T15:00:00Z'),
+      viewerEmail: 'a@b.co',
+      filtersText: 'Sin filtros',
+      companyFilterName: null,
+    });
+    const html = portfolioPdfHtml(model, null);
+    expect(html).toContain('<div class="kpi"><b>2</b>Finalizados<small>1 este mes</small></div>');
+    expect(html).not.toContain('Finalizados este mes');
+  });
 });

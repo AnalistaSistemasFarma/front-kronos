@@ -299,16 +299,20 @@ export interface PortfolioKpis {
   inProgress: number;
   delayed: number;
   atRisk: number;
+  /** Every finished project of the list (2026-12-11: the card used to count only this month's). */
+  finished: number;
+  /** Finished projects whose real end falls in the current month (the card's subtitle). */
   finishedThisMonth: number;
 }
 
 export function portfolioKpis(items: readonly PortfolioItem[], today: string): PortfolioKpis {
   const month = today.slice(0, 7);
-  const k: PortfolioKpis = { inProgress: 0, delayed: 0, atRisk: 0, finishedThisMonth: 0 };
+  const k: PortfolioKpis = { inProgress: 0, delayed: 0, atRisk: 0, finished: 0, finishedThisMonth: 0 };
   for (const i of items) {
     if (i.status === 'in_progress') k.inProgress++;
     if (i.health === 'delayed') k.delayed++;
     if (i.health === 'at_risk') k.atRisk++;
+    if (i.status === 'finished') k.finished++;
     if (i.status === 'finished' && i.actualEndDate?.slice(0, 7) === month) k.finishedThisMonth++;
   }
   return k;
