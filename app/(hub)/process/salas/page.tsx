@@ -15,6 +15,7 @@ import {
   Group,
   Loader,
   Modal,
+  Select,
   SimpleGrid,
   Stack,
   Text,
@@ -25,16 +26,19 @@ import {
 import {
   IconAlertTriangle,
   IconCalendarEvent,
+  IconBuilding,
   IconCalendarPlus,
   IconCheck,
   IconChevronRight,
   IconDoor,
   IconLock,
+  IconPlus,
   IconRefresh,
   IconRepeat,
   IconTrash,
 } from '@tabler/icons-react';
 import BookingDrawer, { type RoomOption } from '../../../../components/rooms/BookingDrawer';
+import RoomFormModal from '../../../../components/rooms/RoomFormModal';
 import { formatTime12h } from '../../../../lib/rooms/dates';
 
 /**
@@ -45,19 +49,36 @@ import { formatTime12h } from '../../../../lib/rooms/dates';
  * Permissions (lib/rooms/permissions.ts): '/process/salas' view,
  * '/process/salas/reservar' book and cancel own, '/process/salas/admin'
  * cancel others'. Graph only runs on the server (app/api/rooms/**).
+ * Sites (sedes): the user picks one; rooms are created and deleted only by
+ * the room managers (lib/rooms/managers.ts), via app/api/rooms/catalog.
  * The URL stays in Spanish because it is the menu route users see.
  */
 
 type Level = 'view' | 'book' | 'admin';
 
+interface SiteOption {
+  id: number;
+  name: string;
+}
+
+interface ModuleRoom extends RoomOption {
+  siteId: number;
+  siteName: string;
+}
+
 interface ModuleConfig {
   level: Level | null;
+  canManageRooms?: boolean;
+  catalogReady?: boolean;
+  sites?: SiteOption[];
   configured?: boolean;
   readOnly?: boolean;
   readOnlyMessage?: string;
   today?: string;
-  rooms?: RoomOption[];
+  rooms?: ModuleRoom[];
 }
+
+const ALL_SITES = 'all';
 
 interface RoomEvent {
   id: string;
@@ -73,6 +94,8 @@ interface RoomEvent {
 interface RoomOccupancy {
   id: string;
   name: string;
+  siteId: number;
+  siteName: string;
   events: RoomEvent[];
   error: string | null;
 }
@@ -120,30 +143,39 @@ export default function RoomsPage() {
   const [drawer, setDrawer] = useState<{ open: boolean; room: string | null }>({ open: false, room: null });
   const [pendingCancel, setPendingCancel] = useState<PendingCancel | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [site, setSite] = useState<string>(ALL_SITES);
+  const [roomFormOpen, setRoomFormOpen] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<RoomOccupancy | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const loadConfig = useCallback(async (keepDate: boolean) => {
+    try {
+      const res = await fetch('/api/rooms/config', { cache: 'no-store' });
+      if (!res.ok) throw new Error('No se pudo verificar el acceso al módulo.');
+      const json = (await res.json()) as ModuleConfig;
+      setConfig(json);
+      if (json.today && !keepDate) setDate(json.today);
+      // With a single site there is nothing to choose: select it directly.
+      if (!keepDate && json.sites?.length === 1) setSite(String(json.sites[0].id));
+      if (!json.level) setLoading(false);
+    } catch (err) {
+      setConfig({ level: null });
+      setNotice({ color: 'red', text: err instanceof Error ? err.message : 'Error inesperado.' });
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    if (!session) return;
-    (async () => {
-      try {
-        const res = await fetch('/api/rooms/config', { cache: 'no-store' });
-        if (!res.ok) throw new Error('No se pudo verificar el acceso al módulo.');
-        const json = (await res.json()) as ModuleConfig;
-        setConfig(json);
-        if (json.today) setDate(json.today);
-        if (!json.level) setLoading(false);
-      } catch (err) {
-        setConfig({ level: null });
-        setNotice({ color: 'red', text: err instanceof Error ? err.message : 'Error inesperado.' });
-        setLoading(false);
-      }
-    })();
-  }, [session]);
+    if (session) void loadConfig(false);
+  }, [session, loadConfig]);
 
-  const load = useCallback(async (day: string) => {
+  const load = useCallback(async (day: string, siteFilter: string = ALL_SITES) => {
     if (!day) return;
     setRefreshing(true);
     try {
-      const res = await fetch(`/api/rooms/occupancy?date=${encodeURIComponent(day)}`, { cache: 'no-store' });
+      const q = new URLSearchParams({ date: day });
+      if (siteFilter !== ALL_SITES) q.set('site', siteFilter);
+      const res = await fetch(`/api/rooms/occupancy?${q}`, { cache: 'no-store' });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? 'No se pudo cargar la ocupación.');
       setOccupancy(json.rooms ?? []);
@@ -156,9 +188,29 @@ export default function RoomsPage() {
   }, []);
 
   useEffect(() => {
-    if (config?.level && config.configured && date) void load(date);
+    if (config?.level && config.configured && date) void load(date, site);
     else if (config?.level && config.configured === false) setLoading(false);
-  }, [config, date, load]);
+  }, [config, date, site, load]);
+
+  const confirmDeleteRoom = async () => {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/rooms/catalog/${encodeURIComponent(pendingDelete.id)}`, { method: 'DELETE' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setNotice({ color: 'red', text: json.error ?? 'No se pudo eliminar la sala.' });
+      } else {
+        setNotice({ color: 'green', text: `Sala «${pendingDelete.name}» eliminada del módulo.` });
+        await loadConfig(true);
+      }
+    } catch {
+      setNotice({ color: 'red', text: 'No se pudo conectar con el servidor.' });
+    } finally {
+      setDeleting(false);
+      setPendingDelete(null);
+    }
+  };
 
   const confirmCancel = async (scope: 'day' | 'series') => {
     if (!pendingCancel) return;
@@ -176,7 +228,7 @@ export default function RoomsPage() {
           color: 'green',
           text: scope === 'series' ? 'Se canceló toda la serie.' : 'Se canceló la reunión de este día.',
         });
-        void load(date);
+        void load(date, site);
       }
     } catch {
       setNotice({ color: 'red', text: 'No se pudo conectar con el servidor.' });
@@ -220,8 +272,13 @@ export default function RoomsPage() {
   }
 
   const userCanBook = config.level === 'book' || config.level === 'admin';
+  const canManage = Boolean(config.canManageRooms);
   const today = config.today ?? date;
   const isToday = date === today;
+  const sites = config.sites ?? [];
+  const siteRooms = (config.rooms ?? []).filter((r) => site === ALL_SITES || String(r.siteId) === site);
+  const selectedSiteName = sites.find((s) => String(s.id) === site)?.name ?? null;
+  const showSiteOnCards = site === ALL_SITES && sites.length > 1;
 
   return (
     <div style={{ minHeight: '100vh', backgroundColor: 'var(--mantine-color-body)' }}>
@@ -241,14 +298,41 @@ export default function RoomsPage() {
                 Ocupación y reservas de las salas de reuniones
               </Text>
             </div>
-            {userCanBook && config.configured && (
-              <Button leftSection={<IconCalendarPlus size={18} />} onClick={() => setDrawer({ open: true, room: null })}>
-                Reservar
-              </Button>
-            )}
+            <Group gap="sm">
+              {canManage && (
+                <Button
+                  variant="light"
+                  leftSection={<IconPlus size={18} />}
+                  onClick={() => setRoomFormOpen(true)}
+                  disabled={!config.catalogReady}
+                  title={config.catalogReady ? undefined : 'Falta crear el catálogo de salas en la base de datos.'}
+                >
+                  Crear sala
+                </Button>
+              )}
+              {userCanBook && config.configured && siteRooms.length > 0 && (
+                <Button leftSection={<IconCalendarPlus size={18} />} onClick={() => setDrawer({ open: true, room: null })}>
+                  Reservar
+                </Button>
+              )}
+            </Group>
           </Flex>
 
           <Group mt="md" gap="sm" align="flex-end" wrap="wrap">
+            {sites.length > 1 && (
+              <Select
+                label="Sede"
+                leftSection={<IconBuilding size={16} />}
+                data={[
+                  { value: ALL_SITES, label: 'Todas las sedes' },
+                  ...sites.map((s) => ({ value: String(s.id), label: s.name })),
+                ]}
+                value={site}
+                onChange={(v) => setSite(v ?? ALL_SITES)}
+                allowDeselect={false}
+                style={{ minWidth: 200 }}
+              />
+            )}
             <TextInput
               type="date"
               label="Fecha"
@@ -260,7 +344,7 @@ export default function RoomsPage() {
               Hoy
             </Button>
             <Tooltip label="Refrescar">
-              <ActionIcon variant="light" size="lg" onClick={() => load(date)} loading={refreshing} aria-label="Refrescar">
+              <ActionIcon variant="light" size="lg" onClick={() => load(date, site)} loading={refreshing} aria-label="Refrescar">
                 <IconRefresh size={18} />
               </ActionIcon>
             </Tooltip>
@@ -268,9 +352,17 @@ export default function RoomsPage() {
           {date && (
             <Text size="sm" c="dimmed" mt="xs" tt="capitalize">
               {longDate(date)}
+              {sites.length === 1 ? ` · ${sites[0].name}` : ''}
             </Text>
           )}
         </Card>
+
+        {canManage && config.catalogReady === false && (
+          <Alert color="yellow" icon={<IconAlertTriangle size={16} />} mb="md" variant="light">
+            El catálogo de salas aún no está creado en la base de datos: por ahora se muestran las salas configuradas en
+            el servidor y no se pueden crear ni eliminar salas.
+          </Alert>
+        )}
 
         {config.readOnly && (
           <Alert color="yellow" icon={<IconLock size={16} />} mb="md" variant="light">
@@ -295,19 +387,48 @@ export default function RoomsPage() {
           </Alert>
         )}
 
+        {!loading && occupancy.length === 0 && (
+          <Alert color="gray" variant="light" mb="md">
+            {canManage ? 'No hay salas en esta sede. Use «Crear sala» para agregar una.' : 'No hay salas en esta sede.'}
+          </Alert>
+        )}
+
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
           {occupancy.map((room) => {
             const busyNow = room.events.some((e) => isOngoing(e, isToday));
             return (
               <Card key={room.id} shadow="sm" radius="md" withBorder p="lg">
                 <Group justify="space-between" mb="sm" wrap="nowrap">
-                  <Group gap="xs" wrap="nowrap">
+                  <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
                     <IconDoor size={20} />
-                    <Text fw={600}>{room.name}</Text>
+                    <div style={{ minWidth: 0 }}>
+                      <Text fw={600} truncate>
+                        {room.name}
+                      </Text>
+                      {showSiteOnCards && (
+                        <Text size="xs" c="dimmed" truncate>
+                          {room.siteName}
+                        </Text>
+                      )}
+                    </div>
                   </Group>
-                  <Badge color={busyNow ? 'red' : 'green'} variant="light">
-                    {busyNow ? 'Ocupada ahora' : isToday ? 'Libre ahora' : `${room.events.length} reuniones`}
-                  </Badge>
+                  <Group gap={4} wrap="nowrap">
+                    <Badge color={busyNow ? 'red' : 'green'} variant="light">
+                      {busyNow ? 'Ocupada ahora' : isToday ? 'Libre ahora' : `${room.events.length} reuniones`}
+                    </Badge>
+                    {canManage && config.catalogReady && (
+                      <Tooltip label="Eliminar sala">
+                        <ActionIcon
+                          variant="subtle"
+                          color="red"
+                          onClick={() => setPendingDelete(room)}
+                          aria-label={`Eliminar sala ${room.name}`}
+                        >
+                          <IconTrash size={16} />
+                        </ActionIcon>
+                      </Tooltip>
+                    )}
+                  </Group>
                 </Group>
 
                 {room.error ? (
@@ -391,11 +512,44 @@ export default function RoomsPage() {
         </SimpleGrid>
       </div>
 
-      {userCanBook && config.rooms && (
+      {canManage && (
+        <RoomFormModal
+          opened={roomFormOpen}
+          onClose={() => setRoomFormOpen(false)}
+          siteNames={sites.map((s) => s.name)}
+          initialSite={selectedSiteName}
+          onCreated={(text) => {
+            setRoomFormOpen(false);
+            setNotice({ color: 'green', text });
+            void loadConfig(true);
+          }}
+        />
+      )}
+
+      <Modal opened={Boolean(pendingDelete)} onClose={() => setPendingDelete(null)} title="Eliminar sala" centered>
+        {pendingDelete && (
+          <Stack gap="sm">
+            <Text size="sm">
+              ¿Eliminar «{pendingDelete.name}» ({pendingDelete.siteName}) del módulo? Dejará de verse y no se podrá
+              reservar desde SynerLink. No se borra el buzón de la sala ni sus reuniones en Microsoft 365.
+            </Text>
+            <Group justify="flex-end" gap="sm">
+              <Button variant="default" onClick={() => setPendingDelete(null)} disabled={deleting}>
+                Volver
+              </Button>
+              <Button color="red" loading={deleting} onClick={confirmDeleteRoom} leftSection={<IconTrash size={16} />}>
+                Eliminar sala
+              </Button>
+            </Group>
+          </Stack>
+        )}
+      </Modal>
+
+      {userCanBook && siteRooms.length > 0 && (
         <BookingDrawer
           opened={drawer.open}
           onClose={() => setDrawer({ open: false, room: null })}
-          rooms={config.rooms}
+          rooms={siteRooms}
           today={today}
           initialDate={date}
           initialRoom={drawer.room}
@@ -404,7 +558,7 @@ export default function RoomsPage() {
           onBooked={(text) => {
             setDrawer({ open: false, room: null });
             setNotice({ color: 'green', text });
-            void load(date);
+            void load(date, site);
           }}
         />
       )}

@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import { parseRooms, toPublicRooms, DEFAULT_SITE_NAME } from '../config';
+import { ROOM_MANAGERS, isRoomManager, validateNewRoom } from '../managers';
+
+describe('room managers', () => {
+  it('only Nicolás Rivera and Cristian Baldión', () => {
+    expect([...ROOM_MANAGERS].sort()).toEqual(['cristian.baldion@gsslatam.com', 'nicolas.rivera@gsslatam.com']);
+  });
+  it('matches case-insensitively and rejects everyone else', () => {
+    expect(isRoomManager('Cristian.Baldion@gsslatam.com ')).toBe(true);
+    expect(isRoomManager('nicolas.rivera@gsslatam.com')).toBe(true);
+    expect(isRoomManager('someone@gsslatam.com')).toBe(false);
+    expect(isRoomManager('')).toBe(false);
+    expect(isRoomManager(null)).toBe(false);
+    expect(isRoomManager('cristian.baldion@gsslatam.com.evil.com')).toBe(false);
+  });
+});
+
+describe('new room validation', () => {
+  const ok = { siteName: ' Bogotá  Calle 100 ', name: 'Sala 3', mailbox: ' Sala3@GssLatam.com ', windowDays: 15 };
+  it('normalizes a valid room', () => {
+    expect(validateNewRoom(ok)).toEqual({
+      siteName: 'Bogotá Calle 100',
+      name: 'Sala 3',
+      mailbox: 'sala3@gsslatam.com',
+      windowDays: 15,
+    });
+  });
+  it('requires site, name and a valid mailbox', () => {
+    expect(validateNewRoom({ ...ok, siteName: ' ' })).toMatch(/sede/);
+    expect(validateNewRoom({ ...ok, name: '' })).toMatch(/nombre de la sala/);
+    expect(validateNewRoom({ ...ok, mailbox: 'not-an-email' })).toMatch(/buzón/);
+  });
+  it('booking window between 1 and 1080 days', () => {
+    expect(validateNewRoom({ ...ok, windowDays: 0 })).toMatch(/ventana/);
+    expect(validateNewRoom({ ...ok, windowDays: 2.5 })).toMatch(/ventana/);
+    expect(validateNewRoom({ ...ok, windowDays: 365 })).toMatchObject({ windowDays: 365 });
+  });
+});
+
+describe('sites', () => {
+  it('rooms from SALAS_ROOMS go to the default site', () => {
+    const rooms = parseRooms('quietroom@gsslatam.com|Quiet Room');
+    expect(toPublicRooms(rooms)).toEqual([
+      { id: 'quietroom', name: 'Quiet Room', windowDays: 10, siteId: 0, siteName: DEFAULT_SITE_NAME },
+    ]);
+  });
+});

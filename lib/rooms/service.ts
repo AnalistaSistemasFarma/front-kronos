@@ -1,12 +1,6 @@
 import 'server-only';
-import {
-  READ_ONLY_MESSAGE,
-  environmentRooms,
-  graphCredentials,
-  isReadOnly,
-  type GraphCredentials,
-  type Room,
-} from './config';
+import { loadCatalog } from './catalog';
+import { READ_ONLY_MESSAGE, graphCredentials, isReadOnly, type GraphCredentials, type Room } from './config';
 import { GRAPH_TIME_ZONE, bogotaMs, isDate, todayBogota } from './dates';
 import {
   calendarView,
@@ -16,6 +10,7 @@ import {
   isBusy,
   isPrivate,
   localTimes,
+  GraphError,
   type GraphEvent,
 } from './graph';
 import { canBook, canCancel, type RoomsLevel } from './permissions';
@@ -55,6 +50,8 @@ export interface RoomEvent {
 export interface RoomOccupancy {
   id: string;
   name: string;
+  siteId: number;
+  siteName: string;
   events: RoomEvent[];
   error: string | null;
 }
@@ -64,14 +61,35 @@ interface Context {
   rooms: Room[];
 }
 
-/** Environment configuration; BookingError 503 if something is missing. */
-export function getContext(): Context {
+/** Graph credentials and room catalog; BookingError 503 if something is missing. */
+export async function getContext(): Promise<Context> {
   const cred = graphCredentials();
-  const rooms = environmentRooms();
-  if (!cred || rooms.length === 0) {
+  const { rooms } = await loadCatalog();
+  if (!cred) {
     throw new BookingError('El módulo de salas no está configurado en este ambiente.', 503);
   }
   return { cred, rooms };
+}
+
+/**
+ * Checks that a mailbox exists in Microsoft 365 and its calendar can be read,
+ * before registering it as a room. (Creating the room mailbox itself is done
+ * in Exchange, outside SynerLink.)
+ */
+export async function verifyRoomMailbox(mailbox: string): Promise<void> {
+  const cred = graphCredentials();
+  if (!cred) throw new BookingError('El módulo de salas no está configurado en este ambiente.', 503);
+  try {
+    await calendarView(cred, mailbox, todayBogota());
+  } catch (err) {
+    if (err instanceof GraphError && err.status === 404) {
+      throw new BookingError(
+        'Ese buzón no existe en Microsoft 365. Primero se crea el buzón de sala en Exchange y luego se agrega aquí.',
+        400
+      );
+    }
+    throw err;
+  }
 }
 
 function roomById(rooms: Room[], id: string): Room {
@@ -109,21 +127,24 @@ function toRoomEvent(e: GraphEvent, day: string, sessionEmail: string, level: Ro
 export async function getDayOccupancy(
   date: string,
   sessionEmail: string,
-  level: RoomsLevel | null
+  level: RoomsLevel | null,
+  siteId: number | null = null
 ): Promise<RoomOccupancy[]> {
   if (!isDate(date)) throw new BookingError('La fecha no es válida.');
-  const { cred, rooms } = getContext();
+  const { cred, rooms } = await getContext();
+  const visible = siteId === null ? rooms : rooms.filter((r) => r.siteId === siteId);
   return Promise.all(
-    rooms.map(async (room) => {
+    visible.map(async (room) => {
+      const site = { siteId: room.siteId, siteName: room.siteName };
       try {
         const events = (await calendarView(cred, room.mailbox, date))
           .filter(isBusy)
           .map((e) => toRoomEvent(e, date, sessionEmail, level))
           .sort((a, b) => a.startTime.localeCompare(b.startTime) || a.endTime.localeCompare(b.endTime));
-        return { id: room.id, name: room.name, events, error: null };
+        return { id: room.id, name: room.name, ...site, events, error: null };
       } catch (err) {
         console.error(`[rooms] occupancy of ${room.id}:`, err instanceof Error ? err.message : err);
-        return { id: room.id, name: room.name, events: [], error: 'No se pudo leer el calendario de esta sala.' };
+        return { id: room.id, name: room.name, ...site, events: [], error: 'No se pudo leer el calendario de esta sala.' };
       }
     })
   );
@@ -199,7 +220,7 @@ export async function createBooking(
 ): Promise<BookingResult> {
   if (!canBook(level)) throw new BookingError('No tiene permiso para reservar salas.', 403);
   validateRequest(r);
-  const { cred, rooms } = getContext();
+  const { cred, rooms } = await getContext();
   const room = roomById(rooms, r.roomId);
   const attendees = parseAttendees(r.attendees);
   const dates = expandDates(r.date, r.recurrence ?? { type: 'none' });
@@ -285,7 +306,7 @@ export async function cancelBooking(
   if (!level) throw new BookingError('No tiene acceso al módulo de salas.', 403);
   if (!isDate(params.date)) throw new BookingError('La fecha no es válida.');
   if (!params.iCalUId) throw new BookingError('Falta la reunión.');
-  const { cred, rooms } = getContext();
+  const { cred, rooms } = await getContext();
   const room = roomById(rooms, params.roomId);
 
   const inRoom = (await calendarView(cred, room.mailbox, params.date)).find((e) => e.iCalUId === params.iCalUId);
