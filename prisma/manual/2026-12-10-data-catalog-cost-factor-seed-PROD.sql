@@ -3,12 +3,12 @@
   for the general release approved by Nicolás Rivera ("De una todos", SynerLink prod conv 1, msg 51042).
   Changes: the database check (KRONOSDB) and a guard that the company ids 1, 2, 3 and 6 are the same companies as in
   PRUEBAS (FARMALOGICA, RYAN, ONELATAMPHARMA, MEDITRACK). Run AFTER 2026-12-10-data-catalog-value-map-PROD.sql.
-  Nicolás corrects the map in the data catalog admin screen (Factor de costo).
+  Nicolas Rivera corrects the map in the data catalog admin screen (cost factor tab).
 */
 /*
   PRUEBAS: default cost factor map (value map cost_factor), seeded from the REAL item groups and GL accounts
   of purchase order lines since 2025-01-01 in the 7 PRUEBAS companies (registros/po-probe-143728.log,
-  registros/account-probe-*.log). Nicolás corrects it in Administración > Catálogo de datos > Factor de costo.
+  registros/account-probe-*.log). Nicolas Rivera corrects it in the data catalog admin screen (cost factor tab).
   Rule: the longest GL account prefix of the line wins (company rule before "all"), then the item group.
   74 rows. Only inserts missing rows (idempotent).
   SQL RULE 2026-11-25: one batch, XACT_ABORT, LOCK_TIMEOUT 5000, validation -> COMMIT or ROLLBACK+THROW.
