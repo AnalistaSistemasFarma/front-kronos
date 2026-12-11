@@ -193,7 +193,10 @@ describe('catalog sources derive week from the date column', () => {
       const r = await resolveInteractive(viewer, page.root, EMPTY_STATE, deps);
       expect(r.blocks[0].leaf).toMatchObject({ kind: 'chart', chartType: 'heatmap', labels: CHRONO });
       const leaf = r.blocks[0].leaf as unknown as { series: Array<{ name: string; values: number[] }> };
-      expect(Object.fromEntries(leaf.series.map((s) => [s.name, s.values]))).toEqual({ Pagos: [1, 1, 0, 1], Compras: [0, 0, 1, 1] });
+      expect([...leaf.series].sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+        { name: 'Compras', values: [0, 0, 1, 1] },
+        { name: 'Pagos', values: [1, 1, 0, 1] },
+      ]);
       expect(r.blocks[0].interaction).toMatchObject({ columns: { dimension: 'week', dimensionLabel: 'Semana', keys: CHRONO } });
     } finally {
       vi.useRealTimers();
