@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 const h = vi.hoisted(() => {
   const db = {
-    chatProject: { count: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
+    chatProject: { count: vi.fn(), findMany: vi.fn(async () => []), create: vi.fn(), updateMany: vi.fn() },
     chatProjectAgent: { findMany: vi.fn(), createMany: vi.fn(), delete: vi.fn() },
     chatConversation: { count: vi.fn() },
     subprocessUserCompany: { findMany: vi.fn(async () => []) },
