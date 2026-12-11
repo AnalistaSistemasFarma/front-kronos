@@ -6,12 +6,16 @@ import { useMediaQuery } from '@mantine/hooks';
 import { IconAlertTriangle, IconCalendarMonth, IconCheck, IconKey, IconPlus, IconTicket, IconTimeline, IconX } from '@tabler/icons-react';
 import AgentAvatar from '../../chat/AgentAvatar';
 import { ESTADO_VISUAL_COLOR, ESTADO_VISUAL_LABELS, ZOOM_LABELS, ZOOMS, type EstadoVisual, type EventoCalendario, type ZoomGantt } from '../../../lib/proyectos/cronograma-rules';
-import type { CronogramaDto, PropuestaDto, ProyectoDetalleDto } from '../../../lib/proyectos/tipos';
+import type { CronogramaDto, ProjectScheduleDto, PropuestaDto, ProyectoDetalleDto } from '../../../lib/proyectos/tipos';
+import { ScheduleSummary, withLiveTasks } from '../portfolio/ScheduleParts';
+import ProjectScheduleModal from '../portfolio/ProjectScheduleModal';
 import { apiGet, apiSend, fechaCorta } from '../api';
 import { ConfirmarModal } from '../modales';
 import { CONSULTA_ESCRITORIO, type Aviso } from '../ui';
 import CalendarioProyecto from './CalendarioProyecto';
 import Gantt from './Gantt';
+import ScheduleExportButton from './ScheduleExportButton';
+import { FullscreenButton, TimelineFrame, useTimelineFullscreen } from './TimelineFullscreen';
 import { DetalleSolicitudModal, DetalleTareaModal, GestionarAsistenteModal, TareaModal } from './modales-cronograma';
 import { coloresDe, eventosDeCronograma, gruposGantt, type ItemGantt } from './modelo';
 import css from './cronograma.module.css';
@@ -33,8 +37,11 @@ export default function SeccionCronograma({
   version,
   avisar,
   onVincularSolicitud,
+  onScheduleChange,
 }: {
   proyecto: ProyectoDetalleDto;
+  /** Project dates/status saved (2026-12-10): the page updates its header. */
+  onScheduleChange?: (s: ProjectScheduleDto) => void;
   /** Cambia cuando el proyecto se recarga (p. ej. tras vincular una solicitud). */
   version: number;
   avisar: (a: Aviso) => void;
@@ -52,9 +59,12 @@ export default function SeccionCronograma({
   const [idSolicitud, setIdSolicitud] = useState<number | null>(null);
   const [editando, setEditando] = useState(false);
   const [decidiendo, setDecidiendo] = useState<number | null>(null);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   // En el celular las propuestas arrancan plegadas (un aviso de una línea) para no tapar el cronograma.
   const [verPropuestas, setVerPropuestas] = useState<boolean | null>(null);
   const propuestasAbiertas = verPropuestas ?? escritorio;
+  // Full screen of the timeline (2026-12-10): the toolbar, the legend and the chart.
+  const fs = useTimelineFullscreen();
 
   const cargar = useCallback(async () => {
     const r = await apiGet<{ cronograma: CronogramaDto }>(`/api/proyectos/${proyecto.idProject}/cronograma`, 'No se pudo cargar el cronograma.');
@@ -69,6 +79,12 @@ export default function SeccionCronograma({
   }, [cargar, version]);
 
   const grupos = useMemo(() => (datos ? gruposGantt(datos, porResponsable) : []), [datos, porResponsable]);
+  // Project schedule (2026-12-10): progress and health recomputed with the tasks loaded here, so a
+  // task change shows at once; the Gantt is aligned to the project dates.
+  const schedule = useMemo(
+    () => (proyecto.schedule ? withLiveTasks(proyecto.schedule, datos ? datos.tasks : null) : null),
+    [proyecto.schedule, datos]
+  );
   const eventos = useMemo(() => (datos ? eventosDeCronograma(datos) : []), [datos]);
   const tarea = datos?.tasks.find((t) => t.id === idTarea) ?? null;
   const solicitud = datos?.requests.find((s) => s.idRequest === idSolicitud) ?? null;
@@ -155,6 +171,20 @@ export default function SeccionCronograma({
 
   return (
     <Stack gap='sm' data-testid='cronograma'>
+      {schedule && <ScheduleSummary schedule={schedule} canEdit={proyecto.canEditSchedule === true} onEdit={() => setScheduleOpen(true)} />}
+      {schedule && proyecto.canEditSchedule && (
+        <ProjectScheduleModal
+          opened={scheduleOpen}
+          idProject={proyecto.idProject}
+          schedule={schedule}
+          onClose={() => setScheduleOpen(false)}
+          onSaved={(s) => {
+            setScheduleOpen(false);
+            onScheduleChange?.(s);
+            avisar({ tipo: 'ok', texto: 'Fechas y estado del proyecto guardados.' });
+          }}
+        />
+      )}
       {datos.avisos.map((a) => (
         <Alert key={a} color='yellow' radius='md' icon={<IconAlertTriangle size={18} />} py={8}>
           {a}
@@ -220,116 +250,138 @@ export default function SeccionCronograma({
         </Card>
       )}
 
-      <div className={css.barra}>
-        <SegmentedControl
-          value={vista}
-          onChange={(v) => setVista(v as 'gantt' | 'calendario')}
-          data={[
-            { value: 'gantt', label: <Group gap={6} wrap='nowrap'><IconTimeline size={16} /><span>Cronograma</span></Group> },
-            { value: 'calendario', label: <Group gap={6} wrap='nowrap'><IconCalendarMonth size={16} /><span>Calendario</span></Group> },
-          ]}
-          data-testid='cronograma-vista'
-        />
-        {vista === 'gantt' && (
-          <SegmentedControl value={zoom} onChange={(v) => setZoom(v as ZoomGantt)} data={ZOOMS.map((z) => ({ value: z, label: ZOOM_LABELS[z] }))} data-testid='cronograma-zoom' />
+      <TimelineFrame fs={fs} title={`Cronograma · ${proyecto.name}`} testId='cronograma-marco'>
+        <div className={css.barra}>
+          <SegmentedControl
+            value={vista}
+            onChange={(v) => setVista(v as 'gantt' | 'calendario')}
+            data={[
+              { value: 'gantt', label: <Group gap={6} wrap='nowrap'><IconTimeline size={16} /><span>Cronograma</span></Group> },
+              { value: 'calendario', label: <Group gap={6} wrap='nowrap'><IconCalendarMonth size={16} /><span>Calendario</span></Group> },
+            ]}
+            data-testid='cronograma-vista'
+          />
+          {vista === 'gantt' && (
+            <SegmentedControl value={zoom} onChange={(v) => setZoom(v as ZoomGantt)} data={ZOOMS.map((z) => ({ value: z, label: ZOOM_LABELS[z] }))} data-testid='cronograma-zoom' />
+          )}
+          <Group gap={6} ml={escritorio ? 'auto' : undefined} wrap='wrap'>
+            {!vacio && (
+              <ScheduleExportButton
+                idProject={proyecto.idProject}
+                groupByResponsible={porResponsable}
+                compact={!escritorio}
+                onError={(texto) => avisar({ tipo: 'error', texto })}
+              />
+            )}
+            {!vacio && !fs.active && <FullscreenButton fs={fs} compact={!escritorio} testId='cronograma-pantalla-completa' />}
+            {datos.capabilities.vincular && (
+              <Button variant='default' leftSection={<IconTicket size={16} />} onClick={onVincularSolicitud}>
+                Vincular solicitud
+              </Button>
+            )}
+            {!proyecto.archived && (
+              <Button variant='default' leftSection={<IconKey size={16} />} onClick={() => setModal('asistente')} data-testid='cronograma-asistente'>
+                {escritorio ? 'Gestionar con un asistente' : 'Asistente'}
+              </Button>
+            )}
+            {datos.capabilities.crear && (
+              <Button
+                leftSection={<IconPlus size={16} />}
+                onClick={() => {
+                  setEditando(false);
+                  setModal('tarea');
+                }}
+                data-testid='cronograma-nueva-tarea'
+              >
+                Nueva tarea
+              </Button>
+            )}
+          </Group>
+        </div>
+
+        {vista === 'gantt' && !vacio && (
+          <Group justify='space-between' gap='xs' wrap='wrap'>
+            <div className={css.leyenda} aria-label='Colores por estado'>
+              {schedule && (
+                <Group gap={4} wrap='nowrap'>
+                  <span aria-hidden style={{ display: 'inline-block', width: 0, height: 12, borderLeft: '2px dashed var(--mantine-color-violet-filled)' }} />
+                  <Text size='xs' c='dimmed'>
+                    Inicio y fin planeado del proyecto
+                  </Text>
+                </Group>
+              )}
+              {LEYENDA.map((e) => (
+                <Group key={e} gap={4} wrap='nowrap'>
+                  <span className={css.punto} style={{ ...(coloresDe(e, ESTADO_VISUAL_COLOR[e]) as CSSProperties), background: `var(--mantine-color-${ESTADO_VISUAL_COLOR[e]}-filled)` }} />
+                  <Text size='xs' c='dimmed'>
+                    {ESTADO_VISUAL_LABELS[e]}
+                  </Text>
+                </Group>
+              ))}
+            </div>
+            {datos.tasks.length > 0 && <Switch size='sm' label='Agrupar por responsable' checked={porResponsable} onChange={(e) => setPorResponsable(e.currentTarget.checked)} data-testid='cronograma-agrupar' />}
+          </Group>
         )}
-        <Group gap={6} ml={escritorio ? 'auto' : undefined} wrap='wrap'>
-          {datos.capabilities.vincular && (
-            <Button variant='default' leftSection={<IconTicket size={16} />} onClick={onVincularSolicitud}>
-              Vincular solicitud
-            </Button>
-          )}
-          {!proyecto.archived && (
-            <Button variant='default' leftSection={<IconKey size={16} />} onClick={() => setModal('asistente')} data-testid='cronograma-asistente'>
-              {escritorio ? 'Gestionar con un asistente' : 'Asistente'}
-            </Button>
-          )}
-          {datos.capabilities.crear && (
-            <Button
-              leftSection={<IconPlus size={16} />}
-              onClick={() => {
-                setEditando(false);
-                setModal('tarea');
+
+        <div className={css.fullscreenBody}>
+          {vacio ? (
+            <Stack align='center' gap={6} py='xl' px='sm' data-testid='cronograma-vacio'>
+              <ThemeIcon size={44} radius='xl' variant='light'>
+                <IconTimeline size={24} />
+              </ThemeIcon>
+              <Text fw={600}>El cronograma está vacío</Text>
+              <Text size='sm' c='dimmed' ta='center' maw={420}>
+                {datos.capabilities.crear
+                  ? 'Cree la primera tarea o vincule una solicitud: aparecerán aquí con sus fechas, y también en el calendario.'
+                  : 'Cuando el dueño o un editor agreguen tareas o vinculen solicitudes, aparecerán aquí.'}
+              </Text>
+            </Stack>
+          ) : vista === 'gantt' ? (
+            <Gantt
+              grupos={grupos}
+              hoy={datos.hoy}
+              zoom={zoom}
+              expandidas={expandidas}
+              projectBounds={schedule ? { startDate: schedule.startDate, plannedEndDate: schedule.plannedEndDate, actualEndDate: schedule.actualEndDate } : undefined}
+              onAlternar={(k) => {
+                const n = new Set(expandidas);
+                if (n.has(k)) n.delete(k);
+                else n.add(k);
+                setExpandidas(n);
               }}
-              data-testid='cronograma-nueva-tarea'
-            >
-              Nueva tarea
-            </Button>
+              onAbrir={abrirItem}
+            />
+          ) : (
+            <CalendarioProyecto eventos={eventos} hoy={datos.hoy} onAbrir={abrirEvento} />
           )}
-        </Group>
-      </div>
+        </div>
 
-      {vista === 'gantt' && !vacio && (
-        <Group justify='space-between' gap='xs' wrap='wrap'>
-          <div className={css.leyenda} aria-label='Colores por estado'>
-            {LEYENDA.map((e) => (
-              <Group key={e} gap={4} wrap='nowrap'>
-                <span className={css.punto} style={{ ...(coloresDe(e, ESTADO_VISUAL_COLOR[e]) as CSSProperties), background: `var(--mantine-color-${ESTADO_VISUAL_COLOR[e]}-filled)` }} />
-                <Text size='xs' c='dimmed'>
-                  {ESTADO_VISUAL_LABELS[e]}
-                </Text>
-              </Group>
-            ))}
-          </div>
-          {datos.tasks.length > 0 && <Switch size='sm' label='Agrupar por responsable' checked={porResponsable} onChange={(e) => setPorResponsable(e.currentTarget.checked)} data-testid='cronograma-agrupar' />}
-        </Group>
-      )}
-
-      {vacio ? (
-        <Stack align='center' gap={6} py='xl' px='sm' data-testid='cronograma-vacio'>
-          <ThemeIcon size={44} radius='xl' variant='light'>
-            <IconTimeline size={24} />
-          </ThemeIcon>
-          <Text fw={600}>El cronograma está vacío</Text>
-          <Text size='sm' c='dimmed' ta='center' maw={420}>
-            {datos.capabilities.crear
-              ? 'Cree la primera tarea o vincule una solicitud: aparecerán aquí con sus fechas, y también en el calendario.'
-              : 'Cuando el dueño o un editor agreguen tareas o vinculen solicitudes, aparecerán aquí.'}
-          </Text>
-        </Stack>
-      ) : vista === 'gantt' ? (
-        <Gantt
-          grupos={grupos}
+        <TareaModal opened={modal === 'tarea'} idProject={proyecto.idProject} cronograma={datos} tarea={editando ? tarea : null} onClose={() => setModal(null)} onGuardada={(t) => listo(t)} />
+        <DetalleTareaModal
+          opened={modal === 'detalleTarea'}
+          idProject={proyecto.idProject}
+          tarea={tarea}
           hoy={datos.hoy}
-          zoom={zoom}
-          expandidas={expandidas}
-          onAlternar={(k) => {
-            const n = new Set(expandidas);
-            if (n.has(k)) n.delete(k);
-            else n.add(k);
-            setExpandidas(n);
+          onClose={() => setModal(null)}
+          onEditar={() => {
+            setEditando(true);
+            setModal('tarea');
           }}
-          onAbrir={abrirItem}
+          onBorrar={() => setModal('borrar')}
         />
-      ) : (
-        <CalendarioProyecto eventos={eventos} hoy={datos.hoy} onAbrir={abrirEvento} />
-      )}
-
-      <TareaModal opened={modal === 'tarea'} idProject={proyecto.idProject} cronograma={datos} tarea={editando ? tarea : null} onClose={() => setModal(null)} onGuardada={(t) => listo(t)} />
-      <DetalleTareaModal
-        opened={modal === 'detalleTarea'}
-        idProject={proyecto.idProject}
-        tarea={tarea}
-        hoy={datos.hoy}
-        onClose={() => setModal(null)}
-        onEditar={() => {
-          setEditando(true);
-          setModal('tarea');
-        }}
-        onBorrar={() => setModal('borrar')}
-      />
-      <DetalleSolicitudModal opened={modal === 'detalleSolicitud'} idProject={proyecto.idProject} solicitud={solicitud} hoy={datos.hoy} onClose={() => setModal(null)} onGuardada={(t) => listo(t, false)} />
-      <GestionarAsistenteModal opened={modal === 'asistente'} proyecto={proyecto} onClose={() => setModal(null)} onListo={(t) => avisar({ tipo: 'ok', texto: t })} />
-      <ConfirmarModal
-        opened={modal === 'borrar'}
-        titulo='Borrar la tarea'
-        texto={`${tarea?.title ?? ''} sale del cronograma. El historial de cambios se conserva.`}
-        accion='Borrar'
-        color='red'
-        cargando={false}
-        onClose={() => setModal('detalleTarea')}
-        onConfirmar={() => void borrar()}
-      />
+        <DetalleSolicitudModal opened={modal === 'detalleSolicitud'} idProject={proyecto.idProject} solicitud={solicitud} hoy={datos.hoy} onClose={() => setModal(null)} onGuardada={(t) => listo(t, false)} />
+        <GestionarAsistenteModal opened={modal === 'asistente'} proyecto={proyecto} onClose={() => setModal(null)} onListo={(t) => avisar({ tipo: 'ok', texto: t })} />
+        <ConfirmarModal
+          opened={modal === 'borrar'}
+          titulo='Borrar la tarea'
+          texto={`${tarea?.title ?? ''} sale del cronograma. El historial de cambios se conserva.`}
+          accion='Borrar'
+          color='red'
+          cargando={false}
+          onClose={() => setModal('detalleTarea')}
+          onConfirmar={() => void borrar()}
+        />
+      </TimelineFrame>
     </Stack>
   );
 }

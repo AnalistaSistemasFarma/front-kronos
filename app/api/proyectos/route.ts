@@ -18,6 +18,9 @@ import { estadosTrabajandoVisibles } from '../../../lib/proyectos/estado-agente-
 import { cargarOperadoresPases, normalizarMotivo, normalizarPolitica, type PoliticaEntrada } from '../../../lib/proyectos/permisos-agentes-rules';
 import { catalogoActivo, ErrorPermisos, guardarPolitica, puedeGestionarPermisos, tablaNoExiste } from '../../../lib/proyectos/permisos-agentes';
 import { agentesDeNegocio, avisoSinCodigo, pideCodigo } from '../../../lib/proyectos/agentes-desarrollo-rules';
+import { hoyBogota } from '../../../lib/proyectos/cronograma-rules';
+import { normalizeProjectSchedule } from '../../../lib/proyectos/schedule-rules';
+import { scheduleCreateData } from '../../../lib/proyectos/schedule';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,6 +47,9 @@ export const dynamic = 'force-dynamic';
  *        tareas, archivos, vínculos), con perfil «sin-conectores» y sin
  *        sugerencia de equipo. Los asistentes se agregan después en
  *        /api/proyectos/[id]/agentes.
+ *        SCHEDULE (2026-12-10): startDate and plannedEndDate (YYYY-MM-DD) are REQUIRED;
+ *        status? (planned | in_progress | on_hold, default by the start date) and
+ *        progressOverride? are optional (lib/proyectos/schedule-rules.ts).
  *
  * SEGURIDAD
  *   - La persona sale de la SESIÓN; el dueño es SIEMPRE quien crea.
@@ -110,6 +116,14 @@ export async function POST(request: NextRequest) {
     const idCompany = Number(payload.idCompany);
     if (!Number.isInteger(idCompany) || idCompany <= 0) return badRequest('Escoja la empresa del proyecto.');
 
+    // Project schedule (2026-12-10): start and planned end are required on create.
+    const schedule = normalizeProjectSchedule(
+      { startDate: payload.startDate, plannedEndDate: payload.plannedEndDate, status: payload.status, progressOverride: payload.progressOverride },
+      null,
+      hoyBogota()
+    );
+    if (!schedule.ok) return badRequest(schedule.error);
+
     // (b) permiso del módulo en esa empresa. Sin él: 404, como si no existiera.
     const empresas = await projectModuleCompanies(user.id);
     if (!empresas.some((e) => e.idCompany === idCompany)) {
@@ -173,6 +187,7 @@ export async function POST(request: NextRequest) {
       profile: perfil,
       instructions: instrucciones.value,
       created_by: user.id,
+      ...scheduleCreateData(schedule.value, user.id),
       members: { create: [{ id_user: user.id, role: 'owner', added_by: user.id }] },
       ...(agentes.length > 0 ? { agents: { create: agentes.map((a) => ({ id_agent: a.idAgent, added_by: user.id })) } } : {}),
     };
