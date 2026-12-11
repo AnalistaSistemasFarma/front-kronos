@@ -1,9 +1,10 @@
 'use client';
 
-import { useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
-import { Text, Tooltip } from '@mantine/core';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Anchor, Text, Tooltip } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
-import { diasEntre, fechaCortaIso, marcasGantt, posicionBarra, PX_POR_DIA, rangoGantt, type ZoomGantt } from '../../../lib/proyectos/cronograma-rules';
+import { diasEntre, fechaCortaIso, posicionBarra } from '../../../lib/proyectos/cronograma-rules';
+import { countOutsideView, initialScrollLeft, portfolioTimelineGeometry, type PortfolioZoom, type TimelineSpan } from '../../../lib/proyectos/portfolio-timeline';
 import { PROJECT_HEALTH_LABELS, PROJECT_STATUS_LABELS, isClosedStatus } from '../../../lib/proyectos/schedule-rules';
 import type { ProjectScheduleDto, ProyectoResumenDto } from '../../../lib/proyectos/tipos';
 import AgentAvatar from '../../chat/AgentAvatar';
@@ -11,6 +12,7 @@ import { CONSULTA_ESCRITORIO, StackedPeople } from '../ui';
 import { groupPortfolioByCompany, responsiblesOf } from '../../../lib/proyectos/portfolio-view';
 import { scheduleColor } from './ScheduleParts';
 import css from '../cronograma/cronograma.module.css';
+import portfolioCss from './portfolio.module.css';
 
 /**
  * Portfolio timeline (2026-12-10): one bar per project, from its start to its planned end, grouped by
@@ -19,6 +21,11 @@ import css from '../cronograma/cronograma.module.css';
  * shows the overrun of an open project past its planned end; a dark tick marks the real end. The red
  * line is TODAY. Same geometry and CSS as the task schedule (lib/proyectos/cronograma-rules.ts), it
  * scrolls sideways INSIDE its box and the names column stays fixed.
+ *
+ * 2026-12-11: two more zooms, "Año" and "Todo" (fits every visible project in the box), see
+ * lib/proyectos/portfolio-timeline.ts. On open, when no bar would be visible around today (e.g. only
+ * finished projects), the box scrolls to the nearest bar; a hint counts the projects outside the view
+ * and offers "Ver todo".
  */
 export interface PortfolioRow {
   project: ProyectoResumenDto;
@@ -30,39 +37,76 @@ export default function PortfolioGantt({
   today,
   zoom,
   onOpen,
+  onFitAll,
 }: {
   rows: PortfolioRow[];
   today: string;
-  zoom: ZoomGantt;
+  zoom: PortfolioZoom;
   onOpen: (idProject: number) => void;
+  /** "Ver todo" of the outside-the-view hint (switches the zoom to "all"). */
+  onFitAll?: () => void;
 }) {
   const desktop = useMediaQuery(CONSULTA_ESCRITORIO) ?? true;
   const labelWidth = desktop ? 280 : 150;
   const box = useRef<HTMLDivElement>(null);
-  const px = PX_POR_DIA[zoom];
 
-  const range = useMemo(
-    () =>
-      rangoGantt(
-        rows.map((r) => {
-          const actual = r.schedule.actualEndDate;
-          return { inicio: r.schedule.startDate, fin: actual && actual > r.schedule.plannedEndDate ? actual : r.schedule.plannedEndDate };
-        }),
-        today,
-        zoom
-      ),
-    [rows, today, zoom]
-  );
-  const marks = useMemo(() => marcasGantt(range.desde, range.hasta, zoom), [range, zoom]);
-  const width = range.dias * px;
-  const xToday = diasEntre(range.desde, today) * px + px / 2;
-
-  // On open or zoom change, today stays in view (a third into the box).
+  // Visible width of the bars area (box minus the names column): "all" fits into it, the hint counts with it.
+  const [trackWidth, setTrackWidth] = useState(0);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    el.scrollLeft = Math.max(0, xToday - (el.clientWidth - labelWidth) / 3);
-  }, [xToday, labelWidth, zoom]);
+    const measure = () => setTrackWidth(Math.max(0, el.clientWidth - labelWidth));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [labelWidth]);
+
+  const spans = useMemo<TimelineSpan[]>(
+    () =>
+      rows.map((r) => {
+        const actual = r.schedule.actualEndDate;
+        return { start: r.schedule.startDate, end: actual && actual > r.schedule.plannedEndDate ? actual : r.schedule.plannedEndDate };
+      }),
+    [rows]
+  );
+  const geo = useMemo(() => portfolioTimelineGeometry(spans, today, zoom, trackWidth), [spans, today, zoom, trackWidth]);
+  const range = { desde: geo.from, hasta: geo.to };
+  const px = geo.pxPerDay;
+  const marks = { mayores: geo.majors, menores: geo.minors };
+  const width = geo.days * px;
+  const xToday = diasEntre(range.desde, today) * px + px / 2;
+
+  // Projects outside the visible window, recounted on scroll (once per frame).
+  const [outside, setOutside] = useState(0);
+  const recount = useCallback(() => {
+    const el = box.current;
+    if (!el || trackWidth <= 0) return;
+    setOutside(countOutsideView(spans, geo.from, px, el.scrollLeft, trackWidth));
+  }, [spans, geo.from, px, trackWidth]);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    let frame = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(recount);
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      cancelAnimationFrame(frame);
+    };
+  }, [recount]);
+
+  // On open, zoom or filter change: today a third into the box, or the nearest bar when none shows there.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || trackWidth <= 0) return;
+    el.scrollLeft = initialScrollLeft(spans, geo.from, px, today, trackWidth, width);
+    recount();
+  }, [spans, geo.from, px, today, trackWidth, width, recount]);
 
   const groups = useMemo(() => groupPortfolioByCompany(rows.map((r) => r.project)), [rows]);
 
@@ -70,6 +114,17 @@ export default function PortfolioGantt({
   const year = Number(today.slice(0, 4));
 
   return (
+    <>
+      {outside > 0 && zoom !== 'all' && (
+        <div className={portfolioCss.outsideHint} data-testid='portafolio-fuera-de-vista' role='status'>
+          <span>{outside === 1 ? 'Hay 1 proyecto fuera de la vista' : `Hay ${outside} proyectos fuera de la vista`}</span>
+          {onFitAll && (
+            <Anchor component='button' type='button' size='xs' onClick={onFitAll} data-testid='portafolio-ver-todo'>
+              Ver todo
+            </Anchor>
+          )}
+        </div>
+      )}
     <div className={css.gantt} ref={box} data-testid='portafolio-gantt' role='region' aria-label='Línea de tiempo del portafolio de proyectos'>
       <div className={css.lienzo} style={{ width: labelWidth + width, minHeight: height }}>
         <div className={`${css.fila} ${css.headerRow}`} style={{ minHeight: 48 }}>
@@ -125,6 +180,7 @@ export default function PortfolioGantt({
         ))}
       </div>
     </div>
+    </>
   );
 }
 
@@ -190,7 +246,7 @@ function PortfolioBarRow({
       <div className={css.pista} style={{ width }}>
         {!outside && (
           <Tooltip label={description} withArrow openDelay={250} multiline maw={300}>
-            <button type='button' className={css.zonaBarra} style={{ ...style, left: pos.left, width: pos.width }} onClick={onOpen} aria-label={description} data-testid='portafolio-barra'>
+            <button type='button' className={css.zonaBarra} style={{ ...style, left: pos.left, width: Math.max(4, pos.width) }} onClick={onOpen} aria-label={description} data-testid='portafolio-barra'>
               <span className={`${css.barraItem} ${s.status === 'cancelled' ? css.rayada : ''}`} style={s.datesSuggested ? { borderStyle: 'dashed', borderColor: 'var(--mantine-color-dimmed)' } : undefined}>
                 <span className={css.relleno} style={{ width: `${s.progress}%` }} />
                 {(lead && pos.width >= 26) || pos.width >= 70 ? (

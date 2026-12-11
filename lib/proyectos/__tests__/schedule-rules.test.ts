@@ -198,7 +198,7 @@ describe('portfolio KPIs and filters', () => {
     ...o,
   });
 
-  it('counts in progress, delayed, at risk and finished this month', () => {
+  it('counts in progress, delayed, at risk, finished and finished this month', () => {
     const k = portfolioKpis(
       [
         item({}),
@@ -209,7 +209,7 @@ describe('portfolio KPIs and filters', () => {
       ],
       '2026-12-10'
     );
-    expect(k).toEqual({ inProgress: 2, delayed: 1, atRisk: 1, finishedThisMonth: 1 });
+    expect(k).toEqual({ inProgress: 2, delayed: 1, atRisk: 1, finished: 2, finishedThisMonth: 1 });
   });
 
   it('filters by status, health, company, responsible and overlapping date range', () => {

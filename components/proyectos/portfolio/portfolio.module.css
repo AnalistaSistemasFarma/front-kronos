@@ -100,3 +100,77 @@
   flex: 1 1 280px;
   min-width: 0;
 }
+
+/* KPI toggle and status scope (2026-12-11). */
+.kpiSection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kpiHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  padding: 0 4px;
+  min-width: 0;
+}
+
+.kpiToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: var(--mantine-radius-xl);
+  font-size: 13px;
+  color: var(--mantine-color-dimmed);
+}
+
+.kpiToggle:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.kpiToggle:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+.kpiToggleText {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.kpiChevron {
+  flex-shrink: 0;
+  transition: transform 150ms ease;
+}
+
+.kpiChevron[data-collapsed='true'] {
+  transform: rotate(-90deg);
+}
+
+.kpiSub {
+  display: block;
+  font-size: 11px;
+  opacity: 0.8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.outsideHint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--mantine-color-dimmed);
+}

@@ -33,11 +33,13 @@ import { useEstadosAgentes } from './useEstadosAgentes';
 import { markdownToPlainText } from '../../lib/proyectos/markdown-plain';
 import { BadgeSilenciado } from './BotonSilenciar';
 import { resumenTrabajando, vistaEstadoAgente, type EstadoAgenteProyectoDto } from '../../lib/proyectos/estado-agente';
-import { hoyBogota, ZOOM_LABELS, ZOOMS, type ZoomGantt } from '../../lib/proyectos/cronograma-rules';
+import { hoyBogota } from '../../lib/proyectos/cronograma-rules';
+import { PORTFOLIO_ZOOM_LABELS, PORTFOLIO_ZOOMS, type PortfolioZoom } from '../../lib/proyectos/portfolio-timeline';
+import { kpisCollapsed, readKpisPref, writeKpisPref, type KpisPref } from '../../lib/proyectos/portfolio-prefs';
 import { EMPTY_PORTFOLIO_FILTER, portfolioKpis, type PortfolioFilter, type PortfolioItem } from '../../lib/proyectos/schedule-rules';
 import { filterPortfolioProjects, portfolioItemOf, responsiblesOf } from '../../lib/proyectos/portfolio-view';
 import { HealthBadge, ProgressLine, StatusBadge } from './portfolio/ScheduleParts';
-import { activeKpi, countActiveFilters, filterForKpi, PortfolioFilters, PortfolioKpiCards, type KpiKey } from './portfolio/PortfolioPanel';
+import { activeKpi, countActiveFilters, filterForKpi, PortfolioFilters, PortfolioKpiSection, StatusScopeControl, type KpiKey } from './portfolio/PortfolioPanel';
 import PortfolioGantt, { type PortfolioRow } from './portfolio/PortfolioGantt';
 import PortfolioExportMenu from './portfolio/PortfolioExportMenu';
 import { FullscreenButton, TimelineFrame, useTimelineFullscreen } from './cronograma/TimelineFullscreen';
@@ -173,12 +175,21 @@ export default function ProyectosPage() {
   const [nuevoAbierto, setNuevoAbierto] = useState(false);
   // Portfolio (2026-12-10): cards or timeline, its zoom, the filters and (on the phone) whether they show.
   const [view, setView] = useState<PortfolioView>('cards');
-  const [zoom, setZoom] = useState<ZoomGantt>('mes');
+  const [zoom, setZoom] = useState<PortfolioZoom>('mes');
   const [filter, setFilter] = useState<PortfolioFilter>(EMPTY_PORTFOLIO_FILTER);
   const [filtersOpen, setFiltersOpen] = useState(false);
   // Full screen of the portfolio timeline (2026-12-10): zoom, filters and the chart.
   const fs = useTimelineFullscreen();
   useEffect(() => setView(readStoredView()), []);
+  // KPI cards shown or collapsed (2026-12-11): remembered in this browser; by default open on a desktop, collapsed on a phone.
+  const [kpisPref, setKpisPref] = useState<KpisPref | null>(null);
+  useEffect(() => setKpisPref(readKpisPref()), []);
+  const kpisHidden = kpisCollapsed(kpisPref, escritorio);
+  const changeKpisCollapsed = (collapsed: boolean) => {
+    const pref: KpisPref = collapsed ? 'collapsed' : 'shown';
+    setKpisPref(pref);
+    writeKpisPref(pref);
+  };
   const changeView = (v: PortfolioView) => {
     setView(v);
     try {
@@ -254,8 +265,8 @@ export default function ProyectosPage() {
     for (const p of datos?.projects ?? []) for (const r of responsiblesOf(p)) if (!m.has(r.id)) m.set(r.id, r);
     return [...m.values()].sort((a, b) => a.name.localeCompare(b.name, 'es'));
   }, [datos]);
-  const kpiActive = activeKpi(filter, today);
-  const toggleKpi = (k: KpiKey) => setFilter(kpiActive === k ? EMPTY_PORTFOLIO_FILTER : filterForKpi(k, today));
+  const kpiActive = activeKpi(filter);
+  const toggleKpi = (k: KpiKey) => setFilter(kpiActive === k ? EMPTY_PORTFOLIO_FILTER : filterForKpi(k));
   const activeFilters = countActiveFilters(filter);
 
   const filtrados = useMemo(() => filterPortfolioProjects(datos?.projects ?? [], filter, busqueda, portfolio), [datos, busqueda, portfolio, filter]);
@@ -362,7 +373,14 @@ export default function ProyectosPage() {
 
       {portfolio && (
         <>
-          <PortfolioKpiCards kpis={kpis} active={kpiActive} onToggle={toggleKpi} />
+          <PortfolioKpiSection
+            kpis={kpis}
+            active={kpiActive}
+            onToggle={toggleKpi}
+            collapsed={kpisHidden}
+            onCollapsedChange={changeKpisCollapsed}
+            extra={<StatusScopeControl filter={filter} onChange={setFilter} />}
+          />
           {/* In full screen the filters move into the timeline frame (only that element is shown). */}
           {!fs.active && (
             <Collapse in={escritorio || filtersOpen}>
@@ -395,7 +413,7 @@ export default function ProyectosPage() {
           <TimelineFrame fs={fs} title='Portafolio de proyectos · línea de tiempo' testId='portafolio-marco'>
             <Group gap='xs' px={4} wrap='wrap' justify='space-between'>
               <Group gap='xs' wrap='wrap'>
-                <SegmentedControl value={zoom} onChange={(v) => setZoom(v as ZoomGantt)} data={ZOOMS.map((z) => ({ value: z, label: ZOOM_LABELS[z] }))} size='xs' data-testid='portafolio-zoom' />
+                <SegmentedControl value={zoom} onChange={(v) => setZoom(v as PortfolioZoom)} data={PORTFOLIO_ZOOMS.map((z) => ({ value: z, label: PORTFOLIO_ZOOM_LABELS[z] }))} size='xs' data-testid='portafolio-zoom' />
                 {fs.active ? (
                   <>
                     <PortfolioExportMenu filter={filter} search={busqueda} compact onError={(texto) => setAviso({ tipo: 'error', texto })} />
@@ -429,7 +447,7 @@ export default function ProyectosPage() {
                   </Button>
                 </Stack>
               ) : (
-                <PortfolioGantt rows={timelineRows} today={today} zoom={zoom} onOpen={(id) => router.push(`/process/proyectos/${id}?seccion=cronograma`)} />
+                <PortfolioGantt rows={timelineRows} today={today} zoom={zoom} onFitAll={() => setZoom('all')} onOpen={(id) => router.push(`/process/proyectos/${id}?seccion=cronograma`)} />
               )}
             </div>
           </TimelineFrame>

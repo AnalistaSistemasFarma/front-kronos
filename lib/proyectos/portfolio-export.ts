@@ -335,6 +335,7 @@ header .brand { font-size: 9pt; color: ${accent2}; font-weight: 600; }
 .kpis { display: flex; gap: 8px; margin-bottom: 10px; }
 .kpi { flex: 1; border: 1px solid #dfe3ea; border-top: 3px solid ${accent}; border-radius: 4px; padding: 4px 8px; }
 .kpi b { display: block; font-size: 13pt; color: ${accent}; font-family: ${titleFont}; }
+.kpi small { display: block; font-size: 7pt; color: #718096; }
 .tbl { width: 100%; border-collapse: collapse; }
 .tbl th { background: ${accent}; color: #fff; text-align: left; font-weight: 600; padding: 4px 5px; font-size: 8pt; }
 .tbl td { padding: 3px 5px; border-bottom: 1px solid #e3e7ee; vertical-align: top; }
@@ -384,12 +385,13 @@ function kpisHtml(model: PortfolioExportModel): string {
   const rows = model.groups.flatMap((g) => g.rows);
   const month = model.today.slice(0, 7);
   const k = [
-    ['En curso', rows.filter((r) => r.status === 'in_progress').length],
-    ['Atrasados', rows.filter((r) => r.health === 'delayed').length],
-    ['En riesgo', rows.filter((r) => r.health === 'at_risk').length],
-    ['Finalizados este mes', rows.filter((r) => r.status === 'finished' && r.actualEndDate?.slice(0, 7) === month).length],
+    ['En curso', rows.filter((r) => r.status === 'in_progress').length, ''],
+    ['Atrasados', rows.filter((r) => r.health === 'delayed').length, ''],
+    ['En riesgo', rows.filter((r) => r.health === 'at_risk').length, ''],
+    // Same card as the screen (2026-12-11): every finished project, with this month's count below.
+    ['Finalizados', rows.filter((r) => r.status === 'finished').length, `${rows.filter((r) => r.status === 'finished' && r.actualEndDate?.slice(0, 7) === month).length} este mes`],
   ] as const;
-  return `<div class="kpis">${k.map(([l, v]) => `<div class="kpi"><b>${v}</b>${esc(l)}</div>`).join('')}</div>`;
+  return `<div class="kpis">${k.map(([l, v, sub]) => `<div class="kpi"><b>${v}</b>${esc(l)}${sub ? `<small>${esc(sub)}</small>` : ''}</div>`).join('')}</div>`;
 }
 
 /** File name: portafolio-proyectos[-company]-YYYY-MM-DD.ext (ASCII only). */
