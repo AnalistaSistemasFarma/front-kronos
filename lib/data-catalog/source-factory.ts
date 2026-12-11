@@ -25,6 +25,8 @@ import type { CatalogField, CatalogSourceConfig } from './types';
 import { VALUE_MAPS, valueMapResolver, type ValueMapRow } from './value-maps';
 import { baseHeadersPath, baseRanges, indexBaseHeaders, type BaseHeader, type BaseRef } from './sap-links';
 import { attachLines, isSapLineColumn, paymentInvoiceType, lookupsNeeded, SAP_FAMILIES, sapDocumentRows, sapFamilyPaths, type SapCrossjoinRow, type SapDocument, type SapLookups } from './sap-documents';
+import { sapViewPath } from './sap-views';
+import { compareWeeks, weekLabel } from '../my-dashboards/week';
 
 /** Read-only Service Layer access (the same path as olp_sales_summary). */
 export interface CatalogSapDeps {
@@ -34,6 +36,39 @@ export interface CatalogSapDeps {
   /** Companies with an active Service Layer endpoint (id + name). */
   companies(): Promise<Array<{ id: number; name: string }>>;
   getAll<T>(companyId: number, path: string, cap: number): Promise<T[]>;
+}
+
+/**
+ * Rows of a sap_view origin (./sap-views.ts): the view exposed to the Service Layer, read from each
+ * viewer company that has it (SQLViews), one after another, with only the columns the fields use.
+ */
+async function loadSapViewRows(config: CatalogSourceConfig, viewer: Viewer, window: { from: string; to: string } | null, columns: readonly string[], sap: CatalogSapDeps): Promise<{ rows: Array<Record<string, unknown>>; truncated: boolean; companyId: number | null }> {
+  if (!sap.enabled) throw new SourceUserError('Las fuentes de SAP están apagadas en este ambiente.', 503);
+  if (config.rules.length === 0) return { rows: [], truncated: false, companyId: null };
+  let allowed = viewer.companyIds;
+  for (const r of config.rules) if (r.type === 'company' && r.mapping.companies?.length) allowed = allowed.filter((c) => r.mapping.companies!.includes(c));
+  const companies = (await sap.companies()).filter((c) => allowed.includes(c.id));
+  const cap = config.maxFacts;
+  const path = sapViewPath(config.object, columns, config.dateColumn, window);
+  const rows: Array<Record<string, unknown>> = [];
+  let truncated = false;
+  let read = 0;
+  let lastCompany: number | null = null;
+  for (const company of companies) {
+    const views = await cachedLookup(`views|${company.id}`, () => sap.getAll<{ Name?: string }>(company.id, 'SQLViews?$select=Name', 1000));
+    if (!views.some((v) => String(v.Name ?? '').toLowerCase() === config.object.toLowerCase())) continue;
+    try {
+      const got = await sap.getAll<Record<string, unknown>>(company.id, path, cap);
+      if (got.length >= cap) truncated = true;
+      for (const r of got) rows.push({ ...r, CompanyId: company.id, CompanyName: company.name });
+      read += 1;
+      lastCompany = company.id;
+    } catch (error) {
+      // A company whose copy of the view lacks a column answers 400: the others still count.
+      console.warn(`[data-catalog] ${config.key}: view ${config.object} of company ${company.id} failed:`, error instanceof Error ? error.message.slice(0, 200) : error);
+    }
+  }
+  return { rows, truncated: truncated || rows.length > cap, companyId: read === 1 ? lastCompany : null };
 }
 
 export interface CatalogRuntimeDeps {
@@ -153,7 +188,7 @@ async function loadSapRows(
 export interface BuiltCatalogSource {
   definition: SourceDefinition;
   config: CatalogSourceConfig;
-  /** Visible to whoever may use the source (plus month/date/group/count of the static views). */
+  /** Visible to whoever may use the source (plus the date dimensions and group/count of the static views). */
   normalKeys: string[];
   /** Visible only with can_view_sensitive. */
   sensitiveKeys: string[];
@@ -163,6 +198,8 @@ export interface BuiltCatalogSource {
 const MODEL_PARAM_KEYS = ['groupBy', 'measure', 'agg', 'drill', 'sparkline', 'rows', 'columns', 'values', 'series', 'sort', 'compare', 'calc', 'measures', 'top'];
 /** Columns of the static views (group/count) and the date dimensions the factory adds. */
 export const STATIC_KEYS = ['group', 'count'] as const;
+/** Dimensions every catalog source with a date column derives from it (same order as the model). */
+export const DATE_DERIVED_KEYS = ['month', 'week', 'date', 'year', 'month_of_year'] as const;
 /** Values of the month_of_year dimension, in calendar order. */
 export const MONTH_NAMES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'] as const;
 /** Years in ascending order (2000–2049), so year series and rows read left to right. */
@@ -220,6 +257,8 @@ export function buildModel(config: CatalogSourceConfig): SourceModel {
     });
   if (config.dateColumn) {
     dimensions.push({ key: 'month', label: 'Mes', filterable: true, groupable: true, kind: 'month' });
+    // ISO week (Monday start) of the date column, Bogotá calendar: "Sem 49 · 30 nov" (../my-dashboards/week.ts).
+    dimensions.push({ key: 'week', label: 'Semana', filterable: true, groupable: true, kind: 'week' });
     dimensions.push({ key: 'date', label: 'Fecha', filterable: false, groupable: true, kind: 'date' });
     // Year and month of the year: year-over-year charts and tables (series "year", rows "month_of_year").
     dimensions.push({ key: 'year', label: 'Año', filterable: true, groupable: true, kind: 'text', order: YEAR_ORDER });
@@ -289,7 +328,7 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
   const shape = paramsShapeOf(config, model);
   const paramsSchema = buildCatalogParamsSchema(shape);
   const visible = visibleFields(config);
-  const dateKeys = config.dateColumn ? ['month', 'date', 'year', 'month_of_year'] : [];
+  const dateKeys = config.dateColumn ? [...DATE_DERIVED_KEYS] : [];
   const normalKeys = [...visible.filter((f) => f.sensitivity === 'normal').map((f) => f.key), ...dateKeys, ...STATIC_KEYS];
   const sensitiveKeys = visible.filter((f) => f.sensitivity === 'sensitive').map((f) => f.key);
   const now = () => deps.now?.() ?? new Date();
@@ -309,6 +348,13 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
       else if (f.columnName) columns.push(f.columnName);
     }
     if (config.dateColumn) columns.push(config.dateColumn);
+    if (config.originType === 'sap_view') {
+      if (!deps.sap) throw new SourceUserError('Las fuentes de SAP no están disponibles.', 503);
+      const earliestSap = salesWindow(config.maxLookbackMonths, now()).from;
+      const w = config.dateColumn ? { from: req.window.from < earliestSap ? earliestSap : req.window.from, to: req.window.to } : null;
+      const viewRows = await loadSapViewRows(config, viewer, w, columns, deps.sap);
+      return { facts: toFacts(viewRows.rows.slice(0, config.maxFacts), fields), truncated: viewRows.truncated, companyId: viewRows.companyId };
+    }
     if (config.originType === 'sap_documents') {
       if (!deps.sap) throw new SourceUserError('Las fuentes de SAP no están disponibles.', 503);
       const earliestSap = salesWindow(config.maxLookbackMonths, now()).from;
@@ -358,6 +404,7 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
         const day = dateOnly(lower[config.dateColumn.toLowerCase()]);
         fact.date = day;
         fact.month = day ? day.slice(0, 7) : null;
+        fact.week = weekLabel(day);
         fact.year = day ? day.slice(0, 4) : null;
         fact.month_of_year = day ? MONTH_NAMES[Number(day.slice(5, 7)) - 1] ?? null : null;
       }
@@ -425,7 +472,8 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
       if (dim.order?.length) {
         const rank = (v: string) => (dim.order!.indexOf(v) < 0 ? dim.order!.length : dim.order!.indexOf(v));
         groups.sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0], 'es'));
-      } else if (dim.kind === 'month' || dim.kind === 'date') groups.sort((a, b) => a[0].localeCompare(b[0]));
+      } else if (dim.kind === 'week') groups.sort((a, b) => compareWeeks(a[0], b[0]));
+      else if (dim.kind === 'month' || dim.kind === 'date') groups.sort((a, b) => a[0].localeCompare(b[0]));
       else groups.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'es'));
       const groupCap = Math.min(cap, 60);
       const truncated = set.truncated || groups.length > groupCap;

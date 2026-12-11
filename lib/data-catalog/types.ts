@@ -72,7 +72,7 @@ export interface CatalogSourceConfig {
   key: string;
   label: string;
   /** sql_view: a view on an allowlisted SQL connection; sap_documents: a SAP document family read by Service Layer. */
-  originType: 'sql_view' | 'sap_documents';
+  originType: 'sql_view' | 'sap_documents' | 'sap_view';
   connection: string;
   /** schema.view (sql_view) or the family key (sap_documents, e.g. purchases). */
   object: string;
@@ -90,14 +90,14 @@ export interface CatalogSourceConfig {
 }
 
 /** Keys the factory adds from the date column (never configurable). */
-export const RESERVED_FIELD_KEYS = ['month', 'date', 'year', 'month_of_year', 'group', 'count', 'doc'] as const;
+export const RESERVED_FIELD_KEYS = ['month', 'week', 'date', 'year', 'month_of_year', 'group', 'count', 'doc'] as const;
 export const FIELD_KEY_PATTERN = /^[a-z][a-z0-9_]{0,31}$/;
 export const SOURCE_KEY_PATTERN = /^[a-z][a-z0-9_]{1,63}$/;
 /** SQL identifier of a view column (validated again against sys.columns before use). */
 export const COLUMN_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 /** schema.view, both parts plain identifiers. */
 export const OBJECT_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,127}\.[A-Za-z_][A-Za-z0-9_]{0,127}$/;
-export const CONNECTION_KEY_PATTERN = /^(kronos|sap_sl|sap_views_[a-z0-9_]{2,30})$/;
+export const CONNECTION_KEY_PATTERN = /^(kronos|sap_sl|sap_sl_views|sap_views_[a-z0-9_]{2,30})$/;
 /** Family key of a sap_documents origin (lib/data-catalog/sap-documents.ts). */
 export const SAP_FAMILY_PATTERN = /^[a-z][a-z_]{1,30}$/;
 

@@ -13,11 +13,13 @@ import {
   archivosModificadosDesde,
   crearSupervisor,
   duracionLegible,
+  errorSinReintento,
   lineaCorta,
   PROMPT_CONTINUACION,
   textoAvisoProgreso,
   textoCorte,
   textoTiempoTurno,
+  usageLimitNotice,
 } from '../src/progreso.mjs';
 
 const tmp = (p = 'progreso-') => mkdtempSync(path.join(tmpdir(), p));
@@ -406,4 +408,14 @@ test('chat style: HILOS_AVANCE_EN_CHAT=no publishes no interim message (and the 
   assert.equal(s.llamadas.find((l) => l[0] === 'responder')[2], 'Listo.');
   const sistema = readFileSync(corridas[0].args[corridas[0].args.indexOf('--append-system-prompt-file') + 1], 'utf8');
   assert.match(sistema, /solo se publica su respuesta final/);
+});
+
+test('usage limit: no retry and the thread gets the reset time (Dosi case 2026-12-10)', () => {
+  const t = "You've hit your session limit · resets 10:50pm (America/Bogota)";
+  assert.equal(errorSinReintento(`success ${t}`), true);
+  assert.match(usageLimitNotice(t), /cupo de uso.*se restablece: 10:50pm \(America\/Bogota\)/);
+  assert.match(usageLimitNotice("You've hit your weekly limit"), /^⏳ Se agotó por ahora el cupo de uso del asistente\. /);
+  assert.equal(usageLimitNotice('API Error: 500 overloaded'), null);
+  assert.equal(errorSinReintento('API Error: 500 overloaded'), false);
+  assert.doesNotMatch(usageLimitNotice(t), /[«»]/);
 });

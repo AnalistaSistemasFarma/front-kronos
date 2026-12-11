@@ -4,7 +4,9 @@ import { badRequest, forbidden, jsonNoStore, readJsonBody, serverError } from '.
 import { checkAdminPrivileges } from '../../../../../lib/access-control';
 import { archivedProject, guardProject, notFoundProject } from '../../../../../lib/chat/projects-guard';
 import { hoyBogota } from '../../../../../lib/proyectos/cronograma-rules';
-import { normalizeProjectSchedule } from '../../../../../lib/proyectos/schedule-rules';
+import { isClosedStatus, normalizeProjectSchedule } from '../../../../../lib/proyectos/schedule-rules';
+import { OWNER_CAP_REOPEN_ERROR } from '../../../../../lib/chat/projects-rules';
+import { anyProjectOwnerAtCap } from '../../../../../lib/proyectos/owner-cap';
 import { saveProjectSchedule, scheduleDtoOf, scheduleSelect, scheduleTasksByProject, scheduleValuesOf } from '../../../../../lib/proyectos/schedule';
 
 export const dynamic = 'force-dynamic';
@@ -44,6 +46,11 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
 
     const v = normalizeProjectSchedule(payload, base, today);
     if (!v.ok) return badRequest(v.error);
+
+    // Reopening (finished/cancelled -> open) adds the project back to its owner's cap of open projects.
+    if (isClosedStatus(base.status) && !isClosedStatus(v.value.status) && (await anyProjectOwnerAtCap(guard.project.idProject))) {
+      return jsonNoStore({ error: OWNER_CAP_REOPEN_ERROR }, { status: 409 });
+    }
 
     await saveProjectSchedule(guard.project.idProject, v.value, guard.user.id);
     const day = (iso: string | null) => (iso ? new Date(`${iso}T00:00:00Z`) : null);

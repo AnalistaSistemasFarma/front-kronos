@@ -83,13 +83,21 @@ export function isProjectStatus(v: unknown): v is ProjectStatus {
   return typeof v === 'string' && (PROJECT_STATUSES as readonly string[]).includes(v);
 }
 
+/** Closed statuses: the project no longer runs (single source; the owner cap and the health use it). */
+export const CLOSED_PROJECT_STATUSES = ['finished', 'cancelled'] as const satisfies readonly ProjectStatus[];
+
 export function isClosedStatus(s: ProjectStatus): boolean {
-  return s === 'finished' || s === 'cancelled';
+  return (CLOSED_PROJECT_STATUSES as readonly string[]).includes(s);
 }
 
 /** Database value to status; anything unknown reads as in_progress (the column default). */
 export function statusFromDb(v: string | null | undefined): ProjectStatus {
   return isProjectStatus(v) ? v : 'in_progress';
+}
+
+/** Open = not finished and not cancelled. A NULL or unknown database value (legacy rows) counts as open. */
+export function isOpenProjectStatus(v: string | null | undefined): boolean {
+  return !isClosedStatus(statusFromDb(v));
 }
 
 /* ───────────────────────────── Progress ───────────────────────────── */
@@ -291,16 +299,20 @@ export interface PortfolioKpis {
   inProgress: number;
   delayed: number;
   atRisk: number;
+  /** Every finished project of the list (2026-12-11: the card used to count only this month's). */
+  finished: number;
+  /** Finished projects whose real end falls in the current month (the card's subtitle). */
   finishedThisMonth: number;
 }
 
 export function portfolioKpis(items: readonly PortfolioItem[], today: string): PortfolioKpis {
   const month = today.slice(0, 7);
-  const k: PortfolioKpis = { inProgress: 0, delayed: 0, atRisk: 0, finishedThisMonth: 0 };
+  const k: PortfolioKpis = { inProgress: 0, delayed: 0, atRisk: 0, finished: 0, finishedThisMonth: 0 };
   for (const i of items) {
     if (i.status === 'in_progress') k.inProgress++;
     if (i.health === 'delayed') k.delayed++;
     if (i.health === 'at_risk') k.atRisk++;
+    if (i.status === 'finished') k.finished++;
     if (i.status === 'finished' && i.actualEndDate?.slice(0, 7) === month) k.finishedThisMonth++;
   }
   return k;
