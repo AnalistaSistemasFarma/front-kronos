@@ -29,6 +29,11 @@ import path from 'node:path';
 
 export const MAX_ADJUNTOS = 5;
 export const MAX_BYTES_ADJUNTO = 25 * 1024 * 1024;
+// SynerLink rejects a message whose whole request body exceeds 30 MiB
+// (MAX_CHAT_REQUEST_BODY_BYTES in lib/chat/attachments.ts) with HTTP 413, and the
+// bridge then posted the text WITHOUT any file (Dosi case 2026-12-09: 4 files,
+// 54.8 MB). 1 MiB is kept for the text and the multipart overhead.
+export const MAX_MESSAGE_ATTACHMENT_BYTES = 29 * 1024 * 1024;
 
 // Espejo de BLOCKED_ATTACHMENT_EXTENSIONS (lib/chat/attachments.ts).
 const EXT_BLOQUEADAS = new Set([
@@ -124,6 +129,7 @@ export async function validarAdjuntos(rutas, { cwd, trabajo, excluir = [], log }
   const archivos = [];
   const fallidos = [];
   const vistos = new Set();
+  let totalBytes = 0;
   let raiz = null;
   try {
     raiz = { cruda: path.resolve(trabajo), real: await realpath(trabajo) };
@@ -155,11 +161,14 @@ export async function validarAdjuntos(rutas, { cwd, trabajo, excluir = [], log }
         if (!st.isFile()) throw new Error('no es un archivo regular');
         if (st.size <= 0) throw new Error('está vacío');
         if (st.size > MAX_BYTES_ADJUNTO) throw new Error('supera 25 MB');
+        if (totalBytes + st.size > MAX_MESSAGE_ATTACHMENT_BYTES) throw new Error('no cabe en este mensaje: los adjuntos de un mensaje suman máximo 29 MB; entréguelo en el siguiente mensaje');
         datos = await fh.readFile();
       } finally {
         await fh.close();
       }
       if (datos.length <= 0 || datos.length > MAX_BYTES_ADJUNTO) throw new Error('cambió de tamaño al leerlo');
+      if (totalBytes + datos.length > MAX_MESSAGE_ATTACHMENT_BYTES) throw new Error('no cabe en este mensaje: los adjuntos de un mensaje suman máximo 29 MB; entréguelo en el siguiente mensaje');
+      totalBytes += datos.length;
       vistos.add(real);
       const nombreReal = nombreSeguro(real);
       archivos.push({ nombre: nombreReal, bytes: datos.length, datos, tipo: tipoMime(nombreReal) });
@@ -195,6 +204,6 @@ export async function prepararAdjuntos(texto, opts) {
 export function textoAdjuntosSalida() {
   return [
     `- ADJUNTAR ARCHIVOS a su respuesta: SÍ puede, en cualquier turno. 1) Cree el archivo dentro de ./trabajo (por ejemplo ./trabajo/salida/informe.csv) con Write o, si tiene terminal, con sus comandos. 2) En su respuesta final escriba, en una línea sola y fuera de bloques de código, \`MEDIA:trabajo/salida/informe.csv\` (una línea por archivo). El puente quita esa línea y sube el archivo con su mensaje.`,
-    `  Límites: máximo ${MAX_ADJUNTOS} archivos, 25 MB cada uno, solo dentro de ./trabajo (sin \`..\`, sin enlaces simbólicos ni archivos ocultos) y solo extensiones ${EXT_PERMITIDAS.join(', ')}. Con Write solo se escribe texto: sin terminal, entregue tablas como .csv (separado por ;) o .md/.txt/.json; SQL como .sql; un script .ps1/.sh/.js/.mjs SynerLink lo bloquea, así que entréguelo renombrado a .txt (dígalo); un .xlsx/.docx/.pptx real, con un comando o con la herramienta documento_generar si la tiene (devuelve la línea MEDIA:trabajo/… lista para copiar); un PDF, con la regla DOCUMENTOS EN PDF (el puente convierte su HTML). Nombre en la respuesta el archivo que adjunta; si el puente no lo puede adjuntar, lo dirá en el hilo. Nunca diga que no puede adjuntar archivos.`,
+    `  Límites: máximo ${MAX_ADJUNTOS} archivos, 25 MB cada uno y 29 MB sumando todos los de un mensaje (un documento más grande se entrega por partes, en mensajes distintos), solo dentro de ./trabajo (sin \`..\`, sin enlaces simbólicos ni archivos ocultos) y solo extensiones ${EXT_PERMITIDAS.join(', ')}. Con Write solo se escribe texto: sin terminal, entregue tablas como .csv (separado por ;) o .md/.txt/.json; SQL como .sql; un script .ps1/.sh/.js/.mjs SynerLink lo bloquea, así que entréguelo renombrado a .txt (dígalo); un .xlsx/.docx/.pptx real, con un comando o con la herramienta documento_generar si la tiene (devuelve la línea MEDIA:trabajo/… lista para copiar); un PDF, con la regla DOCUMENTOS EN PDF (el puente convierte su HTML). Nombre en la respuesta el archivo que adjunta; si el puente no lo puede adjuntar, lo dirá en el hilo. Nunca diga que no puede adjuntar archivos.`,
   ].join('\n');
 }

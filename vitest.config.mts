@@ -46,6 +46,8 @@ export default defineConfig({
       'app/api/help-desk/dashboard/**/*.test.ts',
       // Sales/purchase order match: Service Layer OData paths (pure functions).
       'app/(hub)/process/sales/matchpurchasesalessorders/**/*.test.ts',
+      // `app/api/meeting-recordings/**`: «Grabar reunión» (session gate, owner-only, worker token, 2026-12-03).
+      'app/api/meeting-recordings/**/*.test.ts',
       'components/sgc/**/*.test.ts',
       // Medidor del consumo de Anthropic en Proyectos (render del marcado, 2026-10-22).
       'components/proyectos/**/*.test.ts',

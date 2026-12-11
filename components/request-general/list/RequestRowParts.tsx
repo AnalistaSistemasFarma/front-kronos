@@ -80,7 +80,8 @@ export function formatRequestDate(raw: string | null | undefined): string {
   }).format(adjusted);
 }
 
-export function RequestStatusBadge({ status }: { status: string }) {
+/** `label` changes only the text (for example a task in status «Abierto» reads «En progreso»). */
+export function RequestStatusBadge({ status, label }: { status: string; label?: string }) {
   const StatusIcon = requestStatusIcon(status);
   return (
     <Badge
@@ -90,7 +91,7 @@ export function RequestStatusBadge({ status }: { status: string }) {
       leftSection={<StatusIcon size={12} />}
       styles={{ label: { overflow: 'visible' } }}
     >
-      {status}
+      {label ?? status}
     </Badge>
   );
 }

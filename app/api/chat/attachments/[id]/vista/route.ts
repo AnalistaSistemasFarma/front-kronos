@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '../../../../../../lib/prisma';
+import { deletedMessageIds } from '../../../../../../lib/chat/message-edit';
 import { NO_STORE, guardConversation, resolveSessionUser, serverError, unauthorized } from '../../../../../../lib/chat/http';
 import { responderVista } from '../../../../../../lib/chat/vista-respuesta';
 
@@ -57,10 +58,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         file_name: true,
         content_type: true,
         onedrive_item_id: true,
+        id_message: true,
         message: { select: { id_conversation: true } },
       },
     });
     if (!adjunto) return notFound();
+    // Deleted message (2026-12-03): files kept for audit, never shown.
+    if ((await deletedMessageIds([adjunto.id_message])).size > 0) return notFound();
 
     const guard = await guardConversation(String(adjunto.message.id_conversation));
     if ('response' in guard) return notFound();

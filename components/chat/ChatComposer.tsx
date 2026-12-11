@@ -46,7 +46,6 @@ import {
 } from '@tabler/icons-react';
 import AgentAvatar from './AgentAvatar';
 import ChatMarkdown from './ChatMarkdown';
-import ComposerLetterFx from './ComposerLetterFx';
 import { MAX_USER_MESSAGE_CHARS } from '../../lib/chat/constants';
 import { clipboardHtmlToMarkdown } from '../../lib/chat/paste-links';
 import {
@@ -66,14 +65,6 @@ import type { ChatReplyToDto } from '../../lib/chat/client';
 const ChatVoiceRecorderBar = dynamic(() => import('./ChatVoiceRecorderBar'), { ssr: false });
 const ChatExpresiones = dynamic(() => import('./ChatExpresiones'), { ssr: false });
 const ChatMisStickers = dynamic(() => import('./ChatMisStickers'), { ssr: false });
-
-/**
- * Tope de caracteres para la animación de letras (ComposerLetterFx). Mensajes
- * más largos que esto se ven y se comportan como siempre, sin la capa
- * decorativa — no vale la pena mantener cientos de `<span>` animados para un
- * mensaje largo que casi siempre es un pegado, no algo tecleado letra a letra.
- */
-const LETTERFX_MAX_CHARS = 600;
 
 /**
  * Entrada de texto del chat — v1: Markdown CRUDO con ayudas.
@@ -239,7 +230,11 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
   // justo antes de que llegue el borrador cargado) borre lo que se cargó.
   const claveBorradorRef = useRef<string | null>(null);
   const valorRef = useRef(value);
-  valorRef.current = value;
+  // Kept in sync in a layout effect (not during render) so the React Compiler can
+  // optimize this component; it runs before the draft effect below.
+  useLayoutEffect(() => {
+    valorRef.current = value;
+  }, [value]);
   const saltarGuardadoRef = useRef(false);
   useLayoutEffect(() => {
     claveBorradorRef.current = draftKey;
@@ -264,10 +259,6 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
   // Enter físico y ahí Enter debe seguir enviando. Pedido de Nicolás
   // (2026-09-08): en el celular no hay un Shift+Enter cómodo.
   const tecladoTactil = useMediaQuery('(pointer: coarse)');
-  // Apaga la animación de letras (ComposerLetterFx) para quien pide menos
-  // movimiento en el sistema — la misma señal que ya se respeta en el resto
-  // del chat.
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   // El id amarra la opción "Adjuntar archivos" (una <label>) con el input de
   // archivos. Va con useId y no con una constante porque puede haber más de un
   // compositor montado (el panel flotante y la página) y dos labels apuntando
@@ -376,13 +367,6 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
   );
 
   const tooLong = value.length > MAX_USER_MESSAGE_CHARS;
-  // Solo se activa la capa decorativa de letras cuando es seguro: sin
-  // menciones abiertas (esa lista depende de leer el texto real a tiempo),
-  // sin vista previa de Markdown, mensaje corto, y sin
-  // `prefers-reduced-motion`. Fuera de estas condiciones el campo se ve y se
-  // comporta exactamente como siempre — nunca a medias.
-  const letterFxActive =
-    !preview && !mencionVisible && !disabled && !reducedMotion && value.length <= LETTERFX_MAX_CHARS;
   // Con adjuntos el texto puede ir vacío (mandar solo un archivo es válido);
   // lo que no se puede enviar es un mensaje sin texto Y sin archivos.
   const canSend = (value.trim().length > 0 || files.length > 0) && !disabled && !sending && !tooLong;
@@ -1030,10 +1014,11 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
             onKeyDown={onKeyDown}
             onPaste={onPaste}
             placeholder={placeholder}
-            /* Sin corrector del navegador (Nicolás, 2026-09-09). */
-            spellCheck={false}
-            autoCorrect='off'
-            autoCapitalize='off'
+            /* Keyboard suggestions, autocorrect and sentence capitalization on (Nicolás, 2026-12-04).
+               The red spellcheck underline stays off on desktop (Nicolás, 2026-09-09). */
+            spellCheck={enCelular}
+            autoCorrect='on'
+            autoCapitalize='sentences'
             autosize
             /* size='md' keeps the real <textarea> at 16 px: below that, Safari
                on iPhone zooms in on focus (see `.chat-composer__input`). */
@@ -1050,7 +1035,6 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
               input: 'chat-composer__input chat-composer__input--pill',
             }}
           />
-          {letterFxActive && <ComposerLetterFx textareaRef={textareaRef} value={value} />}
         </Box>
       )}
       {voiceConversationId && (
@@ -1089,14 +1073,7 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
     );
 
   return (
-    <Box
-      className={[
-        'chat-composer',
-        letterFxActive ? 'chat-composer--letterfx-active' : '',
-      ]
-        .filter(Boolean)
-        .join(' ')}
-    >
+    <Box className='chat-composer'>
       {/* Lista de menciones. Va como primer hijo del compositor, así que se
           dibuja ARRIBA de la caja de escribir: en el celular, un menú que
           apareciera debajo quedaría tapado por el teclado. */}

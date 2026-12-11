@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Box, Text } from '@mantine/core';
 import type { AgentTaskDto } from '../../lib/chat/client';
+import WorkingRobot from './WorkingRobot';
 
 /**
  * Tablita de "qué está corriendo" — una fila por sub-agente del agente.
@@ -34,7 +35,8 @@ function formatElapsed(startedAt: string | null, now: number): string {
   return `${hours} h ${String(minutes % 60).padStart(2, '0')} min`;
 }
 
-export default function AgentTaskTable({ tasks }: { tasks?: AgentTaskDto[] }) {
+/** `bare`: inside the working panel, which already has the title (2026-12-04). */
+export default function AgentTaskTable({ tasks, bare = false }: { tasks?: AgentTaskDto[]; bare?: boolean }) {
   const list = tasks ?? [];
   const running = list.length;
 
@@ -51,10 +53,12 @@ export default function AgentTaskTable({ tasks }: { tasks?: AgentTaskDto[] }) {
   if (running === 0) return null;
 
   return (
-    <Box className='chat-tasks' role='region' aria-label='Sub-agentes en curso'>
-      <Text component='div' size='xs' fw={600} className='chat-tasks__title'>
-        {running === 1 ? 'Sub-agente en curso' : `${running} sub-agentes en curso`}
-      </Text>
+    <Box className={bare ? 'chat-tasks chat-tasks--bare' : 'chat-tasks'} role='region' aria-label='Sub-agentes en curso'>
+      {!bare && (
+        <Text component='div' size='xs' fw={600} className='chat-tasks__title'>
+          {running === 1 ? 'Sub-agente en curso' : `${running} sub-agentes en curso`}
+        </Text>
+      )}
 
       <table className='chat-tasks__table'>
         <tbody>
@@ -63,7 +67,7 @@ export default function AgentTaskTable({ tasks }: { tasks?: AgentTaskDto[] }) {
             // mismo), así que la llave lleva el índice.
             <tr key={`${task.desc}-${index}`}>
               <td className='chat-tasks__cell'>
-                <span className='chat-tasks__dot' aria-hidden />
+                <WorkingRobot size={14} />
               </td>
               <td className='chat-tasks__cell chat-tasks__desc'>{task.desc}</td>
               <td className='chat-tasks__cell chat-tasks__time'>

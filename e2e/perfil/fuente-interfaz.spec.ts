@@ -82,7 +82,7 @@ test.describe('Perfil · fuente de la interfaz', () => {
 
   test('escoger SAPSEND cambia el font-family calculado al instante y lo guarda', async ({ page }) => {
     const api = await simular(page);
-    await page.goto('/profile');
+    await page.goto('/profile?seccion=apariencia');
     const sapsend = opcion(page, 'Google Sans (SAPSEND)');
     await expect(sapsend).toBeVisible();
     await expect(page.getByText('Fuente de la interfaz')).toBeVisible();
@@ -140,7 +140,7 @@ test.describe('Perfil · fuente de la interfaz · celular', () => {
   test('en pantalla de celular el selector se ve y aplica la fuente', async ({ page, context, baseURL }) => {
     await sesion(context, baseURL!);
     await simular(page);
-    await page.goto('/profile');
+    await page.goto('/profile?seccion=apariencia');
     const sapsend = opcion(page, 'Google Sans (SAPSEND)');
     await sapsend.scrollIntoViewIfNeeded();
     await sapsend.tap();

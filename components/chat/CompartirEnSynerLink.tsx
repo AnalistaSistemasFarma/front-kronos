@@ -21,6 +21,7 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import { IconAlertCircle, IconSearch, IconSend, IconShare, IconX } from '@tabler/icons-react';
+import { useSoftCancelButtonProps } from '../../hooks/useSoftAccentColor';
 import AgentAvatar from './AgentAvatar';
 import IconoAdjunto from './IconoAdjunto';
 import { useChatOverview } from './useChatOverview';
@@ -104,6 +105,7 @@ async function leerError(res: Response, porDefecto: string): Promise<string> {
 }
 
 export default function CompartirEnSynerLink() {
+  const cancelButtonProps = useSoftCancelButtonProps();
   const router = useRouter();
   const sp = useSearchParams();
   const { data: session } = useSession();
@@ -499,7 +501,7 @@ export default function CompartirEnSynerLink() {
         }}
       >
         <Group gap='sm' wrap='nowrap' maw={720} mx='auto'>
-          <Button variant='default' radius='md' onClick={() => void cancelar()} disabled={enviando}>
+          <Button {...cancelButtonProps} radius='md' onClick={() => void cancelar()} disabled={enviando}>
             Cancelar
           </Button>
           <Button

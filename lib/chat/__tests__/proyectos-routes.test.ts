@@ -24,7 +24,7 @@ vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('../../../app/api/auth/[...nextauth]/route', () => ({ authOptions: {} }));
 vi.mock('../../prisma', () => ({
   prisma: {
-    chatProject: { update: updateProject, count: vi.fn(async () => 0) },
+    chatProject: { update: updateProject, count: vi.fn(async () => 0), findUnique: vi.fn(async () => ({ status: 'in_progress' })), findMany: vi.fn(async () => []) },
     chatProjectMember: { createMany: createMembers, findMany: findMembers, findFirst: findMember, update: vi.fn(), delete: vi.fn() },
     chatProjectAgent: { createMany: createAgents, findMany: vi.fn(async () => []), delete: vi.fn() },
     chatConversation: { count: vi.fn(async () => 0), create: createConversation },

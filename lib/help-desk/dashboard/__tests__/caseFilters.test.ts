@@ -18,6 +18,7 @@ function detail(overrides: Partial<HelpdeskCaseDetail>): HelpdeskCaseDetail {
     id: 1,
     subject: 'Atasco de papel en la impresora',
     status: 'Resuelto',
+    statusGroup: 'resolved',
     caseType: 'Solicitud',
     company: 'FARMALOGICA S.A.',
     department: 'PRODUCCIÓN',

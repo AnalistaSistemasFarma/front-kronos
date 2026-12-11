@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * «API SAP → Qué es y estado» (2026-11-27). Overview, routes, manual, load balancing and live status
- * of the API SAP servers (reads OLP on .230 or its mirror on 10.9). Display only: it changes nothing.
+ * «Nexo GSS → Qué es y estado» (2026-11-27). Overview, routes, manual, load balancing and live status
+ * of the Nexo GSS servers (reads OLP on .230 or its mirror on 10.9). Display only: it changes nothing.
  * Users get in with the /process/api-sap/acerca subprocess or «Gestión de la API SAP»; the server
  * checks it in /api/api-sap-status (lib/api-sap-status/access.ts).
  */
@@ -33,7 +33,7 @@ const TABS: Array<{ key: TabKey; label: string; icon: ReactNode }> = [
   { key: 'estado', label: 'Estado', icon: <IconActivity size={16} /> },
   { key: 'rutas', label: 'Rutas', icon: <IconRoute size={16} /> },
   { key: 'manual', label: 'Manual', icon: <IconBook size={16} /> },
-  { key: 'balanceo', label: 'Balanceo', icon: <IconScale size={16} /> },
+  { key: 'balanceo', label: 'Capacidad y respaldo', icon: <IconScale size={16} /> },
 ];
 
 const REFRESH_MS = 15_000;
@@ -80,7 +80,7 @@ export default function ApiSapAcercaPage() {
           setHasAccess(false);
           return;
         }
-        if (!res.ok) throw new Error('No se pudo revisar el estado de la API SAP');
+        if (!res.ok) throw new Error('No se pudo revisar el estado de Nexo GSS');
         setHasAccess(true);
         setSnap(await res.json());
       } catch (err) {
@@ -121,15 +121,15 @@ export default function ApiSapAcercaPage() {
   }
   if (hasAccess === false) {
     return (
-      <Alert color='red' title='API SAP' mt='md' icon={<IconAlertTriangle size={16} />}>
-        No tiene acceso a este módulo. Pida el subproceso «Qué es y estado» del proceso API SAP.
+      <Alert color='red' title='Nexo GSS' mt='md' icon={<IconAlertTriangle size={16} />}>
+        No tiene acceso a este módulo. Pida el subproceso «Qué es y estado» del proceso Nexo GSS.
       </Alert>
     );
   }
   // Without a confirmed permission (for example, the first request failed) the content is not shown.
   if (hasAccess !== true) {
     return (
-      <Alert color='orange' title='API SAP' mt='md' icon={<IconAlertTriangle size={16} />}>
+      <Alert color='orange' title='Nexo GSS' mt='md' icon={<IconAlertTriangle size={16} />}>
         <Text size='sm'>{error ?? 'No se pudo confirmar su acceso a este módulo.'}</Text>
         <Button size='xs' variant='light' color='orange' mt='xs' leftSection={<IconRefresh size={14} />} onClick={() => void load(true)}>
           Reintentar
@@ -146,7 +146,7 @@ export default function ApiSapAcercaPage() {
     </Link>,
     <Link key='a' href='/process/api-sap' passHref>
       <Anchor component='span' size='sm'>
-        API SAP
+        Nexo GSS
       </Anchor>
     </Link>,
     <Text key='m' component='span' size='sm' c='dimmed'>
@@ -165,12 +165,12 @@ export default function ApiSapAcercaPage() {
           <div style={{ minWidth: 0 }}>
             <span className={ps.eyebrow}>
               <IconApi size={14} />
-              API SAP
+              Nexo GSS
               {snap?.sampledAt ? ` · estado ${formatAgo(snap.sampledAt)}` : ''}
             </span>
             <h1 className={ps.largeTitle}>Los datos de SAP, solo para leer y solo para quien corresponde</h1>
             <p className={s.lead}>
-              Qué es la API SAP, cómo se consulta, cómo se instala y en qué estado están sus servidores.
+              Qué es Nexo GSS, cómo se consulta, cómo se instala y en qué estado están sus servidores.
             </p>
           </div>
           {tab === 'estado' && (
@@ -186,7 +186,7 @@ export default function ApiSapAcercaPage() {
         </header>
 
         <div className={ps.toolbar}>
-          <div className={ps.tabList} role='tablist' aria-label='Secciones de la API SAP'>
+          <div className={ps.tabList} role='tablist' aria-label='Secciones de Nexo GSS'>
             {TABS.map((t) => (
               <button
                 key={t.key}

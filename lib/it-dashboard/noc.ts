@@ -77,13 +77,19 @@ export interface NocTargetInput {
   name: string;
   /** Host / IP for ping and cert; full URL (https://…) for http. */
   target: string;
+  /** Observaciones (optional, up to 500 characters). */
+  notes: string;
 }
+
+export const NOC_NOTES_MAX = 500;
 
 export function validateNocTarget(body: unknown): { ok: true; value: NocTargetInput } | { ok: false; error: string } {
   const src = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
   const kind = src.kind;
   if (!isNocKind(kind)) return { ok: false, error: 'Elija el tipo de monitoreo.' };
   const name = String(src.name ?? '').trim().slice(0, 120);
+  const notes = String(src.notes ?? '').trim();
+  if (notes.length > NOC_NOTES_MAX) return { ok: false, error: `Las observaciones admiten máximo ${NOC_NOTES_MAX} caracteres.` };
   let target = String(src.target ?? '').trim();
   if (kind === 'http') {
     let url: URL;
@@ -99,7 +105,7 @@ export function validateNocTarget(body: unknown): { ok: true; value: NocTargetIn
     target = target.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
     if (!isValidHost(target)) return { ok: false, error: 'Escriba un nombre de equipo, dominio o IP válido.' };
   }
-  return { ok: true, value: { kind, name: name || target, target } };
+  return { ok: true, value: { kind, name: name || target, target, notes } };
 }
 
 /**

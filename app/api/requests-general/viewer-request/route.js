@@ -37,7 +37,7 @@ export async function GET(req) {
     let query = `
 		  SELECT
         rg.id, cr.category as category, up.name as [user], rg.[description], rg.id_company, c.company ,rg.created_at, 
-        u.name as 'requester', sc.status as [status], rg.subject_request as [subject], pc.process, cr.id as id_category, 
+        u.name as 'requester', sc.status as [status], rg.subject_request as [subject], rg.consecutive, pc.process, cr.id as id_category, 
         rg.resolution, rg.date_resolution, rg.status_req as id_status_case, uex.name as executor_final
       FROM requests_general rg
       INNER JOIN company c ON c.id_company = rg.id_company

@@ -18,6 +18,7 @@ import {
   Table,
   Text,
   TextInput,
+  Textarea,
   ThemeIcon,
   Tooltip,
   UnstyledButton,
@@ -35,10 +36,12 @@ import {
   IconRefresh,
   IconServer,
   IconTerminal2,
+  IconEdit,
+  IconDeviceFloppy,
   IconTrash,
   IconWorld,
 } from '@tabler/icons-react';
-import { NOC_KINDS, nocKindLabel, worstStatus, type NocStatus } from '../../lib/it-dashboard/noc';
+import { NOC_KINDS, NOC_NOTES_MAX, nocKindLabel, worstStatus, type NocStatus } from '../../lib/it-dashboard/noc';
 import type { NocTarget } from '../../lib/it-dashboard/nocDb';
 import type { DiagnosticResult } from '../../lib/it-dashboard/nocChecks';
 
@@ -119,6 +122,7 @@ export default function NocModal({
   const [kind, setKind] = useState<string>('ping');
   const [name, setName] = useState('');
   const [target, setTarget] = useState('');
+  const [notes, setNotes] = useState('');
   const [openId, setOpenId] = useState<number | null>(null);
 
   useEffect(() => {
@@ -303,14 +307,24 @@ export default function NocModal({
                   onChange={(e) => setTarget(e.currentTarget.value)}
                   w={260}
                 />
+                <TextInput
+                  size='xs'
+                  label='Observaciones'
+                  placeholder='Ubicación, responsable, proveedor…'
+                  value={notes}
+                  maxLength={NOC_NOTES_MAX}
+                  onChange={(e) => setNotes(e.currentTarget.value)}
+                  style={{ flex: 1, minWidth: 220 }}
+                />
                 <Button
                   size='xs'
                   loading={busy}
                   disabled={!target.trim()}
                   onClick={async () => {
-                    if (await post({ action: 'add', kind, name, target })) {
+                    if (await post({ action: 'add', kind, name, target, notes })) {
                       setName('');
                       setTarget('');
+                      setNotes('');
                       setAdding(false);
                     }
                   }}
@@ -361,6 +375,11 @@ export default function NocModal({
                             {t.detail}
                             {t.latencyMs != null ? ` · ${t.latencyMs} ms` : ''}
                           </Text>
+                          {t.notes ? (
+                            <Text size='xs' c='dimmed' fs='italic' mt={2} lineClamp={1}>
+                              {t.notes}
+                            </Text>
+                          ) : null}
                           {t.caseId && t.status === 'red' ? (
                             <Badge size='xs' variant='light' color='red' mt={4}>
                               {`Caso de soporte #${t.caseId}`}
@@ -389,6 +408,7 @@ export default function NocModal({
             setOpenId(null);
             void remove(t);
           }}
+          onSaved={(list) => setTargets(list)}
         />
       ) : null}
     </Modal>
@@ -404,13 +424,46 @@ function ServiceDetailModal({
   target,
   onClose,
   onRemove,
+  onSaved,
 }: {
   companyId: number;
   target: NocTarget | null;
   onClose: () => void;
   onRemove: (t: NocTarget) => void;
+  onSaved: (targets: NocTarget[]) => void;
 }) {
   const [running, setRunning] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({ kind: 'ping', name: '', target: '', notes: '' });
+
+  const startEdit = () => {
+    if (!target) return;
+    setForm({ kind: target.kind, name: target.name, target: target.target, notes: target.notes });
+    setError(null);
+    setEditing(true);
+  };
+
+  const saveEdit = async () => {
+    if (!target) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const r = await fetch('/api/it-dashboard/noc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ companyId, action: 'update', id: target.id, ...form }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error ?? 'No se pudo guardar el servicio.');
+      onSaved((j.targets ?? []) as NocTarget[]);
+      setEditing(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo conectar con el servidor.');
+    } finally {
+      setSaving(false);
+    }
+  };
   const [result, setResult] = useState<DiagnosticResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showConsole, setShowConsole] = useState(false);
@@ -419,6 +472,7 @@ function ServiceDetailModal({
     setResult(null);
     setError(null);
     setShowConsole(false);
+    setEditing(false);
   }, [target?.id]);
 
   const validate = async () => {
@@ -474,11 +528,68 @@ function ServiceDetailModal({
             <Info label='Origen' value={target.source === 'importado' ? 'Traído de lo registrado' : 'Agregado a mano'} />
             <Info label='Caso de soporte' value={target.caseId ? `#${target.caseId} (creado al quedar caído)` : 'Ninguno'} />
           </SimpleGrid>
+          <Info label='Observaciones' value={target.notes || '—'} />
+
+          {editing ? (
+            <Paper withBorder radius='md' p='sm'>
+              <Stack gap='xs'>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing='xs'>
+                  <Select
+                    size='xs'
+                    label='Tipo'
+                    data={NOC_KINDS.map((k) => ({ value: k.value, label: k.label }))}
+                    value={form.kind}
+                    onChange={(v) => setForm({ ...form, kind: v ?? 'ping' })}
+                    allowDeselect={false}
+                    comboboxProps={{ zIndex: 600, withinPortal: true }}
+                  />
+                  <TextInput size='xs' label='Nombre' value={form.name} maxLength={120} onChange={(e) => setForm({ ...form, name: e.currentTarget.value })} />
+                  <TextInput
+                    size='xs'
+                    label={form.kind === 'http' ? 'Dirección (URL)' : 'Equipo, dominio o IP'}
+                    value={form.target}
+                    onChange={(e) => setForm({ ...form, target: e.currentTarget.value })}
+                    style={{ gridColumn: '1 / -1' }}
+                  />
+                </SimpleGrid>
+                <Textarea
+                  size='xs'
+                  label='Observaciones'
+                  autosize
+                  minRows={2}
+                  maxRows={5}
+                  maxLength={NOC_NOTES_MAX}
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.currentTarget.value })}
+                />
+                <Group justify='flex-end' gap='xs'>
+                  <Button size='xs' variant='subtle' color='gray' onClick={() => setEditing(false)}>
+                    Cancelar
+                  </Button>
+                  <Button size='xs' leftSection={<IconDeviceFloppy size={14} />} loading={saving} disabled={!form.target.trim()} onClick={() => void saveEdit()}>
+                    Guardar
+                  </Button>
+                </Group>
+              </Stack>
+            </Paper>
+          ) : null}
+          {editing && error ? (
+            <Text size='xs' c='red'>
+              {error}
+            </Text>
+          ) : null}
 
           <Group justify='space-between'>
-            <Button leftSection={<IconTerminal2 size={16} />} loading={running} onClick={() => void validate()}>
-              Validar servicio
-            </Button>
+            <Group gap='xs'>
+              <Button leftSection={<IconTerminal2 size={16} />} loading={running} disabled={editing} onClick={() => void validate()}>
+                Validar servicio
+              </Button>
+              {!editing ? (
+                <Button variant='light' leftSection={<IconEdit size={16} />} onClick={startEdit}>
+                  Editar
+                </Button>
+              ) : null}
+            </Group>
             <Button variant='subtle' color='red' size='xs' leftSection={<IconTrash size={14} />} onClick={() => onRemove(target)}>
               Dejar de monitorear
             </Button>

@@ -40,6 +40,8 @@ interface Line {
   ListPrice?: number | null;
   WarehouseCode?: string;
   TaxCode?: string;
+  /** Line discount in percent; only shown when the company allows it (Meditrack). */
+  DiscountPercent?: number | string | null;
   /** Línea de la cotización a la que está enlazada (solo al editar un borrador). */
   BaseLine?: number | null;
   /** Nota de la IA al montar la oferta desde el PDF (p. ej. «Revisar: emparejado por descripción»). */
@@ -49,7 +51,7 @@ interface Line {
 type Readiness = 'loading' | 'ready' | 'no-write' | 'no-sap';
 /** Qué hace el botón al crear: enviar al flujo, guardar en borrador o pedido directo (si la empresa lo tiene). */
 type Modo = 'enviar' | 'borrador' | 'directo';
-type CompanyOptions = { pedidoDirecto: boolean; descripcionEditable: boolean; exigeOc: boolean };
+type CompanyOptions = { pedidoDirecto: boolean; descripcionEditable: boolean; exigeOc: boolean; allowLineDiscount?: boolean };
 
 /** Valor de celda de ExcelJS -> valor plano. */
 function cellValue(v: ExcelJS.CellValue): unknown {
@@ -83,7 +85,7 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
   /** Annexes to upload with the offer (customer PO, supporting files) and the ones already in SAP (editing). */
   const [annexes, setAnnexes] = useState<File[]>([]);
   const [savedAnnexes, setSavedAnnexes] = useState<AttachmentFile[]>([]);
-  const [opts, setOpts] = useState<CompanyOptions>({ pedidoDirecto: false, descripcionEditable: false, exigeOc: true });
+  const [opts, setOpts] = useState<CompanyOptions>({ pedidoDirecto: false, descripcionEditable: false, exigeOc: true, allowLineDiscount: false });
   const [importing, setImporting] = useState(false);
   /** Página de líneas visible: con cientos de líneas (OC grandes) dibujar todas cuelga el navegador. */
   const [linePage, setLinePage] = useState(1);
@@ -268,7 +270,8 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
   };
 
   const transport = useItemTransport(companyId, lines.map((l) => l.ItemCode));
-  const lineTotal = (l: Line) => Number(l.Quantity || 0) * Number(l.UnitPrice || 0);
+  const lineDiscount = (l: Line) => (opts.allowLineDiscount ? Math.min(100, Math.max(0, Number(l.DiscountPercent || 0))) : 0);
+  const lineTotal = (l: Line) => Number(l.Quantity || 0) * Number(l.UnitPrice || 0) * (1 - lineDiscount(l) / 100);
   const total = lines.reduce((a, l) => a + lineTotal(l), 0);
   const LINES_PER_PAGE = 50;
   const linePages = Math.max(1, Math.ceil(lines.length / LINES_PER_PAGE));
@@ -583,6 +586,7 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
                 <Table.Th style={{ minWidth: 110 }}>Cantidad <Text span c="red">*</Text></Table.Th>
                 <Table.Th style={{ minWidth: 140 }}>Precio de lista</Table.Th>
                 <Table.Th style={{ minWidth: 140 }}>Precio <Text span c="red">*</Text></Table.Th>
+                {opts.allowLineDiscount && <Table.Th style={{ minWidth: 100 }}>Descuento %</Table.Th>}
                 <Table.Th style={{ minWidth: 130, textAlign: 'right' }}>Total línea</Table.Th>
                 <Table.Th style={{ minWidth: 150 }}>Bodega <Text span c="red">*</Text></Table.Th>
                 <Table.Th style={{ minWidth: 130 }}>IVA</Table.Th>
@@ -652,6 +656,13 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
                       <Text size="xs" c="orange">Distinto a la lista: puede requerir autorización de precio</Text>
                     )}
                   </Table.Td>
+                  {opts.allowLineDiscount && (
+                    <Table.Td style={{ verticalAlign: 'top' }}>
+                      <NumberInput size="xs" min={0} max={100} clampBehavior="strict" allowNegative={false} decimalScale={2} decimalSeparator="," suffix=" %"
+                        value={l.DiscountPercent ?? ''} onChange={(v) => setLine(i, { DiscountPercent: v })}
+                        error={errorFor(`DocumentLines[${i}].DiscountPercent`)} aria-label={`Descuento línea ${i + 1}`} />
+                    </Table.Td>
+                  )}
                   <Table.Td style={{ verticalAlign: 'top', textAlign: 'right', whiteSpace: 'nowrap' }}>
                     <Text size="sm" fw={500} pt={6}>{lineTotal(l) ? money(lineTotal(l)) : '—'}</Text>
                   </Table.Td>

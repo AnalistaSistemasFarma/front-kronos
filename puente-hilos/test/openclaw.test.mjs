@@ -600,3 +600,36 @@ test('menciones entre asistentes: el mensaje de otro asistente no se presenta co
   assert.match(t, /De: Zoe \(asistente\) \(otro asistente de IA del proyecto, no una persona\)/);
   assert.doesNotMatch(t, /identidad autenticada/);
 });
+
+test('turno openclaw (2026-12-04): AVANCE lines read from the session while the turn runs go out as interim messages; device in the message', async () => {
+  const dir = tmp();
+  const s = synerlinkFalso();
+  let mensaje = '';
+  const inicio = Date.now();
+  const { atender } = crearAtenderOpenclaw({
+    cfg: cfgOc(dir, { openclaw: { ...cfgOc(dir).openclaw, avancePollMs: 5 } }),
+    synerlink: s,
+    estado: new Estado(dir),
+    correr: async (op) => {
+      mensaje = readFileSync(op.args[op.args.indexOf('--message-file') + 1], 'utf8');
+      await new Promise((r) => setTimeout(r, 60));
+      return { codigo: 0, abortado: null, stderr: '', salida: { status: 'ok', result: { payloads: [{ text: 'Listo.' }], meta: { finalAssistantVisibleText: 'Listo.' } } } };
+    },
+    leerSesionGateway: async () => ({
+      messages: [
+        { role: 'assistant', content: 'AVANCE: Voy a revisar el cronograma del proyecto.', __openclaw: { recordTimestampMs: inicio + 1 } },
+        { role: 'assistant', content: 'Listo.', __openclaw: { recordTimestampMs: inicio + 2 } },
+      ],
+    }),
+    anunciosPendientes,
+  });
+  await atender('48', [{ id: 1, body: 'x', device: 'desktop', author: { kind: 'user', name: 'N' } }]);
+  const interim = s.llamadas.filter((l) => l[0] === 'avisar');
+  assert.equal(interim.length, 1);
+  assert.equal(interim[0][2], 'Voy a revisar el cronograma del proyecto.');
+  const answer = s.llamadas.find((l) => l[0] === 'responder');
+  assert.equal(answer[2], 'Listo.');
+  assert.ok(s.llamadas.indexOf(interim[0]) < s.llamadas.indexOf(answer));
+  assert.match(mensaje, /Dispositivo de la persona: computador\./);
+  assert.match(mensaje, /escribe desde el computador/);
+});

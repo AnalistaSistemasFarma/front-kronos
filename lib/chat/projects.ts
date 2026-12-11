@@ -50,6 +50,9 @@
 import { prisma } from '../prisma';
 import type { Prisma } from '../../app/generated/prisma';
 import { isProjectMuted, mutedProjectIds } from '../proyectos/mute';
+import { hoyBogota } from '../proyectos/cronograma-rules';
+import { scheduleDtoOf, scheduleSelect, scheduleTasksByProject } from '../proyectos/schedule';
+import { PROJECT_RESPONSIBLE_ROLES } from '../proyectos/schedule-rules';
 import { getChatAccess } from './access';
 import { parseAgentTasks } from './status-tasks';
 import type { EstadoAgenteProyectoDto } from '../proyectos/estado-agente';
@@ -755,6 +758,8 @@ export async function listProjectsForUser(user: ProjectUser, opciones: { archiva
       profile: true,
       archived: true,
       updated_at: true,
+      // Project schedule (2026-12-10): dates, status and manual progress.
+      ...scheduleSelect,
       company: { select: { id_company: true, company: true } },
       members: { where: { id_user: user.id }, select: { role: true } },
       agents: { select: { agent: { select: agenteMini } }, orderBy: { added_at: 'asc' } },
@@ -768,6 +773,30 @@ export async function listProjectsForUser(user: ProjectUser, opciones: { archiva
   const muted = await mutedProjectIds(user.id);
   // Project logos (2026-12-03): one query for the whole list, versions only (no bytes).
   const logos = await projectLogoVersions(filas.map((p) => p.id_project));
+  // Project schedule (2026-12-10): one task query and one owner query for the whole list.
+  const ids = filas.map((p) => p.id_project);
+  const [tasks, owners] = await Promise.all([
+    scheduleTasksByProject(ids),
+    ids.length === 0
+      ? Promise.resolve([])
+      : prisma.chatProjectMember.findMany({
+          where: { id_project: { in: ids }, role: { in: [...PROJECT_RESPONSIBLE_ROLES] } },
+          select: { id_project: true, id_user: true, role: true, user: { select: { name: true, email: true, image: true } } },
+        }),
+  ]);
+  const ownerOf = new Map<number, { id: string; name: string }>();
+  const responsiblesOf = new Map<number, { id: string; name: string; avatarUrl: string | null }[]>();
+  for (const o of owners) {
+    const person = { id: o.id_user, name: o.user.name?.trim() || o.user.email };
+    if (o.role === 'owner') ownerOf.set(o.id_project, person);
+    const list = responsiblesOf.get(o.id_project) ?? [];
+    // The owner always goes first.
+    const entry = { ...person, avatarUrl: o.user.image ?? null };
+    if (o.role === 'owner') list.unshift(entry);
+    else list.push(entry);
+    responsiblesOf.set(o.id_project, list);
+  }
+  const today = hoyBogota();
 
   return {
     companies: empresas,
@@ -788,6 +817,9 @@ export async function listProjectsForUser(user: ProjectUser, opciones: { archiva
       updatedAt: p.updated_at.toISOString(),
       muted: muted.has(p.id_project),
       logoVersion: logos.get(p.id_project) ?? null,
+      schedule: scheduleDtoOf(p, tasks.get(p.id_project) ?? [], today),
+      owner: ownerOf.get(p.id_project) ?? null,
+      responsibles: responsiblesOf.get(p.id_project) ?? [],
     })),
   };
 }
@@ -862,6 +894,8 @@ export async function getProjectDetail(user: ProjectUser, acceso: ProjectAccess,
   const p = await prisma.chatProject.findUnique({
     where: { id_project: acceso.idProject },
     select: {
+      // Project schedule (2026-12-10): dates, status and manual progress (includes created_at).
+      ...scheduleSelect,
       id_project: true,
       name: true,
       description: true,
@@ -965,6 +999,13 @@ export async function getProjectDetail(user: ProjectUser, acceso: ProjectAccess,
     capabilities: p.archived ? { ...capabilitiesFor(null), archive: caps.archive } : { ...caps, manageAgents: caps.manageAgents || opciones.esAdmin === true },
     createdAt: p.created_at.toISOString(),
     updatedAt: p.updated_at.toISOString(),
+    // Project schedule (2026-12-10). Editing: the owner or a SynerLink admin, never on an archived project.
+    schedule: scheduleDtoOf(p, (await scheduleTasksByProject([p.id_project])).get(p.id_project) ?? []),
+    canEditSchedule: !p.archived && (acceso.role === 'owner' || opciones.esAdmin === true),
+    owner: (() => {
+      const o = p.members.find((m) => m.role === 'owner');
+      return o ? { id: o.id_user, name: o.user.name?.trim() || o.user.email } : null;
+    })(),
     agents: p.agents.map((x) => {
       const w = motivoDe(x.agent.id_agent);
       const c = conectores.get(x.agent.id_agent) ?? null;

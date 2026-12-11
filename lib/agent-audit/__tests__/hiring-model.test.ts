@@ -91,7 +91,7 @@ describe("coverage and roles", () => {
       ["FARMALOGICA", "OPERARIO", 3, 0, 0, true],
     ]);
     expect(roles.some((r) => r.role === "GERENTE GENERAL")).toBe(false);
-    expect(singles).toEqual([{ companyKey: "GSS", roles: 1, withAgent: 1, usingAi: 1 }]);
+    expect(singles).toEqual([{ companyKey: "GSS", category: "office", roles: 1, withAgent: 1, usingAi: 1 }]);
   });
 
   it("flags plant roles by keyword", () => {

@@ -24,6 +24,7 @@ import { IconArrowUpRight, IconCheck, IconChevronRight, IconFolders, IconMessage
 import bubbleStyles from './projectsBubble.module.css';
 import { apiGet } from './api';
 import ProjectLogo from './ProjectLogo';
+import CompanyMark from './CompanyMark';
 import ProjectLaunchOverlay, { type ProjectLaunch } from './ProjectLaunchOverlay';
 import { PROJECT_READY_EVENT, prefetchProjectDetail } from './projectPrefetch';
 import { PROJECT_LOGO_CHANGED_EVENT } from './ProjectLogoField';
@@ -592,6 +593,9 @@ export default function ProyectosHeaderIcon() {
           {bubbleProjects.map((project, idx) => {
             const unread = unreadByProject.get(project.idProject) ?? 0;
             const isWorking = workingProjectIds.has(project.idProject);
+            const href = `/process/proyectos/${project.idProject}`;
+            // The project the person is in right now (2026-12-04): a small dot under it, like a dock.
+            const isCurrent = pathname === href || (pathname?.startsWith(`${href}/`) ?? false);
             return (
               <button
                 key={project.idProject}
@@ -607,8 +611,8 @@ export default function ProyectosHeaderIcon() {
                   setHoveredProjectId(project.idProject);
                   warmProject(project.idProject);
                 }}
+                aria-current={isCurrent ? 'page' : undefined}
                 onClick={(ev) => {
-                  const href = `/process/proyectos/${project.idProject}`;
                   setBubbleOpen(false);
                   setHoveredProjectId(null);
                   coolProject();
@@ -643,6 +647,7 @@ export default function ProyectosHeaderIcon() {
                   <span className={bubbleStyles.unreadBadge}>{unread > 99 ? '99+' : unread}</span>
                 )}
                 {isWorking && <span className={bubbleStyles.workingDot} aria-hidden />}
+                {isCurrent && <span className={bubbleStyles.currentDot} aria-hidden />}
               </button>
             );
           })}
@@ -697,7 +702,7 @@ export default function ProyectosHeaderIcon() {
               <div className={bubbleStyles.previewTitleWrap}>
                 <div className={bubbleStyles.previewTitle}>{hoveredProject.name}</div>
                 <div className={bubbleStyles.previewSub}>
-                  {hoveredProject.company.companyName} · {hoveredProject.profile.label}
+                  <CompanyMark name={hoveredProject.company.companyName} size={10} /> {hoveredProject.company.companyName} · {hoveredProject.profile.label}
                 </div>
               </div>
             </div>
@@ -741,6 +746,7 @@ export default function ProyectosHeaderIcon() {
                     size={20}
                     showStatus={false}
                     withTooltip={false}
+                    working={!!hoveredWorkingView?.trabajando && hoveredWorking?.agent.idAgent === a.idAgent}
                   />
                 ))}
                 {hoveredProject.agents.length > 0 && (

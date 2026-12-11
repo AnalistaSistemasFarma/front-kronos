@@ -7,6 +7,7 @@
  */
 import type { ProjectCapabilities, ProjectProfile, ProjectRole } from '../chat/projects-rules';
 import type { EstadoAgenteProyectoDto } from './estado-agente';
+import type { ProjectHealth, ProjectStatus } from './schedule-rules';
 
 export type { ProjectCapabilities, ProjectRole };
 
@@ -20,6 +21,11 @@ export interface PersonaDto {
   name: string;
 }
 
+/** A person shown with an avatar (photo or initials), e.g. a project responsible (2026-12-10). */
+export interface PersonaAvatarDto extends PersonaDto {
+  avatarUrl: string | null;
+}
+
 /** Lo mínimo para pintar un agente (avatar y nombre). */
 export interface AgenteMiniDto {
   idAgent: number;
@@ -28,6 +34,29 @@ export interface AgenteMiniDto {
   handle: string | null;
   avatarUrl: string | null;
   avatarVersion: number | null;
+}
+
+/**
+ * Project schedule (2026-12-10): dates, status, progress and health. Rules in schedule-rules.ts.
+ * Dates are YYYY-MM-DD. When the database has no dates yet (before the backfill) the server
+ * sends the suggested ones with datesSuggested = true.
+ */
+export interface ProjectScheduleDto {
+  startDate: string;
+  plannedEndDate: string;
+  actualEndDate: string | null;
+  status: ProjectStatus;
+  /** Progress shown (manual value, else computed, else 0; finished = 100). */
+  progress: number;
+  /** Progress computed from the schedule tasks; null without tasks. */
+  computedProgress: number | null;
+  /** Manual progress set by the owner; null = computed. */
+  progressOverride: number | null;
+  health: ProjectHealth;
+  /** The dates were suggested (backfill) and nobody confirmed them yet. */
+  datesSuggested: boolean;
+  /** Today in Bogotá, the reference for the health. */
+  today: string;
 }
 
 /** Agente que el dueño PUEDE designar en una empresa, con los perfiles que admite. */
@@ -83,6 +112,15 @@ export interface ProyectoResumenDto {
    * projectLogoUrl(idProject, logoVersion). Optional: an older response shows the initials.
    */
   logoVersion?: string | null;
+  /** Dates, status, progress and health (2026-12-10). Optional: an older response does not carry it. */
+  schedule?: ProjectScheduleDto;
+  /** Project owner (2026-12-10), for the portfolio owner filter. */
+  owner?: PersonaDto | null;
+  /**
+   * Project responsibles (2026-12-10): the people shown as avatars on the portfolio and used by the
+   * "Responsable" filter. Today the owner (the only leading role). Optional: an older response does not carry it.
+   */
+  responsibles?: PersonaAvatarDto[];
 }
 
 export interface ListaProyectosDto {
@@ -189,6 +227,8 @@ export interface ProyectoDetalleDto extends ProyectoResumenDto {
   links: { emails: CorreoVinculadoDto[]; requests: SolicitudVinculadaDto[] };
   /** Subagentes APROBADOS del equipo (F2, 2026-10-18). */
   teamCount: number;
+  /** The person can change dates, status and manual progress: the owner or a SynerLink admin (2026-12-10). */
+  canEditSchedule?: boolean;
 }
 
 /** Un hilo del buzón PROPIO, para escoger cuál vincular. */

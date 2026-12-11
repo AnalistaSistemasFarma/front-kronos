@@ -60,7 +60,7 @@ export async function POST(request: NextRequest) {
     const header = (body.header ?? {}) as OfferHeader;
     const modo: 'enviar' | 'borrador' | 'directo' = body.modo === 'borrador' || body.modo === 'directo' ? body.modo : body.enviar === false ? 'borrador' : 'enviar';
     const conf = await salesCompanyConfig(companyId);
-    const opts = { descripcionEditable: Boolean(conf?.descripcionEditable), exigeOc: conf?.exigeOc ?? true };
+    const opts = { descripcionEditable: Boolean(conf?.descripcionEditable), exigeOc: conf?.exigeOc ?? true, allowLineDiscount: Boolean(conf?.allowLineDiscount) };
     const lines = applyOfferOptions((Array.isArray(body.lines) ? body.lines : []).map((l: Record<string, unknown>) => sanitizeOfferLine(l)), opts);
     const today = todayBogota();
     if (modo === 'directo' && !conf?.processDirecta) return NextResponse.json({ error: 'Esta empresa no tiene habilitado el pedido directo.' }, { status: 422 });

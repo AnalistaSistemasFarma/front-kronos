@@ -6,7 +6,7 @@ import { IconAlertCircle, IconAlertTriangle, IconChevronRight, IconCircleCheck, 
 import type { ReactNode } from 'react';
 import AgentAvatar from '../chat/AgentAvatar';
 import { PROJECT_ROLE_LABELS, type ProjectRole } from '../../lib/chat/projects-rules';
-import type { AgenteMiniDto } from '../../lib/proyectos/tipos';
+import type { AgenteMiniDto, PersonaAvatarDto } from '../../lib/proyectos/tipos';
 import css from './proyectos.module.css';
 
 /** Corte de celular/tableta: el mismo del chat y del Correo (62em). */
@@ -23,12 +23,21 @@ export function BadgeRol({ role }: { role: ProjectRole }) {
 }
 
 /** Avatares de los agentes del proyecto, encimados (máx. 4 + contador). */
-export function AgentesApilados({ agentes, size = 26 }: { agentes: AgenteMiniDto[]; size?: number }) {
+export function AgentesApilados({
+  agentes,
+  size = 26,
+  trabajando,
+}: {
+  agentes: AgenteMiniDto[];
+  size?: number;
+  /** idAgent of the agents working right now: they get the spinning chat ring (2026-12-04). */
+  trabajando?: ReadonlySet<number>;
+}) {
   const visibles = agentes.slice(0, 4);
   const resto = agentes.length - visibles.length;
   return (
     <Tooltip label={agentes.map((a) => a.displayName).join(', ')} withArrow openDelay={300} disabled={agentes.length === 0}>
-      <Avatar.Group spacing={size / 3}>
+      <Avatar.Group spacing={size / 3} className={css.stackedAgents}>
         {visibles.map((a) => (
           <AgentAvatar
             key={a.idAgent}
@@ -39,6 +48,7 @@ export function AgentesApilados({ agentes, size = 26 }: { agentes: AgenteMiniDto
             size={size}
             showStatus={false}
             withTooltip={false}
+            working={trabajando?.has(a.idAgent) ?? false}
           />
         ))}
         {resto > 0 && (
@@ -48,6 +58,34 @@ export function AgentesApilados({ agentes, size = 26 }: { agentes: AgenteMiniDto
         )}
       </Avatar.Group>
     </Tooltip>
+  );
+}
+
+/**
+ * Avatars of people (photo, else initials with a stable color — the same face as in the chat and the
+ * project team), overlapped: up to `max` and then "+N". Each avatar has its own tooltip with the full name.
+ */
+export function StackedPeople({ people, size = 22, max = 3 }: { people: readonly PersonaAvatarDto[]; size?: number; max?: number }) {
+  if (people.length === 0) return null;
+  const visible = people.slice(0, max);
+  const rest = people.slice(max);
+  return (
+    <Avatar.Group spacing={size / 3} className={css.stackedPeople} data-testid='stacked-people'>
+      {visible.map((p) => (
+        <Tooltip key={p.id} label={p.name} withArrow openDelay={250}>
+          <span className={css.stackedPerson} aria-label={p.name} role='img'>
+            <AgentAvatar code={p.id} displayName={p.name} avatarUrl={p.avatarUrl} size={size} showStatus={false} withTooltip={false} />
+          </span>
+        </Tooltip>
+      ))}
+      {rest.length > 0 && (
+        <Tooltip label={rest.map((p) => p.name).join(', ')} withArrow openDelay={250}>
+          <Avatar size={size} radius='xl' aria-label={`y ${rest.length} más: ${rest.map((p) => p.name).join(', ')}`}>
+            +{rest.length}
+          </Avatar>
+        </Tooltip>
+      )}
+    </Avatar.Group>
   );
 }
 

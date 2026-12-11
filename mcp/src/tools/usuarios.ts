@@ -97,8 +97,10 @@ export function escaparLike(s: string): string {
 /** Contraseña inicial única: Syn-XXXX-XXXX* (sin caracteres ambiguos), 14 caracteres. */
 export function generarContrasena(): string {
   const a = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
-  const bloque = () => Array.from({ length: 4 }, () => a[randomInt(a.length)]).join('');
-  return `Syn-${bloque()}-${bloque()}*`;
+  const bloque = (n: number) => Array.from({ length: n }, () => a[randomInt(a.length)]).join('');
+  // Always one digit, so the password meets the default policy (upper, lower, digit, symbol; 2026-12-10).
+  const digit = '23456789'[randomInt(8)];
+  return `Syn-${bloque(4)}-${bloque(3)}${digit}*`;
 }
 
 export function subprocesoProhibido(s: { subprocess_url: string | null; subprocess: string | null; es_agente: number | boolean }): boolean {
@@ -395,6 +397,19 @@ export async function crearUsuario(scope: AuthScope, args: CrearArgs, deps: Crea
       INSERT INTO user_audit_log (user_id, action, performed_by, details, created_at)
       VALUES (${user.id}, 'CREATE', ${performedBy}, ${`User created with role: ${ROL_PERMITIDO}`}, SYSUTCDATETIME())
     `);
+    // Account security (2026-12-10): password history (hash only) and the forced change on the
+    // first login when the security settings ask for it (no settings row = default on). Skipped
+    // while the tables do not exist (before the manual SQL script).
+    await tx.$executeRaw(Prisma.sql`
+      IF OBJECT_ID(N'dbo.user_credential_state', N'U') IS NOT NULL AND OBJECT_ID(N'dbo.user_password_history', N'U') IS NOT NULL
+      BEGIN
+        DECLARE @force BIT = ISNULL((SELECT TOP 1 force_change_first_login FROM dbo.security_setting WHERE id = 1), 1);
+        INSERT INTO dbo.user_password_history (id_user, password_hash, created_at, created_by)
+        VALUES (${user.id}, ${hash}, SYSUTCDATETIME(), ${performedBy.slice(0, 320)});
+        INSERT INTO dbo.user_credential_state (id_user, password_changed_at, must_change_password, must_change_reason, updated_at)
+        VALUES (${user.id}, SYSUTCDATETIME(), @force, CASE WHEN @force = 1 THEN N'first_login' ELSE NULL END, SYSUTCDATETIME());
+      END
+    `);
 
     // 6. Empresa + subprocesos.
     const cu = await tx.$queryRaw<{ id_company_user: number }[]>(Prisma.sql`
@@ -440,7 +455,7 @@ export async function crearUsuario(scope: AuthScope, args: CrearArgs, deps: Crea
     },
     contrasena_inicial: contrasena,
     url_ingreso: process.env.MCP_USUARIOS_URL_INGRESO?.trim() || 'https://groupsharedservices.farmalogica.com:8445/login',
-    aviso: `Entregue la contraseña inicial SOLO a ${v.solicitante}, que pidió la creación. No se vuelve a mostrar ni queda guardada en claro. Recomiende cambiarla en el primer ingreso.`,
+    aviso: `Entregue la contraseña inicial SOLO a ${v.solicitante}, que pidió la creación. No se vuelve a mostrar ni queda guardada en claro. SynerLink le pedirá cambiarla en el primer ingreso.`,
   };
 }
 

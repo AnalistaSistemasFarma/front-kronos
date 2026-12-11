@@ -4,8 +4,11 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { useSession } from 'next-auth/react';
 import {
   Alert,
+  Badge,
   Button,
   Flex,
+  Group,
+  Stack,
   Paper,
   ScrollArea,
   Select,
@@ -27,6 +30,7 @@ import {
   IconHourglass,
   IconRefresh,
   IconTicket,
+  IconUser,
 } from '@tabler/icons-react';
 import {
   buildHorizontalMultiColorBarChart,
@@ -40,6 +44,7 @@ import type {
   NamedCount,
 } from '../../../lib/help-desk/dashboard/aggregate';
 import HelpdeskCasesModal from './HelpdeskCasesModal';
+import HelpdeskTechnicianPanel from './HelpdeskTechnicianPanel';
 import { ActividadesSection, ChartCard, KpiStatCard } from '../../dashboard/actividades/ActividadesUi';
 import { ChartContainer } from '../../dashboard/ChartContainer';
 import DashboardPageShell from '../../dashboard/DashboardPageShell';
@@ -194,6 +199,7 @@ export default function HelpdeskDashboardView() {
   const [forbidden, setForbidden] = useState(false);
   const [detailBucket, setDetailBucket] = useState<CaseBucket | null>(null);
   const [detailDimension, setDetailDimension] = useState<CaseDimensionFilter | null>(null);
+  const [panelTechnician, setPanelTechnician] = useState<string | null>(null);
 
   const openBucket = (bucket: CaseBucket) => {
     setDetailDimension(null);
@@ -370,14 +376,42 @@ export default function HelpdeskDashboardView() {
         </Text>
       }
       toolbar={
-        <Button
-          variant='light'
-          leftSection={<IconRefresh size={16} />}
-          onClick={() => void load()}
-          loading={loading}
-        >
-          Actualizar
-        </Button>
+        <Stack gap='xs' align='flex-end' style={{ maxWidth: 'min(720px, 100%)' }}>
+          <Button
+            variant='light'
+            leftSection={<IconRefresh size={16} />}
+            onClick={() => void load()}
+            loading={loading}
+          >
+            Actualizar
+          </Button>
+          {(data?.byTechnician.length ?? 0) > 0 ? (
+            <Stack gap={4} align='flex-end'>
+              <Text size='xs' c='dimmed'>
+                Técnicos · haga clic para abrir su panel
+              </Text>
+              <Group gap={6} justify='flex-end' wrap='wrap'>
+                {(data?.byTechnician ?? []).map((t) => (
+                  <Button
+                    key={t.name}
+                    size='xs'
+                    radius='xl'
+                    variant={panelTechnician === t.name ? 'filled' : 'default'}
+                    leftSection={<IconUser size={14} />}
+                    rightSection={
+                      <Badge size='xs' variant='light' circle={t.total < 10}>
+                        {t.total}
+                      </Badge>
+                    }
+                    onClick={() => setPanelTechnician(t.name)}
+                  >
+                    {t.name}
+                  </Button>
+                ))}
+              </Group>
+            </Stack>
+          ) : null}
+        </Stack>
       }
     >
       {error ? (
@@ -483,6 +517,14 @@ export default function HelpdeskDashboardView() {
           </ClickableKpi>
         </SimpleGrid>
       </ActividadesSection>
+
+      <HelpdeskTechnicianPanel
+        technician={panelTechnician}
+        companyId={company !== ALL ? company : undefined}
+        year={year !== ALL ? Number(year) : null}
+        month={year !== ALL && month !== ALL ? Number(month) : null}
+        onClose={() => setPanelTechnician(null)}
+      />
 
       <HelpdeskCasesModal
         bucket={detailBucket}

@@ -4,6 +4,7 @@ import { Suspense, useState } from 'react';
 import { signIn } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
+import { loginErrorMessage } from '../../../lib/auth/account-security/lockout';
 import {
   Paper,
   Title,
@@ -44,7 +45,7 @@ function SupplierLoginForm() {
 
       if (result?.error) {
         setError('NIT o contraseña incorrectos. Por favor, verifique e intente de nuevo.');
-        toast.error('NIT o contraseña incorrectos.');
+        toast.error(loginErrorMessage(result.error) ?? 'NIT o contraseña incorrectos.', { duration: 8000 });
       } else {
         toast.success('Ingreso exitoso. Bienvenido a su portal.');
         router.push('/proveedor/portal');

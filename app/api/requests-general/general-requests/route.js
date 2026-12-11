@@ -144,7 +144,7 @@ export async function GET(req) {
     const selectRowsWhere = (extra) => `
       SELECT
         rg.id, cr.category as category, users_proc.[user], rg.[description], rg.id_company, c.company,
-        rg.created_at, u.name as 'requester', sc.status as [status], rg.subject_request as [subject],
+        rg.created_at, u.name as 'requester', sc.status as [status], rg.subject_request as [subject], rg.consecutive,
         pc.process, cr.id as id_category, rg.resolution, rg.date_resolution,
         rg.status_req as id_status_case, uex.name as executor_final,
         u.image AS requester_image, first_proc.image AS user_image

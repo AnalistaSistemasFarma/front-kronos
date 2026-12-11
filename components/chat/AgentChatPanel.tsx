@@ -26,6 +26,7 @@ import {
   type ChatStatusDto,
 } from '../../lib/chat/client';
 import { agentKey, conversationKey, saveRouteBeforeChat } from '../../lib/chat/rail';
+import { readChatListHidden } from './chatListPreference';
 import { Z_INDEX } from '../../lib/ui/zIndex';
 
 /**
@@ -73,8 +74,14 @@ export default function AgentChatPanel({
   status,
   opened,
   onClose,
+  conversationId = null,
 }: {
   agent: ChatAgentDto | null;
+  /**
+   * Id of the direct thread when the inbox already knows it (2026-12-04): the history is
+   * requested in parallel with opening the conversation, the same as the full chat page.
+   */
+  conversationId?: number | null;
   /** Chat con una persona o un grupo (en lugar de `agent`). */
   conversation?: FloatingConversation | null;
   /** Quién soy: distingue mis mensajes en los chats de personas y grupos. */
@@ -134,6 +141,9 @@ export default function AgentChatPanel({
   const wasOpenRef = useRef(false);
   // Al maximizar, la ventana ya creció hasta cubrir la pantalla: se cierra sin genio.
   const maximizandoRef = useRef(false);
+  // Maximizing toward a page whose list is hidden (Ctrl+B): the thread grows already centered.
+  const [growCentered, setGrowCentered] = useState(false);
+  if (!montado && growCentered) setGrowCentered(false);
   // Open requested while the window was not in the DOM yet (see `setPaperNode`).
   const pendingOpenRef = useRef(false);
   // Lo último pintado, para animar desde el ref de la ventana (fuera del efecto).
@@ -235,6 +245,9 @@ export default function AgentChatPanel({
     e.preventDefault();
     const el = paperRef.current;
     maximizandoRef.current = true;
+    // Page with the list hidden (Ctrl+B): its thread is a centered column, so the window centers
+    // its messages while it grows and lands exactly like the page (no edge-to-edge flash).
+    setGrowCentered(readChatListHidden());
     if (el && typeof el.animate === 'function' && !prefersReducedMotion()) {
       animacionRef.current?.cancel();
       const fromRect = el.getBoundingClientRect();
@@ -371,6 +384,7 @@ export default function AgentChatPanel({
                 overflow: 'hidden',
               }}
               className='chat-panel'
+              data-maximize-centered={growCentered ? 'true' : undefined}
               shadow='xl'
               radius={aPantallaCompleta ? 0 : 'lg'}
               withBorder
@@ -457,7 +471,7 @@ export default function AgentChatPanel({
               {/* `key`: al pasar de un chat a otro, el hilo arranca limpio. */}
               <Box key={panelWindow.clave} style={{ flex: 1, minHeight: 0, display: 'flex' }}>
                 {visibleAgent ? (
-                  <ChatThread agent={visibleAgent} active={isOpen} />
+                  <ChatThread agent={visibleAgent} idConversacion={conversationId} active={isOpen} />
                 ) : visibleConversation?.kind === 'group' ? (
                   <ChatThread
                     group={{

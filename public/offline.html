@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0078D4">
+<title>SynerLink · Sin conexión</title>
+<style>
+  /* Self-contained page served by the service worker when a navigation fails offline
+     (PWA offline phase 1, 2026-12-05). No Next.js chunks: it must work with no network. */
+  :root { color-scheme: light dark; --bg: #f4f6fb; --card: #ffffff; --text: #1b2333; --muted: #5b6475; --brand: #0078d4; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #11151d; --card: #1a202b; --text: #eef2fa; --muted: #a3acbd; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 24px;
+         background: var(--bg); color: var(--text);
+         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .card { width: 100%; max-width: 380px; background: var(--card); border-radius: 20px; padding: 32px 24px;
+          text-align: center; box-shadow: 0 10px 30px -12px rgba(15, 23, 42, 0.25); }
+  img { width: 64px; height: 64px; border-radius: 16px; }
+  h1 { font-size: 20px; margin: 16px 0 8px; }
+  p { margin: 0 0 20px; color: var(--muted); line-height: 1.5; font-size: 15px; }
+  button { appearance: none; border: 0; border-radius: 999px; padding: 12px 24px; font-size: 15px; font-weight: 600;
+           background: var(--brand); color: #fff; cursor: pointer; }
+  .status { margin-top: 14px; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+  <main class="card">
+    <img src="/icons/icon-192.png" alt="SynerLink">
+    <h1>Sin conexión</h1>
+    <p>No hay internet en este momento. SynerLink se abrirá solo cuando vuelva la conexión.</p>
+    <button type="button" id="retry">Reintentar</button>
+    <div class="status" id="status" aria-live="polite"></div>
+  </main>
+  <script>
+    (function () {
+      var status = document.getElementById('status');
+      function reload() { location.reload(); }
+      document.getElementById('retry').addEventListener('click', function () {
+        status.textContent = 'Intentando de nuevo…';
+        reload();
+      });
+      window.addEventListener('online', reload);
+    })();
+  </script>
+</body>
+</html>

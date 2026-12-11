@@ -28,6 +28,13 @@ export const DASHBOARDS_REGISTRO = [
     href: '/process/dashboards/gestion-comercial',
     subprocessUrl: '/process/dashboards/gestion-comercial',
   },
+  {
+    // Personal generated dashboards (pilot 2026-12-10): lib/my-dashboards.
+    key: 'my-dashboards',
+    label: 'Mis tableros',
+    href: '/process/my-dashboards',
+    subprocessUrl: '/process/my-dashboards',
+  },
 ] as const satisfies readonly DashboardRegistro[];
 
 export type DashboardKey = (typeof DASHBOARDS_REGISTRO)[number]['key'];

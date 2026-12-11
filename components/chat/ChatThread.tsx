@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useSession } from 'next-auth/react';
 import {
@@ -24,17 +24,24 @@ import {
   IconUpload,
 } from '@tabler/icons-react';
 import AgentAvatar from './AgentAvatar';
-import AgentTaskTable from './AgentTaskTable';
-import LogoPensando, { varianteDeEstado } from './LogoPensando';
+import { registerConversationAgent } from '../../lib/chat/agent-speaking';
+import { markAgentGrateful, prefetchGratefulAvatar } from '../../lib/chat/agent-grateful';
+import { isGratitudeMessage } from '../../lib/chat/gratitude';
+import { gratitudeBurst } from '../../lib/chat/gratitude-burst';
+import { clearLiveAgentStatus, publishLiveAgentStatus } from '../../lib/chat/live-agent-status';
+import AgentWorkingPanel, { type WorkingEntry } from './AgentWorkingPanel';
 import AgentMetricsBar from './AgentMetricsBar';
 import ChatComposer, { type ChatComposerHandle } from './ChatComposer';
 import { EsqueletoHilo } from './ChatSkeletons';
 import ChatMarkdown from './ChatMarkdown';
+import { splitPageContext, withPageContext } from '../../lib/chat/page-context';
+import { ChatUiActionsProvider, type ChatUiActions } from './openui/ChatUiActions';
 import ChatVoiceNotePlayer from './ChatVoiceNotePlayer';
 import { useAccionesCorreo } from '../correo/useAccionesCorreo';
 import { useChatConversation, type ChatTarget } from './useChatConversation';
 import { useAltoVisible, usuarioInteractuando } from './useAltoVisible';
 import {
+  agentAvatarSrc,
   describeAgentStatus,
   formatChatTime,
   SIN_RESPUESTA_MS,
@@ -52,6 +59,8 @@ import type { AdjuntoVisor } from './ChatAttachmentViewer';
 
 // The viewer (pdf.js, tables, player) and the secondary modals load only when used.
 const ChatAttachmentViewer = dynamic(() => import('./ChatAttachmentViewer'), { ssr: false });
+// «Grabar reunión» (2026-12-03): loaded only where it is shown (agent and project threads).
+const MeetingRecorder = dynamic(() => import('./MeetingRecorder'), { ssr: false });
 const TarjetaAccionCorreo = dynamic(() => import('../correo/TarjetaAccionCorreo'), { ssr: false });
 const ReenviarModal = dynamic(
   () => import('./CompartirAdjunto').then((m) => m.ReenviarModal),
@@ -79,7 +88,10 @@ import { avisoMensajeReenviado } from '../../lib/chat/reenviar-mensaje-rules';
 import type { MediaParaEnviar } from './useChatConversation';
 import StickerAnimado from './StickerAnimado';
 import CopiarBoton from './CopiarBoton';
+import { DeleteMessageModal, DeletedMessageContent, InlineMessageEditor, MessageMenu } from './ChatMessageActions';
+import { messageActions, noticeLabel } from '../../lib/chat/message-edit-rules';
 import { AGENT_INITIATED_BADGE } from '../../lib/chat/agent-initiated-rules';
+import { groupPositions, type GroupPosition } from '../../lib/chat/message-grouping';
 
 /**
  * GIF o STICKER de un mensaje (2026-10-20). La imagen sale SIEMPRE de la
@@ -229,6 +241,18 @@ function MessageAttachments({ message }: { message: ChatMessageDto }) {
  * (perceptible como lentitud en celulares con hilos largos), aun cuando el
  * `message` de cada una seguía siendo el mismo objeto.
  */
+/** Short haptic tick; outside the component so the React Compiler can optimize MessageBubble. */
+function vibrateBriefly(): void {
+  try {
+    navigator.vibrate?.(10);
+  } catch {
+    /* no vibration support: nothing to do */
+  }
+}
+
+/** Messages drawn first when a thread opens (about one screen); the rest follow right after. */
+const INITIAL_DRAWN_MESSAGES = 10;
+
 const MessageBubble = memo(function MessageBubble({
   message,
   agent,
@@ -240,7 +264,15 @@ const MessageBubble = memo(function MessageBubble({
   onReaccionar,
   onAbrirHoja,
   onReenviar,
+  editing = false,
+  onEditMessage,
+  onDeleteMessage,
+  onSaveEdit,
+  onCancelEdit,
+  groupPosition = 'single',
 }: {
+  /** Place inside a run of consecutive messages of the same author (lib/chat/message-grouping.ts). */
+  groupPosition?: GroupPosition;
   message: ChatMessageDto;
   /** El agente del hilo directo. En un grupo no hay "uno". */
   agent?: ChatAgentDto;
@@ -263,6 +295,14 @@ const MessageBubble = memo(function MessageBubble({
   onAbrirHoja?: (message: ChatMessageDto) => void;
   /** Reenviar ESTE mensaje a otra conversación (2026-11-17). */
   onReenviar?: (message: ChatMessageDto) => void;
+  /** This bubble is being edited inline (2026-12-03). */
+  editing?: boolean;
+  /** Start editing / ask to delete MY message (2026-12-03). Without them, no ⋯ menu. */
+  onEditMessage?: (message: ChatMessageDto) => void;
+  onDeleteMessage?: (message: ChatMessageDto) => void;
+  /** Save the inline edit: resolves to an error text, or null when saved. */
+  onSaveEdit?: (message: ChatMessageDto, text: string) => Promise<string | null>;
+  onCancelEdit?: () => void;
 }) {
   const isSystem = message.role === 'system';
 
@@ -285,8 +325,10 @@ const MessageBubble = memo(function MessageBubble({
   const [arrastre, setArrastre] = useState(0);
   const UMBRAL = 55;
 
-  const puedeCitar = Boolean(onCitar) && !message.pending && !message.failed && message.id > 0;
-  const real = !message.pending && !message.failed && message.id > 0;
+  // A deleted message or one being edited takes no gestures (quote, react, long press).
+  const inert = Boolean(message.deleted) || editing;
+  const puedeCitar = Boolean(onCitar) && !message.pending && !message.failed && message.id > 0 && !inert;
+  const real = !message.pending && !message.failed && message.id > 0 && !inert;
   const puedeReaccionar = Boolean(onReaccionar) && real;
 
   /*
@@ -317,11 +359,7 @@ const MessageBubble = memo(function MessageBubble({
         largo.current = null;
         gesto.current = null;
         setArrastre(0);
-        try {
-          navigator.vibrate?.(10);
-        } catch {
-          /* sin vibración: no pasa nada */
-        }
+        vibrateBriefly();
         onAbrirHoja(message);
       }, 450);
     }
@@ -378,6 +416,21 @@ const MessageBubble = memo(function MessageBubble({
       ? null
       : agent?.avatarVersion ?? null;
 
+  // Notice posted for an agent after an edit/delete (2026-12-03): a quiet line, not the raw text.
+  if (message.noticeFor !== undefined) {
+    return (
+      <Center>
+        <Box
+          id={`msg-${message.id}`}
+          className={`chat-bubble chat-bubble--system chat-bubble--aviso-edicion${nueva ? ' chat-bubble--nueva' : ''}`}
+          data-testid='chat-aviso-edicion'
+        >
+          <Text size='xs'>{noticeLabel(message.body)}</Text>
+        </Box>
+      </Center>
+    );
+  }
+
   if (isSystem) {
     return (
       <Center>
@@ -391,6 +444,21 @@ const MessageBubble = memo(function MessageBubble({
       </Center>
     );
   }
+
+  // ⋯ menu: only MY saved person's messages (the server checks again).
+  const actions = messageActions(
+    { ...message, hasMedia: Boolean(message.media), isVoiceNote: isVoiceNoteMessage(message) },
+    isUser
+  );
+  const messageMenu =
+    !editing && (onEditMessage || onDeleteMessage) && (actions.canEdit || actions.canDelete) ? (
+      <MessageMenu
+        canEdit={actions.canEdit && Boolean(onEditMessage)}
+        canDelete={actions.canDelete && Boolean(onDeleteMessage)}
+        onEdit={() => onEditMessage?.(message)}
+        onDelete={() => onDeleteMessage?.(message)}
+      />
+    ) : null;
 
   const esSticker = message.media?.kind === 'sticker';
   const puedeCopiar = !message.media && message.body.trim().length > 0 && !message.pending;
@@ -413,10 +481,15 @@ const MessageBubble = memo(function MessageBubble({
       gap='xs'
       justify={isUser ? 'flex-end' : 'flex-start'}
       wrap='nowrap'
-      className='chat-msg'
+      className={`chat-msg chat-msg--group-${groupPosition}`}
     >
+      {isUser && messageMenu}
       {isUser && reaccionarBoton}
-      {!isUser && (
+      {/* In a run of bubbles the avatar goes only on the LAST one; the others keep its space. */}
+      {!isUser && (groupPosition === 'first' || groupPosition === 'middle') && (
+        <Box className='chat-msg__avatar chat-msg__avatar--hueco' style={{ flexShrink: 0, width: 28 }} aria-hidden />
+      )}
+      {!isUser && (groupPosition === 'single' || groupPosition === 'last') && (
         <Box className='chat-msg__avatar' style={{ flexShrink: 0 }}>
           <AgentAvatar
             code={codigoAutor}
@@ -426,6 +499,9 @@ const MessageBubble = memo(function MessageBubble({
             size={28}
             showStatus={false}
             withTooltip={false}
+            // Bubbles stay idle: the state version goes in the header and the
+            // activity indicator, not in every message.
+            state='idle'
           />
         </Box>
       )}
@@ -440,6 +516,8 @@ const MessageBubble = memo(function MessageBubble({
           message.pending ? 'chat-bubble--pending' : '',
           message.failed ? 'chat-bubble--failed' : '',
           message.media ? `chat-bubble--media chat-bubble--${message.media.kind}` : '',
+          message.deleted ? 'chat-bubble--eliminado' : '',
+          editing ? 'chat-bubble--editing' : '',
         ]
           .filter(Boolean)
           .join(' ')}
@@ -461,7 +539,7 @@ const MessageBubble = memo(function MessageBubble({
           onCitar?.(message);
         }}
       >
-        {!isUser && (
+        {!isUser && (groupPosition === 'single' || groupPosition === 'first') && (
           <Text size='xs' fw={600} className='chat-bubble__author'>
             {nombreAutor}
           </Text>
@@ -495,7 +573,18 @@ const MessageBubble = memo(function MessageBubble({
           </UnstyledButton>
         )}
 
-        {isVoiceNoteMessage(message) ? (
+        {message.deleted ? (
+          <DeletedMessageContent />
+        ) : editing ? (
+          <>
+            <InlineMessageEditor
+              initial={message.body}
+              onSave={(text) => onSaveEdit?.(message, text) ?? Promise.resolve(null)}
+              onCancel={() => onCancelEdit?.()}
+            />
+            <MessageAttachments message={message} />
+          </>
+        ) : isVoiceNoteMessage(message) ? (
           // Voice note (2026-11-26): player + transcript instead of the
           // descriptive body and the attachment card.
           <ChatVoiceNotePlayer message={message} />
@@ -504,7 +593,7 @@ const MessageBubble = memo(function MessageBubble({
             {message.media ? (
               <MediaDelMensaje message={message} />
             ) : (
-              message.body.trim().length > 0 && <ChatMarkdown content={message.body} />
+              message.body.trim().length > 0 && <BodyWithPageContext body={message.body} />
             )}
             <MessageAttachments message={message} />
           </>
@@ -521,6 +610,11 @@ const MessageBubble = memo(function MessageBubble({
             : message.pending
               ? 'Enviando…'
               : formatChatTime(message.createdAt)}
+          {message.editedAt && !message.deleted && !message.pending && (
+            <span className='chat-bubble__editado' title={`Editado: ${formatChatTime(message.editedAt)}`} data-testid='chat-mensaje-editado'>
+              {' · editado'}
+            </span>
+          )}
         </Text>
 
         {/* Actions row under the reply, like Gemini (msg 39133): copy the
@@ -615,81 +709,6 @@ function SinRespuesta({
 }
 
 /**
- * Indicador de varios agentes a la vez, para los GRUPOS.
- *
- * En un grupo el indicador no puede ser uno solo: si tres agentes están
- * trabajando y se muestra "Pensando…" sin decir quién, el usuario no sabe si
- * le contesta el que le importa. Se pinta una línea por agente ocupado, y
- * ninguna cuando están todos quietos.
- */
-function GroupActivity({ statuses }: { statuses: ChatAgentStatusDto[] }) {
-  const ocupados = statuses.filter((s) => describeAgentStatus(s).busy);
-  if (ocupados.length === 0) return null;
-
-  return (
-    <Stack gap={4} role='status' aria-live='polite'>
-      {ocupados.map((s) => {
-        const view = describeAgentStatus(s);
-        return (
-          <Box key={s.idAgent}>
-            <Group gap='xs' align='center' className='chat-activity'>
-              <AgentAvatar
-                code={String(s.idAgent)}
-                displayName={s.agentName ?? 'Asistente'}
-                avatarUrl={s.agentAvatarUrl ?? null}
-                size={24}
-                showStatus={false}
-                withTooltip={false}
-              />
-              <span className='chat-aro' data-variante={varianteDeEstado(s.state)}>
-                <LogoPensando variante={varianteDeEstado(s.state)} size={22} />
-              </span>
-              <Text size='xs' className='chat-activity__label chat-activity__brillo'>
-                <b>{s.agentName ?? 'Asistente'}</b> · {view.label}
-              </Text>
-            </Group>
-          </Box>
-        );
-      })}
-    </Stack>
-  );
-}
-
-/** Indicador de "qué está haciendo el agente" — lo que evita el efecto congelado. */
-const AgentActivity = memo(function AgentActivity({
-  agent,
-  status,
-}: {
-  agent: ChatAgentDto;
-  status: Parameters<typeof describeAgentStatus>[0];
-}) {
-  const view = describeAgentStatus(status);
-  if (!view.busy) return null;
-
-  return (
-    <Box role='status' aria-live='polite'>
-      <Group gap='xs' align='center' className='chat-activity'>
-        <AgentAvatar
-          code={agent.code}
-          displayName={agent.displayName}
-          avatarUrl={agent.avatarUrl}
-          avatarVersion={agent.avatarVersion}
-          size={24}
-          showStatus={false}
-          withTooltip={false}
-        />
-        <span className='chat-aro' data-variante={varianteDeEstado(status?.state)}>
-          <LogoPensando variante={varianteDeEstado(status?.state)} size={22} />
-        </span>
-        <Text key={view.label} size='xs' className='chat-activity__label chat-activity__brillo'>
-          {view.label}
-        </Text>
-      </Group>
-    </Box>
-  );
-});
-
-/**
  * La caja de SUB-AGENTES EN CURSO, anclada entre la conversación y el
  * compositor.
  *
@@ -705,39 +724,28 @@ function SubagentesAnclados({
   enGrupo,
   status,
   statuses,
+  idAgentPrincipal,
 }: {
   enGrupo: boolean;
   status: Parameters<typeof subagentesEnCurso>[0];
   statuses: ChatAgentStatusDto[];
+  /** Project thread: the main agent goes first and without a name; the mentioned ones with theirs. */
+  idAgentPrincipal?: number | null;
 }) {
+  const busyLabel = (st: Parameters<typeof describeAgentStatus>[0]) => {
+    const view = describeAgentStatus(st);
+    return view.busy ? view.label : null;
+  };
+  const entries: WorkingEntry[] = [];
   if (!enGrupo) {
-    const tareas = subagentesEnCurso(status);
-    if (tareas.length === 0) return null;
-    return (
-      <Box className='chat-thread__subagentes'>
-        <AgentTaskTable tasks={tareas} />
-      </Box>
-    );
+    entries.push({ key: 'main', label: busyLabel(status as Parameters<typeof describeAgentStatus>[0]), tasks: subagentesEnCurso(status) });
   }
-
-  // En un grupo, una caja por agente que tenga sub-agentes, con su nombre:
-  // sin él no se sabe de quién es cada trabajo.
-  const conTareas = statuses
-    .map((s) => ({ s, tareas: subagentesEnCurso(s) }))
-    .filter((x) => x.tareas.length > 0);
-  if (conTareas.length === 0) return null;
-  return (
-    <Box className='chat-thread__subagentes'>
-      {conTareas.map(({ s, tareas }) => (
-        <Box key={s.idAgent}>
-          <Text size='xs' fw={600} className='chat-thread__subagentes-autor'>
-            {s.agentName ?? 'Asistente'}
-          </Text>
-          <AgentTaskTable tasks={tareas} />
-        </Box>
-      ))}
-    </Box>
-  );
+  // Groups: one block per agent, with its name. Projects: the mentioned agents besides the main one.
+  for (const st of statuses) {
+    if (!enGrupo && (idAgentPrincipal === null || idAgentPrincipal === undefined || st.idAgent === idAgentPrincipal)) continue;
+    entries.push({ key: st.idAgent, name: st.agentName ?? 'Asistente', label: busyLabel(st), tasks: subagentesEnCurso(st) });
+  }
+  return <AgentWorkingPanel entries={entries} />;
 }
 
 /** Clave de localStorage: el aviso de privacidad ya se vio en este equipo. */
@@ -793,6 +801,18 @@ function AvisoPrivacidadPersonas() {
   );
 }
 
+/** Message text without its page-context line (lib/chat/page-context.ts), plus a small note. */
+function BodyWithPageContext({ body }: { body: string }) {
+  const { text, pageId } = splitPageContext(body);
+  if (pageId === null) return <ChatMarkdown content={body} />;
+  return (
+    <>
+      {text.trim().length > 0 && <ChatMarkdown content={text} />}
+      <div className='chat-page-context-note'>Sobre el tablero #{pageId}</div>
+    </>
+  );
+}
+
 export default function ChatThread({
   agent,
   group,
@@ -803,7 +823,13 @@ export default function ChatThread({
   height,
   idConversacion,
   ocultarMetricas = false,
+  outgoingContext = null,
 }: {
+  /**
+   * Context line appended to every text message sent from this thread (lib/chat/page-context.ts),
+   * e.g. the dashboard being edited from the docked chat of "Mis tableros".
+   */
+  outgoingContext?: string | null;
   /**
    * Celular (2026-11-14): la franja de métricas del asistente queda guardada
    * tras el botón «Herramientas» de la cabecera, para que el hilo tenga más
@@ -947,6 +973,22 @@ export default function ChatThread({
   // Sonido de mensaje nuevo: este hilo está a la vista, así que lo que llegue
   // aquí no suena mientras la ventana tenga el foco (ver message-sound.ts).
   const idHiloAbierto = thread.conversation?.id ?? null;
+  // The header reads the LIVE status of this direct thread (2026-12-05): the
+  // conversation list refreshes too slowly for the avatar to follow the agent.
+  const liveAgentId = esHiloDirecto ? agent?.idAgent ?? null : null;
+  useEffect(() => {
+    if (liveAgentId === null) return;
+    publishLiveAgentStatus(liveAgentId, thread.status ?? null);
+  }, [liveAgentId, thread.status]);
+  useEffect(() => {
+    if (liveAgentId === null) return;
+    return () => clearLiveAgentStatus(liveAgentId);
+  }, [liveAgentId]);
+
+  // Voice call: this direct thread tells the avatar which assistant speaks in it (2026-12-04).
+  useEffect(() => {
+    if (esHiloDirecto && idHiloAbierto && agent?.code) registerConversationAgent(idHiloAbierto, agent.code);
+  }, [esHiloDirecto, idHiloAbierto, agent?.code]);
   useEffect(() => {
     if (idHiloAbierto === null || !active) return;
     prepararAudioZumbido();
@@ -1013,6 +1055,40 @@ export default function ChatThread({
       : project
         ? `proyecto:${project.idConversation}`
         : `agente:${agent?.idAgent ?? 0}`;
+
+  // Progressive history (2026-12-05, performance plan T6): when a thread opens, only the last
+  // messages (the ones that fit on screen) are drawn first; the rest follow in a low-priority
+  // transition right after the first paint. Drawing all of them at once (Markdown, tables,
+  // code) was the remaining long task when opening a thread.
+  const [allMessagesDrawn, setAllMessagesDrawn] = useState(false);
+  const [progressiveKey, setProgressiveKey] = useState(claveHilo);
+  if (progressiveKey !== claveHilo) {
+    setProgressiveKey(claveHilo);
+    setAllMessagesDrawn(false);
+  }
+  const hasHiddenMessages = !allMessagesDrawn && thread.messages.length > INITIAL_DRAWN_MESSAGES;
+  useEffect(() => {
+    if (!hasHiddenMessages) return;
+    let timer = 0;
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => startTransition(() => setAllMessagesDrawn(true)), 0);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [hasHiddenMessages]);
+  const drawnMessages = hasHiddenMessages
+    ? thread.messages.slice(-INITIAL_DRAWN_MESSAGES)
+    : thread.messages;
+  // Runs of consecutive bubbles of the same author (2026-12-04): agents narrate with short messages.
+  const positions = useMemo(
+    () =>
+      groupPositions(drawnMessages, {
+        isBreak: (i) => drawnMessages[i].role === 'agent' && accionesCorreo.porMensaje.has(drawnMessages[i].id),
+      }),
+    [drawnMessages, accionesCorreo.porMensaje]
+  );
 
   // Clave del BORRADOR del compositor: persona + hilo. Sin saber quién es la
   // persona (sesión cargando) o sin hilo, no se guarda borrador.
@@ -1137,6 +1213,31 @@ export default function ChatThread({
    * bottom, so a long reply grows without yanking the view.
    */
   const espaciadorRef = useRef<HTMLDivElement>(null);
+
+  // Height of the bars above the list, published for the glass header layout.
+  const barsRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const bars = barsRef.current;
+    const root = raizRef.current;
+    if (!bars || !root) return;
+    const publish = () => root.style.setProperty('--chat-bars-height', `${Math.ceil(bars.offsetHeight)}px`);
+    publish();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(publish);
+    observer.observe(bars);
+    return () => observer.disconnect();
+  }, []);
+  // Pinning the sent turn at the top (like Gemini) is desktop-only and only for
+  // agent/project/group chats: on mobile and in 1-to-1 personal chats pushing
+  // the message to the top leaves a huge empty gap and makes the chat jump up.
+  const shouldPinTurn = useCallback(() => {
+    if (enPersonas) return false;
+    if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)').matches) {
+      return false;
+    }
+    return true;
+  }, [enPersonas]);
+
   const ajustarTurno = useCallback(() => {
     const viewport = viewportRef.current;
     const contenido = contenidoRef.current;
@@ -1146,7 +1247,7 @@ export default function ChatThread({
       const valor = `${Math.max(0, Math.round(px))}px`;
       if (espaciador.style.height !== valor) espaciador.style.height = valor;
     };
-    if (!turnoActivoRef.current) return poner(0);
+    if (!turnoActivoRef.current || !shouldPinTurn()) return poner(0);
     const propios = contenido.querySelectorAll('.chat-bubble--user');
     // Until the message just sent is on screen there is no turn to pin yet.
     if (propios.length <= turnoDesdeRef.current) return;
@@ -1156,8 +1257,13 @@ export default function ChatThread({
     // the list is without the spacer.
     const inicioTurno = fila.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop;
     const altoSinEspaciador = viewport.scrollHeight - espaciador.offsetHeight;
-    // 8 px under the header, like Gemini.
-    const falta = viewport.clientHeight - (altoSinEspaciador - inicioTurno) - 8;
+    // 8 px under the header, like Gemini. With the floating glass header the
+    // list runs behind it, so the part it covers does not count.
+    const viewportStyle = getComputedStyle(viewport);
+    const covered =
+      (parseFloat(viewportStyle.getPropertyValue('--chat-header-offset')) || 0) +
+      (parseFloat(viewportStyle.getPropertyValue('--chat-bars-height')) || 0);
+    const falta = viewport.clientHeight - (altoSinEspaciador - inicioTurno) - 8 - covered;
     let hayRespuesta = false;
     for (let n = fila.nextElementSibling; n && !hayRespuesta; n = n.nextElementSibling) {
       hayRespuesta = Boolean(n.querySelector('.chat-bubble--agent'));
@@ -1171,7 +1277,7 @@ export default function ChatThread({
       setStickToBottom(false);
     }
     poner(falta);
-  }, []);
+  }, [shouldPinTurn]);
   useLayoutEffect(() => {
     ajustarTurno();
   }, [thread.messages, thread.status, ajustarTurno]);
@@ -1331,25 +1437,57 @@ export default function ChatThread({
   // Props del compositor ESTABLES (va en `memo`): sin esto se recreaban en cada
   // render del hilo, o sea en cada vuelta del sondeo.
   const enviarHilo = thread.send;
+  // Gratitude (2026-12-05, msgs 47371/47381): thanking an assistant shows a
+  // thumbs-up on its avatar for ~3 s and a brief, formal 🎉 from the composer
+  // (also from the empty «greeting» screen, which uses the same composer).
+  const composerBoxRef = useRef<HTMLDivElement>(null);
+  const gratefulAgentCode = !group && !person ? agent?.code ?? null : null;
+  // Prefetch the grateful drawing when the composer mounts (and after each
+  // gesture, for the next one), so the thumbs-up enters without delay.
+  const gratefulAvatarSrc = gratefulAgentCode
+    ? agentAvatarSrc({ code: gratefulAgentCode, avatarUrl: agent?.avatarUrl ?? null, avatarVersion: agent?.avatarVersion ?? null })
+    : null;
+  useEffect(() => {
+    if (gratefulAgentCode) prefetchGratefulAvatar(gratefulAgentCode, gratefulAvatarSrc);
+  }, [gratefulAgentCode, gratefulAvatarSrc]);
+  const burstKey = idHiloAbierto ?? claveHilo;
   const alEnviar = useCallback(
     async (body: string, files: File[], options?: { voiceDurationMs?: number }) => {
+      if (gratefulAgentCode && isGratitudeMessage(body)) {
+        markAgentGrateful(gratefulAgentCode);
+        prefetchGratefulAvatar(gratefulAgentCode, gratefulAvatarSrc);
+        const box = composerBoxRef.current;
+        const sendButton = box?.querySelector('.chat-composer__send') ?? box;
+        const rect = sendButton?.getBoundingClientRect();
+        // boxTop: top of the composer box, so the thumbs-up alternative sits above its border.
+        const boxTop = box?.querySelector('.chat-composer')?.getBoundingClientRect().top;
+        const origin = rect
+          ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, boxTop }
+          : { x: window.innerWidth / 2, y: window.innerHeight - 60 };
+        gratitudeBurst(burstKey, origin);
+      }
       // Al ENVIAR se vuelve al fondo aunque el usuario hubiera subido a
       // leer: quiere ver lo que acaba de escribir y la respuesta. Se
       // olvida la interacción previa para que el scroll animado hacia el
       // mensaje optimista no vuelva a soltar el anclaje a mitad de camino.
       usuarioMovioRef.current = false;
       stickToBottomRef.current = true;
-      turnoActivoRef.current = true;
-      turnoDesdeRef.current = contenidoRef.current?.querySelectorAll('.chat-bubble--user').length ?? 0;
+      const pinTurn = shouldPinTurn();
+      turnoActivoRef.current = pinTurn;
+      turnoDesdeRef.current = pinTurn
+        ? (contenidoRef.current?.querySelectorAll('.chat-bubble--user').length ?? 0)
+        : 0;
       setStickToBottom(true);
       const vp = viewportRef.current;
       if (vp) vp.scrollTop = vp.scrollHeight;
-      const enviado = await enviarHilo(body, files, cita, options);
+      const bodyWithContext = options?.voiceDurationMs === undefined ? withPageContext(body, outgoingContext) : body;
+      const enviado = await enviarHilo(bodyWithContext, files, cita, options);
       // La cita se limpia solo si el mensaje SALIÓ: si falló, el usuario
       // reintenta y la cita tiene que seguir puesta.
       if (enviado) setCita(null);
+      return Boolean(enviado);
     },
-    [enviarHilo, cita]
+    [enviarHilo, cita, shouldPinTurn, gratefulAgentCode, gratefulAvatarSrc, burstKey, outgoingContext]
   );
   const quitarCita = useCallback(() => setCita(null), []);
 
@@ -1357,6 +1495,12 @@ export default function ChatThread({
 
   // En un proyecto de solo lectura no se reacciona (el servidor también lo niega).
   const soloLectura = Boolean(enProyecto && project?.readOnly);
+  // OpenUI approval buttons post a normal reply through the same send path as
+  // the composer (2026-12-10 pilot). Read-only threads get no actions.
+  const chatUiActions = useMemo<ChatUiActions | null>(
+    () => (soloLectura ? null : { sendReply: (text: string) => alEnviar(text, []) }),
+    [soloLectura, alEnviar]
+  );
   const reaccionarHilo = thread.react;
   const reaccionar = useCallback(
     (message: ChatMessageDto, emoji: string) => void reaccionarHilo(message.id, emoji),
@@ -1367,6 +1511,50 @@ export default function ChatThread({
   const [idHoja, setIdHoja] = useState<number | null>(null);
   const abrirHoja = useCallback((message: ChatMessageDto) => setIdHoja(message.id), []);
   const mensajeHoja = idHoja === null ? null : (thread.messages.find((m) => m.id === idHoja) ?? null);
+
+  // EDIT / DELETE my message (2026-12-03). Only one bubble is edited at a time.
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState<ChatMessageDto | null>(null);
+  const [editNotice, setEditNotice] = useState<{ color: 'green' | 'red'; text: string } | null>(null);
+  const threadEdit = thread.editMessage;
+  const threadDelete = thread.deleteMessage;
+  const startEdit = useCallback((message: ChatMessageDto) => setEditingId(message.id), []);
+  const cancelEdit = useCallback(() => setEditingId(null), []);
+  const askDelete = useCallback((message: ChatMessageDto) => setDeleting(message), []);
+  const saveEdit = useCallback(
+    async (message: ChatMessageDto, text: string) => {
+      const error = await threadEdit(message.id, text);
+      if (!error) {
+        setEditingId(null);
+        setEditNotice({ color: 'green', text: 'Mensaje editado.' });
+      }
+      return error;
+    },
+    [threadEdit]
+  );
+  const confirmDelete = useCallback(async () => {
+    if (!deleting) return null;
+    const error = await threadDelete(deleting.id);
+    if (!error) {
+      setDeleting(null);
+      setEditNotice({ color: 'green', text: 'Mensaje eliminado.' });
+    }
+    return error;
+  }, [deleting, threadDelete]);
+  useEffect(() => {
+    if (!editNotice) return;
+    const t = window.setTimeout(() => setEditNotice(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [editNotice]);
+  // The phone sheet offers the same actions, for MY messages only (same rule as the bubble).
+  const sheetActions = mensajeHoja
+    ? messageActions(
+        { ...mensajeHoja, hasMedia: Boolean(mensajeHoja.media), isVoiceNote: isVoiceNoteMessage(mensajeHoja) },
+        esHiloDirecto
+          ? mensajeHoja.role === 'user'
+          : mensajeHoja.author?.kind === 'user' && currentUserId !== undefined && String(mensajeHoja.author.id) === currentUserId
+      )
+    : { canEdit: false, canDelete: false };
 
   // REENVIAR un mensaje a una persona, un grupo o un proyecto (2026-11-17).
   const [reenviando, setReenviando] = useState<ChatMessageDto | null>(null);
@@ -1385,13 +1573,16 @@ export default function ChatThread({
     async (media: MediaParaEnviar) => {
       usuarioMovioRef.current = false;
       stickToBottomRef.current = true;
-      turnoActivoRef.current = true;
-      turnoDesdeRef.current = contenidoRef.current?.querySelectorAll('.chat-bubble--user').length ?? 0;
+      const pinTurn = shouldPinTurn();
+      turnoActivoRef.current = pinTurn;
+      turnoDesdeRef.current = pinTurn
+        ? (contenidoRef.current?.querySelectorAll('.chat-bubble--user').length ?? 0)
+        : 0;
       setStickToBottom(true);
       const enviado = await enviarMediaHilo(media, cita);
       if (enviado) setCita(null);
     },
-    [enviarMediaHilo, cita]
+    [enviarMediaHilo, cita, shouldPinTurn]
   );
   const enviarMediaCompositor = useCallback((media: MediaParaEnviar) => void enviarMedia(media), [enviarMedia]);
 
@@ -1500,8 +1691,12 @@ export default function ChatThread({
           </Stack>
         </Box>
       )}
-      {enPersonas && <AvisoPrivacidadPersonas />}
-      {esHiloDirecto && !ocultarMetricas && <AgentMetricsBar metrics={thread.metrics} />}
+      {/* Under the glass header these bars float right below it (see
+          .chat-thread__bars); their height goes to --chat-bars-height. */}
+      <div ref={barsRef} className='chat-thread__bars'>
+        {enPersonas && <AvisoPrivacidadPersonas />}
+        {esHiloDirecto && !ocultarMetricas && <AgentMetricsBar metrics={thread.metrics} />}
+      </div>
       <ScrollArea
         className='chat-thread__scroll'
         viewportRef={viewportRef}
@@ -1554,7 +1749,8 @@ export default function ChatThread({
             </Center>
           )}
 
-          {thread.messages.map((message) => {
+          <ChatUiActionsProvider value={chatUiActions}>
+          {drawnMessages.map((message, index) => {
             const accion = message.role === 'agent' ? accionesCorreo.porMensaje.get(message.id) : undefined;
             if (accion) {
               return (
@@ -1573,23 +1769,25 @@ export default function ChatThread({
                 agent={agent}
                 currentUserId={currentUserId}
                 porAutor={!esHiloDirecto}
+                groupPosition={positions[index]}
                 nueva={yaEstaban.current ? !yaEstaban.current.has(message.id) : false}
                 onCitar={citar}
                 onIrAlCitado={irAlMensaje}
                 onReaccionar={soloLectura ? undefined : reaccionar}
                 onAbrirHoja={abrirHoja}
                 onReenviar={idHiloAbierto ? reenviar : undefined}
+                editing={editingId === message.id}
+                onEditMessage={soloLectura ? undefined : startEdit}
+                onDeleteMessage={soloLectura ? undefined : askDelete}
+                onSaveEdit={saveEdit}
+                onCancelEdit={cancelEdit}
               />
             );
           })}
+          </ChatUiActionsProvider>
 
-          {enGrupo ? (
-            <GroupActivity statuses={thread.statuses} />
-          ) : (
-            !enPersonas && agent && <AgentActivity agent={agent} status={thread.status} />
-          )}
-          {/* Proyecto con varios asistentes (2026-10-29): los MENCIONADOS que estén trabajando. */}
-          {enProyecto && agent && <GroupActivity statuses={thread.statuses.filter((s) => s.idAgent !== agent.idAgent)} />}
+          {/* What the agent is doing lives ONLY in the working panel above the composer
+              (2026-12-04, Nicolás msg 47334): the thread keeps just the chat bubbles. */}
 
           {/* El aviso de "nadie ha contestado" NO va en los grupos: allí un
               mensaje sin menciones no espera respuesta de nadie, así que el
@@ -1613,7 +1811,12 @@ export default function ChatThread({
       </ScrollArea>
 
       {!enPersonas && (
-        <SubagentesAnclados enGrupo={enGrupo} status={thread.status} statuses={thread.statuses} />
+        <SubagentesAnclados
+          enGrupo={enGrupo}
+          status={thread.status}
+          statuses={thread.statuses}
+          idAgentPrincipal={enProyecto && agent ? agent.idAgent : null}
+        />
       )}
 
       {thread.error && (
@@ -1636,11 +1839,14 @@ export default function ChatThread({
           </Alert>
         </Box>
       ) : (
-      <Box className='chat-thread__composer'>
+      <Box className='chat-thread__composer' ref={composerBoxRef}>
         {enProyecto && project?.agentNote ? (
           <Alert icon={<IconInfoCircle size={16} />} color='yellow' radius='md' py={6} mb={6} data-testid='chat-sin-asistente'>
             <Text size='xs'>{project.agentNote}</Text>
           </Alert>
+        ) : null}
+        {(esHiloDirecto || enProyecto) && idHiloAbierto !== null ? (
+          <MeetingRecorder key={idHiloAbierto} conversationId={idHiloAbierto} />
         ) : null}
         <ChatComposer
           voiceConversationId={!enProyecto && agent?.code === 'duo' ? thread.conversation?.id : undefined}
@@ -1677,7 +1883,27 @@ export default function ChatThread({
         onCitar={soloLectura ? undefined : citar}
         onReenviar={idHiloAbierto ? reenviar : undefined}
         puedeReaccionar={!soloLectura}
+        onEditMessage={!soloLectura && sheetActions.canEdit ? startEdit : undefined}
+        onDeleteMessage={!soloLectura && sheetActions.canDelete ? askDelete : undefined}
       />
+      <DeleteMessageModal
+        opened={deleting !== null}
+        onClose={() => setDeleting(null)}
+        onConfirm={confirmDelete}
+      />
+      {editNotice && (
+        <Alert
+          color={editNotice.color}
+          variant='filled'
+          role='status'
+          withCloseButton
+          onClose={() => setEditNotice(null)}
+          className='chat-aviso-reenvio'
+          data-testid='chat-aviso-edicion-resultado'
+        >
+          {editNotice.text}
+        </Alert>
+      )}
       {reenviando && idHiloAbierto && (
         <ReenviarModal
           titulo='Reenviar mensaje'

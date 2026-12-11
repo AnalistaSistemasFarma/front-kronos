@@ -75,6 +75,8 @@ export interface AgenteIndicadorDto {
   displayName: string;
   empresa: string | null;
   departamento: string | null;
+  /** false = active agent with no cases in the latest cut yet (new agent or no catalog cases). */
+  measured: boolean;
   casos: number;
   casosValidos: number;
   ocurrencias: number;
@@ -231,22 +233,25 @@ export async function leerIndicador(
         .input("email", sql.NVarChar(200), email.trim().toLowerCase()).query(`
         DECLARE @corte DATE = (SELECT MAX(corte) FROM dbo.agent_automation_case);
         ${SQL_DEPTO_MANUAL}
-        SELECT c.id_agent, a.code, a.display_name, LTRIM(RTRIM(co.company)) AS empresa,
+        -- Every active agent appears (Nicolás Rivera, 2026-12-09, conv 1 msg 49534): the list is derived
+        -- from dbo.agent, so a new agent shows up on its own; its figures stay at zero (measured = 0)
+        -- until the use-case catalog has cases for it.
+        SELECT a.id_agent, a.code, a.display_name, LTRIM(RTRIM(co.company)) AS empresa,
                COALESCE((SELECT dm.departamento FROM @depto dm WHERE dm.id_agent = a.id_agent),
                         (SELECT TOP 1 su.departamento FROM dbo.agent_use_summary su
                           WHERE su.id_agent = a.id_agent ORDER BY su.corte DESC)) AS departamento,
-               COUNT(*) AS casos, SUM(CAST(c.valido AS INT)) AS validos,
-               SUM(CASE WHEN c.valido = 1 THEN c.ocurrencias ELSE 0 END) AS ocurrencias,
-               SUM(c.horas_antes) AS antes, SUM(c.horas_despues) AS despues,
-               SUM(c.horas_ahorradas) AS ahorradas, SUM(c.horas_mes) AS mes,
+               COUNT(c.id_case) AS casos, COALESCE(SUM(CAST(c.valido AS INT)), 0) AS validos,
+               COALESCE(SUM(CASE WHEN c.valido = 1 THEN c.ocurrencias ELSE 0 END), 0) AS ocurrencias,
+               COALESCE(SUM(c.horas_antes), 0) AS antes, COALESCE(SUM(c.horas_despues), 0) AS despues,
+               COALESCE(SUM(c.horas_ahorradas), 0) AS ahorradas, COALESCE(SUM(c.horas_mes), 0) AS mes,
                MIN(c.periodo_desde) AS desde, MAX(c.corte) AS corte
-        FROM dbo.agent_automation_case c
-        JOIN dbo.agent a ON a.id_agent = c.id_agent
+        FROM dbo.agent a
+        LEFT JOIN dbo.agent_automation_case c ON c.id_agent = a.id_agent AND c.corte = @corte
         LEFT JOIN dbo.agent_company ac ON ac.id_agent = a.id_agent AND ac.is_primary = 1
         LEFT JOIN dbo.company co ON co.id_company = ac.id_company
         LEFT JOIN dbo.agent_memory_setting ms ON ms.id_agent = a.id_agent
-        WHERE c.corte = @corte AND a.is_active = 1 AND ${FILTRO_PERSONAL}
-        GROUP BY c.id_agent, a.code, a.display_name, co.company, a.id_agent;
+        WHERE a.is_active = 1 AND a.code <> 'personas' AND ${FILTRO_PERSONAL}
+        GROUP BY a.id_agent, a.code, a.display_name, co.company;
 
         SELECT TOP 1 * FROM dbo.agent_automation_run WHERE status IN ('terminado','fallido')
           ORDER BY COALESCE(finished_at, requested_at) DESC;
@@ -267,13 +272,6 @@ export async function leerIndicador(
         WHERE c.corte = @corte AND c.valido = 1 AND c.horas_mes > 0 AND a.is_active = 1 AND ${FILTRO_PERSONAL}
         ORDER BY c.horas_mes DESC;
 
-        -- Agentes activos sin casos medidos en el corte (para decir qué falta mapear).
-        SELECT a.id_agent, a.code, a.display_name
-        FROM dbo.agent a
-        LEFT JOIN dbo.agent_memory_setting ms ON ms.id_agent = a.id_agent
-        WHERE a.is_active = 1 AND a.code <> 'personas' AND ${FILTRO_PERSONAL}
-          AND NOT EXISTS (SELECT 1 FROM dbo.agent_automation_case c WHERE c.id_agent = a.id_agent AND c.corte = @corte)
-        ORDER BY a.display_name;
       `),
     );
     const sets = r.recordsets as unknown as Fila[][];
@@ -283,8 +281,11 @@ export async function leerIndicador(
     for (const f of sets[0] ?? []) {
       const id = Number(f.id_agent);
       if (!agentInScope(alcance, id)) continue;
-      corte = fecha(f.corte);
-      desde = fecha(f.desde);
+      const measured = Number(f.casos ?? 0) > 0;
+      if (measured) {
+        corte = fecha(f.corte) ?? corte;
+        desde = fecha(f.desde) ?? desde;
+      }
       const antes = Number(f.antes ?? 0);
       const despues = Number(f.despues ?? 0);
       agentes.push({
@@ -293,6 +294,7 @@ export async function leerIndicador(
         displayName: String(f.display_name),
         empresa: txt(f.empresa),
         departamento: nombreDepto(txt(f.departamento)),
+        measured,
         casos: Number(f.casos ?? 0),
         casosValidos: Number(f.validos ?? 0),
         ocurrencias: Number(f.ocurrencias ?? 0),
@@ -304,7 +306,9 @@ export async function leerIndicador(
           antes > 0 ? Math.round((1 - despues / antes) * 1000) / 10 : null,
       });
     }
-    agentes.sort((a, b) => b.horasMes - a.horasMes);
+    sortAgents(agentes);
+    // Charts, departments and top cases only add up agents with measured cases.
+    const measuredAgents = agentes.filter((a) => a.measured);
     const semanas =
       corte && desde
         ? Math.round(
@@ -318,18 +322,29 @@ export async function leerIndicador(
       agentes,
       ultima: aCorrida(sets[1]?.[0]),
       pendiente: aCorrida(sets[2]?.[0]),
-      graficos: armarGraficos(agentes, sets[3] ?? []),
-      departamentos: consolidarDepartamentos(agentes),
-      casosRelevantes: casosRelevantes(agentes, sets[4] ?? [], alcance),
-      topWeek: corte ? buildTopWeek(agentes, sets[3] ?? [], corte) : null,
-      sinMedir: (sets[5] ?? [])
-        .filter((f) => agentInScope(alcance, Number(f.id_agent)))
-        .map((f) => ({ code: String(f.code), displayName: String(f.display_name) })),
+      graficos: armarGraficos(measuredAgents, sets[3] ?? []),
+      departamentos: consolidarDepartamentos(measuredAgents),
+      casosRelevantes: casosRelevantes(measuredAgents, sets[4] ?? [], alcance),
+      topWeek: corte ? buildTopWeek(measuredAgents, sets[3] ?? [], corte) : null,
+      sinMedir: agentes
+        .filter((a) => !a.measured)
+        .sort((a, b) => a.displayName.localeCompare(b.displayName, "es"))
+        .map((a) => ({ code: a.code, displayName: a.displayName })),
     };
   });
 }
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
+
+/** Measured agents first (most hours freed per month), then the not-yet-measured ones by name. */
+export function sortAgents(agentes: AgenteIndicadorDto[]): AgenteIndicadorDto[] {
+  return agentes.sort(
+    (a, b) =>
+      Number(b.measured) - Number(a.measured) ||
+      b.horasMes - a.horasMes ||
+      a.displayName.localeCompare(b.displayName, "es"),
+  );
+}
 
 /** Consolidado por departamento (el del agente), de mayor a menor capacidad liberada por mes. */
 export function consolidarDepartamentos(agentes: AgenteIndicadorDto[]): DepartamentoIndicadorDto[] {

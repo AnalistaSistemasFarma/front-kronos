@@ -323,7 +323,7 @@ describe('GET /api/chat/agent/projects/policy (el puente)', () => {
 });
 
 describe('POST /api/proyectos con permisos', () => {
-  const base = { name: 'Ajustes SAPSEND', idCompany: 8, agentCodes: ['horus'], profile: 'gss' };
+  const base = { startDate: '2026-12-01', plannedEndDate: '2026-12-31', name: 'Ajustes SAPSEND', idCompany: 8, agentCodes: ['horus'], profile: 'gss' };
   beforeEach(() => {
     h.moduleCompanies.mockResolvedValue([{ idCompany: 8, companyName: 'GSS' }]);
     h.designables.mockResolvedValue(
@@ -425,7 +425,7 @@ describe('agentes de negocio en proyectos con código (2026-10-27 → 2026-11-11
   });
 
   describe('POST /api/proyectos (agentes mixtos)', () => {
-    const base = { name: 'Comercio Exterior LATAM', idCompany: 8, profile: 'gss' };
+    const base = { startDate: '2026-12-01', plannedEndDate: '2026-12-31', name: 'Comercio Exterior LATAM', idCompany: 8, profile: 'gss' };
     beforeEach(() => {
       h.moduleCompanies.mockResolvedValue([{ idCompany: 8, companyName: 'GSS' }]);
       h.designables.mockResolvedValue(

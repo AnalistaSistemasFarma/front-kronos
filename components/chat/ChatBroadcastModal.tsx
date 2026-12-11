@@ -13,6 +13,7 @@ import {
   Textarea,
 } from '@mantine/core';
 import { IconAlertTriangle, IconCheck, IconSend, IconX } from '@tabler/icons-react';
+import { useSoftAccentColor } from '../../hooks/useSoftAccentColor';
 import { MAX_USER_MESSAGE_CHARS } from '../../lib/chat/constants';
 import type { ChatAgentDto } from '../../lib/chat/client';
 
@@ -51,6 +52,7 @@ export default function ChatBroadcastModal({
   /** Se llama al terminar, para que la bandeja se refresque. */
   onEnviado?: () => void;
 }) {
+  const softAccent = useSoftAccentColor();
   const [texto, setTexto] = useState('');
   const [excluidos, setExcluidos] = useState<Set<number>>(new Set());
   const [enviando, setEnviando] = useState(false);
@@ -229,7 +231,7 @@ export default function ChatBroadcastModal({
               {MAX_USER_MESSAGE_CHARS.toLocaleString('es-CO')}
             </Text>
             <Group gap='xs'>
-              <Button variant='subtle' color='gray' onClick={onClose} disabled={enviando}>
+              <Button variant='subtle' color={softAccent} onClick={onClose} disabled={enviando}>
                 Cancelar
               </Button>
               <Button

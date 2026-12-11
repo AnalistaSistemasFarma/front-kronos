@@ -19,7 +19,10 @@ import { cleanTranscript, type AudioContainer, AUDIO_CONTAINERS } from './voice-
  * provider failure or timeout NEVER blocks the message: it is saved the same
  * way.
  *
- *   CHAT_VOICE_STT_PROVIDER   'deepgram' to enable; anything else = off
+ *   CHAT_VOICE_STT_PROVIDER   'deepgram' (inline, third party) or 'whisper-local' (self-hosted
+ *                             worker, 2026-12-04); anything else = off
+ *   CHAT_VOICE_STT_HOLD_MS    whisper-local: how long the message waits for the transcript before it
+ *                             goes to the agents audio-only (90000 by default, 0-180000)
  *   CHAT_VOICE_DEEPGRAM_KEY   Deepgram API key (server only, never logged)
  *   CHAT_VOICE_STT_LANGUAGE   'es' by default (Deepgram language code)
  *   CHAT_VOICE_STT_TIMEOUT_MS 20000 by default (1000-60000)
@@ -32,21 +35,45 @@ const KEYTERMS = ['SynerLink', 'SAP', 'SAPSEND', 'Kronos', 'OneLATAM', 'Farmalog
 
 export interface VoiceTranscriptionConfig {
   enabled: boolean;
-  provider: 'deepgram' | 'off';
+  provider: 'deepgram' | 'whisper-local' | 'off';
   apiKey: string;
   language: string;
   timeoutMs: number;
+  /** whisper-local only: longest wait for the transcript before delivering audio-only. */
+  holdMs: number;
+}
+
+/** Shortest worker token accepted (same rule as lib/meeting-recorder/worker-auth.ts). */
+const MIN_WORKER_TOKEN_CHARS = 32;
+
+function parseProvider(raw: unknown): VoiceTranscriptionConfig['provider'] {
+  const value = String(raw ?? '').trim().toLowerCase();
+  if (value === 'deepgram') return 'deepgram';
+  if (value === 'whisper-local' || value === 'worker') return 'whisper-local';
+  return 'off';
 }
 
 /** Read on every call, so an .env change applies with the normal restart. */
 export function voiceTranscriptionConfig(env: NodeJS.ProcessEnv = process.env): VoiceTranscriptionConfig {
-  const provider = String(env.CHAT_VOICE_STT_PROVIDER ?? '').trim().toLowerCase() === 'deepgram' ? 'deepgram' : 'off';
+  const provider = parseProvider(env.CHAT_VOICE_STT_PROVIDER);
   const apiKey = String(env.CHAT_VOICE_DEEPGRAM_KEY ?? '').trim();
   const rawLanguage = String(env.CHAT_VOICE_STT_LANGUAGE ?? '').trim();
   const language = rawLanguage.length <= 8 && /^[A-Za-z-]+$/.test(rawLanguage) ? rawLanguage : 'es';
   const rawTimeout = Number(env.CHAT_VOICE_STT_TIMEOUT_MS);
   const timeoutMs = Number.isFinite(rawTimeout) ? Math.min(60_000, Math.max(1_000, Math.round(rawTimeout))) : 20_000;
-  return { enabled: provider === 'deepgram' && apiKey.length > 0, provider, apiKey, language, timeoutMs };
+  const rawHold = String(env.CHAT_VOICE_STT_HOLD_MS ?? '').trim();
+  const holdNumber = Number(rawHold);
+  const holdMs = rawHold !== '' && Number.isFinite(holdNumber) ? Math.min(180_000, Math.max(0, Math.round(holdNumber))) : 90_000;
+  // whisper-local needs the worker token: without it no worker can ever answer.
+  const workerReady = String(env.MEETING_TRANSCRIBER_TOKEN ?? '').trim().length >= MIN_WORKER_TOKEN_CHARS;
+  const enabled = provider === 'deepgram' ? apiKey.length > 0 : provider === 'whisper-local' ? workerReady : false;
+  return { enabled, provider, apiKey, language, timeoutMs, holdMs };
+}
+
+/** Is the self-hosted worker path on (voice notes queued, held and transcribed by the worker)? */
+export function isWorkerTranscriptionEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const config = voiceTranscriptionConfig(env);
+  return config.enabled && config.provider === 'whisper-local';
 }
 
 export type VoiceTranscriptionResult =
@@ -85,7 +112,8 @@ export async function transcribeVoiceNote(
   options: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch } = {}
 ): Promise<VoiceTranscriptionResult> {
   const config = voiceTranscriptionConfig(options.env);
-  if (!config.enabled) return { status: 'disabled' };
+  // Inline transcription is Deepgram only; whisper-local goes through the job queue.
+  if (!config.enabled || config.provider !== 'deepgram') return { status: 'disabled' };
   const doFetch = options.fetchImpl ?? fetch;
 
   const controller = new AbortController();

@@ -8,6 +8,7 @@ import SgcSelect from '../sgc/SgcSelect';
 import AgentAvatar from '../chat/AgentAvatar';
 import { apiGet, apiSend } from './api';
 import ProjectLogoField, { uploadProjectLogo } from './ProjectLogoField';
+import ProjectMarkdownField from './ProjectMarkdownField';
 import { CONSULTA_ESCRITORIO } from './ui';
 import {
   MAX_PROJECT_AGENTS,
@@ -21,6 +22,8 @@ import { MAX_MOTIVO, MIN_MOTIVO } from '../../lib/proyectos/permisos-agentes-rul
 import { BadgeNivel, PERMISOS_POR_DEFECTO, permisosListos, type ValorPermisos } from './permisos/FormPermisosAgentes';
 import PermisosSegunAgentes from './permisos/PermisosSegunAgentes';
 import { agentesDeNegocio } from '../../lib/proyectos/agentes-desarrollo-rules';
+import { hoyBogota, sumarDias } from '../../lib/proyectos/cronograma-rules';
+import { DEFAULT_PLANNED_DAYS } from '../../lib/proyectos/schedule-rules';
 import css from './proyectos.module.css';
 
 /**
@@ -51,6 +54,9 @@ export default function NuevoProyectoModal({
   const [logo, setLogo] = useState<Blob | null>(null);
   const [empresa, setEmpresa] = useState<string | null>(null);
   const [descripcion, setDescripcion] = useState('');
+  // Project schedule (2026-12-10): start and planned end are required (prefilled: today and +30 days).
+  const [startDate, setStartDate] = useState('');
+  const [plannedEndDate, setPlannedEndDate] = useState('');
   const [camino, setCamino] = useState<'con' | 'sin'>('con');
   const [agentes, setAgentes] = useState<string[]>([]);
   const [perfil, setPerfil] = useState<string | null>(null);
@@ -71,6 +77,9 @@ export default function NuevoProyectoModal({
     setNombre('');
     setLogo(null);
     setDescripcion('');
+    const today = hoyBogota();
+    setStartDate(today);
+    setPlannedEndDate(sumarDias(today, DEFAULT_PLANNED_DAYS));
     setInstrucciones('');
     setSugerirEquipo(true);
     setPermisos(PERMISOS_POR_DEFECTO);
@@ -125,7 +134,8 @@ export default function NuevoProyectoModal({
     setPerfil((actual) => (actual && perfilesComunes.some((p) => p.key === actual) ? actual : perfilesComunes[0]?.key ?? null));
   }, [perfilesComunes]);
 
-  const listo = nombre.trim().length > 0 && empresa !== null && (!conAgentes || (agentes.length > 0 && perfil !== null && permisosOk));
+  const datesOk = Boolean(startDate) && Boolean(plannedEndDate) && plannedEndDate >= startDate;
+  const listo = nombre.trim().length > 0 && empresa !== null && datesOk && (!conAgentes || (agentes.length > 0 && perfil !== null && permisosOk));
 
   const crear = async () => {
     if (!listo || !empresa) return;
@@ -139,6 +149,8 @@ export default function NuevoProyectoModal({
         idCompany: Number(empresa),
         description: descripcion,
         instructions: instrucciones,
+        startDate,
+        plannedEndDate,
         // Sin asistentes: lista vacía; el servidor deja el perfil «sin-conectores».
         ...(conAgentes
           ? {
@@ -212,15 +224,37 @@ export default function NuevoProyectoModal({
           allowDeselect={false}
           required
         />
-        <Textarea
+        <Group grow gap='sm' wrap='wrap' align='flex-start'>
+          <TextInput
+            type='date'
+            label='Inicio'
+            required
+            value={startDate}
+            onChange={(e) => setStartDate(e.currentTarget.value)}
+            miw={150}
+            data-testid='nuevo-proyecto-inicio'
+          />
+          <TextInput
+            type='date'
+            label='Fin planeado'
+            required
+            value={plannedEndDate}
+            min={startDate}
+            onChange={(e) => setPlannedEndDate(e.currentTarget.value)}
+            miw={150}
+            error={startDate && plannedEndDate && plannedEndDate < startDate ? 'Debe ser igual o posterior al inicio.' : undefined}
+            data-testid='nuevo-proyecto-fin'
+          />
+        </Group>
+        <ProjectMarkdownField
           label='Descripción'
           description='Una o dos líneas: de qué se trata. La ven todos los miembros.'
           value={descripcion}
-          onChange={(e) => setDescripcion(e.currentTarget.value)}
+          onChange={setDescripcion}
           maxLength={MAX_PROJECT_DESCRIPTION_CHARS}
-          autosize
           minRows={2}
           maxRows={4}
+          testId='nuevo-proyecto-descripcion'
         />
         <Stack gap={6}>
           <Text size='sm' fw={500}>
@@ -298,15 +332,15 @@ export default function NuevoProyectoModal({
             required
           />
         )}
-        <Textarea
+        <ProjectMarkdownField
           label='Instrucciones para los asistentes'
           description='Qué papel cumplen aquí y de qué temas se ocupan. Las leen en cada respuesta del proyecto.'
           value={instrucciones}
-          onChange={(e) => setInstrucciones(e.currentTarget.value)}
+          onChange={setInstrucciones}
           maxLength={MAX_PROJECT_INSTRUCTIONS_CHARS}
-          autosize
           minRows={3}
           maxRows={8}
+          testId='nuevo-proyecto-instrucciones'
         />
         {conAgentes && (
           <>

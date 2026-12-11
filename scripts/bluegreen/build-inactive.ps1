@@ -108,6 +108,8 @@ function Install-IfChanged([string]$Folder, [string]$Label) {
   $have = if (Test-Path -LiteralPath $mark) { (Get-Content -LiteralPath $mark -Raw).Trim() } else { '' }
   if ($have -eq $want) { Step "npm install ($Label): dependencias sin cambios, se reutiliza node_modules"; return }
   Step "npm install ($Label)..."
+  # Opt out of the install telemetry of @openuidev/lang-core (postinstall).
+  $env:OPENUI_TELEMETRY_DISABLED = '1'
   Push-Location $Folder
   try {
     npm install --prefer-offline --no-audit --no-fund

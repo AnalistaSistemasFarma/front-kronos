@@ -29,10 +29,13 @@ import ChatPulse from './chat/ChatPulse';
 import InAppToastHost from './notifications/InAppToastHost';
 import dynamic from 'next/dynamic';
 import { isValentineWallSeason } from '../lib/valentine/constants';
+import type { ProfileSectionKey } from './profile/ProfileSettingsPanel';
 
 // El muro de San Valentín solo existe en febrero: fuera de temporada no se descarga su código
 // (componente, CSS, animaciones) ni se pregunta /api/valentine-wall/access en cada página.
 const ValentineWallRoot = dynamic(() => import('./valentine/ValentineWallRoot'), { ssr: false });
+// «Configuración» window (Perfil / Personalización): heavy, so it loads only when opened.
+const ProfileSettingsModal = dynamic(() => import('./profile/ProfileSettingsModal'), { ssr: false });
 import {
   AppSectionContext,
   type AppSection,
@@ -71,6 +74,12 @@ export default function Header() {
     roleNav?.solicitadoUrl ?? '/process/request-general/dashboard-solicitado';
   const { theme, toggleTheme } = useTheme();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<ProfileSectionKey | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const openSettings = (section: ProfileSectionKey) => {
+    setSettingsSection(section);
+    setSettingsOpen(true);
+  };
   const showDashboardNav = !loadingDashboardAdmin && isDashboardAdmin;
   const showSolicitanteNav = !loadingRoleNav && hasSolicitanteAccess;
   // El Dashboard personal también lo ve el líder sin el permiso: entra directo a «Mi equipo».
@@ -445,7 +454,7 @@ export default function Header() {
                     </button>
                   </Menu.Target>
                   <Menu.Dropdown>
-                    <Menu.Item component={Link} href='/profile'>
+                    <Menu.Item onClick={() => openSettings('cuenta')}>
                       Perfil
                     </Menu.Item>
                     <Menu.Item onClick={handleSignOut}>
@@ -458,6 +467,10 @@ export default function Header() {
           </div>
         </div>
       </header>
+
+      {settingsSection && (
+        <ProfileSettingsModal opened={settingsOpen} section={settingsSection} onClose={() => setSettingsOpen(false)} />
+      )}
 
       <div
         id='mobile-menu'

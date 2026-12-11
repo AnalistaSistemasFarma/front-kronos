@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Static tabs of «API SAP · Qué es y estado» (2026-11-27): overview, routes, manual and load balancing.
+ * Static tabs of «Nexo GSS · Qué es y estado» (2026-11-27): overview, routes, manual and load balancing.
  * Text only: they do not call the API. The content lives in ./content.ts.
  */
 import type { ReactNode } from 'react';
@@ -66,9 +66,9 @@ export function OverviewTab() {
       <PanelSection title='Qué es'>
         <PanelCard>
           <p className={s.lead} style={{ marginTop: 0 }}>
-            La API SAP es un programa intermedio entre las aplicaciones de GSS y SAP. El portal de terceros y SynerLink no entran
-            directamente a SAP: le piden los datos a la API. La API revisa quién pregunta, limita la consulta a sus datos y solo
-            deja leer.
+            Nexo GSS es el puente entre las aplicaciones de GSS y SAP. El portal de terceros, SynerLink, los agentes y México no
+            entran directamente a SAP: le piden los datos a Nexo. Nexo revisa quién pregunta, le muestra solo lo que le toca y
+            solo deja leer.
           </p>
           <div className={s.flow} style={{ marginTop: 18 }} aria-label='Recorrido de una consulta'>
             {FLOW.map((step, i) => (
@@ -148,7 +148,7 @@ export function RoutesTab() {
   return (
     <>
       <PanelSection title='Rutas' hint='Las mismas del Service Layer de SAP: /b1s/v1/…'>
-        <PanelCard description='Quien ya sabe consultar el Service Layer ya sabe consultar la API. Solo cambia la seguridad.'>
+        <PanelCard description='Quien ya sabe consultar el Service Layer ya sabe consultar Nexo. Solo cambia la seguridad.'>
           <table className={s.table}>
             <thead>
               <tr>
@@ -284,7 +284,7 @@ export function ManualTab() {
 
       <PanelSection title='Prueba automática' hint='probar-api.ps1 · no usa token y no consulta datos de SAP'>
         <Alert color='red' variant='light' radius='md' icon={<IconAlertTriangle size={16} />} mb='md'>
-          Si la prueba 6 o la prueba 7 falla, detenga el servicio con Stop-Service gss-sap-api. Después avise a Desarrollo.
+          Si la prueba 6 o la prueba 7 falla, detenga el servicio con Stop-Service nexo-gss. Después avise a Desarrollo.
         </Alert>
         <PanelCard>
           <table className={s.table}>
@@ -340,7 +340,7 @@ export function BalanceTab() {
         </div>
       </PanelSection>
 
-      <PanelSection title='Cómo se reparte la carga' hint='Lo que aplica a esta API'>
+      <PanelSection title='Cómo se reparte la carga' hint='Lo que aplica a Nexo GSS'>
         <div className={ps.grid2}>
           {BALANCE_FACTS.map((f) => (
             <PanelCard key={f.title} title={f.title}>

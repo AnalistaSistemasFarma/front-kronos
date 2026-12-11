@@ -60,7 +60,10 @@ describe('noc target validation', () => {
 
   it('normalizes ping and cert targets and requires a URL for http', () => {
     const ping = validateNocTarget({ kind: 'ping', name: '', target: 'https://Server.local/x' });
-    expect(ping).toEqual({ ok: true, value: { kind: 'ping', name: 'server.local', target: 'server.local' } });
+    expect(ping).toEqual({ ok: true, value: { kind: 'ping', name: 'server.local', target: 'server.local', notes: '' } });
+    const withNotes = validateNocTarget({ kind: 'ping', name: 'AD', target: '10.0.0.5', notes: '  Servidor de dominio  ' });
+    expect(withNotes.ok && withNotes.value.notes).toBe('Servidor de dominio');
+    expect(validateNocTarget({ kind: 'ping', target: '10.0.0.5', notes: 'x'.repeat(501) }).ok).toBe(false);
     expect(validateNocTarget({ kind: 'http', name: 'Web', target: 'gsslatam.com' }).ok).toBe(false);
     expect(validateNocTarget({ kind: 'http', name: 'Web', target: 'https://www.gsslatam.com' }).ok).toBe(true);
     expect(validateNocTarget({ kind: 'ftp', target: 'x' }).ok).toBe(false);

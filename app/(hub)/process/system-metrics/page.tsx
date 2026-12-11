@@ -32,6 +32,7 @@ import {
   IconServer,
   IconTable,
   IconTopologyStar3,
+  IconTrafficLights,
   IconUsers,
 } from '@tabler/icons-react';
 import {
@@ -54,6 +55,7 @@ import { StatusHero, ToneChip } from '../../../../components/system-metrics/Stat
 import { SystemMap, type MapData } from '../../../../components/system-metrics/SystemMap';
 import { UserBehavior } from '../../../../components/system-metrics/UserBehavior';
 import { AlertSubscriptionSwitch } from '../../../../components/system-metrics/AlertSubscriptionSwitch';
+import { CapacityPanel } from '../../../../components/system-metrics/CapacityPanel';
 import { UserConsumption } from '../../../../components/system-metrics/UserConsumption';
 import { SapDatabasePanel, SapServiceLayerPanel, SapViewsPanel } from '../../../../components/system-metrics/sap/SapPanels';
 import type { StatusTone } from '../../../../components/system-metrics/colors';
@@ -92,10 +94,10 @@ import styles from '../../../../components/system-metrics/monitor.module.css';
 
 const SEVERITY_RANK: Record<Severity, number> = { critical: 0, warning: 1, info: 2, ok: 3 };
 
-type TabKey = 'resumen' | 'mapas' | 'usuarios' | 'rendimiento' | 'base' | 'sap-db' | 'sap-vistas' | 'sap-sl' | 'externos';
-const TAB_KEYS: TabKey[] = ['resumen', 'mapas', 'usuarios', 'rendimiento', 'base', 'sap-db', 'sap-vistas', 'sap-sl', 'externos'];
+type TabKey = 'resumen' | 'mapas' | 'usuarios' | 'rendimiento' | 'base' | 'capacidad' | 'sap-db' | 'sap-vistas' | 'sap-sl' | 'externos';
+const TAB_KEYS: TabKey[] = ['resumen', 'mapas', 'usuarios', 'rendimiento', 'base', 'capacidad', 'sap-db', 'sap-vistas', 'sap-sl', 'externos'];
 /** Enlaces viejos (p. ej. las notificaciones abren #alertas) a su pestaña. */
-const HASH_ALIASES: Record<string, TabKey> = { alertas: 'resumen', 'vista-general': 'mapas', 'base-de-datos': 'base' };
+const HASH_ALIASES: Record<string, TabKey> = { alertas: 'resumen', 'vista-general': 'mapas', 'base-de-datos': 'base', 'bloqueos-capturados': 'capacidad' };
 
 function tabFromHash(hash: string): TabKey | null {
   const key = hash.replace(/^#/, '');
@@ -807,6 +809,9 @@ export default function SystemMetricsPage() {
             >
               Base de datos
             </Tabs.Tab>
+            <Tabs.Tab value="capacidad" leftSection={<IconTrafficLights size={16} />}>
+              Capacidad
+            </Tabs.Tab>
             <Tabs.Tab value="sap-db" leftSection={<IconDatabase size={16} />}>
               Base de datos SAP
             </Tabs.Tab>
@@ -1272,6 +1277,10 @@ export default function SystemMetricsPage() {
           )}
         </section>
 
+        </Tabs.Panel>
+
+        <Tabs.Panel value="capacidad">
+          <CapacityPanel />
         </Tabs.Panel>
 
         <Tabs.Panel value="sap-db">

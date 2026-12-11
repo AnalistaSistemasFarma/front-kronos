@@ -10,6 +10,17 @@
  *     person are NEVER listed (they identify the person): they are folded into one total per company.
  */
 import { companyKey } from "./adoption-model";
+import {
+  HIRE_CATEGORIES,
+  RoleCategoryResolver,
+  defaultRoleCategory,
+  normalizeRole,
+  type HireCategory,
+  type RoleCategory,
+} from "./role-category";
+
+export type HiresByType = Record<HireCategory, number>;
+const emptyByType = (): HiresByType => Object.fromEntries(HIRE_CATEGORIES.map((c) => [c, 0])) as HiresByType;
 
 /** First month of the monthly chart. */
 export const HIRING_START_MONTH = "2025-01";
@@ -96,6 +107,38 @@ export function hiresByMonth(createDates: string[], key: string, fromMonth = HIR
   return out;
 }
 
+/** One SAP hire already matched (or not) to a role of the HR base. Never carries the ID number. */
+export interface HireRecord {
+  date: string;
+  /** Company key and normalized role from the HR base; null = not found in the base. */
+  roleCompanyKey: string | null;
+  role: string | null;
+}
+
+/**
+ * Hires per month and staff type of one company (same exclusions as `hiresByMonth`). Hires not matched to a role
+ * count as «unclassified».
+ */
+export function hiresByMonthAndType(
+  records: HireRecord[],
+  key: string,
+  resolver: RoleCategoryResolver,
+  fromMonth = HIRING_START_MONTH,
+): Record<string, HiresByType> {
+  const excluded = new Set(INITIAL_LOAD_DAYS[key] ?? []);
+  const out: Record<string, HiresByType> = {};
+  for (const r of records) {
+    const d = String(r.date ?? "").slice(0, 10);
+    if (d.length !== 10 || excluded.has(d)) continue;
+    const month = d.slice(0, 7);
+    if (month < fromMonth) continue;
+    const cat: HireCategory = r.role ? resolver.category(r.roleCompanyKey ?? key, r.role) : "unclassified";
+    const row = (out[month] ??= emptyByType());
+    row[cat] += 1;
+  }
+  return out;
+}
+
 /** Cumulative count, per month, of events (ISO dates) up to the end of each month. Earlier events count. */
 export function cumulativeByMonth(months: string[], dates: string[]): number[] {
   const sorted = dates.map((d) => monthOf(d)).sort();
@@ -138,6 +181,8 @@ export interface MonthPoint {
   cumulativeAgents: number | null;
   agentsApprox: boolean;
   cumulativePeopleAi: number;
+  /** Hires per company key and staff type (null = no SAP data for that company). */
+  hiresByType: Record<string, HiresByType | null>;
 }
 
 export function buildMonthlySeries(
@@ -145,6 +190,7 @@ export function buildMonthlySeries(
   hires: Record<string, Record<string, number> | null>,
   agentDates: string[],
   firstUseDates: string[],
+  hiresTyped: Record<string, Record<string, HiresByType> | null> = {},
 ): MonthPoint[] {
   const agents = agentsCumulative(months, agentDates);
   const people = cumulativeByMonth(months, firstUseDates);
@@ -157,7 +203,10 @@ export function buildMonthlySeries(
       total += row[key] ?? 0;
     }
     running += total;
+    const byType: Record<string, HiresByType | null> = {};
+    for (const [key, byMonth] of Object.entries(hiresTyped)) byType[key] = byMonth ? { ...emptyByType(), ...byMonth[month] } : null;
     return {
+      hiresByType: byType,
       month,
       hires: row,
       totalHires: total,
@@ -179,13 +228,7 @@ export interface BasePerson {
 }
 
 const email = (v: unknown) => String(v ?? "").trim().toLowerCase();
-const norm = (t: unknown) =>
-  String(t ?? "")
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, " ")
-    .trim();
+const norm = normalizeRole;
 
 export interface CoverageRow {
   companyKey: string;
@@ -211,6 +254,67 @@ export function coverageByCompany(base: BasePerson[], agentEmails: Set<string>):
   }
   const outsideBase = [...agentEmails].filter((e) => !inBase.has(e)).length;
   return { rows: [...map.values()].sort((a, b) => b.people - a.people), outsideBase };
+}
+
+export interface TypedCoverageRow extends CoverageRow {
+  category: RoleCategory;
+}
+
+/** People and people with an agent per company and staff type (effective category of each person's role). */
+export function coverageByCompanyAndType(
+  base: BasePerson[],
+  agentEmails: Set<string>,
+  resolver: RoleCategoryResolver = new RoleCategoryResolver(),
+): TypedCoverageRow[] {
+  const map = new Map<string, TypedCoverageRow>();
+  for (const p of base) {
+    const key = companyKey(p.empresa) || "SIN EMPRESA";
+    const category = resolver.category(key, p.cargo);
+    const id = `${key}|${category}`;
+    const row = map.get(id) ?? { companyKey: key, category, people: 0, withAgent: 0 };
+    row.people += 1;
+    const e = email(p.correo);
+    if (e && agentEmails.has(e)) row.withAgent += 1;
+    map.set(id, row);
+  }
+  return [...map.values()].sort((a, b) => a.companyKey.localeCompare(b.companyKey) || a.category.localeCompare(b.category));
+}
+
+export interface RoleCatalogEntry {
+  companyKey: string;
+  role: string;
+  /** People holding the role; null when only one person does (never shown, it would identify them). */
+  people: number | null;
+  suggested: RoleCategory;
+  category: RoleCategory;
+  source: "company" | "all" | "rule";
+}
+
+/** Distinct roles per company with their default and effective staff type. No names, e-mails or usage data. */
+export function roleCatalog(base: BasePerson[], resolver: RoleCategoryResolver = new RoleCategoryResolver()): RoleCatalogEntry[] {
+  const counts = new Map<string, { companyKey: string; role: string; people: number }>();
+  for (const p of base) {
+    const key = companyKey(p.empresa) || "SIN EMPRESA";
+    const role = norm(p.cargo);
+    if (!role) continue;
+    const id = `${key}|${role}`;
+    const row = counts.get(id) ?? { companyKey: key, role, people: 0 };
+    row.people += 1;
+    counts.set(id, row);
+  }
+  return [...counts.values()]
+    .map((r) => {
+      const eff = resolver.resolve(r.companyKey, r.role);
+      return {
+        companyKey: r.companyKey,
+        role: r.role,
+        people: r.people >= 2 ? r.people : null,
+        suggested: defaultRoleCategory(r.role),
+        category: eff.category,
+        source: eff.source,
+      };
+    })
+    .sort((a, b) => a.companyKey.localeCompare(b.companyKey) || a.role.localeCompare(b.role));
 }
 
 /* ------------------------------------------------------------------ roles */
@@ -250,11 +354,14 @@ export interface RoleRow {
   people: number;
   withAgent: number;
   usingAi: number;
+  /** True when the staff type is not office (kept for the existing badge). */
   operational: boolean;
+  category: RoleCategory;
 }
 
 export interface SingleRoleTotals {
   companyKey: string;
+  category: RoleCategory;
   roles: number;
   withAgent: number;
   usingAi: number;
@@ -268,6 +375,7 @@ export function roleOpportunities(
   base: BasePerson[],
   agentEmails: Set<string>,
   aiEmails: Set<string>,
+  resolver: RoleCategoryResolver = new RoleCategoryResolver(),
 ): { roles: RoleRow[]; singles: SingleRoleTotals[] } {
   const map = new Map<string, RoleRow>();
   for (const p of base) {
@@ -276,7 +384,8 @@ export function roleOpportunities(
     const role = norm(p.cargo);
     if (!role) continue;
     const id = `${key}|${area}|${role}`;
-    const row = map.get(id) ?? { companyKey: key, area, role, people: 0, withAgent: 0, usingAi: 0, operational: isOperationalRole(area, role) };
+    const category = resolver.category(key, role);
+    const row = map.get(id) ?? { companyKey: key, area, role, people: 0, withAgent: 0, usingAi: 0, operational: category !== "office", category };
     const e = email(p.correo);
     row.people += 1;
     if (e && agentEmails.has(e)) row.withAgent += 1;
@@ -290,11 +399,12 @@ export function roleOpportunities(
       roles.push(r);
       continue;
     }
-    const s = singles.get(r.companyKey) ?? { companyKey: r.companyKey, roles: 0, withAgent: 0, usingAi: 0 };
+    const sid = `${r.companyKey}|${r.category}`;
+    const s = singles.get(sid) ?? { companyKey: r.companyKey, category: r.category, roles: 0, withAgent: 0, usingAi: 0 };
     s.roles += 1;
     s.withAgent += r.withAgent;
     s.usingAi += r.usingAi;
-    singles.set(r.companyKey, s);
+    singles.set(sid, s);
   }
   roles.sort(
     (a, b) =>
@@ -305,4 +415,58 @@ export function roleOpportunities(
       a.role.localeCompare(b.role),
   );
   return { roles, singles: [...singles.values()].sort((a, b) => b.roles - a.roles) };
+}
+
+/* ------------------------------------------------------- staff type filter */
+
+/** «all» or one staff type: the «Tipo de personal» filter of the view. */
+export type StaffTypeFilter = RoleCategory | "all";
+
+/** Hires of one company-month for the filter (null = no SAP data). */
+export function hiresForFilter(byType: HiresByType | null | undefined, filter: StaffTypeFilter): number | null {
+  if (!byType) return null;
+  if (filter === "all") return HIRE_CATEGORIES.reduce((s, c) => s + (byType[c] ?? 0), 0);
+  return byType[filter] ?? 0;
+}
+
+/** Hires of one month per staff type, summed over the given companies. */
+export function hiresByTypeForMonth(point: Pick<MonthPoint, "hiresByType">, companyKeys: string[]): HiresByType {
+  const out = emptyByType();
+  for (const k of companyKeys) {
+    const row = point.hiresByType?.[k];
+    if (!row) continue;
+    for (const c of HIRE_CATEGORIES) out[c] += row[c] ?? 0;
+  }
+  return out;
+}
+
+/** Running total of a monthly series. */
+export const runningTotal = (values: (number | null)[]): number[] => {
+  let s = 0;
+  return values.map((v) => (s += v ?? 0));
+};
+
+/** Share of hires matched to a role of the HR base (null when there are no hires). */
+export function classifiedShare(points: Pick<MonthPoint, "hiresByType">[], companyKeys: string[]): { total: number; classified: number } {
+  let total = 0;
+  let unclassified = 0;
+  for (const p of points) {
+    const t = hiresByTypeForMonth(p, companyKeys);
+    for (const c of HIRE_CATEGORIES) total += t[c];
+    unclassified += t.unclassified;
+  }
+  return { total, classified: total - unclassified };
+}
+
+/** Coverage per company for the filter (from the company × type rows). */
+export function coverageForFilter(rows: TypedCoverageRow[], filter: StaffTypeFilter): CoverageRow[] {
+  const map = new Map<string, CoverageRow>();
+  for (const r of rows) {
+    if (filter !== "all" && r.category !== filter) continue;
+    const row = map.get(r.companyKey) ?? { companyKey: r.companyKey, people: 0, withAgent: 0 };
+    row.people += r.people;
+    row.withAgent += r.withAgent;
+    map.set(r.companyKey, row);
+  }
+  return [...map.values()].sort((a, b) => b.people - a.people);
 }

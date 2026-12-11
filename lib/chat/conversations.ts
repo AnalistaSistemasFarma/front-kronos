@@ -15,6 +15,7 @@
  * grupo; `agentStatus`, en un hilo directo).
  */
 import type { Prisma } from '../../app/generated/prisma';
+import { NOT_FOLLOWUP_WHERE } from './agent-followup';
 import { prisma } from '../prisma';
 import { getChatAccess } from './access';
 import { visiblePeopleConversationIds } from './people';
@@ -73,6 +74,12 @@ export interface ChatMessagePayload {
   media?: ChatMediaDto;
   /** The agent sent it on its own (chat_agent_initiated_message, 2026-11-24). Only travels when true. */
   agentInitiated?: boolean;
+  /** Last edit time (chat_message_edit, 2026-12-03). Only travels on edited messages. */
+  editedAt?: string;
+  /** Deleted by its author (2026-12-03): no content, no attachments. Only travels when true. */
+  deleted?: boolean;
+  /** This message is the notice posted for an agent about message `noticeFor` (2026-12-03). */
+  noticeFor?: number;
 }
 
 /**
@@ -595,7 +602,8 @@ export async function listUserConversations(
   if (directos.length > 0) {
     const unread = await prisma.chatMessage.groupBy({
       by: ['id_conversation'],
-      where: { id_conversation: { in: directos }, role: 'agent', read_at: null },
+      // Follow-up bubbles of a turn do not add to the badge (lib/chat/agent-followup.ts).
+      where: { id_conversation: { in: directos }, role: 'agent', read_at: null, ...NOT_FOLLOWUP_WHERE },
       _count: { _all: true },
     });
     for (const u of unread) noLeidos.set(u.id_conversation, u._count._all);
@@ -624,6 +632,8 @@ export async function listUserConversations(
           // Lo que yo mismo escribí nunca es un no leído.
           NOT: { id_user_author: userId },
           role: { not: 'system' },
+          // Follow-up bubbles of an agent turn (lib/chat/agent-followup.ts). AND because OR is taken.
+          AND: [NOT_FOLLOWUP_WHERE],
         },
         _count: { _all: true },
       });
@@ -664,12 +674,13 @@ export async function getConversationPayload(
           id: { gt: mio?.last_read_message_id ?? 0 },
           NOT: { id_user_author: userId },
           role: { not: 'system' },
+          ...NOT_FOLLOWUP_WHERE,
         },
       });
     }
   } else {
     unreadCount = await prisma.chatMessage.count({
-      where: { id_conversation: conversationId, role: 'agent', read_at: null },
+      where: { id_conversation: conversationId, role: 'agent', read_at: null, ...NOT_FOLLOWUP_WHERE },
     });
   }
 
