@@ -9,6 +9,7 @@ import { markdownToPlainText } from './markdown-plain';
 import { responsiblesOf } from './portfolio-view';
 import { PROJECT_HEALTH_LABELS, PROJECT_STATUS_LABELS, isClosedStatus, type ProjectHealth, type ProjectStatus } from './schedule-rules';
 import type { AgenteMiniDto, PersonaAvatarDto, ProyectoResumenDto } from './tipos';
+import { priorityLabel, type ProjectPriority } from './priority-rules';
 
 export const PREVIEW_DESCRIPTION_MAX = 220;
 
@@ -22,6 +23,8 @@ export interface ProjectPreview {
   idProject: number;
   name: string;
   company: string;
+  /** Project priority (2026-12-11); value null = "Sin prioridad". Null when the response has no schedule. */
+  priority: { value: ProjectPriority | null; label: string } | null;
   status: { value: ProjectStatus; label: string } | null;
   /** Health only while the project is open (a closed project shows its status). */
   health: { value: ProjectHealth; label: string } | null;
@@ -94,6 +97,7 @@ export function buildProjectPreview(p: ProyectoResumenDto, now: Date = new Date(
     idProject: p.idProject,
     name: p.name,
     company: p.company.companyName,
+    priority: s ? { value: s.priority ?? null, label: priorityLabel(s.priority) } : null,
     status: s ? { value: s.status, label: PROJECT_STATUS_LABELS[s.status] } : null,
     health: s && !isClosedStatus(s.status) ? { value: s.health, label: PROJECT_HEALTH_LABELS[s.health] } : null,
     dates: s

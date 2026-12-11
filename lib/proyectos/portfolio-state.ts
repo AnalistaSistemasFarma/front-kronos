@@ -2,7 +2,7 @@
  * Projects portfolio state that survives opening a project and coming back (2026-12-11, requested
  * by Nicolás: the zoom, filters and scroll were lost after "← Proyectos").
  *
- * - The VIEW STATE (cards/timeline, zoom, Active/Archived, filters, search) lives in the URL query of
+ * - The VIEW STATE (cards/timeline, zoom, Active/Archived, filters, search, sort) lives in the URL query of
  *   /process/proyectos, so the browser Back button restores it and the link can be shared.
  * - The LAST LIST QUERY is also kept in sessionStorage, so the "← Proyectos" links of a project page
  *   go back to the same view (they are plain links, not history.back()).
@@ -14,6 +14,7 @@
  */
 import { PORTFOLIO_ZOOMS, type PortfolioZoom } from './portfolio-timeline';
 import { PROJECT_STATUSES, type PortfolioFilter, type ProjectHealth, type ProjectStatus } from './schedule-rules';
+import { DEFAULT_PORTFOLIO_SORT, isPortfolioSort, PRIORITY_FILTER_VALUES, type PortfolioSort, type PriorityFilterValue } from './priority-rules';
 
 export const PORTFOLIO_PATH = '/process/proyectos';
 
@@ -26,12 +27,14 @@ export interface PortfolioUrlState {
   scope: PortfolioListScope;
   search: string;
   filter: PortfolioFilter;
+  /** "Ordenar por" (2026-12-11). Optional for older callers; default priority. */
+  sort?: PortfolioSort;
 }
 
 export const DEFAULT_PORTFOLIO_ZOOM: PortfolioZoom = 'mes';
 
 /** Query keys owned by the portfolio. Any other key (e.g. "nuevo") is left untouched. */
-export const PORTFOLIO_QUERY_KEYS = ['view', 'zoom', 'scope', 'q', 'status', 'health', 'company', 'responsible', 'from', 'to'] as const;
+export const PORTFOLIO_QUERY_KEYS = ['view', 'zoom', 'scope', 'q', 'status', 'health', 'company', 'responsible', 'from', 'to', 'priority', 'sort'] as const;
 
 const PROJECT_HEALTHS: readonly ProjectHealth[] = ['on_track', 'at_risk', 'delayed', 'closed'];
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -60,8 +63,9 @@ function oneOf<T extends string>(allowed: readonly T[], values: string[]): T[] {
  * a hand-edited or old link never breaks the screen. `view` is null when the URL does not say (the
  * caller then uses the view remembered in the browser).
  */
-export function parsePortfolioState(params: ParamsLike): Omit<PortfolioUrlState, 'view'> & { view: PortfolioViewMode | null } {
+export function parsePortfolioState(params: ParamsLike): Omit<PortfolioUrlState, 'view' | 'sort'> & { view: PortfolioViewMode | null; sort: PortfolioSort } {
   const view = params.get('view');
+  const sort = params.get('sort');
   const zoom = params.get('zoom');
   const company = Number.parseInt(params.get('company') ?? '', 10);
   const from = params.get('from');
@@ -71,6 +75,7 @@ export function parsePortfolioState(params: ParamsLike): Omit<PortfolioUrlState,
     zoom: zoom && (PORTFOLIO_ZOOMS as readonly string[]).includes(zoom) ? (zoom as PortfolioZoom) : DEFAULT_PORTFOLIO_ZOOM,
     scope: params.get('scope') === 'archived' ? 'archived' : 'active',
     search: (params.get('q') ?? '').slice(0, MAX_SEARCH),
+    sort: isPortfolioSort(sort) ? sort : DEFAULT_PORTFOLIO_SORT,
     filter: {
       statuses: oneOf<ProjectStatus>(PROJECT_STATUSES, csv(params.get('status'))),
       healths: oneOf<ProjectHealth>(PROJECT_HEALTHS, csv(params.get('health'))),
@@ -78,6 +83,7 @@ export function parsePortfolioState(params: ParamsLike): Omit<PortfolioUrlState,
       responsibleIds: [...new Set(csv(params.get('responsible')))],
       from: from && ISO_DAY.test(from) ? from : null,
       to: to && ISO_DAY.test(to) ? to : null,
+      priorities: oneOf<PriorityFilterValue>(PRIORITY_FILTER_VALUES, csv(params.get('priority'))),
     },
   };
 }
@@ -102,6 +108,8 @@ export function serializePortfolioState(state: PortfolioUrlState, base: string =
   if (f.responsibleIds.length > 0) q.set('responsible', f.responsibleIds.join(','));
   if (f.from) q.set('from', f.from);
   if (f.to) q.set('to', f.to);
+  if ((f.priorities?.length ?? 0) > 0) q.set('priority', (f.priorities ?? []).join(','));
+  if (state.sort && state.sort !== DEFAULT_PORTFOLIO_SORT) q.set('sort', state.sort);
   return q.toString();
 }
 
@@ -116,7 +124,15 @@ export function mergePortfolioQuery(query: string, base: string): string {
 /** Whether two filters are the same (used to avoid rewriting the URL when nothing changed). */
 export function sameFilter(a: PortfolioFilter, b: PortfolioFilter): boolean {
   const eq = (x: readonly string[] = [], y: readonly string[] = []) => x.length === y.length && x.every((v, i) => v === y[i]);
-  return eq(a.statuses, b.statuses) && eq(a.healths, b.healths) && a.companyId === b.companyId && eq(a.responsibleIds, b.responsibleIds) && a.from === b.from && a.to === b.to;
+  return (
+    eq(a.statuses, b.statuses) &&
+    eq(a.healths, b.healths) &&
+    a.companyId === b.companyId &&
+    eq(a.responsibleIds, b.responsibleIds) &&
+    a.from === b.from &&
+    a.to === b.to &&
+    eq(a.priorities, b.priorities)
+  );
 }
 
 // ─── Session storage: last list query and scroll per route ───

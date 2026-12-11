@@ -22,6 +22,7 @@ import { hoyBogota } from '../../../lib/proyectos/cronograma-rules';
 import { isClosedStatus, normalizeProjectSchedule } from '../../../lib/proyectos/schedule-rules';
 import { ownerAtCap } from '../../../lib/proyectos/owner-cap';
 import { scheduleCreateData } from '../../../lib/proyectos/schedule';
+import { checkAdminPrivileges } from '../../../lib/access-control';
 
 export const dynamic = 'force-dynamic';
 
@@ -83,7 +84,14 @@ export async function GET(request: NextRequest) {
             data.companies.map((c) => c.idCompany),
             { idProjects: data.projects.map((p) => p.idProject) }
           );
-    const projects = data.projects.map((p) => ({ ...p, trabajando: trabajando.filter((e) => e.idProject === p.idProject) }));
+    // Priority menu on the list (2026-12-11): same permission as PATCH /api/proyectos/[id]/schedule
+    // (the owner or a SynerLink admin, never on an archived project). The server checks it again.
+    const isAdmin = data.projects.some((p) => p.myRole !== 'owner' && !p.archived) ? await checkAdminPrivileges(user.email).catch(() => false) : false;
+    const projects = data.projects.map((p) => ({
+      ...p,
+      trabajando: trabajando.filter((e) => e.idProject === p.idProject),
+      canEditSchedule: !p.archived && (p.myRole === 'owner' || isAdmin),
+    }));
 
     // El contrato con la interfaz (lib/proyectos/tipos.ts) lo verifica el compilador.
     const lista: ListaProyectosDto = { companies: data.companies, designables, profiles: [...PROJECT_PROFILES], projects };
