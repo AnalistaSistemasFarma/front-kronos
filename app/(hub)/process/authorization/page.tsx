@@ -58,6 +58,7 @@ import styles from './authorization.module.css';
 import {
   countByKind,
   isAuthorizationKind,
+  kindOf,
   matchesKind,
   type AuthorizationKind,
 } from '../../../../lib/authorization/kind';
@@ -590,6 +591,7 @@ function AuthorizationBoard() {
                 isFirma,
                 isReview,
                 isDraftReview,
+                kind: kindOf({ isSignature: isFirma, isReview }),
                 docName,
                 searchText,
             };
@@ -610,7 +612,7 @@ function AuthorizationBoard() {
 
         return indexedRequests.filter((item) => {
             const { req } = item;
-            if (!matchesKind(item, kindFilter)) {
+            if (!matchesKind(item.kind, kindFilter)) {
                 return false;
             }
             if (idNeedle && !item.idText.includes(idNeedle)) {

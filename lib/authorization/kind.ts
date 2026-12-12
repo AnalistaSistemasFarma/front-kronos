@@ -9,29 +9,25 @@
  * Pure and client-side: the list already has these two flags per row, so no query changes.
  */
 export const AUTHORIZATION_KINDS = ['', 'signature', 'other'] as const;
+/** '' = all kinds. */
 export type AuthorizationKind = (typeof AUTHORIZATION_KINDS)[number];
-
-export interface AuthorizationKindFlags {
-  isFirma: boolean;
-  isReview: boolean;
-}
+export type RowKind = Exclude<AuthorizationKind, ''>;
 
 export function isAuthorizationKind(value: unknown): value is AuthorizationKind {
   return typeof value === 'string' && (AUTHORIZATION_KINDS as readonly string[]).includes(value);
 }
 
-export function kindOf(item: AuthorizationKindFlags): Exclude<AuthorizationKind, ''> {
-  return item.isFirma || item.isReview ? 'signature' : 'other';
+export function kindOf(flags: { isSignature: boolean; isReview: boolean }): RowKind {
+  return flags.isSignature || flags.isReview ? 'signature' : 'other';
 }
 
-/** '' = all kinds. */
-export function matchesKind(item: AuthorizationKindFlags, kind: AuthorizationKind): boolean {
-  return kind === '' || kindOf(item) === kind;
+export function matchesKind(rowKind: RowKind, selected: AuthorizationKind): boolean {
+  return selected === '' || rowKind === selected;
 }
 
 /** How many rows of each kind, for the switch labels. */
-export function countByKind(items: readonly AuthorizationKindFlags[]): Record<AuthorizationKind, number> {
+export function countByKind(items: readonly { kind: RowKind }[]): Record<AuthorizationKind, number> {
   let signature = 0;
-  for (const item of items) if (kindOf(item) === 'signature') signature += 1;
+  for (const item of items) if (item.kind === 'signature') signature += 1;
   return { '': items.length, signature, other: items.length - signature };
 }
