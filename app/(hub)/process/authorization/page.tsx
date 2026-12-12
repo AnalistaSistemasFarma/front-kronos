@@ -28,6 +28,7 @@ import {
   SimpleGrid,
   Skeleton,
   Pagination,
+  SegmentedControl,
 } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import {
@@ -54,6 +55,13 @@ import toast from 'react-hot-toast';
 import AuthorizationDetailModal from './AuthorizationDetailModal';
 import ActionFeedbackHud, { type ActionHudState } from './ActionFeedbackHud';
 import styles from './authorization.module.css';
+import {
+  countByKind,
+  isAuthorizationKind,
+  kindOf,
+  matchesKind,
+  type AuthorizationKind,
+} from '../../../../lib/authorization/kind';
 import IosSearchField from '../../../../components/ui/IosSearchField';
 import type { DocumentFlowTarget } from '../../../../components/orion/DocumentFlowModal';
 import {
@@ -198,7 +206,7 @@ const toLocalDayKey = (value?: string | null): string => {
  * The selection is NOT saved (nobody approves something they cannot see).
  */
 const LIST_STATE_KEY = 'kronos:authorization-list-state';
-const LIST_FILTER_KEYS = ['id', 'status', 'company', 'type', 'date_from', 'date_to'] as const;
+const LIST_FILTER_KEYS = ['id', 'status', 'company', 'type', 'date_from', 'date_to', 'kind'] as const;
 type AuthorizationListFilters = Record<(typeof LIST_FILTER_KEYS)[number], string>;
 type AuthorizationListState = {
   filters: AuthorizationListFilters;
@@ -214,6 +222,7 @@ const EMPTY_LIST_FILTERS: AuthorizationListFilters = {
   type: '',
   date_from: '',
   date_to: '',
+  kind: '',
 };
 
 /** Search + filters signature: when it really changes, the list goes back to page 1. */
@@ -229,6 +238,7 @@ function loadAuthorizationListState(): AuthorizationListState | null {
       LIST_FILTER_KEYS.map((k) => [k, typeof raw[k] === 'string' ? raw[k] : EMPTY_LIST_FILTERS[k]])
     ) as AuthorizationListFilters;
     if (!filters.status) filters.status = '0';
+    if (!isAuthorizationKind(filters.kind)) filters.kind = '';
     const page = Number(parsed.page);
     const scrollY = Number(parsed.scrollY);
     return {
@@ -442,14 +452,7 @@ function AuthorizationBoard() {
     const [typeOptions, setTypeOptions] = useState<{ value: string; label: string }[]>([]);
 
     // Por defecto «Todos» (pedido de Juan, 2026-11-13): se ve el historial completo al entrar.
-    const [filters, setFilters] = useState({
-        id: '',
-        status: '0',
-        company: '',
-        type: '',
-        date_from: '',
-        date_to: '',
-    });
+    const [filters, setFilters] = useState<AuthorizationListFilters>({ ...EMPTY_LIST_FILTERS });
     const [searchQuery, setSearchQuery] = useState('');
     const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const cancelScheduledSync = () => {
@@ -588,13 +591,19 @@ function AuthorizationBoard() {
                 isFirma,
                 isReview,
                 isDraftReview,
+                kind: kindOf({ isSignature: isFirma, isReview }),
                 docName,
                 searchText,
             };
         });
     }, [requests]);
 
-    // Live filter by search, ID, company, type and dates (status is not applied yet)
+    // Kind switch (signature / other areas): counts over everything loaded, so each option
+    // always shows how many it has, whatever the other filters are.
+    const kindCounts = useMemo(() => countByKind(indexedRequests), [indexedRequests]);
+    const kindFilter: AuthorizationKind = isAuthorizationKind(filters.kind) ? filters.kind : '';
+
+    // Live filter by kind, search, ID, company, type and dates (status is not applied yet)
     // so the KPI tiles always reflect the current universe.
     const baseFilteredIndexed = useMemo(() => {
         const idNeedle = deferredFilterId.replace(/#/g, '').trim();
@@ -603,6 +612,9 @@ function AuthorizationBoard() {
 
         return indexedRequests.filter((item) => {
             const { req } = item;
+            if (!matchesKind(item.kind, kindFilter)) {
+                return false;
+            }
             if (idNeedle && !item.idText.includes(idNeedle)) {
                 return false;
             }
@@ -627,6 +639,7 @@ function AuthorizationBoard() {
         });
     }, [
         indexedRequests,
+        kindFilter,
         deferredFilterId,
         filters.company,
         filters.type,
@@ -1412,6 +1425,7 @@ function AuthorizationBoard() {
         if (filters.type) n += 1;
         if (filters.date_from) n += 1;
         if (filters.date_to) n += 1;
+        if (filters.kind) n += 1;
         if (searchQuery.trim()) n += 1;
         return n;
     }, [filters, searchQuery]);
@@ -1804,6 +1818,21 @@ function AuthorizationBoard() {
                     </button>
                 </div>
             </header>
+
+            {/* Kind switch: signature (legal, Orion) or other areas. The tiles below count within it. */}
+            <SegmentedControl
+                className={styles.kindSwitch}
+                radius='xl'
+                value={kindFilter}
+                onChange={(value) => handleFilterChange('kind', isAuthorizationKind(value) ? value : '')}
+                aria-label='Tipo de autorización'
+                data-testid='authorization-kind-switch'
+                data={[
+                    { value: '', label: `Todas (${kindCounts['']})` },
+                    { value: 'signature', label: `Firmas · Jurídico (${kindCounts.signature})` },
+                    { value: 'other', label: `Otras áreas (${kindCounts.other})` },
+                ]}
+            />
 
             {/* Interactive tiles that filter the list */}
             <div className={requestListStyles.statGrid}>
