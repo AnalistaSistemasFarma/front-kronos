@@ -290,7 +290,8 @@ export function prepararConectoresAgente({ cfg, idConversation, perfilServidores
     // Todas las herramientas de cada servidor (regla por servidor), como en el chat del agente.
     herramientas: nombres.map((n) => `mcp__${n}`),
     // ...except the ones its chat denies (go to --disallowedTools; deny wins over allow).
-    prohibidas: (a.denegadas ?? []).filter((r) => nombres.some((n) => r === `mcp__${n}` || r.startsWith(`mcp__${n}__`))),
+    // ...plus the project-only denies of the bridge (HILOS_CONECTORES_AGENTE_NEGAR).
+    prohibidas: [...new Set([...(a.denegadas ?? []), ...(ca.negar ?? [])])].filter((r) => nombres.some((n) => r === `mcp__${n}` || r.startsWith(`mcp__${n}__`))),
     rutaMcp,
     faltan: a.faltan,
     origen: Object.fromEntries(nombres.map((n) => [n, a.origen[n]])),
