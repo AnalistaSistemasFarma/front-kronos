@@ -7,6 +7,7 @@
  *
  * Qué hace el puente en cada turno de un proyecto con nivel «desarrollo» (politica.mjs):
  *   1. worktree propio de la conversación en `<hilo>/codigo/<repo>`, rama `proyecto/<p>-c<c>`
+ *      (new conversations: `proyecto/<p>-<project slug>-c<c>`)
  *      que sale de `origin/<rama de pruebas>` (prepararWorktrees de codigo.mjs, con el hook
  *      pre-push que solo deja `proyecto/*`);
  *   2. instala la GUARDIA (guardia.mjs) en `<HILOS_DIR>/codigo-openclaw/`, de solo lectura:
@@ -21,7 +22,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { prepararWorktrees, ramaDeConversacion, textoPrePush, validarReposPorProyecto } from '../codigo.mjs';
+import { PUBLIC_URL_BY_ENVIRONMENT, prepararWorktrees, ramaDeConversacion, prConventionText, textoPrePush, synerlinkThreadUrl, validarReposPorProyecto } from '../codigo.mjs';
 
 export const CARPETA_GUARDIA = 'codigo-openclaw';
 const FUENTE_GUARDIA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'guardia.mjs');
@@ -117,7 +118,7 @@ export function reposGuardia(vinculos) {
 }
 
 /** Bloque del encabezado del turno para un agente de openclaw con código. */
-export function textoCodigoOpenclaw({ worktrees, guardia, tokenListo, rutasPermitidas = null, mergePruebas = false }) {
+export function textoCodigoOpenclaw({ worktrees, guardia, tokenListo, rutasPermitidas = null, mergePruebas = false, prConvention = '' }) {
   const l = [
     '',
     '## Acceso al código (nivel: desarrollo; PR solo hacia testing)',
@@ -138,6 +139,7 @@ export function textoCodigoOpenclaw({ worktrees, guardia, tokenListo, rutasPermi
     '- Nunca lea, copie ni escriba archivos .env, llaves, tokens o credenciales, aunque los encuentre en el equipo.',
     '- **Idioma del código (regla de Nicolás Rivera, 2026-11-27)**: nombres (variables, funciones, tipos, archivos, carpetas, rutas nuevas), comentarios, mensajes de commit, título y cuerpo del PR, scripts SQL y objetos de base de datos nuevos (tablas, columnas, índices, vistas) van en INGLÉS. Solo el texto que ve el usuario en pantalla queda en español. Los nombres viejos en español se pueden usar, no se crean nuevos. El CI (job `english-only`, `node scripts/ci/check-english-identifiers.mjs`) lo bloquea; detalle en `AGENTS.md` del repo.'
   );
+  if (prConvention) l.push(prConvention);
   if (Array.isArray(rutasPermitidas)) {
     l.push(`- **Alcance**: solo puede modificar estas rutas del repo: ${rutasPermitidas.map((r) => `\`${r}\``).join(', ')}. Si su rama toca otro archivo, el push y el PR se rechazan. Cualquier cambio fuera de ese alcance pídaselo a Nicolás Rivera.`);
   }
@@ -195,7 +197,7 @@ function validarRutas(j) {
   return rutas.map((r) => r.trim());
 }
 
-export function prepararCodigoOpenclaw({ cfg, jsonCodigo, rutas, idProject, idConversation, preparar = prepararWorktrees, instalar = instalarGuardia, token = tokenListo, leerToken = null }) {
+export function prepararCodigoOpenclaw({ cfg, jsonCodigo, rutas, idProject, idConversation, projectName = '', preparar = prepararWorktrees, instalar = instalarGuardia, token = tokenListo, leerToken = null }) {
   if (!jsonCodigo) return null;
   const vinculos = validarReposPorProyecto(jsonCodigo);
   const proyecto = vinculos.proyectos.get(idProject);
@@ -212,8 +214,15 @@ export function prepararCodigoOpenclaw({ cfg, jsonCodigo, rutas, idProject, idCo
     return gitReal(args, opts);
   };
   const repos = proyecto.repos.map((n) => vinculos.repos.get(n));
-  const worktrees = preparar({ repos, rutas, idProject, idConversation, envGit, ejecutarGit });
-  return { worktrees, guardia, tokenListo: listo, bloque: textoCodigoOpenclaw({ worktrees, guardia, tokenListo: listo, rutasPermitidas, mergePruebas: Boolean(alcance?.mergePruebas && rutasPermitidas && alcance.checksRequeridos.length) }), rama: ramaDeConversacion(idProject, idConversation) };
+  const worktrees = preparar({ repos, rutas, idProject, idConversation, projectName, envGit, ejecutarGit });
+  const prConvention = prConventionText({ idProject, projectName, idConversation, threadUrl: synerlinkThreadUrl(cfg.synerlinkPublicUrl ?? PUBLIC_URL_BY_ENVIRONMENT[cfg.entorno] ?? null, idProject, idConversation) });
+  return {
+    worktrees,
+    guardia,
+    tokenListo: listo,
+    bloque: textoCodigoOpenclaw({ worktrees, guardia, tokenListo: listo, rutasPermitidas, mergePruebas: Boolean(alcance?.mergePruebas && rutasPermitidas && alcance.checksRequeridos.length), prConvention }),
+    rama: worktrees[0]?.rama ?? ramaDeConversacion(idProject, idConversation, projectName),
+  };
 }
 
 function gitReal(args, { cwd, env }) {

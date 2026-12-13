@@ -7,7 +7,8 @@
  * Qué puede hacer el modelo en un proyecto con repositorios vinculados:
  *   - leer y buscar en el código (Read/Glob/Grep, confinados a la carpeta del hilo);
  *   - trabajar en un GIT WORKTREE propio de la conversación, en la rama
- *     `proyecto/<idProject>-c<idConversation>` (o en otras `proyecto/…`),
+ *     `proyecto/<idProject>-<project slug>-c<idConversation>` (old conversations
+ *     keep `proyecto/<idProject>-c<idConversation>`; or in other `proyecto/…` branches),
  *     editar, correr pruebas (npm/npx/node) y abrir PR con `gh` hacia la rama
  *     de pruebas del repo;
  *   - FUSIONAR (`gh pr merge --merge --admin`) y disparar el despliegue por CI
@@ -217,9 +218,115 @@ export function turnoAutorizado(mensajes, operadores) {
   return { autorizado: todos, autores: [...new Set(autores)] };
 }
 
-/** Rama de trabajo de una conversación. */
-export function ramaDeConversacion(idProject, idConversation) {
-  return `${PREFIJO_RAMA}${idProject}-c${idConversation}`;
+/** Maximum length of the project-name slug in the branch. */
+export const MAX_PROJECT_SLUG = 40;
+
+/**
+ * Project-name slug for the branch: lowercase ASCII, accents removed, anything that is
+ * not a letter or digit becomes «-», no repeated or edge dashes, and at most
+ * MAX_PROJECT_SLUG characters (cut at a word boundary when possible).
+ */
+export function projectSlug(name, max = MAX_PROJECT_SLUG) {
+  let s = String(name ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  if (s.length > max) {
+    const cut = s.slice(0, max);
+    const lastDash = cut.lastIndexOf('-');
+    s = (lastDash >= Math.floor(max / 2) ? cut.slice(0, lastDash) : cut).replace(/-+$/g, '');
+  }
+  return s;
+}
+
+/**
+ * NEW work branch of a conversation: `proyecto/<id>-<slug>-c<conv>` (Nicolás Rivera,
+ * msg 49271: branch and PR must show which project they belong to). Without a name (or
+ * with a name that has no letters or digits) the old format `proyecto/<id>-c<conv>` stays.
+ */
+export function ramaDeConversacion(idProject, idConversation, projectName = '') {
+  const slug = projectSlug(projectName);
+  return `${PREFIJO_RAMA}${idProject}-${slug ? `${slug}-` : ''}c${idConversation}`;
+}
+
+/** Is `branch` a work branch of this conversation (old format or with slug)? */
+export function isConversationBranch(branch, idProject, idConversation) {
+  if (typeof branch !== 'string') return false;
+  const prefix = `${PREFIJO_RAMA}${idProject}-`;
+  const suffix = `c${idConversation}`;
+  if (!branch.startsWith(prefix) || !branch.endsWith(suffix)) return false;
+  const middle = branch.slice(prefix.length, branch.length - suffix.length);
+  return middle === '' || (middle.endsWith('-') && middle.slice(0, -1).split('-').every((part) => /^[a-z0-9]+$/.test(part)));
+}
+
+/**
+ * Local branch the conversation already has in the clone (compatibility: old branches
+ * and folders are NOT renamed). Prefers the exact old format; otherwise the first one
+ * with a slug. null when there is none.
+ */
+export function findExistingConversationBranch({ clon, idProject, idConversation, envGit, ejecutarGit = git }) {
+  let output = '';
+  try {
+    output = ejecutarGit(['for-each-ref', '--format=%(refname:short)', `refs/heads/${PREFIJO_RAMA}${idProject}-*`], { cwd: clon, env: envGit });
+  } catch {
+    return null;
+  }
+  const branches = String(output ?? '')
+    .split('\n')
+    .map((x) => x.trim())
+    .filter((x) => isConversationBranch(x, idProject, idConversation));
+  const legacy = ramaDeConversacion(idProject, idConversation);
+  return branches.includes(legacy) ? legacy : branches.sort()[0] ?? null;
+}
+
+/** Branch checked out in an already mounted worktree (HEAD); null if detached or on error. */
+function worktreeBranch(dir, envGit, runGit) {
+  try {
+    const r = String(runGit(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: dir, env: envGit }) ?? '').trim();
+    return r && r !== 'HEAD' ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Public SynerLink base URL per environment (thread links in PRs). */
+export const PUBLIC_URL_BY_ENVIRONMENT = {
+  produccion: 'https://groupsharedservices.farmalogica.com:8445',
+  pruebas: 'https://testing-synerlink.gsslatam.com:8460', // english-check-ignore: legacy HILOS_ENTORNO value
+};
+
+/** Link to the project thread in SynerLink (same path as the notifications). */
+export function synerlinkThreadUrl(base, idProject, idConversation) {
+  if (!base) return null;
+  return `${String(base).replace(/\/+$/, '')}/process/proyectos/${idProject}?conversacion=${idConversation}`;
+}
+
+/**
+ * Convention for the PRs the agent opens: ENGLISH title prefix `[Project <id>]` (the
+ * front-kronos `english-only` job rejects Spanish titles, and project names usually are
+ * Spanish) and a body block with the project name, its ids and the thread link.
+ */
+export function prConventionText({ idProject, projectName, idConversation, threadUrl }) {
+  if (!idProject) return '';
+  const name = String(projectName ?? '').replace(/[\r\n`]+/g, ' ').trim() || `Project ${idProject}`;
+  const footer = [
+    `- SynerLink project: ${name} (id ${idProject})`,
+    `- Conversation: ${idConversation}`,
+    ...(threadUrl ? [`- Thread: ${threadUrl}`] : []),
+  ];
+  return [
+    '',
+    '### Cómo nombrar ramas y PR de este proyecto (regla de Nicolás Rivera, msg 49271)',
+    `- Si crea otra rama, que empiece por \`${ramaDeConversacion(idProject, idConversation, projectName).replace(/-c\d+$/, '')}-…\` (id y nombre del proyecto).`,
+    `- El TÍTULO del PR empieza SIEMPRE por \`[Project ${idProject}] \` y sigue en inglés (por ejemplo \`[Project ${idProject}] Add supplier filter to purchase orders\`). No ponga el nombre del proyecto en el título: el CI rechaza títulos en español.`,
+    '- El CUERPO del PR (en inglés) termina con este bloque, tal cual:',
+    '```',
+    '**SynerLink project**',
+    ...footer,
+    '```',
+  ].join('\n');
 }
 
 /** Contenido del hook pre-push: rechaza todo destino que no sea refs/heads/proyecto/*. */
@@ -341,10 +448,11 @@ export function textoIndiceRepos({ disponibles, montados }) {
  * El hook pre-push vive en el clon (lo comparten todos los worktrees).
  * Devuelve lo que necesita el turno: rutas, ramas y el .git común (para el sandbox).
  */
-export function prepararWorktrees({ repos, rutas, idProject, idConversation, envGit, ejecutarGit = git }) {
+export function prepararWorktrees({ repos, rutas, idProject, idConversation, projectName = '', envGit, ejecutarGit = git }) {
   const listos = [];
-  const rama = ramaDeConversacion(idProject, idConversation);
+  const newBranch = ramaDeConversacion(idProject, idConversation, projectName);
   for (const r of repos) {
+    let rama = newBranch; // english-check-ignore: legacy field name returned to callers (w.rama)
     if (!existsSync(path.join(r.clon, '.git'))) throw new Error(`El clon de ${r.nombre} no existe en ${r.clon}.`);
     const hooks = path.join(r.clon, '.git', 'hooks');
     mkdirSync(hooks, { recursive: true });
@@ -366,14 +474,15 @@ export function prepararWorktrees({ repos, rutas, idProject, idConversation, env
 
     const destino = path.join(rutas.cwd, 'codigo', r.nombre);
     ejecutarGit(['fetch', '--prune', 'origin'], { cwd: r.clon, env: envGit });
-    if (!existsSync(path.join(destino, '.git'))) {
+    if (existsSync(path.join(destino, '.git'))) {
+      // Worktree already mounted (old `proyecto/<id>-c<conv>` ones too): keep its branch.
+      rama = worktreeBranch(destino, envGit, ejecutarGit) ?? findExistingConversationBranch({ clon: r.clon, idProject, idConversation, envGit, ejecutarGit }) ?? newBranch;
+    } else {
       mkdirSync(path.dirname(destino), { recursive: true, mode: 0o700 });
-      let existeRama = false;
-      try {
-        ejecutarGit(['rev-parse', '--verify', '--quiet', `refs/heads/${rama}`], { cwd: r.clon, env: envGit });
-        existeRama = true;
-      } catch {}
-      const args = existeRama
+      // The conversation already had a branch (old or with slug): reuse it, never rename it.
+      const existing = findExistingConversationBranch({ clon: r.clon, idProject, idConversation, envGit, ejecutarGit });
+      if (existing) rama = existing;
+      const args = existing
         ? ['worktree', 'add', destino, rama]
         : ['worktree', 'add', '--no-track', '-b', rama, destino, `origin/${r.ramaPruebas}`];
       ejecutarGit(args, { cwd: r.clon, env: envGit });
@@ -516,7 +625,7 @@ export function sandboxCodigo({ worktrees, homeReal, homeCodigo, hilosDir, secre
 }
 
 /** Bloque del encabezado de sistema con las reglas del código (lo lee el modelo). */
-export function textoCodigo({ worktrees, autorizado, puedePasar, autores, operadores, equipo = false }) {
+export function textoCodigo({ worktrees, autorizado, puedePasar, autores, operadores, equipo = false, prConvention = '' }) {
   const l = [
     '',
     '## Acceso al código (nivel 2: desarrollo; aprobado por Nicolás Rivera el 2026-10-20)',
@@ -545,6 +654,7 @@ export function textoCodigo({ worktrees, autorizado, puedePasar, autores, operad
     '- **Usted (el hilo principal) SÍ puede ejecutar comandos con la herramienta Bash en este turno**: git, gh, npm y npx dentro del worktree. NO le pida a la persona que corra pruebas, `tsc` o el lint: córralos usted y reporte el resultado real. Si un comando se bloquea, diga cuál y con qué mensaje.',
     '- Cada comando de Bash arranca en la carpeta del hilo (el `cd` no se conserva de un comando a otro). Comandos de npm/npx SIEMPRE con la ruta completa del worktree: `cd <ruta completa del worktree> && npx vitest run <archivo>`, `cd <ruta completa> && npx tsc --noEmit`, `cd <ruta completa> && npx eslint <rutas>`, `cd <ruta completa> && npm test`, `cd <ruta completa> && npm run lint`.',
     '- Si el worktree no tiene `node_modules`, corra primero `cd <ruta completa del worktree> && npm ci` (con `timeout` de 600000 en Bash). La caché de npm es compartida y no pide nada a la persona. `npx` no descarga paquetes que no estén en `node_modules`: si dice que falta, es que falta `npm ci`. Si el repo usa Prisma y `tsc` no encuentra el cliente, corra `npx prisma generate` (como en el CI).',
+    ...(prConvention ? [prConvention] : []),
     '',
     'Qué NO puede (está bloqueado y además está prohibido intentarlo):',
     `- push a \`main\`, \`testing\`, \`production\` u otra rama que no sea \`${PREFIJO_RAMA}…\`; push forzado; borrar ramas.`,

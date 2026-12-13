@@ -15,6 +15,9 @@
  *                              pruebas y producción nunca comparten estado ni sesiones.
  *   HILOS_SYNERLINK_URL        Base de SynerLink del entorno (p. ej. http://host:puerto).
  *   HILOS_CONFIRMAR_URL_PRODUCCION  Solo producción: la misma URL, escrita otra vez.
+ *   HILOS_SYNERLINK_PUBLIC_URL  Optional. PUBLIC SynerLink base for the thread links in PRs
+ *                              (https://…). Empty: the per-environment default (codigo.mjs,
+ *                              PUBLIC_URL_BY_ENVIRONMENT).
  *   HILOS_SYNERLINK_KEY        Llave del agente con scope "projects" (NO la del bot vivo).
  *   HILOS_AGENTE               code del agente (p. ej. 'play'); se verifica contra la llave.
  *   HILOS_DIR                  Carpeta del puente (estado, carpetas de hilos, config aislado).
@@ -513,6 +516,9 @@ export function cargarConfig(env = process.env) {
   const url = requerida(env, 'HILOS_SYNERLINK_URL').replace(/\/+$/, '');
   if (!/^https?:\/\//.test(url)) throw new ErrorConfig('HILOS_SYNERLINK_URL debe empezar por http(s)://.');
 
+  const publicUrl = (env.HILOS_SYNERLINK_PUBLIC_URL ?? '').trim().replace(/\/+$/, ''); // english-check-ignore: HILOS_ is the bridge env prefix
+  if (publicUrl && !/^https:\/\/[^\s/]+/.test(publicUrl)) throw new ErrorConfig('HILOS_SYNERLINK_PUBLIC_URL debe empezar por https://.'); // english-check-ignore: HILOS_ is the bridge env prefix
+
   const llave = requerida(env, 'HILOS_SYNERLINK_KEY');
   if (llave.length < 32) throw new ErrorConfig('HILOS_SYNERLINK_KEY debe tener al menos 32 caracteres.');
 
@@ -803,6 +809,7 @@ export function cargarConfig(env = process.env) {
   return {
     entorno,
     url,
+    synerlinkPublicUrl: publicUrl || null,
     llave,
     agente,
     runner,

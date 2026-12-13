@@ -3,8 +3,8 @@
 Versión 2026-11-27. Complemento corto de su memoria: el detalle (servidores, gotchas, recetas, decisiones) está en ella; búsquelo ahí (`tema-front-kronos-ramas-ci`, `front-kronos-deploy-prod`, `tema-sapsend-entornos-deploy`, `feedback-*`, `gotcha-*`). Si esto choca con las reglas de «Acceso al código» de este turno, mandan las del puente.
 
 **A testing (front-kronos, SAPSEND):**
-1. Rama `proyecto/<id>-…` desde `origin/testing`, con el cambio mínimo y sus pruebas (`tsc`, `lint`, `vitest` / `node --test`).
-2. `gh pr create --base testing` y CI en verde. Si trae SQL: scripts `-TEST`, `-PROD` y `-rollback` en `prisma/manual/` (solo aditivo, guarda `DB_NAME()`); usted no los ejecuta.
+1. Rama `proyecto/<id>-<nombre-del-proyecto>-…` desde `origin/testing`, con el cambio mínimo y sus pruebas (`tsc`, `lint`, `vitest` / `node --test`).
+2. `gh pr create --base testing` con título `[Project <id>] …` en inglés y, al final del cuerpo, el bloque **SynerLink project** (nombre, id, conversación y enlace al hilo); CI en verde. Si trae SQL: scripts `-TEST`, `-PROD` y `-rollback` en `prisma/manual/` (solo aditivo, guarda `DB_NAME()`); usted no los ejecuta.
 3. Agrupe las correcciones en una sola tanda.
 4. Escriba el aviso «📣 Aviso para el grupo de Teams» con la bandera **🧪 TESTING**, y espere el visto bueno de Nicolás (o Cristian) escrito en el hilo.
 5. `gh pr merge <n> --merge --admin`, **nunca** `--delete-branch`. En front-kronos corre `deploy-testing.yml` (unos 5 min, con el SynerLink de pruebas apagado).
