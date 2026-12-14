@@ -2,9 +2,10 @@
 -- Creates an external pharmacovigilance workflow for Farmalogica so the public
 -- URL /formulario-externo/<id> can create a requests_general row (option A).
 -- Idempotent by process name + category.
--- Do NOT reuse process id 253: in KRONOSDB that id is already Solicitud de Pago.
+-- Do NOT reuse process id 253: in KRONOSDB that id is already the payment request process.
 
 SET XACT_ABORT ON;
+SET LOCK_TIMEOUT 5000;
 BEGIN TRANSACTION;
 
 DECLARE @company INT = (SELECT TOP 1 id_company FROM dbo.company WHERE company LIKE N'FARMALOGICA%' ORDER BY id_company);

@@ -4,6 +4,7 @@
 -- Idempotent by process name + category.
 
 SET XACT_ABORT ON;
+SET LOCK_TIMEOUT 5000;
 BEGIN TRANSACTION;
 
 DECLARE @company INT = (SELECT TOP 1 id_company FROM dbo.company WHERE company LIKE N'FARMALOGICA%' ORDER BY id_company);

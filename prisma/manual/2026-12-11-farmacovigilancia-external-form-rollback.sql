@@ -1,9 +1,11 @@
 -- Rollback for farmacovigilancia external form seed (TEST or PROD).
 -- Removes only the web PV process created by the seed (by name), its fields/tasks/links.
+-- If requests already use it, it only closes the form (inactive, not external) and keeps the history.
 -- Does NOT delete the Portal Externo system user (shared).
 -- Does NOT delete the Farmacovigilancia category if other processes use it.
 
 SET XACT_ABORT ON;
+SET LOCK_TIMEOUT 5000;
 BEGIN TRANSACTION;
 
 DECLARE @processName NVARCHAR(200) = N'Reporte de Evento Adverso (web)';
@@ -16,7 +18,18 @@ DECLARE @proc INT = (
   ORDER BY pc.id
 );
 
-IF @proc IS NOT NULL
+DECLARE @hasRequests BIT = CASE
+  WHEN @proc IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.requests_general WHERE id_process_category = @proc) THEN 1
+  ELSE 0
+END;
+
+IF @proc IS NOT NULL AND @hasRequests = 1
+BEGIN
+  -- Requests already exist: keep fields, options and tasks so their history stays
+  -- readable. Only close the public form.
+  UPDATE dbo.process_category SET active = 0, is_external = 0 WHERE id = @proc;
+END
+ELSE IF @proc IS NOT NULL
 BEGIN
   DELETE fco
   FROM dbo.field_condition_option fco
@@ -39,13 +52,21 @@ BEGIN
 
   DELETE FROM dbo.user_process_category_request_general WHERE id_process_category = @proc;
 
-  -- Only delete the process if no requests_general rows reference it.
-  IF NOT EXISTS (SELECT 1 FROM dbo.requests_general WHERE id_process_category = @proc)
-    DELETE FROM dbo.process_category WHERE id = @proc;
-  ELSE
-    UPDATE dbo.process_category SET active = 0, is_external = 0 WHERE id = @proc;
+  DELETE FROM dbo.process_category WHERE id = @proc;
+END
+
+-- Validation: the process must be gone, or closed (inactive and not external).
+IF @proc IS NOT NULL AND (
+  (@hasRequests = 0 AND EXISTS (SELECT 1 FROM dbo.process_category WHERE id = @proc))
+  OR (@hasRequests = 1 AND EXISTS (
+    SELECT 1 FROM dbo.process_category WHERE id = @proc AND (active = 1 OR is_external = 1)
+  ))
+)
+BEGIN
+  ROLLBACK TRANSACTION;
+  THROW 53134, N'Validation failed: pharmacovigilance external form rollback incomplete.', 1;
 END
 
 COMMIT TRANSACTION;
 
-SELECT @proc AS rolled_back_process_id;
+SELECT @proc AS rolled_back_process_id, @hasRequests AS kept_for_history;

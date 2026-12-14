@@ -5,6 +5,7 @@
 -- Does NOT reuse Farmalogica category 107 / process 422.
 
 SET XACT_ABORT ON;
+SET LOCK_TIMEOUT 5000;
 BEGIN TRANSACTION;
 
 DECLARE @company INT = (

@@ -4,6 +4,7 @@
 -- Idempotent per process name "Reporte de Evento Adverso (web)".
 
 SET XACT_ABORT ON;
+SET LOCK_TIMEOUT 5000;
 BEGIN TRANSACTION;
 
 DECLARE @processName NVARCHAR(200) = N'Reporte de Evento Adverso (web)';
@@ -138,6 +139,30 @@ END
 CLOSE proc_cursor;
 DEALLOCATE proc_cursor;
 
+-- Validation: every synced process must keep active country options and the
+-- "other route" text field. Otherwise roll back the whole sync.
+DECLARE @badProcesses INT = (
+  SELECT COUNT(*)
+  FROM dbo.process_category pc
+  WHERE pc.process = @processName
+    AND (
+      NOT EXISTS (
+        SELECT 1 FROM dbo.process_form_field_option o
+        INNER JOIN dbo.process_form_field f ON f.id = o.id_form_field
+        WHERE f.id_process_category = pc.id AND f.field_label = N'País' AND o.active = 1
+      )
+      OR NOT EXISTS (
+        SELECT 1 FROM dbo.process_form_field f
+        WHERE f.id_process_category = pc.id AND f.field_label = N'Especifique otra vía de administración'
+      )
+    )
+);
+IF @badProcesses > 0
+BEGIN
+  ROLLBACK TRANSACTION;
+  THROW 53151, N'Validation failed: pharmacovigilance options sync incomplete.', 1;
+END
+
 COMMIT TRANSACTION;
 
 SELECT pc.id AS process_id,
@@ -148,7 +173,7 @@ SELECT pc.id AS process_id,
         WHERE f.id_process_category = pc.id AND o.active = 1) AS active_options,
        (SELECT COUNT(*) FROM dbo.process_form_field_option o
          INNER JOIN dbo.process_form_field f ON f.id = o.id_form_field
-        WHERE f.id_process_category = pc.id AND f.field_label = N'País' AND o.active = 1) AS pais_options
+        WHERE f.id_process_category = pc.id AND f.field_label = N'País' AND o.active = 1) AS country_options
 FROM dbo.process_category pc
 WHERE pc.process = @processName
 ORDER BY pc.id;

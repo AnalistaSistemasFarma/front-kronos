@@ -2,13 +2,13 @@ import { sql, getPool } from '../../../../../lib/mssqlPool';
 import { NextResponse } from 'next/server';
 
 /**
- * Endpoint PÚBLICO (sin login): devuelve la configuración de un formulario externo.
+ * PUBLIC endpoint (no login): returns the configuration of an external form.
  *
- * Seguridad:
- *  - Solo responde si el proceso existe Y tiene is_external = 1 (si no, 404).
- *  - Devuelve lo necesario para pintar el formulario: nombre del proceso, campos
- *    y marca pública de la empresa (nombre + URL del logo). NO expone encargados,
- *    costos, ids de usuario, tareas ni ids internos de empresa.
+ * Security:
+ *  - Answers only if the process exists AND has is_external = 1 (otherwise 404).
+ *  - Returns only what the form needs: process name, fields and the public
+ *    company brand (name + logo URL). It does NOT expose assignees, costs,
+ *    user ids, tasks or internal company ids.
  */
 export async function GET(req, { params }) {
   try {
