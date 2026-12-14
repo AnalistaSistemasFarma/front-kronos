@@ -235,6 +235,9 @@ function SoftwareForm({
         areaId: form.areaId ? Number(form.areaId) : null,
         // Software without renewals (open source / free) keeps no license type or notices.
         ...(renewals ? {} : { licenseType: '', expirationDate: '', notifyEmails: [] }),
+        // Free / open source have no purchase or cost; free has no licenses either (2026-12-11).
+        ...(noPurchase ? { purchaseDate: '', cost: null } : {}),
+        ...(noLicenses ? { licenses: null } : {}),
       };
       const res = await fetch(initial ? `/api/it-dashboard/software/${initial.id}` : '/api/it-dashboard/software', {
         method: initial ? 'PUT' : 'POST',
@@ -257,6 +260,9 @@ function SoftwareForm({
   const companyOptions = companies.map((c) => ({ value: String(c.id), label: c.name }));
   const isSoftware = form.kind === 'software';
   const renewals = hasRenewals(form.kind, form.category);
+  const noPurchase = isSoftware && (form.category === 'free' || form.category === 'open_source');
+  const noLicenses = isSoftware && form.category === 'free';
+  const disabledHint = form.category === 'free' ? 'No aplica para software Free' : 'No aplica para software Open source';
 
   return (
     <Stack gap='sm'>
@@ -363,7 +369,9 @@ function SoftwareForm({
         <TextInput
           type='date'
           label='Fecha de compra'
-          value={form.purchaseDate}
+          disabled={noPurchase}
+          description={noPurchase ? disabledHint : undefined}
+          value={noPurchase ? '' : form.purchaseDate}
           error={errors.purchaseDate}
           onChange={(e) => set('purchaseDate', e.currentTarget.value)}
         />
@@ -378,37 +386,41 @@ function SoftwareForm({
         ) : null}
         <NumberInput
           label='Número de licencias'
+          disabled={noLicenses}
+          description={noLicenses ? disabledHint : undefined}
           min={0}
           allowDecimal={false}
           thousandSeparator='.'
           decimalSeparator=','
-          value={form.licenses}
+          value={noLicenses ? '' : form.licenses}
           error={errors.licenses}
           onChange={(v) => set('licenses', v)}
         />
         <NumberInput
           label='Costo UND'
-          description='Costo de cada licencia'
+          description={noPurchase ? disabledHint : 'Costo de cada licencia'}
+          disabled={noPurchase}
           min={0}
           prefix='$ '
           thousandSeparator='.'
           decimalSeparator=','
           decimalScale={2}
-          value={form.cost}
+          value={noPurchase ? '' : form.cost}
           error={errors.cost}
           onChange={(v) => set('cost', v)}
         />
         {/* Costo total = licencias × costo UND, computed (2026-12-04). */}
         <NumberInput
           label='Costo total'
-          description='Número de licencias × costo UND'
+          description={noPurchase ? disabledHint : 'Número de licencias × costo UND'}
+          disabled={noPurchase}
           readOnly
           variant='filled'
           prefix='$ '
           thousandSeparator='.'
           decimalSeparator=','
           decimalScale={2}
-          value={softwareTotalCost(form.licenses, form.cost) ?? ''}
+          value={noPurchase ? '' : (softwareTotalCost(form.licenses, form.cost) ?? '')}
           placeholder='—'
         />
         {renewals ? (

@@ -24,6 +24,17 @@ import {
   type ProjectStatus,
 } from './schedule-rules';
 import type { ProyectoResumenDto } from './tipos';
+import {
+  DEFAULT_PORTFOLIO_SORT,
+  isPortfolioSort,
+  PORTFOLIO_SORT_LABELS,
+  PRIORITY_FILTER_VALUES,
+  priorityFilterLabel,
+  priorityLabel,
+  type PortfolioSort,
+  type PriorityFilterValue,
+  type ProjectPriority,
+} from './priority-rules';
 
 export type PortfolioExportFormat = 'pdf' | 'xlsx';
 
@@ -33,6 +44,9 @@ export interface PortfolioExportRow {
   project: string;
   company: string;
   responsibles: string;
+  /** Project priority (2026-12-11); null = "Sin prioridad". */
+  priority: ProjectPriority | null;
+  priorityLabel: string;
   status: ProjectStatus;
   statusLabel: string;
   health: ProjectHealth;
@@ -75,6 +89,8 @@ export interface PortfolioExportRequest {
   format: PortfolioExportFormat;
   filter: PortfolioFilter;
   search: string;
+  /** "Ordenar por" of the screen (2026-12-11); default priority. */
+  sort: PortfolioSort;
 }
 
 const STATUSES: readonly ProjectStatus[] = ['planned', 'in_progress', 'on_hold', 'finished', 'cancelled'];
@@ -94,6 +110,7 @@ export function parsePortfolioExportRequest(format: unknown, body: unknown): Por
   return {
     format: format === 'pdf' ? 'pdf' : 'xlsx',
     search: typeof b.search === 'string' ? b.search.slice(0, 200) : '',
+    sort: isPortfolioSort(b.sort) ? b.sort : DEFAULT_PORTFOLIO_SORT,
     filter: {
       statuses: stringList(f.statuses, 10).filter((s): s is ProjectStatus => (STATUSES as readonly string[]).includes(s)),
       healths: stringList(f.healths, 10).filter((s): s is ProjectHealth => (HEALTHS as readonly string[]).includes(s)),
@@ -101,6 +118,7 @@ export function parsePortfolioExportRequest(format: unknown, body: unknown): Por
       responsibleIds: stringList(f.responsibleIds, 100),
       from: date(f.from),
       to: date(f.to),
+      priorities: [...new Set(stringList(f.priorities, 10).filter((s): s is PriorityFilterValue => (PRIORITY_FILTER_VALUES as readonly string[]).includes(s)))],
     },
   };
 }
@@ -132,6 +150,8 @@ export function exportRowOf(p: ProyectoResumenDto, today: string): PortfolioExpo
     responsibles: responsiblesOf(p)
       .map((r) => r.name)
       .join(', '),
+    priority: s.priority ?? null,
+    priorityLabel: priorityLabel(s.priority),
     status: s.status,
     statusLabel: PROJECT_STATUS_LABELS[s.status],
     health: s.health,
@@ -147,7 +167,7 @@ export function exportRowOf(p: ProyectoResumenDto, today: string): PortfolioExpo
 
 /** Plain-language summary of the applied filters, for the header of both files. */
 export function describePortfolioFilters(
-  req: Pick<PortfolioExportRequest, 'filter' | 'search'>,
+  req: Pick<PortfolioExportRequest, 'filter' | 'search'> & { sort?: PortfolioSort },
   names: { companies: ReadonlyMap<number, string>; people: ReadonlyMap<string, string> }
 ): string {
   const f = req.filter;
@@ -157,15 +177,18 @@ export function describePortfolioFilters(
   if (f.companyId !== null) parts.push(`Empresa: ${names.companies.get(f.companyId) ?? f.companyId}`);
   if (f.responsibleIds.length) parts.push(`Responsable: ${f.responsibleIds.map((id) => names.people.get(id) ?? 'persona sin proyectos visibles').join(', ')}`);
   if (f.from || f.to) parts.push(`Fechas: ${f.from ? fechaCortaIso(f.from) + ` ${f.from.slice(0, 4)}` : '…'} a ${f.to ? fechaCortaIso(f.to) + ` ${f.to.slice(0, 4)}` : '…'}`);
+  if (f.priorities?.length) parts.push(`Prioridad: ${f.priorities.map(priorityFilterLabel).join(', ')}`);
   if (req.search.trim()) parts.push(`Búsqueda: "${req.search.trim()}"`);
-  return parts.length ? parts.join(' · ') : 'Sin filtros (todos los proyectos activos)';
+  const text = parts.length ? parts.join(' · ') : 'Sin filtros (todos los proyectos activos)';
+  // The order is not a filter: it is told only when it is not the default one.
+  return req.sort && req.sort !== DEFAULT_PORTFOLIO_SORT ? `${text} · Orden: ${PORTFOLIO_SORT_LABELS[req.sort]}` : text;
 }
 
 export function buildPortfolioExportModel(
   projects: readonly ProyectoResumenDto[],
-  meta: { today: string; generatedAt: Date; viewerEmail: string; filtersText: string; companyFilterName: string | null }
+  meta: { today: string; generatedAt: Date; viewerEmail: string; filtersText: string; companyFilterName: string | null; sort?: PortfolioSort }
 ): PortfolioExportModel {
-  const groups: PortfolioExportGroup[] = groupPortfolioByCompany(projects).map((g: PortfolioGroup) => ({
+  const groups: PortfolioExportGroup[] = groupPortfolioByCompany(projects, meta.sort ?? DEFAULT_PORTFOLIO_SORT).map((g: PortfolioGroup) => ({
     company: g.company,
     rows: g.items.map((i) => exportRowOf(i.project, meta.today)).filter((r): r is PortfolioExportRow => r !== null),
   }));
@@ -272,7 +295,7 @@ function ganttHtml(model: PortfolioExportModel, accent: string): string {
               : '';
           const real = r.actualEndDate ? `<div class="g-real" style="left:${pct(r.actualEndDate).toFixed(3)}%"></div>` : '';
           return `<div class="g-row"><div class="g-label"><span class="g-name">${esc(r.project)}</span><span class="g-sub">${esc(
-            [r.responsibles, r.statusLabel].filter(Boolean).join(' · ')
+            [r.priority ? r.priorityLabel : '', r.responsibles, r.statusLabel].filter(Boolean).join(' · ')
           )}</span></div><div class="g-track">${grid}${todayLine}<div class="g-bar${r.datesSuggested ? ' g-suggested' : ''}" style="left:${left.toFixed(3)}%;width:${width.toFixed(
             3
           )}%;border-color:${color};background:${color}33"><div class="g-fill" style="width:${r.progress}%;background:${color}"></div><span class="g-pct">${r.progress} %</span></div>${overrun}${real}</div></div>`;
@@ -287,15 +310,17 @@ function ganttHtml(model: PortfolioExportModel, accent: string): string {
 }
 
 function tableHtml(model: PortfolioExportModel, accent: string): string {
-  const head = `<tr><th>Proyecto</th><th>Empresa</th><th>Responsable</th><th>Estado</th><th>Inicio</th><th>Fin planeado</th><th>Fin real</th><th class="num">Avance</th><th>Salud / atraso</th></tr>`;
+  const head = `<tr><th>Proyecto</th><th>Prioridad</th><th>Empresa</th><th>Responsable</th><th>Estado</th><th>Inicio</th><th>Fin planeado</th><th>Fin real</th><th class="num">Avance</th><th>Salud / atraso</th></tr>`;
   const body = model.groups
     .map(
       (g) =>
-        `<tr class="grp"><td colspan="9" style="border-left:3px solid ${accent}">${esc(g.company)} · ${g.rows.length} ${g.rows.length === 1 ? 'proyecto' : 'proyectos'}</td></tr>` +
+        `<tr class="grp"><td colspan="10" style="border-left:3px solid ${accent}">${esc(g.company)} · ${g.rows.length} ${g.rows.length === 1 ? 'proyecto' : 'proyectos'}</td></tr>` +
         g.rows
           .map(
             (r) =>
-              `<tr><td>${esc(r.project)}${r.datesSuggested ? ' <span class="muted">(fechas sugeridas)</span>' : ''}</td><td>${esc(r.company)}</td><td>${esc(r.responsibles || '—')}</td><td>${esc(
+              `<tr><td>${esc(r.project)}${r.datesSuggested ? ' <span class="muted">(fechas sugeridas)</span>' : ''}</td><td class="nw"><span class="prio prio-${r.priority ?? 'none'}">${esc(
+                r.priorityLabel
+              )}</span></td><td>${esc(r.company)}</td><td>${esc(r.responsibles || '—')}</td><td>${esc(
                 r.statusLabel
               )}</td><td class="nw">${latinDate(r.startDate)}</td><td class="nw">${latinDate(r.plannedEndDate)}</td><td class="nw">${latinDate(r.actualEndDate)}</td><td class="num">${r.progress} %</td><td>${esc(
                 r.healthLabel
@@ -343,6 +368,12 @@ header .brand { font-size: 9pt; color: ${accent2}; font-weight: 600; }
 .tbl tr.grp td { background: #eef2f8; font-weight: 700; color: ${accent}; }
 .tbl thead { display: table-header-group; }
 .num { text-align: right; white-space: nowrap; }
+.prio { display: inline-block; padding: 0 5px; border-radius: 3px; font-weight: 600; font-size: 7.5pt; }
+.prio-critical { background: #ffe3e3; color: #c92a2a; }
+.prio-high { background: #ffe8cc; color: #d9480f; }
+.prio-medium { background: #fff3bf; color: #946800; }
+.prio-low { background: #f1f3f5; color: #495057; }
+.prio-none { color: #868e96; font-weight: 400; }
 .nw { white-space: nowrap; }
 .muted { color: #718096; }
 .gantt { break-before: page; }

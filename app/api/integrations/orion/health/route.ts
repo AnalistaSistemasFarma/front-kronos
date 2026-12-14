@@ -1,9 +1,17 @@
 import { NextResponse } from 'next/server';
 import { getOrionConfig, getOrionSignatureProfileUrl, buildOrionExternalRef } from '@/lib/orion/config';
 import { getOrionDocumentByRef } from '@/lib/orion/client';
+import { requireDashboardAdminOrIntegrationApi } from '@/lib/dashboard/dashboardAccess';
 
-/** GET /api/integrations/orion/health — diagnóstico rápido */
-export async function GET() {
+/**
+ * GET /api/integrations/orion/health — quick diagnosis of the Orion integration.
+ * It shows internal configuration (API base URL, tenant map), so it needs an
+ * admin session or the integration API key (Authorization: Bearer).
+ */
+export async function GET(req: Request) {
+  const auth = await requireDashboardAdminOrIntegrationApi(req);
+  if (!auth.ok) return auth.response;
+
   const cfg = getOrionConfig();
   if (!cfg.enabled) {
     return NextResponse.json(

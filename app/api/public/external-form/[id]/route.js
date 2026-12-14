@@ -1,14 +1,16 @@
 import { sql, getPool } from '../../../../../lib/mssqlPool';
 import { NextResponse } from 'next/server';
 
+// api-auth-audit: public external form (/formulario-externo) for people without an account; only processes with is_external = 1, form fields only
+
 /**
- * Endpoint PÚBLICO (sin login): devuelve la configuración de un formulario externo.
+ * PUBLIC endpoint (no login): returns the configuration of an external form.
  *
- * Seguridad:
- *  - Solo responde si el proceso existe Y tiene is_external = 1 (si no, 404).
- *  - Devuelve EXCLUSIVAMENTE lo necesario para pintar el formulario: nombre del
- *    proceso y sus campos parametrizados. NO expone encargados, costos, ids de
- *    usuario, tareas, empresa, ni ningún dato interno.
+ * Security:
+ *  - Answers only if the process exists AND has is_external = 1 (otherwise 404).
+ *  - Returns only what the form needs: process name, fields and the public
+ *    company brand (name + logo URL). It does NOT expose assignees, costs,
+ *    user ids, tasks or internal company ids.
  */
 export async function GET(req, { params }) {
   try {
@@ -37,7 +39,7 @@ export async function GET(req, { params }) {
       return NextResponse.json({ error: 'Formulario no disponible' }, { status: 404 });
     }
 
-    const [fieldsResult, optionsResult, condResult] = await Promise.all([
+    const [fieldsResult, optionsResult, condResult, brandResult] = await Promise.all([
       pool.request().input('idProcess', sql.Int, idProcess).query(`
         SELECT id, field_label, field_type, required, display_order, config_json
         FROM process_form_field
@@ -56,6 +58,16 @@ export async function GET(req, { params }) {
         FROM field_condition_option fco
         INNER JOIN process_form_field f ON f.id = fco.id_form_field
         WHERE f.active = 1 AND f.id_process_category = @idProcess
+      `),
+      // Public brand only: display name + logo URL for the company of this process.
+      pool.request().input('idProcess', sql.Int, idProcess).query(`
+        SELECT TOP 1 c.company AS company_name, c.company_logo AS company_logo
+        FROM process_category pc
+        INNER JOIN category_request cr ON cr.id = pc.id_category_request
+        INNER JOIN company_category_request ccr ON ccr.id_category_request = cr.id
+        INNER JOIN company c ON c.id_company = ccr.id_company
+        WHERE pc.id = @idProcess
+        ORDER BY ccr.id_company
       `),
     ]);
 
@@ -82,8 +94,19 @@ export async function GET(req, { params }) {
       conditions: condByField[f.id] || [],
     }));
 
+    const brand = brandResult.recordset[0] || {};
+    const rawLogo = typeof brand.company_logo === 'string' ? brand.company_logo.trim() : '';
+    // Accept absolute http(s) logos, or site-relative assets under /landing/.
+    const companyLogo =
+      /^https?:\/\//i.test(rawLogo) || /^\/landing\//i.test(rawLogo) ? rawLogo : null;
+
     return NextResponse.json(
-      { process_name: processRow.process, fields },
+      {
+        process_name: processRow.process,
+        company_name: brand.company_name ? String(brand.company_name) : null,
+        company_logo: companyLogo,
+        fields,
+      },
       { status: 200 }
     );
   } catch (err) {

@@ -15,6 +15,8 @@ import {
   buildExternalDescription,
 } from '../../../../../../lib/requests-general/externalForm.js';
 
+// api-auth-audit: public external form submit for people without an account; only processes with is_external = 1, server-side validation and payload limit (rate limit / CAPTCHA still pending)
+
 // ⚠️ ANTI-ABUSO pendiente antes de exponer en prod: rate-limit por IP + CAPTCHA/Turnstile;
 // hoy solo hay validación server-side (pertenencia de campos/opciones al proceso, requeridos)
 // y tope de tamaño de payload. NO hay control de volumen por origen.

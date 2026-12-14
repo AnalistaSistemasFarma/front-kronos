@@ -17,6 +17,7 @@ import {
   type ScheduleTask,
 } from '../../../lib/proyectos/schedule-rules';
 import type { ProjectScheduleDto } from '../../../lib/proyectos/tipos';
+import { PriorityBadge, PriorityMenu } from './PriorityParts';
 
 /**
  * Project schedule (2026-12-10): small shared pieces — status and health badges, the progress bar
@@ -90,6 +91,7 @@ export function ScheduleCompact({ schedule }: { schedule: ProjectScheduleDto }) 
   return (
     <Stack gap={4} data-testid='proyecto-cronograma-resumen-corto'>
       <Group gap={6} wrap='wrap'>
+        {schedule.priority && <PriorityBadge priority={schedule.priority} size='xs' />}
         <StatusBadge status={schedule.status} size='xs' />
         <HealthBadge health={schedule.health} size='xs' />
         <Text size='xs' c='dimmed' style={{ whiteSpace: 'nowrap' }}>
@@ -102,7 +104,22 @@ export function ScheduleCompact({ schedule }: { schedule: ProjectScheduleDto }) 
 }
 
 /** Summary card at the top of the project schedule section. */
-export function ScheduleSummary({ schedule, canEdit, onEdit }: { schedule: ProjectScheduleDto; canEdit: boolean; onEdit: () => void }) {
+export function ScheduleSummary({
+  schedule,
+  canEdit,
+  onEdit,
+  idProject,
+  onPriorityChange,
+  onError,
+}: {
+  schedule: ProjectScheduleDto;
+  canEdit: boolean;
+  onEdit: () => void;
+  /** Priority menu (2026-12-11): with idProject and onPriorityChange the owner changes it in place. */
+  idProject?: number;
+  onPriorityChange?: (s: ProjectScheduleDto) => void;
+  onError?: (message: string) => void;
+}) {
   const closed = isClosedStatus(schedule.status);
   const total = diasEntre(schedule.startDate, schedule.plannedEndDate) + 1;
   const left = diasEntre(schedule.today, schedule.plannedEndDate);
@@ -134,7 +151,12 @@ export function ScheduleSummary({ schedule, canEdit, onEdit }: { schedule: Proje
           </Alert>
         )}
         <Group justify='space-between' wrap='wrap' gap='xs'>
-          <Group gap={6} wrap='wrap'>
+          <Group gap={6} wrap='wrap' align='center'>
+            {idProject !== undefined && onPriorityChange ? (
+              <PriorityMenu idProject={idProject} priority={schedule.priority} canEdit={canEdit} onSaved={onPriorityChange} onError={onError} size='sm' />
+            ) : (
+              <PriorityBadge priority={schedule.priority} />
+            )}
             <StatusBadge status={schedule.status} />
             <HealthBadge health={schedule.health} />
             <Group gap={4} wrap='nowrap'>
@@ -144,7 +166,7 @@ export function ScheduleSummary({ schedule, canEdit, onEdit }: { schedule: Proje
           </Group>
           {canEdit && (
             <Button size='xs' variant='default' leftSection={<IconPencil size={14} />} onClick={onEdit} data-testid='proyecto-editar-cronograma'>
-              {schedule.datesSuggested ? 'Confirmar fechas' : 'Editar fechas y estado'}
+              {schedule.datesSuggested ? 'Confirmar fechas' : 'Editar fechas, estado y prioridad'}
             </Button>
           )}
         </Group>

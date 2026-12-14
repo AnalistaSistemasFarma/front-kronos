@@ -1043,7 +1043,6 @@ function ViewTicketPage() {
         )
       );
       setAssignedAssetIds(assetIds);
-      if (assetIds.length > 0) loadAssetCatalog();
     } catch (err) {
       console.error('Error loading ticket assets:', err);
       setAssignedAssetIds([]);
@@ -1055,6 +1054,12 @@ function ViewTicketPage() {
       fetchTicketAssets(ticket.id_case);
     }
   }, [ticket?.id_case]);
+
+  // The asset catalog (/api/assets) needs the Activos subprocess or the technician
+  // role: requesters see the assigned assets by id ("Activo #id").
+  useEffect(() => {
+    if (canManageTickets && assignedAssetIds.length > 0) loadAssetCatalog();
+  }, [canManageTickets, assignedAssetIds]);
 
   const openAssetModal = () => {
     setAssetModalOpened(true);

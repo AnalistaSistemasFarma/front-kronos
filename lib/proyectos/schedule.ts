@@ -14,6 +14,7 @@ import {
   type ProjectScheduleValues,
   type ScheduleTask,
 } from './schedule-rules';
+import { priorityFromDb, type ProjectPriority } from './priority-rules';
 import type { ProjectScheduleDto } from './tipos';
 
 /** Schedule columns of chat_project (Prisma select). */
@@ -25,6 +26,8 @@ export const scheduleSelect = {
   status: true,
   progress_override: true,
   dates_suggested: true,
+  // Project priority (2026-12-11): prisma/manual/2026-12-11-project-priority-*.sql.
+  priority: true,
 } as const;
 
 export interface ScheduleRow {
@@ -35,6 +38,8 @@ export interface ScheduleRow {
   status: string;
   progress_override: number | null;
   dates_suggested: boolean;
+  /** 'critical' | 'high' | 'medium' | 'low' or NULL (2026-12-11). Optional: callers built before it. */
+  priority?: string | null;
 }
 
 /** Tasks of the projects, grouped by project (only the fields the progress needs). */
@@ -95,11 +100,16 @@ export function scheduleDtoOf(row: ScheduleRow, tasks: readonly ScheduleTask[], 
     health: computeHealth({ status: values.status, startDate: values.startDate, plannedEndDate: values.plannedEndDate, progress }, today),
     datesSuggested: suggested,
     today,
+    priority: priorityFromDb(row.priority),
   };
 }
 
-/** Saves a validated schedule; the dates stop being "suggested". */
-export async function saveProjectSchedule(idProject: number, values: ProjectScheduleValues, userId: string): Promise<void> {
+/**
+ * Saves a validated schedule; the dates stop being "suggested". `priority` (2026-12-11) is written
+ * only when it is given (undefined = unchanged). The change is audited like every schedule change:
+ * schedule_updated_by / schedule_updated_at.
+ */
+export async function saveProjectSchedule(idProject: number, values: ProjectScheduleValues, userId: string, priority?: ProjectPriority | null): Promise<void> {
   const day = (iso: string | null) => (iso ? new Date(`${iso}T00:00:00Z`) : null);
   await prisma.chatProject.update({
     where: { id_project: idProject },
@@ -110,9 +120,21 @@ export async function saveProjectSchedule(idProject: number, values: ProjectSche
       status: values.status,
       progress_override: values.progressOverride,
       dates_suggested: false,
+      ...(priority !== undefined ? { priority } : {}),
       schedule_updated_by: userId.slice(0, 320),
       schedule_updated_at: new Date(),
     },
+  });
+}
+
+/**
+ * Saves ONLY the priority (the inline menu of the portfolio, 2026-12-11). Suggested dates stay
+ * suggested: changing the priority does not confirm them. Same audit columns as the schedule.
+ */
+export async function saveProjectPriority(idProject: number, priority: ProjectPriority | null, userId: string): Promise<void> {
+  await prisma.chatProject.update({
+    where: { id_project: idProject },
+    data: { priority, schedule_updated_by: userId.slice(0, 320), schedule_updated_at: new Date() },
   });
 }
 

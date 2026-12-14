@@ -1,9 +1,13 @@
 import sql from 'mssql';
 import sqlConfig from '../../../../../dbconfig';
 import { NextResponse } from 'next/server';
+import { requireAssetsAccess } from '../../../../../lib/assets/guard';
 
 export async function GET(req) {
   try {
+    const auth = await requireAssetsAccess('read');
+    if (!auth.ok) return auth.response;
+
     const pool = await sql.connect(sqlConfig);
 
     const { searchParams } = new URL(req.url);

@@ -144,6 +144,83 @@ describe('PATCH /api/proyectos/[id]/schedule', () => {
   });
 });
 
+describe('PATCH /api/proyectos/[id]/schedule with the priority (2026-12-11)', () => {
+  it('owner, priority only: saves it with the audit columns and keeps suggested dates suggested', async () => {
+    const r = await patchSchedule(req('/api/proyectos/7/schedule', 'PATCH', { priority: 'critical' }), params());
+    expect(r.status).toBe(200);
+    const update = db.chatProject.update.mock.calls[0][0];
+    expect(update.where).toEqual({ id_project: 7 });
+    expect(update.data).toMatchObject({ priority: 'critical', schedule_updated_by: 'u-owner' });
+    expect(update.data.schedule_updated_at).toBeInstanceOf(Date);
+    expect(update.data).not.toHaveProperty('dates_suggested');
+    expect(update.data).not.toHaveProperty('start_date');
+    const body = await r.json();
+    expect(body.schedule).toMatchObject({ priority: 'critical', datesSuggested: true, startDate: '2026-11-01' });
+  });
+
+  it('null clears the priority ("Sin prioridad")', async () => {
+    db.chatProject.findUnique.mockResolvedValue({ ...row, priority: 'high' });
+    const r = await patchSchedule(req('/api/proyectos/7/schedule', 'PATCH', { priority: null }), params());
+    expect(r.status).toBe(200);
+    expect(db.chatProject.update.mock.calls[0][0].data.priority).toBeNull();
+    expect((await r.json()).schedule.priority).toBeNull();
+  });
+
+  it('priority with dates: one update with both, the dates confirmed', async () => {
+    const r = await patchSchedule(req('/api/proyectos/7/schedule', 'PATCH', { plannedEndDate: '2027-01-31', priority: 'low' }), params());
+    expect(r.status).toBe(200);
+    expect(db.chatProject.update).toHaveBeenCalledTimes(1);
+    expect(db.chatProject.update.mock.calls[0][0].data).toMatchObject({ priority: 'low', planned_end_date: d('2027-01-31'), dates_suggested: false });
+    expect((await r.json()).schedule.priority).toBe('low');
+  });
+
+  it('dates only: the stored priority is not touched and comes back in the answer', async () => {
+    db.chatProject.findUnique.mockResolvedValue({ ...row, priority: 'medium' });
+    const r = await patchSchedule(req('/api/proyectos/7/schedule', 'PATCH', { status: 'on_hold' }), params());
+    expect(r.status).toBe(200);
+    expect(db.chatProject.update.mock.calls[0][0].data).not.toHaveProperty('priority');
+    expect((await r.json()).schedule.priority).toBe('medium');
+  });
+
+  it('unknown value: 400 and nothing changes', async () => {
+    for (const priority of ['urgent', 'CRITICAL', 3, true, {}]) {
+      const r = await patchSchedule(req('/api/proyectos/7/schedule', 'PATCH', { priority }), params());
+      expect(r.status).toBe(400);
+    }
+    expect(db.chatProject.update).not.toHaveBeenCalled();
+  });
+
+  it('empty body: 400', async () => {
+    const r = await patchSchedule(req('/api/proyectos/7/schedule', 'PATCH', {}), params());
+    expect(r.status).toBe(400);
+    expect(db.chatProject.update).not.toHaveBeenCalled();
+  });
+
+  it('editor or reader without admin: 403, same permission as the dates', async () => {
+    for (const role of ['editor', 'reader'] as const) {
+      h.resolveProject.mockResolvedValue(project(role));
+      const r = await patchSchedule(req('/api/proyectos/7/schedule', 'PATCH', { priority: 'high' }), params());
+      expect(r.status).toBe(403);
+    }
+    expect(db.chatProject.update).not.toHaveBeenCalled();
+  });
+
+  it('a SynerLink admin who is a member can set it', async () => {
+    h.resolveProject.mockResolvedValue(project('editor'));
+    h.admin.mockResolvedValue(true);
+    const r = await patchSchedule(req('/api/proyectos/7/schedule', 'PATCH', { priority: 'high' }), params());
+    expect(r.status).toBe(200);
+    expect(db.chatProject.update.mock.calls[0][0].data).toMatchObject({ priority: 'high', schedule_updated_by: 'u-owner' });
+  });
+
+  it('archived project: no changes', async () => {
+    h.resolveProject.mockResolvedValue(project('owner', true));
+    const r = await patchSchedule(req('/api/proyectos/7/schedule', 'PATCH', { priority: 'high' }), params());
+    expect(r.status).toBeGreaterThanOrEqual(400);
+    expect(db.chatProject.update).not.toHaveBeenCalled();
+  });
+});
+
 describe('scheduleDtoOf (before the backfill)', () => {
   it('a project without dates gets the suggested ones, flagged as suggested', () => {
     const dto = scheduleDtoOf(
