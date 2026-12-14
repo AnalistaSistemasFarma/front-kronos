@@ -10,13 +10,17 @@
  * receives a room id (the mailbox local part), never the full mailbox.
  */
 
-/** Default booking window (administrative and guest rooms). */
-export const DEFAULT_WINDOW_DAYS = 15;
 /**
- * Known windows as of 2026-11-17 (Exchange BookingWindowInDays). Used only when
- * neither SALAS_ROOMS nor SALAS_VENTANA_DIAS provide the room's value.
+ * Default booking window. Since 2026-12-14 every room has BookingWindowInDays = 7
+ * in Exchange (set by Cristian Baldión); the module mirrors it so it can show a
+ * clear error before Exchange declines. Each room can still be edited.
  */
-const KNOWN_WINDOWS: Record<string, number> = { quietroom: 10 };
+export const DEFAULT_WINDOW_DAYS = 7;
+/**
+ * Per-room overrides of the default, used only when neither SALAS_ROOMS nor
+ * SALAS_VENTANA_DIAS provide the room's value. Empty: all rooms use the default.
+ */
+const KNOWN_WINDOWS: Record<string, number> = {};
 
 /** Site used for rooms that come from SALAS_ROOMS (before the catalog exists). */
 export const DEFAULT_SITE_NAME = 'Sede principal';

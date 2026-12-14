@@ -25,7 +25,7 @@ export default function RoomEditModal({ opened, onClose, rooms, companies, onSav
   const [roomId, setRoomId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [companyId, setCompanyId] = useState<string | null>(null);
-  const [windowDays, setWindowDays] = useState<number | string>(15);
+  const [windowDays, setWindowDays] = useState<number | string>(7);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,7 +34,7 @@ export default function RoomEditModal({ opened, onClose, rooms, companies, onSav
     setRoomId(id);
     setName(room?.name ?? '');
     setCompanyId(room ? String(room.siteId) : null);
-    setWindowDays(room?.windowDays ?? 15);
+    setWindowDays(room?.windowDays ?? 7);
   };
 
   useEffect(() => {

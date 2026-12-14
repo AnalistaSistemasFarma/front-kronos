@@ -57,7 +57,7 @@ describe('sites', () => {
   it('rooms from SALAS_ROOMS go to the default site', () => {
     const rooms = parseRooms('quietroom@gsslatam.com|Quiet Room');
     expect(toPublicRooms(rooms)).toEqual([
-      { id: 'quietroom', name: 'Quiet Room', windowDays: 10, siteId: 0, siteName: DEFAULT_SITE_NAME },
+      { id: 'quietroom', name: 'Quiet Room', windowDays: 7, siteId: 0, siteName: DEFAULT_SITE_NAME },
     ]);
   });
 });

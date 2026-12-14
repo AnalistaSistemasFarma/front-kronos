@@ -17,7 +17,7 @@ interface Props {
 export default function RoomFormModal({ opened, onClose, companyId, companyName, onCreated }: Props) {
   const [name, setName] = useState('');
   const [mailbox, setMailbox] = useState('');
-  const [windowDays, setWindowDays] = useState<number | string>(15);
+  const [windowDays, setWindowDays] = useState<number | string>(7);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -25,7 +25,7 @@ export default function RoomFormModal({ opened, onClose, companyId, companyName,
     if (!opened) return;
     setName('');
     setMailbox('');
-    setWindowDays(15);
+    setWindowDays(7);
     setError(null);
   }, [opened]);
 

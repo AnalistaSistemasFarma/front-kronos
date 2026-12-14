@@ -52,7 +52,7 @@ export function validateNewRoom(raw: Partial<Record<keyof NewRoomInput, unknown>
   const companyId = Number(raw.companyId);
   const name = String(raw.name ?? '').trim().replace(/\s+/g, ' ');
   const mailbox = String(raw.mailbox ?? '').trim().toLowerCase();
-  const windowDays = Number(raw.windowDays ?? 15);
+  const windowDays = Number(raw.windowDays ?? 7);
   if (!Number.isInteger(companyId) || companyId <= 0) return 'Elija la empresa de la sala.';
   if (!name) return 'Escriba el nombre de la sala.';
   if (name.length > MAX_ROOM_NAME) return `El nombre de la sala admite máximo ${MAX_ROOM_NAME} caracteres.`;
