@@ -4,6 +4,7 @@ import { addYears, bogotaMs, dayRange, formatTime12h, isDate, timeOptions, today
 import { canCancel, isRoomsMarkerSubprocess, levelFromUrls } from '../permissions';
 import {
   BookingError,
+  effectiveWindowDays,
   expandDates,
   findConflicts,
   graphPattern,
@@ -185,12 +186,25 @@ describe('series expansion', () => {
 
 describe('booking window', () => {
   it('clear error with the last allowed date', () => {
-    const e = catchError(() => validateWindow(['2026-11-20', '2026-11-28'], '2026-11-17', 10, 'Quiet Room'));
-    expect(e.message).toContain('2026-11-27');
-    expect(e.details).toMatchObject({ code: 'WINDOW', maxDate: '2026-11-27' });
+    const e = catchError(() => validateWindow(['2026-11-20', '2026-11-23'], '2026-11-17', 5, 'Quiet Room'));
+    expect(e.message).toContain('Quiet Room');
+    expect(e.message).toContain('2026-11-22');
+    expect(e.details).toMatchObject({ code: 'WINDOW', maxDate: '2026-11-22' });
   });
   it('inside the window does not throw', () => {
-    expect(() => validateWindow(['2026-12-02'], '2026-11-17', 15, 'Sala')).not.toThrow();
+    expect(() => validateWindow(['2026-11-24'], '2026-11-17', 15, 'Sala')).not.toThrow();
+  });
+  it('nobody books more than one week ahead, even if the room allows more', () => {
+    expect(effectiveWindowDays(15)).toBe(7);
+    expect(effectiveWindowDays(365)).toBe(7);
+    expect(effectiveWindowDays(5)).toBe(5);
+    const e = catchError(() => validateWindow(['2026-12-22'], '2026-12-14', 365, 'Sala'));
+    expect(e.message).toMatch(/una semana.*2026-12-21/);
+    expect(() => validateWindow(['2026-12-21'], '2026-12-14', 365, 'Sala')).not.toThrow();
+  });
+  it('a series ending after one week is rejected', () => {
+    const dates = expandDates('2026-12-15', { type: 'daily', until: '2026-12-23' });
+    expect(() => validateWindow(dates, '2026-12-14', 15, 'Sala')).toThrow(/una semana/);
   });
   it('no bookings in the past', () => {
     const occ = toOccurrences(['2026-11-17'], '08:00', '09:00');
