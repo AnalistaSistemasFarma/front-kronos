@@ -151,6 +151,14 @@
   background: var(--pn-fill);
 }
 
+/* Kind switch above the tiles (2026-12-12): full width on phones, compact on desktop. */
+.kindSwitch {
+  display: flex;
+  width: 100%;
+  max-width: 620px;
+  margin-bottom: 14px;
+}
+
 .filterBadge {
   display: inline-flex;
   align-items: center;

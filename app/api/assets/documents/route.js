@@ -1,8 +1,12 @@
 import sql from 'mssql';
 import sqlConfig from '../../../../dbconfig';
+import { requireAssetsAccess } from '../../../../lib/assets/guard';
 
 export async function POST(req) {
   try {
+    const auth = await requireAssetsAccess('write');
+    if (!auth.ok) return auth.response;
+
     const body = await req.json();
     const {
       signature,

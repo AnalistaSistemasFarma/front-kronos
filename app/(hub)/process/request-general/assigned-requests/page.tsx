@@ -1099,9 +1099,15 @@ function RequestBoard() {
               }).format(d);
             };
 
+<<<<<<< HEAD
             // Recipient/sender are "table" fields: their value_text is a
             // { rows: [...] } JSON. It is flattened to readable text using the
             // column labels (config_json). Non-table text is returned as is.
+=======
+            // Recipient/sender are "table" fields: their value_text is a JSON
+            // { rows: [...] }. It is flattened to readable text using the column
+            // labels (config_json). If it is not table JSON, the text is returned as is.
+>>>>>>> 7811de8c539d52bd78a5a29e620ec0801a4d234b
             const formatTableValue = (
               valueText?: string | null,
               configJson?: string | null

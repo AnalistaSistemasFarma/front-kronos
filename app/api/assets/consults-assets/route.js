@@ -1,9 +1,12 @@
 import { sql, getPool } from '../../../../lib/mssqlPool';
 import { NextResponse } from 'next/server';
+import { requireAssetsAccess } from '../../../../lib/assets/guard';
 
 export async function GET(req) {
   try {
-    
+    const auth = await requireAssetsAccess('companies');
+    if (!auth.ok) return auth.response;
+
     const pool = await getPool();
 
     const queryTypeAsset = `
@@ -54,6 +57,22 @@ export async function GET(req) {
             status_asset sta
         ORDER BY sta.status_asset
     `;
+
+    // Payment scheduler users only need the company list (no asset users or catalogs).
+    if (!auth.access.canRead) {
+      const companiesOnly = await pool.request().query(queryCompanies);
+      return NextResponse.json(
+        {
+          types: [],
+          subtypes: [],
+          departments: [],
+          users: [],
+          companies: companiesOnly.recordset,
+          statuses: [],
+        },
+        { status: 200 }
+      );
+    }
 
     const [typeRes, subtypesRes, departmentsRes, usersRes, companiesRes, statusesRes] =
       await Promise.all([

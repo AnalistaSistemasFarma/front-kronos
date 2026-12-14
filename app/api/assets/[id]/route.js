@@ -1,11 +1,15 @@
 import sql from 'mssql';
 import sqlConfig from '../../../../dbconfig';
 import { NextResponse } from 'next/server';
+import { requireAssetsAccess } from '../../../../lib/assets/guard';
 
 // Detalle de un activo. Lo usa la vista de detalle cuando se entra por enlace
 // directo, sin pasar por el tablero (no hay nada en sessionStorage).
 export async function GET(req, { params }) {
   try {
+    const auth = await requireAssetsAccess('read');
+    if (!auth.ok) return auth.response;
+
     const { id } = await params;
 
     if (!id || isNaN(parseInt(id))) {

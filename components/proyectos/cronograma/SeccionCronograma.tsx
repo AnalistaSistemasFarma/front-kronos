@@ -171,7 +171,19 @@ export default function SeccionCronograma({
 
   return (
     <Stack gap='sm' data-testid='cronograma'>
-      {schedule && <ScheduleSummary schedule={schedule} canEdit={proyecto.canEditSchedule === true} onEdit={() => setScheduleOpen(true)} />}
+      {schedule && (
+        <ScheduleSummary
+          schedule={schedule}
+          canEdit={proyecto.canEditSchedule === true}
+          onEdit={() => setScheduleOpen(true)}
+          idProject={proyecto.idProject}
+          onPriorityChange={(s) => {
+            onScheduleChange?.(s);
+            avisar({ tipo: 'ok', texto: 'Prioridad del proyecto guardada.' });
+          }}
+          onError={(texto) => avisar({ tipo: 'error', texto })}
+        />
+      )}
       {schedule && proyecto.canEditSchedule && (
         <ProjectScheduleModal
           opened={scheduleOpen}
@@ -181,7 +193,7 @@ export default function SeccionCronograma({
           onSaved={(s) => {
             setScheduleOpen(false);
             onScheduleChange?.(s);
-            avisar({ tipo: 'ok', texto: 'Fechas y estado del proyecto guardados.' });
+            avisar({ tipo: 'ok', texto: 'Fechas, estado y prioridad del proyecto guardados.' });
           }}
         />
       )}

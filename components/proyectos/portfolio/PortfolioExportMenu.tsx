@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { ActionIcon, Button, Loader, Menu } from '@mantine/core';
 import { IconDownload, IconFileSpreadsheet, IconFileTypePdf } from '@tabler/icons-react';
 import type { PortfolioFilter } from '../../../lib/proyectos/schedule-rules';
+import type { PortfolioSort } from '../../../lib/proyectos/priority-rules';
 
 /**
  * "Exportar" of the projects portfolio (2026-12-10): PDF or Excel of the CURRENT view (filters,
@@ -13,11 +14,14 @@ import type { PortfolioFilter } from '../../../lib/proyectos/schedule-rules';
 export default function PortfolioExportMenu({
   filter,
   search,
+  sort,
   compact,
   onError,
 }: {
   filter: PortfolioFilter;
   search: string;
+  /** Same order as the screen (2026-12-11). */
+  sort?: PortfolioSort;
   compact: boolean;
   onError: (message: string) => void;
 }) {
@@ -29,7 +33,7 @@ export default function PortfolioExportMenu({
       const r = await fetch(`/api/proyectos/portfolio/export?format=${format}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filter, search }),
+        body: JSON.stringify({ filter, search, sort }),
       });
       if (!r.ok) {
         const d = (await r.json().catch(() => ({}))) as { error?: string };

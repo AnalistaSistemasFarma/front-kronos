@@ -1,9 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ActionIcon, Badge, Button, Card, Collapse, Group, SegmentedControl, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
-import { useMediaQuery } from '@mantine/hooks';
+import { useDebouncedValue, useMediaQuery } from '@mantine/hooks';
 import {
   IconAdjustmentsHorizontal,
   IconArrowUpRight,
@@ -35,10 +35,24 @@ import { BadgeSilenciado } from './BotonSilenciar';
 import { resumenTrabajando, vistaEstadoAgente, type EstadoAgenteProyectoDto } from '../../lib/proyectos/estado-agente';
 import { hoyBogota } from '../../lib/proyectos/cronograma-rules';
 import { PORTFOLIO_ZOOM_LABELS, PORTFOLIO_ZOOMS, type PortfolioZoom } from '../../lib/proyectos/portfolio-timeline';
+import {
+  PORTFOLIO_PATH,
+  mergePortfolioQuery,
+  parsePortfolioState,
+  readPortfolioScroll,
+  scrollKeyOf,
+  serializePortfolioState,
+  writeLastListQuery,
+  writePortfolioScroll,
+  type PortfolioScroll,
+} from '../../lib/proyectos/portfolio-state';
 import { kpisCollapsed, readKpisPref, writeKpisPref, type KpisPref } from '../../lib/proyectos/portfolio-prefs';
 import { EMPTY_PORTFOLIO_FILTER, portfolioKpis, type PortfolioFilter, type PortfolioItem } from '../../lib/proyectos/schedule-rules';
-import { filterPortfolioProjects, portfolioItemOf, responsiblesOf } from '../../lib/proyectos/portfolio-view';
+import { filterPortfolioProjects, portfolioItemOf, responsiblesOf, sortPortfolioProjects } from '../../lib/proyectos/portfolio-view';
 import { HealthBadge, ProgressLine, StatusBadge } from './portfolio/ScheduleParts';
+import { PriorityMenu } from './portfolio/PriorityParts';
+import type { PortfolioSort } from '../../lib/proyectos/priority-rules';
+import type { ProjectScheduleDto } from '../../lib/proyectos/tipos';
 import { activeKpi, countActiveFilters, filterForKpi, PortfolioFilters, PortfolioKpiSection, StatusScopeControl, type KpiKey } from './portfolio/PortfolioPanel';
 import PortfolioGantt, { type PortfolioRow } from './portfolio/PortfolioGantt';
 import PortfolioExportMenu from './portfolio/PortfolioExportMenu';
@@ -72,7 +86,20 @@ function workingAgents(estados: readonly EstadoAgenteProyectoDto[]): Set<number>
   return new Set(estados.filter((e) => vistaEstadoAgente(e, e.agent.displayName).trabajando).map((e) => e.agent.idAgent));
 }
 
-function TarjetaProyecto({ p, onAbrir, estados }: { p: ProyectoResumenDto; onAbrir: () => void; estados: EstadoAgenteProyectoDto[] }) {
+function TarjetaProyecto({
+  p,
+  onAbrir,
+  estados,
+  onScheduleSaved,
+  onError,
+}: {
+  p: ProyectoResumenDto;
+  onAbrir: () => void;
+  estados: EstadoAgenteProyectoDto[];
+  /** Priority changed from the card's menu (2026-12-11). */
+  onScheduleSaved: (s: ProjectScheduleDto) => void;
+  onError: (message: string) => void;
+}) {
   // «Orus está trabajando…» (2026-10-20): quién trabaja ahora en alguna conversación del proyecto.
   const r = resumenTrabajando(estados);
   const vista = r.primero ? { ...vistaEstadoAgente(r.primero, r.primero.agent.displayName), texto: r.texto } : null;
@@ -81,13 +108,23 @@ function TarjetaProyecto({ p, onAbrir, estados }: { p: ProyectoResumenDto; onAbr
   // The description is Markdown (2026-12-09); the clamped card shows it without the marks.
   const plainDescription = useMemo(() => markdownToPlainText(p.description), [p.description]);
   return (
+    // A div with the button role (2026-12-11): the card now holds the priority menu, and a button
+    // cannot contain another button. Enter and Space open it, like a button.
     <Card
       withBorder
       radius='lg'
       p='lg'
-      component='button'
-      type='button'
+      role='button'
+      tabIndex={0}
       onClick={onAbrir}
+      onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onAbrir();
+        }
+      }}
+      aria-label={`Abrir el proyecto ${p.name}`}
       className={css.tarjeta}
       data-testid='proyecto-tarjeta'
       data-trabajando={r.n > 0 ? 'true' : undefined}
@@ -131,7 +168,15 @@ function TarjetaProyecto({ p, onAbrir, estados }: { p: ProyectoResumenDto; onAbr
 
       {p.schedule && (
         <Stack gap={6} data-testid='proyecto-tarjeta-cronograma'>
-          <Group gap={6} wrap='wrap'>
+          <Group gap={6} wrap='wrap' align='center'>
+            <PriorityMenu
+              idProject={p.idProject}
+              priority={p.schedule.priority}
+              canEdit={p.canEditSchedule === true}
+              onSaved={onScheduleSaved}
+              onError={onError}
+              hideEmpty
+            />
             <StatusBadge status={p.schedule.status} size='xs' />
             <HealthBadge health={p.schedule.health} size='xs' />
           </Group>
@@ -170,17 +215,79 @@ export default function ProyectosPage() {
   const [cargando, setCargando] = useState(true);
   const [aviso, setAviso] = useState<Aviso>(null);
   const [sinModulo, setSinModulo] = useState(false);
-  const [estado, setEstado] = useState<'activos' | 'archivados'>('activos');
-  const [busqueda, setBusqueda] = useState('');
+  // View state from the URL (2026-12-11): Back from a project and shared links restore it
+  // (lib/proyectos/portfolio-state.ts). Read once, on mount; afterwards the screen writes the URL.
+  const [initialUrl] = useState(() => parsePortfolioState(searchParams));
+  const [estado, setEstado] = useState<'activos' | 'archivados'>(initialUrl.scope === 'archived' ? 'archivados' : 'activos');
+  const [busqueda, setBusqueda] = useState(initialUrl.search);
   const [nuevoAbierto, setNuevoAbierto] = useState(false);
   // Portfolio (2026-12-10): cards or timeline, its zoom, the filters and (on the phone) whether they show.
-  const [view, setView] = useState<PortfolioView>('cards');
-  const [zoom, setZoom] = useState<PortfolioZoom>('mes');
-  const [filter, setFilter] = useState<PortfolioFilter>(EMPTY_PORTFOLIO_FILTER);
+  const [view, setView] = useState<PortfolioView>(initialUrl.view ?? 'cards');
+  const [zoom, setZoom] = useState<PortfolioZoom>(initialUrl.zoom);
+  const [filter, setFilter] = useState<PortfolioFilter>(initialUrl.filter);
+  // "Ordenar por" (2026-12-11): priority by default, kept in the URL like the rest of the view.
+  const [sort, setSort] = useState<PortfolioSort>(initialUrl.sort);
   const [filtersOpen, setFiltersOpen] = useState(false);
   // Full screen of the portfolio timeline (2026-12-10): zoom, filters and the chart.
   const fs = useTimelineFullscreen();
-  useEffect(() => setView(readStoredView()), []);
+  // Without a view in the URL, the one remembered in this browser.
+  useEffect(() => {
+    if (!initialUrl.view) setView(readStoredView());
+  }, [initialUrl.view]);
+
+  // State -> URL (replace, no new history entry). The search is written once typing pauses.
+  const [searchForUrl] = useDebouncedValue(busqueda, 300);
+  const query = useMemo(
+    () => serializePortfolioState({ view, zoom, scope: estado === 'archivados' ? 'archived' : 'active', search: searchForUrl, filter, sort }),
+    [view, zoom, estado, searchForUrl, filter, sort]
+  );
+  const queryRef = useRef(serializePortfolioState({ ...initialUrl, view: initialUrl.view ?? 'cards' }));
+  useEffect(() => {
+    queryRef.current = query;
+    writeLastListQuery(query);
+    try {
+      // Same state, keeping the keys that are not the portfolio's (e.g. "nuevo").
+      const full = mergePortfolioQuery(query, window.location.search);
+      if (full !== window.location.search.replace(/^\?/, '')) window.history.replaceState(window.history.state, '', `${PORTFOLIO_PATH}${full ? `?${full}` : ''}`);
+    } catch {
+      /* The URL could not be updated: the state lasts this visit. */
+    }
+  }, [query]);
+
+  // Scroll position (2026-12-11): list (vertical) and timeline (horizontal), in sessionStorage per route.
+  const listBox = useRef<HTMLDivElement>(null);
+  const [savedScroll] = useState<PortfolioScroll | null>(() => readPortfolioScroll(scrollKeyOf(PORTFOLIO_PATH, queryRef.current)));
+  const timelineLeft = useRef<number | null>(savedScroll?.timelineLeft ?? null);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveScroll = useCallback(() => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    const el = listBox.current;
+    if (!el) return;
+    writePortfolioScroll(scrollKeyOf(PORTFOLIO_PATH, queryRef.current), { top: el.scrollTop, timelineLeft: timelineLeft.current });
+  }, []);
+  const scheduleSave = useCallback(() => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(saveScroll, 200);
+  }, [saveScroll]);
+  useEffect(() => () => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+  }, []);
+  // The timeline position is restored on its FIRST mount only (later mounts start around today).
+  const [timelineRestore, setTimelineRestore] = useState<number | null>(savedScroll?.timelineLeft ?? null);
+  const onTimelineScroll = useCallback(
+    (left: number) => {
+      timelineLeft.current = left;
+      setTimelineRestore(null);
+      scheduleSave();
+    },
+    [scheduleSave]
+  );
+  /** Opens a project, saving where the list was first. */
+  const openProject = (href: string) => {
+    saveScroll();
+    router.push(href);
+  };
   // KPI cards shown or collapsed (2026-12-11): remembered in this browser; by default open on a desktop, collapsed on a phone.
   const [kpisPref, setKpisPref] = useState<KpisPref | null>(null);
   useEffect(() => setKpisPref(readKpisPref()), []);
@@ -265,11 +372,28 @@ export default function ProyectosPage() {
     for (const p of datos?.projects ?? []) for (const r of responsiblesOf(p)) if (!m.has(r.id)) m.set(r.id, r);
     return [...m.values()].sort((a, b) => a.name.localeCompare(b.name, 'es'));
   }, [datos]);
+  // The list scroll is restored once, when the first data is painted.
+  const scrollRestored = useRef(false);
+  useLayoutEffect(() => {
+    if (scrollRestored.current || !datos) return;
+    scrollRestored.current = true;
+    const el = listBox.current;
+    if (el && savedScroll && savedScroll.top > 0) el.scrollTop = savedScroll.top;
+  }, [datos, savedScroll]);
+
   const kpiActive = activeKpi(filter);
   const toggleKpi = (k: KpiKey) => setFilter(kpiActive === k ? EMPTY_PORTFOLIO_FILTER : filterForKpi(k));
   const activeFilters = countActiveFilters(filter);
 
-  const filtrados = useMemo(() => filterPortfolioProjects(datos?.projects ?? [], filter, busqueda, portfolio), [datos, busqueda, portfolio, filter]);
+  const filtrados = useMemo(
+    () => sortPortfolioProjects(filterPortfolioProjects(datos?.projects ?? [], filter, busqueda, portfolio), sort),
+    [datos, busqueda, portfolio, filter, sort]
+  );
+  // A priority changed from a card or a timeline row (2026-12-11): the list re-sorts with the answer.
+  const applySchedule = useCallback((idProject: number, schedule: ProjectScheduleDto) => {
+    setDatos((d) => (d ? { ...d, projects: d.projects.map((p) => (p.idProject === idProject ? { ...p, schedule } : p)) } : d));
+  }, []);
+  const showError = useCallback((texto: string) => setAviso({ tipo: 'error', texto }), []);
   const timelineRows = useMemo<PortfolioRow[]>(
     () => filtrados.filter((p) => p.schedule).map((p) => ({ project: p, schedule: p.schedule! })),
     [filtrados]
@@ -355,7 +479,7 @@ export default function ProyectosPage() {
           />
         )}
         {portfolio && (
-          <PortfolioExportMenu filter={filter} search={busqueda} compact={!escritorio} onError={(texto) => setAviso({ tipo: 'error', texto })} />
+          <PortfolioExportMenu filter={filter} search={busqueda} sort={sort} compact={!escritorio} onError={(texto) => setAviso({ tipo: 'error', texto })} />
         )}
         {portfolio && !escritorio && (
           <Button
@@ -384,7 +508,7 @@ export default function ProyectosPage() {
           {/* In full screen the filters move into the timeline frame (only that element is shown). */}
           {!fs.active && (
             <Collapse in={escritorio || filtersOpen}>
-              <PortfolioFilters filter={filter} onChange={setFilter} companies={companyOptions} responsibles={responsibleOptions} />
+              <PortfolioFilters filter={filter} onChange={setFilter} companies={companyOptions} responsibles={responsibleOptions} sort={sort} onSortChange={setSort} />
             </Collapse>
           )}
         </>
@@ -396,7 +520,7 @@ export default function ProyectosPage() {
         </div>
       )}
 
-      <div className={css.listaScroll} data-testid='proyectos-lista'>
+      <div className={css.listaScroll} data-testid='proyectos-lista' ref={listBox} onScroll={scheduleSave}>
         {sinModulo ? (
           <Stack align='center' gap={8} py={48} px='md'>
             <ThemeIcon size={48} radius='xl' variant='light' color='gray'>
@@ -416,7 +540,7 @@ export default function ProyectosPage() {
                 <SegmentedControl value={zoom} onChange={(v) => setZoom(v as PortfolioZoom)} data={PORTFOLIO_ZOOMS.map((z) => ({ value: z, label: PORTFOLIO_ZOOM_LABELS[z] }))} size='xs' data-testid='portafolio-zoom' />
                 {fs.active ? (
                   <>
-                    <PortfolioExportMenu filter={filter} search={busqueda} compact onError={(texto) => setAviso({ tipo: 'error', texto })} />
+                    <PortfolioExportMenu filter={filter} search={busqueda} sort={sort} compact onError={(texto) => setAviso({ tipo: 'error', texto })} />
                     {!escritorio && (
                       <Button
                         variant={activeFilters > 0 ? 'light' : 'default'}
@@ -436,7 +560,7 @@ export default function ProyectosPage() {
               <PortfolioLegend />
             </Group>
             {fs.active && (escritorio || filtersOpen) && (
-              <PortfolioFilters filter={filter} onChange={setFilter} companies={companyOptions} responsibles={responsibleOptions} />
+              <PortfolioFilters filter={filter} onChange={setFilter} companies={companyOptions} responsibles={responsibleOptions} sort={sort} onSortChange={setSort} />
             )}
             <div className={cssTimeline.fullscreenBody}>
               {filtrados.length === 0 ? (
@@ -447,7 +571,18 @@ export default function ProyectosPage() {
                   </Button>
                 </Stack>
               ) : (
-                <PortfolioGantt rows={timelineRows} today={today} zoom={zoom} onFitAll={() => setZoom('all')} onOpen={(id) => router.push(`/process/proyectos/${id}?seccion=cronograma`)} />
+                <PortfolioGantt
+                  rows={timelineRows}
+                  today={today}
+                  zoom={zoom}
+                  sort={sort}
+                  onScheduleSaved={applySchedule}
+                  onError={showError}
+                  onFitAll={() => setZoom('all')}
+                  onOpen={(id) => openProject(`/process/proyectos/${id}?seccion=cronograma`)}
+                  restoreScrollLeft={timelineRestore}
+                  onScrollLeftChange={onTimelineScroll}
+                />
               )}
             </div>
           </TimelineFrame>
@@ -483,7 +618,9 @@ export default function ProyectosPage() {
                 key={p.idProject}
                 p={p}
                 estados={estadosPorProyecto.get(p.idProject) ?? []}
-                onAbrir={() => router.push(`/process/proyectos/${p.idProject}`)}
+                onAbrir={() => openProject(`/process/proyectos/${p.idProject}`)}
+                onScheduleSaved={(s) => applySchedule(p.idProject, s)}
+                onError={showError}
               />
             ))}
           </div>

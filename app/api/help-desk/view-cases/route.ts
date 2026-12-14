@@ -1,11 +1,16 @@
 import sql from 'mssql';
 import { NextResponse } from 'next/server';
 import sqlConfig from '../../../../dbconfig';
+import { requireDashboardAdminOrIntegrationApi } from '../../../../lib/dashboard/dashboardAccess';
 
 /**
  * API Route for executing the view_cases view from Kronos_db database
  *
  * GET /api/help-desk/view-cases
+ *
+ * Access: admin session (same as /api/help-desk/dashboard-cases) or the
+ * integration API key (Authorization: Bearer <INTEGRATION_API_KEYS>) for
+ * SharePoint / Power Automate / reporting tools. 401 / 403 otherwise.
  *
  * Returns all cases from the view_cases database view in JSON format
  *
@@ -38,6 +43,9 @@ import sqlConfig from '../../../../dbconfig';
  * @returns {Object} Error object if request fails
  */
 export async function GET(req: Request) {
+  const auth = await requireDashboardAdminOrIntegrationApi(req);
+  if (!auth.ok) return auth.response;
+
   let pool: sql.ConnectionPool | null = null;
 
   try {

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { correoAutorizado, emitirCodigo, normalizarCorreo } from '../../../../lib/portal/auth';
 import { enviarCodigo } from '../../../../lib/portal/correo';
 
+// api-auth-audit: public Portal TH login: asks for a one-time code before there is a session; same answer whether or not the email is allowed
+
 /**
  * Pide un código de ingreso al Portal de Talento Humano.
  *
