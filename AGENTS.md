@@ -22,6 +22,18 @@ Notes:
 - **No mixed renames of contracts in a feature PR.** Renaming a DB column, an env var, an API route, an MCP tool field or a JSON field that an agent reads is a migration: it goes in its own PR with a compatibility path. See `~/brain/migrar-agente-synerlink/traspasos/ingles-codigo-bd-20261127/PLAN.md`.
 - **SQL script names for new changes**: `YYYY-MM-DD-<topic-in-english>-TEST.sql`, `-PROD.sql`, `-rollback.sql` in `prisma/manual/`. Older scripts keep their names (`-PRUEBAS`, `-reversa`).
 - Quoted examples of Spanish user input in a comment are fine: `// parses «la línea 2 es X»`.
+- **Comments in SQL scripts, seeds and headers count too.** The guard reads every added line, including the `/* ... */` header of a `prisma/manual/*.sql` script. Spanish proper nouns (project names, people, companies, SynerLink module names) go in the **PR description**, not in the code. Example from PR #1432, which failed only because of this line:
+
+  ```sql
+  -- Wrong (blocked by CI):
+  --   Authorized by <person>, SynerLink project 64 (Cronoseg en synerlink).
+  -- Right:
+  --   Authorized by the project owner, SynerLink project 64 (CronoSeg migration).
+  ```
+
+  The same applies to file names: `2026-12-14-attendance-api-permissions-TEST.sql`, not a Spanish topic.
+- **Check before you push.** Run `node scripts/ci/check-english-identifiers.mjs --base origin/testing` locally; it is the same command the CI runs. Fix the line, do not work around the guard.
+- **Last resort only**: when a line must keep a Spanish token (a legacy contract you cannot rename in this PR), add `english-check-ignore: <reason>` in a comment on that same line. Do not use it for prose comments: rewrite them in English.
 
 ### CI guard
 
