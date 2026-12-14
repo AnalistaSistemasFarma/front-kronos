@@ -1,6 +1,8 @@
 import { sql, getPool } from '../../../../../lib/mssqlPool';
 import { NextResponse } from 'next/server';
 
+// api-auth-audit: public external form (/formulario-externo) for people without an account; only processes with is_external = 1, form fields only
+
 /**
  * Endpoint PÚBLICO (sin login): devuelve la configuración de un formulario externo.
  *
