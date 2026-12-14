@@ -5,7 +5,7 @@ import { getRoomsLevel } from '../../../../lib/rooms/access';
 import { loadCatalog } from '../../../../lib/rooms/catalog';
 import { READ_ONLY_MESSAGE, graphCredentials, isReadOnly, toPublicRooms } from '../../../../lib/rooms/config';
 import { todayBogota } from '../../../../lib/rooms/dates';
-import { isRoomManager } from '../../../../lib/rooms/managers';
+import { canManageRooms } from '../../../../lib/rooms/managers';
 import { errorResponse } from '../../../../lib/rooms/response';
 
 export const dynamic = 'force-dynamic';
@@ -27,7 +27,7 @@ export async function GET() {
     return NextResponse.json(
       {
         level,
-        canManageRooms: isRoomManager(session.user.email),
+        canManageRooms: canManageRooms(session.user.email),
         catalogReady: catalog.persistent,
         configured: Boolean(graphCredentials()),
         readOnly: isReadOnly(),

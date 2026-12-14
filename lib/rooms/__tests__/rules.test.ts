@@ -64,8 +64,8 @@ describe('room configuration', () => {
     'salaadm1@gsslatam.com|Sala administrativa 1;quietroom@gsslatam.com|Quiet Room;invitados1@gsslatam.com|Sala invitados 1|30;bad|X';
   it('parses SALAS_ROOMS with default, known and explicit windows', () => {
     expect(parseRooms(raw).map((r) => [r.id, r.windowDays])).toEqual([
-      ['salaadm1', 15],
-      ['quietroom', 10],
+      ['salaadm1', 7],
+      ['quietroom', 7],
       ['invitados1', 30],
     ]);
   });

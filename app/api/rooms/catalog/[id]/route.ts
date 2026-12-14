@@ -3,15 +3,17 @@ import { NextResponse } from 'next/server';
 import { authOptions } from '../../../auth/[...nextauth]/route';
 import { deleteRoom, updateRoom } from '../../../../../lib/rooms/catalog';
 import { toPublicRooms } from '../../../../../lib/rooms/config';
-import { isRoomManager, validateRoomUpdate } from '../../../../../lib/rooms/managers';
+import { canManageRooms, validateRoomUpdate } from '../../../../../lib/rooms/managers';
 import { errorResponse } from '../../../../../lib/rooms/response';
 
 export const dynamic = 'force-dynamic';
 
+// api-auth-audit: permission canManageRooms() (fixed list of room managers, lib/rooms/managers.ts) gates PATCH and DELETE
+
 async function managerEmail(): Promise<string | NextResponse> {
   const session = await getServerSession(authOptions);
   if (!session?.user?.email) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if (!isRoomManager(session.user.email)) {
+  if (!canManageRooms(session.user.email)) {
     return NextResponse.json({ error: 'Solo los administradores del módulo pueden gestionar salas.' }, { status: 403 });
   }
   return session.user.email.toLowerCase();

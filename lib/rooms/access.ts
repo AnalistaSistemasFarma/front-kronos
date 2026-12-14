@@ -1,5 +1,5 @@
 import { prisma } from '../prisma';
-import { isRoomManager } from './managers';
+import { canManageRooms } from './managers';
 import { ROOMS_ADMIN_URL, ROOMS_BOOK_URL, ROOMS_VIEW_URL, levelFromUrls, type RoomsLevel } from './permissions';
 
 /**
@@ -8,7 +8,7 @@ import { ROOMS_ADMIN_URL, ROOMS_BOOK_URL, ROOMS_VIEW_URL, levelFromUrls, type Ro
  * group. Room managers (lib/rooms/managers.ts) are always administrators.
  */
 export async function getRoomsLevel(userEmail: string): Promise<RoomsLevel | null> {
-  if (isRoomManager(userEmail)) return 'admin';
+  if (canManageRooms(userEmail)) return 'admin';
   const rows = await prisma.subprocessUserCompany.findMany({
     where: {
       companyUser: { user: { email: userEmail } },
