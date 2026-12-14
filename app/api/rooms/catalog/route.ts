@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { authOptions } from '../../auth/[...nextauth]/route';
 import { createRoom } from '../../../../lib/rooms/catalog';
 import { toPublicRooms } from '../../../../lib/rooms/config';
-import { isRoomManager, validateNewRoom } from '../../../../lib/rooms/managers';
+import { canManageRooms, validateNewRoom } from '../../../../lib/rooms/managers';
 import { errorResponse } from '../../../../lib/rooms/response';
 import { verifyRoomMailbox } from '../../../../lib/rooms/service';
 
@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.email) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    if (!isRoomManager(session.user.email)) {
+    if (!canManageRooms(session.user.email)) {
       return NextResponse.json({ error: 'Solo los administradores del módulo pueden crear salas.' }, { status: 403 });
     }
 

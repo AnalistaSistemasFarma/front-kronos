@@ -15,7 +15,7 @@ export const ROOM_MANAGERS: readonly string[] = [
   'cristian.baldion@gsslatam.com',
 ];
 
-export function isRoomManager(email: string | null | undefined): boolean {
+export function canManageRooms(email: string | null | undefined): boolean {
   const e = String(email ?? '').trim().toLowerCase();
   return e !== '' && ROOM_MANAGERS.includes(e);
 }

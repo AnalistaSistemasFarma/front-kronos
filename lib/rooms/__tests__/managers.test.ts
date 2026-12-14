@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { parseRooms, toPublicRooms, DEFAULT_SITE_NAME } from '../config';
-import { ROOM_MANAGERS, isRoomManager, validateNewRoom, validateRoomUpdate } from '../managers';
+import { ROOM_MANAGERS, canManageRooms, validateNewRoom, validateRoomUpdate } from '../managers';
 
 describe('room managers', () => {
   it('only Nicolás Rivera and Cristian Baldión', () => {
     expect([...ROOM_MANAGERS].sort()).toEqual(['cristian.baldion@gsslatam.com', 'nicolas.rivera@gsslatam.com']);
   });
   it('matches case-insensitively and rejects everyone else', () => {
-    expect(isRoomManager('Cristian.Baldion@gsslatam.com ')).toBe(true);
-    expect(isRoomManager('nicolas.rivera@gsslatam.com')).toBe(true);
-    expect(isRoomManager('someone@gsslatam.com')).toBe(false);
-    expect(isRoomManager('')).toBe(false);
-    expect(isRoomManager(null)).toBe(false);
-    expect(isRoomManager('cristian.baldion@gsslatam.com.evil.com')).toBe(false);
+    expect(canManageRooms('Cristian.Baldion@gsslatam.com ')).toBe(true);
+    expect(canManageRooms('nicolas.rivera@gsslatam.com')).toBe(true);
+    expect(canManageRooms('someone@gsslatam.com')).toBe(false);
+    expect(canManageRooms('')).toBe(false);
+    expect(canManageRooms(null)).toBe(false);
+    expect(canManageRooms('cristian.baldion@gsslatam.com.evil.com')).toBe(false);
   });
 });
 
