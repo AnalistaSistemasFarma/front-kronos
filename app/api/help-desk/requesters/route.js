@@ -6,6 +6,7 @@ import {
   REQUESTER_KEY_SQL,
   REQUESTER_NAME_SQL,
 } from '../../../../lib/help-desk/requesterSql';
+import { requireHelpDeskOperator } from '../../../../lib/help-desk/guard';
 
 /**
  * GET /api/help-desk/requesters
@@ -14,6 +15,9 @@ import {
  */
 export async function GET(req) {
   try {
+    const auth = await requireHelpDeskOperator();
+    if (!auth.ok) return auth.response;
+
     const pool = await sql.connect(sqlConfig);
     const { searchParams } = new URL(req.url);
     const search = searchParams.get('search')?.trim() ?? '';

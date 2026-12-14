@@ -1,6 +1,5 @@
-import { getServerSession } from 'next-auth';
 import { NextResponse } from 'next/server';
-import { authOptions } from '../../auth/[...nextauth]/route';
+import { requireAssetsAccess } from '../../../../lib/assets/guard';
 import { sql, withMssqlPool } from '../../../../lib/mssqlPool';
 
 const MAX_NAME = 100;
@@ -13,10 +12,8 @@ const MAX_NAME = 100;
  */
 export async function POST(req) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.email) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await requireAssetsAccess('write');
+    if (!auth.ok) return auth.response;
 
     const body = await req.json().catch(() => ({}));
     const name = String(body?.name ?? '').trim().replace(/\s+/g, ' ').toUpperCase();

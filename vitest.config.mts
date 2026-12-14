@@ -42,8 +42,11 @@ export default defineConfig({
       'app/api/biomedica/**/*.test.ts',
       // `app/api/integrations/orion/**`: búsqueda de socios de firma (solo empresas del usuario, 403).
       'app/api/integrations/orion/**/*.test.ts',
-      // `app/api/help-desk/dashboard/**`: Dashboard Helpdesk (subprocess access, aggregates only).
-      'app/api/help-desk/dashboard/**/*.test.ts',
+      // `app/api/help-desk/**`: Dashboard Helpdesk (subprocess access, aggregates only) and the
+      // help-desk routes closed in API phase 2 (technician roster, session, integration key).
+      'app/api/help-desk/**/*.test.ts',
+      // `app/api/assets/**`: Assets module (session and assets subprocess, API phase 2, 2026-12-13).
+      'app/api/assets/**/*.test.ts',
       // Sales/purchase order match: Service Layer OData paths (pure functions).
       'app/(hub)/process/sales/matchpurchasesalessorders/**/*.test.ts',
       // `app/api/meeting-recordings/**`: «Grabar reunión» (session gate, owner-only, worker token, 2026-12-03).
