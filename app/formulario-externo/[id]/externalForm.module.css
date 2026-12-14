@@ -1,5 +1,5 @@
 .page {
-  /* Farmalógica brand (official logo SVG: blue #28347c, red #d52234) */
+  /* Default = Farmalógica (blue #28347c, red #d52234) */
   --ef-ink: #1a2248;
   --ef-muted: #5c668a;
   --ef-line: #d9deea;
@@ -10,14 +10,41 @@
   --ef-accent-soft: #e8ebf6;
   --ef-brand-red: #d52234;
   --ef-brand-gold: #c5811d;
+  --ef-glow-a: #e8ebf6;
+  --ef-glow-b: #fde8eb;
   color-scheme: light;
   min-height: 100vh;
   background:
-    radial-gradient(1100px 420px at 8% -12%, #e8ebf6 0%, transparent 55%),
-    radial-gradient(900px 380px at 100% 0%, #fde8eb 0%, transparent 48%),
+    radial-gradient(1100px 420px at 8% -12%, var(--ef-glow-a) 0%, transparent 55%),
+    radial-gradient(900px 380px at 100% 0%, var(--ef-glow-b) 0%, transparent 48%),
     linear-gradient(180deg, #eef1f8 0%, #f7f8fc 42%, #ffffff 100%);
   color: var(--ef-ink);
   font-family: var(--mantine-font-family, 'Segoe UI', system-ui, sans-serif);
+}
+
+/* Explicit Farmalógica (same as default; kept for clarity when switching brands). */
+.themeFarmalogica {
+  --ef-accent: #28347c;
+  --ef-accent-deep: #1c255c;
+  --ef-accent-soft: #e8ebf6;
+  --ef-brand-red: #d52234;
+  --ef-glow-a: #e8ebf6;
+  --ef-glow-b: #fde8eb;
+}
+
+/* Laboratorios Ryan (Wix site red). */
+.themeRyan {
+  --ef-ink: #2a1216;
+  --ef-muted: #7a5a60;
+  --ef-line: #ecd9dc;
+  --ef-soft: #fbf5f6;
+  --ef-accent: #c41230;
+  --ef-accent-deep: #9a0e24;
+  --ef-accent-soft: #f8e6ea;
+  --ef-brand-red: #c41230;
+  --ef-brand-gold: #b8892a;
+  --ef-glow-a: #f8e6ea;
+  --ef-glow-b: #ffe8ec;
 }
 
 .page input,
@@ -30,7 +57,7 @@
 }
 
 .shell {
-  width: min(920px, calc(100% - 2rem));
+  width: min(1040px, calc(100% - 2rem));
   margin: 0 auto;
   padding: 1.5rem 0 3rem;
 }
@@ -163,37 +190,42 @@
 
 .steps {
   display: flex;
-  gap: 0.35rem;
+  flex-wrap: wrap;
+  gap: 0.4rem;
   padding: 1rem 1.1rem 0.85rem;
-  overflow-x: auto;
+  overflow: visible;
   border-bottom: 1px solid var(--ef-line);
   background: linear-gradient(180deg, #fbfcfe, #f3f5fb);
 }
 
 .stepChip {
-  flex: 0 0 auto;
+  flex: 1 1 calc(33.333% - 0.4rem);
+  min-width: 9.5rem;
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  justify-content: flex-start;
+  gap: 0.4rem;
   border: 1px solid transparent;
   background: transparent;
   color: var(--ef-muted);
   border-radius: 999px;
-  padding: 0.4rem 0.75rem;
-  font-size: 0.82rem;
+  padding: 0.4rem 0.65rem;
+  font-size: 0.78rem;
   font-weight: 600;
+  line-height: 1.2;
   cursor: pointer;
   transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+  text-align: left;
 }
 
 .stepChip:hover {
-  background: rgba(40, 52, 124, 0.06);
+  background: var(--ef-accent-soft);
 }
 
 .stepChipActive {
   color: var(--ef-accent);
   background: var(--ef-accent-soft);
-  border-color: #c5cce8;
+  border-color: color-mix(in srgb, var(--ef-accent) 28%, #fff);
 }
 
 .stepChipDone {
@@ -440,6 +472,24 @@
   color: var(--ef-accent);
 }
 
+/* Desktop: fit all 6 step chips in one row without horizontal scroll. */
+@media (min-width: 960px) {
+  .stepChip {
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: 0.72rem;
+    padding: 0.38rem 0.45rem;
+    gap: 0.3rem;
+  }
+
+  .stepIndex {
+    width: 1.2rem;
+    height: 1.2rem;
+    font-size: 0.68rem;
+    flex: 0 0 auto;
+  }
+}
+
 @media (max-width: 720px) {
   .grid {
     grid-template-columns: 1fr;
@@ -464,6 +514,11 @@
 
   .logoWrap {
     max-width: 180px;
+  }
+
+  .stepChip {
+    flex: 1 1 calc(50% - 0.4rem);
+    min-width: 0;
   }
 }
 

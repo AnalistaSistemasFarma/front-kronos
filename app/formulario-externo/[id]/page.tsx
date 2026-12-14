@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { Loader } from '@mantine/core';
+import { companyLogoSrc } from '@/components/ui/CompanyLogo';
 import styles from './externalForm.module.css';
 
 // Public form (no login): shows only the fields of a process marked is_external.
@@ -30,7 +31,9 @@ interface ExternalFormConfig {
   fields: ExternalField[];
 }
 
-const FARMALOGICA_LOGO_FALLBACK = '/landing/empresas/logofarma25.svg';
+/* Prefer local landing logos (same as solicitudes). Avoid remote anniversary marks like logofarma25. */
+const FARMALOGICA_LOGO_FALLBACK = '/landing/empresas/farmalogica-icono.png';
+const RYAN_LOGO_FALLBACK = '/landing/empresas/ryan.png';
 
 type StepDef = {
   key: string;
@@ -50,7 +53,7 @@ const STEP_DEFS: StepDef[] = [
     key: 'patient',
     title: 'Datos del paciente',
     hint: 'Información básica de quien presentó el evento.',
-    match: /\b(iniciales|edad|peso|talla|grupo etario|sexo|embaraz)/i,
+    match: /\b(iniciales|edad|peso|talla|grupo etario|reci[eé]n nacido|infante|sexo|embaraz)/i,
   },
   {
     key: 'event',
@@ -200,9 +203,13 @@ export default function ExternalFormPage() {
   const isLast = safeStep >= steps.length - 1;
   const progressPct = steps.length ? ((safeStep + 1) / steps.length) * 100 : 0;
   const isPharmacovigilance = /farmaco|evento advers/i.test(config?.process_name || '');
-  const companyName = (config?.company_name || '').replace(/\s+S\.?A\.?\s*$/i, '').trim();
-  const isFarmalogica = /farmal[oó]gica/i.test(companyName) || isPharmacovigilance;
-  const brandName = companyName || (isFarmalogica ? 'Farmalógica' : 'SynerLink');
+  const companyName = (config?.company_name || '')
+    .replace(/\s+S\.?A\.?S?\.?\s*$/i, '')
+    .replace(/\s+DE COLOMBIA\s*$/i, '')
+    .trim();
+  const isFarmalogica = /farmal[oó]gica/i.test(companyName);
+  const isRyan = /laboratorios\s*ryan|\bryan\b/i.test(companyName);
+  const brandName = companyName || (isFarmalogica ? 'Farmalógica' : isRyan ? 'Laboratorios Ryan' : 'SynerLink');
   const brandSub = isPharmacovigilance ? 'Farmacovigilancia' : 'Formulario externo';
   const kicker = isPharmacovigilance ? 'Reporte de evento adverso' : 'Solicitud externa';
   const successTitle = isPharmacovigilance ? 'Reporte enviado' : 'Solicitud enviada';
@@ -210,9 +217,13 @@ export default function ExternalFormPage() {
     ? 'Recibimos su reporte de farmacovigilancia. El equipo lo revisará y hará seguimiento según corresponda.'
     : 'Hemos recibido su solicitud correctamente. El área encargada la revisará.';
   const submitLabel = isPharmacovigilance ? 'Enviar reporte' : 'Enviar solicitud';
-  const logoSrc =
-    config?.company_logo ||
-    (isFarmalogica ? FARMALOGICA_LOGO_FALLBACK : null);
+  const localLogo =
+    companyLogoSrc(config?.company_name) ||
+    (isRyan ? RYAN_LOGO_FALLBACK : isFarmalogica ? FARMALOGICA_LOGO_FALLBACK : null);
+  // Prefer local brand assets used in solicitudes over company.company_logo (often anniversary SVG).
+  const logoFallback = localLogo;
+  const logoSrc = localLogo || config?.company_logo || null;
+  const pageClass = `${styles.page}${isRyan ? ` ${styles.themeRyan}` : isFarmalogica ? ` ${styles.themeFarmalogica}` : ''}`;
 
   const isMoneyField = (label: string) => /valor a pagar|monto/i.test(label);
 
@@ -455,7 +466,7 @@ export default function ExternalFormPage() {
 
   if (submitted !== null) {
     return (
-      <div className={styles.page}>
+      <div className={pageClass}>
         <div className={styles.stateCard}>
           <div className={styles.stateInner}>
             <div className={styles.successIcon} aria-hidden>
@@ -471,7 +482,7 @@ export default function ExternalFormPage() {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={pageClass}>
       <div className={styles.shell}>
         <div className={styles.brandBar}>
           <div className={styles.brandMark}>
@@ -484,9 +495,9 @@ export default function ExternalFormPage() {
                   alt={`Logo ${brandName}`}
                   onError={(e) => {
                     const img = e.currentTarget;
-                    if (isFarmalogica && !img.dataset.fallback) {
+                    if (logoFallback && !img.dataset.fallback) {
                       img.dataset.fallback = '1';
-                      img.src = FARMALOGICA_LOGO_FALLBACK;
+                      img.src = logoFallback;
                       return;
                     }
                     img.style.display = 'none';

@@ -93,10 +93,10 @@ export async function GET(req, { params }) {
     }));
 
     const brand = brandResult.recordset[0] || {};
+    const rawLogo = typeof brand.company_logo === 'string' ? brand.company_logo.trim() : '';
+    // Accept absolute http(s) logos, or site-relative assets under /landing/.
     const companyLogo =
-      typeof brand.company_logo === 'string' && /^https?:\/\//i.test(brand.company_logo.trim())
-        ? brand.company_logo.trim()
-        : null;
+      /^https?:\/\//i.test(rawLogo) || /^\/landing\//i.test(rawLogo) ? rawLogo : null;
 
     return NextResponse.json(
       {
