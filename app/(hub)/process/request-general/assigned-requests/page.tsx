@@ -1063,7 +1063,12 @@ function RequestBoard() {
       }
 
       try {
-        const ids = allTickets.map((t) => t.id).filter((n) => Number.isInteger(n));
+        const ids = [
+          ...new Set([
+            ...allTickets.map((t) => t.id),
+            ...tasks.map((t) => t.id_request_general),
+          ]),
+        ].filter((n) => Number.isInteger(n));
         const messagingResponse = await fetch('/api/requests-general/messaging-report', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
