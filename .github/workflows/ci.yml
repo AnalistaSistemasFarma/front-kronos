@@ -67,6 +67,28 @@ jobs:
           exit $status
 
   # ---------------------------------------------------------------------------
+  # API authorization audit (hotfix after PR #1416, 2026-12-13): every API route
+  # must check the user permission (subprocess / role / company), not only the
+  # session. Existing routes without it are in scripts/ci/api-auth-baseline.json;
+  # only NEW ones fail. No dependencies: plain Node over the source files.
+  # ---------------------------------------------------------------------------
+  api-auth-audit:
+    name: API authorization audit (permission check on new routes)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: New API routes without a permission check
+        run: node scripts/ci/audit-api-auth.mjs
+
+  # ---------------------------------------------------------------------------
   # FRONT (raíz): tsc --noEmit + lint + build + pruebas unitarias (vitest)
   # ---------------------------------------------------------------------------
   front:

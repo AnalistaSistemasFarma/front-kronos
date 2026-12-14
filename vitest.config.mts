@@ -48,6 +48,8 @@ export default defineConfig({
       'app/(hub)/process/sales/matchpurchasesalessorders/**/*.test.ts',
       // `app/api/meeting-recordings/**`: «Grabar reunión» (session gate, owner-only, worker token, 2026-12-03).
       'app/api/meeting-recordings/**/*.test.ts',
+      // `app/api/arts/**`: arts traceability (subprocess permission and company filter, 2026-12-13).
+      'app/api/arts/**/*.test.ts',
       // `app/api/virtual-warehouses/**`: Virtual warehouses (session, company grant, geometry parsing).
       'app/api/virtual-warehouses/**/*.test.ts',
       'components/sgc/**/*.test.ts',
