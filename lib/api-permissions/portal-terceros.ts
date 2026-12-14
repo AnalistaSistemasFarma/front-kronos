@@ -42,10 +42,13 @@ export type PortalResult<T> = { status: 'ok'; value: T } | { status: 'not_config
 export function signSapApiToken(
   config: { privateKeyPem: string; issuer: string; audience: string },
   company: string,
-  scope = 'suppliers:search'
+  scope = 'suppliers:search',
+  /** Extra claims, e.g. `act` (viewer e-mail for the Nexo GSS audit log, views:read 2026-12-14). */
+  extra: Record<string, string> = {}
 ): string {
   const now = Math.floor(Date.now() / 1000);
   return signEdDsaJwt(config.privateKeyPem, {
+    ...extra,
     iss: config.issuer,
     aud: config.audience,
     sub: SAP_API_TOKEN_SUBJECT,

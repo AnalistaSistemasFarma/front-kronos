@@ -2,7 +2,7 @@ import { SGC_AUDIT_ACTIONS, writeSgcAudit } from '../audit';
 import type { SgcAccessSubject } from '../documentAccess';
 import { SgcError, isUniqueViolation } from '../errors';
 import type { SgcCompanyAccess } from '../permissions';
-import { SGC_RELATION_LABELS, isSgcRelationType, sanitizeLayout, type SgcGraphEdge, type SgcGraphNode, type SgcLayout, type SgcRelationType } from '../relations';
+import { SGC_REFERENCE_TYPE, SGC_RELATION_LABELS, isSgcRelationType, referenceConflict, sanitizeLayout, type SgcGraphEdge, type SgcGraphNode, type SgcLayout, type SgcRelationType } from '../relations';
 import type { SgcActor, SgcDb } from './catalogs';
 import { canViewDocument, listVisibleDocuments } from './documents';
 import { guideInputOf } from './coding';
@@ -281,6 +281,27 @@ export async function addDocumentRelation(
           [h.parent, h.child].map((id) => tx.sgcDocument.findUniqueOrThrow({ where: { id_document: id }, include: { documentType: { select: { code: true } } } }))
         );
         await assertParentChild(tx, p, c);
+      }
+      // 2026-12-14: a reference is not hierarchical (no parent/child type rules) but is unique per pair in either direction.
+      if (input.type === SGC_REFERENCE_TYPE) {
+        const pair = await tx.sgcDocumentRelation.findMany({
+          where: {
+            id_company: source.id_company,
+            is_active: true,
+            relation_type: SGC_REFERENCE_TYPE,
+            OR: [
+              { id_source_document: source.id_document, id_target_document: target.id_document },
+              { id_source_document: target.id_document, id_target_document: source.id_document },
+            ],
+          },
+          select: { id_source_document: true, id_target_document: true, relation_type: true },
+        });
+        const conflict = referenceConflict(
+          { id: source.id_document, code: source.code },
+          { id: target.id_document, code: target.code },
+          pair.map((r) => ({ source: r.id_source_document, target: r.id_target_document, type: r.relation_type }))
+        );
+        if (conflict) throw new SgcError(conflict, 409);
       }
       const saved = await tx.sgcDocumentRelation.create({
         data: {

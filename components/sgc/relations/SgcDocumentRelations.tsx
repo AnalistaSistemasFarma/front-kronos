@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Alert, Badge, Button, Card, Group, Modal, Stack, Table, Text, TextInput, Textarea, Title } from '@mantine/core';
+import { Alert, Badge, Button, Card, Group, Modal, SegmentedControl, Stack, Table, Text, TextInput, Textarea, Title } from '@mantine/core';
 import SgcSelect from '../SgcSelect';
 import { IconHierarchy2, IconLink, IconPlus } from '@tabler/icons-react';
 import SgcParentLinkModal from './SgcParentLinkModal';
@@ -11,7 +11,10 @@ import { sgcSend, useSgcFetch } from '../useSgcFetch';
 import { useSgcRowLink } from '../useSgcRowLink';
 import { SGC_BASE_URL } from '../../../lib/sgc/constants';
 import type { SgcDocumentRelationItem, SgcParentOptions } from '../../../lib/sgc/db/relations';
-import { SGC_RELATION_LABELS, SGC_RELATION_PHRASES, SGC_RELATION_STYLES, SGC_RELATION_TYPES } from '../../../lib/sgc/relations';
+import { SGC_REFERENCE_TYPE, SGC_RELATION_LABELS, SGC_RELATION_PHRASES, SGC_RELATION_STYLES, SGC_RELATION_TYPES, type SgcRelationType } from '../../../lib/sgc/relations';
+
+/** Hierarchical relation types (parent/child), offered when the kind is "hierarchy". */
+const HIERARCHY_TYPES = SGC_RELATION_TYPES.filter((t) => t !== SGC_REFERENCE_TYPE);
 
 /**
  * Documentos relacionados en la FICHA (Sprint 5): solo los que la persona
@@ -26,7 +29,10 @@ export default function SgcDocumentRelations({ idDocument, idCompany, code, canA
   const rowLink = useSgcRowLink();
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<SgcDocumentRelationItem | null>(null);
-  const [type, setType] = useState<string | null>('formato');
+  // 2026-12-14: first the kind of relation (parent/child or reference), then the hierarchical type.
+  const [kind, setKind] = useState<'hierarchy' | 'reference'>('hierarchy');
+  const [hierarchyType, setHierarchyType] = useState<string | null>('formato');
+  const type: string | null = kind === 'reference' ? SGC_REFERENCE_TYPE : hierarchyType;
   const [direction, setDirection] = useState<string | null>('entra');
   const [other, setOther] = useState('');
   const [note, setNote] = useState('');
@@ -73,7 +79,17 @@ export default function SgcDocumentRelations({ idDocument, idCompany, code, canA
             </Button>
           )}
           {canAdminister && (
-            <Button size='xs' leftSection={<IconPlus size={14} />} onClick={() => { setError(null); setAdding(true); }} data-testid='sgc-relacion-agregar'>
+            <Button
+              size='xs'
+              leftSection={<IconPlus size={14} />}
+              onClick={() => {
+                setError(null);
+                // A document that cannot have a parent (parent type, or already has one) starts on "Referencia".
+                setKind(parentInfo.data && (parentInfo.data.isParentType || parentInfo.data.parent) ? 'reference' : 'hierarchy');
+                setAdding(true);
+              }}
+              data-testid='sgc-relacion-agregar'
+            >
               Relacionar
             </Button>
           )}
@@ -135,13 +151,42 @@ export default function SgcDocumentRelations({ idDocument, idCompany, code, canA
       <Modal opened={adding} onClose={() => setAdding(false)} title={`Relacionar ${code}`} centered>
         <Stack>
           {error && <Alert color='red'>{error}</Alert>}
-          <SgcSelect label='Tipo de relación' data={SGC_RELATION_TYPES.map((t) => ({ value: t, label: SGC_RELATION_LABELS[t] }))} value={type} onChange={setType} allowDeselect={false} data-testid='sgc-relacion-tipo' />
+          <Stack gap={4}>
+            <Text size='sm' fw={500}>
+              Clase de relación
+            </Text>
+            <SegmentedControl
+              fullWidth
+              value={kind}
+              onChange={(v) => setKind(v === 'reference' ? 'reference' : 'hierarchy')}
+              data={[
+                { value: 'hierarchy', label: 'Documento padre / hijo' },
+                { value: 'reference', label: 'Referencia' },
+              ]}
+              data-testid='sgc-relacion-clase'
+            />
+            <Text size='xs' c='dimmed'>
+              {kind === 'reference'
+                ? 'Para documentos que se citan entre sí sin depender uno del otro (por ejemplo, dos procedimientos o documentos sin padre). No crea jerarquía ni hereda nada.'
+                : 'El hijo (formato, instructivo, anexo…) se desprende de un documento de tipo padre. Un hijo tiene un solo padre.'}
+            </Text>
+          </Stack>
+          {kind === 'hierarchy' && (
+            <SgcSelect label='Tipo de relación' data={HIERARCHY_TYPES.map((t) => ({ value: t, label: SGC_RELATION_LABELS[t] }))} value={hierarchyType} onChange={setHierarchyType} allowDeselect={false} data-testid='sgc-relacion-tipo' />
+          )}
           <SgcSelect
             label='Sentido'
-            data={[
-              { value: 'entra', label: `El otro documento es ${type ? SGC_RELATION_LABELS[type as keyof typeof SGC_RELATION_LABELS].toLowerCase() : '…'} de ${code}` },
-              { value: 'sale', label: `${code} es ${type ? SGC_RELATION_LABELS[type as keyof typeof SGC_RELATION_LABELS].toLowerCase() : '…'} del otro documento` },
-            ]}
+            data={
+              kind === 'reference'
+                ? [
+                    { value: 'sale', label: `${code} ${SGC_RELATION_PHRASES.referencia.out} el otro documento` },
+                    { value: 'entra', label: `El otro documento ${SGC_RELATION_PHRASES.referencia.out} ${code}` },
+                  ]
+                : [
+                    { value: 'entra', label: `El otro documento es ${type ? SGC_RELATION_LABELS[type as SgcRelationType].toLowerCase() : '…'} de ${code}` },
+                    { value: 'sale', label: `${code} es ${type ? SGC_RELATION_LABELS[type as SgcRelationType].toLowerCase() : '…'} del otro documento` },
+                  ]
+            }
             value={direction}
             onChange={setDirection}
             allowDeselect={false}
