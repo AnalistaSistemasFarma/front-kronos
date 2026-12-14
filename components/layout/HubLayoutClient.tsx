@@ -2,6 +2,7 @@
 
 import Header from '../Header';
 import AppHubShell from './AppHubShell';
+import MobileHistoryNav from './MobileHistoryNav';
 import { AppSectionProvider } from '../../lib/navigation/AppSectionContext';
 import { DashboardAdminProvider } from '../../lib/dashboard/DashboardAdminContext';
 import { ProcessDataProvider } from '../../lib/process/ProcessDataContext';
@@ -15,6 +16,7 @@ export default function HubLayoutClient({ children }: { children: React.ReactNod
           <ProcessDataProvider>
             <Header />
             <AppHubShell>{children}</AppHubShell>
+            <MobileHistoryNav />
           </ProcessDataProvider>
         </AppSectionProvider>
       </RequestRoleNavProvider>
