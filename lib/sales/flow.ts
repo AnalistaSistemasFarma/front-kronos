@@ -4,7 +4,7 @@ import { companySap } from '../purchases/authorization';
 import { isAttachmentEntryError } from '../purchases/publish';
 import { todayBogota } from '../purchases/drafts';
 import { sapGet, sapGetAll, sapLogout, sapPatch, sapPost, SapError, type SapSession } from '../sap/serviceLayer';
-import { docKey, writeDoc } from '../sap/draftWrite';
+import { docKey, retryOnRecordLocked, withCompanyLock, writeDoc } from '../sap/draftWrite';
 import { withStep, type TriggeredBy } from '../workflow-sap/executionLog';
 import { EVAL_FIELD_LABEL, optionsForCreditRecheck, optionsForSend, rejectedStateFor, traceFieldFor } from './flowOptions';
 import { buildOrderPayload, orderLookupFilter, type BpShipInfo, type SalesDraft } from './publish';
@@ -358,53 +358,9 @@ export async function createOrder(idRequest: number, triggeredBy: TriggeredBy): 
   try {
     sap = await companySap(link.id_company);
     const s = sap;
-    const found = await sapGet<{ value?: { DocEntry: number; DocNum?: number }[] }>(
-      s,
-      `Orders?$select=DocEntry,DocNum&$filter=${orderLookupFilter(link.doc_entry)}&$top=1`
-    );
-    let order = found.value?.[0] ?? null;
-    const draft = await sapGet<SalesDraft & Record<string, unknown>>(s, `Drafts(${link.doc_entry})`);
-    const state = normalizeState(draft.U_SEND_State);
-    if (!order) {
-      if (state == null || !['B', 'AP', 'AE', 'AEDA'].includes(state)) {
-        return { ok: false, error: `La oferta no está en un estado que permita crear el pedido (estado: ${String(draft.U_SEND_State ?? 'sin estado')}).` };
-      }
-      // «Sin TRM» deja la oferta en publish_error: así el borrador queda «Represado» en
-      // Ventas › Automatización con el mensaje y «Reintentar» (2026-11-05).
-      const blocked = async (error: string): Promise<ExecResult> => {
-        await updateLink(link.id, { status: 'publish_error', error }).catch(() => undefined);
-        return { ok: false, error };
-      };
-      const today = todayBogota();
-      const sinTrm = await trmBlock(s, link.id_company, today);
-      if (sinTrm) return await blocked(sinTrm);
-      // RN 2026-11-05: la dirección nunca bloquea. El pedido lleva el ShipToCode del borrador o el
-      // resuelto en la ficha del cliente, y lo que falte en AddressExtension sale de esa dirección.
-      const payload = buildOrderPayload(draft, today, await shipInfoOf(s, draft.CardCode));
-      order = await withStep(
-        { idRequest, stepKind: 'sap', stepName: 'Crear pedido de venta', actionKey: 'sales.create_order', triggerEvent: 'on_execute', triggeredBy, idCompany: link.id_company, sapEntity: 'Orders', requestSummary: { borrador: link.doc_entry, lineas: payload.DocumentLines.length } },
-        // A broken annex record must not block the order: SAP rejects it, so retry once without the annexes.
-        () => sapPost<{ DocEntry: number; DocNum?: number }>(s, 'Orders', payload).catch((err: unknown) => {
-          const { AttachmentEntry: attachment, ...rest } = payload as typeof payload & { AttachmentEntry?: number };
-          if (!attachment || !isAttachmentEntryError(err instanceof Error ? err.message : String(err))) throw err;
-          console.warn('[sales] order created without the offer annexes (broken AttachmentEntry)', { draft: link.doc_entry, attachment });
-          return sapPost<{ DocEntry: number; DocNum?: number }>(s, 'Orders', rest);
-        }),
-        (o) => ({ status: 'ok', sapDocEntry: o.DocEntry, sapDocNum: o.DocNum ?? null })
-      );
-    }
-    if (state !== 'A') {
-      const created = order;
-      await writeDoc(docKey(link.id_company, 'Drafts', link.doc_entry), () =>
-        sapPatch(s, `Drafts(${link.doc_entry})`, {
-          U_SEND_State: 'A',
-          U_SEND_TraOrdCre: `${nowTrace()} | Orden de Venta creada desde SynerLink (pedido ${created.DocNum ?? created.DocEntry})`,
-        })
-      );
-    }
-    await sapPost(s, `Drafts(${link.doc_entry})/Close`, {}).catch(() => undefined);
-    await updateLink(link.id, { status: 'approved', order_doc_entry: order.DocEntry, error: null });
-    return { ok: true, detail: `Pedido ${order.DocNum ?? order.DocEntry} creado en SAP` };
+    // Order creation is serialized per company: SAP locks the customer record (ORDR.CardCode) while
+    // it writes an order, so parallel orders for the same customer failed with -311 (2026-12-14).
+    return await withCompanyLock(link.id_company, () => createOrderLocked(idRequest, link, s, triggeredBy));
   } catch (e) {
     const msg = friendly(e);
     await updateLink(link.id, { status: 'publish_error', error: msg }).catch(() => undefined);
@@ -412,6 +368,87 @@ export async function createOrder(idRequest: number, triggeredBy: TriggeredBy): 
   } finally {
     if (sap) await sapLogout(sap);
   }
+}
+
+type SapOrderRef = { DocEntry: number; DocNum?: number };
+
+/** Existing order created from this draft (marker U_SEND_SolCom), or null. */
+async function findOrderOfDraft(s: SapSession, draftDocEntry: number): Promise<SapOrderRef | null> {
+  const found = await sapGet<{ value?: SapOrderRef[] }>(
+    s,
+    `Orders?$select=DocEntry,DocNum&$filter=${orderLookupFilter(draftDocEntry)}&$top=1`
+  );
+  return found.value?.[0] ?? null;
+}
+
+async function createOrderLocked(idRequest: number, link: SalesLink, s: SapSession, triggeredBy: TriggeredBy): Promise<ExecResult> {
+  let order = await findOrderOfDraft(s, link.doc_entry);
+  const draft = await sapGet<SalesDraft & Record<string, unknown>>(s, `Drafts(${link.doc_entry})`);
+  const state = normalizeState(draft.U_SEND_State);
+  if (!order) {
+    if (state == null || !['B', 'AP', 'AE', 'AEDA'].includes(state)) {
+      return { ok: false, error: `La oferta no está en un estado que permita crear el pedido (estado: ${String(draft.U_SEND_State ?? 'sin estado')}).` };
+    }
+    // A missing exchange rate leaves the offer in publish_error, so the draft shows as held in
+    // the sales automation panel with the message and its retry action (2026-11-05).
+    const blocked = async (error: string): Promise<ExecResult> => {
+      await updateLink(link.id, { status: 'publish_error', error }).catch(() => undefined);
+      return { ok: false, error };
+    };
+    const today = todayBogota();
+    const sinTrm = await trmBlock(s, link.id_company, today);
+    if (sinTrm) return await blocked(sinTrm);
+    // Business rule 2026-11-05: the address never blocks. The order carries the draft ShipToCode or the
+    // one resolved from the customer record, and missing AddressExtension fields come from that address.
+    const payload = buildOrderPayload(draft, today, await shipInfoOf(s, draft.CardCode));
+    order = await withStep(
+      { idRequest, stepKind: 'sap', stepName: 'Crear pedido de venta', actionKey: 'sales.create_order', triggerEvent: 'on_execute', triggeredBy, idCompany: link.id_company, sapEntity: 'Orders', requestSummary: { borrador: link.doc_entry, lineas: payload.DocumentLines.length } },
+      // A broken annex record must not block the order: SAP rejects it, so retry once without the annexes.
+      // -311 (record locked by another session: SAPSEND, the SAP client, another process) is retried
+      // with backoff; before each retry the order is looked up again so it is never duplicated.
+      () =>
+        retryOnRecordLocked(
+          () =>
+            sapPost<SapOrderRef>(s, 'Orders', payload).catch((err: unknown) => {
+              const { AttachmentEntry: attachment, ...rest } = payload as typeof payload & { AttachmentEntry?: number };
+              if (!attachment || !isAttachmentEntryError(err instanceof Error ? err.message : String(err))) throw err;
+              console.warn('[sales] order created without the offer annexes (broken AttachmentEntry)', { draft: link.doc_entry, attachment });
+              return sapPost<SapOrderRef>(s, 'Orders', rest);
+            }),
+          {
+            alreadyDone: () => findOrderOfDraft(s, link.doc_entry),
+            onRetry: (attempt) => console.warn('[sales] order creation hit a SAP record lock, retrying', { draft: link.doc_entry, attempt }),
+          }
+        ),
+      (o) => ({ status: 'ok', sapDocEntry: o.DocEntry, sapDocNum: o.DocNum ?? null })
+    );
+  }
+  if (state !== 'A') {
+    const created = order;
+    // The PATCH is idempotent, so a record lock is simply retried.
+    await writeDoc(docKey(link.id_company, 'Drafts', link.doc_entry), () =>
+      retryOnRecordLocked(() =>
+        sapPatch(s, `Drafts(${link.doc_entry})`, {
+          U_SEND_State: 'A',
+          U_SEND_TraOrdCre: `${nowTrace()} | Orden de Venta creada desde SynerLink (pedido ${created.DocNum ?? created.DocEntry})`,
+        })
+      )
+    );
+  }
+  // Closing the draft runs in the same company queue and retries -311. A final failure is not silent:
+  // it is recorded in the execution log (the order already exists, so the task still completes).
+  if (String(draft.DocumentStatus ?? '') !== 'bost_Close') {
+    const createdOrder = order;
+    await withStep(
+      { idRequest, stepKind: 'sap', stepName: 'Cerrar borrador de venta', actionKey: 'sales.create_order', triggerEvent: 'on_execute', triggeredBy, idCompany: link.id_company, sapEntity: 'Drafts', requestSummary: { draft: link.doc_entry, order: createdOrder.DocEntry } },
+      () => retryOnRecordLocked(() => sapPost(s, `Drafts(${link.doc_entry})/Close`, {})),
+      () => ({ status: 'ok', sapDocEntry: link.doc_entry })
+    ).catch((e: unknown) => {
+      console.error('[sales] the sales draft could not be closed after the order was created', { draft: link.doc_entry, order: createdOrder.DocEntry, error: friendly(e) });
+    });
+  }
+  await updateLink(link.id, { status: 'approved', order_doc_entry: order.DocEntry, error: null });
+  return { ok: true, detail: `Pedido ${order.DocNum ?? order.DocEntry} creado en SAP` };
 }
 
 /**

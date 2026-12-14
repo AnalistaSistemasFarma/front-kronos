@@ -1,4 +1,5 @@
 import { SapError, sapGet, sapGetBinary, sapPatch, sapPost, type SapSession } from '../sap/serviceLayer';
+import { retryOnRecordLocked } from '../sap/draftWrite';
 import { todayBogota } from './drafts';
 import { normalizeState } from './states';
 
@@ -156,7 +157,20 @@ export function publishSap(sap: SapSession): PublishSap {
       );
       return page.value?.[0] ?? null;
     },
-    createFirm: (payload) => sapPost(sap, 'PurchaseRequests', payload),
+    // -311 (customer/vendor record locked by another transaction) is retried with backoff. Before each
+    // retry the firm request is looked up by its marker, so it is never created twice.
+    createFirm: (payload) =>
+      retryOnRecordLocked(() => sapPost<{ DocEntry: number; DocNum?: number }>(sap, 'PurchaseRequests', payload), {
+        alreadyDone: async () => {
+          const marker = String((payload as { U_SEND_SolCom?: unknown }).U_SEND_SolCom ?? '');
+          if (!marker) return null;
+          const page = await sapGet<{ value?: Array<{ DocEntry: number; DocNum?: number }> }>(
+            sap,
+            `PurchaseRequests?$select=DocEntry,DocNum&$filter=U_SEND_SolCom eq '${marker}'&$top=1`
+          );
+          return page.value?.[0] ?? null;
+        },
+      }),
     markDraftApproved: (docEntry, firmDocEntry, etag) =>
       sapPatch(sap, `Drafts(${docEntry})`, { U_SEND_State: 'A', U_SEND_SolCom: String(firmDocEntry) }, false, {
         ifMatch: etag,
