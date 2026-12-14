@@ -98,6 +98,12 @@ const apiKeySchema = z.object({
       message: `La key del agente "${entry.agent}" permite chat_enviar_mensaje_usuario pero no define agentCode.`,
     });
   }
+  if (entry.allowedTools?.includes('kronos_create_sales_offer_draft') && !entry.agentCode) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `The key of agent "${entry.agent}" allows kronos_create_sales_offer_draft but does not define agentCode.`,
+    });
+  }
   if (entry.allowedTools?.includes('kronos_request_ia_access') && !entry.agentCode) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
