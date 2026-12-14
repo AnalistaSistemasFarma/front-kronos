@@ -1156,7 +1156,7 @@ function ViewAsset() {
     if (asset) fetchActa(asset.id);
   };
 
-  const openActaPdf = async () => {
+  const openDeliveryRecordPdf = async () => {
     if (!asset || !acta) return;
     try {
       setGeneratingPdf(true);
@@ -1199,12 +1199,12 @@ function ViewAsset() {
     }
   };
 
-  const closeActaPdf = () => {
+  const closeDeliveryRecordPdf = () => {
     if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl);
     setPdfPreviewUrl(null);
   };
 
-  const downloadActaPdf = () => {
+  const downloadDeliveryRecordPdf = () => {
     if (!pdfPreviewUrl) return;
     const link = document.createElement('a');
     link.href = pdfPreviewUrl;
@@ -2516,7 +2516,7 @@ function ViewAsset() {
                       color='red'
                       leftSection={<IconFileTypePdf size={16} />}
                       loading={generatingPdf}
-                      onClick={() => void openActaPdf()}
+                      onClick={() => void openDeliveryRecordPdf()}
                     >
                       Ver PDF
                     </Button>
@@ -2545,7 +2545,7 @@ function ViewAsset() {
 
             <Modal
               opened={pdfPreviewUrl !== null}
-              onClose={closeActaPdf}
+              onClose={closeDeliveryRecordPdf}
               title={
                 <Group>
                   <IconFileTypePdf size={20} />
@@ -2567,10 +2567,10 @@ function ViewAsset() {
                     style={{ width: '100%', height: '75vh', border: 0, borderRadius: 8 }}
                   />
                   <Group justify='flex-end'>
-                    <Button variant='outline' onClick={closeActaPdf}>
+                    <Button variant='outline' onClick={closeDeliveryRecordPdf}>
                       Cerrar
                     </Button>
-                    <Button leftSection={<IconDownload size={16} />} onClick={downloadActaPdf}>
+                    <Button leftSection={<IconDownload size={16} />} onClick={downloadDeliveryRecordPdf}>
                       Descargar
                     </Button>
                   </Group>
