@@ -435,7 +435,18 @@ async function createOrderLocked(idRequest: number, link: SalesLink, s: SapSessi
       )
     );
   }
-  await retryOnRecordLocked(() => sapPost(s, `Drafts(${link.doc_entry})/Close`, {})).catch(() => undefined);
+  // Closing the draft runs in the same company queue and retries -311. A final failure is not silent:
+  // it is recorded in the execution log (the order already exists, so the task still completes).
+  if (String(draft.DocumentStatus ?? '') !== 'bost_Close') {
+    const createdOrder = order;
+    await withStep(
+      { idRequest, stepKind: 'sap', stepName: 'Cerrar borrador de venta', actionKey: 'sales.create_order', triggerEvent: 'on_execute', triggeredBy, idCompany: link.id_company, sapEntity: 'Drafts', requestSummary: { draft: link.doc_entry, order: createdOrder.DocEntry } },
+      () => retryOnRecordLocked(() => sapPost(s, `Drafts(${link.doc_entry})/Close`, {})),
+      () => ({ status: 'ok', sapDocEntry: link.doc_entry })
+    ).catch((e: unknown) => {
+      console.error('[sales] the sales draft could not be closed after the order was created', { draft: link.doc_entry, order: createdOrder.DocEntry, error: friendly(e) });
+    });
+  }
   await updateLink(link.id, { status: 'approved', order_doc_entry: order.DocEntry, error: null });
   return { ok: true, detail: `Pedido ${order.DocNum ?? order.DocEntry} creado en SAP` };
 }

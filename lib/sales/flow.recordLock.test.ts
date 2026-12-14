@@ -17,6 +17,8 @@ const h = vi.hoisted(() => ({
   externalLocks: 0,
   postLockAfterCreate: 0,
   patchExternalLocks: 0,
+  closeLocks: 0,
+  steps: [] as { name: string; status: string }[],
 }));
 
 vi.mock('../../dbconfig.js', () => ({ default: {} }));
@@ -41,7 +43,18 @@ vi.mock('mssql', () => {
 vi.mock('../purchases/authorization', () => ({ companySap: vi.fn(async () => ({ baseUrl: 'x', sessionId: 's' })) }));
 vi.mock('../purchases/drafts', () => ({ todayBogota: () => '2026-12-14' }));
 vi.mock('./trm', () => ({ trmBlock: async () => null }));
-vi.mock('../workflow-sap/executionLog', () => ({ withStep: async (_s: unknown, fn: () => Promise<unknown>) => fn() }));
+vi.mock('../workflow-sap/executionLog', () => ({
+  withStep: async (s: { stepName: string }, fn: () => Promise<unknown>) => {
+    try {
+      const r = await fn();
+      h.steps.push({ name: s.stepName, status: 'ok' });
+      return r;
+    } catch (e) {
+      h.steps.push({ name: s.stepName, status: 'error' });
+      throw e;
+    }
+  },
+}));
 // Same helpers, without the real 2 s / 5 s / 10 s waits.
 vi.mock('../sap/draftWrite', async () => {
   const actual = await vi.importActual<typeof import('../sap/draftWrite')>('../sap/draftWrite');
@@ -108,7 +121,18 @@ vi.mock('../sap/serviceLayer', async () => {
       });
     },
     sapPost: async (_s: unknown, path: string, body?: Record<string, unknown>) => {
-      if (path !== 'Orders') return write(() => ({}));
+      if (path !== 'Orders') {
+        if (h.closeLocks > 0) {
+          h.closeLocks--;
+          h.locks++;
+          throw lockError();
+        }
+        return write(() => {
+          const entry = Number(/Drafts\((\d+)\)/.exec(path)?.[1]);
+          Object.assign(h.drafts.get(entry) ?? {}, { DocumentStatus: 'bost_Close' });
+          return {};
+        });
+      }
       if (h.externalLocks > 0) {
         h.externalLocks--;
         h.locks++;
@@ -140,6 +164,8 @@ beforeEach(() => {
   h.externalLocks = 0;
   h.postLockAfterCreate = 0;
   h.patchExternalLocks = 0;
+  h.closeLocks = 0;
+  h.steps = [];
 });
 
 describe('Sales · create order with SAP record locks (-311)', () => {
@@ -150,7 +176,7 @@ describe('Sales · create order with SAP record locks (-311)', () => {
     expect(h.locks).toBe(0);
     expect(h.orders).toHaveLength(20);
     expect(new Set(h.orders.map((o) => o.marker)).size).toBe(20);
-    expect([...h.drafts.values()].every((d) => d.U_SEND_State === 'A')).toBe(true);
+    expect([...h.drafts.values()].every((d) => d.U_SEND_State === 'A' && d.DocumentStatus === 'bost_Close')).toBe(true);
   });
 
   it('a lock from another session on the order POST is retried and the order is created once', async () => {
@@ -183,6 +209,30 @@ describe('Sales · create order with SAP record locks (-311)', () => {
     expect(r).toEqual({ ok: true, detail: 'Pedido 4152 creado en SAP' });
     expect(h.orders).toHaveLength(1);
     expect(h.drafts.get(1163)?.U_SEND_State).toBe('A');
+  });
+
+  it('a lock on the draft Close is retried in the same queue and the draft ends closed', async () => {
+    h.closeLocks = 2;
+    const r = await createOrder(7928, 'server');
+    expect(r.ok).toBe(true);
+    expect(h.drafts.get(1163)?.DocumentStatus).toBe('bost_Close');
+    expect(h.steps.find((s) => s.name === 'Cerrar borrador de venta')?.status).toBe('ok');
+  });
+
+  it('a Close that keeps failing is recorded as an error step, not ignored; the order stays created', async () => {
+    h.closeLocks = 10;
+    const r = await createOrder(7928, 'server');
+    expect(r.ok).toBe(true);
+    expect(h.orders).toHaveLength(1);
+    expect(h.steps.find((s) => s.name === 'Cerrar borrador de venta')?.status).toBe('error');
+  });
+
+  it('an already closed draft is not closed again', async () => {
+    h.orders.push({ DocEntry: 4151, marker: 'V1164' });
+    h.drafts.set(1164, { DocEntry: 1164, CardCode: '900149596', U_SEND_State: 'A', DocumentStatus: 'bost_Close', DocumentLines: [] });
+    const r = await createOrder(7929, 'retry');
+    expect(r.ok).toBe(true);
+    expect(h.steps.some((s) => s.name === 'Cerrar borrador de venta')).toBe(false);
   });
 
   it('after the 3 retries the lock is reported as an error', async () => {
