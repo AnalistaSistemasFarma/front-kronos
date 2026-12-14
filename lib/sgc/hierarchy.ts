@@ -1,4 +1,4 @@
-import type { SgcRelationType } from './relations';
+import { SGC_REFERENCE_HINT, type SgcRelationType } from './relations';
 
 /**
  * DOCUMENTOS PADRE E HIJOS del SGC (reunión con Calidad OLP del 2026-10-19,
@@ -105,15 +105,16 @@ export interface SgcHierarchyDoc {
 export function parentChildError(parent: SgcHierarchyDoc, child: SgcHierarchyDoc, parentTypeCodes: readonly string[], parentOf: ReadonlyMap<number, number>): string | null {
   if (parent.id === child.id) return 'Un documento no puede ser padre de sí mismo.';
   if (parent.status === 'anulado' || child.status === 'anulado') return 'No se relacionan documentos anulados.';
+  // 2026-12-14: type-rule rejections suggest the non-hierarchical "Referencia" relation.
   if (isParentTypeCode(parentTypeCodes, child.documentTypeCode)) {
-    return `${child.code} es un documento padre (tipo ${child.documentTypeCode}): el documento padre no tiene padre.`;
+    return `${child.code} es un documento padre (tipo ${child.documentTypeCode}): el documento padre no tiene padre. ${SGC_REFERENCE_HINT}`;
   }
   if (!isParentTypeCode(parentTypeCodes, parent.documentTypeCode)) {
     const allowed = parentTypeCodes.length ? parentTypeCodes.join(', ') : 'ninguno configurado';
-    return `${parent.code} no es de un tipo documental padre (tipos padre de la empresa: ${allowed}).`;
+    return `${parent.code} no es de un tipo documental padre (tipos padre de la empresa: ${allowed}). ${SGC_REFERENCE_HINT}`;
   }
   const current = parentOf.get(child.id);
-  if (current !== undefined && current !== parent.id) return `${child.code} ya tiene documento padre: un hijo tiene un solo padre. Retire primero la relación actual.`;
+  if (current !== undefined && current !== parent.id) return `${child.code} ya tiene documento padre: un hijo tiene un solo padre. Retire primero la relación actual. ${SGC_REFERENCE_HINT}`;
   if (current === parent.id) return `${child.code} ya es hijo de ${parent.code}.`;
   return null;
 }

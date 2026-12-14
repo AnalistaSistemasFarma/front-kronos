@@ -19,6 +19,7 @@ import type { ValueMapRow } from './value-maps';
 import { execOnConnection } from './connections';
 import { companySapGetAll, sapCompanies, sapSourcesEnabled } from '../my-dashboards/db';
 import { familyColumnNames } from './sap-documents';
+import { nexoReadEnabled, readNexoView } from '../nexo-gss/read';
 import type { CatalogRuntimeDeps } from './source-factory';
 
 /** Value maps of the catalog (cost_factor…), reloaded with the catalog (its edits change the stamp). */
@@ -30,6 +31,7 @@ export function catalogRuntime(): CatalogRuntimeDeps {
     exec: execOnConnection,
     departmentsOf,
     sap: { enabled: sapSourcesEnabled(), companies: sapCompanies, getAll: companySapGetAll, valueMap: (key) => valueMaps.get(key) ?? [] },
+    nexo: { enabled: nexoReadEnabled(), companies: sapCompanies, readView: readNexoView },
   };
 }
 
