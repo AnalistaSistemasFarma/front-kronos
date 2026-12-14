@@ -227,7 +227,7 @@ function likePattern(text: string): string {
   return `%${text.replace(/[\\%_[]/g, (c) => `\\${c}`)}%`;
 }
 
-/** Hasta 20 usuarios ACTIVOS por nombre o correo (sin texto: los primeros 20 por nombre). */
+/** Active SynerLink users by name or email (empty query: first 100 by name). */
 export async function searchSynerlinkUsers(query: string): Promise<SynerlinkUserOption[]> {
   return withMssqlPool(async (pool) => {
     const r = await pool
@@ -235,7 +235,7 @@ export async function searchSynerlinkUsers(query: string): Promise<SynerlinkUser
       .input('q', sql.NVarChar(60), query || null)
       .input('like', sql.NVarChar(200), query ? likePattern(query) : null)
       .query<{ id: string; name: string | null; email: string }>(`
-        SELECT TOP 20 u.id, u.name, u.email
+        SELECT TOP 100 u.id, u.name, u.email
           FROM dbo.[user] u
          WHERE u.isActive = 1
            AND (@q IS NULL OR u.name LIKE @like ESCAPE '\\' OR u.email LIKE @like ESCAPE '\\')
