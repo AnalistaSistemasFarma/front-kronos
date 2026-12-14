@@ -186,19 +186,6 @@ export function toOccurrences(dates: string[], startTime: string, endTime: strin
 }
 
 /**
- * Module-wide booking limit (Cristian Baldión, 2026-12-14): nobody can book
- * more than one week ahead, in any room, single or recurring. A room's own
- * window can be shorter, never longer.
- */
-export const MAX_ADVANCE_DAYS = 7;
-
-/** Booking window actually applied to a room: its own window capped at MAX_ADVANCE_DAYS. */
-export function effectiveWindowDays(roomWindowDays: number): number {
-  const n = Number.isFinite(roomWindowDays) && roomWindowDays > 0 ? Math.floor(roomWindowDays) : MAX_ADVANCE_DAYS;
-  return Math.min(n, MAX_ADVANCE_DAYS);
-}
-
-/**
  * Booking window (BookingWindowInDays): Exchange rejects the whole series if
  * it ends outside it, and a single booking outside it may be silently
  * declined. Returns the last allowed date.
@@ -207,15 +194,12 @@ export function maxWindowDate(today: string, windowDays: number): string {
   return addDays(today, windowDays);
 }
 
-export function validateWindow(dates: string[], today: string, roomWindowDays: number, roomName: string): void {
-  const windowDays = effectiveWindowDays(roomWindowDays);
+export function validateWindow(dates: string[], today: string, windowDays: number, roomName: string): void {
   const max = maxWindowDate(today, windowDays);
   const last = dates[dates.length - 1];
   if (last > max) {
     throw new BookingError(
-      windowDays === MAX_ADVANCE_DAYS
-        ? `Las salas se reservan con máximo una semana de anticipación: la fecha máxima permitida es ${max}.`
-        : `${roomName} acepta reservas hasta ${windowDays} días adelante: la fecha máxima permitida es ${max}.`,
+      `${roomName} acepta reservas hasta ${windowDays} días adelante: la fecha máxima permitida es ${max}.`,
       400,
       { code: 'WINDOW', maxDate: max, windowDays }
     );

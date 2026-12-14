@@ -19,7 +19,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import { IconAlertTriangle, IconCalendarPlus, IconLock } from '@tabler/icons-react';
 import DayPicker from './DayPicker';
 import { addDays, addYears, formatTime12h, timeOptions } from '../../lib/rooms/dates';
-import { MAX_ADVANCE_DAYS, effectiveWindowDays, type RecurrenceType } from '../../lib/rooms/rules';
+import type { RecurrenceType } from '../../lib/rooms/rules';
 
 export interface RoomOption {
   id: string;
@@ -98,7 +98,7 @@ export default function BookingDrawer({
   }, [opened, initialRoom, initialDate, today, rooms]);
 
   const room = rooms.find((r) => r.id === roomId) ?? null;
-  const maxDate = addDays(today, room ? effectiveWindowDays(room.windowDays) : MAX_ADVANCE_DAYS);
+  const maxDate = room ? addDays(today, room.windowDays) : addDays(today, 15);
   const seriesCap = date ? addDays(addYears(date, 1), -1) : maxDate;
   const maxSeries = maxDate < seriesCap ? maxDate : seriesCap;
 
@@ -218,7 +218,7 @@ export default function BookingDrawer({
           min={today}
           max={maxDate}
           onChange={(e) => setDate(e.currentTarget.value)}
-          description={`Se reserva con máximo una semana de anticipación: hasta el ${maxDate}.`}
+          description={room ? `${room.name} acepta reservas hasta el ${maxDate}.` : undefined}
           required
         />
         <Group grow>
@@ -301,7 +301,7 @@ export default function BookingDrawer({
             min={date}
             max={maxSeries}
             onChange={(e) => setUntil(e.currentTarget.value)}
-            description={`Toda la serie debe quedar dentro de una semana: hoy se puede hasta el ${maxSeries}.`}
+            description={`Máximo 1 año. Por la ventana de la sala, hoy se puede hasta el ${maxSeries}.`}
             required
           />
         )}
