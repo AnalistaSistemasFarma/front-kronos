@@ -1064,11 +1064,11 @@ function RequestBoard() {
 
       try {
         const ids = allTickets.map((t) => t.id).filter((n) => Number.isInteger(n));
-        if (ids.length > 0) {
+        {
           const messagingResponse = await fetch('/api/requests-general/messaging-report', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ids }),
+            body: JSON.stringify({ ids, includeFlow: true }),
           });
 
           if (messagingResponse.ok) {
