@@ -6,11 +6,13 @@
  * data of the person who opens it. Lists own pages, pages shared with me and, for administrators, the
  * pending share requests. Access: subprocess /process/my-dashboards (checked by /api/my-dashboards).
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Alert, Anchor, Badge, Button, Card, Group, Loader, SimpleGrid, Stack, Table, Text, Textarea, TextInput } from '@mantine/core';
-import { IconLayoutDashboard, IconPlus } from '@tabler/icons-react';
+import { Alert, Anchor, Badge, Button, Card, Code, Collapse, Group, Loader, SegmentedControl, SimpleGrid, Stack, Table, Text, Textarea, TextInput } from '@mantine/core';
+import { IconCode, IconLayoutDashboard, IconPlus } from '@tabler/icons-react';
 import DashboardPageShell from '@/components/dashboard/DashboardPageShell';
+import DashboardBuilder, { newBlock } from '@/components/my-dashboards/DashboardBuilder';
+import { buildPageSpec, type BuilderPage, type BuilderSource } from '@/lib/my-dashboards/builder';
 
 interface PageItem {
   id: number;
@@ -20,13 +22,6 @@ interface PageItem {
   authorAgentCode: string | null;
   updatedAt: string;
   version: number | null;
-}
-
-interface SourceItem {
-  key: string;
-  label: string;
-  description: string | null;
-  ownerArea: string;
 }
 
 interface PendingShare {
@@ -51,12 +46,27 @@ const dateText = (iso: string) => new Date(iso).toLocaleDateString('es-CO', { ye
 
 export default function MyDashboardsPage() {
   const [pages, setPages] = useState<PageItem[] | null>(null);
-  const [sources, setSources] = useState<SourceItem[]>([]);
+  const [sources, setSources] = useState<BuilderSource[]>([]);
   const [queue, setQueue] = useState<PendingShare[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState('');
   const [spec, setSpec] = useState(STARTER);
+  /** builder = controls (default, 2026-12-14); code = hand-written definition (advanced). */
+  const [mode, setMode] = useState<'builder' | 'code'>('builder');
+  const [builder, setBuilder] = useState<BuilderPage>({ blocks: [], slicers: [], dateRange: null });
+  const [showSpec, setShowSpec] = useState(false);
+  const builtSpec = useMemo(() => buildPageSpec(builder, sources), [builder, sources]);
+  const specToSave = mode === 'builder' ? (builtSpec ?? '') : spec;
+
+  /** «Usar en un tablero» on a source card: opens the builder with a chart of that source. */
+  const startWith = (sourceKey: string) => {
+    const source = sources.find((s) => s.key === sourceKey);
+    setCreating(true);
+    setMode('builder');
+    setBuilder((b) => ({ ...b, blocks: [...b.blocks, newBlock(source?.model ? 'chart' : 'list', sources, sourceKey)] }));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
   const [saving, setSaving] = useState(false);
   const [deciding, setDeciding] = useState<number | null>(null);
 
@@ -84,7 +94,7 @@ export default function MyDashboardsPage() {
     const r = await fetch('/api/my-dashboards', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, spec }),
+      body: JSON.stringify({ title, spec: specToSave }),
     });
     const d = await r.json().catch(() => ({}));
     setSaving(false);
@@ -137,23 +147,56 @@ export default function MyDashboardsPage() {
             <Card withBorder radius='md' p='md'>
               <Stack gap='sm'>
                 <TextInput label='Título' value={title} onChange={(e) => setTitle(e.currentTarget.value)} maxLength={200} />
-                <Textarea
-                  label='Definición'
-                  description='Lenguaje OpenUI. Componentes: Stack, SourceTable, SourceChart, SourceStat, PivotTable, Slicer (filtro) y DateRange (fechas). Un agente también puede crearlo por usted.'
-                  value={spec}
-                  onChange={(e) => setSpec(e.currentTarget.value)}
-                  autosize
-                  minRows={6}
-                  styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 16 } }}
+                <SegmentedControl
+                  value={mode}
+                  onChange={(v) => {
+                    // Going to the code view starts from what the controls built, so nothing is lost.
+                    if (v === 'code' && builtSpec) setSpec(builtSpec);
+                    setMode(v as 'builder' | 'code');
+                  }}
+                  data={[
+                    { value: 'builder', label: 'Armar con controles' },
+                    { value: 'code', label: 'Escribir definición (avanzado)' },
+                  ]}
+                  style={{ alignSelf: 'flex-start' }}
                 />
-                <Text size='xs' c='dimmed'>
-                  Orígenes que usted puede usar: {sources.map((s) => s.key).join(', ') || 'ninguno'}.
-                </Text>
+                {mode === 'builder' ? (
+                  <>
+                    <DashboardBuilder sources={sources} value={builder} onChange={setBuilder} />
+                    {builtSpec && (
+                      <div>
+                        <Button size='compact-xs' variant='subtle' leftSection={<IconCode size={14} />} onClick={() => setShowSpec((v) => !v)}>
+                          {showSpec ? 'Ocultar definición generada' : 'Ver definición generada'}
+                        </Button>
+                        <Collapse in={showSpec}>
+                          <Code block mt={6}>
+                            {builtSpec}
+                          </Code>
+                        </Collapse>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <Textarea
+                      label='Definición'
+                      description='Lenguaje OpenUI. Componentes: Stack, SourceTable, SourceChart, SourceStat, PivotTable, Slicer (filtro) y DateRange (fechas). Un agente también puede crearlo por usted.'
+                      value={spec}
+                      onChange={(e) => setSpec(e.currentTarget.value)}
+                      autosize
+                      minRows={6}
+                      styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 16 } }}
+                    />
+                    <Text size='xs' c='dimmed'>
+                      Orígenes que usted puede usar: {sources.map((s) => s.key).join(', ') || 'ninguno'}.
+                    </Text>
+                  </>
+                )}
                 <Group justify='flex-end'>
                   <Button variant='default' onClick={() => setCreating(false)}>
                     Cancelar
                   </Button>
-                  <Button loading={saving} onClick={() => void create()} disabled={!title.trim() || !spec.trim()}>
+                  <Button loading={saving} onClick={() => void create()} disabled={!title.trim() || !specToSave.trim()}>
                     Guardar tablero privado
                   </Button>
                 </Group>
@@ -200,9 +243,15 @@ export default function MyDashboardsPage() {
                         {s.description}
                       </Text>
                     )}
-                    <Text size='xs' c='dimmed' mt={4}>
-                      Área dueña: {s.ownerArea}
-                    </Text>
+                    <Group justify='space-between' align='flex-end' mt={4} wrap='nowrap'>
+                      <Text size='xs' c='dimmed'>
+                        Área dueña: {s.ownerArea}
+                        {s.model ? ` · ${s.model.dimensions.length} campos y ${s.model.measures.length} medidas` : ''}
+                      </Text>
+                      <Button size='compact-xs' variant='light' onClick={() => startWith(s.key)}>
+                        Usar en un tablero
+                      </Button>
+                    </Group>
                   </Card>
                 ))}
               </SimpleGrid>

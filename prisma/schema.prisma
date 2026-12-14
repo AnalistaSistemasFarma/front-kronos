@@ -6300,9 +6300,27 @@ model NexoReportView {
   updated_by          String?   @db.NVarChar(320)
   updated_at          DateTime? @db.DateTime2
 
-  users NexoReportUserView[]
+  users   NexoReportUserView[]
+  people  NexoReportViewPerson[]
 
   @@map("nexo_report_view")
+  @@schema("dbo")
+}
+
+/// SynerLink people ([user]) who may see this published report view inside SynerLink.
+/// Script: prisma/manual/2026-12-14-nexo-report-view-people-*.sql. Distinct from nexo_report_user
+/// (Power Automate technical accounts).
+model NexoReportViewPerson {
+  id_nexo_report_view Int
+  id_user             String   @db.NVarChar(255)
+  created_by          String?  @db.NVarChar(320)
+  created_at          DateTime @default(dbgenerated("sysutcdatetime()"), map: "nexo_report_view_person_created_at_df") @db.DateTime2
+
+  view NexoReportView @relation(fields: [id_nexo_report_view], references: [id_nexo_report_view], onDelete: Cascade, onUpdate: NoAction, map: "nexo_report_view_person_view_fkey")
+
+  @@id([id_nexo_report_view, id_user], map: "nexo_report_view_person_pkey")
+  @@index([id_user], map: "nexo_report_view_person_user_idx")
+  @@map("nexo_report_view_person")
   @@schema("dbo")
 }
 
