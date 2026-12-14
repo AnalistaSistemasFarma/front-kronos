@@ -2,12 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import { Alert, Button, Group, Loader, Modal, Stack, Text, Textarea } from '@mantine/core';
-import { IconAlertTriangle, IconHierarchy2, IconInfoCircle } from '@tabler/icons-react';
+import { IconAlertTriangle, IconHierarchy2, IconInfoCircle, IconLink } from '@tabler/icons-react';
 import SgcSelect from '../SgcSelect';
 import { sgcSend, useSgcFetch } from '../useSgcFetch';
 import type { SgcParentOptions } from '../../../lib/sgc/db/relations';
 import { hierarchyRelationFor } from '../../../lib/sgc/hierarchy';
-import { SGC_RELATION_LABELS } from '../../../lib/sgc/relations';
+import { SGC_REFERENCE_TYPE, SGC_RELATION_LABELS } from '../../../lib/sgc/relations';
 
 /**
  * «RELACIONAR CON PADRE» (documentos padre e hijos, 2026-10-19): la misma
@@ -16,6 +16,9 @@ import { SGC_RELATION_LABELS } from '../../../lib/sgc/relations';
  * teclado. Solo Calidad. Pide el motivo (queda en la auditoría) y muestra la
  * regla que impide relacionar: el padre no tiene padre, un hijo tiene un solo
  * padre y el padre debe ser de un tipo padre.
+ *
+ * 2026-12-14: when the parent/child rules block the link (e.g. two procedures),
+ * the modal offers the non-hierarchical "Referencia" relation instead.
  */
 export interface SgcParentLinkTarget {
   idDocument: number;
@@ -54,6 +57,23 @@ export default function SgcParentLinkModal({
   const presetInvalid = Boolean(o && presetParent && !o.candidates.some((c) => c.idDocument === presetParent.idDocument));
   const relationLabel = o && parent ? SGC_RELATION_LABELS[hierarchyRelationFor(parent.idDocument, o.document.idDocument, o.document.documentTypeCode).type] : null;
   const blocked = !o || o.isParentType || Boolean(o.parent) || presetInvalid;
+  // Reference alternative: needs a concrete other document (the one the child was dropped on, or the chosen parent).
+  const referenceTarget: SgcParentLinkTarget | null = presetParent ?? (parent ? { idDocument: parent.idDocument, code: parent.code } : null);
+  const offerReference = Boolean(o && referenceTarget && referenceTarget.idDocument !== o.document.idDocument && (blocked || error));
+
+  const saveReference = async () => {
+    if (!o || !referenceTarget) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await sgcSend('/api/sgc/relations', 'POST', { idSource: o.document.idDocument, idTarget: referenceTarget.idDocument, type: SGC_REFERENCE_TYPE, reason });
+      onDone(`${o.document.code} quedó relacionado como Referencia con ${referenceTarget.code} (sin jerarquía).`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const save = async () => {
     if (!o || !parent) return;
@@ -95,7 +115,7 @@ export default function SgcParentLinkModal({
         )}
         {o && presetParent && presetInvalid && !o.isParentType && !o.parent && (
           <Alert color='orange' icon={<IconInfoCircle size={16} />} data-testid='sgc-padre-no-es-padre'>
-            {presetParent.code} no es un documento padre vigente (tipos padre de la empresa: {o.parentTypeCodes.join(', ') || 'ninguno configurado'}). Suelte el documento sobre un procedimiento.
+            {presetParent.code} no es un documento padre vigente (tipos padre de la empresa: {o.parentTypeCodes.join(', ') || 'ninguno configurado'}). Para un hijo, suéltelo sobre un procedimiento.
           </Alert>
         )}
         {o && !blocked && (
@@ -127,10 +147,33 @@ export default function SgcParentLinkModal({
             <Textarea autoComplete='off' data-1p-ignore='true' data-lpignore='true' label='Motivo' description='Queda en la auditoría (mínimo 10 caracteres).' autosize minRows={2} value={reason} onChange={(e) => setReason(e.currentTarget.value)} data-testid='sgc-padre-motivo' />
           </>
         )}
+        {offerReference && o && referenceTarget && (
+          <Alert color='violet' variant='light' icon={<IconLink size={16} />} data-testid='sgc-padre-alternativa-referencia'>
+            <Text size='sm'>
+              ¿Solo se citan entre sí? Relacione{' '}
+              <Text span ff='monospace' fw={700}>
+                {o.document.code}
+              </Text>{' '}
+              con{' '}
+              <Text span ff='monospace' fw={700}>
+                {referenceTarget.code}
+              </Text>{' '}
+              como <b>Referencia</b>: no crea jerarquía ni hereda nada.
+            </Text>
+          </Alert>
+        )}
+        {offerReference && blocked && (
+          <Textarea autoComplete='off' data-1p-ignore='true' data-lpignore='true' label='Motivo' description='Queda en la auditoría (mínimo 10 caracteres).' autosize minRows={2} value={reason} onChange={(e) => setReason(e.currentTarget.value)} data-testid='sgc-referencia-motivo' />
+        )}
         <Group justify='flex-end'>
           <Button variant='default' onClick={onClose}>
             Cancelar
           </Button>
+          {offerReference && (
+            <Button color='violet' variant='light' leftSection={<IconLink size={16} />} loading={busy} disabled={reason.trim().length < 10} onClick={saveReference} data-testid='sgc-referencia-guardar'>
+              Relacionar como Referencia
+            </Button>
+          )}
           {!blocked && (
             <Button leftSection={<IconHierarchy2 size={16} />} loading={busy} disabled={!parent || reason.trim().length < 10} onClick={save} data-testid='sgc-padre-guardar'>
               Relacionar
