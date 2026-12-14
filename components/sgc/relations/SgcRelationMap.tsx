@@ -117,6 +117,8 @@ function MapCanvas({ company, graph, showObsolete, setShowObsolete, onChanged }:
   const [docType, setDocType] = useState<string | null>(null);
   const [relTypes, setRelTypes] = useState<string[]>([]);
   const [onlyConnected, setOnlyConnected] = useState(false);
+  // 2026-12-14: show/hide the non-hierarchical "Referencia" edges (hierarchy is unchanged).
+  const [showReferences, setShowReferences] = useState(true);
   const [query, setQuery] = useState('');
   const [highlight, setHighlight] = useState<number | null>(null);
   const [notFound, setNotFound] = useState(false);
@@ -138,8 +140,9 @@ function MapCanvas({ company, graph, showObsolete, setShowObsolete, onChanged }:
         idDocumentType: docType ? Number(docType) : null,
         relationTypes: relTypes as SgcRelationType[],
         onlyConnected,
+        hideReferences: !showReferences,
       }),
-    [graph, processType, process, docType, relTypes, onlyConnected]
+    [graph, processType, process, docType, relTypes, onlyConnected, showReferences]
   );
   const positions = useMemo(() => initialLayout(graph.nodes, graph.layout, graph.processTypeOrder), [graph]);
 
@@ -183,6 +186,7 @@ function MapCanvas({ company, graph, showObsolete, setShowObsolete, onChanged }:
           style: { stroke: st.color, strokeWidth: 2, strokeDasharray: st.dash ?? undefined },
           markerEnd: { type: MarkerType.ArrowClosed, color: st.color },
           data: { type: e.type },
+          className: `sgc-edge-${e.type}`,
         };
       }),
     [filtered]
@@ -233,12 +237,13 @@ function MapCanvas({ company, graph, showObsolete, setShowObsolete, onChanged }:
           <MultiSelect comboboxProps={sgcTouchComboboxProps()} label='Tipo de relación' data={SGC_RELATION_TYPES.map((t) => ({ value: t, label: SGC_RELATION_LABELS[t] }))} value={relTypes} onChange={setRelTypes} clearable w={240} />
           <Stack gap={4}>
             <Switch label='Solo relacionados' checked={onlyConnected} onChange={(e) => setOnlyConnected(e.currentTarget.checked)} />
+            <Switch label='Mostrar referencias' checked={showReferences} onChange={(e) => setShowReferences(e.currentTarget.checked)} data-testid='sgc-mapa-referencias' />
             {company.canQuality && <Switch label='Incluir obsoletos' checked={showObsolete} onChange={(e) => setShowObsolete(e.currentTarget.checked)} data-testid='sgc-mapa-obsoletos' />}
           </Stack>
         </Group>
         {company.canQuality && (
           <Text size='xs' c='dimmed' mt='xs' data-testid='sgc-mapa-ayuda-arrastre'>
-            <IconHierarchy2 size={12} style={{ verticalAlign: 'middle' }} /> Para relacionar un formato o instructivo con su procedimiento, arrástrelo y suéltelo sobre el procedimiento (marcado «Padre»). En el celular, use «Relacionar con padre» en la ficha o en el árbol documental.
+            <IconHierarchy2 size={12} style={{ verticalAlign: 'middle' }} /> Para relacionar un formato o instructivo con su procedimiento, arrástrelo y suéltelo sobre el procedimiento (marcado «Padre»). En el celular, use «Relacionar con padre» en la ficha o en el árbol documental. Si los documentos solo se citan entre sí (por ejemplo, dos procedimientos), relaciónelos como Referencia: línea punteada violeta, sin jerarquía.
           </Text>
         )}
         {linked && (
@@ -255,7 +260,7 @@ function MapCanvas({ company, graph, showObsolete, setShowObsolete, onChanged }:
               <Text size='xs'>{SGC_RELATION_LABELS[t]}</Text>
             </Group>
           ))}
-          <Text size='xs' c='dimmed' data-testid='sgc-mapa-conteo'>
+          <Text size='xs' c='dimmed' data-testid='sgc-mapa-conteo' data-references={filtered.edges.filter((e) => e.type === 'referencia').length}>
             {filtered.nodes.length} documento(s) · {filtered.edges.length} relación(es)
           </Text>
         </Group>
