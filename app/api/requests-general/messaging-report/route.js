@@ -6,8 +6,9 @@ import { sql, withMssqlPool } from "../../../../lib/mssqlPool";
 export async function POST(req) {
   try {
     const session = await getServerSession(authOptions);
-    const userId = Number(session?.user?.id);
-    if (!Number.isInteger(userId) || userId <= 0) {
+    // User ids are cuid strings, not numbers.
+    const userId = session?.user?.id ? String(session.user.id) : "";
+    if (!userId) {
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });
     }
 
@@ -39,7 +40,7 @@ export async function POST(req) {
         scopeConditions.push(`rg.id IN (${idParams})`);
       }
       if (includeFlow) {
-        request.input("userId", sql.Int, userId);
+        request.input("userId", sql.NVarChar(50), userId);
         scopeConditions.push(`pc.id IN (
             SELECT tpc.id_process_category
             FROM user_task_request_general utrg
