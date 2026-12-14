@@ -159,7 +159,7 @@ export function registerSalesOfferTool(server: McpServer, ctx: Ctx): void {
         await ctx.audit.log({ ...base, outcome: ok ? 'ok' : r.status === 401 || r.status === 403 ? 'denied' : 'error', rows: ok ? 1 : 0, ...(ok ? {} : { error: String(r.body.error ?? r.status) }) });
         return {
           ...(ok ? {} : { isError: true }),
-          content: [{ type: 'text' as const, text: JSON.stringify(ok ? r.body : { rechazado: true, http: r.status, ...r.body }, null, 2) }],
+          content: [{ type: 'text' as const, text: JSON.stringify(ok ? r.body : { rejected: true, http: r.status, ...r.body }, null, 2) }],
         };
       } catch (err) {
         const rejected = err instanceof SalesOfferRejection;

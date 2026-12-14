@@ -240,7 +240,7 @@ export async function createAgentDraftOffer(input: AgentOfferInput, deps: AgentO
   if (!access?.endpoint) throw new AgentOfferRejection('La persona no tiene el permiso Ventas · Gestionar ofertas en esta empresa.', 403);
   const conf = await deps.salesCompanyConfig(input.companyId);
   if (!conf?.activo || !conf.processOferta) throw new AgentOfferRejection('La empresa no tiene configurado el flujo de oferta de venta.');
-  const opts = { descripcionEditable: conf.descripcionEditable, exigeOc: conf.exigeOc, allowLineDiscount: conf.allowLineDiscount };
+  const opts = { descripcionEditable: conf.descripcionEditable, exigeOc: conf.exigeOc, allowLineDiscount: conf.allowLineDiscount }; // english-check-ignore: legacy SalesCompanyConfig/OfferOptions field
 
   const cardCode = String(input.header.CardCode ?? '').trim().slice(0, 50);
   const reference = String(input.header.NumAtCard ?? '').trim().slice(0, 100);
@@ -271,7 +271,7 @@ export async function createAgentDraftOffer(input: AgentOfferInput, deps: AgentO
       cardCode,
       input: toImportLines(input.lines),
       matchByDescription: false,
-      descripcionEditable: conf.descripcionEditable,
+      descripcionEditable: conf.descripcionEditable, // english-check-ignore: legacy SalesCompanyConfig/OfferOptions field
       priceListDefault: conf.priceListDefault ?? null,
       defaultWarehouse: conf.defaultWarehouse ?? null,
     });

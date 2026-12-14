@@ -19,7 +19,7 @@ import {
 } from './agentDraftOffer';
 
 const conf = {
-  idCompany: 3, activo: true, validaPrecio: true, processOferta: 415, processDirecta: 371, descripcionEditable: true,
+  idCompany: 3, activo: true, validaPrecio: true, processOferta: 415, processDirecta: 371, descripcionEditable: true, // english-check-ignore: legacy SalesCompanyConfig/OfferOptions field
   priceListDefault: 32, exigeOc: true, defaultWarehouse: null, allowLineDiscount: false,
 };
 
