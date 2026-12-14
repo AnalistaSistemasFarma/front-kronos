@@ -16,6 +16,7 @@ import { CHAT_APPROVAL_TOOLS } from '../src/tools/chatApproval.js';
 import { TICKET_RESOLVE_TOOLS } from '../src/tools/ticketResolve.js';
 import { AGENT_MESSAGE_TOOLS } from '../src/tools/agentMessage.js';
 import { DASHBOARD_TOOLS } from '../src/tools/dashboards.js';
+import { ATTENDANCE_TOOLS } from '../src/tools/attendance.js';
 import { CORREO_AGENTE_TOOLS } from '../src/tools/correoAgente.js';
 import { IA_ACCESS_TOOL } from '../src/tools/iaAccess.js';
 import { PROYECTOS_TOOLS } from '../src/tools/proyectos.js';
@@ -109,6 +110,8 @@ describe('catálogo api_permission (semilla) frente a las herramientas del MCP',
       .filter((t) => !(CHAT_APPROVAL_TOOLS as readonly string[]).includes(t))
       // kronos_log_agent_decision (2026-12-21) is seeded by 2026-12-21-agent-execution-log-*.sql.
       .filter((t) => !(AGENT_LOG_TOOLS as readonly string[]).includes(t))
+      // attendance_* (2026-12-14) are seeded by 2026-12-14-attendance-api-permissions-TEST.sql.
+      .filter((t) => !(ATTENDANCE_TOOLS as readonly string[]).includes(t))
       .sort();
     expect(conocidas).toHaveLength(58);
     expect(filas(sqlDe('2026-11-09-permisos-api-PRUEBAS.sql')).map((f) => f.code).sort()).toEqual(conocidas);
