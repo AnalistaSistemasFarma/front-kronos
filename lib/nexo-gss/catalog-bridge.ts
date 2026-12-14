@@ -1,8 +1,8 @@
 /**
- * Bridges «Vistas y reportes» → Catálogo de datos / Mis tableros.
+ * Bridges published Nexo report views to the data catalog and the personal dashboards.
  * When a report view is published and SynerLink people are assigned, ensure a
- * catalog source (origin nexo_view) exists so those people can pick it as
- * Origen de datos in Mis tableros (and the agent can draw blocks from it).
+ * catalog source (origin nexo_view) exists so those people can pick it as a
+ * data origin in their dashboards (and the agent can draw blocks from it).
  */
 import 'server-only';
 import {

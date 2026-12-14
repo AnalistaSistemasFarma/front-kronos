@@ -499,7 +499,7 @@ export default function ReportViewsPanel() {
       </header>
 
       <Text size='sm' c='dimmed' mb='md'>
-        Lo más simple: en <strong>Vistas</strong> abra la vista → <strong>Quién puede verla</strong> → elija cualquier persona de SynerLink y arrástrela a «Con permiso». Esa vista queda disponible como origen en <strong>Mis tableros</strong> para esas personas.
+        Lo más simple: en <strong>{'Vistas'}</strong> abra la vista → <strong>Quién puede verla</strong> → elija cualquier persona de SynerLink y arrástrela a «Con permiso». Esa vista queda disponible como origen en <strong>Mis tableros</strong> para esas personas.
       </Text>
 
       {error && (
