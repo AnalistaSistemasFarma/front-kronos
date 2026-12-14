@@ -18,6 +18,9 @@ export const DEFAULT_WINDOW_DAYS = 15;
  */
 const KNOWN_WINDOWS: Record<string, number> = { quietroom: 10 };
 
+/** Site used for rooms that come from SALAS_ROOMS (before the catalog exists). */
+export const DEFAULT_SITE_NAME = 'Sede principal';
+
 export interface Room {
   /** Public id (mailbox local part, lowercase). */
   id: string;
@@ -26,6 +29,9 @@ export interface Room {
   name: string;
   /** How many days ahead the room accepts bookings. */
   windowDays: number;
+  /** Site (sede) the room belongs to; 0 when it comes from SALAS_ROOMS. */
+  siteId: number;
+  siteName: string;
 }
 
 /** Browser-safe view. */
@@ -33,9 +39,16 @@ export interface PublicRoom {
   id: string;
   name: string;
   windowDays: number;
+  siteId: number;
+  siteName: string;
 }
 
-const MAILBOX_RE = /^[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,253}\.[a-z]{2,}$/;
+export interface Site {
+  id: number;
+  name: string;
+}
+
+export const MAILBOX_RE = /^[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,253}\.[a-z]{2,}$/;
 
 function validDays(value: string | undefined): number | null {
   if (!value) return null;
@@ -68,13 +81,13 @@ export function parseRooms(raw: string | undefined, windowsRaw?: string): Room[]
     const name = (nameRaw ?? '').trim() || id;
     const windowDays =
       validDays(daysRaw) ?? windows.get(mailbox) ?? KNOWN_WINDOWS[id] ?? DEFAULT_WINDOW_DAYS;
-    rooms.push({ id, mailbox, name, windowDays });
+    rooms.push({ id, mailbox, name, windowDays, siteId: 0, siteName: DEFAULT_SITE_NAME });
   }
   return rooms;
 }
 
 export function toPublicRooms(rooms: Room[]): PublicRoom[] {
-  return rooms.map(({ id, name, windowDays }) => ({ id, name, windowDays }));
+  return rooms.map(({ id, name, windowDays, siteId, siteName }) => ({ id, name, windowDays, siteId, siteName }));
 }
 
 /** Is the environment in read-only mode? */

@@ -2,22 +2,18 @@ import { getServerSession } from 'next-auth';
 import { NextResponse } from 'next/server';
 import { authOptions } from '../../auth/[...nextauth]/route';
 import { getRoomsLevel } from '../../../../lib/rooms/access';
-import {
-  READ_ONLY_MESSAGE,
-  environmentRooms,
-  graphCredentials,
-  isReadOnly,
-  toPublicRooms,
-} from '../../../../lib/rooms/config';
+import { loadCatalog } from '../../../../lib/rooms/catalog';
+import { READ_ONLY_MESSAGE, graphCredentials, isReadOnly, toPublicRooms } from '../../../../lib/rooms/config';
 import { todayBogota } from '../../../../lib/rooms/dates';
+import { isRoomManager } from '../../../../lib/rooms/managers';
 import { errorResponse } from '../../../../lib/rooms/response';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Module configuration for the browser: user level, rooms (id, name and
- * window; never the mailbox), read-only mode and today's date in Bogotá.
- * Exposes no secrets.
+ * Module configuration for the browser: user level, whether the user can
+ * manage rooms, sites and rooms (never the mailbox), read-only mode and
+ * today's date in Bogotá. Exposes no secrets.
  */
 export async function GET() {
   try {
@@ -27,15 +23,18 @@ export async function GET() {
     const level = await getRoomsLevel(session.user.email);
     if (!level) return NextResponse.json({ level: null }, { headers: { 'Cache-Control': 'no-store' } });
 
-    const rooms = environmentRooms();
+    const catalog = await loadCatalog();
     return NextResponse.json(
       {
         level,
-        configured: Boolean(graphCredentials()) && rooms.length > 0,
+        canManageRooms: isRoomManager(session.user.email),
+        catalogReady: catalog.persistent,
+        configured: Boolean(graphCredentials()),
         readOnly: isReadOnly(),
         readOnlyMessage: READ_ONLY_MESSAGE,
         today: todayBogota(),
-        rooms: toPublicRooms(rooms),
+        sites: catalog.sites,
+        rooms: toPublicRooms(catalog.rooms),
       },
       { headers: { 'Cache-Control': 'no-store' } }
     );
