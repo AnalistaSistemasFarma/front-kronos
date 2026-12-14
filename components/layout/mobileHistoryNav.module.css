@@ -1,0 +1,93 @@
+/* Mobile back / forward pills (2026-12-13). Same glass look as `.allLink` in
+   components/proyectos/projectsBubble.module.css («Proyectos ↗»), smaller and without the ring. */
+.bar {
+  --item-bg: rgba(255, 255, 255, 0.72);
+  --item-line: rgba(15, 23, 42, 0.12);
+  --item-text: var(--app-text, #0f172a);
+  --surface-sheen: rgba(255, 255, 255, 0.45);
+  --glass-highlight: rgba(255, 255, 255, 0.9);
+  --shadow: rgba(15, 23, 42, 0.16);
+  --glow: var(--mantine-primary-color-filled);
+  display: none;
+}
+
+:global([data-mantine-color-scheme='dark']) .bar {
+  --item-bg: rgba(15, 23, 42, 0.72);
+  --item-line: rgba(203, 213, 225, 0.18);
+  --item-text: rgba(241, 245, 249, 0.95);
+  --surface-sheen: rgba(255, 255, 255, 0.06);
+  --glass-highlight: rgba(255, 255, 255, 0.14);
+  --shadow: rgba(0, 0, 0, 0.45);
+  --glow: color-mix(in srgb, var(--mantine-primary-color-filled) 48%, #ffffff);
+}
+
+/* Phones and tablets only: the same breakpoint as the chat and Correo (62em). */
+@media (max-width: 61.99em) {
+  .bar {
+    position: fixed;
+    left: 50%;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    z-index: 90;
+    display: inline-flex;
+    gap: 8px;
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
+}
+
+/* Full-screen chat (composer at the bottom) and open keyboard: no buttons.
+   The room at the end of the page lives in app/globals.css (body rules cannot go in a module). */
+:global(html.chat-inmersivo) .bar,
+:global(html.teclado-abierto) .bar {
+  display: none;
+}
+
+.pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--item-text);
+  border: 1px solid var(--item-line);
+  background: linear-gradient(180deg, var(--surface-sheen) 0%, transparent 100%), var(--item-bg);
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  box-shadow:
+    0 4px 14px -6px var(--shadow),
+    inset 0 1px 1px var(--glass-highlight);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 220ms ease,
+    opacity 160ms ease;
+}
+
+.pill:active:not(:disabled) {
+  transform: scale(0.95);
+  box-shadow:
+    0 0 14px -4px var(--glow),
+    inset 0 1px 1px var(--glass-highlight);
+}
+
+.pill:focus-visible {
+  outline: 2px solid var(--glow);
+  outline-offset: 2px;
+}
+
+.pill:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pill {
+    transition: none;
+  }
+}
