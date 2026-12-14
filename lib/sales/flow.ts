@@ -389,8 +389,8 @@ async function createOrderLocked(idRequest: number, link: SalesLink, s: SapSessi
     if (state == null || !['B', 'AP', 'AE', 'AEDA'].includes(state)) {
       return { ok: false, error: `La oferta no está en un estado que permita crear el pedido (estado: ${String(draft.U_SEND_State ?? 'sin estado')}).` };
     }
-    // «Sin TRM» deja la oferta en publish_error: así el borrador queda «Represado» en
-    // Ventas › Automatización con el mensaje y «Reintentar» (2026-11-05).
+    // A missing exchange rate leaves the offer in publish_error, so the draft shows as held in
+    // the sales automation panel with the message and its retry action (2026-11-05).
     const blocked = async (error: string): Promise<ExecResult> => {
       await updateLink(link.id, { status: 'publish_error', error }).catch(() => undefined);
       return { ok: false, error };
@@ -398,8 +398,8 @@ async function createOrderLocked(idRequest: number, link: SalesLink, s: SapSessi
     const today = todayBogota();
     const sinTrm = await trmBlock(s, link.id_company, today);
     if (sinTrm) return await blocked(sinTrm);
-    // RN 2026-11-05: la dirección nunca bloquea. El pedido lleva el ShipToCode del borrador o el
-    // resuelto en la ficha del cliente, y lo que falte en AddressExtension sale de esa dirección.
+    // Business rule 2026-11-05: the address never blocks. The order carries the draft ShipToCode or the
+    // one resolved from the customer record, and missing AddressExtension fields come from that address.
     const payload = buildOrderPayload(draft, today, await shipInfoOf(s, draft.CardCode));
     order = await withStep(
       { idRequest, stepKind: 'sap', stepName: 'Crear pedido de venta', actionKey: 'sales.create_order', triggerEvent: 'on_execute', triggeredBy, idCompany: link.id_company, sapEntity: 'Orders', requestSummary: { borrador: link.doc_entry, lineas: payload.DocumentLines.length } },
