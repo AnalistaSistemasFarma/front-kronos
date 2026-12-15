@@ -1,6 +1,7 @@
 import { prisma } from '../../../../../../lib/prisma';
 import { SCHEDULE_COLUMNS, importSchedule } from '../../../../../../lib/biomedica/bulkOperations';
 import { MAX_IMPORT_BYTES, readSheet } from '../../../../../../lib/biomedica/sheetImport';
+import { createSgcMailer } from '../../../../../../lib/sgc/email';
 import { errorResponse, jsonNoStore } from '../../../../sgc/_lib/context';
 import { biomedContext } from '../../../_acceso';
 
@@ -18,7 +19,7 @@ export async function POST(request: Request) {
     if (c instanceof Response) return c;
     if (!(file instanceof Blob)) return jsonNoStore({ error: 'Cargue el archivo.' }, 400);
     const { rows, sheet } = await readSheet(new Uint8Array(await file.arrayBuffer()), SCHEDULE_COLUMNS, 'la programación');
-    const result = await importSchedule(prisma, c.access, rows, form?.get('mode') === 'apply', c.actor);
+    const result = await importSchedule(prisma, c.access, rows, form?.get('mode') === 'apply', c.actor, { reason: form?.get('reason'), mailer: createSgcMailer() });
     return jsonNoStore({ sheet, ...result });
   } catch (error) {
     return errorResponse(error, 'biomedica:maintenance-schedule:import');

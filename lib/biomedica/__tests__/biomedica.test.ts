@@ -228,13 +228,14 @@ describe('Ingeniería biomédica · acceso', () => {
     ];
     const db = {
       subprocessUserCompany: {
-        findMany: vi.fn(async ({ where }: { where: { subprocess: { subprocess_url: unknown } } }) =>
-          where.subprocess.subprocess_url === BIOMED_SUBPROCESS_URL ? [{ companyUser: { company: { id_company: 3 } } }] : sgcGrants
-        ),
+        findMany: vi.fn(async ({ where }: { where: { subprocess: { subprocess_url: { in?: string[] } | string } } }) => {
+          const url = where.subprocess.subprocess_url;
+          return typeof url === 'object' && url.in?.includes(BIOMED_SUBPROCESS_URL) ? [{ subprocess: { subprocess_url: BIOMED_SUBPROCESS_URL }, companyUser: { company: { id_company: 3 } } }] : sgcGrants;
+        }),
       },
       sgcCompanyConfig: { findMany: vi.fn(async () => [{ id_company: 3 }, { id_company: 4 }]) },
     };
-    expect(await getBiomedAccessForUser(db as never, 'ing@olp.com')).toEqual([{ idCompany: 3, companyName: 'OLP', canUse: true, canConfigure: false }]);
+    expect(await getBiomedAccessForUser(db as never, 'ing@olp.com')).toEqual([{ idCompany: 3, companyName: 'OLP', canUse: true, canConfigure: false, canAdmin: false }]);
   });
 });
 

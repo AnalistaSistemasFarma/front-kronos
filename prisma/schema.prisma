@@ -6143,6 +6143,8 @@ model BiomedEquipo {
   return_reason               String?   @db.NVarChar(200)
   returned_at                 DateTime?
   returned_from_customer      String?   @db.NVarChar(200)
+  /// 2026-12-15: responsible engineer (email) of the scheduled maintenance; cleared with the next preventive.
+  scheduled_engineer_email    String?   @db.NVarChar(255)
   created_by                  String    @db.NVarChar(255)
   created_at                  DateTime  @default(now())
   updated_by                  String?   @db.NVarChar(255)
