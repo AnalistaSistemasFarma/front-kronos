@@ -10,7 +10,8 @@ import { applyOfferOptions, buildDraftUpdate, buildQuotationUpdate, mapQuotation
 import { salesCompanyConfig } from '../../../../lib/sales/companyConfig';
 import { todayBogota } from '../../../../lib/purchases/drafts';
 import { normalizeState } from '../../../../lib/sales/states';
-import { sapGet, sapLogin, sapLogout, sapPatch, sapPost, SapError } from '../../../../lib/sap/serviceLayer';
+import { sapGet, sapLogin, sapLogout, sapPatch, SapError } from '../../../../lib/sap/serviceLayer';
+import { voidOfferDraft } from '../../../../lib/sales/draftVoid';
 
 /**
  * «Mis ofertas en borrador»: ofertas que el usuario guardó sin enviarlas al flujo (interruptor
@@ -140,7 +141,9 @@ export async function POST(request: NextRequest) {
     try {
       const draft = await sapGet<Record<string, unknown> & { DocEntry: number; DocumentLines?: { ItemDescription?: string; ItemCode?: string }[] }>(sap, `Drafts(${docEntry})`);
       const state = normalizeState(draft.U_SEND_State);
-      if (draft.DocumentStatus !== 'bost_Open' || state !== 'B') {
+      // A draft that SAP already closed (e.g. a void that failed halfway) can still be voided in the app.
+      const sapAlreadyClosed = accion === 'anular' && draft.DocumentStatus === 'bost_Close' && state === 'B';
+      if (!sapAlreadyClosed && (draft.DocumentStatus !== 'bost_Open' || state !== 'B')) {
         return NextResponse.json({ error: `La oferta ya no está en borrador en SAP (estado ${state ?? String(draft.U_SEND_State ?? 'sin estado')}).` }, { status: 409 });
       }
       if (accion === 'actualizar') {
@@ -186,15 +189,7 @@ export async function POST(request: NextRequest) {
       }
       if (accion === 'anular') {
         const motivo = String(body.motivo ?? '').trim().slice(0, 200);
-        if (row.quotation_doc_entry) await sapPost(sap, `Quotations(${row.quotation_doc_entry})/Cancel`, {}).catch(() => undefined);
-        await sapPost(sap, `Drafts(${docEntry})/Close`, {});
-        await pool.request().input('id', sql.Int, row.id).query(`UPDATE dbo.sales_offer_draft SET status = N'anulado', updated_at = sysutcdatetime() WHERE id = @id;`);
-        if (row.id_request_general) {
-          await pool.request().input('r', sql.Int, row.id_request_general).input('m', sql.NVarChar(sql.MAX), `Oferta anulada en borrador${motivo ? `: ${motivo}` : ''}.`).query(
-            `UPDATE requests_general SET status_req = 3, resolution = @m, date_resolution = GETDATE() WHERE id = @r;
-             UPDATE task_request_general SET id_status = 3 WHERE id_request_general = @r AND id_status = 4;`
-          );
-        }
+        await voidOfferDraft(pool, sap, { row, draftDocEntry: docEntry, reason: motivo, sapAlreadyClosed });
         return NextResponse.json({ ok: true, anulado: true, motivo });
       }
       const started = await startOfferFlow({
