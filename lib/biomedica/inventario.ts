@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '../../app/generated/prisma';
 import { SgcError } from '../sgc/errors';
 import type { BiomedAccess } from './access';
+import { summarizeRegions } from './regions';
 
 /**
  * INGENIERÍA BIOMÉDICA · INVENTARIO DE EQUIPOS (fase 2, 2026-11-10; reunión de Nicolás Rivera con
@@ -210,16 +211,25 @@ export interface FiltroInventario {
   cliente?: string | null;
   ciudad?: string | null;
   codigo?: string | null;
+  /** 2026-12-15: cities of a department or zone of the regions map («|» separated in the URL). */
+  cities?: string | null;
+}
+
+export const MAX_FILTER_CITIES = 200;
+
+function citiesDe(raw: string | null | undefined): string[] {
+  return [...new Set(String(raw ?? '').split('|').map((c) => c.trim()).filter(Boolean))].slice(0, MAX_FILTER_CITIES);
 }
 
 function whereDe(access: BiomedAccess, f: FiltroInventario) {
   const q = (f.q ?? '').trim().slice(0, 100);
   const estado = (ESTADOS_EQUIPO as readonly string[]).includes(f.estado ?? '') ? f.estado! : null;
+  const cities = citiesDe(f.cities);
   return {
     id_company: access.idCompany,
     ...(estado ? { estado } : {}),
     ...(f.cliente ? { cliente: f.cliente } : {}),
-    ...(f.ciudad ? { ciudad: f.ciudad } : {}),
+    ...(f.ciudad ? { ciudad: f.ciudad } : cities.length ? { ciudad: { in: cities } } : {}),
     ...(f.codigo ? { codigo_interno: f.codigo } : {}),
     ...(q.length >= 2
       ? { OR: [{ serie: { contains: q } }, { equipo: { contains: q } }, { modelo: { contains: q } }, { cliente: { contains: q } }, { sede: { contains: q } }, { item_code_sap: { contains: q } }] }
@@ -792,4 +802,13 @@ export async function aplicarCargue(db: BiomedDb, access: BiomedAccess, filas: F
     { timeout: 300_000, maxWait: 10_000 }
   );
   return { creados: sim.nuevos.length, actualizados: sim.cambios.length, iguales: sim.iguales, lote };
+}
+
+// ── Regions map (2026-12-15) ──────────────────────────────────────────────
+
+/** Equipment by department, commercial zone and status (the department comes from the city). */
+export async function inventoryRegions(db: BiomedDb, access: BiomedAccess) {
+  puedeUsar(access);
+  const groups = await db.biomedEquipo.groupBy({ by: ['ciudad', 'estado'], where: { id_company: access.idCompany }, _count: { _all: true } });
+  return summarizeRegions(groups.map((g) => ({ city: g.ciudad ?? '', status: g.estado, count: g._count._all })));
 }

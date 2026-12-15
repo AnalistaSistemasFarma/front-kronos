@@ -54,6 +54,8 @@ import { DeliveryPointPicker, ScheduleModal, downloadLifeRecordsZip, type Delive
 import BiomedMaintenanceSchedule from './BiomedMaintenanceSchedule';
 import BiomedSpareParts from './BiomedSpareParts';
 import BiomedReturnReasons from './BiomedReturnReasons';
+import BiomedRegionsMap, { regionCities, useRegionSummary, type RegionFilter } from './BiomedRegionsMap';
+import { COMMERCIAL_ZONES, type CommercialZone } from '../../../lib/biomedica/regions';
 import { sgcSend, useSgcFetch } from '../useSgcFetch';
 import type { AccionMovimiento, EquipoDto, EstadoEquipo, ResumenInventario } from '../../../lib/biomedica/inventario';
 
@@ -85,7 +87,7 @@ const pesos = (n: number | null) => (n === null ? '—' : n.toLocaleString('es-C
 const fecha = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-CO', { timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'short' }) : '—');
 
 type Lista = { total: number; page: number; pageSize: number; equipos: EquipoDto[]; resumen?: ResumenInventario };
-type Filtro = { q: string; estado: string | null; cliente: string | null; ciudad: string | null; codigo: string | null };
+type Filtro = { q: string; estado: string | null; cliente: string | null; ciudad: string | null; codigo: string | null; region?: RegionFilter | null };
 
 function query(f: Filtro) {
   const p = new URLSearchParams();
@@ -93,13 +95,16 @@ function query(f: Filtro) {
   if (f.estado) p.set('estado', f.estado);
   if (f.cliente) p.set('cliente', f.cliente);
   if (f.ciudad) p.set('ciudad', f.ciudad);
+  else if (f.region) p.set('cities', f.region.cities.join('|') || '-');
   if (f.codigo) p.set('codigo', f.codigo);
   return p.toString();
 }
 
 export default function BiomedInventario({ idCompany, empresa = '' }: { idCompany: number; empresa?: string }) {
-  const [vista, setVista] = useState<'equipos' | 'maintenance_schedule' | 'spare_parts' | 'cobros' | 'valores' | 'return_reasons'>('equipos');
+  const [vista, setVista] = useState<'equipos' | 'regions' | 'maintenance_schedule' | 'spare_parts' | 'cobros' | 'valores' | 'return_reasons'>('equipos');
   const [version, setVersion] = useState(0);
+  // 2026-12-15: the regions map opens the equipment list filtered by a department, zone or city.
+  const [region, setRegion] = useState<{ filter: RegionFilter; key: number } | null>(null);
   const cambio = () => setVersion((v) => v + 1);
   return (
     <Stack gap='sm'>
@@ -108,6 +113,7 @@ export default function BiomedInventario({ idCompany, empresa = '' }: { idCompan
         onChange={(v) => setVista(v as typeof vista)}
         data={[
           { value: 'equipos', label: 'Equipos' },
+          { value: 'regions', label: 'Mapa por regiones' },
           { value: 'maintenance_schedule', label: 'Cronograma de mantenimiento' },
           { value: 'spare_parts', label: 'Repuestos e insumos' },
           { value: 'cobros', label: 'Cobros (faltantes y dañados)' },
@@ -117,7 +123,17 @@ export default function BiomedInventario({ idCompany, empresa = '' }: { idCompan
         w='fit-content'
         data-testid='biomed-inv-vista'
       />
-      {vista === 'equipos' && <Equipos idCompany={idCompany} empresa={empresa} version={version} onCambio={cambio} />}
+      {vista === 'equipos' && <Equipos key={region?.key ?? 0} idCompany={idCompany} empresa={empresa} version={version} onCambio={cambio} initialRegion={region?.filter ?? null} />}
+      {vista === 'regions' && (
+        <BiomedRegionsMap
+          idCompany={idCompany}
+          version={version}
+          onShowEquipment={(filter) => {
+            setRegion({ filter, key: Date.now() });
+            setVista('equipos');
+          }}
+        />
+      )}
       {vista === 'maintenance_schedule' && <BiomedMaintenanceSchedule idCompany={idCompany} />}
       {vista === 'spare_parts' && <BiomedSpareParts idCompany={idCompany} />}
       {vista === 'cobros' && <Cobros idCompany={idCompany} version={version} />}
@@ -129,8 +145,18 @@ export default function BiomedInventario({ idCompany, empresa = '' }: { idCompan
 
 // ── Equipos ───────────────────────────────────────────────────────────────
 
-function Equipos({ idCompany, empresa, version, onCambio }: { idCompany: number; empresa: string; version: number; onCambio: () => void }) {
-  const [f, setF] = useState<Filtro>({ q: '', estado: null, cliente: null, ciudad: null, codigo: null });
+function Equipos({ idCompany, empresa, version, onCambio, initialRegion = null }: { idCompany: number; empresa: string; version: number; onCambio: () => void; initialRegion?: RegionFilter | null }) {
+  const [f, setF] = useState<Filtro>({ q: '', estado: null, cliente: null, ciudad: null, codigo: null, region: initialRegion });
+  const regions = useRegionSummary(idCompany, version);
+  const [zone, setZone] = useState<CommercialZone | null>(null);
+  const [department, setDepartment] = useState<string | null>(null);
+  const pickRegion = (z: CommercialZone | null, dep: string | null) => {
+    setZone(z);
+    setDepartment(dep);
+    const sum = regions.data;
+    setF({ ...f, ciudad: null, region: sum && dep ? regionCities(sum, { kind: 'department', code: dep }) : sum && z ? regionCities(sum, { kind: 'zone', zone: z }) : null });
+  };
+  const departmentOptions = (regions.data?.departments ?? []).filter((d) => !zone || d.zone === zone).map((d) => ({ value: d.code, label: d.name }));
   const [page, setPage] = useState(1);
   const pageSize = 100;
   const qs = query(f);
@@ -235,8 +261,15 @@ function Equipos({ idCompany, empresa, version, onCambio }: { idCompany: number;
       <Group align='flex-end' wrap='wrap' gap='xs'>
         <TextInput autoComplete='off' data-1p-ignore='true' data-lpignore='true' leftSection={<IconSearch size={16} />} label='Buscar' placeholder='Serie, equipo, modelo, cliente o sede' value={f.q} onChange={(e) => setF({ ...f, q: e.currentTarget.value })} w={280} data-testid='biomed-inv-buscar' />
         <SgcSelect label='Cliente' searchable clearable data={r?.clientes ?? []} value={f.cliente} onChange={(v) => setF({ ...f, cliente: v })} w={260} />
+        <SgcSelect label='Zona' clearable data={[...COMMERCIAL_ZONES]} value={zone} onChange={(v) => pickRegion((v as CommercialZone | null) ?? null, null)} w={140} />
+        <SgcSelect label='Departamento' searchable clearable data={departmentOptions} value={department} onChange={(v) => pickRegion(zone, v ?? null)} w={190} />
         <SgcSelect label='Ciudad' searchable clearable data={r?.ciudades ?? []} value={f.ciudad} onChange={(v) => setF({ ...f, ciudad: v })} w={180} />
         <SgcSelect label='Código interno' searchable clearable data={r?.codigos ?? []} value={f.codigo} onChange={(v) => setF({ ...f, codigo: v })} w={170} />
+        {f.region && !zone && !department && (
+          <Badge size='lg' variant='light' rightSection={<IconX size={12} style={{ cursor: 'pointer' }} onClick={() => setF({ ...f, region: null })} />} data-testid='biomed-inv-region'>
+            Región: {f.region.label}
+          </Badge>
+        )}
         <Button variant='light' leftSection={<IconPlus size={16} />} onClick={() => setEditar('nuevo')} data-testid='biomed-inv-nuevo'>
           Nuevo equipo
         </Button>
