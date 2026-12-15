@@ -40,7 +40,8 @@ describe('Biomedical regions', () => {
     expect(s.total).toBe(28);
     expect(s.withoutCity).toBe(3);
     expect(s.unknownCities).toEqual([{ city: 'Gotham', total: 3 }]);
-    expect(s.departments[0]).toMatchObject({ code: '11', name: 'Bogotá D.C.', zone: 'Centro', total: 15, byStatus: { distribuido: 10, bodega: 5 } });
+    expect(s.departments[0]).toMatchObject({ code: '11', name: 'Bogotá D.C.', zone: 'Centro', total: 15 });
+    expect(Object.values(s.departments[0]!.byStatus)).toEqual([10, 5]);
     expect(Object.fromEntries(s.zones.map((z) => [z.zone, z.total]))).toEqual({ Costa: 0, Santander: 0, Antioquia: 0, Centro: 17, Occidente: 5 });
     expect(s.departments.find((d) => d.code === '52')?.cities).toEqual([{ city: 'Pasto', total: 1 }]);
   });

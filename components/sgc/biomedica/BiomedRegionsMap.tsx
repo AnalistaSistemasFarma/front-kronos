@@ -6,7 +6,9 @@ import { IconList, IconMapPin } from '@tabler/icons-react';
 import { useSgcFetch } from '../useSgcFetch';
 import { COLOMBIA_MAP } from '../../../lib/biomedica/colombiaMap';
 import { COMMERCIAL_ZONES, DEPARTMENT_NAMES, ZONE_COLORS, departmentZone, type CommercialZone, type RegionSummary } from '../../../lib/biomedica/regions';
-import { ETIQUETA_ESTADO, type EstadoEquipo } from '../../../lib/biomedica/inventario';
+import { ETIQUETA_ESTADO } from '../../../lib/biomedica/inventario';
+
+const STATUS_LABELS: Record<string, string> = ETIQUETA_ESTADO;
 
 /**
  * REGIONS MAP (2026-12-15; CCAA meeting 2026-12-14). Colombia by department, colored by commercial zone and shaded
@@ -147,7 +149,7 @@ export default function BiomedRegionsMap({ idCompany, version, onShowEquipment }
               <Group gap={6} mb='sm'>
                 {Object.entries(byStatus).map(([k, v]) => (
                   <Badge key={k} variant='light' color='gray'>
-                    {ETIQUETA_ESTADO[k as EstadoEquipo] ?? k} · {v.toLocaleString('es-CO')}
+                    {STATUS_LABELS[k] ?? k} · {v.toLocaleString('es-CO')}
                   </Badge>
                 ))}
               </Group>

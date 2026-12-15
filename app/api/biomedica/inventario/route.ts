@@ -7,8 +7,9 @@ export const dynamic = 'force-dynamic';
 
 /**
  * INVENTARIO DE EQUIPOS BIOMÉDICOS (fase 2, 2026-11-10).
- * GET ?company=&q=&estado=&cliente=&ciudad=&cities=&codigo=&page=&pageSize=[&resumen=1] (cities: «|» separated, 2026-12-15) — equipos (paginados) y,
+ * GET ?company=&q=&estado=&cliente=&ciudad=&codigo=&page=&pageSize=[&resumen=1] — equipos (paginados) y,
  *   con resumen=1, el conteo por estado y las listas para los filtros.
+ * 2026-12-15: cities=a|b (regions map) filters by several cities.
  * POST { company, equipo, serie, … , justificacion? } — alta de UN equipo.
  */
 export async function GET(request: Request) {
