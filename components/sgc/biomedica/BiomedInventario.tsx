@@ -16,6 +16,7 @@ import {
   NumberInput,
   Pagination,
   SegmentedControl,
+  Select,
   SimpleGrid,
   Stack,
   Table,
@@ -52,6 +53,7 @@ import BiomedLifeRecord, { MaintenanceModal } from './BiomedLifeRecord';
 import { DeliveryPointPicker, ScheduleModal, downloadLifeRecordsZip, type DeliveryPointValue } from './BiomedBulkTools';
 import BiomedMaintenanceSchedule from './BiomedMaintenanceSchedule';
 import BiomedSpareParts from './BiomedSpareParts';
+import BiomedReturnReasons from './BiomedReturnReasons';
 import { sgcSend, useSgcFetch } from '../useSgcFetch';
 import type { AccionMovimiento, EquipoDto, EstadoEquipo, ResumenInventario } from '../../../lib/biomedica/inventario';
 
@@ -62,21 +64,21 @@ import type { AccionMovimiento, EquipoDto, EstadoEquipo, ResumenInventario } fro
  * simulación y el historial de cada equipo.
  */
 
-const ETIQUETA: Record<EstadoEquipo, string> = { bodega: 'En bodega', distribuido: 'Distribuido', faltante: 'Faltante', danado: 'Dañado' };
-const COLOR: Record<EstadoEquipo, string> = { bodega: 'gray', distribuido: 'blue', faltante: 'red', danado: 'orange' };
+const ETIQUETA: Record<EstadoEquipo, string> = { bodega: 'En bodega', distribuido: 'Distribuido', faltante: 'Faltante', danado: 'Dañado', devuelto: 'Devuelto' };
+const COLOR: Record<EstadoEquipo, string> = { bodega: 'gray', distribuido: 'blue', faltante: 'red', danado: 'orange', devuelto: 'yellow' };
 const ACCION: Record<AccionMovimiento, { titulo: string; boton: string; color: string; icon: React.ReactNode }> = {
   distribuir: { titulo: 'Distribuir a un cliente', boton: 'Distribuir', color: 'blue', icon: <IconTruckDelivery size={16} /> },
-  devolver: { titulo: 'Devolver a bodega', boton: 'Devolver', color: 'teal', icon: <IconArrowBackUp size={16} /> },
+  devolver: { titulo: 'Devolución del cliente', boton: 'Devolver', color: 'teal', icon: <IconArrowBackUp size={16} /> },
   faltante: { titulo: 'Marcar como faltantes', boton: 'Faltante', color: 'red', icon: <IconAlertTriangle size={16} /> },
   danado: { titulo: 'Marcar como dañados', boton: 'Dañado', color: 'orange', icon: <IconTool size={16} /> },
-  reintegrar: { titulo: 'Reintegrar a bodega (apareció o se reparó)', boton: 'Reintegrar', color: 'grape', icon: <IconBox size={16} /> },
+  reintegrar: { titulo: 'Reintegrar a bodega (revisado, apareció o se reparó)', boton: 'Reintegrar', color: 'grape', icon: <IconBox size={16} /> },
 };
 const DESDE: Record<AccionMovimiento, EstadoEquipo[]> = {
   distribuir: ['bodega'],
   devolver: ['distribuido'],
   faltante: ['distribuido', 'bodega'],
-  danado: ['distribuido', 'bodega'],
-  reintegrar: ['faltante', 'danado'],
+  danado: ['distribuido', 'bodega', 'devuelto'],
+  reintegrar: ['faltante', 'danado', 'devuelto'],
 };
 
 const pesos = (n: number | null) => (n === null ? '—' : n.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 }));
@@ -96,7 +98,7 @@ function query(f: Filtro) {
 }
 
 export default function BiomedInventario({ idCompany, empresa = '' }: { idCompany: number; empresa?: string }) {
-  const [vista, setVista] = useState<'equipos' | 'maintenance_schedule' | 'spare_parts' | 'cobros' | 'valores'>('equipos');
+  const [vista, setVista] = useState<'equipos' | 'maintenance_schedule' | 'spare_parts' | 'cobros' | 'valores' | 'return_reasons'>('equipos');
   const [version, setVersion] = useState(0);
   const cambio = () => setVersion((v) => v + 1);
   return (
@@ -110,6 +112,7 @@ export default function BiomedInventario({ idCompany, empresa = '' }: { idCompan
           { value: 'spare_parts', label: 'Repuestos e insumos' },
           { value: 'cobros', label: 'Cobros (faltantes y dañados)' },
           { value: 'valores', label: 'Valores unitarios' },
+          { value: 'return_reasons', label: 'Causales de devolución' },
         ]}
         w='fit-content'
         data-testid='biomed-inv-vista'
@@ -119,6 +122,7 @@ export default function BiomedInventario({ idCompany, empresa = '' }: { idCompan
       {vista === 'spare_parts' && <BiomedSpareParts idCompany={idCompany} />}
       {vista === 'cobros' && <Cobros idCompany={idCompany} version={version} />}
       {vista === 'valores' && <Valores idCompany={idCompany} onCambio={cambio} />}
+      {vista === 'return_reasons' && <BiomedReturnReasons idCompany={idCompany} />}
     </Stack>
   );
 }
@@ -440,6 +444,8 @@ function MovimientoModal({ idCompany, accion, ids, resumen, onClose, onDone }: {
   const [ciudad, setCiudad] = useState(aBodega ? (resumen?.bodega.ciudad ?? '') : '');
   const [observacion, setObservacion] = useState('');
   const [deliveryPoint, setDeliveryPoint] = useState<DeliveryPointValue | null>(null);
+  const [returnReasonId, setReturnReasonId] = useState<string | null>(null);
+  const reasons = useSgcFetch<{ items: { id: number; label: string }[] }>(accion === 'devolver' ? `/api/biomedica/return-reasons?company=${idCompany}` : null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const novedad = accion === 'faltante' || accion === 'danado';
@@ -447,12 +453,12 @@ function MovimientoModal({ idCompany, accion, ids, resumen, onClose, onDone }: {
     setBusy(true);
     setError(null);
     try {
-      const res = await sgcSend<{ movidos: number }>(
+      const res = await sgcSend<{ movidos: number; notified?: number }>(
         '/api/biomedica/inventario/movimiento',
         'POST',
         accion === 'distribuir'
           ? { company: idCompany, accion, ids, customerCode: deliveryPoint?.customerCode, shipToCode: deliveryPoint?.shipToCode, observacion }
-          : { company: idCompany, accion, ids, cliente, sede, zona, ciudad, observacion }
+          : { company: idCompany, accion, ids, cliente, sede, zona, ciudad, observacion, ...(accion === 'devolver' ? { returnReasonId: Number(returnReasonId) } : {}) }
       );
       onDone(res.movidos);
     } catch (e) {
@@ -467,7 +473,7 @@ function MovimientoModal({ idCompany, accion, ids, resumen, onClose, onDone }: {
         <Text size='sm'>
           {ids.length.toLocaleString('es-CO')} equipo(s) seleccionado(s).{' '}
           {accion === 'distribuir' && 'Quedan bloqueados: no se pueden tomar para otro contrato hasta que se devuelvan.'}
-          {accion === 'devolver' && 'Vuelven a la bodega y se pueden volver a distribuir.'}
+          {accion === 'devolver' && 'Quedan en estado Devuelto, en la bodega, hasta revisarlos. Se avisa por correo a los ingenieros biomédicos.'}
           {novedad && 'Se cobran al cliente con el valor unitario de su código interno (si el código aún no tiene valor, se toma cuando se le asigne).'}
           {accion === 'reintegrar' && 'Vuelven a la bodega (aparecieron o se repararon) y se quita su cobro.'}
         </Text>
@@ -477,6 +483,17 @@ function MovimientoModal({ idCompany, accion, ids, resumen, onClose, onDone }: {
           </Alert>
         )}
         {accion === 'distribuir' && <DeliveryPointPicker idCompany={idCompany} value={deliveryPoint} onChange={setDeliveryPoint} />}
+        {accion === 'devolver' && (
+          <Select
+            label='Causal de devolución'
+            required
+            placeholder={reasons.data && reasons.data.items.length === 0 ? 'No hay causales: créelas en Causales de devolución' : 'Elija la causal'}
+            data={(reasons.data?.items ?? []).map((x) => ({ value: String(x.id), label: x.label }))}
+            value={returnReasonId}
+            onChange={setReturnReasonId}
+            data-testid='biomed-inv-return-reason'
+          />
+        )}
         {aBodega && (
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
             <Autocomplete label='Cliente' data={resumen?.clientes ?? []} value={cliente} onChange={setCliente} limit={30} />
@@ -499,7 +516,7 @@ function MovimientoModal({ idCompany, accion, ids, resumen, onClose, onDone }: {
           <Button variant='default' onClick={onClose} disabled={busy}>
             Cancelar
           </Button>
-          <Button color={ACCION[accion].color} leftSection={ACCION[accion].icon} loading={busy} disabled={accion === 'distribuir' && !deliveryPoint} onClick={() => void enviar()} data-testid='biomed-inv-confirmar'>
+          <Button color={ACCION[accion].color} leftSection={ACCION[accion].icon} loading={busy} disabled={(accion === 'distribuir' && !deliveryPoint) || (accion === 'devolver' && !returnReasonId)} onClick={() => void enviar()} data-testid='biomed-inv-confirmar'>
             {ACCION[accion].boton}
           </Button>
         </Group>
@@ -520,6 +537,7 @@ const CAMPOS: { k: keyof EquipoDto; label: string; requerido?: boolean }[] = [
   { k: 'sede', label: 'Sede' },
   { k: 'zona', label: 'Zona' },
   { k: 'ciudad', label: 'Ciudad' },
+  { k: 'softwareVersion', label: 'Versión de software' },
 ];
 
 /** Campos que se eligen de los ya usados (o se escribe uno nuevo). */

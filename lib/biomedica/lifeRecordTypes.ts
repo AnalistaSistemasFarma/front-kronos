@@ -37,7 +37,7 @@ export const HISTORY_ACTION_LABELS: Record<string, string> = {
   'edicion': 'Edición de datos',
   'cambio_serial': 'Cambio de serial',
   'distribuir': 'Distribuido',
-  'devolver': 'Devuelto a bodega',
+  'devolver': 'Devuelto por el cliente',
   'faltante': 'Marcado faltante',
   'danado': 'Marcado dañado',
   'reintegrar': 'Reintegrado',
