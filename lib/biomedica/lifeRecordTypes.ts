@@ -54,5 +54,8 @@ export const HISTORY_ACTION_LABELS: Record<string, string> = {
   [LIFE_RECORD_ACTIONS.maintenanceVoided]: 'Mantenimiento anulado',
   [LIFE_RECORD_ACTIONS.maintenanceScheduled]: 'Mantenimiento programado',
   [LIFE_RECORD_ACTIONS.release]: 'Liberado tras acondicionamiento',
+  staff_delivery_act: 'Acta de entrega a especialista (FR-001)',
+  customer_delivery_act: 'Acta de entrega o inventario (FR-002)',
+  technical_visit: 'Visita técnica (FR-010)',
 };
 export const historyActionLabel = (action: string) => HISTORY_ACTION_LABELS[action] ?? action.replace(/_/g, ' ');

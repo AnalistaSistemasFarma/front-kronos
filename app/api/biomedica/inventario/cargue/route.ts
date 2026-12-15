@@ -2,7 +2,7 @@ import { prisma } from '../../../../../lib/prisma';
 import { aplicarCargue, simularCargue } from '../../../../../lib/biomedica/inventario';
 import { leerInventarioXlsx, MAX_BYTES_CARGUE } from '../../../../../lib/biomedica/inventarioExcel';
 import { errorResponse, jsonNoStore } from '../../../sgc/_lib/context';
-import { biomedContext } from '../../_acceso';
+import { biomedInventoryContext } from '../../_acceso';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -22,7 +22,7 @@ export async function POST(request: Request) {
     }
     const form = await request.formData().catch(() => null);
     const file = form?.get('file');
-    const c = await biomedContext(request, form?.get('company'));
+    const c = await biomedInventoryContext(request, form?.get('company'));
     if (c instanceof Response) return c;
     if (!(file instanceof Blob)) return jsonNoStore({ error: 'Cargue el archivo del inventario.' }, 400);
     const { filas, errores, hoja } = await leerInventarioXlsx(new Uint8Array(await file.arrayBuffer()));

@@ -46,6 +46,7 @@ import {
   IconX,
   IconCalendarPlus,
   IconFileZip,
+  IconFileText,
   IconStethoscope,
 } from '@tabler/icons-react';
 import SgcSelect from '../SgcSelect';
@@ -55,6 +56,7 @@ import BiomedMaintenanceSchedule from './BiomedMaintenanceSchedule';
 import BiomedSpareParts from './BiomedSpareParts';
 import BiomedReturnReasons from './BiomedReturnReasons';
 import BiomedReports from './BiomedReports';
+import BiomedActsModal from './BiomedActsModal';
 import BiomedRegionsMap, { regionCities, useRegionSummary, type RegionFilter } from './BiomedRegionsMap';
 import { COMMERCIAL_ZONES, type CommercialZone } from '../../../lib/biomedica/regions';
 import { sgcSend, useSgcFetch } from '../useSgcFetch';
@@ -175,6 +177,8 @@ function Equipos({ idCompany, empresa, version, onCambio, initialRegion = null }
   // 2026-11-30: bulk tools over the selection.
   const [bulkMaintenance, setBulkMaintenance] = useState(false);
   const [scheduling, setScheduling] = useState(false);
+  // 2026-12-15: delivery acts and technical visit of the selection.
+  const [acts, setActs] = useState(false);
   const [zipBusy, setZipBusy] = useState(false);
   const [zipError, setZipError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -329,6 +333,9 @@ function Equipos({ idCompany, empresa, version, onCambio, initialRegion = null }
               >
                 Hojas de vida (ZIP)
               </Button>
+              <Button size='xs' variant='light' color='cyan' leftSection={<IconFileText size={16} />} disabled={sel.size > 500} onClick={() => setActs(true)} data-testid='biomed-inv-acts'>
+                Actas y visita técnica
+              </Button>
               <Button size='xs' variant='subtle' color='gray' leftSection={<IconX size={14} />} onClick={() => setSel(new Map())}>
                 Limpiar
               </Button>
@@ -464,6 +471,20 @@ function Equipos({ idCompany, empresa, version, onCambio, initialRegion = null }
           onDone={(n) => {
             setScheduling(false);
             terminado(`Mantenimiento programado en ${n.toLocaleString('es-CO')} equipo(s).`);
+          }}
+        />
+      )}
+      {acts && (
+        <BiomedActsModal
+          idCompany={idCompany}
+          equipment={[...sel.keys()].map((id) => {
+            const e = equipos.find((x) => x.id === id);
+            return { id, serie: e?.serie ?? `#${id}`, equipo: e?.equipo ?? '' };
+          })}
+          onClose={() => setActs(false)}
+          onDone={(msg) => {
+            setActs(false);
+            terminado(msg);
           }}
         />
       )}

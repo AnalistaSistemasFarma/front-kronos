@@ -3,7 +3,7 @@ import { asignarArticuloSap } from '../../../../../lib/biomedica/inventario';
 import { escapeOData } from '../../../../../lib/health-records/records';
 import { sapGet, sapLogin, sapLogout, SapError } from '../../../../../lib/sap/serviceLayer';
 import { errorResponse, jsonNoStore, readJson } from '../../../sgc/_lib/context';
-import { biomedContext } from '../../_acceso';
+import { biomedInventoryContext } from '../../_acceso';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +16,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   try {
     const p = new URL(request.url).searchParams;
-    const c = await biomedContext(request, p.get('company'));
+    const c = await biomedInventoryContext(request, p.get('company'));
     if (c instanceof Response) return c;
     const q = (p.get('q') ?? '').trim().slice(0, 60);
     if (q.length < 2) return jsonNoStore({ items: [] });
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
   try {
     const body = await readJson(request);
     if (!body) return jsonNoStore({ error: 'Petición inválida' }, 400);
-    const c = await biomedContext(request, body.company);
+    const c = await biomedInventoryContext(request, body.company);
     if (c instanceof Response) return c;
     return jsonNoStore(await asignarArticuloSap(prisma, c.access, body, c.actor));
   } catch (error) {

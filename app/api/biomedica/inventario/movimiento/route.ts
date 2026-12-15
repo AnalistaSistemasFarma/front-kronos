@@ -5,7 +5,7 @@ import { createSgcMailer } from '../../../../../lib/sgc/email';
 import { resolveDeliveryPoint, withCompanySap } from '../../../../../lib/biomedica/sapCustomers';
 import { SapError } from '../../../../../lib/sap/serviceLayer';
 import { errorResponse, jsonNoStore, readJson } from '../../../sgc/_lib/context';
-import { biomedContext } from '../../_acceso';
+import { biomedInventoryContext } from '../../_acceso';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +19,7 @@ export async function POST(request: Request) {
   try {
     const body = await readJson(request);
     if (!body) return jsonNoStore({ error: 'Petición inválida' }, 400);
-    const c = await biomedContext(request, body.company);
+    const c = await biomedInventoryContext(request, body.company);
     if (c instanceof Response) return c;
     if (body.accion === 'distribuir') {
       const point = await withCompanySap(prisma, c.access.idCompany, (get) => resolveDeliveryPoint(get, body.customerCode, body.shipToCode));

@@ -33,7 +33,7 @@ type InspectionEquipment = Record<InspectionField, string>;
 const TEMPLATE_FIELDS = ['equipo', 'marca', 'codigoInterno', 'clasificacionRiesgo', 'registroSanitario'] as const;
 const EMPTY_INSPECTION_EQUIPMENT = Object.fromEntries(INSPECTION_FIELDS.map((k) => [k, ''])) as InspectionEquipment;
 
-type Datos = { access: BiomedAccess; actividades: string[]; formatos: BiomedFormatoDto[]; registros: BiomedRegistroResumenDto[] };
+type Datos = { access: BiomedAccess; actividades: string[]; formatos: BiomedFormatoDto[]; registros: BiomedRegistroResumenDto[]; inventoryHidden?: boolean };
 
 const fecha = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('es-CO', { timeZone: 'America/Bogota' }) : '—');
 
@@ -127,9 +127,11 @@ function Biomedica({ company }: { company: SgcCompanyAccess }) {
           <Tabs.Tab value='registros' leftSection={<IconStethoscope size={16} />}>
             Formatos diligenciados ({d.registros.length})
           </Tabs.Tab>
-          <Tabs.Tab value='inventario' leftSection={<IconDevicesPc size={16} />} data-testid='biomed-tab-inventario'>
-            Inventario de equipos
-          </Tabs.Tab>
+          {!d.inventoryHidden && (
+            <Tabs.Tab value='inventario' leftSection={<IconDevicesPc size={16} />} data-testid='biomed-tab-inventario'>
+              Inventario de equipos
+            </Tabs.Tab>
+          )}
           {d.access.canConfigure && (
             <Tabs.Tab value='config' leftSection={<IconSettings size={16} />}>
               Formatos del módulo
@@ -168,9 +170,11 @@ function Biomedica({ company }: { company: SgcCompanyAccess }) {
           )}
         </Tabs.Panel>
 
-        <Tabs.Panel value='inventario' pt='md'>
-          <BiomedInventario idCompany={company.idCompany} empresa={company.companyName} />
-        </Tabs.Panel>
+        {!d.inventoryHidden && (
+          <Tabs.Panel value='inventario' pt='md'>
+            <BiomedInventario idCompany={company.idCompany} empresa={company.companyName} />
+          </Tabs.Panel>
+        )}
 
         <Tabs.Panel value='registros' pt='md'>
           <TextInput autoComplete='off' data-1p-ignore='true' data-lpignore='true' leftSection={<IconSearch size={16} />} placeholder='Buscar por equipo o serial' value={q} onChange={(e) => setQ(e.currentTarget.value)} w={300} mb='sm' />
