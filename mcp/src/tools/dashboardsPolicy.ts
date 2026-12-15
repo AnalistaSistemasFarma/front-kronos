@@ -605,3 +605,88 @@ export function checkThemeKey(value: string | undefined | null, ownerCompanyName
   if (!allowedThemeKeys(ownerCompanyNames).includes(value)) return { ok: false, reason: `la persona no pertenece a la empresa de la línea gráfica ${value}` };
   return { ok: true, theme: value };
 }
+
+/** Display names used to explain a missing access rule (names only, never data). */
+export interface AccessNames {
+  companies: ReadonlyMap<number, string>;
+  departments: ReadonlyMap<number, string>;
+  subprocesses: ReadonlyMap<number, string>;
+}
+
+/** Why the owner may not use a source: the missing requirement of each access rule (Spanish, shown to the person). */
+export interface SourceDenial {
+  key: string;
+  label: string;
+  ownerArea: string;
+  reason: string;
+  /** One entry per access rule of the source: what the owner lacks to match it. */
+  missingRules: string[];
+}
+
+const MAX_EXPLAINED_RULES = 6;
+
+function nameOf(map: ReadonlyMap<number, string>, id: number): string {
+  const n = map.get(id)?.trim();
+  return n ? `"${n}"` : `#${id}`;
+}
+
+/** PURE: the criteria of one access rule that the owner does not meet (empty = the rule matches). */
+export function missingCriteria(rule: AccessRuleRow, f: OwnerFacts, names: AccessNames): string[] {
+  const out: string[] = [];
+  if (rule.id_user !== null && rule.id_user !== f.userId) out.push('usuario: la regla es solo para otra persona');
+  if (rule.user_role !== null && rule.user_role.trim().toLowerCase() !== (f.role ?? '').trim().toLowerCase()) {
+    out.push(`rol "${rule.user_role.trim()}" (la persona tiene el rol "${(f.role ?? '').trim() || 'sin rol'}")`);
+  }
+  if (rule.id_company !== null && !f.companyIds.includes(rule.id_company)) out.push(`empresa ${nameOf(names.companies, rule.id_company)}`);
+  if (rule.id_department !== null && !f.departmentIds.includes(rule.id_department)) out.push(`departamento ${nameOf(names.departments, rule.id_department)}`);
+  if (
+    rule.id_subprocess !== null &&
+    !f.subprocesses.some((s) => s.subprocessId === rule.id_subprocess && (rule.id_company === null || s.companyId === rule.id_company))
+  ) {
+    const where = rule.id_company !== null ? ` en la empresa ${nameOf(names.companies, rule.id_company)}` : '';
+    out.push(`subproceso ${nameOf(names.subprocesses, rule.id_subprocess)}${where}`);
+  }
+  return out;
+}
+
+/**
+ * PURE: explanation for a source that exists but the owner may not use (same rule as allowedSources).
+ * Returns null when the source is allowed, inactive or not served by the app (never offered).
+ */
+export function explainSourceDenial(
+  c: CatalogRow,
+  rules: readonly AccessRuleRow[],
+  f: OwnerFacts,
+  names: AccessNames,
+  catalogKeys: ReadonlySet<string> = new Set()
+): SourceDenial | null {
+  if (!c.active || (!SOURCE_PARAMS[c.source_key] && !catalogKeys.has(c.source_key))) return null;
+  const denial = (reason: string, missingRules: string[] = []): SourceDenial => ({
+    key: c.source_key,
+    label: c.label,
+    ownerArea: c.owner_area,
+    reason,
+    missingRules,
+  });
+  if (c.company_scope === 'fixed') {
+    if (c.id_company === null) return denial('la fuente es de una sola empresa pero no tiene la empresa configurada en el Catálogo de datos');
+    if (!f.companyIds.includes(c.id_company)) {
+      return denial(`la fuente es solo de la empresa ${nameOf(names.companies, c.id_company)} y la persona no pertenece a esa empresa`, [
+        `empresa ${nameOf(names.companies, c.id_company)}`,
+      ]);
+    }
+  } else if (f.companyIds.length === 0) {
+    return denial('la persona no pertenece a ninguna empresa en SynerLink', ['empresa']);
+  }
+  const own = rules.filter((r) => r.id_data_source === c.id_data_source);
+  if (own.length === 0) return denial('la fuente no tiene reglas de acceso en el Catálogo de datos: todavía nadie la puede usar');
+  const missing = own.map((r) => missingCriteria(r, f, names));
+  if (missing.some((m) => m.length === 0)) return null;
+  const missingRules = missing.slice(0, MAX_EXPLAINED_RULES).map((m) => m.join(' y '));
+  const more = missing.length > MAX_EXPLAINED_RULES ? ` (y ${missing.length - MAX_EXPLAINED_RULES} reglas más)` : '';
+  const reason =
+    missingRules.length === 1
+      ? `a la persona le falta: ${missingRules[0]}`
+      : `a la persona le falta cumplir alguna de estas reglas: ${missingRules.map((m, i) => `(${i + 1}) ${m}`).join('; ')}${more}`;
+  return denial(reason, missingRules);
+}

@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { DB_KEY_ROLE, resolveScopeCombined, scopeFromDbEntry, toolRequiresAgentCode } from '../src/auth.js';
+import { DB_KEY_ROLE, resolveScopeCombined, scopeFromDbEntry, toolRequiresAgentCode, DASHBOARD_TOOL_NAMES } from '../src/auth.js';
 import { USUARIOS_TOOL_NAMES, type ApiKeyEntry, type McpConfig } from '../src/config.js';
 import { createDbKeyStore, isDbKeyExpired, type DbApiKeyEntry } from '../src/dbKeys.js';
 import { createApp, KNOWN_TOOLS } from '../src/server.js';
@@ -110,8 +110,8 @@ describe('catálogo api_permission (semilla) frente a las herramientas del MCP',
     expect(inactivas.sort()).toEqual([...USUARIOS_TOOL_NAMES].sort());
   });
 
-  it('toolRequiresAgentCode = ia_access + correo_* + proyectos', () => {
-    const esperadas = [IA_ACCESS_TOOL, ...AGENT_MESSAGE_TOOLS, ...SALES_OFFER_TOOLS, ...CORREO_AGENTE_TOOLS, ...PROYECTOS_TOOLS].sort();
+  it('toolRequiresAgentCode = ia_access + correo_* + proyectos + dashboard_*', () => {
+    const esperadas = [IA_ACCESS_TOOL, ...AGENT_MESSAGE_TOOLS, ...SALES_OFFER_TOOLS, ...CORREO_AGENTE_TOOLS, ...PROYECTOS_TOOLS, ...DASHBOARD_TOOL_NAMES].sort();
     expect([...KNOWN_TOOLS].filter(toolRequiresAgentCode).sort()).toEqual(esperadas);
   });
 
