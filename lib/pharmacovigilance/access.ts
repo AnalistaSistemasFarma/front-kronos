@@ -78,6 +78,12 @@ export function excludePharmacovigilanceSql(categoryIdColumn: string): string {
   return ` AND NOT EXISTS (SELECT 1 FROM category_request pvx WHERE pvx.id = ${categoryIdColumn} AND pvx.module_key = '${PHARMACOVIGILANCE_MODULE_KEY}')`;
 }
 
+/** SQL fragment that keeps only pharmacovigilance requests (same column rule). */
+export function onlyPharmacovigilanceSql(categoryIdColumn: string): string {
+  assertColumn(categoryIdColumn);
+  return ` AND EXISTS (SELECT 1 FROM category_request pvx WHERE pvx.id = ${categoryIdColumn} AND pvx.module_key = '${PHARMACOVIGILANCE_MODULE_KEY}')`;
+}
+
 /**
  * Same filter keyed by request id, for queries that do not join the category.
  * Drops the request when ANY of its processes is in a pharmacovigilance category.

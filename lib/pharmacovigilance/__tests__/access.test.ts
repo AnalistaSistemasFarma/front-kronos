@@ -15,6 +15,7 @@ import {
   getPharmacovigilanceCompanyIds,
   getPharmacovigilanceManageCompanyIds,
   isPharmacovigilanceMarkerSubprocess,
+  onlyPharmacovigilanceSql,
   pharmacovigilanceCompanySql,
   urlVariants,
 } from '../access';
@@ -68,6 +69,9 @@ describe('SQL fragments', () => {
   it('excludes by category and by request with the module key', () => {
     expect(excludePharmacovigilanceSql('cr.id')).toContain("pvx.id = cr.id AND pvx.module_key = 'pharmacovigilance'");
     expect(excludePharmacovigilanceRequestSql('rg.id')).toContain('pvp.id_request_general = rg.id');
+    expect(onlyPharmacovigilanceSql('pc.id_category_request')).toBe(
+      " AND EXISTS (SELECT 1 FROM category_request pvx WHERE pvx.id = pc.id_category_request AND pvx.module_key = 'pharmacovigilance')"
+    );
   });
 
   it('refuses anything that is not a plain column', () => {
