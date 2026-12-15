@@ -158,7 +158,7 @@ export interface AgentSubmitDeps {
   actualWaitMs: number;
 }
 
-const OUTCOME_OF: Record<Destino, SubmitOutcome> = { PEDIDO: 'direct_order', AP: 'price_authorization', AE: 'credit_authorization' };
+const OUTCOME_OF: Record<Destino, SubmitOutcome> = { PEDIDO: 'direct_order', AP: 'price_authorization', AE: 'credit_authorization' }; // english-check-ignore: legacy Evaluacion/Destino contract of lib/sales/rules.ts
 const OUTCOME_LABEL: Record<SubmitOutcome, string> = {
   direct_order: 'Pedido directo (sin autorizaciones)',
   price_authorization: 'Autorización de precios',
