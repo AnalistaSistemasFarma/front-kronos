@@ -18,7 +18,9 @@ import { resolveNewDocumentCode } from './coding';
 import { getVersionForViewer, type SgcUploader } from './documents';
 import { addInteraction, decideTask, requestOfTask } from './requests';
 import { createAutomaticParentRelation } from './hierarchy';
-import { cargoOf, composeContent, draftIsLandscape, effectiveInstitutional, latestLayout, loadVerifiedDraft, personLabel } from './layout';
+import { signatureJobTitles } from './signerJobTitle';
+import { SGC_JOB_TITLE_UNKNOWN } from '../signature/jobTitle';
+import { composeContent, draftIsLandscape, effectiveInstitutional, latestLayout, loadVerifiedDraft, personLabel } from './layout';
 import { isHeaderMandatory } from './companySettings';
 import { minorRevisionChain } from './drafts';
 import { withNewDocumentCodeLock, withSgcAppLock } from './lock';
@@ -356,7 +358,8 @@ async function generateControlledVersionUnlocked(db: SgcDb, deps: SgcSignatureDe
     const documentSignatures = signatures.filter((s) => !(s.meaning === 'aprobo' && verificationIds.has(s.id_task_assignee)));
     const signerRows = allSignerRows.filter((a) => !verificationIds.has(a.id_task_assignee));
     const keyOfAssignee = new Map(signerRows.map((a) => [a.id_task_assignee, sgcSignerKey(a.task.task_key, a.user_email, a.pool_type_code)]));
-    const cargos = await cargoOf(db, request.id_company, documentSignatures.map((s) => s.signer_email));
+    // COD-12: the job title frozen at signing time (legacy signatures: current cargo; unknown: «Cargo no registrado»).
+    const jobTitles = await signatureJobTitles(db, request.id_company, documentSignatures);
     const signOrderOf = new Map(signerRows.map((a) => [a.id_task_assignee, a.user_email ? a.sign_order : Number.MAX_SAFE_INTEGER]));
     // Sprint 12: la firma de un sustituto queda «en sustitución de» el titular también en el encabezado.
     const namesFor = (m: SgcPlacedMeaning) => [
@@ -365,7 +368,7 @@ async function generateControlledVersionUnlocked(db: SgcDb, deps: SgcSignatureDe
           .sort((a, b) => (signOrderOf.get(a.id_task_assignee) ?? 0) - (signOrderOf.get(b.id_task_assignee) ?? 0))
           .filter((s) => s.meaning === m)
           .map((s) => {
-            const label = personLabel(s.signer_name, s.signer_email, cargos.get(s.signer_email.trim().toLowerCase()));
+            const label = personLabel(s.signer_name, s.signer_email, jobTitles.get(s.id_signature));
             return s.on_behalf_of ? `${label} (en sustitución de ${s.on_behalf_of.trim()})` : label;
           })
       ),
@@ -415,7 +418,7 @@ async function generateControlledVersionUnlocked(db: SgcDb, deps: SgcSignatureDe
     const signatureRegister = inOrder.filter((s) => overflow.has(s.meaning)).map((s) => s.signature_uid.trim());
     const registerCargos: Record<string, string> = {};
     for (const s of inOrder) {
-      const c = cargos.get(s.signer_email.trim().toLowerCase());
+      const c = jobTitles.get(s.id_signature);
       if (c && overflow.has(s.meaning)) registerCargos[s.signature_uid.trim()] = c;
     }
     // Con plantilla institucional, la firma que no se ubicó va en su recuadro «Firma» del encabezado.
@@ -448,6 +451,7 @@ async function generateControlledVersionUnlocked(db: SgcDb, deps: SgcSignatureDe
         meaningLabel: SGC_SIGNATURE_LABELS[s.meaning as SgcSignatureMeaning] ?? s.meaning,
         signerName: s.signer_name,
         signerEmail: s.signer_email,
+        signerJobTitle: jobTitles.get(s.id_signature) ?? SGC_JOB_TITLE_UNKNOWN,
         signedAt: s.signed_at.toISOString(),
         reason: s.reason,
         authMethod: s.auth_method,

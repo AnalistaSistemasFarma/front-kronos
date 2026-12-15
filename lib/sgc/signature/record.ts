@@ -180,9 +180,12 @@ export function buildSignaturePayload(p: {
 }
 
 /** Archivo de EVIDENCIA (JSON legible) que se guarda en <raíz>/_firmas/. Nunca lleva la contraseña. */
-export function buildEvidenceFile(payload: SgcSignaturePayload): { fileName: string; bytes: Uint8Array } {
+export function buildEvidenceFile(payload: SgcSignaturePayload, extra: { signerJobTitle?: string } = {}): { fileName: string; bytes: Uint8Array } {
   const doc = {
     ...payload,
+    // COD-12: job title of the signer at signing time (outside the payload so older record hashes stay valid;
+    // it is still covered by the record hash through the evidence SHA-256).
+    ...(extra.signerJobTitle ? { signerJobTitle: extra.signerJobTitle } : {}),
     aviso:
       'Evidencia de firma electrónica del SGC documental (SynerLink). La persona se reautenticó con su contraseña de SynerLink, que no se guarda. La hora es la del servidor (UTC). La integridad del registro se verifica con el record_hash de sgc.signature.',
     consentimiento: { version: payload.consentVersion, sha256: consentTextSha256() },

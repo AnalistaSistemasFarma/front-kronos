@@ -91,7 +91,7 @@ describe('[SGC-REQ-149] R20 · la verificación de Calidad es una lista de chequ
     const sig = src('lib/sgc/db/signatures.ts');
     expect(sig).toContain('const documentSignatures = signatures.filter(');
     // Todo lo que se compone usa documentSignatures; las validaciones del contenido siguen con todas.
-    for (const use of ['cargoOf(db, request.id_company, documentSignatures', '[...documentSignatures]', 'signatures: documentSignatures.map(', 'for (const s of documentSignatures) {']) expect(sig).toContain(use);
+    for (const use of ['signatureJobTitles(db, request.id_company, documentSignatures', '[...documentSignatures]', 'signatures: documentSignatures.map(', 'for (const s of documentSignatures) {']) expect(sig).toContain(use);
     expect(sig).toContain('const offContent = signatures.filter(');
     expect(sig).toContain('const broken = signatures.filter(');
   });

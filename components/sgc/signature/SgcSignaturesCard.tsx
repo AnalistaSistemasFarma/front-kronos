@@ -10,7 +10,7 @@ import { draftEditorHref } from '../../../lib/sgc/draft/view';
 /**
  * Tarjeta «Firmas electrónicas y borrador» de la solicitud documental
  * (Sprint 3): borrador vigente (lo que se firma, con su SHA-256) y su edición
- * en la app, traza de firmas (significado, firmante, sello de tiempo del
+ * en la app, traza de firmas (significado, firmante con su cargo, sello de tiempo del
  * servidor, motivo, huellas), listas de chequeo de Calidad y el PDF
  * controlado generado al cerrar la Aprobación.
  */
@@ -80,6 +80,9 @@ export default function SgcSignaturesCard({ data, onRetryPdf, idTask = null }: {
                     </Table.Td>
                     <Table.Td>
                       <Text size='sm'>{s.signerName ?? s.signerEmail}</Text>
+                      <Text size='xs' data-testid='sgc-firma-cargo'>
+                        Cargo: {s.signerJobTitle}
+                      </Text>
                       {s.onBehalfOf && (
                         <Text size='xs' c='dimmed'>
                           en sustitución de {s.onBehalfOf}

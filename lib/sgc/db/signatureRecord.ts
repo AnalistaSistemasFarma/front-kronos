@@ -16,6 +16,8 @@ import {
 } from '../signature/record';
 import type { SgcActor } from './catalogs';
 import type { SgcUploader } from './documents';
+import { currentJobTitle, recordSignerJobTitle } from './signerJobTitle';
+import { jobTitleLabel } from '../signature/jobTitle';
 
 /**
  * Escritura de la firma electrónica DENTRO de la transacción de la decisión
@@ -107,6 +109,7 @@ async function activeMaster(tx: Tx, idCompany: number, email: string) {
 
 export interface SgcRecordedSignature {
   idSignature: number;
+  signerJobTitle: string;
   payload: SgcSignaturePayload;
   recordHash: string;
   evidencePath: string;
@@ -154,7 +157,9 @@ export async function recordSignature(
   });
   const config = await tx.sgcCompanyConfig.findUniqueOrThrow({ where: { id_company: p.request.id_company } });
   const segments = evidenceFolderSegments(config.storage_root, p.request.id_request);
-  const evidence = buildEvidenceFile(payload);
+  // COD-12 (21 CFR 11.50): the signer job title is resolved NOW and frozen with the signature; unknown does not block.
+  const jobTitle = await currentJobTitle(tx, p.request.id_company, email);
+  const evidence = buildEvidenceFile(payload, { signerJobTitle: jobTitleLabel(jobTitle) });
   const evidenceSha = sha256HexOf(evidence.bytes);
   const item = await s.uploadEvidence(segments, evidence.fileName, evidence.bytes, 'application/json');
   const prev = await lastRecordHash(tx, p.request.id_company);
@@ -190,18 +195,19 @@ export async function recordSignature(
       on_behalf_of: payload.onBehalfOf ?? null,
     },
   });
+  await recordSignerJobTitle(tx, row.id_signature, jobTitle, s.now);
   await writeSgcAudit(tx, {
     idCompany: payload.idCompany,
     actorEmail: email,
     action: SGC_AUDIT_ACTIONS.firmaRegistrada,
     entity: 'signature',
     entityId: row.id_signature,
-    after: { uid: payload.uid, idRequest: payload.idRequest, idTask: payload.idTask, meaning: payload.meaning, contentSha256: payload.content.sha256, recordHash, evidencePath, authMethod: payload.authMethod, ...(payload.onBehalfOf ? { onBehalfOf: payload.onBehalfOf } : {}) },
+    after: { uid: payload.uid, idRequest: payload.idRequest, idTask: payload.idTask, meaning: payload.meaning, contentSha256: payload.content.sha256, recordHash, evidencePath, authMethod: payload.authMethod, signerJobTitle: jobTitleLabel(jobTitle), ...(payload.onBehalfOf ? { onBehalfOf: payload.onBehalfOf } : {}) },
     detail: payload.reason,
     ip: payload.ip,
     userAgent: payload.userAgent,
   });
-  return { idSignature: row.id_signature, payload, recordHash, evidencePath };
+  return { idSignature: row.id_signature, signerJobTitle: jobTitleLabel(jobTitle), payload, recordHash, evidencePath };
 }
 
 /** Guarda la lista de chequeo de Calidad (solo inserción) y la deja en la auditoría. */

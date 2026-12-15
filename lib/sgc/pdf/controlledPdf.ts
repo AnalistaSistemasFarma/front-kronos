@@ -47,6 +47,8 @@ export interface SgcManifestSignature {
   meaningLabel: string;
   signerName: string | null;
   signerEmail: string;
+  /** COD-12: job title of the signer frozen at signing time («Cargo no registrado» if unknown). Absent in older manifests. */
+  signerJobTitle?: string;
   signedAt: string;
   reason: string;
   authMethod: string;
@@ -255,7 +257,7 @@ function drawCover(w: Writer, m: SgcManifest, mSha: string, placed: ReadonlySet<
   if (unplaced.length > 0) {
     w.text(placed.size > 0 ? 'Firmas sin ubicación en el documento' : 'Firmas', { size: 11, font: 'bold', gap: 4 });
     for (const s of unplaced) {
-      w.row(s.meaningLabel, `${signerWithSubstitution(s)} · ${colombia(s.signedAt)} · Motivo: ${s.reason}`);
+      w.row(s.meaningLabel, `${signerWithSubstitution(s)}${s.signerJobTitle ? ` · Cargo: ${s.signerJobTitle}` : ''} · ${colombia(s.signedAt)} · Motivo: ${s.reason}`);
     }
   }
   w.y -= 10;
@@ -287,6 +289,7 @@ async function drawManifest(pdf: PDFDocument, w: Writer, m: SgcManifest, mSha: s
       }
     }
     w.row('Firmante', `${s.signerName ?? ''} <${s.signerEmail}>`.trim());
+    if (s.signerJobTitle) w.row('Cargo', s.signerJobTitle);
     if (s.onBehalfOf) w.row('En sustitución de', `${s.onBehalfOf} (firmante sustituto asignado por Aseguramiento de Calidad)`);
     w.row('Significado', s.meaningLabel);
     w.row('Sello de tiempo (servidor)', `${s.signedAt} UTC · ${colombia(s.signedAt)}`);
@@ -421,7 +424,7 @@ export async function drawSignatureRegister(pdf: PDFDocument, m: SgcManifest, ma
       const lines = [
         { t: sg.meaningLabel.toUpperCase(), f: fonts.bold, size: 8, c: BRAND },
         { t: signerWithSubstitution(sg, false), f: fonts.bold, size: 9, c: INK },
-        { t: cargos[sg.uid] ? `Cargo: ${cargos[sg.uid]}` : sg.signerEmail, f: fonts.regular, size: 7.5, c: MUTED },
+        { t: cargos[sg.uid] || sg.signerJobTitle ? `Cargo: ${cargos[sg.uid] || sg.signerJobTitle}` : sg.signerEmail, f: fonts.regular, size: 7.5, c: MUTED },
         { t: colombia(sg.signedAt), f: fonts.regular, size: 7.5, c: MUTED },
       ];
       let ty = y + REGISTER_BOX_H - 12;
