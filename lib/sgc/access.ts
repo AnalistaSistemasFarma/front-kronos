@@ -23,7 +23,7 @@ export async function getActiveSgcCompanyIds(db: Pick<PrismaClient, 'sgcCompanyC
 }
 
 /**
- * Acceso efectivo por empresa del usuario con ese correo.
+ * Effective access per company of the user with that email.
  * COD-09 / URS-ACC-01: in the companies where the email is a SHARED account
  * (sgc.shared_account) it only reads (sharedAccount: true, no write flags).
  */

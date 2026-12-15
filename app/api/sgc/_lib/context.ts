@@ -31,7 +31,7 @@ export function jsonNoStore(body: unknown, status = 200): NextResponse {
 }
 
 /**
- * Contexto de la petición, o la respuesta 401 si no hay sesión.
+ * Request context, or the 401 response when there is no session.
  * COD-09 / URS-ACC-01: a SHARED account (sgc.shared_account) only reads: its
  * access comes without write flags and every write route of /api/sgc gets 403 here.
  */
