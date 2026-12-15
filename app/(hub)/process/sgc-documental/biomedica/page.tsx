@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { Alert, Autocomplete, Badge, Button, Card, Group, Loader, Modal, SimpleGrid, Stack, Table, Tabs, Text, TextInput } from '@mantine/core';
 import { IconAlertTriangle, IconDevicesPc, IconFilePlus, IconLock, IconPencil, IconPlus, IconSearch, IconSettings, IconStethoscope } from '@tabler/icons-react';
-import SgcShell from '../../../../../components/sgc/SgcShell';
+import BiomedShell from '../../../../../components/sgc/biomedica/BiomedShell';
 import SgcSelect from '../../../../../components/sgc/SgcSelect';
 import BiomedEditor from '../../../../../components/sgc/biomedica/BiomedEditor';
 import BiomedInventario from '../../../../../components/sgc/biomedica/BiomedInventario';
@@ -330,8 +330,6 @@ function InspectionFields({ value, onChange, summary }: { value: InspectionEquip
 
 export default function BiomedicaPage() {
   return (
-    <SgcShell section='Ingeniería biomédica' subtitle='Gestión de Calidad · formatos vigentes del SGC diligenciados por los ingenieros biomédicos'>
-      {(company) => <Biomedica company={company} />}
-    </SgcShell>
+    <BiomedShell>{(company) => <Biomedica company={company} />}</BiomedShell>
   );
 }
