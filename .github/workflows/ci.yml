@@ -221,12 +221,16 @@ jobs:
       - name: E2E smoke tests (Playwright, one shard)
         # Starts `next start` on the build above (no real database: smoke
         # tests never reach it) and runs this shard of e2e/. Session tests are
-        # skipped while CI has no test user.
+        # skipped while CI has no test user. --fully-parallel shards by test
+        # instead of by file: by file, one slow file (portal/calendario, ~2 min)
+        # left one shard twice as long as the others. Only the "publico"
+        # project runs here and its tests do not share state; files marked
+        # serial keep their order anyway.
         env:
           NEXTAUTH_SECRET: ci-e2e-secret-no-real
           NEXTAUTH_URL: http://127.0.0.1:3100
           DATABASE_URL: sqlserver://127.0.0.1:1;database=ci;user=ci;password=ci;trustServerCertificate=true
-        run: npm run test:e2e -- --shard=${{ matrix.shard }}/3
+        run: npm run test:e2e -- --fully-parallel --shard=${{ matrix.shard }}/3
 
       - name: Upload e2e reports
         if: always()
