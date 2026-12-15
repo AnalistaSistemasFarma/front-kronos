@@ -22,5 +22,17 @@ export function isExcludedCompany(name: string | null | undefined): boolean {
   return (EXCLUDED_COMPANY_NAMES as readonly string[]).includes(key);
 }
 
+/**
+ * Asset types left out of the Hardware view (access cards and padlocks),
+ * requested by Cristian Baldion on 2026-12-01. Compared without accents.
+ */
+export function isExcludedAssetType(type: string | null | undefined): boolean {
+  const key = (type ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return /tarjeta|candado/.test(key);
+}
+
 /** Max rows returned by the drill-down list. */
 export const IT_DASHBOARD_LIST_LIMIT = 2000;

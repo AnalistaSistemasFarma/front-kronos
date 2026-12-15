@@ -142,6 +142,18 @@ describe('excluded companies', () => {
   });
 });
 
+describe('excluded asset types', () => {
+  it('access cards and padlocks are not counted nor listed (2026-12-01)', () => {
+    const data = aggregateItDashboard(
+      [row({ id: 70, typeId: 9, type: 'TARJETAS ACCESO' }), row({ id: 71, typeId: 8, type: 'CANDADOS' }), row({ id: 72 })],
+      { companies: catalog.companies, types: [...catalog.types, { id: 8, name: 'CANDADOS' }, { id: 9, name: 'TARJETAS ACCESO' }] },
+      { companyId: null, includeRetired: true }
+    );
+    expect(data.kpis.total).toBe(1);
+    expect(data.types.some((t) => t.id === 8 || t.id === 9)).toBe(false);
+  });
+});
+
 describe('labels', () => {
   it('cleans and formats catalogue names', () => {
     expect(cleanLabel('  Hardware\r\n', 'x')).toBe('Hardware');

@@ -13,6 +13,6 @@ export async function logFlowChange(idProcess: number, email: string, action: st
         .query('INSERT INTO dbo.process_category_change_log (id_process_category, actor_email, action, detail) VALUES (@id, @email, @action, @detail)')
     );
   } catch (e) {
-    console.warn('[flujos] no se pudo registrar el cambio del flujo', idProcess, action, e);
+    console.warn('[workflow] could not record the flow change', idProcess, action, e);
   }
 }

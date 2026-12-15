@@ -3,6 +3,8 @@ import { NextResponse } from 'next/server';
 import { jsonNoStore } from '../chat/http';
 import { composeAgentAvatarSvg, parseAgentAvatarConfig } from './agente';
 import { composeAvatarSvg, parseAvatarConfig } from './compose';
+import { composeAvatarStateSvg } from './state-versions';
+import type { AvatarState } from './agent-states';
 import { AvatarStoreUnavailableError, type AvatarOwnerType } from './store';
 
 /**
@@ -14,12 +16,19 @@ import { AvatarStoreUnavailableError, type AvatarOwnerType } from './store';
  *   - Caché larga e inmutable: la URL lleva ?v=<fecha del cambio>, así que al
  *     guardar otro avatar cambia la URL y se pide el nuevo.
  */
-export function svgResponse(configJson: string, title: string, version: number, owner: AvatarOwnerType): NextResponse {
+export function svgResponse(
+  configJson: string,
+  title: string,
+  version: number,
+  owner: AvatarOwnerType,
+  state: AvatarState = 'idle'
+): NextResponse {
   // Personas: solo Lorelei (v3). Asistentes: Lorelei (v3, con cabezas-figura; un v4 heredado se convierte).
   let svg: string | null = null;
   if (owner === 'agent') {
     const config = parseAgentAvatarConfig(configJson);
-    if (config) svg = composeAgentAvatarSvg(config, { title });
+    // Versions per state (thinking, writing, analyzing, speaking): assistants only.
+    if (config) svg = state === 'idle' ? composeAgentAvatarSvg(config, { title }) : composeAvatarStateSvg(config, state, { title });
   } else {
     const config = parseAvatarConfig(configJson, 'user');
     if (config) svg = composeAvatarSvg(config, { title });
@@ -31,7 +40,7 @@ export function svgResponse(configJson: string, title: string, version: number, 
       'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'private, max-age=31536000, immutable',
-      ETag: `"${version}"`,
+      ETag: `"${version}-${state}"`,
     },
   });
 }

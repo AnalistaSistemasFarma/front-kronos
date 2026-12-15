@@ -10,11 +10,11 @@ interface Linked {
   status_req?: number | null;
 }
 
-const ESTADO: Record<number, { t: string; c: string }> = { 2: { t: 'Resuelta', c: 'green' }, 3: { t: 'Cancelada', c: 'red' } };
+const STATUS_BADGES: Record<number, { t: string; c: string }> = { 2: { t: 'Resuelta', c: 'green' }, 3: { t: 'Cancelada', c: 'red' } };
 
 /**
- * 2026-11-26 (Calidad OLP: «una auditoría genera varias no conformidades»): tarea que crea VARIAS solicitudes
- * vinculadas; muestra las suyas y la cierra su responsable cuando termina de registrarlas.
+ * 2026-11-26 (Calidad OLP: one audit produces several non-conformities): a task that creates SEVERAL linked requests;
+ * it shows its own and its assignee closes it after registering them.
  */
 export default function LinkedRequestsList({ label, json, canCreate, onCreate, onOpen }: { label: string; json?: string | null; canCreate: boolean; onCreate: () => void; onOpen: (id: number) => void }) {
   let rows: Linked[] = [];
@@ -39,8 +39,8 @@ export default function LinkedRequestsList({ label, json, canCreate, onCreate, o
                 </Table.Td>
                 <Table.Td>{r.subject ?? '—'}</Table.Td>
                 <Table.Td>
-                  <Badge variant='light' color={ESTADO[Number(r.status_req)]?.c ?? 'blue'}>
-                    {ESTADO[Number(r.status_req)]?.t ?? 'En curso'}
+                  <Badge variant='light' color={STATUS_BADGES[Number(r.status_req)]?.c ?? 'blue'}>
+                    {STATUS_BADGES[Number(r.status_req)]?.t ?? 'En curso'}
                   </Badge>
                 </Table.Td>
                 <Table.Td w={90}>

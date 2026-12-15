@@ -6,6 +6,7 @@ import { sqlLikeWords } from './textSearch';
  * ejecutor o asignados del proceso, sin distinguir tildes ni mayúsculas.
  * Usa los alias de las consultas de solicitudes: rg, c, cr, pc, sc, u (solicitante), uex (ejecutor).
  * Los valores van como parámetros (@search0, @search1…), nunca dentro del texto SQL.
+ * 2026-12-07: the flow consecutive (AU-0002) is searched too.
  */
 export function requestSearchWhere(query: string | null | undefined): {
   clause: string;
@@ -20,6 +21,7 @@ export function requestSearchWhere(query: string | null | undefined): {
     clause += `
       AND (
         CAST(rg.id AS NVARCHAR(20)) LIKE ${p}
+        OR rg.consecutive ${ai} LIKE ${p}
         OR rg.subject_request ${ai} LIKE ${p}
         OR c.company ${ai} LIKE ${p}
         OR cr.category ${ai} LIKE ${p}

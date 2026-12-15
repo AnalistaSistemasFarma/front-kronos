@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/administration/api-clients/subjects/synerlink-users?q= → { items: [{ id, name, email }] }
- * Hasta 20 usuarios ACTIVOS por nombre o correo, para elegir el sujeto de un cliente tipo «synerlink».
+ * Up to 100 active users by name or email (empty q = first 100 by name).
  */
 export async function GET(request: Request) {
   const admin = await requireApiClientAdmin();

@@ -78,8 +78,11 @@ import {
   IconUserPlus,
   IconEraser,
   IconMail,
+  IconFileTypePdf,
+  IconDownload,
 } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
+import { companyLogoSrc } from '../../../../../components/ui/CompanyLogo';
 import { sendMessage } from '../../../../../components/email/utils/sendMessage';
 
 interface Asset {
@@ -707,6 +710,9 @@ function ViewAsset() {
   const [actaError, setActaError] = useState<string | null>(null);
   const [savingActa, setSavingActa] = useState(false);
   const [savingDevolucion, setSavingDevolucion] = useState(false);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
+  const [pdfFileName, setPdfFileName] = useState('acta-entrega.pdf');
+  const [generatingPdf, setGeneratingPdf] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState('');
   const [sede, setSede] = useState('');
   const [showDevolutionFields, setShowDevolutionFields] = useState(false);
@@ -1150,6 +1156,62 @@ function ViewAsset() {
     if (asset) fetchActa(asset.id);
   };
 
+  const openDeliveryRecordPdf = async () => {
+    if (!asset || !acta) return;
+    try {
+      setGeneratingPdf(true);
+      const { buildDeliveryRecordPdf, deliveryRecordFileName, loadImageAsPngDataUrl } = await import(
+        '../../../../../lib/help-desk/deliveryRecordPdf'
+      );
+      const logoSrc = companyLogoSrc(asset.empresa)?.replace(/-icono\.png$/, '.png');
+      const companyLogo = logoSrc ? await loadImageAsPngDataUrl(logoSrc) : null;
+      const bytes = await buildDeliveryRecordPdf({
+        company: asset.empresa ?? '',
+        companyLogo,
+        deliveryDate: formatDate(acta.fecha_entrega),
+        employeeName: acta.usuario,
+        idNumber: acta.cedula,
+        department: acta.departamento,
+        position: acta.cargo,
+        site: acta.sede,
+        deliveredBy: acta.nombre_tecnico_entrego,
+        equipment: {
+          type: asset.tipo_equipo,
+          serial: asset.serial,
+          tag: asset.etiqueta,
+          processor: asset.procesador,
+          model: asset.modelo,
+        },
+        deliverySignature: acta.firma_recibio,
+        returnSignature: acta.firma_devolucion,
+        returnDate: acta.fecha_devolucion ? formatDate(acta.fecha_devolucion) : null,
+        receivedBy: acta.nombre_tecnico_recibio,
+      });
+      const blob = new Blob([bytes as BlobPart], { type: 'application/pdf' });
+      if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl);
+      setPdfFileName(deliveryRecordFileName(asset.serial, asset.id));
+      setPdfPreviewUrl(URL.createObjectURL(blob));
+    } catch (err) {
+      console.error('Error generating delivery record PDF:', err);
+      toast.error('No se pudo generar el PDF del acta.');
+    } finally {
+      setGeneratingPdf(false);
+    }
+  };
+
+  const closeDeliveryRecordPdf = () => {
+    if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl);
+    setPdfPreviewUrl(null);
+  };
+
+  const downloadDeliveryRecordPdf = () => {
+    if (!pdfPreviewUrl) return;
+    const link = document.createElement('a');
+    link.href = pdfPreviewUrl;
+    link.download = pdfFileName;
+    link.click();
+  };
+
   const fetchActa = async (id: number) => {
     try {
       setActaLoading(true);
@@ -1423,21 +1485,26 @@ function ViewAsset() {
 
   return (
     <div className='app-canvas'>
-      <div className='max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8'>
-        <Card shadow='sm' p='xl' radius='md' withBorder mb='6'>
-          <Breadcrumbs separator={<IconChevronRight size={16} />} className='mb-4'>
+      <div className='max-w-7xl mx-auto py-4 sm:py-8 px-3 sm:px-6 lg:px-8'>
+        <Card shadow='sm' p={{ base: 'md', sm: 'xl' }} radius='md' withBorder mb='6'>
+          <Breadcrumbs separator={<IconChevronRight size={14} />} className='mb-3 sm:mb-4 flex-wrap'>
             {breadcrumbItems}
           </Breadcrumbs>
 
-          <Flex justify='space-between' align='flex-start' gap='md' wrap='wrap'>
-            <div>
-              <Title order={1} className='text-3xl font-bold mb-2 flex items-center gap-3'>
-                <IconDeviceLaptop size={32} className='text-blue-600' />
-                Detalle del Activo {asset?.etiqueta ? asset.etiqueta : ''}
+          <Flex justify='space-between' align='flex-start' gap='sm' wrap='wrap'>
+            <div className='min-w-0'>
+              <Title
+                order={1}
+                fz={{ base: '1.125rem', sm: '1.75rem' }}
+                lh={1.25}
+                className='font-bold mb-1 flex items-center gap-2 sm:gap-3'
+              >
+                <IconDeviceLaptop className='text-blue-600 shrink-0 w-5 h-5 sm:w-7 sm:h-7' />
+                <span>Detalle del Activo {asset?.etiqueta ? asset.etiqueta : ''}</span>
               </Title>
               {asset && (
-                <Group gap='sm'>
-                  <Text size='lg' c='dimmed'>
+                <Group gap='xs' wrap='wrap'>
+                  <Text fz={{ base: 'sm', sm: 'md' }} c='dimmed'>
                     {[asset.modelo, asset.nombre].filter(Boolean).join(' · ')}
                   </Text>
                   <Badge
@@ -2445,6 +2512,15 @@ function ViewAsset() {
                       Cerrar
                     </Button>
                     <Button
+                      variant='light'
+                      color='red'
+                      leftSection={<IconFileTypePdf size={16} />}
+                      loading={generatingPdf}
+                      onClick={() => void openDeliveryRecordPdf()}
+                    >
+                      Ver PDF
+                    </Button>
+                    <Button
                       variant='outline'
                       color='gray'
                       leftSection={<IconEraser size={16} />}
@@ -2461,6 +2537,41 @@ function ViewAsset() {
                       disabled={Boolean(acta.firma_devolucion)}
                     >
                       Actualizar Devolución
+                    </Button>
+                  </Group>
+                </Stack>
+              )}
+            </Modal>
+
+            <Modal
+              opened={pdfPreviewUrl !== null}
+              onClose={closeDeliveryRecordPdf}
+              title={
+                <Group>
+                  <IconFileTypePdf size={20} />
+                  <Text size='lg' fw={600}>
+                    Acta de Entrega (PDF)
+                  </Text>
+                </Group>
+              }
+              size='80%'
+              radius='md'
+              zIndex={300}
+              overlayProps={{ blur: 4 }}
+            >
+              {pdfPreviewUrl && (
+                <Stack>
+                  <iframe
+                    src={pdfPreviewUrl}
+                    title='Acta de Entrega en PDF'
+                    style={{ width: '100%', height: '75vh', border: 0, borderRadius: 8 }}
+                  />
+                  <Group justify='flex-end'>
+                    <Button variant='outline' onClick={closeDeliveryRecordPdf}>
+                      Cerrar
+                    </Button>
+                    <Button leftSection={<IconDownload size={16} />} onClick={downloadDeliveryRecordPdf}>
+                      Descargar
                     </Button>
                   </Group>
                 </Stack>

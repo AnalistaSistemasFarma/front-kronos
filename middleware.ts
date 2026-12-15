@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { withAuth } from 'next-auth/middleware';
 import { isInternalApiPath, isSupplierProtectedPath, SUPPLIER_ROLE } from './lib/proveedor/isolation';
 import { isRetiredApiPath } from './lib/security/retiredRoutes';
-import { isSessionExpired } from './lib/auth/sessionPolicy';
+import { PASSWORD_CHANGE_PAGE, accountSecurityGate } from './lib/auth/account-security/middleware-gate';
 
 const INTERNAL_PAGES = ['/home', '/dashboard', '/process', '/profile'];
 
@@ -37,6 +37,30 @@ export default withAuth(
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     }
 
+    // Account security (2026-12-10): idle / absolute session limit on pages and the forced
+    // password change. Never applies to Bearer API keys (lib/auth/account-security/middleware-gate.ts).
+    const gate = accountSecurityGate({
+      token: req.nextauth.token,
+      pathname,
+      authorization: req.headers.get('authorization'),
+      now: Date.now(),
+    });
+    if (gate.action === 'login') {
+      const login = new URL('/login', req.url);
+      login.searchParams.set('reason', gate.reason);
+      login.searchParams.set('callbackUrl', `${pathname}${req.nextUrl.search}`);
+      return NextResponse.redirect(login);
+    }
+    if (gate.action === 'change-password-api') {
+      return NextResponse.json(
+        { error: 'Debe cambiar su contraseña antes de continuar.', code: 'PASSWORD_CHANGE_REQUIRED' },
+        { status: 403 }
+      );
+    }
+    if (gate.action === 'change-password-page') {
+      return NextResponse.redirect(new URL(PASSWORD_CHANGE_PAGE, req.url));
+    }
+
     const role = req.nextauth.token?.role;
     const isSupplier = role === SUPPLIER_ROLE;
 
@@ -58,8 +82,6 @@ export default withAuth(
     callbacks: {
       authorized: ({ token, req }) => {
         const { pathname } = req.nextUrl;
-        // URS-ACC-04: a session past its absolute lifetime counts as no session.
-        if (token && isSessionExpired(token.loginAt)) token = null;
 
         // Área EXCLUSIVA de proveedores: exige sesión tipo Proveedor.
         if (isSupplierProtectedPath(pathname)) {

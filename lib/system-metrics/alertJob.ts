@@ -34,6 +34,7 @@ export type AlertJobDeps = {
 };
 
 export const ALERTS_URL = '/process/system-metrics#alertas';
+export const CAPACITY_URL = '/process/system-metrics#capacidad';
 const WINDOW_MIN = 75;
 
 export function isEarlyWarningEnabled(): boolean {
@@ -74,7 +75,8 @@ export async function runEarlyWarnings(
   pool: Pool,
   host: string,
   deps: AlertJobDeps,
-  now: Date = new Date()
+  now: Date = new Date(),
+  options: { blockerCaptureActive?: boolean } = {}
 ): Promise<{ active: EarlyWarning[]; notified: EarlyWarning[] }> {
   const { samples, db } = await readWatchWindow(pool, WINDOW_MIN);
   // El contexto del log solo cambia el veredicto desde el umbral de aviso: no se consulta antes.
@@ -83,15 +85,40 @@ export async function runEarlyWarnings(
     deps.logContext && lastLog != null && lastLog >= LOG_THRESHOLDS.warningPct
       ? await deps.logContext(pool).catch(() => null)
       : null;
-  const active = evaluateEarlyWarnings({ now, samples, db, expectedProcesses: expectedProcesses(), logContext });
-  if (!active.length) return { active, notified: [] };
+  const active = evaluateEarlyWarnings({
+    now,
+    samples,
+    db,
+    expectedProcesses: expectedProcesses(),
+    logContext,
+    blockerCaptureActive: options.blockerCaptureActive,
+  });
+  const notified = await raiseWarnings(pool, host, active, deps, now);
+  return { active, notified };
+}
+
+/**
+ * Records and sends the warnings that are new, escalated or past their cooldown (same history
+ * and subscribers as the early warnings). Shared by the capacity job (capacityJob.ts).
+ */
+export async function raiseWarnings(
+  pool: Pool,
+  host: string,
+  active: EarlyWarning[],
+  deps: AlertJobDeps,
+  now: Date = new Date(),
+  options: { payloadFor?: (w: EarlyWarning) => { title: string; body: string }; url?: string } = {}
+): Promise<EarlyWarning[]> {
+  const payloadFor = options.payloadFor ?? notificationPayload;
+  const url = options.url ?? ALERTS_URL;
+  if (!active.length) return [];
 
   const last = new Map<string, LastAlert>();
   for (const a of await readRecentAlerts(pool, 24, 500)) {
     if (!last.has(a.key)) last.set(a.key, { severity: a.severity, raisedAt: a.raisedAt });
   }
   const pending = alertsToNotify(active, last, now);
-  if (!pending.length) return { active, notified: [] };
+  if (!pending.length) return [];
 
   let emails: string[] = [];
   try {
@@ -104,12 +131,12 @@ export async function runEarlyWarnings(
     // Se registra antes de enviar: si el envío falla, no se reintenta en cada minuto.
     await insertAlert(pool, now, host, w, emails.length);
     if (!emails.length) continue;
-    const { title, body } = notificationPayload(w);
+    const { title, body } = payloadFor(w);
     try {
-      await deps.notify(emails, { title, body, url: ALERTS_URL, tag: `system-alert-${w.rule}` });
+      await deps.notify(emails, { title, body, url, tag: `system-alert-${w.rule}` });
     } catch (error) {
       console.error('[system-metrics] No se pudo enviar la alerta:', w.key, error);
     }
   }
-  return { active, notified: pending };
+  return pending;
 }

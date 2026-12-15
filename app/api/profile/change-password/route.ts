@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { getServerSession } from 'next-auth';
 import { NextRequest, NextResponse } from 'next/server';
+import { PasswordPolicyError, changeUserPassword } from '../../../../lib/auth/account-security/password-store';
 import { prisma } from '../../../../lib/prisma';
 import { authOptions } from '../../auth/[...nextauth]/route';
 
@@ -26,81 +27,60 @@ function checkRateLimit(email: string): boolean {
   return true;
 }
 
-// Password strength validation
-function validatePasswordStrength(password: string): string | null {
-  if (password.length < 8) {
-    return 'Password must be at least 8 characters long';
-  }
-  if (!/[A-Z]/.test(password)) {
-    return 'Password must contain at least one uppercase letter';
-  }
-  if (!/[a-z]/.test(password)) {
-    return 'Password must contain at least one lowercase letter';
-  }
-  if (!/\d/.test(password)) {
-    return 'Password must contain at least one number';
-  }
-  if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password)) {
-    return 'Password must contain at least one special character';
-  }
-  return null;
-}
-
-// POST /api/profile/change-password - Change user password
+/**
+ * POST /api/profile/change-password - the person changes their own password (also the forced
+ * change after the first login, an admin reset or the expiry). The password policy and the
+ * history come from the security settings (lib/auth/account-security).
+ */
 export async function POST(request: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.email) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
+    }
+
+    if (!checkRateLimit(session.user.email.trim().toLowerCase())) {
+      return NextResponse.json(
+        { error: 'Demasiados intentos de cambio de contraseña. Espere 15 minutos e intente de nuevo.' },
+        { status: 429 }
+      );
     }
 
     const { currentPassword, newPassword, confirmPassword } = await request.json();
 
     if (!currentPassword || !newPassword || !confirmPassword) {
       return NextResponse.json(
-        { error: 'Current password, new password, and confirmation are required' },
+        { error: 'La contraseña actual, la nueva y su confirmación son obligatorias' },
         { status: 400 }
       );
     }
 
     if (newPassword !== confirmPassword) {
-      return NextResponse.json(
-        { error: 'New password and confirmation do not match' },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: 'La nueva contraseña y su confirmación no coinciden' }, { status: 400 });
     }
 
-    // Validate new password strength
-    const strengthError = validatePasswordStrength(newPassword);
-    if (strengthError) {
-      return NextResponse.json({ error: strengthError }, { status: 400 });
-    }
-
-    // Get user
     const user = await prisma.user.findUnique({
       where: { email: session.user.email },
     });
 
     if (!user || !user.password) {
-      return NextResponse.json({ error: 'User not found or no password set' }, { status: 404 });
+      return NextResponse.json({ error: 'Usuario no encontrado o sin contraseña local' }, { status: 404 });
     }
 
-    // Verify current password
     const isCurrentPasswordValid = await bcrypt.compare(currentPassword, user.password);
     if (!isCurrentPasswordValid) {
-      return NextResponse.json({ error: 'Current password is incorrect' }, { status: 400 });
+      return NextResponse.json({ error: 'La contraseña actual es incorrecta' }, { status: 400 });
     }
 
-    // Hash new password
-    const hashedNewPassword = await bcrypt.hash(newPassword, 12);
+    try {
+      await changeUserPassword({ userId: user.id, newPassword, actorEmail: session.user.email, action: 'self_change' });
+    } catch (error) {
+      if (error instanceof PasswordPolicyError) {
+        return NextResponse.json({ error: error.errors.join(' '), errors: error.errors }, { status: 400 });
+      }
+      throw error;
+    }
 
-    // Update password
-    await prisma.user.update({
-      where: { email: session.user.email },
-      data: { password: hashedNewPassword },
-    });
-
-    // Log the action
     await prisma.userAuditLog.create({
       data: {
         user_id: user.id,
@@ -110,9 +90,9 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    return NextResponse.json({ message: 'Password changed successfully' });
+    return NextResponse.json({ message: 'Contraseña cambiada correctamente' });
   } catch (error) {
     console.error('Error changing password:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: 'Error interno al cambiar la contraseña' }, { status: 500 });
   }
 }

@@ -284,10 +284,20 @@ export function matchesBucket(row: HelpdeskCaseRow, bucket: CaseBucket): boolean
   }
 }
 
+/** Open = any status except Resuelto and Cancelado. */
+export type CaseStatusGroup = 'open' | 'resolved' | 'cancelled';
+
+export function statusGroupOf(statusId: number | null): CaseStatusGroup {
+  if (statusId === CASE_STATUS_RESOLVED) return 'resolved';
+  if (statusId === CASE_STATUS_CANCELLED) return 'cancelled';
+  return 'open';
+}
+
 export interface HelpdeskCaseDetail {
   id: number;
   subject: string;
   status: string;
+  statusGroup: CaseStatusGroup;
   caseType: string;
   company: string;
   department: string;
@@ -343,6 +353,7 @@ export function toCaseDetail(row: HelpdeskCaseRow): HelpdeskCaseDetail {
     id: row.id,
     subject: cleanLabel(row.subject, 'Sin asunto'),
     status: cleanLabel(row.status, 'Sin estado'),
+    statusGroup: statusGroupOf(row.statusId),
     caseType: cleanLabel(row.caseType, 'Sin tipo'),
     company: cleanLabel(row.company, 'Sin empresa'),
     department: cleanLabel(row.department, 'Sin departamento'),
@@ -353,6 +364,35 @@ export function toCaseDetail(row: HelpdeskCaseRow): HelpdeskCaseDetail {
     createdAt: created ? isoDay(created) : null,
     endDate: ended ? isoDay(ended) : null,
     resolutionDays: resolutionDays(row),
+  };
+}
+
+/** Full detail of ONE case (the drill-down «ver detalle»): adds the long texts. */
+export interface HelpdeskCaseFullDetail extends HelpdeskCaseDetail {
+  description: string;
+  resolution: string;
+  priority: string;
+  place: string;
+  requesterEmail: string;
+}
+
+export interface HelpdeskCaseFullRow extends HelpdeskCaseRow {
+  description: string | null;
+  resolution: string | null;
+  priority: string | null;
+  place: string | null;
+  requesterEmail: string | null;
+}
+
+export function toCaseFullDetail(row: HelpdeskCaseFullRow): HelpdeskCaseFullDetail {
+  const text = (v: string | null | undefined) => String(v ?? '').trim();
+  return {
+    ...toCaseDetail(row),
+    description: text(row.description),
+    resolution: text(row.resolution),
+    priority: cleanLabel(row.priority, 'Sin asignar'),
+    place: cleanLabel(row.place, 'Sin asignar'),
+    requesterEmail: text(row.requesterEmail),
   };
 }
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import {
   CHAT_THREAD_POKE_EVENT,
   chatFetch,
@@ -22,6 +22,12 @@ import { avisarMensajeEntrante, mensajeFresco } from '../../lib/chat/message-sou
 import { avisarProyectoLeido } from '../../lib/proyectos/iconoHeader';
 import { alternarReaccion, type ChatReactionDto } from '../../lib/chat/media-rules';
 import { buildVoiceNoteBody } from '../../lib/chat/voice-note';
+import { clientDeviceHeaders } from '../../lib/chat/client-device-browser';
+import {
+  FRESH_THREAD_CACHE_MS,
+  LruThreadCache,
+  reconcileMessages,
+} from '../../lib/chat/threadCache';
 
 /** Lo que se manda para un GIF o un sticker (POST /api/chat/conversations/[id]/media). */
 export type MediaParaEnviar =
@@ -66,8 +72,9 @@ interface HiloEnCache {
   messages: ChatMessageDto[];
   hasOlder: boolean;
   olderCursor: number | null;
+  cachedAt: number;
 }
-const cacheHilos = new Map<string, HiloEnCache>();
+const cacheHilos = new LruThreadCache<HiloEnCache>();
 
 /** Precargas en curso, para no repetir la misma petición por cada toque. */
 const precargasEnCurso = new Set<string>();
@@ -99,6 +106,7 @@ export function precargarHiloDeAgente(
         messages: [...(history.messages ?? [])].sort((a, b) => a.id - b.id),
         hasOlder: Boolean(history.hasMore),
         olderCursor: history.nextCursor ?? null,
+        cachedAt: Date.now(),
       });
     })
     .catch(() => null)
@@ -158,6 +166,10 @@ export interface ChatThreadState {
   react: (idMessage: number, emoji: string) => Promise<void>;
   /** Envía un GIF o un sticker (2026-10-20). */
   sendMedia: (media: MediaParaEnviar, cita?: ChatReplyToDto | null) => Promise<boolean>;
+  /** Edit MY message (2026-12-03). Resolves to an error text for the person, or null on success. */
+  editMessage: (idMessage: number, body: string) => Promise<string | null>;
+  /** Delete MY message (2026-12-03). Resolves to an error text for the person, or null on success. */
+  deleteMessage: (idMessage: number) => Promise<string | null>;
   loadOlder: () => Promise<void>;
   markRead: () => Promise<void>;
 }
@@ -233,11 +245,18 @@ export function useChatConversation(
 
   // Cursor del sondeo: id del último mensaje REAL que ya tenemos.
   const cursorRef = useRef(0);
+  // History (or the cache) already applied for the open thread (2026-12-04). Until then the
+  // poll does not run: with cursor 0, `/poll?after=0` returned the 100 OLDEST messages.
+  const historyReadyRef = useRef(false);
   // Cursor de REACCIONES (2026-10-20): el id más alto de chat_message_reaction
   // que ya se vio en este hilo. null = todavía no se conoce (se pide con 0).
   const reaccionCursorRef = useRef<number | null>(null);
   // El servidor no tiene las tablas de reacciones: se deja de preguntar.
   const sinReaccionesRef = useRef(false);
+  // Edit cursor (2026-12-03): highest chat_message_edit id seen in this thread (null = unknown).
+  const editCursorRef = useRef<number | null>(null);
+  // The server has no chat_message_edit table: stop asking.
+  const noEditsRef = useRef(false);
   const olderCursorRef = useRef<number | null>(null);
   const timerRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -296,6 +315,7 @@ export function useChatConversation(
       const reales = enCache.messages.filter((m) => !m.pending && !m.failed);
       conversationIdRef.current = enCache.conversation.id;
       cursorRef.current = reales.length > 0 ? reales[reales.length - 1].id : 0;
+      historyReadyRef.current = true;
       olderCursorRef.current = enCache.olderCursor;
       setConversation(enCache.conversation);
       setMessages(reales);
@@ -306,6 +326,7 @@ export function useChatConversation(
     } else {
       conversationIdRef.current = null;
       cursorRef.current = 0;
+      historyReadyRef.current = false;
       olderCursorRef.current = null;
       setConversation(null);
       setMessages([]);
@@ -317,10 +338,22 @@ export function useChatConversation(
     setError(null);
     setClaveCargada(targetKey);
     reaccionCursorRef.current = null;
+    editCursorRef.current = null;
 
     if (target === null) return;
 
+    // Fresh cache hit: skip the heavy 2-request full reload and let the
+    // lightweight incremental `/poll?after=cursor` fetch only new messages.
+    if (enCache && Date.now() - enCache.cachedAt < FRESH_THREAD_CACHE_MS) {
+      setLoading(false);
+      return () => {
+        clearTimer();
+        abortRef.current?.abort();
+      };
+    }
+
     let cancelled = false;
+    const openAbort = new AbortController();
     // Con caché no se vuelve a "cargar": nada de esqueleto ni compositor
     // deshabilitado. La recarga es silenciosa.
     setLoading(!enCache);
@@ -331,23 +364,33 @@ export function useChatConversation(
       nextCursor: number | null;
       /** Desde dónde preguntar por reacciones nuevas (2026-10-20). */
       reactionCursor?: number;
+      /** Where to ask for edited/deleted messages from (2026-12-03). */
+      editCursor?: number;
     };
     const pedirHistorial = (idConversation: number) =>
       chatGetJson<Historial>(
-        `/api/chat/conversations/${idConversation}/messages?limit=${MESSAGES_PAGE_DEFAULT}`
+        `/api/chat/conversations/${idConversation}/messages?limit=${MESSAGES_PAGE_DEFAULT}`,
+        openAbort.signal
       );
 
     const aplicarHistorial = (history: Historial | null) => {
       // El endpoint devuelve del más nuevo al más viejo; la vista los quiere
       // en orden cronológico.
       const ordered = [...(history?.messages ?? [])].sort((a, b) => a.id - b.id);
-      // Se conservan los optimistas que el usuario haya enviado mientras
-      // tanto (con caché el compositor ya estaba habilitado).
-      setMessages((prev) => [...ordered, ...prev.filter((m) => m.pending || m.failed)]);
-      setHasOlder(Boolean(history?.hasMore));
+      // Preserve existing message references for unchanged items so React.memo
+      // bubbles and ReactMarkdown do not re-render when nothing changed.
+      // Low-priority update (2026-12-04): drawing the whole history (Markdown, tables, code)
+      // in one blocking render froze the screen right after opening; as a transition React
+      // splits it and keeps typing and scrolling responsive.
+      startTransition(() => {
+        setMessages((prev) => reconcileMessages(prev, ordered));
+        setHasOlder(Boolean(history?.hasMore));
+      });
       olderCursorRef.current = history?.nextCursor ?? null;
-      cursorRef.current = ordered.length > 0 ? ordered[ordered.length - 1].id : 0;
+      cursorRef.current = Math.max(cursorRef.current, ordered.length > 0 ? ordered[ordered.length - 1].id : 0);
+      historyReadyRef.current = true;
       if (typeof history?.reactionCursor === 'number') reaccionCursorRef.current = history.reactionCursor;
+      if (typeof history?.editCursor === 'number') editCursorRef.current = history.editCursor;
     };
 
     void (async () => {
@@ -390,6 +433,7 @@ export function useChatConversation(
           const res = await chatFetch('/api/chat/conversations', {
             method: 'POST',
             body: JSON.stringify({ idAgent: target.idAgent }),
+            signal: openAbort.signal,
           });
 
           if (!res.ok) {
@@ -409,7 +453,9 @@ export function useChatConversation(
           // Un grupo (o un hilo entre personas) ya existe: se lee su ficha.
           // 404 = no es suyo o no está en él (el servidor no distingue las dos
           // cosas a propósito).
-          const res = await chatFetch(`/api/chat/conversations/${target.idConversation}`);
+          const res = await chatFetch(`/api/chat/conversations/${target.idConversation}`, {
+            signal: openAbort.signal,
+          });
           if (!res.ok) {
             if (cancelled) return;
             const esPersonas = target.kind === 'people' || target.kind === 'project';
@@ -445,17 +491,31 @@ export function useChatConversation(
         if (cancelled) return;
 
         aplicarHistorial(history);
+        if (targetKey !== null) {
+          const ordered = [...(history?.messages ?? [])].sort((a, b) => a.id - b.id);
+          const prevCached = cacheHilos.get(targetKey);
+          cacheHilos.set(targetKey, {
+            conversation: data.conversation,
+            messages: prevCached ? reconcileMessages(prevCached.messages, ordered) : ordered,
+            hasOlder: Boolean(history?.hasMore),
+            olderCursor: history?.nextCursor ?? null,
+            cachedAt: Date.now(),
+          });
+        }
       } catch (err) {
         if (!cancelled && !isAbortError(err)) {
           setError('No se pudo abrir la conversación.');
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        // Same transition as the history: the skeleton gives way to the messages in one
+        // commit (otherwise the empty state would flash in between).
+        if (!cancelled) startTransition(() => setLoading(false));
       }
     })();
 
     return () => {
       cancelled = true;
+      openAbort.abort();
       clearTimer();
       abortRef.current?.abort();
     };
@@ -469,11 +529,13 @@ export function useChatConversation(
   useEffect(() => {
     if (targetKey === null || conversation === null) return;
     if (conversationIdRef.current !== conversation.id) return;
+    const prevCached = cacheHilos.get(targetKey);
     cacheHilos.set(targetKey, {
       conversation,
       messages,
       hasOlder,
       olderCursor: olderCursorRef.current,
+      cachedAt: prevCached?.cachedAt ?? Date.now(),
     });
   }, [targetKey, conversation, messages, hasOlder]);
 
@@ -491,6 +553,11 @@ export function useChatConversation(
   const poll = useCallback(async () => {
     const conversationId = conversationIdRef.current;
     if (conversationId === null) return;
+    // Wait for the history: polling with cursor 0 would bring the oldest messages.
+    if (!historyReadyRef.current) {
+      scheduleNext(300);
+      return;
+    }
 
     const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
@@ -501,12 +568,16 @@ export function useChatConversation(
     try {
       const preguntaReacciones = !sinReaccionesRef.current;
       const rq = preguntaReacciones ? `&rafter=${reaccionCursorRef.current ?? 0}` : '';
+      const asksEdits = !noEditsRef.current;
+      const eq = asksEdits ? `&eafter=${editCursorRef.current ?? 0}` : '';
       const data = await chatGetJson<ChatPollDto>(
-        `/api/chat/conversations/${conversationId}/poll?after=${cursorRef.current}&hidden=${hidden ? 1 : 0}${rq}`,
+        `/api/chat/conversations/${conversationId}/poll?after=${cursorRef.current}&hidden=${hidden ? 1 : 0}${rq}${eq}`,
         controller.signal
       );
 
       if (controller.signal.aborted) return;
+      // The person switched threads while this poll was in flight: discard it.
+      if (conversationIdRef.current !== conversationId) return;
 
       if (!data) {
         // Un fallo puntual no debe matar el sondeo: se reintenta despacio.
@@ -530,9 +601,23 @@ export function useChatConversation(
         }
       }
 
+      // Edited / deleted messages (by anyone, also mine from another tab): replaced whole.
+      if (asksEdits) {
+        if (!data.edits) {
+          noEditsRef.current = true;
+        } else {
+          editCursorRef.current = Math.max(editCursorRef.current ?? 0, data.edits.cursor);
+          const changedById = new Map(data.edits.messages.map((m) => [m.id, m]));
+          if (changedById.size > 0) {
+            setMessages((prev) => prev.map((m) => changedById.get(m.id) ?? m));
+          }
+        }
+      }
+
       if (data.messages.length > 0) {
         mergeMessages(data.messages);
-        cursorRef.current = data.cursor;
+        // Never move the cursor back (an older poll answer cannot undo the history).
+        cursorRef.current = Math.max(cursorRef.current, data.cursor);
         // Zumbidos de OTRA persona que llegan en esta vuelta (los del
         // historial al abrir no pasan por aquí: no se sacude por lo viejo).
         const yo = miIdRef.current;
@@ -685,12 +770,14 @@ export function useChatConversation(
             body: form,
             credentials: 'same-origin',
             cache: 'no-store',
-            headers: { Accept: 'application/json' },
+            headers: { Accept: 'application/json', ...clientDeviceHeaders() },
           });
         } else {
           res = await chatFetch(`/api/chat/conversations/${conversationId}/messages`, {
             method: 'POST',
             body: JSON.stringify({ body: text, ...(cita ? { replyTo: cita.idMessage } : {}) }),
+            // Phone or computer, so the agent can shape its answer (lib/chat/client-device.ts).
+            headers: clientDeviceHeaders(),
           });
         }
 
@@ -732,6 +819,47 @@ export function useChatConversation(
     },
     [poll]
   );
+
+  /* ─────────────── Edit / delete my message (2026-12-03) ─────────────── */
+
+  const changeMessage = useCallback(
+    async (idMessage: number, method: 'PATCH' | 'DELETE', body?: string): Promise<string | null> => {
+      const conversationId = conversationIdRef.current;
+      if (conversationId === null || idMessage <= 0) return 'El mensaje aún no se ha guardado.';
+      try {
+        const res = await chatFetch(`/api/chat/conversations/${conversationId}/messages/${idMessage}`, {
+          method,
+          // A body also on DELETE: IIS answers 411 to some body-less requests.
+          body: JSON.stringify(method === 'PATCH' ? { body } : {}),
+        });
+        const payload = (await res.json().catch(() => null)) as {
+          message?: ChatMessageDto | null;
+          notice?: ChatMessageDto | null;
+          error?: string;
+        } | null;
+        if (!res.ok) {
+          return payload?.error ?? (method === 'PATCH' ? 'No se pudo editar el mensaje.' : 'No se pudo eliminar el mensaje.');
+        }
+        const updated = payload?.message;
+        if (updated) setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+        // The notice shows at once; the poll cursor is NOT moved (it could skip an agent reply
+        // written in between) — the poll returns it again and mergeMessages drops the duplicate.
+        if (payload?.notice) mergeMessages([payload.notice]);
+        notifyChatRefresh();
+        return null;
+      } catch (err) {
+        if (isAbortError(err)) return null;
+        return method === 'PATCH' ? 'No se pudo editar el mensaje.' : 'No se pudo eliminar el mensaje.';
+      }
+    },
+    [mergeMessages]
+  );
+
+  const editMessage = useCallback(
+    (idMessage: number, body: string) => changeMessage(idMessage, 'PATCH', body),
+    [changeMessage]
+  );
+  const deleteMessage = useCallback((idMessage: number) => changeMessage(idMessage, 'DELETE'), [changeMessage]);
 
   /* ─────────────── Reacciones, GIF y stickers (2026-10-20) ─────────────── */
 
@@ -917,6 +1045,8 @@ export function useChatConversation(
     send,
     react,
     sendMedia,
+    editMessage,
+    deleteMessage,
     loadOlder,
     markRead,
   };

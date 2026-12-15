@@ -33,7 +33,12 @@ test('solo los conectores del hilo y el plugin de Telegram apagado', () => {
   assert.equal(valorDe(args, '--mcp-config'), '/h/mcp.json');
   const settings = JSON.parse(valorDe(args, '--settings'));
   assert.equal(settings.enabledPlugins['telegram@claude-plugins-official'], false);
-  assert.equal(settings.disableAllHooks, true);
+  // Único hook: PostToolUse de adjuntos en base64 (hook-adjuntos-base64.mjs); sin él, todo apagado.
+  assert.equal(settings.disableAllHooks, false);
+  assert.deepEqual(Object.keys(settings.hooks), ['PostToolUse']);
+  assert.match(settings.hooks.PostToolUse[0].hooks[0].command, /hook-adjuntos-base64\.mjs/);
+  const sin = JSON.parse(valorDe(armarArgumentos({ ...base, adjuntos: null }), '--settings'));
+  assert.equal(sin.disableAllHooks, true);
 });
 
 test('herramientas mínimas: sin Bash ni subagentes; sin web si el perfil no la pide; escritura solo en ./trabajo', () => {

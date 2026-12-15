@@ -18,8 +18,8 @@ interface Data {
 }
 
 /**
- * «Seguimiento de fechas» (2026-11-26): fechas comprometidas de una tabla del formulario (aviso antes de vencer, aviso
- * de vencida, una sola prórroga) y tareas diferidas (p. ej. verificación de eficacia a los 90 días).
+ * Date follow-up (2026-11-26): committed dates of a form table (warning before the due date, overdue warning, a single
+ * extension) and deferred tasks (e.g. effectiveness check after 90 days).
  */
 export function FollowupsCard({ processId }: { processId: number }) {
   const [data, setData] = useState<Data | null>(null);
@@ -118,7 +118,7 @@ export function FollowupsCard({ processId }: { processId: number }) {
               <Text size='sm'>
                 Cronograma anual por {data.dateFields.find((f) => f.id === data.calendarField)?.label}
                 {data.calendarGroupField ? ` y ${data.selectFields.find((f) => f.id === data.calendarGroupField)?.label}` : ''}.{' '}
-                <Anchor component={Link} href={`/process/request-general/cronograma?id=${processId}`} size='sm'>
+                <Anchor component={Link} href={`/process/request-general/calendar?id=${processId}`} size='sm'>
                   Ver cronograma
                 </Anchor>
               </Text>

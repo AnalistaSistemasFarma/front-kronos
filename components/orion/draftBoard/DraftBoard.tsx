@@ -44,6 +44,7 @@ import {
   IconUsers,
 } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
+import { useSoftCancelButtonProps } from '../../../hooks/useSoftAccentColor';
 import type { OrionDraftClientReviewer, OrionDraftState } from '../../../lib/orion/types';
 import type { DraftMark, DraftPresence } from '../../../lib/orion/draftBoardDb';
 import type { DraftClientReviewerInput, DraftPermissions } from '../../../lib/orion/draftState';
@@ -135,6 +136,7 @@ function countVersionChanges(before: DraftBlock[], after: DraftBlock[]): number 
  * cambios, marcas en tiempo real, detección automática de correcciones y aprobación.
  */
 export default function DraftBoard({ requestId, fileId }: { requestId: number; fileId: string }) {
+  const cancelButtonProps = useSoftCancelButtonProps();
   const [board, setBoard] = useState<BoardData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [viewId, setViewId] = useState<string | null>(null);
@@ -1236,7 +1238,7 @@ export default function DraftBoard({ requestId, fileId }: { requestId: number; f
             autoFocus
           />
           <Group justify='flex-end'>
-            <Button variant='default' onClick={() => setReturnOpen(false)}>
+            <Button {...cancelButtonProps} onClick={() => setReturnOpen(false)}>
               Cancelar
             </Button>
             <Button
@@ -1293,7 +1295,7 @@ export default function DraftBoard({ requestId, fileId }: { requestId: number; f
             </Alert>
           ) : null}
           <Group justify='flex-end'>
-            <Button variant='default' onClick={() => setValidatorsOpen(null)}>
+            <Button {...cancelButtonProps} onClick={() => setValidatorsOpen(null)}>
               Cancelar
             </Button>
             <Button
@@ -1391,7 +1393,7 @@ export default function DraftBoard({ requestId, fileId }: { requestId: number; f
             minRows={2}
           />
           <Group justify='flex-end'>
-            <Button variant='default' onClick={() => setUploadOpen(false)}>
+            <Button {...cancelButtonProps} onClick={() => setUploadOpen(false)}>
               Cancelar
             </Button>
             <Button
@@ -1483,7 +1485,7 @@ export default function DraftBoard({ requestId, fileId }: { requestId: number; f
             Basta con que uno rechace para devolver el documento; los enlaces de los demás se anulan.
           </Text>
           <Group justify='flex-end'>
-            <Button variant='default' onClick={() => setSendClientOpen(false)}>
+            <Button {...cancelButtonProps} onClick={() => setSendClientOpen(false)}>
               Cancelar
             </Button>
             <Button
@@ -1515,7 +1517,7 @@ export default function DraftBoard({ requestId, fileId }: { requestId: number; f
             Si el Word tiene comentarios o cambios sin aceptar, primero suba la versión limpia.
           </Text>
           <Group justify='flex-end'>
-            <Button variant='default' onClick={() => setConvertOpen(false)}>
+            <Button {...cancelButtonProps} onClick={() => setConvertOpen(false)}>
               Cancelar
             </Button>
             <Button

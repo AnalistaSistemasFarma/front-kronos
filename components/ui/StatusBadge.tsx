@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import s from './StatusBadge.module.css';
 import { Badge, BadgeProps } from '@mantine/core';
 
 interface StatusBadgeProps extends Omit<BadgeProps, 'color'> {
@@ -57,9 +58,7 @@ const StatusBadge: React.FC<StatusBadgeProps> = ({
     <>
       <Badge
         {...props}
-        className={`status-badge status-badge--${status} ${
-          pulse ? 'status-badge--pulse' : ''
-        } ${className}`}
+        className={`${s.badge} ${pulse ? s.pulse : ''} ${className}`}
         style={{
           backgroundColor: `${getStatusColor()}20`,
           color: getStatusColor(),
@@ -75,29 +74,6 @@ const StatusBadge: React.FC<StatusBadgeProps> = ({
       >
         {children || getStatusLabel()}
       </Badge>
-
-      <style jsx>{`
-        .status-badge:hover {
-          transform: scale(1.05);
-          z-index: 10;
-        }
-
-        .status-badge--pulse {
-          animation: pulse 2s infinite;
-        }
-
-        @keyframes pulse {
-          0%,
-          100% {
-            opacity: 1;
-            transform: scale(1);
-          }
-          50% {
-            opacity: 0.8;
-            transform: scale(1.05);
-          }
-        }
-      `}</style>
     </>
   );
 };

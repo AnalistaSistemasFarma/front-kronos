@@ -1,9 +1,13 @@
 import sql from 'mssql';
 import sqlConfig from '../../../../dbconfig.js';
 import { normalizeHelpDeskTechnicianId } from '../../../../lib/help-desk/requesterSql';
+import { requireHelpDeskOperator } from '../../../../lib/help-desk/guard';
 
 export async function POST(req) {
   try {
+    const auth = await requireHelpDeskOperator();
+    if (!auth.ok) return auth.response;
+
     const body = await req.json();
     const {
       requestType,
@@ -37,7 +41,6 @@ export async function POST(req) {
 
     const pool = await sql.connect(sqlConfig);
     const transaction = new sql.Transaction(pool);
-    const creation_date = new Date().toISOString().split('T')[0];
     // Sin técnico elegido → NULL explícito (así el filtro "Sin asignar" los encuentra).
     const technicianId = normalizeHelpDeskTechnicianId(technician);
 
@@ -62,7 +65,9 @@ export async function POST(req) {
         VALUES (
           @description,
           @asunto,
-          @creation_date,
+          -- Server date-time, same as end_date on close (was date-only in UTC before:
+          -- after 7 p.m. local it stored tomorrow's date).
+          SYSDATETIME(),
           @technician,
           @requester,
           @site,
@@ -75,7 +80,6 @@ export async function POST(req) {
       `;
 
       const request = new sql.Request(transaction);
-      request.input('creation_date', sql.Date, creation_date);
       request.input('description', sql.Text, description);
       request.input('asunto', sql.NVarChar(1000), asunto);
       request.input('technician', sql.Int, technicianId);

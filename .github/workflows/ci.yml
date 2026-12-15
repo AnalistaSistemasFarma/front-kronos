@@ -13,14 +13,24 @@ name: CI — Compuerta de calidad
 on:
   pull_request:
     branches: [testing, main]
+  # Push to testing/main runs the full gate after each merge and, above all,
+  # writes the dependency and Next caches on the base branch: caches written in
+  # a PR are only visible to that PR, so without this every PR started cold.
   push:
-    branches: [chore/fase0-quality-gate]
+    branches: [testing, main, chore/fase0-quality-gate]
   workflow_dispatch: {}
 
-# Cancela corridas anteriores del mismo ref si llega una nueva (ahorra minutos).
+# A new push to a PR cancels its older run; runs on testing/main are never
+# cancelled (they only queue behind the running one).
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# @openuidev/lang-core sends anonymous install telemetry from its postinstall
+# script; opt out on every install this workflow runs.
+env:
+  OPENUI_TELEMETRY_DISABLED: '1'
+  DO_NOT_TRACK: '1'
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -61,37 +71,48 @@ jobs:
           exit $status
 
   # ---------------------------------------------------------------------------
-  # FRONT (raíz): tsc --noEmit + lint + build + pruebas unitarias (vitest)
+  # API authorization audit (hotfix after PR #1416, 2026-12-13): every API route
+  # must check the user permission (subprocess / role / company), not only the
+  # session. Existing routes without it are in scripts/ci/api-auth-baseline.json;
+  # only NEW ones fail. No dependencies: plain Node over the source files.
   # ---------------------------------------------------------------------------
-  front:
-    name: Front — tsc, lint, build, tests
+  api-auth-audit:
+    name: API authorization audit (permission check on new routes)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: New API routes without a permission check
+        run: node scripts/ci/audit-api-auth.mjs
+
+  # ---------------------------------------------------------------------------
+  # FRONT (root). Before 2026-12-15 one serial job took ~15 min (install 1 +
+  # tsc 1.5 + lint 0.7 + build 2.5 + vitest 1.8 + Playwright 5.4). It is now
+  # split into parallel jobs on GitHub-hosted runners (public repo: no minute
+  # cost): typecheck, lint, unit tests and e2e in 3 shards (each shard builds
+  # Next itself: a build is faster than handing .next over as an artifact).
+  # The job named "Front — tsc, lint, build, tests" is now the aggregator: the
+  # branch protection of testing and main requires that exact name, so it must
+  # never be renamed, skipped or made conditional.
+  # ---------------------------------------------------------------------------
+  front-typecheck:
+    name: Front — typecheck (tsc)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Configurar Node 20
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: npm
+      - name: Set up front dependencies
+        uses: ./.github/actions/setup-front
 
-      - name: Instalar dependencias (front)
-        # npm ci exige lockfile en sync; si por alguna razón falla, caemos a
-        # npm install para no bloquear la compuerta por un desajuste puntual.
-        run: npm ci || npm install
-
-      - name: Generar cliente Prisma
-        # Genera app/generated/prisma (gitignored). Lo necesitan tanto el build
-        # del front como el MCP. No requiere conexión a BD real.
-        run: npx prisma generate
-
-      - name: Crear stub de dbconfig (sin credenciales)
-        # dbconfig.js está en .gitignore y no existe en un clon limpio; sin él
-        # tsc/build fallan con TS2307. Copiamos un stub seguro solo para CI.
-        run: cp .github/dbconfig.ci.stub.js dbconfig.js
-
-      - name: Chequeo de tipos (tsc --noEmit)
+      - name: Typecheck (tsc --noEmit)
         # A full check already uses ~4 GB of heap (10.7M instantiations, mostly the
         # Prisma client); node's default limit on the runner is about that, so it
         # sometimes dies with "heap out of memory". Give it explicit headroom.
@@ -99,27 +120,27 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
         run: npx tsc --noEmit
 
+  front-lint:
+    name: Front — lint and dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up front dependencies
+        uses: ./.github/actions/setup-front
+
       - name: Lint (eslint)
-        # continue-on-error: el repo trae un error de lint PREEXISTENTE
-        # (ecosystem-test.config.js: require() prohibido). La compuerta no debe
-        # romperse por deuda previa; el objetivo es no introducir NUEVOS.
+        # continue-on-error: the repo carries a PRE-EXISTING lint error
+        # (ecosystem-test.config.js: forbidden require()). The gate must not
+        # break on old debt; the goal is not to add NEW ones.
         continue-on-error: true
         run: npm run lint
 
-      - name: Auditoría de dependencias (npm audit — INFORMATIVO)
-        # "Opción 2": análisis de seguridad gratis en el CI. Este paso del FRONT
-        # sigue INFORMATIVO a propósito: la Fase 3 saneó lo saneable sin romper
-        # la app (bump de next-auth a 4.24.15 + override de tar a >=7.5.7), lo
-        # que bajó las críticas de 3 a 1. La crítica remanente es `next`, cuyo
-        # arreglo (bump a 15.5.22) cambia el pin del framework e introduce nuevas
-        # altas/moderadas; queda a decisión de Nicolás (ver PR). El resto de
-        # altas son transitivas cuyo fix es "compatible" según npm pero, al
-        # aplicarlo con `npm audit fix`, arrastra subárboles con MÁS hallazgos
-        # (18→29 altas), por lo que se descartó.
-        #
-        # PLAN: cuando el árbol del front esté saneado (o Nicolás apruebe el bump
-        # de next), subir este paso a bloqueante quitando el `|| true` y el
-        # continue-on-error. El MCP YA es bloqueante (ver job mcp: 0 vulns).
+      - name: Dependency audit (npm audit — informational)
+        # Informational on purpose (see the history of this step in git): the
+        # remaining critical is `next`, whose fix changes the framework pin. The
+        # MCP audit (job mcp) is the blocking one.
         if: always()
         continue-on-error: true
         run: |
@@ -127,8 +148,6 @@ jobs:
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "_Informativo: no bloquea la compuerta (deuda preexistente)._" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          # --audit-level=high define el umbral de severidad; el `|| true` evita
-          # que el paso falle por la deuda vigente.
           npm audit --audit-level=high || true
           npm audit --json > audit-front.json 2>/dev/null || true
           node -e '
@@ -140,44 +159,121 @@ jobs:
             }
           ' >> "$GITHUB_STEP_SUMMARY" || echo "_No se pudo generar el resumen de npm audit._" >> "$GITHUB_STEP_SUMMARY"
 
+  front-unit:
+    name: Front — unit tests (vitest + coverage)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up front dependencies
+        uses: ./.github/actions/setup-front
+
+      - name: Unit tests + coverage (vitest)
+        # Full suite on every run: it is off the critical path (the e2e shards
+        # take longer), so running only the affected tests would save no wall
+        # time and would break the coverage floor in vitest.config. The JUnit
+        # report feeds the SGC validation evidence (traceability matrix).
+        run: npm test -- --coverage --reporter=default --reporter=junit --outputFile.junit=reports/vitest/junit.xml
+
+      - name: Thread bridge tests (node --test, no dependencies)
+        run: cd puente-hilos && node --test test/*.test.mjs
+
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: front-unit-reports
+          path: |
+            reports/
+            coverage/
+          if-no-files-found: ignore
+          retention-days: 3
+
+  front-e2e:
+    name: Front — build and e2e (shard ${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up front dependencies
+        uses: ./.github/actions/setup-front
+
+      # No .next/cache here: measured on 2026-12-15, `next build --turbopack`
+      # (Next 15.5) does not reuse it, the build took the same with it warm.
       - name: Build (next build)
         run: npm run build
 
-      - name: Pruebas unitarias + cobertura (vitest)
-        # Corre la suite con cobertura. Los umbrales (piso "ratchet") están en
-        # vitest.config.ts; si la cobertura baja del piso, este paso FALLA y la
-        # compuerta se pone en rojo. El reporte JUnit alimenta la evidencia de
-        # validación del SGC documental (matriz de trazabilidad).
-        run: npm test -- --coverage --reporter=default --reporter=junit --outputFile.junit=reports/vitest/junit.xml
-
-      - name: Pruebas del puente de hilos (node --test, sin dependencias)
-        # puente-hilos/: cola por hilo y tope de 2, argumentos del `claude -p`
-        # (modo restringido, sin permisos abiertos, plugin de Telegram apagado),
-        # entorno aislado y configuración que falla cerrado.
-        run: cd puente-hilos && node --test test/*.test.mjs
-
-      - name: Instalar navegador para e2e (Playwright)
+      - name: Install browser for e2e (Playwright)
         run: npx playwright install --with-deps chromium
 
-      - name: Pruebas e2e de humo (Playwright)
-        # Levanta `next start` sobre el build de arriba (sin base real: las
-        # pruebas de humo no llegan a la base) y corre e2e/. Las pruebas con
-        # sesión se omiten mientras no haya usuario de pruebas en CI.
+      - name: E2E smoke tests (Playwright, one shard)
+        # Starts `next start` on the build above (no real database: smoke
+        # tests never reach it) and runs this shard of e2e/. Session tests are
+        # skipped while CI has no test user. --fully-parallel shards by test
+        # instead of by file: by file, one slow file (portal/calendario, ~2 min)
+        # left one shard twice as long as the others. Only the "publico"
+        # project runs here and its tests do not share state; files marked
+        # serial keep their order anyway.
         env:
           NEXTAUTH_SECRET: ci-e2e-secret-no-real
           NEXTAUTH_URL: http://127.0.0.1:3100
           DATABASE_URL: sqlserver://127.0.0.1:1;database=ci;user=ci;password=ci;trustServerCertificate=true
-        run: npm run test:e2e
+        run: npm run test:e2e -- --fully-parallel --shard=${{ matrix.shard }}/3
 
-      - name: Evidencia SGC (manifiesto + matriz de trazabilidad)
+      - name: Upload e2e reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: front-e2e-reports-${{ matrix.shard }}
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 3
+
+  front:
+    # Required check (branch protection on testing and main): keep this name.
+    name: Front — tsc, lint, build, tests
+    needs: [front-typecheck, front-lint, front-unit, front-e2e]
+    # always(): a skipped required check counts as passed, so this job must
+    # run (and fail) whenever any front job did not succeed.
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Download unit test reports
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: front-unit-reports
+          path: .
+
+      - name: Download e2e reports
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: front-e2e-reports-*
+          path: reports/e2e-shards
+
+      - name: SGC evidence (manifest + traceability matrix)
         if: always()
         env:
-          # En un PR, github.sha es el merge temporal: se sella con el commit real de la rama.
+          # In a PR, github.sha is the temporary merge: stamp the real branch commit.
           EVIDENCIA_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node scripts/evidencia/sgc-evidencia.mjs
 
-      - name: Publicar resumen de cobertura
-        # Vuelca el resumen de cobertura al summary del job (no bloqueante).
+      - name: Publish coverage summary
         if: always()
         run: |
           echo "## Cobertura de pruebas (front)" >> "$GITHUB_STEP_SUMMARY"
@@ -196,7 +292,7 @@ jobs:
             echo "_No se generó coverage-summary.json._" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Subir reporte de cobertura como artifact
+      - name: Upload coverage report
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -205,11 +301,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Archivar evidencia de pruebas (SGC documental)
-        # Reportes JUnit, cobertura, reporte HTML de Playwright (capturas y
-        # trazas), manifiesto y matriz de trazabilidad, sellados con número de
-        # corrida y commit. Se conservan 90 días; para el expediente de
-        # validación se copian a SharePoint "Auditoría SynerLink/SGC-OLP".
+      - name: Archive test evidence (SGC document management)
+        # JUnit reports, coverage, Playwright HTML reports per shard (screenshots
+        # and traces), manifest and traceability matrix, stamped with run number
+        # and commit. Kept 90 days; copied to SharePoint for the validation file.
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -219,6 +314,20 @@ jobs:
             coverage/
           if-no-files-found: ignore
           retention-days: 90
+
+      - name: All front jobs passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | node -e '
+            const needs = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            let ok = true;
+            for (const [job, v] of Object.entries(needs)) {
+              console.log(`${job}: ${v.result}`);
+              if (v.result !== "success") ok = false;
+            }
+            process.exit(ok ? 0 : 1);
+          '
 
   # ---------------------------------------------------------------------------
   # ¿Hace falta la integración con SQL Server? (decide en ~10 s, sin npm ci)
@@ -307,17 +416,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Configurar Node 20
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: npm
-
-      - name: Instalar dependencias
-        run: npm ci || npm install
-
-      - name: Generar cliente Prisma
-        run: npx prisma generate
+      - name: Set up front dependencies
+        uses: ./.github/actions/setup-front
 
       - name: Crear la base efímera
         run: |
@@ -615,33 +715,42 @@ jobs:
           echo "IF OBJECT_ID(N'dbo.biomed_equipo', N'U') IS NULL OR OBJECT_ID(N'dbo.biomed_valor_unitario', N'U') IS NULL OR OBJECT_ID(N'dbo.biomed_equipo_evento_solo_insercion', N'TR') IS NULL OR NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'biomed_equipo_id_company_serie_key' AND is_unique = 1) THROW 50000, N'La migración del inventario biomédico no dejó sus tablas, la serie única o el disparador.', 1;" > /tmp/biomed-inv-ok.sql
           npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-inv-ok.sql
           if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-10-biomedica-inventario-PROD.sql; then echo "El script de PROD del inventario biomédico debió negarse en kronos_ci"; exit 1; fi
-          # Hoja de vida y mantenimientos biomédicos (fase 3, 2026-11-23): migración y PRUEBAS dos veces (idempotencia), objetos, disparador que impide cambiar o borrar un mantenimiento, y PROD que se niega.
-          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261123150000_biomedica_hoja_vida/migration.sql
-          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261123150000_biomedica_hoja_vida/migration.sql
-          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-23-biomedica-hoja-vida-PRUEBAS.sql
-          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-23-biomedica-hoja-vida-PRUEBAS.sql
-          echo "IF OBJECT_ID(N'dbo.biomed_mantenimiento', N'U') IS NULL OR OBJECT_ID(N'dbo.biomed_mantenimiento_control', N'TR') IS NULL OR COL_LENGTH(N'dbo.biomed_equipo', N'periodicidad_mant_meses') IS NULL OR COL_LENGTH(N'dbo.biomed_registro', N'equipo_json') IS NULL THROW 50000, N'La migración de hoja de vida biomédica no dejó sus columnas, la tabla o el disparador.', 1;" > /tmp/biomed-hv-ok.sql
-          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-hv-ok.sql
-          echo "INSERT INTO dbo.biomed_mantenimiento (id_company, id_biomed_equipo, fecha, tipo, responsables, created_by) VALUES (3, 1, '2026-11-23', N'preventivo', N'CI', N'ci@gsslatam.com');" > /tmp/biomed-hv-ins.sql
-          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-hv-ins.sql
-          echo "UPDATE dbo.biomed_mantenimiento SET responsables = N'otro' WHERE created_by = N'ci@gsslatam.com';" > /tmp/biomed-hv-upd.sql
-          if npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-hv-upd.sql; then echo "Un mantenimiento no debe poder cambiarse"; exit 1; fi
-          echo "DELETE FROM dbo.biomed_mantenimiento WHERE created_by = N'ci@gsslatam.com';" > /tmp/biomed-hv-del.sql
-          if npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-hv-del.sql; then echo "Un mantenimiento no debe poder borrarse"; exit 1; fi
-          echo "UPDATE dbo.biomed_mantenimiento SET estado = N'anulado', anulado_por = N'ci@gsslatam.com', anulado_at = SYSUTCDATETIME(), motivo_anulacion = N'prueba CI' WHERE created_by = N'ci@gsslatam.com';" > /tmp/biomed-hv-anu.sql
-          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-hv-anu.sql
-          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-23-biomedica-hoja-vida-PROD.sql; then echo "El script de PROD de hoja de vida biomédica debió negarse en kronos_ci"; exit 1; fi
-          echo "EXEC sp_set_session_context N'biomedica_hoja_vida_reversa_acepta_perdida', 1;" > /tmp/biomed-hv-rev.sql && cat prisma/manual/2026-11-23-biomedica-hoja-vida-reversa.sql >> /tmp/biomed-hv-rev.sql
-          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-hv-rev.sql
-          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261123150000_biomedica_hoja_vida/migration.sql
-          # Repuestos e insumos biomédicos (2026-11-26): migración y PRUEBAS dos veces (idempotencia), objetos y PROD que se niega.
-          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261126190000_biomedica_repuestos/migration.sql
-          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261126190000_biomedica_repuestos/migration.sql
-          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-26-biomedica-repuestos-PRUEBAS.sql
-          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-26-biomedica-repuestos-PRUEBAS.sql
-          echo "IF OBJECT_ID(N'dbo.biomed_repuesto', N'U') IS NULL OR OBJECT_ID(N'dbo.biomed_repuesto_mov_solo_insercion', N'TR') IS NULL THROW 50000, N'La migración de repuestos biomédicos no dejó sus tablas o el disparador.', 1;" > /tmp/biomed-rep-ok.sql
-          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-rep-ok.sql
-          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-26-biomedica-repuestos-PROD.sql; then echo "El script de PROD de repuestos biomédicos debió negarse en kronos_ci"; exit 1; fi
+          # Biomedical life record and maintenance (phase 3, 2026-11-23): migration and TEST twice (idempotent), objects, trigger that blocks changing or deleting a maintenance, and PROD refusing.
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261123150000_biomed_life_record/migration.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261123150000_biomed_life_record/migration.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-23-biomed-life-record-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-23-biomed-life-record-TEST.sql
+          echo "IF OBJECT_ID(N'dbo.biomed_maintenance', N'U') IS NULL OR OBJECT_ID(N'dbo.biomed_maintenance_guard', N'TR') IS NULL OR COL_LENGTH(N'dbo.biomed_equipo', N'maintenance_interval_months') IS NULL OR COL_LENGTH(N'dbo.biomed_registro', N'equipment_json') IS NULL THROW 50000, N'The biomedical life record migration did not leave its columns, table or trigger.', 1;" > /tmp/biomed-lr-ok.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-lr-ok.sql
+          echo "INSERT INTO dbo.biomed_maintenance (id_company, equipment_id, performed_on, kind, responsible, created_by) VALUES (3, 1, '2026-11-23', N'preventive', N'CI', N'ci@gsslatam.com');" > /tmp/biomed-lr-ins.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-lr-ins.sql
+          echo "UPDATE dbo.biomed_maintenance SET responsible = N'other' WHERE created_by = N'ci@gsslatam.com';" > /tmp/biomed-lr-upd.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-lr-upd.sql; then echo "A maintenance must not be changed"; exit 1; fi
+          echo "DELETE FROM dbo.biomed_maintenance WHERE created_by = N'ci@gsslatam.com';" > /tmp/biomed-lr-del.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-lr-del.sql; then echo "A maintenance must not be deleted"; exit 1; fi
+          echo "UPDATE dbo.biomed_maintenance SET status = N'voided', voided_by = N'ci@gsslatam.com', voided_at = SYSUTCDATETIME(), void_reason = N'CI test' WHERE created_by = N'ci@gsslatam.com';" > /tmp/biomed-lr-void.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-lr-void.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-23-biomed-life-record-PROD.sql; then echo "The PROD biomedical life record script should have refused on kronos_ci"; exit 1; fi
+          echo "EXEC sp_set_session_context N'biomed_life_record_rollback_accepts_loss', 1;" > /tmp/biomed-lr-rollback.sql && cat prisma/manual/2026-11-23-biomed-life-record-rollback.sql >> /tmp/biomed-lr-rollback.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-lr-rollback.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261123150000_biomed_life_record/migration.sql
+          # Biomedical spare parts and supplies (2026-11-26): migration and TEST twice (idempotent), objects and PROD refusing.
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261126190000_biomed_spare_parts/migration.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261126190000_biomed_spare_parts/migration.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-26-biomed-spare-parts-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-26-biomed-spare-parts-TEST.sql
+          echo "IF OBJECT_ID(N'dbo.biomed_spare_part', N'U') IS NULL OR OBJECT_ID(N'dbo.biomed_spare_part_movement_insert_only', N'TR') IS NULL THROW 50000, N'The biomedical spare parts migration did not leave its tables or trigger.', 1;" > /tmp/biomed-sp-ok.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-sp-ok.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-26-biomed-spare-parts-PROD.sql; then echo "The PROD biomedical spare parts script should have refused on kronos_ci"; exit 1; fi
+          # Biomedical bulk operations (2026-11-30): migration and TEST twice (idempotent), rollback (empty columns) and TEST again, and PROD refusing.
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261130160000_biomed_bulk_operations/migration.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-30-biomed-bulk-operations-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-30-biomed-bulk-operations-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-30-biomed-bulk-operations-rollback.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-30-biomed-bulk-operations-TEST.sql
+          echo "IF COL_LENGTH(N'dbo.biomed_equipo', N'scheduled_maintenance_date') IS NULL OR COL_LENGTH(N'dbo.biomed_equipo', N'ship_to_code') IS NULL THROW 50000, N'The biomedical bulk operations migration did not leave its columns.', 1;" > /tmp/biomed-bulk-ok.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomed-bulk-ok.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-30-biomed-bulk-operations-PROD.sql; then echo "The PROD biomedical bulk operations script should have refused on kronos_ci"; exit 1; fi
           # Agente de desarrollo en Proyectos (2026-10-27): migración y PRUEBAS dos veces (idempotencia), columna NOT NULL, PROD que se niega y la corrección de proyectos en modo LISTAR (no escribe).
           npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261027170000_agent_es_desarrollo/migration.sql
           npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261027170000_agent_es_desarrollo/migration.sql
@@ -819,6 +928,11 @@ jobs:
           echo "IF OBJECT_ID(N'dbo.biomed_registro', N'U') IS NOT NULL OR EXISTS (SELECT 1 FROM dbo.subprocess WHERE subprocess_url = N'/process/sgc-documental/biomedica') THROW 50000, N'La reversa de Ingeniería biomédica no quitó sus tablas o su permiso.', 1;" > /tmp/biomedica-quitado.sql
           npx prisma db execute --schema prisma/schema.prisma --file /tmp/biomedica-quitado.sql
           migra 20261106150000_biomedica
+          # Project logo (2026-12-03): chat_project_logo points to chat_project, so its rollback goes FIRST (twice, idempotent).
+          # It is created again at the end, with the F1, from the TEST script.
+          reversa prisma/manual/2026-12-03-project-logo-rollback.sql
+          echo "IF OBJECT_ID(N'dbo.chat_project_logo', N'U') IS NOT NULL THROW 50000, N'The project logo rollback did not drop chat_project_logo.', 1;" > /tmp/logo-quitado.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/logo-quitado.sql
           # Project meetings (2026-11-24): its tables point to chat_project, so their reversal goes FIRST; with a test row,
           # without the flag it must refuse. It is migrated again at the end, with the F1.
           echo "INSERT INTO dbo.chat_project_meeting (id_project, ical_uid, event_id, mailbox, subject, start_at, end_at, scheduled_minutes, origin, linked_by) SELECT TOP (1) id_project, N'ci-ical', N'ci-event', N'ci@x.com', N'ci', SYSUTCDATETIME(), SYSUTCDATETIME(), 30, N'manual', N'ci' FROM dbo.chat_project;" > /tmp/meetings-dato.sql
@@ -964,6 +1078,40 @@ jobs:
           migra 20261106120000_chat_project_folders
           migra 20261123200000_chat_project_mute
           migra 20261124150000_chat_project_meetings
+          # Project logo (2026-12-03): TEST script twice (idempotent), table + FK + checks, and PROD refusing on kronos_ci.
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-03-project-logo-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-03-project-logo-TEST.sql
+          echo "IF OBJECT_ID(N'dbo.chat_project_logo', N'U') IS NULL OR OBJECT_ID(N'dbo.chat_project_logo_project_fkey', N'F') IS NULL OR OBJECT_ID(N'dbo.chat_project_logo_size_ck', N'C') IS NULL OR OBJECT_ID(N'dbo.chat_project_logo_content_type_ck', N'C') IS NULL THROW 50000, N'The project logo TEST script did not leave the table, FK and checks.', 1;" > /tmp/logo-ok.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/logo-ok.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-03-project-logo-PROD.sql; then echo "The PROD project logo script should have refused on kronos_ci"; exit 1; fi
+          # Project schedule (2026-12-10): TEST script and backfill twice (idempotent), columns + checks, a project
+          # without dates gets suggested ones, rollback and re-apply, and both PROD scripts refusing on kronos_ci.
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-10-project-schedule-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-10-project-schedule-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-10-project-schedule-backfill-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-10-project-schedule-backfill-TEST.sql
+          echo "IF (SELECT COUNT(*) FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.chat_project') AND name IN (N'chat_project_status_ck', N'chat_project_progress_override_ck', N'chat_project_planned_end_ck', N'chat_project_actual_end_ck')) <> 4 OR EXISTS (SELECT 1 FROM dbo.chat_project WHERE start_date IS NULL OR planned_end_date IS NULL OR planned_end_date < start_date) THROW 50000, N'The project schedule scripts did not leave the checks or the suggested dates.', 1;" > /tmp/schedule-ok.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/schedule-ok.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-10-project-schedule-rollback.sql
+          echo "IF COL_LENGTH(N'dbo.chat_project', N'start_date') IS NOT NULL OR COL_LENGTH(N'dbo.chat_project', N'status') IS NOT NULL THROW 50000, N'The project schedule rollback did not drop its columns.', 1;" > /tmp/schedule-gone.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/schedule-gone.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-10-project-schedule-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-10-project-schedule-backfill-TEST.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-10-project-schedule-PROD.sql; then echo "The PROD project schedule script should have refused on kronos_ci"; exit 1; fi
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-10-project-schedule-backfill-PROD.sql; then echo "The PROD project schedule backfill should have refused on kronos_ci"; exit 1; fi
+          # Project priority (2026-12-11): TEST script twice (idempotent), column + CHECK, the CHECK rejects an
+          # unknown value, rollback and re-apply, and the PROD script refusing on kronos_ci.
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-11-project-priority-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-11-project-priority-TEST.sql
+          echo "IF COL_LENGTH(N'dbo.chat_project', N'priority') IS NULL OR OBJECT_ID(N'dbo.chat_project_priority_ck', N'C') IS NULL THROW 50000, N'The project priority TEST script did not leave the column and the check.', 1;" > /tmp/priority-ok.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/priority-ok.sql
+          echo "BEGIN TRY EXEC(N'UPDATE TOP (1) dbo.chat_project SET priority = N''urgent'';'); IF EXISTS (SELECT 1 FROM dbo.chat_project) THROW 50001, N'The priority CHECK accepted an unknown value.', 1; END TRY BEGIN CATCH IF ERROR_NUMBER() = 50001 THROW; END CATCH;" > /tmp/priority-ck.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/priority-ck.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-11-project-priority-rollback.sql
+          echo "IF COL_LENGTH(N'dbo.chat_project', N'priority') IS NOT NULL THROW 50000, N'The project priority rollback did not drop its column.', 1;" > /tmp/priority-gone.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/priority-gone.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-11-project-priority-TEST.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-11-project-priority-PROD.sql; then echo "The PROD project priority script should have refused on kronos_ci"; exit 1; fi
           # Padres e hijos (2026-10-19): con tipos padre marcados y relaciones creadas solas (integración), sin la bandera debe negarse.
           if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-10-19-sgc-padres-hijos-reversa.sql; then echo "La reversa de padres e hijos debió negarse sin su bandera"; exit 1; fi
           reversa prisma/manual/2026-10-19-sgc-padres-hijos-reversa.sql
@@ -1171,6 +1319,53 @@ jobs:
           x "$R"; x "$R"; x /tmp/verifica-reversa-evento.sql
           x "$M"; x /tmp/verifica-evento.sql
 
+      - name: Virtual warehouses — schema, seed and rollback (round trip)
+        # 2026-12-11: the TEST schema script and the seed run twice (idempotent) over a database without the
+        # tables, the checks reject bad geometry, the seed rollback and the full rollback leave nothing, the
+        # scripts run again, and both PROD scripts refuse on kronos_ci.
+        env:
+          DATABASE_URL: ${{ env.SGC_IT_DATABASE_URL }}
+        run: |
+          set -e
+          D=prisma/manual/2026-12-11-virtual-warehouses
+          x() { npx prisma db execute --schema prisma/schema.prisma --file "$1"; }
+          cat > /tmp/wh-fixture.sql <<'SQL'
+          IF NOT EXISTS (SELECT 1 FROM dbo.company WHERE company = N'UNIDOSSIS') INSERT INTO dbo.company (company) VALUES (N'UNIDOSSIS');
+          IF NOT EXISTS (SELECT 1 FROM dbo.process WHERE process = N'Asuntos regulatorios') INSERT INTO dbo.process (process) VALUES (N'Asuntos regulatorios');
+          IF NOT EXISTS (SELECT 1 FROM dbo.[user] WHERE email = N'nicolas.rivera@gsslatam.com') INSERT INTO dbo.[user] (id, email, isActive, role) VALUES (N'ci-wh-nicolas', N'nicolas.rivera@gsslatam.com', 1, N'user');
+          INSERT INTO dbo.company_user (id_company, id_user)
+          SELECT c.id_company, u.id FROM dbo.company c CROSS JOIN dbo.[user] u
+           WHERE c.company = N'UNIDOSSIS' AND u.email = N'nicolas.rivera@gsslatam.com'
+             AND NOT EXISTS (SELECT 1 FROM dbo.company_user cu WHERE cu.id_company = c.id_company AND cu.id_user = u.id);
+          SQL
+          cat > /tmp/wh-ok.sql <<'SQL'
+          IF (SELECT COUNT(*) FROM dbo.warehouse_zone) <> 17 OR (SELECT COUNT(*) FROM dbo.warehouse_route) <> 10 OR (SELECT COUNT(*) FROM dbo.warehouse_rack) <> 9
+             OR (SELECT COUNT(*) FROM dbo.subprocess_user_company suc JOIN dbo.subprocess s ON s.id_subprocess = suc.id_subprocess WHERE s.subprocess_url = N'/process/virtual-warehouses') <> 1
+            THROW 50000, N'The virtual warehouse seed did not leave 17 zones, 10 routes, 9 racks and one grant.', 1;
+          BEGIN TRY
+            INSERT INTO dbo.warehouse_route (id_warehouse, route_type, name, color, points) SELECT TOP 1 id_warehouse, N'teleport', N'x', N'#000000', N'[[0,0],[1,1]]' FROM dbo.warehouse;
+            THROW 50001, N'The route type CHECK accepted an unknown value.', 1;
+          END TRY BEGIN CATCH IF ERROR_NUMBER() = 50001 THROW; END CATCH;
+          BEGIN TRY
+            INSERT INTO dbo.warehouse_zone (id_warehouse, zone_number, name, category, color, polygon) SELECT TOP 1 id_warehouse, 900, N'x', N'cold_chain', N'#000000', N'not json' FROM dbo.warehouse;
+            THROW 50002, N'The polygon CHECK accepted text that is not JSON.', 1;
+          END TRY BEGIN CATCH IF ERROR_NUMBER() = 50002 THROW; END CATCH;
+          SQL
+          cat > /tmp/wh-gone.sql <<'SQL'
+          IF OBJECT_ID(N'dbo.warehouse', N'U') IS NOT NULL OR EXISTS (SELECT 1 FROM dbo.subprocess WHERE subprocess_url = N'/process/virtual-warehouses')
+            THROW 50003, N'The virtual warehouse rollback left objects behind.', 1;
+          SQL
+          x /tmp/wh-fixture.sql
+          # db push created the tables without the checks: start from the full rollback.
+          x "$D-rollback.sql"; x /tmp/wh-gone.sql
+          x "$D-TEST.sql"; x "$D-TEST.sql"
+          x "$D-seed-TEST.sql"; x "$D-seed-TEST.sql"; x /tmp/wh-ok.sql
+          x "$D-seed-rollback.sql"; x "$D-seed-TEST.sql"; x /tmp/wh-ok.sql
+          x "$D-rollback.sql"; x "$D-rollback.sql"; x /tmp/wh-gone.sql
+          x "$D-TEST.sql"; x "$D-seed-TEST.sql"; x /tmp/wh-ok.sql
+          if x "$D-PROD.sql"; then echo "The PROD virtual warehouse script should have refused on kronos_ci"; exit 1; fi
+          if x "$D-seed-PROD.sql"; then echo "The PROD virtual warehouse seed should have refused on kronos_ci"; exit 1; fi
+
       - name: Evidencia SGC (manifiesto + matriz de trazabilidad)
         if: always()
         env:
@@ -1197,20 +1392,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Configurar Node 20
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: npm
-          cache-dependency-path: mcp/package-lock.json
-
-      - name: Instalar dependencias del front (para el cliente Prisma)
-        # mcp/src/db.ts importa ../../app/generated/prisma; hay que generarlo
-        # desde la raíz antes de compilar/probar el MCP.
-        run: npm ci || npm install
-
-      - name: Generar cliente Prisma (raíz)
-        run: npx prisma generate
+      - name: Set up front dependencies (for the Prisma client)
+        # mcp/src/db.ts imports ../../app/generated/prisma, generated from the root.
+        uses: ./.github/actions/setup-front
 
       - name: Instalar dependencias (mcp)
         run: cd mcp && (npm ci || npm install)

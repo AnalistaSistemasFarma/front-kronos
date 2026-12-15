@@ -5,7 +5,7 @@ import { IconBellRinging } from '@tabler/icons-react';
 import { useState } from 'react';
 import toast from 'react-hot-toast';
 
-/** «Enviar recordatorio» al responsable de una actividad abierta (2026-11-24). */
+/** «Enviar recordatorio» to the assignee of an open activity (2026-11-24). */
 export default function TaskReminderButton({ taskId }: { taskId: number }) {
   const [busy, setBusy] = useState(false);
   const send = async () => {

@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { handlePersona } from '../../lib/proyectos/menciones-personas-handle';
-import { ActionIcon, Anchor, Badge, Box, Card, Group, Menu, NavLink, Skeleton, Stack, Tabs, Text, ThemeIcon, Title } from '@mantine/core';
+import { ActionIcon, Anchor, Badge, Box, Button, Card, Group, Menu, NavLink, Skeleton, Stack, Tabs, Text, ThemeIcon, Title, Tooltip } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import {
   IconArrowLeft,
@@ -13,6 +14,8 @@ import {
   IconFile,
   IconFolder,
   IconInfoCircle,
+  IconLayoutSidebarLeftCollapse,
+  IconLayoutSidebarLeftExpand,
   IconLink,
   IconLock,
   IconMessages,
@@ -29,10 +32,12 @@ import {
 import toast from 'react-hot-toast';
 import AgentAvatar from '../chat/AgentAvatar';
 import ChatThread from '../chat/ChatThread';
+import ChatThreadHeader from '../chat/ChatThreadHeader';
 import { EsqueletoHilo } from '../chat/ChatSkeletons';
 import type { ChatAgentDto } from '../../lib/chat/client';
 import type { ProyectoDetalleDto } from '../../lib/proyectos/tipos';
-import { apiGet, apiSend } from './api';
+import { apiSend } from './api';
+import { fetchProjectDetail, notifyProjectReady, takePrefetchedProjectDetail } from './projectPrefetch';
 import {
   ConfirmarModal,
   DesignarAgenteModal,
@@ -43,18 +48,26 @@ import {
   VincularSolicitudModal,
 } from './modales';
 import { ListaConversaciones, SeccionArchivos, SeccionDetalles, SeccionMiembros, SeccionVinculados, type LoteArchivos } from './secciones';
-import SeccionCronograma from './cronograma/SeccionCronograma';
-import SeccionEquipo from './equipo/SeccionEquipo';
-import SeccionPermisos from './permisos/SeccionPermisos';
-import SeccionMesas from './mesas/SeccionMesas';
-import SeccionMatrices from './matrices/SeccionMatrices';
-import SeccionReuniones from './reuniones/SeccionReuniones';
+// Sections that are not the first view load on demand (2026-12-03): opening a project only
+// downloads the conversations view. Measured in dev: Cronograma ~367 KB, Equipo ~201 KB, plus
+// Mesas, Matrices, Reuniones and Permisos, all downloaded before anything was shown.
+const SectionLoading = () => <EsqueletoFilas />;
+const SeccionCronograma = dynamic(() => import('./cronograma/SeccionCronograma'), { ssr: false, loading: SectionLoading });
+const SeccionEquipo = dynamic(() => import('./equipo/SeccionEquipo'), { ssr: false, loading: SectionLoading });
+const SeccionPermisos = dynamic(() => import('./permisos/SeccionPermisos'), { ssr: false, loading: SectionLoading });
+const SeccionMesas = dynamic(() => import('./mesas/SeccionMesas'), { ssr: false, loading: SectionLoading });
+const SeccionMatrices = dynamic(() => import('./matrices/SeccionMatrices'), { ssr: false, loading: SectionLoading });
+const SeccionReuniones = dynamic(() => import('./reuniones/SeccionReuniones'), { ssr: false, loading: SectionLoading });
 import { AgentesApilados, AvisoArriba, BadgeRol, CONSULTA_ESCRITORIO, Encabezado, EsqueletoFilas, type Aviso } from './ui';
+import { ScheduleCompact } from './portfolio/ScheduleParts';
 import css from './proyectos.module.css';
+import ProjectLogo from './ProjectLogo';
+import CompanyMark from './CompanyMark';
 import { useEstadosAgentes } from './useEstadosAgentes';
 import { BadgeSilenciado, BotonSilenciar } from './BotonSilenciar';
 import MedidorConsumo, { useConsumoAnthropic } from './MedidorConsumo';
-import type { EstadoAgenteProyectoDto } from '../../lib/proyectos/estado-agente';
+import { vistaEstadoAgente, type EstadoAgenteProyectoDto } from '../../lib/proyectos/estado-agente';
+import { usePortfolioListHref } from './portfolio/usePortfolioListHref';
 
 /**
  * UN PROYECTO — /process/proyectos/<id>.
@@ -85,8 +98,13 @@ function esSeccion(v: string | null): v is Seccion {
 
 type Confirmacion = { titulo: string; texto: string; accion: string; color?: string; hacer: () => Promise<boolean> } | null;
 
+/** localStorage key: «open» / «closed» for the left project menu on desktop. */
+const SIDEBAR_KEY = 'kronos:project-sidebar';
+
 export default function ProyectoPage({ idProject }: { idProject: number }) {
   const router = useRouter();
+  // "← Proyectos" goes back to the list as the person left it (zoom, filters, search), 2026-12-11.
+  const listHref = usePortfolioListHref();
   const searchParams = useSearchParams();
   const { data: sesion } = useSession();
   const miId = sesion?.user?.id as string | undefined;
@@ -96,7 +114,53 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
   const { agentes: consumo, cargado: consumoCargado } = useConsumoAnthropic(idProject);
 
   const [proyecto, setProyecto] = useState<ProyectoDetalleDto | null>(null);
+  const loadedIdRef = useRef<number | null>(null);
+  // Left project menu on desktop (2026-12-03): open by default, the person's choice is remembered.
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  // Animate only a toggle the person makes; restoring the saved choice on load must not slide.
+  const [sidebarAnimated, setSidebarAnimated] = useState(false);
+  // Layout effect: the saved choice applies before the first paint (no edge-to-edge flash).
+  useLayoutEffect(() => {
+    try {
+      if (window.localStorage.getItem(SIDEBAR_KEY) === 'closed') setSidebarOpen(false);
+    } catch {
+      /* private mode */
+    }
+  }, []);
+  const toggleSidebar = () => {
+    const next = !sidebarOpen;
+    setSidebarAnimated(true);
+    setSidebarOpen(next);
+    try {
+      window.localStorage.setItem(SIDEBAR_KEY, next ? 'open' : 'closed');
+    } catch {
+      /* private mode */
+    }
+  };
   const [sinAcceso, setSinAcceso] = useState(false);
+
+  // Keyboard shortcut: Ctrl+B (Windows/Linux) or Cmd+B (Mac) toggles the project sidebar.
+  useEffect(() => {
+    if (!escritorio) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== 'b') return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setSidebarAnimated(true);
+      setSidebarOpen((open) => !open);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [escritorio]);
   const [aviso, setAviso] = useState<Aviso>(null);
   const [seccion, setSeccion] = useState<Seccion>(() => {
     const s = searchParams.get('seccion');
@@ -119,7 +183,13 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
   }, []);
 
   const cargar = useCallback(async () => {
-    const r = await apiGet<{ project: ProyectoDetalleDto }>(`/api/proyectos/${idProject}`, 'No se pudo cargar el proyecto.');
+    // First load: reuse the request the header bubble started on hover (projectPrefetch.ts).
+    // Per project: switching projects reuses this component, so «first» is tracked by id.
+    const prefetched = loadedIdRef.current !== idProject ? takePrefetchedProjectDetail(idProject) : null;
+    loadedIdRef.current = idProject;
+    const r = await (prefetched ?? fetchProjectDetail(idProject));
+    // Any outcome (data, no access, error): the launch animation from the header can fade out.
+    notifyProjectReady(idProject);
     if (r.ok) {
       setProyecto(r.data.project);
       setVersion((v) => v + 1);
@@ -146,6 +216,13 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     if (creado === 'equipo') {
       setAviso({ tipo: 'ok', texto: 'Proyecto creado. El asistente está armando una propuesta de equipo: revísela en Equipo en unos minutos.' });
     }
+    // Project logo (2026-12-03): the project was created but its logo could not be saved.
+    if (searchParams.get('logo') === 'fallo') {
+      setAviso({
+        tipo: 'advertencia',
+        texto: 'El proyecto se creó, pero el logo no se guardó. Vuelva a ponerlo en Detalles: allí verá el motivo.',
+      });
+    }
   }, [searchParams]);
 
   // La dirección refleja la conversación y la sección: «atrás» funciona y el enlace se puede compartir.
@@ -164,6 +241,15 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     [proyecto]
   );
   const estados = useEstadosAgentes(semillaEstados, (e) => e.idProject === idProject);
+
+  // Agents working now in any conversation of this project: ring on their stacked avatars.
+  const workingAgentIds = useMemo(
+    () =>
+      new Set(
+        [...estados.values()].filter((e) => vistaEstadoAgente(e, e.agent.displayName).trabajando).map((e) => e.agent.idAgent)
+      ),
+    [estados]
+  );
 
   const conversacion = proyecto?.conversations.find((c) => c.id === idConversacion) ?? null;
   const agenteConversacion: ChatAgentDto | null = useMemo(() => {
@@ -300,7 +386,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
           <Text size='sm' c='dimmed' ta='center' maw={420}>
             Este proyecto no existe, fue archivado o usted no forma parte de él.
           </Text>
-          <Anchor component={Link} href='/process/proyectos' size='sm'>
+          <Anchor component={Link} href={listHref} size='sm'>
             Volver a Proyectos
           </Anchor>
         </Stack>
@@ -380,7 +466,15 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
       case 'matrices':
         return <SeccionMatrices proyecto={proyecto} version={version} avisar={avisar} />;
       case 'cronograma':
-        return <SeccionCronograma proyecto={proyecto} version={version} avisar={avisar} onVincularSolicitud={() => setModal('solicitud')} />;
+        return (
+          <SeccionCronograma
+            proyecto={proyecto}
+            version={version}
+            avisar={avisar}
+            onVincularSolicitud={() => setModal('solicitud')}
+            onScheduleChange={(schedule) => setProyecto((p) => (p ? { ...p, schedule } : p))}
+          />
+        );
       case 'reuniones':
         return <SeccionReuniones proyecto={proyecto} version={version} avisar={avisar} onIrACronograma={() => setSeccion('cronograma')} />;
       case 'equipo':
@@ -475,61 +569,87 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
               })
             }
             onRestaurar={() => void accion(() => apiSend('PATCH', base, { archived: false }), 'Proyecto restaurado.')}
+            onLogoChanged={(logoVersion) => {
+              setProyecto((p) => (p ? { ...p, logoVersion } : p));
+              setAviso({ tipo: 'ok', texto: logoVersion ? 'Logo guardado.' : 'Logo quitado.' });
+            }}
           />
         );
     }
   };
 
+  // Glass header (2026-12-04, as in the chat): the project logo when it has
+  // one, otherwise the agent, centered; the name in a pill.
+  // Same pulsing ring as the chat avatar while the thread agent is working (2026-12-04).
+  const threadWorking =
+    !!conversacion &&
+    vistaEstadoAgente(estados.get(conversacion.id) ?? conversacion.agentStatus ?? null, conversacion.agent.displayName).trabajando;
   const cabeceraHilo = conversacion && agenteConversacion && proyecto && (
-    // Celular (2026-11-14): cabecera de UNA fila compacta, como el chat interno.
-    <Group justify='space-between' p={escritorio ? 'sm' : 'xs'} className='chat-panel__header' wrap='nowrap'>
-      <Group gap={escritorio ? 'sm' : 'xs'} wrap='nowrap' style={{ minWidth: 0 }}>
-        {!escritorio && (
+    <ChatThreadHeader
+      compact={escritorio}
+      testId='proyecto-hilo-cabecera'
+      pinned={threadWorking}
+      avatar={
+        <span className={css.threadRing} data-trabajando={threadWorking ? 'true' : undefined}>
+          {proyecto.logoVersion ? (
+            <span className='chat-glass-header__logo'>
+              <ProjectLogo idProject={proyecto.idProject} name={proyecto.name} description={proyecto.description} logoVersion={proyecto.logoVersion} />
+            </span>
+          ) : (
+            <AgentAvatar code={agenteConversacion.code} displayName={agenteConversacion.displayName} avatarUrl={agenteConversacion.avatarUrl} avatarVersion={agenteConversacion.avatarVersion} size={escritorio ? 46 : 60} showStatus={false} withTooltip={false} />
+          )}
+        </span>
+      }
+      title={conversacion.title ?? 'Conversación'}
+      subtitle={
+        <>
+          {proyecto.name} · {agenteConversacion.displayName}
+          {mencionables.length > 0 && ` · con @: ${mencionables.map((m) => m.nombre).join(', ')}`}
+        </>
+      }
+      left={
+        !escritorio ? (
           <ActionIcon variant='subtle' color='gray' size={44} onClick={() => setIdConversacion(null)} aria-label='Volver al proyecto'>
             <IconArrowLeft size={20} />
           </ActionIcon>
-        )}
-        <AgentAvatar code={agenteConversacion.code} displayName={agenteConversacion.displayName} avatarUrl={agenteConversacion.avatarUrl} avatarVersion={agenteConversacion.avatarVersion} size={escritorio ? 36 : 30} showStatus={false} withTooltip={false} />
-        <Box style={{ minWidth: 0 }}>
-          <Text fw={600} size='sm' className={css.truncar}>
-            {conversacion.title ?? 'Conversación'}
-          </Text>
-          <Text size='xs' c='dimmed' className={css.truncar}>
-            {proyecto.name} · {agenteConversacion.displayName}
-            {mencionables.length > 0 && ` · con @: ${mencionables.map((m) => m.nombre).join(', ')}`}
-          </Text>
-        </Box>
-      </Group>
-      {conversacion.puedoGestionar && (
-        <Menu position='bottom-end' withinPortal shadow='md'>
-          <Menu.Target>
-            <ActionIcon variant='subtle' color='gray' size={44} aria-label='Opciones de la conversación' data-testid='proyecto-hilo-opciones'>
-              <IconDotsVertical size={20} />
-            </ActionIcon>
-          </Menu.Target>
-          <Menu.Dropdown>
-            <Menu.Item leftSection={<IconPencil size={16} />} onClick={() => setModal('renombrar')} data-testid='proyecto-hilo-renombrar'>
-              Renombrar
-            </Menu.Item>
-            <Menu.Item color='red' leftSection={<IconTrash size={16} />} onClick={() => eliminarConversacion(conversacion)} data-testid='proyecto-hilo-eliminar'>
-              Eliminar
-            </Menu.Item>
-          </Menu.Dropdown>
-        </Menu>
-      )}
-    </Group>
+        ) : null
+      }
+      right={
+        <>
+          {conversacion.puedoGestionar && (
+            <Menu position='bottom-end' withinPortal shadow='md'>
+              <Menu.Target>
+                <ActionIcon variant='subtle' color='gray' size={44} aria-label='Opciones de la conversación' data-testid='proyecto-hilo-opciones'>
+                  <IconDotsVertical size={20} />
+                </ActionIcon>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Item leftSection={<IconPencil size={16} />} onClick={() => setModal('renombrar')} data-testid='proyecto-hilo-renombrar'>
+                  Renombrar
+                </Menu.Item>
+                <Menu.Item color='red' leftSection={<IconTrash size={16} />} onClick={() => eliminarConversacion(conversacion)} data-testid='proyecto-hilo-eliminar'>
+                  Eliminar
+                </Menu.Item>
+              </Menu.Dropdown>
+            </Menu>
+          )}
+        </>
+      }
+      below={
+        // Phone: the thread covers the project header; the meter pill stays on top.
+        !escritorio ? (
+          <div className={css.medidorMovil}>
+            <MedidorConsumo agentes={consumo} cargado={consumoCargado} />
+          </div>
+        ) : null
+      }
+    />
   );
 
   const hilo =
     conversacion && agenteConversacion && proyecto ? (
       <>
         {cabeceraHilo}
-        {/* Celular: el hilo va a pantalla completa y tapa el encabezado; la píldora sigue arriba, a la derecha. */}
-        {!escritorio && (
-          <div className={css.medidorMovil}>
-            <MedidorConsumo agentes={consumo} cargado={consumoCargado} />
-          </div>
-        )}
         <ChatThread
           key={conversacion.id}
           agent={agenteConversacion}
@@ -646,7 +766,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
 
   const cabeceraProyecto = (
     <div className={css.cabeceraProyecto}>
-      <Anchor component={Link} href='/process/proyectos' size='xs' c='dimmed'>
+      <Anchor component={Link} href={listHref} size='xs' c='dimmed'>
         <Group gap={4} wrap='nowrap'>
           <IconArrowLeft size={14} />
           <span>Proyectos</span>
@@ -655,13 +775,24 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
       {proyecto ? (
         <>
           <Group gap={6} mt={6} wrap='nowrap' align='flex-start' justify='space-between'>
-            <Title order={2} fz={18} fw={700} lineClamp={2} style={{ minWidth: 0 }} data-testid='proyecto-nombre'>
-              {proyecto.name}
-            </Title>
+            <Group gap={8} wrap='nowrap' align='center' style={{ minWidth: 0 }}>
+              <span className={css.cardMonogram} aria-hidden>
+                <ProjectLogo
+                  idProject={proyecto.idProject}
+                  name={proyecto.name}
+                  description={proyecto.description}
+                  logoVersion={proyecto.logoVersion}
+                  className={css.cardMonogramImg}
+                />
+              </span>
+              <Title order={2} fz={18} fw={700} lineClamp={2} style={{ minWidth: 0 }} data-testid='proyecto-nombre'>
+                {proyecto.name}
+              </Title>
+            </Group>
             {botonSilenciar}
           </Group>
           <Group gap={6} mt={6} wrap='wrap'>
-            <Badge size='sm' variant='light' color='blue' style={{ textTransform: 'none' }}>
+            <Badge size='sm' variant='light' color='blue' style={{ textTransform: 'none' }} leftSection={<CompanyMark name={proyecto.company.companyName} size={11} />}>
               {proyecto.company.companyName}
             </Badge>
             <BadgeRol role={proyecto.myRole} />
@@ -672,8 +803,13 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
               </Badge>
             )}
           </Group>
+          {proyecto.schedule && (
+            <Box mt={8}>
+              <ScheduleCompact schedule={proyecto.schedule} />
+            </Box>
+          )}
           <Group gap={8} mt={8} wrap='nowrap'>
-            <AgentesApilados agentes={proyecto.agents} size={24} />
+            <AgentesApilados agentes={proyecto.agents} size={24} trabajando={workingAgentIds} />
             <Text size='xs' c='dimmed' className={css.truncar}>
               {proyecto.agents.map((a) => a.displayName).join(', ')}
             </Text>
@@ -689,13 +825,51 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
   );
 
   // ─── Escritorio: dos columnas ───
+  // The left panel can be hidden; the choice is remembered in this browser (SIDEBAR_KEY).
   if (escritorio) {
     return (
       <div className={css.pantalla}>
-        <Encabezado titulo={proyecto?.name ?? 'Proyecto'} derecha={<MedidorConsumo agentes={consumo} cargado={consumoCargado} />} />
+        <Encabezado
+          titulo={proyecto?.name ?? 'Proyecto'}
+          derecha={
+            <Group gap='xs' wrap='nowrap' style={{ flexShrink: 0 }}>
+              <Tooltip
+                label={
+                  sidebarOpen
+                    ? 'Ocultar menú del proyecto (Ctrl+B / ⌘B)'
+                    : 'Mostrar menú del proyecto (Ctrl+B / ⌘B)'
+                }
+                withArrow
+              >
+                <Button
+                  size='xs'
+                  variant={sidebarOpen ? 'light' : 'default'}
+                  radius='xl'
+                  leftSection={
+                    sidebarOpen ? <IconLayoutSidebarLeftCollapse size={16} /> : <IconLayoutSidebarLeftExpand size={16} />
+                  }
+                  onClick={toggleSidebar}
+                  aria-expanded={sidebarOpen}
+                  data-testid='proyecto-toggle-sidebar'
+                >
+                  {sidebarOpen ? 'Ocultar menú' : 'Menú'}
+                </Button>
+              </Tooltip>
+              <MedidorConsumo agentes={consumo} cargado={consumoCargado} />
+            </Group>
+          }
+        />
         {aviso && <AvisoArriba aviso={aviso} onClose={() => setAviso(null)} />}
-        <div className={css.layout}>
-          <Card withBorder radius='md' p={0} className={css.columna}>
+        <div className={`${css.layout} ${sidebarOpen ? '' : css.layoutCollapsed} ${sidebarAnimated ? css.layoutAnimated : ''}`}>
+          <Card
+            withBorder
+            radius='md'
+            p={0}
+            className={`${css.columna} ${sidebarOpen ? '' : css.sidebarHidden}`}
+            aria-hidden={!sidebarOpen}
+            // Hidden panel: out of the Tab order and of screen readers (it is only transparent).
+            inert={!sidebarOpen}
+          >
             {cabeceraProyecto}
             <div className={css.desplazable}>
               <Stack gap={2} p={8}>
@@ -760,7 +934,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
   return (
     <div className={css.pantalla}>
       <Group gap={4} wrap='nowrap' className={css.encabezado}>
-        <ActionIcon component={Link} href='/process/proyectos' variant='subtle' color='gray' size={44} aria-label='Volver a Proyectos'>
+        <ActionIcon component={Link} href={listHref} variant='subtle' color='gray' size={44} aria-label='Volver a Proyectos'>
           <IconArrowLeft size={20} />
         </ActionIcon>
         <Box style={{ minWidth: 0, flex: 1 }}>
@@ -770,6 +944,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
                 {proyecto.name}
               </Title>
               <Group gap={6} wrap='nowrap'>
+                <CompanyMark name={proyecto.company.companyName} size={11} />
                 <Text size='xs' c='dimmed' className={css.truncar}>
                   {proyecto.company.companyName} · {proyecto.agents.map((a) => a.displayName).join(', ')}
                 </Text>
@@ -789,6 +964,11 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
         <div className={css.medidorMovil}>
           <MedidorConsumo agentes={consumo} cargado={consumoCargado} />
         </div>
+      )}
+      {proyecto?.schedule && (
+        <Box px={8}>
+          <ScheduleCompact schedule={proyecto.schedule} />
+        </Box>
       )}
       <div className={css.pestanas}>
         <Tabs value={seccion} onChange={(v) => esSeccion(v) && setSeccion(v)} variant='default'>

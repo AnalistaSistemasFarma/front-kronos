@@ -340,3 +340,83 @@
     font-size: 12px;
   }
 }
+
+/* ---- Full screen of the timelines (2026-12-10) ----
+ * The frame wraps the toolbar and the chart. Full screen: the browser's (native) or a fixed layer
+ * over the whole viewport (overlay, Safari on iPhone). The chart takes the rest of the height and
+ * scrolls on both axes inside its box; its header row and the names column stay sticky. */
+.fullscreenFrame {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.fullscreenFrame[data-fullscreen] {
+  width: 100%;
+  height: 100%;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+  background: var(--mantine-color-body);
+  color: var(--mantine-color-text);
+  overflow: hidden;
+}
+
+.fullscreenFrame[data-fullscreen='native'] {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+}
+
+.fullscreenFrame[data-fullscreen='overlay'] {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  height: 100vh;
+  height: 100dvh;
+  padding-top: calc(8px + env(safe-area-inset-top, 0px));
+}
+
+.fullscreenFrame:fullscreen {
+  background: var(--mantine-color-body);
+}
+
+.fullscreenHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 0 0 auto;
+}
+
+.fullscreenFrame[data-fullscreen] .gantt {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.fullscreenFrame[data-fullscreen] .headerRow {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--mantine-color-body);
+}
+
+/* Content other than the chart (empty states, the calendar) scrolls in the frame too. */
+.fullscreenBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.fullscreenFrame[data-fullscreen] .fullscreenBody {
+  flex: 1 1 auto;
+  overflow: auto;
+}
+
+.fullscreenFrame[data-fullscreen] .fullscreenBody:has(> .gantt) {
+  overflow: hidden;
+}

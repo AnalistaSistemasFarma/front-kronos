@@ -59,6 +59,8 @@ import {
   IconLayoutGrid,
   IconListCheck,
   IconMinus,
+  IconLock,
+  IconLockOpen,
 } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import { notifySubprocessAssignmentsChanged } from '@/lib/process/subprocessAssignmentsEvents';
@@ -82,7 +84,10 @@ import {
   isLoginAuditMarkerSubprocess,
 } from '@/lib/auth/login-audit/constants';
 import LoginAuditPanel from '@/components/users/LoginAuditPanel';
-import ApiPermissionsPanel from '@/components/administration/api-permissions/ApiPermissionsPanel';import { isPermisosAgentesMarkerSubprocess, PERMISOS_AGENTES_MARKER_DESCRIPTION } from '@/lib/proyectos/permisos-agentes-rules';
+import SecuritySettingsPanel from '@/components/users/SecuritySettingsPanel';
+import { usePasswordPolicyRules } from '@/components/auth/usePasswordPolicyRules';
+import ApiPermissionsPanel from '@/components/administration/api-permissions/ApiPermissionsPanel';
+import DataCatalogPanel from '@/components/data-catalog/DataCatalogPanel';import { isPermisosAgentesMarkerSubprocess, PERMISOS_AGENTES_MARKER_DESCRIPTION } from '@/lib/proyectos/permisos-agentes-rules';
 import { sendMessage } from '../../../../../components/email/utils/sendMessage';
 
 const AVATAR_COLORS = ['blue', 'teal', 'violet', 'indigo', 'cyan', 'grape', 'orange'] as const;
@@ -113,6 +118,15 @@ interface User {
   createdAt: string;
   phone?: string | null;
   identification?: string | null;
+  /** Active failed-login lock (account lockout, 2026-12-10). */
+  lock?: { lockedAt: string; lockedUntil: string | null; failedAttempts: number } | null;
+}
+
+/** Spanish text for the lock badge tooltip. */
+function describeLock(lock: NonNullable<User['lock']>): string {
+  if (!lock.lockedUntil) return `Bloqueada por ${lock.failedAttempts} intentos fallidos, hasta que un administrador la desbloquee`;
+  const until = new Date(lock.lockedUntil).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' });
+  return `Bloqueada por ${lock.failedAttempts} intentos fallidos, hasta ${until}`;
 }
 
 interface Subprocess {
@@ -194,12 +208,20 @@ function UserManagement() {
   // Pestaña «Inicios de sesión» (auditoría de seguridad, 2026-10-16): solo se muestra si
   // el servidor confirma el permiso (lib/auth/login-audit/access.ts). ?vista=inicios-sesion abre directo.
   // Pestaña «Permisos API» (2026-11-09): misma idea, reja en lib/api-permissions/access.ts. ?vista=permisos-api.
-  const [view, setView] = useState<'usuarios' | 'inicios-sesion' | 'permisos-api'>(() => {
+  // "Catálogo de datos" tab (2026-12-10): gate in lib/data-catalog/db.ts (subprocess /process/data-catalog). ?vista=catalogo-datos.
+  // "Seguridad" tab (2026-12-10): account security settings, gate in lib/auth/account-security/access.ts. ?vista=seguridad.
+  const [view, setView] = useState<'usuarios' | 'inicios-sesion' | 'permisos-api' | 'catalogo-datos' | 'seguridad'>(() => {
     const vista = searchParams.get('vista');
-    return vista === 'inicios-sesion' || vista === 'permisos-api' ? vista : 'usuarios';
+    return vista === 'inicios-sesion' || vista === 'permisos-api' || vista === 'catalogo-datos' || vista === 'seguridad'
+      ? vista
+      : 'usuarios';
   });
+  const [canManageSecurity, setCanManageSecurity] = useState(false);
+  const passwordRules = usePasswordPolicyRules(status === 'authenticated');
+  const [unlockingId, setUnlockingId] = useState<string | null>(null);
   const [canViewLoginAudit, setCanViewLoginAudit] = useState(false);
   const [canManageApiClients, setCanManageApiClients] = useState(false);
+  const [canManageDataCatalog, setCanManageDataCatalog] = useState(false);
 
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
@@ -424,6 +446,26 @@ function UserManagement() {
       .catch(() => {
         if (!cancelled) setCanManageApiClients(false);
       });
+    fetch('/api/administration/security-settings/access', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { allowed: false }))
+      .then((body: { allowed?: boolean }) => {
+        if (cancelled) return;
+        setCanManageSecurity(Boolean(body?.allowed));
+        if (!body?.allowed) setView((v) => (v === 'seguridad' ? 'usuarios' : v));
+      })
+      .catch(() => {
+        if (!cancelled) setCanManageSecurity(false);
+      });
+    fetch('/api/data-catalog?check=1', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { allowed: false }))
+      .then((body: { allowed?: boolean }) => {
+        if (cancelled) return;
+        setCanManageDataCatalog(Boolean(body?.allowed));
+        if (!body?.allowed) setView((v) => (v === 'catalogo-datos' ? 'usuarios' : v));
+      })
+      .catch(() => {
+        if (!cancelled) setCanManageDataCatalog(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -431,7 +473,33 @@ function UserManagement() {
 
   const showLoginAudit = canViewLoginAudit && view === 'inicios-sesion';
   const showApiPermissions = canManageApiClients && view === 'permisos-api';
-  const showUsers = !showLoginAudit && !showApiPermissions;
+  const showDataCatalog = canManageDataCatalog && view === 'catalogo-datos';
+  const showSecurity = canManageSecurity && view === 'seguridad';
+  const showUsers = !showLoginAudit && !showApiPermissions && !showDataCatalog && !showSecurity;
+
+  const unlockUser = async (user: User) => {
+    setUnlockingId(user.id);
+    try {
+      const res = await fetch(`/api/users/${encodeURIComponent(user.id)}/unlock`, { method: 'POST' });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error || 'No se pudo desbloquear la cuenta');
+      toast.success(body.unlocked ? `Cuenta de ${user.email} desbloqueada` : 'La cuenta no tenía bloqueo activo');
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, lock: null } : u)));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo desbloquear la cuenta');
+    } finally {
+      setUnlockingId(null);
+    }
+  };
+
+  const renderLockBadge = (user: User, size: 'xs' | 'sm') =>
+    user.lock ? (
+      <Tooltip label={describeLock(user.lock)} withArrow multiline w={260}>
+        <Badge color='orange' variant='light' size={size} leftSection={<IconLock size={10} />}>
+          Bloqueada
+        </Badge>
+      </Tooltip>
+    ) : null;
 
   // Load department catalog for the MultiSelect (used in create/edit modals)
   useEffect(() => {
@@ -1503,6 +1571,20 @@ function UserManagement() {
 
   const renderUserActions = (user: User) => (
     <Group gap={2} wrap='nowrap' justify='flex-end'>
+      {user.lock && (
+        <Tooltip label='Desbloquear cuenta (intentos fallidos)' withArrow>
+          <ActionIcon
+            variant='subtle'
+            color='orange'
+            size='sm'
+            loading={unlockingId === user.id}
+            onClick={() => void unlockUser(user)}
+            aria-label='Desbloquear cuenta'
+          >
+            <IconLockOpen size={15} />
+          </ActionIcon>
+        </Tooltip>
+      )}
       <Tooltip label='Editar usuario' withArrow>
         <ActionIcon
           variant='subtle'
@@ -1576,9 +1658,13 @@ function UserManagement() {
                   <Text size='xs' c='dimmed'>
                     {showLoginAudit
                       ? 'Auditoría de seguridad · intentos de inicio de sesión, IP y país'
+                      : showSecurity
+                        ? 'Seguridad de cuentas · bloqueo por intentos, sesión y política de contraseñas'
                       : showApiPermissions
                         ? 'Clientes de API · permisos, empresas y llaves de agentes e integraciones'
-                        : `Gestiona accesos, roles y subprocesos · ${pagination.total} usuarios`}
+                        : showDataCatalog
+                          ? 'Orígenes de datos aprobados para Mis tableros · campos, reglas de filas y acceso'
+                          : `Gestiona accesos, roles y subprocesos · ${pagination.total} usuarios`}
                   </Text>
                 </div>
               </Group>
@@ -1617,11 +1703,15 @@ function UserManagement() {
             )}
           </Flex>
 
-          {(canViewLoginAudit || canManageApiClients) && (
+          {(canViewLoginAudit || canManageApiClients || canManageDataCatalog || canManageSecurity) && (
             <Tabs
               value={view}
               onChange={(value) =>
-                setView(value === 'inicios-sesion' || value === 'permisos-api' ? value : 'usuarios')
+                setView(
+                  value === 'inicios-sesion' || value === 'permisos-api' || value === 'catalogo-datos' || value === 'seguridad'
+                    ? value
+                    : 'usuarios'
+                )
               }
               mt='sm'
             >
@@ -1634,9 +1724,19 @@ function UserManagement() {
                     Inicios de sesión
                   </Tabs.Tab>
                 )}
+                {canManageSecurity && (
+                  <Tabs.Tab value='seguridad' leftSection={<IconShield size={14} />}>
+                    Seguridad
+                  </Tabs.Tab>
+                )}
                 {canManageApiClients && (
                   <Tabs.Tab value='permisos-api' leftSection={<IconApi size={14} />}>
                     Permisos API
+                  </Tabs.Tab>
+                )}
+                {canManageDataCatalog && (
+                  <Tabs.Tab value='catalogo-datos' leftSection={<IconDatabase size={14} />}>
+                    Catálogo de datos
                   </Tabs.Tab>
                 )}
               </Tabs.List>
@@ -1646,8 +1746,12 @@ function UserManagement() {
 
         {showLoginAudit ? (
           <LoginAuditPanel />
+        ) : showSecurity ? (
+          <SecuritySettingsPanel />
         ) : showApiPermissions ? (
           <ApiPermissionsPanel />
+        ) : showDataCatalog ? (
+          <DataCatalogPanel />
         ) : (
         <>
 
@@ -1764,6 +1868,7 @@ function UserManagement() {
                     <Badge color={user.isActive ? 'green' : 'red'} variant='light' size='xs'>
                       {user.isActive ? 'Activo' : 'Inactivo'}
                     </Badge>
+                    {renderLockBadge(user, 'xs')}
                     <Text size='xs' c='dimmed'>
                       {formatRegisteredAt(user.createdAt)}
                     </Text>
@@ -1826,9 +1931,12 @@ function UserManagement() {
                         </Badge>
                       </Table.Td>
                       <Table.Td>
-                        <Badge color={user.isActive ? 'green' : 'red'} variant='light' size='sm'>
-                          {user.isActive ? 'Activo' : 'Inactivo'}
-                        </Badge>
+                        <Group gap={4} wrap='wrap'>
+                          <Badge color={user.isActive ? 'green' : 'red'} variant='light' size='sm'>
+                            {user.isActive ? 'Activo' : 'Inactivo'}
+                          </Badge>
+                          {renderLockBadge(user, 'sm')}
+                        </Group>
                       </Table.Td>
                       <Table.Td>
                         <Text size='sm'>{formatRegisteredAt(user.createdAt)}</Text>
@@ -2313,7 +2421,8 @@ function UserManagement() {
           <TextInput
             label='Contraseña'
             type='password'
-            placeholder='Mínimo 8 caracteres'
+            placeholder='Contraseña inicial'
+            description={passwordRules.length ? passwordRules.join(' ') : undefined}
             value={formData.password}
             onChange={(e) => setFormData({ ...formData, password: e.target.value })}
             required
@@ -2387,6 +2496,7 @@ function UserManagement() {
             label='Nueva contraseña (opcional)'
             type='password'
             placeholder='Dejar vacío para mantener la actual'
+            description={passwordRules.length ? passwordRules.join(' ') : undefined}
             value={formData.password}
             onChange={(e) => setFormData({ ...formData, password: e.target.value })}
           />

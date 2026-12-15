@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  launchd agent for the «Grabar reunión» transcription worker (pull model).
+  Copy to ~/Library/LaunchAgents/<label>.plist, set the paths, then:
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist
+  Idle-safe: Background process type, low I/O priority, Nice 10, one job at a time,
+  a poll every 20 s (a tiny HTTPS request) when there is nothing to do.
+  The token lives in the env file (chmod 600), never in this plist.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.horus.meeting-transcriber-pruebas</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/node</string>
+    <string>/Users/horus/proyectos/meeting-transcriber/worker.mjs</string>
+    <string>--env</string>
+    <string>/Users/horus/.horus/meeting-transcriber-pruebas.env</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>ProcessType</key><string>Background</string>
+  <key>LowPriorityIO</key><true/>
+  <key>Nice</key><integer>10</integer>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>StandardOutPath</key><string>/Users/horus/.horus/logs/meeting-transcriber-pruebas.log</string>
+  <key>StandardErrorPath</key><string>/Users/horus/.horus/logs/meeting-transcriber-pruebas.log</string>
+</dict>
+</plist>

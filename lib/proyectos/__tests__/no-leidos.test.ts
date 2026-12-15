@@ -107,6 +107,7 @@ describe('la puerta del contador', () => {
     expect(whereMensajesQueCuentan('u-ana')).toEqual({
       role: { in: ['user', 'agent'] },
       OR: [{ id_user_author: null }, { id_user_author: { not: 'u-ana' } }],
+      AND: [{ OR: [{ is_followup: null }, { is_followup: false }] }],
     });
   });
 

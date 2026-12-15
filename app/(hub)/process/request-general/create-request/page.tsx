@@ -1,5 +1,6 @@
 'use client';
 
+import { RequestIdLabel } from '../../../../../components/request-general/RequestIdLabel';
 import { useState, useEffect, useRef, Suspense, useDeferredValue, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -143,6 +144,8 @@ interface RequestTask {
 }
 
 interface Ticket {
+  /** 2026-12-07: flow consecutive (AU-0002), when the flow has one. */
+  consecutive?: string | null;
   id: number;
   description: string;
   user: string;
@@ -1654,9 +1657,7 @@ function RequestBoard() {
                     style={{ cursor: 'pointer', ...companyRowStyle(ticket.company, companyColors) }}
                   >
                     <Group justify='space-between' wrap='nowrap' gap='xs' mb={4}>
-                      <Text size='sm' fw={700} c='var(--mantine-color-blue-light-color)'>
-                        #{ticket.id}
-                      </Text>
+                      <RequestIdLabel id={ticket.id} consecutive={ticket.consecutive} prefix='#' />
                       <Badge color={getStatusColor(ticket.status)} variant='light' size='sm' leftSection={<StatusIcon size={12} />} styles={{ label: { overflow: 'visible' } }}>
                         {ticket.status}
                       </Badge>
@@ -1735,9 +1736,7 @@ function RequestBoard() {
                       }}
                     >
                       <Table.Td>
-                        <Text size='sm' fw={700} c='var(--mantine-color-blue-light-color)'>
-                          {ticket.id}
-                        </Text>
+                        <RequestIdLabel id={ticket.id} consecutive={ticket.consecutive} />
                       </Table.Td>
                       <Table.Td>
                         <Text size='sm' fw={500} lineClamp={2}>

@@ -14,8 +14,20 @@ import { createKeyboardDetector } from '@/lib/chat/keyboard-open';
 let tocando = false;
 let ultimoScrollUsuario = 0;
 const QUIETUD_MS = 250;
+/*
+ * STUCK TOUCH FLAG (2026-12-04, Juan Fonseca: "on the phone the thread follows
+ * what I type at first, after a while it stops"). When the touched node leaves
+ * the DOM before the finger lifts (a streamed message re-rendered, a menu that
+ * closes), iOS and Android fire `touchend` on the detached node only: it never
+ * reaches the window listeners, `tocando` stayed true for the rest of the
+ * session and every re-anchor to the bottom was skipped. A touch with no
+ * scroll for this long is treated as over.
+ */
+const MAX_STILL_TOUCH_MS = 8000;
 export function usuarioInteractuando() {
-  return tocando || Date.now() - ultimoScrollUsuario < QUIETUD_MS;
+  const sinceScroll = Date.now() - ultimoScrollUsuario;
+  if (tocando && sinceScroll > MAX_STILL_TOUCH_MS) tocando = false;
+  return tocando || sinceScroll < QUIETUD_MS;
 }
 
 /**
@@ -166,9 +178,20 @@ export function useAltoVisible(alCambiar?: () => void) {
 
     const alTocar = (e: TouchEvent) => {
       toqueEnCampo = esCampo(e.target);
-      if (toqueEnCampo) return;
+      if (toqueEnCampo) {
+        // Touching the text box is never a scroll gesture: also clear a flag
+        // left over from an earlier touch whose `touchend` was lost.
+        tocando = false;
+        return;
+      }
       tocando = true;
       ultimoScrollUsuario = Date.now();
+      // If the target is removed mid-touch, `touchend` is fired on it only.
+      const target = e.target;
+      if (target instanceof EventTarget) {
+        target.addEventListener('touchend', alSoltar, { once: true, passive: true });
+        target.addEventListener('touchcancel', alSoltar, { once: true, passive: true });
+      }
     };
     const alSoltar = () => {
       if (toqueEnCampo) {

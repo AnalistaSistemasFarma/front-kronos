@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '../../../../../lib/prisma';
+import { deletedMessageIds } from '../../../../../lib/chat/message-edit';
 import { assertConversationOwnership } from '../../../../../lib/chat/access';
 import { authenticateAgent } from '../../../../../lib/chat/agent-auth';
 import { agentePuedeBajarAdjuntoDeMesa } from '../../../../../lib/proyectos/mesas';
@@ -114,6 +115,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         file_name: true,
         content_type: true,
         onedrive_item_id: true,
+        id_message: true,
         message: {
           select: {
             conversation: { select: { id: true, kind: true, id_user: true, id_agent: true } },
@@ -122,6 +124,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       },
     });
     if (!attachment) return notFound();
+    // Deleted message (2026-12-03): its files are kept in OneDrive for audit but no longer served.
+    if ((await deletedMessageIds([attachment.id_message])).size > 0) return notFound();
 
     const conversation = attachment.message.conversation;
 

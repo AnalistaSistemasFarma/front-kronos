@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import s from './GradientButton.module.css';
 import { Button, ButtonProps } from '@mantine/core';
 import { useTheme } from '../providers';
 
@@ -65,9 +66,7 @@ const GradientButton: React.FC<GradientButtonProps> = ({
     <>
       <Button
         {...props}
-        className={`gradient-button gradient-button--${variant} ${
-          isDark ? 'gradient-button--dark' : ''
-        } ${className}`}
+        className={`${s.button} ${s[variant] ?? ''} ${isDark ? s.dark : ''} ${className}`}
         style={{
           ...getVariantStyles(),
           transition: 'all 0.3s ease',
@@ -78,60 +77,6 @@ const GradientButton: React.FC<GradientButtonProps> = ({
       >
         {children}
       </Button>
-
-      <style jsx>{`
-        .gradient-button::before {
-          content: '';
-          position: absolute;
-          top: 50%;
-          left: 50%;
-          width: 0;
-          height: 0;
-          border-radius: 50%;
-          background: rgba(255, 255, 255, 0.3);
-          transform: translate(-50%, -50%);
-          transition: width 0.6s, height 0.6s;
-        }
-
-        .gradient-button--primary:hover::before {
-          width: 300px;
-          height: 300px;
-        }
-
-        .gradient-button:hover {
-          transform: translateY(-2px);
-          box-shadow: 0 10px 25px rgba(102, 126, 234, 0.4);
-        }
-
-        .gradient-button--outline:hover {
-          background: rgba(17, 53, 98, 0.08);
-          transform: translateY(-2px);
-          box-shadow: 0 8px 20px rgba(17, 53, 98, 0.15);
-        }
-
-        .gradient-button--outline.gradient-button--dark:hover {
-          background: rgba(94, 179, 232, 0.16);
-          border-color: rgba(126, 200, 239, 0.65);
-          box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
-        }
-
-        .gradient-button--ghost:hover {
-          background: rgba(17, 53, 98, 0.08);
-          transform: translateY(-1px);
-        }
-
-        .gradient-button--ghost.gradient-button--dark:hover {
-          background: rgba(94, 179, 232, 0.12);
-        }
-
-        .gradient-button:active {
-          transform: translateY(0);
-        }
-
-        .gradient-button--primary:active {
-          box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
-        }
-      `}</style>
     </>
   );
 };

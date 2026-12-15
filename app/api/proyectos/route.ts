@@ -4,12 +4,12 @@ import { badRequest, jsonNoStore, readJsonBody, resolveSessionUser, serverError,
 import { designableAgents, listProjectsForUser, projectModuleCompanies } from '../../../lib/chat/projects';
 import {
   isKnownProfile,
-  MAX_OWNED_PROJECTS,
   normalizeAgentCodes,
   normalizeProjectDescription,
   normalizeProjectInstructions,
   normalizeProjectName,
   PERFIL_PROYECTO_SIN_AGENTES,
+  OWNER_CAP_CREATE_ERROR,
   PROJECT_PROFILES,
 } from '../../../lib/chat/projects-rules';
 import type { ListaProyectosDto } from '../../../lib/proyectos/tipos';
@@ -18,6 +18,11 @@ import { estadosTrabajandoVisibles } from '../../../lib/proyectos/estado-agente-
 import { cargarOperadoresPases, normalizarMotivo, normalizarPolitica, type PoliticaEntrada } from '../../../lib/proyectos/permisos-agentes-rules';
 import { catalogoActivo, ErrorPermisos, guardarPolitica, puedeGestionarPermisos, tablaNoExiste } from '../../../lib/proyectos/permisos-agentes';
 import { agentesDeNegocio, avisoSinCodigo, pideCodigo } from '../../../lib/proyectos/agentes-desarrollo-rules';
+import { hoyBogota } from '../../../lib/proyectos/cronograma-rules';
+import { isClosedStatus, normalizeProjectSchedule } from '../../../lib/proyectos/schedule-rules';
+import { ownerAtCap } from '../../../lib/proyectos/owner-cap';
+import { scheduleCreateData } from '../../../lib/proyectos/schedule';
+import { checkAdminPrivileges } from '../../../lib/access-control';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,6 +49,9 @@ export const dynamic = 'force-dynamic';
  *        tareas, archivos, vínculos), con perfil «sin-conectores» y sin
  *        sugerencia de equipo. Los asistentes se agregan después en
  *        /api/proyectos/[id]/agentes.
+ *        SCHEDULE (2026-12-10): startDate and plannedEndDate (YYYY-MM-DD) are REQUIRED;
+ *        status? (planned | in_progress | on_hold, default by the start date) and
+ *        progressOverride? are optional (lib/proyectos/schedule-rules.ts).
  *
  * SEGURIDAD
  *   - La persona sale de la SESIÓN; el dueño es SIEMPRE quien crea.
@@ -76,7 +84,14 @@ export async function GET(request: NextRequest) {
             data.companies.map((c) => c.idCompany),
             { idProjects: data.projects.map((p) => p.idProject) }
           );
-    const projects = data.projects.map((p) => ({ ...p, trabajando: trabajando.filter((e) => e.idProject === p.idProject) }));
+    // Priority menu on the list (2026-12-11): same permission as PATCH /api/proyectos/[id]/schedule
+    // (the owner or a SynerLink admin, never on an archived project). The server checks it again.
+    const isAdmin = data.projects.some((p) => p.myRole !== 'owner' && !p.archived) ? await checkAdminPrivileges(user.email).catch(() => false) : false;
+    const projects = data.projects.map((p) => ({
+      ...p,
+      trabajando: trabajando.filter((e) => e.idProject === p.idProject),
+      canEditSchedule: !p.archived && (p.myRole === 'owner' || isAdmin),
+    }));
 
     // El contrato con la interfaz (lib/proyectos/tipos.ts) lo verifica el compilador.
     const lista: ListaProyectosDto = { companies: data.companies, designables, profiles: [...PROJECT_PROFILES], projects };
@@ -110,6 +125,14 @@ export async function POST(request: NextRequest) {
     const idCompany = Number(payload.idCompany);
     if (!Number.isInteger(idCompany) || idCompany <= 0) return badRequest('Escoja la empresa del proyecto.');
 
+    // Project schedule (2026-12-10): start and planned end are required on create.
+    const schedule = normalizeProjectSchedule(
+      { startDate: payload.startDate, plannedEndDate: payload.plannedEndDate, status: payload.status, progressOverride: payload.progressOverride },
+      null,
+      hoyBogota()
+    );
+    if (!schedule.ok) return badRequest(schedule.error);
+
     // (b) permiso del módulo en esa empresa. Sin él: 404, como si no existiera.
     const empresas = await projectModuleCompanies(user.id);
     if (!empresas.some((e) => e.idCompany === idCompany)) {
@@ -128,16 +151,11 @@ export async function POST(request: NextRequest) {
     }
     const agentes = codigos.value.map((c) => porCodigo.get(c)!);
 
-    // Tope de proyectos activos por dueño: cada proyecto despierta sesiones
-    // del modelo, y el consumo sale del plan de cada agente.
-    const propios = await prisma.chatProject.count({
-      where: { archived: false, members: { some: { id_user: user.id, role: 'owner' } } },
-    });
-    if (propios >= MAX_OWNED_PROJECTS) {
-      return jsonNoStore(
-        { error: `Ya es dueño de ${MAX_OWNED_PROJECTS} proyectos activos. Archive uno antes de crear otro.` },
-        { status: 409 }
-      );
+    // Owner cap: only OPEN projects count (not archived, not finished/cancelled). Each open project
+    // wakes model sessions, and the usage comes out of each agent's plan. A project created
+    // already closed does not add to the count.
+    if (!isClosedStatus(schedule.value.status) && (await ownerAtCap(user.id))) {
+      return jsonNoStore({ error: OWNER_CAP_CREATE_ERROR }, { status: 409 });
     }
 
     // Permisos de los agentes (2026-10-20). Por defecto «ninguno» y sin repos.
@@ -173,6 +191,7 @@ export async function POST(request: NextRequest) {
       profile: perfil,
       instructions: instrucciones.value,
       created_by: user.id,
+      ...scheduleCreateData(schedule.value, user.id),
       members: { create: [{ id_user: user.id, role: 'owner', added_by: user.id }] },
       ...(agentes.length > 0 ? { agents: { create: agentes.map((a) => ({ id_agent: a.idAgent, added_by: user.id })) } } : {}),
     };

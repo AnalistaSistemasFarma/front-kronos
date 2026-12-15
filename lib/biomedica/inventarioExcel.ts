@@ -37,6 +37,9 @@ const ENCABEZADOS: Record<string, CampoEquipo> = {
   SEDE: 'sede',
   ZONA: 'zona',
   CIUDAD: 'ciudad',
+  'VERSION DE SOFTWARE': 'software_version',
+  'VERSION SOFTWARE': 'software_version',
+  SOFTWARE: 'software_version',
 };
 
 /** El valor de una celda como texto (número, fecha, texto enriquecido, fórmula o hipervínculo). */

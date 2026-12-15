@@ -18,9 +18,9 @@ import {
 } from '@tabler/icons-react';
 import { useTheme } from '../../components/providers';
 import LoginPharmacyBackground from '../../components/login/LoginPharmacyBackground';
-import { clearLastActivity } from '../../components/auth/IdleSessionGuard';
 import { getSafeCallbackUrl } from '../../lib/auth/logout';
-import { LOCKED_OUT_ERROR, LOGIN_LOCKOUT_WINDOW_MINUTES, SESSION_CLOSED_REASON, SESSION_IDLE_MINUTES } from '../../lib/auth/sessionPolicy';
+import { loginErrorMessage } from '../../lib/auth/account-security/lockout';
+import { logoutReasonMessage } from '../../lib/auth/account-security/session-policy';
 
 function LoginForm() {
   const { theme, toggleTheme } = useTheme();
@@ -37,18 +37,20 @@ function LoginForm() {
 
   useEffect(() => {
     setPasskeySupported(browserSupportsWebAuthn());
-    clearLastActivity();
   }, []);
 
-  // Why the previous session was closed (URS-ACC-04).
+  // Messages that arrive in the URL: a lock refused by Microsoft (?error=ACCOUNT_LOCKED:n).
+  const urlError = searchParams.get('error');
+  const logoutReason = searchParams.get('reason');
   useEffect(() => {
-    const reason = searchParams.get('motivo');
-    if (reason === SESSION_CLOSED_REASON.idle) {
-      toast(`Su sesión se cerró por ${SESSION_IDLE_MINUTES} minutos de inactividad. Vuelva a ingresar.`, { id: 'session-closed' });
-    } else if (reason === SESSION_CLOSED_REASON.expired) {
-      toast('Su sesión venció. Vuelva a ingresar.', { id: 'session-closed' });
-    }
-  }, [searchParams]);
+    const lockMessage = loginErrorMessage(urlError);
+    if (lockMessage) toast.error(lockMessage, { id: 'login-url-error', duration: 10000 });
+  }, [urlError]);
+  // Automatic logout (idle or absolute session limit).
+  useEffect(() => {
+    const message = logoutReasonMessage(logoutReason);
+    if (message) toast(message, { id: 'login-logout-reason', duration: 10000 });
+  }, [logoutReason]);
 
   const goAfterLogin = () => {
     const callbackUrl = getSafeCallbackUrl(
@@ -72,7 +74,11 @@ function LoginForm() {
       const response = await startAuthentication({ optionsJSON });
       const result = await signIn('passkey', { response: JSON.stringify(response), redirect: false });
       if (result?.error) {
-        toast.error('No se pudo entrar con el biométrico. Si es la primera vez, actívelo en Mi perfil después de entrar con su contraseña.');
+        toast.error(
+          loginErrorMessage(result.error) ??
+            'No se pudo entrar con el biométrico. Si es la primera vez, actívelo en Mi perfil después de entrar con su contraseña.',
+          { duration: 8000 }
+        );
       } else {
         goAfterLogin();
       }
@@ -99,10 +105,11 @@ function LoginForm() {
         redirect: false,
       });
 
-      if (result?.error === LOCKED_OUT_ERROR) {
-        toast.error(`Por seguridad, la cuenta quedó bloqueada por varios intentos fallidos. Intente de nuevo en ${LOGIN_LOCKOUT_WINDOW_MINUTES} minutos.`);
-      } else if (result?.error) {
-        toast.error('Credenciales inválidas. Por favor, inténtalo de nuevo.');
+      if (result?.error) {
+        // Lock or IP limit: clear message with the minutes left (it never says whether the account exists).
+        const lockMessage = loginErrorMessage(result.error);
+        if (lockMessage) toast.error(lockMessage, { duration: 10000 });
+        else toast.error('Credenciales inválidas. Por favor, inténtalo de nuevo.');
       } else {
         goAfterLogin();
       }

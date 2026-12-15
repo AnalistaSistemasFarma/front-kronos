@@ -70,7 +70,7 @@ function fakeDb(opts: { docStatus?: string; currentVersion?: number; versionStat
       }),
     },
     biomedEvento: { create: vi.fn(async ({ data }: { data: { accion: string } }) => st.eventos.push(data)) },
-    // Fase 3: el serial se busca en el inventario para ligar el formato a la hoja de vida del equipo.
+    // Phase 3: the serial is looked up in the inventory to link the form to the equipment life record.
     biomedEquipo: { findFirst: vi.fn(async () => null) },
     sgcCompanyConfig: { findUnique: vi.fn(async () => ({ storage_root: 'SGC/OLP' })) },
   };
@@ -228,13 +228,14 @@ describe('Ingeniería biomédica · acceso', () => {
     ];
     const db = {
       subprocessUserCompany: {
-        findMany: vi.fn(async ({ where }: { where: { subprocess: { subprocess_url: unknown } } }) =>
-          where.subprocess.subprocess_url === BIOMED_SUBPROCESS_URL ? [{ companyUser: { company: { id_company: 3 } } }] : sgcGrants
-        ),
+        findMany: vi.fn(async ({ where }: { where: { subprocess: { subprocess_url: { in?: string[] } | string } } }) => {
+          const url = where.subprocess.subprocess_url;
+          return typeof url === 'object' && url.in?.includes(BIOMED_SUBPROCESS_URL) ? [{ subprocess: { subprocess_url: BIOMED_SUBPROCESS_URL }, companyUser: { company: { id_company: 3 } } }] : sgcGrants;
+        }),
       },
       sgcCompanyConfig: { findMany: vi.fn(async () => [{ id_company: 3 }, { id_company: 4 }]) },
     };
-    expect(await getBiomedAccessForUser(db as never, 'ing@olp.com')).toEqual([{ idCompany: 3, companyName: 'OLP', canUse: true, canConfigure: false }]);
+    expect(await getBiomedAccessForUser(db as never, 'ing@olp.com')).toEqual([{ idCompany: 3, companyName: 'OLP', canUse: true, canConfigure: false, canAdmin: false }]);
   });
 });
 

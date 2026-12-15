@@ -1,8 +1,8 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 
 /**
- * «Anexar las imágenes de la solicitud» (2026-11-26; Calidad OLP: el informe de auditoría con imágenes): agrega al PDF
- * generado un anexo con las fotos adjuntas de la solicitud (JPG y PNG), una por página A4 con su nombre.
+ * «Anexar las imágenes de la solicitud» (2026-11-26; Calidad OLP: audit report with images): adds to the generated PDF
+ * an appendix with the request's attached photos (JPG and PNG), one per A4 page with its name.
  */
 export const MAX_IMAGES = 30;
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;

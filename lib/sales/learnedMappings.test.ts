@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { cleanEntries, descriptionKey, findLearned, findSimilarLearned, ingredientSignature, learnedKeys, withLearned, type LearnedMapping } from './learnedMappings';
+import { cleanEntries, cleanReason, descriptionKey, findLearned, findSimilarLearned, ingredientSignature, learnedKeys, withLearned, type LearnedMapping } from './learnedMappings';
 import type { LinePrediction } from './itemPrediction';
 
 const map = (o: Partial<LearnedMapping>): LearnedMapping => ({
   id: 1, keyType: 'cliente', keyValue: '9999990210', itemCode: 'PTCZ0111', itemName: 'CEFAZOLINA 1G', factor: 1,
-  description: 'CEFAZOLINA 1G POLVO PARA SOLUCION INYECTABLE VIAL', createdBy: 'Ana', updatedAt: '2026-11-27T15:00:00.000Z', ...o,
+  description: 'CEFAZOLINA 1G POLVO PARA SOLUCION INYECTABLE VIAL', createdBy: 'Ana', updatedAt: '2026-11-27T15:00:00.000Z', reason: '', ...o,
 });
 
 describe('learned keys', () => {
@@ -63,8 +63,21 @@ describe('withLearned', () => {
 describe('cleanEntries', () => {
   it('drops entries without keys and clamps the factor', () => {
     expect(cleanEntries([{ itemCode: 'A', clientCode: '1', factor: -3 }, { itemCode: 'B' }, null])).toEqual([
-      { itemCode: 'A', itemName: '', factor: 1, clientCode: '1', barcode: null, description: null },
+      { itemCode: 'A', itemName: '', factor: 1, clientCode: '1', barcode: null, description: null, reason: null },
     ]);
     expect(cleanEntries('x')).toEqual([]);
+  });
+});
+
+describe('user reason of a decision', () => {
+  it('is trimmed, collapsed and capped; empty becomes null', () => {
+    expect(cleanReason('  el cliente pide   la marca  ')).toBe('el cliente pide la marca');
+    expect(cleanReason('   ')).toBeNull();
+    expect(cleanReason('x'.repeat(1200))).toHaveLength(1000);
+  });
+  it('travels with the entry and is appended to the learned reason', () => {
+    expect(cleanEntries([{ itemCode: 'A', clientCode: '1', reason: ' genérico autorizado ' }])[0].reason).toBe('genérico autorizado');
+    const r = findLearned({ clientCode: '9999990210' }, [map({ reason: 'El cliente solo recibe la presentación de 10' })]);
+    expect(r?.reason).toBe('Aprendido: montado así el 2026-11-27 por Ana (por referencia del cliente). Motivo: El cliente solo recibe la presentación de 10');
   });
 });

@@ -26,6 +26,7 @@
  * número, ni el nombre, ni el fragmento. lib/proyectos/__tests__/no-leidos.test.ts
  * fija que el filtro no se afloje.
  */
+import { NOT_FOLLOWUP_WHERE } from '../chat/agent-followup';
 import { prisma } from '../prisma';
 import { projectModuleCompanies, type ProjectUser } from '../chat/projects';
 import { toPlainPreview } from '../chat/client';
@@ -64,6 +65,8 @@ export function whereMensajesQueCuentan(userId: string) {
     role: { in: [...ROLES_QUE_CUENTAN] },
     // Explícito: los del agente tienen id_user_author NULL y sí cuentan.
     OR: [{ id_user_author: null }, { id_user_author: { not: userId } }],
+    // Follow-up bubbles of an agent turn do not add to the count (lib/chat/agent-followup.ts).
+    AND: [NOT_FOLLOWUP_WHERE],
   };
 }
 

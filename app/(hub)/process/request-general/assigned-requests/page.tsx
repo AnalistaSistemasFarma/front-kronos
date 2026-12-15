@@ -1,5 +1,6 @@
 'use client';
 
+import { RequestIdLabel } from '../../../../../components/request-general/RequestIdLabel';
 import { Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
@@ -80,6 +81,12 @@ import AutoRefreshNote from '../../../../../components/ui/AutoRefreshNote';
 import IosSearchField from '../../../../../components/ui/IosSearchField';
 import { useAutoRefresh } from '../../../../../components/ui/useAutoRefresh';
 import { useRequestListPersistence } from '../../../../../components/request-general/list/useRequestListPersistence';
+import { useOpenScopeTasks } from '../../../../../components/request-general/list/useOpenScopeTasks';
+import {
+  filtersForOpenAllOff,
+  filtersForOpenAllOn,
+  type StatusSnapshot,
+} from '../../../../../lib/requests-general/openScopeTasks';
 import {
   loadLastViewed,
   pageOfItem,
@@ -109,7 +116,6 @@ import {
   describeListFilters,
   matchesListFilters,
   splitPeople,
-  stateGroup,
   statusGroupOf,
   type ListFilters,
   type ListRow,
@@ -141,10 +147,13 @@ import { ResizableTh, useColumnWidths } from '../../../../../components/ui/Resiz
 import { useUiPreference } from '../../../../../components/ui/useUiPreference';
 import { PREF_COMPANY_COLORS } from '../../../../../lib/ui/preferences';
 import { companyRowStyle } from '../../../../../lib/ui/companyColors';
+import { taskStatusLabel } from '../../../../../lib/requests-general/taskStatus';
 
 const ITEMS_PER_PAGE = 100;
 
 interface Ticket {
+  /** 2026-12-07: flow consecutive (AU-0002), when the flow has one. */
+  consecutive?: string | null;
   id: number;
   subject: string;
   description: string;
@@ -258,7 +267,16 @@ function RequestBoard() {
   // «Todo lo abierto»: tareas abiertas (no Resuelto/Cancelado, incluye Sin empezar) de las
   // solicitudes que el usuario ve aquí, aunque estén asignadas a otra persona.
   const [openAll, setOpenAll] = useState(false);
-  const [openScopeTasks, setOpenScopeTasks] = useState<AssignedTask[]>([]);
+  // Loads on toggle on, clears on toggle off, keeps the last list on error (see the hook).
+  const {
+    tasks: openScopeTasks,
+    loading: openScopeLoading,
+    error: openScopeError,
+    refresh: refreshOpenScope,
+    retry: retryOpenScope,
+  } = useOpenScopeTasks<AssignedTask>(openAll);
+  // Status filter from before the button forced "Pendientes", restored when it turns off.
+  const statusBeforeOpenAllRef = useRef<StatusSnapshot | null>(null);
   const initialType = searchParams.get('type');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>(
     initialType === 'tasks' || initialType === 'requests' ? initialType : 'all'
@@ -465,35 +483,23 @@ function RequestBoard() {
     return { state: inboxItemSlaState(it, slaByRequest), info: slaByRequest[Number(it.requestId)] };
   };
 
-  const fetchOpenScopeTasks = async () => {
-    try {
-      const res = await fetch('/api/requests-general/activities-assigned?status=0&scope=open');
-      if (!res.ok) throw new Error('Failed to fetch open tasks');
-      const data: unknown = await res.json();
-      setOpenScopeTasks(Array.isArray(data) ? (data as AssignedTask[]) : []);
-    } catch (err) {
-      console.error('Error fetching open tasks:', err);
-      setOpenScopeTasks([]);
-    }
-  };
-
-  // Encendido: estado «Pendientes» y se traen las tareas abiertas del alcance; la empresa se
-  // elige con el filtro Empresa del panel.
+  // On: status "Pendientes" (the hook loads the open tasks of the scope); the company is
+  // chosen with the Company filter of the panel. Off: the previous status comes back.
   const toggleOpenAll = () => {
     const next = !openAll;
     setOpenAll(next);
     if (next) {
-      // Un estado exacto que no sea pendiente (Resuelto, Cancelado) dejaría la lista vacía.
-      setFilters((f) => ({
-        ...f,
-        status: 'pending',
-        state: f.state && stateGroup(f.state) === 'pending' ? f.state : '',
-      }));
-      void fetchOpenScopeTasks();
+      statusBeforeOpenAllRef.current = { status: filters.status, state: filters.state };
+      setFilters((f) => filtersForOpenAllOn(f));
+    } else {
+      const before = statusBeforeOpenAllRef.current;
+      statusBeforeOpenAllRef.current = null;
+      setFilters((f) => filtersForOpenAllOff(f, before));
     }
   };
 
   const clearListFilters = () => {
+    statusBeforeOpenAllRef.current = null;
     setOpenAll(false);
     setFilters(EMPTY_LIST_FILTERS);
     setSearchInput('');
@@ -510,10 +516,7 @@ function RequestBoard() {
       setFilters(saved.filters);
       setSearchInput(saved.search);
       if (saved.type && !initialType) setTypeFilter(saved.type);
-      if (saved.openAll) {
-        setOpenAll(true);
-        void fetchOpenScopeTasks();
-      }
+      if (saved.openAll) setOpenAll(true);
       pendingPageRef.current = saved.page ?? null;
     },
     !loading && userIdInitialized
@@ -667,6 +670,7 @@ function RequestBoard() {
   // Refresco automático cada 30 s (y al volver a la pestaña); filtros y página quedan igual.
   useAutoRefresh(() => {
     if (userId) void fetchAssignedWithUserId(userId, { silent: true });
+    refreshOpenScope();
   });
 
   // Avance de tareas de las solicitudes que se ven en la página actual.
@@ -1059,116 +1063,118 @@ function RequestBoard() {
       }
 
       try {
-        const ids = allTickets.map((t) => t.id).filter((n) => Number.isInteger(n));
-        if (ids.length > 0) {
-          const messagingResponse = await fetch('/api/requests-general/messaging-report', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ids }),
-          });
+        const ids = [
+          ...new Set([
+            ...allTickets.map((t) => t.id),
+            ...tasks.map((t) => t.id_request_general),
+          ]),
+        ].filter((n) => Number.isInteger(n));
+        const messagingResponse = await fetch('/api/requests-general/messaging-report', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids, includeFlow: true }),
+        });
 
-          if (messagingResponse.ok) {
-            const messagingRows: Array<{
-              id: number;
-              descripcion?: string | null;
-              empresa?: string | null;
-              nombre_solicitante?: string | null;
-              estado_solicitud?: string | null;
-              fecha_creación?: string | null;
-              proceso?: string | null;
-              destinatario?: string | null;
-              destinatario_config?: string | null;
-              remitente?: string | null;
-              remitente_config?: string | null;
-              observacion?: string | null;
-            }> = await messagingResponse.json().catch(() => []);
+        if (messagingResponse.ok) {
+          const messagingRows: Array<{
+            id: number;
+            descripcion?: string | null;
+            empresa?: string | null;
+            nombre_solicitante?: string | null;
+            estado_solicitud?: string | null;
+            fecha_creación?: string | null;
+            proceso?: string | null;
+            destinatario?: string | null;
+            destinatario_config?: string | null;
+            remitente?: string | null;
+            remitente_config?: string | null;
+            observacion?: string | null;
+          }> = await messagingResponse.json().catch(() => []);
 
-            if (Array.isArray(messagingRows) && messagingRows.length > 0) {
-              const formatReqDate = (raw?: string | null) => {
-                if (!raw) return '';
-                const d = new Date(raw);
-                if (isNaN(d.getTime())) return String(raw);
-                return new Intl.DateTimeFormat('es-CO', {
-                  day: '2-digit',
-                  month: '2-digit',
-                  year: 'numeric',
-                  timeZone: 'UTC',
-                }).format(d);
-              };
+          if (Array.isArray(messagingRows) && messagingRows.length > 0) {
+            const formatReqDate = (raw?: string | null) => {
+              if (!raw) return '';
+              const d = new Date(raw);
+              if (isNaN(d.getTime())) return String(raw);
+              return new Intl.DateTimeFormat('es-CO', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+                timeZone: 'UTC',
+              }).format(d);
+            };
 
-              // Destinatario/Remitente son campos de tipo "tabla": su value_text es
-              // un JSON { rows: [...] }. Se aplana a texto legible usando las
-              // etiquetas de columna (config_json). Si no es JSON de tabla, se
-              // devuelve el texto tal cual.
-              const formatTableValue = (
-                valueText?: string | null,
-                configJson?: string | null
-              ) => {
-                const txt = String(valueText ?? '').trim();
-                if (!txt || (txt[0] !== '{' && txt[0] !== '[')) return txt;
-                const { rows } = parseTableValue(txt);
-                if (rows.length === 0) return txt;
-                const labelByKey = new Map(
-                  parseTableConfig(configJson).columns.map((c) => [c.key, c.label])
-                );
-                return rows
-                  .map((row) =>
-                    Object.entries(row)
-                      .filter(
-                        ([, v]) => v !== null && v !== undefined && String(v).trim() !== ''
-                      )
-                      .map(([k, v]) => {
-                        const label = labelByKey.get(k);
-                        return label ? `${label}: ${String(v)}` : String(v);
-                      })
-                      .join(' · ')
-                  )
-                  .filter((line) => line.length > 0)
-                  .join('\n');
-              };
+            // Recipient/sender are "table" fields: their value_text is a
+            // { rows: [...] } JSON. It is flattened to readable text using the
+            // column labels (config_json). Non-table text is returned as is.
+            const formatTableValue = (
+              valueText?: string | null,
+              configJson?: string | null
+            ) => {
+              const txt = String(valueText ?? '').trim();
+              if (!txt || (txt[0] !== '{' && txt[0] !== '[')) return txt;
+              const { rows } = parseTableValue(txt);
+              if (rows.length === 0) return txt;
+              const labelByKey = new Map(
+                parseTableConfig(configJson).columns.map((c) => [c.key, c.label])
+              );
+              return rows
+                .map((row) =>
+                  Object.entries(row)
+                    .filter(
+                      ([, v]) => v !== null && v !== undefined && String(v).trim() !== ''
+                    )
+                    .map(([k, v]) => {
+                      const label = labelByKey.get(k);
+                      return label ? `${label}: ${String(v)}` : String(v);
+                    })
+                    .join(' · ')
+                )
+                .filter((line) => line.length > 0)
+                .join('\n');
+            };
 
-              const messagingSheet = workbook.addWorksheet('Solicitudes de Mensajería');
-              messagingSheet.columns = [
-                { key: 'id', header: 'ID Solicitud', width: 12 },
-                { key: 'empresa', header: 'Empresa', width: 24 },
-                { key: 'descripcion', header: 'Descripción', width: 22 },
-                { key: 'nombre_solicitante', header: 'Nombre del Solicitante', width: 22 },
-                { key: 'estado_solicitud', header: 'Estado de la Solicitud', width: 24 },
-                { key: 'fecha_creación', header: 'Fecha de Creación', width: 16 },
-                { key: 'proceso', header: 'Proceso', width: 30 },
-                { key: 'destinatario', header: 'Destinatario', width: 30 },
-                { key: 'remitente', header: 'Remitente', width: 30 },
-                { key: 'observacion', header: 'Observación', width: 30 },
-              ];
+            const messagingSheet = workbook.addWorksheet('Solicitudes de Mensajería');
+            messagingSheet.columns = [
+              { key: 'id', header: 'ID Solicitud', width: 12 },
+              { key: 'empresa', header: 'Empresa', width: 24 },
+              { key: 'descripcion', header: 'Descripción', width: 22 },
+              { key: 'nombre_solicitante', header: 'Nombre del Solicitante', width: 22 },
+              { key: 'estado_solicitud', header: 'Estado de la Solicitud', width: 24 },
+              { key: 'fecha_creación', header: 'Fecha de Creación', width: 16 },
+              { key: 'proceso', header: 'Proceso', width: 30 },
+              { key: 'destinatario', header: 'Destinatario', width: 30 },
+              { key: 'remitente', header: 'Remitente', width: 30 },
+              { key: 'observacion', header: 'Observación', width: 30 },
+            ];
 
-              messagingRows.forEach((r) => {
-                messagingSheet.addRow({
-                  id: r.id,
-                  empresa: r.empresa ?? '',
-                  descripcion: r.descripcion ?? '',
-                  nombre_solicitante: r.nombre_solicitante ?? '',
-                  estado_solicitud: r.estado_solicitud ?? '',
-                  fecha_creación: formatReqDate(r.fecha_creación),
-                  proceso: r.proceso ?? '',
-                  destinatario: formatTableValue(r.destinatario, r.destinatario_config),
-                  remitente: formatTableValue(r.remitente, r.remitente_config),
-                  observacion: r.observacion ?? '',
-                });
+            messagingRows.forEach((r) => {
+              messagingSheet.addRow({
+                id: r.id,
+                empresa: r.empresa ?? '',
+                descripcion: r.descripcion ?? '',
+                nombre_solicitante: r.nombre_solicitante ?? '',
+                estado_solicitud: r.estado_solicitud ?? '',
+                fecha_creación: formatReqDate(r.fecha_creación),
+                proceso: r.proceso ?? '',
+                destinatario: formatTableValue(r.destinatario, r.destinatario_config),
+                remitente: formatTableValue(r.remitente, r.remitente_config),
+                observacion: r.observacion ?? '',
               });
+            });
 
-              messagingSheet.getRow(1).font = { bold: true };
-              messagingSheet.getColumn('destinatario').alignment = {
-                wrapText: true,
-                vertical: 'top',
-              };
-              messagingSheet.getColumn('remitente').alignment = {
-                wrapText: true,
-                vertical: 'top',
-              };
-            }
-          } else {
-            console.error('No se pudo obtener el reporte de mensajería:', messagingResponse.status);
+            messagingSheet.getRow(1).font = { bold: true };
+            messagingSheet.getColumn('destinatario').alignment = {
+              wrapText: true,
+              vertical: 'top',
+            };
+            messagingSheet.getColumn('remitente').alignment = {
+              wrapText: true,
+              vertical: 'top',
+            };
           }
+        } else {
+          console.error('No se pudo obtener el reporte de mensajería:', messagingResponse.status);
         }
       } catch (e) {
         console.error('Error generando la hoja de Solicitudes de Mensajería:', e);
@@ -1195,7 +1201,9 @@ function RequestBoard() {
   // Etiqueta pequeña que dice qué es cada fila (va debajo del ID): «Solicitud» azul o «Tarea» morada.
   const renderTypeBadge = (kind: AssignedItem['kind']) => <RequestTypeBadge kind={kind} />;
 
-  const renderStatusBadge = (status: string) => <RequestStatusBadge status={status} />;
+  const renderStatusBadge = (status: string, isTask = false) => (
+    <RequestStatusBadge status={status} label={isTask ? taskStatusLabel(status) : undefined} />
+  );
 
   const renderTaskRow = (key: string, task: AssignedTask) => (
     <Table.Tr
@@ -1231,7 +1239,7 @@ function RequestBoard() {
       <Table.Td>{renderCompanyCell(task.company, task.category, task.process)}</Table.Td>
       <Table.Td style={{ whiteSpace: 'nowrap' }}>
         <Stack gap={4} align='flex-start'>
-          {renderStatusBadge(task.status_task)}
+          {renderStatusBadge(task.status_task, true)}
           <DueBadge {...rowSla({ kind: 'task', key, data: task, createdAt: task.created_at })} />
         </Stack>
       </Table.Td>
@@ -1330,6 +1338,25 @@ function RequestBoard() {
         </Alert>
       )}
 
+      {openAll && openScopeError && (
+        <Alert
+          icon={<IconAlertCircle size={20} />}
+          title='Todo lo abierto'
+          color='red'
+          radius='lg'
+          mt='md'
+          mb='md'
+          data-testid='open-all-error'
+        >
+          <Group justify='space-between' align='center' wrap='wrap' gap='sm'>
+            <Text size='sm'>{openScopeError}</Text>
+            <Button size='xs' color='red' variant='light' onClick={retryOpenScope} loading={openScopeLoading}>
+              Reintentar
+            </Button>
+          </Group>
+        </Alert>
+      )}
+
         <Card shadow='sm' radius='md' withBorder className='overflow-hidden'>
           <LoadingOverlay visible={loading} />
 
@@ -1360,6 +1387,8 @@ function RequestBoard() {
               size={isMobile ? 'xs' : 'sm'}
               onClick={toggleOpenAll}
               aria-pressed={openAll}
+              aria-busy={openAll && openScopeLoading}
+              leftSection={openAll && openScopeLoading ? <Loader size={14} color='currentColor' /> : undefined}
               data-testid='open-all-filter'
             >
               Todo lo abierto
@@ -1447,7 +1476,7 @@ function RequestBoard() {
                       </Group>
                       <Group gap={4} wrap='nowrap'>
                         <DueBadge {...rowSla(item)} />
-                        {renderStatusBadge(isTask ? t!.status_task : r!.status)}
+                        {renderStatusBadge(isTask ? t!.status_task : r!.status, isTask)}
                       </Group>
                     </Group>
                     <Text size='sm' fw={600} lineClamp={2} style={{ overflowWrap: 'anywhere' }}>
@@ -1537,9 +1566,7 @@ function RequestBoard() {
                     >
                       <Table.Td style={{ whiteSpace: 'nowrap' }}>
                         <Stack gap={4} align='flex-start'>
-                          <Text size='sm' fw={700} c='var(--mantine-color-blue-light-color)'>
-                            {ticket.id}
-                          </Text>
+                          <RequestIdLabel id={ticket.id} consecutive={ticket.consecutive} />
                           {renderTypeBadge('request')}
                         </Stack>
                       </Table.Td>

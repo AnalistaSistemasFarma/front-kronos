@@ -32,6 +32,10 @@ import {
   Box,
   TagsInput,
   Tooltip,
+  Modal,
+  MultiSelect,
+  ScrollArea,
+  Table,
 } from '@mantine/core';
 import {
   IconCalendar,
@@ -56,6 +60,8 @@ import {
   IconAt,
   IconEye,
   IconDownload,
+  IconDeviceLaptop,
+  IconSearch,
 } from '@tabler/icons-react';
 import Link from 'next/link';
 import { sendMessage } from '../../../../../components/email/utils/sendMessage';
@@ -66,6 +72,7 @@ import {
   getCaseContactEmail,
 } from '../../../../../lib/help-desk/contactEmail';
 import { syncTicketContactEmailInSession } from '../../../../../lib/help-desk/ticketsBoardStorage';
+import { formatTicketDateTime, ticketNowIso } from '../../../../../lib/help-desk/dates';
 import FileUpload, { UploadedFile } from '../../../../../components/ui/FileUpload';
 import TestAttachmentDeleteButton from '../../../../../components/attachments/TestAttachmentDeleteButton';
 
@@ -141,24 +148,6 @@ function parseTicketDate(value: string | Date | null | undefined): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
-function formatTicketDateIso(
-  value: string | Date | null | undefined,
-  fallback = '—'
-): string {
-  const parsed = parseTicketDate(value);
-  if (!parsed) return fallback;
-  return parsed.toISOString().split('T')[0];
-}
-
-function formatTicketDateLocale(
-  value: string | Date | null | undefined,
-  fallback = '—'
-): string {
-  const parsed = parseTicketDate(value);
-  if (!parsed) return fallback;
-  return parsed.toLocaleDateString('es-CO');
-}
-
 function normalizeTicketPayload(data: unknown, ticketId?: string): Ticket | null {
   let raw: Ticket | null = null;
   if (data && typeof data === 'object' && !Array.isArray(data) && 'id_case' in data) {
@@ -181,6 +170,337 @@ function normalizeTicketPayload(data: unknown, ticketId?: string): Ticket | null
 
 function isValidEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
+
+const ASSET_CATALOG_URL = '/api/assets';
+
+const TICKET_ASSETS_URL = (caseId: number) => `/api/help-desk/assets-assigned/consult-asset-assigned?caseId=${caseId}`;
+
+const SAVE_TICKET_ASSETS_URL = '/api/help-desk/assets-assigned/create';
+
+interface AssetOption {
+  id: string;
+  company: string;
+  assetType: string;
+  equipmentType: string;
+  user: string;
+  serial: string;
+  label: string;
+  model: string;
+}
+
+interface AssetFilters {
+  company: string;
+  assetType: string;
+  equipmentType: string;
+  user: string;
+  serial: string;
+  label: string;
+  model: string;
+}
+
+const EMPTY_ASSET_FILTERS: AssetFilters = {
+  company: '',
+  assetType: '',
+  equipmentType: '',
+  user: '',
+  serial: '',
+  label: '',
+  model: '',
+};
+
+function toAssetOption(row: Record<string, unknown>): AssetOption {
+  const text = (value: unknown) => (value === null || value === undefined ? '' : String(value));
+  return {
+    id: text(row.id),
+    company: text(row.empresa),
+    assetType: text(row.tipo_activo),
+    equipmentType: text(row.tipo_equipo),
+    user: text(row.usuario),
+    serial: text(row.serial),
+    label: text(row.etiqueta),
+    model: text(row.modelo),
+  };
+}
+
+function assetDisplayName(asset: AssetOption) {
+  const code = asset.label || asset.serial || `#${asset.id}`;
+  return asset.model ? `${code} - ${asset.model}` : code;
+}
+
+function uniqueValues(assets: AssetOption[], key: keyof AssetOption) {
+  return Array.from(new Set(assets.map((asset) => asset[key]).filter(Boolean))).sort((a, b) =>
+    a.localeCompare(b)
+  );
+}
+
+interface AssignAssetsModalProps {
+  opened: boolean;
+  onClose: () => void;
+  assets: AssetOption[];
+  loading: boolean;
+  saving: boolean;
+  initialSelectedIds: string[];
+  onSave: (assetIds: string[]) => void;
+}
+
+function AssignAssetsModal({
+  opened,
+  onClose,
+  assets,
+  loading,
+  saving,
+  initialSelectedIds,
+  onSave,
+}: AssignAssetsModalProps) {
+  const [filters, setFilters] = useState<AssetFilters>(EMPTY_ASSET_FILTERS);
+  const [draftIds, setDraftIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (opened) {
+      setDraftIds(initialSelectedIds);
+      setFilters(EMPTY_ASSET_FILTERS);
+    }
+  }, [opened, initialSelectedIds]);
+
+  const setFilter = (key: keyof AssetFilters, value: string) =>
+    setFilters((prev) => {
+      const next = { ...prev, [key]: value };
+      if (key === 'assetType') next.equipmentType = '';
+      return next;
+    });
+
+  const contains = (value: string, search: string) =>
+    !search || value.toLowerCase().includes(search.trim().toLowerCase());
+
+  const filteredAssets = assets.filter(
+    (asset) =>
+      (!filters.company || asset.company === filters.company) &&
+      (!filters.assetType || asset.assetType === filters.assetType) &&
+      (!filters.equipmentType || asset.equipmentType === filters.equipmentType) &&
+      (!filters.user || asset.user === filters.user) &&
+      contains(asset.serial, filters.serial) &&
+      contains(asset.label, filters.label) &&
+      contains(asset.model, filters.model)
+  );
+
+  const equipmentTypeSource = filters.assetType
+    ? assets.filter((asset) => asset.assetType === filters.assetType)
+    : assets;
+
+  const draftSet = new Set(draftIds);
+  const allFilteredSelected =
+    filteredAssets.length > 0 && filteredAssets.every((asset) => draftSet.has(asset.id));
+  const someFilteredSelected = filteredAssets.some((asset) => draftSet.has(asset.id));
+
+  const toggleAsset = (assetId: string) =>
+    setDraftIds((prev) =>
+      prev.includes(assetId) ? prev.filter((id) => id !== assetId) : [...prev, assetId]
+    );
+
+  const toggleAllFiltered = () => {
+    const filteredIds = filteredAssets.map((asset) => asset.id);
+    setDraftIds((prev) =>
+      allFilteredSelected
+        ? prev.filter((id) => !filteredIds.includes(id))
+        : Array.from(new Set([...prev, ...filteredIds]))
+    );
+  };
+
+  return (
+    <Modal
+      opened={opened}
+      onClose={onClose}
+      title={
+        <Group gap='xs'>
+          <IconDeviceLaptop size={20} />
+          <Text size='lg' fw={600}>
+            Asignar activos
+          </Text>
+        </Group>
+      }
+      size='90%'
+      radius='md'
+      overlayProps={{ blur: 4 }}
+    >
+      <LoadingOverlay visible={loading || saving} />
+
+      <Stack>
+        <Grid>
+          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+            <Select
+              label='Empresa'
+              placeholder='Todas'
+              data={uniqueValues(assets, 'company')}
+              value={filters.company || null}
+              onChange={(value) => setFilter('company', value ?? '')}
+              searchable
+              clearable
+            />
+          </Grid.Col>
+          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+            <Select
+              label='Tipo Activo'
+              placeholder='Todos'
+              data={uniqueValues(assets, 'assetType')}
+              value={filters.assetType || null}
+              onChange={(value) => setFilter('assetType', value ?? '')}
+              searchable
+              clearable
+            />
+          </Grid.Col>
+          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+            <Select
+              label='Tipo Equipo'
+              placeholder='Todos'
+              data={uniqueValues(equipmentTypeSource, 'equipmentType')}
+              value={filters.equipmentType || null}
+              onChange={(value) => setFilter('equipmentType', value ?? '')}
+              searchable
+              clearable
+            />
+          </Grid.Col>
+          <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+            <Select
+              label='Usuario'
+              placeholder='Todos'
+              data={uniqueValues(assets, 'user')}
+              value={filters.user || null}
+              onChange={(value) => setFilter('user', value ?? '')}
+              searchable
+              clearable
+            />
+          </Grid.Col>
+          <Grid.Col span={{ base: 12, sm: 4 }}>
+            <TextInput
+              label='Serial'
+              placeholder='Buscar serial'
+              value={filters.serial}
+              onChange={(event) => setFilter('serial', event.currentTarget.value)}
+              leftSection={<IconSearch size={16} />}
+            />
+          </Grid.Col>
+          <Grid.Col span={{ base: 12, sm: 4 }}>
+            <TextInput
+              label='Etiqueta'
+              placeholder='Buscar etiqueta'
+              value={filters.label}
+              onChange={(event) => setFilter('label', event.currentTarget.value)}
+              leftSection={<IconSearch size={16} />}
+            />
+          </Grid.Col>
+          <Grid.Col span={{ base: 12, sm: 4 }}>
+            <TextInput
+              label='Modelo'
+              placeholder='Buscar modelo'
+              value={filters.model}
+              onChange={(event) => setFilter('model', event.currentTarget.value)}
+              leftSection={<IconSearch size={16} />}
+            />
+          </Grid.Col>
+        </Grid>
+
+        <Group justify='space-between'>
+          <Text size='sm' c='dimmed'>
+            {filteredAssets.length} activos encontrados
+          </Text>
+          <Group gap='xs'>
+            <Badge variant='light' size='lg'>
+              {draftIds.length} seleccionados
+            </Badge>
+            <Button
+              variant='subtle'
+              size='xs'
+              onClick={() => setFilters(EMPTY_ASSET_FILTERS)}
+              leftSection={<IconX size={14} />}
+            >
+              Limpiar filtros
+            </Button>
+          </Group>
+        </Group>
+
+        <ScrollArea h={420} type='auto' offsetScrollbars>
+          <Table striped highlightOnHover stickyHeader withTableBorder>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th w={40}>
+                  <Checkbox
+                    aria-label='Seleccionar todos los activos filtrados'
+                    checked={allFilteredSelected}
+                    indeterminate={someFilteredSelected && !allFilteredSelected}
+                    onChange={toggleAllFiltered}
+                    disabled={filteredAssets.length === 0}
+                  />
+                </Table.Th>
+                <Table.Th>Empresa</Table.Th>
+                <Table.Th>Tipo Activo</Table.Th>
+                <Table.Th>Tipo Equipo</Table.Th>
+                <Table.Th>Usuario</Table.Th>
+                <Table.Th>Serial</Table.Th>
+                <Table.Th>Etiqueta</Table.Th>
+                <Table.Th>Modelo</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {filteredAssets.length === 0 ? (
+                <Table.Tr>
+                  <Table.Td colSpan={8}>
+                    <Text size='sm' c='dimmed' ta='center' py='lg'>
+                      {loading ? 'Cargando activos...' : 'No hay activos con esos filtros.'}
+                    </Text>
+                  </Table.Td>
+                </Table.Tr>
+              ) : (
+                filteredAssets.map((asset) => {
+                  const selected = draftSet.has(asset.id);
+                  return (
+                    <Table.Tr
+                      key={asset.id}
+                      onClick={() => toggleAsset(asset.id)}
+                      style={{ cursor: 'pointer' }}
+                      bg={selected ? 'var(--mantine-primary-color-light)' : undefined}
+                    >
+                      <Table.Td>
+                        <Checkbox
+                          aria-label={`Seleccionar ${assetDisplayName(asset)}`}
+                          checked={selected}
+                          onChange={() => toggleAsset(asset.id)}
+                          onClick={(event) => event.stopPropagation()}
+                        />
+                      </Table.Td>
+                      <Table.Td>{asset.company || '-'}</Table.Td>
+                      <Table.Td>{asset.assetType || '-'}</Table.Td>
+                      <Table.Td>{asset.equipmentType || '-'}</Table.Td>
+                      <Table.Td>{asset.user || '-'}</Table.Td>
+                      <Table.Td>{asset.serial || '-'}</Table.Td>
+                      <Table.Td>{asset.label || '-'}</Table.Td>
+                      <Table.Td>{asset.model || '-'}</Table.Td>
+                    </Table.Tr>
+                  );
+                })
+              )}
+            </Table.Tbody>
+          </Table>
+        </ScrollArea>
+
+        <Divider />
+
+        <Group justify='flex-end'>
+          <Button variant='outline' color='gray' onClick={onClose} disabled={saving}>
+            Cancelar
+          </Button>
+          <Button
+            color='green'
+            leftSection={<IconCheck size={16} />}
+            loading={saving}
+            onClick={() => onSave(draftIds)}
+          >
+            Guardar
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
 }
 
 function ViewTicketPage() {
@@ -244,6 +564,13 @@ function ViewTicketPage() {
     notificarPorCorreo: false,
     correo: '',
   });
+
+  const [assetCatalog, setAssetCatalog] = useState<AssetOption[]>([]);
+  const [assetCatalogLoaded, setAssetCatalogLoaded] = useState(false);
+  const [loadingAssetCatalog, setLoadingAssetCatalog] = useState(false);
+  const [assignedAssetIds, setAssignedAssetIds] = useState<string[]>([]);
+  const [assetModalOpened, setAssetModalOpened] = useState(false);
+  const [savingAssets, setSavingAssets] = useState(false);
 
   useEffect(() => {
     if (!canManageTickets && isEditing) {
@@ -679,6 +1006,98 @@ function ViewTicketPage() {
     }
   }, [ticket?.id_case]);
 
+  const loadAssetCatalog = async () => {
+    if (assetCatalogLoaded || loadingAssetCatalog) return;
+    try {
+      setLoadingAssetCatalog(true);
+      const response = await fetch(ASSET_CATALOG_URL);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      const rows: Record<string, unknown>[] = Array.isArray(data) ? data : [];
+      setAssetCatalog(rows.map(toAssetOption));
+      setAssetCatalogLoaded(true);
+    } catch (err) {
+      console.error('Error loading asset catalog:', err);
+      toast.error('No se pudieron cargar los activos.');
+    } finally {
+      setLoadingAssetCatalog(false);
+    }
+  };
+
+  const fetchTicketAssets = async (caseId: number) => {
+    try {
+      const response = await fetch(TICKET_ASSETS_URL(caseId));
+      if (!response.ok) {
+        setAssignedAssetIds([]);
+        return;
+      }
+      const data = await response.json();
+      // The endpoint returns one row per assignment: [{ id, assetId }].
+      const rows: { assetId?: unknown }[] = Array.isArray(data) ? data : [];
+      const assetIds = Array.from(
+        new Set(
+          rows
+            .map((row) => row?.assetId)
+            .filter((assetId) => assetId !== null && assetId !== undefined)
+            .map(String)
+        )
+      );
+      setAssignedAssetIds(assetIds);
+    } catch (err) {
+      console.error('Error loading ticket assets:', err);
+      setAssignedAssetIds([]);
+    }
+  };
+
+  useEffect(() => {
+    if (ticket?.id_case) {
+      fetchTicketAssets(ticket.id_case);
+    }
+  }, [ticket?.id_case]);
+
+  // The asset catalog (/api/assets) needs the Activos subprocess or the technician
+  // role: requesters see the assigned assets by id ("Activo #id").
+  useEffect(() => {
+    if (canManageTickets && assignedAssetIds.length > 0) loadAssetCatalog();
+  }, [canManageTickets, assignedAssetIds]);
+
+  const openAssetModal = () => {
+    setAssetModalOpened(true);
+    loadAssetCatalog();
+  };
+
+  const handleSaveTicketAssets = async (assetIds: string[]) => {
+    if (!ticket?.id_case) return;
+    const payload = { caseId: ticket.id_case, assetIds: assetIds.map(Number) };
+    try {
+      setSavingAssets(true);
+      const response = await fetch(SAVE_TICKET_ASSETS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || `HTTP ${response.status}`);
+      }
+      setAssignedAssetIds(assetIds);
+      setAssetModalOpened(false);
+      toast.success('Activos asignados correctamente.');
+    } catch (err) {
+      console.error('Error saving ticket assets:', err, payload);
+      toast.error('No se pudieron guardar los activos asignados.');
+    } finally {
+      setSavingAssets(false);
+    }
+  };
+
+  const assetById = new Map(assetCatalog.map((asset) => [asset.id, asset]));
+  const assignedAssetOptions = assignedAssetIds.map((assetId) => {
+    const asset = assetById.get(assetId);
+    return { value: assetId, label: asset ? assetDisplayName(asset) : `Activo #${assetId}` };
+  });
+  const canAssignAssets = canManageTickets && !isTicketResolved();
+
   const handleAddNote = async () => {
     if (!newNote.trim() || !ticket?.id_case || !userId) return;
 
@@ -836,7 +1255,7 @@ function ViewTicketPage() {
           Articulo: ticket?.activity,
           Departamento: ticket?.department,
           Empresa: ticket?.company,
-          'Fecha de Creación': formatTicketDateIso(ticket?.creation_date, 'N/A'),
+          'Fecha de Creación': formatTicketDateTime(ticket?.creation_date, 'N/A'),
         },
       ];
 
@@ -885,7 +1304,7 @@ function ViewTicketPage() {
           Asunto: ticket?.subject_case,
           Nota: newNote,
           'Creado por': userName,
-          'Fecha de Creación': formatTicketDateIso(ticket?.creation_date, 'N/A'),
+          'Fecha de Creación': formatTicketDateTime(ticket?.creation_date, 'N/A'),
         },
       ];
 
@@ -999,7 +1418,7 @@ function ViewTicketPage() {
             status: statusText,
             id_status_case: statusId,
             end_date: isClosing
-              ? prev.end_date ?? new Date().toISOString()
+              ? prev.end_date ?? ticketNowIso()
               : isReopening
                 ? undefined
                 : prev.end_date,
@@ -1169,34 +1588,42 @@ function ViewTicketPage() {
 
   return (
     <div className='app-canvas'>
-      <div className='max-w-6xl mx-auto py-8 px-4 sm:px-6 lg:px-8'>
+      <div className='max-w-6xl mx-auto py-4 sm:py-8 px-3 sm:px-6 lg:px-8'>
         {/* Header */}
-        <Card shadow='sm' p='xl' radius='md' withBorder mb='6'>
-          <Breadcrumbs separator={<IconChevronRight size={16} />} className='mb-4'>
+        <Card shadow='sm' p={{ base: 'md', sm: 'xl' }} radius='md' withBorder mb='6'>
+          <Breadcrumbs separator={<IconChevronRight size={14} />} className='mb-3 sm:mb-4 flex-wrap'>
             {breadcrumbItems}
           </Breadcrumbs>
 
-          <Flex justify='space-between' align='center' mb='4'>
-            <div>
+          <Flex
+            direction={{ base: 'column', sm: 'row' }}
+            justify='space-between'
+            align={{ base: 'flex-start', sm: 'center' }}
+            gap='xs'
+            mb='4'
+          >
+            <div className='min-w-0'>
               <Title
                 order={1}
-                className='text-3xl font-bold text-gray-900 mb-2 flex items-center gap-3'
+                fz={{ base: '1.125rem', sm: '1.75rem' }}
+                lh={1.25}
+                className='font-bold mb-1 flex items-center gap-2 sm:gap-3'
               >
-                <IconTicket size={32} className='text-blue-6' />
-                Caso #{ticket.id_case}
+                <IconTicket className='text-blue-6 shrink-0 w-5 h-5 sm:w-7 sm:h-7' />
+                <span>Caso #{ticket.id_case}</span>
               </Title>
-              <Text size='lg' color='gray.6'>
+              <Text fz={{ base: 'sm', sm: 'md' }} c='dimmed'>
                 {ticket.subject_case}
               </Text>
             </div>
 
-            <Group>
-              <Badge color={getStatusColor(ticket.status)} size='lg' radius='sm' variant='light'>
+            <Group gap='xs' wrap='wrap' className='shrink-0'>
+              <Badge color={getStatusColor(ticket.status)} size='md' radius='sm' variant='light'>
                 {ticket.status}
               </Badge>
               <Badge
                 color={getPriorityColor(ticket.priority)}
-                size='lg'
+                size='md'
                 radius='sm'
                 variant='light'
                 leftSection={getPriorityIcon(ticket.priority)}
@@ -1429,7 +1856,7 @@ function ViewTicketPage() {
                         </Text>
                         {ticket.end_date && (
                           <Text size='xs'>
-                            Fecha de resolución: {formatTicketDateLocale(ticket.end_date)}
+                            Fecha de resolución: {formatTicketDateTime(ticket.end_date)}
                           </Text>
                         )}
                       </Stack>
@@ -1543,9 +1970,18 @@ function ViewTicketPage() {
                       Fecha de Creación
                     </Text>
                     <Text fw={500}>
-                      {formatTicketDateIso(ticket.creation_date)}
+                      {formatTicketDateTime(ticket.creation_date)}
                     </Text>
                   </div>
+
+                  {ticket.end_date && (
+                    <div>
+                      <Text size='sm' color='gray.6'>
+                        Fecha de Cierre
+                      </Text>
+                      <Text fw={500}>{formatTicketDateTime(ticket.end_date)}</Text>
+                    </div>
+                  )}
 
                   <div>
                     <Text size='sm' color='gray.6'>
@@ -1592,8 +2028,44 @@ function ViewTicketPage() {
                       placeholder='Sin asignar'
                     />
                   </div>
+
+                  <div>
+                    <Text size='sm' color='gray.6'>
+                      Activos Asignados
+                    </Text>
+                    <MultiSelect
+                      data={assignedAssetOptions}
+                      value={assignedAssetIds}
+                      readOnly
+                      placeholder={assignedAssetIds.length ? undefined : 'Sin activos asignados'}
+                      leftSection={<IconDeviceLaptop size={16} />}
+                      onClick={canAssignAssets ? openAssetModal : undefined}
+                      styles={{ input: { cursor: canAssignAssets ? 'pointer' : 'default' } }}
+                    />
+                    {canAssignAssets && (
+                      <Button
+                        variant='light'
+                        size='xs'
+                        mt='xs'
+                        leftSection={<IconDeviceLaptop size={14} />}
+                        onClick={openAssetModal}
+                      >
+                        Asignar activos
+                      </Button>
+                    )}
+                  </div>
                 </Stack>
               </Card>
+
+              <AssignAssetsModal
+                opened={assetModalOpened}
+                onClose={() => setAssetModalOpened(false)}
+                assets={assetCatalog}
+                loading={loadingAssetCatalog}
+                saving={savingAssets}
+                initialSelectedIds={assignedAssetIds}
+                onSave={handleSaveTicketAssets}
+              />
 
               {/* Categorización */}
               <Card shadow='sm' p='lg' radius='md' withBorder>

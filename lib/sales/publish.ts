@@ -70,6 +70,8 @@ const HEADER_FIELDS = [
   'NumAtCard',
   'DocCurrency',
   'U_SEND_InterComments',
+  // The order keeps the offer annexes (customer PO and supporting files).
+  'AttachmentEntry',
 ] as const;
 
 /** Propiedades de AddressExtension que no son de la dirección de envío/facturación o que SAP no acepta en el POST. */
@@ -178,6 +180,7 @@ export function buildOrderPayload(draft: SalesDraft, today: string, bp?: BpShipI
   for (const f of HEADER_FIELDS) {
     if (draft[f] !== undefined && draft[f] !== null) header[f] = draft[f];
   }
+  if (!(Number(header.AttachmentEntry) > 0)) delete header.AttachmentEntry;
   const ship = resolveShipTo(draft, bp);
   if (ship.code) header.ShipToCode = ship.code;
   else delete header.ShipToCode;

@@ -7,6 +7,47 @@ import {
   type ServerNetworkInput,
   type ServerPerformance,
 } from './server';
+import { decodeDisks, encodeDisks, type ServerAgentSample } from './serverAgent';
+
+/** Saves one sample of the server agent (table it_server_metric). Keeps 30 days. */
+export async function saveAgentSample(s: ServerAgentSample): Promise<void> {
+  await prisma.$executeRaw`
+    INSERT INTO it_server_metric (host, sampled_at, cpu_pct, mem_used_pct, mem_total_mb, uptime_hours, os_name, disks)
+    VALUES (${s.host}, SYSUTCDATETIME(), ${s.cpuPct}, ${s.memUsedPct}, ${s.memTotalMb}, ${s.uptimeHours}, ${s.osName || null}, ${encodeDisks(s.disks) || null})
+  `;
+  // About once in 50 samples, drop history older than 30 days.
+  if (Math.random() < 0.02) {
+    await prisma.$executeRaw`DELETE FROM it_server_metric WHERE sampled_at < DATEADD(day, -30, SYSUTCDATETIME())`;
+  }
+}
+
+/** Performance from the server agent (it_server_metric) when the host has no SynerLink collector. */
+async function loadAgentPerformance(host: string): Promise<ServerPerformance> {
+  const last = await prisma.$queryRaw<
+    Array<{ sampledAt: Date; cpu: unknown; mem: unknown; memTotalMb: unknown; uptimeHours: unknown; osName: string | null; disks: string | null }>
+  >`
+    SELECT TOP 1 sampled_at AS sampledAt, cpu_pct AS cpu, mem_used_pct AS mem, mem_total_mb AS memTotalMb,
+           uptime_hours AS uptimeHours, os_name AS osName, disks
+    FROM it_server_metric WITH (NOLOCK)
+    WHERE host = ${host} AND sampled_at >= DATEADD(day, -7, SYSUTCDATETIME())
+    ORDER BY sampled_at DESC
+  `;
+  if (!last[0]) return buildPerformance(host, null, null);
+  const day = await prisma.$queryRaw<Array<{ cpuAvg: unknown; cpuMax: unknown; memAvg: unknown; memMax: unknown }>>`
+    SELECT AVG(CAST(cpu_pct AS float)) AS cpuAvg, MAX(CAST(cpu_pct AS float)) AS cpuMax,
+           AVG(CAST(mem_used_pct AS float)) AS memAvg, MAX(CAST(mem_used_pct AS float)) AS memMax
+    FROM it_server_metric WITH (NOLOCK)
+    WHERE host = ${host} AND sampled_at >= DATEADD(hour, -24, SYSUTCDATETIME())
+  `;
+  const up = last[0].uptimeHours == null ? null : Number(last[0].uptimeHours);
+  return {
+    ...buildPerformance(host, last[0], day[0] ?? null),
+    source: 'agent',
+    uptimeHours: up != null && Number.isFinite(up) ? up : null,
+    osName: last[0].osName ?? '',
+    disks: decodeDisks(last[0].disks),
+  };
+}
 
 /**
  * Dashboard TI - server panel data.
@@ -36,6 +77,7 @@ type NetworkRow = {
   dns_servers: string | null;
   vlan: string | null;
   mac_address: string | null;
+  ilo: string | null;
   notes: string | null;
   updated_at: Date | null;
   updated_by: string | null;
@@ -51,6 +93,7 @@ function toNetwork(row: NetworkRow | undefined): ServerNetwork {
     dnsServers: row.dns_servers ?? '',
     vlan: row.vlan ?? '',
     macAddress: row.mac_address ?? '',
+    ilo: row.ilo ?? '',
     notes: row.notes ?? '',
     updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : null,
     updatedBy: row.updated_by ?? null,
@@ -59,7 +102,7 @@ function toNetwork(row: NetworkRow | undefined): ServerNetwork {
 
 export async function loadServerNetwork(assetId: number): Promise<ServerNetwork> {
   const rows = await prisma.$queryRaw<NetworkRow[]>`
-    SELECT hostname, ip_address, subnet_mask, gateway, dns_servers, vlan, mac_address, notes, updated_at, updated_by
+    SELECT hostname, ip_address, subnet_mask, gateway, dns_servers, vlan, mac_address, ilo, notes, updated_at, updated_by
     FROM asset_server_network
     WHERE id_asset = ${assetId}
   `;
@@ -80,14 +123,15 @@ export async function saveServerNetwork(assetId: number, input: ServerNetworkInp
       dns_servers = ${orNull(input.dnsServers)},
       vlan = ${orNull(input.vlan)},
       mac_address = ${orNull(input.macAddress)},
+      ilo = ${orNull(input.ilo)},
       notes = ${orNull(input.notes)},
       updated_at = SYSUTCDATETIME(),
       updated_by = ${updatedBy}
     WHEN NOT MATCHED THEN INSERT
-      (id_asset, hostname, ip_address, subnet_mask, gateway, dns_servers, vlan, mac_address, notes, updated_at, updated_by)
+      (id_asset, hostname, ip_address, subnet_mask, gateway, dns_servers, vlan, mac_address, ilo, notes, updated_at, updated_by)
       VALUES (${assetId}, ${orNull(input.hostname)}, ${orNull(input.ipAddress)}, ${orNull(input.subnetMask)},
               ${orNull(input.gateway)}, ${orNull(input.dnsServers)}, ${orNull(input.vlan)}, ${orNull(input.macAddress)},
-              ${orNull(input.notes)}, SYSUTCDATETIME(), ${updatedBy});
+              ${orNull(input.ilo)}, ${orNull(input.notes)}, SYSUTCDATETIME(), ${updatedBy});
   `;
   return loadServerNetwork(assetId);
 }
@@ -109,7 +153,7 @@ export async function loadServerPerformance(hostname: string | null): Promise<Se
       AND s.sampled_at >= DATEADD(day, -7, SYSUTCDATETIME())
     ORDER BY s.sampled_at DESC
   `;
-  if (!last[0]) return buildPerformance(host, null, null);
+  if (!last[0]) return loadAgentPerformance(host);
 
   const day = await prisma.$queryRaw<Array<{ cpuAvg: unknown; cpuMax: unknown; memAvg: unknown; memMax: unknown }>>`
     SELECT

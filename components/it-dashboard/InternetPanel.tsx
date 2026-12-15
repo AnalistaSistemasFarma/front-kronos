@@ -1,52 +1,37 @@
 'use client';
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import {
-  Alert,
-  Badge,
-  Button,
-  Group,
-  ScrollArea,
-  Select,
-  SimpleGrid,
-  Skeleton,
-  Stack,
-  Table,
-  Text,
-  TextInput,
-  Textarea,
-} from '@mantine/core';
-import { IconAlertCircle, IconArrowLeft, IconCheck, IconDeviceFloppy, IconEdit, IconX } from '@tabler/icons-react';
+import { useState, type ReactNode } from 'react';
+import { ActionIcon, Badge, Button, Divider, Group, Radio, Select, SimpleGrid, Stack, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
+import { IconNetwork, IconPlus, IconTrash, IconWorld } from '@tabler/icons-react';
 import {
   CHANNEL_TYPES,
   CONNECTION_TYPES,
+  DEVICE_OWNERSHIP,
   EMPTY_INTERNET_INPUT,
   INTERNET_FIELD_LIMITS,
+  MAX_SECONDARY_IPS,
   channelLabel,
   connectionLabel,
+  internetButtonLabel,
+  ownershipLabel,
   type CompanyInternet,
   type CompanyInternetInput,
 } from '../../lib/it-dashboard/internet';
+import { isIpAddress } from '../../lib/it-dashboard/server';
 import { text } from './assetFormat';
+import ProviderRecords, { type FieldErrors, type ProviderRecordsConfig } from './ProviderRecords';
+import { ProviderContactButton, ProviderContactFields } from './ProviderContact';
 
-type FieldErrors = Partial<Record<keyof CompanyInternetInput, string>>;
+type TextKey = 'provider' | 'subnetMask' | 'gateway' | 'dnsServers' | 'dns2' | 'bandwidth';
 
-const TEXT_FIELDS: Array<{ key: keyof CompanyInternetInput; label: string; placeholder: string }> = [
+const TEXT_FIELDS: Array<{ key: TextKey; label: string; placeholder: string }> = [
   { key: 'provider', label: 'Proveedor de internet', placeholder: 'Claro, Movistar, ETB…' },
-  { key: 'publicIp', label: 'IP pública', placeholder: '190.0.0.10' },
   { key: 'subnetMask', label: 'Máscara', placeholder: '255.255.255.248' },
   { key: 'gateway', label: 'Gateway', placeholder: '190.0.0.9' },
   { key: 'dnsServers', label: 'DNS 1', placeholder: '8.8.8.8' },
   { key: 'dns2', label: 'DNS 2', placeholder: '1.1.1.1' },
   { key: 'bandwidth', label: 'Ancho de banda', placeholder: '300 Mbps' },
 ];
-
-function formatDateTime(iso: string | null): string {
-  if (!iso) return '—';
-  return new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Bogota' }).format(
-    new Date(iso)
-  );
-}
 
 function KeyValue({ label, value }: { label: string; value: ReactNode }) {
   return (
@@ -61,317 +46,244 @@ function KeyValue({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-function ChannelBadges({ item }: { item: CompanyInternet }) {
-  return (
-    <Group gap={4}>
-      {item.channelType ? (
-        <Badge size='sm' variant='light' color={item.channelType === 'dedicado' ? 'indigo' : 'cyan'}>
-          {channelLabel(item.channelType)}
-        </Badge>
-      ) : null}
-      {item.connectionType ? (
-        <Badge size='sm' variant='light' color={item.connectionType === 'fibra' ? 'teal' : 'orange'}>
-          {connectionLabel(item.connectionType)}
-        </Badge>
-      ) : null}
-    </Group>
-  );
-}
-
-/* Detail / edit of the internet channel of one company. */
-function CompanyInternetDetail({
-  item,
-  onSaved,
+/**
+ * Public IPs of the channel (2026-12-01): «Agregar IP» adds more, the radio
+ * marks the main one (stored in publicIp), the rest are secondary.
+ */
+function PublicIpsField({
+  form,
+  set,
+  errors,
 }: {
-  item: CompanyInternet;
-  onSaved: (updated: CompanyInternet) => void;
+  form: CompanyInternetInput;
+  set: (patch: Partial<CompanyInternetInput>) => void;
+  errors: FieldErrors;
 }) {
-  const [editing, setEditing] = useState(!item.registered);
-  const [form, setForm] = useState<CompanyInternetInput>(EMPTY_INTERNET_INPUT);
-  const [errors, setErrors] = useState<FieldErrors>({});
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [local, setLocal] = useState<string | null>(null);
+  const all = [form.publicIp, ...form.secondaryIps].filter(Boolean);
 
-  const fill = useCallback(() => {
-    setForm({
-      provider: item.provider,
-      publicIp: item.publicIp,
-      subnetMask: item.subnetMask,
-      gateway: item.gateway,
-      dnsServers: item.dnsServers,
-      dns2: item.dns2,
-      bandwidth: item.bandwidth,
-      channelType: item.channelType,
-      connectionType: item.connectionType,
-      notes: item.notes,
-    });
-    setErrors({});
-    setError(null);
-  }, [item]);
+  const update = (list: string[], main: string) =>
+    set({ publicIp: main, secondaryIps: list.filter((ip) => ip !== main) });
 
-  useEffect(() => {
-    fill();
-    setEditing(!item.registered);
-    setSaved(false);
-  }, [item.companyId]);
-
-  const save = async () => {
-    setSaving(true);
-    setError(null);
-    setErrors({});
-    try {
-      const res = await fetch(`/api/it-dashboard/internet/${item.companyId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        if (json.fields) setErrors(json.fields as FieldErrors);
-        throw new Error(json.error ?? 'No se pudieron guardar los datos de internet.');
-      }
-      onSaved(json.internet as CompanyInternet);
-      setEditing(false);
-      setSaved(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo conectar con el servidor.');
-    } finally {
-      setSaving(false);
-    }
+  const add = () => {
+    const ip = draft.trim();
+    if (!ip) return;
+    if (!isIpAddress(ip)) return setLocal('Dirección IP no válida');
+    if (all.includes(ip)) return setLocal('Esa IP ya está en la lista');
+    if (all.length > MAX_SECONDARY_IPS) return setLocal('Llegó al máximo de IP');
+    const list = [...all, ip];
+    update(list, form.publicIp || ip);
+    setDraft('');
+    setLocal(null);
   };
 
-  const set = (key: keyof CompanyInternetInput) => (value: string | null) =>
-    setForm((cur) => ({ ...cur, [key]: value ?? '' }));
-
   return (
-    <Stack gap='md'>
-      {error ? (
-        <Alert icon={<IconAlertCircle size={18} />} color='red' variant='light' title='Error'>
-          {error}
-        </Alert>
-      ) : null}
-      {saved ? (
-        <Alert icon={<IconCheck size={18} />} color='teal' variant='light' withCloseButton onClose={() => setSaved(false)}>
-          Datos de internet guardados.
-        </Alert>
-      ) : null}
-
-      {editing ? (
-        <Stack gap='sm'>
-          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing='sm'>
-            {TEXT_FIELDS.map((f) => (
-              <TextInput
-                key={f.key}
-                label={f.label}
-                placeholder={f.placeholder}
-                value={form[f.key]}
-                maxLength={INTERNET_FIELD_LIMITS[f.key]}
-                error={errors[f.key]}
-                onChange={(e) => set(f.key)(e.currentTarget.value)}
-              />
+    <Stack gap={6} style={{ gridColumn: '1 / -1' }}>
+      <Text size='sm' fw={500}>
+        IP públicas
+      </Text>
+      {all.length ? (
+        <Radio.Group value={form.publicIp} onChange={(main) => update(all, main)}>
+          <Stack gap={4}>
+            {all.map((ip) => (
+              <Group key={ip} gap='xs' wrap='nowrap'>
+                <Radio value={ip} label={ip} />
+                <Badge size='xs' variant='light' color={ip === form.publicIp ? 'blue' : 'gray'}>
+                  {ip === form.publicIp ? 'Principal' : 'Secundaria'}
+                </Badge>
+                <Tooltip label='Quitar IP' withArrow>
+                  <ActionIcon
+                    size='sm'
+                    variant='subtle'
+                    color='red'
+                    aria-label={`Quitar ${ip}`}
+                    onClick={() => {
+                      const list = all.filter((v) => v !== ip);
+                      update(list, ip === form.publicIp ? (list[0] ?? '') : form.publicIp);
+                    }}
+                  >
+                    <IconTrash size={14} />
+                  </ActionIcon>
+                </Tooltip>
+              </Group>
             ))}
-            <Select
-              label='Tipo de canal'
-              placeholder='Elija'
-              data={[...CHANNEL_TYPES]}
-              value={form.channelType || null}
-              onChange={set('channelType')}
-              error={errors.channelType}
-              clearable
-              comboboxProps={{ zIndex: 500, withinPortal: true }}
-            />
-            <Select
-              label='Conexión'
-              placeholder='Elija'
-              data={[...CONNECTION_TYPES]}
-              value={form.connectionType || null}
-              onChange={set('connectionType')}
-              error={errors.connectionType}
-              clearable
-              comboboxProps={{ zIndex: 500, withinPortal: true }}
-            />
-          </SimpleGrid>
-          <Textarea
-            label='Observaciones'
-            placeholder='Número de contrato, soporte del proveedor, sede…'
-            autosize
-            minRows={2}
-            maxRows={5}
-            value={form.notes}
-            maxLength={INTERNET_FIELD_LIMITS.notes}
-            error={errors.notes}
-            onChange={(e) => set('notes')(e.currentTarget.value)}
-          />
-          <Group justify='flex-end' gap='xs'>
-            {item.registered ? (
-              <Button
-                variant='default'
-                leftSection={<IconX size={16} />}
-                onClick={() => {
-                  fill();
-                  setEditing(false);
-                }}
-                disabled={saving}
-              >
-                Cancelar
-              </Button>
-            ) : null}
-            <Button leftSection={<IconDeviceFloppy size={16} />} onClick={() => void save()} loading={saving}>
-              Guardar
-            </Button>
-          </Group>
-        </Stack>
+          </Stack>
+        </Radio.Group>
       ) : (
-        <Stack gap='md'>
-          <SimpleGrid cols={{ base: 1, xs: 2, sm: 3 }} spacing='md' verticalSpacing='sm'>
-            {TEXT_FIELDS.map((f) => (
-              <KeyValue key={f.key} label={f.label} value={text(item[f.key])} />
-            ))}
-            <KeyValue label='Tipo de canal' value={channelLabel(item.channelType) || '—'} />
-            <KeyValue label='Conexión' value={connectionLabel(item.connectionType) || '—'} />
-          </SimpleGrid>
-          <KeyValue label='Observaciones' value={text(item.notes)} />
-          <Group justify='space-between'>
-            <Text size='xs' c='dimmed'>
-              {item.updatedAt ? `Actualizado ${formatDateTime(item.updatedAt)}${item.updatedBy ? ` por ${item.updatedBy}` : ''}` : ''}
-            </Text>
-            <Button
-              variant='light'
-              leftSection={<IconEdit size={16} />}
-              onClick={() => {
-                fill();
-                setSaved(false);
-                setEditing(true);
-              }}
-            >
-              Editar
-            </Button>
-          </Group>
-        </Stack>
+        <Text size='xs' c='dimmed'>
+          Aún no hay IP públicas. La primera que agregue queda como principal.
+        </Text>
       )}
+      <Group gap='xs' align='flex-start' wrap='nowrap'>
+        <TextInput
+          size='xs'
+          placeholder='190.0.0.10'
+          value={draft}
+          error={local ?? errors.publicIp ?? errors.secondaryIps}
+          onChange={(e) => {
+            setDraft(e.currentTarget.value);
+            setLocal(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              add();
+            }
+          }}
+          style={{ flex: 1 }}
+        />
+        <Button size='xs' variant='light' leftSection={<IconPlus size={14} />} onClick={add} disabled={!draft.trim()}>
+          Agregar IP
+        </Button>
+      </Group>
     </Stack>
   );
 }
 
-/**
- * «Internet» section of the Proveedores window. With a company selected it
- * shows (and edits) its channel; with «Todas las empresas», the list of
- * companies, and a click opens one.
- */
-export default function InternetPanel({ companyId }: { companyId: number | null }) {
-  const [items, setItems] = useState<CompanyInternet[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [picked, setPicked] = useState<number | null>(companyId);
-
-  useEffect(() => {
-    setPicked(companyId);
-  }, [companyId]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setError(null);
-    fetch('/api/it-dashboard/internet', { cache: 'no-store' })
-      .then(async (res) => {
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(json.error ?? 'No se pudieron cargar los datos de internet.');
-        if (!cancelled) setItems((json.companies ?? []) as CompanyInternet[]);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'No se pudo conectar con el servidor.');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const onSaved = (updated: CompanyInternet) =>
-    setItems((cur) => (cur ?? []).map((i) => (i.companyId === updated.companyId ? updated : i)));
-
-  if (error) {
-    return (
-      <Alert icon={<IconAlertCircle size={18} />} color='red' variant='light' title='Error al cargar'>
-        {error}
-      </Alert>
-    );
-  }
-  if (!items) return <Skeleton height={220} />;
-
-  const current = picked == null ? null : (items.find((i) => i.companyId === picked) ?? null);
-  if (current) {
-    return (
-      <Stack gap='md'>
-        {companyId == null ? (
-          <Group>
-            <Button size='xs' variant='subtle' leftSection={<IconArrowLeft size={14} />} onClick={() => setPicked(null)}>
-              Todas las empresas
-            </Button>
-          </Group>
-        ) : null}
-        <Text fw={600}>{current.company}</Text>
-        <CompanyInternetDetail item={current} onSaved={onSaved} />
-      </Stack>
-    );
-  }
-
-  return (
-    <Stack gap='xs'>
-      <Text size='sm' c='dimmed'>
-        {items.filter((i) => i.registered).length} de {items.length} empresas con datos registrados · haga clic en una para ver o editar.
-      </Text>
-      <ScrollArea.Autosize mah='55vh' type='auto'>
-        <Table striped highlightOnHover withTableBorder miw={700}>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Empresa</Table.Th>
-              <Table.Th>Proveedor</Table.Th>
-              <Table.Th>IP pública</Table.Th>
-              <Table.Th>Ancho de banda</Table.Th>
-              <Table.Th>Canal</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {items.map((i) => (
-              <Table.Tr
-                key={i.companyId}
-                onClick={() => setPicked(i.companyId)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setPicked(i.companyId);
-                  }
-                }}
-                tabIndex={0}
-                role='button'
-                aria-label={`Ver los datos de internet de ${i.company}`}
-                style={{ cursor: 'pointer' }}
-              >
-                <Table.Td>
-                  <Text size='sm' fw={500} c='blue' td='underline'>
-                    {i.company}
-                  </Text>
-                </Table.Td>
-                {i.registered ? (
-                  <>
-                    <Table.Td>{text(i.provider)}</Table.Td>
-                    <Table.Td>{text(i.publicIp)}</Table.Td>
-                    <Table.Td>{text(i.bandwidth)}</Table.Td>
-                    <Table.Td>
-                      <ChannelBadges item={i} />
-                    </Table.Td>
-                  </>
-                ) : (
-                  <Table.Td colSpan={4}>
-                    <Text size='sm' c='dimmed'>
-                      Sin registrar
-                    </Text>
-                  </Table.Td>
-                )}
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      </ScrollArea.Autosize>
+const config: ProviderRecordsConfig<CompanyInternet, CompanyInternetInput> = {
+  endpoint: '/api/it-dashboard/internet',
+  noun: 'ningún canal de internet',
+  addLabel: 'Agregar canal',
+  icon: <IconWorld size={16} />,
+  buttonLabel: internetButtonLabel,
+  summary: (i) => [i.label || i.provider, i.bandwidth].filter(Boolean).join(' · '),
+  emptyForm: () => ({ ...EMPTY_INTERNET_INPUT, secondaryIps: [] }),
+  toForm: (i) => ({
+    label: i.label,
+    provider: i.provider,
+    publicIp: i.publicIp,
+    subnetMask: i.subnetMask,
+    gateway: i.gateway,
+    dnsServers: i.dnsServers,
+    dns2: i.dns2,
+    bandwidth: i.bandwidth,
+    channelType: i.channelType,
+    connectionType: i.connectionType,
+    notes: i.notes,
+    secondaryIps: [...i.secondaryIps],
+    deviceBrand: i.deviceBrand,
+    deviceReference: i.deviceReference,
+    deviceSerial: i.deviceSerial,
+    deviceOwnership: i.deviceOwnership,
+    providerTaxId: i.providerTaxId,
+    contactName: i.contactName,
+    contactPhone: i.contactPhone,
+    contactEmail: i.contactEmail,
+  }),
+  toBody: (f) => ({ ...f }),
+  renderView: (i) => (
+    <Stack gap='md'>
+      <SimpleGrid cols={{ base: 1, xs: 2, sm: 3 }} spacing='md' verticalSpacing='sm'>
+        {i.label ? <KeyValue label='Nombre del canal' value={i.label} /> : null}
+        <KeyValue label='IP pública principal' value={text(i.publicIp)} />
+        <KeyValue label='IP secundarias' value={i.secondaryIps.length ? i.secondaryIps.join(', ') : '—'} />
+        {TEXT_FIELDS.map((f) => (
+          <KeyValue key={f.key} label={f.label} value={text(i[f.key])} />
+        ))}
+        <KeyValue label='Tipo de canal' value={channelLabel(i.channelType) || '—'} />
+        <KeyValue label='Conexión' value={connectionLabel(i.connectionType) || '—'} />
+        <Group justify='flex-end' align='flex-end' style={{ gridColumn: 'span 2' }}>
+          <ProviderContactButton provider={i.provider} contact={i} />
+        </Group>
+      </SimpleGrid>
+      <Divider label='Hardware asociado al servicio' labelPosition='left' />
+      <SimpleGrid cols={{ base: 1, xs: 2, sm: 4 }} spacing='md'>
+        <KeyValue label='Marca' value={text(i.deviceBrand)} />
+        <KeyValue label='Referencia' value={text(i.deviceReference)} />
+        <KeyValue label='Serial' value={text(i.deviceSerial)} />
+        <KeyValue label='Tipo' value={ownershipLabel(i.deviceOwnership) || '—'} />
+      </SimpleGrid>
+      <KeyValue label='Observaciones' value={text(i.notes)} />
     </Stack>
-  );
+  ),
+  renderForm: (form, set, errors) => (
+    <>
+      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing='sm'>
+        <TextInput
+          label='Nombre del canal'
+          description='Texto del botón (opcional)'
+          placeholder='Canal principal, respaldo, sede Funza…'
+          value={form.label}
+          maxLength={INTERNET_FIELD_LIMITS.label}
+          error={errors.label}
+          onChange={(e) => set({ label: e.currentTarget.value })}
+          style={{ gridColumn: '1 / -1' }}
+        />
+        <PublicIpsField form={form} set={set} errors={errors} />
+        {TEXT_FIELDS.map((f) => (
+          <TextInput
+            key={f.key}
+            label={f.label}
+            placeholder={f.placeholder}
+            value={form[f.key]}
+            maxLength={INTERNET_FIELD_LIMITS[f.key]}
+            error={errors[f.key]}
+            onChange={(e) => set({ [f.key]: e.currentTarget.value } as Partial<CompanyInternetInput>)}
+          />
+        ))}
+        <Select
+          label='Tipo de canal'
+          placeholder='Elija'
+          data={[...CHANNEL_TYPES]}
+          value={form.channelType || null}
+          onChange={(v) => set({ channelType: (v ?? '') as CompanyInternetInput['channelType'] })}
+          error={errors.channelType}
+          clearable
+          comboboxProps={{ zIndex: 500, withinPortal: true }}
+        />
+        <Select
+          label='Conexión'
+          placeholder='Elija'
+          data={[...CONNECTION_TYPES]}
+          value={form.connectionType || null}
+          onChange={(v) => set({ connectionType: (v ?? '') as CompanyInternetInput['connectionType'] })}
+          error={errors.connectionType}
+          clearable
+          comboboxProps={{ zIndex: 500, withinPortal: true }}
+        />
+      </SimpleGrid>
+      <Divider
+        label={
+          <Group gap={4}>
+            <IconNetwork size={14} />
+            <span>Hardware asociado al servicio</span>
+          </Group>
+        }
+        labelPosition='left'
+      />
+      <SimpleGrid cols={{ base: 1, sm: 4 }} spacing='sm'>
+        <TextInput label='Marca' placeholder='Huawei, ZTE…' value={form.deviceBrand} maxLength={INTERNET_FIELD_LIMITS.deviceBrand} error={errors.deviceBrand} onChange={(e) => set({ deviceBrand: e.currentTarget.value })} />
+        <TextInput label='Referencia' value={form.deviceReference} maxLength={INTERNET_FIELD_LIMITS.deviceReference} error={errors.deviceReference} onChange={(e) => set({ deviceReference: e.currentTarget.value })} />
+        <TextInput label='Serial' value={form.deviceSerial} maxLength={INTERNET_FIELD_LIMITS.deviceSerial} error={errors.deviceSerial} onChange={(e) => set({ deviceSerial: e.currentTarget.value })} />
+        <Select
+          label='Tipo'
+          placeholder='Elija'
+          data={[...DEVICE_OWNERSHIP]}
+          value={form.deviceOwnership || null}
+          onChange={(v) => set({ deviceOwnership: (v ?? '') as CompanyInternetInput['deviceOwnership'] })}
+          error={errors.deviceOwnership}
+          clearable
+          comboboxProps={{ zIndex: 500, withinPortal: true }}
+        />
+      </SimpleGrid>
+      <Textarea
+        label='Observaciones'
+        placeholder='Número de contrato, soporte del proveedor, sede…'
+        autosize
+        minRows={2}
+        maxRows={5}
+        value={form.notes}
+        maxLength={INTERNET_FIELD_LIMITS.notes}
+        error={errors.notes}
+        onChange={(e) => set({ notes: e.currentTarget.value })}
+      />
+      <ProviderContactFields form={form} set={set} errors={errors} />
+    </>
+  ),
+};
+
+/** Proveedores → Internet: several channels per company. */
+export default function InternetPanel({ companyId }: { companyId: number | null }) {
+  return <ProviderRecords companyId={companyId} config={config} />;
 }

@@ -72,6 +72,9 @@
  *                                    ni skills de revisión de código) y se rechazan las variables de código.
  *   HILOS_ENFOQUE                    Opcional, una línea (máx. 400): el rol del agente de negocio (p. ej.
  *                                    «comercio exterior y compras internacionales»). Va en el encabezado.
+ *   HILOS_AVANCE_EN_CHAT             'si' (default) or 'no'. With 'si' the model's `AVANCE:` lines are
+ *                                    published at once as interim chat messages (max 3 per turn,
+ *                                    15 s apart; chat-style.mjs) and stripped from the final answer.
  *
  *   Acceso al código (nivel 2, 2026-10-20; ver codigo.mjs). Opcional y aditivo:
  *   HILOS_REPOS_POR_PROYECTO         Ruta a repos-por-proyecto.json (repos, proyectos que los
@@ -252,7 +255,9 @@ export function validarPerfiles(json) {
   }
   if (!perfiles.has('sin-conectores')) {
     // Siempre debe existir el perfil neutro.
-    perfiles.set('sin-conectores', { mcpServers: {}, herramientas: [], web: false });
+    // Web en todos los perfiles, incluido el neutro (regla de Nicolás, 2026-12-02: ningún agente
+    // dice «no puedo abrir el enlace»; paridad con el chat). Solo lectura de información pública.
+    perfiles.set('sin-conectores', { mcpServers: {}, herramientas: [], web: true });
   }
   return perfiles;
 }
@@ -449,7 +454,9 @@ export function configOpenclaw(env, { entorno, hilosDir, perfiles, perfilAgente,
   ].filter(([v, modo]) => (env[v] ?? '').trim() && modo === 'si');
   if (explicitas.length) throw new ErrorConfig(`Con HILOS_RUNNER=openclaw quedan apagados: ${explicitas.map(([v]) => v).join(', ')} (ponga no o quítelos).`);
   for (const [clave, p] of perfiles) {
-    if (Object.keys(p.mcpServers).length || p.herramientas.length || p.web) {
+    // `web` no aplica al runner openclaw (el agente usa sus propias web_fetch/web_search); el
+    // perfil neutro implícito lo trae en true y no debe tumbar la configuración.
+    if (Object.keys(p.mcpServers).length || p.herramientas.length || (p.web && clave !== 'sin-conectores')) {
       throw new ErrorConfig(`Con HILOS_RUNNER=openclaw los perfiles no llevan conectores ni web (el agente usa los suyos): revise ${clave} en perfiles.json.`);
     }
   }
@@ -572,6 +579,9 @@ export function cargarConfig(env = process.env) {
   const avisoProgresoMs = avisoRaw === 'off' || avisoRaw === '0' ? 0 : entero(env, 'HILOS_AVISO_PROGRESO_MS', 10 * 60 * 1000, 60 * 1000, 30 * 60 * 1000);
   const continuar = (env.HILOS_CONTINUAR_AL_AGOTAR ?? 'no').trim().toLowerCase();
   if (continuar !== 'si' && continuar !== 'no') throw new ErrorConfig("HILOS_CONTINUAR_AL_AGOTAR solo admite 'si' o 'no'.");
+  // Interim progress messages in the thread (chat-style.mjs, 2026-12-04). On by default.
+  const interimRaw = (env.HILOS_AVANCE_EN_CHAT ?? 'si').trim().toLowerCase(); // english-check-ignore: env var follows the HILOS_* contract
+  if (interimRaw !== 'si' && interimRaw !== 'no') throw new ErrorConfig("HILOS_AVANCE_EN_CHAT solo admite 'si' o 'no'."); // english-check-ignore: env var follows the HILOS_* contract
 
   for (const v of ['HILOS_REPOS_POR_PROYECTO', 'HILOS_GITHUB_TOKEN_ARCHIVO', 'HILOS_MEMORIA_DIR', 'HILOS_CONECTORES_POR_PROYECTO', 'HILOS_CONECTORES_SECRETOS', 'HILOS_GRAFOS_DIR']) {
     const r = (env[v] ?? '').trim();
@@ -809,6 +819,7 @@ export function cargarConfig(env = process.env) {
     timeoutTurnoMs: entero(env, 'HILOS_TIMEOUT_TURNO_MS', TIMEOUT_TURNO_DEFECTO_MS, 60 * 1000, 60 * 60 * 1000),
     avisoProgresoMs,
     continuarAlAgotar: continuar === 'si',
+    interimProgress: interimRaw === 'si',
     modelo,
     esfuerzo,
     presupuestoUsd: presupuesto && !sinTopeGasto ? Number(presupuesto) : null,

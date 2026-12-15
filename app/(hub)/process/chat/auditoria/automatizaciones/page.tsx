@@ -410,8 +410,10 @@ export default function IndicadorAutomatizacionesPage() {
                   con cada área.
                 </Text>
                 <Text size="xs" mt={4}>
-                  <b>Alcance.</b> Solo incluye los agentes y procesos medidos (
-                  {h(datos.agentes.length)} agentes).
+                  <b>Alcance.</b> La tabla lista todos los agentes activos (
+                  {h(datos.agentes.length)}); los totales y gráficos suman solo
+                  los {h(datos.agentes.length - datos.sinMedir.length)} que ya
+                  tienen casos de uso medidos.
                   {datos.sinMedir.length > 0
                     ? ` Faltan por medir ${datos.sinMedir.length}: ${datos.sinMedir
                         .slice(0, 12)
@@ -637,6 +639,11 @@ export default function IndicadorAutomatizacionesPage() {
                                 {a.departamento}
                               </Text>
                             )}
+                            {!a.measured && (
+                              <Badge size="xs" variant="light" color="gray">
+                                Sin casos medidos
+                              </Badge>
+                            )}
                           </Group>
                         </Table.Td>
                         <Table.Td style={{ minWidth: 200 }}>
@@ -659,18 +666,26 @@ export default function IndicadorAutomatizacionesPage() {
                             </div>
                           </Tooltip>
                         </Table.Td>
-                        <Table.Td ta="right">{h(a.horasAntes)}</Table.Td>
-                        <Table.Td ta="right">{h(a.horasDespues)}</Table.Td>
-                        <Table.Td ta="right" fw={700} c="green">
-                          {h(a.horasAhorradas)}
+                        <Table.Td ta="right">
+                          {a.measured ? h(a.horasAntes) : "—"}
                         </Table.Td>
-                        <Table.Td ta="right">{h(a.horasMes)} h</Table.Td>
+                        <Table.Td ta="right">
+                          {a.measured ? h(a.horasDespues) : "—"}
+                        </Table.Td>
+                        <Table.Td ta="right" fw={700} c="green">
+                          {a.measured ? h(a.horasAhorradas) : "—"}
+                        </Table.Td>
+                        <Table.Td ta="right">
+                          {a.measured ? `${h(a.horasMes)} h` : "—"}
+                        </Table.Td>
                         <Table.Td ta="right">
                           {a.reduccion === null
                             ? "—"
                             : `${h(a.reduccion, 1)} %`}
                         </Table.Td>
-                        <Table.Td ta="right">{h(a.ocurrencias)}</Table.Td>
+                        <Table.Td ta="right">
+                          {a.measured ? h(a.ocurrencias) : "—"}
+                        </Table.Td>
                         <Table.Td>
                           <Button
                             component={Link}

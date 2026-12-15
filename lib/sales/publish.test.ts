@@ -40,6 +40,11 @@ describe('buildOrderPayload', () => {
     });
     expect(p).not.toHaveProperty('Ignorado');
   });
+  it('keeps the offer annexes and both comments; drops an empty annex entry', () => {
+    const p = buildOrderPayload({ ...base, AttachmentEntry: 77, U_SEND_InterComments: 'Lote 123', PickRemark: 'Frágil', DocumentLines: [] }, '2026-12-01');
+    expect(p).toMatchObject({ AttachmentEntry: 77, Comments: 'Pedido', U_SEND_InterComments: 'Lote 123', PickRemark: 'Frágil' });
+    expect(buildOrderPayload({ ...base, AttachmentEntry: 0, DocumentLines: [] }, '2026-12-01')).not.toHaveProperty('AttachmentEntry');
+  });
   it('lineas de Salesforce sin cotizacion: no inventa la base', () => {
     const p = buildOrderPayload(
       { ...base, DocumentLines: [{ ItemCode: 'A', Quantity: 2, UnitPrice: 10, WarehouseCode: 'B1101' }] },

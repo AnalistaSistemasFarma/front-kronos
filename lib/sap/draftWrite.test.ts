@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { docKey, isSapConcurrencyConflict, pendingDocLocks, retryOnConflict, withDocLock, writeDoc } from './draftWrite';
+import {
+  companyKey,
+  docKey,
+  isSapConcurrencyConflict,
+  isSapRecordLocked,
+  pendingDocLocks,
+  RECORD_LOCK_DELAYS_MS,
+  retryOnConflict,
+  retryOnRecordLocked,
+  withCompanyLock,
+  withDocLock,
+  writeDoc,
+} from './draftWrite';
 import { SapError } from './serviceLayer';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -107,5 +119,96 @@ describe('escrituras serializadas por documento SAP', () => {
       return n;
     }, { delayMs: 1 });
     expect(r).toBe(2);
+  });
+});
+
+describe('SAP record lock (-311) on document creation', () => {
+  const locked = () =>
+    new SapError('POST Orders failed (400)', 400, '{"error":{"code":-311,"message":{"value":"Record locked by another transaction  [ORDR.CardCode]  [Message 131-311]"}}}');
+  const noSleep = async () => undefined;
+
+  it('detects -311 / 131-311 and nothing else', () => {
+    expect(isSapRecordLocked(locked())).toBe(true);
+    expect(isSapRecordLocked(new Error('Record locked by another transaction  [ORDR.CardCode]  [Message 131-311]'))).toBe(true);
+    expect(isSapRecordLocked(conflict())).toBe(false);
+    expect(isSapRecordLocked(new SapError('x', 400, '{"error":{"code":-5002,"message":{"value":"Quantity falls into negative inventory"}}}'))).toBe(false);
+    expect(isSapRecordLocked(new Error('-3110 other'))).toBe(false);
+  });
+
+  it('retries only on record lock, with the configured backoff', async () => {
+    const waits: number[] = [];
+    let calls = 0;
+    const r = await retryOnRecordLocked(
+      async () => {
+        calls++;
+        if (calls < 3) throw locked();
+        return 'ok';
+      },
+      { sleepFn: async (ms) => void waits.push(ms) }
+    );
+    expect(r).toBe('ok');
+    expect(calls).toBe(3);
+    expect(waits).toEqual([2000, 5000]);
+  });
+
+  it('gives up after 3 retries (2 s, 5 s, 10 s) and throws the lock error', async () => {
+    const waits: number[] = [];
+    let calls = 0;
+    await expect(
+      retryOnRecordLocked(
+        async () => {
+          calls++;
+          throw locked();
+        },
+        { sleepFn: async (ms) => void waits.push(ms) }
+      )
+    ).rejects.toThrow(/131-311|failed/);
+    expect(calls).toBe(4);
+    expect(waits).toEqual(RECORD_LOCK_DELAYS_MS);
+  });
+
+  it('does not retry other errors', async () => {
+    let calls = 0;
+    await expect(
+      retryOnRecordLocked(
+        async () => {
+          calls++;
+          throw conflict();
+        },
+        { sleepFn: noSleep }
+      )
+    ).rejects.toThrow();
+    expect(calls).toBe(1);
+  });
+
+  it('idempotency: when the document already exists after the lock, it is returned and not written again', async () => {
+    let posts = 0;
+    const r = await retryOnRecordLocked(
+      async () => {
+        posts++;
+        throw locked();
+      },
+      { sleepFn: noSleep, alreadyDone: async () => ({ DocEntry: 4152 }) }
+    );
+    expect(r).toEqual({ DocEntry: 4152 });
+    expect(posts).toBe(1);
+  });
+
+  it('the company lock serializes writes of one company and lets other companies run in parallel', async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const job = async () => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await sleep(10);
+      inFlight--;
+    };
+    await Promise.all([withCompanyLock(3, job), withCompanyLock(3, job), withCompanyLock(3, job)]);
+    expect(maxInFlight).toBe(1);
+    maxInFlight = 0;
+    await Promise.all([withCompanyLock(3, job), withCompanyLock(4, job)]);
+    expect(maxInFlight).toBe(2);
+    expect(companyKey(3)).not.toBe(docKey(3, 'Drafts', 3));
+    expect(pendingDocLocks()).toBe(0);
   });
 });

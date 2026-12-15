@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { Alert, Badge, Button, Checkbox, Group, Menu, Modal, Progress, ScrollArea, Select, Stack, Table, Tabs, Text, Textarea, Tooltip } from '@mantine/core';
+import { Alert, Badge, Button, Checkbox, Group, Menu, Modal, Progress, ScrollArea, Select, Stack, Table, Tabs, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { IconAlertCircle, IconArrowBackUp, IconCircleCheck, IconSchool, IconSend, IconFileText, IconHistory, IconLoader2, IconRobot, IconSearch, IconSparkles } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
@@ -10,9 +10,10 @@ import PoDocumentViewer from './PoDocumentViewer';
 import CustomerOrdersModal, { type PoLineRef } from './CustomerOrdersModal';
 import { CONFIDENCE_LABEL, type Confidence } from '../../../../lib/sales/itemPrediction';
 import { blockingLines, canApply, lowConfidenceIndexes, offerAiNote } from '../../../../lib/sales/pdfReview';
-import { agentPatchInstruction, cleanPatch, parseLineCommand, patchContext, type LinePatch } from '../../../../lib/sales/linePatch';
+import { agentPatchInstruction, cleanPatch, parseLineCommand, patchContext, reanalysisInstruction, type LinePatch } from '../../../../lib/sales/linePatch';
 import type { LearnedEntry } from '../../../../lib/sales/learnedMappings';
 import { agentOrderInstruction, assembleAgentReply, chunkOrderText, isJsonAttachment, rawLineCount, mergePdfOrders, PDF_ORDER_SCHEMA, PDF_ORDER_SYSTEM_PROMPT, parsePdfOrder, pdfOrderChunkPrompt, tableHeaderRow, type PdfOrderResult } from '../../../../lib/sales/pdfOrder';
+import { formatWholePesos } from '../../../../lib/sales/displayMoney';
 
 /**
  * «Montar oferta desde PDF»: lee la orden de compra del cliente con la IA NATIVA del navegador (Prompt API,
@@ -34,10 +35,11 @@ const AGENT_BUSY_HINT_MS = 2 * 60 * 1000;
 /** A long answer arrives split in several chat messages: wait this long for the missing parts before giving up. */
 const AGENT_PARTS_GRACE_MS = 45 * 1000;
 type ReplyMessage = { id: number; role: string; body: string; attachments?: { fileName: string; contentType: string | null; downloadUrl: string }[] };
-const money = (v: unknown) => (v == null || v === '' ? '—' : `$ ${Number(v).toLocaleString('es-CO')}`);
+/** Display only: whole pesos; the unrounded value is still used for calculations and SAP. */
+const money = formatWholePesos;
 
 /** Item prediction of a PO line (server side, see lib/sales/itemPrediction.ts). */
-type MatchCandidate = { ItemCode: string; ItemName: string; score: number; reason: string; factor: number; line: Line };
+type MatchCandidate = { ItemCode: string; ItemName: string; score: number; reason: string; factor: number; line: Line; foreignName?: string };
 type Match = {
   confidence: Confidence;
   reason: string;
@@ -47,10 +49,14 @@ type Match = {
   source: { barcode: string; clientCode: string; description: string; quantity: number; price: number | null };
   candidates: MatchCandidate[];
   /** The item comes from what the users taught for this customer (directo) or for the same ingredient (similar). */
-  learned?: { kind: 'directo' | 'similar'; id: number };
+  learned?: { kind: 'directo' | 'similar'; id: number; why?: string };
 };
 /** Extra state of a line in the review: remember the item for this customer, changed by an instruction, corrected from what was learned. */
-type LineExtra = { remember?: boolean; patched?: 'usuario' | 'agente'; corrected?: boolean; factor?: number };
+type LineExtra = {
+  remember?: boolean; patched?: 'usuario' | 'agente'; corrected?: boolean; factor?: number;
+  /** The user's reason for the chosen item (draft on screen) and the last saved one. */
+  why?: string; whySaved?: string;
+};
 const CONFIDENCE_COLOR: Record<Confidence, string> = { alta: 'green', media: 'yellow', baja: 'red', ninguna: 'gray' };
 const matchOf = (l: Line) => (l.match ?? null) as Match | null;
 
@@ -62,6 +68,8 @@ export interface PdfOffer {
   warnings: string[];
   /** Líneas que la IA leyó del PDF (para comparar con las que quedaron en la oferta). */
   leidas?: number;
+  /** The customer PO file: it goes as an annex of the offer. */
+  file?: File;
 }
 
 interface Props {
@@ -116,6 +124,10 @@ async function readPdf(file: File): Promise<{ pages: string[]; images: Blob[] }>
   }
   return { pages: parts, images };
 }
+
+/** A line the prediction left without item that the user or the agent filled afterwards. PURE. */
+const chosenWithoutSuggestion = (l: Record<string, unknown>, m: { confidence: Confidence; confirmed: boolean }) =>
+  m.confidence === 'ninguna' && m.confirmed && Boolean(l.ItemCode);
 
 /** Waits for the agent's JSON answer after message `sentId` (text or attached .json). null on timeout. */
 async function pollAgentJson(convId: number, sentId: number, timeoutMs: number): Promise<string | null> {
@@ -530,6 +542,26 @@ export default function SalesPdfImport({ companyId, companyName, cardCode, onLoa
     if (await learn('save', [entry])) await selfCorrect();
   };
 
+  /**
+   * The user explained a decision (Cruz Verde test, 2026-12-01): the other lines are analyzed again. First with what
+   * was learned; then, when there is a chat agent, the agent reviews ALL lines with that indication (it may read the
+   * item master in SAP, e.g. the SKU field) and its changes are applied as any other instruction (can be undone).
+   */
+  const reanalyzeWithReason = async (row: number, itemCode: string, reason: string) => {
+    await selfCorrect();
+    const a = agent ?? agents[0] ?? null;
+    if (!a) {
+      say('sistema', 'Motivo guardado. Las líneas se revisaron con lo aprendido; asigne un agente del chat para que aplique la indicación a todas las líneas.');
+      return;
+    }
+    if (chatBusy) {
+      say('sistema', `Motivo guardado. ${a.displayName} está ocupado con otra instrucción: escriba la indicación abajo para aplicarla a todas las líneas.`);
+      return;
+    }
+    say('usuario', `Línea ${row} (${itemCode}): ${reason}`);
+    await askAgent(reanalysisInstruction(row, itemCode, reason), `${a.displayName} está revisando todas las líneas con su indicación…`);
+  };
+
   /** The user picks one of the suggested candidates. */
   const chooseCandidate = (i: number, code: string | null) => {
     if (!sim) return;
@@ -538,7 +570,7 @@ export default function SalesPdfImport({ companyId, companyName, cardCode, onLoa
     setLine(i, (l) => {
       const m = matchOf(l);
       if (!m || !c) return l;
-      return { ...l, ...c.line, include: true, remember: true, factor: c.factor, corrected: false, match: { ...m, confirmed: true, reason: c.reason } };
+      return { ...l, ...c.line, include: true, remember: true, factor: c.factor, corrected: false, ...(c.ItemCode !== l.ItemCode ? { why: undefined, whySaved: '' } : {}), match: { ...m, confirmed: true, reason: c.reason } };
     });
     if (c && c.ItemCode !== cur.ItemCode) void rememberChoice(entryOf(cur, { ItemCode: c.ItemCode, ItemDescription: c.ItemName }, c.factor));
   };
@@ -566,7 +598,7 @@ export default function SalesPdfImport({ companyId, companyName, cardCode, onLoa
         const mm = matchOf(x);
         const cand: MatchCandidate = { ItemCode: String(v.ItemCode), ItemName: String(v.ItemDescription ?? ''), score: 0, reason, factor, line: { ...v, row: x.row } };
         return {
-          ...x, ...v, row: x.row, include: true, remember, factor, corrected: false, ...(opts.patched ? { patched: opts.patched } : {}),
+          ...x, ...v, row: x.row, include: true, remember, factor, corrected: false, ...(String(v.ItemCode) !== String(x.ItemCode ?? '') ? { why: undefined, whySaved: '' } : {}), ...(opts.patched ? { patched: opts.patched } : {}),
           match: mm ? { ...mm, learned: undefined, confirmed: true, reason: cand.reason, candidates: [cand, ...mm.candidates.filter((c) => c.ItemCode !== cand.ItemCode)] } : undefined,
         };
       });
@@ -638,12 +670,19 @@ export default function SalesPdfImport({ companyId, companyName, cardCode, onLoa
       }
       return;
     }
-    const a = agent ?? agents[0] ?? null;
-    if (!a) {
+    if (!(agent ?? agents[0])) {
       say('sistema', 'No tiene un agente del chat asignado. Use instrucciones como: la línea 2 es PTCZ0111; quita la línea 3; las cantidades vienen en cajas de 10.');
       return;
     }
-    setChatBusy(`${a.displayName} está revisando la instrucción…`);
+    await askAgent(text);
+  };
+
+  /** Sends an instruction about the lines to the user's chat agent and applies its answer (can be undone). */
+  const askAgent = async (text: string, busyText?: string) => {
+    const a = agent ?? agents[0] ?? null;
+    if (!sim || !a) return;
+    const rows = sim.lines.map((l, i) => Number(l.row ?? i + 1));
+    setChatBusy(busyText ?? `${a.displayName} está revisando la instrucción…`);
     try {
       let convId = conversationId;
       if (!convId) {
@@ -682,7 +721,7 @@ export default function SalesPdfImport({ companyId, companyName, cardCode, onLoa
     if (!lines.length) return;
     // The review notices of the simulation no longer apply once the lines go to the offer.
     const warnings = sim.warnings.filter((a) => !/por confirmar: revise|confianza Baja: rev|sin artículo en SAP: búsquelo/.test(a));
-    onLoaded({ ...sim, warnings, lines });
+    onLoaded({ ...sim, warnings, lines, ...(docFile ? { file: docFile } : {}) });
     setSim(null);
     setDocFile(null);
     setChatLog([]);
@@ -844,16 +883,22 @@ export default function SalesPdfImport({ companyId, companyName, cardCode, onLoa
                               <Stack gap={2}>
                                 <Text size="xs" c="dimmed">En la OC: {sourceText || 'sin datos del artículo'}</Text>
                                 <Group gap={6} wrap="nowrap" align="center">
-                                  <Badge size="sm" color={CONFIDENCE_COLOR[m.confidence]} variant={m.confidence === 'alta' ? 'filled' : 'light'} style={{ flexShrink: 0 }}>
-                                    {CONFIDENCE_LABEL[m.confidence]}
-                                  </Badge>
+                                  {/* A line without a suggestion that the user or the agent then filled keeps «ninguna» as its
+                                      prediction, but it HAS an item: it must not look empty (Cruz Verde PO 3653158, 2026-12-01). */}
+                                  {chosenWithoutSuggestion(l, m) ? (
+                                    <Badge size="sm" color="violet" variant="light" style={{ flexShrink: 0 }}>Elegido</Badge>
+                                  ) : (
+                                    <Badge size="sm" color={CONFIDENCE_COLOR[m.confidence]} variant={m.confidence === 'alta' ? 'filled' : 'light'} style={{ flexShrink: 0 }}>
+                                      {CONFIDENCE_LABEL[m.confidence]}
+                                    </Badge>
+                                  )}
                                   {m.candidates.length > 0 ? (
                                     <Select
                                       size="xs" style={{ flex: 1, minWidth: 320 }} comboboxProps={{ zIndex: 1400, withinPortal: true, width: 'max-content', position: 'bottom-start' }} allowDeselect={false}
                                       aria-label="Artículo sugerido"
                                       title={(() => { const c = m.candidates.find((x) => x.ItemCode === String(l.ItemCode || '')); return c ? `${c.ItemCode} · ${c.ItemName}` : undefined; })()}
                                       value={String(l.ItemCode || '') || null}
-                                      data={m.candidates.map((c) => ({ value: c.ItemCode, label: `${c.ItemCode} · ${c.ItemName}${c.score ? ` (${Math.round(c.score * 100)} %)` : ''}` }))}
+                                      data={m.candidates.map((c) => ({ value: c.ItemCode, label: `${c.ItemCode} · ${c.ItemName}${c.foreignName ? ` (${c.foreignName})` : ''}${c.score ? ` (${Math.round(c.score * 100)} %)` : ''}` }))}
                                       onChange={(v) => chooseCandidate(i, v)}
                                     />
                                   ) : (
@@ -866,7 +911,7 @@ export default function SalesPdfImport({ companyId, companyName, cardCode, onLoa
                                     <Button size="compact-xs" variant="subtle" color="violet" onClick={() => setOrdersFor(i)} aria-label="Ver pedidos anteriores"><IconHistory size={14} /></Button>
                                   </Tooltip>
                                 </Group>
-                                <Text size="xs" c={m.confidence === 'ninguna' ? 'red' : 'dimmed'}>{m.reason}</Text>
+                                <Text size="xs" c={m.confidence === 'ninguna' && !chosenWithoutSuggestion(l, m) ? 'red' : 'dimmed'}>{m.reason}</Text>
                                 {(m.learned || l.patched || l.corrected || l.remember !== undefined) && (
                                   <Group gap={6} wrap="wrap">
                                     {l.patched && <Badge size="xs" color="violet" variant="light">{l.patched === 'agente' ? `Cambiado por ${agent?.displayName ?? 'el agente'}` : 'Cambiado por su indicación'}</Badge>}
@@ -888,6 +933,33 @@ export default function SalesPdfImport({ companyId, companyName, cardCode, onLoa
                                     )}
                                   </Group>
                                 )}
+                                {Boolean(l.ItemCode) && (l.remember || m.learned) && (() => {
+                                  const saved = l.whySaved ?? m.learned?.why ?? '';
+                                  const value = l.why ?? saved;
+                                  const save = async () => {
+                                    const text = value.trim();
+                                    if (text === saved.trim()) return;
+                                    const e = entryOf(l);
+                                    if (e && (await learn('save', [{ ...e, reason: text || null }]))) {
+                                      setLine(i, (x) => ({ ...x, remember: true, why: text, whySaved: text }));
+                                      toast.success(text ? 'Motivo guardado: se revisan de nuevo todas las líneas.' : 'Motivo borrado.');
+                                      if (text) void reanalyzeWithReason(Number(l.row ?? i + 1), String(l.ItemCode), text);
+                                    }
+                                  };
+                                  return (
+                                    <TextInput
+                                      size="xs" maxLength={1000} value={value}
+                                      placeholder="¿Por qué este artículo? Ej.: el cliente solo recibe la caja x 10"
+                                      aria-label={`Motivo de la decisión, línea ${l.row ?? i + 1}`}
+                                      leftSection={<IconSchool size={12} />}
+                                      rightSection={value.trim() !== saved.trim() ? <Text size="xs" c="orange" pr={6}>sin guardar</Text> : null}
+                                      rightSectionWidth={value.trim() !== saved.trim() ? 84 : undefined}
+                                      onChange={(ev) => { const v = ev.currentTarget.value; setLine(i, (x) => ({ ...x, why: v })); }}
+                                      onBlur={() => void save()}
+                                      onKeyDown={(ev) => { if (ev.key === 'Enter') { ev.preventDefault(); void save(); } }}
+                                    />
+                                  );
+                                })()}
                               </Stack>
                             );
                           })()}

@@ -24,12 +24,15 @@ import "../../../../../../lib/charts/register";
 import { getChartUiColors, mergeChartOptionsForTheme } from "../../../../../../lib/charts/chartColorScheme";
 import type { AdoptionDto } from "../../../../../../lib/agent-audit/adoption-db";
 import type { FitStatus, ModelName } from "../../../../../../lib/agent-audit/adoption-model";
+import HiringSection from "./hiring-section";
 
 /**
  * AUDITORÍA DE AGENTES → ADOPCIÓN DE IA VS PLANTILLA (Nicolás Rivera, 2026-11-26, conv 1 msgs 40043/40045).
  * Weekly AI adoption against headcount (SynerLink active users; Microsoft 365 licensed people and the HR
  * «BASE PERSONAL» as complements), the growth gap and an S-curve fit (logistic / Gompertz / Bass, lowest AIC)
  * that estimates the ceiling and when adoption stabilizes. THE GATE IS IN THE ENDPOINT.
+ * Since 2026-11-30 the page opens with the group's hiring vs AI growth (hiring-section.tsx); the weekly S-curve
+ * is a secondary section below.
  */
 
 type ApiResponse = AdoptionDto & { canRefresh: boolean };
@@ -79,6 +82,7 @@ export default function AdopcionIaPage() {
   const [cargando, setCargando] = useState(false);
   const [empresa, setEmpresa] = useState<string | null>(null);
   const [area, setArea] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
   const oscuro = useComputedColorScheme("light", { getInitialValueInEffect: true }) === "dark";
 
   const load = useCallback(
@@ -248,13 +252,13 @@ export default function AdopcionIaPage() {
         <Group gap="sm" mb={2} wrap="nowrap">
           <IconChartLine size={26} className="chat-folder__icon" />
           <Title order={1} className="ios-process-hub__title text-3xl">
-            Adopción de IA vs plantilla
+            Contratación del grupo vs IA
           </Title>
         </Group>
         <Text className="ios-process-hub__subtitle" mb="lg">
-          Cuántas personas usan los agentes frente a cuántas personas hay, semana a semana, y cuándo se estima que la
-          adopción se estabiliza.
-          {datos ? ` Desde el ${weekLabel(datos.historyStart)} hasta la semana del ${weekLabel(datos.lastWeek)} (la semana en curso no se cuenta).` : ""}
+          Cómo crece la contratación de las empresas del grupo frente a cómo crecen los agentes de IA y las personas que
+          trabajan con ellos, la cobertura por empresa y los cargos donde hay oportunidad. Más abajo, la curva semanal de
+          adopción.
         </Text>
 
         <Card withBorder radius="md" padding="md" mb="md" className="chat-surface">
@@ -280,14 +284,17 @@ export default function AdopcionIaPage() {
             />
             {datos?.canRefresh && (
               <Group mt={20}>
-                <Button size="xs" leftSection={<IconRefresh size={14} />} loading={cargando} onClick={() => void load(true)}>
+                <Button size="xs" leftSection={<IconRefresh size={14} />} loading={cargando} onClick={() => {
+                    void load(true);
+                    setRefreshKey((x) => x + 1);
+                  }}>
                   Recalcular ahora
                 </Button>
               </Group>
             )}
           </SimpleGrid>
           <Text size="xs" c="dimmed" mt={8}>
-            El modelo se recalcula cada 6 horas o con Recalcular ahora. Calculado: {datos ? new Date(datos.generatedAt).toLocaleString("es-CO") : "—"}.
+            El filtro de área solo aplica a la curva semanal. El modelo se recalcula cada 6 horas o con Recalcular ahora. Calculado: {datos ? new Date(datos.generatedAt).toLocaleString("es-CO") : "—"}.
           </Text>
         </Card>
 
@@ -302,8 +309,17 @@ export default function AdopcionIaPage() {
           </Center>
         )}
 
+        <HiringSection companyId={empresa} refreshKey={refreshKey} dark={oscuro} />
+
         {datos && f && k && estado && (
           <>
+            <Title order={3} mt="xl" mb={2}>
+              Curva de adopción semanal (secundaria)
+            </Title>
+            <Text size="sm" c="dimmed" mb="md">
+              Usuarios de SynerLink que usan IA semana a semana y estimación de cuándo se estabiliza la adopción.
+              {` Desde el ${weekLabel(datos.historyStart)} hasta la semana del ${weekLabel(datos.lastWeek)} (la semana en curso no se cuenta).`}
+            </Text>
             <SimpleGrid cols={{ base: 2, sm: 3, lg: 6 }} spacing="sm" mb="md">
               {[
                 { t: "Plantilla SynerLink", v: n(k.headcount), s: `M365: ${n(k.m365)} · TH: ${n(k.th)}` },

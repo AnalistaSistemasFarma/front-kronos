@@ -50,6 +50,9 @@
 import { prisma } from '../prisma';
 import type { Prisma } from '../../app/generated/prisma';
 import { isProjectMuted, mutedProjectIds } from '../proyectos/mute';
+import { hoyBogota } from '../proyectos/cronograma-rules';
+import { scheduleDtoOf, scheduleSelect, scheduleTasksByProject } from '../proyectos/schedule';
+import { lastActivityOf, loadLastConversationActivity, loadProjectPeople } from '../proyectos/portfolio-preview-server';
 import { getChatAccess } from './access';
 import { parseAgentTasks } from './status-tasks';
 import type { EstadoAgenteProyectoDto } from '../proyectos/estado-agente';
@@ -65,6 +68,7 @@ import { idsDesarrollo } from '../proyectos/agentes-desarrollo';
 import type { ConfigProyectos } from '../proyectos/config-agentes-rules';
 import { resolverConectoresAgente, type ConectoresAgente } from '../proyectos/agentes-otra-empresa-rules';
 import { agentesMencionables, puedeGestionarHilo } from '../proyectos/hilos-rules';
+import { projectLogoVersions } from '../proyectos/logo';
 import type { AgenteMencionable } from './groups';
 
 /** Proyecto resuelto para una persona que SÍ puede entrar. */
@@ -754,6 +758,8 @@ export async function listProjectsForUser(user: ProjectUser, opciones: { archiva
       profile: true,
       archived: true,
       updated_at: true,
+      // Project schedule (2026-12-10): dates, status and manual progress.
+      ...scheduleSelect,
       company: { select: { id_company: true, company: true } },
       members: { where: { id_user: user.id }, select: { role: true } },
       agents: { select: { agent: { select: agenteMini } }, orderBy: { added_at: 'asc' } },
@@ -765,6 +771,13 @@ export async function listProjectsForUser(user: ProjectUser, opciones: { archiva
     take: 200,
   });
   const muted = await mutedProjectIds(user.id);
+  // Project logos (2026-12-03): one query for the whole list, versions only (no bytes).
+  const logos = await projectLogoVersions(filas.map((p) => p.id_project));
+  // Project schedule (2026-12-10): one task query for the whole list. People (owner, responsibles,
+  // members) and the last conversation activity for the preview (2026-12-11): one query each.
+  const ids = filas.map((p) => p.id_project);
+  const [tasks, people, lastMessages] = await Promise.all([scheduleTasksByProject(ids), loadProjectPeople(ids), loadLastConversationActivity(ids)]);
+  const today = hoyBogota();
 
   return {
     companies: empresas,
@@ -784,6 +797,15 @@ export async function listProjectsForUser(user: ProjectUser, opciones: { archiva
       taskCount: p._count.tasks,
       updatedAt: p.updated_at.toISOString(),
       muted: muted.has(p.id_project),
+      logoVersion: logos.get(p.id_project) ?? null,
+      schedule: scheduleDtoOf(p, tasks.get(p.id_project) ?? [], today),
+      owner: people.get(p.id_project)?.owner ?? null,
+      responsibles: people.get(p.id_project)?.responsibles ?? [],
+      members: people.get(p.id_project)?.members ?? [],
+      openTaskCount: (tasks.get(p.id_project) ?? []).filter((t) => t.status !== 'hecha').length,
+      requestCount: p._count.requests,
+      emailCount: p._count.emails,
+      lastActivityAt: lastActivityOf(p.updated_at, lastMessages.get(p.id_project)),
     })),
   };
 }
@@ -858,6 +880,8 @@ export async function getProjectDetail(user: ProjectUser, acceso: ProjectAccess,
   const p = await prisma.chatProject.findUnique({
     where: { id_project: acceso.idProject },
     select: {
+      // Project schedule (2026-12-10): dates, status and manual progress (includes created_at).
+      ...scheduleSelect,
       id_project: true,
       name: true,
       description: true,
@@ -955,10 +979,19 @@ export async function getProjectDetail(user: ProjectUser, acceso: ProjectAccess,
     archived: p.archived,
     // «Silenciar notificaciones» (2026-11-23): only for this person.
     muted: await isProjectMuted(p.id_project, user.id),
+    // Project logo (2026-12-03): version only; the image is served by /api/proyectos/[id]/logo.
+    logoVersion: (await projectLogoVersions([p.id_project])).get(p.id_project) ?? null,
     // Agregar y retirar asistentes (2026-11-10): también la administración de SynerLink.
     capabilities: p.archived ? { ...capabilitiesFor(null), archive: caps.archive } : { ...caps, manageAgents: caps.manageAgents || opciones.esAdmin === true },
     createdAt: p.created_at.toISOString(),
     updatedAt: p.updated_at.toISOString(),
+    // Project schedule (2026-12-10). Editing: the owner or a SynerLink admin, never on an archived project.
+    schedule: scheduleDtoOf(p, (await scheduleTasksByProject([p.id_project])).get(p.id_project) ?? []),
+    canEditSchedule: !p.archived && (acceso.role === 'owner' || opciones.esAdmin === true),
+    owner: (() => {
+      const o = p.members.find((m) => m.role === 'owner');
+      return o ? { id: o.id_user, name: o.user.name?.trim() || o.user.email } : null;
+    })(),
     agents: p.agents.map((x) => {
       const w = motivoDe(x.agent.id_agent);
       const c = conectores.get(x.agent.id_agent) ?? null;

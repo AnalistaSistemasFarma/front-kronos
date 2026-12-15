@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { extraerMedia, prepararAdjuntos, textoAdjuntosSalida, validarAdjuntos, MAX_BYTES_ADJUNTO } from '../src/adjuntos-salida.mjs';
+import { extraerMedia, prepararAdjuntos, textoAdjuntosSalida, validarAdjuntos, MAX_BYTES_ADJUNTO, MAX_MESSAGE_ATTACHMENT_BYTES } from '../src/adjuntos-salida.mjs';
 import { crearClienteSynerLink } from '../src/synerlink.mjs';
 import { crearPuente } from '../src/puente.mjs';
 import { armarArgumentos } from '../src/claude.mjs';
@@ -84,6 +84,19 @@ test('validarAdjuntos: tope de 5 archivos y de 25 MB', async () => {
   // grande.csv cae por el tope de cantidad o de tamaño; por sí solo, por tamaño.
   const g = await validarAdjuntos(['trabajo/grande.csv'], { cwd, trabajo });
   assert.match(g.fallidos[0].motivo, /25 MB/);
+});
+
+test('validarAdjuntos: la suma de un mensaje no pasa de 29 MB (SynerLink da 413 a los 30 MB y el mensaje salía sin archivos)', async () => {
+  const { cwd, trabajo } = hilo();
+  const parte = 11 * 1024 * 1024;
+  for (const n of ['p1.pdf', 'p2.pdf', 'p3.pdf']) writeFileSync(path.join(trabajo, n), Buffer.alloc(parte, 65));
+  writeFileSync(path.join(trabajo, 'p4.pdf'), Buffer.alloc(1024, 65));
+  const r = await validarAdjuntos(['trabajo/p1.pdf', 'trabajo/p2.pdf', 'trabajo/p3.pdf', 'trabajo/p4.pdf'], { cwd, trabajo });
+  assert.deepEqual(r.archivos.map((x) => x.nombre), ['p1.pdf', 'p2.pdf', 'p4.pdf']);
+  assert.ok(r.archivos.reduce((t, x) => t + x.bytes, 0) <= MAX_MESSAGE_ATTACHMENT_BYTES);
+  assert.deepEqual(r.fallidos.map((f) => f.nombre), ['p3.pdf']);
+  assert.match(r.fallidos[0].motivo, /no cabe en este mensaje.*29 MB.*siguiente mensaje/);
+  assert.match(textoAdjuntosSalida(), /29 MB sumando todos/);
 });
 
 test('prepararAdjuntos: nota de rechazados y texto mínimo si solo venía la marca', async () => {

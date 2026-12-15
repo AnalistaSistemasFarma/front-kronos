@@ -154,6 +154,7 @@ describe('KPI drill-down', () => {
         id: 4,
         subject: 'Sin asunto',
         status: 'Abierto',
+        statusGroup: 'open',
         caseType: 'Incidente',
         company: 'FARMALOGICA S.A.',
         department: 'GERENCIA',

@@ -131,6 +131,7 @@ export async function GET(req) {
         u.name AS requester,
         sc.status,
         rg.subject_request AS subject,
+        rg.consecutive,
         pc.process,
         pc.id AS id_process_category,
         rg.resolution,

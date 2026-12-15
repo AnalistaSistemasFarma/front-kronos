@@ -13,7 +13,6 @@ import {
   Menu,
   Stack,
   Text,
-  Textarea,
   TextInput,
   ThemeIcon,
   Tooltip,
@@ -59,6 +58,8 @@ import { autoriaAgente } from '../../lib/proyectos/archivos-agente';
 import { LineaEstadoAgente } from './EstadoAgente';
 import { fechaCorta } from './api';
 import { BadgeRol } from './ui';
+import ProjectLogoField from './ProjectLogoField';
+import ProjectMarkdownField from './ProjectMarkdownField';
 import css from './proyectos.module.css';
 
 /* ───────────────────────────── Conversaciones ───────────────────────────── */
@@ -650,10 +651,13 @@ export function SeccionDetalles({
   onRetirarAgente,
   onArchivar,
   onRestaurar,
+  onLogoChanged,
 }: {
   proyecto: ProyectoDetalleDto;
   guardando: boolean;
   onGuardar: (cambios: { name: string; description: string; instructions: string }) => void;
+  /** Project logo saved or removed (2026-12-03); it is stored right away, not with «Guardar cambios». */
+  onLogoChanged: (logoVersion: string | null) => void;
   onDesignar: () => void;
   onRetirarAgente: (code: string) => void;
   onArchivar: () => void;
@@ -673,29 +677,40 @@ export function SeccionDetalles({
   return (
     <Stack gap='lg'>
       <Stack gap='sm'>
+        {puedeEditar && (
+          <ProjectLogoField
+            mode='live'
+            idProject={proyecto.idProject}
+            name={proyecto.name}
+            logoVersion={proyecto.logoVersion ?? null}
+            onChanged={onLogoChanged}
+          />
+        )}
         <TextInput label='Nombre' value={nombre} onChange={(e) => setNombre(e.currentTarget.value)} readOnly={!puedeEditar} maxLength={MAX_PROJECT_NAME_CHARS} />
-        <Textarea
+        <ProjectMarkdownField
           label='Descripción'
           value={descripcion}
-          onChange={(e) => setDescripcion(e.currentTarget.value)}
+          onChange={setDescripcion}
           readOnly={!puedeEditar}
           maxLength={MAX_PROJECT_DESCRIPTION_CHARS}
-          autosize
           minRows={2}
-          maxRows={4}
-          placeholder={puedeEditar ? 'De qué se trata el proyecto.' : 'Sin descripción.'}
+          maxRows={6}
+          placeholder='De qué se trata el proyecto.'
+          emptyText='Sin descripción.'
+          testId='proyecto-descripcion'
         />
-        <Textarea
+        <ProjectMarkdownField
           label='Instrucciones para los asistentes'
           description='Las leen en cada respuesta, en todas las conversaciones del proyecto.'
           value={instrucciones}
-          onChange={(e) => setInstrucciones(e.currentTarget.value)}
+          onChange={setInstrucciones}
           readOnly={!puedeEditar}
           maxLength={MAX_PROJECT_INSTRUCTIONS_CHARS}
-          autosize
           minRows={4}
           maxRows={14}
-          placeholder={puedeEditar ? 'Qué papel cumplen los asistentes aquí y de qué temas se ocupan.' : 'Sin instrucciones.'}
+          placeholder='Qué papel cumplen los asistentes aquí y de qué temas se ocupan.'
+          emptyText='Sin instrucciones.'
+          testId='proyecto-instrucciones'
         />
         <Group gap={6} wrap='wrap'>
           <Text size='xs' c='dimmed'>

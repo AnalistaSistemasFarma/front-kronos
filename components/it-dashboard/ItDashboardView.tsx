@@ -31,13 +31,17 @@ import {
   IconBuilding,
   IconBuildingSkyscraper,
   IconCheck,
-  IconCoin,
   IconDeviceDesktop,
   IconLicense,
   IconPackage,
   IconPhone,
   IconRefresh,
   IconWorld,
+  IconSitemap,
+  IconBriefcase,
+  IconActivity,
+  IconShoppingCart,
+  IconReportAnalytics,
 } from '@tabler/icons-react';
 import { buildPieChart } from '../../lib/charts/builders';
 import { formatTypeName, type CountedItem, type ItDashboardData } from '../../lib/it-dashboard/aggregate';
@@ -49,22 +53,24 @@ import { useProjectColors } from '../dashboard/useProjectColors';
 import AssetListModal from './AssetListModal';
 import InternetPanel from './InternetPanel';
 import TelephonyPanel from './TelephonyPanel';
+import ServiceProvidersPanel from './ServiceProvidersPanel';
 import SoftwareModal from './SoftwareModal';
-import { formatMoney, formatNumber } from './assetFormat';
+import TopologyModal from './TopologyModal';
+import NocModal from './NocModal';
+import NocOverviewPanel from './NocOverviewPanel';
+import PurchasesModal from './PurchasesModal';
+import ExecutiveReportModal from './ExecutiveReportModal';
+import ThreatsPanel from './ThreatsPanel';
+import RenewalsTodayModal from './RenewalsTodayModal';
+import { formatNumber } from './assetFormat';
 import { iconForAssetType } from './assetTypeIcons';
 import { companyLogoSrc } from '../ui/CompanyLogo';
 
+/** Kinds shown in the Proveedores window. */
+type ProviderKind = 'internet' | 'telefonia' | 'servicios';
+
 const ALL = 'all';
 
-/** Short money value for the KPI card so it never overflows: «$ 263,1 M». */
-function formatMoneyShort(n: number): string {
-  const abs = Math.abs(n);
-  const fmt = (v: number, suffix: string) =>
-    `$ ${new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 }).format(v)} ${suffix}`;
-  if (abs >= 1e9) return fmt(n / 1e9, 'mil M');
-  if (abs >= 1e6) return fmt(n / 1e6, 'M');
-  return formatMoney(n);
-}
 
 /* ------------------------------------------------------------------ */
 /* Left panel: companies                                               */
@@ -199,7 +205,7 @@ function AssetTypeTile({
 }
 
 /* ------------------------------------------------------------------ */
-/* Section buttons: Activos, Software, Proveedores                     */
+/* Section buttons: assets, software, providers                     */
 /* ------------------------------------------------------------------ */
 
 function SectionButton({
@@ -233,9 +239,21 @@ function SectionButton({
           minHeight: 120,
         }}
       >
-        <Group justify='space-between' align='flex-start' wrap='nowrap'>
-          <Stack gap={4} style={{ minWidth: 0 }}>
-            <Title order={2} style={{ color, lineHeight: 1.1, fontSize: 'clamp(1.4rem, 2.6vw, 2rem)' }}>
+        {/* Title and icon never overlap: the text area shrinks and the icon keeps its size. */}
+        <Group justify='space-between' align='flex-start' wrap='nowrap' gap='sm'>
+          <Stack gap={4} style={{ minWidth: 0, flex: 1 }}>
+            <Title
+              order={2}
+              style={{
+                color,
+                lineHeight: 1.1,
+                // Smaller title that never splits a word («Proveedore / s» was reported on 2026-11-30).
+                fontSize: 'clamp(1rem, 1.25vw, 1.4rem)',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
               {label}
             </Title>
             {loading ? (
@@ -246,7 +264,7 @@ function SectionButton({
               </Text>
             )}
           </Stack>
-          <Icon size={36} stroke={1.6} color={color} />
+          <Icon size={28} stroke={1.6} color={color} style={{ flexShrink: 0 }} />
         </Group>
       </Card>
     </UnstyledButton>
@@ -269,9 +287,9 @@ export default function ItDashboardView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState(false);
-  const [section, setSection] = useState<'assets' | 'software' | 'providers' | null>(null);
+  const [section, setSection] = useState<'assets' | 'software' | 'providers' | 'topology' | 'noc' | 'purchases' | 'report' | null>(null);
   const [softwareCount, setSoftwareCount] = useState<number | null>(null);
-  const [providerKind, setProviderKind] = useState<'internet' | 'telefonia'>('internet');
+  const [providerKind, setProviderKind] = useState<ProviderKind>('internet');
 
   const filterQuery = useMemo(() => {
     const params = new URLSearchParams();
@@ -358,7 +376,7 @@ export default function ItDashboardView() {
 
   if (forbidden) {
     return (
-      <DashboardPageShell title='Dashboard TI'>
+      <DashboardPageShell title='DASHBOARD ACTIVOS TI'>
         <Alert color='red' variant='light' icon={<IconAlertCircle size={20} />} title='Sin acceso'>
           No tiene acceso a este módulo. Si lo necesita, solicítelo al área de Tecnología.
         </Alert>
@@ -368,7 +386,7 @@ export default function ItDashboardView() {
 
   return (
     <DashboardPageShell
-      title='Dashboard TI'
+      title='DASHBOARD ACTIVOS TI'
       description={
         <Text size='sm' c='dimmed'>
           Inventario de activos de tecnología a partir del módulo Activos · {companyName}
@@ -440,7 +458,15 @@ export default function ItDashboardView() {
         {/* Right: indicators and asset types */}
         <Grid.Col span={{ base: 12, md: 8, lg: 9 }}>
           <Stack gap='lg'>
-            <SimpleGrid cols={{ base: 1, xs: 2, xl: 4 }} spacing={{ base: 'sm', sm: 'md' }}>
+            {/* Services of the «Servicios» module with their status (2026-12-01). */}
+            <NocOverviewPanel
+              companyId={companyId}
+              onOpenCompany={(id) => {
+                setCompany(String(id));
+                setSection('noc');
+              }}
+            />
+            <SimpleGrid cols={{ base: 1, xs: 2, lg: 3 }} spacing={{ base: 'sm', sm: 'md' }}>
               <KpiStatCard
                 label='Total de activos'
                 value={kpis ? formatNumber(kpis.total) : '—'}
@@ -474,19 +500,11 @@ export default function ItDashboardView() {
                 icon={IconArrowsExchange}
                 loading={firstLoad}
               />
-              <KpiStatCard
-                label='Valor del inventario'
-                value={kpis ? formatMoneyShort(kpis.totalCost) : '—'}
-                hint={kpis ? `${formatMoney(kpis.totalCost)} · suma del costo de cada equipo` : ''}
-                color={projectColors.secondary}
-                icon={IconCoin}
-                loading={firstLoad}
-              />
             </SimpleGrid>
 
-            <SimpleGrid cols={{ base: 1, sm: 3 }} spacing='md'>
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 3, xl: 5 }} spacing='md'>
               <SectionButton
-                label='Activos'
+                label='Hardware'
                 hint={kpis ? `${formatNumber(kpis.total)} activos · ${data?.types.filter((t) => t.total > 0).length ?? 0} tipos` : ''}
                 color={categoricalPalette[1 % categoricalPalette.length]}
                 icon={IconDeviceDesktop}
@@ -507,7 +525,47 @@ export default function ItDashboardView() {
                 icon={IconWorld}
                 onClick={() => setSection('providers')}
               />
+              <SectionButton
+                label='Topología'
+                hint={companyId == null ? 'Elija una empresa' : 'Mapa de la red de la empresa'}
+                color={categoricalPalette[2 % categoricalPalette.length]}
+                icon={IconSitemap}
+                onClick={() => setSection('topology')}
+              />
+              {/* Services per company, NOC style (2026-12-01). */}
+              <SectionButton
+                label='Servicios'
+                hint={companyId == null ? 'Elija una empresa' : 'Monitoreo en línea'}
+                color={categoricalPalette[3 % categoricalPalette.length]}
+                icon={IconActivity}
+                onClick={() => setSection('noc')}
+              />
             </SimpleGrid>
+
+            {/* Compras, Informe ejecutivo and cybersecurity alerts (2026-12-10). */}
+            <Grid gutter='md' align='stretch'>
+              <Grid.Col span={{ base: 12, lg: 8 }}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing='md'>
+                  <SectionButton
+                    label='COMPRAS'
+                    hint='Hardware y software por fecha de compra'
+                    color={categoricalPalette[5 % categoricalPalette.length]}
+                    icon={IconShoppingCart}
+                    onClick={() => setSection('purchases')}
+                  />
+                  <SectionButton
+                    label='INFORME EJECUTIVO'
+                    hint={companyId == null ? 'Elija la empresa en el informe' : 'Hardware, software y proveedores'}
+                    color={categoricalPalette[0]}
+                    icon={IconReportAnalytics}
+                    onClick={() => setSection('report')}
+                  />
+                </SimpleGrid>
+              </Grid.Col>
+              <Grid.Col span={{ base: 12, lg: 4 }}>
+                <ThreatsPanel />
+              </Grid.Col>
+            </Grid>
           </Stack>
         </Grid.Col>
       </Grid>
@@ -525,7 +583,7 @@ export default function ItDashboardView() {
               <IconDeviceDesktop size={20} />
             </ThemeIcon>
             <Stack gap={0}>
-              <Text fw={700}>Activos</Text>
+              <Text fw={700}>Hardware</Text>
               <Text size='xs' c='dimmed'>
                 {companyName}
               </Text>
@@ -582,6 +640,42 @@ export default function ItDashboardView() {
         </Stack>
       </Modal>
 
+      {/* Today's renewals pop-up, once per page load (requested 2026-11-30). */}
+      <RenewalsTodayModal
+        onOpenSoftware={() => {
+          setCompany(ALL);
+          setSection('software');
+        }}
+      />
+
+      <PurchasesModal
+        opened={section === 'purchases'}
+        onClose={() => setSection(null)}
+        companyId={companyId}
+        companyName={companyName}
+      />
+
+      <ExecutiveReportModal
+        opened={section === 'report'}
+        onClose={() => setSection(null)}
+        companyId={companyId}
+        companies={(data?.companies ?? []).filter((c) => c.id !== 0).map((c) => ({ id: c.id, name: c.name }))}
+      />
+
+      <NocModal
+        opened={section === 'noc'}
+        onClose={() => setSection(null)}
+        companyId={companyId}
+        companyName={companyName}
+      />
+
+      <TopologyModal
+        opened={section === 'topology'}
+        onClose={() => setSection(null)}
+        companyId={companyId}
+        companyName={companyName}
+      />
+
       <SoftwareModal
         opened={section === 'software'}
         onClose={() => setSection(null)}
@@ -619,18 +713,29 @@ export default function ItDashboardView() {
             data={[
               { value: 'internet', label: 'Internet' },
               { value: 'telefonia', label: 'Telefonía' },
+              { value: 'servicios', label: 'Proveedores de servicio' },
             ]}
             value={providerKind}
-            onChange={(v) => setProviderKind((v as 'internet' | 'telefonia') ?? 'internet')}
+            onChange={(v) => setProviderKind((v as ProviderKind) ?? 'internet')}
             allowDeselect={false}
-            leftSection={providerKind === 'telefonia' ? <IconPhone size={18} /> : <IconWorld size={18} />}
-            w={240}
+            leftSection={
+              providerKind === 'telefonia' ? (
+                <IconPhone size={18} />
+              ) : providerKind === 'servicios' ? (
+                <IconBriefcase size={18} />
+              ) : (
+                <IconWorld size={18} />
+              )
+            }
+            w={300}
             styles={{ input: { fontWeight: 700, fontSize: 'var(--mantine-font-size-md)' } }}
             comboboxProps={{ zIndex: 500, withinPortal: true }}
           />
           {section === 'providers' ? (
             providerKind === 'telefonia' ? (
               <TelephonyPanel companyId={companyId} />
+            ) : providerKind === 'servicios' ? (
+              <ServiceProvidersPanel companyId={companyId} />
             ) : (
               <InternetPanel companyId={companyId} />
             )

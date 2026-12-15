@@ -1,6 +1,7 @@
 'use client';
 
 import { memo, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Box, Text } from '@mantine/core';
@@ -10,6 +11,18 @@ import {
   prepareChatMarkdown,
   sanitizeChatUrl,
 } from '../../lib/chat/markdown';
+import { hasOpenUiBlock, splitOpenUiSegments } from '../../lib/chat/openui/segments';
+
+// OpenUI blocks (```openui) are drawn with SynerLink components. The parser and
+// renderer load only when a message actually contains one (2026-12-10 pilot).
+const ChatUiBlock = dynamic(() => import('./openui/ChatUiBlock'), {
+  ssr: false,
+  loading: () => (
+    <Text size='xs' c='dimmed'>
+      Cargando contenido…
+    </Text>
+  ),
+});
 
 /**
  * Render del Markdown de un mensaje del chat de agentes.
@@ -121,6 +134,22 @@ const components: Components = {
   td: ({ children }) => <td className='chat-md__td'>{children}</td>,
 };
 
+function MarkdownBody({ text }: { text: string }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      // Closed allowlist. `unwrapDisallowed` keeps the text of a disallowed
+      // element instead of dropping it: the formatting is lost, not the content.
+      allowedElements={[...ALLOWED_MARKDOWN_ELEMENTS]}
+      unwrapDisallowed
+      urlTransform={(url) => sanitizeChatUrl(url)}
+      components={components}
+    >
+      {text}
+    </ReactMarkdown>
+  );
+}
+
 function ChatMarkdownInner({
   content,
   className,
@@ -129,6 +158,8 @@ function ChatMarkdownInner({
   className?: string;
 }) {
   const { text, truncated } = useMemo(() => prepareChatMarkdown(content), [content]);
+  // Only messages with an openui block are split; the rest render as before.
+  const segments = useMemo(() => (hasOpenUiBlock(text) ? splitOpenUiSegments(text) : null), [text]);
 
   if (!text) {
     return (
@@ -140,18 +171,15 @@ function ChatMarkdownInner({
 
   return (
     <Box className={['chat-md', className].filter(Boolean).join(' ')}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        // Lista blanca CERRADA. `unwrapDisallowed` conserva el texto de un
-        // elemento no permitido en vez de borrarlo: se pierde el formato, no
-        // el contenido.
-        allowedElements={[...ALLOWED_MARKDOWN_ELEMENTS]}
-        unwrapDisallowed
-        urlTransform={(url) => sanitizeChatUrl(url)}
-        components={components}
-      >
-        {text}
-      </ReactMarkdown>
+      {segments
+        ? segments.map((segment, i) =>
+            segment.kind === 'markdown' ? (
+              <MarkdownBody key={i} text={segment.text} />
+            ) : (
+              <ChatUiBlock key={i} source={segment.source} closed={segment.closed} />
+            )
+          )
+        : <MarkdownBody text={text} />}
       {truncated && (
         <Text size='xs' c='dimmed' mt={4}>
           El mensaje era muy largo y se muestra recortado.

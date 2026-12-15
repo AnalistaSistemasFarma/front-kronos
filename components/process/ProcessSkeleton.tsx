@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import s from './ProcessSkeleton.module.css';
 
 interface ProcessSkeletonProps {
   count?: number;
@@ -18,37 +19,16 @@ const ProcessSkeleton: React.FC<ProcessSkeletonProps> = ({ count = 1, className 
               style={{ background: 'color-mix(in srgb, var(--app-text) 10%, transparent)' }}
             />
             <div style={{ flex: 1 }}>
-              <div className='ios-skel' style={{ height: 18, width: '55%', marginBottom: 8 }} />
-              <div className='ios-skel' style={{ height: 12, width: '32%' }} />
+              <div className={s.skel} style={{ height: 18, width: '55%', marginBottom: 8 }} />
+              <div className={s.skel} style={{ height: 12, width: '32%' }} />
             </div>
           </div>
           <div className='ios-process-list' style={{ padding: 8 }}>
-            <div className='ios-skel' style={{ height: 40, marginBottom: 8 }} />
-            <div className='ios-skel' style={{ height: 40 }} />
+            <div className={s.skel} style={{ height: 40, marginBottom: 8 }} />
+            <div className={s.skel} style={{ height: 40 }} />
           </div>
         </div>
       ))}
-      <style jsx>{`
-        .ios-skel {
-          border-radius: 10px;
-          background: linear-gradient(
-            90deg,
-            color-mix(in srgb, var(--app-text) 8%, transparent) 25%,
-            color-mix(in srgb, var(--app-text) 14%, transparent) 50%,
-            color-mix(in srgb, var(--app-text) 8%, transparent) 75%
-          );
-          background-size: 200% 100%;
-          animation: ios-skel 1.4s ease infinite;
-        }
-        @keyframes ios-skel {
-          0% {
-            background-position: 200% 0;
-          }
-          100% {
-            background-position: -200% 0;
-          }
-        }
-      `}</style>
     </>
   );
 };

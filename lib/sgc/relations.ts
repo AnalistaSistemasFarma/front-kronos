@@ -37,6 +37,34 @@ export function isSgcRelationType(value: unknown): value is SgcRelationType {
   return typeof value === 'string' && (SGC_RELATION_TYPES as readonly string[]).includes(value);
 }
 
+/**
+ * REFERENCE relation (2026-12-14): a non-hierarchical link between two
+ * documents that cite each other without one depending on the other (e.g. two
+ * procedures, or documents without a parent). It creates no hierarchy and
+ * inherits nothing, so the parent/child type rules do not apply: any pair of
+ * document types of the same company may reference each other.
+ */
+export const SGC_REFERENCE_TYPE: SgcRelationType = 'referencia';
+
+/** UI hint appended when a parent/child link is rejected by the type rules. */
+export const SGC_REFERENCE_HINT = 'Si los documentos solo se citan entre sí, relaciónelos como Referencia.';
+
+/**
+ * Why a reference between `source` and `target` cannot be created, or null.
+ * A reference is undirected for duplicates: A→B and B→A are the same reference.
+ * `existing` = active relations (confirmed or proposed) of the company.
+ */
+export function referenceConflict(
+  source: { id: number; code: string },
+  target: { id: number; code: string },
+  existing: readonly { source: number; target: number; type: string }[]
+): string | null {
+  if (source.id === target.id) return 'Un documento no se referencia a sí mismo.';
+  const same = existing.some((e) => e.type === SGC_REFERENCE_TYPE && ((e.source === source.id && e.target === target.id) || (e.source === target.id && e.target === source.id)));
+  if (same) return `La referencia entre ${source.code} y ${target.code} ya existe.`;
+  return null;
+}
+
 export interface SgcGraphNode {
   id: number;
   code: string;
@@ -73,6 +101,8 @@ export interface SgcGraphFilters {
   statuses?: readonly string[] | null;
   /** true: solo documentos con al menos una relación visible. */
   onlyConnected?: boolean;
+  /** true: hide reference edges (map toggle, 2026-12-14). */
+  hideReferences?: boolean;
 }
 
 /**
@@ -89,7 +119,9 @@ export function filterGraph(nodes: readonly SgcGraphNode[], edges: readonly SgcG
       (!f.statuses || f.statuses.length === 0 || f.statuses.includes(n.status))
   );
   const ids = new Set(keep.map((n) => n.id));
-  const keptEdges = edges.filter((e) => ids.has(e.source) && ids.has(e.target) && (!f.relationTypes || f.relationTypes.length === 0 || f.relationTypes.includes(e.type)));
+  const keptEdges = edges.filter(
+    (e) => ids.has(e.source) && ids.has(e.target) && (!f.relationTypes || f.relationTypes.length === 0 || f.relationTypes.includes(e.type)) && !(f.hideReferences && e.type === SGC_REFERENCE_TYPE)
+  );
   if (f.onlyConnected) {
     const linked = new Set(keptEdges.flatMap((e) => [e.source, e.target]));
     keep = keep.filter((n) => linked.has(n.id));

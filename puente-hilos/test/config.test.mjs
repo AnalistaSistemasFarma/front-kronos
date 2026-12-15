@@ -185,3 +185,12 @@ test('PRUEBAS para todos los hilos: encendido por defecto, se apaga con «no» y
   assert.throws(() => cargarConfig(envBase(tmp(), { HILOS_PRUEBAS_KRONOS: 'tal-vez' })), /HILOS_PRUEBAS_KRONOS/);
   assert.throws(() => cargarConfig(envBase(tmp(), { HILOS_PRUEBAS_KRONOS_WEB: 'http://192.168.10.5:3003' })), /HILOS_PRUEBAS_KRONOS_WEB/);
 });
+
+test('el perfil neutro implícito trae web (WebSearch y WebFetch) — regla 2026-12-02', async () => {
+  const perfiles = validarPerfiles({});
+  assert.equal(perfiles.get('sin-conectores').web, true);
+  const { armarArgumentos } = await import('../src/claude.mjs');
+  const args = armarArgumentos({ perfil: perfiles.get('sin-conectores'), sesion: { id: '11111111-2222-3333-4444-555555555555', nueva: true }, rutaMcp: '/m', rutaSistema: '/s' });
+  const tools = args[args.indexOf('--tools') + 1].split(',');
+  assert.ok(tools.includes('WebFetch') && tools.includes('WebSearch'));
+});

@@ -1,5 +1,6 @@
 'use client';
 
+import BiomedTable from './BiomedTable';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionIcon,
@@ -16,6 +17,7 @@ import {
   NumberInput,
   Pagination,
   SegmentedControl,
+  Select,
   SimpleGrid,
   Stack,
   Table,
@@ -43,12 +45,29 @@ import {
   IconTruckDelivery,
   IconUpload,
   IconX,
+  IconCalendarPlus,
+  IconFileZip,
+  IconDevicesPc,
+  IconFileText,
+  IconQrcode,
+  IconSignature,
+  IconStethoscope,
 } from '@tabler/icons-react';
 import SgcSelect from '../SgcSelect';
-import BiomedHojaVida from './BiomedHojaVida';
-import BiomedCronograma from './BiomedCronograma';
-import BiomedRepuestos from './BiomedRepuestos';
+import BiomedLifeRecord, { MaintenanceModal } from './BiomedLifeRecord';
+import { DeliveryPointPicker, ScheduleModal, downloadLifeRecordsZip, openQrLabels, type DeliveryPointValue } from './BiomedBulkTools';
+import BiomedMaintenanceSchedule from './BiomedMaintenanceSchedule';
+import BiomedSpareParts from './BiomedSpareParts';
+import BiomedReturnReasons from './BiomedReturnReasons';
+import BiomedReports from './BiomedReports';
+import BiomedActsModal from './BiomedActsModal';
+import BiomedClientSignatureModal from './BiomedClientSignatureModal';
+import BiomedRegionsMap, { regionCities, useRegionSummary, type RegionFilter } from './BiomedRegionsMap';
+import { COMMERCIAL_ZONES, type CommercialZone } from '../../../lib/biomedica/regions';
 import { sgcSend, useSgcFetch } from '../useSgcFetch';
+import { PanelCard, panelStyles, type StatusTone } from '../../ui/panel/Panel';
+import biomedStyles from './biomed.module.css';
+import { BiomedStatTile } from './BiomedPanelUi';
 import type { AccionMovimiento, EquipoDto, EstadoEquipo, ResumenInventario } from '../../../lib/biomedica/inventario';
 
 /**
@@ -58,28 +77,37 @@ import type { AccionMovimiento, EquipoDto, EstadoEquipo, ResumenInventario } fro
  * simulación y el historial de cada equipo.
  */
 
-const ETIQUETA: Record<EstadoEquipo, string> = { bodega: 'En bodega', distribuido: 'Distribuido', faltante: 'Faltante', danado: 'Dañado' };
-const COLOR: Record<EstadoEquipo, string> = { bodega: 'gray', distribuido: 'blue', faltante: 'red', danado: 'orange' };
+const ETIQUETA: Record<EstadoEquipo, string> = { bodega: 'En bodega', distribuido: 'Distribuido', faltante: 'Faltante', danado: 'Dañado', devuelto: 'Devuelto' };
+const COLOR: Record<EstadoEquipo, string> = { bodega: 'gray', distribuido: 'blue', faltante: 'red', danado: 'orange', devuelto: 'yellow' };
+// Panel tones and icons of the status tiles (2026-12-15, same tiles as «Solicitudes asignadas»).
+const STATUS_TONE: Record<EstadoEquipo, StatusTone | 'violet'> = { bodega: 'idle', distribuido: 'ok', faltante: 'critical', danado: 'warning', devuelto: 'violet' };
+const STATUS_ICON: Record<EstadoEquipo, React.ReactNode> = {
+  bodega: <IconBox size={18} />,
+  distribuido: <IconTruckDelivery size={18} />,
+  faltante: <IconAlertTriangle size={18} />,
+  danado: <IconTool size={18} />,
+  devuelto: <IconArrowBackUp size={18} />,
+};
 const ACCION: Record<AccionMovimiento, { titulo: string; boton: string; color: string; icon: React.ReactNode }> = {
   distribuir: { titulo: 'Distribuir a un cliente', boton: 'Distribuir', color: 'blue', icon: <IconTruckDelivery size={16} /> },
-  devolver: { titulo: 'Devolver a bodega', boton: 'Devolver', color: 'teal', icon: <IconArrowBackUp size={16} /> },
+  devolver: { titulo: 'Devolución del cliente', boton: 'Devolver', color: 'teal', icon: <IconArrowBackUp size={16} /> },
   faltante: { titulo: 'Marcar como faltantes', boton: 'Faltante', color: 'red', icon: <IconAlertTriangle size={16} /> },
   danado: { titulo: 'Marcar como dañados', boton: 'Dañado', color: 'orange', icon: <IconTool size={16} /> },
-  reintegrar: { titulo: 'Reintegrar a bodega (apareció o se reparó)', boton: 'Reintegrar', color: 'grape', icon: <IconBox size={16} /> },
+  reintegrar: { titulo: 'Reintegrar a bodega (revisado, apareció o se reparó)', boton: 'Reintegrar', color: 'grape', icon: <IconBox size={16} /> },
 };
 const DESDE: Record<AccionMovimiento, EstadoEquipo[]> = {
   distribuir: ['bodega'],
   devolver: ['distribuido'],
   faltante: ['distribuido', 'bodega'],
-  danado: ['distribuido', 'bodega'],
-  reintegrar: ['faltante', 'danado'],
+  danado: ['distribuido', 'bodega', 'devuelto'],
+  reintegrar: ['faltante', 'danado', 'devuelto'],
 };
 
 const pesos = (n: number | null) => (n === null ? '—' : n.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 2 }));
 const fecha = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-CO', { timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'short' }) : '—');
 
 type Lista = { total: number; page: number; pageSize: number; equipos: EquipoDto[]; resumen?: ResumenInventario };
-type Filtro = { q: string; estado: string | null; cliente: string | null; ciudad: string | null; codigo: string | null };
+type Filtro = { q: string; estado: string | null; cliente: string | null; ciudad: string | null; codigo: string | null; region?: RegionFilter | null };
 
 function query(f: Filtro) {
   const p = new URLSearchParams();
@@ -87,42 +115,80 @@ function query(f: Filtro) {
   if (f.estado) p.set('estado', f.estado);
   if (f.cliente) p.set('cliente', f.cliente);
   if (f.ciudad) p.set('ciudad', f.ciudad);
+  else if (f.region) p.set('cities', f.region.cities.join('|') || '-');
   if (f.codigo) p.set('codigo', f.codigo);
   return p.toString();
 }
 
+type InventoryView = 'equipos' | 'regions' | 'maintenance_schedule' | 'spare_parts' | 'cobros' | 'valores' | 'reports' | 'return_reasons';
+
+/** Views of the inventory: tab text, card title and its short explanation (Panel kit, 2026-12-15). */
+const VIEW_META: Record<InventoryView, { tab: string; title: string; description: string }> = {
+  equipos: { tab: 'Equipos', title: 'Equipos', description: 'Inventario por serie. Seleccione equipos para distribuir, devolver, programar, generar actas o pedir la firma del cliente.' },
+  regions: { tab: 'Mapa por regiones', title: 'Mapa por regiones', description: 'Equipos por departamento y zona comercial, según la ciudad de cada equipo.' },
+  maintenance_schedule: { tab: 'Cronograma', title: 'Cronograma de mantenimiento', description: 'Próximo preventivo de cada equipo, responsable y fecha máxima.' },
+  spare_parts: { tab: 'Repuestos e insumos', title: 'Repuestos e insumos', description: 'Existencias, entradas y salidas, con trazabilidad por equipo.' },
+  cobros: { tab: 'Cobros', title: 'Cobros por faltantes y dañados', description: 'Valor a cobrar por cliente, con el valor unitario congelado al marcar el equipo.' },
+  valores: { tab: 'Valores unitarios', title: 'Valores unitarios', description: 'Valor por código interno para cobrar los equipos faltantes o dañados.' },
+  reports: { tab: 'Reportes', title: 'Reportes', description: 'Repuestos usados por zona y equipos dañados o faltantes por cliente en el año.' },
+  return_reasons: { tab: 'Causales de devolución', title: 'Causales de devolución', description: 'Causales que se eligen al registrar una devolución del cliente (formato OLP-GCC-04-FR-009).' },
+};
+
 export default function BiomedInventario({ idCompany, empresa = '' }: { idCompany: number; empresa?: string }) {
-  const [vista, setVista] = useState<'equipos' | 'cronograma' | 'repuestos' | 'cobros' | 'valores'>('equipos');
+  const [vista, setVista] = useState<InventoryView>('equipos');
   const [version, setVersion] = useState(0);
+  // 2026-12-15: the regions map opens the equipment list filtered by a department, zone or city.
+  const [region, setRegion] = useState<{ filter: RegionFilter; key: number } | null>(null);
   const cambio = () => setVersion((v) => v + 1);
+  const meta = VIEW_META[vista];
   return (
-    <Stack gap='sm'>
-      <SegmentedControl
-        value={vista}
-        onChange={(v) => setVista(v as typeof vista)}
-        data={[
-          { value: 'equipos', label: 'Equipos' },
-          { value: 'cronograma', label: 'Cronograma de mantenimiento' },
-          { value: 'repuestos', label: 'Repuestos e insumos' },
-          { value: 'cobros', label: 'Cobros (faltantes y dañados)' },
-          { value: 'valores', label: 'Valores unitarios' },
-        ]}
-        w='fit-content'
-        data-testid='biomed-inv-vista'
-      />
-      {vista === 'equipos' && <Equipos idCompany={idCompany} empresa={empresa} version={version} onCambio={cambio} />}
-      {vista === 'cronograma' && <BiomedCronograma idCompany={idCompany} />}
-      {vista === 'repuestos' && <BiomedRepuestos idCompany={idCompany} />}
+    <Stack gap='md'>
+      <div className={panelStyles.tabList} role='tablist' aria-label='Vistas del inventario' data-testid='biomed-inv-vista'>
+        {(Object.keys(VIEW_META) as InventoryView[]).map((v) => (
+          <button key={v} type='button' role='tab' aria-selected={vista === v} className={`${panelStyles.tab} ${vista === v ? panelStyles.tabActive : ''}`} onClick={() => setVista(v)}>
+            {VIEW_META[v].tab}
+          </button>
+        ))}
+      </div>
+      <PanelCard title={meta.title} description={meta.description}>
+        <div className={biomedStyles.inner}>
+      {vista === 'equipos' && <Equipos key={region?.key ?? 0} idCompany={idCompany} empresa={empresa} version={version} onCambio={cambio} initialRegion={region?.filter ?? null} />}
+      {vista === 'regions' && (
+        <BiomedRegionsMap
+          idCompany={idCompany}
+          version={version}
+          onShowEquipment={(filter) => {
+            setRegion({ filter, key: Date.now() });
+            setVista('equipos');
+          }}
+        />
+      )}
+      {vista === 'maintenance_schedule' && <BiomedMaintenanceSchedule idCompany={idCompany} />}
+      {vista === 'spare_parts' && <BiomedSpareParts idCompany={idCompany} />}
       {vista === 'cobros' && <Cobros idCompany={idCompany} version={version} />}
       {vista === 'valores' && <Valores idCompany={idCompany} onCambio={cambio} />}
+      {vista === 'return_reasons' && <BiomedReturnReasons idCompany={idCompany} />}
+      {vista === 'reports' && <BiomedReports idCompany={idCompany} />}
+        </div>
+      </PanelCard>
     </Stack>
   );
 }
 
 // ── Equipos ───────────────────────────────────────────────────────────────
 
-function Equipos({ idCompany, empresa, version, onCambio }: { idCompany: number; empresa: string; version: number; onCambio: () => void }) {
-  const [f, setF] = useState<Filtro>({ q: '', estado: null, cliente: null, ciudad: null, codigo: null });
+function Equipos({ idCompany, empresa, version, onCambio, initialRegion = null }: { idCompany: number; empresa: string; version: number; onCambio: () => void; initialRegion?: RegionFilter | null }) {
+  const [f, setF] = useState<Filtro>({ q: '', estado: null, cliente: null, ciudad: null, codigo: null, region: initialRegion });
+  const regions = useRegionSummary(idCompany, version);
+  const [zone, setZone] = useState<CommercialZone | null>(null);
+  const [department, setDepartment] = useState<string | null>(null);
+  const pickRegion = (z: CommercialZone | null, dep: string | null) => {
+    setZone(z);
+    setDepartment(dep);
+    const sum = regions.data;
+    setF({ ...f, ciudad: null, region: sum && dep ? regionCities(sum, { kind: 'department', code: dep }) : sum && z ? regionCities(sum, { kind: 'zone', zone: z }) : null });
+  };
+  const departmentOptions = (regions.data?.departments ?? []).filter((d) => !zone || d.zone === zone).map((d) => ({ value: d.code, label: d.name }));
   const [page, setPage] = useState(1);
   const pageSize = 100;
   const qs = query(f);
@@ -135,6 +201,14 @@ function Equipos({ idCompany, empresa, version, onCambio }: { idCompany: number;
   const [masivo, setMasivo] = useState(false);
   const [historial, setHistorial] = useState<number | null>(null);
   const [sap, setSap] = useState(false);
+  // 2026-11-30: bulk tools over the selection.
+  const [bulkMaintenance, setBulkMaintenance] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
+  // 2026-12-15: delivery acts and technical visit of the selection.
+  const [acts, setActs] = useState(false);
+  const [clientSignature, setClientSignature] = useState(false);
+  const [zipBusy, setZipBusy] = useState(false);
+  const [zipError, setZipError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [cargandoTodos, setCargandoTodos] = useState(false);
@@ -207,23 +281,35 @@ function Equipos({ idCompany, empresa, version, onCambio }: { idCompany: number;
       )}
 
       {r && (
-        <Group gap='xs'>
-          <Badge size='lg' variant={f.estado === null ? 'filled' : 'light'} color='dark' style={{ cursor: 'pointer' }} onClick={() => setF({ ...f, estado: null })}>
-            Todos · {r.total.toLocaleString('es-CO')}
-          </Badge>
+        <div className={biomedStyles.statGrid}>
+          <BiomedStatTile icon={<IconDevicesPc size={18} />} label='Todos' value={r.total.toLocaleString('es-CO')} tone='info' active={f.estado === null} onClick={() => setF({ ...f, estado: null })} />
           {(Object.keys(ETIQUETA) as EstadoEquipo[]).map((e) => (
-            <Badge key={e} size='lg' variant={f.estado === e ? 'filled' : 'light'} color={COLOR[e]} style={{ cursor: 'pointer' }} onClick={() => setF({ ...f, estado: f.estado === e ? null : e })} data-testid={`biomed-inv-estado-${e}`}>
-              {ETIQUETA[e]} · {r.porEstado[e].toLocaleString('es-CO')}
-            </Badge>
+            <BiomedStatTile
+              key={e}
+              icon={STATUS_ICON[e]}
+              label={ETIQUETA[e]}
+              value={r.porEstado[e].toLocaleString('es-CO')}
+              tone={STATUS_TONE[e]}
+              active={f.estado === e}
+              onClick={() => setF({ ...f, estado: f.estado === e ? null : e })}
+              ariaLabel={`Filtrar ${ETIQUETA[e]}`}
+            />
           ))}
-        </Group>
+        </div>
       )}
 
       <Group align='flex-end' wrap='wrap' gap='xs'>
         <TextInput autoComplete='off' data-1p-ignore='true' data-lpignore='true' leftSection={<IconSearch size={16} />} label='Buscar' placeholder='Serie, equipo, modelo, cliente o sede' value={f.q} onChange={(e) => setF({ ...f, q: e.currentTarget.value })} w={280} data-testid='biomed-inv-buscar' />
         <SgcSelect label='Cliente' searchable clearable data={r?.clientes ?? []} value={f.cliente} onChange={(v) => setF({ ...f, cliente: v })} w={260} />
+        <SgcSelect label='Zona' clearable data={[...COMMERCIAL_ZONES]} value={zone} onChange={(v) => pickRegion((v as CommercialZone | null) ?? null, null)} w={140} />
+        <SgcSelect label='Departamento' searchable clearable data={departmentOptions} value={department} onChange={(v) => pickRegion(zone, v ?? null)} w={190} />
         <SgcSelect label='Ciudad' searchable clearable data={r?.ciudades ?? []} value={f.ciudad} onChange={(v) => setF({ ...f, ciudad: v })} w={180} />
         <SgcSelect label='Código interno' searchable clearable data={r?.codigos ?? []} value={f.codigo} onChange={(v) => setF({ ...f, codigo: v })} w={170} />
+        {f.region && !zone && !department && (
+          <Badge size='lg' variant='light' rightSection={<IconX size={12} style={{ cursor: 'pointer' }} onClick={() => setF({ ...f, region: null })} />} data-testid='biomed-inv-region'>
+            Región: {f.region.label}
+          </Badge>
+        )}
         <Button variant='light' leftSection={<IconPlus size={16} />} onClick={() => setEditar('nuevo')} data-testid='biomed-inv-nuevo'>
           Nuevo equipo
         </Button>
@@ -255,12 +341,62 @@ function Equipos({ idCompany, empresa, version, onCambio }: { idCompany: number;
               <Button size='xs' variant='light' color='gray' leftSection={<IconLink size={16} />} onClick={() => setSap(true)}>
                 Artículo SAP
               </Button>
+              <Button size='xs' variant='light' color='teal' leftSection={<IconStethoscope size={16} />} disabled={sel.size > 500} onClick={() => setBulkMaintenance(true)} data-testid='biomed-inv-bulk-maintenance'>
+                Mantenimiento masivo
+              </Button>
+              <Button size='xs' variant='light' color='indigo' leftSection={<IconCalendarPlus size={16} />} disabled={sel.size > 500} onClick={() => setScheduling(true)} data-testid='biomed-inv-schedule'>
+                Programar mantenimiento
+              </Button>
+              <Button
+                size='xs'
+                variant='light'
+                color='grape'
+                leftSection={<IconFileZip size={16} />}
+                disabled={sel.size > 100}
+                loading={zipBusy}
+                title={sel.size > 100 ? 'Máximo 100 equipos por descarga' : undefined}
+                onClick={() => {
+                  setZipBusy(true);
+                  setZipError(null);
+                  downloadLifeRecordsZip(idCompany, [...sel.keys()])
+                    .catch((e: Error) => setZipError(e.message))
+                    .finally(() => setZipBusy(false));
+                }}
+                data-testid='biomed-inv-life-records-zip'
+              >
+                Hojas de vida (ZIP)
+              </Button>
+              <Button size='xs' variant='light' color='cyan' leftSection={<IconFileText size={16} />} disabled={sel.size > 500} onClick={() => setActs(true)} data-testid='biomed-inv-acts'>
+                Actas y visita técnica
+              </Button>
+              <Button
+                size='xs'
+                variant='light'
+                color='dark'
+                leftSection={<IconQrcode size={16} />}
+                disabled={sel.size > 500}
+                onClick={() => {
+                  setZipError(null);
+                  openQrLabels(idCompany, [...sel.keys()]).catch((e: Error) => setZipError(e.message));
+                }}
+                data-testid='biomed-inv-qr'
+              >
+                Etiquetas QR
+              </Button>
+              <Button size='xs' variant='light' color='green' leftSection={<IconSignature size={16} />} disabled={sel.size > 1000} onClick={() => setClientSignature(true)} data-testid='biomed-inv-client-signature'>
+                Firma del cliente
+              </Button>
               <Button size='xs' variant='subtle' color='gray' leftSection={<IconX size={14} />} onClick={() => setSel(new Map())}>
                 Limpiar
               </Button>
             </>
           )}
         </Group>
+        {zipError && (
+          <Alert color='red' mt='xs' withCloseButton onClose={() => setZipError(null)}>
+            {zipError}
+          </Alert>
+        )}
       </Card>
 
       {lista.error ? (
@@ -274,11 +410,10 @@ function Equipos({ idCompany, empresa, version, onCambio }: { idCompany: number;
       ) : (
         <>
           <Table.ScrollContainer minWidth={1100}>
-            <Table striped highlightOnHover verticalSpacing={4} fz='sm' data-testid='biomed-inv-tabla'>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th w={36}>
-                    <Checkbox
+            <BiomedTable
+              id='inventory'
+              columns={[
+                { key: 'check', label: (<Checkbox
                       aria-label='Seleccionar la página'
                       checked={todosPagina}
                       indeterminate={!todosPagina && equipos.some((e) => sel.has(e.id))}
@@ -292,20 +427,20 @@ function Equipos({ idCompany, empresa, version, onCambio }: { idCompany: number;
                           return next;
                         })
                       }
-                    />
-                  </Table.Th>
-                  <Table.Th>Serie</Table.Th>
-                  <Table.Th>Equipo</Table.Th>
-                  <Table.Th>Modelo</Table.Th>
-                  <Table.Th>Código</Table.Th>
-                  <Table.Th>Estado</Table.Th>
-                  <Table.Th>Cliente</Table.Th>
-                  <Table.Th>Sede</Table.Th>
-                  <Table.Th>Ciudad</Table.Th>
-                  <Table.Th>Art. SAP</Table.Th>
-                  <Table.Th />
-                </Table.Tr>
-              </Table.Thead>
+                    />), width: 44, fixed: true },
+                { key: 'serial', label: 'Serie', width: 140 },
+                { key: 'equipment', label: 'Equipo', width: 190 },
+                { key: 'model', label: 'Modelo', width: 160 },
+                { key: 'code', label: 'Código', width: 110 },
+                { key: 'status', label: 'Estado', width: 120 },
+                { key: 'customer', label: 'Cliente', width: 220 },
+                { key: 'site', label: 'Sede', width: 200 },
+                { key: 'city', label: 'Ciudad', width: 120 },
+                { key: 'sap', label: 'Art. SAP', width: 110 },
+                { key: 'actions', width: 120, fixed: true },
+              ]}
+              highlightOnHover verticalSpacing={4} fz='sm' data-testid='biomed-inv-tabla'
+            >
               <Table.Tbody>
                 {equipos.map((e, i) => (
                   <Table.Tr key={e.id} bg={sel.has(e.id) ? 'var(--mantine-color-blue-light)' : undefined} data-testid='biomed-inv-fila'>
@@ -350,7 +485,7 @@ function Equipos({ idCompany, empresa, version, onCambio }: { idCompany: number;
                   </Table.Tr>
                 ))}
               </Table.Tbody>
-            </Table>
+            </BiomedTable>
           </Table.ScrollContainer>
           <Group justify='space-between'>
             <Text size='xs' c='dimmed'>
@@ -365,7 +500,54 @@ function Equipos({ idCompany, empresa, version, onCambio }: { idCompany: number;
       {editar && <EquipoModal idCompany={idCompany} equipo={editar === 'nuevo' ? null : editar} resumen={r} onClose={() => setEditar(null)} onDone={(msg) => { setEditar(null); terminado(msg); }} />}
       {masivo && <CargueModal idCompany={idCompany} empresa={empresa} resumen={r} onClose={() => setMasivo(false)} onDone={(msg) => { setMasivo(false); terminado(msg); }} />}
       {copiar && <EquipoModal idCompany={idCompany} equipo={null} base={copiar} resumen={r} onClose={() => setCopiar(null)} onDone={(msg) => { setCopiar(null); terminado(msg); }} />}
-      {historial !== null && <BiomedHojaVida idCompany={idCompany} idEquipo={historial} onClose={() => setHistorial(null)} onChanged={onCambio} />}
+      {historial !== null && <BiomedLifeRecord idCompany={idCompany} equipmentId={historial} onClose={() => setHistorial(null)} onChanged={onCambio} />}
+      {bulkMaintenance && (
+        <MaintenanceModal
+          idCompany={idCompany}
+          target={{ equipmentIds: [...sel.keys()] }}
+          onClose={() => setBulkMaintenance(false)}
+          onDone={(n) => {
+            setBulkMaintenance(false);
+            terminado(`Mantenimiento registrado en ${n.toLocaleString('es-CO')} equipo(s).`);
+          }}
+        />
+      )}
+      {scheduling && (
+        <ScheduleModal
+          idCompany={idCompany}
+          equipmentIds={[...sel.keys()]}
+          onClose={() => setScheduling(false)}
+          onDone={(n) => {
+            setScheduling(false);
+            terminado(`Mantenimiento programado en ${n.toLocaleString('es-CO')} equipo(s).`);
+          }}
+        />
+      )}
+      {clientSignature && (
+        <BiomedClientSignatureModal
+          idCompany={idCompany}
+          equipmentIds={[...sel.keys()]}
+          onClose={() => setClientSignature(false)}
+          onDone={(msg) => {
+            setClientSignature(false);
+            terminado(msg);
+          }}
+        />
+      )}
+      {acts && (
+        <BiomedActsModal
+          idCompany={idCompany}
+          equipment={[...sel.keys()].map((id) => {
+            const e = equipos.find((x) => x.id === id);
+            return { id, serie: e?.serie ?? `#${id}`, equipo: e?.equipo ?? '' };
+          })}
+          onClose={() => setActs(false)}
+          onDone={(msg) => {
+            setActs(false);
+            terminado(msg);
+          }}
+        />
+      )}
       {sap && <ArticuloSapModal idCompany={idCompany} ids={[...sel.keys()]} onClose={() => setSap(false)} onDone={(n) => { setSap(false); terminado(`Artículo de SAP actualizado en ${n.toLocaleString('es-CO')} equipo(s).`); }} />}
     </Stack>
   );
@@ -378,6 +560,9 @@ function MovimientoModal({ idCompany, accion, ids, resumen, onClose, onDone }: {
   const [zona, setZona] = useState('');
   const [ciudad, setCiudad] = useState(aBodega ? (resumen?.bodega.ciudad ?? '') : '');
   const [observacion, setObservacion] = useState('');
+  const [deliveryPoint, setDeliveryPoint] = useState<DeliveryPointValue | null>(null);
+  const [returnReasonId, setReturnReasonId] = useState<string | null>(null);
+  const reasons = useSgcFetch<{ items: { id: number; label: string }[] }>(accion === 'devolver' ? `/api/biomedica/return-reasons?company=${idCompany}` : null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const novedad = accion === 'faltante' || accion === 'danado';
@@ -385,7 +570,13 @@ function MovimientoModal({ idCompany, accion, ids, resumen, onClose, onDone }: {
     setBusy(true);
     setError(null);
     try {
-      const res = await sgcSend<{ movidos: number }>('/api/biomedica/inventario/movimiento', 'POST', { company: idCompany, accion, ids, cliente, sede, zona, ciudad, observacion });
+      const res = await sgcSend<{ movidos: number; notified?: number }>(
+        '/api/biomedica/inventario/movimiento',
+        'POST',
+        accion === 'distribuir'
+          ? { company: idCompany, accion, ids, customerCode: deliveryPoint?.customerCode, shipToCode: deliveryPoint?.shipToCode, observacion }
+          : { company: idCompany, accion, ids, cliente, sede, zona, ciudad, observacion, ...(accion === 'devolver' ? { returnReasonId: Number(returnReasonId) } : {}) }
+      );
       onDone(res.movidos);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -399,7 +590,7 @@ function MovimientoModal({ idCompany, accion, ids, resumen, onClose, onDone }: {
         <Text size='sm'>
           {ids.length.toLocaleString('es-CO')} equipo(s) seleccionado(s).{' '}
           {accion === 'distribuir' && 'Quedan bloqueados: no se pueden tomar para otro contrato hasta que se devuelvan.'}
-          {accion === 'devolver' && 'Vuelven a la bodega y se pueden volver a distribuir.'}
+          {accion === 'devolver' && 'Quedan en estado Devuelto, en la bodega, hasta revisarlos. Se avisa por correo a los ingenieros biomédicos.'}
           {novedad && 'Se cobran al cliente con el valor unitario de su código interno (si el código aún no tiene valor, se toma cuando se le asigne).'}
           {accion === 'reintegrar' && 'Vuelven a la bodega (aparecieron o se repararon) y se quita su cobro.'}
         </Text>
@@ -408,12 +599,24 @@ function MovimientoModal({ idCompany, accion, ids, resumen, onClose, onDone }: {
             {error}
           </Alert>
         )}
-        {(accion === 'distribuir' || aBodega) && (
+        {accion === 'distribuir' && <DeliveryPointPicker idCompany={idCompany} value={deliveryPoint} onChange={setDeliveryPoint} />}
+        {accion === 'devolver' && (
+          <Select
+            label='Causal de devolución'
+            required
+            placeholder={reasons.data && reasons.data.items.length === 0 ? 'No hay causales: créelas en Causales de devolución' : 'Elija la causal'}
+            data={(reasons.data?.items ?? []).map((x) => ({ value: String(x.id), label: x.label }))}
+            value={returnReasonId}
+            onChange={setReturnReasonId}
+            data-testid='biomed-inv-return-reason'
+          />
+        )}
+        {aBodega && (
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
-            <Autocomplete label='Cliente' required={accion === 'distribuir'} data={resumen?.clientes ?? []} value={cliente} onChange={setCliente} limit={30} />
+            <Autocomplete label='Cliente' data={resumen?.clientes ?? []} value={cliente} onChange={setCliente} limit={30} />
             <TextInput label='Sede' required value={sede} onChange={(e) => setSede(e.currentTarget.value)} disabled={aBodega} />
             <TextInput label='Zona' value={zona} onChange={(e) => setZona(e.currentTarget.value)} />
-            <Autocomplete label='Ciudad' required={accion === 'distribuir'} data={resumen?.ciudades ?? []} value={ciudad} onChange={setCiudad} limit={30} />
+            <Autocomplete label='Ciudad' data={resumen?.ciudades ?? []} value={ciudad} onChange={setCiudad} limit={30} />
           </SimpleGrid>
         )}
         <Textarea
@@ -430,7 +633,7 @@ function MovimientoModal({ idCompany, accion, ids, resumen, onClose, onDone }: {
           <Button variant='default' onClick={onClose} disabled={busy}>
             Cancelar
           </Button>
-          <Button color={ACCION[accion].color} leftSection={ACCION[accion].icon} loading={busy} onClick={() => void enviar()} data-testid='biomed-inv-confirmar'>
+          <Button color={ACCION[accion].color} leftSection={ACCION[accion].icon} loading={busy} disabled={(accion === 'distribuir' && !deliveryPoint) || (accion === 'devolver' && !returnReasonId)} onClick={() => void enviar()} data-testid='biomed-inv-confirmar'>
             {ACCION[accion].boton}
           </Button>
         </Group>
@@ -451,6 +654,7 @@ const CAMPOS: { k: keyof EquipoDto; label: string; requerido?: boolean }[] = [
   { k: 'sede', label: 'Sede' },
   { k: 'zona', label: 'Zona' },
   { k: 'ciudad', label: 'Ciudad' },
+  { k: 'softwareVersion', label: 'Versión de software' },
 ];
 
 /** Campos que se eligen de los ya usados (o se escribe uno nuevo). */
@@ -680,16 +884,17 @@ function Cobros({ idCompany, version }: { idCompany: number; version: number }) 
           </Alert>
         )}
       </Group>
-      <Table striped highlightOnHover verticalSpacing='xs' fz='sm' data-testid='biomed-inv-cobros'>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Cliente</Table.Th>
-            <Table.Th ta='right'>Faltantes</Table.Th>
-            <Table.Th ta='right'>Dañados</Table.Th>
-            <Table.Th ta='right'>Sin valor</Table.Th>
-            <Table.Th ta='right'>Total</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
+      <BiomedTable
+        id='charges'
+        columns={[
+          { key: 'customer', label: 'Cliente', width: 300 },
+          { key: 'missing', label: 'Faltantes', width: 110, align: 'right' },
+          { key: 'damaged', label: 'Dañados', width: 110, align: 'right' },
+          { key: 'noValue', label: 'Sin valor', width: 110, align: 'right' },
+          { key: 'total', label: 'Total', width: 160, align: 'right' },
+        ]}
+        highlightOnHover verticalSpacing='xs' fz='sm' data-testid='biomed-inv-cobros'
+      >
         <Table.Tbody>
           {d.clientes.map((x) => (
             <Table.Tr key={x.cliente} style={{ cursor: 'pointer' }} bg={cliente === x.cliente ? 'var(--mantine-color-blue-light)' : undefined} onClick={() => setCliente(cliente === x.cliente ? null : x.cliente)}>
@@ -703,24 +908,25 @@ function Cobros({ idCompany, version }: { idCompany: number; version: number }) 
             </Table.Tr>
           ))}
         </Table.Tbody>
-      </Table>
+      </BiomedTable>
       <Text size='sm' fw={600}>
         Detalle{cliente ? ` · ${cliente}` : ''} ({detalle.length})
       </Text>
       <Table.ScrollContainer minWidth={900}>
-        <Table striped verticalSpacing={4} fz='sm'>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Serie</Table.Th>
-              <Table.Th>Equipo</Table.Th>
-              <Table.Th>Código</Table.Th>
-              <Table.Th>Estado</Table.Th>
-              <Table.Th>Sede</Table.Th>
-              <Table.Th>Observación</Table.Th>
-              <Table.Th>Desde</Table.Th>
-              <Table.Th ta='right'>Valor</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
+        <BiomedTable
+          id='charges-detail'
+          columns={[
+            { key: 'serial', label: 'Serie', width: 140 },
+            { key: 'equipment', label: 'Equipo', width: 180 },
+            { key: 'code', label: 'Código', width: 110 },
+            { key: 'status', label: 'Estado', width: 110 },
+            { key: 'site', label: 'Sede', width: 200 },
+            { key: 'notes', label: 'Observación', width: 260 },
+            { key: 'since', label: 'Desde', width: 140 },
+            { key: 'value', label: 'Valor', width: 140, align: 'right' },
+          ]}
+          verticalSpacing={4} fz='sm'
+        >
           <Table.Tbody>
             {detalle.map((e) => (
               <Table.Tr key={e.id}>
@@ -739,7 +945,7 @@ function Cobros({ idCompany, version }: { idCompany: number; version: number }) 
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </BiomedTable>
       </Table.ScrollContainer>
     </Stack>
   );
@@ -791,17 +997,18 @@ function Valores({ idCompany, onCambio }: { idCompany: number; onCambio: () => v
       {v.data.valores.length === 0 ? (
         <Alert color='gray'>Aún no hay códigos internos: cargue el inventario primero.</Alert>
       ) : (
-        <Table striped verticalSpacing='xs' fz='sm' data-testid='biomed-inv-valores'>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Código interno</Table.Th>
-              <Table.Th>Equipo / modelo</Table.Th>
-              <Table.Th ta='right'>Equipos</Table.Th>
-              <Table.Th>Valor unitario (COP)</Table.Th>
-              <Table.Th>Actualizado</Table.Th>
-              <Table.Th />
-            </Table.Tr>
-          </Table.Thead>
+        <BiomedTable
+          id='unit-values'
+          columns={[
+            { key: 'code', label: 'Código interno', width: 140 },
+            { key: 'desc', label: 'Equipo / modelo', width: 300 },
+            { key: 'count', label: 'Equipos', width: 100, align: 'right' },
+            { key: 'value', label: 'Valor unitario (COP)', width: 210 },
+            { key: 'updated', label: 'Actualizado', width: 240 },
+            { key: 'actions', width: 110, fixed: true },
+          ]}
+          verticalSpacing='xs' fz='sm' data-testid='biomed-inv-valores'
+        >
           <Table.Tbody>
             {v.data.valores.map((x) => (
               <Table.Tr key={x.codigo}>
@@ -820,7 +1027,7 @@ function Valores({ idCompany, onCambio }: { idCompany: number; onCambio: () => v
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </BiomedTable>
       )}
     </Stack>
   );
@@ -959,14 +1166,15 @@ function CargueModal({ idCompany, empresa, resumen, onClose, onDone }: { idCompa
           {sim.errores > 0 && (
             <>
               <Alert color='red'>Corrija las filas con error en el Excel y vuelva a simular: el cargue no se aplica con errores.</Alert>
-              <Table striped fz='sm' verticalSpacing={4}>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>Fila</Table.Th>
-                    <Table.Th>Serie</Table.Th>
-                    <Table.Th>Motivo</Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
+              <BiomedTable
+                id='load-errors'
+                columns={[
+                  { key: 'row', label: 'Fila', width: 70 },
+                  { key: 'serial', label: 'Serie', width: 150 },
+                  { key: 'reason', label: 'Motivo', width: 380 },
+                ]}
+                fz='sm' verticalSpacing={4}
+              >
                 <Table.Tbody>
                   {sim.muestraErrores.map((x) => (
                     <Table.Tr key={x.fila}>
@@ -976,7 +1184,7 @@ function CargueModal({ idCompany, empresa, resumen, onClose, onDone }: { idCompa
                     </Table.Tr>
                   ))}
                 </Table.Tbody>
-              </Table>
+              </BiomedTable>
             </>
           )}
           {sim.cambios > 0 && (
@@ -985,14 +1193,15 @@ function CargueModal({ idCompany, empresa, resumen, onClose, onDone }: { idCompa
                 Cambios ({sim.cambios.toLocaleString('es-CO')}{sim.cambios > sim.muestraCambios.length ? `, se muestran ${sim.muestraCambios.length}` : ''})
               </Text>
               <Table.ScrollContainer minWidth={700}>
-                <Table striped fz='sm' verticalSpacing={4}>
-                  <Table.Thead>
-                    <Table.Tr>
-                      <Table.Th>Fila</Table.Th>
-                      <Table.Th>Serie</Table.Th>
-                      <Table.Th>Qué cambia</Table.Th>
-                    </Table.Tr>
-                  </Table.Thead>
+                <BiomedTable
+                  id='load-changes'
+                  columns={[
+                    { key: 'row', label: 'Fila', width: 70 },
+                    { key: 'serial', label: 'Serie', width: 150 },
+                    { key: 'change', label: 'Qué cambia', width: 420 },
+                  ]}
+                  fz='sm' verticalSpacing={4}
+                >
                   <Table.Tbody>
                     {sim.muestraCambios.map((x) => (
                       <Table.Tr key={x.serie}>
@@ -1004,7 +1213,7 @@ function CargueModal({ idCompany, empresa, resumen, onClose, onDone }: { idCompa
                       </Table.Tr>
                     ))}
                   </Table.Tbody>
-                </Table>
+                </BiomedTable>
               </Table.ScrollContainer>
             </>
           )}
@@ -1014,19 +1223,20 @@ function CargueModal({ idCompany, empresa, resumen, onClose, onDone }: { idCompa
                 Nuevos ({sim.nuevos.toLocaleString('es-CO')}{sim.nuevos > sim.muestraNuevos.length ? `, se muestran ${sim.muestraNuevos.length}` : ''})
               </Text>
               <Table.ScrollContainer minWidth={900}>
-                <Table striped fz='sm' verticalSpacing={4}>
-                  <Table.Thead>
-                    <Table.Tr>
-                      <Table.Th>Fila</Table.Th>
-                      <Table.Th>Serie</Table.Th>
-                      <Table.Th>Equipo</Table.Th>
-                      <Table.Th>Modelo</Table.Th>
-                      <Table.Th>Código</Table.Th>
-                      <Table.Th>Cliente</Table.Th>
-                      <Table.Th>Sede</Table.Th>
-                      <Table.Th>Ciudad</Table.Th>
-                    </Table.Tr>
-                  </Table.Thead>
+                <BiomedTable
+                  id='load-new'
+                  columns={[
+                    { key: 'row', label: 'Fila', width: 70 },
+                    { key: 'serial', label: 'Serie', width: 140 },
+                    { key: 'equipment', label: 'Equipo', width: 180 },
+                    { key: 'model', label: 'Modelo', width: 150 },
+                    { key: 'code', label: 'Código', width: 110 },
+                    { key: 'customer', label: 'Cliente', width: 200 },
+                    { key: 'site', label: 'Sede', width: 180 },
+                    { key: 'city', label: 'Ciudad', width: 120 },
+                  ]}
+                  fz='sm' verticalSpacing={4}
+                >
                   <Table.Tbody>
                     {sim.muestraNuevos.map((x) => (
                       <Table.Tr key={x.fila}>
@@ -1041,7 +1251,7 @@ function CargueModal({ idCompany, empresa, resumen, onClose, onDone }: { idCompa
                       </Table.Tr>
                     ))}
                   </Table.Tbody>
-                </Table>
+                </BiomedTable>
               </Table.ScrollContainer>
             </>
           )}

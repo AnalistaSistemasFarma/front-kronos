@@ -165,6 +165,15 @@ export async function guardConversation(rawId: string): Promise<ConversationGuar
   if (!Number.isInteger(conversationId) || conversationId <= 0) {
     return { response: badRequest('Id de conversación inválido.') };
   }
+  return guardConversationForUser(user, conversationId);
+}
+
+/**
+ * The same gate for a user resolved by the caller (2026-12-03, «Grabar reunión»): the transcription
+ * worker has no session, and SynerLink publishes the transcript in the thread AS the person who
+ * recorded it, after checking that person still has access right now.
+ */
+export async function guardConversationForUser(user: ChatSessionUser, conversationId: number): Promise<ConversationGuard> {
 
   // La clase del hilo se lee UNA sola vez y decide qué puerta se prueba.
   // Antes se probaba primero la del hilo directo y, si fallaba, la del grupo:

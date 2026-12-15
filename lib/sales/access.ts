@@ -19,11 +19,42 @@ export interface SalesCompanyAccess {
   endpoint: { baseUrl: string; username: string; password: string; companyDB: string } | null;
 }
 
+/** SAPSEND «Ordenes de Venta» board (subprocess of the Ventas menu): read-only access to the sales orders. */
+export const SALES_ORDERS_URL = '/process/sells/salesorders';
+
 export async function getSalesAccess(userEmail: string): Promise<SalesCompanyAccess[]> {
+  return accessFor(userEmail, [SALES_READ_URL, SALES_WRITE_URL]);
+}
+
+/**
+ * Companies where the user may see the sales orders board: «Ordenes de Venta» or any sales offers permission.
+ * Only for the orders board (it never grants access to offers).
+ */
+export async function getSalesOrdersAccess(userEmail: string): Promise<SalesCompanyAccess[]> {
+  return accessFor(userEmail, [SALES_READ_URL, SALES_WRITE_URL, SALES_ORDERS_URL]);
+}
+
+/** SAPSEND «Ofertas de Ventas» board (subprocess of the Ventas menu): read-only list of the sales offers. */
+export const SALES_OFFERS_URL = '/process/sells/salesoffers';
+
+/** Companies where the user may see the offers board: «Ofertas de Ventas» or any sales offers permission. */
+export async function getSalesOffersBoardAccess(userEmail: string): Promise<SalesCompanyAccess[]> {
+  return accessFor(userEmail, [SALES_READ_URL, SALES_WRITE_URL, SALES_OFFERS_URL]);
+}
+
+/** SAPSEND «Logs Proceso Ventas» board (subprocess of the Ventas menu): read-only trace of the sales offers. */
+export const SALES_LOGS_URL = '/process/sells/logsells';
+
+/** Companies where the user may see the offers log board: «Logs Proceso Ventas» or any sales offers permission. */
+export async function getSalesLogsAccess(userEmail: string): Promise<SalesCompanyAccess[]> {
+  return accessFor(userEmail, [SALES_READ_URL, SALES_WRITE_URL, SALES_LOGS_URL]);
+}
+
+async function accessFor(userEmail: string, urls: string[]): Promise<SalesCompanyAccess[]> {
   const rows = await prisma.subprocessUserCompany.findMany({
     where: {
       companyUser: { user: { email: userEmail } },
-      subprocess: { subprocess_url: { in: [SALES_READ_URL, SALES_WRITE_URL] } },
+      subprocess: { subprocess_url: { in: urls } },
     },
     include: { subprocess: true, companyUser: { include: { company: { include: { sap_endpoints: true } } } } },
   });

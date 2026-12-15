@@ -40,7 +40,21 @@ export const TEXTO_ESPERAS =
 
 /** Errores en los que reintentar no sirve (credencial, cuota agotada); 429/sobrecarga sí se reintentan. */
 export function errorSinReintento(texto) {
-  return /\b401\b|unauthori[sz]ed|invalid (api key|x-api-key|bearer|token)|authentication_error|please run \/login|usage limit|quota exceeded|out of (extra )?usage/i.test(String(texto ?? ''));
+  return /\b401\b|unauthori[sz]ed|invalid (api key|x-api-key|bearer|token)|authentication_error|please run \/login|usage limit|quota exceeded|out of (extra )?usage|hit your [a-z0-9 -]*limit/i.test(String(texto ?? ''));
+}
+
+/**
+ * Thread message when the account hit its usage limit ("You've hit your session
+ * limit · resets 10:50pm (America/Bogota)"). Retrying does not help until the reset,
+ * so the person gets the reset time instead of the generic error (Dosi case
+ * 2026-12-10: 4 failed turns, each one retried and answered "en unos minutos").
+ * @returns {string|null}
+ */
+export function usageLimitNotice(texto) {
+  const t = String(texto ?? '');
+  if (!/hit your [a-z0-9 -]*limit/i.test(t)) return null;
+  const reset = /resets\s+([^\n]{1,60}?)\s*(?:\n|$)/i.exec(t)?.[1]?.trim() ?? null;
+  return `⏳ Se agotó por ahora el cupo de uso del asistente${reset ? ` (se restablece: ${reset})` : ''}. No es un problema de su pedido y no se pierde lo avanzado. Escríbame *continúa* después de esa hora y retomo desde donde quedé.`;
 }
 
 /** Mensaje final cuando ni el reintento automático pudo responder. */
@@ -55,7 +69,7 @@ export function textoTiempoTurno({ topeMs, avisoMs = 0 }) {
   if (!topeMs) return '';
   return [
     `- TIEMPO: cada turno tiene un máximo de ${duracionLegible(topeMs)}; si se cumple, el puente detiene el proceso.${avisoMs ? ` Mientras trabaja, el puente le avisa a la persona en el hilo cada ${duracionLegible(avisoMs)} que usted sigue en ello (no lo haga usted).` : ''}`,
-    '  En tareas grandes, guarde el avance en ./trabajo a medida que avanza (no todo al final) y escriba de vez en cuando una frase corta de lo que va haciendo: si el turno se corta, eso es lo que la persona ve, y la sesión conserva su avance para cuando escriba continúa.',
+    '  En tareas grandes, guarde el avance en ./trabajo a medida que avanza (no todo al final): si el turno se corta, la sesión conserva su avance para cuando la persona escriba continúa. Para contarle a la persona lo que va haciendo, use las líneas AVANCE: del estilo de respuesta (máximo 3 por turno).',
     TEXTO_ESPERAS,
   ].join('\n');
 }

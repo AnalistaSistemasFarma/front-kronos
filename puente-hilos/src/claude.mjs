@@ -27,6 +27,7 @@
  * (bypassPermissions, sin --restricted) y revisarInitCompleto; todo lo demás
  * sigue por armarArgumentos/revisarInit, que rechazan bypassPermissions.
  */
+import { hookAdjuntosBase64 } from './hook-adjuntos-base64.mjs';
 import { spawn } from 'node:child_process';
 import { HERRAMIENTAS_PROHIBIDAS } from './config.mjs';
 import { entornoTopes, HERRAMIENTAS_SUBAGENTE, revisarAgentesInit } from './equipo.mjs';
@@ -55,7 +56,7 @@ export const SETTINGS_HIJO = {
  * fija el id con --session-id (así el puente lo conoce de antemano); después,
  * --resume con ese mismo id.
  */
-export function armarArgumentos({ perfil, sesion, rutaMcp, rutaSistema, dirArchivos, modelo, esfuerzo = null, presupuestoUsd, equipo = null, codigo = null, plugins = null, objetivo = false, lectura = null, scripts = null }) {
+export function armarArgumentos({ perfil, sesion, rutaMcp, rutaSistema, dirArchivos, modelo, esfuerzo = null, presupuestoUsd, equipo = null, codigo = null, plugins = null, objetivo = false, lectura = null, scripts = null, adjuntos = hookAdjuntosBase64() }) {
   if (!perfil) throw new Error('Falta el perfil.');
   if (!sesion?.id || !/^[0-9a-f-]{36}$/i.test(sesion.id)) throw new Error('session id inválido.');
 
@@ -92,13 +93,17 @@ export function armarArgumentos({ perfil, sesion, rutaMcp, rutaSistema, dirArchi
   // /goal (comandos.mjs): Claude Code lo evalúa con un hook de sesión y se niega a correr con
   // disableAllHooks. Solo en turnos con objetivo se prenden los hooks, y SIN ningún hook propio:
   // --restricted ya ignora los settings de usuario/proyecto/local, así que no entra otro.
-  const conScripts = (hooks) => (scripts ? { ...hooks, PreToolUse: [...(hooks?.PreToolUse ?? []), scripts.hook] } : hooks);
+  // Adjuntos en base64 (hook-adjuntos-base64.mjs, 2026-12-02): PostToolUse de los MCP que
+  // decodifica el archivo a ./trabajo/adjuntos-correo y le deja al agente la ruta (sin terminal no
+  // podía abrir los adjuntos de correo). `adjuntos: null` lo apaga.
+  const conAdjuntos = (hooks) => (adjuntos ? { ...hooks, PostToolUse: [...(hooks?.PostToolUse ?? []), adjuntos] } : hooks);
+  const conScripts = (hooks) => conAdjuntos(scripts ? { ...hooks, PreToolUse: [...(hooks?.PreToolUse ?? []), scripts.hook] } : hooks);
   const settings = codigo
     ? { ...SETTINGS_HIJO, disableAllHooks: false, hooks: conScripts(codigo.hooks ?? {}), sandbox: codigo.sandbox }
     : scripts
       ? { ...SETTINGS_HIJO, disableAllHooks: false, hooks: conScripts({}), sandbox: scripts.sandbox }
-      : objetivo
-        ? { ...SETTINGS_HIJO, disableAllHooks: false, hooks: {} }
+      : objetivo || adjuntos
+        ? { ...SETTINGS_HIJO, disableAllHooks: false, hooks: conAdjuntos({}) }
         : SETTINGS_HIJO;
 
   const args = [

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActionIcon, Alert, Badge, Button, Card, Collapse, Group, Loader, Modal, SimpleGrid, Stack, Text, Textarea, ThemeIcon, Tooltip } from '@mantine/core';
 import { IconBulb, IconCheck, IconChevronDown, IconChevronUp, IconRefresh, IconTrendingUp, IconX } from '@tabler/icons-react';
+import { useSoftAccentColor } from '../../hooks/useSoftAccentColor';
 import type { Calificacion, Diagnostico, DiagnosticoTarea, Semaforo, Sugerencia } from '../../lib/workflow/mejora-continua-rules';
 import { textoDias, textoTendencia } from '../../lib/workflow/mejora-continua-rules';
 import GraficoTendencia, { COLOR_VEREDICTO } from './GraficoTendencia';
@@ -70,6 +71,7 @@ export default function MejoraContinuaPanel({
   /** Los datos calculados (la página separada pinta la tabla de tareas y la calificación). */
   onDatos?: (d: { diagnostico: Diagnostico; calificacion: Calificacion | null }) => void;
 }) {
+  const softAccent = useSoftAccentColor();
   const [datos, setDatos] = useState<Respuesta | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
@@ -324,7 +326,7 @@ export default function MejoraContinuaPanel({
                 </Stack>
               )}
               {descartadas.length > 0 && (
-                <Button size='xs' variant='subtle' color='gray' onClick={() => setVerDescartadas((v) => !v)} w='fit-content'>
+                <Button size='xs' variant='subtle' color={softAccent} onClick={() => setVerDescartadas((v) => !v)} w='fit-content'>
                   {verDescartadas ? 'Ocultar' : 'Ver'} descartadas ({descartadas.length})
                 </Button>
               )}

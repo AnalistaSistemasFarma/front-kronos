@@ -13,6 +13,7 @@ import {
   LoadingOverlay,
   Modal,
   Paper,
+  SegmentedControl,
   Select,
   Stack,
   Table,
@@ -49,7 +50,33 @@ export interface TeamTask {
   created_at: string;
   status_task: string;
   assigned: string;
+  date_resolution?: string | null;
 }
+
+type MemberStatusFilter = 'pending' | 'resolved' | 'all';
+
+const MEMBER_STATUS_IDS: Record<MemberStatusFilter, string[]> = {
+  pending: ['1', '4'],
+  resolved: ['2'],
+  all: ['1', '4', '2'],
+};
+
+const MEMBER_TASKS_TITLE: Record<MemberStatusFilter, string> = {
+  pending: 'Tareas pendientes de',
+  resolved: 'Tareas resueltas de',
+  all: 'Todas las tareas de',
+};
+
+const MEMBER_TASKS_EMPTY: Record<MemberStatusFilter, string> = {
+  pending: 'No tiene tareas abiertas ni sin empezar',
+  resolved: 'No tiene tareas resueltas',
+  all: 'No tiene tareas',
+};
+
+const timeOf = (raw?: string | null) => {
+  const time = raw ? new Date(raw).getTime() : NaN;
+  return Number.isNaN(time) ? 0 : time;
+};
 
 interface TeamMember {
   id: string;
@@ -135,6 +162,7 @@ export default function TeamTasksPanel({
   const [memberTasks, setMemberTasks] = useState<TeamTask[]>([]);
   const [memberTasksLoading, setMemberTasksLoading] = useState(false);
   const [memberTasksError, setMemberTasksError] = useState<string | null>(null);
+  const [memberStatusFilter, setMemberStatusFilter] = useState<MemberStatusFilter>('pending');
   const [reassignTask, setReassignTask] = useState<TeamTask | null>(null);
   const [reassignTo, setReassignTo] = useState<string | null>(null);
   const [reassignReason, setReassignReason] = useState('');
@@ -214,7 +242,10 @@ export default function TeamTasksPanel({
         : { key, dir: key === 'name' ? 'asc' : 'desc' }
     );
 
-  const fetchMemberTasks = async (memberId: string) => {
+  const fetchMemberTasks = async (
+    memberId: string,
+    filter: MemberStatusFilter = memberStatusFilter
+  ) => {
     if (!memberId) return;
     try {
       setMemberTasksLoading(true);
@@ -226,14 +257,17 @@ export default function TeamTasksPanel({
         const data = await res.json();
         return Array.isArray(data) ? (data as TeamTask[]) : [];
       };
-      const [open, notStarted] = await Promise.all([load('1'), load('4')]);
+      const lists = await Promise.all(MEMBER_STATUS_IDS[filter].map(load));
       const byId = new Map<number, TeamTask>();
-      [...open, ...notStarted].forEach((t) => byId.set(t.id, t));
-      setMemberTasks(
-        [...byId.values()].sort(
-          (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-        )
-      );
+      lists.flat().forEach((t) => byId.set(t.id, t));
+      const sorted =
+        filter === 'pending'
+          ? [...byId.values()].sort((a, b) => timeOf(a.created_at) - timeOf(b.created_at))
+          : [...byId.values()].sort(
+              (a, b) =>
+                timeOf(b.date_resolution ?? b.created_at) - timeOf(a.date_resolution ?? a.created_at)
+            );
+      setMemberTasks(sorted);
     } catch (err) {
       console.error('Error fetching member tasks:', err);
       setMemberTasks([]);
@@ -251,8 +285,21 @@ export default function TeamTasksPanel({
       return;
     }
     setSelectedTeamMember(memberId);
-    void fetchMemberTasks(memberId);
+    setMemberStatusFilter('pending');
+    void fetchMemberTasks(memberId, 'pending');
   };
+
+  const changeMemberStatusFilter = (filter: MemberStatusFilter) => {
+    setMemberStatusFilter(filter);
+    void fetchMemberTasks(selectedTeamMember, filter);
+  };
+
+  const renderResolvedDate = (task: TeamTask) =>
+    memberStatusFilter !== 'pending' && task.date_resolution ? (
+      <Text size='xs' c='green' style={{ whiteSpace: 'nowrap' }}>
+        Resuelta: {formatDate(task.date_resolution)}
+      </Text>
+    ) : null;
 
   const openTaskInNewTab = (task: TeamTask) => {
     sessionStorage.setItem('selectedRequest', JSON.stringify(task));
@@ -389,7 +436,7 @@ export default function TeamTasksPanel({
           <Group gap={8} wrap='nowrap'>
             <IconListCheck size={18} className='text-violet-500' />
             <Text fw={700} size='sm'>
-              Tareas pendientes de {member?.name || 'la persona seleccionada'}
+              {MEMBER_TASKS_TITLE[memberStatusFilter]} {member?.name || 'la persona seleccionada'}
               {member?.isSelf ? ' (Yo)' : ''}
             </Text>
             {!memberTasksLoading && (
@@ -398,6 +445,18 @@ export default function TeamTasksPanel({
               </Badge>
             )}
           </Group>
+          <SegmentedControl
+            size='xs'
+            radius='xl'
+            value={memberStatusFilter}
+            onChange={(value) => changeMemberStatusFilter(value as MemberStatusFilter)}
+            disabled={memberTasksLoading}
+            data={[
+              { value: 'pending', label: 'Pendientes' },
+              { value: 'resolved', label: 'Resueltas' },
+              { value: 'all', label: 'Todas' },
+            ]}
+          />
           <Button
             size='xs'
             variant='subtle'
@@ -422,7 +481,7 @@ export default function TeamTasksPanel({
         ) : memberTasks.length === 0 ? (
           !memberTasksError && (
             <Text size='sm' c='dimmed' ta='center' py='xl'>
-              No tiene tareas abiertas ni sin empezar
+              {MEMBER_TASKS_EMPTY[memberStatusFilter]}
             </Text>
           )
         ) : (
@@ -443,9 +502,12 @@ export default function TeamTasksPanel({
                     {task.subject_request}
                   </Text>
                   <Group justify='space-between' wrap='nowrap' gap='xs' mt={6}>
-                    <Text size='xs' c='dimmed'>
-                      {formatDate(task.created_at)}
-                    </Text>
+                    <div>
+                      <Text size='xs' c='dimmed'>
+                        {formatDate(task.created_at)}
+                      </Text>
+                      {renderResolvedDate(task)}
+                    </div>
                     {renderMemberTaskActions(task)}
                   </Group>
                 </Paper>
@@ -503,6 +565,7 @@ export default function TeamTasksPanel({
                         <Text size='sm' c='dimmed'>
                           {formatDate(task.created_at)}
                         </Text>
+                        {renderResolvedDate(task)}
                       </Table.Td>
                       <Table.Td>{renderMemberTaskActions(task)}</Table.Td>
                     </Table.Tr>
@@ -533,6 +596,7 @@ export default function TeamTasksPanel({
             setTeamDepartment(next);
             teamDepartmentRef.current = next;
             setSelectedTeamMember('');
+            setMemberStatusFilter('pending');
             setMemberTasks([]);
             setMemberTasksError(null);
             void fetchTeamMembers(next);

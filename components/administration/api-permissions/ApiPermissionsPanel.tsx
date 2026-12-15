@@ -16,6 +16,7 @@ import {
   IconChevronRight,
   IconCircleCheck,
   IconEye,
+  IconInfoCircle,
   IconPencil,
   IconClockPause,
   IconKey,
@@ -25,9 +26,11 @@ import {
   IconRefresh,
   IconSearch,
   IconShieldCheck,
+  IconTable,
   IconX,
 } from '@tabler/icons-react';
 import { ToneChip, avatarColor, initialsOf, panelStyles as ps, toneClass } from '@/components/ui/panel/Panel';
+import { API_SAP_INFO_URL } from '@/lib/api-sap-status/servers';
 import {
   API_ACCESS_MODE_LABELS,
   API_CLIENT_FILTERS,
@@ -45,7 +48,7 @@ import {
 } from '@/lib/api-permissions/constants';
 import { useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
-import { apiClientPath } from './ApiClientPage';
+import { API_SAP_LIST_PATH, apiClientPath } from './ApiClientPage';
 import { readApiClientsCache, writeApiClientsCache } from './apiClientsCache';
 import { ActionSheet, TonePill, TypeIcon } from './InsetList';
 import s from './apiPermissions.module.css';
@@ -55,6 +58,8 @@ import { formatDateTime, formatRelative, unusedFor, type ApiClientItem, type Api
 const FILTER_KEY = 'kronos.permisosApi.filtro';
 const MAX_COMPANY_CHIPS = 2;
 const UNUSED_DAYS = 30;
+/** Nexo GSS report views and report users (2026-11-30). */
+const API_SAP_REPORT_VIEWS_PATH = `${API_SAP_LIST_PATH}/report-views`;
 
 function readFilter(): ApiClientFilter {
   try {
@@ -392,6 +397,7 @@ export default function ApiPermissionsPanel() {
               </TonePill>
               <Switch
                 size='sm'
+                label='Escritura'
                 aria-label={`Permitir escritura a ${client.name}`}
                 checked={client.accessMode === 'escritura'}
                 disabled={accessSaving === client.id}
@@ -403,24 +409,36 @@ export default function ApiPermissionsPanel() {
             </span>
           )}
           {usesApi && (
-            <span className={s.metric} title='Rutas permitidas'>
+            <span className={s.metric} title='Consultas y acciones de Nexo que tiene permitidas. Ábralo para verlas o cambiarlas.'>
               <IconShieldCheck size={14} />
               <span className={s.metricStrong}>{permissions}</span>
-              <span className={s.metricQuiet}>{permissions === 1 ? 'ruta' : 'rutas'}</span>
+              <span className={s.metricQuiet}>{permissions === 1 ? 'permiso' : 'permisos'}</span>
             </span>
           )}
           {!usesApi ? null : liveKeys === 0 ? (
-            <TonePill tone={onlyExpired ? 'critical' : 'warning'} icon={<IconKeyOff size={12} />}>
-              {onlyExpired ? 'Llave vencida' : 'Sin llave'}
-            </TonePill>
+            <span
+              title={
+                onlyExpired
+                  ? 'Su llave venció: no puede conectarse a Nexo hasta que le cree una nueva.'
+                  : 'Todavía no tiene llave: no puede conectarse a Nexo hasta que le cree una.'
+              }
+            >
+              <TonePill tone={onlyExpired ? 'critical' : 'warning'} icon={<IconKeyOff size={12} />}>
+                {onlyExpired ? 'Llave vencida' : 'Sin llave'}
+              </TonePill>
+            </span>
           ) : (
-            <span className={s.metric} title='Llaves activas'>
+            <span className={s.metric} title='Llaves activas: la contraseña con la que se conecta a Nexo.'>
               <IconKey size={14} />
               <span className={s.metricStrong}>{liveKeys}</span>
+              <span className={s.metricQuiet}>{liveKeys === 1 ? 'llave' : 'llaves'}</span>
             </span>
           )}
           {usesApi && (
-            <span className={s.metricQuiet} title={client.lastUsedAt ? `Último uso: ${formatDateTime(client.lastUsedAt)}` : undefined}>
+            <span
+              className={s.metricQuiet}
+              title={client.lastUsedAt ? `Última conexión: ${formatDateTime(client.lastUsedAt)}` : 'Nunca ha usado su llave.'}
+            >
               {formatRelative(client.lastUsedAt)}
             </span>
           )}
@@ -437,14 +455,25 @@ export default function ApiPermissionsPanel() {
         <div style={{ minWidth: 0, flex: '1 1 280px' }}>
           <span className={ps.eyebrow}>
             <IconApi size={14} />
-            API SAP
+            Nexo GSS
           </span>
           <h2 className={s.pageTitle}>Quiénes tienen acceso</h2>
-          <p className={s.pageSub}>Agentes, México, portal u otros: rutas y lectura o escritura.</p>
+          <p className={s.pageSub}>
+            Quién puede consultar SAP a través de Nexo (agentes, personas de México, el portal y otros sistemas), qué puede ver
+            y si puede escribir.
+          </p>
         </div>
-        <Button leftSection={<IconPlus size={16} />} onClick={openNew} disabled={!data} className={s.press}>
-          Dar acceso
-        </Button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Button variant='light' leftSection={<IconInfoCircle size={16} />} onClick={() => router.push(API_SAP_INFO_URL)} className={s.press}>
+            Qué es y estado
+          </Button>
+          <Button variant='light' leftSection={<IconTable size={16} />} onClick={() => router.push(API_SAP_REPORT_VIEWS_PATH)} className={s.press}>
+            Vistas y reportes
+          </Button>
+          <Button leftSection={<IconPlus size={16} />} onClick={openNew} disabled={!data} className={s.press}>
+            Dar acceso
+          </Button>
+        </div>
       </header>
 
       {error && (
@@ -483,9 +512,34 @@ export default function ApiPermissionsPanel() {
               tone={summary.unused > 0 ? 'warning' : 'idle'}
               icon={<IconClockPause size={18} />}
               value={summary.unused}
-              label={`Sin uso en ${UNUSED_DAYS} días`}
+              label={`Sin conectarse en ${UNUSED_DAYS} días`}
             />
           </div>
+
+          <details className={s.legend}>
+            <summary className={s.legendSummary}>
+              <IconInfoCircle size={15} /> ¿Cómo leer esta lista?
+            </summary>
+            <ul className={s.legendList}>
+              <li>
+                <strong>Solo lectura / Escritura:</strong> con el interruptor «Escritura» apagado solo consulta; encendido puede
+                además crear o cambiar datos con los permisos de escritura que le marque.
+              </li>
+              <li>
+                <strong>Permisos:</strong> cuántas consultas y acciones de Nexo tiene permitidas. Ábralo para ver cuáles.
+              </li>
+              <li>
+                <strong>Llaves:</strong> la contraseña con la que se conecta. «Sin llave» o «Llave vencida»: hoy no puede entrar.
+              </li>
+              <li>
+                <strong>Última conexión:</strong> cuándo usó su llave por última vez. «Nunca se ha conectado»: tiene acceso pero no
+                lo ha usado.
+              </li>
+              <li>
+                <strong>Activo / Inactivo:</strong> un cliente inactivo no puede usar ninguna de sus llaves.
+              </li>
+            </ul>
+          </details>
 
           <div className={s.toolbar}>
             <div className={s.filterRow} role='tablist' aria-label='Filtrar por tipo'>

@@ -9,6 +9,8 @@ import {
 import { allowPublicHit, passkeyErrorResponse } from '../../../../../lib/auth/passkeys/http';
 import { loginOptions, relyingParty } from '../../../../../lib/auth/passkeys/service';
 
+// api-auth-audit: public login step: passkey challenge before there is a session; rate limited per IP, same answer for everyone
+
 /**
  * POST /api/passkeys/login/options (PÚBLICA, sin sesión) → reto para entrar con biométrico.
  * No revela nada de los usuarios: no recibe correo y devuelve las mismas opciones a todos.

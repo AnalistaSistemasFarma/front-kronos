@@ -1,6 +1,53 @@
-import { mixHex } from './colorMath';
-import { appearanceFromHex, tuneAccent } from './customPalette';
-import type { PaletteVars } from './palettes';
+import type { MantineColorsTuple } from '@mantine/core';
+import { hexToHsl, hslToHex, mixHex, normalizeHex } from './colorMath';
+import { contrastRatio } from './contrast';
+import type { PaletteMode, PaletteVars } from './palettes';
+
+/*
+ * Two-tone palettes keep their ORIGINAL color math (2026-12-07). The free color theme moved to
+ * exact colors (customPalette.ts); sharing that code changed every duo palette's tones (dark
+ * background turned wine-colored, buttons darker). These are the pre-change formulas, verbatim.
+ */
+
+/** Adjusts the tone until the accent reaches AA contrast (>= 4.5:1) against the background. */
+function duoTuneAccent(hex: string, bg: string, mode: PaletteMode): string {
+  const hsl = hexToHsl(hex);
+  const h = hsl[0];
+  let s = hsl[1];
+  let l = hsl[2];
+  s = Math.max(38, Math.min(82, s));
+  if (mode === 'light') {
+    l = Math.min(l, 42);
+    while (contrastRatio(hslToHex(h, s, l), bg) < 4.5 && l > 10) l -= 2;
+  } else {
+    l = Math.max(l, 58);
+    while (contrastRatio(hslToHex(h, s, l), bg) < 4.5 && l < 90) l += 2;
+  }
+  return hslToHex(h, s, l);
+}
+
+/** Dark mode: navy page with a subtle tint of the accent + AA accent. */
+function duoDarkAppearance(hex: string): PaletteVars {
+  const color = normalizeHex(hex) ?? '#2563eb';
+  const bg = mixHex('#151c2e', color, 0.16);
+  const accent = duoTuneAccent(color, bg, 'dark');
+  return {
+    bg,
+    surface: mixHex('#1f2840', color, 0.18),
+    surfaceRaised: mixHex('#283352', color, 0.2),
+    header: mixHex('#121824', color, 0.14),
+    accent,
+    accentHover: mixHex(accent, '#ffffff', 0.14),
+  };
+}
+
+/** Mantine `custom` scale of a two-tone palette (fixed lightness steps, default primary shade). */
+export function duoMantineTuple(hex: string): MantineColorsTuple {
+  const color = normalizeHex(hex) ?? '#2563eb';
+  const [h, s] = hexToHsl(color);
+  const lights = [96, 90, 80, 68, 56, 46, 38, 30, 22, 14];
+  return lights.map((l) => hslToHex(h, Math.max(35, s), l)) as unknown as MantineColorsTuple;
+}
 
 /**
  * Combinaciones de dos tonos (como los temas de Chrome): un tono fuerte para botones y acentos,
@@ -51,7 +98,7 @@ export function appearanceFromDuo(duo: Pick<DuoPalette, 'accent' | 'pastel'>): {
   const bg = duo.pastel;
   const surface = mixHex('#ffffff', duo.pastel, 0.45);
   const raised = mixHex('#ffffff', duo.pastel, 0.3);
-  const accent = tuneAccent(duo.accent, bg, 'light');
+  const accent = duoTuneAccent(duo.accent, bg, 'light');
   return {
     light: {
       bg,
@@ -61,6 +108,6 @@ export function appearanceFromDuo(duo: Pick<DuoPalette, 'accent' | 'pastel'>): {
       accent,
       accentHover: mixHex(accent, '#000000', 0.12),
     },
-    dark: appearanceFromHex(duo.accent).dark,
+    dark: duoDarkAppearance(duo.accent),
   };
 }

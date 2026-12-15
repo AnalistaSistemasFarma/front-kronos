@@ -3,10 +3,10 @@ import { advanceSequentialTask } from './advanceSequentialTask.js';
 import { classifyRows, type DateTrackingConfig } from './followups';
 
 /**
- * job_type «workflow_followups» (2026-11-26), todos los días a las 6:00 a. m.:
- *  1. crea las tareas DIFERIDAS que ya llegaron a su fecha (p. ej. verificación de eficacia a los 90 días);
- *  2. avisa en la campana las fechas comprometidas por vencer (N días hábiles antes) y las vencidas de las solicitudes
- *     abiertas de los flujos que tienen seguimiento de fechas.
+ * job_type «workflow_followups» (2026-11-26), every day at 6:00 a.m.:
+ *  1. creates the DEFERRED tasks whose date has arrived (e.g. effectiveness check after 90 days);
+ *  2. sends bell notices for committed dates about to expire (N business days before) and overdue ones, for the open
+ *     requests of the flows with date follow-up.
  */
 export async function runWorkflowFollowups(): Promise<{ ref: string; detail: string }> {
   const { notifyCommittedDates } = await import('../notificationEvents.js');

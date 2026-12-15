@@ -2,18 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
 import { appendImagesToPdf, isAppendableImage } from './appendImages';
 
-/** Anexo de imágenes del informe (2026-11-26, Calidad OLP). */
+/** Image appendix of the report (2026-11-26, Calidad OLP). */
 const PNG_1x1 = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
 
-describe('Plantillas · anexo de imágenes', () => {
-  it('solo JPG y PNG', () => {
+describe('Templates · image appendix', () => {
+  it('only JPG and PNG', () => {
     expect(isAppendableImage('foto.JPG')).toBe(true);
     expect(isAppendableImage('foto.png')).toBe(true);
     expect(isAppendableImage('foto.webp')).toBe(false);
     expect(isAppendableImage('informe.pdf')).toBe(false);
   });
 
-  it('agrega una página por imagen válida y omite las dañadas o de otro tipo', async () => {
+  it('adds one page per valid image and skips broken or other files', async () => {
     const base = await PDFDocument.create();
     base.addPage();
     const bytes = await base.save();

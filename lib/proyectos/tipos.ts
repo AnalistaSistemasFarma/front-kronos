@@ -7,6 +7,8 @@
  */
 import type { ProjectCapabilities, ProjectProfile, ProjectRole } from '../chat/projects-rules';
 import type { EstadoAgenteProyectoDto } from './estado-agente';
+import type { ProjectHealth, ProjectStatus } from './schedule-rules';
+import type { ProjectPriority } from './priority-rules';
 
 export type { ProjectCapabilities, ProjectRole };
 
@@ -20,6 +22,11 @@ export interface PersonaDto {
   name: string;
 }
 
+/** A person shown with an avatar (photo or initials), e.g. a project responsible (2026-12-10). */
+export interface PersonaAvatarDto extends PersonaDto {
+  avatarUrl: string | null;
+}
+
 /** Lo mínimo para pintar un agente (avatar y nombre). */
 export interface AgenteMiniDto {
   idAgent: number;
@@ -28,6 +35,34 @@ export interface AgenteMiniDto {
   handle: string | null;
   avatarUrl: string | null;
   avatarVersion: number | null;
+}
+
+/**
+ * Project schedule (2026-12-10): dates, status, progress and health. Rules in schedule-rules.ts.
+ * Dates are YYYY-MM-DD. When the database has no dates yet (before the backfill) the server
+ * sends the suggested ones with datesSuggested = true.
+ */
+export interface ProjectScheduleDto {
+  startDate: string;
+  plannedEndDate: string;
+  actualEndDate: string | null;
+  status: ProjectStatus;
+  /** Progress shown (manual value, else computed, else 0; finished = 100). */
+  progress: number;
+  /** Progress computed from the schedule tasks; null without tasks. */
+  computedProgress: number | null;
+  /** Manual progress set by the owner; null = computed. */
+  progressOverride: number | null;
+  health: ProjectHealth;
+  /** The dates were suggested (backfill) and nobody confirmed them yet. */
+  datesSuggested: boolean;
+  /** Today in Bogotá, the reference for the health. */
+  today: string;
+  /**
+   * Project priority (2026-12-11): critical | high | medium | low, null = "Sin prioridad".
+   * Optional: an older response does not carry it and it reads as "Sin prioridad".
+   */
+  priority?: ProjectPriority | null;
 }
 
 /** Agente que el dueño PUEDE designar en una empresa, con los perfiles que admite. */
@@ -78,6 +113,35 @@ export interface ProyectoResumenDto {
    * Optional: an older response does not carry it and it reads as not muted.
    */
   muted?: boolean;
+  /**
+   * Logo version (its updated_at) or null without a logo (2026-12-03). The image is at
+   * projectLogoUrl(idProject, logoVersion). Optional: an older response shows the initials.
+   */
+  logoVersion?: string | null;
+  /** Dates, status, progress and health (2026-12-10). Optional: an older response does not carry it. */
+  schedule?: ProjectScheduleDto;
+  /**
+   * The person can change dates, status, progress and priority: the owner or a SynerLink admin,
+   * never on an archived project (2026-12-10; on the list since 2026-12-11 for the priority menu).
+   */
+  canEditSchedule?: boolean;
+  /** Project owner (2026-12-10), for the portfolio owner filter. */
+  owner?: PersonaDto | null;
+  /**
+   * Project responsibles (2026-12-10): the people shown as avatars on the portfolio and used by the
+   * "Responsable" filter. Today the owner (the only leading role). Optional: an older response does not carry it.
+   */
+  responsibles?: PersonaAvatarDto[];
+  /**
+   * Portfolio preview (2026-12-11), all optional (an older response does not carry them):
+   * members with avatars (owner first, up to 12; memberCount has the total), open schedule tasks,
+   * linked requests and emails, and the last activity (project update or last conversation message).
+   */
+  members?: PersonaAvatarDto[];
+  openTaskCount?: number;
+  requestCount?: number;
+  emailCount?: number;
+  lastActivityAt?: string | null;
 }
 
 export interface ListaProyectosDto {

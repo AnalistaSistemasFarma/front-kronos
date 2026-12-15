@@ -1,0 +1,31 @@
+/* StatusBadge. CSS Module (not styled-jsx) so it applies from the first paint. */
+
+.badge:hover {
+  transform: scale(1.05);
+  z-index: 10;
+}
+
+.pulse {
+  animation: badgePulse 2s infinite;
+}
+
+@keyframes badgePulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.8;
+    transform: scale(1.05);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse {
+    animation: none;
+  }
+  .badge:hover {
+    transform: none;
+  }
+}

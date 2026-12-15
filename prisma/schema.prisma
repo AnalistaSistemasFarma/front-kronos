@@ -47,56 +47,56 @@ model Session {
 }
 
 model User {
-  id                      String                   @id @default(cuid())
-  name                    String?
-  email                   String                   @unique
-  emailVerified           DateTime?
-  image                   String?
-  password                String?
-  createdAt               DateTime                 @default(now())
-  isActive                Boolean                  @default(true)
-  role                    String                   @default("user")
-  phone                   String?
-  identification          String?
+  id                        String                   @id @default(cuid())
+  name                      String?
+  email                     String                   @unique
+  emailVerified             DateTime?
+  image                     String?
+  password                  String?
+  createdAt                 DateTime                 @default(now())
+  isActive                  Boolean                  @default(true)
+  role                      String                   @default("user")
+  phone                     String?
+  identification            String?
   // NIT del proveedor. Solo lo tienen los usuarios con role = "supplier" (proveedores
   // externos que ingresan por /proveedor/login). Es el identificador con el que se
   // scopea TODA su información del lado del servidor. Nullable porque los usuarios
   // internos no tienen NIT. La unicidad se garantiza con un índice ÚNICO FILTRADO
   // (WHERE nit IS NOT NULL) creado en la migración; no se declara @unique aquí porque
   // SQL Server solo admite un único NULL en un índice único no filtrado.
-  nit                     String?
-  id_user_sapsend         Int?
-  themePalette            String?                  @default("gss")
-  colorScheme             String?                  @default("light")
+  nit                       String?
+  id_user_sapsend           Int?
+  themePalette              String?                  @default("gss")
+  colorScheme               String?                  @default("light")
   // Tipografía elegida por el usuario. Es una CLAVE del catálogo de
   // lib/theme/fonts.ts, no una cadena CSS: así el valor que llega de la base
   // nunca puede inyectar CSS arbitrario en :root.
-  uiFont                  String?                  @default("sistema")
-  accounts                Account[]
-  companyUsers            CompanyUser[]
-  departmentUsers         DepartmentUser[]
-  userTypesAuthorizations UserTypesAuthorization[]
-  sessions                Session[]
-  auditLogs               UserAuditLog[]
-  passkeys                UserPasskey[]
+  uiFont                    String?                  @default("sistema")
+  accounts                  Account[]
+  companyUsers              CompanyUser[]
+  departmentUsers           DepartmentUser[]
+  userTypesAuthorizations   UserTypesAuthorization[]
+  sessions                  Session[]
+  auditLogs                 UserAuditLog[]
+  passkeys                  UserPasskey[]
   // Modulo "Asistentes IA" (chat de agentes) — back-relations requeridas por Prisma.
-  chatConversations       ChatConversation[]       @relation("ChatConversationUser")
-  chatGroupsCreated       ChatConversation[]       @relation("ChatConversationCreator")
-  chatParticipations      ChatParticipant[]
-  chatMessagesAuthored    ChatMessage[]            @relation("ChatMessageUserAuthor")
-  chatPins                ChatPin[]
+  chatConversations         ChatConversation[]       @relation("ChatConversationUser")
+  chatGroupsCreated         ChatConversation[]       @relation("ChatConversationCreator")
+  chatParticipations        ChatParticipant[]
+  chatMessagesAuthored      ChatMessage[]            @relation("ChatMessageUserAuthor")
+  chatPins                  ChatPin[]
   // Proyectos (hilos de agente) del chat — F1 piloto 2026-10-17.
-  chatProjectsCreated     ChatProject[]            @relation("ChatProjectCreator")
-  chatProjectMemberships  ChatProjectMember[]
+  chatProjectsCreated       ChatProject[]            @relation("ChatProjectCreator")
+  chatProjectMemberships    ChatProjectMember[]
   // Módulo «Proyectos» (2026-10-18): vínculos que hizo esta persona.
-  chatProjectEmailsLinked   ChatProjectEmail[]   @relation("ChatProjectEmailLinker")
-  chatProjectRequestsLinked ChatProjectRequest[] @relation("ChatProjectRequestLinker")
+  chatProjectEmailsLinked   ChatProjectEmail[]       @relation("ChatProjectEmailLinker")
+  chatProjectRequestsLinked ChatProjectRequest[]     @relation("ChatProjectRequestLinker")
   // Reacciones y stickers del chat (2026-10-20).
   chatReactions             ChatMessageReaction[]
-  chatStickersCreated       ChatSticker[]        @relation("ChatStickerCreator")
+  chatStickersCreated       ChatSticker[]            @relation("ChatStickerCreator")
   /// «Mis stickers» (2026-10-21).
-  chatStickersPersonales    ChatStickerPersonal[] @relation("ChatStickerPersonalOwner")
-  chatStickersRevisados     ChatStickerPersonal[] @relation("ChatStickerPersonalReviewer")
+  chatStickersPersonales    ChatStickerPersonal[]    @relation("ChatStickerPersonalOwner")
+  chatStickersRevisados     ChatStickerPersonal[]    @relation("ChatStickerPersonalReviewer")
 
   @@map("user")
   @@schema("dbo")
@@ -113,53 +113,53 @@ model VerificationToken {
 }
 
 model Company {
-  id_company      Int                @id @default(autoincrement())
-  company         String
-  company_logo    String?
-  companyUsers    CompanyUser[]
-  sap_endpoints   sap_endpoints[]
-  cargoAliases    CargoAlias[]
-  cargoJerarquias CargoJerarquia[]
+  id_company              Int                      @id @default(autoincrement())
+  company                 String
+  company_logo            String?
+  companyUsers            CompanyUser[]
+  sap_endpoints           sap_endpoints[]
+  cargoAliases            CargoAlias[]
+  cargoJerarquias         CargoJerarquia[]
   // Modulo "Asistentes IA" (chat de agentes) — back-relations requeridas por Prisma.
-  agentCompanies  AgentCompany[]
-  chatGroups      ChatConversation[]
-  chatProjects    ChatProject[]
+  agentCompanies          AgentCompany[]
+  chatGroups              ChatConversation[]
+  chatProjects            ChatProject[]
   // Configuración de «Proyectos» por empresa (2026-10-20): qué agentes trabajan en proyectos.
   chatProjectAgentConfigs ChatProjectAgentConfig[]
   // Stickers propios de la empresa en el chat (2026-10-20; la pantalla de carga queda para después).
-  chatStickers    ChatSticker[]
-  chatStickersPropuestos ChatStickerPersonal[]
+  chatStickers            ChatSticker[]
+  chatStickersPropuestos  ChatStickerPersonal[]
   // SGC documental — configuración de activación por empresa (esquema `sgc`).
-  sgcCompanyConfig SgcCompanyConfig?
+  sgcCompanyConfig        SgcCompanyConfig?
   // Órdenes de Trabajo (bitácora de proceso de planta, 2026-10-13).
-  otActividades    OtActividad[]
-  otOrdenesTrabajo OtOrdenTrabajo[]
-  otOperadores     OtOperador[]
-  otAreas          OtArea[]
-  otResponsables   OtResponsable[]
-  otConfig         OtConfig?
+  otActividades           OtActividad[]
+  otOrdenesTrabajo        OtOrdenTrabajo[]
+  otOperadores            OtOperador[]
+  otAreas                 OtArea[]
+  otResponsables          OtResponsable[]
+  otConfig                OtConfig?
   // Vitrina Comercial (sprint V2, 2026-10-22): catálogo comercial por empresa.
-  vitrinaPresentaciones VitrinaPresentacion[]
-  vitrinaCodigosSap     VitrinaCodigoSap[]
-  vitrinaHistorial      VitrinaHistorial[]
+  vitrinaPresentaciones   VitrinaPresentacion[]
+  vitrinaCodigosSap       VitrinaCodigoSap[]
+  vitrinaHistorial        VitrinaHistorial[]
   // Vitrina Comercial (2026-10-23): líneas comerciales propias de la empresa.
-  vitrinaLineas         VitrinaLineaComercial[]
+  vitrinaLineas           VitrinaLineaComercial[]
 
   @@map("company")
   @@schema("dbo")
 }
 
 model CompanyUser {
-  id_company_user Int                     @id @default(autoincrement())
-  id_company      Int
-  id_user         String
+  id_company_user       Int                     @id @default(autoincrement())
+  id_company            Int
+  id_user               String
   /// Perfil del usuario en el SAPSEND de ESTA empresa (cada tenant numera los suyos). Compras: U_SEND_UserId.
   id_user_sapsend       Int?
   /// Departamento del usuario en el SAPSEND de ESTA empresa. Compras: U_SEND_Dep (texto en SAP).
   id_department_sapsend Int?
-  company         Company                 @relation(fields: [id_company], references: [id_company], onDelete: Cascade)
-  user            User                    @relation(fields: [id_user], references: [id], onDelete: Cascade)
-  subprocesses    SubprocessUserCompany[]
+  company               Company                 @relation(fields: [id_company], references: [id_company], onDelete: Cascade)
+  user                  User                    @relation(fields: [id_user], references: [id], onDelete: Cascade)
+  subprocesses          SubprocessUserCompany[]
 
   @@map("company_user")
   @@schema("dbo")
@@ -272,10 +272,10 @@ model Active {
 }
 
 model Department {
-  id_department   Int              @id @default(autoincrement())
-  department      String           @unique
-  cases           Case[]
-  departmentUsers DepartmentUser[]
+  id_department       Int                        @id @default(autoincrement())
+  department          String                     @unique
+  cases               Case[]
+  departmentUsers     DepartmentUser[]
   // SGC documental (esquema `sgc`) — back-relations requeridas por Prisma; no cambian dbo.department.
   sgcProcesses        SgcProcessMap[]
   sgcOwnedDocuments   SgcDocument[]
@@ -434,6 +434,7 @@ model sap_endpoints {
   // empresa (ej. ART_CHG_LOG en OLP). Null = la empresa no registra el log.
   articles_log_object           String?
   company                       Company  @relation(fields: [id_company], references: [id_company], onDelete: Cascade)
+
   @@schema("dbo")
 }
 
@@ -733,36 +734,36 @@ model Agent {
   id_subprocess     Int?
   created_at        DateTime  @default(now())
 
-  subprocess       Subprocess?           @relation(fields: [id_subprocess], references: [id_subprocess], onDelete: NoAction, onUpdate: NoAction)
-  companies        AgentCompany[]
-  conversations    ChatConversation[]
-  participations   ChatParticipant[]
-  messagesAuthored ChatMessage[]         @relation("ChatMessageAgentAuthor")
-  deliveries       ChatMessageDelivery[]
-  statuses         ChatAgentStatus[]
-  turnUsage        ChatAgentTurnUsage[]
+  subprocess          Subprocess?              @relation(fields: [id_subprocess], references: [id_subprocess], onDelete: NoAction, onUpdate: NoAction)
+  companies           AgentCompany[]
+  conversations       ChatConversation[]
+  participations      ChatParticipant[]
+  messagesAuthored    ChatMessage[]            @relation("ChatMessageAgentAuthor")
+  deliveries          ChatMessageDelivery[]
+  statuses            ChatAgentStatus[]
+  turnUsage           ChatAgentTurnUsage[]
   // Medidor del consumo de Anthropic (2026-10-22): último cupo reportado por el puente.
-  quota            ChatAgentQuota?
+  quota               ChatAgentQuota?
   // Auditoría de agentes → Inventario (F1): back-relations requeridas por Prisma.
-  inventories      AgentInventory[]
-  auditFindings    AgentAuditFinding[]
+  inventories         AgentInventory[]
+  auditFindings       AgentAuditFinding[]
   // Auditoría de agentes → Hoja de vida (F2): back-relations requeridas por Prisma.
-  profile          AgentProfile?
-  metricsDaily     AgentMetricsDaily[]
-  cvEntries        AgentCvEntry[]
-  cvSummaries      AgentCvSummary[]
+  profile             AgentProfile?
+  metricsDaily        AgentMetricsDaily[]
+  cvEntries           AgentCvEntry[]
+  cvSummaries         AgentCvSummary[]
   // Hoja de vida completa (incremento 1, 2026-10-20): back-relations requeridas por Prisma.
-  governance       AgentGovernance?
-  cvCases          AgentCvCase[]
-  externalFindings AgentExternalFinding[]
+  governance          AgentGovernance?
+  cvCases             AgentCvCase[]
+  externalFindings    AgentExternalFinding[]
   // Proyectos (hilos de agente) del chat — F1 piloto 2026-10-17.
-  projects         ChatProject[]
+  projects            ChatProject[]
   // Módulo «Proyectos» (2026-10-18): proyectos donde está designado.
   projectDesignations ChatProjectAgent[]
   // Configuración de «Proyectos» por empresa (2026-10-20).
   projectConfigs      ChatProjectAgentConfig[]
-  mesasModeradas    ChatProjectMesa[]       @relation("MesaModerador")
-  mesasParticipante ChatProjectMesaAgente[] @relation("MesaParticipante")
+  mesasModeradas      ChatProjectMesa[]        @relation("MesaModerador")
+  mesasParticipante   ChatProjectMesaAgente[]  @relation("MesaParticipante")
 
   @@unique([code])
   @@map("agent")
@@ -851,7 +852,7 @@ model ChatConversation {
   turnUsage    ChatAgentTurnUsage[]
   /// Solo en 'project': hasta dónde leyó cada miembro (icono de la cabecera).
   projectReads ChatProjectRead[]
-  mesa ChatProjectMesa?
+  mesa         ChatProjectMesa?
 
   @@index([id_user, archived, last_message_at(sort: Desc)])
   @@index([id_agent])
@@ -926,37 +927,56 @@ model ChatPin {
 
 /// Proyecto (hilo de agente). No se borra: se archiva.
 model ChatProject {
-  id_project   Int      @id @default(autoincrement())
-  name         String   @db.NVarChar(120)
+  id_project          Int       @id @default(autoincrement())
+  name                String    @db.NVarChar(120)
   /// «Agente con el que se creó». NULL = proyecto creado SIN asistente
   /// (2026-11-10, Nicolás Rivera: «que existan los 2 caminos»); los agentes se
   /// pueden agregar después (chat_project_agent manda el acceso, no esta columna).
-  id_agent     Int?
+  id_agent            Int?
   /// Empresa del proyecto. Es la del PERMISO: dueño y miembros deben tener el
   /// agente habilitado en esta empresa.
-  id_company   Int
+  id_company          Int
   /// Perfil de CONECTORES del puente (clave del catálogo de
   /// lib/chat/projects-rules.ts, p. ej. 'farmalogica'). Se fija al crear el
   /// proyecto y no cambia: cambiar el alcance de datos a mitad de un hilo
   /// dejaría una sesión con contexto de otra empresa.
-  profile      String   @db.NVarChar(40)
+  profile             String    @db.NVarChar(40)
   /// Instrucciones del proyecto (Markdown crudo). El puente las escribe en el
   /// CLAUDE.md de la carpeta del hilo.
-  instructions String?  @db.NVarChar(Max)
+  instructions        String?   @db.NVarChar(Max)
   /// Una o dos líneas de qué se trata (la ven todos los miembros en la lista).
-  description  String?  @db.NVarChar(1000)
-  created_by   String   @db.NVarChar(1000)
-  archived     Boolean  @default(false)
+  description         String?   @db.NVarChar(1000)
+  created_by          String    @db.NVarChar(1000)
+  archived            Boolean   @default(false)
   /// Equipo de subagentes (F2, 2026-10-18): el dueño lo apaga sin borrar el equipo.
-  team_enabled      Boolean @default(true)
+  team_enabled        Boolean   @default(true)
   /// Subagentes a la vez en un turno (1 a 5). El puente lo acota con su propio tope.
-  team_max_parallel Int     @default(3) @db.TinyInt
-  created_at   DateTime @default(now())
-  updated_at   DateTime @updatedAt
+  team_max_parallel   Int       @default(3) @db.TinyInt
+  /// Project schedule (2026-12-10): start and planned end (required by the API on create),
+  /// real end when finished or cancelled. Rules: lib/proyectos/schedule-rules.ts.
+  /// Script: prisma/manual/2026-12-10-project-schedule-*.sql (CHECK constraints live there).
+  start_date          DateTime? @db.Date
+  planned_end_date    DateTime? @db.Date
+  actual_end_date     DateTime? @db.Date
+  /// 'planned' | 'in_progress' | 'on_hold' | 'finished' | 'cancelled' (CHECK in the database).
+  status              String    @default("in_progress", map: "chat_project_status_df") @db.NVarChar(20)
+  /// Manual progress 0-100; NULL = computed from the schedule tasks.
+  progress_override   Int?      @db.TinyInt
+  /// True when the dates were suggested by the backfill and nobody confirmed them yet.
+  dates_suggested     Boolean   @default(false, map: "chat_project_dates_suggested_df")
+  schedule_updated_by String?   @db.NVarChar(320)
+  schedule_updated_at DateTime? @db.DateTime2
+  /// Project priority (2026-12-11): 'critical' | 'high' | 'medium' | 'low'; NULL = "Sin prioridad".
+  /// Rules: lib/proyectos/priority-rules.ts. CHECK chat_project_priority_ck lives in
+  /// prisma/manual/2026-12-11-project-priority-*.sql (migration 20261211150000_project_priority).
+  /// Changes are audited in schedule_updated_by / schedule_updated_at.
+  priority            String?   @db.NVarChar(10)
+  created_at          DateTime  @default(now())
+  updated_at          DateTime  @updatedAt
 
-  agent         Agent?                @relation(fields: [id_agent], references: [id_agent], onDelete: NoAction, onUpdate: NoAction)
-  company       Company               @relation(fields: [id_company], references: [id_company], onDelete: NoAction, onUpdate: NoAction)
-  creator       User                  @relation("ChatProjectCreator", fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  agent         Agent?                       @relation(fields: [id_agent], references: [id_agent], onDelete: NoAction, onUpdate: NoAction)
+  company       Company                      @relation(fields: [id_company], references: [id_company], onDelete: NoAction, onUpdate: NoAction)
+  creator       User                         @relation("ChatProjectCreator", fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   members       ChatProjectMember[]
   files         ChatProjectFile[]
   folders       ChatProjectFolder[]
@@ -973,17 +993,35 @@ model ChatProject {
   // Permisos de los agentes (2026-10-20): nivel de código, repos y autorizadores de pases.
   agentPolicy   ChatProjectAgentPolicy?
   policyRepos   ChatProjectAgentPolicyRepo[]
-  mesas ChatProjectMesa[]
-  matrices ChatProjectMatrix[]
+  mesas         ChatProjectMesa[]
+  matrices      ChatProjectMatrix[]
   /// People who muted this project's notifications (2026-11-23).
-  mutes    ChatProjectMute[]
+  mutes         ChatProjectMute[]
   /// Meetings assigned to the project and «whole series» rules (2026-11-24).
-  meetings     ChatProjectMeeting[]
-  meetingRules ChatProjectMeetingRule[]
+  meetings      ChatProjectMeeting[]
+  meetingRules  ChatProjectMeetingRule[]
+  /// Project logo (2026-12-03).
+  logo          ChatProjectLogo?
 
   @@index([id_agent, archived])
   @@index([id_company])
   @@map("chat_project")
+  @@schema("dbo")
+}
+
+/// Project logo (2026-12-03): PNG, JPEG or WebP, max 256 KB, one per project. Separate table so the
+/// project list never loads the bytes (it only reads updated_at as the version). Code: lib/proyectos/logo.ts.
+/// Script: prisma/manual/2026-12-03-project-logo-*.sql.
+model ChatProjectLogo {
+  id_project   Int      @id(map: "chat_project_logo_pkey")
+  content_type String   @db.NVarChar(20)
+  image        Bytes    @db.VarBinary(Max)
+  updated_by   String   @db.NVarChar(320)
+  updated_at   DateTime @default(dbgenerated("sysutcdatetime()"), map: "chat_project_logo_updated_at_df") @db.DateTime2
+
+  project ChatProject @relation(fields: [id_project], references: [id_project], onDelete: Cascade, onUpdate: NoAction, map: "chat_project_logo_project_fkey")
+
+  @@map("chat_project_logo")
   @@schema("dbo")
 }
 
@@ -1298,7 +1336,7 @@ model ChatProjectMatrix {
   created_at        DateTime @default(now())
   updated_at        DateTime @default(now())
 
-  project   ChatProject               @relation(fields: [id_project], references: [id_project], onDelete: NoAction, onUpdate: NoAction, map: "chat_project_matrix_project_fkey")
+  project   ChatProject                @relation(fields: [id_project], references: [id_project], onDelete: NoAction, onUpdate: NoAction, map: "chat_project_matrix_project_fkey")
   versiones ChatProjectMatrixVersion[]
 
   @@index([id_project, archived], map: "chat_project_matrix_project_idx")
@@ -1476,14 +1514,14 @@ model ChatProjectEmail {
 /// foránea a requests_general (no está en este esquema), igual que
 /// email_thread_link. Quien la vincula debe participar en el caso.
 model ChatProjectRequest {
-  id_project_request Int      @id @default(autoincrement())
+  id_project_request Int       @id @default(autoincrement())
   id_project         Int
   id_request         Int
   id_company         Int
-  subject            String   @db.NVarChar(400)
-  process_name       String?  @db.NVarChar(200)
-  linked_by          String   @db.NVarChar(1000)
-  linked_at          DateTime @default(now())
+  subject            String    @db.NVarChar(400)
+  process_name       String?   @db.NVarChar(200)
+  linked_by          String    @db.NVarChar(1000)
+  linked_at          DateTime  @default(now())
   /// Cronograma (2026-10-18): fecha OBJETIVO que el proyecto le pone a la
   /// solicitud (SynerLink no tiene fecha de vencimiento por caso). La fijan el
   /// dueño o un editor; el cambio queda en chat_project_event.
@@ -1877,18 +1915,18 @@ model ChatProjectConversationLog {
 /// base garantiza que exactamente una de las dos columnas venga con valor,
 /// para que no dependa de que cada endpoint se acuerde de validarlo.
 model ChatParticipant {
-  id_participant       Int      @id @default(autoincrement())
+  id_participant       Int       @id @default(autoincrement())
   id_conversation      Int
-  id_user              String?  @db.NVarChar(1000)
+  id_user              String?   @db.NVarChar(1000)
   id_agent             Int?
   /// 'owner' = puede agregar y quitar integrantes. 'member' = solo participa.
-  role                 String   @default("member") @db.NVarChar(20)
+  role                 String    @default("member") @db.NVarChar(20)
   /// Id del último mensaje que esta persona ya vio. Es la marca de agua con la
   /// que se cuentan sus no leídos: `chat_message.read_at` no sirve en un grupo
   /// porque es una sola columna por mensaje y el primero que leyera lo daría
   /// por leído para todos los demás. NULL = nunca ha abierto el grupo.
   last_read_message_id Int?
-  added_at             DateTime @default(now())
+  added_at             DateTime  @default(now())
   /// Último zumbido que ESTA persona envió en este hilo. El límite de "uno cada
   /// 30 s" es un UPDATE atómico sobre esta columna (lib/chat/nudge.ts): vale
   /// igual con las dos instancias de producción, sin estado en memoria.
@@ -1896,7 +1934,7 @@ model ChatParticipant {
   /// Esta persona silenció los zumbidos de ESTE hilo. El remitente no se
   /// entera (decisión D5): su zumbido queda escrito, solo que aquí no suena,
   /// no sacude y no manda push.
-  nudges_muted         Boolean  @default(false)
+  nudges_muted         Boolean   @default(false)
 
   conversation ChatConversation @relation(fields: [id_conversation], references: [id], onDelete: Cascade)
   user         User?            @relation(fields: [id_user], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -1985,32 +2023,32 @@ model PortalAccessCode {
 
 /// Un curso.
 model PortalCourse {
-  id          Int      @id @default(autoincrement())
-  title       String   @db.NVarChar(255)
-  description String?  @db.NVarChar(Max)
-  active      Boolean  @default(true)
+  id               Int       @id @default(autoincrement())
+  title            String    @db.NVarChar(255)
+  description      String?   @db.NVarChar(Max)
+  active           Boolean   @default(true)
   /// Correo de quien lo creó (el formador).
-  created_by  String   @db.NVarChar(255)
-  created_at  DateTime @default(now())
-  updated_at  DateTime @default(now()) @updatedAt
+  created_by       String    @db.NVarChar(255)
+  created_at       DateTime  @default(now())
+  updated_at       DateTime  @default(now()) @updatedAt
   /// Carpeta del curso dentro de FORMACION en SharePoint (`<slug>-<id>`).
   /// Se fija en la primera subida y no cambia si el curso se renombra.
-  sp_folder_name String? @db.NVarChar(200)
+  sp_folder_name   String?   @db.NVarChar(200)
   /// Curso ELIMINADO por un formador (borrado LÓGICO; Cristian, 2026-10-22):
   /// deja de aparecer en todas las listas, pero sus inscripciones, intentos y
   /// certificados se conservan (los certificados siguen verificándose). Sus
   /// archivos de SharePoint NO se tocan: la carpeta FORMACION es compartida
   /// entre pruebas y producción. Quién y cuándo queda aquí como auditoría.
-  eliminado_at   DateTime?
-  eliminado_por  String? @db.NVarChar(255)
+  eliminado_at     DateTime?
+  eliminado_por    String?   @db.NVarChar(255)
   /// Empresa dueña del curso (módulo Formación, 2026-10-26). NULL = GSS: lo
   /// administra quien tenga el permiso de Formación en GSS.
   id_company_owner Int?
 
-  materials    PortalCourseMaterial[]
-  enrollments  PortalCourseEnrollment[]
-  certificates PortalCertificate[]
-  alcances     FormacionCursoAlcance[]
+  materials     PortalCourseMaterial[]
+  enrollments   PortalCourseEnrollment[]
+  certificates  PortalCertificate[]
+  alcances      FormacionCursoAlcance[]
   divulgaciones FormacionDivulgacion[]
 
   @@index([active, id(sort: Desc)])
@@ -2024,36 +2062,36 @@ model PortalCourse {
 /// o un enlace externo (cuestionario de Google/Microsoft Forms, video,
 /// cualquier URL).
 model PortalCourseMaterial {
-  id        Int          @id @default(autoincrement())
-  course_id Int
-  course    PortalCourse @relation(fields: [course_id], references: [id], onDelete: Cascade)
+  id               Int          @id @default(autoincrement())
+  course_id        Int
+  course           PortalCourse @relation(fields: [course_id], references: [id], onDelete: Cascade)
   /// 'DOCUMENT' | 'LINK' | 'FORM'. Texto y no enum: el provider sqlserver no los
   /// soporta (mismo criterio que el resto de este esquema).
-  type      String       @db.NVarChar(20)
-  title     String       @db.NVarChar(255)
+  type             String       @db.NVarChar(20)
+  title            String       @db.NVarChar(255)
   /// Para mostrar los materiales en el orden que definió el formador.
-  orden     Int          @default(0)
+  orden            Int          @default(0)
   /// Solo si type = 'LINK'.
-  url       String?      @db.NVarChar(1000)
+  url              String?      @db.NVarChar(1000)
   /// Solo si type = 'DOCUMENT'. El archivo vive en SharePoint
   /// (TalentoHumano/FORMACION/<curso>/materiales) — aquí solo la referencia.
-  file_name String?      @db.NVarChar(255)
-  mime      String?      @db.NVarChar(100)
-  sp_drive_item_id String? @db.NVarChar(200)
-  sp_web_url       String? @db.NVarChar(1000)
+  file_name        String?      @db.NVarChar(255)
+  mime             String?      @db.NVarChar(100)
+  sp_drive_item_id String?      @db.NVarChar(200)
+  sp_web_url       String?      @db.NVarChar(1000)
   file_size        BigInt?
   /// Quitado del curso por el formador (borrado LÓGICO): el archivo se movió
   /// a FORMACION/ELIMINADOS/<curso>/materiales en SharePoint. Pedido de
   /// Cristian (2026-09-30): nada se borra de SharePoint.
   eliminado_at     DateTime?
-  eliminado_por    String? @db.NVarChar(255)
+  eliminado_por    String?      @db.NVarChar(255)
   /// EN DESUSO desde 2026-09-30 (migración 20260930120000): ya no se escribe.
   /// Solo se lee para servir materiales subidos antes del cambio a
   /// SharePoint. Pendiente de retiro en un PR posterior.
-  contenido Bytes?       @db.VarBinary(Max)
+  contenido        Bytes?       @db.VarBinary(Max)
   /// Si hace falta marcarlo como completado para que el curso llegue a 100%.
-  required  Boolean      @default(true)
-  created_at DateTime    @default(now())
+  required         Boolean      @default(true)
+  created_at       DateTime     @default(now())
 
   /// Solo si type = 'FORM' (formulario propio del portal, Cristian
   /// 2026-10-08). Se responde con la versión VIGENTE del formulario.
@@ -2064,10 +2102,9 @@ model PortalCourseMaterial {
   vistas     PortalMaterialVista[]
   respuestas PortalFormularioRespuesta[]
   intentos   PortalFormularioIntento[]
+  preguntas  FormacionPregunta[]
 
   @@index([course_id, orden])
-  preguntas FormacionPregunta[]
-
   @@map("portal_course_material")
   @@schema("dbo")
 }
@@ -2075,11 +2112,11 @@ model PortalCourseMaterial {
 /// Quién está inscrito en qué curso. Autoinscripción al abrir un curso
 /// publicado — ver nota arriba.
 model PortalCourseEnrollment {
-  id             Int          @id @default(autoincrement())
-  course_id      Int
-  course         PortalCourse @relation(fields: [course_id], references: [id], onDelete: Cascade)
-  student_email  String       @db.NVarChar(255)
-  enrolled_at    DateTime     @default(now())
+  id            Int          @id @default(autoincrement())
+  course_id     Int
+  course        PortalCourse @relation(fields: [course_id], references: [id], onDelete: Cascade)
+  student_email String       @db.NVarChar(255)
+  enrolled_at   DateTime     @default(now())
 
   @@unique([course_id, student_email])
   @@map("portal_course_enrollment")
@@ -2091,17 +2128,17 @@ model PortalCourseEnrollment {
 /// un porcentaje aparte para no tener dos fuentes de verdad que se puedan
 /// desincronizar.
 model PortalMaterialProgress {
-  id             Int                  @id @default(autoincrement())
-  material_id    Int
-  material       PortalCourseMaterial @relation(fields: [material_id], references: [id], onDelete: Cascade)
-  student_email  String               @db.NVarChar(255)
-  completed_at   DateTime             @default(now())
+  id            Int                  @id @default(autoincrement())
+  material_id   Int
+  material      PortalCourseMaterial @relation(fields: [material_id], references: [id], onDelete: Cascade)
+  student_email String               @db.NVarChar(255)
+  completed_at  DateTime             @default(now())
   /// 'AUTO' (el servidor validó que revisó el material) | 'MANUAL' (lo marcó
   /// un administrador/formador del Excel de permisos). Las filas anteriores
   /// al 2026-10-08 quedan como 'MANUAL': las marcaba el propio estudiante.
-  origen         String               @default("MANUAL") @db.NVarChar(10)
+  origen        String               @default("MANUAL") @db.NVarChar(10)
   /// Correo de quien lo marcó a mano (solo origen MANUAL desde 2026-10-08).
-  marcado_por    String?              @db.NVarChar(255)
+  marcado_por   String?              @db.NVarChar(255)
 
   @@unique([material_id, student_email])
   @@index([student_email])
@@ -2241,18 +2278,18 @@ model PortalFormularioIntento {
 /// `code` es lo que valida `GET /api/portal/certificates/[code]` — sirve para
 /// reimprimir el mismo PDF sin regenerarlo con datos distintos.
 model PortalCertificate {
-  id            Int          @id @default(autoincrement())
-  code          String       @unique @db.NVarChar(40)
-  course_id     Int
-  course        PortalCourse @relation(fields: [course_id], references: [id])
-  student_email String       @db.NVarChar(255)
-  student_name  String       @db.NVarChar(255)
-  course_title  String       @db.NVarChar(255)
-  issued_at     DateTime     @default(now())
+  id               Int          @id @default(autoincrement())
+  code             String       @unique @db.NVarChar(40)
+  course_id        Int
+  course           PortalCourse @relation(fields: [course_id], references: [id])
+  student_email    String       @db.NVarChar(255)
+  student_name     String       @db.NVarChar(255)
+  course_title     String       @db.NVarChar(255)
+  issued_at        DateTime     @default(now())
   /// PDF archivado en SharePoint (TalentoHumano/FORMACION/<curso>/certificados).
-  sp_drive_item_id String? @db.NVarChar(200)
-  sp_web_url       String? @db.NVarChar(1000)
-  file_name        String? @db.NVarChar(255)
+  sp_drive_item_id String?      @db.NVarChar(200)
+  sp_web_url       String?      @db.NVarChar(1000)
+  file_name        String?      @db.NVarChar(255)
   file_size        BigInt?
 
   @@unique([course_id, student_email])
@@ -2284,7 +2321,7 @@ model ChatMessage {
   /// queda en el hilo y en la auditoría como cualquier mensaje, y el límite
   /// anti-abuso se cuenta sobre estas filas (índice filtrado
   /// chat_message_nudge_idx). CHECK en la base: solo NULL o 'nudge'.
-  event_type      String? @db.NVarChar(20)
+  event_type String? @db.NVarChar(20)
 
   /// El mensaje AL QUE RESPONDE, cuando se citó uno. NULL = mensaje normal,
   /// que es la enorme mayoría. Normalizado y no con el texto copiado: el id
@@ -2304,11 +2341,19 @@ model ChatMessage {
   /// el proxy de IIS (ARR) delante de la aplicación. Queda NULL cuando la
   /// cabecera no llega, que es lo honesto — una IP inventada es peor que no
   /// tener el dato. Ver lib/chat/client-origin.ts.
-  client_ip  String? @db.NVarChar(64)
+  client_ip     String?  @db.NVarChar(64)
   /// Navegador declarado por el cliente. Es un dato que el cliente controla y
   /// puede mentir; sirve para distinguir un celular de un equipo de escritorio
   /// en una revisión, no como prueba.
-  user_agent String? @db.NVarChar(400)
+  user_agent    String?  @db.NVarChar(400)
+  /// Device of the PERSON who wrote it (2026-12-04): 'mobile' (phone or tablet) | 'desktop' | NULL.
+  /// Declared by the client (header, client hint, user agent); a style hint for the agent, never an
+  /// audit fact. See lib/chat/client-device.ts.
+  client_device String?  @db.NVarChar(16)
+  /// Agent message sent in the SAME turn and shortly after the same agent's previous message (progress
+  /// bubbles, a long answer split in several): no push and not counted as unread, so a turn
+  /// notifies once. NULL = normal message. See lib/chat/agent-followup.ts.
+  is_followup   Boolean?
 
   /// Momento en que el agente confirmó la recepción (puente con Telegram).
   /// SOLO SIRVE EN HILOS DIRECTOS, donde hay un único agente. En un grupo la
@@ -2318,24 +2363,28 @@ model ChatMessage {
   delivered_at DateTime?
   read_at      DateTime?
 
-  conversation ChatConversation      @relation(fields: [id_conversation], references: [id], onDelete: Cascade)
+  conversation       ChatConversation           @relation(fields: [id_conversation], references: [id], onDelete: Cascade)
   /// NO ACTION y no Cascade: es una FK a la MISMA tabla y ya existe un camino
   /// de borrado en cascada (id_conversation), que SQL Server rechaza combinar.
   /// Hoy nada borra mensajes; si algún día se agrega, esto falla ruidosamente
   /// en vez de dejar citas apuntando al vacío.
-  replyTo      ChatMessage?          @relation("ChatMessageReplyTo", fields: [id_reply_to], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  replies      ChatMessage[]         @relation("ChatMessageReplyTo")
-  attachments  ChatAttachment[]
-  userAuthor   User?                 @relation("ChatMessageUserAuthor", fields: [id_user_author], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  agentAuthor  Agent?                @relation("ChatMessageAgentAuthor", fields: [id_agent_author], references: [id_agent], onDelete: NoAction, onUpdate: NoAction)
-  deliveries   ChatMessageDelivery[]
-  voiceEvent   ChatVoiceEvent?
+  replyTo            ChatMessage?               @relation("ChatMessageReplyTo", fields: [id_reply_to], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  replies            ChatMessage[]              @relation("ChatMessageReplyTo")
+  attachments        ChatAttachment[]
+  userAuthor         User?                      @relation("ChatMessageUserAuthor", fields: [id_user_author], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  agentAuthor        Agent?                     @relation("ChatMessageAgentAuthor", fields: [id_agent_author], references: [id_agent], onDelete: NoAction, onUpdate: NoAction)
+  deliveries         ChatMessageDelivery[]
+  voiceEvent         ChatVoiceEvent?
   /// Reacciones con emoji (2026-10-20). Tabla APARTE: el mensaje no cambia.
-  reactions    ChatMessageReaction[]
+  reactions          ChatMessageReaction[]
   /// GIF o sticker (2026-10-20). Tabla APARTE: el mensaje no cambia.
-  media        ChatMessageMedia?
+  media              ChatMessageMedia?
   /// Agent-initiated message (2026-11-24): audit + marker row. Separate table: the message itself does not change.
-  initiatedByAgent ChatAgentInitiatedMessage?
+  initiatedByAgent   ChatAgentInitiatedMessage?
+  /// Edit / delete history (2026-12-03). Separate table: chat_message gains no columns.
+  edits              ChatMessageEdit[]
+  /// Self-hosted transcription job of a voice note (2026-12-04). Separate table: chat_message gains no columns.
+  voiceTranscription ChatVoiceTranscription?
 
   @@index([id_conversation, id(sort: Desc)])
   @@index([id_conversation, created_at])
@@ -2396,6 +2445,48 @@ model ChatAttachment {
 
   @@index([id_message])
   @@map("chat_attachment")
+  @@schema("dbo")
+}
+
+/// EDIT and DELETE of a person's own chat message (2026-12-03, requested by Nicolás Rivera,
+/// SynerLink conv 1 msg 45430). One row per change; it is at once:
+///  - the AUDIT trail: the text BEFORE the change (`previous_text`), who did it and when, from where;
+///  - the marker the interface uses for «editado» / «Mensaje eliminado» (lib/chat/message-edit.ts);
+///  - the live-update cursor: `id` only grows, so the open-thread poll asks «is there an id greater
+///    than the last one I saw in this conversation?» with a seek on (id_conversation, id), exactly
+///    like chat_message_reaction.
+///
+/// chat_message gains NO columns on purpose (covering index IX_chat_message_bandeja_agentes, and
+/// code shipped before the DDL must not break the whole chat): an edit overwrites
+/// chat_message.body with the new text, a delete overwrites it with '' so every reader (agents,
+/// search, previews) stops seeing the content. The original text stays here.
+///
+/// `id_notice_message`: when the change happened AFTER an agent already received the message, a
+/// short notice message is posted for that agent (role 'user', same author); this column links it so
+/// the interface can paint it as a notice. No FK (a second cascade path is rejected by SQL Server).
+model ChatMessageEdit {
+  id                Int      @id @default(autoincrement())
+  id_message        Int
+  /// Copied from the message for the poll seek and access filtering.
+  id_conversation   Int
+  /// 'edit' | 'delete' (CHECK in the database).
+  action            String   @db.NVarChar(10)
+  previous_text     String   @db.NVarChar(Max)
+  /// The new text of an edit; NULL on a delete.
+  new_text          String?  @db.NVarChar(Max)
+  /// User id (session), never from the payload.
+  edited_by         String   @db.NVarChar(1000)
+  edited_at         DateTime @default(now())
+  id_notice_message Int?
+  client_ip         String?  @db.NVarChar(64)
+  user_agent        String?  @db.NVarChar(400)
+
+  message ChatMessage @relation(fields: [id_message], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([id_message, id], map: "chat_message_edit_message_idx")
+  @@index([id_conversation, id], map: "chat_message_edit_conversation_idx")
+  @@index([id_notice_message], map: "chat_message_edit_notice_idx")
+  @@map("chat_message_edit")
   @@schema("dbo")
 }
 
@@ -2528,11 +2619,11 @@ model ChatSticker {
   created_at   DateTime @default(now())
   updated_at   DateTime @default(now())
 
-  company  Company?           @relation(fields: [id_company], references: [id_company], onDelete: NoAction, onUpdate: NoAction)
-  creator  User               @relation("ChatStickerCreator", fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  messages ChatMessageMedia[]
+  company    Company?              @relation(fields: [id_company], references: [id_company], onDelete: NoAction, onUpdate: NoAction)
+  creator    User                  @relation("ChatStickerCreator", fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  messages   ChatMessageMedia[]
   /// Si es un sticker PERSONAL («Mis stickers», 2026-10-21). Sin esta fila es de empresa (o de todas).
-  personal   ChatStickerPersonal? @relation("ChatStickerPersonalSticker")
+  personal   ChatStickerPersonal?  @relation("ChatStickerPersonalSticker")
   /// Propuestas personales que se aprobaron como ESTE sticker de empresa.
   aprobadoDe ChatStickerPersonal[] @relation("ChatStickerPersonalAprobado")
 
@@ -2703,10 +2794,10 @@ model ChatVoiceCall {
   user_agent      String?          @db.NVarChar(400)
   created_at      DateTime         @default(now())
   expires_at      DateTime
-  offer_sdp       String   @db.NVarChar(Max)
-  answer_sdp      String?  @db.NVarChar(Max)
-  error           String?  @db.NVarChar(400)
-  claimed         Boolean  @default(false)
+  offer_sdp       String           @db.NVarChar(Max)
+  answer_sdp      String?          @db.NVarChar(Max)
+  error           String?          @db.NVarChar(400)
+  claimed         Boolean          @default(false)
   events          ChatVoiceEvent[]
 
   @@index([id_conversation])
@@ -2761,42 +2852,42 @@ model BalanceRun {
 // sgc-activar-empresa.
 // ===================================================================
 model SgcCompanyConfig {
-  id_company        Int      @id
-  is_active         Boolean  @default(false)
+  id_company                 Int       @id
+  is_active                  Boolean   @default(false)
   // Carpeta raíz propia de la empresa en OneDrive (p.ej. "SGC/OLP").
-  storage_root      String   @db.NVarChar(300)
+  storage_root               String    @db.NVarChar(300)
   // Quién activó/desactivó la empresa, cuándo y por qué (control de cambios).
-  activated_by      String?  @db.NVarChar(255)
-  activated_at      DateTime?
-  change_reason     String?  @db.NVarChar(1000)
-  created_at        DateTime @default(now())
-  updated_at        DateTime @updatedAt
+  activated_by               String?   @db.NVarChar(255)
+  activated_at               DateTime?
+  change_reason              String?   @db.NVarChar(1000)
+  created_at                 DateTime  @default(now())
+  updated_at                 DateTime  @updatedAt
   // Correcciones de Calidad (2026-10-03): logo de la empresa para el encabezado
   // institucional del PDF controlado (data URL PNG/JPEG, sin red), dominios de
   // correo de las personas de la empresa (divulgación automática: solo ellas;
   // las demás, solo por selección manual de la persona) y umbral de avance de
   // lectura que se avisa al creador y a Calidad (por defecto 90 %).
-  logo_data_url         String? @db.NVarChar(Max)
-  dissemination_domains String? @db.NVarChar(500)
-  read_threshold_pct    Int     @default(90)
+  logo_data_url              String?   @db.NVarChar(Max)
+  dissemination_domains      String?   @db.NVarChar(500)
+  read_threshold_pct         Int       @default(90)
   // Sprint 8 (socialización con Calidad OLP, 2026-10-07): el encabezado
   // institucional es OBLIGATORIO en documento nuevo y nueva versión (el
   // borrador va en Word o en el editor; un PDF se rechaza). Es configuración
   // por empresa (por defecto sí) para poder revertirlo sin tocar el código.
-  header_mandatory          Boolean   @default(true)
+  header_mandatory           Boolean   @default(true)
   // Carga inicial de vigentes ABIERTA: solo mientras está abierta se cargan
   // documentos vigentes sin el encabezado del sistema (uno a uno o desde el
   // listado maestro en Excel). Calidad la cierra con motivo (Sprint 9).
-  initial_load_open         Boolean   @default(true)
-  initial_load_closed_by    String?   @db.NVarChar(255)
-  initial_load_closed_at    DateTime?
-  initial_load_close_reason String?   @db.NVarChar(1000)
+  initial_load_open          Boolean   @default(true)
+  initial_load_closed_by     String?   @db.NVarChar(255)
+  initial_load_closed_at     DateTime?
+  initial_load_close_reason  String?   @db.NVarChar(1000)
   // Sprint 9: POLÍTICA DE CORREO de la empresa: nunca (por defecto: solo campana
   // y tablero) | vencimientos (solo los avisos de vencimiento) | resumen_diario
   // (un correo al día con los pendientes de cada persona).
-  email_mode                String    @default("nunca") @db.NVarChar(20)
+  email_mode                 String    @default("nunca") @db.NVarChar(20)
   // Día del último resumen diario enviado (evita repetirlo el mismo día).
-  email_digest_last_date    DateTime? @db.Date
+  email_digest_last_date     DateTime? @db.Date
   // Sprint 11: COPIAS NO CONTROLADAS — tipos documentales que las admiten
   // (códigos separados por coma; por defecto formatos FO,FR), días de
   // vigencia por defecto y máximo.
@@ -2847,11 +2938,11 @@ model SgcCompanyConfig {
   accessRequests     SgcAccessRequest[]
 
   // Sprint 8: importaciones del listado maestro (Excel de Calidad).
-  masterListImports SgcMasterListImport[]
+  masterListImports      SgcMasterListImport[]
   // Sprint 9: cargas masivas de los PDF del listado maestro.
-  bulkUploads       SgcBulkUpload[]
+  bulkUploads            SgcBulkUpload[]
   // Sprint 11: copias no controladas.
-  uncontrolledCopies SgcUncontrolledCopyRequest[]
+  uncontrolledCopies     SgcUncontrolledCopyRequest[]
   // Sprint 12: aprobadores autorizados y firmantes sustitutos.
   approverAuthorizations SgcApproverAuthorization[]
   signerSubstitutions    SgcSignerSubstitution[]
@@ -2876,22 +2967,22 @@ model SgcCompanyConfig {
 // marcas {PREFIJO}, {TIPO_PROCESO}, {PROCESO}, {TIPO} y {CONSECUTIVO}
 // (obligatoria); ver lib/sgc/coding.ts.
 model SgcCodingGuide {
-  id_company      Int      @id
-  prefix          String   @db.NVarChar(10)
-  pattern         String   @db.NVarChar(200)
-  sequence_digits Int      @default(3)
+  id_company            Int      @id
+  prefix                String   @db.NVarChar(10)
+  pattern               String   @db.NVarChar(200)
+  sequence_digits       Int      @default(3)
   // Sprint 8: HERENCIA del número del documento padre (codificación de OLP:
   // los formatos e instructivos heredan el número de su procedimiento). Sin
   // child_pattern no hay herencia. Marcas: las del patrón más {CODIGO_PADRE} y
   // {NUMERO_PADRE}; child_type_codes son los tipos documentales que heredan
   // (códigos separados por coma). Ver lib/sgc/coding.ts.
-  child_pattern         String? @db.NVarChar(200)
-  child_type_codes      String? @db.NVarChar(200)
+  child_pattern         String?  @db.NVarChar(200)
+  child_type_codes      String?  @db.NVarChar(200)
   child_sequence_digits Int?
-  updated_by      String?  @db.NVarChar(255)
-  change_reason   String?  @db.NVarChar(1000)
-  created_at      DateTime @default(now())
-  updated_at      DateTime @updatedAt
+  updated_by            String?  @db.NVarChar(255)
+  change_reason         String?  @db.NVarChar(1000)
+  created_at            DateTime @default(now())
+  updated_at            DateTime @updatedAt
 
   companyConfig SgcCompanyConfig @relation(fields: [id_company], references: [id_company], onDelete: NoAction, onUpdate: NoAction)
 
@@ -2932,13 +3023,13 @@ model SgcProcessMap {
   created_at      DateTime @default(now())
   updated_at      DateTime @updatedAt
 
-  companyConfig SgcCompanyConfig @relation(fields: [id_company], references: [id_company], onDelete: NoAction, onUpdate: NoAction)
-  processType   SgcProcessType   @relation(fields: [id_process_type], references: [id_process_type], onDelete: NoAction, onUpdate: NoAction)
-  department    Department?      @relation(fields: [id_department], references: [id_department], onDelete: NoAction, onUpdate: NoAction)
-  documents     SgcDocument[]
+  companyConfig          SgcCompanyConfig           @relation(fields: [id_company], references: [id_company], onDelete: NoAction, onUpdate: NoAction)
+  processType            SgcProcessType             @relation(fields: [id_process_type], references: [id_process_type], onDelete: NoAction, onUpdate: NoAction)
+  department             Department?                @relation(fields: [id_department], references: [id_department], onDelete: NoAction, onUpdate: NoAction)
+  documents              SgcDocument[]
   // Sprint 2
-  responsibles  SgcResponsibleMatrix[]
-  requests      SgcRequest[]
+  responsibles           SgcResponsibleMatrix[]
+  requests               SgcRequest[]
   // Sprint 12: aprobadores autorizados del proceso.
   approverAuthorizations SgcApproverAuthorization[]
 
@@ -2949,35 +3040,35 @@ model SgcProcessMap {
 
 // Tipo documental (manual, procedimiento, instructivo, formato…).
 model SgcDocumentType {
-  id_document_type  Int      @id @default(autoincrement())
-  id_company        Int
-  code              String   @db.NVarChar(10)
-  name              String   @db.NVarChar(100)
-  plural_name       String   @db.NVarChar(100)
+  id_document_type   Int      @id @default(autoincrement())
+  id_company         Int
+  code               String   @db.NVarChar(10)
+  name               String   @db.NVarChar(100)
+  plural_name        String   @db.NVarChar(100)
   // Decisión de Nicolás (2026-09-30): la capacitación es obligatoria para todos los tipos.
-  requires_training Boolean  @default(true)
-  review_months     Int      @default(36)
-  alert_months      Int      @default(2)
-  sort_order        Int      @default(0)
-  is_active         Boolean  @default(true)
-  created_at        DateTime @default(now())
-  updated_at        DateTime @updatedAt
+  requires_training  Boolean  @default(true)
+  review_months      Int      @default(36)
+  alert_months       Int      @default(2)
+  sort_order         Int      @default(0)
+  is_active          Boolean  @default(true)
+  created_at         DateTime @default(now())
+  updated_at         DateTime @updatedAt
   // S16 (R31, D20): plantilla de encabezado del tipo (NULL = la por defecto de la empresa).
   id_header_template Int?
   // S16 (R32, D17): formatos del borrador del tipo («docx», «docx,xlsx»…; NULL = solo Word).
-  draft_extensions   String? @db.NVarChar(100)
+  draft_extensions   String?  @db.NVarChar(100)
   /// S19 (R34): tipo de PLANTILLAS GUÍA del Generador (lo generado no lleva código documental).
-  generator_guide    Boolean @default(false, map: "document_type_generator_guide_df")
+  generator_guide    Boolean  @default(false, map: "document_type_generator_guide_df")
   /// 2026-10-19 (documentos padre e hijos): tipo «padre» (el procedimiento): sus documentos no tienen padre y de ellos se desprenden los hijos.
   /// Sin ningún tipo marcado en la empresa, el código trata como padre al procedimiento (PR). Ver lib/sgc/hierarchy.ts.
-  is_parent_type     Boolean @default(false, map: "document_type_is_parent_type_df")
+  is_parent_type     Boolean  @default(false, map: "document_type_is_parent_type_df")
 
-  companyConfig  SgcCompanyConfig   @relation(fields: [id_company], references: [id_company], onDelete: NoAction, onUpdate: NoAction)
-  headerTemplate SgcHeaderTemplate? @relation(fields: [id_header_template], references: [id_header_template], onDelete: NoAction, onUpdate: NoAction)
-  documents     SgcDocument[]
+  companyConfig      SgcCompanyConfig       @relation(fields: [id_company], references: [id_company], onDelete: NoAction, onUpdate: NoAction)
+  headerTemplate     SgcHeaderTemplate?     @relation(fields: [id_header_template], references: [id_header_template], onDelete: NoAction, onUpdate: NoAction)
+  documents          SgcDocument[]
   // Sprint 2
-  responsibles  SgcResponsibleMatrix[]
-  requests      SgcRequest[]
+  responsibles       SgcResponsibleMatrix[]
+  requests           SgcRequest[]
   // Sprint 5: avisos de vencimiento configurados por tipo documental.
   reviewAlertConfigs SgcReviewAlertConfig[]
 
@@ -3010,22 +3101,22 @@ model SgcDocument {
   annulled_at         DateTime?
   annul_reason        String?   @db.NVarChar(1000)
 
-  companyConfig   SgcCompanyConfig    @relation(fields: [id_company], references: [id_company], onDelete: NoAction, onUpdate: NoAction)
-  documentType    SgcDocumentType     @relation(fields: [id_document_type], references: [id_document_type], onDelete: NoAction, onUpdate: NoAction)
-  process         SgcProcessMap       @relation(fields: [id_process_map], references: [id_process_map], onDelete: NoAction, onUpdate: NoAction)
-  ownerDepartment Department?         @relation(fields: [id_owner_department], references: [id_department], onDelete: NoAction, onUpdate: NoAction)
-  versions        SgcDocumentVersion[]
-  accesses        SgcDocumentAccess[]
+  companyConfig      SgcCompanyConfig             @relation(fields: [id_company], references: [id_company], onDelete: NoAction, onUpdate: NoAction)
+  documentType       SgcDocumentType              @relation(fields: [id_document_type], references: [id_document_type], onDelete: NoAction, onUpdate: NoAction)
+  process            SgcProcessMap                @relation(fields: [id_process_map], references: [id_process_map], onDelete: NoAction, onUpdate: NoAction)
+  ownerDepartment    Department?                  @relation(fields: [id_owner_department], references: [id_department], onDelete: NoAction, onUpdate: NoAction)
+  versions           SgcDocumentVersion[]
+  accesses           SgcDocumentAccess[]
   // Sprint 2: solicitudes documentales sobre el documento (nueva versión, modificación).
-  requests        SgcRequest[]
+  requests           SgcRequest[]
   // Sprint 5: relaciones tipadas, avisos de vencimiento y solicitudes de acceso.
-  relationsFrom      SgcDocumentRelation[]  @relation("SgcRelationSource")
-  relationsTo        SgcDocumentRelation[]  @relation("SgcRelationTarget")
+  relationsFrom      SgcDocumentRelation[]        @relation("SgcRelationSource")
+  relationsTo        SgcDocumentRelation[]        @relation("SgcRelationTarget")
   reviewAlertConfigs SgcReviewAlertConfig[]
   reviewAlerts       SgcReviewAlert[]
   accessRequests     SgcAccessRequest[]
   // Sprint 8: solicitudes de documentos que heredan su número y filas del listado maestro que lo crearon.
-  childRequests      SgcRequest[]                @relation("SgcRequestParent")
+  childRequests      SgcRequest[]                 @relation("SgcRequestParent")
   importRows         SgcMasterListImportRow[]
   // Sprint 9: archivos de la carga masiva que se le asignaron.
   bulkUploadItems    SgcBulkUploadItem[]
@@ -3044,25 +3135,25 @@ model SgcDocument {
 // Versión de un documento: archivo PDF controlado (y fuente Word opcional) en
 // la carpeta propia de la empresa, SGC/<EMPRESA>/<TIPO>/<CODIGO>/v<n>/.
 model SgcDocumentVersion {
-  id_document_version Int       @id @default(autoincrement())
-  id_document         Int
-  version_number      Int
+  id_document_version   Int       @id @default(autoincrement())
+  id_document           Int
+  version_number        Int
   // borrador | vigente | obsoleto | anulado
-  status              String    @db.NVarChar(20)
-  pdf_item_id         String    @db.NVarChar(200)
-  pdf_path            String    @db.NVarChar(600)
-  pdf_file_name       String    @db.NVarChar(260)
-  pdf_sha256          String    @db.Char(64)
-  pdf_size            Int
-  source_item_id      String?   @db.NVarChar(200)
-  source_path         String?   @db.NVarChar(600)
-  source_file_name    String?   @db.NVarChar(260)
-  change_description  String?   @db.NVarChar(2000)
-  effective_date      DateTime? @db.Date
-  review_due_date     DateTime? @db.Date
-  obsolete_date       DateTime? @db.Date
-  created_by          String    @db.NVarChar(255)
-  created_at          DateTime  @default(now())
+  status                String    @db.NVarChar(20)
+  pdf_item_id           String    @db.NVarChar(200)
+  pdf_path              String    @db.NVarChar(600)
+  pdf_file_name         String    @db.NVarChar(260)
+  pdf_sha256            String    @db.Char(64)
+  pdf_size              Int
+  source_item_id        String?   @db.NVarChar(200)
+  source_path           String?   @db.NVarChar(600)
+  source_file_name      String?   @db.NVarChar(260)
+  change_description    String?   @db.NVarChar(2000)
+  effective_date        DateTime? @db.Date
+  review_due_date       DateTime? @db.Date
+  obsolete_date         DateTime? @db.Date
+  created_by            String    @db.NVarChar(255)
+  created_at            DateTime  @default(now())
   // Sprint 3: versión generada por el flujo (PDF controlado con manifiesto de firmas).
   id_request            Int?
   signed_content_sha256 String?   @db.Char(64)
@@ -3075,7 +3166,7 @@ model SgcDocumentVersion {
   // S16 (R33): huella SHA-256 del ARCHIVO ORIGINAL (Word o Excel) de la carga inicial.
   source_sha256         String?   @db.Char(64)
 
-  document SgcDocument @relation(fields: [id_document], references: [id_document], onDelete: NoAction, onUpdate: NoAction)
+  document     SgcDocument      @relation(fields: [id_document], references: [id_document], onDelete: NoAction, onUpdate: NoAction)
   // Sprint 5: avisos de vencimiento de la versión.
   reviewAlerts SgcReviewAlert[]
 
@@ -3102,8 +3193,8 @@ model SgcDocumentAccess {
   revoked_at         DateTime?
   revoked_by         String?   @db.NVarChar(255)
 
-  document   SgcDocument @relation(fields: [id_document], references: [id_document], onDelete: NoAction, onUpdate: NoAction)
-  department Department? @relation(fields: [id_department], references: [id_department], onDelete: NoAction, onUpdate: NoAction)
+  document       SgcDocument        @relation(fields: [id_document], references: [id_document], onDelete: NoAction, onUpdate: NoAction)
+  department     Department?        @relation(fields: [id_department], references: [id_department], onDelete: NoAction, onUpdate: NoAction)
   // Sprint 5: solicitud de acceso que originó este acceso (si aplica).
   accessRequests SgcAccessRequest[]
 
@@ -3116,18 +3207,18 @@ model SgcDocumentAccess {
 // UPDATE, DELETE (migración 20260930150000_sgc_s1_repositorio) rechaza
 // cualquier cambio o borrado, sin importar el usuario de base de datos.
 model SgcAuditLog {
-  id_audit_log  BigInt   @id @default(autoincrement())
-  id_company    Int?
-  occurred_at   DateTime @default(now())
-  actor_email   String?  @db.NVarChar(255)
-  action        String   @db.NVarChar(80)
-  entity        String   @db.NVarChar(60)
-  entity_id     String?  @db.NVarChar(60)
-  ip            String?  @db.NVarChar(64)
-  user_agent    String?  @db.NVarChar(400)
-  before_json   String?  @db.NVarChar(Max)
-  after_json    String?  @db.NVarChar(Max)
-  detail        String?  @db.NVarChar(1000)
+  id_audit_log BigInt   @id @default(autoincrement())
+  id_company   Int?
+  occurred_at  DateTime @default(now())
+  actor_email  String?  @db.NVarChar(255)
+  action       String   @db.NVarChar(80)
+  entity       String   @db.NVarChar(60)
+  entity_id    String?  @db.NVarChar(60)
+  ip           String?  @db.NVarChar(64)
+  user_agent   String?  @db.NVarChar(400)
+  before_json  String?  @db.NVarChar(Max)
+  after_json   String?  @db.NVarChar(Max)
+  detail       String?  @db.NVarChar(1000)
 
   @@index([entity, entity_id])
   @@index([id_company, occurred_at])
@@ -3339,36 +3430,36 @@ model SgcConfigChangeLog {
 
 // Instancia de un flujo validado. Para el documental: la solicitud documental.
 model SgcRequest {
-  id_request         Int       @id @default(autoincrement())
-  id_company         Int
-  id_flow_process    Int
-  id_flow_version    Int
+  id_request                  Int       @id @default(autoincrement())
+  id_company                  Int
+  id_flow_process             Int
+  id_flow_version             Int
   // nuevo | nueva_version | modificacion (documental)
-  request_type       String    @db.NVarChar(30)
-  subject            String    @db.NVarChar(300)
-  description        String    @db.NVarChar(Max)
-  id_document        Int?
-  id_process_map     Int?
-  id_document_type   Int?
-  requester_email    String    @db.NVarChar(255)
-  elaborator_email   String    @db.NVarChar(255)
+  request_type                String    @db.NVarChar(30)
+  subject                     String    @db.NVarChar(300)
+  description                 String    @db.NVarChar(Max)
+  id_document                 Int?
+  id_process_map              Int?
+  id_document_type            Int?
+  requester_email             String    @db.NVarChar(255)
+  elaborator_email            String    @db.NVarChar(255)
   // {"revision":"paralelo","aprobacion":"orden"} — modo de firma por paso, elegido en el documento.
-  signing_modes_json String    @default("{}") @db.NVarChar(1000)
+  signing_modes_json          String    @default("{}") @db.NVarChar(1000)
   // abierta | en_espera | completada | cancelada
-  status             String    @default("abierta") @db.NVarChar(20)
-  current_task_key   String?   @db.NVarChar(40)
-  cancel_reason      String?   @db.NVarChar(1000)
-  closed_by          String?   @db.NVarChar(255)
-  closed_at          DateTime?
-  created_at         DateTime  @default(now())
-  updated_at         DateTime  @updatedAt
+  status                      String    @default("abierta") @db.NVarChar(20)
+  current_task_key            String?   @db.NVarChar(40)
+  cancel_reason               String?   @db.NVarChar(1000)
+  closed_by                   String?   @db.NVarChar(255)
+  closed_at                   DateTime?
+  created_at                  DateTime  @default(now())
+  updated_at                  DateTime  @updatedAt
   // Sprint 3: versión del documento que produjo la aprobación (PDF controlado).
-  id_document_version   Int?
+  id_document_version         Int?
   // pendiente | generado | error
-  controlled_pdf_status String?   @db.NVarChar(20)
-  controlled_pdf_error  String?   @db.NVarChar(1000)
+  controlled_pdf_status       String?   @db.NVarChar(20)
+  controlled_pdf_error        String?   @db.NVarChar(1000)
   // Sprint 8: documento padre del que hereda el número (formato o instructivo de un procedimiento).
-  id_parent_document    Int?
+  id_parent_document          Int?
   // Sprint 10: ¿requiere capacitación? La SUGIERE el solicitante y la CONFIRMA
   // quien crea el documento o Calidad. NULL = sin sugerir / sin confirmar
   // (manda la sugerencia y, si no hay, el tipo documental).
@@ -3377,26 +3468,26 @@ model SgcRequest {
   training_confirmed_by       String?   @db.NVarChar(255)
   training_confirmed_at       DateTime?
 
-  companyConfig  SgcCompanyConfig   @relation(fields: [id_company], references: [id_company], onDelete: NoAction, onUpdate: NoAction)
-  process        SgcFlowProcess     @relation(fields: [id_flow_process], references: [id_flow_process], onDelete: NoAction, onUpdate: NoAction)
-  version        SgcFlowVersion     @relation(fields: [id_flow_version], references: [id_flow_version], onDelete: NoAction, onUpdate: NoAction)
-  document       SgcDocument?       @relation(fields: [id_document], references: [id_document], onDelete: NoAction, onUpdate: NoAction)
-  parentDocument SgcDocument?       @relation("SgcRequestParent", fields: [id_parent_document], references: [id_document], onDelete: NoAction, onUpdate: NoAction)
-  processMap     SgcProcessMap?     @relation(fields: [id_process_map], references: [id_process_map], onDelete: NoAction, onUpdate: NoAction)
-  documentType   SgcDocumentType?   @relation(fields: [id_document_type], references: [id_document_type], onDelete: NoAction, onUpdate: NoAction)
-  tasks          SgcTask[]
-  signers        SgcRequestSigner[]
-  formValues     SgcFormValue[]
-  interactions   SgcInteraction[]
-  attachments    SgcAttachment[]
-  authorizations SgcAuthorization[]
-  signatures     SgcSignature[]
-  draftRevisions SgcDraftRevision[]
-  qualityChecks  SgcQualityCheck[]
+  companyConfig        SgcCompanyConfig         @relation(fields: [id_company], references: [id_company], onDelete: NoAction, onUpdate: NoAction)
+  process              SgcFlowProcess           @relation(fields: [id_flow_process], references: [id_flow_process], onDelete: NoAction, onUpdate: NoAction)
+  version              SgcFlowVersion           @relation(fields: [id_flow_version], references: [id_flow_version], onDelete: NoAction, onUpdate: NoAction)
+  document             SgcDocument?             @relation(fields: [id_document], references: [id_document], onDelete: NoAction, onUpdate: NoAction)
+  parentDocument       SgcDocument?             @relation("SgcRequestParent", fields: [id_parent_document], references: [id_document], onDelete: NoAction, onUpdate: NoAction)
+  processMap           SgcProcessMap?           @relation(fields: [id_process_map], references: [id_process_map], onDelete: NoAction, onUpdate: NoAction)
+  documentType         SgcDocumentType?         @relation(fields: [id_document_type], references: [id_document_type], onDelete: NoAction, onUpdate: NoAction)
+  tasks                SgcTask[]
+  signers              SgcRequestSigner[]
+  formValues           SgcFormValue[]
+  interactions         SgcInteraction[]
+  attachments          SgcAttachment[]
+  authorizations       SgcAuthorization[]
+  signatures           SgcSignature[]
+  draftRevisions       SgcDraftRevision[]
+  qualityChecks        SgcQualityCheck[]
   // Sprint 4: divulgación y capacitación.
-  disseminationScopes SgcDisseminationScope[]
-  readRecords         SgcReadRecord[]
-  trainings           SgcTraining[]
+  disseminationScopes  SgcDisseminationScope[]
+  readRecords          SgcReadRecord[]
+  trainings            SgcTraining[]
   // Correcciones 2026-10-03: composición del documento (firmas ubicadas) y avisos de umbral de lectura.
   documentLayouts      SgcDocumentLayout[]
   readThresholdNotices SgcReadThresholdNotice[]
@@ -3451,9 +3542,9 @@ model SgcTask {
   resolved_by      String?   @db.NVarChar(255)
   created_at       DateTime  @default(now())
 
-  request   SgcRequest        @relation(fields: [id_request], references: [id_request], onDelete: NoAction, onUpdate: NoAction)
-  taskDef   SgcFlowTaskDef    @relation(fields: [id_flow_task_def], references: [id_flow_task_def], onDelete: NoAction, onUpdate: NoAction)
-  assignees SgcTaskAssignee[]
+  request     SgcRequest        @relation(fields: [id_request], references: [id_request], onDelete: NoAction, onUpdate: NoAction)
+  taskDef     SgcFlowTaskDef    @relation(fields: [id_flow_task_def], references: [id_flow_task_def], onDelete: NoAction, onUpdate: NoAction)
+  assignees   SgcTaskAssignee[]
   // Sprint 4
   readRecords SgcReadRecord[]
   training    SgcTraining?
@@ -3857,29 +3948,29 @@ model SgcReadRecord {
 // Capacitación de una solicitud (paso 5): sesión y/o video, evaluación de
 // Microsoft Forms y nota mínima. Una por tarea; no se borra.
 model SgcTraining {
-  id_training   Int       @id @default(autoincrement())
-  id_request    Int
-  id_task       Int       @unique
+  id_training         Int       @id @default(autoincrement())
+  id_request          Int
+  id_task             Int       @unique
   // video | sesion | mixta
-  mode          String    @db.NVarChar(20)
-  title         String    @db.NVarChar(300)
-  video_url     String?   @db.NVarChar(1000)
-  forms_url     String?   @db.NVarChar(1000)
-  session_date  DateTime? @db.Date
-  instructor    String?   @db.NVarChar(200)
-  max_score     Decimal   @db.Decimal(9, 2)
-  min_score_pct Decimal   @db.Decimal(5, 2)
-  notes         String?   @db.NVarChar(2000)
-  registered_by String    @db.NVarChar(255)
-  registered_at DateTime
-  updated_by    String    @db.NVarChar(255)
-  updated_at    DateTime
+  mode                String    @db.NVarChar(20)
+  title               String    @db.NVarChar(300)
+  video_url           String?   @db.NVarChar(1000)
+  forms_url           String?   @db.NVarChar(1000)
+  session_date        DateTime? @db.Date
+  instructor          String?   @db.NVarChar(200)
+  max_score           Decimal   @db.Decimal(9, 2)
+  min_score_pct       Decimal   @db.Decimal(5, 2)
+  notes               String?   @db.NVarChar(2000)
+  registered_by       String    @db.NVarChar(255)
+  registered_at       DateTime
+  updated_by          String    @db.NVarChar(255)
+  updated_at          DateTime
   // Sprint 10: proveedor de la evaluación (microsoft | google) y máximo de intentos que cuentan.
-  evaluation_provider String? @db.NVarChar(20)
-  max_attempts        Int     @default(2)
+  evaluation_provider String?   @db.NVarChar(20)
+  max_attempts        Int       @default(2)
 
-  request     SgcRequest          @relation(fields: [id_request], references: [id_request], onDelete: NoAction, onUpdate: NoAction)
-  task        SgcTask             @relation(fields: [id_task], references: [id_task], onDelete: NoAction, onUpdate: NoAction)
+  request     SgcRequest            @relation(fields: [id_request], references: [id_request], onDelete: NoAction, onUpdate: NoAction)
+  task        SgcTask               @relation(fields: [id_task], references: [id_task], onDelete: NoAction, onUpdate: NoAction)
   uploads     SgcTrainingUpload[]
   retrainings SgcRetraining[]
   // S17 (R30): evaluación propia de SynerLink (banco de preguntas e intentos).
@@ -3889,6 +3980,18 @@ model SgcTraining {
   @@index([id_request])
   @@map("training")
   @@schema("sgc")
+}
+
+/// 2026-11-26: FORMACIÓN course of an SGC request's training (table in dbo, outside the validated schema).
+model SgcTrainingCourse {
+  id_training Int      @id
+  course_id   Int
+  linked_by   String   @db.NVarChar(255)
+  linked_at   DateTime @default(now())
+
+  @@index([course_id])
+  @@map("sgc_training_course")
+  @@schema("dbo")
 }
 
 // Cada carga del Excel de resultados (SOLO INSERCIÓN): la vigente es la última.
@@ -3924,16 +4027,16 @@ model SgcTrainingUpload {
 
 // Resultado por persona de una carga (SOLO INSERCIÓN).
 model SgcTrainingResult {
-  id_training_result Int     @id @default(autoincrement())
-  id_training_upload Int
-  user_email         String  @db.NVarChar(255)
-  full_name          String? @db.NVarChar(255)
-  score              Decimal @db.Decimal(9, 2)
-  percent            Decimal @db.Decimal(5, 1)
-  passed             Boolean
-  attempts           Int
-  in_scope           Boolean
-  completed_at_text  String? @db.NVarChar(40)
+  id_training_result  Int     @id @default(autoincrement())
+  id_training_upload  Int
+  user_email          String  @db.NVarChar(255)
+  full_name           String? @db.NVarChar(255)
+  score               Decimal @db.Decimal(9, 2)
+  percent             Decimal @db.Decimal(5, 1)
+  passed              Boolean
+  attempts            Int
+  in_scope            Boolean
+  completed_at_text   String? @db.NVarChar(40)
   // Sprint 10: intento que cuenta, intentos de más (no cuentan) y si queda en recapacitación.
   attempt_number      Int?
   extra_attempts      Int     @default(0)
@@ -4399,8 +4502,8 @@ model AgentInventory {
   scan_error             String?  @db.NVarChar(500)
   created_at             DateTime @default(now())
 
-  agent       Agent               @relation(fields: [id_agent], references: [id_agent], onDelete: NoAction, onUpdate: NoAction)
-  scanRequest AgentScanRequest    @relation(fields: [id_scan_request], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  agent       Agent                  @relation(fields: [id_agent], references: [id_agent], onDelete: NoAction, onUpdate: NoAction)
+  scanRequest AgentScanRequest       @relation(fields: [id_scan_request], references: [id], onDelete: NoAction, onUpdate: NoAction)
   mcps        AgentInventoryMcp[]
   runtime     AgentInventoryRuntime?
 
@@ -4843,40 +4946,40 @@ model OtActividad {
 }
 
 model OtOrdenTrabajo {
-  id_orden_trabajo   Int       @id @default(autoincrement())
-  id_company         Int
-  consecutivo        Int
-  producto           String    @db.NVarChar(200)
-  item_code          String?   @db.NVarChar(50)
-  lote               String    @db.NVarChar(50)
+  id_orden_trabajo    Int       @id @default(autoincrement())
+  id_company          Int
+  consecutivo         Int
+  producto            String    @db.NVarChar(200)
+  item_code           String?   @db.NVarChar(50)
+  lote                String    @db.NVarChar(50)
   // MANANA | TARDE | NOCHE
-  turno              String    @db.NVarChar(10)
-  area               String?   @db.NVarChar(100)
-  sap_op_absentry    Int?
-  sap_op_docnum      Int?
+  turno               String    @db.NVarChar(10)
+  area                String?   @db.NVarChar(100)
+  sap_op_absentry     Int?
+  sap_op_docnum       Int?
   // Copia JSON de la OP de SAP al abrir (ItemNo, ProductDescription, U_Cod_Lote,
   // U_FecVen_lote, PlannedQuantity, Warehouse): el soporte no cambia si cambia la OP.
-  sap_op_snapshot    String?   @db.NVarChar(Max)
+  sap_op_snapshot     String?   @db.NVarChar(Max)
   // ABIERTA | CERRADA
-  estado             String    @default("ABIERTA") @db.NVarChar(10)
+  estado              String    @default("ABIERTA") @db.NVarChar(10)
   // Supervisor: quien abre la bitácora (user.id).
-  abierta_por        String    @db.NVarChar(50)
+  abierta_por         String    @db.NVarChar(50)
   // Inspector (user.id), elegido al abrir. En las bitácoras del #617 (2026-10-14) esta
   // columna guardaba al jefe de producción; la migración 20261015180000 la pasó a
   // id_jefe_produccion (B1, 2026-10-15).
-  id_inspector       String?   @db.NVarChar(50)
+  id_inspector        String?   @db.NVarChar(50)
   // Jefe de producción (user.id), elegido al abrir (B1, 2026-10-15).
-  id_jefe_produccion String?   @db.NVarChar(50)
-  abierta_en         DateTime  @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
-  cerrada_por        String?   @db.NVarChar(50)
-  cerrada_en         DateTime? @db.DateTime2
-  observacion_cierre String?   @db.NVarChar(1000)
+  id_jefe_produccion  String?   @db.NVarChar(50)
+  abierta_en          DateTime  @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+  cerrada_por         String?   @db.NVarChar(50)
+  cerrada_en          DateTime? @db.DateTime2
+  observacion_cierre  String?   @db.NVarChar(1000)
   // Área del catálogo (A5, 2026-10-14); `area` guarda la copia del nombre.
-  id_area            Int?
+  id_area             Int?
   // Planta 1 o 2 (2026-11-26), elegida al abrir; NULL en las bitácoras anteriores. CHECK (1, 2).
-  planta             Int?      @db.TinyInt
+  planta              Int?      @db.TinyInt
   // Quién y cuándo asignó o corrigió la planta con la bitácora ABIERTA (2026-11-26); NULL si se eligió al abrir.
-  planta_asignada_por String?  @db.NVarChar(50)
+  planta_asignada_por String?   @db.NVarChar(50)
   planta_asignada_en  DateTime? @db.DateTime2
 
   company    Company           @relation(fields: [id_company], references: [id_company], onDelete: NoAction, onUpdate: NoAction)
@@ -4925,9 +5028,9 @@ model OtRegistro {
   // La actividad era de TEXTO LIBRE al registrar (2026-10-17): `observacion` es el texto escrito (obligatorio).
   es_texto_libre   Boolean  @default(false)
 
-  orden     OtOrdenTrabajo @relation(fields: [id_orden_trabajo], references: [id_orden_trabajo], onDelete: NoAction, onUpdate: NoAction)
-  actividad OtActividad    @relation(fields: [id_actividad], references: [id_actividad], onDelete: NoAction, onUpdate: NoAction)
-  operador  OtOperador?    @relation(fields: [id_operador], references: [id_operador], onDelete: NoAction, onUpdate: NoAction)
+  orden     OtOrdenTrabajo   @relation(fields: [id_orden_trabajo], references: [id_orden_trabajo], onDelete: NoAction, onUpdate: NoAction)
+  actividad OtActividad      @relation(fields: [id_actividad], references: [id_actividad], onDelete: NoAction, onUpdate: NoAction)
+  operador  OtOperador?      @relation(fields: [id_operador], references: [id_operador], onDelete: NoAction, onUpdate: NoAction)
   notas     OtRegistroNota[]
 
   @@index([id_orden_trabajo, registrado_en], map: "IX_ot_registro_orden")
@@ -5897,19 +6000,19 @@ model FormacionDivulgacionDestinatario {
 /// Preguntas y respuestas de un material (video) del curso (Nicolás Rivera,
 /// 2026-10-26). parent_id = respuesta a otra pregunta. Borrado lógico.
 model FormacionPregunta {
-  id            Int                  @id @default(autoincrement())
+  id            Int                     @id @default(autoincrement())
   material_id   Int
-  material      PortalCourseMaterial @relation(fields: [material_id], references: [id], onDelete: Cascade, map: "formacion_pregunta_material_fkey")
+  material      PortalCourseMaterial    @relation(fields: [material_id], references: [id], onDelete: Cascade, map: "formacion_pregunta_material_fkey")
   course_id     Int
   parent_id     Int?
-  parent        FormacionPregunta?   @relation("FormacionPreguntaRespuestas", fields: [parent_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "formacion_pregunta_parent_fkey")
-  respuestas    FormacionPregunta[]  @relation("FormacionPreguntaRespuestas")
-  email         String               @db.NVarChar(255)
-  nombre        String               @db.NVarChar(255)
-  texto         String               @db.NVarChar(2000)
-  created_at    DateTime             @default(now())
+  parent        FormacionPregunta?      @relation("FormacionPreguntaRespuestas", fields: [parent_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "formacion_pregunta_parent_fkey")
+  respuestas    FormacionPregunta[]     @relation("FormacionPreguntaRespuestas")
+  email         String                  @db.NVarChar(255)
+  nombre        String                  @db.NVarChar(255)
+  texto         String                  @db.NVarChar(2000)
+  created_at    DateTime                @default(now())
   eliminado_at  DateTime?
-  eliminado_por String?              @db.NVarChar(255)
+  eliminado_por String?                 @db.NVarChar(255)
   likes         FormacionPreguntaLike[]
 
   @@index([material_id, parent_id], map: "formacion_pregunta_material_idx")
@@ -5974,15 +6077,15 @@ model BiomedRegistro {
   closed_by           String?   @db.NVarChar(255)
   closed_at           DateTime?
   annul_reason        String?   @db.NVarChar(1000)
-  /// Fase 3 (2026-11-23): equipo al que pertenece el formato diligenciado (hoja de vida).
-  id_biomed_equipo    Int?
-  /// Fase 3: en la inspección de equipos nuevos, los datos del equipo que se crea al cerrarla (JSON).
-  equipo_json         String?   @db.NVarChar(Max)
+  /// Phase 3 (2026-11-23): equipment the filled form belongs to (life record).
+  equipment_id        Int?
+  /// Phase 3: for a new-equipment inspection, the data of the equipment created when it is closed (JSON).
+  equipment_json      String?   @db.NVarChar(Max)
 
   formato BiomedFormato @relation(fields: [id_biomed_formato], references: [id_biomed_formato], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([id_company, estado])
-  @@index([id_biomed_equipo])
+  @@index([equipment_id], map: "biomed_form_record_equipment_idx")
   @@map("biomed_registro")
   @@schema("dbo")
 }
@@ -6007,37 +6110,68 @@ model BiomedEvento {
 /// serie (única por empresa). Estado: bodega, distribuido (bloqueado para otro contrato), faltante o
 /// dañado (con su valor de cobro congelado al marcarlo). Artículo de SAP opcional.
 model BiomedEquipo {
-  id_biomed_equipo     Int       @id @default(autoincrement())
-  id_company           Int
-  codigo_interno       String?   @db.NVarChar(50)
-  equipo               String    @db.NVarChar(200)
-  marca                String?   @db.NVarChar(100)
-  modelo               String?   @db.NVarChar(150)
-  serie                String    @db.NVarChar(100)
-  clasificacion_riesgo String?   @db.NVarChar(20)
-  registro_sanitario   String?   @db.NVarChar(100)
-  cliente              String?   @db.NVarChar(200)
-  sede                 String?   @db.NVarChar(200)
-  zona                 String?   @db.NVarChar(100)
-  ciudad               String?   @db.NVarChar(100)
-  estado               String    @default("bodega") @db.NVarChar(20)
-  item_code_sap        String?   @db.NVarChar(50)
-  observacion          String?   @db.NVarChar(1000)
-  valor_cobro          Decimal?  @db.Decimal(18, 2)
-  novedad_at           DateTime?
-  /// Fase 3 (2026-11-23): hoja de vida.
-  fecha_ingreso           DateTime? @db.Date
-  vida_util_anios         Int?
-  periodicidad_mant_meses Int?
-  created_by           String    @db.NVarChar(255)
-  created_at           DateTime  @default(now())
-  updated_by           String?   @db.NVarChar(255)
-  updated_at           DateTime?
+  id_biomed_equipo            Int       @id @default(autoincrement())
+  id_company                  Int
+  codigo_interno              String?   @db.NVarChar(50)
+  equipo                      String    @db.NVarChar(200)
+  marca                       String?   @db.NVarChar(100)
+  modelo                      String?   @db.NVarChar(150)
+  serie                       String    @db.NVarChar(100)
+  clasificacion_riesgo        String?   @db.NVarChar(20)
+  registro_sanitario          String?   @db.NVarChar(100)
+  cliente                     String?   @db.NVarChar(200)
+  sede                        String?   @db.NVarChar(200)
+  zona                        String?   @db.NVarChar(100)
+  ciudad                      String?   @db.NVarChar(100)
+  estado                      String    @default("bodega") @db.NVarChar(20)
+  item_code_sap               String?   @db.NVarChar(50)
+  observacion                 String?   @db.NVarChar(1000)
+  valor_cobro                 Decimal?  @db.Decimal(18, 2)
+  novedad_at                  DateTime?
+  /// Phase 3 (2026-11-23): life record.
+  intake_date                 DateTime? @db.Date
+  useful_life_years           Int?
+  maintenance_interval_months Int?
+  /// 2026-11-30: date scheduled by hand (bulk «Programar mantenimiento»); cleared by the next preventive maintenance.
+  scheduled_maintenance_date  DateTime? @db.Date
+  /// 2026-11-30: SAP customer (CardCode) and delivery point (ship-to address) where it was distributed.
+  customer_code               String?   @db.NVarChar(50)
+  ship_to_code                String?   @db.NVarChar(100)
+  /// 2026-12-14: software version of the pump.
+  software_version            String?   @db.NVarChar(100)
+  /// 2026-12-14: last return (status «devuelto»): reason, date and customer it came back from.
+  return_reason               String?   @db.NVarChar(200)
+  returned_at                 DateTime?
+  returned_from_customer      String?   @db.NVarChar(200)
+  /// 2026-12-15: responsible engineer (email) of the scheduled maintenance; cleared with the next preventive.
+  scheduled_engineer_email    String?   @db.NVarChar(255)
+  created_by                  String    @db.NVarChar(255)
+  created_at                  DateTime  @default(now())
+  updated_by                  String?   @db.NVarChar(255)
+  updated_at                  DateTime?
 
   @@unique([id_company, serie])
   @@index([id_company, estado])
   @@index([id_company, codigo_interno])
+  @@index([id_company, scheduled_maintenance_date], map: "biomed_equipment_company_scheduled_idx")
   @@map("biomed_equipo")
+  @@schema("dbo")
+}
+
+/// 2026-12-14: return reasons of biomedical equipment (FR-009), per company.
+model BiomedReturnReason {
+  id_biomed_return_reason Int       @id @default(autoincrement())
+  id_company              Int
+  label                   String    @db.NVarChar(200)
+  sort_order              Int       @default(0)
+  active                  Boolean   @default(true)
+  created_by              String    @db.NVarChar(255)
+  created_at              DateTime  @default(now())
+  updated_by              String?   @db.NVarChar(255)
+  updated_at              DateTime?
+
+  @@unique([id_company, label], map: "biomed_return_reason_company_label_key")
+  @@map("biomed_return_reason")
   @@schema("dbo")
 }
 
@@ -6055,78 +6189,108 @@ model BiomedValorUnitario {
   @@schema("dbo")
 }
 
-/// INGENIERÍA BIOMÉDICA · MANTENIMIENTOS (fase 3, 2026-11-23): preventivo, correctivo o metrológico, con su
-/// lista de chequeo. No se borra ni se cambia: solo se anula con motivo (disparador en la base).
-model BiomedMantenimiento {
-  id_biomed_mantenimiento Int       @id @default(autoincrement())
-  id_company              Int
-  id_biomed_equipo        Int
-  fecha                   DateTime  @db.Date
-  /// preventivo | correctivo | metrologico
-  tipo                    String    @db.NVarChar(20)
-  numero_reporte          String?   @db.NVarChar(50)
-  checklist_json          String    @default("[]") @db.NVarChar(Max)
-  observaciones           String?   @db.NVarChar(2000)
-  responsables            String    @db.NVarChar(500)
-  proximo                 DateTime? @db.Date
-  id_biomed_registro      Int?
-  /// vigente | anulado
-  estado                  String    @default("vigente") @db.NVarChar(20)
-  anulado_por             String?   @db.NVarChar(255)
-  anulado_at              DateTime?
-  motivo_anulacion        String?   @db.NVarChar(1000)
-  created_by              String    @db.NVarChar(255)
-  created_at              DateTime  @default(now())
+/// BIOMEDICAL ENGINEERING · MAINTENANCE (phase 3, 2026-11-23): preventive, corrective or metrological, with its
+/// checklist. Never deleted or changed: only voided with a reason (database trigger).
+model BiomedMaintenance {
+  id_biomed_maintenance Int       @id @default(autoincrement())
+  id_company            Int
+  equipment_id          Int
+  performed_on          DateTime  @db.Date
+  /// preventive | corrective | metrological
+  kind                  String    @db.NVarChar(20)
+  report_number         String?   @db.NVarChar(50)
+  checklist_json        String    @default("[]") @db.NVarChar(Max)
+  notes                 String?   @db.NVarChar(2000)
+  responsible           String    @db.NVarChar(500)
+  next_due              DateTime? @db.Date
+  form_record_id        Int?
+  /// active | voided
+  status                String    @default("active") @db.NVarChar(20)
+  voided_by             String?   @db.NVarChar(255)
+  voided_at             DateTime?
+  void_reason           String?   @db.NVarChar(1000)
+  created_by            String    @db.NVarChar(255)
+  created_at            DateTime  @default(now())
 
-  @@index([id_biomed_equipo, fecha])
-  @@index([id_company, proximo])
-  @@map("biomed_mantenimiento")
+  @@index([equipment_id, performed_on], map: "biomed_maintenance_equipment_date_idx")
+  @@index([id_company, next_due], map: "biomed_maintenance_company_next_due_idx")
+  @@map("biomed_maintenance")
   @@schema("dbo")
 }
 
-/// INGENIERÍA BIOMÉDICA · REPUESTOS E INSUMOS (2026-11-26): inventario aparte del de equipos, con existencias.
-model BiomedRepuesto {
-  id_biomed_repuesto Int       @id @default(autoincrement())
-  id_company         Int
-  /// repuesto | insumo
-  tipo               String    @db.NVarChar(20)
-  codigo             String?   @db.NVarChar(50)
-  nombre             String    @db.NVarChar(200)
-  unidad             String    @default("unidad") @db.NVarChar(30)
-  modelo_compatible  String?   @db.NVarChar(150)
-  ubicacion          String?   @db.NVarChar(100)
-  stock              Decimal   @default(0) @db.Decimal(18, 2)
-  stock_minimo       Decimal?  @db.Decimal(18, 2)
-  item_code_sap      String?   @db.NVarChar(50)
-  activo             Boolean   @default(true)
-  created_by         String    @db.NVarChar(255)
-  created_at         DateTime  @default(now())
-  updated_by         String?   @db.NVarChar(255)
-  updated_at         DateTime?
+/// 2026-12-15: customer signature of a visit, for all its maintenance reports (insert only).
+model BiomedClientSignature {
+  id_biomed_client_signature Int      @id @default(autoincrement())
+  id_company                 Int
+  customer                   String?  @db.NVarChar(200)
+  signer_name                String   @db.NVarChar(200)
+  signer_document            String?  @db.NVarChar(50)
+  signer_role                String?  @db.NVarChar(120)
+  signer_email               String?  @db.NVarChar(320)
+  signature_png              String   @db.NVarChar(Max)
+  signed_at                  DateTime @default(now())
+  created_by                 String   @db.NVarChar(255)
+  ip                         String?  @db.NVarChar(100)
 
-  @@index([id_company, tipo])
-  @@map("biomed_repuesto")
+  @@index([id_company, signed_at], map: "biomed_client_signature_company_idx")
+  @@map("biomed_client_signature")
   @@schema("dbo")
 }
 
-/// Movimientos de repuestos e insumos (entrada, salida, ajuste): solo inserción (disparador en la base).
-model BiomedRepuestoMov {
-  id_biomed_repuesto_mov Int      @id @default(autoincrement())
-  id_company             Int
-  id_biomed_repuesto     Int
-  /// entrada | salida | ajuste
-  tipo                   String   @db.NVarChar(20)
-  cantidad               Decimal  @db.Decimal(18, 2)
-  stock_resultante       Decimal  @db.Decimal(18, 2)
-  id_biomed_equipo       Int?
-  referencia             String?  @db.NVarChar(100)
-  observacion            String?  @db.NVarChar(1000)
-  actor_email            String   @db.NVarChar(255)
-  created_at             DateTime @default(now())
+/// 2026-12-15: maintenance reports covered by a customer signature (a maintenance is signed once).
+model BiomedClientSignatureItem {
+  id_biomed_client_signature_item Int @id @default(autoincrement())
+  id_biomed_client_signature      Int
+  maintenance_id                  Int @unique(map: "biomed_client_signature_item_maintenance_key")
 
-  @@index([id_biomed_repuesto, created_at], map: "biomed_repuesto_mov_repuesto_idx")
-  @@index([id_biomed_equipo], map: "biomed_repuesto_mov_equipo_idx")
-  @@map("biomed_repuesto_mov")
+  @@index([id_biomed_client_signature], map: "biomed_client_signature_item_signature_idx")
+  @@map("biomed_client_signature_item")
+  @@schema("dbo")
+}
+
+/// BIOMEDICAL ENGINEERING · SPARE PARTS AND SUPPLIES (2026-11-26): inventory separate from equipment, with stock.
+model BiomedSparePart {
+  id_biomed_spare_part Int       @id @default(autoincrement())
+  id_company           Int
+  /// spare_part | supply
+  kind                 String    @db.NVarChar(20)
+  code                 String?   @db.NVarChar(50)
+  name                 String    @db.NVarChar(200)
+  unit                 String    @default("unidad") @db.NVarChar(30)
+  compatible_model     String?   @db.NVarChar(150)
+  location             String?   @db.NVarChar(100)
+  stock                Decimal   @default(0) @db.Decimal(18, 2)
+  min_stock            Decimal?  @db.Decimal(18, 2)
+  item_code_sap        String?   @db.NVarChar(50)
+  active               Boolean   @default(true)
+  created_by           String    @db.NVarChar(255)
+  created_at           DateTime  @default(now())
+  updated_by           String?   @db.NVarChar(255)
+  updated_at           DateTime?
+
+  @@index([id_company, kind], map: "biomed_spare_part_company_kind_idx")
+  @@map("biomed_spare_part")
+  @@schema("dbo")
+}
+
+/// Spare part and supply movements (in, out, adjustment): insert only (database trigger).
+model BiomedSparePartMovement {
+  id_biomed_spare_part_movement Int      @id @default(autoincrement())
+  id_company                    Int
+  id_biomed_spare_part          Int
+  /// in | out | adjustment
+  kind                          String   @db.NVarChar(20)
+  quantity                      Decimal  @db.Decimal(18, 2)
+  resulting_stock               Decimal  @db.Decimal(18, 2)
+  equipment_id                  Int?
+  reference                     String?  @db.NVarChar(100)
+  notes                         String?  @db.NVarChar(1000)
+  actor_email                   String   @db.NVarChar(255)
+  created_at                    DateTime @default(now())
+
+  @@index([id_biomed_spare_part, created_at], map: "biomed_spare_part_movement_part_idx")
+  @@index([equipment_id], map: "biomed_spare_part_movement_equipment_idx")
+  @@map("biomed_spare_part_movement")
   @@schema("dbo")
 }
 
@@ -6168,5 +6332,604 @@ model WorkflowMejoraDecision {
 
   @@unique([id_process_category, clave], map: "workflow_mejora_decision_flujo_clave_key")
   @@map("workflow_mejora_decision")
+  @@schema("dbo")
+}
+
+/// NEXO GSS (formerly «API SAP», 2026-11-30): SAP view that Nexo GSS publishes to report users
+/// (GET /b1s/v1/view.svc/<View>). SynerLink is the source of truth; Nexo GSS downloads the signed
+/// configuration (GET /api/integrations/nexo-gss/config). Rows are only deactivated, never deleted.
+/// Script: prisma/manual/2026-11-30-nexo-gss-report-views-*.sql. Code: lib/nexo-gss/ (mssql).
+model NexoReportView {
+  id_nexo_report_view Int       @id(map: "nexo_report_view_pkey") @default(autoincrement())
+  /// ^[A-Za-z_][A-Za-z0-9_]{0,90}B1SLQuery$
+  name                String    @unique(map: "nexo_report_view_name_key") @db.NVarChar(100)
+  /// Nexo GSS company key (FARMALOGICA, ONELATAM, GSS…).
+  company             String    @db.NVarChar(20)
+  /// 1 to 5 fields from the list, comma-separated, each one with an optional « desc».
+  order_by            String    @db.NVarChar(700)
+  /// JSON list of fields (1 to 200).
+  fields              String    @db.NVarChar(Max)
+  active              Boolean   @default(true, map: "nexo_report_view_active_df")
+  created_by          String    @db.NVarChar(320)
+  created_at          DateTime  @default(dbgenerated("sysutcdatetime()"), map: "nexo_report_view_created_at_df") @db.DateTime2
+  updated_by          String?   @db.NVarChar(320)
+  updated_at          DateTime? @db.DateTime2
+
+  users   NexoReportUserView[]
+  people  NexoReportViewPerson[]
+
+  @@map("nexo_report_view")
+  @@schema("dbo")
+}
+
+/// SynerLink people ([user]) who may see this published report view inside SynerLink.
+/// Script: prisma/manual/2026-12-14-nexo-report-view-people-*.sql. Distinct from nexo_report_user
+/// (Power Automate technical accounts).
+model NexoReportViewPerson {
+  id_nexo_report_view Int
+  id_user             String   @db.NVarChar(255)
+  created_by          String?  @db.NVarChar(320)
+  created_at          DateTime @default(dbgenerated("sysutcdatetime()"), map: "nexo_report_view_person_created_at_df") @db.DateTime2
+
+  view NexoReportView @relation(fields: [id_nexo_report_view], references: [id_nexo_report_view], onDelete: Cascade, onUpdate: NoAction, map: "nexo_report_view_person_view_fkey")
+
+  @@id([id_nexo_report_view, id_user], map: "nexo_report_view_person_pkey")
+  @@index([id_user], map: "nexo_report_view_person_user_idx")
+  @@map("nexo_report_view_person")
+  @@schema("dbo")
+}
+
+/// Nexo GSS report user (Power Automate): signs in with POST /b1s/v1/Login, like in the
+/// Service Layer. Only the bcrypt hash is stored (cost 12). The database also has the computed
+/// column name_key = LOWER(name) with a unique index (case-insensitive unique name),
+/// which Prisma does not model.
+model NexoReportUser {
+  id_nexo_report_user Int       @id(map: "nexo_report_user_pkey") @default(autoincrement())
+  /// ^[A-Za-z0-9_.-]{3,50}$
+  name                String    @db.NVarChar(50)
+  company             String    @db.NVarChar(20)
+  password_hash       String    @db.NVarChar(100)
+  active              Boolean   @default(true, map: "nexo_report_user_active_df")
+  created_by          String    @db.NVarChar(320)
+  created_at          DateTime  @default(dbgenerated("sysutcdatetime()"), map: "nexo_report_user_created_at_df") @db.DateTime2
+  updated_by          String?   @db.NVarChar(320)
+  updated_at          DateTime? @db.DateTime2
+
+  views NexoReportUserView[]
+
+  @@map("nexo_report_user")
+  @@schema("dbo")
+}
+
+/// Views that each report user can read (only from their own company).
+model NexoReportUserView {
+  id_nexo_report_user Int
+  id_nexo_report_view Int
+
+  user NexoReportUser @relation(fields: [id_nexo_report_user], references: [id_nexo_report_user], onDelete: Cascade, onUpdate: NoAction, map: "nexo_report_user_view_user_fkey")
+  view NexoReportView @relation(fields: [id_nexo_report_view], references: [id_nexo_report_view], onDelete: NoAction, onUpdate: NoAction, map: "nexo_report_user_view_view_fkey")
+
+  @@id([id_nexo_report_user, id_nexo_report_view], map: "nexo_report_user_view_pkey")
+  @@index([id_nexo_report_view], map: "nexo_report_user_view_view_idx")
+  @@map("nexo_report_user_view")
+  @@schema("dbo")
+}
+
+/// «Grabar reunión» (2026-12-03, approved by Nicolás Rivera, SynerLink prod conv 1 msg 45989): a meeting
+/// recorded from the browser inside a chat or project thread. The audio is stored in chunks on the server
+/// disk (lib/meeting-recorder/storage.ts, never sent to a third party) and transcribed by a self-hosted
+/// Whisper worker that POLLS SynerLink (scripts/meeting-transcriber). See lib/meeting-recorder/.
+/// No foreign key to chat_conversation / user on purpose (like chat_project_mute.id_user): a thread is
+/// archived, never deleted, and a deactivated user must not block anything.
+/// status: 'recording' | 'pending' | 'transcribing' | 'ready' | 'error' | 'canceled' (CHECK in the database).
+model MeetingRecording {
+  id_recording       Int       @id @default(autoincrement())
+  id_conversation    Int
+  /// Only for project threads (denormalized for listing and cleanup).
+  id_project         Int?
+  /// Who recorded it (session user). Only this person can upload, stop or cancel it.
+  id_user            String    @db.NVarChar(1000)
+  title              String    @db.NVarChar(200)
+  status             String    @default("recording") @db.NVarChar(20)
+  /// MediaRecorder mime type (audio/webm;codecs=opus or audio/mp4).
+  mime_type          String    @db.NVarChar(100)
+  /// The meeting audio (tab/screen) was mixed with the microphone.
+  with_meeting_audio Boolean   @default(false)
+  started_at         DateTime  @default(now())
+  ended_at           DateTime?
+  duration_ms        Int?
+  total_bytes        BigInt    @default(0)
+  chunk_count        Int       @default(0)
+  /// Last chunk received (to show «última copia de seguridad» and detect abandoned recordings).
+  last_chunk_at      DateTime?
+  /// Transcription job (pull worker).
+  worker_id          String?   @db.NVarChar(100)
+  claimed_at         DateTime?
+  attempts           Int       @default(0)
+  error              String?   @db.NVarChar(500)
+  /// Message where the transcript was handed to the thread's agent (summary path).
+  id_message_summary Int?
+  summary_posted_at  DateTime?
+  /// The audio files were deleted from disk (retention or cancel).
+  audio_deleted_at   DateTime?
+  created_at         DateTime  @default(now())
+  updated_at         DateTime  @updatedAt
+
+  chunks     MeetingRecordingChunk[]
+  transcript MeetingTranscript?
+
+  @@index([id_conversation, created_at], map: "meeting_recording_conversation_idx")
+  @@index([status, created_at], map: "meeting_recording_status_idx")
+  @@map("meeting_recording")
+  @@schema("dbo")
+}
+
+/// One uploaded piece of a recording (~30 s). `segment` changes each time the browser starts a new
+/// MediaRecorder (resume after a reload); chunks of one segment concatenated form one playable file.
+model MeetingRecordingChunk {
+  id_chunk     Int      @id @default(autoincrement())
+  id_recording Int
+  segment      Int
+  seq          Int
+  size_bytes   Int
+  created_at   DateTime @default(now())
+
+  recording MeetingRecording @relation(fields: [id_recording], references: [id_recording], onDelete: Cascade)
+
+  @@unique([id_recording, segment, seq], map: "meeting_recording_chunk_unique")
+  @@map("meeting_recording_chunk")
+  @@schema("dbo")
+}
+
+/// Transcript of a recording (self-hosted Whisper). segments_json = [{ start, end, text }] in seconds.
+model MeetingTranscript {
+  id_transcript Int      @id @default(autoincrement())
+  id_recording  Int      @unique(map: "meeting_transcript_recording_unique")
+  language      String   @db.NVarChar(10)
+  text          String   @db.NVarChar(Max)
+  segments_json String?  @db.NVarChar(Max)
+  model         String?  @db.NVarChar(100)
+  processing_ms Int?
+  created_at    DateTime @default(now())
+
+  recording MeetingRecording @relation(fields: [id_recording], references: [id_recording], onDelete: Cascade)
+
+  @@map("meeting_transcript")
+  @@schema("dbo")
+}
+
+/// TRANSCRIPTION JOB of a chat voice note with the company's own Whisper (2026-12-04, Nicolás Rivera,
+/// SynerLink conv 1 msg 46266). One row per voice note when CHAT_VOICE_STT_PROVIDER=whisper-local.
+///
+/// The same pull-based worker as «Grabar reunión» (scripts/meeting-transcriber/worker.mjs) claims the
+/// job, downloads the audio, transcribes it on a fleet Mac and posts the text back. Meanwhile the
+/// message is HELD from the agents' inbox while `status` is pending/processing and `hold_until` is in
+/// the future (lib/chat/voice-transcription-queue.ts); after that it goes out audio-only and the
+/// transcript follows as a notice. The transcript itself is written into chat_message.body.
+/// Statuses: pending | processing | done | empty | error.
+model ChatVoiceTranscription {
+  id_message          Int       @id
+  status              String    @default("pending") @db.NVarChar(20)
+  duration_ms         Int
+  hold_until          DateTime
+  attempts            Int       @default(0)
+  worker_id           String?   @db.NVarChar(100)
+  claimed_at          DateTime?
+  transcript          String?   @db.NVarChar(Max)
+  model               String?   @db.NVarChar(100)
+  processing_ms       Int?
+  error               String?   @db.NVarChar(500)
+  id_followup_message Int?
+  created_at          DateTime  @default(now())
+  completed_at        DateTime?
+
+  message ChatMessage @relation(fields: [id_message], references: [id], onDelete: Cascade)
+
+  @@index([status, duration_ms, id_message], map: "chat_voice_transcription_queue_idx")
+  @@map("chat_voice_transcription")
+  @@schema("dbo")
+}
+
+/// «Mis tableros» pilot (2026-12-10, Nicolás Rivera, SynerLink conv 6 msgs 1698–1712).
+/// Catalog of APPROVED data sources for generated dashboards. A page references a source by `source_key`;
+/// the server resolver (lib/my-dashboards/sources) reads the data live with the VIEWER's identity.
+/// company_scope: 'viewer' = the viewer's companies; 'fixed' = only `id_company` (the viewer must belong to it).
+/// allowed_columns: comma list of columns the resolver may return (anything else is dropped).
+/// Script: prisma/manual/2026-12-10-my-dashboards-*.sql.
+model DataSource {
+  id_data_source   Int      @id(map: "data_source_pk") @default(autoincrement())
+  source_key       String   @unique(map: "data_source_key_uq") @db.NVarChar(64)
+  label            String   @db.NVarChar(120)
+  description      String?  @db.NVarChar(500)
+  owner_area       String   @db.NVarChar(120)
+  company_scope    String   @db.NVarChar(20)
+  id_company       Int?
+  allowed_columns  String   @db.NVarChar(1000)
+  excluded_columns String?  @db.NVarChar(1000)
+  row_filter       String   @db.NVarChar(40)
+  max_rows         Int
+  active           Boolean  @default(true, map: "data_source_active_df")
+  created_at       DateTime @default(now(), map: "data_source_created_df") @db.DateTime2
+  updated_at       DateTime @default(now(), map: "data_source_updated_df") @db.DateTime2
+
+  accessRules DataSourceAccess[]
+
+  @@map("data_source")
+  @@schema("dbo")
+}
+
+/// Who may use a data source. A row matches when EVERY non-null criterion matches the user
+/// (company_user, department_user, subprocess_user_company, user.role, user.id). All-null = any user with the menu.
+model DataSourceAccess {
+  id_data_source_access Int      @id(map: "data_source_access_pk") @default(autoincrement())
+  id_data_source        Int
+  id_company            Int?
+  id_department         Int?
+  id_subprocess         Int?
+  user_role             String?  @db.NVarChar(40)
+  id_user               String?  @db.NVarChar(255)
+  note                  String?  @db.NVarChar(300)
+  created_by            String?  @db.NVarChar(255)
+  created_at            DateTime @default(now(), map: "data_source_access_created_df") @db.DateTime2
+
+  source DataSource @relation(fields: [id_data_source], references: [id_data_source], onDelete: Cascade, map: "data_source_access_source_fk")
+
+  @@index([id_data_source], map: "data_source_access_source_idx")
+  @@map("data_source_access")
+  @@schema("dbo")
+}
+
+/// One personal dashboard. Private to the owner; other people see it only through an ACTIVE generated_page_access row.
+/// status: active | archived.
+model GeneratedPage {
+  id_page            Int      @id(map: "generated_page_pk") @default(autoincrement())
+  title              String   @db.NVarChar(200)
+  owner_user_id      String   @db.NVarChar(255)
+  author_agent_code  String?  @db.NVarChar(60)
+  status             String   @default("active", map: "generated_page_status_df") @db.NVarChar(20)
+  current_version_id Int?
+  /// Company brand theme key (lib/my-dashboards/themes.ts); NULL = GSS. Validated against the owner's companies.
+  theme              String?  @db.NVarChar(20)
+  created_at         DateTime @default(now(), map: "generated_page_created_df") @db.DateTime2
+  updated_at         DateTime @default(now(), map: "generated_page_updated_df") @db.DateTime2
+
+  versions GeneratedPageVersion[]
+  access   GeneratedPageAccess[]
+
+  @@index([owner_user_id, status], map: "generated_page_owner_idx")
+  @@map("generated_page")
+  @@schema("dbo")
+}
+
+/// Every saved definition of a page (OpenUI Lang; never data, never SQL).
+model GeneratedPageVersion {
+  id_version       Int      @id(map: "generated_page_version_pk") @default(autoincrement())
+  id_page          Int
+  version          Int
+  spec             String   @db.NVarChar(Max)
+  spec_hash        String   @db.Char(64)
+  library_version  String   @db.NVarChar(20)
+  created_by       String   @db.NVarChar(255)
+  created_by_agent String?  @db.NVarChar(60)
+  created_at       DateTime @default(now(), map: "generated_page_version_created_df") @db.DateTime2
+
+  page    GeneratedPage             @relation(fields: [id_page], references: [id_page], onDelete: Cascade, map: "generated_page_version_page_fk")
+  sources GeneratedPageDataSource[]
+
+  @@unique([id_page, version], map: "generated_page_version_uq")
+  @@map("generated_page_version")
+  @@schema("dbo")
+}
+
+/// Data sources referenced by a page version.
+model GeneratedPageDataSource {
+  id_page_data_source Int    @id(map: "generated_page_data_source_pk") @default(autoincrement())
+  id_version          Int
+  source_key          String @db.NVarChar(64)
+
+  version GeneratedPageVersion @relation(fields: [id_version], references: [id_version], onDelete: Cascade, map: "generated_page_data_source_version_fk")
+
+  @@unique([id_version, source_key], map: "generated_page_data_source_uq")
+  @@map("generated_page_data_source")
+  @@schema("dbo")
+}
+
+/// Sharing of a page with one person. «Compartir» creates a SynerLink request («Solicitud para compartir tablero»)
+/// and PENDING rows; an administrator approves (active) or rejects. status: pending | active | rejected | revoked.
+model GeneratedPageAccess {
+  id_page_access     Int       @id(map: "generated_page_access_pk") @default(autoincrement())
+  id_page            Int
+  grantee_user_id    String    @db.NVarChar(255)
+  status             String    @default("pending", map: "generated_page_access_status_df") @db.NVarChar(20)
+  id_request_general Int?
+  requested_by       String    @db.NVarChar(255)
+  decided_by         String?   @db.NVarChar(255)
+  created_at         DateTime  @default(now(), map: "generated_page_access_created_df") @db.DateTime2
+  decided_at         DateTime? @db.DateTime2
+
+  page GeneratedPage @relation(fields: [id_page], references: [id_page], onDelete: Cascade, map: "generated_page_access_page_fk")
+
+  @@index([grantee_user_id, status], map: "generated_page_access_grantee_idx")
+  @@map("generated_page_access")
+  @@schema("dbo")
+}
+
+/// Audit of «Mis tableros»: page views, source queries, denials, saves and share requests (who, when, source, rows).
+/// Also feeds the per-user rate limit. event: page_view | query | denied | error | save | share | rate_limited.
+model DataSourceQueryLog {
+  id_log         BigInt   @id(map: "data_source_query_log_pk") @default(autoincrement())
+  event          String   @db.NVarChar(20)
+  id_page        Int?
+  source_key     String?  @db.NVarChar(64)
+  viewer_user_id String   @db.NVarChar(255)
+  agent_code     String?  @db.NVarChar(60)
+  id_company     Int?
+  row_count      Int?
+  duration_ms    Int?
+  detail         String?  @db.NVarChar(400)
+  created_at     DateTime @default(now(), map: "data_source_query_log_created_df") @db.DateTime2
+
+  @@index([viewer_user_id, event, created_at], map: "data_source_query_log_viewer_idx")
+  @@map("data_source_query_log")
+  @@schema("dbo")
+}
+
+// =============================================================================
+// ACCOUNT SECURITY (2026-12-10, Nicolás Rivera, SynerLink prod conversation 1, message 50459):
+// URS VIS / 21 CFR Part 11 gaps. Account lockout, idle and absolute session limits and the full
+// password policy, all parametrizable. Migration 20261210180000_account_security and the manual
+// scripts prisma/manual/2026-12-10-account-security-{TEST,PROD,rollback}.sql. Logic in
+// lib/auth/account-security/.
+// =============================================================================
+
+/// One row (id = 1): the single source of truth of the security settings. Missing row = code defaults.
+model SecuritySetting {
+  id                         Int      @id @default(1)
+  max_failed_attempts        Int      @default(5)
+  failure_window_minutes     Int      @default(15)
+  /// 0 = locked until an administrator unlocks the account.
+  lockout_minutes            Int      @default(15)
+  /// 0 = no per-IP rate limit.
+  ip_max_failed_attempts     Int      @default(30)
+  lockout_blocks_sso         Boolean  @default(false)
+  notify_user_on_lockout     Boolean  @default(true)
+  notify_admins_on_lockout   Boolean  @default(true)
+  /// 0 = no idle timeout.
+  idle_timeout_minutes       Int      @default(30)
+  idle_warning_seconds       Int      @default(60)
+  /// 0 = no absolute limit.
+  absolute_session_hours     Int      @default(12)
+  password_min_length        Int      @default(8)
+  password_require_uppercase Boolean  @default(true)
+  password_require_lowercase Boolean  @default(true)
+  password_require_digit     Boolean  @default(true)
+  password_require_symbol    Boolean  @default(true)
+  /// 0 = passwords never expire.
+  password_expiry_days       Int      @default(0)
+  password_history_count     Int      @default(5)
+  force_change_first_login   Boolean  @default(true)
+  force_change_after_reset   Boolean  @default(true)
+  updated_at                 DateTime @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+  updated_by                 String?  @db.NVarChar(320)
+
+  @@map("security_setting")
+  @@schema("dbo")
+}
+
+/// One row per changed setting: who, when, old -> new. Insert only.
+model SecuritySettingAudit {
+  id          Int      @id @default(autoincrement())
+  setting_key String   @db.NVarChar(64)
+  old_value   String?  @db.NVarChar(200)
+  new_value   String?  @db.NVarChar(200)
+  changed_by  String   @db.NVarChar(320)
+  changed_at  DateTime @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+  client_ip   String?  @db.NVarChar(64)
+
+  @@index([changed_at(sort: Desc)], map: "IX_security_setting_audit_changed_at")
+  @@map("security_setting_audit")
+  @@schema("dbo")
+}
+
+/// Failed credentials logins still inside the counting window (operational; the audit trail is user_login_audit).
+model LoginFailure {
+  id         Int      @id @default(autoincrement())
+  /// Lower-case email, or `nit:<nit>` for suppliers. Also unknown identifiers (no account enumeration).
+  identifier String   @db.NVarChar(320)
+  client_ip  String?  @db.NVarChar(64)
+  provider   String   @db.NVarChar(20)
+  failed_at  DateTime @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+
+  @@index([identifier, failed_at], map: "IX_login_failure_identifier")
+  @@index([client_ip, failed_at], map: "IX_login_failure_client_ip")
+  @@index([failed_at], map: "IX_login_failure_failed_at")
+  @@map("login_failure")
+  @@schema("dbo")
+}
+
+/// Active lock of an identifier. Unlock = delete the row. locked_until NULL = until an administrator unlocks.
+model LoginLockout {
+  identifier      String    @id @db.NVarChar(320)
+  id_user         String?   @db.NVarChar(64)
+  provider        String    @db.NVarChar(20)
+  failed_attempts Int
+  locked_at       DateTime  @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+  locked_until    DateTime? @db.DateTime2
+
+  @@index([id_user], map: "IX_login_lockout_user")
+  @@map("login_lockout")
+  @@schema("dbo")
+}
+
+/// Previous password hashes (bcrypt only, never the password) to block reuse of the last N.
+model UserPasswordHistory {
+  id            Int      @id @default(autoincrement())
+  id_user       String   @db.NVarChar(64)
+  password_hash String   @db.NVarChar(100)
+  created_at    DateTime @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+  created_by    String?  @db.NVarChar(320)
+
+  @@index([id_user, created_at(sort: Desc)], map: "IX_user_password_history_user")
+  @@map("user_password_history")
+  @@schema("dbo")
+}
+
+/// Password lifecycle per user: last change (expiry) and the forced change flag. No row = nothing pending.
+model UserCredentialState {
+  id_user              String    @id @db.NVarChar(64)
+  password_changed_at  DateTime? @db.DateTime2
+  must_change_password Boolean   @default(false)
+  /// first_login | admin_reset
+  must_change_reason   String?   @db.NVarChar(20)
+  updated_at           DateTime  @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+
+  @@map("user_credential_state")
+  @@schema("dbo")
+}
+
+// ---------------------------------------------------------------------------
+// Virtual warehouses (2026-12-11): regulatory module with a zoomable 2D plan, a 3D view and a guided
+// walkthrough along the routes. Geometry is in meters on the floor plan (x right, z down), stored as
+// JSON arrays of [x, z]. Created by prisma/migrations/20261211190000_virtual_warehouses (manual scripts
+// prisma/manual/2026-12-11-virtual-warehouses-*.sql). The company is checked by the API against
+// subprocess_user_company (subprocess /process/virtual-warehouses).
+// ---------------------------------------------------------------------------
+
+/// One physical warehouse of a company.
+model Warehouse {
+  id_warehouse  Int      @id @default(autoincrement())
+  id_company    Int
+  code          String   @db.NVarChar(40)
+  name          String   @db.NVarChar(200)
+  address       String?  @db.NVarChar(300)
+  city          String?  @db.NVarChar(100)
+  /// Nominal scale written on the plans (for example 1:90).
+  plan_scale    String?  @db.NVarChar(20)
+  /// Building outline polygon (JSON [[x, z], ...] in meters).
+  outline       String   @db.NVarChar(Max)
+  wall_height_m Float    @default(8)
+  notes         String?  @db.NVarChar(2000)
+  is_active     Boolean  @default(true)
+  created_by    String?  @db.NVarChar(255)
+  created_at    DateTime @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+  updated_at    DateTime @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+
+  plans  WarehousePlan[]
+  zones  WarehouseZone[]
+  racks  WarehouseRack[]
+  routes WarehouseRoute[]
+
+  @@unique([id_company, code], map: "warehouse_company_code_uq")
+  @@map("warehouse")
+  @@schema("dbo")
+}
+
+/// Plans and drawings of a warehouse (metadata; the file may live in the SGC or in storage).
+model WarehousePlan {
+  id_plan         Int       @id @default(autoincrement())
+  id_warehouse    Int
+  code            String    @db.NVarChar(40)
+  title           String    @db.NVarChar(200)
+  /// architectural | route | sketch_3d | other
+  kind            String    @db.NVarChar(20)
+  plan_scale      String?   @db.NVarChar(20)
+  plan_date       DateTime? @db.Date
+  file_name       String?   @db.NVarChar(260)
+  storage_item_id String?   @db.NVarChar(200)
+  id_sgc_document Int?
+  sort_order      Int       @default(0)
+
+  warehouse Warehouse @relation(fields: [id_warehouse], references: [id_warehouse], onDelete: Cascade, onUpdate: NoAction, map: "warehouse_plan_warehouse_fk")
+
+  @@index([id_warehouse], map: "warehouse_plan_warehouse_idx")
+  @@map("warehouse_plan")
+  @@schema("dbo")
+}
+
+/// A numbered zone of the plan, extruded in the 3D view.
+model WarehouseZone {
+  id_zone          Int      @id @default(autoincrement())
+  id_warehouse     Int
+  zone_number      Int
+  name             String   @db.NVarChar(200)
+  /// medical_devices | medicines | returns_rejections | quality_inspection | controlled_high_cost |
+  /// cold_chain | conditioning | offices_services | general_storage
+  category         String   @db.NVarChar(40)
+  color            String   @db.NVarChar(7)
+  /// Polygon (JSON [[x, z], ...] in meters).
+  polygon          String   @db.NVarChar(Max)
+  height_m         Float    @default(0)
+  temperature      String?  @db.NVarChar(100)
+  conditions       String?  @db.NVarChar(500)
+  responsible_area String?  @db.NVarChar(150)
+  notes            String?  @db.NVarChar(1000)
+  is_approximate   Boolean  @default(false)
+  updated_at       DateTime @default(dbgenerated("sysutcdatetime()")) @db.DateTime2
+
+  warehouse Warehouse               @relation(fields: [id_warehouse], references: [id_warehouse], onDelete: Cascade, onUpdate: NoAction, map: "warehouse_zone_warehouse_fk")
+  documents WarehouseZoneDocument[]
+
+  @@unique([id_warehouse, zone_number], map: "warehouse_zone_number_uq")
+  @@map("warehouse_zone")
+  @@schema("dbo")
+}
+
+/// Controlled SGC documents linked to a zone (sgc.document.id_document; no cross-schema FK).
+model WarehouseZoneDocument {
+  id_zone_document Int     @id @default(autoincrement())
+  id_zone          Int
+  id_document      Int
+  label            String? @db.NVarChar(200)
+
+  zone WarehouseZone @relation(fields: [id_zone], references: [id_zone], onDelete: Cascade, onUpdate: NoAction, map: "warehouse_zone_document_zone_fk")
+
+  @@unique([id_zone, id_document], map: "warehouse_zone_document_uq")
+  @@map("warehouse_zone_document")
+  @@schema("dbo")
+}
+
+/// A rack (shelving block): footprint rectangle from its corner (x, z), rotated around that corner.
+model WarehouseRack {
+  id_rack        Int     @id @default(autoincrement())
+  id_warehouse   Int
+  code           String  @db.NVarChar(40)
+  name           String  @db.NVarChar(200)
+  category       String  @db.NVarChar(40)
+  color          String? @db.NVarChar(7)
+  x_m            Float
+  z_m            Float
+  width_m        Float
+  depth_m        Float
+  height_m       Float
+  rotation_deg   Float   @default(0)
+  levels         Int     @default(1)
+  notes          String? @db.NVarChar(1000)
+  is_approximate Boolean @default(false)
+
+  warehouse Warehouse @relation(fields: [id_warehouse], references: [id_warehouse], onDelete: Cascade, onUpdate: NoAction, map: "warehouse_rack_warehouse_fk")
+
+  @@unique([id_warehouse, code], map: "warehouse_rack_code_uq")
+  @@map("warehouse_rack")
+  @@schema("dbo")
+}
+
+/// A route drawn on the plans (material flow or personnel), as a polyline.
+model WarehouseRoute {
+  id_route       Int     @id @default(autoincrement())
+  id_warehouse   Int
+  /// returns | receiving | conditioning_inbound | rejection | finished_goods | personnel
+  route_type     String  @db.NVarChar(30)
+  name           String  @db.NVarChar(200)
+  color          String  @db.NVarChar(7)
+  /// Polyline (JSON [[x, z], ...] in meters), in walking order.
+  points         String  @db.NVarChar(Max)
+  description    String? @db.NVarChar(1000)
+  sort_order     Int     @default(0)
+  is_approximate Boolean @default(false)
+
+  warehouse Warehouse @relation(fields: [id_warehouse], references: [id_warehouse], onDelete: Cascade, onUpdate: NoAction, map: "warehouse_route_warehouse_fk")
+
+  @@index([id_warehouse], map: "warehouse_route_warehouse_idx")
+  @@map("warehouse_route")
   @@schema("dbo")
 }

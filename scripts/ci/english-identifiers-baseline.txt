@@ -10,12 +10,8 @@ ABIERTA
 ABIERTO_RE
 ACCION
 ACCIONES_MOVIMIENTO
-ACCION_HISTORIAL
 ACCION_LABEL
 ACTIVAR
-ACTIVIDAD_HOJA_VIDA
-ACTIVIDAD_INSPECCION
-ACTIVIDAD_LIBERACION
 ACTIVIDAD_RECIENTE_MAX_DIAS
 ACTIVIDAD_RECIENTE_MINUTOS_DEFECTO
 ACTIVO_OPTIONS
@@ -182,14 +178,11 @@ BandejaItem
 BandejaResp
 BatchRecordEncabezado
 BiomedAnotacion
-BiomedCronograma
 BiomedDatos
 BiomedFormatoDto
-BiomedHojaVida
 BiomedInventario
 BiomedRegistroDto
 BiomedRegistroResumenDto
-BiomedRepuestos
 BiomedSello
 Biomedica
 BiomedicaPage
@@ -499,8 +492,6 @@ CrearTicketModalProps
 CreateDateFactura
 CreateDateSolicitud
 CronogramaDto
-CronogramaItem
-CronogramaPage
 CssContador
 CssOpciones
 CuerpoFormulario
@@ -665,7 +656,6 @@ ETIQUETA
 ETIQUETA_CAMPO
 ETIQUETA_ESTADO
 ETIQUETA_OPCION
-ETIQUETA_RESULTADO
 ETIQUETA_SECRETO
 ETIQUETA_TIPO
 EVENTO
@@ -712,9 +702,7 @@ Envio
 EnvioMensaje
 EnvioPrevio
 EnvioSstGuardado
-Equipo
 EquipoDto
-EquipoInspeccion
 EquipoModal
 Equipos
 ErrorCargue
@@ -867,7 +855,6 @@ FilaGantt
 FilaHistorial
 FilaLineaTerapeutica
 FilaM
-FilaMant
 FilaMapeo
 FilaMaterialFormador
 FilaMedia
@@ -928,7 +915,6 @@ FormacionMovida
 FormacionStorageError
 FormacionStorageNoConfigurado
 FormatoImagen
-Formatos
 Formulario
 FormularioResumen
 FormularioSst
@@ -1089,7 +1075,6 @@ HojaDeVidaAgentePage
 HojaDeVidaCompleta
 HojaMatriz
 HojaMensaje
-HojaVidaDto
 HojasDeExcel
 HojasDto
 ICONOS_PRUEBAS
@@ -1142,7 +1127,6 @@ IndicadorValidacionError
 InfoNivel
 InformeOrdenTrabajoPage
 InquilinoCorreo
-InspeccionCampos
 Intento
 Intentos
 Inventario
@@ -1395,8 +1379,6 @@ MOTIVO_INTERFAZ
 MOTIVO_SEGUNDO_PLANO
 MSG_DOCUMENTO_FIRMADO
 MUESTRA
-MantenimientoDto
-Mantenimientos
 Mapa
 MapaMemorias
 MapaMemoriasHandle
@@ -1533,7 +1515,6 @@ NuevoCodigo
 NuevoCorreoEntrada
 NuevoCurso
 NuevoEnvioSst
-NuevoMantenimiento
 NuevoOperadorInput
 NuevoProyectoModal
 NuevoRegistroInput
@@ -1883,7 +1864,6 @@ RESPONSABLES
 RESPUESTA
 RESULTADO
 RESULTADOS
-RESULTADOS_CHEQUEO
 REUNIONES_FIXTURE_USUARIOS
 REUNIONES_USUARIOS
 REVERSA
@@ -1923,7 +1903,6 @@ ReenviarModal
 Registro
 RegistroBadge
 RegistroCambioDto
-RegistroEquipoDto
 RegistroFirmaGss
 RegistroPisa
 ReglaRevision
@@ -1935,8 +1914,6 @@ RepoFila
 Reporte
 ReporteRevision
 Reportes
-RepuestoDto
-RepuestoModal
 RespaldosDto
 RespaldosNoDisponibles
 RespaldosPage
@@ -1957,7 +1934,6 @@ ResultadoAcuse
 ResultadoAdmin
 ResultadoBandeja
 ResultadoCambio
-ResultadoChequeo
 ResultadoCreacion
 ResultadoCrear
 ResultadoDeshacer
@@ -2153,10 +2129,7 @@ TIPOS_DOCUMENTO
 TIPOS_ENCUESTA
 TIPOS_ERROR
 TIPOS_EVALUACION
-TIPOS_MANTENIMIENTO
-TIPOS_MOV
 TIPOS_PREGUNTA
-TIPOS_REPUESTO
 TIPO_CUENTA_VALIDOS
 TIPO_DOCUMENTAL
 TIPO_ENTRADA
@@ -2218,14 +2191,11 @@ TipoDestino
 TipoError
 TipoEvento
 TipoFormulario
-TipoMantenimiento
-TipoMov
 TipoNodo
 TipoPregunta
 TipoPreguntaImportada
 TipoPropuesta
 TipoRepeticion
-TipoRepuesto
 TipoRevision
 TipoUi
 TipoVisor
@@ -2719,13 +2689,10 @@ anchoTarjeta
 anchoTexto
 anexo
 anioAnterior
-anotacion
 anotaciones
 anotarEnHojaDeVida
 anterior
 anteriores
-anuladoPor
-anularMantenimiento
 anunciosPendientes
 aplicarBandeja
 aplicarCargue
@@ -2794,7 +2761,6 @@ armarPromptSugerencia
 armarRanking
 armarTablero
 articuloExiste
-articulo_sap
 asegurarCarpeta
 asegurarCarpetas
 asignaciones
@@ -2917,10 +2883,7 @@ biomedEquipo
 biomedEquipoEvento
 biomedEvento
 biomedFormato
-biomedMantenimiento
 biomedRegistro
-biomedRepuesto
-biomedRepuestoMov
 biomedValorUnitario
 bitacora
 bitacoraId
@@ -3072,7 +3035,6 @@ cambio
 cambioPct
 cambioRelevante
 cambioSolicitante
-cambio_serial
 cambiosDeReacciones
 cambiosDeTarea
 cambiosGobierno
@@ -3094,7 +3056,6 @@ cancelarSubidaRef
 candidatosAgentes
 candidatosMesa
 candidatosProyecto
-cantidadDe
 cantidadRequerida
 capacidadesEquipo
 capacitacionPendiente
@@ -3103,7 +3064,6 @@ capacitacionesAbierto
 carga
 cargaInicialCerrada
 cargaMasivaArchivos
-carga_cambio
 cargado
 cargadoEn
 cargados
@@ -3606,7 +3566,6 @@ crearFormulario
 crearGrupo
 crearLectorCredencialOpenclaw
 crearLinea
-crearMantenimiento
 crearMedidorCuota
 crearMensajeConMedia
 crearMesa
@@ -3637,7 +3596,6 @@ createRegistro
 criptográfica
 cronograma
 cronogramaDelProyecto
-cronogramaMantenimiento
 cronogramaParaAgente
 crédito
 cuJefe
@@ -3708,10 +3666,7 @@ db:BiomedEquipo
 db:BiomedEquipoEvento
 db:BiomedEvento
 db:BiomedFormato
-db:BiomedMantenimiento
 db:BiomedRegistro
-db:BiomedRepuesto
-db:BiomedRepuestoMov
 db:BiomedValorUnitario
 db:CK_agent_error_issue_estado
 db:CK_agent_security_finding_categoria
@@ -3906,7 +3861,6 @@ db:alcance
 db:alcances
 db:alerta_enviada
 db:alertas_correos
-db:anulado_por
 db:approver_authorization_alcance_ck
 db:aprobado
 db:aprobadoDe
@@ -3936,10 +3890,8 @@ db:biomed_equipo_evento_solo_insercion
 db:biomed_equipo_id_company_codigo_interno_idx
 db:biomed_equipo_id_company_estado_idx
 db:biomed_equipo_id_company_serie_key
-db:biomed_equipo_periodicidad_ck
 db:biomed_equipo_pkey
 db:biomed_equipo_valor_cobro_ck
-db:biomed_equipo_vida_util_ck
 db:biomed_evento
 db:biomed_evento_created_at_df
 db:biomed_evento_id_company_created_at_idx
@@ -3950,41 +3902,14 @@ db:biomed_formato_created_at_df
 db:biomed_formato_id_company_id_document_key
 db:biomed_formato_is_active_df
 db:biomed_formato_pkey
-db:biomed_mantenimiento
-db:biomed_mantenimiento_checklist_df
-db:biomed_mantenimiento_control
-db:biomed_mantenimiento_created_at_df
-db:biomed_mantenimiento_estado_ck
-db:biomed_mantenimiento_estado_df
-db:biomed_mantenimiento_id_biomed_equipo_fecha_idx
-db:biomed_mantenimiento_id_company_proximo_idx
-db:biomed_mantenimiento_pkey
-db:biomed_mantenimiento_tipo_ck
 db:biomed_registro
 db:biomed_registro_created_at_df
 db:biomed_registro_data_json_df
 db:biomed_registro_estado_ck
 db:biomed_registro_estado_df
-db:biomed_registro_id_biomed_equipo_idx
 db:biomed_registro_id_biomed_formato_fkey
 db:biomed_registro_id_company_estado_idx
 db:biomed_registro_pkey
-db:biomed_repuesto
-db:biomed_repuesto_activo_df
-db:biomed_repuesto_created_at_df
-db:biomed_repuesto_id_company_tipo_idx
-db:biomed_repuesto_mov
-db:biomed_repuesto_mov_created_at_df
-db:biomed_repuesto_mov_equipo_idx
-db:biomed_repuesto_mov_pkey
-db:biomed_repuesto_mov_repuesto_idx
-db:biomed_repuesto_mov_solo_insercion
-db:biomed_repuesto_mov_tipo_ck
-db:biomed_repuesto_pkey
-db:biomed_repuesto_stock_ck
-db:biomed_repuesto_stock_df
-db:biomed_repuesto_tipo_ck
-db:biomed_repuesto_unidad_df
 db:biomed_valor_unitario
 db:biomed_valor_unitario_id_company_codigo_interno_key
 db:biomed_valor_unitario_pkey
@@ -4106,7 +4031,6 @@ db:enviado_at
 db:enviado_en
 db:enviados
 db:equipo
-db:equipo_json
 db:equipos
 db:es_para_terceros
 db:es_texto_libre
@@ -4127,12 +4051,10 @@ db:fecha
 db:fecha_accion
 db:fecha_corte
 db:fecha_evaluacion
-db:fecha_ingreso
 db:fecha_objetivo
 db:filas
 db:filas_actualizadas
 db:filas_borradas
-db:filas_con_datos_nuevos
 db:filas_en_tabla
 db:filas_insertadas
 db:filas_inventario
@@ -4209,10 +4131,7 @@ db:id_biomed_equipo
 db:id_biomed_equipo_evento
 db:id_biomed_evento
 db:id_biomed_formato
-db:id_biomed_mantenimiento
 db:id_biomed_registro
-db:id_biomed_repuesto
-db:id_biomed_repuesto_mov
 db:id_biomed_valor_unitario
 db:id_campo
 db:id_categoria
@@ -4265,7 +4184,6 @@ db:llave_confiable
 db:llaves_activas
 db:lote
 db:lote_max
-db:mantenimientos
 db:mapeo_encabezado
 db:mapeo_lineas
 db:marca
@@ -4285,14 +4203,11 @@ db:mesasModeradas
 db:mesasParticipante
 db:min_agente
 db:modelo
-db:modelo_compatible
 db:modelos3d
 db:moneda
 db:monto
 db:motivo
-db:motivo_anulacion
 db:motivo_pausa
-db:movimientos
 db:muestra
 db:nabuco_config_activo_df
 db:nabuco_config_entidad_df
@@ -4331,7 +4246,6 @@ db:novedad_at
 db:nuevas
 db:nuevo
 db:numero
-db:numero_reporte
 db:observacion
 db:observacion_cierre
 db:observaciones
@@ -4378,7 +4292,6 @@ db:pdf_nombre
 db:pedido
 db:pedidos
 db:pendientes
-db:periodicidad_mant_meses
 db:periodo
 db:periodo_desde
 db:periodo_hasta
@@ -4440,7 +4353,6 @@ db:puntaje
 db:puntaje_max
 db:read_record_firma_inmodificable
 db:registro
-db:registro_equipo
 db:registro_es_texto_libre
 db:registro_estado
 db:registro_sanitario
@@ -4449,7 +4361,6 @@ db:registros
 db:registros_texto_libre
 db:reglas
 db:reintento_por
-db:repuestos
 db:respaldo_asignaciones
 db:respaldo_subprocesos
 db:responsable
@@ -4568,7 +4479,6 @@ db:ultimo_contacto
 db:ultimo_fallo_en
 db:ultimo_intento
 db:ultimo_respaldo_completo
-db:unidad
 db:unidades_caja
 db:usuario
 db:usuario_accion
@@ -5011,7 +4921,6 @@ enteroOpcional
 entornoCodigo
 entornoDelModelo
 entornoTopes
-entraPorAgente
 entradaDeFila
 entradaEnAlcance
 entrarNavegadorCompleto
@@ -5060,12 +4969,9 @@ envio
 envioHabilitado
 envios
 enviosPrevios
-equipoDatos
-equipoDe
 equipoDelProyecto
 equipoDelTurno
 equipoDisponible
-equipoJson
 equipoParaAgente
 equipoPedido
 equipoTurno
@@ -5132,7 +5038,6 @@ esHoy
 esIdValido
 esImagen
 esImagenAdjunta
-esInspeccion
 esLimiteDePaginas
 esLista
 esMesa
@@ -5258,7 +5163,6 @@ estadosSumaCupo
 estadosTrabajandoVisibles
 estiloPara
 estilosMensajes
-etiquetaAccion
 etiquetaAgente
 etiquetaBoton
 etiquetaCabezaFigura
@@ -5357,7 +5261,6 @@ faseInicial
 fechaActual
 fechaAnterior
 fechaAplicacion
-fechaCo
 fechaCorta
 fechaCortaIso
 fechaDMY
@@ -5370,9 +5273,7 @@ fechaEnVentanaMensaje
 fechaEntrega
 fechaFin
 fechaHora
-fechaHoraCo
 fechaIngles
-fechaIngreso
 fechaInicial
 fechaIso
 fechaIsoColombia
@@ -5573,7 +5474,6 @@ formacionPreguntaLike
 formatearBytes
 formatoAbierto
 formatoCelda
-formatoHojaVida
 formatoImagen
 formatoNota
 formatos
@@ -5619,7 +5519,6 @@ getCorreoContext
 getEncargadoOverviewHeight
 getEncargadoYAxisWidth
 getGestionComercialEmpresas
-getHojaVida
 getNivelSalas
 getNombresExistentes
 getOrdenDetalle
@@ -5674,7 +5573,6 @@ guardarEsquema
 guardarEstado
 guardarExpandida
 guardarFactura
-guardarFicha
 guardarGobierno
 guardarInventario
 guardarLicencia
@@ -5687,7 +5585,6 @@ guardarPolitica
 guardarPreferencia
 guardarReparto
 guardarRepo
-guardarRepuesto
 guardarResumenes
 guardarRuntimes
 guardarSiSirve
@@ -5793,8 +5690,6 @@ hojaACsv
 hojaExtensiones
 hojaFallo
 hojaPedida
-hojaVidaHtml
-hoja_vida
 hojasBase
 hojasDeAdjunto
 hojasDeVersion
@@ -5894,7 +5789,6 @@ idProceso
 idPrueba
 idRegistro
 idRemitente
-idRepuesto
 idResponsable
 idSolicitante
 idSolicitud
@@ -5979,7 +5873,6 @@ insertarMencion
 insertarNota
 insertarNuevas
 insertarSobreHistorial
-inspeccion
 inspectorAsignado
 inspector_nombre
 instalarMedidor
@@ -6071,7 +5964,6 @@ leerBasePersonal
 leerBorrador
 leerCache
 leerCasosDeUso
-leerChecklist
 leerCompartido
 leerCompartidoDeSqlite
 leerComprobante
@@ -6175,7 +6067,6 @@ leerWebp
 leidoCarpeta
 leidoHilo
 leídas
-liberacion
 liberarHilo
 libroDePrueba
 licPorHuella
@@ -6235,7 +6126,6 @@ listOrdenes
 listOrdenesDelLote
 listPinsEmpresa
 listRegistros
-listRepuestos
 listResponsables
 listResponsablesEmpresa
 listSgcVigentes
@@ -6304,8 +6194,6 @@ lotes_registros
 líneas
 maestroCreado
 maestroEditado
-mantenimiento
-mantenimiento_anulado
 mapa
 mapaDeEstados
 mapaGruposSap
@@ -6481,7 +6369,6 @@ minAgente
 minEntrePublicacionesMs
 minLote
 minutosDesde
-misAgentes
 misDisponibles
 misStickers
 misStickersAbierto
@@ -6493,7 +6380,6 @@ modelo3d
 modelo3dParaVer
 modelo3dVigente
 modeloCoincide
-modeloCompatible
 modeloDeDb
 modeloDeEmpresa
 modelo_3d
@@ -6510,7 +6396,6 @@ mostrarEsqueleto
 mostrarExpandida
 mostrarResultado
 mostrarZonas
-motivoAnulacion
 motivoBloqueo
 motivoCorto
 motivoDe
@@ -6532,9 +6417,7 @@ moverArchivoDeMaterialAEliminados
 moverEquipos
 moverMaterialAEliminados
 moverMensajes
-moverRepuesto
 movimiento
-movimientosRepuesto
 muestraCambios
 muestraConfig
 muestraErrores
@@ -6712,7 +6595,6 @@ novedadAt
 nueva
 nuevaConversacion
 nuevaRonda
-nueva_fecha
 nueva_version
 nuevoAbierto
 nuevoEquipo
@@ -6729,7 +6611,6 @@ numeroEn
 numeroFactura
 numeroId
 numeroOrdenCompra
-numeroReporte
 numero_sapsend
 numeros
 nunca
@@ -7311,9 +7192,6 @@ path:2026-11-20-vulnerabilidades-criticas-PRUEBAS
 path:2026-11-20-vulnerabilidades-criticas-inventario-PROD
 path:2026-11-20-vulnerabilidades-criticas-inventario-PRUEBAS
 path:2026-11-20-vulnerabilidades-criticas-reversa
-path:2026-11-23-biomedica-hoja-vida-PROD
-path:2026-11-23-biomedica-hoja-vida-PRUEBAS
-path:2026-11-23-biomedica-hoja-vida-reversa
 path:2026-11-23-bitacora-margen-batch-PROD
 path:2026-11-23-bitacora-margen-batch-PRUEBAS
 path:2026-11-23-bitacora-margen-batch-reversa
@@ -7326,39 +7204,18 @@ path:2026-11-23-proyectos-silenciar-reversa
 path:2026-11-24-chat-mensaje-iniciado-agente-PROD
 path:2026-11-24-chat-mensaje-iniciado-agente-PRUEBAS
 path:2026-11-24-chat-mensaje-iniciado-agente-reversa
-path:2026-11-24-flujos-acceso-restringido-PROD
-path:2026-11-24-flujos-acceso-restringido-PRUEBAS
-path:2026-11-24-flujos-acceso-restringido-reversa
-path:2026-11-24-flujos-reglas-opcion-PROD
-path:2026-11-24-flujos-reglas-opcion-PRUEBAS
-path:2026-11-24-flujos-reglas-opcion-reversa
 path:2026-11-24-proyectos-reuniones-PROD
 path:2026-11-24-proyectos-reuniones-PRUEBAS
 path:2026-11-24-proyectos-reuniones-reversa
 path:2026-11-26-auditoria-adopcion-ia-PROD
 path:2026-11-26-auditoria-adopcion-ia-PRUEBAS
 path:2026-11-26-auditoria-adopcion-ia-reversa
-path:2026-11-26-biomedica-repuestos-PROD
-path:2026-11-26-biomedica-repuestos-PRUEBAS
-path:2026-11-26-biomedica-repuestos-reversa
 path:2026-11-26-bitacora-catalogo-farmalogica-PROD
 path:2026-11-26-bitacora-catalogo-farmalogica-PRUEBAS
 path:2026-11-26-bitacora-catalogo-farmalogica-reversa
 path:2026-11-26-bitacora-planta-tipo-notas-PROD
 path:2026-11-26-bitacora-planta-tipo-notas-PRUEBAS
 path:2026-11-26-bitacora-planta-tipo-notas-reversa
-path:2026-11-26-flujos-cronograma-PROD
-path:2026-11-26-flujos-cronograma-PRUEBAS
-path:2026-11-26-flujos-cronograma-reversa
-path:2026-11-26-flujos-fechas-eficacia-PROD
-path:2026-11-26-flujos-fechas-eficacia-PRUEBAS
-path:2026-11-26-flujos-fechas-eficacia-reversa
-path:2026-11-26-flujos-varios-vinculados-PROD
-path:2026-11-26-flujos-varios-vinculados-PRUEBAS
-path:2026-11-26-flujos-varios-vinculados-reversa
-path:2026-11-26-plantillas-imagenes-PROD
-path:2026-11-26-plantillas-imagenes-PRUEBAS
-path:2026-11-26-plantillas-imagenes-reversa
 path:2026-11-27-ventas-mapeo-aprendido-PROD
 path:2026-11-27-ventas-mapeo-aprendido-PRUEBAS
 path:2026-11-27-ventas-mapeo-aprendido-reversa
@@ -7366,10 +7223,7 @@ path:ActividadesAnalyticsView
 path:ActividadesUi
 path:AgentesAnalyticsView
 path:AlcanceCurso
-path:BiomedCronograma
-path:BiomedHojaVida
 path:BiomedInventario
-path:BiomedRepuestos
 path:BotonMejoraContinua
 path:BotonSilenciar
 path:CalendarioDias
@@ -7781,9 +7635,6 @@ path:hilos-rules
 path:historial
 path:hoja-de-vida
 path:hoja-de-vida-completa-20261020
-path:hoja-vida
-path:hojaVida
-path:hojaVidaTipos
 path:hoja_de_vida
 path:idMesa
 path:idPrueba
@@ -7805,7 +7656,6 @@ path:lineas
 path:lineas-grupos
 path:lorelei-muestra
 path:lotes_registros_farmalogica
-path:mantenimientos
 path:mapa
 path:mapeo
 path:marca-compartida
@@ -7923,7 +7773,6 @@ path:registro
 path:registros
 path:reglas
 path:repos-por-proyecto.example
-path:repuestos
 path:respaldo
 path:respaldos
 path:responsables
@@ -8069,7 +7918,6 @@ perfilTurno
 perfilValido
 perfilesNuevos
 perfilesTexto
-periodicidadMeses
 periodoActual
 periodoDesde
 periodoHasta
@@ -8303,7 +8151,6 @@ proveedorA
 proveedorB
 proveedorDe
 proximoEnMin
-proximoMantenimiento
 proximoTurnoAt
 proximos
 proximosEventos
@@ -8486,7 +8333,6 @@ reenviarArchivo
 referenciaCliente
 referencia_cambio
 refrescoEstadoMs
-regEventos
 registerBitacoraTools
 registerCorreoAgenteTools
 registerProyectosTools
@@ -8568,8 +8414,6 @@ reportes_junit
 reposDelProyecto
 reposDelTurno
 repos_del_proyecto
-repuesto
-repuestoDto
 requerido
 requeridos
 requiereConfirmacion
@@ -8620,7 +8464,6 @@ resultados_capacitacion
 resumenCambios
 resumenDecisiones
 resumenDiagnostico
-resumenInv
 resumenInventario
 resumenModelos3d
 resumenNoLeidos
@@ -8843,7 +8686,6 @@ setBusquedaExtension
 setBuzon
 setCambiandoPlanta
 setCambios
-setCantidad
 setCapacitacionesAbierto
 setCarga
 setCargado
@@ -8937,7 +8779,6 @@ setFEstado
 setFGrupo
 setFTipo
 setFecha
-setFechaIngreso
 setFechas
 setFila
 setFilas
@@ -9025,7 +8866,6 @@ setObjetivo
 setObligatorio
 setObligatorioNuevo
 setObservacion
-setObservaciones
 setOpcion
 setOpciones
 setOpcionesPermisos
@@ -9037,7 +8877,6 @@ setOrganigramaAbierto
 setOtMargenSuperior
 setOtrasActiva
 setOtrasEmpresas
-setOtro
 setPagina
 setPaginaSel
 setPaginas
@@ -9085,8 +8924,6 @@ setRecienEnviada
 setReenviar
 setRegistro
 setRegla
-setReporte
-setResponsables
 setRespuesta
 setRespuestas
 setRespuestasDe
@@ -9304,7 +9141,6 @@ sqlRegistros
 statusesNuevos
 stickerPropio
 stickersDeEmpresa
-stockInicial
 stubsPruebas
 subOtra
 subOtro
@@ -9332,7 +9168,6 @@ subirPorTrozos
 subirSello
 subproceso
 subprocesoProhibido
-subprocesosAgentes
 subtipo_activo
 subtipo_solicitud
 sugerenciaParaAgente
@@ -9350,7 +9185,6 @@ sumar
 sumarAnios
 sumarConsumo
 sumarDias
-sumarMeses
 sumarPorDia
 supervisor_nombre
 svgTitulo64
@@ -9510,7 +9344,6 @@ tieneExclusividadActiva
 tieneHijos
 tieneHorarias
 tieneMapaPersonal
-tieneModuloEn
 tienePdf
 tienePermiso
 tienePermisoEliminarAdjuntos
@@ -9703,7 +9536,6 @@ ultimoMensaje
 ultimoOffset
 ultimoOrden
 ultimoPorAgente
-ultimoPreventivo
 ultimoPublicado
 ultimoPunto
 ultimoPushPorHilo
@@ -9910,7 +9742,6 @@ vencida
 vencidas
 vencido
 vencidoAntes
-vencidos
 vencimiento
 vencimientoAviso
 vencimientoAvisoOmitido
