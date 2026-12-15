@@ -9,6 +9,7 @@ import { sessionExpiry, type SessionExpiryReason } from './session-policy';
 export interface GateToken {
   authAt?: unknown;
   lastActivityAt?: unknown;
+  sessionRenewedAt?: unknown;
   idleTimeoutMinutes?: unknown;
   absoluteSessionHours?: unknown;
   passwordChangeReason?: unknown;
@@ -36,7 +37,7 @@ export function accountSecurityGate(input: {
   // session), so public APIs keep working with an old cookie.
   if (!isApi) {
     const expired = sessionExpiry(
-      { authAt: num(token.authAt), lastActivityAt: num(token.lastActivityAt) },
+      { authAt: num(token.authAt), lastActivityAt: num(token.lastActivityAt), renewedAt: num(token.sessionRenewedAt) },
       { idleTimeoutMinutes: num(token.idleTimeoutMinutes) ?? 0, absoluteSessionHours: num(token.absoluteSessionHours) ?? 0 },
       input.now
     );

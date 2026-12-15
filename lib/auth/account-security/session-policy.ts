@@ -22,6 +22,8 @@ export interface SessionLimits {
 export interface SessionTimes {
   authAt?: number | null;
   lastActivityAt?: number | null;
+  /** Last silent renewal from a keep-alive route (keep-alive-routes.ts); the absolute limit counts from here. */
+  renewedAt?: number | null;
 }
 
 /** Margin for the heartbeat throttle (the browser logs out exactly at the idle time). */
@@ -33,9 +35,16 @@ function validTime(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
+/** Start of the absolute limit: the sign-in, or the last keep-alive renewal when it is later. */
+export function absoluteStart(authAt: unknown, renewedAt?: unknown): number | null {
+  if (!validTime(authAt)) return null;
+  return validTime(renewedAt) && renewedAt > authAt ? renewedAt : authAt;
+}
+
 /** Why the session is over, or null while it is valid. Missing times never expire (legacy tokens). */
 export function sessionExpiry(times: SessionTimes, limits: SessionLimits, now: number): SessionExpiryReason | null {
-  if (limits.absoluteSessionHours > 0 && validTime(times.authAt) && now - times.authAt > limits.absoluteSessionHours * 3_600_000) {
+  const start = absoluteStart(times.authAt, times.renewedAt);
+  if (limits.absoluteSessionHours > 0 && start !== null && now - start > limits.absoluteSessionHours * 3_600_000) {
     return 'absolute';
   }
   if (
@@ -49,9 +58,14 @@ export function sessionExpiry(times: SessionTimes, limits: SessionLimits, now: n
 }
 
 /** Absolute end of the session in epoch ms, or null without an absolute limit. */
-export function absoluteExpiresAt(authAt: number | null | undefined, limits: SessionLimits): number | null {
-  if (limits.absoluteSessionHours <= 0 || !validTime(authAt)) return null;
-  return authAt + limits.absoluteSessionHours * 3_600_000;
+export function absoluteExpiresAt(
+  authAt: number | null | undefined,
+  limits: SessionLimits,
+  renewedAt?: number | null
+): number | null {
+  const start = absoluteStart(authAt, renewedAt);
+  if (limits.absoluteSessionHours <= 0 || start === null) return null;
+  return start + limits.absoluteSessionHours * 3_600_000;
 }
 
 /** Browser side: what to do after `idleMs` without activity. */
