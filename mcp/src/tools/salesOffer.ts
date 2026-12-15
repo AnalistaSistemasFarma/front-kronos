@@ -24,13 +24,18 @@ import { ProyectosRechazo } from '../proyectos/nucleo.js';
 import { resolverTurnoProyectos } from '../proyectos/turno.js';
 
 export const SALES_OFFER_DRAFT_TOOL = 'kronos_create_sales_offer_draft';
-export const SALES_OFFER_TOOLS = [SALES_OFFER_DRAFT_TOOL] as const;
+/** Simulate / send the person's drafts to the flow (2026-12-15, see registerSalesOfferSubmitTool). */
+export const SALES_OFFER_SUBMIT_TOOL = 'kronos_submit_sales_offer_drafts';
+export const SALES_OFFER_TOOLS = [SALES_OFFER_DRAFT_TOOL, SALES_OFFER_SUBMIT_TOOL] as const;
 export const MAX_OFFER_LINES = 200;
+/** Drafts per call (mirror of MAX_SUBMIT_PER_CALL in lib/sales/agentSubmitDrafts.ts). */
+export const MAX_SUBMIT_DRAFTS = 30;
 
 export class SalesOfferRejection extends Error {}
 
-export function salesOfferEnabled(scope: AuthScope): boolean {
-  return Boolean(scope.agentCode) && Array.isArray(scope.allowedTools) && scope.allowedTools.includes(SALES_OFFER_DRAFT_TOOL);
+/** Each tool is registered only when the key lists it explicitly and carries agentCode. */
+export function salesOfferEnabled(scope: AuthScope, tool: string = SALES_OFFER_DRAFT_TOOL): boolean {
+  return Boolean(scope.agentCode) && Array.isArray(scope.allowedTools) && scope.allowedTools.includes(tool);
 }
 
 /** The company must be in the key's scope (keys with every company accept any). */
@@ -49,6 +54,11 @@ export function loadSalesAppConfig(env: NodeJS.ProcessEnv = process.env): SalesA
   const secret = (env.SALES_AGENT_OFFER_SECRET ?? '').trim();
   if (!/^https?:\/\/[^\s]+$/i.test(base) || secret.length < 32) return null;
   return { url: `${base}/api/sales/offers/agent-draft`, secret };
+}
+
+/** Endpoint of the bulk submit, next to the draft one. */
+export function salesSubmitUrl(cfg: SalesAppConfig): string {
+  return cfg.url.replace(/\/agent-draft$/, '/agent-submit');
 }
 
 const lineSchema = z.object({
@@ -167,6 +177,131 @@ export function registerSalesOfferTool(server: McpServer, ctx: Ctx): void {
         return {
           isError: true,
           content: [{ type: 'text' as const, text: rejected ? `Rechazado: ${(err as Error).message}` : `Error: no se pudo crear la oferta (${(err as Error).message})` }],
+        };
+      }
+    }
+  );
+}
+
+/**
+ * kronos_submit_sales_offer_drafts (WRITE, narrow) — 2026-12-15.
+ *
+ * Approved by Nicolás Rivera (SynerLink prod conv 1, msgs 54193 and 54195): after creating drafts, the
+ * assistant may SIMULATE what sending them would do and, with the person's explicit confirmation, send
+ * them to the «Oferta de venta» flow, instead of the person sending them one by one.
+ *
+ * The MCP resolves WHO asks from the message (conversation_id + message_id) and hands the call to
+ * POST /api/sales/offers/agent-submit (same shared secret). The app checks the person again, that each
+ * draft is hers and still a draft, and, for a real send, that the message is her confirmation
+ * "ENVIAR AL FLUJO #<request> ..." for exactly the same requests and at most 30 minutes old.
+ */
+export const salesSubmitArgs = {
+  conversation_id: z.number().int().positive().describe('conversation_id EXACTO del mensaje de la persona (cabecera del canal de SynerLink).'),
+  message_id: z
+    .number()
+    .int()
+    .positive()
+    .describe('message_id EXACTO. Con dry_run=true, el mensaje que está atendiendo. Para enviar, el del mensaje de CONFIRMACIÓN de la persona (la respuesta del botón «Enviar al flujo»).'),
+  companyId: z.number().int().positive().describe('id_company de la empresa (OLP = 3).'),
+  request_ids: z.array(z.number().int().positive()).max(MAX_SUBMIT_DRAFTS).optional().describe('Números de solicitud (#) de los borradores.'),
+  draft_ids: z.array(z.number().int().positive()).max(MAX_SUBMIT_DRAFTS).optional().describe('Ids de sales_offer_draft (alternativa a request_ids).'),
+  dry_run: z.boolean().optional().describe('true = SIMULA sin escribir nada: destino previsto, motivo, TRM, punto de entrega y responsables. Úselo SIEMPRE antes de enviar.'),
+};
+
+type SubmitArgs = z.infer<z.ZodObject<typeof salesSubmitArgs>>;
+
+/** Resolves the person from the message, checks the scope and calls the app. Throws SalesOfferRejection. */
+export async function submitSalesOfferDrafts(
+  scope: AuthScope,
+  args: SubmitArgs,
+  deps: {
+    resolveTurn?: typeof resolverTurnoProyectos;
+    cfg?: SalesAppConfig | null;
+    fetchImpl?: typeof fetch;
+  } = {}
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const cfg = deps.cfg === undefined ? loadSalesAppConfig() : deps.cfg;
+  if (!cfg) throw new SalesOfferRejection('el envío de ofertas no está configurado en este servidor');
+  if (!companyInScope(scope, args.companyId)) throw new SalesOfferRejection('empresa fuera del alcance de la llave');
+  const requestIds = args.request_ids ?? [];
+  const draftIds = args.draft_ids ?? [];
+  if (!requestIds.length && !draftIds.length) throw new SalesOfferRejection('indique request_ids o draft_ids');
+  if (requestIds.length + draftIds.length > MAX_SUBMIT_DRAFTS) throw new SalesOfferRejection(`máximo ${MAX_SUBMIT_DRAFTS} borradores por llamada`);
+  let idUser: string;
+  try {
+    const turn = await (deps.resolveTurn ?? resolverTurnoProyectos)(scope, args.conversation_id, args.message_id);
+    idUser = turn.concesion.idUser;
+  } catch (err) {
+    if (err instanceof ProyectosRechazo) throw new SalesOfferRejection(err.message);
+    throw err;
+  }
+  const resp = await (deps.fetchImpl ?? fetch)(salesSubmitUrl(cfg), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-sales-mcp-secret': cfg.secret },
+    body: JSON.stringify({
+      agentCode: String(scope.agentCode).toLowerCase(),
+      companyId: args.companyId,
+      conversationId: args.conversation_id,
+      messageId: args.message_id,
+      userId: idUser,
+      requestIds,
+      draftIds,
+      dryRun: args.dry_run === true,
+    }),
+    signal: AbortSignal.timeout(600_000),
+  });
+  const text = await resp.text();
+  let body: Record<string, unknown>;
+  try {
+    body = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    body = { error: text.slice(0, 500) };
+  }
+  return { status: resp.status, body };
+}
+
+export function registerSalesOfferSubmitTool(server: McpServer, ctx: Ctx): void {
+  if (!salesOfferEnabled(ctx.scope, SALES_OFFER_SUBMIT_TOOL)) return;
+  server.tool(
+    SALES_OFFER_SUBMIT_TOOL,
+    'ESCRITURA acotada. Simula o ENVÍA AL FLUJO «Oferta de venta» ofertas EN BORRADOR de la persona que le escribe (las de «Mis ofertas en borrador»), por el mismo camino que el botón «Enviar»: reglas de precio y cupo, autorizaciones, TRM y punto de entrega. Paso 1 SIEMPRE: dry_run=true con el message_id que atiende; no escribe nada y devuelve por borrador el destino previsto (pedido directo, autorización de precios o de extracupo), el motivo (líneas fuera de lista, cupo comprometido vs límite), la TRM, el punto de entrega, quién recibirá la tarea y los errores, más el texto exacto de confirmación. Muestre eso a la persona con una ApprovalCard cuyo botón «Enviar al flujo» responda EXACTAMENTE ese texto («ENVIAR AL FLUJO #<solicitud> ...»). Paso 2: solo si la persona pulsó ese botón, llame sin dry_run con el message_id de ESA respuesta; el servidor exige que sea suya, de los últimos 30 minutos y con exactamente las mismas solicitudes. Máximo 30 por llamada; secuencial; si uno falla sigue con los demás e informa el motivo exacto de cada uno.',
+    salesSubmitArgs,
+    async (args) => {
+      const base = {
+        ts: new Date().toISOString(),
+        agent: ctx.scope.agent,
+        role: ctx.scope.role,
+        companyIds: ctx.scope.companyIds,
+        tool: SALES_OFFER_SUBMIT_TOOL,
+        params: {
+          conversation_id: args.conversation_id,
+          message_id: args.message_id,
+          companyId: args.companyId,
+          request_ids: args.request_ids ?? [],
+          draft_ids: args.draft_ids ?? [],
+          dry_run: args.dry_run === true,
+        },
+      };
+      try {
+        const r = await submitSalesOfferDrafts(ctx.scope, args);
+        const ok = r.status >= 200 && r.status < 300;
+        const summary = (r.body.summary ?? {}) as Record<string, number>;
+        await ctx.audit.log({
+          ...base,
+          outcome: ok ? 'ok' : r.status === 401 || r.status === 403 ? 'denied' : 'error',
+          rows: ok ? Number(args.dry_run === true ? (summary.total ?? 0) : (summary.sent ?? 0)) : 0,
+          ...(ok ? {} : { error: String(r.body.error ?? r.status) }),
+        });
+        return {
+          ...(ok ? {} : { isError: true }),
+          content: [{ type: 'text' as const, text: JSON.stringify(ok ? r.body : { rejected: true, http: r.status, ...r.body }, null, 2) }],
+        };
+      } catch (err) {
+        const rejected = err instanceof SalesOfferRejection;
+        await ctx.audit.log({ ...base, outcome: rejected ? 'denied' : 'error', error: (err as Error).message });
+        return {
+          isError: true,
+          content: [{ type: 'text' as const, text: rejected ? `Rechazado: ${(err as Error).message}` : `Error: no se pudo procesar el envío (${(err as Error).message})` }],
         };
       }
     }
