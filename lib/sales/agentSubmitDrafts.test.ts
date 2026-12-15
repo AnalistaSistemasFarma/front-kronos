@@ -33,9 +33,9 @@ const rows: OwnDraftRow[] = [
 function evaluation(destino: Evaluacion['destino'], over: Partial<Evaluacion> = {}): Evaluacion {
   return {
     destino,
-    requierePrecio: destino === 'AP',
-    requiereCupo: destino === 'AE',
-    lineasConPrecio: destino === 'AP' ? [{ itemCode: 'A1', unitPrice: 900, listPrice: 1000 }] : [],
+    requierePrecio: destino === 'AP', // english-check-ignore: legacy Evaluacion/Destino contract of lib/sales/rules.ts
+    requiereCupo: destino === 'AE', // english-check-ignore: legacy Evaluacion/Destino contract of lib/sales/rules.ts
+    lineasConPrecio: destino === 'AP' ? [{ itemCode: 'A1', unitPrice: 900, listPrice: 1000 }] : [], // english-check-ignore: legacy Evaluacion/Destino contract of lib/sales/rules.ts
     cupo: { comprometido: 1_500_000, limite: 1_200_000, excede: destino === 'AE' },
     ...over,
   };
@@ -128,7 +128,7 @@ describe('parseAgentSubmitBody', () => {
 
 describe('describePreview', () => {
   it('explains price lines, missing list prices and credit', () => {
-    const ev = evaluation('AP', { lineasConPrecio: [{ itemCode: 'A1', unitPrice: 900, listPrice: 1000 }, { itemCode: 'A2', unitPrice: 5, listPrice: null }], requiereCupo: true });
+    const ev = evaluation('AP', { lineasConPrecio: [{ itemCode: 'A1', unitPrice: 900, listPrice: 1000 }, { itemCode: 'A2', unitPrice: 5, listPrice: null }], requiereCupo: true }); // english-check-ignore: legacy Evaluacion/Destino contract of lib/sales/rules.ts
     const text = describePreview({ evaluation: ev, validatesPrice: true });
     expect(text).toMatch(/1 línea\(s\) con precio distinto/);
     expect(text).toMatch(/1 línea\(s\) sin precio de lista/);
