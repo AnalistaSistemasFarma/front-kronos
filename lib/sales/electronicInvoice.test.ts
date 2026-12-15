@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { collectElectronicInvoices, eInvoicePath, safeViewerUrl, toElectronicInvoice } from './electronicInvoice';
+import { EINVOICE_FIELD as F, collectElectronicInvoices, eInvoicePath, safeViewerUrl, toElectronicInvoice } from './electronicInvoice';
 import { attachElectronicInvoices, toChainDoc } from './documentChain';
 
 const VIEWER = 'https://plataforma.facture.co/publicViewer/public-viewer/OTAxNzEzNjA1Lzg4YmNhYmJi=';
 
 const sapRow = (extra: Record<string, unknown> = {}) => ({
   DocEntry: 4948,
-  U_HBT_VisorPublico: VIEWER,
-  U_HBT_DetalleEstado: 'Enviado',
-  U_HBT_EstadoCE: 3,
-  U_HBT_ResCodigo: 'R404',
-  U_HBT_ResDesLarga: 'Documento procesado por el proveedor tecnológico.',
-  U_HBT_FechaEnvCE: '2026-12-14T00:00:00Z',
-  U_HBT_FechaAceCE: null,
+  [F.viewer]: VIEWER,
+  [F.statusText]: 'Enviado',
+  [F.statusCode]: 3,
+  [F.resultCode]: 'R404',
+  [F.resultText]: 'Documento procesado por el proveedor tecnológico.',
+  [F.sentAt]: '2026-12-14T00:00:00Z',
+  [F.acceptedAt]: null,
   ...extra,
 });
 
@@ -48,13 +48,13 @@ describe('toElectronicInvoice', () => {
     });
   });
   it('hides a viewer of another domain but keeps the status', () => {
-    const e = toElectronicInvoice(sapRow({ U_HBT_VisorPublico: 'https://example.com/viewer' }))!;
+    const e = toElectronicInvoice(sapRow({ [F.viewer]: 'https://example.com/viewer' }))!;
     expect(e.viewerUrl).toBeNull();
     expect(e.electronicStatus).toBe('Enviado');
   });
   it('falls back to the status code and marks DIAN approval', () => {
-    expect(toElectronicInvoice(sapRow({ U_HBT_DetalleEstado: null, U_HBT_EstadoCE: 2 }))!.electronicStatus).toBe('Archivo XML generado');
-    const ok = toElectronicInvoice(sapRow({ U_HBT_DetalleEstado: 'Aprobado', U_HBT_EstadoCE: 4, U_HBT_ResCodigo: 'R406' }))!;
+    expect(toElectronicInvoice(sapRow({ [F.statusText]: null, [F.statusCode]: 2 }))!.electronicStatus).toBe('Archivo XML generado');
+    const ok = toElectronicInvoice(sapRow({ [F.statusText]: 'Aprobado', [F.statusCode]: 4, [F.resultCode]: 'R406' }))!;
     expect(ok.electronicStatus).toBe('Aprobado por la DIAN');
     expect(ok.tone).toBe('success');
   });
@@ -83,7 +83,7 @@ describe('attachElectronicInvoices', () => {
   it('keeps the chain when the company has no U_HBT fields', async () => {
     const docs = [toChainDoc('invoice', { DocEntry: 4948 })];
     await attachElectronicInvoices(docs, 'Invoices', async () => {
-      throw new Error('Property U_HBT_VisorPublico of Invoices is invalid');
+      throw new Error(`Property ${F.viewer} of Invoices is invalid`);
     });
     expect(docs[0].eInvoice).toBeUndefined();
   });

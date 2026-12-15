@@ -27,15 +27,18 @@ export interface ElectronicInvoice {
 
 export type EInvoiceEntity = 'Invoices' | 'CreditNotes';
 
-export const EINVOICE_FIELDS = [
-  'U_HBT_VisorPublico',
-  'U_HBT_DetalleEstado',
-  'U_HBT_EstadoCE',
-  'U_HBT_ResCodigo',
-  'U_HBT_ResDesLarga',
-  'U_HBT_FechaEnvCE',
-  'U_HBT_FechaAceCE',
-] as const;
+/** SAP user field names of the provider (external contract, kept as strings). */
+export const EINVOICE_FIELD = {
+  viewer: 'U_HBT_VisorPublico',
+  statusText: 'U_HBT_DetalleEstado',
+  statusCode: 'U_HBT_EstadoCE',
+  resultCode: 'U_HBT_ResCodigo',
+  resultText: 'U_HBT_ResDesLarga',
+  sentAt: 'U_HBT_FechaEnvCE',
+  acceptedAt: 'U_HBT_FechaAceCE',
+} as const;
+
+export const EINVOICE_FIELDS = Object.values(EINVOICE_FIELD);
 
 const MAX_DOCS = 20;
 const VIEWER_HOST = 'facture.co';
@@ -79,9 +82,10 @@ const text = (v: unknown, max: number): string | null => {
 const day = (v: unknown): string | null => (v ? String(v).slice(0, 10) || null : null);
 
 export function toElectronicInvoice(d: Record<string, unknown>): ElectronicInvoice | null {
-  const code = d.U_HBT_EstadoCE == null ? null : Number(d.U_HBT_EstadoCE);
-  const resCode = text(d.U_HBT_ResCodigo, 10);
-  let status = text(d.U_HBT_DetalleEstado, 60) ?? (code != null ? STATUS_BY_CODE[code] ?? null : null);
+  const F = EINVOICE_FIELD;
+  const code = d[F.statusCode] == null ? null : Number(d[F.statusCode]);
+  const resCode = text(d[F.resultCode], 10);
+  let status = text(d[F.statusText], 60) ?? (code != null ? STATUS_BY_CODE[code] ?? null : null);
   let tone: EInvoiceTone = 'neutral';
   if (code === 4) tone = 'success';
   else if (code === 3) tone = 'info';
@@ -91,12 +95,12 @@ export function toElectronicInvoice(d: Record<string, unknown>): ElectronicInvoi
     tone = 'success';
   }
   const out: ElectronicInvoice = {
-    viewerUrl: safeViewerUrl(d.U_HBT_VisorPublico),
+    viewerUrl: safeViewerUrl(d[F.viewer]),
     electronicStatus: status,
     tone,
-    detail: text(d.U_HBT_ResDesLarga, 200),
-    sentAt: day(d.U_HBT_FechaEnvCE),
-    acceptedAt: day(d.U_HBT_FechaAceCE),
+    detail: text(d[F.resultText], 200),
+    sentAt: day(d[F.sentAt]),
+    acceptedAt: day(d[F.acceptedAt]),
   };
   return out.viewerUrl || out.electronicStatus || out.sentAt || out.acceptedAt ? out : null;
 }
