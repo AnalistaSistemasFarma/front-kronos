@@ -4,6 +4,7 @@ import { companySap } from '../purchases/authorization';
 import { isAttachmentEntryError } from '../purchases/publish';
 import { todayBogota } from '../purchases/drafts';
 import { sapGet, sapGetAll, sapLogout, sapPatch, sapPost, SapError, type SapSession } from '../sap/serviceLayer';
+import { sapDocumentAction } from './sapDocumentAction';
 import { docKey, retryOnRecordLocked, withCompanyLock, writeDoc } from '../sap/draftWrite';
 import { withStep, type TriggeredBy } from '../workflow-sap/executionLog';
 import { EVAL_FIELD_LABEL, optionsForCreditRecheck, optionsForSend, rejectedStateFor, traceFieldFor } from './flowOptions';
@@ -441,7 +442,7 @@ async function createOrderLocked(idRequest: number, link: SalesLink, s: SapSessi
     const createdOrder = order;
     await withStep(
       { idRequest, stepKind: 'sap', stepName: 'Cerrar borrador de venta', actionKey: 'sales.create_order', triggerEvent: 'on_execute', triggeredBy, idCompany: link.id_company, sapEntity: 'Drafts', requestSummary: { draft: link.doc_entry, order: createdOrder.DocEntry } },
-      () => retryOnRecordLocked(() => sapPost(s, `Drafts(${link.doc_entry})/Close`, {})),
+      () => retryOnRecordLocked(() => sapDocumentAction(s, 'Drafts', link.doc_entry, 'Close')),
       () => ({ status: 'ok', sapDocEntry: link.doc_entry })
     ).catch((e: unknown) => {
       console.error('[sales] the sales draft could not be closed after the order was created', { draft: link.doc_entry, order: createdOrder.DocEntry, error: friendly(e) });

@@ -1,7 +1,8 @@
 import sql from 'mssql';
 import sqlConfig from '../../dbconfig.js';
 import { companySap } from '../purchases/authorization';
-import { sapGet, sapLogout, sapPatch, sapPost, SapError } from '../sap/serviceLayer';
+import { sapGet, sapLogout, sapPatch } from '../sap/serviceLayer';
+import { closeOfferDocuments } from './sapDocumentAction';
 import { createDraftOfferRequest } from './offerFlow';
 import { normalizeState } from './states';
 
@@ -78,8 +79,7 @@ export async function rejectionAction(p: {
       U_SEND_CanOfe: motivo,
       U_SEND_TraOrdCan: `${stamp()} | Oferta de venta cancelada en SynerLink por ${p.userName} | ${CANCEL_REASONS[motivo]}${comentario ? ` | "${comentario}"` : ''}`,
     });
-    if (quotation) await sapPost(sap, `Quotations(${quotation})/Cancel`, {}).catch((e) => { if (!(e instanceof SapError)) throw e; });
-    await sapPost(sap, `Drafts(${p.docEntry})/Close`, {});
+    await closeOfferDocuments(sap, { draftDocEntry: p.docEntry, quotationDocEntry: quotation });
     const texto = `Oferta cancelada: ${CANCEL_REASONS[motivo]}${comentario ? ` — ${comentario}` : ''}.`;
     await pool.request().input('c', sql.Int, p.companyId).input('d', sql.Int, p.docEntry).query(`
       UPDATE dbo.sales_offer_draft SET status = N'anulado', updated_at = sysutcdatetime() WHERE id_company = @c AND doc_entry = @d AND status = N'borrador';

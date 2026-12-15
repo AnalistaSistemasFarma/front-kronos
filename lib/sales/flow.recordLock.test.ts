@@ -120,19 +120,21 @@ vi.mock('../sap/serviceLayer', async () => {
         Object.assign(h.drafts.get(entry) ?? {}, body);
       });
     },
-    sapPost: async (_s: unknown, path: string, body?: Record<string, unknown>) => {
-      if (path !== 'Orders') {
-        if (h.closeLocks > 0) {
-          h.closeLocks--;
-          h.locks++;
-          throw lockError();
-        }
-        return write(() => {
-          const entry = Number(/Drafts\((\d+)\)/.exec(path)?.[1]);
-          Object.assign(h.drafts.get(entry) ?? {}, { DocumentStatus: 'bost_Close' });
-          return {};
-        });
+    // Document actions (Drafts(n)/Close) answer 204 with an empty body: they go through sapPostText.
+    sapPostText: async (_s: unknown, path: string) => {
+      if (h.closeLocks > 0) {
+        h.closeLocks--;
+        h.locks++;
+        throw lockError();
       }
+      return write(() => {
+        const entry = Number(/Drafts\((\d+)\)/.exec(path)?.[1]);
+        Object.assign(h.drafts.get(entry) ?? {}, { DocumentStatus: 'bost_Close' });
+        return '';
+      });
+    },
+    sapPost: async (_s: unknown, path: string, body?: Record<string, unknown>) => {
+      if (path !== 'Orders') throw new Error(`unexpected sapPost ${path}`);
       if (h.externalLocks > 0) {
         h.externalLocks--;
         h.locks++;
