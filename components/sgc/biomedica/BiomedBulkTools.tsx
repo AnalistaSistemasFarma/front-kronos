@@ -1,9 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Alert, Button, FileInput, Group, Loader, Modal, NumberInput, Select, Stack, Table, Text, TextInput } from '@mantine/core';
+import { Alert, Button, FileInput, Group, Loader, Modal, NumberInput, Select, Stack, Table, Text, TextInput, Textarea } from '@mantine/core';
 import { IconAlertTriangle, IconCheck, IconDownload, IconFileSpreadsheet, IconUpload } from '@tabler/icons-react';
-import { sgcSend } from '../useSgcFetch';
+import { sgcSend, useSgcFetch } from '../useSgcFetch';
+
+/** Biomedical engineers of the company and whether the user administers the schedule (2026-12-15). */
+export type EngineersInfo = { canAdmin: boolean; engineers: { email: string; name: string }[] };
+export const useBiomedEngineers = (idCompany: number) => useSgcFetch<EngineersInfo>(`/api/biomedica/engineers?company=${idCompany}`);
 
 /**
  * Bulk tools of Biomedical engineering (2026-11-30, Calidad OLP: with 6,128 pumps nothing can be done one by one):
@@ -46,6 +50,10 @@ export async function downloadLifeRecordsZip(idCompany: number, equipmentIds: nu
 export function ScheduleModal({ idCompany, equipmentIds, onClose, onDone }: { idCompany: number; equipmentIds: number[]; onClose: () => void; onDone: (n: number) => void }) {
   const [scheduledOn, setScheduledOn] = useState('');
   const [interval, setInterval] = useState<number | string>('');
+  const [engineer, setEngineer] = useState<string | null>(null);
+  const [reason, setReason] = useState('');
+  const info = useBiomedEngineers(idCompany);
+  const canAdmin = info.data?.canAdmin ?? false;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const save = async () => {
@@ -57,6 +65,8 @@ export function ScheduleModal({ idCompany, equipmentIds, onClose, onDone }: { id
         equipmentIds,
         scheduledOn,
         intervalMonths: interval === '' ? null : interval,
+        ...(engineer ? { engineerEmail: engineer } : {}),
+        reason,
       });
       onDone(r.scheduled);
     } catch (e) {
@@ -73,6 +83,34 @@ export function ScheduleModal({ idCompany, equipmentIds, onClose, onDone }: { id
         </Text>
         <TextInput type='date' label='Fecha programada' required value={scheduledOn} onChange={(e) => setScheduledOn(e.currentTarget.value)} {...noAutofill} data-testid='biomed-schedule-date' />
         <NumberInput label='Periodicidad del preventivo (meses, opcional)' min={1} max={120} allowDecimal={false} value={interval} onChange={setInterval} />
+        <Select
+          label='Responsable del mantenimiento'
+          placeholder='Ingeniero biomédico (opcional)'
+          clearable
+          searchable
+          data={(info.data?.engineers ?? []).map((x) => ({ value: x.email, label: x.name }))}
+          value={engineer}
+          onChange={setEngineer}
+          data-testid='biomed-schedule-engineer'
+        />
+        <Textarea
+          label='Justificación'
+          description='Obligatoria si cambia una fecha o un responsable ya programados. Queda en la hoja de vida.'
+          autosize
+          minRows={2}
+          maxLength={1000}
+          value={reason}
+          onChange={(e) => setReason(e.currentTarget.value)}
+          data-testid='biomed-schedule-reason'
+        />
+        <Text size='xs' c='dimmed'>
+          La fecha se puede adelantar, pero no pasar la fecha máxima del mantenimiento. Al responsable le llega un correo.
+        </Text>
+        {info.data && !canAdmin && (
+          <Alert color='yellow' icon={<IconAlertTriangle size={16} />}>
+            Solo los administradores del módulo programan o reprograman mantenimientos.
+          </Alert>
+        )}
         {error && (
           <Alert color='red' icon={<IconAlertTriangle size={16} />}>
             {error}
@@ -82,7 +120,7 @@ export function ScheduleModal({ idCompany, equipmentIds, onClose, onDone }: { id
           <Button variant='default' onClick={onClose}>
             Cancelar
           </Button>
-          <Button loading={busy} disabled={!scheduledOn} onClick={() => void save()} data-testid='biomed-schedule-save'>
+          <Button loading={busy} disabled={!scheduledOn || !canAdmin} onClick={() => void save()} data-testid='biomed-schedule-save'>
             Programar
           </Button>
         </Group>
@@ -110,6 +148,7 @@ export function SheetImportModal({
   summary,
   onClose,
   onDone,
+  withReason = false,
 }: {
   idCompany: number;
   title: string;
@@ -121,7 +160,10 @@ export function SheetImportModal({
   summary: (r: ImportResult) => string;
   onClose: () => void;
   onDone: (message: string) => void;
+  /** 2026-12-15: asks for a reason that goes with the load (rescheduling). */
+  withReason?: boolean;
 }) {
+  const [reason, setReason] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [busy, setBusy] = useState<'template' | 'simulate' | 'apply' | null>(null);
@@ -135,6 +177,7 @@ export function SheetImportModal({
       fd.set('company', String(idCompany));
       fd.set('mode', mode);
       fd.set('file', file);
+      if (withReason) fd.set('reason', reason);
       const res = await fetch(importUrl, { method: 'POST', body: fd, credentials: 'include' });
       if (!res.ok) throw new Error(await errorText(res, 'No se pudo procesar el archivo'));
       const r = (await res.json()) as ImportResult;
@@ -184,6 +227,17 @@ export function SheetImportModal({
             Simular
           </Button>
         </Group>
+        {withReason && (
+          <Textarea
+            label='Justificación'
+            description='Obligatoria si el archivo cambia fechas o responsables ya programados.'
+            autosize
+            minRows={2}
+            maxLength={1000}
+            value={reason}
+            onChange={(e) => setReason(e.currentTarget.value)}
+          />
+        )}
         {error && (
           <Alert color='red' icon={<IconAlertTriangle size={16} />}>
             {error}

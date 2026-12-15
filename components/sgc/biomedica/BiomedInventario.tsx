@@ -54,6 +54,7 @@ import { DeliveryPointPicker, ScheduleModal, downloadLifeRecordsZip, type Delive
 import BiomedMaintenanceSchedule from './BiomedMaintenanceSchedule';
 import BiomedSpareParts from './BiomedSpareParts';
 import BiomedReturnReasons from './BiomedReturnReasons';
+import BiomedReports from './BiomedReports';
 import BiomedRegionsMap, { regionCities, useRegionSummary, type RegionFilter } from './BiomedRegionsMap';
 import { COMMERCIAL_ZONES, type CommercialZone } from '../../../lib/biomedica/regions';
 import { sgcSend, useSgcFetch } from '../useSgcFetch';
@@ -101,7 +102,7 @@ function query(f: Filtro) {
 }
 
 export default function BiomedInventario({ idCompany, empresa = '' }: { idCompany: number; empresa?: string }) {
-  const [vista, setVista] = useState<'equipos' | 'regions' | 'maintenance_schedule' | 'spare_parts' | 'cobros' | 'valores' | 'return_reasons'>('equipos');
+  const [vista, setVista] = useState<'equipos' | 'regions' | 'maintenance_schedule' | 'spare_parts' | 'cobros' | 'valores' | 'return_reasons' | 'reports'>('equipos');
   const [version, setVersion] = useState(0);
   // 2026-12-15: the regions map opens the equipment list filtered by a department, zone or city.
   const [region, setRegion] = useState<{ filter: RegionFilter; key: number } | null>(null);
@@ -118,6 +119,7 @@ export default function BiomedInventario({ idCompany, empresa = '' }: { idCompan
           { value: 'spare_parts', label: 'Repuestos e insumos' },
           { value: 'cobros', label: 'Cobros (faltantes y dañados)' },
           { value: 'valores', label: 'Valores unitarios' },
+          { value: 'reports', label: 'Reportes' },
           { value: 'return_reasons', label: 'Causales de devolución' },
         ]}
         w='fit-content'
@@ -139,6 +141,7 @@ export default function BiomedInventario({ idCompany, empresa = '' }: { idCompan
       {vista === 'cobros' && <Cobros idCompany={idCompany} version={version} />}
       {vista === 'valores' && <Valores idCompany={idCompany} onCambio={cambio} />}
       {vista === 'return_reasons' && <BiomedReturnReasons idCompany={idCompany} />}
+      {vista === 'reports' && <BiomedReports idCompany={idCompany} />}
     </Stack>
   );
 }
