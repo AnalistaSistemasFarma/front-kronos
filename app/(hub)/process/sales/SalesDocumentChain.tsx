@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ActionIcon, Alert, Badge, Group, Loader, Paper, Stack, Text, ThemeIcon, Tooltip } from '@mantine/core';
-import { IconFileInvoice, IconReceipt, IconReceiptRefund, IconRefresh, IconTruckDelivery } from '@tabler/icons-react';
+import { ActionIcon, Alert, Badge, Button, Group, Loader, Paper, Stack, Text, ThemeIcon, Tooltip } from '@mantine/core';
+import { IconExternalLink, IconFileInvoice, IconReceipt, IconReceiptRefund, IconRefresh, IconTruckDelivery } from '@tabler/icons-react';
 import type { ChainDoc, ChainKind, DocumentChain } from '../../../../lib/sales/documentChain';
+import type { EInvoiceTone, ElectronicInvoice } from '../../../../lib/sales/electronicInvoice';
 
 /**
  * SAP documents that came out of the offer: sales order -> deliveries -> invoices -> credit
@@ -21,6 +22,34 @@ const STATUS: Record<NonNullable<ChainDoc['status']>, { label: string; color: st
   closed: { label: 'Cerrado', color: 'gray' },
   cancelled: { label: 'Cancelado', color: 'red' },
 };
+
+const TONE_COLOR: Record<EInvoiceTone, string> = { success: 'green', info: 'blue', warning: 'yellow', neutral: 'gray' };
+
+function ElectronicInvoiceInfo({ e, kind }: { e: ElectronicInvoice; kind: ChainKind }) {
+  const dates = [e.sentAt ? `Enviada: ${e.sentAt}` : '', e.acceptedAt ? `Aceptada: ${e.acceptedAt}` : ''].filter(Boolean).join(' · ');
+  const badge = e.electronicStatus ? (
+    <Badge size='sm' variant='dot' color={TONE_COLOR[e.tone]}>Estado electrónico: {e.electronicStatus}</Badge>
+  ) : null;
+  return (
+    <Group gap={8} mt={6} wrap='wrap'>
+      {badge && (e.detail ? <Tooltip label={e.detail} multiline w={260}>{badge}</Tooltip> : badge)}
+      {dates && <Text size='xs' c='dimmed'>{dates}</Text>}
+      {e.viewerUrl && (
+        <Button
+          component='a'
+          href={e.viewerUrl}
+          target='_blank'
+          rel='noopener noreferrer'
+          size='compact-xs'
+          variant='light'
+          leftSection={<IconExternalLink size={12} />}
+        >
+          {kind === 'creditNote' ? 'Ver nota crédito' : 'Ver factura'}
+        </Button>
+      )}
+    </Group>
+  );
+}
 
 const money = (v: number | null, currency: string | null) =>
   v == null ? '—' : `${currency && currency !== 'COP' && currency !== '$' ? `${currency} ` : '$ '}${v.toLocaleString('es-CO', { maximumFractionDigits: 2 })}`;
@@ -49,6 +78,7 @@ function DocRow({ d, byEntry }: { d: ChainDoc; byEntry: Map<string, ChainDoc> })
           {st && <Badge size='sm' variant='light' color={st.color}>{st.label}</Badge>}
         </Group>
       </Group>
+      {d.eInvoice && <ElectronicInvoiceInfo e={d.eInvoice} kind={d.kind} />}
     </Paper>
   );
 }
