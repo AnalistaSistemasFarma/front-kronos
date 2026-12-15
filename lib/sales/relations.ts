@@ -45,7 +45,8 @@ export function uniqueDocs(kind: DocKind, entity: string, rows: Record<string, u
 }
 
 export function toDoc(kind: DocKind, d: Record<string, unknown>): RelDoc {
-  const cancelled = String(d.Cancelled ?? '') === 'tYES';
+  // Entities answer bost_Open / tYES; $crossjoin rows answer O / C / Y.
+  const cancelled = ['tYES', 'Y'].includes(String(d.Cancelled ?? ''));
   const st = String(d.DocumentStatus ?? '');
   return {
     kind,
@@ -53,7 +54,7 @@ export function toDoc(kind: DocKind, d: Record<string, unknown>): RelDoc {
     docNum: d.DocNum == null ? null : Number(d.DocNum),
     docDate: d.DocDate ? String(d.DocDate).slice(0, 10) : null,
     total: d.DocTotal == null ? null : Number(d.DocTotal),
-    status: cancelled ? 'Cancelado' : st === 'bost_Open' ? 'Abierto' : st === 'bost_Close' ? 'Cerrado' : st || null,
+    status: cancelled ? 'Cancelado' : st === 'bost_Open' || st === 'O' ? 'Abierto' : st === 'bost_Close' || st === 'C' ? 'Cerrado' : st || null,
     sendState: d.U_SEND_State == null ? null : String(d.U_SEND_State),
   };
 }
