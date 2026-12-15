@@ -8,11 +8,10 @@ import { formatDateCO } from '../tareas/format';
 import { draftEditorHref } from '../../../lib/sgc/draft/view';
 
 /**
- * Tarjeta «Firmas electrónicas y borrador» de la solicitud documental
- * (Sprint 3): borrador vigente (lo que se firma, con su SHA-256) y su edición
- * en la app, traza de firmas (significado, firmante con su cargo, sello de tiempo del
- * servidor, motivo, huellas), listas de chequeo de Calidad y el PDF
- * controlado generado al cerrar la Aprobación.
+ * Electronic signatures and draft card of the document request (Sprint 3): current draft
+ * (what is signed, with its SHA-256) and its in-app editing, signature trail (meaning, signer
+ * with their job title, server timestamp, reason, hashes), Quality checklists and the
+ * controlled PDF generated when the approval closes.
  */
 export default function SgcSignaturesCard({ data, onRetryPdf, idTask = null }: { data: SgcRequestDetail; onRetryPdf: () => Promise<void>; idTask?: number | null }) {
   const { request, permissions, currentDraft, signatures, qualityChecks, controlledPdf, draftRevisions } = data;

@@ -64,9 +64,9 @@ export async function getSignaturePasswordStatus(db: Pick<PrismaClient, '$queryR
 }
 
 const ACTION_AUDIT: Record<SgcSignaturePasswordAction, (typeof SGC_AUDIT_ACTIONS)[keyof typeof SGC_AUDIT_ACTIONS]> = {
-  set: SGC_AUDIT_ACTIONS.firmaContrasenaDefinida,
-  change: SGC_AUDIT_ACTIONS.firmaContrasenaCambiada,
-  reset: SGC_AUDIT_ACTIONS.firmaContrasenaRestablecida,
+  set: SGC_AUDIT_ACTIONS.signaturePasswordSet,
+  change: SGC_AUDIT_ACTIONS.signaturePasswordChanged,
+  reset: SGC_AUDIT_ACTIONS.signaturePasswordReset,
 };
 
 /**

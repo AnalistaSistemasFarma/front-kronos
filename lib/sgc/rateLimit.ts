@@ -28,7 +28,7 @@ export const SGC_RATE_RULES = {
   /** Crear solicitudes de acceso (notifican a Calidad). */
   solicitudAcceso: { max: 10, windowMs: 10 * 60_000 },
   /** COD-15: set, change or reset the personal signature password (bcrypt is costly). */
-  contrasenaFirma: { max: 10, windowMs: 10 * 60_000 },
+  signaturePassword: { max: 10, windowMs: 10 * 60_000 },
 } as const satisfies Record<string, SgcRateRule>;
 
 export type SgcRateBucket = keyof typeof SGC_RATE_RULES;

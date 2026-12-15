@@ -54,8 +54,8 @@ export async function currentSignaturePasswordHash(db: Pick<PrismaClient, '$quer
 }
 
 /**
- * Verificador real: compara con el hash bcrypt del usuario de SynerLink. COD-15: si la persona NO
- * tiene contraseña de SynerLink (ingresa con Microsoft), compara con su contraseña de firma personal.
+ * Real verifier: compares with the bcrypt hash of the SynerLink user. COD-15: when the person has NO
+ * SynerLink password (signs in with Microsoft), compares with their personal signature password.
  */
 export function synerlinkPasswordVerifier(db: Pick<PrismaClient, '$queryRaw'>): SgcPasswordVerifier {
   return async (email, password) => {

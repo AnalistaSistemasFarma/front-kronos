@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
   try {
     const ctx = await getSgcRequestContext(request);
     if (ctx instanceof Response) return ctx;
-    const limited = rateLimitResponse('contrasenaFirma', ctx.email);
+    const limited = rateLimitResponse('signaturePassword', ctx.email);
     if (limited) return limited;
     const body = await readJson(request);
     if (!body) return jsonNoStore({ error: 'Petición inválida' }, 400);
