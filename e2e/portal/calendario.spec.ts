@@ -21,6 +21,9 @@ async function preparar(page: Page, opciones: { editor: boolean }) {
     quitados: [] as number[],
   };
   await page.clock.setFixedTime(new Date(HOY));
+  // The project's storageState only marks the REAL today's "Hoy" window as seen; with the clock fixed on another day the
+  // window opened and covered the page until it closed itself after 15 s (~16 s per test). Mark the fixed day as seen too.
+  await page.addInitScript((day) => window.localStorage.setItem(`portal-th-ventana-hoy-${day}`, '1'), HOY.slice(0, 10));
   await page.route('**/api/portal/content', (r) =>
     r.fulfill({ json: { email: 'colaborador@gsslatam.com', documentos: [], banners: [], puedeEditar: opciones.editor } })
   );

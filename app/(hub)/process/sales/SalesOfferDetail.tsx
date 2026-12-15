@@ -7,6 +7,7 @@ import SalesInlineForm from './SalesInlineForm';
 import { STATE_LABELS } from '../../../../lib/sales/states';
 import SalesCreditPanel from './SalesCreditPanel';
 import RelationMap, { type RelDoc } from './RelationMap';
+import SalesDocumentChain from './SalesDocumentChain';
 import { TransportBadge, TransportSummary, useItemTransport } from './TransportBadge';
 import { CUSTOMER_DOC_LABEL } from '../../../../lib/sales/customerOrders';
 import { priceChangePct, type ItemPriceHistory } from '../../../../lib/sales/priceHistory';
@@ -279,6 +280,7 @@ export default function SalesOfferDetail({ requestId, onLoaded, mb }: { requestI
       {requestId && sale.flowStatus === 'pending' && ['AE', 'AEDA'].includes(String(d.U_SEND_State ?? '')) ? <div style={{ marginBottom: 16 }}><SalesCreditPanel requestId={requestId} /></div> : null}
 
       <RelationMap relations={sale.relations} warnings={sale.warnings} />
+      {requestId && sale.flowStatus !== 'borrador' ? <SalesDocumentChain requestId={Number(requestId)} /> : null}
 
       {transport.enabled && (
         <div style={{ marginBottom: 8 }}>
