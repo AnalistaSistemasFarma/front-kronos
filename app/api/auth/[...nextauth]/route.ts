@@ -27,6 +27,7 @@ import {
   isSessionExpiredError,
   sessionExpiry,
 } from '../../../../lib/auth/account-security/session-policy';
+import { heartbeatRenewsAbsolute, keepAliveConfigFromEnv } from '../../../../lib/auth/account-security/keep-alive-routes';
 import { passwordChangeRequirement } from '../../../../lib/auth/account-security/password-policy';
 import { passwordChangeRequiredAtLogin, readCredentialState } from '../../../../lib/auth/account-security/password-store';
 
@@ -299,11 +300,13 @@ export const authOptions: AuthOptions = {
       user,
       account,
       trigger,
+      session: updateData,
     }: {
       token: JWT;
       user?: User;
       account?: { provider?: string } | null;
       trigger?: string;
+      session?: unknown;
     }) {
       // Session limits (2026-12-10): idle timeout and absolute duration from the security settings.
       const security = await getSecuritySettings();
@@ -317,10 +320,14 @@ export const authOptions: AuthOptions = {
         // Sessions opened before this change start their clock now (nobody is logged out at deploy).
         if (typeof token.authAt !== 'number') token.authAt = now;
         if (typeof token.lastActivityAt !== 'number') token.lastActivityAt = now;
-        const expired = sessionExpiry(token, security, now);
+        const expired = sessionExpiry({ ...token, renewedAt: token.sessionRenewedAt }, security, now);
         if (expired) throw new SessionExpiredError(expired);
         // update() from the browser = real activity (the idle guard heartbeat, profile changes).
         if (trigger === 'update') token.lastActivityAt = now;
+        // Keep-alive heartbeat from a 24/7 route (keep-alive-routes.ts): renews the absolute limit.
+        if (trigger === 'update' && heartbeatRenewsAbsolute(updateData, keepAliveConfigFromEnv())) {
+          token.sessionRenewedAt = now;
+        }
       }
       token.idleTimeoutMinutes = security.idleTimeoutMinutes;
       token.idleWarningSeconds = security.idleWarningSeconds;
@@ -384,13 +391,16 @@ export const authOptions: AuthOptions = {
         session.user.colorScheme = token.colorScheme as string | undefined;
       }
       // What the idle guard and the forced password change page need in the browser.
+      const keepAlive = keepAliveConfigFromEnv();
       session.security = {
         idleTimeoutMinutes: typeof token.idleTimeoutMinutes === 'number' ? token.idleTimeoutMinutes : 0,
         idleWarningSeconds: typeof token.idleWarningSeconds === 'number' ? token.idleWarningSeconds : 60,
         absoluteExpiresAt: absoluteExpiresAt(token.authAt, {
           idleTimeoutMinutes: 0,
           absoluteSessionHours: typeof token.absoluteSessionHours === 'number' ? token.absoluteSessionHours : 0,
-        }),
+        }, token.sessionRenewedAt),
+        keepAlivePaths: keepAlive.paths,
+        keepAliveRenewsAbsolute: keepAlive.renewsAbsolute,
         passwordChangeReason: token.passwordChangeReason ?? null,
       };
       return session;
