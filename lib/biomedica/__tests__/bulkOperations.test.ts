@@ -10,14 +10,15 @@ import { resolveDeliveryPoint, searchCustomers } from '../sapCustomers';
 
 /** Bulk operations of Biomedical engineering (2026-11-30, Calidad OLP meeting). */
 const access = { idCompany: 3, companyName: 'OLP', canUse: true, canConfigure: false };
+const admin = { ...access, canAdmin: true };
 const actor = { email: 'Ingeniero@OLP.com', ip: '10.0.0.1' };
 type Row = Record<string, unknown>;
 
 function fakeDb() {
   const st = {
     equipment: [
-      { id_biomed_equipo: 1, id_company: 3, serie: 'S-1', equipo: 'Bomba', cliente: 'Clínica Norte', sede: 'Urgencias', estado: 'distribuido', maintenance_interval_months: 6, scheduled_maintenance_date: null },
-      { id_biomed_equipo: 2, id_company: 3, serie: 'S-2', equipo: 'Bomba', cliente: null, sede: 'Bodega', estado: 'bodega', maintenance_interval_months: null, scheduled_maintenance_date: new Date('2026-12-01T00:00:00Z') },
+      { id_biomed_equipo: 1, id_company: 3, serie: 'S-1', equipo: 'Bomba', cliente: 'Clínica Norte', sede: 'Urgencias', estado: 'distribuido', intake_date: null, maintenance_interval_months: 6, scheduled_maintenance_date: null, scheduled_engineer_email: null },
+      { id_biomed_equipo: 2, id_company: 3, serie: 'S-2', equipo: 'Bomba', cliente: null, sede: 'Bodega', estado: 'bodega', intake_date: null, maintenance_interval_months: null, scheduled_maintenance_date: new Date('2026-12-01T00:00:00Z'), scheduled_engineer_email: null },
     ] as Row[],
     maintenance: [] as Row[],
     events: [] as Row[],
@@ -38,6 +39,7 @@ function fakeDb() {
       update: vi.fn(async ({ where, data }: { where: Row; data: Row }) => Object.assign(st.equipment.find((e) => e.id_biomed_equipo === where.id_biomed_equipo)!, data)),
     },
     biomedMaintenance: {
+      findMany: vi.fn(async ({ where }: { where: Row }) => st.maintenance.filter((m) => inIds(where, 'equipment_id', m) && m.kind === where.kind && m.status === where.status)),
       create: vi.fn(async ({ data }: { data: Row }) => {
         const row = { ...data, id_biomed_maintenance: st.maintenance.length + 1 };
         st.maintenance.push(row);
@@ -56,6 +58,7 @@ function fakeDb() {
       update: vi.fn(async ({ where, data }: { where: Row; data: Row }) => Object.assign(st.parts.find((p) => p.id_biomed_spare_part === where.id_biomed_spare_part)!, data)),
     },
     biomedSparePartMovement: { create: vi.fn(async ({ data }: { data: Row }) => st.movements.push(data)) },
+    subprocessUserCompany: { findMany: vi.fn(async () => [{ companyUser: { user: { email: 'Manuel@olp.com' } } }]) },
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(db)),
   };
   return db;
@@ -98,8 +101,11 @@ describe('Biomedical · maintenance scheduling', () => {
 
   it('schedules a selection with one date and an optional interval, recorded in the history', async () => {
     const db = fakeDb();
-    await expect(scheduleMaintenance(db as never, access, { equipmentIds: [1, 2], scheduledOn: '2027-02-15', intervalMonths: 0 }, actor)).rejects.toThrow('entre 1 y 120');
-    expect(await scheduleMaintenance(db as never, access, { equipmentIds: [1, 2], scheduledOn: '2027-02-15', intervalMonths: 12 }, actor)).toMatchObject({ scheduled: 2 });
+    await expect(scheduleMaintenance(db as never, access, { equipmentIds: [1, 2], scheduledOn: '2027-02-15' }, actor)).rejects.toMatchObject({ status: 403 });
+    await expect(scheduleMaintenance(db as never, admin, { equipmentIds: [1, 2], scheduledOn: '2027-02-15', intervalMonths: 0 }, actor)).rejects.toThrow('entre 1 y 120');
+    // Equipment 2 already had a date: moving it needs a reason.
+    await expect(scheduleMaintenance(db as never, admin, { equipmentIds: [1, 2], scheduledOn: '2027-02-15', intervalMonths: 12 }, actor)).rejects.toThrow('justificación');
+    expect(await scheduleMaintenance(db as never, admin, { equipmentIds: [1, 2], scheduledOn: '2027-02-15', intervalMonths: 12, reason: 'Pedido del cliente' }, actor)).toMatchObject({ scheduled: 2 });
     expect(db.st.equipment.map((e) => [(e.scheduled_maintenance_date as Date).toISOString().slice(0, 10), e.maintenance_interval_months])).toEqual([
       ['2027-02-15', 12],
       ['2027-02-15', 12],
@@ -110,12 +116,12 @@ describe('Biomedical · maintenance scheduling', () => {
   it('the Excel load simulates first and applies all or nothing', async () => {
     const db = fakeDb();
     const rows = [
-      sheetRow(2, { serial: 'S-1', scheduledOn: '15/01/2027', intervalMonths: '6' }),
-      sheetRow(3, { serial: 's-1', scheduledOn: '2027-01-20', intervalMonths: '' }),
-      sheetRow(4, { serial: 'S-404', scheduledOn: '2027-01-20', intervalMonths: '' }),
-      sheetRow(5, { serial: 'S-2', scheduledOn: 'mañana', intervalMonths: '' }),
+      sheetRow(2, { serial: 'S-1', scheduledOn: '15/01/2027', intervalMonths: '6', engineer: '' }),
+      sheetRow(3, { serial: 's-1', scheduledOn: '2027-01-20', intervalMonths: '', engineer: '' }),
+      sheetRow(4, { serial: 'S-404', scheduledOn: '2027-01-20', intervalMonths: '', engineer: '' }),
+      sheetRow(5, { serial: 'S-2', scheduledOn: 'mañana', intervalMonths: '', engineer: 'nadie@olp.com' }),
     ];
-    const sim = await importSchedule(db as never, access, rows, false, actor);
+    const sim = await importSchedule(db as never, admin, rows, false, actor);
     expect(sim).toMatchObject({ read: 4, valid: 1 });
     expect(sim.errors.map((e) => [e.row, e.reason])).toEqual([
       [3, 'Serie repetida (también en la fila 2).'],
@@ -123,18 +129,36 @@ describe('Biomedical · maintenance scheduling', () => {
       [5, 'Fecha programada inválida.'],
     ]);
     expect(sim.sample).toEqual([{ row: 2, serial: 'S-1', scheduledOn: '2027-01-15', intervalMonths: 6 }]);
-    await expect(importSchedule(db as never, access, rows, true, actor)).rejects.toThrow('3 fila(s) con error');
+    await expect(importSchedule(db as never, admin, rows, true, actor)).rejects.toThrow('3 fila(s) con error');
     expect(db.st.events).toHaveLength(0);
-    const ok = await importSchedule(db as never, access, [rows[0]!], true, actor);
+    const ok = await importSchedule(db as never, admin, [rows[0]!], true, actor);
     expect(ok.applied).toBe(1);
     expect((db.st.equipment[0]!.scheduled_maintenance_date as Date).toISOString().slice(0, 10)).toBe('2027-01-15');
   });
 
+  it('never past the regulatory date; the responsible engineer is checked and notified (2026-12-15)', async () => {
+    const db = fakeDb();
+    // Last preventive 2026-08-01 with next due 2027-02-01: the date can be brought forward, not moved past it.
+    db.st.maintenance.push({ equipment_id: 1, kind: 'preventive', status: 'active', performed_on: new Date('2026-08-01T00:00:00Z'), next_due: new Date('2027-02-01T00:00:00Z') });
+    await expect(scheduleMaintenance(db as never, admin, { equipmentIds: [1], scheduledOn: '2027-02-15' }, actor)).rejects.toThrow('S-1 (máximo 2027-02-01)');
+    await expect(scheduleMaintenance(db as never, admin, { equipmentIds: [1], scheduledOn: '2027-01-20', engineerEmail: 'nadie@olp.com' }, actor)).rejects.toThrow('no es ingeniero');
+    const sent: { to: string; title: string }[] = [];
+    const mailer = async (m: { to: string; title: string }[]) => {
+      sent.push(...m);
+      return m.map((x) => ({ to: x.to, ok: true as const }));
+    };
+    const res = await scheduleMaintenance(db as never, admin, { equipmentIds: [1], scheduledOn: '2027-01-20', engineerEmail: 'MANUEL@olp.com' }, actor, mailer as never);
+    expect(res).toMatchObject({ scheduled: 1, notified: 1 });
+    expect(db.st.equipment[0]).toMatchObject({ scheduled_engineer_email: 'manuel@olp.com' });
+    expect(sent[0]).toMatchObject({ to: 'manuel@olp.com', title: expect.stringMatching(/asignados · 1/) });
+    expect(JSON.parse(String(db.st.events[0]!.despues))).toMatchObject({ scheduledOn: '2027-01-20', engineer: 'manuel@olp.com', limit: '2027-02-01' });
+  });
+
   it('reads its own template back', async () => {
-    const bytes = await buildTemplate({ sheet: 'Programacion', title: 'Programación', notes: [], columns: SCHEDULE_COLUMNS, examples: [['S-1', '2027-01-15', '6']] });
+    const bytes = await buildTemplate({ sheet: 'Programacion', title: 'Programación', notes: [], columns: SCHEDULE_COLUMNS, examples: [['S-1', '2027-01-15', '6', '']] });
     const { rows, sheet } = await readSheet(bytes, SCHEDULE_COLUMNS, 'la programación');
     expect(sheet).toBe('Programacion');
-    expect(rows).toEqual([{ row: 2, values: { serial: 'S-1', scheduledOn: '2027-01-15', intervalMonths: '6' } }]);
+    expect(rows).toEqual([{ row: 2, values: { serial: 'S-1', scheduledOn: '2027-01-15', intervalMonths: '6', engineer: '' } }]);
     await expect(readSheet(new Uint8Array([1, 2, 3]), SCHEDULE_COLUMNS, 'la programación')).rejects.toThrow('Excel (.xlsx)');
   });
 });
