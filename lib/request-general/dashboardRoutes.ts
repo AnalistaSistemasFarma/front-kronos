@@ -16,6 +16,7 @@ import { isProjectsConfigMarkerSubprocess } from '../proyectos/config-agentes-ru
 import { isPurchasesWriteMarkerSubprocess } from '../purchases/fields';
 import { isTeamTasksSubprocess } from './teamTasksAccess';
 import { isRoomsMarkerSubprocess } from '../rooms/permissions';
+import { isPharmacovigilanceMarkerSubprocess } from '../pharmacovigilance/constants';
 
 export const DASHBOARD_SOLICITANTE_URL = '/process/request-general/dashboard-solicitante';
 export const DASHBOARD_SOLICITADO_URL = '/process/request-general/dashboard-solicitado';
@@ -41,6 +42,8 @@ export function isHubHiddenRequestDashboardSubprocess(subprocess: {
     isPurchasesWriteMarkerSubprocess(subprocess) ||
     // Rooms (2026-11-17): book/admin levels are markers, not pages.
     isRoomsMarkerSubprocess(subprocess) ||
+    // Pharmacovigilance export/manage level (2026-12-15): marker, not a page.
+    isPharmacovigilanceMarkerSubprocess(subprocess) ||
     isTeamTasksSubprocess(subprocess)
   ) {
     return true;

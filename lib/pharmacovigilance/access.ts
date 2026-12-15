@@ -1,5 +1,6 @@
 import { prisma } from '../prisma';
 import { sql } from '../mssqlPool';
+import { PHARMACOVIGILANCE_MANAGE_URL, PHARMACOVIGILANCE_MODULE_KEY, PHARMACOVIGILANCE_URL, urlVariants } from './constants';
 
 /**
  * Pharmacovigilance requests module (/process/request-general/pharmacovigilance).
@@ -14,21 +15,13 @@ import { sql } from '../mssqlPool';
  * Whoever handles the report (process owner or task assignee) keeps access from the
  * e-mail link and the activity screens.
  */
-export const PHARMACOVIGILANCE_MODULE_KEY = 'pharmacovigilance';
-
-export const PHARMACOVIGILANCE_URL = '/process/request-general/pharmacovigilance';
-export const PHARMACOVIGILANCE_MANAGE_URL = '/process/request-general/pharmacovigilance/manage';
-
-/** The menu row may be stored with or without the leading slash. */
-export function urlVariants(url: string): string[] {
-  return [url, url.slice(1)];
-}
-
-/** Hidden marker subprocess (it grants a permission, it is not a hub card). */
-export function isPharmacovigilanceMarkerSubprocess(subprocess: { subprocess_url?: string | null }): boolean {
-  const url = (subprocess.subprocess_url ?? '').trim().replace(/^\/?/, '/');
-  return url === PHARMACOVIGILANCE_MANAGE_URL;
-}
+export {
+  PHARMACOVIGILANCE_MANAGE_URL,
+  PHARMACOVIGILANCE_MODULE_KEY,
+  PHARMACOVIGILANCE_URL,
+  isPharmacovigilanceMarkerSubprocess,
+  urlVariants,
+} from './constants';
 
 async function companyIdsForUrl(userEmail: string, url: string): Promise<number[]> {
   const email = userEmail?.trim();
@@ -62,10 +55,14 @@ export async function getPharmacovigilanceManageCompanyIds(userEmail: string): P
   return manage.filter((id) => view.includes(id));
 }
 
-const SQL_COLUMN = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$/;
+const SQL_NAME = /^[A-Za-z_]\w*$/;
 
+/** Accepts "column" or "alias.column" only: the value is inlined in SQL. */
 function assertColumn(column: string): void {
-  if (!SQL_COLUMN.test(column)) throw new Error('Invalid SQL column for the pharmacovigilance filter');
+  const parts = column.split('.');
+  if (parts.length > 2 || !parts.every((p) => SQL_NAME.test(p))) {
+    throw new Error('Invalid SQL column for the pharmacovigilance filter');
+  }
 }
 
 /**
