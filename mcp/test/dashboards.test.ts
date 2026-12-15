@@ -328,7 +328,12 @@ describe('explainSourceDenial (pure)', () => {
     expect(explainSourceDenial(row(), [rule({ id_company: 3, id_subprocess: 127 })], facts, names)?.reason).toBe(
       'a la persona le falta: empresa "OLP" y subproceso "Gestión comercial" en la empresa "OLP"'
     );
-    expect(explainSourceDenial(row(), [rule({ id_user: 'someone' })], facts, names)?.reason).toBe('a la persona le falta: usuario: la regla es solo para otra persona');
+    expect(explainSourceDenial(row(), [rule({ id_user: 'someone' }), rule({ id_user: 'another' })], facts, names)?.reason).toBe(
+      'a la persona le falta: usuario: la fuente está habilitada solo para personas específicas y ella no está incluida'
+    );
+    expect(
+      explainSourceDenial(row(), [rule({ id_department: 8 }), rule({ id_user: 'someone' }), rule({ id_user: 'another' })], facts, names)?.missingRules
+    ).toEqual(['departamento "Compras"', 'usuario: la fuente está habilitada solo para personas específicas y ella no está incluida']);
   });
   it('allowed, inactive or unknown sources are not explained', () => {
     expect(explainSourceDenial(row(), [rule()], facts, names)).toBeNull();
