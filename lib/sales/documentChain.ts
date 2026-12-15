@@ -6,6 +6,8 @@
  * delivery are both found.
  */
 
+import { collectElectronicInvoices, eInvoicePath, type EInvoiceEntity, type ElectronicInvoice } from './electronicInvoice';
+
 export type ChainKind = 'order' | 'delivery' | 'invoice' | 'creditNote';
 
 export interface ChainDoc {
@@ -21,6 +23,8 @@ export interface ChainDoc {
   baseEntries: number[];
   /** Kind of the base documents (an invoice may come from the order or from a delivery). */
   baseKind: ChainKind | null;
+  /** Electronic invoicing data (invoices and credit notes only); null when SAP has none. */
+  eInvoice?: ElectronicInvoice | null;
 }
 
 export interface DocumentChain {
@@ -149,5 +153,28 @@ export async function readDocumentChain(
   const invoicesFromDeliveries = await run('invoice', 'Invoices', SAP_OBJECT.delivery, chain.deliveries.map((d) => d.docEntry));
   chain.invoices = mergeDocs(invoicesFromOrder, invoicesFromDeliveries);
   chain.creditNotes = await run('creditNote', 'CreditNotes', SAP_OBJECT.invoice, chain.invoices.map((d) => d.docEntry));
+  await attachElectronicInvoices(chain.invoices, 'Invoices', getAll);
+  await attachElectronicInvoices(chain.creditNotes, 'CreditNotes', getAll);
   return chain;
+}
+
+/**
+ * Adds the e-invoice data (viewer link, status) to the documents. A separate query, so a
+ * company without the U_HBT_* fields (the $select fails) still gets its chain, just without it.
+ */
+export async function attachElectronicInvoices(
+  docs: ChainDoc[],
+  entity: EInvoiceEntity,
+  getAll: (path: string) => Promise<Record<string, unknown>[]>
+): Promise<void> {
+  const path = eInvoicePath(entity, docs.map((d) => d.docEntry));
+  if (!path) return;
+  let byEntry: Map<number, ElectronicInvoice>;
+  try {
+    byEntry = collectElectronicInvoices(await getAll(path));
+  } catch (error) {
+    console.warn(`E-invoice fields not available for ${entity}:`, error instanceof Error ? error.message : error);
+    return;
+  }
+  for (const d of docs) d.eInvoice = byEntry.get(d.docEntry) ?? null;
 }
