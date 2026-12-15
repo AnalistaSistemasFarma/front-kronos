@@ -29,7 +29,7 @@ export interface SgcCompanyAccess {
   sharedAccount?: boolean;
 }
 
-const FLAG_BY_PERMISSION: Record<SgcPermission, keyof Omit<SgcCompanyAccess, 'idCompany' | 'companyName'>> = {
+const FLAG_BY_PERMISSION: Record<SgcPermission, keyof Omit<SgcCompanyAccess, 'idCompany' | 'companyName' | 'sharedAccount'>> = {
   lectura: 'canRead',
   gestion: 'canManage',
   calidad: 'canQuality',
