@@ -73,7 +73,13 @@ describe('Biomedical returns · email notice', () => {
     );
     expect(res).toHaveLength(2);
     expect(sent[0]!.title).toMatch(/2 equipo/);
-    expect(Object.fromEntries(sent[0]!.rows.map((r) => [r.label, r.value]))).toMatchObject({ Series: 'SK1, SK2', Cliente: 'SANSMED', Causal: 'Fin de contrato' });
+    expect(sent[0]!.rows).toEqual(
+      expect.arrayContaining([
+        { label: 'Series', value: 'SK1, SK2' },
+        { label: 'Cliente', value: 'SANSMED' },
+        { label: 'Causal', value: 'Fin de contrato' },
+      ])
+    );
     expect(await notifyReturn(fakeDb() as never, async () => [], access, { equipment: [], reason: 'x', notes: null, actorEmail: 'a@b.c' })).toEqual([]);
   });
 });
