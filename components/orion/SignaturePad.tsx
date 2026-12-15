@@ -15,6 +15,8 @@ type Props = {
   hint?: string;
   /** Texto del botón de guardar (por defecto «Guardar firma»). */
   saveLabel?: string;
+  /** 2026-12-15: false = drawn only (a third party signing live, e.g. a customer). */
+  allowUpload?: boolean;
 };
 
 export default function SignaturePad({
@@ -23,6 +25,7 @@ export default function SignaturePad({
   saving = false,
   hint = 'Dibuje su firma con el mouse o el dedo, o súbala desde un archivo (imagen, foto o PDF). Se usará al firmar documentos en esta solicitud.',
   saveLabel = 'Guardar firma',
+  allowUpload = true,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
@@ -185,6 +188,7 @@ export default function SignaturePad({
         <Button variant='default' onClick={clear} disabled={saving || uploading}>
           Limpiar
         </Button>
+        {allowUpload && (
         <FileButton accept='image/*,application/pdf,.pdf' onChange={(file) => void loadFile(file)}>
           {(props) => (
             <Button
@@ -198,6 +202,7 @@ export default function SignaturePad({
             </Button>
           )}
         </FileButton>
+        )}
         <Button onClick={save} disabled={isEmpty || saving || uploading} loading={saving}>
           {saveLabel}
         </Button>
