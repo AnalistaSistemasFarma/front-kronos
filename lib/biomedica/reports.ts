@@ -93,7 +93,7 @@ export async function damageReport(db: BiomedDb, access: BiomedAccess, year: num
   const byCustomer = new Map<string, CustomerDamage>();
   for (const e of events) {
     const before = e.antes ? (JSON.parse(e.antes) as { cliente?: string | null }) : {};
-    const after = e.despues ? (JSON.parse(e.despues) as { valorCobro?: number | null }) : {};
+    const after = e.despues ? (JSON.parse(e.despues) as { valorCobro?: number | null }) : {}; // english-check-ignore: legacy event JSON key
     const customer = before.cliente?.trim() || '(sin cliente)';
     const x = byCustomer.get(customer) ?? { customer, damaged: 0, missing: 0, value: 0, withoutValue: 0 };
     if (e.accion === 'danado') x.damaged += 1;

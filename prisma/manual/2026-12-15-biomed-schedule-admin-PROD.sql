@@ -4,7 +4,7 @@
   prisma/migrations/20261215150000_biomed_schedule_admin/migration.sql (1 NULL column on dbo.biomed_equipo),
   then the permission marker subprocess «SGC · Ingeniería biomédica · administrador».
   ORDER: BEFORE the code. ROLLBACK: prisma/manual/2026-12-15-biomed-schedule-admin-rollback.sql
-  AFTER: give the marker to Andrea Barragán, Byron Guerrero and María Camila (OLP) in Administración de usuarios.
+  AFTER: grant the marker to the three OLP module administrators in the user administration screen.
 */
 
 SET NOCOUNT ON;
@@ -21,7 +21,7 @@ IF COL_LENGTH(N'dbo.biomed_equipo', N'scheduled_engineer_email') IS NULL
 
 /* DDL-BLOCK-END */
 
--- Permission marker of the module administrators (no menu card). They get it in Administración de usuarios.
+-- Permission marker of the module administrators (no menu card), granted in the user administration screen.
 DECLARE @ProcessId INT = (SELECT TOP 1 id_process FROM [dbo].[subprocess] WHERE subprocess_url = N'/process/sgc-documental/biomedica' ORDER BY id_subprocess);
 IF @ProcessId IS NULL
   THROW 51982, N'The biomedical engineering subprocess does not exist: run the 2026-11-06 biomedical script first.', 1;

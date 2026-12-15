@@ -15,13 +15,13 @@ function fakeDb() {
     { id_company: 3, kind: 'out', id_biomed_spare_part: 2, quantity: 3, equipment_id: null, created_at: new Date('2026-05-01T00:00:00Z') },
   ];
   const events: Row[] = [
-    { accion: 'danado', antes: JSON.stringify({ cliente: 'SANSMED' }), despues: JSON.stringify({ valorCobro: 1000 }) },
+    { accion: 'danado', antes: JSON.stringify({ cliente: 'SANSMED' }), despues: JSON.stringify({ valorCobro: 1000 }) }, // english-check-ignore: legacy Prisma model and event JSON key
     { accion: 'faltante', antes: JSON.stringify({ cliente: 'SANSMED' }), despues: JSON.stringify({}) },
-    { accion: 'danado', antes: JSON.stringify({ cliente: null }), despues: JSON.stringify({ valorCobro: 500.5 }) },
+    { accion: 'danado', antes: JSON.stringify({ cliente: null }), despues: JSON.stringify({ valorCobro: 500.5 }) }, // english-check-ignore: legacy Prisma model and event JSON key
   ];
   return {
     biomedSparePartMovement: { findMany: async ({ where }: { where: Row }) => moves.filter((m) => m.kind === where.kind) },
-    biomedEquipo: {
+    biomedEquipo: { // english-check-ignore: legacy Prisma model and event JSON key
       findMany: async ({ where }: { where: Row }) =>
         [
           { id_biomed_equipo: 10, ciudad: 'Pasto' },
@@ -29,7 +29,7 @@ function fakeDb() {
         ].filter((r) => inList(where, 'id_biomed_equipo', r)),
     },
     biomedSparePart: { findMany: async () => [{ id_biomed_spare_part: 1, code: 'BAT-1', name: 'Batería' }] },
-    biomedEquipoEvento: { findMany: async () => events },
+    biomedEquipoEvento: { findMany: async () => events }, // english-check-ignore: legacy Prisma model and event JSON key
   };
 }
 
