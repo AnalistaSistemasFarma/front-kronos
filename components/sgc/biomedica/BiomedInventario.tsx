@@ -46,6 +46,7 @@ import {
   IconX,
   IconCalendarPlus,
   IconFileZip,
+  IconDevicesPc,
   IconFileText,
   IconQrcode,
   IconSignature,
@@ -63,6 +64,10 @@ import BiomedClientSignatureModal from './BiomedClientSignatureModal';
 import BiomedRegionsMap, { regionCities, useRegionSummary, type RegionFilter } from './BiomedRegionsMap';
 import { COMMERCIAL_ZONES, type CommercialZone } from '../../../lib/biomedica/regions';
 import { sgcSend, useSgcFetch } from '../useSgcFetch';
+import { StatFilterTile } from '../../request-general/list/RequestListUi';
+import requestListStyles from '../../request-general/list/requestList.module.css';
+import { PanelCard, panelStyles, type StatusTone } from '../../ui/panel/Panel';
+import biomedStyles from './biomed.module.css';
 import type { AccionMovimiento, EquipoDto, EstadoEquipo, ResumenInventario } from '../../../lib/biomedica/inventario';
 
 /**
@@ -74,6 +79,15 @@ import type { AccionMovimiento, EquipoDto, EstadoEquipo, ResumenInventario } fro
 
 const ETIQUETA: Record<EstadoEquipo, string> = { bodega: 'En bodega', distribuido: 'Distribuido', faltante: 'Faltante', danado: 'Dañado', devuelto: 'Devuelto' };
 const COLOR: Record<EstadoEquipo, string> = { bodega: 'gray', distribuido: 'blue', faltante: 'red', danado: 'orange', devuelto: 'yellow' };
+// Panel tones and icons of the status tiles (2026-12-15, same tiles as «Solicitudes asignadas»).
+const STATUS_TONE: Record<EstadoEquipo, StatusTone | 'violet'> = { bodega: 'idle', distribuido: 'ok', faltante: 'critical', danado: 'warning', devuelto: 'violet' };
+const STATUS_ICON: Record<EstadoEquipo, React.ReactNode> = {
+  bodega: <IconBox size={18} />,
+  distribuido: <IconTruckDelivery size={18} />,
+  faltante: <IconAlertTriangle size={18} />,
+  danado: <IconTool size={18} />,
+  devuelto: <IconArrowBackUp size={18} />,
+};
 const ACCION: Record<AccionMovimiento, { titulo: string; boton: string; color: string; icon: React.ReactNode }> = {
   distribuir: { titulo: 'Distribuir a un cliente', boton: 'Distribuir', color: 'blue', icon: <IconTruckDelivery size={16} /> },
   devolver: { titulo: 'Devolución del cliente', boton: 'Devolver', color: 'teal', icon: <IconArrowBackUp size={16} /> },
@@ -106,30 +120,38 @@ function query(f: Filtro) {
   return p.toString();
 }
 
+type InventoryView = 'equipos' | 'regions' | 'maintenance_schedule' | 'spare_parts' | 'cobros' | 'valores' | 'reports' | 'return_reasons';
+
+/** Views of the inventory: tab text, card title and its short explanation (Panel kit, 2026-12-15). */
+const VIEW_META: Record<InventoryView, { tab: string; title: string; description: string }> = {
+  equipos: { tab: 'Equipos', title: 'Equipos', description: 'Inventario por serie. Seleccione equipos para distribuir, devolver, programar, generar actas o pedir la firma del cliente.' },
+  regions: { tab: 'Mapa por regiones', title: 'Mapa por regiones', description: 'Equipos por departamento y zona comercial, según la ciudad de cada equipo.' },
+  maintenance_schedule: { tab: 'Cronograma', title: 'Cronograma de mantenimiento', description: 'Próximo preventivo de cada equipo, responsable y fecha máxima.' },
+  spare_parts: { tab: 'Repuestos e insumos', title: 'Repuestos e insumos', description: 'Existencias, entradas y salidas, con trazabilidad por equipo.' },
+  cobros: { tab: 'Cobros', title: 'Cobros por faltantes y dañados', description: 'Valor a cobrar por cliente, con el valor unitario congelado al marcar el equipo.' },
+  valores: { tab: 'Valores unitarios', title: 'Valores unitarios', description: 'Valor por código interno para cobrar los equipos faltantes o dañados.' },
+  reports: { tab: 'Reportes', title: 'Reportes', description: 'Repuestos usados por zona y equipos dañados o faltantes por cliente en el año.' },
+  return_reasons: { tab: 'Causales de devolución', title: 'Causales de devolución', description: 'Causales que se eligen al registrar una devolución del cliente (formato OLP-GCC-04-FR-009).' },
+};
+
 export default function BiomedInventario({ idCompany, empresa = '' }: { idCompany: number; empresa?: string }) {
-  const [vista, setVista] = useState<'equipos' | 'regions' | 'maintenance_schedule' | 'spare_parts' | 'cobros' | 'valores' | 'return_reasons' | 'reports'>('equipos');
+  const [vista, setVista] = useState<InventoryView>('equipos');
   const [version, setVersion] = useState(0);
   // 2026-12-15: the regions map opens the equipment list filtered by a department, zone or city.
   const [region, setRegion] = useState<{ filter: RegionFilter; key: number } | null>(null);
   const cambio = () => setVersion((v) => v + 1);
+  const meta = VIEW_META[vista];
   return (
-    <Stack gap='sm'>
-      <SegmentedControl
-        value={vista}
-        onChange={(v) => setVista(v as typeof vista)}
-        data={[
-          { value: 'equipos', label: 'Equipos' },
-          { value: 'regions', label: 'Mapa por regiones' },
-          { value: 'maintenance_schedule', label: 'Cronograma de mantenimiento' },
-          { value: 'spare_parts', label: 'Repuestos e insumos' },
-          { value: 'cobros', label: 'Cobros (faltantes y dañados)' },
-          { value: 'valores', label: 'Valores unitarios' },
-          { value: 'reports', label: 'Reportes' },
-          { value: 'return_reasons', label: 'Causales de devolución' },
-        ]}
-        w='fit-content'
-        data-testid='biomed-inv-vista'
-      />
+    <Stack gap='md'>
+      <div className={panelStyles.tabList} role='tablist' aria-label='Vistas del inventario' data-testid='biomed-inv-vista'>
+        {(Object.keys(VIEW_META) as InventoryView[]).map((v) => (
+          <button key={v} type='button' role='tab' aria-selected={vista === v} className={`${panelStyles.tab} ${vista === v ? panelStyles.tabActive : ''}`} onClick={() => setVista(v)}>
+            {VIEW_META[v].tab}
+          </button>
+        ))}
+      </div>
+      <PanelCard title={meta.title} description={meta.description}>
+        <div className={biomedStyles.inner}>
       {vista === 'equipos' && <Equipos key={region?.key ?? 0} idCompany={idCompany} empresa={empresa} version={version} onCambio={cambio} initialRegion={region?.filter ?? null} />}
       {vista === 'regions' && (
         <BiomedRegionsMap
@@ -147,6 +169,8 @@ export default function BiomedInventario({ idCompany, empresa = '' }: { idCompan
       {vista === 'valores' && <Valores idCompany={idCompany} onCambio={cambio} />}
       {vista === 'return_reasons' && <BiomedReturnReasons idCompany={idCompany} />}
       {vista === 'reports' && <BiomedReports idCompany={idCompany} />}
+        </div>
+      </PanelCard>
     </Stack>
   );
 }
@@ -257,16 +281,21 @@ function Equipos({ idCompany, empresa, version, onCambio, initialRegion = null }
       )}
 
       {r && (
-        <Group gap='xs'>
-          <Badge size='lg' variant={f.estado === null ? 'filled' : 'light'} color='dark' style={{ cursor: 'pointer' }} onClick={() => setF({ ...f, estado: null })}>
-            Todos · {r.total.toLocaleString('es-CO')}
-          </Badge>
+        <div className={requestListStyles.statGrid}>
+          <StatFilterTile icon={<IconDevicesPc size={18} />} label='Todos' value={r.total.toLocaleString('es-CO')} tone='info' active={f.estado === null} onClick={() => setF({ ...f, estado: null })} />
           {(Object.keys(ETIQUETA) as EstadoEquipo[]).map((e) => (
-            <Badge key={e} size='lg' variant={f.estado === e ? 'filled' : 'light'} color={COLOR[e]} style={{ cursor: 'pointer' }} onClick={() => setF({ ...f, estado: f.estado === e ? null : e })} data-testid={`biomed-inv-estado-${e}`}>
-              {ETIQUETA[e]} · {r.porEstado[e].toLocaleString('es-CO')}
-            </Badge>
+            <StatFilterTile
+              key={e}
+              icon={STATUS_ICON[e]}
+              label={ETIQUETA[e]}
+              value={r.porEstado[e].toLocaleString('es-CO')}
+              tone={STATUS_TONE[e]}
+              active={f.estado === e}
+              onClick={() => setF({ ...f, estado: f.estado === e ? null : e })}
+              ariaLabel={`Filtrar ${ETIQUETA[e]}`}
+            />
           ))}
-        </Group>
+        </div>
       )}
 
       <Group align='flex-end' wrap='wrap' gap='xs'>

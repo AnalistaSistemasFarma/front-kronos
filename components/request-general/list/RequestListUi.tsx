@@ -28,11 +28,14 @@ export function RequestsHeader({
   title,
   subtitle,
   actions,
+  icon,
 }: {
   crumbs: Array<{ title: string; href?: string }>;
   title: string;
   subtitle?: string;
   actions?: ReactNode;
+  /** Header icon (default: the document icon of the request lists). */
+  icon?: ReactNode;
 }) {
   return (
     <header className={ps.header}>
@@ -47,7 +50,7 @@ export function RequestsHeader({
         </nav>
         <div className={styles.titleRow} style={{ marginTop: 10 }}>
           <span className={styles.titleIcon} aria-hidden>
-            <IconFileDescription size={24} stroke={2} />
+            {icon ?? <IconFileDescription size={24} stroke={2} />}
           </span>
           <h1 className={ps.largeTitle} style={{ margin: 0 }}>
             {title}

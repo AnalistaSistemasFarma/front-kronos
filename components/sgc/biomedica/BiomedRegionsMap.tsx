@@ -57,10 +57,7 @@ export default function BiomedRegionsMap({ idCompany, version, onShowEquipment }
 
   return (
     <Stack gap='sm' data-testid='biomed-regions'>
-      <Text size='sm' c='dimmed'>
-        Equipos por departamento y zona comercial, según la ciudad de cada equipo. Haga clic en un departamento o en una zona para ver sus ciudades y abrir los equipos.
-      </Text>
-      <Group gap='xs'>
+            <Group gap='xs'>
         {s.zones.map((z) => (
           <Badge
             key={z.zone}

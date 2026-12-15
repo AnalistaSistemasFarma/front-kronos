@@ -41,10 +41,7 @@ export default function BiomedReturnReasons({ idCompany }: { idCompany: number }
     );
   return (
     <Stack gap='sm' data-testid='biomed-return-reasons'>
-      <Text size='sm' c='dimmed'>
-        Causales que se eligen al registrar una devolución del cliente (formato OLP-GCC-04-FR-009). Una causal inactiva no se puede elegir, pero las devoluciones anteriores la conservan.
-      </Text>
-      {msg && (
+            {msg && (
         <Alert color={msg.ok ? 'green' : 'red'} withCloseButton onClose={() => setMsg(null)}>
           {msg.text}
         </Alert>
