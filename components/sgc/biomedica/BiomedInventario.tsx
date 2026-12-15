@@ -47,11 +47,12 @@ import {
   IconCalendarPlus,
   IconFileZip,
   IconFileText,
+  IconQrcode,
   IconStethoscope,
 } from '@tabler/icons-react';
 import SgcSelect from '../SgcSelect';
 import BiomedLifeRecord, { MaintenanceModal } from './BiomedLifeRecord';
-import { DeliveryPointPicker, ScheduleModal, downloadLifeRecordsZip, type DeliveryPointValue } from './BiomedBulkTools';
+import { DeliveryPointPicker, ScheduleModal, downloadLifeRecordsZip, openQrLabels, type DeliveryPointValue } from './BiomedBulkTools';
 import BiomedMaintenanceSchedule from './BiomedMaintenanceSchedule';
 import BiomedSpareParts from './BiomedSpareParts';
 import BiomedReturnReasons from './BiomedReturnReasons';
@@ -335,6 +336,20 @@ function Equipos({ idCompany, empresa, version, onCambio, initialRegion = null }
               </Button>
               <Button size='xs' variant='light' color='cyan' leftSection={<IconFileText size={16} />} disabled={sel.size > 500} onClick={() => setActs(true)} data-testid='biomed-inv-acts'>
                 Actas y visita técnica
+              </Button>
+              <Button
+                size='xs'
+                variant='light'
+                color='dark'
+                leftSection={<IconQrcode size={16} />}
+                disabled={sel.size > 500}
+                onClick={() => {
+                  setZipError(null);
+                  openQrLabels(idCompany, [...sel.keys()]).catch((e: Error) => setZipError(e.message));
+                }}
+                data-testid='biomed-inv-qr'
+              >
+                Etiquetas QR
               </Button>
               <Button size='xs' variant='subtle' color='gray' leftSection={<IconX size={14} />} onClick={() => setSel(new Map())}>
                 Limpiar
