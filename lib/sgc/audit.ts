@@ -40,6 +40,10 @@ export const SGC_AUDIT_ACTIONS = {
   firmaReautenticacionFallida: 'firma.reautenticacion_fallida',
   firmaRechazada: 'firma.rechazada',
   firmaConsentimiento: 'firma.consentimiento',
+  // COD-15: personal signature password of the people who log in with Microsoft.
+  firmaContrasenaDefinida: 'firma.contrasena_definida',
+  firmaContrasenaCambiada: 'firma.contrasena_cambiada',
+  firmaContrasenaRestablecida: 'firma.contrasena_restablecida',
   firmaMaestroRegistrado: 'firma.maestro_registrado',
   firmaMaestroRevocado: 'firma.maestro_revocado',
   chequeoCalidad: 'calidad.chequeo',

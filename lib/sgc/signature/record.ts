@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { SgcError } from '../errors';
 import { looksLikeAutofilledEmail } from '../autofill';
 import { SGC_SIGNATURE_LABELS, SGC_SIGNATURE_MEANINGS, type SgcSignatureMeaning } from '../flows/definition';
+import { SGC_SIGNATURE_PASSWORD_AUTH_METHOD } from './signaturePassword';
 import { SGC_SIGNATURE_AUTH_METHOD, SGC_SIGNATURE_CONSENT, SGC_SIGNATURE_CONSENT_REQUIRED_MESSAGE, SGC_SIGNATURE_CONSENT_VERSION } from './consent';
 
 /**
@@ -97,7 +98,7 @@ export function validateSignInput(raw: SgcSignInputRaw, expected: SgcSignatureMe
   if (looksLikeAutofilledEmail(reason, signerEmail)) throw new SgcError('Escriba el motivo de la firma: el campo tiene su correo (lo rellenó el navegador).');
   if (raw.consentAccepted !== true) throw new SgcError(SGC_SIGNATURE_CONSENT_REQUIRED_MESSAGE);
   const password = typeof raw.password === 'string' ? raw.password : '';
-  if (!password) throw new SgcError('Escriba su contraseña de SynerLink para firmar (reautenticación).', 401);
+  if (!password) throw new SgcError('Escriba su contraseña de SynerLink (o su contraseña de firma, si ingresa con Microsoft) para firmar.', 401);
   if (password.length > 200) throw new SgcError('Contraseña inválida.', 401);
   return { meaning: expected, reason, password };
 }
@@ -154,6 +155,8 @@ export function buildSignaturePayload(p: {
   ip: string | null;
   userAgent: string | null;
   onBehalfOf?: string | null;
+  /** COD-15: re-authentication method (default: SynerLink password). */
+  authMethod?: string;
 }): SgcSignaturePayload {
   if (!SHA_RE.test(p.content.sha256)) throw new SgcError('La huella del contenido firmado no es válida.', 500);
   return {
@@ -170,7 +173,7 @@ export function buildSignaturePayload(p: {
     reason: p.reason,
     signedAt: p.signedAt.toISOString(),
     content: p.content,
-    authMethod: SGC_SIGNATURE_AUTH_METHOD,
+    authMethod: p.authMethod ?? SGC_SIGNATURE_AUTH_METHOD,
     consentVersion: SGC_SIGNATURE_CONSENT_VERSION,
     masterSha256: p.masterSha256,
     ip: p.ip,
@@ -187,7 +190,7 @@ export function buildEvidenceFile(payload: SgcSignaturePayload, extra: { signerJ
     // it is still covered by the record hash through the evidence SHA-256).
     ...(extra.signerJobTitle ? { signerJobTitle: extra.signerJobTitle } : {}),
     aviso:
-      'Evidencia de firma electrónica del SGC documental (SynerLink). La persona se reautenticó con su contraseña de SynerLink, que no se guarda. La hora es la del servidor (UTC). La integridad del registro se verifica con el record_hash de sgc.signature.',
+      `Evidencia de firma electrónica del SGC documental (SynerLink). La persona se reautenticó con su ${payload.authMethod === SGC_SIGNATURE_PASSWORD_AUTH_METHOD ? 'contraseña de firma personal' : 'contraseña de SynerLink'}, que no se guarda. La hora es la del servidor (UTC). La integridad del registro se verifica con el record_hash de sgc.signature.`,
     consentimiento: { version: payload.consentVersion, sha256: consentTextSha256() },
   };
   const stamp = payload.signedAt.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');

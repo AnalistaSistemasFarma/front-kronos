@@ -38,6 +38,8 @@ export interface SgcSignatureRequest {
   /** Sube la evidencia al espacio propio de la empresa (<raíz>/_firmas/SOL-<n>/). */
   uploadEvidence: SgcUploader;
   now: Date;
+  /** COD-15: re-authentication method used (default: SynerLink password). */
+  authMethod?: string;
 }
 
 /** Borrador vigente de la solicitud leído dentro de la transacción. */
@@ -154,6 +156,7 @@ export async function recordSignature(
     ip: p.actor.ip ?? null,
     userAgent: p.actor.userAgent ?? null,
     onBehalfOf,
+    authMethod: s.authMethod,
   });
   const config = await tx.sgcCompanyConfig.findUniqueOrThrow({ where: { id_company: p.request.id_company } });
   const segments = evidenceFolderSegments(config.storage_root, p.request.id_request);

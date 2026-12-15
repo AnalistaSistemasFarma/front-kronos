@@ -10,6 +10,7 @@ import { overflowMeanings, SGC_A4_LANDSCAPE, SGC_A4_PORTRAIT, suggestInstitution
 import type { SgcDocxToHtml, SgcHtmlToPdf } from '../pdf/render';
 import { sgcSignerKey, type SgcPlacedMeaning, type SgcPlacementParticipant } from '../signature/fields';
 import { SGC_SIGNATURE_CONSENT_VERSION } from '../signature/consent';
+import { SGC_SIGNATURE_PASSWORD_AUTH_METHOD, SGC_SIGNATURE_PASSWORD_PAGE_LABEL } from '../signature/signaturePassword';
 import { consentTextSha256, sha256HexOf, validateSignInput, verifySignatureRow } from '../signature/record';
 import { assertReauthNotLocked, type SgcPasswordVerifier } from '../signature/reauth';
 import { buildVersionFileName, buildVersionFolderSegments } from '../storage';
@@ -53,6 +54,8 @@ import { isQualityVerificationSlot } from '../signature/qualityVerification';
 
 export interface SgcSignatureDeps {
   verifyPassword: SgcPasswordVerifier;
+  /** COD-15: true when the person has no SynerLink password and has not defined a signature password yet. */
+  signaturePasswordMissing?: (email: string) => Promise<boolean>;
   upload: SgcUploader;
   /** Descarga el contenido de un item de OneDrive (sin verificar: quien llama compara el hash). */
   download: (itemId: string) => Promise<Uint8Array>;
@@ -118,6 +121,8 @@ export async function signTask(db: SgcDb, deps: SgcSignatureDeps, idTask: number
   // (así ninguna conexión queda retenida esperando el bloqueo). El conteo y el registro van en la misma conexión.
   const ok = await withSgcAppLock(db, `sgc-reautenticacion-${email}`, { waitMs: 0, busyMessage: 'Hay otra firma suya en curso. Espere a que termine e intente de nuevo.', holdMs: 60_000 }, async (tx) => {
     await assertReauthNotLocked(tx, email, now);
+    // COD-15: who logs in with Microsoft (no SynerLink password) must define the signature password first (not a failed attempt).
+    if (deps.signaturePasswordMissing && (await deps.signaturePasswordMissing(email))) return 'sin_contrasena' as const;
     const valid = await deps.verifyPassword(email, input.password);
     if (!valid) {
       await writeSgcAudit(tx, {
@@ -133,8 +138,11 @@ export async function signTask(db: SgcDb, deps: SgcSignatureDeps, idTask: number
     }
     return valid;
   });
+  if (ok === 'sin_contrasena') {
+    throw new SgcError(`Usted ingresa con Microsoft: para firmar defina primero su contraseña de firma en ${SGC_SIGNATURE_PASSWORD_PAGE_LABEL}.`, 409);
+  }
   if (!ok) {
-    throw new SgcError('Contraseña incorrecta: no se firmó. Escriba su contraseña de SynerLink.', 403);
+    throw new SgcError('Contraseña incorrecta: no se firmó. Escriba su contraseña de SynerLink (si ingresa con Microsoft, su contraseña de firma).', 403);
   }
 
   await ensureConsent(db, idCompany, actor, now);
@@ -175,6 +183,7 @@ export async function signTask(db: SgcDb, deps: SgcSignatureDeps, idTask: number
         verifiedDraft: { kind: draft.kind, ref: draft.ref, name: draft.name, sha256: draft.sha256 },
         uploadEvidence: deps.upload,
         now,
+        ...(ok === SGC_SIGNATURE_PASSWORD_AUTH_METHOD ? { authMethod: SGC_SIGNATURE_PASSWORD_AUTH_METHOD } : {}),
       },
     },
     actor

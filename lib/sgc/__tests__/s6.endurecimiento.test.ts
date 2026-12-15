@@ -46,7 +46,7 @@ describe('SGC · S6 · límite de tasa y cuerpo máximo', () => {
     expect(rl.size()).toBeLessThanOrEqual(5);
     rl.prune(10_000_000, 1000);
     expect(rl.size()).toBe(0);
-    expect(Object.keys(SGC_RATE_RULES).sort()).toEqual(['archivo', 'ical', 'solicitudAcceso', 'verificacion']);
+    expect(Object.keys(SGC_RATE_RULES).sort()).toEqual(['archivo', 'contrasenaFirma', 'ical', 'solicitudAcceso', 'verificacion']);
     const who = `s6-${Date.now()}@x.co`;
     for (let i = 0; i < SGC_RATE_RULES.solicitudAcceso.max; i++) expect(checkSgcRate('solicitudAcceso', who, 1000 + i).allowed).toBe(true);
     expect(checkSgcRate('solicitudAcceso', who.toUpperCase(), 2000).allowed).toBe(false); // sin distinguir mayúsculas

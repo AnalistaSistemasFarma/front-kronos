@@ -3,7 +3,7 @@ import type { SgcSignatureDeps } from '../db/signatures';
 import { sgcNotifier } from '../notifications';
 import { downloadSgcFile, sgcOfficeConverter, uploadToSgcStorage } from '../onedrive';
 import { docxToHtml, htmlToPdf } from '../pdf/render';
-import { synerlinkPasswordVerifier } from './reauth';
+import { signaturePasswordMissing, synerlinkPasswordVerifier } from './reauth';
 
 /**
  * Dependencias REALES de la firma del SGC (las rutas las usan; las pruebas
@@ -14,6 +14,7 @@ import { synerlinkPasswordVerifier } from './reauth';
 export function sgcSignatureDeps(): SgcSignatureDeps {
   return {
     verifyPassword: synerlinkPasswordVerifier(prisma),
+    signaturePasswordMissing: signaturePasswordMissing(prisma),
     upload: uploadToSgcStorage,
     download: downloadSgcFile,
     htmlToPdf,

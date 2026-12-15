@@ -294,7 +294,7 @@ async function drawManifest(pdf: PDFDocument, w: Writer, m: SgcManifest, mSha: s
     w.row('Significado', s.meaningLabel);
     w.row('Sello de tiempo (servidor)', `${s.signedAt} UTC · ${colombia(s.signedAt)}`);
     w.row('Motivo', s.reason);
-    w.row('Reautenticación', s.authMethod === 'contrasena_synerlink' ? 'Contraseña de SynerLink en el momento de firmar' : s.authMethod);
+    w.row('Reautenticación', s.authMethod === 'contrasena_synerlink' ? 'Contraseña de SynerLink en el momento de firmar' : s.authMethod === 'contrasena_firma' ? 'Contraseña de firma personal en el momento de firmar' : s.authMethod);
     w.row('Contenido firmado (SHA-256)', s.contentSha256);
     w.row('Registro de la firma (SHA-256)', s.recordHash);
     w.row('Identificador', s.uid);
