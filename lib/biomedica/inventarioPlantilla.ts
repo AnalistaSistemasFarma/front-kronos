@@ -22,6 +22,7 @@ export const COLUMNAS_PLANTILLA: { header: string; obligatoria: string; ayuda: s
   { header: 'SEDE', obligatoria: 'No', ayuda: 'Bodega = en bodega; otra sede = distribuido. Vacía = bodega.', ancho: 40 },
   { header: 'ZONA', obligatoria: 'No', ayuda: '', ancho: 12 },
   { header: 'CIUDAD', obligatoria: 'No', ayuda: '', ancho: 16 },
+  { header: 'VERSION DE SOFTWARE', obligatoria: 'No', ayuda: 'Versión de software de la bomba. Vacía = no cambia la que ya tiene.', ancho: 18 },
 ];
 
 export async function construirPlantillaInventario(empresa: string, plantillas: Record<string, PlantillaModelo>): Promise<ArrayBuffer> {

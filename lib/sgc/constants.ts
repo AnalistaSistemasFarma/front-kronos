@@ -66,12 +66,20 @@ export function sgcPermissionFromUrl(url: string | null | undefined): SgcPermiss
 export function isSgcPermissionMarkerSubprocess(subprocess: {
   subprocess_url?: string | null;
 }): boolean {
+  if (EXTRA_PERMISSION_MARKERS[normalizeUrl(subprocess.subprocess_url)]) return true;
   const perm = sgcPermissionFromUrl(subprocess.subprocess_url);
   return perm !== null && perm !== 'lectura';
 }
 
+/** Other permission-only subprocesses of the quality modules (no menu card). 2026-12-15: biomedical administrators. */
+const EXTRA_PERMISSION_MARKERS: Record<string, string> = {
+  '/process/sgc-documental/biomedica/admin': 'Permiso biomédica: programar y reprogramar mantenimientos y asignar responsables',
+};
+
 /** Texto del distintivo de un marcador de permiso SGC en administración de usuarios. */
 export function describeSgcPermissionMarker(url: string | null | undefined): string | null {
+  const extra = EXTRA_PERMISSION_MARKERS[normalizeUrl(url)];
+  if (extra) return extra;
   const perm = sgcPermissionFromUrl(url);
   if (!perm || perm === 'lectura') return null;
   return SGC_PERMISSION_DESCRIPTIONS[perm];

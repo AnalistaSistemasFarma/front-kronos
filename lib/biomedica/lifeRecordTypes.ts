@@ -8,6 +8,11 @@ export const EQUIPMENT_RELEASE_ACTIVITY = 'Liberación de equipos';
 export const MAINTENANCE_KINDS = ['preventive', 'corrective', 'metrological'] as const;
 export type MaintenanceKind = (typeof MAINTENANCE_KINDS)[number];
 export const MAINTENANCE_KIND_LABELS: Record<MaintenanceKind, string> = { preventive: 'Preventivo', corrective: 'Correctivo', metrological: 'Metrológico' };
+/**
+ * Kinds offered for NEW maintenance (2026-12-15, CCAA meeting): the metrological tests are part of the maintenance
+ * routine; recording them apart would audit OLP as a calibration lab. Old metrological records keep their label.
+ */
+export const SELECTABLE_MAINTENANCE_KINDS = ['preventive', 'corrective'] as const satisfies readonly MaintenanceKind[];
 
 export const CHECK_RESULTS = ['ok', 'not_ok', 'na'] as const;
 export type CheckResult = (typeof CHECK_RESULTS)[number];
@@ -37,7 +42,7 @@ export const HISTORY_ACTION_LABELS: Record<string, string> = {
   'edicion': 'Edición de datos',
   'cambio_serial': 'Cambio de serial',
   'distribuir': 'Distribuido',
-  'devolver': 'Devuelto a bodega',
+  'devolver': 'Devuelto por el cliente',
   'faltante': 'Marcado faltante',
   'danado': 'Marcado dañado',
   'reintegrar': 'Reintegrado',

@@ -3,12 +3,26 @@ import sqlConfig from '../../../../dbconfig';
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/route';
+import {
+  bindCompanyFilter,
+  companyFilterSql,
+  getArtsTraceabilityCompanyIds,
+} from '../../../../lib/arts/access';
 
 export async function GET(req) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.email) {
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
+    }
+
+    // Subprocess permission (/process/arts/trazability), per company.
+    const companyIds = await getArtsTraceabilityCompanyIds(session.user.email);
+    if (companyIds.length === 0) {
+      return NextResponse.json(
+        { error: 'No tiene permiso para ver la trazabilidad de artes.' },
+        { status: 403 }
+      );
     }
 
     const pool = await sql.connect(sqlConfig);
@@ -144,6 +158,8 @@ export async function GET(req) {
       WHERE 1=1
     `;
 
+    query += companyFilterSql('rg.id_company', companyIds);
+
     if (processName) {
       query += ` AND pc.process LIKE '%' + @process + '%'`;
     }
@@ -163,6 +179,7 @@ export async function GET(req) {
     `;
 
     const request = pool.request();
+    bindCompanyFilter(request, sql.Int, companyIds);
     if (processName) {
       request.input('process', sql.NVarChar, processName);
     }

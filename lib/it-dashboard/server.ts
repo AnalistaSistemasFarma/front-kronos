@@ -57,12 +57,9 @@ export const NETWORK_FIELD_LIMITS: Record<keyof ServerNetworkInput, number> = {
   notes: 1000,
 };
 
-// eslint-disable-next-line security/detect-unsafe-regex -- anchored pattern with bounded repetitions, no nested unbounded quantifier
 export const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 const IPV6 = /^[0-9a-f:]+$/i;
-// eslint-disable-next-line security/detect-unsafe-regex -- anchored pattern with bounded repetitions, no nested unbounded quantifier
 const HOSTNAME = /^[A-Za-z0-9]([A-Za-z0-9_.\-]*[A-Za-z0-9])?$/;
-// eslint-disable-next-line security/detect-unsafe-regex -- anchored pattern with bounded repetitions, no nested unbounded quantifier
 const MAC = /^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/;
 /** CIDR prefix written as «/24» or «24». */
 export const CIDR = /^\/?([0-9]|[12]\d|3[0-2])$/;
@@ -143,6 +140,11 @@ export interface ServerPerformance {
   cpuMax24h: number | null;
   memAvg24h: number | null;
   memMax24h: number | null;
+  /** «agent»: values from the server agent (2026-12-11), which also sends disks and uptime. */
+  source?: 'collector' | 'agent';
+  uptimeHours?: number | null;
+  osName?: string;
+  disks?: Array<{ name: string; sizeGb: number; freeGb: number }>;
 }
 
 export const LIVE_WINDOW_MINUTES = 10;

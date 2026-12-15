@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * «Estado» tab (2026-11-27): which API SAP server answers, how long it takes, where it reads from and
+ * «Estado» tab (2026-11-27): which Nexo GSS server answers, how long it takes, where it reads from and
  * whether it requires a token. Display only: nothing in the API is changed from here.
  */
 import { IconActivity, IconApi, IconDatabase, IconServer2, IconShieldCheck } from '@tabler/icons-react';
@@ -27,8 +27,8 @@ export type StatusSnapshot = {
 function guardText(p: ServerProbe): { text: string; tone: StatusTone } {
   const prot = isProtected(p.guardStatus);
   if (prot == null) return { text: 'Sin probar', tone: 'idle' };
-  if (!prot) return { text: `Responde ${p.guardStatus} sin token`, tone: 'critical' };
-  return { text: p.guardStatus === 403 ? 'Sí (IP no permitida)' : 'Sí (401)', tone: 'ok' };
+  if (!prot) return { text: `Abierto: respondió ${p.guardStatus}`, tone: 'critical' };
+  return { text: p.guardStatus === 403 ? 'Sí, solo IP permitidas' : 'Sí, rechaza sin permiso', tone: 'ok' };
 }
 
 export function StatusTab({ snap }: { snap: StatusSnapshot | null }) {
@@ -46,12 +46,15 @@ export function StatusTab({ snap }: { snap: StatusSnapshot | null }) {
       <StatusHero
         tone={verdict?.tone ?? 'idle'}
         kicker={verdict?.kicker ?? 'Cargando'}
-        headline={verdict?.headline ?? 'Revisando los servidores de la API SAP…'}
+        headline={verdict?.headline ?? 'Revisando los servidores de Nexo GSS…'}
         sub={verdict?.sub}
         items={items}
       />
 
-      <PanelSection title='Servidores' hint='Revisión cada 15 s · /health y una consulta sin token (no trae datos)'>
+      <PanelSection
+        title='Servidores'
+        hint='SynerLink los revisa cada 15 s: pregunta si están vivos y prueba que rechacen una consulta sin permiso (la prueba no trae datos).'
+      >
         {snap && snap.servers.length === 0 ? (
           <div className={ps.card}>
             <p className={s.lead} style={{ marginTop: 0 }}>
@@ -72,7 +75,7 @@ export function StatusTab({ snap }: { snap: StatusSnapshot | null }) {
                     <div className={s.serverHost}>{p.host}</div>
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {p.inUse ? <ToneChip tone='info' label='Lo usa SynerLink' /> : null}
+                    {p.inUse ? <ToneChip tone='info' label='Conectado a SynerLink' /> : null}
                     <ToneChip tone={p.ok ? 'ok' : p.inUse ? 'critical' : 'warning'} label={p.ok ? 'Responde' : 'No responde'} />
                   </div>
                 </div>
@@ -86,13 +89,13 @@ export function StatusTab({ snap }: { snap: StatusSnapshot | null }) {
                   </div>
                   <div className={s.fact}>
                     <div className={s.factLabel}>
-                      <IconDatabase size={12} /> Lee de
+                      <IconDatabase size={12} /> De dónde lee
                     </div>
                     <div className={s.factValue}>{p.source ? SOURCE_LABEL[p.source] : p.ok ? 'No se informa (por seguridad)' : '—'}</div>
                   </div>
                   <div className={s.fact}>
                     <div className={s.factLabel}>
-                      <IconShieldCheck size={12} /> Exige token
+                      <IconShieldCheck size={12} /> Protegido
                     </div>
                     <div className={s.factValue}>
                       <ToneChip tone={guard.tone} label={guard.text} />
@@ -107,7 +110,7 @@ export function StatusTab({ snap }: { snap: StatusSnapshot | null }) {
                 </div>
 
                 <div style={{ marginTop: 12 }}>
-                  <div className={s.factLabel}>Tiempo de respuesta, últimas revisiones</div>
+                  <div className={s.factLabel}>Tiempo de respuesta en las últimas revisiones (más bajo es mejor)</div>
                   <Sparkline values={p.history} label={`Tiempo de respuesta de ${p.label}`} />
                 </div>
               </PanelCard>
