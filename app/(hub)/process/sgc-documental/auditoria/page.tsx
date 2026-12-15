@@ -245,7 +245,7 @@ function AuditReviews({ company }: { company: SgcCompanyAccess }) {
   );
 }
 
-export default function SgcAuditoriaPage() {
+export default function SgcCompanyAuditPage() {
   return (
     <SgcShell section='Registro de auditoría' subtitle='Trazabilidad de toda la empresa en el SGC documental y revisión periódica firmada.'>
       {(company) => (

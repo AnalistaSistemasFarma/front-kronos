@@ -126,8 +126,8 @@ export const SGC_AUDIT_ACTIONS = {
   evaluacionIntento: 'evaluacion.intento',
   // COD-10 / COD-11 (OLP validation): master list export, company audit trail and its signed periodic review.
   listadoMaestroExportado: 'listado_maestro.exportado',
-  auditoriaEmpresaConsulta: 'auditoria.consulta_empresa',
-  auditoriaRevisionFirmada: 'auditoria.revision_firmada',
+  companyAuditQueried: 'auditoria.consulta_empresa',
+  auditReviewSigned: 'auditoria.revision_firmada',
 } as const;
 
 export type SgcAuditAction = (typeof SGC_AUDIT_ACTIONS)[keyof typeof SGC_AUDIT_ACTIONS];

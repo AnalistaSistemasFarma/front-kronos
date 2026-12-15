@@ -51,7 +51,7 @@ export async function queryCompanyAudit(db: SgcDb, idCompany: number, filters: S
     db.sgcAuditLog.findMany({ where, orderBy: { id_audit_log: 'desc' }, skip: (page - 1) * pageSize, take: pageSize, select: ROW_SELECT }),
   ]);
   if (page === 1) {
-    await writeSgcAudit(db, { idCompany, actorEmail: actor.email, action: SGC_AUDIT_ACTIONS.auditoriaEmpresaConsulta, entity: 'audit_log', entityId: idCompany, after: { filters, total }, detail: `Consulta del registro de auditoría de la empresa (${total} eventos).`, ip: actor.ip, userAgent: actor.userAgent });
+    await writeSgcAudit(db, { idCompany, actorEmail: actor.email, action: SGC_AUDIT_ACTIONS.companyAuditQueried, entity: 'audit_log', entityId: idCompany, after: { filters, total }, detail: `Consulta del registro de auditoría de la empresa (${total} eventos).`, ip: actor.ip, userAgent: actor.userAgent });
   }
   return { total, page, pageSize, events: logs.map(toRow) };
 }
@@ -61,7 +61,7 @@ export async function exportCompanyAudit(db: SgcDb, idCompany: number, filters: 
   const where = await whereOf(db, idCompany, filters);
   const logs = await db.sgcAuditLog.findMany({ where, orderBy: { id_audit_log: 'desc' }, take: SGC_AUDIT_TRAIL_EXPORT_MAX, select: ROW_SELECT });
   const rows = logs.reverse().map(toRow);
-  await writeSgcAudit(db, { idCompany, actorEmail: actor.email, action: SGC_AUDIT_ACTIONS.auditoriaEmpresaConsulta, entity: 'audit_log', entityId: idCompany, after: { filters, format, exported: rows.length }, detail: `Exportación del registro de auditoría de la empresa en ${format.toUpperCase()} (${rows.length} eventos).`, ip: actor.ip, userAgent: actor.userAgent });
+  await writeSgcAudit(db, { idCompany, actorEmail: actor.email, action: SGC_AUDIT_ACTIONS.companyAuditQueried, entity: 'audit_log', entityId: idCompany, after: { filters, format, exported: rows.length }, detail: `Exportación del registro de auditoría de la empresa en ${format.toUpperCase()} (${rows.length} eventos).`, ip: actor.ip, userAgent: actor.userAgent });
   return { rows, truncated: rows.length >= SGC_AUDIT_TRAIL_EXPORT_MAX };
 }
 
@@ -191,7 +191,7 @@ export async function signAuditReview(db: SgcDb, verifyPassword: SgcPasswordVeri
     await writeSgcAudit(tx, {
       idCompany,
       actorEmail: email,
-      action: SGC_AUDIT_ACTIONS.auditoriaRevisionFirmada,
+      action: SGC_AUDIT_ACTIONS.auditReviewSigned,
       entity: 'audit_review',
       entityId: newId,
       after: { ...record, signatureHash },
