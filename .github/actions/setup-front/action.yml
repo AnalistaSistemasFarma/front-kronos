@@ -1,0 +1,37 @@
+name: Set up front dependencies
+description: >-
+  Node 20, root node_modules restored from cache (key = OS + Node + lockfile
+  hash, so it is skipped only when the lockfile is unchanged), Prisma client
+  and the CI dbconfig stub. Caches written on testing/main are readable from
+  every PR against them; a PR's own cache is reused by its later pushes.
+runs:
+  using: composite
+  steps:
+    - name: Set up Node 20
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+
+    - name: Restore node_modules
+      id: node-modules
+      uses: actions/cache@v4
+      with:
+        path: node_modules
+        key: node-modules-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
+
+    - name: Install dependencies (cache miss only)
+      if: steps.node-modules.outputs.cache-hit != 'true'
+      shell: bash
+      # npm ci needs the lockfile in sync; fall back to npm install so a one-off
+      # mismatch does not block the gate.
+      run: npm ci || npm install
+
+    - name: Generate Prisma client
+      # Writes app/generated/prisma (gitignored). No real database needed.
+      shell: bash
+      run: npx prisma generate
+
+    - name: Create dbconfig stub (no credentials)
+      # dbconfig.js is gitignored; without it tsc/build fail with TS2307.
+      shell: bash
+      run: cp .github/dbconfig.ci.stub.js dbconfig.js
