@@ -1,5 +1,6 @@
 'use client';
 
+import BiomedTable from './BiomedTable';
 import { useState } from 'react';
 import { Alert, Badge, Button, Group, Loader, Stack, Switch, Table, Text, TextInput } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
@@ -60,14 +61,15 @@ export default function BiomedReturnReasons({ idCompany }: { idCompany: number }
       {list.data.items.length === 0 ? (
         <Alert color='gray'>Aún no hay causales. Sin causales no se puede registrar una devolución.</Alert>
       ) : (
-        <Table striped verticalSpacing='xs' fz='sm'>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Causal</Table.Th>
-              <Table.Th>Estado</Table.Th>
-              <Table.Th>Activa</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
+        <BiomedTable
+          id='return-reasons'
+          columns={[
+            { key: 'label', label: 'Causal', width: 380 },
+            { key: 'status', label: 'Estado', width: 130 },
+            { key: 'active', label: 'Activa', width: 100 },
+          ]}
+          verticalSpacing='xs' fz='sm'
+        >
           <Table.Tbody>
             {list.data.items.map((r) => (
               <Table.Tr key={r.id}>
@@ -88,7 +90,7 @@ export default function BiomedReturnReasons({ idCompany }: { idCompany: number }
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </BiomedTable>
       )}
     </Stack>
   );

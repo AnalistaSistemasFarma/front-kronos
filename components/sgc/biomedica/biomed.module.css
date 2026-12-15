@@ -35,6 +35,8 @@
 .scope :global(.mantine-Table-td) {
   padding: 10px 12px;
   border-bottom: 1px solid var(--pn-hairline);
+  /* Resizable columns use a fixed layout: long text wraps inside the chosen width. */
+  overflow-wrap: anywhere;
 }
 
 .scope :global(.mantine-Table-tbody .mantine-Table-tr:last-child .mantine-Table-td) {

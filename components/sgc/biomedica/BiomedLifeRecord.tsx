@@ -1,5 +1,6 @@
 'use client';
 
+import BiomedTable from './BiomedTable';
 import React, { useState } from 'react';
 import { ActionIcon, Alert, Badge, Button, Card, Group, Loader, Modal, NumberInput, SegmentedControl, SimpleGrid, Stack, Table, Tabs, Text, Textarea, TextInput, Tooltip } from '@mantine/core';
 import { IconAlertTriangle, IconBan, IconCheck, IconFileTypePdf, IconHistory, IconPlus, IconTool, IconTrash, IconFiles, IconHeartbeat } from '@tabler/icons-react';
@@ -257,19 +258,20 @@ function MaintenancePanel({ idCompany, equipmentId, d, onDone }: { idCompany: nu
   return (
     <>
       <Table.ScrollContainer minWidth={900}>
-        <Table striped verticalSpacing='xs' fz='sm' data-testid='biomed-mant-tabla'>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Fecha</Table.Th>
-              <Table.Th>Tipo</Table.Th>
-              <Table.Th>Reporte</Table.Th>
-              <Table.Th>Lista de chequeo</Table.Th>
-              <Table.Th>Observaciones</Table.Th>
-              <Table.Th>Responsables</Table.Th>
-              <Table.Th>Próximo</Table.Th>
-              <Table.Th />
-            </Table.Tr>
-          </Table.Thead>
+        <BiomedTable
+          id='maintenance'
+          columns={[
+            { key: 'date', label: 'Fecha', width: 110 },
+            { key: 'kind', label: 'Tipo', width: 110 },
+            { key: 'report', label: 'Reporte', width: 110 },
+            { key: 'checklist', label: 'Lista de chequeo', width: 260 },
+            { key: 'notes', label: 'Observaciones', width: 240 },
+            { key: 'responsible', label: 'Responsables', width: 200 },
+            { key: 'next', label: 'Próximo', width: 110 },
+            { key: 'actions', width: 90, fixed: true },
+          ]}
+          verticalSpacing='xs' fz='sm' data-testid='biomed-mant-tabla'
+        >
           <Table.Tbody>
             {d.maintenance.map((m) => (
               <Table.Tr key={m.id} style={m.status === 'voided' ? { opacity: 0.55 } : undefined}>
@@ -317,7 +319,7 @@ function MaintenancePanel({ idCompany, equipmentId, d, onDone }: { idCompany: nu
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </BiomedTable>
       </Table.ScrollContainer>
       <Modal opened={voidingId !== null} onClose={() => setVoidingId(null)} title={<Text fw={700}>Anular mantenimiento</Text>}>
         <Stack gap='sm'>
@@ -466,16 +468,17 @@ function FormRecordsPanel({ d }: { d: LifeRecordDto }) {
       </Text>
     );
   return (
-    <Table striped verticalSpacing='xs' fz='sm'>
-      <Table.Thead>
-        <Table.Tr>
-          <Table.Th>Formato</Table.Th>
-          <Table.Th>Actividad</Table.Th>
-          <Table.Th>Estado</Table.Th>
-          <Table.Th>Fecha</Table.Th>
-          <Table.Th>Diligenció</Table.Th>
-        </Table.Tr>
-      </Table.Thead>
+    <BiomedTable
+      id='forms'
+      columns={[
+        { key: 'form', label: 'Formato', width: 180 },
+        { key: 'activity', label: 'Actividad', width: 240 },
+        { key: 'status', label: 'Estado', width: 120 },
+        { key: 'date', label: 'Fecha', width: 150 },
+        { key: 'by', label: 'Diligenció', width: 220 },
+      ]}
+      verticalSpacing='xs' fz='sm'
+    >
       <Table.Tbody>
         {d.formRecords.map((r) => (
           <Table.Tr key={r.id}>
@@ -487,7 +490,7 @@ function FormRecordsPanel({ d }: { d: LifeRecordDto }) {
           </Table.Tr>
         ))}
       </Table.Tbody>
-    </Table>
+    </BiomedTable>
   );
 }
 
@@ -501,17 +504,18 @@ function HistoryPanel({ d }: { d: LifeRecordDto }) {
       : '';
   return (
     <Table.ScrollContainer minWidth={700}>
-      <Table striped verticalSpacing='xs' fz='sm' data-testid='biomed-inv-historial'>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Fecha</Table.Th>
-            <Table.Th>Acción</Table.Th>
-            <Table.Th>Antes</Table.Th>
-            <Table.Th>Después</Table.Th>
-            <Table.Th>Justificación</Table.Th>
-            <Table.Th>Por</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
+      <BiomedTable
+        id='history'
+        columns={[
+          { key: 'date', label: 'Fecha', width: 150 },
+          { key: 'action', label: 'Acción', width: 180 },
+          { key: 'before', label: 'Antes', width: 220 },
+          { key: 'after', label: 'Después', width: 220 },
+          { key: 'reason', label: 'Justificación', width: 240 },
+          { key: 'by', label: 'Por', width: 200 },
+        ]}
+        verticalSpacing='xs' fz='sm' data-testid='biomed-inv-historial'
+      >
         <Table.Tbody>
           {d.history.map((x) => (
             <Table.Tr key={x.id}>
@@ -524,7 +528,7 @@ function HistoryPanel({ d }: { d: LifeRecordDto }) {
             </Table.Tr>
           ))}
         </Table.Tbody>
-      </Table>
+      </BiomedTable>
     </Table.ScrollContainer>
   );
 }

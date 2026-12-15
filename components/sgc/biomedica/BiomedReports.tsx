@@ -1,5 +1,6 @@
 'use client';
 
+import BiomedTable from './BiomedTable';
 import { useState } from 'react';
 import { ActionIcon, Alert, Badge, Button, Card, Group, Loader, SimpleGrid, Stack, Table, Text } from '@mantine/core';
 import { IconChevronLeft, IconChevronRight, IconDownload } from '@tabler/icons-react';
@@ -93,15 +94,16 @@ export default function BiomedReports({ idCompany }: { idCompany: number }) {
           {!damage.data && !damage.error && loading}
           {damage.data && damage.data.customers.length === 0 && <Alert color='gray'>No hay equipos dañados ni faltantes en {year}.</Alert>}
           {damage.data && damage.data.customers.length > 0 && (
-            <Table striped fz='sm' verticalSpacing='xs'>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Cliente</Table.Th>
-                  <Table.Th ta='right'>Dañados</Table.Th>
-                  <Table.Th ta='right'>Faltantes</Table.Th>
-                  <Table.Th ta='right'>Valor</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
+            <BiomedTable
+              id='damage-report'
+              columns={[
+                { key: 'customer', label: 'Cliente', width: 260 },
+                { key: 'damaged', label: 'Dañados', width: 100, align: 'right' },
+                { key: 'missing', label: 'Faltantes', width: 100, align: 'right' },
+                { key: 'value', label: 'Valor', width: 150, align: 'right' },
+              ]}
+              fz='sm' verticalSpacing='xs'
+            >
               <Table.Tbody>
                 {damage.data.customers.map((c) => (
                   <Table.Tr key={c.customer}>
@@ -120,7 +122,7 @@ export default function BiomedReports({ idCompany }: { idCompany: number }) {
                   </Table.Td>
                 </Table.Tr>
               </Table.Tbody>
-            </Table>
+            </BiomedTable>
           )}
           {damage.data?.customers.some((c) => c.withoutValue > 0) && (
             <Text size='xs' c='dimmed' mt={4}>

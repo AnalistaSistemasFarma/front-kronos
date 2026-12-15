@@ -1,5 +1,6 @@
 'use client';
 
+import BiomedTable from './BiomedTable';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionIcon,
@@ -409,11 +410,10 @@ function Equipos({ idCompany, empresa, version, onCambio, initialRegion = null }
       ) : (
         <>
           <Table.ScrollContainer minWidth={1100}>
-            <Table striped highlightOnHover verticalSpacing={4} fz='sm' data-testid='biomed-inv-tabla'>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th w={36}>
-                    <Checkbox
+            <BiomedTable
+              id='inventory'
+              columns={[
+                { key: 'check', label: (<Checkbox
                       aria-label='Seleccionar la página'
                       checked={todosPagina}
                       indeterminate={!todosPagina && equipos.some((e) => sel.has(e.id))}
@@ -427,20 +427,20 @@ function Equipos({ idCompany, empresa, version, onCambio, initialRegion = null }
                           return next;
                         })
                       }
-                    />
-                  </Table.Th>
-                  <Table.Th>Serie</Table.Th>
-                  <Table.Th>Equipo</Table.Th>
-                  <Table.Th>Modelo</Table.Th>
-                  <Table.Th>Código</Table.Th>
-                  <Table.Th>Estado</Table.Th>
-                  <Table.Th>Cliente</Table.Th>
-                  <Table.Th>Sede</Table.Th>
-                  <Table.Th>Ciudad</Table.Th>
-                  <Table.Th>Art. SAP</Table.Th>
-                  <Table.Th />
-                </Table.Tr>
-              </Table.Thead>
+                    />), width: 44, fixed: true },
+                { key: 'serial', label: 'Serie', width: 140 },
+                { key: 'equipment', label: 'Equipo', width: 190 },
+                { key: 'model', label: 'Modelo', width: 160 },
+                { key: 'code', label: 'Código', width: 110 },
+                { key: 'status', label: 'Estado', width: 120 },
+                { key: 'customer', label: 'Cliente', width: 220 },
+                { key: 'site', label: 'Sede', width: 200 },
+                { key: 'city', label: 'Ciudad', width: 120 },
+                { key: 'sap', label: 'Art. SAP', width: 110 },
+                { key: 'actions', width: 120, fixed: true },
+              ]}
+              highlightOnHover verticalSpacing={4} fz='sm' data-testid='biomed-inv-tabla'
+            >
               <Table.Tbody>
                 {equipos.map((e, i) => (
                   <Table.Tr key={e.id} bg={sel.has(e.id) ? 'var(--mantine-color-blue-light)' : undefined} data-testid='biomed-inv-fila'>
@@ -485,7 +485,7 @@ function Equipos({ idCompany, empresa, version, onCambio, initialRegion = null }
                   </Table.Tr>
                 ))}
               </Table.Tbody>
-            </Table>
+            </BiomedTable>
           </Table.ScrollContainer>
           <Group justify='space-between'>
             <Text size='xs' c='dimmed'>
@@ -884,16 +884,17 @@ function Cobros({ idCompany, version }: { idCompany: number; version: number }) 
           </Alert>
         )}
       </Group>
-      <Table striped highlightOnHover verticalSpacing='xs' fz='sm' data-testid='biomed-inv-cobros'>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Cliente</Table.Th>
-            <Table.Th ta='right'>Faltantes</Table.Th>
-            <Table.Th ta='right'>Dañados</Table.Th>
-            <Table.Th ta='right'>Sin valor</Table.Th>
-            <Table.Th ta='right'>Total</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
+      <BiomedTable
+        id='charges'
+        columns={[
+          { key: 'customer', label: 'Cliente', width: 300 },
+          { key: 'missing', label: 'Faltantes', width: 110, align: 'right' },
+          { key: 'damaged', label: 'Dañados', width: 110, align: 'right' },
+          { key: 'noValue', label: 'Sin valor', width: 110, align: 'right' },
+          { key: 'total', label: 'Total', width: 160, align: 'right' },
+        ]}
+        highlightOnHover verticalSpacing='xs' fz='sm' data-testid='biomed-inv-cobros'
+      >
         <Table.Tbody>
           {d.clientes.map((x) => (
             <Table.Tr key={x.cliente} style={{ cursor: 'pointer' }} bg={cliente === x.cliente ? 'var(--mantine-color-blue-light)' : undefined} onClick={() => setCliente(cliente === x.cliente ? null : x.cliente)}>
@@ -907,24 +908,25 @@ function Cobros({ idCompany, version }: { idCompany: number; version: number }) 
             </Table.Tr>
           ))}
         </Table.Tbody>
-      </Table>
+      </BiomedTable>
       <Text size='sm' fw={600}>
         Detalle{cliente ? ` · ${cliente}` : ''} ({detalle.length})
       </Text>
       <Table.ScrollContainer minWidth={900}>
-        <Table striped verticalSpacing={4} fz='sm'>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Serie</Table.Th>
-              <Table.Th>Equipo</Table.Th>
-              <Table.Th>Código</Table.Th>
-              <Table.Th>Estado</Table.Th>
-              <Table.Th>Sede</Table.Th>
-              <Table.Th>Observación</Table.Th>
-              <Table.Th>Desde</Table.Th>
-              <Table.Th ta='right'>Valor</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
+        <BiomedTable
+          id='charges-detail'
+          columns={[
+            { key: 'serial', label: 'Serie', width: 140 },
+            { key: 'equipment', label: 'Equipo', width: 180 },
+            { key: 'code', label: 'Código', width: 110 },
+            { key: 'status', label: 'Estado', width: 110 },
+            { key: 'site', label: 'Sede', width: 200 },
+            { key: 'notes', label: 'Observación', width: 260 },
+            { key: 'since', label: 'Desde', width: 140 },
+            { key: 'value', label: 'Valor', width: 140, align: 'right' },
+          ]}
+          verticalSpacing={4} fz='sm'
+        >
           <Table.Tbody>
             {detalle.map((e) => (
               <Table.Tr key={e.id}>
@@ -943,7 +945,7 @@ function Cobros({ idCompany, version }: { idCompany: number; version: number }) 
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </BiomedTable>
       </Table.ScrollContainer>
     </Stack>
   );
@@ -995,17 +997,18 @@ function Valores({ idCompany, onCambio }: { idCompany: number; onCambio: () => v
       {v.data.valores.length === 0 ? (
         <Alert color='gray'>Aún no hay códigos internos: cargue el inventario primero.</Alert>
       ) : (
-        <Table striped verticalSpacing='xs' fz='sm' data-testid='biomed-inv-valores'>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Código interno</Table.Th>
-              <Table.Th>Equipo / modelo</Table.Th>
-              <Table.Th ta='right'>Equipos</Table.Th>
-              <Table.Th>Valor unitario (COP)</Table.Th>
-              <Table.Th>Actualizado</Table.Th>
-              <Table.Th />
-            </Table.Tr>
-          </Table.Thead>
+        <BiomedTable
+          id='unit-values'
+          columns={[
+            { key: 'code', label: 'Código interno', width: 140 },
+            { key: 'desc', label: 'Equipo / modelo', width: 300 },
+            { key: 'count', label: 'Equipos', width: 100, align: 'right' },
+            { key: 'value', label: 'Valor unitario (COP)', width: 210 },
+            { key: 'updated', label: 'Actualizado', width: 240 },
+            { key: 'actions', width: 110, fixed: true },
+          ]}
+          verticalSpacing='xs' fz='sm' data-testid='biomed-inv-valores'
+        >
           <Table.Tbody>
             {v.data.valores.map((x) => (
               <Table.Tr key={x.codigo}>
@@ -1024,7 +1027,7 @@ function Valores({ idCompany, onCambio }: { idCompany: number; onCambio: () => v
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </BiomedTable>
       )}
     </Stack>
   );
@@ -1163,14 +1166,15 @@ function CargueModal({ idCompany, empresa, resumen, onClose, onDone }: { idCompa
           {sim.errores > 0 && (
             <>
               <Alert color='red'>Corrija las filas con error en el Excel y vuelva a simular: el cargue no se aplica con errores.</Alert>
-              <Table striped fz='sm' verticalSpacing={4}>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>Fila</Table.Th>
-                    <Table.Th>Serie</Table.Th>
-                    <Table.Th>Motivo</Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
+              <BiomedTable
+                id='load-errors'
+                columns={[
+                  { key: 'row', label: 'Fila', width: 70 },
+                  { key: 'serial', label: 'Serie', width: 150 },
+                  { key: 'reason', label: 'Motivo', width: 380 },
+                ]}
+                fz='sm' verticalSpacing={4}
+              >
                 <Table.Tbody>
                   {sim.muestraErrores.map((x) => (
                     <Table.Tr key={x.fila}>
@@ -1180,7 +1184,7 @@ function CargueModal({ idCompany, empresa, resumen, onClose, onDone }: { idCompa
                     </Table.Tr>
                   ))}
                 </Table.Tbody>
-              </Table>
+              </BiomedTable>
             </>
           )}
           {sim.cambios > 0 && (
@@ -1189,14 +1193,15 @@ function CargueModal({ idCompany, empresa, resumen, onClose, onDone }: { idCompa
                 Cambios ({sim.cambios.toLocaleString('es-CO')}{sim.cambios > sim.muestraCambios.length ? `, se muestran ${sim.muestraCambios.length}` : ''})
               </Text>
               <Table.ScrollContainer minWidth={700}>
-                <Table striped fz='sm' verticalSpacing={4}>
-                  <Table.Thead>
-                    <Table.Tr>
-                      <Table.Th>Fila</Table.Th>
-                      <Table.Th>Serie</Table.Th>
-                      <Table.Th>Qué cambia</Table.Th>
-                    </Table.Tr>
-                  </Table.Thead>
+                <BiomedTable
+                  id='load-changes'
+                  columns={[
+                    { key: 'row', label: 'Fila', width: 70 },
+                    { key: 'serial', label: 'Serie', width: 150 },
+                    { key: 'change', label: 'Qué cambia', width: 420 },
+                  ]}
+                  fz='sm' verticalSpacing={4}
+                >
                   <Table.Tbody>
                     {sim.muestraCambios.map((x) => (
                       <Table.Tr key={x.serie}>
@@ -1208,7 +1213,7 @@ function CargueModal({ idCompany, empresa, resumen, onClose, onDone }: { idCompa
                       </Table.Tr>
                     ))}
                   </Table.Tbody>
-                </Table>
+                </BiomedTable>
               </Table.ScrollContainer>
             </>
           )}
@@ -1218,19 +1223,20 @@ function CargueModal({ idCompany, empresa, resumen, onClose, onDone }: { idCompa
                 Nuevos ({sim.nuevos.toLocaleString('es-CO')}{sim.nuevos > sim.muestraNuevos.length ? `, se muestran ${sim.muestraNuevos.length}` : ''})
               </Text>
               <Table.ScrollContainer minWidth={900}>
-                <Table striped fz='sm' verticalSpacing={4}>
-                  <Table.Thead>
-                    <Table.Tr>
-                      <Table.Th>Fila</Table.Th>
-                      <Table.Th>Serie</Table.Th>
-                      <Table.Th>Equipo</Table.Th>
-                      <Table.Th>Modelo</Table.Th>
-                      <Table.Th>Código</Table.Th>
-                      <Table.Th>Cliente</Table.Th>
-                      <Table.Th>Sede</Table.Th>
-                      <Table.Th>Ciudad</Table.Th>
-                    </Table.Tr>
-                  </Table.Thead>
+                <BiomedTable
+                  id='load-new'
+                  columns={[
+                    { key: 'row', label: 'Fila', width: 70 },
+                    { key: 'serial', label: 'Serie', width: 140 },
+                    { key: 'equipment', label: 'Equipo', width: 180 },
+                    { key: 'model', label: 'Modelo', width: 150 },
+                    { key: 'code', label: 'Código', width: 110 },
+                    { key: 'customer', label: 'Cliente', width: 200 },
+                    { key: 'site', label: 'Sede', width: 180 },
+                    { key: 'city', label: 'Ciudad', width: 120 },
+                  ]}
+                  fz='sm' verticalSpacing={4}
+                >
                   <Table.Tbody>
                     {sim.muestraNuevos.map((x) => (
                       <Table.Tr key={x.fila}>
@@ -1245,7 +1251,7 @@ function CargueModal({ idCompany, empresa, resumen, onClose, onDone }: { idCompa
                       </Table.Tr>
                     ))}
                   </Table.Tbody>
-                </Table>
+                </BiomedTable>
               </Table.ScrollContainer>
             </>
           )}
