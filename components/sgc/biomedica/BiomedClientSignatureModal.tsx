@@ -3,14 +3,14 @@
 import { useState } from 'react';
 import { Alert, Button, Checkbox, Group, Loader, Modal, ScrollArea, SimpleGrid, Stack, Switch, Table, Text, TextInput } from '@mantine/core';
 import { IconAlertTriangle, IconFileTypePdf } from '@tabler/icons-react';
-import SignaturePad from '../../orion/SignaturePad';
+import SgcSignaturePad from '../signature/SgcSignaturePad';
 import { sgcSend, useSgcFetch } from '../useSgcFetch';
 import { MAINTENANCE_KIND_LABELS } from '../../../lib/biomedica/lifeRecordTypes';
 import type { PendingMaintenance } from '../../../lib/biomedica/clientSignature';
 
 /**
  * Customer signature in batch (2026-12-15, CCAA meeting): after the maintenance of the selected pumps, the customer signs
- * once (drawn on the phone) and the signature goes on every report; the signed PDF can be emailed from the engineer's
+ * once (drawn on the phone, with the SGC signature pad: no Orión code inside the SGC) and the signature goes on every report; the signed PDF can be emailed from the engineer's
  * own mailbox or downloaded.
  */
 export default function BiomedClientSignatureModal({ idCompany, equipmentIds, onClose, onDone }: { idCompany: number; equipmentIds: number[]; onClose: () => void; onDone: (msg: string) => void }) {
@@ -107,7 +107,12 @@ export default function BiomedClientSignatureModal({ idCompany, equipmentIds, on
                 </Alert>
               )}
               {signerName.trim() && selected.size > 0 ? (
-                <SignaturePad onSave={(png) => void sign(png)} saving={busy} allowUpload={false} hint='El cliente firma con el dedo. La firma va en cada reporte seleccionado.' saveLabel='Firmar reportes' />
+                <Stack gap={4}>
+                  <Text size='sm' c='dimmed'>
+                    El cliente firma con el dedo. La firma va en cada reporte seleccionado.
+                  </Text>
+                  <SgcSignaturePad onSave={(png) => void sign(png)} saving={busy} />
+                </Stack>
               ) : (
                 <Text size='sm' c='dimmed'>
                   Escriba el nombre de quien firma y deje al menos un reporte marcado para habilitar la firma.
