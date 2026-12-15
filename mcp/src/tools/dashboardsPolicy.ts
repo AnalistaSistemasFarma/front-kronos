@@ -633,7 +633,7 @@ function nameOf(map: ReadonlyMap<number, string>, id: number): string {
 /** PURE: the criteria of one access rule that the owner does not meet (empty = the rule matches). */
 export function missingCriteria(rule: AccessRuleRow, f: OwnerFacts, names: AccessNames): string[] {
   const out: string[] = [];
-  if (rule.id_user !== null && rule.id_user !== f.userId) out.push('usuario: la regla es solo para otra persona');
+  if (rule.id_user !== null && rule.id_user !== f.userId) out.push('usuario: la fuente está habilitada solo para personas específicas y ella no está incluida');
   if (rule.user_role !== null && rule.user_role.trim().toLowerCase() !== (f.role ?? '').trim().toLowerCase()) {
     out.push(`rol "${rule.user_role.trim()}" (la persona tiene el rol "${(f.role ?? '').trim() || 'sin rol'}")`);
   }
@@ -682,8 +682,10 @@ export function explainSourceDenial(
   if (own.length === 0) return denial('la fuente no tiene reglas de acceso en el Catálogo de datos: todavía nadie la puede usar');
   const missing = own.map((r) => missingCriteria(r, f, names));
   if (missing.some((m) => m.length === 0)) return null;
-  const missingRules = missing.slice(0, MAX_EXPLAINED_RULES).map((m) => m.join(' y '));
-  const more = missing.length > MAX_EXPLAINED_RULES ? ` (y ${missing.length - MAX_EXPLAINED_RULES} reglas más)` : '';
+  // Several rules can miss the same thing (e.g. one rule per person): explain each distinct gap once.
+  const distinct = [...new Set(missing.map((m) => m.join(' y ')))];
+  const missingRules = distinct.slice(0, MAX_EXPLAINED_RULES);
+  const more = distinct.length > MAX_EXPLAINED_RULES ? ` (y ${distinct.length - MAX_EXPLAINED_RULES} reglas más)` : '';
   const reason =
     missingRules.length === 1
       ? `a la persona le falta: ${missingRules[0]}`
