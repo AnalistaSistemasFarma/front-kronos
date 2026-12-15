@@ -9,6 +9,7 @@ export const dynamic = 'force-dynamic';
  * INVENTARIO DE EQUIPOS BIOMÉDICOS (fase 2, 2026-11-10).
  * GET ?company=&q=&estado=&cliente=&ciudad=&codigo=&page=&pageSize=[&resumen=1] — equipos (paginados) y,
  *   con resumen=1, el conteo por estado y las listas para los filtros.
+ * 2026-12-15: cities=a|b (regions map) filters by several cities.
  * POST { company, equipo, serie, … , justificacion? } — alta de UN equipo.
  */
 export async function GET(request: Request) {
@@ -17,7 +18,7 @@ export async function GET(request: Request) {
     const p = url.searchParams;
     const c = await biomedContext(request, p.get('company'));
     if (c instanceof Response) return c;
-    const filtro = { q: p.get('q'), estado: p.get('estado'), cliente: p.get('cliente'), ciudad: p.get('ciudad'), codigo: p.get('codigo'), page: p.get('page'), pageSize: p.get('pageSize') };
+    const filtro = { q: p.get('q'), estado: p.get('estado'), cliente: p.get('cliente'), ciudad: p.get('ciudad'), cities: p.get('cities'), codigo: p.get('codigo'), page: p.get('page'), pageSize: p.get('pageSize') };
     const [lista, resumen] = await Promise.all([listEquipos(prisma, c.access, filtro), p.get('resumen') === '1' ? resumenInventario(prisma, c.access) : Promise.resolve(null)]);
     return jsonNoStore({ ...lista, ...(resumen ? { resumen } : {}) });
   } catch (error) {

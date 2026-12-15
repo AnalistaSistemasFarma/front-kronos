@@ -11,7 +11,7 @@ export async function GET(request: Request) {
     const p = new URL(request.url).searchParams;
     const c = await biomedContext(request, p.get('company'));
     if (c instanceof Response) return c;
-    return jsonNoStore({ ids: await idsFiltrados(prisma, c.access, { q: p.get('q'), estado: p.get('estado'), cliente: p.get('cliente'), ciudad: p.get('ciudad'), codigo: p.get('codigo') }) });
+    return jsonNoStore({ ids: await idsFiltrados(prisma, c.access, { q: p.get('q'), estado: p.get('estado'), cliente: p.get('cliente'), ciudad: p.get('ciudad'), cities: p.get('cities'), codigo: p.get('codigo') }) });
   } catch (error) {
     return errorResponse(error, 'biomedica:inventario:ids');
   }
