@@ -57,7 +57,7 @@ describe('Rutas de Ingeniería biomédica', () => {
   it('lista, habilita formatos, crea, guarda y cierra registros con el acceso de la empresa', async () => {
     m.listFormatos.mockResolvedValue([{ id: 1 }]);
     m.listRegistros.mockResolvedValue([]);
-    expect(await (await raiz.GET(get('?company=3&q=bomba'))).json()).toEqual({ access: acceso, actividades: ['Visita técnica'], formatos: [{ id: 1 }], registros: [] });
+    expect(await (await raiz.GET(get('?company=3&q=bomba'))).json()).toEqual({ access: acceso, actividades: ['Visita técnica'], formatos: [{ id: 1 }], registros: [], inventoryHidden: false });
     expect(m.listRegistros.mock.calls[0][2]).toEqual({ q: 'bomba' });
     m.saveFormato.mockRejectedValue(new SgcError('Solo Aseguramiento de Calidad elige los formatos del módulo.', 403));
     expect((await formatos.POST(send('POST', { company: 3, idDocument: 10, actividad: 'Visita técnica' }))).status).toBe(403);

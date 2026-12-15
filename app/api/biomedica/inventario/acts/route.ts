@@ -4,7 +4,7 @@ import { createAct } from '../../../../../lib/biomedica/acts';
 import { actorDisplayName } from '../../../../../lib/biomedica/lifeRecord';
 import { htmlToPdf } from '../../../../../lib/sgc/pdf/render';
 import { NO_STORE, errorResponse, jsonNoStore, rateLimitResponse, readJson } from '../../../sgc/_lib/context';
-import { biomedContext } from '../../_acceso';
+import { biomedInventoryContext } from '../../_acceso';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   try {
     const body = await readJson(request);
     if (!body) return jsonNoStore({ error: 'Petición inválida' }, 400);
-    const c = await biomedContext(request, body.company);
+    const c = await biomedInventoryContext(request, body.company);
     if (c instanceof Response) return c;
     const limited = rateLimitResponse('archivo', c.email);
     if (limited) return limited;

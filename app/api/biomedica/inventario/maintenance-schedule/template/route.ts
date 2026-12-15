@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { SCHEDULE_COLUMNS, SCHEDULE_TEMPLATE_NAME } from '../../../../../../lib/biomedica/bulkOperations';
 import { buildTemplate } from '../../../../../../lib/biomedica/sheetImport';
 import { NO_STORE, errorResponse } from '../../../../sgc/_lib/context';
-import { biomedContext } from '../../../_acceso';
+import { biomedInventoryContext } from '../../../_acceso';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -10,7 +10,7 @@ export const runtime = 'nodejs';
 /** GET ?company= — Excel template (maintenance-schedule). */
 export async function GET(request: Request) {
   try {
-    const c = await biomedContext(request, new URL(request.url).searchParams.get('company'));
+    const c = await biomedInventoryContext(request, new URL(request.url).searchParams.get('company'));
     if (c instanceof Response) return c;
     const bytes = await buildTemplate({
       sheet: 'Programacion',

@@ -1,7 +1,7 @@
 import { prisma } from '../../../../../../lib/prisma';
 import { createMaintenance } from '../../../../../../lib/biomedica/lifeRecord';
 import { errorResponse, jsonNoStore, parseId, readJson } from '../../../../sgc/_lib/context';
-import { biomedContext } from '../../../_acceso';
+import { biomedInventoryContext } from '../../../_acceso';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,7 +10,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   try {
     const body = await readJson(request);
     if (!body) return jsonNoStore({ error: 'Petición inválida' }, 400);
-    const c = await biomedContext(request, body.company);
+    const c = await biomedInventoryContext(request, body.company);
     if (c instanceof Response) return c;
     const id = parseId((await params).id);
     if (!id) return jsonNoStore({ error: 'Equipo inválido' }, 400);

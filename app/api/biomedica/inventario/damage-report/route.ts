@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '../../../../../lib/prisma';
 import { damageReport, damageReportXlsx, parseYear } from '../../../../../lib/biomedica/reports';
 import { NO_STORE, errorResponse, jsonNoStore } from '../../../sgc/_lib/context';
-import { biomedContext } from '../../_acceso';
+import { biomedInventoryContext } from '../../_acceso';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -11,7 +11,7 @@ export const runtime = 'nodejs';
 export async function GET(request: Request) {
   try {
     const p = new URL(request.url).searchParams;
-    const c = await biomedContext(request, p.get('company'));
+    const c = await biomedInventoryContext(request, p.get('company'));
     if (c instanceof Response) return c;
     const report = await damageReport(prisma, c.access, parseYear(p.get('year')));
     if (p.get('format') !== 'xlsx') return jsonNoStore(report);

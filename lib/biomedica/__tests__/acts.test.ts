@@ -69,3 +69,13 @@ describe('Biomedical acts and technical visit (2026-12-15)', () => {
     expect(html).toContain('Versión: —');
   });
 });
+
+import { hiddenInventoryCompanies, isInventoryHidden } from '../visibility';
+
+describe('Biomedical · inventory hidden until the audit', () => {
+  it('reads the company ids from the environment', () => {
+    expect([...hiddenInventoryCompanies({ BIOMED_INVENTORY_HIDDEN_COMPANIES: ' 3, x,7 ' })]).toEqual([3, 7]);
+    expect(isInventoryHidden(3, { BIOMED_INVENTORY_HIDDEN_COMPANIES: '3' })).toBe(true);
+    expect(isInventoryHidden(3, {})).toBe(false);
+  });
+});
