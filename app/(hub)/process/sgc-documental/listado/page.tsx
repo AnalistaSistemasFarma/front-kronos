@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Alert, Badge, Button, Card, Group, Loader, Table, Text, TextInput } from '@mantine/core';
 import SgcSelect from '../../../../../components/sgc/SgcSelect';
-import { IconAlertTriangle, IconBuildingCommunity, IconFileUpload, IconHierarchy2, IconSearch } from '@tabler/icons-react';
+import { IconAlertTriangle, IconBuildingCommunity, IconFileSpreadsheet, IconFileTypePdf, IconFileUpload, IconHierarchy2, IconSearch } from '@tabler/icons-react';
 import { SgcMyCopies } from '../../../../../components/sgc/SgcUncontrolledCopies';
 import SgcShell from '../../../../../components/sgc/SgcShell';
 import { SgcConfidentialityBadge, SgcDocumentCode, SgcReviewBadge, SgcStatusBadge } from '../../../../../components/sgc/SgcBadges';
@@ -74,6 +74,17 @@ function ListadoMaestro({ company }: { company: SgcCompanyAccess }) {
     [docs.data, q, processTypeId, processId, documentTypeId]
   );
 
+  // COD-10: the export applies the same scope and filters as the table on screen.
+  const exportHref = (format: 'xlsx' | 'pdf') => {
+    const params = new URLSearchParams({ company: String(company.idCompany), format });
+    if (company.canQuality) params.set('status', status);
+    if (q.trim()) params.set('q', q.trim());
+    if (processTypeId) params.set('processTypeId', processTypeId);
+    if (processId) params.set('processId', processId);
+    if (documentTypeId) params.set('documentTypeId', documentTypeId);
+    return `/api/sgc/master-list/export?${params.toString()}`;
+  };
+
   const processOptions = (catalogs.data?.processes ?? [])
     .filter((p) => !processTypeId || p.idProcessType === Number(processTypeId))
     .map((p) => ({ value: String(p.id), label: `${p.code} · ${p.name}` }));
@@ -136,6 +147,14 @@ function ListadoMaestro({ company }: { company: SgcCompanyAccess }) {
         <Text size='sm' c='dimmed' data-testid='sgc-conteo'>
           {docs.loading ? 'Cargando…' : `${items.length} documento${items.length === 1 ? '' : 's'}`}
         </Text>
+        <Group gap='xs'>
+          <Button component='a' href={exportHref('xlsx')} size='xs' variant='light' leftSection={<IconFileSpreadsheet size={16} />} data-testid='sgc-listado-exportar-xlsx'>
+            Descargar Excel
+          </Button>
+          <Button component='a' href={exportHref('pdf')} size='xs' variant='light' leftSection={<IconFileTypePdf size={16} />} data-testid='sgc-listado-exportar-pdf'>
+            Descargar PDF
+          </Button>
+        </Group>
       </Group>
 
       {docs.loading && !docs.data ? (
