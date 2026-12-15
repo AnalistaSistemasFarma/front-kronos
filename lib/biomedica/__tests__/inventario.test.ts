@@ -118,7 +118,7 @@ function fakeDb() {
 
 const fila = (serie: string, extra: Record<string, string | null> = {}) => ({
   fila: 6,
-  datos: { codigo_interno: '4053677', equipo: 'BOMBA DE INFUSION', marca: 'MINDRAY', modelo: 'BENEFUSION VP5', serie, clasificacion_riesgo: 'IIB', registro_sanitario: null, cliente: 'PISA FARMACEUTICA DE COLOMBIA SA', sede: 'Bodega', zona: null, ciudad: 'Bogotá', ...extra },
+  datos: { codigo_interno: '4053677', equipo: 'BOMBA DE INFUSION', marca: 'MINDRAY', modelo: 'BENEFUSION VP5', serie, clasificacion_riesgo: 'IIB', registro_sanitario: null, cliente: 'PISA FARMACEUTICA DE COLOMBIA SA', sede: 'Bodega', zona: null, ciudad: 'Bogotá', software_version: null, ...extra },
 });
 
 async function cargado(n = 5) {
@@ -177,13 +177,19 @@ describe('Inventario biomédico · distribuir, devolver, faltante, dañado y rei
     // Ya distribuidos: no se pueden volver a tomar para otro contrato.
     await expect(moverEquipos(db as never, acceso, { accion: 'distribuir', ids: tres.slice(0, 1), cliente: 'OTRO', sede: 'Otra', ciudad: 'Cali' }, actor)).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/SK00706460 \(Distribuido\)/) });
     await expect(moverEquipos(db as never, acceso, { accion: 'devolver', ids: ids(db, 'SK00706463'), sede: 'Bodega' }, actor)).rejects.toMatchObject({ status: 409 });
-    await expect(moverEquipos(db as never, acceso, { accion: 'devolver', ids: tres, sede: 'Hospital' }, actor)).rejects.toThrow(/Bodega/);
-    expect(await moverEquipos(db as never, acceso, { accion: 'devolver', ids: tres.slice(0, 2), cliente: 'PISA', ciudad: 'Bogotá' }, actor)).toMatchObject({ movidos: 2 });
-    expect(db.st.equipos.filter((e) => tres.includes(e.id_biomed_equipo as number)).map((e) => [e.estado, e.sede])).toEqual([
-      ['bodega', 'Bodega'],
-      ['bodega', 'Bodega'],
-      ['distribuido', 'Sansmed / Juan N Corpas'],
+    await expect(moverEquipos(db as never, acceso, { accion: 'devolver', ids: tres, sede: 'Hospital', returnReason: 'Fin de contrato' }, actor)).rejects.toThrow(/Bodega/);
+    // 2026-12-14: a return needs a reason and leaves the equipment «devuelto» (in stock, waiting for its review).
+    await expect(moverEquipos(db as never, acceso, { accion: 'devolver', ids: tres.slice(0, 2), cliente: 'PISA', ciudad: 'Bogotá' }, actor)).rejects.toThrow(/causal/);
+    expect(await moverEquipos(db as never, acceso, { accion: 'devolver', ids: tres.slice(0, 2), cliente: 'PISA', ciudad: 'Bogotá', returnReason: 'Fin de contrato' }, actor)).toMatchObject({ movidos: 2 });
+    expect(db.st.equipos.filter((e) => tres.includes(e.id_biomed_equipo as number)).map((e) => [e.estado, e.sede, e.return_reason ?? null, e.returned_from_customer ?? null])).toEqual([
+      ['devuelto', 'Bodega', 'Fin de contrato', 'SANSMED'],
+      ['devuelto', 'Bodega', 'Fin de contrato', 'SANSMED'],
+      ['distribuido', 'Sansmed / Juan N Corpas', null, null],
     ]);
+    // A returned pump cannot go out again until it is reviewed; the review takes it back to stock and clears the return.
+    await expect(moverEquipos(db as never, acceso, { accion: 'distribuir', ids: tres.slice(0, 1), cliente: 'OTRO', sede: 'Otra', ciudad: 'Cali' }, actor)).rejects.toMatchObject({ status: 409 });
+    expect(await moverEquipos(db as never, acceso, { accion: 'reintegrar', ids: tres.slice(1, 2), observacion: 'Revisado, funciona bien' }, actor)).toMatchObject({ movidos: 1 });
+    expect(db.st.equipos.find((e) => e.id_biomed_equipo === tres[1])).toMatchObject({ estado: 'bodega', return_reason: null, returned_from_customer: null });
     const h = await historialEquipo(db as never, acceso, tres[0]!);
     expect(h.historial.map((x) => x.accion)).toEqual(['devolver', 'distribuir', 'carga']);
     expect(h.historial[1]).toMatchObject({ actor: 'byron@olp.com', antes: { estado: 'bodega' }, despues: { estado: 'distribuido', cliente: 'SANSMED' } });

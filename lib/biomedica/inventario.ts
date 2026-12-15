@@ -21,19 +21,20 @@ export interface InvActor {
   ip?: string | null;
 }
 
-export const ESTADOS_EQUIPO = ['bodega', 'distribuido', 'faltante', 'danado'] as const;
+// 2026-12-14 (CCAA meeting): «devuelto» = back from the customer with a return reason, waiting for its review.
+export const ESTADOS_EQUIPO = ['bodega', 'distribuido', 'faltante', 'danado', 'devuelto'] as const;
 export type EstadoEquipo = (typeof ESTADOS_EQUIPO)[number];
-export const ETIQUETA_ESTADO: Record<EstadoEquipo, string> = { bodega: 'En bodega', distribuido: 'Distribuido', faltante: 'Faltante', danado: 'Dañado' };
+export const ETIQUETA_ESTADO: Record<EstadoEquipo, string> = { bodega: 'En bodega', distribuido: 'Distribuido', faltante: 'Faltante', danado: 'Dañado', devuelto: 'Devuelto' };
 
 export const ACCIONES_MOVIMIENTO = ['distribuir', 'devolver', 'faltante', 'danado', 'reintegrar'] as const;
 export type AccionMovimiento = (typeof ACCIONES_MOVIMIENTO)[number];
 /** De qué estados sale y a cuál llega cada acción. */
 export const REGLAS_MOVIMIENTO: Record<AccionMovimiento, { desde: EstadoEquipo[]; hacia: EstadoEquipo }> = {
   distribuir: { desde: ['bodega'], hacia: 'distribuido' },
-  devolver: { desde: ['distribuido'], hacia: 'bodega' },
+  devolver: { desde: ['distribuido'], hacia: 'devuelto' },
   faltante: { desde: ['distribuido', 'bodega'], hacia: 'faltante' },
-  danado: { desde: ['distribuido', 'bodega'], hacia: 'danado' },
-  reintegrar: { desde: ['faltante', 'danado'], hacia: 'bodega' },
+  danado: { desde: ['distribuido', 'bodega', 'devuelto'], hacia: 'danado' },
+  reintegrar: { desde: ['faltante', 'danado', 'devuelto'], hacia: 'bodega' },
 };
 
 export const MAX_SELECCION = 6000;
@@ -41,7 +42,7 @@ export const MAX_PAGINA = 500;
 const LOTE_SQL = 500;
 
 /** Campos que se editan (y que trae el formato FR-017). */
-export const CAMPOS_EQUIPO = ['codigo_interno', 'equipo', 'marca', 'modelo', 'serie', 'clasificacion_riesgo', 'registro_sanitario', 'cliente', 'sede', 'zona', 'ciudad'] as const;
+export const CAMPOS_EQUIPO = ['codigo_interno', 'equipo', 'marca', 'modelo', 'serie', 'clasificacion_riesgo', 'registro_sanitario', 'cliente', 'sede', 'zona', 'ciudad', 'software_version'] as const;
 export type CampoEquipo = (typeof CAMPOS_EQUIPO)[number];
 export const LARGO_CAMPO: Record<CampoEquipo | 'item_code_sap' | 'observacion', number> = {
   codigo_interno: 50,
@@ -55,6 +56,7 @@ export const LARGO_CAMPO: Record<CampoEquipo | 'item_code_sap' | 'observacion', 
   sede: 200,
   zona: 100,
   ciudad: 100,
+  software_version: 100,
   item_code_sap: 50,
   observacion: 1000,
 };
@@ -70,6 +72,7 @@ export const ETIQUETA_CAMPO: Record<CampoEquipo, string> = {
   sede: 'Sede',
   zona: 'Zona',
   ciudad: 'Ciudad',
+  software_version: 'Versión de software',
 };
 
 export type DatosEquipo = Record<CampoEquipo, string | null>;
@@ -88,6 +91,11 @@ export interface EquipoDto {
   zona: string | null;
   ciudad: string | null;
   estado: EstadoEquipo;
+  softwareVersion: string | null;
+  /** Last return (status «devuelto»). */
+  returnReason: string | null;
+  returnedAt: string | null;
+  returnedFromCustomer: string | null;
   itemCodeSap: string | null;
   observacion: string | null;
   valorCobro: number | null;
@@ -116,6 +124,10 @@ function toDto(r: NonNullable<FilaEquipo>): EquipoDto {
     zona: r.zona,
     ciudad: r.ciudad,
     estado: r.estado as EstadoEquipo,
+    softwareVersion: r.software_version,
+    returnReason: r.return_reason,
+    returnedAt: r.returned_at?.toISOString() ?? null,
+    returnedFromCustomer: r.returned_from_customer,
     itemCodeSap: r.item_code_sap,
     observacion: r.observacion,
     valorCobro: num(r.valor_cobro),
@@ -156,8 +168,9 @@ export function estadoPorUbicacion(d: Pick<DatosEquipo, 'sede' | 'cliente'>): Es
   return !d.sede || esBodega(d.sede) ? 'bodega' : 'distribuido';
 }
 
-const ubicacion = (r: { estado: string; cliente: string | null; sede: string | null; zona: string | null; ciudad: string | null; valor_cobro?: unknown }) => ({
+const ubicacion = (r: { estado: string; cliente: string | null; sede: string | null; zona: string | null; ciudad: string | null; valor_cobro?: unknown; return_reason?: string | null }) => ({
   estado: r.estado,
+  ...(r.return_reason ? { returnReason: r.return_reason } : {}),
   cliente: r.cliente,
   sede: r.sede,
   zona: r.zona,
@@ -251,7 +264,7 @@ export async function resumenInventario(db: BiomedDb, access: BiomedAccess): Pro
     db.biomedEquipo.groupBy({ by: ['cliente', 'ciudad'], where: { ...where, estado: 'bodega' }, _count: { _all: true } }),
   ]);
   const habitual = [...enBodega].sort((a, b) => b._count._all - a._count._all)[0];
-  const porEstado = { bodega: 0, distribuido: 0, faltante: 0, danado: 0 } as Record<EstadoEquipo, number>;
+  const porEstado = { bodega: 0, distribuido: 0, faltante: 0, danado: 0, devuelto: 0 } as Record<EstadoEquipo, number>;
   for (const e of estados) if (e.estado in porEstado) porEstado[e.estado as EstadoEquipo] = e._count._all;
   const lista = (xs: (string | null)[]) => xs.filter((x): x is string => Boolean(x)).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
   return {
@@ -341,6 +354,7 @@ export function datosDe(input: Record<string, unknown>, parcial = false): Partia
     sede: 'sede',
     zona: 'zona',
     ciudad: 'ciudad',
+    software_version: 'softwareVersion',
   };
   for (const c of CAMPOS_EQUIPO) {
     const k = camel[c];
@@ -466,6 +480,8 @@ export interface MovimientoInput {
   /** 2026-11-30: SAP customer and delivery point, already checked against SAP by the route. */
   customerCode?: string | null;
   shipToCode?: string | null;
+  /** 2026-12-14: return reason label, already checked against the company list by the route («devolver» only). */
+  returnReason?: string | null;
 }
 
 export async function moverEquipos(db: BiomedDb, access: BiomedAccess, input: MovimientoInput, actor: InvActor) {
@@ -483,6 +499,7 @@ export async function moverEquipos(db: BiomedDb, access: BiomedAccess, input: Mo
 
   // Ubicación nueva: al distribuir, la del cliente; al volver a bodega, la de la bodega.
   let destino: Pick<DatosEquipo, 'cliente' | 'sede' | 'zona' | 'ciudad'> | null = null;
+  if (accion === 'devolver' && !input.returnReason) throw new SgcError('Elija la causal de devolución.', 400);
   if (accion === 'distribuir' || accion === 'devolver' || accion === 'reintegrar') {
     destino = {
       cliente: limpio(input.cliente, 'cliente', 'Cliente'),
@@ -513,7 +530,12 @@ export async function moverEquipos(db: BiomedDb, access: BiomedAccess, input: Mo
     if (destino) {
       // The SAP delivery point is kept while the equipment is distributed and cleared when it goes back to stock.
       const sapPoint = accion === 'distribuir' ? { customer_code: input.customerCode ?? null, ship_to_code: input.shipToCode ?? null } : { customer_code: null, ship_to_code: null };
-      data = { estado: regla.hacia, ...destino, ...sapPoint, observacion, valor_cobro: null, novedad_at: null };
+      // A return keeps who it came back from until it is reviewed; going out again or back to stock clears it.
+      const returned =
+        accion === 'devolver'
+          ? { return_reason: input.returnReason!, returned_at: now, returned_from_customer: r.cliente }
+          : { return_reason: null, returned_at: null, returned_from_customer: null };
+      data = { estado: regla.hacia, ...destino, ...sapPoint, ...returned, observacion, valor_cobro: null, novedad_at: null };
     } else {
       const valor = r.codigo_interno ? (valores.get(r.codigo_interno) ?? null) : null;
       data = { estado: regla.hacia, observacion, valor_cobro: valor, novedad_at: now };
@@ -658,7 +680,8 @@ export interface ErrorCargue {
   motivo: string;
 }
 
-const COMPARABLES: CampoEquipo[] = CAMPOS_EQUIPO.filter((c) => c !== 'serie');
+// The software version is compared only when the file brings it: an older file without that column must not erase it.
+const COMPARABLES: CampoEquipo[] = CAMPOS_EQUIPO.filter((c) => c !== 'serie' && c !== 'software_version');
 
 /** Compara el archivo con el inventario: qué es nuevo, qué cambia y qué no está en el archivo. */
 export async function simularCargue(db: BiomedDb, access: BiomedAccess, filas: FilaCargue[], errores: ErrorCargue[]) {
@@ -709,7 +732,8 @@ export async function simularCargue(db: BiomedDb, access: BiomedAccess, filas: F
       nuevos.push(f);
       continue;
     }
-    const campos = COMPARABLES.filter((c) => (e[c] ?? null) !== (f.datos[c] ?? null)).map((c) => ({ campo: c, antes: e[c] ?? null, despues: f.datos[c] ?? null }));
+    const comparables: CampoEquipo[] = f.datos.software_version ? [...COMPARABLES, 'software_version'] : COMPARABLES;
+    const campos = comparables.filter((c) => (e[c] ?? null) !== (f.datos[c] ?? null)).map((c) => ({ campo: c, antes: e[c] ?? null, despues: f.datos[c] ?? null }));
     // El estado sigue a la ubicación solo para lo que está en bodega o distribuido; faltante o dañado no lo cambia un archivo.
     const estadoNuevo = e.estado === 'bodega' || e.estado === 'distribuido' ? estadoPorUbicacion(f.datos) : e.estado;
     const estado = estadoNuevo !== e.estado ? { antes: e.estado, despues: estadoNuevo } : null;

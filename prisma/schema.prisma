@@ -6137,6 +6137,12 @@ model BiomedEquipo {
   /// 2026-11-30: SAP customer (CardCode) and delivery point (ship-to address) where it was distributed.
   customer_code               String?   @db.NVarChar(50)
   ship_to_code                String?   @db.NVarChar(100)
+  /// 2026-12-14: software version of the pump.
+  software_version            String?   @db.NVarChar(100)
+  /// 2026-12-14: last return (status «devuelto»): reason, date and customer it came back from.
+  return_reason               String?   @db.NVarChar(200)
+  returned_at                 DateTime?
+  returned_from_customer      String?   @db.NVarChar(200)
   created_by                  String    @db.NVarChar(255)
   created_at                  DateTime  @default(now())
   updated_by                  String?   @db.NVarChar(255)
@@ -6147,6 +6153,23 @@ model BiomedEquipo {
   @@index([id_company, codigo_interno])
   @@index([id_company, scheduled_maintenance_date], map: "biomed_equipment_company_scheduled_idx")
   @@map("biomed_equipo")
+  @@schema("dbo")
+}
+
+/// 2026-12-14: return reasons of biomedical equipment (FR-009), per company.
+model BiomedReturnReason {
+  id_biomed_return_reason Int       @id @default(autoincrement())
+  id_company              Int
+  label                   String    @db.NVarChar(200)
+  sort_order              Int       @default(0)
+  active                  Boolean   @default(true)
+  created_by              String    @db.NVarChar(255)
+  created_at              DateTime  @default(now())
+  updated_by              String?   @db.NVarChar(255)
+  updated_at              DateTime?
+
+  @@unique([id_company, label], map: "biomed_return_reason_company_label_key")
+  @@map("biomed_return_reason")
   @@schema("dbo")
 }
 

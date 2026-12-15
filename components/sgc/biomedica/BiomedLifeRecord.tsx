@@ -27,7 +27,7 @@ import type { EstadoEquipo } from '../../../lib/biomedica/inventario';
 
 const STATUS_LABELS = ETIQUETA_ESTADO;
 /** Badge color per equipment status (the keys are the stored status values). */
-const STATUS_COLORS = Object.fromEntries(ESTADOS_EQUIPO.map((status, i) => [status, ['blue', 'teal', 'orange', 'red'][i]])) as Record<EstadoEquipo, string>;
+const STATUS_COLORS = Object.fromEntries(ESTADOS_EQUIPO.map((status, i) => [status, ['blue', 'teal', 'orange', 'red', 'yellow'][i]])) as Record<EstadoEquipo, string>;
 const formatDate = (s: string | null) => (s ? s.split('-').reverse().join('/') : '—');
 const formatDateTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-CO', { timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'short' }) : '—');
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
