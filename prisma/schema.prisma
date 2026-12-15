@@ -6218,6 +6218,36 @@ model BiomedMaintenance {
   @@schema("dbo")
 }
 
+/// 2026-12-15: customer signature of a visit, for all its maintenance reports (insert only).
+model BiomedClientSignature {
+  id_biomed_client_signature Int      @id @default(autoincrement())
+  id_company                 Int
+  customer                   String?  @db.NVarChar(200)
+  signer_name                String   @db.NVarChar(200)
+  signer_document            String?  @db.NVarChar(50)
+  signer_role                String?  @db.NVarChar(120)
+  signer_email               String?  @db.NVarChar(320)
+  signature_png              String   @db.NVarChar(Max)
+  signed_at                  DateTime @default(now())
+  created_by                 String   @db.NVarChar(255)
+  ip                         String?  @db.NVarChar(100)
+
+  @@index([id_company, signed_at], map: "biomed_client_signature_company_idx")
+  @@map("biomed_client_signature")
+  @@schema("dbo")
+}
+
+/// 2026-12-15: maintenance reports covered by a customer signature (a maintenance is signed once).
+model BiomedClientSignatureItem {
+  id_biomed_client_signature_item Int @id @default(autoincrement())
+  id_biomed_client_signature      Int
+  maintenance_id                  Int @unique(map: "biomed_client_signature_item_maintenance_key")
+
+  @@index([id_biomed_client_signature], map: "biomed_client_signature_item_signature_idx")
+  @@map("biomed_client_signature_item")
+  @@schema("dbo")
+}
+
 /// BIOMEDICAL ENGINEERING · SPARE PARTS AND SUPPLIES (2026-11-26): inventory separate from equipment, with stock.
 model BiomedSparePart {
   id_biomed_spare_part Int       @id @default(autoincrement())
