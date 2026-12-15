@@ -124,3 +124,145 @@
   border: 1px solid var(--pn-hairline);
   border-radius: var(--pn-radius-sm);
 }
+
+/*
+ * Page header and status tiles: a copy of the request-list pieces (components/request-general/list), because the SGC
+ * code cannot import the general request modules (SGC-REQ-001). Keep them visually identical.
+ */
+/* ---------- Encabezado ---------- */
+
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pn-muted);
+}
+
+.crumbs a {
+  color: var(--pn-info-ink);
+  text-decoration: none;
+}
+
+.crumbs a:hover {
+  text-decoration: underline;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.titleIcon {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--pn-info) 75%, #fff), var(--pn-info));
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--pn-info) 35%, transparent);
+}
+
+.subtitle {
+  margin: 6px 0 0;
+  font-size: 15px;
+  color: var(--pn-muted);
+}
+
+/* ---------- Indicadores que filtran ---------- */
+
+.statTile {
+  appearance: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  width: 100%;
+  cursor: pointer;
+  background: var(--pn-card);
+  border-radius: var(--pn-radius);
+  box-shadow: var(--pn-shadow);
+  border: 1px solid var(--pn-hairline);
+  padding: 16px 18px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.statTile:hover {
+  border-color: color-mix(in srgb, var(--tone) 45%, transparent);
+}
+
+.statTile:focus-visible {
+  outline: 2px solid var(--pn-info);
+  outline-offset: 2px;
+}
+
+.statTileActive {
+  border-color: var(--tone);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone) 18%, transparent), var(--pn-shadow);
+}
+
+.statIcon {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  color: var(--tone-ink);
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+}
+
+.statLabel {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pn-muted);
+}
+
+.statValue {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.statStatic {
+  cursor: default;
+}
+
+.statStatic:hover {
+  border-color: var(--pn-hairline);
+}
+
+/* Grilla que acomoda 4 o 5 indicadores según el ancho. */
+.statGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.statHint {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--pn-muted);
+}
+
+/* Acento violeta (Tareas pendientes en Solicitudes asignadas). */
+.toneViolet {
+  --tone: #af52de;
+  --tone-ink: #8944ab;
+}
+
+:global([data-mantine-color-scheme='dark']) .toneViolet {
+  --tone: #bf5af2;
+  --tone-ink: #da8fff;
+}
+

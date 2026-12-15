@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { Alert, Group, Loader, Select } from '@mantine/core';
 import { IconAlertTriangle, IconStethoscope } from '@tabler/icons-react';
-import { RequestsHeader, RequestsPage } from '../../request-general/list/RequestListUi';
+import { BiomedHeader, BiomedPage } from './BiomedPanelUi';
 import { SGC_BASE_URL } from '../../../lib/sgc/constants';
 import type { SgcCompanyAccess } from '../../../lib/sgc/permissions';
 import { sgcHref, useSgcCompany } from '../useSgcCompany';
@@ -17,8 +17,8 @@ import styles from './biomed.module.css';
 export default function BiomedShell({ children }: { children: (company: SgcCompanyAccess) => ReactNode }) {
   const { estado, company, companyId, setCompanyId } = useSgcCompany();
   return (
-    <RequestsPage>
-      <RequestsHeader
+    <BiomedPage>
+      <BiomedHeader
         crumbs={[
           { title: 'Procesos', href: '/process' },
           { title: 'Sistema de Gestión de Calidad', href: company ? sgcHref(SGC_BASE_URL, company.idCompany) : SGC_BASE_URL },
@@ -60,6 +60,6 @@ export default function BiomedShell({ children }: { children: (company: SgcCompa
           children(company)
         ))}
       </div>
-    </RequestsPage>
+    </BiomedPage>
   );
 }

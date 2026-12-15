@@ -64,10 +64,9 @@ import BiomedClientSignatureModal from './BiomedClientSignatureModal';
 import BiomedRegionsMap, { regionCities, useRegionSummary, type RegionFilter } from './BiomedRegionsMap';
 import { COMMERCIAL_ZONES, type CommercialZone } from '../../../lib/biomedica/regions';
 import { sgcSend, useSgcFetch } from '../useSgcFetch';
-import { StatFilterTile } from '../../request-general/list/RequestListUi';
-import requestListStyles from '../../request-general/list/requestList.module.css';
 import { PanelCard, panelStyles, type StatusTone } from '../../ui/panel/Panel';
 import biomedStyles from './biomed.module.css';
+import { BiomedStatTile } from './BiomedPanelUi';
 import type { AccionMovimiento, EquipoDto, EstadoEquipo, ResumenInventario } from '../../../lib/biomedica/inventario';
 
 /**
@@ -281,10 +280,10 @@ function Equipos({ idCompany, empresa, version, onCambio, initialRegion = null }
       )}
 
       {r && (
-        <div className={requestListStyles.statGrid}>
-          <StatFilterTile icon={<IconDevicesPc size={18} />} label='Todos' value={r.total.toLocaleString('es-CO')} tone='info' active={f.estado === null} onClick={() => setF({ ...f, estado: null })} />
+        <div className={biomedStyles.statGrid}>
+          <BiomedStatTile icon={<IconDevicesPc size={18} />} label='Todos' value={r.total.toLocaleString('es-CO')} tone='info' active={f.estado === null} onClick={() => setF({ ...f, estado: null })} />
           {(Object.keys(ETIQUETA) as EstadoEquipo[]).map((e) => (
-            <StatFilterTile
+            <BiomedStatTile
               key={e}
               icon={STATUS_ICON[e]}
               label={ETIQUETA[e]}

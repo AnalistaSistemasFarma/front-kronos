@@ -4,7 +4,7 @@ import { Suspense } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Alert, Loader } from '@mantine/core';
 import { IconStethoscope } from '@tabler/icons-react';
-import { RequestsHeader, RequestsPage } from '../../../../../../../components/request-general/list/RequestListUi';
+import { BiomedHeader, BiomedPage } from '../../../../../../../components/sgc/biomedica/BiomedPanelUi';
 import styles from '../../../../../../../components/sgc/biomedica/biomed.module.css';
 import BiomedLifeRecord from '../../../../../../../components/sgc/biomedica/BiomedLifeRecord';
 
@@ -22,8 +22,8 @@ function EquipmentPage() {
     return <Alert color='orange'>El código QR no es válido.</Alert>;
   }
   return (
-    <RequestsPage>
-      <RequestsHeader
+    <BiomedPage>
+      <BiomedHeader
         crumbs={[{ title: 'Procesos', href: '/process' }, { title: 'Ingeniería biomédica', href: '/process/sgc-documental/biomedica' }, { title: 'Equipo' }]}
         icon={<IconStethoscope size={24} stroke={2} />}
         title='Hoja de vida del equipo'
@@ -31,7 +31,7 @@ function EquipmentPage() {
       <div className={styles.scope} data-testid='biomed-equipment-page'>
         <BiomedLifeRecord idCompany={idCompany} equipmentId={equipmentId} onClose={() => router.push('/process/sgc-documental/biomedica')} onChanged={() => undefined} />
       </div>
-    </RequestsPage>
+    </BiomedPage>
   );
 }
 
