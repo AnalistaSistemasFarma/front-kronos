@@ -204,14 +204,8 @@ jobs:
       - name: Set up front dependencies
         uses: ./.github/actions/setup-front
 
-      - name: Restore Next build cache
-        uses: actions/cache@v4
-        with:
-          path: .next/cache
-          key: next-cache-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('app/**', 'components/**', 'lib/**', 'hooks/**', 'types/**', 'middleware.ts', 'next.config.ts') }}
-          restore-keys: |
-            next-cache-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
-
+      # No .next/cache here: measured on 2026-12-15, `next build --turbopack`
+      # (Next 15.5) does not reuse it, the build took the same with it warm.
       - name: Build (next build)
         run: npm run build
 
