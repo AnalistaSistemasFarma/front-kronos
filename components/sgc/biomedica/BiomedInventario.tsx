@@ -47,16 +47,19 @@ import {
   IconCalendarPlus,
   IconFileZip,
   IconFileText,
+  IconQrcode,
+  IconSignature,
   IconStethoscope,
 } from '@tabler/icons-react';
 import SgcSelect from '../SgcSelect';
 import BiomedLifeRecord, { MaintenanceModal } from './BiomedLifeRecord';
-import { DeliveryPointPicker, ScheduleModal, downloadLifeRecordsZip, type DeliveryPointValue } from './BiomedBulkTools';
+import { DeliveryPointPicker, ScheduleModal, downloadLifeRecordsZip, openQrLabels, type DeliveryPointValue } from './BiomedBulkTools';
 import BiomedMaintenanceSchedule from './BiomedMaintenanceSchedule';
 import BiomedSpareParts from './BiomedSpareParts';
 import BiomedReturnReasons from './BiomedReturnReasons';
 import BiomedReports from './BiomedReports';
 import BiomedActsModal from './BiomedActsModal';
+import BiomedClientSignatureModal from './BiomedClientSignatureModal';
 import BiomedRegionsMap, { regionCities, useRegionSummary, type RegionFilter } from './BiomedRegionsMap';
 import { COMMERCIAL_ZONES, type CommercialZone } from '../../../lib/biomedica/regions';
 import { sgcSend, useSgcFetch } from '../useSgcFetch';
@@ -179,6 +182,7 @@ function Equipos({ idCompany, empresa, version, onCambio, initialRegion = null }
   const [scheduling, setScheduling] = useState(false);
   // 2026-12-15: delivery acts and technical visit of the selection.
   const [acts, setActs] = useState(false);
+  const [clientSignature, setClientSignature] = useState(false);
   const [zipBusy, setZipBusy] = useState(false);
   const [zipError, setZipError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -336,6 +340,23 @@ function Equipos({ idCompany, empresa, version, onCambio, initialRegion = null }
               <Button size='xs' variant='light' color='cyan' leftSection={<IconFileText size={16} />} disabled={sel.size > 500} onClick={() => setActs(true)} data-testid='biomed-inv-acts'>
                 Actas y visita técnica
               </Button>
+              <Button
+                size='xs'
+                variant='light'
+                color='dark'
+                leftSection={<IconQrcode size={16} />}
+                disabled={sel.size > 500}
+                onClick={() => {
+                  setZipError(null);
+                  openQrLabels(idCompany, [...sel.keys()]).catch((e: Error) => setZipError(e.message));
+                }}
+                data-testid='biomed-inv-qr'
+              >
+                Etiquetas QR
+              </Button>
+              <Button size='xs' variant='light' color='green' leftSection={<IconSignature size={16} />} disabled={sel.size > 1000} onClick={() => setClientSignature(true)} data-testid='biomed-inv-client-signature'>
+                Firma del cliente
+              </Button>
               <Button size='xs' variant='subtle' color='gray' leftSection={<IconX size={14} />} onClick={() => setSel(new Map())}>
                 Limpiar
               </Button>
@@ -471,6 +492,17 @@ function Equipos({ idCompany, empresa, version, onCambio, initialRegion = null }
           onDone={(n) => {
             setScheduling(false);
             terminado(`Mantenimiento programado en ${n.toLocaleString('es-CO')} equipo(s).`);
+          }}
+        />
+      )}
+      {clientSignature && (
+        <BiomedClientSignatureModal
+          idCompany={idCompany}
+          equipmentIds={[...sel.keys()]}
+          onClose={() => setClientSignature(false)}
+          onDone={(msg) => {
+            setClientSignature(false);
+            terminado(msg);
           }}
         />
       )}

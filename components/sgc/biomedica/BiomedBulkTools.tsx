@@ -46,6 +46,19 @@ export async function downloadLifeRecordsZip(idCompany: number, equipmentIds: nu
   });
 }
 
+/** QR labels (PDF) of the selected equipment, opened in a new tab to print (2026-12-15). */
+export async function openQrLabels(idCompany: number, equipmentIds: number[]) {
+  const win = window.open('', '_blank');
+  const res = await fetch('/api/biomedica/inventario/qr-labels', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ company: idCompany, equipmentIds }), credentials: 'include' });
+  if (!res.ok) {
+    win?.close();
+    throw new Error(await errorText(res, 'No se pudieron generar las etiquetas'));
+  }
+  const url = URL.createObjectURL(await res.blob());
+  if (win) win.location.href = url;
+  else window.open(url, '_blank');
+}
+
 /** «Programar mantenimiento» for the selected equipment: one date and, optionally, the interval. */
 export function ScheduleModal({ idCompany, equipmentIds, onClose, onDone }: { idCompany: number; equipmentIds: number[]; onClose: () => void; onDone: (n: number) => void }) {
   const [scheduledOn, setScheduledOn] = useState('');
