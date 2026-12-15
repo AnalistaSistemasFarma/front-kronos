@@ -1488,7 +1488,7 @@ export async function assignSubstitute(db: SgcDb, notifier: SgcNotifier, idTask:
     const original = lower(slot.on_behalf_of ?? slot.user_email);
     const now = new Date();
     const approverCheck = await substituteApproverCheck(tx, request, def, stepDef, input.toEmail, now);
-    // Excepción de Calidad (2026-10-13): en REVISIÓN, el solicitante de Calidad puede sustituir (the elaborator never, COD-14).
+    // Quality exception (2026-10-13): in REVIEW, a Quality requester may substitute (the elaborator never, COD-14).
     const exempt = signerStepKind(stepDef) === 'revision' ? new Set(reviewExemptions(await segregationOf(tx, request))) : new Set<string>();
     const denial = substitutionDenial(input.toEmail, {
       originalEmail: original,
