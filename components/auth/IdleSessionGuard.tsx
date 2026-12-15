@@ -12,17 +12,27 @@
  *     closes and every open tab goes to the login page with the reason.
  *   - The absolute limit (hours since the sign-in) closes the session the same way.
  * Settings: Administration -> Users -> Security. idle_timeout_minutes = 0 turns it off.
+ *
+ * Keep-alive routes (2026-12-15, lib/auth/account-security/keep-alive-routes.ts): screens left open
+ * 24/7 count as activity while open and send their own silent heartbeat once a minute (marked
+ * with the path), so neither the browser nor the server closes the session there. The server may
+ * also renew the absolute limit from that heartbeat (SESSION_KEEP_ALIVE_RENEWS_ABSOLUTE).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { getCsrfToken, signOut, useSession } from 'next-auth/react';
 import { Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { IconClockPause } from '@tabler/icons-react';
-import { ACTIVITY_HEARTBEAT_MS, idleStage, type SessionExpiryReason } from '@/lib/auth/account-security/session-policy';
+import { ACTIVITY_HEARTBEAT_MS, type SessionExpiryReason } from '@/lib/auth/account-security/session-policy';
 import { hasActivityHold } from '@/lib/auth/account-security/activity-hold';
+import { guardTick, isKeepAlivePath } from '@/lib/auth/account-security/keep-alive-routes';
 
 const LAST_ACTIVITY_KEY = 'synerlink.session.lastActivity';
 const LAST_HEARTBEAT_KEY = 'synerlink.session.lastHeartbeat';
 const LOGOUT_KEY = 'synerlink.session.logout';
+const LAST_KEEP_ALIVE_KEY = 'synerlink.session.lastKeepAlive';
+/** Absolute end renewed by a keep-alive heartbeat, shared so the other tabs do not log out early. */
+const RENEWED_ABSOLUTE_KEY = 'synerlink.session.renewedAbsoluteEnd';
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'touchstart', 'wheel', 'scroll', 'mousemove'] as const;
 /** Passive movement does not dismiss the warning: only a click, a key or the button. */
 const PASSIVE_EVENTS = new Set(['mousemove', 'scroll', 'wheel']);
@@ -44,20 +54,26 @@ function writeNumber(key: string, value: number) {
   }
 }
 
-async function sendHeartbeat(): Promise<void> {
+/** Sends the activity heartbeat; returns the renewed absolute end when the server sends one. */
+async function sendHeartbeat(keepAlivePath: string | null = null): Promise<number | null> {
   try {
     const csrfToken = await getCsrfToken();
-    if (!csrfToken) return;
+    if (!csrfToken) return null;
     // Raw POST (not useSession().update) so the pages do not re-render every minute.
-    await fetch('/api/auth/session', {
+    const response = await fetch('/api/auth/session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ csrfToken, data: { activity: true } }),
+      body: JSON.stringify({ csrfToken, data: keepAlivePath ? { activity: true, keepAlivePath } : { activity: true } }),
       credentials: 'same-origin',
       keepalive: true,
     });
+    if (!keepAlivePath || !response.ok) return null;
+    const body = (await response.json().catch(() => null)) as { security?: { absoluteExpiresAt?: unknown } } | null;
+    const value = body?.security?.absoluteExpiresAt;
+    return typeof value === 'number' && Number.isFinite(value) ? value : null;
   } catch {
     /* the next activity retries */
+    return null;
   }
 }
 
@@ -65,13 +81,21 @@ export default function IdleSessionGuard() {
   const { data: session, status } = useSession();
   const idleTimeoutMinutes = session?.security?.idleTimeoutMinutes ?? 0;
   const idleWarningSeconds = session?.security?.idleWarningSeconds ?? 60;
-  const absoluteExpiresAt = session?.security?.absoluteExpiresAt ?? null;
+  const sessionAbsoluteExpiresAt = session?.security?.absoluteExpiresAt ?? null;
+  const keepAlivePaths = session?.security?.keepAlivePaths;
+  const keepAliveRenewsAbsolute = session?.security?.keepAliveRenewsAbsolute ?? false;
   const active = status === 'authenticated';
+  const pathname = usePathname();
+  const keepAlive = active && isKeepAlivePath(pathname, keepAlivePaths ?? []);
 
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const lastActivityRef = useRef(0);
   const warningRef = useRef(false);
   const loggingOutRef = useRef(false);
+  const keepAliveRef = useRef<string | null>(null);
+  useEffect(() => {
+    keepAliveRef.current = keepAlive ? pathname : null;
+  }, [keepAlive, pathname]);
 
   const logout = useCallback((reason: SessionExpiryReason, propagate = true) => {
     if (loggingOutRef.current) return;
@@ -90,6 +114,19 @@ export default function IdleSessionGuard() {
     const now = Date.now();
     lastActivityRef.current = now;
     writeNumber(LAST_ACTIVITY_KEY, now);
+    const keepAlivePath = keepAliveRef.current;
+    if (keepAlivePath) {
+      // Own throttle: other tabs' heartbeats do not carry the keep-alive path.
+      if (force || now - readNumber(LAST_KEEP_ALIVE_KEY) >= ACTIVITY_HEARTBEAT_MS) {
+        writeNumber(LAST_KEEP_ALIVE_KEY, now);
+        writeNumber(LAST_HEARTBEAT_KEY, now);
+        void sendHeartbeat(keepAlivePath).then((renewed) => {
+          // The session from useSession is not refetched: keep the renewed end for every tab.
+          if (renewed !== null && renewed > readNumber(RENEWED_ABSOLUTE_KEY)) writeNumber(RENEWED_ABSOLUTE_KEY, renewed);
+        });
+      }
+      return;
+    }
     if (force || now - readNumber(LAST_HEARTBEAT_KEY) >= ACTIVITY_HEARTBEAT_MS) {
       writeNumber(LAST_HEARTBEAT_KEY, now);
       void sendHeartbeat();
@@ -121,22 +158,25 @@ export default function IdleSessionGuard() {
     if (!active) return;
     const tick = () => {
       const now = Date.now();
-      if (absoluteExpiresAt && now >= absoluteExpiresAt) {
-        logout('absolute');
+      // A keep-alive route (24/7 screen) or a long task (meeting recording) counts as activity.
+      if ((keepAlive || hasActivityHold()) && now - lastActivityRef.current >= 10_000) markActivity();
+      const decision = guardTick({
+        now,
+        idleMs: now - Math.max(lastActivityRef.current, readNumber(LAST_ACTIVITY_KEY)),
+        keepAlive,
+        keepAliveRenewsAbsolute,
+        idleTimeoutMinutes,
+        idleWarningSeconds,
+        sessionAbsoluteEnd: sessionAbsoluteExpiresAt,
+        renewedAbsoluteEnd: readNumber(RENEWED_ABSOLUTE_KEY),
+      });
+      if (decision.action === 'logout') {
+        logout(decision.reason);
         return;
       }
-      if (idleTimeoutMinutes <= 0) return;
-      // A long task (meeting recording) counts as activity while it runs.
-      if (hasActivityHold() && now - lastActivityRef.current >= 10_000) markActivity();
-      const last = Math.max(lastActivityRef.current, readNumber(LAST_ACTIVITY_KEY));
-      const stage = idleStage(now - last, { idleTimeoutMinutes, idleWarningSeconds });
-      if (stage.stage === 'expired') {
-        logout('idle');
-        return;
-      }
-      const warning = stage.stage === 'warning';
+      const warning = decision.action === 'warning';
       warningRef.current = warning;
-      setSecondsLeft(warning ? stage.secondsLeft : null);
+      setSecondsLeft(decision.action === 'warning' ? decision.secondsLeft : null);
     };
     tick();
     const id = window.setInterval(tick, 1_000);
@@ -148,7 +188,7 @@ export default function IdleSessionGuard() {
       window.clearInterval(id);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [active, idleTimeoutMinutes, idleWarningSeconds, absoluteExpiresAt, logout, markActivity]);
+  }, [active, keepAlive, keepAliveRenewsAbsolute, idleTimeoutMinutes, idleWarningSeconds, sessionAbsoluteExpiresAt, logout, markActivity]);
 
   // Another tab closed the session: this one follows.
   useEffect(() => {
