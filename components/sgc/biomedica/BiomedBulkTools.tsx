@@ -1,5 +1,6 @@
 'use client';
 
+import BiomedTable from './BiomedTable';
 import { useEffect, useState } from 'react';
 import { Alert, Button, FileInput, Group, Loader, Modal, NumberInput, Select, Stack, Table, Text, TextInput, Textarea } from '@mantine/core';
 import { IconAlertTriangle, IconCheck, IconDownload, IconFileSpreadsheet, IconUpload } from '@tabler/icons-react';
@@ -264,14 +265,15 @@ export function SheetImportModal({
             </Alert>
             {result.errors.length > 0 && (
               <Table.ScrollContainer minWidth={500} mah={260}>
-                <Table striped fz='sm' verticalSpacing={4}>
-                  <Table.Thead>
-                    <Table.Tr>
-                      <Table.Th>Fila</Table.Th>
-                      <Table.Th>Dato</Table.Th>
-                      <Table.Th>Error</Table.Th>
-                    </Table.Tr>
-                  </Table.Thead>
+                <BiomedTable
+                  id='import-errors'
+                  columns={[
+                    { key: 'row', label: 'Fila', width: 70 },
+                    { key: 'data', label: 'Dato', width: 200 },
+                    { key: 'error', label: 'Error', width: 360 },
+                  ]}
+                  fz='sm' verticalSpacing={4}
+                >
                   <Table.Tbody>
                     {result.errors.map((e) => (
                       <Table.Tr key={`${e.row}-${e.reason}`}>
@@ -281,7 +283,7 @@ export function SheetImportModal({
                       </Table.Tr>
                     ))}
                   </Table.Tbody>
-                </Table>
+                </BiomedTable>
               </Table.ScrollContainer>
             )}
           </>

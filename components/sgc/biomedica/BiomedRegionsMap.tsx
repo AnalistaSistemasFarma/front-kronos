@@ -1,5 +1,6 @@
 'use client';
 
+import BiomedTable from './BiomedTable';
 import { useMemo, useState } from 'react';
 import { Alert, Badge, Button, Card, Group, Loader, SimpleGrid, Stack, Table, Text } from '@mantine/core';
 import { IconList, IconMapPin } from '@tabler/icons-react';
@@ -150,13 +151,14 @@ export default function BiomedRegionsMap({ idCompany, version, onShowEquipment }
                   </Badge>
                 ))}
               </Group>
-              <Table verticalSpacing={4} fz='sm' highlightOnHover>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>Ciudad</Table.Th>
-                    <Table.Th ta='right'>Equipos</Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
+              <BiomedTable
+                id='region-cities'
+                columns={[
+                  { key: 'city', label: 'Ciudad', width: 220 },
+                  { key: 'count', label: 'Equipos', width: 110, align: 'right' },
+                ]}
+                verticalSpacing={4} fz='sm' highlightOnHover
+              >
                 <Table.Tbody>
                   {selectedDeps
                     .flatMap((d) => d.cities)
@@ -168,7 +170,7 @@ export default function BiomedRegionsMap({ idCompany, version, onShowEquipment }
                       </Table.Tr>
                     ))}
                 </Table.Tbody>
-              </Table>
+              </BiomedTable>
               <Group justify='space-between' mt='sm'>
                 <Button variant='default' size='xs' onClick={() => setSelection(null)}>
                   Ver todo el país

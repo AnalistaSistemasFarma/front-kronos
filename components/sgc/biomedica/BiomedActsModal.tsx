@@ -1,5 +1,6 @@
 'use client';
 
+import BiomedTable from './BiomedTable';
 import { useMemo, useState } from 'react';
 import { Alert, Button, Group, Modal, ScrollArea, SegmentedControl, SimpleGrid, Stack, Table, Text, TextInput, Textarea } from '@mantine/core';
 import { IconAlertTriangle, IconFileTypePdf } from '@tabler/icons-react';
@@ -100,14 +101,15 @@ export default function BiomedActsModal({ idCompany, equipment, onClose, onDone 
               Hallazgos por serie. En repuestos escriba uno por línea, con la cantidad así: Batería x 2. Al final del acta sale el listado total.
             </Text>
             <ScrollArea.Autosize mah={320}>
-              <Table fz='sm' verticalSpacing={4}>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>Serie</Table.Th>
-                    <Table.Th>Hallazgos</Table.Th>
-                    <Table.Th>Repuestos</Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
+              <BiomedTable
+                id='acts-findings'
+                columns={[
+                  { key: 'serial', label: 'Serie', width: 130 },
+                  { key: 'finding', label: 'Hallazgos', width: 320 },
+                  { key: 'parts', label: 'Repuestos', width: 240 },
+                ]}
+                fz='sm' verticalSpacing={4}
+              >
                 <Table.Tbody>
                   {equipment.map((e) => (
                     <Table.Tr key={e.id}>
@@ -121,7 +123,7 @@ export default function BiomedActsModal({ idCompany, equipment, onClose, onDone 
                     </Table.Tr>
                   ))}
                 </Table.Tbody>
-              </Table>
+              </BiomedTable>
             </ScrollArea.Autosize>
           </>
         )}

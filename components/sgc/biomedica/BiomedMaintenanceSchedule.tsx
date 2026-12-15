@@ -1,5 +1,6 @@
 'use client';
 
+import BiomedTable from './BiomedTable';
 import { useMemo, useState } from 'react';
 import { ActionIcon, Alert, Badge, Button, Card, Group, Loader, ScrollArea, SegmentedControl, Stack, Table, Text } from '@mantine/core';
 import { IconChevronLeft, IconChevronRight, IconFileSpreadsheet } from '@tabler/icons-react';
@@ -108,19 +109,20 @@ export default function BiomedMaintenanceSchedule({ idCompany }: { idCompany: nu
         </ScrollArea>
       )}
       {r.data && mode === 'list' && items.length > 0 && (
-        <Table striped fz='sm' verticalSpacing='xs'>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Próximo</Table.Th>
-              <Table.Th>Equipo</Table.Th>
-              <Table.Th>Serie</Table.Th>
-              <Table.Th>Modelo</Table.Th>
-              <Table.Th>Cliente</Table.Th>
-              <Table.Th>Cada</Table.Th>
-              <Table.Th>Responsable</Table.Th>
-              <Table.Th>Fecha máxima</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
+        <BiomedTable
+          id='schedule'
+          columns={[
+            { key: 'next', label: 'Próximo', width: 120 },
+            { key: 'equipment', label: 'Equipo', width: 180 },
+            { key: 'serial', label: 'Serie', width: 140 },
+            { key: 'model', label: 'Modelo', width: 150 },
+            { key: 'customer', label: 'Cliente', width: 220 },
+            { key: 'interval', label: 'Cada', width: 140 },
+            { key: 'engineer', label: 'Responsable', width: 200 },
+            { key: 'limit', label: 'Fecha máxima', width: 130 },
+          ]}
+          fz='sm' verticalSpacing='xs'
+        >
           <Table.Tbody>
             {items.map((it) => (
               <Table.Tr key={it.id} style={{ cursor: 'pointer' }} onClick={() => setOpenId(it.id)}>
@@ -146,7 +148,7 @@ export default function BiomedMaintenanceSchedule({ idCompany }: { idCompany: nu
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </BiomedTable>
       )}
       {importing && (
         <SheetImportModal
