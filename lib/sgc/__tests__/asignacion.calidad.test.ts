@@ -628,7 +628,7 @@ describe('[SGC-REQ-146][SGC-REQ-147] SGC · excepción de Calidad a la segregaci
     await expect(setSigners(db(r, true).db, notifier, 7, { stepKey: 'revision', signers: [REV] }, actor(CAL), access(true))).rejects.toThrow(/El elaborador no puede ser firmante/);
   });
 
-  it('(3) al decidir: el elaborador de Calidad no firma «Revisó» ni con el ajuste encendido (COD-14); la aprobación no cambia', async () => {
+  it('(3) al decidir: el elaborador de Calidad no firma "Revisó" ni con el ajuste encendido (COD-14); la aprobación no cambia', async () => {
     const reviewTask = { id_task: 21, task_key: 'revision', name: 'Revisión', status: 'abierta', signing_mode: 'paralelo', assignees: [{ id_task_assignee: 50, user_email: ELAB, pool_type_code: null, sign_order: 1, status: 'pendiente', signature_meaning: 'reviso', signature_status: 'pendiente_s3' }], taskDef: { assignment: 'firmantes' } };
     const approvalTask = { ...reviewTask, id_task: 22, task_key: 'aprobacion', name: 'Aprobación', assignees: [{ ...reviewTask.assignees[0], signature_meaning: 'aprobo' }] };
     const decide = (task: typeof reviewTask, on: boolean) => db(requestRow, on, { sgcTask: { findUnique: () => ({ id_request: 7 }), findUniqueOrThrow: () => task } }).db;

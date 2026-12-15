@@ -29,7 +29,7 @@ interface SharedAccountRow {
 
 type RawDb = Pick<SgcDb, '$queryRaw'>;
 
-/** SQL Server «Invalid object name» (the manual script has not been applied yet). */
+/** SQL Server "Invalid object name" (the manual script has not been applied yet). */
 function isMissingTable(e: unknown): boolean {
   const msg = e instanceof Error ? e.message : String(e);
   return /Invalid object name 'sgc\.shared_account'/i.test(msg);
