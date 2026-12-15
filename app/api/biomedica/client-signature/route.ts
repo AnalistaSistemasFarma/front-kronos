@@ -43,16 +43,17 @@ export async function POST(request: Request) {
       try {
         const report = await signedReportsHtml(prisma, c.access, signed.id);
         if (!report.signerEmail) throw new Error('Falta el correo del cliente.');
-        const acceso = await getCorreoAccess(prisma, c.email);
-        if (!acceso) throw new Error('Su usuario no tiene el módulo Correo: descargue el PDF y envíelo.');
+        const mailAccess = await getCorreoAccess(prisma, c.email);
+        if (!mailAccess) throw new Error('Su usuario no tiene el módulo Correo: descargue el PDF y envíelo.');
         const pdf = Buffer.from(await htmlToPdf(report.html));
-        await enviarNuevo(correoDeps(), acceso, {
-          para: [report.signerEmail],
+        // The Correo module API keeps its Spanish field names (legacy contract).
+        await enviarNuevo(correoDeps(), mailAccess, {
+          para: [report.signerEmail], // english-check-ignore: legacy Correo API field
           cc: [],
           cco: [],
           asunto: `Reportes de mantenimiento firmados · ${report.count} equipo(s)`,
           texto: `Buen día.\n\nAdjuntamos los ${report.count} reporte(s) de mantenimiento firmados en la visita de hoy${report.customer ? ` a ${report.customer}` : ''}.\n\nCordialmente,\n\n${c.access.companyName} · Ingeniería biomédica`,
-          adjuntos: [{ nombre: `reportes-mantenimiento-${signed.id}.pdf`, tipo: 'application/pdf', bytes: pdf }],
+          adjuntos: [{ nombre: `reportes-mantenimiento-${signed.id}.pdf`, tipo: 'application/pdf', bytes: pdf }], // english-check-ignore: legacy Correo API field
           ip: c.actor.ip,
         });
         emailed = true;
