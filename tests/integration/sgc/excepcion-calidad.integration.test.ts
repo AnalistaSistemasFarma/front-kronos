@@ -121,25 +121,17 @@ describe.skipIf(!url)('[SGC-REQ-146][SGC-REQ-147] SGC · excepción de Calidad c
     expect((await getRequestDetail(prisma, s, await viewer(E.elab))).segregation.reviewExempt).toEqual([]);
   });
 
-  it('(3) el elaborador de Calidad: rechazado como revisor con el ajuste apagado; Calidad lo enciende (control de cambios y auditoría) y queda; nunca aprobador', async () => {
+  it('(3) withdrawn (COD-14): the Quality elaborator is never a reviewer; the setting can no longer be turned on; never approver', async () => {
     const r = await newRequest(E.sol, 'Calidad revisa lo que elabora');
     await reassignTask(prisma, notifier, await accessOf(E.elab), (await elaborationTask(r)).id_task, { toEmail: E.mc, reason: 'Calidad elabora' }, actor(E.elab));
     await expect(setSigners(prisma, notifier, r, { stepKey: 'revision', signers: [E.mc], mode: 'paralelo' }, actor(E.mc), await accessOf(E.mc))).rejects.toThrow(/El elaborador no puede ser firmante de Revisión/);
 
-    // Solo Calidad lo cambia (la ruta exige canQuality); con motivo; sin cambios no guarda.
-    await expect(saveCompanySettings(prisma, CO, { qualitySelfReview: true, reason: 'corto' }, actor(E.mc))).rejects.toThrow(/motivo/);
     const before = await changeRows();
-    const saved = await saveCompanySettings(prisma, CO, { qualitySelfReview: true, reason: 'Prueba: Calidad revisa el documento que elaboró' }, actor(E.mc));
-    expect(saved.qualitySelfReview).toBe(true);
-    expect(await changeRows()).toBe(before + 1);
-    await expect(saveCompanySettings(prisma, CO, { qualitySelfReview: true, reason: 'Prueba: otra vez lo mismo, sin cambio' }, actor(E.mc))).rejects.toThrow(/No hay cambios/);
-    const audit = await prisma.sgcAuditLog.findFirstOrThrow({ where: { id_company: CO, action: 'configuracion.empresa' }, orderBy: { id_audit_log: 'desc' } });
-    expect(JSON.parse(audit.before_json!)).toMatchObject({ qualitySelfReview: false });
-    expect(JSON.parse(audit.after_json!)).toMatchObject({ qualitySelfReview: true });
+    await expect(saveCompanySettings(prisma, CO, { qualitySelfReview: true, reason: 'Prueba: Calidad revisa el documento que elaboró' }, actor(E.mc))).rejects.toThrow(/no admite excepciones/);
+    expect(await changeRows()).toBe(before);
 
-    expect(await setSigners(prisma, notifier, r, { stepKey: 'revision', signers: [E.mc], mode: 'paralelo' }, actor(E.mc), await accessOf(E.mc))).toMatchObject({ changed: true });
     await expect(setSigners(prisma, notifier, r, { stepKey: 'aprobacion', signers: [E.mc], mode: 'orden' }, actor(E.mc), await accessOf(E.mc))).rejects.toThrow(/El elaborador no puede ser firmante de Aprobación/);
-    expect((await getRequestDetail(prisma, r, await viewer(E.mc))).segregation).toEqual({ reviewExempt: [E.mc], qualitySelfReview: true });
+    expect((await getRequestDetail(prisma, r, await viewer(E.mc))).segregation).toEqual({ reviewExempt: [], qualitySelfReview: false });
 
     // Quien no es de Calidad sigue sin revisar lo que elabora, aunque el ajuste esté encendido.
     const s = await newRequest(E.juan, 'Elaborador de otra área');
