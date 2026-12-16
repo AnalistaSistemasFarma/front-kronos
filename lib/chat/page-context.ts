@@ -29,7 +29,8 @@ export function dashboardContextLine(ctx: DashboardPageContext): string {
   const v = ctx.version ? `, versión ${ctx.version}` : '';
   return (
     `${PAGE_CONTEXT_MARK}${ctx.pageId} "${cleanTitle(ctx.title)}"${v}, /process/my-dashboards/${ctx.pageId}. ` +
-    `Para cambiarlo lea la definición con dashboard_get y guarde una versión nueva con dashboard_save (pageId ${ctx.pageId}).]`
+    `Para cambiarlo lea la definición con dashboard_get y guarde una versión nueva con dashboard_save (pageId ${ctx.pageId}), ` +
+    `con el conversation_id y el message_id de este mensaje.]`
   );
 }
 

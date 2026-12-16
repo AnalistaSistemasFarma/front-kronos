@@ -1,11 +1,15 @@
 import sql from 'mssql';
 import sqlConfig from '../../../../../dbconfig';
+import { requireAssetsAccess } from '../../../../../lib/assets/guard';
 
 // Usuario al que vuelve el activo cuando se registra la devolución.
 const DEFAULT_USER_ASSET_ID = 86;
 
 export async function PATCH(req) {
   try {
+    const auth = await requireAssetsAccess('write');
+    if (!auth.ok) return auth.response;
+
     
     const body = await req.json();
     const {

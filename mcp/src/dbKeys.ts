@@ -25,6 +25,8 @@ export interface DbApiKeyEntry {
   companyIds: number[];
   /** Permisos ACTIVOS marcados (herramientas permitidas). */
   allowedTools: string[];
+  /** Client in write mode (api_client.access_mode = 'escritura'): enables the default dashboard_save. */
+  canWrite?: boolean;
   /** Vencimiento de la llave (null/ausente = no vence). Se revisa en CADA petición, no solo al recargar. */
   expiresAt?: Date | null;
 }
@@ -65,8 +67,10 @@ export async function loadDbApiKeys(): Promise<DbApiKeyEntry[]> {
     agent_code: string | null;
     all_companies: boolean;
     expires_at: Date | null;
+    can_write: number | boolean | null;
   }>(Prisma.sql`
-    SELECT k.id_api_client_key, k.key_hash, k.id_api_client, k.expires_at, c.name, c.agent_code, c.all_companies
+    SELECT k.id_api_client_key, k.key_hash, k.id_api_client, k.expires_at, c.name, c.agent_code, c.all_companies,
+           CASE WHEN c.access_mode = N'escritura' THEN 1 ELSE 0 END AS can_write
       FROM dbo.api_client_key k
       INNER JOIN dbo.api_client c ON c.id_api_client = k.id_api_client
      WHERE k.revoked_at IS NULL
@@ -116,6 +120,7 @@ export async function loadDbApiKeys(): Promise<DbApiKeyEntry[]> {
     companyIds: companiesByClient.get(k.id_api_client) ?? [],
     allowedTools: permissionsByClient.get(k.id_api_client) ?? [],
     expiresAt: k.expires_at,
+    canWrite: k.can_write === true || Number(k.can_write) === 1,
   }));
 }
 

@@ -12,9 +12,16 @@
  * data live with the identity of whoever opens the page. Sharing is not possible from here (the owner
  * asks for it in SynerLink, which creates a request).
  *
- * Enabled per key ONLY: each tool is registered only when the key's allowedTools lists it explicitly
- * (keys without allowedTools never get them). dashboard_save also needs the key's agentCode.
+ * WHO (2026-12-15): the owner is the AUTHOR of the chat message the agent is answering
+ * (conversation_id + message_id, verified by resolverTurnoProyectos exactly like the project tools and
+ * kronos_create_sales_offer_draft). The model never types whose dashboard it touches.
+ *
+ * WHICH KEYS (2026-12-15): by default every key with an agentCode gets the three tools (dashboard_save
+ * only when the client may write; see withDefaultDashboardTools in src/auth.ts), plus the historic
+ * unrestricted file keys (their agent code falls back to the key name). MCP_DASHBOARD_TOOLS_DEFAULT=off
+ * turns the default off; then only keys that list them explicitly (with agentCode) get them.
  * The owner must be an active user with the "Mis tableros" subprocess and a company inside the key scope.
+ * Rejections explain in Spanish what is missing (subprocess, company, or the access rule of a source).
  */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { createHash } from 'node:crypto';
@@ -39,15 +46,35 @@ import {
   type OwnerFacts,
   ruleMatches,
   SOURCE_PARAMS,
+  explainSourceDenial,
+  type AccessNames,
+  type SourceDenial,
 } from './dashboardsPolicy.js';
+import { codigoAgente, ProyectosRechazo } from '../proyectos/nucleo.js';
+import { resolverTurnoProyectos } from '../proyectos/turno.js';
+import { dashboardToolsDefaultOn, DASHBOARD_TOOL_NAMES } from '../auth.js';
 import { buildCatalogPolicy, type CatalogFieldRow, type CatalogRuleRow, type CatalogSourcePolicy, type CatalogSourceRow } from './dataCatalogPolicy.js';
 
-export const DASHBOARD_TOOLS = ['dashboard_sources_list', 'dashboard_get', 'dashboard_save'] as const;
+export const DASHBOARD_TOOLS = DASHBOARD_TOOL_NAMES;
 export const MY_DASHBOARDS_URL = '/process/my-dashboards';
+
+/** Resolves the person of the chat turn (injectable for tests). */
+export type TurnResolver = (scope: AuthScope, idConversation: number, idMessage: number) => Promise<{ concesion: { idUser: string } }>;
 
 interface Ctx {
   scope: AuthScope;
   audit: AuditLogger;
+  resolveTurn?: TurnResolver;
+}
+
+/**
+ * Is a dashboard tool registered for this key? Restricted keys: listed in allowedTools (explicitly or by
+ * the default grant) and with agentCode. Unrestricted historic file keys: by the default switch, when the
+ * key names an agent (agentCode or its name).
+ */
+export function dashboardToolEnabled(scope: AuthScope, tool: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (scope.allowedTools) return scope.allowedTools.includes(tool) && Boolean(scope.agentCode);
+  return dashboardToolsDefaultOn(env) && Boolean(codigoAgente(scope));
 }
 
 export class DashboardRejection extends Error {}
@@ -61,18 +88,18 @@ interface Owner {
   companyNames: string[];
 }
 
-/** Resolves the owner and checks: active, "Mis tableros" subprocess, a company inside the key scope. */
-export async function resolveOwner(scope: AuthScope, args: { ownerEmail?: string; ownerUserId?: string }): Promise<Owner> {
-  const email = args.ownerEmail?.trim().toLowerCase();
-  const id = args.ownerUserId?.trim();
-  if (!email && !id) throw new DashboardRejection('indique ownerEmail u ownerUserId');
+/**
+ * Resolves the owner (by user id, from the verified chat turn) and checks: active, a company inside the
+ * key scope and the "Mis tableros" subprocess.
+ */
+export async function resolveOwner(scope: AuthScope, userId: string): Promise<Owner> {
+  const id = String(userId ?? '').trim();
+  if (!id) throw new DashboardRejection('no pude identificar a la persona que le escribe');
   const users = await queryReadOnly<{ id: string; email: string; name: string | null; role: string | null; isActive: boolean | null }>(
-    email
-      ? Prisma.sql`SELECT TOP 1 id, email, name, role, isActive FROM [user] WHERE LOWER(LTRIM(RTRIM(email))) = ${email}`
-      : Prisma.sql`SELECT TOP 1 id, email, name, role, isActive FROM [user] WHERE id = ${id}`
+    Prisma.sql`SELECT TOP 1 id, email, name, role, isActive FROM [user] WHERE id = ${id}`
   );
   const u = users[0];
-  if (!u || u.isActive === false) throw new DashboardRejection('la persona no existe o está inactiva en SynerLink');
+  if (!u || u.isActive === false) throw new DashboardRejection('la persona que le escribe no existe o está inactiva en SynerLink');
   const [companies, departments, subprocesses] = await Promise.all([
     queryReadOnly<{ id_company: number; company: string }>(Prisma.sql`
       SELECT cu.id_company, c.company FROM company_user cu INNER JOIN company c ON c.id_company = cu.id_company WHERE cu.id_user = ${u.id}`),
@@ -85,11 +112,16 @@ export async function resolveOwner(scope: AuthScope, args: { ownerEmail?: string
        WHERE cu.id_user = ${u.id}`),
   ]);
   const companyIds = [...new Set(companies.map((c) => Number(c.id_company)))];
+  const companyList = [...new Set(companies.map((c) => String(c.company ?? '').trim()).filter(Boolean))].join(', ') || 'ninguna';
   if (!scope.allCompanies && !companyIds.some((c) => scope.companyIds.includes(c))) {
-    throw new DashboardRejection('la persona no pertenece a ninguna empresa del alcance de esta llave');
+    throw new DashboardRejection(
+      `la llave de este asistente no incluye ninguna empresa de la persona (empresas de la persona: ${companyList}). Un administrador de SynerLink debe agregar la empresa en Permisos API del asistente.`
+    );
   }
   if (!subprocesses.some((s) => (s.subprocess_url ?? '').trim().toLowerCase() === MY_DASHBOARDS_URL)) {
-    throw new DashboardRejection('la persona no tiene habilitado Mis tableros');
+    throw new DashboardRejection(
+      `a la persona le falta el subproceso Mis tableros (${MY_DASHBOARDS_URL}) en su empresa (${companyList}). Pídalo a un administrador de SynerLink.`
+    );
   }
   return {
     id: u.id,
@@ -139,14 +171,78 @@ export async function ownerCatalogPolicies(owner: Owner): Promise<Map<string, Ca
   }
 }
 
-export async function ownerAllowedSources(owner: Owner, catalogKeys: ReadonlySet<string> = new Set()): Promise<CatalogRow[]> {
+export interface OwnerSources {
+  allowed: CatalogRow[];
+  /** Sources that exist (active, served by the app) but the owner may not use, with the missing rule. */
+  denied: SourceDenial[];
+}
+
+/** Names of the companies, departments and subprocesses referenced by the access rules. */
+async function accessNames(catalog: readonly CatalogRow[], rules: readonly AccessRuleRow[]): Promise<AccessNames> {
+  const ids = (xs: (number | null)[]) => [...new Set(xs.filter((x): x is number => x !== null).map(Number))];
+  const companyIds = ids([...rules.map((r) => r.id_company), ...catalog.map((c) => c.id_company)]);
+  const departmentIds = ids(rules.map((r) => r.id_department));
+  const subprocessIds = ids(rules.map((r) => r.id_subprocess));
+  const [companies, departments, subprocesses] = await Promise.all([
+    companyIds.length
+      ? queryReadOnly<{ id: number; name: string }>(Prisma.sql`SELECT id_company AS id, company AS name FROM company WHERE id_company IN (${Prisma.join(companyIds)})`)
+      : Promise.resolve([]),
+    departmentIds.length
+      ? queryReadOnly<{ id: number; name: string }>(Prisma.sql`SELECT id_department AS id, department AS name FROM department WHERE id_department IN (${Prisma.join(departmentIds)})`)
+      : Promise.resolve([]),
+    subprocessIds.length
+      ? queryReadOnly<{ id: number; name: string }>(Prisma.sql`SELECT id_subprocess AS id, subprocess AS name FROM subprocess WHERE id_subprocess IN (${Prisma.join(subprocessIds)})`)
+      : Promise.resolve([]),
+  ]);
+  const toMap = (rows: { id: number; name: string }[]) => new Map(rows.map((r) => [Number(r.id), String(r.name ?? '')]));
+  return { companies: toMap(companies), departments: toMap(departments), subprocesses: toMap(subprocesses) };
+}
+
+export async function ownerSources(owner: Owner, catalogKeys: ReadonlySet<string> = new Set()): Promise<OwnerSources> {
   const [catalog, rules] = await Promise.all([
     queryReadOnly<CatalogRow>(Prisma.sql`
       SELECT id_data_source, source_key, label, description, owner_area, company_scope, id_company, active FROM data_source`),
     queryReadOnly<AccessRuleRow>(Prisma.sql`
       SELECT id_data_source, id_company, id_department, id_subprocess, user_role, id_user FROM data_source_access`),
   ]);
-  return allowedSources(catalog, rules, owner.facts, catalogKeys);
+  const allowed = allowedSources(catalog, rules, owner.facts, catalogKeys);
+  const allowedKeys = new Set(allowed.map((s) => s.source_key));
+  const candidates = catalog.filter((c) => !allowedKeys.has(c.source_key));
+  let denied: SourceDenial[] = [];
+  if (candidates.length > 0) {
+    const names = await accessNames(candidates, rules.filter((r) => candidates.some((c) => c.id_data_source === r.id_data_source)));
+    denied = candidates
+      .map((c) => explainSourceDenial(c, rules, owner.facts, names, catalogKeys))
+      .filter((d): d is SourceDenial => d !== null);
+  }
+  return { allowed, denied };
+}
+
+export async function ownerAllowedSources(owner: Owner, catalogKeys: ReadonlySet<string> = new Set()): Promise<CatalogRow[]> {
+  return (await ownerSources(owner, catalogKeys)).allowed;
+}
+
+/** Spanish rejection for a definition that uses sources the owner may not use. */
+export function deniedSourcesMessage(keys: readonly string[], denied: readonly SourceDenial[]): string {
+  const parts = keys.map((key) => {
+    const d = denied.find((x) => x.key === key);
+    if (!d) return `la fuente "${key}" no existe en el Catálogo de datos o no está activa`;
+    return `la persona no tiene permiso a la fuente "${d.label}" (${d.key}): ${d.reason}`;
+  });
+  return `${parts.join('. ')}. Pídalo a un administrador de SynerLink (Catálogo de datos > acceso de la fuente) o use solo las fuentes de dashboard_sources_list.`;
+}
+
+/** The person of the turn: from the verified chat message, never from a typed e-mail. */
+async function turnOwner(ctx: Ctx, args: { conversation_id: number; message_id: number }): Promise<Owner> {
+  let idUser: string;
+  try {
+    const turn = await (ctx.resolveTurn ?? resolverTurnoProyectos)(ctx.scope, args.conversation_id, args.message_id);
+    idUser = turn.concesion.idUser;
+  } catch (err) {
+    if (err instanceof ProyectosRechazo) throw new DashboardRejection(err.message);
+    throw err;
+  }
+  return resolveOwner(ctx.scope, idUser);
 }
 
 function textResult(data: unknown, isError = false) {
@@ -154,12 +250,11 @@ function textResult(data: unknown, isError = false) {
 }
 
 const ownerArgs = {
-  ownerEmail: z.string().trim().email().max(255).optional().describe('Correo de la persona dueña del tablero (preferido).'),
-  ownerUserId: z.string().trim().min(1).max(255).optional().describe('Id de usuario de la persona dueña (si no hay correo).'),
+  conversation_id: z.number().int().positive().describe('conversation_id EXACTO del mensaje que está atendiendo (cabecera del canal de SynerLink). La persona dueña es el autor de ese mensaje.'),
+  message_id: z.number().int().positive().describe('message_id EXACTO del mensaje que está atendiendo. Nunca escriba un correo: el servidor deduce la persona del mensaje.'),
 };
 
 export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
-  const allowed = new Set(ctx.scope.allowedTools ?? []);
   const base = (tool: string, params: unknown) => ({
     ts: new Date().toISOString(),
     agent: ctx.scope.agent,
@@ -169,17 +264,17 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
     params,
   });
 
-  if (allowed.has('dashboard_sources_list')) {
+  if (dashboardToolEnabled(ctx.scope, 'dashboard_sources_list')) {
     server.tool(
       'dashboard_sources_list',
-      'Mis tableros (LECTURA). Devuelve SOLO los orígenes de datos que la persona dueña puede usar en sus tableros personales, con sus parámetros, y la guía del lenguaje de la página. Úselo antes de dashboard_save.',
+      'Mis tableros (LECTURA). Devuelve los orígenes de datos que la persona que le escribe puede usar en sus tableros personales, con sus parámetros, y la guía del lenguaje de la página. En deniedSources lista las fuentes que existen pero NO le están permitidas y la regla de acceso que le falta (empresa, departamento, subproceso, rol o usuario). Pase el conversation_id y el message_id del mensaje que atiende. Úselo antes de dashboard_save.',
       ownerArgs,
       async (args) => {
         const audit = base('dashboard_sources_list', args);
         try {
-          const owner = await resolveOwner(ctx.scope, args);
+          const owner = await turnOwner(ctx, args);
           const policies = await ownerCatalogPolicies(owner);
-          const sources = await ownerAllowedSources(owner, new Set(policies.keys()));
+          const { allowed: sources, denied } = await ownerSources(owner, new Set(policies.keys()));
           await ctx.audit.log({ ...audit, outcome: 'ok', rows: sources.length });
           return textResult({
             owner: { id: owner.id, email: owner.email, name: owner.name },
@@ -213,6 +308,9 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
                 measures: SOURCE_MODELS[s.source_key]?.measureAggregations ?? {},
               };
             }),
+            deniedSources: denied.map((d) => ({ key: d.key, label: d.label, ownerArea: d.ownerArea, reason: d.reason, missingRules: d.missingRules })),
+            deniedHelp:
+              'Las fuentes de deniedSources existen pero la persona no las puede usar. Si las pide, explíquele la regla que le falta y que la solicite a un administrador de SynerLink (Catálogo de datos > acceso de la fuente).',
             guide: pageGuide(),
           });
         } catch (err) {
@@ -224,22 +322,22 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
     );
   }
 
-  if (allowed.has('dashboard_get')) {
+  if (dashboardToolEnabled(ctx.scope, 'dashboard_get')) {
     server.tool(
       'dashboard_get',
-      'Mis tableros (LECTURA). Devuelve la definición ACTUAL (OpenUI Lang) y las últimas versiones de un tablero de la persona dueña, para editarlo: cambie la definición y guárdela con dashboard_save (pageId) como una versión NUEVA. No devuelve datos.',
+      'Mis tableros (LECTURA). Devuelve la definición ACTUAL (OpenUI Lang) y las últimas versiones de un tablero de la persona que le escribe (conversation_id + message_id del mensaje que atiende), para editarlo: cambie la definición y guárdela con dashboard_save (pageId) como una versión NUEVA. No devuelve datos.',
       {
         ...ownerArgs,
         pageId: z.number().int().positive().describe('Id del tablero (el número de /process/my-dashboards/<id>).'),
       },
       async (args) => {
-        const audit = base('dashboard_get', { ownerEmail: args.ownerEmail, ownerUserId: args.ownerUserId, pageId: args.pageId });
+        const audit = base('dashboard_get', { conversation_id: args.conversation_id, message_id: args.message_id, pageId: args.pageId });
         try {
-          const owner = await resolveOwner(ctx.scope, args);
+          const owner = await turnOwner(ctx, args);
           const pages = await queryReadOnly<{ id_page: number; title: string; owner_user_id: string; status: string; current_version_id: number | null; theme: string | null }>(Prisma.sql`
             SELECT id_page, title, owner_user_id, status, current_version_id, theme FROM generated_page WHERE id_page = ${args.pageId}`);
           const page = pages[0];
-          if (!page || page.status !== 'active' || page.owner_user_id !== owner.id) throw new DashboardRejection('el tablero no existe o no es de esa persona');
+          if (!page || page.status !== 'active' || page.owner_user_id !== owner.id) throw new DashboardRejection(`el tablero #${args.pageId} no existe o no es de la persona que le escribe`);
           const versions = await queryReadOnly<{ id_version: number; version: number; spec: string; created_by_agent: string | null; created_at: Date }>(Prisma.sql`
             SELECT TOP 10 id_version, version, spec, created_by_agent, created_at FROM generated_page_version WHERE id_page = ${page.id_page} ORDER BY version DESC`);
           const current = versions.find((v) => v.id_version === page.current_version_id) ?? null;
@@ -269,10 +367,10 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
     );
   }
 
-  if (allowed.has('dashboard_save') && ctx.scope.agentCode) {
+  if (dashboardToolEnabled(ctx.scope, 'dashboard_save')) {
     server.tool(
       'dashboard_save',
-      'Mis tableros (ESCRITURA acotada). Valida la definición (OpenUI Lang con Stack, SourceTable, SourceChart, SourceStat, PivotTable, Slicer y DateRange) y que cada origen de datos esté permitido para la persona dueña, y la guarda como tablero PRIVADO de esa persona. No guarda datos: al abrir el tablero, SynerLink consulta los datos con los permisos de quien lo ve. Para compartirlo, la persona usa Compartir en SynerLink (crea una solicitud). Devuelve el enlace /process/my-dashboards/<id>.',
+      'Mis tableros (ESCRITURA acotada). Valida la definición (OpenUI Lang con Stack, SourceTable, SourceChart, SourceStat, PivotTable, Slicer y DateRange) y que cada origen de datos esté permitido para la persona que le escribe (conversation_id + message_id del mensaje que atiende), y la guarda como tablero PRIVADO de esa persona. Si una fuente no le está permitida, el rechazo dice qué regla de acceso le falta. No guarda datos: al abrir el tablero, SynerLink consulta los datos con los permisos de quien lo ve. Para compartirlo, la persona usa Compartir en SynerLink (crea una solicitud). Devuelve el enlace /process/my-dashboards/<id>.',
       {
         ...ownerArgs,
         title: z.string().trim().min(1).max(PAGE_POLICY.maxTitleChars).describe('Título del tablero.'),
@@ -289,19 +387,32 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
           .describe('Para guardar una NUEVA VERSIÓN de un tablero existente de la misma persona (nunca sobrescribe: la persona puede deshacerla). Lea antes la definición actual con dashboard_get.'),
       },
       async (args) => {
-        const audit = base('dashboard_save', { ownerEmail: args.ownerEmail, ownerUserId: args.ownerUserId, title: args.title, pageId: args.pageId, characters: args.definition.length });
+        const audit = base('dashboard_save', {
+          conversation_id: args.conversation_id,
+          message_id: args.message_id,
+          title: args.title,
+          pageId: args.pageId,
+          characters: args.definition.length,
+        });
         try {
-          const owner = await resolveOwner(ctx.scope, args);
+          const owner = await turnOwner(ctx, args);
+          const agentCode = codigoAgente(ctx.scope);
           const title = cleanTitle(args.title);
           if (!title) throw new DashboardRejection('falta el título');
           const spec = args.definition.replace(/\r\n/g, '\n').trim();
           const policies = await ownerCatalogPolicies(owner);
-          const sources = await ownerAllowedSources(owner, new Set(policies.keys()));
-          const check = checkPageDefinition(spec, new Set(sources.map((s) => s.source_key)), {
+          const { allowed: sources, denied } = await ownerSources(owner, new Set(policies.keys()));
+          const allowedKeys = new Set(sources.map((s) => s.source_key));
+          const check = checkPageDefinition(spec, allowedKeys, {
             params: Object.fromEntries([...policies].map(([k, p]) => [k, p.schema])),
             models: Object.fromEntries([...policies].map(([k, p]) => [k, p.model])),
           });
-          if (!check.ok) throw new DashboardRejection(check.reason);
+          if (!check.ok && check.status === 403) {
+            const used = [...spec.matchAll(/\b(?:SourceTable|SourceChart|SourceStat|PivotTable|SourceInsights)\(\s*"([a-z][a-z0-9_]{1,63})"/g)].map((m) => m[1]!);
+            const deniedKeys = [...new Set(used)].filter((k) => !allowedKeys.has(k));
+            throw new DashboardRejection(deniedKeys.length > 0 ? deniedSourcesMessage(deniedKeys, denied) : check.reason);
+          }
+          if (!check.ok) throw new DashboardRejection(`la definición no es válida: ${check.reason}`);
           const themeCheck = checkThemeKey(args.theme, owner.companyNames);
           if (!themeCheck.ok) throw new DashboardRejection(themeCheck.reason);
           const theme = themeCheck.theme;
@@ -323,7 +434,7 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
               if (Number(count[0]?.n ?? 0) >= PAGE_POLICY.pagesPerOwner) throw new DashboardRejection(`la persona ya tiene ${PAGE_POLICY.pagesPerOwner} tableros activos`);
               const created = await tx.$queryRaw<{ id_page: number }[]>(Prisma.sql`
                 INSERT INTO generated_page (title, owner_user_id, author_agent_code, status, theme)
-                OUTPUT INSERTED.id_page VALUES (${title}, ${owner.id}, ${ctx.scope.agentCode}, N'active', ${theme})`);
+                OUTPUT INSERTED.id_page VALUES (${title}, ${owner.id}, ${agentCode}, N'active', ${theme})`);
               pageId = Number(created[0]?.id_page);
             }
             const last = await tx.$queryRaw<{ v: number | null }[]>(Prisma.sql`SELECT MAX(version) AS v FROM generated_page_version WHERE id_page = ${pageId}`);
@@ -331,7 +442,7 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
             const hash = createHash('sha256').update(spec, 'utf8').digest('hex');
             const v = await tx.$queryRaw<{ id_version: number }[]>(Prisma.sql`
               INSERT INTO generated_page_version (id_page, version, spec, spec_hash, library_version, created_by, created_by_agent)
-              OUTPUT INSERTED.id_version VALUES (${pageId}, ${version}, ${spec}, ${hash}, ${PAGE_LIBRARY_VERSION}, ${owner.id}, ${ctx.scope.agentCode})`);
+              OUTPUT INSERTED.id_version VALUES (${pageId}, ${version}, ${spec}, ${hash}, ${PAGE_LIBRARY_VERSION}, ${owner.id}, ${agentCode})`);
             const idVersion = Number(v[0]?.id_version);
             for (const key of check.sourceKeys) {
               await tx.$executeRaw(Prisma.sql`INSERT INTO generated_page_data_source (id_version, source_key) VALUES (${idVersion}, ${key})`);
@@ -344,7 +455,7 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
                WHERE id_page = ${pageId}`);
             await tx.$executeRaw(Prisma.sql`
               INSERT INTO data_source_query_log (event, id_page, viewer_user_id, agent_code, detail)
-              VALUES (N'save', ${pageId}, ${owner.id}, ${ctx.scope.agentCode}, ${`mcp v${version} ${check.sourceKeys.join(',')}`.slice(0, 400)})`);
+              VALUES (N'save', ${pageId}, ${owner.id}, ${agentCode}, ${`mcp v${version} ${check.sourceKeys.join(',')}`.slice(0, 400)})`);
             return { pageId, version };
           });
           await ctx.audit.log({ ...audit, outcome: 'ok', rows: 1 });

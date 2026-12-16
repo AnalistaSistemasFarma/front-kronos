@@ -730,11 +730,11 @@ export default function ApiClientModal({
         {isPage ? (
           <header className={s.clientPageHeader}>
             <div style={{ minWidth: 0 }}>
-              {/* Retroceso: vuelve a la lista de API SAP (si hay cambios sin guardar, pide confirmación). */}
+              {/* Back: returns to the Nexo GSS list (asks for confirmation if there are unsaved changes). */}
               <nav aria-label='Ruta' className={s.clientPageCrumbs}>
                 <button type='button' className={s.clientPageBack} onClick={requestClose} disabled={saving}>
                   <IconArrowLeft size={16} aria-hidden />
-                  API SAP
+                  Nexo GSS
                 </button>
                 <IconChevronRight size={14} aria-hidden />
                 <span>Clientes de API</span>

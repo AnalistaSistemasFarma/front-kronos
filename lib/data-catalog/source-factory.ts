@@ -25,7 +25,9 @@ import type { CatalogField, CatalogSourceConfig } from './types';
 import { VALUE_MAPS, valueMapResolver, type ValueMapRow } from './value-maps';
 import { baseHeadersPath, baseRanges, indexBaseHeaders, type BaseHeader, type BaseRef } from './sap-links';
 import { attachLines, isSapLineColumn, paymentInvoiceType, lookupsNeeded, SAP_FAMILIES, sapDocumentRows, sapFamilyPaths, type SapCrossjoinRow, type SapDocument, type SapLookups } from './sap-documents';
-import { sapViewPath } from './sap-views';
+import { SAP_VIEW_EXTRA_COLUMNS, sapViewPath } from './sap-views';
+import { NEXO_MAX_ROWS, nexoCompanyKey, nexoViewQuery } from './nexo-views';
+import { compareWeeks, weekLabel } from '../my-dashboards/week';
 
 /** Read-only Service Layer access (the same path as olp_sales_summary). */
 export interface CatalogSapDeps {
@@ -70,6 +72,43 @@ async function loadSapViewRows(config: CatalogSourceConfig, viewer: Viewer, wind
   return { rows, truncated: truncated || rows.length > cap, companyId: read === 1 ? lastCompany : null };
 }
 
+/** Read-only access to the views published by Nexo GSS (lib/nexo-gss/read.ts). */
+export interface CatalogNexoDeps {
+  enabled: boolean;
+  /** SynerLink companies (id + dbo.company name); each one is mapped to its Nexo GSS key. */
+  companies(): Promise<Array<{ id: number; name: string }>>;
+  /** One company: rows, or not_found when the view is not published for that company. */
+  readView(companyKey: string, view: string, query: string, actor: string | null): Promise<{ status: 'ok'; rows: Array<Record<string, unknown>> } | { status: 'not_found' }>;
+}
+
+/**
+ * Rows of a nexo_view origin (./nexo-views.ts): the view read through Nexo GSS for each viewer
+ * company that has a Nexo GSS key, one after another. A company where the view is not published
+ * answers 404 and is skipped; any other failure stops the read (never half the data silently).
+ */
+async function loadNexoViewRows(config: CatalogSourceConfig, viewer: Viewer, window: { from: string; to: string } | null, columns: readonly string[], nexo: CatalogNexoDeps): Promise<{ rows: Array<Record<string, unknown>>; truncated: boolean; companyId: number | null }> {
+  if (!nexo.enabled) throw new SourceUserError('Nexo GSS no está configurado en este ambiente.', 503);
+  if (config.rules.length === 0) return { rows: [], truncated: false, companyId: null };
+  let allowed = viewer.companyIds;
+  for (const r of config.rules) if (r.type === 'company' && r.mapping.companies?.length) allowed = allowed.filter((c) => r.mapping.companies!.includes(c));
+  const companies = (await nexo.companies()).filter((c) => allowed.includes(c.id));
+  const query = nexoViewQuery(columns, config.dateColumn, window, SAP_VIEW_EXTRA_COLUMNS.map((c) => c.name));
+  const cap = Math.min(config.maxFacts, NEXO_MAX_ROWS);
+  const rows: Array<Record<string, unknown>> = [];
+  let read = 0;
+  let lastCompany: number | null = null;
+  for (const company of companies) {
+    const key = nexoCompanyKey(company.name);
+    if (!key) continue;
+    const got = await nexo.readView(key, config.object, query, viewer.email || null);
+    if (got.status === 'not_found') continue;
+    for (const r of got.rows) rows.push({ ...r, CompanyId: company.id, CompanyName: company.name });
+    read += 1;
+    lastCompany = company.id;
+  }
+  return { rows, truncated: rows.length > cap, companyId: read === 1 ? lastCompany : null };
+}
+
 export interface CatalogRuntimeDeps {
   /** Runs a read-only query on an allowlisted connection (./connections.ts). */
   exec(connection: string, q: CatalogSqlQuery): Promise<Array<Record<string, unknown>>>;
@@ -77,6 +116,8 @@ export interface CatalogRuntimeDeps {
   departmentsOf(userId: string): Promise<number[]>;
   /** sap_documents origins. */
   sap?: CatalogSapDeps;
+  /** nexo_view origins. */
+  nexo?: CatalogNexoDeps;
   now?(): Date;
 }
 
@@ -187,7 +228,7 @@ async function loadSapRows(
 export interface BuiltCatalogSource {
   definition: SourceDefinition;
   config: CatalogSourceConfig;
-  /** Visible to whoever may use the source (plus month/date/group/count of the static views). */
+  /** Visible to whoever may use the source (plus the date dimensions and group/count of the static views). */
   normalKeys: string[];
   /** Visible only with can_view_sensitive. */
   sensitiveKeys: string[];
@@ -197,6 +238,8 @@ export interface BuiltCatalogSource {
 const MODEL_PARAM_KEYS = ['groupBy', 'measure', 'agg', 'drill', 'sparkline', 'rows', 'columns', 'values', 'series', 'sort', 'compare', 'calc', 'measures', 'top'];
 /** Columns of the static views (group/count) and the date dimensions the factory adds. */
 export const STATIC_KEYS = ['group', 'count'] as const;
+/** Dimensions every catalog source with a date column derives from it (same order as the model). */
+export const DATE_DERIVED_KEYS = ['month', 'week', 'date', 'year', 'month_of_year'] as const;
 /** Values of the month_of_year dimension, in calendar order. */
 export const MONTH_NAMES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'] as const;
 /** Years in ascending order (2000–2049), so year series and rows read left to right. */
@@ -254,6 +297,8 @@ export function buildModel(config: CatalogSourceConfig): SourceModel {
     });
   if (config.dateColumn) {
     dimensions.push({ key: 'month', label: 'Mes', filterable: true, groupable: true, kind: 'month' });
+    // ISO week (Monday start) of the date column, Bogotá calendar: "Sem 49 · 30 nov" (../my-dashboards/week.ts).
+    dimensions.push({ key: 'week', label: 'Semana', filterable: true, groupable: true, kind: 'week' });
     dimensions.push({ key: 'date', label: 'Fecha', filterable: false, groupable: true, kind: 'date' });
     // Year and month of the year: year-over-year charts and tables (series "year", rows "month_of_year").
     dimensions.push({ key: 'year', label: 'Año', filterable: true, groupable: true, kind: 'text', order: YEAR_ORDER });
@@ -323,7 +368,7 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
   const shape = paramsShapeOf(config, model);
   const paramsSchema = buildCatalogParamsSchema(shape);
   const visible = visibleFields(config);
-  const dateKeys = config.dateColumn ? ['month', 'date', 'year', 'month_of_year'] : [];
+  const dateKeys = config.dateColumn ? [...DATE_DERIVED_KEYS] : [];
   const normalKeys = [...visible.filter((f) => f.sensitivity === 'normal').map((f) => f.key), ...dateKeys, ...STATIC_KEYS];
   const sensitiveKeys = visible.filter((f) => f.sensitivity === 'sensitive').map((f) => f.key);
   const now = () => deps.now?.() ?? new Date();
@@ -349,6 +394,14 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
       const w = config.dateColumn ? { from: req.window.from < earliestSap ? earliestSap : req.window.from, to: req.window.to } : null;
       const viewRows = await loadSapViewRows(config, viewer, w, columns, deps.sap);
       return { facts: toFacts(viewRows.rows.slice(0, config.maxFacts), fields), truncated: viewRows.truncated, companyId: viewRows.companyId };
+    }
+    if (config.originType === 'nexo_view') {
+      if (!deps.nexo) throw new SourceUserError('Nexo GSS no está disponible.', 503);
+      const earliestNexo = salesWindow(config.maxLookbackMonths, now()).from;
+      const w = config.dateColumn ? { from: req.window.from < earliestNexo ? earliestNexo : req.window.from, to: req.window.to } : null;
+      const viewRows = await loadNexoViewRows(config, viewer, w, columns, deps.nexo);
+      const cap = Math.min(config.maxFacts, NEXO_MAX_ROWS);
+      return { facts: toFacts(viewRows.rows.slice(0, cap), fields), truncated: viewRows.truncated, companyId: viewRows.companyId };
     }
     if (config.originType === 'sap_documents') {
       if (!deps.sap) throw new SourceUserError('Las fuentes de SAP no están disponibles.', 503);
@@ -399,6 +452,7 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
         const day = dateOnly(lower[config.dateColumn.toLowerCase()]);
         fact.date = day;
         fact.month = day ? day.slice(0, 7) : null;
+        fact.week = weekLabel(day);
         fact.year = day ? day.slice(0, 4) : null;
         fact.month_of_year = day ? MONTH_NAMES[Number(day.slice(5, 7)) - 1] ?? null : null;
       }
@@ -466,7 +520,8 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
       if (dim.order?.length) {
         const rank = (v: string) => (dim.order!.indexOf(v) < 0 ? dim.order!.length : dim.order!.indexOf(v));
         groups.sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0], 'es'));
-      } else if (dim.kind === 'month' || dim.kind === 'date') groups.sort((a, b) => a[0].localeCompare(b[0]));
+      } else if (dim.kind === 'week') groups.sort((a, b) => compareWeeks(a[0], b[0]));
+      else if (dim.kind === 'month' || dim.kind === 'date') groups.sort((a, b) => a[0].localeCompare(b[0]));
       else groups.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'es'));
       const groupCap = Math.min(cap, 60);
       const truncated = set.truncated || groups.length > groupCap;

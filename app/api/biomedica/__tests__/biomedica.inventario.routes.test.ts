@@ -71,7 +71,7 @@ describe('Rutas del inventario biomédico', () => {
     m.resumenInventario.mockResolvedValue({ total: 1 });
     const res = await inventario.GET(get('/x?company=3&q=SK&estado=bodega&cliente=PISA&ciudad=Bogot%C3%A1&codigo=4053677&page=2&pageSize=100&resumen=1'));
     expect(await res.json()).toEqual({ total: 1, page: 2, pageSize: 100, equipos: [{ id: 1 }], resumen: { total: 1 } });
-    expect(m.listEquipos.mock.calls[0][2]).toEqual({ q: 'SK', estado: 'bodega', cliente: 'PISA', ciudad: 'Bogotá', codigo: '4053677', page: '2', pageSize: '100' });
+    expect(m.listEquipos.mock.calls[0][2]).toEqual({ q: 'SK', estado: 'bodega', cliente: 'PISA', ciudad: 'Bogotá', cities: null, codigo: '4053677', page: '2', pageSize: '100' });
     await inventario.GET(get('/x?company=3'));
     expect(m.resumenInventario).toHaveBeenCalledTimes(1);
     m.idsFiltrados.mockResolvedValue([1, 2]);

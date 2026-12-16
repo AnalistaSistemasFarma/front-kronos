@@ -81,7 +81,9 @@ function scopeFromFileEntry(matched: ApiKeyEntry): AuthScope {
     role: matched.role,
     allCompanies,
     companyIds: allCompanies ? [] : [...(matched.companyIds as number[])],
-    ...(matched.allowedTools ? { allowedTools: [...matched.allowedTools] } : {}),
+    ...(matched.allowedTools
+      ? { allowedTools: withDefaultDashboardTools(matched.allowedTools, matched.agentCode, { canWrite: true }) }
+      : {}),
     ...(matched.agentCode ? { agentCode: matched.agentCode } : {}),
     ...(matched.usuarios ? { usuarios: structuredClone(matched.usuarios) } : {}),
   };
@@ -105,8 +107,42 @@ export function toolRequiresAgentCode(name: string): boolean {
     name === 'chat_enviar_mensaje_usuario' ||
     name === 'kronos_create_sales_offer_draft' ||
     /^correo_/.test(name) ||
-    /^proyectos?_/.test(name)
+    /^proyectos?_/.test(name) ||
+    // dashboard_* resolve the person from the chat turn of the key's agent (src/tools/dashboards.ts).
+    /^dashboard_/.test(name)
   );
+}
+
+/** "My dashboards" tools ("Editar con IA"). Mirror of DASHBOARD_TOOLS in src/tools/dashboards.ts. */
+export const DASHBOARD_TOOL_NAMES = ['dashboard_sources_list', 'dashboard_get', 'dashboard_save'] as const;
+/** The read-only subset: a client in read-only mode gets only these by default. */
+export const DASHBOARD_READ_TOOL_NAMES: readonly string[] = ['dashboard_sources_list', 'dashboard_get'];
+
+/**
+ * Central switch (2026-12-15): MCP_DASHBOARD_TOOLS_DEFAULT=off turns the default grant off; then only keys
+ * that list the tools explicitly get them. Anything else (or unset) = on. Read when a scope is built.
+ */
+export function dashboardToolsDefaultOn(env: NodeJS.ProcessEnv = process.env): boolean {
+  const value = String(env.MCP_DASHBOARD_TOOLS_DEFAULT ?? 'on').trim().toLowerCase();
+  return !['off', '0', 'false', 'no'].includes(value);
+}
+
+/**
+ * Default grant: every key with an agentCode gets the dashboard tools without listing them one by one.
+ * dashboard_save only when the client may write (database clients in 'escritura' mode; file keys always).
+ * Keys without agentCode get nothing by default (the tools need the agent to resolve the chat turn).
+ */
+export function withDefaultDashboardTools(
+  allowedTools: readonly string[],
+  agentCode: string | null | undefined,
+  opts: { canWrite: boolean },
+  env: NodeJS.ProcessEnv = process.env
+): string[] {
+  const out = [...allowedTools];
+  if (!agentCode || !dashboardToolsDefaultOn(env)) return out;
+  const extra = opts.canWrite ? DASHBOARD_TOOL_NAMES : DASHBOARD_READ_TOOL_NAMES;
+  for (const t of extra) if (!out.includes(t)) out.push(t);
+  return out;
 }
 
 /**
@@ -124,10 +160,13 @@ export function scopeFromDbEntry(entry: DbApiKeyEntry): AuthScope {
     allCompanies: entry.allCompanies,
     companyIds: entry.allCompanies ? [] : [...entry.companyIds],
     // SIEMPRE lista blanca (aunque esté vacía): una llave de la base nunca es «sin restricción».
-    allowedTools: (entry.agentCode
-      ? [...entry.allowedTools]
-      : entry.allowedTools.filter((t) => !toolRequiresAgentCode(t))
-    ).filter((t) => !FILE_KEY_ONLY_TOOLS.has(t)),
+    allowedTools: withDefaultDashboardTools(
+      (entry.agentCode ? [...entry.allowedTools] : entry.allowedTools.filter((t) => !toolRequiresAgentCode(t))).filter(
+        (t) => !FILE_KEY_ONLY_TOOLS.has(t)
+      ),
+      entry.agentCode,
+      { canWrite: entry.canWrite === true }
+    ),
     ...(entry.agentCode ? { agentCode: entry.agentCode } : {}),
   };
 }

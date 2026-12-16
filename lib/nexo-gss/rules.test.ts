@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  mergeServerCatalogs,
+  parseServerCatalogResponse,
   REPORT_PASSWORD_ALPHABET,
   REPORT_PASSWORD_LENGTH,
   buildReportConfigBody,
@@ -205,5 +207,55 @@ describe('Nexo GSS: columnas de una vista', () => {
     ]);
     expect(parseViewColumnsResponse({ value: [{ type: 'x' }] })).toBeNull();
     expect(parseViewColumnsResponse({ error: { code: 404 } })).toBeNull();
+  });
+});
+
+describe('parseServerCatalogResponse', () => {
+  const body = {
+    views: [{ name: 'OLP_InventarioB1SLQuery', companies: ['ONELATAM'], fields: ['Llave', 'ItemCode'], order: 'Llave' }],
+    users: [{ name: 'reporte-inventario-olp', company: 'ONELATAM', views: ['OLP_InventarioB1SLQuery'] }],
+  };
+
+  it('reads the views and users configured on the Nexo GSS server', () => {
+    expect(parseServerCatalogResponse(body)).toEqual({
+      views: [{ ...body.views[0], servers: [] }],
+      users: [{ ...body.users[0], servers: [] }],
+    });
+    expect(parseServerCatalogResponse({ views: [], users: [] })).toEqual({ views: [], users: [] });
+  });
+
+  it('rejects unexpected shapes', () => {
+    expect(parseServerCatalogResponse(null)).toBeNull();
+    expect(parseServerCatalogResponse({ views: [] })).toBeNull();
+    expect(parseServerCatalogResponse({ ...body, views: [{ ...body.views[0], name: 'OUSR' }] })).toBeNull();
+    expect(parseServerCatalogResponse({ ...body, views: [{ ...body.views[0], fields: 'Llave' }] })).toBeNull();
+    expect(parseServerCatalogResponse({ ...body, users: [{ name: '', company: 'ONELATAM', views: [] }] })).toBeNull();
+  });
+
+  it('never carries extra properties such as a hash', () => {
+    const parsed = parseServerCatalogResponse({ ...body, users: [{ ...body.users[0], hash: 'x' }] });
+    expect(parsed?.users[0]).not.toHaveProperty('hash');
+  });
+});
+
+describe('mergeServerCatalogs', () => {
+  const view = { name: 'OLP_InventarioB1SLQuery', companies: ['ONELATAM'], fields: ['Llave'], order: 'Llave', servers: [] };
+  const user = { name: 'reporte-inventario-olp', company: 'ONELATAM', views: ['OLP_InventarioB1SLQuery'], servers: [] };
+
+  it('lists each view once with every server that has it, and users only where they exist', () => {
+    const merged = mergeServerCatalogs([
+      { server: 'Pruebas (.230)', catalog: { views: [view], users: [] } },
+      { server: 'Espejo (.09)', catalog: { views: [view], users: [user] } },
+    ]);
+    expect(merged.views).toEqual([{ ...view, servers: ['Pruebas (.230)', 'Espejo (.09)'] }]);
+    expect(merged.users).toEqual([{ ...user, servers: ['Espejo (.09)'] }]);
+  });
+
+  it('keeps apart a user that differs between servers', () => {
+    const merged = mergeServerCatalogs([
+      { server: 'A', catalog: { views: [], users: [user] } },
+      { server: 'B', catalog: { views: [], users: [{ ...user, views: ['OLP_IND_VentasB1SLQuery'] }] } },
+    ]);
+    expect(merged.users.map((u) => u.servers)).toEqual([['A'], ['B']]);
   });
 });

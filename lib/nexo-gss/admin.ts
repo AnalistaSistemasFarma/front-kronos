@@ -6,7 +6,7 @@ import 'server-only';
 import { NextResponse } from 'next/server';
 import { NO_STORE, adminErrorResponse } from '../api-permissions/access';
 import { isUniqueViolation } from '../api-permissions/db';
-import { ReportConflictError, isMissingReportTablesError } from './db';
+import { ReportConflictError, isMissingReportTablesError, isMissingViewPeopleTableError } from './db';
 
 export function reportErrorResponse(error: unknown, context: string, duplicateMessage: string): NextResponse {
   if (error instanceof ReportConflictError) {
@@ -14,6 +14,13 @@ export function reportErrorResponse(error: unknown, context: string, duplicateMe
   }
   if (isUniqueViolation(error)) {
     return NextResponse.json({ error: duplicateMessage }, { status: 409, headers: NO_STORE });
+  }
+  if (isMissingViewPeopleTableError(error)) {
+    console.error(`[nexo-gss] Error (${context}): falta nexo_report_view_person`);
+    return NextResponse.json(
+      { error: 'Falta aplicar en esta base el script de personas por vista (2026-12-14-nexo-report-view-people).' },
+      { status: 503, headers: NO_STORE }
+    );
   }
   if (isMissingReportTablesError(error)) {
     console.error(`[nexo-gss] Error (${context}): faltan las tablas nexo_report_*`);

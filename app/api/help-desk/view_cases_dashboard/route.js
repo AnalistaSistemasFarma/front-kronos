@@ -1,9 +1,13 @@
 import sql from 'mssql';
 import sqlConfig from '../../../../dbconfig';
 import { NextResponse } from 'next/server';
+import { requireHelpDeskOperator } from '../../../../lib/help-desk/guard';
 
 export async function GET(_req) {
   try {
+    const auth = await requireHelpDeskOperator();
+    if (!auth.ok) return auth.response;
+
     const pool = await sql.connect(sqlConfig);
 
     // Query for time series data - daily count of new cases in last 30 days

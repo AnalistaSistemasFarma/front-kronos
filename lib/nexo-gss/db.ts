@@ -17,12 +17,22 @@ export interface ReportViewItem {
   fields: string[];
   order: string;
   active: boolean;
-  /** Active users that have it. */
+  /** Active Power Automate report users that have it. */
   userCount: number;
+  /** SynerLink people ([user]) assigned to this view. */
+  personCount: number;
   createdBy: string;
   createdAt: string;
   updatedBy: string | null;
   updatedAt: string | null;
+}
+
+/** SynerLink person linked to a published report view. */
+export interface ReportViewPersonItem {
+  viewId: number;
+  userId: string;
+  name: string | null;
+  email: string;
 }
 
 export interface ReportUserItem {
@@ -37,10 +47,15 @@ export interface ReportUserItem {
   updatedAt: string | null;
 }
 
-/** The 2026-11-30-nexo-gss-report-views script is missing (nexo_report_* tables). */
+/** The 2026-11-30-nexo-gss-report-views script (or 2026-12-14 people) is missing (nexo_report_* tables). */
 export function isMissingReportTablesError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? '');
   return /nexo_report_/i.test(message) && /invalid object name|no es válido|nombre de objeto/i.test(message);
+}
+
+export function isMissingViewPeopleTableError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return /nexo_report_view_person/i.test(message) && /invalid object name|no es válido|nombre de objeto/i.test(message);
 }
 
 /** Conflict shown as is (409). */
@@ -102,12 +117,14 @@ interface ViewDbRow {
 
 export async function listReportViews(): Promise<ReportViewItem[]> {
   return withMssqlPool(async (pool) => {
-    const r = await pool.request().query<ViewDbRow>(`
+    const r = await pool.request().query<ViewDbRow & { person_count: number }>(`
       SELECT v.id_nexo_report_view, v.name, v.company, v.order_by, v.fields, v.active,
              v.created_by, v.created_at, v.updated_by, v.updated_at,
              (SELECT COUNT(*) FROM dbo.nexo_report_user_view uv
                 INNER JOIN dbo.nexo_report_user u ON u.id_nexo_report_user = uv.id_nexo_report_user
-               WHERE uv.id_nexo_report_view = v.id_nexo_report_view AND u.active = 1) AS user_count
+               WHERE uv.id_nexo_report_view = v.id_nexo_report_view AND u.active = 1) AS user_count,
+             (SELECT COUNT(*) FROM dbo.nexo_report_view_person p
+               WHERE p.id_nexo_report_view = v.id_nexo_report_view) AS person_count
         FROM dbo.nexo_report_view v
        ORDER BY v.name
     `);
@@ -119,6 +136,7 @@ export async function listReportViews(): Promise<ReportViewItem[]> {
       order: v.order_by,
       active: Boolean(v.active),
       userCount: v.user_count,
+      personCount: Number(v.person_count) || 0,
       createdBy: v.created_by,
       createdAt: iso(v.created_at) as string,
       updatedBy: v.updated_by,
@@ -171,7 +189,7 @@ export async function listReportUsers(): Promise<ReportUserItem[]> {
 /* ─────────────────────────────── Views ─────────────────────────────── */
 
 export async function createReportView(input: ReportViewInput, actor: string): Promise<number> {
-  return inTransaction(async (tx) => {
+  const id = await inTransaction(async (tx) => {
     const r = await new sql.Request(tx)
       .input('name', sql.NVarChar(100), input.name)
       .input('company', sql.NVarChar(20), input.company)
@@ -184,10 +202,12 @@ export async function createReportView(input: ReportViewInput, actor: string): P
         OUTPUT INSERTED.id_nexo_report_view
         VALUES (@name, @company, @order, @fields, @active, @actor)
       `);
-    const id = r.recordset[0].id_nexo_report_view;
-    await writeAudit(tx, 'nexo_vista_crear', { viewId: id, after: input }, actor);
-    return id;
+    const viewId = r.recordset[0].id_nexo_report_view;
+    await writeAudit(tx, 'nexo_vista_crear', { viewId, after: input }, actor);
+    return viewId;
   });
+  await bridgeReportViewToCatalog(id, actor);
+  return id;
 }
 
 /**
@@ -223,7 +243,20 @@ export async function updateReportView(id: number, input: ReportViewInput, actor
     const before = { name: row.name, company: row.company, order: row.order_by, fields: parseFields(row.fields), active: Boolean(row.active) };
     await writeAudit(tx, 'nexo_vista_editar', { viewId: id, before, after: input }, actor);
     return true;
+  }).then(async (ok) => {
+    if (ok) await bridgeReportViewToCatalog(id, actor);
+    return ok;
   });
+}
+
+async function bridgeReportViewToCatalog(viewId: number, actor: string): Promise<void> {
+  try {
+    const { ensureReportViewCatalogSource } = await import('./catalog-bridge');
+    const full = (await listReportViews()).find((v) => v.id === viewId);
+    if (full) await ensureReportViewCatalogSource(full, actor);
+  } catch (error) {
+    console.error('[nexo-gss] catalog bridge:', error instanceof Error ? error.message : error);
+  }
 }
 
 /* ─────────────────────────────── Users ─────────────────────────────── */
@@ -321,6 +354,101 @@ export async function resetReportUserPassword(id: number, passwordHash: string, 
     await writeAudit(tx, 'nexo_usuario_clave', { userId: id }, actor);
     return true;
   });
+}
+
+/* ─────────────────────────────── SynerLink people on a view ─────────────────────────────── */
+
+/** All SynerLink people linked to any report view (for chips on the list). */
+export async function listReportViewPeople(): Promise<ReportViewPersonItem[]> {
+  return withMssqlPool(async (pool) => {
+    const r = await pool.request().query<{
+      id_nexo_report_view: number;
+      id_user: string;
+      name: string | null;
+      email: string;
+    }>(`
+      SELECT p.id_nexo_report_view, p.id_user, u.name, u.email
+        FROM dbo.nexo_report_view_person p
+        INNER JOIN dbo.[user] u ON u.id = p.id_user
+       ORDER BY COALESCE(NULLIF(LTRIM(RTRIM(u.name)), N''), u.email)
+    `);
+    return r.recordset.map((row) => ({
+      viewId: row.id_nexo_report_view,
+      userId: row.id_user,
+      name: row.name?.trim() || null,
+      email: row.email,
+    }));
+  });
+}
+
+async function assertActiveSynerlinkUsers(tx: sql.Transaction, userIds: readonly string[]): Promise<void> {
+  if (userIds.length === 0) return;
+  const request = new sql.Request(tx);
+  const params = userIds.map((id, i) => {
+    request.input(`u${i}`, sql.NVarChar(255), id);
+    return `@u${i}`;
+  });
+  const r = await request.query<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM dbo.[user]
+      WHERE id IN (${params.join(', ')})
+        AND (isActive IS NULL OR isActive = 1)`
+  );
+  if ((r.recordset[0]?.n ?? 0) !== userIds.length) {
+    throw new ReportConflictError('Alguna persona no existe o está inactiva en SynerLink');
+  }
+}
+
+export type ReplaceReportViewPeopleResult =
+  | { ok: false; reason: 'missing_view' }
+  | { ok: true; viewName: string; userIds: string[]; people: ReportViewPersonItem[] };
+
+/**
+ * Replaces the SynerLink people assigned to a view. Catalog mirroring runs AFTER commit so a
+ * catalog failure cannot roll back the people rows (SQL Server may doom the whole TX).
+ */
+export async function replaceReportViewPeople(
+  viewId: number,
+  userIds: readonly string[],
+  actor: string
+): Promise<ReplaceReportViewPeopleResult> {
+  const uniqueIds = [...new Set(userIds.map((id) => id.trim()).filter(Boolean))];
+
+  const saved = await inTransaction(async (tx) => {
+    const view = await new sql.Request(tx)
+      .input('id', sql.Int, viewId)
+      .query<{ name: string }>(
+        'SELECT name FROM dbo.nexo_report_view WITH (UPDLOCK) WHERE id_nexo_report_view = @id'
+      );
+    const row = view.recordset[0];
+    if (!row) return null;
+
+    await assertActiveSynerlinkUsers(tx, uniqueIds);
+
+    await new sql.Request(tx)
+      .input('id', sql.Int, viewId)
+      .query('DELETE FROM dbo.nexo_report_view_person WHERE id_nexo_report_view = @id');
+
+    if (uniqueIds.length) {
+      const insert = new sql.Request(tx).input('id', sql.Int, viewId).input('actor', sql.NVarChar(320), actor);
+      const values = uniqueIds.map((userId, i) => {
+        insert.input(`p${i}`, sql.NVarChar(255), userId);
+        return `(@id, @p${i}, @actor)`;
+      });
+      await insert.query(
+        `INSERT INTO dbo.nexo_report_view_person (id_nexo_report_view, id_user, created_by) VALUES ${values.join(', ')}`
+      );
+    }
+
+    await writeAudit(tx, 'nexo_vista_personas', { viewId, userIds: uniqueIds }, actor);
+    return row.name;
+  });
+
+  if (saved === null) return { ok: false, reason: 'missing_view' };
+
+  await bridgeReportViewToCatalog(viewId, actor);
+
+  const people = (await listReportViewPeople()).filter((p) => p.viewId === viewId);
+  return { ok: true, viewName: saved, userIds: uniqueIds, people };
 }
 
 /* ─────────────────────────────── Document for Nexo GSS ─────────────────────────────── */

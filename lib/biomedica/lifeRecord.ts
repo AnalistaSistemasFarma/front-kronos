@@ -5,7 +5,7 @@ import {
   CHECK_RESULT_LABELS,
   LIFE_RECORD_ACTIONS,
   LIFE_RECORD_ACTIVITY,
-  MAINTENANCE_KINDS,
+  SELECTABLE_MAINTENANCE_KINDS,
   MAINTENANCE_KIND_LABELS,
   MAX_CHECKLIST_ITEMS,
   historyActionLabel,
@@ -20,7 +20,7 @@ import type { BiomedDb, EquipoDto, EstadoEquipo, InvActor } from './inventario';
  * BIOMEDICAL ENGINEERING · LIFE RECORD AND MAINTENANCE (phase 3, 2026-11-23; meeting of Nicolás Rivera with
  * Juan Mora, Calidad OLP). Inside each equipment of the inventory:
  *  - the life record: intake date, useful life and how often preventive maintenance is due;
- *  - «Nuevo mantenimiento»: date, report number, kind (preventive, corrective, metrological), checklist, notes and
+ *  - «Nuevo mantenimiento»: date, report number, kind (preventive or corrective; metrology is inside them), checklist, notes and
  *    responsible people. It is never deleted or changed: it can only be voided with a reason;
  *  - the filled forms of the equipment and its history (traceability);
  *  - «Generar reporte»: the life record as a PDF with all the traceability, on the current life-record form when
@@ -322,7 +322,7 @@ export function parseMaintenanceFields(input: Record<string, unknown>): Maintena
   const performedOn = parseDate(input.performedOn, 'la fecha del mantenimiento')!;
   if (performedOn > todayBogota()) throw new SgcError('La fecha del mantenimiento no puede ser futura.', 400);
   const kind = String(input.kind ?? '') as MaintenanceKind;
-  if (!MAINTENANCE_KINDS.includes(kind)) throw new SgcError('Elija el tipo de mantenimiento (preventivo, correctivo o metrológico).', 400);
+  if (!(SELECTABLE_MAINTENANCE_KINDS as readonly string[]).includes(kind)) throw new SgcError('Elija el tipo de mantenimiento (preventivo o correctivo). Las pruebas metrológicas van dentro del mantenimiento.', 400);
   return {
     performedOn,
     kind,
@@ -362,7 +362,7 @@ export async function insertMaintenance(
     },
   });
   if (f.kind === 'preventive' && eq.scheduled_maintenance_date) {
-    await db.biomedEquipo.update({ where: { id_biomed_equipo: eq.id_biomed_equipo }, data: { scheduled_maintenance_date: null } });
+    await db.biomedEquipo.update({ where: { id_biomed_equipo: eq.id_biomed_equipo }, data: { scheduled_maintenance_date: null, scheduled_engineer_email: null } });
   }
   const notOk = f.checklist.filter((c) => c.result === 'not_ok').map((c) => c.item);
   await recordEvent(db, idCompany, eq.id_biomed_equipo, LIFE_RECORD_ACTIONS.maintenance, actor, {
@@ -446,7 +446,9 @@ export function lifeRecordHtml(h: LifeRecordDto, form: LifeRecordForm | null, me
     [ETIQUETA_CAMPO.codigo_interno, e.codigoInterno],
     [ETIQUETA_CAMPO.clasificacion_riesgo, e.clasificacionRiesgo],
     [ETIQUETA_CAMPO.registro_sanitario, e.registroSanitario],
+    [ETIQUETA_CAMPO.software_version, e.softwareVersion],
     ['Estado', ETIQUETA_ESTADO[e.estado as EstadoEquipo] ?? e.estado],
+    ...(e.estado === 'devuelto' ? [['Devolución', [e.returnReason, e.returnedFromCustomer].filter(Boolean).join(' · ')]] : []),
     ['Ubicación', [e.cliente, e.sede, e.ciudad].filter(Boolean).join(' · ')],
     ['Fecha de ingreso', formatDate(s.intakeDate)],
     ['Vida útil', s.usefulLifeYears ? `${s.usefulLifeYears} año(s) · hasta ${formatDate(s.usefulLifeEnd)}` : null],
@@ -505,6 +507,9 @@ export interface MaintenanceScheduleItem {
   /** True when the date was scheduled by hand (single or bulk). */
   scheduled: boolean;
   intervalMonths: number | null;
+  /** 2026-12-15: responsible engineer (email) and the regulatory limit (never move the date past it). */
+  engineerEmail: string | null;
+  dueLimit: string | null;
 }
 
 /**
@@ -528,6 +533,7 @@ export async function maintenanceSchedule(db: BiomedDb, access: BiomedAccess, ye
       useful_life_years: true,
       maintenance_interval_months: true,
       scheduled_maintenance_date: true,
+      scheduled_engineer_email: true,
     },
     take: 20000,
   });
@@ -560,6 +566,8 @@ export async function maintenanceSchedule(db: BiomedDb, access: BiomedAccess, ye
       overdue: s.overdue,
       scheduled: s.scheduledMaintenance !== null,
       intervalMonths: e.maintenance_interval_months,
+      engineerEmail: e.scheduled_engineer_email,
+      dueLimit: summarizeLifeRecord({ ...e, scheduled_maintenance_date: null }, last ? [{ performedOn: isoDate(last.performedOn)!, kind: 'preventive', status: 'active', nextDue: isoDate(last.nextDue) }] : [], today).nextMaintenance,
     });
   }
   return out.sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.nextDue.localeCompare(b.nextDue));

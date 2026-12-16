@@ -7,7 +7,7 @@ import { sgcSend, useSgcFetch } from '../useSgcFetch';
 import {
   CHECK_RESULTS,
   CHECK_RESULT_LABELS,
-  MAINTENANCE_KINDS,
+  SELECTABLE_MAINTENANCE_KINDS,
   MAINTENANCE_KIND_LABELS,
   SUGGESTED_CHECKLIST,
   historyActionLabel,
@@ -27,7 +27,7 @@ import type { EstadoEquipo } from '../../../lib/biomedica/inventario';
 
 const STATUS_LABELS = ETIQUETA_ESTADO;
 /** Badge color per equipment status (the keys are the stored status values). */
-const STATUS_COLORS = Object.fromEntries(ESTADOS_EQUIPO.map((status, i) => [status, ['blue', 'teal', 'orange', 'red'][i]])) as Record<EstadoEquipo, string>;
+const STATUS_COLORS = Object.fromEntries(ESTADOS_EQUIPO.map((status, i) => [status, ['blue', 'teal', 'orange', 'red', 'yellow'][i]])) as Record<EstadoEquipo, string>;
 const formatDate = (s: string | null) => (s ? s.split('-').reverse().join('/') : '—');
 const formatDateTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-CO', { timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'short' }) : '—');
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
@@ -395,7 +395,7 @@ export function MaintenanceModal({ idCompany, target, onClose, onDone }: { idCom
           <Text size='sm' fw={500} mb={4}>
             Tipo de mantenimiento
           </Text>
-          <SegmentedControl value={kind} onChange={(v) => setKind(v as MaintenanceKind)} data={MAINTENANCE_KINDS.map((t) => ({ value: t, label: MAINTENANCE_KIND_LABELS[t] }))} data-testid='biomed-mant-tipo' />
+          <SegmentedControl value={kind} onChange={(v) => setKind(v as MaintenanceKind)} data={SELECTABLE_MAINTENANCE_KINDS.map((t) => ({ value: t, label: MAINTENANCE_KIND_LABELS[t] }))} data-testid='biomed-mant-tipo' />
           {kind === 'preventive' && (
             <Text size='xs' c='dimmed' mt={4}>
               {bulk

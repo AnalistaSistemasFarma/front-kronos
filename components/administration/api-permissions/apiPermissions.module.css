@@ -166,9 +166,10 @@
 }
 
 .filterChipActive {
-  background: color-mix(in srgb, var(--mantine-primary-color-filled) 14%, transparent);
-  border-color: color-mix(in srgb, var(--mantine-primary-color-filled) 35%, transparent);
-  color: var(--mantine-primary-color-filled);
+  background: var(--mantine-primary-color-light);
+  border-color: color-mix(in srgb, var(--mantine-primary-color-light-color) 40%, transparent);
+  /* light-color reads in both modes (filled was navy on the dark page: «Todos» looked empty). */
+  color: var(--mantine-primary-color-light-color);
 }
 
 .filterCount {
@@ -1726,4 +1727,139 @@
   font-weight: 600;
   color: var(--pn-muted);
   white-space: nowrap;
+}
+
+/* «¿Cómo leer esta lista?» (2026-12-09): plain-language legend of the row metrics. */
+.legend {
+  margin: -4px 0 14px;
+  border: 1px solid var(--app-border, var(--mantine-color-default-border));
+  border-radius: 14px;
+  background: var(--app-surface, transparent);
+  padding: 0 14px;
+}
+
+.legendSummary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-text-muted, var(--mantine-color-dimmed));
+  list-style: none;
+}
+
+.legendSummary::-webkit-details-marker {
+  display: none;
+}
+
+.legend[open] .legendSummary {
+  color: var(--app-text, var(--mantine-color-text));
+}
+
+.legendList {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--app-text-muted, var(--mantine-color-dimmed));
+}
+
+.legendList strong {
+  color: var(--app-text, var(--mantine-color-text));
+}
+
+/* ---------- View access: drag people onto the view ---------- */
+
+.accessBoard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+@media (max-width: 640px) {
+  .accessBoard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.accessColumn {
+  display: flex;
+  flex-direction: column;
+  min-height: 220px;
+  max-height: 320px;
+  border: 1px solid var(--pn-border, color-mix(in srgb, var(--app-text, #111) 12%, transparent));
+  border-radius: 14px;
+  background: var(--pn-fill, color-mix(in srgb, var(--app-text, #111) 4%, transparent));
+  overflow: hidden;
+}
+
+.accessColumnHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--pn-border, color-mix(in srgb, var(--app-text, #111) 10%, transparent));
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--pn-muted, var(--mantine-color-dimmed));
+}
+
+.accessColumnBody {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.accessColumnDrop {
+  outline: 2px dashed var(--pn-info, var(--mantine-color-blue-6));
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--pn-info, #228be6) 10%, transparent);
+}
+
+.accessPerson {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--app-surface, var(--mantine-color-body));
+  border: 1px solid var(--pn-border, color-mix(in srgb, var(--app-text, #111) 10%, transparent));
+  cursor: grab;
+  user-select: none;
+}
+
+.accessPerson:active {
+  cursor: grabbing;
+}
+
+.accessPersonDragging {
+  opacity: 0.45;
+}
+
+.accessPersonName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accessEmpty {
+  margin: auto;
+  padding: 16px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--pn-muted, var(--mantine-color-dimmed));
+  line-height: 1.4;
 }
