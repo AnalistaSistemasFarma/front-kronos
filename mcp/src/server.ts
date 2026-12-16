@@ -25,6 +25,7 @@ export const KNOWN_TOOLS: ReadonlySet<string> = new Set([
   ...TOOL_CAPABILITIES.usuarios,
   ...TOOL_CAPABILITIES.agentMessage,
   ...TOOL_CAPABILITIES.salesOffer,
+  ...TOOL_CAPABILITIES.ticketCreate,
   ...TOOL_CAPABILITIES.dashboards,
 ]);
 
