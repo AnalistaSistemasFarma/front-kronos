@@ -9,6 +9,7 @@ import { rulesFor } from '../../../../lib/sales/flow';
 import { aging, analyzeCredit, toOpenInvoices } from '../../../../lib/sales/credit';
 import { overdueProfile, paymentBehavior, toOpenCreditNotes, toPaymentRow, yearStart, type InvoiceDates } from '../../../../lib/sales/paymentBehavior';
 import { sapGet, sapGetAll, sapLogout, SapError, type SapSession } from '../../../../lib/sap/serviceLayer';
+import { NO_SALE_ACCESS_MESSAGE } from '../../../../lib/sales/directOrder';
 
 /**
  * Payment behavior of the customer (current year): collections, real days to pay and open credit notes. Read in
@@ -64,7 +65,7 @@ export async function GET(request: NextRequest) {
     const link = (sets.find((x) => x.length) ?? [])[0] as { id_company: number; doc_entry: number; status: string; order_doc_entry: number | null; error: string | null } | undefined;
     if (!link) return NextResponse.json({ sale: null });
     if (!(await canReadLinkedSale(session.user.email, requestId, link.id_company))) {
-      return NextResponse.json({ error: 'Sin acceso a esta oferta de venta' }, { status: 403 });
+      return NextResponse.json({ error: NO_SALE_ACCESS_MESSAGE }, { status: 403 });
     }
     const rules = await rulesFor(link.id_company);
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());

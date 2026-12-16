@@ -7,6 +7,7 @@ import { customerOrders } from '../../../../lib/sales/customerOrders';
 import { PRICE_HISTORY_MONTHS, priceHistoryByItem } from '../../../../lib/sales/priceHistory';
 import { canReadLinkedSale, saleLinkOfRequest } from '../../../../lib/sales/requestAccess';
 import { sapGet, sapLogout, SapError } from '../../../../lib/sap/serviceLayer';
+import { NO_SALE_ACCESS_MESSAGE } from '../../../../lib/sales/directOrder';
 
 /**
  * Customer price history of each item of the offer linked to a request (invoices and orders of the last 12
@@ -22,7 +23,7 @@ export async function GET(request: NextRequest) {
     if (!requestId) return NextResponse.json({ error: 'Falta requestId' }, { status: 400 });
     const link = await saleLinkOfRequest(requestId);
     if (!link) return NextResponse.json({ error: 'La solicitud no es una oferta de venta' }, { status: 404 });
-    if (!(await canReadLinkedSale(email, requestId, link.idCompany))) return NextResponse.json({ error: 'Sin acceso a esta oferta de venta' }, { status: 403 });
+    if (!(await canReadLinkedSale(email, requestId, link.idCompany))) return NextResponse.json({ error: NO_SALE_ACCESS_MESSAGE }, { status: 403 });
 
     const sap = await companySap(link.idCompany);
     try {
