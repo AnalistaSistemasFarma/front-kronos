@@ -22,8 +22,8 @@ describe('buildLogLines', () => {
 describe('change log lines', () => {
   it('records field, new value and old value in the SAPSEND message format', () => {
     const changes = describeChanges(
-      { U_Fecha_Vencimiento: '9999-01-01T00:00:00Z', U_Titular: 'A' },
-      { U_Fecha_Vencimiento: '2030-05-01', U_Titular: 'A' }
+      { U_Fecha_Vencimiento: '9999-01-01T00:00:00Z', U_Titular: 'A' }, // english-check-ignore: SAP UDO field / legacy API body field
+      { U_Fecha_Vencimiento: '2030-05-01', U_Titular: 'A' } // english-check-ignore: SAP UDO field / legacy API body field
     );
     expect(changeLogLines(changes)).toEqual([
       'Se ha modificado el campo "Fecha Vencimiento". Nuevo valor: "2030-05-01". Valor anterior: "9999-01-01".',
