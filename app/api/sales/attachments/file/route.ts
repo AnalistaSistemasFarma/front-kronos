@@ -7,6 +7,7 @@ import { salesEndpointForUser } from '../../../../../lib/sales/access';
 import { attachmentFiles } from '../../../../../lib/sales/attachments';
 import { canReadLinkedSale, saleLinkOfRequest } from '../../../../../lib/sales/requestAccess';
 import { sapGet, sapGetBinary, sapLogin, sapLogout, SapError, type SapSession } from '../../../../../lib/sap/serviceLayer';
+import { NO_SALE_ACCESS_MESSAGE } from '../../../../../lib/sales/directOrder';
 
 /**
  * View or download one annex of a sales offer from SAP Attachments2.
@@ -28,7 +29,7 @@ export async function GET(request: NextRequest) {
     if (requestId) {
       const link = await saleLinkOfRequest(requestId);
       if (!link) return NextResponse.json({ error: 'La solicitud no es una oferta de venta' }, { status: 404 });
-      if (!(await canReadLinkedSale(email, requestId, link.idCompany))) return NextResponse.json({ error: 'Sin acceso a esta oferta de venta' }, { status: 403 });
+      if (!(await canReadLinkedSale(email, requestId, link.idCompany))) return NextResponse.json({ error: NO_SALE_ACCESS_MESSAGE }, { status: 403 });
       sap = await companySap(link.idCompany);
       docEntry = link.docEntry;
     } else {

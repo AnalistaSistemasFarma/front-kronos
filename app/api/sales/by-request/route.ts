@@ -8,6 +8,7 @@ import { canReadLinkedSale } from '../../../../lib/sales/requestAccess';
 import { orderLookupFilter } from '../../../../lib/sales/publish';
 import { attachmentFiles, type AttachmentFile } from '../../../../lib/sales/attachments';
 import { OBJ, quotationOf, targetsPath, toDoc, uniqueDocs, type RelDoc } from '../../../../lib/sales/relations';
+import { isDirectOrderDraft, NO_SALE_ACCESS_MESSAGE } from '../../../../lib/sales/directOrder';
 import { sapGet, sapLogout, SapError } from '../../../../lib/sap/serviceLayer';
 
 /**
@@ -40,7 +41,7 @@ export async function GET(request: NextRequest) {
       WHERE trg.id_request_general = @r AND trg.id_status = 4 AND trg.resolution LIKE N'[[]sap:error]%';`);
     const sapErrors = errs.recordset as { task: string; error: string }[];
     if (!(await canReadLinkedSale(session.user.email, requestId, link.id_company))) {
-      return NextResponse.json({ error: 'Sin acceso a esta oferta de venta' }, { status: 403 });
+      return NextResponse.json({ error: NO_SALE_ACCESS_MESSAGE }, { status: 403 });
     }
 
     const sap = await companySap(link.id_company);
@@ -54,14 +55,18 @@ export async function GET(request: NextRequest) {
         if (q) docs.push(toDoc('quotation', q));
       }
       docs.push(toDoc('draft', draft));
+      // Direct order flows (no quotation): the relation map starts at the order.
+      const directOrder = isDirectOrderDraft(draft);
+      let orderDocNum: number | null = null;
       let orderEntry: number | null = link.order_doc_entry ?? null;
       if (!orderEntry) {
-        const f = await sapGet<{ value?: { DocEntry: number }[] }>(sap, `Orders?$select=DocEntry&$filter=${orderLookupFilter(link.doc_entry)}&$top=1`).catch(() => null);
+        const f = await sapGet<{ value?: { DocEntry: number }[] }>(sap, `Orders?$select=DocEntry&$filter=${orderLookupFilter(link.doc_entry)}&$orderby=DocEntry&$top=1`).catch(() => null);
         orderEntry = f?.value?.[0]?.DocEntry ?? null;
       }
       if (orderEntry) {
         const o = await sapGet<Record<string, unknown>>(sap, `Orders(${orderEntry})?$select=DocEntry,DocNum,DocDate,DocTotal,DocumentStatus,Cancelled,U_SEND_State`).catch(() => null);
         if (o) {
+          orderDocNum = o.DocNum == null ? null : Number(o.DocNum);
           docs.push(toDoc('order', o));
           try {
             const dp = targetsPath('DeliveryNotes', OBJ.order, [orderEntry]);
@@ -92,6 +97,8 @@ export async function GET(request: NextRequest) {
             docEntry: link.doc_entry,
             flowStatus: link.status,
             flowError: link.error,
+            directOrder,
+            orderDocNum,
             draft: {
               DocNum: draft.DocNum, CardCode: draft.CardCode, CardName: draft.CardName, NumAtCard: draft.NumAtCard,
               DocDate: draft.DocDate, DocDueDate: draft.DocDueDate, ShipToCode: draft.ShipToCode, Address2: draft.Address2,
