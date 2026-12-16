@@ -98,7 +98,7 @@ export default function HealthRecordsPage() {
       const listRes = await fetch('/api/health-records/list', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ top: 500 }),
+        body: JSON.stringify({}),
       });
       if (!listRes.ok) throw new Error('No se pudieron cargar los registros sanitarios');
       const listData = await listRes.json();
