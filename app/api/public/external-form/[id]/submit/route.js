@@ -16,6 +16,7 @@ import {
 } from '../../../../../../lib/requests-general/externalForm.js';
 import { PHARMACOVIGILANCE_MODULE_KEY } from '../../../../../../lib/pharmacovigilance/constants';
 import { minimalDescription, summarize } from '../../../../../../lib/pharmacovigilance/fields';
+import { recordEvent } from '../../../../../../lib/pharmacovigilance/casesDb';
 
 // api-auth-audit: public external form submit for people without an account; only processes with is_external = 1, server-side validation and payload limit (rate limit / CAPTCHA still pending)
 
@@ -230,6 +231,21 @@ export async function POST(req, { params }) {
 
     // Mirror de create-request: sync a SAPSEND (gated internamente; no bloquea).
     fireAndForgetNotification(syncRequestToSapsend(newRequestId));
+
+    // Pharmacovigilance: first entry of the case history (skipped when the tables are not installed).
+    if (isPharmacovigilance) {
+      fireAndForgetNotification(
+        recordEvent(pool, {
+          requestId: newRequestId,
+          type: 'received',
+          statusKey: 'received',
+          visibility: 'reporter',
+          channel: 'web',
+          message: 'Reporte recibido y registrado en el sistema.',
+          userName: 'Sistema',
+        }).catch(() => undefined)
+      );
+    }
 
     return NextResponse.json(
       { message: 'Solicitud enviada correctamente', id_request: newRequestId },
