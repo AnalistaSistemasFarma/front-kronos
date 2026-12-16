@@ -1,11 +1,12 @@
 import sql from 'mssql';
 import sqlConfig from '../../../../dbconfig.js';
 import { normalizeHelpDeskTechnicianId } from '../../../../lib/help-desk/requesterSql';
-import { requireHelpDeskOperator } from '../../../../lib/help-desk/guard';
+import { resolveCreateTicketCaller } from '../../../../lib/help-desk/guard';
 
+// api-auth-audit: public temporarily open for the Power Automate mail-to-case flow, which sends no credential; TODO require INTEGRATION_API_KEYS (see resolveCreateTicketCaller)
 export async function POST(req) {
   try {
-    const auth = await requireHelpDeskOperator();
+    const auth = await resolveCreateTicketCaller(req);
     if (!auth.ok) return auth.response;
 
     const body = await req.json();
