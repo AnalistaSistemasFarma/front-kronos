@@ -226,7 +226,7 @@ function Inbox() {
               leftSection={<IconChartBar size={16} />}
               onClick={() => setDashboardOpen((v) => !v)}
             >
-              {dashboardOpen ? 'Ocultar tablero' : 'Ver tablero'}
+              {dashboardOpen ? 'Ocultar resumen' : 'Ver resumen'}
             </Button>
             {data && data.manageCompanies.length > 0 && (
               <Button
