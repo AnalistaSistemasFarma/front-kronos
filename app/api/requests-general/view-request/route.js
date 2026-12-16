@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/route';
 import { sql, withMssqlPool } from '../../../../lib/mssqlPool';
+import { canOpenRequestOutsideModule } from '../../../../lib/pharmacovigilance/access';
 
 export async function GET(req) {
   try {
@@ -92,13 +93,20 @@ export async function GET(req) {
       ORDER BY d.id
     `;
 
-    const [result, originResult, derivedResult] = await withMssqlPool(async (pool) =>
-      Promise.all([
+    const loaded = await withMssqlPool(async (pool) => {
+      // Pharmacovigilance reports carry health data: only the module subprocess or whoever handles them.
+      if (!(await canOpenRequestOutsideModule(pool, session.user.email, Number(id)))) return null;
+      return Promise.all([
         pool.request().input('id', sql.Int, Number(id)).query(query),
         pool.request().input('id', sql.Int, Number(id)).query(originQuery),
         pool.request().input('id', sql.Int, Number(id)).query(derivedQuery),
-      ])
-    );
+      ]);
+    });
+
+    if (!loaded) {
+      return NextResponse.json({ error: 'Solicitud no encontrada' }, { status: 404 });
+    }
+    const [result, originResult, derivedResult] = loaded;
 
     if (result.recordset.length === 0) {
       return NextResponse.json({ error: 'Solicitud no encontrada' }, { status: 404 });

@@ -1,8 +1,16 @@
 import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '../../auth/[...nextauth]/route';
 import { sql, withMssqlPool } from '../../../../lib/mssqlPool';
+import { canOpenRequestOutsideModule } from '../../../../lib/pharmacovigilance/access';
 
 export async function GET(req) {
   try {
+    const session = await getServerSession(authOptions);
+    if (!session?.user?.email) {
+      return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
+    }
+
     const { searchParams } = new URL(req.url);
     const idRequest = searchParams.get('id_request');
 
@@ -13,7 +21,9 @@ export async function GET(req) {
       );
     }
 
-    const { values, options } = await withMssqlPool(async (pool) => {
+    const loaded = await withMssqlPool(async (pool) => {
+      // Pharmacovigilance reports carry health data: only the module subprocess or whoever handles them.
+      if (!(await canOpenRequestOutsideModule(pool, session.user.email, parseInt(idRequest, 10)))) return null;
       // Orion: LEFT JOIN desde process_form_field para devolver todos los campos
       // activos del proceso (incl. firma Orion sin valor aún). Testing: editable + options.
       const valuesResult = await pool
@@ -59,6 +69,11 @@ export async function GET(req) {
 
       return { values: valuesResult.recordset, options: optionsResult.recordset };
     });
+
+    if (!loaded) {
+      return NextResponse.json({ error: 'Solicitud no encontrada' }, { status: 404 });
+    }
+    const { values, options } = loaded;
 
     const optionsByField = {};
     for (const opt of options) {

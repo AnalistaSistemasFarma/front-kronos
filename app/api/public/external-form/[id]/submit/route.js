@@ -14,6 +14,8 @@ import {
   buildExternalSubject,
   buildExternalDescription,
 } from '../../../../../../lib/requests-general/externalForm.js';
+import { PHARMACOVIGILANCE_MODULE_KEY } from '../../../../../../lib/pharmacovigilance/constants';
+import { minimalDescription, summarize } from '../../../../../../lib/pharmacovigilance/fields';
 
 // api-auth-audit: public external form submit for people without an account; only processes with is_external = 1, server-side validation and payload limit (rate limit / CAPTCHA still pending)
 
@@ -53,12 +55,18 @@ export async function POST(req, { params }) {
     const processResult = await pool
       .request()
       .input('id', sql.Int, idProcess)
-      .query(`SELECT process, is_external FROM process_category WHERE id = @id`);
+      .query(`
+        SELECT pc.process, pc.is_external, cr.module_key
+        FROM process_category pc
+        LEFT JOIN category_request cr ON cr.id = pc.id_category_request
+        WHERE pc.id = @id
+      `);
     const processRow = processResult.recordset[0];
     if (!processRow || processRow.is_external !== true) {
       return NextResponse.json({ error: 'Formulario no disponible' }, { status: 404 });
     }
     const processName = processRow.process;
+    const isPharmacovigilance = processRow.module_key === PHARMACOVIGILANCE_MODULE_KEY;
 
     // Empresa derivada en el server (no la envía el cliente). TOP 1 si la categoría
     // estuviera asociada a varias empresas.
@@ -181,7 +189,11 @@ export async function POST(req, { params }) {
 
     // Asunto y descripción se construyen y sanitizan en el SERVER (no los controla el cliente).
     const subject = buildExternalSubject(processName);
-    const descripcion = buildExternalDescription(processName, descriptionLines);
+    // Pharmacovigilance: the description is visible in many screens, so it carries no
+    // patient or reporter data; the full answers stay in request_form_value.
+    const descripcion = isPharmacovigilance
+      ? minimalDescription(summarize(descriptionLines))
+      : buildExternalDescription(processName, descriptionLines);
 
     let result;
     try {

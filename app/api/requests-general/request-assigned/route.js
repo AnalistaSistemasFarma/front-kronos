@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/route';
 import { sql, withMssqlPool } from '../../../../lib/mssqlPool';
 import { requestSearchWhere } from '../../../../lib/requests-general/requestSearchSql';
+import { excludePharmacovigilanceSql } from '../../../../lib/pharmacovigilance/access';
 
 const MAX_PAGE_SIZE = 500;
 
@@ -76,6 +77,8 @@ export async function GET(req) {
         )
       )
     `;
+    // Pharmacovigilance reports are handled in their own module.
+    where += excludePharmacovigilanceSql('cr.id');
     const inputs = [['idUser', sql.NVarChar, idUser]];
 
     if (status && status !== '0') {
