@@ -50,6 +50,7 @@ vi.mock('../../../../lib/sap/serviceLayer', () => {
   };
 });
 
+import { SAP_HEALTH_RECORD_FIELDS as F, SAP_HEALTH_RECORD_LOG_FIELDS as LOG } from '../../../../lib/health-records/sap-contract';
 import { POST as listPOST } from '../list/route';
 import { POST as updatePOST } from '../update/route';
 
@@ -127,25 +128,30 @@ describe('POST /api/health-records/update', () => {
     });
     m.sapGet.mockImplementation(async (_s: unknown, path: string) => {
       if (path.startsWith('UserObjectsMD')) return {};
-      return { DocNum: 320, U_Estado_Comercializacion: 'Activo' }; // english-check-ignore: SAP UDO field / legacy API body field
+      return { DocNum: 320, [F.marketingStatus]: 'Activo' };
     });
 
     const res = await updatePOST(
-      req({ companyId: 1, docNum: 320, changes: { U_Estado_Comercializacion: 'Inactivo' }, comentario: 'QA' }) as never // english-check-ignore: SAP UDO field / legacy API body field
+      req({
+        companyId: 1,
+        docNum: 320,
+        changes: { [F.marketingStatus]: 'Inactivo' },
+        comentario: 'QA', // english-check-ignore: existing /update API body field (external contract)
+      }) as never
     );
 
     expect(res.status).toBe(200);
     expect(m.sapPatch).toHaveBeenCalledTimes(1);
     const [, path, body] = m.sapPatch.mock.calls[0];
     expect(path).toBe('FAR_RegiSanitario(320)');
-    expect(body.U_Estado_Comercializacion).toBe('Inactivo');
+    expect(body[F.marketingStatus]).toBe('Inactivo');
     expect(body.FAR_LOG_REG_SANICollection).toEqual([
       expect.objectContaining({
-        U_RegSan_Nom: 'Ana',
-        U_RegSan_Com:
+        [LOG.userName]: 'Ana',
+        [LOG.comment]:
           'Se ha modificado el campo "Estado Comercialización". Nuevo valor: "Inactivo". Valor anterior: "Activo".',
       }),
-      expect.objectContaining({ U_RegSan_Nom: 'Ana', U_RegSan_Com: 'QA' }),
+      expect.objectContaining({ [LOG.userName]: 'Ana', [LOG.comment]: 'QA' }),
     ]);
   });
 });
