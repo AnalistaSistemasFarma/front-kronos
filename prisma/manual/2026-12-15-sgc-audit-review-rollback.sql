@@ -18,6 +18,10 @@ IF OBJECT_ID(N'sgc.audit_review', N'U') IS NOT NULL EXEC sp_executesql N'SELECT 
 IF @n > 0 AND ISNULL(CAST(SESSION_CONTEXT(N'sgc_audit_review_rollback_accepts_loss') AS INT), 0) <> 1
   THROW 51881, N'There are signed audit-trail reviews: set sgc_audit_review_rollback_accepts_loss to confirm.', 1;
 
+-- Controlled change of the sgc schema (logged in sgc.ddl_event_log; DROP/ALTER are refused without it).
+EXEC sp_set_session_context N'sgc_ddl_autorizado', 1;
+EXEC sp_set_session_context N'sgc_ddl_motivo', N'SGC validation COD-11 rollback (2026-12-15): drop sgc.audit_review and its insert-only trigger.';
+
 BEGIN TRAN;
 
 IF OBJECT_ID(N'[sgc].[audit_review_solo_insercion]', N'TR') IS NOT NULL DROP TRIGGER [sgc].[audit_review_solo_insercion];
@@ -31,5 +35,8 @@ BEGIN
 END;
 
 COMMIT TRAN;
+
+EXEC sp_set_session_context N'sgc_ddl_autorizado', NULL;
+EXEC sp_set_session_context N'sgc_ddl_motivo', NULL;
 
 SELECT DB_NAME() AS db, OBJECT_ID(N'sgc.audit_review', N'U') AS audit_review;
