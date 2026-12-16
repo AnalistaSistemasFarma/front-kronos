@@ -477,7 +477,7 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
       let scripts = null;
       if (skillsChat && !completo) {
         try {
-          scripts = prepareSkillScripts({ cfg, skillsRoots: [skillsChat.skillsRoot], bridgeDir: path.join(cfg.hilosDir, 'scripts-skill', `c${idConversation}`) });
+          scripts = prepareSkillScripts({ cfg, skillsRoots: [skillsChat.skillsRoot], workRoots: [rutas.trabajo], bridgeDir: path.join(cfg.hilosDir, 'scripts-skill', `c${idConversation}`) });
           if (scripts) scripts.sandbox = scriptsSandbox({ hilosDir: cfg.hilosDir, homeReal: cfg.home, secrets: [...secretosConectoresAgente(cfg), path.join(cfg.hilosDir, 'scripts-skill')] });
         } catch (e) {
           scripts = null;

@@ -748,6 +748,7 @@ export function cargarConfig(env = process.env) {
   //   HILOS_SKILLS_AGENTE_EXCLUIR   extra skills left out (comma)
   //   HILOS_SCRIPTS_SKILL           'si' (default) or 'no'
   //   HILOS_SCRIPTS_SKILL_INTERPRETES  absolute interpreters (comma); default: python3 and the bridge's node
+  //   HILOS_SCRIPTS_TRABAJO         'si' (default) or 'no': own scripts written in ./trabajo of the thread (same sandbox)
   //   HILOS_CONECTORES_AGENTE_ENGRAM_BIN / _ENGRAM_DATA_DIR / _ENGRAM_PORT  engram of the agent (its own base)
   let skillsAgente = null;
   let skillScripts = null;
@@ -774,7 +775,7 @@ export function cargarConfig(env = process.env) {
       const interpretes = lista('HILOS_SCRIPTS_SKILL_INTERPRETES');
       for (const i of interpretes) if (!path.isAbsolute(i) || /\s/.test(i)) throw new ErrorConfig('HILOS_SCRIPTS_SKILL_INTERPRETES: rutas absolutas sin espacios.');
       const porDefecto = ['/opt/homebrew/bin/python3', '/usr/local/bin/python3', '/usr/bin/python3'].filter((p) => existsSync(p)).slice(0, 1);
-      skillScripts = { enabled: true, interpreters: interpretes.length ? interpretes : [...porDefecto, process.execPath].filter((p) => !/\s/.test(p)) };
+      skillScripts = { enabled: true, ownScripts: siNo('HILOS_SCRIPTS_TRABAJO'), interpreters: interpretes.length ? interpretes : [...porDefecto, process.execPath].filter((p) => !/\s/.test(p)) };
     }
   }
 

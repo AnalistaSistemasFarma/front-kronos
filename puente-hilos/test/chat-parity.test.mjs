@@ -214,3 +214,46 @@ test('engram: launched from the agent work dir so it uses the chat project', asy
   assert.ok(!esEngram(out.otro));
   assert.deepEqual(fijarCwdEngram(out, '/otra'), out);
 });
+
+test('own scripts: run from ./trabajo of the thread (relative or absolute), never from downloads', () => {
+  const { d } = fixture();
+  const root = path.join(d, 'skills');
+  const cwd = path.join(d, 'conv');
+  const work = path.join(cwd, 'trabajo');
+  mkdirSync(root, { recursive: true });
+  mkdirSync(path.join(work, 'adjuntos-correo'), { recursive: true });
+  mkdirSync(path.join(work, '.oculto'), { recursive: true });
+  writeFileSync(path.join(work, 'build.py'), 'print(1)');
+  writeFileSync(path.join(work, 'adjuntos-correo', 'mail.py'), 'print(1)');
+  writeFileSync(path.join(work, '.oculto', 'x.py'), 'print(1)');
+  writeFileSync(path.join(work, 'notes.txt'), 'x');
+  writeFileSync(path.join(d, 'outside.py'), 'print(1)');
+  const o = { interpreters: ['/usr/bin/python3'], roots: [root], workRoots: [work], cwd };
+  assert.equal(checkScriptCommand('/usr/bin/python3 trabajo/build.py trabajo/out.xlsx', o).ok, true);
+  assert.equal(checkScriptCommand(`/usr/bin/python3 ${path.join(work, 'build.py')}`, o).ok, true);
+  for (const bad of [
+    '/usr/bin/python3 trabajo/adjuntos-correo/mail.py',
+    '/usr/bin/python3 trabajo/.oculto/x.py',
+    '/usr/bin/python3 trabajo/notes.txt',
+    '/usr/bin/python3 trabajo/../../outside.py',
+    `/usr/bin/python3 ${path.join(d, 'outside.py')}`,
+    '/usr/bin/python3 outside.py',
+    '/usr/bin/python3 -I trabajo/build.py',
+    'python3 trabajo/build.py',
+  ]) assert.equal(checkScriptCommand(bad, o).ok, false, bad);
+  // Without work roots (HILOS_SCRIPTS_TRABAJO=no) relative scripts stay denied.
+  assert.equal(checkScriptCommand('/usr/bin/python3 trabajo/build.py', { ...o, workRoots: [] }).ok, false);
+  // Hook uses the cwd of the tool call.
+  const cfgHook = { interpreters: ['/usr/bin/python3'], roots: [root], workRoots: [work] };
+  assert.equal(decide({ tool_name: 'Bash', cwd, tool_input: { command: '/usr/bin/python3 trabajo/build.py' } }, cfgHook), null);
+  assert.equal(decide({ tool_name: 'Bash', cwd, tool_input: { command: '/usr/bin/python3 trabajo/adjuntos-correo/mail.py' } }, cfgHook).hookSpecificOutput.permissionDecision, 'deny');
+  // Rules and header text.
+  assert.deepEqual(scriptRules({ interpreters: ['/i'], roots: ['/r'], workRoots: ['/w/trabajo'] }), ['Bash(/i /r/*)', 'Bash(/i /w/trabajo/*)', 'Bash(/i trabajo/*)', 'Bash(/i ./trabajo/*)']);
+  const cfg = { skillScripts: { enabled: true, interpreters: [process.execPath] }, hilosDir: path.join(d, 'h') };
+  const s = prepareSkillScripts({ cfg, skillsRoots: [root], workRoots: [work], bridgeDir: path.join(d, 'h', 'scripts-skill', 'c1') });
+  assert.deepEqual(s.workRoots, [work]);
+  assert.match(skillScriptsText(s), /Sus propios scripts/);
+  const off = prepareSkillScripts({ cfg: { skillScripts: { ...cfg.skillScripts, ownScripts: false } }, skillsRoots: [root], workRoots: [work], bridgeDir: path.join(d, 'h', 'scripts-skill', 'c2') });
+  assert.deepEqual(off.workRoots, []);
+  assert.doesNotMatch(skillScriptsText(off), /Sus propios scripts/);
+});
