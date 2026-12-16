@@ -9,8 +9,11 @@ import {
   createSalesOfferDraft,
   loadSalesAppConfig,
   SALES_OFFER_DRAFT_TOOL,
+  SALES_OFFER_SUBMIT_TOOL,
   SalesOfferRejection,
   salesOfferEnabled,
+  salesSubmitUrl,
+  submitSalesOfferDrafts,
 } from '../src/tools/salesOffer.js';
 
 const scope = (over: Partial<AuthScope> = {}): AuthScope => ({
@@ -92,5 +95,45 @@ describe('kronos_create_sales_offer_draft', () => {
     const r = await createSalesOfferDraft(scope(), { ...args, validate_only: true }, { resolveTurn: turn, cfg, fetchImpl: fetchImpl as unknown as typeof fetch });
     expect(r.status).toBe(409);
     expect(JSON.parse(String((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body)).validateOnly).toBe(true);
+  });
+});
+
+describe('kronos_submit_sales_offer_drafts', () => {
+  const submitArgs = { conversation_id: 11, message_id: 33, companyId: 3, request_ids: [10240, 10241] };
+
+  it('is known, needs agentCode, is file-key only and is enabled per tool', () => {
+    expect(KNOWN_TOOLS.has(SALES_OFFER_SUBMIT_TOOL)).toBe(true);
+    expect(toolRequiresAgentCode(SALES_OFFER_SUBMIT_TOOL)).toBe(true);
+    // A key with only the draft tool does not get the submit tool, and vice versa.
+    expect(salesOfferEnabled(scope(), SALES_OFFER_SUBMIT_TOOL)).toBe(false);
+    expect(salesOfferEnabled(scope({ allowedTools: [SALES_OFFER_SUBMIT_TOOL] }), SALES_OFFER_SUBMIT_TOOL)).toBe(true);
+    expect(salesOfferEnabled(scope({ allowedTools: [SALES_OFFER_SUBMIT_TOOL] }))).toBe(false);
+    expect(salesOfferEnabled(scope({ allowedTools: [SALES_OFFER_SUBMIT_TOOL], agentCode: undefined }), SALES_OFFER_SUBMIT_TOOL)).toBe(false);
+    const db = scopeFromDbEntry({ id: 1, name: 'x', keyHash: 'h', allCompanies: false, companyIds: [3], allowedTools: [SALES_OFFER_SUBMIT_TOOL], agentCode: 'atcolp' } as never);
+    expect(db.allowedTools).toEqual([]);
+    const keys = JSON.stringify([{ agent: 'a', key: 'k'.repeat(32), companyIds: [3], allowedTools: [SALES_OFFER_SUBMIT_TOOL] }]);
+    expect(() => loadConfig({ MCP_API_KEYS: keys } as NodeJS.ProcessEnv)).toThrow(/agentCode/);
+  });
+
+  it('calls the submit endpoint with the person resolved from the message', async () => {
+    expect(salesSubmitUrl(cfg)).toBe('http://app.local/api/sales/offers/agent-submit');
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ ok: true, dryRun: true, drafts: [] }), { status: 200 }));
+    const r = await submitSalesOfferDrafts(scope({ allowedTools: [SALES_OFFER_SUBMIT_TOOL] }), { ...submitArgs, dry_run: true }, { resolveTurn: turn, cfg, fetchImpl: fetchImpl as unknown as typeof fetch });
+    expect(r.status).toBe(200);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://app.local/api/sales/offers/agent-submit');
+    expect(JSON.parse(String(init.body))).toEqual({ agentCode: 'atcolp', companyId: 3, conversationId: 11, messageId: 33, userId: 'person-1', requestIds: [10240, 10241], draftIds: [], dryRun: true });
+  });
+
+  it('rejects without ids, an unproven turn or an out-of-scope company, without calling the app', async () => {
+    const fetchImpl = vi.fn();
+    const s = scope({ allowedTools: [SALES_OFFER_SUBMIT_TOOL] });
+    await expect(submitSalesOfferDrafts(s, { ...submitArgs, request_ids: [] }, { resolveTurn: turn, cfg, fetchImpl })).rejects.toThrow(/request_ids/);
+    await expect(submitSalesOfferDrafts(s, { ...submitArgs, companyId: 1 }, { resolveTurn: turn, cfg, fetchImpl })).rejects.toThrow(/alcance/);
+    const badTurn = vi.fn(async () => {
+      throw new ProyectosRechazo('No autorizado');
+    });
+    await expect(submitSalesOfferDrafts(s, submitArgs, { resolveTurn: badTurn, cfg, fetchImpl })).rejects.toBeInstanceOf(SalesOfferRejection);
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

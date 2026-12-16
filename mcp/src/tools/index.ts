@@ -28,7 +28,7 @@ import {
 import { registerIaAccessTool } from './iaAccess.js';
 import { USUARIOS_TOOLS, registerUsuariosTools } from './usuarios.js';
 import { AGENT_MESSAGE_TOOLS, registerAgentMessageTool } from './agentMessage.js';
-import { registerSalesOfferTool, SALES_OFFER_TOOLS } from './salesOffer.js';
+import { registerSalesOfferSubmitTool, registerSalesOfferTool, SALES_OFFER_TOOLS } from './salesOffer.js';
 import { BITACORA_TOOLS, registerBitacoraTools } from './bitacoraProceso.js';
 import { CORREO_AGENTE_TOOLS, correoAgenteHabilitado, registerCorreoAgenteTools } from './correoAgente.js';
 import { PROYECTOS_TOOLS_LECTURA, PROYECTOS_TOOLS_PROPUESTA, registerProyectosTools } from './proyectos.js';
@@ -500,6 +500,7 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
 
   // Sales offer draft for the person of the turn (src/tools/salesOffer.ts): only keys that list it explicitly.
   registerSalesOfferTool(server, { scope: ctx.scope, audit: ctx.audit });
+  registerSalesOfferSubmitTool(server, { scope: ctx.scope, audit: ctx.audit });
 
   // "Mis tableros" (src/tools/dashboards.ts): only keys that list the tools explicitly.
   registerDashboardTools(server, { scope: ctx.scope, audit: ctx.audit });
