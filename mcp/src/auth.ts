@@ -106,6 +106,7 @@ export function toolRequiresAgentCode(name: string): boolean {
     name === 'kronos_request_ia_access' ||
     name === 'chat_enviar_mensaje_usuario' ||
     name === 'kronos_create_sales_offer_draft' ||
+    name === 'kronos_submit_sales_offer_drafts' ||
     /^correo_/.test(name) ||
     /^proyectos?_/.test(name) ||
     // dashboard_* resolve the person from the chat turn of the key's agent (src/tools/dashboards.ts).
@@ -149,8 +150,8 @@ export function withDefaultDashboardTools(
  * Tools that only a key from the FILE (MCP_API_KEYS) can enable, never a database key (2026-11-24:
  * the agent-initiated chat message is not in the api_permission catalog yet).
  */
-// kronos_create_sales_offer_draft (2026-12-14) is file-key only as well.
-export const FILE_KEY_ONLY_TOOLS: ReadonlySet<string> = new Set(['chat_enviar_mensaje_usuario', 'kronos_create_sales_offer_draft']);
+// kronos_create_sales_offer_draft (2026-12-14) and kronos_submit_sales_offer_drafts (2026-12-15) are file-key only as well.
+export const FILE_KEY_ONLY_TOOLS: ReadonlySet<string> = new Set(['chat_enviar_mensaje_usuario', 'kronos_create_sales_offer_draft', 'kronos_submit_sales_offer_drafts']);
 
 /** Alcance de una llave de la base (Permisos API). */
 export function scopeFromDbEntry(entry: DbApiKeyEntry): AuthScope {

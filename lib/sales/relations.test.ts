@@ -4,7 +4,7 @@ import { quotationOf, targetsPath, toDoc, uniqueDocs } from './relations';
 describe('mapa de relaciones', () => {
   it('ruta de entregas de un pedido por $crossjoin', () => {
     expect(targetsPath('DeliveryNotes', 17, [2761, 2761])).toBe(
-      '$crossjoin(DeliveryNotes,DeliveryNotes/DocumentLines)?$expand=DeliveryNotes($select=DocEntry,DocNum,DocDate,DocTotal,DocumentStatus,Cancelled)&$filter=DeliveryNotes/DocEntry eq DeliveryNotes/DocumentLines/DocEntry and DeliveryNotes/DocumentLines/BaseType eq 17 and (DeliveryNotes/DocumentLines/BaseEntry eq 2761)'
+      '$crossjoin(DeliveryNotes,DeliveryNotes/DocumentLines)?$expand=DeliveryNotes($select=DocEntry,DocNum,DocDate,DocTotal,DocumentStatus,Cancelled)&$filter=DeliveryNotes/DocEntry eq DeliveryNotes/DocumentLines/DocEntry and DeliveryNotes/DocumentLines/BaseType eq 17 and (DeliveryNotes/DocumentLines/BaseEntry eq 2761)&$orderby=DeliveryNotes/DocEntry'
     );
     expect(targetsPath('Invoices', 15, [])).toBeNull();
   });

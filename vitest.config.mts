@@ -53,8 +53,12 @@ export default defineConfig({
       'app/api/meeting-recordings/**/*.test.ts',
       // `app/api/arts/**`: arts traceability (subprocess permission and company filter, 2026-12-13).
       'app/api/arts/**/*.test.ts',
+      // `app/api/health-records/**`: health records list paging and change log (hotfix 2026-12-16).
+      'app/api/health-records/**/*.test.ts',
       // `app/api/virtual-warehouses/**`: Virtual warehouses (session, company grant, geometry parsing).
       'app/api/virtual-warehouses/**/*.test.ts',
+      // `app/api/pharmacovigilance/**`: pharmacovigilance requests module (subprocess per company, 2026-12-15).
+      'app/api/pharmacovigilance/**/*.test.ts',
       'components/sgc/**/*.test.ts',
       // Medidor del consumo de Anthropic en Proyectos (render del marcado, 2026-10-22).
       'components/proyectos/**/*.test.ts',

@@ -156,39 +156,67 @@ export interface AgentOfferDeps {
   now: () => Date;
 }
 
+/** Who is asking, proven by a chat message (shared with the bulk submit, agentSubmitDrafts.ts). */
+export interface AgentTurnInput {
+  agentCode: string;
+  companyId: number;
+  conversationId: number;
+  messageId: number;
+  userId: string;
+}
+
+export type AgentTurnCheck =
+  | { ok: true; email: string; name: string | null; body: string }
+  | { ok: false; reason: string };
+
+/**
+ * The message must be recent (windowMinutes), written by the person and addressed to the assistant; the
+ * person must be active and have the assistant assigned in the company. Returns the message text too.
+ */
+export async function checkAgentTurn(i: AgentTurnInput, windowMinutes: number): Promise<AgentTurnCheck> {
+  const pool = await sql.connect(sqlConfig);
+  const r = await pool
+    .request()
+    .input('u', sql.NVarChar(50), i.userId)
+    .input('code', sql.NVarChar(60), i.agentCode.trim().toLowerCase())
+    .input('c', sql.Int, i.companyId)
+    .input('conv', sql.Int, i.conversationId)
+    .input('msg', sql.Int, i.messageId)
+    .input('m', sql.Int, -Math.max(1, Math.floor(windowMinutes)))
+    .query(`
+      SELECT TOP 1 u.email, u.name, u.isActive, u.role AS user_role, a.id_agent, a.id_subprocess,
+        (SELECT COUNT(1) FROM agent_company ac WHERE ac.id_agent = a.id_agent AND ac.id_company = @c) AS agent_in_company,
+        (SELECT COUNT(1) FROM subprocess_user_company suc
+           INNER JOIN company_user cu ON cu.id_company_user = suc.id_company_user
+          WHERE cu.id_user = u.id AND cu.id_company = @c AND suc.id_subprocess = a.id_subprocess) AS has_agent,
+        (SELECT TOP 1 m.body FROM chat_message m
+           INNER JOIN chat_conversation cc ON cc.id = m.id_conversation
+          WHERE m.id = @msg AND m.id_conversation = @conv AND m.role = N'user' AND m.id_user_author = u.id
+            AND m.created_at > DATEADD(MINUTE, @m, SYSUTCDATETIME())
+            AND ((cc.kind = N'direct' AND cc.id_agent = a.id_agent AND cc.id_user = u.id)
+              OR (cc.kind = N'group' AND EXISTS (SELECT 1 FROM chat_message_delivery d WHERE d.id_message = m.id AND d.id_agent = a.id_agent)))) AS turn_body,
+        (SELECT COUNT(1) FROM chat_message m
+           INNER JOIN chat_conversation cc ON cc.id = m.id_conversation
+          WHERE m.id = @msg AND m.id_conversation = @conv AND m.role = N'user' AND m.id_user_author = u.id
+            AND m.created_at > DATEADD(MINUTE, @m, SYSUTCDATETIME())
+            AND ((cc.kind = N'direct' AND cc.id_agent = a.id_agent AND cc.id_user = u.id)
+              OR (cc.kind = N'group' AND EXISTS (SELECT 1 FROM chat_message_delivery d WHERE d.id_message = m.id AND d.id_agent = a.id_agent)))) AS turn_ok
+      FROM [user] u
+      CROSS JOIN agent a
+      WHERE u.id = @u AND LOWER(a.code) = @code AND a.is_active = 1;`);
+  const row = r.recordset[0];
+  if (!row) return { ok: false, reason: 'persona o asistente inexistente' };
+  if (!(row.isActive === true || row.isActive === 1) || row.user_role === 'supplier') return { ok: false, reason: 'la persona está inactiva' };
+  if (!(Number(row.agent_in_company) > 0)) return { ok: false, reason: 'el asistente no trabaja en esa empresa' };
+  if (row.id_subprocess == null || !(Number(row.has_agent) > 0)) return { ok: false, reason: 'la persona no tiene asignado este asistente en esa empresa' };
+  if (!(Number(row.turn_ok) > 0)) return { ok: false, reason: 'el mensaje no prueba que la persona le esté escribiendo a este asistente' };
+  return { ok: true, email: String(row.email ?? ''), name: row.name ?? null, body: String(row.turn_body ?? '') };
+}
+
 const sqlDb: AgentOfferDeps['db'] = {
   async checkPerson(i) {
-    const pool = await sql.connect(sqlConfig);
-    const r = await pool
-      .request()
-      .input('u', sql.NVarChar(50), i.userId)
-      .input('code', sql.NVarChar(60), i.agentCode.trim().toLowerCase())
-      .input('c', sql.Int, i.companyId)
-      .input('conv', sql.Int, i.conversationId)
-      .input('msg', sql.Int, i.messageId)
-      .input('h', sql.Int, -TURN_MAX_HOURS)
-      .query(`
-        SELECT TOP 1 u.email, u.name, u.isActive, u.role AS user_role, a.id_agent, a.id_subprocess,
-          (SELECT COUNT(1) FROM agent_company ac WHERE ac.id_agent = a.id_agent AND ac.id_company = @c) AS agent_in_company,
-          (SELECT COUNT(1) FROM subprocess_user_company suc
-             INNER JOIN company_user cu ON cu.id_company_user = suc.id_company_user
-            WHERE cu.id_user = u.id AND cu.id_company = @c AND suc.id_subprocess = a.id_subprocess) AS has_agent,
-          (SELECT COUNT(1) FROM chat_message m
-             INNER JOIN chat_conversation cc ON cc.id = m.id_conversation
-            WHERE m.id = @msg AND m.id_conversation = @conv AND m.role = N'user' AND m.id_user_author = u.id
-              AND m.created_at > DATEADD(HOUR, @h, SYSUTCDATETIME())
-              AND ((cc.kind = N'direct' AND cc.id_agent = a.id_agent AND cc.id_user = u.id)
-                OR (cc.kind = N'group' AND EXISTS (SELECT 1 FROM chat_message_delivery d WHERE d.id_message = m.id AND d.id_agent = a.id_agent)))) AS turn_ok
-        FROM [user] u
-        CROSS JOIN agent a
-        WHERE u.id = @u AND LOWER(a.code) = @code AND a.is_active = 1;`);
-    const row = r.recordset[0];
-    if (!row) return { ok: false, reason: 'persona o asistente inexistente' };
-    if (!(row.isActive === true || row.isActive === 1) || row.user_role === 'supplier') return { ok: false, reason: 'la persona está inactiva' };
-    if (!(Number(row.agent_in_company) > 0)) return { ok: false, reason: 'el asistente no trabaja en esa empresa' };
-    if (row.id_subprocess == null || !(Number(row.has_agent) > 0)) return { ok: false, reason: 'la persona no tiene asignado este asistente en esa empresa' };
-    if (!(Number(row.turn_ok) > 0)) return { ok: false, reason: 'el mensaje no prueba que la persona le esté escribiendo a este asistente' };
-    return { ok: true, email: String(row.email ?? ''), name: row.name ?? null };
+    const r = await checkAgentTurn(i, TURN_MAX_HOURS * 60);
+    return r.ok ? { ok: true, email: r.email, name: r.name } : r;
   },
   async findDuplicate(companyId, cardCode, reference) {
     const pool = await sql.connect(sqlConfig);

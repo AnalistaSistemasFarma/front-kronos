@@ -12,6 +12,7 @@ import { TransportBadge, TransportSummary, useItemTransport } from './TransportB
 import { CUSTOMER_DOC_LABEL } from '../../../../lib/sales/customerOrders';
 import { priceChangePct, type ItemPriceHistory } from '../../../../lib/sales/priceHistory';
 import { formatWholePesos } from '../../../../lib/sales/displayMoney';
+import { relationColumns, saleTitle } from '../../../../lib/sales/directOrder';
 
 /**
  * Bloque «Oferta de venta en SAP» dentro del detalle de la solicitud: datos del borrador,
@@ -25,6 +26,9 @@ interface Sale {
   docEntry: number;
   flowStatus: string;
   flowError: string | null;
+  /** The request created the order directly (no quotation): the map starts at the order. */
+  directOrder?: boolean;
+  orderDocNum?: number | null;
   draft: Record<string, unknown> & { DocumentLines: Record<string, unknown>[] };
   relations: RelDoc[];
   /** Annexes of the offer in SAP Attachments2. */
@@ -142,7 +146,7 @@ export default function SalesOfferDetail({ requestId, onLoaded, mb }: { requestI
     };
   }, [requestId, sale]);
 
-  if (error) return <Alert color='yellow' title='Oferta de venta en SAP' mb={mb}>{error}</Alert>;
+  if (error) return <Alert color='yellow' title='Documentos de venta en SAP' mb={mb}>{error}</Alert>;
   // Mientras carga no se muestra nada: la mayoría de las solicitudes no son de ventas.
   if (sale === undefined) return null;
   if (sale === null) return null;
@@ -155,7 +159,7 @@ export default function SalesOfferDetail({ requestId, onLoaded, mb }: { requestI
       <Group justify='space-between' mb='sm' wrap='wrap'>
         <Group gap={8}>
           <IconFileInvoice size={20} />
-          <Text fw={700}>Oferta de venta en SAP · borrador #{String(d.DocNum ?? sale.docEntry)}</Text>
+          <Text fw={700}>{saleTitle(Boolean(sale.directOrder), String(d.DocNum ?? sale.docEntry), sale.orderDocNum ?? null)}</Text>
         </Group>
         <Group gap={6}>
           {d.U_SEND_State != null && <Badge variant='light'>{(STATE_LABELS as Record<string, string>)[String(d.U_SEND_State)] ?? String(d.U_SEND_State)}</Badge>}
@@ -279,7 +283,7 @@ export default function SalesOfferDetail({ requestId, onLoaded, mb }: { requestI
           en precios o ya resuelta no aplica. */}
       {requestId && sale.flowStatus === 'pending' && ['AE', 'AEDA'].includes(String(d.U_SEND_State ?? '')) ? <div style={{ marginBottom: 16 }}><SalesCreditPanel requestId={requestId} /></div> : null}
 
-      <RelationMap relations={sale.relations} warnings={sale.warnings} />
+      <RelationMap relations={sale.relations} warnings={sale.warnings} columns={relationColumns(Boolean(sale.directOrder), sale.relations)} />
       {requestId && sale.flowStatus !== 'borrador' ? <SalesDocumentChain requestId={Number(requestId)} /> : null}
 
       {transport.enabled && (

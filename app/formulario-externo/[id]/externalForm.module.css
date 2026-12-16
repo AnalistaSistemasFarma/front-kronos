@@ -47,6 +47,21 @@
   --ef-glow-b: #ffe8ec;
 }
 
+/* One Latam Pharma (logo: purple → blue #005ea8). */
+.themeOlp {
+  --ef-ink: #14233f;
+  --ef-muted: #5a6a86;
+  --ef-line: #d5dde9;
+  --ef-soft: #f3f6fb;
+  --ef-accent: #005ea8;
+  --ef-accent-deep: #00457c;
+  --ef-accent-soft: #e5eef8;
+  --ef-brand-red: #794ab8;
+  --ef-brand-gold: #b8892a;
+  --ef-glow-a: #ebe4f6;
+  --ef-glow-b: #e5eef8;
+}
+
 .page input,
 .page textarea,
 .page select,

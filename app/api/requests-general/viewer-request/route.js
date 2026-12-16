@@ -3,6 +3,7 @@ import sqlConfig from '../../../../dbconfig';
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/route';
+import { excludePharmacovigilanceSql } from '../../../../lib/pharmacovigilance/access';
 
 export async function GET(req) {
   try {
@@ -49,7 +50,7 @@ export async function GET(req) {
       LEFT JOIN [user] up ON up.id = upcrg.id_user
       INNER JOIN status_case sc ON sc.id_status_case = rg.status_req
 	    LEFT JOIN [user] uex ON uex.id = rg.id_executor_final
-      WHERE 1=1
+      WHERE 1=1${excludePharmacovigilanceSql('cr.id')}
     `;
 
     if (status && status !== '0') {

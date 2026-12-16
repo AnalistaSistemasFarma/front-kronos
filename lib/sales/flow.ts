@@ -8,12 +8,13 @@ import { sapDocumentAction } from './sapDocumentAction';
 import { docKey, retryOnRecordLocked, withCompanyLock, writeDoc } from '../sap/draftWrite';
 import { withStep, type TriggeredBy } from '../workflow-sap/executionLog';
 import { EVAL_FIELD_LABEL, optionsForCreditRecheck, optionsForSend, rejectedStateFor, traceFieldFor } from './flowOptions';
-import { buildOrderPayload, orderLookupFilter, type BpShipInfo, type SalesDraft } from './publish';
+import { buildOrderPayload, orderLookupFilter, resolveShipTo, type BpShipInfo, type SalesDraft, type ShipToResolution } from './publish';
 import {
   DEFAULT_RULES,
   destinoTrasAprobarPrecios,
   evaluarEnvio,
   type CupoInput,
+  type Evaluacion,
   type SalesLine,
   type SalesRulesConfig,
 } from './rules';
@@ -209,6 +210,40 @@ export async function simulateDraft(
         ? `Pediría autorización de extracupo: ${cupoTxt}`
         : `Crearía el pedido directo: ${cupoTxt}`;
   return { destino: ev.destino, detalle, state: normalizeState(draft.U_SEND_State) };
+}
+
+/** What sending a draft to the flow would do, computed with the SAME inputs and rules as evaluateRules,
+ *  moveToStage and createOrder. Writes nothing. */
+export interface DraftSendPreview {
+  draft: SalesDraft & Record<string, unknown>;
+  state: string | null;
+  evaluation: Evaluacion;
+  validatesPrice: boolean;
+  /** Blocking message when SAP has no exchange rate for today (the flow would stop), or null. */
+  trmBlock: string | null;
+  /** Delivery point the order would carry (the address never blocks). */
+  shipTo: Pick<ShipToResolution, 'code' | 'via'>;
+}
+
+/**
+ * Dry run of «Enviar» for one draft (2026-12-15, assistant bulk submit): rules + price lines + credit
+ * (loadEvaluationInput + evaluarEnvio, exactly what evaluateRules stores in sales_authorization.evaluacion),
+ * the exchange rate check of moveToStage/createOrder and the delivery point of buildOrderPayload.
+ */
+export async function previewDraftSend(sap: SapSession, idCompany: number, docEntry: number): Promise<DraftSendPreview> {
+  const rules = await rulesFor(idCompany);
+  const { draft, lines, cupo } = await loadEvaluationInput(sap, docEntry, rules.estadosSumaCupo, rules.validaPrecio);
+  const evaluation = evaluarEnvio(lines, cupo, rules);
+  const trm = await trmBlock(sap, idCompany, todayBogota());
+  const ship = resolveShipTo(draft, await shipInfoOf(sap, draft.CardCode));
+  return {
+    draft,
+    state: normalizeState(draft.U_SEND_State),
+    evaluation,
+    validatesPrice: rules.validaPrecio,
+    trmBlock: trm,
+    shipTo: { code: ship.code, via: ship.via },
+  };
 }
 
 /** ⚡ Evaluar reglas de venta: decide la rama del flujo y la marca en la solicitud. */
