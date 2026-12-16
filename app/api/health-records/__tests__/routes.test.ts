@@ -127,11 +127,11 @@ describe('POST /api/health-records/update', () => {
     });
     m.sapGet.mockImplementation(async (_s: unknown, path: string) => {
       if (path.startsWith('UserObjectsMD')) return {};
-      return { DocNum: 320, U_Estado_Comercializacion: 'Activo' };
+      return { DocNum: 320, U_Estado_Comercializacion: 'Activo' }; // english-check-ignore: SAP UDO field / legacy API body field
     });
 
     const res = await updatePOST(
-      req({ companyId: 1, docNum: 320, changes: { U_Estado_Comercializacion: 'Inactivo' }, comentario: 'QA' }) as never
+      req({ companyId: 1, docNum: 320, changes: { U_Estado_Comercializacion: 'Inactivo' }, comentario: 'QA' }) as never // english-check-ignore: SAP UDO field / legacy API body field
     );
 
     expect(res.status).toBe(200);
