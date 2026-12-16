@@ -29,7 +29,7 @@ export function targetsPath(entity: 'DeliveryNotes' | 'Invoices', baseType: numb
   const ids = [...new Set(baseEntries.filter((n) => Number.isInteger(n) && n > 0))].slice(0, 20);
   if (!ids.length) return null;
   const or = ids.map((id) => `${entity}/DocumentLines/BaseEntry eq ${id}`).join(' or ');
-  return `$crossjoin(${entity},${entity}/DocumentLines)?$expand=${entity}($select=${SEL})&$filter=${entity}/DocEntry eq ${entity}/DocumentLines/DocEntry and ${entity}/DocumentLines/BaseType eq ${baseType} and (${or})`;
+  return `$crossjoin(${entity},${entity}/DocumentLines)?$expand=${entity}($select=${SEL})&$filter=${entity}/DocEntry eq ${entity}/DocumentLines/DocEntry and ${entity}/DocumentLines/BaseType eq ${baseType} and (${or})&$orderby=${entity}/DocEntry`;
 }
 
 /** Filas únicas de un $crossjoin. */
