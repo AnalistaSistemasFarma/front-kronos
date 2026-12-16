@@ -5,6 +5,7 @@ import { sql, withMssqlPool } from '../../../../lib/mssqlPool';
 import {
   bindPharmacovigilanceCompanies,
   getPharmacovigilanceCompanyIds,
+  getPharmacovigilanceManageCompanyIds,
   onlyPharmacovigilanceSql,
   pharmacovigilanceCompanySql,
 } from '../../../../lib/pharmacovigilance/access';
@@ -87,6 +88,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'No tiene permiso para ver las solicitudes de farmacovigilancia.' }, { status: 403 });
   }
 
+  const manageCompanies = await getPharmacovigilanceManageCompanyIds(email);
   const url = new URL(req.url);
   const companyParam = Number(url.searchParams.get('company'));
   if (url.searchParams.get('company') && !allowed.includes(companyParam)) {
@@ -253,6 +255,7 @@ export async function GET(req: Request) {
         dashboard,
         casesAvailable,
         companies: companyNames,
+        manageCompanies,
         truncated: base.length >= MAX_ROWS,
       },
       { headers: { 'Cache-Control': 'no-store' } }

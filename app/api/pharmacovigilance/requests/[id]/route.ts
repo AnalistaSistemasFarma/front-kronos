@@ -56,6 +56,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
         events: detail.events,
         reporter: detail.reporter,
         canManage: access.canManage,
+        me: { name: (session?.user as { name?: string | null } | undefined)?.name || email },
         templates: templates.templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, statusKey: t.statusKey })),
       },
       { headers: { 'Cache-Control': 'no-store' } }
