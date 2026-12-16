@@ -6,6 +6,7 @@ import { canReadLinkedSale, saleLinkOfRequest } from '../../../../../../lib/sale
 import { orderLookupFilter } from '../../../../../../lib/sales/publish';
 import { emptyChain, readDocumentChain, type DocumentChain } from '../../../../../../lib/sales/documentChain';
 import { sapGet, sapGetAll, sapLogout } from '../../../../../../lib/sap/serviceLayer';
+import { NO_SALE_ACCESS_MESSAGE } from '../../../../../../lib/sales/directOrder';
 
 /**
  * SAP document chain of the sales offer linked to a request: order -> deliveries ->
@@ -28,7 +29,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ request
     const link = await saleLinkOfRequest(requestId);
     if (!link) return NextResponse.json({ chain: null }, { status: 404 });
     if (!(await canReadLinkedSale(session.user.email, requestId, link.idCompany))) {
-      return NextResponse.json({ error: 'Sin acceso a esta oferta de venta' }, { status: 403 });
+      return NextResponse.json({ error: NO_SALE_ACCESS_MESSAGE }, { status: 403 });
     }
 
     const hit = cache.get(requestId);
