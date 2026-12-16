@@ -53,6 +53,8 @@ export default defineConfig({
       'app/api/meeting-recordings/**/*.test.ts',
       // `app/api/arts/**`: arts traceability (subprocess permission and company filter, 2026-12-13).
       'app/api/arts/**/*.test.ts',
+      // `app/api/health-records/**`: health records list paging and change log (hotfix 2026-12-16).
+      'app/api/health-records/**/*.test.ts',
       // `app/api/virtual-warehouses/**`: Virtual warehouses (session, company grant, geometry parsing).
       'app/api/virtual-warehouses/**/*.test.ts',
       'components/sgc/**/*.test.ts',

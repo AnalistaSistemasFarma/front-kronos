@@ -216,7 +216,43 @@ export async function getNombresExistentes(
   return out;
 }
 
+/** Log line rows for the UDO log collection (same shape SAPSEND writes). */
+export interface HealthRecordLogLine {
+  U_RegSan_Fec: string;
+  U_RegSan_Nom: string;
+  U_RegSan_Com: string;
+}
+
+/** Builds log rows from one or more comments; blank comments are dropped. */
+export function buildLogLines(
+  userName: string,
+  comments: string | string[],
+  date: string = today()
+): HealthRecordLogLine[] {
+  return (Array.isArray(comments) ? comments : [comments])
+    .map((c) => (c ?? '').trim())
+    .filter(Boolean)
+    .map((c) => ({ U_RegSan_Fec: date, U_RegSan_Nom: userName, U_RegSan_Com: c }));
+}
+
 /**
+ * Builds ONE PATCH body with the field changes plus the new log rows, so the
+ * change and its log are saved atomically (SAPSEND also saves both in a single
+ * PATCH). Without B1S-ReplaceCollectionsOnPatch the SL appends the new rows.
+ */
+export function buildUpdateBody(
+  changes: HealthRecordInput,
+  logCollection: string | null,
+  logLines: HealthRecordLogLine[]
+): Record<string, unknown> {
+  const body: Record<string, unknown> = { ...changes };
+  if (logCollection && logLines.length > 0) body[logCollection] = logLines;
+  return body;
+}
+
+/**
+ * Appends rows to the record's log collection (UDO child table in SAP, the
+ * same log SAPSEND reads and writes).
  */
 export async function agregarLog(
   session: SapSession,
@@ -226,19 +262,9 @@ export async function agregarLog(
   userName: string,
   comentarios: string | string[]
 ): Promise<void> {
-  const lineas = (Array.isArray(comentarios) ? comentarios : [comentarios])
-    .map((c) => c.trim())
-    .filter(Boolean);
-  if (lineas.length === 0) return;
-
-  const fecha = today();
-  await sapPatch(session, `${entity}(${docNum})`, {
-    [logCollection]: lineas.map((c) => ({
-      U_RegSan_Fec: fecha,
-      U_RegSan_Nom: userName,
-      U_RegSan_Com: c,
-    })),
-  });
+  const lines = buildLogLines(userName, comentarios);
+  if (lines.length === 0) return;
+  await sapPatch(session, `${entity}(${docNum})`, { [logCollection]: lines });
 }
 
 export async function getRegistro(
