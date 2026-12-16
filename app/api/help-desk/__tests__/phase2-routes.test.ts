@@ -156,3 +156,31 @@ describe('GET /api/help-desk/view-cases (admin session or integration key)', () 
     expect((await bySession.json()).count).toBe(1);
   });
 });
+
+describe('POST /api/help-desk/create_ticket with the integration key (Power Automate)', () => {
+  const makeReq = (headers: Record<string, string>) =>
+    new Request('http://x/api/help-desk/create_ticket', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify({ requestType: 'Incidente', category: 1, asunto: 'PC', description: 'No enciende' }),
+    });
+
+  it('201 with a valid key and no session', async () => {
+    m.getServerSession.mockResolvedValue(null);
+    const res = await createTicketPOST(makeReq({ authorization: `Bearer ${API_KEY}` }));
+    expect(res.status).toBe(201);
+    expect(m.checkHelpDeskOperatorAccess).not.toHaveBeenCalled();
+  });
+
+  it('401 with a wrong key even with a technician session, without touching the database', async () => {
+    const res = await createTicketPOST(makeReq({ authorization: 'Bearer wrong-key' }));
+    expect(res.status).toBe(401);
+    expect(m.connect).not.toHaveBeenCalled();
+  });
+
+  it('401 without key and without session', async () => {
+    m.getServerSession.mockResolvedValue(null);
+    expect((await createTicketPOST(makeReq({}))).status).toBe(401);
+    expect(m.connect).not.toHaveBeenCalled();
+  });
+});
