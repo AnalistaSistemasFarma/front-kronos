@@ -52,7 +52,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const access = await withMssqlPool((pool) => caseAccess(pool, ctx.acceso.email, requestId));
     if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
 
-    await enviarNuevo(ctx.deps, ctx.acceso, { para: [to], cc: [], cco: [], asunto: subject, texto: message, adjuntos: [], ip: ctx.ip });
+    // Input contract of the existing Correo module (lib/correo/service.ts).
+    const mail = { para: [to], cc: [], cco: [], asunto: subject, texto: message, adjuntos: [], ip: ctx.ip }; // english-check-ignore: Correo module contract
+    await enviarNuevo(ctx.deps, ctx.acceso, mail);
 
     try {
       await withMssqlPool((pool) =>

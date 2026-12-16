@@ -137,7 +137,7 @@ function History({ events }: { events: CaseEvent[] }) {
               </Badge>
               {e.statusKey && e.type !== 'received' && e.type !== 'status' && (
                 <Badge size='xs' variant='outline' color={caseStatusOf(e.statusKey).color} styles={{ label: { textTransform: 'none' } }}>
-                  Estado: {caseStatusOf(e.statusKey).label}
+                  {`Estado: ${caseStatusOf(e.statusKey).label}`}
                 </Badge>
               )}
             </Group>

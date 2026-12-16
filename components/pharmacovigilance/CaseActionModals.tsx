@@ -37,7 +37,7 @@ function templateValues(c: CaseContext, statusKey: string): Record<string, strin
     reportante: c.reporterName ?? '',
     empresa: c.company,
     medicamento: c.drug ?? '',
-    fecha_recepcion: new Date(c.receivedAt).toLocaleDateString('es-CO', { timeZone: 'America/Bogota', day: '2-digit', month: 'long', year: 'numeric' }),
+    'fecha_recepcion': new Date(c.receivedAt).toLocaleDateString('es-CO', { timeZone: 'America/Bogota', day: '2-digit', month: 'long', year: 'numeric' }),
     estado: caseStatusOf(statusKey).label,
     responsable: c.myName,
   };

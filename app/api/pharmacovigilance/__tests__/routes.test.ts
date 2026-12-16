@@ -13,8 +13,8 @@ const m = vi.hoisted(() => ({
   input: vi.fn(),
   withMssqlPool: vi.fn(),
   recordEvent: vi.fn(),
-  getCorreoContext: vi.fn(),
-  enviarNuevo: vi.fn(),
+  mailContext: vi.fn(),
+  sendNewMail: vi.fn(),
   htmlToPdf: vi.fn(),
 }));
 
@@ -38,9 +38,9 @@ vi.mock('../../../../lib/pharmacovigilance/casesDb', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../../lib/pharmacovigilance/casesDb')>();
   return { ...actual, recordEvent: m.recordEvent };
 });
-vi.mock('../../correo/_lib/context', () => ({ getCorreoContext: m.getCorreoContext }));
-vi.mock('../../../../lib/correo/service', () => ({ enviarNuevo: m.enviarNuevo }));
-vi.mock('../../../../lib/correo/errors', () => ({ isCorreoError: () => false }));
+vi.mock('../../correo/_lib/context', () => ({ getCorreoContext: m.mailContext })); // english-check-ignore: existing Correo module export
+vi.mock('../../../../lib/correo/service', () => ({ enviarNuevo: m.sendNewMail })); // english-check-ignore: existing Correo module export
+vi.mock('../../../../lib/correo/errors', () => ({ isCorreoError: () => false })); // english-check-ignore: existing Correo module export
 vi.mock('../../../../lib/sgc/pdf/render', () => ({ htmlToPdf: m.htmlToPdf }));
 
 import { GET as listGET } from '../requests/route';
@@ -222,41 +222,41 @@ describe('POST /api/pharmacovigilance/requests/[id]/events', () => {
 
 describe('POST /api/pharmacovigilance/requests/[id]/email', () => {
   const post = (body: unknown) => emailPOST(json('http://x/m', body), params('7'));
-  const ctx = { acceso: { email: 'ana@gsslatam.com', idUser: 'u1', nombre: 'Ana' }, deps: {}, ip: null };
+  const ctx = { acceso: { email: 'ana@gsslatam.com', idUser: 'u1', nombre: 'Ana' }, deps: {}, ip: null }; // english-check-ignore: Correo module context shape
 
   it('needs the Correo module', async () => {
-    m.getCorreoContext.mockResolvedValue(new Response(null, { status: 403 }));
+    m.mailContext.mockResolvedValue(new Response(null, { status: 403 }));
     const res = await post({ to: 'rep@x.co', subject: 'S', message: 'M' });
     expect(res.status).toBe(403);
     expect((await res.json()).error).toMatch(/módulo Correo/);
   });
 
   it('validates the e-mail before sending', async () => {
-    m.getCorreoContext.mockResolvedValue(ctx);
+    m.mailContext.mockResolvedValue(ctx);
     expect((await post({ to: 'x', subject: 'S', message: 'M' })).status).toBe(400);
     expect((await post({ to: 'rep@x.co', subject: '', message: 'M' })).status).toBe(400);
     expect((await post({ to: 'rep@x.co', subject: 'S', message: 'M', statusKey: 'nope' })).status).toBe(400);
-    expect(m.enviarNuevo).not.toHaveBeenCalled();
+    expect(m.sendNewMail).not.toHaveBeenCalled();
   });
 
   it('does not send for a case of another company', async () => {
-    m.getCorreoContext.mockResolvedValue(ctx);
+    m.mailContext.mockResolvedValue(ctx);
     m.pharmacovigilanceRequestCompany.mockResolvedValue(9);
     expect((await post({ to: 'rep@x.co', subject: 'S', message: 'M' })).status).toBe(403);
-    expect(m.enviarNuevo).not.toHaveBeenCalled();
+    expect(m.sendNewMail).not.toHaveBeenCalled();
   });
 
   it('sends from the session mailbox and stores the e-mail in the history', async () => {
-    m.getCorreoContext.mockResolvedValue(ctx);
+    m.mailContext.mockResolvedValue(ctx);
     m.pharmacovigilanceRequestCompany.mockResolvedValue(1);
     const res = await post({ to: 'rep@x.co', subject: 'Su reporte', message: 'Hola', templateId: 3, statusKey: 'info_requested' });
     expect(res.status).toBe(201);
-    expect(m.enviarNuevo.mock.calls[0][2]).toMatchObject({ para: ['rep@x.co'], asunto: 'Su reporte', texto: 'Hola' });
+    expect(m.sendNewMail.mock.calls[0][2]).toMatchObject({ para: ['rep@x.co'], asunto: 'Su reporte', texto: 'Hola' }); // english-check-ignore: Correo module contract
     expect(m.recordEvent.mock.calls[0][1]).toMatchObject({ type: 'email_out', channel: 'email', statusKey: 'info_requested', templateId: 3 });
   });
 
   it('reports a sent e-mail even when the history cannot store it', async () => {
-    m.getCorreoContext.mockResolvedValue(ctx);
+    m.mailContext.mockResolvedValue(ctx);
     m.pharmacovigilanceRequestCompany.mockResolvedValue(1);
     m.recordEvent.mockRejectedValue(new Error('db down'));
     const res = await post({ to: 'rep@x.co', subject: 'S', message: 'M' });
