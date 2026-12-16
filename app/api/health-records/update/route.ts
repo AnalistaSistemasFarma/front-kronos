@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authOptions } from '../../auth/[...nextauth]/route';
 import { getCompanyEndpointForUser } from '../../../../lib/health-records/access';
 import {
-  agregarLog,
+  buildLogLines,
+  buildUpdateBody,
   changeLogLines,
   describeChanges,
   getRegistro,
@@ -72,19 +73,15 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'No hay cambios para guardar' }, { status: 400 });
       }
 
-      await sapPatch(sap, `${entity}(${docNum})`, changes);
-
+      // Change and log go in the same PATCH: the record is never modified
+      // without its old -> new log rows (same log table SAPSEND uses).
       const comentario = String(body.comentario ?? '').trim();
-      if (company.endpoint.healthRecordsLogCollection) {
-        await agregarLog(
-          sap,
-          entity,
-          company.endpoint.healthRecordsLogCollection,
-          docNum,
-          userName,
-          [...changeLogLines(realChanges), comentario]
-        );
-      }
+      const logLines = buildLogLines(userName, [...changeLogLines(realChanges), comentario]);
+      await sapPatch(
+        sap,
+        `${entity}(${docNum})`,
+        buildUpdateBody(changes, company.endpoint.healthRecordsLogCollection, logLines)
+      );
 
       const after = { ...before, ...changes };
       const ctx = { companyId, companyName: company.companyName };
