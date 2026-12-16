@@ -34,6 +34,7 @@ interface ExternalFormConfig {
 /* Prefer local landing logos (same as solicitudes). Avoid remote anniversary marks like logofarma25. */
 const FARMALOGICA_LOGO_FALLBACK = '/landing/empresas/farmalogica-icono.png';
 const RYAN_LOGO_FALLBACK = '/landing/empresas/ryan.png';
+const OLP_LOGO_FALLBACK = '/landing/empresas/onelatam-pharma.svg';
 
 type StepDef = {
   key: string;
@@ -209,7 +210,10 @@ export default function ExternalFormPage() {
     .trim();
   const isFarmalogica = /farmal[oó]gica/i.test(companyName);
   const isRyan = /laboratorios\s*ryan|\bryan\b/i.test(companyName);
-  const brandName = companyName || (isFarmalogica ? 'Farmalógica' : isRyan ? 'Laboratorios Ryan' : 'SynerLink');
+  const isOlp = /onelatam|one\s*latam|\bolp\b/i.test(companyName);
+  const brandName =
+    companyName ||
+    (isFarmalogica ? 'Farmalógica' : isRyan ? 'Laboratorios Ryan' : isOlp ? 'One Latam Pharma' : 'SynerLink');
   const brandSub = isPharmacovigilance ? 'Farmacovigilancia' : 'Formulario externo';
   const kicker = isPharmacovigilance ? 'Reporte de evento adverso' : 'Solicitud externa';
   const successTitle = isPharmacovigilance ? 'Reporte enviado' : 'Solicitud enviada';
@@ -219,11 +223,24 @@ export default function ExternalFormPage() {
   const submitLabel = isPharmacovigilance ? 'Enviar reporte' : 'Enviar solicitud';
   const localLogo =
     companyLogoSrc(config?.company_name) ||
-    (isRyan ? RYAN_LOGO_FALLBACK : isFarmalogica ? FARMALOGICA_LOGO_FALLBACK : null);
+    (isOlp
+      ? OLP_LOGO_FALLBACK
+      : isRyan
+        ? RYAN_LOGO_FALLBACK
+        : isFarmalogica
+          ? FARMALOGICA_LOGO_FALLBACK
+          : null);
   // Prefer local brand assets used in solicitudes over company.company_logo (often anniversary SVG).
   const logoFallback = localLogo;
   const logoSrc = localLogo || config?.company_logo || null;
-  const pageClass = `${styles.page}${isRyan ? ` ${styles.themeRyan}` : isFarmalogica ? ` ${styles.themeFarmalogica}` : ''}`;
+  const themeClass = isOlp
+    ? styles.themeOlp
+    : isRyan
+      ? styles.themeRyan
+      : isFarmalogica
+        ? styles.themeFarmalogica
+        : '';
+  const pageClass = `${styles.page}${themeClass ? ` ${themeClass}` : ''}`;
 
   const isMoneyField = (label: string) => /valor a pagar|monto/i.test(label);
 
