@@ -1,6 +1,7 @@
 import { sapGet, sapGetAll, sapPost, sapPatch, sapDelete, type SapSession } from '../sap/serviceLayer';
 import type { CompanySapEndpoint } from './access';
 import { AUTO_LOG_PREFIX, DATE_FIELDS, FIELD_LABELS } from './fields';
+import { SAP_HEALTH_RECORD_LOG_FIELDS as LOG } from './sap-contract';
 
 /**
  * Logica de negocio de registros sanitarios (UDO de SAP B1), compartida por las
@@ -216,7 +217,39 @@ export async function getNombresExistentes(
   return out;
 }
 
+/** Log line rows for the UDO log collection (same shape SAPSEND writes). */
+export type HealthRecordLogLine = Record<(typeof LOG)[keyof typeof LOG], string>;
+
+/** Builds log rows from one or more comments; blank comments are dropped. */
+export function buildLogLines(
+  userName: string,
+  comments: string | string[],
+  date: string = today()
+): HealthRecordLogLine[] {
+  return (Array.isArray(comments) ? comments : [comments])
+    .map((c) => (c ?? '').trim())
+    .filter(Boolean)
+    .map((c) => ({ [LOG.date]: date, [LOG.userName]: userName, [LOG.comment]: c }) as HealthRecordLogLine);
+}
+
 /**
+ * Builds ONE PATCH body with the field changes plus the new log rows, so the
+ * change and its log are saved atomically (SAPSEND also saves both in a single
+ * PATCH). Without B1S-ReplaceCollectionsOnPatch the SL appends the new rows.
+ */
+export function buildUpdateBody(
+  changes: HealthRecordInput,
+  logCollection: string | null,
+  logLines: HealthRecordLogLine[]
+): Record<string, unknown> {
+  const body: Record<string, unknown> = { ...changes };
+  if (logCollection && logLines.length > 0) body[logCollection] = logLines;
+  return body;
+}
+
+/**
+ * Appends rows to the record's log collection (UDO child table in SAP, the
+ * same log SAPSEND reads and writes).
  */
 export async function agregarLog(
   session: SapSession,
@@ -226,19 +259,9 @@ export async function agregarLog(
   userName: string,
   comentarios: string | string[]
 ): Promise<void> {
-  const lineas = (Array.isArray(comentarios) ? comentarios : [comentarios])
-    .map((c) => c.trim())
-    .filter(Boolean);
-  if (lineas.length === 0) return;
-
-  const fecha = today();
-  await sapPatch(session, `${entity}(${docNum})`, {
-    [logCollection]: lineas.map((c) => ({
-      U_RegSan_Fec: fecha,
-      U_RegSan_Nom: userName,
-      U_RegSan_Com: c,
-    })),
-  });
+  const lines = buildLogLines(userName, comentarios);
+  if (lines.length === 0) return;
+  await sapPatch(session, `${entity}(${docNum})`, { [logCollection]: lines });
 }
 
 export async function getRegistro(
