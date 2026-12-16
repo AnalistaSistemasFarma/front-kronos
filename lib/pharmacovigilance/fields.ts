@@ -76,6 +76,19 @@ export function summarize(values: FormValue[]): InboxSummary {
   return summary;
 }
 
+/** Reporter name and e-mail, matched by label (the e-mail is the address used to answer the case). */
+export function reporterContact(values: FormValue[]): { name: string | null; email: string | null } {
+  let name: string | null = null;
+  let email: string | null = null;
+  for (const v of values) {
+    const label = normalizeLabel(v.label);
+    if (!v.value) continue;
+    if (!email && /^correo/.test(label)) email = v.value.trim();
+    if (!name && /^nombre (completo )?del reportante|^nombre completo$/.test(label)) name = v.value.trim();
+  }
+  return { name, email };
+}
+
 const SECTION_RULES: [SectionKey, RegExp][] = [
   ['origin', /^(pais|municipio)/],
   ['patient', /^(iniciales|edad|peso|talla|grupo etario|sexo|esta embarazada)/],
