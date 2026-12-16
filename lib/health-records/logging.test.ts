@@ -9,12 +9,13 @@ vi.mock('../sap/serviceLayer', () => ({
 }));
 
 import { buildLogLines, buildUpdateBody, changeLogLines, describeChanges } from './records';
+import { SAP_HEALTH_RECORD_FIELDS as F, SAP_HEALTH_RECORD_LOG_FIELDS as LOG } from './sap-contract';
 
 describe('buildLogLines', () => {
   it('builds one row per non-blank comment with date and user', () => {
     expect(buildLogLines('Ana', ['first', '  ', 'second'], '2026-12-16')).toEqual([
-      { U_RegSan_Fec: '2026-12-16', U_RegSan_Nom: 'Ana', U_RegSan_Com: 'first' },
-      { U_RegSan_Fec: '2026-12-16', U_RegSan_Nom: 'Ana', U_RegSan_Com: 'second' },
+      { [LOG.date]: '2026-12-16', [LOG.userName]: 'Ana', [LOG.comment]: 'first' },
+      { [LOG.date]: '2026-12-16', [LOG.userName]: 'Ana', [LOG.comment]: 'second' },
     ]);
   });
 });
@@ -22,8 +23,8 @@ describe('buildLogLines', () => {
 describe('change log lines', () => {
   it('records field, new value and old value in the SAPSEND message format', () => {
     const changes = describeChanges(
-      { U_Fecha_Vencimiento: '9999-01-01T00:00:00Z', U_Titular: 'A' }, // english-check-ignore: SAP UDO field / legacy API body field
-      { U_Fecha_Vencimiento: '2030-05-01', U_Titular: 'A' } // english-check-ignore: SAP UDO field / legacy API body field
+      { [F.expiryDate]: '9999-01-01T00:00:00Z', U_Titular: 'A' },
+      { [F.expiryDate]: '2030-05-01', U_Titular: 'A' }
     );
     expect(changeLogLines(changes)).toEqual([
       'Se ha modificado el campo "Fecha Vencimiento". Nuevo valor: "2030-05-01". Valor anterior: "9999-01-01".',
