@@ -106,6 +106,12 @@ const apiKeySchema = z.object({
       });
     }
   }
+  if (entry.allowedTools?.includes('kronos_create_ticket') && !entry.agentCode) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `The key of agent "${entry.agent}" allows kronos_create_ticket but does not define agentCode.`,
+    });
+  }
   if (entry.allowedTools?.includes('kronos_request_ia_access') && !entry.agentCode) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
