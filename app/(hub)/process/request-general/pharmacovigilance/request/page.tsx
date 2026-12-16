@@ -3,13 +3,24 @@
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Alert, Anchor, Badge, Breadcrumbs, Button, Card, Group, Loader, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core';
-import { IconAlertTriangle, IconArrowLeft, IconChecklist, IconChevronRight } from '@tabler/icons-react';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Group,
+  Loader,
+  SimpleGrid,
+  Stack,
+  Table,
+  Text,
+} from '@mantine/core';
+import { IconAlertTriangle, IconArrowLeft, IconChecklist } from '@tabler/icons-react';
+import { RequestsHeader, RequestsPage } from '../../../../../../components/request-general/list/RequestListUi';
 
 /**
- * Detail of one adverse event report (pharmacovigilance module, 2026-12-15).
- * Form answers grouped as in the website form, plus the workflow tasks. Tasks are handled
- * in the usual activities screen.
+ * Detail of one adverse event report (pharmacovigilance module).
+ * Same RequestsPage shell as the inbox and «Solicitudes y Tareas Asignadas».
  */
 
 type Detail = {
@@ -26,13 +37,24 @@ type Detail = {
   };
   summary: { serious: boolean; seriousness: string | null; drug: string | null };
   sections: { key: string; title: string; fields: { label: string; value: string }[] }[];
-  tasks: { id: number; task: string; status: string; assigned: string | null; startDate: string | null; endDate: string | null; resolvedAt: string | null; resolution: string | null }[];
+  tasks: {
+    id: number;
+    task: string;
+    status: string;
+    assigned: string | null;
+    startDate: string | null;
+    endDate: string | null;
+    resolvedAt: string | null;
+    resolution: string | null;
+  }[];
 };
 
 function formatDateTime(iso: string | null): string {
   if (!iso) return '—';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' });
+  return Number.isNaN(d.getTime())
+    ? '—'
+    : d.toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 function Content() {
@@ -55,20 +77,51 @@ function Content() {
       .catch((e: Error) => setError(e.message));
   }, [id]);
 
+  const title = data
+    ? `Reporte ${data.request.consecutive || `#${data.request.id}`}`
+    : 'Reporte de farmacovigilancia';
+
   return (
-    <Stack gap='md' p='md' maw={1200} mx='auto'>
-      <Breadcrumbs separator={<IconChevronRight size={16} />}>
-        <Anchor component={Link} href='/process'>
-          Procesos
-        </Anchor>
-        <Anchor component={Link} href='/process/request-general/pharmacovigilance'>
-          Solicitudes Farmacovigilancia
-        </Anchor>
-        <Text size='sm'>Reporte</Text>
-      </Breadcrumbs>
+    <RequestsPage>
+      <RequestsHeader
+        crumbs={[
+          { title: 'Procesos', href: '/process' },
+          { title: 'Solicitudes Farmacovigilancia', href: '/process/request-general/pharmacovigilance' },
+          { title: data?.request.consecutive || (Number.isInteger(id) ? `#${id}` : 'Reporte') },
+        ]}
+        title={title}
+        subtitle={
+          data
+            ? `${data.request.company} · ${data.request.process} · Recibido ${formatDateTime(data.request.createdAt)}`
+            : 'Detalle del reporte de evento adverso'
+        }
+        actions={
+          data ? (
+            <>
+              <Button
+                variant='default'
+                radius='xl'
+                leftSection={<IconArrowLeft size={16} />}
+                component={Link}
+                href='/process/request-general/pharmacovigilance'
+              >
+                Volver
+              </Button>
+              <Button
+                radius='xl'
+                leftSection={<IconChecklist size={16} />}
+                component={Link}
+                href={`/process/request-general/view-activities?requestId=${data.request.id}&from=assigned-activities`}
+              >
+                Gestionar tareas
+              </Button>
+            </>
+          ) : undefined
+        }
+      />
 
       {error ? (
-        <Alert color='red' variant='light'>
+        <Alert color='red' variant='light' mt='md'>
           {error}
         </Alert>
       ) : !data ? (
@@ -76,37 +129,22 @@ function Content() {
           <Loader size='sm' />
         </Group>
       ) : (
-        <>
-          <Card withBorder radius='md' p='lg'>
-            <Group justify='space-between' align='flex-start' wrap='wrap' gap='sm'>
-              <div>
-                <Group gap='xs'>
-                  <Title order={2}>Reporte {data.request.consecutive || `#${data.request.id}`}</Title>
-                  {data.summary.serious && (
-                    <Badge color='red' size='lg' leftSection={<IconAlertTriangle size={14} />}>
-                      Evento serio
-                    </Badge>
-                  )}
-                  <Badge variant='light' size='lg'>
-                    {data.request.status}
-                  </Badge>
-                </Group>
-                <Text size='sm' c='dimmed'>
-                  {data.request.company} · {data.request.process} · Recibido {formatDateTime(data.request.createdAt)}
-                </Text>
-              </div>
-              <Group gap='xs'>
-                <Button variant='default' leftSection={<IconArrowLeft size={16} />} component={Link} href='/process/request-general/pharmacovigilance'>
-                  Volver
-                </Button>
-                <Button
-                  leftSection={<IconChecklist size={16} />}
-                  component={Link}
-                  href={`/process/request-general/view-activities?requestId=${data.request.id}&from=assigned-activities`}
-                >
-                  Gestionar tareas
-                </Button>
-              </Group>
+        <Stack gap='md' mt='md'>
+          <Card shadow='sm' radius='md' withBorder p='lg'>
+            <Group gap='xs' wrap='wrap'>
+              {data.summary.serious && (
+                <Badge color='red' size='lg' leftSection={<IconAlertTriangle size={14} />}>
+                  Evento serio
+                </Badge>
+              )}
+              <Badge variant='light' size='lg'>
+                {data.request.status}
+              </Badge>
+              {data.summary.drug && (
+                <Badge variant='outline' size='lg'>
+                  {data.summary.drug}
+                </Badge>
+              )}
             </Group>
             {data.request.resolution && (
               <Text size='sm' mt='sm'>
@@ -117,7 +155,7 @@ function Content() {
 
           <SimpleGrid cols={{ base: 1, md: 2 }}>
             {data.sections.map((s) => (
-              <Card key={s.key} withBorder radius='md' p='lg'>
+              <Card key={s.key} shadow='sm' radius='md' withBorder p='lg'>
                 <Text fw={700} mb='xs'>
                   {s.title}
                 </Text>
@@ -137,7 +175,7 @@ function Content() {
             ))}
           </SimpleGrid>
 
-          <Card withBorder radius='md' p='lg'>
+          <Card shadow='sm' radius='md' withBorder p='lg'>
             <Text fw={700} mb='xs'>
               Tareas
             </Text>
@@ -170,9 +208,9 @@ function Content() {
               </Table>
             )}
           </Card>
-        </>
+        </Stack>
       )}
-    </Stack>
+    </RequestsPage>
   );
 }
 
