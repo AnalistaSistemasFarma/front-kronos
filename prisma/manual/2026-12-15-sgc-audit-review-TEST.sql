@@ -4,19 +4,22 @@
   (one row per signed review of the company audit trail) and its insert-only trigger
   sgc.audit_review_solo_insercion (same rule as sgc.audit_log).
   The code reads and writes it with parameterized raw SQL (it is NOT in schema.prisma).
-  ORDER: BEFORE the code. ROLLBACK: prisma/manual/2026-12-15-sgc-audit-review-rollback.sql
+  ORDER: BEFORE the code. One transaction with automatic validation: if the table,
+  its index and its trigger are not all present at the end, ROLLBACK and THROW; otherwise COMMIT.
+  ROLLBACK: prisma/manual/2026-12-15-sgc-audit-review-rollback.sql
 */
 
 SET NOCOUNT ON;
+SET XACT_ABORT ON;
 SET LOCK_TIMEOUT 5000;
 
-IF DB_NAME() <> N'KRONOSDB_PRUEBAS'
+IF DB_NAME() NOT IN (N'KRONOSDB_PRUEBAS', N'kronos_ci')
 BEGIN
-  RAISERROR(N'Unexpected database: this script is only for KRONOSDB_PRUEBAS.', 16, 1);
+  RAISERROR(N'Unexpected database: this script is only for KRONOSDB_PRUEBAS (or the CI database kronos_ci).', 16, 1);
   RETURN;
 END;
 
-SET XACT_ABORT ON;
+BEGIN TRAN;
 
 IF OBJECT_ID(N'sgc.audit_review', N'U') IS NULL
 BEGIN
@@ -53,5 +56,18 @@ BEGIN
   SET NOCOUNT ON;
   THROW 51880, N''sgc.audit_review es de solo inserción: una revisión firmada del registro de auditoría no se modifica ni se borra.'', 1;
 END';
+
+-- Automatic validation: table, index, period CHECK, company FK and trigger, or nothing.
+IF OBJECT_ID(N'sgc.audit_review', N'U') IS NULL
+   OR OBJECT_ID(N'[sgc].[audit_review_solo_insercion]', N'TR') IS NULL
+   OR OBJECT_ID(N'[sgc].[audit_review_period_ck]', N'C') IS NULL
+   OR OBJECT_ID(N'[sgc].[audit_review_id_company_fkey]', N'F') IS NULL
+   OR NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'sgc.audit_review') AND name = N'audit_review_id_company_reviewed_at_idx')
+BEGIN
+  ROLLBACK TRAN;
+  THROW 51882, N'sgc.audit_review was not fully created (table, index, check, FK or trigger missing): rolled back.', 1;
+END;
+
+COMMIT TRAN;
 
 SELECT DB_NAME() AS db, OBJECT_ID(N'sgc.audit_review', N'U') AS audit_review, OBJECT_ID(N'[sgc].[audit_review_solo_insercion]', N'TR') AS audit_review_trigger;

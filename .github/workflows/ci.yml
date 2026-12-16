@@ -867,6 +867,12 @@ jobs:
           echo "IF OBJECT_ID(N'dbo.task_doc_template', N'U') IS NULL OR OBJECT_ID(N'dbo.request_generated_document', N'U') IS NULL OR NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_task_doc_template_task') OR (SELECT COUNT(*) FROM sys.check_constraints WHERE name IN (N'CK_task_doc_template_engine', N'CK_task_doc_template_source', N'CK_task_doc_template_output', N'CK_task_doc_template_mode', N'CK_task_doc_template_fields_json', N'CK_request_generated_document_status')) <> 6 THROW 50000, N'El pase de la tarea Plantilla de documento no dejó las tablas, el índice o los CHECK.', 1;" > /tmp/tarea-plantilla-doc-ok.sql
           npx prisma db execute --schema prisma/schema.prisma --file /tmp/tarea-plantilla-doc-ok.sql
           if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-11-18-tarea-plantilla-documento-PROD.sql; then echo "El script de PROD de la tarea Plantilla de documento debió negarse en kronos_ci"; exit 1; fi
+          # SGC signed audit-trail review (2026-12-15, COD-11): TEST script twice (idempotent), table + index + check + FK + insert-only trigger, and PROD refusing on kronos_ci.
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-15-sgc-audit-review-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-15-sgc-audit-review-TEST.sql
+          echo "IF OBJECT_ID(N'sgc.audit_review', N'U') IS NULL OR OBJECT_ID(N'[sgc].[audit_review_solo_insercion]', N'TR') IS NULL OR OBJECT_ID(N'[sgc].[audit_review_period_ck]', N'C') IS NULL OR OBJECT_ID(N'[sgc].[audit_review_id_company_fkey]', N'F') IS NULL OR NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'audit_review_id_company_reviewed_at_idx') THROW 50000, N'The SGC audit review TEST script did not leave the table, index, check, FK and trigger.', 1;" > /tmp/sgc-audit-review-ok.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/sgc-audit-review-ok.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-15-sgc-audit-review-PROD.sql; then echo "The PROD SGC audit review script should have refused on kronos_ci"; exit 1; fi
 
       - name: Pruebas de integración + cobertura de lib/sgc/db (vitest)
         run: npm run test:integration -- --coverage --reporter=default --reporter=junit --outputFile.junit=reports/integracion/junit.xml
@@ -888,7 +894,7 @@ jobs:
         run: |
           set -e
           # Banderas de sesión con las que cada reversa acepta sus pérdidas (datos de prueba).
-          FLAGS="sgc_reversa_pendientes_archivo sgc_reversa_padres sgc_reversa_propuestas sgc_reversa_recapacitaciones sgc_reversa_flujo_s10 sgc_reversa_copias sgc_reversa_sustitutos sgc_reversa_firma_propia sgc_reversa_modelo_roles sgc_reversa_lideres_departamento sgc_reversa_encabezados sgc_reversa_evaluaciones sgc_reversa_generador sgc_reversa_generador_guia sgc_reversa_padres_hijos chat_proyectos_reversa_acepta_perdida proyectos_modulo_reversa_acepta_perdida proyectos_cronograma_reversa_acepta_perdida proyectos_equipo_reversa_acepta_perdida proyectos_no_leidos_reversa_acepta_perdida chat_reacciones_reversa_acepta_perdida proyectos_permisos_agentes_reversa_acepta_perdida proyectos_config_agentes_reversa_acepta_perdida chat_stickers_personales_reversa_acepta_perdida vitrina_reversa_acepta_perdida proyectos_archivos_agente_reversa_acepta_perdida vitrina_lineas_reversa_acepta_perdida vitrina_modelo3d_reversa_acepta_perdida proyectos_mesas_reversa_acepta_perdida proyectos_matrices_reversa_acepta_perdida proyectos_carpetas_reversa_acepta_perdida biomedica_reversa_acepta_perdida biomedica_inventario_reversa_acepta_perdida proyectos_silenciar_reversa_acepta_perdida proyectos_reuniones_reversa_acepta_perdida"
+          FLAGS="sgc_audit_review_rollback_accepts_loss sgc_reversa_pendientes_archivo sgc_reversa_padres sgc_reversa_propuestas sgc_reversa_recapacitaciones sgc_reversa_flujo_s10 sgc_reversa_copias sgc_reversa_sustitutos sgc_reversa_firma_propia sgc_reversa_modelo_roles sgc_reversa_lideres_departamento sgc_reversa_encabezados sgc_reversa_evaluaciones sgc_reversa_generador sgc_reversa_generador_guia sgc_reversa_padres_hijos chat_proyectos_reversa_acepta_perdida proyectos_modulo_reversa_acepta_perdida proyectos_cronograma_reversa_acepta_perdida proyectos_equipo_reversa_acepta_perdida proyectos_no_leidos_reversa_acepta_perdida chat_reacciones_reversa_acepta_perdida proyectos_permisos_agentes_reversa_acepta_perdida proyectos_config_agentes_reversa_acepta_perdida chat_stickers_personales_reversa_acepta_perdida vitrina_reversa_acepta_perdida proyectos_archivos_agente_reversa_acepta_perdida vitrina_lineas_reversa_acepta_perdida vitrina_modelo3d_reversa_acepta_perdida proyectos_mesas_reversa_acepta_perdida proyectos_matrices_reversa_acepta_perdida proyectos_carpetas_reversa_acepta_perdida biomedica_reversa_acepta_perdida biomedica_inventario_reversa_acepta_perdida proyectos_silenciar_reversa_acepta_perdida proyectos_reuniones_reversa_acepta_perdida"
           reversa() {
             { for f in $FLAGS; do printf "EXEC sp_set_session_context N'%s', 1;\n" "$f"; done; cat "$1"; } > /tmp/reversa.sql
             npx prisma db execute --schema prisma/schema.prisma --file /tmp/reversa.sql
@@ -899,6 +905,13 @@ jobs:
             npx prisma db execute --schema prisma/schema.prisma --file "prisma/migrations/$1/migration.sql"
           }
           # De la más nueva a la más antigua…
+          # SGC signed audit-trail review (2026-12-15): with the reviews signed by the integration tests, the rollback must refuse without its flag; then round trip.
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-15-sgc-audit-review-rollback.sql; then echo "The SGC audit review rollback should have refused without its flag"; exit 1; fi
+          reversa prisma/manual/2026-12-15-sgc-audit-review-rollback.sql
+          echo "IF OBJECT_ID(N'sgc.audit_review', N'U') IS NOT NULL OR OBJECT_ID(N'[sgc].[audit_review_solo_insercion]', N'TR') IS NOT NULL THROW 50000, N'The SGC audit review rollback did not remove its table and trigger.', 1;" > /tmp/sgc-audit-review-gone.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/sgc-audit-review-gone.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-15-sgc-audit-review-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-15-sgc-audit-review-TEST.sql
           # Carpetas de los Archivos del proyecto (2026-11-06): con una carpeta de prueba, sin la bandera debe negarse; luego ida y vuelta.
           echo "IF NOT EXISTS (SELECT 1 FROM dbo.chat_project_folder) INSERT INTO dbo.chat_project_folder (id_project, path) SELECT TOP (1) id_project, N'ci' FROM dbo.chat_project;" > /tmp/carpetas-dato.sql
           npx prisma db execute --schema prisma/schema.prisma --file /tmp/carpetas-dato.sql
