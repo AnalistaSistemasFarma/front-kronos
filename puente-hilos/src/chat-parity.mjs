@@ -59,6 +59,8 @@ const SECRET_NAME = /(^|[._-])env($|[._-])|^\.env|secret|token|credential|passwo
 const TEXT_EXT = new Set(['.md', '.txt', '.json', '.csv', '.css', '.html', '.htm', '.svg', '.yaml', '.yml', '.py', '.mjs', '.js', '.cjs', '.ts', '.sql', '.sh', '.xml', '.tsv']);
 const BINARY_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.woff', '.woff2', '.ttf', '.otf', '.pdf']);
 const OFFICE_EXT = new Set(['.docx', '.docm', '.dotx', '.xlsx', '.xlsm', '.xltx', '.pptx', '.potx']);
+/** Extensionless settings files a skill reads at run time (e.g. generar-documentos/marca = company brand). */
+const SETTINGS_FILES = new Set(['marca']);
 const MAX_TEXT = 300_000;
 const MAX_BINARY = 1_000_000;
 const MAX_OFFICE = 8_000_000;
@@ -156,7 +158,7 @@ function newestMtime(dir, budget = { n: 2000 }) {
 /** Signature of what would be built: skill names, real paths, newest mtimes and the options. */
 export function skillsSignature(skills, { pluginName, excluded = {}, omitted = [] } = {}) {
   const h = createHash('sha256');
-  h.update(JSON.stringify({ v: 2, pluginName, excluded: Object.keys(excluded).sort(), omitted: [...omitted].sort() }));
+  h.update(JSON.stringify({ v: 3, pluginName, excluded: Object.keys(excluded).sort(), omitted: [...omitted].sort() }));
   for (const s of skills) h.update(`\n${s.name}|${s.dir}|${newestMtime(s.dir)}`);
   return h.digest('hex').slice(0, 16);
 }
@@ -184,7 +186,7 @@ function copySkillFiles(origin, target, report) {
         report.skipped.push(`${r} (secret-like name)`);
         continue;
       }
-      const isText = TEXT_EXT.has(ext);
+      const isText = TEXT_EXT.has(ext) || (ext === '' && SETTINGS_FILES.has(n));
       const isOffice = OFFICE_EXT.has(ext);
       if (!isText && !isOffice && !BINARY_EXT.has(ext)) continue;
       if (st.size > (isText ? MAX_TEXT : isOffice ? MAX_OFFICE : MAX_BINARY)) {

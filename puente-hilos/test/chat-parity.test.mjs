@@ -257,3 +257,14 @@ test('own scripts: run from ./trabajo of the thread (relative or absolute), neve
   assert.deepEqual(off.workRoots, []);
   assert.doesNotMatch(skillScriptsText(off), /Sus propios scripts/);
 });
+
+test('plugin: the extensionless brand file of a skill is copied (generar-documentos/marca), other extensionless files are not', () => {
+  const { d } = fixture();
+  const src = path.join(d, 'brand-src');
+  skill(src, 'generar-documentos', { files: { marca: 'olp\n', LICENSE: 'x', 'scripts/make_xlsx.py': 'print(1)' } });
+  const r = ensureAgentSkillsPlugin({ baseDir: path.join(d, 'hilos', 'skills-brand'), sources: [src], pluginName: 'nova', agentLabel: 'Nova' });
+  const g = path.join(r.skillsRoot, 'generar-documentos');
+  assert.equal(readFileSync(path.join(g, 'marca'), 'utf8'), 'olp\n');
+  assert.ok(existsSync(path.join(g, 'scripts', 'make_xlsx.py')));
+  assert.ok(!existsSync(path.join(g, 'LICENSE')));
+});
