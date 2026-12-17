@@ -11,6 +11,7 @@
  * código, sin equipo de subagentes, sin plugins (config.mjs lo exige). El PDF del puente (HTML → PDF
  * con Chrome en sandbox) sí aplica desde 2026-10-27 (Nicolás Rivera: «sí, claro, con todos»).
  */
+import { turnReferenceLine } from './turn-reference.mjs';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { prepararAdjuntos } from './adjuntos-salida.mjs';
@@ -201,7 +202,7 @@ export function crearAtenderOpenclaw({
       });
       const avisoDescargas = textoFallosDescarga(fallosDescarga).trim();
       const bloqueVault = vault.ok ? vaultHeaderText({ file: vault.file, trabajo: rutas.trabajo, contexto: rutas.contexto }).trim() : '';
-      const encabezadoTurno = [encabezado, bloqueVault, avisoDescargas].filter(Boolean).join('\n\n');
+      const encabezadoTurno = [encabezado, bloqueVault, avisoDescargas, turnReferenceLine(idConversation, lote).trim()].filter(Boolean).join('\n\n');
       mkdirSync(rutas.puente, { recursive: true, mode: 0o700 });
       archivoMensaje = path.join(rutas.puente, `mensaje-${process.pid}-${idConversation}.txt`);
       // Recuperación al reiniciar: sesión NUEVA de un hilo que ya tenía mensajes (no tras /clear).
