@@ -98,3 +98,11 @@ export async function salesAdminCompanies(userEmail: string): Promise<{ idCompan
   for (const r of rows) seen.set(r.companyUser.company.id_company, r.companyUser.company.company);
   return [...seen.entries()].map(([idCompany, companyName]) => ({ idCompany, companyName }));
 }
+
+/** Sales service codes configuration (client/site codes view and discount table), per company. */
+export const SALES_SERVICE_CODING_URL = '/process/sales/service-coding';
+
+/** Companies where the user manages the service codes configuration (with the SAP endpoint, server only). */
+export async function salesServiceCodingAccess(userEmail: string): Promise<SalesCompanyAccess[]> {
+  return accessFor(userEmail, [SALES_SERVICE_CODING_URL]);
+}

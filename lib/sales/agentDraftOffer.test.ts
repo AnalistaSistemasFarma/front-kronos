@@ -20,7 +20,7 @@ import {
 
 const conf = {
   idCompany: 3, activo: true, validaPrecio: true, processOferta: 415, processDirecta: 371, descripcionEditable: true, // english-check-ignore: legacy SalesCompanyConfig/OfferOptions field
-  priceListDefault: 32, exigeOc: true, defaultWarehouse: null, allowLineDiscount: false,
+  priceListDefault: 32, exigeOc: true, defaultWarehouse: null, allowLineDiscount: false, serviceCodingEnabled: false, serviceTypeRule: null,
 };
 
 const bp = {
@@ -161,6 +161,31 @@ describe('createAgentDraftOffer', () => {
     await expect(createAgentDraftOffer(input(), supplier.d)).rejects.toThrow(/no es un cliente/);
     const missing = deps({ sapGet: vi.fn(async () => { throw new SapError('not found', 404); }) as unknown as AgentOfferDeps['sapGet'] });
     await expect(createAgentDraftOffer(input(), missing.d)).rejects.toThrow(/no existe en SAP/);
+  });
+
+  it('service codes (company flag on): the code goes to SAP; a coding error writes nothing', async () => {
+    const coded = { ...conf, serviceCodingEnabled: true, serviceTypeRule: '10=1;*=2' };
+    const ok = deps({
+      salesCompanyConfig: vi.fn(async () => coded),
+      enforceServiceCoding: vi.fn(async (p: { lines: Record<string, unknown>[] }) => ({ lines: p.lines.map((l) => ({ ...l, ItemDescription: `1060110903 ${l.ItemDescription}`, DiscountPercent: 5 })), errors: [], applied: true })) as never,
+    });
+    await createAgentDraftOffer(input(), ok.d);
+    const q = ok.posts.find((x) => x.path === 'Quotations')!.body as { DocumentLines: Record<string, unknown>[] };
+    expect(q.DocumentLines[0]).toMatchObject({ ItemDescription: '1060110903 ART 1', DiscountPercent: 5 });
+
+    const bad = deps({
+      salesCompanyConfig: vi.fn(async () => coded),
+      enforceServiceCoding: vi.fn(async (p: { lines: Record<string, unknown>[] }) => ({ lines: p.lines, errors: [{ field: 'CardCode', error: 'Cliente sin código de servicio' }], applied: true })) as never,
+    });
+    await expect(createAgentDraftOffer(input(), bad.d)).rejects.toThrow('Cliente sin código de servicio');
+    expect(bad.posts).toEqual([]);
+  });
+
+  it('companies without service codes never call the service coding step', async () => {
+    const spy = vi.fn();
+    const { d } = deps({ enforceServiceCoding: spy as never });
+    await createAgentDraftOffer(input(), d);
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it('rejects empty and oversized offers', async () => {
