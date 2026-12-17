@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Alert, Loader } from '@mantine/core';
 import { IconStethoscope } from '@tabler/icons-react';
 import { BiomedHeader, BiomedPage } from '../../../../../../../components/sgc/biomedica/BiomedPanelUi';
+import { sgcPanelStyles } from '../../../../../../../components/sgc/panel/SgcPanelUi';
 import styles from '../../../../../../../components/sgc/biomedica/biomed.module.css';
 import BiomedLifeRecord from '../../../../../../../components/sgc/biomedica/BiomedLifeRecord';
 
@@ -28,7 +29,7 @@ function EquipmentPage() {
         icon={<IconStethoscope size={24} stroke={2} />}
         title='Hoja de vida del equipo'
       />
-      <div className={styles.scope} data-testid='biomed-equipment-page'>
+      <div className={`${styles.scope} ${sgcPanelStyles.kit}`} data-testid='biomed-equipment-page'>
         <BiomedLifeRecord idCompany={idCompany} equipmentId={equipmentId} onClose={() => router.push('/process/sgc-documental/biomedica')} onChanged={() => undefined} />
       </div>
     </BiomedPage>

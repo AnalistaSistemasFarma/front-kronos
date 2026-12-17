@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Alert, Group, Loader, Select } from '@mantine/core';
 import { IconAlertTriangle, IconStethoscope } from '@tabler/icons-react';
 import { BiomedHeader, BiomedPage } from './BiomedPanelUi';
+import { sgcPanelStyles } from '../panel/SgcPanelUi';
 import { SGC_BASE_URL } from '../../../lib/sgc/constants';
 import type { SgcCompanyAccess } from '../../../lib/sgc/permissions';
 import { sgcHref, useSgcCompany } from '../useSgcCompany';
@@ -41,7 +42,7 @@ export default function BiomedShell({ children }: { children: (company: SgcCompa
           ) : undefined
         }
       />
-      <div className={styles.scope}>
+      <div className={`${styles.scope} ${sgcPanelStyles.kit}`}>
         {estado.tipo === 'cargando' && (
           <Group justify='center' mt='xl'>
             <Loader />

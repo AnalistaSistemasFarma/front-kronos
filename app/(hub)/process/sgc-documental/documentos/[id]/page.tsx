@@ -20,8 +20,7 @@ import {
   Title,
 } from '@mantine/core';
 import SgcSelect from '../../../../../../components/sgc/SgcSelect';
-import { IconAlertTriangle, IconArrowLeft, IconBan, IconCheck, IconCopy,
-  IconEdit, IconEye, IconFilePlus, IconKey, IconSpeakerphone } from '@tabler/icons-react';
+import { IconAlertTriangle, IconArrowLeft, IconBan, IconCheck, IconCopy, IconEdit, IconEye, IconFilePlus, IconKey, IconSpeakerphone, IconFileDescription } from '@tabler/icons-react';
 import SgcRedisseminationModal from '../../../../../../components/sgc/SgcRedisseminationModal';
 import SgcShell from '../../../../../../components/sgc/SgcShell';
 import SgcSecureViewer from '../../../../../../components/sgc/SgcSecureViewer';
@@ -551,7 +550,8 @@ function Ficha({ company, id }: { company: SgcCompanyAccess; id: string }) {
 export default function FichaDocumentoPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   return (
-    <SgcShell section='Ficha del documento' subtitle='Código, versión, historial y visor de copia controlada'>
+    <SgcShell
+      icon={<IconFileDescription size={24} stroke={2} />} section='Ficha del documento' subtitle='Código, versión, historial y visor de copia controlada'>
       {(company) => <Ficha company={company} id={id} />}
     </SgcShell>
   );

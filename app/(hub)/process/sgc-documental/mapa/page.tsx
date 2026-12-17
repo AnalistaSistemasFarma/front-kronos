@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Accordion, Alert, Anchor, Badge, Button, Card, Grid, Group, Loader, Stack, Text, UnstyledButton } from '@mantine/core';
-import { IconAlertTriangle, IconFolder, IconListDetails } from '@tabler/icons-react';
+import { IconAlertTriangle, IconFolder, IconListDetails, IconHierarchy2 } from '@tabler/icons-react';
 import SgcShell from '../../../../../components/sgc/SgcShell';
 import { sgcHref } from '../../../../../components/sgc/useSgcCompany';
 import { useSgcFetch } from '../../../../../components/sgc/useSgcFetch';
@@ -192,6 +192,7 @@ function MapaProcesos({ company }: { company: SgcCompanyAccess }) {
 export default function MapaProcesosPage() {
   return (
     <SgcShell
+      icon={<IconHierarchy2 size={24} stroke={2} />}
       section='Mapa de documentos'
       subtitle='Tipo de proceso → proceso → tipo documental → documento'
       actions={(company) => (

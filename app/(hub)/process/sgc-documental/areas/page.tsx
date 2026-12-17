@@ -186,6 +186,7 @@ function PorArea({ company }: { company: SgcCompanyAccess }) {
 export default function DocumentosPorAreaPage() {
   return (
     <SgcShell
+      icon={<IconBuildingCommunity size={24} stroke={2} />}
       section='Documentación por área'
       subtitle='Área → tipo documental (manual, procedimiento, instructivo…) → documento'
       actions={(company) => (

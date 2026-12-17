@@ -1,5 +1,6 @@
 'use client';
 
+import { IconCopy } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Card, Tabs } from '@mantine/core';
 import SgcShell from '../../../../../components/sgc/SgcShell';
@@ -38,7 +39,8 @@ function Copias({ company }: { company: SgcCompanyAccess }) {
 
 export default function CopiasNoControladasPage() {
   return (
-    <SgcShell section='Copias no controladas' subtitle='Copias que salen de la compañía o se diligencian a mano, autorizadas por Calidad, con marca y vencimiento'>
+    <SgcShell
+      icon={<IconCopy size={24} stroke={2} />} section='Copias no controladas' subtitle='Copias que salen de la compañía o se diligencian a mano, autorizadas por Calidad, con marca y vencimiento'>
       {(company) => <Copias company={company} />}
     </SgcShell>
   );

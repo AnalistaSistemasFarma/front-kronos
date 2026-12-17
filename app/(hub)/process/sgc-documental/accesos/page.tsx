@@ -281,7 +281,8 @@ function Accesos({ company }: { company: SgcCompanyAccess }) {
 
 export default function SgcAccesosPage() {
   return (
-    <SgcShell section='Solicitudes de acceso' subtitle='Pida consultar un documento de otra área, con su justificación; Aseguramiento de Calidad decide.'>
+    <SgcShell
+      icon={<IconKey size={24} stroke={2} />} section='Solicitudes de acceso' subtitle='Pida consultar un documento de otra área, con su justificación; Aseguramiento de Calidad decide.'>
       {(company) => <Accesos company={company} />}
     </SgcShell>
   );

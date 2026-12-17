@@ -21,9 +21,9 @@ export function sgcTileToneClass(tone: SgcTileTone): string {
   return tone === 'violet' ? styles.toneViolet : toneClass(tone);
 }
 
-export function SgcPanelPage({ children }: { children: ReactNode }) {
+export function SgcPanelPage({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={`${ps.root} ${ps.page}`}>
+    <div className={`${ps.root} ${ps.page}${className ? ` ${className}` : ''}`}>
       <div className={ps.container}>{children}</div>
     </div>
   );
@@ -79,6 +79,8 @@ export function SgcStatTile({
   active,
   onClick,
   ariaLabel,
+  hint,
+  testId,
 }: {
   icon: ReactNode;
   label: string;
@@ -87,6 +89,9 @@ export function SgcStatTile({
   active?: boolean;
   onClick?: () => void;
   ariaLabel?: string;
+  /** Small line under the number. */
+  hint?: ReactNode;
+  testId?: string;
 }) {
   return (
     <button
@@ -95,9 +100,19 @@ export function SgcStatTile({
       onClick={onClick}
       aria-label={ariaLabel}
       aria-pressed={Boolean(active)}
+      data-testid={testId}
     >
-      <SgcStatTileBody icon={icon} label={label} value={value} />
+      <SgcStatTileBody icon={icon} label={label} value={value} hint={hint} />
     </button>
+  );
+}
+
+/** Same tile without an action (an information counter). */
+export function SgcStatInfoTile({ icon, label, value, tone, hint }: { icon: ReactNode; label: string; value: ReactNode; tone: SgcTileTone; hint?: ReactNode }) {
+  return (
+    <div className={`${styles.statTile} ${styles.statStatic} ${sgcTileToneClass(tone)}`}>
+      <SgcStatTileBody icon={icon} label={label} value={value} hint={hint} />
+    </div>
   );
 }
 
@@ -124,7 +139,7 @@ export function SgcStatLinkTile({
   );
 }
 
-function SgcStatTileBody({ icon, label, value }: { icon: ReactNode; label: string; value: ReactNode }) {
+function SgcStatTileBody({ icon, label, value, hint }: { icon: ReactNode; label: string; value: ReactNode; hint?: ReactNode }) {
   return (
     <>
       <span className={styles.statIcon} aria-hidden>
@@ -137,7 +152,46 @@ function SgcStatTileBody({ icon, label, value }: { icon: ReactNode; label: strin
         <span className={styles.statValue} style={{ display: 'block' }}>
           {value}
         </span>
+        {hint ? <span className={styles.statHint}>{hint}</span> : null}
       </span>
     </>
+  );
+}
+
+/** Progress ring tile (copy of the request-list ProgressRingTile): done over total, as a percentage. */
+export function SgcProgressRingTile({ label, done, total, percent, hint }: { label: string; done: number; total: number; percent: number; hint?: ReactNode }) {
+  const r = 20;
+  const c = 2 * Math.PI * r;
+  const tone: StatusTone = total === 0 ? 'idle' : percent === 100 ? 'ok' : 'info';
+  return (
+    <div className={`${styles.statTile} ${styles.statStatic} ${toneClass(tone)}`}>
+      <svg className={styles.ringSvg} viewBox='0 0 48 48' role='img' aria-label={`${label}: ${percent} %`}>
+        <circle className={styles.ringTrack} cx='24' cy='24' r={r} fill='none' strokeWidth='5' />
+        <circle
+          className={styles.ringValue}
+          cx='24'
+          cy='24'
+          r={r}
+          fill='none'
+          strokeWidth='5'
+          strokeLinecap='round'
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - percent / 100)}
+          transform='rotate(-90 24 24)'
+        />
+        <text className={styles.ringText} x='24' y='28.5' textAnchor='middle'>
+          {percent}%
+        </text>
+      </svg>
+      <span style={{ minWidth: 0 }}>
+        <span className={styles.statLabel} style={{ display: 'block' }}>
+          {label}
+        </span>
+        <span className={styles.statValue} style={{ display: 'block' }}>
+          {done}/{total}
+        </span>
+        {hint ? <span className={styles.statHint}>{hint}</span> : null}
+      </span>
+    </div>
   );
 }

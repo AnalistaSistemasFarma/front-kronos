@@ -1,19 +1,15 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ActionIcon,
   Alert,
-  Anchor,
   Badge,
   Box,
-  Breadcrumbs,
   Button,
   Card,
   Collapse,
-  Flex,
   Grid,
   Group,
   Loader,
@@ -27,6 +23,7 @@ import {
   Title,
 } from '@mantine/core';
 import SgcSelect from '../SgcSelect';
+import { SgcPanelHeader, SgcPanelPage, SgcStatInfoTile, sgcPanelStyles } from '../panel/SgcPanelUi';
 import {
   IconAlertCircle,
   IconBuilding,
@@ -35,6 +32,7 @@ import {
   IconFileDescription,
   IconFlag,
   IconFilter,
+  IconGitBranch,
   IconPlus,
   IconRefresh,
   IconTag,
@@ -125,32 +123,14 @@ export default function SgcFlowsList() {
 
   if (estado.tipo === 'cargando' || (flows.loading && !flows.data)) {
     return (
-      <div className='min-h-screen flex items-center justify-center'>
-        <Group gap='sm'>
+      <SgcPanelPage>
+        <Group gap='sm' justify='center' mt='xl'>
           <Loader size='sm' />
           <div>Cargando...</div>
         </Group>
-      </div>
+      </SgcPanelPage>
     );
   }
-
-  const breadcrumbItems = [
-    { title: 'Documentos', href: sgcHref(SGC_BASE_URL, idCompany) },
-    { title: 'Flujos de Trabajo', href: '#' },
-    { title: 'Proceso', href: '#' },
-  ].map((item, index) =>
-    item.href !== '#' ? (
-      <Link key={index} href={item.href} passHref>
-        <Anchor component='span' className='hover:text-blue-600 transition-colors'>
-          {item.title}
-        </Anchor>
-      </Link>
-    ) : (
-      <span key={index} className='text-[var(--mantine-color-dimmed)]'>
-        {item.title}
-      </span>
-    )
-  );
 
   const companies = estado.tipo === 'listo' ? estado.companies.map((c) => ({ value: String(c.idCompany), label: c.companyName })) : [];
   const categories = SGC_FLOW_CATEGORIES.map((c) => ({ value: c, label: categoryLabel(c) }));
@@ -158,65 +138,29 @@ export default function SgcFlowsList() {
   const canCreate = !!company?.canAdminFlows;
 
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: 'var(--mantine-color-body)' }}>
-      <div className='max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8'>
-        <Card shadow='sm' p='xl' radius='md' withBorder mb='6' data-testid='sgc-flujos-cabecera'>
-          <Breadcrumbs separator={<IconChevronRight size={16} />} className='mb-4'>
-            {breadcrumbItems}
-          </Breadcrumbs>
-
-          <Flex justify='space-between' align='center' mb='4'>
-            <div>
-              <Title order={1} className='text-3xl font-bold mb-2 flex items-center gap-3' data-testid='sgc-titulo'>
-                <IconTicket size={32} className='text-blue-600' />
-                Flujos de Trabajo
-              </Title>
-              <Text size='lg' c='dimmed'>
-                Gestión de Flujos de Trabajo de Documentos
-              </Text>
-            </div>
-
-            {canCreate && (
-              <Button onClick={() => setModalOpened(true)} size='lg' leftSection={<IconPlus size={18} />} className='bg-blue-600 hover:bg-blue-700' data-testid='sgc-flujo-nuevo'>
+    <SgcPanelPage className={`${sgcPanelStyles.kit} ${sgcPanelStyles.extras}`}>
+      <div data-testid='sgc-flujos-cabecera'>
+        <SgcPanelHeader
+          crumbs={[{ title: 'Procesos', href: '/process' }, { title: 'Documentos', href: sgcHref(SGC_BASE_URL, idCompany) }, { title: 'Flujos de Trabajo' }]}
+          icon={<IconGitBranch size={24} stroke={2} />}
+          title='Flujos de Trabajo'
+          titleTestId='sgc-titulo'
+          subtitle='Gestión de Flujos de Trabajo de Documentos'
+          actions={
+            canCreate ? (
+              <Button onClick={() => setModalOpened(true)} leftSection={<IconPlus size={18} />} data-testid='sgc-flujo-nuevo'>
                 Crear Flujo De Trabajo
               </Button>
-            )}
-          </Flex>
+            ) : undefined
+          }
+        />
+        <div className={sgcPanelStyles.statGrid}>
+          <SgcStatInfoTile icon={<IconTicket size={20} stroke={2} />} label='Total de Flujos de Trabajo' value={all.length} tone='info' />
+          <SgcStatInfoTile icon={<IconCheck size={20} stroke={2} />} label='Vigentes' value={all.filter((f) => f.currentVersion != null).length} tone='ok' />
+        </div>
+      </div>
 
-          <Grid>
-            <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-              <Card p='md' radius='md' withBorder style={{ backgroundColor: 'var(--mantine-color-blue-light)' }}>
-                <Group>
-                  <IconTicket size={24} className='text-blue-600' />
-                  <div>
-                    <Text size='xs' c='blue.6'>
-                      Total de Flujos de Trabajo
-                    </Text>
-                    <Text size='lg' fw={600}>
-                      {all.length}
-                    </Text>
-                  </div>
-                </Group>
-              </Card>
-            </Grid.Col>
-            <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-              <Card p='md' radius='md' withBorder style={{ backgroundColor: 'var(--mantine-color-green-light)' }}>
-                <Group>
-                  <IconCheck size={24} className='text-green-600' />
-                  <div>
-                    <Text size='xs' c='green.6'>
-                      Vigentes
-                    </Text>
-                    <Text size='lg' fw={600}>
-                      {all.filter((f) => f.currentVersion != null).length}
-                    </Text>
-                  </div>
-                </Group>
-              </Card>
-            </Grid.Col>
-          </Grid>
-        </Card>
-
+      <div className={sgcPanelStyles.content} style={{ marginTop: 20 }}>
         {!allowed && company && (
           <Alert icon={<IconAlertCircle size={20} />} title='Sin acceso' color='yellow' mb='md' data-testid='sgc-solo-flujos'>
             Esta sección es exclusiva de la administración de flujos validados y de Aseguramiento de Calidad.
@@ -644,6 +588,6 @@ export default function SgcFlowsList() {
           </div>
         </Modal>
       </div>
-    </div>
+    </SgcPanelPage>
   );
 }
