@@ -1,0 +1,378 @@
+/*
+ * SGC pieces on the SynerLink Panel kit (components/ui/panel), shared by the SGC entry page and the biomedical
+ * module. Page header and stat tiles are a copy of the request-list pieces (components/request-general/list),
+ * because the SGC code cannot import the general request modules (SGC-REQ-001). Keep them visually identical.
+ * Colors only from --pn-* / --app-* variables (dark mode included).
+ */
+
+/* ---------- Page header ---------- */
+
+
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pn-muted);
+}
+
+.crumbs a {
+  color: var(--pn-info-ink);
+  text-decoration: none;
+}
+
+.crumbs a:hover {
+  text-decoration: underline;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.titleIcon {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--pn-info) 75%, #fff), var(--pn-info));
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--pn-info) 35%, transparent);
+}
+
+.subtitle {
+  margin: 6px 0 0;
+  font-size: 15px;
+  color: var(--pn-muted);
+}
+
+/* ---------- Stat tiles ---------- */
+
+.statTile {
+  appearance: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  width: 100%;
+  cursor: pointer;
+  background: var(--pn-card);
+  border-radius: var(--pn-radius);
+  box-shadow: var(--pn-shadow);
+  border: 1px solid var(--pn-hairline);
+  padding: 16px 18px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.statTile:hover {
+  border-color: color-mix(in srgb, var(--tone) 45%, transparent);
+}
+
+.statTile:focus-visible {
+  outline: 2px solid var(--pn-info);
+  outline-offset: 2px;
+}
+
+.statTileActive {
+  border-color: var(--tone);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone) 18%, transparent), var(--pn-shadow);
+}
+
+.statIcon {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  color: var(--tone-ink);
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+}
+
+.statLabel {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pn-muted);
+}
+
+.statValue {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.statStatic {
+  cursor: default;
+}
+
+.statStatic:hover {
+  border-color: var(--pn-hairline);
+}
+
+/* Grid that fits 4 or 5 tiles depending on the width. */
+.statGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.statHint {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--pn-muted);
+}
+
+/* Violet accent (an extra accent, not a status). */
+.toneViolet {
+  --tone: #af52de;
+  --tone-ink: #8944ab;
+}
+
+:global([data-mantine-color-scheme='dark']) .toneViolet {
+  --tone: #bf5af2;
+  --tone-ink: #da8fff;
+}
+
+/* ---------- SGC entry page ---------- */
+
+.hub {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+/* Mantine tabs as Panel pills (same rules as the biomedical scope). */
+.hub :global(.mantine-Tabs-list) {
+  gap: 6px;
+  padding: 6px;
+  border-radius: 999px;
+  background: var(--pn-fill);
+  width: fit-content;
+  max-width: 100%;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.hub :global(.mantine-Tabs-list)::-webkit-scrollbar {
+  display: none;
+}
+
+.hub :global(.mantine-Tabs-list)::before {
+  display: none;
+}
+
+.hub :global(.mantine-Tabs-tab) {
+  border: 0;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--pn-muted);
+  padding: 8px 16px;
+  white-space: nowrap;
+}
+
+.hub :global(.mantine-Tabs-tab[data-active]) {
+  background: var(--pn-card-raised);
+  color: var(--pn-text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.hub :global(.mantine-Tabs-tab:disabled) {
+  opacity: 0.55;
+}
+
+.tabPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  margin-top: 20px;
+}
+
+/* Pending tiles are links: no underline, same tile look. */
+a.statTile {
+  text-decoration: none;
+}
+
+.recent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 14px 4px 0;
+  font-size: 13px;
+  color: var(--pn-muted);
+}
+
+.recentLink {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pn-info-ink);
+  background: color-mix(in srgb, var(--pn-info) 10%, transparent);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recentLink:hover {
+  background: color-mix(in srgb, var(--pn-info) 18%, transparent);
+}
+
+.recentLink:focus-visible {
+  outline: 2px solid var(--pn-info);
+  outline-offset: 2px;
+}
+
+/* Access cards: Panel card with a tinted icon, title, description and a chevron. */
+.moduleGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+@media (min-width: 640px) {
+  .moduleGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .moduleGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.moduleCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 20px;
+  border-radius: var(--pn-radius);
+  border: 1px solid var(--pn-hairline);
+  background: var(--pn-card);
+  box-shadow: var(--pn-shadow);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+a.moduleCard:hover {
+  border-color: color-mix(in srgb, var(--pn-info) 45%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pn-info) 10%, transparent), var(--pn-shadow);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  a.moduleCard:hover {
+    transform: translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moduleCard {
+    transition: none;
+  }
+}
+
+a.moduleCard:focus-visible {
+  outline: 2px solid var(--pn-info);
+  outline-offset: 2px;
+}
+
+.moduleCardDisabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.moduleTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.moduleIcon {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  color: var(--pn-info-ink);
+  background: color-mix(in srgb, var(--pn-info) 14%, transparent);
+}
+
+.moduleCardDisabled .moduleIcon {
+  color: var(--pn-idle-ink);
+  background: var(--pn-fill-strong);
+}
+
+.moduleBadge {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pn-info-ink);
+  background: color-mix(in srgb, var(--pn-info) 12%, transparent);
+}
+
+.moduleBadgeIdle {
+  color: var(--pn-idle-ink);
+  background: var(--pn-fill-strong);
+}
+
+.moduleTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.moduleChevron {
+  flex: 0 0 auto;
+  color: var(--pn-muted);
+  transition: transform 160ms ease, color 160ms ease;
+}
+
+a.moduleCard:hover .moduleChevron {
+  color: var(--pn-info-ink);
+  transform: translateX(2px);
+}
+
+.moduleDescription {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--pn-muted);
+}
+
+.footNote {
+  margin: 0 4px;
+  font-size: 12px;
+  color: var(--pn-muted);
+}
