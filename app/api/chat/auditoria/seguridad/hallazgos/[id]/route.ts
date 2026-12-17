@@ -1,5 +1,6 @@
 import { canAuditAgents, getAuditScope, getAuditTextScope } from "../../../../../../../lib/chat/audit-access";
-import { badRequest, forbidden, jsonNoStore, resolveSessionUser, serverError, unauthorized } from "../../../../../../../lib/chat/http";
+import { badRequest, forbidden, jsonNoStore, serverError, unauthorized } from "../../../../../../../lib/chat/http";
+import { resolveAuditSessionUser } from "../../../../../../../lib/agent-audit/step-up";
 import { AnalisisSeguridadNoDisponible, revisarHallazgo } from "../../../../../../../lib/agent-audit/security-db";
 import { esEstado, textoSeguro } from "../../../../../../../lib/agent-audit/security-rules";
 
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
  */
 export async function PATCH(request: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
-    const user = await resolveSessionUser();
+    const user = await resolveAuditSessionUser();
     if (!user) return unauthorized();
     if (!(await canAuditAgents(user.email))) return forbidden("La auditoría de agentes está reservada a la administración.");
     const alcance = await getAuditScope(user.email);

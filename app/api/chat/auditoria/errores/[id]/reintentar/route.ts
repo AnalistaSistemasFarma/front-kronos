@@ -1,11 +1,7 @@
 import { NextRequest } from "next/server";
 import { checkAdminPrivileges } from "../../../../../../../lib/access-control";
-import {
-  jsonNoStore,
-  resolveSessionUser,
-  serverError,
-  unauthorized,
-} from "../../../../../../../lib/chat/http";
+import { jsonNoStore, serverError, unauthorized } from "../../../../../../../lib/chat/http";
+import { resolveAuditSessionUser } from "../../../../../../../lib/agent-audit/step-up";
 import {
   ErroresNoDisponibles,
   reintentarMensaje,
@@ -23,7 +19,7 @@ export async function POST(
   ctx: { params: Promise<{ id: string }> },
 ) {
   try {
-    const user = await resolveSessionUser();
+    const user = await resolveAuditSessionUser();
     if (!user) return unauthorized();
     if (!(await checkAdminPrivileges(user.email)))
       return jsonNoStore(

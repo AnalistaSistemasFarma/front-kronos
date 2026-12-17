@@ -1,5 +1,6 @@
 import { canAuditAgents, getAuditScope } from "../../../../../../../lib/chat/audit-access";
-import { badRequest, jsonNoStore, resolveSessionUser, serverError, unauthorized } from "../../../../../../../lib/chat/http";
+import { badRequest, jsonNoStore, serverError, unauthorized } from "../../../../../../../lib/chat/http";
+import { resolveAuditSessionUser } from "../../../../../../../lib/agent-audit/step-up";
 import { revisarVuln, VulnsNoDisponible } from "../../../../../../../lib/agent-audit/vulns-db";
 import { esEstadoVuln } from "../../../../../../../lib/agent-audit/vulns-rules";
 
@@ -8,7 +9,7 @@ export const dynamic = "force-dynamic";
 /** PATCH /api/chat/auditoria/vulnerabilidades/hallazgos/:id { estado, nota? } — solo administración. */
 export async function PATCH(request: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
-    const user = await resolveSessionUser();
+    const user = await resolveAuditSessionUser();
     if (!user) return unauthorized();
     if (!(await canAuditAgents(user.email)) || !(await getAuditScope(user.email)).all)
       return jsonNoStore({ error: "Solo la administración revisa vulnerabilidades." }, { status: 403 });

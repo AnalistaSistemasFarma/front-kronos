@@ -3,14 +3,8 @@ import {
   canConfigureAgents,
   getAuditScope,
 } from '../../../../../../../lib/chat/audit-access';
-import {
-  badRequest,
-  jsonNoStore,
-  readJsonBody,
-  resolveSessionUser,
-  serverError,
-  unauthorized,
-} from '../../../../../../../lib/chat/http';
+import { badRequest, jsonNoStore, readJsonBody, serverError, unauthorized } from '../../../../../../../lib/chat/http';
+import { resolveAuditSessionUser } from '../../../../../../../lib/agent-audit/step-up';
 import { EntradaInvalidaError, validarVinculoCaso } from '../../../../../../../lib/agent-audit/cv-completa';
 import { desvincularCaso, vincularCaso, VinculoError } from '../../../../../../../lib/agent-audit/cv-completa-db';
 
@@ -26,7 +20,7 @@ export const dynamic = 'force-dynamic';
  * ficha muestra número, proceso, asunto, estado y tareas; nunca la descripción.
  */
 async function preparar(request: Request, params: Promise<{ code: string }>) {
-  const user = await resolveSessionUser();
+  const user = await resolveAuditSessionUser();
   if (!user) return { error: unauthorized() };
   if (!(await canConfigureAgents(user.email))) {
     return {
