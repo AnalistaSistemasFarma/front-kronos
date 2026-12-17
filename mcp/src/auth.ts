@@ -106,6 +106,7 @@ export function toolRequiresAgentCode(name: string): boolean {
     name === 'kronos_request_ia_access' ||
     name === 'chat_enviar_mensaje_usuario' ||
     name === 'kronos_create_sales_offer_draft' ||
+    name === 'kronos_create_ticket' ||
     /^correo_/.test(name) ||
     /^proyectos?_/.test(name) ||
     // dashboard_* resolve the person from the chat turn of the key's agent (src/tools/dashboards.ts).
@@ -152,6 +153,20 @@ export function withDefaultDashboardTools(
 // kronos_create_sales_offer_draft (2026-12-14) is file-key only as well.
 export const FILE_KEY_ONLY_TOOLS: ReadonlySet<string> = new Set(['chat_enviar_mensaje_usuario', 'kronos_create_sales_offer_draft']);
 
+/**
+ * Narrow write tools (2026-12-16): a database client in write mode whose ONLY write permissions are these
+ * does not get the default dashboard_save. Write mode is needed to load the permission (dbKeys.ts), but it
+ * must not turn the client into a general writer (Dylon: kronos_create_ticket only, msg 56249).
+ */
+export const NARROW_WRITE_TOOLS: ReadonlySet<string> = new Set(['kronos_create_ticket']);
+
+/** PURE: may this database client get the default dashboard_save? */
+export function dbClientGetsDefaultDashboardSave(entry: Pick<DbApiKeyEntry, 'canWrite' | 'writeTools'>): boolean {
+  if (entry.canWrite !== true) return false;
+  const writes = entry.writeTools ?? [];
+  return !(writes.length > 0 && writes.every((t) => NARROW_WRITE_TOOLS.has(t)));
+}
+
 /** Alcance de una llave de la base (Permisos API). */
 export function scopeFromDbEntry(entry: DbApiKeyEntry): AuthScope {
   return {
@@ -165,7 +180,7 @@ export function scopeFromDbEntry(entry: DbApiKeyEntry): AuthScope {
         (t) => !FILE_KEY_ONLY_TOOLS.has(t)
       ),
       entry.agentCode,
-      { canWrite: entry.canWrite === true }
+      { canWrite: dbClientGetsDefaultDashboardSave(entry) }
     ),
     ...(entry.agentCode ? { agentCode: entry.agentCode } : {}),
   };
