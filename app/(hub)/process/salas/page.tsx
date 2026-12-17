@@ -363,9 +363,46 @@ export default function RoomsPage() {
               wrap="wrap"
               style={{ borderTop: '1px solid var(--mantine-color-default-border)' }}
             >
-              <Text size="sm" fw={600} style={{ flex: '1 1 auto' }}>
+              <Text size="sm" fw={600}>
                 Gestionar salas de {selectedSite.name}
               </Text>
+              {/* Rooms already created in the selected company. */}
+              <Card
+                withBorder
+                radius="md"
+                p="xs"
+                style={{ flex: '1 1 260px', minWidth: 0, backgroundColor: 'var(--mantine-color-default)' }}
+              >
+                <Group justify="space-between" mb={4} wrap="nowrap">
+                  <Text size="xs" fw={600} c="dimmed">
+                    Salas creadas
+                  </Text>
+                  <Badge size="sm" variant="light">
+                    {siteRooms.length}
+                  </Badge>
+                </Group>
+                {siteRooms.length === 0 ? (
+                  <Text size="xs" c="dimmed">
+                    Esta empresa aún no tiene salas.
+                  </Text>
+                ) : (
+                  <Stack gap={2} style={{ maxHeight: 120, overflowY: 'auto' }}>
+                    {siteRooms.map((r) => (
+                      <Group key={r.id} justify="space-between" gap="xs" wrap="nowrap">
+                        <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+                          <IconDoor size={14} />
+                          <Text size="sm" truncate>
+                            {r.name}
+                          </Text>
+                        </Group>
+                        <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
+                          {r.windowDays} {r.windowDays === 1 ? 'día' : 'días'}
+                        </Text>
+                      </Group>
+                    ))}
+                  </Stack>
+                )}
+              </Card>
               <Button
                 variant="light"
                 leftSection={<IconPlus size={18} />}
