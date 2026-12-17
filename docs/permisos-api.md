@@ -190,3 +190,18 @@ export async function GET(request: Request) {
 - **Entra** quien lo tenga asignado en cualquier empresa (`lib/api-permissions/access.ts`). El rol por sí solo (admin, super_user) no da entrada.
 - **Se asigna como cualquier subproceso** (igual que Firmas): Administración → Usuarios → Asignar subprocesos, por quien administra Usuarios.
 - La pestaña «Permisos API» de Administración → Usuarios sigue apareciendo para quien tenga el permiso y además sea admin de Usuarios.
+
+### Administración de proyectos por agentes (2026-12-17)
+
+Tres códigos en el grupo **Proyectos** (script `prisma/manual/2026-12-17-project-admin-permissions-*.sql`):
+
+| Código | Tipo | Qué permite |
+|---|---|---|
+| `proyecto_actualizar` | consulta | Vista previa de cambios de fechas, estado, avance, prioridad y descripción. |
+| `proyecto_miembros` | consulta | Vista previa de agregar, retirar o cambiar el rol de miembros. |
+| `proyecto_aplicar_cambios` | escritura | Aplicar esos cambios cuando la persona los confirma en el chat. No es una herramienta. |
+
+- Los tres exigen código de agente.
+- El MCP los da **por defecto** a toda llave con código de agente. `proyecto_aplicar_cambios` solo llega a los clientes en modo lectura y escritura (como `dashboard_save`). Un cliente en solo lectura solo ve la vista previa.
+- Interruptor central: `MCP_PROJECT_ADMIN_TOOLS_DEFAULT=off` en el MCP. Entonces solo los reciben los clientes que los tengan marcados aquí.
+- El agente actúa a nombre de quien le escribe y puede lo mismo que esa persona en la pantalla del proyecto. Nada se aplica sin su confirmación (botón de la tarjeta de aprobación). Detalle: `mcp/README.md`.

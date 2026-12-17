@@ -292,7 +292,8 @@ test('puente: /ayuda y un comando no disponible se responden SIN correr el model
 test('puente: un mensaje normal sigue igual (solo el hook de adjuntos base64, con encabezado de autor)', async () => {
   const p = puenteDePrueba();
   await p.turno('hola');
-  assert.match(p.corridas[0].prompt, /^\*\*Silvia\*\* escribió:\nhola$/);
+  // 2026-12-17: the turn reference (turn-reference.mjs) goes first; the message itself stays the same.
+  assert.match(p.corridas[0].prompt, /^Referencia de SynerLink de este turno: conversation_id=\d+, message_id=\d+ [^\n]*\n\n\*\*Silvia\*\* escribió:\nhola$/);
   assert.deepEqual(Object.keys(JSON.parse(p.corridas[0].args[p.corridas[0].args.indexOf('--settings') + 1]).hooks), ['PostToolUse']);
   assert.equal(p.corridas[0].maxRevisionesObjetivo, 0);
 });
@@ -315,7 +316,7 @@ test('puente: /goal se guarda por conversación, va en el encabezado de cada tur
   cumplido = true;
   const r2 = await p.turno('ya lo adjunté');
   const c2 = p.corridas[1];
-  assert.match(c2.prompt, /^🎯 Objetivo activo de esta conversación \(\/goal\): quede el PDF\n\n---\n\n\*\*Silvia\*\* escribió:\nya lo adjunté$/);
+  assert.match(c2.prompt, /^Referencia de SynerLink de este turno: conversation_id=\d+, message_id=\d+ [^\n]*\n\n🎯 Objetivo activo de esta conversación \(\/goal\): quede el PDF\n\n---\n\n\*\*Silvia\*\* escribió:\nya lo adjunté$/);
   assert.equal(JSON.parse(c2.args[c2.args.indexOf('--settings') + 1]).disableAllHooks, false);
   assert.match(r2, /Objetivo cumplido/);
   assert.equal(p.estado.objetivoDe(40), null);
