@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import { Tabs } from '@mantine/core';
 import {
   IconBook2,
   IconBuildingCommunity,
@@ -44,15 +43,9 @@ import type { SgcCompanyAccess } from '../../../../lib/sgc/permissions';
  *
  * 2026-12-17: on the SynerLink Panel kit (same standard as the biomedical module). The access cards are grouped in
  * three sections that follow the original order: consultation, Quality Assurance only, and the document flow.
+ * The dimension tabs (change control, CAPA, audit, training) were removed: they were always disabled placeholders
+ * with no panel or route (Nicolás Rivera, 2026-12-17). Add a tab bar back when a second dimension really exists.
  */
-
-const DIMENSIONS = [
-  { value: 'documentos', label: 'Documentos', enabled: true },
-  { value: 'cambios', label: 'Control de cambios', enabled: false },
-  { value: 'mejora', label: 'Mejora (CAPA)', enabled: false },
-  { value: 'auditoria', label: 'Auditoría', enabled: false },
-  { value: 'capacitacion', label: 'Capacitación', enabled: false },
-] as const;
 
 interface AccessGroups {
   consultation: SgcModuleCardProps[];
@@ -275,26 +268,14 @@ export default function SgcDocumentalPage() {
   return (
     <SgcShell layout='panel'>
       {(company) => (
-        <div className={sgcPanelStyles.hub}>
-          <Tabs defaultValue='documentos' keepMounted={false}>
-            <Tabs.List>
-              {DIMENSIONS.map((d) => (
-                <Tabs.Tab key={d.value} value={d.value} disabled={!d.enabled}>
-                  {d.label}
-                </Tabs.Tab>
-              ))}
-            </Tabs.List>
-
-            <Tabs.Panel value='documentos' className={sgcPanelStyles.tabPanel}>
-              {/* Sprint 9: «Mis pendientes del SGC» (in-app notices instead of e-mails). */}
-              <SgcPendingBoard idCompany={company.idCompany} />
-              <DocumentCards company={company} />
-              <p className={sgcPanelStyles.footNote}>
-                Módulo en construcción por sprints. Las demás dimensiones del SGC se habilitan con los siguientes flujos
-                validados.
-              </p>
-            </Tabs.Panel>
-          </Tabs>
+        <div className={sgcPanelStyles.hub} data-testid='sgc-hub'>
+          {/* Sprint 9: «Mis pendientes del SGC» (in-app notices instead of e-mails). */}
+          <SgcPendingBoard idCompany={company.idCompany} />
+          <DocumentCards company={company} />
+          <p className={sgcPanelStyles.footNote}>
+            Módulo en construcción por sprints. Las demás dimensiones del SGC se habilitan con los siguientes flujos
+            validados.
+          </p>
         </div>
       )}
     </SgcShell>

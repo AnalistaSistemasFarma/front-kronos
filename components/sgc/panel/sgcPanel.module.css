@@ -151,54 +151,6 @@
   gap: 28px;
 }
 
-/* Mantine tabs as Panel pills (same rules as the biomedical scope). */
-.hub :global(.mantine-Tabs-list) {
-  gap: 6px;
-  padding: 6px;
-  border-radius: 999px;
-  background: var(--pn-fill);
-  width: fit-content;
-  max-width: 100%;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.hub :global(.mantine-Tabs-list)::-webkit-scrollbar {
-  display: none;
-}
-
-.hub :global(.mantine-Tabs-list)::before {
-  display: none;
-}
-
-.hub :global(.mantine-Tabs-tab) {
-  border: 0;
-  border-radius: 999px;
-  font-weight: 600;
-  font-size: 14px;
-  color: var(--pn-muted);
-  padding: 8px 16px;
-  white-space: nowrap;
-}
-
-.hub :global(.mantine-Tabs-tab[data-active]) {
-  background: var(--pn-card-raised);
-  color: var(--pn-text);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-}
-
-.hub :global(.mantine-Tabs-tab:disabled) {
-  opacity: 0.55;
-}
-
-.tabPanel {
-  display: flex;
-  flex-direction: column;
-  gap: 28px;
-  margin-top: 20px;
-}
-
 /* Pending tiles are links: no underline, same tile look. */
 a.statTile {
   text-decoration: none;
