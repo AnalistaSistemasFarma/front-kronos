@@ -772,7 +772,7 @@ export async function resendOrionDraftInternal(
   await note(
     pool,
     params.requestId,
-    `${actorDisplay(params.actor)} envió la corrección de ${draft.fileName} (versión ${draft.versionLabel}) a los validadores.${selfApprovalNote(draft, params.actor)}`,
+    `${actorDisplay(params.actor)} envió la corrección de ${draft.fileName} (versión ${draft.versionLabel}) a quien pidió la corrección.${selfApprovalNote(draft, params.actor)}`,
     params.actor
   );
   const everyone = new Set<string>();
@@ -901,7 +901,7 @@ export async function decideOrionDraftInternal(
   // Respondió el último y alguno pidió cambios: empieza el turno de la preparadora.
   const correctionTurn = draftReviewPhase(draft) === 'correccion';
   const turnText = correctionTurn
-    ? ' Ya respondieron todos: suba la versión corregida y el documento queda validado (no se vuelve a validar).'
+    ? ' Ya respondieron todos: suba la versión corregida y envíela; solo quien pidió la corrección la revisa y la aprueba.'
     : '';
   await safeCloseReviewTasks(pool, {
     requestId: params.requestId,
