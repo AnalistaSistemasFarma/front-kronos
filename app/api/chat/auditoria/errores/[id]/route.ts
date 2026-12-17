@@ -3,13 +3,8 @@ import {
   canAuditAgents,
   getAuditScope,
 } from "../../../../../../lib/chat/audit-access";
-import {
-  badRequest,
-  jsonNoStore,
-  resolveSessionUser,
-  serverError,
-  unauthorized,
-} from "../../../../../../lib/chat/http";
+import { badRequest, jsonNoStore, serverError, unauthorized } from "../../../../../../lib/chat/http";
+import { resolveAuditSessionUser } from "../../../../../../lib/agent-audit/step-up";
 import { ESTADOS, type EstadoError } from "../../../../../../lib/agent-audit/errors";
 import {
   cambiarEstado,
@@ -29,7 +24,7 @@ export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
 
 async function preparar(ctx: Ctx) {
-  const user = await resolveSessionUser();
+  const user = await resolveAuditSessionUser();
   if (!user) return { respuesta: unauthorized() };
   if (!(await canAuditAgents(user.email)))
     return {

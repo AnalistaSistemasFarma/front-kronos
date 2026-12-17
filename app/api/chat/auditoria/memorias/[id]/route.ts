@@ -3,12 +3,8 @@ import {
   canAuditAgents,
   getAuditScope,
 } from "../../../../../../lib/chat/audit-access";
-import {
-  jsonNoStore,
-  resolveSessionUser,
-  serverError,
-  unauthorized,
-} from "../../../../../../lib/chat/http";
+import { jsonNoStore, serverError, unauthorized } from "../../../../../../lib/chat/http";
+import { resolveAuditSessionUser } from "../../../../../../lib/agent-audit/step-up";
 import {
   leerDetalle,
   MemoriasNoDisponibles,
@@ -27,7 +23,7 @@ export async function GET(
   ctx: { params: Promise<{ id: string }> },
 ) {
   try {
-    const user = await resolveSessionUser();
+    const user = await resolveAuditSessionUser();
     if (!user) return unauthorized();
     const { id } = await ctx.params;
     const idMemory = Number(id);

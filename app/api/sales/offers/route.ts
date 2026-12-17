@@ -7,6 +7,7 @@ import { prisma } from '../../../../lib/prisma';
 import { salesEndpointForUser } from '../../../../lib/sales/access';
 import { applyOfferOptions, buildOfferDraftPayload, buildQuotationPayload, sanitizeOfferLine, validateOffer, type OfferHeader } from '../../../../lib/sales/offer';
 import { salesCompanyConfig } from '../../../../lib/sales/companyConfig';
+import { enforceServiceCoding } from '../../../../lib/sales/serviceCodingServer';
 import { todayBogota } from '../../../../lib/purchases/drafts';
 import { createDraftOfferRequest, startOfferFlow } from '../../../../lib/sales/offerFlow';
 import { sapLogin, sapLogout, sapPost, sapUploadFiles, SapError } from '../../../../lib/sap/serviceLayer';
@@ -61,7 +62,8 @@ export async function POST(request: NextRequest) {
     const modo: 'enviar' | 'borrador' | 'directo' = body.modo === 'borrador' || body.modo === 'directo' ? body.modo : body.enviar === false ? 'borrador' : 'enviar';
     const conf = await salesCompanyConfig(companyId);
     const opts = { descripcionEditable: Boolean(conf?.descripcionEditable), exigeOc: conf?.exigeOc ?? true, allowLineDiscount: Boolean(conf?.allowLineDiscount) };
-    const lines = applyOfferOptions((Array.isArray(body.lines) ? body.lines : []).map((l: Record<string, unknown>) => sanitizeOfferLine(l)), opts);
+    const sanitized = (Array.isArray(body.lines) ? body.lines : []).map((l: Record<string, unknown>) => sanitizeOfferLine(l));
+    let lines = applyOfferOptions(sanitized, opts);
     const today = todayBogota();
     if (modo === 'directo' && !conf?.processDirecta) return NextResponse.json({ error: 'Esta empresa no tiene habilitado el pedido directo.' }, { status: 422 });
     const errors = validateOffer(header, lines, today, opts);
@@ -96,6 +98,13 @@ export async function POST(request: NextRequest) {
         if (!entry) return NextResponse.json({ error: 'SAP no devolvió el registro de anexos; la oferta no se creó.' }, { status: 502 });
         attachment = { AttachmentEntry: entry };
       }
+      // Service codes (companies with service_coding_enabled): client and site codes from SAP, 10-digit code at
+      // the start of each description and the automatic discount. Other companies: no change.
+      const coded = await enforceServiceCoding({
+        sap, companyId, conf, cardCode: header.CardCode, shipToCode: header.ShipToCode, lines, typedDescriptions: sanitized.map((l: { ItemDescription?: string }) => l.ItemDescription), today,
+      });
+      if (coded.errors.length) return NextResponse.json({ error: coded.errors[0].error, errors: coded.errors }, { status: 422 });
+      lines = coded.lines;
       quotation = await sapPost(sap, 'Quotations', { ...buildQuotationPayload(header, lines, today, trace), ...attachment });
       draft = await sapPost(sap, 'Drafts', { ...buildOfferDraftPayload(header, lines, quotation, today, trace), ...attachment });
     } finally {

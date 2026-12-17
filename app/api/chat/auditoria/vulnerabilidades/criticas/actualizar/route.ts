@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { canAuditAgents, getAuditScope } from "../../../../../../../lib/chat/audit-access";
-import { jsonNoStore, resolveSessionUser, serverError, unauthorized } from "../../../../../../../lib/chat/http";
+import { jsonNoStore, serverError, unauthorized } from "../../../../../../../lib/chat/http";
+import { resolveAuditSessionUser } from "../../../../../../../lib/agent-audit/step-up";
 import { isCollectorRequest } from "../../../../../../../lib/agent-audit/collector-auth";
 import { requestSync, ThreatsUnavailable } from "../../../../../../../lib/agent-audit/threats-db";
 import { runPendingSyncs } from "../../../../../../../lib/agent-audit/threats-sync";
@@ -16,7 +17,7 @@ export async function POST(request: NextRequest) {
   try {
     let email: string | null = null;
     if (!isCollectorRequest(request)) {
-      const user = await resolveSessionUser();
+      const user = await resolveAuditSessionUser();
       if (!user) return unauthorized();
       if (!(await canAuditAgents(user.email)) || !(await getAuditScope(user.email)).all)
         return jsonNoStore({ error: "Solo la administración puede actualizar el catálogo." }, { status: 403 });

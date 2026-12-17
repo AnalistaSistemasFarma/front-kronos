@@ -7,6 +7,7 @@ import { prisma } from '../../../../lib/prisma';
 import { salesEndpointForUser } from '../../../../lib/sales/access';
 import { createDraftOfferRequest, requestTexts, startOfferFlow } from '../../../../lib/sales/offerFlow';
 import { applyOfferOptions, buildDraftUpdate, buildQuotationUpdate, mapQuotationLines, sanitizeOfferLine, validateOffer, type EditLine, type OfferHeader } from '../../../../lib/sales/offer';
+import { enforceServiceCoding } from '../../../../lib/sales/serviceCodingServer';
 import { salesCompanyConfig } from '../../../../lib/sales/companyConfig';
 import { todayBogota } from '../../../../lib/purchases/drafts';
 import { normalizeState } from '../../../../lib/sales/states';
@@ -152,10 +153,16 @@ export async function POST(request: NextRequest) {
         const raw = (Array.isArray(body.lines) ? body.lines : []) as Record<string, unknown>[];
         const conf = await salesCompanyConfig(c.companyId);
         const opts = { descripcionEditable: Boolean(conf?.descripcionEditable), exigeOc: conf?.exigeOc ?? true, allowLineDiscount: Boolean(conf?.allowLineDiscount) };
-        const clean = applyOfferOptions(raw.map((l) => sanitizeOfferLine(l)), opts);
-        const lines: EditLine[] = clean.map((l, i) => ({ ...l, BaseLine: raw[i].BaseLine == null || raw[i].BaseLine === '' ? null : Number(raw[i].BaseLine) }));
+        const sanitized = raw.map((l) => sanitizeOfferLine(l));
+        const clean = applyOfferOptions(sanitized, opts);
+        let lines: EditLine[] = clean.map((l, i) => ({ ...l, BaseLine: raw[i].BaseLine == null || raw[i].BaseLine === '' ? null : Number(raw[i].BaseLine) }));
         const errors = validateOffer(h, lines, todayBogota(), opts);
         if (errors.length) return NextResponse.json({ error: 'Datos inválidos', errors }, { status: 422 });
+        const coded = await enforceServiceCoding({
+          sap, companyId: c.companyId, conf, cardCode: h.CardCode, shipToCode: h.ShipToCode, lines, typedDescriptions: sanitized.map((l) => l.ItemDescription), today: todayBogota(),
+        });
+        if (coded.errors.length) return NextResponse.json({ error: coded.errors[0].error, errors: coded.errors }, { status: 422 });
+        lines = coded.lines;
         const q = Number(row.quotation_doc_entry);
         const qBefore = await sapGet<{ DocumentLines?: { LineNum: number }[]; DocumentStatus?: string }>(sap, `Quotations(${q})?$select=DocumentStatus,DocumentLines`);
         if (qBefore.DocumentStatus !== 'bost_Open') return NextResponse.json({ error: 'La cotización de esta oferta ya no está abierta en SAP.' }, { status: 409 });

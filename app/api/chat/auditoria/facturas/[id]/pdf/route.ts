@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { canAuditAgents, getAuditScope } from "../../../../../../../lib/chat/audit-access";
-import { jsonNoStore, resolveSessionUser, serverError, unauthorized } from "../../../../../../../lib/chat/http";
+import { jsonNoStore, serverError, unauthorized } from "../../../../../../../lib/chat/http";
+import { resolveAuditSessionUser } from "../../../../../../../lib/agent-audit/step-up";
 import { FacturasNoDisponibles, leerPdfFactura } from "../../../../../../../lib/agent-audit/facturas-db";
 
 export const dynamic = "force-dynamic";
@@ -8,7 +9,7 @@ export const dynamic = "force-dynamic";
 /** PDF de una factura de IA, para verlo en el navegador. Solo administración. */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const user = await resolveSessionUser();
+    const user = await resolveAuditSessionUser();
     if (!user) return unauthorized();
     if (!(await canAuditAgents(user.email)) || !(await getAuditScope(user.email)).all)
       return jsonNoStore({ error: "Las facturas de IA son solo para la administración." }, { status: 403 });

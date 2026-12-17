@@ -2,12 +2,8 @@ import {
   canAuditAgents,
   getAuditScope,
 } from "../../../../../../lib/chat/audit-access";
-import {
-  jsonNoStore,
-  resolveSessionUser,
-  serverError,
-  unauthorized,
-} from "../../../../../../lib/chat/http";
+import { jsonNoStore, serverError, unauthorized } from "../../../../../../lib/chat/http";
+import { resolveAuditSessionUser } from "../../../../../../lib/agent-audit/step-up";
 import {
   IndicadorNoDisponible,
   pedirAnalisis,
@@ -22,7 +18,7 @@ export const dynamic = "force-dynamic";
  */
 export async function POST() {
   try {
-    const user = await resolveSessionUser();
+    const user = await resolveAuditSessionUser();
     if (!user) return unauthorized();
     if (
       !(await canAuditAgents(user.email)) ||
