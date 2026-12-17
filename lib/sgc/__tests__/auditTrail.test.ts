@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   auditEventsSha256,
   auditReviewSignatureHash,
+  SGC_AUDIT_TRAIL_HEADERS,
+  SGC_AUDIT_TRAIL_XLSX_WIDTHS,
+  auditTrailRowCells,
   auditTrailToCsv,
   bogotaDayStart,
   canViewCompanyAudit,
@@ -51,9 +54,25 @@ describe('audit trail query', () => {
   });
 
   it('CSV neutralizes formulas and escapes quotes', () => {
-    const csv = auditTrailToCsv([{ id: '1', at: '2026-12-15T00:00:00.000Z', actor: 'a@b.co', action: 'x', entity: 'document', entityId: '7', ip: null, detail: '=HYPERLINK("x")' }]);
+    const csv = auditTrailToCsv([{ id: '1', at: '2026-12-15T00:00:00.000Z', actor: 'a@b.co', action: 'x', entity: 'document', entityId: '7', ip: null, detail: '=HYPERLINK("x")', before: [], after: [], beforeJson: null, afterJson: null }]);
     expect(csv.startsWith('﻿"fecha_utc"')).toBe(true);
     expect(csv).toContain(`"'=HYPERLINK(""x"")"`);
+  });
+
+  it('export has the old and new value columns: compact diff and full JSON', () => {
+    expect(SGC_AUDIT_TRAIL_HEADERS).toEqual(['fecha_utc', 'quien', 'accion', 'entidad', 'id', 'ip', 'detalle', 'valor_anterior', 'valor_nuevo', 'valor_anterior_json', 'valor_nuevo_json']);
+    expect(SGC_AUDIT_TRAIL_XLSX_WIDTHS).toHaveLength(SGC_AUDIT_TRAIL_HEADERS.length);
+    const row = {
+      id: '2', at: '2026-12-15T00:00:00.000Z', actor: 'a@b.co', action: 'documento.estado', entity: 'document', entityId: '51', ip: '10.0.0.1', detail: 'd',
+      before: ['status: BORRADOR', 'version: 1'], after: ['status: VIGENTE', '-1 starts with minus'], beforeJson: '{"status":"BORRADOR","version":1}', afterJson: '{"status":"VIGENTE"}',
+    };
+    const cells = auditTrailRowCells(row);
+    expect(cells).toHaveLength(SGC_AUDIT_TRAIL_HEADERS.length);
+    expect(cells.slice(7)).toEqual(['status: BORRADOR; version: 1', 'status: VIGENTE; -1 starts with minus', '{"status":"BORRADOR","version":1}', '{"status":"VIGENTE"}']);
+    expect(auditTrailRowCells({ ...row, before: ['=SUM(A1)'], after: [], beforeJson: null, afterJson: null }).slice(7)).toEqual(["'=SUM(A1)", '', '', '']);
+    const csv = auditTrailToCsv([row]);
+    expect(csv.split('\r\n')[0]).toContain('"valor_anterior";"valor_nuevo";"valor_anterior_json";"valor_nuevo_json"');
+    expect(csv).toContain('"status: BORRADOR; version: 1";"status: VIGENTE; -1 starts with minus";"{""status"":""BORRADOR"",""version"":1}"');
   });
 });
 

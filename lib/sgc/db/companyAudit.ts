@@ -15,6 +15,7 @@ import {
 import { auditReviewReportFileName, auditReviewerRoleLabel, buildAuditReviewReportPdf } from '../auditReviewReport';
 import { companyReportLogo } from '../companyLogo';
 import type { SgcHtmlToPdf } from '../pdf/render';
+import { auditValueChanges, auditValueFullJson } from '../auditValues';
 import { SgcError } from '../errors';
 import { SGC_SIGNATURE_CONSENT_VERSION } from '../signature/consent';
 import { assertReauthNotLocked, type SgcPasswordVerifier } from '../signature/reauth';
@@ -42,11 +43,38 @@ async function whereOf(db: SgcDb, idCompany: number, f: SgcAuditTrailFilters): P
   return where;
 }
 
-function toRow(l: { id_audit_log: bigint; occurred_at: Date; actor_email: string | null; action: string; entity: string; entity_id: string | null; ip: string | null; detail: string | null }): SgcAuditTrailRow {
-  return { id: l.id_audit_log.toString(), at: l.occurred_at.toISOString(), actor: l.actor_email, action: l.action, entity: l.entity, entityId: l.entity_id, ip: l.ip, detail: l.detail };
+type AuditLogRow = {
+  id_audit_log: bigint;
+  occurred_at: Date;
+  actor_email: string | null;
+  action: string;
+  entity: string;
+  entity_id: string | null;
+  ip: string | null;
+  detail: string | null;
+  before_json: string | null;
+  after_json: string | null;
+};
+
+function toRow(l: AuditLogRow): SgcAuditTrailRow {
+  const changes = auditValueChanges(l.before_json, l.after_json);
+  return {
+    id: l.id_audit_log.toString(),
+    at: l.occurred_at.toISOString(),
+    actor: l.actor_email,
+    action: l.action,
+    entity: l.entity,
+    entityId: l.entity_id,
+    ip: l.ip,
+    detail: l.detail,
+    before: changes.before,
+    after: changes.after,
+    beforeJson: auditValueFullJson(l.before_json),
+    afterJson: auditValueFullJson(l.after_json),
+  };
 }
 
-const ROW_SELECT = { id_audit_log: true, occurred_at: true, actor_email: true, action: true, entity: true, entity_id: true, ip: true, detail: true } as const;
+const ROW_SELECT = { id_audit_log: true, occurred_at: true, actor_email: true, action: true, entity: true, entity_id: true, ip: true, detail: true, before_json: true, after_json: true } as const;
 
 /** One page of the company's audit trail (most recent first). The query itself is audited. */
 export async function queryCompanyAudit(db: SgcDb, idCompany: number, filters: SgcAuditTrailFilters, page: number, pageSize: number, actor: SgcActor) {
