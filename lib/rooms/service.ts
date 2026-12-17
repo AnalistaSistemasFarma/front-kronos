@@ -324,14 +324,15 @@ async function notifyOrganizer(args: {
       userEmail: args.organizer,
       title: 'Su reserva de sala fue cancelada',
       table: [
+        // Column headers of the email table: user-facing text, so quoted.
         {
-          Sala: args.roomName,
-          Fecha: args.date,
-          Hora: `${formatTime12h(t.startTime)} – ${formatTime12h(t.endTime)}`,
-          Asunto: (args.event.subject ?? '').trim() || '(sin asunto)',
-          Alcance: args.scope === 'series' ? 'Toda la serie' : 'Solo este día',
+          'Sala': args.roomName,
+          'Fecha': args.date,
+          'Hora': `${formatTime12h(t.startTime)} – ${formatTime12h(t.endTime)}`,
+          'Asunto': (args.event.subject ?? '').trim() || '(sin asunto)',
+          'Alcance': args.scope === 'series' ? 'Toda la serie' : 'Solo este día',
           'Cancelada por': args.cancelledBy,
-          Motivo: args.reason,
+          'Motivo': args.reason,
         },
       ],
       outro: 'Si necesita la sala, puede hacer una nueva reserva en SynerLink, en Procesos → Salas.',
