@@ -1,15 +1,18 @@
 import { NextResponse } from 'next/server';
 import { requireDashboardAdminApi } from '../../../../lib/dashboard/dashboardAccess';
-import { getPool } from '../../../../lib/mssqlPool';
+import { getPoolWithRequestTimeout } from '../../../../lib/mssqlPool';
 import {
   buildSummary,
   parseViewTasksFilters,
-  queryCategoryMembersByNames,
   queryDashboardTasks,
-  queryTasksBySolicitudIds,
   resolveSolicitudId,
   validateDateRange,
+  VIEW_TASKS_REQUEST_TIMEOUT_MS,
 } from '../../../../lib/dashboard/viewTasksQuery';
+import {
+  queryCategoryMembersByNames,
+  queryTasksBySolicitudIds,
+} from '../../../../lib/dashboard/viewTasksBulkQuery';
 
 /**
  * GET /api/requests-general/view-tasks
@@ -40,7 +43,8 @@ export async function GET(req: Request) {
       );
     }
 
-    const pool = await getPool();
+    // Long periods (half-year, year, all) read thousands of requests: allow up to 60 s per query.
+    const pool = await getPoolWithRequestTimeout(VIEW_TASKS_REQUEST_TIMEOUT_MS);
     const data = await queryDashboardTasks(pool, filters);
     const summary = buildSummary(data);
 
