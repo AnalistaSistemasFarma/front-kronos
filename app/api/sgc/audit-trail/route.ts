@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '../../../../lib/prisma';
-import { SGC_AUDIT_TRAIL_HEADERS, auditTrailRowCells, auditTrailToCsv, parseAuditTrailQuery } from '../../../../lib/sgc/auditTrail';
+import { SGC_AUDIT_TRAIL_HEADERS, SGC_AUDIT_TRAIL_XLSX_WIDTHS, auditTrailRowCells, auditTrailToCsv, parseAuditTrailQuery } from '../../../../lib/sgc/auditTrail';
 import { exportCompanyAudit, queryCompanyAudit } from '../../../../lib/sgc/db/companyAudit';
 import { formatBogotaDateTime } from '../../../../lib/sgc/watermark';
 import { NO_STORE, errorResponse, getSgcRequestContext, jsonNoStore, parseCompanyParam } from '../_lib/context';
@@ -41,7 +41,7 @@ export async function GET(request: Request) {
     ws.addRow([...SGC_AUDIT_TRAIL_HEADERS]).font = { bold: true };
     for (const r of rows) ws.addRow(auditTrailRowCells(r));
     ws.columns.forEach((col, i) => {
-      col.width = [24, 32, 30, 18, 12, 16, 80][i] ?? 18;
+      col.width = SGC_AUDIT_TRAIL_XLSX_WIDTHS[i] ?? 18;
     });
     ws.views = [{ state: 'frozen', ySplit: 1 }];
     const bytes = new Uint8Array((await wb.xlsx.writeBuffer()) as ArrayBuffer);
