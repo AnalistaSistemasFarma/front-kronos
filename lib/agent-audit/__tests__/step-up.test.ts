@@ -135,7 +135,7 @@ describe('PIN hash', () => {
     expect(readPinHash({ env, cwd: colorB })).toBe(encoded);
     fs.writeFileSync(path.join(colorA, 'agent-audit-pin.hash'), 'garbage\n');
     expect(readPinHash({ env, cwd: colorB })).toBeNull();
-    expect(pinHashFilePath({ AGENT_AUDIT_PIN_FILE: 'x/pin.hash' } as NodeJS.ProcessEnv, colorA)).toBe(path.join(colorA, 'x/pin.hash'));
+    expect(pinHashFilePath({ AGENT_AUDIT_PIN_FILE: 'x/pin.hash' } as unknown as NodeJS.ProcessEnv, colorA)).toBe(path.join(colorA, 'x/pin.hash'));
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });
