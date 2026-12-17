@@ -41,6 +41,7 @@ import {
 import BookingDrawer, { type RoomOption } from '../../../../components/rooms/BookingDrawer';
 import RoomFormModal from '../../../../components/rooms/RoomFormModal';
 import RoomEditModal from '../../../../components/rooms/RoomEditModal';
+import LiveClock from '../../../../components/rooms/LiveClock';
 import { formatTime12h } from '../../../../lib/rooms/dates';
 
 /**
@@ -308,7 +309,8 @@ export default function RoomsPage() {
                 Ocupación y reservas de las salas de reuniones
               </Text>
             </div>
-            <Group gap="sm">
+            <Group gap="lg" align="center">
+              <LiveClock />
               {userCanBook && config.configured && siteRooms.length > 0 && (
                 <Button leftSection={<IconCalendarPlus size={18} />} onClick={() => setDrawer({ open: true, room: null })}>
                   Reservar
