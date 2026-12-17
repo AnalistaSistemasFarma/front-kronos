@@ -22,6 +22,7 @@ Notes:
 - **No mixed renames of contracts in a feature PR.** Renaming a DB column, an env var, an API route, an MCP tool field or a JSON field that an agent reads is a migration: it goes in its own PR with a compatibility path. See `~/brain/migrar-agente-synerlink/traspasos/ingles-codigo-bd-20261127/PLAN.md`.
 - **SQL script names for new changes**: `YYYY-MM-DD-<topic-in-english>-TEST.sql`, `-PROD.sql`, `-rollback.sql` in `prisma/manual/`. Older scripts keep their names (`-PRUEBAS`, `-reversa`).
 - Quoted examples of Spanish user input in a comment are fine: `// parses «la línea 2 es X»`.
+- Bridge merge check fixture (2026-12-17): this PR conflicts on purpose and is never merged.
 
 ### CI guard
 
