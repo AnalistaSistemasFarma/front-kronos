@@ -117,7 +117,7 @@ export const TEMPLATE_VARIABLES: { key: string; label: string }[] = [
   { key: 'medicamento', label: 'Medicamento o producto' },
   { key: 'fecha_recepcion', label: 'Fecha de recepción' },
   { key: 'estado', label: 'Estado actual del caso' },
-  { key: 'responsable', label: 'Persona que envía el correo' },
+  { key: 'responsable', label: 'Responsable del caso (contacto de la empresa)' },
 ];
 
 /** Replaces {{variable}} with its value; unknown variables stay as they are. */

@@ -3,10 +3,13 @@ import { NextResponse } from 'next/server';
 import { authOptions } from '../../../../auth/[...nextauth]/route';
 import { withMssqlPool } from '../../../../../../lib/mssqlPool';
 import { htmlToPdf } from '../../../../../../lib/sgc/pdf/render';
+import { isSgcError } from '../../../../../../lib/sgc/errors';
 import { caseAccess, loadCaseDetail } from '../../../../../../lib/pharmacovigilance/caseDetail';
 import { recordEvent } from '../../../../../../lib/pharmacovigilance/casesDb';
+import { loadCompanyContact } from '../../../../../../lib/pharmacovigilance/contacts';
 import { buildDossierHtml } from '../../../../../../lib/pharmacovigilance/dossier';
-import { normalizeLabel } from '../../../../../../lib/pharmacovigilance/fields';
+import { resolveDossierBrand } from '../../../../../../lib/pharmacovigilance/dossierBrand';
+import { groupBySection, normalizeLabel } from '../../../../../../lib/pharmacovigilance/fields';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -33,13 +36,16 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       if (!access.ok) return access;
       const detail = await loadCaseDetail(pool, requestId);
       if (!detail) return { ok: false as const, status: 404 as const, error: 'Solicitud no encontrada' };
-      return { ok: true as const, detail };
+      const responsible = await loadCompanyContact(pool, access.companyId);
+      return { ok: true as const, detail, responsible };
     });
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
 
     const d = result.detail;
     const caseNumber = d.request.consecutive || `#${d.request.id}`;
     const reportType = d.formValues.find((v) => normalizeLabel(v.label).startsWith('tipo de reporte'))?.value || 'Farmacovigilancia';
+    const brand = resolveDossierBrand(d.request.company);
+    const sections = groupBySection(d.formValues).map((s) => ({ title: s.title, fields: s.fields }));
     const html = buildDossierHtml({
       caseNumber,
       reportType,
@@ -48,9 +54,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       statusKey: d.caseStatus,
       classification: d.classification,
       fields: d.formValues.map((v) => ({ label: v.label, value: v.value ?? '' })),
+      sections,
       events: d.events,
       generatedBy: userName,
       generatedAt: new Date().toISOString(),
+      brand,
+      responsibleName: result.responsible?.name ?? null,
+      responsibleEmail: result.responsible?.email ?? null,
     });
     const pdf = await htmlToPdf(html);
 
@@ -78,6 +88,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     });
   } catch (err) {
     console.error('Error building a pharmacovigilance dossier:', err);
+    if (isSgcError(err)) return NextResponse.json({ error: err.message }, { status: err.status });
     return NextResponse.json({ error: 'No se pudo generar el expediente.' }, { status: 500 });
   }
 }

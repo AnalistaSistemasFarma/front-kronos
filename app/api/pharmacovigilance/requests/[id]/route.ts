@@ -5,6 +5,7 @@ import { withMssqlPool } from '../../../../../lib/mssqlPool';
 import { getPharmacovigilanceCompanyIds } from '../../../../../lib/pharmacovigilance/access';
 import { caseAccess, loadCaseDetail } from '../../../../../lib/pharmacovigilance/caseDetail';
 import { listTemplates } from '../../../../../lib/pharmacovigilance/casesDb';
+import { loadCompanyContact } from '../../../../../lib/pharmacovigilance/contacts';
 import { groupBySection, summarize } from '../../../../../lib/pharmacovigilance/fields';
 
 export const dynamic = 'force-dynamic';
@@ -36,12 +37,13 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       const detail = await loadCaseDetail(pool, requestId);
       if (!detail) return { ok: false as const, status: 404 as const, error: 'Solicitud no encontrada' };
       const templates = await listTemplates(pool, [access.companyId]);
-      return { ok: true as const, access, detail, templates };
+      const responsible = await loadCompanyContact(pool, access.companyId);
+      return { ok: true as const, access, detail, templates, responsible };
     });
 
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
 
-    const { detail, access, templates } = result;
+    const { detail, access, templates, responsible } = result;
     return NextResponse.json(
       {
         request: detail.request,
@@ -55,6 +57,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
         },
         events: detail.events,
         reporter: detail.reporter,
+        responsible: responsible
+          ? { name: responsible.name, email: responsible.email, userId: responsible.userId }
+          : null,
         canManage: access.canManage,
         me: { name: (session?.user as { name?: string | null } | undefined)?.name || email },
         templates: templates.templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, statusKey: t.statusKey })),
