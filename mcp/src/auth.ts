@@ -34,6 +34,8 @@ export interface AuthScope {
   agentCode?: string;
   /** Permiso de administración de usuarios (solo llaves que lo definen). */
   usuarios?: UsuariosConfig;
+  /** Read scope set in the key file (src/requesterScope.ts). Database keys use dbo.agent_read_scope. */
+  readScope?: 'company' | 'requester' | 'system';
 }
 
 /**
@@ -86,6 +88,7 @@ function scopeFromFileEntry(matched: ApiKeyEntry): AuthScope {
       : {}),
     ...(matched.agentCode ? { agentCode: matched.agentCode } : {}),
     ...(matched.usuarios ? { usuarios: structuredClone(matched.usuarios) } : {}),
+    ...(matched.readScope ? { readScope: matched.readScope } : {}),
   };
 }
 
