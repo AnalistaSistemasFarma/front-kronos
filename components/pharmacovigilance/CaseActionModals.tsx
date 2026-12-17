@@ -22,6 +22,8 @@ export type CaseContext = {
   reporterName: string | null;
   reporterEmail: string | null;
   myName: string;
+  /** Official company contact for client communication (Ryan / Farmalogica / OLP). */
+  responsibleName: string | null;
 };
 
 async function post(url: string, body: unknown): Promise<{ ok: boolean; error?: string; warning?: string }> {
@@ -39,7 +41,8 @@ function templateValues(c: CaseContext, statusKey: string): Record<string, strin
     medicamento: c.drug ?? '',
     'fecha_recepcion': new Date(c.receivedAt).toLocaleDateString('es-CO', { timeZone: 'America/Bogota', day: '2-digit', month: 'long', year: 'numeric' }),
     estado: caseStatusOf(statusKey).label,
-    responsable: c.myName,
+    // Prefer the company contact so the reporter always sees Gabriela / Diana / Daniel.
+    responsable: c.responsibleName || c.myName,
   };
 }
 
