@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { sanitizeDraftHtml } from '../draft/html';
 import { SgcError } from '../errors';
 import { SGC_INSTITUTIONAL_FIRST_TOP_CM, SGC_INSTITUTIONAL_OTHER_TOP_CM } from './institutional';
@@ -123,12 +124,40 @@ type Page = {
   close(): Promise<void>;
 };
 
+/** Prefer an explicit Chrome, then Puppeteer's bundled one, then common Windows installs. */
+function chromeLaunchOptions(puppeteer: { executablePath?: () => string }): {
+  headless: true;
+  args: string[];
+  executablePath?: string;
+} {
+  const args = ['--no-sandbox', '--disable-setuid-sandbox'];
+  const fromEnv = process.env.PUPPETEER_EXECUTABLE_PATH?.trim();
+  if (fromEnv) return { headless: true, args, executablePath: fromEnv };
+  try {
+    const bundled = puppeteer.executablePath?.();
+    if (bundled) return { headless: true, args, executablePath: bundled };
+  } catch {
+    /* bundled Chrome not downloaded yet */
+  }
+  if (process.platform === 'win32') {
+    const candidates = [
+      process.env.LOCALAPPDATA ? `${process.env.LOCALAPPDATA}\\Google\\Chrome\\Application\\chrome.exe` : '',
+      'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+      'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    ].filter(Boolean);
+    for (const path of candidates) {
+      if (fs.existsSync(path)) return { headless: true, args, executablePath: path };
+    }
+  }
+  return { headless: true, args };
+}
+
 let browserPromise: Promise<Browser> | null = null;
 async function getBrowser(): Promise<Browser> {
   if (!browserPromise) {
     browserPromise = (async () => {
       const puppeteer = (await import('puppeteer')).default;
-      const b = (await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] })) as unknown as Browser;
+      const b = (await puppeteer.launch(chromeLaunchOptions(puppeteer))) as unknown as Browser;
       // Sprint 6: si Chrome se cae, el siguiente PDF lanza uno nuevo (antes quedaba roto hasta reiniciar).
       (b as unknown as { on?: (ev: string, cb: () => void) => void }).on?.('disconnected', () => {
         browserPromise = null;

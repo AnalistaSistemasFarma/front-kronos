@@ -179,7 +179,14 @@ describe('GET /api/pharmacovigilance/requests/[id]', () => {
 
   it('200 with sections, case status, history with the reception and the reporter', async () => {
     m.pharmacovigilanceRequestCompany.mockResolvedValue(1);
-    mockDetailQueries([{ recordset: [{ id: 3, id_company: null, name: 'Acuse', subject: 'S', body: 'B', status_key: null, active: true, display_order: 0 }] }]);
+    mockDetailQueries([
+      { recordset: [{ id: 3, id_company: null, name: 'Acuse', subject: 'S', body: 'B', status_key: null, active: true, display_order: 0 }] },
+      {
+        recordset: [
+          { id_company: 1, id_user: 'dq', name: 'Daniel Quiroga', email: 'daniel.quiroga@gsslatam.com' },
+        ],
+      },
+    ]);
     const res = await detail('7');
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -189,6 +196,11 @@ describe('GET /api/pharmacovigilance/requests/[id]', () => {
     expect(body.case).toEqual({ status: 'investigating', classification: 'serious', available: true });
     expect(body.events[0]).toMatchObject({ type: 'received', visibility: 'reporter' });
     expect(body.reporter.email).toBe('rep@x.co');
+    expect(body.responsible).toEqual({
+      name: 'Daniel Quiroga',
+      email: 'daniel.quiroga@gsslatam.com',
+      userId: 'dq',
+    });
     expect(body.canManage).toBe(false);
     expect(body.templates).toHaveLength(1);
   });
@@ -278,13 +290,22 @@ describe('GET /api/pharmacovigilance/requests/[id]/dossier', () => {
   it('returns the PDF and logs the download', async () => {
     m.pharmacovigilanceRequestCompany.mockResolvedValue(1);
     m.getPharmacovigilanceManageCompanyIds.mockResolvedValue([1]);
-    mockDetailQueries();
+    mockDetailQueries([
+      {
+        recordset: [
+          { id_company: 1, id_user: 'dq', name: 'Daniel Quiroga', email: 'daniel.quiroga@gsslatam.com' },
+        ],
+      },
+    ]);
     m.htmlToPdf.mockResolvedValue(new Uint8Array([37, 80, 68, 70]));
     const res = await get();
     expect(res.status).toBe(200);
     expect(res.headers.get('Content-Type')).toBe('application/pdf');
     expect(res.headers.get('Content-Disposition')).toContain('Expediente-FV-1-26.pdf');
-    expect(String(m.htmlToPdf.mock.calls[0][0])).toContain('Expediente FV-1-26');
+    const html = String(m.htmlToPdf.mock.calls[0][0]);
+    expect(html).toContain('Expediente FV-1-26');
+    expect(html).toContain('Daniel Quiroga');
+    expect(html).toContain('Documento confidencial');
     expect(m.recordEvent.mock.calls[0][1]).toMatchObject({ type: 'dossier', visibility: 'internal' });
   });
 });

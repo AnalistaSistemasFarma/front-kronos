@@ -20,6 +20,7 @@ import {
   type ClassificationKey,
 } from '../../../../lib/pharmacovigilance/cases';
 import { loadCases } from '../../../../lib/pharmacovigilance/casesDb';
+import { buildDashboardExtras, isPriorityCase } from '../../../../lib/pharmacovigilance/dashboard';
 import { storedLocalToUtcIso } from '../../../../lib/pharmacovigilance/dossier';
 import { summarize, type FormValue } from '../../../../lib/pharmacovigilance/fields';
 
@@ -73,7 +74,9 @@ function daysBetween(from: Date, to: Date): number {
 /**
  * Pharmacovigilance inbox and dashboard.
  * GET ?company=&status=open|closed|all&caseStatus=<key>&classification=<key>&serious=yes|no
- *     &from=YYYY-MM-DD&to=YYYY-MM-DD&search=&page=&pageSize=
+ *     &priority=1&from=YYYY-MM-DD&to=YYYY-MM-DD&search=&page=&pageSize=
+ * `priority=1` keeps only priority cases (serious per Pharmacovigilance, or unclassified and
+ * marked serious by the reporter).
  * Only the companies where the user has the module subprocess. Open serious cases first.
  * `dashboard` is computed over the companies and dates filters only, so the charts and the
  * status tiles do not change when a status is selected.
@@ -101,6 +104,7 @@ export async function GET(req: Request) {
   const classificationParam = url.searchParams.get('classification');
   const classification = isClassificationKey(classificationParam) ? classificationParam : null;
   const serious = (url.searchParams.get('serious') ?? '').trim().toLowerCase();
+  const priorityOnly = url.searchParams.get('priority') === '1';
   const from = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('from') ?? '') ? url.searchParams.get('from') : null;
   const to = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('to') ?? '') ? url.searchParams.get('to') : null;
   const search = (url.searchParams.get('search') ?? '').trim().toLowerCase().slice(0, 100);
@@ -218,10 +222,11 @@ export async function GET(req: Request) {
       reportedSerious: all.filter((r) => r.serious).length,
       avgDaysToClose: closed.length ? Math.round((closed.reduce((acc, r) => acc + r.daysOpen, 0) / closed.length) * 10) / 10 : null,
       oldestOpenDays: all.filter((r) => r.open).reduce((acc, r) => Math.max(acc, r.daysOpen), 0),
+      ...buildDashboardExtras(all, now),
     };
     const counts = {
       open: all.filter((r) => r.open).length,
-      seriousOpen: all.filter((r) => r.open && (r.classification === 'serious' || r.serious)).length,
+      seriousOpen: all.filter((r) => r.open && isPriorityCase(r)).length,
       thisMonth: all.filter((r) => new Date(r.createdAt) >= monthStart).length,
       closed: closed.length,
       total: all.length,
@@ -232,6 +237,7 @@ export async function GET(req: Request) {
       .filter((r) => !caseStatus || r.caseStatus === caseStatus)
       .filter((r) => !classification || r.classification === classification)
       .filter((r) => (serious === 'yes' ? r.serious : serious === 'no' ? !r.serious : true))
+      .filter((r) => !priorityOnly || isPriorityCase(r))
       .filter((r) => {
         if (!search) return true;
         const haystack = [String(r.id), r.consecutive, r.drug, r.batch, r.country, r.company, r.caseStatusLabel]
@@ -241,7 +247,7 @@ export async function GET(req: Request) {
         return haystack.includes(search);
       })
       .sort((a, b) => {
-        const priority = (r: PharmacovigilanceInboxRow) => Number(r.open && (r.classification === 'serious' || r.serious));
+        const priority = (r: PharmacovigilanceInboxRow) => Number(r.open && isPriorityCase(r));
         return priority(b) - priority(a) || b.id - a.id;
       });
 

@@ -25,10 +25,7 @@ import {
 } from '@mantine/core';
 import {
   IconAlertTriangle,
-  IconCalendarEvent,
   IconChartBar,
-  IconCircleCheck,
-  IconClipboardList,
   IconEye,
   IconFileTypePdf,
   IconFilter,
@@ -39,15 +36,15 @@ import {
   FilterPanel,
   RequestsHeader,
   RequestsPage,
-  StatFilterTile,
 } from '../../../../../components/request-general/list/RequestListUi';
-import requestListStyles from '../../../../../components/request-general/list/requestList.module.css';
 import IosSearchField from '../../../../../components/ui/IosSearchField';
+import { ToneChip, panelStyles as ps, type StatusTone } from '../../../../../components/ui/panel/Panel';
 import {
   PharmacovigilanceDashboard,
   type PharmacovigilanceDashboardData,
 } from '../../../../../components/pharmacovigilance/PharmacovigilanceDashboard';
 import { CASE_STATUSES, CLASSIFICATIONS, caseStatusOf, classificationOf } from '../../../../../lib/pharmacovigilance/cases';
+import { OVERDUE_DAYS, isPriorityCase } from '../../../../../lib/pharmacovigilance/dashboard';
 
 /**
  * PHARMACOVIGILANCE REQUESTS — dashboard and inbox (2026-12-15; dashboard 2026-12-16).
@@ -97,13 +94,24 @@ function formatDate(iso: string | null): string {
   return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
+const STATUS_TONE: Record<string, StatusTone> = {
+  received: 'info',
+  in_review: 'info',
+  info_requested: 'warning',
+  investigating: 'info',
+  sent_to_manufacturer: 'warning',
+  closed_valid: 'ok',
+  closed_invalid: 'idle',
+};
+
+const CLASSIFICATION_TONE: Record<string, StatusTone> = { unclassified: 'idle', serious: 'critical', non_serious: 'ok' };
+
+/** List tabs: what the «Casos» card shows (counts come from the server). */
+type ListTab = 'open' | 'priority' | 'closed' | 'all';
+
 function CaseBadge({ statusKey }: { statusKey: string }) {
   const s = caseStatusOf(statusKey);
-  return (
-    <Badge color={s.color} variant='light' styles={{ label: { textTransform: 'none' } }}>
-      {s.label}
-    </Badge>
-  );
+  return <ToneChip tone={STATUS_TONE[s.key] ?? 'idle'} label={s.label} />;
 }
 
 function ClassificationBadge({ row }: { row: Row }) {
@@ -117,11 +125,13 @@ function ClassificationBadge({ row }: { row: Row }) {
       </Tooltip>
     );
   }
-  return (
-    <Badge color={c.color} variant='light' styles={{ label: { textTransform: 'none' } }}>
-      {c.label}
-    </Badge>
-  );
+  return <ToneChip tone={CLASSIFICATION_TONE[c.key] ?? 'idle'} label={c.label} />;
+}
+
+/** Days open: green up to a week, amber until overdue, red after (closed cases stay neutral). */
+function DaysPill({ row }: { row: Row }) {
+  const tone: StatusTone = !row.open ? 'idle' : row.daysOpen > OVERDUE_DAYS ? 'critical' : row.daysOpen > 7 ? 'warning' : 'ok';
+  return <ToneChip tone={tone} label={`${row.daysOpen} d`} />;
 }
 
 function Inbox() {
@@ -131,13 +141,15 @@ function Inbox() {
   const [caseStatus, setCaseStatus] = useState<string | null>(null);
   const [classification, setClassification] = useState<string | null>(null);
   const [serious, setSerious] = useState<string | null>(null);
+  const [priority, setPriority] = useState(false);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [dashboardOpen, setDashboardOpen] = useState(true);
+  // Summary hidden by default; «Ver resumen» opens it.
+  const [dashboardOpen, setDashboardOpen] = useState(false);
   const [data, setData] = useState<InboxResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -155,6 +167,7 @@ function Inbox() {
     if (caseStatus) params.set('caseStatus', caseStatus);
     if (classification) params.set('classification', classification);
     if (serious) params.set('serious', serious);
+    if (priority) params.set('priority', '1');
     if (from) params.set('from', from);
     if (to) params.set('to', to);
     if (query) params.set('search', query);
@@ -168,7 +181,7 @@ function Inbox() {
     } finally {
       setLoading(false);
     }
-  }, [company, status, caseStatus, classification, serious, from, to, query, page]);
+  }, [company, status, caseStatus, classification, serious, priority, from, to, query, page]);
 
   useEffect(() => {
     void load();
@@ -178,7 +191,33 @@ function Inbox() {
   const counts = data?.counts ?? { open: 0, seriousOpen: 0, thisMonth: 0, closed: 0, total: 0 };
   const canManage = (companyId: number) => Boolean(data?.manageCompanies.includes(companyId));
 
-  const openRow = (id: number) => router.push(`/process/request-general/pharmacovigilance/request?id=${id}`);
+  const openRow = (id: number) =>
+    router.push(`/process/request-general/view-request?id=${id}&from=pharmacovigilance`);
+
+  const downloadDossier = async (id: number, consecutive: string | null) => {
+    try {
+      const r = await fetch(`/api/pharmacovigilance/requests/${id}/dossier`, { cache: 'no-store' });
+      if (!r.ok) {
+        const j = (await r.json().catch(() => null)) as { error?: string } | null;
+        setError(j?.error || 'No se pudo generar el expediente.');
+        return;
+      }
+      const blob = await r.blob();
+      const cd = r.headers.get('Content-Disposition') || '';
+      const match = /filename="([^"]+)"/i.exec(cd);
+      const fileName = match?.[1] || `Expediente-${consecutive || id}.pdf`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setError('No se pudo descargar el expediente. Revise su conexión e intente de nuevo.');
+    }
+  };
   const reset = (fn: () => void) => {
     fn();
     setPage(1);
@@ -186,8 +225,23 @@ function Inbox() {
   const selectCaseStatus = (key: string | null) =>
     reset(() => {
       setCaseStatus(key);
+      setPriority(false);
       setStatus(key ? 'all' : 'open');
     });
+
+  const activeTab: ListTab | null = caseStatus ? null : priority ? 'priority' : (status as ListTab);
+  const selectTab = (tab: ListTab) =>
+    reset(() => {
+      setCaseStatus(null);
+      setPriority(tab === 'priority');
+      setStatus(tab === 'priority' ? 'open' : tab);
+    });
+  const tabs: { key: ListTab; label: string; count: number }[] = [
+    { key: 'open', label: 'Abiertos', count: counts.open },
+    { key: 'priority', label: 'Serios abiertos', count: counts.seriousOpen },
+    { key: 'closed', label: 'Cerrados', count: counts.closed },
+    { key: 'all', label: 'Todos', count: counts.total },
+  ];
 
   const actions = (r: Row) => (
     <Group gap={4} wrap='nowrap' onClick={(e) => e.stopPropagation()}>
@@ -202,8 +256,7 @@ function Inbox() {
             variant='subtle'
             color='red'
             aria-label='Descargar expediente en PDF'
-            component='a'
-            href={`/api/pharmacovigilance/requests/${r.id}/dossier`}
+            onClick={() => void downloadDossier(r.id, r.consecutive)}
           >
             <IconFileTypePdf size={18} />
           </ActionIcon>
@@ -248,66 +301,15 @@ function Inbox() {
         </Alert>
       )}
 
-      <div className={requestListStyles.statGrid}>
-        <StatFilterTile
-          icon={<IconClipboardList size={20} />}
-          label='Abiertos'
-          value={counts.open}
-          tone='info'
-          active={status === 'open' && !serious && !caseStatus}
-          onClick={() => reset(() => {
-            setSerious(null);
-            setCaseStatus(null);
-            setStatus('open');
-          })}
-          ariaLabel='Mostrar casos abiertos'
-        />
-        <StatFilterTile
-          icon={<IconAlertTriangle size={20} />}
-          label='Serios abiertos'
-          value={counts.seriousOpen}
-          tone={counts.seriousOpen > 0 ? 'critical' : 'ok'}
-          active={status === 'open' && serious === 'yes'}
-          onClick={() => reset(() => {
-            setCaseStatus(null);
-            setStatus('open');
-            setSerious('yes');
-          })}
-          ariaLabel='Mostrar eventos serios abiertos'
-          hint={counts.seriousOpen > 0 ? 'Prioridad' : undefined}
-        />
-        <StatFilterTile icon={<IconCalendarEvent size={20} />} label='Recibidos este mes' value={counts.thisMonth} tone='violet' />
-        <StatFilterTile
-          icon={<IconCircleCheck size={20} />}
-          label='Cerrados'
-          value={counts.closed}
-          tone='ok'
-          active={status === 'closed' && !caseStatus}
-          onClick={() => reset(() => {
-            setSerious(null);
-            setCaseStatus(null);
-            setStatus('closed');
-          })}
-          ariaLabel='Mostrar casos cerrados'
-        />
-        <StatFilterTile
-          icon={<IconShieldHeart size={20} />}
-          label='Total'
-          value={counts.total}
-          tone='idle'
-          active={status === 'all' && !serious && !caseStatus}
-          onClick={() => reset(() => {
-            setSerious(null);
-            setCaseStatus(null);
-            setStatus('all');
-          })}
-          ariaLabel='Mostrar todos los casos'
-        />
-      </div>
-
       <Collapse in={dashboardOpen && Boolean(data)}>
         {data && (
-          <PharmacovigilanceDashboard data={data.dashboard} total={counts.total} activeStatus={caseStatus} onSelectStatus={selectCaseStatus} />
+          <PharmacovigilanceDashboard
+            data={data.dashboard}
+            counts={counts}
+            activeStatus={caseStatus}
+            onSelectStatus={selectCaseStatus}
+            onOpenCase={openRow}
+          />
         )}
       </Collapse>
 
@@ -388,15 +390,34 @@ function Inbox() {
       <Card shadow='sm' radius='md' withBorder className='overflow-hidden' mt='md' pos='relative'>
         <LoadingOverlay visible={loading} />
 
-        <Group justify='space-between' align='center' mb='xs' wrap='wrap' gap='sm'>
+        <Group justify='space-between' align='center' mb='sm' wrap='wrap' gap='sm'>
           <Title order={3} className='flex items-center gap-2 text-lg sm:text-xl'>
             <IconShieldHeart size={20} />
             Casos
           </Title>
           <Text size='sm' c='dimmed'>
-            {data ? `${data.total} caso(s)` : '—'}
+            {data ? `${data.total} caso(s)${caseStatus ? ` · ${caseStatusOf(caseStatus).label}` : ''}` : '—'}
           </Text>
         </Group>
+
+        <div className={ps.tabList} role='tablist' aria-label='Qué casos mostrar' style={{ marginBottom: 12 }}>
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              type='button'
+              role='tab'
+              aria-selected={activeTab === t.key}
+              className={`${ps.tab} ${activeTab === t.key ? ps.tabActive : ''}`}
+              onClick={() => selectTab(t.key)}
+            >
+              {t.key === 'priority' && t.count > 0 ? <IconAlertTriangle size={14} color='var(--pn-critical)' aria-hidden /> : null}
+              {t.label}
+              <span className={ps.pill} style={{ padding: '1px 8px' }}>
+                {t.count}
+              </span>
+            </button>
+          ))}
+        </div>
 
         <Box mb='md'>
           <IosSearchField
@@ -468,7 +489,11 @@ function Inbox() {
                   <Table.Tbody>
                     {data.rows.map((r) => (
                       <Table.Tr key={r.id} style={{ cursor: 'pointer' }} onClick={() => openRow(r.id)}>
-                        <Table.Td>
+                        <Table.Td
+                          style={
+                            r.open && isPriorityCase(r) ? { boxShadow: 'inset 3px 0 0 var(--pn-critical)' } : undefined
+                          }
+                        >
                           <Text size='sm' fw={700} c='var(--mantine-color-teal-light-color)'>
                             {r.consecutive || `#${r.id}`}
                           </Text>
@@ -485,9 +510,7 @@ function Inbox() {
                         </Table.Td>
                         <Table.Td>{r.owners ?? '—'}</Table.Td>
                         <Table.Td ta='right'>
-                          <Text size='sm' c={r.open && r.daysOpen > 15 ? 'red' : undefined} fw={r.open && r.daysOpen > 15 ? 700 : undefined}>
-                            {r.daysOpen}
-                          </Text>
+                          <DaysPill row={r} />
                         </Table.Td>
                         <Table.Td>
                           <Group justify='flex-end'>{actions(r)}</Group>

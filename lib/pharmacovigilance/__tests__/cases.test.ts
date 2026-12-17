@@ -83,17 +83,20 @@ describe('dossier', () => {
     expect(formatBogota(null)).toBe('—');
   });
 
-  it('escapes every value and shows the traceability', () => {
+  it('escapes every value and shows the branded institutional layout', () => {
     const html = buildDossierHtml({
       caseNumber: 'FV-3-26',
       reportType: 'Farmacovigilancia',
-      company: 'ONE LATAM PHARMA',
+      company: 'ONELATAMPHARMA',
       receivedAt: '2026-12-11T20:34:00.000Z',
       statusKey: 'closed_invalid',
       classification: 'unclassified',
       fields: [
         { label: 'Nombre completo', value: '<script>alert(1)</script>' },
         { label: 'Vacío', value: '' },
+      ],
+      sections: [
+        { title: 'Datos del paciente', fields: [{ label: 'Nombre completo', value: '<script>alert(1)</script>' }] },
       ],
       events: [
         {
@@ -111,8 +114,23 @@ describe('dossier', () => {
       ],
       generatedBy: 'Ana',
       generatedAt: '2026-12-16T22:10:00.000Z',
+      brand: {
+        companyLabel: 'One Latam Pharma',
+        primary: '#005ea8',
+        secondary: '#794ab8',
+        fontFamily: 'Arial, sans-serif',
+        logoDataUrl: 'data:image/png;base64,aaa',
+      },
+      responsibleName: 'Daniel Quiroga',
+      responsibleEmail: 'daniel.quiroga@gsslatam.com',
     });
     expect(html).toContain('Expediente FV-3-26');
+    expect(html).toContain('One Latam Pharma');
+    expect(html).toContain('Daniel Quiroga');
+    expect(html).toContain('Documento confidencial');
+    expect(html).toContain('Datos del paciente');
+    expect(html).toContain('#005ea8');
+    expect(html).toContain('data:image/png;base64,aaa');
     expect(html).toContain('Cerrado — caso no procedente');
     expect(html).toContain('Sin clasificar');
     expect(html).not.toContain('<script>');

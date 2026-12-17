@@ -133,6 +133,9 @@ import { RequestFlowHeader } from '../../../../../components/request-general/Req
 import CompanyLogo, { companyLogoSrc } from '../../../../../components/ui/CompanyLogo';
 import { RequestListNavigator } from '../../../../../components/request-general/RequestListNavigator';
 import OrionDocumentVersionsButton from '../../../../../components/orion/OrionDocumentVersionsButton';
+import PharmacovigilanceCasePanel from '../../../../../components/pharmacovigilance/PharmacovigilanceCasePanel';
+import PharmacovigilanceReportSheet from '../../../../../components/pharmacovigilance/PharmacovigilanceReportSheet';
+import { PHARMACOVIGILANCE_MODULE_KEY } from '../../../../../lib/pharmacovigilance/constants';
 import TableFieldInput from '../create-request/TableFieldInput';
 import { isOrionDocumentInteractionNote } from '../../../../../lib/orion/interactionNotes';
 import { partitionTasksForDisplay } from '@/lib/orion/taskProgress';
@@ -187,6 +190,8 @@ interface Request {
   sapsend_auth_synced_at?: string | null;
   sapsend_files_synced_at?: string | null;
   sapsend_files_error?: string | null;
+  /** When set (e.g. pharmacovigilance), unlocks module panels inside the solicitud. */
+  module_key?: string | null;
 }
 
 interface Option {
@@ -523,6 +528,7 @@ function ViewRequestPage() {
           sapsend_auth_synced_at: data.sapsend_auth_synced_at,
           sapsend_files_synced_at: data.sapsend_files_synced_at,
           sapsend_files_error: data.sapsend_files_error,
+          module_key: data.module_key ?? null,
         };
 
         // Base: cache solo si es la misma solicitud; si no, la API.
@@ -546,6 +552,8 @@ function ViewRequestPage() {
         merged.requester_image = data.requester_image ?? null;
         merged.assigned_image = data.assigned_image ?? null;
         merged.executor_final_image = data.executor_final_image ?? null;
+        // Module panels (e.g. pharmacovigilance) must not rely on a stale list cache.
+        merged.module_key = data.module_key ?? null;
         merged.id = urlId;
 
         setOriginRequest(data.originRequest ?? null);
@@ -2189,6 +2197,8 @@ function ViewRequestPage() {
         return '/process/request-general/assigned-requests';
       case 'viewer-request':
         return '/process/request-general/viewer-request';
+      case 'pharmacovigilance':
+        return '/process/request-general/pharmacovigilance';
       case 'create-request':
       default:
         return '/process/request-general/create-request';
@@ -2197,7 +2207,9 @@ function ViewRequestPage() {
 
   const breadcrumbItems = [
     { title: 'Procesos', href: '/process' },
-    { title: 'Solicitudes Generales', href: getBreadcrumbHref(from) },
+    from === 'pharmacovigilance'
+      ? { title: 'Solicitudes Farmacovigilancia', href: getBreadcrumbHref(from) }
+      : { title: 'Solicitudes Generales', href: getBreadcrumbHref(from) },
     { title: 'Detalle de la Solicitud', href: '#' },
   ].map((item, index) =>
     item.href !== '#' ? (
@@ -2530,6 +2542,11 @@ function ViewRequestPage() {
 
         {/* Compras: solicitud de compra en SAP (datos, anexos, trazabilidad, historial y líneas), a todo el ancho como Ventas. */}
         <PurchaseRequestDetail requestId={request.id} mb='lg' />
+
+        {/* Farmacovigilancia: estado del caso, correos y historial del caso dentro de la solicitud. */}
+        {request.module_key === PHARMACOVIGILANCE_MODULE_KEY && (
+          <PharmacovigilanceCasePanel requestId={request.id} mb='lg' />
+        )}
 
         <div className='flex flex-col lg:flex-row gap-6'>
           <div className='flex-1 order-2 lg:order-1 min-w-0 space-y-5'>
@@ -3017,7 +3034,23 @@ function ViewRequestPage() {
           </div>
         </div>
 
-        {requestFormValues.filter((fv) => fv.field_type !== ORION_SIGNATURE_FIELD_TYPE).length > 0 && (
+        {/* Farmacovigilancia: the adverse event report organized by section (read-only web answers). */}
+        {request.module_key === PHARMACOVIGILANCE_MODULE_KEY && requestFormValues.length > 0 && (
+          <Card shadow='sm' p='lg' radius='md' withBorder mt='6'>
+            <Title order={3} mb='md' className='flex items-center gap-2'>
+              <IconTag size={20} />
+              Reporte de evento adverso
+            </Title>
+            <PharmacovigilanceReportSheet
+              values={requestFormValues
+                .filter((fv) => fv.field_type !== ORION_SIGNATURE_FIELD_TYPE)
+                .map((fv, i) => ({ label: fv.field_label, value: fv.option_label || fv.value_text, displayOrder: i }))}
+            />
+          </Card>
+        )}
+
+        {request.module_key !== PHARMACOVIGILANCE_MODULE_KEY &&
+          requestFormValues.filter((fv) => fv.field_type !== ORION_SIGNATURE_FIELD_TYPE).length > 0 && (
           <Card shadow='sm' p='lg' radius='md' withBorder mt='6'>
             <Title order={3} mb='md' className='flex items-center gap-2'>
               <IconTag size={20} />
