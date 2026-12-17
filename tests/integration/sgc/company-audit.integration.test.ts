@@ -84,9 +84,9 @@ describe.skipIf(!url)('SGC · company audit trail and signed periodic review wit
       },
     });
     const events = [
-      { occurred_at: new Date('2026-11-02T15:00:00.000Z'), actor_email: E.author, action: 'documento.creado', entity: 'document', entity_id: String(doc.id_document), detail: 'Document created.' },
-      { occurred_at: new Date('2026-11-03T16:00:00.000Z'), actor_email: E.approver, action: 'solicitud.aprobada', entity: 'request', entity_id: '9127', detail: `Approval of ${DOC_CODE}.` },
-      { occurred_at: new Date('2026-11-20T17:00:00.000Z'), actor_email: E.author, action: 'tarea.firmada', entity: 'task', entity_id: '7127', detail: '=HYPERLINK("x") formula-like detail' },
+      { occurred_at: new Date('2026-11-02T15:00:00.000Z'), actor_email: E.author, action: 'documento.creado', entity: 'document', entity_id: String(doc.id_document), detail: 'Document created.', before_json: null, after_json: JSON.stringify({ code: DOC_CODE, status: 'BORRADOR' }) },
+      { occurred_at: new Date('2026-11-03T16:00:00.000Z'), actor_email: E.approver, action: 'solicitud.aprobada', entity: 'request', entity_id: '9127', detail: `Approval of ${DOC_CODE}.`, before_json: JSON.stringify({ status: 'EN_APROBACION', version: 1, password: 'never-shown' }), after_json: JSON.stringify({ status: 'APROBADA', version: 1, password: 'never-shown-2' }) },
+      { occurred_at: new Date('2026-11-20T17:00:00.000Z'), actor_email: E.author, action: 'tarea.firmada', entity: 'task', entity_id: '7127', detail: '=HYPERLINK("x") formula-like detail', before_json: null, after_json: null },
     ];
     for (const e of events) {
       const row = await prisma.sgcAuditLog.create({ data: { id_company: CO, ip: '10.0.0.127', ...e } });
@@ -132,6 +132,12 @@ describe.skipIf(!url)('SGC · company audit trail and signed periodic review wit
     const { rows, truncated } = await exportCompanyAudit(prisma, CO, novemberFilters(), 'xlsx', actor(E.quality));
     expect(truncated).toBe(false);
     expect(rows.map((r) => r.action)).toEqual(['documento.creado', 'solicitud.aprobada', 'tarea.firmada']);
+    // OQ-12: old and new values (only the changed fields; secrets masked; empty when not applicable).
+    expect(rows[0]).toMatchObject({ before: [], after: [`code: ${DOC_CODE}`, 'status: BORRADOR'], beforeJson: null });
+    expect(rows[1]).toMatchObject({ before: ['status: EN_APROBACION'], after: ['status: APROBADA'] });
+    expect(rows[1].beforeJson).toBe('{"status":"EN_APROBACION","version":1,"password":"[oculto]"}');
+    expect(JSON.stringify(rows)).not.toContain('never-shown');
+    expect(rows[2]).toMatchObject({ before: [], after: [], beforeJson: null, afterJson: null });
     const last = await prisma.sgcAuditLog.findFirst({ where: { id_company: CO, action: SGC_AUDIT_ACTIONS.companyAuditQueried }, orderBy: { id_audit_log: 'desc' } });
     expect(last?.detail).toContain('XLSX (3 eventos)');
     expect(JSON.parse(last!.after_json!)).toMatchObject({ format: 'xlsx', exported: 3 });

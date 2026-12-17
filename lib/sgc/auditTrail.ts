@@ -1,3 +1,4 @@
+import { SGC_AUDIT_VALUE_CELL_SEPARATOR } from './auditValues';
 import { SgcError } from './errors';
 import type { SgcCompanyAccess } from './permissions';
 import { SGC_SIGNATURE_CONSENT_REQUIRED_MESSAGE } from './signature/consent';
@@ -94,9 +95,20 @@ export interface SgcAuditTrailRow {
   entityId: string | null;
   ip: string | null;
   detail: string | null;
+  /** Compact old value: one line per changed field ("field: value"); empty when not applicable. */
+  before: string[];
+  /** Compact new value: one line per changed field ("field: value"); empty when not applicable. */
+  after: string[];
+  /** Full stored old value (masked JSON); null when absent. */
+  beforeJson: string | null;
+  /** Full stored new value (masked JSON); null when absent. */
+  afterJson: string | null;
 }
 
-export const SGC_AUDIT_TRAIL_HEADERS = ['fecha_utc', 'quien', 'accion', 'entidad', 'id', 'ip', 'detalle'] as const;
+export const SGC_AUDIT_TRAIL_HEADERS = ['fecha_utc', 'quien', 'accion', 'entidad', 'id', 'ip', 'detalle', 'valor_anterior', 'valor_nuevo', 'valor_anterior_json', 'valor_nuevo_json'] as const;
+
+/** Excel column widths, in the order of SGC_AUDIT_TRAIL_HEADERS. */
+export const SGC_AUDIT_TRAIL_XLSX_WIDTHS = [24, 32, 30, 18, 12, 16, 80, 60, 60, 60, 60] as const;
 
 /** Excel/CSV cell guard: a value starting with = + - @ (or tab) is prefixed with ' (formula injection). */
 export function safeCell(value: unknown): string {
@@ -105,7 +117,8 @@ export function safeCell(value: unknown): string {
 }
 
 export function auditTrailRowCells(r: SgcAuditTrailRow): string[] {
-  return [r.at, r.actor, r.action, r.entity, r.entityId, r.ip, r.detail].map(safeCell);
+  const joined = (lines: readonly string[]) => lines.join(SGC_AUDIT_VALUE_CELL_SEPARATOR);
+  return [r.at, r.actor, r.action, r.entity, r.entityId, r.ip, r.detail, joined(r.before), joined(r.after), r.beforeJson, r.afterJson].map(safeCell);
 }
 
 /** CSV (separator ;, as Excel in Spanish opens it) with BOM. */
