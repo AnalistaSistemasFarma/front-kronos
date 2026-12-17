@@ -1,7 +1,7 @@
 import 'server-only';
 import { loadCatalog } from './catalog';
 import { READ_ONLY_MESSAGE, graphCredentials, isReadOnly, type GraphCredentials, type Room } from './config';
-import { GRAPH_TIME_ZONE, bogotaMs, isDate, todayBogota } from './dates';
+import { GRAPH_TIME_ZONE, bogotaMs, formatTime12h, isDate, todayBogota } from './dates';
 import {
   calendarView,
   createEvent,
@@ -14,6 +14,8 @@ import {
   type GraphEvent,
 } from './graph';
 import { canBook, canCancel, type RoomsLevel } from './permissions';
+import { validateCancelReason } from './managers';
+import { sendServerMessage } from '../email/sendServerMessage';
 import {
   BookingError,
   expandDates,
@@ -45,6 +47,8 @@ export interface RoomEvent {
   isSeries: boolean;
   /** The session user can cancel it (organizer or administrator). */
   cancellable: boolean;
+  /** The session user is the organizer (cancelling someone else's needs a reason). */
+  isOwn: boolean;
 }
 
 export interface RoomOccupancy {
@@ -120,6 +124,7 @@ function toRoomEvent(e: GraphEvent, day: string, sessionEmail: string, level: Ro
     isPrivate: priv,
     isSeries: isSeriesEvent(e),
     cancellable: Boolean(e.iCalUId) && canCancel(level, sessionEmail, organizerEmail(e)),
+    isOwn: organizerEmail(e) !== '' && organizerEmail(e) === sessionEmail.trim().toLowerCase(),
   };
 }
 
@@ -298,11 +303,51 @@ export async function createBooking(
  * by iCalUId + date and looked up in the ORGANIZER's calendarView
  * (GET /events?$filter=iCalUId does not return series occurrences).
  */
+export interface CancelResult {
+  /** The organizer was notified by email (only when someone else cancelled). */
+  organizerNotified: boolean;
+}
+
+/** Email to the organizer with the reason, sent through the SAPSEND mail service. */
+async function notifyOrganizer(args: {
+  organizer: string;
+  cancelledBy: string;
+  reason: string;
+  roomName: string;
+  date: string;
+  event: GraphEvent;
+  scope: 'day' | 'series';
+}): Promise<boolean> {
+  const t = localTimes(args.event);
+  try {
+    await sendServerMessage({
+      userEmail: args.organizer,
+      title: 'Su reserva de sala fue cancelada',
+      table: [
+        {
+          Sala: args.roomName,
+          Fecha: args.date,
+          Hora: `${formatTime12h(t.startTime)} – ${formatTime12h(t.endTime)}`,
+          Asunto: (args.event.subject ?? '').trim() || '(sin asunto)',
+          Alcance: args.scope === 'series' ? 'Toda la serie' : 'Solo este día',
+          'Cancelada por': args.cancelledBy,
+          Motivo: args.reason,
+        },
+      ],
+      outro: 'Si necesita la sala, puede hacer una nueva reserva en SynerLink, en Procesos → Salas.',
+    });
+    return true;
+  } catch (err) {
+    console.error('[rooms] could not email the organizer:', err instanceof Error ? err.message : err);
+    return false;
+  }
+}
+
 export async function cancelBooking(
   sessionEmail: string,
   level: RoomsLevel | null,
-  params: { roomId: string; iCalUId: string; date: string; scope: 'day' | 'series' }
-): Promise<void> {
+  params: { roomId: string; iCalUId: string; date: string; scope: 'day' | 'series'; reason?: string }
+): Promise<CancelResult> {
   if (!level) throw new BookingError('No tiene acceso al módulo de salas.', 403);
   if (!isDate(params.date)) throw new BookingError('La fecha no es válida.');
   if (!params.iCalUId) throw new BookingError('Falta la reunión.');
@@ -316,10 +361,32 @@ export async function cancelBooking(
     throw new BookingError('Solo el organizador o un administrador del módulo puede cancelar esta reunión.', 403);
   }
 
+  // Cancelling someone else's meeting requires a reason, which is emailed to the organizer.
+  const session = sessionEmail.trim().toLowerCase();
+  const othersMeeting = session !== organizer;
+  let reason = '';
+  if (othersMeeting) {
+    const checked = validateCancelReason(params.reason);
+    if (typeof checked === 'string') throw new BookingError(checked, 400, { code: 'REASON_REQUIRED' });
+    reason = checked.reason;
+  }
+
   requireWritable(isReadOnly(), READ_ONLY_MESSAGE);
 
   const own = (await calendarView(cred, organizer, params.date)).find((e) => e.iCalUId === params.iCalUId);
   if (!own) throw new BookingError('No se encontró la reunión en el calendario del organizador.', 404);
   const id = params.scope === 'series' && own.seriesMasterId ? own.seriesMasterId : own.id;
   await deleteEvent(cred, organizer, id);
+
+  if (!othersMeeting) return { organizerNotified: false };
+  const organizerNotified = await notifyOrganizer({
+    organizer,
+    cancelledBy: session,
+    reason,
+    roomName: room.name,
+    date: params.date,
+    event: own,
+    scope: params.scope,
+  });
+  return { organizerNotified };
 }
