@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { Alert, Badge, Button, Card, Checkbox, Group, Loader, Pagination, PasswordInput, Stack, Table, Tabs, Text, TextInput, Textarea } from '@mantine/core';
-import { IconAlertTriangle, IconCheck, IconFileSpreadsheet, IconFileTypeCsv, IconSearch, IconSignature } from '@tabler/icons-react';
+import { IconAlertTriangle, IconCheck, IconFileSpreadsheet, IconFileTypeCsv, IconFileTypePdf, IconSearch, IconSignature } from '@tabler/icons-react';
 import SgcShell from '../../../../../components/sgc/SgcShell';
 import SgcSelect from '../../../../../components/sgc/SgcSelect';
 import { useSgcFetch } from '../../../../../components/sgc/useSgcFetch';
@@ -38,6 +38,11 @@ function query(idCompany: number, f: Filters, extra: Record<string, string> = {}
   const p = new URLSearchParams({ company: String(idCompany), ...extra });
   (Object.keys(f) as (keyof Filters)[]).forEach((k) => f[k].trim() && p.set(k, f[k].trim()));
   return p.toString();
+}
+
+/** PDF report (acta) of a signed review; same permission as this screen, and the download is audited. */
+function reportHref(idCompany: number, idReview: number): string {
+  return `/api/sgc/audit-trail/reviews/${idReview}/report?company=${idCompany}`;
 }
 
 function AuditTrail({ company }: { company: SgcCompanyAccess }) {
@@ -143,7 +148,7 @@ function AuditReviews({ company }: { company: SgcCompanyAccess }) {
   const [password, setPassword] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<{ message: string; id: number } | null>(null);
 
   const sign = async () => {
     setSaving(true);
@@ -157,7 +162,7 @@ function AuditReviews({ company }: { company: SgcCompanyAccess }) {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error ?? 'No se pudo firmar la revisión.');
-      setDone(`Revisión firmada (${body.eventsCount} eventos revisados).`);
+      setDone({ message: `Revisión firmada (${body.eventsCount} eventos revisados).`, id: Number(body.id) });
       setForm({ periodFrom: '', periodTo: '', observations: '', conclusion: '' });
       setConsent(false);
       reviews.reload();
@@ -190,7 +195,16 @@ function AuditReviews({ company }: { company: SgcCompanyAccess }) {
           </Card>
           <PasswordInput label='Contraseña de SynerLink' description={SGC_SIGNATURE_AUTH_METHOD_LABEL} autoComplete='off' data-1p-ignore='true' data-lpignore='true' value={password} onChange={(e) => setPassword(e.currentTarget.value)} w={320} required data-testid='sgc-revision-contrasena' />
           {error && <Alert color='red' icon={<IconAlertTriangle size={16} />}>{error}</Alert>}
-          {done && <Alert color='green' icon={<IconCheck size={16} />}>{done}</Alert>}
+          {done && (
+            <Alert color='green' icon={<IconCheck size={16} />} data-testid='sgc-revision-firmada'>
+              <Group justify='space-between' gap='sm'>
+                <Text size='sm'>{done.message}</Text>
+                <Button component='a' href={reportHref(company.idCompany, done.id)} size='xs' variant='light' color='green' leftSection={<IconFileTypePdf size={16} />} data-testid='sgc-revision-acta-firmada'>
+                  Descargar acta (PDF)
+                </Button>
+              </Group>
+            </Alert>
+          )}
           <Group justify='flex-end'>
             <Button onClick={() => void sign()} loading={saving} disabled={!consent || !password} leftSection={<IconSignature size={16} />} data-testid='sgc-revision-firmar'>
               Firmar revisión
@@ -218,6 +232,7 @@ function AuditReviews({ company }: { company: SgcCompanyAccess }) {
                   <Table.Th>Observaciones</Table.Th>
                   <Table.Th>Conclusión</Table.Th>
                   <Table.Th>Integridad</Table.Th>
+                  <Table.Th>Acta</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -233,6 +248,11 @@ function AuditReviews({ company }: { company: SgcCompanyAccess }) {
                       <Badge color={r.intact ? 'green' : 'red'} variant='light' size='sm' title={`Huella: ${r.signatureHash}`}>
                         {r.intact ? 'Íntegra' : 'Alterada'}
                       </Badge>
+                    </Table.Td>
+                    <Table.Td style={NOWRAP}>
+                      <Button component='a' href={reportHref(company.idCompany, r.id)} size='xs' variant='light' leftSection={<IconFileTypePdf size={16} />} data-testid={`sgc-revision-acta-${r.id}`}>
+                        Descargar acta (PDF)
+                      </Button>
                     </Table.Td>
                   </Table.Tr>
                 ))}
