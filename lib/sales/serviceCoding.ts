@@ -153,7 +153,7 @@ export function pickDiscount(rules: DiscountRule[], clientCode: string, category
 export function validateDiscountRule(r: Partial<DiscountRule> & { approvedBy?: string }): { field: string; error: string }[] {
   const e: { field: string; error: string }[] = [];
   if (!twoDigitCode(r.clientCode)) e.push({ field: 'clientCode', error: 'El código de cliente debe tener 2 dígitos.' });
-  if (r.category != null && !twoDigitCode(r.category)) e.push({ field: 'category', error: 'La categoría debe tener 2 dígitos o ser «Todas».' });
+  if (r.category != null && !twoDigitCode(r.category)) e.push({ field: 'category', error: 'La categoría debe tener 2 dígitos o ser "Todas".' });
   const pct = Number(r.percent);
   if (!Number.isFinite(pct) || pct <= 0 || pct > 100) e.push({ field: 'percent', error: 'El descuento debe ser mayor que 0 y máximo 100 %.' });
   const date = /^\d{4}-\d{2}-\d{2}$/;
@@ -193,8 +193,8 @@ export interface ServiceCodingResult<L> {
 }
 
 export const MSG_CLIENT_WITHOUT_CODE = 'Cliente sin código de servicio: en SAP, el socio de negocio no tiene el ID adicional de 2 dígitos.';
-export const MSG_SITE_WITHOUT_CODE = 'Sede sin código: elija una sede del cliente (dirección de entrega con «Nombre de dirección 2» de 2 dígitos).';
-export const MSG_CLIENT_WITHOUT_SITES = 'El cliente no tiene sedes con código en SAP («Nombre de dirección 2» en las direcciones de entrega).';
+export const MSG_SITE_WITHOUT_CODE = 'Sede sin código: elija una sede del cliente (dirección de entrega con "Nombre de dirección 2" de 2 dígitos).';
+export const MSG_CLIENT_WITHOUT_SITES = 'El cliente no tiene sedes con código en SAP ("Nombre de dirección 2" en las direcciones de entrega).';
 
 /**
  * Checks client and site, then sets on each line the 10-digit code (start of the description) and the automatic
@@ -206,7 +206,7 @@ export function applyServiceCoding<L extends CodedLineInput>(input: ServiceCodin
   if (!cs.clientCode) errors.push({ field: 'CardCode', error: MSG_CLIENT_WITHOUT_CODE });
   if (!cs.sites.length) errors.push({ field: 'ShipToCode', error: MSG_CLIENT_WITHOUT_SITES });
   if (cs.duplicates.length) {
-    errors.push({ field: 'ShipToCode', error: `El cliente tiene sedes con el mismo código en SAP (${cs.duplicates.join(', ')}). Corrija «Nombre de dirección 2» antes de crear la oferta.` });
+    errors.push({ field: 'ShipToCode', error: `El cliente tiene sedes con el mismo código en SAP (${cs.duplicates.join(', ')}). Corrija "Nombre de dirección 2" antes de crear la oferta.` });
   }
   const site = cs.sites.find((x) => x.shipToCode === String(input.shipToCode ?? '').trim());
   if (cs.sites.length && !site) errors.push({ field: 'ShipToCode', error: MSG_SITE_WITHOUT_CODE });

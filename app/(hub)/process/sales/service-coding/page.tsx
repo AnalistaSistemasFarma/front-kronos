@@ -10,9 +10,9 @@ import toast from 'react-hot-toast';
 import { validateDiscountRule } from '../../../../../lib/sales/serviceCoding';
 
 /**
- * «Ventas · Configuración Meditrack»: service codes of the company.
- *  - Clients and sites: read from SAP (Additional ID and «Address name 2» of the ship-to addresses), with checks.
- *  - Discounts: the approved table by client and category. A new discount starts «pending» and another person
+ * "Ventas · Configuración Meditrack": service codes of the company.
+ *  - Clients and sites: read from SAP (Additional ID and "Address name 2" of the ship-to addresses), with checks.
+ *  - Discounts: the approved table by client and category. A new discount starts "pending" and another person
  *    with the same permission approves it; only active discounts apply on the offers.
  * Only companies with service_coding_enabled appear here.
  */
@@ -125,7 +125,7 @@ export default function ServiceCodingConfigPage() {
             Ventas · Configuración {data?.companyName ? data.companyName.trim() : 'de códigos de servicio'}
           </Title>
           <Text c='dimmed' size='sm'>
-            Códigos de servicio de 10 dígitos: tipo + cliente + sede + categoría + servicio. El código de cliente es el «ID adicional» del socio de negocio en SAP y el código de sede es el «Nombre de dirección 2» de su dirección de entrega.
+            Códigos de servicio de 10 dígitos: tipo + cliente + sede + categoría + servicio. El código de cliente es el &quot;ID adicional&quot; del socio de negocio en SAP y el código de sede es el &quot;Nombre de dirección 2&quot; de su dirección de entrega.
           </Text>
           {companies && companies.length > 1 && (
             <Select mt='sm' maw={320} label='Empresa' data={companies.map((c) => ({ value: String(c.idCompany), label: c.companyName }))} value={companyId} onChange={setCompanyId} />
@@ -208,7 +208,7 @@ export default function ServiceCodingConfigPage() {
             <Tabs.Panel value='clients' pt='md'>
               <Stack>
                 <Alert color='blue' variant='light'>
-                  Los códigos se mantienen en SAP: «ID adicional» del socio de negocio (cliente, 2 dígitos) y «Nombre de dirección 2» de cada dirección de entrega (sede, 2 dígitos). Para un cliente o una sede nueva, regístrelos en SAP con el siguiente código libre.
+                  Los códigos se mantienen en SAP: &quot;ID adicional&quot; del socio de negocio (cliente, 2 dígitos) y &quot;Nombre de dirección 2&quot; de cada dirección de entrega (sede, 2 dígitos). Para un cliente o una sede nueva, regístrelos en SAP con el siguiente código libre.
                 </Alert>
                 {data.sapError && <Alert color='red' variant='light'>{data.sapError}</Alert>}
                 {data.duplicateClientCodes.length > 0 && (
@@ -221,17 +221,17 @@ export default function ServiceCodingConfigPage() {
                     <Table.Tr><Table.Th>Código</Table.Th><Table.Th>Cliente</Table.Th><Table.Th>Sedes con código</Table.Th><Table.Th>Revisar</Table.Th></Table.Tr>
                   </Table.Thead>
                   <Table.Tbody>
-                    {!data.clients.length && <Table.Tr><Table.Td colSpan={4}><Text size='sm' c='dimmed'>Ningún cliente tiene ID adicional en SAP.</Text></Table.Td></Table.Tr>}
+                    {!data.clients.length && <Table.Tr><Table.Td colSpan={4}><Text size='sm' c='dimmed'>{'Ningún cliente tiene ID adicional en SAP.'}</Text></Table.Td></Table.Tr>}
                     {data.clients.map((c) => (
                       <Table.Tr key={c.cardCode}>
-                        <Table.Td>{c.clientCode ?? <Badge color='red' variant='light'>«{c.rawAdditionalId}» no válido</Badge>}</Table.Td>
+                        <Table.Td>{c.clientCode ?? <Badge color='red' variant='light'>{`"${c.rawAdditionalId}" no válido`}</Badge>}</Table.Td>
                         <Table.Td><Text size='sm'>{c.cardName}</Text><Text size='xs' c='dimmed'>{c.cardCode}</Text></Table.Td>
                         <Table.Td>
                           {c.sites.length ? c.sites.map((x) => <Text key={x.shipToCode} size='xs'>{x.siteCode} · {x.shipToCode}{x.city ? ` · ${x.city}` : ''}</Text>) : <Text size='xs' c='red'>Sin sedes con código</Text>}
                         </Table.Td>
                         <Table.Td>
                           {c.duplicates.length > 0 && <Text size='xs' c='red'>Sedes repetidas: {c.duplicates.join(', ')}</Text>}
-                          {c.invalid.map((x) => <Text key={x.shipToCode} size='xs' c='orange'>{x.shipToCode}: «{x.value}» no es de 2 dígitos</Text>)}
+                          {c.invalid.map((x) => <Text key={x.shipToCode} size='xs' c='orange'>{x.shipToCode}: &quot;{x.value}&quot; no es de 2 dígitos</Text>)}
                           {!c.duplicates.length && !c.invalid.length && c.clientCode && c.sites.length > 0 && <Text size='xs' c='teal'>OK</Text>}
                         </Table.Td>
                       </Table.Tr>
