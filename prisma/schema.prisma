@@ -1275,6 +1275,9 @@ model ChatProjectFile {
   /// Carpeta del archivo dentro del proyecto (2026-11-06), p. ej. «Autorizaciones INVIMA/PISA».
   /// NULL = la raíz. Las carpetas viven en chat_project_folder (también las vacías).
   folder_path       String?  @db.NVarChar(400)
+  /// Manual order set by an owner or editor (2026-12-17), shared by every member. NULL = never ordered:
+  /// those files go after the ordered ones, newest first. New uploads take max + 1 once a project has an order.
+  sort_order        Int?
   created_at        DateTime @default(now())
 
   project ChatProject @relation(fields: [id_project], references: [id_project], onDelete: Cascade)
@@ -1577,7 +1580,7 @@ model ChatProjectTask {
 model ChatProjectEvent {
   id_event   Int      @id @default(autoincrement())
   id_project Int
-  /// 'tarea' | 'solicitud' | 'propuesta' | 'concesion' | 'reunion' (2026-11-24)
+  /// 'tarea' | 'solicitud' | 'propuesta' | 'concesion' | 'reunion' (2026-11-24) | 'file' (2026-12-17, manual order)
   entity     String   @db.NVarChar(20)
   id_entity  Int?
   /// p. ej. 'crear', 'editar', 'borrar', 'fecha_objetivo', 'proponer', 'confirmar', 'rechazar'
