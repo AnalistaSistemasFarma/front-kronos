@@ -10,10 +10,10 @@ import { sapGetAll, sapLogin, sapLogout, SapError } from '../../../../../lib/sap
 import { clientSites, twoDigitCode, validateDiscountRule } from '../../../../../lib/sales/serviceCoding';
 
 /**
- * «Ventas · Configuración Meditrack»: service codes configuration of a company with service_coding_enabled.
+ * "Ventas · Configuración Meditrack": service codes configuration of a company with service_coding_enabled.
  *  GET                      -> { companies } where the user has the permission and the company uses service codes
  *  GET  ?companyId          -> { clients (from SAP: Additional ID and coded sites), rules (discount table) }
- *  POST { companyId, action: 'create', rule }   -> new rule in status «pending»
+ *  POST { companyId, action: 'create', rule }   -> new rule in status "pending"
  *  POST { companyId, action: 'approve', id }    -> pending -> active (by a user other than the creator)
  *  POST { companyId, action: 'deactivate', id } -> active/pending -> inactive (history is kept)
  * Requires the subprocess /process/sales/service-coding in the company. Every change is written to

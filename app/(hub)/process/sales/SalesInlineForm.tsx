@@ -554,7 +554,7 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
       {cardCode && cardName && layout.showSiteSelect && (
         <Stack gap="xs">
           {codingError && <Alert color="red" variant="light" p="xs">{codingError}</Alert>}
-          {!coding && !codingError && <Group gap="xs"><Loader size="xs" /><Text size="xs" c="dimmed">Cargando las sedes del cliente…</Text></Group>}
+          {!coding && !codingError && <Group gap="xs"><Loader size="xs" /><Text size="xs" c="dimmed">{'Cargando las sedes del cliente…'}</Text></Group>}
           {coding && !coding.clientCode && (
             <Alert color="red" variant="light" title="Cliente sin código de servicio">
               El socio de negocio no tiene en SAP el ID adicional de 2 dígitos. Pídale a quien administra los clientes que lo registre antes de crear la oferta.
@@ -562,17 +562,17 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
           )}
           {coding && coding.clientCode && !coding.sites.length && (
             <Alert color="red" variant="light" title="Sede sin código">
-              El cliente no tiene sedes con código: en SAP, ninguna dirección de entrega tiene «Nombre de dirección 2» de 2 dígitos.
+              El cliente no tiene sedes con código: en SAP, ninguna dirección de entrega tiene &quot;Nombre de dirección 2&quot; de 2 dígitos.
             </Alert>
           )}
           {coding && coding.duplicates.length > 0 && (
             <Alert color="red" variant="light" title="Códigos de sede repetidos">
-              En SAP hay varias direcciones de entrega de este cliente con el mismo código de sede ({coding.duplicates.join(', ')}). Corrija «Nombre de dirección 2» antes de crear la oferta.
+              En SAP hay varias direcciones de entrega de este cliente con el mismo código de sede ({coding.duplicates.join(', ')}). Corrija &quot;Nombre de dirección 2&quot; antes de crear la oferta.
             </Alert>
           )}
           {coding && coding.invalid.length > 0 && (
             <Alert color="orange" variant="light" p="xs">
-              Direcciones con un código de sede no válido (debe tener 2 dígitos): {coding.invalid.map((x) => `${x.shipToCode} («${x.value}»)`).join(', ')}. No aparecen en la lista.
+              Direcciones con un código de sede no válido (debe tener 2 dígitos): {coding.invalid.map((x) => `${x.shipToCode} ("${x.value}")`).join(', ')}. No aparecen en la lista.
             </Alert>
           )}
           <Group grow align="flex-start">
