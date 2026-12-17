@@ -40,8 +40,8 @@ import { createHash } from 'node:crypto';
 import { Prisma } from '../db.js';
 import type { TxClient } from '../write.js';
 import type { AuthScope } from '../auth.js';
-import { codigoAgente, fechaDeDb, ProyectosRechazo, rolDeDb, type AgenteFila, type Rol } from './nucleo.js';
-import { isAdminUserRole, isAgentOwner, maxHorasTurno, motivoRechazoTurno, RECHAZO_TURNO, type FilaTurno } from './turno.js';
+import { codigoAgente, fechaDeDb, ProyectosRechazo, rolDeDb, type Rol } from './nucleo.js';
+import { isAdminUserRole, isAgentOwner, maxHorasTurno, motivoRechazoTurno, RECHAZO_TURNO } from './turno.js';
 import { computeHealth, computeProgress, priorityLabelOf, type ProjectHealth, type ProjectPriority, type ProjectStatus, type ScheduleTaskRow } from './schedule.js';
 
 export type AdminDb = Pick<TxClient, '$queryRaw' | '$executeRaw'>;
@@ -214,7 +214,32 @@ export function scheduleBaseOf(
 
 /* ───────────────────────────── Who asks: the turn ───────────────────────────── */
 
-export interface AdminTurnRow extends FilaTurno {
+/** Agent of the key (same columns as the project reads). */
+export interface AgentRow {
+  id_agent: number;
+  code: string;
+  display_name: string;
+  id_subprocess: number | null;
+}
+
+/**
+ * The message row. Same columns as the project reads (turno.ts), whose SQL alias for "delivered to this
+ * agent" is kept so motivoRechazoTurno can judge it; plus the project, the body and the age.
+ */
+export interface AdminTurnRow {
+  id_conversation: number;
+  kind: string;
+  conv_agent: number;
+  conv_user: string;
+  conv_archived: boolean | number;
+  role: string;
+  id_user_author: string | null;
+  reciente: number | boolean; // english-check-ignore: legacy SQL alias shared with turno.ts (motivoRechazoTurno)
+  entregado_al_agente: number; // english-check-ignore: legacy SQL alias shared with turno.ts (motivoRechazoTurno)
+  name: string | null;
+  email: string | null;
+  isActive: boolean | number | null;
+  user_role: string | null;
   id_project: number | null;
   body: string | null;
   age_seconds: number;
@@ -237,7 +262,7 @@ export function adminTurnRejection(row: AdminTurnRow | undefined, idAgent: numbe
 }
 
 export interface AdminTurn {
-  agent: AgenteFila;
+  agent: AgentRow;
   idConversation: number;
   idMessage: number;
   kind: string;
@@ -253,7 +278,7 @@ export interface AdminTurn {
 export async function resolveAdminTurn(scope: AuthScope, idConversation: number, idMessage: number, idProject: number, db: AdminDb): Promise<AdminTurn> {
   const code = codigoAgente(scope);
   if (!code) throw new ProjectAdminRejection('Esta llave no identifica a un agente de SynerLink.');
-  const agents = await db.$queryRaw<AgenteFila[]>(Prisma.sql`
+  const agents = await db.$queryRaw<AgentRow[]>(Prisma.sql`
     SELECT TOP 1 a.id_agent, a.code, a.display_name, a.id_subprocess FROM agent a WHERE LOWER(a.code) = ${code} AND a.is_active = 1
   `);
   const agent = agents[0];
