@@ -55,8 +55,8 @@ describe('audit trail old and new values (OQ-12)', () => {
     expect(r.after).toContain(`password: ${SGC_AUDIT_VALUE_MASK}`);
     expect(r.after).toContain(`nested.apiKey: ${SGC_AUDIT_VALUE_MASK}`);
     expect(r.after).toContain(`pin: ${SGC_AUDIT_VALUE_MASK}`);
-    expect(auditValueFullJson(j({ Contraseña: 'x', otp: '9', cookie: 'c', authorization: 'Bearer z' }))).toBe(
-      j({ Contraseña: SGC_AUDIT_VALUE_MASK, otp: SGC_AUDIT_VALUE_MASK, cookie: SGC_AUDIT_VALUE_MASK, authorization: SGC_AUDIT_VALUE_MASK }),
+    expect(auditValueFullJson(j({ userPassword: 'x', otp: '9', cookie: 'c', authorization: 'Bearer z' }))).toBe(
+      j({ userPassword: SGC_AUDIT_VALUE_MASK, otp: SGC_AUDIT_VALUE_MASK, cookie: SGC_AUDIT_VALUE_MASK, authorization: SGC_AUDIT_VALUE_MASK }),
     );
     expect(redactAuditValue([{ secret: 's' }, 3])).toEqual([{ secret: SGC_AUDIT_VALUE_MASK }, 3]);
     expect(redactAuditValue({ signatureHash: 'h', sha256: 'x' })).toEqual({ signatureHash: 'h', sha256: 'x' });
