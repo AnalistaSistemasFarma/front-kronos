@@ -10,6 +10,7 @@ import { SGC_SIGNATURE_LABELS } from '../../../lib/sgc/flows/definition';
 import { sgcFieldNonce, sgcMaskedInputStyle, sgcSignaturePasswordProps, supportsTextSecurity } from '../../../lib/sgc/autofill';
 import { sgcStampPreviewOf, type SgcStampPreview } from '../../../lib/sgc/signature/stampPreview';
 import { useSgcFetch } from '../useSgcFetch';
+import { SGC_SIGNATURE_PASSWORD_AUTH_METHOD_LABEL, type SgcSignaturePasswordStatus } from '../../../lib/sgc/signature/signaturePassword';
 import {
   SGC_CHECK_ANSWER_LABELS,
   SGC_SIGNATURE_AUTH_METHOD_LABEL,
@@ -106,6 +107,10 @@ export default function SgcSignModal({ opened, onClose, title, meaning, draft, d
   const [showPassword, setShowPassword] = useState(false);
   // S14 (R25): la firma registrada de la persona (la misma en la tarea y en Autorizaciones).
   const own = useSgcFetch<{ active: { imagePng: string | null } | null; pending: { imagePng: string | null } | null }>(opened && idCompany && !qualityVerification ? `/api/sgc/signature/own?company=${idCompany}` : null);
+  // COD-15: who logs in with Microsoft (no SynerLink password) signs with the personal signature password.
+  const reauth = useSgcFetch<SgcSignaturePasswordStatus>(opened ? '/api/sgc/signature/password' : null);
+  const signaturePasswordMode = reauth.data?.mode === 'firma';
+  const signaturePasswordMissing = signaturePasswordMode && !reauth.data?.configured;
   const preview = sgcStampPreviewOf(meaning, qualityVerification, idCompany ? (own.data ? { active: own.data.active, pending: own.data.pending } : null) : null);
 
   useEffect(() => {
@@ -134,7 +139,7 @@ export default function SgcSignModal({ opened, onClose, title, meaning, draft, d
   });
   const anyNoCumple = checklist.some((c) => answers[c.key]?.answer === 'no_cumple');
   const justificationMissing = Boolean(justification?.required) && comment.trim().length < 10;
-  const ready = Boolean(draft) && reason.trim().length >= 5 && !looksLikeAutofilledEmail(reason, sessionEmail) && consent && password.length > 0 && checklistComplete && !anyNoCumple && !justificationMissing;
+  const ready = Boolean(draft) && reason.trim().length >= 5 && !looksLikeAutofilledEmail(reason, sessionEmail) && consent && password.length > 0 && checklistComplete && !anyNoCumple && !justificationMissing && !signaturePasswordMissing;
 
   const submit = async () => {
     if (!ready || !draft) return;
@@ -296,9 +301,18 @@ export default function SgcSignModal({ opened, onClose, title, meaning, draft, d
             style={{ position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 }}
           />
         )}
+        {signaturePasswordMissing && (
+          <Alert color='orange' icon={<IconAlertCircle size={16} />} data-testid='sgc-firma-sin-contrasena-firma'>
+            Usted ingresa con Microsoft y aún no tiene contraseña de firma. Defínala en{' '}
+            <Anchor href='/process/sgc-documental/mi-firma' target='_blank'>
+              Mi firma
+            </Anchor>{' '}
+            y vuelva a firmar.
+          </Alert>
+        )}
         <TextInput
-          label='Contraseña de SynerLink'
-          description={SGC_SIGNATURE_AUTH_METHOD_LABEL}
+          label={signaturePasswordMode ? 'Contraseña de firma' : 'Contraseña de SynerLink'}
+          description={signaturePasswordMode ? SGC_SIGNATURE_PASSWORD_AUTH_METHOD_LABEL : SGC_SIGNATURE_AUTH_METHOD_LABEL}
           leftSection={<IconLock size={16} />}
           {...sgcSignaturePasswordProps({ nonce, textSecurity: textSecurity !== false })}
           type={textSecurity === false ? (showPassword ? 'text' : 'password') : 'text'}

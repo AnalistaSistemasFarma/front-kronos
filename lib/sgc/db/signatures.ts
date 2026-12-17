@@ -10,6 +10,7 @@ import { overflowMeanings, SGC_A4_LANDSCAPE, SGC_A4_PORTRAIT, suggestInstitution
 import type { SgcDocxToHtml, SgcHtmlToPdf } from '../pdf/render';
 import { sgcSignerKey, type SgcPlacedMeaning, type SgcPlacementParticipant } from '../signature/fields';
 import { SGC_SIGNATURE_CONSENT_VERSION } from '../signature/consent';
+import { SGC_SIGNATURE_PASSWORD_AUTH_METHOD, SGC_SIGNATURE_PASSWORD_PAGE_LABEL } from '../signature/signaturePassword';
 import { consentTextSha256, sha256HexOf, validateSignInput, verifySignatureRow } from '../signature/record';
 import { assertReauthNotLocked, type SgcPasswordVerifier } from '../signature/reauth';
 import { buildVersionFileName, buildVersionFolderSegments } from '../storage';
@@ -18,7 +19,9 @@ import { resolveNewDocumentCode } from './coding';
 import { getVersionForViewer, type SgcUploader } from './documents';
 import { addInteraction, decideTask, requestOfTask } from './requests';
 import { createAutomaticParentRelation } from './hierarchy';
-import { cargoOf, composeContent, draftIsLandscape, effectiveInstitutional, latestLayout, loadVerifiedDraft, personLabel } from './layout';
+import { signatureJobTitles } from './signerJobTitle';
+import { SGC_JOB_TITLE_UNKNOWN } from '../signature/jobTitle';
+import { composeContent, draftIsLandscape, effectiveInstitutional, latestLayout, loadVerifiedDraft, personLabel } from './layout';
 import { isHeaderMandatory } from './companySettings';
 import { minorRevisionChain } from './drafts';
 import { withNewDocumentCodeLock, withSgcAppLock } from './lock';
@@ -51,6 +54,8 @@ import { isQualityVerificationSlot } from '../signature/qualityVerification';
 
 export interface SgcSignatureDeps {
   verifyPassword: SgcPasswordVerifier;
+  /** COD-15: true when the person has no SynerLink password and has not defined a signature password yet. */
+  signaturePasswordMissing?: (email: string) => Promise<boolean>;
   upload: SgcUploader;
   /** Descarga el contenido de un item de OneDrive (sin verificar: quien llama compara el hash). */
   download: (itemId: string) => Promise<Uint8Array>;
@@ -116,6 +121,8 @@ export async function signTask(db: SgcDb, deps: SgcSignatureDeps, idTask: number
   // (así ninguna conexión queda retenida esperando el bloqueo). El conteo y el registro van en la misma conexión.
   const ok = await withSgcAppLock(db, `sgc-reautenticacion-${email}`, { waitMs: 0, busyMessage: 'Hay otra firma suya en curso. Espere a que termine e intente de nuevo.', holdMs: 60_000 }, async (tx) => {
     await assertReauthNotLocked(tx, email, now);
+    // COD-15: who logs in with Microsoft (no SynerLink password) must define the signature password first (not a failed attempt).
+    if (deps.signaturePasswordMissing && (await deps.signaturePasswordMissing(email))) return 'sin_contrasena' as const;
     const valid = await deps.verifyPassword(email, input.password);
     if (!valid) {
       await writeSgcAudit(tx, {
@@ -131,8 +138,11 @@ export async function signTask(db: SgcDb, deps: SgcSignatureDeps, idTask: number
     }
     return valid;
   });
+  if (ok === 'sin_contrasena') {
+    throw new SgcError(`Usted ingresa con Microsoft: para firmar defina primero su contraseña de firma en ${SGC_SIGNATURE_PASSWORD_PAGE_LABEL}.`, 409);
+  }
   if (!ok) {
-    throw new SgcError('Contraseña incorrecta: no se firmó. Escriba su contraseña de SynerLink.', 403);
+    throw new SgcError('Contraseña incorrecta: no se firmó. Escriba su contraseña de SynerLink (si ingresa con Microsoft, su contraseña de firma).', 403);
   }
 
   await ensureConsent(db, idCompany, actor, now);
@@ -173,6 +183,7 @@ export async function signTask(db: SgcDb, deps: SgcSignatureDeps, idTask: number
         verifiedDraft: { kind: draft.kind, ref: draft.ref, name: draft.name, sha256: draft.sha256 },
         uploadEvidence: deps.upload,
         now,
+        ...(ok === SGC_SIGNATURE_PASSWORD_AUTH_METHOD ? { authMethod: SGC_SIGNATURE_PASSWORD_AUTH_METHOD } : {}),
       },
     },
     actor
@@ -356,7 +367,8 @@ async function generateControlledVersionUnlocked(db: SgcDb, deps: SgcSignatureDe
     const documentSignatures = signatures.filter((s) => !(s.meaning === 'aprobo' && verificationIds.has(s.id_task_assignee)));
     const signerRows = allSignerRows.filter((a) => !verificationIds.has(a.id_task_assignee));
     const keyOfAssignee = new Map(signerRows.map((a) => [a.id_task_assignee, sgcSignerKey(a.task.task_key, a.user_email, a.pool_type_code)]));
-    const cargos = await cargoOf(db, request.id_company, documentSignatures.map((s) => s.signer_email));
+    // COD-12: the job title frozen at signing time (legacy signatures: current cargo; unknown: «Cargo no registrado»).
+    const jobTitles = await signatureJobTitles(db, request.id_company, documentSignatures);
     const signOrderOf = new Map(signerRows.map((a) => [a.id_task_assignee, a.user_email ? a.sign_order : Number.MAX_SAFE_INTEGER]));
     // Sprint 12: la firma de un sustituto queda «en sustitución de» el titular también en el encabezado.
     const namesFor = (m: SgcPlacedMeaning) => [
@@ -365,7 +377,7 @@ async function generateControlledVersionUnlocked(db: SgcDb, deps: SgcSignatureDe
           .sort((a, b) => (signOrderOf.get(a.id_task_assignee) ?? 0) - (signOrderOf.get(b.id_task_assignee) ?? 0))
           .filter((s) => s.meaning === m)
           .map((s) => {
-            const label = personLabel(s.signer_name, s.signer_email, cargos.get(s.signer_email.trim().toLowerCase()));
+            const label = personLabel(s.signer_name, s.signer_email, jobTitles.get(s.id_signature));
             return s.on_behalf_of ? `${label} (en sustitución de ${s.on_behalf_of.trim()})` : label;
           })
       ),
@@ -415,7 +427,7 @@ async function generateControlledVersionUnlocked(db: SgcDb, deps: SgcSignatureDe
     const signatureRegister = inOrder.filter((s) => overflow.has(s.meaning)).map((s) => s.signature_uid.trim());
     const registerCargos: Record<string, string> = {};
     for (const s of inOrder) {
-      const c = cargos.get(s.signer_email.trim().toLowerCase());
+      const c = jobTitles.get(s.id_signature);
       if (c && overflow.has(s.meaning)) registerCargos[s.signature_uid.trim()] = c;
     }
     // Con plantilla institucional, la firma que no se ubicó va en su recuadro «Firma» del encabezado.
@@ -448,6 +460,7 @@ async function generateControlledVersionUnlocked(db: SgcDb, deps: SgcSignatureDe
         meaningLabel: SGC_SIGNATURE_LABELS[s.meaning as SgcSignatureMeaning] ?? s.meaning,
         signerName: s.signer_name,
         signerEmail: s.signer_email,
+        signerJobTitle: jobTitles.get(s.id_signature) ?? SGC_JOB_TITLE_UNKNOWN,
         signedAt: s.signed_at.toISOString(),
         reason: s.reason,
         authMethod: s.auth_method,

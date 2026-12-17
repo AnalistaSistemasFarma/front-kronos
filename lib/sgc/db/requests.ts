@@ -69,6 +69,8 @@ import { getTrainingView } from './training';
 import { SGC_TRAINING_FLAG_SOURCE_LABELS, SGC_TRAINING_LOCKED_ROLES, effectiveRequiresTraining, parseTrainingChoice, trainingFlagSource } from '../training/flag';
 import { annulUnpublishedVersion, publishApprovedVersion, type SgcPublishResult } from './vigencia';
 import { isApprovalStep, isSubstituteAssigner } from './approvers';
+import { signatureJobTitles } from './signerJobTitle';
+import { SGC_JOB_TITLE_UNKNOWN } from '../signature/jobTitle';
 import { SGC_AUTH_TYPE_SUBSTITUTES, normalizeSubstitution, substitutionDenial } from '../approvers';
 
 /**
@@ -1935,6 +1937,8 @@ export async function getRequestDetail(db: SgcDb, idRequest: number, viewer: Sgc
   const training = !readerOnly ? await getTrainingView(db, row, { isQuality, email: me }, nameOf) : null;
   // S15 (DOC v7, R17): revisores y aprobadores que se ofrecen (departamento de quien elabora; revisor también de Calidad).
   const signerScope = !readerOnly && permissions.canChangeSigners ? await signerScopeFor(db, row, def) : null;
+  // COD-12: job title of each signer frozen at signing time (21 CFR 11.50).
+  const jobTitles = await signatureJobTitles(db, row.id_company, row.signatures);
   const detail = {
     readerOnly,
     reading,
@@ -2020,6 +2024,7 @@ export async function getRequestDetail(db: SgcDb, idRequest: number, viewer: Sgc
     draftRevisions: row.draftRevisions.map((r) => ({ id: r.id_draft_revision, number: r.revision_number, origin: r.origin, sha256: r.sha256.trim(), sizeBytes: r.size_bytes, note: r.note, savedBy: nameOf(r.saved_by), savedAt: r.saved_at.toISOString() })),
     signatures: row.signatures.map((sg) => ({
       uid: sg.signature_uid.trim(),
+      signerJobTitle: jobTitles.get(sg.id_signature) ?? SGC_JOB_TITLE_UNKNOWN,
       idTask: sg.id_task,
       meaning: sg.meaning,
       meaningLabel: SGC_SIGNATURE_LABELS[sg.meaning as keyof typeof SGC_SIGNATURE_LABELS] ?? sg.meaning,
