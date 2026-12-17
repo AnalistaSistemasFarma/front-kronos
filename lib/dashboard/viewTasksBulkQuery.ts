@@ -35,11 +35,11 @@ export const CATEGORY_MEMBERS_BY_NAMES_SQL = `
   `;
 
 /** All tasks of the given requests (no date filter). One JSON parameter, whatever the list size. */
-export async function queryTasksBySolicitudIds(
+export async function queryTasksByRequestIds(
   pool: ConnectionPool,
-  solicitudIds: number[]
+  requestIds: number[]
 ): Promise<DashboardTaskRow[]> {
-  const uniqueIds = uniquePositiveIds(solicitudIds);
+  const uniqueIds = uniquePositiveIds(requestIds);
   if (uniqueIds.length === 0) return [];
 
   const result = await pool

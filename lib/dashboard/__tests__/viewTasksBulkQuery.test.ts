@@ -9,7 +9,7 @@ import {
   CATEGORY_MEMBERS_BY_NAMES_SQL,
   TASKS_BY_REQUEST_IDS_SQL,
   queryCategoryMembersByNames,
-  queryTasksBySolicitudIds,
+  queryTasksByRequestIds,
 } from '../viewTasksBulkQuery';
 import {
   VIEW_TASKS_REQUEST_TIMEOUT_MS,
@@ -58,16 +58,16 @@ describe('uniquePositiveIds', () => {
 
 describe('normalizeCategoryNames', () => {
   it('collapses line breaks, trims and removes empty or repeated names', () => {
-    expect(normalizeCategoryNames([' Compras\r\nNacionales ', 'Compras Nacionales', '', '  '])).toEqual([
-      'Compras Nacionales',
+    expect(normalizeCategoryNames([' Domestic\r\nPurchasing ', 'Domestic Purchasing', '', '  '])).toEqual([
+      'Domestic Purchasing',
     ]);
   });
 });
 
-describe('queryTasksBySolicitudIds', () => {
+describe('queryTasksByRequestIds', () => {
   it('returns [] without touching the database when there are no valid ids', async () => {
     const { pool } = fakePool();
-    await expect(queryTasksBySolicitudIds(pool, [0, -5])).resolves.toEqual([]);
+    await expect(queryTasksByRequestIds(pool, [0, -5])).resolves.toEqual([]);
     expect(pool.request).not.toHaveBeenCalled();
   });
 
@@ -75,7 +75,7 @@ describe('queryTasksBySolicitudIds', () => {
     const ids = range(2656, 1000);
     const { pool, inputs, queries } = fakePool();
 
-    await queryTasksBySolicitudIds(pool, [...ids, ...ids.slice(0, 50)]);
+    await queryTasksByRequestIds(pool, [...ids, ...ids.slice(0, 50)]);
 
     expect(pool.request).toHaveBeenCalledTimes(1);
     expect(inputs).toHaveLength(1);
@@ -90,14 +90,16 @@ describe('queryTasksBySolicitudIds', () => {
 
   it('handles 10.000 ids with the same single parameter', async () => {
     const { inputs, pool } = fakePool();
-    await queryTasksBySolicitudIds(pool, range(10_000));
+    await queryTasksByRequestIds(pool, range(10_000));
     expect(inputs).toHaveLength(1);
     expect(JSON.parse(String(inputs[0].value))).toHaveLength(10_000);
   });
 
   it('normalizes the returned rows (request id and task status)', async () => {
-    const { pool } = fakePool([{ ID_Solicitud: 42, id_tarea: 1, estado_tarea: 'completada' }]);
-    const rows = await queryTasksBySolicitudIds(pool, [42]);
+    const { pool } = fakePool([
+      { ID_Solicitud: 42, id_tarea: 1, estado_tarea: 'completada' }, // english-check-ignore: legacy view column names
+    ]);
+    const rows = await queryTasksByRequestIds(pool, [42]);
     expect(rows).toHaveLength(1);
     expect(rows[0].id_solicitud).toBe(42);
   });
@@ -123,7 +125,7 @@ describe('queryCategoryMembersByNames', () => {
   });
 
   it('keeps names with quotes and brackets intact inside the JSON payload', async () => {
-    const tricky = [`O'Brien "A" [x]`, 'Ventas\\Norte'];
+    const tricky = [`O'Brien "A" [x]`, 'Sales\\North'];
     const { pool, inputs } = fakePool();
     await queryCategoryMembersByNames(pool, tricky);
     expect(JSON.parse(String(inputs[0].value))).toEqual(tricky);
@@ -131,13 +133,13 @@ describe('queryCategoryMembersByNames', () => {
 
   it('groups members per category without duplicates', async () => {
     const { pool } = fakePool([
-      { category: 'Compras', member: 'Ana ' },
-      { category: 'Compras', member: 'Ana' },
-      { category: 'Compras', member: 'Luis' },
-      { category: 'Ventas', member: '' },
+      { category: 'Purchasing', member: 'Ana ' },
+      { category: 'Purchasing', member: 'Ana' },
+      { category: 'Purchasing', member: 'Luis' },
+      { category: 'Sales', member: '' },
     ]);
-    await expect(queryCategoryMembersByNames(pool, ['Compras', 'Ventas'])).resolves.toEqual({
-      Compras: ['Ana', 'Luis'],
+    await expect(queryCategoryMembersByNames(pool, ['Purchasing', 'Sales'])).resolves.toEqual({
+      Purchasing: ['Ana', 'Luis'],
     });
   });
 });

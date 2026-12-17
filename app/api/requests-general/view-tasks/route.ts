@@ -11,7 +11,7 @@ import {
 } from '../../../../lib/dashboard/viewTasksQuery';
 import {
   queryCategoryMembersByNames,
-  queryTasksBySolicitudIds,
+  queryTasksByRequestIds,
 } from '../../../../lib/dashboard/viewTasksBulkQuery';
 
 /**
@@ -57,7 +57,7 @@ export async function GET(req: Request) {
     ];
 
     const [teamRoster, categoryMembers] = await Promise.all([
-      solicitudIds.length > 0 ? queryTasksBySolicitudIds(pool, solicitudIds) : Promise.resolve([]),
+      solicitudIds.length > 0 ? queryTasksByRequestIds(pool, solicitudIds) : Promise.resolve([]),
       queryCategoryMembersByNames(
         pool,
         data.map((row) => row.categoria_solicitud).filter(Boolean) as string[]
