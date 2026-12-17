@@ -618,8 +618,8 @@ export default function OrionReviewPanel({
           {returning ? (
             <Stack gap='xs' style={{ flexShrink: 0 }}>
               <Text size='sm' c='dimmed'>
-                El preparador deberá subir una versión corregida y la validación empezará de nuevo
-                desde el primer validador.
+                El preparador deberá subir una versión corregida. Usted la revisará y aprobará; quienes ya
+                aprobaron no vuelven a validar.
               </Text>
               <Textarea
                 label='Motivo de la devolución'
