@@ -36,11 +36,19 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ErrorConfig } from './config.mjs';
+import { encodeConfig } from './hook-merge-testing.mjs';
 
 /** Hook PreToolUse que deja a los SUBAGENTES solo git de lectura (hook-subagentes.mjs). */
-export function hooksCodigo(nodeBin = process.execPath) {
+export function hooksCodigo(nodeBin = process.execPath, { mergeTesting = [] } = {}) {
   const script = fileURLToPath(new URL('./hook-subagentes.mjs', import.meta.url));
-  return { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: `"${nodeBin}" "${script}"`, timeout: 10 }] }] };
+  const preToolUse = [{ matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: `"${nodeBin}" "${script}"`, timeout: 10 }] }];
+  // Merge into testing (2026-12-17): the hook checks the PR base before `gh pr merge` runs.
+  if (mergeTesting.length) {
+    const mergeHook = fileURLToPath(new URL('./hook-merge-testing.mjs', import.meta.url));
+    const config = encodeConfig({ repos: mergeTesting.map((r) => ({ name: r.nombre, github: r.github, testingBranch: r.ramaPruebas, worktree: r.worktree ?? null })) });
+    preToolUse.push({ matcher: 'Bash', hooks: [{ type: 'command', command: `"${nodeBin}" "${mergeHook}" ${config}`, timeout: 30 }] });
+  }
+  return { PreToolUse: preToolUse };
 }
 
 /** Ramas que el modelo puede empujar: solo las suyas. */
@@ -168,7 +176,19 @@ export function validarReposPorProyecto(json) {
     if (p.terminalCompleta !== undefined && typeof p.terminalCompleta !== 'boolean') throw new ErrorConfig(`Proyecto ${id}: terminalCompleta debe ser true o false.`);
     proyectos.set(Number(id), { repos: [...new Set(p.repos)], nivel: 2, pases: p.pases === true, bajoDemanda: p.bajoDemanda === true, terminalCompleta: p.terminalCompleta === true });
   }
-  return { operadores: operadores.map((c) => c.toLowerCase()), repos, proyectos };
+  // Merge into the testing branch from threads (2026-12-17). Mac-local ceiling:
+  // { "mergeTesting": { "authors": ["mail", …], "repos": ["<name>", …] } }. Only the
+  // listed authors (identity from the server) and only the listed repos.
+  let mergeTesting = null;
+  if (json.mergeTesting !== undefined) {
+    const m = json.mergeTesting;
+    const authors = m?.authors;
+    const names = m?.repos;
+    if (!Array.isArray(authors) || authors.length === 0 || authors.some((c) => typeof c !== 'string' || !RE_CORREO.test(c))) throw new ErrorConfig('repos-por-proyecto.json: mergeTesting.authors must be a non-empty list of e-mails.');
+    if (!Array.isArray(names) || names.length === 0 || names.some((n) => !repos.has(n))) throw new ErrorConfig('repos-por-proyecto.json: mergeTesting.repos must list declared repos.');
+    mergeTesting = { authors: authors.map((c) => c.toLowerCase()), repos: [...new Set(names)] };
+  }
+  return { operadores: operadores.map((c) => c.toLowerCase()), repos, proyectos, mergeTesting };
 }
 
 /** Lee el archivo (opcional). Sin archivo = ningún proyecto tiene código. */
@@ -432,7 +452,7 @@ export function reglasEscrituraAbsolutas(cwd) {
  * Herramientas y reglas del turno con código. `autorizado` agrega SOLO el merge
  * de PR y el despliegue por workflow de producción de los repos del proyecto.
  */
-export function permisosCodigo({ repos, autorizado, pases, cwd = null }) {
+export function permisosCodigo({ repos, autorizado, pases, cwd = null, strict = false, mergeTesting = [] }) {
   // Claude Code 2.1.299 NIEGA `cd <dir> && git …` (protección contra repos
   // plantados), así que git va SIEMPRE con `git -C codigo/<repo> …`, y las reglas
   // se arman por repo con esa ruta exacta. Ojo con la sintaxis: un patrón que
@@ -477,8 +497,27 @@ export function permisosCodigo({ repos, autorizado, pases, cwd = null }) {
   if (puedePasar) {
     permitidas.push('Bash(gh pr merge *)', 'Bash(cd codigo/* && gh pr merge *)');
     for (const r of repos) for (const w of r.workflowsProduccion) permitidas.push(`Bash(gh workflow run ${w} --ref ${r.ramaProduccion}*)`, `Bash(cd codigo/* && gh workflow run ${w} --ref ${r.ramaProduccion}*)`);
+  } else if (mergeTesting.length) {
+    // Merge into testing only (2026-12-17): hook-merge-testing.mjs checks the base and the form.
+    permitidas.push('Bash(gh pr merge *)', 'Bash(cd codigo/* && gh pr merge *)');
+    for (const r of mergeTesting) if (r.worktree) permitidas.push(`Bash(cd ${r.worktree} && gh pr merge *)`);
+    for (const pre of ['', '* ']) prohibidas.push(`Bash(${pre}gh pr merge *--squash*)`, `Bash(${pre}gh pr merge *--rebase*)`, `Bash(${pre}gh pr merge *--auto*)`);
+    prohibidas.push('Bash(gh workflow run *)', 'Bash(gh workflow run)', 'Bash(* gh workflow run *)');
   } else {
     prohibidas.push('Bash(gh pr merge *)', 'Bash(gh pr merge)', 'Bash(* gh pr merge *)', 'Bash(gh workflow run *)', 'Bash(gh workflow run)', 'Bash(* gh workflow run *)');
+  }
+  // Strict guard (2026-11-11, Zoe; HILOS_GUARDIA_ESTRICTA=si). Without production passes a PR is
+  // opened only against the repo's testing branch, a PR base cannot be changed and there are no
+  // long --watch waits (same rule as Kepler's guard). Ported from the on-site patch on 2026-12-17.
+  if (strict && !puedePasar) {
+    const bases = [...new Set(repos.map((r) => r.ramaPruebas))];
+    for (let i = permitidas.length - 1; i >= 0; i--) if (/gh pr create|gh run watch/.test(permitidas[i])) permitidas.splice(i, 1);
+    for (const b of bases) permitidas.push(`Bash(gh pr create --base ${b} *)`, `Bash(cd codigo/* && gh pr create --base ${b} *)`);
+    for (const pre of ['', '* ']) {
+      prohibidas.push(`Bash(${pre}gh pr create * --base *)`, `Bash(${pre}gh pr create *--base=*)`, `Bash(${pre}gh pr create * -B *)`, `Bash(${pre}gh pr create -B*)`, `Bash(${pre}gh pr create *--repo*)`, `Bash(${pre}gh pr create * -R *)`);
+      prohibidas.push(`Bash(${pre}gh pr edit * --base*)`, `Bash(${pre}gh pr edit * -B *)`, `Bash(${pre}gh run watch*)`);
+    }
+    prohibidas.push('Bash(*--watch*)');
   }
   // Se monta el WORKTREE (los archivos), nunca el .git del clon: con el .git
   // montado el modelo creyó que el código era solo el .pack (prueba real del
@@ -516,7 +555,7 @@ export function sandboxCodigo({ worktrees, homeReal, homeCodigo, hilosDir, secre
 }
 
 /** Bloque del encabezado de sistema con las reglas del código (lo lee el modelo). */
-export function textoCodigo({ worktrees, autorizado, puedePasar, autores, operadores, equipo = false }) {
+export function textoCodigo({ worktrees, autorizado, puedePasar, autores, operadores, equipo = false, mergeTesting = [], mergeAuthors = [] }) {
   const l = [
     '',
     '## Acceso al código (nivel 2: desarrollo; aprobado por Nicolás Rivera el 2026-10-20)',
@@ -566,9 +605,19 @@ export function textoCodigo({ worktrees, autorizado, puedePasar, autores, operad
       '  4. Producción de SAPSEND es POR EMPRESA y manual: tras fusionar a `production`, dispare `gh workflow run deploy-<empresa>.yml --ref production` SOLO para las empresas que el operador indicó (si no lo dijo, pregunte cuáles) y siga con `gh run watch <id> --exit-status`. En los demás repos solo se disparan los workflows de producción que tengan declarados.',
       '  5. Al terminar, deje en la respuesta el AVISO POSTERIOR para Teams (misma bandera), con el resultado y la duración del despliegue.'
     );
-  } else {
+  } else if (mergeTesting.length) {
+    const branches = mergeTesting.map((r) => `\`${r.nombre}\` → \`${r.ramaPruebas}\``).join(', ');
     l.push(
-      `- **Este turno NO está autorizado para pases** (autores según el servidor: ${autores.join(', ') || 'desconocido'}). \`gh pr merge\` y \`gh workflow run\` están bloqueados. Si le piden fusionar o desplegar, RECHÁCELO con amabilidad, diga que solo lo autorizan Nicolás Rivera o Cristian Baldión escribiendo ellos mismos en este hilo, y deje el PR abierto.`
+      `- **Este turno SÍ puede fusionar a la rama de PRUEBAS** (${branches}), igual que en su chat directo. Lo pidió una persona autorizada para pases a pruebas (autor verificado por el servidor: ${mergeAuthors.join(', ')}). Producción sigue cerrada: \`gh workflow run\` y cualquier fusión a la rama de producción están bloqueados; esos pases solo los autorizan Nicolás Rivera o Cristian Baldión.`,
+      '  1. Revise el PR antes: `cd codigo/<repo> && gh pr view <n>` y `cd codigo/<repo> && gh pr checks <n>`. Si el CI tiene fallas, dígalas en su respuesta antes de fusionar. Si trae SQL (migraciones, `.sql`, cambios de esquema) o toca `prisma/` o `package.json`, avíselo: el SQL NO lo aplica usted.',
+      '  2. Fusione con el comando SOLO, sin encadenar nada más: `cd codigo/<repo> && gh pr merge <n> --merge --admin`. Nunca `--delete-branch`, `--squash` ni `--auto`. Un control revisa que la base del PR sea la rama de pruebas; si lo niega, diga el motivo y deje el PR abierto.',
+      '  3. Después revise el despliegue una o dos veces con `cd codigo/<repo> && gh run list --branch <rama de pruebas> --limit 3` (sin `--watch`) y diga en su respuesta el PR, el commit de la fusión y el estado del despliegue.',
+      '  4. Si tiene el conector de Teams de desarrollo, publique el aviso 🧪 TESTING como en su chat; si no, deje en su respuesta el bloque listo para copiar.'
+    );
+  } else {
+    const testingNote = mergeAuthors.length ? ` Los pases a la rama de PRUEBAS los pueden pedir en este hilo ${mergeAuthors.join(' o ')}.` : '';
+    l.push(
+      `- **Este turno NO está autorizado para pases** (autores según el servidor: ${autores.join(', ') || 'desconocido'}). \`gh pr merge\` y \`gh workflow run\` están bloqueados. Si le piden fusionar o desplegar, RECHÁCELO con amabilidad, diga que solo lo autorizan Nicolás Rivera o Cristian Baldión escribiendo ellos mismos en este hilo, y deje el PR abierto.${testingNote}`
     );
   }
   return l.join('\n');
