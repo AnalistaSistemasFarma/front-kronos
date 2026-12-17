@@ -268,7 +268,8 @@ function NewRequestForm({ company }: { company: SgcCompanyAccess }) {
 
 export default function SgcNewRequestPage() {
   return (
-    <SgcShell section='Nueva solicitud documental' subtitle='Paso 0 del flujo documental: registre la necesidad y su justificación.'>
+    <SgcShell
+      icon={<IconFilePlus size={24} stroke={2} />} section='Nueva solicitud documental' subtitle='Paso 0 del flujo documental: registre la necesidad y su justificación.'>
       {(company) => <NewRequestForm company={company} />}
     </SgcShell>
   );

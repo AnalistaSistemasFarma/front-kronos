@@ -266,7 +266,7 @@ function DocumentCards({ company }: { company: SgcCompanyAccess }) {
 
 export default function SgcDocumentalPage() {
   return (
-    <SgcShell layout='panel'>
+    <SgcShell>
       {(company) => (
         <div className={sgcPanelStyles.hub} data-testid='sgc-hub'>
           {/* Sprint 9: «Mis pendientes del SGC» (in-app notices instead of e-mails). */}

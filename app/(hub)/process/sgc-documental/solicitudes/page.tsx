@@ -81,6 +81,7 @@ function RequestList({ company }: { company: SgcCompanyAccess }) {
 export default function SgcRequestsPage() {
   return (
     <SgcShell
+      icon={<IconFilePlus size={24} stroke={2} />}
       section='Solicitudes documentales'
       subtitle='Nuevo documento, nueva versión o modificación, con su flujo de elaboración, revisión y aprobación.'
       actions={(company) =>

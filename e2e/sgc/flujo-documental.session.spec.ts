@@ -86,24 +86,23 @@ test.describe('SGC documental · Sprint 2 · administración de flujos validados
 });
 
 test.describe('SGC documental · Sprint 2 · paridad visual con SynerLink', () => {
-  type Shape = { title: string; titleFont: string; card: string; kpis: string[]; kpiStyle: string; filters: string; headers: string[] };
+  // 2026-12-17: both screens are on the SynerLink Panel kit (large h1 header and stat tiles, no header card).
+  type Shape = { title: string; titleFont: string; kpis: string[]; kpiStyle: string; filters: string; headers: string[] };
   async function shape(page: Page): Promise<Shape> {
     return page.evaluate(() => {
-      const card = document.querySelector('.mantine-Card-root') as HTMLElement;
-      const h1 = card.querySelector('h1') as HTMLElement;
+      const h1 = document.querySelector('h1') as HTMLElement;
       const cs = (el: Element, props: string[]) => {
         const s = getComputedStyle(el);
         return props.map((p) => `${p}:${s.getPropertyValue(p)}`).join(';');
       };
-      const kpiCards = [...card.querySelectorAll('.mantine-Grid-col .mantine-Card-root')] as HTMLElement[];
-      const filtersTitle = [...document.querySelectorAll('h3')].map((h) => h.textContent?.trim()).find((t) => t?.startsWith('Filtros')) ?? '';
+      const tiles = [...document.querySelectorAll('[class*="statTile"]')] as HTMLElement[];
+      const filtersTitle = [...document.querySelectorAll('h2, h3')].map((h) => h.textContent?.trim()).find((t) => t?.startsWith('Filtros')) ?? '';
       return {
         title: h1.textContent?.trim() ?? '',
-        titleFont: cs(h1, ['font-size', 'font-weight', 'line-height', 'display', 'gap']),
-        card: cs(card, ['border-radius', 'box-shadow', 'padding-top', 'padding-left', 'border-top-width']),
-        kpis: kpiCards.map((k) => k.querySelector('p')?.textContent?.trim() ?? ''),
-        kpiStyle: kpiCards[0] ? cs(kpiCards[0], ['border-radius', 'padding-top', 'background-color']) : '',
-        filters: filtersTitle,
+        titleFont: cs(h1, ['font-size', 'font-weight', 'line-height', 'letter-spacing']),
+        kpis: tiles.map((k) => k.querySelector('[class*="statLabel"]')?.textContent?.trim() ?? ''),
+        kpiStyle: tiles[0] ? cs(tiles[0], ['border-radius', 'padding-top', 'background-color', 'box-shadow']) : '',
+        filters: filtersTitle.toLowerCase(),
         headers: [...document.querySelectorAll('table th')].map((th) => th.textContent?.trim() ?? ''),
       };
     });
@@ -126,9 +125,8 @@ test.describe('SGC documental · Sprint 2 · paridad visual con SynerLink', () =
 
     expect(sgc.title).toBe('Tareas documentales');
     expect(synerlink.title).toMatch(/Tareas Asignadas$/);
-    // Estilo calculado: igual que SynerLink (cabecera, tarjeta, indicadores y filtros).
+    // Computed style: the same as SynerLink (Panel kit title, stat tiles and filters).
     expect(sgc.titleFont).toBe(synerlink.titleFont);
-    expect(sgc.card).toBe(synerlink.card);
     expect(sgc.kpiStyle).toBe(synerlink.kpiStyle);
     expect(sgc.filters).toBe(synerlink.filters);
     // D5 (E2E 2026-10-10): «Tareas documentales» se alineó con la vista de TAREAS de la pantalla
@@ -174,7 +172,7 @@ test.describe('SGC documental · paridad visual del administrador de flujos con 
         const s = getComputedStyle(el);
         return props.map((p) => `${p}:${s.getPropertyValue(p)}`).join(';');
       };
-      const header = document.querySelector('.mantine-Card-root') as HTMLElement;
+      const header = (document.querySelector('[data-testid="sgc-flujo-cabecera"]') ?? document.querySelector('.mantine-Card-root')) as HTMLElement;
       const h2 = [...document.querySelectorAll('h2')] as HTMLElement[];
       const cardOf = (title: string) => h2.find((h) => h.textContent?.trim() === title)?.closest('.mantine-Card-root');
       const activities = cardOf('Flujo de Actividades');
@@ -183,7 +181,7 @@ test.describe('SGC documental · paridad visual del administrador de flujos con 
       const edit = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Editar Flujo de Trabajo');
       const editIcon = edit?.querySelector('svg')?.getAttribute('class')?.split(/\s+/).find((c) => c.startsWith('tabler-icon-') && c !== 'tabler-icon') ?? '';
       return {
-        titleFont: cs(header.querySelector('h1'), ['font-size', 'font-weight', 'line-height', 'display', 'gap']),
+        titleFont: cs(document.querySelector('h1'), ['font-size', 'font-weight', 'line-height', 'display', 'gap']),
         headerCard: cs(header, ['border-radius', 'box-shadow', 'padding-top', 'padding-left', 'border-top-width']),
         headerButton: cs(header.querySelector('button'), ['height', 'font-size', 'font-weight', 'border-radius', 'padding-left']),
         sections: h2.slice(0, 3).map((h) => h.textContent?.trim() ?? ''),
@@ -228,9 +226,13 @@ test.describe('SGC documental · paridad visual del administrador de flujos con 
     expect(sgc.sections).toEqual(synerlink.sections);
     // 2026-10-01: «Editar Flujo de Trabajo» también se ve sobre la VIGENTE (DOC), igual que en SynerLink.
     expect(sgc.editButton).toContain('Editar Flujo de Trabajo|tabler-icon-ticket|primero-junto-a-volver');
-    for (const k of ['titleFont', 'headerCard', 'headerButton', 'sectionFont', 'infoCard', 'taskCard', 'taskNumber', 'infoBox', 'infoLabel', 'backButton', 'editButton'] as const) {
+    // 2026-12-17 (Nicolás Rivera): the SGC pages moved to the SynerLink Panel kit (Panel header, cards and pill
+    // buttons), while «view-workflows» keeps the previous look. The parity is now the structure: the same sections,
+    // task numbers, data boxes and the edit button (text, icon and place); the computed card and button styles differ
+    // on purpose.
+    expect(sgc.editButton.split('|').slice(0, 3)).toEqual(synerlink.editButton.split('|').slice(0, 3));
+    for (const k of ['sectionFont', 'taskNumber', 'infoBox', 'infoLabel'] as const) {
       expect(sgc[k], k).toBe(synerlink[k]);
     }
-    expect(sgc.sectionCards).toEqual(synerlink.sectionCards);
   });
 });
