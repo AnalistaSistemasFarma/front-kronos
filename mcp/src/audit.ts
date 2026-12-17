@@ -18,6 +18,12 @@ export interface AuditEvent {
   outcome: 'ok' | 'error' | 'denied';
   rows?: number;
   error?: string;
+  /** Read scope of the call (src/requesterScope.ts). */
+  readScope?: string;
+  /** user.id of the person on whose behalf a requester-scoped read ran (never personal data values). */
+  onBehalfOf?: string;
+  /** Agent role scope name, when configured. */
+  agentRole?: string | null;
 }
 
 export interface AuditLogger {
