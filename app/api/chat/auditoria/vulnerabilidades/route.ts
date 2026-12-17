@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { canAuditAgents, getAuditScope } from "../../../../../lib/chat/audit-access";
-import { badRequest, jsonNoStore, NO_STORE, resolveSessionUser, serverError, unauthorized } from "../../../../../lib/chat/http";
+import { badRequest, jsonNoStore, NO_STORE, serverError, unauthorized } from "../../../../../lib/chat/http";
+import { resolveAuditSessionUser } from "../../../../../lib/agent-audit/step-up";
 import { isCollectorRequest } from "../../../../../lib/agent-audit/collector-auth";
 import { leerVulns, publicarEscaneo, VulnsNoDisponible } from "../../../../../lib/agent-audit/vulns-db";
 import { parsePublicacionVulns, VulnValidacionError } from "../../../../../lib/agent-audit/vulns-rules";
@@ -15,7 +16,7 @@ export const dynamic = "force-dynamic";
 const MAX_BODY = 25 * 1024 * 1024;
 
 async function soloAdministracion() {
-  const user = await resolveSessionUser();
+  const user = await resolveAuditSessionUser();
   if (!user) return { error: unauthorized() };
   if (!(await canAuditAgents(user.email)) || !(await getAuditScope(user.email)).all)
     return { error: jsonNoStore({ error: "Las vulnerabilidades solo las ve la administración." }, { status: 403 }) };

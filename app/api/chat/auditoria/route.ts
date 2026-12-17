@@ -7,7 +7,8 @@ import {
   getAuditScope,
   getAuditTextScope,
 } from '../../../../lib/chat/audit-access';
-import { jsonNoStore, resolveSessionUser, serverError, unauthorized } from '../../../../lib/chat/http';
+import { jsonNoStore, serverError, unauthorized } from '../../../../lib/chat/http';
+import { resolveAuditSessionUser } from '../../../../lib/agent-audit/step-up';
 import { consumoTurnosPor } from '../../../../lib/chat/turn-usage-sums';
 
 export const dynamic = 'force-dynamic';
@@ -67,7 +68,7 @@ function fecha(raw: string | null): Date | null {
 
 export async function GET(request: NextRequest) {
   try {
-    const user = await resolveSessionUser();
+    const user = await resolveAuditSessionUser();
     if (!user) return unauthorized();
 
     if (!(await canAuditAgents(user.email))) {

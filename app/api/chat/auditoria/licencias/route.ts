@@ -1,13 +1,7 @@
 import { NextRequest } from "next/server";
 import { canAuditAgents, getAuditScope } from "../../../../../lib/chat/audit-access";
-import {
-  badRequest,
-  jsonNoStore,
-  readJsonBody,
-  resolveSessionUser,
-  serverError,
-  unauthorized,
-} from "../../../../../lib/chat/http";
+import { badRequest, jsonNoStore, readJsonBody, serverError, unauthorized } from "../../../../../lib/chat/http";
+import { resolveAuditSessionUser } from "../../../../../lib/agent-audit/step-up";
 import {
   asignarAgente,
   guardarLicencia,
@@ -29,7 +23,7 @@ export const dynamic = "force-dynamic";
  */
 
 async function soloAdministracion() {
-  const user = await resolveSessionUser();
+  const user = await resolveAuditSessionUser();
   if (!user) return { error: unauthorized() };
   if (!(await canAuditAgents(user.email)) || !(await getAuditScope(user.email)).all)
     return {

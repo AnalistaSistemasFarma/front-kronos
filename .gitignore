@@ -78,3 +78,6 @@ scripts/_backup-*
 
 # Respaldos locales de scripts (traen datos personales: Habeas Data). Nunca al repositorio.
 scripts/_backup-*
+
+# Agent audit module PIN hash (written on the server by scripts/agent-audit/set-pin.mjs)
+agent-audit-pin.hash
