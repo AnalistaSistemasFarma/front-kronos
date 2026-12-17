@@ -106,7 +106,7 @@ test('config: HILOS_CONECTORES_AGENTE_* validan rutas y no aceptan el config ais
   assert.throws(() => cargarConfig({ ...base, HILOS_CONECTORES_AGENTE_CONFIG_DIR: path.join(d, 'no-existe') }), /no tiene .claude.json/);
   assert.throws(() => cargarConfig({ ...base, HILOS_CONECTORES_AGENTE_CONFIG_DIR: conf, HILOS_CONECTORES_AGENTE_ENV: 'x.env' }), /ruta absoluta/);
   const cfg = cargarConfig({ ...base, HILOS_CONECTORES_AGENTE_CONFIG_DIR: conf, HILOS_CONECTORES_AGENTE_ENV: env, HILOS_CONECTORES_AGENTE_PROYECTO: vault, HILOS_CONECTORES_AGENTE_EXCLUIR: 'a, b' });
-  assert.deepEqual(cfg.conectoresAgente, { configDir: conf, envArchivo: env, proyectoDir: vault, excluir: ['a', 'b'], engramProyecto: null, engramBin: null, engramDataDir: null, engramPort: null });
+  assert.deepEqual(cfg.conectoresAgente, { configDir: conf, envArchivo: env, proyectoDir: vault, excluir: ['a', 'b'], engramProyecto: null, engramBin: null, engramDataDir: null, engramPort: null, home: null });
   assert.equal(cargarConfig({ ...base, HILOS_CONECTORES_AGENTE_CONFIG_DIR: conf, HILOS_CONECTORES_AGENTE_ENGRAM_PROYECTO: 'gsslatam-graph' }).conectoresAgente.engramProyecto, 'gsslatam-graph');
   assert.throws(() => cargarConfig({ ...base, HILOS_CONECTORES_AGENTE_CONFIG_DIR: conf, HILOS_CONECTORES_AGENTE_ENGRAM_PROYECTO: '../x y' }), /ENGRAM_PROYECTO/);
   const listo = conectoresAgenteListo(cfg);
@@ -251,4 +251,37 @@ test('coincideNegada: exact tool, whole server and wildcard', async () => {
   assert.ok(coincideNegada('mcp__sp__usuarios_x', 'mcp__sp__usuarios_*'));
   assert.ok(!coincideNegada('mcp__sp__correo', 'mcp__sp__usuarios_*'));
   assert.ok(!coincideNegada('mcp__sp__b', 'mcp__sp__a'));
+});
+
+test('withAgentHome: agent stdio servers get the chat HOME (code turns use home-codigo); explicit HOME and http servers untouched', async () => {
+  const { withAgentHome } = await import('../src/conectores-agente.mjs');
+  const out = withAgentHome(
+    {
+      pa: { command: '/x/node', args: ['i.js'] },
+      own: { command: '/x/node', env: { HOME: '/keep', A: '1' } },
+      web: { type: 'http', url: 'https://example.invalid/mcp' },
+    },
+    '/Users/agent'
+  );
+  assert.equal(out.pa.env.HOME, '/Users/agent');
+  assert.deepEqual(out.own.env, { HOME: '/keep', A: '1' });
+  assert.equal(out.web.env, undefined);
+  assert.deepEqual(withAgentHome({ a: { command: 'x' } }, null), { a: { command: 'x' } });
+});
+
+test('prepararConectoresAgente: the turn mcp.json carries HOME for agent stdio servers (cfg.home)', () => {
+  const d = mkdtempSync(path.join(tmpdir(), "ca-home-"));
+  const conf = path.join(d, 'conf');
+  mkdirSync(conf);
+  writeFileSync(path.join(conf, '.claude.json'), JSON.stringify({ mcpServers: { powerautomate: { command: '/n/node', args: ['pa.js'] } } }));
+  const a = prepararConectoresAgente({ cfg: { hilosDir: d, conectoresAgente: { configDir: conf, home: '/Users/realhome' } }, idConversation: 218, ahora: 2 });
+  const written = JSON.parse(readFileSync(a.rutaMcp, 'utf8'));
+  assert.equal(written.mcpServers.powerautomate.env.HOME, '/Users/realhome');
+});
+
+test('failedAgentConnectors: only agent servers whose init status is not connected/pending', async () => {
+  const { failedAgentConnectors } = await import('../src/conectores-agente.mjs');
+  const init = { type: 'system', subtype: 'init', mcp_servers: [{ name: 'powerautomate', status: 'failed' }, { name: 'zoe-flujos', status: 'connected' }, { name: 'synerlink-hilos', status: 'failed' }, { name: 'p2', status: 'pending' }] };
+  assert.deepEqual(failedAgentConnectors(init, ['powerautomate', 'zoe-flujos', 'p2']), [{ name: 'powerautomate', status: 'failed' }]);
+  assert.deepEqual(failedAgentConnectors({ type: 'assistant' }, ['powerautomate']), []);
 });
