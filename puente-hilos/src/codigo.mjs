@@ -39,13 +39,14 @@ import { ErrorConfig } from './config.mjs';
 import { encodeConfig } from './hook-merge-testing.mjs';
 
 /** Hook PreToolUse que deja a los SUBAGENTES solo git de lectura (hook-subagentes.mjs). */
-export function hooksCodigo(nodeBin = process.execPath, { mergeTesting = [] } = {}) {
+export function hooksCodigo(nodeBin = process.execPath, { mergeTesting = [], createBases = null } = {}) {
   const script = fileURLToPath(new URL('./hook-subagentes.mjs', import.meta.url));
   const preToolUse = [{ matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: `"${nodeBin}" "${script}"`, timeout: 10 }] }];
   // Merge into testing (2026-12-17): the hook checks the PR base before `gh pr merge` runs.
-  if (mergeTesting.length) {
+  // Strict guard (createBases): the same hook checks the base of `gh pr create`.
+  if (mergeTesting.length || createBases?.length) {
     const mergeHook = fileURLToPath(new URL('./hook-merge-testing.mjs', import.meta.url));
-    const config = encodeConfig({ repos: mergeTesting.map((r) => ({ name: r.nombre, github: r.github, testingBranch: r.ramaPruebas, worktree: r.worktree ?? null })) });
+    const config = encodeConfig({ repos: mergeTesting.map((r) => ({ name: r.nombre, github: r.github, testingBranch: r.ramaPruebas, worktree: r.worktree ?? null })), ...(createBases?.length ? { createBases } : {}) });
     preToolUse.push({ matcher: 'Bash', hooks: [{ type: 'command', command: `"${nodeBin}" "${mergeHook}" ${config}`, timeout: 30 }] });
   }
   return { PreToolUse: preToolUse };
@@ -509,12 +510,13 @@ export function permisosCodigo({ repos, autorizado, pases, cwd = null, strict = 
   // Strict guard (2026-11-11, Zoe; HILOS_GUARDIA_ESTRICTA=si). Without production passes a PR is
   // opened only against the repo's testing branch, a PR base cannot be changed and there are no
   // long --watch waits (same rule as Kepler's guard). Ported from the on-site patch on 2026-12-17.
+  // The base of `gh pr create` is checked by hook-merge-testing.mjs (createBases), in any flag
+  // order: a permission pattern cannot say "contains --base testing" and the old deny rule
+  // `gh pr create * --base *` blocked `gh pr create --draft --base testing` (2026-12-17).
   if (strict && !puedePasar) {
-    const bases = [...new Set(repos.map((r) => r.ramaPruebas))];
-    for (let i = permitidas.length - 1; i >= 0; i--) if (/gh pr create|gh run watch/.test(permitidas[i])) permitidas.splice(i, 1);
-    for (const b of bases) permitidas.push(`Bash(gh pr create --base ${b} *)`, `Bash(cd codigo/* && gh pr create --base ${b} *)`);
+    for (let i = permitidas.length - 1; i >= 0; i--) if (/gh run watch/.test(permitidas[i])) permitidas.splice(i, 1);
     for (const pre of ['', '* ']) {
-      prohibidas.push(`Bash(${pre}gh pr create * --base *)`, `Bash(${pre}gh pr create *--base=*)`, `Bash(${pre}gh pr create * -B *)`, `Bash(${pre}gh pr create -B*)`, `Bash(${pre}gh pr create *--repo*)`, `Bash(${pre}gh pr create * -R *)`);
+      prohibidas.push(`Bash(${pre}gh pr create *--repo*)`, `Bash(${pre}gh pr create * -R *)`);
       prohibidas.push(`Bash(${pre}gh pr edit * --base*)`, `Bash(${pre}gh pr edit * -B *)`, `Bash(${pre}gh run watch*)`);
     }
     prohibidas.push('Bash(*--watch*)');

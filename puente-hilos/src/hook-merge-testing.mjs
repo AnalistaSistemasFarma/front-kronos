@@ -13,8 +13,13 @@
  * Claude Code permission rules cannot see the PR base, so this hook checks it
  * with `gh pr view` before the command runs. Everything fails closed.
  *
+ * Strict guard (same hook): `gh pr create` must name its base explicitly and the
+ * base must be one of the testing branches, in ANY flag order. Before this the
+ * rule was a permission pattern that only matched `gh pr create --base testing …`
+ * as the first flag, so `gh pr create --draft --base testing …` was denied.
+ *
  * Usage (from the hook settings): node hook-merge-testing.mjs <base64 JSON>
- *   JSON = { repos: [{ name, github, testingBranch, worktree }] }
+ *   JSON = { repos: [{ name, github, testingBranch, worktree }], createBases?: ["testing", …] }
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
@@ -23,6 +28,64 @@ import { fileURLToPath } from 'node:url';
 /** Heads that are never merged into testing from a thread (promotion branches). */
 const FORBIDDEN_HEADS = new Set(['main', 'master', 'production', 'develop', 'testing', 'Testing']);
 const MERGE_RE = /(^|[^A-Za-z0-9_-])gh\s+pr\s+merge(\s|$)/;
+const CREATE_RE = /(^|[^A-Za-z0-9_-])gh\s+pr\s+create(\s|$)/;
+
+/**
+ * Splits a shell command into segments of words, honoring single and double quotes.
+ * Returns null on anything it cannot read safely (unbalanced quotes, $( ), backticks).
+ */
+export function shellSegments(command) {
+  const segments = [[]];
+  let word = null;
+  let quote = null;
+  const s = String(command ?? '');
+  const push = () => {
+    if (word !== null) segments[segments.length - 1].push(word);
+    word = null;
+  };
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      else if (quote === '"' && (ch === '`' || (ch === '$' && s[i + 1] === '('))) return null;
+      else word = (word ?? '') + ch;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      word = word ?? '';
+    } else if (ch === '`' || (ch === '$' && s[i + 1] === '(')) return null;
+    else if (/\s/.test(ch)) push();
+    else if (ch === ';' || ch === '|' || ch === '&' || ch === '\n') {
+      push();
+      if (segments[segments.length - 1].length) segments.push([]);
+    } else word = (word ?? '') + ch;
+  }
+  if (quote) return null;
+  push();
+  return segments.filter((x) => x.length);
+}
+
+/** Strict guard decision for `gh pr create`. null = allowed by the hook. */
+export function decideCreate(command, bases) {
+  const segments = shellSegments(command);
+  if (!segments) return deny('Could not read the command safely; write `gh pr create` without $( ) or backticks.');
+  for (const words of segments) {
+    if (words[0] !== 'gh' || words[1] !== 'pr' || words[2] !== 'create') continue;
+    const found = [];
+    for (let i = 3; i < words.length; i++) {
+      const w = words[i];
+      if (w === '--base' || w === '-B') found.push(words[i + 1] ?? '');
+      else if (w.startsWith('--base=')) found.push(w.slice('--base='.length));
+      else if (/^-B./.test(w)) found.push(w.slice(2));
+      else if (w === '--repo' || w === '-R' || w.startsWith('--repo=') || /^-R./.test(w)) return deny('From a project thread `gh pr create` runs inside the repo folder, without --repo.');
+    }
+    if (found.length === 0) return deny(`Name the base explicitly: \`gh pr create --base ${bases[0] ?? 'testing'} …\`. Without it gh would use the production branch.`);
+    const wrong = found.find((b) => !bases.includes(b));
+    if (wrong !== undefined) return deny(`From a project thread a PR only goes to the testing branch (${bases.join(', ')}), not to ${wrong || '(empty)'}. Production passes are authorized only by Nicolás Rivera or Cristian Baldión.`);
+  }
+  return null;
+}
 
 function deny(reason) {
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } };
@@ -91,7 +154,12 @@ function viewPr(github, number) {
 export function decide(input, config, { view = viewPr } = {}) {
   if (input?.tool_name !== 'Bash') return null;
   const command = String(input.tool_input?.command ?? '');
+  if (Array.isArray(config.createBases) && CREATE_RE.test(command)) {
+    const d = decideCreate(command, config.createBases);
+    if (d) return d;
+  }
   if (!MERGE_RE.test(command)) return null;
+  if (!config.repos?.length) return null; // no merge rights: the permission rules deny it
   if (input.agent_id) return deny('Only the main assistant can merge.');
   const usage = 'Merge into the testing branch alone, with no other command: `cd codigo/<repo> && gh pr merge <n> --merge --admin` (never --delete-branch, --squash or --auto).';
   const parsed = parseMergeCommand(command);
@@ -122,7 +190,8 @@ function main() {
     return;
   }
   // Not a merge: no opinion, even if the config were broken.
-  if (input?.tool_name !== 'Bash' || !MERGE_RE.test(String(input.tool_input?.command ?? ''))) return;
+  const command = String(input?.tool_input?.command ?? '');
+  if (input?.tool_name !== 'Bash' || !(MERGE_RE.test(command) || CREATE_RE.test(command))) return;
   try {
     config = decodeConfig(process.argv[2]);
   } catch {
