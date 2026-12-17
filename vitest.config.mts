@@ -57,6 +57,8 @@ export default defineConfig({
       'app/api/health-records/**/*.test.ts',
       // `app/api/virtual-warehouses/**`: Virtual warehouses (session, company grant, geometry parsing).
       'app/api/virtual-warehouses/**/*.test.ts',
+      // `app/api/security/**`: agent audit module PIN unlock (step-up, lockout, attempt log, 2026-12-17).
+      'app/api/security/**/*.test.ts',
       'components/sgc/**/*.test.ts',
       // Medidor del consumo de Anthropic en Proyectos (render del marcado, 2026-10-22).
       'components/proyectos/**/*.test.ts',

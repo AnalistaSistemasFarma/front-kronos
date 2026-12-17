@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { encode } from 'next-auth/jwt';
+import { addUnlockCookie, ciPinHash, unlockToken } from './agent-audit-unlock';
 
 /**
  * Hoja de vida completa del agente (incremento 1, 2026-10-20).
@@ -26,6 +27,8 @@ async function sesion(context: BrowserContext, baseURL: string) {
   });
   const u = new URL(baseURL);
   await context.addCookies([{ name: 'next-auth.session-token', value: token, domain: u.hostname, path: '/', httpOnly: true, sameSite: 'Lax' }]);
+  // The module also needs the PIN unlock (step-up, 2026-12-17): signed like the session JWT.
+  await addUnlockCookie(context, baseURL, await unlockToken(SECRET!, 'u-qa'));
 }
 
 const dia = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString().slice(0, 10);
@@ -198,7 +201,7 @@ test.describe('Hoja de vida del agente · sin sesión', () => {
 });
 
 test.describe('Hoja de vida del agente · con sesión y API simulado', () => {
-  test.skip(!SECRET || REMOTO, 'Requiere NEXTAUTH_SECRET del servidor local (CI) para firmar la sesión de prueba.');
+  test.skip(!SECRET || REMOTO || !ciPinHash(), 'Requiere NEXTAUTH_SECRET y AGENT_AUDIT_PIN_FILE del servidor local (CI) para firmar la sesión de prueba.');
 
   test.beforeEach(async ({ context, baseURL }) => {
     await sesion(context, baseURL!);

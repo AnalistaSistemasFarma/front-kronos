@@ -3,14 +3,8 @@ import {
   canConfigureAgents,
   getAuditScope,
 } from '../../../../../../../../lib/chat/audit-access';
-import {
-  badRequest,
-  jsonNoStore,
-  readJsonBody,
-  resolveSessionUser,
-  serverError,
-  unauthorized,
-} from '../../../../../../../../lib/chat/http';
+import { badRequest, jsonNoStore, readJsonBody, serverError, unauthorized } from '../../../../../../../../lib/chat/http';
+import { resolveAuditSessionUser } from '../../../../../../../../lib/agent-audit/step-up';
 import { EntradaInvalidaError, validarEstadoHallazgo } from '../../../../../../../../lib/agent-audit/cv-completa';
 import { cambiarEstadoHallazgoExterno, VinculoError } from '../../../../../../../../lib/agent-audit/cv-completa-db';
 
@@ -24,7 +18,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function PATCH(request: Request, { params }: { params: Promise<{ code: string; id: string }> }) {
   try {
-    const user = await resolveSessionUser();
+    const user = await resolveAuditSessionUser();
     if (!user) return unauthorized();
     if (!(await canConfigureAgents(user.email))) {
       return jsonNoStore(
