@@ -171,7 +171,11 @@ export function jsonParaCodigo(politica, archivo, idProject) {
   const bajoDemanda = archivo?.proyectos?.[String(idProject)]?.bajoDemanda === true;
   // Igual con la terminal completa de operadores (bandera del Mac, codigo.mjs).
   const terminalCompleta = archivo?.proyectos?.[String(idProject)]?.terminalCompleta === true;
+  // Merge into testing (2026-12-17): Mac-local block, kept only for the repos of this turn.
+  const mergeLocal = archivo?.mergeTesting;
+  const mergeRepos = Array.isArray(mergeLocal?.repos) ? mergeLocal.repos.filter((n) => nombres.includes(n)) : [];
   return {
+    ...(mergeRepos.length && Array.isArray(mergeLocal.authors) ? { mergeTesting: { authors: mergeLocal.authors, repos: mergeRepos } } : {}),
     operadoresPases: operadores,
     repos,
     proyectos: { [String(idProject)]: { repos: nombres, nivel: 2, pases: politica.pases && operadores.length > 0, ...(bajoDemanda ? { bajoDemanda: true } : {}), ...(terminalCompleta ? { terminalCompleta: true } : {}) } },

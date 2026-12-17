@@ -169,21 +169,27 @@ export function prepararCodigoTurno({ cfg, idProject, idConversation, rutas, lot
   }
   const worktrees = preparar({ repos: aMontar, rutas, idProject, idConversation, envGit }).map((w) => ({ ...w, dependencias: w.dependencias ?? estadoDependencias(w.worktree) }));
   const cacheNpm = rutaCacheNpm(cfg.hilosDir); // la crea prepararHomeCodigo
-  const permisos = terminal ? permisosTerminalCompleta({ repos: worktrees, pases: proyecto.pases, cwd: rutas.cwd }) : permisosCodigo({ repos: worktrees, autorizado, pases: proyecto.pases, cwd: rutas.cwd });
+  // Merge into testing (2026-12-17): authors and repos from the Mac-local mergeTesting block.
+  const mergeAuthors = vinculos.mergeTesting?.authors ?? [];
+  const mergeTurn = !terminal && vinculos.mergeTesting ? turnoAutorizado(lote, mergeAuthors).autorizado : false;
+  const mergeTesting = mergeTurn ? worktrees.filter((w) => vinculos.mergeTesting.repos.includes(w.nombre)) : [];
+  const strict = cfg.guardiaEstricta === true || process.env.HILOS_GUARDIA_ESTRICTA === 'si'; // english-check-ignore: legacy env var
+  const permisos = terminal ? permisosTerminalCompleta({ repos: worktrees, pases: proyecto.pases, cwd: rutas.cwd }) : permisosCodigo({ repos: worktrees, autorizado, pases: proyecto.pases, cwd: rutas.cwd, strict, mergeTesting });
   return {
     ...permisos,
+    mergeTesting: permisos.puedePasar ? [] : mergeTesting,
     autorizado,
     autores,
     worktrees,
     token,
     // Terminal completa: sin sandbox y con la casa real (llaves SSH), como el Orus principal.
-    sandbox: terminal ? { enabled: false } : sandboxCodigo({ worktrees, homeReal: cfg.home, homeCodigo, hilosDir: cfg.hilosDir, secretos: [cfg.githubTokenArchivo, ...secretosConectores(cfg), ...secretosPruebas(cfg), ...secretosConectoresAgente(cfg)], cacheNpm }),
+    sandbox: terminal ? { enabled: false } : sandboxCodigo({ worktrees, homeReal: cfg.home, homeCodigo, hilosDir: cfg.hilosDir, secretos: [cfg.githubTokenArchivo, ...secretosConectores(cfg), ...secretosPruebas(cfg), ...secretosConectoresAgente(cfg), ...(strict && cfg.conectoresAgente?.configDir ? [path.dirname(cfg.conectoresAgente.configDir)] : [])], cacheNpm }),
     entorno: terminal ? { ...entornoCodigo({ token, homeCodigo, cacheNpm }), HOME: cfg.home } : entornoCodigo({ token, homeCodigo, cacheNpm }),
-    hooks: hooksCodigo(),
+    hooks: hooksCodigo(process.execPath, { mergeTesting: permisos.puedePasar ? [] : mergeTesting, createBases: strict && !permisos.puedePasar && !terminal ? [...new Set(worktrees.map((w) => w.ramaPruebas))] : null }),
     disponibles,
     bajoDemanda: proyecto.bajoDemanda,
     bloque:
-      (worktrees.length ? textoCodigo({ worktrees, autorizado, puedePasar: permisos.puedePasar, autores, operadores: vinculos.operadores, equipo: conEquipo }) : '') +
+      (worktrees.length ? textoCodigo({ worktrees, autorizado, puedePasar: permisos.puedePasar, autores, operadores: vinculos.operadores, equipo: conEquipo, mergeTesting: permisos.puedePasar ? [] : mergeTesting, mergeAuthors }) : '') +
       (terminal && completo !== true ? `\n${textoTerminalCompleta({ autores })}` : '') +
       (proyecto.bajoDemanda ? `\n${textoIndiceRepos({ disponibles, montados: worktrees })}` : ''),
   };
@@ -450,7 +456,7 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
         } else if (codigo) {
           if (codigo.bajoDemanda) indiceRepos = codigo;
           log(
-            `conversación ${idConversation}: código ${codigo.worktrees.map((w) => `${w.nombre}@${w.rama}`).join(', ') || '(ningún repo montado)'}; pases ${codigo.puedePasar ? 'AUTORIZADOS' : 'no'}${codigo.terminalCompleta ? '; TERMINAL COMPLETA (sin sandbox)' : ''} (autores: ${codigo.autores.join(', ')}).`
+            `conversación ${idConversation}: código ${codigo.worktrees.map((w) => `${w.nombre}@${w.rama}`).join(', ') || '(ningún repo montado)'}; pases ${codigo.puedePasar ? 'AUTORIZADOS' : 'no'}${codigo.mergeTesting?.length ? `; merge to testing: ${codigo.mergeTesting.map((w) => w.nombre).join(', ')}` : ''}${codigo.terminalCompleta ? '; TERMINAL COMPLETA (sin sandbox)' : ''} (autores: ${codigo.autores.join(', ')}).`
           );
         }
       } catch (e) {
