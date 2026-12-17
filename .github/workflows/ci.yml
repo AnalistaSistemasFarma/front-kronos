@@ -224,6 +224,8 @@ jobs:
           NEXTAUTH_SECRET: ci-e2e-secret-no-real
           NEXTAUTH_URL: http://127.0.0.1:3100
           DATABASE_URL: sqlserver://127.0.0.1:1;database=ci;user=ci;password=ci;trustServerCertificate=true
+          # CI-only PIN hash of the agent audit module (a throwaway PIN used nowhere else).
+          AGENT_AUDIT_PIN_FILE: e2e/fixtures/agent-audit/ci-pin-hash.txt
         run: npm run test:e2e -- --fully-parallel --shard=${{ matrix.shard }}/3
 
       - name: Upload e2e reports
