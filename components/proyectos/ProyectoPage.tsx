@@ -832,7 +832,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
         <Encabezado
           titulo={proyecto?.name ?? 'Proyecto'}
           derecha={
-            <Group gap='xs' wrap='nowrap' style={{ flexShrink: 0 }}>
+            <Group gap='xs' wrap='nowrap' className={css.headerActions}>
               <Tooltip
                 label={
                   sidebarOpen
@@ -851,11 +851,14 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
                   onClick={toggleSidebar}
                   aria-expanded={sidebarOpen}
                   data-testid='proyecto-toggle-sidebar'
+                  style={{ flexShrink: 0 }}
                 >
                   {sidebarOpen ? 'Ocultar menú' : 'Menú'}
                 </Button>
               </Tooltip>
-              <MedidorConsumo agentes={consumo} cargado={consumoCargado} />
+              <div className={css.headerMeter}>
+                <MedidorConsumo agentes={consumo} cargado={consumoCargado} />
+              </div>
             </Group>
           }
         />
