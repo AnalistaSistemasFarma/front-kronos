@@ -13,6 +13,10 @@ import { TransportBadge, TransportSummary, useItemTransport } from './TransportB
 import { sapErrorText } from '../../../../lib/purchases/sapErrorHint';
 import { sapSafeFilename, validateAttachments } from '../../../../lib/purchases/attachments';
 import { SALES_ATTACHMENT_ACCEPT, SALES_ATTACHMENT_RULES, type AttachmentFile } from '../../../../lib/sales/attachments';
+import {
+  buildServiceCode, MSG_CLIENT_WITHOUT_CODE, MSG_CLIENT_WITHOUT_SITES, MSG_SITE_WITHOUT_CODE, offerFormLayout, parseTypeRule, pickDiscount, serviceParts, serviceType, stripServiceCode,
+  type DiscountRule, type ServiceSite,
+} from '../../../../lib/sales/serviceCoding';
 
 /**
  * Oferta de venta DENTRO de «Crear Nueva Solicitud» (Mis solicitudes), debajo del
@@ -51,7 +55,12 @@ interface Line {
 type Readiness = 'loading' | 'ready' | 'no-write' | 'no-sap';
 /** Qué hace el botón al crear: enviar al flujo, guardar en borrador o pedido directo (si la empresa lo tiene). */
 type Modo = 'enviar' | 'borrador' | 'directo';
-type CompanyOptions = { pedidoDirecto: boolean; descripcionEditable: boolean; exigeOc: boolean; allowLineDiscount?: boolean };
+type CompanyOptions = { pedidoDirecto: boolean; descripcionEditable: boolean; exigeOc: boolean; allowLineDiscount?: boolean; serviceCoding?: boolean };
+/** Service codes of the chosen customer (companies with service_coding_enabled only). */
+type CodingData = {
+  clientCode: string | null; sites: ServiceSite[]; duplicates: string[]; invalid: { shipToCode: string; value: string }[];
+  discounts: DiscountRule[]; typeRule: string; today: string;
+};
 
 /** Valor de celda de ExcelJS -> valor plano. */
 function cellValue(v: ExcelJS.CellValue): unknown {
@@ -98,6 +107,9 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
   /** Puntos de entrega (direcciones de envío del cliente), como ModalLogistic de SAPSEND. */
   const [addresses, setAddresses] = useState<{ AddressName: string; Street: string; Block: string; City: string; County: string; Country: string; isDefault: boolean }[]>([]);
   const [shipTo, setShipTo] = useState('');
+  /** Service codes of the customer (Meditrack); null while not loaded or when the company does not use them. */
+  const [coding, setCoding] = useState<CodingData | null>(null);
+  const [codingError, setCodingError] = useState('');
   const [payTo, setPayTo] = useState('');
   const [lines, setLines] = useState<Line[]>([{}]);
   const [saving, setSaving] = useState(false);
@@ -130,6 +142,8 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
   }, [companyId]);
 
   const errorFor = (field: string) => errors.find((e) => e.field === field)?.error;
+  /** Meditrack pieces (site, 10-digit code, automatic discount) only for companies with service codes. */
+  const layout = offerFormLayout(opts);
   const setLine = (i: number, patch: Partial<Line>) => setLines((prev) => prev.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
   /** Precio de lista del cliente para el artículo elegido: se propone como precio de venta. */
@@ -149,7 +163,24 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
     setAddresses([]);
     setShipTo('');
     setPayTo('');
+    setCoding(null);
+    setCodingError('');
     if (!code) return;
+    // Companies with service codes: the site list (coded ship-to addresses) replaces the delivery point list.
+    if (layout.showSiteSelect) {
+      fetch(`/api/sales/service-coding?companyId=${companyId}&cardCode=${encodeURIComponent(code)}`, { cache: 'no-store' })
+        .then(async (r) => {
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(d.error || 'No se pudieron leer las sedes del cliente');
+          if (!d.enabled) return;
+          setCoding(d as CodingData);
+          const sites = (d.sites ?? []) as ServiceSite[];
+          if (preferShipTo && sites.some((x) => x.shipToCode === preferShipTo)) setShipTo(preferShipTo);
+          else if (sites.length === 1) setShipTo(sites[0].shipToCode);
+          else setShipTo('');
+        })
+        .catch((e) => setCodingError((e as Error).message));
+    }
     try {
       const r = await fetch(`/api/sales/search?companyId=${companyId}&kind=customer_detail&cardCode=${encodeURIComponent(code)}`);
       const d = await r.json();
@@ -157,7 +188,9 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
       const rows = (d.rows ?? []) as typeof addresses & { BilltoDefault?: string }[];
       setAddresses(rows);
       const def = rows.find((a) => a.isDefault) ?? (rows.length === 1 ? rows[0] : undefined);
-      if (preferShipTo && rows.some((a) => a.AddressName === preferShipTo)) setShipTo(preferShipTo);
+      if (layout.showSiteSelect) {
+        /* the site is chosen from the coded sites (above) */
+      } else if (preferShipTo && rows.some((a) => a.AddressName === preferShipTo)) setShipTo(preferShipTo);
       else if (def) setShipTo(def.AddressName);
       setPayTo(String((rows[0] as { BilltoDefault?: string } | undefined)?.BilltoDefault ?? ''));
     } catch {
@@ -270,7 +303,27 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
   };
 
   const transport = useItemTransport(companyId, lines.map((l) => l.ItemCode));
-  const lineDiscount = (l: Line) => (opts.allowLineDiscount ? Math.min(100, Math.max(0, Number(l.DiscountPercent || 0))) : 0);
+  const selectedSite = coding?.sites.find((x) => x.shipToCode === shipTo) ?? null;
+  const typeRule = parseTypeRule(coding?.typeRule);
+  /** Automatic discount of a line (service codes): from the approved table by client and category. */
+  const autoDiscount = (l: Line) => {
+    const parts = serviceParts(l.ItemCode);
+    if (!coding?.clientCode || !parts) return 0;
+    return pickDiscount(coding.discounts, coding.clientCode, parts.category, coding.today);
+  };
+  /** 10-digit code of a line, or the reason why it cannot be built. */
+  const lineCode = (l: Line): { code: string | null; problem: string | null } => {
+    if (empty(l.ItemCode)) return { code: null, problem: null };
+    const parts = serviceParts(l.ItemCode);
+    if (!parts) return { code: null, problem: 'No es un servicio codificado (5 dígitos)' };
+    const type = serviceType(parts.category, typeRule);
+    if (!type) return { code: null, problem: `Categoría ${parts.category} sin tipo de servicio` };
+    if (!coding?.clientCode) return { code: null, problem: 'Cliente sin código de servicio' };
+    if (!selectedSite) return { code: null, problem: 'Elija la sede' };
+    return { code: buildServiceCode({ type, clientCode: coding.clientCode, siteCode: selectedSite.siteCode, itemCode: String(l.ItemCode).trim() }), problem: null };
+  };
+  const lineDiscount = (l: Line) =>
+    layout.discountMode === 'automatic' ? autoDiscount(l) : layout.discountMode === 'manual' ? Math.min(100, Math.max(0, Number(l.DiscountPercent || 0))) : 0;
   const lineTotal = (l: Line) => Number(l.Quantity || 0) * Number(l.UnitPrice || 0) * (1 - lineDiscount(l) / 100);
   const total = lines.reduce((a, l) => a + lineTotal(l), 0);
   const LINES_PER_PAGE = 50;
@@ -299,7 +352,25 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
     if (!cardCode) missing.push('Cliente');
     if (!dueDate) missing.push('Fecha de entrega');
     if (opts.exigeOc && !numAtCard.trim()) missing.push('Orden de compra del cliente');
-    if (addresses.length > 0 && !shipTo) missing.push('Punto de entrega');
+    if (layout.showSiteSelect) {
+      if (!coding) {
+        toast.error(codingError || 'Espere a que carguen las sedes del cliente.');
+        return;
+      }
+      const block = !coding.clientCode ? MSG_CLIENT_WITHOUT_CODE
+        : !coding.sites.length ? MSG_CLIENT_WITHOUT_SITES
+          : coding.duplicates.length ? `El cliente tiene sedes con el mismo código en SAP (${coding.duplicates.join(', ')}).` : null;
+      if (block) {
+        toast.error(block, { duration: 10000 });
+        return;
+      }
+      if (!selectedSite) missing.push('Sede');
+      const bad = lines.map((l, i) => ({ i, p: lineCode(l).problem })).filter((x) => x.p && x.p !== 'Elija la sede');
+      if (bad.length) {
+        toast.error(`Líneas sin código de servicio: ${bad.map((x) => `línea ${x.i + 1} (${x.p})`).join(' · ')}.`, { duration: 10000 });
+        return;
+      }
+    } else if (addresses.length > 0 && !shipTo) missing.push('Punto de entrega');
     lines.forEach((l, i) => {
       if (empty(l.ItemCode)) missing.push(`Línea ${i + 1} · Artículo`);
       if (!(Number(l.Quantity) > 0)) missing.push(`Línea ${i + 1} · Cantidad`);
@@ -480,7 +551,52 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
           </Button>
         </Group>
       )}
-      {cardCode && cardName && (
+      {cardCode && cardName && layout.showSiteSelect && (
+        <Stack gap="xs">
+          {codingError && <Alert color="red" variant="light" p="xs">{codingError}</Alert>}
+          {!coding && !codingError && <Group gap="xs"><Loader size="xs" /><Text size="xs" c="dimmed">{'Cargando las sedes del cliente…'}</Text></Group>}
+          {coding && !coding.clientCode && (
+            <Alert color="red" variant="light" title="Cliente sin código de servicio">
+              El socio de negocio no tiene en SAP el ID adicional de 2 dígitos. Pídale a quien administra los clientes que lo registre antes de crear la oferta.
+            </Alert>
+          )}
+          {coding && coding.clientCode && !coding.sites.length && (
+            <Alert color="red" variant="light" title="Sede sin código">
+              El cliente no tiene sedes con código: en SAP, ninguna dirección de entrega tiene &quot;Nombre de dirección 2&quot; de 2 dígitos.
+            </Alert>
+          )}
+          {coding && coding.duplicates.length > 0 && (
+            <Alert color="red" variant="light" title="Códigos de sede repetidos">
+              En SAP hay varias direcciones de entrega de este cliente con el mismo código de sede ({coding.duplicates.join(', ')}). Corrija &quot;Nombre de dirección 2&quot; antes de crear la oferta.
+            </Alert>
+          )}
+          {coding && coding.invalid.length > 0 && (
+            <Alert color="orange" variant="light" p="xs">
+              Direcciones con un código de sede no válido (debe tener 2 dígitos): {coding.invalid.map((x) => `${x.shipToCode} ("${x.value}")`).join(', ')}. No aparecen en la lista.
+            </Alert>
+          )}
+          <Group grow align="flex-start">
+            <Select
+              label={<>Sede <Text span c="red">*</Text></>}
+              description={coding?.clientCode ? `Código de cliente ${coding.clientCode}. La sede define la dirección de entrega y el código de servicio.` : undefined}
+              placeholder={coding?.sites.length ? 'Elija la sede' : 'El cliente no tiene sedes con código'}
+              data={(coding?.sites ?? []).map((x) => ({ value: x.shipToCode, label: `${x.siteCode} · ${x.shipToCode}${x.city ? ` · ${x.city}` : ''}` }))}
+              value={selectedSite ? selectedSite.shipToCode : null}
+              onChange={(v) => setShipTo(v ?? '')}
+              disabled={!coding?.sites.length}
+              searchable
+              comboboxProps={{ withinPortal: true, zIndex: 1100 }}
+              error={errorFor('ShipToCode') ?? (tried && !selectedSite ? 'Obligatorio' : undefined)}
+              aria-label="Sede"
+            />
+            <div>
+              <Text size="xs" c="dimmed">Dirección de entrega</Text>
+              <Text size="sm">{selectedAddress ? [selectedAddress.Street, selectedAddress.Block, selectedAddress.City, selectedAddress.County, selectedAddress.Country].filter(Boolean).join(' · ') : selectedSite ? [selectedSite.street, selectedSite.city].filter(Boolean).join(' · ') : '—'}</Text>
+            </div>
+          </Group>
+        </Stack>
+      )}
+      {cardCode && cardName && !layout.showSiteSelect && (
         <Group grow align="flex-start">
           <Select
             label={<>Punto de entrega {addresses.length > 0 && <Text span c="red">*</Text>}</>}
@@ -586,7 +702,7 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
                 <Table.Th style={{ minWidth: 110 }}>Cantidad <Text span c="red">*</Text></Table.Th>
                 <Table.Th style={{ minWidth: 140 }}>Precio de lista</Table.Th>
                 <Table.Th style={{ minWidth: 140 }}>Precio <Text span c="red">*</Text></Table.Th>
-                {opts.allowLineDiscount && <Table.Th style={{ minWidth: 100 }}>Descuento %</Table.Th>}
+                {layout.discountMode !== 'none' && <Table.Th style={{ minWidth: 100 }}>Descuento %</Table.Th>}
                 <Table.Th style={{ minWidth: 130, textAlign: 'right' }}>Total línea</Table.Th>
                 <Table.Th style={{ minWidth: 150 }}>Bodega <Text span c="red">*</Text></Table.Th>
                 <Table.Th style={{ minWidth: 130 }}>IVA</Table.Th>
@@ -620,11 +736,17 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
                   </Table.Td>
                   <Table.Td>
                     {opts.descripcionEditable && l.ItemCode ? (
-                      <TextInput size="xs" value={l.ItemDescription ?? ''} maxLength={200} onChange={(e) => setLine(i, { ItemDescription: e.currentTarget.value })}
+                      <TextInput size="xs" value={layout.showServiceCode ? stripServiceCode(l.ItemDescription) : l.ItemDescription ?? ''} maxLength={189} onChange={(e) => setLine(i, { ItemDescription: e.currentTarget.value })}
                         aria-label={`Descripción línea ${i + 1}`} description="Editable: así queda en la oferta y el pedido" />
                     ) : (
-                      <Text size="xs">{l.ItemDescription ?? ''}</Text>
+                      <Text size="xs">{layout.showServiceCode ? stripServiceCode(l.ItemDescription) : l.ItemDescription ?? ''}</Text>
                     )}
+                    {layout.showServiceCode && !empty(l.ItemCode) && (() => {
+                      const c = lineCode(l);
+                      return c.code
+                        ? <Text size="xs" fw={600} c="teal" aria-label={`Código de servicio línea ${i + 1}`}>Código de servicio: {c.code}</Text>
+                        : <Text size="xs" c="orange">Sin código de servicio: {c.problem}</Text>;
+                    })()}
                     {l.aiNote && <Text size="xs" c={String(l.aiNote).startsWith('Revisar') ? 'orange' : 'violet'}>✨ {l.aiNote}</Text>}
                     {l.ItemCode && l.ItemDescription && (
                       <Group gap={4}>
@@ -656,7 +778,13 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
                       <Text size="xs" c="orange">Distinto a la lista: puede requerir autorización de precio</Text>
                     )}
                   </Table.Td>
-                  {opts.allowLineDiscount && (
+                  {layout.discountMode === 'automatic' && (
+                    <Table.Td style={{ verticalAlign: 'top' }}>
+                      <Text size="sm" pt={6} aria-label={`Descuento línea ${i + 1}`}>{empty(l.ItemCode) ? '—' : `${lineDiscount(l).toLocaleString('es-CO')} %`}</Text>
+                      <Text size="xs" c="dimmed">Automático</Text>
+                    </Table.Td>
+                  )}
+                  {layout.discountMode === 'manual' && (
                     <Table.Td style={{ verticalAlign: 'top' }}>
                       <NumberInput size="xs" min={0} max={100} clampBehavior="strict" allowNegative={false} decimalScale={2} decimalSeparator="," suffix=" %"
                         value={l.DiscountPercent ?? ''} onChange={(v) => setLine(i, { DiscountPercent: v })}
