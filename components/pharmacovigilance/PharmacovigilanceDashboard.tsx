@@ -339,7 +339,7 @@ export function PharmacovigilanceDashboard({
       <PanelSection title='Análisis' hint='Tendencia, antigüedad, clasificación y carga'>
         <div className={ps.grid2}>
           <PanelCard title='Recibidos por mes' description='Últimos 12 meses; el mes actual resaltado.'>
-            {months.every((m) => m.count === 0) ? <Empty>Sin reportes en los últimos 12 meses.</Empty> : <MonthColumns months={months} />}
+            {months.every((m) => m.count === 0) ? <Empty>{'Sin reportes en los últimos 12 meses.'}</Empty> : <MonthColumns months={months} />}
           </PanelCard>
 
           <PanelCard title='Antigüedad de los abiertos' description={`Más de ${OVERDUE_DAYS} días se considera atrasado.`}>

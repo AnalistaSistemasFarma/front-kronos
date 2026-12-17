@@ -2543,7 +2543,7 @@ function ViewRequestPage() {
         {/* Compras: solicitud de compra en SAP (datos, anexos, trazabilidad, historial y líneas), a todo el ancho como Ventas. */}
         <PurchaseRequestDetail requestId={request.id} mb='lg' />
 
-        {/* Farmacovigilancia: estado del caso, correos y historial del caso dentro de la solicitud. */}
+        {/* Pharmacovigilance: case status, emails and case history inside the request. */}
         {request.module_key === PHARMACOVIGILANCE_MODULE_KEY && (
           <PharmacovigilanceCasePanel requestId={request.id} mb='lg' />
         )}

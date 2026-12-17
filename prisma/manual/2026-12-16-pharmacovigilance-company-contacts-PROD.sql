@@ -1,10 +1,11 @@
 -- PROD (KRONOSDB).
--- Pharmacovigilance company contacts: who owns client communication per company.
---   Ryan        -> Allison Gabriela Parra (gabriela.parra@ryanlab.com)
---   Farmalogica -> Diana Patricia Lozano (diana.lozano@gsslatam.com)
---   OLP         -> Daniel Quiroga (daniel.quiroga@gsslatam.com)
+-- Pharmacovigilance company contacts: who owns client communication per company
+-- (one contact user for each of the three companies, looked up by email below).
 -- Rewires process owner, task template assignees, open case tasks and module grants.
 -- Idempotent. Requires 2026-12-15-pharmacovigilance-module.
+-- Save every result set of the run: the first two hold the removed process users and
+-- the previous assignee of each reassigned open task (needed to undo by hand).
+-- Validates the final state before COMMIT; on any mismatch it rolls back and throws.
 
 SET XACT_ABORT ON;
 SET LOCK_TIMEOUT 5000;
@@ -24,38 +25,32 @@ END
 
 DECLARE @actor NVARCHAR(1000) = N'pharmacovigilance-company-contacts';
 
-DECLARE @gabriela NVARCHAR(1000) = (
-  SELECT TOP 1 id FROM dbo.[user]
-  WHERE LOWER(email) = N'gabriela.parra@ryanlab.com' AND isActive = 1
-);
-IF @gabriela IS NULL THROW 53170, N'Gabriela Parra user not found (gabriela.parra@ryanlab.com).', 1;
+DECLARE @ryan_contact_email NVARCHAR(320) = N'gabriela.parra@ryanlab.com';
+DECLARE @farma_contact_email NVARCHAR(320) = N'diana.lozano@gsslatam.com';
+DECLARE @olp_contact_email NVARCHAR(320) = N'daniel.quiroga@gsslatam.com';
 
-DECLARE @diana NVARCHAR(1000) = (
-  SELECT TOP 1 id FROM dbo.[user]
-  WHERE LOWER(email) = N'diana.lozano@gsslatam.com' AND isActive = 1
-);
-IF @diana IS NULL THROW 53171, N'Diana Lozano user not found (diana.lozano@gsslatam.com).', 1;
+IF (SELECT COUNT(*) FROM dbo.[user] WHERE LOWER(email) = @ryan_contact_email AND isActive = 1) <> 1
+  THROW 53170, N'Ryan contact user not found or not unique.', 1;
+IF (SELECT COUNT(*) FROM dbo.[user] WHERE LOWER(email) = @farma_contact_email AND isActive = 1) <> 1
+  THROW 53171, N'Farmalogica contact user not found or not unique.', 1;
+IF (SELECT COUNT(*) FROM dbo.[user] WHERE LOWER(email) = @olp_contact_email AND isActive = 1) <> 1
+  THROW 53172, N'OLP contact user not found or not unique.', 1;
 
-DECLARE @daniel NVARCHAR(1000) = (
-  SELECT TOP 1 id FROM dbo.[user]
-  WHERE LOWER(email) = N'daniel.quiroga@gsslatam.com' AND isActive = 1
-);
-IF @daniel IS NULL THROW 53172, N'Daniel Quiroga user not found (daniel.quiroga@gsslatam.com).', 1;
+DECLARE @gabriela NVARCHAR(1000) = (SELECT id FROM dbo.[user] WHERE LOWER(email) = @ryan_contact_email AND isActive = 1);
+DECLARE @diana NVARCHAR(1000) = (SELECT id FROM dbo.[user] WHERE LOWER(email) = @farma_contact_email AND isActive = 1);
+DECLARE @daniel NVARCHAR(1000) = (SELECT id FROM dbo.[user] WHERE LOWER(email) = @olp_contact_email AND isActive = 1);
 
-DECLARE @ryan INT = (
-  SELECT TOP 1 id_company FROM dbo.company WHERE company LIKE N'LABORATORIOS RYAN%' ORDER BY id_company
-);
-IF @ryan IS NULL THROW 53173, N'LABORATORIOS RYAN company not found.', 1;
+-- Company names are matched by prefix: refuse to guess when more than one row matches.
+IF (SELECT COUNT(*) FROM dbo.company WHERE company LIKE N'LABORATORIOS RYAN%') <> 1
+  THROW 53173, N'LABORATORIOS RYAN company not found or not unique.', 1;
+IF (SELECT COUNT(*) FROM dbo.company WHERE company LIKE N'FARMALOGICA%') <> 1
+  THROW 53174, N'FARMALOGICA company not found or not unique.', 1;
+IF (SELECT COUNT(*) FROM dbo.company WHERE company = N'ONELATAMPHARMA') <> 1
+  THROW 53175, N'ONELATAMPHARMA company not found or not unique.', 1;
 
-DECLARE @farma INT = (
-  SELECT TOP 1 id_company FROM dbo.company WHERE company LIKE N'FARMALOGICA%' ORDER BY id_company
-);
-IF @farma IS NULL THROW 53174, N'FARMALOGICA company not found.', 1;
-
-DECLARE @olp INT = (
-  SELECT TOP 1 id_company FROM dbo.company WHERE company = N'ONELATAMPHARMA' ORDER BY id_company
-);
-IF @olp IS NULL THROW 53175, N'ONELATAMPHARMA company not found.', 1;
+DECLARE @ryan INT = (SELECT id_company FROM dbo.company WHERE company LIKE N'LABORATORIOS RYAN%');
+DECLARE @farma INT = (SELECT id_company FROM dbo.company WHERE company LIKE N'FARMALOGICA%');
+DECLARE @olp INT = (SELECT id_company FROM dbo.company WHERE company = N'ONELATAMPHARMA');
 
 IF NOT EXISTS (SELECT 1 FROM dbo.company_user WHERE id_user = @gabriela AND id_company = @ryan)
   INSERT INTO dbo.company_user (id_company, id_user) VALUES (@ryan, @gabriela);
@@ -90,6 +85,9 @@ SELECT DISTINCT pc.id, m.id_company, m.id_user
  WHERE cr.module_key = N'pharmacovigilance'
     OR (cr.category = N'Farmacovigilancia' AND pc.process = N'Reporte de Evento Adverso (web)');
 
+IF EXISTS (SELECT 1 FROM @map m WHERE NOT EXISTS (SELECT 1 FROM @procs p WHERE p.id_company = m.id_company))
+  THROW 53176, N'A company has no pharmacovigilance process; nothing to rewire for it.', 1;
+
 UPDATE pc
    SET assigned = p.id_user
   FROM dbo.process_category pc
@@ -104,7 +102,9 @@ SELECT p.id_process, p.id_user
  );
 
 -- Keep the company contact as the only process inbox owner (drop the pilot assignee).
+DECLARE @removed_process_users TABLE (id_process_category INT NOT NULL, id_user NVARCHAR(1000) NOT NULL);
 DELETE up
+OUTPUT deleted.id_process_category, deleted.id_user INTO @removed_process_users (id_process_category, id_user)
   FROM dbo.user_process_category_request_general up
  INNER JOIN @procs p ON p.id_process = up.id_process_category
  WHERE up.id_user <> p.id_user;
@@ -118,8 +118,10 @@ SELECT tpc.id, p.id_user
     WHERE x.id_task = tpc.id AND x.id_user = p.id_user
  );
 
+DECLARE @reassigned_tasks TABLE (id_task_request INT NOT NULL, previous_assigned NVARCHAR(1000) NULL, new_assigned NVARCHAR(1000) NOT NULL);
 UPDATE trg
    SET id_assigned = p.id_user
+OUTPUT inserted.id, deleted.id_assigned, inserted.id_assigned INTO @reassigned_tasks (id_task_request, previous_assigned, new_assigned)
   FROM dbo.task_request_general trg
  INNER JOIN dbo.task_process_category tpc ON tpc.id = trg.id_task
  INNER JOIN @procs p ON p.id_process = tpc.id_process_category
@@ -142,7 +144,52 @@ SELECT s.id_subprocess, cu.id_company_user
       WHERE x.id_subprocess = s.id_subprocess AND x.id_company_user = cu.id_company_user
    );
 
+-- Validate the final state; any mismatch undoes the whole run.
+DECLARE @errors NVARCHAR(4000) = N'';
+
+IF (SELECT COUNT(*) FROM dbo.pharmacovigilance_company_contact pcc
+     INNER JOIN @map m ON m.id_company = pcc.id_company AND m.id_user = pcc.id_user) <> 3
+  SET @errors += N'contacts<>3; ';
+
+IF EXISTS (SELECT 1 FROM @procs p INNER JOIN dbo.process_category pc ON pc.id = p.id_process
+            WHERE pc.assigned IS NULL OR pc.assigned <> p.id_user)
+  SET @errors += N'process owner mismatch; ';
+
+IF EXISTS (SELECT 1 FROM @procs p
+            WHERE (SELECT COUNT(*) FROM dbo.user_process_category_request_general up
+                    WHERE up.id_process_category = p.id_process) <> 1
+               OR NOT EXISTS (SELECT 1 FROM dbo.user_process_category_request_general up
+                    WHERE up.id_process_category = p.id_process AND up.id_user = p.id_user))
+  SET @errors += N'process users mismatch; ';
+
+IF EXISTS (SELECT 1 FROM @removed_process_users r WHERE NOT EXISTS (SELECT 1 FROM @procs p WHERE p.id_process = r.id_process_category))
+  SET @errors += N'removed users outside target processes; ';
+
+IF EXISTS (SELECT 1 FROM dbo.task_request_general trg
+            INNER JOIN dbo.task_process_category tpc ON tpc.id = trg.id_task
+            INNER JOIN @procs p ON p.id_process = tpc.id_process_category
+            WHERE trg.id_status NOT IN (2, 3) AND (trg.id_assigned IS NULL OR trg.id_assigned <> p.id_user))
+  SET @errors += N'open task assignee mismatch; ';
+
+IF EXISTS (SELECT 1 FROM @reassigned_tasks r
+            WHERE NOT EXISTS (SELECT 1 FROM dbo.task_request_general trg
+                               INNER JOIN dbo.task_process_category tpc ON tpc.id = trg.id_task
+                               INNER JOIN @procs p ON p.id_process = tpc.id_process_category
+                               WHERE trg.id = r.id_task_request AND trg.id_status NOT IN (2, 3)))
+  SET @errors += N'reassigned task outside target processes; ';
+
+IF @errors <> N''
+BEGIN
+  ROLLBACK TRANSACTION;
+  DECLARE @message NVARCHAR(2048) = N'Validation failed, rolled back: ' + @errors;
+  THROW 53177, @message, 1;
+END
+
 COMMIT TRANSACTION;
+
+-- Undo data: keep these two result sets with the change record.
+SELECT id_process_category, id_user AS removed_user FROM @removed_process_users ORDER BY id_process_category;
+SELECT id_task_request, previous_assigned, new_assigned FROM @reassigned_tasks ORDER BY id_task_request;
 
 SELECT c.company, u.name, u.email, pcc.updated_at
   FROM dbo.pharmacovigilance_company_contact pcc
