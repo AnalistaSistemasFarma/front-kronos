@@ -111,7 +111,7 @@ const turnRow = (p: Partial<AdminTurnRow> = {}): AdminTurnRow => ({
   role: 'user',
   id_user_author: 'u-owner',
   reciente: 1,
-  entregado_al_agente: 0,
+  entregado_al_agente: 0, // english-check-ignore: legacy SQL alias of the turn row
   name: 'Ana Dueña',
   email: 'ana@gsslatam.com',
   isActive: true,
@@ -128,14 +128,14 @@ describe('who asks (main chat or a thread of the same project)', () => {
     expect(adminTurnRejection(turnRow({ conv_agent: 8 }), 7, 48)).toMatch(/otro agente/);
     expect(adminTurnRejection(turnRow({ role: 'agent' }), 7, 48)).toMatch(/persona/);
     expect(adminTurnRejection(turnRow({ reciente: 0 }), 7, 48)).toMatch(/antiguo/);
-    expect(adminTurnRejection(turnRow({ kind: 'group', entregado_al_agente: 0 }), 7, 48)).toMatch(/grupo/);
+    expect(adminTurnRejection(turnRow({ kind: 'group', entregado_al_agente: 0 }), 7, 48)).toMatch(/grupo/); // english-check-ignore: legacy SQL alias of the turn row
     expect(adminTurnRejection(undefined, 7, 48)).toMatch(/no existe/);
   });
   it('thread: only of the same project, of this agent or delivered to it', () => {
     expect(adminTurnRejection(turnRow({ kind: 'project', id_project: 48, conv_user: 'u-other' }), 7, 48)).toBeNull();
     expect(adminTurnRejection(turnRow({ kind: 'project', id_project: 49 }), 7, 48)).toMatch(/otro proyecto/);
     expect(adminTurnRejection(turnRow({ kind: 'project', id_project: 48, conv_agent: 8 }), 7, 48)).toMatch(/no es de este agente/);
-    expect(adminTurnRejection(turnRow({ kind: 'project', id_project: 48, conv_agent: 8, entregado_al_agente: 1 }), 7, 48)).toBeNull();
+    expect(adminTurnRejection(turnRow({ kind: 'project', id_project: 48, conv_agent: 8, entregado_al_agente: 1 }), 7, 48)).toBeNull(); // english-check-ignore: legacy SQL alias of the turn row
     expect(adminTurnRejection(turnRow({ kind: 'project', id_project: 48, isActive: 0 }), 7, 48)).toMatch(/inactiva/);
   });
 });
