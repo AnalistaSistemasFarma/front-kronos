@@ -7,6 +7,7 @@ import { uploadProjectFiles } from '../../../../../../lib/chat/attachmentStorage
 import { assertAgentProjectConversation } from '../../../../../../lib/chat/projects';
 import { MAX_PROJECT_FILES } from '../../../../../../lib/chat/projects-rules';
 import { nombresDelLote } from '../../../../../../lib/proyectos/archivos-agente';
+import { nextSortOrders } from '../../../../../../lib/proyectos/file-order';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,7 +57,7 @@ export async function POST(request: NextRequest) {
 
     const existentes = await prisma.chatProjectFile.findMany({
       where: { id_project: conv.idProject },
-      select: { file_name: true },
+      select: { file_name: true, sort_order: true },
     });
     if (existentes.length + collected.files.length > MAX_PROJECT_FILES) {
       return jsonNoStore(
@@ -79,8 +80,11 @@ export async function POST(request: NextRequest) {
       return jsonNoStore({ error: 'No se pudieron guardar los archivos.' }, { status: 502 });
     }
 
+    // Once the project has a manual order (2026-12-17), the agent's files go last too.
+    const maxOrder = existentes.reduce<number | null>((max, e) => (typeof e.sort_order === 'number' && (max === null || e.sort_order > max) ? e.sort_order : max), null);
+    const orders = nextSortOrders(maxOrder, subidos.length);
     const filas = await prisma.$transaction([
-      ...subidos.map((f) =>
+      ...subidos.map((f, i) =>
         prisma.chatProjectFile.create({
           data: {
             id_project: conv.idProject,
@@ -91,6 +95,7 @@ export async function POST(request: NextRequest) {
             uploaded_by: null,
             uploaded_by_agent: agent.idAgent,
             id_conversation: conv.id,
+            sort_order: orders[i],
           },
           select: { id_project_file: true, file_name: true },
         })

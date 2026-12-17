@@ -31,7 +31,7 @@ export async function apiGet<T>(url: string, porDefecto = 'No se pudo cargar la 
 }
 
 export async function apiSend<T>(
-  method: 'POST' | 'PATCH' | 'DELETE',
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   url: string,
   body?: unknown,
   porDefecto = 'No se pudo completar la acción.'

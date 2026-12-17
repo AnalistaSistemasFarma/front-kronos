@@ -21,7 +21,9 @@ import {
 import {
   IconArchive,
   IconArchiveOff,
+  IconArrowDown,
   IconArrowRight,
+  IconArrowUp,
   IconChevronRight,
   IconFolder,
   IconFolderPlus,
@@ -30,6 +32,7 @@ import {
   IconExternalLink,
   IconFile,
   IconFileUpload,
+  IconGripVertical,
   IconInfoCircle,
   IconLock,
   IconLogout,
@@ -55,6 +58,7 @@ import type { ProyectoDetalleDto } from '../../lib/proyectos/tipos';
 import { carpetaDeRutaRelativa, migas, nombreCarpeta, subcarpetas, unirCarpetas } from '../../lib/proyectos/carpetas';
 import { vistaEstadoAgente, type EstadoAgenteProyectoDto } from '../../lib/proyectos/estado-agente';
 import { autoriaAgente } from '../../lib/proyectos/archivos-agente';
+import { mergeFolderOrder, moveItem } from '../../lib/proyectos/file-order';
 import { LineaEstadoAgente } from './EstadoAgente';
 import { fechaCorta } from './api';
 import { BadgeRol } from './ui';
@@ -332,6 +336,7 @@ export function SeccionArchivos({
   onCrearCarpeta,
   onQuitarCarpeta,
   onMover,
+  onReorder,
 }: {
   proyecto: ProyectoDetalleDto;
   subiendo: boolean;
@@ -340,6 +345,8 @@ export function SeccionArchivos({
   onCrearCarpeta: (path: string) => Promise<boolean>;
   onQuitarCarpeta: (path: string) => void;
   onMover: (id: number, folder: string | null) => void;
+  /** Saves the manual order (2026-12-17): receives EVERY file id of the project, in the new order. */
+  onReorder?: (fileIds: number[]) => void;
 }) {
   // Visor del chat (2026-11-05, Nicolás Rivera: «previsualizar y compartir idéntico como lo
   // tenemos en el chat»): al tocar un archivo se abre el visor; Descargar y Compartir van adentro.
@@ -365,6 +372,25 @@ export function SeccionArchivos({
   }, [actual, todas]);
   const hijas = subcarpetas(todas, actual);
   const archivos = proyecto.files.filter((f) => (f.folderPath ?? null) === actual);
+  // MANUAL ORDER (2026-12-17, SynerLink conv. 1 msg 57111): owner and editor
+  // drag a row or use the up / down buttons (keyboard and phone). Readers only see the order.
+  const canReorder = Boolean(onReorder) && proyecto.capabilities.contribute && !proyecto.archived && archivos.length > 1;
+  const [draggingId, setDraggingId] = useState<number | null>(null);
+  const [overId, setOverId] = useState<number | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const reorderAt = (from: number, to: number) => {
+    if (!onReorder || from === to || to < 0 || to >= archivos.length) return;
+    const nextIds = moveItem(archivos.map((f) => f.id), from, to);
+    onReorder(mergeFolderOrder(proyecto.files.map((f) => f.id), nextIds));
+    setAnnouncement(`${archivos[from].fileName}: posición ${to + 1} de ${archivos.length}.`);
+  };
+  const dropOn = (targetId: number) => {
+    const fromIndex = archivos.findIndex((f) => f.id === draggingId);
+    const toIndex = archivos.findIndex((f) => f.id === targetId);
+    setDraggingId(null);
+    setOverId(null);
+    if (fromIndex >= 0 && toIndex >= 0) reorderAt(fromIndex, toIndex);
+  };
   const opcionesMover = [{ value: '', label: 'Raíz del proyecto' }, ...[...todas].sort((a, b) => a.localeCompare(b, 'es')).map((r) => ({ value: r, label: r }))];
 
   const subirCarpeta = (lista: FileList | null) => {
@@ -404,7 +430,8 @@ export function SeccionArchivos({
       )}
       <Group justify='space-between' wrap='wrap' gap='xs'>
         <Text size='xs' c='dimmed' style={{ flex: '1 1 220px' }}>
-          Base de conocimiento del proyecto: los asistentes los leen en todas sus conversaciones. Organícelos en carpetas.
+          Base de conocimiento del proyecto: los asistentes los leen en todas sus conversaciones. Organícelos en carpetas
+          {proyecto.capabilities.contribute && !proyecto.archived ? ' y ordénelos arrastrándolos o con las flechas.' : '.'}
         </Text>
         {proyecto.capabilities.contribute && (
           <Group gap='xs'>
@@ -503,7 +530,60 @@ export function SeccionArchivos({
         />
       ) : (
         archivos.map((f, i) => (
-          <Group key={f.id} gap='sm' wrap='nowrap' className={css.fila} style={{ border: '1px solid var(--mantine-color-default-border)' }}>
+          <Group
+            key={f.id}
+            gap='sm'
+            wrap='nowrap'
+            className={css.fila}
+            draggable={canReorder}
+            onDragStart={
+              canReorder
+                ? (e) => {
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', String(f.id));
+                    setDraggingId(f.id);
+                  }
+                : undefined
+            }
+            onDragOver={
+              canReorder && draggingId !== null
+                ? (e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (overId !== f.id) setOverId(f.id);
+                  }
+                : undefined
+            }
+            onDrop={
+              canReorder && draggingId !== null
+                ? (e) => {
+                    e.preventDefault();
+                    dropOn(f.id);
+                  }
+                : undefined
+            }
+            onDragEnd={
+              canReorder
+                ? () => {
+                    setDraggingId(null);
+                    setOverId(null);
+                  }
+                : undefined
+            }
+            style={{
+              border: `1px solid ${overId === f.id && draggingId !== f.id ? 'var(--mantine-primary-color-filled)' : 'var(--mantine-color-default-border)'}`,
+              opacity: draggingId === f.id ? 0.5 : 1,
+            }}
+            data-testid='project-file-row'
+            data-file-id={f.id}
+          >
+            {canReorder && (
+              <Tooltip label='Arrastre para cambiar el orden' withArrow>
+                <span style={{ display: 'inline-flex', cursor: 'grab', color: 'var(--mantine-color-dimmed)', flexShrink: 0 }} aria-hidden='true' data-testid='project-file-drag'>
+                  <IconGripVertical size={18} />
+                </span>
+              </Tooltip>
+            )}
             <ThemeIcon variant='light' size={34} radius='md' style={{ flexShrink: 0 }}>
               <IconFile size={18} />
             </ThemeIcon>
@@ -529,6 +609,30 @@ export function SeccionArchivos({
                     : ''}
               </Text>
             </div>
+            {canReorder && (
+              <Group gap={0} wrap='nowrap' style={{ flexShrink: 0 }}>
+                <ActionIcon
+                  variant='subtle'
+                  color='gray'
+                  disabled={i === 0}
+                  aria-label={`Subir ${f.fileName}`}
+                  onClick={() => reorderAt(i, i - 1)}
+                  data-testid='project-file-move-up'
+                >
+                  <IconArrowUp size={16} />
+                </ActionIcon>
+                <ActionIcon
+                  variant='subtle'
+                  color='gray'
+                  disabled={i === archivos.length - 1}
+                  aria-label={`Bajar ${f.fileName}`}
+                  onClick={() => reorderAt(i, i + 1)}
+                  data-testid='project-file-move-down'
+                >
+                  <IconArrowDown size={16} />
+                </ActionIcon>
+              </Group>
+            )}
             {f.puedoQuitar && (
               <Menu position='bottom-end' withinPortal>
                 <Menu.Target>
@@ -556,6 +660,9 @@ export function SeccionArchivos({
           </Group>
         ))
       )}
+      <span className='sr-only' role='status' aria-live='polite'>
+        {announcement}
+      </span>
     </Stack>
   );
 }

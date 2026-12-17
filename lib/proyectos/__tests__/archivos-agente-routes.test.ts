@@ -123,6 +123,19 @@ describe('POST /api/chat/agent/projects/files', () => {
     expect(db.chatProject.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id_project: 7 } }));
   });
 
+  it('manual order (2026-12-17): NULL while never ordered; after max + 1 once the project has an order', async () => {
+    await archivar(peticion([{ nombre: 'a.pdf' }]));
+    expect(db.chatProjectFile.create.mock.calls[0][0].data.sort_order).toBeNull();
+    db.chatProjectFile.create.mockClear();
+    db.chatProjectFile.findMany.mockResolvedValue([
+      { file_name: 'x.pdf', sort_order: 2 },
+      { file_name: 'y.pdf', sort_order: null },
+      { file_name: 'z.pdf', sort_order: 5 },
+    ]);
+    await archivar(peticion([{ nombre: 'b.pdf' }, { nombre: 'c.pdf' }]));
+    expect(db.chatProjectFile.create.mock.calls.map((c: { data: { sort_order: number | null } }[]) => c[0].data.sort_order)).toEqual([6, 7]);
+  });
+
   it('un nombre que ya existe NO se pisa: se archiva con sufijo (también dentro del lote)', async () => {
     db.chatProjectFile.findMany.mockResolvedValue([{ file_name: 'Informe.pdf' }]);
     const res = await archivar(peticion([{ nombre: 'informe.pdf' }, { nombre: 'informe.pdf' }]));
