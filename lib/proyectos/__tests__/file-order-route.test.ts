@@ -28,7 +28,7 @@ vi.mock('../../chat/http', async (importOriginal) => {
   return { ...real, resolveSessionUser: h.sessionUser };
 });
 vi.mock('../../chat/projects', () => ({ resolveProjectForUser: h.resolveProject }));
-vi.mock('../cronograma', () => ({ registrarEvento: h.event }));
+vi.mock('../cronograma', () => ({ registrarEvento: h.event })); // english-check-ignore: legacy export name
 
 import { NextRequest } from 'next/server';
 import { PUT } from '../../../app/api/proyectos/[id]/archivos/order/route';
