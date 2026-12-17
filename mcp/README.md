@@ -396,3 +396,42 @@ in a person's direct chat with that agent (e.g. Paco telling Mauricio Duque he n
 - Context: when the person replies, the agent inbox prepends the agent-initiated message(s) to the reply body
   (`lib/chat/agent-initiated.ts`), so no bridge needs changes.
 - DDL: `prisma/manual/2026-11-24-chat-mensaje-iniciado-agente-{PRUEBAS,PROD,reversa}.sql`.
+
+## Project administration: `proyecto_actualizar` and `proyecto_miembros` (2026-12-17)
+
+Approved by Nicolás Rivera (SynerLink conv 1, msgs 56670–56711). An agent changes a SynerLink project on
+behalf of the person who writes to it, from its chat or from a thread of that project. Code:
+`src/proyectos/admin.ts` (rules, identity, SQL) and `src/tools/projectAdmin.ts` (tools, keys).
+
+- **`proyecto_actualizar`**: start date, planned end, real end, status, manual progress (`null` = computed),
+  priority, description. Health is computed, never set.
+- **`proyecto_miembros`**: `add` (editor or reader), `remove`, `change_role`. The owner role is never assigned.
+- **Who**: the author of the message (`conversation_id` + `message_id`). Main chat: same proof as the project
+  reads. Thread: a `project` conversation of the same project, of this agent or delivered to it. The thread
+  bridge adds `conversation_id` and `message_id` to each turn (`puente-hilos/src/turn-reference.mjs`).
+- **What**: exactly what the person can do in the project screen. Dates, status, progress and priority: the
+  owner, or a SynerLink administrator who is a member. Description, adding members and roles: the owner.
+  Removing: the owner removes anyone but the owner; anyone else only removes themself. Always: member,
+  "Proyectos" module, project not archived, and this agent designated in the project (or the person is the
+  agent's owner). Reopening respects the cap of 30 open projects per owner.
+- **Confirmation**: without `confirm` the tool only previews (before → after, `confirmation_text`,
+  `approval_card`). The agent shows the ApprovalCard; the button replies `CONFIRMAR CAMBIO PROYECTO #<id> <code>`.
+  The apply call (`confirm: true`) passes the `message_id` of that reply. The server checks that it is the
+  person's, at most 30 minutes old (`MCP_PROJECT_ADMIN_CONFIRM_MINUTES`), the exact text, and not used before.
+  The code hashes the project, the request, the person, the agent and the current values: a concurrent edit
+  or other parameters invalidate it.
+- **Audit**: `chat_project_event` (append-only), entity `propuesta`, action `admin_aplicar` or `admin_denegar`,
+  `via = 'mcp'`, `id_user` = the person, `id_agent` = the agent, `changes` = `{ field: [before, after] }`.
+  The confirmation message id in the detail (`(mensaje #<id>)`) makes it single-use.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `MCP_PROJECT_ADMIN_TOOLS_DEFAULT` | `on` | Central switch of the default grant. `off`: only keys that list the codes get them. |
+| `MCP_PROJECT_ADMIN_PROGRESS_DIRECT` | `off` | `on`: a change of ONLY the progress applies without confirmation (still audited). |
+| `MCP_PROJECT_ADMIN_CONFIRM_MINUTES` | `30` | Validity of the confirmation message (5 to 120). |
+
+**Keys** (`withDefaultProjectAdminTools` in `src/auth.ts`): every key with an `agentCode` gets
+`proyecto_actualizar` and `proyecto_miembros`. The permission to apply (`proyecto_aplicar_cambios`, not a tool)
+comes only when the client may write: file keys, and database clients in write mode that are not narrow
+writers (same rule as the default `dashboard_save`). A key without it previews only. Catalog rows:
+`prisma/manual/2026-12-17-project-admin-permissions-{TEST,PROD,rollback}.sql`.

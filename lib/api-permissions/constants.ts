@@ -141,7 +141,16 @@ export const PERMISSIONS_REQUIRING_AGENT_CODE: readonly string[] = [
   'proyecto_proponer_invitar',
 ];
 
-const REQUIRING_AGENT_CODE = new Set(PERMISSIONS_REQUIRING_AGENT_CODE);
+/**
+ * Project administration on behalf of the person of the turn (2026-12-17, mcp/src/tools/projectAdmin.ts).
+ * Seeded by prisma/manual/2026-12-17-project-admin-permissions-*.sql, not by the 2026-11-09 seed.
+ *   - proyecto_actualizar, proyecto_miembros ('consulta'): the tools; alone they only PREVIEW a change.
+ *   - proyecto_aplicar_cambios ('escritura'): not a tool; the permission to APPLY a change the person confirmed.
+ * Agent keys get them by default in the MCP (MCP_PROJECT_ADMIN_TOOLS_DEFAULT=off turns that off).
+ */
+export const PROJECT_ADMIN_PERMISSIONS = ['proyecto_actualizar', 'proyecto_miembros', 'proyecto_aplicar_cambios'] as const;
+
+const REQUIRING_AGENT_CODE = new Set<string>([...PERMISSIONS_REQUIRING_AGENT_CODE, ...PROJECT_ADMIN_PERMISSIONS]);
 
 export function permissionRequiresAgentCode(code: string): boolean {
   return REQUIRING_AGENT_CODE.has(code);
