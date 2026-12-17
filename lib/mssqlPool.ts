@@ -34,6 +34,7 @@ declare global {
   var __kronosMssqlPoolConfigKey: string | undefined;
   var __kronosMssqlModule: typeof sql | undefined;
   var __kronosMssqlPoolPromise: Promise<sql.ConnectionPool> | undefined;
+  var __kronosMssqlTimeoutPools: Map<string, Promise<sql.ConnectionPool>> | undefined;
 }
 
 function invalidateGlobalPool(): void {
@@ -153,6 +154,59 @@ export async function withMssqlPool<T>(fn: (pool: sql.ConnectionPool) => Promise
     return await fn(pool);
   } catch (error) {
     if (isRetryablePoolError(error) && global.__kronosMssqlPool === pool) invalidateGlobalPool();
+    throw error;
+  }
+}
+
+/**
+ * Small shared pool whose requests may run longer than the default 15 s requestTimeout.
+ * Used by heavy read-only report routes (e.g. the process analytics dashboard). The mssql
+ * version pinned in package-lock (12.0.0) has no per-request timeout, so the timeout lives
+ * on a dedicated pool, cached per database config and timeout value.
+ */
+export async function getPoolWithRequestTimeout(requestTimeoutMs: number): Promise<sql.ConnectionPool> {
+  const key = `${getDatabaseConfigKey()}|${requestTimeoutMs}`;
+  const pools = (global.__kronosMssqlTimeoutPools ??= new Map());
+
+  const cached = pools.get(key);
+  if (cached) {
+    try {
+      const pool = await cached;
+      if (pool.connected) return pool;
+      void pool.close().catch(() => {
+        /* already closed */
+      });
+    } catch {
+      /* failed connection: reconnect below */
+    }
+    if (pools.get(key) === cached) pools.delete(key);
+  }
+
+  const pending = pools.get(key);
+  if (pending) return pending;
+
+  const connecting = connectWithRetry(async () => {
+    const base = buildMssqlConfig();
+    const candidate = new sql.ConnectionPool({
+      ...base,
+      requestTimeout: requestTimeoutMs,
+      pool: { ...base.pool, max: 4, min: 0 },
+    });
+    try {
+      return await candidate.connect();
+    } catch (error) {
+      void candidate.close().catch(() => {
+        /* never opened */
+      });
+      throw error;
+    }
+  });
+  pools.set(key, connecting);
+
+  try {
+    return await connecting;
+  } catch (error) {
+    if (pools.get(key) === connecting) pools.delete(key);
     throw error;
   }
 }
