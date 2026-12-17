@@ -700,6 +700,8 @@ export function cargarConfig(env = process.env) {
       engramBin: rutaOpcional('HILOS_CONECTORES_AGENTE_ENGRAM_BIN'),
       engramDataDir: rutaOpcional('HILOS_CONECTORES_AGENTE_ENGRAM_DATA_DIR'),
       engramPort: (env.HILOS_CONECTORES_AGENTE_ENGRAM_PORT ?? '').trim() || null,
+      // HOME given to the agent stdio servers (conectores-agente.mjs withAgentHome). Default: the bridge user's home.
+      home: rutaOpcional('HILOS_CONECTORES_AGENTE_HOME'),
     };
     if (conectoresAgente.engramPort && !/^[0-9]{2,5}$/.test(conectoresAgente.engramPort)) throw new ErrorConfig('HILOS_CONECTORES_AGENTE_ENGRAM_PORT debe ser un número de puerto.');
     if (conectoresAgente.engramProyecto && !/^[A-Za-z0-9._-]{1,100}$/.test(conectoresAgente.engramProyecto)) {
