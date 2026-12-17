@@ -1,5 +1,4 @@
 import { Prisma } from '../../../app/generated/prisma';
-import { companyBrandLogoPath, loadPublicLogoDataUrl } from '../../pharmacovigilance/dossierBrand';
 import { getSgcAccessForUser } from '../access';
 import { SGC_AUDIT_ACTIONS, writeSgcAudit } from '../audit';
 import {
@@ -14,7 +13,8 @@ import {
   isPlatformAdminRole,
 } from '../auditTrail';
 import { auditReviewReportFileName, auditReviewerRoleLabel, buildAuditReviewReportPdf } from '../auditReviewReport';
-import { decodeLogoDataUrl } from '../pdf/institutional';
+import { companyReportLogo } from '../companyLogo';
+import type { SgcHtmlToPdf } from '../pdf/render';
 import { SgcError } from '../errors';
 import { SGC_SIGNATURE_CONSENT_VERSION } from '../signature/consent';
 import { assertReauthNotLocked, type SgcPasswordVerifier } from '../signature/reauth';
@@ -148,20 +148,11 @@ export async function listAuditReviews(db: SgcDb, idCompany: number): Promise<Sg
 }
 
 /**
- * Company logo for the report: the one Quality loaded for the SGC
- * (sgc.company_config.logo_data_url, the same as the controlled documents);
- * without it, the company brand logo already shipped in /public.
- */
-export function companyReportLogo(sgcLogoDataUrl: string | null | undefined, companyName: string): { bytes: Uint8Array; kind: 'png' | 'jpg' } | null {
-  return decodeLogoDataUrl(sgcLogoDataUrl) ?? decodeLogoDataUrl(loadPublicLogoDataUrl(companyBrandLogoPath(companyName)));
-}
-
-/**
  * PDF report ("acta") of one signed review of the company. The integrity is
  * verified again at emission time, and the download is recorded in
  * sgc.audit_log like the other exports.
  */
-export async function buildAuditReviewReport(db: SgcDb, idCompany: number, idReview: number, actor: SgcActor, now: Date = new Date()): Promise<{ bytes: Uint8Array; fileName: string; review: SgcAuditReviewListItem }> {
+export async function buildAuditReviewReport(db: SgcDb, toPdf: SgcHtmlToPdf, idCompany: number, idReview: number, actor: SgcActor, now: Date = new Date()): Promise<{ bytes: Uint8Array; fileName: string; review: SgcAuditReviewListItem }> {
   const rows = await db.$queryRaw<ReviewDbRow[]>`
     SELECT ${REVIEW_COLUMNS}
     FROM sgc.audit_review WHERE id_company = ${idCompany} AND id_audit_review = ${idReview}`;
@@ -184,13 +175,13 @@ export async function buildAuditReviewReport(db: SgcDb, idCompany: number, idRev
 
   const bytes = await buildAuditReviewReportPdf({
     companyName,
-    logo: companyReportLogo(config?.logo_data_url, companyName),
+    logoDataUrl: companyReportLogo(config?.logo_data_url, companyName),
     review,
     reviewerRole: auditReviewerRoleLabel(reviewerAccess.find((a) => a.idCompany === idCompany), isPlatformAdminRole(userOf(reviewer)?.role)),
     reviewerPositions: cargos.map((c) => c.nombre_normalizado),
     emittedAt: now,
     emittedBy,
-  });
+  }, toPdf);
   const fileName = auditReviewReportFileName(review.id, now);
   await writeSgcAudit(db, {
     idCompany,

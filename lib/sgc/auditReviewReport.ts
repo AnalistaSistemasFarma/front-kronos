@@ -1,8 +1,6 @@
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
-import type { SgcHeaderGrid } from './headerGrid';
-import { SGC_DEFAULT_HEADER_TEMPLATE, type SgcHeaderTemplateConfig } from './headerTemplates';
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { emissionText } from './masterListExport';
-import { SGC_A4_PORTRAIT, drawInstitutionalHeaders } from './pdf/institutional';
+import type { SgcHtmlToPdf } from './pdf/render';
 import { SGC_SIGNATURE_AUTH_METHOD_LABEL } from './signature/consent';
 import { formatBogotaDateTime, toWinAnsiSafe } from './watermark';
 
@@ -10,11 +8,13 @@ import { formatBogotaDateTime, toWinAnsiSafe } from './watermark';
  * AUDIT REVIEW REPORT (COD-11, URS-AUD-05): the PDF record ("acta") of one
  * signed periodic review of the company audit trail (sgc.audit_review).
  *
- * Same design standard as the other SGC PDFs: the institutional header drawn
- * by drawInstitutionalHeaders (company logo from sgc.company_config, document
- * name, code / version / page x of y, emission date), the same ink and line
- * colors, Helvetica, and the master list footer (emission stamp + page x of y).
- * Content building is pure (tested with Vitest); the data is read in
+ * Same design standard as the biomedical acts (FR-001 / FR-002 / FR-010,
+ * lib/biomedica/acts.ts): an HTML document rendered by the SGC PDF renderer
+ * (htmlToPdf) with the three-column bordered header (company with its logo,
+ * title, code / version / number / date), Calibri, bordered tables with the
+ * light header color, a signature block and the SynerLink footer note. Each
+ * page is then stamped with the emission stamp and page x of y (as the master
+ * list PDF). Content building is pure (tested with Vitest); the data is read in
  * lib/sgc/db/companyAudit.ts.
  */
 
@@ -39,7 +39,8 @@ export interface SgcAuditReviewReportReview {
 
 export interface SgcAuditReviewReportData {
   companyName: string;
-  logo: { bytes: Uint8Array; kind: 'png' | 'jpg' } | null;
+  /** Company logo as a data URL (PNG, JPEG or SVG), or null. */
+  logoDataUrl: string | null;
   review: SgcAuditReviewReportReview;
   /** Role of the reviewer in the company SGC (resolved when the report is emitted). */
   reviewerRole: string;
@@ -132,165 +133,87 @@ export function auditReviewReportSections(d: SgcAuditReviewReportData): SgcRepor
         { label: 'Verificado el', value: bogota(d.emittedAt) },
       ],
     },
-    {
-      title: '5. Emisión del acta',
-      rows: [
-        { label: 'Emitida por', value: d.emittedBy },
-        { label: 'Fecha de emisión', value: bogota(d.emittedAt) },
-      ],
-    },
   ];
 }
 
 export const SGC_AUDIT_REVIEW_REPORT_NOTE =
   'Esta acta reproduce la revisión periódica firmada electrónicamente en SynerLink. La firma se hizo con reautenticación y aceptación del consentimiento de firma electrónica. La revisión firmada no se puede modificar ni borrar. La huella SHA-256 permite comprobar que el registro no cambió después de la firma.';
 
-// Header of the first page: logo | document name | code, version and page;
-// company | emission date; process and document type.
-const REPORT_GRID: SgcHeaderGrid = {
-  columns: [1, 1, 1, 1],
-  rows: [54, 22, 18],
-  cells: [
-    { row: 0, col: 0, rowSpan: 1, colSpan: 1, field: 'logo', align: 'center' },
-    { row: 0, col: 1, rowSpan: 1, colSpan: 2, field: 'nombre' },
-    { row: 0, col: 3, rowSpan: 1, colSpan: 1, field: 'codigo_version_pagina' },
-    { row: 1, col: 0, rowSpan: 1, colSpan: 2, field: 'empresa', label: 'EMPRESA:' },
-    { row: 1, col: 2, rowSpan: 1, colSpan: 2, field: 'fecha_emision', label: '' },
-    { row: 2, col: 0, rowSpan: 1, colSpan: 4, field: 'proceso_tipo' },
-  ],
-};
+const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
+const multiline = (v: string) => esc(v).replace(/\r?\n/g, '<br>');
+const SAFE_LOGO = /^data:image\/(png|jpeg|jpg|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
 
-export const SGC_AUDIT_REVIEW_REPORT_TEMPLATE: SgcHeaderTemplateConfig = { ...SGC_DEFAULT_HEADER_TEMPLATE, grid: REPORT_GRID };
-
-const INK = rgb(0.1, 0.12, 0.16);
-const MUTED = rgb(0.4, 0.43, 0.48);
-const LINE = rgb(0.35, 0.38, 0.42);
-const LABEL_BG = rgb(0.95, 0.96, 0.97);
-const OK = rgb(0.08, 0.45, 0.22);
-const ALERT = rgb(0.75, 0.1, 0.1);
-const MARGIN_X = 36;
-const BOTTOM = 46;
-const FIRST_TOP = 28 + 54 + 22 + 18 + 18;
-const OTHER_TOP = 28 + 28 + 18;
-const LABEL_W = 160;
-const SIZE = 8.5;
-const LEADING = 11;
-const PAD = 4;
-
-/** Splits text into lines that fit `width` (keeps paragraph breaks; words longer than a line are cut). */
-export function wrapText(text: string, font: PDFFont, size: number, width: number): string[] {
-  const lines: string[] = [];
-  for (const paragraph of (text ?? '').split(/\r?\n/)) {
-    let line = '';
-    for (const word of toWinAnsiSafe(paragraph).split(/\s+/).filter(Boolean)) {
-      let w = word;
-      while (font.widthOfTextAtSize(w, size) > width && w.length > 1) {
-        let cut = w.length - 1;
-        while (cut > 1 && font.widthOfTextAtSize(w.slice(0, cut), size) > width) cut--;
-        if (line) lines.push(line);
-        lines.push(w.slice(0, cut));
-        line = '';
-        w = w.slice(cut);
-      }
-      const next = line ? `${line} ${w}` : w;
-      if (font.widthOfTextAtSize(next, size) > width && line) {
-        lines.push(line);
-        line = w;
-      } else line = next;
-    }
-    lines.push(line);
-  }
-  while (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
-  return lines;
+function rowHtml(r: SgcReportRow): string {
+  const cls = r.style ? ` class="${r.style}"` : '';
+  return `<tr><th>${esc(r.label)}</th><td${cls}>${multiline(r.value)}</td></tr>`;
 }
 
-/** Builds the report PDF (A4 portrait). */
-export async function buildAuditReviewReportPdf(d: SgcAuditReviewReportData): Promise<Uint8Array> {
-  const pdf = await PDFDocument.create();
-  const code = auditReviewReportCode(d.review.id);
-  pdf.setTitle(`${SGC_AUDIT_REVIEW_REPORT_TITLE} · ${d.companyName} · ${code}`);
-  pdf.setAuthor(d.emittedBy);
-  pdf.setSubject(`Revisión ${d.review.id} del ${d.review.periodFrom} al ${d.review.periodTo}`);
-  pdf.setCreator('SynerLink · SGC documental');
-  pdf.setCreationDate(d.emittedAt);
-  const fonts = { regular: await pdf.embedFont(StandardFonts.Helvetica), bold: await pdf.embedFont(StandardFonts.HelveticaBold) };
-  const mono = await pdf.embedFont(StandardFonts.Courier);
-  const { width, height } = SGC_A4_PORTRAIT;
-  const contentW = width - MARGIN_X * 2;
-  const valueW = contentW - LABEL_W;
-  const pages: PDFPage[] = [];
-  let page!: PDFPage;
-  let y = 0;
+/** HTML of the report (the route turns it into a PDF with htmlToPdf). */
+export function auditReviewReportHtml(d: SgcAuditReviewReportData): string {
+  const r = d.review;
+  const code = auditReviewReportCode(r.id);
+  const date = d.emittedAt.toLocaleDateString('es-CO', { timeZone: 'America/Bogota', day: '2-digit', month: 'long', year: 'numeric' });
+  const logo = d.logoDataUrl && SAFE_LOGO.test(d.logoDataUrl) ? `<img class="logo" src="${d.logoDataUrl}" alt="${esc(d.companyName)}">` : '';
+  const sections = auditReviewReportSections(d)
+    .map((s) => `<h2>${esc(s.title)}</h2><table class="kv"><tbody>${s.rows.map(rowHtml).join('')}</tbody></table>`)
+    .join('');
+  const positions = d.reviewerPositions.length ? `<br>Cargo: ${esc(d.reviewerPositions.join(', '))}` : '';
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(SGC_AUDIT_REVIEW_REPORT_TITLE)} ${esc(code)}</title><style>
+@page { size: A4; margin: 1.5cm 1.4cm 2cm; }
+body { font-family: Calibri, 'Segoe UI', Arial, sans-serif; font-size: 9.5pt; color: #1a1a1a; margin: 0; }
+.header { display: grid; grid-template-columns: 1fr 2fr 1fr; border: 1px solid #555; margin-bottom: 10pt; }
+.header div { padding: 5pt; border-right: 1px solid #555; } .header div:last-child { border-right: 0; font-size: 8.5pt; }
+.header .company { text-align: center; } .header .logo { display: block; max-width: 100%; max-height: 48pt; margin: 0 auto 3pt; object-fit: contain; }
+.header .title { display: flex; align-items: center; justify-content: center; }
+.header h1 { font-size: 12pt; margin: 0; text-align: center; text-transform: uppercase; }
+table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #999; padding: 3pt 4pt; text-align: left; vertical-align: top; }
+th { background: #eef2f6; } tr { break-inside: avoid; }
+table.kv th { width: 32%; font-weight: bold; }
+td.hash { font-family: Consolas, 'Courier New', monospace; font-size: 8.5pt; word-break: break-all; }
+td.ok { color: #13703a; font-weight: bold; } td.alert { color: #b3161b; font-weight: bold; }
+h2 { font-size: 10.5pt; margin: 10pt 0 3pt; }
+.signs { display: grid; grid-template-columns: 1fr 1fr; gap: 24pt; margin-top: 24pt; break-inside: avoid; } .signs div { border-top: 1px solid #333; padding-top: 4pt; font-size: 9pt; }
+.footer { margin-top: 12pt; font-size: 8pt; color: #666; break-inside: avoid; }
+</style></head><body>
+<div class="header"><div class="company">${logo}<b>${esc(d.companyName)}</b></div><div class="title"><h1>${esc(SGC_AUDIT_REVIEW_REPORT_TITLE)}</h1></div>
+<div>Código: ${esc(code)}<br>Versión: ${esc(SGC_AUDIT_REVIEW_REPORT_VERSION)}<br>No.: revisión ${r.id}<br>Fecha: ${esc(date)}</div></div>
+<p>Se deja constancia de la revisión periódica del registro de auditoría del SGC de <b>${esc(d.companyName)}</b> del ${esc(r.periodFrom)} al ${esc(r.periodTo)}, firmada electrónicamente por <b>${esc(r.reviewerName ?? r.reviewerEmail)}</b>.</p>
+${sections}
+<div class="signs">
+<div><b>Revisó y firmó electrónicamente</b><br>${esc(r.reviewerName ?? r.reviewerEmail)}<br>${esc(d.reviewerRole)}${positions}<br>Firma electrónica: ${esc(bogota(r.reviewedAt))}</div>
+<div><b>Emitió el acta</b><br>${esc(d.emittedBy)}<br>Fecha de emisión: ${esc(bogota(d.emittedAt))}</div>
+</div>
+<div class="footer">${esc(SGC_AUDIT_REVIEW_REPORT_NOTE)}<br>Generado desde SynerLink · SGC documental. Impreso fuera del sistema es copia no controlada.</div>
+</body></html>`;
+}
 
-  const newPage = () => {
-    page = pdf.addPage([width, height]);
-    y = height - (pages.length === 0 ? FIRST_TOP : OTHER_TOP);
-    pages.push(page);
-  };
-  const ensure = (needed: number) => {
-    if (y - needed < BOTTOM) newPage();
-  };
-
-  const drawRow = (row: SgcReportRow) => {
-    const valueFont = row.style === 'hash' ? mono : row.style === 'ok' || row.style === 'alert' ? fonts.bold : fonts.regular;
-    const color = row.style === 'ok' ? OK : row.style === 'alert' ? ALERT : INK;
-    const labelLines = wrapText(row.label, fonts.bold, SIZE, LABEL_W - PAD * 2);
-    let valueLines = wrapText(row.value, valueFont, SIZE, valueW - PAD * 2);
-    // Long values (observations) continue on the next page, keeping the label.
-    while (valueLines.length) {
-      ensure(LEADING + PAD * 2);
-      const fit = Math.max(1, Math.floor((y - BOTTOM - PAD * 2) / LEADING));
-      const chunk = valueLines.slice(0, fit);
-      valueLines = valueLines.slice(fit);
-      const lines = Math.max(chunk.length, labelLines.length);
-      const h = lines * LEADING + PAD * 2;
-      page.drawRectangle({ x: MARGIN_X, y: y - h, width: LABEL_W, height: h, color: LABEL_BG, borderColor: LINE, borderWidth: 0.5 });
-      page.drawRectangle({ x: MARGIN_X + LABEL_W, y: y - h, width: valueW, height: h, borderColor: LINE, borderWidth: 0.5 });
-      labelLines.forEach((t, i) => page.drawText(t, { x: MARGIN_X + PAD, y: y - PAD - SIZE - i * LEADING + 1, size: SIZE, font: fonts.bold, color: INK }));
-      chunk.forEach((t, i) => page.drawText(t, { x: MARGIN_X + LABEL_W + PAD, y: y - PAD - SIZE - i * LEADING + 1, size: SIZE, font: valueFont, color }));
-      y -= h;
-    }
-  };
-
-  newPage();
-  page.drawText(toWinAnsiSafe(SGC_AUDIT_REVIEW_REPORT_TITLE.toUpperCase()), { x: MARGIN_X, y: y - 4, size: 12, font: fonts.bold, color: INK });
-  y -= 22;
-  for (const section of auditReviewReportSections(d)) {
-    ensure(18 + LEADING + PAD * 2);
-    y -= 6;
-    page.drawText(toWinAnsiSafe(section.title), { x: MARGIN_X, y: y - 10, size: 10, font: fonts.bold, color: INK });
-    y -= 16;
-    for (const row of section.rows) drawRow(row);
-  }
-  const note = wrapText(SGC_AUDIT_REVIEW_REPORT_NOTE, fonts.regular, 7.5, contentW);
-  ensure(note.length * 10 + 14);
-  y -= 14;
-  note.forEach((t, i) => page.drawText(t, { x: MARGIN_X, y: y - i * 10, size: 7.5, font: fonts.regular, color: MUTED }));
-
-  await drawInstitutionalHeaders(
-    pdf,
-    pages,
-    {
-      company: d.companyName,
-      title: SGC_AUDIT_REVIEW_REPORT_TITLE,
-      code,
-      versionLabel: SGC_AUDIT_REVIEW_REPORT_VERSION,
-      process: 'Aseguramiento de Calidad · Registro de auditoría del SGC',
-      documentType: 'Acta',
-      elaboro: [],
-      reviso: [],
-      aprobo: [],
-      emissionText: `FECHA DE EMISIÓN: ${bogota(d.emittedAt)}`,
-      logo: d.logo,
-      template: SGC_AUDIT_REVIEW_REPORT_TEMPLATE,
-    },
-    fonts
-  );
-  const stamp = emissionText({ emittedAt: d.emittedAt, emittedBy: d.emittedBy });
+/** Stamps every page with the emission stamp and page x of y (same footer line as the master list PDF). */
+export async function stampReportFooter(pdfBytes: Uint8Array, stamp: string, meta: { title: string; author: string; subject: string; createdAt: Date }): Promise<Uint8Array> {
+  const pdf = await PDFDocument.load(pdfBytes);
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const pages = pdf.getPages();
   pages.forEach((p, i) => {
-    const footer = wrapText(`${stamp} · Página ${i + 1} de ${pages.length}`, fonts.regular, 7, contentW)[0];
-    p.drawLine({ start: { x: MARGIN_X, y: BOTTOM - 12 }, end: { x: width - MARGIN_X, y: BOTTOM - 12 }, thickness: 0.4, color: LINE });
-    p.drawText(footer, { x: MARGIN_X, y: BOTTOM - 24, size: 7, font: fonts.regular, color: MUTED });
+    const { width } = p.getSize();
+    const text = toWinAnsiSafe(`${stamp} · Página ${i + 1} de ${pages.length}`);
+    let size = 7;
+    while (size > 5 && font.widthOfTextAtSize(text, size) > width - 80) size -= 0.25;
+    p.drawText(text, { x: 40, y: 22, size, font, color: rgb(0.4, 0.43, 0.48) });
   });
+  pdf.setTitle(meta.title);
+  pdf.setAuthor(meta.author);
+  pdf.setSubject(meta.subject);
+  pdf.setCreator('SynerLink · SGC documental');
+  pdf.setCreationDate(meta.createdAt);
   return pdf.save();
+}
+
+/** Builds the report PDF: HTML rendered by the SGC renderer, then the footer stamp on every page. */
+export async function buildAuditReviewReportPdf(d: SgcAuditReviewReportData, toPdf: SgcHtmlToPdf): Promise<Uint8Array> {
+  const rendered = await toPdf(auditReviewReportHtml(d));
+  return stampReportFooter(rendered, emissionText({ emittedAt: d.emittedAt, emittedBy: d.emittedBy }), {
+    title: `${SGC_AUDIT_REVIEW_REPORT_TITLE} · ${d.companyName} · ${auditReviewReportCode(d.review.id)}`,
+    author: d.emittedBy,
+    subject: `Revisión ${d.review.id} del ${d.review.periodFrom} al ${d.review.periodTo}`,
+    createdAt: d.emittedAt,
+  });
 }

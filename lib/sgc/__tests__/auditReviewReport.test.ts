@@ -1,20 +1,16 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { PDFDocument } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import {
-  SGC_AUDIT_REVIEW_REPORT_TEMPLATE,
   SGC_AUDIT_REVIEW_REPORT_TITLE,
   auditReviewReportCode,
   auditReviewReportFileName,
+  auditReviewReportHtml,
   auditReviewReportSections,
   auditReviewerRoleLabel,
   buildAuditReviewReportPdf,
   integrityText,
-  wrapText,
   type SgcAuditReviewReportData,
 } from '../auditReviewReport';
-import { normalizeHeaderGrid } from '../headerGrid';
 
 const review = {
   id: 7,
@@ -34,7 +30,7 @@ const review = {
 
 const data = (over: Partial<SgcAuditReviewReportData> = {}): SgcAuditReviewReportData => ({
   companyName: 'ONELATAMPHARMA',
-  logo: null,
+  logoDataUrl: null,
   review,
   reviewerRole: 'Aseguramiento de Calidad del SGC',
   reviewerPositions: [],
@@ -71,7 +67,7 @@ describe('audit review report (acta, COD-11)', () => {
   it('carries company, period, scope, events, reviewer, signature, result, hashes and emission stamp', () => {
     const d = data({ reviewerPositions: ['JEFE DE CALIDAD', 'AUDITOR INTERNO'] });
     const sections = auditReviewReportSections(d);
-    expect(sections.map((s) => s.title)).toEqual(['1. Datos de la revisión', '2. Revisor y firma electrónica', '3. Resultado de la revisión', '4. Integridad del registro', '5. Emisión del acta']);
+    expect(sections.map((s) => s.title)).toEqual(['1. Datos de la revisión', '2. Revisor y firma electrónica', '3. Resultado de la revisión', '4. Integridad del registro']);
     expect(valueOf(d, 'Empresa')?.value).toBe('ONELATAMPHARMA');
     expect(valueOf(d, 'Periodo revisado')?.value).toBe('Del 2026-12-01 al 2026-12-16 (días completos, hora Colombia)');
     expect(valueOf(d, 'Alcance revisado')?.value).toContain('sin filtros de usuario, documento ni acción');
@@ -86,8 +82,7 @@ describe('audit review report (acta, COD-11)', () => {
     expect(valueOf(d, 'Huella SHA-256 de los eventos revisados')).toEqual({ label: 'Huella SHA-256 de los eventos revisados', value: 'a'.repeat(64), style: 'hash' });
     expect(valueOf(d, 'Huella SHA-256 de la revisión firmada')?.value).toBe('b'.repeat(64));
     expect(valueOf(d, 'Estado al emitir el acta')?.style).toBe('ok');
-    expect(valueOf(d, 'Emitida por')?.value).toBe('Ana Pérez (ana@olp.com)');
-    expect(valueOf(d, 'Fecha de emisión')?.value).toBe('2026-12-17 10:05 (hora Colombia)');
+    expect(valueOf(d, 'Verificado el')?.value).toBe('2026-12-17 10:05 (hora Colombia)');
     const text = JSON.stringify(sections);
     expect(text).not.toMatch(/[«»]/);
   });
@@ -99,42 +94,44 @@ describe('audit review report (acta, COD-11)', () => {
     expect(valueOf(d, 'Estado al emitir el acta')?.style).toBe('alert');
   });
 
-  it('uses a valid header grid of the SGC header editor (logo, name, code/version/page, company, emission)', () => {
-    const grid = SGC_AUDIT_REVIEW_REPORT_TEMPLATE.grid!;
-    expect(grid.cells.map((c) => c.field)).toEqual(['logo', 'nombre', 'codigo_version_pagina', 'empresa', 'fecha_emision', 'proceso_tipo']);
-    expect(grid.rows.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(142);
-    // Same rules as the header editor; the only gap is the signature boxes of a controlled document, which an acta does not carry.
-    expect(() => normalizeHeaderGrid(grid)).toThrow(/^Al encabezado le falta la firma de quien elaboró, la firma de quien revisó, la firma de quien aprobó\.$/);
+  it('renders the biomedical act layout: header with logo and company, title, code / version / number / date, sections and signature block', () => {
+    const logo = 'data:image/png;base64,iVBORw0KGgo=';
+    const html = auditReviewReportHtml(data({ logoDataUrl: logo, reviewerPositions: ['JEFE DE CALIDAD'], review: { ...review, observations: 'Línea 1\nLínea <2>' } }));
+    expect(html).toContain('<div class="header"><div class="company"><img class="logo" src="data:image/png;base64,iVBORw0KGgo=" alt="ONELATAMPHARMA"><b>ONELATAMPHARMA</b></div>');
+    expect(html).toContain('<h1>Acta de revisión del registro de auditoría</h1>');
+    expect(html).toContain('Código: ACTA-RA-0007<br>Versión: 1<br>No.: revisión 7<br>Fecha: 17 de diciembre de 2026');
+    expect(html).toContain('<th>Observaciones</th><td>Línea 1<br>Línea &lt;2&gt;</td>');
+    expect(html).toContain('<td class="hash">' + 'a'.repeat(64));
+    expect(html).toContain('<td class="ok">Íntegra:');
+    expect(html).toContain('Revisó y firmó electrónicamente</b><br>QA SGC<br>Aseguramiento de Calidad del SGC<br>Cargo: JEFE DE CALIDAD<br>Firma electrónica: 2026-12-16 12:30 (hora Colombia)');
+    expect(html).toContain('Generado desde SynerLink · SGC documental. Impreso fuera del sistema es copia no controlada.');
+    expect(html).not.toMatch(/[«»]/);
   });
 
-  it('wraps text keeping paragraphs and cutting words longer than a line', async () => {
-    const pdf = await PDFDocument.create();
-    const font = await pdf.embedFont(StandardFonts.Helvetica);
-    expect(wrapText('uno dos\ntres', font, 8.5, 400)).toEqual(['uno dos', 'tres']);
-    const long = wrapText('x'.repeat(300), font, 8.5, 100);
-    expect(long.length).toBeGreaterThan(2);
-    long.forEach((l) => expect(font.widthOfTextAtSize(l, 8.5)).toBeLessThanOrEqual(100));
-    expect(wrapText('palabra ' + 'y'.repeat(80), font, 8.5, 100)[0]).toBe('palabra');
-    expect(wrapText('', font, 8.5, 100)).toEqual(['']);
-    expect(wrapText('fin\n\n', font, 8.5, 100)).toEqual(['fin']);
+  it('without a logo (or with an unsafe one) the header keeps only the company name', () => {
+    for (const logoDataUrl of [null, 'https://evil.example/logo.png', 'data:text/html;base64,PGI+']) {
+      const html = auditReviewReportHtml(data({ logoDataUrl, review: { ...review, reviewerName: null } }));
+      expect(html).toContain('<div class="company"><b>ONELATAMPHARMA</b></div>');
+      expect(html).toContain('firmada electrónicamente por <b>qa.sgc@gsslatam.com</b>');
+    }
   });
 
-  it('builds a one-page A4 PDF with the company logo and metadata', async () => {
-    const bytes = fs.readFileSync(path.join(process.cwd(), 'public/brands/olp/olp-logo.png'));
-    const out = await PDFDocument.load(await buildAuditReviewReportPdf(data({ logo: { bytes: new Uint8Array(bytes), kind: 'png' } })));
-    expect(out.getPageCount()).toBe(1);
+  it('builds the PDF with the renderer and stamps every page with the emission stamp, page x of y and metadata', async () => {
+    let seen = '';
+    const twoPages = async (html: string) => {
+      seen = html;
+      const doc = await PDFDocument.create();
+      doc.addPage([595.28, 841.89]);
+      doc.addPage([595.28, 841.89]);
+      return doc.save();
+    };
+    const out = await PDFDocument.load(await buildAuditReviewReportPdf(data({ emittedBy: 'Persona con un nombre muy largo para el pie de página (persona.con.nombre.largo@onelatampharma.com) '.repeat(2) }), twoPages));
+    expect(seen).toContain('<!doctype html>');
+    expect(out.getPageCount()).toBe(2);
     expect(out.getTitle()).toBe(`${SGC_AUDIT_REVIEW_REPORT_TITLE} · ONELATAMPHARMA · ACTA-RA-0007`);
-    expect(out.getAuthor()).toBe('Ana Pérez (ana@olp.com)');
     expect(out.getSubject()).toBe('Revisión 7 del 2026-12-01 al 2026-12-16');
-    const { width, height } = out.getPage(0).getSize();
-    expect([Math.round(width), Math.round(height)]).toEqual([595, 842]);
-  });
-
-  it('long observations continue on further pages; an unreadable logo does not block the report', async () => {
-    const observations = Array.from({ length: 140 }, (_, i) => `Línea ${i + 1} de observaciones de la revisión periódica del registro de auditoría.`).join('\n');
-    const out = await PDFDocument.load(
-      await buildAuditReviewReportPdf(data({ logo: { bytes: new Uint8Array([1, 2, 3]), kind: 'jpg' }, review: { ...review, observations, intact: false } }))
-    );
-    expect(out.getPageCount()).toBeGreaterThan(1);
+    expect(out.getCreator()).toBe('SynerLink · SGC documental');
+    const one = await PDFDocument.load(await buildAuditReviewReportPdf(data(), async () => (await PDFDocument.create().then((d) => (d.addPage(), d))).save()));
+    expect(one.getAuthor()).toBe('Ana Pérez (ana@olp.com)');
   });
 });

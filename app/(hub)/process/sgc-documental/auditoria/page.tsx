@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { Alert, Badge, Button, Card, Checkbox, Group, Loader, Pagination, PasswordInput, Stack, Table, Tabs, Text, TextInput, Textarea } from '@mantine/core';
-import { IconAlertTriangle, IconCheck, IconFileSpreadsheet, IconFileTypeCsv, IconFileTypePdf, IconSearch, IconSignature } from '@tabler/icons-react';
+import { IconAlertTriangle, IconCheck, IconFileSpreadsheet, IconFileTypeCsv, IconFileText, IconSearch, IconSignature } from '@tabler/icons-react';
 import SgcShell from '../../../../../components/sgc/SgcShell';
 import SgcSelect from '../../../../../components/sgc/SgcSelect';
 import { useSgcFetch } from '../../../../../components/sgc/useSgcFetch';
@@ -199,7 +199,7 @@ function AuditReviews({ company }: { company: SgcCompanyAccess }) {
             <Alert color='green' icon={<IconCheck size={16} />} data-testid='sgc-revision-firmada'>
               <Group justify='space-between' gap='sm'>
                 <Text size='sm'>{done.message}</Text>
-                <Button component='a' href={reportHref(company.idCompany, done.id)} size='xs' variant='light' color='green' leftSection={<IconFileTypePdf size={16} />} data-testid='sgc-revision-acta-firmada'>
+                <Button component='a' href={reportHref(company.idCompany, done.id)} size='xs' variant='light' color='cyan' leftSection={<IconFileText size={16} />} data-testid='sgc-revision-acta-firmada'>
                   Descargar acta (PDF)
                 </Button>
               </Group>
@@ -250,7 +250,7 @@ function AuditReviews({ company }: { company: SgcCompanyAccess }) {
                       </Badge>
                     </Table.Td>
                     <Table.Td style={NOWRAP}>
-                      <Button component='a' href={reportHref(company.idCompany, r.id)} size='xs' variant='light' leftSection={<IconFileTypePdf size={16} />} data-testid={`sgc-revision-acta-${r.id}`}>
+                      <Button component='a' href={reportHref(company.idCompany, r.id)} size='xs' variant='light' color='cyan' leftSection={<IconFileText size={16} />} data-testid={`sgc-revision-acta-${r.id}`}>
                         Descargar acta (PDF)
                       </Button>
                     </Table.Td>

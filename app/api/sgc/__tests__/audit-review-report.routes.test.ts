@@ -18,6 +18,7 @@ vi.mock('../../../../lib/prisma', () => ({ prisma: { tag: 'prisma', user: { find
 vi.mock('../../../../lib/sgc/access', () => ({ getSgcAccessForUser: m.getSgcAccessForUser }));
 vi.mock('../../../../lib/sgc/db/documents', () => ({ getAccessSubject: m.getAccessSubject }));
 vi.mock('../../../../lib/sgc/db/companyAudit', () => ({ buildAuditReviewReport: m.buildAuditReviewReport }));
+vi.mock('../../../../lib/sgc/pdf/render', () => ({ htmlToPdf: 'chromium-renderer' }));
 
 import { SgcError } from '../../../../lib/sgc/errors';
 import { GET } from '../audit-trail/reviews/[id]/report/route';
@@ -74,7 +75,7 @@ describe('GET /api/sgc/audit-trail/reviews/<id>/report', () => {
     expect(res.headers.get('cache-control')).toContain('no-store');
     expect(res.headers.get('content-disposition')).toBe("attachment; filename*=UTF-8''acta-revision-auditoria-1-2026-12-17-1005.pdf");
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([0x25, 0x50, 0x44, 0x46]));
-    expect(m.buildAuditReviewReport).toHaveBeenCalledWith(expect.objectContaining({ tag: 'prisma' }), OLP, 1, { email: EMAIL, ip: '10.0.0.9', userAgent: 'vitest' });
+    expect(m.buildAuditReviewReport).toHaveBeenCalledWith(expect.objectContaining({ tag: 'prisma' }), 'chromium-renderer', OLP, 1, { email: EMAIL, ip: '10.0.0.9', userAgent: 'vitest' });
   });
 
   it('a platform admin with SGC read access may download; a missing review answers 404 with its message', async () => {

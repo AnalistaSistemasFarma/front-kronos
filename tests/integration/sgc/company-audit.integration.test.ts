@@ -7,7 +7,7 @@ import { SGC_AUDIT_ACTIONS } from '../../../lib/sgc/audit';
 import { auditEventsSha256, bogotaDayStart, type SgcAuditTrailFilters } from '../../../lib/sgc/auditTrail';
 import { SGC_PROCESS_NAME, SGC_SUBPROCESS_NAMES, SGC_SUBPROCESS_URLS } from '../../../lib/sgc/constants';
 import { getCatalogs } from '../../../lib/sgc/db/catalogs';
-import { buildAuditReviewReport, companyReportLogo, exportCompanyAudit, listAuditReviews, queryCompanyAudit, signAuditReview } from '../../../lib/sgc/db/companyAudit';
+import { buildAuditReviewReport, exportCompanyAudit, listAuditReviews, queryCompanyAudit, signAuditReview } from '../../../lib/sgc/db/companyAudit';
 import { SGC_REAUTH_MAX_FAILURES } from '../../../lib/sgc/signature/reauth';
 
 /**
@@ -44,6 +44,14 @@ describe.skipIf(!url)('SGC · company audit trail and signed periodic review wit
     action: null,
     ...extra,
   });
+  // The HTML renderer (Chromium) is replaced by pdf-lib here; the HTML itself is tested in lib/sgc/__tests__/auditReviewReport.test.ts.
+  const renderedHtml: string[] = [];
+  const toPdf = async (html: string) => {
+    renderedHtml.push(html);
+    const doc = await PDFDocument.create();
+    doc.addPage();
+    return doc.save();
+  };
   const seeded: { id: bigint; at: Date; actor: string | null; action: string }[] = [];
 
   beforeAll(async () => {
@@ -187,13 +195,17 @@ describe.skipIf(!url)('SGC · company audit trail and signed periodic review wit
   it('builds the PDF report (acta) of a signed review with the reviewer role and position, and audits the download', async () => {
     const [signed] = (await listAuditReviews(prisma, CO)).filter((r) => r.observations === 'Reviewed November events.');
     const at = new Date('2026-12-02T15:05:00.000Z');
-    const report = await buildAuditReviewReport(prisma, CO, signed.id, actor(E.quality), at);
+    const report = await buildAuditReviewReport(prisma, toPdf, CO, signed.id, actor(E.quality), at);
     expect(report.fileName).toBe(`acta-revision-auditoria-${signed.id}-2026-12-02-1005.pdf`);
     expect(report.review).toMatchObject({ id: signed.id, intact: true, consentVersion: signed.consentVersion });
     const pdf = await PDFDocument.load(report.bytes);
     expect(pdf.getPageCount()).toBe(1);
     expect(pdf.getTitle()).toBe(`Acta de revisión del registro de auditoría · COMPANY AUDIT 127 CI · ACTA-RA-${String(signed.id).padStart(4, '0')}`);
     expect(pdf.getAuthor()).toBe(`QUALITY AUDIT 127 (${E.quality})`);
+    const html = renderedHtml[renderedHtml.length - 1];
+    expect(html).toContain('<b>COMPANY AUDIT 127 CI</b>');
+    expect(html).toContain('Revisó y firmó electrónicamente</b><br>QUALITY AUDIT 127<br>Aseguramiento de Calidad del SGC<br>Cargo: QUALITY LEAD AUDIT 127 CI');
+    expect(html).toContain('<td class="ok">Íntegra:');
 
     const entry = await prisma.sgcAuditLog.findFirst({ where: { id_company: CO, action: SGC_AUDIT_ACTIONS.auditReviewReportDownloaded }, orderBy: { id_audit_log: 'desc' } });
     expect(entry).toMatchObject({ actor_email: E.quality, entity: 'audit_review', entity_id: String(signed.id), ip: '10.12.7.1' });
@@ -203,23 +215,14 @@ describe.skipIf(!url)('SGC · company audit trail and signed periodic review wit
 
   it('the report of an altered review says so; an emitter without a user row is named by email; other companies get 404', async () => {
     const forged = (await listAuditReviews(prisma, CO)).find((r) => r.observations === 'Forged review.')!;
-    const report = await buildAuditReviewReport(prisma, CO, forged.id, actor(E.noName));
+    const report = await buildAuditReviewReport(prisma, toPdf, CO, forged.id, actor(E.noName));
     expect(report.review.intact).toBe(false);
+    expect(renderedHtml[renderedHtml.length - 1]).toContain('<td class="alert">Alterada:');
     expect((await PDFDocument.load(report.bytes)).getAuthor()).toBe(E.noName);
     const entry = await prisma.sgcAuditLog.findFirst({ where: { id_company: CO, action: SGC_AUDIT_ACTIONS.auditReviewReportDownloaded }, orderBy: { id_audit_log: 'desc' } });
     expect(entry?.detail).toContain('Integridad: Alterada.');
-    await expect(buildAuditReviewReport(prisma, OTHER_CO, forged.id, actor(E.quality))).rejects.toMatchObject({ status: 404 });
-    await expect(buildAuditReviewReport(prisma, CO, 999_999_999, actor(E.quality))).rejects.toMatchObject({ status: 404 });
-  });
-
-  it('the report logo is the SGC logo of the company, else the company brand logo shipped with the app', () => {
-    const png = fs.readFileSync(path.join(process.cwd(), 'public/brands/olp/olp-logo.png'));
-    const fromSgc = companyReportLogo(`data:image/png;base64,${png.toString('base64')}`, 'COMPANY AUDIT 127 CI');
-    expect(fromSgc?.kind).toBe('png');
-    expect(fromSgc?.bytes.length).toBe(png.length);
-    expect(companyReportLogo(null, 'KELAB')?.kind).toBe('png');
-    expect(companyReportLogo('not-a-data-url', 'ONELATAMPHARMA')?.kind).toBe('png');
-    expect(companyReportLogo(null, 'COMPANY AUDIT 127 CI')).toBeNull();
+    await expect(buildAuditReviewReport(prisma, toPdf, OTHER_CO, forged.id, actor(E.quality))).rejects.toMatchObject({ status: 404 });
+    await expect(buildAuditReviewReport(prisma, toPdf, CO, 999_999_999, actor(E.quality))).rejects.toMatchObject({ status: 404 });
   });
 
   it(`after ${SGC_REAUTH_MAX_FAILURES} wrong passwords the signature is locked (429) even with the right one`, async () => {

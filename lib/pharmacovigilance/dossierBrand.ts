@@ -22,9 +22,6 @@ const LOGO_BY_COMPANY: { match: RegExp; publicPath: string }[] = [
   { match: /one\s*latam\s*onco|\bonelatamonco\b/i, publicPath: '/landing/empresas/onelatam-onco.svg' },
   { match: /onelatam|one latam|\bolp\b/i, publicPath: '/brands/olp/olp-logo.png' },
   { match: /^\s*gss\b|group shared services/i, publicPath: '/brands/gss/logo-gss.png' },
-  { match: /kelab/i, publicPath: '/landing/empresas/kelab.png' },
-  { match: /abamia/i, publicPath: '/landing/empresas/abamia.png' },
-  { match: /meditrack/i, publicPath: '/landing/empresas/meditrack.png' },
 ];
 
 function normalizeCompany(name: string): string {
@@ -48,14 +45,6 @@ export function themeForCompanyName(company: string): DashboardTheme {
 export function logoPublicPathForCompany(company: string): string | null {
   const theme = themeForCompanyName(company);
   if (theme.officeLogo) return theme.officeLogo;
-  return LOGO_BY_COMPANY.find((l) => l.match.test(company))?.publicPath ?? null;
-}
-
-/**
- * Logo of the company itself, matched by its name only (never the default
- * GSS theme logo for a company without its own), or null.
- */
-export function companyBrandLogoPath(company: string): string | null {
   return LOGO_BY_COMPANY.find((l) => l.match.test(company))?.publicPath ?? null;
 }
 
