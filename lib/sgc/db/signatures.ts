@@ -85,7 +85,7 @@ export interface SgcSignRawInput {
   draftSha256?: unknown;
 }
 
-async function ensureConsent(db: SgcDb, idCompany: number, actor: SgcActor, now: Date) {
+export async function ensureConsent(db: SgcDb, idCompany: number, actor: SgcActor, now: Date) {
   const email = lower(actor.email);
   const existing = await db.sgcSignatureConsent.findUnique({ where: { id_company_user_email_consent_version: { id_company: idCompany, user_email: email, consent_version: SGC_SIGNATURE_CONSENT_VERSION } } });
   if (existing) return;

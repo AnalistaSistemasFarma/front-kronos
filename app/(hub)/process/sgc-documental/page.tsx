@@ -153,6 +153,15 @@ function accesosDocumentos(company: SgcCompanyAccess, selfSignature = false, gen
         badge: 'Calidad',
       },
       {
+        // COD-11: company-wide audit trail and its signed periodic review.
+        title: 'Registro de auditoría',
+        description: 'Trazabilidad de toda la empresa con filtros y exportación, y revisión periódica firmada.',
+        icon: <IconShieldCheck size={24} />,
+        sprint: 'Validación',
+        href: sgcHref(`${SGC_BASE_URL}/auditoria`, id),
+        badge: 'Calidad',
+      },
+      {
         title: 'Configuración',
         description: 'Guía de codificación, tipos de proceso, procesos y tipos documentales.',
         icon: <IconSettings size={24} />,
