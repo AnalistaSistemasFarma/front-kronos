@@ -1,4 +1,5 @@
-import type { Prisma } from '../../../app/generated/prisma';
+import { Prisma } from '../../../app/generated/prisma';
+import { getSgcAccessForUser } from '../access';
 import { SGC_AUDIT_ACTIONS, writeSgcAudit } from '../audit';
 import {
   SGC_AUDIT_TRAIL_EXPORT_MAX,
@@ -9,7 +10,11 @@ import {
   type SgcAuditReviewRecord,
   type SgcAuditTrailFilters,
   type SgcAuditTrailRow,
+  isPlatformAdminRole,
 } from '../auditTrail';
+import { auditReviewReportFileName, auditReviewerRoleLabel, buildAuditReviewReportPdf } from '../auditReviewReport';
+import { companyReportLogo } from '../companyLogo';
+import type { SgcHtmlToPdf } from '../pdf/render';
 import { SgcError } from '../errors';
 import { SGC_SIGNATURE_CONSENT_VERSION } from '../signature/consent';
 import { assertReauthNotLocked, type SgcPasswordVerifier } from '../signature/reauth';
@@ -76,6 +81,7 @@ export interface SgcAuditReviewListItem {
   eventsCount: number;
   eventsSha256: string;
   signatureHash: string;
+  consentVersion: string;
   reviewedAt: string;
   intact: boolean;
 }
@@ -98,41 +104,97 @@ interface ReviewDbRow {
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 
+const REVIEW_COLUMNS = Prisma.sql`id_audit_review, id_company, period_from, period_to, reviewer_email, reviewer_name, observations, conclusion,
+           events_count, events_sha256, consent_version, signature_hash, reviewed_at`;
+
+/** Maps a stored review and re-verifies it against its signature hash. */
+function toReviewItem(r: ReviewDbRow): SgcAuditReviewListItem {
+  const record: SgcAuditReviewRecord = {
+    idCompany: r.id_company,
+    periodFrom: day(r.period_from),
+    periodTo: day(r.period_to),
+    reviewerEmail: r.reviewer_email,
+    reviewerName: r.reviewer_name,
+    observations: r.observations,
+    conclusion: r.conclusion,
+    eventsCount: r.events_count,
+    eventsSha256: r.events_sha256.trim(),
+    consentVersion: r.consent_version,
+    reviewedAt: r.reviewed_at.toISOString(),
+  };
+  return {
+    id: r.id_audit_review,
+    periodFrom: record.periodFrom,
+    periodTo: record.periodTo,
+    reviewerEmail: r.reviewer_email,
+    reviewerName: r.reviewer_name,
+    observations: r.observations,
+    conclusion: r.conclusion,
+    eventsCount: r.events_count,
+    eventsSha256: record.eventsSha256,
+    signatureHash: r.signature_hash.trim(),
+    consentVersion: r.consent_version,
+    reviewedAt: record.reviewedAt,
+    intact: auditReviewSignatureHash(record) === r.signature_hash.trim(),
+  };
+}
+
 /** Signed reviews of the company, most recent first, each re-verified against its hash. */
 export async function listAuditReviews(db: SgcDb, idCompany: number): Promise<SgcAuditReviewListItem[]> {
   const rows = await db.$queryRaw<ReviewDbRow[]>`
-    SELECT TOP 200 id_audit_review, id_company, period_from, period_to, reviewer_email, reviewer_name, observations, conclusion,
-           events_count, events_sha256, consent_version, signature_hash, reviewed_at
+    SELECT TOP 200 ${REVIEW_COLUMNS}
     FROM sgc.audit_review WHERE id_company = ${idCompany} ORDER BY reviewed_at DESC, id_audit_review DESC`;
-  return rows.map((r) => {
-    const record: SgcAuditReviewRecord = {
-      idCompany: r.id_company,
-      periodFrom: day(r.period_from),
-      periodTo: day(r.period_to),
-      reviewerEmail: r.reviewer_email,
-      reviewerName: r.reviewer_name,
-      observations: r.observations,
-      conclusion: r.conclusion,
-      eventsCount: r.events_count,
-      eventsSha256: r.events_sha256.trim(),
-      consentVersion: r.consent_version,
-      reviewedAt: r.reviewed_at.toISOString(),
-    };
-    return {
-      id: r.id_audit_review,
-      periodFrom: record.periodFrom,
-      periodTo: record.periodTo,
-      reviewerEmail: r.reviewer_email,
-      reviewerName: r.reviewer_name,
-      observations: r.observations,
-      conclusion: r.conclusion,
-      eventsCount: r.events_count,
-      eventsSha256: record.eventsSha256,
-      signatureHash: r.signature_hash.trim(),
-      reviewedAt: record.reviewedAt,
-      intact: auditReviewSignatureHash(record) === r.signature_hash.trim(),
-    };
+  return rows.map(toReviewItem);
+}
+
+/**
+ * PDF report ("acta") of one signed review of the company. The integrity is
+ * verified again at emission time, and the download is recorded in
+ * sgc.audit_log like the other exports.
+ */
+export async function buildAuditReviewReport(db: SgcDb, toPdf: SgcHtmlToPdf, idCompany: number, idReview: number, actor: SgcActor, now: Date = new Date()): Promise<{ bytes: Uint8Array; fileName: string; review: SgcAuditReviewListItem }> {
+  const rows = await db.$queryRaw<ReviewDbRow[]>`
+    SELECT ${REVIEW_COLUMNS}
+    FROM sgc.audit_review WHERE id_company = ${idCompany} AND id_audit_review = ${idReview}`;
+  if (!rows.length) throw new SgcError('Revisión no encontrada en esta empresa.', 404);
+  const review = toReviewItem(rows[0]);
+  const reviewer = review.reviewerEmail.trim().toLowerCase();
+  const emitter = (actor.email ?? '').trim().toLowerCase();
+
+  const [config, users, reviewerAccess, positions] = await Promise.all([
+    db.sgcCompanyConfig.findUnique({ where: { id_company: idCompany }, select: { logo_data_url: true, company: { select: { company: true } } } }),
+    db.user.findMany({ where: { email: { in: [...new Set([reviewer, emitter])] } }, select: { email: true, name: true, role: true } }),
+    getSgcAccessForUser(db, reviewer),
+    db.sgcCargoMember.findMany({ where: { id_company: idCompany, user_email: reviewer, is_active: true }, select: { id_cargo: true } }),
+  ]);
+  const userOf = (email: string) => users.find((u) => u.email.trim().toLowerCase() === email);
+  const cargos = positions.length ? await db.cargo.findMany({ where: { id_cargo: { in: positions.map((p) => p.id_cargo) } }, orderBy: { nombre_normalizado: 'asc' }, select: { nombre_normalizado: true } }) : [];
+  const companyName = config?.company.company.trim() || `Empresa ${idCompany}`;
+  const emitterName = userOf(emitter)?.name;
+  const emittedBy = emitterName ? `${emitterName} (${emitter})` : emitter;
+
+  const bytes = await buildAuditReviewReportPdf({
+    companyName,
+    logoDataUrl: companyReportLogo(config?.logo_data_url, companyName),
+    review,
+    reviewerRole: auditReviewerRoleLabel(reviewerAccess.find((a) => a.idCompany === idCompany), isPlatformAdminRole(userOf(reviewer)?.role)),
+    reviewerPositions: cargos.map((c) => c.nombre_normalizado),
+    emittedAt: now,
+    emittedBy,
+  }, toPdf);
+  const fileName = auditReviewReportFileName(review.id, now);
+  await writeSgcAudit(db, {
+    idCompany,
+    actorEmail: actor.email,
+    action: SGC_AUDIT_ACTIONS.auditReviewReportDownloaded,
+    entity: 'audit_review',
+    entityId: review.id,
+    after: { format: 'pdf', fileName, emittedAt: now.toISOString(), intact: review.intact, signatureHash: review.signatureHash },
+    detail: `Acta de la revisión firmada ${review.id} del registro de auditoría (${review.periodFrom} a ${review.periodTo}) descargada en PDF. Integridad: ${review.intact ? 'Íntegra' : 'Alterada'}.`,
+    ip: actor.ip,
+    userAgent: actor.userAgent,
   });
+  return { bytes, fileName, review };
 }
 
 /**
