@@ -231,7 +231,7 @@ export function servidoresAgente({ configDir, envArchivo = null, proyectoDir = n
  * keep their setup under the user's home (e.g. powerautomate-mcp: ~/Library/Application Support/...)
  * found nothing, opened their interactive setup wizard on stdin and the connection timed out, so the
  * thread lost the connector while the agent's chat had it. Agent stdio servers now get the HOME of the
- * agent's chat (the bridge user's home, or HILOS_CONECTORES_AGENTE_HOME), unless their own `env` sets
+ * agent's chat (HILOS_CONECTORES_AGENTE_HOME, else the HOME of non-code turns), unless their own `env` sets
  * one. Remote (http/sse) servers are left as they are.
  */
 export function withAgentHome(mcpServers, home) {
@@ -316,7 +316,7 @@ export function prepararConectoresAgente({ cfg, idConversation, perfilServidores
   const a = servidoresAgente({ configDir: ca.configDir, envArchivo: ca.envArchivo, proyectoDir: ca.proyectoDir, excluir: ca.excluir ?? [], engramProyecto: ca.engramProyecto ?? null, engramBin: ca.engramBin ?? null, engramDataDir: ca.engramDataDir ?? null, engramPort: ca.engramPort ?? null });
   const propios = withAgentHome(
     Object.fromEntries(Object.entries(a.mcpServers).filter(([n]) => !(n in perfilServidores))),
-    ca.home ?? os.homedir()
+    ca.home ?? cfg.home ?? os.homedir()
   );
   const nombres = Object.keys(propios).sort();
   const engramProyecto = propios && Object.values(propios).some(esEngram) ? a.engramProyecto : null;
