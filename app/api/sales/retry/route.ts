@@ -5,6 +5,7 @@ import sqlConfig from '../../../../dbconfig.js';
 import { authOptions } from '../../auth/[...nextauth]/route';
 import { canReadLinkedSale } from '../../../../lib/sales/requestAccess';
 import { runSapExecutors } from '../../../../lib/workflow-sap/engine';
+import { NO_SALE_ACCESS_MESSAGE } from '../../../../lib/sales/directOrder';
 
 /**
  * Reintenta las Tareas SAP en error de la oferta enlazada a una solicitud (botón
@@ -23,7 +24,7 @@ export async function POST(request: NextRequest) {
     const link = r.recordset[0];
     if (!link) return NextResponse.json({ error: 'La solicitud no es de una oferta de venta.' }, { status: 404 });
     if (!(await canReadLinkedSale(session.user.email, requestId, link.id_company))) {
-      return NextResponse.json({ error: 'Sin acceso a esta oferta de venta' }, { status: 403 });
+      return NextResponse.json({ error: NO_SALE_ACCESS_MESSAGE }, { status: 403 });
     }
     const result = await runSapExecutors(requestId, 'retry');
     return NextResponse.json({ ok: true, ...result });

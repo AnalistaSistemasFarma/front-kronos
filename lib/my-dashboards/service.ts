@@ -14,6 +14,7 @@
  *   7. limits: rows per source (catalog), sources per page, pages per owner, request rate.
  */
 import { allowedSourceKeys } from './access-rules';
+import { builderSourceOf, type BuilderSource } from './builder';
 import { cleanTitle, PAGE_LIBRARY_VERSION, parsePageDefinition, validatePageDefinition } from './definition';
 import { resolvePageTree, type AuditEvent } from './resolve';
 import { checkPageFilter, checkSourceParams, SOURCE_REGISTRY, type SourceRuntime } from './sources/registry';
@@ -104,6 +105,19 @@ export async function listAllowedSources(deps: MyDashboardsDeps, viewer: Viewer)
   const keys = allowedSourceKeys([...catalog.values()], rules, facts);
   // Only sources the engine can serve (code, or a valid catalog source).
   return [...catalog.values()].filter((e) => keys.has(e.key) && SOURCE_REGISTRY.has(e.key));
+}
+
+/**
+ * Sources for the visual builder (2026-12-14): the allowed ones, each with the dimensions and
+ * measures THIS viewer may see (sensitive fields only with an explicit grant, as when the page opens).
+ */
+export async function listBuilderSources(deps: MyDashboardsDeps, viewer: Viewer): Promise<BuilderSource[]> {
+  const [{ catalog, rules }, facts] = await Promise.all([deps.loadCatalog(), deps.getUserFacts(viewer)]);
+  const keys = allowedSourceKeys([...catalog.values()], rules, facts);
+  const viewerCatalog = deps.viewerCatalog ? deps.viewerCatalog(catalog, rules, facts) : catalog;
+  return [...viewerCatalog.values()]
+    .filter((e) => keys.has(e.key) && SOURCE_REGISTRY.has(e.key))
+    .map((e) => builderSourceOf(e, SOURCE_REGISTRY.get(e.key)?.model));
 }
 
 export async function listPages(deps: MyDashboardsDeps, viewer: Viewer) {

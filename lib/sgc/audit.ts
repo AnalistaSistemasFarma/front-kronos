@@ -124,6 +124,12 @@ export const SGC_AUDIT_ACTIONS = {
   // S17–S18: evaluaciones propias en SynerLink.
   evaluacionBanco: 'evaluacion.banco',
   evaluacionIntento: 'evaluacion.intento',
+  // COD-10 / COD-11 (OLP validation): master list export, company audit trail and its signed periodic review.
+  listadoMaestroExportado: 'listado_maestro.exportado',
+  companyAuditQueried: 'auditoria.consulta_empresa',
+  auditReviewSigned: 'auditoria.revision_firmada',
+  // PDF report (acta) of a signed periodic review, downloaded from the audit trail screen.
+  auditReviewReportDownloaded: 'auditoria.acta_revision_descargada',
 } as const;
 
 export type SgcAuditAction = (typeof SGC_AUDIT_ACTIONS)[keyof typeof SGC_AUDIT_ACTIONS];

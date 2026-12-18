@@ -1,7 +1,7 @@
 'use client';
 
 import { Button, Collapse, Group, MultiSelect, SegmentedControl, Select, Text, TextInput, UnstyledButton } from '@mantine/core';
-import { IconAlertTriangle, IconChevronDown, IconCircleCheck, IconClockExclamation, IconPlayerPlay, IconX } from '@tabler/icons-react';
+import { IconAlertTriangle, IconArrowsSort, IconChevronDown, IconCircleCheck, IconClockExclamation, IconPlayerPlay, IconX } from '@tabler/icons-react';
 import type { CSSProperties, ReactNode } from 'react';
 import {
   EMPTY_PORTFOLIO_FILTER,
@@ -13,6 +13,15 @@ import {
   type ProjectStatus,
 } from '../../../lib/proyectos/schedule-rules';
 import type { PersonaAvatarDto } from '../../../lib/proyectos/tipos';
+import {
+  PORTFOLIO_SORTS,
+  PORTFOLIO_SORT_LABELS,
+  PRIORITY_FILTER_VALUES,
+  priorityFilterLabel,
+  type PortfolioSort,
+  type PriorityFilterValue,
+} from '../../../lib/proyectos/priority-rules';
+import { PriorityDot } from './PriorityParts';
 import AgentAvatar from '../../chat/AgentAvatar';
 import css from './portfolio.module.css';
 
@@ -48,7 +57,8 @@ function sameFilter(a: PortfolioFilter, b: PortfolioFilter): boolean {
     a.from === b.from &&
     a.to === b.to &&
     a.statuses.join() === b.statuses.join() &&
-    (a.healths ?? []).join() === (b.healths ?? []).join()
+    (a.healths ?? []).join() === (b.healths ?? []).join() &&
+    (a.priorities ?? []).join() === (b.priorities ?? []).join()
   );
 }
 
@@ -182,7 +192,31 @@ export function PortfolioKpiSection({
 }
 
 export function countActiveFilters(f: PortfolioFilter): number {
-  return (f.statuses.length > 0 ? 1 : 0) + ((f.healths?.length ?? 0) > 0 ? 1 : 0) + (f.companyId !== null ? 1 : 0) + (f.responsibleIds.length > 0 ? 1 : 0) + (f.from || f.to ? 1 : 0);
+  return (
+    (f.statuses.length > 0 ? 1 : 0) +
+    ((f.healths?.length ?? 0) > 0 ? 1 : 0) +
+    (f.companyId !== null ? 1 : 0) +
+    (f.responsibleIds.length > 0 ? 1 : 0) +
+    (f.from || f.to ? 1 : 0) +
+    ((f.priorities?.length ?? 0) > 0 ? 1 : 0)
+  );
+}
+
+/** Sort selector of the portfolio (2026-12-11): priority (default), planned end, name, progress. */
+export function PortfolioSortSelect({ sort, onChange }: { sort: PortfolioSort; onChange: (s: PortfolioSort) => void }) {
+  return (
+    <Select
+      className={css.sortSelect}
+      aria-label='Ordenar por'
+      leftSection={<IconArrowsSort size={16} aria-hidden />}
+      data={PORTFOLIO_SORTS.map((s) => ({ value: s, label: `Orden: ${PORTFOLIO_SORT_LABELS[s]}` }))}
+      value={sort}
+      onChange={(v) => v && onChange(v as PortfolioSort)}
+      allowDeselect={false}
+      comboboxProps={{ withinPortal: true }}
+      data-testid='portafolio-ordenar'
+    />
+  );
 }
 
 export function PortfolioFilters({
@@ -190,17 +224,40 @@ export function PortfolioFilters({
   onChange,
   companies,
   responsibles,
+  sort,
+  onSortChange,
 }: {
   filter: PortfolioFilter;
   onChange: (f: PortfolioFilter) => void;
   companies: { value: string; label: string }[];
   /** Everyone who is responsible of some project (owner + leading roles), with their avatar. */
   responsibles: PersonaAvatarDto[];
+  /** "Ordenar por" (2026-12-11). It is not a filter: "Limpiar filtros" keeps it. */
+  sort?: PortfolioSort;
+  onSortChange?: (s: PortfolioSort) => void;
 }) {
   const n = countActiveFilters(filter);
   const byId = new Map(responsibles.map((r) => [r.id, r]));
   return (
     <div className={css.filters} data-testid='portafolio-filtros'>
+      {sort && onSortChange && <PortfolioSortSelect sort={sort} onChange={onSortChange} />}
+      <MultiSelect
+        className={css.statusFilter}
+        placeholder={(filter.priorities?.length ?? 0) ? undefined : 'Prioridad'}
+        aria-label='Filtrar por prioridad'
+        data={PRIORITY_FILTER_VALUES.map((v) => ({ value: v, label: priorityFilterLabel(v) }))}
+        value={[...(filter.priorities ?? [])]}
+        onChange={(v) => onChange({ ...filter, priorities: v as PriorityFilterValue[] })}
+        renderOption={({ option }) => (
+          <Group gap={8} wrap='nowrap'>
+            <PriorityDot priority={option.value === 'none' ? null : (option.value as Exclude<PriorityFilterValue, 'none'>)} />
+            <Text size='sm'>{option.label}</Text>
+          </Group>
+        )}
+        clearable
+        comboboxProps={{ withinPortal: true }}
+        data-testid='portafolio-filtro-prioridad'
+      />
       <MultiSelect
         className={css.statusFilter}
         placeholder={filter.statuses.length ? undefined : 'Estado'}

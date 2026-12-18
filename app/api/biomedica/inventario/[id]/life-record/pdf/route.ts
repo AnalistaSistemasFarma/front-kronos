@@ -3,7 +3,7 @@ import { prisma } from '../../../../../../../lib/prisma';
 import { findLifeRecordForm, getLifeRecord, lifeRecordHtml } from '../../../../../../../lib/biomedica/lifeRecord';
 import { htmlToPdf } from '../../../../../../../lib/sgc/pdf/render';
 import { NO_STORE, errorResponse, jsonNoStore, parseId, rateLimitResponse } from '../../../../../sgc/_lib/context';
-import { biomedContext } from '../../../../_acceso';
+import { biomedInventoryContext } from '../../../../_acceso';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -11,7 +11,7 @@ export const runtime = 'nodejs';
 /** GET ?company= — «Generar reporte»: the life record as a PDF with all the traceability (phase 3, 2026-11-23). */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const c = await biomedContext(request, new URL(request.url).searchParams.get('company'));
+    const c = await biomedInventoryContext(request, new URL(request.url).searchParams.get('company'));
     if (c instanceof Response) return c;
     const limited = rateLimitResponse('archivo', c.email);
     if (limited) return limited;

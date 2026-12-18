@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { Button } from '@mantine/core';
-import { IconTopologyStar3 } from '@tabler/icons-react';
+import { IconTopologyStar3, IconBinaryTree2 } from '@tabler/icons-react';
 import SgcShell from '../../../../../components/sgc/SgcShell';
 import SgcDocumentTree from '../../../../../components/sgc/relations/SgcDocumentTree';
 import { sgcHref } from '../../../../../components/sgc/useSgcCompany';
@@ -22,6 +22,7 @@ export default function SgcArbolPage() {
   });
   return (
     <SgcShell
+      icon={<IconBinaryTree2 size={24} stroke={2} />}
       section='Árbol documental'
       subtitle='Cada procedimiento y lo que se desprende de él: formatos, instructivos y anexos, con su estado y versión vigente.'
       actions={(company) => (

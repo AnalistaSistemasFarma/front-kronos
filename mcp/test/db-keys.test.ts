@@ -6,10 +6,12 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { DB_KEY_ROLE, resolveScopeCombined, scopeFromDbEntry, toolRequiresAgentCode } from '../src/auth.js';
+import { DB_KEY_ROLE, resolveScopeCombined, scopeFromDbEntry, toolRequiresAgentCode, DASHBOARD_TOOL_NAMES, PROJECT_ADMIN_CODES } from '../src/auth.js';
 import { USUARIOS_TOOL_NAMES, type ApiKeyEntry, type McpConfig } from '../src/config.js';
 import { createDbKeyStore, isDbKeyExpired, type DbApiKeyEntry } from '../src/dbKeys.js';
 import { createApp, KNOWN_TOOLS } from '../src/server.js';
+import { SALES_OFFER_TOOLS } from '../src/tools/salesOffer.js';
+import { TICKET_CREATE_TOOLS } from '../src/tools/ticketCreate.js';
 import { AGENT_MESSAGE_TOOLS } from '../src/tools/agentMessage.js';
 import { DASHBOARD_TOOLS } from '../src/tools/dashboards.js';
 import { CORREO_AGENTE_TOOLS } from '../src/tools/correoAgente.js';
@@ -96,8 +98,10 @@ describe('catálogo api_permission (semilla) frente a las herramientas del MCP',
   it('la semilla (PRUEBAS y PROD) trae exactamente las herramientas registradas', () => {
     // chat_enviar_mensaje_usuario (2026-11-24) is file-key only for now: not in the DB catalog.
     // dashboard_* (2026-12-10) are seeded by 2026-12-10-my-dashboards-seed-TEST.sql, not by this seed.
+    // Project administration codes (2026-12-17) are seeded by 2026-12-17-project-admin-permissions-*.sql.
     const conocidas = [...KNOWN_TOOLS]
-      .filter((t) => !(AGENT_MESSAGE_TOOLS as readonly string[]).includes(t) && !(DASHBOARD_TOOLS as readonly string[]).includes(t))
+      .filter((t) => !(AGENT_MESSAGE_TOOLS as readonly string[]).includes(t) && !(DASHBOARD_TOOLS as readonly string[]).includes(t) && !(SALES_OFFER_TOOLS as readonly string[]).includes(t) && !(TICKET_CREATE_TOOLS as readonly string[]).includes(t))
+      .filter((t) => !(PROJECT_ADMIN_CODES as readonly string[]).includes(t))
       .sort();
     expect(conocidas).toHaveLength(58);
     expect(filas(sqlDe('2026-11-09-permisos-api-PRUEBAS.sql')).map((f) => f.code).sort()).toEqual(conocidas);
@@ -109,8 +113,8 @@ describe('catálogo api_permission (semilla) frente a las herramientas del MCP',
     expect(inactivas.sort()).toEqual([...USUARIOS_TOOL_NAMES].sort());
   });
 
-  it('toolRequiresAgentCode = ia_access + correo_* + proyectos', () => {
-    const esperadas = [IA_ACCESS_TOOL, ...AGENT_MESSAGE_TOOLS, ...CORREO_AGENTE_TOOLS, ...PROYECTOS_TOOLS].sort();
+  it('toolRequiresAgentCode = ia_access + correo_* + proyectos + dashboard_*', () => {
+    const esperadas = [IA_ACCESS_TOOL, ...AGENT_MESSAGE_TOOLS, ...SALES_OFFER_TOOLS, ...TICKET_CREATE_TOOLS, ...CORREO_AGENTE_TOOLS, ...PROYECTOS_TOOLS, ...DASHBOARD_TOOL_NAMES, ...PROJECT_ADMIN_CODES].sort();
     expect([...KNOWN_TOOLS].filter(toolRequiresAgentCode).sort()).toEqual(esperadas);
   });
 

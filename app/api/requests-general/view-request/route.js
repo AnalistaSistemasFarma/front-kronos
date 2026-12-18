@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/route';
 import { sql, withMssqlPool } from '../../../../lib/mssqlPool';
+import { canOpenRequestOutsideModule } from '../../../../lib/pharmacovigilance/access';
 
 export async function GET(req) {
   try {
@@ -22,6 +23,7 @@ export async function GET(req) {
         rg.id,
         cr.category as category,
         cr.id as id_category,
+        cr.module_key as module_key,
         pc.process as process,
         rg.[user] as usuario,
         rg.[description],
@@ -65,7 +67,13 @@ export async function GET(req) {
 	    INNER JOIN process_category_request_general pcrg ON pcrg.id_request_general = rg.id
       INNER JOIN process_category pc ON pc.id = pcrg.id_process_category
       LEFT JOIN category_request cr ON cr.id = pc.id_category_request
-	    INNER JOIN user_process_category_request_general upcrg ON upcrg.id_process_category = pc.id
+      -- Prefer the process owner (pc.assigned) when several people sit on the process.
+      OUTER APPLY (
+        SELECT TOP 1 u.id_user
+        FROM user_process_category_request_general u
+        WHERE u.id_process_category = pc.id
+        ORDER BY CASE WHEN pc.assigned IS NOT NULL AND u.id_user = pc.assigned THEN 0 ELSE 1 END, u.id_user
+      ) upcrg
       INNER JOIN [user] assignedUser ON assignedUser.id = upcrg.id_user
 	    LEFT JOIN [user] uex ON uex.id = rg.id_executor_final
       WHERE rg.id = @id
@@ -92,13 +100,20 @@ export async function GET(req) {
       ORDER BY d.id
     `;
 
-    const [result, originResult, derivedResult] = await withMssqlPool(async (pool) =>
-      Promise.all([
+    const loaded = await withMssqlPool(async (pool) => {
+      // Pharmacovigilance reports carry health data: only the module subprocess or whoever handles them.
+      if (!(await canOpenRequestOutsideModule(pool, session.user.email, Number(id)))) return null;
+      return Promise.all([
         pool.request().input('id', sql.Int, Number(id)).query(query),
         pool.request().input('id', sql.Int, Number(id)).query(originQuery),
         pool.request().input('id', sql.Int, Number(id)).query(derivedQuery),
-      ])
-    );
+      ]);
+    });
+
+    if (!loaded) {
+      return NextResponse.json({ error: 'Solicitud no encontrada' }, { status: 404 });
+    }
+    const [result, originResult, derivedResult] = loaded;
 
     if (result.recordset.length === 0) {
       return NextResponse.json({ error: 'Solicitud no encontrada' }, { status: 404 });

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { canAuditAgents, getAuditScope, getAuditTextScope } from "../../../../../lib/chat/audit-access";
-import { badRequest, jsonNoStore, NO_STORE, resolveSessionUser, serverError, unauthorized } from "../../../../../lib/chat/http";
+import { badRequest, jsonNoStore, NO_STORE, serverError, unauthorized } from "../../../../../lib/chat/http";
+import { resolveAuditSessionUser } from "../../../../../lib/agent-audit/step-up";
 import { isCollectorRequest } from "../../../../../lib/agent-audit/collector-auth";
 import {
   AnalisisSeguridadNoDisponible,
@@ -29,7 +30,7 @@ const MAX_BODY = 8 * 1024 * 1024;
 
 export async function GET(request: NextRequest) {
   try {
-    const user = await resolveSessionUser();
+    const user = await resolveAuditSessionUser();
     if (!user) return unauthorized();
     if (!(await canAuditAgents(user.email)))
       return jsonNoStore({ error: "La auditoría de agentes está reservada a la administración." }, { status: 403 });

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Button, Group, Loader } from '@mantine/core';
-import { IconHierarchy2 } from '@tabler/icons-react';
+import { IconHierarchy2, IconTopologyStar3 } from '@tabler/icons-react';
 import { sgcHref } from '../../../../../components/sgc/useSgcCompany';
 import { SGC_BASE_URL } from '../../../../../lib/sgc/constants';
 import SgcShell from '../../../../../components/sgc/SgcShell';
@@ -38,6 +38,7 @@ function Relaciones({ company }: { company: SgcCompanyAccess }) {
 export default function SgcRelacionesPage() {
   return (
     <SgcShell
+      icon={<IconTopologyStar3 size={24} stroke={2} />}
       section='Mapa de relaciones'
       subtitle='Documentos conectados: procedimiento padre, formatos, anexos y referencias. Arrastre, acerque y busque por código.'
       actions={(company) => (

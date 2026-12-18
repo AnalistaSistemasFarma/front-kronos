@@ -7,10 +7,12 @@ import { prisma } from '../../../../lib/prisma';
 import { salesEndpointForUser } from '../../../../lib/sales/access';
 import { createDraftOfferRequest, requestTexts, startOfferFlow } from '../../../../lib/sales/offerFlow';
 import { applyOfferOptions, buildDraftUpdate, buildQuotationUpdate, mapQuotationLines, sanitizeOfferLine, validateOffer, type EditLine, type OfferHeader } from '../../../../lib/sales/offer';
+import { enforceServiceCoding } from '../../../../lib/sales/serviceCodingServer';
 import { salesCompanyConfig } from '../../../../lib/sales/companyConfig';
 import { todayBogota } from '../../../../lib/purchases/drafts';
 import { normalizeState } from '../../../../lib/sales/states';
-import { sapGet, sapLogin, sapLogout, sapPatch, sapPost, SapError } from '../../../../lib/sap/serviceLayer';
+import { sapGet, sapLogin, sapLogout, sapPatch, SapError } from '../../../../lib/sap/serviceLayer';
+import { voidOfferDraft } from '../../../../lib/sales/draftVoid';
 
 /**
  * «Mis ofertas en borrador»: ofertas que el usuario guardó sin enviarlas al flujo (interruptor
@@ -140,7 +142,9 @@ export async function POST(request: NextRequest) {
     try {
       const draft = await sapGet<Record<string, unknown> & { DocEntry: number; DocumentLines?: { ItemDescription?: string; ItemCode?: string }[] }>(sap, `Drafts(${docEntry})`);
       const state = normalizeState(draft.U_SEND_State);
-      if (draft.DocumentStatus !== 'bost_Open' || state !== 'B') {
+      // A draft that SAP already closed (e.g. a void that failed halfway) can still be voided in the app.
+      const sapAlreadyClosed = accion === 'anular' && draft.DocumentStatus === 'bost_Close' && state === 'B';
+      if (!sapAlreadyClosed && (draft.DocumentStatus !== 'bost_Open' || state !== 'B')) {
         return NextResponse.json({ error: `La oferta ya no está en borrador en SAP (estado ${state ?? String(draft.U_SEND_State ?? 'sin estado')}).` }, { status: 409 });
       }
       if (accion === 'actualizar') {
@@ -149,10 +153,16 @@ export async function POST(request: NextRequest) {
         const raw = (Array.isArray(body.lines) ? body.lines : []) as Record<string, unknown>[];
         const conf = await salesCompanyConfig(c.companyId);
         const opts = { descripcionEditable: Boolean(conf?.descripcionEditable), exigeOc: conf?.exigeOc ?? true, allowLineDiscount: Boolean(conf?.allowLineDiscount) };
-        const clean = applyOfferOptions(raw.map((l) => sanitizeOfferLine(l)), opts);
-        const lines: EditLine[] = clean.map((l, i) => ({ ...l, BaseLine: raw[i].BaseLine == null || raw[i].BaseLine === '' ? null : Number(raw[i].BaseLine) }));
+        const sanitized = raw.map((l) => sanitizeOfferLine(l));
+        const clean = applyOfferOptions(sanitized, opts);
+        let lines: EditLine[] = clean.map((l, i) => ({ ...l, BaseLine: raw[i].BaseLine == null || raw[i].BaseLine === '' ? null : Number(raw[i].BaseLine) }));
         const errors = validateOffer(h, lines, todayBogota(), opts);
         if (errors.length) return NextResponse.json({ error: 'Datos inválidos', errors }, { status: 422 });
+        const coded = await enforceServiceCoding({
+          sap, companyId: c.companyId, conf, cardCode: h.CardCode, shipToCode: h.ShipToCode, lines, typedDescriptions: sanitized.map((l) => l.ItemDescription), today: todayBogota(),
+        });
+        if (coded.errors.length) return NextResponse.json({ error: coded.errors[0].error, errors: coded.errors }, { status: 422 });
+        lines = coded.lines;
         const q = Number(row.quotation_doc_entry);
         const qBefore = await sapGet<{ DocumentLines?: { LineNum: number }[]; DocumentStatus?: string }>(sap, `Quotations(${q})?$select=DocumentStatus,DocumentLines`);
         if (qBefore.DocumentStatus !== 'bost_Open') return NextResponse.json({ error: 'La cotización de esta oferta ya no está abierta en SAP.' }, { status: 409 });
@@ -186,15 +196,7 @@ export async function POST(request: NextRequest) {
       }
       if (accion === 'anular') {
         const motivo = String(body.motivo ?? '').trim().slice(0, 200);
-        if (row.quotation_doc_entry) await sapPost(sap, `Quotations(${row.quotation_doc_entry})/Cancel`, {}).catch(() => undefined);
-        await sapPost(sap, `Drafts(${docEntry})/Close`, {});
-        await pool.request().input('id', sql.Int, row.id).query(`UPDATE dbo.sales_offer_draft SET status = N'anulado', updated_at = sysutcdatetime() WHERE id = @id;`);
-        if (row.id_request_general) {
-          await pool.request().input('r', sql.Int, row.id_request_general).input('m', sql.NVarChar(sql.MAX), `Oferta anulada en borrador${motivo ? `: ${motivo}` : ''}.`).query(
-            `UPDATE requests_general SET status_req = 3, resolution = @m, date_resolution = GETDATE() WHERE id = @r;
-             UPDATE task_request_general SET id_status = 3 WHERE id_request_general = @r AND id_status = 4;`
-          );
-        }
+        await voidOfferDraft(pool, sap, { row, draftDocEntry: docEntry, reason: motivo, sapAlreadyClosed });
         return NextResponse.json({ ok: true, anulado: true, motivo });
       }
       const started = await startOfferFlow({

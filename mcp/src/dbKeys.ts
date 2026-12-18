@@ -25,6 +25,10 @@ export interface DbApiKeyEntry {
   companyIds: number[];
   /** Permisos ACTIVOS marcados (herramientas permitidas). */
   allowedTools: string[];
+  /** Client in write mode (api_client.access_mode = 'escritura'): enables the default dashboard_save. */
+  canWrite?: boolean;
+  /** Loaded permissions whose catalog access_kind is 'escritura' (see dbClientGetsDefaultDashboardSave in auth.ts). */
+  writeTools?: string[];
   /** Vencimiento de la llave (null/ausente = no vence). Se revisa en CADA petición, no solo al recargar. */
   expiresAt?: Date | null;
 }
@@ -65,8 +69,10 @@ export async function loadDbApiKeys(): Promise<DbApiKeyEntry[]> {
     agent_code: string | null;
     all_companies: boolean;
     expires_at: Date | null;
+    can_write: number | boolean | null;
   }>(Prisma.sql`
-    SELECT k.id_api_client_key, k.key_hash, k.id_api_client, k.expires_at, c.name, c.agent_code, c.all_companies
+    SELECT k.id_api_client_key, k.key_hash, k.id_api_client, k.expires_at, c.name, c.agent_code, c.all_companies,
+           CASE WHEN c.access_mode = N'escritura' THEN 1 ELSE 0 END AS can_write
       FROM dbo.api_client_key k
       INNER JOIN dbo.api_client c ON c.id_api_client = k.id_api_client
      WHERE k.revoked_at IS NULL
@@ -82,8 +88,8 @@ export async function loadDbApiKeys(): Promise<DbApiKeyEntry[]> {
       INNER JOIN dbo.api_client c ON c.id_api_client = cc.id_api_client
      WHERE c.active = 1
   `);
-  const permissions = await queryReadOnly<{ id_api_client: number; permission_code: string }>(Prisma.sql`
-    SELECT cp.id_api_client, cp.permission_code
+  const permissions = await queryReadOnly<{ id_api_client: number; permission_code: string; access_kind?: string | null }>(Prisma.sql`
+    SELECT cp.id_api_client, cp.permission_code, p.access_kind
       FROM dbo.api_client_permission cp
       INNER JOIN dbo.api_permission p ON p.code = cp.permission_code
       INNER JOIN dbo.api_client c ON c.id_api_client = cp.id_api_client
@@ -100,10 +106,16 @@ export async function loadDbApiKeys(): Promise<DbApiKeyEntry[]> {
     companiesByClient.set(row.id_api_client, list);
   }
   const permissionsByClient = new Map<number, string[]>();
+  const writeToolsByClient = new Map<number, string[]>();
   for (const row of permissions) {
     const list = permissionsByClient.get(row.id_api_client) ?? [];
     list.push(row.permission_code);
     permissionsByClient.set(row.id_api_client, list);
+    if (String(row.access_kind ?? '').trim().toLowerCase() === 'escritura') {
+      const writes = writeToolsByClient.get(row.id_api_client) ?? [];
+      writes.push(row.permission_code);
+      writeToolsByClient.set(row.id_api_client, writes);
+    }
   }
 
   return keys.map((k) => ({
@@ -116,6 +128,8 @@ export async function loadDbApiKeys(): Promise<DbApiKeyEntry[]> {
     companyIds: companiesByClient.get(k.id_api_client) ?? [],
     allowedTools: permissionsByClient.get(k.id_api_client) ?? [],
     expiresAt: k.expires_at,
+    canWrite: k.can_write === true || Number(k.can_write) === 1,
+    writeTools: writeToolsByClient.get(k.id_api_client) ?? [],
   }));
 }
 

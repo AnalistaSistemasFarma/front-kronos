@@ -34,6 +34,8 @@ export interface AuthScope {
   agentCode?: string;
   /** Permiso de administración de usuarios (solo llaves que lo definen). */
   usuarios?: UsuariosConfig;
+  /** Read scope set in the key file (src/requesterScope.ts). Database keys use dbo.agent_read_scope. */
+  readScope?: 'company' | 'requester' | 'system';
 }
 
 /**
@@ -81,9 +83,18 @@ function scopeFromFileEntry(matched: ApiKeyEntry): AuthScope {
     role: matched.role,
     allCompanies,
     companyIds: allCompanies ? [] : [...(matched.companyIds as number[])],
-    ...(matched.allowedTools ? { allowedTools: [...matched.allowedTools] } : {}),
+    ...(matched.allowedTools
+      ? {
+          allowedTools: withDefaultProjectAdminTools(
+            withDefaultDashboardTools(matched.allowedTools, matched.agentCode, { canWrite: true }),
+            matched.agentCode,
+            { canWrite: true }
+          ),
+        }
+      : {}),
     ...(matched.agentCode ? { agentCode: matched.agentCode } : {}),
     ...(matched.usuarios ? { usuarios: structuredClone(matched.usuarios) } : {}),
+    ...(matched.readScope ? { readScope: matched.readScope } : {}),
   };
 }
 
@@ -103,16 +114,112 @@ export function toolRequiresAgentCode(name: string): boolean {
   return (
     name === 'kronos_request_ia_access' ||
     name === 'chat_enviar_mensaje_usuario' ||
+    name === 'kronos_create_sales_offer_draft' ||
+    name === 'kronos_submit_sales_offer_drafts' ||
+    name === 'kronos_create_ticket' ||
     /^correo_/.test(name) ||
-    /^proyectos?_/.test(name)
+    /^proyectos?_/.test(name) ||
+    // dashboard_* resolve the person from the chat turn of the key's agent (src/tools/dashboards.ts).
+    /^dashboard_/.test(name)
   );
+}
+
+/** "My dashboards" tools ("Editar con IA"). Mirror of DASHBOARD_TOOLS in src/tools/dashboards.ts. */
+export const DASHBOARD_TOOL_NAMES = ['dashboard_sources_list', 'dashboard_get', 'dashboard_save'] as const;
+/** The read-only subset: a client in read-only mode gets only these by default. */
+export const DASHBOARD_READ_TOOL_NAMES: readonly string[] = ['dashboard_sources_list', 'dashboard_get'];
+
+/**
+ * Central switch (2026-12-15): MCP_DASHBOARD_TOOLS_DEFAULT=off turns the default grant off; then only keys
+ * that list the tools explicitly get them. Anything else (or unset) = on. Read when a scope is built.
+ */
+export function dashboardToolsDefaultOn(env: NodeJS.ProcessEnv = process.env): boolean {
+  const value = String(env.MCP_DASHBOARD_TOOLS_DEFAULT ?? 'on').trim().toLowerCase();
+  return !['off', '0', 'false', 'no'].includes(value);
+}
+
+/**
+ * Default grant: every key with an agentCode gets the dashboard tools without listing them one by one.
+ * dashboard_save only when the client may write (database clients in 'escritura' mode; file keys always).
+ * Keys without agentCode get nothing by default (the tools need the agent to resolve the chat turn).
+ */
+export function withDefaultDashboardTools(
+  allowedTools: readonly string[],
+  agentCode: string | null | undefined,
+  opts: { canWrite: boolean },
+  env: NodeJS.ProcessEnv = process.env
+): string[] {
+  const out = [...allowedTools];
+  if (!agentCode || !dashboardToolsDefaultOn(env)) return out;
+  const extra = opts.canWrite ? DASHBOARD_TOOL_NAMES : DASHBOARD_READ_TOOL_NAMES;
+  for (const t of extra) if (!out.includes(t)) out.push(t);
+  return out;
+}
+
+/**
+ * Project administration on behalf of the person of the turn (2026-12-17, Nicolás Rivera, SynerLink conv 1
+ * msgs 56670–56711). See src/tools/projectAdmin.ts.
+ *   - proyecto_actualizar / proyecto_miembros: the tools. Without the apply permission they only PREVIEW.
+ *   - proyecto_aplicar_cambios: not a tool; the permission to APPLY a confirmed change.
+ */
+export const PROJECT_UPDATE_TOOL = 'proyecto_actualizar';
+export const PROJECT_MEMBERS_TOOL = 'proyecto_miembros';
+export const PROJECT_APPLY_PERMISSION = 'proyecto_aplicar_cambios';
+export const PROJECT_ADMIN_TOOL_NAMES = [PROJECT_UPDATE_TOOL, PROJECT_MEMBERS_TOOL] as const;
+/** Every code of the feature (tools + apply permission), for KNOWN_TOOLS and the catalog. */
+export const PROJECT_ADMIN_CODES = [...PROJECT_ADMIN_TOOL_NAMES, PROJECT_APPLY_PERMISSION] as const;
+
+function switchOn(raw: string | undefined, fallback: 'on' | 'off'): boolean {
+  const value = String(raw ?? fallback).trim().toLowerCase();
+  if (!value) return fallback === 'on';
+  return !['off', '0', 'false', 'no'].includes(value);
+}
+
+/**
+ * Central switch: MCP_PROJECT_ADMIN_TOOLS_DEFAULT=off turns the default grant off; then only keys that
+ * list the codes explicitly get them. Anything else (or unset) = on.
+ */
+export function projectAdminToolsDefaultOn(env: NodeJS.ProcessEnv = process.env): boolean {
+  return switchOn(env.MCP_PROJECT_ADMIN_TOOLS_DEFAULT, 'on');
+}
+
+/**
+ * Default grant: every key with an agentCode gets both tools (preview); the apply permission only when the
+ * client may write (same rule as the default dashboard_save). Keys without agentCode get nothing.
+ */
+export function withDefaultProjectAdminTools(
+  allowedTools: readonly string[],
+  agentCode: string | null | undefined,
+  opts: { canWrite: boolean },
+  env: NodeJS.ProcessEnv = process.env
+): string[] {
+  const out = [...allowedTools];
+  if (!agentCode || !projectAdminToolsDefaultOn(env)) return out;
+  const extra: string[] = opts.canWrite ? [...PROJECT_ADMIN_CODES] : [...PROJECT_ADMIN_TOOL_NAMES];
+  for (const t of extra) if (!out.includes(t)) out.push(t);
+  return out;
 }
 
 /**
  * Tools that only a key from the FILE (MCP_API_KEYS) can enable, never a database key (2026-11-24:
  * the agent-initiated chat message is not in the api_permission catalog yet).
  */
-export const FILE_KEY_ONLY_TOOLS: ReadonlySet<string> = new Set(['chat_enviar_mensaje_usuario']);
+// kronos_create_sales_offer_draft (2026-12-14) and kronos_submit_sales_offer_drafts (2026-12-15) are file-key only as well.
+export const FILE_KEY_ONLY_TOOLS: ReadonlySet<string> = new Set(['chat_enviar_mensaje_usuario', 'kronos_create_sales_offer_draft', 'kronos_submit_sales_offer_drafts']);
+
+/**
+ * Narrow write tools (2026-12-16): a database client in write mode whose ONLY write permissions are these
+ * does not get the default dashboard_save. Write mode is needed to load the permission (dbKeys.ts), but it
+ * must not turn the client into a general writer (Dylon: kronos_create_ticket only, msg 56249).
+ */
+export const NARROW_WRITE_TOOLS: ReadonlySet<string> = new Set(['kronos_create_ticket']);
+
+/** PURE: may this database client get the default dashboard_save? */
+export function dbClientGetsDefaultDashboardSave(entry: Pick<DbApiKeyEntry, 'canWrite' | 'writeTools'>): boolean {
+  if (entry.canWrite !== true) return false;
+  const writes = entry.writeTools ?? [];
+  return !(writes.length > 0 && writes.every((t) => NARROW_WRITE_TOOLS.has(t)));
+}
 
 /** Alcance de una llave de la base (Permisos API). */
 export function scopeFromDbEntry(entry: DbApiKeyEntry): AuthScope {
@@ -122,10 +229,18 @@ export function scopeFromDbEntry(entry: DbApiKeyEntry): AuthScope {
     allCompanies: entry.allCompanies,
     companyIds: entry.allCompanies ? [] : [...entry.companyIds],
     // SIEMPRE lista blanca (aunque esté vacía): una llave de la base nunca es «sin restricción».
-    allowedTools: (entry.agentCode
-      ? [...entry.allowedTools]
-      : entry.allowedTools.filter((t) => !toolRequiresAgentCode(t))
-    ).filter((t) => !FILE_KEY_ONLY_TOOLS.has(t)),
+    allowedTools: withDefaultProjectAdminTools(
+      withDefaultDashboardTools(
+        (entry.agentCode ? [...entry.allowedTools] : entry.allowedTools.filter((t) => !toolRequiresAgentCode(t))).filter(
+          (t) => !FILE_KEY_ONLY_TOOLS.has(t)
+        ),
+        entry.agentCode,
+        { canWrite: dbClientGetsDefaultDashboardSave(entry) }
+      ),
+      entry.agentCode,
+      // Same rule as dashboard_save: read-only clients (and narrow-write ones) get only the preview.
+      { canWrite: dbClientGetsDefaultDashboardSave(entry) }
+    ),
     ...(entry.agentCode ? { agentCode: entry.agentCode } : {}),
   };
 }

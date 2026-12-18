@@ -41,9 +41,11 @@ function DocCard({ d }: { d: RelDoc }) {
   );
 }
 
-export default function RelationMap({ relations, warnings = [] }: { relations: RelDoc[]; warnings?: string[] }) {
+const ALL_COLUMNS: Kind[] = ['quotation', 'draft', 'order', 'delivery', 'invoice'];
+
+/** `columns` lets a direct order start the map at the order (no quotation behind it). */
+export default function RelationMap({ relations, warnings = [], columns = ALL_COLUMNS }: { relations: RelDoc[]; warnings?: string[]; columns?: Kind[] }) {
   const byKind = (k: Kind) => relations.filter((x) => x.kind === k);
-  const columns: Kind[] = ['quotation', 'draft', 'order', 'delivery', 'invoice'];
   return (
     <>
       <Group gap={6} mb='xs'>

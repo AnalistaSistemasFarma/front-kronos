@@ -4,6 +4,16 @@ import { prisma } from '../prisma';
 import { getSalesAccess } from './access';
 
 /**
+ * Owner of the request's process (user_process_category_request_general). Flows that create the
+ * order automatically (direct order) leave no human task, so the owner would otherwise be locked out.
+ */
+export const PROCESS_OWNER_CLAUSE = `OR EXISTS (
+          SELECT 1 FROM process_category_request_general pcrg
+          INNER JOIN user_process_category_request_general upcrg ON upcrg.id_process_category = pcrg.id_process_category
+          WHERE pcrg.id_request_general = rg.id AND upcrg.id_user = @u
+        )`;
+
+/**
  * ¿Puede el usuario ver la oferta de venta enlazada a esta solicitud? El solicitante,
  * quien tenga o haya tenido una tarea de ella (autorizadores), el pool del tipo de
  * autorización de sus tareas en la empresa, o quien lea Ventas en la empresa.
@@ -30,6 +40,7 @@ export async function canReadLinkedSale(email: string, requestId: number, idComp
             AND tpc.type_authorization IN (SELECT ut.type_authorization FROM user_types_authorization ut WHERE ut.id_user = @u)
             AND rg.id_company IN (SELECT cu.id_company FROM company_user cu WHERE cu.id_user = @u)
         )
+        ${PROCESS_OWNER_CLAUSE}
       );`);
   if (r.recordset.length > 0) return true;
   return (await getSalesAccess(email)).some((a) => a.idCompany === idCompany && a.canRead);

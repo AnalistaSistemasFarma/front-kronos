@@ -76,6 +76,12 @@ const apiKeySchema = z.object({
    * Solo para llaves RESTRINGIDAS (con allowedTools) y con agentCode.
    */
   usuarios: usuariosConfigSchema.optional(),
+  /**
+   * Read scope of the key (2026-12-16, src/requesterScope.ts): 'requester' = reads on behalf of the
+   * person of the chat turn; 'system' = explicit maintenance key that keeps the company scope;
+   * 'company' = current behavior. Unset = table dbo.agent_read_scope, then MCP_READ_SCOPE_DEFAULT.
+   */
+  readScope: z.enum(['company', 'requester', 'system']).optional(),
 }).superRefine((entry, ctx) => {
   const pideUsuarios = (entry.allowedTools ?? []).some((t) =>
     (USUARIOS_TOOL_NAMES as readonly string[]).includes(t)
@@ -96,6 +102,20 @@ const apiKeySchema = z.object({
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       message: `La key del agente "${entry.agent}" permite chat_enviar_mensaje_usuario pero no define agentCode.`,
+    });
+  }
+  for (const salesTool of ['kronos_create_sales_offer_draft', 'kronos_submit_sales_offer_drafts']) {
+    if (entry.allowedTools?.includes(salesTool) && !entry.agentCode) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `The key of agent "${entry.agent}" allows ${salesTool} but does not define agentCode.`,
+      });
+    }
+  }
+  if (entry.allowedTools?.includes('kronos_create_ticket') && !entry.agentCode) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `The key of agent "${entry.agent}" allows kronos_create_ticket but does not define agentCode.`,
     });
   }
   if (entry.allowedTools?.includes('kronos_request_ia_access') && !entry.agentCode) {

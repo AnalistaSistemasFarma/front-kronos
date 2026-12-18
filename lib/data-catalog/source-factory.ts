@@ -25,7 +25,8 @@ import type { CatalogField, CatalogSourceConfig } from './types';
 import { VALUE_MAPS, valueMapResolver, type ValueMapRow } from './value-maps';
 import { baseHeadersPath, baseRanges, indexBaseHeaders, type BaseHeader, type BaseRef } from './sap-links';
 import { attachLines, isSapLineColumn, paymentInvoiceType, lookupsNeeded, SAP_FAMILIES, sapDocumentRows, sapFamilyPaths, type SapCrossjoinRow, type SapDocument, type SapLookups } from './sap-documents';
-import { sapViewPath } from './sap-views';
+import { SAP_VIEW_EXTRA_COLUMNS, sapViewPath } from './sap-views';
+import { NEXO_MAX_ROWS, nexoCompanyKey, nexoViewQuery } from './nexo-views';
 import { compareWeeks, weekLabel } from '../my-dashboards/week';
 
 /** Read-only Service Layer access (the same path as olp_sales_summary). */
@@ -71,6 +72,43 @@ async function loadSapViewRows(config: CatalogSourceConfig, viewer: Viewer, wind
   return { rows, truncated: truncated || rows.length > cap, companyId: read === 1 ? lastCompany : null };
 }
 
+/** Read-only access to the views published by Nexo GSS (lib/nexo-gss/read.ts). */
+export interface CatalogNexoDeps {
+  enabled: boolean;
+  /** SynerLink companies (id + dbo.company name); each one is mapped to its Nexo GSS key. */
+  companies(): Promise<Array<{ id: number; name: string }>>;
+  /** One company: rows, or not_found when the view is not published for that company. */
+  readView(companyKey: string, view: string, query: string, actor: string | null): Promise<{ status: 'ok'; rows: Array<Record<string, unknown>> } | { status: 'not_found' }>;
+}
+
+/**
+ * Rows of a nexo_view origin (./nexo-views.ts): the view read through Nexo GSS for each viewer
+ * company that has a Nexo GSS key, one after another. A company where the view is not published
+ * answers 404 and is skipped; any other failure stops the read (never half the data silently).
+ */
+async function loadNexoViewRows(config: CatalogSourceConfig, viewer: Viewer, window: { from: string; to: string } | null, columns: readonly string[], nexo: CatalogNexoDeps): Promise<{ rows: Array<Record<string, unknown>>; truncated: boolean; companyId: number | null }> {
+  if (!nexo.enabled) throw new SourceUserError('Nexo GSS no está configurado en este ambiente.', 503);
+  if (config.rules.length === 0) return { rows: [], truncated: false, companyId: null };
+  let allowed = viewer.companyIds;
+  for (const r of config.rules) if (r.type === 'company' && r.mapping.companies?.length) allowed = allowed.filter((c) => r.mapping.companies!.includes(c));
+  const companies = (await nexo.companies()).filter((c) => allowed.includes(c.id));
+  const query = nexoViewQuery(columns, config.dateColumn, window, SAP_VIEW_EXTRA_COLUMNS.map((c) => c.name));
+  const cap = Math.min(config.maxFacts, NEXO_MAX_ROWS);
+  const rows: Array<Record<string, unknown>> = [];
+  let read = 0;
+  let lastCompany: number | null = null;
+  for (const company of companies) {
+    const key = nexoCompanyKey(company.name);
+    if (!key) continue;
+    const got = await nexo.readView(key, config.object, query, viewer.email || null);
+    if (got.status === 'not_found') continue;
+    for (const r of got.rows) rows.push({ ...r, CompanyId: company.id, CompanyName: company.name });
+    read += 1;
+    lastCompany = company.id;
+  }
+  return { rows, truncated: rows.length > cap, companyId: read === 1 ? lastCompany : null };
+}
+
 export interface CatalogRuntimeDeps {
   /** Runs a read-only query on an allowlisted connection (./connections.ts). */
   exec(connection: string, q: CatalogSqlQuery): Promise<Array<Record<string, unknown>>>;
@@ -78,6 +116,8 @@ export interface CatalogRuntimeDeps {
   departmentsOf(userId: string): Promise<number[]>;
   /** sap_documents origins. */
   sap?: CatalogSapDeps;
+  /** nexo_view origins. */
+  nexo?: CatalogNexoDeps;
   now?(): Date;
 }
 
@@ -354,6 +394,14 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
       const w = config.dateColumn ? { from: req.window.from < earliestSap ? earliestSap : req.window.from, to: req.window.to } : null;
       const viewRows = await loadSapViewRows(config, viewer, w, columns, deps.sap);
       return { facts: toFacts(viewRows.rows.slice(0, config.maxFacts), fields), truncated: viewRows.truncated, companyId: viewRows.companyId };
+    }
+    if (config.originType === 'nexo_view') {
+      if (!deps.nexo) throw new SourceUserError('Nexo GSS no está disponible.', 503);
+      const earliestNexo = salesWindow(config.maxLookbackMonths, now()).from;
+      const w = config.dateColumn ? { from: req.window.from < earliestNexo ? earliestNexo : req.window.from, to: req.window.to } : null;
+      const viewRows = await loadNexoViewRows(config, viewer, w, columns, deps.nexo);
+      const cap = Math.min(config.maxFacts, NEXO_MAX_ROWS);
+      return { facts: toFacts(viewRows.rows.slice(0, cap), fields), truncated: viewRows.truncated, companyId: viewRows.companyId };
     }
     if (config.originType === 'sap_documents') {
       if (!deps.sap) throw new SourceUserError('Las fuentes de SAP no están disponibles.', 503);

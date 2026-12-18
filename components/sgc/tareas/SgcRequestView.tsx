@@ -1,19 +1,15 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import {
   ActionIcon,
   Alert,
-  Anchor,
   Badge,
-  Breadcrumbs,
   Button,
   Card,
   Divider,
-  Flex,
   Grid,
   Group,
   Loader,
@@ -23,6 +19,7 @@ import {
   Textarea,
   Title,
 } from '@mantine/core';
+import { SgcPanelHeader, SgcPanelPage, sgcPanelStyles } from '../panel/SgcPanelUi';
 import SgcSelect from '../SgcSelect';
 import {
   IconAlertCircle,
@@ -30,7 +27,6 @@ import {
   IconBuilding,
   IconCalendar,
   IconCheck,
-  IconChevronRight,
   IconFileDescription,
   IconLock,
   IconProgress,
@@ -157,21 +153,21 @@ export default function SgcRequestView({ mode, id }: SgcRequestViewProps) {
 
   if (loading && !data) {
     return (
-      <div className='min-h-screen flex items-center justify-center'>
-        <Group gap='sm'>
+      <SgcPanelPage>
+        <Group gap='sm' justify='center' mt='xl'>
           <Loader size='sm' />
           <Text c='dimmed'>Cargando...</Text>
         </Group>
-      </div>
+      </SgcPanelPage>
     );
   }
   if (error || !data) {
     return (
-      <div className='max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8'>
+      <SgcPanelPage className={`${sgcPanelStyles.kit} ${sgcPanelStyles.extras}`}>
         <Alert color='red' icon={<IconAlertCircle size={16} />} title='Error'>
           {error ?? 'No se encontró la información.'}
         </Alert>
-      </div>
+      </SgcPanelPage>
     );
   }
 
@@ -181,25 +177,14 @@ export default function SgcRequestView({ mode, id }: SgcRequestViewProps) {
   const myAction = focus?.myAction ?? null;
   const resolved = mode === 'tarea' ? Boolean(focus && focus.status !== 'abierta') : request.status === 'completada' || request.status === 'cancelada';
   const statusLabel = mode === 'tarea' ? focus?.statusLabel ?? '' : request.statusLabel;
-  const breadcrumbItems = [
+  const crumbs = [
     { title: 'Procesos', href: '/process' },
+    { title: 'Documentos', href: `/process/sgc-documental?empresa=${request.idCompany}` },
     mode === 'tarea'
       ? { title: 'Tareas documentales', href: `/process/sgc-documental/tareas?empresa=${request.idCompany}` }
       : { title: 'Solicitudes documentales', href: `/process/sgc-documental/solicitudes?empresa=${request.idCompany}` },
-    { title: mode === 'tarea' ? 'Tarea' : 'Solicitud', href: '#' },
-  ].map((item, index) =>
-    item.href !== '#' ? (
-      <Link key={index} href={item.href} passHref>
-        <Anchor component='span' className='hover:text-blue-600 transition-colors'>
-          {item.title}
-        </Anchor>
-      </Link>
-    ) : (
-      <Text key={index} component='span' c='dimmed'>
-        {item.title}
-      </Text>
-    )
-  );
+    { title: mode === 'tarea' ? 'Tarea' : 'Solicitud' },
+  ];
 
   const decisionOptions =
     myAction?.kind === 'enviar'
@@ -264,37 +249,30 @@ export default function SgcRequestView({ mode, id }: SgcRequestViewProps) {
     : null;
 
   return (
-    <div className='app-canvas'>
-      <div className='max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8'>
-        <Card shadow='sm' p='xl' radius='md' withBorder mb='6'>
-          <Breadcrumbs separator={<IconChevronRight size={16} />} className='mb-4'>
-            {breadcrumbItems}
-          </Breadcrumbs>
-          <Flex justify='space-between' align='center' mb='4' wrap='wrap' gap='sm'>
-            <div style={{ minWidth: 0 }}>
-              <Title order={1} className='text-3xl font-bold text-gray-900 mb-2 flex items-center gap-3' data-testid='sgc-tarea-titulo'>
-                <IconFileDescription size={32} className='text-blue-6' />
-                {mode === 'tarea' ? `Tarea #${focus?.id ?? id} - Solicitud #${request.id}` : `Solicitud #${request.id}`}
-              </Title>
-              <Text size='lg'>{mode === 'tarea' ? focus?.name : request.subject}</Text>
-            </div>
-            <Group>
-              <Badge color={sgcStatusColor(statusLabel)} size='lg' radius='sm' variant='light' data-testid='sgc-tarea-estado'>
-                {statusLabel}
-              </Badge>
-            </Group>
-          </Flex>
-          {resolved && (
-            <Alert icon={<IconCheck size={16} />} title={mode === 'tarea' ? 'Tarea Resuelta' : 'Solicitud Resuelta'} color='teal' mb='4'>
-              {mode === 'tarea' ? 'Esta tarea ha sido resuelta y no se puede modificar.' : 'Esta solicitud ha sido resuelta y no se puede modificar.'}
-            </Alert>
-          )}
-          {message && (
-            <Alert color={message.type === 'success' ? 'green' : message.type === 'warning' ? 'yellow' : 'red'} mt='sm' icon={message.type === 'success' ? <IconCheck size={16} /> : <IconAlertCircle size={16} />} data-testid='sgc-mensaje' data-type={message.type}>
-              {message.text}
-            </Alert>
-          )}
-        </Card>
+    <SgcPanelPage className={`${sgcPanelStyles.kit} ${sgcPanelStyles.extras}`}>
+      <SgcPanelHeader
+        crumbs={crumbs}
+        icon={<IconFileDescription size={24} stroke={2} />}
+        title={mode === 'tarea' ? `Tarea #${focus?.id ?? id} - Solicitud #${request.id}` : `Solicitud #${request.id}`}
+        titleTestId='sgc-tarea-titulo'
+        subtitle={(mode === 'tarea' ? focus?.name : request.subject) ?? undefined}
+        actions={
+          <Badge color={sgcStatusColor(statusLabel)} size='lg' radius='xl' variant='light' data-testid='sgc-tarea-estado'>
+            {statusLabel}
+          </Badge>
+        }
+      />
+      <div className={sgcPanelStyles.content}>
+        {resolved && (
+          <Alert icon={<IconCheck size={16} />} title={mode === 'tarea' ? 'Tarea Resuelta' : 'Solicitud Resuelta'} color='teal'>
+            {mode === 'tarea' ? 'Esta tarea ha sido resuelta y no se puede modificar.' : 'Esta solicitud ha sido resuelta y no se puede modificar.'}
+          </Alert>
+        )}
+        {message && (
+          <Alert color={message.type === 'success' ? 'green' : message.type === 'warning' ? 'yellow' : 'red'} icon={message.type === 'success' ? <IconCheck size={16} /> : <IconAlertCircle size={16} />} data-testid='sgc-mensaje' data-type={message.type}>
+            {message.text}
+          </Alert>
+        )}
 
         {!data.readerOnly && (
           <SgcCurrentDraftCard
@@ -836,6 +814,6 @@ export default function SgcRequestView({ mode, id }: SgcRequestViewProps) {
           </Stack>
         </Modal>
       </div>
-    </div>
+    </SgcPanelPage>
   );
 }

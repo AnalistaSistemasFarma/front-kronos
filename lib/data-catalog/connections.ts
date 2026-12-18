@@ -5,6 +5,8 @@
  *                        kronos_views_ro) when it points to the SAME database as the app;
  *                        otherwise (e.g. testing, where VIEWS_DATABASE_URL points elsewhere)
  *                        the app pool, with READ UNCOMMITTED and SELECT built by sql-builder.ts.
+ *   nexo_views           views published by Nexo GSS, read with the SynerLink token (views:read).
+ *                        Only when SAP_API_URL + SAP_API_SYNERLINK_PRIVATE_KEY are set.
  *   sap_views_<company>  SQL views of a SAP company database. Only when the environment defines
  *                        DATA_CATALOG_SQL_SAP_VIEWS_<COMPANY> (sqlserver://host:port;database=..;
  *                        user=<read-only login>;password=..). No variable = not offered.
@@ -13,6 +15,8 @@
  * or the browser.
  */
 import { SAP_VIEWS_CONNECTION_KEY } from './sap-views';
+import { NEXO_VIEWS_CONNECTION_KEY } from './nexo-views';
+import { nexoReadEnabled } from '../nexo-gss/read';
 import 'server-only';
 import sql from 'mssql';
 import { getPool, sql as appSql } from '../mssqlPool';
@@ -62,6 +66,7 @@ export function listConnections() {
     ...connectionKeysFromEnv(process.env).map(describeConnection),
     { key: SAP_CONNECTION_KEY, label: 'SAP Business One · Service Layer (documentos, solo lectura)', available: sap, readOnlyLogin: true },
     { key: SAP_VIEWS_CONNECTION_KEY, label: 'SAP Business One · vistas expuestas al Service Layer (solo lectura)', available: sap, readOnlyLogin: true },
+    { key: NEXO_VIEWS_CONNECTION_KEY, label: 'Nexo GSS · vistas publicadas (solo lectura, espejo cuando esté activo)', available: nexoReadEnabled(), readOnlyLogin: true },
   ];
 }
 

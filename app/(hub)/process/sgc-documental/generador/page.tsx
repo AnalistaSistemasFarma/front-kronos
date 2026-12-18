@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Alert, Tabs } from '@mantine/core';
-import { IconAlertTriangle } from '@tabler/icons-react';
+import { IconAlertTriangle, IconFileExport } from '@tabler/icons-react';
 import SgcShell from '../../../../../components/sgc/SgcShell';
 import { SgcAvailableTemplates, SgcGeneratedRegister, SgcMyGenerated, SgcTemplatesManagement } from '../../../../../components/sgc/generator/SgcGenerator';
 import { useSgcFetch } from '../../../../../components/sgc/useSgcFetch';
@@ -61,7 +61,8 @@ function Generador({ company }: { company: SgcCompanyAccess }) {
 
 export default function GeneradorDocumentosPage() {
   return (
-    <SgcShell section='Generador de documentos' subtitle='Documentos generados desde plantillas aprobadas por Calidad, modificando solo los campos permitidos'>
+    <SgcShell
+      icon={<IconFileExport size={24} stroke={2} />} section='Generador de documentos' subtitle='Documentos generados desde plantillas aprobadas por Calidad, modificando solo los campos permitidos'>
       {(company) => <Generador company={company} />}
     </SgcShell>
   );

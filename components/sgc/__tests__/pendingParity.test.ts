@@ -1,45 +1,79 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MantineProvider } from '@mantine/core';
-import { IconClipboardList } from '@tabler/icons-react';
 import { describe, expect, it, vi } from 'vitest';
 
 /**
- * PARIDAD de las tarjetas de «Mis pendientes del SGC» (Sprint 9) con el
- * «KpiCard» de los tableros de solicitudes de SynerLink
- * (components/request-general/RequestRoleDashboard.tsx). Se renderiza el
- * tablero de SynerLink, se extrae su primera tarjeta y se compara con la
- * copia del SGC con los mismos datos.
+ * PARITY of the «Mis pendientes del SGC» counters (Sprint 9). Since 2026-12-17 the SGC entry page is on the SynerLink
+ * Panel kit (same standard as the biomedical module): the counters are the stat tiles of the request lists
+ * (components/request-general/list, StatFilterTile). The SGC cannot import those modules (SGC-REQ-001), so it keeps a
+ * copy; this test checks that the copied CSS rules are identical and that the tile keeps its link, label and value.
  */
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => undefined }) }));
 
-const render = (el: ReactElement) => renderToStaticMarkup(createElement(MantineProvider, null, el));
-const normalize = (html: string) => html.replace(/<style\b[\s\S]*?<\/style>/g, '').replace(/(id|for|aria-labelledby|aria-describedby|aria-controls)="[^"]*"/g, '$1=""');
+// CSS modules are not processed in the Node test run: each class resolves to its own name.
+vi.mock('../../ui/panel/panel.module.css', () => ({ default: new Proxy({}, { get: (_t, key) => (typeof key === 'string' ? key : undefined) }) }));
+vi.mock('../panel/sgcPanel.module.css', () => ({ default: new Proxy({}, { get: (_t, key) => (typeof key === 'string' ? key : undefined) }) }));
 
-/** Primer elemento balanceado que empieza en `start` (cuenta <div> abiertos y cerrados). */
-function element(html: string, start: number): string {
-  let depth = 0;
-  const re = /<\/?div\b[^>]*>/g;
-  re.lastIndex = start;
+const ROOT = process.cwd();
+const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+
+/** Body of the first top-level rule whose selector is exactly `selector` (whitespace-normalized). */
+function ruleBody(css: string, selector: string): string {
+  const clean = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const re = /([^{}]+)\{([^{}]*)\}/g;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(html))) {
-    depth += m[0].startsWith('</') ? -1 : 1;
-    if (depth === 0) return html.slice(start, m.index + m[0].length);
+  while ((m = re.exec(clean))) {
+    if (m[1].trim() === selector) return m[2].replace(/\s+/g, ' ').trim();
   }
-  return html.slice(start);
+  return '';
 }
 
-describe('SGC · paridad de «Mis pendientes» con los KpiCard de SynerLink', () => {
-  it('[SGC-REQ-120] la tarjeta de pendientes del SGC tiene el mismo marcado, clases y estilos que el KpiCard de SynerLink', async () => {
-    const { RequestRoleDashboard } = await import('../../request-general/RequestRoleDashboard');
-    const { SgcKpiCard } = await import('../SgcPendingBoard');
-    const counts = { total: 7, abierto: 1, enProgreso: 2, resuelto: 3, cancelado: 1, otros: 0 };
-    const html = normalize(render(createElement(RequestRoleDashboard, { kind: 'solicitante', title: 'T', subtitle: 'S', requests: [], activities: [], requestCounts: counts, activityCounts: counts })));
-    const kpis = [...html.matchAll(/<div style="[^"]*background-color:var\(--mantine-color-blue-light\)[^"]*" class="[^"]*mantine-Card-root/g)];
-    expect(kpis.length).toBeGreaterThan(0);
-    const synerlink = element(html, kpis[0].index!);
-    expect(synerlink).toContain('Total procesos');
-    const sgc = normalize(render(createElement(SgcKpiCard, { label: 'Total procesos', value: 7, color: 'blue', icon: createElement(IconClipboardList, { size: 22, color: 'var(--mantine-color-blue-light-color)' }) })));
-    expect(sgc).toBe(synerlink);
+const SELECTORS = ['.statTile', '.statTile:hover', '.statTile:focus-visible', '.statTileActive', '.statIcon', '.statLabel', '.statValue', '.statGrid', '.toneViolet', '.crumbs', '.titleRow', '.titleIcon', '.subtitle'];
+
+const render = (el: ReactElement) => renderToStaticMarkup(createElement(MantineProvider, null, el));
+
+describe('SGC · parity of «Mis pendientes» with the SynerLink request-list tiles', () => {
+  it('[SGC-REQ-120] the SGC stat tile and page header use the same CSS rules as the request-list pieces', () => {
+    const synerlink = read('components/request-general/list/requestList.module.css');
+    const sgc = read('components/sgc/panel/sgcPanel.module.css');
+    for (const selector of SELECTORS) {
+      const expected = ruleBody(synerlink, selector);
+      expect(expected, `${selector} in requestList.module.css`).not.toBe('');
+      expect(ruleBody(sgc, selector), selector).toBe(expected);
+    }
+  });
+
+  it('[SGC-REQ-120] each pending counter is a link tile with icon, label and value', async () => {
+    const { SgcPendingBoardView } = await import('../SgcPendingBoard');
+    const { SGC_PENDING_GROUPS } = await import('../../../lib/sgc/pendings');
+    // Group keys are the legacy pending contract (lib/sgc/pendings); values in group order, plus the total.
+    const values = [1, 0, 2, 0, 0];
+    const counts = { ...Object.fromEntries(SGC_PENDING_GROUPS.map((g, i) => [g, values[i]])), total: 3 } as never;
+    const html = render(
+      createElement(SgcPendingBoardView, {
+        data: { counts, items: [{ group: 'tareas', idTask: 921, idRequest: 923, subject: 'S', task: 'Elaboración', createdAt: '2026-12-17' }] },
+        idCompany: 3,
+        groups: ['tareas', 'lecturas', 'autorizaciones', 'capacitaciones'],
+      })
+    );
+    expect(html).toContain('data-testid="sgc-mis-pendientes"');
+    expect(html).toContain('Mis pendientes del SGC');
+    expect(html).toMatch(/data-testid="sgc-mis-pendientes-total"[^>]*>3 pendiente\(s\)/);
+    for (const [group, label, value] of [
+      ['tareas', 'Tareas documentales', 1],
+      ['lecturas', 'Lecturas obligatorias', 0],
+      ['autorizaciones', 'Autorizaciones', 2],
+      ['capacitaciones', 'Capacitaciones y evaluaciones', 0],
+    ] as const) {
+      const tile = html.match(new RegExp(`<a [^>]*data-testid="sgc-pendientes-${group}"[^>]*>([\\s\\S]*?)</a>`));
+      expect(tile, group).not.toBeNull();
+      expect(tile![1]).toContain(label);
+      expect(tile![1]).toContain(`>${value}<`);
+      expect(tile![1]).toContain('<svg');
+    }
+    expect(html).toContain('href="/process/sgc-documental/tareas/921?empresa=3"');
+    expect(html).toContain('>#923 Elaboración</a>');
   });
 });

@@ -1,7 +1,7 @@
 import { prisma } from '../../../../../lib/prisma';
 import { editarEquipo, historialEquipo } from '../../../../../lib/biomedica/inventario';
 import { errorResponse, jsonNoStore, parseId, readJson } from '../../../sgc/_lib/context';
-import { biomedContext } from '../../_acceso';
+import { biomedInventoryContext } from '../../_acceso';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const c = await biomedContext(request, new URL(request.url).searchParams.get('company'));
+    const c = await biomedInventoryContext(request, new URL(request.url).searchParams.get('company'));
     if (c instanceof Response) return c;
     const id = parseId((await params).id);
     if (!id) return jsonNoStore({ error: 'Equipo inválido' }, 400);
@@ -25,7 +25,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   try {
     const body = await readJson(request);
     if (!body) return jsonNoStore({ error: 'Petición inválida' }, 400);
-    const c = await biomedContext(request, body.company);
+    const c = await biomedInventoryContext(request, body.company);
     if (c instanceof Response) return c;
     const id = parseId((await params).id);
     if (!id) return jsonNoStore({ error: 'Equipo inválido' }, 400);

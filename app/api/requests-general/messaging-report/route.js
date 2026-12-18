@@ -1,29 +1,58 @@
-import sql from 'mssql';
-import sqlConfig from '../../../../dbconfig';
-import { NextResponse } from 'next/server';
+import { NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "../../auth/[...nextauth]/route";
+import { sql, withMssqlPool } from "../../../../lib/mssqlPool";
 
 export async function POST(req) {
   try {
+    const session = await getServerSession(authOptions);
+    // User ids are cuid strings, not numbers.
+    const userId = session?.user?.id ? String(session.user.id) : "";
+    if (!userId) {
+      return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+    }
+
     const body = await req.json().catch(() => ({}));
     const ids = Array.isArray(body?.ids)
-      ? body.ids.map(Number).filter((n) => Number.isInteger(n))
+      ? [
+          ...new Set(
+            body.ids.map(Number).filter((n) => Number.isInteger(n) && n > 0),
+          ),
+        ]
       : [];
+    const includeFlow = body?.includeFlow === true;
 
-    if (ids.length === 0) {
+    if (ids.length === 0 && !includeFlow) {
       return NextResponse.json([], { status: 200 });
     }
 
-    const pool = await sql.connect(sqlConfig);
-    const request = pool.request();
+    const result = await withMssqlPool(async (pool) => {
+      const request = pool.request();
 
-    const idParams = ids
-      .map((id, i) => {
-        request.input(`id${i}`, sql.Int, id);
-        return `@id${i}`;
-      })
-      .join(', ');
+      const scopeConditions = [];
+      if (ids.length > 0) {
+        const idParams = ids
+          .map((id, i) => {
+            request.input(`id${i}`, sql.Int, id);
+            return `@id${i}`;
+          })
+          .join(", ");
+        scopeConditions.push(`rg.id IN (${idParams})`);
+      }
+      if (includeFlow) {
+        request.input("userId", sql.NVarChar(50), userId);
+        scopeConditions.push(`pc.id IN (
+            SELECT tpc.id_process_category
+            FROM user_task_request_general utrg
+            INNER JOIN task_process_category tpc ON tpc.id = utrg.id_task
+            INNER JOIN process_category pcf ON pcf.id = tpc.id_process_category
+            WHERE utrg.id_user = @userId
+              AND pcf.process LIKE '%Mensaj%'
+              AND pcf.active = 1
+        )`);
+      }
 
-    const query = `
+      const query = `
         SELECT 
               rg.id as id,
               rg.description as descripcion,
@@ -72,7 +101,7 @@ export async function POST(req) {
         LEFT JOIN process_form_field_option o ON o.id = rfv.id_option
 
         WHERE pc.process LIKE '%Mensaj%'
-            AND rg.id IN (${idParams})
+            AND (${scopeConditions.join(" OR ")})
 
         GROUP BY
             rg.id , rg.description, rg.id_company, c.company ,rg.created_at, rg.id_requester, ucr.name, 
@@ -82,13 +111,17 @@ export async function POST(req) {
         ORDER BY rg.id DESC;
     `;
 
-    const result = await request.query(query);
+      return request.query(query);
+    });
     return NextResponse.json(result.recordset, { status: 200 });
   } catch (err) {
-    console.error('Error generando el reporte de mensajeria:', err);
+    console.error("Error generando el reporte de mensajeria:", err);
     return NextResponse.json(
-      { error: 'Error generando el reporte de mensajeria', details: err.message },
-      { status: 500 }
+      {
+        error: "Error generando el reporte de mensajeria",
+        details: err.message,
+      },
+      { status: 500 },
     );
   }
 }

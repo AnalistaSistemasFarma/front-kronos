@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Alert, Badge, Button, Card, Code, Group, Image, Modal, Stack, Table, Text, TextInput, Textarea, Title } from '@mantine/core';
 import SgcSelect from '../../../../../components/sgc/SgcSelect';
-import { IconAlertCircle, IconCheck, IconSignature, IconX } from '@tabler/icons-react';
+import { IconAlertCircle, IconCheck, IconSignature, IconX, IconFileCertificate } from '@tabler/icons-react';
 import SgcShell from '../../../../../components/sgc/SgcShell';
 import SgcSignaturePad from '../../../../../components/sgc/signature/SgcSignaturePad';
 import { formatDateCO } from '../../../../../components/sgc/tareas/format';
@@ -254,7 +254,8 @@ function Masters({ company }: { company: SgcCompanyAccess }) {
 
 export default function SgcSignatureMastersPage() {
   return (
-    <SgcShell section='Firma electrónica' subtitle='Maestro de firmas: Aseguramiento de Calidad registra (inducción) o valida la firma propia de cada persona' requireQuality>
+    <SgcShell
+      icon={<IconFileCertificate size={24} stroke={2} />} section='Firma electrónica' subtitle='Maestro de firmas: Aseguramiento de Calidad registra (inducción) o valida la firma propia de cada persona' requireQuality>
       {(company) => <Masters company={company} />}
     </SgcShell>
   );

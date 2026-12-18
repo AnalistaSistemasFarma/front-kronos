@@ -1,6 +1,7 @@
 import { prisma } from '../../../../../lib/prisma';
 import { canAuditAgents, getAuditScope } from '../../../../../lib/chat/audit-access';
-import { jsonNoStore, resolveSessionUser, serverError, unauthorized } from '../../../../../lib/chat/http';
+import { jsonNoStore, serverError, unauthorized } from '../../../../../lib/chat/http';
+import { resolveAuditSessionUser } from '../../../../../lib/agent-audit/step-up';
 import catalogo from '../../../../../lib/agent-audit/skills-catalog.json';
 import flota from '../../../../../scripts/agent-inventory/flota.json';
 
@@ -42,7 +43,7 @@ function entradaEnAlcance(e: Entrada, codigos: Set<string>): boolean {
 }
 export async function GET() {
   try {
-    const user = await resolveSessionUser();
+    const user = await resolveAuditSessionUser();
     if (!user) return unauthorized();
 
     if (!(await canAuditAgents(user.email))) {

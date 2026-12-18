@@ -152,7 +152,7 @@ function formatYesNo(raw: unknown): string {
   return String(raw);
 }
 
-function formatCell(col: TableColumn, value: unknown): string {
+export function formatCell(col: TableColumn, value: unknown): string {
   if (value == null || value === '') return '';
   switch (col.type) {
     case 'money':

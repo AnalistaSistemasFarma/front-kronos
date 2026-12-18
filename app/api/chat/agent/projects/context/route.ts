@@ -11,6 +11,7 @@ import { equipoParaAgente } from '../../../../../../lib/proyectos/equipo';
 import { historialParaAgente, MAX_HISTORIAL_MENSAJES } from '../../../../../../lib/proyectos/hilos-rules';
 import { personasDelProyecto } from '../../../../../../lib/chat/notifyProjectMention';
 import { personasParaAgente } from '../../../../../../lib/proyectos/menciones-personas';
+import { sortProjectFiles } from '../../../../../../lib/proyectos/file-order';
 
 export const dynamic = 'force-dynamic';
 
@@ -76,7 +77,7 @@ export async function GET(request: NextRequest) {
         updated_at: true,
         company: { select: { id_company: true, company: true } },
         files: {
-          select: { id_project_file: true, file_name: true, content_type: true, size_bytes: true },
+          select: { id_project_file: true, file_name: true, content_type: true, size_bytes: true, sort_order: true, created_at: true },
           orderBy: { id_project_file: 'asc' },
         },
         conversations: {
@@ -181,7 +182,8 @@ export async function GET(request: NextRequest) {
         schedule,
         team,
         files: [
-          ...p.files.map((f) => ({
+          // Same order the members see in the Files tab (manual order, 2026-12-17).
+          ...sortProjectFiles(p.files, (f) => ({ id: f.id_project_file, sortOrder: f.sort_order, createdAt: f.created_at })).map((f) => ({
             id: f.id_project_file,
             fileName: f.file_name,
             contentType: f.content_type,

@@ -1,0 +1,41 @@
+/*
+ * Biomedical engineering on the SynerLink Panel kit (components/ui/panel), the same look as «Solicitudes asignadas»,
+ * the Monitor and Asistencia (2026-12-15). Mantine pieces inside `.scope` take the Panel tokens: tables with hairline
+ * rows and muted headers (no zebra), cards with the large radius and soft shadow, pill tabs. Those Mantine rules are
+ * shared with the SGC pages: `.kit` in components/sgc/panel/sgcPanel.module.css.
+ * Colors only from --pn-* / --app-* variables (dark mode included).
+ */
+
+.scope {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* Section titles used inside the views. */
+.sectionTitle {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--pn-text);
+}
+
+.sectionHint {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--pn-muted);
+}
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+/* Inside a Panel card, Mantine cards are flat blocks (no second shadow). */
+.inner :global(.mantine-Card-root) {
+  box-shadow: none;
+  border: 1px solid var(--pn-hairline);
+  border-radius: var(--pn-radius-sm);
+}

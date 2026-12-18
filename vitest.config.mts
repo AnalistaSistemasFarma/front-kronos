@@ -42,12 +42,25 @@ export default defineConfig({
       'app/api/biomedica/**/*.test.ts',
       // `app/api/integrations/orion/**`: búsqueda de socios de firma (solo empresas del usuario, 403).
       'app/api/integrations/orion/**/*.test.ts',
-      // `app/api/help-desk/dashboard/**`: Dashboard Helpdesk (subprocess access, aggregates only).
-      'app/api/help-desk/dashboard/**/*.test.ts',
+      // `app/api/help-desk/**`: Dashboard Helpdesk (subprocess access, aggregates only) and the
+      // help-desk routes closed in API phase 2 (technician roster, session, integration key).
+      'app/api/help-desk/**/*.test.ts',
+      // `app/api/assets/**`: Assets module (session and assets subprocess, API phase 2, 2026-12-13).
+      'app/api/assets/**/*.test.ts',
       // Sales/purchase order match: Service Layer OData paths (pure functions).
       'app/(hub)/process/sales/matchpurchasesalessorders/**/*.test.ts',
       // `app/api/meeting-recordings/**`: «Grabar reunión» (session gate, owner-only, worker token, 2026-12-03).
       'app/api/meeting-recordings/**/*.test.ts',
+      // `app/api/arts/**`: arts traceability (subprocess permission and company filter, 2026-12-13).
+      'app/api/arts/**/*.test.ts',
+      // `app/api/health-records/**`: health records list paging and change log (hotfix 2026-12-16).
+      'app/api/health-records/**/*.test.ts',
+      // `app/api/virtual-warehouses/**`: Virtual warehouses (session, company grant, geometry parsing).
+      'app/api/virtual-warehouses/**/*.test.ts',
+      // `app/api/pharmacovigilance/**`: pharmacovigilance requests module (subprocess per company, 2026-12-15).
+      'app/api/pharmacovigilance/**/*.test.ts',
+      // `app/api/security/**`: agent audit module PIN unlock (step-up, lockout, attempt log, 2026-12-17).
+      'app/api/security/**/*.test.ts',
       'components/sgc/**/*.test.ts',
       // Medidor del consumo de Anthropic en Proyectos (render del marcado, 2026-10-22).
       'components/proyectos/**/*.test.ts',
@@ -123,6 +136,12 @@ export default defineConfig({
         'lib/sales/states.ts',
         'lib/sales/rules.ts',
         'lib/sales/publish.ts',
+        // Virtual warehouses (2026-12-11): geometry, walkthrough timeline, access rules and API routes.
+        'lib/virtual-warehouse/geometry.ts',
+        'lib/virtual-warehouse/rules.ts',
+        'app/api/virtual-warehouses/**/route.ts',
+        // Projects (2026-12-17): manual order of the project files (pure rules).
+        'lib/proyectos/file-order.ts',
       ],
       exclude: [
         '**/__tests__/**',

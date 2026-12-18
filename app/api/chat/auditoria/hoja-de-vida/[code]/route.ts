@@ -4,12 +4,8 @@ import {
   canConfigureAgents,
   getAuditScope,
 } from '../../../../../../lib/chat/audit-access';
-import {
-  jsonNoStore,
-  resolveSessionUser,
-  serverError,
-  unauthorized,
-} from '../../../../../../lib/chat/http';
+import { jsonNoStore, serverError, unauthorized } from '../../../../../../lib/chat/http';
+import { resolveAuditSessionUser } from '../../../../../../lib/agent-audit/step-up';
 import { leerHojaDeVida } from '../../../../../../lib/agent-audit/cv-db';
 import { leerHojaDeVidaCompleta } from '../../../../../../lib/agent-audit/cv-completa-db';
 
@@ -29,7 +25,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
   try {
-    const user = await resolveSessionUser();
+    const user = await resolveAuditSessionUser();
     if (!user) return unauthorized();
     if (!(await canAuditAgents(user.email))) {
       return jsonNoStore(

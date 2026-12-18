@@ -28,17 +28,78 @@ import {
 import { registerIaAccessTool } from './iaAccess.js';
 import { USUARIOS_TOOLS, registerUsuariosTools } from './usuarios.js';
 import { AGENT_MESSAGE_TOOLS, registerAgentMessageTool } from './agentMessage.js';
+import { registerSalesOfferSubmitTool, registerSalesOfferTool, SALES_OFFER_TOOLS } from './salesOffer.js';
+import { registerTicketCreateTool, TICKET_CREATE_TOOLS } from './ticketCreate.js';
 import { BITACORA_TOOLS, registerBitacoraTools } from './bitacoraProceso.js';
 import { CORREO_AGENTE_TOOLS, correoAgenteHabilitado, registerCorreoAgenteTools } from './correoAgente.js';
 import { PROYECTOS_TOOLS_LECTURA, PROYECTOS_TOOLS_PROPUESTA, registerProyectosTools } from './proyectos.js';
 import { SGC_TOOLS, registerSgcTools } from './sgcDocumentos.js';
 import { DASHBOARD_TOOLS, registerDashboardTools } from './dashboards.js';
+import { registerProjectAdminTools } from './projectAdmin.js';
+import { PROJECT_ADMIN_CODES } from '../auth.js';
+import {
+  gateAuditTag,
+  participantRequestSql,
+  requestVisibilitySql,
+  resolveReadGate,
+  restrictedFlowSql,
+  REQUESTER_NOT_VISIBLE,
+  RESTRICTED_DOCUMENTS,
+  RequesterScopeRejection,
+  ticketVisibilitySql,
+  type ReadGate,
+  type TurnArgs,
+} from '../requesterScope.js';
 
 interface ToolContext {
   scope: AuthScope;
   audit: AuditLogger;
   maxPageSize: number;
   defaultPageSize: number;
+  /** Read gate resolver (requester-scoped reads, src/requesterScope.ts); injectable for tests. */
+  resolveGate?: (scope: AuthScope, args: TurnArgs) => Promise<ReadGate>;
+}
+
+/**
+ * Optional ids of the chat turn. Required when the key reads on behalf of the person who writes
+ * (read scope 'requester'); ignored otherwise.
+ */
+const TURN_ARGS = {
+  conversation_id: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('conversation_id EXACTO del mensaje que está atendiendo (cabecera del canal de SynerLink). Obligatorio si la llave consulta a nombre de la persona que le escribe.'),
+  message_id: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('message_id EXACTO del mensaje que está atendiendo. Obligatorio si la llave consulta a nombre de la persona que le escribe.'),
+};
+
+/** Requester mode: the person cannot see it (audited as denied, with the person id). */
+function notVisible(gate: ReadGate, message: string = REQUESTER_NOT_VISIBLE): never {
+  const err = new RequesterScopeRejection(message) as RequesterScopeRejection & { gate?: ReadGate };
+  err.gate = gate;
+  throw err;
+}
+
+/** Requester mode: is the person a participant of a restricted flow request (documents rule)? */
+async function restrictedDocumentsState(gate: ReadGate, requestId: number): Promise<{ restricted: boolean; participant: boolean }> {
+  if (gate.mode !== 'requester') return { restricted: false, participant: true };
+  const rows = await queryReadOnly<{ restricted: number; participant: number }>(Prisma.sql`
+    SELECT CASE WHEN ${restrictedFlowSql('rg')} THEN 1 ELSE 0 END AS restricted,
+           CASE WHEN ${participantRequestSql('rg', gate.person.idUser)} THEN 1 ELSE 0 END AS participant
+    FROM requests_general rg WHERE rg.id = ${requestId}
+  `);
+  return { restricted: Number(rows[0]?.restricted) === 1, participant: Number(rows[0]?.participant) === 1 };
+}
+
+/** Resolves the read gate of a covered tool call (company scope unless the key reads as the requester). */
+function gateFor(ctx: ToolContext, args: TurnArgs): Promise<ReadGate> {
+  return (ctx.resolveGate ?? resolveReadGate)(ctx.scope, args);
 }
 
 /** Campos del usuario que NUNCA se exponen. */
@@ -112,10 +173,10 @@ async function withAudit<T>(
   ctx: ToolContext,
   tool: string,
   params: unknown,
-  fn: () => Promise<{ result: unknown; rows?: number }>
+  fn: () => Promise<{ result: unknown; rows?: number; gate?: ReadGate }>
 ): Promise<T> {
   try {
-    const { result, rows } = await fn();
+    const { result, rows, gate } = await fn();
     await ctx.audit.log({
       ts: new Date().toISOString(),
       agent: ctx.scope.agent,
@@ -125,9 +186,11 @@ async function withAudit<T>(
       params,
       outcome: 'ok',
       rows,
+      ...(gate ? gateAuditTag(gate) : {}),
     });
     return jsonResult(result) as T;
   } catch (err) {
+    const gateErr = err instanceof RequesterScopeRejection ? (err as RequesterScopeRejection & { gate?: ReadGate }) : null;
     await ctx.audit.log({
       ts: new Date().toISOString(),
       agent: ctx.scope.agent,
@@ -135,8 +198,9 @@ async function withAudit<T>(
       companyIds: ctx.scope.companyIds,
       tool,
       params,
-      outcome: 'error',
+      outcome: gateErr ? 'denied' : 'error',
       error: (err as Error).message,
+      ...(gateErr?.gate ? gateAuditTag(gateErr.gate) : gateErr ? { readScope: 'requester' } : {}),
     });
     return {
       isError: true,
@@ -447,11 +511,27 @@ export const TOOL_CAPABILITIES = {
    */
   agentMessage: [...AGENT_MESSAGE_TOOLS],
   /**
+   * Sales offer draft on behalf of the person of the turn (2026-12-14, src/tools/salesOffer.ts): registered
+   * ONLY for keys that list it in allowedTools and carry agentCode. Not counted in totalTools.
+   */
+  salesOffer: [...SALES_OFFER_TOOLS],
+  /**
+   * Help-desk case on behalf of the person of the turn (2026-12-16, src/tools/ticketCreate.ts): registered
+   * ONLY for keys that list it in allowedTools and carry agentCode. Not counted in totalTools.
+   */
+  ticketCreate: [...TICKET_CREATE_TOOLS],
+  /**
    * "Mis tableros" (2026-12-10, src/tools/dashboards.ts): registered ONLY for keys that list them in
    * allowedTools (dashboard_save also needs agentCode). Codes in api_permission (2026-12-10 seed, TEST only).
    * Not counted in totalTools.
    */
   dashboards: [...DASHBOARD_TOOLS],
+  /**
+   * Project administration on behalf of the person of the turn (2026-12-17, src/tools/projectAdmin.ts):
+   * proyecto_actualizar and proyecto_miembros (preview + confirmed apply) plus the apply permission
+   * proyecto_aplicar_cambios (not a tool). Default grant to keys with agentCode. Not counted in totalTools.
+   */
+  projectAdmin: [...PROJECT_ADMIN_CODES],
   writeNote:
     'El servidor tiene rutas de escritura acotadas: categorización (caso: category_case; solicitud: process_category_request_general), creación de solicitudes (kronos_create_request: inserta requests_general + workflow + notificaciones), notas de bitácora (kronos_add_note) y resolución de actividades del workflow (kronos_resolve_task: cierra task_request_general con id_status=2 + date_resolution/end_date + id_executor_final, respetando el gate secuencial y avanzando el flujo), subida de adjuntos a OneDrive (kronos_upload_attachment: carpeta SAPSEND/TEC/SG/Request-<id> o SAPSEND/TEC/MA/Ticket-<id>, sin sobrescribir archivos existentes), eliminación de adjuntos (kronos_delete_attachment: solo key admin + usuario con doble llave de la app, justificación obligatoria, rechaza documentos con flujo de firma Orion y deja nota en la bitácora) y diligenciamiento del formulario dinámico (kronos_set_request_fields: UPSERT en request_form_value, sin campos de firma Orion ni solicitudes cerradas) y radicación de solicitudes de conectores IA a nombre de una persona (kronos_request_ia_access: la empresa se deduce del permiso de la persona sobre el agente de la key, nunca GSS; tope diario y sin duplicados), y PROPUESTAS sobre Proyectos (proyecto_proponer_*: solo insertan chat_project_proposal pendiente + aviso en el chat + auditoría; nada se ejecuta sin la confirmación de la persona en SynerLink). Todas parametrizadas, validadas por alcance de empresa y auditadas. El candado assertReadOnlySql sigue intacto para las tools de lectura.',
 } as const;
@@ -492,8 +572,18 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
   // Agent-initiated message to a person (src/tools/agentMessage.ts): only keys that list it explicitly.
   registerAgentMessageTool(server, { scope: ctx.scope, audit: ctx.audit });
 
+  // Sales offer draft for the person of the turn (src/tools/salesOffer.ts): only keys that list it explicitly.
+  registerSalesOfferTool(server, { scope: ctx.scope, audit: ctx.audit });
+  registerSalesOfferSubmitTool(server, { scope: ctx.scope, audit: ctx.audit });
+
+  // Help-desk case for the person of the turn (src/tools/ticketCreate.ts): only keys that list it explicitly.
+  registerTicketCreateTool(server, { scope: ctx.scope, audit: ctx.audit });
+
   // "Mis tableros" (src/tools/dashboards.ts): only keys that list the tools explicitly.
   registerDashboardTools(server, { scope: ctx.scope, audit: ctx.audit });
+
+  // Project administration with preview + confirmation (src/tools/projectAdmin.ts): default grant to agent keys.
+  registerProjectAdminTools(server, { scope: ctx.scope, audit: ctx.audit });
 
   // «Consultar a un agente» desde el Correo: 2 lecturas del hilo compartido + 3 PROPUESTAS que la
   // persona confirma en el chat (src/tools/correoAgente.ts).
@@ -647,14 +737,17 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
         ),
       limit: z.number().int().optional(),
       offset: z.number().int().optional(),
+      ...TURN_ARGS,
     },
     async (args) =>
       withAudit(ctx, 'kronos_list_requests', args, async () => {
+        const gate = await gateFor(ctx, args);
         const filter = effectiveCompanyFilter(ctx.scope, args.companyId ?? null);
         const limit = clampLimit(ctx, args.limit);
         const offset = clampOffset(args.offset);
 
         const where: Prisma.Sql[] = [companyClause('rg.id_company', filter)];
+        if (gate.mode === 'requester') where.push(requestVisibilitySql(gate, 'rg'));
         if (args.status !== undefined) {
           where.push(Prisma.sql`rg.status_req = ${args.status}`);
         }
@@ -700,7 +793,7 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
         `);
 
         for (const r of rows) trimRequestLabels(r);
-        return { result: { count: rows.length, limit, offset, data: rows }, rows: rows.length };
+        return { result: { count: rows.length, limit, offset, data: rows }, rows: rows.length, gate };
       })
   );
 
@@ -710,9 +803,10 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
   server.tool(
     'kronos_get_request',
     'Obtiene una solicitud por id, con sus notas/seguimientos y las tareas del workflow (con tiempos). Solo la devuelve si pertenece a una empresa del alcance.',
-    { id: z.number().int().describe('id de la solicitud (requests_general.id).') },
+    { id: z.number().int().describe('id de la solicitud (requests_general.id).'), ...TURN_ARGS },
     async (args) =>
       withAudit(ctx, 'kronos_get_request', args, async () => {
+        const gate = await gateFor(ctx, args);
         const filter = effectiveCompanyFilter(ctx.scope, null);
         const rows = await queryReadOnly<Record<string, unknown>>(Prisma.sql`
           SELECT rg.id, rg.subject_request AS subject, rg.[description],
@@ -732,11 +826,14 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
           LEFT JOIN process_category_request_general pcrg ON pcrg.id_request_general = rg.id
           LEFT JOIN process_category pc ON pc.id = pcrg.id_process_category
           LEFT JOIN category_request cr ON cr.id = pc.id_category_request
-          WHERE rg.id = ${args.id} AND ${companyClause('rg.id_company', filter)}
+          WHERE rg.id = ${args.id} AND ${companyClause('rg.id_company', filter)} AND ${requestVisibilitySql(gate, 'rg')}
         `);
 
         const request = rows[0] ?? null;
-        if (!request) return { result: null, rows: 0 };
+        if (!request) {
+          if (gate.mode === 'requester') notVisible(gate);
+          return { result: null, rows: 0 };
+        }
         trimRequestLabels(request);
 
         // Notas/seguimientos de la solicitud (solo tras confirmar el alcance).
@@ -760,7 +857,7 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
           WHERE trg.id_request_general = ${args.id}
           ORDER BY trg.id ASC
         `);
-        return { result: { ...request, notes, tasks }, rows: 1 };
+        return { result: { ...request, notes, tasks }, rows: 1, gate };
       })
   );
 
@@ -783,9 +880,11 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
         .describe('Empresa a consultar; se interseca con el alcance de la key.'),
       limit: z.number().int().optional(),
       offset: z.number().int().optional(),
+      ...TURN_ARGS,
     },
     async (args) =>
       withAudit(ctx, 'kronos_list_request_notes', args, async () => {
+        const gate = await gateFor(ctx, args);
         const filter = effectiveCompanyFilter(ctx.scope, args.companyId ?? null);
         const limit = clampLimit(ctx, args.limit);
         const offset = clampOffset(args.offset);
@@ -793,6 +892,7 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
         // El alcance por empresa se aplica ligando la nota con su solicitud
         // mediante la columna ID_Solicitud de la vista.
         const where: Prisma.Sql[] = [companyClause('rg.id_company', filter)];
+        if (gate.mode === 'requester') where.push(requestVisibilitySql(gate, 'rg'));
         if (args.requestId !== undefined) {
           where.push(Prisma.sql`vn.ID_Solicitud = ${args.requestId}`);
         }
@@ -809,7 +909,7 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
           ORDER BY vn.ID_Solicitud DESC, vn.id_note DESC
           OFFSET ${offset} ROWS FETCH NEXT ${limit} ROWS ONLY
         `);
-        return { result: { count: rows.length, limit, offset, data: rows }, rows: rows.length };
+        return { result: { count: rows.length, limit, offset, data: rows }, rows: rows.length, gate };
       })
   );
 
@@ -832,15 +932,18 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
         .describe('Empresa a consultar; se interseca con el alcance de la key.'),
       limit: z.number().int().optional(),
       offset: z.number().int().optional(),
+      ...TURN_ARGS,
     },
     async (args) =>
       withAudit(ctx, 'kronos_list_request_tasks', args, async () => {
+        const gate = await gateFor(ctx, args);
         const filter = effectiveCompanyFilter(ctx.scope, args.companyId ?? null);
         const limit = clampLimit(ctx, args.limit);
         const offset = clampOffset(args.offset);
 
         // El alcance por empresa se aplica ligando la tarea con su solicitud.
         const where: Prisma.Sql[] = [companyClause('rg.id_company', filter)];
+        if (gate.mode === 'requester') where.push(requestVisibilitySql(gate, 'rg'));
         if (args.requestId !== undefined) {
           where.push(Prisma.sql`trg.id_request_general = ${args.requestId}`);
         }
@@ -862,7 +965,7 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
           ORDER BY trg.id_request_general DESC, trg.id ASC
           OFFSET ${offset} ROWS FETCH NEXT ${limit} ROWS ONLY
         `);
-        return { result: { count: rows.length, limit, offset, data: rows }, rows: rows.length };
+        return { result: { count: rows.length, limit, offset, data: rows }, rows: rows.length, gate };
       })
   );
 
@@ -893,9 +996,11 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
         .int()
         .optional()
         .describe('Opcional. id de una tarea del workflow (task_request_general.id). El modelo actual NO guarda adjuntos por tarea; si se pasa, se devuelve una nota indicándolo, junto con los adjuntos de la solicitud.'),
+      ...TURN_ARGS,
     },
     async (args) =>
       withAudit(ctx, 'kronos_list_attachments', args, async () => {
+        const gate = await gateFor(ctx, args);
         const filter = effectiveCompanyFilter(ctx.scope, null);
 
         // 1. La solicitud existe y pertenece al alcance. Resolvemos su proceso
@@ -912,10 +1017,16 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
           INNER JOIN company c ON c.id_company = rg.id_company
           LEFT JOIN process_category_request_general pcrg ON pcrg.id_request_general = rg.id
           LEFT JOIN process_category pc ON pc.id = pcrg.id_process_category
-          WHERE rg.id = ${args.requestId} AND ${companyClause('rg.id_company', filter)}
+          WHERE rg.id = ${args.requestId} AND ${companyClause('rg.id_company', filter)} AND ${requestVisibilitySql(gate, 'rg')}
         `);
         const request = reqRows[0];
-        if (!request) return { result: null, rows: 0 };
+        if (!request) {
+          if (gate.mode === 'requester') notVisible(gate);
+          return { result: null, rows: 0 };
+        }
+        // Restricted flow (view without download): only participants, and never direct links.
+        const docs = await restrictedDocumentsState(gate, args.requestId);
+        if (docs.restricted && !docs.participant) notVisible(gate, RESTRICTED_DOCUMENTS);
 
         const idProcessCategory = request.id_process_category as number | null;
 
@@ -970,6 +1081,7 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
           try {
             const files = await graph.listFolderFiles(folderPath);
             realFiles = files.map(graphFileToOutput);
+            if (docs.restricted) realFiles = realFiles.map((f) => ({ ...f, download_url: null, web_url: null }));
           } catch (err) {
             graphError = (err as Error).message;
           }
@@ -996,8 +1108,10 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
             ...(graphError ? { onedrive_error: graphError } : {}),
             files_count: realFiles.length,
             files: realFiles,
+            ...(docs.restricted ? { view_only: true, view_only_note: RESTRICTED_DOCUMENTS } : {}),
           },
           rows: realFiles.length || attachments.length,
+          gate,
         };
       })
   );
@@ -1038,9 +1152,11 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
         .boolean()
         .optional()
         .describe('Modo A: si es true y el archivo pesa <= 4 MB, incluye el contenido en base64. Por defecto false (se usa download_url).'),
+      ...TURN_ARGS,
     },
     async (args) =>
       withAudit(ctx, 'kronos_get_attachment', args, async () => {
+        const gate = await gateFor(ctx, args);
         const filter = effectiveCompanyFilter(ctx.scope, null);
 
         // ---- Modo A: ARCHIVO REAL de OneDrive (requestId + fileId/fileName) ----
@@ -1051,10 +1167,16 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
             SELECT rg.id, rg.subject_request AS subject, rg.id_company, c.company
             FROM requests_general rg
             INNER JOIN company c ON c.id_company = rg.id_company
-            WHERE rg.id = ${requestId} AND ${companyClause('rg.id_company', filter)}
+            WHERE rg.id = ${requestId} AND ${companyClause('rg.id_company', filter)} AND ${requestVisibilitySql(gate, 'rg')}
           `);
           const reqRow = reqRows[0];
-          if (!reqRow) return { result: null, rows: 0 };
+          if (!reqRow) {
+            if (gate.mode === 'requester') notVisible(gate);
+            return { result: null, rows: 0 };
+          }
+          const docs = await restrictedDocumentsState(gate, requestId);
+          if (docs.restricted && !docs.participant) notVisible(gate, RESTRICTED_DOCUMENTS);
+          if (docs.restricted && args.includeContent) notVisible(gate, RESTRICTED_DOCUMENTS);
 
           const graph = getGraphClient();
           if (!graph) {
@@ -1064,7 +1186,11 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
           const folderPath = requestFolderPath(requestId);
           let file: GraphFile | null = null;
 
-          if (args.fileId) {
+          if (args.fileId && gate.mode === 'requester') {
+            // On behalf of a person: the file must be inside THIS request's folder (not any drive item).
+            const files = await graph.listFolderFiles(folderPath);
+            file = files.find((f) => f.id === args.fileId) ?? null;
+          } else if (args.fileId) {
             file = await graph.getItemById(args.fileId);
           } else if (args.fileName) {
             const files = await graph.listFolderFiles(folderPath);
@@ -1073,7 +1199,10 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
             throw new Error('En modo archivo real debe indicar "fileId" o "fileName".');
           }
 
-          if (!file) return { result: null, rows: 0 };
+          if (!file) {
+            if (gate.mode === 'requester') notVisible(gate);
+            return { result: null, rows: 0 };
+          }
 
           let contentBase64: string | null = null;
           let contentNote: string | undefined;
@@ -1094,7 +1223,8 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
               id_company: reqRow.id_company,
               company: reqRow.company,
               onedrive_folder: folderPath,
-              file: graphFileToOutput(file),
+              file: docs.restricted ? { ...graphFileToOutput(file), download_url: null, web_url: null } : graphFileToOutput(file),
+              ...(docs.restricted ? { view_only: true, view_only_note: RESTRICTED_DOCUMENTS } : {}),
               content_available: contentBase64 != null,
               content_base64: contentBase64,
               ...(contentNote ? { content_note: contentNote } : {}),
@@ -1102,6 +1232,7 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
                 'Archivo real obtenido de OneDrive (MS Graph). "download_url" es un enlace temporal de descarga directa (sin autenticación); expira. Para el binario también puede pedir includeContent=true en archivos pequeños.',
             },
             rows: 1,
+            gate,
           };
         }
 
@@ -1135,10 +1266,13 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
             ON fpc.id = ${idFilePc} AND fpc.id_process_category = pcrg.id_process_category
           LEFT JOIN file_condition_option fco ON fco.id_file_process_category = fpc.id
           LEFT JOIN process_form_field_option pffo ON pffo.id = fco.id_option
-          WHERE rg.id = ${requestId} AND ${companyClause('rg.id_company', filter)}
+          WHERE rg.id = ${requestId} AND ${companyClause('rg.id_company', filter)} AND ${requestVisibilitySql(gate, 'rg')}
         `);
         const row = rows[0];
-        if (!row) return { result: null, rows: 0 };
+        if (!row) {
+          if (gate.mode === 'requester') notVisible(gate);
+          return { result: null, rows: 0 };
+        }
 
         return {
           result: {
@@ -1164,6 +1298,7 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
               'El contenido del archivo NO se almacena en la base de datos de Kronos/SynerLink; los documentos se cargan a OneDrive/SharePoint (MS Graph). Use folder_url para localizar el documento en OneDrive/SharePoint. Este MCP no tiene acceso al almacén de archivos, por lo que no puede devolver el binario.',
           },
           rows: 1,
+          gate,
         };
       })
   );
@@ -1612,18 +1747,23 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
     'Lectura. Devuelve los valores YA diligenciados del formulario dinámico de una solicitud (request_form_value), con la etiqueta del campo (field_label) y, si es tipo select, la etiqueta de la opción elegida (option_label). Respeta SIEMPRE el alcance de empresa. Útil para verificar lo que dejó kronos_set_request_fields.',
     {
       requestId: z.number().int().positive().describe('requests_general.id de la solicitud.'),
+      ...TURN_ARGS,
     },
     async (args) =>
       withAudit(ctx, 'kronos_get_request_fields', args, async () => {
+        const gate = await gateFor(ctx, args);
         const filter = effectiveCompanyFilter(ctx.scope, null);
 
         // La solicitud existe y está en el alcance.
         const reqRows = await queryReadOnly<{ id: number }>(Prisma.sql`
           SELECT TOP 1 rg.id
           FROM requests_general rg
-          WHERE rg.id = ${args.requestId} AND ${companyClause('rg.id_company', filter)}
+          WHERE rg.id = ${args.requestId} AND ${companyClause('rg.id_company', filter)} AND ${requestVisibilitySql(gate, 'rg')}
         `);
-        if (!reqRows[0]) return { result: null, rows: 0 };
+        if (!reqRows[0]) {
+          if (gate.mode === 'requester') notVisible(gate);
+          return { result: null, rows: 0 };
+        }
 
         const values = await queryReadOnly<Record<string, unknown>>(Prisma.sql`
           SELECT rfv.id, rfv.id_form_field, ff.field_label, ff.field_type,
@@ -1638,7 +1778,7 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
           if (typeof v.field_label === 'string') v.field_label = (v.field_label as string).trim();
           if (typeof v.option_label === 'string') v.option_label = (v.option_label as string).trim();
         }
-        return { result: { id_request: args.requestId, values }, rows: values.length };
+        return { result: { id_request: args.requestId, values }, rows: values.length, gate };
       })
   );
 
@@ -1824,14 +1964,17 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
         ),
       limit: z.number().int().optional(),
       offset: z.number().int().optional(),
+      ...TURN_ARGS,
     },
     async (args) =>
       withAudit(ctx, 'kronos_list_tickets', args, async () => {
+        const gate = await gateFor(ctx, args);
         const filter = effectiveCompanyFilter(ctx.scope, args.companyId ?? null);
         const limit = clampLimit(ctx, args.limit);
         const offset = clampOffset(args.offset);
 
         const where: Prisma.Sql[] = [companyClause('c.company', filter)];
+        if (gate.mode === 'requester') where.push(ticketVisibilitySql(gate, 'c'));
         if (args.status !== undefined) where.push(Prisma.sql`c.id_status_case = ${args.status}`);
         if (args.priority !== undefined) where.push(Prisma.sql`c.priority = ${args.priority}`);
         if (args.technicianId !== undefined) where.push(Prisma.sql`ut.id = ${args.technicianId}`);
@@ -1876,7 +2019,7 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
           ORDER BY c.id_case DESC
           OFFSET ${offset} ROWS FETCH NEXT ${limit} ROWS ONLY
         `);
-        return { result: { count: rows.length, limit, offset, data: rows }, rows: rows.length };
+        return { result: { count: rows.length, limit, offset, data: rows }, rows: rows.length, gate };
       })
   );
 
@@ -1886,9 +2029,10 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
   server.tool(
     'kronos_get_ticket',
     'Obtiene un ticket/caso por id, con sus categorías y notas. Solo si pertenece al alcance.',
-    { id: z.number().int().describe('id_case') },
+    { id: z.number().int().describe('id_case'), ...TURN_ARGS },
     async (args) =>
       withAudit(ctx, 'kronos_get_ticket', args, async () => {
+        const gate = await gateFor(ctx, args);
         const filter = effectiveCompanyFilter(ctx.scope, null);
         const rows = await queryReadOnly<Record<string, unknown>>(Prisma.sql`
           SELECT c.id_case, c.subject_case, c.[description], c.priority, c.case_type,
@@ -1902,17 +2046,20 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
           LEFT JOIN company_user cu ON cu.id_company_user = suc.id_company_user
           LEFT JOIN [user] ut ON ut.id = cu.id_user
           LEFT JOIN company co ON co.id_company = c.company
-          WHERE c.id_case = ${args.id} AND ${companyClause('c.company', filter)}
+          WHERE c.id_case = ${args.id} AND ${companyClause('c.company', filter)} AND ${ticketVisibilitySql(gate, 'c')}
         `);
 
         const ticket = rows[0] ?? null;
-        if (!ticket) return { result: null, rows: 0 };
+        if (!ticket) {
+          if (gate.mode === 'requester') notVisible(gate);
+          return { result: null, rows: 0 };
+        }
 
         // Notas asociadas (solo tras confirmar el alcance del caso).
         const notes = await queryReadOnly<unknown>(Prisma.sql`
           SELECT n.id_note, n.note FROM notes n WHERE n.id_case = ${args.id} ORDER BY n.id_note DESC
         `);
-        return { result: { ...ticket, notes }, rows: 1 };
+        return { result: { ...ticket, notes }, rows: 1, gate };
       })
   );
 
@@ -2047,9 +2194,11 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
       companyId: z.number().int().optional(),
       limit: z.number().int().optional(),
       offset: z.number().int().optional(),
+      ...TURN_ARGS,
     },
     async (args) =>
       withAudit(ctx, 'kronos_list_users', args, async () => {
+        const gate = await gateFor(ctx, args);
         const filter = effectiveCompanyFilter(ctx.scope, args.companyId ?? null);
         const take = clampLimit(ctx, args.limit);
         const skip = clampOffset(args.offset);
@@ -2066,7 +2215,17 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
           select: USER_SAFE_SELECT,
           orderBy: { name: 'asc' },
         });
-        return { result: { count: data.length, limit: take, offset: skip, data }, rows: data.length };
+        // On behalf of a person: never third parties' ID numbers or phones (Ley 1581).
+        const out =
+          gate.mode === 'requester'
+            ? data.map((u) => {
+                const { identification: _id, phone: _phone, ...rest } = u as Record<string, unknown>;
+                void _id;
+                void _phone;
+                return rest;
+              })
+            : data;
+        return { result: { count: out.length, limit: take, offset: skip, data: out }, rows: out.length, gate };
       })
   );
 
@@ -2088,9 +2247,11 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
       dateTo: z.string().optional().describe('Fecha final YYYY-MM-DD.'),
       limit: z.number().int().optional(),
       offset: z.number().int().optional(),
+      ...TURN_ARGS,
     },
     async (args) =>
       withAudit(ctx, 'kronos_search', args, async () => {
+        const gate = await gateFor(ctx, args);
         const filter = effectiveCompanyFilter(ctx.scope, args.companyId ?? null);
         const limit = clampLimit(ctx, args.limit);
         const offset = clampOffset(args.offset);
@@ -2102,6 +2263,7 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
 
         if (args.entity === 'requests' || args.entity === 'all') {
           const where: Prisma.Sql[] = [companyClause('rg.id_company', filter)];
+          if (gate.mode === 'requester') where.push(requestVisibilitySql(gate, 'rg'));
           if (args.status !== undefined) where.push(Prisma.sql`rg.status_req = ${args.status}`);
           if (text)
             where.push(
@@ -2122,6 +2284,7 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
 
         if (args.entity === 'tickets' || args.entity === 'all') {
           const where: Prisma.Sql[] = [companyClause('c.company', filter)];
+          if (gate.mode === 'requester') where.push(ticketVisibilitySql(gate, 'c'));
           if (args.status !== undefined) where.push(Prisma.sql`c.id_status_case = ${args.status}`);
           if (text)
             where.push(Prisma.sql`(c.subject_case LIKE ${text} OR c.[description] LIKE ${text})`);
@@ -2141,7 +2304,7 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
         const rows =
           ((out.requests as unknown[] | undefined)?.length ?? 0) +
           ((out.tickets as unknown[] | undefined)?.length ?? 0);
-        return { result: { limit, offset, ...out }, rows };
+        return { result: { limit, offset, ...out }, rows, gate };
       })
   );
 

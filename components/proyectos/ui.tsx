@@ -93,7 +93,8 @@ export function StackedPeople({ people, size = 22, max = 3 }: { people: readonly
 export function Encabezado({ titulo, migas, derecha }: { titulo: ReactNode; migas?: ReactNode; derecha?: ReactNode }) {
   return (
     <Group className={css.encabezado} justify='space-between' wrap='nowrap' gap='sm' data-testid='proyectos-encabezado'>
-      <Group gap={8} wrap='nowrap' style={{ minWidth: 0, flex: 1 }}>
+      {/* The breadcrumb clips instead of running under the right-side controls (2026-12-17). */}
+      <Group gap={8} wrap='nowrap' className={css.headerCrumbs}>
         <Anchor component={Link} href='/process' size='sm' c='dimmed' visibleFrom='sm' style={{ flexShrink: 0 }}>
           Procesos
         </Anchor>
@@ -104,7 +105,7 @@ export function Encabezado({ titulo, migas, derecha }: { titulo: ReactNode; miga
           <span className={css.truncar}>{titulo}</span>
         </Title>
       </Group>
-      {derecha}
+      {derecha && <div className={css.headerRight}>{derecha}</div>}
     </Group>
   );
 }

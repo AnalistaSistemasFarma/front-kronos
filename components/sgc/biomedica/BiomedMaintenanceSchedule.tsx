@@ -1,11 +1,12 @@
 'use client';
 
+import BiomedTable from './BiomedTable';
 import { useMemo, useState } from 'react';
 import { ActionIcon, Alert, Badge, Button, Card, Group, Loader, ScrollArea, SegmentedControl, Stack, Table, Text } from '@mantine/core';
 import { IconChevronLeft, IconChevronRight, IconFileSpreadsheet } from '@tabler/icons-react';
 import { useSgcFetch } from '../useSgcFetch';
 import BiomedLifeRecord from './BiomedLifeRecord';
-import { SheetImportModal } from './BiomedBulkTools';
+import { SheetImportModal, useBiomedEngineers } from './BiomedBulkTools';
 import type { MaintenanceScheduleItem } from '../../../lib/biomedica/lifeRecord';
 
 /**
@@ -22,6 +23,8 @@ export default function BiomedMaintenanceSchedule({ idCompany }: { idCompany: nu
   const [openId, setOpenId] = useState<number | null>(null);
   const [importing, setImporting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const engineers = useBiomedEngineers(idCompany);
+  const engineerName = (email: string | null) => (email ? (engineers.data?.engineers.find((x) => x.email === email)?.name ?? email) : '—');
   const r = useSgcFetch<{ items: MaintenanceScheduleItem[] }>(`/api/biomedica/inventario/maintenance-schedule?company=${idCompany}&year=${year}`);
   const items = r.data?.items ?? [];
   const overdue = items.filter((i) => i.overdue);
@@ -55,9 +58,11 @@ export default function BiomedMaintenanceSchedule({ idCompany }: { idCompany: nu
           </ActionIcon>
         </Group>
         <Group gap='xs'>
+          {engineers.data?.canAdmin && (
           <Button size='xs' variant='light' leftSection={<IconFileSpreadsheet size={16} />} onClick={() => setImporting(true)} data-testid='biomed-schedule-import'>
             Cargar programación (Excel)
           </Button>
+          )}
           <SegmentedControl size='xs' value={mode} onChange={(v) => setMode(v as typeof mode)} data={[{ value: 'month', label: 'Por mes' }, { value: 'list', label: 'Lista' }]} />
         </Group>
       </Group>
@@ -104,17 +109,20 @@ export default function BiomedMaintenanceSchedule({ idCompany }: { idCompany: nu
         </ScrollArea>
       )}
       {r.data && mode === 'list' && items.length > 0 && (
-        <Table striped fz='sm' verticalSpacing='xs'>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Próximo</Table.Th>
-              <Table.Th>Equipo</Table.Th>
-              <Table.Th>Serie</Table.Th>
-              <Table.Th>Modelo</Table.Th>
-              <Table.Th>Cliente</Table.Th>
-              <Table.Th>Cada</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
+        <BiomedTable
+          id='schedule'
+          columns={[
+            { key: 'next', label: 'Próximo', width: 120 },
+            { key: 'equipment', label: 'Equipo', width: 180 },
+            { key: 'serial', label: 'Serie', width: 140 },
+            { key: 'model', label: 'Modelo', width: 150 },
+            { key: 'customer', label: 'Cliente', width: 220 },
+            { key: 'interval', label: 'Cada', width: 140 },
+            { key: 'engineer', label: 'Responsable', width: 200 },
+            { key: 'limit', label: 'Fecha máxima', width: 130 },
+          ]}
+          fz='sm' verticalSpacing='xs'
+        >
           <Table.Tbody>
             {items.map((it) => (
               <Table.Tr key={it.id} style={{ cursor: 'pointer' }} onClick={() => setOpenId(it.id)}>
@@ -135,16 +143,19 @@ export default function BiomedMaintenanceSchedule({ idCompany }: { idCompany: nu
                     </Badge>
                   )}
                 </Table.Td>
+                <Table.Td>{engineerName(it.engineerEmail)}</Table.Td>
+                <Table.Td>{it.dueLimit ? formatDate(it.dueLimit) : '—'}</Table.Td>
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </BiomedTable>
       )}
       {importing && (
         <SheetImportModal
           idCompany={idCompany}
           title='Cargar programación de mantenimientos'
-          description='Una fila por equipo: la serie y la fecha programada (y, si quiere, la periodicidad en meses). Primero se simula; no se escribe nada hasta Cargar.'
+          description='Una fila por equipo: la serie y la fecha programada (y, si quiere, la periodicidad en meses y el correo del responsable). Primero se simula; no se escribe nada hasta Cargar. Solo para administradores del módulo.'
+          withReason
           templateUrl='/api/biomedica/inventario/maintenance-schedule/template'
           templateName='plantilla-programacion-mantenimiento.xlsx'
           importUrl='/api/biomedica/inventario/maintenance-schedule/import'

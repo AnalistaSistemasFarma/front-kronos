@@ -1,5 +1,6 @@
 'use client';
 
+import BiomedTable from './BiomedTable';
 import { useState } from 'react';
 import { ActionIcon, Alert, Badge, Button, Group, Loader, Modal, NumberInput, SegmentedControl, SimpleGrid, Stack, Switch, Table, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
 import { IconArrowDown, IconArrowUp, IconHistory, IconPencil, IconPlus, IconSearch, IconAdjustments, IconFileSpreadsheet } from '@tabler/icons-react';
@@ -66,19 +67,20 @@ export default function BiomedSpareParts({ idCompany }: { idCompany: number }) {
       {r.error && <Alert color='orange'>{r.error}</Alert>}
       {!r.data && !r.error && <Loader />}
       {r.data && (
-        <Table striped fz='sm' verticalSpacing='xs'>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Tipo</Table.Th>
-              <Table.Th>Código</Table.Th>
-              <Table.Th>Nombre</Table.Th>
-              <Table.Th>Modelo compatible</Table.Th>
-              <Table.Th>Ubicación</Table.Th>
-              <Table.Th ta='right'>Existencia</Table.Th>
-              <Table.Th ta='right'>Mínimo</Table.Th>
-              <Table.Th />
-            </Table.Tr>
-          </Table.Thead>
+        <BiomedTable
+          id='spare-parts'
+          columns={[
+            { key: 'kind', label: 'Tipo', width: 110 },
+            { key: 'code', label: 'Código', width: 120 },
+            { key: 'name', label: 'Nombre', width: 240 },
+            { key: 'model', label: 'Modelo compatible', width: 180 },
+            { key: 'location', label: 'Ubicación', width: 140 },
+            { key: 'stock', label: 'Existencia', width: 110, align: 'right' },
+            { key: 'min', label: 'Mínimo', width: 100, align: 'right' },
+            { key: 'actions', width: 130, fixed: true },
+          ]}
+          fz='sm' verticalSpacing='xs'
+        >
           <Table.Tbody>
             {items.length === 0 && (
               <Table.Tr>
@@ -138,7 +140,7 @@ export default function BiomedSpareParts({ idCompany }: { idCompany: number }) {
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </BiomedTable>
       )}
       {editing && (
         <SparePartModal
@@ -316,18 +318,19 @@ function HistoryModal({ idCompany, id, onClose }: { idCompany: number; id: numbe
       ) : !h.data ? (
         <Loader />
       ) : (
-        <Table striped fz='sm' verticalSpacing='xs'>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Fecha</Table.Th>
-              <Table.Th>Movimiento</Table.Th>
-              <Table.Th ta='right'>Cantidad</Table.Th>
-              <Table.Th ta='right'>Queda</Table.Th>
-              <Table.Th>Equipo</Table.Th>
-              <Table.Th>Referencia / observación</Table.Th>
-              <Table.Th>Por</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
+        <BiomedTable
+          id='spare-part-moves'
+          columns={[
+            { key: 'date', label: 'Fecha', width: 150 },
+            { key: 'kind', label: 'Movimiento', width: 130 },
+            { key: 'qty', label: 'Cantidad', width: 100, align: 'right' },
+            { key: 'left', label: 'Queda', width: 100, align: 'right' },
+            { key: 'equipment', label: 'Equipo', width: 160 },
+            { key: 'ref', label: 'Referencia / observación', width: 280 },
+            { key: 'by', label: 'Por', width: 200 },
+          ]}
+          fz='sm' verticalSpacing='xs'
+        >
           <Table.Tbody>
             {h.data.movements.map((m) => (
               <Table.Tr key={m.id}>
@@ -341,7 +344,7 @@ function HistoryModal({ idCompany, id, onClose }: { idCompany: number; id: numbe
               </Table.Tr>
             ))}
           </Table.Tbody>
-        </Table>
+        </BiomedTable>
       )}
     </Modal>
   );

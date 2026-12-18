@@ -1063,116 +1063,118 @@ function RequestBoard() {
       }
 
       try {
-        const ids = allTickets.map((t) => t.id).filter((n) => Number.isInteger(n));
-        if (ids.length > 0) {
-          const messagingResponse = await fetch('/api/requests-general/messaging-report', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ids }),
-          });
+        const ids = [
+          ...new Set([
+            ...allTickets.map((t) => t.id),
+            ...tasks.map((t) => t.id_request_general),
+          ]),
+        ].filter((n) => Number.isInteger(n));
+        const messagingResponse = await fetch('/api/requests-general/messaging-report', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids, includeFlow: true }),
+        });
 
-          if (messagingResponse.ok) {
-            const messagingRows: Array<{
-              id: number;
-              descripcion?: string | null;
-              empresa?: string | null;
-              nombre_solicitante?: string | null;
-              estado_solicitud?: string | null;
-              fecha_creación?: string | null;
-              proceso?: string | null;
-              destinatario?: string | null;
-              destinatario_config?: string | null;
-              remitente?: string | null;
-              remitente_config?: string | null;
-              observacion?: string | null;
-            }> = await messagingResponse.json().catch(() => []);
+        if (messagingResponse.ok) {
+          const messagingRows: Array<{
+            id: number;
+            descripcion?: string | null;
+            empresa?: string | null;
+            nombre_solicitante?: string | null;
+            estado_solicitud?: string | null;
+            fecha_creación?: string | null;
+            proceso?: string | null;
+            destinatario?: string | null;
+            destinatario_config?: string | null;
+            remitente?: string | null;
+            remitente_config?: string | null;
+            observacion?: string | null;
+          }> = await messagingResponse.json().catch(() => []);
 
-            if (Array.isArray(messagingRows) && messagingRows.length > 0) {
-              const formatReqDate = (raw?: string | null) => {
-                if (!raw) return '';
-                const d = new Date(raw);
-                if (isNaN(d.getTime())) return String(raw);
-                return new Intl.DateTimeFormat('es-CO', {
-                  day: '2-digit',
-                  month: '2-digit',
-                  year: 'numeric',
-                  timeZone: 'UTC',
-                }).format(d);
-              };
+          if (Array.isArray(messagingRows) && messagingRows.length > 0) {
+            const formatReqDate = (raw?: string | null) => {
+              if (!raw) return '';
+              const d = new Date(raw);
+              if (isNaN(d.getTime())) return String(raw);
+              return new Intl.DateTimeFormat('es-CO', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+                timeZone: 'UTC',
+              }).format(d);
+            };
 
-              // Destinatario/Remitente son campos de tipo "tabla": su value_text es
-              // un JSON { rows: [...] }. Se aplana a texto legible usando las
-              // etiquetas de columna (config_json). Si no es JSON de tabla, se
-              // devuelve el texto tal cual.
-              const formatTableValue = (
-                valueText?: string | null,
-                configJson?: string | null
-              ) => {
-                const txt = String(valueText ?? '').trim();
-                if (!txt || (txt[0] !== '{' && txt[0] !== '[')) return txt;
-                const { rows } = parseTableValue(txt);
-                if (rows.length === 0) return txt;
-                const labelByKey = new Map(
-                  parseTableConfig(configJson).columns.map((c) => [c.key, c.label])
-                );
-                return rows
-                  .map((row) =>
-                    Object.entries(row)
-                      .filter(
-                        ([, v]) => v !== null && v !== undefined && String(v).trim() !== ''
-                      )
-                      .map(([k, v]) => {
-                        const label = labelByKey.get(k);
-                        return label ? `${label}: ${String(v)}` : String(v);
-                      })
-                      .join(' · ')
-                  )
-                  .filter((line) => line.length > 0)
-                  .join('\n');
-              };
+            // Recipient/sender are "table" fields: their value_text is a
+            // { rows: [...] } JSON. It is flattened to readable text using the
+            // column labels (config_json). Non-table text is returned as is.
+            const formatTableValue = (
+              valueText?: string | null,
+              configJson?: string | null
+            ) => {
+              const txt = String(valueText ?? '').trim();
+              if (!txt || (txt[0] !== '{' && txt[0] !== '[')) return txt;
+              const { rows } = parseTableValue(txt);
+              if (rows.length === 0) return txt;
+              const labelByKey = new Map(
+                parseTableConfig(configJson).columns.map((c) => [c.key, c.label])
+              );
+              return rows
+                .map((row) =>
+                  Object.entries(row)
+                    .filter(
+                      ([, v]) => v !== null && v !== undefined && String(v).trim() !== ''
+                    )
+                    .map(([k, v]) => {
+                      const label = labelByKey.get(k);
+                      return label ? `${label}: ${String(v)}` : String(v);
+                    })
+                    .join(' · ')
+                )
+                .filter((line) => line.length > 0)
+                .join('\n');
+            };
 
-              const messagingSheet = workbook.addWorksheet('Solicitudes de Mensajería');
-              messagingSheet.columns = [
-                { key: 'id', header: 'ID Solicitud', width: 12 },
-                { key: 'empresa', header: 'Empresa', width: 24 },
-                { key: 'descripcion', header: 'Descripción', width: 22 },
-                { key: 'nombre_solicitante', header: 'Nombre del Solicitante', width: 22 },
-                { key: 'estado_solicitud', header: 'Estado de la Solicitud', width: 24 },
-                { key: 'fecha_creación', header: 'Fecha de Creación', width: 16 },
-                { key: 'proceso', header: 'Proceso', width: 30 },
-                { key: 'destinatario', header: 'Destinatario', width: 30 },
-                { key: 'remitente', header: 'Remitente', width: 30 },
-                { key: 'observacion', header: 'Observación', width: 30 },
-              ];
+            const messagingSheet = workbook.addWorksheet('Solicitudes de Mensajería');
+            messagingSheet.columns = [
+              { key: 'id', header: 'ID Solicitud', width: 12 },
+              { key: 'empresa', header: 'Empresa', width: 24 },
+              { key: 'descripcion', header: 'Descripción', width: 22 },
+              { key: 'nombre_solicitante', header: 'Nombre del Solicitante', width: 22 },
+              { key: 'estado_solicitud', header: 'Estado de la Solicitud', width: 24 },
+              { key: 'fecha_creación', header: 'Fecha de Creación', width: 16 },
+              { key: 'proceso', header: 'Proceso', width: 30 },
+              { key: 'destinatario', header: 'Destinatario', width: 30 },
+              { key: 'remitente', header: 'Remitente', width: 30 },
+              { key: 'observacion', header: 'Observación', width: 30 },
+            ];
 
-              messagingRows.forEach((r) => {
-                messagingSheet.addRow({
-                  id: r.id,
-                  empresa: r.empresa ?? '',
-                  descripcion: r.descripcion ?? '',
-                  nombre_solicitante: r.nombre_solicitante ?? '',
-                  estado_solicitud: r.estado_solicitud ?? '',
-                  fecha_creación: formatReqDate(r.fecha_creación),
-                  proceso: r.proceso ?? '',
-                  destinatario: formatTableValue(r.destinatario, r.destinatario_config),
-                  remitente: formatTableValue(r.remitente, r.remitente_config),
-                  observacion: r.observacion ?? '',
-                });
+            messagingRows.forEach((r) => {
+              messagingSheet.addRow({
+                id: r.id,
+                empresa: r.empresa ?? '',
+                descripcion: r.descripcion ?? '',
+                nombre_solicitante: r.nombre_solicitante ?? '',
+                estado_solicitud: r.estado_solicitud ?? '',
+                fecha_creación: formatReqDate(r.fecha_creación),
+                proceso: r.proceso ?? '',
+                destinatario: formatTableValue(r.destinatario, r.destinatario_config),
+                remitente: formatTableValue(r.remitente, r.remitente_config),
+                observacion: r.observacion ?? '',
               });
+            });
 
-              messagingSheet.getRow(1).font = { bold: true };
-              messagingSheet.getColumn('destinatario').alignment = {
-                wrapText: true,
-                vertical: 'top',
-              };
-              messagingSheet.getColumn('remitente').alignment = {
-                wrapText: true,
-                vertical: 'top',
-              };
-            }
-          } else {
-            console.error('No se pudo obtener el reporte de mensajería:', messagingResponse.status);
+            messagingSheet.getRow(1).font = { bold: true };
+            messagingSheet.getColumn('destinatario').alignment = {
+              wrapText: true,
+              vertical: 'top',
+            };
+            messagingSheet.getColumn('remitente').alignment = {
+              wrapText: true,
+              vertical: 'top',
+            };
           }
+        } else {
+          console.error('No se pudo obtener el reporte de mensajería:', messagingResponse.status);
         }
       } catch (e) {
         console.error('Error generando la hoja de Solicitudes de Mensajería:', e);

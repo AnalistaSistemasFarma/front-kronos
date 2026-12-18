@@ -6,6 +6,7 @@ import { requestSearchWhere } from '../../../../lib/requests-general/requestSear
 import { sqlDateRange } from '../../../../lib/requests-general/dateRangeSql';
 import { buildSlaByRequest } from '../../../../lib/requests-general/slaScope';
 import { pageGeneralList, parseDueSort, parseInboxSlaState } from '../../../../lib/requests-general/slaInbox';
+import { excludePharmacovigilanceSql } from '../../../../lib/pharmacovigilance/access';
 
 const MAX_PAGE_SIZE = 500;
 const MAX_TASKS = 20000;
@@ -69,7 +70,8 @@ export async function GET(req) {
       Math.max(1, Number.parseInt(searchParams.get('pageSize') || '100', 10) || 100)
     );
 
-    let where = ' WHERE 1=1';
+    // Pharmacovigilance reports live in their own module (health data, subprocess per company).
+    let where = ' WHERE 1=1' + excludePharmacovigilanceSql('cr.id');
     const inputs = [];
 
     // Estado: se arma aparte para poder contar las tarjetas IGNORÁNDOLO (como en Mis solicitudes).

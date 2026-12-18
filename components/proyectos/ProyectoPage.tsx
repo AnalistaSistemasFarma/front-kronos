@@ -67,6 +67,7 @@ import { useEstadosAgentes } from './useEstadosAgentes';
 import { BadgeSilenciado, BotonSilenciar } from './BotonSilenciar';
 import MedidorConsumo, { useConsumoAnthropic } from './MedidorConsumo';
 import { vistaEstadoAgente, type EstadoAgenteProyectoDto } from '../../lib/proyectos/estado-agente';
+import { usePortfolioListHref } from './portfolio/usePortfolioListHref';
 
 /**
  * UN PROYECTO — /process/proyectos/<id>.
@@ -102,6 +103,8 @@ const SIDEBAR_KEY = 'kronos:project-sidebar';
 
 export default function ProyectoPage({ idProject }: { idProject: number }) {
   const router = useRouter();
+  // "← Proyectos" goes back to the list as the person left it (zoom, filters, search), 2026-12-11.
+  const listHref = usePortfolioListHref();
   const searchParams = useSearchParams();
   const { data: sesion } = useSession();
   const miId = sesion?.user?.id as string | undefined;
@@ -312,6 +315,21 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
 
   const base = `/api/proyectos/${idProject}`;
 
+  // Manual order of the files (2026-12-17): shown at once, saved for every member; on error it reloads.
+  const reorderFiles = async (fileIds: number[]) => {
+    setProyecto((p) => {
+      if (!p) return p;
+      const byId = new Map(p.files.map((f) => [f.id, f]));
+      const files = fileIds.map((id) => byId.get(id)).filter((f): f is ProyectoDetalleDto['files'][number] => f !== undefined);
+      return files.length === p.files.length ? { ...p, files } : p;
+    });
+    const r = await apiSend('PUT', `${base}/archivos/order`, { fileIds }, 'No se pudo guardar el orden de los archivos.');
+    if (!r.ok) {
+      avisar({ tipo: 'error', texto: r.error });
+      await cargar();
+    }
+  };
+
   // 2026-11-06: los archivos van por lotes (5 por envío, el máximo del servidor) y cada lote a su carpeta.
   const subirArchivos = (lotes: LoteArchivos[]) => {
     const total = lotes.reduce((n, l) => n + l.files.length, 0);
@@ -383,7 +401,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
           <Text size='sm' c='dimmed' ta='center' maw={420}>
             Este proyecto no existe, fue archivado o usted no forma parte de él.
           </Text>
-          <Anchor component={Link} href='/process/proyectos' size='sm'>
+          <Anchor component={Link} href={listHref} size='sm'>
             Volver a Proyectos
           </Anchor>
         </Stack>
@@ -526,6 +544,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
               })
             }
             onMover={(id, folder) => void accion(() => apiSend('PATCH', `${base}/archivos/${id}`, { folder }, 'No se pudo mover el archivo.'), 'Archivo movido.')}
+            onReorder={(fileIds) => void reorderFiles(fileIds)}
           />
         );
       case 'miembros':
@@ -763,7 +782,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
 
   const cabeceraProyecto = (
     <div className={css.cabeceraProyecto}>
-      <Anchor component={Link} href='/process/proyectos' size='xs' c='dimmed'>
+      <Anchor component={Link} href={listHref} size='xs' c='dimmed'>
         <Group gap={4} wrap='nowrap'>
           <IconArrowLeft size={14} />
           <span>Proyectos</span>
@@ -829,7 +848,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
         <Encabezado
           titulo={proyecto?.name ?? 'Proyecto'}
           derecha={
-            <Group gap='xs' wrap='nowrap' style={{ flexShrink: 0 }}>
+            <Group gap='xs' wrap='nowrap' className={css.headerActions}>
               <Tooltip
                 label={
                   sidebarOpen
@@ -848,11 +867,14 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
                   onClick={toggleSidebar}
                   aria-expanded={sidebarOpen}
                   data-testid='proyecto-toggle-sidebar'
+                  style={{ flexShrink: 0 }}
                 >
                   {sidebarOpen ? 'Ocultar menú' : 'Menú'}
                 </Button>
               </Tooltip>
-              <MedidorConsumo agentes={consumo} cargado={consumoCargado} />
+              <div className={css.headerMeter}>
+                <MedidorConsumo agentes={consumo} cargado={consumoCargado} />
+              </div>
             </Group>
           }
         />
@@ -931,7 +953,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
   return (
     <div className={css.pantalla}>
       <Group gap={4} wrap='nowrap' className={css.encabezado}>
-        <ActionIcon component={Link} href='/process/proyectos' variant='subtle' color='gray' size={44} aria-label='Volver a Proyectos'>
+        <ActionIcon component={Link} href={listHref} variant='subtle' color='gray' size={44} aria-label='Volver a Proyectos'>
           <IconArrowLeft size={20} />
         </ActionIcon>
         <Box style={{ minWidth: 0, flex: 1 }}>

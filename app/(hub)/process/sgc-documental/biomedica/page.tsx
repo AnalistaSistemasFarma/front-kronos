@@ -1,9 +1,10 @@
 'use client';
 
+import BiomedTable from '../../../../../components/sgc/biomedica/BiomedTable';
 import React, { useMemo, useState } from 'react';
 import { Alert, Autocomplete, Badge, Button, Card, Group, Loader, Modal, SimpleGrid, Stack, Table, Tabs, Text, TextInput } from '@mantine/core';
 import { IconAlertTriangle, IconDevicesPc, IconFilePlus, IconLock, IconPencil, IconPlus, IconSearch, IconSettings, IconStethoscope } from '@tabler/icons-react';
-import SgcShell from '../../../../../components/sgc/SgcShell';
+import BiomedShell from '../../../../../components/sgc/biomedica/BiomedShell';
 import SgcSelect from '../../../../../components/sgc/SgcSelect';
 import BiomedEditor from '../../../../../components/sgc/biomedica/BiomedEditor';
 import BiomedInventario from '../../../../../components/sgc/biomedica/BiomedInventario';
@@ -33,7 +34,7 @@ type InspectionEquipment = Record<InspectionField, string>;
 const TEMPLATE_FIELDS = ['equipo', 'marca', 'codigoInterno', 'clasificacionRiesgo', 'registroSanitario'] as const;
 const EMPTY_INSPECTION_EQUIPMENT = Object.fromEntries(INSPECTION_FIELDS.map((k) => [k, ''])) as InspectionEquipment;
 
-type Datos = { access: BiomedAccess; actividades: string[]; formatos: BiomedFormatoDto[]; registros: BiomedRegistroResumenDto[] };
+type Datos = { access: BiomedAccess; actividades: string[]; formatos: BiomedFormatoDto[]; registros: BiomedRegistroResumenDto[]; inventoryHidden?: boolean };
 
 const fecha = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('es-CO', { timeZone: 'America/Bogota' }) : '—');
 
@@ -127,9 +128,11 @@ function Biomedica({ company }: { company: SgcCompanyAccess }) {
           <Tabs.Tab value='registros' leftSection={<IconStethoscope size={16} />}>
             Formatos diligenciados ({d.registros.length})
           </Tabs.Tab>
-          <Tabs.Tab value='inventario' leftSection={<IconDevicesPc size={16} />} data-testid='biomed-tab-inventario'>
-            Inventario de equipos
-          </Tabs.Tab>
+          {!d.inventoryHidden && (
+            <Tabs.Tab value='inventario' leftSection={<IconDevicesPc size={16} />} data-testid='biomed-tab-inventario'>
+              Inventario de equipos
+            </Tabs.Tab>
+          )}
           {d.access.canConfigure && (
             <Tabs.Tab value='config' leftSection={<IconSettings size={16} />}>
               Formatos del módulo
@@ -168,9 +171,11 @@ function Biomedica({ company }: { company: SgcCompanyAccess }) {
           )}
         </Tabs.Panel>
 
-        <Tabs.Panel value='inventario' pt='md'>
-          <BiomedInventario idCompany={company.idCompany} empresa={company.companyName} />
-        </Tabs.Panel>
+        {!d.inventoryHidden && (
+          <Tabs.Panel value='inventario' pt='md'>
+            <BiomedInventario idCompany={company.idCompany} empresa={company.companyName} />
+          </Tabs.Panel>
+        )}
 
         <Tabs.Panel value='registros' pt='md'>
           <TextInput autoComplete='off' data-1p-ignore='true' data-lpignore='true' leftSection={<IconSearch size={16} />} placeholder='Buscar por equipo o serial' value={q} onChange={(e) => setQ(e.currentTarget.value)} w={300} mb='sm' />
@@ -180,18 +185,19 @@ function Biomedica({ company }: { company: SgcCompanyAccess }) {
             </Text>
           ) : (
             <Table.ScrollContainer minWidth={760}>
-              <Table striped highlightOnHover verticalSpacing='xs' data-testid='biomed-registros'>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>Equipo</Table.Th>
-                    <Table.Th>Serial</Table.Th>
-                    <Table.Th>Formato</Table.Th>
-                    <Table.Th>Actividad</Table.Th>
-                    <Table.Th>Estado</Table.Th>
-                    <Table.Th>Fecha</Table.Th>
-                    <Table.Th>Por</Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
+              <BiomedTable
+                id='records'
+                columns={[
+                  { key: 'equipment', label: 'Equipo', width: 200 },
+                  { key: 'serial', label: 'Serial', width: 140 },
+                  { key: 'form', label: 'Formato', width: 170 },
+                  { key: 'activity', label: 'Actividad', width: 230 },
+                  { key: 'status', label: 'Estado', width: 120 },
+                  { key: 'date', label: 'Fecha', width: 150 },
+                  { key: 'by', label: 'Por', width: 200 },
+                ]}
+                highlightOnHover verticalSpacing='xs' data-testid='biomed-registros'
+              >
                 <Table.Tbody>
                   {d.registros.map((r) => (
                     <Table.Tr key={r.id} style={{ cursor: 'pointer' }} onClick={() => setAbierto(r.id)} data-testid='biomed-registro'>
@@ -211,7 +217,7 @@ function Biomedica({ company }: { company: SgcCompanyAccess }) {
                     </Table.Tr>
                   ))}
                 </Table.Tbody>
-              </Table>
+              </BiomedTable>
             </Table.ScrollContainer>
           )}
         </Tabs.Panel>
@@ -230,15 +236,16 @@ function Biomedica({ company }: { company: SgcCompanyAccess }) {
                 </Button>
               </Group>
             </Card>
-            <Table verticalSpacing='xs'>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Formato</Table.Th>
-                  <Table.Th>Actividad</Table.Th>
-                  <Table.Th>Vigencia</Table.Th>
-                  <Table.Th />
-                </Table.Tr>
-              </Table.Thead>
+            <BiomedTable
+              id='module-forms'
+              columns={[
+                { key: 'form', label: 'Formato', width: 320 },
+                { key: 'activity', label: 'Actividad', width: 260 },
+                { key: 'validity', label: 'Vigencia', width: 140 },
+                { key: 'actions', width: 120, fixed: true },
+              ]}
+              verticalSpacing='xs'
+            >
               <Table.Tbody>
                 {d.formatos.map((f) => (
                   <Table.Tr key={f.id} style={{ opacity: f.isActive ? 1 : 0.5 }}>
@@ -255,7 +262,7 @@ function Biomedica({ company }: { company: SgcCompanyAccess }) {
                   </Table.Tr>
                 ))}
               </Table.Tbody>
-            </Table>
+            </BiomedTable>
           </Tabs.Panel>
         )}
       </Tabs>
@@ -326,8 +333,6 @@ function InspectionFields({ value, onChange, summary }: { value: InspectionEquip
 
 export default function BiomedicaPage() {
   return (
-    <SgcShell section='Ingeniería biomédica' subtitle='Gestión de Calidad · formatos vigentes del SGC diligenciados por los ingenieros biomédicos'>
-      {(company) => <Biomedica company={company} />}
-    </SgcShell>
+    <BiomedShell>{(company) => <Biomedica company={company} />}</BiomedShell>
   );
 }

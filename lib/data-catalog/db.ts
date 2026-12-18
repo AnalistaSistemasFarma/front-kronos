@@ -15,6 +15,8 @@ import { familyColumns, SAP_CONNECTION_KEY, SAP_DOCUMENT_COLUMNS, SAP_FAMILIES }
 import type { ValueMapRow } from './value-maps';
 import { parseViewMetadata, SAP_VIEW_EXTRA_COLUMNS, SAP_VIEW_NAME_PATTERN, SAP_VIEWS_CONNECTION_KEY, type SapViewColumn } from './sap-views';
 import { companySapGetAll, companySapGetText, sapCompanies, sapSourcesEnabled } from '../my-dashboards/db';
+import { NEXO_VIEWS_CONNECTION_KEY } from './nexo-views';
+import { listNexoPublishedViews, nexoViewColumns } from '../nexo-gss/read';
 import {
   CATALOG_AGGREGATIONS,
   type CatalogAggregation,
@@ -141,7 +143,14 @@ export async function loadCatalogConfigs(): Promise<CatalogSourceConfig[]> {
     sourceId: s.id_data_source,
     key: s.source_key,
     label: s.label,
-    originType: s.origin_type === 'sap_documents' ? ('sap_documents' as const) : s.origin_type === 'sap_view' ? ('sap_view' as const) : ('sql_view' as const),
+    originType:
+      s.origin_type === 'sap_documents'
+        ? ('sap_documents' as const)
+        : s.origin_type === 'sap_view'
+          ? ('sap_view' as const)
+          : s.origin_type === 'nexo_view'
+            ? ('nexo_view' as const)
+            : ('sql_view' as const),
     connection: s.origin_connection,
     object: s.origin_object,
     dateColumn: s.date_column,
@@ -166,6 +175,11 @@ export interface ViewColumn {
 /** sys.columns of a view on an allowlisted connection (empty when it does not exist). */
 export async function viewColumns(connection: string, object: string): Promise<ViewColumn[]> {
   if (connection === SAP_VIEWS_CONNECTION_KEY) return sapViewColumns(object);
+  if (connection === NEXO_VIEWS_CONNECTION_KEY) {
+    const cols = await nexoViewColumns(object);
+    if (cols.length === 0) return [];
+    return [...SAP_VIEW_EXTRA_COLUMNS, ...cols].map((c) => ({ name: c.name, typeName: c.typeName, nullable: true }));
+  }
   if (connection === SAP_CONNECTION_KEY) {
     const family = SAP_FAMILIES.get(object);
     return family ? familyColumns(family).map((c) => ({ name: c.name, typeName: c.typeName, nullable: true })) : [];
@@ -177,6 +191,7 @@ export async function viewColumns(connection: string, object: string): Promise<V
 export async function listViews(connection: string): Promise<string[]> {
   if (connection === SAP_CONNECTION_KEY) return [...SAP_FAMILIES.keys()];
   if (connection === SAP_VIEWS_CONNECTION_KEY) return (await sapViewsCatalog()).names;
+  if (connection === NEXO_VIEWS_CONNECTION_KEY) return (await listNexoPublishedViews()).map((v) => v.name);
   const rows = await execOnConnection(connection, buildViewsQuery());
   return rows.map((r) => String(r.object_name));
 }
@@ -288,6 +303,14 @@ export function suggestFields(columns: readonly ViewColumn[]): Array<Omit<Catalo
   });
 }
 
+/** Origin type stored for a connection key (the connection decides how the view is read). */
+function originTypeOf(connection: string): 'sap_documents' | 'sap_view' | 'nexo_view' | 'sql_view' {
+  if (connection === SAP_CONNECTION_KEY) return 'sap_documents';
+  if (connection === SAP_VIEWS_CONNECTION_KEY) return 'sap_view';
+  if (connection === NEXO_VIEWS_CONNECTION_KEY) return 'nexo_view';
+  return 'sql_view';
+}
+
 /** Creates an INACTIVE source with suggested fields and no row rules (nobody sees data yet). */
 export async function createSource(input: NewSourceInput, fields: ReadonlyArray<Omit<CatalogField, 'id'>>, by: string): Promise<number> {
   return inTx(async (tx) => {
@@ -300,7 +323,7 @@ export async function createSource(input: NewSourceInput, fields: ReadonlyArray<
     const id = created[0].id;
     await tx.$executeRaw`
       INSERT INTO dbo.data_catalog_source (id_data_source, origin_type, origin_connection, origin_object, date_column, max_lookback_months, max_facts, summary_label, override_code, version, updated_by)
-      VALUES (${id}, ${input.connection === SAP_CONNECTION_KEY ? 'sap_documents' : input.connection === SAP_VIEWS_CONNECTION_KEY ? 'sap_view' : 'sql_view'}, ${input.connection}, ${input.object}, ${input.dateColumn}, ${input.maxLookbackMonths}, ${input.maxFacts}, ${input.summaryLabel}, 0, 1, ${by})`;
+      VALUES (${id}, ${originTypeOf(input.connection)}, ${input.connection}, ${input.object}, ${input.dateColumn}, ${input.maxLookbackMonths}, ${input.maxFacts}, ${input.summaryLabel}, 0, 1, ${by})`;
     await insertFields(tx, id, fields);
     await logChange(tx, id, input.key, 'source', 'create', by, { ...input, fields: fields.length });
     return id;

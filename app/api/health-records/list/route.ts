@@ -6,7 +6,7 @@ import {
   isCompanyReady,
   type HealthRecordsCompanyAccess,
 } from '../../../../lib/health-records/access';
-import { sapGet, sapLogin, sapLogout, SapError } from '../../../../lib/sap/serviceLayer';
+import { sapGetAll, sapLogin, sapLogout, SapError } from '../../../../lib/sap/serviceLayer';
 
 /**
  * Listado CONSOLIDADO de registros sanitarios de todas las empresas a las que
@@ -29,7 +29,7 @@ interface HealthRecordsFilters {
 
 interface ListRequestBody {
   filters?: HealthRecordsFilters;
-  /** Tope de filas por empresa (default 200). */
+  /** Max rows per company (safety cap; default and max MAX_ROWS_PER_COMPANY). */
   top?: number;
 }
 
@@ -38,6 +38,12 @@ interface ConsolidatedRecord {
   companyName: string;
   [key: string]: unknown;
 }
+
+/**
+ * Safety cap per company. The Service Layer pages at 20 rows regardless of
+ * $top, so the list must follow every page (sapGetAll) to show all records.
+ */
+const MAX_ROWS_PER_COMPANY = 20000;
 
 /** Escapa comillas simples para literales OData. */
 function odataLiteral(value: string): string {
@@ -90,18 +96,19 @@ async function fetchCompanyRecords(
   try {
     const query = new URLSearchParams();
     if (filterString) query.set('$filter', filterString);
+    // Stable order by key: paging without $orderby is unstable in the SL.
     query.set('$orderby', 'DocNum desc');
-    query.set('$top', String(top));
 
-    const data = await sapGet<{ value?: Record<string, unknown>[] }>(
+    const rows = await sapGetAll<Record<string, unknown>>(
       session,
-      `${ep.healthRecordsEntity}?${query.toString()}`
+      `${ep.healthRecordsEntity}?${query.toString()}`,
+      { cap: top }
     );
 
     // La coleccion de la bitacora se llama distinto por empresa; se expone
     // normalizada como `logs` para que la UI no dependa del nombre.
     const logCollection = ep.healthRecordsLogCollection;
-    return (data.value ?? []).map((row) => ({
+    return rows.map((row) => ({
       ...row,
       logs: logCollection && Array.isArray(row[logCollection]) ? row[logCollection] : [],
       companyId: access.idCompany,
@@ -120,7 +127,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body: ListRequestBody = await request.json().catch(() => ({}));
-    const top = Math.min(Math.max(body.top ?? 200, 1), 1000);
+    const top = Math.min(Math.max(body.top ?? MAX_ROWS_PER_COMPANY, 1), MAX_ROWS_PER_COMPANY);
     const filterString = buildFilter(body.filters);
 
     const access = await getHealthRecordsAccess(session.user.email);
@@ -130,9 +137,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ items: [], errors: [], companies: [] });
     }
 
-    const settled = await Promise.allSettled(
-      readable.map((a) => fetchCompanyRecords(a, filterString, top))
-    );
+    // Sequential on purpose: parallel SL logins with the same SAP user can mix
+    // company contexts and return another company's rows.
+    const settled: PromiseSettledResult<ConsolidatedRecord[]>[] = [];
+    for (const company of readable) {
+      try {
+        settled.push({ status: 'fulfilled', value: await fetchCompanyRecords(company, filterString, top) });
+      } catch (reason) {
+        settled.push({ status: 'rejected', reason });
+      }
+    }
 
     const items: ConsolidatedRecord[] = [];
     const errors: { companyId: number; companyName: string; message: string }[] = [];
