@@ -477,3 +477,155 @@ a.moduleCard:hover .moduleChevron {
   flex-direction: column;
   gap: 20px;
 }
+
+/* ---------- Header actions (2026-12-18: «Nuevo documento» on the SGC entry page) ---------- */
+
+/* On a phone the header actions take their own full-width row under the title. */
+@media (max-width: 575px) {
+  .headerControls {
+    width: 100%;
+  }
+}
+
+/* Primary header action: Panel pill with icon; full width on a phone. */
+.primaryAction {
+  font-weight: 600;
+}
+
+@media (max-width: 575px) {
+  .primaryAction {
+    flex: 1 1 100%;
+  }
+}
+
+/* ---------- Forms on the Panel kit (new document request) ---------- */
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  max-width: 920px;
+}
+
+.formSection {
+  background: var(--pn-card);
+  border: 1px solid var(--pn-hairline);
+  border-radius: var(--pn-radius);
+  box-shadow: var(--pn-shadow);
+  padding: 20px;
+  min-width: 0;
+}
+
+@media (min-width: 768px) {
+  .formSection {
+    padding: 24px;
+  }
+}
+
+.formSectionHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.stepNumber {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--pn-info-ink);
+  background: color-mix(in srgb, var(--pn-info) 14%, transparent);
+}
+
+.formSectionTitle {
+  margin: 2px 0 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--pn-text);
+}
+
+.formSectionHint {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--pn-muted);
+}
+
+.fieldGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+@media (min-width: 768px) {
+  .fieldGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.fieldFull {
+  grid-column: 1 / -1;
+}
+
+/* Flow steps as a read-only stepper: where the request starts and what follows. */
+.flowSteps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.flowStep {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pn-muted);
+  background: var(--pn-fill);
+}
+
+.flowStepFirst {
+  color: var(--pn-info-ink);
+  background: color-mix(in srgb, var(--pn-info) 14%, transparent);
+}
+
+.flowStepIndex {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.flowArrow {
+  color: var(--pn-muted);
+  display: inline-flex;
+}
+
+.formActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+@media (max-width: 575px) {
+  .formActions {
+    flex-direction: column-reverse;
+  }
+
+  .formActions > * {
+    width: 100%;
+  }
+}

@@ -44,6 +44,8 @@ function SgcPanelShell({ section, subtitle, requireQuality, actions, children, i
   const crumbs: Array<{ title: string; href?: string }> = [{ title: 'Procesos', href: '/process' }];
   if (section) crumbs.push({ title: 'Documentos', href: company ? sgcHref(SGC_BASE_URL, company.idCompany) : SGC_BASE_URL }, { title: section });
   else crumbs.push({ title: 'Documentos' });
+  // Page actions only when the person may see the page content; a callback that returns null leaves no empty slot.
+  const pageActions = active && !denied ? (actions?.(active) ?? null) : null;
 
   return (
     <SgcPanelPage className={`${sgcPanelStyles.kit} ${sgcPanelStyles.extras}`}>
@@ -54,7 +56,7 @@ function SgcPanelShell({ section, subtitle, requireQuality, actions, children, i
         subtitle={subtitle ?? 'Gestión documental del sistema validado'}
         titleTestId='sgc-titulo'
         actions={
-          active && (companies.length > 1 || (!denied && actions)) ? (
+          active && (companies.length > 1 || pageActions) ? (
             <>
               {companies.length > 1 && (
                 <SgcSelect
@@ -67,7 +69,7 @@ function SgcPanelShell({ section, subtitle, requireQuality, actions, children, i
                   w={240}
                 />
               )}
-              {!denied && actions?.(active)}
+              {pageActions}
             </>
           ) : undefined
         }
