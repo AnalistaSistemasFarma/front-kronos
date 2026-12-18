@@ -44,8 +44,13 @@ test.describe('SGC · Nuevo documento (con sesión)', () => {
     await expect(page.getByTestId('sgc-nueva-errores')).toContainText('Revise');
     await expect(page.getByText('Escriba el nombre del documento (mínimo 5 caracteres).')).toBeVisible();
 
-    await chooseOption(page, 'sgc-nueva-proceso', /^GC · /);
-    await chooseOption(page, 'sgc-nueva-tipo-documental', /^PR · /);
+    // Process and type from the company catalog (PRUEBAS has GCC, not GC): GC/PR when they exist, else the first one.
+    const cat = (await (await page.request.get(`/api/sgc/catalogs?company=${OLP}`)).json()) as { processes: { code: string }[]; documentTypes: { code: string }[] };
+    const proc = cat.processes.find((p) => p.code === 'GC') ?? cat.processes[0];
+    const type = cat.documentTypes.find((t) => t.code === 'PR') ?? cat.documentTypes[0];
+    const exact = (code: string) => new RegExp(`^${code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} · `);
+    await chooseOption(page, 'sgc-nueva-proceso', exact(proc.code));
+    await chooseOption(page, 'sgc-nueva-tipo-documental', exact(type.code));
     await page.getByTestId('sgc-nueva-asunto').fill(`E2E nuevo documento ${new Date().toISOString()}`);
     await page.getByTestId('sgc-nueva-justificacion').fill('Prueba automática del botón Nuevo documento (datos de prueba, se cancela).');
     await chooseOption(page, 'sgc-nueva-capacitacion', 'No requiere capacitación');
