@@ -138,6 +138,26 @@ export async function createSoftware(input: SoftwareInput, user: string): Promis
   return rows[0] ? loadSoftwareById(Number(rows[0].id)) : null;
 }
 
+/**
+ * Deletes a software / certificate / domain record and what hangs from it:
+ * update history, manuals, change-control links and its topology node (the
+ * node's children move up to its parent). One transaction (2026-12-18).
+ */
+export async function deleteSoftware(id: number): Promise<boolean> {
+  const [, , , , , deleted] = await prisma.$transaction([
+    prisma.$executeRaw`DELETE FROM it_software_update WHERE id_software = ${id}`,
+    prisma.$executeRaw`DELETE FROM it_knowledge_file WHERE target_type = N'software' AND target_id = ${id}`,
+    prisma.$executeRaw`DELETE FROM it_change_request_link WHERE target_type = N'software' AND target_id = ${id}`,
+    prisma.$executeRaw`
+      UPDATE c SET parent_id = n.parent_id
+      FROM it_topology_node c JOIN it_topology_node n ON n.id = c.parent_id
+      WHERE n.node_kind = N'software' AND n.ref_id = ${id}`,
+    prisma.$executeRaw`DELETE FROM it_topology_node WHERE node_kind = N'software' AND ref_id = ${id}`,
+    prisma.$executeRaw`DELETE FROM it_software WHERE id = ${id}`,
+  ]);
+  return deleted > 0;
+}
+
 export async function updateSoftware(id: number, input: SoftwareInput, user: string): Promise<SoftwareItem | null> {
   await prisma.$executeRaw`
     UPDATE it_software SET
