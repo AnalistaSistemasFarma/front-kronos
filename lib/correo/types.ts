@@ -94,6 +94,14 @@ export interface NuevoCorreoEntrada {
   cc: string[];
   cco: string[];
   adjuntos: ArchivoAdjunto[];
+  /** Send through a draft so the thread ids come back (to read the replies later). */
+  trackThread?: boolean;
+}
+
+/** Ids of a sent message, when the provider can tell them (see NuevoCorreoEntrada.trackThread). */
+export interface SentMailRef {
+  conversationId: string;
+  internetMessageId: string | null;
 }
 
 /** Sugerencia del autocompletado de destinatarios. */
@@ -148,7 +156,7 @@ export interface MailProvider {
    * Redactar (2026-10-19): envía un correo NUEVO desde el buzón propio (Graph `sendMail`, o borrador + adjuntos +
    * `send` cuando hay adjuntos). Queda en «Elementos enviados» como cualquier correo de Outlook.
    */
-  enviarNuevo(entrada: NuevoCorreoEntrada): Promise<void>;
+  enviarNuevo(entrada: NuevoCorreoEntrada): Promise<SentMailRef | void>;
   /** Personas a las que la persona les escribió hace poco (de sus «Elementos enviados»; sin el contenido). */
   contactosRecientes(max: number): Promise<Direccion[]>;
   /**

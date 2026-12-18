@@ -351,6 +351,12 @@
   box-shadow: 0 0 0 3px rgba(213, 34, 52, 0.12);
 }
 
+.fieldHint {
+  margin-top: 0.3rem;
+  color: var(--ef-muted, #64748b);
+  font-size: 0.76rem;
+}
+
 .errorText {
   margin-top: 0.3rem;
   color: var(--ef-brand-red);
@@ -546,4 +552,51 @@
   .select {
     transition: none;
   }
+}
+
+.suggestWrap {
+  position: relative;
+}
+
+.suggestList {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0.3rem;
+  list-style: none;
+  background: var(--ef-surface);
+  border: 1px solid var(--ef-line);
+  border-radius: 0.8rem;
+  box-shadow: 0 12px 28px rgba(26, 34, 72, 0.14);
+}
+
+.suggestItem {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.55rem;
+  cursor: pointer;
+  color: var(--ef-ink);
+  font-size: 0.9rem;
+}
+
+.suggestActive {
+  background: var(--ef-accent-soft);
+}
+
+.suggestSub {
+  color: var(--ef-muted);
+  font-size: 0.76rem;
+}
+
+.suggestInfo {
+  padding: 0.5rem 0.65rem;
+  color: var(--ef-muted);
+  font-size: 0.82rem;
 }

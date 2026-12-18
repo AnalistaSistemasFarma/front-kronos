@@ -1,7 +1,7 @@
 import { CORREO_PAGE_SIZE } from './constants';
 import { CorreoError } from './errors';
 import { assertGraphId, codificarCursor, normalizarFiltros } from './graph';
-import type { ArchivoAdjunto, Carpeta, Direccion, FiltrosBandeja, MailProvider, MensajeCompleto, NuevoCorreoEntrada, PaginaMensajes, RespuestaEntrada } from './types';
+import type { ArchivoAdjunto, Carpeta, Direccion, FiltrosBandeja, MailProvider, MensajeCompleto, NuevoCorreoEntrada, PaginaMensajes, RespuestaEntrada, SentMailRef } from './types';
 
 /**
  * Buzón SIMULADO (CORREO_MODO=mock): permite probar el módulo en pruebas y en la
@@ -263,7 +263,7 @@ export class MockMailProvider implements MailProvider {
     return { total: ms.length, noLeidos: ms.filter((m) => !m.leido).length };
   }
 
-  async enviarNuevo(entrada: NuevoCorreoEntrada): Promise<void> {
+  async enviarNuevo(entrada: NuevoCorreoEntrada): Promise<SentMailRef> {
     const e = estado(this.yo);
     e.nuevos.push({ asunto: entrada.asunto, html: entrada.html, para: entrada.para, cc: entrada.cc, cco: entrada.cco, adjuntos: entrada.adjuntos.map((a) => a.nombre) });
     const n = e.mensajes.length + 500;
@@ -286,6 +286,29 @@ export class MockMailProvider implements MailProvider {
     };
     e.mensajes.push(m);
     e.carpeta.set(m.id, ENVIADOS);
+    // Simulated mailbox only: a tracked thread gets an instant reply from the first recipient, so
+    // «Buscar respuestas» can be tried locally without Microsoft Graph.
+    const recipient = entrada.para[0]?.toLowerCase();
+    if (entrada.trackThread && recipient) {
+      const html = '<p>Gracias, recibido. (Respuesta simulada del buzón de prueba).</p>';
+      const reply: MensajeCompleto = {
+        ...m,
+        id: `mock-msg-${n}BBBB`,
+        internetMessageId: `<mock-${n}.reply@correo.simulado>`,
+        asunto: `RE: ${entrada.asunto}`,
+        de: { nombre: recipient, correo: recipient },
+        fecha: new Date(Date.now() + 1000).toISOString(),
+        leido: false,
+        conAdjuntos: false,
+        extracto: 'Gracias, recibido. (Respuesta simulada del buzón de prueba).',
+        para: [{ nombre: yo, correo: yo }],
+        cc: [],
+        html,
+      };
+      e.mensajes.push(reply);
+      e.carpeta.set(reply.id, INBOX);
+    }
+    return { conversationId: m.conversationId, internetMessageId: m.internetMessageId };
   }
 
   async contactosRecientes(max: number): Promise<Direccion[]> {

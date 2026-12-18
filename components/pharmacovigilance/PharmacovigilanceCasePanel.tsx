@@ -5,6 +5,7 @@ import {
   Alert,
   Badge,
   Button,
+  Collapse,
   Group,
   Loader,
   Menu,
@@ -13,6 +14,7 @@ import {
   Text,
   ThemeIcon,
   Timeline,
+  UnstyledButton,
 } from '@mantine/core';
 import {
   IconAlertTriangle,
@@ -23,6 +25,7 @@ import {
   IconMailForward,
   IconNote,
   IconProgress,
+  IconRefresh,
   IconSend,
   IconShieldHeart,
 } from '@tabler/icons-react';
@@ -96,8 +99,11 @@ function eventColor(e: CaseEvent): string {
 export default function PharmacovigilanceCasePanel({
   requestId,
   mb,
+  onEventsLoaded,
 }: {
   requestId: number;
+  /** Lets the request screen show the case e-mails in its interactions history. */
+  onEventsLoaded?: (events: CaseEvent[]) => void;
   /** Kept for call-site parity with other request detail panels (Sales/Purchase). */
   mb?: string | number;
 }) {
@@ -108,9 +114,14 @@ export default function PharmacovigilanceCasePanel({
   const [savingClass, setSavingClass] = useState(false);
   const [loading, setLoading] = useState(true);
   const [downloadingDossier, setDownloadingDossier] = useState(false);
+  // Case history collapsed by default; the header toggles it.
+  const [historyOpen, setHistoryOpen] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const [checkingReplies, setCheckingReplies] = useState(false);
+
+  // quiet: refresh without the loading state (used after new e-mail replies arrive).
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setError(null);
     try {
       const r = await fetch(`/api/pharmacovigilance/requests/${requestId}`, { cache: 'no-store' });
@@ -121,17 +132,48 @@ export default function PharmacovigilanceCasePanel({
       const j = (await r.json().catch(() => null)) as (PanelDetail & { error?: string }) | null;
       if (!r.ok || !j?.request) throw new Error(j?.error || 'No se pudo cargar el caso.');
       setData(j);
+      onEventsLoaded?.(j.events ?? []);
     } catch (e) {
       setError((e as Error).message);
       setData(null);
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
-  }, [requestId]);
+  }, [requestId, onEventsLoaded]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Reporter replies to the case e-mails: checked silently when the case opens; «Buscar respuestas» forces it.
+  const checkReplies = useCallback(
+    async (force: boolean) => {
+      if (force) setCheckingReplies(true);
+      try {
+        const r = await fetch(`/api/pharmacovigilance/requests/${requestId}/replies`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ force }),
+        });
+        const j = (await r.json().catch(() => null)) as { added?: number; unavailable?: boolean; error?: string } | null;
+        const added = Number(j?.added) || 0;
+        if (added > 0) void load(true);
+        if (!force) return;
+        if (!r.ok) setNotice(j?.error || 'No se pudieron revisar las respuestas.');
+        else if (j?.unavailable) setNotice('El módulo Correo no está habilitado en este ambiente: no se pueden leer las respuestas.');
+        else setNotice(added > 0 ? `${added} respuesta(s) nueva(s) agregada(s) al historial.` : 'Sin respuestas nuevas.');
+      } catch {
+        if (force) setNotice('No se pudieron revisar las respuestas. Revise su conexión e intente de nuevo.');
+      } finally {
+        if (force) setCheckingReplies(false);
+      }
+    },
+    [requestId, load]
+  );
+
+  useEffect(() => {
+    void checkReplies(false);
+  }, [checkReplies]);
 
   const caseNumber = data ? data.request.consecutive || `#${data.request.id}` : '';
   const ctx: CaseContext | null = useMemo(
@@ -294,6 +336,16 @@ export default function PharmacovigilanceCasePanel({
                 size='xs'
                 radius='xl'
                 variant='light'
+                leftSection={<IconRefresh size={14} />}
+                loading={checkingReplies}
+                onClick={() => void checkReplies(true)}
+              >
+                Buscar respuestas
+              </Button>
+              <Button
+                size='xs'
+                radius='xl'
+                variant='light'
                 leftSection={<IconProgress size={14} />}
                 onClick={() => setModal('status')}
                 disabled={!actionsEnabled}
@@ -375,11 +427,30 @@ export default function PharmacovigilanceCasePanel({
             />
           </Group>
 
-          <Text fw={700} size='sm' mb={4}>
-            Historial del caso
-          </Text>
-          <Text size='xs' c='dimmed' mb='md'>
-            {data.events.length} registro(s) · lo más reciente arriba. Las notas generales de la solicitud siguen en el historial de abajo.
+          <UnstyledButton
+            onClick={() => setHistoryOpen((o) => !o)}
+            aria-expanded={historyOpen}
+            style={{ display: 'block', width: '100%' }}
+          >
+            <Group justify='space-between' wrap='nowrap'>
+              <Text fw={700} size='sm'>
+                Historial del caso
+              </Text>
+              <Group gap={4} wrap='nowrap'>
+                <Text size='xs' c='dimmed'>
+                  {historyOpen ? 'Ocultar' : 'Ver'} ({data.events.length})
+                </Text>
+                <IconChevronDown
+                  size={16}
+                  style={{ transform: historyOpen ? 'rotate(180deg)' : 'none', transition: 'transform 150ms ease' }}
+                  aria-hidden
+                />
+              </Group>
+            </Group>
+          </UnstyledButton>
+          <Collapse in={historyOpen}>
+          <Text size='xs' c='dimmed' mt={4} mb='md'>
+            {data.events.length} registro(s) · lo más reciente arriba. Los correos también aparecen en el historial de interacciones de abajo.
           </Text>
           {ordered.length === 0 ? (
             <Text size='sm' c='dimmed'>
@@ -441,6 +512,7 @@ export default function PharmacovigilanceCasePanel({
               ))}
             </Timeline>
           )}
+          </Collapse>
         </PanelCard>
       </Stack>
 

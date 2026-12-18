@@ -82,6 +82,8 @@ import {
   IconSitemap,
   IconExternalLink,
   IconDownload,
+  IconMailForward,
+  IconInbox,
 } from '@tabler/icons-react';
 import Link from 'next/link';
 import { sendMessage } from '../../../../../components/email/utils/sendMessage';
@@ -136,6 +138,7 @@ import OrionDocumentVersionsButton from '../../../../../components/orion/OrionDo
 import PharmacovigilanceCasePanel from '../../../../../components/pharmacovigilance/PharmacovigilanceCasePanel';
 import PharmacovigilanceReportSheet from '../../../../../components/pharmacovigilance/PharmacovigilanceReportSheet';
 import { PHARMACOVIGILANCE_MODULE_KEY } from '../../../../../lib/pharmacovigilance/constants';
+import { eventTitle, type CaseEvent } from '../../../../../lib/pharmacovigilance/cases';
 import TableFieldInput from '../create-request/TableFieldInput';
 import { isOrionDocumentInteractionNote } from '../../../../../lib/orion/interactionNotes';
 import { partitionTasksForDisplay } from '@/lib/orion/taskProgress';
@@ -367,6 +370,20 @@ function ViewRequestPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<Note[]>([]);
+  // Pharmacovigilance case e-mails, shown in the interactions history next to the notes.
+  const [caseEmails, setCaseEmails] = useState<CaseEvent[]>([]);
+  // Stable callback: the case panel reloads whenever this reference changes.
+  const handleCaseEvents = useCallback((events: CaseEvent[]) => {
+    setCaseEmails(events.filter((e) => e.type === 'email_out' || e.type === 'email_in'));
+  }, []);
+  const interactionItems = useMemo(() => {
+    const items: Array<{ kind: 'note'; at: number; note: Note } | { kind: 'email'; at: number; event: CaseEvent }> = [
+      ...notes.map((note) => ({ kind: 'note' as const, at: new Date(note.creation_date || 0).getTime(), note })),
+      ...caseEmails.map((event) => ({ kind: 'email' as const, at: new Date(event.createdAt).getTime(), event })),
+    ];
+    // Stable sort: notes keep their order; e-mails fall in by date.
+    return items.sort((a, b) => a.at - b.at);
+  }, [notes, caseEmails]);
   const [taskRQ, setTaskRQ] = useState<ViewTasksRequestGeneral[]>([]);
   const [newNote, setNewNote] = useState('');
   const [loadingNotes, setLoadingNotes] = useState(false);
@@ -892,7 +909,7 @@ function ViewRequestPage() {
     if (notesViewportRef.current) {
       notesViewportRef.current.scrollTop = notesViewportRef.current.scrollHeight;
     }
-  }, [notes]);
+  }, [interactionItems]);
 
   const fetchUsersWithEmails = async (attempt = 0) => {
     try {
@@ -2545,7 +2562,7 @@ function ViewRequestPage() {
 
         {/* Pharmacovigilance: case status, emails and case history inside the request. */}
         {request.module_key === PHARMACOVIGILANCE_MODULE_KEY && (
-          <PharmacovigilanceCasePanel requestId={request.id} mb='lg' />
+          <PharmacovigilanceCasePanel requestId={request.id} mb='lg' onEventsLoaded={handleCaseEvents} />
         )}
 
         <div className='flex flex-col lg:flex-row gap-6'>
@@ -2576,8 +2593,56 @@ function ViewRequestPage() {
                 }}
               >
                 <Stack gap='sm' py={4}>
-                  {notes.length > 0 ? (
-                    notes.map((note) => {
+                  {interactionItems.length > 0 ? (
+                    interactionItems.map((item) => {
+                      if (item.kind === 'email') {
+                        const ev = item.event;
+                        const incoming = ev.type === 'email_in';
+                        return (
+                          <Box
+                            key={`case-email-${ev.id}`}
+                            style={{ display: 'flex', justifyContent: incoming ? 'flex-start' : 'flex-end' }}
+                          >
+                            <Box
+                              maw='85%'
+                              px='sm'
+                              py='xs'
+                              style={{
+                                borderRadius: 14,
+                                background: 'color-mix(in srgb, var(--mantine-color-blue-6) 10%, var(--app-surface))',
+                                border: '1px solid color-mix(in srgb, var(--mantine-color-blue-6) 35%, var(--app-border))',
+                              }}
+                            >
+                              <Group gap={8} mb={4} wrap='nowrap'>
+                                <ThemeIcon size={24} radius='xl' color='blue' variant='light'>
+                                  {incoming ? <IconInbox size={14} /> : <IconMailForward size={14} />}
+                                </ThemeIcon>
+                                <Text size='xs' fw={600} lineClamp={1}>
+                                  {eventTitle(ev)}
+                                </Text>
+                                <Text size='10px' c='dimmed' ml='auto' style={{ whiteSpace: 'nowrap' }}>
+                                  {formatDateCO(ev.createdAt, { month: 'short' })}
+                                </Text>
+                              </Group>
+                              <Text size='xs' c='dimmed'>
+                                {ev.createdByName || 'Sistema'}
+                                {ev.emailTo ? ` · ${incoming ? 'De' : 'Para'}: ${ev.emailTo}` : ''}
+                              </Text>
+                              {ev.emailSubject && (
+                                <Text size='xs' fw={600} mt={2}>
+                                  Asunto: {ev.emailSubject}
+                                </Text>
+                              )}
+                              {ev.message && (
+                                <Text size='sm' mt={4} className='whitespace-pre-line' style={{ lineHeight: 1.5 }}>
+                                  {ev.message}
+                                </Text>
+                              )}
+                            </Box>
+                          </Box>
+                        );
+                      }
+                      const note = item.note;
                       const isCurrentUser = note.createdBy === userName;
                       return (
                         <Box
