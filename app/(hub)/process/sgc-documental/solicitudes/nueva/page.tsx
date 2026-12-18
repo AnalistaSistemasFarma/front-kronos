@@ -16,10 +16,9 @@ import { fieldErrorKey, submitNewRequest, validateNewRequest, type SgcNewRequest
 import { SgcCopyRequestForm } from '../../../../../../components/sgc/SgcUncontrolledCopies';
 
 /**
- * Solicitud documental (paso 0 del flujo): nuevo documento, nueva versión o
- * modificación de un vigente, con su justificación. Quien la crea NO elige al
- * elaborador (2026-10-05): lo asigna el servidor según la matriz de
- * responsables del proceso o, por respaldo, Aseguramiento de Calidad.
+ * Document request (step 0 of the flow): new document, new version or change of a current one, with its
+ * justification. The requester does NOT choose the author (2026-10-05): the server assigns it from the process
+ * responsibility matrix or, as a fallback, Quality Assurance.
  *
  * 2026-12-18: same fields, rules and API, presented on the SynerLink Panel kit (numbered section cards, helper
  * texts, a message under each field before sending, the flow steps as a read-only stepper and pill buttons). It is
@@ -27,7 +26,7 @@ import { SgcCopyRequestForm } from '../../../../../../components/sgc/SgcUncontro
  */
 interface FormInfo {
   flow: { code: string; name: string; version: number };
-  /** S15: con el DOC v7 el solicitante elabora y Calidad autoriza primero la creación. */
+  /** S15: with DOC v7 the requester writes the document and Quality first authorizes its creation. */
   roleModel?: 'calidad_asigna' | 'solicitante_elabora';
   requestTypes: { value: string; label: string }[];
   fields: SgcFormFieldDefinition[];
@@ -82,7 +81,7 @@ function NewRequestForm({ company }: { company: SgcCompanyAccess }) {
   const form = useSgcFetch<FormInfo>(`/api/sgc/requests/form?company=${id}`);
   const catalogs = useSgcFetch<SgcCatalogs>(`/api/sgc/catalogs?company=${id}`);
   const docs = useSgcFetch<{ documents: { idDocument: number; code: string; title: string; versionNumber: number | null; documentType?: { code: string } }[] }>(`/api/sgc/documents?company=${id}`);
-  // Sprint 5: «Iniciar nueva versión» desde el calendario o la ficha llega con ?tipo=nueva_version&documento=<id>.
+  // Sprint 5: «Iniciar nueva versión» from the calendar or the document card arrives with ?tipo=nueva_version&documento=<id>.
   const [prefill] = useState(() => {
     if (typeof window === 'undefined') return { tipo: null as string | null, documento: null as string | null };
     const q = new URLSearchParams(window.location.search);
@@ -94,7 +93,7 @@ function NewRequestForm({ company }: { company: SgcCompanyAccess }) {
   const [idDocumentType, setIdDocumentType] = useState<string | null>(null);
   const [idDocument, setIdDocument] = useState<string | null>(prefill.tipo ? prefill.documento : null);
   const [idParentDocument, setIdParentDocument] = useState<string | null>(null);
-  // Sprint 10: el solicitante SUGIERE si requiere capacitación (la confirma quien crea el documento o Calidad).
+  // Sprint 10: the requester SUGGESTS whether training is needed (the document creator or Quality confirms it).
   const [requiresTraining, setRequiresTraining] = useState<string>('tipo');
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
@@ -105,12 +104,12 @@ function NewRequestForm({ company }: { company: SgcCompanyAccess }) {
   const [attempted, setAttempted] = useState(false);
 
   const selectedDoc = docs.data?.documents.find((d) => String(d.idDocument) === idDocument);
-  // Sprint 8: un formato o instructivo hereda el número de su documento padre (guía de codificación).
+  // Sprint 8: a form or instruction inherits the number of its parent document (coding guide).
   const selectedType = catalogs.data?.documentTypes.find((t) => String(t.id) === idDocumentType) ?? null;
   const guide = catalogs.data?.codingGuide ?? null;
   const inherits = Boolean(requestType === 'nuevo' && guide && selectedType && inheritsParentNumber(guide, selectedType.code));
-  // 2026-10-19 (documentos padre e hijos): el procedimiento (tipo padre) no tiene padre; los demás tipos pueden
-  // indicar su padre (obligatorio si heredan el número) y, al aprobarse, la relación padre → hijo se crea sola.
+  // 2026-10-19 (parent and child documents): a procedure (parent type) has no parent; other types may point to
+  // their parent (mandatory when they inherit the number) and, once approved, the parent → child relation is created.
   const parentTypeCodes = catalogs.data?.parentTypeCodes ?? [];
   const isParentType = Boolean(selectedType && parentTypeCodes.includes(selectedType.code));
   const canHaveParent = Boolean(requestType === 'nuevo' && selectedType && !isParentType);
@@ -214,7 +213,7 @@ function NewRequestForm({ company }: { company: SgcCompanyAccess }) {
         </div>
       </FormSection>
 
-      {/* Sprint 11: la copia no controlada se pide desde el mismo formulario (va a Calidad, no al flujo documental). */}
+      {/* Sprint 11: the uncontrolled copy is requested from the same form (it goes to Quality, not to the document flow). */}
       {isCopy ? (
         <FormSection step={2} title='Copia no controlada' hint='Calidad autoriza la copia imprimible, con marca y vencimiento. No inicia el flujo documental.'>
           <SgcCopyRequestForm idCompany={id} initialDocument={prefill.documento} onDone={() => router.push(`/process/sgc-documental/copias?empresa=${id}`)} />
