@@ -5,6 +5,7 @@ import { canViewItDashboard } from '../../../../../lib/it-dashboard/access';
 import { findAllowedCompany } from '../../../../../lib/it-dashboard/internetDb';
 import { validateSoftwareInput } from '../../../../../lib/it-dashboard/software';
 import { loadSoftwareById, updateSoftware } from '../../../../../lib/it-dashboard/softwareDb';
+import { dbErrorDetail } from '../../../../../lib/it-dashboard/dbError';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,6 +32,6 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     return NextResponse.json({ item }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     console.error('Error PUT /api/it-dashboard/software/[id]:', err);
-    return NextResponse.json({ error: 'No se pudo guardar el software.' }, { status: 500 });
+    return NextResponse.json({ error: 'No se pudo guardar el software.', detail: dbErrorDetail(err) }, { status: 500 });
   }
 }

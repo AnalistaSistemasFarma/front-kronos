@@ -247,7 +247,7 @@ function SoftwareForm({
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (json.fields) setErrors(json.fields as FieldErrors);
-        throw new Error(json.error ?? 'No se pudo guardar el software.');
+        throw new Error(`${json.error ?? 'No se pudo guardar el software.'}${json.detail ? ` Detalle: ${json.detail}` : ''}`);
       }
       onSaved(json.item as SoftwareItem, !initial);
     } catch (err) {
