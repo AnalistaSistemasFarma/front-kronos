@@ -15,6 +15,33 @@ export const ROOM_MANAGERS: readonly string[] = [
   'cristian.baldion@gsslatam.com',
 ];
 
+/**
+ * People who can cancel ANY booking (Cristian Baldión, 2026-12-17). When they
+ * cancel someone else's meeting they must give a reason, and the organizer
+ * receives it by email. Fixed list in code on purpose, like ROOM_MANAGERS.
+ */
+export const BOOKING_CANCELLERS: readonly string[] = [
+  'cristian.baldion@gsslatam.com',
+  'nicolas.rivera@gsslatam.com',
+  'brenda.sanabria@gsslatam.com',
+];
+
+export function canCancelAnyBooking(email: string | null | undefined): boolean {
+  const e = String(email ?? '').trim().toLowerCase();
+  return e !== '' && BOOKING_CANCELLERS.includes(e);
+}
+
+export const MIN_CANCEL_REASON = 5;
+export const MAX_CANCEL_REASON = 500;
+
+/** Normalizes the cancellation reason; returns an error message (Spanish) or the clean text. */
+export function validateCancelReason(raw: unknown): { reason: string } | string {
+  const reason = String(raw ?? '').trim().replace(/\s+/g, ' ');
+  if (reason.length < MIN_CANCEL_REASON) return 'Escriba el motivo de la cancelación.';
+  if (reason.length > MAX_CANCEL_REASON) return `El motivo admite máximo ${MAX_CANCEL_REASON} caracteres.`;
+  return { reason };
+}
+
 export function canManageRooms(email: string | null | undefined): boolean {
   const e = String(email ?? '').trim().toLowerCase();
   return e !== '' && ROOM_MANAGERS.includes(e);

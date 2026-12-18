@@ -20,6 +20,7 @@ import {
   Stack,
   Text,
   TextInput,
+  Textarea,
   Title,
   Tooltip,
 } from '@mantine/core';
@@ -92,6 +93,7 @@ interface RoomEvent {
   isPrivate: boolean;
   isSeries: boolean;
   cancellable: boolean;
+  isOwn: boolean;
 }
 
 interface RoomOccupancy {
@@ -146,6 +148,8 @@ export default function RoomsPage() {
   const [drawer, setDrawer] = useState<{ open: boolean; room: string | null }>({ open: false, room: null });
   const [pendingCancel, setPendingCancel] = useState<PendingCancel | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelError, setCancelError] = useState<string | null>(null);
   const [site, setSite] = useState<string>(ALL_SITES);
   const [roomFormOpen, setRoomFormOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -223,6 +227,12 @@ export default function RoomsPage() {
     }
   };
 
+  // A fresh reason for every cancellation dialog.
+  useEffect(() => {
+    setCancelReason('');
+    setCancelError(null);
+  }, [pendingCancel]);
+
   const confirmCancel = async (scope: 'day' | 'series') => {
     if (!pendingCancel) return;
     setCancelling(true);
@@ -230,22 +240,33 @@ export default function RoomsPage() {
       const q = new URLSearchParams({ room: pendingCancel.room.id, date, scope });
       const res = await fetch(`/api/rooms/bookings/${encodeURIComponent(pendingCancel.event.id)}?${q}`, {
         method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: cancelReason }),
       });
       const json = await res.json().catch(() => ({}));
+      if (res.status === 400) {
+        // Validation (e.g. missing reason): keep the dialog open so it can be fixed.
+        setCancelError(json.error ?? 'Revise los datos de la cancelación.');
+        return;
+      }
       if (!res.ok) {
         setNotice({ color: res.status === 423 ? 'yellow' : 'red', text: json.error ?? 'No se pudo cancelar.' });
       } else {
-        setNotice({
-          color: 'green',
-          text: scope === 'series' ? 'Se canceló toda la serie.' : 'Se canceló la reunión de este día.',
-        });
+        const base = scope === 'series' ? 'Se canceló toda la serie.' : 'Se canceló la reunión de este día.';
+        const mail = pendingCancel.event.isOwn
+          ? ''
+          : json.organizerNotified
+            ? ' Se le envió un correo al organizador con el motivo.'
+            : ' No se pudo enviar el correo al organizador; avísele directamente.';
+        setNotice({ color: json.organizerNotified === false && !pendingCancel.event.isOwn ? 'yellow' : 'green', text: base + mail });
         void load(date, site);
       }
+      setPendingCancel(null);
     } catch {
       setNotice({ color: 'red', text: 'No se pudo conectar con el servidor.' });
+      setPendingCancel(null);
     } finally {
       setCancelling(false);
-      setPendingCancel(null);
     }
   };
 
@@ -282,6 +303,7 @@ export default function RoomsPage() {
     );
   }
 
+  const needsReason = Boolean(pendingCancel && !pendingCancel.event.isOwn && cancelReason.trim().length < 5);
   const userCanBook = config.level === 'book' || config.level === 'admin';
   const canManage = Boolean(config.canManageRooms);
   const today = config.today ?? date;
@@ -683,16 +705,46 @@ export default function RoomsPage() {
               {formatTime12h(pendingCancel.event.endTime)} ·{' '}
               {pendingCancel.event.subject}
             </Text>
+            {pendingCancel.event.organizer && (
+              <Text size="xs" c="dimmed">
+                Organizador: {pendingCancel.event.organizer}
+              </Text>
+            )}
+            {!pendingCancel.event.isOwn && (
+              <Textarea
+                label="Motivo de la cancelación"
+                description="Se le enviará por correo a quien reservó la sala."
+                placeholder="Ejemplo: la sala se necesita para una visita de auditoría."
+                autosize
+                minRows={3}
+                maxLength={500}
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.currentTarget.value)}
+                error={cancelError}
+                required
+              />
+            )}
+            {pendingCancel.event.isOwn && cancelError && (
+              <Alert color="red" variant="light" icon={<IconAlertTriangle size={16} />}>
+                {cancelError}
+              </Alert>
+            )}
             <Group justify="flex-end" gap="sm">
               <Button variant="default" onClick={() => setPendingCancel(null)} disabled={cancelling}>
                 Volver
               </Button>
               {pendingCancel.event.isSeries && (
-                <Button color="red" variant="light" loading={cancelling} onClick={() => confirmCancel('series')}>
+                <Button
+                  color="red"
+                  variant="light"
+                  loading={cancelling}
+                  disabled={needsReason}
+                  onClick={() => confirmCancel('series')}
+                >
                   Toda la serie
                 </Button>
               )}
-              <Button color="red" loading={cancelling} onClick={() => confirmCancel('day')}>
+              <Button color="red" loading={cancelling} disabled={needsReason} onClick={() => confirmCancel('day')}>
                 {pendingCancel.event.isSeries ? 'Solo este día' : 'Cancelar reunión'}
               </Button>
             </Group>
