@@ -25,9 +25,11 @@ export interface SgcCompanyAccess {
   canManage: boolean;
   canQuality: boolean;
   canAdminFlows: boolean;
+  /** COD-09: the email is a shared account in this company (read-only in the SGC). */
+  sharedAccount?: boolean;
 }
 
-const FLAG_BY_PERMISSION: Record<SgcPermission, keyof Omit<SgcCompanyAccess, 'idCompany' | 'companyName'>> = {
+const FLAG_BY_PERMISSION: Record<SgcPermission, keyof Omit<SgcCompanyAccess, 'idCompany' | 'companyName' | 'sharedAccount'>> = {
   lectura: 'canRead',
   gestion: 'canManage',
   calidad: 'canQuality',

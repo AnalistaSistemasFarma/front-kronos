@@ -10,6 +10,7 @@ import type { SgcAccessSubject } from '../../../../lib/sgc/documentAccess';
 import { isSgcError } from '../../../../lib/sgc/errors';
 import type { SgcCompanyAccess } from '../../../../lib/sgc/permissions';
 import { bodyTooLarge, checkSgcRate, type SgcRateBucket } from '../../../../lib/sgc/rateLimit';
+import { sharedAccountWriteDenial } from '../../../../lib/sgc/sharedAccounts';
 
 /**
  * Contexto común de las rutas /api/sgc/**: sesión, acceso por empresa (dos
@@ -29,12 +30,18 @@ export function jsonNoStore(body: unknown, status = 200): NextResponse {
   return NextResponse.json(body, { status, headers: NO_STORE });
 }
 
-/** Contexto de la petición, o la respuesta 401 si no hay sesión. */
+/**
+ * Request context, or the 401 response when there is no session.
+ * COD-09 / URS-ACC-01: a SHARED account (sgc.shared_account) only reads: its
+ * access comes without write flags and every write route of /api/sgc gets 403 here.
+ */
 export async function getSgcRequestContext(request: Request): Promise<SgcRequestContext | NextResponse> {
   const session = await getServerSession(authOptions);
   const email = session?.user?.email;
   if (!email) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
   const [access, subject] = await Promise.all([getSgcAccessForUser(prisma, email), getAccessSubject(prisma, email)]);
+  const denial = sharedAccountWriteDenial(request.method, new URL(request.url).pathname, access);
+  if (denial) return jsonNoStore({ error: denial }, 403);
   const origin = auditOrigin(request);
   return { email, access, subject, actor: { email, ip: origin.ip, userAgent: origin.userAgent } };
 }

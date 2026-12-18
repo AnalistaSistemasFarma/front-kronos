@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveElaborator, type SgcElaboratorInput } from '../flows/elaborator';
 import { normalizeSigners, pickAssigneeForDecision, type SgcAssigneeState } from '../flows/engine';
 import {
+  crossStepSignerDenial,
   elaboratorMayReview,
   requesterMayElaborate,
   reviewExemptions,
@@ -56,14 +57,14 @@ describe('[SGC-REQ-146] Excepción de Calidad · reglas puras', () => {
     expect(signerSegregationDenial(SOL, 'revision', 'Revisión', ctx())).toMatch(/Quien hizo la solicitud/);
   });
 
-  it('(3) el elaborador de Calidad revisa SOLO con el ajuste de la empresa encendido; nunca aprueba', () => {
+  it('(3) withdrawn (COD-14): the Quality elaborator never reviews or approves, even with the setting on', () => {
     const off = ctx({ elaboratorEmail: MC });
     const on = ctx({ elaboratorEmail: MC, qualitySelfReview: true });
     expect(signerSegregationDenial(MC, 'revision', 'Revisión', off)).toMatch(/El elaborador no puede ser firmante de Revisión/);
-    expect(signerSegregationDenial(MC, 'revision', 'Revisión', on)).toBeNull();
+    expect(signerSegregationDenial(MC, 'revision', 'Revisión', on)).toMatch(/El elaborador no puede ser firmante de Revisión/);
     expect(signerSegregationDenial(MC, 'aprobacion', 'Aprobación', on)).toMatch(/El elaborador no puede ser firmante de Aprobación/);
     expect(elaboratorMayReview('revision', off)).toBe(false);
-    expect(elaboratorMayReview('revision', on)).toBe(true);
+    expect(elaboratorMayReview('revision', on)).toBe(false);
     expect(elaboratorMayReview('aprobacion', on)).toBe(false);
   });
 
@@ -73,15 +74,15 @@ describe('[SGC-REQ-146] Excepción de Calidad · reglas puras', () => {
     expect(elaboratorMayReview('revision', on)).toBe(false);
   });
 
-  it('solicitante y elaborador a la vez (Calidad): revisa solo con el ajuste encendido', () => {
+  it('requester and elaborator at once (Quality): never reviews (COD-14)', () => {
     expect(signerSegregationDenial(SOL_CAL, 'revision', 'Revisión', ctx({ requesterEmail: SOL_CAL, elaboratorEmail: SOL_CAL }))).toMatch(/El elaborador/);
-    expect(signerSegregationDenial(SOL_CAL, 'revision', 'Revisión', ctx({ requesterEmail: SOL_CAL, elaboratorEmail: SOL_CAL, qualitySelfReview: true }))).toBeNull();
+    expect(signerSegregationDenial(SOL_CAL, 'revision', 'Revisión', ctx({ requesterEmail: SOL_CAL, elaboratorEmail: SOL_CAL, qualitySelfReview: true }))).toMatch(/El elaborador/);
   });
 
   it('reviewExemptions lista a quién deja ver la pantalla en la revisión', () => {
     expect(reviewExemptions(ctx())).toEqual([]);
     expect(reviewExemptions(ctx({ requesterEmail: SOL_CAL }))).toEqual([SOL_CAL]);
-    expect(reviewExemptions(ctx({ requesterEmail: SOL_CAL, elaboratorEmail: MC, qualitySelfReview: true })).sort()).toEqual([MC, SOL_CAL].sort());
+    expect(reviewExemptions(ctx({ requesterEmail: SOL_CAL, elaboratorEmail: MC, qualitySelfReview: true }))).toEqual([SOL_CAL]);
     expect(reviewExemptions(strictSegregation(SOL_CAL, MC))).toEqual([]);
   });
 
@@ -112,10 +113,10 @@ describe('[SGC-REQ-146] Excepción de Calidad · normalizeSigners', () => {
     expect(() => normalizeSigners([SOL], { ...base, requesterEmail: SOL, kind: 'revision', segregation: { quality, qualitySelfReview: true } })).toThrow(/Quien hizo la solicitud/);
   });
 
-  it('el elaborador de Calidad: rechazado con el ajuste apagado y aceptado con el ajuste encendido (solo revisión)', () => {
+  it('the Quality elaborator is rejected as signer with the setting off or on (COD-14)', () => {
     const opts = { ...base, elaboratorEmail: MC, kind: 'revision' as const };
     expect(() => normalizeSigners([MC], { ...opts, segregation: { quality, qualitySelfReview: false } })).toThrow(/El elaborador no puede ser firmante/);
-    expect(normalizeSigners([MC], { ...opts, segregation: { quality, qualitySelfReview: true } })).toEqual([{ email: MC, order: 1 }]);
+    expect(() => normalizeSigners([MC], { ...opts, segregation: { quality, qualitySelfReview: true } })).toThrow(/El elaborador no puede ser firmante/);
     expect(() => normalizeSigners([MC], { ...opts, stepName: 'Aprobación', kind: 'aprobacion', segregation: { quality, qualitySelfReview: true } })).toThrow(/El elaborador no puede ser firmante de Aprobación/);
   });
 
@@ -156,9 +157,26 @@ describe('[SGC-REQ-146] Excepción de Calidad · elaborador por configuración',
 
 describe('[SGC-REQ-146] Excepción de Calidad · decisión en la tarea', () => {
   const slot: SgcAssigneeState = { id: 1, userEmail: MC, poolTypeCode: null, signOrder: 1, status: 'pendiente' };
-  it('sin la excepción el elaborador no decide; con ella (revisión habilitada) sí', () => {
+  it('the elaborator never decides a review step (COD-14, exception withdrawn)', () => {
     expect(() => pickAssigneeForDecision([slot], 'paralelo', { email: MC, poolTypeCodes: [] }, { elaboratorEmail: MC, allowElaborator: false })).toThrow(/El elaborador no puede revisar ni aprobar/);
     const allow = elaboratorMayReview('revision', { requesterEmail: SOL, elaboratorEmail: MC, quality, qualitySelfReview: true });
-    expect(pickAssigneeForDecision([slot], 'paralelo', { email: MC, poolTypeCodes: [] }, { elaboratorEmail: MC, allowElaborator: allow }).id).toBe(1);
+    expect(allow).toBe(false);
+    expect(() => pickAssigneeForDecision([slot], 'paralelo', { email: MC, poolTypeCodes: [] }, { elaboratorEmail: MC, allowElaborator: allow })).toThrow(/El elaborador no puede revisar ni aprobar/);
+  });
+});
+
+describe('[COD-14][URS-FLU-01] distinct person at each signature step of a version (no exceptions)', () => {
+  const others = [
+    { stepName: 'Elaboración', emails: ['elab@olp.co'] },
+    { stepName: 'Revisión', emails: ['Rev@OLP.co'] },
+  ];
+  it('the reviewer cannot approve, the approver cannot review and the elaborator signs nothing else', () => {
+    expect(crossStepSignerDenial('rev@olp.co', 'aprobacion', 'Aprobación', others)).toMatch(/rev@olp.co ya es firmante de Revisión de esta versión/);
+    expect(crossStepSignerDenial('elab@olp.co', 'revision', 'Revisión', others)).toMatch(/ya es firmante de Elaboración/);
+    expect(crossStepSignerDenial('apr@olp.co', 'revision', 'Revisión', [{ stepName: 'Aprobación', emails: ['apr@olp.co'] }])).toMatch(/ya es firmante de Aprobación/);
+  });
+  it('someone outside the other steps can sign; steps without a signature meaning are not checked', () => {
+    expect(crossStepSignerDenial('apr@olp.co', 'aprobacion', 'Aprobación', others)).toBeNull();
+    expect(crossStepSignerDenial('rev@olp.co', 'otro', 'Lectura', others)).toBeNull();
   });
 });

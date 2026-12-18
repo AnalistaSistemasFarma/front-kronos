@@ -226,6 +226,8 @@ export async function saveCompanySettings(db: SgcDb, idCompany: number, input: {
   if (typeof input.approverListEnforced === 'boolean' && input.approverListEnforced !== current.approver_list_enforced) data.approver_list_enforced = input.approverListEnforced;
   const selfReviewBefore = await isQualitySelfReviewEnabled(db, idCompany);
   const selfReviewChange = typeof input.qualitySelfReview === 'boolean' && input.qualitySelfReview !== selfReviewBefore ? input.qualitySelfReview : null;
+  // COD-14 / URS-FLU-01: no exceptions to distinct signers per step; the setting can only be turned off.
+  if (selfReviewChange === true) throw new SgcError('La segregación de funciones no admite excepciones: quien elaboró una versión no puede revisarla ni aprobarla.', 409);
   // S15: ajustes del DOC v7 (D16 y D18), sin migración.
   const flagChanges: { flag: SgcCompanyFlag; before: boolean; after: boolean }[] = [];
   for (const [field, flag] of [['approverDepartmentEnforced', SGC_COMPANY_FLAGS.departmentLeaders], ['trainingClosedByQuality', SGC_COMPANY_FLAGS.trainingClosedByQuality]] as const) {
