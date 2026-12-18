@@ -1,17 +1,13 @@
 'use client';
 
 import { Suspense, useMemo, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ActionIcon,
   Alert,
-  Anchor,
   Badge,
-  Breadcrumbs,
   Button,
   Card,
-  Flex,
   Grid,
   Group,
   Loader,
@@ -27,11 +23,11 @@ import {
   Tooltip,
 } from '@mantine/core';
 import SgcSelect from '../../../../../components/sgc/SgcSelect';
+import { SgcPanelHeader, SgcPanelPage, SgcStatInfoTile, sgcPanelStyles } from '../../../../../components/sgc/panel/SgcPanelUi';
 import {
   IconAlertCircle,
   IconCalendarEvent,
   IconCheck,
-  IconChevronRight,
   IconClock,
   IconEye,
   IconFileText,
@@ -265,23 +261,6 @@ function AuthorizationBoard() {
     }
   };
 
-  const breadcrumbItems = [
-    { title: 'Procesos', href: '/process' },
-    { title: 'Autorizaciones', href: '#' },
-  ].map((item, index) =>
-    item.href !== '#' ? (
-      <Link key={index} href={item.href} passHref>
-        <Anchor component='span' className='hover:text-blue-600 transition-colors'>
-          {item.title}
-        </Anchor>
-      </Link>
-    ) : (
-      <Text key={index} component='span' c='dimmed'>
-        {item.title}
-      </Text>
-    )
-  );
-
   if (loading && !data) {
     return (
       <div className='min-h-screen flex items-center justify-center'>
@@ -411,48 +390,25 @@ function AuthorizationBoard() {
   );
 
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: 'var(--mantine-color-body)' }}>
-      <div className='max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8'>
-        <Card shadow='sm' p='xl' radius='md' withBorder mb='6'>
-          <Breadcrumbs separator={<IconChevronRight size={16} />} className='mb-4'>
-            {breadcrumbItems}
-          </Breadcrumbs>
-          <Flex justify='space-between' align='center' mb='4'>
-            <div>
-              <Title order={1} className='text-3xl font-bold mb-2 flex items-center gap-3' data-testid='sgc-autorizaciones-titulo'>
-                <IconShieldCheck size={32} className='text-blue-600' />
-                Autorizaciones
-              </Title>
-              <Text size='lg' c='dimmed'>
-                Autoriza o rechaza las aprobaciones y verificaciones del Sistema de Gestión de Calidad
-              </Text>
-            </div>
-          </Flex>
-          <Grid>
-            {[
-              { label: 'Total', value: stats.total, icon: IconFileText, color: 'blue' },
-              { label: 'Pendientes', value: stats.pendientes, icon: IconClock, color: 'yellow' },
-              { label: 'Autorizadas', value: stats.autorizadas, icon: IconCheck, color: 'green' },
-              { label: 'Rechazadas', value: stats.rechazadas, icon: IconX, color: 'red' },
-            ].map((k) => (
-              <Grid.Col key={k.label} span={{ base: 12, sm: 6, md: 3 }}>
-                <Card p='md' radius='md' withBorder style={{ backgroundColor: `var(--mantine-color-${k.color}-light)` }}>
-                  <Group>
-                    <k.icon size={24} color={`var(--mantine-color-${k.color}-light-color)`} />
-                    <div>
-                      <Text size='xs' c={`var(--mantine-color-${k.color}-light-color)`}>
-                        {k.label}
-                      </Text>
-                      <Text size='lg' fw={600}>
-                        {k.value}
-                      </Text>
-                    </div>
-                  </Group>
-                </Card>
-              </Grid.Col>
-            ))}
-          </Grid>
-        </Card>
+    <SgcPanelPage className={`${sgcPanelStyles.kit} ${sgcPanelStyles.extras}`}>
+      <SgcPanelHeader
+        crumbs={[{ title: 'Procesos', href: '/process' }, { title: 'Documentos', href: '/process/sgc-documental' }, { title: 'Autorizaciones' }]}
+        icon={<IconShieldCheck size={24} stroke={2} />}
+        title='Autorizaciones'
+        titleTestId='sgc-autorizaciones-titulo'
+        subtitle='Autoriza o rechaza las aprobaciones y verificaciones del Sistema de Gestión de Calidad'
+      />
+      <div className={sgcPanelStyles.content}>
+        <div className={sgcPanelStyles.statGrid}>
+          {[
+            { label: 'Total', value: stats.total, icon: IconFileText, tone: 'info' as const },
+            { label: 'Pendientes', value: stats.pendientes, icon: IconClock, tone: 'warning' as const },
+            { label: 'Autorizadas', value: stats.autorizadas, icon: IconCheck, tone: 'ok' as const },
+            { label: 'Rechazadas', value: stats.rechazadas, icon: IconX, tone: 'critical' as const },
+          ].map((k) => (
+            <SgcStatInfoTile key={k.label} icon={<k.icon size={20} stroke={2} />} label={k.label} value={k.value} tone={k.tone} />
+          ))}
+        </div>
 
         {(error || msg) && (
           <Alert icon={<IconAlertCircle size={20} />} title={msg?.ok ? 'Listo' : 'Error'} color={msg?.ok ? 'green' : 'red'} mb='md' data-testid='sgc-autorizaciones-mensaje'>
@@ -549,7 +505,7 @@ function AuthorizationBoard() {
           </Group>
         </Stack>
       </Modal>
-    </div>
+    </SgcPanelPage>
   );
 }
 

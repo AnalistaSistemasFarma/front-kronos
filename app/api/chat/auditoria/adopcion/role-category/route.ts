@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { canAuditAgents, getAuditScope } from "../../../../../../lib/chat/audit-access";
-import { badRequest, jsonNoStore, readJsonBody, rejectOversizedBody, resolveSessionUser, serverError, unauthorized } from "../../../../../../lib/chat/http";
+import { badRequest, jsonNoStore, readJsonBody, rejectOversizedBody, serverError, unauthorized } from "../../../../../../lib/chat/http";
+import { resolveAuditSessionUser } from "../../../../../../lib/agent-audit/step-up";
 import { RoleCategoryError, saveRoleCategory } from "../../../../../../lib/agent-audit/hiring-db";
 import { parseRoleCategoryInput } from "../../../../../../lib/agent-audit/role-category";
 
@@ -14,7 +15,7 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(request: NextRequest) {
   try {
-    const user = await resolveSessionUser();
+    const user = await resolveAuditSessionUser();
     if (!user) return unauthorized();
     if (!(await canAuditAgents(user.email)))
       return jsonNoStore({ error: "La auditoría de agentes está reservada a la administración." }, { status: 403 });

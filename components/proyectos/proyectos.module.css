@@ -35,6 +35,53 @@
   min-width: 0;
 }
 
+/*
+ * Breadcrumb on the left, actions on the right (2026-12-17). The right side used to be
+ * flex-shrink: 0, so with several agents in the usage meter it grew wider than the header,
+ * the breadcrumb shrank to zero and «Procesos» was painted under the «Ocultar menú» pill.
+ * Now the breadcrumb keeps a minimum width on desktop and clips, and the meter scrolls
+ * sideways inside the right side.
+ */
+.headerCrumbs {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  padding-block: 2px;
+}
+
+@media (min-width: 62em) {
+  .headerCrumbs {
+    min-width: min(16rem, 40%);
+  }
+}
+
+.headerRight {
+  display: flex;
+  justify-content: flex-end;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.headerActions {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.headerMeter {
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* Room for the focus ring of the pills, which the scroll box would clip. */
+  padding: 4px;
+  margin: -4px;
+}
+
+.headerMeter::-webkit-scrollbar {
+  display: none;
+}
+
 .truncar {
   min-width: 0;
   overflow: hidden;

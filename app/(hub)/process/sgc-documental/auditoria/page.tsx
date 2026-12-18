@@ -1,13 +1,14 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Alert, Badge, Button, Card, Checkbox, Group, Loader, Pagination, PasswordInput, Stack, Table, Tabs, Text, TextInput, Textarea } from '@mantine/core';
-import { IconAlertTriangle, IconCheck, IconFileSpreadsheet, IconFileTypeCsv, IconSearch, IconSignature } from '@tabler/icons-react';
+import { Alert, Anchor, Badge, Button, Card, Checkbox, Code, Group, Loader, Modal, Pagination, PasswordInput, SimpleGrid, Stack, Table, Tabs, Text, TextInput, Textarea } from '@mantine/core';
+import { IconAlertTriangle, IconCheck, IconFileSpreadsheet, IconFileTypeCsv, IconFileText, IconSearch, IconSignature } from '@tabler/icons-react';
 import SgcShell from '../../../../../components/sgc/SgcShell';
 import SgcSelect from '../../../../../components/sgc/SgcSelect';
 import { useSgcFetch } from '../../../../../components/sgc/useSgcFetch';
 import { SGC_SIGNATURE_AUTH_METHOD_LABEL, SGC_SIGNATURE_CONSENT } from '../../../../../lib/sgc/signature/consent';
 import type { SgcAuditTrailRow } from '../../../../../lib/sgc/auditTrail';
+import { prettyAuditJson } from '../../../../../lib/sgc/auditValues';
 import type { SgcAuditReviewListItem } from '../../../../../lib/sgc/db/companyAudit';
 import type { SgcCompanyAccess } from '../../../../../lib/sgc/permissions';
 
@@ -18,6 +19,8 @@ import type { SgcCompanyAccess } from '../../../../../lib/sgc/permissions';
  */
 
 const NOWRAP = { whiteSpace: 'nowrap' } as const;
+const VALUE_CELL = { minWidth: 200, maxWidth: 360, overflowWrap: 'anywhere', verticalAlign: 'top' } as const;
+const JSON_BLOCK = { maxHeight: '60vh', overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } as const;
 const PAGE_SIZES = ['25', '50', '100', '200'].map((v) => ({ value: v, label: `${v} por página` }));
 
 interface Filters {
@@ -40,7 +43,44 @@ function query(idCompany: number, f: Filters, extra: Record<string, string> = {}
   return p.toString();
 }
 
+/** PDF report (acta) of a signed review; same permission as this screen, and the download is audited. */
+function reportHref(idCompany: number, idReview: number): string {
+  return `/api/sgc/audit-trail/reviews/${idReview}/report?company=${idCompany}`;
+}
+
+/** Old or new value of an event: one line per changed field; empty when not applicable. */
+function ValueLines({ lines, testId }: { lines: string[]; testId: string }) {
+  return (
+    <Stack gap={2} data-testid={testId}>
+      {lines.map((l, i) => (
+        <Text key={i} size='xs'>{l}</Text>
+      ))}
+    </Stack>
+  );
+}
+
+/** Full old and new values (masked JSON) of one event. */
+function FullValuesModal({ event, onClose }: { event: SgcAuditTrailRow | null; onClose: () => void }) {
+  return (
+    <Modal opened={!!event} onClose={onClose} size='xl' title={event ? `${event.action} · ${event.entity}${event.entityId ? ` #${event.entityId}` : ''} · ${at(event.at)}` : ''}>
+      {event && (
+        <SimpleGrid cols={{ base: 1, md: 2 }} data-testid='sgc-auditoria-valores-completos'>
+          <Stack gap={4}>
+            <Text size='sm' fw={600}>Valor anterior</Text>
+            {event.beforeJson ? <Code block style={JSON_BLOCK}>{prettyAuditJson(event.beforeJson)}</Code> : <Text size='xs' c='dimmed'>No aplica.</Text>}
+          </Stack>
+          <Stack gap={4}>
+            <Text size='sm' fw={600}>Valor nuevo</Text>
+            {event.afterJson ? <Code block style={JSON_BLOCK}>{prettyAuditJson(event.afterJson)}</Code> : <Text size='xs' c='dimmed'>No aplica.</Text>}
+          </Stack>
+        </SimpleGrid>
+      )}
+    </Modal>
+  );
+}
+
 function AuditTrail({ company }: { company: SgcCompanyAccess }) {
+  const [full, setFull] = useState<SgcAuditTrailRow | null>(null);
   const [draft, setDraft] = useState<Filters>(EMPTY);
   const [applied, setApplied] = useState<Filters>(EMPTY);
   const [page, setPage] = useState(1);
@@ -100,7 +140,7 @@ function AuditTrail({ company }: { company: SgcCompanyAccess }) {
           No hay eventos para los filtros aplicados.
         </Text>
       ) : (
-        <Table.ScrollContainer minWidth={1000}>
+        <Table.ScrollContainer minWidth={1500}>
           <Table striped verticalSpacing='xs' data-testid='sgc-auditoria-tabla'>
             <Table.Thead>
               <Table.Tr>
@@ -110,6 +150,8 @@ function AuditTrail({ company }: { company: SgcCompanyAccess }) {
                 <Table.Th>Entidad</Table.Th>
                 <Table.Th>IP</Table.Th>
                 <Table.Th>Detalle</Table.Th>
+                <Table.Th>Valor anterior</Table.Th>
+                <Table.Th>Valor nuevo</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -121,6 +163,15 @@ function AuditTrail({ company }: { company: SgcCompanyAccess }) {
                   <Table.Td style={NOWRAP}><Text size='xs'>{e.entity}{e.entityId ? ` #${e.entityId}` : ''}</Text></Table.Td>
                   <Table.Td style={NOWRAP}><Text size='xs'>{e.ip ?? ''}</Text></Table.Td>
                   <Table.Td><Text size='xs'>{e.detail ?? ''}</Text></Table.Td>
+                  <Table.Td style={VALUE_CELL}><ValueLines lines={e.before} testId='sgc-auditoria-valor-anterior' /></Table.Td>
+                  <Table.Td style={VALUE_CELL}>
+                    <ValueLines lines={e.after} testId='sgc-auditoria-valor-nuevo' />
+                    {(e.beforeJson || e.afterJson) && (
+                      <Anchor component='button' type='button' size='xs' mt={4} onClick={() => setFull(e)} data-testid='sgc-auditoria-ver-completo'>
+                        Ver completo
+                      </Anchor>
+                    )}
+                  </Table.Td>
                 </Table.Tr>
               ))}
             </Table.Tbody>
@@ -132,6 +183,7 @@ function AuditTrail({ company }: { company: SgcCompanyAccess }) {
           <Pagination total={Math.ceil(total / Number(pageSize))} value={page} onChange={setPage} />
         </Group>
       )}
+      <FullValuesModal event={full} onClose={() => setFull(null)} />
     </Card>
   );
 }
@@ -143,7 +195,7 @@ function AuditReviews({ company }: { company: SgcCompanyAccess }) {
   const [password, setPassword] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<{ message: string; id: number } | null>(null);
 
   const sign = async () => {
     setSaving(true);
@@ -157,7 +209,7 @@ function AuditReviews({ company }: { company: SgcCompanyAccess }) {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error ?? 'No se pudo firmar la revisión.');
-      setDone(`Revisión firmada (${body.eventsCount} eventos revisados).`);
+      setDone({ message: `Revisión firmada (${body.eventsCount} eventos revisados).`, id: Number(body.id) });
       setForm({ periodFrom: '', periodTo: '', observations: '', conclusion: '' });
       setConsent(false);
       reviews.reload();
@@ -190,7 +242,16 @@ function AuditReviews({ company }: { company: SgcCompanyAccess }) {
           </Card>
           <PasswordInput label='Contraseña de SynerLink' description={SGC_SIGNATURE_AUTH_METHOD_LABEL} autoComplete='off' data-1p-ignore='true' data-lpignore='true' value={password} onChange={(e) => setPassword(e.currentTarget.value)} w={320} required data-testid='sgc-revision-contrasena' />
           {error && <Alert color='red' icon={<IconAlertTriangle size={16} />}>{error}</Alert>}
-          {done && <Alert color='green' icon={<IconCheck size={16} />}>{done}</Alert>}
+          {done && (
+            <Alert color='green' icon={<IconCheck size={16} />} data-testid='sgc-revision-firmada'>
+              <Group justify='space-between' gap='sm'>
+                <Text size='sm'>{done.message}</Text>
+                <Button component='a' href={reportHref(company.idCompany, done.id)} size='xs' variant='light' color='cyan' leftSection={<IconFileText size={16} />} data-testid='sgc-revision-acta-firmada'>
+                  Descargar acta (PDF)
+                </Button>
+              </Group>
+            </Alert>
+          )}
           <Group justify='flex-end'>
             <Button onClick={() => void sign()} loading={saving} disabled={!consent || !password} leftSection={<IconSignature size={16} />} data-testid='sgc-revision-firmar'>
               Firmar revisión
@@ -218,6 +279,7 @@ function AuditReviews({ company }: { company: SgcCompanyAccess }) {
                   <Table.Th>Observaciones</Table.Th>
                   <Table.Th>Conclusión</Table.Th>
                   <Table.Th>Integridad</Table.Th>
+                  <Table.Th>Acta</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -233,6 +295,11 @@ function AuditReviews({ company }: { company: SgcCompanyAccess }) {
                       <Badge color={r.intact ? 'green' : 'red'} variant='light' size='sm' title={`Huella: ${r.signatureHash}`}>
                         {r.intact ? 'Íntegra' : 'Alterada'}
                       </Badge>
+                    </Table.Td>
+                    <Table.Td style={NOWRAP}>
+                      <Button component='a' href={reportHref(company.idCompany, r.id)} size='xs' variant='light' color='cyan' leftSection={<IconFileText size={16} />} data-testid={`sgc-revision-acta-${r.id}`}>
+                        Descargar acta (PDF)
+                      </Button>
                     </Table.Td>
                   </Table.Tr>
                 ))}

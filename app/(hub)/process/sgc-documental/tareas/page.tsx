@@ -2,23 +2,18 @@
 
 import { Suspense, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import {
   ActionIcon,
   Alert,
-  Anchor,
   Badge,
   Box,
-  Breadcrumbs,
   Button,
   Card,
   Collapse,
-  Flex,
   Grid,
   Group,
   Loader,
   LoadingOverlay,
-  RingProgress,
   Stack,
   Table,
   Text,
@@ -26,12 +21,12 @@ import {
   Title,
 } from '@mantine/core';
 import SgcSelect from '../../../../../components/sgc/SgcSelect';
+import { SgcPanelHeader, SgcPanelPage, SgcProgressRingTile, SgcStatTile, sgcPanelStyles } from '../../../../../components/sgc/panel/SgcPanelUi';
 import {
   IconAlertCircle,
   IconBuilding,
   IconCalendarEvent,
   IconCheck,
-  IconChevronRight,
   IconCircleCheckFilled,
   IconClock,
   IconFilter,
@@ -126,32 +121,14 @@ function TaskBoard() {
 
   if (loading && !data) {
     return (
-      <div style={{ minHeight: '100vh', backgroundColor: 'var(--mantine-color-body)' }} className='flex items-center justify-center'>
-        <Group gap='sm'>
+      <SgcPanelPage>
+        <Group gap='sm' justify='center' mt='xl'>
           <Loader size='sm' />
           <Text c='dimmed'>Cargando...</Text>
         </Group>
-      </div>
+      </SgcPanelPage>
     );
   }
-
-  const breadcrumbItems = [
-    { title: 'Procesos', href: '/process' },
-    { title: 'Tareas documentales', href: '#' },
-    { title: 'Tarea', href: '#' },
-  ].map((item, index) =>
-    item.href !== '#' ? (
-      <Link key={index} href={item.href} passHref>
-        <Anchor component='span' className='hover:text-blue-600 transition-colors'>
-          {item.title}
-        </Anchor>
-      </Link>
-    ) : (
-      <Text key={index} component='span' c='dimmed'>
-        {item.title}
-      </Text>
-    )
-  );
 
   const count = (status: string) => all.filter((t) => t.status === status).length;
   const pending = count('sin_empezar') + count('abierta');
@@ -165,97 +142,43 @@ function TaskBoard() {
     setApplied(next);
   };
 
+  const tiles = [
+    { label: 'Total Asignado', value: all.length, hint: `${all.length} tareas`, icon: IconTicket, tone: 'info' as const, status: 'todas', aria: 'Mostrar todas las tareas' },
+    { label: 'Tareas Pendientes', value: pending, icon: IconListCheck, tone: 'violet' as const, status: 'pendientes', aria: 'Filtrar tareas pendientes' },
+    { label: 'Completadas', value: count('resuelta'), icon: IconCheck, tone: 'ok' as const, status: 'resuelta', aria: 'Filtrar tareas completadas' },
+  ];
+
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: 'var(--mantine-color-body)' }}>
-      {/* S14 (SGC-REQ-032): cabecera igual a la de «Solicitudes y Tareas Asignadas» de SynerLink desde el #4f12039 (título adaptable al celular). */}
-      <div className='max-w-7xl mx-auto py-4 px-3 sm:py-8 sm:px-6 lg:px-8'>
-        <Card shadow='sm' p={{ base: 'md', sm: 'xl' }} radius='md' withBorder mb='6' data-testid='bandeja-cabecera'>
-          <Breadcrumbs separator={<IconChevronRight size={16} />} className='mb-4'>
-            {breadcrumbItems}
-          </Breadcrumbs>
+    <SgcPanelPage className={`${sgcPanelStyles.kit} ${sgcPanelStyles.extras}`}>
+      {/* 2026-12-17: Panel kit header and stat tiles, the same as «Solicitudes y Tareas Asignadas» of SynerLink today. */}
+      <div data-testid='bandeja-cabecera'>
+        <SgcPanelHeader
+          crumbs={[{ title: 'Procesos', href: '/process' }, { title: 'Documentos', href: '/process/sgc-documental' }, { title: 'Tareas documentales' }]}
+          icon={<IconTicket size={24} stroke={2} />}
+          title='Tareas documentales'
+          titleTestId='bandeja-titulo'
+          subtitle='Gestión de Tareas documentales asignadas a ti'
+        />
+        <div className={sgcPanelStyles.statGrid}>
+          {tiles.map((k) => (
+            <SgcStatTile
+              key={k.label}
+              icon={<k.icon size={20} stroke={2} />}
+              label={k.label}
+              value={k.value}
+              hint={k.hint}
+              tone={k.tone}
+              active={(applied.status || 'todas') === k.status}
+              onClick={() => filterByStatus(k.status)}
+              ariaLabel={k.aria}
+              testId='bandeja-indicador'
+            />
+          ))}
+          <SgcProgressRingTile label='Avance de tareas' done={done} total={live} percent={progress} />
+        </div>
+      </div>
 
-          <Flex direction={{ base: 'column', sm: 'row' }} justify='space-between' align={{ base: 'stretch', sm: 'center' }} gap='md' mb='md'>
-            <div style={{ minWidth: 0 }}>
-              <Title order={1} fz={{ base: 24, sm: 30 }} lh={1.2} className='font-bold mb-2 flex items-center gap-2 sm:gap-3' data-testid='bandeja-titulo'>
-                <IconTicket size={28} className='text-blue-600 shrink-0' />
-                Tareas documentales
-              </Title>
-              <Text size='md' c='dimmed'>
-                Gestión de Tareas documentales asignadas a ti
-              </Text>
-            </div>
-          </Flex>
-
-          <Grid columns={10}>
-            {[
-              { label: 'Total Asignado', value: all.length, sub: `${all.length} tareas`, icon: IconTicket, color: 'blue', status: 'todas', aria: 'Mostrar todas las tareas' },
-              { label: 'Tareas Pendientes', value: pending, icon: IconListCheck, color: 'violet', status: 'pendientes', aria: 'Filtrar tareas pendientes' },
-              { label: 'Completadas', value: count('resuelta'), icon: IconCheck, color: 'green', status: 'resuelta', aria: 'Filtrar tareas completadas' },
-            ].map((k) => (
-              <Grid.Col key={k.label} span={{ base: 10, sm: 5, md: 2 }}>
-                <Card
-                  p='md'
-                  radius='md'
-                  withBorder
-                  role='button'
-                  aria-label={k.aria}
-                  onClick={() => filterByStatus(k.status)}
-                  style={{
-                    cursor: 'pointer',
-                    backgroundColor: `var(--mantine-color-${k.color}-light)`,
-                    borderColor: (applied.status || 'todas') === k.status ? `var(--mantine-color-${k.color}-filled)` : 'transparent',
-                    borderWidth: 2,
-                    transition: 'border-color 150ms ease',
-                  }}
-                  data-testid='bandeja-indicador'
-                >
-                  <Group wrap='nowrap'>
-                    <k.icon size={24} color={`var(--mantine-color-${k.color}-light-color)`} />
-                    <div>
-                      <Text size='xs' c={`var(--mantine-color-${k.color}-light-color)`}>
-                        {k.label}
-                      </Text>
-                      <Text size='lg' fw={600}>
-                        {k.value}
-                      </Text>
-                      {k.sub && (
-                        <Text size='xs' c='dimmed'>
-                          {k.sub}
-                        </Text>
-                      )}
-                    </div>
-                  </Group>
-                </Card>
-              </Grid.Col>
-            ))}
-            <Grid.Col span={{ base: 10, sm: 5, md: 2 }}>
-              <Card p='md' radius='md' withBorder>
-                <Group wrap='nowrap'>
-                  <RingProgress
-                    size={56}
-                    thickness={6}
-                    roundCaps
-                    sections={[{ value: progress, color: progress === 100 ? 'green' : 'blue' }]}
-                    label={
-                      <Text size='xs' ta='center' fw={700}>
-                        {progress}%
-                      </Text>
-                    }
-                  />
-                  <div>
-                    <Text size='xs' c='dimmed'>
-                      Avance de tareas
-                    </Text>
-                    <Text size='lg' fw={600}>
-                      {done}/{live}
-                    </Text>
-                  </div>
-                </Group>
-              </Card>
-            </Grid.Col>
-          </Grid>
-        </Card>
-
+      <div className={sgcPanelStyles.content} style={{ marginTop: 20 }}>
         {error && (
           <Alert icon={<IconAlertCircle size={20} />} title='Error' color='red' mb='md' className='border-red-200 bg-red-50'>
             {error}
@@ -432,7 +355,7 @@ function TaskBoard() {
           </div>
         </Card>
       </div>
-    </div>
+    </SgcPanelPage>
   );
 }
 

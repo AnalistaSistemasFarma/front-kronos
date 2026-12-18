@@ -354,10 +354,10 @@ export function assertDraftBaseVersion(state: OrionDraftState, baseVersion?: str
 }
 
 /**
- * Registra una versión subida por el elaborador. Tras una devolución, subir la corrección
- * vuelve el documento a "En elaboración". En validación solo se sube en la fase de corrección
- * y, sin doble validación, esa versión deja el Word validado (cuenta como el "lo valido" de
- * quien pidió la corrección). Ya validado, cada versión nueva conserva la validación.
+ * Records a version uploaded by the preparer. After a return, uploading the correction moves the
+ * document back to "En elaboración". During internal validation a version is uploaded only in the
+ * correction phase; it does not validate anything: the preparer then sends it and whoever asked
+ * for the correction reviews it (2026-12-16). Once validated, each new version keeps the validation.
  */
 export function applyDraftNewVersion(
   state: OrionDraftState,
@@ -396,32 +396,13 @@ export function applyDraftNewVersion(
     if (draftReviewPhase(state) !== 'correccion' || !state.internalReview) {
       throw draftError('Nadie pidió corrección: no hace falta subir otra versión.', 409);
     }
-    // Sin doble validación: subir la versión corregida cuenta como el "lo valido" de quien pidió
-    // la corrección. Quien ya aprobó conserva su aprobación y el Word queda validado.
-    const review = state.internalReview;
+    // The corrected version does NOT validate the Word (2026-12-16): it stays in correction until
+    // the preparer sends it, and then whoever asked for the correction reviews and approves it.
+    // internalReview keeps the reviewed version, so draftCorrectionUploaded() turns true.
     return {
       ...state,
-      status: 'VALIDADO_INTERNO',
       versionLabel: label,
       versions: [...state.versions, { ...params.version, label, kind: 'elaboracion' }],
-      internalReview: {
-        ...review,
-        status: 'APROBADO',
-        versionLabel: label,
-        approvedAt: now,
-        approvals: review.approvals.map((a) =>
-          a.decision === 'DEVUELTO'
-            ? {
-                ...a,
-                decision: 'APROBADO' as const,
-                decidedAt: now,
-                approvedVersion: label,
-                correctedIn: label,
-                autoApprovedIn: label,
-              }
-            : a
-        ),
-      },
       updatedAt: now,
     };
   }
@@ -474,7 +455,9 @@ export function applyDraftSelfApproval(
   if (state.status !== 'EN_VALIDACION_INTERNA' || !review) return state;
   let changed = false;
   const approvals = review.approvals.map((a) => {
-    if (a.decision !== 'PENDIENTE' || !isSameValidator(a, actor.email, actor.userId)) return a;
+    // A correction this validator asked for is never approved by sending it (2026-12-16).
+    const reviewsCorrection = Boolean(a.correctedIn) && a.correctedIn === state.versionLabel;
+    if (a.decision !== 'PENDIENTE' || reviewsCorrection || !isSameValidator(a, actor.email, actor.userId)) return a;
     changed = true;
     return {
       ...a,
@@ -498,8 +481,9 @@ export function applyDraftSelfApproval(
 }
 
 /**
- * "Enviar corrección a los validadores": cierra la fase de corrección. Todos los validadores
- * vuelven a revisar la versión nueva (quien pidió corrección la ve marcada como "Corregido en").
+ * "Enviar corrección a los validadores": closes the correction phase (2026-12-16, Juan Fonseca).
+ * Only the validators who asked for a correction review the new version (marked "Corregido en");
+ * the ones who already approved keep their approval and do not review again.
  */
 export function applyDraftResendInternal(
   state: OrionDraftState,
@@ -523,9 +507,7 @@ export function applyDraftResendInternal(
       versionLabel: label,
       round: (review.round ?? 1) + 1,
       approvals: review.approvals.map((a) =>
-        a.decision === 'DEVUELTO'
-          ? { ...a, decision: 'PENDIENTE' as const, correctedIn: label }
-          : { ...a, decision: 'PENDIENTE' as const }
+        a.decision === 'DEVUELTO' ? { ...a, decision: 'PENDIENTE' as const, correctedIn: label } : a
       ),
     },
     updatedAt: now,

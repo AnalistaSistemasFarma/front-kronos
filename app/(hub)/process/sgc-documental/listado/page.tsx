@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Alert, Badge, Button, Card, Group, Loader, Table, Text, TextInput } from '@mantine/core';
 import SgcSelect from '../../../../../components/sgc/SgcSelect';
-import { IconAlertTriangle, IconBuildingCommunity, IconFileSpreadsheet, IconFileTypePdf, IconFileUpload, IconHierarchy2, IconSearch } from '@tabler/icons-react';
+import { IconAlertTriangle, IconBuildingCommunity, IconFileSpreadsheet, IconFileTypePdf, IconFileUpload, IconHierarchy2, IconSearch, IconListDetails } from '@tabler/icons-react';
 import { SgcMyCopies } from '../../../../../components/sgc/SgcUncontrolledCopies';
 import SgcShell from '../../../../../components/sgc/SgcShell';
 import { SgcConfidentialityBadge, SgcDocumentCode, SgcReviewBadge, SgcStatusBadge } from '../../../../../components/sgc/SgcBadges';
@@ -235,6 +235,7 @@ function ListadoMaestro({ company }: { company: SgcCompanyAccess }) {
 export default function ListadoMaestroPage() {
   return (
     <SgcShell
+      icon={<IconListDetails size={24} stroke={2} />}
       section='Listado maestro'
       subtitle='Documentos controlados vigentes, con código y versión'
       actions={(company) => (

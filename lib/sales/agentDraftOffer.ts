@@ -9,6 +9,7 @@ import { validateLines } from './linesValidate';
 import { applyOfferOptions, buildOfferDraftPayload, buildQuotationPayload, sanitizeOfferLine, validateOffer, type OfferHeader, type OfferLine } from './offer';
 import { createDraftOfferRequest } from './offerFlow';
 import { searchPath, searchRows } from './search';
+import { enforceServiceCoding } from './serviceCodingServer';
 
 /**
  * Sales offer DRAFT created by a SynerLink assistant on behalf of a person (Nicolás Rivera, 2026-12-14,
@@ -154,6 +155,8 @@ export interface AgentOfferDeps {
   createDraftOfferRequest: typeof createDraftOfferRequest;
   today: () => string;
   now: () => Date;
+  /** Service codes and automatic discounts (companies with service_coding_enabled only). */
+  enforceServiceCoding?: typeof enforceServiceCoding;
 }
 
 /** Who is asking, proven by a chat message (shared with the bulk submit, agentSubmitDrafts.ts). */
@@ -307,10 +310,8 @@ export async function createAgentDraftOffer(input: AgentOfferInput, deps: AgentO
       const errors = [...checked.errors.map((e) => ({ field: `DocumentLines[${e.row - 1}]`, error: e.error })), ...checked.pending.map((p) => ({ field: `DocumentLines[${p.row - 1}]`, error: 'Artículo no identificado.' }))];
       throw new AgentOfferRejection('Hay líneas que no pasan la validación de SAP. No se creó la oferta.', 422, errors);
     }
-    const lines: OfferLine[] = applyOfferOptions(
-      checked.lines.sort((a, b) => Number(a.row) - Number(b.row)).map((l) => sanitizeOfferLine(l)),
-      opts
-    );
+    const sanitized = checked.lines.sort((a, b) => Number(a.row) - Number(b.row)).map((l) => sanitizeOfferLine(l));
+    let lines: OfferLine[] = applyOfferOptions(sanitized, opts);
     const header: OfferHeader = {
       CardCode: cardCode,
       DocDueDate: String(input.header.DocDueDate ?? ''),
@@ -323,6 +324,13 @@ export async function createAgentDraftOffer(input: AgentOfferInput, deps: AgentO
     };
     const errors = validateOffer(header, lines, today, opts);
     if (errors.length) throw new AgentOfferRejection('Datos inválidos. No se creó la oferta.', 422, errors);
+    if (conf.serviceCodingEnabled) {
+      const coded = await (deps.enforceServiceCoding ?? enforceServiceCoding)({
+        sap, companyId: input.companyId, conf, cardCode, shipToCode: header.ShipToCode, lines, typedDescriptions: sanitized.map((l) => l.ItemDescription), today,
+      });
+      if (coded.errors.length) throw new AgentOfferRejection(coded.errors[0].error, 422, coded.errors);
+      lines = coded.lines;
+    }
     if (input.validateOnly) {
       return {
         validateOnly: true,

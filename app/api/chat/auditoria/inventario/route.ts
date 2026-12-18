@@ -1,13 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { agentInScope, canAuditAgents, getAuditScope } from '../../../../../lib/chat/audit-access';
-import {
-  badRequest,
-  jsonNoStore,
-  NO_STORE,
-  resolveSessionUser,
-  serverError,
-  unauthorized,
-} from '../../../../../lib/chat/http';
+import { badRequest, jsonNoStore, NO_STORE, serverError, unauthorized } from '../../../../../lib/chat/http';
+import { resolveAuditSessionUser } from '../../../../../lib/agent-audit/step-up';
 import { isCollectorRequest } from '../../../../../lib/agent-audit/collector-auth';
 import {
   InventoryValidationError,
@@ -50,7 +44,7 @@ const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
 export async function GET() {
   try {
-    const user = await resolveSessionUser();
+    const user = await resolveAuditSessionUser();
     if (!user) return unauthorized();
 
     if (!(await canAuditAgents(user.email))) {

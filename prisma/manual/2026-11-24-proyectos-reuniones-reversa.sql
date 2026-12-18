@@ -48,7 +48,8 @@ BEGIN TRY
   IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'chat_project_event_via_ck' AND definition LIKE N'%reunion%')
   BEGIN
     ALTER TABLE [dbo].[chat_project_event] DROP CONSTRAINT [chat_project_event_via_ck];
-    IF EXISTS (SELECT 1 FROM [dbo].[chat_project_event] WHERE [entity] = N'reunion')
+    -- 2026-12-17: any kept row outside the restored list ('reunion', or a later entity such as 'file') needs NOCHECK.
+    IF EXISTS (SELECT 1 FROM [dbo].[chat_project_event] WHERE [entity] NOT IN (N'tarea', N'solicitud', N'propuesta', N'concesion'))
       EXEC(N'ALTER TABLE [dbo].[chat_project_event] WITH NOCHECK ADD CONSTRAINT [chat_project_event_via_ck]
         CHECK ([via] IN (N''web'', N''puente'', N''mcp'') AND [entity] IN (N''tarea'', N''solicitud'', N''propuesta'', N''concesion''));');
     ELSE

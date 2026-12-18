@@ -9,13 +9,13 @@ import { Table } from '@tiptap/extension-table';
 import TableRow from '@tiptap/extension-table-row';
 import TableHeader from '@tiptap/extension-table-header';
 import TableCell from '@tiptap/extension-table-cell';
-import { ActionIcon, Alert, Anchor, Badge, Breadcrumbs, Button, Card, Code, Divider, FileInput, Group, Loader, Table as MTable, Text, TextInput, Title, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Anchor, Badge, Button, Card, Code, Divider, FileInput, Group, Loader, Table as MTable, Text, TextInput, Tooltip } from '@mantine/core';
+import { SgcPanelHeader, SgcPanelPage, sgcPanelStyles } from '../panel/SgcPanelUi';
 import {
   IconAlertCircle,
   IconArrowLeft,
   IconBold,
   IconCheck,
-  IconChevronRight,
   IconDeviceFloppy,
   IconFileDescription,
   IconH1,
@@ -207,18 +207,20 @@ export default function SgcDraftEditor({ idRequest }: { idRequest: number }) {
 
   if (meta.loading && !meta.data) {
     return (
-      <div className='min-h-screen flex items-center justify-center'>
-        <Loader size='sm' />
-      </div>
+      <SgcPanelPage>
+        <Group justify='center' mt='xl'>
+          <Loader size='sm' />
+        </Group>
+      </SgcPanelPage>
     );
   }
   if (meta.error || !meta.data) {
     return (
-      <div className='max-w-5xl mx-auto py-8 px-4'>
+      <SgcPanelPage className={`${sgcPanelStyles.kit} ${sgcPanelStyles.extras}`}>
         <Alert color='red' icon={<IconAlertCircle size={16} />} title='Error'>
           {meta.error ?? 'No se encontró la solicitud.'}
         </Alert>
-      </div>
+      </SgcPanelPage>
     );
   }
   const d = meta.data;
@@ -226,52 +228,39 @@ export default function SgcDraftEditor({ idRequest }: { idRequest: number }) {
   const back = backTarget.href;
 
   return (
-    <div className='app-canvas'>
-      <div className='max-w-5xl mx-auto py-8 px-4 sm:px-6 lg:px-8'>
-        <Card shadow='sm' p='xl' radius='md' withBorder mb='6'>
-          <Breadcrumbs separator={<IconChevronRight size={16} />} className='mb-4'>
-            <Anchor component={Link} href='/process'>
-              Procesos
-            </Anchor>
-            <Anchor component={Link} href={back}>
-              {backTarget.crumb}
-            </Anchor>
-            <Text c='dimmed'>Borrador</Text>
-          </Breadcrumbs>
-          <Group justify='space-between' align='flex-start'>
-            <div>
-              <Title order={1} className='text-2xl font-bold mb-1 flex items-center gap-3' data-testid='sgc-borrador-titulo'>
-                <IconFileDescription size={28} className='text-blue-6' />
-                Borrador · Solicitud #{idRequest}
-              </Title>
-              <Text size='sm' c='dimmed'>
-                {d.document ? `${d.document.code} · ${d.document.title}` : d.request.subject}
-              </Text>
-            </div>
-            <Group gap='xs'>
-              {loaded?.number ? (
-                <Badge variant='light' data-testid='sgc-borrador-revision'>
-                  Revisión {loaded.number}
-                </Badge>
-              ) : (
-                <Badge variant='light' color='gray'>
-                  Sin guardar
-                </Badge>
-              )}
-              {!editable && <Badge color='gray'>Solo consulta</Badge>}
-            </Group>
+    <SgcPanelPage className={`${sgcPanelStyles.kit} ${sgcPanelStyles.extras}`}>
+      <SgcPanelHeader
+        crumbs={[{ title: 'Procesos', href: '/process' }, { title: backTarget.crumb, href: back }, { title: 'Borrador' }]}
+        icon={<IconFileDescription size={24} stroke={2} />}
+        title={`Borrador · Solicitud #${idRequest}`}
+        titleTestId='sgc-borrador-titulo'
+        subtitle={d.document ? `${d.document.code} · ${d.document.title}` : d.request.subject}
+        actions={
+          <Group gap='xs'>
+            {loaded?.number ? (
+              <Badge variant='light' data-testid='sgc-borrador-revision'>
+                Revisión {loaded.number}
+              </Badge>
+            ) : (
+              <Badge variant='light' color='gray'>
+                Sin guardar
+              </Badge>
+            )}
+            {!editable && <Badge color='gray'>Solo consulta</Badge>}
           </Group>
-          {loaded?.sha256 && (
-            <Text size='xs' c='dimmed' mt='xs'>
-              SHA-256 de la revisión: <Code>{loaded.sha256}</Code>
-            </Text>
-          )}
-          {msg && (
-            <Alert mt='sm' color={msg.ok ? 'green' : 'red'} icon={msg.ok ? <IconCheck size={16} /> : <IconAlertCircle size={16} />} data-testid='sgc-borrador-mensaje'>
-              {msg.text}
-            </Alert>
-          )}
-        </Card>
+        }
+      />
+      <div className={sgcPanelStyles.content}>
+        {loaded?.sha256 && (
+          <Text size='xs' c='dimmed'>
+            SHA-256 de la revisión: <Code>{loaded.sha256}</Code>
+          </Text>
+        )}
+        {msg && (
+          <Alert color={msg.ok ? 'green' : 'red'} icon={msg.ok ? <IconCheck size={16} /> : <IconAlertCircle size={16} />} data-testid='sgc-borrador-mensaje'>
+            {msg.text}
+          </Alert>
+        )}
 
         {minorMode && (
           <Alert color='orange' variant='light' mb='6' title='Revisión menor de Calidad' data-testid='sgc-revision-menor-aviso'>
@@ -403,6 +392,6 @@ export default function SgcDraftEditor({ idRequest }: { idRequest: number }) {
           </Group>
         </Card>
       </div>
-    </div>
+    </SgcPanelPage>
   );
 }

@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import { SimpleGrid, Tabs, Text } from '@mantine/core';
 import {
   IconBook2,
   IconBuildingCommunity,
@@ -24,12 +23,15 @@ import {
   IconStethoscope,
 } from '@tabler/icons-react';
 import SgcModuleCard, { type SgcModuleCardProps } from '../../../../components/sgc/SgcModuleCard';
+import { sgcPanelStyles } from '../../../../components/sgc/panel/SgcPanelUi';
+import { PanelSection } from '../../../../components/ui/panel/Panel';
+import SgcNewDocumentButton from '../../../../components/sgc/SgcNewDocumentButton';
 import SgcPendingBoard from '../../../../components/sgc/SgcPendingBoard';
 import SgcShell from '../../../../components/sgc/SgcShell';
 import { sgcHref } from '../../../../components/sgc/useSgcCompany';
 import { useSgcFetch } from '../../../../components/sgc/useSgcFetch';
 import { SGC_BASE_URL } from '../../../../lib/sgc/constants';
-import type { SgcCompanyAccess } from '../../../../lib/sgc/permissions';
+import { canCreateDocumentRequest, type SgcCompanyAccess } from '../../../../lib/sgc/permissions';
 
 /**
  * SGC documental — página de entrada (tablero de accesos).
@@ -39,19 +41,22 @@ import type { SgcCompanyAccess } from '../../../../lib/sgc/permissions';
  * referencia (pestañas por dimensión del SGC y tablero de accesos), pero con
  * la línea de diseño GSS/SynerLink. Solo ve el módulo quien tenga el permiso
  * en una empresa ACTIVA en el SGC (al inicio, solo One Latam Pharma).
+ *
+ * 2026-12-17: on the SynerLink Panel kit (same standard as the biomedical module). The access cards are grouped in
+ * three sections that follow the original order: consultation, Quality Assurance only, and the document flow.
+ * The dimension tabs (change control, CAPA, audit, training) were removed: they were always disabled placeholders
+ * with no panel or route (Nicolás Rivera, 2026-12-17). Add a tab bar back when a second dimension really exists.
  */
 
-const DIMENSIONES = [
-  { value: 'documentos', label: 'Documentos', enabled: true },
-  { value: 'cambios', label: 'Control de cambios', enabled: false },
-  { value: 'mejora', label: 'Mejora (CAPA)', enabled: false },
-  { value: 'auditoria', label: 'Auditoría', enabled: false },
-  { value: 'capacitacion', label: 'Capacitación', enabled: false },
-] as const;
+interface AccessGroups {
+  consultation: SgcModuleCardProps[];
+  quality: SgcModuleCardProps[];
+  flow: SgcModuleCardProps[];
+}
 
-function accesosDocumentos(company: SgcCompanyAccess, selfSignature = false, generator = false): SgcModuleCardProps[] {
+function documentAccessGroups(company: SgcCompanyAccess, selfSignature = false, generator = false): AccessGroups {
   const id = company.idCompany;
-  const cards: SgcModuleCardProps[] = [
+  const consultation: SgcModuleCardProps[] = [
     {
       title: 'Listado maestro',
       description: 'Documentos vigentes por área y proceso, con código y versión siempre visibles.',
@@ -142,8 +147,9 @@ function accesosDocumentos(company: SgcCompanyAccess, selfSignature = false, gen
       ...(company.canQuality ? { badge: 'Calidad decide' } : {}),
     },
   ];
+  const quality: SgcModuleCardProps[] = [];
   if (company.canQuality) {
-    cards.push(
+    quality.push(
       {
         title: 'Carga de documentos vigentes',
         description: 'Alta administrativa de los documentos vigentes con su PDF controlado.',
@@ -180,7 +186,7 @@ function accesosDocumentos(company: SgcCompanyAccess, selfSignature = false, gen
       }
     );
   }
-  cards.push(
+  const flow: SgcModuleCardProps[] = [
     {
       title: 'Solicitudes documentales',
       description: 'Nuevo documento, nueva versión o modificación de un vigente.',
@@ -223,46 +229,56 @@ function accesosDocumentos(company: SgcCompanyAccess, selfSignature = false, gen
       sprint: 'Sprint 3',
       href: sgcHref(`${SGC_BASE_URL}/${company.canQuality ? 'firmas' : 'tareas'}`, id),
       ...(company.canQuality ? { badge: 'Calidad' } : {}),
-    }
+    },
+  ];
+  return { consultation, quality, flow };
+}
+
+function CardGrid({ cards }: { cards: SgcModuleCardProps[] }) {
+  return (
+    <div className={sgcPanelStyles.moduleGrid}>
+      {cards.map((a) => (
+        <SgcModuleCard key={a.title} {...a} />
+      ))}
+    </div>
   );
-  return cards;
 }
 
 function DocumentCards({ company }: { company: SgcCompanyAccess }) {
   const own = useSgcFetch<{ enabled: boolean }>(`/api/sgc/signature/own?company=${company.idCompany}`);
   const generator = useSgcFetch<{ enabled: boolean }>(`/api/sgc/generator?company=${company.idCompany}`);
+  const groups = documentAccessGroups(company, Boolean(own.data?.enabled), Boolean(generator.data?.enabled));
   return (
-    <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing='lg'>
-      {accesosDocumentos(company, Boolean(own.data?.enabled), Boolean(generator.data?.enabled)).map((a) => (
-        <SgcModuleCard key={a.title} {...a} />
-      ))}
-    </SimpleGrid>
+    <div>
+      <PanelSection title='Consulta' hint='Documentos vigentes, mapas y vencimientos'>
+        <CardGrid cards={groups.consultation} />
+      </PanelSection>
+      {groups.quality.length > 0 && (
+        <PanelSection title='Aseguramiento de Calidad' hint='Solo para Calidad'>
+          <CardGrid cards={groups.quality} />
+        </PanelSection>
+      )}
+      <PanelSection title='Flujo documental' hint='Solicitudes, tareas, autorizaciones y firma'>
+        <CardGrid cards={groups.flow} />
+      </PanelSection>
+    </div>
   );
 }
 
 export default function SgcDocumentalPage() {
   return (
-    <SgcShell>
+    // 2026-12-18: «Nuevo documento» in the header opens the new document request form (same permission as the server).
+    <SgcShell actions={(company) => (canCreateDocumentRequest(company) ? <SgcNewDocumentButton company={company} /> : null)}>
       {(company) => (
-        <Tabs defaultValue='documentos' keepMounted={false}>
-          <Tabs.List mb='lg'>
-            {DIMENSIONES.map((d) => (
-              <Tabs.Tab key={d.value} value={d.value} disabled={!d.enabled}>
-                {d.label}
-              </Tabs.Tab>
-            ))}
-          </Tabs.List>
-
-          <Tabs.Panel value='documentos'>
-            {/* Sprint 9: «Mis pendientes del SGC» (avisos dentro de la app en lugar de correos). */}
-            <SgcPendingBoard idCompany={company.idCompany} />
-            <DocumentCards company={company} />
-            <Text size='xs' c='dimmed' mt='lg'>
-              Módulo en construcción por sprints. Las demás dimensiones del SGC se habilitan con los
-              siguientes flujos validados.
-            </Text>
-          </Tabs.Panel>
-        </Tabs>
+        <div className={sgcPanelStyles.hub} data-testid='sgc-hub'>
+          {/* Sprint 9: «Mis pendientes del SGC» (in-app notices instead of e-mails). */}
+          <SgcPendingBoard idCompany={company.idCompany} />
+          <DocumentCards company={company} />
+          <p className={sgcPanelStyles.footNote}>
+            Módulo en construcción por sprints. Las demás dimensiones del SGC se habilitan con los siguientes flujos
+            validados.
+          </p>
+        </div>
       )}
     </SgcShell>
   );

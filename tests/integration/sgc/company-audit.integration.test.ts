@@ -1,11 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '../../../app/generated/prisma';
 import { SGC_AUDIT_ACTIONS } from '../../../lib/sgc/audit';
 import { auditEventsSha256, bogotaDayStart, type SgcAuditTrailFilters } from '../../../lib/sgc/auditTrail';
+import { SGC_PROCESS_NAME, SGC_SUBPROCESS_NAMES, SGC_SUBPROCESS_URLS } from '../../../lib/sgc/constants';
 import { getCatalogs } from '../../../lib/sgc/db/catalogs';
-import { exportCompanyAudit, listAuditReviews, queryCompanyAudit, signAuditReview } from '../../../lib/sgc/db/companyAudit';
+import { buildAuditReviewReport, exportCompanyAudit, listAuditReviews, queryCompanyAudit, signAuditReview } from '../../../lib/sgc/db/companyAudit';
 import { SGC_REAUTH_MAX_FAILURES } from '../../../lib/sgc/signature/reauth';
 
 /**
@@ -42,6 +44,14 @@ describe.skipIf(!url)('SGC · company audit trail and signed periodic review wit
     action: null,
     ...extra,
   });
+  // The HTML renderer (Chromium) is replaced by pdf-lib here; the HTML itself is tested in lib/sgc/__tests__/auditReviewReport.test.ts.
+  const renderedHtml: string[] = [];
+  const toPdf = async (html: string) => {
+    renderedHtml.push(html);
+    const doc = await PDFDocument.create();
+    doc.addPage();
+    return doc.save();
+  };
   const seeded: { id: bigint; at: Date; actor: string | null; action: string }[] = [];
 
   beforeAll(async () => {
@@ -53,7 +63,14 @@ describe.skipIf(!url)('SGC · company audit trail and signed periodic review wit
       IF NOT EXISTS (SELECT 1 FROM [dbo].[company] WHERE id_company = ${CO}) INSERT INTO [dbo].[company] (id_company, company) VALUES (${CO}, N'COMPANY AUDIT 127 CI');
       SET IDENTITY_INSERT [dbo].[company] OFF;`);
     await prisma.sgcCompanyConfig.upsert({ where: { id_company: CO }, create: { id_company: CO, is_active: true, storage_root: 'SGC/AUD127', activated_by: 'ci', activated_at: new Date() }, update: { is_active: true } });
-    await prisma.user.create({ data: { email: E.quality, name: 'QUALITY AUDIT 127' } });
+    const qualityUser = await prisma.user.create({ data: { email: E.quality, name: 'QUALITY AUDIT 127' } });
+    // Quality grant of the company and an SGC position, for the reviewer role in the review report.
+    const proc = await prisma.process.create({ data: { process: `${SGC_PROCESS_NAME} (AUDIT 127 CI)` } });
+    const qualitySub = await prisma.subprocess.create({ data: { subprocess: SGC_SUBPROCESS_NAMES.calidad, subprocess_url: SGC_SUBPROCESS_URLS.calidad, id_process: proc.id_process } });
+    const qualityCompanyUser = await prisma.companyUser.create({ data: { id_company: CO, id_user: qualityUser.id } });
+    await prisma.subprocessUserCompany.create({ data: { id_subprocess: qualitySub.id_subprocess, id_company_user: qualityCompanyUser.id_company_user } });
+    const position = await prisma.cargo.create({ data: { nombre_normalizado: 'QUALITY LEAD AUDIT 127 CI' } });
+    await prisma.sgcCargoMember.create({ data: { id_company: CO, id_cargo: position.id_cargo, user_email: E.quality, added_by: 'ci', reason: 'Company audit integration test.' } });
     await prisma.$executeRawUnsafe(manual('2026-09-30-sgc-s1-maestros-olp.sql').replace('DECLARE @IdCompany INT = 3;', `DECLARE @IdCompany INT = ${CO};`));
     const cat = await getCatalogs(prisma, CO);
     const doc = await prisma.sgcDocument.create({
@@ -67,9 +84,9 @@ describe.skipIf(!url)('SGC · company audit trail and signed periodic review wit
       },
     });
     const events = [
-      { occurred_at: new Date('2026-11-02T15:00:00.000Z'), actor_email: E.author, action: 'documento.creado', entity: 'document', entity_id: String(doc.id_document), detail: 'Document created.' },
-      { occurred_at: new Date('2026-11-03T16:00:00.000Z'), actor_email: E.approver, action: 'solicitud.aprobada', entity: 'request', entity_id: '9127', detail: `Approval of ${DOC_CODE}.` },
-      { occurred_at: new Date('2026-11-20T17:00:00.000Z'), actor_email: E.author, action: 'tarea.firmada', entity: 'task', entity_id: '7127', detail: '=HYPERLINK("x") formula-like detail' },
+      { occurred_at: new Date('2026-11-02T15:00:00.000Z'), actor_email: E.author, action: 'documento.creado', entity: 'document', entity_id: String(doc.id_document), detail: 'Document created.', before_json: null, after_json: JSON.stringify({ code: DOC_CODE, status: 'BORRADOR' }) },
+      { occurred_at: new Date('2026-11-03T16:00:00.000Z'), actor_email: E.approver, action: 'solicitud.aprobada', entity: 'request', entity_id: '9127', detail: `Approval of ${DOC_CODE}.`, before_json: JSON.stringify({ status: 'EN_APROBACION', version: 1, password: 'never-shown' }), after_json: JSON.stringify({ status: 'APROBADA', version: 1, password: 'never-shown-2' }) },
+      { occurred_at: new Date('2026-11-20T17:00:00.000Z'), actor_email: E.author, action: 'tarea.firmada', entity: 'task', entity_id: '7127', detail: '=HYPERLINK("x") formula-like detail', before_json: null, after_json: null },
     ];
     for (const e of events) {
       const row = await prisma.sgcAuditLog.create({ data: { id_company: CO, ip: '10.0.0.127', ...e } });
@@ -115,6 +132,12 @@ describe.skipIf(!url)('SGC · company audit trail and signed periodic review wit
     const { rows, truncated } = await exportCompanyAudit(prisma, CO, novemberFilters(), 'xlsx', actor(E.quality));
     expect(truncated).toBe(false);
     expect(rows.map((r) => r.action)).toEqual(['documento.creado', 'solicitud.aprobada', 'tarea.firmada']);
+    // OQ-12: old and new values (only the changed fields; secrets masked; empty when not applicable).
+    expect(rows[0]).toMatchObject({ before: [], after: [`code: ${DOC_CODE}`, 'status: BORRADOR'], beforeJson: null });
+    expect(rows[1]).toMatchObject({ before: ['status: EN_APROBACION'], after: ['status: APROBADA'] });
+    expect(rows[1].beforeJson).toBe('{"status":"EN_APROBACION","version":1,"password":"[oculto]"}');
+    expect(JSON.stringify(rows)).not.toContain('never-shown');
+    expect(rows[2]).toMatchObject({ before: [], after: [], beforeJson: null, afterJson: null });
     const last = await prisma.sgcAuditLog.findFirst({ where: { id_company: CO, action: SGC_AUDIT_ACTIONS.companyAuditQueried }, orderBy: { id_audit_log: 'desc' } });
     expect(last?.detail).toContain('XLSX (3 eventos)');
     expect(JSON.parse(last!.after_json!)).toMatchObject({ format: 'xlsx', exported: 3 });
@@ -173,6 +196,39 @@ describe.skipIf(!url)('SGC · company audit trail and signed periodic review wit
       VALUES (${CO}, '2026-10-01', '2026-10-31', N'${E.quality}', NULL, N'Forged review.', N'Forged.', 99, REPLICATE('a', 64), N'v1', REPLICATE('0', 64), '2026-11-01T00:00:00');`);
     const forged = (await listAuditReviews(prisma, CO)).find((r) => r.observations === 'Forged review.');
     expect(forged).toMatchObject({ intact: false, eventsCount: 99 });
+  });
+
+  it('builds the PDF report (acta) of a signed review with the reviewer role and position, and audits the download', async () => {
+    const [signed] = (await listAuditReviews(prisma, CO)).filter((r) => r.observations === 'Reviewed November events.');
+    const at = new Date('2026-12-02T15:05:00.000Z');
+    const report = await buildAuditReviewReport(prisma, toPdf, CO, signed.id, actor(E.quality), at);
+    expect(report.fileName).toBe(`acta-revision-auditoria-${signed.id}-2026-12-02-1005.pdf`);
+    expect(report.review).toMatchObject({ id: signed.id, intact: true, consentVersion: signed.consentVersion });
+    const pdf = await PDFDocument.load(report.bytes);
+    expect(pdf.getPageCount()).toBe(1);
+    expect(pdf.getTitle()).toBe(`Acta de revisión del registro de auditoría · COMPANY AUDIT 127 CI · ACTA-RA-${String(signed.id).padStart(4, '0')}`);
+    expect(pdf.getAuthor()).toBe(`QUALITY AUDIT 127 (${E.quality})`);
+    const html = renderedHtml[renderedHtml.length - 1];
+    expect(html).toContain('<b>COMPANY AUDIT 127 CI</b>');
+    expect(html).toContain('Revisó y firmó electrónicamente</b><br>QUALITY AUDIT 127<br>Aseguramiento de Calidad del SGC<br>Cargo: QUALITY LEAD AUDIT 127 CI');
+    expect(html).toContain('<td class="ok">Íntegra:');
+
+    const entry = await prisma.sgcAuditLog.findFirst({ where: { id_company: CO, action: SGC_AUDIT_ACTIONS.auditReviewReportDownloaded }, orderBy: { id_audit_log: 'desc' } });
+    expect(entry).toMatchObject({ actor_email: E.quality, entity: 'audit_review', entity_id: String(signed.id), ip: '10.12.7.1' });
+    expect(entry?.detail).toContain('descargada en PDF. Integridad: Íntegra.');
+    expect(JSON.parse(entry!.after_json!)).toMatchObject({ format: 'pdf', fileName: report.fileName, intact: true, signatureHash: signed.signatureHash });
+  });
+
+  it('the report of an altered review says so; an emitter without a user row is named by email; other companies get 404', async () => {
+    const forged = (await listAuditReviews(prisma, CO)).find((r) => r.observations === 'Forged review.')!;
+    const report = await buildAuditReviewReport(prisma, toPdf, CO, forged.id, actor(E.noName));
+    expect(report.review.intact).toBe(false);
+    expect(renderedHtml[renderedHtml.length - 1]).toContain('<td class="alert">Alterada:');
+    expect((await PDFDocument.load(report.bytes)).getAuthor()).toBe(E.noName);
+    const entry = await prisma.sgcAuditLog.findFirst({ where: { id_company: CO, action: SGC_AUDIT_ACTIONS.auditReviewReportDownloaded }, orderBy: { id_audit_log: 'desc' } });
+    expect(entry?.detail).toContain('Integridad: Alterada.');
+    await expect(buildAuditReviewReport(prisma, toPdf, OTHER_CO, forged.id, actor(E.quality))).rejects.toMatchObject({ status: 404 });
+    await expect(buildAuditReviewReport(prisma, toPdf, CO, 999_999_999, actor(E.quality))).rejects.toMatchObject({ status: 404 });
   });
 
   it(`after ${SGC_REAUTH_MAX_FAILURES} wrong passwords the signature is locked (429) even with the right one`, async () => {

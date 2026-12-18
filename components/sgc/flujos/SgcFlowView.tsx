@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Alert, Anchor, Badge, Box, Breadcrumbs, Button, Card, Flex, Grid, Group, Stack, Switch, Text, Textarea, Title } from '@mantine/core';
+import { Alert, Badge, Box, Button, Card, Flex, Grid, Group, Stack, Switch, Text, Textarea, Title } from '@mantine/core';
+import { SgcPanelHeader, SgcPanelPage, sgcPanelStyles } from '../panel/SgcPanelUi';
 import {
   IconAlertCircle,
   IconArrowLeft,
   IconBuilding,
   IconCategory,
   IconCheck,
-  IconChevronRight,
   IconFileText,
   IconGitBranch,
   IconHistory,
@@ -171,12 +171,12 @@ export default function SgcFlowView({ idFlowProcess }: { idFlowProcess: number }
 
   if (estado.tipo === 'cargando' || (allowed && !flows.data && !flows.error) || (selected && !detail && !version.error)) {
     return (
-      <div className='flex items-center justify-center' style={{ minHeight: '100vh', backgroundColor: 'var(--mantine-color-body)' }}>
-        <div className='text-center'>
+      <SgcPanelPage>
+        <div className='text-center' style={{ paddingTop: 48 }}>
           <div className='animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4'></div>
           <Text size='lg'>Cargando detalles del flujo de trabajo...</Text>
         </div>
-      </div>
+      </SgcPanelPage>
     );
   }
 
@@ -191,8 +191,8 @@ export default function SgcFlowView({ idFlowProcess }: { idFlowProcess: number }
           : flows.error || version.error || (!flow ? 'Flujo de trabajo no encontrado' : null);
   if (errorText || !flow || !detail || !shown) {
     return (
-      <div className='flex items-center justify-center' style={{ minHeight: '100vh', backgroundColor: 'var(--mantine-color-body)' }}>
-        <Card shadow='sm' p='xl' radius='md' withBorder className='max-w-md'>
+      <SgcPanelPage className={`${sgcPanelStyles.kit} ${sgcPanelStyles.extras}`}>
+        <Card shadow='sm' p='xl' radius='md' withBorder className='max-w-md' style={{ margin: '48px auto 0' }}>
           <Alert icon={<IconAlertCircle size={20} />} title='Error' color='red' mb='md' data-testid='sgc-solo-flujos'>
             {errorText ?? 'El flujo no tiene versiones.'}
           </Alert>
@@ -200,49 +200,27 @@ export default function SgcFlowView({ idFlowProcess }: { idFlowProcess: number }
             Volver a Flujos de Trabajo
           </Button>
         </Card>
-      </div>
+      </SgcPanelPage>
     );
   }
 
   const v = detail.version;
-  const breadcrumbItems = [
-    { title: 'Documentos', href: sgcHref(SGC_BASE_URL, idCompany) },
-    { title: 'Flujos', href: sgcHref(SGC_FLOWS_URL, idCompany) },
-    { title: `${flow.code} · ${flow.name}`, href: '#' },
-  ].map((item, index) =>
-    item.href !== '#' ? (
-      <Link key={index} href={item.href} passHref>
-        <Anchor component='span' className='hover:text-blue-6 transition-colors'>
-          {item.title}
-        </Anchor>
-      </Link>
-    ) : (
-      <span key={index} className='text-[var(--mantine-color-dimmed)]'>
-        {item.title}
-      </span>
-    )
-  );
-
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: 'var(--mantine-color-body)' }}>
-      <div className='max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8'>
-        <Card shadow='sm' p='xl' radius='md' withBorder mb='6' data-testid='sgc-flujo-cabecera'>
-          <Breadcrumbs separator={<IconChevronRight size={16} />} className='mb-4'>
-            {breadcrumbItems}
-          </Breadcrumbs>
-
-          <Flex justify='space-between' align='center' wrap='wrap' gap='md'>
-            <div>
-              <Title order={1} className='text-3xl font-bold mb-2 flex items-center gap-3' data-testid='sgc-titulo'>
-                <IconProgress size={32} className='text-blue-6' />
-                Flujo de Trabajo #{flow.code}
-              </Title>
-              <Text size='lg' c='dimmed'>
-                {flow.name}
-              </Text>
-            </div>
-
-            <Group>
+    <SgcPanelPage className={`${sgcPanelStyles.kit} ${sgcPanelStyles.extras}`}>
+      <div data-testid='sgc-flujo-cabecera'>
+        <SgcPanelHeader
+          crumbs={[
+            { title: 'Procesos', href: '/process' },
+            { title: 'Documentos', href: sgcHref(SGC_BASE_URL, idCompany) },
+            { title: 'Flujos', href: sgcHref(SGC_FLOWS_URL, idCompany) },
+            { title: `${flow.code} · ${flow.name}` },
+          ]}
+          icon={<IconProgress size={24} stroke={2} />}
+          title={`Flujo de Trabajo #${flow.code}`}
+          titleTestId='sgc-titulo'
+          subtitle={flow.name}
+          actions={
+            <Group gap='xs'>
               <Button variant='light' leftSection={<IconUsersGroup size={16} />} onClick={() => setModal('matrix')} data-testid='sgc-abrir-matriz'>
                 Matriz de responsables{matrixCount > 0 ? ` (${matrixCount})` : ''}
               </Button>
@@ -252,13 +230,15 @@ export default function SgcFlowView({ idFlowProcess }: { idFlowProcess: number }
               <Button variant='light' color='violet' leftSection={<IconGitBranch size={16} />} onClick={() => setModal('versions')} data-testid='sgc-abrir-versiones'>
                 Versiones ({flow.versions.length})
               </Button>
-              <Badge color={flow.isActive ? 'green' : 'gray'} size='lg' radius='sm' variant='light'>
+              <Badge color={flow.isActive ? 'green' : 'gray'} size='lg' radius='xl' variant='light'>
                 {flow.isActive ? 'Activo' : 'Inactivo'}
               </Badge>
             </Group>
-          </Flex>
-        </Card>
+          }
+        />
+      </div>
 
+      <div className={sgcPanelStyles.content}>
         {/* Barra de versión: lo único propio del sistema validado sobre el diseño de SynerLink. */}
         <Alert
           variant='light'
@@ -612,6 +592,6 @@ export default function SgcFlowView({ idFlowProcess }: { idFlowProcess: number }
           }}
         />
       </div>
-    </div>
+    </SgcPanelPage>
   );
 }

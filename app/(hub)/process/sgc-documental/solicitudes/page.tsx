@@ -10,7 +10,7 @@ import { useSgcFetch } from '../../../../../components/sgc/useSgcFetch';
 import { useSgcRowLink } from '../../../../../components/sgc/useSgcRowLink';
 import type { SgcMyRequestRow } from '../../../../../lib/sgc/db/requests';
 import { sgcStatusColor } from '../../../../../lib/sgc/flows/engine';
-import type { SgcCompanyAccess } from '../../../../../lib/sgc/permissions';
+import { canCreateDocumentRequest, type SgcCompanyAccess } from '../../../../../lib/sgc/permissions';
 
 /** Solicitudes documentales que la persona creó o elabora (Calidad: todas las de la empresa). */
 function RequestList({ company }: { company: SgcCompanyAccess }) {
@@ -81,10 +81,11 @@ function RequestList({ company }: { company: SgcCompanyAccess }) {
 export default function SgcRequestsPage() {
   return (
     <SgcShell
+      icon={<IconFilePlus size={24} stroke={2} />}
       section='Solicitudes documentales'
       subtitle='Nuevo documento, nueva versión o modificación, con su flujo de elaboración, revisión y aprobación.'
       actions={(company) =>
-        company.canManage || company.canQuality ? (
+        canCreateDocumentRequest(company) ? (
           <Button component={Link} href={sgcHref('/process/sgc-documental/solicitudes/nueva', company.idCompany)} leftSection={<IconFilePlus size={16} />} data-testid='sgc-nueva-solicitud'>
             Nueva solicitud
           </Button>

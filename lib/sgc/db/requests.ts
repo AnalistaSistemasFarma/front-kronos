@@ -43,7 +43,7 @@ import {
   type SgcTaskStatus,
 } from '../flows/engine';
 import { SGC_NOTIFICATION_TITLES, recipients, requestUrl, taskUrl, type SgcNotification, type SgcNotifier } from '../notifications';
-import type { SgcCompanyAccess } from '../permissions';
+import { canCreateDocumentRequest, type SgcCompanyAccess } from '../permissions';
 import { getDraftForSubmitError, pickCurrentDraft } from '../draft/current';
 import { findDuplicateBySha } from '../draft/view';
 import { checklistFieldsFor, normalizeChecklist } from '../signature/checklist';
@@ -417,7 +417,7 @@ async function saveFieldValues(tx: Tx, idRequest: number, idFlowVersion: number,
 }
 
 export async function createRequest(db: SgcDb, notifier: SgcNotifier, access: SgcCompanyAccess, input: SgcCreateRequestInput, actor: SgcActor) {
-  if (!access.canManage && !access.canQuality) throw new SgcError('Solo quien gestiona documentos del SGC puede crear una solicitud documental.', 403);
+  if (!canCreateDocumentRequest(access)) throw new SgcError('Solo quien gestiona documentos del SGC puede crear una solicitud documental.', 403);
   const idCompany = input.idCompany;
   if (!isSgcDocumentRequestType(input.requestType)) throw new SgcError('Tipo de solicitud inválido.');
   const requestType = input.requestType;

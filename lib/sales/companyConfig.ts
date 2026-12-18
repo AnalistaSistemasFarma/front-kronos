@@ -20,13 +20,18 @@ export interface SalesCompanyConfig {
   defaultWarehouse: string | null;
   /** The user can type a discount percentage on each line (Meditrack services). */
   allowLineDiscount: boolean;
+  /** 10-digit service codes, site selection and automatic discounts on the offer (Meditrack). */
+  serviceCodingEnabled: boolean;
+  /** Category to service type rule, for example "10=1;*=2" (see lib/sales/serviceCoding.ts). */
+  serviceTypeRule: string | null;
 }
 
 export async function salesCompanyConfig(idCompany: number): Promise<SalesCompanyConfig | null> {
   const pool = await sql.connect(sqlConfig);
   const r = await pool.request().input('c', sql.Int, idCompany).query(`
     SELECT id_company, activo, valida_precio, id_process_category_oferta, id_process_category_directa,
-           descripcion_editable, id_price_list_default, exige_oc, default_warehouse, allow_line_discount
+           descripcion_editable, id_price_list_default, exige_oc, default_warehouse, allow_line_discount,
+           service_coding_enabled, service_type_rule
     FROM dbo.sales_company_config WHERE id_company = @c;`);
   const x = r.recordset[0];
   if (!x) return null;
@@ -41,5 +46,7 @@ export async function salesCompanyConfig(idCompany: number): Promise<SalesCompan
     exigeOc: x.exige_oc == null ? true : Boolean(x.exige_oc),
     defaultWarehouse: x.default_warehouse ? String(x.default_warehouse) : null,
     allowLineDiscount: Boolean(x.allow_line_discount),
+    serviceCodingEnabled: Boolean(x.service_coding_enabled),
+    serviceTypeRule: x.service_type_rule ? String(x.service_type_rule) : null,
   };
 }

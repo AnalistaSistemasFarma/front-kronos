@@ -14,6 +14,8 @@ const baseAllowedOrigins = [
   'localhost:8080',
   'groupsharedservices.farmalogica.com:8445',
   'localhost:3003',
+  // Stable testing URL (replaces the temporary tunnel in testing).
+  'testing-synerlink.gsslatam.com:8460',
 ];
 
 const tunnelOrigins = (process.env.TUNNEL_ALLOWED_ORIGIN ?? '')

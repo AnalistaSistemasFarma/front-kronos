@@ -69,6 +69,7 @@ import type { ConfigProyectos } from '../proyectos/config-agentes-rules';
 import { resolverConectoresAgente, type ConectoresAgente } from '../proyectos/agentes-otra-empresa-rules';
 import { agentesMencionables, puedeGestionarHilo } from '../proyectos/hilos-rules';
 import { projectLogoVersions } from '../proyectos/logo';
+import { sortProjectFiles } from '../proyectos/file-order';
 import type { AgenteMencionable } from './groups';
 
 /** Proyecto resuelto para una persona que SÍ puede entrar. */
@@ -910,7 +911,9 @@ export async function getProjectDetail(user: ProjectUser, acceso: ProjectAccess,
           uploaded_by_agent: true,
           id_conversation: true,
           folder_path: true,
+          sort_order: true,
         },
+        // Manual order first (2026-12-17); sortProjectFiles below puts the never-ordered ones after it.
         orderBy: { created_at: 'desc' },
       },
       folders: { select: { path: true }, orderBy: { path: 'asc' } },
@@ -1014,7 +1017,7 @@ export async function getProjectDetail(user: ProjectUser, acceso: ProjectAccess,
       }))
       // Dueño, editores y lectores, en ese orden.
       .sort((a, b) => ['owner', 'editor', 'reader'].indexOf(a.role) - ['owner', 'editor', 'reader'].indexOf(b.role)),
-    files: p.files.map((f) => ({
+    files: sortProjectFiles(p.files, (f) => ({ id: f.id_project_file, sortOrder: f.sort_order, createdAt: f.created_at })).map((f) => ({
       id: f.id_project_file,
       fileName: f.file_name,
       contentType: f.content_type,
