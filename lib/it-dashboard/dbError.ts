@@ -8,7 +8,7 @@ export function dbErrorDetail(err: unknown): string | null {
   const raw = typeof e.meta?.message === 'string' ? e.meta.message : typeof e.message === 'string' ? e.message : '';
   if (!raw) return null;
   // Prisma wraps the server message: keep the part SQL Server wrote.
-  const m = /Message:\s*`?([^`]+)`?/i.exec(raw) ?? /Code:.*?Message:\s*(.+)$/is.exec(raw);
+  const m = /Message:\s*`?([^`]+)`?/i.exec(raw) ?? /Code:[\s\S]*?Message:\s*([\s\S]+)$/i.exec(raw);
   const text = (m ? m[1] : raw).replace(/\s+/g, ' ').trim();
   if (/password|login failed|connect(ion)? string|server=/i.test(text)) return 'Error de conexión con la base de datos.';
   return text.slice(0, 300) || null;
