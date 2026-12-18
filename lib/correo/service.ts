@@ -24,13 +24,13 @@ import { assertGraphId, GraphMailProvider, idsDesplegados, mailboxForSession, no
 import { actualizarMensajeEnCache, hiloConCache, invalidarHilo, marcarLeidoEnCache } from './cacheHilo';
 import { MockMailProvider } from './mock';
 import { agruparPorHilo, filaDesdeHilo, notaDesdeCorreo, notaDesdeRespuesta, type FilaCrear, type ProcesoOpcion } from './rules';
-import { sanitizeEmailHtml } from './sanitize';
+import { extracto, htmlATexto, sanitizeEmailHtml } from './sanitize';
 import { markdownAHtml, markdownATexto } from './markdown';
 import { claveAcuse, enlaceSolicitud, textoAcuse, type OpcionesAcuse } from './acuse';
 import { fragmentoAcuse, logoAcuseUrl } from './plantillas/acuse.html';
 import type { SolicitudVisible } from './kronos';
 import type { TicketPort } from './ticket';
-import type { ArchivoAdjunto, Direccion, FilaSimulacion, MailProvider, MensajeCompleto, ResultadoAcuse, ResultadoCreacion, SugerenciaDestinatario, VinculoHilo } from './types';
+import type { ArchivoAdjunto, Direccion, FilaSimulacion, MailProvider, MensajeCompleto, ResultadoAcuse, ResultadoCreacion, SentMailRef, SugerenciaDestinatario, VinculoHilo } from './types';
 
 /**
  * Orquestación del módulo Correo. Las dependencias se inyectan (base, Graph,
@@ -530,8 +530,8 @@ export function limpiarAsunto(asunto: string): string {
 export async function enviarNuevo(
   d: CorreoDeps,
   acceso: AccesoCorreo,
-  p: { para: string[]; cc: string[]; cco: string[]; asunto: string; texto: string; adjuntos: ArchivoAdjunto[]; ip: string | null }
-): Promise<{ destinatarios: number }> {
+  p: { para: string[]; cc: string[]; cco: string[]; asunto: string; texto: string; adjuntos: ArchivoAdjunto[]; ip: string | null; trackThread?: boolean }
+): Promise<{ destinatarios: number; sent: SentMailRef | null }> {
   requireSend(d, acceso, 'Enviar correos');
   const r = revisarDestinatarios({ para: p.para, cc: p.cc, cco: p.cco });
   if (r.error) throw new CorreoError(r.error, 400, 'DESTINATARIOS');
@@ -544,18 +544,102 @@ export async function enviarNuevo(
   const prov = await proveedorDe(d, acceso);
   // Markdown → HTML ya saneado (lista blanca); el HTML que alguien escriba queda como texto.
   const html = markdownAHtml(texto);
-  await prov.enviarNuevo({ asunto, html, para: r.para, cc: r.cc, cco: r.cco, adjuntos: p.adjuntos });
+  const sent = (await prov.enviarNuevo({ asunto, html, para: r.para, cc: r.cc, cco: r.cco, adjuntos: p.adjuntos, trackThread: p.trackThread })) || null;
   const lista = (x: string[]) => (x.length ? x.join(', ') : '—');
   await data.auditar(d.db, {
     idUser: acceso.idUser,
     mailbox: buzon(acceso),
     accion: 'ENVIAR_NUEVO',
+    conversationId: sent?.conversationId ?? null,
     detalle: `Asunto: ${asunto || '(sin asunto)'} · Para: ${lista(r.para)} · CC: ${lista(r.cc)} · CCO: ${lista(r.cco)} · ${p.adjuntos.length} adjunto(s)`,
     ip: p.ip,
   });
   // Las nuevas direcciones pasan a los recientes de la persona sin esperar a la caché.
   recordarRecientes(acceso, [...r.para, ...r.cc, ...r.cco].map((correo) => ({ nombre: correo, correo })));
-  return { destinatarios: r.total };
+  return { destinatarios: r.total, sent };
+}
+
+// ---------------------------------------------------------------------------
+// Replies to a mail sent from a request (pharmacovigilance cases)
+// ---------------------------------------------------------------------------
+
+/**
+ * Links the thread of a mail just sent with `trackThread` to a request, so its replies can be read later
+ * (readThreadReplies). The sent message itself is registered as own: it is never taken as a reply.
+ */
+export async function linkSentThread(d: CorreoDeps, acceso: AccesoCorreo, sent: SentMailRef, idRequest: number, subject: string | null): Promise<void> {
+  const conversationId = assertGraphId(sent.conversationId, 'identificador del hilo');
+  const link = await data.vincularExistente(d.db, { idUser: acceso.idUser, mailbox: buzon(acceso), conversationId, idRequest, asunto: subject });
+  if (sent.internetMessageId) {
+    await data.registrarCorreo(d.db, { idLink: link.id, internetMessageId: sent.internetMessageId, tipo: 'RESPUESTA', recibido: null });
+  }
+  await data.auditar(d.db, { idUser: acceso.idUser, accion: 'VINCULAR', conversationId, idRequest, detalle: 'Hilo del correo enviado desde la solicitud', ip: null });
+}
+
+/** A reply read from a linked thread, as plain text (quoted history removed). */
+export interface ThreadReply {
+  internetMessageId: string;
+  from: Direccion;
+  subject: string;
+  receivedAt: string;
+  text: string;
+}
+
+export function replyFromMessage(m: MensajeCompleto, max = CORREO_MAX_NOTA): ThreadReply {
+  return {
+    internetMessageId: m.internetMessageId,
+    from: m.de,
+    subject: m.asunto,
+    receivedAt: m.fecha,
+    text: extracto(htmlATexto(m.html) || m.extracto || '', max),
+  };
+}
+
+/**
+ * Reads ONE linked thread from the mailbox of its owner (`acceso` must be the owner's access) and hands every
+ * new message from someone else to `onReply`. Each message is registered first (global unique index), so two
+ * readers never take the same reply; if `onReply` fails, the registration is undone so it is retried later.
+ * Own messages (the sent mail, later answers from the owner) are registered as own and skipped.
+ */
+export async function readThreadReplies(
+  d: CorreoDeps,
+  acceso: AccesoCorreo,
+  link: { idLink: number; conversationId: string; idRequest: number },
+  onReply: (reply: ThreadReply) => Promise<void>
+): Promise<{ added: number }> {
+  const prov = await proveedorDe(d, acceso);
+  const conversationId = assertGraphId(link.conversationId, 'identificador del hilo');
+  const messages = await prov.hilo(conversationId, { imagenes: 'ninguna' });
+  const own = buzon(acceso);
+  const known = await data.correosRegistrados(d.db, messages.map((m) => m.internetMessageId));
+  let added = 0;
+  for (const m of messages) {
+    if (!m.internetMessageId || known.has(m.internetMessageId)) continue;
+    if (m.de.correo.toLowerCase() === own) {
+      await data.registrarCorreo(d.db, { idLink: link.idLink, internetMessageId: m.internetMessageId, tipo: 'RESPUESTA', recibido: m.fecha });
+      continue;
+    }
+    const fresh = await data.registrarCorreo(d.db, { idLink: link.idLink, internetMessageId: m.internetMessageId, tipo: 'NOTA', recibido: m.fecha });
+    if (!fresh) continue;
+    try {
+      await onReply(replyFromMessage(m));
+      added++;
+    } catch (e) {
+      await data.forgetMail(d.db, link.idLink, m.internetMessageId);
+      throw e;
+    }
+  }
+  await data.marcarSincronizado(d.db, link.idLink);
+  await data.auditar(d.db, {
+    idUser: acceso.idUser,
+    mailbox: own,
+    accion: 'LEER_HILO',
+    conversationId,
+    idRequest: link.idRequest,
+    detalle: `Respuestas del hilo vinculado: ${added} nueva(s)`,
+    ip: null,
+  });
+  return { added };
 }
 
 interface CacheRecientes {

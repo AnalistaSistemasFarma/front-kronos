@@ -15,12 +15,18 @@ const m = vi.hoisted(() => ({
   recordEvent: vi.fn(),
   mailContext: vi.fn(),
   sendNewMail: vi.fn(),
+  linkSentThread: vi.fn(),
+  readThreadReplies: vi.fn(),
+  threadLinksOfRequest: vi.fn(),
+  getMailAccess: vi.fn(),
+  findUser: vi.fn(),
+  mailMode: vi.fn(),
   htmlToPdf: vi.fn(),
 }));
 
 vi.mock('next-auth', () => ({ getServerSession: m.getServerSession }));
 vi.mock('../../auth/[...nextauth]/route', () => ({ authOptions: {} }));
-vi.mock('../../../../lib/prisma', () => ({ prisma: {} }));
+vi.mock('../../../../lib/prisma', () => ({ prisma: { user: { findFirst: m.findUser } } }));
 vi.mock('../../../../lib/mssqlPool', () => ({
   sql: { Int: 'INT', Date: 'DATE', Bit: 'BIT', NVarChar: () => 'NVARCHAR', MAX: -1 },
   withMssqlPool: m.withMssqlPool,
@@ -39,7 +45,13 @@ vi.mock('../../../../lib/pharmacovigilance/casesDb', async (importOriginal) => {
   return { ...actual, recordEvent: m.recordEvent };
 });
 vi.mock('../../correo/_lib/context', () => ({ getCorreoContext: m.mailContext })); // english-check-ignore: existing Correo module export
-vi.mock('../../../../lib/correo/service', () => ({ enviarNuevo: m.sendNewMail })); // english-check-ignore: existing Correo module export
+vi.mock('../../../../lib/correo/service', () => ({
+  enviarNuevo: m.sendNewMail, // english-check-ignore: existing Correo module export
+  linkSentThread: m.linkSentThread,
+  readThreadReplies: m.readThreadReplies,
+}));
+vi.mock('../../../../lib/correo/db', () => ({ threadLinksOfRequest: m.threadLinksOfRequest, getCorreoAccess: m.getMailAccess }));
+vi.mock('../../../../lib/correo/runtime', () => ({ correoDeps: () => ({ db: {}, cfg: { modo: m.mailMode() } }) }));
 vi.mock('../../../../lib/correo/errors', () => ({ isCorreoError: () => false })); // english-check-ignore: existing Correo module export
 vi.mock('../../../../lib/sgc/pdf/render', () => ({ htmlToPdf: m.htmlToPdf }));
 
@@ -48,6 +60,7 @@ import { GET as detailGET } from '../requests/[id]/route';
 import { POST as eventsPOST } from '../requests/[id]/events/route';
 import { POST as emailPOST } from '../requests/[id]/email/route';
 import { GET as dossierGET } from '../requests/[id]/dossier/route';
+import { POST as repliesPOST } from '../requests/[id]/replies/route';
 
 const pool = { request: () => ({ input: m.input, query: m.query }) };
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
@@ -274,6 +287,69 @@ describe('POST /api/pharmacovigilance/requests/[id]/email', () => {
     const res = await post({ to: 'rep@x.co', subject: 'S', message: 'M' });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, stored: false });
+  });
+
+  it('links the sent thread to the request to read the replies later', async () => {
+    m.mailContext.mockResolvedValue(ctx);
+    m.pharmacovigilanceRequestCompany.mockResolvedValue(1);
+    const sent = { conversationId: 'CONV1', internetMessageId: '<m1@x>' };
+    m.sendNewMail.mockResolvedValue({ destinatarios: 1, sent }); // english-check-ignore: Correo module contract
+    const res = await post({ to: 'rep@x.co', subject: 'S', message: 'M' });
+    expect(res.status).toBe(201);
+    expect(m.sendNewMail.mock.calls[0][2]).toMatchObject({ trackThread: true });
+    expect(m.linkSentThread).toHaveBeenCalledWith(ctx.deps, ctx.acceso, sent, 7, 'S');
+    expect(await res.json()).toMatchObject({ replyTracking: true });
+  });
+
+  it('still reports the e-mail as sent when the thread cannot be linked', async () => {
+    m.mailContext.mockResolvedValue(ctx);
+    m.pharmacovigilanceRequestCompany.mockResolvedValue(1);
+    m.sendNewMail.mockResolvedValue({ destinatarios: 1, sent: { conversationId: 'C', internetMessageId: null } }); // english-check-ignore: Correo module contract
+    m.linkSentThread.mockRejectedValue(new Error('duplicate'));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const res = await post({ to: 'rep@x.co', subject: 'S', message: 'M' });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ stored: true, replyTracking: false });
+  });
+});
+
+describe('POST /api/pharmacovigilance/requests/[id]/replies', () => {
+  let requestNo = 900;
+  const post = (id: string, body: unknown = { force: true }) => repliesPOST(json('http://x/r', body), params(id));
+
+  it('needs a session and access to the case', async () => {
+    m.getServerSession.mockResolvedValue(null);
+    expect((await post('7')).status).toBe(401);
+    m.getServerSession.mockResolvedValue({ user: { email: 'ana@gsslatam.com' } });
+    m.pharmacovigilanceRequestCompany.mockResolvedValue(9);
+    expect((await post('7')).status).toBe(403);
+    expect(m.threadLinksOfRequest).not.toHaveBeenCalled();
+  });
+
+  it('says so when the Correo module is off here', async () => {
+    m.pharmacovigilanceRequestCompany.mockResolvedValue(1);
+    m.mailMode.mockReturnValue('off');
+    const res = await post(String(++requestNo));
+    expect(await res.json()).toMatchObject({ added: 0, unavailable: true });
+  });
+
+  it("reads each thread from its owner's mailbox and stores the replies as case events", async () => {
+    m.pharmacovigilanceRequestCompany.mockResolvedValue(1);
+    m.mailMode.mockReturnValue('graph');
+    const rid = ++requestNo;
+    m.threadLinksOfRequest.mockResolvedValue([{ idLink: 1, idUser: 'owner', conversationId: 'C1', idRequest: rid }]);
+    m.findUser.mockResolvedValue({ email: 'owner@gsslatam.com' });
+    m.getMailAccess.mockResolvedValue({ idUser: 'owner', email: 'owner@gsslatam.com' });
+    m.readThreadReplies.mockImplementation(async (_d, _a, _l, onReply) => {
+      await onReply({ internetMessageId: '<r@x>', from: { nombre: 'Rep', correo: 'rep@x.co' }, subject: 'RE: S', receivedAt: '', text: 'Gracias' });
+      return { added: 1 };
+    });
+    const res = await post(String(rid));
+    expect(await res.json()).toEqual({ added: 1, errors: 0, unavailable: false });
+    expect(m.getMailAccess).toHaveBeenCalledWith(expect.anything(), 'owner@gsslatam.com');
+    expect(m.recordEvent.mock.calls[0][1]).toMatchObject({ requestId: rid, type: 'email_in', emailTo: 'rep@x.co', visibility: 'reporter' });
+    // The automatic check right after is throttled; the button (force) is not.
+    expect(await (await post(String(rid), {})).json()).toMatchObject({ skipped: true });
   });
 });
 
