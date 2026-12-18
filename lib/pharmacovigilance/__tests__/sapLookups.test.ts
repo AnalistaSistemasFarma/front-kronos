@@ -55,7 +55,7 @@ describe('pharmacovigilance SAP lookups', () => {
   it('maps products with their regulatory data and unique lots', () => {
     const udfs = itemUdfsFor('ONELATAMPHARMA');
     const items = mapItems(
-      { value: [{ ItemCode: 'A1', ItemName: 'CEFTRIAXONA', U_IT_Registro_Sanitario: 'INVIMA 1', U_IT_Concentracion: '1 g', U_IT_Via_Adm: 'INTRAVENOSA' }] },
+      { value: [{ ItemCode: 'A1', ItemName: 'CEFTRIAXONA', U_IT_Registro_Sanitario: 'INVIMA 1', U_IT_Concentracion: '1 g', U_IT_Via_Adm: 'INTRAVENOSA' }] }, // english-check-ignore: SAP user-defined field names
       udfs
     );
     expect(items[0]).toMatchObject({ code: 'A1', sanitaryRegistration: 'INVIMA 1', strength: '1 g', route: 'INTRAVENOSA' });

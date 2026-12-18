@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AccesoCorreo } from '../../correo/db';
 import { AUTO_CHECK_INTERVAL_MS, collectCaseReplies, replyEvent, shouldCheck, type CollectRepliesDeps } from '../replies';
 
-const access = (idUser: string) => ({ idUser, nombre: idUser, email: `${idUser}@gsslatam.com`, empresas: [], empresasSolicitud: [] }) as AccesoCorreo;
+const access = (idUser: string) => ({ idUser, nombre: idUser, email: `${idUser}@gsslatam.com`, empresas: [], empresasSolicitud: [] }) as AccesoCorreo; // english-check-ignore: legacy Correo module contract
 const reply = { internetMessageId: '<r1@x>', from: { nombre: 'Juan', correo: 'juan@x.com' }, subject: 'RE: Reporte', receivedAt: '2026-12-18T10:00:00Z', text: '  Gracias  ' };
 
 function deps(over: Partial<CollectRepliesDeps> = {}): CollectRepliesDeps {

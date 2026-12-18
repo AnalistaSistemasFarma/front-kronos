@@ -50,8 +50,8 @@ vi.mock('../../../../lib/correo/service', () => ({
   linkSentThread: m.linkSentThread,
   readThreadReplies: m.readThreadReplies,
 }));
-vi.mock('../../../../lib/correo/db', () => ({ threadLinksOfRequest: m.threadLinksOfRequest, getCorreoAccess: m.getMailAccess }));
-vi.mock('../../../../lib/correo/runtime', () => ({ correoDeps: () => ({ db: {}, cfg: { modo: m.mailMode() } }) }));
+vi.mock('../../../../lib/correo/db', () => ({ threadLinksOfRequest: m.threadLinksOfRequest, getCorreoAccess: m.getMailAccess })); // english-check-ignore: legacy Correo module contract
+vi.mock('../../../../lib/correo/runtime', () => ({ correoDeps: () => ({ db: {}, cfg: { modo: m.mailMode() } }) })); // english-check-ignore: legacy Correo module contract
 vi.mock('../../../../lib/correo/errors', () => ({ isCorreoError: () => false })); // english-check-ignore: existing Correo module export
 vi.mock('../../../../lib/sgc/pdf/render', () => ({ htmlToPdf: m.htmlToPdf }));
 
