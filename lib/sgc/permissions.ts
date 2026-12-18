@@ -83,3 +83,11 @@ export function hasSgcPermission(
   if (!entry) return false;
   return entry[FLAG_BY_PERMISSION[permission]];
 }
+
+/**
+ * true when the person may create a document request (new document, new version or modification) in that company:
+ * document management or Quality Assurance. Same rule the server applies in `createRequest` (lib/sgc/db/requests.ts).
+ */
+export function canCreateDocumentRequest(access: Pick<SgcCompanyAccess, 'canManage' | 'canQuality'> | null | undefined): boolean {
+  return Boolean(access && (access.canManage || access.canQuality));
+}

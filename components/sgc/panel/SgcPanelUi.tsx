@@ -65,7 +65,7 @@ export function SgcPanelHeader({
         </div>
         {subtitle ? <p className={styles.subtitle}>{subtitle}</p> : null}
       </div>
-      {actions ? <div className={ps.headerControls}>{actions}</div> : null}
+      {actions ? <div className={`${ps.headerControls} ${styles.headerControls}`}>{actions}</div> : null}
     </header>
   );
 }

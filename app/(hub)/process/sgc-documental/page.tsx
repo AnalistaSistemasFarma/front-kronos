@@ -25,12 +25,13 @@ import {
 import SgcModuleCard, { type SgcModuleCardProps } from '../../../../components/sgc/SgcModuleCard';
 import { sgcPanelStyles } from '../../../../components/sgc/panel/SgcPanelUi';
 import { PanelSection } from '../../../../components/ui/panel/Panel';
+import SgcNewDocumentButton from '../../../../components/sgc/SgcNewDocumentButton';
 import SgcPendingBoard from '../../../../components/sgc/SgcPendingBoard';
 import SgcShell from '../../../../components/sgc/SgcShell';
 import { sgcHref } from '../../../../components/sgc/useSgcCompany';
 import { useSgcFetch } from '../../../../components/sgc/useSgcFetch';
 import { SGC_BASE_URL } from '../../../../lib/sgc/constants';
-import type { SgcCompanyAccess } from '../../../../lib/sgc/permissions';
+import { canCreateDocumentRequest, type SgcCompanyAccess } from '../../../../lib/sgc/permissions';
 
 /**
  * SGC documental — página de entrada (tablero de accesos).
@@ -266,7 +267,8 @@ function DocumentCards({ company }: { company: SgcCompanyAccess }) {
 
 export default function SgcDocumentalPage() {
   return (
-    <SgcShell>
+    // 2026-12-18: «Nuevo documento» in the header opens the new document request form (same permission as the server).
+    <SgcShell actions={(company) => (canCreateDocumentRequest(company) ? <SgcNewDocumentButton company={company} /> : null)}>
       {(company) => (
         <div className={sgcPanelStyles.hub} data-testid='sgc-hub'>
           {/* Sprint 9: «Mis pendientes del SGC» (in-app notices instead of e-mails). */}
