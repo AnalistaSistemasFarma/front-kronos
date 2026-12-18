@@ -115,20 +115,25 @@ export async function loadAreas(): Promise<Array<{ id: number; name: string }>> 
 const orNull = (v: string) => (v ? v : null);
 
 export async function createSoftware(input: SoftwareInput, user: string): Promise<SoftwareItem | null> {
+  // OUTPUT ... INTO a table variable: a plain OUTPUT clause fails when the table has a trigger
+  // (SQL Server error 334), which is a difference production can have (2026-12-18).
   const rows = await prisma.$queryRaw<Array<{ id: number }>>`
+    SET NOCOUNT ON;
+    DECLARE @ids TABLE (id int);
     INSERT INTO it_software
       (id_company, kind, description, provider, purchase_date, expiration_date, licenses,
        assigned_to, cost, license_type, notify_emails, platform_email,
        category, provider_url, version, last_update_date, id_department,
        created_at, created_by, updated_at, updated_by)
-    OUTPUT INSERTED.id
+    OUTPUT INSERTED.id INTO @ids
     VALUES (${input.companyId}, ${input.kind}, ${input.description}, ${orNull(input.provider)},
             ${orNull(input.purchaseDate)}, ${orNull(input.expirationDate)}, ${input.licenses},
             ${orNull(input.assignedTo)}, ${input.cost}, ${orNull(input.licenseType)},
             ${joinEmails(input.notifyEmails)}, ${orNull(input.platformEmail)},
             ${orNull(input.category)}, ${orNull(input.providerUrl)}, ${orNull(input.version)},
             ${orNull(input.lastUpdateDate)}, ${input.areaId},
-            SYSUTCDATETIME(), ${user}, SYSUTCDATETIME(), ${user})
+            SYSUTCDATETIME(), ${user}, SYSUTCDATETIME(), ${user});
+    SELECT id FROM @ids;
   `;
   return rows[0] ? loadSoftwareById(Number(rows[0].id)) : null;
 }
