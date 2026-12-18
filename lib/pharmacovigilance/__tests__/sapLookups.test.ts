@@ -12,6 +12,7 @@ import {
   mapInstitutions,
   mapItems,
   matchOption,
+  proxyClientIp,
 } from '../sapLookups';
 
 describe('pharmacovigilance SAP lookups', () => {
@@ -33,13 +34,22 @@ describe('pharmacovigilance SAP lookups', () => {
     expect(path).not.toMatch(/Price|OnStock|Balance/);
   });
 
-  it('only exposes name, NIT, city and phone of institutions', () => {
+  it('only exposes name and city of institutions (never tax id or phone)', () => {
     const path = institutionSearchPath('clinica');
-    expect(path).toContain('$select=CardName,FederalTaxID,City,Phone1');
+    expect(path).toContain('$select=CardName,City&');
+    expect(path).not.toMatch(/FederalTaxID|Phone|CardCode/);
     expect(path).toContain("CardType eq 'cCustomer'");
     const rows = mapInstitutions({ value: [{ CardCode: 'C1', CardName: 'CLINICA X', FederalTaxID: '900', City: 'Cali', Phone1: '123' }] });
-    expect(rows).toEqual([{ name: 'CLINICA X', taxId: '900', city: 'Cali', phone: '123' }]);
-    expect(institutionAnswer(rows[0])).toBe('CLINICA X · NIT 900 · Cali · Tel. 123');
+    expect(rows).toEqual([{ name: 'CLINICA X', city: 'Cali' }]);
+    expect(institutionAnswer(rows[0])).toBe('CLINICA X · Cali');
+  });
+
+  it('takes the rate-limit IP from the proxy entry, not from what the caller sends', () => {
+    expect(proxyClientIp('1.1.1.1, 10.0.0.5:54321')).toBe('10.0.0.5');
+    expect(proxyClientIp('10.0.0.5:54321')).toBe('10.0.0.5');
+    expect(proxyClientIp('[2001:db8::1]:443')).toBe('2001:db8::1');
+    expect(proxyClientIp('')).toBeNull();
+    expect(proxyClientIp(null)).toBeNull();
   });
 
   it('maps products with their regulatory data and unique lots', () => {

@@ -4,8 +4,9 @@ import { getCompanyCustomFields } from '../articles/fields';
 /**
  * SAP lookups of the PUBLIC pharmacovigilance form (no login). Pure: builds the OData paths and
  * projects the rows. Only what a reporter needs leaves the server: product name, code and
- * regulatory data, lots of the chosen product, and institution name/NIT/city/phone.
- * Never prices, stock, balances or internal card codes.
+ * regulatory data, lots of the chosen product, and institution name and city.
+ * Never prices, stock, balances, internal card codes, tax ids or phones: customers can be natural
+ * persons, whose tax id is their national id (personal data that must not leave to an anonymous form).
  */
 
 export const LOOKUP_MIN_CHARS = 3;
@@ -33,9 +34,7 @@ export interface BatchOption {
 
 export interface InstitutionOption {
   name: string;
-  taxId: string;
   city: string;
-  phone: string;
 }
 
 /** Item UDFs per company, resolved from the shared article field map (lib/articles/fields.ts). */
@@ -90,6 +89,26 @@ export function cleanQuery(raw: unknown): string | null {
   return q.length >= LOOKUP_MIN_CHARS ? q : null;
 }
 
+/**
+ * Client IP for the public lookup rate limit: the LAST entry of X-Forwarded-For, the one the IIS (ARR)
+ * proxy writes. The first entries come from the caller and can be forged to dodge the limit.
+ */
+export function proxyClientIp(forwardedFor: string | null): string | null {
+  const entries = String(forwardedFor ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const last = entries[entries.length - 1];
+  if (!last) return null;
+  if (last.startsWith('[')) {
+    const end = last.indexOf(']');
+    return end > 1 ? last.slice(1, end).slice(0, 64) : null;
+  }
+  const parts = last.split(':');
+  const ip = parts.length === 2 && /^\d+$/.test(parts[1]) ? parts[0] : last;
+  return ip.slice(0, 64);
+}
+
 /** Item codes as SAP uses them; anything else is rejected. */
 export function cleanItemCode(raw: unknown): string | null {
   const code = String(raw ?? '').trim();
@@ -121,7 +140,7 @@ export function batchSearchPath(itemCode: string): string {
 
 export function institutionSearchPath(q: string): string {
   const filter = `(${containsAny('CardName', q)}) and CardType eq 'cCustomer' and Valid eq 'tYES'`;
-  return `BusinessPartners?$select=CardName,FederalTaxID,City,Phone1&$filter=${filter}&$orderby=CardName&$top=${LOOKUP_MAX_RESULTS}`;
+  return `BusinessPartners?$select=CardName,City&$filter=${filter}&$orderby=CardName&$top=${LOOKUP_MAX_RESULTS}`;
 }
 
 const s = (v: unknown) => (v == null ? '' : String(v).trim());
@@ -156,15 +175,13 @@ export function mapBatches(data: unknown): BatchOption[] {
 export function mapInstitutions(data: unknown): InstitutionOption[] {
   return rowsOf(data).map((r) => ({
     name: s(r.CardName),
-    taxId: s(r.FederalTaxID),
     city: s(r.City),
-    phone: s(r.Phone1),
   }));
 }
 
 /** Text written in the «Institución» answer when the reporter picks a SAP institution. */
 export function institutionAnswer(i: InstitutionOption): string {
-  return [i.name, i.taxId && `NIT ${i.taxId}`, i.city, i.phone && `Tel. ${i.phone}`].filter(Boolean).join(' · ');
+  return [i.name, i.city].filter(Boolean).join(' · ');
 }
 
 /** Best option of a select whose label matches the SAP route (e.g. «ORAL» → «Oral»). */

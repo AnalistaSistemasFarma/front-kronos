@@ -32,9 +32,13 @@ export class LookupError extends Error {
 
 /** Per IP: generous for one person typing, low enough to stop catalog scraping. */
 const RATE_RULE = { max: 60, windowMs: 60_000 };
+/** All callers together (per Node instance): caps scraping even from many IPs. */
+const GLOBAL_RATE_RULE = { max: 600, windowMs: 60_000 };
 const limiter = new SgcRateLimiter(5_000);
 
 export function checkLookupRate(ip: string | null, nowMs = Date.now()): { allowed: boolean; retryAfterSeconds: number } {
+  const global = limiter.check('pv-lookup:all', GLOBAL_RATE_RULE, nowMs);
+  if (!global.allowed) return global;
   return limiter.check(`pv-lookup:${ip ?? 'unknown'}`, RATE_RULE, nowMs);
 }
 
@@ -60,13 +64,17 @@ async function companyOfProcess(idProcess: number): Promise<CompanyRef | null> {
   return row ? { idCompany: Number(row.id_company), companyName: String(row.company ?? '') } : null;
 }
 
-const companyCache = new Map<number, { value: CompanyRef | null; until: number }>();
+// Only real external processes are cached (a public caller chooses the id), with a size cap.
+const companyCache = new Map<number, { value: CompanyRef; until: number }>();
+const COMPANY_CACHE_MAX = 200;
 
 async function cachedCompany(idProcess: number): Promise<CompanyRef | null> {
   const now = Date.now();
   const hit = companyCache.get(idProcess);
   if (hit && hit.until > now) return hit.value;
   const value = await companyOfProcess(idProcess);
+  if (!value) return null;
+  if (companyCache.size >= COMPANY_CACHE_MAX) companyCache.clear();
   companyCache.set(idProcess, { value, until: now + 5 * 60_000 });
   return value;
 }

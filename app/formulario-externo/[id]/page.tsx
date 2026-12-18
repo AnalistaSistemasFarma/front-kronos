@@ -581,9 +581,9 @@ export default function ExternalFormPage() {
             onPick={(o) => setValue(field.id, institutionAnswer(o.data))}
             load={async (q) =>
               (await lookupSap<InstitutionOption>({ kind: 'institution', q })).map((i, idx) => ({
-                key: `${i.taxId || i.name}-${idx}`,
+                key: `${i.name}-${idx}`,
                 label: i.name,
-                sub: [i.taxId && `NIT ${i.taxId}`, i.city].filter(Boolean).join(' · '),
+                sub: i.city,
                 data: i,
               }))
             }
