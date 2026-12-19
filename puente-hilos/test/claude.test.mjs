@@ -28,7 +28,7 @@ test('modo restringido, dontAsk y sin permisos abiertos', () => {
 });
 
 test('solo los conectores del hilo y el plugin de Telegram apagado', () => {
-  const args = armarArgumentos(base);
+  const args = armarArgumentos({ ...base, taint: null });
   assert.ok(args.includes('--strict-mcp-config'));
   assert.equal(valorDe(args, '--mcp-config'), '/h/mcp.json');
   const settings = JSON.parse(valorDe(args, '--settings'));
@@ -37,7 +37,7 @@ test('solo los conectores del hilo y el plugin de Telegram apagado', () => {
   assert.equal(settings.disableAllHooks, false);
   assert.deepEqual(Object.keys(settings.hooks), ['PostToolUse']);
   assert.match(settings.hooks.PostToolUse[0].hooks[0].command, /hook-adjuntos-base64\.mjs/);
-  const sin = JSON.parse(valorDe(armarArgumentos({ ...base, adjuntos: null }), '--settings'));
+  const sin = JSON.parse(valorDe(armarArgumentos({ ...base, adjuntos: null, taint: null }), '--settings'));
   assert.equal(sin.disableAllHooks, true);
 });
 
