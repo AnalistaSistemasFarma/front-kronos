@@ -26,16 +26,17 @@ export type ReportedSeverity = (typeof REPORTED_SEVERITIES)[number];
 /** Severity stored in agent_audit_finding (vocabulary of that table). */
 export type StoredSeverity = 'critico' | 'alto' | 'medio' | 'bajo';
 
-const SEVERITY_TO_STORED: Record<string, StoredSeverity> = {
-  critica: 'critico',
-  critico: 'critico',
-  alta: 'alto',
-  alto: 'alto',
-  media: 'medio',
-  medio: 'medio',
-  baja: 'bajo',
-  bajo: 'bajo',
-};
+// Built from pairs so the Spanish severity words stay string literals (data, not identifiers).
+const SEVERITY_TO_STORED: Record<string, StoredSeverity> = Object.fromEntries([
+  ['critica', 'critico'],
+  ['critico', 'critico'],
+  ['alta', 'alto'],
+  ['alto', 'alto'],
+  ['media', 'medio'],
+  ['medio', 'medio'],
+  ['baja', 'bajo'],
+  ['bajo', 'bajo'],
+] as const);
 
 const SEVERITY_WEIGHT: Record<StoredSeverity, number> = { critico: 4, alto: 3, medio: 2, bajo: 1 };
 

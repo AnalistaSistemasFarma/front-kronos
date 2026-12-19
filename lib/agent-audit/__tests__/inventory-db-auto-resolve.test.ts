@@ -12,10 +12,12 @@ const { prisma } = vi.hoisted(() => ({
 
 vi.mock('@/lib/prisma', () => ({ prisma }));
 vi.mock('../../prisma', () => ({ prisma }));
-vi.mock('../inventory', () => ({ evaluarHallazgos: () => [] }));
 
 import { RULES_NOT_AUTO_RESOLVED, sincronizarHallazgos } from '../inventory-db';
 import type { InventoryAgent } from '../inventory';
+
+// A clean agent: the inventory rules produce no findings for it.
+const cleanAgent = { error: null, execRequiresApproval: true, mcps: [], channels: [] } as unknown as InventoryAgent;
 
 const rows = [
   { id: 1, rule_code: 'mcp-escritura-sin-auth', subject: 'x' },
@@ -35,7 +37,7 @@ describe('sincronizarHallazgos auto-resolve', () => {
 
   it('excludes prompt_injection from the open findings it reconciles', async () => {
     const now = new Date('2026-12-19T12:00:00Z');
-    await sincronizarHallazgos(7, { error: null } as InventoryAgent, now);
+    await sincronizarHallazgos(7, cleanAgent, now);
 
     expect(RULES_NOT_AUTO_RESOLVED).toContain('prompt_injection');
     const where = prisma.agentAuditFinding.findMany.mock.calls[0][0].where;
@@ -47,7 +49,7 @@ describe('sincronizarHallazgos auto-resolve', () => {
   });
 
   it('does not resolve anything when the agent could not be read', async () => {
-    await sincronizarHallazgos(7, { error: 'timeout' } as InventoryAgent, new Date());
+    await sincronizarHallazgos(7, { ...cleanAgent, error: 'timeout' }, new Date());
     expect(prisma.agentAuditFinding.findMany).not.toHaveBeenCalled();
     expect(prisma.agentAuditFinding.updateMany).not.toHaveBeenCalled();
   });
