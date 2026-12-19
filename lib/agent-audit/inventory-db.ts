@@ -42,7 +42,14 @@ export async function vencerSolicitudesColgadas(ahora = new Date()): Promise<voi
 }
 
 /** Sincroniza los hallazgos de un agente con lo que dice su último inventario. */
-async function sincronizarHallazgos(idAgent: number, agente: InventoryAgent, ahora: Date) {
+/**
+ * Rules whose findings are not produced by the inventory, so the inventory must
+ * never auto-resolve them (prompt_injection is reported by the agents
+ * themselves and resolved only by a person).
+ */
+export const RULES_NOT_AUTO_RESOLVED = ['prompt_injection'];
+
+export async function sincronizarHallazgos(idAgent: number, agente: InventoryAgent, ahora: Date) {
   const borradores = evaluarHallazgos(agente);
   const vigentes = new Set(borradores.map((b) => `${b.ruleCode}\u0000${b.subject}`));
 
@@ -82,7 +89,7 @@ async function sincronizarHallazgos(idAgent: number, agente: InventoryAgent, aho
   if (agente.error) return;
 
   const abiertos = await prisma.agentAuditFinding.findMany({
-    where: { id_agent: idAgent, status: 'abierto' },
+    where: { id_agent: idAgent, status: 'abierto', rule_code: { notIn: RULES_NOT_AUTO_RESOLVED } },
     select: { id: true, rule_code: true, subject: true },
   });
   const resolver = abiertos

@@ -23,8 +23,9 @@ import {
   Title,
   Tooltip,
 } from "@mantine/core";
-import { IconAlertCircle, IconArrowLeft, IconBug, IconCircleCheck, IconCode, IconDownload, IconFlame, IconRefresh, IconSearch } from "@tabler/icons-react";
+import { IconAlertCircle, IconArrowLeft, IconBug, IconCircleCheck, IconCode, IconDownload, IconFlame, IconRefresh, IconSearch, IconShieldX } from "@tabler/icons-react";
 import AmenazasGlobales from "./amenazas-globales";
+import InjectionSources from "./injection-sources";
 import type { HallazgoVulnDto, VulnsDto } from "../../../../../../lib/agent-audit/vulns-db";
 import {
   enlaceOsv,
@@ -66,13 +67,14 @@ export default function VulnerabilidadesPage() {
   // Tab «Lo más reciente y crítico» (2026-11-20); remembered in the URL (?tab=criticas).
   const [tab, setTab] = useState<string>("codigo");
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("tab") === "criticas") setTab("criticas");
+    const fromUrl = new URLSearchParams(window.location.search).get("tab");
+    if (fromUrl === "criticas" || fromUrl === "injection") setTab(fromUrl);
   }, []);
   const changeTab = (v: string | null) => {
     const t = v ?? "codigo";
     setTab(t);
     const u = new URL(window.location.href);
-    if (t === "criticas") u.searchParams.set("tab", "criticas");
+    if (t === "criticas" || t === "injection") u.searchParams.set("tab", t);
     else u.searchParams.delete("tab");
     window.history.replaceState(null, "", u.toString());
   };
@@ -287,10 +289,15 @@ export default function VulnerabilidadesPage() {
             <Tabs.Tab value="criticas" leftSection={<IconFlame size={14} />}>
               Lo más reciente y crítico
             </Tabs.Tab>
+            <Tabs.Tab value="injection" leftSection={<IconShieldX size={14} />}>
+              Fuentes contaminadas
+            </Tabs.Tab>
           </Tabs.List>
         </Tabs>
         {tab === "criticas" ? (
           <AmenazasGlobales />
+        ) : tab === "injection" ? (
+          <InjectionSources />
         ) : (
           <>
         <Text className="ios-process-hub__subtitle" mb="lg">
