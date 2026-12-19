@@ -28,6 +28,7 @@
  * sigue por armarArgumentos/revisarInit, que rechazan bypassPermissions.
  */
 import { hookAdjuntosBase64 } from './hook-adjuntos-base64.mjs';
+import { hookTaintGuard, mergeTaintHooks } from './hook-taint-guard.mjs';
 import { spawn } from 'node:child_process';
 import { HERRAMIENTAS_PROHIBIDAS } from './config.mjs';
 import { entornoTopes, HERRAMIENTAS_SUBAGENTE, revisarAgentesInit } from './equipo.mjs';
@@ -56,7 +57,7 @@ export const SETTINGS_HIJO = {
  * fija el id con --session-id (así el puente lo conoce de antemano); después,
  * --resume con ese mismo id.
  */
-export function armarArgumentos({ perfil, sesion, rutaMcp, rutaSistema, dirArchivos, modelo, esfuerzo = null, presupuestoUsd, equipo = null, codigo = null, plugins = null, objetivo = false, lectura = null, scripts = null, adjuntos = hookAdjuntosBase64() }) {
+export function armarArgumentos({ perfil, sesion, rutaMcp, rutaSistema, dirArchivos, modelo, esfuerzo = null, presupuestoUsd, equipo = null, codigo = null, plugins = null, objetivo = false, lectura = null, scripts = null, adjuntos = hookAdjuntosBase64(), taint = hookTaintGuard() }) {
   if (!perfil) throw new Error('Falta el perfil.');
   if (!sesion?.id || !/^[0-9a-f-]{36}$/i.test(sesion.id)) throw new Error('session id inválido.');
 
@@ -98,13 +99,16 @@ export function armarArgumentos({ perfil, sesion, rutaMcp, rutaSistema, dirArchi
   // podía abrir los adjuntos de correo). `adjuntos: null` lo apaga.
   const conAdjuntos = (hooks) => (adjuntos ? { ...hooks, PostToolUse: [...(hooks?.PostToolUse ?? []), adjuntos] } : hooks);
   const conScripts = (hooks) => conAdjuntos(scripts ? { ...hooks, PreToolUse: [...(hooks?.PreToolUse ?? []), scripts.hook] } : hooks);
-  const settings = codigo
+  const settingsBase = codigo
     ? { ...SETTINGS_HIJO, disableAllHooks: false, hooks: conScripts(codigo.hooks ?? {}), sandbox: codigo.sandbox }
     : scripts
       ? { ...SETTINGS_HIJO, disableAllHooks: false, hooks: conScripts({}), sandbox: scripts.sandbox }
       : objetivo || adjuntos
         ? { ...SETTINGS_HIJO, disableAllHooks: false, hooks: conAdjuntos({}) }
         : SETTINGS_HIJO;
+  // taint-guard (hook-taint-guard.mjs, 2026-12-19): in EVERY variant when the runtime is installed,
+  // appended after the existing hooks. `taint: null` leaves the settings untouched.
+  const settings = withTaint(settingsBase, taint);
 
   const args = [
     '-p',
@@ -149,6 +153,12 @@ export function armarArgumentos({ perfil, sesion, rutaMcp, rutaSistema, dirArchi
   return args;
 }
 
+/** `settings` with the taint-guard hooks merged in (hooks enabled), or unchanged without them. */
+export function withTaint(settings, taint) {
+  if (!taint) return settings;
+  return { ...settings, disableAllHooks: false, hooks: mergeTaintHooks(settings.hooks ?? {}, taint) };
+}
+
 /** Settings del turno en MODO ORUS COMPLETO: sin Telegram, sin hooks (salvo /goal) y sin memoria automática. */
 export const SETTINGS_COMPLETO = {
   enabledPlugins: { 'telegram@claude-plugins-official': false },
@@ -166,11 +176,11 @@ export const SETTINGS_COMPLETO = {
  * settings de proyecto/local plantado en la carpeta del hilo), sin hooks y las negaciones de
  * protección de ramas cuando hay repos montados.
  */
-export function armarArgumentosCompleto({ completo, sesion, rutaSistema, dirArchivos, modelo, esfuerzo = null, presupuestoUsd, codigo = null, plugins = null, objetivo = false, rutaAgentes = null }) {
+export function armarArgumentosCompleto({ completo, sesion, rutaSistema, dirArchivos, modelo, esfuerzo = null, presupuestoUsd, codigo = null, plugins = null, objetivo = false, rutaAgentes = null, taint = hookTaintGuard() }) {
   if (completo?.activo !== true || !completo.rutaMcp) throw new Error('Modo completo sin activar: no se arma.');
   if (!sesion?.id || !/^[0-9a-f-]{36}$/i.test(sesion.id)) throw new Error('session id inválido.');
   const prohibidas = [...NEGADAS_COMPLETO, ...(codigo?.prohibidas ?? [])];
-  const settings = objetivo ? { ...SETTINGS_COMPLETO, disableAllHooks: false, hooks: {} } : SETTINGS_COMPLETO;
+  const settings = withTaint(objetivo ? { ...SETTINGS_COMPLETO, disableAllHooks: false, hooks: {} } : SETTINGS_COMPLETO, taint);
   const args = [
     '-p',
     '--output-format',

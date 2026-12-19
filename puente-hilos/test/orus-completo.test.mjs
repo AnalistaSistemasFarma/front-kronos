@@ -111,7 +111,7 @@ test('pluginsCompletos: el plugin «orus» saneado se cambia por el completo (mi
 test('armarArgumentosCompleto: bypassPermissions, sin --restricted ni --tools; solo con el modo activo', () => {
   const sesion = { id: '11111111-2222-3333-4444-555555555555', nueva: true };
   const completo = { activo: true, rutaMcp: '/h/orus-completo/mcp.json', servidores: ['outlook'] };
-  const args = armarArgumentosCompleto({ completo, sesion, rutaSistema: '/c/.puente/sistema.md', dirArchivos: '/p/archivos', modelo: 'claude-opus-5-5', plugins: { dirs: ['/pl/orus-completo'], dirsLectura: [] } });
+  const args = armarArgumentosCompleto({ completo, sesion, rutaSistema: '/c/.puente/sistema.md', dirArchivos: '/p/archivos', modelo: 'claude-opus-5-5', plugins: { dirs: ['/pl/orus-completo'], dirsLectura: [] }, taint: null });
   assert.equal(args[args.indexOf('--permission-mode') + 1], 'bypassPermissions');
   assert.ok(!args.includes('--restricted') && !args.includes('--tools') && !args.includes('--allowedTools'));
   assert.equal(args[args.indexOf('--mcp-config') + 1], '/h/orus-completo/mcp.json');

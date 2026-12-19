@@ -18,6 +18,9 @@ import {
   textoObjetivo,
 } from '../src/comandos.mjs';
 import { armarArgumentos, correrTurno, esRevisionObjetivo } from '../src/claude.mjs';
+
+// Deterministic regardless of the taint-guard runtime on this machine (covered in hook-taint-guard.test.mjs).
+process.env.HILOS_TAINT_MODE = 'off'; // english-check-ignore: bridge env var contract
 import { Estado } from '../src/hilos.mjs';
 import { crearPuente, loteDeOperador } from '../src/puente.mjs';
 import { validarPerfiles } from '../src/config.mjs';
