@@ -14,6 +14,7 @@ import {
 } from '@tabler/icons-react';
 import { ToneChip, panelStyles as ps } from '../ui/panel/Panel';
 import { groupBySection, isSeriousAnswer, summarize, type FormValue, type SectionKey } from '../../lib/pharmacovigilance/fields';
+import type { VigilanceProgram } from '../../lib/pharmacovigilance/constants';
 
 /**
  * Adverse event report inside the solicitud (2026-12-17): key facts on top and the answers
@@ -46,9 +47,9 @@ function Fact({ icon, label, children }: { icon: ReactNode; label: string; child
   );
 }
 
-export default function PharmacovigilanceReportSheet({ values }: { values: FormValue[] }) {
+export default function PharmacovigilanceReportSheet({ values, program = 'pharmacovigilance' }: { values: FormValue[]; program?: VigilanceProgram }) {
   const summary = summarize(values);
-  const sections = groupBySection(values);
+  const sections = groupBySection(values, program);
   const answered = sections.reduce((acc, s) => acc + s.fields.length, 0);
   const seriousTone = summary.seriousness === null ? 'idle' : summary.serious ? 'critical' : 'ok';
 

@@ -137,7 +137,7 @@ import { RequestListNavigator } from '../../../../../components/request-general/
 import OrionDocumentVersionsButton from '../../../../../components/orion/OrionDocumentVersionsButton';
 import PharmacovigilanceCasePanel from '../../../../../components/pharmacovigilance/PharmacovigilanceCasePanel';
 import PharmacovigilanceReportSheet from '../../../../../components/pharmacovigilance/PharmacovigilanceReportSheet';
-import { PHARMACOVIGILANCE_MODULE_KEY } from '../../../../../lib/pharmacovigilance/constants';
+import { VIGILANCE_PROGRAMS, isVigilanceModuleKey } from '../../../../../lib/pharmacovigilance/constants';
 import { eventTitle, type CaseEvent } from '../../../../../lib/pharmacovigilance/cases';
 import TableFieldInput from '../create-request/TableFieldInput';
 import { isOrionDocumentInteractionNote } from '../../../../../lib/orion/interactionNotes';
@@ -2216,6 +2216,8 @@ function ViewRequestPage() {
         return '/process/request-general/viewer-request';
       case 'pharmacovigilance':
         return '/process/request-general/pharmacovigilance';
+      case 'technovigilance':
+        return '/process/request-general/technovigilance';
       case 'create-request':
       default:
         return '/process/request-general/create-request';
@@ -2224,8 +2226,8 @@ function ViewRequestPage() {
 
   const breadcrumbItems = [
     { title: 'Procesos', href: '/process' },
-    from === 'pharmacovigilance'
-      ? { title: 'Solicitudes Farmacovigilancia', href: getBreadcrumbHref(from) }
+    isVigilanceModuleKey(from)
+      ? { title: VIGILANCE_PROGRAMS[from].moduleTitle, href: getBreadcrumbHref(from) }
       : { title: 'Solicitudes Generales', href: getBreadcrumbHref(from) },
     { title: 'Detalle de la Solicitud', href: '#' },
   ].map((item, index) =>
@@ -2561,7 +2563,7 @@ function ViewRequestPage() {
         <PurchaseRequestDetail requestId={request.id} mb='lg' />
 
         {/* Pharmacovigilance: case status, emails and case history inside the request. */}
-        {request.module_key === PHARMACOVIGILANCE_MODULE_KEY && (
+        {isVigilanceModuleKey(request.module_key) && (
           <PharmacovigilanceCasePanel requestId={request.id} mb='lg' onEventsLoaded={handleCaseEvents} />
         )}
 
@@ -3100,13 +3102,14 @@ function ViewRequestPage() {
         </div>
 
         {/* Farmacovigilancia: the adverse event report organized by section (read-only web answers). */}
-        {request.module_key === PHARMACOVIGILANCE_MODULE_KEY && requestFormValues.length > 0 && (
+        {isVigilanceModuleKey(request.module_key) && requestFormValues.length > 0 && (
           <Card shadow='sm' p='lg' radius='md' withBorder mt='6'>
             <Title order={3} mb='md' className='flex items-center gap-2'>
               <IconTag size={20} />
-              Reporte de evento adverso
+              {VIGILANCE_PROGRAMS[request.module_key].reportNoun}
             </Title>
             <PharmacovigilanceReportSheet
+              program={request.module_key}
               values={requestFormValues
                 .filter((fv) => fv.field_type !== ORION_SIGNATURE_FIELD_TYPE)
                 .map((fv, i) => ({ label: fv.field_label, value: fv.option_label || fv.value_text, displayOrder: i }))}
@@ -3114,7 +3117,7 @@ function ViewRequestPage() {
           </Card>
         )}
 
-        {request.module_key !== PHARMACOVIGILANCE_MODULE_KEY &&
+        {!isVigilanceModuleKey(request.module_key) &&
           requestFormValues.filter((fv) => fv.field_type !== ORION_SIGNATURE_FIELD_TYPE).length > 0 && (
           <Card shadow='sm' p='lg' radius='md' withBorder mt='6'>
             <Title order={3} mb='md' className='flex items-center gap-2'>

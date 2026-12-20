@@ -38,9 +38,21 @@ type Template = {
   statusKey: string | null;
   active: boolean;
   displayOrder: number;
+  /** null = both programs. */
+  program: string | null;
 };
 
-const EMPTY: Template = { id: 0, companyId: null, name: '', subject: '', body: '', statusKey: null, active: true, displayOrder: 0 };
+const EMPTY: Template = { id: 0, companyId: null, name: '', subject: '', body: '', statusKey: null, active: true, displayOrder: 0, program: null };
+
+const PROGRAM_OPTIONS = [
+  { value: '', label: 'Farmacovigilancia y Tecnovigilancia' },
+  { value: 'pharmacovigilance', label: 'Solo Farmacovigilancia' },
+  { value: 'technovigilance', label: 'Solo Tecnovigilancia' },
+];
+
+function programLabel(program: string | null): string {
+  return PROGRAM_OPTIONS.find((o) => o.value === (program ?? ''))?.label ?? 'Ambos';
+}
 
 function Content() {
   const [templates, setTemplates] = useState<Template[] | null>(null);
@@ -128,6 +140,7 @@ function Content() {
                 <Table.Th>Nombre</Table.Th>
                 <Table.Th>Asunto</Table.Th>
                 <Table.Th>Cambia el estado a</Table.Th>
+                <Table.Th>Programa</Table.Th>
                 <Table.Th>Alcance</Table.Th>
                 <Table.Th>Activa</Table.Th>
                 <Table.Th />
@@ -139,6 +152,7 @@ function Content() {
                   <Table.Td fw={600}>{t.name}</Table.Td>
                   <Table.Td>{t.subject}</Table.Td>
                   <Table.Td>{t.statusKey ? caseStatusOf(t.statusKey).label : '—'}</Table.Td>
+                  <Table.Td>{programLabel(t.program)}</Table.Td>
                   <Table.Td>{t.companyId === null ? 'Todas las empresas' : `Empresa ${t.companyId}`}</Table.Td>
                   <Table.Td>
                     <Badge color={t.active ? 'teal' : 'gray'} variant='light'>
@@ -178,6 +192,13 @@ function Content() {
               required
             />
             <TemplateVariablesHelp />
+            <Select
+              label='Programa'
+              data={PROGRAM_OPTIONS}
+              value={editing.program ?? ''}
+              onChange={(v) => setEditing({ ...editing, program: v ? v : null })}
+              allowDeselect={false}
+            />
             <Group grow>
               <Select
                 label='Al enviarla, cambiar el estado a'

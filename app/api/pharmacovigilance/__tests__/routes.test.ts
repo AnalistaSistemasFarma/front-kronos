@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   getPharmacovigilanceCompanyIds: vi.fn(),
   getPharmacovigilanceManageCompanyIds: vi.fn(),
   pharmacovigilanceRequestCompany: vi.fn(),
+  vigilanceRequestOf: vi.fn(),
   query: vi.fn(),
   input: vi.fn(),
   withMssqlPool: vi.fn(),
@@ -38,6 +39,8 @@ vi.mock('../../../../lib/pharmacovigilance/access', async (importOriginal) => {
     getPharmacovigilanceCompanyIds: m.getPharmacovigilanceCompanyIds,
     getPharmacovigilanceManageCompanyIds: m.getPharmacovigilanceManageCompanyIds,
     pharmacovigilanceRequestCompany: m.pharmacovigilanceRequestCompany,
+    vigilanceRequestOf: m.vigilanceRequestOf,
+    getAnyVigilanceCompanyIds: (email: string) => m.getPharmacovigilanceCompanyIds(email),
   };
 });
 vi.mock('../../../../lib/pharmacovigilance/casesDb', async (importOriginal) => {
@@ -75,6 +78,11 @@ beforeEach(() => {
   m.input.mockImplementation(() => ({ input: m.input, query: m.query }));
   m.withMssqlPool.mockImplementation((fn: (p: typeof pool) => unknown) => fn(pool));
   m.recordEvent.mockResolvedValue(10);
+  // Tests set the company with pharmacovigilanceRequestCompany; the program defaults to pharmacovigilance.
+  m.vigilanceRequestOf.mockImplementation(async () => {
+    const companyId = await m.pharmacovigilanceRequestCompany();
+    return companyId == null ? null : { companyId, program: 'pharmacovigilance' };
+  });
 });
 
 const listReq = (qs = '') => new Request(`http://x/api/pharmacovigilance/requests${qs}`);
@@ -123,6 +131,20 @@ describe('GET /api/pharmacovigilance/requests', () => {
   it('403 when asking for a company outside the grant', async () => {
     expect((await listGET(listReq('?company=9'))).status).toBe(403);
     expect(m.withMssqlPool).not.toHaveBeenCalled();
+  });
+
+  it('technovigilance inbox: checks that program subprocess and keeps only its categories', async () => {
+    m.getPharmacovigilanceCompanyIds.mockImplementation(async (_e: string, program: string) => (program === 'technovigilance' ? [3] : []));
+    m.query.mockResolvedValueOnce({ recordset: [{ id_company: 3, company: 'ONELATAMPHARMA' }] }).mockResolvedValueOnce({ recordset: [] });
+    const res = await listGET(listReq('?program=technovigilance'));
+    expect(res.status).toBe(200);
+    expect((await res.json()).program).toBe('technovigilance');
+    const baseSql = String(m.query.mock.calls[1][0]);
+    expect(baseSql).toContain("pvx.module_key = 'technovigilance'");
+    expect(baseSql).not.toContain("pvx.module_key = 'pharmacovigilance'");
+    // Without the technovigilance subprocess the pharmacovigilance one is not enough.
+    m.getPharmacovigilanceCompanyIds.mockImplementation(async (_e: string, program: string) => (program === 'pharmacovigilance' ? [3] : []));
+    expect((await listGET(listReq('?program=technovigilance'))).status).toBe(403);
   });
 
   it('limits the query to the granted companies, adds the case status and the dashboard', async () => {

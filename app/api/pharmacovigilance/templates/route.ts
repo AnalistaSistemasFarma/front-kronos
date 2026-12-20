@@ -5,44 +5,75 @@ import { withMssqlPool } from '../../../../lib/mssqlPool';
 import { getPharmacovigilanceManageCompanyIds } from '../../../../lib/pharmacovigilance/access';
 import { MAX_MESSAGE_CHARS, MAX_SUBJECT_CHARS, cleanMessage, isCaseStatusKey } from '../../../../lib/pharmacovigilance/cases';
 import { CasesUnavailableError, getTemplate, listTemplates, saveTemplate } from '../../../../lib/pharmacovigilance/casesDb';
+import { VIGILANCE_MODULE_KEYS, isVigilanceModuleKey, type VigilanceProgram } from '../../../../lib/pharmacovigilance/constants';
 
 export const dynamic = 'force-dynamic';
 
-async function manageCompanies(): Promise<{ email: string; userId: string | null; companies: number[] } | NextResponse> {
+type ManageContext = {
+  email: string;
+  userId: string | null;
+  /** Companies managed per program (only programs with at least one company). */
+  byProgram: Partial<Record<VigilanceProgram, number[]>>;
+  companies: number[];
+};
+
+async function manageContext(): Promise<ManageContext | NextResponse> {
   const session = await getServerSession(authOptions);
   const email = session?.user?.email ? String(session.user.email) : null;
   if (!email) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
-  const companies = await getPharmacovigilanceManageCompanyIds(email);
+  const byProgram: Partial<Record<VigilanceProgram, number[]>> = {};
+  for (const program of VIGILANCE_MODULE_KEYS) {
+    const ids = await getPharmacovigilanceManageCompanyIds(email, program);
+    if (ids.length > 0) byProgram[program] = ids;
+  }
+  const companies = [...new Set(Object.values(byProgram).flat())];
   if (companies.length === 0) {
-    return NextResponse.json({ error: 'Administrar plantillas requiere el permiso «Gestionar farmacovigilancia».' }, { status: 403 });
+    return NextResponse.json(
+      { error: 'Administrar plantillas requiere el permiso «Gestionar farmacovigilancia» o «Gestionar tecnovigilancia».' },
+      { status: 403 }
+    );
   }
   const id = (session?.user as { id?: string } | undefined)?.id;
-  return { email, userId: id ? String(id) : null, companies };
+  return { email, userId: id ? String(id) : null, byProgram, companies };
 }
 
 /** GET: templates (shared and of the companies the user manages), active and inactive. */
 export async function GET() {
-  const ctx = await manageCompanies();
+  const ctx = await manageContext();
   if (ctx instanceof NextResponse) return ctx;
+  const programs = Object.keys(ctx.byProgram) as VigilanceProgram[];
   try {
-    const r = await withMssqlPool((pool) => listTemplates(pool, ctx.companies, true));
-    return NextResponse.json({ available: r.available, templates: r.templates, companies: ctx.companies }, { headers: { 'Cache-Control': 'no-store' } });
+    // Somebody who manages one program only sees that program's templates and the shared ones.
+    const r = await withMssqlPool((pool) => listTemplates(pool, ctx.companies, true, programs.length === 1 ? programs[0] : null));
+    return NextResponse.json(
+      { available: r.available, templates: r.templates, companies: ctx.companies, programs },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err) {
     console.error('Error listing pharmacovigilance templates:', err);
     return NextResponse.json({ error: 'No se pudieron consultar las plantillas.' }, { status: 500 });
   }
 }
 
-/** POST { id?, companyId?, name, subject, body, statusKey?, active, displayOrder }: create or update. */
+/** POST { id?, companyId?, program?, name, subject, body, statusKey?, active, displayOrder }: create or update. */
 export async function POST(req: Request) {
-  const ctx = await manageCompanies();
+  const ctx = await manageContext();
   if (ctx instanceof NextResponse) return ctx;
   const b = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!b) return NextResponse.json({ error: 'Cuerpo inválido' }, { status: 400 });
 
+  const program = b.program == null || b.program === '' ? null : b.program;
+  if (program !== null && !isVigilanceModuleKey(program)) return NextResponse.json({ error: 'Programa no válido' }, { status: 400 });
+  // A template for one program needs «Gestionar» of that program; a shared one, of both.
+  const allowedCompanies =
+    program !== null ? (ctx.byProgram[program] ?? []) : VIGILANCE_MODULE_KEYS.every((p) => ctx.byProgram[p]) ? ctx.companies : [];
+  if (allowedCompanies.length === 0) {
+    return NextResponse.json({ error: 'No administra plantillas de ese programa.' }, { status: 403 });
+  }
+
   const id = Number.isInteger(b.id) && (b.id as number) > 0 ? (b.id as number) : null;
   const companyId = b.companyId == null ? null : Number(b.companyId);
-  if (companyId !== null && !ctx.companies.includes(companyId)) {
+  if (companyId !== null && !allowedCompanies.includes(companyId)) {
     return NextResponse.json({ error: 'No administra plantillas de esa empresa.' }, { status: 403 });
   }
   const name = cleanMessage(b.name, 120);
@@ -61,6 +92,7 @@ export async function POST(req: Request) {
       return saveTemplate(pool, {
         id,
         companyId,
+        program,
         name,
         subject,
         body,
