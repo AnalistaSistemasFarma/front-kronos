@@ -214,7 +214,9 @@ export default function ExternalFormPage() {
     };
   }, [id]);
 
-  const isPharmacovigilance = /farmaco|evento advers/i.test(config?.process_name || '');
+  // Technovigilance (medical devices) uses the same smart form as pharmacovigilance.
+  const isTechnovigilance = /tecno|dispositivo m[eé]dico/i.test(config?.process_name || '');
+  const isPharmacovigilance = isTechnovigilance || /farmaco|evento advers/i.test(config?.process_name || '');
 
   // Current answer of the first field whose label matches (option label for selects).
   const answerByLabel = useMemo(() => {
@@ -261,12 +263,18 @@ export default function ExternalFormPage() {
   const brandName =
     companyName ||
     (isFarmalogica ? 'Farmalógica' : isRyan ? 'Laboratorios Ryan' : isOlp ? 'One Latam Pharma' : 'SynerLink');
-  const brandSub = isPharmacovigilance ? 'Farmacovigilancia' : 'Formulario externo';
-  const kicker = isPharmacovigilance ? 'Reporte de evento adverso' : 'Solicitud externa';
+  const brandSub = isTechnovigilance ? 'Tecnovigilancia' : isPharmacovigilance ? 'Farmacovigilancia' : 'Formulario externo';
+  const kicker = isTechnovigilance
+    ? 'Reporte de evento o incidente con dispositivo médico'
+    : isPharmacovigilance
+      ? 'Reporte de evento adverso'
+      : 'Solicitud externa';
   const successTitle = isPharmacovigilance ? 'Reporte enviado' : 'Solicitud enviada';
-  const successLead = isPharmacovigilance
-    ? 'Recibimos su reporte de farmacovigilancia. El equipo lo revisará y hará seguimiento según corresponda.'
-    : 'Hemos recibido su solicitud correctamente. El área encargada la revisará.';
+  const successLead = isTechnovigilance
+    ? 'Recibimos su reporte de tecnovigilancia. El equipo lo revisará y hará seguimiento según corresponda.'
+    : isPharmacovigilance
+      ? 'Recibimos su reporte de farmacovigilancia. El equipo lo revisará y hará seguimiento según corresponda.'
+      : 'Hemos recibido su solicitud correctamente. El área encargada la revisará.';
   const submitLabel = isPharmacovigilance ? 'Enviar reporte' : 'Enviar solicitud';
   const localLogo =
     companyLogoSrc(config?.company_name) ||

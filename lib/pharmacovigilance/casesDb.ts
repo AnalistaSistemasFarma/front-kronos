@@ -8,6 +8,7 @@ import {
   type EventType,
   type Visibility,
 } from './cases';
+import { isVigilanceModuleKey, type VigilanceProgram } from './constants';
 
 /**
  * Data access of pharmacovigilance case management (tables from
@@ -176,6 +177,8 @@ export type EmailTemplate = {
   statusKey: string | null;
   active: boolean;
   displayOrder: number;
+  /** Program of the template; null = both (pharmacovigilance and technovigilance). */
+  program: VigilanceProgram | null;
 };
 
 type TemplateRow = {
@@ -187,6 +190,7 @@ type TemplateRow = {
   status_key: string | null;
   active: boolean;
   display_order: number;
+  module_key?: string | null;
 };
 
 const toTemplate = (t: TemplateRow): EmailTemplate => ({
@@ -198,24 +202,50 @@ const toTemplate = (t: TemplateRow): EmailTemplate => ({
   statusKey: t.status_key,
   active: Boolean(t.active),
   displayOrder: t.display_order,
+  program: isVigilanceModuleKey(t.module_key) ? t.module_key : null,
 });
 
-/** Templates shared by every company plus the ones of the given companies. */
-export async function listTemplates(pool: Pool, companyIds: number[], includeInactive = false): Promise<{ available: boolean; templates: EmailTemplate[] }> {
-  try {
-    const r = await pool
+const TEMPLATE_COLUMNS = 'id, id_company, name, subject, body, status_key, active, display_order';
+
+/**
+ * Templates shared by every company plus the ones of the given companies. With `program`,
+ * only the templates of that program and the shared ones (module_key NULL). Databases
+ * without the module_key column (before 2026-12-20-technovigilance-module) return every
+ * template, as before.
+ */
+export async function listTemplates(
+  pool: Pool,
+  companyIds: number[],
+  includeInactive = false,
+  program: VigilanceProgram | null = null
+): Promise<{ available: boolean; templates: EmailTemplate[] }> {
+  const run = (withProgram: boolean) =>
+    pool
       .request()
       .input('companies', sql.NVarChar(sql.MAX), JSON.stringify(companyIds))
       .input('all', sql.Bit, includeInactive ? 1 : 0)
+      .input('program', sql.NVarChar(50), program)
       .query<TemplateRow>(`
-        SELECT id, id_company, name, subject, body, status_key, active, display_order
+        SELECT ${TEMPLATE_COLUMNS}${withProgram ? ', module_key' : ''}
         FROM pharmacovigilance_email_template
         WHERE (id_company IS NULL OR id_company IN (SELECT CAST([value] AS INT) FROM OPENJSON(@companies)))
           AND (@all = 1 OR active = 1)
+          ${withProgram ? 'AND (@program IS NULL OR module_key IS NULL OR module_key = @program)' : ''}
         ORDER BY display_order, name
       `);
+  try {
+    const r = await run(true);
     return { available: true, templates: r.recordset.map(toTemplate) };
   } catch (err) {
+    if ((err as { number?: number } | null)?.number === 207) {
+      try {
+        const r = await run(false);
+        return { available: true, templates: r.recordset.map(toTemplate) };
+      } catch (inner) {
+        if (isMissingObject(inner)) return { available: false, templates: [] };
+        throw inner;
+      }
+    }
     if (isMissingObject(err)) return { available: false, templates: [] };
     throw err;
   }
@@ -224,7 +254,7 @@ export async function listTemplates(pool: Pool, companyIds: number[], includeIna
 export async function getTemplate(pool: Pool, id: number): Promise<EmailTemplate | null> {
   try {
     const r = await pool.request().input('id', sql.Int, id).query<TemplateRow>(`
-      SELECT id, id_company, name, subject, body, status_key, active, display_order
+      SELECT ${TEMPLATE_COLUMNS}
       FROM pharmacovigilance_email_template WHERE id = @id
     `);
     return r.recordset[0] ? toTemplate(r.recordset[0]) : null;
@@ -244,6 +274,8 @@ export type TemplateInput = {
   active: boolean;
   displayOrder: number;
   userId: string | null;
+  /** null = both programs. */
+  program: VigilanceProgram | null;
 };
 
 export async function saveTemplate(pool: Pool, t: TemplateInput): Promise<number> {
@@ -258,15 +290,16 @@ export async function saveTemplate(pool: Pool, t: TemplateInput): Promise<number
       .input('status', sql.NVarChar(40), t.statusKey)
       .input('active', sql.Bit, t.active ? 1 : 0)
       .input('order', sql.Int, t.displayOrder)
-      .input('user', sql.NVarChar(64), t.userId);
+      .input('user', sql.NVarChar(64), t.userId)
+      .input('program', sql.NVarChar(50), t.program);
     const r = await req.query<{ id: number }>(
       t.id
         ? `UPDATE pharmacovigilance_email_template
              SET id_company = @company, name = @name, subject = @subject, body = @body, status_key = @status,
-                 active = @active, display_order = @order, updated_by = @user, updated_at = SYSUTCDATETIME()
+                 active = @active, display_order = @order, module_key = @program, updated_by = @user, updated_at = SYSUTCDATETIME()
            OUTPUT INSERTED.id WHERE id = @id`
-        : `INSERT INTO pharmacovigilance_email_template (id_company, name, subject, body, status_key, active, display_order, updated_by)
-           OUTPUT INSERTED.id VALUES (@company, @name, @subject, @body, @status, @active, @order, @user)`
+        : `INSERT INTO pharmacovigilance_email_template (id_company, name, subject, body, status_key, active, display_order, module_key, updated_by)
+           OUTPUT INSERTED.id VALUES (@company, @name, @subject, @body, @status, @active, @order, @program, @user)`
     );
     if (!r.recordset[0]) throw new Error('Template not found');
     return r.recordset[0].id;

@@ -3,7 +3,7 @@ import { prisma } from '../prisma';
 import { getPool, sql } from '../mssqlPool';
 import { SapError, sapGet, sapLogin, type SapSession } from '../sap/serviceLayer';
 import { SgcRateLimiter } from '../sgc/rateLimit';
-import { PHARMACOVIGILANCE_MODULE_KEY } from './constants';
+import { PHARMACOVIGILANCE_MODULE_KEY, TECHNOVIGILANCE_MODULE_KEY } from './constants';
 import {
   batchSearchPath,
   institutionSearchPath,
@@ -51,13 +51,14 @@ async function companyOfProcess(idProcess: number): Promise<CompanyRef | null> {
     .request()
     .input('id', sql.Int, idProcess)
     .input('mk', sql.NVarChar(50), PHARMACOVIGILANCE_MODULE_KEY)
+    .input('mkTv', sql.NVarChar(50), TECHNOVIGILANCE_MODULE_KEY)
     .query(`
     SELECT TOP 1 c.id_company, c.company
     FROM process_category pc
     INNER JOIN category_request cr ON cr.id = pc.id_category_request
     INNER JOIN company_category_request ccr ON ccr.id_category_request = cr.id
     INNER JOIN company c ON c.id_company = ccr.id_company
-    WHERE pc.id = @id AND pc.is_external = 1 AND cr.module_key = @mk
+    WHERE pc.id = @id AND pc.is_external = 1 AND cr.module_key IN (@mk, @mkTv)
     ORDER BY ccr.id_company
   `);
   const row = r.recordset[0];

@@ -288,6 +288,18 @@ describe('tools in company mode (flag off) keep their behavior', () => {
   });
 });
 
+describe('technovigilance (2026-12-20)', () => {
+  it('treats technovigilance reports as health data and opens them only with that subprocess', () => {
+    const q = requestVisibilitySql({ mode: 'requester', person: { ...person, technovigilanceCompanyIds: [3] }, role: noRole });
+    expect(q.values).toContain('technovigilance');
+    expect(q.values).toContain('pharmacovigilance');
+    expect(q.values).toContain(3);
+    // A person without the technovigilance grant gets an always-false clause for those reports.
+    const none = requestVisibilitySql({ mode: 'requester', person, role: noRole });
+    expect(none.sql).toContain('1 = 0');
+  });
+});
+
 describe('database without the pharmacovigilance module', () => {
   it('does not reference module_key when the column is missing', () => {
     const q = requestVisibilitySql({ mode: 'requester', person, role: { ...noRole, pharmacovigilanceModule: false } });

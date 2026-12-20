@@ -10,6 +10,7 @@ import { loadCompanyContact } from '../../../../../../lib/pharmacovigilance/cont
 import { buildDossierHtml } from '../../../../../../lib/pharmacovigilance/dossier';
 import { resolveDossierBrand } from '../../../../../../lib/pharmacovigilance/dossierBrand';
 import { groupBySection, normalizeLabel } from '../../../../../../lib/pharmacovigilance/fields';
+import { VIGILANCE_PROGRAMS } from '../../../../../../lib/pharmacovigilance/constants';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -37,15 +38,16 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       const detail = await loadCaseDetail(pool, requestId);
       if (!detail) return { ok: false as const, status: 404 as const, error: 'Solicitud no encontrada' };
       const responsible = await loadCompanyContact(pool, access.companyId);
-      return { ok: true as const, detail, responsible };
+      return { ok: true as const, detail, responsible, program: access.program };
     });
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
 
     const d = result.detail;
     const caseNumber = d.request.consecutive || `#${d.request.id}`;
-    const reportType = d.formValues.find((v) => normalizeLabel(v.label).startsWith('tipo de reporte'))?.value || 'Farmacovigilancia';
+    const reportType =
+      d.formValues.find((v) => normalizeLabel(v.label).startsWith('tipo de reporte'))?.value || VIGILANCE_PROGRAMS[result.program].label;
     const brand = resolveDossierBrand(d.request.company);
-    const sections = groupBySection(d.formValues).map((s) => ({ title: s.title, fields: s.fields }));
+    const sections = groupBySection(d.formValues, result.program).map((s) => ({ title: s.title, fields: s.fields }));
     const html = buildDossierHtml({
       caseNumber,
       reportType,

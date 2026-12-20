@@ -2,7 +2,7 @@ import { getServerSession } from 'next-auth';
 import { NextResponse } from 'next/server';
 import { authOptions } from '../../../auth/[...nextauth]/route';
 import { withMssqlPool } from '../../../../../lib/mssqlPool';
-import { getPharmacovigilanceCompanyIds } from '../../../../../lib/pharmacovigilance/access';
+import { getAnyVigilanceCompanyIds } from '../../../../../lib/pharmacovigilance/access';
 import { caseAccess, loadCaseDetail } from '../../../../../lib/pharmacovigilance/caseDetail';
 import { listTemplates } from '../../../../../lib/pharmacovigilance/casesDb';
 import { loadCompanyContact } from '../../../../../lib/pharmacovigilance/contacts';
@@ -20,8 +20,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const email = session?.user?.email ? String(session.user.email) : null;
   if (!email) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
 
-  if ((await getPharmacovigilanceCompanyIds(email)).length === 0) {
-    return NextResponse.json({ error: 'No tiene permiso para ver las solicitudes de farmacovigilancia.' }, { status: 403 });
+  if ((await getAnyVigilanceCompanyIds(email)).length === 0) {
+    return NextResponse.json({ error: 'No tiene permiso para ver las solicitudes de farmacovigilancia ni de tecnovigilancia.' }, { status: 403 });
   }
 
   const { id } = await params;
@@ -36,7 +36,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       if (!access.ok) return access;
       const detail = await loadCaseDetail(pool, requestId);
       if (!detail) return { ok: false as const, status: 404 as const, error: 'Solicitud no encontrada' };
-      const templates = await listTemplates(pool, [access.companyId]);
+      const templates = await listTemplates(pool, [access.companyId], false, access.program);
       const responsible = await loadCompanyContact(pool, access.companyId);
       return { ok: true as const, access, detail, templates, responsible };
     });
@@ -48,7 +48,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       {
         request: detail.request,
         summary: summarize(detail.formValues),
-        sections: groupBySection(detail.formValues),
+        sections: groupBySection(detail.formValues, access.program),
         tasks: detail.tasks,
         case: {
           status: detail.caseStatus,
@@ -61,6 +61,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
           ? { name: responsible.name, email: responsible.email, userId: responsible.userId }
           : null,
         canManage: access.canManage,
+        program: access.program,
         me: { name: (session?.user as { name?: string | null } | undefined)?.name || email },
         templates: templates.templates.map((t) => ({ id: t.id, name: t.name, subject: t.subject, body: t.body, statusKey: t.statusKey })),
       },
