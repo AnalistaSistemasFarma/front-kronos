@@ -146,6 +146,17 @@ export async function getEvent(cred: GraphCredentials, mailbox: string, id: stri
   return (await res.json()) as GraphEvent;
 }
 
+export async function updateEvent(
+  cred: GraphCredentials,
+  mailbox: string,
+  id: string,
+  body: Record<string, unknown>
+): Promise<GraphEvent> {
+  const res = await call(cred, `${mailboxPath(mailbox)}/events/${encodeURIComponent(id)}`, { method: 'PATCH', body });
+  if (!res.ok) throw await errorFrom(res, 'No se pudo modificar la reserva');
+  return (await res.json()) as GraphEvent;
+}
+
 export async function deleteEvent(cred: GraphCredentials, mailbox: string, id: string): Promise<void> {
   const res = await call(cred, `${mailboxPath(mailbox)}/events/${encodeURIComponent(id)}`, { method: 'DELETE' });
   if (!res.ok && res.status !== 404) throw await errorFrom(res, 'No se pudo cancelar la reserva');
