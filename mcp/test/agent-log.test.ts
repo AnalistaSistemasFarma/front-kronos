@@ -54,6 +54,11 @@ describe('sanitizeForLog', () => {
     expect((out.nested as Record<string, unknown>).ok).toBe('y');
   });
 
+  it('keeps dates as ISO text instead of an empty object', () => {
+    const out = sanitizeForLog({ creation_date: new Date('2026-12-21T12:53:44.590Z') }) as Record<string, unknown>;
+    expect(out.creation_date).toBe('2026-12-21T12:53:44.590Z');
+  });
+
   it('trims very long strings', () => {
     expect(String(sanitizeForLog('x'.repeat(10_000))).length).toBe(4000);
   });

@@ -36,6 +36,7 @@ export function sanitizeForLog(value: unknown, depth = 0): unknown {
   if (value == null) return value;
   if (typeof value === 'string') return value.length > MAX_STRING ? `${value.slice(0, MAX_STRING - 1)}…` : value;
   if (typeof value !== 'object') return value;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
   if (depth > 6) return '[…]';
   if (Array.isArray(value)) return value.slice(0, 200).map((v) => sanitizeForLog(v, depth + 1));
   const out: Record<string, unknown> = {};
