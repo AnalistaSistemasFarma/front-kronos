@@ -1,13 +1,15 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent } from 'react';
 import {
   ActionIcon,
   Alert,
   Anchor,
   Badge,
+  Box,
   Button,
   Card,
+  Checkbox,
   FileButton,
   Group,
   Menu,
@@ -26,6 +28,9 @@ import {
   IconArrowUp,
   IconChevronRight,
   IconFolder,
+  IconFolderSymlink,
+  IconHistory,
+  IconPencil,
   IconFolderPlus,
   IconFolderUp,
   IconDots,
@@ -60,6 +65,8 @@ import { vistaEstadoAgente, type EstadoAgenteProyectoDto } from '../../lib/proye
 import { autoriaAgente } from '../../lib/proyectos/archivos-agente';
 import { mergeFolderOrder, moveItem } from '../../lib/proyectos/file-order';
 import { LineaEstadoAgente } from './EstadoAgente';
+import { FileHistoryDialog, MoveDialog, RenameDialog, type RenameOutcome } from './FileDialogs';
+import type { FileEventDto } from '../../lib/proyectos/tipos';
 import { fechaCorta } from './api';
 import { BadgeRol } from './ui';
 import ProjectLogoField from './ProjectLogoField';
@@ -335,7 +342,10 @@ export function SeccionArchivos({
   onQuitar,
   onCrearCarpeta,
   onQuitarCarpeta,
-  onMover,
+  onMoveFiles,
+  onRenameFile,
+  onRenameFolder,
+  loadHistory,
   onReorder,
 }: {
   proyecto: ProyectoDetalleDto;
@@ -344,7 +354,11 @@ export function SeccionArchivos({
   onQuitar: (id: number) => void;
   onCrearCarpeta: (path: string) => Promise<boolean>;
   onQuitarCarpeta: (path: string) => void;
-  onMover: (id: number, folder: string | null) => void;
+  /** Moves files to a folder (null = the root), 2026-12-21. */
+  onMoveFiles: (ids: number[], folder: string | null) => Promise<void>;
+  onRenameFile: (id: number, name: string) => Promise<RenameOutcome>;
+  onRenameFolder: (path: string, name: string) => Promise<RenameOutcome>;
+  loadHistory?: () => Promise<FileEventDto[] | null>;
   /** Saves the manual order (2026-12-17): receives EVERY file id of the project, in the new order. */
   onReorder?: (fileIds: number[]) => void;
 }) {
@@ -391,7 +405,45 @@ export function SeccionArchivos({
     setOverId(null);
     if (fromIndex >= 0 && toIndex >= 0) reorderAt(fromIndex, toIndex);
   };
-  const opcionesMover = [{ value: '', label: 'Raíz del proyecto' }, ...[...todas].sort((a, b) => a.localeCompare(b, 'es')).map((r) => ({ value: r, label: r }))];
+  // RENAME and MOVE (2026-12-21, SynerLink conv. 1 msg 58354): owner and editors; readers only look.
+  const canModify = proyecto.capabilities.contribute && !proyecto.archived;
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [renaming, setRenaming] = useState<{ kind: 'file'; id: number; name: string } | { kind: 'folder'; path: string } | null>(null);
+  const [moving, setMoving] = useState<number[] | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [dropFolder, setDropFolder] = useState<string | null | undefined>(undefined);
+  useEffect(() => setSelected(new Set()), [actual]);
+  const toggleSelected = (id: number) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const draggedIds = (): number[] => (draggingId === null ? [] : selected.has(draggingId) && selected.size > 1 ? [...selected] : [draggingId]);
+  // A folder (or a crumb) accepts the files being dragged; null = the root.
+  const folderDropProps = (folder: string | null) =>
+    canModify && draggingId !== null && folder !== actual
+      ? {
+          onDragOver: (e: ReactDragEvent) => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            if (dropFolder !== folder) setDropFolder(folder);
+          },
+          onDragLeave: () => setDropFolder(undefined),
+          onDrop: (e: ReactDragEvent) => {
+            e.preventDefault();
+            const ids = draggedIds();
+            setDraggingId(null);
+            setOverId(null);
+            setDropFolder(undefined);
+            setSelected(new Set());
+            if (ids.length) void onMoveFiles(ids, folder);
+          },
+        }
+      : {};
+  const movingFolder = moving && moving.length > 0 ? proyecto.files.find((f) => f.id === moving[0])?.folderPath ?? null : undefined;
+  const movingSameFolder = moving?.every((id) => (proyecto.files.find((f) => f.id === id)?.folderPath ?? null) === movingFolder) ?? false;
 
   const subirCarpeta = (lista: FileList | null) => {
     const files = Array.from(lista ?? []);
@@ -431,8 +483,14 @@ export function SeccionArchivos({
       <Group justify='space-between' wrap='wrap' gap='xs'>
         <Text size='xs' c='dimmed' style={{ flex: '1 1 220px' }}>
           Base de conocimiento del proyecto: los asistentes los leen en todas sus conversaciones. Organícelos en carpetas
-          {proyecto.capabilities.contribute && !proyecto.archived ? ' y ordénelos arrastrándolos o con las flechas.' : '.'}
+          {canModify ? '; ordénelos con las flechas o arrastrándolos, y arrástrelos sobre una carpeta para moverlos.' : '.'}
         </Text>
+        <Group gap='xs'>
+          {loadHistory && (
+            <Button variant='subtle' color='gray' leftSection={<IconHistory size={18} />} onClick={() => setHistoryOpen(true)} data-testid='project-files-history'>
+              Historial
+            </Button>
+          )}
         {proyecto.capabilities.contribute && (
           <Group gap='xs'>
             <Button variant='subtle' leftSection={<IconFolderPlus size={18} />} onClick={() => setNueva('')} data-testid='proyecto-nueva-carpeta'>
@@ -451,17 +509,48 @@ export function SeccionArchivos({
             </FileButton>
           </Group>
         )}
+        </Group>
       </Group>
+
+      {canModify && selected.size > 0 && (
+        <Group gap='xs' wrap='wrap' p={8} style={{ border: '1px solid var(--mantine-primary-color-filled)', borderRadius: 8 }} data-testid='project-files-selection'>
+          <Text size='sm' fw={600} style={{ flex: '1 1 auto' }}>
+            {selected.size === 1 ? '1 archivo seleccionado' : `${selected.size} archivos seleccionados`}
+          </Text>
+          <Button size='xs' leftSection={<IconFolderSymlink size={16} />} onClick={() => setMoving([...selected])} data-testid='project-files-move-selected'>
+            Mover a…
+          </Button>
+          <Button size='xs' variant='default' onClick={() => setSelected(new Set())}>
+            Quitar selección
+          </Button>
+        </Group>
+      )}
 
       {/* Migas de pan de la carpeta actual. */}
       <Group gap={4} wrap='wrap' data-testid='proyecto-migas'>
-        <Anchor component='button' type='button' size='sm' fw={actual ? 400 : 600} onClick={() => setActual(null)}>
+        <Anchor
+          component='button'
+          type='button'
+          size='sm'
+          fw={actual ? 400 : 600}
+          onClick={() => setActual(null)}
+          {...folderDropProps(null)}
+          style={dropFolder === null ? { outline: '2px dashed var(--mantine-primary-color-filled)', borderRadius: 4 } : undefined}
+        >
           Archivos
         </Anchor>
         {migas(actual).map((m) => (
           <Group key={m.ruta} gap={4} wrap='nowrap'>
             <IconChevronRight size={14} color='var(--mantine-color-dimmed)' />
-            <Anchor component='button' type='button' size='sm' fw={m.ruta === actual ? 600 : 400} onClick={() => setActual(m.ruta)}>
+            <Anchor
+              component='button'
+              type='button'
+              size='sm'
+              fw={m.ruta === actual ? 600 : 400}
+              onClick={() => setActual(m.ruta)}
+              {...folderDropProps(m.ruta)}
+              style={dropFolder === m.ruta ? { outline: '2px dashed var(--mantine-primary-color-filled)', borderRadius: 4 } : undefined}
+            >
               {m.nombre}
             </Anchor>
           </Group>
@@ -500,7 +589,16 @@ export function SeccionArchivos({
       )}
 
       {hijas.map((h) => (
-        <Group key={h} gap='sm' wrap='nowrap' className={css.fila} style={{ border: '1px solid var(--mantine-color-default-border)' }} data-testid='proyecto-carpeta'>
+        <Group
+          key={h}
+          gap='sm'
+          wrap='nowrap'
+          className={css.fila}
+          style={{ border: dropFolder === h ? '2px dashed var(--mantine-primary-color-filled)' : '1px solid var(--mantine-color-default-border)' }}
+          {...folderDropProps(h)}
+          data-testid='proyecto-carpeta'
+          data-folder-path={h}
+        >
           <ThemeIcon variant='light' color='yellow' size={34} radius='md' style={{ flexShrink: 0 }}>
             <IconFolder size={18} />
           </ThemeIcon>
@@ -512,7 +610,14 @@ export function SeccionArchivos({
               {proyecto.files.filter((f) => f.folderPath === h || f.folderPath?.startsWith(`${h}/`)).length} archivo(s)
             </Text>
           </div>
-          {proyecto.capabilities.contribute && (
+          {canModify && (
+            <Tooltip label='Cambiar el nombre de la carpeta' withArrow>
+              <ActionIcon variant='subtle' color='gray' aria-label={`Cambiar el nombre de la carpeta ${nombreCarpeta(h)}`} onClick={() => setRenaming({ kind: 'folder', path: h })} data-testid='project-folder-rename'>
+                <IconPencil size={18} />
+              </ActionIcon>
+            </Tooltip>
+          )}
+          {canModify && (
             <Tooltip label='Quitar la carpeta (solo si está vacía)' withArrow>
               <ActionIcon variant='subtle' color='red' aria-label={`Quitar la carpeta ${nombreCarpeta(h)}`} onClick={() => onQuitarCarpeta(h)}>
                 <IconTrash size={18} />
@@ -535,9 +640,9 @@ export function SeccionArchivos({
             gap='sm'
             wrap='nowrap'
             className={css.fila}
-            draggable={canReorder}
+            draggable={canModify}
             onDragStart={
-              canReorder
+              canModify
                 ? (e) => {
                     e.dataTransfer.effectAllowed = 'move';
                     e.dataTransfer.setData('text/plain', String(f.id));
@@ -546,7 +651,7 @@ export function SeccionArchivos({
                 : undefined
             }
             onDragOver={
-              canReorder && draggingId !== null
+              canReorder && draggingId !== null && draggedIds().length === 1
                 ? (e) => {
                     e.preventDefault();
                     e.dataTransfer.dropEffect = 'move';
@@ -555,7 +660,7 @@ export function SeccionArchivos({
                 : undefined
             }
             onDrop={
-              canReorder && draggingId !== null
+              canReorder && draggingId !== null && draggedIds().length === 1
                 ? (e) => {
                     e.preventDefault();
                     dropOn(f.id);
@@ -563,25 +668,36 @@ export function SeccionArchivos({
                 : undefined
             }
             onDragEnd={
-              canReorder
+              canModify
                 ? () => {
                     setDraggingId(null);
                     setOverId(null);
+                    setDropFolder(undefined);
                   }
                 : undefined
             }
             style={{
               border: `1px solid ${overId === f.id && draggingId !== f.id ? 'var(--mantine-primary-color-filled)' : 'var(--mantine-color-default-border)'}`,
-              opacity: draggingId === f.id ? 0.5 : 1,
+              opacity: draggingId !== null && draggedIds().includes(f.id) ? 0.5 : 1,
             }}
             data-testid='project-file-row'
             data-file-id={f.id}
           >
-            {canReorder && (
-              <Tooltip label='Arrastre para cambiar el orden' withArrow>
-                <span style={{ display: 'inline-flex', cursor: 'grab', color: 'var(--mantine-color-dimmed)', flexShrink: 0 }} aria-hidden='true' data-testid='project-file-drag'>
+            {canModify && (
+              <Checkbox
+                size='sm'
+                checked={selected.has(f.id)}
+                onChange={() => toggleSelected(f.id)}
+                aria-label={`Seleccionar ${f.fileName}`}
+                style={{ flexShrink: 0 }}
+                data-testid='project-file-select'
+              />
+            )}
+            {canModify && (
+              <Tooltip label={canReorder ? 'Arrastre para cambiar el orden o para moverlo a una carpeta' : 'Arrastre sobre una carpeta para moverlo'} withArrow>
+                <Box visibleFrom='sm' component='span' style={{ display: 'inline-flex', cursor: 'grab', color: 'var(--mantine-color-dimmed)', flexShrink: 0 }} aria-hidden='true' data-testid='project-file-drag'>
                   <IconGripVertical size={18} />
-                </span>
+                </Box>
               </Tooltip>
             )}
             <ThemeIcon variant='light' size={34} radius='md' style={{ flexShrink: 0 }}>
@@ -633,7 +749,23 @@ export function SeccionArchivos({
                 </ActionIcon>
               </Group>
             )}
-            {f.puedoQuitar && (
+            {canModify && (
+              <Tooltip label='Cambiar el nombre' withArrow>
+                <ActionIcon
+                  variant='subtle'
+                  color='gray'
+                  aria-label={`Cambiar el nombre de ${f.fileName}`}
+                  onClick={() => setRenaming({ kind: 'file', id: f.id, name: f.fileName })}
+                  // Phone: the menu has "Cambiar nombre"; the row keeps room for the name.
+                  visibleFrom='sm'
+                  style={{ flexShrink: 0 }}
+                  data-testid='project-file-rename'
+                >
+                  <IconPencil size={16} />
+                </ActionIcon>
+              </Tooltip>
+            )}
+            {(canModify || f.puedoQuitar) && (
               <Menu position='bottom-end' withinPortal>
                 <Menu.Target>
                   <ActionIcon variant='subtle' aria-label={`Opciones de ${f.fileName}`} data-testid='proyecto-archivo-opciones'>
@@ -641,19 +773,22 @@ export function SeccionArchivos({
                   </ActionIcon>
                 </Menu.Target>
                 <Menu.Dropdown>
-                  <Menu.Label>Mover a</Menu.Label>
-                  {opcionesMover
-                    .filter((o) => (o.value || null) !== (f.folderPath ?? null))
-                    .slice(0, 30)
-                    .map((o) => (
-                      <Menu.Item key={o.value || 'raiz'} leftSection={<IconArrowRight size={14} />} onClick={() => onMover(f.id, o.value || null)}>
-                        {o.label}
+                  {canModify && (
+                    <>
+                      <Menu.Item leftSection={<IconPencil size={14} />} onClick={() => setRenaming({ kind: 'file', id: f.id, name: f.fileName })}>
+                        Cambiar nombre
                       </Menu.Item>
-                    ))}
-                  <Menu.Divider />
-                  <Menu.Item color='red' leftSection={<IconTrash size={14} />} onClick={() => onQuitar(f.id)}>
-                    Quitar del proyecto
-                  </Menu.Item>
+                      <Menu.Item leftSection={<IconArrowRight size={14} />} onClick={() => setMoving([f.id])} data-testid='project-file-move'>
+                        Mover a…
+                      </Menu.Item>
+                    </>
+                  )}
+                  {canModify && f.puedoQuitar && <Menu.Divider />}
+                  {f.puedoQuitar && (
+                    <Menu.Item color='red' leftSection={<IconTrash size={14} />} onClick={() => onQuitar(f.id)}>
+                      Quitar del proyecto
+                    </Menu.Item>
+                  )}
                 </Menu.Dropdown>
               </Menu>
             )}
@@ -663,6 +798,37 @@ export function SeccionArchivos({
       <span className='sr-only' role='status' aria-live='polite'>
         {announcement}
       </span>
+      <RenameDialog
+        opened={renaming !== null}
+        title={renaming?.kind === 'folder' ? 'Cambiar el nombre de la carpeta' : 'Cambiar el nombre del archivo'}
+        label='Nuevo nombre'
+        initialName={renaming?.kind === 'folder' ? nombreCarpeta(renaming.path) : (renaming?.name ?? '')}
+        keepExtension={renaming?.kind === 'file'}
+        onClose={() => setRenaming(null)}
+        onSave={async (name) => {
+          if (!renaming) return { ok: true };
+          if (renaming.kind === 'file') return onRenameFile(renaming.id, name);
+          const r = await onRenameFolder(renaming.path, name);
+          if (r.ok && actual && (actual === renaming.path || actual.startsWith(`${renaming.path}/`))) {
+            const parent = renaming.path.includes('/') ? renaming.path.slice(0, renaming.path.lastIndexOf('/') + 1) : '';
+            setActual(`${parent}${name.trim()}${actual.slice(renaming.path.length)}`);
+          }
+          return r;
+        }}
+      />
+      <MoveDialog
+        opened={moving !== null}
+        count={moving?.length ?? 0}
+        folders={todas}
+        currentFolder={movingSameFolder ? movingFolder : undefined}
+        onClose={() => setMoving(null)}
+        onMove={async (folder) => {
+          const ids = moving ?? [];
+          setSelected(new Set());
+          await onMoveFiles(ids, folder);
+        }}
+      />
+      {loadHistory && <FileHistoryDialog opened={historyOpen} onClose={() => setHistoryOpen(false)} load={loadHistory} />}
     </Stack>
   );
 }
