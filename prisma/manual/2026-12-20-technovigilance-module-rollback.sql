@@ -1,7 +1,9 @@
 -- ROLLBACK of 2026-12-20-technovigilance-module (TEST).
 -- Turns the technovigilance public form off and removes its subprocesses and grants.
--- Keeps the category, process, fields and any received report (requests stay readable by their handlers).
--- Deploy the previous code first if the technovigilance screens must disappear.
+-- Keeps the process, fields and any received report (requests stay readable by their handlers).
+-- The category is re-tagged as pharmacovigilance: the previous code only hides module_key = pharmacovigilance
+-- from the general request lists, so a technovigilance tag would expose the received reports (patient data)
+-- in Solicitudes generales once the previous code is deployed.
 
 SET XACT_ABORT ON;
 SET LOCK_TIMEOUT 5000;
@@ -27,6 +29,10 @@ DELETE FROM dbo.subprocess
    N'/process/request-general/technovigilance', N'process/request-general/technovigilance',
    N'/process/request-general/technovigilance/manage', N'process/request-general/technovigilance/manage'
  );
+
+UPDATE dbo.category_request
+   SET module_key = N'pharmacovigilance'
+ WHERE module_key = N'technovigilance';
 
 IF COL_LENGTH('dbo.pharmacovigilance_email_template', 'module_key') IS NOT NULL
   EXEC (N'UPDATE dbo.pharmacovigilance_email_template SET active = 0 WHERE module_key = N''technovigilance'';');
