@@ -1871,7 +1871,9 @@ if (session?.user?.id) return session.user.id as unknown as number;
                               size='sm'
                               style={{ wordBreak: 'break-all', fontFamily: 'monospace' }}
                             >
-                              {`/formulario-externo/${workflow.id}`}
+                              {typeof window !== 'undefined'
+                                ? `${window.location.origin}/formulario-externo/${workflow.id}`
+                                : `/formulario-externo/${workflow.id}`}
                             </Text>
                             <CopyButton
                               value={
