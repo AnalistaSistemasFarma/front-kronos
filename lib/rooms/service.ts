@@ -7,6 +7,7 @@ import {
   createEvent,
   deleteEvent,
   getEvent,
+  updateEvent,
   isBusy,
   isPrivate,
   localTimes,
@@ -14,7 +15,7 @@ import {
   type GraphEvent,
 } from './graph';
 import { canBook, canCancel, type RoomsLevel } from './permissions';
-import { validateCancelReason } from './managers';
+import { bookingWindowFor, validateCancelReason } from './managers';
 import { sendServerMessage } from '../email/sendServerMessage';
 import {
   BookingError,
@@ -49,6 +50,10 @@ export interface RoomEvent {
   cancellable: boolean;
   /** The session user is the organizer (cancelling someone else's needs a reason). */
   isOwn: boolean;
+  /** The organizer can edit it (own meeting, booking permission, real times). */
+  editable: boolean;
+  /** Invitees (only for the organizer's own meetings, to prefill the edit form). */
+  attendees?: string[];
 }
 
 export interface RoomOccupancy {
@@ -112,19 +117,33 @@ function organizerEmail(e: GraphEvent): string {
 }
 
 /** Event as shown for the day: clipped if it starts before or ends after it. */
+/** Invitees of a meeting: everyone except resources (rooms) and the organizer. */
+function inviteeEmails(e: GraphEvent): string[] {
+  const organizer = organizerEmail(e);
+  return (e.attendees ?? [])
+    .filter((a) => (a.type ?? '').toLowerCase() !== 'resource')
+    .map((a) => (a.emailAddress?.address ?? '').trim().toLowerCase())
+    .filter((a) => a !== '' && a !== organizer);
+}
+
 function toRoomEvent(e: GraphEvent, day: string, sessionEmail: string, level: RoomsLevel | null): RoomEvent {
   const t = localTimes(e);
-  const priv = isPrivate(e);
+  const own = organizerEmail(e) !== '' && organizerEmail(e) === sessionEmail.trim().toLowerCase();
+  // The organizer always sees the real subject of their own meetings, even private ones.
+  const priv = isPrivate(e) && !own;
+  const sameDay = t.date === day && t.endDate === day;
   return {
     id: e.iCalUId ?? e.id,
     startTime: t.date < day ? '00:00' : t.startTime,
     endTime: t.endDate > day ? '24:00' : t.endTime,
     subject: priv ? 'Ocupado' : (e.subject ?? '').trim() || '(sin asunto)',
+    editable: own && sameDay && Boolean(e.iCalUId) && canBook(level),
+    ...(own ? { attendees: inviteeEmails(e) } : {}),
     organizer: priv ? null : e.organizer?.emailAddress?.name?.trim() || null,
     isPrivate: priv,
     isSeries: isSeriesEvent(e),
     cancellable: Boolean(e.iCalUId) && canCancel(level, sessionEmail, organizerEmail(e)),
-    isOwn: organizerEmail(e) !== '' && organizerEmail(e) === sessionEmail.trim().toLowerCase(),
+    isOwn: own,
   };
 }
 
@@ -231,7 +250,7 @@ export async function createBooking(
   const dates = expandDates(r.date, r.recurrence ?? { type: 'none' });
   const occ = toOccurrences(dates, r.startTime, r.endTime);
   validateNotPast(occ, now.getTime());
-  validateWindow(dates, todayBogota(now), room.windowDays, room.name);
+  validateWindow(dates, todayBogota(now), bookingWindowFor(sessionEmail, room.windowDays), room.name);
 
   const existing = (await calendarView(cred, room.mailbox, dates[0], dates[dates.length - 1]))
     .filter(isBusy)
@@ -390,4 +409,95 @@ export async function cancelBooking(
     scope: params.scope,
   });
   return { organizerNotified };
+}
+
+export interface UpdateResult {
+  pendingConfirmation: boolean;
+}
+
+/**
+ * Edits ONE meeting (a single booking, or one day of a series) of the session
+ * user: room, date, times, subject and invitees. Only the organizer can edit,
+ * with booking permission. Same checks as a new booking (window, past,
+ * conflicts excluding the meeting itself, read-only mode). If the new room
+ * declines, the original meeting is restored.
+ */
+export async function updateBooking(
+  sessionEmail: string,
+  level: RoomsLevel | null,
+  target: { roomId: string; iCalUId: string; date: string },
+  r: BookingRequest,
+  now: Date = new Date()
+): Promise<UpdateResult> {
+  if (!canBook(level)) throw new BookingError('No tiene permiso para modificar reservas.', 403);
+  if (!isDate(target.date) || !target.iCalUId) throw new BookingError('Falta la reunión.');
+  validateRequest({ ...r, recurrence: { type: 'none' } });
+  const { cred, rooms } = await getContext();
+  const currentRoom = roomById(rooms, target.roomId);
+  const newRoom = roomById(rooms, r.roomId);
+  const attendees = parseAttendees(r.attendees);
+
+  const organizer = sessionEmail.trim().toLowerCase();
+  const own = (await calendarView(cred, organizer, target.date)).find((e) => e.iCalUId === target.iCalUId);
+  if (!own || organizerEmail(own) !== organizer) {
+    throw new BookingError('Solo quien reservó la sala puede modificar esta reunión.', 403);
+  }
+
+  const occ = toOccurrences([r.date], r.startTime, r.endTime);
+  validateNotPast(occ, now.getTime());
+  validateWindow([r.date], todayBogota(now), bookingWindowFor(sessionEmail, newRoom.windowDays), newRoom.name);
+
+  const existing = (await calendarView(cred, newRoom.mailbox, r.date))
+    .filter(isBusy)
+    .filter((e) => e.iCalUId !== target.iCalUId)
+    .map(toExisting);
+  const conflicts = findConflicts(occ, existing);
+  if (conflicts.length > 0) {
+    throw new BookingError('La sala ya está ocupada en ese horario. No se modificó la reserva.', 409, {
+      code: 'CONFLICT',
+      conflicts,
+    });
+  }
+
+  requireWritable(isReadOnly(), READ_ONLY_MESSAGE);
+
+  // Keep the original values to restore them if the new room declines.
+  const t = localTimes(own);
+  const original = eventBody(
+    {
+      ...r,
+      subject: (own.subject ?? '').trim() || r.subject,
+      startTime: t.startTime,
+      endTime: t.endTime,
+    },
+    currentRoom,
+    inviteeEmails(own),
+    t.date,
+    null,
+    null
+  );
+  // No recurrence in the body: only this meeting (or this day of the series) changes.
+  const changes = eventBody(r, newRoom, attendees, r.date, null, null);
+  await updateEvent(cred, organizer, own.id, changes);
+
+  let pending = false;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await wait(2000);
+    const response = await roomResponse(cred, organizer, own.id, newRoom.mailbox).catch(() => 'none');
+    if (response === 'declined') {
+      try {
+        await updateEvent(cred, organizer, own.id, original);
+      } catch (err) {
+        console.error('[rooms] could not restore an edited event:', err instanceof Error ? err.message : err);
+      }
+      throw new BookingError(
+        `${newRoom.name} rechazó el cambio (puede ser por la ventana de reserva o un cruce). La reserva quedó como estaba.`,
+        409,
+        { code: 'DECLINED' }
+      );
+    }
+    pending = response !== 'accepted';
+    if (!pending) break;
+  }
+  return { pendingConfirmation: pending };
 }

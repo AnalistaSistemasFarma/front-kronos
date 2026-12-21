@@ -39,7 +39,7 @@ import {
   IconRepeat,
   IconTrash,
 } from '@tabler/icons-react';
-import BookingDrawer, { type RoomOption } from '../../../../components/rooms/BookingDrawer';
+import BookingDrawer, { type EditingBooking, type RoomOption } from '../../../../components/rooms/BookingDrawer';
 import RoomFormModal from '../../../../components/rooms/RoomFormModal';
 import RoomEditModal from '../../../../components/rooms/RoomEditModal';
 import LiveClock from '../../../../components/rooms/LiveClock';
@@ -94,6 +94,8 @@ interface RoomEvent {
   isSeries: boolean;
   cancellable: boolean;
   isOwn: boolean;
+  editable?: boolean;
+  attendees?: string[];
 }
 
 interface RoomOccupancy {
@@ -145,7 +147,10 @@ export default function RoomsPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [drawer, setDrawer] = useState<{ open: boolean; room: string | null }>({ open: false, room: null });
+  const [drawer, setDrawer] = useState<{ open: boolean; room: string | null; editing?: EditingBooking | null }>({
+    open: false,
+    room: null,
+  });
   const [pendingCancel, setPendingCancel] = useState<PendingCancel | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
@@ -572,6 +577,32 @@ export default function RoomsPage() {
                                 </Badge>
                               </Tooltip>
                             )}
+                            {e.editable && (
+                              <Tooltip label="Editar reserva">
+                                <ActionIcon
+                                  variant="subtle"
+                                  color="blue"
+                                  onClick={() =>
+                                    setDrawer({
+                                      open: true,
+                                      room: room.id,
+                                      editing: {
+                                        id: e.id,
+                                        roomId: room.id,
+                                        date,
+                                        startTime: e.startTime,
+                                        endTime: e.endTime,
+                                        subject: e.subject,
+                                        attendees: e.attendees ?? [],
+                                      },
+                                    })
+                                  }
+                                  aria-label="Editar reserva"
+                                >
+                                  <IconPencil size={16} />
+                                </ActionIcon>
+                              </Tooltip>
+                            )}
                             {e.cancellable && (
                               <Tooltip label="Cancelar">
                                 <ActionIcon
@@ -682,6 +713,7 @@ export default function RoomsPage() {
           today={today}
           initialDate={date}
           initialRoom={drawer.room}
+          editing={drawer.editing ?? null}
           readOnly={Boolean(config.readOnly)}
           readOnlyMessage={config.readOnlyMessage ?? ''}
           onBooked={(text) => {

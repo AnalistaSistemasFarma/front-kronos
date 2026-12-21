@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseRooms, toPublicRooms, DEFAULT_SITE_NAME } from '../config';
-import { BOOKING_CANCELLERS, canCancelAnyBooking, validateCancelReason } from '../managers';
+import { BOOKING_CANCELLERS, bookingWindowFor, canCancelAnyBooking, validateCancelReason } from '../managers';
 import { ROOM_MANAGERS, canManageRooms, validateNewRoom, validateRoomUpdate } from '../managers';
 
 describe('room managers', () => {
@@ -49,6 +49,13 @@ describe('booking cancellers', () => {
     ]);
     expect(canCancelAnyBooking('Brenda.Sanabria@gsslatam.com')).toBe(true);
     expect(canCancelAnyBooking('someone@gsslatam.com')).toBe(false);
+  });
+  it('only Cristian, Nicolás and Brenda book beyond the room window', () => {
+    expect(bookingWindowFor('brenda.sanabria@gsslatam.com', 7)).toBe(365);
+    expect(bookingWindowFor('Cristian.Baldion@gsslatam.com', 7)).toBe(365);
+    expect(bookingWindowFor('nicolas.rivera@gsslatam.com', 7)).toBe(365);
+    expect(bookingWindowFor('someone@gsslatam.com', 7)).toBe(7);
+    expect(bookingWindowFor(null, 7)).toBe(7);
   });
   it('Brenda cancels but does not manage rooms', () => {
     expect(canManageRooms('brenda.sanabria@gsslatam.com')).toBe(false);
