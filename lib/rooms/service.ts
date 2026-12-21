@@ -15,7 +15,7 @@ import {
   type GraphEvent,
 } from './graph';
 import { canBook, canCancel, type RoomsLevel } from './permissions';
-import { validateCancelReason } from './managers';
+import { bookingWindowFor, validateCancelReason } from './managers';
 import { sendServerMessage } from '../email/sendServerMessage';
 import {
   BookingError,
@@ -250,7 +250,7 @@ export async function createBooking(
   const dates = expandDates(r.date, r.recurrence ?? { type: 'none' });
   const occ = toOccurrences(dates, r.startTime, r.endTime);
   validateNotPast(occ, now.getTime());
-  validateWindow(dates, todayBogota(now), room.windowDays, room.name);
+  validateWindow(dates, todayBogota(now), bookingWindowFor(sessionEmail, room.windowDays), room.name);
 
   const existing = (await calendarView(cred, room.mailbox, dates[0], dates[dates.length - 1]))
     .filter(isBusy)
@@ -445,7 +445,7 @@ export async function updateBooking(
 
   const occ = toOccurrences([r.date], r.startTime, r.endTime);
   validateNotPast(occ, now.getTime());
-  validateWindow([r.date], todayBogota(now), newRoom.windowDays, newRoom.name);
+  validateWindow([r.date], todayBogota(now), bookingWindowFor(sessionEmail, newRoom.windowDays), newRoom.name);
 
   const existing = (await calendarView(cred, newRoom.mailbox, r.date))
     .filter(isBusy)
