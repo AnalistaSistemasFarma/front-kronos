@@ -23,7 +23,6 @@ import {
   IconTrash,
   IconX,
 } from '@tabler/icons-react';
-import { notifications } from '@mantine/notifications';
 import type { SpecFieldKey, SpecOptionItem, SpecOptionsByField } from '../../lib/assets/specOptions';
 
 interface SpecOptionsModalProps {
@@ -54,6 +53,9 @@ export function SpecOptionsModal({
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editingLabel, setEditingLabel] = useState('');
+  const [feedback, setFeedback] = useState<{ title: string; message: string; color: string } | null>(
+    null
+  );
 
   const items: SpecOptionItem[] = options[activeTab] ?? [];
 
@@ -61,6 +63,7 @@ export function SpecOptionsModal({
     const label = newLabel.trim();
     if (!label) return;
     setSaving(true);
+    setFeedback(null);
     try {
       const res = await fetch('/api/assets/spec-options', {
         method: 'POST',
@@ -69,7 +72,7 @@ export function SpecOptionsModal({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        notifications.show({
+        setFeedback({
           title: 'No se pudo agregar',
           message: json.error || 'Error al guardar la opción.',
           color: 'red',
@@ -78,7 +81,7 @@ export function SpecOptionsModal({
       }
       setNewLabel('');
       await onChanged();
-      notifications.show({
+      setFeedback({
         title: 'Opción agregada',
         message: `"${json.item?.label ?? label}" ya está disponible en la lista.`,
         color: 'green',
@@ -92,6 +95,7 @@ export function SpecOptionsModal({
     const label = editingLabel.trim();
     if (!label) return;
     setSaving(true);
+    setFeedback(null);
     try {
       const res = await fetch('/api/assets/spec-options', {
         method: 'PUT',
@@ -100,7 +104,7 @@ export function SpecOptionsModal({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        notifications.show({
+        setFeedback({
           title: 'No se pudo editar',
           message: json.error || 'Error al actualizar la opción.',
           color: 'red',
@@ -110,7 +114,7 @@ export function SpecOptionsModal({
       setEditingId(null);
       setEditingLabel('');
       await onChanged();
-      notifications.show({
+      setFeedback({
         title: 'Opción actualizada',
         message: `Guardado como "${json.item?.label ?? label}".`,
         color: 'green',
@@ -122,13 +126,14 @@ export function SpecOptionsModal({
 
   const handleDelete = async (item: SpecOptionItem) => {
     setSaving(true);
+    setFeedback(null);
     try {
       const res = await fetch(`/api/assets/spec-options?id=${item.id}`, {
         method: 'DELETE',
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        notifications.show({
+        setFeedback({
           title: 'No se pudo eliminar',
           message: json.error || 'Error al eliminar la opción.',
           color: 'red',
@@ -140,7 +145,7 @@ export function SpecOptionsModal({
         setEditingLabel('');
       }
       await onChanged();
-      notifications.show({
+      setFeedback({
         title: 'Opción eliminada',
         message: `"${item.label}" fue retirada de la lista.`,
         color: 'gray',
@@ -168,12 +173,25 @@ export function SpecOptionsModal({
           </Alert>
         )}
 
+        {feedback && (
+          <Alert
+            color={feedback.color}
+            variant='light'
+            title={feedback.title}
+            withCloseButton
+            onClose={() => setFeedback(null)}
+          >
+            {feedback.message}
+          </Alert>
+        )}
+
         <Tabs
           value={activeTab}
           onChange={(v) => {
             if (v === 'processor' || v === 'ram' || v === 'storage') {
               setActiveTab(v);
               setEditingId(null);
+              setFeedback(null);
               setNewLabel('');
             }
           }}
