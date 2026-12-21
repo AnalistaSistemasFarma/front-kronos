@@ -107,6 +107,7 @@ export function toolRequiresAgentCode(name: string): boolean {
     name === 'chat_enviar_mensaje_usuario' ||
     name === 'kronos_create_sales_offer_draft' ||
     name === 'kronos_create_ticket' ||
+    name === 'kronos_resolve_ticket' ||
     /^correo_/.test(name) ||
     /^proyectos?_/.test(name) ||
     // dashboard_* resolve the person from the chat turn of the key's agent (src/tools/dashboards.ts).
@@ -156,9 +157,10 @@ export const FILE_KEY_ONLY_TOOLS: ReadonlySet<string> = new Set(['chat_enviar_me
 /**
  * Narrow write tools (2026-12-16): a database client in write mode whose ONLY write permissions are these
  * does not get the default dashboard_save. Write mode is needed to load the permission (dbKeys.ts), but it
- * must not turn the client into a general writer (Dylon: kronos_create_ticket only, msg 56249).
+ * must not turn the client into a general writer (Dylon: kronos_create_ticket only, msg 56249;
+ * kronos_resolve_ticket added 2026-12-21, msg 58903).
  */
-export const NARROW_WRITE_TOOLS: ReadonlySet<string> = new Set(['kronos_create_ticket']);
+export const NARROW_WRITE_TOOLS: ReadonlySet<string> = new Set(['kronos_create_ticket', 'kronos_resolve_ticket']);
 
 /** PURE: may this database client get the default dashboard_save? */
 export function dbClientGetsDefaultDashboardSave(entry: Pick<DbApiKeyEntry, 'canWrite' | 'writeTools'>): boolean {
