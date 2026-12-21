@@ -31,6 +31,18 @@ export function canCancelAnyBooking(email: string | null | undefined): boolean {
   return e !== '' && BOOKING_CANCELLERS.includes(e);
 }
 
+/**
+ * Booking window for the people in BOOKING_CANCELLERS (Cristian Baldión,
+ * 2026-12-21): they are the only ones who can book more than the room's window
+ * (7 days) ahead, up to the 1-year series cap. Everyone else keeps the room's window.
+ */
+export const EXTENDED_WINDOW_DAYS = 365;
+
+/** Booking window that applies to this user in a room with `roomWindowDays`. */
+export function bookingWindowFor(email: string | null | undefined, roomWindowDays: number): number {
+  return canCancelAnyBooking(email) ? Math.max(roomWindowDays, EXTENDED_WINDOW_DAYS) : roomWindowDays;
+}
+
 export const MIN_CANCEL_REASON = 5;
 export const MAX_CANCEL_REASON = 500;
 
