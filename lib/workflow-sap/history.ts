@@ -34,11 +34,27 @@ export interface ExecutionRow {
   error: string | null;
   started_at: string | Date;
   finished_at: string | Date | null;
+  /** Agent steps (step_kind 'agent', 2026-12-21). */
+  agent_code?: string | null;
+  agent_name?: string | null;
+  detail_json?: string | null;
+}
+
+/** What an AI agent read, produced and decided in one step (workflow_execution_log.detail_json). */
+export interface AgentStepDetail {
+  read: { item: string; detail?: string }[];
+  extracted: { field: string; value: string; source?: string }[];
+  decision: string | null;
+  reasons: string[];
+  confidence: string | null;
+  tool: string | null;
+  input: unknown;
+  output: unknown;
 }
 
 export interface TimelineEvent {
   at: string;
-  kind: 'human' | 'sap' | 'external' | 'system';
+  kind: 'human' | 'sap' | 'external' | 'system' | 'agent';
   title: string;
   status: 'pending' | 'running' | 'ok' | 'rejected' | 'error' | 'skipped' | 'cancelled';
   detail: string;
@@ -48,6 +64,30 @@ export interface TimelineEvent {
   request?: string | null;
   response?: string | null;
   error?: string | null;
+  agent?: AgentStepDetail | null;
+}
+
+const asArray = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+
+/** Parses detail_json of an agent step. Never throws: bad JSON gives an empty detail. */
+export function parseAgentDetail(raw: string | null | undefined): AgentStepDetail {
+  let d: Record<string, unknown> = {};
+  try {
+    const parsed = raw ? JSON.parse(raw) : {};
+    if (parsed && typeof parsed === 'object') d = parsed as Record<string, unknown>;
+  } catch {
+    d = {};
+  }
+  return {
+    read: asArray<{ item: string; detail?: string }>(d.read).filter((r) => r && typeof r.item === 'string'),
+    extracted: asArray<{ field: string; value: string; source?: string }>(d.extracted).filter((r) => r && typeof r.field === 'string'),
+    decision: typeof d.decision === 'string' ? d.decision : null,
+    reasons: asArray<unknown>(d.reasons).filter((r): r is string => typeof r === 'string'),
+    confidence: typeof d.confidence === 'string' ? d.confidence : null,
+    tool: typeof d.tool === 'string' ? d.tool : null,
+    input: d.input ?? null,
+    output: d.output ?? null,
+  };
 }
 
 const iso = (v: string | Date | null | undefined): string | null =>
@@ -99,6 +139,24 @@ export function buildTimeline(tasks: HumanTaskRow[], executions: ExecutionRow[])
     const start = iso(e.started_at)!;
     const end = iso(e.finished_at);
     const doc = e.sap_doc_num ?? e.sap_doc_entry;
+    if (e.step_kind === 'agent') {
+      const agent = parseAgentDetail(e.detail_json);
+      const who = e.agent_name || e.agent_code || 'Agente';
+      events.push({
+        at: start,
+        kind: 'agent',
+        title: `${who} · ${e.step_name}`,
+        status: e.status === 'started' ? 'running' : (e.status as TimelineEvent['status']),
+        detail: agent.confidence ? `confianza ${agent.confidence}` : '',
+        by: `Agente ${who}`,
+        durationMs: end ? new Date(end).getTime() - new Date(start).getTime() : null,
+        request: e.request_summary,
+        response: e.response_summary,
+        error: e.error,
+        agent,
+      });
+      continue;
+    }
     events.push({
       at: start,
       kind: (['human', 'sap', 'external', 'system'].includes(e.step_kind) ? e.step_kind : 'system') as TimelineEvent['kind'],

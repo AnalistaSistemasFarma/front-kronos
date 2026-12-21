@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState, useRef, useMemo, useCallback } from 'rea
 import TaskReminderButton from '../../../../../components/request-general/TaskReminderButton';
 import ViewOnlyAttachmentButton from '../../../../../components/request-general/attachments/ViewOnlyAttachmentButton';
 import PurchaseRequestDetail from '../../purchases/PurchaseRequestDetail';
+import ExecutionHistoryCard from '../../../../../components/request-general/ExecutionHistoryCard';
 import SalesOfferDetail from '../../sales/SalesOfferDetail';
 import PriceUpdateDetail from '../../sales/price-lists/PriceUpdateDetail';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -2566,6 +2567,11 @@ function ViewRequestPage() {
         {isVigilanceModuleKey(request.module_key) && (
           <PharmacovigilanceCasePanel requestId={request.id} mb='lg' onEventsLoaded={handleCaseEvents} />
         )}
+
+        {/* Execution history: every step of the flow, including what the AI agents did and decided. */}
+        <div className='mb-6'>
+          <ExecutionHistoryCard requestId={request.id} />
+        </div>
 
         <div className='flex flex-col lg:flex-row gap-6'>
           <div className='flex-1 order-2 lg:order-1 min-w-0 space-y-5'>
