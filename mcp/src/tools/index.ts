@@ -918,7 +918,7 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
   // ---------------------------------------------------------------------------
   server.tool(
     'kronos_list_request_tasks',
-    'Lista en bloque las tareas/actividades del workflow de las solicitudes (tabla task_request_general), de forma eficiente y paginada, para NO pedir solicitud por solicitud con kronos_get_request. Filtra SIEMPRE por las empresas del alcance. Permite acotar por solicitud (requestId) y empresa (companyId). Devuelve los tiempos (start_date, end_date, date_resolution) de cada actividad.',
+    'Lista en bloque las tareas/actividades del workflow de las solicitudes (tabla task_request_general), de forma eficiente y paginada, para NO pedir solicitud por solicitud con kronos_get_request. Filtra SIEMPRE por las empresas del alcance. Permite acotar por solicitud (requestId), empresa (companyId), proceso (processCategoryId), responsable (assignedUserId) y solo abiertas (openOnly). Devuelve los tiempos (start_date, end_date, date_resolution) de cada actividad.',
     {
       requestId: z
         .number()
@@ -930,6 +930,19 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
         .int()
         .optional()
         .describe('Empresa a consultar; se interseca con el alcance de la key.'),
+      processCategoryId: z
+        .number()
+        .int()
+        .optional()
+        .describe('Acota a las tareas de un proceso (task_process_category.id_process_category).'),
+      assignedUserId: z
+        .string()
+        .optional()
+        .describe('Acota a las tareas asignadas a este usuario (task_request_general.id_assigned = user.id).'),
+      openOnly: z
+        .boolean()
+        .optional()
+        .describe('true = solo tareas abiertas (ni Resueltas = 2 ni Canceladas = 3).'),
       limit: z.number().int().optional(),
       offset: z.number().int().optional(),
       ...TURN_ARGS,
@@ -946,6 +959,15 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
         if (gate.mode === 'requester') where.push(requestVisibilitySql(gate, 'rg'));
         if (args.requestId !== undefined) {
           where.push(Prisma.sql`trg.id_request_general = ${args.requestId}`);
+        }
+        if (args.processCategoryId !== undefined) {
+          where.push(Prisma.sql`tpc.id_process_category = ${args.processCategoryId}`);
+        }
+        if (args.assignedUserId !== undefined && args.assignedUserId.trim()) {
+          where.push(Prisma.sql`trg.id_assigned = ${args.assignedUserId.trim()}`);
+        }
+        if (args.openOnly) {
+          where.push(Prisma.sql`trg.id_status NOT IN (2, 3)`);
         }
         const whereSql = Prisma.join(where, ' AND ');
 
