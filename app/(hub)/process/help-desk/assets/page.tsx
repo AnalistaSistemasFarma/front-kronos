@@ -7,6 +7,12 @@ import { useRouter } from 'next/navigation';
 import type ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import Link from 'next/link';
+import { SpecOptionsModal } from '../../../../../components/assets/SpecOptionsModal';
+import {
+  buildDefaultSpecOptions,
+  toSelectData,
+  type SpecOptionsByField,
+} from '../../../../../lib/assets/specOptions';
 import {
   Title,
   Stack,
@@ -366,8 +372,27 @@ function AssetsBoard() {
   const [userOptions, setUserOptions] = useState<UserAssetRow[]>([]);
   const [statusOptions, setStatusOptions] = useState<StatusAssetRow[]>([]);
   const [companyOptions, setCompanyOptions] = useState<CompanyRow[]>([]);
+  const [specOptions, setSpecOptions] = useState<SpecOptionsByField>(() => buildDefaultSpecOptions());
+  const [specOptionsEditable, setSpecOptionsEditable] = useState(false);
+  const [specModalOpened, setSpecModalOpened] = useState(false);
   const statusesFromApiRef = useRef(false);
   const [listsLoading, setListsLoading] = useState(false);
+
+  const fetchSpecOptions = async () => {
+    try {
+      const res = await fetch('/api/assets/spec-options', { cache: 'no-store' });
+      if (!res.ok) return;
+      const json = (await res.json()) as { options?: SpecOptionsByField; editable?: boolean };
+      if (json.options) setSpecOptions(json.options);
+      setSpecOptionsEditable(Boolean(json.editable));
+    } catch {
+      // Keep default options on network failure.
+    }
+  };
+
+  useEffect(() => {
+    void fetchSpecOptions();
+  }, []);
 
   const [filters, setFilters] = useState<AssetFilters>(EMPTY_FILTERS);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
@@ -382,6 +407,27 @@ function AssetsBoard() {
 
   const [modalOpened, setModalOpened] = useState(false);
   const [formData, setFormData] = useState<AssetFormData>(EMPTY_FORM);
+
+  const processorSelectData = useMemo(
+    () => toSelectData(specOptions.processor, formData.procesador),
+    [specOptions.processor, formData.procesador]
+  );
+  const ramSelectData = useMemo(
+    () => toSelectData(specOptions.ram, formData.ram),
+    [specOptions.ram, formData.ram]
+  );
+  const storageSelectData = useMemo(
+    () => toSelectData(specOptions.storage, formData.almacenamiento),
+    [specOptions.storage, formData.almacenamiento]
+  );
+  const processorFilterData = useMemo(
+    () => toSelectData(specOptions.processor, filters.procesador),
+    [specOptions.processor, filters.procesador]
+  );
+  const ramFilterData = useMemo(
+    () => toSelectData(specOptions.ram, filters.ram),
+    [specOptions.ram, filters.ram]
+  );
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [createLoading, setCreateLoading] = useState(false);
   const isSubmittingRef = useRef(false);
@@ -1142,7 +1188,7 @@ function AssetsBoard() {
                   label='Procesador'
                   placeholder='Todos los procesadores'
                   clearable
-                  data={PROCESADORES}
+                  data={processorFilterData}
                   value={filters.procesador || null}
                   onChange={(value) => handleFilterChange('procesador', value || '')}
                   leftSection={<IconCpu size={16} />}
@@ -1154,7 +1200,7 @@ function AssetsBoard() {
                   label='Memoria RAM'
                   placeholder='Todas'
                   clearable
-                  data={RAM_OPTIONS}
+                  data={ramFilterData}
                   value={filters.ram || null}
                   onChange={(value) => handleFilterChange('ram', value || '')}
                   leftSection={<IconDeviceSdCard size={16} />}
@@ -1649,14 +1695,23 @@ function AssetsBoard() {
 
               <Divider />
 
-              <Text fw={600} c='blue.7' tt='uppercase' size='xs'>
-                3. Especificaciones Técnicas
-              </Text>
+              <Group justify='space-between' align='center'>
+                <Text fw={600} c='blue.7' tt='uppercase' size='xs'>
+                  3. Especificaciones Técnicas
+                </Text>
+                <Button
+                  size='compact-xs'
+                  variant='light'
+                  onClick={() => setSpecModalOpened(true)}
+                >
+                  Administrar opciones
+                </Button>
+              </Group>
               <div style={FLUID_FIELD_GRID}>
                 <Select
                   label='Procesador'
                   placeholder='Seleccione'
-                  data={PROCESADORES}
+                  data={processorSelectData}
                   searchable
                   clearable
                   value={formData.procesador || null}
@@ -1668,7 +1723,7 @@ function AssetsBoard() {
                 <Select
                   label='Memoria RAM'
                   placeholder='Seleccione'
-                  data={RAM_OPTIONS}
+                  data={ramSelectData}
                   clearable
                   value={formData.ram || null}
                   onChange={(value) => handleFormChange('ram', value || '')}
@@ -1679,7 +1734,7 @@ function AssetsBoard() {
                 <Select
                   label='Almacenamiento'
                   placeholder='Seleccione'
-                  data={ALMACENAMIENTO_OPTIONS}
+                  data={storageSelectData}
                   clearable
                   value={formData.almacenamiento || null}
                   onChange={(value) => handleFormChange('almacenamiento', value || '')}
@@ -1870,6 +1925,14 @@ function AssetsBoard() {
             </Stack>
           </form>
         </Modal>
+
+        <SpecOptionsModal
+          opened={specModalOpened}
+          onClose={() => setSpecModalOpened(false)}
+          options={specOptions}
+          editable={specOptionsEditable}
+          onChanged={fetchSpecOptions}
+        />
       </div>
     </div>
   );
