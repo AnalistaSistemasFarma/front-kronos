@@ -267,7 +267,7 @@ describe('Correo · hilo, notas y respuesta', () => {
     const d = deps();
     const r = await responder(d, yo, { mensajeId: 'mock-msg-0002AAAA', texto: 'Recibido, lo reviso.', todos: false, adjuntos: [], ip: null });
     expect(r).toEqual({ notaEnSolicitud: 500 });
-    expect(enviadosSimulados(yo.email)).toEqual([{ mensajeId: 'mock-msg-0002AAAA', todos: false, texto: 'Recibido, lo reviso.', adjuntos: [], comentarioHtml: '<p>Recibido, lo reviso.</p>' }]);
+    expect(enviadosSimulados(yo.email)).toEqual([{ mensajeId: 'mock-msg-0002AAAA', todos: false, texto: 'Recibido, lo reviso.', adjuntos: [], comentarioHtml: '<div style="font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt;line-height:1.35"><p style="margin:0 0 12px 0">Recibido, lo reviso.</p></div>' }]);
     expect(d.kronos.insertarNota).toHaveBeenCalledWith(500, expect.stringContaining('Respuesta enviada desde SynerLink'), 'op1');
     expect(db.auditar).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ accion: 'RESPONDER', idRequest: 500 }));
     // La copia enviada aparece en el hilo: con la auditoría reciente se registra como RESPUESTA, sin nota nueva.
@@ -284,7 +284,7 @@ describe('Correo · hilo, notas y respuesta', () => {
     const antes = enviadosSimulados(yo.email).length;
     await responder(d, yo, { mensajeId: 'mock-msg-0002AAAA', texto: 'Hola **equipo**:\n- uno\n- [ver](https://x.co) <script>x</script>', todos: false, adjuntos: [], ip: null });
     const env = enviadosSimulados(yo.email)[antes];
-    expect(env.comentarioHtml).toBe('<p>Hola <strong>equipo</strong>:</p><ul><li>uno</li><li><a href="https://x.co" target="_blank" rel="noopener noreferrer nofollow">ver</a> &lt;script&gt;x&lt;/script&gt;</li></ul>');
+    expect(env.comentarioHtml).toBe('<div style="font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt;line-height:1.35"><p style="margin:0 0 12px 0">Hola <strong>equipo</strong>:</p><ul style="margin:0 0 12px 24px;padding:0"><li>uno</li><li><a href="https://x.co" target="_blank" rel="noopener noreferrer nofollow">ver</a> &lt;script&gt;x&lt;/script&gt;</li></ul></div>');
     expect(env.texto).toBe('Hola equipo:\n• uno\n• ver (https://x.co) <script>x</script>');
     const nota = (d.kronos.insertarNota as unknown as { mock: { calls: unknown[][] } }).mock.calls.at(-1)?.[1] as string;
     expect(nota).toContain('Hola equipo:\n• uno');

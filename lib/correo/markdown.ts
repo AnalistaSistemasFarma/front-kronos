@@ -161,9 +161,20 @@ function bloques(md: string): Array<Bloque | { tipo: 'hr' }> {
   return out;
 }
 
+/**
+ * Inline styles for email clients. Outlook applies `margin:0` to `<p>` (MsoNormal), so without an explicit
+ * bottom margin the paragraphs arrive glued together; the wrapper sets the usual Outlook font.
+ * The browser preview uses the same output, so the preview matches what is sent.
+ */
+export const EMAIL_FONT_STYLE = 'font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt;line-height:1.35';
+const BLOCK_GAP = 'margin:0 0 12px 0';
+const LIST_STYLE = 'margin:0 0 12px 24px;padding:0';
+const HEADING_STYLE = 'margin:16px 0 8px 0';
+const QUOTE_STYLE = 'margin:0 0 12px 0;padding:0 0 0 12px;border-left:3px solid #d0d7de;color:#57606a';
+
 const conSaltos = (lineas: string[]) => lineas.map((l) => enLinea(esc(l.trimEnd()))).join('<br>');
 
-/** HTML del Markdown, YA SANEADO. Texto vacío → cadena vacía. */
+/** Sanitized HTML of the Markdown, wrapped in the email font container. Empty text returns an empty string. */
 export function markdownAHtml(md: string): string {
   const texto = String(md ?? '').slice(0, MAX_ENTRADA);
   if (!texto.trim()) return '';
@@ -172,30 +183,30 @@ export function markdownAHtml(md: string): string {
       if (b.tipo === 'hr') return '<hr>';
       switch (b.tipo) {
         case 'pre':
-          return `<pre><code>${esc(b.lineas.join('\n'))}</code></pre>`;
+          return `<pre style="${BLOCK_GAP}"><code>${esc(b.lineas.join('\n'))}</code></pre>`;
         case 'h': {
           const n = Math.min(4, (b.nivel ?? 1) + 1);
-          return `<h${n}>${enLinea(esc(b.lineas[0]))}</h${n}>`;
+          return `<h${n} style="${HEADING_STYLE}">${enLinea(esc(b.lineas[0]))}</h${n}>`;
         }
         case 'ul':
         case 'ol':
-          return `<${b.tipo}>${b.lineas.map((li) => `<li>${conSaltos(li.split('\n'))}</li>`).join('')}</${b.tipo}>`;
+          return `<${b.tipo} style="${LIST_STYLE}">${b.lineas.map((li) => `<li>${conSaltos(li.split('\n'))}</li>`).join('')}</${b.tipo}>`;
         case 'quote':
-          return `<blockquote>${conSaltos(b.lineas)}</blockquote>`;
+          return `<blockquote style="${QUOTE_STYLE}">${conSaltos(b.lineas)}</blockquote>`;
         case 'table': {
           const [enc, ...cuerpo] = b.lineas.map((l) => celdasTabla(l).slice(0, MAX_COLUMNAS_TABLA));
           const n = enc.length;
           const celda = (t: string, th: boolean) =>
             `<${th ? 'th' : 'td'} style="border:1px solid #d0d7de;padding:6px 10px;text-align:left;vertical-align:top${th ? ';background-color:#f3f4f6' : ''}">${enLinea(esc(t))}</${th ? 'th' : 'td'}>`;
           const fila = (cs: string[], th: boolean) => `<tr>${Array.from({ length: n }, (_, j) => celda(cs[j] ?? '', th)).join('')}</tr>`;
-          return `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid #d0d7de;font-size:14px"><thead>${fila(enc, true)}</thead><tbody>${cuerpo.map((c) => fila(c, false)).join('')}</tbody></table>`;
+          return `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid #d0d7de;font-size:14px;margin:0 0 12px 0"><thead>${fila(enc, true)}</thead><tbody>${cuerpo.map((c) => fila(c, false)).join('')}</tbody></table>`;
         }
         default:
-          return `<p>${conSaltos(b.lineas)}</p>`;
+          return `<p style="${BLOCK_GAP}">${conSaltos(b.lineas)}</p>`;
       }
     })
     .join('');
-  return sanitizeEmailHtml(html).html;
+  return sanitizeEmailHtml(`<div style="${EMAIL_FONT_STYLE}">${html}</div>`).html;
 }
 
 /**

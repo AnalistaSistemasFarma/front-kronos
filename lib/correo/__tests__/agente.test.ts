@@ -298,7 +298,7 @@ describe('tarjetas: la persona decide', () => {
     const l = await accionesDeChat(deps(), px, yo, 101);
     expect(l.map((a) => a.id)).toEqual([id]);
     expect(l[0]).toMatchObject({ tipo: 'RESPUESTA', estado: 'PENDIENTE', vigente: true, agente: 'Orus', idChatMessage: 2001 });
-    expect(l[0].respuesta!.html).toBe('<p>Cordial saludo,</p><p>Recibido <strong>con gusto</strong>.</p>');
+    expect(l[0].respuesta!.html).toBe('<div style="font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt;line-height:1.35"><p style="margin:0 0 12px 0">Cordial saludo,</p><p style="margin:0 0 12px 0">Recibido <strong>con gusto</strong>.</p></div>');
   });
 
   it('CONFIRMAR una respuesta: sale desde el buzón de la sesión UNA sola vez, se audita y se le cuenta al agente', async () => {
@@ -412,7 +412,7 @@ describe('reglas puras', () => {
     expect(leerPropuesta('RESPUESTA', 'no-json')).toMatchObject({ respuesta: { cuerpo: '', todos: false, para: [] } });
     expect(leerPropuesta('NOTA', JSON.stringify({ texto: 'x'.repeat(9000), idRequest: 'abc' })).nota).toMatchObject({ idRequest: null });
     expect(leerPropuesta('NOTA', JSON.stringify({ texto: 'x'.repeat(9000) })).nota!.texto).toHaveLength(4000);
-    expect(leerPropuesta('RESPUESTA', JSON.stringify({ cuerpo: '<script>x</script>' })).respuesta!.html).toBe('<p>&lt;script&gt;x&lt;/script&gt;</p>');
+    expect(leerPropuesta('RESPUESTA', JSON.stringify({ cuerpo: '<script>x</script>' })).respuesta!.html).toBe('<div style="font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt;line-height:1.35"><p style="margin:0 0 12px 0">&lt;script&gt;x&lt;/script&gt;</p></div>');
   });
 
   it('parseEdicion: solo campos conocidos', () => {

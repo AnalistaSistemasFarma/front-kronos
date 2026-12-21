@@ -580,7 +580,7 @@ describe('Correo · Redactar (correo nuevo, 2026-10-19)', () => {
     const ok = await formulario({ para: JSON.stringify(['ana@gsslatam.com']), cco: JSON.stringify(['archivo@gsslatam.com']), asunto: 'Acta', texto: '**Adjunto**' }, [['acta.txt', 'hola']]);
     expect(ok.status).toBe(200);
     expect(nuevosSimulados('laura@gsslatam.com')).toEqual([
-      { asunto: 'Acta', html: '<p><strong>Adjunto</strong></p>', para: ['ana@gsslatam.com'], cc: [], cco: ['archivo@gsslatam.com'], adjuntos: ['acta.txt'] },
+      { asunto: 'Acta', html: '<div style="font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt;line-height:1.35"><p style="margin:0 0 12px 0"><strong>Adjunto</strong></p></div>', para: ['ana@gsslatam.com'], cc: [], cco: ['archivo@gsslatam.com'], adjuntos: ['acta.txt'] },
     ]);
     for (let i = 0; i < 9; i++) await formulario({ para: JSON.stringify(['ana@gsslatam.com']), asunto: `n${i}`, texto: 'x' });
     expect((await formulario({ para: JSON.stringify(['ana@gsslatam.com']), asunto: 'once', texto: 'x' })).status).toBe(429);
