@@ -70,6 +70,8 @@ export async function loadServiceProviderById(id: number): Promise<ServiceProvid
 }
 
 const orNull = (v: string) => (v ? v : null);
+/** Empty date as text + NULLIF: a JS null travels as INT and cannot go into a date column. */
+const sqlDate = (v: string | null | undefined) => Prisma.sql`TRY_CONVERT(date, NULLIF(${v ?? ''}, N''))`;
 
 export async function createServiceProvider(companyId: number, v: ServiceProviderInput, user: string): Promise<ServiceProvider | null> {
   const rows = await prisma.$queryRaw<Array<{ id: number }>>`
@@ -79,7 +81,7 @@ export async function createServiceProvider(companyId: number, v: ServiceProvide
     OUTPUT INSERTED.id
     VALUES (${companyId}, ${orNull(v.label)}, ${v.name}, ${orNull(v.taxId)}, ${orNull(v.service)}, ${orNull(v.contactName)},
             ${orNull(v.phone)}, ${orNull(v.email)}, ${orNull(v.website)}, ${orNull(v.contractNumber)}, ${v.monthlyCost},
-            ${orNull(v.startDate)}, ${orNull(v.endDate)}, ${orNull(v.notes)}, SYSUTCDATETIME(), ${user})
+            ${sqlDate(v.startDate)}, ${sqlDate(v.endDate)}, ${orNull(v.notes)}, SYSUTCDATETIME(), ${user})
   `;
   return rows[0] ? loadServiceProviderById(Number(rows[0].id)) : null;
 }
@@ -90,7 +92,7 @@ export async function updateServiceProvider(id: number, v: ServiceProviderInput,
       label = ${orNull(v.label)}, name = ${v.name}, tax_id = ${orNull(v.taxId)}, service = ${orNull(v.service)},
       contact_name = ${orNull(v.contactName)}, phone = ${orNull(v.phone)}, email = ${orNull(v.email)},
       website = ${orNull(v.website)}, contract_number = ${orNull(v.contractNumber)}, monthly_cost = ${v.monthlyCost},
-      start_date = ${orNull(v.startDate)}, end_date = ${orNull(v.endDate)}, notes = ${orNull(v.notes)},
+      start_date = ${sqlDate(v.startDate)}, end_date = ${sqlDate(v.endDate)}, notes = ${orNull(v.notes)},
       updated_at = SYSUTCDATETIME(), updated_by = ${user}
     WHERE id = ${id}
   `;
