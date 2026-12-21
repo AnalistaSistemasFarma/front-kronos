@@ -1,0 +1,5 @@
+World cities and towns for the vigilance external forms (country «Otro»).
+Source: GeoNames (https://www.geonames.org), licensed under Creative Commons Attribution 4.0 (CC BY 4.0).
+Files: cities1000.txt, countryInfo.txt and admin1CodesASCII.txt.
+Build: node scripts/pharmacovigilance/build-world-places.mjs <folder with the three files>
+Output: world-places.json.gz, format [[name, region, country], ...] sorted by population.

@@ -16,7 +16,7 @@ import {
 } from '../../../../../../lib/requests-general/externalForm.js';
 import { isVigilanceModuleKey } from '../../../../../../lib/pharmacovigilance/constants';
 import { minimalDescription, summarize } from '../../../../../../lib/pharmacovigilance/fields';
-import { recordEvent } from '../../../../../../lib/pharmacovigilance/casesDb';
+import { runFirstContact } from '../../../../../../lib/pharmacovigilance/firstContactRuntime';
 import { createUploadToken } from '../../../../../../lib/pharmacovigilance/publicUpload';
 import {
   checkSubmitRate,
@@ -264,19 +264,11 @@ export async function POST(req, { params }) {
     // Mirror de create-request: sync a SAPSEND (gated internamente; no bloquea).
     fireAndForgetNotification(syncRequestToSapsend(newRequestId));
 
-    // Pharmacovigilance: first entry of the case history (skipped when the tables are not installed).
-    if (isPharmacovigilance) {
-      fireAndForgetNotification(
-        recordEvent(pool, {
-          requestId: newRequestId,
-          type: 'received',
-          statusKey: 'received',
-          visibility: 'reporter',
-          channel: 'web',
-          message: 'Reporte recibido y registrado en el sistema.',
-          userName: 'Sistema',
-        }).catch(() => undefined)
-      );
+    // Vigilance (pharmacovigilance and technovigilance): first contact with the reporter. The submission is
+    // the first interaction of the case history and the acknowledgement e-mail leaves from the company
+    // contact's mailbox with its thread linked, so the replies reach the same history. Never blocks.
+    if (vigilanceProgram) {
+      fireAndForgetNotification(runFirstContact(pool, newRequestId, vigilanceProgram, descriptionLines));
     }
 
     // Vigilance forms: short-lived permission to attach evidence (photos/video) to this request only.

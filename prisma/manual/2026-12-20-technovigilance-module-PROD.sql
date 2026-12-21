@@ -88,7 +88,7 @@ BEGIN
 
   -- Initial classification by the reporter (preliminary; the OLP team confirms it).
   INSERT INTO dbo.process_form_field (id_process_category, field_label, field_type, required, active, display_order, editable)
-  VALUES (@proc, N'Clasificación inicial del reporte', N'select', 0, 1, @order, 0); SET @f = SCOPE_IDENTITY(); SET @order += 1;
+  VALUES (@proc, N'Clasificación inicial del reporte', N'select', 1, 1, @order, 0); SET @f = SCOPE_IDENTITY(); SET @order += 1;
   INSERT INTO dbo.process_form_field_option (id_form_field, option_label, active, display_order) VALUES
     (@f, N'Evento serio', 1, 0), (@f, N'Evento no serio', 1, 1), (@f, N'Incidente serio', 1, 2),
     (@f, N'Incidente no serio', 1, 3), (@f, N'Pendiente por clasificar', 1, 4);
