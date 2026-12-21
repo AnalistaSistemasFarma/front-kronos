@@ -5,6 +5,7 @@ import TaskReminderButton from '../../../../../components/request-general/TaskRe
 import ViewOnlyAttachmentButton from '../../../../../components/request-general/attachments/ViewOnlyAttachmentButton';
 import PurchaseRequestDetail from '../../purchases/PurchaseRequestDetail';
 import ExecutionHistoryCard from '../../../../../components/request-general/ExecutionHistoryCard';
+import NoteBody from '../../../../../components/request-general/NoteBody';
 import SalesOfferDetail from '../../sales/SalesOfferDetail';
 import PriceUpdateDetail from '../../sales/price-lists/PriceUpdateDetail';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -2692,9 +2693,7 @@ function ViewRequestPage() {
                                 </Text>
                               )}
                             </Group>
-                            <Text size='sm' className='whitespace-pre-line' style={{ lineHeight: 1.5 }}>
-                              {note.note}
-                            </Text>
+                            <NoteBody text={note.note} />
                           </Box>
                         </Box>
                       );
