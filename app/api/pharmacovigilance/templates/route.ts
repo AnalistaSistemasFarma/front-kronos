@@ -64,9 +64,10 @@ export async function POST(req: Request) {
 
   const program = b.program == null || b.program === '' ? null : b.program;
   if (program !== null && !isVigilanceModuleKey(program)) return NextResponse.json({ error: 'Programa no válido' }, { status: 400 });
-  // A template for one program needs «Gestionar» of that program; a shared one, of both.
-  const allowedCompanies =
-    program !== null ? (ctx.byProgram[program] ?? []) : VIGILANCE_MODULE_KEYS.every((p) => ctx.byProgram[p]) ? ctx.companies : [];
+  // A template for one program needs «Gestionar» of that program. A shared one (both programs) is
+  // editable by any manager, as before the split: existing templates are shared and every company
+  // must keep editing them.
+  const allowedCompanies = program !== null ? (ctx.byProgram[program] ?? []) : ctx.companies;
   if (allowedCompanies.length === 0) {
     return NextResponse.json({ error: 'No administra plantillas de ese programa.' }, { status: 403 });
   }
@@ -87,7 +88,11 @@ export async function POST(req: Request) {
     const savedId = await withMssqlPool(async (pool) => {
       if (id) {
         const current = await getTemplate(pool, id);
-        if (!current || (current.companyId !== null && !ctx.companies.includes(current.companyId))) return null;
+        if (!current) return null;
+        // The template as it is now must also be the user's: same program rule as for the new values.
+        const currentAllowed = current.program !== null ? (ctx.byProgram[current.program] ?? []) : ctx.companies;
+        if (currentAllowed.length === 0) return 'forbidden';
+        if (current.companyId !== null && !currentAllowed.includes(current.companyId)) return null;
       }
       return saveTemplate(pool, {
         id,
@@ -103,6 +108,7 @@ export async function POST(req: Request) {
       });
     });
     if (savedId === null) return NextResponse.json({ error: 'Plantilla no encontrada' }, { status: 404 });
+    if (savedId === 'forbidden') return NextResponse.json({ error: 'No administra plantillas de ese programa.' }, { status: 403 });
     return NextResponse.json({ ok: true, id: savedId });
   } catch (err) {
     if (err instanceof CasesUnavailableError) return NextResponse.json({ error: err.message }, { status: 503 });

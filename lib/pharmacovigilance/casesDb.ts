@@ -20,10 +20,13 @@ import { isVigilanceModuleKey, type VigilanceProgram } from './constants';
 type Pool = sqlTypes.ConnectionPool;
 
 export class CasesUnavailableError extends Error {
-  constructor() {
-    super('La gestión de casos de farmacovigilancia aún no está instalada en este ambiente.');
+  constructor(message = 'La gestión de casos de farmacovigilancia aún no está instalada en este ambiente.') {
+    super(message);
   }
 }
+
+/** SQL Server «invalid column name»: the database predates a column (e.g. template module_key). */
+const isMissingColumn = (err: unknown) => (err as { number?: number } | null)?.number === 207;
 
 /** SQL Server «invalid object name» (208) or «invalid column name» (207). */
 export function isMissingObject(err: unknown): boolean {
@@ -252,11 +255,20 @@ export async function listTemplates(
 }
 
 export async function getTemplate(pool: Pool, id: number): Promise<EmailTemplate | null> {
-  try {
-    const r = await pool.request().input('id', sql.Int, id).query<TemplateRow>(`
-      SELECT ${TEMPLATE_COLUMNS}
+  // The program (module_key) is needed to check who may edit the template; older databases lack it.
+  const run = (withProgram: boolean) =>
+    pool.request().input('id', sql.Int, id).query<TemplateRow>(`
+      SELECT ${TEMPLATE_COLUMNS}${withProgram ? ', module_key' : ''}
       FROM pharmacovigilance_email_template WHERE id = @id
     `);
+  try {
+    let r;
+    try {
+      r = await run(true);
+    } catch (err) {
+      if (!isMissingColumn(err)) throw err;
+      r = await run(false);
+    }
     return r.recordset[0] ? toTemplate(r.recordset[0]) : null;
   } catch (err) {
     if (isMissingObject(err)) throw new CasesUnavailableError();
@@ -292,15 +304,25 @@ export async function saveTemplate(pool: Pool, t: TemplateInput): Promise<number
       .input('order', sql.Int, t.displayOrder)
       .input('user', sql.NVarChar(64), t.userId)
       .input('program', sql.NVarChar(50), t.program);
-    const r = await req.query<{ id: number }>(
+    const query = (withProgram: boolean) =>
       t.id
         ? `UPDATE pharmacovigilance_email_template
              SET id_company = @company, name = @name, subject = @subject, body = @body, status_key = @status,
-                 active = @active, display_order = @order, module_key = @program, updated_by = @user, updated_at = SYSUTCDATETIME()
+                 active = @active, display_order = @order${withProgram ? ', module_key = @program' : ''}, updated_by = @user, updated_at = SYSUTCDATETIME()
            OUTPUT INSERTED.id WHERE id = @id`
-        : `INSERT INTO pharmacovigilance_email_template (id_company, name, subject, body, status_key, active, display_order, module_key, updated_by)
-           OUTPUT INSERTED.id VALUES (@company, @name, @subject, @body, @status, @active, @order, @program, @user)`
-    );
+        : `INSERT INTO pharmacovigilance_email_template (id_company, name, subject, body, status_key, active, display_order${withProgram ? ', module_key' : ''}, updated_by)
+           OUTPUT INSERTED.id VALUES (@company, @name, @subject, @body, @status, @active, @order${withProgram ? ', @program' : ''}, @user)`;
+    let r;
+    try {
+      r = await req.query<{ id: number }>(query(true));
+    } catch (err) {
+      if (!isMissingColumn(err)) throw err;
+      // Database without module_key (before the technovigilance script): only shared templates exist there.
+      if (t.program !== null) {
+        throw new CasesUnavailableError('Para plantillas de un solo programa falta correr el SQL de tecnovigilancia en esta base.');
+      }
+      r = await req.query<{ id: number }>(query(false));
+    }
     if (!r.recordset[0]) throw new Error('Template not found');
     return r.recordset[0].id;
   } catch (err) {

@@ -64,6 +64,7 @@ import { POST as eventsPOST } from '../requests/[id]/events/route';
 import { POST as emailPOST } from '../requests/[id]/email/route';
 import { GET as dossierGET } from '../requests/[id]/dossier/route';
 import { POST as repliesPOST } from '../requests/[id]/replies/route';
+import { POST as templatesPOST } from '../templates/route';
 
 const pool = { request: () => ({ input: m.input, query: m.query }) };
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
@@ -405,5 +406,46 @@ describe('GET /api/pharmacovigilance/requests/[id]/dossier', () => {
     expect(html).toContain('Daniel Quiroga');
     expect(html).toContain('Documento confidencial');
     expect(m.recordEvent.mock.calls[0][1]).toMatchObject({ type: 'dossier', visibility: 'internal' });
+  });
+});
+
+describe('POST /api/pharmacovigilance/templates', () => {
+  const post = (body: unknown) => templatesPOST(json('http://x/t', body));
+  const base = { name: 'Acuse', subject: 'Asunto', body: 'Texto' };
+
+  beforeEach(() => {
+    // Manages pharmacovigilance in company 1 only (no technovigilance).
+    m.getPharmacovigilanceManageCompanyIds.mockImplementation(async (_email: string, program: string) =>
+      program === 'pharmacovigilance' ? [1] : []
+    );
+  });
+
+  it('lets a manager of one program save shared templates (existing ones are shared)', async () => {
+    m.query.mockResolvedValueOnce({ recordset: [{ id: 3, id_company: null, name: 'x', subject: 's', body: 'b', status_key: null, active: true, display_order: 0, module_key: null }] });
+    m.query.mockResolvedValueOnce({ recordset: [{ id: 3 }] });
+    const res = await post({ ...base, id: 3, program: null });
+    expect(res.status).toBe(200);
+  });
+
+  it('does not let a pharmacovigilance-only manager edit a technovigilance template', async () => {
+    m.query.mockResolvedValueOnce({ recordset: [{ id: 9, id_company: null, name: 'x', subject: 's', body: 'b', status_key: null, active: true, display_order: 0, module_key: 'technovigilance' }] });
+    const res = await post({ ...base, id: 9, program: 'pharmacovigilance', active: false });
+    expect(res.status).toBe(403);
+    expect(m.query).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves a shared template on a database without the program column', async () => {
+    m.query.mockRejectedValueOnce(Object.assign(new Error('Invalid column name'), { number: 207 }));
+    m.query.mockResolvedValueOnce({ recordset: [{ id: 11 }] });
+    const res = await post({ ...base, program: null });
+    expect(res.status).toBe(200);
+    expect(String(m.query.mock.calls[1][0])).not.toContain('module_key');
+  });
+
+  it('explains what is missing when a one-program template cannot be stored', async () => {
+    m.query.mockRejectedValueOnce(Object.assign(new Error('Invalid column name'), { number: 207 }));
+    const res = await post({ ...base, program: 'pharmacovigilance' });
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toMatch(/SQL de tecnovigilancia/);
   });
 });
