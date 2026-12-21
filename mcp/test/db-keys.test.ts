@@ -12,6 +12,7 @@ import { createDbKeyStore, isDbKeyExpired, type DbApiKeyEntry } from '../src/dbK
 import { createApp, KNOWN_TOOLS } from '../src/server.js';
 import { SALES_OFFER_TOOLS } from '../src/tools/salesOffer.js';
 import { TICKET_CREATE_TOOLS } from '../src/tools/ticketCreate.js';
+import { TICKET_RESOLVE_TOOLS } from '../src/tools/ticketResolve.js';
 import { AGENT_MESSAGE_TOOLS } from '../src/tools/agentMessage.js';
 import { DASHBOARD_TOOLS } from '../src/tools/dashboards.js';
 import { CORREO_AGENTE_TOOLS } from '../src/tools/correoAgente.js';
@@ -100,7 +101,7 @@ describe('catálogo api_permission (semilla) frente a las herramientas del MCP',
     // dashboard_* (2026-12-10) are seeded by 2026-12-10-my-dashboards-seed-TEST.sql, not by this seed.
     // Project administration codes (2026-12-17) are seeded by 2026-12-17-project-admin-permissions-*.sql.
     const conocidas = [...KNOWN_TOOLS]
-      .filter((t) => !(AGENT_MESSAGE_TOOLS as readonly string[]).includes(t) && !(DASHBOARD_TOOLS as readonly string[]).includes(t) && !(SALES_OFFER_TOOLS as readonly string[]).includes(t) && !(TICKET_CREATE_TOOLS as readonly string[]).includes(t))
+      .filter((t) => !(AGENT_MESSAGE_TOOLS as readonly string[]).includes(t) && !(DASHBOARD_TOOLS as readonly string[]).includes(t) && !(SALES_OFFER_TOOLS as readonly string[]).includes(t) && !(TICKET_CREATE_TOOLS as readonly string[]).includes(t) && !(TICKET_RESOLVE_TOOLS as readonly string[]).includes(t))
       .filter((t) => !(PROJECT_ADMIN_CODES as readonly string[]).includes(t))
       .sort();
     expect(conocidas).toHaveLength(58);
@@ -114,7 +115,7 @@ describe('catálogo api_permission (semilla) frente a las herramientas del MCP',
   });
 
   it('toolRequiresAgentCode = ia_access + correo_* + proyectos + dashboard_*', () => {
-    const esperadas = [IA_ACCESS_TOOL, ...AGENT_MESSAGE_TOOLS, ...SALES_OFFER_TOOLS, ...TICKET_CREATE_TOOLS, ...CORREO_AGENTE_TOOLS, ...PROYECTOS_TOOLS, ...DASHBOARD_TOOL_NAMES, ...PROJECT_ADMIN_CODES].sort();
+    const esperadas = [IA_ACCESS_TOOL, ...AGENT_MESSAGE_TOOLS, ...SALES_OFFER_TOOLS, ...TICKET_CREATE_TOOLS, ...TICKET_RESOLVE_TOOLS, ...CORREO_AGENTE_TOOLS, ...PROYECTOS_TOOLS, ...DASHBOARD_TOOL_NAMES, ...PROJECT_ADMIN_CODES].sort();
     expect([...KNOWN_TOOLS].filter(toolRequiresAgentCode).sort()).toEqual(esperadas);
   });
 
