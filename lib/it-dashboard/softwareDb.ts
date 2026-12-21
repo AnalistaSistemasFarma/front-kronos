@@ -115,22 +115,47 @@ export async function loadAreas(): Promise<Array<{ id: number; name: string }>> 
 const orNull = (v: string) => (v ? v : null);
 
 export async function createSoftware(input: SoftwareInput, user: string): Promise<SoftwareItem | null> {
+  // OUTPUT ... INTO a table variable: a plain OUTPUT clause fails when the table has a trigger
+  // (SQL Server error 334), which is a difference production can have (2026-12-18).
   const rows = await prisma.$queryRaw<Array<{ id: number }>>`
+    SET NOCOUNT ON;
+    DECLARE @ids TABLE (id int);
     INSERT INTO it_software
       (id_company, kind, description, provider, purchase_date, expiration_date, licenses,
        assigned_to, cost, license_type, notify_emails, platform_email,
        category, provider_url, version, last_update_date, id_department,
        created_at, created_by, updated_at, updated_by)
-    OUTPUT INSERTED.id
+    OUTPUT INSERTED.id INTO @ids
     VALUES (${input.companyId}, ${input.kind}, ${input.description}, ${orNull(input.provider)},
             ${orNull(input.purchaseDate)}, ${orNull(input.expirationDate)}, ${input.licenses},
             ${orNull(input.assignedTo)}, ${input.cost}, ${orNull(input.licenseType)},
             ${joinEmails(input.notifyEmails)}, ${orNull(input.platformEmail)},
             ${orNull(input.category)}, ${orNull(input.providerUrl)}, ${orNull(input.version)},
             ${orNull(input.lastUpdateDate)}, ${input.areaId},
-            SYSUTCDATETIME(), ${user}, SYSUTCDATETIME(), ${user})
+            SYSUTCDATETIME(), ${user}, SYSUTCDATETIME(), ${user});
+    SELECT id FROM @ids;
   `;
   return rows[0] ? loadSoftwareById(Number(rows[0].id)) : null;
+}
+
+/**
+ * Deletes a software / certificate / domain record and what hangs from it:
+ * update history, manuals, change-control links and its topology node (the
+ * node's children move up to its parent). One transaction (2026-12-18).
+ */
+export async function deleteSoftware(id: number): Promise<boolean> {
+  const [, , , , , deleted] = await prisma.$transaction([
+    prisma.$executeRaw`DELETE FROM it_software_update WHERE id_software = ${id}`,
+    prisma.$executeRaw`DELETE FROM it_knowledge_file WHERE target_type = N'software' AND target_id = ${id}`,
+    prisma.$executeRaw`DELETE FROM it_change_request_link WHERE target_type = N'software' AND target_id = ${id}`,
+    prisma.$executeRaw`
+      UPDATE c SET parent_id = n.parent_id
+      FROM it_topology_node c JOIN it_topology_node n ON n.id = c.parent_id
+      WHERE n.node_kind = N'software' AND n.ref_id = ${id}`,
+    prisma.$executeRaw`DELETE FROM it_topology_node WHERE node_kind = N'software' AND ref_id = ${id}`,
+    prisma.$executeRaw`DELETE FROM it_software WHERE id = ${id}`,
+  ]);
+  return deleted > 0;
 }
 
 export async function updateSoftware(id: number, input: SoftwareInput, user: string): Promise<SoftwareItem | null> {

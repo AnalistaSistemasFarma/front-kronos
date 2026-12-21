@@ -22,6 +22,7 @@ import {
   IconAlertCircle,
   IconArrowLeft,
   IconCopy,
+  IconTrash,
   IconBell,
   IconCheck,
   IconDeviceFloppy,
@@ -183,8 +184,10 @@ function SoftwareForm({
   onCancel,
   onSaved,
   onDuplicated,
+  onDeleted,
 }: {
   onDuplicated?: () => void;
+  onDeleted?: (id: number) => void;
   initial: SoftwareItem | null;
   companies: Array<{ id: number; name: string }>;
   areas: Array<{ id: number; name: string }>;
@@ -219,6 +222,26 @@ function SoftwareForm({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  // Delete the record (2026-12-18): asks first; its updates, manuals and links go with it.
+  const remove = async () => {
+    if (!initial) return;
+    const what = initial.kind === 'certificado' ? 'el certificado' : initial.kind === 'dominio' ? 'el dominio' : 'el software';
+    if (!window.confirm(`¿Eliminar ${what} «${initial.description}»? También se borran su historial de actualizaciones, manuales y vínculos. No se puede deshacer.`)) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/it-dashboard/software/${initial.id}`, { method: 'DELETE' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(`${json.error ?? 'No se pudo eliminar el registro.'}${json.detail ? ` Detalle: ${json.detail}` : ''}`);
+      onDeleted?.(initial.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo conectar con el servidor.');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((cur) => ({ ...cur, [key]: value }));
 
@@ -247,7 +270,7 @@ function SoftwareForm({
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (json.fields) setErrors(json.fields as FieldErrors);
-        throw new Error(json.error ?? 'No se pudo guardar el software.');
+        throw new Error(`${json.error ?? 'No se pudo guardar el software.'}${json.detail ? ` Detalle: ${json.detail}` : ''}`);
       }
       onSaved(json.item as SoftwareItem, !initial);
     } catch (err) {
@@ -457,7 +480,19 @@ function SoftwareForm({
       ) : null}
       <Group justify='flex-end' gap='xs' mt='xs'>
         {initial ? (
-          <Button variant='light' leftSection={<IconCopy size={16} />} onClick={() => setDuplicating(true)} disabled={saving} mr='auto'>
+          <Button
+            variant='subtle'
+            color='red'
+            leftSection={<IconTrash size={16} />}
+            onClick={() => void remove()}
+            loading={deleting}
+            disabled={saving}
+          >
+            Eliminar
+          </Button>
+        ) : null}
+        {initial ? (
+          <Button variant='light' leftSection={<IconCopy size={16} />} onClick={() => setDuplicating(true)} disabled={saving || deleting} mr='auto'>
             Duplicar
           </Button>
         ) : null}
@@ -654,6 +689,12 @@ export default function SoftwareModal({
           onSaved={onSaved}
           onDuplicated={() => {
             setReloadKey((k) => k + 1);
+            onChanged();
+          }}
+          onDeleted={(id) => {
+            setItems((cur) => (cur ?? []).filter((i) => i.id !== id));
+            setNotice('Registro eliminado.');
+            setMode('list');
             onChanged();
           }}
         />
