@@ -303,8 +303,8 @@ describe('kronos_resolve_ticket: person of the turn and email', () => {
     const mail = buildResolutionEmail(resolved);
     expect(mail.userEmail).toBe('contacto@gsslatam.com');
     expect(mail.title).toBe('Actualización del Caso #420 - VPN no conecta');
-    expect(mail.table[0]).toMatchObject({ 'ID del Caso': 420, Asunto: 'VPN no conecta', Articulo: 'Conexión', Empresa: 'GSS', 'Fecha de Creación': '2026-12-16' });
-    expect(mail.table[1]).toEqual({ Resolución: 'Se reinició el servicio.' });
+    expect(mail.table[0]).toMatchObject({ 'ID del Caso': 420, 'Asunto': 'VPN no conecta', 'Articulo': 'Conexión', 'Empresa': 'GSS', 'Fecha de Creación': '2026-12-16' });
+    expect(mail.table[1]).toEqual({ 'Resolución': 'Se reinició el servicio.' });
     expect(mail.outro).toContain('Miguel &lt;Rojas&gt;');
   });
 
