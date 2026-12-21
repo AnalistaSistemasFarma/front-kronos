@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import LinkedRequestsList from '../../../../../components/request-general/LinkedRequestsList';
 import ExecutionHistoryCard from '../../../../../components/request-general/ExecutionHistoryCard';
+import NoteBody from '../../../../../components/request-general/NoteBody';
 import { useSearchParams, useRouter } from 'next/navigation';
 import axios from 'axios';
 import JSZip from 'jszip';
@@ -1721,9 +1722,7 @@ function ViewRequestPage() {
                                 {note.createdBy}
                               </Text>
                             </div>
-                            <Text size='sm' className='whitespace-pre-line mb-2'>
-                              {note.note}
-                            </Text>
+                            <NoteBody text={note.note} className='mb-2' />
                             {note.creation_date && (
                               <Text
                                 size='xs'
