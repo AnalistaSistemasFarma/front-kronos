@@ -8,8 +8,8 @@ import type { AgentStepDetail, TimelineEvent } from '../../../../lib/workflow-sa
  * Historial de ejecucion de una solicitud: la corriente completa del proceso,
  * con cada paso humano, cada ejecucion en SAP, reintentos y cambios externos.
  * Cada ejecucion SAP se puede desplegar para ver que se envio y que respondio SAP.
- * Cada paso de un agente de IA se despliega en tres bloques: que entro, que salio y
- * que decidio (con sus razones), para revisar y mejorar al agente.
+ * Each AI agent step expands into three blocks: what went in, what came out and
+ * what it decided (with its reasons), to review and improve the agent.
  */
 
 /** Detail of an AI agent step: what went in, what came out and what it decided. */

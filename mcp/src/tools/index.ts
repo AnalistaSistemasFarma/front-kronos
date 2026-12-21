@@ -452,7 +452,7 @@ export const ENTITY_METADATA = {
  * candado de solo lectura del resto del servidor.
  */
 export const TOOL_CAPABILITIES = {
-  /** 57 con «Consultar a un agente» encendido (CORREO_AGENTE_HABILITADO=true); 52 si está apagado (2026-11-06: +proyecto_historial y proyecto_prs; 2026-11-13: +5 del SGC documental; 2026-12-21: +kronos_log_agent_decision). */
+  /** 57 with "Consultar a un agente" on (CORREO_AGENTE_HABILITADO=true); 52 when off (2026-11-06: +proyecto_historial and proyecto_prs; 2026-11-13: +5 SGC tools; 2026-12-21: +kronos_log_agent_decision). */
   get totalTools(): number {
     return correoAgenteHabilitado() ? 57 : 57 - CORREO_AGENTE_TOOLS.length;
   },

@@ -1,6 +1,6 @@
 /**
- * Bandera CORREO_AGENTE_HABILITADO (apagada por defecto): sin «true» kronos-mcp no registra las
- * herramientas correo_* y kronos_metadata reporta 46. Con «true», las 52 (resto de la suite).
+ * CORREO_AGENTE_HABILITADO flag (off by default): without "true" kronos-mcp does not register the
+ * correo_* tools and reports 52 tools. With "true", 57 (rest of the suite).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';

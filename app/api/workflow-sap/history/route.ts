@@ -12,9 +12,9 @@ import { buildTimeline, type ExecutionRow, type HumanTaskRow } from '../../../..
  * (pasos humanos + ejecuciones en SAP + reintentos + cambios externos).
  * GET ?requestId=N -> { events: TimelineEvent[] }.
  *
- * Acceso: el solicitante, quien tenga o haya tenido una tarea de la solicitud, un
- * encargado del proceso, un administrador (admin / super_user) o quien lea Compras
- * en la empresa de la solicitud. Incluye los pasos de los agentes de IA (2026-12-21).
+ * Access: the requester, anyone who has or had a task in the request, a process
+ * owner, an administrator (admin / super_user) or a Purchases reader in the
+ * request company. Includes the AI agent steps (2026-12-21).
  */
 export async function GET(request: NextRequest) {
   try {
