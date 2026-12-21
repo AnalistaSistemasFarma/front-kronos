@@ -140,6 +140,10 @@ export default defineConfig({
         'app/api/virtual-warehouses/**/route.ts',
         // Projects (2026-12-17): manual order of the project files (pure rules).
         'lib/proyectos/file-order.ts',
+        // Projects (2026-12-21): rename and move of the project files and folders (rules, OneDrive, data layer).
+        'lib/proyectos/file-names.ts',
+        'lib/proyectos/project-drive.ts',
+        'lib/proyectos/file-manage-db.ts',
       ],
       exclude: [
         '**/__tests__/**',
