@@ -124,7 +124,7 @@ describe('Redactar · envío (servicio)', () => {
     expect(body.message.toRecipients).toEqual([{ emailAddress: { address: 'ana@gsslatam.com' } }]);
     expect(body.message.ccRecipients).toEqual([{ emailAddress: { address: 'jefe@gsslatam.com' } }]);
     expect(body.message.bccRecipients).toEqual([{ emailAddress: { address: 'archivo@gsslatam.com' } }]);
-    expect(body.message.body).toEqual({ contentType: 'HTML', content: '<p>Texto <strong>secreto</strong> del cuerpo</p>' });
+    expect(body.message.body).toEqual({ contentType: 'HTML', content: '<div style="font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt;line-height:1.35"><p style="margin:0 0 12px 0">Texto <strong>secreto</strong> del cuerpo</p></div>' });
     expect(db.auditar).toHaveBeenCalledTimes(1);
     const audit = (db.auditar.mock.calls[0] as unknown[])[1] as { accion: string; mailbox: string; detalle: string };
     expect(audit.accion).toBe('ENVIAR_NUEVO');
@@ -192,16 +192,16 @@ describe('Redactar · envío (servicio)', () => {
 describe('Redactar · tablas pegadas (Markdown)', () => {
   it('«| a | b |» + separador → tabla con bordes; formato en las celdas; barra escapada; texto plano sin el separador', () => {
     const html = markdownAHtml('Resumen:\n\n| Ítem | Valor |\n|---|:---:|\n| **IVA** | 1 \\| 2 |\n| Total |\n\nFin');
-    expect(html).toMatch(/^<p>Resumen:<\/p><table [^>]*style="[^"]*border-collapse:collapse/);
+    expect(html).toMatch(/^<div style="font-family:[^"]*"><p style="margin:0 0 12px 0">Resumen:<\/p><table [^>]*style="[^"]*border-collapse:collapse/);
     expect(html).toContain('<th');
     expect(html).toContain('<strong>IVA</strong>');
     expect(html).toContain('1 | 2');
     // Una fila corta se completa con celdas vacías (mismo número de columnas que el encabezado).
     expect((html.match(/<td/g) ?? []).length).toBe(4);
-    expect(html.endsWith('<p>Fin</p>')).toBe(true);
+    expect(html.endsWith('<p style="margin:0 0 12px 0">Fin</p></div>')).toBe(true);
     expect(markdownATexto('| a | b |\n|---|---|\n| 1 | 2 |')).toBe('| a | b |\n| 1 | 2 |');
     // Sin separador no es tabla (no cambia las respuestas que ya usaban «|»).
-    expect(markdownAHtml('a | b')).toBe('<p>a | b</p>');
+    expect(markdownAHtml('a | b')).toBe('<div style="font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt;line-height:1.35"><p style="margin:0 0 12px 0">a | b</p></div>');
   });
 });
 
