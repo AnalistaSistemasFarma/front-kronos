@@ -34,5 +34,9 @@ describe('pharmacovigilance external form rules', () => {
     );
     expect(end).toEqual({ min: '2026-12-01', max: '2026-12-18' });
     expect(dateError('2026-11-30', end)).toMatch(/anterior al inicio/);
+    // A device expiry date can be in the future.
+    const expiry = dateBounds('Fecha de vencimiento del dispositivo', answers({}), now);
+    expect(expiry).toEqual({});
+    expect(dateError('2028-01-01', expiry)).toBeNull();
   });
 });

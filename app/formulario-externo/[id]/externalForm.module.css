@@ -600,3 +600,36 @@
   color: var(--ef-muted);
   font-size: 0.82rem;
 }
+
+.evidenceList {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.evidenceList li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--ef-line);
+  border-radius: 0.6rem;
+  background: var(--ef-soft);
+  color: var(--ef-ink);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.linkBtn {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--ef-brand-red);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+  white-space: nowrap;
+}

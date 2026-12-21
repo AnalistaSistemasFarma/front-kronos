@@ -17,6 +17,7 @@ import {
 import { isVigilanceModuleKey } from '../../../../../../lib/pharmacovigilance/constants';
 import { minimalDescription, summarize } from '../../../../../../lib/pharmacovigilance/fields';
 import { recordEvent } from '../../../../../../lib/pharmacovigilance/casesDb';
+import { createUploadToken } from '../../../../../../lib/pharmacovigilance/publicUpload';
 
 // api-auth-audit: public external form submit for people without an account; only processes with is_external = 1, server-side validation and payload limit (rate limit / CAPTCHA still pending)
 
@@ -249,8 +250,12 @@ export async function POST(req, { params }) {
       );
     }
 
+    // Vigilance forms: short-lived permission to attach evidence (photos/video) to this request only.
+    const secret = process.env.NEXTAUTH_SECRET;
+    const uploadToken = isPharmacovigilance && secret ? createUploadToken(secret, newRequestId, idProcess) : null;
+
     return NextResponse.json(
-      { message: 'Solicitud enviada correctamente', id_request: newRequestId },
+      { message: 'Solicitud enviada correctamente', id_request: newRequestId, upload_token: uploadToken },
       { status: 201 }
     );
   } catch (err) {
