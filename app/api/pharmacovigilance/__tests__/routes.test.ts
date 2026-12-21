@@ -259,8 +259,17 @@ describe('POST /api/pharmacovigilance/requests/[id]/events', () => {
     expect(m.recordEvent).not.toHaveBeenCalled();
   });
 
+  it('403 for a user who can view the case but not manage it', async () => {
+    m.pharmacovigilanceRequestCompany.mockResolvedValue(1);
+    const res = await post({ action: 'note', message: 'x' });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/Gestionar/);
+    expect(m.recordEvent).not.toHaveBeenCalled();
+  });
+
   it('stores a status change and a reply received by e-mail', async () => {
     m.pharmacovigilanceRequestCompany.mockResolvedValue(1);
+    m.getPharmacovigilanceManageCompanyIds.mockResolvedValue([1]);
     expect((await post({ action: 'status', statusKey: 'investigating', message: 'Revisando', visibility: 'reporter' })).status).toBe(201);
     expect(m.recordEvent.mock.calls[0][1]).toMatchObject({ requestId: 7, type: 'status', statusKey: 'investigating', visibility: 'reporter', userName: 'Ana' });
     expect((await post({ action: 'email_in', message: 'Adjunto la foto', emailFrom: 'rep@x.co' })).status).toBe(201);
@@ -294,9 +303,17 @@ describe('POST /api/pharmacovigilance/requests/[id]/email', () => {
     expect(m.sendNewMail).not.toHaveBeenCalled();
   });
 
+  it('does not send for a user who can view the case but not manage it', async () => {
+    m.mailContext.mockResolvedValue(ctx);
+    m.pharmacovigilanceRequestCompany.mockResolvedValue(1);
+    expect((await post({ to: 'rep@x.co', subject: 'S', message: 'M' })).status).toBe(403);
+    expect(m.sendNewMail).not.toHaveBeenCalled();
+  });
+
   it('sends from the session mailbox and stores the e-mail in the history', async () => {
     m.mailContext.mockResolvedValue(ctx);
     m.pharmacovigilanceRequestCompany.mockResolvedValue(1);
+    m.getPharmacovigilanceManageCompanyIds.mockResolvedValue([1]);
     const res = await post({ to: 'rep@x.co', subject: 'Su reporte', message: 'Hola', templateId: 3, statusKey: 'info_requested' });
     expect(res.status).toBe(201);
     expect(m.sendNewMail.mock.calls[0][2]).toMatchObject({ para: ['rep@x.co'], asunto: 'Su reporte', texto: 'Hola' }); // english-check-ignore: Correo module contract
@@ -306,6 +323,7 @@ describe('POST /api/pharmacovigilance/requests/[id]/email', () => {
   it('reports a sent e-mail even when the history cannot store it', async () => {
     m.mailContext.mockResolvedValue(ctx);
     m.pharmacovigilanceRequestCompany.mockResolvedValue(1);
+    m.getPharmacovigilanceManageCompanyIds.mockResolvedValue([1]);
     m.recordEvent.mockRejectedValue(new Error('db down'));
     const res = await post({ to: 'rep@x.co', subject: 'S', message: 'M' });
     expect(res.status).toBe(200);
@@ -315,6 +333,7 @@ describe('POST /api/pharmacovigilance/requests/[id]/email', () => {
   it('links the sent thread to the request to read the replies later', async () => {
     m.mailContext.mockResolvedValue(ctx);
     m.pharmacovigilanceRequestCompany.mockResolvedValue(1);
+    m.getPharmacovigilanceManageCompanyIds.mockResolvedValue([1]);
     const sent = { conversationId: 'CONV1', internetMessageId: '<m1@x>' };
     m.sendNewMail.mockResolvedValue({ destinatarios: 1, sent }); // english-check-ignore: Correo module contract
     const res = await post({ to: 'rep@x.co', subject: 'S', message: 'M' });
@@ -327,6 +346,7 @@ describe('POST /api/pharmacovigilance/requests/[id]/email', () => {
   it('still reports the e-mail as sent when the thread cannot be linked', async () => {
     m.mailContext.mockResolvedValue(ctx);
     m.pharmacovigilanceRequestCompany.mockResolvedValue(1);
+    m.getPharmacovigilanceManageCompanyIds.mockResolvedValue([1]);
     m.sendNewMail.mockResolvedValue({ destinatarios: 1, sent: { conversationId: 'C', internetMessageId: null } }); // english-check-ignore: Correo module contract
     m.linkSentThread.mockRejectedValue(new Error('duplicate'));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);

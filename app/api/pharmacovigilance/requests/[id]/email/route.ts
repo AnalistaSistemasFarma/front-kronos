@@ -19,8 +19,8 @@ export const dynamic = 'force-dynamic';
  * Sends an e-mail to the reporter FROM THE MAILBOX OF THE PERSON IN CHARGE (module Correo,
  * Microsoft Graph, same limits and audit as «Redactar») and stores it in the interactions
  * history as «vía correo», visible for the reporter. With statusKey, the case also changes
- * status in the same history entry. Needs the module subprocess for the request company and
- * access to the Correo module.
+ * status in the same history entry. Needs the module subprocess and the «Gestionar» marker of
+ * the case program for the request company, and access to the Correo module.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -49,7 +49,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (statusKey !== null && !isCaseStatusKey(statusKey)) return NextResponse.json({ error: 'Estado no válido' }, { status: 400 });
 
   try {
-    const access = await withMssqlPool((pool) => caseAccess(pool, ctx.acceso.email, requestId));
+    const access = await withMssqlPool((pool) => caseAccess(pool, ctx.acceso.email, requestId, 'manage'));
     if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
 
     // Input contract of the existing Correo module (lib/correo/service.ts).

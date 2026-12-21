@@ -12,6 +12,7 @@ import {
   listOneDriveFolderFiles,
 } from '@/lib/onedrive/graphFolderUpload';
 import { withMssqlPool } from '@/lib/mssqlPool';
+import { canOpenRequestOutsideModule } from '@/lib/pharmacovigilance/access';
 import { getOrionDocumentFromBag } from '@/lib/orion/formValue';
 import { loadOrionFormBag } from '@/lib/orion/service';
 import { applyValidatorMarks } from '@/lib/orion/validatorMarks';
@@ -113,6 +114,11 @@ function contentDisposition(fileName: string, download: boolean): string {
   return `${type}; filename="${safe}"`;
 }
 
+/** False only for a vigilance request the user may not open (same rule as the request screens). */
+async function canOpenVigilanceAttachments(email: string, requestId: number): Promise<boolean> {
+  return withMssqlPool((pool) => canOpenRequestOutsideModule(pool, email, requestId));
+}
+
 /**
  * Sirve un adjunto de la solicitud desde OneDrive SynerLink
  * (SAPSEND/TEC/<storagePath>/<entityType>-<requestId>).
@@ -140,6 +146,13 @@ export async function GET(req: Request) {
         { error: 'requestId y fileId son obligatorios' },
         { status: 400 }
       );
+    }
+
+    // Vigilance reports carry health data: their attachments follow the module rule
+    // (subprocess of the program for the request company, or a handler of the request).
+    // Case-insensitive: OneDrive resolves «request-<id>» to the same folder.
+    if (entityType.toLowerCase() === 'request' && !(await canOpenVigilanceAttachments(String(session.user.email ?? ''), requestId))) {
+      return NextResponse.json({ error: 'No tiene permiso para ver los adjuntos de esta solicitud.' }, { status: 403 });
     }
 
     const token = await getMicrosoftToken();
