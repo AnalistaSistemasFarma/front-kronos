@@ -10,6 +10,7 @@ import type { AuthScope } from '../auth.js';
 import { effectiveCompanyFilter, type CompanyFilter } from '../scope.js';
 import { getPrisma, Prisma, queryReadOnly } from '../db.js';
 import { executeWrite, type TxClient } from '../write.js';
+import { insertAgentStep, recordAgentToolStep, sanitizeForLog } from '../agentLog.js';
 import type { AuditLogger } from '../audit.js';
 import {
   GraphClient,
@@ -30,6 +31,7 @@ import { USUARIOS_TOOLS, registerUsuariosTools } from './usuarios.js';
 import { AGENT_MESSAGE_TOOLS, registerAgentMessageTool } from './agentMessage.js';
 import { registerSalesOfferSubmitTool, registerSalesOfferTool, SALES_OFFER_TOOLS } from './salesOffer.js';
 import { registerTicketCreateTool, TICKET_CREATE_TOOLS } from './ticketCreate.js';
+import { registerTicketResolveTool, TICKET_RESOLVE_TOOLS } from './ticketResolve.js';
 import { BITACORA_TOOLS, registerBitacoraTools } from './bitacoraProceso.js';
 import { CORREO_AGENTE_TOOLS, correoAgenteHabilitado, registerCorreoAgenteTools } from './correoAgente.js';
 import { PROYECTOS_TOOLS_LECTURA, PROYECTOS_TOOLS_PROPUESTA, registerProyectosTools } from './proyectos.js';
@@ -188,6 +190,8 @@ async function withAudit<T>(
       rows,
       ...(gate ? gateAuditTag(gate) : {}),
     });
+    // Agent keys leave a trace in the request execution history (never throws).
+    await recordAgentToolStep(ctx.scope, tool, params, { result });
     return jsonResult(result) as T;
   } catch (err) {
     const gateErr = err instanceof RequesterScopeRejection ? (err as RequesterScopeRejection & { gate?: ReadGate }) : null;
@@ -202,6 +206,7 @@ async function withAudit<T>(
       error: (err as Error).message,
       ...(gateErr?.gate ? gateAuditTag(gateErr.gate) : gateErr ? { readScope: 'requester' } : {}),
     });
+    if (!gateErr) await recordAgentToolStep(ctx.scope, tool, params, { error: (err as Error).message });
     return {
       isError: true,
       content: [{ type: 'text' as const, text: `Error: ${(err as Error).message}` }],
@@ -448,9 +453,9 @@ export const ENTITY_METADATA = {
  * candado de solo lectura del resto del servidor.
  */
 export const TOOL_CAPABILITIES = {
-  /** 56 con «Consultar a un agente» encendido (CORREO_AGENTE_HABILITADO=true); 51 si está apagado (2026-11-06: +proyecto_historial y proyecto_prs; 2026-11-13: +5 del SGC documental). */
+  /** 57 with "Consultar a un agente" on (CORREO_AGENTE_HABILITADO=true); 52 when off (2026-11-06: +proyecto_historial and proyecto_prs; 2026-11-13: +5 SGC tools; 2026-12-21: +kronos_log_agent_decision). */
   get totalTools(): number {
-    return correoAgenteHabilitado() ? 56 : 56 - CORREO_AGENTE_TOOLS.length;
+    return correoAgenteHabilitado() ? 57 : 57 - CORREO_AGENTE_TOOLS.length;
   },
   readOnly: [
     'kronos_metadata',
@@ -493,6 +498,7 @@ export const TOOL_CAPABILITIES = {
     'kronos_delete_attachment',
     'kronos_set_request_fields',
     'kronos_request_ia_access',
+    'kronos_log_agent_decision',
     // Propuestas sobre un hilo compartido: NO ejecutan; quedan PENDIENTES hasta que la persona confirma.
     'correo_proponer_respuesta',
     'correo_crear_solicitud_desde_hilo',
@@ -520,6 +526,11 @@ export const TOOL_CAPABILITIES = {
    * ONLY for keys that list it in allowedTools and carry agentCode. Not counted in totalTools.
    */
   ticketCreate: [...TICKET_CREATE_TOOLS],
+  /**
+   * Help-desk case resolution on behalf of the person of the turn (2026-12-21, src/tools/ticketResolve.ts):
+   * registered ONLY for keys that list it in allowedTools and carry agentCode. Not counted in totalTools.
+   */
+  ticketResolve: [...TICKET_RESOLVE_TOOLS],
   /**
    * "Mis tableros" (2026-12-10, src/tools/dashboards.ts): registered ONLY for keys that list them in
    * allowedTools (dashboard_save also needs agentCode). Codes in api_permission (2026-12-10 seed, TEST only).
@@ -578,6 +589,9 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
 
   // Help-desk case for the person of the turn (src/tools/ticketCreate.ts): only keys that list it explicitly.
   registerTicketCreateTool(server, { scope: ctx.scope, audit: ctx.audit });
+
+  // Help-desk case resolution by the person of the turn (src/tools/ticketResolve.ts): only keys that list it explicitly.
+  registerTicketResolveTool(server, { scope: ctx.scope, audit: ctx.audit });
 
   // "Mis tableros" (src/tools/dashboards.ts): only keys that list the tools explicitly.
   registerDashboardTools(server, { scope: ctx.scope, audit: ctx.audit });
@@ -918,7 +932,7 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
   // ---------------------------------------------------------------------------
   server.tool(
     'kronos_list_request_tasks',
-    'Lista en bloque las tareas/actividades del workflow de las solicitudes (tabla task_request_general), de forma eficiente y paginada, para NO pedir solicitud por solicitud con kronos_get_request. Filtra SIEMPRE por las empresas del alcance. Permite acotar por solicitud (requestId) y empresa (companyId). Devuelve los tiempos (start_date, end_date, date_resolution) de cada actividad.',
+    'Lista en bloque las tareas/actividades del workflow de las solicitudes (tabla task_request_general), de forma eficiente y paginada, para NO pedir solicitud por solicitud con kronos_get_request. Filtra SIEMPRE por las empresas del alcance. Permite acotar por solicitud (requestId), empresa (companyId), proceso (processCategoryId), responsable (assignedUserId) y solo abiertas (openOnly). Devuelve los tiempos (start_date, end_date, date_resolution) de cada actividad.',
     {
       requestId: z
         .number()
@@ -930,6 +944,19 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
         .int()
         .optional()
         .describe('Empresa a consultar; se interseca con el alcance de la key.'),
+      processCategoryId: z
+        .number()
+        .int()
+        .optional()
+        .describe('Acota a las tareas de un proceso (task_process_category.id_process_category).'),
+      assignedUserId: z
+        .string()
+        .optional()
+        .describe('Acota a las tareas asignadas a este usuario (task_request_general.id_assigned = user.id).'),
+      openOnly: z
+        .boolean()
+        .optional()
+        .describe('true = solo tareas abiertas (ni Resueltas = 2 ni Canceladas = 3).'),
       limit: z.number().int().optional(),
       offset: z.number().int().optional(),
       ...TURN_ARGS,
@@ -946,6 +973,15 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
         if (gate.mode === 'requester') where.push(requestVisibilitySql(gate, 'rg'));
         if (args.requestId !== undefined) {
           where.push(Prisma.sql`trg.id_request_general = ${args.requestId}`);
+        }
+        if (args.processCategoryId !== undefined) {
+          where.push(Prisma.sql`tpc.id_process_category = ${args.processCategoryId}`);
+        }
+        if (args.assignedUserId !== undefined && args.assignedUserId.trim()) {
+          where.push(Prisma.sql`trg.id_assigned = ${args.assignedUserId.trim()}`);
+        }
+        if (args.openOnly) {
+          where.push(Prisma.sql`trg.id_status NOT IN (2, 3)`);
         }
         const whereSql = Prisma.join(where, ' AND ');
 
@@ -2610,6 +2646,77 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
           };
         });
         return { result, rows: 1 };
+      })
+  );
+
+  // ---------------------------------------------------------------------------
+  // kronos_log_agent_decision (WRITE): the agent records what it read, what it
+  // extracted and what it decided, in the request execution history (step 'agent').
+  // ---------------------------------------------------------------------------
+  server.tool(
+    'kronos_log_agent_decision',
+    'ESCRITURA. Registra en el HISTORIAL DE EJECUCIÓN de la solicitud un paso del agente: qué leyó (documentos o datos de entrada), qué obtuvo (datos extraídos con su fuente) y qué decidió y por qué. Lo ven las personas en la línea de tiempo de la solicitud para revisar y mejorar al agente. Úselo en CADA decisión relevante (revisión, tipología propuesta, observaciones, plantilla elegida, campos que quedaron por definir). No guarde contenido de archivos ni datos sensibles innecesarios. Acotada a las empresas del alcance de la key.',
+    {
+      requestId: z.number().int().positive().describe('id de la solicitud (requests_general.id).'),
+      taskId: z.number().int().positive().optional().describe('task_request_general.id de la tarea en la que trabaja el agente (opcional).'),
+      stepName: z.string().min(1).max(200).describe('Nombre corto del paso, p. ej. "Revisión preliminar de documentos".'),
+      read: z
+        .array(z.object({ item: z.string().min(1).max(300), detail: z.string().max(1000).optional() }))
+        .max(50)
+        .optional()
+        .describe('ENTRÓ: documentos o datos que leyó (nombre del archivo, campo, etc.) con un detalle opcional.'),
+      extracted: z
+        .array(z.object({ field: z.string().min(1).max(200), value: z.string().max(2000), source: z.string().max(300).optional() }))
+        .max(300)
+        .optional()
+        .describe('SALIÓ: datos que obtuvo, cada uno con su fuente (documento y página, si aplica).'),
+      decision: z.string().min(1).max(2000).describe('DECIDIÓ: la decisión tomada, en una o dos frases.'),
+      reasons: z.array(z.string().min(1).max(1000)).max(30).optional().describe('Razones de la decisión, una por elemento.'),
+      confidence: z.enum(['alta', 'media', 'baja']).optional().describe('Confianza del agente en la decisión.'),
+      status: z.enum(['ok', 'skipped', 'error']).optional().describe('ok (por defecto), skipped (no aplicó) o error.'),
+    },
+    async (args) =>
+      withAudit(ctx, 'kronos_log_agent_decision', sanitizeForLog(args), async () => {
+        const filter = effectiveCompanyFilter(ctx.scope, null);
+        const scopeClause = companyClause('rg.id_company', filter);
+        const agentCode = ctx.scope.agentCode || ctx.scope.agent;
+        const id = await executeWrite(async (t: TxClient) => {
+          const req = await t.$queryRaw<{ id_company: number }[]>(Prisma.sql`
+            SELECT TOP 1 rg.id_company FROM requests_general rg WHERE rg.id = ${args.requestId} AND ${scopeClause}
+          `);
+          if (!req[0]) throw new Error('solicitud inexistente o fuera de alcance');
+          if (args.taskId !== undefined) {
+            const task = await t.$queryRaw<{ ok: number }[]>(Prisma.sql`
+              SELECT TOP 1 1 AS ok FROM task_request_general trg
+              WHERE trg.id = ${args.taskId} AND trg.id_request_general = ${args.requestId}
+            `);
+            if (!task[0]) throw new Error('la tarea no pertenece a la solicitud');
+          }
+          const detail = {
+            read: args.read ?? [],
+            extracted: args.extracted ?? [],
+            decision: args.decision,
+            reasons: args.reasons ?? [],
+            confidence: args.confidence ?? null,
+          };
+          return insertAgentStep(
+            {
+              idRequest: args.requestId,
+              idTaskRequest: args.taskId ?? null,
+              stepName: args.stepName,
+              status: args.status ?? 'ok',
+              agentCode,
+              idCompany: req[0].id_company,
+              actionKey: 'decision',
+              requestSummary: (args.read ?? []).map((r) => r.item).join(' · ') || null,
+              responseSummary: args.decision,
+              detail,
+              companyIds: ctx.scope.allCompanies ? null : ctx.scope.companyIds,
+            },
+            t
+          );
+        });
+        return { result: { id_step: id, id_request: args.requestId, recorded: true }, rows: 1 };
       })
   );
 

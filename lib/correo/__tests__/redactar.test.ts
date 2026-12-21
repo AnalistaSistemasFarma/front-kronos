@@ -116,7 +116,7 @@ describe('Redactar · envío (servicio)', () => {
     const { f, llamadas } = graphFalso(() => ({ status: 202 }));
     const d = deps(graphEnv, { fetchFn: f });
     const r = await enviarNuevo(d, yo, { ...base, para: ['Ana <ana@gsslatam.com>'], cc: ['jefe@gsslatam.com'], cco: ['archivo@gsslatam.com'], asunto: 'Contrato\r\nBcc: victima@x.com', texto: 'Texto **secreto** del cuerpo' });
-    expect(r).toEqual({ destinatarios: 3 });
+    expect(r).toEqual({ destinatarios: 3, sent: null });
     expect(llamadas.map((l) => `${l.init.method} ${l.url}`)).toEqual([`POST ${BASE}/sendMail`]);
     const body = JSON.parse(String(llamadas[0].init.body));
     expect(body.saveToSentItems).toBe(true);

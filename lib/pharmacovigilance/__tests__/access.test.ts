@@ -12,12 +12,14 @@ import {
   canOpenRequestOutsideModule,
   excludePharmacovigilanceRequestSql,
   excludePharmacovigilanceSql,
+  getAnyVigilanceCompanyIds,
   getPharmacovigilanceCompanyIds,
   getPharmacovigilanceManageCompanyIds,
   isPharmacovigilanceMarkerSubprocess,
   onlyPharmacovigilanceSql,
   pharmacovigilanceCompanySql,
   urlVariants,
+  vigilanceRequestOf,
 } from '../access';
 
 beforeEach(() => m.findMany.mockReset());
@@ -59,19 +61,23 @@ describe('getPharmacovigilanceCompanyIds', () => {
 });
 
 describe('marker subprocess', () => {
-  it('hides only the manage marker from the hub', () => {
+  it('hides only the manage markers (both programs) from the hub', () => {
     expect(isPharmacovigilanceMarkerSubprocess({ subprocess_url: 'process/request-general/pharmacovigilance/manage' })).toBe(true);
+    expect(isPharmacovigilanceMarkerSubprocess({ subprocess_url: '/process/request-general/technovigilance/manage' })).toBe(true);
     expect(isPharmacovigilanceMarkerSubprocess({ subprocess_url: PHARMACOVIGILANCE_URL })).toBe(false);
+    expect(isPharmacovigilanceMarkerSubprocess({ subprocess_url: '/process/request-general/technovigilance' })).toBe(false);
   });
 });
 
 describe('SQL fragments', () => {
-  it('excludes by category and by request with the module key', () => {
-    expect(excludePharmacovigilanceSql('cr.id')).toContain("pvx.id = cr.id AND pvx.module_key = 'pharmacovigilance'");
-    expect(excludePharmacovigilanceRequestSql('rg.id')).toContain('pvp.id_request_general = rg.id');
+  it('excludes both programs from the general views and keeps one program in its inbox', () => {
+    expect(excludePharmacovigilanceSql('cr.id')).toContain("pvx.id = cr.id AND pvx.module_key IN ('pharmacovigilance', 'technovigilance')");
+    expect(excludePharmacovigilanceRequestSql('rg.id')).toContain("pvp.id_request_general = rg.id AND pvx.module_key IN ('pharmacovigilance', 'technovigilance')");
     expect(onlyPharmacovigilanceSql('pc.id_category_request')).toBe(
       " AND EXISTS (SELECT 1 FROM category_request pvx WHERE pvx.id = pc.id_category_request AND pvx.module_key = 'pharmacovigilance')"
     );
+    expect(onlyPharmacovigilanceSql('pc.id_category_request', 'technovigilance')).toContain("pvx.module_key = 'technovigilance'");
+    expect(() => onlyPharmacovigilanceSql('pc.id_category_request', 'x' as never)).toThrow();
   });
 
   it('refuses anything that is not a plain column', () => {
@@ -100,19 +106,49 @@ describe('canOpenRequestOutsideModule', () => {
 
   it('allows a pharmacovigilance request when the user has the subprocess for its company', async () => {
     m.findMany.mockResolvedValue([{ companyUser: { id_company: 1 } }]);
-    const pool = fakePool([[{ id_company: 1 }]]);
+    const pool = fakePool([[{ id_company: 1, module_key: 'pharmacovigilance' }]]);
     expect(await canOpenRequestOutsideModule(pool, 'ana@gsslatam.com', 10)).toBe(true);
+    expect(m.findMany.mock.calls[0][0].where.subprocess.subprocess_url.in).toEqual(urlVariants(PHARMACOVIGILANCE_URL));
+  });
+
+  it('checks the technovigilance subprocess for a technovigilance request', async () => {
+    m.findMany.mockResolvedValue([{ companyUser: { id_company: 1 } }]);
+    const pool = fakePool([[{ id_company: 1, module_key: 'technovigilance' }]]);
+    expect(await canOpenRequestOutsideModule(pool, 'ana@gsslatam.com', 10)).toBe(true);
+    expect(m.findMany.mock.calls[0][0].where.subprocess.subprocess_url.in).toEqual(urlVariants('/process/request-general/technovigilance'));
   });
 
   it('allows the handler of the request (owner or task assignee)', async () => {
     m.findMany.mockResolvedValue([]);
-    const pool = fakePool([[{ id_company: 1 }], [{ ok: 1 }]]);
+    const pool = fakePool([[{ id_company: 1, module_key: 'pharmacovigilance' }], [{ ok: 1 }]]);
     expect(await canOpenRequestOutsideModule(pool, 'ana@gsslatam.com', 10)).toBe(true);
   });
 
   it('denies anyone else, including a subprocess of another company', async () => {
     m.findMany.mockResolvedValue([{ companyUser: { id_company: 2 } }]);
-    const pool = fakePool([[{ id_company: 1 }], []]);
+    const pool = fakePool([[{ id_company: 1, module_key: 'pharmacovigilance' }], []]);
     expect(await canOpenRequestOutsideModule(pool, 'ana@gsslatam.com', 10)).toBe(false);
+  });
+});
+
+describe('vigilanceRequestOf', () => {
+  it('returns company and program, and null for requests outside both modules', async () => {
+    expect(await vigilanceRequestOf(fakePool([[{ id_company: 3, module_key: 'technovigilance' }]]), 10)).toEqual({ companyId: 3, program: 'technovigilance' });
+    expect(await vigilanceRequestOf(fakePool([[{ id_company: 3, module_key: 'other' }]]), 10)).toBeNull();
+    expect(await vigilanceRequestOf(fakePool([[]]), 10)).toBeNull();
+    expect(await vigilanceRequestOf(fakePool([]), 0)).toBeNull();
+  });
+});
+
+describe('per program permissions', () => {
+  it('uses the technovigilance subprocesses for that program', async () => {
+    m.findMany.mockResolvedValue([{ companyUser: { id_company: 3 } }]);
+    expect(await getPharmacovigilanceCompanyIds('ana@gsslatam.com', 'technovigilance')).toEqual([3]);
+    expect(m.findMany.mock.calls[0][0].where.subprocess.subprocess_url.in).toEqual(urlVariants('/process/request-general/technovigilance'));
+  });
+
+  it('joins both programs for routes that serve either inbox', async () => {
+    m.findMany.mockResolvedValueOnce([{ companyUser: { id_company: 1 } }]).mockResolvedValueOnce([{ companyUser: { id_company: 3 } }]);
+    expect(await getAnyVigilanceCompanyIds('ana@gsslatam.com')).toEqual([1, 3]);
   });
 });

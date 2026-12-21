@@ -16,6 +16,7 @@ import type {
   NuevoCorreoEntrada,
   PaginaMensajes,
   RespuestaEntrada,
+  SentMailRef,
   UbicacionMensaje,
 } from './types';
 
@@ -736,7 +737,7 @@ export class GraphMailProvider implements MailProvider {
    * simple) → `send`; si algo falla antes de enviar, el borrador se borra para no dejarlo en Borradores. Ninguno de
    * los dos pasos se reintenta solo ante un 503 (podría haberse enviado ya).
    */
-  async enviarNuevo(entrada: NuevoCorreoEntrada): Promise<void> {
+  async enviarNuevo(entrada: NuevoCorreoEntrada): Promise<SentMailRef | void> {
     const json = { 'Content-Type': 'application/json' };
     const message = {
       subject: entrada.asunto,
@@ -745,11 +746,16 @@ export class GraphMailProvider implements MailProvider {
       ccRecipients: destinatarios(entrada.cc),
       bccRecipients: destinatarios(entrada.cco),
     };
-    if (entrada.adjuntos.length === 0) {
+    if (entrada.adjuntos.length === 0 && !entrada.trackThread) {
       await this.call(`${this.me}/sendMail`, { method: 'POST', headers: json, body: JSON.stringify({ message, saveToSentItems: true }) });
       return;
     }
-    const draft = await this.json<{ id?: string }>(`${this.me}/messages`, { method: 'POST', headers: json, body: JSON.stringify(message) });
+    // The draft already carries the conversation id (and usually the Message-ID) of the mail to be sent.
+    const draft = await this.json<{ id?: string; conversationId?: string; internetMessageId?: string }>(`${this.me}/messages`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify(message),
+    });
     const url = `${this.me}/messages/${encodeURIComponent(assertGraphId(String(draft.id ?? '')))}`;
     try {
       for (const a of entrada.adjuntos) {
@@ -764,6 +770,9 @@ export class GraphMailProvider implements MailProvider {
       throw e;
     }
     await this.call(`${url}/send`, { method: 'POST' });
+    const conversationId = typeof draft.conversationId === 'string' ? draft.conversationId : '';
+    if (!conversationId) return;
+    return { conversationId, internetMessageId: typeof draft.internetMessageId === 'string' && draft.internetMessageId ? draft.internetMessageId : null };
   }
 
   /** Destinatarios de los últimos correos ENVIADOS del buzón propio (solo direcciones; sin asunto ni cuerpo). */

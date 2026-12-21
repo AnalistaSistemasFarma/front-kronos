@@ -55,6 +55,9 @@ export const RESTRICTED_DOCUMENTS =
 export const BOARD_SUBPROCESS_URL = '/process/request-general/general-requests';
 export const PHARMACOVIGILANCE_SUBPROCESS_URL = '/process/request-general/pharmacovigilance';
 export const PHARMACOVIGILANCE_MODULE_KEY = 'pharmacovigilance';
+/** Technovigilance (medical devices, 2026-12-20): same health-data rules, its own subprocess. */
+export const TECHNOVIGILANCE_SUBPROCESS_URL = '/process/request-general/technovigilance';
+export const TECHNOVIGILANCE_MODULE_KEY = 'technovigilance';
 export const HELP_DESK_TECHNICIAN_SUBPROCESS_ID = 1;
 
 /**
@@ -238,6 +241,8 @@ export interface RequesterPerson {
   boardCompanyIds: number[];
   /** Companies where the person has the pharmacovigilance subprocess. */
   pharmacovigilanceCompanyIds: number[];
+  /** Companies where the person has the technovigilance subprocess (absent = none). */
+  technovigilanceCompanyIds?: number[];
   /** Help-desk technician roster (sees every case, like the UI board). */
   isHelpDeskTechnician: boolean;
 }
@@ -285,7 +290,7 @@ export async function loadRequesterPerson(idUser: string): Promise<RequesterPers
     INNER JOIN subprocess s ON s.id_subprocess = suc.id_subprocess
     WHERE cu.id_user = ${idUser}
       AND (s.id_subprocess = ${HELP_DESK_TECHNICIAN_SUBPROCESS_ID}
-           OR LOWER(LTRIM(RTRIM(ISNULL(s.subprocess_url, '')))) IN (${BOARD_SUBPROCESS_URL}, ${PHARMACOVIGILANCE_SUBPROCESS_URL}))
+           OR LOWER(LTRIM(RTRIM(ISNULL(s.subprocess_url, '')))) IN (${BOARD_SUBPROCESS_URL}, ${PHARMACOVIGILANCE_SUBPROCESS_URL}, ${TECHNOVIGILANCE_SUBPROCESS_URL}))
   `);
   const uniq = (xs: number[]) => [...new Set(xs.filter((x) => Number.isInteger(x) && x > 0))].sort((a, b) => a - b);
   return {
@@ -294,6 +299,7 @@ export async function loadRequesterPerson(idUser: string): Promise<RequesterPers
     name: String(u.name ?? '').trim(),
     boardCompanyIds: uniq(subs.filter((s) => s.url === BOARD_SUBPROCESS_URL).map((s) => Number(s.id_company))),
     pharmacovigilanceCompanyIds: uniq(subs.filter((s) => s.url === PHARMACOVIGILANCE_SUBPROCESS_URL).map((s) => Number(s.id_company))),
+    technovigilanceCompanyIds: uniq(subs.filter((s) => s.url === TECHNOVIGILANCE_SUBPROCESS_URL).map((s) => Number(s.id_company))),
     isHelpDeskTechnician: subs.some((s) => Number(s.id_subprocess) === HELP_DESK_TECHNICIAN_SUBPROCESS_ID),
   };
 }
@@ -361,14 +367,21 @@ function inList(column: Prisma.Sql, ids: number[]): Prisma.Sql {
   return ids.length ? Prisma.sql`${column} IN (${Prisma.join(ids)})` : Prisma.sql`1 = 0`;
 }
 
-/** The request belongs to a pharmacovigilance category (health data). */
-export function pharmacovigilanceRequestSql(rg: string, moduleDeployed = true): Prisma.Sql {
+/**
+ * The request belongs to a vigilance category (health data). Without `keys`, both programs
+ * (pharmacovigilance and technovigilance); with keys, only those.
+ */
+export function pharmacovigilanceRequestSql(
+  rg: string,
+  moduleDeployed = true,
+  keys: string[] = [PHARMACOVIGILANCE_MODULE_KEY, TECHNOVIGILANCE_MODULE_KEY]
+): Prisma.Sql {
   if (!moduleDeployed) return Prisma.sql`1 = 0`;
   return Prisma.sql`EXISTS (
     SELECT 1 FROM process_category_request_general pv_p
     INNER JOIN process_category pv_pc ON pv_pc.id = pv_p.id_process_category
     INNER JOIN category_request pv_cr ON pv_cr.id = pv_pc.id_category_request
-    WHERE pv_p.id_request_general = ${alias(rg)}.id AND pv_cr.module_key = ${PHARMACOVIGILANCE_MODULE_KEY}
+    WHERE pv_p.id_request_general = ${alias(rg)}.id AND pv_cr.module_key IN (${Prisma.join(keys)})
   )`;
 }
 
@@ -453,12 +466,16 @@ export function requestVisibilitySql(gate: ReadGate, rg = 'rg'): Prisma.Sql {
   if (gate.mode !== 'requester') return Prisma.sql`1 = 1`;
   const { person, role } = gate;
   const r = alias(rg);
-  const pv = pharmacovigilanceRequestSql(rg, role.pharmacovigilanceModule !== false);
+  const deployed = role.pharmacovigilanceModule !== false;
+  const pv = pharmacovigilanceRequestSql(rg, deployed);
+  const pvOnly = pharmacovigilanceRequestSql(rg, deployed, [PHARMACOVIGILANCE_MODULE_KEY]);
+  const tvOnly = pharmacovigilanceRequestSql(rg, deployed, [TECHNOVIGILANCE_MODULE_KEY]);
   return Prisma.sql`(${roleRequestSql(rg, role)} AND (
     ${participantRequestSql(rg, person.idUser)}
     OR (NOT ${pv} AND ${observerRequestSql(rg, person.idUser)})
     OR (NOT ${pv} AND ${inList(Prisma.sql`${r}.id_company`, person.boardCompanyIds)})
-    OR (${pv} AND ${inList(Prisma.sql`${r}.id_company`, person.pharmacovigilanceCompanyIds)})
+    OR (${pvOnly} AND ${inList(Prisma.sql`${r}.id_company`, person.pharmacovigilanceCompanyIds)})
+    OR (${tvOnly} AND ${inList(Prisma.sql`${r}.id_company`, person.technovigilanceCompanyIds ?? [])})
   ))`;
 }
 

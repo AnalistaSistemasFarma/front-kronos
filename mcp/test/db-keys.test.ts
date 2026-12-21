@@ -12,12 +12,14 @@ import { createDbKeyStore, isDbKeyExpired, type DbApiKeyEntry } from '../src/dbK
 import { createApp, KNOWN_TOOLS } from '../src/server.js';
 import { SALES_OFFER_TOOLS } from '../src/tools/salesOffer.js';
 import { TICKET_CREATE_TOOLS } from '../src/tools/ticketCreate.js';
+import { TICKET_RESOLVE_TOOLS } from '../src/tools/ticketResolve.js';
 import { AGENT_MESSAGE_TOOLS } from '../src/tools/agentMessage.js';
 import { DASHBOARD_TOOLS } from '../src/tools/dashboards.js';
 import { CORREO_AGENTE_TOOLS } from '../src/tools/correoAgente.js';
 import { IA_ACCESS_TOOL } from '../src/tools/iaAccess.js';
 import { PROYECTOS_TOOLS } from '../src/tools/proyectos.js';
 import { TOOL_CAPABILITIES } from '../src/tools/index.js';
+import { AGENT_LOG_TOOLS } from '../src/agentLog.js';
 
 const sha = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
 
@@ -100,8 +102,10 @@ describe('catálogo api_permission (semilla) frente a las herramientas del MCP',
     // dashboard_* (2026-12-10) are seeded by 2026-12-10-my-dashboards-seed-TEST.sql, not by this seed.
     // Project administration codes (2026-12-17) are seeded by 2026-12-17-project-admin-permissions-*.sql.
     const conocidas = [...KNOWN_TOOLS]
-      .filter((t) => !(AGENT_MESSAGE_TOOLS as readonly string[]).includes(t) && !(DASHBOARD_TOOLS as readonly string[]).includes(t) && !(SALES_OFFER_TOOLS as readonly string[]).includes(t) && !(TICKET_CREATE_TOOLS as readonly string[]).includes(t))
+      .filter((t) => !(AGENT_MESSAGE_TOOLS as readonly string[]).includes(t) && !(DASHBOARD_TOOLS as readonly string[]).includes(t) && !(SALES_OFFER_TOOLS as readonly string[]).includes(t) && !(TICKET_CREATE_TOOLS as readonly string[]).includes(t) && !(TICKET_RESOLVE_TOOLS as readonly string[]).includes(t))
       .filter((t) => !(PROJECT_ADMIN_CODES as readonly string[]).includes(t))
+      // kronos_log_agent_decision (2026-12-21) is seeded by 2026-12-21-agent-execution-log-*.sql.
+      .filter((t) => !(AGENT_LOG_TOOLS as readonly string[]).includes(t))
       .sort();
     expect(conocidas).toHaveLength(58);
     expect(filas(sqlDe('2026-11-09-permisos-api-PRUEBAS.sql')).map((f) => f.code).sort()).toEqual(conocidas);
@@ -114,7 +118,7 @@ describe('catálogo api_permission (semilla) frente a las herramientas del MCP',
   });
 
   it('toolRequiresAgentCode = ia_access + correo_* + proyectos + dashboard_*', () => {
-    const esperadas = [IA_ACCESS_TOOL, ...AGENT_MESSAGE_TOOLS, ...SALES_OFFER_TOOLS, ...TICKET_CREATE_TOOLS, ...CORREO_AGENTE_TOOLS, ...PROYECTOS_TOOLS, ...DASHBOARD_TOOL_NAMES, ...PROJECT_ADMIN_CODES].sort();
+    const esperadas = [IA_ACCESS_TOOL, ...AGENT_MESSAGE_TOOLS, ...SALES_OFFER_TOOLS, ...TICKET_CREATE_TOOLS, ...TICKET_RESOLVE_TOOLS, ...CORREO_AGENTE_TOOLS, ...PROYECTOS_TOOLS, ...DASHBOARD_TOOL_NAMES, ...PROJECT_ADMIN_CODES].sort();
     expect([...KNOWN_TOOLS].filter(toolRequiresAgentCode).sort()).toEqual(esperadas);
   });
 
@@ -138,7 +142,10 @@ describe('nivel de acceso: solo lectura / lectura y escritura (2026-11-11)', () 
   };
 
   it('el script marca como escritura exactamente las herramientas que escriben (+ crear usuarios)', () => {
-    const esperadas = [...TOOL_CAPABILITIES.write, 'kronos_usuarios_crear'].sort();
+    // kronos_log_agent_decision is created as a write permission by its own script (2026-12-21).
+    const esperadas = [...TOOL_CAPABILITIES.write, 'kronos_usuarios_crear']
+      .filter((t) => !(AGENT_LOG_TOOLS as readonly string[]).includes(t))
+      .sort();
     expect(escritura(sqlDe('2026-11-11-permisos-api-nivel-acceso-PRUEBAS.sql'))).toEqual(esperadas);
     expect(escritura(sqlDe('2026-11-11-permisos-api-nivel-acceso-PROD.sql'))).toEqual(esperadas);
   });

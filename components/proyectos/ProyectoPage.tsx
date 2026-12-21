@@ -35,8 +35,8 @@ import ChatThread from '../chat/ChatThread';
 import ChatThreadHeader from '../chat/ChatThreadHeader';
 import { EsqueletoHilo } from '../chat/ChatSkeletons';
 import type { ChatAgentDto } from '../../lib/chat/client';
-import type { ProyectoDetalleDto } from '../../lib/proyectos/tipos';
-import { apiSend } from './api';
+import type { FileEventDto, ProyectoDetalleDto } from '../../lib/proyectos/tipos';
+import { apiGet, apiSend } from './api';
 import { fetchProjectDetail, notifyProjectReady, takePrefetchedProjectDetail } from './projectPrefetch';
 import {
   ConfirmarModal,
@@ -47,6 +47,7 @@ import {
   VincularCorreoModal,
   VincularSolicitudModal,
 } from './modales';
+import type { RenameOutcome } from './FileDialogs';
 import { ListaConversaciones, SeccionArchivos, SeccionDetalles, SeccionMiembros, SeccionVinculados, type LoteArchivos } from './secciones';
 // Sections that are not the first view load on demand (2026-12-03): opening a project only
 // downloads the conversations view. Measured in dev: Cronograma ~367 KB, Equipo ~201 KB, plus
@@ -330,6 +331,62 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     }
   };
 
+  // RENAME and MOVE of the project files (2026-12-21, msg 58354). A name already used in the target folder
+  // comes back as 409 with a free `suggestion`.
+  const renameFile = async (id: number, fileName: string): Promise<RenameOutcome> => {
+    const r = await apiSend('PATCH', `${base}/archivos/${id}`, { fileName }, 'No se pudo cambiar el nombre del archivo.');
+    if (!r.ok) return { ok: false, error: r.error, suggestion: typeof r.details?.suggestion === 'string' ? r.details.suggestion : undefined };
+    avisar({ tipo: 'ok', texto: 'Nombre del archivo actualizado.' });
+    await cargar();
+    return { ok: true };
+  };
+  const renameFolder = async (path: string, name: string): Promise<RenameOutcome> => {
+    const r = await apiSend('PATCH', `${base}/carpetas`, { path, name }, 'No se pudo cambiar el nombre de la carpeta.');
+    if (!r.ok) return { ok: false, error: r.error };
+    avisar({ tipo: 'ok', texto: 'Nombre de la carpeta actualizado.' });
+    await cargar();
+    return { ok: true };
+  };
+  const moveFiles = async (ids: number[], folder: string | null) => {
+    setOcupado(true);
+    let moved = 0;
+    const taken: { id: number; name: string; suggestion: string }[] = [];
+    let failure: string | null = null;
+    for (const id of ids) {
+      const r = await apiSend('PATCH', `${base}/archivos/${id}`, { folder }, 'No se pudo mover el archivo.');
+      if (r.ok) moved++;
+      else if (r.status === 409 && typeof r.details?.suggestion === 'string') {
+        taken.push({ id, name: proyecto?.files.find((f) => f.id === id)?.fileName ?? '', suggestion: r.details.suggestion });
+      } else {
+        failure = r.error;
+        break;
+      }
+    }
+    setOcupado(false);
+    if (failure) avisar({ tipo: 'error', texto: moved ? `${failure} (se movieron ${moved} de ${ids.length}).` : failure });
+    else if (moved) avisar({ tipo: 'ok', texto: moved === 1 ? 'Archivo movido.' : `${moved} archivos movidos.` });
+    await cargar();
+    if (taken.length && !failure) {
+      pedirConfirmacion({
+        titulo: 'Ya existe un archivo con ese nombre',
+        texto: `En la carpeta destino ya hay ${taken.length === 1 ? 'un archivo' : 'archivos'} con el mismo nombre. Se moverán con un nombre nuevo: ${taken.map((t) => `"${t.name}" como "${t.suggestion}"`).join('; ')}.`,
+        accion: 'Mover con nombre nuevo',
+        hacer: () =>
+          accion(async () => {
+            for (const t of taken) {
+              const r = await apiSend('PATCH', `${base}/archivos/${t.id}`, { folder, fileName: t.suggestion }, 'No se pudo mover el archivo.');
+              if (!r.ok) return r;
+            }
+            return { ok: true };
+          }, taken.length === 1 ? 'Archivo movido.' : `${taken.length} archivos movidos.`),
+      });
+    }
+  };
+  const loadFileHistory = useCallback(async (): Promise<FileEventDto[] | null> => {
+    const r = await apiGet<{ events: FileEventDto[] }>(`/api/proyectos/${idProject}/archivos/history`, 'No se pudo cargar el historial.');
+    return r.ok ? r.data.events : null;
+  }, [idProject]);
+
   // 2026-11-06: los archivos van por lotes (5 por envío, el máximo del servidor) y cada lote a su carpeta.
   const subirArchivos = (lotes: LoteArchivos[]) => {
     const total = lotes.reduce((n, l) => n + l.files.length, 0);
@@ -543,7 +600,10 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
                 hacer: () => accion(() => apiSend('DELETE', `${base}/carpetas?path=${encodeURIComponent(path)}`), 'Carpeta quitada.'),
               })
             }
-            onMover={(id, folder) => void accion(() => apiSend('PATCH', `${base}/archivos/${id}`, { folder }, 'No se pudo mover el archivo.'), 'Archivo movido.')}
+            onMoveFiles={moveFiles}
+            onRenameFile={renameFile}
+            onRenameFolder={renameFolder}
+            loadHistory={loadFileHistory}
             onReorder={(fileIds) => void reorderFiles(fileIds)}
           />
         );

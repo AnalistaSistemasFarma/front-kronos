@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import LinkedRequestsList from '../../../../../components/request-general/LinkedRequestsList';
+import ExecutionHistoryCard from '../../../../../components/request-general/ExecutionHistoryCard';
 import { useSearchParams, useRouter } from 'next/navigation';
 import axios from 'axios';
 import JSZip from 'jszip';
@@ -1860,6 +1861,12 @@ function ViewRequestPage() {
                 autoOpenPdfUrl={deepLinkPdfUrl}
                 fromAuthorization={from === 'authorization'}
               />
+            )}
+            {/* Execution history: every step of the flow, including what the AI agents did and decided. */}
+            {request?.id_request_general && (
+              <div className='mt-6'>
+                <ExecutionHistoryCard requestId={request.id_request_general} />
+              </div>
             )}
           </div>
 

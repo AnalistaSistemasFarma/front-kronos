@@ -7,7 +7,8 @@
  * pueda mostrar arriba y con color.
  */
 
-export type Resultado<T> = { ok: true; status: number; data: T } | { ok: false; status: number; error: string };
+// `details`: the JSON body of a failed answer (e.g. the free name `suggestion` of a 409, 2026-12-21).
+export type Resultado<T> = { ok: true; status: number; data: T } | { ok: false; status: number; error: string; details?: Record<string, unknown> | null };
 
 const ERROR_RED = 'No hay conexión con SynerLink. Revise su red e intente de nuevo.';
 
@@ -15,7 +16,7 @@ async function leer<T>(res: Response, porDefecto: string): Promise<Resultado<T>>
   const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
   if (!res.ok) {
     const error = data && typeof data.error === 'string' && data.error ? data.error : porDefecto;
-    return { ok: false, status: res.status, error };
+    return { ok: false, status: res.status, error, details: data as Record<string, unknown> | null };
   }
   return { ok: true, status: res.status, data: (data ?? ({} as T)) as T };
 }

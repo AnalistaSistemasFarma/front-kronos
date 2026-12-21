@@ -1,36 +1,37 @@
 import type sqlTypes from 'mssql';
 import { sql } from '../mssqlPool';
-import {
-  getPharmacovigilanceCompanyIds,
-  getPharmacovigilanceManageCompanyIds,
-  pharmacovigilanceRequestCompany,
-} from './access';
+import { getPharmacovigilanceCompanyIds, getPharmacovigilanceManageCompanyIds, vigilanceRequestOf } from './access';
 import { DEFAULT_CASE_STATUS, type CaseEvent, type ClassificationKey } from './cases';
 import { loadCases, loadEvents } from './casesDb';
+import { VIGILANCE_PROGRAMS, type VigilanceProgram } from './constants';
 import { storedLocalToUtcIso } from './dossier';
 import { reporterContact, type FormValue } from './fields';
 
 type Pool = sqlTypes.ConnectionPool;
 
 export type CaseAccess =
-  | { ok: true; companyId: number; canManage: boolean }
+  | { ok: true; companyId: number; canManage: boolean; program: VigilanceProgram }
   | { ok: false; status: 403 | 404; error: string };
 
 /**
- * Access to ONE pharmacovigilance case: module subprocess for the request company.
- * `manage` (export dossier, edit templates) also needs the «Gestionar farmacovigilancia» marker.
+ * Access to ONE vigilance case: the subprocess of the case program (pharmacovigilance or
+ * technovigilance) for the request company. `manage` (export dossier, edit templates) also
+ * needs the «Gestionar» marker of that program.
  */
 export async function caseAccess(pool: Pool, email: string, requestId: number, level: 'view' | 'manage' = 'view'): Promise<CaseAccess> {
-  const [view, manage] = await Promise.all([getPharmacovigilanceCompanyIds(email), getPharmacovigilanceManageCompanyIds(email)]);
-  if (view.length === 0) return { ok: false, status: 403, error: 'No tiene permiso para ver las solicitudes de farmacovigilancia.' };
-  const company = await pharmacovigilanceRequestCompany(pool, requestId);
-  if (company === null) return { ok: false, status: 404, error: 'Solicitud no encontrada' };
-  if (!view.includes(company)) return { ok: false, status: 403, error: 'No tiene permiso para ver esta solicitud.' };
-  const canManage = manage.includes(company);
+  const info = await vigilanceRequestOf(pool, requestId);
+  if (info === null) return { ok: false, status: 404, error: 'Solicitud no encontrada' };
+  const label = VIGILANCE_PROGRAMS[info.program].label.toLowerCase();
+  const [view, manage] = await Promise.all([
+    getPharmacovigilanceCompanyIds(email, info.program),
+    getPharmacovigilanceManageCompanyIds(email, info.program),
+  ]);
+  if (!view.includes(info.companyId)) return { ok: false, status: 403, error: `No tiene permiso para ver esta solicitud de ${label}.` };
+  const canManage = manage.includes(info.companyId);
   if (level === 'manage' && !canManage) {
-    return { ok: false, status: 403, error: 'Esta acción requiere el permiso «Gestionar farmacovigilancia».' };
+    return { ok: false, status: 403, error: `Esta acción requiere el permiso «Gestionar ${label}».` };
   }
-  return { ok: true, companyId: company, canManage };
+  return { ok: true, companyId: info.companyId, canManage, program: info.program };
 }
 
 export type CaseDetail = {

@@ -30,7 +30,7 @@ type Body = {
  *   { action: 'note', message, visibility? }                   note (internal by default)
  *   { action: 'classification', classification, message? }     serious / non serious (internal)
  *   { action: 'email_in', message, emailFrom?, emailSubject? } reply received by e-mail, typed or pasted
- * Needs the module subprocess for the request company.
+ * Needs the module subprocess and the «Gestionar» marker of the case program for the request company.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getServerSession(authOptions);
@@ -84,7 +84,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   try {
     const result = await withMssqlPool(async (pool) => {
-      const access = await caseAccess(pool, email, requestId);
+      const access = await caseAccess(pool, email, requestId, 'manage');
       if (!access.ok) return access;
       const eventId = await recordEvent(pool, event);
       return { ok: true as const, eventId };

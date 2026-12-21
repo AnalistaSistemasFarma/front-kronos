@@ -12,8 +12,9 @@ import { buildTimeline, type ExecutionRow, type HumanTaskRow } from '../../../..
  * (pasos humanos + ejecuciones en SAP + reintentos + cambios externos).
  * GET ?requestId=N -> { events: TimelineEvent[] }.
  *
- * Acceso: el solicitante, quien tenga o haya tenido una tarea de la solicitud, o
- * quien lea Compras en la empresa de la solicitud (mismo criterio del detalle).
+ * Access: the requester, anyone who has or had a task in the request, a process
+ * owner, an administrator (admin / super_user) or a Purchases reader in the
+ * request company. Includes the AI agent steps (2026-12-21).
  */
 export async function GET(request: NextRequest) {
   try {
@@ -23,7 +24,7 @@ export async function GET(request: NextRequest) {
     const requestId = Number(new URL(request.url).searchParams.get('requestId'));
     if (!requestId) return NextResponse.json({ error: 'Falta requestId' }, { status: 400 });
 
-    const user = await prisma.user.findUnique({ where: { email: session.user.email }, select: { id: true } });
+    const user = await prisma.user.findUnique({ where: { email: session.user.email }, select: { id: true, role: true } });
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const pool = await sql.connect(sqlConfig);
@@ -36,6 +37,10 @@ export async function GET(request: NextRequest) {
           CASE WHEN rg.id_requester = @u OR EXISTS (
             SELECT 1 FROM task_request_general t
             WHERE t.id_request_general = rg.id AND (t.id_assigned = @u OR t.id_executor_final = @u)
+          ) OR EXISTS (
+            SELECT 1 FROM process_category_request_general pcrg
+            INNER JOIN user_process_category_request_general upc ON upc.id_process_category = pcrg.id_process_category
+            WHERE pcrg.id_request_general = rg.id AND upc.id_user = @u
           ) THEN 1 ELSE 0 END AS involved
         FROM requests_general rg WHERE rg.id = @req;`);
     const row = base.recordset[0];
@@ -43,6 +48,8 @@ export async function GET(request: NextRequest) {
 
     const canRead =
       Number(row.involved) === 1 ||
+      user.role === 'admin' ||
+      user.role === 'super_user' ||
       (await getPurchasesAccess(session.user.email)).some((a) => a.idCompany === row.id_company && a.canRead);
     if (!canRead) return NextResponse.json({ error: 'Sin acceso al historial de esta solicitud' }, { status: 403 });
 
@@ -59,12 +66,14 @@ export async function GET(request: NextRequest) {
         WHERE trg.id_request_general = @req
           AND ISNULL(tpc.task_kind, N'normal') <> N'sap_executor';`),
       pool.request().input('req', sql.Int, requestId).query<ExecutionRow>(`
-        SELECT id, step_kind, step_name, action_key, trigger_event, triggered_by, status, attempt,
-               sap_entity, sap_doc_entry, sap_doc_num, request_summary, response_summary, error,
-               started_at, finished_at
-        FROM dbo.workflow_execution_log
-        WHERE id_request_general = @req
-        ORDER BY started_at, id;`),
+        SELECT wel.id, wel.step_kind, wel.step_name, wel.action_key, wel.trigger_event, wel.triggered_by, wel.status,
+               wel.attempt, wel.sap_entity, wel.sap_doc_entry, wel.sap_doc_num, wel.request_summary,
+               wel.response_summary, wel.error, wel.started_at, wel.finished_at,
+               wel.agent_code, ag.display_name AS agent_name, wel.detail_json
+        FROM dbo.workflow_execution_log wel
+        LEFT JOIN dbo.[agent] ag ON ag.code = wel.agent_code
+        WHERE wel.id_request_general = @req
+        ORDER BY wel.started_at, wel.id;`),
     ]);
 
     return NextResponse.json(

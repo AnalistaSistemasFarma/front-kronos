@@ -459,6 +459,22 @@ export async function marcarSincronizado(db: CorreoDb, idLink: number): Promise<
   await db.emailThreadLink.update({ where: { id: idLink }, data: { last_synced_at: new Date() } });
 }
 
+/** Undoes registrarCorreo when the message could not be handled, so it is taken again next time. */
+export async function forgetMail(db: CorreoDb, idLink: number, internetMessageId: string): Promise<void> {
+  await db.emailThreadMessage.deleteMany({ where: { id_link: idLink, internet_message_id: internetMessageId.slice(0, 512) } });
+}
+
+/** Active threads linked to one request, with their owner (whose mailbox holds them). */
+export async function threadLinksOfRequest(db: CorreoDb, idRequest: number): Promise<Array<{ idLink: number; idUser: string; conversationId: string; idRequest: number }>> {
+  const rows = await db.emailThreadLink.findMany({
+    where: { id_request: idRequest, estado: 'ACTIVO' },
+    orderBy: { id: 'asc' },
+    take: 50,
+    select: { id: true, id_user: true, conversation_id: true },
+  });
+  return rows.map((r) => ({ idLink: r.id, idUser: r.id_user, conversationId: r.conversation_id, idRequest }));
+}
+
 /** Hilos activos, los menos recientes primero (para la tarea de fondo). */
 export async function hilosParaSincronizar(db: CorreoDb, limite: number): Promise<Array<{ idLink: number; idUser: string; conversationId: string; idRequest: number }>> {
   const rows = await db.emailThreadLink.findMany({

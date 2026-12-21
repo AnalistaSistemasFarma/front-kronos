@@ -381,6 +381,53 @@ export function uniqueOneDriveFileName(baseName: string, existingLower: Set<stri
   return `${stem}-${Date.now()}${ext}`;
 }
 
+/** Graph simple upload limit; bigger files go through an upload session in chunks. */
+const SIMPLE_UPLOAD_LIMIT = 4 * 1024 * 1024;
+/** Upload session chunk: must be a multiple of 320 KiB. */
+const SESSION_CHUNK = 320 * 1024 * 16;
+
+/**
+ * Uploads a file of any size to a folder: simple PUT up to 4 MB, otherwise an upload session
+ * (videos of the public vigilance forms). Never overwrites (conflictBehavior rename).
+ */
+export async function uploadAnySizeToOneDriveFolder(
+  token: string,
+  folderId: string,
+  fileName: string,
+  bytes: Buffer,
+  contentType?: string
+): Promise<GraphItemResponse> {
+  if (bytes.byteLength <= SIMPLE_UPLOAD_LIMIT) {
+    return uploadFileToOneDriveFolder(token, folderId, fileName, new Uint8Array(bytes), contentType, 'rename');
+  }
+  const graph = graphBase();
+  const session = await fetch(`${graph}items/${folderId}:/${encodeURIComponent(fileName)}:/createUploadSession`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': 'rename' } }),
+  });
+  if (!session.ok) throw new Error(`No se pudo iniciar la subida de "${fileName}" (HTTP ${session.status})`);
+  const { uploadUrl } = (await session.json()) as { uploadUrl?: string };
+  if (!uploadUrl) throw new Error(`Graph no devolvió la URL de subida de "${fileName}"`);
+
+  const total = bytes.byteLength;
+  for (let start = 0; start < total; start += SESSION_CHUNK) {
+    const end = Math.min(start + SESSION_CHUNK, total);
+    // The upload URL is pre-authorized: Graph rejects an Authorization header on it.
+    const res = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: { 'Content-Length': String(end - start), 'Content-Range': `bytes ${start}-${end - 1}/${total}` },
+      body: new Uint8Array(bytes.subarray(start, end)),
+    });
+    if (!res.ok) {
+      await fetch(uploadUrl, { method: 'DELETE' }).catch(() => undefined);
+      throw new Error(`Falló la subida de "${fileName}" (HTTP ${res.status})`);
+    }
+    if (end === total) return (await res.json()) as GraphItemResponse;
+  }
+  throw new Error(`La subida de "${fileName}" no terminó`);
+}
+
 /**
  * Azúcar sintáctico: asegura la carpeta de `segments` y sube el archivo ahí.
  * Devuelve el item de Graph creado (id, webUrl, ...).

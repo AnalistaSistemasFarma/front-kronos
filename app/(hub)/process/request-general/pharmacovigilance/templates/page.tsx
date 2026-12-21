@@ -38,25 +38,40 @@ type Template = {
   statusKey: string | null;
   active: boolean;
   displayOrder: number;
+  /** null = both programs. */
+  program: string | null;
 };
 
-const EMPTY: Template = { id: 0, companyId: null, name: '', subject: '', body: '', statusKey: null, active: true, displayOrder: 0 };
+const EMPTY: Template = { id: 0, companyId: null, name: '', subject: '', body: '', statusKey: null, active: true, displayOrder: 0, program: null };
+
+const PROGRAM_OPTIONS = [
+  { value: '', label: 'Farmacovigilancia y Tecnovigilancia' },
+  { value: 'pharmacovigilance', label: 'Solo Farmacovigilancia' },
+  { value: 'technovigilance', label: 'Solo Tecnovigilancia' },
+];
+
+function programLabel(program: string | null): string {
+  return PROGRAM_OPTIONS.find((o) => o.value === (program ?? ''))?.label ?? 'Ambos';
+}
 
 function Content() {
   const [templates, setTemplates] = useState<Template[] | null>(null);
   const [available, setAvailable] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Template | null>(null);
+  // Programs the user manages; with only one, new templates belong to it.
+  const [programs, setPrograms] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       const r = await fetch('/api/pharmacovigilance/templates', { cache: 'no-store' });
-      const j = (await r.json().catch(() => null)) as { templates?: Template[]; available?: boolean; error?: string } | null;
+      const j = (await r.json().catch(() => null)) as { templates?: Template[]; available?: boolean; programs?: string[]; error?: string } | null;
       if (!r.ok || !j?.templates) throw new Error(j?.error || 'No se pudieron cargar las plantillas.');
       setTemplates(j.templates);
       setAvailable(j.available !== false);
+      setPrograms(Array.isArray(j.programs) ? j.programs : []);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -100,7 +115,7 @@ function Content() {
             <Button variant='default' radius='xl' leftSection={<IconArrowLeft size={16} />} component={Link} href='/process/request-general/pharmacovigilance'>
               Volver
             </Button>
-            <Button radius='xl' leftSection={<IconPlus size={16} />} onClick={() => setEditing({ ...EMPTY })} disabled={!available}>
+            <Button radius='xl' leftSection={<IconPlus size={16} />} onClick={() => setEditing({ ...EMPTY, program: programs.length === 1 ? programs[0] : null })} disabled={!available}>
               Nueva plantilla
             </Button>
           </>
@@ -128,6 +143,7 @@ function Content() {
                 <Table.Th>Nombre</Table.Th>
                 <Table.Th>Asunto</Table.Th>
                 <Table.Th>Cambia el estado a</Table.Th>
+                <Table.Th>Programa</Table.Th>
                 <Table.Th>Alcance</Table.Th>
                 <Table.Th>Activa</Table.Th>
                 <Table.Th />
@@ -139,6 +155,7 @@ function Content() {
                   <Table.Td fw={600}>{t.name}</Table.Td>
                   <Table.Td>{t.subject}</Table.Td>
                   <Table.Td>{t.statusKey ? caseStatusOf(t.statusKey).label : '—'}</Table.Td>
+                  <Table.Td>{programLabel(t.program)}</Table.Td>
                   <Table.Td>{t.companyId === null ? 'Todas las empresas' : `Empresa ${t.companyId}`}</Table.Td>
                   <Table.Td>
                     <Badge color={t.active ? 'teal' : 'gray'} variant='light'>
@@ -178,6 +195,13 @@ function Content() {
               required
             />
             <TemplateVariablesHelp />
+            <Select
+              label='Programa'
+              data={PROGRAM_OPTIONS}
+              value={editing.program ?? ''}
+              onChange={(v) => setEditing({ ...editing, program: v ? v : null })}
+              allowDeselect={false}
+            />
             <Group grow>
               <Select
                 label='Al enviarla, cambiar el estado a'

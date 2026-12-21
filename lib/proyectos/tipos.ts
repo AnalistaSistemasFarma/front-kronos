@@ -371,6 +371,17 @@ export interface EventoAuditoriaDto {
   at: string;
 }
 
+/** One change of the project files (rename, move, order, folders; 2026-12-21). */
+export interface FileEventDto {
+  id: number;
+  action: string;
+  actionLabel: string;
+  detail: string;
+  by: string | null;
+  via: string;
+  at: string;
+}
+
 /** Concesión de 24 h para gestionar Proyectos desde un asistente (kronos-mcp). */
 export interface ConcesionProyectoDto {
   id: number;

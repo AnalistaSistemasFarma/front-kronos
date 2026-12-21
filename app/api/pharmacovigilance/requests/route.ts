@@ -20,6 +20,7 @@ import {
   type ClassificationKey,
 } from '../../../../lib/pharmacovigilance/cases';
 import { loadCases } from '../../../../lib/pharmacovigilance/casesDb';
+import { VIGILANCE_PROGRAMS, programFromParam } from '../../../../lib/pharmacovigilance/constants';
 import { buildDashboardExtras, isPriorityCase } from '../../../../lib/pharmacovigilance/dashboard';
 import { storedLocalToUtcIso } from '../../../../lib/pharmacovigilance/dossier';
 import { summarize, type FormValue } from '../../../../lib/pharmacovigilance/fields';
@@ -86,13 +87,18 @@ export async function GET(req: Request) {
   const email = session?.user?.email ? String(session.user.email) : null;
   if (!email) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
 
-  const allowed = await getPharmacovigilanceCompanyIds(email);
+  const url = new URL(req.url);
+  // ?program=technovigilance serves the technovigilance inbox; default is pharmacovigilance.
+  const program = programFromParam(url.searchParams.get('program'));
+  const allowed = await getPharmacovigilanceCompanyIds(email, program);
   if (allowed.length === 0) {
-    return NextResponse.json({ error: 'No tiene permiso para ver las solicitudes de farmacovigilancia.' }, { status: 403 });
+    return NextResponse.json(
+      { error: `No tiene permiso para ver las solicitudes de ${VIGILANCE_PROGRAMS[program].label.toLowerCase()}.` },
+      { status: 403 }
+    );
   }
 
-  const manageCompanies = await getPharmacovigilanceManageCompanyIds(email);
-  const url = new URL(req.url);
+  const manageCompanies = await getPharmacovigilanceManageCompanyIds(email, program);
   const companyParam = Number(url.searchParams.get('company'));
   if (url.searchParams.get('company') && !allowed.includes(companyParam)) {
     return NextResponse.json({ error: 'No tiene permiso para esa empresa.' }, { status: 403 });
@@ -124,7 +130,7 @@ export async function GET(req: Request) {
       const request = pool.request();
       bindPharmacovigilanceCompanies(request, companies);
       request.input('maxRows', sql.Int, MAX_ROWS);
-      let where = ' WHERE 1=1' + pharmacovigilanceCompanySql('rg.id_company', companies) + onlyPharmacovigilanceSql('pc.id_category_request');
+      let where = ' WHERE 1=1' + pharmacovigilanceCompanySql('rg.id_company', companies) + onlyPharmacovigilanceSql('pc.id_category_request', program);
       if (from) {
         where += ' AND rg.created_at >= @dateFrom';
         request.input('dateFrom', sql.Date, from);
@@ -262,6 +268,7 @@ export async function GET(req: Request) {
         casesAvailable,
         companies: companyNames,
         manageCompanies,
+        program,
         truncated: base.length >= MAX_ROWS,
       },
       { headers: { 'Cache-Control': 'no-store' } }

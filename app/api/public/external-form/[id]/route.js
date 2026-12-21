@@ -1,5 +1,6 @@
 import { sql, getPool } from '../../../../../lib/mssqlPool';
 import { NextResponse } from 'next/server';
+import { createFormToken } from '../../../../../lib/requests-general/publicFormGuard';
 
 // api-auth-audit: public external form (/formulario-externo) for people without an account; only processes with is_external = 1, form fields only
 
@@ -11,6 +12,7 @@ import { NextResponse } from 'next/server';
  *  - Returns only what the form needs: process name, fields and the public
  *    company brand (name + logo URL). It does NOT expose assignees, costs,
  *    user ids, tasks or internal company ids.
+ *  - Returns a signed form token (time the form was opened) that the submit requires.
  */
 export async function GET(req, { params }) {
   try {
@@ -106,8 +108,9 @@ export async function GET(req, { params }) {
         company_name: brand.company_name ? String(brand.company_name) : null,
         company_logo: companyLogo,
         fields,
+        form_token: process.env.NEXTAUTH_SECRET ? createFormToken(process.env.NEXTAUTH_SECRET, idProcess) : null,
       },
-      { status: 200 }
+      { status: 200, headers: { 'Cache-Control': 'no-store, max-age=0' } }
     );
   } catch (err) {
     console.error('Error en external-form GET:', err);

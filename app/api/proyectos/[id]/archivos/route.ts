@@ -63,7 +63,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     let subidos;
     try {
-      subidos = await uploadProjectFiles(guard.project.idProject, collected.files);
+      subidos = await uploadProjectFiles(guard.project.idProject, collected.files, folder);
     } catch (error) {
       console.error('[proyectos] no se pudieron subir los archivos a OneDrive:', error);
       return jsonNoStore({ error: 'No se pudieron guardar los archivos.' }, { status: 502 });

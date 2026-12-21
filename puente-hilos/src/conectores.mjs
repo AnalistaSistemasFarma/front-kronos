@@ -48,7 +48,7 @@ const RE_LLAVE = /^[a-z0-9][a-z0-9-]{0,39}$/;
  */
 export const HERRAMIENTAS_ESCRITURA = [
   'sap_create', 'sap_update', 'sap_delete', 'sap_action', 'sap_batch',
-  'kronos_categorize_case', 'kronos_categorize_request', 'kronos_create_request', 'kronos_add_note', 'kronos_resolve_task',
+  'kronos_categorize_case', 'kronos_categorize_request', 'kronos_create_request', 'kronos_add_note', 'kronos_resolve_task', 'kronos_log_agent_decision',
   'kronos_upload_attachment', 'kronos_delete_attachment', 'kronos_set_request_fields', 'kronos_request_ia_access',
   'correo_proponer_respuesta', 'correo_crear_solicitud_desde_hilo', 'correo_agregar_nota',
 ];

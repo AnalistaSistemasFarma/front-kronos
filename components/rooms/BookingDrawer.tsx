@@ -3,7 +3,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  Badge,
   Button,
+  Card,
+  Loader,
   Checkbox,
   Chip,
   Divider,
@@ -13,12 +16,12 @@ import {
   Stack,
   Text,
   TextInput,
-  Textarea,
 } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
-import { IconAlertTriangle, IconCalendarPlus, IconLock } from '@tabler/icons-react';
+import { IconAlertTriangle, IconCalendarPlus, IconLock, IconPencil } from '@tabler/icons-react';
 import DayPicker from './DayPicker';
-import { addDays, addYears, formatTime12h, timeOptions } from '../../lib/rooms/dates';
+import AttendeesInput from './AttendeesInput';
+import { addDays, addYears, endTimeAfter, formatTime12h, timeOptions } from '../../lib/rooms/dates';
 import type { RecurrenceType } from '../../lib/rooms/rules';
 
 export interface RoomOption {
@@ -44,6 +47,27 @@ interface Props {
   readOnly: boolean;
   readOnlyMessage: string;
   onBooked: (message: string) => void;
+  /** When set, the drawer edits this meeting instead of creating a new one. */
+  editing?: EditingBooking | null;
+}
+
+interface DayBooking {
+  id: string;
+  startTime: string;
+  endTime: string;
+  subject: string;
+  organizer: string | null;
+}
+
+export interface EditingBooking {
+  /** iCalUId of the meeting. */
+  id: string;
+  roomId: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  subject: string;
+  attendees: string[];
 }
 
 const WEEK_DAYS = [
@@ -59,8 +83,6 @@ const WEEK_DAYS = [
 /** Times every 15 minutes, labeled in Colombian 12-hour format. */
 const TIME_OPTIONS = timeOptions(15);
 
-const EMAIL_RE = /^[^\s@,;<>"']{1,64}@[a-z0-9.-]{1,253}\.[a-z]{2,}$/i;
-
 /** Booking form (full screen on mobile). UI texts in Spanish. */
 export default function BookingDrawer({
   opened,
@@ -72,14 +94,16 @@ export default function BookingDrawer({
   readOnly,
   readOnlyMessage,
   onBooked,
+  editing = null,
 }: Props) {
+  const isEdit = Boolean(editing);
   const isMobile = useMediaQuery('(max-width: 48em)');
   const [roomId, setRoomId] = useState<string | null>(null);
   const [date, setDate] = useState(initialDate);
   const [startTime, setStartTime] = useState('08:00');
   const [endTime, setEndTime] = useState('09:00');
   const [subject, setSubject] = useState('');
-  const [attendees, setAttendees] = useState('');
+  const [attendees, setAttendees] = useState<string[]>([]);
   const [type, setType] = useState<RecurrenceType>('none');
   const [weekdaysOnly, setWeekdaysOnly] = useState(true);
   const [daysOfWeek, setDaysOfWeek] = useState<string[]>([]);
@@ -91,11 +115,59 @@ export default function BookingDrawer({
 
   useEffect(() => {
     if (!opened) return;
-    setRoomId(initialRoom ?? rooms[0]?.id ?? null);
-    setDate(initialDate < today ? today : initialDate);
     setError(null);
     setConflicts([]);
-  }, [opened, initialRoom, initialDate, today, rooms]);
+    if (editing) {
+      setRoomId(editing.roomId);
+      setDate(editing.date);
+      setStartTime(editing.startTime);
+      setEndTime(editing.endTime);
+      setSubject(editing.subject);
+      setAttendees(editing.attendees);
+      setType('none');
+      return;
+    }
+    setRoomId(initialRoom ?? rooms[0]?.id ?? null);
+    setDate(initialDate < today ? today : initialDate);
+  }, [opened, initialRoom, initialDate, today, rooms, editing]);
+
+  // Current bookings of the chosen room on the chosen day (Cristian Baldión, 2026-12-21).
+  const [dayBookings, setDayBookings] = useState<DayBooking[] | null>(null);
+  const [dayLoading, setDayLoading] = useState(false);
+  useEffect(() => {
+    if (!opened || !roomId || !date) {
+      setDayBookings(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    setDayLoading(true);
+    (async () => {
+      try {
+        const res = await fetch(`/api/rooms/occupancy?date=${encodeURIComponent(date)}`, {
+          signal: ctrl.signal,
+          cache: 'no-store',
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          rooms?: Array<{ id: string; events?: DayBooking[] }>;
+        };
+        if (!res.ok) throw new Error();
+        setDayBookings(json.rooms?.find((r) => r.id === roomId)?.events ?? []);
+      } catch {
+        if (!ctrl.signal.aborted) setDayBookings(null);
+      } finally {
+        if (!ctrl.signal.aborted) setDayLoading(false);
+      }
+    })();
+    return () => ctrl.abort();
+  }, [opened, roomId, date]);
+  // When editing, the meeting being edited is not shown as a conflict.
+  const visibleDayBookings = (dayBookings ?? []).filter((b) => !editing || b.id !== editing.id);
+
+  /** Picking the start time sets the end one hour later (Cristian Baldión, 2026-12-21). */
+  const changeStart = (value: string) => {
+    setStartTime(value);
+    setEndTime(endTimeAfter(value, 60));
+  };
 
   const room = rooms.find((r) => r.id === roomId) ?? null;
   const maxDate = room ? addDays(today, room.windowDays) : addDays(today, 15);
@@ -104,13 +176,8 @@ export default function BookingDrawer({
 
   const localError = useMemo(() => {
     if (startTime && endTime && endTime <= startTime) return 'La hora de fin debe ser posterior a la hora de inicio.';
-    const bad = attendees
-      .split(',')
-      .map((s) => s.trim())
-      .filter((s) => s && !EMAIL_RE.test(s));
-    if (bad.length) return `Correo de invitado no válido: ${bad.slice(0, 3).join(', ')}. Separe los correos con coma.`;
     return null;
-  }, [startTime, endTime, attendees]);
+  }, [startTime, endTime]);
 
   const submit = async () => {
     setError(null);
@@ -120,6 +187,32 @@ export default function BookingDrawer({
       return;
     }
     setSubmitting(true);
+    if (editing) {
+      try {
+        const q = new URLSearchParams({ room: editing.roomId, date: editing.date });
+        const res = await fetch(`/api/rooms/bookings/${encodeURIComponent(editing.id)}?${q}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ roomId, date, startTime, endTime, subject, attendees: attendees.join(',') }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setError(json.error ?? 'No se pudo modificar la reserva.');
+          if (Array.isArray(json.conflicts)) setConflicts(json.conflicts);
+          return;
+        }
+        onBooked(
+          json.pendingConfirmation
+            ? 'Reserva modificada. La sala aún no confirma; revise su calendario en unos minutos.'
+            : 'Reserva modificada. Los invitados recibirán la actualización en su calendario.'
+        );
+      } catch {
+        setError('No se pudo conectar con el servidor.');
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
     try {
       const res = await fetch('/api/rooms/bookings', {
         method: 'POST',
@@ -130,7 +223,7 @@ export default function BookingDrawer({
           startTime,
           endTime,
           subject,
-          attendees,
+          attendees: attendees.join(','),
           recurrence: {
             type,
             weekdaysOnly,
@@ -155,7 +248,7 @@ export default function BookingDrawer({
             : 'Reserva creada y confirmada por la sala.'
       );
       setSubject('');
-      setAttendees('');
+      setAttendees([]);
       setType('none');
       setDates([]);
       setUntil('');
@@ -176,19 +269,24 @@ export default function BookingDrawer({
       size={isMobile ? '100%' : 'md'}
       title={
         <Group gap="xs">
-          <IconCalendarPlus size={20} />
-          <Text fw={600}>Reservar sala</Text>
+          {isEdit ? <IconPencil size={20} /> : <IconCalendarPlus size={20} />}
+          <Text fw={600}>{isEdit ? 'Editar reserva' : 'Reservar sala'}</Text>
         </Group>
       }
     >
       <Stack gap="sm">
+        {isEdit && (
+          <Text size="sm" c="dimmed">
+            Si la reunión es parte de una serie, el cambio aplica solo a este día.
+          </Text>
+        )}
         {readOnly && (
           <Alert color="yellow" icon={<IconLock size={16} />} variant="light">
-            {readOnlyMessage} Puede probar las validaciones; la reserva no se creará.
+            {readOnlyMessage} Puede probar las validaciones; la reserva no se {isEdit ? 'modificará' : 'creará'}.
           </Alert>
         )}
         {error && (
-          <Alert color="red" icon={<IconAlertTriangle size={16} />} variant="light" title="No se creó la reserva">
+          <Alert color="red" icon={<IconAlertTriangle size={16} />} variant="light" title={isEdit ? 'No se modificó la reserva' : 'No se creó la reserva'}>
             <Text size="sm">{error}</Text>
             {conflicts.length > 0 && (
               <Stack gap={2} mt="xs">
@@ -221,12 +319,51 @@ export default function BookingDrawer({
           description={room ? `${room.name} acepta reservas hasta el ${maxDate}.` : undefined}
           required
         />
+        {room && date && (
+          <Card withBorder radius="md" p="xs" style={{ backgroundColor: 'var(--mantine-color-default)' }}>
+            <Group justify="space-between" mb={4} wrap="nowrap">
+              <Text size="xs" fw={600} c="dimmed">
+                Reservas de {room.name} este día
+              </Text>
+              {dayLoading ? (
+                <Loader size={12} />
+              ) : (
+                <Badge size="sm" variant="light" color={visibleDayBookings.length ? 'orange' : 'green'}>
+                  {visibleDayBookings.length}
+                </Badge>
+              )}
+            </Group>
+            {dayBookings === null && !dayLoading ? (
+              <Text size="xs" c="dimmed">
+                No se pudo consultar la ocupación de la sala.
+              </Text>
+            ) : visibleDayBookings.length === 0 && !dayLoading ? (
+              <Text size="xs" c="dimmed">
+                La sala está libre todo el día.
+              </Text>
+            ) : (
+              <Stack gap={2} style={{ maxHeight: 130, overflowY: 'auto' }}>
+                {visibleDayBookings.map((b) => (
+                  <Group key={`${b.id}-${b.startTime}`} gap="xs" wrap="nowrap">
+                    <Text size="xs" fw={600} style={{ whiteSpace: 'nowrap' }}>
+                      {formatTime12h(b.startTime)} – {formatTime12h(b.endTime)}
+                    </Text>
+                    <Text size="xs" truncate>
+                      {b.subject}
+                      {b.organizer ? ` · ${b.organizer}` : ''}
+                    </Text>
+                  </Group>
+                ))}
+              </Stack>
+            )}
+          </Card>
+        )}
         <Group grow>
           <Select
             label="Inicio"
             data={TIME_OPTIONS}
             value={startTime}
-            onChange={(v) => v && setStartTime(v)}
+            onChange={(v) => v && changeStart(v)}
             allowDeselect={false}
             searchable
             maxDropdownHeight={260}
@@ -250,17 +387,10 @@ export default function BookingDrawer({
           onChange={(e) => setSubject(e.currentTarget.value)}
           required
         />
-        <Textarea
-          label="Invitados"
-          description="Correos separados por coma."
-          placeholder="persona@gsslatam.com, otra@gsslatam.com"
-          autosize
-          minRows={2}
-          value={attendees}
-          onChange={(e) => setAttendees(e.currentTarget.value)}
-        />
+        <AttendeesInput value={attendees} onChange={setAttendees} />
 
-        <Divider label="Repetir" labelPosition="left" />
+        {!isEdit && <Divider label="Repetir" labelPosition="left" />}
+        {!isEdit && (
         <Select
           label="Repetición"
           value={type}
@@ -275,6 +405,7 @@ export default function BookingDrawer({
             { value: 'specific', label: 'Días específicos' },
           ]}
         />
+        )}
         {type === 'daily' && (
           <Checkbox
             label="Solo de lunes a viernes"
@@ -321,9 +452,9 @@ export default function BookingDrawer({
           onClick={submit}
           loading={submitting}
           disabled={!ready}
-          leftSection={<IconCalendarPlus size={18} />}
+          leftSection={isEdit ? <IconPencil size={18} /> : <IconCalendarPlus size={18} />}
         >
-          Reservar
+          {isEdit ? 'Guardar cambios' : 'Reservar'}
         </Button>
       </Stack>
     </Drawer>
