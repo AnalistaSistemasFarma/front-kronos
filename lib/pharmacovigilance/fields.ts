@@ -75,8 +75,21 @@ export function summarize(values: FormValue[]): InboxSummary {
     }
   }
   summary.serious = summary.seriousness !== null && isSeriousAnswer(summary.seriousness);
+  // The reporter's initial classification («Evento serio», «Incidente serio») also flags a possible serious
+  // case, even when the outcome answer says otherwise; the team confirms it.
+  const initial = values.find((v) => /^clasificacion inicial/.test(normalizeLabel(v.label)) && v.value);
+  if (initial && isSeriousClassification(initial.value)) {
+    summary.serious = true;
+    if (summary.seriousness === null || !isSeriousAnswer(summary.seriousness)) summary.seriousness = initial.value;
+  }
   if (summary.eventDate) summary.eventDate = summary.eventDate.slice(0, 10);
   return summary;
+}
+
+/** «Evento serio» / «Incidente serio» (not «… no serio», not «Pendiente por clasificar»). */
+export function isSeriousClassification(answer: string | null | undefined): boolean {
+  const n = normalizeLabel(answer);
+  return /\bserio\b/.test(n) && !/\bno serio\b/.test(n);
 }
 
 /** Reporter name and e-mail, matched by label (the e-mail is the address used to answer the case). */

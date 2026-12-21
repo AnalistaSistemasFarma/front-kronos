@@ -497,7 +497,18 @@ export default function ExternalFormPage() {
 
   const loadPlaces = async (q: string): Promise<SuggestOption<string>[]> => {
     const url = placesUrl(answerByLabel(COUNTRY_LABEL));
-    if (!url) return [];
+    if (!url) {
+      // «Otro» (or a country without its own list): search the cities and towns of the whole world.
+      const res = await fetch(`/api/public/places?${new URLSearchParams({ q })}`);
+      if (!res.ok) throw new Error('places');
+      const data = (await res.json()) as { results?: { name: string; label: string; region: string; country: string }[] };
+      return (data.results ?? []).map((p) => ({
+        key: p.label,
+        label: p.name,
+        sub: [p.region, p.country].filter(Boolean).join(', '),
+        data: p.label,
+      }));
+    }
     let list = placesCache.current.get(url);
     if (!list) {
       const res = await fetch(url);
@@ -637,7 +648,9 @@ export default function ExternalFormPage() {
 
     if (MUNICIPALITY_LABEL.test(label)) {
       const country = answerByLabel(COUNTRY_LABEL);
-      const hasList = Boolean(placesUrl(country));
+      // Countries with their own list search it in the browser; any other country searches the world list.
+      const hasList = Boolean(country);
+      const worldSearch = Boolean(country) && !placesUrl(country);
       return (
         <div key={field.id} className={wrapClass}>
           {head}
@@ -651,7 +664,7 @@ export default function ExternalFormPage() {
             onPick={(o) => setValue(field.id, o.data)}
             load={hasList ? loadPlaces : async () => []}
           />
-          {tail(country && !hasList ? 'Escriba el municipio o ciudad.' : undefined)}
+          {tail(worldSearch ? 'Busque la ciudad o municipio de cualquier país. Si no aparece, escríbalo completo.' : undefined)}
         </div>
       );
     }
