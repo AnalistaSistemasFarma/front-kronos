@@ -82,8 +82,7 @@ vi.mock('../../chat/http', async (importOriginal) => {
 });
 vi.mock('../../chat/projects', () => ({ resolveProjectForUser: h.resolveProject }));
 vi.mock('../cronograma', () => ({
-  // english-check-ignore: legacy export name
-  registrarEvento: vi.fn(async (_tx: unknown, e: Record<string, unknown>) => {
+  registrarEvento: vi.fn(async (_tx: unknown, e: Record<string, unknown>) => { // english-check-ignore: legacy export name
     h.events.push(e);
   }),
 }));
