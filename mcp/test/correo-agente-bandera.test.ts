@@ -1,6 +1,6 @@
 /**
- * Bandera CORREO_AGENTE_HABILITADO (apagada por defecto): sin «true» kronos-mcp no registra las
- * herramientas correo_* y kronos_metadata reporta 46. Con «true», las 51 (resto de la suite).
+ * CORREO_AGENTE_HABILITADO flag (off by default): without "true" kronos-mcp does not register the
+ * correo_* tools and reports 52 tools. With "true", 57 (rest of the suite).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -33,19 +33,19 @@ describe('CORREO_AGENTE_HABILITADO', () => {
     expect(correoAgenteHabilitado({ CORREO_AGENTE_HABILITADO: ' TRUE ' })).toBe(true);
   });
 
-  it('apagada: 51 herramientas y ninguna correo_*', async () => {
+  it('apagada: 52 herramientas y ninguna correo_*', async () => {
     vi.stubEnv('CORREO_AGENTE_HABILITADO', 'false');
     const n = await nombres();
-    expect(n.length).toBe(51);
+    expect(n.length).toBe(52);
     expect(n.some((x) => x.startsWith('correo_'))).toBe(false);
-    expect(TOOL_CAPABILITIES.totalTools).toBe(51);
+    expect(TOOL_CAPABILITIES.totalTools).toBe(52);
   });
 
-  it('encendida: 56, con las 5 correo_*', async () => {
+  it('encendida: 57, con las 5 correo_*', async () => {
     vi.stubEnv('CORREO_AGENTE_HABILITADO', 'true');
     const n = await nombres();
-    expect(n.length).toBe(56);
+    expect(n.length).toBe(57);
     for (const t of CORREO_AGENTE_TOOLS) expect(n).toContain(t);
-    expect(TOOL_CAPABILITIES.totalTools).toBe(56);
+    expect(TOOL_CAPABILITIES.totalTools).toBe(57);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTimeline, type ExecutionRow, type HumanTaskRow } from './history';
+import { buildTimeline, parseAgentDetail, type ExecutionRow, type HumanTaskRow } from './history';
 
 const task = (over: Partial<HumanTaskRow> = {}): HumanTaskRow => ({
   id: 1,
@@ -66,5 +66,56 @@ describe('buildTimeline', () => {
     ]);
     expect(t[0]).toMatchObject({ status: 'error', error: 'Tiempo agotado' });
     expect(t[1]).toMatchObject({ status: 'running', by: 'Reintento', detail: 'PurchaseRequests 14270 · intento 2' });
+  });
+});
+
+describe('agent steps (step_kind agent, 2026-12-21)', () => {
+  const agentStep = (over: Partial<ExecutionRow> = {}) =>
+    exec({
+      step_kind: 'agent',
+      step_name: 'Revisión preliminar de documentos',
+      action_key: 'decision',
+      triggered_by: 'server',
+      sap_entity: null,
+      sap_doc_entry: null,
+      sap_doc_num: null,
+      agent_code: 'laura',
+      agent_name: 'Lexa',
+      detail_json: JSON.stringify({
+        read: [{ item: 'Cámara de Comercio.pdf' }],
+        extracted: [{ field: 'Contratista - NIT', value: '901.234.567-8', source: 'página 1' }],
+        decision: 'Sin observaciones.',
+        reasons: ['Cámara vigente'],
+        confidence: 'alta',
+      }),
+      ...over,
+    });
+
+  it('shows the agent name, the step and its decision detail', () => {
+    const [e] = buildTimeline([], [agentStep()]);
+    expect(e.kind).toBe('agent');
+    expect(e.title).toBe('Lexa · Revisión preliminar de documentos');
+    expect(e.by).toBe('Agente Lexa');
+    expect(e.detail).toBe('confianza alta');
+    expect(e.agent?.extracted[0].field).toBe('Contratista - NIT');
+    expect(e.agent?.reasons).toEqual(['Cámara vigente']);
+  });
+
+  it('falls back to the agent code when the agent has no display name', () => {
+    const [e] = buildTimeline([], [agentStep({ agent_name: null })]);
+    expect(e.title).toBe('laura · Revisión preliminar de documentos');
+  });
+
+  it('never fails on a broken detail_json', () => {
+    expect(parseAgentDetail('{not json')).toEqual({
+      read: [],
+      extracted: [],
+      decision: null,
+      reasons: [],
+      confidence: null,
+      tool: null,
+      input: null,
+      output: null,
+    });
   });
 });
