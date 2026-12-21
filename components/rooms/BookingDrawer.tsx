@@ -28,6 +28,8 @@ export interface RoomOption {
   id: string;
   name: string;
   windowDays: number;
+  /** Window that applies to the current user (may be longer than the room's). */
+  bookingWindowDays?: number;
 }
 
 interface Conflict {
@@ -170,7 +172,7 @@ export default function BookingDrawer({
   };
 
   const room = rooms.find((r) => r.id === roomId) ?? null;
-  const maxDate = room ? addDays(today, room.windowDays) : addDays(today, 15);
+  const maxDate = room ? addDays(today, room.bookingWindowDays ?? room.windowDays) : addDays(today, 7);
   const seriesCap = date ? addDays(addYears(date, 1), -1) : maxDate;
   const maxSeries = maxDate < seriesCap ? maxDate : seriesCap;
 

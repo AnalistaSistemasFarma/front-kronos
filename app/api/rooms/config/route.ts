@@ -5,7 +5,7 @@ import { getRoomsLevel } from '../../../../lib/rooms/access';
 import { loadCatalog } from '../../../../lib/rooms/catalog';
 import { READ_ONLY_MESSAGE, graphCredentials, isReadOnly, toPublicRooms } from '../../../../lib/rooms/config';
 import { todayBogota } from '../../../../lib/rooms/dates';
-import { canManageRooms } from '../../../../lib/rooms/managers';
+import { bookingWindowFor, canManageRooms } from '../../../../lib/rooms/managers';
 import { errorResponse } from '../../../../lib/rooms/response';
 
 export const dynamic = 'force-dynamic';
@@ -34,7 +34,12 @@ export async function GET() {
         readOnlyMessage: READ_ONLY_MESSAGE,
         today: todayBogota(),
         sites: catalog.sites,
-        rooms: toPublicRooms(catalog.rooms),
+        // windowDays = the room's own window (edited by the room managers);
+        // bookingWindowDays = what applies to THIS user (extended for the booking cancellers).
+        rooms: toPublicRooms(catalog.rooms).map((r) => ({
+          ...r,
+          bookingWindowDays: bookingWindowFor(session.user?.email, r.windowDays),
+        })),
       },
       { headers: { 'Cache-Control': 'no-store' } }
     );
