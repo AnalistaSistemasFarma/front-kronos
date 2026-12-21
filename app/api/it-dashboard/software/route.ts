@@ -5,6 +5,7 @@ import { canViewItDashboard } from '../../../../lib/it-dashboard/access';
 import { findAllowedCompany } from '../../../../lib/it-dashboard/internetDb';
 import { validateSoftwareInput } from '../../../../lib/it-dashboard/software';
 import { createSoftware, loadAreas, loadSoftware } from '../../../../lib/it-dashboard/softwareDb';
+import { dbErrorDetail } from '../../../../lib/it-dashboard/dbError';
 
 export const dynamic = 'force-dynamic';
 const noStore = { 'Cache-Control': 'no-store' };
@@ -48,6 +49,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ item }, { status: 201, headers: noStore });
   } catch (err) {
     console.error('Error POST /api/it-dashboard/software:', err);
-    return NextResponse.json({ error: 'No se pudo registrar el software.' }, { status: 500 });
+    return NextResponse.json({ error: 'No se pudo registrar el software.', detail: dbErrorDetail(err) }, { status: 500 });
   }
 }
