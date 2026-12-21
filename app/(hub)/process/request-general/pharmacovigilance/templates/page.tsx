@@ -59,16 +59,19 @@ function Content() {
   const [available, setAvailable] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Template | null>(null);
+  // Programs the user manages; with only one, new templates belong to it.
+  const [programs, setPrograms] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       const r = await fetch('/api/pharmacovigilance/templates', { cache: 'no-store' });
-      const j = (await r.json().catch(() => null)) as { templates?: Template[]; available?: boolean; error?: string } | null;
+      const j = (await r.json().catch(() => null)) as { templates?: Template[]; available?: boolean; programs?: string[]; error?: string } | null;
       if (!r.ok || !j?.templates) throw new Error(j?.error || 'No se pudieron cargar las plantillas.');
       setTemplates(j.templates);
       setAvailable(j.available !== false);
+      setPrograms(Array.isArray(j.programs) ? j.programs : []);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -112,7 +115,7 @@ function Content() {
             <Button variant='default' radius='xl' leftSection={<IconArrowLeft size={16} />} component={Link} href='/process/request-general/pharmacovigilance'>
               Volver
             </Button>
-            <Button radius='xl' leftSection={<IconPlus size={16} />} onClick={() => setEditing({ ...EMPTY })} disabled={!available}>
+            <Button radius='xl' leftSection={<IconPlus size={16} />} onClick={() => setEditing({ ...EMPTY, program: programs.length === 1 ? programs[0] : null })} disabled={!available}>
               Nueva plantilla
             </Button>
           </>
