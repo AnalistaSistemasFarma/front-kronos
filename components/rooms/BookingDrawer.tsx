@@ -3,7 +3,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  Badge,
   Button,
+  Card,
+  Loader,
   Checkbox,
   Chip,
   Divider,
@@ -46,6 +49,14 @@ interface Props {
   onBooked: (message: string) => void;
   /** When set, the drawer edits this meeting instead of creating a new one. */
   editing?: EditingBooking | null;
+}
+
+interface DayBooking {
+  id: string;
+  startTime: string;
+  endTime: string;
+  subject: string;
+  organizer: string | null;
 }
 
 export interface EditingBooking {
@@ -119,6 +130,38 @@ export default function BookingDrawer({
     setRoomId(initialRoom ?? rooms[0]?.id ?? null);
     setDate(initialDate < today ? today : initialDate);
   }, [opened, initialRoom, initialDate, today, rooms, editing]);
+
+  // Current bookings of the chosen room on the chosen day (Cristian Baldión, 2026-12-21).
+  const [dayBookings, setDayBookings] = useState<DayBooking[] | null>(null);
+  const [dayLoading, setDayLoading] = useState(false);
+  useEffect(() => {
+    if (!opened || !roomId || !date) {
+      setDayBookings(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    setDayLoading(true);
+    (async () => {
+      try {
+        const res = await fetch(`/api/rooms/occupancy?date=${encodeURIComponent(date)}`, {
+          signal: ctrl.signal,
+          cache: 'no-store',
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          rooms?: Array<{ id: string; events?: DayBooking[] }>;
+        };
+        if (!res.ok) throw new Error();
+        setDayBookings(json.rooms?.find((r) => r.id === roomId)?.events ?? []);
+      } catch {
+        if (!ctrl.signal.aborted) setDayBookings(null);
+      } finally {
+        if (!ctrl.signal.aborted) setDayLoading(false);
+      }
+    })();
+    return () => ctrl.abort();
+  }, [opened, roomId, date]);
+  // When editing, the meeting being edited is not shown as a conflict.
+  const visibleDayBookings = (dayBookings ?? []).filter((b) => !editing || b.id !== editing.id);
 
   /** Picking the start time sets the end one hour later (Cristian Baldión, 2026-12-21). */
   const changeStart = (value: string) => {
@@ -276,6 +319,45 @@ export default function BookingDrawer({
           description={room ? `${room.name} acepta reservas hasta el ${maxDate}.` : undefined}
           required
         />
+        {room && date && (
+          <Card withBorder radius="md" p="xs" style={{ backgroundColor: 'var(--mantine-color-default)' }}>
+            <Group justify="space-between" mb={4} wrap="nowrap">
+              <Text size="xs" fw={600} c="dimmed">
+                Reservas de {room.name} este día
+              </Text>
+              {dayLoading ? (
+                <Loader size={12} />
+              ) : (
+                <Badge size="sm" variant="light" color={visibleDayBookings.length ? 'orange' : 'green'}>
+                  {visibleDayBookings.length}
+                </Badge>
+              )}
+            </Group>
+            {dayBookings === null && !dayLoading ? (
+              <Text size="xs" c="dimmed">
+                No se pudo consultar la ocupación de la sala.
+              </Text>
+            ) : visibleDayBookings.length === 0 && !dayLoading ? (
+              <Text size="xs" c="dimmed">
+                La sala está libre todo el día.
+              </Text>
+            ) : (
+              <Stack gap={2} style={{ maxHeight: 130, overflowY: 'auto' }}>
+                {visibleDayBookings.map((b) => (
+                  <Group key={`${b.id}-${b.startTime}`} gap="xs" wrap="nowrap">
+                    <Text size="xs" fw={600} style={{ whiteSpace: 'nowrap' }}>
+                      {formatTime12h(b.startTime)} – {formatTime12h(b.endTime)}
+                    </Text>
+                    <Text size="xs" truncate>
+                      {b.subject}
+                      {b.organizer ? ` · ${b.organizer}` : ''}
+                    </Text>
+                  </Group>
+                ))}
+              </Stack>
+            )}
+          </Card>
+        )}
         <Group grow>
           <Select
             label="Inicio"
