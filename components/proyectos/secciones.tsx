@@ -6,6 +6,7 @@ import {
   Alert,
   Anchor,
   Badge,
+  Box,
   Button,
   Card,
   Checkbox,
@@ -694,9 +695,9 @@ export function SeccionArchivos({
             )}
             {canModify && (
               <Tooltip label={canReorder ? 'Arrastre para cambiar el orden o para moverlo a una carpeta' : 'Arrastre sobre una carpeta para moverlo'} withArrow>
-                <span style={{ display: 'inline-flex', cursor: 'grab', color: 'var(--mantine-color-dimmed)', flexShrink: 0 }} aria-hidden='true' data-testid='project-file-drag'>
+                <Box visibleFrom='sm' component='span' style={{ display: 'inline-flex', cursor: 'grab', color: 'var(--mantine-color-dimmed)', flexShrink: 0 }} aria-hidden='true' data-testid='project-file-drag'>
                   <IconGripVertical size={18} />
-                </span>
+                </Box>
               </Tooltip>
             )}
             <ThemeIcon variant='light' size={34} radius='md' style={{ flexShrink: 0 }}>
@@ -755,6 +756,8 @@ export function SeccionArchivos({
                   color='gray'
                   aria-label={`Cambiar el nombre de ${f.fileName}`}
                   onClick={() => setRenaming({ kind: 'file', id: f.id, name: f.fileName })}
+                  // Phone: the menu has "Cambiar nombre"; the row keeps room for the name.
+                  visibleFrom='sm'
                   style={{ flexShrink: 0 }}
                   data-testid='project-file-rename'
                 >
