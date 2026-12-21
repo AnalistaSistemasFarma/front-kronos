@@ -114,6 +114,13 @@ export async function loadAreas(): Promise<Array<{ id: number; name: string }>> 
 
 const orNull = (v: string) => (v ? v : null);
 
+/**
+ * Date parameter that is safe when empty (2026-12-21). A JS null is sent to SQL Server as an
+ * INT parameter, and INT cannot go into a date column («Operand type clash: int is
+ * incompatible with date»). The value always travels as text and NULLIF turns '' into NULL.
+ */
+const sqlDate = (v: string | null | undefined) => Prisma.sql`TRY_CONVERT(date, NULLIF(${v ?? ''}, N''))`;
+
 export async function createSoftware(input: SoftwareInput, user: string): Promise<SoftwareItem | null> {
   // OUTPUT ... INTO a table variable: a plain OUTPUT clause fails when the table has a trigger
   // (SQL Server error 334), which is a difference production can have (2026-12-18).
@@ -127,11 +134,11 @@ export async function createSoftware(input: SoftwareInput, user: string): Promis
        created_at, created_by, updated_at, updated_by)
     OUTPUT INSERTED.id INTO @ids
     VALUES (${input.companyId}, ${input.kind}, ${input.description}, ${orNull(input.provider)},
-            ${orNull(input.purchaseDate)}, ${orNull(input.expirationDate)}, ${input.licenses},
+            ${sqlDate(input.purchaseDate)}, ${sqlDate(input.expirationDate)}, ${input.licenses},
             ${orNull(input.assignedTo)}, ${input.cost}, ${orNull(input.licenseType)},
             ${joinEmails(input.notifyEmails)}, ${orNull(input.platformEmail)},
             ${orNull(input.category)}, ${orNull(input.providerUrl)}, ${orNull(input.version)},
-            ${orNull(input.lastUpdateDate)}, ${input.areaId},
+            ${sqlDate(input.lastUpdateDate)}, ${input.areaId},
             SYSUTCDATETIME(), ${user}, SYSUTCDATETIME(), ${user});
     SELECT id FROM @ids;
   `;
@@ -165,8 +172,8 @@ export async function updateSoftware(id: number, input: SoftwareInput, user: str
       kind = ${input.kind},
       description = ${input.description},
       provider = ${orNull(input.provider)},
-      purchase_date = ${orNull(input.purchaseDate)},
-      expiration_date = ${orNull(input.expirationDate)},
+      purchase_date = ${sqlDate(input.purchaseDate)},
+      expiration_date = ${sqlDate(input.expirationDate)},
       licenses = ${input.licenses},
       assigned_to = ${orNull(input.assignedTo)},
       cost = ${input.cost},
@@ -176,7 +183,7 @@ export async function updateSoftware(id: number, input: SoftwareInput, user: str
       category = ${orNull(input.category)},
       provider_url = ${orNull(input.providerUrl)},
       version = ${orNull(input.version)},
-      last_update_date = ${orNull(input.lastUpdateDate)},
+      last_update_date = ${sqlDate(input.lastUpdateDate)},
       id_department = ${input.areaId},
       updated_at = SYSUTCDATETIME(),
       updated_by = ${user}
