@@ -46,6 +46,17 @@ export function formatTime12h(time: string): string {
   return `${h12}:${m[2]} ${h < 12 ? 'a. m.' : 'p. m.'}`;
 }
 
+/**
+ * End time `minutes` after `start` (`HH:mm`), capped at 23:45 so it stays the
+ * same day and is one of the 15-minute options. Invalid input is returned as is.
+ */
+export function endTimeAfter(start: string, minutes = 60): string {
+  const m = /^(\d{2}):(\d{2})$/.exec(start ?? '');
+  if (!m) return start;
+  const total = Math.min(Number(m[1]) * 60 + Number(m[2]) + minutes, 23 * 60 + 45);
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
 /** `HH:mm` options every `stepMinutes`, labeled in 12-hour format (for selects). */
 export function timeOptions(stepMinutes = 15): Array<{ value: string; label: string }> {
   const options: Array<{ value: string; label: string }> = [];

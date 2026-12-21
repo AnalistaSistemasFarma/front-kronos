@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { READ_ONLY_MESSAGE, isReadOnly, parseRooms, toPublicRooms } from '../config';
-import { addYears, bogotaMs, dayRange, formatTime12h, isDate, timeOptions, todayBogota } from '../dates';
+import { addYears, bogotaMs, dayRange, endTimeAfter, formatTime12h, isDate, timeOptions, todayBogota } from '../dates';
 import { canCancel, isRoomsMarkerSubprocess, levelFromUrls } from '../permissions';
 import {
   BookingError,
@@ -53,6 +53,12 @@ describe('dates', () => {
     const options = timeOptions(15);
     expect(options).toHaveLength(96);
     expect(options[34]).toEqual({ value: '08:30', label: '8:30 a. m.' });
+  });
+  it('end time is one hour after the start, capped at 23:45', () => {
+    expect(endTimeAfter('08:00')).toBe('09:00');
+    expect(endTimeAfter('13:45')).toBe('14:45');
+    expect(endTimeAfter('23:00')).toBe('23:45');
+    expect(endTimeAfter('bad')).toBe('bad');
   });
   it('Feb 29 + 1 year becomes Feb 28', () => {
     expect(addYears('2028-02-29', 1)).toBe('2029-02-28');
