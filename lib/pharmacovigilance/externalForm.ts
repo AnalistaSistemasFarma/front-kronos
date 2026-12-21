@@ -13,6 +13,8 @@ const SEX_LABEL = /^\s*sexo\b/i;
 const AGE_GROUP_LABEL = /grupo etario/i;
 const START_DATE_LABEL = /fecha de inicio/i;
 const END_DATE_LABEL = /fecha de finalizaci[oó]n/i;
+/** Dates that are naturally in the future (e.g. a device expiry date). */
+const FUTURE_DATE_LABEL = /vencimiento|caducidad/i;
 
 const fold = (s: string) =>
   s
@@ -58,7 +60,8 @@ export function dateBounds(
   label: string,
   answerByLabel: (pattern: RegExp) => string | null,
   now: Date = new Date()
-): { min?: string; max: string } {
+): { min?: string; max?: string } {
+  if (FUTURE_DATE_LABEL.test(label)) return {};
   const max = todayIso(now);
   if (END_DATE_LABEL.test(label)) {
     const start = answerByLabel(START_DATE_LABEL);
@@ -68,9 +71,9 @@ export function dateBounds(
 }
 
 /** Error for a date outside its bounds, or null. */
-export function dateError(value: string, bounds: { min?: string; max: string }): string | null {
+export function dateError(value: string, bounds: { min?: string; max?: string }): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  if (value > bounds.max) return 'La fecha no puede ser posterior a hoy.';
+  if (bounds.max && value > bounds.max) return 'La fecha no puede ser posterior a hoy.';
   if (bounds.min && value < bounds.min) return 'La fecha no puede ser anterior al inicio del tratamiento.';
   return null;
 }

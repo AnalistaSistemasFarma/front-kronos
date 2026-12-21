@@ -22,6 +22,7 @@ import {
   type ItemOption,
 } from '@/lib/pharmacovigilance/sapLookups';
 import { SuggestInput, type SuggestOption } from './SuggestInput';
+import { EVIDENCE_ACCEPT, MAX_EVIDENCE_FILES, evidenceFileError } from '@/lib/pharmacovigilance/publicUpload';
 
 // Public form (no login): shows only the fields of a process marked is_external.
 // Multi-step layout grouped by field labels; advanced types fall back to text.
@@ -58,6 +59,8 @@ type StepDef = {
   title: string;
   hint: string;
   match: RegExp;
+  /** Lower is tried first when a label could match several steps (display order is the array order). */
+  priority?: number;
 };
 
 const STEP_DEFS: StepDef[] = [
@@ -100,6 +103,61 @@ const STEP_DEFS: StepDef[] = [
   },
 ];
 
+// Technovigilance form: the same 7 sections as the One Latam Pharma website form.
+const TECHNO_STEP_DEFS: StepDef[] = [
+  {
+    key: 'type',
+    title: 'Tipo de reporte',
+    hint: 'Clasificación inicial del reporte.',
+    match: /clasificaci[oó]n inicial|tipo de reporte/i,
+    priority: 1,
+  },
+  {
+    key: 'reporter',
+    title: 'Información del reportante',
+    hint: 'Quién reporta, desde dónde y cómo contactarlo.',
+    match:
+      /\b(pa[ií]s|municipio|ciudad|reportante|correo|tel[eé]fono|cargo|profesi[oó]n|distribuidor|tercero|acta|instituci[oó]n)\b/i,
+    priority: 5,
+  },
+  {
+    key: 'case',
+    title: 'Información del caso',
+    hint: 'Qué ocurrió, cuándo y qué se hizo.',
+    match: /\b(evento|incidente|desenlace|acciones|aparici[oó]n|manifiesta)\b/i,
+    priority: 6,
+  },
+  {
+    key: 'device',
+    title: 'Producto involucrado',
+    hint: 'Datos del dispositivo médico relacionado con el evento.',
+    match:
+      /\b(producto|dispositivo|fabricante|lote|registro sanitario|serial|modelo|software|udi|vencimiento|colocaci[oó]n|retiro)\b/i,
+    priority: 4,
+  },
+  {
+    key: 'patient',
+    title: 'Paciente afectado',
+    hint: 'Datos básicos del paciente (si aplica).',
+    match: /\b(iniciales|edad|estatura|talla|peso|sexo|diagn[oó]stico)/i,
+    priority: 3,
+  },
+  {
+    key: 'evidence',
+    title: 'Evidencias y soportes',
+    hint: 'Reporte ante el INVIMA y observaciones.',
+    match: /\b(invima|observaciones|evidencia|soporte)/i,
+    priority: 2,
+  },
+  {
+    key: 'consent',
+    title: 'Autorizaciones y envío',
+    hint: 'Confirme las autorizaciones para enviar el reporte.',
+    match: /^\s*(autorizo|declaro)\b/i,
+    priority: 0,
+  },
+];
+
 // Pharmacovigilance «smart» fields, matched by label like the steps above.
 const COUNTRY_LABEL = /^\s*pa[ií]s\b/i;
 const MUNICIPALITY_LABEL = /\bmunicipio\b/i;
@@ -109,15 +167,19 @@ const REGISTRATION_LABEL = /registro sanitario/i;
 const DOSE_LABEL = /^\s*dosis\b/i;
 const ROUTE_LABEL = /^\s*v[ií]a de administraci[oó]n/i;
 const INSTITUTION_LABEL = /^\s*instituci[oó]n\b/i;
+// Consent questions of the form (one option such as «Sí, autorizo»): shown as a checkbox.
+const CONSENT_LABEL = /^\s*(autorizo|declaro)\b/i;
+const DATA_CONSENT_LABEL = /^\s*autorizo\b.*datos/i;
 
 const LONG_TEXT = /\b(descripci[oó]n|antecedentes|concomitantes|estudios|observaciones)\b/i;
 
-function groupFields(fields: ExternalField[]) {
+function groupFields(fields: ExternalField[], defs: StepDef[] = STEP_DEFS) {
   const buckets = new Map<string, ExternalField[]>();
   const other: ExternalField[] = [];
+  const byPriority = [...defs].sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
 
   for (const field of fields) {
-    const def = STEP_DEFS.find((s) => s.match.test(field.field_label));
+    const def = byPriority.find((s) => s.match.test(field.field_label));
     if (!def) {
       other.push(field);
       continue;
@@ -127,7 +189,7 @@ function groupFields(fields: ExternalField[]) {
     buckets.set(def.key, list);
   }
 
-  const steps = STEP_DEFS.filter((d) => (buckets.get(d.key) || []).length > 0).map((d) => ({
+  const steps = defs.filter((d) => (buckets.get(d.key) || []).length > 0).map((d) => ({
     key: d.key,
     title: d.title,
     hint: d.hint,
@@ -180,6 +242,11 @@ export default function ExternalFormPage() {
   const [submitted, setSubmitted] = useState<number | null>(null);
   const [stepIndex, setStepIndex] = useState(0);
   const [privacyOk, setPrivacyOk] = useState(false);
+  // Evidence (photos/video/PDF) uploaded right after the report is created.
+  const [evidence, setEvidence] = useState<File[]>([]);
+  const [evidenceError, setEvidenceError] = useState<string | null>(null);
+  const [uploadNote, setUploadNote] = useState<string | null>(null);
+  const [uploadResult, setUploadResult] = useState<{ ok: string[]; failed: string[] } | null>(null);
   // Product picked from SAP (fills registration, route and suggests lots and dose).
   const [pickedItem, setPickedItem] = useState<ItemOption | null>(null);
   const [batches, setBatches] = useState<BatchOption[]>([]);
@@ -248,7 +315,10 @@ export default function ExternalFormPage() {
     return vis;
   }, [config, fieldValues, isPharmacovigilance, answerByLabel]);
 
-  const steps = useMemo(() => groupFields(visibleFields), [visibleFields]);
+  const steps = useMemo(
+    () => groupFields(visibleFields, isTechnovigilance ? TECHNO_STEP_DEFS : STEP_DEFS),
+    [visibleFields, isTechnovigilance]
+  );
   const safeStep = Math.min(stepIndex, Math.max(steps.length - 1, 0));
   const current = steps[safeStep];
   const isLast = safeStep >= steps.length - 1;
@@ -363,7 +433,7 @@ export default function ExternalFormPage() {
       if (firstBadStep >= 0) setStepIndex(firstBadStep);
       return;
     }
-    if (!privacyOk) {
+    if (!privacyOk && !hasDataConsentField) {
       setSubmitError('Debe aceptar el tratamiento de datos personales para enviar el reporte.');
       return;
     }
@@ -401,7 +471,9 @@ export default function ExternalFormPage() {
       }
 
       const data = await res.json();
-      setSubmitted(Number(data.id_request) || 0);
+      const newId = Number(data.id_request) || 0;
+      if (evidence.length > 0) setUploadResult(await uploadEvidence(data.upload_token));
+      setSubmitted(newId);
     } catch {
       setSubmitError('No se pudo enviar la solicitud. Intente de nuevo.');
     } finally {
@@ -455,6 +527,88 @@ export default function ExternalFormPage() {
   const doseHints = pickedItem
     ? [pickedItem.strength, pickedItem.dosageForm && `1 ${pickedItem.dosageForm.toLowerCase()}`].filter(Boolean)
     : [];
+
+  // The form already asks for the data-processing consent (technovigilance): no extra checkbox.
+  const hasDataConsentField = Boolean(isPharmacovigilance && fieldByLabel(DATA_CONSENT_LABEL));
+
+  const addEvidence = (list: FileList | null) => {
+    if (!list) return;
+    const next = [...evidence];
+    let err: string | null = null;
+    for (const file of Array.from(list)) {
+      if (next.length >= MAX_EVIDENCE_FILES) {
+        err = `Máximo ${MAX_EVIDENCE_FILES} archivos.`;
+        break;
+      }
+      const bad = evidenceFileError(file.name, file.type, file.size);
+      if (bad) err = bad;
+      else next.push(file);
+    }
+    setEvidence(next);
+    setEvidenceError(err);
+  };
+
+  const uploadEvidence = async (token: unknown): Promise<{ ok: string[]; failed: string[] }> => {
+    const ok: string[] = [];
+    const failed: string[] = [];
+    if (typeof token !== 'string') return { ok, failed: evidence.map((f) => f.name) };
+    for (const [i, file] of evidence.entries()) {
+      setUploadNote(`Subiendo archivos ${i + 1} de ${evidence.length}…`);
+      try {
+        const body = new FormData();
+        body.append('token', token);
+        body.append('file', file, file.name);
+        const res = await fetch(`/api/public/external-form/${id}/attachments`, { method: 'POST', body });
+        if (res.ok) ok.push(file.name);
+        else failed.push(file.name);
+      } catch {
+        failed.push(file.name);
+      }
+    }
+    setUploadNote(null);
+    return { ok, failed };
+  };
+
+  const renderEvidencePicker = () => (
+    <div className={styles.span2}>
+      <label className={styles.fieldLabel} htmlFor="ef-evidence">
+        Adjuntar evidencias (opcional)
+      </label>
+      <input
+        id="ef-evidence"
+        className={styles.control}
+        type="file"
+        multiple
+        accept={EVIDENCE_ACCEPT}
+        onChange={(e) => {
+          addEvidence(e.currentTarget.files);
+          e.currentTarget.value = '';
+        }}
+      />
+      <div className={styles.fieldHint}>
+        Fotos o video de la falla, o documentos en PDF. Máximo {MAX_EVIDENCE_FILES} archivos de 25 MB.
+      </div>
+      {evidence.length > 0 ? (
+        <ul className={styles.evidenceList}>
+          {evidence.map((f, i) => (
+            <li key={`${f.name}-${i}`}>
+              <span>
+                {f.name} · {(f.size / 1024 / 1024).toFixed(1)} MB
+              </span>
+              <button
+                type="button"
+                className={styles.linkBtn}
+                onClick={() => setEvidence((list) => list.filter((_, j) => j !== i))}
+              >
+                Quitar
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {evidenceError ? <div className={styles.errorText}>{evidenceError}</div> : null}
+    </div>
+  );
 
   const renderSmartField = (
     field: ExternalField,
@@ -616,6 +770,27 @@ export default function ExternalFormPage() {
         {field.required ? <span className={styles.req}>*</span> : null}
       </label>
     );
+
+    if (isPharmacovigilance && field.field_type === 'select' && field.options.length === 1 && CONSENT_LABEL.test(field.field_label)) {
+      const only = field.options[0];
+      return (
+        <div key={field.id} className={styles.span2}>
+          <label className={styles.privacy}>
+            <input
+              id={`ef-${field.id}`}
+              type="checkbox"
+              checked={raw === only.id}
+              onChange={(e) => setValue(field.id, e.target.checked ? only.id : undefined)}
+            />
+            <span className={styles.privacyText}>
+              {field.field_label}
+              {field.required ? <span className={styles.req}>*</span> : null}
+            </span>
+          </label>
+          {err ? <div className={styles.errorText}>{err}</div> : null}
+        </div>
+      );
+    }
 
     if (field.field_type === 'select') {
       return (
@@ -784,6 +959,15 @@ export default function ExternalFormPage() {
             <h1 className={styles.title}>{successTitle}</h1>
             <p className={styles.lead}>{successLead}</p>
             {submitted ? <div className={styles.radicado}>Radicado #{submitted}</div> : null}
+            {uploadResult && uploadResult.ok.length > 0 ? (
+              <p className={styles.lead}>Se adjuntaron {uploadResult.ok.length} archivo(s).</p>
+            ) : null}
+            {uploadResult && uploadResult.failed.length > 0 ? (
+              <p className={styles.lead}>
+                No se pudieron adjuntar: {uploadResult.failed.join(', ')}. Puede enviarlos respondiendo el correo de acuse
+                de recibo.
+              </p>
+            ) : null}
           </div>
         </div>
       </div>
@@ -872,11 +1056,15 @@ export default function ExternalFormPage() {
                   ) : (
                     current.fields.map(renderField)
                   )}
+                  {/* Evidence: in «Evidencias y soportes» (technovigilance), else on the last step. */}
+                  {isPharmacovigilance && (current.key === 'evidence' || (isLast && !steps.some((st) => st.key === 'evidence')))
+                    ? renderEvidencePicker()
+                    : null}
                 </div>
               </>
             ) : null}
 
-            {isLast ? (
+            {isLast && !hasDataConsentField ? (
               <label className={styles.privacy}>
                 <input
                   type="checkbox"
@@ -911,7 +1099,7 @@ export default function ExternalFormPage() {
                     onClick={handleSubmit}
                     disabled={submitting}
                   >
-                    {submitting ? 'Enviando…' : submitLabel}
+                    {submitting ? (uploadNote ?? 'Enviando…') : submitLabel}
                   </button>
                 ) : (
                   <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={goNext}>
