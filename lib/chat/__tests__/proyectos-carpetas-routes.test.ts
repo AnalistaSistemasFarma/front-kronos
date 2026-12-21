@@ -71,8 +71,7 @@ vi.mock('../../prisma', () => ({
   },
 }));
 vi.mock('../../proyectos/cronograma', () => ({
-  // english-check-ignore: legacy export name
-  registrarEvento: vi.fn(async (_tx: unknown, e: { action: string }) => {
+  registrarEvento: vi.fn(async (_tx: unknown, e: { action: string }) => { // english-check-ignore: legacy export name
     db.events.push(e);
   }),
 }));
