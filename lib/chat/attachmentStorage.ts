@@ -8,13 +8,13 @@
  * cliente arrastraría el secreto de Graph al bundle.
  */
 import {
-  CHAT_ATTACHMENTS_ROOT,
   buildChatAttachmentFolderSegments,
   buildStoredAttachmentName,
   type ChatAttachmentCandidate,
 } from './attachments';
 import { useGetMicrosoftToken as getMicrosoftToken } from '../../components/microsoft-365/useGetMicrosoftToken';
 import { ensureFolderAndUploadFile } from '../onedrive/graphFolderUpload';
+import { projectDriveSegments } from '../proyectos/file-names';
 
 /* ──────────────────────────── Subida a OneDrive ───────────────────────── */
 
@@ -86,14 +86,16 @@ export async function uploadChatAttachments(
  */
 export async function uploadProjectFiles(
   idProject: number,
-  files: ChatAttachmentCandidate[]
+  files: ChatAttachmentCandidate[],
+  /** Project folder of the files (2026-12-21): OneDrive mirrors it under the project folder. */
+  folder: string | null = null
 ): Promise<UploadedChatAttachment[]> {
   if (files.length === 0) return [];
 
   const token = await getMicrosoftToken();
   if (!token) throw new Error('No se pudo obtener el token de Microsoft Graph');
 
-  const segments = [CHAT_ATTACHMENTS_ROOT, 'proyectos', String(idProject)];
+  const segments = projectDriveSegments(idProject, folder);
   const uploaded: UploadedChatAttachment[] = [];
 
   for (const file of files) {

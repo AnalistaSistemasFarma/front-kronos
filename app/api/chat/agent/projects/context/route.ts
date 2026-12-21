@@ -77,7 +77,7 @@ export async function GET(request: NextRequest) {
         updated_at: true,
         company: { select: { id_company: true, company: true } },
         files: {
-          select: { id_project_file: true, file_name: true, content_type: true, size_bytes: true, sort_order: true, created_at: true },
+          select: { id_project_file: true, file_name: true, content_type: true, size_bytes: true, folder_path: true, sort_order: true, created_at: true },
           orderBy: { id_project_file: 'asc' },
         },
         conversations: {
@@ -188,6 +188,8 @@ export async function GET(request: NextRequest) {
             fileName: f.file_name,
             contentType: f.content_type,
             sizeBytes: f.size_bytes,
+            // Folder of the file inside the project (null = the root), so the agent can cite where it is.
+            folderPath: f.folder_path ?? null,
             downloadUrl: `/api/chat/agent/projects/files/${f.id_project_file}`,
           })),
           ...matrices,
