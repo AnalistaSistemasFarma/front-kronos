@@ -18,12 +18,17 @@ import { isVigilanceModuleKey } from '../../../../../../lib/pharmacovigilance/co
 import { minimalDescription, summarize } from '../../../../../../lib/pharmacovigilance/fields';
 import { recordEvent } from '../../../../../../lib/pharmacovigilance/casesDb';
 import { createUploadToken } from '../../../../../../lib/pharmacovigilance/publicUpload';
+import {
+  checkSubmitRate,
+  honeypotFilled,
+  rateLimitClientIp,
+  verifyFormToken,
+} from '../../../../../../lib/requests-general/publicFormGuard';
 
-// api-auth-audit: public external form submit for people without an account; only processes with is_external = 1, server-side validation and payload limit (rate limit / CAPTCHA still pending)
+// api-auth-audit: public external form submit for people without an account; only processes with is_external = 1, server-side validation, payload limit, rate limit per IP and per form, honeypot and signed form token (lib/requests-general/publicFormGuard.ts)
 
-// ⚠️ ANTI-ABUSO pendiente antes de exponer en prod: rate-limit por IP + CAPTCHA/Turnstile;
-// hoy solo hay validación server-side (pertenencia de campos/opciones al proceso, requeridos)
-// y tope de tamaño de payload. NO hay control de volumen por origen.
+// Anti-abuse: rate limit per IP and per form, honeypot field and a signed form token with a
+// minimum fill time. A CAPTCHA (Turnstile) is still pending; it needs keys in the .env.
 
 export async function POST(req, { params }) {
   try {
@@ -31,6 +36,14 @@ export async function POST(req, { params }) {
     const idProcess = parseInt(id, 10);
     if (!idProcess || Number.isNaN(idProcess)) {
       return NextResponse.json({ error: 'Identificador inválido' }, { status: 400 });
+    }
+
+    const rate = checkSubmitRate(rateLimitClientIp(req), idProcess);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: 'Se recibieron demasiados envíos. Intente de nuevo en unos minutos.' },
+        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
+      );
     }
 
     // Tope de payload (anti-abuso básico): se lee el cuerpo crudo y se limita el tamaño.
@@ -44,6 +57,22 @@ export async function POST(req, { params }) {
       body = JSON.parse(rawBody || '{}');
     } catch {
       return NextResponse.json({ error: 'Cuerpo inválido' }, { status: 400 });
+    }
+
+    // Honeypot filled: answer as a success so the bot does not learn, and store nothing.
+    if (honeypotFilled(body)) {
+      return NextResponse.json({ message: 'Solicitud enviada correctamente', id_request: 0, upload_token: null }, { status: 201 });
+    }
+
+    const formSecret = process.env.NEXTAUTH_SECRET;
+    if (formSecret) {
+      const formCheck = verifyFormToken(formSecret, body?.form_token, idProcess);
+      if (formCheck === 'too_fast') {
+        return NextResponse.json({ error: 'Espere unos segundos y envíe el formulario de nuevo.' }, { status: 400 });
+      }
+      if (formCheck !== 'ok') {
+        return NextResponse.json({ error: 'El formulario expiró. Recargue la página y envíelo de nuevo.' }, { status: 400 });
+      }
     }
 
     const formValues = Array.isArray(body.formValues) ? body.formValues : [];

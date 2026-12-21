@@ -47,6 +47,8 @@ interface ExternalFormConfig {
   company_name?: string | null;
   company_logo?: string | null;
   fields: ExternalField[];
+  /** Signed time the form was opened; the submit requires it (anti-abuse). */
+  form_token?: string | null;
 }
 
 /* Prefer local landing logos (same as solicitudes). Avoid remote anniversary marks like logofarma25. */
@@ -242,6 +244,8 @@ export default function ExternalFormPage() {
   const [submitted, setSubmitted] = useState<number | null>(null);
   const [stepIndex, setStepIndex] = useState(0);
   const [privacyOk, setPrivacyOk] = useState(false);
+  /** Honeypot: hidden from people; only bots fill it. */
+  const [website, setWebsite] = useState('');
   // Evidence (photos/video/PDF) uploaded right after the report is created.
   const [evidence, setEvidence] = useState<File[]>([]);
   const [evidenceError, setEvidenceError] = useState<string | null>(null);
@@ -455,7 +459,7 @@ export default function ExternalFormPage() {
       const res = await fetch(`/api/public/external-form/${id}/submit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ formValues }),
+        body: JSON.stringify({ formValues, form_token: config?.form_token ?? null, website }),
       });
 
       if (!res.ok) {
@@ -1015,6 +1019,16 @@ export default function ExternalFormPage() {
         </header>
 
         <div className={styles.card}>
+          <input
+            type="text"
+            name="website"
+            value={website}
+            onChange={(e) => setWebsite(e.target.value)}
+            tabIndex={-1}
+            autoComplete="off"
+            aria-hidden="true"
+            style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, opacity: 0 }}
+          />
           {steps.length > 1 ? (
             <div className={styles.steps} role="tablist" aria-label="Pasos del formulario">
               {steps.map((step, idx) => {

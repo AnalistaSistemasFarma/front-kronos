@@ -7,9 +7,15 @@ import { authOptions } from '../../auth/[...nextauth]/route';
 import { useGetMicrosoftToken as getMicrosoftToken } from '@/components/microsoft-365/useGetMicrosoftToken';
 import { listOneDriveFolderFiles } from '@/lib/onedrive/graphFolderUpload';
 import { sql, withMssqlPool } from '@/lib/mssqlPool';
+import { canOpenRequestOutsideModule } from '@/lib/pharmacovigilance/access';
 
 const STORAGE_PATHS = new Set(['SG', 'MA']);
 const ENTITY_TYPES = new Set(['Request', 'Ticket']);
+
+/** False only for a vigilance request the user may not open (same rule as the request screens). */
+async function canOpenVigilanceAttachments(email: string, requestId: number): Promise<boolean> {
+  return withMssqlPool((pool) => canOpenRequestOutsideModule(pool, email, requestId));
+}
 
 /**
  * Lista adjuntos de una solicitud en OneDrive (mismo token/ruta que upload).
@@ -34,6 +40,12 @@ export async function GET(req: Request) {
     // Solo las carpetas de adjuntos de SynerLink (no cualquier ruta de OneDrive).
     if (!STORAGE_PATHS.has(storagePath) || !ENTITY_TYPES.has(entityType)) {
       return NextResponse.json({ error: 'Carpeta no válida' }, { status: 400 });
+    }
+
+    // Vigilance reports carry health data: their attachments follow the module rule
+    // (subprocess of the program for the request company, or a handler of the request).
+    if (entityType === 'Request' && !(await canOpenVigilanceAttachments(String(session.user.email ?? ''), requestId))) {
+      return NextResponse.json({ error: 'No tiene permiso para ver los adjuntos de esta solicitud.' }, { status: 403 });
     }
 
     const token = await getMicrosoftToken();
