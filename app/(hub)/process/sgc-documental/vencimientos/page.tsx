@@ -1,5 +1,6 @@
 'use client';
 
+import { IconCalendarDue } from '@tabler/icons-react';
 import { Stack, Tabs } from '@mantine/core';
 import SgcShell from '../../../../../components/sgc/SgcShell';
 import { useSgcFetch } from '../../../../../components/sgc/useSgcFetch';
@@ -45,7 +46,8 @@ function Vencimientos({ company }: { company: SgcCompanyAccess }) {
 
 export default function SgcVencimientosPage() {
   return (
-    <SgcShell section='Calendario de vencimientos' subtitle='Próxima fecha de vencimiento de la vigencia de cada documento, con avisos anticipados.'>
+    <SgcShell
+      icon={<IconCalendarDue size={24} stroke={2} />} section='Calendario de vencimientos' subtitle='Próxima fecha de vencimiento de la vigencia de cada documento, con avisos anticipados.'>
       {(company) => <Vencimientos company={company} />}
     </SgcShell>
   );

@@ -225,75 +225,21 @@ export async function queryDashboardTasks(
   return normalizeVwTareasRows(result.recordset as Record<string, unknown>[]);
 }
 
-/** Todas las tareas de las solicitudes indicadas (sin filtro de fecha). */
-export async function queryTasksBySolicitudIds(
-  pool: ConnectionPool,
-  solicitudIds: number[]
-): Promise<DashboardTaskRow[]> {
-  const uniqueIds = [...new Set(solicitudIds.filter((id) => Number.isFinite(id) && id > 0))];
-  if (uniqueIds.length === 0) return [];
+/** Per-query timeout of the view-tasks route: long periods read thousands of requests. */
+export const VIEW_TASKS_REQUEST_TIMEOUT_MS = 60_000;
 
-  const request = pool.request();
-  uniqueIds.forEach((id, index) => {
-    request.input(`sid${index}`, id);
-  });
-
-  const inClause = uniqueIds.map((_, index) => `@sid${index}`).join(', ');
-  const query = `
-    SELECT *
-    FROM [vw_tareas_solicitudes]
-    WHERE ID_Solicitud IN (${inClause})
-    ORDER BY ID_Solicitud, id_tarea
-  `;
-
-  const result = await request.query(query);
-  return normalizeVwTareasRows(result.recordset as Record<string, unknown>[]);
+/** Unique, positive, finite request ids (keeps first-seen order). */
+export function uniquePositiveIds(ids: number[]): number[] {
+  return [...new Set(ids.filter((id) => Number.isFinite(id) && id > 0))];
 }
 
-/** Miembros del equipo por categoría (user_category_request_general). */
-export async function queryCategoryMembersByNames(
-  pool: ConnectionPool,
-  categoryNames: string[]
-): Promise<Record<string, string[]>> {
-  const normalizedNames = [
+/** Category names with line breaks collapsed and trimmed, unique and non-empty. */
+export function normalizeCategoryNames(names: string[]): string[] {
+  return [
     ...new Set(
-      categoryNames
-        .map((name) => name.replace(/\r?\n/g, ' ').trim())
-        .filter(Boolean)
+      names.map((name) => String(name ?? '').replace(/\r?\n/g, ' ').trim()).filter(Boolean)
     ),
   ];
-
-  if (normalizedNames.length === 0) return {};
-
-  const request = pool.request();
-  normalizedNames.forEach((name, index) => {
-    request.input(`cat${index}`, name);
-  });
-
-  const inClause = normalizedNames.map((_, index) => `@cat${index}`).join(', ');
-  const query = `
-    SELECT
-      LTRIM(RTRIM(REPLACE(cr.category, CHAR(13) + CHAR(10), ' '))) AS category,
-      LTRIM(RTRIM(u.name)) AS member
-    FROM user_category_request_general ucrg
-    INNER JOIN category_request cr ON cr.id = ucrg.id_category
-    INNER JOIN [user] u ON u.id = ucrg.id_user
-    WHERE LTRIM(RTRIM(REPLACE(cr.category, CHAR(13) + CHAR(10), ' '))) IN (${inClause})
-    ORDER BY category, member
-  `;
-
-  const result = await request.query(query);
-  const roster: Record<string, string[]> = {};
-
-  for (const row of result.recordset as { category: string; member: string }[]) {
-    const category = row.category?.trim();
-    const member = row.member?.trim();
-    if (!category || !member) continue;
-    if (!roster[category]) roster[category] = [];
-    if (!roster[category].includes(member)) roster[category].push(member);
-  }
-
-  return roster;
 }
 
 /** Resumen simple compatible con la respuesta del dashboard. */

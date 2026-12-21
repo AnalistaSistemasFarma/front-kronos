@@ -44,7 +44,8 @@ export async function POST(request: Request) {
       adjuntos,
       ip: ctx.ip,
     });
-    return jsonNoStore({ ok: true, ...r });
+    // Only the recipient count goes back: the thread ids of the sent mail stay on the server.
+    return jsonNoStore({ ok: true, destinatarios: r.destinatarios }); // english-check-ignore: existing Correo response field
   } catch (error) {
     return errorResponse(error, 'redactar');
   }

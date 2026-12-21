@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { Alert, Badge, Button, Card, Checkbox, Group, Loader, Modal, MultiSelect, NumberInput, Stack, Table, Tabs, Text, TextInput, Textarea } from '@mantine/core';
 import SgcSelect from '../../../../../components/sgc/SgcSelect';
-import { IconAlertTriangle, IconCheck, IconEdit, IconPlus } from '@tabler/icons-react';
+import { IconAlertTriangle, IconCheck, IconEdit, IconPlus, IconSettings } from '@tabler/icons-react';
 import SgcCargoMembers from '../../../../../components/sgc/SgcCargoMembers';
 import SgcApprovers from '../../../../../components/sgc/SgcApprovers';
 import SgcCompanySettings from '../../../../../components/sgc/SgcCompanySettings';
@@ -449,7 +449,8 @@ function Configuracion({ company }: { company: SgcCompanyAccess }) {
 
 export default function ConfiguracionSgcPage() {
   return (
-    <SgcShell section='Configuración' subtitle='Maestros de la empresa: codificación, procesos y tipos documentales' requireQuality>
+    <SgcShell
+      icon={<IconSettings size={24} stroke={2} />} section='Configuración' subtitle='Maestros de la empresa: codificación, procesos y tipos documentales' requireQuality>
       {(company) => <Configuracion company={company} />}
     </SgcShell>
   );

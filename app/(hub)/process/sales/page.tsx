@@ -1,15 +1,24 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Anchor, Breadcrumbs, Button, Card, Group, Text, Title } from '@mantine/core';
 import MisBorradores from './MisBorradores';
-import { IconChevronRight, IconFileInvoice, IconRobot, IconPlus } from '@tabler/icons-react';
+import { IconChevronRight, IconFileInvoice, IconRobot, IconPlus, IconSettings } from '@tabler/icons-react';
 
 /**
  * Ventas (entrada del menú «Ventas · Ofertas»). Las ofertas se crean como solicitud en
  * «Mis solicitudes» y se siguen en su flujo; la bandeja de ofertas llega en la siguiente entrega.
  */
 export default function VentasPage() {
+  // Service codes configuration: only for users with the permission in a company that uses service codes (Meditrack).
+  const [codingCompanies, setCodingCompanies] = useState<{ idCompany: number; companyName: string }[]>([]);
+  useEffect(() => {
+    fetch('/api/sales/service-coding/config', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { companies: [] }))
+      .then((d) => setCodingCompanies(d.companies ?? []))
+      .catch(() => setCodingCompanies([]));
+  }, []);
   return (
     <div style={{ minHeight: '100vh', backgroundColor: 'var(--mantine-color-body)' }}>
       <div className='max-w-7xl mx-auto py-3 sm:py-8 px-3 sm:px-6 lg:px-8'>
@@ -35,6 +44,11 @@ export default function VentasPage() {
             <Button component={Link} href='/process/sales/automatizacion' variant='light' leftSection={<IconRobot size={16} />}>
               Automatización de Salesforce
             </Button>
+            {codingCompanies.length > 0 && (
+              <Button component={Link} href='/process/sales/service-coding' variant='light' leftSection={<IconSettings size={16} />}>
+                Configuración {codingCompanies.length === 1 ? String(codingCompanies[0].companyName).trim() : 'de códigos de servicio'}
+              </Button>
+            )}
           </Group>
         </Card>
         <MisBorradores />

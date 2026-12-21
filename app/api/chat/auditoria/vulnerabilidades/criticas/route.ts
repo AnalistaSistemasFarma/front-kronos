@@ -1,5 +1,6 @@
 import { canAuditAgents, getAuditScope } from "../../../../../../lib/chat/audit-access";
-import { jsonNoStore, resolveSessionUser, serverError, unauthorized } from "../../../../../../lib/chat/http";
+import { jsonNoStore, serverError, unauthorized } from "../../../../../../lib/chat/http";
+import { resolveAuditSessionUser } from "../../../../../../lib/agent-audit/step-up";
 import { readThreats, requestSync, ThreatsUnavailable } from "../../../../../../lib/agent-audit/threats-db";
 import { runPendingSyncs } from "../../../../../../lib/agent-audit/threats-sync";
 import { evaluateCve, productName, referenceDate, spanishTitle, compareThreats, type ThreatRowDto } from "../../../../../../lib/agent-audit/threats-rules";
@@ -18,7 +19,7 @@ const SHOW_DAYS = 365;
 
 export async function GET() {
   try {
-    const user = await resolveSessionUser();
+    const user = await resolveAuditSessionUser();
     if (!user) return unauthorized();
     if (!(await canAuditAgents(user.email)) || !(await getAuditScope(user.email)).all)
       return jsonNoStore({ error: "Esta información solo la ve la administración." }, { status: 403 });

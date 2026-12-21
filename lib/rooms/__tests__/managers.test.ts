@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseRooms, toPublicRooms, DEFAULT_SITE_NAME } from '../config';
+import { BOOKING_CANCELLERS, canCancelAnyBooking, validateCancelReason } from '../managers';
 import { ROOM_MANAGERS, canManageRooms, validateNewRoom, validateRoomUpdate } from '../managers';
 
 describe('room managers', () => {
@@ -36,6 +37,27 @@ describe('new room validation', () => {
     expect(validateNewRoom({ ...ok, windowDays: 0 })).toMatch(/ventana/);
     expect(validateNewRoom({ ...ok, windowDays: 2.5 })).toMatch(/ventana/);
     expect(validateNewRoom({ ...ok, windowDays: 365 })).toMatchObject({ windowDays: 365 });
+  });
+});
+
+describe('booking cancellers', () => {
+  it('Cristian, Nicolás and Brenda can cancel any booking', () => {
+    expect([...BOOKING_CANCELLERS].sort()).toEqual([
+      'brenda.sanabria@gsslatam.com',
+      'cristian.baldion@gsslatam.com',
+      'nicolas.rivera@gsslatam.com',
+    ]);
+    expect(canCancelAnyBooking('Brenda.Sanabria@gsslatam.com')).toBe(true);
+    expect(canCancelAnyBooking('someone@gsslatam.com')).toBe(false);
+  });
+  it('Brenda cancels but does not manage rooms', () => {
+    expect(canManageRooms('brenda.sanabria@gsslatam.com')).toBe(false);
+  });
+  it('reason is required and normalized', () => {
+    expect(validateCancelReason('  ')).toMatch(/motivo/);
+    expect(validateCancelReason('ok')).toMatch(/motivo/);
+    expect(validateCancelReason(' Visita   de auditoría ')).toEqual({ reason: 'Visita de auditoría' });
+    expect(validateCancelReason('x'.repeat(501))).toMatch(/máximo/);
   });
 });
 

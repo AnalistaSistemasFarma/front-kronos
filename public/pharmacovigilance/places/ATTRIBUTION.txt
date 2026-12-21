@@ -1,0 +1,5 @@
+Municipality and city lists for the pharmacovigilance external form.
+Source: GeoNames (https://www.geonames.org), licensed under Creative Commons Attribution 4.0 (CC BY 4.0).
+Files: admin2Codes.txt, admin1CodesASCII.txt and cities1000.txt, downloaded 2026-12-18.
+Admin2 (municipalities/cantons/districts) for CO, CR, EC, GT, HN, MX, NI, PA, UY, VE; cities1000 for CL and PE; both merged for BO and SV.
+Format: [[name, region], ...]. Names cleaned (prefixes such as "Municipio de" removed).

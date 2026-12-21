@@ -3,6 +3,7 @@ import { withAuth } from 'next-auth/middleware';
 import { isInternalApiPath, isSupplierProtectedPath, SUPPLIER_ROLE } from './lib/proveedor/isolation';
 import { isRetiredApiPath } from './lib/security/retiredRoutes';
 import { PASSWORD_CHANGE_PAGE, accountSecurityGate } from './lib/auth/account-security/middleware-gate';
+import { AGENT_AUDIT_STEP_UP_COOKIE, agentAuditApiGate } from './lib/agent-audit/step-up-gate';
 
 const INTERNAL_PAGES = ['/home', '/dashboard', '/process', '/profile'];
 
@@ -25,7 +26,7 @@ function requiresSessionApi(pathname: string, authorization: string | null): boo
 }
 
 export default withAuth(
-  function middleware(req) {
+  async function middleware(req) {
     const { pathname } = req.nextUrl;
 
     // Rutas retiradas por seguridad (ver lib/security/retiredRoutes.ts): 410 para todos.
@@ -59,6 +60,23 @@ export default withAuth(
     }
     if (gate.action === 'change-password-page') {
       return NextResponse.redirect(new URL(PASSWORD_CHANGE_PAGE, req.url));
+    }
+
+    // Agent audit module (2026-12-17): its API also needs the module PIN unlock (step-up),
+    // on top of the module permission each route checks (lib/agent-audit/step-up-gate.ts).
+    const auditRefusal = await agentAuditApiGate({
+      pathname,
+      authorization: req.headers.get('authorization'),
+      token: req.nextauth.token as Record<string, unknown> | null,
+      unlockCookie: req.cookies.get(AGENT_AUDIT_STEP_UP_COOKIE)?.value,
+      secret: process.env.NEXTAUTH_SECRET,
+      now: Date.now(),
+    });
+    if (auditRefusal) {
+      return NextResponse.json(auditRefusal.body, {
+        status: auditRefusal.status,
+        headers: { 'Cache-Control': 'no-store, max-age=0' },
+      });
     }
 
     const role = req.nextauth.token?.role;

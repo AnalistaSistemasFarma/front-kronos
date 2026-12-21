@@ -1,10 +1,27 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { Loader } from '@mantine/core';
 import { companyLogoSrc } from '@/components/ui/CompanyLogo';
 import styles from './externalForm.module.css';
+import {
+  INITIALS_LABEL,
+  INITIALS_MAX,
+  dateBounds,
+  dateError,
+  isHiddenByAnswers,
+  normalizeInitials,
+} from '@/lib/pharmacovigilance/externalForm';
+import { placesUrl, searchPlaces, type PlaceTuple } from '@/lib/pharmacovigilance/places';
+import {
+  institutionAnswer,
+  matchOption,
+  type BatchOption,
+  type InstitutionOption,
+  type ItemOption,
+} from '@/lib/pharmacovigilance/sapLookups';
+import { SuggestInput, type SuggestOption } from './SuggestInput';
 
 // Public form (no login): shows only the fields of a process marked is_external.
 // Multi-step layout grouped by field labels; advanced types fall back to text.
@@ -34,6 +51,7 @@ interface ExternalFormConfig {
 /* Prefer local landing logos (same as solicitudes). Avoid remote anniversary marks like logofarma25. */
 const FARMALOGICA_LOGO_FALLBACK = '/landing/empresas/farmalogica-icono.png';
 const RYAN_LOGO_FALLBACK = '/landing/empresas/ryan.png';
+const OLP_LOGO_FALLBACK = '/landing/empresas/onelatam-pharma.svg';
 
 type StepDef = {
   key: string;
@@ -81,6 +99,16 @@ const STEP_DEFS: StepDef[] = [
     match: /\b(reportante|profesi[oó]n|instituci[oó]n|tel[eé]fono|correo)\b/i,
   },
 ];
+
+// Pharmacovigilance «smart» fields, matched by label like the steps above.
+const COUNTRY_LABEL = /^\s*pa[ií]s\b/i;
+const MUNICIPALITY_LABEL = /\bmunicipio\b/i;
+const DRUG_LABEL = /nombre del medicamento/i;
+const LOT_LABEL = /n[uú]mero de lote/i;
+const REGISTRATION_LABEL = /registro sanitario/i;
+const DOSE_LABEL = /^\s*dosis\b/i;
+const ROUTE_LABEL = /^\s*v[ií]a de administraci[oó]n/i;
+const INSTITUTION_LABEL = /^\s*instituci[oó]n\b/i;
 
 const LONG_TEXT = /\b(descripci[oó]n|antecedentes|concomitantes|estudios|observaciones)\b/i;
 
@@ -152,6 +180,10 @@ export default function ExternalFormPage() {
   const [submitted, setSubmitted] = useState<number | null>(null);
   const [stepIndex, setStepIndex] = useState(0);
   const [privacyOk, setPrivacyOk] = useState(false);
+  // Product picked from SAP (fills registration, route and suggests lots and dose).
+  const [pickedItem, setPickedItem] = useState<ItemOption | null>(null);
+  const [batches, setBatches] = useState<BatchOption[]>([]);
+  const placesCache = useRef(new Map<string, PlaceTuple[]>());
 
   useEffect(() => {
     if (!id) return;
@@ -182,12 +214,31 @@ export default function ExternalFormPage() {
     };
   }, [id]);
 
+  // Technovigilance (medical devices) uses the same smart form as pharmacovigilance.
+  const isTechnovigilance = /tecno|dispositivo m[eé]dico/i.test(config?.process_name || '');
+  const isPharmacovigilance = isTechnovigilance || /farmaco|evento advers/i.test(config?.process_name || '');
+
+  // Current answer of the first field whose label matches (option label for selects).
+  const answerByLabel = useMemo(() => {
+    const fields = config?.fields || [];
+    return (pattern: RegExp): string | null => {
+      const field = fields.find((f) => pattern.test(f.field_label));
+      if (!field) return null;
+      const v = fieldValues[field.id];
+      if (v === undefined || v === '') return null;
+      if (field.field_type === 'select') return field.options.find((o) => o.id === v)?.option_label ?? null;
+      return String(v);
+    };
+  }, [config, fieldValues]);
+
   const visibleFields = useMemo(() => {
     const selected = new Set<number>();
     const vis: ExternalField[] = [];
     for (const field of config?.fields || []) {
       const visible =
-        field.conditions.length === 0 || field.conditions.some((c) => selected.has(c));
+        (field.conditions.length === 0 || field.conditions.some((c) => selected.has(c))) &&
+        // Smart form: e.g. no pregnancy question for a male patient.
+        !(isPharmacovigilance && isHiddenByAnswers(field.field_label, answerByLabel));
       if (visible) {
         vis.push(field);
         const val = fieldValues[field.id];
@@ -195,35 +246,56 @@ export default function ExternalFormPage() {
       }
     }
     return vis;
-  }, [config, fieldValues]);
+  }, [config, fieldValues, isPharmacovigilance, answerByLabel]);
 
   const steps = useMemo(() => groupFields(visibleFields), [visibleFields]);
   const safeStep = Math.min(stepIndex, Math.max(steps.length - 1, 0));
   const current = steps[safeStep];
   const isLast = safeStep >= steps.length - 1;
   const progressPct = steps.length ? ((safeStep + 1) / steps.length) * 100 : 0;
-  const isPharmacovigilance = /farmaco|evento advers/i.test(config?.process_name || '');
   const companyName = (config?.company_name || '')
     .replace(/\s+S\.?A\.?S?\.?\s*$/i, '')
     .replace(/\s+DE COLOMBIA\s*$/i, '')
     .trim();
   const isFarmalogica = /farmal[oó]gica/i.test(companyName);
   const isRyan = /laboratorios\s*ryan|\bryan\b/i.test(companyName);
-  const brandName = companyName || (isFarmalogica ? 'Farmalógica' : isRyan ? 'Laboratorios Ryan' : 'SynerLink');
-  const brandSub = isPharmacovigilance ? 'Farmacovigilancia' : 'Formulario externo';
-  const kicker = isPharmacovigilance ? 'Reporte de evento adverso' : 'Solicitud externa';
+  const isOlp = /onelatam|one\s*latam|\bolp\b/i.test(companyName);
+  const brandName =
+    companyName ||
+    (isFarmalogica ? 'Farmalógica' : isRyan ? 'Laboratorios Ryan' : isOlp ? 'One Latam Pharma' : 'SynerLink');
+  const brandSub = isTechnovigilance ? 'Tecnovigilancia' : isPharmacovigilance ? 'Farmacovigilancia' : 'Formulario externo';
+  const kicker = isTechnovigilance
+    ? 'Reporte de evento o incidente con dispositivo médico'
+    : isPharmacovigilance
+      ? 'Reporte de evento adverso'
+      : 'Solicitud externa';
   const successTitle = isPharmacovigilance ? 'Reporte enviado' : 'Solicitud enviada';
-  const successLead = isPharmacovigilance
-    ? 'Recibimos su reporte de farmacovigilancia. El equipo lo revisará y hará seguimiento según corresponda.'
-    : 'Hemos recibido su solicitud correctamente. El área encargada la revisará.';
+  const successLead = isTechnovigilance
+    ? 'Recibimos su reporte de tecnovigilancia. El equipo lo revisará y hará seguimiento según corresponda.'
+    : isPharmacovigilance
+      ? 'Recibimos su reporte de farmacovigilancia. El equipo lo revisará y hará seguimiento según corresponda.'
+      : 'Hemos recibido su solicitud correctamente. El área encargada la revisará.';
   const submitLabel = isPharmacovigilance ? 'Enviar reporte' : 'Enviar solicitud';
   const localLogo =
     companyLogoSrc(config?.company_name) ||
-    (isRyan ? RYAN_LOGO_FALLBACK : isFarmalogica ? FARMALOGICA_LOGO_FALLBACK : null);
+    (isOlp
+      ? OLP_LOGO_FALLBACK
+      : isRyan
+        ? RYAN_LOGO_FALLBACK
+        : isFarmalogica
+          ? FARMALOGICA_LOGO_FALLBACK
+          : null);
   // Prefer local brand assets used in solicitudes over company.company_logo (often anniversary SVG).
   const logoFallback = localLogo;
   const logoSrc = localLogo || config?.company_logo || null;
-  const pageClass = `${styles.page}${isRyan ? ` ${styles.themeRyan}` : isFarmalogica ? ` ${styles.themeFarmalogica}` : ''}`;
+  const themeClass = isOlp
+    ? styles.themeOlp
+    : isRyan
+      ? styles.themeRyan
+      : isFarmalogica
+        ? styles.themeFarmalogica
+        : '';
+  const pageClass = `${styles.page}${themeClass ? ` ${themeClass}` : ''}`;
 
   const isMoneyField = (label: string) => /valor a pagar|monto/i.test(label);
 
@@ -245,8 +317,15 @@ export default function ExternalFormPage() {
   const validateFields = (fields: ExternalField[]) => {
     const errors: Record<number, string> = {};
     for (const field of fields) {
-      if (!field.required) continue;
       const val = fieldValues[field.id];
+      if (isPharmacovigilance && field.field_type === 'date' && typeof val === 'string') {
+        const dateErr = dateError(val, dateBounds(field.field_label, answerByLabel));
+        if (dateErr) {
+          errors[field.id] = dateErr;
+          continue;
+        }
+      }
+      if (!field.required) continue;
       const empty = val === undefined || val === null || val === '';
       if (empty) {
         errors[field.id] =
@@ -330,6 +409,201 @@ export default function ExternalFormPage() {
     }
   };
 
+  const fieldByLabel = (pattern: RegExp, type?: string) =>
+    (config?.fields || []).find((f) => pattern.test(f.field_label) && (!type || f.field_type === type)) ?? null;
+
+  const lookupSap = async <T,>(params: Record<string, string>): Promise<T[]> => {
+    const res = await fetch(`/api/public/external-form/${id}/sap-lookup?${new URLSearchParams(params)}`);
+    if (!res.ok) throw new Error('lookup');
+    const data = (await res.json()) as { results?: T[] };
+    return data.results ?? [];
+  };
+
+  const loadPlaces = async (q: string): Promise<SuggestOption<string>[]> => {
+    const url = placesUrl(answerByLabel(COUNTRY_LABEL));
+    if (!url) return [];
+    let list = placesCache.current.get(url);
+    if (!list) {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('places');
+      list = (await res.json()) as PlaceTuple[];
+      placesCache.current.set(url, list);
+    }
+    return searchPlaces(list, q, 15).map((p) => ({ key: p.label, label: p.name, sub: p.region, data: p.label }));
+  };
+
+  const pickItem = (item: ItemOption) => {
+    setPickedItem(item);
+    setBatches([]);
+    const drug = fieldByLabel(DRUG_LABEL);
+    if (drug) setValue(drug.id, item.name);
+    const reg = fieldByLabel(REGISTRATION_LABEL);
+    if (reg && item.sanitaryRegistration) setValue(reg.id, item.sanitaryRegistration);
+    const route = fieldByLabel(ROUTE_LABEL, 'select');
+    if (route && item.route && fieldValues[route.id] === undefined) {
+      const opt = matchOption(route.options, item.route);
+      if (opt) setValue(route.id, opt.id);
+    }
+    if (item.code) {
+      lookupSap<BatchOption>({ kind: 'batch', itemCode: item.code })
+        .then(setBatches)
+        .catch(() => setBatches([]));
+    }
+  };
+
+  // Dose ideas from the product data (the reporter can always type another).
+  const doseHints = pickedItem
+    ? [pickedItem.strength, pickedItem.dosageForm && `1 ${pickedItem.dosageForm.toLowerCase()}`].filter(Boolean)
+    : [];
+
+  const renderSmartField = (
+    field: ExternalField,
+    raw: number | string | undefined,
+    err: string | undefined,
+    wrapClass: string | undefined
+  ) => {
+    const label = field.field_label;
+    const text = typeof raw === 'string' ? raw : '';
+    const head = (
+      <label className={styles.fieldLabel} htmlFor={`ef-${field.id}`}>
+        {label}
+        {field.required ? <span className={styles.req}>*</span> : null}
+      </label>
+    );
+    const tail = (hint?: string) => (
+      <>
+        {hint ? <div className={styles.fieldHint}>{hint}</div> : null}
+        {err ? <div className={styles.errorText}>{err}</div> : null}
+      </>
+    );
+
+    if (MUNICIPALITY_LABEL.test(label)) {
+      const country = answerByLabel(COUNTRY_LABEL);
+      const hasList = Boolean(placesUrl(country));
+      return (
+        <div key={field.id} className={wrapClass}>
+          {head}
+          <SuggestInput<string>
+            id={`ef-${field.id}`}
+            value={text}
+            minChars={2}
+            invalid={Boolean(err)}
+            placeholder={country ? 'Escriba para buscar…' : 'Elija primero el país'}
+            onChange={(v) => setValue(field.id, v)}
+            onPick={(o) => setValue(field.id, o.data)}
+            load={hasList ? loadPlaces : async () => []}
+          />
+          {tail(country && !hasList ? 'Escriba el municipio o ciudad.' : undefined)}
+        </div>
+      );
+    }
+
+    if (DRUG_LABEL.test(label)) {
+      return (
+        <div key={field.id} className={wrapClass}>
+          {head}
+          <SuggestInput<ItemOption>
+            id={`ef-${field.id}`}
+            value={text}
+            invalid={Boolean(err)}
+            placeholder="Escriba el nombre o código del producto"
+            onChange={(v) => {
+              setValue(field.id, v);
+              if (pickedItem && v !== pickedItem.name) {
+                setPickedItem(null);
+                setBatches([]);
+              }
+            }}
+            onPick={(o) => pickItem(o.data)}
+            load={async (q) =>
+              (await lookupSap<ItemOption>({ kind: 'item', q })).map((it) => ({
+                key: it.code,
+                label: it.name,
+                sub: [it.code, it.sanitaryRegistration && `Reg. ${it.sanitaryRegistration}`, it.strength]
+                  .filter(Boolean)
+                  .join(' · '),
+                data: it,
+              }))
+            }
+          />
+          {tail(
+            pickedItem
+              ? [pickedItem.activeIngredient, pickedItem.dosageForm, pickedItem.presentation].filter(Boolean).join(' · ') ||
+                  undefined
+              : 'Al elegir el producto se llenan el registro sanitario y la vía, y se sugieren los lotes.'
+          )}
+        </div>
+      );
+    }
+
+    if (LOT_LABEL.test(label) || DOSE_LABEL.test(label)) {
+      const isLot = LOT_LABEL.test(label);
+      const listId = `ef-${field.id}-options`;
+      const hasOptions = isLot ? batches.length > 0 : doseHints.length > 0;
+      return (
+        <div key={field.id} className={wrapClass}>
+          {head}
+          <input
+            id={`ef-${field.id}`}
+            className={`${styles.control} ${err ? styles.invalid : ''}`}
+            type="text"
+            autoComplete="off"
+            list={hasOptions ? listId : undefined}
+            required={field.required}
+            value={text}
+            onChange={(e) => setValue(field.id, e.currentTarget.value)}
+            placeholder={isLot ? (hasOptions ? 'Elija o escriba el lote' : 'Ingrese el lote') : 'Ej.: 500 mg'}
+          />
+          {hasOptions ? (
+            <datalist id={listId}>
+              {isLot
+                ? batches.map((b) => (
+                    <option key={b.batch} value={b.batch}>
+                      {b.expirationDate ? `Vence ${b.expirationDate}` : ''}
+                    </option>
+                  ))
+                : doseHints.map((d) => <option key={d} value={d} />)}
+            </datalist>
+          ) : null}
+          {tail(
+            isLot && hasOptions
+              ? 'Lotes del producto elegido. Si no aparece, escríbalo como está en la caja.'
+              : !isLot && hasOptions
+                ? 'Sugerencias según el producto elegido.'
+                : undefined
+          )}
+        </div>
+      );
+    }
+
+    if (INSTITUTION_LABEL.test(label)) {
+      return (
+        <div key={field.id} className={wrapClass}>
+          {head}
+          <SuggestInput<InstitutionOption>
+            id={`ef-${field.id}`}
+            value={text}
+            invalid={Boolean(err)}
+            placeholder="Escriba el nombre de la institución"
+            onChange={(v) => setValue(field.id, v)}
+            onPick={(o) => setValue(field.id, institutionAnswer(o.data))}
+            load={async (q) =>
+              (await lookupSap<InstitutionOption>({ kind: 'institution', q })).map((i, idx) => ({
+                key: `${i.name}-${idx}`,
+                label: i.name,
+                sub: i.city,
+                data: i,
+              }))
+            }
+          />
+          {tail('Si no aparece, escríbala a mano.')}
+        </div>
+      );
+    }
+
+    return null;
+  };
+
   const renderField = (field: ExternalField) => {
     const raw = fieldValues[field.id];
     const err = formErrors[field.id];
@@ -352,9 +626,14 @@ export default function ExternalFormPage() {
             className={`${styles.select} ${err ? styles.invalid : ''}`}
             required={field.required}
             value={typeof raw === 'number' ? String(raw) : ''}
-            onChange={(e) =>
-              setValue(field.id, e.target.value ? parseInt(e.target.value, 10) : undefined)
-            }
+            onChange={(e) => {
+              setValue(field.id, e.target.value ? parseInt(e.target.value, 10) : undefined);
+              // A new country invalidates the municipality typed for the previous one.
+              if (isPharmacovigilance && COUNTRY_LABEL.test(field.field_label)) {
+                const muni = fieldByLabel(MUNICIPALITY_LABEL);
+                if (muni) setValue(muni.id, undefined);
+              }
+            }}
           >
             <option value="">Seleccione una opción</option>
             {field.options.map((o) => (
@@ -390,6 +669,8 @@ export default function ExternalFormPage() {
     }
 
     if (field.field_type === 'date') {
+      // Pharmacovigilance dates cannot be in the future (end of treatment not before its start).
+      const bounds = isPharmacovigilance ? dateBounds(field.field_label, answerByLabel) : null;
       return (
         <div key={field.id} className={wrapClass}>
           {label}
@@ -397,6 +678,8 @@ export default function ExternalFormPage() {
             id={`ef-${field.id}`}
             className={`${styles.control} ${err ? styles.invalid : ''}`}
             type="date"
+            min={bounds?.min}
+            max={bounds?.max}
             required={field.required}
             value={typeof raw === 'string' ? raw : ''}
             onChange={(e) => setValue(field.id, e.currentTarget.value)}
@@ -418,6 +701,32 @@ export default function ExternalFormPage() {
             onChange={(e) => setValue(field.id, e.currentTarget.value)}
             placeholder="Escriba aquí…"
           />
+          {err ? <div className={styles.errorText}>{err}</div> : null}
+        </div>
+      );
+    }
+
+    const smart = isPharmacovigilance ? renderSmartField(field, raw, err, wrapClass) : null;
+    if (smart) return smart;
+
+    if (isPharmacovigilance && INITIALS_LABEL.test(field.field_label)) {
+      return (
+        <div key={field.id} className={wrapClass}>
+          {label}
+          <input
+            id={`ef-${field.id}`}
+            className={`${styles.control} ${err ? styles.invalid : ''}`}
+            type="text"
+            autoComplete="off"
+            maxLength={INITIALS_MAX}
+            required={field.required}
+            value={typeof raw === 'string' ? raw : ''}
+            onChange={(e) => setValue(field.id, normalizeInitials(e.currentTarget.value))}
+            placeholder="Ingrese las primeras letras del nombre y apellidos"
+          />
+          <div className={styles.fieldHint}>
+            Ejemplo: Pedro Alfonso Fernández → PAF. Máximo {INITIALS_MAX} letras.
+          </div>
           {err ? <div className={styles.errorText}>{err}</div> : null}
         </div>
       );

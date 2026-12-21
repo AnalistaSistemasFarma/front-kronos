@@ -59,6 +59,8 @@ export default defineConfig({
       'app/api/virtual-warehouses/**/*.test.ts',
       // `app/api/pharmacovigilance/**`: pharmacovigilance requests module (subprocess per company, 2026-12-15).
       'app/api/pharmacovigilance/**/*.test.ts',
+      // `app/api/security/**`: agent audit module PIN unlock (step-up, lockout, attempt log, 2026-12-17).
+      'app/api/security/**/*.test.ts',
       'components/sgc/**/*.test.ts',
       // Medidor del consumo de Anthropic en Proyectos (render del marcado, 2026-10-22).
       'components/proyectos/**/*.test.ts',
@@ -138,6 +140,8 @@ export default defineConfig({
         'lib/virtual-warehouse/geometry.ts',
         'lib/virtual-warehouse/rules.ts',
         'app/api/virtual-warehouses/**/route.ts',
+        // Projects (2026-12-17): manual order of the project files (pure rules).
+        'lib/proyectos/file-order.ts',
       ],
       exclude: [
         '**/__tests__/**',

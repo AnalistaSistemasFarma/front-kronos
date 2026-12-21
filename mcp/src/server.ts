@@ -25,7 +25,9 @@ export const KNOWN_TOOLS: ReadonlySet<string> = new Set([
   ...TOOL_CAPABILITIES.usuarios,
   ...TOOL_CAPABILITIES.agentMessage,
   ...TOOL_CAPABILITIES.salesOffer,
+  ...TOOL_CAPABILITIES.ticketCreate,
   ...TOOL_CAPABILITIES.dashboards,
+  ...TOOL_CAPABILITIES.projectAdmin,
 ]);
 
 /**
@@ -50,7 +52,7 @@ export function calledToolNames(body: unknown): string[] {
  * hizo en sus proyectos; lo consulta con las herramientas de lectura en modo «turno».
  */
 export const INSTRUCCION_PROYECTOS_CHAT =
-  'PROYECTOS: si en su chat normal le preguntan por trabajo de un proyecto de SynerLink (lo que se habló, lo que entregó, un PR), consúltelo con proyectos_listar, proyecto_historial, proyecto_detalle y proyecto_prs pasando conversation_id y message_id del mensaje que está atendiendo; no niegue lo que hizo en un proyecto. Desde el chat normal solo se lee: el código y los PR solo se hacen dentro del proyecto.';
+  'PROYECTOS: si en su chat normal le preguntan por trabajo de un proyecto de SynerLink (lo que se habló, lo que entregó, un PR), consúltelo con proyectos_listar, proyecto_historial, proyecto_detalle y proyecto_prs pasando conversation_id y message_id del mensaje que está atendiendo; no niegue lo que hizo en un proyecto. El código y los PR solo se hacen dentro del proyecto. ADMINISTRAR un proyecto (fechas, estado, avance, prioridad, descripción, miembros) solo con proyecto_actualizar y proyecto_miembros si los tiene, cuando la persona lo pida: primero la vista previa y la ApprovalCard; aplique (confirm=true) solo con el message_id de la respuesta de la persona al botón. Nunca por iniciativa propia.';
 
 /** Construye una instancia de McpServer ya configurada para un alcance. */
 export function buildMcpServer(

@@ -27,6 +27,8 @@ export interface DbApiKeyEntry {
   allowedTools: string[];
   /** Client in write mode (api_client.access_mode = 'escritura'): enables the default dashboard_save. */
   canWrite?: boolean;
+  /** Loaded permissions whose catalog access_kind is 'escritura' (see dbClientGetsDefaultDashboardSave in auth.ts). */
+  writeTools?: string[];
   /** Vencimiento de la llave (null/ausente = no vence). Se revisa en CADA petición, no solo al recargar. */
   expiresAt?: Date | null;
 }
@@ -86,8 +88,8 @@ export async function loadDbApiKeys(): Promise<DbApiKeyEntry[]> {
       INNER JOIN dbo.api_client c ON c.id_api_client = cc.id_api_client
      WHERE c.active = 1
   `);
-  const permissions = await queryReadOnly<{ id_api_client: number; permission_code: string }>(Prisma.sql`
-    SELECT cp.id_api_client, cp.permission_code
+  const permissions = await queryReadOnly<{ id_api_client: number; permission_code: string; access_kind?: string | null }>(Prisma.sql`
+    SELECT cp.id_api_client, cp.permission_code, p.access_kind
       FROM dbo.api_client_permission cp
       INNER JOIN dbo.api_permission p ON p.code = cp.permission_code
       INNER JOIN dbo.api_client c ON c.id_api_client = cp.id_api_client
@@ -104,10 +106,16 @@ export async function loadDbApiKeys(): Promise<DbApiKeyEntry[]> {
     companiesByClient.set(row.id_api_client, list);
   }
   const permissionsByClient = new Map<number, string[]>();
+  const writeToolsByClient = new Map<number, string[]>();
   for (const row of permissions) {
     const list = permissionsByClient.get(row.id_api_client) ?? [];
     list.push(row.permission_code);
     permissionsByClient.set(row.id_api_client, list);
+    if (String(row.access_kind ?? '').trim().toLowerCase() === 'escritura') {
+      const writes = writeToolsByClient.get(row.id_api_client) ?? [];
+      writes.push(row.permission_code);
+      writeToolsByClient.set(row.id_api_client, writes);
+    }
   }
 
   return keys.map((k) => ({
@@ -121,6 +129,7 @@ export async function loadDbApiKeys(): Promise<DbApiKeyEntry[]> {
     allowedTools: permissionsByClient.get(k.id_api_client) ?? [],
     expiresAt: k.expires_at,
     canWrite: k.can_write === true || Number(k.can_write) === 1,
+    writeTools: writeToolsByClient.get(k.id_api_client) ?? [],
   }));
 }
 

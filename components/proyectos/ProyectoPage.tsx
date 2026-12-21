@@ -315,6 +315,21 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
 
   const base = `/api/proyectos/${idProject}`;
 
+  // Manual order of the files (2026-12-17): shown at once, saved for every member; on error it reloads.
+  const reorderFiles = async (fileIds: number[]) => {
+    setProyecto((p) => {
+      if (!p) return p;
+      const byId = new Map(p.files.map((f) => [f.id, f]));
+      const files = fileIds.map((id) => byId.get(id)).filter((f): f is ProyectoDetalleDto['files'][number] => f !== undefined);
+      return files.length === p.files.length ? { ...p, files } : p;
+    });
+    const r = await apiSend('PUT', `${base}/archivos/order`, { fileIds }, 'No se pudo guardar el orden de los archivos.');
+    if (!r.ok) {
+      avisar({ tipo: 'error', texto: r.error });
+      await cargar();
+    }
+  };
+
   // 2026-11-06: los archivos van por lotes (5 por envío, el máximo del servidor) y cada lote a su carpeta.
   const subirArchivos = (lotes: LoteArchivos[]) => {
     const total = lotes.reduce((n, l) => n + l.files.length, 0);
@@ -529,6 +544,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
               })
             }
             onMover={(id, folder) => void accion(() => apiSend('PATCH', `${base}/archivos/${id}`, { folder }, 'No se pudo mover el archivo.'), 'Archivo movido.')}
+            onReorder={(fileIds) => void reorderFiles(fileIds)}
           />
         );
       case 'miembros':
@@ -832,7 +848,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
         <Encabezado
           titulo={proyecto?.name ?? 'Proyecto'}
           derecha={
-            <Group gap='xs' wrap='nowrap' style={{ flexShrink: 0 }}>
+            <Group gap='xs' wrap='nowrap' className={css.headerActions}>
               <Tooltip
                 label={
                   sidebarOpen
@@ -851,11 +867,14 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
                   onClick={toggleSidebar}
                   aria-expanded={sidebarOpen}
                   data-testid='proyecto-toggle-sidebar'
+                  style={{ flexShrink: 0 }}
                 >
                   {sidebarOpen ? 'Ocultar menú' : 'Menú'}
                 </Button>
               </Tooltip>
-              <MedidorConsumo agentes={consumo} cargado={consumoCargado} />
+              <div className={css.headerMeter}>
+                <MedidorConsumo agentes={consumo} cargado={consumoCargado} />
+              </div>
             </Group>
           }
         />

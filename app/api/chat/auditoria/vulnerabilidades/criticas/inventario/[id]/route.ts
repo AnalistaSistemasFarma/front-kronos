@@ -1,12 +1,13 @@
 import { canAuditAgents, getAuditScope } from "../../../../../../../../lib/chat/audit-access";
-import { badRequest, jsonNoStore, resolveSessionUser, serverError, unauthorized } from "../../../../../../../../lib/chat/http";
+import { badRequest, jsonNoStore, serverError, unauthorized } from "../../../../../../../../lib/chat/http";
+import { resolveAuditSessionUser } from "../../../../../../../../lib/agent-audit/step-up";
 import { deleteItem, ThreatsUnavailable, updateItem } from "../../../../../../../../lib/agent-audit/threats-db";
 import { InventoryValidationError, parseInventoryInput } from "../../../../../../../../lib/agent-audit/threats-rules";
 
 export const dynamic = "force-dynamic";
 
 async function guard(ctx: { params: Promise<{ id: string }> }) {
-  const user = await resolveSessionUser();
+  const user = await resolveAuditSessionUser();
   if (!user) return { error: unauthorized() };
   if (!(await canAuditAgents(user.email)) || !(await getAuditScope(user.email)).all)
     return { error: jsonNoStore({ error: "Solo la administración edita el inventario." }, { status: 403 }) };

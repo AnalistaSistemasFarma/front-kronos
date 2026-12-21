@@ -4,7 +4,7 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Alert, Anchor, Badge, Button, Card, FileInput, Grid, Group, Loader, NumberInput, Stack, Table, Text, TextInput, Textarea } from '@mantine/core';
 import SgcSelect from '../../../../../components/sgc/SgcSelect';
-import { IconAlertTriangle, IconCheck, IconFiles, IconFileSpreadsheet, IconFileTypePdf, IconFileTypeDoc, IconLock, IconUpload } from '@tabler/icons-react';
+import { IconAlertTriangle, IconCheck, IconFiles, IconFileSpreadsheet, IconFileTypePdf, IconFileTypeDoc, IconLock, IconUpload, IconFileUpload } from '@tabler/icons-react';
 import SgcBulkFilesModal from '../../../../../components/sgc/SgcBulkFilesModal';
 import SgcMasterListImportModal from '../../../../../components/sgc/SgcMasterListImportModal';
 import SgcShell from '../../../../../components/sgc/SgcShell';
@@ -376,7 +376,8 @@ function Carga({ company }: { company: SgcCompanyAccess }) {
 
 export default function CargaDocumentosPage() {
   return (
-    <SgcShell section='Carga de documentos vigentes' subtitle='Alta administrativa por Aseguramiento de Calidad' requireQuality>
+    <SgcShell
+      icon={<IconFileUpload size={24} stroke={2} />} section='Carga de documentos vigentes' subtitle='Alta administrativa por Aseguramiento de Calidad' requireQuality>
       {(company) => <Carga company={company} />}
     </SgcShell>
   );

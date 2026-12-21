@@ -16,6 +16,7 @@
  *   4. Publica la respuesta en el hilo, deja el indicador en reposo, reporta
  *      el consumo y confirma (ack) los mensajes atendidos.
  */
+import { turnReferenceLine } from './turn-reference.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -546,7 +547,7 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
         log: (m) => log(`conversación ${idConversation}: ${m}`),
       });
 
-      const promptTurno = nativo?.prompt ?? armarPrompt(lote, adjuntos, (completo ? encabezadoMensajeCompleto(completo.autores) : '') + encabezadoObjetivo(objetivo) + textoFallosDescarga(fallosDescarga));
+      const promptTurno = nativo?.prompt ?? armarPrompt(lote, adjuntos, (completo ? encabezadoMensajeCompleto(completo.autores) : '') + turnReferenceLine(idConversation, lote) + encabezadoObjetivo(objetivo) + textoFallosDescarga(fallosDescarga));
       // Recuperación al reiniciar: en una sesión NUEVA de un hilo que ya tenía mensajes, el
       // primer turno lleva los últimos mensajes anteriores (no tras /clear ni con comandos nativos).
       const conRecuperacion = (sesion, prompt) => {

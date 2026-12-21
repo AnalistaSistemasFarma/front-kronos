@@ -68,7 +68,7 @@ describe('ProyectoPage: la píldora va en la barra superior, fija y para todos l
     expect(usos).toHaveLength(3);
     // Desktop: on the right of the breadcrumb, next to the «Menú» button that hides the left panel.
     expect(fuente).toMatch(
-      /<Encabezado\s+titulo=\{proyecto\?\.name \?\? 'Proyecto'\}\s+derecha=\{\s*<Group[\s\S]{0,1200}?<MedidorConsumo agentes=\{consumo\} cargado=\{consumoCargado\} \/>\s*<\/Group>\s*\}\s*\/>/
+      /<Encabezado\s+titulo=\{proyecto\?\.name \?\? 'Proyecto'\}\s+derecha=\{\s*<Group[\s\S]{0,1200}?<div className=\{css\.headerMeter\}>\s*<MedidorConsumo agentes=\{consumo\} cargado=\{consumoCargado\} \/>\s*<\/div>\s*<\/Group>\s*\}\s*\/>/
     );
     expect(fuente.match(/className=\{css\.medidorMovil\}/g)).toHaveLength(2);
   });
