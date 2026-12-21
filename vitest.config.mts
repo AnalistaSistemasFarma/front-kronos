@@ -138,6 +138,8 @@ export default defineConfig({
         'lib/virtual-warehouse/geometry.ts',
         'lib/virtual-warehouse/rules.ts',
         'app/api/virtual-warehouses/**/route.ts',
+        // Projects (2026-12-17): manual order of the project files (pure rules).
+        'lib/proyectos/file-order.ts',
       ],
       exclude: [
         '**/__tests__/**',

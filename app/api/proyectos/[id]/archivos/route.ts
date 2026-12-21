@@ -7,6 +7,7 @@ import { archivedProject, guardProject } from '../../../../../lib/chat/projects-
 import { capabilitiesFor, MAX_PROJECT_FILES } from '../../../../../lib/chat/projects-rules';
 import { CarpetaInvalida, normalizarCarpeta } from '../../../../../lib/proyectos/carpetas';
 import { asegurarCarpetas } from '../../../../../lib/proyectos/carpetas-db';
+import { nextSortOrders } from '../../../../../lib/proyectos/file-order';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,7 +50,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (!collected.ok) return badRequest(collected.error);
     if (collected.files.length === 0) return badRequest('No llegó ningún archivo.');
 
-    const actuales = await prisma.chatProjectFile.count({ where: { id_project: guard.project.idProject } });
+    // Count and highest manual order in one query (2026-12-17): once the project has an order, new files go last.
+    const stats = await prisma.chatProjectFile.aggregate({
+      where: { id_project: guard.project.idProject },
+      _count: { _all: true },
+      _max: { sort_order: true },
+    });
+    const actuales = stats._count._all;
     if (actuales + collected.files.length > MAX_PROJECT_FILES) {
       return badRequest(`Un proyecto admite máximo ${MAX_PROJECT_FILES} archivos.`);
     }
@@ -63,9 +70,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     await asegurarCarpetas(prisma, guard.project.idProject, [folder], guard.user.id);
+    const orders = nextSortOrders(stats._max.sort_order, subidos.length);
     await prisma.$transaction([
       prisma.chatProjectFile.createMany({
-        data: subidos.map((f) => ({
+        data: subidos.map((f, i) => ({
           id_project: guard.project.idProject,
           file_name: f.file_name,
           content_type: f.content_type,
@@ -73,6 +81,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           onedrive_item_id: f.onedrive_item_id,
           uploaded_by: guard.user.id,
           folder_path: folder,
+          sort_order: orders[i],
         })),
       }),
       // Cambia la "versión" del proyecto: el puente vuelve a sincronizar.

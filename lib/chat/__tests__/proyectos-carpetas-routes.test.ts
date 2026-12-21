@@ -14,6 +14,7 @@ const db = vi.hoisted(() => ({
   files: [] as { id_project_file: number; folder_path: string | null; uploaded_by: string | null }[],
   createdFiles: [] as unknown[],
   updates: [] as unknown[],
+  maxSortOrder: null as number | null,
 }));
 
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
@@ -35,7 +36,7 @@ vi.mock('../../prisma', () => ({
       }),
     },
     chatProjectFile: {
-      count: vi.fn(async () => db.files.length),
+      aggregate: vi.fn(async () => ({ _count: { _all: db.files.length }, _max: { sort_order: db.maxSortOrder } })),
       findMany: vi.fn(async () => db.files.filter((f) => f.folder_path).map((f) => ({ folder_path: f.folder_path }))),
       findFirst: vi.fn(async (q: { where: { id_project_file: number } }) => db.files.find((f) => f.id_project_file === q.where.id_project_file) ?? null),
       createMany: vi.fn(async (q: { data: unknown[] }) => {
@@ -81,6 +82,7 @@ beforeEach(() => {
   db.files = [];
   db.createdFiles = [];
   db.updates = [];
+  db.maxSortOrder = null;
   sessionUser.mockResolvedValue({ id: 'u-juan', email: 'juan.mora@gsslatam.com' });
 });
 
@@ -107,6 +109,15 @@ describe('Carpetas de los Archivos del proyecto', () => {
     expect((await subirArchivos(multipart({}, ['raiz.pdf']), params())).status).toBe(201);
     expect(db.createdFiles.at(-1)).toMatchObject({ folder_path: null });
     expect((await subirArchivos(multipart({ folder: 'A/../B' }, ['x.pdf']), params())).status).toBe(400);
+  });
+
+  it('manual order (2026-12-17): never ordered = NULL; once ordered, new uploads go last', async () => {
+    resolveProject.mockResolvedValue(proyecto('editor'));
+    expect((await subirArchivos(multipart({}, ['a.pdf']), params())).status).toBe(201);
+    expect(db.createdFiles.at(-1)).toMatchObject({ sort_order: null });
+    db.maxSortOrder = 4;
+    expect((await subirArchivos(multipart({}, ['b.pdf', 'c.pdf']), params())).status).toBe(201);
+    expect(db.createdFiles.slice(-2)).toEqual([expect.objectContaining({ file_name: 'b.pdf', sort_order: 5 }), expect.objectContaining({ file_name: 'c.pdf', sort_order: 6 })]);
   });
 
   it('mover un archivo: el que lo cargó o el dueño; a la raíz con carpeta vacía', async () => {
