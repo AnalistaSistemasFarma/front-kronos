@@ -95,11 +95,40 @@ async function sessionFor(idCompany: number, fresh = false): Promise<SapSession>
   return session;
 }
 
+/** After a network failure SAP is not tried again for a while: the form must not hang on every key. */
+const UNREACHABLE_COOLDOWN_MS = 2 * 60_000;
+const unreachableUntil = new Map<number, number>();
+/** A lookup answers within this time or counts as unreachable (the OS connect timeout is ~30 s). */
+const LOOKUP_TIMEOUT_MS = 8_000;
+
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('SAP lookup timeout')), ms);
+  });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+
 async function readSap<T>(idCompany: number, path: string): Promise<T> {
+  if ((unreachableUntil.get(idCompany) ?? 0) > Date.now()) {
+    throw new LookupError('La búsqueda en SAP no está disponible.', 503);
+  }
+  const attempt = async () => {
+    try {
+      return await sapGet<T>(await sessionFor(idCompany), path);
+    } catch (e) {
+      if (e instanceof SapError && e.status === 401) return await sapGet<T>(await sessionFor(idCompany, true), path);
+      throw e;
+    }
+  };
   try {
-    return await sapGet<T>(await sessionFor(idCompany), path);
+    return await withTimeout(attempt(), LOOKUP_TIMEOUT_MS);
   } catch (e) {
-    if (e instanceof SapError && e.status === 401) return sapGet<T>(await sessionFor(idCompany, true), path);
+    // No HTTP answer (timeout, refused, DNS): SAP is unreachable from this server.
+    if (!(e instanceof SapError) && !(e instanceof LookupError)) {
+      unreachableUntil.set(idCompany, Date.now() + UNREACHABLE_COOLDOWN_MS);
+      sessions.delete(idCompany);
+    }
     throw e;
   }
 }
