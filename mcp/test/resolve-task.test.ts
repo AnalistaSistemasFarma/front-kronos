@@ -100,6 +100,7 @@ describe('kronos_resolve_task: agents enrolled in the automatic dispatch', () =>
     const base = resolver([], []);
     mock.rawResolvers = [
       (q: CapturedRawQuery) => (/agent_task_dispatch_agent/i.test(q.text) ? (guardRow ? [guardRow] : []) : base(q)),
+      (q: CapturedRawQuery) => (/FROM \[user\] u WHERE u\.id/i.test(q.text) ? [{ ok: 1 }] : undefined),
     ];
     const server = new McpServer({ name: 'test', version: '1.0.0' });
     registerTools(server, { scope: agentScope, audit: noopAudit, maxPageSize: 200, defaultPageSize: 50 });
