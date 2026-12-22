@@ -125,7 +125,7 @@ export function isValidHost(value: string): boolean {
 export interface NocTargetInput {
   kind: NocKind;
   name: string;
-  /** Host / IP for ping and cert; full URL (https://…) for http. */
+  /** Host / IP for ping; host or host:port for cert; full URL (https://…) for http. */
   target: string;
   /** Observaciones (optional, up to 500 characters). */
   notes: string;
@@ -134,6 +134,16 @@ export interface NocTargetInput {
 }
 
 export const NOC_NOTES_MAX = 500;
+
+export const DEFAULT_CERT_PORT = 443;
+
+/** Splits «host» or «host:port» (certificates on other ports, 2026-12-22). Null when not valid. */
+export function parseCertTarget(value: string): { host: string; port: number } | null {
+  const m = /^([^:]+)(?::(\d{1,5}))?$/.exec(value);
+  if (!m || !isValidHost(m[1])) return null;
+  const port = m[2] ? Number(m[2]) : DEFAULT_CERT_PORT;
+  return port >= 1 && port <= 65535 ? { host: m[1], port } : null;
+}
 
 export function validateNocTarget(body: unknown): { ok: true; value: NocTargetInput } | { ok: false; error: string } {
   const src = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
@@ -157,7 +167,13 @@ export function validateNocTarget(body: unknown): { ok: true; value: NocTargetIn
     target = url.toString().slice(0, 300);
   } else {
     target = target.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
-    if (!isValidHost(target)) return { ok: false, error: 'Escriba un nombre de equipo, dominio o IP válido.' };
+    if (kind === 'cert') {
+      const parsed = parseCertTarget(target);
+      if (!parsed) return { ok: false, error: 'Escriba un dominio o IP válido; si no usa el puerto 443, agréguelo (dominio.com:9449).' };
+      target = parsed.port === DEFAULT_CERT_PORT ? parsed.host : `${parsed.host}:${parsed.port}`;
+    } else if (!isValidHost(target)) {
+      return { ok: false, error: 'Escriba un nombre de equipo, dominio o IP válido.' };
+    }
   }
   return { ok: true, value: { kind, name: name || target, target, notes, expiresOn } };
 }

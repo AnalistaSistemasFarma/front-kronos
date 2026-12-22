@@ -303,7 +303,7 @@ export default function NocModal({
                 <TextInput
                   size='xs'
                   label={kind === 'http' ? 'Dirección (URL)' : 'Equipo, dominio o IP'}
-                  placeholder={kind === 'http' ? 'https://www.gsslatam.com' : kind === 'cert' ? 'gsslatam.com' : '10.0.0.10'}
+                  placeholder={kind === 'http' ? 'https://www.gsslatam.com' : kind === 'cert' ? 'gsslatam.com o gsslatam.com:9447' : '10.0.0.10'}
                   value={target}
                   onChange={(e) => setTarget(e.currentTarget.value)}
                   w={260}
@@ -501,7 +501,7 @@ function ServiceDetailModal({
   };
 
   const color = COLOR[target?.status ?? 'unknown'] ?? 'gray';
-  const host = target ? (target.kind === 'http' ? safeHost(target.target) : target.target) : '';
+  const host = target ? (target.kind === 'http' ? safeHost(target.target) : target.target.replace(/:\d+$/, '')) : '';
 
   return (
     <Modal
