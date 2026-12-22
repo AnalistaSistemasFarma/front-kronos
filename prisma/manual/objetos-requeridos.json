@@ -190,6 +190,9 @@
     "it_knowledge_file",
     "it_noc_target",
     "it_noc_check",
-    "it_server_metric"
+    "it_server_metric",
+    "dashboard_fact_slice",
+    "dashboard_load_lease",
+    "dashboard_load_stat"
   ]
 }

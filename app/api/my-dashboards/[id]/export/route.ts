@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
-import { buildDashboardWorkbook, describeFilters } from '../../../../../lib/my-dashboards/export-xlsx';
+import { buildDashboardWorkbook, describeFilters, describeSources } from '../../../../../lib/my-dashboards/export-xlsx';
 import { buildDeckModel, renderDeck } from '../../../../../lib/my-dashboards/export-pptx';
 import { parseDashboardState } from '../../../../../lib/my-dashboards/interactive';
 import { queryPage } from '../../../../../lib/my-dashboards/service';
@@ -43,7 +43,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     const state = parseDashboardState(body);
     const labels: Record<string, string> = Object.fromEntries(result.slicers.map((s) => [s.dimension, s.label]));
     for (const b of result.blocks) if (b.interaction) labels[b.interaction.dimension] ??= b.interaction.dimensionLabel;
-    const filtersText = describeFilters(state, labels);
+    const filtersText = [describeFilters(state, labels), describeSources(result.sources, Date.now())].filter(Boolean).join(' · ');
     const day = new Date().toISOString().slice(0, 10);
 
     if (format === 'pptx') {

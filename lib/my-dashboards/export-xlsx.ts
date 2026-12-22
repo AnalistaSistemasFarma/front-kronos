@@ -7,6 +7,7 @@
  */
 import ExcelJS from 'exceljs';
 import type { InteractiveResult } from './interactive';
+import { dataTime, loadSummary } from './stream';
 
 const MAX_SHEET_NAME = 31;
 
@@ -35,6 +36,14 @@ export function describeFilters(state: { filters: Array<{ dimension: string; val
   ];
   if (state.dateRange) parts.push(`Fechas: ${state.dateRange.from} a ${state.dateRange.to}`);
   return parts.length ? parts.join(' · ') : 'Sin filtros';
+}
+
+/** Time of the exported data and the companies that are missing, for the cover of a file. */
+export function describeSources(sources: InteractiveResult['sources'], now: number): string {
+  const { asOf } = loadSummary(sources);
+  const missing = new Map<string, string[]>();
+  for (const s of sources) for (const c of s.companies) if (c.state === 'failed' && !c.loadedAt && c.name) missing.set(c.name, [...(missing.get(c.name) ?? []), s.label]);
+  return [asOf ? `Datos ${dataTime(asOf, now)}` : '', ...[...missing].map(([company, labels]) => `Sin datos de ${company} en ${[...new Set(labels)].join(', ')}`)].filter(Boolean).join(' · ');
 }
 
 export async function buildDashboardWorkbook(
