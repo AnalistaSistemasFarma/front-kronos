@@ -14,8 +14,8 @@ export const dynamic = 'force-dynamic';
  *   Authorization: Bearer <llave del agente con scope "projects">
  *   { idConversation, items: [{ kind: 'tarea_crear' | 'tarea_editar' | 'files_organize', ... }] }
  *
- * El modelo de una conversación del proyecto escribe sus propuestas en
- * ./trabajo/propuestas-cronograma.json; el PUENTE las lee y las entrega aquí con
+ * The model of a project conversation writes its proposals in
+ * ./trabajo/propuestas-cronograma.json; the BRIDGE reads them and sends them here with
  * its key (the model never sees it). Only tasks and file organization, and NOTHING
  * runs here: an owner or editor confirms each one in the schedule (tasks) or in
  * the Files tab (folders and moves).

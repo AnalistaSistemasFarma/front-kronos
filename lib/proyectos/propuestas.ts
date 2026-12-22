@@ -133,8 +133,8 @@ async function proposalCards(user: ProjectUser, project: ProjectAccess, filas: A
 /* ───────────────────────────── Desde el puente ───────────────────────────── */
 
 /**
- * Propuestas que el modelo de una conversación DEL PROYECTO dejó en
- * ./trabajo/propuestas-cronograma.json. La ruta ya validó la llave del puente
+ * Proposals that the model of a PROJECT conversation left in
+ * ./trabajo/propuestas-cronograma.json. The route already checked the bridge key
  * and the conversation (assertAgentProjectConversation). Only tasks and files.
  */
 export async function crearPropuestasDelPuente(
