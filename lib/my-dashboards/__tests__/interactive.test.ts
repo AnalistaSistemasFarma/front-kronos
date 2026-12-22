@@ -353,7 +353,7 @@ describe('interactive resolution (viewer identity, filters, caps, export)', () =
     const queries = d.events.filter((e) => e.event === 'query');
     expect(queries.filter((q) => q.sourceKey === 'olp_sales_summary')).toHaveLength(1);
     // Only declared fields leave the server (GrossProfit is never in a block).
-    expect(JSON.stringify(r)).not.toMatch(/999|GrossProfit|gross_profit/);
+    expect(JSON.stringify({ ...r, refreshedAt: '' })).not.toMatch(/999|GrossProfit|gross_profit/);
   });
 
   it('a drill path moves one level down and the leaf level cross-filters instead', async () => {
