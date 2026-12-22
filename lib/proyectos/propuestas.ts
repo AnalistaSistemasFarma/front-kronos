@@ -73,7 +73,7 @@ export async function pendingFileProposals(user: ProjectUser, project: ProjectAc
   }));
 }
 
-/** Propuestas PENDIENTES del cronograma tal como las ve esta persona (las de archivos van en Archivos). */
+/** Pending proposals of the schedule as this person sees them (the file ones go in the Files tab). */
 export async function propuestasPendientes(user: ProjectUser, project: ProjectAccess): Promise<PropuestaDto[]> {
   return proposalCards(user, project, await pendingRows(project.idProject, { not: 'files_organize' }));
 }
@@ -135,7 +135,7 @@ async function proposalCards(user: ProjectUser, project: ProjectAccess, filas: A
 /**
  * Propuestas que el modelo de una conversación DEL PROYECTO dejó en
  * ./trabajo/propuestas-cronograma.json. La ruta ya validó la llave del puente
- * y la conversación (assertAgentProjectConversation). Solo tareas y archivos.
+ * and the conversation (assertAgentProjectConversation). Only tasks and files.
  */
 export async function crearPropuestasDelPuente(
   conv: { id: number; idProject: number },
@@ -353,8 +353,8 @@ export async function confirmarPropuesta(user: ProjectUser, project: ProjectAcce
     await contarEnElChat(p, user, `✅ Confirmé la propuesta #${p.id_proposal} en el proyecto ${project.name}: ${p.summary}. ${resultado}`);
     return { resultado };
   } catch (err) {
-    // Vuelve a pendiente para corregir o rechazar. Cada acción es todo o nada, salvo organizar archivos:
-    // lo ya movido se queda y, al confirmar de nuevo, solo se hace lo que falta.
+    // Back to pending, to fix or reject it. Each action is all or nothing, except organizing files:
+    // what already moved stays, and confirming again only does the rest.
     const e = errorDeProyecto(err);
     await prisma.chatProjectProposal
       .update({ where: { id_proposal: p.id_proposal }, data: { status: 'pendiente', decided_by: null, decided_at: null, result: (e?.error ?? 'Error inesperado').slice(0, 500) } })

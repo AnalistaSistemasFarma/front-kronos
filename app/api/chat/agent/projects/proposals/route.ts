@@ -16,9 +16,9 @@ export const dynamic = 'force-dynamic';
  *
  * El modelo de una conversación del proyecto escribe sus propuestas en
  * ./trabajo/propuestas-cronograma.json; el PUENTE las lee y las entrega aquí con
- * su llave (el modelo nunca la ve). Solo tareas y organización de archivos, y
- * NADA se ejecuta: quedan pendientes hasta que un dueño o editor las confirme en
- * el Cronograma (tareas) o en Archivos (carpetas y movimientos).
+ * its key (the model never sees it). Only tasks and file organization, and NOTHING
+ * runs here: an owner or editor confirms each one in the schedule (tasks) or in
+ * the Files tab (folders and moves).
  * Solo la llave del puente y solo conversaciones de proyectos donde ESTE agente
  * está designado; si no, 404.
  */

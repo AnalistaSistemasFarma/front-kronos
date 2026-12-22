@@ -10,9 +10,9 @@
  * Dos orígenes:
  *   'puente' — el modelo de una conversación DEL PROYECTO escribe
  *              ./trabajo/propuestas-cronograma.json; el puente la entrega con
- *              su llave (el modelo nunca la ve). Solo tareas y la organización
- *              de los archivos (carpetas y movimientos, ./file-proposal-rules).
- *              La confirma cualquier dueño o editor.
+ *              its key (the model never sees it). Only tasks and file organization
+ *              (folders and moves, ./file-proposal-rules). Any owner or editor
+ *              confirms it.
  *   'mcp'    — un agente por kronos-mcp, con la CONCESIÓN de 24 h de una
  *              persona (chat_project_grant). La confirma SOLO esa persona.
  */
@@ -40,7 +40,7 @@ export const PROPOSAL_KIND_LABELS: Record<ProposalKind, string> = {
   files_organize: 'Organizar archivos',
 };
 
-/** El puente solo propone tareas (crear o cambiar estado, avance o fechas) y organizar los archivos. */
+/** The bridge only proposes tasks (create, or change status, progress or dates) and file organization. */
 export const PUENTE_KINDS: readonly ProposalKind[] = ['tarea_crear', 'tarea_editar', 'files_organize'];
 
 export type ProposalStatus = 'pendiente' | 'ejecutando' | 'confirmada' | 'rechazada' | 'vencida' | 'fallida';
