@@ -199,7 +199,9 @@ export function decideAgentActions(
 
   for (const d of list) {
     const timeoutMs = (d.responseTimeoutMinutes ?? settings.responseTimeoutMinutes) * MINUTE;
-    const activity = activityOf(d, ctx, owner?.id === d.id);
+    // A task left open frees the turn: later movement of the conversation belongs to other tasks,
+    // so only a step recorded on its own request brings it back.
+    const activity = activityOf(d, ctx, owner?.id === d.id && d.reason !== 'left_open');
 
     if (d.status === 'needs_attention') {
       if (d.reason === 'loop_limit' || d.reason === 'human_only') continue;
