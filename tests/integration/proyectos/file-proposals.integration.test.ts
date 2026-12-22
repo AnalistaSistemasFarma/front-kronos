@@ -71,7 +71,7 @@ describe.skipIf(!url)('Projects · file organization proposals · SQL Server int
     const [card] = await pendingFileProposals(editor, access('editor'));
     expect(card).toMatchObject({
       id: r.creadas[0],
-      puedoConfirmar: true,
+      puedoConfirmar: true, // english-check-ignore: legacy API field
       problem: null,
       newFolders: ['Inputs', 'Tech/Current', 'Context'],
       moves: [{ fileName: 'model.pdf', from: null, to: 'Tech/Current' }, { fileName: 'notes.md', from: null, to: 'Context' }],
