@@ -93,6 +93,8 @@ export const BUSY_STALE_MS = 10 * MINUTE;
 export const LEFT_OPEN_GRACE_MS = 6 * MINUTE;
 /** After a quota renewal the client continues by itself; if it does not, the dispatch is re-sent. */
 export const RESEND_AFTER_RENEWAL_MS = 3 * MINUTE;
+/** A limit measured this soon after a turn ended is what cut the turn; later it is unrelated. */
+export const QUOTA_LAG_MS = 10 * MINUTE;
 export const MAX_RESENDS = 1;
 const BACKOFF_FIRST_MS = 10 * SECOND;
 const BACKOFF_MAX_MS = 120 * SECOND;
@@ -202,7 +204,7 @@ export function decideAgentActions(
     if (d.status === 'needs_attention') {
       if (d.reason === 'loop_limit' || d.reason === 'human_only') continue;
       if (d.notifiedAt) {
-        if (d.reason === 'left_open' && block.exhausted) {
+        if (d.reason === 'left_open' && block.exhausted && d.attentionAt && since(d.attentionAt, now) < QUOTA_LAG_MS) {
           slotTaken = true;
           waitQuota(d);
         } else if (activity && d.attentionAt && activity > d.attentionAt) {
