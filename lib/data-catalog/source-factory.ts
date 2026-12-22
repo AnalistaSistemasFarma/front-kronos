@@ -156,7 +156,8 @@ async function loadCycleRows(companies: ReadonlyArray<{ id: number; name: string
   const rows: Array<Record<string, unknown>> = [];
   for (const s of snapshots) rows.push(...purchaseCycleRows(s.rows, { id: s.companyId, name: names.get(s.companyId)! }, window, localTime(s.refreshedAt)));
   unifyPeople(rows);
-  rows.sort((a, b) => String(b.ChainDate).localeCompare(String(a.ChainDate)));
+  const byDay = (a: Record<string, unknown>, b: Record<string, unknown>) => (a.ChainDate === b.ChainDate ? 0 : String(a.ChainDate) < String(b.ChainDate) ? 1 : -1);
+  rows.sort(byDay);
   return {
     rows,
     // A company without its first run is missing: the block is marked as partial.

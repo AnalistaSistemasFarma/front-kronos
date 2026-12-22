@@ -763,17 +763,16 @@ const nameKey = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]
  * capitals. Each name takes its most frequent spelling; only case, accents and spaces are ignored.
  */
 export function unifyPeople(rows: Array<Record<string, unknown>>): void {
-  const spellings = new Map<string, Map<string, number>>();
-  for (const r of rows) {
-    for (const c of PERSON_COLUMNS) {
-      const name = String(r[c]);
-      const group = spellings.get(nameKey(name)) ?? new Map<string, number>();
-      group.set(name, (group.get(name) ?? 0) + 1);
-      spellings.set(nameKey(name), group);
-    }
+  const counts = new Map<string, number>();
+  for (const r of rows) for (const c of PERSON_COLUMNS) if (typeof r[c] === 'string') counts.set(r[c] as string, (counts.get(r[c] as string) ?? 0) + 1);
+  const best = new Map<string, { name: string; n: number }>();
+  for (const [name, n] of counts) {
+    const key = nameKey(name);
+    const now = best.get(key);
+    if (!now || n > now.n || (n === now.n && name < now.name)) best.set(key, { name, n });
   }
-  const best = new Map([...spellings].map(([k, group]) => [k, [...group].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'es'))[0][0]]));
-  for (const r of rows) for (const c of PERSON_COLUMNS) r[c] = best.get(nameKey(String(r[c])));
+  const spelling = new Map([...counts.keys()].map((name) => [name, best.get(nameKey(name))!.name]));
+  for (const r of rows) for (const c of PERSON_COLUMNS) if (typeof r[c] === 'string') r[c] = spelling.get(r[c] as string);
 }
 
 export interface CycleColumn {

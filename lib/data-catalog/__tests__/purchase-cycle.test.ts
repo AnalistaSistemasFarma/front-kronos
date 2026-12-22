@@ -103,6 +103,9 @@ describe('purchase cycle: timestamps written by SAPSEND', () => {
     const row = (Requester: string) => ({ Requester, Buyer: NO_RECORD, OrderApprover: NO_RECORD, InvoiceApprover: NO_RECORD });
     const rows = [row('Ana Beltrán'), row('Ana beltran'), row('Ana Beltrán'), row('Ana Beltrones')];
     unifyPeople(rows);
+    const empty = [{ Requester: null }];
+    unifyPeople(empty);
+    expect(empty).toEqual([{ Requester: null }]);
     expect(rows.map((r) => r.Requester)).toEqual(['Ana Beltrán', 'Ana Beltrán', 'Ana Beltrán', 'Ana Beltrones']);
   });
   it('reads: validated dates, $orderby in every path, GET entities only', () => {
