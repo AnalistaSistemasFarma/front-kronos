@@ -13,6 +13,8 @@ import {
   type NocOs,
 } from './nocPlatform';
 
+import { checkPorts, describePorts } from './nocPorts';
+
 export { parsePing, parseTrace } from './nocPlatform';
 
 /**
@@ -180,9 +182,22 @@ export async function diagnoseHost(host: string, os: NocOs = currentOs()): Promi
   return { host, ok: pingOk, verdict, steps, ranAt };
 }
 
-/** «Validar servicio» of a monitored service: only ping and tracert to the registered address. */
-export function diagnoseTarget(kind: NocKind, target: string): Promise<DiagnosticResult> {
-  return diagnoseHost(hostOf(kind, target));
+/**
+ * «Validar servicio» of a monitored service: ping and tracert to the registered address and,
+ * when a list of registered ports is given, also its ports (2026-12-22). An open registered
+ * port proves the service is up even when a firewall blocks ping.
+ */
+export async function diagnoseTarget(kind: NocKind, target: string, registeredPorts: number[] | null = null): Promise<DiagnosticResult> {
+  const host = hostOf(kind, target);
+  if (registeredPorts == null || !isValidHost(host)) return diagnoseHost(host);
+  const [base, ports] = await Promise.all([diagnoseHost(host), checkPorts(host, registeredPorts)]);
+  const d = describePorts(ports);
+  const steps = [...base.steps, { command: `puertos ${host}`, ...d }];
+  if (!d.ok) return { ...base, ok: false, verdict: `Falla en puertos: ${d.summary} Ping y ruta: ${base.verdict}`, steps };
+  if (!base.ok && registeredPorts.length) {
+    return { ...base, ok: true, verdict: `Los puertos registrados están abiertos, aunque no responde al ping (puede estar bloqueado). ${d.summary}`, steps };
+  }
+  return { ...base, verdict: `${base.verdict} ${d.summary}`, steps };
 }
 
 export function runCheck(kind: NocKind, target: string): Promise<NocResult> {
