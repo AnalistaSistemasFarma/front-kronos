@@ -100,7 +100,20 @@ test.describe('Chat · stickers animados · escritorio', () => {
     // Arriba, fuera de la vista: solo el cuadro fijo, sin el animado montado.
     await expect(sticker).toHaveAttribute('data-animando', 'false');
     await expect(sticker.locator('.chat-sticker-anim__mov')).toHaveCount(0);
-    await sticker.scrollIntoViewIfNeeded();
+    // Scroll with the mouse wheel, like a person: the thread keeps itself at the
+    // bottom until there is a real gesture, so scrollIntoViewIfNeeded() was undone
+    // by any late layout change and the sticker was off screen again.
+    await hilo(page).hover();
+    await page.mouse.wheel(0, -10_000);
+    await expect(sticker).toBeInViewport();
+    await expect(sticker).toHaveAttribute('data-animando', 'true');
+    // Out of view again: the animated image is unmounted. Back in view: it moves again.
+    await page.mouse.wheel(0, 10_000);
+    await expect(sticker).not.toBeInViewport();
+    await expect(sticker).toHaveAttribute('data-animando', 'false');
+    await expect(sticker.locator('.chat-sticker-anim__mov')).toHaveCount(0);
+    await page.mouse.wheel(0, -10_000);
+    await expect(sticker).toBeInViewport();
     await expect(sticker).toHaveAttribute('data-animando', 'true');
   });
 });
