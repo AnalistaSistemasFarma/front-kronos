@@ -130,6 +130,13 @@ describe('progress and supervision', () => {
     expect(decide([d], ctx(at(8)), at(8))).toEqual([]);
     expect(decide([d], ctx(at(11)), at(11))).toEqual([{ type: 'attention', id: 1, reason: 'left_open', alert: true }]);
   });
+  it('a task left open is not revived by the turn of another task, only by its own request', () => {
+    const left = dispatch({ status: 'needs_attention', reason: 'left_open', notifiedAt: at(1), startedAt: at(2), attentionAt: at(9) });
+    const ctx = online(at(20), { conversation: { state: 'idle', label: null, updatedAt: at(19) } });
+    expect(decide([left], ctx, at(20))).toEqual([]);
+    expect(decide([left, dispatch({ id: 2, createdAt: at(19.5) })], ctx, at(20))).toEqual([{ type: 'send', id: 2, resend: false }]);
+    expect(decide([{ ...left, requestActivityAt: at(18) }], ctx, at(20))).toEqual([{ type: 'activity', id: 1, at: at(18) }]);
+  });
   it('sends nothing more to a silent agent', () => {
     const silent = { ...notified, status: 'needs_attention' as const, reason: 'no_response', attentionAt: at(31), alertedAt: at(31) };
     expect(decide([silent, dispatch({ id: 2, createdAt: at(32) })], online(at(33)), at(33))).toEqual([]);

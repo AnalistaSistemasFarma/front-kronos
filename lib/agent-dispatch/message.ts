@@ -71,7 +71,7 @@ export function alertPayload(input: {
   resumeAt?: Date | null;
 }): { title: string; body: string; url: string } {
   const prefix = input.prefix?.trim() ? `${input.prefix.trim()} · ` : '';
-  const when = input.resumeAt ? ` Reanuda: ${formatBogota(input.resumeAt)}.` : '';
+  const when = input.resumeAt ? ` Reanuda: ${formatBogota(input.resumeAt).replace(/\.$/, '')}.` : '';
   return {
     title: `${prefix}Tarea de ${input.agentName} requiere atención`,
     body: `Solicitud #${input.idRequest}, ${oneLine(input.taskName, 150)}: ${REASON_TEXT[input.reason]}.${when}`,
