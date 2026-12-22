@@ -1093,6 +1093,9 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
         if (!(error instanceof PendingFactsError)) throw error;
         wait = [error.group];
       }
+      // The facts may arrive between the attempt and this line (a static block answers later than it
+      // asked). A settled group does not change again: waiting for it would never end.
+      if (wait.some((g) => g.settled())) continue;
       const changes = wait.map((g) => ({ g, version: g.version() }));
       do {
         await orAborted(Promise.race(wait.map((g) => g.changed())));
