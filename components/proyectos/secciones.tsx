@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type ReactNode } from 'react';
 import {
   ActionIcon,
   Alert,
@@ -347,6 +347,7 @@ export function SeccionArchivos({
   onRenameFolder,
   loadHistory,
   onReorder,
+  proposals,
 }: {
   proyecto: ProyectoDetalleDto;
   subiendo: boolean;
@@ -361,6 +362,8 @@ export function SeccionArchivos({
   loadHistory?: () => Promise<FileEventDto[] | null>;
   /** Saves the manual order (2026-12-17): receives EVERY file id of the project, in the new order. */
   onReorder?: (fileIds: number[]) => void;
+  /** Pending proposals of the agents (FileProposals), above the files. */
+  proposals?: ReactNode;
 }) {
   // Visor del chat (2026-11-05, Nicolás Rivera: «previsualizar y compartir idéntico como lo
   // tenemos en el chat»): al tocar un archivo se abre el visor; Descargar y Compartir van adentro.
@@ -480,6 +483,7 @@ export function SeccionArchivos({
           onClose={() => setVisor(null)}
         />
       )}
+      {proposals}
       <Group justify='space-between' wrap='wrap' gap='xs'>
         <Text size='xs' c='dimmed' style={{ flex: '1 1 220px' }}>
           Base de conocimiento del proyecto: los asistentes los leen en todas sus conversaciones. Organícelos en carpetas

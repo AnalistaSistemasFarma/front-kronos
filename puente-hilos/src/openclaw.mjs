@@ -19,6 +19,7 @@
  * Todo lo de aquí es puro o recibe sus dependencias, para las pruebas (test/openclaw.test.mjs).
  */
 import { PROJECT_ADMIN_RULE } from './turn-reference.mjs';
+import { filesProposalRule } from './project-files.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { constants as FS, copyFileSync, existsSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
@@ -383,6 +384,7 @@ export function textoEncabezadoOpenclaw({ agente, enfoque = null, contexto, ruta
     `- El cronograma no lo cambia usted: si conviene crear o cambiar una tarea, escriba ${path.join(rutas.trabajo, ARCHIVO_PROPUESTAS)} con una lista JSON como [{"kind":"tarea_crear","tarea":{"title":"…","startDate":"AAAA-MM-DD","endDate":"AAAA-MM-DD","responsable":"miembro","status":"pendiente"}}] o [{"kind":"tarea_editar","idTask":12,"tarea":{"status":"en_curso","progress":40}}] (máx. 10). Queda pendiente hasta que un dueño o editor la confirme; dígalo así.`,
     // Project administration with preview + confirmation (turn-reference.mjs, 2026-12-17).
     PROJECT_ADMIN_RULE,
+    filesProposalRule({ listPath: rutas.projectFiles, proposalsPath: path.join(rutas.trabajo, ARCHIVO_PROPUESTAS) }),
     ...(bloquePdf ? [bloquePdf] : []),
     // Código (2026-11-06, openclaw/codigo.mjs): solo con perfil desarrollo y nivel desarrollo en el proyecto.
     ...(bloqueCodigo ? [bloqueCodigo] : ['- En este proyecto no hay código, repositorios ni pases: no los ofrezca.']),
