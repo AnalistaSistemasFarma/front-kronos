@@ -135,8 +135,9 @@ export const dbSliceStore: SliceStore = {
         const ref = byKey.get(row.slice_key.trim());
         if (!ref || !sameScope(row, ref)) continue;
         const loadedAt = Number(row.loaded_ms);
+        // The table is the truth: the copy in memory is used only when it is that same result.
         const hit = memory.get(ref.key);
-        if (hit && hit.loadedAt >= loadedAt) {
+        if (hit?.loadedAt === loadedAt) {
           out.set(ref.key, hit);
           continue;
         }
@@ -149,6 +150,12 @@ export const dbSliceStore: SliceStore = {
         const value: StoredSlice = { set: unpackFacts((await unzip(payload.payload)).toString('utf8')), loadedAt: Number(payload.loaded_ms) };
         memory.put(ref.key, value);
         out.set(ref.key, value);
+      }
+      // Results too large for the table live only in memory.
+      const stored = new Set(found.map((row) => row.slice_key.trim()));
+      for (const r of refs) {
+        const hit = stored.has(r.key) ? undefined : memory.get(r.key);
+        if (hit && hit.loadedAt >= oldest) out.set(r.key, hit);
       }
       return out;
     } catch (error) {

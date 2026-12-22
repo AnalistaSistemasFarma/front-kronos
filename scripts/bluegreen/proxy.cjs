@@ -127,7 +127,11 @@ function forward(req, res, attempt) {
     }
     console.error(`[bluegreen-proxy] ${req.method} ${req.url} -> :${port} ${err.code || err.message}`);
   });
-  req.on('aborted', () => upstream.destroy());
+  // The browser left before the answer ended (closed tab, cancelled fetch, SSE): tell the app, so it
+  // stops working on it. `req` does not report it once the request body was read completely.
+  res.on('close', () => {
+    if (!res.writableFinished) upstream.destroy();
+  });
   req.pipe(upstream);
 }
 
