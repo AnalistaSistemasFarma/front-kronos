@@ -1,21 +1,24 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ActionIcon, Anchor, Badge, Group, Paper, ScrollArea, Skeleton, Stack, Text, ThemeIcon, Tooltip } from '@mantine/core';
+import { ActionIcon, Badge, Group, Paper, ScrollArea, Skeleton, Stack, Text, ThemeIcon, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconRefresh, IconShieldExclamation } from '@tabler/icons-react';
-import type { ThreatFeed } from '../../lib/it-dashboard/threats';
+import type { ThreatFeed, ThreatItem } from '../../lib/it-dashboard/threats';
 import { formatDate } from './assetFormat';
+import ThreatAnalysisModal from './ThreatAnalysisModal';
 
 const REFRESH_MS = 15 * 60 * 1000;
 
 /**
  * Small «Alertas de ciberseguridad» panel (2026-12-10): latest vulnerabilities
  * actively exploited in attacks worldwide (CISA KEV), refreshed every 15 minutes.
+ * A click on an alert opens its impact on each company (2026-12-22).
  */
 export default function ThreatsPanel() {
   const [feed, setFeed] = useState<ThreatFeed | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [selected, setSelected] = useState<ThreatItem | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -72,11 +75,11 @@ export default function ThreatsPanel() {
               <Stack gap={6}>
                 {feed.items.map((t) => (
                   <Tooltip key={t.cve} label={t.description} multiline w={320} withArrow openDelay={300}>
-                    <div>
+                    <UnstyledButton w='100%' onClick={() => setSelected(t)} aria-label={`Analizar ${t.cve}`}>
                       <Group gap={6} wrap='nowrap'>
-                        <Anchor href={t.url} target='_blank' rel='noopener noreferrer' size='xs' fw={700}>
+                        <Text size='xs' fw={700} c='blue' td='underline'>
                           {t.cve}
-                        </Anchor>
+                        </Text>
                         {t.ransomware ? (
                           <Badge size='xs' color='red' variant='filled'>
                             Ransomware
@@ -87,17 +90,18 @@ export default function ThreatsPanel() {
                         </Text>
                       </Group>
                       <Text size='xs' lineClamp={1}>{`${t.vendor} ${t.product} · ${t.name}`}</Text>
-                    </div>
+                    </UnstyledButton>
                   </Tooltip>
                 ))}
               </Stack>
             </ScrollArea.Autosize>
             <Text size='10px' c='dimmed' mt='auto'>
-              {`Fuente: ${feed.source}. Vulnerabilidades explotadas activamente en ataques a nivel mundial.`}
+              {`Fuente: ${feed.source}. Vulnerabilidades explotadas activamente en ataques a nivel mundial. Haga clic en una alerta para ver si afecta a las empresas.`}
             </Text>
           </>
         )}
       </Stack>
+      <ThreatAnalysisModal threat={selected} onClose={() => setSelected(null)} />
     </Paper>
   );
 }
