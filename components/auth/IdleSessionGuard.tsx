@@ -21,6 +21,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { getCsrfToken, signOut, useSession } from 'next-auth/react';
+import { closeMailCache } from '../../lib/correo/mailClientCache';
 import { Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { IconClockPause } from '@tabler/icons-react';
 import { ACTIVITY_HEARTBEAT_MS, type SessionExpiryReason } from '@/lib/auth/account-security/session-policy';
@@ -107,6 +108,7 @@ export default function IdleSessionGuard() {
         /* other tabs still notice through NextAuth's session broadcast */
       }
     }
+    closeMailCache();
     void signOut({ callbackUrl: `/login?reason=${reason}` });
   }, []);
 
