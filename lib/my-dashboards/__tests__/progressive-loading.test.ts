@@ -473,6 +473,19 @@ describe('stored format', () => {
   });
 });
 
+describe('a detail list and the page filters', () => {
+  const root = pageOf(['root = Stack([f, list])', 'f = Slicer("company", "Empresa")', 'list = SourceTable("purchase_orders", {view: "list", months: 12}, "Detalle")']);
+  const rowsOf = (r: Awaited<ReturnType<typeof resolveInteractive>>) => (r.blocks[0].leaf as { rows: unknown[] }).rows.length;
+
+  it('follows the filters on its own fields and says which ones it does not have', async () => {
+    const loader = loaderOf(memoryStore().store);
+    expect(rowsOf(await open(group, loader, { root }).result)).toBe(36);
+    const r = await open(group, loader, { root, state: { filters: [{ dimension: 'company', values: ['Ryan'] }, { dimension: 'process', values: ['x'] }] } }).result;
+    expect(rowsOf(r)).toBe(12);
+    expect(r.blocks[0]).toMatchObject({ applied: ['company'], ignored: ['process'] });
+  });
+});
+
 describe('a source loaded whole (not company by company)', () => {
   it('its lists never wait for facts that already arrived, whatever the moment they arrive', async () => {
     const whole = requestsConfig({ key: 'whole_source', overrideCode: false });
