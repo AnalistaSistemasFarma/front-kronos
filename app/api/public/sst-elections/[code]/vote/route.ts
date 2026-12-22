@@ -2,10 +2,10 @@ import { NextResponse } from 'next/server';
 import { withMssqlPool } from '@/lib/mssqlPool';
 import { verifyBallotToken } from '@/lib/sst-elections/ballotToken';
 import { ElectionsUnavailableError, castBallot, getElectionByCode } from '@/lib/sst-elections/db';
-import { NO_STORE, PUBLIC_CODE_RE, PUBLIC_RULES, clientIp, limited } from '@/lib/sst-elections/publicApi';
+import { NO_STORE, PUBLIC_CODE_RE, PUBLIC_RULES, limited } from '@/lib/sst-elections/publicApi';
 import { normalizeEmail } from '@/lib/sst-elections/voters';
 
-// api-auth-audit: public SST committee voting (/elecciones/<code>): casts one secret ballot with the signed permission the identify route returns; the ballot is stored without any link to the voter, one vote per enabled worker (transaction), rate limit per IP
+// api-auth-audit: public SST committee voting (/elecciones/<code>): casts one secret ballot with the signed permission the identify route returns; the ballot is stored without any link to the voter, one vote per enabled worker (transaction), rate limit per voter (never per IP: a whole plant shares one)
 
 export const dynamic = 'force-dynamic';
 
@@ -13,8 +13,6 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: Request, { params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   if (!PUBLIC_CODE_RE.test(code)) return NextResponse.json({ error: 'Elección no encontrada' }, { status: 404 });
-  const rate = limited(`sst-vote:${clientIp(req)}`, PUBLIC_RULES.vote);
-  if (rate) return rate;
   const secret = process.env.NEXTAUTH_SECRET;
   if (!secret) return NextResponse.json({ error: 'La votación no está disponible en este momento.' }, { status: 503 });
 
@@ -34,6 +32,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ code: s
       if (!e) return NextResponse.json({ error: 'Elección no encontrada' }, { status: 404 });
       const permit = verifyBallotToken(secret, body.token, e.id);
       if (!permit) return NextResponse.json({ error: 'Su sesión de votación venció. Vuelva a identificarse.', expired: true }, { status: 403 });
+      const rate = limited(`sst-vote:${e.id}:${permit.voterId}`, PUBLIC_RULES.votePerVoter);
+      if (rate) return rate;
       const r = await castBallot(pool, e.id, permit.voterId, candidateId, email);
       if (!r.ok) {
         const msg =

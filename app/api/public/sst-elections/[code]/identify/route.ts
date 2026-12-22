@@ -6,7 +6,7 @@ import { isVotingOpen } from '@/lib/sst-elections/input';
 import { NO_STORE, PUBLIC_CODE_RE, PUBLIC_RULES, clientIp, limited, recordFailure, tooManyFailures } from '@/lib/sst-elections/publicApi';
 import { nameMatches, nameWords, normalizeDocument } from '@/lib/sst-elections/voters';
 
-// api-auth-audit: public SST committee voting (/elecciones/<code>): the worker identifies with document number + full name against the list SST loaded; returns a short-lived signed ballot permission; same answer for unknown document or wrong name, rate limit per IP and failed attempts per document
+// api-auth-audit: public SST committee voting (/elecciones/<code>): the worker identifies with document number + full name against the list SST loaded; returns a short-lived signed ballot permission; same answer for unknown document or wrong name, failed attempts limited per document, flood ceiling per IP
 
 export const dynamic = 'force-dynamic';
 
@@ -17,8 +17,7 @@ const NOT_FOUND =
 export async function POST(req: Request, { params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   if (!PUBLIC_CODE_RE.test(code)) return NextResponse.json({ error: 'Elección no encontrada' }, { status: 404 });
-  const ip = clientIp(req);
-  const rate = limited(`sst-identify:${ip}`, PUBLIC_RULES.identify);
+  const rate = limited(`sst-identify:${clientIp(req)}`, PUBLIC_RULES.identifyFlood);
   if (rate) return rate;
   const secret = process.env.NEXTAUTH_SECRET;
   if (!secret) return NextResponse.json({ error: 'La votación no está disponible en este momento.' }, { status: 503 });

@@ -13,12 +13,19 @@ const limiter: SgcRateLimiter =
   ((globalThis as Record<string, unknown>).__sstElectionsLimiter as SgcRateLimiter | undefined) ??
   ((globalThis as Record<string, unknown>).__sstElectionsLimiter = new SgcRateLimiter(20_000));
 
+/**
+ * A whole plant votes at the same time from one public IP, so no rule may stop voters because they share
+ * a network. The IP rules are only flood ceilings, far above a full plant voting in the same minute; the
+ * real protection is per document (identify) and per voter (vote).
+ */
 export const PUBLIC_RULES = {
-  read: { max: 120, windowMs: 60_000 },
-  identify: { max: 15, windowMs: 10 * 60_000 },
+  readFlood: { max: 6000, windowMs: 60_000 },
+  photoFlood: { max: 20_000, windowMs: 60_000 },
+  identifyFlood: { max: 3000, windowMs: 60_000 },
   /** Failed identifications of the same document (anyone trying to guess a name). */
   documentFailures: { max: 5, windowMs: 30 * 60_000 },
-  vote: { max: 10, windowMs: 10 * 60_000 },
+  /** Attempts of the same voter, counted after the signed permission is verified. */
+  votePerVoter: { max: 20, windowMs: 10 * 60_000 },
 } as const satisfies Record<string, SgcRateRule>;
 
 export function clientIp(req: Request): string {

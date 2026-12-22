@@ -29,7 +29,8 @@ type Election = {
   candidates: Candidate[];
 };
 
-type Step = 'welcome' | 'identify' | 'ballot' | 'confirm' | 'done';
+/** 'voted': the form stays closed for a person who already voted (this device or their document). */
+type Step = 'welcome' | 'identify' | 'ballot' | 'confirm' | 'done' | 'voted';
 const STEPS: { key: Step; label: string }[] = [
   { key: 'identify', label: 'Identificación' },
   { key: 'ballot', label: 'Tarjetón' },
@@ -40,6 +41,28 @@ const STEPS: { key: Step; label: string }[] = [
 const BLANK = 'blank' as const;
 type Choice = number | typeof BLANK | null;
 const HOLD_MS = 1200;
+
+/** Only the participation receipt is kept on the device, never the vote. */
+type StoredReceipt = { code: string; at: string };
+const storageKey = (code: string) => `sst-election-voted:${code}`;
+
+function readStoredReceipt(code: string): StoredReceipt | null {
+  try {
+    const raw = window.localStorage.getItem(storageKey(code));
+    const v = raw ? (JSON.parse(raw) as Partial<StoredReceipt>) : null;
+    return v && typeof v.code === 'string' && typeof v.at === 'string' ? { code: v.code, at: v.at } : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeReceipt(code: string, receipt: StoredReceipt): void {
+  try {
+    window.localStorage.setItem(storageKey(code), JSON.stringify(receipt));
+  } catch {
+    // Private mode or full storage: the server still refuses a second vote.
+  }
+}
 
 function initials(name: string): string {
   const w = name.trim().split(/\s+/);
@@ -216,6 +239,12 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
         }
         setElection(j as Election);
         setOffset(new Date((j as Election).serverTime).getTime() - Date.now());
+        // Already voted from this device: the form opens closed, with the receipt.
+        const stored = readStoredReceipt(code);
+        if (stored) {
+          setReceipt(stored);
+          setStep('voted');
+        }
       })
       .catch(() => alive && setLoadError('No hay conexión. Revise su internet e intente de nuevo.'));
     return () => {
@@ -234,6 +263,26 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
   const logo = companyLogoSrc(election?.company);
   const stepIndex = STEPS.findIndex((s) => s.key === step);
 
+  /** The person already voted: forget what was typed and show the closed form. */
+  function closeForVoter(stored: StoredReceipt | null) {
+    setReceipt(stored);
+    setToken(null);
+    setChoice(null);
+    setDocument('');
+    setFullName('');
+    setEmail('');
+    setError(null);
+    setStep('voted');
+  }
+
+  /** Shared computer or tablet: let the next person start (the server still blocks whoever already voted). */
+  function nextPerson() {
+    setReceipt(null);
+    setFirstName('');
+    setError(null);
+    setStep('identify');
+  }
+
   async function identify(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -249,6 +298,7 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
         body: JSON.stringify({ document: doc, fullName }),
       });
       const j = await r.json().catch(() => null);
+      if (j?.alreadyVoted) return closeForVoter(null);
       if (!r.ok) return setError(j?.error || 'No se pudo validar su identidad.');
       setToken(j.token);
       setFirstName(j.firstName || '');
@@ -271,6 +321,7 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
         body: JSON.stringify({ token, candidateId: choice === BLANK ? null : choice, email: email.trim() || undefined }),
       });
       const j = await r.json().catch(() => null);
+      if (j?.reason === 'already') return closeForVoter(null);
       if (!r.ok) {
         setError(j?.error || 'No se pudo registrar el voto.');
         if (j?.expired) {
@@ -279,8 +330,14 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
         }
         return;
       }
-      setReceipt({ code: j.receipt, at: j.votedAt });
+      const done = { code: String(j.receipt), at: String(j.votedAt) };
+      storeReceipt(code, done);
+      setReceipt(done);
       setToken(null);
+      // Nothing of the voter stays typed on a shared device.
+      setDocument('');
+      setFullName('');
+      setEmail('');
       setStep('done');
     } catch {
       setError('No hay conexión. Su voto NO se registró; intente de nuevo.');
@@ -339,7 +396,7 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
           <span className={styles.committeeChip}>{election.committeeShort}</span>
         </header>
 
-        {step !== 'welcome' && step !== 'done' ? (
+        {step !== 'welcome' && step !== 'done' && step !== 'voted' ? (
           <ol className={styles.stepper} aria-label="Pasos para votar">
             {STEPS.slice(0, 3).map((s, i) => (
               <li key={s.key} className={`${styles.stepDot} ${i < stepIndex ? styles.stepDone : ''} ${i === stepIndex ? styles.stepNow : ''}`} aria-current={i === stepIndex ? 'step' : undefined}>
@@ -593,6 +650,36 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
             <button type="button" className={styles.ghost} onClick={() => window.print()}>
               Guardar constancia
             </button>
+          </section>
+        ) : null}
+
+        {step === 'voted' ? (
+          <section className={`${styles.card} ${styles.enter} ${styles.center}`} aria-labelledby="voted-title">
+            <div className={styles.stateIcon} aria-hidden>
+              🔒
+            </div>
+            <h1 id="voted-title" ref={headingRef} tabIndex={-1} className={styles.titleSm}>
+              Ya registraste tu voto
+            </h1>
+            <p className={styles.lead}>
+              Este formulario quedó cerrado para ti: cada persona vota una sola vez y el voto no se puede cambiar. Tu voto es secreto.
+            </p>
+            {receipt ? (
+              <div className={styles.receipt}>
+                <span className={styles.receiptLabel}>Constancia de participación</span>
+                <span className={styles.receiptCode}>{receipt.code}</span>
+                <span className={styles.receiptMeta}>
+                  {election.committeeShort} · {election.company} · {fmtDate(receipt.at)}
+                </span>
+              </div>
+            ) : (
+              <p className={styles.hint}>Si crees que es un error, comunícate con el equipo de SST de tu empresa.</p>
+            )}
+            {election.votingOpen ? (
+              <button type="button" className={styles.linkBtn} onClick={nextPerson}>
+                ¿Otra persona va a votar en este equipo?
+              </button>
+            ) : null}
           </section>
         ) : null}
 
