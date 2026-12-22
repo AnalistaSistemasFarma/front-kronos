@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import tls from 'node:tls';
-import { certStatus, httpStatus, isValidHost, pingStatus, type NocKind, type NocResult } from './noc';
+import { certStatus, httpStatus, isValidHost, parseCertTarget, pingStatus, servedCertStatus, type NocKind, type NocResult } from './noc';
 import {
   currentOs,
   decodeConsole,
@@ -55,9 +55,14 @@ export async function checkHttp(url: string): Promise<NocResult> {
   }
 }
 
-/** Reads the certificate served on host:443 (expired certificates are read too). */
-export function checkCert(host: string): Promise<NocResult> {
-  if (!isValidHost(host)) return Promise.resolve(certStatus(null, new Date(), 'host no válido'));
+/** A distinguished-name field can come as a list; the first value is enough here. */
+const firstName = (v: string | string[] | undefined) => String((Array.isArray(v) ? v[0] : v) ?? '').slice(0, 80);
+
+/** Reads the certificate served on «host» (port 443) or «host:port» (expired certificates are read too). */
+export function checkCert(target: string): Promise<NocResult> {
+  const parsed = parseCertTarget(target);
+  if (!parsed) return Promise.resolve(certStatus(null, new Date(), 'host no válido'));
+  const { host, port } = parsed;
   return new Promise((resolve) => {
     let done = false;
     const finish = (r: NocResult) => {
@@ -65,10 +70,23 @@ export function checkCert(host: string): Promise<NocResult> {
       done = true;
       resolve(r);
     };
-    const socket = tls.connect({ host, port: 443, servername: host, rejectUnauthorized: false, timeout: TIMEOUT_MS }, () => {
+    const socket = tls.connect({ host, port, servername: host, rejectUnauthorized: false, timeout: TIMEOUT_MS }, () => {
       const cert = socket.getPeerCertificate();
+      const ip = socket.remoteAddress ?? '';
       socket.end();
-      finish(certStatus(cert?.valid_to ? new Date(cert.valid_to) : null, new Date(), cert?.valid_to ? undefined : 'sin certificado'));
+      const served = Boolean(cert?.valid_to);
+      finish(
+        servedCertStatus(
+          {
+            validTo: served ? new Date(cert.valid_to) : null,
+            matchesHost: served && tls.checkServerIdentity(host, cert) === undefined,
+            commonName: firstName(cert?.subject?.CN),
+            issuer: firstName(cert?.issuer?.CN) || firstName(cert?.issuer?.O),
+            ip,
+          },
+          new Date()
+        )
+      );
     });
     socket.on('timeout', () => {
       socket.destroy();
@@ -99,8 +117,9 @@ export interface DiagnosticResult {
   ranAt: string;
 }
 
-/** Host of a target: the hostname of a URL, or the value itself. */
+/** Host of a target: the hostname of a URL, the host of «host:port», or the value itself. */
 export function hostOf(kind: NocKind, target: string): string {
+  if (kind === 'cert') return parseCertTarget(target)?.host ?? '';
   if (kind !== 'http') return target;
   try {
     return new URL(target).hostname;
