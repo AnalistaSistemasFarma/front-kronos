@@ -166,7 +166,7 @@ export const sqlCycleStore: CycleStore = {
 // ---------------------------------------------------------------------------
 
 /** Handler of job_type purchase_cycle_refresh. Payload: {mode?: "incremental" | "full", companies?: [ids]}. */
-export async function runPurchaseCycleJob(payload: { mode?: string; companies?: number[] } | null): Promise<{ detail: string }> {
+export async function runPurchaseCycleJob(payload: { mode?: string; companies?: number[] } | null): Promise<{ ref: string; detail: string }> {
   const mode: RefreshMode = payload?.mode === 'full' ? 'full' : 'incremental';
   const results = await refreshPurchaseCycle(
     {
@@ -187,7 +187,7 @@ export async function runPurchaseCycleJob(payload: { mode?: string; companies?: 
   const detail = describeResults(results);
   // The other companies are already stored; the run is reported as failed so the log shows it.
   if (results.some((r) => r.status === 'error')) throw new Error(detail);
-  return { detail };
+  return { ref: mode, detail };
 }
 
 // ---------------------------------------------------------------------------
