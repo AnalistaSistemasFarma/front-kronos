@@ -6,6 +6,7 @@ const m = vi.hoisted(() => ({
   prisma: {
     meetingRecording: { findUnique: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), update: vi.fn(), count: vi.fn(), create: vi.fn() },
     meetingRecordingChunk: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), findFirst: vi.fn() },
+    meetingRecordingDismissal: { create: vi.fn(), deleteMany: vi.fn() },
     meetingTranscript: { upsert: vi.fn(), findUnique: vi.fn() },
     user: { findUnique: vi.fn() },
     $transaction: vi.fn(),
@@ -30,10 +31,14 @@ import {
   assertRecordableThread,
   claimNextJob,
   completeJob,
+  deleteRecording,
+  dtoOf,
   failJob,
   finishRecording,
+  listRecordings,
   loadRecordingForUser,
   postTranscriptToAgent,
+  setRecordingDismissed,
 } from '../service';
 
 const user = { id: 'u1', email: 'ana@gsslatam.com' };
@@ -59,6 +64,8 @@ const base = {
   id_message_summary: null,
   summary_posted_at: null,
   audio_deleted_at: null,
+  deleted_at: null,
+  deleted_by: null,
   created_at: new Date(),
   updated_at: new Date(),
 };
@@ -69,6 +76,7 @@ beforeEach(() => {
   m.prisma.$transaction.mockImplementation(async (ops: unknown) => ops);
   m.prisma.meetingRecording.findMany.mockResolvedValue([]);
   m.prisma.meetingRecording.updateMany.mockResolvedValue({ count: 1 });
+  m.deleteAudio.mockResolvedValue(undefined);
 });
 
 describe('access', () => {
@@ -91,6 +99,63 @@ describe('access', () => {
   it('503 with a clear message when the SQL script was not run', async () => {
     m.prisma.meetingRecording.findUnique.mockRejectedValue(Object.assign(new Error('x'), { code: 'P2021' }));
     await expect(loadRecordingForUser(user, 7)).rejects.toMatchObject({ status: 503 });
+  });
+});
+
+describe('delete and remove from the chat', () => {
+  const ready = { ...base, status: 'ready' };
+
+  it('a finished meeting is soft-deleted: hidden for everyone, audio left to the retention job', async () => {
+    const now = new Date('2026-12-22T15:00:00Z');
+    await expect(deleteRecording(ready as never, 'u1', now)).resolves.toMatchObject({ status: 'canceled', deleted_at: now, deleted_by: 'u1' });
+    expect(m.prisma.meetingRecording.updateMany).toHaveBeenCalledWith({
+      where: { id_recording: 7, status: { in: ['ready', 'error'] }, deleted_at: null },
+      data: { status: 'canceled', deleted_at: now, deleted_by: 'u1' },
+    });
+    expect(m.deleteAudio).not.toHaveBeenCalled();
+  });
+
+  it.each(['pending', 'transcribing'])('409 while %s', async (status) => {
+    await expect(deleteRecording({ ...base, status } as never, 'u1')).rejects.toMatchObject({ status: 409, message: expect.stringContaining('se transcribe') });
+    expect(m.prisma.meetingRecording.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('409 when the status changed in between; a live recording is still discarded with its audio', async () => {
+    m.prisma.meetingRecording.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(deleteRecording(ready as never, 'u1')).rejects.toMatchObject({ status: 409 });
+    m.prisma.meetingRecording.update.mockImplementation(async ({ data }: { data: unknown }) => data);
+    await expect(deleteRecording(base as never, 'u1')).resolves.toMatchObject({ status: 'canceled' });
+    expect(m.deleteAudio).toHaveBeenCalledWith(7);
+  });
+
+  it('a deleted meeting is 404 for everyone, the owner included', async () => {
+    m.prisma.meetingRecording.findUnique.mockResolvedValue({ ...ready, status: 'canceled', deleted_at: new Date() });
+    m.guardConversationForUser.mockResolvedValue(directGuard);
+    await expect(loadRecordingForUser(user, 7)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('remove from the chat is stored per person and is idempotent', async () => {
+    await setRecordingDismissed(ready as never, 'u2', true);
+    expect(m.prisma.meetingRecordingDismissal.create).toHaveBeenCalledWith({ data: { id_recording: 7, id_user: 'u2' } });
+    m.prisma.meetingRecordingDismissal.create.mockRejectedValueOnce(Object.assign(new Error('dup'), { code: 'P2002' }));
+    await expect(setRecordingDismissed(ready as never, 'u2', true)).resolves.toBeUndefined();
+    await setRecordingDismissed(ready as never, 'u2', false);
+    expect(m.prisma.meetingRecordingDismissal.deleteMany).toHaveBeenCalledWith({ where: { id_recording: 7, id_user: 'u2' } });
+  });
+
+  it('a live recording cannot be removed and is never reported as removed', async () => {
+    await expect(setRecordingDismissed(base as never, 'u2', true)).rejects.toMatchObject({ status: 409 });
+    expect(m.prisma.meetingRecordingDismissal.create).not.toHaveBeenCalled();
+    expect(dtoOf({ ...base, dismissals: [{ id_user: 'u1' }] } as never, 'u1').dismissed).toBe(false);
+  });
+
+  it('the list reads only the removals of the current person', async () => {
+    m.prisma.meetingRecording.findMany.mockResolvedValueOnce([{ ...ready, dismissals: [{ id_user: 'u1' }] }, { ...ready, id_recording: 6, dismissals: [] }]);
+    const list = await listRecordings(directGuard as never);
+    expect(list.map((r) => [r.id, r.dismissed])).toEqual([[7, true], [6, false]]);
+    expect(m.prisma.meetingRecording.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ include: { dismissals: { where: { id_user: 'u1' }, select: { id_user: true } } } })
+    );
   });
 });
 

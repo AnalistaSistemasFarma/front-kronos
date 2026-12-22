@@ -3232,6 +3232,134 @@ html[data-mantine-color-scheme='dark'] .sl-pensando {
   }
 }
 
+/* ── Recorded meetings above the composer (2026-12-22, msg 60099) ──
+   One 32 px line whatever the number of meetings. On touch screens the
+   ::after grows the tap area to 44 px without making the line taller.
+   Doubled classes: Mantine's UnstyledButton/Button styles load later. */
+.meeting-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.meeting-row .meeting-row__record.meeting-row__record {
+  flex: 0 0 auto;
+  height: 32px;
+  margin-left: auto;
+  overflow: visible;
+}
+.meeting-bar {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 440px;
+  height: 32px;
+  border: 1px solid var(--app-border, var(--border-subtle));
+  border-radius: 999px;
+  background-color: var(--app-surface-raised, var(--surface-muted));
+  color: var(--app-text, var(--foreground));
+}
+.meeting-bar--live {
+  gap: 8px;
+  max-width: none;
+  margin-bottom: 6px;
+  padding: 0 12px;
+  border-color: transparent;
+  background-color: var(--mantine-color-red-8);
+  color: #ffffff;
+}
+.meeting-bar__icon {
+  flex: 0 0 auto;
+}
+.meeting-bar__button.meeting-bar__button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  border-radius: 999px;
+  font-size: 13px;
+  color: var(--app-text, var(--foreground));
+}
+.meeting-bar__button.meeting-bar__main {
+  flex: 0 1 auto;
+  justify-content: flex-start;
+  min-width: 0;
+  padding: 0 6px 0 12px;
+}
+.meeting-bar__button.meeting-bar__action {
+  flex: 0 0 auto;
+  width: 32px;
+}
+.meeting-bar__button.meeting-bar__button--quiet {
+  flex: 0 0 auto;
+  padding: 0 10px;
+  color: var(--app-text-muted, #64748b);
+}
+.meeting-bar__button:hover {
+  background-color: color-mix(in srgb, var(--app-text, var(--foreground)) 8%, transparent);
+}
+.meeting-bar__button:disabled {
+  opacity: 0.5;
+}
+.meeting-bar__dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.meeting-bar__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.meeting-bar__detail {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--app-text-muted, #64748b);
+}
+.meeting-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.meeting-list__item {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--app-border, var(--border-subtle));
+}
+.meeting-list__actions {
+  margin-left: -8px;
+}
+@media (pointer: coarse), (max-width: 768px) {
+  .meeting-bar__button.meeting-bar__action {
+    width: 44px;
+  }
+  .meeting-bar__button::after,
+  .meeting-row__record::after {
+    content: '';
+    position: absolute;
+    inset: -7px 0;
+  }
+  .meeting-action.meeting-action {
+    min-height: 44px;
+  }
+}
+.meeting-action--neutral.meeting-action--neutral {
+  color: var(--app-text, var(--foreground));
+}
+@media (max-width: 480px) {
+  .meeting-bar ~ .meeting-row__record .meeting-row__record-extra,
+  .meeting-list__actions .mantine-Button-section {
+    display: none;
+  }
+}
+
 .chat-composer__preview {
   min-height: 66px;
   padding: 8px 12px;
