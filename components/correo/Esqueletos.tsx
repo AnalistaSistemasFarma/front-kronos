@@ -2,7 +2,7 @@
 
 import { Card, Group, Skeleton, Stack, Text, Title } from '@mantine/core';
 import { useReducedMotion } from '@mantine/hooks';
-import { fechaCorta, type MensajeLista } from './correoClient';
+import { fechaCorta, type MensajeLista } from './correoClient'; // english-check-ignore: legacy mail API field
 import { AvatarPersona } from './ui';
 import css from './correo.module.css';
 

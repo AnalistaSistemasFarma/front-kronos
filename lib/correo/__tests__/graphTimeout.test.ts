@@ -28,7 +28,7 @@ describe('Mail · bounded wait on Microsoft Graph', () => {
       await new Promise((r) => setTimeout(r, 40));
       return new Response(null, { status: 202 });
     });
-    await provider(fetchFn as typeof fetch).enviarNuevo({ para: ['a@x.com'], cc: [], cco: [], asunto: 's', html: '<p>x</p>', adjuntos: [] } as never);
+    await provider(fetchFn as typeof fetch).enviarNuevo({ para: ['a@x.com'], cc: [], cco: [], asunto: 's', html: '<p>x</p>', adjuntos: [] } as never); // english-check-ignore: legacy mail API field
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 

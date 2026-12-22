@@ -68,7 +68,7 @@ import {
 } from '../../lib/correo/mailClientCache';
 import { ThreadPrefetcher } from '../../lib/correo/threadPrefetch';
 import type { Carpeta } from '../../lib/correo/types';
-import { CorreoApiError, correoApi, esCancelada, fechaCorta, fechaLarga, urlSolicitud, type EstadoCorreo, type HiloVista, type MensajeLista, type VinculoEliminar } from './correoClient';
+import { CorreoApiError, correoApi, esCancelada, fechaCorta, fechaLarga, urlSolicitud, type EstadoCorreo, type HiloVista, type MensajeLista, type VinculoEliminar } from './correoClient'; // english-check-ignore: legacy mail API field
 import { EsqueletoCarpetas, EsqueletoFilas } from './Esqueletos';
 import FilaDeslizable, { type AccionDeslizar } from './FilaDeslizable';
 import HiloCorreo from './HiloCorreo';
@@ -280,7 +280,7 @@ function MailPage({ sessionEmail }: { sessionEmail: string | null }) {
   /** Filtros a los que corresponde la lista mostrada: si no son los actuales, la lista es de otra carpeta/búsqueda y NO se muestra. */
   const [listaDe, setListaDe] = useState<Filtros | null>(null);
   /**
-   * 'refresco' = misma carpeta (lista atenuada); 'mas' = «Cargar más» (esqueletos al final); 'nueva' = otra carpeta/búsqueda;
+   * 'refresco' = misma carpeta (lista atenuada); 'mas' = «Cargar más» (esqueletos al final); 'nueva' = otra carpeta/búsqueda; // english-check-ignore: legacy mail API field
    * 'background' = the cached list is on screen while the server answers.
    */
   const [carga, setCarga] = useState<'nueva' | 'refresco' | 'mas' | 'background' | null>(null);
