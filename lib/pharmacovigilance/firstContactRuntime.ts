@@ -10,6 +10,8 @@ import { loadCompanyContact } from './contacts';
 import { storedLocalToUtcIso } from './dossier';
 import type { FormValue } from './fields';
 import { pickAckTemplate, startFirstContact, type FirstContactResult } from './firstContact';
+import { loadProgramMailbox, sharedMailboxAccess } from './mailbox';
+import { privacyPolicyUrl } from './privacyPolicy';
 
 /**
  * Server wiring of the first contact (see firstContact.ts). Called by the public form submit after the
@@ -51,7 +53,12 @@ export async function runFirstContact(
           const picked = pickAckTemplate(t.templates, prog);
           return picked ? { id: picked.id, subject: picked.subject, body: picked.body } : null;
         },
+        sharedMailbox: async (companyId, prog, contact) => {
+          const box = await loadProgramMailbox(pool, companyId, prog);
+          return box ? sharedMailboxAccess(box, { idUser: contact.userId, name: contact.name }) : null;
+        },
         mailAccess: (email) => getCorreoAccess(prisma, email),
+        privacyPolicyUrl: (company) => privacyPolicyUrl(company, process.env.NEXTAUTH_URL),
         send: async (access, mail) => {
           // english-check-ignore: input contract of the existing Correo module (lib/correo/service.ts)
           const r = await enviarNuevo(deps, access, { para: [mail.to], cc: [], cco: [], asunto: mail.subject, texto: mail.text, adjuntos: [], ip: null, trackThread: true }); // english-check-ignore: Correo module contract

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { Loader } from '@mantine/core';
 import { companyLogoSrc } from '@/components/ui/CompanyLogo';
+import { PRIVACY_POLICY_LINK_TEXT, privacyPolicyPath } from '@/lib/pharmacovigilance/privacyPolicy';
 import styles from './externalForm.module.css';
 import {
   INITIALS_LABEL,
@@ -347,6 +348,13 @@ export default function ExternalFormPage() {
       ? 'Reporte de evento adverso'
       : 'Solicitud externa';
   const successTitle = isPharmacovigilance ? 'Reporte enviado' : 'Solicitud enviada';
+  // Personal-data policy PDF of the company (vigilance forms): opened from the consent and the final screen.
+  const policyHref = isPharmacovigilance ? privacyPolicyPath(config?.company_name) : null;
+  const policyLink = policyHref ? (
+    <a className={styles.policyLink} href={policyHref} target="_blank" rel="noopener noreferrer">
+      {PRIVACY_POLICY_LINK_TEXT} (PDF)
+    </a>
+  ) : null;
   const successLead = isTechnovigilance
     ? 'Recibimos su reporte de tecnovigilancia. El equipo lo revisará y hará seguimiento según corresponda.'
     : isPharmacovigilance
@@ -807,6 +815,7 @@ export default function ExternalFormPage() {
               {field.required ? <span className={styles.req}>*</span> : null}
             </span>
           </label>
+          {DATA_CONSENT_LABEL.test(field.field_label) ? policyLink : null}
           {err ? <div className={styles.errorText}>{err}</div> : null}
         </div>
       );
@@ -997,6 +1006,7 @@ export default function ExternalFormPage() {
                 de recibo.
               </p>
             ) : null}
+            {policyLink}
           </div>
         </div>
       </div>
@@ -1117,6 +1127,7 @@ export default function ExternalFormPage() {
                 </span>
               </label>
             ) : null}
+            {isLast && !hasDataConsentField ? policyLink : null}
 
             <div className={styles.footer}>
               <span className={styles.brandSub}>

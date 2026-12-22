@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { NewEvent } from '../casesDb';
-import { defaultAck, pickAckTemplate, receivedMessage, startFirstContact, type FirstContactDeps } from '../firstContact';
+import { defaultAck, pickAckTemplate, receivedMessage, startFirstContact, withPolicyLink, type FirstContactDeps } from '../firstContact';
 import { isSeriousClassification, summarize } from '../fields';
 
 // First contact of a vigilance case (2026-12-21): the submission is the first interaction and the
@@ -21,7 +21,9 @@ function deps(over: Partial<FirstContactDeps> = {}) {
     loadContext: vi.fn(async () => ({ companyId: 3, company: 'ONELATAMPHARMA', consecutive: 'TV-1-26', receivedAt: '2026-12-21T15:00:00.000Z' })),
     contactOf: vi.fn(async () => ({ userId: 'u-daniel', name: 'Daniel Quiroga', email: 'daniel.quiroga@gsslatam.com' })),
     ackTemplate: vi.fn(async () => ({ id: 7, subject: 'Hemos recibido su reporte {{radicado}}', body: 'Hola {{reportante}}, firma {{responsable}}' })),
+    sharedMailbox: vi.fn(async () => null),
     mailAccess: vi.fn(async () => ({ idUser: 'u-daniel', email: 'daniel.quiroga@gsslatam.com', nombre: 'Daniel Quiroga' }) as never),
+    privacyPolicyUrl: vi.fn(() => null),
     send: vi.fn(async () => ({ conversationId: 'conv-1', internetMessageId: '<m1>' })),
     link: vi.fn(async () => undefined),
     record: vi.fn(async (e: NewEvent) => {
@@ -51,6 +53,28 @@ describe('startFirstContact', () => {
     expect(events[1].message).toBe('Hola Ana Pérez, firma Daniel Quiroga');
     expect(d.send).toHaveBeenCalledWith(expect.anything(), { to: 'ana@cliente.co', subject: 'Hemos recibido su reporte TV-1-26', text: 'Hola Ana Pérez, firma Daniel Quiroga' });
     expect(d.link).toHaveBeenCalledWith(expect.anything(), { conversationId: 'conv-1', internetMessageId: '<m1>' }, 10, 'Hemos recibido su reporte TV-1-26');
+  });
+
+  it('sends from the shared mailbox of the program when there is one, even if the contact has no Correo', async () => {
+    const shared = { idUser: 'u-daniel', email: 'tecnovigilancia@olp.com', nombre: 'Daniel Quiroga' } as never;
+    const { d, events } = deps({ sharedMailbox: vi.fn(async () => shared), mailAccess: vi.fn(async () => null) });
+    const r = await startFirstContact({ requestId: 10, program: 'technovigilance', values }, d);
+    expect(r.acknowledged).toBe(true);
+    expect(d.sharedMailbox).toHaveBeenCalledWith(3, 'technovigilance', expect.objectContaining({ userId: 'u-daniel' }));
+    expect(d.mailAccess).not.toHaveBeenCalled();
+    expect(d.send).toHaveBeenCalledWith(shared, expect.anything());
+    expect(d.link).toHaveBeenCalledWith(shared, expect.anything(), 10, expect.any(String));
+    expect(events[1].type).toBe('email_out');
+  });
+
+  it('ends the acknowledgement with the personal-data policy link of the company', async () => {
+    const url = 'https://kronos.example/pharmacovigilance/policies/olp.pdf';
+    const { d, events } = deps({ privacyPolicyUrl: vi.fn(() => url) });
+    await startFirstContact({ requestId: 10, program: 'technovigilance', values }, d);
+    expect(d.privacyPolicyUrl).toHaveBeenCalledWith('ONELATAMPHARMA');
+    expect(events[1].message).toBe(`Hola Ana Pérez, firma Daniel Quiroga\n\nPuede consultar nuestra política de tratamiento de datos personales aquí: ${url}`);
+    expect(withPolicyLink(`ver ${url}`, url)).toBe(`ver ${url}`);
+    expect(withPolicyLink('texto', null)).toBe('texto');
   });
 
   it('uses the default acknowledgement when the company has no template', async () => {

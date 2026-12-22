@@ -46,6 +46,15 @@ export interface CorreoContext {
   ip: string | null;
 }
 
+/** 429 si la persona superó el límite del grupo, o null si puede seguir (también para el buzón compartido de vigilancia). */
+export function mailRateLimit(bucket: CorreoRateBucket, idUser: string): NextResponse | null {
+  const decision = limiter.check(`${bucket}:${idUser}`, CORREO_RATE_RULES[bucket], Date.now());
+  if (decision.allowed) return null;
+  return jsonNoStore({ error: `Demasiadas solicitudes. Intente de nuevo en ${decision.retryAfterSeconds} s.` }, 429, {
+    'Retry-After': String(decision.retryAfterSeconds),
+  });
+}
+
 /** Contexto, o 401 sin sesión / 403 sin el permiso del módulo / 429 por exceso de peticiones. */
 export async function getCorreoContext(request: Request, bucket: CorreoRateBucket = 'lectura'): Promise<CorreoContext | NextResponse> {
   const session = await getServerSession(authOptions);
@@ -53,12 +62,8 @@ export async function getCorreoContext(request: Request, bucket: CorreoRateBucke
   if (!email) return jsonNoStore({ error: 'No autorizado' }, 401);
   const acceso = await getCorreoAccess(prisma, email);
   if (!acceso) return jsonNoStore({ error: 'No tiene acceso al módulo Correo. Pídalo a TI.' }, 403);
-  const decision = limiter.check(`${bucket}:${acceso.idUser}`, CORREO_RATE_RULES[bucket], Date.now());
-  if (!decision.allowed) {
-    return jsonNoStore({ error: `Demasiadas solicitudes. Intente de nuevo en ${decision.retryAfterSeconds} s.` }, 429, {
-      'Retry-After': String(decision.retryAfterSeconds),
-    });
-  }
+  const limited = mailRateLimit(bucket, acceso.idUser);
+  if (limited) return limited;
   return { acceso, deps: correoDeps(), ip: readClientOrigin(request).clientIp };
 }
 

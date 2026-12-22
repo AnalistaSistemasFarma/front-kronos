@@ -9,11 +9,11 @@ function deps(over: Partial<CollectRepliesDeps> = {}): CollectRepliesDeps {
   return {
     mode: 'mock',
     links: vi.fn(async () => [
-      { idLink: 1, idUser: 'u1', conversationId: 'C1', idRequest: 9 },
-      { idLink: 2, idUser: 'u1', conversationId: 'C2', idRequest: 9 },
-      { idLink: 3, idUser: 'gone', conversationId: 'C3', idRequest: 9 },
+      { idLink: 1, idUser: 'u1', mailbox: 'u1@gsslatam.com', conversationId: 'C1', idRequest: 9 },
+      { idLink: 2, idUser: 'u1', mailbox: 'u1@gsslatam.com', conversationId: 'C2', idRequest: 9 },
+      { idLink: 3, idUser: 'gone', mailbox: 'gone@gsslatam.com', conversationId: 'C3', idRequest: 9 },
     ]),
-    accessOf: vi.fn(async (id: string) => (id === 'gone' ? null : access(id))),
+    accessOf: vi.fn(async (link) => (link.idUser === 'gone' ? null : access(link.idUser))),
     readThread: vi.fn(async (_a, link, onReply) => {
       if (link.idLink === 1) await onReply(reply);
       return { added: link.idLink === 1 ? 1 : 0 };
