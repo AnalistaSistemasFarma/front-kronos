@@ -1,5 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { certStatus, httpStatus, isValidHost, nocCaseDescription, pingStatus, uptimePercent, validateNocTarget, worstStatus } from './noc';
+import { certStatus, httpStatus, isValidHost, nocCaseDescription, pingStatus, uptimePercent, validateNocTarget, withRegisteredExpiry, worstStatus } from './noc';
+
+describe('registered expiration date', () => {
+  const today = '2026-12-22';
+  it('warns within 30 days or when passed, never red', () => {
+    const ok = { status: 'green' as const, latencyMs: 10, detail: 'Responde' };
+    expect(withRegisteredExpiry(ok, '2027-01-02', today).status).toBe('yellow');
+    expect(withRegisteredExpiry(ok, '2026-12-01', today).status).toBe('yellow');
+    expect(withRegisteredExpiry(ok, '2027-12-01', today).status).toBe('green');
+    expect(withRegisteredExpiry(ok, '', today)).toEqual(ok);
+  });
+  it('never hides a live certificate that is about to expire', () => {
+    const live = { status: 'yellow' as const, latencyMs: null, detail: 'Vence en 11 días (2027-01-02)' };
+    const r = withRegisteredExpiry(live, '2028-01-02', today);
+    expect(r.status).toBe('yellow');
+    expect(r.detail).toContain('2027-01-02');
+    expect(withRegisteredExpiry(live, '2027-01-02', today)).toEqual(live);
+  });
+});
 
 describe('noc automatic case', () => {
   it('keeps the requested text and fills the parentheses with the service data', () => {
@@ -60,7 +78,10 @@ describe('noc target validation', () => {
 
   it('normalizes ping and cert targets and requires a URL for http', () => {
     const ping = validateNocTarget({ kind: 'ping', name: '', target: 'https://Server.local/x' });
-    expect(ping).toEqual({ ok: true, value: { kind: 'ping', name: 'server.local', target: 'server.local', notes: '' } });
+    expect(ping).toEqual({ ok: true, value: { kind: 'ping', name: 'server.local', target: 'server.local', notes: '', expiresOn: '' } });
+    const dated = validateNocTarget({ kind: 'cert', target: 'gsslatam.com', expiresOn: '2027-01-02' });
+    expect(dated.ok && dated.value.expiresOn).toBe('2027-01-02');
+    expect(validateNocTarget({ kind: 'cert', target: 'gsslatam.com', expiresOn: '2027-02-30' }).ok).toBe(false);
     const withNotes = validateNocTarget({ kind: 'ping', name: 'AD', target: '10.0.0.5', notes: '  Servidor de dominio  ' });
     expect(withNotes.ok && withNotes.value.notes).toBe('Servidor de dominio');
     expect(validateNocTarget({ kind: 'ping', target: '10.0.0.5', notes: 'x'.repeat(501) }).ok).toBe(false);

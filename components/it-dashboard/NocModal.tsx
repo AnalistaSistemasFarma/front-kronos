@@ -123,6 +123,7 @@ export default function NocModal({
   const [name, setName] = useState('');
   const [target, setTarget] = useState('');
   const [notes, setNotes] = useState('');
+  const [expiresOn, setExpiresOn] = useState('');
   const [openId, setOpenId] = useState<number | null>(null);
 
   useEffect(() => {
@@ -307,6 +308,7 @@ export default function NocModal({
                   onChange={(e) => setTarget(e.currentTarget.value)}
                   w={260}
                 />
+                <TextInput size='xs' type='date' label='Fecha de vencimiento' value={expiresOn} onChange={(e) => setExpiresOn(e.currentTarget.value)} w={160} />
                 <TextInput
                   size='xs'
                   label='Observaciones'
@@ -321,10 +323,11 @@ export default function NocModal({
                   loading={busy}
                   disabled={!target.trim()}
                   onClick={async () => {
-                    if (await post({ action: 'add', kind, name, target, notes })) {
+                    if (await post({ action: 'add', kind, name, target, notes, expiresOn })) {
                       setName('');
                       setTarget('');
                       setNotes('');
+                      setExpiresOn('');
                       setAdding(false);
                     }
                   }}
@@ -435,11 +438,11 @@ function ServiceDetailModal({
   const [running, setRunning] = useState(false);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ kind: 'ping', name: '', target: '', notes: '' });
+  const [form, setForm] = useState({ kind: 'ping', name: '', target: '', notes: '', expiresOn: '' });
 
   const startEdit = () => {
     if (!target) return;
-    setForm({ kind: target.kind, name: target.name, target: target.target, notes: target.notes });
+    setForm({ kind: target.kind, name: target.name, target: target.target, notes: target.notes, expiresOn: target.expiresOn });
     setError(null);
     setEditing(true);
   };
@@ -526,6 +529,7 @@ function ServiceDetailModal({
             <Info label='Última revisión' value={formatTime(target.checkedAt)} />
             <Info label='Disponible 24 h' value={target.uptime24h != null ? `${target.uptime24h.toLocaleString('es-CO')} %` : '—'} />
             <Info label='Origen' value={target.source === 'importado' ? 'Traído de lo registrado' : 'Agregado a mano'} />
+            <Info label='Vencimiento registrado' value={target.expiresOn || 'Sin registrar'} />
             <Info label='Caso de soporte' value={target.caseId ? `#${target.caseId} (creado al quedar caído)` : 'Ninguno'} />
           </SimpleGrid>
           <Info label='Observaciones' value={target.notes || '—'} />
@@ -549,6 +553,19 @@ function ServiceDetailModal({
                     label={form.kind === 'http' ? 'Dirección (URL)' : 'Equipo, dominio o IP'}
                     value={form.target}
                     onChange={(e) => setForm({ ...form, target: e.currentTarget.value })}
+                    style={{ gridColumn: '1 / -1' }}
+                  />
+                  <TextInput
+                    size='xs'
+                    type='date'
+                    label='Fecha de vencimiento'
+                    description={
+                      form.kind === 'cert'
+                        ? 'Es la fecha registrada. El estado sigue mostrando la del certificado publicado en el servidor.'
+                        : 'Avisa en amarillo cuando falten 30 días o menos.'
+                    }
+                    value={form.expiresOn}
+                    onChange={(e) => setForm({ ...form, expiresOn: e.currentTarget.value })}
                     style={{ gridColumn: '1 / -1' }}
                   />
                 </SimpleGrid>
