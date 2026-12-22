@@ -7,16 +7,21 @@
  * change is sent (debounced) to /api/my-dashboards/[id]/query, where the server
  * validates it against the source models and resolves the data with the
  * viewer's identity.
+ *
+ * The answer is a stream (lib/my-dashboards/stream.ts): the layout arrives first with a skeleton
+ * per block, and each block fills in on its own, company by company. Stored data shows at once
+ * with its time while the server refreshes it.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Anchor, Badge, Box, Breadcrumbs, Button, CloseButton, Group, Loader, LoadingOverlay, MultiSelect, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Anchor, Badge, Box, Breadcrumbs, Button, CloseButton, Group, Loader, MultiSelect, Skeleton, Stack, Text, TextInput } from '@mantine/core';
 import { IconDownload, IconFilterOff, IconPresentation, IconPrinter, IconRefresh } from '@tabler/icons-react';
 import { ChartView } from '../chat/openui/ChatUiCharts';
 import { DataTableView, NoticeView, StatCardView } from '../chat/openui/ChatUiBlock';
 import PivotTableView from './PivotTableView';
 import { toggleCrossFilter, toggleCrossFilterCell, type CrossFilter } from '../../lib/my-dashboards/cross-filter';
 import { changedBlockIds, changedChipText } from '../../lib/my-dashboards/live';
-import type { InteractiveResult, LayoutNode, ResolvedBlock, Slicer } from '../../lib/my-dashboards/interactive';
+import type { BlockOutline, LayoutNode, ResolvedBlock, Slicer } from '../../lib/my-dashboards/interactive';
+import { applyEvent, blockNotes, dataTime, loadSummary, splitLines, STREAM_CONTENT_TYPE, type BlockNote, type DashboardView } from '../../lib/my-dashboards/stream';
 import type { DateRangeValue, PivotConfig } from '../../lib/my-dashboards/model';
 
 const DEBOUNCE_MS = 400;
@@ -44,13 +49,34 @@ function toBody(state: ViewState, fresh: boolean) {
   };
 }
 
-function ago(iso: string | null, now: number): string {
-  if (!iso) return '';
-  const seconds = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
-  if (seconds < 45) return 'actualizado hace unos segundos';
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `actualizado hace ${minutes} min`;
-  return `actualizado hace ${Math.round(minutes / 60)} h`;
+/** Shape of a block while its data arrives. */
+function BlockSkeleton({ outline, notes }: { outline: BlockOutline; notes: BlockNote[] }) {
+  const height = outline.view === 'stat' ? 64 : outline.view === 'insights' ? 96 : 220;
+  return (
+    <Box
+      className='dash-block'
+      style={{ minWidth: 0, borderRadius: 8, border: '1px solid var(--mantine-color-default-border)' }}
+      p='md'
+      aria-busy='true'
+      data-testid={`dashboard-skeleton-${outline.id}`}
+    >
+      {outline.title && (
+        <Text size='sm' fw={600} mb='xs'>
+          {outline.title}
+        </Text>
+      )}
+      <Skeleton height={height} radius='sm' />
+      <BlockNotes notes={notes} />
+    </Box>
+  );
+}
+
+function BlockNotes({ notes }: { notes: BlockNote[] }) {
+  return notes.map((n) => (
+    <Text key={n.text} size='xs' mt={4} c={n.tone === 'warning' ? 'var(--mantine-color-orange-text)' : 'dimmed'} data-testid={`dashboard-note-${n.tone}`}>
+      {n.text}
+    </Text>
+  ));
 }
 
 function BlockView({
@@ -62,7 +88,12 @@ function BlockView({
   onPivot,
   labels,
   changedChip,
+  notes,
+  outdated,
 }: {
+  notes: BlockNote[];
+  /** Still shows the answer to the previous filters. */
+  outdated: boolean;
   /** Text of the "just changed" chip when a new version changed this block (glow ~2 s). */
   changedChip?: string | null;
   block: ResolvedBlock;
@@ -84,7 +115,8 @@ function BlockView({
   const leaf = block.leaf;
   return (
     <Box
-      style={{ minWidth: 0 }}
+      style={{ minWidth: 0, transition: 'opacity 120ms', opacity: outdated ? 0.5 : 1 }}
+      aria-busy={outdated || undefined}
       className={`dash-block${changedChip ? ' dash-block--changed' : ''}`}
       data-testid={`dashboard-block-${block.id}`}
       data-changed={changedChip ? 'true' : undefined}
@@ -144,6 +176,7 @@ function BlockView({
           Este bloque no usa el filtro de {[...new Set(block.ignored)].map((d) => labels[d] ?? d).join(', ')}.
         </Text>
       )}
+      <BlockNotes notes={notes} />
     </Box>
   );
 }
@@ -200,7 +233,8 @@ function LayoutView(props: {
   node: LayoutNode;
   firstHeading?: LayoutNode | null;
   changed: { ids: ReadonlySet<number>; chip: string } | null;
-  blocks: Map<number, ResolvedBlock>;
+  view: DashboardView;
+  now: number;
   state: ViewState;
   onCross: (block: ResolvedBlock, index: number) => void;
   onCrossCell: (block: ResolvedBlock, row: number, column: number) => void;
@@ -208,17 +242,24 @@ function LayoutView(props: {
   onPivot: (blockId: number, config: Partial<PivotConfig>) => void;
   labels: Record<string, string>;
 }) {
-  const { node, blocks } = props;
+  const { node, view } = props;
   if (node.kind === 'heading') return <SectionHeading title={node.title} subtitle={node.subtitle} first={node === props.firstHeading} />;
   if (node.kind === 'block') {
-    const block = blocks.get(node.id);
-    return block ? <BlockView {...props} block={block} changedChip={props.changed?.ids.has(block.id) ? props.changed.chip : null} /> : null;
+    const block = view.blocks.get(node.id);
+    const notes = blockNotes(node.id, view.sources, Boolean(block), props.now);
+    if (!block) {
+      const outline = view.outlines.find((o) => o.id === node.id);
+      return outline ? <BlockSkeleton outline={outline} notes={notes} /> : null;
+    }
+    return (
+      <BlockView {...props} block={block} notes={notes} outdated={view.outdated.has(block.id)} changedChip={props.changed?.ids.has(block.id) ? props.changed.chip : null} />
+    );
   }
   if (node.direction === 'row') {
     return (
       <Group gap='sm' align='stretch' wrap='wrap'>
         {node.children.map((child, i) => {
-          const isStat = child.kind === 'block' && blocks.get(child.id)?.leaf?.kind === 'stat';
+          const isStat = child.kind === 'block' && view.outlines.find((o) => o.id === child.id)?.view === 'stat';
           return (
             <Box key={i} style={isStat ? { flex: '1 1 160px', minWidth: 0 } : { flex: '1 1 280px', minWidth: 0, maxWidth: '100%' }}>
               <LayoutView {...props} node={child} />
@@ -274,8 +315,8 @@ function SlicerBar({ slicers, state, setState }: { slicers: Slicer[]; state: Vie
             key={`v-${s.dimension}`}
             size='sm'
             label={s.label}
-            placeholder={(state.slicers[s.dimension] ?? []).length ? undefined : 'Todos'}
-            data={s.values ?? []}
+            placeholder={(state.slicers[s.dimension] ?? []).length ? undefined : s.pending ? 'Cargando…' : 'Todos'}
+            data={[...new Set([...(s.values ?? []), ...(state.slicers[s.dimension] ?? [])])]}
             value={state.slicers[s.dimension] ?? []}
             onChange={(values) => setState((st) => ({ ...st, slicers: { ...st.slicers, [s.dimension]: values.slice(0, 50) } }))}
             searchable
@@ -312,15 +353,15 @@ export default function InteractiveDashboard({
   changeNotice?: DashboardChangeNotice | null;
 }) {
   const [state, setStateRaw] = useState<ViewState>(EMPTY);
-  const [data, setData] = useState<InteractiveResult | null>(null);
+  const [data, setData] = useState<DashboardView | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState<'xlsx' | 'pptx' | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const abortRef = useRef<AbortController | null>(null);
   const freshRef = useRef(false);
-  const lastBlocksRef = useRef<ResolvedBlock[] | null>(null);
-  const pendingChangeRef = useRef<{ before: ResolvedBlock[] | null; author: string | null } | null>(null);
+  const lastBlocksRef = useRef<BlockOutline[] | null>(null);
+  const pendingChangeRef = useRef<{ before: BlockOutline[] | null; author: string | null } | null>(null);
   const [changed, setChanged] = useState<{ ids: ReadonlySet<number>; chip: string } | null>(null);
 
   // A new version was announced: remember the blocks shown before it to diff when the data arrives.
@@ -349,27 +390,41 @@ export default function InteractiveDashboard({
       try {
         const r = await fetch(`/api/my-dashboards/${encodeURIComponent(pageId)}/query`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', Accept: STREAM_CONTENT_TYPE },
           body: JSON.stringify(toBody(s, fresh)),
           cache: 'no-store',
           signal: controller.signal,
         });
-        const d = await r.json().catch(() => ({}));
-        if (controller.signal.aborted) return;
-        if (!r.ok) {
-          setError(d.error ?? 'No se pudo consultar el tablero.');
-        } else {
-          const result = d as InteractiveResult;
-          const pending = pendingChangeRef.current;
-          if (pending) {
-            pendingChangeRef.current = null;
-            const ids = changedBlockIds(pending.before, result.blocks);
-            if (ids.length > 0) setChanged({ ids: new Set(ids), chip: changedChipText(pending.author) });
+        if (!r.ok || !r.body) {
+          const d = await r.json().catch(() => ({}));
+          if (!controller.signal.aborted) setError(d.error ?? 'No se pudo consultar el tablero.');
+          return;
+        }
+        const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+        let rest = '';
+        let finished = false;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (controller.signal.aborted) return;
+          if (done) break;
+          const lines = splitLines(rest, value);
+          rest = lines.rest;
+          for (const event of lines.messages) {
+            if (event.type === 'error') setError(event.message);
+            if (event.type === 'done' || event.type === 'error') finished = true;
+            if (event.type !== 'layout') continue;
+            const pending = pendingChangeRef.current;
+            if (pending) {
+              pendingChangeRef.current = null;
+              const ids = changedBlockIds(pending.before, event.blocks);
+              if (ids.length > 0) setChanged({ ids: new Set(ids), chip: changedChipText(pending.author) });
+            }
+            lastBlocksRef.current = event.blocks;
           }
-          lastBlocksRef.current = result.blocks;
-          setData(result);
+          setData((view) => lines.messages.reduce(applyEvent, view));
           setNow(Date.now());
         }
+        if (!finished) setError('La conexión se cortó antes de terminar. Pulse Actualizar para continuar.');
       } catch (e) {
         if ((e as Error).name !== 'AbortError') setError('No se pudo consultar el tablero.');
       } finally {
@@ -394,11 +449,12 @@ export default function InteractiveDashboard({
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  const blocks = useMemo(() => new Map((data?.blocks ?? []).map((b) => [b.id, b])), [data]);
+  const blocks = data?.blocks;
+  const summary = useMemo(() => loadSummary(data?.sources ?? []), [data?.sources]);
   const labels = useMemo(() => {
     const out: Record<string, string> = {};
     for (const s of data?.slicers ?? []) out[s.dimension] = s.label;
-    for (const b of data?.blocks ?? []) {
+    for (const b of data?.blocks.values() ?? []) {
       if (b.interaction) out[b.interaction.dimension] ??= b.interaction.dimensionLabel;
       if (b.interaction?.columns) out[b.interaction.columns.dimension] ??= b.interaction.columns.dimensionLabel;
       for (const l of b.drill?.levels ?? []) out[l.key] ??= l.label;
@@ -486,7 +542,7 @@ export default function InteractiveDashboard({
       })),
     ...state.crossFilters.map((c) => ({
       key: `c-${c.origin}-${c.dimension}`,
-      text: `${labels[c.dimension] ?? c.dimension}: ${c.value}${blocks.get(c.origin)?.title ? ` (desde ${blocks.get(c.origin)!.title})` : ''}`,
+      text: `${labels[c.dimension] ?? c.dimension}: ${c.value}${blocks?.get(c.origin)?.title ? ` (desde ${blocks!.get(c.origin)!.title})` : ''}`,
       clear: () => setState((s) => ({ ...s, crossFilters: s.crossFilters.filter((x) => x !== c) })),
     })),
     ...(state.dateRange
@@ -497,9 +553,13 @@ export default function InteractiveDashboard({
   return (
     <Stack gap='sm'>
       <Group justify='space-between' wrap='wrap' gap='xs'>
-        <Text size='xs' c='dimmed'>
-          {loading && !data ? 'Consultando…' : ago(data?.refreshedAt ?? null, now)}
-          {loading && data ? ' · actualizando…' : ''}
+        <Text size='xs' c='dimmed' role='status' data-testid='dashboard-data-time'>
+          {[
+            summary.asOf ? `Datos ${dataTime(summary.asOf, now)}` : loading ? 'Consultando…' : '',
+            loading && data ? (summary.total > 0 && summary.done < summary.total ? `actualizando (${summary.done} de ${summary.total})` : 'actualizando') : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         </Text>
         <Group gap='xs'>
           <Button size='xs' variant='default' leftSection={<IconRefresh size={14} />} onClick={refresh} loading={loading}>
@@ -548,8 +608,7 @@ export default function InteractiveDashboard({
       ) : (
         data && (
           <Box pos='relative' className='chat-ui' data-testid='interactive-dashboard'>
-            <LoadingOverlay visible={loading} zIndex={5} overlayProps={{ blur: 1, backgroundOpacity: 0.25 }} loaderProps={{ size: 'sm' }} />
-            <LayoutView node={data.layout} firstHeading={firstHeadingOf(data.layout)} changed={changed} blocks={blocks} state={state} onCross={onCross} onCrossCell={onCrossCell} onDrill={onDrill} onPivot={onPivot} labels={labels} />
+            <LayoutView node={data.layout} firstHeading={firstHeadingOf(data.layout)} changed={changed} view={data} now={now} state={state} onCross={onCross} onCrossCell={onCrossCell} onDrill={onDrill} onPivot={onPivot} labels={labels} />
           </Box>
         )
       )}

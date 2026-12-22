@@ -22,6 +22,18 @@ interface SapFetchInit {
   method: string;
   headers?: Record<string, string>;
   body?: string | Buffer;
+  /** Destroys the request when no complete answer arrived in this time (default: no limit). */
+  timeoutMs?: number;
+  /** Destroys the request when aborted. */
+  signal?: AbortSignal;
+}
+
+/** Optional limits of a read (used by "Mis tableros"; other callers keep the previous behavior). */
+export interface SapReadLimits {
+  /** Limit of ONE request (one page of results). */
+  timeoutMs?: number;
+  /** Hard stop: destroys the request in flight. */
+  signal?: AbortSignal;
 }
 
 interface SapFetchResponse {
@@ -49,7 +61,16 @@ interface SapFetchResponse {
  * wrapper delega en el modulo `https` en vez de `fetch`.
  */
 function sapFetchRaw(url: string, init: SapFetchInit): Promise<SapFetchResponse> {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolvePromise, rejectPromise) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const resolve = (r: SapFetchResponse) => {
+      clearTimeout(timer);
+      resolvePromise(r);
+    };
+    const reject = (e: Error) => {
+      clearTimeout(timer);
+      rejectPromise(e);
+    };
     const u = new URL(url);
     const req = https.request(
       {
@@ -59,9 +80,12 @@ function sapFetchRaw(url: string, init: SapFetchInit): Promise<SapFetchResponse>
         method: init.method,
         headers: init.headers,
         agent: sapAgent,
+        ...(init.signal ? { signal: init.signal } : {}),
       },
       (res) => {
         const chunks: Buffer[] = [];
+        // The connection may be cut after the headers arrived (timeout, abort, network).
+        res.on('error', reject);
         res.on('data', (chunk) => chunks.push(chunk));
         res.on('end', () => {
           const raw = Buffer.concat(chunks);
@@ -79,6 +103,13 @@ function sapFetchRaw(url: string, init: SapFetchInit): Promise<SapFetchResponse>
       }
     );
     req.on('error', reject);
+    if (init.timeoutMs) {
+      timer = setTimeout(() => {
+        const error = new SapError('SAP Service Layer did not answer in time', 504);
+        reject(error);
+        req.destroy(error);
+      }, init.timeoutMs);
+    }
     if (init.body) req.write(init.body);
     req.end();
   });
@@ -182,7 +213,7 @@ function dbOf(session: SapSession): string {
  * Inicia sesion en el Service Layer y devuelve el B1SESSION.
  * No registra credenciales en consola.
  */
-export async function sapLogin(creds: SapCredentials): Promise<SapSession> {
+export async function sapLogin(creds: SapCredentials, limits: SapReadLimits = {}): Promise<SapSession> {
   const baseUrl = normalizeBase(creds.baseUrl);
   const companyDB = creds.companyDB;
 
@@ -196,6 +227,7 @@ export async function sapLogin(creds: SapCredentials): Promise<SapSession> {
         Password: creds.password,
         CompanyDB: companyDB,
       }),
+      ...limits,
     },
     companyDB
   );
@@ -230,7 +262,8 @@ export async function sapLogin(creds: SapCredentials): Promise<SapSession> {
 export async function sapGet<T = unknown>(
   session: SapSession,
   path: string,
-  extraHeaders?: Record<string, string>
+  extraHeaders?: Record<string, string>,
+  limits: SapReadLimits = {}
 ): Promise<T> {
   const url = `${session.baseUrl}/b1s/v1/${path.replace(/^\/+/, '')}`;
 
@@ -243,6 +276,7 @@ export async function sapGet<T = unknown>(
         Cookie: `B1SESSION=${session.sessionId}`,
         ...extraHeaders,
       },
+      ...limits,
     },
     dbOf(session)
   );
@@ -296,7 +330,12 @@ export async function sapGetBinary(session: SapSession, path: string): Promise<{
 export async function sapGetAll<T = Record<string, unknown>>(
   session: SapSession,
   path: string,
-  opts: { pageSize?: number; cap?: number } = {}
+  opts: SapReadLimits & {
+    pageSize?: number;
+    cap?: number;
+    /** Called before every page: throw to stop between pages, without cutting a request in flight. */
+    beforePage?: () => void;
+  } = {}
 ): Promise<T[]> {
   const pageSize = opts.pageSize ?? 500;
   const cap = opts.cap ?? 20000;
@@ -306,8 +345,9 @@ export async function sapGetAll<T = Record<string, unknown>>(
   let next: string | null = path.replace(/^\/+/, '');
 
   while (next && out.length < cap) {
+    opts.beforePage?.();
     const page: { value?: T[]; 'odata.nextLink'?: string; '@odata.nextLink'?: string } =
-      await sapGet(session, next, headers);
+      await sapGet(session, next, headers, { timeoutMs: opts.timeoutMs, signal: opts.signal });
     out.push(...(page.value ?? []));
     const link = page['@odata.nextLink'] ?? page['odata.nextLink'] ?? null;
     next = link ? link.replace(/^\/+/, '').replace(/^b1s\/v1\//, '') : null;

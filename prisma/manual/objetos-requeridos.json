@@ -220,6 +220,9 @@
     "pharmacovigilance_email_template",
     "pharmacovigilance_company_contact",
     "sales_service_discount",
-    "sales_service_discount_log"
+    "sales_service_discount_log",
+    "dashboard_fact_slice",
+    "dashboard_load_lease",
+    "dashboard_load_stat"
   ]
 }
