@@ -1,10 +1,13 @@
 'use client';
 
 import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { companyLogoSrc } from '@/components/ui/CompanyLogo';
+import { IconCheck, IconClockHour4, IconEyeOff, IconHandFinger, IconLock } from '@tabler/icons-react';
+import { electionBrand, motifTile, rosettePath, type BrandMotif, type ElectionBrand } from '@/lib/sst-elections/brand';
 import styles from './elections.module.css';
 
 // Public voting page of the SST committee elections (COPASST / Workplace Coexistence Committee).
+// The page is a ballot printed on the security paper of the company that owns the election
+// (colors, guilloche rosette, border motif and motion per company; see lib/sst-elections/brand.ts).
 // Mobile first: welcome → identification → ballot → confirmation (press and hold) → receipt.
 // The ballot is secret: the server stores it without any link to the voter.
 
@@ -35,12 +38,21 @@ const STEPS: { key: Step; label: string }[] = [
   { key: 'identify', label: 'Identificación' },
   { key: 'ballot', label: 'Tarjetón' },
   { key: 'confirm', label: 'Confirmación' },
-  { key: 'done', label: 'Listo' },
 ];
 
 const BLANK = 'blank' as const;
 type Choice = number | typeof BLANK | null;
 const HOLD_MS = 1200;
+
+const MOTIF_CLASS: Record<BrandMotif, string> = {
+  network: styles.motifNetwork,
+  hexagon: styles.motifHexagon,
+  cross: styles.motifCross,
+  rings: styles.motifRings,
+  grid: styles.motifGrid,
+  waves: styles.motifWaves,
+  route: styles.motifRoute,
+};
 
 /** Only the participation receipt is kept on the device, never the vote. */
 type StoredReceipt = { code: string; at: string };
@@ -69,12 +81,6 @@ function initials(name: string): string {
   return ((w[0]?.[0] ?? '') + (w.length > 1 ? (w[w.length > 2 ? 2 : 1]?.[0] ?? '') : '')).toUpperCase();
 }
 
-function hue(key: string): number {
-  let h = 0;
-  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) % 360;
-  return h;
-}
-
 function formatDocument(value: string): string {
   const d = value.replace(/\D/g, '').slice(0, 12);
   // Thousands dots from the right (1.023.456.789) without a backtracking regex.
@@ -93,6 +99,19 @@ function splitDuration(ms: number) {
   return { d: Math.floor(s / 86400), h: Math.floor((s % 86400) / 3600), m: Math.floor((s % 3600) / 60), s: s % 60 };
 }
 
+function brandStyle(brand: ElectionBrand): React.CSSProperties {
+  const tile = motifTile(brand.motif, brand.primary);
+  return {
+    ['--brand' as string]: brand.primary,
+    ['--brand-2' as string]: brand.secondary,
+    ['--brand-d' as string]: brand.primaryDark,
+    ['--brand-2d' as string]: brand.secondaryDark,
+    ['--motif' as string]: tile.url,
+    ['--motif-size' as string]: `${tile.size}px`,
+    ...(brand.font ? { ['--brand-font' as string]: brand.font } : {}),
+  };
+}
+
 function Countdown({ target, offset, label }: { target: string; offset: number; label: string }) {
   const [now, setNow] = useState(() => Date.now() + offset);
   useEffect(() => {
@@ -109,15 +128,71 @@ function Countdown({ target, offset, label }: { target: string; offset: number; 
   return (
     <div className={styles.countdown} role="timer" aria-label={`${label}: ${left.d} días, ${left.h} horas y ${left.m} minutos`}>
       <span className={styles.countdownLabel}>{label}</span>
-      <div className={styles.countdownRow}>
+      <div className={styles.countdownRow} aria-hidden>
         {parts.map((p) => (
-          <div key={p.l} className={styles.countdownCell}>
+          <span key={p.l} className={styles.countdownCell}>
             <span className={styles.countdownValue}>{String(p.v).padStart(2, '0')}</span>
             <span className={styles.countdownUnit}>{p.l}</span>
-          </div>
+          </span>
         ))}
       </div>
     </div>
+  );
+}
+
+/** Guilloche rosette of the company: three hypotrochoid layers drawn in once on load. */
+function Rosette({ brand, className }: { brand: ElectionBrand; className?: string }) {
+  const layers = useMemo(
+    () => [rosettePath(brand.rosette, 96, 0), rosettePath(brand.rosette, 74, Math.PI / brand.rosette.R), rosettePath({ ...brand.rosette, d: Math.round(brand.rosette.d * 0.6) }, 52, 0)],
+    [brand.rosette],
+  );
+  return (
+    <svg className={`${styles.rosette} ${className ?? ''}`} viewBox="-100 -100 200 200" aria-hidden>
+      {layers.map((d, i) => (
+        <path key={i} d={d} pathLength={1} className={styles.rosetteLine} style={{ ['--layer' as string]: String(i) }} />
+      ))}
+    </svg>
+  );
+}
+
+/** Rubber stamp of the company: ring text around its mark. */
+function Seal({ brand, ring, sub, className }: { brand: ElectionBrand; ring: string; sub: string; className?: string }) {
+  const id = `seal-ring-${brand.key}`;
+  const radius = 62;
+  return (
+    <svg className={`${styles.seal} ${className ?? ''}`} viewBox="0 0 160 160" aria-hidden>
+      <defs>
+        <path id={id} d={`M80 ${80 - radius}a${radius} ${radius} 0 1 1 -0.01 0`} />
+      </defs>
+      <circle cx="80" cy="80" r="76" className={styles.sealRing} />
+      <circle cx="80" cy="80" r="70" className={styles.sealRingThin} />
+      <circle cx="80" cy="80" r="47" className={styles.sealRingThin} />
+      <text className={styles.sealText}>
+        <textPath href={`#${id}`} textLength={2 * Math.PI * radius - 4} lengthAdjust="spacing">
+          {ring}
+        </textPath>
+      </text>
+      <text x="80" y="84" textAnchor="middle" className={styles.sealMark}>
+        {brand.mark}
+      </text>
+      <text x="80" y="104" textAnchor="middle" className={styles.sealSub}>
+        {sub}
+      </text>
+    </svg>
+  );
+}
+
+/** The voter's mark: a brand ring drawn around the chosen photo plus a check. */
+function SelectionMark() {
+  return (
+    <>
+      <svg className={styles.mark} viewBox="0 0 100 100" aria-hidden>
+        <circle className={styles.markRing} cx="50" cy="50" r="47" pathLength={1} />
+      </svg>
+      <span className={styles.markCheck} aria-hidden>
+        <IconCheck size={16} stroke={3} />
+      </span>
+    </>
   );
 }
 
@@ -126,11 +201,10 @@ function Avatar({ c, size = 'md' }: { c: Candidate; size?: 'md' | 'lg' }) {
   const cls = size === 'lg' ? styles.avatarLg : styles.avatar;
   if (c.photoUrl && !broken) {
     // eslint-disable-next-line @next/next/no-img-element -- small photo served by our API with its own cache
-    return <img className={cls} src={c.photoUrl} alt="" width={size === 'lg' ? 132 : 84} height={size === 'lg' ? 132 : 84} loading="lazy" decoding="async" onError={() => setBroken(true)} />;
+    return <img className={cls} src={c.photoUrl} alt="" width={size === 'lg' ? 140 : 96} height={size === 'lg' ? 140 : 96} loading="lazy" decoding="async" onError={() => setBroken(true)} />;
   }
-  const h = hue(c.fullName);
   return (
-    <span className={`${cls} ${styles.avatarInitials}`} style={{ background: `linear-gradient(135deg, hsl(${h} 70% 55%), hsl(${(h + 40) % 360} 75% 45%))` }} aria-hidden>
+    <span className={`${cls} ${styles.avatarInitials}`} aria-hidden>
       {initials(c.fullName)}
     </span>
   );
@@ -207,6 +281,31 @@ function HoldButton({ onDone, disabled, label }: { onDone: () => void; disabled:
   );
 }
 
+/** Ballot paper: border printed with the company motif, a moving security ribbon and the masthead. */
+function Paper({ brand, election, children, className, rosette = false }: { brand: ElectionBrand; election: Election | null; children: React.ReactNode; className?: string; rosette?: boolean }) {
+  return (
+    <section className={`${styles.paper} ${className ?? ''}`}>
+      {rosette ? <Rosette brand={brand} className={styles.paperRosette} /> : null}
+      <div className={styles.masthead}>
+        {brand.logo ? (
+          // eslint-disable-next-line @next/next/no-img-element -- local brand asset
+          <img className={styles.logo} src={brand.logo} alt={election?.company || brand.label} height={34} />
+        ) : (
+          <span className={styles.companyName}>{election?.company || brand.label}</span>
+        )}
+        {election ? (
+          <span className={styles.mastheadMeta}>
+            <span>Tarjetón electoral</span>
+            <strong>{election.committeeShort}</strong>
+          </span>
+        ) : null}
+      </div>
+      <div className={styles.ribbon} aria-hidden />
+      <div className={styles.paperBody}>{children}</div>
+    </section>
+  );
+}
+
 export default function ElectionPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = use(params);
   const [election, setElection] = useState<Election | null>(null);
@@ -258,10 +357,11 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
     if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [step]);
 
+  const brand = useMemo(() => electionBrand(election?.company), [election?.company]);
+  const themeStyle = useMemo(() => brandStyle(brand), [brand]);
   const chosen = useMemo(() => (typeof choice === 'number' ? election?.candidates.find((c) => c.id === choice) ?? null : null), [choice, election]);
-  const accent = election?.committee === 'coexistence' ? styles.themeCoexistence : styles.themeCopasst;
-  const logo = companyLogoSrc(election?.company);
   const stepIndex = STEPS.findIndex((s) => s.key === step);
+  const pageClass = `${styles.page} ${MOTIF_CLASS[brand.motif]}`;
 
   /** The person already voted: forget what was typed and show the closed form. */
   function closeForVoter(stored: StoredReceipt | null) {
@@ -352,148 +452,142 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
 
   if (loadError) {
     return (
-      <main className={`${styles.page} ${styles.themeCopasst}`}>
-        <Aurora />
-        <section className={`${styles.card} ${styles.stateCard}`}>
-          <div className={styles.stateIcon} aria-hidden>
-            ?
-          </div>
-          <h1 className={styles.title}>Elección no disponible</h1>
-          <p className={styles.lead}>{loadError}</p>
-        </section>
+      <main className={pageClass} style={themeStyle}>
+        <div className={styles.shell}>
+          <Paper brand={brand} election={null} className={styles.stateCard}>
+            <h1 className={styles.titleSm}>Elección no disponible</h1>
+            <p className={styles.lead}>{loadError}</p>
+          </Paper>
+        </div>
       </main>
     );
   }
 
   if (!election) {
     return (
-      <main className={`${styles.page} ${styles.themeCopasst}`} aria-busy="true">
-        <Aurora />
-        <section className={styles.card}>
-          <div className={styles.skeletonLine} style={{ width: '40%' }} />
-          <div className={styles.skeletonTitle} />
-          <div className={styles.skeletonLine} style={{ width: '90%' }} />
-          <div className={styles.skeletonLine} style={{ width: '70%' }} />
-          <span className="sr-only">Cargando la elección…</span>
-        </section>
+      <main className={pageClass} style={themeStyle} aria-busy="true">
+        <div className={styles.shell}>
+          <section className={`${styles.paper} ${styles.paperLoading}`}>
+            <div className={styles.paperBody}>
+              <div className={styles.skeletonLine} style={{ width: '40%' }} />
+              <div className={styles.skeletonTitle} />
+              <div className={styles.skeletonLine} style={{ width: '90%' }} />
+              <div className={styles.skeletonLine} style={{ width: '70%' }} />
+              <span className="sr-only">Cargando la elección…</span>
+            </div>
+          </section>
+        </div>
       </main>
     );
   }
 
   const notYet = election.status === 'open' && !election.votingOpen && election.opensAt && new Date(election.opensAt).getTime() > Date.now() + offset;
+  const sealRing = `${election.committeeShort} ✦ ${election.company} ✦ voto secreto ✦ `.toUpperCase();
+  const sealSub = election.periodLabel || new Date(election.serverTime).getFullYear().toString();
+  const seatsText = `Se eligen ${election.seats} principal${election.seats === 1 ? '' : 'es'} y ${election.seats} suplente${election.seats === 1 ? '' : 's'}.`;
+
+  const stepper =
+    stepIndex >= 0 ? (
+      <div className={styles.progress}>
+        <span className={styles.progressText}>
+          Paso {stepIndex + 1} de {STEPS.length}: {STEPS[stepIndex].label.toLowerCase()}
+        </span>
+        <ol className={styles.progressBar} aria-label="Pasos para votar">
+          {STEPS.map((s, i) => (
+            <li key={s.key} className={i <= stepIndex ? styles.progressOn : ''} aria-current={i === stepIndex ? 'step' : undefined}>
+              <span className="sr-only">{s.label}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    ) : null;
 
   return (
-    <main className={`${styles.page} ${accent}`}>
-      <Aurora />
+    <main className={pageClass} style={themeStyle}>
       <div className={styles.shell}>
-        <header className={styles.brand}>
-          {logo ? (
-            // eslint-disable-next-line @next/next/no-img-element -- local brand asset
-            <img className={styles.logo} src={logo} alt={election.company} height={36} />
-          ) : (
-            <span className={styles.companyName}>{election.company}</span>
-          )}
-          <span className={styles.committeeChip}>{election.committeeShort}</span>
-        </header>
-
-        {step !== 'welcome' && step !== 'done' && step !== 'voted' ? (
-          <ol className={styles.stepper} aria-label="Pasos para votar">
-            {STEPS.slice(0, 3).map((s, i) => (
-              <li key={s.key} className={`${styles.stepDot} ${i < stepIndex ? styles.stepDone : ''} ${i === stepIndex ? styles.stepNow : ''}`} aria-current={i === stepIndex ? 'step' : undefined}>
-                <span className={styles.stepNum}>{i < stepIndex ? '✓' : i + 1}</span>
-                <span className={styles.stepLabel}>{s.label}</span>
-              </li>
-            ))}
-          </ol>
-        ) : null}
-
         {step === 'welcome' ? (
-          <section className={`${styles.card} ${styles.enter}`} aria-labelledby="welcome-title">
-            <p className={styles.kicker}>Elecciones {election.periodLabel ? `· periodo ${election.periodLabel}` : ''}</p>
-            <h1 id="welcome-title" ref={headingRef} tabIndex={-1} className={styles.title}>
-              {election.title}
-            </h1>
-            <p className={styles.lead}>{election.description || `Elige a quien te representará en el ${election.committeeLabel}. ${election.committeeDescription}`}</p>
+          <Paper brand={brand} election={election} rosette className={styles.enter}>
+            <div aria-labelledby="welcome-title" role="group">
+              {election.periodLabel ? <p className={styles.period}>Periodo {election.periodLabel}</p> : null}
+              <h1 id="welcome-title" ref={headingRef} tabIndex={-1} className={styles.title}>
+                {election.title}
+              </h1>
+              <p className={styles.lead}>{election.description || `Elige a quien te representará en el ${election.committeeLabel}. ${election.committeeDescription}`}</p>
 
-            <ul className={styles.promises}>
-              <li>
-                <span className={styles.promiseIcon} aria-hidden>
-                  🔒
-                </span>
-                <span>
-                  <strong>Tu voto es secreto.</strong> Nadie, ni siquiera SST, puede ver por quién votaste.
-                </span>
-              </li>
-              <li>
-                <span className={styles.promiseIcon} aria-hidden>
-                  ☝️
-                </span>
-                <span>
-                  <strong>Un solo voto</strong> por persona habilitada.
-                </span>
-              </li>
-              <li>
-                <span className={styles.promiseIcon} aria-hidden>
-                  ⏱️
-                </span>
-                <span>
-                  <strong>Toma menos de un minuto</strong> desde el celular o el computador.
-                </span>
-              </li>
-            </ul>
+              <ul className={styles.promises}>
+                <li>
+                  <IconEyeOff size={22} stroke={1.6} className={styles.promiseIcon} aria-hidden />
+                  <span>
+                    <strong>Tu voto es secreto.</strong> Nadie, ni siquiera SST, puede ver por quién votaste.
+                  </span>
+                </li>
+                <li>
+                  <IconHandFinger size={22} stroke={1.6} className={styles.promiseIcon} aria-hidden />
+                  <span>
+                    <strong>Un solo voto</strong> por persona habilitada.
+                  </span>
+                </li>
+                <li>
+                  <IconClockHour4 size={22} stroke={1.6} className={styles.promiseIcon} aria-hidden />
+                  <span>
+                    <strong>Toma menos de un minuto</strong> desde el celular o el computador.
+                  </span>
+                </li>
+              </ul>
 
-            {election.votingOpen && election.closesAt ? <Countdown target={election.closesAt} offset={offset} label="La votación cierra en" /> : null}
-            {notYet && election.opensAt ? <Countdown target={election.opensAt} offset={offset} label="La votación abre en" /> : null}
+              {election.votingOpen && election.closesAt ? <Countdown target={election.closesAt} offset={offset} label="La votación cierra en" /> : null}
+              {notYet && election.opensAt ? <Countdown target={election.opensAt} offset={offset} label="La votación abre en" /> : null}
 
-            {election.votingOpen ? (
-              <button type="button" className={styles.primary} onClick={() => setStep('identify')}>
-                Quiero votar
-                <span aria-hidden className={styles.arrow}>
-                  →
-                </span>
-              </button>
-            ) : (
-              <div className={styles.notice} role="status">
-                {election.status === 'closed'
-                  ? 'La votación ya cerró. Gracias por participar.'
-                  : notYet
-                    ? `La votación abre el ${fmtDate(election.opensAt)}.`
-                    : election.status === 'open'
-                      ? 'La votación ya cerró. Gracias por participar.'
-                      : 'La votación aún no está abierta.'}
-              </div>
-            )}
+              {election.votingOpen ? (
+                <button type="button" className={styles.primary} onClick={() => setStep('identify')}>
+                  Quiero votar
+                </button>
+              ) : (
+                <div className={styles.notice} role="status">
+                  {election.status === 'closed'
+                    ? 'La votación ya cerró. Gracias por participar.'
+                    : notYet
+                      ? `La votación abre el ${fmtDate(election.opensAt)}.`
+                      : election.status === 'open'
+                        ? 'La votación ya cerró. Gracias por participar.'
+                        : 'La votación aún no está abierta.'}
+                </div>
+              )}
+            </div>
 
             {election.candidates.length > 0 ? (
-              <div className={styles.peek} aria-label="Candidatos">
+              <div className={styles.stub} aria-label="Candidatos">
                 <div className={styles.peekFaces}>
                   {election.candidates.slice(0, 6).map((c) => (
                     <Avatar key={c.id} c={c} />
                   ))}
                 </div>
                 <span>
-                  {election.candidates.length} candidato{election.candidates.length === 1 ? '' : 's'} · se eligen {election.seats} principal
-                  {election.seats === 1 ? '' : 'es'} y {election.seats} suplente{election.seats === 1 ? '' : 's'}
+                  <strong>
+                    {election.candidates.length} candidato{election.candidates.length === 1 ? '' : 's'}
+                  </strong>{' '}
+                  en el tarjetón. {seatsText}
                 </span>
               </div>
             ) : null}
-          </section>
+          </Paper>
         ) : null}
 
         {step === 'identify' ? (
-          <section className={`${styles.card} ${styles.enter}`} aria-labelledby="identify-title">
+          <Paper brand={brand} election={election} className={styles.enter}>
+            {stepper}
             <h1 id="identify-title" ref={headingRef} tabIndex={-1} className={styles.titleSm}>
               Primero, confirmemos que estás habilitado
             </h1>
             <p className={styles.lead}>Usamos tus datos solo para comprobar que estás en el listado de votantes. Tu voto se guarda por separado y no queda ligado a ti.</p>
-            <form className={styles.form} onSubmit={identify} noValidate>
+            <form className={styles.form} onSubmit={identify} noValidate aria-labelledby="identify-title">
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>Número de cédula</span>
                 <input
                   className={styles.input}
                   inputMode="numeric"
                   autoComplete="off"
-                  placeholder="Ej. 1.023.456.789"
+                  placeholder="1.023.456.789"
                   value={formatDocument(document)}
                   onChange={(e) => setDocument(e.target.value.replace(/\D/g, '').slice(0, 12))}
                   required
@@ -504,7 +598,7 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
                 <input
                   className={styles.input}
                   autoComplete="name"
-                  placeholder="Nombre y apellido, como aparecen en la empresa"
+                  placeholder="Como aparece en la empresa"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value.slice(0, 150))}
                   required
@@ -532,146 +626,153 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
                 </button>
               </div>
             </form>
-          </section>
+          </Paper>
         ) : null}
 
         {step === 'ballot' ? (
-          <section className={`${styles.enter} ${styles.ballotWrap}`} aria-labelledby="ballot-title">
-            <div className={styles.ballotHead}>
-              <h1 id="ballot-title" ref={headingRef} tabIndex={-1} className={styles.titleSm}>
-                {firstName ? `${firstName}, ` : ''}¿quién te representa?
-              </h1>
-              <p className={styles.lead}>Toca la tarjeta de tu candidato. Puedes cambiar de opinión antes de confirmar.</p>
-            </div>
+          <Paper brand={brand} election={election} className={`${styles.enter} ${styles.paperWide}`}>
+            {stepper}
+            <h1 id="ballot-title" ref={headingRef} tabIndex={-1} className={styles.titleSm}>
+              {firstName ? `${firstName}, ` : ''}¿quién te representa?
+            </h1>
+            <p className={styles.lead}>Toca la tarjeta de tu candidato. Puedes cambiar de opinión antes de confirmar.</p>
             <div className={styles.grid} role="radiogroup" aria-labelledby="ballot-title">
               {election.candidates.map((c, i) => {
                 const selected = choice === c.id;
                 return (
-                  <div key={c.id} className={styles.cardSlot} style={{ animationDelay: `${Math.min(i, 10) * 45}ms` }}>
+                  <div key={c.id} className={styles.slot}>
                     <button
                       type="button"
                       role="radio"
                       aria-checked={selected}
-                      className={`${styles.candidate} ${selected ? styles.candidateOn : ''} ${choice !== null && !selected ? styles.candidateDim : ''}`}
+                      className={`${styles.box} ${selected ? styles.boxOn : ''} ${choice !== null && !selected ? styles.boxDim : ''}`}
                       onClick={() => setChoice(c.id)}
                     >
-                      <span className={styles.check} aria-hidden>
-                        ✓
+                      <span className={styles.boxNumber} aria-hidden>
+                        {String(i + 1).padStart(2, '0')}
                       </span>
-                      <Avatar c={c} />
-                      <span className={styles.candidateName}>{c.fullName}</span>
-                      {c.position || c.area ? <span className={styles.candidateMeta}>{[c.position, c.area].filter(Boolean).join(' · ')}</span> : null}
+                      <span className={styles.boxPhoto}>
+                        <Avatar c={c} />
+                        {selected ? <SelectionMark /> : null}
+                      </span>
+                      <span className={styles.boxName}>{c.fullName}</span>
+                      {c.position || c.area ? <span className={styles.boxMeta}>{[c.position, c.area].filter(Boolean).join(', ')}</span> : null}
                     </button>
                     {c.proposal ? (
                       <button type="button" className={styles.proposalBtn} aria-expanded={openProposal === c.id} onClick={() => setOpenProposal(openProposal === c.id ? null : c.id)}>
-                        {openProposal === c.id ? 'Ocultar propuesta' : 'Ver propuesta'}
+                        {openProposal === c.id ? 'Ocultar propuesta' : 'Leer propuesta'}
                       </button>
                     ) : null}
                     {c.proposal && openProposal === c.id ? <p className={styles.proposal}>{c.proposal}</p> : null}
                   </div>
                 );
               })}
-              <div className={styles.cardSlot} style={{ animationDelay: `${Math.min(election.candidates.length, 10) * 45}ms` }}>
+              <div className={styles.slot}>
                 <button
                   type="button"
                   role="radio"
                   aria-checked={choice === BLANK}
-                  className={`${styles.candidate} ${styles.blank} ${choice === BLANK ? styles.candidateOn : ''} ${choice !== null && choice !== BLANK ? styles.candidateDim : ''}`}
+                  className={`${styles.box} ${choice === BLANK ? styles.boxOn : ''} ${choice !== null && choice !== BLANK ? styles.boxDim : ''}`}
                   onClick={() => setChoice(BLANK)}
                 >
-                  <span className={styles.check} aria-hidden>
-                    ✓
+                  <span className={styles.boxPhoto}>
+                    <span className={`${styles.avatar} ${styles.blankIcon}`} aria-hidden />
+                    {choice === BLANK ? <SelectionMark /> : null}
                   </span>
-                  <span className={`${styles.avatar} ${styles.blankIcon}`} aria-hidden>
-                    ○
-                  </span>
-                  <span className={styles.candidateName}>Voto en blanco</span>
-                  <span className={styles.candidateMeta}>No elijo a ningún candidato</span>
+                  <span className={styles.boxName}>Voto en blanco</span>
+                  <span className={styles.boxMeta}>No elijo a ningún candidato</span>
                 </button>
               </div>
             </div>
-            <div className={`${styles.dock} ${choice !== null ? styles.dockOn : ''}`}>
-              <span className={styles.dockText}>{choice === BLANK ? 'Voto en blanco' : chosen ? chosen.fullName : 'Elige una opción'}</span>
-              <button type="button" className={styles.primary} disabled={choice === null} onClick={() => setStep('confirm')}>
-                Continuar
-                <span aria-hidden className={styles.arrow}>
-                  →
-                </span>
-              </button>
-            </div>
-          </section>
+          </Paper>
+        ) : null}
+
+        {step === 'ballot' ? (
+          <div className={`${styles.dock} ${choice !== null ? styles.dockOn : ''}`}>
+            <span className={styles.dockText}>{choice === BLANK ? 'Voto en blanco' : chosen ? chosen.fullName : 'Elige una opción'}</span>
+            <button type="button" className={styles.primary} disabled={choice === null} onClick={() => setStep('confirm')}>
+              Continuar
+            </button>
+          </div>
         ) : null}
 
         {step === 'confirm' ? (
-          <section className={`${styles.card} ${styles.enter} ${styles.center}`} aria-labelledby="confirm-title">
+          <Paper brand={brand} election={election} className={`${styles.enter} ${styles.center}`}>
+            {stepper}
             <h1 id="confirm-title" ref={headingRef} tabIndex={-1} className={styles.titleSm}>
               Confirma tu voto
             </h1>
             <div className={styles.finalChoice}>
-              {chosen ? <Avatar c={chosen} size="lg" /> : <span className={`${styles.avatarLg} ${styles.blankIcon}`}>○</span>}
+              <span className={styles.boxPhoto}>
+                {chosen ? <Avatar c={chosen} size="lg" /> : <span className={`${styles.avatarLg} ${styles.blankIcon}`} aria-hidden />}
+                <SelectionMark />
+              </span>
               <strong className={styles.finalName}>{chosen ? chosen.fullName : 'Voto en blanco'}</strong>
-              {chosen && (chosen.position || chosen.area) ? <span className={styles.candidateMeta}>{[chosen.position, chosen.area].filter(Boolean).join(' · ')}</span> : null}
+              {chosen && (chosen.position || chosen.area) ? <span className={styles.boxMeta}>{[chosen.position, chosen.area].filter(Boolean).join(', ')}</span> : null}
             </div>
             <p id="hold-help" className={styles.hint}>
-              Mantén presionado el botón hasta que se llene. Con el teclado, mantén presionada la barra espaciadora. Después de confirmar no se puede cambiar.
+              Mantén presionado el botón hasta que se llene: así sellas el tarjetón. Con el teclado, mantén presionada la barra espaciadora. Después de sellarlo no se puede cambiar.
             </p>
             {error ? (
               <p className={styles.error} role="alert">
                 {error}
               </p>
             ) : null}
-            <HoldButton onDone={vote} disabled={busy} label={busy ? 'Registrando…' : 'Mantén presionado para votar'} />
+            <HoldButton onDone={vote} disabled={busy} label={busy ? 'Registrando…' : 'Mantén presionado para sellar tu voto'} />
             <button type="button" className={styles.ghost} onClick={() => setStep('ballot')} disabled={busy}>
               Cambiar mi elección
             </button>
-          </section>
+          </Paper>
         ) : null}
 
         {step === 'done' && receipt ? (
-          <section className={`${styles.card} ${styles.enter} ${styles.center} ${styles.doneCard}`} aria-labelledby="done-title">
-            <Confetti />
-            <div className={styles.doneIcon} aria-hidden>
-              <svg viewBox="0 0 52 52">
-                <circle cx="26" cy="26" r="24" />
-                <path d="M15 27.5l7.5 7.5L37.5 19" />
-              </svg>
+          <section className={`${styles.doneScene}`} aria-labelledby="done-title">
+            <div className={styles.deposit} aria-hidden>
+              <div className={styles.miniBallot}>
+                <span className={styles.miniLine} />
+                <span className={styles.miniLine} />
+                <span className={styles.miniLine} />
+                <Seal brand={brand} ring={sealRing} sub={sealSub} className={styles.miniSeal} />
+              </div>
+              <div className={styles.urn}>
+                <span className={styles.urnSlot} />
+                <span className={styles.urnBody}>
+                  {brand.logo ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- local brand asset
+                    <img src={brand.logo} alt="" className={styles.urnLogo} />
+                  ) : (
+                    <span className={styles.urnMark}>{brand.mark}</span>
+                  )}
+                </span>
+              </div>
             </div>
-            <h1 id="done-title" ref={headingRef} tabIndex={-1} className={styles.title}>
-              ¡Tu voto quedó registrado!
-            </h1>
-            <p className={styles.lead}>Gracias por participar{firstName ? `, ${firstName}` : ''}. Tu voto es secreto: nadie puede saber por quién votaste.</p>
-            <div className={styles.receipt}>
-              <span className={styles.receiptLabel}>Constancia de participación</span>
-              <span className={styles.receiptCode}>{receipt.code}</span>
-              <span className={styles.receiptMeta}>
-                {election.committeeShort} · {election.company} · {fmtDate(receipt.at)}
-              </span>
+            <div className={styles.doneText}>
+              <h1 id="done-title" ref={headingRef} tabIndex={-1} className={styles.title}>
+                Tu voto ya está en la urna
+              </h1>
+              <p className={styles.lead}>Gracias por participar{firstName ? `, ${firstName}` : ''}. Tu voto es secreto: nadie puede saber por quién votaste.</p>
             </div>
+            <Receipt receipt={receipt} election={election} />
             <button type="button" className={styles.ghost} onClick={() => window.print()}>
-              Guardar constancia
+              Imprimir o guardar en PDF
             </button>
           </section>
         ) : null}
 
         {step === 'voted' ? (
-          <section className={`${styles.card} ${styles.enter} ${styles.center}`} aria-labelledby="voted-title">
-            <div className={styles.stateIcon} aria-hidden>
-              🔒
-            </div>
+          <Paper brand={brand} election={election} className={`${styles.enter} ${styles.center}`}>
+            <IconLock size={40} stroke={1.5} className={styles.stateIcon} aria-hidden />
             <h1 id="voted-title" ref={headingRef} tabIndex={-1} className={styles.titleSm}>
               Ya registraste tu voto
             </h1>
-            <p className={styles.lead}>
-              Este formulario quedó cerrado para ti: cada persona vota una sola vez y el voto no se puede cambiar. Tu voto es secreto.
-            </p>
+            <p className={styles.lead}>Este formulario quedó cerrado para ti: cada persona vota una sola vez y el voto no se puede cambiar. Tu voto es secreto.</p>
             {receipt ? (
-              <div className={styles.receipt}>
-                <span className={styles.receiptLabel}>Constancia de participación</span>
-                <span className={styles.receiptCode}>{receipt.code}</span>
-                <span className={styles.receiptMeta}>
-                  {election.committeeShort} · {election.company} · {fmtDate(receipt.at)}
-                </span>
-              </div>
+              <>
+                <Receipt receipt={receipt} election={election} />
+                <button type="button" className={styles.ghost} onClick={() => window.print()}>
+                  Imprimir o guardar en PDF
+                </button>
+              </>
             ) : (
               <p className={styles.hint}>Si crees que es un error, comunícate con el equipo de SST de tu empresa.</p>
             )}
@@ -680,31 +781,88 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
                 ¿Otra persona va a votar en este equipo?
               </button>
             ) : null}
-          </section>
+          </Paper>
         ) : null}
 
-        <footer className={styles.footer}>SynerLink · Group Shared Services</footer>
+        <footer className={styles.footer}>Votación en línea con SynerLink, de Group Shared Services</footer>
       </div>
+      {receipt && (step === 'done' || step === 'voted') ? <PrintSheet receipt={receipt} election={election} brand={brand} sealRing={sealRing} sealSub={sealSub} /> : null}
     </main>
   );
 }
 
-function Aurora() {
+function fmtFullDate(iso: string): string {
+  return new Date(iso).toLocaleString('es-CO', { day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Bogota' });
+}
+
+/** One-page printable certificate (only visible when printing or saving as PDF). */
+function PrintSheet({ receipt, election, brand, sealRing, sealSub }: { receipt: StoredReceipt; election: Election; brand: ElectionBrand; sealRing: string; sealSub: string }) {
   return (
-    <div className={styles.aurora} aria-hidden>
-      <span />
-      <span />
-      <span />
-    </div>
+    <article className={styles.printSheet} aria-hidden>
+      {/* Global on purpose: hides everything outside this page (environment badge, dev tools) on paper. */}
+      <style>{'@media print { body * { visibility: hidden; } }'}</style>
+      <header className={styles.printHead}>
+        {brand.logo ? (
+          // eslint-disable-next-line @next/next/no-img-element -- local brand asset
+          <img className={styles.printLogo} src={brand.logo} alt="" />
+        ) : (
+          <strong className={styles.companyName}>{election.company}</strong>
+        )}
+        <div className={styles.printHeadText}>
+          <strong>Constancia de participación</strong>
+          <span>{election.committeeLabel}</span>
+        </div>
+      </header>
+      <div className={styles.printRibbon} />
+
+      <h1 className={styles.printTitle}>{election.title}</h1>
+      <p className={styles.printBody}>
+        {election.company} hace constar que la persona que presenta este documento participó en la elección
+        {election.periodLabel ? ` del periodo ${election.periodLabel}` : ''} y registró su voto en SynerLink.
+      </p>
+
+      <dl className={styles.printFacts}>
+        <div className={styles.printCode}>
+          <dt>Código de constancia</dt>
+          <dd>{receipt.code}</dd>
+        </div>
+        <div>
+          <dt>Fecha y hora del voto</dt>
+          <dd>{fmtFullDate(receipt.at)}</dd>
+        </div>
+        <div>
+          <dt>Comité</dt>
+          <dd>{election.committeeShort}</dd>
+        </div>
+        <div>
+          <dt>Empresa</dt>
+          <dd>{election.company}</dd>
+        </div>
+      </dl>
+
+      <div className={styles.printFoot}>
+        <p>
+          Esta constancia prueba que votaste, no por quién votaste. El voto es secreto: se guarda sin ningún vínculo con tu identidad y nadie, ni siquiera el equipo de SST, puede
+          consultarlo.
+        </p>
+        <Seal brand={brand} ring={sealRing} sub={sealSub} className={styles.printSeal} />
+      </div>
+      <footer className={styles.printFooter}>Documento generado por SynerLink, de Group Shared Services.</footer>
+    </article>
   );
 }
 
-function Confetti() {
+/** Stub torn from the ballot: proof of participation, never of the vote. */
+function Receipt({ receipt, election }: { receipt: StoredReceipt; election: Election }) {
   return (
-    <div className={styles.confetti} aria-hidden>
-      {Array.from({ length: 24 }, (_, i) => (
-        <span key={i} style={{ ['--i' as string]: String(i) }} />
-      ))}
+    <div className={styles.receipt}>
+      <span className={styles.receiptLabel}>Constancia de participación</span>
+      <span className={styles.receiptCode}>{receipt.code}</span>
+      <span className={styles.receiptMeta}>
+        {election.committeeShort}, {election.company}
+        <br />
+        {fmtDate(receipt.at)}
+      </span>
     </div>
   );
 }
