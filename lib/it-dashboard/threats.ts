@@ -21,6 +21,10 @@ export interface ThreatItem {
   dueDate: string;
   ransomware: boolean;
   url: string;
+  /** Action required by CISA, in English as published. */
+  requiredAction: string;
+  /** Vendor advisories cited by CISA (https only). */
+  references: string[];
 }
 
 export interface ThreatFeed {
@@ -42,10 +46,21 @@ type KevEntry = {
   dateAdded?: string;
   dueDate?: string;
   knownRansomwareCampaignUse?: string;
+  requiredAction?: string;
+  notes?: string;
 };
 
+const PANEL_ITEMS = 15;
+
+function parseReferences(notes: string | undefined): string[] {
+  return String(notes ?? '')
+    .split(/[\s;]+/)
+    .filter((u) => u.startsWith('https://') && !u.includes('nvd.nist.gov'))
+    .slice(0, 3);
+}
+
 /** Newest entries first; counts for the last 7 days and ransomware in the last 30. */
-export function parseKev(json: unknown, now: Date = new Date(), limit = 15): Omit<ThreatFeed, 'fetchedAt'> {
+export function parseKev(json: unknown, now: Date = new Date(), limit = PANEL_ITEMS): Omit<ThreatFeed, 'fetchedAt'> {
   const src = (json && typeof json === 'object' ? json : {}) as { dateReleased?: string; vulnerabilities?: KevEntry[] };
   const list = Array.isArray(src.vulnerabilities) ? src.vulnerabilities : [];
   const items: ThreatItem[] = list
@@ -60,6 +75,8 @@ export function parseKev(json: unknown, now: Date = new Date(), limit = 15): Omi
       dueDate: String(v.dueDate ?? ''),
       ransomware: String(v.knownRansomwareCampaignUse ?? '').toLowerCase() === 'known',
       url: `https://nvd.nist.gov/vuln/detail/${v.cveID}`,
+      requiredAction: String(v.requiredAction ?? '').slice(0, 600),
+      references: parseReferences(v.notes),
     }))
     .sort((a, b) => b.dateAdded.localeCompare(a.dateAdded) || b.cve.localeCompare(a.cve));
   const since = (days: number) => new Date(now.getTime() - days * 86400000).toISOString().slice(0, 10);
@@ -73,7 +90,7 @@ export function parseKev(json: unknown, now: Date = new Date(), limit = 15): Omi
   };
 }
 
-let cache: { at: number; feed: ThreatFeed } | null = null;
+let cache: { at: number; feed: ThreatFeed; all: ThreatItem[] } | null = null;
 
 export async function loadThreatFeed(fetcher: typeof fetch = fetch, now: Date = new Date()): Promise<ThreatFeed> {
   if (cache && now.getTime() - cache.at < CACHE_MS) return cache.feed;
@@ -82,8 +99,9 @@ export async function loadThreatFeed(fetcher: typeof fetch = fetch, now: Date = 
   try {
     const res = await fetcher(KEV_URL, { signal: controller.signal, cache: 'no-store', headers: { accept: 'application/json' } });
     if (!res.ok) throw new Error(`CISA respondió ${res.status}`);
-    const feed: ThreatFeed = { ...parseKev(await res.json(), now), fetchedAt: now.toISOString() };
-    cache = { at: now.getTime(), feed };
+    const full = parseKev(await res.json(), now, Number.MAX_SAFE_INTEGER);
+    const feed: ThreatFeed = { ...full, items: full.items.slice(0, PANEL_ITEMS), fetchedAt: now.toISOString() };
+    cache = { at: now.getTime(), feed, all: full.items };
     return feed;
   } catch (err) {
     // Keep showing the last good copy when the source is down.
@@ -92,6 +110,12 @@ export async function loadThreatFeed(fetcher: typeof fetch = fetch, now: Date = 
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** One alert of the whole catalog, or null when it is not there. */
+export async function findThreat(cve: string): Promise<ThreatItem | null> {
+  await loadThreatFeed();
+  return cache?.all.find((t) => t.cve === cve) ?? null;
 }
 
 export function resetThreatCache(): void {
