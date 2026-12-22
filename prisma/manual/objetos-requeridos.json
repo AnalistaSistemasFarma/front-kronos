@@ -146,6 +146,10 @@
       "notes"
     ],
     [
+      "it_noc_target",
+      "expires_on"
+    ],
+    [
       "sales_company_config",
       "allow_line_discount"
     ],
