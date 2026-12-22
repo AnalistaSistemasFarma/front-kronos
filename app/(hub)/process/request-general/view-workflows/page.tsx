@@ -158,6 +158,7 @@ interface FormFieldDef {
   field_type: string;
   required: boolean;
   editable: boolean;
+  editScope: 'anyone' | 'reviewer';
   options: FieldOptionDef[];
   conditions: number[];
   // Solo para field_type === 'table': definición de columnas de la tabla.
@@ -506,6 +507,7 @@ if (session?.user?.id) return session.user.id as unknown as number;
             field_type?: string;
             required: boolean | number;
             editable?: boolean | number;
+            edit_scope?: string | null;
             options: { id: number; option_label: string }[];
             conditions: number[];
             config_json?: string | null;
@@ -515,6 +517,7 @@ if (session?.user?.id) return session.user.id as unknown as number;
             field_type: f.field_type || 'select',
             required: Boolean(f.required),
             editable: Boolean(f.editable),
+            editScope: f.edit_scope === 'reviewer' ? 'reviewer' : 'anyone',
             options: f.options || [],
             conditions: f.conditions || [],
             columns:
@@ -727,6 +730,7 @@ if (session?.user?.id) return session.user.id as unknown as number;
       field_type: 'select',
       required: true,
       editable: false,
+      editScope: 'anyone',
       options: [],
       conditions: [],
       columns: [],
@@ -985,7 +989,8 @@ if (session?.user?.id) return session.user.id as unknown as number;
         const labelChanged =
           orig.field_label !== f.field_label ||
           Boolean(orig.required) !== Boolean(f.required) ||
-          Boolean(orig.editable) !== Boolean(f.editable);
+          Boolean(orig.editable) !== Boolean(f.editable) ||
+          orig.editScope !== f.editScope;
         const newOpts = f.options.filter((o) => o.id < 0 && o.option_label.trim());
         const deletedOpts = orig.options.filter((oo) => !f.options.find((o) => o.id === oo.id));
         const updatedOpts = f.options.filter((o) => {
@@ -1078,6 +1083,7 @@ if (session?.user?.id) return session.user.id as unknown as number;
         field_type?: string;
         required?: boolean;
         editable?: boolean;
+        edit_scope?: 'anyone' | 'reviewer';
         condition_option_ids?: number[];
         options?: OptionToProcess[];
         config_json?: string | null;
@@ -1223,6 +1229,7 @@ if (session?.user?.id) return session.user.id as unknown as number;
             field_type: field.field_type,
             required: field.required,
             editable: field.editable,
+            edit_scope: field.editScope,
             condition_option_ids: field.conditions,
             options: buildOptionActions(field),
             config_json: fieldConfigJson(field),
@@ -1235,6 +1242,7 @@ if (session?.user?.id) return session.user.id as unknown as number;
               field_label: field.field_label,
               required: field.required,
               editable: field.editable,
+              edit_scope: field.editScope,
               condition_option_ids: field.conditions,
               options: buildOptionActions(field, orig),
               ...(field.field_type === TABLE_FIELD_TYPE
@@ -2573,6 +2581,28 @@ if (session?.user?.id) return session.user.id as unknown as number;
                           }}
                           mb={8}
                         />
+                        {editedFormFields[fieldIndex]?.editable && (
+                          <Select
+                            label='Quién puede editar'
+                            size='xs'
+                            w={280}
+                            allowDeselect={false}
+                            data={[
+                              { value: 'anyone', label: 'Quien pueda abrir la solicitud' },
+                              { value: 'reviewer', label: 'Agente de IA y quien tenga la tarea' },
+                            ]}
+                            value={editedFormFields[fieldIndex]?.editScope || 'anyone'}
+                            onChange={(value) => {
+                              const next = [...editedFormFields];
+                              next[fieldIndex] = {
+                                ...next[fieldIndex],
+                                editScope: value === 'reviewer' ? 'reviewer' : 'anyone',
+                              };
+                              setEditedFormFields(next);
+                            }}
+                            mb={4}
+                          />
+                        )}
                         <ActionIcon
                           color='red'
                           variant='subtle'
@@ -2700,7 +2730,7 @@ if (session?.user?.id) return session.user.id as unknown as number;
                           </Badge>
                           {field.editable && (
                             <Badge color='teal' variant='light' size='sm'>
-                              Editable en proceso
+                              {field.editScope === 'reviewer' ? 'Editable por el agente y el revisor' : 'Editable en proceso'}
                             </Badge>
                           )}
                         </Group>

@@ -1,7 +1,13 @@
 import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '../../auth/[...nextauth]/route';
 import { checkCommittedDates } from '../../../../lib/workflow/followups';
 import { sql, withMssqlPool } from '../../../../lib/mssqlPool';
 import { fireConditionalTasksForRequest } from '../../../../lib/workflow/fireConditionalTasks.js';
+import { MSG_REVIEWER_ONLY, normalizeEditScope, reviewerOf } from '../../../../lib/workflow/fieldEditScope';
+import { rerouteConditionalTasks } from '../../../../lib/workflow/rerouteConditionalTasks';
+import { finishStep, startStep } from '../../../../lib/workflow-sap/executionLog';
+import { notifyActivityAssigned } from '../../../../lib/notificationEvents.js';
 
 export async function POST(req) {
   try {
@@ -22,7 +28,7 @@ export async function POST(req) {
         .request()
         .input('idRequest', sql.Int, idRequest)
         .query(
-          `SELECT id, status_req FROM requests_general WHERE id = @idRequest`
+          `SELECT id, status_req, id_company, subject_request FROM requests_general WHERE id = @idRequest`
         );
 
       if (reqResult.recordset.length === 0) {
@@ -57,7 +63,7 @@ export async function POST(req) {
         return `@f${i}`;
       });
       const editableResult = await editableRequest.query(`
-        SELECT id FROM process_form_field
+        SELECT id, field_label, edit_scope FROM process_form_field
         WHERE active = 1 AND editable = 1 AND id IN (${idParams.join(', ')})
       `);
 
@@ -73,6 +79,18 @@ export async function POST(req) {
         );
       }
 
+      // Fields of scope 'reviewer': the person must have an open task in the request (server-side check).
+      const reviewerFields = editableResult.recordset.filter((r) => normalizeEditScope(r.edit_scope) === 'reviewer');
+      const reviewerIds = new Set(reviewerFields.map((r) => r.id));
+      let reviewerUserId = null;
+      if (reviewerIds.size > 0) {
+        const session = await getServerSession(authOptions);
+        reviewerUserId = await reviewerOf(pool, idRequest, session?.user?.email);
+        if (!reviewerUserId) {
+          return NextResponse.json({ error: MSG_REVIEWER_ONLY, fields: [...reviewerIds] }, { status: 403 });
+        }
+      }
+
       const lockedCheckRequest = pool.request();
       const lockedParams = fieldIds.map((id, i) => {
         lockedCheckRequest.input(`l${i}`, sql.Int, id);
@@ -84,11 +102,12 @@ export async function POST(req) {
         WHERE id_request_general = @idRequestLock AND locked = 1
           AND id_form_field IN (${lockedParams.join(', ')})
       `);
-      if (lockedResult.recordset.length > 0) {
+      const lockedFields = lockedResult.recordset.filter((r) => !reviewerIds.has(r.id_form_field));
+      if (lockedFields.length > 0) {
         return NextResponse.json(
           {
             error: 'El campo ya fue editado y quedó bloqueado; no se puede volver a editar',
-            fields: lockedResult.recordset.map((r) => r.id_form_field),
+            fields: lockedFields.map((r) => r.id_form_field),
           },
           { status: 403 }
         );
@@ -131,6 +150,8 @@ export async function POST(req) {
         if (problem) return NextResponse.json({ error: problem }, { status: 400 });
       }
 
+      const before = reviewerIds.size > 0 ? await displayValues(pool, idRequest) : new Map();
+      let rerouted = [];
       const transaction = new sql.Transaction(pool);
       try {
         await transaction.begin();
@@ -146,7 +167,7 @@ export async function POST(req) {
               ? String(value.value_text)
               : null;
 
-          const lockedValue = conditionedFieldIds.has(idField) ? 1 : 0;
+          const lockedValue = conditionedFieldIds.has(idField) && !reviewerIds.has(idField) ? 1 : 0;
 
           await new sql.Request(transaction)
             .input('idRequest', sql.Int, idRequest)
@@ -168,10 +189,37 @@ export async function POST(req) {
             `);
         }
 
+        rerouted = await rerouteConditionalTasks(transaction, {
+          requestId: idRequest,
+          changedFields: [...reviewerIds].filter((id) => conditionedFieldIds.has(id)),
+        });
+
         await transaction.commit();
       } catch (dbError) {
         await transaction.rollback();
         throw dbError;
+      }
+
+      if (reviewerIds.size > 0) {
+        const after = await displayValues(pool, idRequest);
+        const { id_company: idCompany, subject_request: subject } = reqResult.recordset[0];
+        for (const f of reviewerFields) {
+          if (before.get(f.id) === after.get(f.id)) continue;
+          await logStep({
+            idRequest, idCompany, idUser: reviewerUserId, stepKind: 'human', triggeredBy: 'user', actionKey: 'field_change',
+            stepName: `Cambió ${f.field_label}: de ${before.get(f.id) ?? 'vacío'} a ${after.get(f.id) ?? 'vacío'}`,
+          });
+        }
+        for (const t of rerouted) {
+          await logStep({
+            idRequest, idCompany, idTaskRequest: t.taskId, stepKind: 'system', triggeredBy: 'server', actionKey: 'reroute',
+            stepName: `La tarea ${t.taskName} pasó de ${t.from ?? 'sin responsable'} a ${t.to ?? 'la bandeja compartida'}`,
+          });
+          if (t.userId) {
+            await notifyActivityAssigned({ taskId: t.taskId, userId: t.userId, requestId: idRequest, subject, taskName: t.taskName })
+              .catch((e) => console.error('Error notificando la tarea reasignada:', e));
+          }
+        }
       }
 
       try {
@@ -181,7 +229,11 @@ export async function POST(req) {
       }
 
       return NextResponse.json(
-        { message: 'Valores actualizados correctamente', count: values.length },
+        {
+          message: 'Valores actualizados correctamente',
+          count: values.length,
+          rerouted: rerouted.map((t) => ({ task: t.taskName, to: t.to })),
+        },
         { status: 200 }
       );
     });
@@ -192,6 +244,19 @@ export async function POST(req) {
       { status: 500 }
     );
   }
+}
+
+/** Readable value of each field of the request (option label or text), to log what changed. */
+async function displayValues(pool, idRequest) {
+  const r = await pool.request().input('r', sql.Int, idRequest).query(`
+    SELECT v.id_form_field, COALESCE(o.option_label, LEFT(v.value_text, 60)) AS shown
+    FROM request_form_value v LEFT JOIN process_form_field_option o ON o.id = v.id_option
+    WHERE v.id_request_general = @r`);
+  return new Map(r.recordset.map((x) => [x.id_form_field, x.shown]));
+}
+
+async function logStep(step) {
+  await finishStep(await startStep(step), { status: 'ok' });
 }
 
 /** Rows of a table field value ({ rows: [...] } JSON); [] if empty or invalid. */

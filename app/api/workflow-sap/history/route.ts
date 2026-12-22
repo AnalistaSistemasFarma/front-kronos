@@ -69,9 +69,10 @@ export async function GET(request: NextRequest) {
         SELECT wel.id, wel.step_kind, wel.step_name, wel.action_key, wel.trigger_event, wel.triggered_by, wel.status,
                wel.attempt, wel.sap_entity, wel.sap_doc_entry, wel.sap_doc_num, wel.request_summary,
                wel.response_summary, wel.error, wel.started_at, wel.finished_at,
-               wel.agent_code, ag.display_name AS agent_name, wel.detail_json
+               wel.agent_code, ag.display_name AS agent_name, wel.detail_json, us.name AS user_name
         FROM dbo.workflow_execution_log wel
         LEFT JOIN dbo.[agent] ag ON ag.code = wel.agent_code
+        LEFT JOIN [user] us ON us.id = wel.id_user
         WHERE wel.id_request_general = @req
         ORDER BY wel.started_at, wel.id;`),
     ]);

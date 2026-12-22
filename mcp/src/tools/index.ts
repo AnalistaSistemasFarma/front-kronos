@@ -11,6 +11,7 @@ import { effectiveCompanyFilter, type CompanyFilter } from '../scope.js';
 import { getPrisma, Prisma, queryReadOnly } from '../db.js';
 import { executeWrite, type TxClient } from '../write.js';
 import { insertAgentStep, recordAgentToolStep, sanitizeForLog } from '../agentLog.js';
+import { rerouteConditionalTasks } from '../reroute.js';
 import type { AuditLogger } from '../audit.js';
 import {
   GraphClient,
@@ -1832,7 +1833,7 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
   // ---------------------------------------------------------------------------
   server.tool(
     'kronos_set_request_fields',
-    'ESCRITURA. Diligencia (UPSERT) los valores del formulario dinámico de una solicitud en request_form_value. Cada valor lleva id_field (process_form_field.id) y, según el tipo del campo, id_option (campos tipo "select") o value_text (el resto: texto/número/fecha/socio de negocio). Valida que la solicitud esté en el alcance y abierta, que cada campo pertenezca al proceso de la solicitud y que cada opción pertenezca a su campo. Si ya existe valor para (solicitud, campo) lo ACTUALIZA solo si el campo es editable; si no, lo INSERTA. No permite modificar campos de firma Orion. Transaccional y auditada. Use kronos_get_process_fields para conocer los campos/opciones válidos y kronos_get_request_fields para verificar el resultado.',
+    'ESCRITURA. Diligencia (UPSERT) los valores del formulario dinámico de una solicitud en request_form_value. Cada valor lleva id_field (process_form_field.id) y, según el tipo del campo, id_option (campos tipo "select") o value_text (el resto: texto/número/fecha/socio de negocio). Valida que la solicitud esté en el alcance y abierta, que cada campo pertenezca al proceso de la solicitud y que cada opción pertenezca a su campo. Si ya existe valor para (solicitud, campo) lo ACTUALIZA solo si el campo es editable; si no, lo INSERTA. Si el campo define a quién va la tarea abierta, la tarea pasa de inmediato al nuevo responsable (rerouted en el resultado). No permite modificar campos de firma Orion. Transaccional y auditada. Use kronos_get_process_fields para conocer los campos/opciones válidos y kronos_get_request_fields para verificar el resultado.',
     {
       requestId: z.number().int().positive().describe('requests_general.id de la solicitud a diligenciar.'),
       values: z
@@ -1885,15 +1886,16 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
           }
 
           // 2. Campos válidos (activos) del proceso, con su tipo y si son editables.
-          const fieldRows = await tx.$queryRaw<{ id: number; field_type: string | null; editable: number | boolean | null }[]>(Prisma.sql`
-            SELECT id, field_type, editable FROM process_form_field
+          const fieldRows = await tx.$queryRaw<{ id: number; field_type: string | null; editable: number | boolean | null; edit_scope: string | null }[]>(Prisma.sql`
+            SELECT id, field_type, editable, edit_scope FROM process_form_field
             WHERE id_process_category = ${idProcessCategory} AND active = 1
           `);
-          const fieldInfo = new Map<number, { type: string; editable: boolean }>();
+          const fieldInfo = new Map<number, { type: string; editable: boolean; reviewer: boolean }>();
           for (const f of fieldRows) {
             fieldInfo.set(f.id, {
               type: (f.field_type || '').trim(),
               editable: f.editable === true || Number(f.editable) === 1,
+              reviewer: f.edit_scope === 'reviewer',
             });
           }
 
@@ -1917,6 +1919,10 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
             const update = existing.has(v.id_field);
             if (update && !info.editable) {
               throw new Error(`el campo ${v.id_field} ya está diligenciado y no está marcado como editable durante el proceso`);
+            }
+            // Scope 'reviewer': on the MCP side, only AI agents (lib/workflow/fieldEditScope.ts).
+            if (update && info.reviewer && !ctx.scope.agentCode) {
+              throw new Error(`el campo ${v.id_field} solo lo puede cambiar un agente o quien tiene una tarea abierta en la solicitud`);
             }
 
             let idOption: number | null = null;
@@ -1962,7 +1968,20 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
             }
           }
 
-          return { id_request: args.requestId, id_process_category: idProcessCategory, updated, inserted };
+          // 5. Reviewer fields that route tasks: the open task moves to the right assignee now.
+          const rerouted = await rerouteConditionalTasks(
+            tx,
+            args.requestId,
+            plan.filter((p) => fieldInfo.get(p.idField)?.reviewer).map((p) => p.idField)
+          );
+
+          return {
+            id_request: args.requestId,
+            id_process_category: idProcessCategory,
+            updated,
+            inserted,
+            ...(rerouted.length ? { rerouted } : {}),
+          };
         });
 
         return { result, rows: result.updated + result.inserted };

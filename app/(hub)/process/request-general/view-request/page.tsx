@@ -897,6 +897,11 @@ function ViewRequestPage() {
       await addSystemNote(
         `Se modificó el campo adicional "${fv.field_label}": de "${previousDisplay}" a "${newDisplay}".`
       );
+      const saved = await response.json().catch(() => ({}));
+      if (saved.rerouted?.length) {
+        toast.success(`La tarea pasó a ${saved.rerouted[0].to ?? 'la bandeja compartida'}.`);
+        void fetchTasksRG(request.id);
+      }
       cancelEditingField();
       fetchFormValues(request.id);
     } catch (err) {
