@@ -91,6 +91,9 @@ export interface PageFactsDeps {
   now: () => number;
 }
 
+/** Time of the data: a source that reads its own stored copy says when that copy was refreshed. */
+const dataTime = (v: StoredSlice): number => v.set.refreshedAt ?? v.loadedAt;
+
 const NO_DATA: FactSet = { facts: [], truncated: false, companyId: null };
 
 export function requestId(sourceKey: string, req: FactRequest): string {
@@ -233,7 +236,7 @@ export function createPageFacts(deps: PageFactsDeps) {
         if (cut) facts = facts.slice(0, cap);
         const value = {
           ...(sets.length === 0 ? NO_DATA : { facts, truncated: cut || sets.some((s) => s.truncated), companyId: sets.length === 1 ? sets[0].companyId : null }),
-          loadedAt: used.length ? Math.min(...used.map((p) => p.value!.loadedAt)) : deps.now(),
+          loadedAt: used.length ? Math.min(...used.map((p) => dataTime(p.value!))) : deps.now(),
         };
         merged = { version, without: skip, value };
         return value;
@@ -247,7 +250,7 @@ export function createPageFacts(deps: PageFactsDeps) {
           id: p.company?.id ?? null,
           name: p.company?.name ?? '',
           state: p.pending ? (p.value ? 'refreshing' : 'loading') : p.message ? 'failed' : 'ready',
-          ...(p.value ? { loadedAt: new Date(p.value.loadedAt).toISOString() } : {}),
+          ...(p.value ? { loadedAt: new Date(dataTime(p.value)).toISOString() } : {}),
           ...(p.message ? { message: p.message } : {}),
         })),
       }),

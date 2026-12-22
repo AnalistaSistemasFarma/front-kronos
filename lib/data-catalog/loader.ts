@@ -19,6 +19,7 @@ import type { ValueMapRow } from './value-maps';
 import { execOnConnection } from './connections';
 import { companySapGetAll, sapCompanies, sapSourcesEnabled } from '../my-dashboards/db';
 import { familyColumnNames } from './sap-documents';
+import { readCycleSnapshot } from './purchase-cycle-store';
 import { nexoReadEnabled, readNexoView } from '../nexo-gss/read';
 import type { CatalogRuntimeDeps } from './source-factory';
 
@@ -32,6 +33,7 @@ export function catalogRuntime(): CatalogRuntimeDeps {
     departmentsOf,
     sap: { enabled: sapSourcesEnabled(), companies: sapCompanies, getAll: companySapGetAll, valueMap: (key) => valueMaps.get(key) ?? [] },
     nexo: { enabled: nexoReadEnabled(), companies: sapCompanies, readView: readNexoView },
+    cycle: { read: readCycleSnapshot },
   };
 }
 

@@ -135,8 +135,9 @@ export const dbSliceStore: SliceStore = {
         const ref = byKey.get(row.slice_key.trim());
         if (!ref || !sameScope(row, ref)) continue;
         const loadedAt = Number(row.loaded_ms);
+        // The table is the truth: the copy in memory is used only when it is that same result.
         const hit = memory.get(ref.key);
-        if (hit && hit.loadedAt >= loadedAt) {
+        if (hit?.loadedAt === loadedAt) {
           out.set(ref.key, hit);
           continue;
         }
@@ -149,6 +150,12 @@ export const dbSliceStore: SliceStore = {
         const value: StoredSlice = { set: unpackFacts((await unzip(payload.payload)).toString('utf8')), loadedAt: Number(payload.loaded_ms) };
         memory.put(ref.key, value);
         out.set(ref.key, value);
+      }
+      // Results too large for the table live only in memory.
+      const stored = new Set(found.map((row) => row.slice_key.trim()));
+      for (const r of refs) {
+        const hit = stored.has(r.key) ? undefined : memory.get(r.key);
+        if (hit && hit.loadedAt >= oldest) out.set(r.key, hit);
       }
       return out;
     } catch (error) {
@@ -208,8 +215,8 @@ export const dbSliceStore: SliceStore = {
 
 const OWNER = `${hostname().slice(0, 40)}:${process.pid}:${randomUUID().slice(0, 8)}`;
 
-/** One row per lane; the clock is the one of the database. */
-export const dbLaneLease: LaneLease = {
+/** One row per lane; the clock is the one of the database. `owner` identifies who holds it. */
+export const createDbLaneLease = (owner: string): LaneLease => ({
   async acquire(lane, ttlMs) {
     if (tablesMissing()) return true; // as before the leases: one read at a time in this process
     try {
@@ -217,7 +224,7 @@ export const dbLaneLease: LaneLease = {
       const r = await pool
         .request()
         .input('lane', sql.NVarChar(200), lane)
-        .input('owner', sql.NVarChar(80), OWNER)
+        .input('owner', sql.NVarChar(80), owner)
         .input('ttl', sql.Int, ttlMs)
         .query<{ held: number }>(`${SETTINGS}
           DECLARE @now DATETIME2(3) = SYSUTCDATETIME(), @held BIT = 0;
@@ -247,7 +254,7 @@ export const dbLaneLease: LaneLease = {
     const r = await pool
       .request()
       .input('lane', sql.NVarChar(200), lane)
-      .input('owner', sql.NVarChar(80), OWNER)
+      .input('owner', sql.NVarChar(80), owner)
       .input('ttl', sql.Int, ttlMs)
       .query<{ wanted: number }>(`${SETTINGS}
         UPDATE dbo.dashboard_load_lease
@@ -262,11 +269,13 @@ export const dbLaneLease: LaneLease = {
     await pool
       .request()
       .input('lane', sql.NVarChar(200), lane)
-      .input('owner', sql.NVarChar(80), OWNER)
+      .input('owner', sql.NVarChar(80), owner)
       .query(`${SETTINGS}
         UPDATE dbo.dashboard_load_lease SET expires_at = '2000-01-01' WHERE lane = @lane AND owner = @owner;`);
   },
-};
+});
+
+export const dbLaneLease = createDbLaneLease(OWNER);
 
 /** Measured cost of the sources (design guard). Empty without the table. */
 export async function readLoadStats(sourceKeys: readonly string[]): Promise<LoadStat[]> {
