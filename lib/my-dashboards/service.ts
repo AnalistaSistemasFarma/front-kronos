@@ -22,6 +22,7 @@ import {
   estimatedQueries,
   parseDashboardState,
   resolveInteractive,
+  type DashboardEvent,
   type FactCache,
   type InteractiveResult,
 } from './interactive';
@@ -31,6 +32,9 @@ import type { AccessRule, CatalogEntry, UserFacts, Viewer } from './types';
 import type { PageSummary, PageVersionRow, PendingShare, StoredPage } from './db';
 import { canRestoreVersion, previousVersion, type VersionInfo } from './live';
 import { allowedThemes, checkTheme, type ThemeKey } from './themes';
+import { collectFilterNodes, collectSourceNodes, type PageNode } from './definition';
+import { estimateLoad, loadAdvice, type CostSource, type LoadEstimate, type LoadStat } from './load-cost';
+import type { SliceLoader } from './loading/slice-loader';
 
 export const MY_DASHBOARDS_LIMITS = {
   /** Source queries per viewer per minute (each SourceTable/Chart/Stat is one query). */
@@ -87,6 +91,12 @@ export interface MyDashboardsDeps {
   viewerCatalog?(catalog: Map<string, CatalogEntry>, rules: AccessRule[], facts: UserFacts): Map<string, CatalogEntry>;
   /** Short per-viewer fact cache for the interactive view (optional). */
   factCache?: FactCache;
+  /** Loads SAP sources company by company, with stored results shared by every process (optional). */
+  slices?: SliceLoader;
+  /** Stamp of the installed catalog, part of the key of a stored result. */
+  catalogStamp?(): string;
+  /** Measured cost of the sources, for the design guard (optional). */
+  loadStats?(sourceKeys: string[]): Promise<LoadStat[]>;
 }
 
 export class MyDashboardsError extends Error {
@@ -155,6 +165,38 @@ export async function openPage(deps: MyDashboardsDeps, viewer: Viewer, pageId: n
 }
 
 /**
+ * Cost of a first load of a page for a person: only the sources read company by company count.
+ * Never blocks a save by itself: an estimate that cannot be made is null.
+ */
+async function estimateFor(deps: MyDashboardsDeps, owner: Viewer, root: PageNode, entries: ReadonlyMap<string, CatalogEntry>): Promise<LoadEstimate | null> {
+  try {
+    const nodes = collectSourceNodes(root);
+    const runtime = deps.runtime();
+    const sources: CostSource[] = [];
+    for (const key of new Set(nodes.map((n) => n.source))) {
+      const def = SOURCE_REGISTRY.get(key);
+      const entry = entries.get(key);
+      const companies = def?.model && entry && def.companySlices ? await def.companySlices(owner, entry, runtime) : null;
+      if (!def?.model || !entry || !companies) continue;
+      sources.push({
+        key,
+        label: entry.label,
+        companyIds: companies.map((c) => c.id),
+        maxMonths: def.model.maxMonths,
+        listMonths: Math.min(12, def.model.maxMonths),
+        dateDimension: def.model.dateDimension,
+      });
+    }
+    const date = collectFilterNodes(root).find((f) => f.filter === 'date');
+    const stats = (await deps.loadStats?.(sources.map((s) => s.key))) ?? [];
+    return estimateLoad(nodes, date ? { dimension: date.dimension, months: date.months ?? 6 } : null, sources, stats);
+  } catch (error) {
+    console.error('[my-dashboards] load estimate:', error instanceof Error ? error.message : error);
+    return null;
+  }
+}
+
+/**
  * Saves a private page for `owner` (new page when pageId is null, else a new version of an OWNED page).
  * Validates the allowlist and that every referenced source is allowed FOR THE OWNER.
  * Used by the app API (owner = session user) and by the kronos MCP dashboard_save (owner = person the agent serves).
@@ -163,8 +205,9 @@ export async function savePage(
   deps: MyDashboardsDeps,
   owner: Viewer,
   input: { pageId: number | null; title: unknown; spec: unknown; agentCode: string | null; theme?: unknown }
-): Promise<{ pageId: number; version: number; sourceKeys: string[] }> {
+): Promise<{ pageId: number; version: number; sourceKeys: string[]; estimate: LoadEstimate | null; warning: string | null }> {
   await requireMenu(deps, owner);
+  let previousSpec: string | null = null;
   const title = cleanTitle(input.title);
   if (!title) throw new MyDashboardsError('Escriba un título para el tablero.', 400);
   if (typeof input.spec !== 'string' || !input.spec.trim()) throw new MyDashboardsError('Falta la definición del tablero.', 400);
@@ -174,6 +217,7 @@ export async function savePage(
   if (input.pageId !== null) {
     const page = await deps.getPage(input.pageId);
     if (!page || page.status !== 'active' || page.ownerUserId !== owner.userId) throw new MyDashboardsError('Solo el dueño puede cambiar este tablero.', 403);
+    previousSpec = page.spec;
   } else if ((await deps.countOwnerPages(owner.userId)) >= MY_DASHBOARDS_LIMITS.pagesPerOwner) {
     throw new MyDashboardsError(`Tiene el máximo de ${MY_DASHBOARDS_LIMITS.pagesPerOwner} tableros activos.`, 409);
   }
@@ -196,6 +240,19 @@ export async function savePage(
       check.status
     );
   }
+  const entries = new Map(sources.map((s) => [s.key, s]));
+  const parsed = parsePageDefinition(spec);
+  const estimate = parsed.ok ? await estimateFor(deps, owner, parsed.root, entries) : null;
+  const warning = estimate ? loadAdvice(estimate) : null;
+  if (estimate?.level === 'heavy') {
+    // A page that was already heavy may be changed as long as it does not get heavier.
+    const before = previousSpec ? parsePageDefinition(previousSpec) : null;
+    const current = before?.ok ? await estimateFor(deps, owner, before.root, entries) : null;
+    if (!current || estimate.seconds > current.seconds) {
+      await deps.logEvent({ event: 'denied', pageId: input.pageId, sourceKey: null, viewerUserId: owner.userId, agentCode: input.agentCode, detail: `save: heavy ${estimate.seconds}s` });
+      throw new MyDashboardsError(`El tablero no se guardó porque es demasiado pesado. ${warning}`, 422);
+    }
+  }
   const saved = await deps.savePageVersion({
     pageId: input.pageId,
     ownerUserId: owner.userId,
@@ -208,7 +265,7 @@ export async function savePage(
     theme,
   });
   await deps.logEvent({ event: 'save', pageId: saved.pageId, sourceKey: null, viewerUserId: owner.userId, agentCode: input.agentCode, detail: `v${saved.version} ${check.sourceKeys.join(',')}` });
-  return { ...saved, sourceKeys: check.sourceKeys };
+  return { ...saved, sourceKeys: check.sourceKeys, estimate, warning };
 }
 
 /** Page meta for the interactive view (no data resolution). */
@@ -233,7 +290,8 @@ export async function queryPage(
   viewer: Viewer,
   pageId: number,
   rawState: unknown,
-  mode: 'view' | 'export' = 'view'
+  mode: 'view' | 'export' = 'view',
+  progress: { onEvent?: (event: DashboardEvent) => void; signal?: AbortSignal } = {}
 ): Promise<InteractiveResult & { page: StoredPage }> {
   await requireMenu(deps, viewer);
   const page = await deps.getPage(pageId);
@@ -275,7 +333,10 @@ export async function queryPage(
     log: deps.logEvent,
     pageId,
     cache: deps.factCache,
+    slices: deps.slices,
+    stamp: deps.catalogStamp?.(),
     mode,
+    ...progress,
   });
   return { ...result, page };
 }

@@ -295,6 +295,58 @@ describe('dashboard tools act for the author of the chat message (conversation_i
     expect(mock.capturedWrite).toHaveLength(0);
   });
 
+  describe('design guard of dashboard_save', () => {
+    const definition = 'root = Stack([s])\ns = SourceStat("olp_sales_summary", {measure: "net_sales", months: 6}, "Venta")';
+    /** The person gets the source; SAP history: `rate` ms per month. */
+    const withHistory = (rate: number, page?: string) => {
+      world.departments = [8];
+      mock.rawResolvers = [
+        (q) => {
+          const t = q.text.replace(/\s+/g, ' ');
+          if (/FROM data_catalog_source$/.test(t.trim()) || /FROM data_catalog_row_rule WHERE rule_type/.test(t)) return [];
+          if (/FROM sap_endpoints/.test(t)) return [{ id_company: 3 }, { id_company: 9 }];
+          if (/FROM dashboard_load_stat/.test(t)) return [{ source_key: 'olp_sales_summary', id_company: 3, ms_per_month: rate }];
+          if (/INSERT INTO generated_page \(/.test(t)) return [{ id_page: 77 }];
+          if (/INSERT INTO generated_page_version/.test(t)) return [{ id_version: 90 }];
+          if (/SELECT v\.spec FROM generated_page p/.test(t)) return page ? [{ spec: page }] : [];
+          return undefined;
+        },
+        ...mock.rawResolvers,
+      ];
+    };
+
+    it('refuses a heavy page, says why and how to fix it, and writes nothing', async () => {
+      withHistory(40_000);
+      const { client } = await behaviourClient();
+      const r = await call(client, 'dashboard_save', { ...TURN, title: 'Ventas', definition });
+      expect(r.isError).toBe(true);
+      expect(r.text).toContain('Rechazado: el tablero no se guardó porque es demasiado pesado. La primera carga tardaría unos 4 minutos');
+      expect(r.text).toContain('Ventas OLP (1 empresa × 6 meses');
+      expect(mock.capturedWrite).toHaveLength(0);
+    });
+
+    it('answers with the estimate, and with a warning when the page is slow', async () => {
+      withHistory(15_000);
+      const { client } = await behaviourClient();
+      const r = await call(client, 'dashboard_save', { ...TURN, title: 'Ventas', definition });
+      expect(r.isError).toBe(false);
+      expect(JSON.parse(r.text)).toMatchObject({
+        pageId: 77,
+        firstLoad: { estimatedSeconds: 90, level: 'warning', measured: true, sources: [{ source: 'olp_sales_summary', companies: 1, months: 6 }] },
+        warning: expect.stringContaining('La primera carga tardaría'),
+      });
+    });
+
+    it('a page that was already heavy may be edited while it does not get heavier', async () => {
+      withHistory(40_000, definition);
+      const { client } = await behaviourClient();
+      const same = await call(client, 'dashboard_save', { ...TURN, pageId: 12, title: 'Ventas', definition });
+      expect(same.text).not.toContain('demasiado pesado');
+      const more = await call(client, 'dashboard_save', { ...TURN, pageId: 12, title: 'Ventas', definition: definition.replace('6}', '9}') });
+      expect(more.text).toContain('demasiado pesado');
+    });
+  });
+
   it('missing "Mis tableros" names the subprocess and the company', async () => {
     world.subprocessUrls = [];
     const { client } = await behaviourClient();
@@ -347,7 +399,7 @@ describe('page policy', () => {
   const allowed = new Set(['my_requests']);
 
   it('accepts a definition with allowed sources', () => {
-    expect(checkPageDefinition(ok, allowed)).toEqual({ ok: true, sourceKeys: ['my_requests'] });
+    expect(checkPageDefinition(ok, allowed)).toMatchObject({ ok: true, sourceKeys: ['my_requests'], dateRange: null });
   });
 
   it('rejects static data, unknown components and Query', () => {
