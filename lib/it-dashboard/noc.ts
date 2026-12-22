@@ -56,6 +56,32 @@ export function certStatus(validTo: Date | null, now: Date, error?: string): Noc
   return { status: 'green', latencyMs: null, detail: `Vigente hasta ${until} (${days} días)` };
 }
 
+export interface ServedCert {
+  validTo: Date | null;
+  /** True when the certificate covers the monitored name. */
+  matchesHost: boolean;
+  commonName: string;
+  issuer: string;
+  /** Address that answered, as seen from the SynerLink server. */
+  ip: string;
+}
+
+/**
+ * Result of the certificate served to the SynerLink server (2026-12-22). It says who issued it
+ * and which address answered, because inside the network a name can lead to another device than
+ * from a browser. A certificate of another name is reported as such: its date is not the
+ * date of the monitored site, so it is a warning and never red.
+ */
+export function servedCertStatus(cert: ServedCert, now: Date): NocResult {
+  const origin = [cert.issuer ? `emitido por ${cert.issuer}` : '', cert.ip ? `responde ${cert.ip}` : ''].filter(Boolean).join(' · ');
+  if (!cert.matchesHost && cert.validTo) {
+    const other = `Responde con otro certificado (${cert.commonName || 'sin nombre'}); no se pudo leer el de este sitio`;
+    return { status: 'yellow', latencyMs: null, detail: [other, origin].filter(Boolean).join(' · ') };
+  }
+  const r = certStatus(cert.validTo, now, cert.validTo ? undefined : 'sin certificado');
+  return { ...r, detail: [r.detail, origin].filter(Boolean).join(' · ') };
+}
+
 /**
  * Adds the expiration date typed by hand (2026-12-22) to a check result. It can only
  * warn: a service that answers turns yellow within 30 days or once the date has passed
