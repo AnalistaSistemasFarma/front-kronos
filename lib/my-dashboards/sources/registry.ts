@@ -86,6 +86,8 @@ export interface FactSet {
   /** true when the source cap cut the facts. */
   truncated: boolean;
   companyId: number | null;
+  /** Stored sources: when the data was read from its origin (ms). Default: the load time. */
+  refreshedAt?: number;
 }
 
 const MODEL_PARAM_KEYS = ['groupBy', 'measure', 'agg', 'drill', 'sparkline', 'rows', 'columns', 'values', 'sla', 'series', 'sort', 'compare', 'calc', 'measures', 'top'];
