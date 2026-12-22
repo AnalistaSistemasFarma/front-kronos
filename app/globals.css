@@ -5007,13 +5007,20 @@ button.chat-galeria__archivo {
 }
 
 /* Comfortable chat typography, ONLY with the «Google Sans Flex (estilo
-   Gemini)» font (data-font set by lib/theme/fonts.ts). Nobody else changes. */
+   Gemini)» font (data-font set by lib/theme/fonts.ts). Nobody else changes.
+   --chat-text-weight is the ONE weight of chat text: messages and the boxes
+   where they are typed (composer, message editor) read it, so the text does
+   not look thinner while it is being written (2026-12-22, msg 60448). */
+html[data-font='gemini'] {
+  --chat-text-weight: 550;
+}
+
 html[data-font='gemini'] .chat-md {
   /* Measured against Gemini (msgs 39038/39039): 17 px Medium on a 24 px line
      gives the same cap height (12 pt), stem (2.3 pt) and line width (±0.5 %)
      as the Gemini app. */
   font-size: 17px;
-  font-weight: 550;
+  font-weight: var(--chat-text-weight);
   line-height: 24px;
 }
 
@@ -5123,10 +5130,15 @@ html[data-font='gemini'] .chat-md__h {
   }
 }
 
-/* Composer text like Gemini's (18 px Regular); placeholder stays lighter. */
+/* Composer text like Gemini's size (18 px) with the weight of the messages;
+   the placeholder keeps its lighter color. */
 html[data-font='gemini'] .chat-composer__input {
   font-size: 18px !important;
-  font-weight: 400;
+}
+
+html[data-font='gemini'] .chat-composer__input,
+html[data-font='gemini'] .chat-editor-mensaje textarea {
+  font-weight: var(--chat-text-weight);
 }
 
 .chat-md__p {
