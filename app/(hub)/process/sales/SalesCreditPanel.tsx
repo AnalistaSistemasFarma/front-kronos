@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Alert, Badge, Card, Group, Loader, Progress, ScrollArea, SimpleGrid, Table, Text, Tooltip } from '@mantine/core';
-import { IconAlertTriangle, IconCash, IconReceipt2, IconReportMoney } from '@tabler/icons-react';
+import { Alert, Badge, Button, Card, Group, Loader, Progress, ScrollArea, SimpleGrid, Table, Text, Tooltip } from '@mantine/core';
+import { IconAlertTriangle, IconCash, IconReceipt2, IconRefresh, IconReportMoney } from '@tabler/icons-react';
 
 /**
  * Cupo y cartera por edades del cliente de la oferta (decisión de cartera para el
@@ -92,12 +92,25 @@ function Kpi({ label, value, hint, color }: { label: string; value: string; hint
   );
 }
 
+/** Error of the panel: no figures are shown, so nothing old can pass as current. */
+export function CreditError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <Alert color='yellow' title='Cupo y cartera no disponibles'>
+      <Text size='sm' mb='xs'>{message}</Text>
+      <Button size='xs' variant='light' color='yellow' leftSection={<IconRefresh size={14} />} onClick={onRetry}>Reintentar</Button>
+    </Alert>
+  );
+}
+
 export default function SalesCreditPanel({ requestId }: { requestId: number | string }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    setData(null);
+    setError(null);
     fetch(`/api/sales/credit?requestId=${requestId}`, { cache: 'no-store' })
       .then(async (r) => {
         const d = await r.json().catch(() => ({}));
@@ -109,9 +122,9 @@ export default function SalesCreditPanel({ requestId }: { requestId: number | st
     return () => {
       cancelled = true;
     };
-  }, [requestId]);
+  }, [requestId, attempt]);
 
-  if (error) return <Alert color='yellow' title='Cupo y cartera'>{error}</Alert>;
+  if (error) return <CreditError message={error} onRetry={() => setAttempt((n) => n + 1)} />;
   if (!data) return <Group gap='xs'><Loader size='xs' /><Text size='sm' c='dimmed'>Consultando cupo y cartera en SAP…</Text></Group>;
   const c = data.credit;
   const a = data.aging;
