@@ -1,5 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { certStatus, httpStatus, isValidHost, nocCaseDescription, pingStatus, uptimePercent, validateNocTarget, withRegisteredExpiry, worstStatus } from './noc';
+import { certStatus, httpStatus, isValidHost, nocCaseDescription, pingStatus, uptimePercent, validateNocTarget, servedCertStatus, withRegisteredExpiry, worstStatus } from './noc';
+
+describe('served certificate', () => {
+  const now = new Date('2026-12-22T12:00:00Z');
+  const base = { matchesHost: true, commonName: 'site.example.com', issuer: 'RapidSSL', ip: '10.0.0.5' };
+  it('says who issued it and which address answered', () => {
+    const r = servedCertStatus({ ...base, validTo: new Date('2027-02-24T23:59:59Z') }, now);
+    expect(r.status).toBe('green');
+    expect(r.detail).toContain('2027-02-24');
+    expect(r.detail).toContain('RapidSSL');
+    expect(r.detail).toContain('10.0.0.5');
+  });
+  it('does not take the date of a certificate of another name', () => {
+    const r = servedCertStatus({ ...base, matchesHost: false, commonName: 'other.example.com', validTo: new Date('2020-01-01T00:00:00Z') }, now);
+    expect(r.status).toBe('yellow');
+    expect(r.detail).toContain('other.example.com');
+    expect(r.detail).not.toContain('2020-01-01');
+  });
+  it('is red without a certificate', () => {
+    expect(servedCertStatus({ ...base, matchesHost: false, validTo: null }, now).status).toBe('red');
+  });
+});
 
 describe('registered expiration date', () => {
   const today = '2026-12-22';
