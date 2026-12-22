@@ -119,3 +119,11 @@ describe('agent steps (step_kind agent, 2026-12-21)', () => {
     });
   });
 });
+
+describe('field changes made by a person (step_kind human, 2026-12-22)', () => {
+  it('shows who changed the field', () => {
+    const [e] = buildTimeline([], [exec({ step_kind: 'human', step_name: 'Cambió Cuantía: de Mayor a Minima', user_name: 'María Camila', sap_entity: null, sap_doc_num: null, sap_doc_entry: null })]);
+    expect(e.kind).toBe('human');
+    expect(e.by).toBe('María Camila');
+  });
+});

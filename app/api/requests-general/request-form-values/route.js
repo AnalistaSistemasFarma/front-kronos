@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/route';
 import { sql, withMssqlPool } from '../../../../lib/mssqlPool';
 import { canOpenRequestOutsideModule } from '../../../../lib/pharmacovigilance/access';
+import { fieldEditState, normalizeEditScope, reviewerOf } from '../../../../lib/workflow/fieldEditScope';
 
 export async function GET(req) {
   try {
@@ -36,6 +37,7 @@ export async function GET(req) {
           pff.field_label,
           pff.field_type,
           pff.editable,
+          pff.edit_scope,
           pff.config_json,
           rfv.id_option,
           o.option_label,
@@ -67,13 +69,18 @@ export async function GET(req) {
         ORDER BY o.display_order, o.id
       `);
 
-      return { values: valuesResult.recordset, options: optionsResult.recordset };
+      const needsReviewer = valuesResult.recordset.some((v) => v.editable && normalizeEditScope(v.edit_scope) === 'reviewer');
+      const hasOpenTask = needsReviewer
+        ? Boolean(await reviewerOf(pool, parseInt(idRequest, 10), session.user.email))
+        : false;
+
+      return { values: valuesResult.recordset, options: optionsResult.recordset, hasOpenTask };
     });
 
     if (!loaded) {
       return NextResponse.json({ error: 'Solicitud no encontrada' }, { status: 404 });
     }
-    const { values, options } = loaded;
+    const { values, options, hasOpenTask } = loaded;
 
     const optionsByField = {};
     for (const opt of options) {
@@ -85,8 +92,8 @@ export async function GET(req) {
 
     const response = values.map((v) => ({
       ...v,
-      editable: Boolean(v.editable),
-      locked: Boolean(v.locked),
+      // Already resolved for the current user (lib/workflow/fieldEditScope.ts).
+      ...fieldEditState(v, hasOpenTask),
       options: optionsByField[v.id_form_field] || [],
     }));
 

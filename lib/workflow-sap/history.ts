@@ -38,6 +38,8 @@ export interface ExecutionRow {
   agent_code?: string | null;
   agent_name?: string | null;
   detail_json?: string | null;
+  /** Person of a human step recorded in the log (field change, 2026-12-22). */
+  user_name?: string | null;
 }
 
 /** What an AI agent read, produced and decided in one step (workflow_execution_log.detail_json). */
@@ -165,7 +167,7 @@ export function buildTimeline(tasks: HumanTaskRow[], executions: ExecutionRow[])
       detail: [e.sap_entity && doc ? `${e.sap_entity} ${doc}` : null, e.attempt > 1 ? `intento ${e.attempt}` : null]
         .filter(Boolean)
         .join(' · '),
-      by: e.triggered_by === 'sync' ? 'Sincronizador' : e.triggered_by === 'retry' ? 'Reintento' : 'Servidor',
+      by: e.step_kind === 'human' && e.user_name ? e.user_name : e.triggered_by === 'sync' ? 'Sincronizador' : e.triggered_by === 'retry' ? 'Reintento' : 'Servidor',
       durationMs: end ? new Date(end).getTime() - new Date(start).getTime() : null,
       attempt: e.attempt,
       request: e.request_summary,

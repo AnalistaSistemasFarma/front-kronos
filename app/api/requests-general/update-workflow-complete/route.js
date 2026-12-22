@@ -2,6 +2,7 @@ import sql from 'mssql';
 import { logFlowChange, requireFlowEditor } from '../../../../lib/workflow/flowAccess';
 import sqlConfig from '../../../../dbconfig.js';
 import { validateTaskAction } from '../../../../lib/workflow-sap/catalog';
+import { normalizeEditScope } from '../../../../lib/workflow/fieldEditScope';
 
 /**
  * Guarda el tipo de la tarea (normal | authorization | sap_executor | doc_template) y, si es una
@@ -409,7 +410,9 @@ export async function POST(req) {
         };
 
         for (const field of formFields) {
-          const { id, field_label, field_type, required, editable, action, options, condition_option_ids, config_json } = field;
+          const { id, field_label, field_type, required, editable, edit_scope, action, options, condition_option_ids, config_json } = field;
+          // undefined = keep the saved scope.
+          const editScope = edit_scope === undefined ? null : normalizeEditScope(edit_scope);
 
           if (action === 'create') {
             if (!field_label || !field_label.trim()) continue;
@@ -420,12 +423,13 @@ export async function POST(req) {
               .input('field_type', sql.NVarChar(30), field_type || 'select')
               .input('required', sql.Bit, required ? 1 : 0)
               .input('editable', sql.Bit, editable ? 1 : 0)
+              .input('edit_scope', sql.NVarChar(20), editScope)
               .input('config_json', sql.NVarChar(sql.MAX), config_json ?? null)
               .query(`
                 INSERT INTO process_form_field
-                (id_process_category, field_label, field_type, required, editable, active, config_json)
+                (id_process_category, field_label, field_type, required, editable, edit_scope, active, config_json)
                 OUTPUT INSERTED.id
-                VALUES (@id_process, @field_label, @field_type, @required, @editable, 1, @config_json)
+                VALUES (@id_process, @field_label, @field_type, @required, @editable, COALESCE(@edit_scope, N'anyone'), 1, @config_json)
               `);
 
             const newFieldId = fieldResult.recordset[0].id;
@@ -445,15 +449,17 @@ export async function POST(req) {
                 .input('field_label', sql.NVarChar(255), field_label)
                 .input('required', sql.Bit, required ? 1 : 0)
                 .input('editable', sql.Bit, editable ? 1 : 0)
+                .input('edit_scope', sql.NVarChar(20), editScope)
                 .input('config_json', sql.NVarChar(sql.MAX), config_json ?? null)
-                .query(`UPDATE process_form_field SET field_label = @field_label, required = @required, editable = @editable, config_json = @config_json WHERE id = @id`);
+                .query(`UPDATE process_form_field SET field_label = @field_label, required = @required, editable = @editable, edit_scope = COALESCE(@edit_scope, edit_scope), config_json = @config_json WHERE id = @id`);
             } else {
               await new sql.Request(transaction)
                 .input('id', sql.Int, id)
                 .input('field_label', sql.NVarChar(255), field_label)
                 .input('required', sql.Bit, required ? 1 : 0)
                 .input('editable', sql.Bit, editable ? 1 : 0)
-                .query(`UPDATE process_form_field SET field_label = @field_label, required = @required, editable = @editable WHERE id = @id`);
+                .input('edit_scope', sql.NVarChar(20), editScope)
+                .query(`UPDATE process_form_field SET field_label = @field_label, required = @required, editable = @editable, edit_scope = COALESCE(@edit_scope, edit_scope) WHERE id = @id`);
             }
 
             await processOptions(id, options);
