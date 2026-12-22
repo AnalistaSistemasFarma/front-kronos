@@ -784,7 +784,8 @@ test.describe('Correo · con sesión y Graph simulado', () => {
       await retraso(800);
       return r.fulfill({ json: { hilo } });
     });
-    await page.getByTestId('correo-fila').first().click();
+    // Fourth row: the first three were already prepared in the background and would open at once.
+    await page.getByTestId('correo-fila').nth(3).click();
     const drawer = page.getByTestId('correo-hilo');
     await expect(drawer.getByTestId('correo-hilo-esqueleto')).toBeVisible();
     if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/15-esqueleto-hilo.png` });

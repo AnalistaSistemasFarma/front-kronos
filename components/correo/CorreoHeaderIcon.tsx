@@ -22,6 +22,7 @@ import {
   leerEstadoGuardado,
   type EstadoIconoCorreo,
 } from '../../lib/correo/iconoHeader';
+import { clearMailCache, keepMailCacheOnlyFor } from '../../lib/correo/mailClientCache';
 
 /**
  * Acceso directo al módulo Correo en la cabecera, al lado de la campana
@@ -80,10 +81,12 @@ export default function CorreoHeaderIcon() {
       if (status === 'unauthenticated') {
         memoria = null;
         borrarEstado(storage());
+        clearMailCache();
       }
       setEstado(null);
       return;
     }
+    keepMailCacheOnlyFor(email);
     const guardado = memoria ?? leerEstadoGuardado(storage());
     if (guardado && guardado.email.toLowerCase() === email.toLowerCase()) setEstado(guardado);
     if (!estadoVencido(guardado, email, Date.now())) return;

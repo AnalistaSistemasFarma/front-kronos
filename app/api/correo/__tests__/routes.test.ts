@@ -462,6 +462,22 @@ describe('Correo · rutas: app de aplicación y buzón de la sesión (anti-IDOR)
       expect.objectContaining({ accion: 'DESCARGAR_ADJUNTO', mensajeId: 'mock-msg-0001AAAA', ip: '10.0.0.9' }),
     ]);
   });
+
+  it('a prefetched thread only reads (no write to the mailbox) and the audit tells it apart from an opened one', async () => {
+    const methods: string[] = [];
+    cfgEnv = GRAPH_ENV;
+    fetchFn = (async (url: string, init?: RequestInit) => {
+      if (String(url).includes('login.microsoftonline.com')) return new Response(JSON.stringify({ access_token: 't', expires_in: 3600 }));
+      methods.push(String(init?.method ?? 'GET'));
+      return new Response(JSON.stringify({ value: [{ id: 'AAAAMSG1', conversationId: 'AAAACONV1', receivedDateTime: '2026-12-22T10:00:00Z', isRead: false, body: { contentType: 'html', content: '<p>x</p>' } }] }));
+    }) as typeof fetch;
+    comoUsuario();
+    const r = await hilo.GET(get('/hilo?id=AAAACONV1&precarga=1'));
+    expect((await r.json()).hilo.mensajes[0].leido).toBe(false);
+    await hilo.GET(get('/hilo?id=AAAACONV1&fresco=1'));
+    expect(methods).toEqual(['GET', 'GET']);
+    expect(m.auditar.mock.calls.map((c) => c[1].detalle)).toEqual(['1 mensaje(s), precarga sin abrir', '1 mensaje(s)']);
+  });
 });
 
 describe('Correo · rutas: eliminar (deslizar) y «Deshacer»', () => {

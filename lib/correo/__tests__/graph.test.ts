@@ -20,7 +20,7 @@ function fakeFetch(handler: (url: string, init: RequestInit) => { status?: numbe
 
 describe('Correo · consultas a Graph', () => {
   it('bandeja: filtros OData con fecha primero (requisito de $orderby); un remitente con comillas no entra al filtro', () => {
-    expect(new URL(urlBandeja(MB, { de: "o'neil@ejemplo.com' or 1 eq 1" })).searchParams.get('$filter')).not.toContain('from');
+    expect(new URL(urlBandeja(MB, { de: "o'neil@ejemplo.com' or 1 eq 1", noLeidos: true })).searchParams.get('$filter')).not.toContain('from');
     const u = new URL(urlBandeja(MB, { desde: '2026-10-01', hasta: '2026-10-15', de: 'Ana.Perez@Ejemplo.com', noLeidos: true, conAdjuntos: true }));
     expect(u.pathname).toBe('/v1.0/users/laura%40gsslatam.com/mailFolders/inbox/messages');
     const f = u.searchParams.get('$filter')!;
@@ -41,7 +41,9 @@ describe('Correo · consultas a Graph', () => {
 
   it('ignora filtros mal formados', () => {
     const u = new URL(urlBandeja(MB, { desde: '2026/10/01', de: 'no-es-correo' }));
-    expect(u.searchParams.get('$filter')).toBe('receivedDateTime ge 1900-01-01T00:00:00Z');
+    // Nothing to filter: no $filter at all (a filter over the whole folder made Exchange take seconds).
+    expect(u.searchParams.get('$filter')).toBeNull();
+    expect(u.searchParams.get('$orderby')).toBe('receivedDateTime desc');
     expect(() => urlBandeja(MB, { carpetaId: '../users/otro' })).toThrow(/carpeta/);
   });
 
