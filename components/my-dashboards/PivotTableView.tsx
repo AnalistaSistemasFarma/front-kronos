@@ -8,12 +8,13 @@
  */
 import { Box, Group, Select, Table, Text } from '@mantine/core';
 import { formatChartValue } from '../../lib/chat/openui/format';
-import type { PivotConfig } from '../../lib/my-dashboards/model';
+import { isMissing, MISSING_TEXT, type PivotConfig } from '../../lib/my-dashboards/model';
 import type { PivotView } from '../../lib/my-dashboards/interactive';
 
 const AGG_LABELS: Record<string, string> = { sum: 'Suma', avg: 'Promedio', count: 'Conteo', min: 'Mínimo', max: 'Máximo', median: 'Mediana' };
 
 function fmt(value: number, view: PivotView, percent = view.format === 'percent'): string {
+  if (isMissing(value)) return MISSING_TEXT;
   if (percent) return formatChartValue(value, { decimals: 1, unit: '%' });
   if (view.format === 'money' && view.agg !== 'count') return formatChartValue(Math.round(value), { currency: true });
   if (view.format === 'percent' && view.agg !== 'count') return formatChartValue(value, { decimals: 1, unit: '%' });

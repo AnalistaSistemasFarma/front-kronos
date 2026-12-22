@@ -24,6 +24,8 @@ import {
   declaredOrder,
   findDimension,
   findMeasure,
+  isMissing,
+  MISSING_TEXT,
   monthsSpanned,
   pivot,
   QueryValidationError,
@@ -157,7 +159,7 @@ export function periodName(mode: CompareMode, range: DateRangeValue, current: bo
 
 /** % variation of current vs previous (1 decimal); null when previous is 0. */
 export function variationPct(current: number, previous: number): number | null {
-  if (!previous) return null;
+  if (!previous || !Number.isFinite(current)) return null;
   return Math.round(((current - previous) / Math.abs(previous)) * 1000) / 10;
 }
 
@@ -227,6 +229,7 @@ export type TimeBlockResult =
 const PCT_FORMAT: ChartFormat = { decimals: 1, unit: '%' };
 
 export function formatTimeValue(value: number, measure: MeasureDecl, agg: Aggregation, percent: boolean): string {
+  if (isMissing(value)) return MISSING_TEXT;
   if (percent) return formatChartValue(value, PCT_FORMAT);
   if (measure.format === 'money' && agg !== 'count') return formatChartValue(Math.round(value), { currency: true });
   if (measure.format === 'percent' && agg !== 'count') return formatChartValue(value, PCT_FORMAT);

@@ -26,6 +26,7 @@ import type { CatalogField, CatalogSourceConfig } from './types';
 import { VALUE_MAPS, valueMapResolver, type ValueMapRow } from './value-maps';
 import { baseHeadersPath, baseRanges, indexBaseHeaders, type BaseHeader, type BaseRef } from './sap-links';
 import { attachLines, isSapLineColumn, paymentInvoiceType, lookupsNeeded, SAP_FAMILIES, sapDocumentRows, sapFamilyPaths, type SapCrossjoinRow, type SapDocument, type SapLookups } from './sap-documents';
+import { CYCLE_STEPS, purchaseCycleRows, unifyPeople, type ChainRow } from './purchase-cycle';
 import { SAP_VIEW_EXTRA_COLUMNS, sapViewPath } from './sap-views';
 import { NEXO_MAX_ROWS, nexoCompanyKey, nexoViewQuery } from './nexo-views';
 import { compareWeeks, weekLabel } from '../my-dashboards/week';
@@ -121,6 +122,8 @@ export interface CatalogRuntimeDeps {
   sap?: CatalogSapDeps;
   /** nexo_view origins. */
   nexo?: CatalogNexoDeps;
+  /** Family purchase_cycle. */
+  cycle?: CatalogCycleDeps;
   now?(): Date;
 }
 
@@ -140,6 +143,33 @@ async function cachedLookup<T>(key: string, load: () => Promise<T>): Promise<T> 
   return value;
 }
 
+/** Stored chains of the purchase cycle (./purchase-cycle-store.ts): dashboards never read SAP for them. */
+export interface CatalogCycleDeps {
+  read(companyIds: readonly number[], window: { from: string; to: string }): Promise<Array<{ companyId: number; refreshedAt: Date; rows: ChainRow[] }>>;
+}
+
+/** "2026-12-22 09:15" in Colombia (UTC-5, no daylight saving). */
+const localTime = (at: Date) => new Date(at.getTime() - 5 * 3_600_000).toISOString().slice(0, 16).replace('T', ' ');
+
+/** Purchase chains of the companies the caller already limited to the viewer's. */
+async function loadCycleRows(companies: ReadonlyArray<{ id: number; name: string }>, window: { from: string; to: string }, cycle: CatalogCycleDeps): Promise<{ rows: Array<Record<string, unknown>>; truncated: boolean; companyId: number | null; refreshedAt?: number }> {
+  const names = new Map(companies.map((c) => [c.id, c.name]));
+  const snapshots = (await cycle.read([...names.keys()], window)).filter((s) => names.has(s.companyId));
+  if (companies.length > 0 && snapshots.length === 0) throw new SourceUserError('Los tiempos de compras se están preparando. Intente de nuevo en unos minutos.', 503);
+  const rows: Array<Record<string, unknown>> = [];
+  for (const s of snapshots) rows.push(...purchaseCycleRows(s.rows, { id: s.companyId, name: names.get(s.companyId)! }, window, localTime(s.refreshedAt)));
+  unifyPeople(rows);
+  const byDay = (a: Record<string, unknown>, b: Record<string, unknown>) => (a.ChainDate === b.ChainDate ? 0 : String(a.ChainDate) < String(b.ChainDate) ? 1 : -1);
+  rows.sort(byDay);
+  return {
+    rows,
+    // A company without its first run is missing: the block is marked as partial.
+    truncated: snapshots.length < companies.length,
+    companyId: companies.length === 1 ? companies[0].id : null,
+    ...(snapshots.length ? { refreshedAt: Math.min(...snapshots.map((s) => s.refreshedAt.getTime())) } : {}),
+  };
+}
+
 /**
  * Rows of a sap_documents origin for the viewer: companies = viewer companies ∩ companies with
  * Service Layer ∩ company rules. GET only, one company at a time in parallel.
@@ -150,15 +180,20 @@ async function loadSapRows(
   window: { from: string; to: string },
   lines: boolean,
   columns: readonly string[],
-  sap: CatalogSapDeps
-): Promise<{ rows: Array<Record<string, unknown>>; truncated: boolean; companyId: number | null }> {
-  if (!sap.enabled) throw new SourceUserError('Las fuentes de SAP están apagadas en este ambiente.', 503);
+  sap: CatalogSapDeps,
+  cycle?: CatalogCycleDeps
+): Promise<{ rows: Array<Record<string, unknown>>; truncated: boolean; companyId: number | null; refreshedAt?: number }> {
   const family = SAP_FAMILIES.get(config.object);
+  if (!sap.enabled && family?.kind !== 'cycle') throw new SourceUserError('Las fuentes de SAP están apagadas en este ambiente.', 503);
   if (!family) throw new SourceUserError('La configuración de este origen de datos no es válida.', 422);
   if (config.rules.length === 0) return { rows: [], truncated: false, companyId: null }; // no rule = no rows
   let allowed = viewer.companyIds;
   for (const r of config.rules) if (r.type === 'company' && r.mapping.companies?.length) allowed = allowed.filter((c) => r.mapping.companies!.includes(c));
   const companies = (await sap.companies()).filter((c) => allowed.includes(c.id));
+  if (family.kind === 'cycle') {
+    if (!cycle) throw new SourceUserError('Los tiempos de compras no están disponibles.', 503);
+    return loadCycleRows(companies, window, cycle);
+  }
   const cap = config.maxFacts;
   const needs = lookupsNeeded(columns);
   let truncated = false;
@@ -295,7 +330,7 @@ export function buildModel(config: CatalogSourceConfig): SourceModel {
   const dimensions: DimensionDecl[] = fields
     .filter((f) => f.kind === 'dimension')
     .map((f) => {
-      const order = derivationOf(f.derivation)?.order;
+      const order = derivationOf(f.derivation)?.order ?? (sapFamily(config)?.kind === 'cycle' && f.columnName === 'CurrentStep' ? CYCLE_STEPS : undefined);
       return {
         key: f.key,
         label: f.label,
@@ -323,6 +358,7 @@ export function buildModel(config: CatalogSourceConfig): SourceModel {
       aggregations: f.allowedAggs,
       defaultAggregation: f.defaultAgg ?? f.allowedAggs[0],
       format: measureFormat(f),
+      ...(sapFamily(config)?.kind === 'cycle' ? { emptyIsMissing: true } : {}),
       // A count-only measure counts DISTINCT values (e.g. documents over line facts).
       ...(f.allowedAggs.length === 1 && f.allowedAggs[0] === 'count' ? { distinctOf: f.key } : {}),
       ...(isLineField(config, f) ? { lineLevel: true } : {}),
@@ -418,8 +454,8 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
       if (!deps.sap) throw new SourceUserError('Las fuentes de SAP no están disponibles.', 503);
       const earliestSap = salesWindow(config.maxLookbackMonths, now()).from;
       const w = { from: req.window.from < earliestSap ? earliestSap : req.window.from, to: req.window.to };
-      const sapRows = await loadSapRows(config, viewer, w, req.lines, columns, deps.sap);
-      return { facts: toFacts(sapRows.rows.slice(0, config.maxFacts), fields), truncated: sapRows.truncated, companyId: sapRows.companyId };
+      const sapRows = await loadSapRows(config, viewer, w, req.lines, columns, deps.sap, deps.cycle);
+      return { facts: toFacts(sapRows.rows.slice(0, config.maxFacts), fields), truncated: sapRows.truncated || sapRows.rows.length > config.maxFacts, companyId: sapRows.companyId, ...(sapRows.refreshedAt ? { refreshedAt: sapRows.refreshedAt } : {}) };
     }
     const needsDepartments = config.rules.some((r) => r.type === 'department');
     const scope = {
@@ -460,6 +496,8 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
    * depend on the current time) is never sliced.
    */
   async function companySlices(viewer: Viewer): Promise<SliceCompany[] | null> {
+    // The purchase cycle reads its own stored rows in one query: it never waits for SAP.
+    if (sapFamily(config)?.kind === 'cycle') return null;
     if (config.rules.length === 0 || config.rules.some((r) => r.type !== 'all' && r.type !== 'company') || visible.some((f) => f.derivation)) return null;
     const inScope = (id: number) =>
       viewer.companyIds.includes(id) && config.rules.every((r) => r.type !== 'company' || !r.mapping.companies?.length || r.mapping.companies.includes(id));
@@ -476,21 +514,26 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
   function toFacts(rows: ReadonlyArray<Record<string, unknown>>, fields: readonly CatalogField[]): FactRow[] {
     const at = now();
     return rows.map((r) => {
-      const lower: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(r)) lower[k.toLowerCase()] = v;
+      // Column names match exactly almost always; the lower-case copy is built only when one does not.
+      let lower: Record<string, unknown> | null = null;
+      const cell = (name: string): unknown => {
+        if (name in r) return r[name];
+        lower ??= Object.fromEntries(Object.entries(r).map(([k, v]) => [k.toLowerCase(), v]));
+        return lower[name.toLowerCase()];
+      };
       const fact: FactRow = {};
       for (const f of fields) {
         const d = derivationOf(f.derivation);
         if (d) {
           const inputRow: Record<string, unknown> = {};
-          for (const c of d.inputs) inputRow[c] = lower[c.toLowerCase()];
+          for (const c of d.inputs) inputRow[c] = cell(c);
           fact[f.key] = d.compute(inputRow, at);
         } else {
-          fact[f.key] = factValue(f, lower[String(f.columnName).toLowerCase()]);
+          fact[f.key] = factValue(f, cell(String(f.columnName)));
         }
       }
       if (config.dateColumn) {
-        const day = dateOnly(lower[config.dateColumn.toLowerCase()]);
+        const day = dateOnly(cell(config.dateColumn));
         fact.date = day;
         fact.month = day ? day.slice(0, 7) : null;
         fact.week = weekLabel(day);

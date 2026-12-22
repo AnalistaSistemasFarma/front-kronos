@@ -197,7 +197,8 @@ async function estimateFor(owner: Owner, page: { nodes: CostNode[]; dateRange: {
     for (const s of sources) {
       if (!keys.has(s.source_key)) continue;
       const origin = origins.find((o) => o.id_data_source === s.id_data_source);
-      if (origin ? origin.origin_type === 'sql_view' : s.source_key !== 'olp_sales_summary') continue;
+      // purchase_cycle answers from its own stored rows (lib/data-catalog/purchase-cycle-store.ts), not from SAP.
+      if (origin ? origin.origin_type === 'sql_view' || origin.origin_object === 'purchase_cycle' : s.source_key !== 'olp_sales_summary') continue;
       let companyIds = s.company_scope === 'fixed' ? mine.filter((c) => c === s.id_company) : mine;
       for (const r of rules) {
         if (r.id_data_source !== s.id_data_source || !r.mapping) continue;

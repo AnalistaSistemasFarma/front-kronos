@@ -28,8 +28,10 @@ import {
   effectiveModel,
   findDimension,
   findMeasure,
+  isMissing,
   isValidDate,
   keyOf,
+  MISSING_TEXT,
   monthsSpanned,
   needsLineFacts,
   pivot,
@@ -330,12 +332,16 @@ const DEFAULT_WINDOW_MONTHS = 6;
 function measureFormat(m: MeasureDecl | undefined): ChartFormat | undefined {
   if (!m) return undefined;
   if (m.format === 'money') return { currency: true };
-  if (m.format === 'number') return { decimals: 0 };
+  if (m.format === 'number') return { decimals: m.emptyIsMissing ? 1 : 0 };
   if (m.format === 'percent') return { decimals: 1, unit: '%' };
   return undefined;
 }
 
+/** Missing aggregates leave an empty cell in the exports. */
+const exportValue = (v: number): number | null => (isMissing(v) ? null : v);
+
 function formatMeasure(value: number, m: MeasureDecl | undefined, agg: Aggregation): string {
+  if (isMissing(value)) return MISSING_TEXT;
   if (m?.format === 'money' && agg !== 'count') return formatChartValue(Math.round(value), { currency: true });
   if (m?.format === 'percent' && agg !== 'count') return formatChartValue(value, { decimals: 1, unit: '%' });
   if (agg === 'avg' || agg === 'median') return formatChartValue(value, { decimals: 1 });
@@ -587,8 +593,8 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
             { label: `Total ${view.measureLabel}`, numeric: true, format: measure.format },
           ],
           rows: [
-            ...result.rows.map((r) => [r.key, ...(config.columns ? r.cells : []), r.total]),
-            ['Total', ...(config.columns ? result.columnTotals : []), result.grandTotal],
+            ...result.rows.map((r) => [r.key, ...(config.columns ? r.cells.map(exportValue) : []), exportValue(r.total)]),
+            ['Total', ...(config.columns ? result.columnTotals.map(exportValue) : []), exportValue(result.grandTotal)],
           ],
         };
       }
@@ -615,7 +621,7 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
           dateRange: p.dateFilter,
           limit: OPENUI_LIMITS.maxSparklinePoints,
         });
-        const points = byMonth.rows.map((r) => r.values[0]);
+        const points = byMonth.rows.map((r) => r.values[0]).filter((v) => !isMissing(v));
         if (points.length >= 2) {
           sparkline = points;
           const [a, b] = points.slice(-2);
@@ -631,7 +637,7 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
         ...(sparkline ? { sparkline } : {}),
       };
       const out: ResolvedBlock = { ...base, leaf };
-      if (exportMode) out.export = { columns: [{ label: 'Indicador', numeric: false }, { label: 'Valor', numeric: true, format: measure.format }], rows: [[leaf.label, value]] };
+      if (exportMode) out.export = { columns: [{ label: 'Indicador', numeric: false }, { label: 'Valor', numeric: true, format: measure.format }], rows: [[leaf.label, exportValue(value)]] };
       return out;
     }
 
@@ -676,6 +682,8 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
     const sort = params.sort === 'asc' || params.sort === 'desc' ? params.sort : undefined;
     const query: DataQuery = { groupBy: [groupDim], measures, filters: [...p.filters, ...drillFilters], dateRange: p.dateFilter, limit, sort };
     const result = aggregate(model, facts, query);
+    // A chart of one measure draws only the groups that have a value.
+    if (node.view === 'chart') result.rows = result.rows.filter((r) => !isMissing(r.values[0]));
     const keys = result.rows.map((r) => r.keys[0]);
     const interaction: BlockInteraction | undefined =
       drillInfo && !atLeaf
@@ -695,7 +703,7 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
       const cell = new Map<string, number>();
       for (const r of cells.rows) {
         if (!shown.has(r.keys[0])) continue;
-        totals.set(r.keys[1], (totals.get(r.keys[1]) ?? 0) + r.values[0]);
+        totals.set(r.keys[1], (totals.get(r.keys[1]) ?? 0) + (isMissing(r.values[0]) ? 0 : r.values[0]));
         cell.set(JSON.stringify(r.keys), r.values[0]);
       }
       const order = declaredOrder(model, seriesDim.key);
@@ -708,7 +716,7 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
       const names = heatmap && time && !order ? all.slice(Math.max(0, all.length - max)) : all.slice(0, max);
       split = {
         names,
-        values: names.map((n) => keys.map((k) => cell.get(JSON.stringify([k, n])) ?? 0)),
+        values: names.map((n) => keys.map((k) => cell.get(JSON.stringify([k, n])) ?? (measure.emptyIsMissing && agg !== 'count' && agg !== 'sum' ? Number.NaN : 0))),
         hidden: all.length - names.length,
         dim: seriesDim,
       };
@@ -763,12 +771,12 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
     if (exportMode && split) {
       out.export = {
         columns: [{ label: dim.label, numeric: false }, ...split.names.map((n) => ({ label: n, numeric: true, format: measure.format }))],
-        rows: keys.map((k, i) => [k, ...split!.values.map((v) => v[i])]),
+        rows: keys.map((k, i) => [k, ...split!.values.map((v) => exportValue(v[i]))]),
       };
     } else if (exportMode) {
       out.export = {
         columns: [{ label: dim.label, numeric: false }, ...measures.map((m, i) => ({ label: measureTitle(decls[i], m.agg), numeric: true, format: decls[i].format }))],
-        rows: result.rows.map((r) => [r.keys[0], ...r.values.map((v, i) => (decls[i].format === 'money' ? Math.round(v) : v))]),
+        rows: result.rows.map((r) => [r.keys[0], ...r.values.map((v, i) => (decls[i].format === 'money' ? Math.round(v) : exportValue(v)))]),
       };
     }
     return out;
@@ -853,7 +861,7 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
         kind: 'table',
         caption: node.title,
         columns: [dim.label, ...shown.map((x) => x.name)],
-        rows: r.keys.map((k, i) => [k, ...shown.map((x) => formatChartValue(x.values[i] ?? 0, fmtOf(x.format, x.agg)))]),
+        rows: r.keys.map((k, i) => [k, ...shown.map((x) => (isMissing(x.values[i] ?? 0) ? MISSING_TEXT : formatChartValue(x.values[i] ?? 0, fmtOf(x.format, x.agg))))]),
         hiddenRows: r.hiddenRows,
       };
     }
@@ -861,7 +869,7 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
     if (exportMode) {
       out.export = {
         columns: [{ label: dim.label, numeric: false }, ...r.series.map((x) => ({ label: x.name, numeric: true, format: x.format }))],
-        rows: r.keys.map((k, i) => [k, ...r.series.map((x) => x.values[i] ?? 0)]),
+        rows: r.keys.map((k, i) => [k, ...r.series.map((x) => exportValue(x.values[i] ?? 0))]),
       };
     }
     return out;
