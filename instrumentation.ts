@@ -22,6 +22,10 @@ export async function register() {
     // SAP monitor (SQL of SAP, read-only DMVs). Only when SAP_SQL_MONITOR_URL is set.
     const { startSapMonitor } = await import('./lib/sap-monitor/job');
     startSapMonitor();
+
+    // Agent task dispatch: tells an AI agent that its workflow task became active. Off by default (SQL switch).
+    const { startAgentDispatch } = await import('./lib/agent-dispatch/job');
+    startAgentDispatch();
   }
 }
 

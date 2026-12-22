@@ -1,5 +1,6 @@
 import 'server-only';
 import sql from 'mssql';
+import { loadAgentStepStates } from '../agent-dispatch/stepStates';
 import { orionInternalTaskSql, orionSignatureTemplateSql } from '../orion/internalTasks';
 import {
   buildRequestFlow,
@@ -79,6 +80,7 @@ export async function loadRequestFlows(
   const instReq = pool.request();
   const instanceRows = await instReq.query<{
     id_request: number;
+    id_task_request: number;
     id_task: number;
     task: string;
     display_order: number | null;
@@ -86,7 +88,7 @@ export async function loadRequestFlows(
     assigned: string | null;
     sap_detail: string | null;
   }>(`
-    SELECT trg.id_request_general AS id_request, trg.id_task, tpc.task, tpc.display_order, trg.id_status,
+    SELECT trg.id_request_general AS id_request, trg.id AS id_task_request, trg.id_task, tpc.task, tpc.display_order, trg.id_status,
       u.name AS assigned,
       -- Solo el resultado de las Tareas SAP (no las resoluciones escritas por personas).
       CASE WHEN trg.resolution LIKE N'Ejecutada en SAP%' THEN LEFT(CAST(trg.resolution AS nvarchar(400)), 400) ELSE NULL END AS sap_detail
@@ -96,6 +98,8 @@ export async function loadRequestFlows(
     WHERE trg.id_request_general IN (${idParams(instReq, allowed)})
       AND NOT ${orionInternalTaskSql('trg', 'tpc')}
   `);
+
+  const agentStates = await loadAgentStepStates(pool, allowed);
 
   const templates = new Map<number, FlowTemplateTask[]>();
   for (const r of templateRows.recordset) {
@@ -113,6 +117,7 @@ export async function loadRequestFlows(
       idStatus: r.id_status,
       assigned: r.assigned,
       sapDetail: r.sap_detail,
+      agentState: agentStates.get(r.id_task_request) ?? null,
     });
     instances.set(r.id_request, list);
   }

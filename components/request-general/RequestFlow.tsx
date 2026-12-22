@@ -164,6 +164,11 @@ export function RequestFlowSteps({ flow, highlightTask }: { flow: RequestFlow; h
                   {meta.label}
                   {step.totalCount > 1 ? ` · ${step.doneCount}/${step.totalCount}` : ''}
                 </Badge>
+                {step.agentState ? (
+                  <Badge size='xs' variant='light' color={step.agentState.tone} style={{ textTransform: 'none' }}>
+                    {step.agentState.label}
+                  </Badge>
+                ) : null}
                 {isMine ? (
                   <Badge size='xs' variant='filled' color='violet'>
                     Su tarea
@@ -248,6 +253,11 @@ function FlowStepTip({ step, index, total, isMine }: { step: FlowStep; index: nu
       <Text size='sm' fw={700} style={{ overflowWrap: 'anywhere' }}>
         {step.name}
       </Text>
+      {step.agentState && (
+        <Text size='xs' fw={600} style={{ overflowWrap: 'anywhere' }}>
+          {step.agentState.label}
+        </Text>
+      )}
       {step.detail && (
         <Text size='xs' fw={600} style={{ overflowWrap: 'anywhere' }}>
           {step.detail}
@@ -302,6 +312,7 @@ function FlowStepsRow({ flow, highlightTask }: { flow: RequestFlow; highlightTas
                   <StepIcon step={step} />
                   <span className={styles.label}>{step.name}</span>
                 </span>
+                {step.agentState && <span className={styles.detail}>{step.agentState.label}</span>}
                 {step.detail && <span className={styles.detail}>{step.detail}</span>}
               </button>
             </Tooltip>

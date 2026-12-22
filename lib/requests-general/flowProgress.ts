@@ -21,7 +21,11 @@ export type FlowTaskInstance = {
   assigned: string | null;
   /** Resultado de una Tarea SAP ya ejecutada (p. ej. «Excede el cupo: cupo X de Y»); null en las demás. */
   sapDetail?: string | null;
+  /** State of the automatic notice when the task belongs to an AI agent (lib/agent-dispatch). */
+  agentState?: AgentStepState | null;
 };
+
+export type AgentStepState = { label: string; tone: 'blue' | 'teal' | 'yellow' | 'red' | 'gray' };
 
 export type FlowStepStatus = 'done' | 'current' | 'pending' | 'cancelled';
 
@@ -39,6 +43,8 @@ export type FlowStep = {
   detail?: string | null;
   /** 2026-12-09: the current step has a task already in progress (status 1), not only created (status 4). */
   started?: boolean;
+  /** 2026-12-22: notice state of the AI agent that has this open step. */
+  agentState?: AgentStepState | null;
 };
 
 export type RequestFlow = {
@@ -106,6 +112,7 @@ export function buildRequestFlow(template: FlowTemplateTask[], instances: FlowTa
     sequential,
     detail: sapDetailOf(list),
     started: list.some((i) => i.idStatus === STATUS_IN_PROGRESS),
+    agentState: list.find((i) => i.agentState)?.agentState ?? null,
   });
 
   for (const t of template) {
