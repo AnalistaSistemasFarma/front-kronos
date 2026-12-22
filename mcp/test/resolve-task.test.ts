@@ -93,3 +93,33 @@ describe('kronos_resolve_task: conditional next task', () => {
     expect(mock.capturedRaw.some((q) => /FROM user_task_request_general utrg/i.test(q.text))).toBe(false);
   });
 });
+
+describe('kronos_resolve_task: agents enrolled in the automatic dispatch', () => {
+  const agentScope: AuthScope = { ...scope, agentCode: 'laura' };
+  async function resolveAs(guardRow: unknown | null, args: Record<string, unknown> = {}) {
+    const base = resolver([], []);
+    mock.rawResolvers = [
+      (q: CapturedRawQuery) => (/agent_task_dispatch_agent/i.test(q.text) ? (guardRow ? [guardRow] : []) : base(q)),
+      (q: CapturedRawQuery) => (/FROM \[user\] u WHERE u\.id/i.test(q.text) ? [{ ok: 1 }] : undefined),
+    ];
+    const server = new McpServer({ name: 'test', version: '1.0.0' });
+    registerTools(server, { scope: agentScope, audit: noopAudit, maxPageSize: 200, defaultPageSize: 50 });
+    const client = await connectClient(server);
+    return client.callTool({ name: 'kronos_resolve_task', arguments: { taskId: 900, resolution: 'ok', ...args } });
+  }
+  const own = { id_user: 'lexa', id_assigned: 'lexa', human_only: 0 };
+
+  it('closes its own task', async () => {
+    expect((await resolveAs(own)).isError).toBeFalsy();
+  });
+  it('rejects approvals and signatures', async () => {
+    expect((await resolveAs({ ...own, human_only: 1 })).isError).toBe(true);
+  });
+  it('rejects the task or the identity of another person', async () => {
+    expect((await resolveAs({ ...own, id_assigned: 'maria' })).isError).toBe(true);
+    expect((await resolveAs(own, { executorUserId: 'maria' })).isError).toBe(true);
+  });
+  it('changes nothing for an agent that is not enrolled', async () => {
+    expect((await resolveAs(null, { executorUserId: 'maria' })).isError).toBeFalsy();
+  });
+});

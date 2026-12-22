@@ -19,6 +19,7 @@ import { mensajesConEntregaPendiente } from '../../../../../lib/chat/entregas-pe
 import { EVENT_TYPE_TURNO, tickMesas, turnoParaAgente } from '../../../../../lib/proyectos/mesas';
 import { ANALYSIS_AUTHOR_NAME, analysisTurnForAgent } from '../../../../../lib/meetings/projects/analysis';
 import { withInitiatedContext } from '../../../../../lib/chat/agent-initiated';
+import { noteAgentPoll } from '../../../../../lib/agent-dispatch/presence';
 import { voiceHoldWhere } from '../../../../../lib/chat/voice-transcription-queue';
 
 // El long-poll obliga a que la ruta sea dinámica: nada de esto se cachea.
@@ -95,6 +96,8 @@ export async function GET(request: NextRequest) {
     if (agent.scope === 'projects') {
       return bandejaDeProyectos({ request, agent, limit, ack, startedAt, deadline });
     }
+    // Presence of the live session for the agent task dispatch (lib/agent-dispatch).
+    noteAgentPoll(agent.idAgent);
 
     const conversationSelect = {
       id: true,
