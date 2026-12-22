@@ -56,6 +56,13 @@ interface HelpDeskTicketsFiltersProps {
   resultCount: number;
 }
 
+/**
+ * Mantine 8.3.6 keeps the side of an open dropdown in a ref. If a scroll changes that side while the
+ * dropdown is opening, top and bottom swap forever and the tab hangs. Mantine turned this option
+ * off by default in later 8.3 versions. Covered by e2e/help-desk/technician-filter.spec.ts.
+ */
+const FILTER_COMBOBOX_PROPS = { preventPositionChangeWhenVisible: false };
+
 export function getTechnicianFilterOptions(technicals: Option[]): Option[] {
   return [{ value: TECHNICIAN_UNASSIGNED_VALUE, label: 'Sin asignar' }, ...technicals];
 }
@@ -162,6 +169,7 @@ export function HelpDeskTicketsFilters({
             </Grid.Col>
             <Grid.Col span={{ base: 12, md: 5 }}>
               <Select
+                comboboxProps={FILTER_COMBOBOX_PROPS}
                 label='Técnico asignado'
                 description='Incluye casos sin técnico'
                 placeholder='Todos los técnicos'
@@ -188,6 +196,7 @@ export function HelpDeskTicketsFilters({
           <Grid mt='md'>
             <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
               <Select
+                comboboxProps={FILTER_COMBOBOX_PROPS}
                 label='Prioridad'
                 placeholder='Todas'
                 clearable
@@ -203,6 +212,7 @@ export function HelpDeskTicketsFilters({
             </Grid.Col>
             <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
               <Select
+                comboboxProps={FILTER_COMBOBOX_PROPS}
                 label='Estado'
                 placeholder='Todos'
                 data={[
@@ -219,6 +229,7 @@ export function HelpDeskTicketsFilters({
             </Grid.Col>
             <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
               <Select
+                comboboxProps={FILTER_COMBOBOX_PROPS}
                 label='Empresa'
                 placeholder='Todas'
                 clearable
