@@ -168,7 +168,10 @@ describe('quota', () => {
   });
   it('turns a turn cut by the limit into a wait, not into a failure', () => {
     const cut = dispatch({ status: 'needs_attention', reason: 'left_open', notifiedAt: at(1), startedAt: at(2), attentionAt: at(9) });
-    expect(decide([cut], online(at(10), { quota: quota({ utilization5h: 100 }) }), at(10))[0]).toMatchObject({ type: 'wait_quota' });
+    const full = (now: Date) => online(now, { quota: quota({ utilization5h: 100 }) });
+    expect(decide([cut], full(at(10)), at(10))[0]).toMatchObject({ type: 'wait_quota' });
+    // Much later the limit has nothing to do with it: a person still has to look at the task.
+    expect(decide([cut], full(at(30)), at(30))).toEqual([]);
   });
   it('re-sends 3 minutes after the renewal if the interrupted turn did not continue', () => {
     const d = dispatch({ status: 'notified', notifiedAt: at(1), deliveredAt: at(1), startedAt: at(2), lastActivityAt: at(3), resumedAt: at(61) });
