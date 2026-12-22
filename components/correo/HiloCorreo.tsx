@@ -58,12 +58,14 @@ import toast from 'react-hot-toast';
 import { CORREO_MAX_ADJUNTO_RESPUESTA_BYTES, CORREO_MAX_ADJUNTOS_RESPUESTA } from '../../lib/correo/constants';
 import { ACUSE_A_TODOS, ACUSE_ETIQUETA, enlaceSolicitud } from '../../lib/correo/acuse';
 import { fragmentoAcuse, logoAcuseUrl } from '../../lib/correo/plantillas/acuse.html';
+import { dropThreads, readThread, writeThread } from '../../lib/correo/mailClientCache';
 import { htmlATexto } from '../../lib/correo/sanitize';
+import type { ThreadPrefetcher } from '../../lib/correo/threadPrefetch';
 import type { AdjuntoInfo, ResultadoAcuse } from '../../lib/correo/types';
-import { correoApi, esCancelada, fechaCorta, fechaLarga, PREVISUALIZABLES, tamano, urlAdjunto, urlSolicitud, urlTicket, type ConcesionCorreo, type HiloVista, type MensajeVista } from './correoClient';
+import { CorreoApiError, correoApi, esCancelada, fechaCorta, fechaLarga, PREVISUALIZABLES, tamano, urlAdjunto, urlSolicitud, urlTicket, type ConcesionCorreo, type HiloVista, type MensajeLista, type MensajeVista } from './correoClient';
 import ConsultarAgenteModal from './ConsultarAgenteModal';
 import CrearTicketModal from './CrearTicketModal';
-import { EsqueletoHiloCorreo } from './Esqueletos';
+import { EsqueletoHiloCorreo, ThreadPreview } from './Esqueletos';
 import EditorMarkdown from './EditorMarkdown';
 import HtmlSeguro from './HtmlSeguro';
 import { AvatarPersona } from './ui';
@@ -80,6 +82,12 @@ import css from './correo.module.css';
  */
 export interface HiloCorreoProps {
   conversationId: string | null;
+  /** Row of the list it was opened from: its subject, sender and text are painted while the body arrives. */
+  row?: MensajeLista | null;
+  /** Session user: owner of the in-memory thread cache. */
+  sessionEmail?: string | null;
+  /** Prefetches in flight, to join one instead of asking again. */
+  prefetched?: ThreadPrefetcher<HiloVista>;
   /** ← Volver a la lista (o el botón «atrás» del navegador). */
   onVolver: () => void;
   /** Etiqueta de la carpeta desde la que se abrió (ficha junto al asunto). */
@@ -317,6 +325,9 @@ function MensajeHilo({
 
 export default function HiloCorreo({
   conversationId,
+  row = null,
+  sessionEmail = null,
+  prefetched,
   onVolver,
   carpeta = null,
   escritura = false,
@@ -362,36 +373,63 @@ export default function HiloCorreo({
   const peticion = useRef<AbortController | null>(null);
   const yo = correoOperador.toLowerCase();
 
+  /** Set when this view marks the thread as read while a request is in flight: its response may still say unread. */
+  const markedRead = useRef(false);
+  /** «Actualizar»: la próxima carga ignora la caché corta del servidor. */
+  const refrescar = useRef(false);
+  /** Messages whose inline images were already requested. */
+  const imagenesPedidas = useRef<Set<string>>(new Set());
+
   const cargar = useCallback(
     async (conRemotas: boolean) => {
       if (!conversationId) return;
       peticion.current?.abort();
       const ctrl = new AbortController();
       peticion.current = ctrl;
+      markedRead.current = false;
       setCargando(true);
       setError(null);
       try {
         const fresco = refrescar.current;
         refrescar.current = false;
-        const r = await correoApi.hilo(conversationId, conRemotas, ctrl.signal, fresco);
+        let shown: HiloVista | null = null;
+        const show = (next: HiloVista) => {
+          const known = new Set(shown?.mensajes.map((m) => m.id));
+          shown = next;
+          // The new copy comes without the images loaded on demand: they may be requested again.
+          imagenesPedidas.current.clear();
+          setHilo(next);
+          // Como Gmail: el último y los no leídos desplegados; los demás en una línea. A message already painted from
+          // the cache keeps the state the person gave it.
+          setAbiertos((prev) => {
+            const n = new Set([...prev].filter((id) => next.mensajes.some((m) => m.id === id)));
+            next.mensajes.forEach((m, i) => {
+              if (!known.has(m.id) && (i === next.mensajes.length - 1 || !m.leido)) n.add(m.id);
+            });
+            return n;
+          });
+        };
+        // Cached or being prefetched: painted at once, and the server is asked again right behind.
+        const early = conRemotas || fresco ? null : (readThread(sessionEmail, conversationId) ?? (await prefetched?.inFlight(conversationId)) ?? null);
         if (peticion.current !== ctrl) return;
-        setHilo(r.hilo);
-        // Como Gmail: el último y los no leídos desplegados; los demás en una línea.
-        setAbiertos((prev) => {
-          const n = new Set([...prev].filter((id) => r.hilo.mensajes.some((m) => m.id === id)));
-          const ult = r.hilo.mensajes[r.hilo.mensajes.length - 1];
-          if (ult) n.add(ult.id);
-          for (const m of r.hilo.mensajes) if (!m.leido) n.add(m.id);
-          return n;
-        });
+        if (early) show(early);
+        const r = await correoApi.hilo(conversationId, conRemotas, ctrl.signal, fresco || Boolean(early));
+        if (peticion.current !== ctrl) return;
+        show(markedRead.current ? { ...r.hilo, mensajes: r.hilo.mensajes.map((m) => ({ ...m, leido: true })) } : r.hilo);
+        if (!conRemotas) writeThread(sessionEmail, r.hilo);
       } catch (e) {
         if (peticion.current !== ctrl || esCancelada(e)) return;
+        // Moved, deleted or no longer allowed: the cached copy must not stay on screen.
+        if (e instanceof CorreoApiError && [401, 403, 404].includes(e.status)) {
+          setHilo(null);
+          dropThreads([conversationId]);
+        }
         setError(e instanceof Error ? e.message : String(e));
       } finally {
         if (peticion.current === ctrl) setCargando(false);
       }
     },
-    [conversationId]
+    [conversationId, sessionEmail, prefetched]
   );
 
   useEffect(() => {
@@ -607,19 +645,18 @@ export default function HiloCorreo({
     const conv = hilo.conversationId;
     const t = setTimeout(() => {
       autoMarcado.current = conv;
+      markedRead.current = true;
       const revertir = pintarLeido(true);
       void marcarHilo(conv, true, { silencioso: true }).then((ok) => {
-        if (!ok) revertir();
+        if (ok) return;
+        markedRead.current = false;
+        revertir();
       });
     }, AUTO_MARCAR_MS);
     return () => clearTimeout(t);
   }, [hilo, escritura, marcarHilo]);
 
-  /** «Actualizar»: la próxima carga ignora la caché corta del servidor. */
-  const refrescar = useRef(false);
-
   // Imágenes incrustadas de los mensajes desplegados que aún no las traen (una consulta por mensaje, una vez).
-  const imagenesPedidas = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!hilo) return;
     for (const m of hilo.mensajes) {
@@ -839,7 +876,7 @@ export default function HiloCorreo({
               </Stack>
             </Alert>
           )}
-          {Boolean(conversationId) && !hilo && !error && <EsqueletoHiloCorreo />}
+          {Boolean(conversationId) && !hilo && !error && (row ? <ThreadPreview row={row} /> : <EsqueletoHiloCorreo />)}
           {hilo && (
             <>
               {hilo.vinculo && (

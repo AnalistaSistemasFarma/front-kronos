@@ -2,7 +2,7 @@ import { CORREO_PAGE_SIZE, GRAPH_BASE, GRAPH_BATCH_MAX } from './constants';
 import type { Inquilino } from './config';
 import { esDestinatarioValido } from './destinatarios';
 import { CorreoError } from './errors';
-import { conReintentos, esReintentable, esperaReintento, leerRetryAfter, limitadorBuzones, POLITICA_GRAPH, type LimitadorConcurrencia, type PoliticaReintento } from './graphResiliencia';
+import { conReintentos, esReintentable, fetchWithHeaderTimeout, GRAPH_GET_TIMEOUTS_MS, esperaReintento, leerRetryAfter, limitadorBuzones, POLITICA_GRAPH, type LimitadorConcurrencia, type PoliticaReintento } from './graphResiliencia';
 import { insertarSobreHistorial } from './plantillas/acuse.html';
 import type {
   AdjuntoInfo,
@@ -181,6 +181,11 @@ export function urlBandeja(mailbox: Mailbox, filtros: FiltrosBandeja): string {
     u.searchParams.set('$search', `"${kql.join(' ')}"`);
     return u.toString();
   }
+  // No $filter unless a filter was requested: `receivedDateTime ge 1900-01-01` returns the same messages, but
+  // Exchange then evaluates it over the whole folder (measured 2026-12-22, 11k messages: 1.2 s against 0.16 s,
+  // and up to 15 s the first time in production). Sorting alone uses the folder's own date order.
+  u.searchParams.set('$orderby', 'receivedDateTime desc');
+  if (!f.desde && !f.hasta && !f.de && !f.noLeidos && !f.conAdjuntos) return u.toString();
   // Graph exige que la propiedad de $orderby aparezca primero en $filter.
   const filtro: string[] = [`receivedDateTime ge ${f.desde ? `${f.desde}T00:00:00Z` : '1900-01-01T00:00:00Z'}`];
   if (f.hasta) filtro.push(`receivedDateTime le ${f.hasta}T23:59:59Z`);
@@ -188,7 +193,6 @@ export function urlBandeja(mailbox: Mailbox, filtros: FiltrosBandeja): string {
   if (f.noLeidos) filtro.push('isRead eq false');
   if (f.conAdjuntos) filtro.push('hasAttachments eq true');
   u.searchParams.set('$filter', filtro.join(' and '));
-  u.searchParams.set('$orderby', 'receivedDateTime desc');
   return u.toString();
 }
 
@@ -289,6 +293,8 @@ export interface OpcionesProveedorGraph {
   dormir?: (ms: number) => Promise<void>;
   politica?: PoliticaReintento;
   limitador?: LimitadorConcurrencia;
+  /** Tests: time to wait for each attempt of a GET. */
+  getTimeoutsMs?: readonly number[];
 }
 
 function escHtml(s: string): string {
@@ -371,7 +377,12 @@ export class GraphMailProvider implements MailProvider {
    */
   private async enviar(url: string, init: RequestInit, idempotente: boolean): Promise<Response> {
     const limitador = this.opciones.limitador ?? limitadorBuzones;
-    return conReintentos(() => limitador.correr(this.mailbox.correo, () => this.fetchFn(url, init)), {
+    const isGet = String(init.method ?? 'GET').toUpperCase() === 'GET';
+    // Only GET is bounded and repeated: repeating a write that timed out could apply it twice.
+    const send = isGet
+      ? () => fetchWithHeaderTimeout(this.fetchFn, url, init, this.opciones.getTimeoutsMs ?? GRAPH_GET_TIMEOUTS_MS)
+      : () => this.fetchFn(url, init);
+    return conReintentos(() => limitador.correr(this.mailbox.correo, send), {
       idempotente,
       politica: this.opciones.politica,
       dormir: this.opciones.dormir,

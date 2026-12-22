@@ -216,6 +216,8 @@ export const correoApi = {
   /** `fresco` («Actualizar») ignora la caché corta del servidor. */
   hilo: (id: string, remotas = false, signal?: AbortSignal, fresco = false) =>
     get<{ hilo: HiloVista }>(`/api/correo/hilo?${new URLSearchParams({ id, ...(remotas ? { remotas: '1' } : {}), ...(fresco ? { fresco: '1' } : {}) })}`, signal),
+  /** Prepares a visible thread that is not open yet (the audit records it as such). It does not mark it as read. */
+  prefetchThread: (id: string) => get<{ hilo: HiloVista }>(`/api/correo/hilo?${new URLSearchParams({ id, precarga: '1' })}`),
   /** Un mensaje del hilo con sus imágenes incrustadas (al desplegarlo). */
   imagenes: (hilo: string, id: string, remotas = false) =>
     get<{ mensaje: MensajeVista }>(`/api/correo/hilo/imagenes?${new URLSearchParams({ hilo, id, ...(remotas ? { remotas: '1' } : {}) })}`),
