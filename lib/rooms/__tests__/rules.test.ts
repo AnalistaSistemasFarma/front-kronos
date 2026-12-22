@@ -9,6 +9,7 @@ import {
   graphPattern,
   parseAttendees,
   requireWritable,
+  teamsFieldsForEdit,
   toOccurrences,
   validateNotPast,
   validateRequest,
@@ -186,6 +187,18 @@ describe('series expansion', () => {
       month: 11,
     });
     expect(graphPattern('2026-11-20', { type: 'specific' })).toBeNull();
+  });
+});
+
+describe('Teams link when editing', () => {
+  const teams = { isOnlineMeeting: true, onlineMeetingProvider: 'teamsForBusiness' };
+  it('adds the link to a single booking that has none', () => {
+    expect(teamsFieldsForEdit({ type: 'singleInstance', isOnlineMeeting: false })).toEqual(teams);
+    expect(teamsFieldsForEdit({})).toEqual(teams);
+  });
+  it('keeps an existing link and leaves one day of a series alone', () => {
+    expect(teamsFieldsForEdit({ type: 'singleInstance', isOnlineMeeting: true })).toEqual({});
+    expect(teamsFieldsForEdit({ type: 'occurrence', seriesMasterId: 'x', isOnlineMeeting: false })).toEqual({});
   });
 });
 

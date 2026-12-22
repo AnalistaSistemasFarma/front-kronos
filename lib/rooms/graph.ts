@@ -94,6 +94,8 @@ export interface GraphEvent {
   showAs?: string;
   type?: string;
   seriesMasterId?: string | null;
+  isOnlineMeeting?: boolean;
+  onlineMeeting?: { joinUrl?: string | null } | null;
   start: { dateTime: string };
   end: { dateTime: string };
   organizer?: { emailAddress?: { name?: string; address?: string } };
@@ -101,7 +103,7 @@ export interface GraphEvent {
 }
 
 const FIELDS =
-  'id,iCalUId,subject,sensitivity,isCancelled,showAs,type,seriesMasterId,start,end,organizer,attendees';
+  'id,iCalUId,subject,sensitivity,isCancelled,showAs,type,seriesMasterId,isOnlineMeeting,onlineMeeting,start,end,organizer,attendees';
 
 /** A mailbox's calendarView for one or more whole days (-05:00 offset), with paging. */
 export async function calendarView(

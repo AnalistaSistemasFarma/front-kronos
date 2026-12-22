@@ -242,12 +242,18 @@ export default function BookingDrawer({
         return;
       }
       const n = Number(json.created ?? 1);
+      const teamsText =
+        json.teamsLink === true
+          ? ' La invitación incluye el enlace de Teams.'
+          : json.teamsLink === false
+            ? ' No se detectó el enlace de Teams; revise la reunión en Outlook.'
+            : '';
       onBooked(
-        json.pendingConfirmation
+        (json.pendingConfirmation
           ? 'Reserva creada. La sala aún no confirma; revise su calendario en unos minutos.'
           : n > 1
             ? `Reserva creada (${n} reuniones).`
-            : 'Reserva creada y confirmada por la sala.'
+            : 'Reserva creada y confirmada por la sala.') + teamsText
       );
       setSubject('');
       setAttendees([]);
