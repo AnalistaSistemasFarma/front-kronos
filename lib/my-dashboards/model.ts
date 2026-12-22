@@ -252,8 +252,24 @@ export function keyOf(value: FactValue): string {
   return String(value);
 }
 
-/** Facts that pass every filter and the date range. */
+/** The blocks of a page ask for the same few filters over the same facts: keep the last results. */
+const filteredFacts = new WeakMap<readonly FactRow[], Map<string, FactRow[]>>();
+const MAX_FILTER_RESULTS = 6;
+
+/** Facts that pass every filter and the date range (do not modify the returned list). */
 export function applyFilters(facts: readonly FactRow[], filters: readonly DimensionFilter[], dateRange: DateRangeValue | null, dateDimension: string | null): FactRow[] {
+  const key = JSON.stringify([filters, dateRange, dateDimension]);
+  const known = filteredFacts.get(facts) ?? new Map<string, FactRow[]>();
+  const hit = known.get(key);
+  if (hit) return hit;
+  const result = filterFacts(facts, filters, dateRange, dateDimension);
+  if (known.size >= MAX_FILTER_RESULTS) known.delete(known.keys().next().value as string);
+  known.set(key, result);
+  filteredFacts.set(facts, known);
+  return result;
+}
+
+function filterFacts(facts: readonly FactRow[], filters: readonly DimensionFilter[], dateRange: DateRangeValue | null, dateDimension: string | null): FactRow[] {
   const sets = filters.map((f) => ({ dim: f.dimension, values: new Set(f.values) }));
   return facts.filter((row) => {
     for (const s of sets) if (!s.values.has(keyOf(row[s.dim] ?? null))) return false;
@@ -376,7 +392,7 @@ export function aggregate(model: SourceModel, facts: readonly FactRow[], q: Data
   const totalAccs = decls.map((_, i) => newAcc(keep[i]));
   for (const row of filtered) {
     const keys = q.groupBy.map((g) => keyOf(row[g] ?? null));
-    const id = JSON.stringify(keys);
+    const id = keys.length === 1 ? keys[0] : JSON.stringify(keys);
     let g = groups.get(id);
     if (!g) {
       g = { keys, accs: decls.map((_, i) => newAcc(keep[i])) };

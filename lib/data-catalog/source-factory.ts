@@ -471,21 +471,26 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
   function toFacts(rows: ReadonlyArray<Record<string, unknown>>, fields: readonly CatalogField[]): FactRow[] {
     const at = now();
     return rows.map((r) => {
-      const lower: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(r)) lower[k.toLowerCase()] = v;
+      // Column names match exactly almost always; the lower-case copy is built only when one does not.
+      let lower: Record<string, unknown> | null = null;
+      const cell = (name: string): unknown => {
+        if (name in r) return r[name];
+        lower ??= Object.fromEntries(Object.entries(r).map(([k, v]) => [k.toLowerCase(), v]));
+        return lower[name.toLowerCase()];
+      };
       const fact: FactRow = {};
       for (const f of fields) {
         const d = derivationOf(f.derivation);
         if (d) {
           const inputRow: Record<string, unknown> = {};
-          for (const c of d.inputs) inputRow[c] = lower[c.toLowerCase()];
+          for (const c of d.inputs) inputRow[c] = cell(c);
           fact[f.key] = d.compute(inputRow, at);
         } else {
-          fact[f.key] = factValue(f, lower[String(f.columnName).toLowerCase()]);
+          fact[f.key] = factValue(f, cell(String(f.columnName)));
         }
       }
       if (config.dateColumn) {
-        const day = dateOnly(lower[config.dateColumn.toLowerCase()]);
+        const day = dateOnly(cell(config.dateColumn));
         fact.date = day;
         fact.month = day ? day.slice(0, 7) : null;
         fact.week = weekLabel(day);
