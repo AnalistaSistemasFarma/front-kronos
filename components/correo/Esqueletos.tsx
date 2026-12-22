@@ -1,7 +1,9 @@
 'use client';
 
-import { Group, Skeleton, Stack } from '@mantine/core';
+import { Card, Group, Skeleton, Stack, Text, Title } from '@mantine/core';
 import { useReducedMotion } from '@mantine/hooks';
+import { fechaCorta, type MensajeLista } from './correoClient';
+import { AvatarPersona } from './ui';
 import css from './correo.module.css';
 
 /**
@@ -101,6 +103,38 @@ export function EsqueletoHiloCorreo({ mensajes = 2 }: { mensajes?: number }) {
           )}
         </Stack>
       ))}
+    </Stack>
+  );
+}
+
+/** Opening a thread: what the list already knows (subject, sender, date, first lines) while the body arrives. */
+export function ThreadPreview({ row }: { row: MensajeLista }) {
+  const animar = useAnimar();
+  return (
+    <Stack gap='sm' data-testid='correo-hilo-avance'>
+      <Title order={2} fz={{ base: 20, sm: 22 }} fw={400} pl={{ base: 0, sm: 64 }} style={{ overflowWrap: 'anywhere' }} data-testid='correo-hilo-asunto'>
+        {row.asunto || '(Sin asunto)'}
+      </Title>
+      <Card withBorder radius='md' p='sm'>
+        <Group wrap='nowrap' gap='sm' align='flex-start'>
+          <AvatarPersona nombre={row.de.nombre} correo={row.de.correo} size={40} />
+          <Text size='sm' fw={700} truncate style={{ flex: 1, minWidth: 0 }}>
+            {row.de.nombre || row.de.correo}
+          </Text>
+          <Text size='xs' c='dimmed' style={{ flexShrink: 0 }}>
+            {fechaCorta(row.fecha)}
+          </Text>
+        </Group>
+        <Stack gap={8} mt='sm' pl={{ base: 0, sm: 52 }} aria-busy='true' data-testid='correo-hilo-esqueleto'>
+          {row.extracto && (
+            <Text size='sm' c='dimmed'>
+              {row.extracto}
+            </Text>
+          )}
+          <Skeleton height={10} width='92%' radius='sm' animate={animar} />
+          <Skeleton height={10} width='70%' radius='sm' animate={animar} />
+        </Stack>
+      </Card>
     </Stack>
   );
 }
