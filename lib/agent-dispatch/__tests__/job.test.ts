@@ -13,6 +13,7 @@ class MemoryDb implements DispatchStore {
     resendAfterMinutes: 12,
     quotaFarHours: 4,
     quotaProbeMinutes: 10,
+    settleSeconds: 0,
     maxPerRequestDay: 3,
     maxPerAgentHour: 30,
     alertUserId: 'u',

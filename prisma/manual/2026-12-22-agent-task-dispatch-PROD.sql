@@ -18,6 +18,7 @@ CREATE TABLE dbo.agent_task_dispatch_setting (
   resend_after_minutes INT NOT NULL CONSTRAINT DF_atd_setting_resend DEFAULT (12),
   quota_far_hours FLOAT NOT NULL CONSTRAINT DF_atd_setting_far DEFAULT (4),
   quota_probe_minutes INT NOT NULL CONSTRAINT DF_atd_setting_probe DEFAULT (10),
+  settle_seconds INT NOT NULL CONSTRAINT DF_atd_setting_settle DEFAULT (30),
   max_per_request_day INT NOT NULL CONSTRAINT DF_atd_setting_request DEFAULT (6),
   max_per_agent_hour INT NOT NULL CONSTRAINT DF_atd_setting_agent DEFAULT (30),
   alert_user_id NVARCHAR(450) NULL,

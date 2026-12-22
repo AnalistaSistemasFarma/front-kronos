@@ -23,6 +23,8 @@ import type {
 export interface StoredSettings extends DispatchSettings {
   enabled: boolean;
   environmentLabel: string;
+  /** Wait after the request is created: the form uploads its attachments right after the insert. */
+  settleSeconds: number;
   maxPerRequestDay: number;
   maxPerAgentHour: number;
   alertUserId: string | null;
@@ -173,6 +175,7 @@ async function readSettings(): Promise<StoredSettings | null> {
       resendAfterMinutes: s.resend_after_minutes,
       quotaFarHours: s.quota_far_hours,
       quotaProbeMinutes: s.quota_probe_minutes,
+      settleSeconds: s.settle_seconds,
       maxPerRequestDay: s.max_per_request_day,
       maxPerAgentHour: s.max_per_agent_hour,
       alertUserId: s.alert_user_id,
@@ -247,17 +250,22 @@ async function enqueue(settings: StoredSettings): Promise<{ created: number; ale
     const alert = await inTransaction(async (tx) => {
       const r = await new sql.Request(tx)
         .input('id', sql.Int, id)
+        .input('settle', sql.Int, settings.settleSeconds)
         .input('perRequest', sql.Int, settings.maxPerRequestDay)
         .input('perAgent', sql.Int, settings.maxPerAgentHour)
         .query<{ id_dispatch: number; status: string; reason: AttentionReason | null }>(`
           INSERT INTO dbo.agent_task_dispatch
-            (id_request_general, id_task_request, id_task, id_process_category, id_agent, activation_no, status, reason, attention_at)
+            (id_request_general, id_task_request, id_task, id_process_category, id_agent, activation_no, status, reason, attention_at, next_attempt_at)
           OUTPUT INSERTED.id_dispatch, INSERTED.status, INSERTED.reason
           SELECT x.id_request_general, x.id, x.id_task, x.id_process_category, x.id_agent, x.activation_no,
                  CASE WHEN x.reason IS NULL THEN N'pending' ELSE N'needs_attention' END, x.reason,
-                 CASE WHEN x.reason IS NULL THEN NULL ELSE SYSUTCDATETIME() END
+                 CASE WHEN x.reason IS NULL THEN NULL ELSE SYSUTCDATETIME() END,
+                 -- created_at is local server time, so the age is measured with GETDATE().
+                 CASE WHEN x.request_age BETWEEN 0 AND @settle - 1
+                      THEN DATEADD(SECOND, @settle - x.request_age, SYSUTCDATETIME()) END
           FROM (
             SELECT t.id_request_general, t.id, t.id_task, tpc.id_process_category, da.id_agent,
+              CASE WHEN rg.created_at > DATEADD(DAY, -1, GETDATE()) THEN DATEDIFF(SECOND, rg.created_at, GETDATE()) END AS request_age,
               1 + (SELECT COUNT(*) FROM dbo.agent_task_dispatch p WHERE p.id_task_request = t.id) AS activation_no,
               CASE
                 WHEN tpc.is_authorization = 1 OR tpc.task_kind = N'authorization' OR ${orionInternalTaskSql('t', 'tpc')}
