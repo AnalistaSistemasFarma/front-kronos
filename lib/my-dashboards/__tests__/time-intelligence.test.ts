@@ -250,7 +250,7 @@ describe('year over year on a page', () => {
     });
     const invoicePaths = (d.rt.sapGetAll as ReturnType<typeof vi.fn>).mock.calls.map((c) => String(c[1])).filter((p) => p.startsWith('Invoices'));
     expect(invoicePaths.some((p) => p.includes("DocDate ge '2025-07-01' and DocDate le '2025-12-10'"))).toBe(true);
-    expect(JSON.stringify(r)).not.toMatch(/999|GrossProfit/);
+    expect(JSON.stringify({ ...r, refreshedAt: '' })).not.toMatch(/999|GrossProfit/);
     expect(d.events.filter((e) => e.event === 'query')).toHaveLength(2);
   });
 
