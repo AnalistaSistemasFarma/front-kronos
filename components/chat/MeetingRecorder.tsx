@@ -1,19 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Badge, Box, Button, Checkbox, Group, Modal, Progress, ScrollArea, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Box, Button, Checkbox, Group, Modal, Progress, ScrollArea, Stack, Text, TextInput } from '@mantine/core';
 import {
   IconAlertCircle,
-  IconFileText,
   IconMicrophone,
   IconPlayerPause,
   IconPlayerPlay,
   IconPlayerStop,
   IconRecordMail,
-  IconSend,
   IconX,
 } from '@tabler/icons-react';
-import { formatElapsed, formatTimestamp, type MeetingRecordingDto, type MeetingStatus } from '../../lib/meeting-recorder/rules';
+import { formatElapsed, formatTimestamp, type MeetingRecordingDto } from '../../lib/meeting-recorder/rules';
+import { LiveRecordings, MeetingListModal, MeetingRecordingsBar } from './MeetingRecordingsBar';
 import { readPending, useMeetingRecorder, type PendingRecording } from './useMeetingRecorder';
 
 /**
@@ -22,15 +21,6 @@ import { readPending, useMeetingRecorder, type PendingRecording } from './useMee
  * transcribed by a self-hosted Whisper worker and the transcript is handed to the thread's agent,
  * which writes the summary, decisions and commitments in the thread.
  */
-
-const STATUS_COLORS: Record<MeetingStatus, string> = {
-  recording: 'red',
-  pending: 'gray',
-  transcribing: 'blue',
-  ready: 'green',
-  error: 'red',
-  canceled: 'gray',
-};
 
 type Platform = 'mobile' | 'mac' | 'windows' | 'other';
 
@@ -133,7 +123,8 @@ export default function MeetingRecorder({ conversationId }: { conversationId: nu
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingRecording | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
-  const [sending, setSending] = useState<number | null>(null);
+  const [listOpen, setListOpen] = useState(false);
+  const [busyId, setBusyId] = useState<number | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const platform = useMemo(detectPlatform, []);
   const canShareAudio = platform !== 'mobile' && typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getDisplayMedia);
@@ -166,8 +157,8 @@ export default function MeetingRecorder({ conversationId }: { conversationId: nu
     setPending(readPending(conversationId));
   }, [conversationId, load]);
 
-  // Poll while something is in the queue or being transcribed.
-  const busy = recordings.some((r) => r.status === 'pending' || r.status === 'transcribing' || (r.status === 'ready' && r.mine && !r.summaryPosted));
+  // Poll while something is being recorded elsewhere, in the queue or being transcribed.
+  const busy = recordings.some((r) => r.status === 'recording' || r.status === 'pending' || r.status === 'transcribing' || (r.status === 'ready' && r.mine && !r.summaryPosted));
   useEffect(() => {
     if (!busy) return;
     const t = setInterval(() => void load(), 10_000);
@@ -177,27 +168,45 @@ export default function MeetingRecorder({ conversationId }: { conversationId: nu
   // A pending recording that the server already closed is not offered again.
   const interrupted = pending && rec.state === 'idle' && recordings.some((r) => r.id === pending.id && r.status === 'recording') ? pending : null;
 
-  const sendToAgent = async (id: number) => {
-    setSending(id);
+  /** One action on a meeting; the list is read again either way (another device may have changed it). */
+  const act = async (id: number, request: () => Promise<Response[]>, fallback: string): Promise<boolean> => {
+    setBusyId(id);
     setListError(null);
     try {
-      const r = await fetch(`/api/meeting-recordings/${id}/summary`, { method: 'POST' });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data.error ?? 'No se pudo enviar al asistente.');
-      await load();
+      for (const r of await request()) {
+        // 404: it was already deleted; the reload takes it out of the list.
+        if (r.ok || r.status === 404) continue;
+        const data = await r.json().catch(() => ({}));
+        throw new Error(data.error ?? fallback);
+      }
+      return true;
     } catch (e) {
-      setListError((e as Error).message);
+      setListError(e instanceof TypeError ? 'Sin conexión con SynerLink. Intente de nuevo.' : (e as Error).message);
+      return false;
     } finally {
-      setSending(null);
+      await load();
+      setBusyId(null);
     }
   };
+  const sendToAgent = (id: number) =>
+    act(id, async () => [await fetch(`/api/meeting-recordings/${id}/summary`, { method: 'POST' })], 'No se pudo enviar al asistente.');
+  const setDismissed = (ids: number[], dismissed: boolean) =>
+    act(
+      ids[0],
+      () => Promise.all(ids.map((id) => fetch(`/api/meeting-recordings/${id}/dismissal`, { method: dismissed ? 'PUT' : 'DELETE' }))),
+      dismissed ? 'No se pudo quitar del chat.' : 'No se pudo mostrar en el chat.'
+    );
+  const deleteMeeting = (id: number) => act(id, async () => [await fetch(`/api/meeting-recordings/${id}`, { method: 'DELETE' })], 'No se pudo borrar la reunión.');
 
   if (unavailable) return null;
 
-  const visibleRecordings = recordings.filter((r) => r.status !== 'recording' || r.id !== rec.recordingId).slice(0, 3);
+  // Recordings live in another tab, device or person. This tab's own one has the red banner below.
+  const live = recordings.filter((r) => r.status === 'recording' && r.id !== rec.recordingId);
+  const notLive = recordings.filter((r) => r.status !== 'recording');
 
   return (
     <Box className='meeting-recorder' data-testid='meeting-recorder' mb={6}>
+      <LiveRecordings recordings={live} />
       {active && (
         <Alert color='red' variant='filled' radius='md' py={6} mb={6} icon={<IconRecordMail size={16} />} data-testid='meeting-recording-banner' role='status'>
           <Group justify='space-between' gap='xs' wrap='wrap'>
@@ -291,45 +300,27 @@ export default function MeetingRecorder({ conversationId }: { conversationId: nu
           </Group>
         </Stack>
       ) : (
-        <Group gap='xs' justify='space-between' wrap='wrap'>
-          <Group gap={6} wrap='wrap'>
-            {visibleRecordings.map((r) => (
-              <Group key={r.id} gap={4} wrap='nowrap' data-testid={`meeting-recording-${r.id}`}>
-                <Badge size='sm' variant='light' color={STATUS_COLORS[r.status]} data-testid='meeting-recording-status'>
-                  {r.statusLabel}
-                </Badge>
-                <Text size='xs' lineClamp={1} maw={180} title={r.title}>
-                  {r.title}
-                </Text>
-                {r.status === 'ready' && (
-                  <Button size='compact-xs' variant='subtle' leftSection={<IconFileText size={12} />} onClick={() => setViewing(r.id)} data-testid='meeting-recording-view'>
-                    Ver transcripción
-                  </Button>
-                )}
-                {r.status === 'ready' && r.mine && !r.summaryPosted && (
-                  <Button size='compact-xs' variant='subtle' leftSection={<IconSend size={12} />} loading={sending === r.id} onClick={() => void sendToAgent(r.id)}>
-                    Enviar al asistente
-                  </Button>
-                )}
-                {r.status === 'error' && r.error && (
-                  <Text size='xs' c='red' lineClamp={1} maw={220} title={r.error}>
-                    {r.error}
-                  </Text>
-                )}
-              </Group>
-            ))}
-          </Group>
+        <div className='meeting-row'>
+          <MeetingRecordingsBar
+            recordings={notLive}
+            busy={busyId !== null}
+            onOpenList={() => setListOpen(true)}
+            onView={setViewing}
+            onDismiss={(ids) => setDismissed(ids, true)}
+          />
           <Button
-            size='compact-xs'
+            className='meeting-row__record'
+            size='compact-sm'
             variant='light'
             color='red'
             leftSection={<IconRecordMail size={14} />}
             onClick={() => setOpen(true)}
+            aria-label='Grabar reunión'
             data-testid='meeting-recorder-open'
           >
-            Grabar reunión
+            Grabar<span className='meeting-row__record-extra'>&nbsp;reunión</span>
           </Button>
-        </Group>
+        </div>
       )}
 
       {interrupted && !active && (
@@ -372,6 +363,21 @@ export default function MeetingRecorder({ conversationId }: { conversationId: nu
         </Alert>
       )}
 
+      {listOpen && viewing === null && (
+        <MeetingListModal
+          recordings={recordings}
+          busyId={busyId}
+          error={listError}
+          onClose={() => {
+            setListOpen(false);
+            setListError(null);
+          }}
+          onView={setViewing}
+          onSend={(id) => void sendToAgent(id)}
+          onDismiss={(id, dismissed) => void setDismissed([id], dismissed)}
+          onDelete={deleteMeeting}
+        />
+      )}
       {viewing !== null && <TranscriptModal id={viewing} onClose={() => setViewing(null)} />}
     </Box>
   );

@@ -9,6 +9,8 @@ const m = vi.hoisted(() => ({
   createRecording: vi.fn(),
   listRecordings: vi.fn(),
   loadRecordingForUser: vi.fn(),
+  deleteRecording: vi.fn(),
+  setRecordingDismissed: vi.fn(),
   appendChunk: vi.fn(),
   claimNextJob: vi.fn(),
   completeJob: vi.fn(),
@@ -50,12 +52,16 @@ vi.mock('../../../../lib/meeting-recorder/service', async () => {
     assertJobOfWorker: vi.fn(),
     nextSegment: vi.fn(),
     finishRecording: vi.fn(),
-    cancelRecording: vi.fn(),
+    deleteRecording: m.deleteRecording,
+    setRecordingDismissed: m.setRecordingDismissed,
     recordingDetail: vi.fn(),
   };
 });
 
 import { GET as listGET, POST as createPOST } from '../route';
+import { DELETE as recordingDELETE } from '../[id]/route';
+import { DELETE as showDELETE, PUT as dismissPUT } from '../[id]/dismissal/route';
+import { MeetingRecorderError } from '../../../../lib/meeting-recorder/service';
 import { PUT as chunkPUT } from '../[id]/chunks/route';
 import { POST as claimPOST } from '../worker/claim/route';
 import { POST as resultPOST } from '../worker/[id]/result/route';
@@ -112,6 +118,36 @@ describe('browser routes', () => {
       params('7')
     )) as Response;
     expect(res.status).toBe(413);
+  });
+});
+
+describe('delete and remove from the chat', () => {
+  const call = async (handler: typeof recordingDELETE | typeof dismissPUT) => (await handler(new Request('http://x/api/meeting-recordings/7'), params('7'))) as Response;
+
+  it('401 without session', async () => {
+    m.resolveSessionUser.mockResolvedValue(null);
+    expect((await call(recordingDELETE)).status).toBe(401);
+    expect((await call(dismissPUT)).status).toBe(401);
+  });
+
+  it('delete is owner-only: another participant gets 403 and nothing is deleted', async () => {
+    m.resolveSessionUser.mockResolvedValue({ id: 'u2', email: 'x@gsslatam.com' });
+    m.loadRecordingForUser.mockRejectedValue(new MeetingRecorderError('Solo quien grabó la reunión puede hacer esto.', 403));
+    const res = await call(recordingDELETE);
+    expect(res.status).toBe(403);
+    expect(m.loadRecordingForUser).toHaveBeenCalledWith(expect.objectContaining({ id: 'u2' }), 7, { ownerOnly: true });
+    expect(m.deleteRecording).not.toHaveBeenCalled();
+  });
+
+  it('any participant can remove it from their own chat and show it again', async () => {
+    const other = { id: 'u2', email: 'x@gsslatam.com' };
+    m.resolveSessionUser.mockResolvedValue(other);
+    m.loadRecordingForUser.mockResolvedValue({ recording: { id_recording: 7 } });
+    expect(await (await call(dismissPUT)).json()).toEqual({ dismissed: true });
+    expect(m.loadRecordingForUser).toHaveBeenCalledWith(other, 7);
+    expect(m.setRecordingDismissed).toHaveBeenLastCalledWith({ id_recording: 7 }, 'u2', true);
+    expect(await (await call(showDELETE)).json()).toEqual({ dismissed: false });
+    expect(m.setRecordingDismissed).toHaveBeenLastCalledWith({ id_recording: 7 }, 'u2', false);
   });
 });
 

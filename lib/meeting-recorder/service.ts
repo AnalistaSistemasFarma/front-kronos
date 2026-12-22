@@ -19,6 +19,7 @@ import {
   acceptsChunks,
   buildSummaryRequest,
   buildTranscriptMarkdown,
+  deleteBlockedReason,
   isMeetingStatus,
   segmentLayout,
   transcriptFileName,
@@ -33,7 +34,8 @@ import {
  *
  * ACCESS: every browser route goes through the chat gate (guardConversation: session + membership +
  * current permission on the agent / project). Only DIRECT agent threads and PROJECT threads can record
- * (the transcript is handed to an agent). Only the person who recorded can upload, stop or cancel.
+ * (the transcript is handed to an agent). Only the person who recorded can upload, stop, cancel or
+ * delete. Anyone with access can remove a finished meeting from the pinned area of THEIR OWN chat.
  *
  * SUMMARY PATH (simplest robust option; SynerLink never calls a model): when the worker returns the
  * transcript, SynerLink publishes a message IN THE THREAD AS THE PERSON WHO RECORDED (after checking
@@ -90,7 +92,7 @@ export async function loadRecordingForUser(
 ): Promise<{ recording: RecordingRow; guard: GuardOk }> {
   if (!Number.isInteger(idRecording) || idRecording <= 0) throw new MeetingRecorderError('Grabación no encontrada.', 404);
   const recording = await prisma.meetingRecording.findUnique({ where: { id_recording: idRecording } }).catch(wrapDbError);
-  if (!recording) throw new MeetingRecorderError('Grabación no encontrada.', 404);
+  if (!recording || recording.deleted_at) throw new MeetingRecorderError('Grabación no encontrada.', 404);
   const guard = await guardConversationForUser(user, recording.id_conversation);
   if ('response' in guard) throw new MeetingRecorderError('Grabación no encontrada.', 404);
   if (options.ownerOnly && recording.id_user !== user.id) throw new MeetingRecorderError('Solo quien grabó la reunión puede hacer esto.', 403);
@@ -196,6 +198,43 @@ export async function cancelRecording(recording: RecordingRow, now: Date = new D
 }
 
 /**
+ * «Borrar» (owner only; the route checks it). A live recording is discarded as before; a finished one is
+ * hidden for everyone (soft delete): the transcript row stays for the record and the audio files go with
+ * the retention job. A meeting being transcribed cannot be deleted.
+ */
+export async function deleteRecording(recording: RecordingRow, userId: string, now: Date = new Date()): Promise<RecordingRow> {
+  if (recording.status === 'recording') return cancelRecording(recording, now);
+  if (recording.status === 'canceled') return recording;
+  const blocked = isMeetingStatus(recording.status) ? deleteBlockedReason(recording.status) : null;
+  if (blocked) throw new MeetingRecorderError(blocked, 409);
+  const data = { status: 'canceled', deleted_at: now, deleted_by: userId };
+  const done = await prisma.meetingRecording.updateMany({
+    where: { id_recording: recording.id_recording, status: { in: ['ready', 'error'] }, deleted_at: null },
+    data,
+  });
+  if (done.count !== 1) throw new MeetingRecorderError('La reunión cambió de estado. Actualice la lista e intente de nuevo.', 409);
+  return { ...recording, ...data };
+}
+
+/** «Quitar del chat» / «Mostrar en el chat»: only for this person. A live recording always stays visible. */
+export async function setRecordingDismissed(recording: RecordingRow, userId: string, dismissed: boolean): Promise<void> {
+  const key = { id_recording: recording.id_recording, id_user: userId };
+  if (!dismissed) {
+    await prisma.meetingRecordingDismissal.deleteMany({ where: key });
+    return;
+  }
+  if (recording.status === 'recording') {
+    throw new MeetingRecorderError('Una grabación en curso siempre queda visible.', 409);
+  }
+  try {
+    await prisma.meetingRecordingDismissal.create({ data: key });
+  } catch (error) {
+    // Already removed (double tap or another device).
+    if ((error as { code?: string } | null)?.code !== 'P2002') throw error;
+  }
+}
+
+/**
  * Lazy housekeeping (no cron; runs on each worker poll): a «recording» without new chunks for
  * ABANDONED_AFTER_MS (closed tab, dead laptop) goes to the transcription queue with what was
  * uploaded; one without any chunk is canceled.
@@ -238,7 +277,7 @@ export function parseSegments(raw: string | null): TranscriptSegment[] {
 }
 
 function toDto(
-  r: RecordingRow & { transcript?: { text: string; segments_json: string | null; model: string | null } | null },
+  r: RecordingRow & { transcript?: { text: string; segments_json: string | null; model: string | null } | null; dismissals?: unknown[] },
   userId: string,
   withTranscript: boolean
 ): MeetingRecordingDto {
@@ -256,6 +295,8 @@ function toDto(
     withMeetingAudio: r.with_meeting_audio,
     error: r.error,
     mine: r.id_user === userId,
+    // A live recording is never hidden: people must know they are being recorded.
+    dismissed: status !== 'recording' && (r.dismissals?.length ?? 0) > 0,
     summaryPosted: r.summary_posted_at !== null,
     idMessageSummary: r.id_message_summary,
     transcript:
@@ -265,12 +306,13 @@ function toDto(
   };
 }
 
-export async function listRecordings(guard: GuardOk, take = 10): Promise<MeetingRecordingDto[]> {
+export async function listRecordings(guard: GuardOk, take = 50): Promise<MeetingRecordingDto[]> {
   const rows = await prisma.meetingRecording
     .findMany({
       where: { id_conversation: guard.conversationId, status: { not: 'canceled' } },
       orderBy: { id_recording: 'desc' },
       take,
+      include: { dismissals: { where: { id_user: guard.user.id }, select: { id_user: true } } },
     })
     .catch(wrapDbError);
   return rows.map((r) => toDto(r, guard.user.id, false));
@@ -400,7 +442,7 @@ export async function postTranscriptToAgent(idRecording: number, now: Date = new
 
   // Claim the post (two callers at once: the worker and the browser).
   const claim = await prisma.meetingRecording.updateMany({
-    where: { id_recording: idRecording, summary_posted_at: null },
+    where: { id_recording: idRecording, status: 'ready', summary_posted_at: null },
     data: { summary_posted_at: now },
   });
   if (claim.count !== 1) return { posted: false, idMessage: null, reason: 'Ya se envió al asistente.' };
