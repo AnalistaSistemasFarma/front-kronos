@@ -139,6 +139,27 @@ function open(viewer: Viewer, slices: SliceLoader, over: Partial<InteractiveDeps
   return { events, result };
 }
 
+/** One turn of the event loop: every ready promise callback runs before it ends. Never faked. */
+const turn = () => new Promise<void>((r) => setImmediate(r));
+
+/** Waits for a state, not for a time: a slow machine only takes more turns. */
+async function until(ready: () => boolean): Promise<void> {
+  while (!ready()) await turn();
+}
+
+/** A promise the test opens by hand. */
+function gate() {
+  let open!: () => void;
+  const opened = new Promise<void>((r) => (open = r));
+  return { opened, open };
+}
+
+/** Timers move only when the test says so; promises, setImmediate and Date stay real. */
+const holdTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+
+/** Only the facts: keys and times are long digits that may contain any number. */
+const factsOf = (stored: StoredSlice[]) => JSON.stringify(stored.map((x) => x.set.facts));
+
 const labelsOf = (block: { leaf?: unknown } | undefined) => ((block?.leaf as { labels?: string[] } | undefined)?.labels ?? []).slice().sort();
 const headerReads = () => reads.filter((r) => r.path.startsWith('PurchaseOrders'));
 
@@ -196,12 +217,12 @@ describe('access isolation of the stored results', () => {
     const facts = (v: Viewer) => ({ userId: v.userId, role: v.role, companyIds: v.companyIds, departmentIds: [], subprocesses: [] });
     const sources = new Map([['purchase_orders', built]]);
     await open(group, loaderOf(store), { catalog: entriesForViewer(baseCatalog, sources, rules, facts(group)) }).result;
-    expect(JSON.stringify([...rows.values()])).toContain('777');
+    expect(factsOf([...rows.values()])).toContain('"unit_price":777');
     const before = new Set(rows.keys());
     await open(onlyRyan, loaderOf(store), { catalog: entriesForViewer(baseCatalog, sources, rules, facts(onlyRyan)) }).result;
     const own = [...rows].filter(([k]) => !before.has(k));
     expect(own).toHaveLength(1); // nothing stored for the other person was reused
-    expect(JSON.stringify(own)).not.toMatch(/777|unit_price/);
+    expect(factsOf(own.map(([, value]) => value))).not.toMatch(/777|unit_price/);
   });
 
   it('the key changes with company, backend, fields, window, detail and catalog', () => {
@@ -227,17 +248,17 @@ describe('access isolation of the stored results', () => {
 describe('progressive loading', () => {
   it('sends the layout first, then each block with the companies that arrived', async () => {
     const { store } = memoryStore();
-    let open3!: () => void;
-    const gate = new Promise<void>((r) => (open3 = r));
-    behavior = (id) => (id === 3 ? gate : Promise.resolve());
+    const kelab = gate();
+    behavior = (id) => (id === 3 ? kelab.opened : Promise.resolve());
     const { events, result } = open(group, loaderOf(store));
-    await vi.waitFor(() => expect(events.some((e) => e.type === 'block' && e.block.id === 1)).toBe(true));
+    await until(() => events.some((e) => e.type === 'block' && e.block.id === 1));
     expect(events[0]).toMatchObject({ type: 'layout', blocks: [{ id: 0, view: 'stat', title: 'Órdenes' }, { id: 1, view: 'chart' }] });
-    await vi.waitFor(() => {
+    const states = () => {
       const s = events.filter((e) => e.type === 'sources').at(-1);
-      expect(s?.type === 'sources' && s.sources[0].companies.map((c) => `${c.name}:${c.state}`)).toEqual(['Farma:ready', 'Ryan:ready', 'Kelab:loading']);
-    });
-    open3();
+      return s?.type === 'sources' ? s.sources[0].companies.map((c) => `${c.name}:${c.state}`).join() : '';
+    };
+    await until(() => states() === 'Farma:ready,Ryan:ready,Kelab:loading');
+    kelab.open();
     const r = await result;
     expect(labelsOf(r.blocks[1])).toEqual(['Farma', 'Kelab', 'Ryan']);
     expect(r.blocks[0].leaf).toMatchObject({ value: '18' });
@@ -265,17 +286,29 @@ describe('progressive loading', () => {
   });
 
   it('a company that takes too long is cut and the next ones continue', async () => {
+    holdTimers();
     behavior = (id) => (id === 1 ? new Promise((_, reject) => context!.signal.addEventListener('abort', () => reject(new Error('cut')))) : Promise.resolve());
-    const r = await open(group, loaderOf(memoryStore().store, { limits: { sliceTimeoutMs: 40 } })).result;
+    const { result } = open(group, loaderOf(memoryStore().store, { limits: { sliceTimeoutMs: 40 } }));
+    await until(() => reads.length === 1);
+    await vi.advanceTimersByTimeAsync(39);
+    expect(context!.signal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    const r = await result;
     expect(labelsOf(r.blocks[1])).toEqual(['Kelab', 'Ryan']);
     expect(r.sources[0].companies[0]).toMatchObject({ state: 'failed', message: expect.stringContaining('se detuvo') });
   });
 
   it('the source has its own limit, queue included', async () => {
-    behavior = (id) => (id === 2 ? new Promise((r) => setTimeout(r, 400)) : Promise.resolve());
-    const r = await open(group, loaderOf(memoryStore().store, { limits: { sourceTimeoutMs: 80 } })).result;
+    holdTimers();
+    const ryan = gate();
+    behavior = (id) => (id === 2 ? ryan.opened : Promise.resolve());
+    const { result } = open(group, loaderOf(memoryStore().store, { limits: { sourceTimeoutMs: 80 } }));
+    await until(() => reads.some((x) => x.companyId === 2));
+    await vi.advanceTimersByTimeAsync(80);
+    const r = await result;
     expect(labelsOf(r.blocks[1])).toEqual(['Farma']);
     expect(r.sources[0].companies.map((c) => c.state)).toEqual(['ready', 'failed', 'failed']);
+    ryan.open();
   });
 
   it('a comparison leaves out a company that is missing in one of the two periods', async () => {
@@ -296,14 +329,16 @@ describe('stored results first, refresh behind', () => {
     const old = Date.now() - 3 * 3_600_000;
     for (const row of rows.values()) row.loadedAt = old;
     reads = [];
+    const refresh = gate();
     behavior = async (id) => {
       if (id === 3) throw new Error('down');
-      await new Promise((r) => setTimeout(r, 30));
+      await refresh.opened;
     };
     const { events, result } = open(group, loaderOf(store));
-    await vi.waitFor(() => expect(events.some((e) => e.type === 'block')).toBe(true));
+    await until(() => events.some((e) => e.type === 'block' && e.block.id === 1));
     const first = events.find((e) => e.type === 'block' && e.block.id === 1);
     expect(first?.type === 'block' && labelsOf(first.block)).toEqual(['Farma', 'Kelab', 'Ryan']);
+    refresh.open();
     const r = await result;
     const [farma, , kelab] = r.sources[0].companies;
     expect(new Date(farma.loadedAt!).getTime()).toBeGreaterThan(old);
@@ -336,7 +371,7 @@ describe('stored results first, refresh behind', () => {
 
 describe('load on SAP', () => {
   it('reads one company at a time and shares identical loads', async () => {
-    behavior = () => new Promise((r) => setTimeout(r, 2));
+    behavior = turn; // long enough for another read to overlap, if it could
     const loader = loaderOf(memoryStore().store);
     const [a, b] = await Promise.all([open(group, loader).result, open({ ...group, userId: 'u-other' }, loader).result]);
     expect(labelsOf(a.blocks[1])).toEqual(labelsOf(b.blocks[1]));
@@ -358,30 +393,44 @@ describe('load on SAP', () => {
   });
 
   it('when the person leaves, the queue empties and the read stops at the next page', async () => {
-    let release!: () => void;
-    behavior = (id) => (id === 1 ? new Promise((r) => (release = r)) : Promise.resolve());
+    holdTimers();
+    const page = gate();
+    const laneFree = gate();
+    behavior = (id) => (id === 1 ? page.opened : Promise.resolve());
+    const lease: LaneLease = { ...freeLease, release: async () => laneFree.open() };
     const leave = new AbortController();
-    const { result } = open(group, loaderOf(memoryStore().store, { limits: { abandonMs: 10 } }), { signal: leave.signal });
-    await vi.waitFor(() => expect(reads).toHaveLength(1));
+    const { result } = open(group, loaderOf(memoryStore().store, { lease, limits: { abandonMs: 10 } }), { signal: leave.signal });
+    await until(() => reads.length === 1);
     leave.abort();
     await expect(result).rejects.toThrow('aborted');
-    await new Promise((r) => setTimeout(r, 40));
+    // Nobody waits, but a filter change could still ask for it: the read goes on for a moment.
+    await vi.advanceTimersByTimeAsync(9);
+    expect(() => context!.checkpoint()).not.toThrow();
+    await vi.advanceTimersByTimeAsync(1);
     expect(() => context!.checkpoint()).toThrow();
-    release();
-    await new Promise((r) => setTimeout(r, 20));
+    page.open();
+    // The lane is given up only when its queue is empty: any other read would have happened before.
+    await laneFree.opened;
     expect(new Set(reads.map((r) => r.companyId))).toEqual(new Set([1]));
   });
 
   it('a filter change keeps the load that is running', async () => {
-    let release!: () => void;
-    behavior = (id, path) => (id === 1 && path.startsWith('SalesPersons') ? new Promise((r) => (release = r)) : Promise.resolve());
+    holdTimers();
+    const page = gate();
+    behavior = (id) => (id === 1 ? page.opened : Promise.resolve());
     const loader = loaderOf(memoryStore().store, { limits: { abandonMs: 200 } });
+    const request = vi.spyOn(loader, 'request');
     const leave = new AbortController();
-    open(group, loader, { signal: leave.signal });
-    await vi.waitFor(() => expect(headerReads().length + reads.length).toBeGreaterThan(0));
+    const first = open(group, loader, { signal: leave.signal });
+    await until(() => reads.length === 1);
     leave.abort();
+    await expect(first.result).rejects.toThrow('aborted');
+    await vi.advanceTimersByTimeAsync(199);
     const next = open(group, loader, { state: { filters: [{ dimension: 'supplier', values: ['Proveedor 1'] }] } });
-    release?.();
+    await until(() => request.mock.calls.length === 6); // both pages asked for the 3 companies
+    await vi.advanceTimersByTimeAsync(200); // the first page would have dropped them by now
+    expect(() => context!.checkpoint()).not.toThrow();
+    page.open();
     const r = await next.result;
     expect(r.blocks[0].leaf).toMatchObject({ value: '6' });
     expect(headerReads().filter((x) => x.companyId === 1)).toHaveLength(1);
@@ -395,7 +444,7 @@ describe('load on SAP', () => {
       renew: async () => ({ held: owner === me, wanted: false }),
       release: async () => void (owner = null),
     });
-    behavior = () => new Promise((r) => setTimeout(r, 2));
+    behavior = turn; // long enough for another read to overlap, if it could
     const limits = { leasePollMs: 5 };
     await Promise.all([
       open(group, loaderOf(store, { lease: leaseOf('p1'), limits })).result,
@@ -410,7 +459,7 @@ describe('load on SAP', () => {
     behavior = () => new Promise((_, reject) => context!.signal.addEventListener('abort', () => reject(new Error('cut'))));
     const lease: LaneLease = { acquire: async () => true, renew: async () => ({ held, wanted: false }), release: async () => undefined };
     const { result } = open(onlyRyan, loaderOf(memoryStore().store, { lease, limits: { leaseRenewMs: 10 } }));
-    await vi.waitFor(() => expect(reads).toHaveLength(1));
+    await until(() => reads.length === 1);
     held = false;
     expect((await result).blocks[0].leaf).toMatchObject({ kind: 'notice' });
   });
