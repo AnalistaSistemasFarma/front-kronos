@@ -11,7 +11,9 @@ import os from 'node:os';
 import { prisma } from '../prisma';
 import { getPool, sql } from '../mssqlPool';
 import { endpointListo } from '../dashboards/venta-diaria/access';
-import { companySapGetAll } from '../my-dashboards/db';
+import { closeLaneSession, companySapGetAll, sapCompanies } from '../my-dashboards/db';
+import type { LaneLease } from '../my-dashboards/loading/slice-loader';
+import { createDbLaneLease } from '../my-dashboards/loading/store-db';
 import { SourceUserError } from '../my-dashboards/types';
 import { CHAIN_COLUMNS } from './purchase-cycle-columns';
 import type { ChainRow, MirrorDoc, MirrorKind } from './purchase-cycle';
@@ -165,9 +167,58 @@ export const sqlCycleStore: CycleStore = {
 // Job
 // ---------------------------------------------------------------------------
 
+const LANE_TTL_MS = 30_000;
+const LANE_HEARTBEAT_MS = 8_000;
+const LANE_POLL_MS = 500;
+const LANE_MAX_WAIT_MS = 10 * 60_000;
+
+/**
+ * Takes turns with the dashboards: one read at a time per SAP server, in every process. Between
+ * two reads the job gives the server up when someone waits for it.
+ */
+export function laneTurns(lease: LaneLease, closeSession: (lane: string) => Promise<void>, pause = LANE_POLL_MS) {
+  let held: string | null = null;
+  const release = async () => {
+    const lane = held;
+    held = null;
+    if (!lane) return;
+    await closeSession(lane).catch(() => undefined);
+    await lease.release(lane).catch(() => undefined);
+  };
+  const wait = () => new Promise<void>((r) => setTimeout(r, pause));
+  return {
+    release,
+    async run<T>(lane: string, read: () => Promise<T>): Promise<T> {
+      if (held === lane) {
+        const state = await lease.renew(lane, LANE_TTL_MS);
+        if (!state.held) held = null;
+        else if (state.wanted) {
+          await release();
+          await wait();
+        }
+      } else await release();
+      const limit = Date.now() + LANE_MAX_WAIT_MS;
+      while (held !== lane) {
+        if (await lease.acquire(lane, LANE_TTL_MS)) held = lane;
+        else if (Date.now() > limit) throw new Error('the SAP server was busy for too long');
+        else await wait();
+      }
+      const heartbeat = setInterval(() => void lease.renew(lane, LANE_TTL_MS).catch(() => undefined), LANE_HEARTBEAT_MS);
+      try {
+        return await read();
+      } finally {
+        clearInterval(heartbeat);
+      }
+    },
+  };
+}
+
 /** Handler of job_type purchase_cycle_refresh. Payload: {mode?: "incremental" | "full", companies?: [ids]}. */
 export async function runPurchaseCycleJob(payload: { mode?: string; companies?: number[] } | null): Promise<{ ref: string; detail: string }> {
   const mode: RefreshMode = payload?.mode === 'full' ? 'full' : 'incremental';
+  const owner = `${os.hostname().slice(0, 40)}:${process.pid}:${randomUUID().slice(0, 8)}`;
+  const turns = laneTurns(createDbLaneLease(owner), closeLaneSession);
+  const lanes = new Map((await sapCompanies()).map((c) => [c.id, c.lane]));
   const results = await refreshPurchaseCycle(
     {
       store: sqlCycleStore,
@@ -178,12 +229,12 @@ export async function runPurchaseCycleJob(payload: { mode?: string; companies?: 
           return endpoint ? [{ id: c.id_company, name: (c.company ?? '').trim(), database: endpoint.companyDB }] : [];
         });
       },
-      getAll: companySapGetAll,
+      getAll: (companyId, path, cap) => turns.run(lanes.get(companyId) ?? 'sap', () => companySapGetAll(companyId, path, cap)),
       seal: (text) => sha(text).slice(0, 16),
-      owner: `${os.hostname()}:${process.pid}:${randomUUID().slice(0, 8)}`,
+      owner,
     },
     { mode, companies: Array.isArray(payload?.companies) ? payload.companies.filter(Number.isInteger) : undefined }
-  );
+  ).finally(turns.release);
   const detail = describeResults(results);
   // The other companies are already stored; the run is reported as failed so the log shows it.
   if (results.some((r) => r.status === 'error')) throw new Error(detail);

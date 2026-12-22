@@ -9,11 +9,20 @@ import { checkAdminPrivileges } from '../access-control';
 import { createGeneralRequest } from '../requests-general/createGeneralRequest';
 import * as db from './db';
 import { memoryFactCache, type FactCache } from './interactive';
+import { createSliceLoader, type SliceLoader } from './loading/slice-loader';
+import { runInSliceContext } from './loading/context';
+import { describeLoadError } from './loading/errors';
+import { dbLaneLease, dbSliceStore, readLoadStats } from './loading/store-db';
 import { catalogStamp, installedCatalogSource } from '../data-catalog/registry-layer';
 import { entriesForViewer } from '../data-catalog/entry';
 import type { BuiltCatalogSource } from '../data-catalog/source-factory';
 import { MyDashboardsError, type MyDashboardsDeps } from './service';
 import type { Viewer } from './types';
+
+declare global {
+  // One per process: every route bundle must share the same loads in flight.
+  var __dashboardSliceLoader: SliceLoader | undefined;
+}
 
 export const NO_STORE = { 'Cache-Control': 'no-store' } as const;
 
@@ -62,9 +71,18 @@ export const dbDeps: MyDashboardsDeps = {
     }
     return built.size ? entriesForViewer(catalog, built, rules, facts) : catalog;
   },
-  // Facts are cached 2 minutes per viewer + source + window ("Actualizar" skips it). The key carries the
+  // Sources that filter by person (SQL views) are cached 2 minutes per viewer + source + window ("Actualizar" skips it). The key carries the
   // catalog stamp: any change in "Catálogo de datos" (fields, rules, access) misses the old entries at once.
   factCache: stampedFactCache(memoryFactCache(120_000, 40)),
+  slices: (globalThis.__dashboardSliceLoader ??= createSliceLoader({
+    store: dbSliceStore,
+    lease: dbLaneLease,
+    runInContext: runInSliceContext,
+    describe: describeLoadError,
+    beforeRelease: db.closeLaneSession,
+  })),
+  catalogStamp: () => catalogStamp() ?? '-',
+  loadStats: readLoadStats,
 };
 
 function stampedFactCache(inner: FactCache): FactCache {

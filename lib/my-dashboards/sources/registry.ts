@@ -14,6 +14,7 @@ import type { SourceParams, SourceView } from '../definition';
 import { checkTimeParams, TIME_PARAMS_HELP } from '../time-intelligence';
 import { ANALYTICS_PARAMS_HELP, checkAnalyticsParams } from '../analytics';
 import { aggregate, effectiveModel, type DimensionFilter, type FactRow, type SourceModel } from '../model';
+import type { SliceCompany } from '../loading/slices';
 import { SourceAccessError, SourceUserError, type CatalogEntry, type SourceDataset, type Viewer } from '../types';
 import {
   buildMyRequestsFactsQuery,
@@ -33,6 +34,10 @@ export interface SourceRuntime {
   query(q: SqlQuery): Promise<Array<Record<string, unknown>>>;
   /** Read-only Service Layer GET of a company, following pages up to `cap` rows. */
   sapGetAll<T>(companyId: number, path: string, cap: number): Promise<T[]>;
+  /** Companies with SAP, to load a source company by company (../loading/slices.ts). */
+  sapCompanies?(): Promise<SliceCompany[]>;
+  /** Facts shared with the other blocks of the page (static views); absent = the source loads its own. */
+  sharedFacts?(req: FactRequest): Promise<FactSet>;
   /** Feature flag for SAP-backed sources (MY_DASHBOARDS_SAP_SOURCES=off turns them off). */
   sapEnabled: boolean;
 }
@@ -54,6 +59,16 @@ export interface SourceDefinition {
    * (catalog + data_source_access) and again here (defense in depth).
    */
   loadFacts?(viewer: Viewer, req: FactRequest, entry: CatalogEntry, rt: SourceRuntime): Promise<FactSet>;
+  /**
+   * Companies whose facts THIS viewer may read, when each one can be loaded (and stored) on its own
+   * and its facts depend only on the company, the window and the readable fields. Absent or null =
+   * the source is loaded whole, for each person.
+   */
+  companySlices?(viewer: Viewer, entry: CatalogEntry, rt: SourceRuntime): Promise<SliceCompany[] | null>;
+  /** true when the facts of a short window are the facts of a longer one filtered by `date`. */
+  windowByDate?: boolean;
+  /** Facts a static (non-model) block needs, so it can share them with the other blocks. */
+  staticRequest?(params: SourceParams, entry: CatalogEntry): FactRequest;
   /** Fixed filters a block sets through its params (e.g. my_requests {sla: "overdue"}); always applied. */
   blockFilters?(params: SourceParams): DimensionFilter[];
 }
@@ -145,6 +160,14 @@ const olpSalesSummary: SourceDefinition = {
   model: OLP_SALES_MODEL,
   isModelBlock() {
     return true;
+  },
+  windowByDate: true,
+  async companySlices(viewer, entry, rt) {
+    if (!rt.sapCompanies) return null;
+    if (entry.companyId === null || !viewer.companyIds.includes(entry.companyId)) {
+      throw new SourceAccessError('viewer does not belong to the company of the source');
+    }
+    return (await rt.sapCompanies()).filter((c) => c.id === entry.companyId);
   },
   async loadFacts(viewer, req, entry, rt) {
     if (entry.companyId === null || !viewer.companyIds.includes(entry.companyId)) {

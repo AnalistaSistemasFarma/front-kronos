@@ -256,6 +256,8 @@ describe('purchase_cycle through the catalog', () => {
     read.mockResolvedValueOnce([{ companyId: 3, refreshedAt: new Date(), rows: stored[3] }, { companyId: 8, refreshedAt: new Date(), rows: [] }]);
     expect((await load([8])).facts).toEqual([]);
     expect(getAll).not.toHaveBeenCalled();
+    // Never loaded through SAP slices, so it does not count in the load guard of a page.
+    expect(await built.definition.companySlices!(viewer([3]), e, undefined as never)).toBeNull();
   });
 
   it('a company without its first run marks the result as partial; none at all is an error', async () => {

@@ -2,7 +2,7 @@
   MANUAL STEP (TEST), database KRONOSDB_PRUEBAS.
   Catalog source purchase_cycle (label shown to users: Ciclo de compras): creation and authorization
   times of every purchase step. It reads the stored snapshot (purchase_cycle_chain), never SAP.
-  Run AFTER 2026-12-22-purchase-cycle-snapshot-*.sql.
+  Run AFTER 2026-12-22-purchase-cycle-snapshot-*.sql and AFTER the code is live.
   Requested in SynerLink production conversation 1, message 59835 (2026-12-22).
 
   WHAT IT DOES (idempotent, no DDL):
@@ -10,6 +10,8 @@
     2. 51 fields. No amounts, no prices.
     3. Row rule company: only the companies of the viewer (enforced on the server).
     4. Access: ONLY the requester. 5. Change-log row.
+    6. scheduled_job: incremental refresh every 15 minutes (06:07-19:52, Monday to Saturday) and a
+       full one every night at 03:30. The first run of each company is always full.
   Without the code of this PR the source fails closed (unknown family).
   SQL RULE 2026-11-25: one batch, XACT_ABORT, LOCK_TIMEOUT 5000, validation -> COMMIT or ROLLBACK + THROW.
   Rollback: 2026-12-22-data-catalog-purchase-cycle-rollback.sql
@@ -98,10 +100,19 @@ IF NOT EXISTS (SELECT 1 FROM dbo.data_catalog_change_log WHERE source_key = N'pu
   INSERT INTO dbo.data_catalog_change_log (id_data_source, source_key, entity, action, changed_by, detail)
   VALUES (@src, N'purchase_cycle', N'source', N'create', @nico, N'{"script":"2026-12-22-data-catalog-purchase-cycle","origin":"sap_documents/purchase_cycle"}');
 
+-- next_run_date is stored in UTC (lib/scheduler/runner.js). The first run of a company is always full.
+IF NOT EXISTS (SELECT 1 FROM dbo.scheduled_job WHERE job_type = N'purchase_cycle_refresh' AND payload LIKE N'%incremental%')
+  INSERT INTO dbo.scheduled_job (name, job_type, payload, cron_expression, next_run_date, active, source_module, created_by)
+  VALUES (N'Ciclo de compras · actualización desde SAP', N'purchase_cycle_refresh', N'{"mode":"incremental"}', N'7,22,37,52 6-19 * * 1-6', DATEADD(MINUTE, 2, GETUTCDATE()), 1, N'data-catalog', N'purchase-cycle-snapshot');
+IF NOT EXISTS (SELECT 1 FROM dbo.scheduled_job WHERE job_type = N'purchase_cycle_refresh' AND payload LIKE N'%full%')
+  INSERT INTO dbo.scheduled_job (name, job_type, payload, cron_expression, next_run_date, active, source_module, created_by)
+  VALUES (N'Ciclo de compras · lectura nocturna completa', N'purchase_cycle_refresh', N'{"mode":"full"}', N'30 3 * * *', DATEADD(MINUTE, 510, CONVERT(DATETIME, CONVERT(DATE, DATEADD(DAY, 1, GETDATE())))), 1, N'data-catalog', N'purchase-cycle-snapshot');
+
+DECLARE @j INT = (SELECT COUNT(*) FROM dbo.scheduled_job WHERE job_type = N'purchase_cycle_refresh');
 DECLARE @f INT = (SELECT COUNT(*) FROM dbo.data_catalog_field WHERE id_data_source = @src);
 DECLARE @r INT = (SELECT COUNT(*) FROM dbo.data_catalog_row_rule WHERE id_data_source = @src AND rule_type = N'company');
 DECLARE @c INT = (SELECT COUNT(*) FROM dbo.data_catalog_source WHERE id_data_source = @src AND origin_type = N'sap_documents' AND origin_object = N'purchase_cycle');
-IF @f <> 51 OR @r <> 1 OR @c <> 1
+IF @f <> 51 OR @r <> 1 OR @c <> 1 OR @j <> 2
 BEGIN ROLLBACK TRANSACTION; THROW 53404, N'Validation failed: unexpected counts. Nothing was changed.', 1; END;
 COMMIT TRANSACTION;
-SELECT @src AS id_data_source, @f AS fields, @r AS company_rules;
+SELECT @src AS id_data_source, @f AS fields, @r AS company_rules, @j AS jobs;

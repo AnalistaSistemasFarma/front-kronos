@@ -16,6 +16,7 @@ import type { SourceParams, SourceView } from '../my-dashboards/definition';
 import { keyOf, type DimensionDecl, type DimensionFilter, type FactRow, type HierarchyDecl, type MeasureDecl, type SourceModel } from '../my-dashboards/model';
 import type { FactRequest, FactSet, SourceDefinition } from '../my-dashboards/sources/registry';
 import { salesWindow } from '../my-dashboards/sources/olp-sales-summary';
+import type { SliceCompany } from '../my-dashboards/loading/slices';
 import { SourceUserError, type CatalogEntry, type DatasetColumn, type SourceDataset, type Viewer } from '../my-dashboards/types';
 import { isSensitiveColumn } from '../my-dashboards/columns';
 import { derivationOf } from './derivations';
@@ -36,7 +37,7 @@ export interface CatalogSapDeps {
   /** Rows of a value map of the catalog (./value-maps.ts), e.g. cost_factor. */
   valueMap?(key: string): readonly ValueMapRow[];
   /** Companies with an active Service Layer endpoint (id + name). */
-  companies(): Promise<Array<{ id: number; name: string }>>;
+  companies(): Promise<Array<{ id: number; name: string; lane?: string; backend?: string }>>;
   getAll<T>(companyId: number, path: string, cap: number): Promise<T[]>;
 }
 
@@ -66,6 +67,8 @@ async function loadSapViewRows(config: CatalogSourceConfig, viewer: Viewer, wind
       read += 1;
       lastCompany = company.id;
     } catch (error) {
+      // One company was asked for: the page shows its failure and keeps the other companies.
+      if (companies.length === 1) throw error;
       // A company whose copy of the view lacks a column answers 400: the others still count.
       console.warn(`[data-catalog] ${config.key}: view ${config.object} of company ${company.id} failed:`, error instanceof Error ? error.message.slice(0, 200) : error);
     }
@@ -314,6 +317,14 @@ function sapFamily(config: Pick<CatalogSourceConfig, 'originType' | 'object'>) {
   return config.originType === 'sap_documents' ? SAP_FAMILIES.get(config.object) : undefined;
 }
 
+/** SAP documents are read by DocDate; views by their date column. Other families may differ, so they do not share windows. */
+function windowByDate(config: CatalogSourceConfig): boolean {
+  if (!config.dateColumn) return false;
+  if (config.originType === 'sap_view' || config.originType === 'nexo_view') return true;
+  const kind: string | undefined = sapFamily(config)?.kind;
+  return config.dateColumn === 'DocDate' && (kind === 'document' || kind === 'transfer' || kind === 'payment');
+}
+
 export function buildModel(config: CatalogSourceConfig): SourceModel {
   const fields = visibleFields(config);
   const dimensions: DimensionDecl[] = fields
@@ -467,6 +478,38 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
     return { facts: toFacts(rows.slice(0, cap), fields), truncated: rows.length > cap, companyId: null };
   }
 
+  /** Facts of a static view (list or count by a dimension): its own months, never the page dates. */
+  function staticRequest(rawParams: SourceParams, entry: CatalogEntry): FactRequest {
+    const params = paramsSchema.parse(rawParams) as { view: string; role: string; months: number };
+    const allowedKeys = new Set(entry.allowedColumns.map((c) => c.toLowerCase()));
+    const lines =
+      params.view === 'list'
+        ? visible.some((f) => f.list && allowedKeys.has(f.key.toLowerCase()) && isLineField(config, f))
+        : Boolean(model.dimensions.find((d) => d.key === params.view.slice(3))?.lineLevel);
+    const months = Math.min(params.months, lines ? model.maxLineMonths : model.maxMonths);
+    return { window: salesWindow(months, now()), lines, role: params.role as FactRequest['role'] };
+  }
+
+  /**
+   * SAP and Nexo GSS origins read company by company and their rows carry no person: only the
+   * company rules limit them. Anything else (SQL views filter by person, derivations that
+   * depend on the current time) is never sliced.
+   */
+  async function companySlices(viewer: Viewer): Promise<SliceCompany[] | null> {
+    // The purchase cycle reads its own stored rows in one query: it never waits for SAP.
+    if (sapFamily(config)?.kind === 'cycle') return null;
+    if (config.rules.length === 0 || config.rules.some((r) => r.type !== 'all' && r.type !== 'company') || visible.some((f) => f.derivation)) return null;
+    const inScope = (id: number) =>
+      viewer.companyIds.includes(id) && config.rules.every((r) => r.type !== 'company' || !r.mapping.companies?.length || r.mapping.companies.includes(id));
+    if ((config.originType === 'sap_documents' || config.originType === 'sap_view') && deps.sap?.enabled) {
+      return (await deps.sap.companies()).filter((c) => inScope(c.id)).map((c) => ({ id: c.id, name: c.name, lane: c.lane ?? 'sap', backend: c.backend }));
+    }
+    if (config.originType === 'nexo_view' && deps.nexo?.enabled) {
+      return (await deps.nexo.companies()).filter((c) => inScope(c.id) && nexoCompanyKey(c.name)).map((c) => ({ id: c.id, name: c.name, lane: 'nexo' }));
+    }
+    return null;
+  }
+
   /** Source rows (view columns) -> facts keyed by field keys (+ date / month). */
   function toFacts(rows: ReadonlyArray<Record<string, unknown>>, fields: readonly CatalogField[]): FactRow[] {
     const at = now();
@@ -527,16 +570,13 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
       return out;
     },
     loadFacts: (viewer, req, entry) => loadFacts(viewer, req, entry),
-    async run(viewer, rawParams, entry): Promise<SourceDataset> {
+    companySlices: (viewer) => companySlices(viewer),
+    windowByDate: windowByDate(config),
+    staticRequest,
+    async run(viewer, rawParams, entry, rt): Promise<SourceDataset> {
       const params = paramsSchema.parse(rawParams) as { view: string; role: string; months: number; limit: number };
-      const allowedKeys = new Set(entry.allowedColumns.map((c) => c.toLowerCase()));
-      const lines =
-        params.view === 'list'
-          ? visible.some((f) => f.list && allowedKeys.has(f.key.toLowerCase()) && isLineField(config, f))
-          : Boolean(model.dimensions.find((d) => d.key === params.view.slice(3))?.lineLevel);
-      const months = Math.min(params.months, lines ? model.maxLineMonths : model.maxMonths);
-      const window = salesWindow(months, now());
-      const set = await loadFacts(viewer, { window, lines, role: params.role as FactRequest['role'] }, entry);
+      const req = staticRequest(rawParams as SourceParams, entry);
+      const set = await (rt?.sharedFacts?.(req) ?? loadFacts(viewer, req, entry));
       const summary = { label: config.summaryLabel ?? config.label, value: set.facts.length, format: 'count' as const };
       const cap = Math.min(params.limit, entry.maxRows);
       if (params.view === 'list') {

@@ -8,6 +8,10 @@
  * with the VIEWER's identity (parameterized SQL / Service Layer GET) and the
  * blocks are computed from them. A block that fails becomes a notice; the
  * rest of the page still renders.
+ *
+ * Progressive loading (2026-12-22): with `onEvent` every block is sent as soon as it has something
+ * to show and again when more companies arrive (./loading/page-facts.ts). Without it the promise
+ * resolves with everything, as before.
  */
 import { OPENUI_LIMITS } from '../chat/openui/library';
 import type { ChartFormat, ChatUiLeaf } from '../chat/openui/parse';
@@ -45,13 +49,16 @@ import {
   type SourceModel,
 } from './model';
 import { filtersForBlock, type CrossFilter } from './cross-filter';
-import { DEFAULT_LOOKBACK_MONTHS, resolveTimeBlock, timeSpecOf, type TimeSpec } from './time-intelligence';
+import { compareOffset, DEFAULT_LOOKBACK_MONTHS, resolveTimeBlock, shiftRange, timeSpecOf, type TimeSpec } from './time-intelligence';
 import { concentration, insights, insightSpecs, multiMeasure, parseInsight, parseMeasureTokens, parseTopTiers, type InsightLine } from './analytics';
 import { blockSpecKey } from './live';
 import type { AuditEvent } from './resolve';
 import { resolveSourceNode } from './resolve';
 import { salesWindow } from './sources/olp-sales-summary';
-import { checkSourceParams, SOURCE_REGISTRY, type FactSet, type SourceRuntime } from './sources/registry';
+import { checkSourceParams, SOURCE_REGISTRY, type FactRequest, type FactSet, type SourceRuntime } from './sources/registry';
+import { createPageFacts, PendingFactsError, requestId, type FactGroup, type SourceStatus } from './loading/page-facts';
+import type { SliceLoader } from './loading/slice-loader';
+import { windowMonths } from './loading/slices';
 import { SourceAccessError, SourceUserError, type CatalogEntry, type Viewer } from './types';
 
 // ---------------------------------------------------------------------------
@@ -208,6 +215,8 @@ export interface ResolvedBlock {
   insights?: InsightLine[];
   /** Title of the Section the block belongs to (export groups by it). */
   section?: string;
+  /** Data sources (SourceStatus.id) of the block: which companies are loading or failed. */
+  groups?: string[];
 }
 
 export interface Slicer {
@@ -216,6 +225,8 @@ export interface Slicer {
   label: string;
   values?: string[];
   valuesTruncated?: boolean;
+  /** The values did not arrive yet. */
+  pending?: boolean;
   /** DateRange: the range in effect and the default window. */
   range?: DateRangeValue;
   maxMonths?: number;
@@ -233,7 +244,19 @@ export interface InteractiveResult {
   slicers: Slicer[];
   /** Oldest load time of the facts used (cache), ISO. */
   refreshedAt: string;
+  /** State of every data source, company by company. */
+  sources: SourceStatus[];
 }
+
+/** What a block is before its data arrives (skeleton). */
+export type BlockOutline = Pick<ResolvedBlock, 'id' | 'specKey' | 'view' | 'source' | 'title' | 'section'>;
+
+export type DashboardEvent =
+  | { type: 'layout'; layout: LayoutNode; blocks: BlockOutline[]; slicers: Slicer[] }
+  | { type: 'sources'; sources: SourceStatus[] }
+  | { type: 'block'; block: ResolvedBlock }
+  | { type: 'slicers'; slicers: Slicer[] }
+  | { type: 'done'; refreshedAt: string };
 
 // ---------------------------------------------------------------------------
 // Dependencies
@@ -255,7 +278,19 @@ export interface InteractiveDeps {
   /** 'export' lifts the display caps up to the catalog max_rows and fills block.export. */
   mode?: 'view' | 'export';
   today?: Date;
+  /** Loads the sources company by company, with stored results. Absent = each source whole. */
+  slices?: SliceLoader;
+  /** Catalog stamp (part of the key of a stored result). */
+  stamp?: string;
+  /** Progressive loading: receives each part of the page as soon as it is ready. */
+  onEvent?: (event: DashboardEvent) => void;
+  /** Aborted when the person leaves or changes the filters. */
+  signal?: AbortSignal;
 }
+
+/** A block is not computed again more often than this while its companies arrive. */
+const RECOMPUTE_MS = 2_000;
+const STATUS_EVENT_MS = 250;
 
 /** Process-wide short cache of facts (key includes the viewer: facts are never shared between people). */
 export function memoryFactCache(ttlMs = 120_000, maxEntries = 40): FactCache {
@@ -357,34 +392,87 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
   const nodes = collectSourceNodes(root);
   const filterNodes = collectFilterNodes(root);
   const dateFilterNode = filterNodes.find((f) => f.filter === 'date');
-  const factMemo = new Map<string, Promise<{ set: FactSet; loadedAt: number }>>();
-  const loadedAt: number[] = [];
-  const queryLog = new Map<string, { blocks: number[]; rows: number; ms: number; cached: boolean; companyId: number | null }>();
+  const progressive = Boolean(deps.onEvent);
+  const aborted = new Promise<never>((_, reject) => {
+    if (deps.signal?.aborted) reject(new DOMException('aborted', 'AbortError'));
+    deps.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+  });
+  aborted.catch(() => undefined);
+  const orAborted = <T>(p: Promise<T>): Promise<T> => Promise.race([p, aborted]);
 
-  async function factsFor(sourceKey: string, entry: CatalogEntry, req: { window: DateRangeValue; lines: boolean; role?: Plan['role'] }, blockId: number): Promise<FactSet> {
-    const def = SOURCE_REGISTRY.get(sourceKey)!;
-    const key = `${viewer.userId}|${sourceKey}|${req.window.from}|${req.window.to}|${req.lines ? 'L' : 'H'}|${req.role ?? ''}`;
-    let p = factMemo.get(key);
-    if (!p) {
+  let statusTimer: ReturnType<typeof setTimeout> | undefined;
+  const sendStatus = () => {
+    clearTimeout(statusTimer);
+    statusTimer = undefined;
+    deps.onEvent?.({ type: 'sources', sources: page.statuses() });
+  };
+  const startedAt = now();
+  const wholeCached = new Set<string>();
+  const page = createPageFacts({
+    viewer,
+    runtime: deps.runtime,
+    slices: deps.slices,
+    stamp: deps.stamp ?? '',
+    today: today.toISOString().slice(0, 10),
+    fresh: state.fresh,
+    revalidate: !exportMode,
+    now,
+    async loadWhole(def, entry, req) {
+      const key = `${viewer.userId}|${requestId(entry.key, req)}`;
       const cached = state.fresh ? undefined : deps.cache?.get(key);
-      const started = now();
-      p = cached
-        ? Promise.resolve(cached)
-        : def.loadFacts!(viewer, req, entry, deps.runtime).then((set) => {
-            const value = { set, loadedAt: now() };
-            deps.cache?.put(key, value);
-            return value;
-          });
-      factMemo.set(key, p);
-      p.then((v) => {
-        queryLog.set(key, { blocks: [], rows: v.set.facts.length, ms: now() - started, cached: Boolean(cached), companyId: v.set.companyId });
-      }).catch(() => undefined);
+      if (cached) {
+        wholeCached.add(requestId(entry.key, req));
+        return cached;
+      }
+      const value = { set: await def.loadFacts!(viewer, req, entry, deps.runtime), loadedAt: now() };
+      deps.cache?.put(key, value);
+      return value;
+    },
+    onStatus() {
+      if (progressive) statusTimer ??= setTimeout(sendStatus, STATUS_EVENT_MS);
+    },
+  });
+
+  /**
+   * One attempt to compute a block. `need` says how much data is enough: 'any' company, or
+   * 'complete' (comparisons and running totals: a missing company would look like a drop).
+   */
+  interface Attempt {
+    block: number;
+    need: 'any' | 'complete';
+    /** Groups read, with the version of the data that was read. */
+    used: Map<FactGroup, number>;
+    /** Companies left out of every window because one of the windows lacks them. */
+    without: Set<number>;
+  }
+  const attempts = new Map<number, Attempt>();
+
+  /** Windows the page will read, so a short one can reuse the facts of a longer one of the same source. */
+  const planned: Array<{ source: string; req: FactRequest }> = [];
+
+  function groupFor(sourceKey: string, entry: CatalogEntry, req: FactRequest): FactGroup {
+    const def = SOURCE_REGISTRY.get(sourceKey)!;
+    let window = req.window;
+    if (deps.slices && def.companySlices && def.windowByDate) {
+      for (const p of planned) {
+        if (p.source !== sourceKey || p.req.lines !== req.lines || (p.req.role ?? 'any') !== (req.role ?? 'any')) continue;
+        if (p.req.window.from <= window.from && p.req.window.to >= window.to) window = p.req.window;
+      }
     }
-    const value = await p;
-    loadedAt.push(value.set.refreshedAt ?? value.loadedAt);
-    const log = queryLog.get(key);
-    if (log) log.blocks.push(blockId);
-    return value.set;
+    return page.group(def, entry, { ...req, window });
+  }
+
+  function factsFor(sourceKey: string, entry: CatalogEntry, req: FactRequest, attempt: Attempt): FactSet {
+    const group = groupFor(sourceKey, entry, req);
+    group.blocks.add(attempt.block);
+    attempt.used.set(group, group.version());
+    if (!group.hasData() && group.settled()) throw group.error() ?? new Error('no data');
+    if (!group.settled() && !(progressive && (attempt.need === 'any' ? group.hasData() : group.complete()))) throw new PendingFactsError(group);
+    const set = group.facts(attempt.without);
+    // The group may cover a longer window than this block asked for.
+    const [, from, to] = group.id.split('|');
+    if (from === req.window.from && to === req.window.to) return set;
+    return { ...set, facts: set.facts.filter((f) => typeof f.date === 'string' && f.date >= req.window.from && f.date <= req.window.to) };
   }
 
   /** Plans a model block: validates params/state against the model; throws QueryValidationError. */
@@ -439,7 +527,17 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
   async function resolveModelBlock(p: Plan): Promise<ResolvedBlock> {
     const { node, id, model, entry } = p;
     const params = node.params as Record<string, unknown>;
-    const set = await factsFor(node.source, entry, { window: p.window, lines: p.lines, role: p.role }, id);
+    const attempt = attempts.get(id)!;
+    const time = timeSpecOf(params);
+    if (time && node.view !== 'table') {
+      attempt.need = 'complete';
+      // Ask for the compared period now: both are read at the same time.
+      if (time.compare) {
+        const range = p.dateFilter ?? p.window;
+        groupFor(node.source, entry, { window: shiftRange(range, compareOffset(time.compare, range)), lines: p.lines, role: p.role }).blocks.add(id);
+      }
+    }
+    const set = factsFor(node.source, entry, { window: p.window, lines: p.lines, role: p.role }, attempt);
     const facts: FactRow[] = set.facts;
     const base: ResolvedBlock = {
       id,
@@ -452,7 +550,6 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
     };
     const displayCap = (n: number) => (exportMode ? entry.maxRows : Math.min(n, entry.maxRows));
 
-    const time = timeSpecOf(params);
     if (time && node.view !== 'table') return resolveTimeModelBlock(p, base, time, displayCap);
     if (node.view === 'insights') {
       const lines = insights(model, facts, { filters: p.filters, dateRange: p.dateFilter }, params);
@@ -806,7 +903,7 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
       sort: params.sort === 'asc' || params.sort === 'desc' ? params.sort : undefined,
       pivotConfig,
       maxRows: displayCap(OPENUI_LIMITS.maxTableRows),
-      load: async (range) => (await factsFor(node.source, entry, { window: range, lines: p.lines, role: p.role }, id)).facts,
+      load: async (range) => factsFor(node.source, entry, { window: range, lines: p.lines, role: p.role }, attempts.get(id)!).facts,
     });
     if (r.kind === 'stat') {
       const leaf: ChatUiLeaf = { kind: 'stat', label: node.title ?? measureTitle(measure, agg), value: r.text, ...(node.hint || r.hint ? { hint: [node.hint, r.hint].filter(Boolean).join(' · ') } : {}), ...(r.trend ? { trend: r.trend } : {}) };
@@ -888,8 +985,12 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
       }
       // Static block (e.g. my_requests {view: "list"}): same resolver as before, no interaction.
       const started = now();
-      const leaf = await resolveSourceNode(viewer, node, { catalog: deps.catalog, allowedKeys: deps.allowedKeys, runtime: deps.runtime, log: deps.log, pageId: deps.pageId });
-      await deps.log({
+      const attempt = attempts.get(id)!;
+      // Sources read company by company share their facts with the other blocks (and audit them once).
+      const shared = Boolean(deps.slices && def.companySlices && def.staticRequest);
+      const runtime: SourceRuntime = shared ? { ...deps.runtime, sharedFacts: async (req) => factsFor(node.source, entry, req, attempt) } : deps.runtime;
+      const leaf = await resolveSourceNode(viewer, node, { catalog: deps.catalog, allowedKeys: deps.allowedKeys, runtime, log: deps.log, pageId: deps.pageId });
+      if (!shared) await deps.log({
         event: 'query',
         pageId: deps.pageId,
         sourceKey: node.source,
@@ -905,6 +1006,7 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
       if (exportMode && leaf.kind === 'chart') out.export = { columns: [{ label: 'Grupo', numeric: false }, { label: leaf.series[0]?.name ?? 'Valor', numeric: true }], rows: leaf.labels.map((l, i) => [l, leaf.series[0]?.values[i] ?? null]) };
       return out;
     } catch (error) {
+      if (error instanceof PendingFactsError) throw error;
       const denied = error instanceof SourceAccessError;
       await deps.log({
         event: denied ? 'denied' : 'error',
@@ -921,68 +1023,185 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
   }
 
   const sections = sectionsOf(root);
-  const blocks = await Promise.all(nodes.map(async (n, i) => ({ ...(await resolveBlock(n, i)), specKey: blockSpecKey(n), ...(sections[i] ? { section: sections[i] } : {}) })));
+  const outline = (n: PageSourceNode, i: number) => ({ specKey: blockSpecKey(n), ...(sections[i] ? { section: sections[i] } : {}) });
 
-  // Slicers: value lists come from the source facts in the viewer's scope (same window as the page).
-  const slicers: Slicer[] = [];
-  for (const f of filterNodes) {
-    if (f.filter === 'date') {
-      const model = nodes.map((n) => SOURCE_REGISTRY.get(n.source)?.model).find((m) => m?.dateDimension === f.dimension);
-      const range = state.dateRange ?? salesWindow(f.months ?? DEFAULT_WINDOW_MONTHS, today);
-      slicers.push({ kind: 'date', dimension: f.dimension, label: f.label, range, maxMonths: model?.maxMonths ?? 12 });
-      continue;
-    }
-    const sourceKey =
-      f.source ??
-      nodes.find((n) => {
-        const def = SOURCE_REGISTRY.get(n.source);
-        return def?.model && deps.allowedKeys.has(n.source) && findDimension(def.model, f.dimension)?.filterable;
-      })?.source;
-    const entry = sourceKey ? deps.catalog.get(sourceKey) : undefined;
-    const def = sourceKey ? SOURCE_REGISTRY.get(sourceKey) : undefined;
-    if (!sourceKey || !entry || !def?.model || !def.loadFacts || !entry.active || !deps.allowedKeys.has(sourceKey)) {
-      slicers.push({ kind: 'values', dimension: f.dimension, label: f.label, values: [] });
-      continue;
-    }
-    const model = effectiveModel(def.model, entry.allowedColumns);
-    const dim = findDimension(model, f.dimension);
-    if (!dim?.filterable) {
-      slicers.push({ kind: 'values', dimension: f.dimension, label: f.label, values: [] });
-      continue;
-    }
+  // Windows known beforehand. Invalid blocks are skipped here: they become notices when resolved.
+  nodes.forEach((node, i) => {
+    const entry = deps.catalog.get(node.source);
+    const def = SOURCE_REGISTRY.get(node.source);
+    if (!entry?.active || !def?.windowByDate || !deps.allowedKeys.has(node.source)) return;
     try {
-      const { window } = windowFor(model, {}, dateFilterNode, state, today);
-      const lines = Boolean(dim.lineLevel);
-      if (lines && monthsSpanned(window.from, window.to) > model.maxLineMonths) {
-        slicers.push({ kind: 'values', dimension: f.dimension, label: f.label, values: [] });
-        continue;
+      if (def.model && def.isModelBlock?.(node.params, node.view)) {
+        const p = plan(node, i, entry, effectiveModel(def.model, entry.allowedColumns));
+        planned.push({ source: node.source, req: { window: p.window, lines: p.lines, role: p.role } });
+        // The default window of the page is usually stored already: a shorter range reuses it.
+        if (state.dateRange && p.dateFilter) planned.push({ source: node.source, req: { window: salesWindow(dateFilterNode?.months ?? DEFAULT_WINDOW_MONTHS, today), lines: p.lines, role: p.role } });
+      } else if (def.staticRequest) {
+        planned.push({ source: node.source, req: def.staticRequest(node.params, entry) });
       }
-      const set = await factsFor(sourceKey, entry, { window, lines }, -1);
-      const { values, truncated } = distinctValues(set.facts, dim.key, undefined, dim.order, chronoOrder(model, dim.key) ?? undefined);
-      slicers.push({ kind: 'values', dimension: f.dimension, label: f.label, values, valuesTruncated: truncated });
     } catch {
-      slicers.push({ kind: 'values', dimension: f.dimension, label: f.label, values: [] });
+      // reported by resolveBlock
+    }
+  });
+  planned.sort((a, b) => windowMonths(a.req.window) - windowMonths(b.req.window));
+
+  /** Lets several companies arrive before computing again; ends as soon as all of them did. */
+  async function pause(groups: FactGroup[], ms: number): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let over = false;
+    const timeUp = new Promise<void>((r) => {
+      timer = setTimeout(() => {
+        over = true;
+        r();
+      }, ms);
+    });
+    try {
+      while (!over && !groups.every((g) => g.settled())) await orAborted(Promise.race([timeUp, ...groups.map((g) => g.changed())]));
+    } finally {
+      clearTimeout(timer);
     }
   }
 
-  // One audit row per data access (source + window), listing the blocks it served.
-  for (const [key, q] of queryLog) {
-    const sourceKey = key.split('|')[1];
-    await deps.log({
-      event: 'query',
-      pageId: deps.pageId,
-      sourceKey,
-      viewerUserId: viewer.userId,
-      companyId: q.companyId,
-      rowCount: q.rows,
-      durationMs: q.ms,
-      detail: `${exportMode ? 'export' : 'interactive'}${q.cached ? ' cache' : ''} ${key.split('|').slice(2).join(' ')} blocks=${q.blocks.filter((b) => b >= 0).join(',')} filters=${JSON.stringify(state.filters.map((f) => f.dimension).concat(state.crossFilters.map((c) => c.dimension)))}`.slice(0, 400),
-    });
+  /** Computes a block, sends it, and computes it again while its companies keep arriving. */
+  async function driveBlock(node: PageSourceNode, id: number): Promise<ResolvedBlock> {
+    let shown: { block: ResolvedBlock; versions: string } | undefined;
+    for (;;) {
+      if (progressive) await new Promise((r) => setImmediate(r)); // one block at a time: other requests get their turn
+      let attempt: Attempt = { block: id, need: 'any', used: new Map(), without: new Set() };
+      attempts.set(id, attempt);
+      let wait: FactGroup[] = [];
+      const before = shown?.versions;
+      try {
+        let block = await resolveBlock(node, id);
+        const groups = [...attempt.used.keys()];
+        const missing = attempt.need === 'complete' ? new Set(groups.flatMap((g) => g.missing())) : new Set<number>();
+        if (missing.size > 0 && groups.length > 1) {
+          attempt = { ...attempt, used: new Map(), without: missing };
+          attempts.set(id, attempt);
+          block = await resolveBlock(node, id);
+        }
+        const versions = [...attempt.used].map(([g, v]) => `${g.id}#${v}`).join();
+        if (versions !== before || !shown) {
+          shown = { block: { ...block, ...outline(node, id), ...(deps.slices && groups.length ? { groups: groups.map((g) => g.id) } : {}) }, versions };
+          deps.onEvent?.({ type: 'block', block: shown.block });
+        }
+        // Something arrived while the block was being computed.
+        if ([...attempt.used].some(([g, v]) => g.version() !== v)) continue;
+        wait = groups.filter((g) => !g.settled());
+        if (wait.length === 0) return shown.block;
+      } catch (error) {
+        if (!(error instanceof PendingFactsError)) throw error;
+        wait = [error.group];
+      }
+      const changes = wait.map((g) => ({ g, version: g.version() }));
+      do {
+        await orAborted(Promise.race(wait.map((g) => g.changed())));
+      } while (shown && changes.every(({ g, version }) => g.version() === version && !g.settled()));
+      if (shown) await pause(wait, RECOMPUTE_MS);
+    }
+  }
+
+  // Slicers: value lists come from the source facts in the viewer's scope (same window as the page).
+  function buildSlicers(): { slicers: Slicer[]; wait: FactGroup[] } {
+    const slicers: Slicer[] = [];
+    const wait: FactGroup[] = [];
+    for (const f of filterNodes) {
+      if (f.filter === 'date') {
+        const model = nodes.map((n) => SOURCE_REGISTRY.get(n.source)?.model).find((m) => m?.dateDimension === f.dimension);
+        const range = state.dateRange ?? salesWindow(f.months ?? DEFAULT_WINDOW_MONTHS, today);
+        slicers.push({ kind: 'date', dimension: f.dimension, label: f.label, range, maxMonths: model?.maxMonths ?? 12 });
+        continue;
+      }
+      const empty: Slicer = { kind: 'values', dimension: f.dimension, label: f.label, values: [] };
+      const sourceKey =
+        f.source ??
+        nodes.find((n) => {
+          const def = SOURCE_REGISTRY.get(n.source);
+          return def?.model && deps.allowedKeys.has(n.source) && findDimension(def.model, f.dimension)?.filterable;
+        })?.source;
+      const entry = sourceKey ? deps.catalog.get(sourceKey) : undefined;
+      const def = sourceKey ? SOURCE_REGISTRY.get(sourceKey) : undefined;
+      if (!sourceKey || !entry || !def?.model || !def.loadFacts || !entry.active || !deps.allowedKeys.has(sourceKey)) {
+        slicers.push(empty);
+        continue;
+      }
+      const model = effectiveModel(def.model, entry.allowedColumns);
+      const dim = findDimension(model, f.dimension);
+      const { window } = windowFor(model, {}, dateFilterNode, state, today);
+      const lines = Boolean(dim?.lineLevel);
+      if (!dim?.filterable || (lines && monthsSpanned(window.from, window.to) > model.maxLineMonths)) {
+        slicers.push(empty);
+        continue;
+      }
+      const attempt: Attempt = { block: -1, need: 'any', used: new Map(), without: new Set() };
+      try {
+        const set = factsFor(sourceKey, entry, { window, lines }, attempt);
+        const { values, truncated } = distinctValues(set.facts, dim.key, undefined, dim.order, chronoOrder(model, dim.key) ?? undefined);
+        slicers.push({ ...empty, values, valuesTruncated: truncated });
+      } catch (error) {
+        slicers.push(error instanceof PendingFactsError ? { ...empty, pending: true } : empty);
+      }
+      wait.push(...[...attempt.used.keys()].filter((g) => !g.settled()));
+    }
+    return { slicers, wait };
+  }
+
+  async function driveSlicers(): Promise<Slicer[]> {
+    let sent = '';
+    for (;;) {
+      const { slicers, wait } = buildSlicers();
+      const text = JSON.stringify(slicers);
+      if (text !== sent) deps.onEvent?.({ type: 'slicers', slicers });
+      sent = text;
+      if (wait.length === 0) return slicers;
+      await orAborted(Promise.race(wait.map((g) => g.changed())));
+      if (progressive) await pause(wait, RECOMPUTE_MS / 2);
+    }
   }
 
   const layout = layoutOf(root, { n: 0 }) ?? { kind: 'stack', direction: 'column', children: [] };
-  const oldest = loadedAt.length ? Math.min(...loadedAt) : now();
-  return { layout, blocks, slicers, refreshedAt: new Date(oldest).toISOString() };
+  let blocks: ResolvedBlock[];
+  let slicers: Slicer[];
+  try {
+    deps.onEvent?.({
+      type: 'layout',
+      layout,
+      blocks: nodes.map((n, i) => ({ id: i, view: n.view, source: n.source, title: n.title, ...outline(n, i) })),
+      slicers: filterNodes.map((f): Slicer => {
+        if (f.filter === 'date') return { kind: 'date', dimension: f.dimension, label: f.label, range: state.dateRange ?? salesWindow(f.months ?? DEFAULT_WINDOW_MONTHS, today) };
+        return { kind: 'values', dimension: f.dimension, label: f.label, values: [], pending: true };
+      }),
+    });
+    [blocks, slicers] = await Promise.all([Promise.all(nodes.map(driveBlock)), driveSlicers()]);
+    if (progressive) sendStatus();
+  } finally {
+    clearTimeout(statusTimer);
+    page.dispose();
+    await logAccess();
+  }
+
+  const refreshedAt = new Date(Math.min(now(), ...page.groups().filter((g) => g.hasData()).map((g) => g.facts().loadedAt))).toISOString();
+  deps.onEvent?.({ type: 'done', refreshedAt });
+  return { layout, blocks, slicers, refreshedAt, sources: page.statuses() };
+
+  /** One audit row per data access (source + window), listing the blocks it served. */
+  async function logAccess(): Promise<void> {
+    for (const group of page.groups()) {
+      if (!group.hasData()) continue;
+      const set = group.facts();
+      const cached = deps.slices && group.missing().length === 0 && set.loadedAt < startedAt ? ' cache' : wholeCached.has(group.id) ? ' cache' : '';
+      await deps.log({
+        event: 'query',
+        pageId: deps.pageId,
+        sourceKey: group.source,
+        viewerUserId: viewer.userId,
+        companyId: set.companyId,
+        rowCount: set.facts.length,
+        durationMs: (group.settledAt() ?? now()) - startedAt,
+        detail: `${exportMode ? 'export' : 'interactive'}${cached} ${group.id.split('|').slice(1).join(' ')} blocks=${[...group.blocks].filter((x) => x >= 0).join(',')} filters=${JSON.stringify(state.filters.map((f) => f.dimension).concat(state.crossFilters.map((c) => c.dimension)))}`.slice(0, 400),
+      });
+    }
+  }
 }
 
 /** Section title of every source node, in document order (a Section applies until the next one). */

@@ -8,15 +8,12 @@
                                   links). No amounts, no prices, no free notes. About 45 MB.
     NEW  purchase_cycle_chain     one row per chain request, order and invoice. About 35 MB.
     NEW  purchase_cycle_sync      state and last refresh of each company.
-    ROWS scheduled_job            incremental refresh every 15 minutes (06:07-19:52, Monday to
-                                  Saturday) and a full one every night at 03:30.
-  Run once the code of this PR is deployed (the scheduler needs the new handler).
+  Run BEFORE the code: the deploy checks that the tables exist (objetos-requeridos.json).
   SQL RULE 2026-11-25: one batch, XACT_ABORT, LOCK_TIMEOUT 5000, validation -> COMMIT or ROLLBACK + THROW.
   Rollback: 2026-12-22-purchase-cycle-snapshot-rollback.sql
 */
 SET NOCOUNT ON; SET XACT_ABORT ON; SET LOCK_TIMEOUT 5000;
 IF DB_NAME() NOT IN (N'KRONOSDB_PRUEBAS', N'kronos_ci') THROW 53420, N'Unexpected database.', 1;
-IF OBJECT_ID(N'dbo.scheduled_job', N'U') IS NULL THROW 53421, N'dbo.scheduled_job does not exist.', 1;
 
 BEGIN TRANSACTION;
 
@@ -112,18 +109,9 @@ IF OBJECT_ID(N'dbo.purchase_cycle_sync', N'U') IS NULL
     lease_until            DATETIME2(0)  NULL
   );
 
--- next_run_date is stored in UTC (lib/scheduler/runner.js). The first run of a company is always full.
-IF NOT EXISTS (SELECT 1 FROM dbo.scheduled_job WHERE job_type = N'purchase_cycle_refresh' AND payload LIKE N'%incremental%')
-  INSERT INTO dbo.scheduled_job (name, job_type, payload, cron_expression, next_run_date, active, source_module, created_by)
-  VALUES (N'Ciclo de compras · actualización desde SAP', N'purchase_cycle_refresh', N'{"mode":"incremental"}', N'7,22,37,52 6-19 * * 1-6', DATEADD(MINUTE, 2, GETUTCDATE()), 1, N'data-catalog', N'purchase-cycle-snapshot');
-IF NOT EXISTS (SELECT 1 FROM dbo.scheduled_job WHERE job_type = N'purchase_cycle_refresh' AND payload LIKE N'%full%')
-  INSERT INTO dbo.scheduled_job (name, job_type, payload, cron_expression, next_run_date, active, source_module, created_by)
-  VALUES (N'Ciclo de compras · lectura nocturna completa', N'purchase_cycle_refresh', N'{"mode":"full"}', N'30 3 * * *', DATEADD(MINUTE, 510, CONVERT(DATETIME, CONVERT(DATE, DATEADD(DAY, 1, GETDATE())))), 1, N'data-catalog', N'purchase-cycle-snapshot');
-
 DECLARE @tables INT = (SELECT COUNT(*) FROM sys.tables WHERE name IN (N'purchase_cycle_document', N'purchase_cycle_chain', N'purchase_cycle_sync'));
 DECLARE @columns INT = (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.purchase_cycle_chain'));
-DECLARE @jobs INT = (SELECT COUNT(*) FROM dbo.scheduled_job WHERE job_type = N'purchase_cycle_refresh');
-IF @tables <> 3 OR @columns <> 53 OR @jobs <> 2
+IF @tables <> 3 OR @columns <> 53
 BEGIN ROLLBACK TRANSACTION; THROW 53422, N'Validation failed. Nothing was changed.', 1; END;
 COMMIT TRANSACTION;
-SELECT @tables AS tables_ready, @columns AS chain_columns, @jobs AS jobs;
+SELECT @tables AS tables_ready, @columns AS chain_columns;

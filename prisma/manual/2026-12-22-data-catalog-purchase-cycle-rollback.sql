@@ -8,6 +8,9 @@ IF EXISTS (SELECT 1 FROM dbo.generated_page_data_source WHERE source_key = N'pur
   THROW 53406, N'A saved page uses this source: change the page first.', 1;
 DECLARE @src INT = (SELECT id_data_source FROM dbo.data_source WHERE source_key = N'purchase_cycle');
 BEGIN TRANSACTION;
+IF OBJECT_ID(N'dbo.scheduled_job_run', N'U') IS NOT NULL
+  DELETE r FROM dbo.scheduled_job_run r JOIN dbo.scheduled_job j ON j.id = r.id_job WHERE j.job_type = N'purchase_cycle_refresh';
+DELETE FROM dbo.scheduled_job WHERE job_type = N'purchase_cycle_refresh';
 DELETE FROM dbo.data_source_access WHERE id_data_source = @src;
 DELETE FROM dbo.data_catalog_row_rule WHERE id_data_source = @src;
 DELETE FROM dbo.data_catalog_field WHERE id_data_source = @src;

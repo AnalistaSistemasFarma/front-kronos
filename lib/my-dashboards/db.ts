@@ -18,6 +18,7 @@ import { refreshCatalogSources } from '../data-catalog/loader';
 import { activeCatalogSource } from '../data-catalog/registry-layer';
 import { baseCatalogEntry } from '../data-catalog/entry';
 import { CODE_SOURCE_REGISTRY } from './sources/registry';
+import { currentSlice } from './loading/context';
 
 /** Menu subprocess that enables "Mis tableros" for a person (granted per user in Administración → Usuarios). */
 export const MY_DASHBOARDS_URL = '/process/my-dashboards';
@@ -163,80 +164,138 @@ async function runReadQuery(q: SqlQuery): Promise<Array<Record<string, unknown>>
   return (result.recordset ?? []) as Array<Record<string, unknown>>;
 }
 
-/** Companies with an active Service Layer endpoint (catalog sap_documents origins). */
-export async function sapCompanies(): Promise<Array<{ id: number; name: string }>> {
+/** Lane of a Service Layer: its host and port. Reads of one lane never overlap (./loading/slice-loader.ts). */
+export function sapLaneOf(baseUrl: string): string {
+  try {
+    return `sap:${new URL(baseUrl).host.toLowerCase()}`;
+  } catch {
+    return 'sap:unknown';
+  }
+}
+
+/**
+ * Companies with an active Service Layer endpoint (catalog sap_documents origins), with the lane of
+ * their server and the company database that answers (part of the key of a stored result).
+ */
+export async function sapCompanies(): Promise<Array<{ id: number; name: string; lane: string; backend: string }>> {
   const rows = await prisma.company.findMany({ select: { id_company: true, company: true, sap_endpoints: true } });
-  return rows.filter((c) => endpointListo(c.sap_endpoints)).map((c) => ({ id: c.id_company, name: (c.company ?? '').trim() }));
+  return rows.flatMap((c) => {
+    const creds = endpointListo(c.sap_endpoints);
+    if (!creds) return [];
+    const lane = sapLaneOf(creds.baseUrl);
+    return [{ id: c.id_company, name: (c.company ?? '').trim(), lane, backend: `${lane}|${creds.companyDB}` }];
+  });
 }
 
 export function sapSourcesEnabled(): boolean {
   return (process.env.MY_DASHBOARDS_SAP_SOURCES ?? 'on').trim().toLowerCase() !== 'off';
 }
 
-/**
- * Dashboard reads of the Service Layer run ONE AT A TIME in this process. Verified in PRUEBAS
- * (2026-12-10): concurrent sessions of the same SAP user on different company databases of the
- * same Service Layer sometimes answered with the OTHER company's documents. Serializing keeps
- * every answer in its own company (cost: a multi-company page waits for each company in turn).
- */
-let sapQueue: Promise<unknown> = Promise.resolve();
-
-/**
- * One open session at a time, reused by consecutive reads of the SAME company (a page reads a
- * company with several GETs: lookups, headers, lines, bases). Asking for another company, or
- * 60 s without use, logs it out first: never two sessions of the same SAP user at once.
- */
-let openSession: { companyId: number; session: Awaited<ReturnType<typeof sapLogin>>; usedAt: number } | null = null;
+/** Limits of one Service Layer request of a dashboard (login, or one page of 500 rows). */
+const SAP_LOGIN_TIMEOUT_MS = 20_000;
+const SAP_PAGE_TIMEOUT_MS = 45_000;
 const SESSION_IDLE_MS = 60_000;
 
-async function closeOpenSession(): Promise<void> {
-  const s = openSession;
-  openSession = null;
-  if (s) await sapLogout(s.session).catch(() => undefined);
+/**
+ * Dashboard reads of ONE Service Layer server run ONE AT A TIME. Verified in PRUEBAS (2026-12-10):
+ * concurrent sessions of the same SAP user on different company databases of the same Service
+ * Layer sometimes answered with the OTHER company's documents. This queue covers the process; the
+ * dashboards also hold a lease in the database, which covers the other processes.
+ *
+ * One open session at a time per server, reused by consecutive reads of the SAME company (a page
+ * reads a company with several GETs: lookups, headers, lines, bases). Asking for another company,
+ * or 60 s without use, logs it out first.
+ */
+interface SapLane {
+  queue: Promise<unknown>;
+  open: { companyId: number; session: Awaited<ReturnType<typeof sapLogin>>; usedAt: number } | null;
+  idleTimer: ReturnType<typeof setTimeout> | null;
+}
+declare global {
+  // One per process: every route bundle must share the same queues.
+  var __dashboardSapLanes: Map<string, SapLane> | undefined;
+}
+const sapLanes = (globalThis.__dashboardSapLanes ??= new Map<string, SapLane>());
+
+function sapLane(name: string): SapLane {
+  let lane = sapLanes.get(name);
+  if (!lane) sapLanes.set(name, (lane = { queue: Promise.resolve(), open: null, idleTimer: null }));
+  return lane;
 }
 
-let idleTimer: ReturnType<typeof setTimeout> | null = null;
+async function closeOpenSession(lane: SapLane): Promise<void> {
+  const s = lane.open;
+  lane.open = null;
+  // A server that does not answer must not hold the lane while it logs out.
+  if (s) await Promise.race([sapLogout(s.session).catch(() => undefined), new Promise((r) => setTimeout(r, 5_000))]);
+}
+
 /** Logs the reused session out after SESSION_IDLE_MS without reads (through the same queue). */
-function scheduleIdleLogout(): void {
-  if (idleTimer) clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => {
-    idleTimer = null;
-    sapQueue = sapQueue.then(async () => {
-      if (openSession && Date.now() - openSession.usedAt >= SESSION_IDLE_MS) await closeOpenSession();
+function scheduleIdleLogout(lane: SapLane): void {
+  if (lane.idleTimer) clearTimeout(lane.idleTimer);
+  lane.idleTimer = setTimeout(() => {
+    lane.idleTimer = null;
+    lane.queue = lane.queue.then(async () => {
+      if (lane.open && Date.now() - lane.open.usedAt >= SESSION_IDLE_MS) await closeOpenSession(lane);
     });
   }, SESSION_IDLE_MS + 1_000);
-  idleTimer.unref?.();
+  lane.idleTimer.unref?.();
 }
 
-/** Runs one read with the (reused) session of a company, through the single queue. */
-function withCompanySession<R>(companyId: number, read: (session: Awaited<ReturnType<typeof sapLogin>>) => Promise<R>): Promise<R> {
+/** Closes the session of a lane before other processes may read it. */
+export async function closeLaneSession(name: string): Promise<void> {
+  const lane = sapLanes.get(name);
+  if (!lane) return;
+  const closing = lane.queue.then(() => closeOpenSession(lane));
+  lane.queue = closing.catch(() => undefined);
+  await closing;
+}
+
+/** The Service Layer did not answer the login: nothing else on that server will. */
+export class SapLoginError extends Error {
+  constructor(readonly original: unknown) {
+    super(original instanceof Error ? original.message : String(original));
+  }
+}
+
+/** Runs one read with the (reused) session of a company, through the queue of its server. */
+async function withCompanySession<R>(companyId: number, read: (session: Awaited<ReturnType<typeof sapLogin>>) => Promise<R>): Promise<R> {
+  const slice = currentSlice();
+  const company = await prisma.company.findUnique({ where: { id_company: companyId }, select: { sap_endpoints: true } });
+  const creds = company ? endpointListo(company.sap_endpoints) : null;
+  if (!creds) throw new Error('company without an active Service Layer endpoint');
+  const lane = sapLane(sapLaneOf(creds.baseUrl));
   const run = async (): Promise<R> => {
-    if (openSession && (openSession.companyId !== companyId || Date.now() - openSession.usedAt > SESSION_IDLE_MS)) await closeOpenSession();
-    if (!openSession) {
-      const company = await prisma.company.findUnique({ where: { id_company: companyId }, select: { sap_endpoints: true } });
-      const creds = company ? endpointListo(company.sap_endpoints) : null;
-      if (!creds) throw new Error('company without an active Service Layer endpoint');
-      openSession = { companyId, session: await sapLogin(creds), usedAt: Date.now() };
+    slice?.checkpoint();
+    if (lane.open && (lane.open.companyId !== companyId || Date.now() - lane.open.usedAt > SESSION_IDLE_MS)) await closeOpenSession(lane);
+    if (!lane.open) {
+      const session = await sapLogin(creds, { timeoutMs: SAP_LOGIN_TIMEOUT_MS, signal: slice?.signal }).catch((error: unknown) => {
+        throw new SapLoginError(error);
+      });
+      lane.open = { companyId, session, usedAt: Date.now() };
     }
-    const current = openSession;
+    const current = lane.open;
     try {
       return await read(current.session);
     } catch (error) {
       // A failed read may leave the session unusable (expired, 401): start clean next time.
-      await closeOpenSession();
+      await closeOpenSession(lane);
       throw error;
     } finally {
-      if (openSession === current) current.usedAt = Date.now();
+      if (lane.open === current) current.usedAt = Date.now();
     }
   };
-  const result = sapQueue.then(run, run);
-  sapQueue = result.catch(() => undefined);
-  scheduleIdleLogout();
+  const result = lane.queue.then(run, run);
+  lane.queue = result.catch(() => undefined);
+  scheduleIdleLogout(lane);
   return result;
 }
 
 export async function companySapGetAll<T>(companyId: number, path: string, cap: number): Promise<T[]> {
-  return withCompanySession(companyId, (session) => sapGetAll<T>(session, path, { cap }));
+  const slice = currentSlice();
+  return withCompanySession(companyId, (session) =>
+    sapGetAll<T>(session, path, { cap, timeoutMs: SAP_PAGE_TIMEOUT_MS, signal: slice?.signal, beforePage: slice?.checkpoint })
+  );
 }
 
 /** Raw text GET of a company (e.g. view.svc/$metadata), same queue and session. */
@@ -248,6 +307,7 @@ export function sourceRuntime(): SourceRuntime {
   return {
     query: runReadQuery,
     sapGetAll: companySapGetAll,
+    sapCompanies,
     sapEnabled: (process.env.MY_DASHBOARDS_SAP_SOURCES ?? 'on').trim().toLowerCase() !== 'off',
   };
 }
