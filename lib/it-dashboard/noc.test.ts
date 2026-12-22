@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { certStatus, httpStatus, isValidHost, nocCaseDescription, pingStatus, uptimePercent, validateNocTarget, servedCertStatus, withRegisteredExpiry, worstStatus } from './noc';
+import { certStatus, httpStatus, isValidHost, nocCaseDescription, parseCertTarget, pingStatus, uptimePercent, validateNocTarget, servedCertStatus, withRegisteredExpiry, worstStatus } from './noc';
+
+describe('certificate on another port', () => {
+  it('reads host and port, 443 by default', () => {
+    expect(parseCertTarget('mail.example.com')).toEqual({ host: 'mail.example.com', port: 443 });
+    expect(parseCertTarget('mail.example.com:9449')).toEqual({ host: 'mail.example.com', port: 9449 });
+    for (const bad of ['mail.example.com:0', 'mail.example.com:70000', 'mail.example.com:', 'a b:443', ':443']) {
+      expect(parseCertTarget(bad)).toBeNull();
+    }
+  });
+  it('keeps the port of a pasted address and drops the default one', () => {
+    const custom = validateNocTarget({ kind: 'cert', target: 'https://Mail.example.com:9449/' });
+    expect(custom.ok && custom.value.target).toBe('mail.example.com:9449');
+    const standard = validateNocTarget({ kind: 'cert', target: 'https://mail.example.com:443' });
+    expect(standard.ok && standard.value.target).toBe('mail.example.com');
+    expect(validateNocTarget({ kind: 'ping', target: 'mail.example.com:9449' }).ok).toBe(false);
+  });
+});
 
 describe('served certificate', () => {
   const now = new Date('2026-12-22T12:00:00Z');
