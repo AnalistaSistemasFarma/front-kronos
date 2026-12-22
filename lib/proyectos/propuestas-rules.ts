@@ -8,8 +8,8 @@
  * permiso que la persona no tenga.
  *
  * Dos orígenes:
- *   'puente' — el modelo de una conversación DEL PROYECTO escribe
- *              ./trabajo/propuestas-cronograma.json; el puente la entrega con
+ *   'puente' — the model of a PROJECT conversation writes
+ *              ./trabajo/propuestas-cronograma.json; the bridge sends it with
  *              its key (the model never sees it). Only tasks and file organization
  *              (folders and moves, ./file-proposal-rules). Any owner or editor
  *              confirms it.
