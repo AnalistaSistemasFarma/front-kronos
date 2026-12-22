@@ -65,6 +65,9 @@ type StepDef = {
   priority?: number;
 };
 
+// Small dots that burst around the check on the success screen (positions in the CSS, by order).
+const SUCCESS_SPARKS = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8'];
+
 const STEP_DEFS: StepDef[] = [
   {
     key: 'origin',
@@ -969,13 +972,22 @@ export default function ExternalFormPage() {
     return (
       <div className={pageClass}>
         <div className={styles.stateCard}>
-          <div className={styles.stateInner}>
+          <div className={`${styles.stateInner} ${styles.successCard}`} role="status">
             <div className={styles.successIcon} aria-hidden>
-              ✓
+              <span className={styles.successRipple} />
+              {SUCCESS_SPARKS.map((spark) => (
+                <span key={spark} className={styles.successSpark} />
+              ))}
+              <svg className={styles.successSvg} viewBox="0 0 52 52" focusable="false">
+                <circle className={styles.successCircle} cx="26" cy="26" r="24" fill="none" />
+                <path className={styles.successCheck} fill="none" d="M15 27.5l7.5 7.5L37.5 19" />
+              </svg>
             </div>
-            <h1 className={styles.title}>{successTitle}</h1>
-            <p className={styles.lead}>{successLead}</p>
-            {submitted ? <div className={styles.radicado}>Radicado #{submitted}</div> : null}
+            <h1 className={`${styles.title} ${styles.successReveal}`}>{successTitle}</h1>
+            <p className={`${styles.lead} ${styles.successReveal}`}>{successLead}</p>
+            {submitted ? (
+              <div className={`${styles.radicado} ${styles.successReveal} ${styles.successStamp}`}>Radicado #{submitted}</div>
+            ) : null}
             {uploadResult && uploadResult.ok.length > 0 ? (
               <p className={styles.lead}>Se adjuntaron {uploadResult.ok.length} archivo(s).</p>
             ) : null}
