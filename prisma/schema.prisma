@@ -6455,15 +6455,34 @@ model MeetingRecording {
   summary_posted_at  DateTime?
   /// The audio files were deleted from disk (retention or cancel).
   audio_deleted_at   DateTime?
+  /// Deleted by the person who recorded it (2026-12-22): hidden for everyone. The status also becomes
+  /// 'canceled', so older code hides it too. The audio files go with the 30-day retention job.
+  deleted_at         DateTime?
+  deleted_by         String?   @db.NVarChar(1000)
   created_at         DateTime  @default(now())
   updated_at         DateTime  @updatedAt
 
   chunks     MeetingRecordingChunk[]
   transcript MeetingTranscript?
+  dismissals MeetingRecordingDismissal[]
 
   @@index([id_conversation, created_at], map: "meeting_recording_conversation_idx")
   @@index([status, created_at], map: "meeting_recording_status_idx")
   @@map("meeting_recording")
+  @@schema("dbo")
+}
+
+/// A person removed a finished meeting from the pinned area of THEIR chat (2026-12-22). Nothing is
+/// deleted: the meeting stays in the «Reuniones» list and can be shown again.
+model MeetingRecordingDismissal {
+  id_recording Int
+  id_user      String   @db.NVarChar(191)
+  dismissed_at DateTime @default(now())
+
+  recording MeetingRecording @relation(fields: [id_recording], references: [id_recording], onDelete: Cascade)
+
+  @@id([id_recording, id_user])
+  @@map("meeting_recording_dismissal")
   @@schema("dbo")
 }
 
