@@ -359,7 +359,7 @@ function pairRequests(drafts: readonly CycleHeader[], firm: readonly CycleHeader
 /**
  * Firm invoice of each authorized draft: SAP copies the draft fields when the draft is posted, so
  * the authorization text matches; otherwise supplier + supplier invoice number. One to one, and
- * never with an invoice posted before the draft existed.
+ * never with an invoice posted before the authorization.
  */
 function pairInvoices(drafts: readonly CycleHeader[], firm: readonly CycleHeader[]): Map<number, CycleHeader> {
   const byText = new Map<string, CycleHeader[]>();
@@ -372,7 +372,7 @@ function pairInvoices(drafts: readonly CycleHeader[], firm: readonly CycleHeader
   const used = new Set<number>();
   const out = new Map<number, CycleHeader>();
   const take = (d: CycleHeader, list: CycleHeader[] | undefined) => {
-    const start = createdAt(d);
+    const start = parseInvoiceApproval(d.U_SEND_Transability)?.at ?? createdAt(d);
     const hit = (list ?? []).find((f) => !used.has(Number(f.DocEntry)) && hoursBetween(start, createdAt(f)) !== null);
     if (!hit) return;
     used.add(Number(hit.DocEntry));

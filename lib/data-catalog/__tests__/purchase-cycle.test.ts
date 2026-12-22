@@ -162,6 +162,11 @@ describe('purchase cycle: one row per request › order › invoice', () => {
     input.requestDrafts.push({ ...input.requestDrafts[0], DocEntry: 7 });
     expect(rowsOf(input)[0]).toMatchObject({ RequestCreatedAt: NO_RECORD, RequestAuthorizedAt: '2026-12-01 18:30' });
   });
+  it('an invoice posted before the authorization of a draft is not paired with it', () => {
+    const input = chain();
+    input.invoices[1] = { ...input.invoices[1], ...at('2026-12-09', '08:30') };
+    expect(rowsOf(input).find((r) => String(r.InvoiceLabel).startsWith('F 831'))).toMatchObject({ InvoiceCreatedAt: '2026-12-09 08:30', InvoiceAuthorizedAt: NO_RECORD, InvoicePostingHours: null });
+  });
   it('pending and rejected drafts show their step; deleted drafts and SAP reversals do not', () => {
     const input: CycleInput = {
       ...EMPTY,
