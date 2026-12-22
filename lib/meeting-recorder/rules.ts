@@ -50,6 +50,15 @@ export const MAX_JOB_ATTEMPTS = 3;
 export const MAX_TRANSCRIPT_CHARS = 1_000_000;
 /** Max simultaneous recordings in «recording» per person (one meeting at a time, plus a stale one). */
 export const MAX_ACTIVE_PER_USER = 2;
+/** The retention job of the server deletes the audio files this many days after the last chunk. */
+export const AUDIO_RETENTION_DAYS = 30;
+
+/** Why a meeting cannot be deleted right now (null = it can). Shared by the server and the list. */
+export function deleteBlockedReason(status: MeetingStatus): string | null {
+  if (status === 'recording') return 'No se puede borrar mientras se está grabando. Primero detenga la grabación.';
+  if (status === 'pending' || status === 'transcribing') return 'No se puede borrar mientras se transcribe. Espere a que termine.';
+  return null;
+}
 
 /** MediaRecorder formats, in order of preference: opus/webm is the smallest; Safari only does mp4. */
 export const MEETING_RECORDER_MIME_CANDIDATES: readonly string[] = [
@@ -278,6 +287,8 @@ export interface MeetingRecordingDto {
   withMeetingAudio: boolean;
   error: string | null;
   mine: boolean;
+  /** The current person removed it from the pinned area of the chat (it stays in the meetings list). */
+  dismissed: boolean;
   summaryPosted: boolean;
   idMessageSummary: number | null;
   transcript: { text: string; segments: TranscriptSegment[]; model: string | null } | null;
