@@ -1162,8 +1162,10 @@ export default function ChatThread({
   const [stickToBottom, setStickToBottom] = useState(true);
   // Espejo en referencia: el aviso del teclado se registra una sola vez y
   // necesita leer el valor VIGENTE, no el del primer render.
+  // Written together with every setStickToBottom, never copied from the state on
+  // render: a render that has not applied a pending update yet would turn the
+  // anchor back on right after the person scrolled up.
   const stickToBottomRef = useRef(true);
-  stickToBottomRef.current = stickToBottom;
   // Turn pinned at the top after sending (see ajustarTurno): active flag and
   // how many own messages were on screen when it was sent.
   const turnoActivoRef = useRef(false);
@@ -1658,6 +1660,9 @@ export default function ChatThread({
     // (contenido que crece, teclado, ajustes programáticos) no cuentan como
     // "el usuario subió a leer".
     if (!usuarioMovioRef.current && distanceToBottom >= 80) return;
+    // The ref changes in this same event: a re-anchor already queued in a rAF
+    // runs before React renders, and it used to undo the scroll of the person.
+    stickToBottomRef.current = distanceToBottom < 80;
     setStickToBottom(distanceToBottom < 80);
   };
   const marcarInteraccion = () => {
