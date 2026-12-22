@@ -25,6 +25,7 @@ import type { CatalogField, CatalogSourceConfig } from './types';
 import { VALUE_MAPS, valueMapResolver, type ValueMapRow } from './value-maps';
 import { baseHeadersPath, baseRanges, indexBaseHeaders, type BaseHeader, type BaseRef } from './sap-links';
 import { attachLines, isSapLineColumn, paymentInvoiceType, lookupsNeeded, SAP_FAMILIES, sapDocumentRows, sapFamilyPaths, type SapCrossjoinRow, type SapDocument, type SapLookups } from './sap-documents';
+import { buildCyclePaths, cycleLoadFrom, cyclePaths, CYCLE_STEPS, purchaseCycleRows, unifyPeople, type CycleInput, type CyclePathRow } from './purchase-cycle';
 import { SAP_VIEW_EXTRA_COLUMNS, sapViewPath } from './sap-views';
 import { NEXO_MAX_ROWS, nexoCompanyKey, nexoViewQuery } from './nexo-views';
 import { compareWeeks, weekLabel } from '../my-dashboards/week';
@@ -137,6 +138,45 @@ async function cachedLookup<T>(key: string, load: () => Promise<T>): Promise<T> 
   return value;
 }
 
+const CYCLE_CACHE_MS = 10 * 60_000;
+const CYCLE_CACHE_ENTRIES = 24;
+const cycleCache = new Map<string, { at: number; paths: Promise<CyclePathRow[]> }>();
+
+/**
+ * Purchase chains of ONE company, shared for 10 minutes by every viewer who belongs to it (the
+ * caller already limited the companies to the viewer's). The entry holds a single company, so a
+ * cached value can never carry rows of another one. Reads run one after another.
+ */
+function cyclePathsOf(company: { id: number }, from: string, sap: CatalogSapDeps, cap: number): Promise<CyclePathRow[]> {
+  const loadFrom = cycleLoadFrom(from);
+  const key = `${company.id}|${loadFrom}|${cap}`;
+  const hit = cycleCache.get(key);
+  if (hit && Date.now() - hit.at < CYCLE_CACHE_MS) return hit.paths;
+  const load = async () => {
+    const input: Record<string, unknown[]> = {};
+    for (const [name, path] of Object.entries(cyclePaths(loadFrom))) {
+      const rowCap = path.startsWith('$crossjoin') ? cap * 10 : cap;
+      input[name] = await sap.getAll<unknown>(company.id, path, rowCap);
+      // A cut read would show steps as missing: refuse it instead of returning wrong times.
+      if (input[name].length >= rowCap) throw new SourceUserError('El rango de fechas trae demasiados documentos. Acorte las fechas.', 422);
+    }
+    return buildCyclePaths(input as unknown as CycleInput, company.id);
+  };
+  const paths = load();
+  cycleCache.delete(key);
+  if (cycleCache.size >= CYCLE_CACHE_ENTRIES) cycleCache.delete(cycleCache.keys().next().value as string);
+  cycleCache.set(key, { at: Date.now(), paths });
+  paths.catch(() => {
+    if (cycleCache.get(key)?.paths === paths) cycleCache.delete(key);
+  });
+  return paths;
+}
+
+/** Tests only: the cache lives in the module. */
+export function clearCycleCache(): void {
+  cycleCache.clear();
+}
+
 /**
  * Rows of a sap_documents origin for the viewer: companies = viewer companies ∩ companies with
  * Service Layer ∩ company rules. GET only, one company at a time in parallel.
@@ -157,6 +197,13 @@ async function loadSapRows(
   for (const r of config.rules) if (r.type === 'company' && r.mapping.companies?.length) allowed = allowed.filter((c) => r.mapping.companies!.includes(c));
   const companies = (await sap.companies()).filter((c) => allowed.includes(c.id));
   const cap = config.maxFacts;
+  if (family.kind === 'cycle') {
+    const chains: Array<Record<string, unknown>> = [];
+    for (const company of companies) chains.push(...purchaseCycleRows(await cyclePathsOf(company, window.from, sap, cap), company, window));
+    unifyPeople(chains);
+    if (companies.length > 1) chains.sort((a, b) => String(b.ChainDate).localeCompare(String(a.ChainDate)));
+    return { rows: chains, truncated: chains.length > cap, companyId: companies.length === 1 ? companies[0].id : null };
+  }
   const needs = lookupsNeeded(columns);
   let truncated = false;
   const rows: Array<Record<string, unknown>> = [];
@@ -284,7 +331,7 @@ export function buildModel(config: CatalogSourceConfig): SourceModel {
   const dimensions: DimensionDecl[] = fields
     .filter((f) => f.kind === 'dimension')
     .map((f) => {
-      const order = derivationOf(f.derivation)?.order;
+      const order = derivationOf(f.derivation)?.order ?? (sapFamily(config)?.kind === 'cycle' && f.columnName === 'CurrentStep' ? CYCLE_STEPS : undefined);
       return {
         key: f.key,
         label: f.label,
@@ -312,6 +359,7 @@ export function buildModel(config: CatalogSourceConfig): SourceModel {
       aggregations: f.allowedAggs,
       defaultAggregation: f.defaultAgg ?? f.allowedAggs[0],
       format: measureFormat(f),
+      ...(sapFamily(config)?.kind === 'cycle' ? { emptyIsMissing: true } : {}),
       // A count-only measure counts DISTINCT values (e.g. documents over line facts).
       ...(f.allowedAggs.length === 1 && f.allowedAggs[0] === 'count' ? { distinctOf: f.key } : {}),
       ...(isLineField(config, f) ? { lineLevel: true } : {}),

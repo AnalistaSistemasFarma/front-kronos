@@ -13,6 +13,7 @@
 import type { ChatUiLeaf } from '../chat/openui/parse';
 import { formatChartValue } from '../chat/openui/format';
 import type { InteractiveResult, PivotView, ResolvedBlock } from './interactive';
+import { isMissing, MISSING_TEXT } from './model';
 import type { DashboardTheme } from './themes';
 
 export const DECK_LIMITS = {
@@ -92,7 +93,7 @@ function tableSlide(title: string, columns: string[], rows: string[][], totalRow
 
 function pivotSlide(title: string, p: PivotView): DeckSlide {
   const columns = [p.rowLabel, ...p.columnKeys, 'Total'];
-  const fmt = (n: number) => formatChartValue(n, p.format === 'money' ? { currency: true } : p.format === 'percent' ? { decimals: 1, unit: '%' } : p.agg === 'avg' || p.agg === 'median' ? { decimals: 1 } : undefined);
+  const fmt = (n: number) => (isMissing(n) ? MISSING_TEXT : formatChartValue(n, p.format === 'money' ? { currency: true } : p.format === 'percent' ? { decimals: 1, unit: '%' } : p.agg === 'avg' || p.agg === 'median' ? { decimals: 1 } : undefined));
   const rows = p.rows.map((r) => [r.key, ...r.cells.map(fmt), fmt(r.total)]);
   rows.push(['Total', ...p.columnTotals.map(fmt), fmt(p.grandTotal)]);
   const slide = tableSlide(title, columns, rows, rows.length, p.hiddenRows > 0);
@@ -111,6 +112,11 @@ function chartSlides(title: string, leaf: Extract<ChatUiLeaf, { kind: 'chart' }>
   const labels = leaf.labels.slice(0, DECK_LIMITS.chartLabels);
   const series = leaf.series.slice(0, DECK_LIMITS.chartSeries).map((s) => ({ name: clip(s.name), values: labels.map((_, i) => Number(s.values[i] ?? 0)) }));
   const notes: string[] = [];
+  if (native && series.some((s) => s.values.some(isMissing))) {
+    // PowerPoint charts need numbers: a missing value is drawn as 0 and the note says so.
+    for (const s of series) s.values = s.values.map((v) => (isMissing(v) ? 0 : v));
+    notes.push('Los valores en 0 pueden ser pasos sin registro. El detalle está en Exportar a Excel.');
+  }
   if (leaf.labels.length > labels.length) notes.push(`Muestra ${labels.length} de ${leaf.labels.length} categorías.`);
   if (leaf.series.length > series.length) notes.push(`Muestra ${series.length} de ${leaf.series.length} series.`);
   if (leaf.chartType === 'heatmap') {

@@ -50,6 +50,27 @@ export interface MeasureDecl {
    */
   distinctOf?: string;
   lineLevel?: boolean;
+  /**
+   * true: avg / min / max / median without any value are "missing" (NaN) instead of 0, so a step
+   * nobody recorded is never shown as "0 hours". Shown as MISSING_TEXT; null once sent as JSON.
+   */
+  emptyIsMissing?: boolean;
+}
+
+/** What a missing aggregate shows (see MeasureDecl.emptyIsMissing). */
+export const MISSING_TEXT = 'Sin registro';
+
+/** true for a missing aggregate: NaN on the server, null after the JSON trip to the browser. */
+export function isMissing(value: number | null | undefined): boolean {
+  return !Number.isFinite(value as number);
+}
+
+/** Order of two aggregates (dir 1 = largest first); missing ones always go last. */
+function compareValues(a: number | undefined, b: number | undefined, dir: number): number {
+  const x = a ?? 0;
+  const y = b ?? 0;
+  if (Number.isNaN(x) || Number.isNaN(y)) return Number(Number.isNaN(x)) - Number(Number.isNaN(y));
+  return dir * (y - x);
 }
 
 export interface HierarchyDecl {
@@ -287,6 +308,7 @@ function addTo(acc: Accumulator, row: FactRow, measure: MeasureDecl): void {
 
 function finish(acc: Accumulator, agg: Aggregation, measure: MeasureDecl): number {
   if (measure.distinctOf) return acc.count;
+  if (measure.emptyIsMissing && acc.count === 0 && agg !== 'count' && agg !== 'sum') return Number.NaN;
   switch (agg) {
     case 'sum':
       return acc.sum;
@@ -377,7 +399,7 @@ export function aggregate(model: SourceModel, facts: readonly FactRow[], q: Data
     const chrono = chronoOrder(model, q.groupBy[0])!;
     rows.sort((a, b) => chrono(a.keys[0], b.keys[0]) || a.keys.join('\u0000').localeCompare(b.keys.join('\u0000')));
   } else {
-    rows.sort((a, b) => dir * ((b.values[0] ?? 0) - (a.values[0] ?? 0)) || a.keys.join().localeCompare(b.keys.join()));
+    rows.sort((a, b) => compareValues(a.values[0], b.values[0], dir) || a.keys.join().localeCompare(b.keys.join()));
   }
   const hiddenRows = Math.max(0, rows.length - q.limit);
   rows = rows.slice(0, q.limit);
@@ -481,19 +503,19 @@ export function pivot(
     addTo(ca, row, measure);
     addTo(grand, row, measure);
   }
-  const value = (a: Accumulator | undefined) => (a ? finish(a, config.agg, measure) : 0);
+  const value = (a: Accumulator | undefined) => finish(a ?? newAcc(), config.agg, measure);
   const colChrono = config.columns ? sortKeysFor(model, config.columns) === 'chrono' : true;
   const colTime = chronoOrder(model, config.columns) ?? ((a: string, b: string) => a.localeCompare(b));
   const colOrder = declaredOrder(model, config.columns);
   let columnKeys = [...colAccs.keys()];
-  columnKeys.sort((a, b) => (colOrder ? colOrder(a, b) : colChrono ? colTime(a, b) : value(colAccs.get(b)) - value(colAccs.get(a))));
+  columnKeys.sort((a, b) => (colOrder ? colOrder(a, b) : colChrono ? colTime(a, b) : compareValues(value(colAccs.get(a)), value(colAccs.get(b)), 1)));
   const hiddenColumns = Math.max(0, columnKeys.length - QUERY_LIMITS.maxPivotColumns);
   columnKeys = columnKeys.slice(0, QUERY_LIMITS.maxPivotColumns);
   const rowChrono = sortKeysFor(model, config.rows) === 'chrono';
   const rowTime = chronoOrder(model, config.rows) ?? ((a: string, b: string) => a.localeCompare(b));
   const rowOrder = declaredOrder(model, config.rows);
   let rowKeys = [...rowAccs.keys()];
-  rowKeys.sort((a, b) => (rowOrder ? rowOrder(a, b) : rowChrono ? rowTime(a, b) : value(rowAccs.get(b)) - value(rowAccs.get(a))));
+  rowKeys.sort((a, b) => (rowOrder ? rowOrder(a, b) : rowChrono ? rowTime(a, b) : compareValues(value(rowAccs.get(a)), value(rowAccs.get(b)), 1)));
   const hiddenRows = Math.max(0, rowKeys.length - maxRows);
   rowKeys = rowKeys.slice(0, maxRows);
   return {

@@ -25,11 +25,15 @@
  * a null amount, so "% cancelados" can be measured while sums ignore them.
  */
 import { documentLinks, type BaseIndex, type LinkValues } from './sap-links';
+import { PURCHASE_CYCLE_COLUMNS } from './purchase-cycle';
 
 export const SAP_CONNECTION_KEY = 'sap_sl';
 
-/** Shape of the entity: marketing documents (OPOR, OINV…), stock transfers or payments. */
-export type SapEntityKind = 'document' | 'transfer' | 'payment';
+/**
+ * Shape of the entity: marketing documents (OPOR, OINV…), stock transfers or payments.
+ * 'cycle' is not one document: the rows are purchase chains built by ./purchase-cycle.ts.
+ */
+export type SapEntityKind = 'document' | 'transfer' | 'payment' | 'cycle';
 
 export interface SapEntity {
   /** Service Layer entity set. */
@@ -133,6 +137,18 @@ export const SAP_FAMILIES: ReadonlyMap<string, SapFamily> = new Map(
       doc('goods_receipt_po', 'Entradas de mercancía de compra (OPDN)', 'purchasing', E.goodsReceiptPo, 'Proveedor'),
       doc('ap_invoices', 'Facturas de proveedor (OPCH)', 'purchasing', E.apInvoice, 'Proveedor'),
       doc('ap_credit_notes', 'Notas crédito de proveedor (ORPC)', 'purchasing', E.apCreditNote, 'Proveedor'),
+      {
+        key: 'purchase_cycle',
+        label: 'Ciclo de compras: tiempos de solicitud, orden, factura y pago (SAPSEND y SAP)',
+        group: 'purchasing',
+        kind: 'cycle',
+        entities: [],
+        maxMonths: 24,
+        maxLineMonths: 24,
+        includeCancelled: true,
+        partnerLabel: 'Proveedor',
+        grain: 'line',
+      },
       doc('sales_quotations', 'Ofertas de venta (OQUT)', 'sales', E.quotation, 'Cliente'),
       doc('sales_orders', 'Pedidos de cliente (ORDR)', 'sales', E.salesOrder, 'Cliente'),
       doc('deliveries', 'Entregas (ODLN)', 'sales', E.delivery, 'Cliente'),
@@ -210,6 +226,7 @@ const LINE_COLUMNS = new Set(SAP_DOCUMENT_COLUMNS.filter((c) => c.line).map((c) 
 
 /** Columns a family exposes (sys.columns of the family). */
 export function familyColumns(family: Pick<SapFamily, 'kind'>): SapColumn[] {
+  if (family.kind === 'cycle') return PURCHASE_CYCLE_COLUMNS.map((c) => ({ ...c, line: false }));
   return SAP_DOCUMENT_COLUMNS.filter((c) => !c.kinds || c.kinds.includes(family.kind));
 }
 
