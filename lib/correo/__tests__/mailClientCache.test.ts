@@ -49,20 +49,20 @@ const row = (n: number, extra: Partial<MensajeLista> = {}): MensajeLista => ({
   de: { nombre: 'Sender', correo: 'sender@x.com' },
   fecha: '2026-12-22T10:00:00Z',
   leido: false,
-  conAdjuntos: false,
+  conAdjuntos: false, // english-check-ignore: legacy mail API field
   extracto: 'PRIVATE PREVIEW',
-  categorias: [],
-  solicitud: null,
+  categorias: [], // english-check-ignore: legacy mail API field
+  solicitud: null, // english-check-ignore: legacy mail API field
   ...extra,
 });
 const thread = (id: string, html = 'PRIVATE BODY'): HiloVista => ({
   conversationId: id,
   asunto: 'Subject',
-  vinculo: null,
+  vinculo: null, // english-check-ignore: legacy mail API field
   pendientes: 0,
-  mensajes: [{ id: 'M1', internetMessageId: '<1@x>', asunto: 'Subject', de: { nombre: '', correo: '' }, para: [], cc: [], fecha: '', leido: false, html, remotasBloqueadas: 0, adjuntos: [], enCaso: false, enlaceOutlook: null }],
+  mensajes: [{ id: 'M1', internetMessageId: '<1@x>', asunto: 'Subject', de: { nombre: '', correo: '' }, para: [], cc: [], fecha: '', leido: false, html, remotasBloqueadas: 0, adjuntos: [], enCaso: false, enlaceOutlook: null }], // english-check-ignore: legacy mail API field
 });
-const status = (email: string) => ({ usuario: { id: 'u', nombre: 'n', email }, empresas: [], conexion: { modo: 'graph', disponible: true, correo: email } }) as unknown as EstadoCorreo;
+const status = (email: string) => ({ usuario: { id: 'u', nombre: 'n', email }, empresas: [], conexion: { modo: 'graph', disponible: true, correo: email } }) as unknown as EstadoCorreo; // english-check-ignore: legacy mail API field
 
 function fill(email = LAURA) {
   writeStatus(email, status(email), T0);

@@ -12,7 +12,7 @@ const STORAGE_KEY = 'synerlink:mail-cache:v1';
 
 const row = (n: number, owner: string) => ({
   id: `MSG-000${n}AAAA`, conversationId: `CONV-0${n}AAAA`, internetMessageId: `<${n}@x>`, asunto: `Asunto ${n} de ${owner}`,
-  de: { nombre: `Remitente ${n}`, correo: `r${n}@gsslatam.com` }, fecha: '2026-12-22T14:00:00Z', leido: false, conAdjuntos: false, extracto: `Extracto ${n}`, categorias: [], solicitud: null,
+  de: { nombre: `Remitente ${n}`, correo: `r${n}@gsslatam.com` }, fecha: '2026-12-22T14:00:00Z', leido: false, conAdjuntos: false, extracto: `Extracto ${n}`, categorias: [], solicitud: null, // english-check-ignore: legacy mail API field
 });
 
 interface Backend {
@@ -36,7 +36,7 @@ async function start(page: Page, baseURL: string, options: Partial<Backend> = {}
       json: {
         usuario: { id: 'u-op', nombre: backend.user, email: email() },
         empresas: [{ idCompany: 1, companyName: 'GSS' }],
-        conexion: { modo: 'graph', disponible: true, correo: email(), envioHabilitado: true, etiquetarHabilitado: true, eliminarHabilitado: true, sincronizacionAutomatica: false },
+        conexion: { modo: 'graph', disponible: true, correo: email(), envioHabilitado: true, etiquetarHabilitado: true, eliminarHabilitado: true, sincronizacionAutomatica: false }, // english-check-ignore: legacy mail API field
       },
     }).catch(() => undefined);
   });
@@ -45,14 +45,14 @@ async function start(page: Page, baseURL: string, options: Partial<Backend> = {}
   await page.route('**/api/correo/mensajes**', async (r) => {
     const owner = backend.user;
     await wait(backend.delay);
-    return r.fulfill({ json: { mensajes: [1, 2, 3, 4, 5].map((n) => row(n, owner)), siguiente: null } }).catch(() => undefined);
+    return r.fulfill({ json: { mensajes: [1, 2, 3, 4, 5].map((n) => row(n, owner)), siguiente: null } }).catch(() => undefined); // english-check-ignore: legacy mail API field
   });
   await page.route('**/api/correo/hilo?**', async (r) => {
     const q = new URL(r.request().url()).searchParams;
     backend.threads.push(q);
     const m = [1, 2, 3, 4, 5].map((n) => row(n, backend.user)).find((x) => x.conversationId === q.get('id'))!;
     await wait(backend.threadDelay);
-    return r.fulfill({ json: { hilo: { conversationId: m.conversationId, asunto: m.asunto, vinculo: null, pendientes: 0, mensajes: [{ ...m, para: [], cc: [], enCaso: false, remotasBloqueadas: 0, html: `<p>CUERPO ${m.asunto}</p>`, adjuntos: [] }] } } }).catch(() => undefined);
+    return r.fulfill({ json: { hilo: { conversationId: m.conversationId, asunto: m.asunto, vinculo: null, pendientes: 0, mensajes: [{ ...m, para: [], cc: [], enCaso: false, remotasBloqueadas: 0, html: `<p>CUERPO ${m.asunto}</p>`, adjuntos: [] }] } } }).catch(() => undefined); // english-check-ignore: legacy mail API field
   });
   await page.route('**/api/correo/hilo/leido', (r) => {
     backend.marked.push(r.request().postDataJSON());
@@ -86,7 +86,7 @@ test.describe('Correo · cached first paint', () => {
 
   test('a row deleted while the list is being confirmed does not come back', async ({ page, baseURL }) => {
     const backend = await start(page, baseURL!);
-    await page.route('**/api/correo/eliminar', (r) => r.fulfill({ json: { eliminados: [{ id: 'MSG-0002AAAA', nuevoId: 'MSG-0002BBBB' }], yaEnEliminados: [], fallidos: [], deshacer: null, venceEn: null } }));
+    await page.route('**/api/correo/eliminar', (r) => r.fulfill({ json: { eliminados: [{ id: 'MSG-0002AAAA', nuevoId: 'MSG-0002BBBB' }], yaEnEliminados: [], fallidos: [], deshacer: null, venceEn: null } })); // english-check-ignore: legacy mail API field
     await page.goto('/process/correo');
     await expect(page.getByTestId('correo-fila')).toHaveCount(5);
     backend.delay = 2_500;

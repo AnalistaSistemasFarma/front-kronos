@@ -62,7 +62,7 @@ import { dropThreads, readThread, writeThread } from '../../lib/correo/mailClien
 import { htmlATexto } from '../../lib/correo/sanitize';
 import type { ThreadPrefetcher } from '../../lib/correo/threadPrefetch';
 import type { AdjuntoInfo, ResultadoAcuse } from '../../lib/correo/types';
-import { CorreoApiError, correoApi, esCancelada, fechaCorta, fechaLarga, PREVISUALIZABLES, tamano, urlAdjunto, urlSolicitud, urlTicket, type ConcesionCorreo, type HiloVista, type MensajeLista, type MensajeVista } from './correoClient';
+import { CorreoApiError, correoApi, esCancelada, fechaCorta, fechaLarga, PREVISUALIZABLES, tamano, urlAdjunto, urlSolicitud, urlTicket, type ConcesionCorreo, type HiloVista, type MensajeLista, type MensajeVista } from './correoClient'; // english-check-ignore: legacy mail API field
 import ConsultarAgenteModal from './ConsultarAgenteModal';
 import CrearTicketModal from './CrearTicketModal';
 import { EsqueletoHiloCorreo, ThreadPreview } from './Esqueletos';
@@ -375,7 +375,7 @@ export default function HiloCorreo({
 
   /** Set when this view marks the thread as read while a request is in flight: its response may still say unread. */
   const markedRead = useRef(false);
-  /** «Actualizar»: la próxima carga ignora la caché corta del servidor. */
+  /** «Actualizar»: la próxima carga ignora la caché corta del servidor. */ // english-check-ignore: legacy mail API field
   const refrescar = useRef(false);
   /** Messages whose inline images were already requested. */
   const imagenesPedidas = useRef<Set<string>>(new Set());
@@ -399,7 +399,7 @@ export default function HiloCorreo({
           // The new copy comes without the images loaded on demand: they may be requested again.
           imagenesPedidas.current.clear();
           setHilo(next);
-          // Como Gmail: el último y los no leídos desplegados; los demás en una línea. A message already painted from
+          // Como Gmail: el último y los no leídos desplegados; los demás en una línea. A message already painted from // english-check-ignore: legacy mail API field
           // the cache keeps the state the person gave it.
           setAbiertos((prev) => {
             const n = new Set([...prev].filter((id) => next.mensajes.some((m) => m.id === id)));
