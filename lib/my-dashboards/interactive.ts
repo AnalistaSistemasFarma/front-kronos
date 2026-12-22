@@ -381,7 +381,7 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
       }).catch(() => undefined);
     }
     const value = await p;
-    loadedAt.push(value.loadedAt);
+    loadedAt.push(value.set.refreshedAt ?? value.loadedAt);
     const log = queryLog.get(key);
     if (log) log.blocks.push(blockId);
     return value.set;

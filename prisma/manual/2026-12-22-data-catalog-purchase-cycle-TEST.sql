@@ -1,12 +1,13 @@
 /*
   MANUAL STEP (TEST), database KRONOSDB_PRUEBAS.
   Catalog source purchase_cycle (label shown to users: Ciclo de compras): creation and authorization
-  times of every purchase step, read from SAPSEND and SAP through the Service Layer (GET only).
+  times of every purchase step. It reads the stored snapshot (purchase_cycle_chain), never SAP.
+  Run AFTER 2026-12-22-purchase-cycle-snapshot-*.sql.
   Requested in SynerLink production conversation 1, message 59835 (2026-12-22).
 
   WHAT IT DOES (idempotent, no DDL):
     1. data_source + data_catalog_source (origin sap_documents, family purchase_cycle, date ChainDate).
-    2. 46 fields. No amounts, no prices.
+    2. 51 fields. No amounts, no prices.
     3. Row rule company: only the companies of the viewer (enforced on the server).
     4. Access: ONLY the requester. 5. Change-log row.
   Without the code of this PR the source fails closed (unknown family).
@@ -40,40 +41,45 @@ INSERT INTO @fields VALUES
   (N'Buyer', N'buyer', N'Comprador', N'dimension', N'text', NULL, NULL, N'normal', 1, 1, 0, N'chain:2', N'text', 170),
   (N'OrderApprover', N'order_approver', N'Autorizador de la orden', N'dimension', N'text', NULL, NULL, N'normal', 1, 1, 0, NULL, N'text', 180),
   (N'InvoiceApprover', N'invoice_approver', N'Autorizador de la factura', N'dimension', N'text', NULL, NULL, N'normal', 1, 1, 0, NULL, N'text', 190),
-  (N'RequestLabel', N'request', N'Solicitud', N'dimension', N'text', NULL, NULL, N'normal', 0, 1, 0, NULL, N'text', 200),
-  (N'OrderLabel', N'order', N'Orden de compra', N'dimension', N'text', NULL, NULL, N'normal', 0, 1, 0, NULL, N'text', 210),
-  (N'InvoiceLabel', N'invoice', N'Factura', N'dimension', N'text', NULL, NULL, N'normal', 0, 1, 0, NULL, N'text', 220),
-  (N'ReceiptLabel', N'receipt', N'Entrada de mercancía', N'dimension', N'text', NULL, NULL, N'normal', 0, 0, 0, NULL, N'text', 230),
-  (N'CreditNoteLabel', N'credit_note', N'Nota crédito', N'dimension', N'text', NULL, NULL, N'normal', 0, 0, 0, NULL, N'text', 240),
-  (N'PaymentLabel', N'payment', N'Pago', N'dimension', N'text', NULL, NULL, N'normal', 0, 0, 0, NULL, N'text', 250),
-  (N'RequestKey', N'requests', N'Solicitudes', N'measure', N'text', N'count', N'count', N'normal', 0, 0, 0, NULL, N'count', 260),
-  (N'OrderKey', N'orders', N'Órdenes', N'measure', N'text', N'count', N'count', N'normal', 0, 0, 0, NULL, N'count', 270),
-  (N'InvoiceKey', N'invoices', N'Facturas', N'measure', N'text', N'count', N'count', N'normal', 0, 0, 0, NULL, N'count', 280),
-  (N'RequestApprovalHours', N'req_approval_h', N'Horas: autorizar la solicitud', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 290),
-  (N'RequestApprovalDays', N'req_approval_d', N'Días hábiles: autorizar la solicitud', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 300),
-  (N'RequestToOrderHours', N'req_to_order_h', N'Horas: de solicitud autorizada a orden creada', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 310),
-  (N'RequestToOrderDays', N'req_to_order_d', N'Días hábiles: de solicitud autorizada a orden creada', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 320),
-  (N'OrderApprovalHours', N'order_approval_h', N'Horas: autorizar la orden', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 330),
-  (N'OrderApprovalDays', N'order_approval_d', N'Días hábiles: autorizar la orden', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 340),
-  (N'OrderToReceiptHours', N'order_to_receipt_h', N'Horas: de orden autorizada a entrada de mercancía', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 350),
-  (N'OrderToReceiptDays', N'order_to_receipt_d', N'Días hábiles: de orden autorizada a entrada de mercancía', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 360),
-  (N'OrderToInvoiceHours', N'order_to_inv_h', N'Horas: de orden autorizada a factura creada', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 370),
-  (N'OrderToInvoiceDays', N'order_to_inv_d', N'Días hábiles: de orden autorizada a factura creada', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 380),
-  (N'InvoiceApprovalHours', N'inv_approval_h', N'Horas: autorizar la factura', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 390),
-  (N'InvoiceApprovalDays', N'inv_approval_d', N'Días hábiles: autorizar la factura', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 400),
-  (N'InvoicePostingHours', N'inv_posting_h', N'Horas: de factura autorizada a contabilizada', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 410),
-  (N'InvoicePostingDays', N'inv_posting_d', N'Días hábiles: de factura autorizada a contabilizada', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 420),
-  (N'FullCycleHours', N'full_cycle_h', N'Horas: ciclo completo (solicitud creada a factura contabilizada)', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 430),
-  (N'FullCycleDays', N'full_cycle_d', N'Días hábiles: ciclo completo (solicitud creada a factura contabilizada)', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 440),
-  (N'PostingToPaymentDays', N'inv_to_payment_d', N'Días hábiles: de factura contabilizada a primer pago', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 450),
-  (N'RequestToPaymentDays', N'req_to_payment_d', N'Días hábiles: de solicitud creada a primer pago', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 460);
+  (N'Freshness', N'freshness', N'Última actualización de los datos', N'dimension', N'text', NULL, NULL, N'normal', 1, 1, 0, NULL, N'text', 200),
+  (N'RequestLabel', N'request', N'Solicitud', N'dimension', N'text', NULL, NULL, N'normal', 0, 1, 0, NULL, N'text', 210),
+  (N'OrderLabel', N'order', N'Orden de compra', N'dimension', N'text', NULL, NULL, N'normal', 0, 1, 0, NULL, N'text', 220),
+  (N'InvoiceLabel', N'invoice', N'Factura', N'dimension', N'text', NULL, NULL, N'normal', 0, 1, 0, NULL, N'text', 230),
+  (N'ReceiptLabel', N'receipt', N'Entrada de mercancía', N'dimension', N'text', NULL, NULL, N'normal', 0, 0, 0, NULL, N'text', 240),
+  (N'CreditNoteLabel', N'credit_note', N'Nota crédito', N'dimension', N'text', NULL, NULL, N'normal', 0, 0, 0, NULL, N'text', 250),
+  (N'PaymentLabel', N'payment', N'Pago', N'dimension', N'text', NULL, NULL, N'normal', 0, 0, 0, NULL, N'text', 260),
+  (N'RequestKey', N'requests', N'Solicitudes', N'measure', N'text', N'count', N'count', N'normal', 0, 0, 0, NULL, N'count', 270),
+  (N'OrderKey', N'orders', N'Órdenes', N'measure', N'text', N'count', N'count', N'normal', 0, 0, 0, NULL, N'count', 280),
+  (N'InvoiceKey', N'invoices', N'Facturas', N'measure', N'text', N'count', N'count', N'normal', 0, 0, 0, NULL, N'count', 290),
+  (N'ReceivedOrderKey', N'received_orders', N'Órdenes con entrada de mercancía', N'measure', N'text', N'count', N'count', N'normal', 0, 0, 0, NULL, N'count', 300),
+  (N'PaidInvoiceKey', N'paid_invoices', N'Facturas con pago', N'measure', N'text', N'count', N'count', N'normal', 0, 0, 0, NULL, N'count', 310),
+  (N'RequestApprovalHours', N'req_approval_h', N'Horas: autorizar la solicitud', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 320),
+  (N'RequestApprovalDays', N'req_approval_d', N'Días hábiles: autorizar la solicitud', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 330),
+  (N'RequestToOrderHours', N'req_to_order_h', N'Horas: de solicitud autorizada a orden creada', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 340),
+  (N'RequestToOrderDays', N'req_to_order_d', N'Días hábiles: de solicitud autorizada a orden creada', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 350),
+  (N'OrderApprovalHours', N'order_approval_h', N'Horas: autorizar la orden', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 360),
+  (N'OrderApprovalDays', N'order_approval_d', N'Días hábiles: autorizar la orden', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 370),
+  (N'OrderToReceiptHours', N'order_to_receipt_h', N'Horas: de orden autorizada a entrada de mercancía', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 380),
+  (N'OrderToReceiptDays', N'order_to_receipt_d', N'Días hábiles: de orden autorizada a entrada de mercancía', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 390),
+  (N'OrderToInvoiceHours', N'order_to_inv_h', N'Horas: de orden autorizada a factura creada', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 400),
+  (N'OrderToInvoiceDays', N'order_to_inv_d', N'Días hábiles: de orden autorizada a factura creada', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 410),
+  (N'ReceiptToInvoiceHours', N'receipt_to_inv_h', N'Horas: de entrada de mercancía a factura creada', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 420),
+  (N'ReceiptToInvoiceDays', N'receipt_to_inv_d', N'Días hábiles: de entrada de mercancía a factura creada', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 430),
+  (N'InvoiceApprovalHours', N'inv_approval_h', N'Horas: autorizar la factura', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 440),
+  (N'InvoiceApprovalDays', N'inv_approval_d', N'Días hábiles: autorizar la factura', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 450),
+  (N'InvoicePostingHours', N'inv_posting_h', N'Horas: de factura autorizada a contabilizada', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 460),
+  (N'InvoicePostingDays', N'inv_posting_d', N'Días hábiles: de factura autorizada a contabilizada', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 470),
+  (N'FullCycleHours', N'full_cycle_h', N'Horas: ciclo completo (solicitud creada a factura contabilizada)', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 480),
+  (N'FullCycleDays', N'full_cycle_d', N'Días hábiles: ciclo completo (solicitud creada a factura contabilizada)', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 490),
+  (N'PostingToPaymentDays', N'inv_to_payment_d', N'Días hábiles: de factura contabilizada a primer pago', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 500),
+  (N'RequestToPaymentDays', N'req_to_payment_d', N'Días hábiles: de solicitud creada a primer pago', N'measure', N'number', N'median,avg,min,max,count', N'median', N'normal', 0, 0, 0, NULL, N'number', 510);
 
 BEGIN TRANSACTION;
 DECLARE @src INT = (SELECT id_data_source FROM dbo.data_source WHERE source_key = N'purchase_cycle');
 IF @src IS NULL
 BEGIN
   INSERT INTO dbo.data_source (source_key, label, description, owner_area, company_scope, id_company, allowed_columns, excluded_columns, row_filter, max_rows, active)
-  VALUES (N'purchase_cycle', N'Ciclo de compras', N'Tiempos de cada paso de una compra, con fecha y hora reales de SAPSEND y SAP: creación y autorización de la solicitud, de la orden y de la factura, contabilización y pago. Una fila por cadena solicitud, orden y factura; cada documento cuenta una vez. Un paso sin fecha sale como Sin registro. Se actualiza cada 10 minutos.', N'Compras', N'viewer', NULL, N'', NULL, N'catalog', 500, 1);
+  VALUES (N'purchase_cycle', N'Ciclo de compras', N'Tiempos de cada paso de una compra, con fecha y hora reales de SAPSEND y SAP: creación y autorización de la solicitud, de la orden y de la factura, contabilización y pago. Una fila por cadena solicitud, orden y factura; cada documento cuenta una vez. Un paso sin fecha sale como Sin registro. Los datos se actualizan cada 15 minutos.', N'Compras', N'viewer', NULL, N'', NULL, N'catalog', 500, 1);
   SET @src = SCOPE_IDENTITY();
 END;
 IF NOT EXISTS (SELECT 1 FROM dbo.data_catalog_source WHERE id_data_source = @src)
@@ -95,7 +101,7 @@ IF NOT EXISTS (SELECT 1 FROM dbo.data_catalog_change_log WHERE source_key = N'pu
 DECLARE @f INT = (SELECT COUNT(*) FROM dbo.data_catalog_field WHERE id_data_source = @src);
 DECLARE @r INT = (SELECT COUNT(*) FROM dbo.data_catalog_row_rule WHERE id_data_source = @src AND rule_type = N'company');
 DECLARE @c INT = (SELECT COUNT(*) FROM dbo.data_catalog_source WHERE id_data_source = @src AND origin_type = N'sap_documents' AND origin_object = N'purchase_cycle');
-IF @f <> 46 OR @r <> 1 OR @c <> 1
+IF @f <> 51 OR @r <> 1 OR @c <> 1
 BEGIN ROLLBACK TRANSACTION; THROW 53404, N'Validation failed: unexpected counts. Nothing was changed.', 1; END;
 COMMIT TRANSACTION;
 SELECT @src AS id_data_source, @f AS fields, @r AS company_rules;

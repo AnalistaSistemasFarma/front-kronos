@@ -25,7 +25,7 @@ import type { CatalogField, CatalogSourceConfig } from './types';
 import { VALUE_MAPS, valueMapResolver, type ValueMapRow } from './value-maps';
 import { baseHeadersPath, baseRanges, indexBaseHeaders, type BaseHeader, type BaseRef } from './sap-links';
 import { attachLines, isSapLineColumn, paymentInvoiceType, lookupsNeeded, SAP_FAMILIES, sapDocumentRows, sapFamilyPaths, type SapCrossjoinRow, type SapDocument, type SapLookups } from './sap-documents';
-import { buildCyclePaths, cycleLoadFrom, cyclePaths, CYCLE_STEPS, purchaseCycleRows, unifyPeople, type CycleInput, type CyclePathRow } from './purchase-cycle';
+import { CYCLE_STEPS, purchaseCycleRows, unifyPeople, type ChainRow } from './purchase-cycle';
 import { SAP_VIEW_EXTRA_COLUMNS, sapViewPath } from './sap-views';
 import { NEXO_MAX_ROWS, nexoCompanyKey, nexoViewQuery } from './nexo-views';
 import { compareWeeks, weekLabel } from '../my-dashboards/week';
@@ -119,6 +119,8 @@ export interface CatalogRuntimeDeps {
   sap?: CatalogSapDeps;
   /** nexo_view origins. */
   nexo?: CatalogNexoDeps;
+  /** Family purchase_cycle. */
+  cycle?: CatalogCycleDeps;
   now?(): Date;
 }
 
@@ -138,43 +140,30 @@ async function cachedLookup<T>(key: string, load: () => Promise<T>): Promise<T> 
   return value;
 }
 
-const CYCLE_CACHE_MS = 10 * 60_000;
-const CYCLE_CACHE_ENTRIES = 24;
-const cycleCache = new Map<string, { at: number; paths: Promise<CyclePathRow[]> }>();
-
-/**
- * Purchase chains of ONE company, shared for 10 minutes by every viewer who belongs to it (the
- * caller already limited the companies to the viewer's). The entry holds a single company, so a
- * cached value can never carry rows of another one. Reads run one after another.
- */
-function cyclePathsOf(company: { id: number }, from: string, sap: CatalogSapDeps, cap: number): Promise<CyclePathRow[]> {
-  const loadFrom = cycleLoadFrom(from);
-  const key = `${company.id}|${loadFrom}|${cap}`;
-  const hit = cycleCache.get(key);
-  if (hit && Date.now() - hit.at < CYCLE_CACHE_MS) return hit.paths;
-  const load = async () => {
-    const input: Record<string, unknown[]> = {};
-    for (const [name, path] of Object.entries(cyclePaths(loadFrom))) {
-      const rowCap = path.startsWith('$crossjoin') ? cap * 10 : cap;
-      input[name] = await sap.getAll<unknown>(company.id, path, rowCap);
-      // A cut read would show steps as missing: refuse it instead of returning wrong times.
-      if (input[name].length >= rowCap) throw new SourceUserError('El rango de fechas trae demasiados documentos. Acorte las fechas.', 422);
-    }
-    return buildCyclePaths(input as unknown as CycleInput, company.id);
-  };
-  const paths = load();
-  cycleCache.delete(key);
-  if (cycleCache.size >= CYCLE_CACHE_ENTRIES) cycleCache.delete(cycleCache.keys().next().value as string);
-  cycleCache.set(key, { at: Date.now(), paths });
-  paths.catch(() => {
-    if (cycleCache.get(key)?.paths === paths) cycleCache.delete(key);
-  });
-  return paths;
+/** Stored chains of the purchase cycle (./purchase-cycle-store.ts): dashboards never read SAP for them. */
+export interface CatalogCycleDeps {
+  read(companyIds: readonly number[], window: { from: string; to: string }): Promise<Array<{ companyId: number; refreshedAt: Date; rows: ChainRow[] }>>;
 }
 
-/** Tests only: the cache lives in the module. */
-export function clearCycleCache(): void {
-  cycleCache.clear();
+/** "2026-12-22 09:15" in Colombia (UTC-5, no daylight saving). */
+const localTime = (at: Date) => new Date(at.getTime() - 5 * 3_600_000).toISOString().slice(0, 16).replace('T', ' ');
+
+/** Purchase chains of the companies the caller already limited to the viewer's. */
+async function loadCycleRows(companies: ReadonlyArray<{ id: number; name: string }>, window: { from: string; to: string }, cycle: CatalogCycleDeps): Promise<{ rows: Array<Record<string, unknown>>; truncated: boolean; companyId: number | null; refreshedAt?: number }> {
+  const names = new Map(companies.map((c) => [c.id, c.name]));
+  const snapshots = (await cycle.read([...names.keys()], window)).filter((s) => names.has(s.companyId));
+  if (companies.length > 0 && snapshots.length === 0) throw new SourceUserError('Los tiempos de compras se están preparando. Intente de nuevo en unos minutos.', 503);
+  const rows: Array<Record<string, unknown>> = [];
+  for (const s of snapshots) rows.push(...purchaseCycleRows(s.rows, { id: s.companyId, name: names.get(s.companyId)! }, window, localTime(s.refreshedAt)));
+  unifyPeople(rows);
+  rows.sort((a, b) => String(b.ChainDate).localeCompare(String(a.ChainDate)));
+  return {
+    rows,
+    // A company without its first run is missing: the block is marked as partial.
+    truncated: snapshots.length < companies.length,
+    companyId: companies.length === 1 ? companies[0].id : null,
+    ...(snapshots.length ? { refreshedAt: Math.min(...snapshots.map((s) => s.refreshedAt.getTime())) } : {}),
+  };
 }
 
 /**
@@ -187,23 +176,21 @@ async function loadSapRows(
   window: { from: string; to: string },
   lines: boolean,
   columns: readonly string[],
-  sap: CatalogSapDeps
-): Promise<{ rows: Array<Record<string, unknown>>; truncated: boolean; companyId: number | null }> {
-  if (!sap.enabled) throw new SourceUserError('Las fuentes de SAP están apagadas en este ambiente.', 503);
+  sap: CatalogSapDeps,
+  cycle?: CatalogCycleDeps
+): Promise<{ rows: Array<Record<string, unknown>>; truncated: boolean; companyId: number | null; refreshedAt?: number }> {
   const family = SAP_FAMILIES.get(config.object);
+  if (!sap.enabled && family?.kind !== 'cycle') throw new SourceUserError('Las fuentes de SAP están apagadas en este ambiente.', 503);
   if (!family) throw new SourceUserError('La configuración de este origen de datos no es válida.', 422);
   if (config.rules.length === 0) return { rows: [], truncated: false, companyId: null }; // no rule = no rows
   let allowed = viewer.companyIds;
   for (const r of config.rules) if (r.type === 'company' && r.mapping.companies?.length) allowed = allowed.filter((c) => r.mapping.companies!.includes(c));
   const companies = (await sap.companies()).filter((c) => allowed.includes(c.id));
-  const cap = config.maxFacts;
   if (family.kind === 'cycle') {
-    const chains: Array<Record<string, unknown>> = [];
-    for (const company of companies) chains.push(...purchaseCycleRows(await cyclePathsOf(company, window.from, sap, cap), company, window));
-    unifyPeople(chains);
-    if (companies.length > 1) chains.sort((a, b) => String(b.ChainDate).localeCompare(String(a.ChainDate)));
-    return { rows: chains, truncated: chains.length > cap, companyId: companies.length === 1 ? companies[0].id : null };
+    if (!cycle) throw new SourceUserError('Los tiempos de compras no están disponibles.', 503);
+    return loadCycleRows(companies, window, cycle);
   }
+  const cap = config.maxFacts;
   const needs = lookupsNeeded(columns);
   let truncated = false;
   const rows: Array<Record<string, unknown>> = [];
@@ -455,8 +442,8 @@ export function buildCatalogSource(config: CatalogSourceConfig, knownColumns: Re
       if (!deps.sap) throw new SourceUserError('Las fuentes de SAP no están disponibles.', 503);
       const earliestSap = salesWindow(config.maxLookbackMonths, now()).from;
       const w = { from: req.window.from < earliestSap ? earliestSap : req.window.from, to: req.window.to };
-      const sapRows = await loadSapRows(config, viewer, w, req.lines, columns, deps.sap);
-      return { facts: toFacts(sapRows.rows.slice(0, config.maxFacts), fields), truncated: sapRows.truncated, companyId: sapRows.companyId };
+      const sapRows = await loadSapRows(config, viewer, w, req.lines, columns, deps.sap, deps.cycle);
+      return { facts: toFacts(sapRows.rows.slice(0, config.maxFacts), fields), truncated: sapRows.truncated || sapRows.rows.length > config.maxFacts, companyId: sapRows.companyId, ...(sapRows.refreshedAt ? { refreshedAt: sapRows.refreshedAt } : {}) };
     }
     const needsDepartments = config.rules.some((r) => r.type === 'department');
     const scope = {

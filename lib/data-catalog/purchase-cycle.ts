@@ -1,6 +1,8 @@
 /**
  * Purchase cycle (SAP family "purchase_cycle"): when each step of a purchase was created and
  * authorized, from the request to the payment. Pure: the Service Layer rows arrive as arguments.
+ * A background job (./purchase-cycle-job.ts) builds the chains and stores them; dashboards only
+ * read the stored rows (./purchase-cycle-store.ts), never the Service Layer.
  *
  * WHERE EACH TIMESTAMP LIVES (read in the SAPSEND code and measured on 12 months, 2026-12-22):
  *   request created      CreationDate + DocTime of the request DRAFT (Drafts, oPurchaseRequest).
@@ -134,12 +136,19 @@ export function cycleLoadFrom(from: string): string {
   return new Date(Date.parse(`${from}T00:00:00Z`) - DRAFT_LOOKBACK_DAYS * 86_400_000).toISOString().slice(0, 10);
 }
 
+/** Incremental read: documents created or modified since a day, and payments after the last known one. */
+export interface CycleChanges {
+  since: string;
+  lastPayment: number;
+}
+
 /** GET paths of one company (dates validated, never user text; $orderby always). */
-export function cyclePaths(loadFrom: string): Record<keyof CycleInput, string> {
-  if (!DAY.test(loadFrom)) throw new Error('invalid window');
+export function cyclePaths(loadFrom: string, changes?: CycleChanges): Record<keyof CycleInput, string> {
+  if (!DAY.test(loadFrom) || (changes && (!DAY.test(changes.since) || !Number.isInteger(changes.lastPayment)))) throw new Error('invalid window');
   const base = 'DocEntry,DocNum,CreationDate,DocTime,DocumentStatus,Cancelled';
   const partner = 'CardCode,CardName';
-  const since = (prefix = '') => `${prefix}CreationDate ge '${loadFrom}'`;
+  const since = (prefix = '') =>
+    `${prefix}CreationDate ge '${loadFrom}'` + (changes ? ` and (${prefix}UpdateDate ge '${changes.since}' or ${prefix}CreationDate ge '${changes.since}')` : '');
   const headers = (entity: string, select: string) => `${entity}?$select=${select}&$filter=${since()}&$orderby=DocEntry`;
   const drafts = (code: string, select: string) => `Drafts?$select=${base},U_SEND_State,U_SEND_UserName,${select}&$filter=DocObjectCode eq '${code}' and ${since()}&$orderby=DocEntry`;
   const lines = (entity: string, filter: string) =>
@@ -163,7 +172,7 @@ export function cyclePaths(loadFrom: string): Record<keyof CycleInput, string> {
     invoiceLines: firmLines('PurchaseInvoices'),
     creditNotes: headers('PurchaseCreditNotes', base),
     creditNoteLines: firmLines('PurchaseCreditNotes'),
-    payments: `VendorPayments?$select=DocEntry,DocNum,DocDate,Cancelled,PaymentInvoices&$filter=DocDate ge '${loadFrom}'&$orderby=DocEntry`,
+    payments: `VendorPayments?$select=DocEntry,DocNum,DocDate,Cancelled,PaymentInvoices&$filter=${changes ? `DocEntry gt ${changes.lastPayment}` : `DocDate ge '${loadFrom}'`}&$orderby=DocEntry`,
   };
 }
 
@@ -426,7 +435,8 @@ export function buildCyclePaths(input: CycleInput, companyId: number): CyclePath
   const receiptLines = linesByEntry(input.receiptLines, 'PurchaseDeliveryNotes');
   const movedReceipts = rewrittenEntries(input.receipts);
   const receiptOrders = new Map<number, number[]>();
-  for (const [entry, lines] of receiptLines) receiptOrders.set(entry, basesOf(lines, ORDER_TYPE));
+  // Every receipt read is known, also the ones without a base order (see `older` below).
+  for (const r of input.receipts) receiptOrders.set(Number(r.DocEntry), basesOf(receiptLines.get(Number(r.DocEntry)), ORDER_TYPE));
   const receiptOfOrder = new Map<number, { label: string; at: string | null }>();
   for (const r of [...input.receipts].sort((a, b) => Number(a.DocEntry) - Number(b.DocEntry))) {
     if (isCancelled(r)) continue;
@@ -628,69 +638,120 @@ function originOf(p: CyclePathRow): string {
   return n === docs.length ? 'SAPSEND' : n === 0 ? 'SAP directo' : 'SAPSEND y SAP';
 }
 
-/** Paths that start inside the window -> rows keyed by PURCHASE_CYCLE_COLUMNS (once-per-document rule). */
-export function purchaseCycleRows(paths: readonly CyclePathRow[], company: { id: number; name: string }, window: { from: string; to: string }): Array<Record<string, unknown>> {
+/** Durations of a chain and the document that owns each one (it is measured once per document). */
+const SPANS: ReadonlyArray<{ name: string; owner: 'RequestKey' | 'OrderKey' | 'InvoiceKey' }> = [
+  { name: 'RequestApproval', owner: 'RequestKey' },
+  { name: 'RequestToOrder', owner: 'OrderKey' },
+  { name: 'OrderApproval', owner: 'OrderKey' },
+  { name: 'OrderToReceipt', owner: 'OrderKey' },
+  { name: 'OrderToInvoice', owner: 'InvoiceKey' },
+  { name: 'ReceiptToInvoice', owner: 'InvoiceKey' },
+  { name: 'InvoiceApproval', owner: 'InvoiceKey' },
+  { name: 'InvoicePosting', owner: 'InvoiceKey' },
+  { name: 'FullCycle', owner: 'InvoiceKey' },
+];
+const DAY_SPANS: ReadonlyArray<{ column: string; owner: 'InvoiceKey' }> = [
+  { column: 'PostingToPaymentDays', owner: 'InvoiceKey' },
+  { column: 'RequestToPaymentDays', owner: 'InvoiceKey' },
+];
+
+/** One stored row: every column of the family but the company, with the durations of its own path. */
+export type ChainRow = Record<string, string | number | null> & { ChainKey: string; ChainDate: string };
+
+/** Paths -> rows of the snapshot. A step without a timestamp is null. */
+export function chainRows(paths: readonly CyclePathRow[]): ChainRow[] {
+  return paths.map((p) => {
+    const { request: r, order: o, invoice: i } = p;
+    const receivedAt = o?.receipt?.at ?? null;
+    const paidDay = i?.payment?.day ?? null;
+    const times: Record<string, [string | null | undefined, string | null | undefined]> = {
+      RequestApproval: [r?.createdAt, r?.authorizedAt],
+      RequestToOrder: [r?.authorizedAt, o?.createdAt],
+      OrderApproval: [o?.sapsend ? o.createdAt : null, o?.authorizedAt],
+      OrderToReceipt: [o?.authorizedAt, receivedAt],
+      OrderToInvoice: [o?.authorizedAt, i?.createdAt],
+      ReceiptToInvoice: [receivedAt, i?.createdAt],
+      InvoiceApproval: [i?.createdAt, i?.authorizedAt],
+      InvoicePosting: [i?.authorizedAt, i?.postedAt],
+      FullCycle: [r?.createdAt, i?.postedAt],
+    };
+    const spans: Record<string, number | null> = {};
+    for (const { name } of SPANS) {
+      const [from, to] = times[name];
+      spans[`${name}Hours`] = hoursBetween(from ?? null, to ?? null);
+      spans[`${name}Days`] = daysBetween(from ?? null, to ?? null);
+    }
+    return {
+      ChainKey: [r?.key, o?.key, i?.key].map((k) => k ?? '').join('|'),
+      ChainDate: p.day,
+      ChainLabel: [r?.label, o?.label, i?.label].filter(Boolean).join(' › ').slice(0, 200),
+      CurrentStep: stepOf(p),
+      Origin: originOf(p),
+      Requester: r?.person ?? o?.person ?? i?.person ?? null,
+      Buyer: o?.buyer ?? null,
+      OrderApprover: o?.approver ?? null,
+      InvoiceApprover: i?.approver ?? null,
+      Supplier: i?.supplier ?? o?.supplier ?? null,
+      RequestLabel: r?.label ?? null,
+      OrderLabel: o?.label ?? null,
+      ReceiptLabel: o?.receipt?.label ?? null,
+      InvoiceLabel: i?.label ?? null,
+      CreditNoteLabel: i?.creditNote?.label ?? null,
+      PaymentLabel: i?.payment?.label ?? null,
+      RequestCreatedAt: r?.createdAt ?? null,
+      RequestAuthorizedAt: r?.authorizedAt ?? null,
+      OrderCreatedAt: o?.createdAt ?? null,
+      OrderAuthorizedAt: o?.authorizedAt ?? null,
+      ReceivedAt: receivedAt,
+      InvoiceCreatedAt: i?.createdAt ?? null,
+      InvoiceAuthorizedAt: i?.authorizedAt ?? null,
+      InvoicePostedAt: i?.postedAt ?? null,
+      CreditNoteAt: i?.creditNote?.at ?? null,
+      PaidAt: paidDay,
+      RequestKey: r?.key ?? null,
+      OrderKey: o?.key ?? null,
+      InvoiceKey: i?.key ?? null,
+      ReceivedOrderKey: o?.receipt ? o.key : null,
+      PaidInvoiceKey: i?.payment ? i.key : null,
+      ...spans,
+      PostingToPaymentDays: daysBetween(i?.postedAt ?? null, paidDay),
+      RequestToPaymentDays: daysBetween(r?.createdAt ?? null, paidDay),
+    };
+  });
+}
+
+/** Text columns that show NO_RECORD when they are empty. */
+const TEXT_COLUMNS = [
+  'Requester', 'Buyer', 'OrderApprover', 'InvoiceApprover', 'Supplier', 'RequestLabel', 'OrderLabel', 'ReceiptLabel', 'InvoiceLabel', 'CreditNoteLabel', 'PaymentLabel',
+  'RequestCreatedAt', 'RequestAuthorizedAt', 'OrderCreatedAt', 'OrderAuthorizedAt', 'ReceivedAt', 'InvoiceCreatedAt', 'InvoiceAuthorizedAt', 'InvoicePostedAt', 'CreditNoteAt', 'PaidAt',
+] as const;
+
+/**
+ * Stored rows of one company inside the window -> rows keyed by PURCHASE_CYCLE_COLUMNS. The
+ * once-per-document rule runs here, after the window, so the row that keeps the duration of a
+ * document is always one of the rows shown.
+ */
+export function purchaseCycleRows(chains: readonly ChainRow[], company: { id: number; name: string }, window: { from: string; to: string }, asOf: string | null = null): Array<Record<string, unknown>> {
   const seen = new Set<string>();
-  const once = (key: string | undefined): boolean => {
-    if (!key || seen.has(key)) return false;
-    seen.add(key);
+  const owns = (key: string | number | null) => {
+    if (!key || seen.has(String(key))) return false;
+    seen.add(String(key));
     return true;
   };
-  return paths
-    .filter((p) => p.day >= window.from && p.day <= window.to)
-    .map((p) => {
-      const { request: r, order: o, invoice: i } = p;
-      const ownRequest = once(r?.key);
-      const ownOrder = once(o?.key);
-      const ownInvoice = once(i?.key);
-      const receivedAt = o?.receipt?.at ?? null;
-      const paidDay = i?.payment?.day ?? null;
-      const span = (own: boolean, name: string, from: string | null | undefined, to: string | null | undefined) => ({
-        [`${name}Hours`]: own ? hoursBetween(from ?? null, to ?? null) : null,
-        [`${name}Days`]: own ? daysBetween(from ?? null, to ?? null) : null,
-      });
-      return {
-        CompanyId: company.id,
-        CompanyName: company.name,
-        ChainDate: p.day,
-        ChainLabel: [r?.label, o?.label, i?.label].filter(Boolean).join(' › '),
-        CurrentStep: stepOf(p),
-        Origin: originOf(p),
-        Requester: r?.person ?? o?.person ?? i?.person ?? NO_RECORD,
-        Buyer: o?.buyer ?? NO_RECORD,
-        OrderApprover: o?.approver ?? NO_RECORD,
-        InvoiceApprover: i?.approver ?? NO_RECORD,
-        Supplier: i?.supplier ?? o?.supplier ?? NO_RECORD,
-        RequestLabel: r?.label ?? NO_RECORD,
-        OrderLabel: o?.label ?? NO_RECORD,
-        ReceiptLabel: o?.receipt?.label ?? NO_RECORD,
-        InvoiceLabel: i?.label ?? NO_RECORD,
-        CreditNoteLabel: i?.creditNote?.label ?? NO_RECORD,
-        PaymentLabel: i?.payment?.label ?? NO_RECORD,
-        RequestCreatedAt: r?.createdAt ?? NO_RECORD,
-        RequestAuthorizedAt: r?.authorizedAt ?? NO_RECORD,
-        OrderCreatedAt: o?.createdAt ?? NO_RECORD,
-        OrderAuthorizedAt: o?.authorizedAt ?? NO_RECORD,
-        ReceivedAt: receivedAt ?? NO_RECORD,
-        InvoiceCreatedAt: i?.createdAt ?? NO_RECORD,
-        InvoiceAuthorizedAt: i?.authorizedAt ?? NO_RECORD,
-        InvoicePostedAt: i?.postedAt ?? NO_RECORD,
-        CreditNoteAt: i?.creditNote?.at ?? NO_RECORD,
-        PaidAt: paidDay ?? NO_RECORD,
-        RequestKey: r?.key ?? null,
-        OrderKey: o?.key ?? null,
-        InvoiceKey: i?.key ?? null,
-        ...span(ownRequest, 'RequestApproval', r?.createdAt, r?.authorizedAt),
-        ...span(ownOrder, 'RequestToOrder', r?.authorizedAt, o?.createdAt),
-        ...span(ownOrder, 'OrderApproval', o?.sapsend ? o.createdAt : null, o?.authorizedAt),
-        ...span(ownOrder, 'OrderToReceipt', o?.authorizedAt, receivedAt),
-        ...span(ownInvoice, 'OrderToInvoice', o?.authorizedAt, i?.createdAt),
-        ...span(ownInvoice, 'InvoiceApproval', i?.createdAt, i?.authorizedAt),
-        ...span(ownInvoice, 'InvoicePosting', i?.authorizedAt, i?.postedAt),
-        ...span(ownInvoice, 'FullCycle', r?.createdAt, i?.postedAt),
-        PostingToPaymentDays: ownInvoice ? daysBetween(i?.postedAt ?? null, paidDay) : null,
-        RequestToPaymentDays: ownInvoice ? daysBetween(r?.createdAt ?? null, paidDay) : null,
-      };
+  const freshness = `${company.name}: ${asOf ?? NO_RECORD}`;
+  return chains
+    .filter((c) => c.ChainDate >= window.from && c.ChainDate <= window.to)
+    .map((c) => {
+      const row: Record<string, unknown> = { ...c, CompanyId: company.id, CompanyName: company.name, Freshness: freshness };
+      const own = { RequestKey: owns(c.RequestKey), OrderKey: owns(c.OrderKey), InvoiceKey: owns(c.InvoiceKey) };
+      for (const { name, owner } of SPANS) {
+        if (own[owner]) continue;
+        row[`${name}Hours`] = null;
+        row[`${name}Days`] = null;
+      }
+      for (const { column, owner } of DAY_SPANS) if (!own[owner]) row[column] = null;
+      for (const t of TEXT_COLUMNS) row[t] = c[t] ?? NO_RECORD;
+      return row;
     });
 }
 
@@ -756,17 +817,92 @@ export const PURCHASE_CYCLE_COLUMNS: readonly CycleColumn[] = [
   dim('InvoicePostedAt', 'Fecha y hora de contabilización de la factura en SAP'),
   dim('CreditNoteAt', 'Fecha y hora de la primera nota crédito'),
   dim('PaidAt', 'Fecha del primer pago (SAP no guarda la hora)'),
+  dim('Freshness', 'Empresa y hora de la última actualización de sus datos'),
   dim('RequestKey', 'Solicitud única, para contar'),
   dim('OrderKey', 'Orden única, para contar'),
   dim('InvoiceKey', 'Factura única, para contar'),
+  dim('ReceivedOrderKey', 'Orden única con entrada de mercancía, para contar'),
+  dim('PaidInvoiceKey', 'Factura única con pago, para contar'),
   ...span('RequestApproval', 'de la creación a la autorización de la solicitud'),
   ...span('RequestToOrder', 'de la autorización de la solicitud a la creación de la orden'),
   ...span('OrderApproval', 'de la creación a la autorización de la orden'),
   ...span('OrderToReceipt', 'de la autorización de la orden a la primera entrada de mercancía'),
   ...span('OrderToInvoice', 'de la autorización de la orden a la creación de la factura'),
+  ...span('ReceiptToInvoice', 'de la primera entrada de mercancía a la creación de la factura'),
   ...span('InvoiceApproval', 'de la creación a la autorización de la factura'),
   ...span('InvoicePosting', 'de la autorización a la contabilización de la factura'),
   ...span('FullCycle', 'de la creación de la solicitud a la contabilización de la factura'),
   { name: 'PostingToPaymentDays', typeName: 'decimal', description: 'Días hábiles de Colombia: de la contabilización de la factura al primer pago' },
   { name: 'RequestToPaymentDays', typeName: 'decimal', description: 'Días hábiles de Colombia: de la creación de la solicitud al primer pago' },
 ];
+
+// ---------------------------------------------------------------------------
+// Mirror of the documents (what the job keeps to read only the changes)
+// ---------------------------------------------------------------------------
+
+export const MIRROR_KINDS = [
+  { kind: 'requestDrafts', entity: 'Drafts', lines: null },
+  { kind: 'orderDrafts', entity: 'Drafts', lines: 'orderDraftLines' },
+  { kind: 'invoiceDrafts', entity: 'Drafts', lines: 'invoiceDraftLines' },
+  { kind: 'requests', entity: 'PurchaseRequests', lines: null },
+  { kind: 'orders', entity: 'PurchaseOrders', lines: 'orderLines' },
+  { kind: 'receipts', entity: 'PurchaseDeliveryNotes', lines: 'receiptLines' },
+  { kind: 'invoices', entity: 'PurchaseInvoices', lines: 'invoiceLines' },
+  { kind: 'creditNotes', entity: 'PurchaseCreditNotes', lines: 'creditNoteLines' },
+  { kind: 'payments', entity: 'VendorPayments', lines: null },
+] as const;
+export type MirrorKind = (typeof MIRROR_KINDS)[number]['kind'];
+
+export interface MirrorDoc {
+  kind: MirrorKind;
+  entry: number;
+  docNum: number | null;
+  /** JSON {h: header without empty fields, b: [[base type, base entry]]}. */
+  payload: string;
+}
+
+/**
+ * Service Layer answers -> documents to store. `seal` replaces the free note of an invoice
+ * approval by a fingerprint: the note is not needed (only its equality), so it is never copied.
+ */
+export function toMirror(kind: MirrorKind, headers: ReadonlyArray<CycleHeader | CyclePayment>, lines: readonly CycleLineRow[], seal: (text: string) => string): MirrorDoc[] {
+  const def = MIRROR_KINDS.find((k) => k.kind === kind)!;
+  const byEntry = linesByEntry(lines, def.entity);
+  const out = new Map<number, MirrorDoc>();
+  for (const raw of headers) {
+    const entry = Number(raw.DocEntry);
+    if (!Number.isInteger(entry)) continue;
+    const h: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(raw)) if (v !== null && v !== '' && !k.includes('odata')) h[k] = v;
+    if (kind === 'payments') h.PaymentInvoices = ((raw as CyclePayment).PaymentInvoices ?? []).map((p) => ({ DocEntry: p.DocEntry, InvoiceType: p.InvoiceType }));
+    const approval = text(h.U_SEND_Transability);
+    if (approval) h.U_SEND_Transability = `${/^[^:]*:[^:]*:[^:]*/.exec(approval)?.[0].slice(0, 120) ?? ''}: ${seal(approval)}`;
+    const seen = new Set<string>();
+    const bases: Array<[number, number]> = [];
+    for (const l of byEntry.get(entry) ?? []) {
+      const base: [number, number] = [Number(l.BaseType), Number(l.BaseEntry)];
+      if (!(base[0] > 0) || !(base[1] > 0) || seen.has(base.join())) continue;
+      seen.add(base.join());
+      bases.push(base);
+    }
+    out.set(entry, { kind, entry, docNum: raw.DocNum ?? null, payload: JSON.stringify({ h, b: bases }) });
+  }
+  return [...out.values()];
+}
+
+/** Stored documents of one company -> input of buildCyclePaths. */
+export function fromMirror(docs: ReadonlyArray<Pick<MirrorDoc, 'kind' | 'payload'>>): CycleInput {
+  const input: CycleInput = {
+    requestDrafts: [], orderDrafts: [], orderDraftLines: [], invoiceDrafts: [], invoiceDraftLines: [], requests: [], orders: [], orderLines: [],
+    receipts: [], receiptLines: [], invoices: [], invoiceLines: [], creditNotes: [], creditNoteLines: [], payments: [],
+  };
+  const defs = new Map(MIRROR_KINDS.map((k) => [k.kind as string, k]));
+  for (const d of docs) {
+    const def = defs.get(d.kind);
+    if (!def) continue;
+    const { h, b } = JSON.parse(d.payload) as { h: CycleHeader; b: Array<[number, number]> };
+    (input[def.kind] as CycleHeader[]).push(h);
+    if (def.lines) for (const [BaseType, BaseEntry] of b) input[def.lines].push({ [def.entity]: { DocEntry: h.DocEntry }, [`${def.entity}/DocumentLines`]: { BaseType, BaseEntry } });
+  }
+  return input;
+}

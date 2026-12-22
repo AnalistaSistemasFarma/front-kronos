@@ -1,23 +1,31 @@
 import { readFileSync } from 'node:fs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildCyclePaths,
+  chainRows,
   cycleLoadFrom,
   cyclePaths,
   daysBetween,
+  fromMirror,
   hoursBetween,
+  MIRROR_KINDS,
   NO_RECORD,
   parseInvoiceApproval,
   parseOrderApproval,
   purchaseCycleRows,
   rewrittenEntries,
+  toMirror,
   unifyPeople,
+  type ChainRow,
   type CycleHeader,
   type CycleInput,
   type CycleLineRow,
+  type MirrorDoc,
 } from '../purchase-cycle';
 import { familyColumnNames } from '../sap-documents';
-import { buildCatalogSource, clearCycleCache, type CatalogSapDeps } from '../source-factory';
+import { historyFrom, localDay, refreshPurchaseCycle, type CycleStore, type CycleSyncState } from '../purchase-cycle-job';
+import { CHAIN_COLUMNS } from '../purchase-cycle-columns';
+import { buildCatalogSource, type CatalogCycleDeps, type CatalogSapDeps } from '../source-factory';
 import { baseCatalogEntry } from '../entry';
 import { checkSourceConfig } from '../validate';
 import { aggregate, effectiveModel, isMissing, pivot } from '../../my-dashboards/model';
@@ -69,7 +77,7 @@ function chain(): CycleInput {
 }
 const WINDOW = { from: '2026-12-01', to: '2026-12-22' };
 const COMPANY = { id: 3, name: 'OLP' };
-const rowsOf = (input: CycleInput, window = WINDOW) => purchaseCycleRows(buildCyclePaths(input, 3), COMPANY, window);
+const rowsOf = (input: CycleInput, window = WINDOW) => purchaseCycleRows(chainRows(buildCyclePaths(input, 3)), COMPANY, window);
 
 describe('purchase cycle: timestamps written by SAPSEND', () => {
   it('order approval text: person and timestamp', () => {
@@ -211,47 +219,46 @@ describe('purchase_cycle through the catalog', () => {
   const window = { from: '2026-12-01', to: '2026-12-22' };
   const columns = familyColumnNames('purchase_cycle');
 
-  function make(maxFacts = 1000) {
-    const names = Object.entries(cyclePaths(cycleLoadFrom(window.from)));
-    const getAll = vi.fn(async (companyId: number, path: string) => {
-      const name = names.find(([, p]) => p === path)?.[0] as keyof CycleInput;
-      return companyId === 3 ? chain()[name] : [];
-    });
-    const sap: CatalogSapDeps = { enabled: true, companies: async () => [{ id: 1, name: 'FARMA' }, { id: 3, name: 'OLP' }, { id: 8, name: 'GSS' }], getAll: getAll as unknown as CatalogSapDeps['getAll'] };
-    const config = checkSourceConfig({ ...seededConfig('2026-12-22-data-catalog-purchase-cycle-TEST.sql'), maxFacts }, columns).config;
-    const built = buildCatalogSource(config, new Set(columns.map((c) => c.toLowerCase())), { exec: vi.fn(), departmentsOf: async () => [], sap, now: () => new Date('2026-12-22T15:00:00Z') });
-    return { built, getAll, entry: baseCatalogEntry(entry, built) };
+  const stored: Record<number, ChainRow[]> = { 3: chainRows(buildCyclePaths(chain(), 3)), 8: [] };
+
+  function make() {
+    const getAll = vi.fn();
+    const read = vi.fn<CatalogCycleDeps['read']>(async (ids) => ids.filter((i) => stored[i]).map((i) => ({ companyId: i, refreshedAt: new Date('2026-12-22T14:15:00Z'), rows: stored[i] })));
+    const sap: CatalogSapDeps = { enabled: true, companies: async () => [{ id: 1, name: 'FARMA' }, { id: 3, name: 'OLP' }, { id: 8, name: 'GSS' }], getAll };
+    const config = checkSourceConfig(seededConfig('2026-12-22-data-catalog-purchase-cycle-TEST.sql'), columns).config;
+    const built = buildCatalogSource(config, new Set(columns.map((c) => c.toLowerCase())), { exec: vi.fn(), departmentsOf: async () => [], sap, cycle: { read }, now: () => new Date('2026-12-22T15:00:00Z') });
+    return { built, getAll, read, entry: baseCatalogEntry(entry, built) };
   }
-  beforeEach(() => clearCycleCache());
 
   it('the TEST and PROD seeds are valid against the columns of the family and declare the same fields', () => {
     const test = seededConfig('2026-12-22-data-catalog-purchase-cycle-TEST.sql');
     const check = checkSourceConfig(test, columns);
     expect(check.errors).toEqual([]);
     expect(check.warnings).toEqual([]);
-    expect(test.fields).toHaveLength(46);
+    expect(test.fields).toHaveLength(51);
     expect(seededConfig('2026-12-22-data-catalog-purchase-cycle-PROD.sql').fields).toEqual(test.fields);
   });
 
-  it('company isolation: a company of another viewer is never read nor served from the shared cache', async () => {
-    const { built, getAll, entry: e } = make();
-    const mine = await built.definition.loadFacts!(viewer([3]), { window, lines: false }, e, undefined as never);
+  it('company isolation: only the companies of the viewer are asked for, and SAP is never read', async () => {
+    const { built, getAll, read, entry: e } = make();
+    const load = (ids: number[]) => built.definition.loadFacts!(viewer(ids), { window, lines: false }, e, undefined as never);
+    const mine = await load([3]);
     expect(mine.facts).toHaveLength(3);
-    expect(new Set(getAll.mock.calls.map((c) => c[0]))).toEqual(new Set([3]));
-    const reads = getAll.mock.calls.length;
-    const other = await built.definition.loadFacts!(viewer([8]), { window, lines: false }, e, undefined as never);
-    expect(other.facts).toEqual([]);
-    expect(getAll.mock.calls.slice(reads).every((c) => c[0] === 8)).toBe(true);
-    expect((await built.definition.loadFacts!(viewer([]), { window, lines: false }, e, undefined as never)).facts).toEqual([]);
-    // Same company again: served from the cache, without new reads.
-    const before = getAll.mock.calls.length;
-    await built.definition.loadFacts!(viewer([3]), { window, lines: false }, e, undefined as never);
-    expect(getAll.mock.calls.length).toBe(before);
+    expect(mine.refreshedAt).toBe(Date.parse('2026-12-22T14:15:00Z'));
+    expect(mine.facts[0].freshness).toBe('OLP: 2026-12-22 09:15');
+    expect((await load([8])).facts).toEqual([]);
+    expect((await load([])).facts).toEqual([]);
+    expect(read.mock.calls.map((c) => c[0])).toEqual([[3], [8], []]);
+    // Rows of another company returned by mistake are dropped.
+    read.mockResolvedValueOnce([{ companyId: 3, refreshedAt: new Date(), rows: stored[3] }, { companyId: 8, refreshedAt: new Date(), rows: [] }]);
+    expect((await load([8])).facts).toEqual([]);
+    expect(getAll).not.toHaveBeenCalled();
   });
 
-  it('a cut read is an error, not a set of false missing steps, and is not cached', async () => {
-    const { built, entry: e } = make(2);
-    await expect(built.definition.loadFacts!(viewer([3]), { window, lines: false }, e, undefined as never)).rejects.toThrow(/Acorte las fechas/);
+  it('a company without its first run marks the result as partial; none at all is an error', async () => {
+    const { built, entry: e } = make();
+    expect((await built.definition.loadFacts!(viewer([1, 3]), { window, lines: false }, e, undefined as never)).truncated).toBe(true);
+    await expect(built.definition.loadFacts!(viewer([1]), { window, lines: false }, e, undefined as never)).rejects.toThrow(/preparando/);
   });
 
   it('grouped views and pivot: a group without records is missing, not 0', async () => {
@@ -269,5 +276,150 @@ describe('purchase_cycle through the catalog', () => {
     expect(p.grandTotal).toBe(10.5);
     expect(p.rows.map((x) => x.key)).toEqual(['Orden sin factura', 'Factura contabilizada sin pago', 'Pagada']); // flow order
     expect(p.rows.filter((x) => isMissing(x.total))).toHaveLength(2);
+  });
+});
+
+describe('purchase cycle: background refresh', () => {
+  const names = Object.keys(EMPTY) as Array<keyof CycleInput>;
+
+  /** In-memory store with the same contract as the SQL one. */
+  function memoryStore() {
+    const docs = new Map<string, MirrorDoc>();
+    const chains = new Map<string, ChainRow>();
+    const states = new Map<number, CycleSyncState>();
+    const leases = new Set<number>();
+    const errors: string[] = [];
+    const store: CycleStore = {
+      async acquire(id) {
+        if (leases.has(id)) return null;
+        leases.add(id);
+        return { ...(states.get(id) ?? { sapDatabase: null, cursorDay: null, lastPayment: 0 }) };
+      },
+      async clear(id) {
+        for (const k of [...docs.keys()]) if (k.startsWith(`${id}|`)) docs.delete(k);
+        states.delete(id);
+      },
+      async upsertDocuments(id, list) {
+        let n = 0;
+        for (const d of list) {
+          const key = `${id}|${d.kind}|${d.entry}`;
+          if (docs.get(key)?.payload === d.payload) continue;
+          docs.set(key, d);
+          n += 1;
+        }
+        return n;
+      },
+      async pruneDocuments(id, kind, entries) {
+        const gone = [...docs].filter(([k, d]) => k.startsWith(`${id}|${kind}|`) && !entries.includes(d.entry));
+        gone.forEach(([k]) => docs.delete(k));
+        return gone.length;
+      },
+      readDocuments: async (id) => [...docs].filter(([k]) => k.startsWith(`${id}|`)).map(([, d]) => d),
+      async replaceChains(id, rows) {
+        chains.clear();
+        rows.forEach((r) => chains.set(`${id}|${r.ChainKey}`, r));
+        return rows.length;
+      },
+      async finish(id, _owner, state) {
+        states.set(id, state);
+        leases.delete(id);
+      },
+      async fail(id, _owner, error) {
+        leases.delete(id);
+        errors.push(error);
+      },
+    };
+    return { store, docs, chains, states, leases, errors };
+  }
+
+  function job(source: () => CycleInput, database = 'DB_A') {
+    const memory = memoryStore();
+    const paths: string[] = [];
+    let broken = '';
+    const deps = {
+      store: memory.store,
+      companies: async () => [{ id: 3, name: 'OLP', database }],
+      getAll: (async (_id: number, path: string) => {
+        paths.push(path);
+        if (broken && path.includes(broken)) throw new Error('SAP down');
+        const loadFrom = cycleLoadFrom(historyFrom('2026-12-22'));
+        const state = memory.states.get(3);
+        const all = [cyclePaths(loadFrom), ...(state ? [cyclePaths(loadFrom, { since: '2026-12-21', lastPayment: state.lastPayment })] : [])];
+        const name = names.find((n) => all.some((p) => p[n] === path))!;
+        return source()[name];
+      }) as never,
+      seal: (t: string) => `#${t.length}`,
+      owner: 'test',
+      now: () => new Date('2026-12-22T15:00:00Z'),
+    };
+    return { ...memory, deps, paths, breakOn: (p: string) => (broken = p) };
+  }
+
+  it('calendar: Colombian day and 24 months of history', () => {
+    expect(localDay(new Date('2026-12-23T03:00:00Z'))).toBe('2026-12-22');
+    expect(historyFrom('2026-12-22')).toBe('2025-01-01');
+  });
+
+  it('the stored documents rebuild the same chains, without the free note of the approval', () => {
+    const input = chain();
+    // An invoice of a receipt that has no order.
+    input.receipts.push({ DocEntry: 41, DocNum: 741, ...at('2026-12-05', '08:00') });
+    input.receiptLines.push(line('PurchaseDeliveryNotes', 41, -1, 0));
+    input.invoices.push({ DocEntry: 32, DocNum: 832, ...at('2026-12-06', '08:00') });
+    input.invoiceLines.push(line('PurchaseInvoices', 32, 20, 41));
+    expect(buildCyclePaths(input, 3)).toHaveLength(4);
+    const docs = MIRROR_KINDS.flatMap((k) => toMirror(k.kind, input[k.kind], k.lines ? input[k.lines] : [], (t) => `#${t.length}`));
+    expect(JSON.stringify(docs)).not.toContain('ok: total');
+    expect(chainRows(buildCyclePaths(fromMirror(docs), 3))).toEqual(chainRows(buildCyclePaths(input, 3)));
+  });
+
+  it('first run is full, the next one only asks for changes, and equal data writes nothing', async () => {
+    const j = job(chain);
+    const [first] = await refreshPurchaseCycle(j.deps);
+    expect(first).toMatchObject({ status: 'ok', stats: { mode: 'full', chains: 3 } });
+    expect(j.paths.every((p) => !p.includes('UpdateDate ge'))).toBe(true);
+    expect(j.states.get(3)).toEqual({ sapDatabase: 'DB_A', cursorDay: '2026-12-22', lastPayment: 62 });
+    j.paths.length = 0;
+    const [second] = await refreshPurchaseCycle(j.deps);
+    expect(second.stats).toMatchObject({ mode: 'incremental', changedDocuments: 0, changedChains: 0 });
+    expect(j.paths.filter((p) => !p.startsWith('VendorPayments')).every((p) => p.includes("UpdateDate ge '2026-12-21'"))).toBe(true);
+    expect(j.paths.find((p) => p.startsWith('VendorPayments'))).toContain('DocEntry gt 62');
+  });
+
+  it('an interrupted run keeps the cursor and the previous rows, and the next one repeats it', async () => {
+    const j = job(chain);
+    await refreshPurchaseCycle(j.deps);
+    const cursor = j.states.get(3);
+    j.breakOn('PurchaseInvoices?');
+    const [r] = await refreshPurchaseCycle(j.deps);
+    expect(r).toMatchObject({ status: 'error', error: 'SAP down' });
+    expect(j.states.get(3)).toBe(cursor);
+    expect(j.chains.size).toBe(3);
+    j.breakOn('');
+    expect((await refreshPurchaseCycle(j.deps))[0].status).toBe('ok');
+  });
+
+  it('a full run removes deleted drafts; another SAP database starts clean; a busy company is skipped', async () => {
+    let input = chain();
+    const j = job(() => input);
+    input.orderDrafts.push({ DocEntry: 9, DocNum: 9, ...at('2026-12-05', '08:00'), U_SEND_State: 'B' });
+    await refreshPurchaseCycle(j.deps);
+    expect(j.chains.size).toBe(4);
+    input = chain();
+    await refreshPurchaseCycle(j.deps, { mode: 'full' });
+    expect(j.chains.size).toBe(3);
+    const other = await refreshPurchaseCycle({ ...j.deps, companies: async () => [{ id: 3, name: 'OLP', database: 'DB_B' }] });
+    expect(other[0].stats?.mode).toBe('full');
+    j.leases.add(3);
+    expect((await refreshPurchaseCycle(j.deps))[0].status).toBe('busy');
+  });
+
+  it('the stored columns, the chain rows and the DDL are the same set', () => {
+    const row = chainRows(buildCyclePaths(chain(), 3))[0];
+    expect(CHAIN_COLUMNS.map((c) => c.name).sort()).toEqual(Object.keys(row).sort());
+    for (const file of ['TEST', 'PROD']) {
+      const ddl = readFileSync(`prisma/manual/2026-12-22-purchase-cycle-snapshot-${file}.sql`, 'utf8');
+      for (const c of CHAIN_COLUMNS) expect(ddl).toContain(` ${c.column} `.trimStart());
+    }
   });
 });
