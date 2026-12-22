@@ -12,12 +12,13 @@ export const dynamic = 'force-dynamic';
  *
  *   POST /api/chat/agent/projects/proposals
  *   Authorization: Bearer <llave del agente con scope "projects">
- *   { idConversation, items: [{ kind: 'tarea_crear' | 'tarea_editar', ... }] }
+ *   { idConversation, items: [{ kind: 'tarea_crear' | 'tarea_editar' | 'files_organize', ... }] }
  *
  * El modelo de una conversación del proyecto escribe sus propuestas en
  * ./trabajo/propuestas-cronograma.json; el PUENTE las lee y las entrega aquí con
- * su llave (el modelo nunca la ve). Solo tareas, y NADA se ejecuta: quedan
- * pendientes hasta que un dueño o editor las confirme en el Cronograma.
+ * su llave (el modelo nunca la ve). Solo tareas y organización de archivos, y
+ * NADA se ejecuta: quedan pendientes hasta que un dueño o editor las confirme en
+ * el Cronograma (tareas) o en Archivos (carpetas y movimientos).
  * Solo la llave del puente y solo conversaciones de proyectos donde ESTE agente
  * está designado; si no, 404.
  */

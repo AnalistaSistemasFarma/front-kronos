@@ -10,12 +10,14 @@
  * Dos orígenes:
  *   'puente' — el modelo de una conversación DEL PROYECTO escribe
  *              ./trabajo/propuestas-cronograma.json; el puente la entrega con
- *              su llave (el modelo nunca la ve). Solo tareas. La confirma
- *              cualquier dueño o editor.
+ *              su llave (el modelo nunca la ve). Solo tareas y la organización
+ *              de los archivos (carpetas y movimientos, ./file-proposal-rules).
+ *              La confirma cualquier dueño o editor.
  *   'mcp'    — un agente por kronos-mcp, con la CONCESIÓN de 24 h de una
  *              persona (chat_project_grant). La confirma SOLO esa persona.
  */
 import { esFechaIso, isTaskStatus, MAX_TASK_DESCRIPTION_CHARS, MAX_TASK_TITLE_CHARS, TASK_STATUS_LABELS } from './cronograma-rules';
+import { filesOrganizeSummary, validateFilesOrganize, type FilesOrganizePayload } from './file-proposal-rules';
 
 export const PROPOSAL_KINDS = [
   'tarea_crear',
@@ -24,6 +26,7 @@ export const PROPOSAL_KINDS = [
   'solicitud_desvincular',
   'conversacion_crear',
   'miembro_invitar',
+  'files_organize',
 ] as const;
 export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
 
@@ -34,10 +37,11 @@ export const PROPOSAL_KIND_LABELS: Record<ProposalKind, string> = {
   solicitud_desvincular: 'Quitar solicitud',
   conversacion_crear: 'Abrir conversación',
   miembro_invitar: 'Invitar miembro',
+  files_organize: 'Organizar archivos',
 };
 
-/** El puente solo propone tareas (crear o cambiar estado, avance o fechas). */
-export const PUENTE_KINDS: readonly ProposalKind[] = ['tarea_crear', 'tarea_editar'];
+/** El puente solo propone tareas (crear o cambiar estado, avance o fechas) y organizar los archivos. */
+export const PUENTE_KINDS: readonly ProposalKind[] = ['tarea_crear', 'tarea_editar', 'files_organize'];
 
 export type ProposalStatus = 'pendiente' | 'ejecutando' | 'confirmada' | 'rechazada' | 'vencida' | 'fallida';
 export type ProposalSource = 'puente' | 'mcp';
@@ -80,7 +84,8 @@ export type Payload =
   | { kind: 'solicitud_vincular'; idRequest: number }
   | { kind: 'solicitud_desvincular'; idRequest: number }
   | { kind: 'conversacion_crear'; agentCode: string; title: string | null }
-  | { kind: 'miembro_invitar'; email: string; role: 'editor' | 'reader' };
+  | { kind: 'miembro_invitar'; email: string; role: 'editor' | 'reader' }
+  | FilesOrganizePayload;
 
 const CORREO_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 
@@ -166,6 +171,8 @@ export function validarPropuesta(raw: unknown, permitidos: readonly ProposalKind
       if (r.role !== 'editor' && r.role !== 'reader') return { ok: false, error: 'El rol debe ser editor o lector.' };
       return { ok: true, value: { kind: 'miembro_invitar', email, role: r.role } };
     }
+    case 'files_organize':
+      return validateFilesOrganize(r);
   }
   return { ok: false, error: 'Propuesta inválida.' };
 }
@@ -204,6 +211,9 @@ export function resumenPropuesta(p: Payload, extra: { tituloTarea?: string | nul
       break;
     case 'miembro_invitar':
       s = `Invitar a ${p.email} como ${p.role === 'reader' ? 'lector' : 'editor'}`;
+      break;
+    case 'files_organize':
+      s = filesOrganizeSummary(p);
       break;
   }
   return s.length > MAX_PROPOSAL_SUMMARY_CHARS ? `${s.slice(0, MAX_PROPOSAL_SUMMARY_CHARS - 1)}…` : s;
