@@ -121,7 +121,14 @@ export async function GET(request: NextRequest) {
       await sapLogout(sap);
     }
   } catch (error) {
-    if (error instanceof SapError) return NextResponse.json({ error: error.friendly }, { status: error.status });
+    if (error instanceof SapError) {
+      console.warn('[sales] credit panel not available', error.status, error.message);
+      // 401 here is the SAP session, not the session of the user.
+      if (error.status === 401) {
+        return NextResponse.json({ error: 'SAP cerró la conexión antes de terminar la consulta. Pulse Reintentar para volver a consultar.' }, { status: 502 });
+      }
+      return NextResponse.json({ error: error.friendly }, { status: error.status });
+    }
     console.error('Error consultando cupo y cartera de la oferta:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
