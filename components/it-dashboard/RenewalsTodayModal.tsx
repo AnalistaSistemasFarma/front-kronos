@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Badge, Button, Group, Modal, Paper, Skeleton, Stack, Text, ThemeIcon } from '@mantine/core';
+import { Badge, Button, Group, Modal, Paper, ScrollArea, Skeleton, Stack, Text, ThemeIcon } from '@mantine/core';
 import { IconCalendarCheck, IconCalendarEvent } from '@tabler/icons-react';
+import { UPCOMING_RENEWAL_DAYS, splitRenewals } from '../../lib/it-dashboard/renewals';
 import { kindLabel, type SoftwareItem } from '../../lib/it-dashboard/software';
+import { formatDate } from './assetFormat';
 
 /** Color per software kind (keys are the stored values of it_software.kind). */
 const KIND_COLOR: Record<string, string> = Object.fromEntries([
@@ -17,11 +19,13 @@ const todayIso = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Ameri
 /**
  * Pop-up shown when the Dashboard TI opens (requested 2026-11-30): renewals of
  * software, certificates and domains due today, in every company, or
- * «No tiene renovaciones pendientes». Shown once per page load.
+ * «No tiene renovaciones pendientes». Below, a small box with the renewals of
+ * the next 7 days (2026-12-22). Shown once per page load.
  */
 export default function RenewalsTodayModal({ onOpenSoftware }: { onOpenSoftware: () => void }) {
   const [opened, setOpened] = useState(true);
   const [items, setItems] = useState<SoftwareItem[] | null>(null);
+  const [upcoming, setUpcoming] = useState<Array<SoftwareItem & { daysLeft: number }>>([]);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -30,9 +34,11 @@ export default function RenewalsTodayModal({ onOpenSoftware }: { onOpenSoftware:
       .then(async (res) => {
         const json = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error('load');
-        const today = todayIso();
-        const list = ((json.items ?? []) as SoftwareItem[]).filter((i) => (i.expirationDate ?? '').slice(0, 10) === today);
-        if (!cancelled) setItems(list);
+        const split = splitRenewals((json.items ?? []) as SoftwareItem[], todayIso());
+        if (!cancelled) {
+          setItems(split.today);
+          setUpcoming(split.upcoming);
+        }
       })
       .catch(() => {
         if (!cancelled) setFailed(true);
@@ -97,8 +103,50 @@ export default function RenewalsTodayModal({ onOpenSoftware }: { onOpenSoftware:
           ))}
         </Stack>
       )}
+      {items != null ? (
+        <Paper withBorder radius='md' p='sm' mt='md'>
+          <Group justify='space-between' mb={6} wrap='nowrap'>
+            <Text size='sm' fw={600}>
+              {`Próximos ${UPCOMING_RENEWAL_DAYS} días`}
+            </Text>
+            <Badge size='sm' variant='light' color={upcoming.length ? 'orange' : 'gray'}>
+              {upcoming.length}
+            </Badge>
+          </Group>
+          {upcoming.length === 0 ? (
+            <Text size='xs' c='dimmed'>
+              {`No hay renovaciones en los próximos ${UPCOMING_RENEWAL_DAYS} días.`}
+            </Text>
+          ) : (
+            <ScrollArea.Autosize mah={200} type='auto'>
+              <Stack gap={8}>
+                {upcoming.map((i) => (
+                  <Group key={i.id} justify='space-between' wrap='nowrap' gap='sm'>
+                    <Stack gap={0} style={{ minWidth: 0 }}>
+                      <Text size='sm' fw={500} truncate>
+                        {i.description}
+                      </Text>
+                      <Text size='xs' c='dimmed' truncate>
+                        {[kindLabel(i.kind), i.company].filter(Boolean).join(' · ')}
+                      </Text>
+                    </Stack>
+                    <Stack gap={0} align='flex-end' style={{ flexShrink: 0 }}>
+                      <Text size='xs' fw={600}>
+                        {i.daysLeft === 1 ? 'Mañana' : `En ${i.daysLeft} días`}
+                      </Text>
+                      <Text size='xs' c='dimmed'>
+                        {formatDate(i.expirationDate)}
+                      </Text>
+                    </Stack>
+                  </Group>
+                ))}
+              </Stack>
+            </ScrollArea.Autosize>
+          )}
+        </Paper>
+      ) : null}
       <Group justify='flex-end' mt='md' gap='xs'>
-        {hasItems ? (
+        {hasItems || upcoming.length > 0 ? (
           <Button
             variant='light'
             onClick={() => {
