@@ -56,7 +56,7 @@ export async function GET(req: Request) {
 
 /**
  * POST { companyId, action: 'add', kind, name, target } · { companyId, action: 'check' } · { companyId, action: 'import' }
- * POST { companyId, action: 'diagnose', id } → ping + traceroute of one service («Validar servicio»)
+ * POST { companyId, action: 'diagnose', id, ports? } → ping + traceroute (and ports) of one service («Validar servicio»)
  */
 export async function POST(req: Request) {
   try {
@@ -69,7 +69,7 @@ export async function POST(req: Request) {
     if (action === 'diagnose') {
       const id = positiveId(String(body?.id ?? ''));
       if (id == null) return NextResponse.json({ error: 'Servicio inválido.' }, { status: 400 });
-      const result = await diagnoseNocTarget(companyId, id);
+      const result = await diagnoseNocTarget(companyId, id, body?.ports === true);
       if (!result) return NextResponse.json({ error: 'Servicio no encontrado.' }, { status: 404 });
       return NextResponse.json({ diagnostic: result }, { headers: NO_STORE });
     }
