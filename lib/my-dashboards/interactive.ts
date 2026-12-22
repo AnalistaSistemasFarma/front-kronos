@@ -20,6 +20,7 @@ import type { PageFilterNode, PageNode, PageSourceNode } from './definition';
 import { collectFilterNodes, collectSourceNodes } from './definition';
 import {
   aggregate,
+  applyFilters,
   chronoOrder,
   declaredOrder,
   distinctValues,
@@ -988,7 +989,19 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
       const attempt = attempts.get(id)!;
       // Sources read company by company share their facts with the other blocks (and audit them once).
       const shared = Boolean(deps.slices && def.companySlices && def.staticRequest);
-      const runtime: SourceRuntime = shared ? { ...deps.runtime, sharedFacts: async (req) => factsFor(node.source, entry, req, attempt) } : deps.runtime;
+      // A list keeps its own months, but it follows the page filters on the fields it has.
+      const listModel = shared && def.model ? effectiveModel(def.model, entry.allowedColumns) : null;
+      const asked = filtersForBlock(state, id);
+      const usable = listModel ? validateFilters(listModel, asked.filter((f) => findDimension(listModel, f.dimension)?.filterable)) : [];
+      const runtime: SourceRuntime = shared
+        ? {
+            ...deps.runtime,
+            sharedFacts: async (req) => {
+              const set = factsFor(node.source, entry, req, attempt);
+              return usable.length ? { ...set, facts: applyFilters(set.facts, usable, null, null) } : set;
+            },
+          }
+        : deps.runtime;
       const leaf = await resolveSourceNode(viewer, node, { catalog: deps.catalog, allowedKeys: deps.allowedKeys, runtime, log: deps.log, pageId: deps.pageId });
       if (!shared) await deps.log({
         event: 'query',
@@ -1000,7 +1013,8 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
         durationMs: now() - started,
         detail: `${exportMode ? 'export ' : ''}static #${id} ${node.view} ${JSON.stringify(node.params)}`.slice(0, 400),
       });
-      const out: ResolvedBlock = { ...base, leaf, ignored: [...state.filters.map((f) => f.dimension), ...state.crossFilters.filter((c) => c.origin !== id).map((c) => c.dimension)] };
+      const applied = usable.map((f) => f.dimension);
+      const out: ResolvedBlock = { ...base, leaf, applied, ignored: asked.map((f) => f.dimension).filter((d) => !applied.includes(d)) };
       if (exportMode && leaf.kind === 'table') out.export = { columns: leaf.columns.map((c) => ({ label: c, numeric: false })), rows: leaf.rows };
       if (exportMode && leaf.kind === 'stat') out.export = { columns: [{ label: 'Indicador', numeric: false }, { label: 'Valor', numeric: false }], rows: [[leaf.label, leaf.value]] };
       if (exportMode && leaf.kind === 'chart') out.export = { columns: [{ label: 'Grupo', numeric: false }, { label: leaf.series[0]?.name ?? 'Valor', numeric: true }], rows: leaf.labels.map((l, i) => [l, leaf.series[0]?.values[i] ?? null]) };
@@ -1093,6 +1107,9 @@ export async function resolveInteractive(viewer: Viewer, root: PageNode, state: 
         if (!(error instanceof PendingFactsError)) throw error;
         wait = [error.group];
       }
+      // The facts may arrive between the attempt and this line (a static block answers later than it
+      // asked). A settled group does not change again: waiting for it would never end.
+      if (wait.some((g) => g.settled())) continue;
       const changes = wait.map((g) => ({ g, version: g.version() }));
       do {
         await orAborted(Promise.race(wait.map((g) => g.changed())));

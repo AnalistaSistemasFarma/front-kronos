@@ -3,7 +3,7 @@ import { installCatalogSources } from '../../data-catalog/registry-layer';
 import { buildCatalogSource, type CatalogSapDeps } from '../../data-catalog/source-factory';
 import { entriesForViewer, baseCatalogEntry } from '../../data-catalog/entry';
 import { familyColumnNames } from '../../data-catalog/sap-documents';
-import { field, requestsConfig } from '../../data-catalog/__tests__/fixtures';
+import { field, requestsConfig, VIEW_COLUMNS } from '../../data-catalog/__tests__/fixtures';
 import { parsePageDefinition } from '../definition';
 import { EMPTY_STATE, resolveInteractive, type DashboardEvent, type DashboardState, type InteractiveDeps } from '../interactive';
 import { createSliceLoader, SliceLoadError, type LaneLease, type SliceContext, type SliceLoader, type SliceLoaderDeps, type SliceStore } from '../loading/slice-loader';
@@ -470,5 +470,41 @@ describe('stored format', () => {
     const set = { facts: [{ a: 'x', n: 1.5, z: null }, { a: 'x', n: null, z: null }, { a: 'y', n: 0, z: null }], truncated: true, companyId: 3 };
     expect(unpackFacts(packFacts(set))).toEqual(set);
     expect(unpackFacts(packFacts({ facts: [], truncated: false, companyId: null }))).toEqual({ facts: [], truncated: false, companyId: null });
+  });
+});
+
+describe('a detail list and the page filters', () => {
+  const root = pageOf(['root = Stack([f, list])', 'f = Slicer("company", "Empresa")', 'list = SourceTable("purchase_orders", {view: "list", months: 12}, "Detalle")']);
+  const rowsOf = (r: Awaited<ReturnType<typeof resolveInteractive>>) => (r.blocks[0].leaf as { rows: unknown[] }).rows.length;
+
+  it('follows the filters on its own fields and says which ones it does not have', async () => {
+    const loader = loaderOf(memoryStore().store);
+    expect(rowsOf(await open(group, loader, { root }).result)).toBe(36);
+    const r = await open(group, loader, { root, state: { filters: [{ dimension: 'company', values: ['Ryan'] }, { dimension: 'process', values: ['x'] }] } }).result;
+    expect(rowsOf(r)).toBe(12);
+    expect(r.blocks[0]).toMatchObject({ applied: ['company'], ignored: ['process'] });
+  });
+});
+
+describe('a source loaded whole (not company by company)', () => {
+  it('its lists never wait for facts that already arrived, whatever the moment they arrive', async () => {
+    const whole = requestsConfig({ key: 'whole_source', overrideCode: false });
+    const row = { request_id: 1, subject: 's', request_label: '1', id_company: 1, company: 'Farma', status: 'Abierta', process: 'p', created_at: '2026-12-01', is_open: 1 };
+    const root = pageOf(['root = Stack([a, b, c])', 'a = SourceStat("whole_source", {view: "list"}, "Abiertas")', 'b = SourceTable("whole_source", {view: "list"}, "Detalle")', 'c = SourceStat("whole_source", {measure: "requests"}, "Total")']);
+    for (let turns = 0; turns < 40; turns++) {
+      const source = buildCatalogSource(whole, new Set(VIEW_COLUMNS), {
+        exec: async () => {
+          for (let i = 0; i < turns; i++) await Promise.resolve();
+          return [row];
+        },
+        departmentsOf: async () => [],
+        now: () => TODAY,
+      });
+      installCatalogSources('s1', new Map([['whole_source', source]]));
+      const entry = baseCatalogEntry({ ...rawEntry, key: 'whole_source' }, source);
+      const { result } = open(group, loaderOf(memoryStore().store), { root, catalog: new Map([['whole_source', entry]]), allowedKeys: new Set(['whole_source']) });
+      const ended = await Promise.race([result.then((r) => r.blocks.length), new Promise((r) => setTimeout(() => r(`stuck after ${turns} turns`), 300))]);
+      expect(ended).toBe(3);
+    }
   });
 });
