@@ -32,8 +32,7 @@ export function requestTexts(d: DraftLike) {
 }
 
 /** Crea la solicitud de la oferta con el flujo «Oferta de venta» (sus tareas quedan creadas; el flujo
- *  no arranca hasta que se llamen las Tareas SAP con el enlace).
- *  Temporary block: saving a draft is allowed and startOfferFlow checks before sending, so it is not checked here. */
+ *  no arranca hasta que se llamen las Tareas SAP con el enlace). */
 export async function createOfferRequest(companyId: number, userId: string, processId: number, d: DraftLike): Promise<number> {
   const t = requestTexts(d);
   const { id_request } = await createGeneralRequest({
@@ -44,7 +43,7 @@ export async function createOfferRequest(companyId: number, userId: string, proc
     createdby: userId,
     url: `/process/sales?companyId=${companyId}&docEntry=${d.DocEntry}`,
     formValues: [],
-    allowBlocked: true,
+    allowBlocked: true, // saving a draft is allowed; startOfferFlow checks the block before sending
   });
   return id_request;
 }
