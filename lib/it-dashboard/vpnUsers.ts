@@ -68,6 +68,7 @@ export function parseVpnState(value: unknown): boolean | null {
 
 const companyKey = (v: unknown) =>
   norm(v)
+    // eslint-disable-next-line security/detect-unsafe-regex -- only single optional characters, no unbounded quantifier
     .replace(/\bs\.?\s?a\.?(\s?s\.?)?$/, '')
     .replace(/[^a-z0-9]/g, '');
 

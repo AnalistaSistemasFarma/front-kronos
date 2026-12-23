@@ -161,6 +161,7 @@ export const DEFAULT_CERT_PORT = 443;
 
 /** Splits «host» or «host:port» (certificates on other ports, 2026-12-22). Null when not valid. */
 export function parseCertTarget(value: string): { host: string; port: number } | null {
+  // eslint-disable-next-line security/detect-unsafe-regex -- anchored, one bounded optional group, linear
   const m = /^([^:]+)(?::(\d{1,5}))?$/.exec(value);
   if (!m || !isValidHost(m[1])) return null;
   const port = m[2] ? Number(m[2]) : DEFAULT_CERT_PORT;
