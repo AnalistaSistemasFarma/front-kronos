@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Agent consumption collector: one per fleet Mac. Replace __HOME__ with the home of the user of the Mac. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.gss.agent-usage</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>__HOME__/.agent-usage/agent_usage_collector.py</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict><key>HOME</key><string>__HOME__</string></dict>
+  <key>StartInterval</key><integer>300</integer>
+  <key>RunAtLoad</key><true/>
+  <key>ProcessType</key><string>Background</string>
+  <key>LowPriorityIO</key><true/>
+  <key>Nice</key><integer>10</integer>
+  <key>StandardOutPath</key><string>__HOME__/.agent-usage/collector.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/.agent-usage/collector.log</string>
+</dict>
+</plist>

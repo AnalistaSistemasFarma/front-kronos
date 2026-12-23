@@ -38,7 +38,11 @@ export type WarningRule =
   // Capacity (lib/system-metrics/capacity.ts): 1-minute head-blocker capture and weekly report.
   | 'sql-head-blocker'
   | 'sql-open-tx'
-  | 'capacity-weekly';
+  | 'capacity-weekly'
+  // Consumption of the AI agents (lib/agent-usage/report.ts).
+  | 'agent-account'
+  | 'agent-usage'
+  | 'agent-memory';
 
 /** Una fila de system_metric_sample (un proceso de Kronos, un minuto). */
 export type WatchSample = {
@@ -140,6 +144,9 @@ export const WATCH_LIST: Array<{ rule: WarningRule; label: string }> = [
   { rule: 'sap-consulta', label: 'SAP: consulta corriendo más de 5 minutos' },
   { rule: 'sap-vista-timeouts', label: 'SAP: una vista *B1SLQuery con 3 o más timeouts en 15 minutos' },
   { rule: 'sap-sl-handles', label: 'Service Layer: un nodo con más de 5.000 handles (crítico desde 6.000)' },
+  { rule: 'agent-account', label: 'Agentes: una cuenta de Claude con más del 80 % del cupo semanal (crítico desde 95 %)' },
+  { rule: 'agent-usage', label: 'Agentes: un agente consume en 24 horas más de 3 veces su promedio diario' },
+  { rule: 'agent-memory', label: 'Agentes: un agente usa más del doble de su memoria habitual' },
 ];
 
 const MINUTE = 60_000;

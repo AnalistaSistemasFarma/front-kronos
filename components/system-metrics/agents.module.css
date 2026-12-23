@@ -1,0 +1,117 @@
+/* Tab «Agentes» of the Monitor del sistema. Colors come from the variables of monitor.module.css. */
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.table th,
+.table td {
+  padding: 10px 8px;
+  text-align: right;
+  border-bottom: 1px solid var(--sm-hairline);
+  white-space: nowrap;
+}
+
+.table th:first-child,
+.table td:first-child {
+  text-align: left;
+  white-space: normal;
+  min-width: 130px;
+}
+
+.table tbody tr {
+  cursor: pointer;
+}
+
+.table tbody tr:hover {
+  background: var(--sm-fill);
+}
+
+.sort {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sm-muted);
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+.sortActive {
+  color: var(--sm-info-ink);
+}
+
+.agent {
+  font: inherit;
+  font-weight: 600;
+  color: var(--sm-text);
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sub {
+  color: var(--sm-muted);
+  font-size: 12px;
+}
+
+.bar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--sm-fill-strong);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 3px;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.stats b {
+  display: block;
+  font-size: 18px;
+}
+
+.phoneSort {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .wide {
+    display: none;
+  }
+
+  .phoneSort {
+    display: block;
+    margin-bottom: 12px;
+  }
+}
