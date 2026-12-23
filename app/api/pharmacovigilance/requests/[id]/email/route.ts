@@ -7,7 +7,7 @@ import { authOptions } from '../../../../auth/[...nextauth]/route';
 import { prisma } from '../../../../../../lib/prisma';
 import { correoDeps } from '../../../../../../lib/correo/runtime';
 import { readClientOrigin } from '../../../../../../lib/sgc/clientOrigin';
-import { getCorreoContext, mailRateLimit, type CorreoContext } from '../../../../correo/_lib/context';
+import { getCorreoContext, mailRateLimit, type CorreoContext } from '../../../../correo/_lib/context'; // english-check-ignore: existing Correo module type
 import { loadProgramMailbox, sharedMailboxAccess } from '../../../../../../lib/pharmacovigilance/mailbox';
 import { caseAccess } from '../../../../../../lib/pharmacovigilance/caseDetail';
 import {

@@ -46,7 +46,7 @@ export interface CorreoContext {
   ip: string | null;
 }
 
-/** 429 si la persona superó el límite del grupo, o null si puede seguir (también para el buzón compartido de vigilancia). */
+/** 429 when the person went over the group limit, or null to go on (also used for the vigilance shared mailbox). */
 export function mailRateLimit(bucket: CorreoRateBucket, idUser: string): NextResponse | null {
   const decision = limiter.check(`${bucket}:${idUser}`, CORREO_RATE_RULES[bucket], Date.now());
   if (decision.allowed) return null;

@@ -83,6 +83,6 @@ export function sharedMailboxAccess(box: ProgramMailbox, actor: { idUser: string
     nombre: actor.name || `${VIGILANCE_PROGRAMS[box.program].label} · ${box.company}`,
     email: box.mailbox,
     empresas: [company],
-    empresasSolicitud: [company],
+    empresasSolicitud: [company], // english-check-ignore: existing AccesoCorreo field
   };
 }
