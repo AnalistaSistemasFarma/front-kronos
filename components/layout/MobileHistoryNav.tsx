@@ -27,8 +27,13 @@ export default function MobileHistoryNav() {
   const pending = useRef<PendingMove>(null);
   const fromPopState = useRef(false);
 
+  // Navigation API `currententrychange` can fire during React's insertion/commit phase
+  // (App Router). Scheduling setState there triggers "useInsertionEffect must not schedule
+  // updates"; always defer the button state to a microtask.
   const refresh = useCallback(() => {
-    setAvailable(historyAvailability(readNavigation(), window.history.length, stepsBack.current));
+    queueMicrotask(() => {
+      setAvailable(historyAvailability(readNavigation(), window.history.length, stepsBack.current));
+    });
   }, []);
 
   // Every route change: update the fallback counter, then the buttons.
