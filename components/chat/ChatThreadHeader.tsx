@@ -87,6 +87,7 @@ export default function ChatThreadHeader({
     const container = root?.parentElement;
     if (!root || !container) return;
     let lastTop = 0;
+    let lastHeight = 0;
     let lastUserInput = 0;
     const markInput = () => {
       lastUserInput = Date.now();
@@ -99,6 +100,11 @@ export default function ChatThreadHeader({
       const top = target.scrollTop;
       const delta = top - lastTop;
       lastTop = top;
+      // The thread got taller or shorter (a panel over the composer opened or closed): the browser moved
+      // the scroll, not the person. Hiding here left a phone without the back button.
+      const resized = target.clientHeight !== lastHeight;
+      lastHeight = target.clientHeight;
+      if (resized) return;
       if (Date.now() - lastUserInput > USER_INPUT_WINDOW_MS || Math.abs(delta) < SCROLL_THRESHOLD) return;
       // Juan (2026-12-07): scrolling UP (reading older messages) hides it;
       // scrolling DOWN (back toward the newest) brings it back.

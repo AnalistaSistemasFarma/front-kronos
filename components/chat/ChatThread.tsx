@@ -1851,7 +1851,12 @@ export default function ChatThread({
           </Alert>
         ) : null}
         {(esHiloDirecto || enProyecto) && idHiloAbierto !== null ? (
-          <MeetingRecorder key={idHiloAbierto} conversationId={idHiloAbierto} />
+          <MeetingRecorder
+            key={idHiloAbierto}
+            conversationId={idHiloAbierto}
+            onScreen={active}
+            returnHref={esHiloDirecto && agent?.code ? `/process/chat?agent=${encodeURIComponent(agent.code)}` : undefined}
+          />
         ) : null}
         <ChatComposer
           voiceConversationId={!enProyecto && agent?.code === 'duo' ? thread.conversation?.id : undefined}
