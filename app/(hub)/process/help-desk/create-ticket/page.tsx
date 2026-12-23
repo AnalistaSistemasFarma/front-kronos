@@ -79,6 +79,9 @@ interface ConsultResponse {
   companies: CompanyData[];
 }
 
+/** Cases drawn per page: drawing every case at once made the filters slow. */
+const TICKETS_PAGE_SIZE = 50;
+
 function TicketsBoard() {
   const { data: session, status } = useSession();
   const router = useRouter();
@@ -860,6 +863,7 @@ function TicketsBoard() {
           <HelpDeskCasesTable
             tickets={displayedTickets}
             showRequester
+            pageSize={TICKETS_PAGE_SIZE}
             emptyMessage={
               debouncedSearch || filters.technician
                 ? 'No hay casos con estos criterios'
