@@ -55,6 +55,7 @@ import SoftwareUpdatesPanel from './SoftwareUpdatesPanel';
 import AssetAttachmentsPanel from './AssetAttachmentsPanel';
 import SoftwareSections from './SoftwareSections';
 import SoftwareBaselineModal from './SoftwareBaselineModal';
+import VpnUsersSection from './VpnUsersSection';
 import DuplicateDialog from './DuplicateDialog';
 
 type FieldErrors = Partial<Record<keyof SoftwareInput, string>>;
@@ -767,7 +768,9 @@ export default function SoftwareModal({
                 showCompany={companyId == null}
                 onEdit={(i) => setMode(i)}
                 onChanges={(i) => setChangesFor(i)}
-              />
+              >
+                <VpnUsersSection companyId={companyId} companies={companies} />
+              </SoftwareSections>
             </Grid.Col>
             <Grid.Col span={{ base: 12, md: 4 }} order={{ base: 1, md: 2 }}>
               <Stack gap='sm'>
