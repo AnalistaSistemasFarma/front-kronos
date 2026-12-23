@@ -26,7 +26,7 @@ export class ProcessBlockAdminError extends Error {
 /** Current and scheduled blocks. Empty when the table does not exist yet. */
 export async function listProcessBlocks(idProcess: number | null = null): Promise<ProcessBlockRow[]> {
   return withMssqlPool(async (pool) => {
-    const r = await pool.request().input('id', sql.Int, idProcess).query<ProcessBlockRow & { active: number }>(`
+    const r = await pool.request().input('id', sql.Int, idProcess).query<Omit<ProcessBlockRow, 'active'> & { active: number }>(`
       IF OBJECT_ID(N'dbo.process_block', N'U') IS NOT NULL
         SELECT id_process_category AS idProcess, reason,
                CONVERT(varchar(23), starts_at, 126) + 'Z' AS startsAt, CONVERT(varchar(23), ends_at, 126) + 'Z' AS endsAt,
