@@ -38,10 +38,12 @@ function AppCard({ app, onOpen }: { app: InHouseApp; onOpen: () => void }) {
             ) : null}
           </Group>
           <Group gap='xs' justify='center' c='dimmed'>
-            <Group gap={3}>
-              <IconServer size={13} />
-              <Text size='xs'>{hosts === 1 ? '1 servidor' : `${hosts} servidores`}</Text>
-            </Group>
+            {hosts ? (
+              <Group gap={3}>
+                <IconServer size={13} />
+                <Text size='xs'>{hosts === 1 ? '1 servidor' : `${hosts} servidores`}</Text>
+              </Group>
+            ) : null}
             {app.repository ? <IconBrandGithub size={13} aria-label='Con repositorio en GitHub' /> : null}
           </Group>
         </Stack>
