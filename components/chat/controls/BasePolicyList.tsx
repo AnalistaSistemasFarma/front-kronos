@@ -1,9 +1,10 @@
 'use client';
 
-import { Accordion, Badge, Code, Group, Stack, Text } from '@mantine/core';
-import { evaluate, evaluateBase, type Catalog, type Effect } from '../../../lib/agent-controls/engine';
-import { ACCESS_LABEL, EFFECT_COLOR, EFFECT_LABEL } from '../../../lib/agent-controls/wording';
+import { Accordion, Badge, Chip, Code, Group, Stack, Switch, Text } from '@mantine/core';
+import { byCompany, evaluate, evaluateBase, type Catalog, type Effect } from '../../../lib/agent-controls/engine';
+import { ACCESS_LABEL, companyLabel, EFFECT_COLOR, EFFECT_LABEL } from '../../../lib/agent-controls/wording';
 import type { StoredRule } from './types';
+import type { Switches } from './useSwitches';
 
 const STRENGTH: Effect[] = ['allow', 'confirm', 'deny'];
 
@@ -14,19 +15,41 @@ export function basePeople(catalog: Catalog): string[] {
 
 /** What a person gets today for each function: one effect, or the list by company when it changes. */
 function summary(catalog: Catalog, rules: StoredRule[], person: string, tool: Catalog['tools'][number]) {
-  const companies = tool.needs_company ? catalog.companies : [null];
+  const companies = byCompany(tool) ? catalog.companies : [null];
   const answers = companies
-    .filter((company) => evaluateBase(catalog, { person, tool: tool.name, company }).effect !== 'deny' || !tool.needs_company)
+    .filter((company) => evaluateBase(catalog, { person, tool: tool.name, company }).effect !== 'deny' || !byCompany(tool))
     .map((company) => ({ company, ...evaluate(catalog, rules, { person, tool: tool.name, company }) }));
   const effects = [...new Set(answers.map((a) => a.effect))].sort((a, b) => STRENGTH.indexOf(a) - STRENGTH.indexOf(b));
   return effects.map((effect) => ({
     effect,
-    companies: tool.needs_company ? answers.filter((a) => a.effect === effect).map((a) => a.company as string) : [],
+    companies: byCompany(tool) ? answers.filter((a) => a.effect === effect).map((a) => a.company as string) : [],
     changed: answers.some((a) => a.effect === effect && a.rule.startsWith('control:')),
   }));
 }
 
-export function BasePolicyList({ catalog, rules, person }: { catalog: Catalog; rules: StoredRule[]; person: string }) {
+const offers = (catalog: Catalog, person: string, tool: Catalog['tools'][number]) =>
+  (byCompany(tool) ? catalog.companies : [null]).some((company) => evaluateBase(catalog, { person, tool: tool.name, company }).effect !== 'deny');
+
+function PermissionSwitch({ switches, label, kind, target, short }: { switches: Switches; label: string; kind: 'tool' | 'group'; target: string; short?: boolean }) {
+  const scope = { target_kind: kind, target, company: '*' };
+  const { on, lockedBy } = switches.state(scope);
+  return (
+    <Switch
+      mt={short ? 6 : 0}
+      size='sm'
+      color='green'
+      checked={on}
+      disabled={switches.disabled || lockedBy !== null}
+      onChange={() => switches.toggle(scope, label)}
+      label={short ? (on ? 'Activo' : 'Revocado') : label}
+      description={lockedBy ?? undefined}
+      aria-label={`${on ? 'Revocar' : 'Restaurar'}: ${label}`}
+      data-testid={`switch-${target}`}
+    />
+  );
+}
+
+export function BasePolicyList({ catalog, rules, person, switches }: { catalog: Catalog; rules: StoredRule[]; person: string; switches: Switches }) {
   return (
     <Accordion variant='separated' multiple>
       {catalog.groups.map((group) => {
@@ -48,7 +71,8 @@ export function BasePolicyList({ catalog, rules, person }: { catalog: Catalog; r
               </Group>
             </Accordion.Control>
             <Accordion.Panel>
-              <Stack gap='sm'>
+              <Stack gap='md'>
+                <PermissionSwitch switches={switches} label={`Toda el área: ${group.label}`} kind='group' target={group.id} />
                 {tools.map((tool) => (
                   <div key={tool.name}>
                     <Group justify='space-between' gap='xs' align='flex-start'>
@@ -62,11 +86,35 @@ export function BasePolicyList({ catalog, rules, person }: { catalog: Catalog; r
                         {summary(catalog, rules, person, tool).map((s) => (
                           <Badge key={s.effect} color={EFFECT_COLOR[s.effect]} variant={s.changed ? 'filled' : 'light'} tt='none'>
                             {EFFECT_LABEL[s.effect]}
-                            {s.companies.length && s.companies.length < catalog.companies.length ? `: ${s.companies.join(', ')}` : ''}
+                            {s.companies.length && s.companies.length < catalog.companies.length ? `: ${s.companies.map(companyLabel).join(', ')}` : ''}
                           </Badge>
                         ))}
                       </Stack>
                     </Group>
+                    {offers(catalog, person, tool) && <PermissionSwitch switches={switches} label={tool.label} kind='tool' target={tool.name} short />}
+                    {byCompany(tool) && offers(catalog, person, tool) && (
+                      <Group gap={6} mt={6}>
+                        {catalog.companies
+                          .filter((company) => evaluateBase(catalog, { person, tool: tool.name, company }).effect !== 'deny')
+                          .map((company) => {
+                            const scope = { target_kind: 'tool' as const, target: tool.name, company };
+                            const { on, lockedBy } = switches.state(scope);
+                            return (
+                              <Chip
+                                key={company}
+                                size='xs'
+                                color='green'
+                                checked={on}
+                                disabled={switches.disabled || lockedBy !== null}
+                                onChange={() => switches.toggle(scope, `${tool.label}, ${companyLabel(company)}`)}
+                                data-testid={`chip-${tool.name}-${company}`}
+                              >
+                                {companyLabel(company)}
+                              </Chip>
+                            );
+                          })}
+                      </Group>
+                    )}
                     {tool.note && (
                       <Text size='xs' c='dimmed'>
                         {tool.note}

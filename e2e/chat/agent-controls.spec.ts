@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { encode } from 'next-auth/jwt';
 import contract from '../../lib/agent-controls/__tests__/contract.json';
-import { evaluate, type Catalog, type ControlRule } from '../../lib/agent-controls/engine';
+import { evaluate, switchRules, type Catalog, type ControlRule } from '../../lib/agent-controls/engine';
 
 /** «Controles del agente» with a signed session and a simulated API: desktop and phone, no database. */
 
@@ -15,7 +15,7 @@ async function signIn(context: BrowserContext, baseURL: string) {
   await context.addCookies([{ name: 'next-auth.session-token', value: token, domain: new URL(baseURL).hostname, path: '/', httpOnly: true, sameSite: 'Lax' }]);
 }
 
-async function simulate(page: Page) {
+async function simulate(page: Page, canManage = true) {
   let rules: Array<ControlRule & { reason: string; created_by: string; created_at: string }> = [];
   let revision = 1;
   const saved: Array<Record<string, unknown>> = [];
@@ -23,14 +23,14 @@ async function simulate(page: Page) {
   await page.route('**/api/auth/session', (r) => r.fulfill({ json: { user: ADMIN, expires: '2099-01-01T00:00:00Z' } }));
   await page.route('**/api/chat/controls**', async (r) => {
     if (r.request().method() === 'GET') {
-      if (!new URL(r.request().url()).searchParams.get('agent')) return r.fulfill({ json: { agents: [{ code: 'demo', name: 'Agente demo', enabled: true }] } });
+      if (!new URL(r.request().url()).searchParams.get('agent')) return r.fulfill({ json: { agents: [{ code: 'demo', name: 'Agente demo', enabled: true }], canManage } });
       const agent = {
         code: 'demo', name: 'Agente demo', revision, enabled: true, turnsPerDay: 100, deciderEnabled: true, updatedBy: ADMIN.email, updatedAt: now, catalog,
         usage: { turns: 12, stopped: false, account: 0.4 }, appliedRevision: revision, appliedAt: now, lastSeenAt: new Date().toISOString(),
       };
       const history = saved.map((after, i) => ({ id: i, revision: i + 2, action: 'rule-added', before: null, after, changed_by: ADMIN.email, changed_at: now }));
       const blocks = [{ day: '2026-12-23', person: OWNER, tool: catalog.tools[0].name, company: 'none', rule_name: 'default-deny', attempts: 2, last_at: now }];
-      return r.fulfill({ json: { agent, rules, history, blocks, people: [{ email: OWNER, name: 'Owner' }] } });
+      return r.fulfill({ json: { agent, rules, history, blocks, people: [{ email: OWNER, name: 'Owner' }], canManage } });
     }
     const body = r.request().postDataJSON();
     if (body.action === 'test') return r.fulfill({ json: { answer: evaluate(catalog, rules, body), enabled: true } });
@@ -40,11 +40,20 @@ async function simulate(page: Page) {
       saved.push(body.rule);
       rules = [...rules, { ...body.rule, id: rules.length + 1, created_by: ADMIN.email, created_at: now }];
     }
+    if (body.action === 'switch') {
+      const own = switchRules(rules, body);
+      if (body.on && !body.confirmed) return r.fulfill({ status: 409, json: { error: 'x', needsConfirmation: true } });
+      if (body.on) rules = rules.filter((x) => !own.includes(x));
+      else rules = [...rules, { ...body, id: 100 + revision, person: '*', access: '*', effect: 'deny', reason: 'x', ends_at: null, created_by: ADMIN.email, created_at: now }];
+    }
     revision += 1;
     return r.fulfill({ json: { ok: true, revision } });
   });
   return saved;
 }
+
+/** Taps the visible track of a switch; its input has no size. */
+const tap = (page: Page, id: string) => page.getByTestId(id).locator('xpath=following-sibling::span[1]').click();
 
 for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
   test(`agent controls: add, test and remove a rule (${name})`, async ({ page, context, baseURL }, info) => {
@@ -56,6 +65,20 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     await expect(page.getByTestId('agent-applied')).toHaveText('Versión 1 aplicada');
     await expect(page.getByTestId('agent-base-policy')).toContainText(catalog.groups[0].label);
     await page.screenshot({ path: info.outputPath(`${name}-page.png`), fullPage: true });
+
+    expect(await page.getByTestId('agent-company-grid-scroll').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+    // Direct switches: off at once, on after a question.
+    for (const id of ['grid-all-OLP', 'grid-erp-OLP']) {
+      await tap(page, id);
+      await expect(page.getByTestId(id)).not.toBeChecked();
+      await expect(page.getByTestId('grid-erp-OLP')).not.toBeChecked();
+      if (id === 'grid-all-OLP') await expect(page.getByTestId('grid-erp-OLP')).toBeDisabled(); // The rule of the company is wider.
+      await page.screenshot({ path: info.outputPath(`${name}-${id}.png`), fullPage: true });
+      await tap(page, id);
+      await page.getByTestId('agent-restore-confirm').click();
+      await expect(page.getByTestId(id)).toBeChecked();
+    }
+    await expect(page.getByTestId('agent-rule')).toHaveCount(0);
 
     await page.getByTestId('agent-rule-new').click();
     await page.getByTestId('agent-rule-reason').fill('Cierre mensual');
@@ -78,3 +101,14 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     await expect(page.getByTestId('agent-rule')).toHaveCount(0);
   });
 }
+
+test('agent controls: the assignable permission only looks', async ({ page, context, baseURL }) => {
+  test.skip(!SECRET || Boolean(process.env.E2E_REMOTE), 'needs the local session secret');
+  await signIn(context, baseURL!);
+  await simulate(page, false);
+  await page.goto('/process/chat/controls');
+  await expect(page.getByTestId('agent-controls-role')).toContainText('Usted puede ver los controles');
+  await expect(page.getByTestId('grid-erp-OLP')).toBeDisabled();
+  await expect(page.getByTestId('agent-enabled')).toBeDisabled();
+  await expect(page.getByTestId('agent-rule-new')).toHaveCount(0);
+});

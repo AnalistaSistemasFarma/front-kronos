@@ -2,20 +2,20 @@ import { createHmac } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import contract from './contract.json';
 
-const mocks = vi.hoisted(() => ({ session: vi.fn(), admin: vi.fn(), agent: vi.fn(), saveRule: vi.fn(), saveSettings: vi.fn(), saveReport: vi.fn(), signed: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: vi.fn(), admin: vi.fn(), agent: vi.fn(), saveRule: vi.fn(), saveSettings: vi.fn(), saveReport: vi.fn(), signed: vi.fn(), disableRules: vi.fn(), grants: vi.fn(), rules: vi.fn(), listed: vi.fn() }));
 vi.mock('next-auth', () => ({ getServerSession: mocks.session }));
 vi.mock('../../../app/api/auth/[...nextauth]/route', () => ({ authOptions: {} }));
-vi.mock('../../prisma', () => ({ prisma: {} }));
+vi.mock('../../prisma', () => ({ prisma: { subprocessUserCompany: { findMany: mocks.grants } } }));
 vi.mock('../../access-control', () => ({ checkAdminPrivileges: mocks.admin }));
 vi.mock('../../chat/agent-auth', () => ({ authenticateAgent: mocks.agent }));
 vi.mock('../store', () => ({
   AgentControlsError: class extends Error {},
-  findControls: async () => ({ idAgent: 9, code: 'demo', enabled: true, revision: 4, catalog: contract.catalog }),
+  findControls: async (_code: string, companies: number[] | null) => mocks.listed(companies) ?? ({ idAgent: 9, code: 'demo', enabled: true, revision: 4, catalog: contract.catalog }),
   listControls: async () => [],
   listHistory: async () => ({ history: [], blocks: [] }),
   listPeople: async () => [{ email: 'owner@example.com', name: 'Owner' }],
-  listRules: async () => contract.rule_sets.mixed.filter((r) => r.id !== 4), // Rule 4 ends in 2027.
-  disableRule: vi.fn(),
+  listRules: mocks.rules,
+  disableRules: mocks.disableRules,
   saveRule: mocks.saveRule,
   saveSettings: mocks.saveSettings,
   saveReport: mocks.saveReport,
@@ -32,10 +32,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.session.mockResolvedValue({ user: { email: 'admin@example.com' } });
   mocks.admin.mockResolvedValue(true);
+  mocks.grants.mockResolvedValue([]);
+  mocks.listed.mockReturnValue(undefined);
+  mocks.rules.mockResolvedValue(contract.rule_sets.mixed.filter((r) => r.id !== 4)); // Rule 4 ends in 2027.
 });
 
 describe('/api/chat/controls', () => {
-  it('is closed without a session and for people who are not administrators', async () => {
+  it('is closed without a session and without the permission', async () => {
     mocks.session.mockResolvedValueOnce(null);
     expect((await GET(new Request('http://x/api/chat/controls'))).status).toBe(401);
     mocks.admin.mockResolvedValue(false);
@@ -68,6 +71,81 @@ describe('/api/chat/controls', () => {
   it('answers a test with the shared engine and saves nothing', async () => {
     const res = await post({ action: 'test', person: 'owner@example.com', tool: 'erp_query', company: 'OLP' });
     expect(await res.json()).toEqual({ answer: { effect: 'confirm', rule: 'control:2' }, enabled: true });
+  });
+});
+
+describe('the permission that only looks', () => {
+  beforeEach(() => {
+    mocks.admin.mockResolvedValue(false);
+    mocks.grants.mockResolvedValue([{ companyUser: { id_company: 8 } }, { companyUser: { id_company: 8 } }]);
+  });
+
+  it('sees the agents of its companies and may test', async () => {
+    const res = await GET(new Request('http://x/api/chat/controls?agent=demo'));
+    expect(await res.json()).toMatchObject({ canManage: false, people: [] });
+    expect(mocks.listed).toHaveBeenCalledWith([8]);
+    expect((await post({ action: 'test', person: 'owner@example.com', tool: 'mail_read' })).status).toBe(200);
+  });
+
+  it.each([
+    { action: 'settings', enabled: false, turnsPerDay: 1, deciderEnabled: true },
+    { action: 'switch', target_kind: 'all', target: '*', company: 'GSS', on: false },
+    { action: 'switch', target_kind: 'all', target: '*', company: 'GSS', on: true, confirmed: true },
+    { action: 'rule', rule: allow, confirmed: true },
+    { action: 'disable', id: 1, confirmed: true },
+    { action: 'other' },
+  ])('changes nothing: $action', async (body) => {
+    expect((await post(body)).status).toBe(403);
+    for (const write of [mocks.saveRule, mocks.saveSettings, mocks.disableRules]) expect(write).not.toHaveBeenCalled();
+  });
+});
+
+describe('switches', () => {
+  const flip = (body: object) => post({ action: 'switch', target_kind: 'group', target: 'erp', company: 'OLP', ...body });
+  const revoked = { id: 40, person: '*', target_kind: 'group', target: 'erp', company: 'OLP', access: '*', effect: 'deny', ends_at: null };
+
+  it('revokes at once, with a rule for everybody', async () => {
+    expect((await flip({ on: false })).status).toBe(200);
+    expect(mocks.saveRule).toHaveBeenCalledWith(9, 4, expect.objectContaining({ person: '*', effect: 'deny', access: '*', company: 'OLP' }), null, 'admin@example.com');
+  });
+
+  it('ignores what the browser says about person, effect or reason', async () => {
+    await flip({ on: false, person: 'owner@example.com', effect: 'allow', access: 'read' });
+    expect(mocks.saveRule).toHaveBeenCalledWith(9, 4, expect.objectContaining({ person: '*', effect: 'deny', access: '*' }), null, 'admin@example.com');
+  });
+
+  it('restores only after a confirmation and only its own rules', async () => {
+    mocks.rules.mockResolvedValue([revoked, { ...revoked, id: 41 }, { ...revoked, id: 42, company: 'GSS' }]);
+    const first = await flip({ on: true });
+    expect(first.status).toBe(409);
+    expect(await first.json()).toMatchObject({ needsConfirmation: true });
+    expect(mocks.disableRules).not.toHaveBeenCalled();
+    expect((await flip({ on: true, confirmed: true })).status).toBe(200);
+    expect(mocks.disableRules.mock.calls[0][2].map((r: { id: number }) => r.id)).toEqual([40, 41]);
+    expect(mocks.saveRule).not.toHaveBeenCalled(); // Restoring never writes a permission.
+  });
+
+  it('cannot restore what a wider rule or the base policy denies', async () => {
+    mocks.rules.mockResolvedValue([{ ...revoked, id: 50, target_kind: 'all', target: '*' }]);
+    const res = await flip({ on: true, confirmed: true });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toContain('regla 50');
+    expect((await post({ action: 'switch', target_kind: 'tool', target: 'shell', company: '*', on: true, confirmed: true })).status).toBe(400);
+    expect((await flip({ company: 'OTHER', on: false })).status).toBe(400);
+    expect((await flip({ on: 'yes' })).status).toBe(400);
+    expect(mocks.disableRules).not.toHaveBeenCalled();
+  });
+
+  it('asks before retiring a restriction by hand', async () => {
+    expect((await post({ action: 'disable', id: 1 })).status).toBe(409);
+    expect((await post({ action: 'disable', id: 1, confirmed: true })).status).toBe(200);
+    expect((await post({ action: 'disable', id: 999, confirmed: true })).status).toBe(404);
+  });
+
+  it('asks before replacing a restriction', async () => {
+    const weaker = { ...allow, person: '*', target: 'mail_save', effect: 'confirm' };
+    expect((await post({ action: 'rule', rule: weaker, replaces: 1 })).status).toBe(409);
+    expect((await post({ action: 'rule', rule: weaker, replaces: 1, confirmed: true })).status).toBe(200);
   });
 });
 

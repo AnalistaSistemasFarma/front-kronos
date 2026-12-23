@@ -5,7 +5,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import { useState } from 'react';
 import toast from 'react-hot-toast';
 import { REASON_MAX, validateRule, type Catalog } from '../../../lib/agent-controls/engine';
-import { ruleSentence } from '../../../lib/agent-controls/wording';
+import { companyLabel, ruleSentence } from '../../../lib/agent-controls/wording';
 import { ControlsRequestError, postControls, type ControlsData, type StoredRule } from './types';
 
 const BOGOTA_MS = 5 * 3600 * 1000;
@@ -43,7 +43,7 @@ export function RuleDialog({ data, catalog, current, onClose, onSaved }: Props) 
   };
 
   const save = async (confirmed: boolean) => {
-    if (effect === 'allow' && !confirmed) return setConfirming(true);
+    if ((effect === 'allow' || (current && current.effect !== 'allow')) && !confirmed) return setConfirming(true);
     setSaving(true);
     try {
       await postControls({ agent: data.agent.code, action: 'rule', revision: data.agent.revision, rule, replaces: current?.id, confirmed });
@@ -95,7 +95,7 @@ export function RuleDialog({ data, catalog, current, onClose, onSaved }: Props) 
         <Group grow align='flex-start'>
           <Select
             label='Empresa'
-            data={[{ value: '*', label: 'Todas las empresas' }, ...catalog.companies.map((c) => ({ value: c, label: c }))]}
+            data={[{ value: '*', label: 'Todas las empresas' }, ...catalog.companies.map((c) => ({ value: c, label: companyLabel(c) }))]}
             value={company}
             onChange={(v) => v && changed(setCompany)(v)}
             allowDeselect={false}
@@ -125,8 +125,10 @@ export function RuleDialog({ data, catalog, current, onClose, onSaved }: Props) 
           </Alert>
         )}
         {confirming && (
-          <Alert color='orange' variant='light' title='Confirme el permiso' data-testid='agent-rule-confirm'>
-            El agente hará esto sin pedir aprobación. Un bloqueo que coincida sigue ganando.
+          <Alert color='orange' variant='light' title='Confirme el cambio' data-testid='agent-rule-confirm'>
+            {effect === 'allow'
+              ? 'El agente hará esto sin pedir aprobación. Un bloqueo que coincida sigue ganando.'
+              : 'La regla anterior deja de aplicar. Lo que ella bloqueaba puede volver a estar permitido.'}
           </Alert>
         )}
         <Group justify='flex-end'>
@@ -134,7 +136,7 @@ export function RuleDialog({ data, catalog, current, onClose, onSaved }: Props) 
             Cancelar
           </Button>
           <Button color={confirming ? 'orange' : undefined} loading={saving} disabled={Boolean(problem)} onClick={() => void save(confirming)} data-testid='agent-rule-save'>
-            {confirming ? 'Sí, permitir' : 'Guardar regla'}
+            {confirming ? 'Sí, guardar' : 'Guardar regla'}
           </Button>
         </Group>
       </Stack>

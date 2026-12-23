@@ -4,6 +4,7 @@ import { authOptions } from '../../auth/[...nextauth]/route';
 import { getChatAccess } from '../../../../lib/chat/access';
 import { checkAdminPrivileges } from '../../../../lib/access-control';
 import { prisma } from '../../../../lib/prisma';
+import { getAgentControlsAccess } from '../../../../lib/agent-controls/access';
 import { canStartPeopleChats } from '../../../../lib/chat/people';
 
 /**
@@ -36,15 +37,17 @@ export async function GET() {
     // de verdad está en /api/chat/people/*.
     // Las dos preguntas son independientes: van en paralelo (antes en serie).
     const email = session.user.email;
-    const [canBroadcast, canMessagePeople] = access.canUseChat
+    const [canBroadcast, canMessagePeople, canViewAgentControls] = access.canUseChat
       ? await Promise.all([
           checkAdminPrivileges(email),
           prisma.user
             .findUnique({ where: { email }, select: { id: true } })
             .then((yo) => (yo ? canStartPeopleChats(yo.id) : false)),
+          // Only paints the entry of the page; its API checks again.
+          getAgentControlsAccess(email).then((a) => a !== null),
         ])
-      : [false, false];
-    return NextResponse.json({ ...access, canBroadcast, canCreateGroups, canMessagePeople }, {
+      : [false, false, false];
+    return NextResponse.json({ ...access, canBroadcast, canCreateGroups, canMessagePeople, canViewAgentControls }, {
       headers: { 'Cache-Control': 'no-store, max-age=0' },
     });
   } catch (error) {

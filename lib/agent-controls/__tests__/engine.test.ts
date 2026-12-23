@@ -21,7 +21,7 @@ const check = (change: object = {}) => validateRule(contract.catalog, rule(chang
 describe('agent controls contract', () => {
   it('is the same file that the agent runtime tests', () => {
     // Changed it on purpose? Copy it to the runtime repository and update the hash in both tests.
-    expect(createHash('sha256').update(raw).digest('hex')).toBe('c905a5129bc2415a805a7f3e30ba96ef9675478b53c70c51e9350d9919bb0df2');
+    expect(createHash('sha256').update(raw).digest('hex')).toBe('a09b5a9ec4d9a6e326333aad560506f17bd13d1aca3a254556f12ab758b18f54');
   });
 
   it.each(contract.cases)('$rules: $person $tool $company → $effect ($rule)', (c) => {

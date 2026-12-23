@@ -49,13 +49,16 @@ async function ready<T>(work: (pool: sql.ConnectionPool) => Promise<T>): Promise
   });
 }
 
-export async function listControls(): Promise<AgentControlsRow[]> {
+/** `companyIds` limits the agents to those companies; null means all of them. */
+export async function listControls(companyIds: number[] | null = null): Promise<AgentControlsRow[]> {
   return ready(async (pool) => {
-    const r = await pool.request().query(`
+    const r = await pool.request().input('companies', sql.NVarChar(sql.MAX), companyIds ? JSON.stringify(companyIds) : null).query(`
       SELECT c.id_agent, a.code, a.display_name, c.revision, c.is_enabled, c.turns_per_day, c.decider_enabled, c.updated_by,
              ${iso('c.updated_at')} AS updated_at, c.catalog_json, c.usage_json, c.applied_revision,
              ${iso('c.applied_at')} AS applied_at, ${iso('c.last_seen_at')} AS last_seen_at
-      FROM dbo.agent_control c JOIN dbo.agent a ON a.id_agent = c.id_agent ORDER BY a.display_name;`);
+      FROM dbo.agent_control c JOIN dbo.agent a ON a.id_agent = c.id_agent
+      WHERE @companies IS NULL OR EXISTS (SELECT 1 FROM dbo.agent_company ac JOIN OPENJSON(@companies) j ON TRY_CONVERT(INT, j.value) = ac.id_company WHERE ac.id_agent = c.id_agent)
+      ORDER BY a.display_name;`);
     return r.recordset.map((x) => ({
       idAgent: x.id_agent, code: x.code, name: x.display_name, revision: x.revision, enabled: Boolean(x.is_enabled),
       turnsPerDay: x.turns_per_day, deciderEnabled: Boolean(x.decider_enabled), updatedBy: x.updated_by, updatedAt: x.updated_at,
@@ -65,8 +68,8 @@ export async function listControls(): Promise<AgentControlsRow[]> {
   });
 }
 
-export async function findControls(code: string): Promise<AgentControlsRow> {
-  const row = (await listControls()).find((x) => x.code === code);
+export async function findControls(code: string, companyIds: number[] | null = null): Promise<AgentControlsRow> {
+  const row = (await listControls(companyIds)).find((x) => x.code === code);
   if (!row) throw new AgentControlsError('Ese agente no tiene controles configurados.', 404);
   return row;
 }
@@ -176,12 +179,14 @@ export async function saveRule(idAgent: number, revision: number, rule: RuleInpu
   });
 }
 
-export async function disableRule(idAgent: number, revision: number, id: number, actor: string): Promise<void> {
-  const before = (await listRules(idAgent)).find((r) => r.id === id);
-  if (!before) throw new AgentControlsError('Esa regla ya no está activa.', 404);
+/** Retires one rule, or the equal rules behind one switch, in a single revision. */
+export async function disableRules(idAgent: number, revision: number, rules: StoredRule[], actor: string): Promise<void> {
   await change(idAgent, revision, actor, 'rule-disabled', async (request) => {
-    await request().input('rule', sql.Int, id).query('UPDATE dbo.agent_control_rule SET is_active = 0 WHERE id_rule = @rule AND id_agent = @agent;');
-    return { before, after: null, result: undefined };
+    for (const { id } of rules) {
+      const done = await request().input('rule', sql.Int, id).query('UPDATE dbo.agent_control_rule SET is_active = 0 WHERE id_rule = @rule AND id_agent = @agent AND is_active = 1;');
+      if (done.rowsAffected[0] !== 1) throw new AgentControlsError('Esa regla ya no está activa.', 409);
+    }
+    return { before: rules[0], after: null, result: undefined };
   });
 }
 

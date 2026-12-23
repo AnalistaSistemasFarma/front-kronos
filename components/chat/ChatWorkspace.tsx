@@ -33,6 +33,7 @@ import {
   IconLayoutGrid,
   IconList,
   IconHierarchy2,
+  IconShieldLock,
   IconMaximize,
   IconMinimize,
   IconSend,
@@ -1860,6 +1861,23 @@ export default function ChatWorkspace({
               }
               radius='md'
             />
+            {overview.canViewAgentControls && (
+              <Tooltip label='Ver y revocar lo que puede hacer cada asistente' withArrow>
+                <Button
+                  visibleFrom='md'
+                  variant='subtle'
+                  color='gray'
+                  radius='md'
+                  style={{ flexShrink: 0 }}
+                  leftSection={<IconShieldLock size={16} />}
+                  component={Link}
+                  href='/process/chat/controls'
+                  data-testid='chat-agent-controls'
+                >
+                  Controles
+                </Button>
+              </Tooltip>
+            )}
             {overview.canBroadcast && (
               <Tooltip label='Ver el organigrama de la flota' withArrow>
                 <Button
@@ -1896,6 +1914,23 @@ export default function ChatWorkspace({
               {/* Below `md` (phones, tablets) the labelled buttons above are hidden: they
                   did not fit next to the search box and got truncated, so they
                   collapse to icons here, in the compact group. */}
+              {overview.canViewAgentControls && (
+                <Tooltip label='Controles del agente' withArrow>
+                  <ActionIcon
+                    hiddenFrom='md'
+                    variant='subtle'
+                    color='gray'
+                    size={36}
+                    radius='md'
+                    component={Link}
+                    href='/process/chat/controls'
+                    aria-label='Controles del agente'
+                    data-testid='chat-agent-controls-phone'
+                  >
+                    <IconShieldLock size={18} />
+                  </ActionIcon>
+                </Tooltip>
+              )}
               {overview.canBroadcast && (
                 <Tooltip label='Organigrama' withArrow>
                   <ActionIcon

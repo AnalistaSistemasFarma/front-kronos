@@ -3,19 +3,21 @@
   "catalog": {
     "policy_id": "contract-1",
     "companies": ["GSS", "OLP", "RYAN"],
-    "groups": [{ "id": "mail", "label": "Correo" }, { "id": "erp", "label": "SAP" }, { "id": "notes", "label": "Avisos" }],
+    "groups": [{ "id": "mail", "label": "Correo" }, { "id": "erp", "label": "SAP" }, { "id": "notes", "label": "Avisos" }, { "id": "desk", "label": "Mesa de ayuda" }],
     "tools": [
       { "name": "mail_read", "label": "Leer correo", "group": "mail", "access": "read", "needs_company": false },
       { "name": "mail_save", "label": "Guardar adjunto", "group": "mail", "access": "write", "needs_company": false },
       { "name": "erp_query", "label": "Consultar SAP", "group": "erp", "access": "read", "needs_company": true },
       { "name": "note_send", "label": "Enviar aviso", "group": "notes", "access": "write", "needs_company": false },
-      { "name": "locked", "label": "Cerrada", "group": "notes", "access": "write", "needs_company": false }
+      { "name": "locked", "label": "Cerrada", "group": "notes", "access": "write", "needs_company": false },
+      { "name": "ticket_read", "label": "Abrir un caso", "group": "desk", "access": "read", "needs_company": false, "company_from": "record" }
     ],
     "rules": [
       { "id": "owner-mail", "effect": "allow", "persons": ["owner@example.com"], "tools": ["mail_read", "mail_save"], "companies": ["none"], "access": ["read", "write"] },
       { "id": "owner-erp", "effect": "allow", "persons": ["owner@example.com"], "tools": ["erp_query"], "companies": ["GSS", "OLP"], "access": ["read"] },
       { "id": "analyst-erp", "effect": "allow", "persons": ["analyst@example.com"], "tools": ["erp_query"], "companies": ["OLP"], "access": ["read"] },
       { "id": "owner-note", "effect": "confirm", "persons": ["owner@example.com"], "tools": ["note_send", "locked"], "companies": ["none"], "access": ["write"] },
+      { "id": "owner-desk", "effect": "allow", "persons": ["owner@example.com"], "tools": ["ticket_read"], "companies": ["GSS", "OLP"], "access": ["read"] },
       { "id": "nobody-locked", "effect": "deny", "persons": ["*"], "tools": ["locked"], "companies": ["*"], "access": ["write"] }
     ]
   },
@@ -34,6 +36,23 @@
       { "id": 8, "person": "*", "target_kind": "all", "target": "*", "company": "*", "access": "write", "effect": "confirm", "ends_at": null },
       { "id": 9, "person": "*", "target_kind": "tool", "target": "note_send", "company": "*", "access": "*", "effect": "deny", "ends_at": "2027-01-15T12:00:01Z" },
       { "id": 10, "person": "*", "target_kind": "all", "target": "*", "company": "GSS", "access": "*", "effect": "deny", "ends_at": null }
+    ],
+    "by_company": [
+      { "id": 11, "person": "*", "target_kind": "all", "target": "*", "company": "OLP", "access": "*", "effect": "deny", "ends_at": null },
+      { "id": 12, "person": "*", "target_kind": "all", "target": "*", "company": "GSS", "access": "*", "effect": "deny", "ends_at": "2027-01-15T11:59:59Z" }
+    ],
+    "company_and_all": [
+      { "id": 13, "person": "*", "target_kind": "group", "target": "desk", "company": "OLP", "access": "*", "effect": "deny", "ends_at": null },
+      { "id": 14, "person": "*", "target_kind": "tool", "target": "ticket_read", "company": "*", "access": "read", "effect": "deny", "ends_at": null }
+    ],
+    "company_confirm": [
+      { "id": 15, "person": "*", "target_kind": "group", "target": "desk", "company": "OLP", "access": "*", "effect": "confirm", "ends_at": null }
+    ],
+    "company_allow": [
+      { "id": 16, "person": "owner@example.com", "target_kind": "group", "target": "desk", "company": "OLP", "access": "*", "effect": "allow", "ends_at": null }
+    ],
+    "other_person": [
+      { "id": 17, "person": "analyst@example.com", "target_kind": "all", "target": "*", "company": "OLP", "access": "*", "effect": "deny", "ends_at": null }
     ]
   },
   "cases": [
@@ -60,6 +79,22 @@
     { "rules": "deny_wins", "person": "owner@example.com", "tool": "mail_save", "company": null, "effect": "confirm", "rule": "control:8" },
     { "rules": "deny_wins", "person": "owner@example.com", "tool": "erp_query", "company": "GSS", "effect": "deny", "rule": "control:10" },
     { "rules": "deny_wins", "person": "owner@example.com", "tool": "erp_query", "company": "OLP", "effect": "allow", "rule": "owner-erp" },
-    { "rules": "deny_wins", "person": "owner@example.com", "tool": "mail_read", "company": null, "effect": "allow", "rule": "owner-mail" }
+    { "rules": "deny_wins", "person": "owner@example.com", "tool": "mail_read", "company": null, "effect": "allow", "rule": "owner-mail" },
+    { "rules": "none", "person": "owner@example.com", "tool": "ticket_read", "company": "GSS", "effect": "allow", "rule": "owner-desk" },
+    { "rules": "none", "person": "owner@example.com", "tool": "ticket_read", "company": null, "effect": "allow", "rule": "owner-desk" },
+    { "rules": "none", "person": "owner@example.com", "tool": "ticket_read", "company": "RYAN", "effect": "deny", "rule": "default-deny" },
+    { "rules": "none", "person": "owner@example.com", "tool": "ticket_read", "company": "OTHER", "effect": "deny", "rule": "unknown-company" },
+    { "rules": "by_company", "person": "owner@example.com", "tool": "ticket_read", "company": "GSS", "effect": "allow", "rule": "owner-desk" },
+    { "rules": "by_company", "person": "owner@example.com", "tool": "ticket_read", "company": "OLP", "effect": "deny", "rule": "control:11" },
+    { "rules": "by_company", "person": "owner@example.com", "tool": "ticket_read", "company": null, "effect": "deny", "rule": "unknown-company" },
+    { "rules": "company_and_all", "person": "owner@example.com", "tool": "ticket_read", "company": null, "effect": "deny", "rule": "control:14" },
+    { "rules": "company_and_all", "person": "owner@example.com", "tool": "ticket_read", "company": "GSS", "effect": "deny", "rule": "control:14" },
+    { "rules": "company_confirm", "person": "owner@example.com", "tool": "ticket_read", "company": "OLP", "effect": "confirm", "rule": "control:15" },
+    { "rules": "company_confirm", "person": "owner@example.com", "tool": "ticket_read", "company": null, "effect": "deny", "rule": "unknown-company" },
+    { "rules": "company_confirm", "person": "owner@example.com", "tool": "ticket_read", "company": "GSS", "effect": "allow", "rule": "owner-desk" },
+    { "rules": "company_allow", "person": "owner@example.com", "tool": "ticket_read", "company": null, "effect": "allow", "rule": "owner-desk" },
+    { "rules": "other_person", "person": "owner@example.com", "tool": "ticket_read", "company": null, "effect": "allow", "rule": "owner-desk" },
+    { "rules": "other_person", "person": "owner@example.com", "tool": "ticket_read", "company": "OLP", "effect": "allow", "rule": "owner-desk" },
+    { "rules": "by_company", "person": "owner@example.com", "tool": "mail_read", "company": null, "effect": "allow", "rule": "owner-mail" }
   ]
 }

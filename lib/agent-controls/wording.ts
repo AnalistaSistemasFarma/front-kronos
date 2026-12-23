@@ -6,9 +6,12 @@ export const EFFECT_LABEL: Record<Effect, string> = { deny: 'Bloqueado', confirm
 export const EFFECT_COLOR: Record<Effect, string> = { deny: 'red', confirm: 'orange', allow: 'green' };
 export const ACCESS_LABEL: Record<Access | '*', string> = { read: 'Leer', write: 'Escribir o crear', '*': 'Leer y escribir' };
 
+const COMPANIES: Record<string, string> = { FARMALOGICA: 'Farmalogica', RYAN: 'Ryan', ABAMIA: 'Abamia', MEDITRACK: 'Meditrack', KELAB: 'Kelab' };
+export const companyLabel = (code: string) => COMPANIES[code] ?? code;
+
 const REASONS: Record<string, string> = {
   'unknown-tool': 'El agente no tiene esa función.',
-  'unknown-company': 'Esa función necesita una empresa permitida.',
+  'unknown-company': 'La empresa no está permitida o el registro no la indica.',
   'missing-identity': 'No se sabe quién escribe.',
   'default-deny': 'Ninguna regla de la política base lo permite. Todo lo que no está permitido se niega.',
 };
@@ -22,7 +25,7 @@ export function targetLabel(catalog: Catalog, rule: Pick<ControlRule, 'target_ki
 /** One sentence for a rule: "Bloqueado para todas las personas: Correo. Leer. Todas las empresas." */
 export function ruleSentence(catalog: Catalog, rule: Omit<ControlRule, 'id' | 'ends_at'>): string {
   const who = rule.person === '*' ? 'todas las personas' : rule.person;
-  const where = rule.company === '*' ? 'Todas las empresas' : rule.company;
+  const where = rule.company === '*' ? 'Todas las empresas' : companyLabel(rule.company);
   return `${EFFECT_LABEL[rule.effect]} para ${who}: ${targetLabel(catalog, rule)}. ${ACCESS_LABEL[rule.access]}. ${where}.`;
 }
 

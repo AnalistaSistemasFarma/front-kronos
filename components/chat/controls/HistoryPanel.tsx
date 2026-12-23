@@ -2,7 +2,7 @@
 
 import { Badge, Card, Stack, Text, Title } from '@mantine/core';
 import type { Catalog, ControlRule } from '../../../lib/agent-controls/engine';
-import { explain, formatMoment, ruleSentence, targetLabel } from '../../../lib/agent-controls/wording';
+import { companyLabel, explain, formatMoment, ruleSentence, targetLabel } from '../../../lib/agent-controls/wording';
 import type { ControlsData } from './types';
 
 const ACTION: Record<string, string> = { settings: 'Estado', 'rule-added': 'Regla nueva', 'rule-edited': 'Regla editada', 'rule-disabled': 'Regla retirada' };
@@ -30,7 +30,7 @@ export function HistoryPanel({ data, catalog }: { data: ControlsData; catalog: C
             <div key={[b.day, b.person, b.tool, b.company, b.rule_name].join('|')}>
               <Text size='sm'>
                 {targetLabel(catalog, { target_kind: 'tool', target: b.tool })}
-                {b.company !== 'none' && ` · ${b.company}`} · {b.attempts === 1 ? '1 vez' : `${b.attempts} veces`}
+                {b.company !== 'none' && ` · ${b.company.startsWith('<') ? 'empresa sin identificar' : companyLabel(b.company)}`} · {b.attempts === 1 ? '1 vez' : `${b.attempts} veces`}
               </Text>
               <Text size='xs' c='dimmed' style={{ overflowWrap: 'anywhere' }}>
                 {b.person} · {formatMoment(b.last_at)} · {explain(b.rule_name)}
