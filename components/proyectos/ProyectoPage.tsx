@@ -34,6 +34,7 @@ import AgentAvatar from '../chat/AgentAvatar';
 import ChatThread from '../chat/ChatThread';
 import ChatThreadHeader from '../chat/ChatThreadHeader';
 import { EsqueletoHilo } from '../chat/ChatSkeletons';
+import { OPEN_CONVERSATION_EVENT, type OpenConversationDetail } from '../../lib/chat/open-conversation-event';
 import type { ChatAgentDto } from '../../lib/chat/client';
 import type { FileEventDto, ProyectoDetalleDto } from '../../lib/proyectos/tipos';
 import { apiGet, apiSend } from './api';
@@ -225,6 +226,19 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
       });
     }
   }, [searchParams]);
+
+  // The floating bar of a meeting recording goes back to its conversation without leaving the project.
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const id = (event as CustomEvent<OpenConversationDetail>).detail?.conversationId;
+      if (!id || !proyecto?.conversations.some((c) => c.id === id)) return;
+      event.preventDefault();
+      setSeccion('conversaciones');
+      setIdConversacion(id);
+    };
+    window.addEventListener(OPEN_CONVERSATION_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_CONVERSATION_EVENT, onOpen);
+  }, [proyecto]);
 
   // La dirección refleja la conversación y la sección: «atrás» funciona y el enlace se puede compartir.
   useEffect(() => {

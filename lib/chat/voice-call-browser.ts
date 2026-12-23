@@ -8,6 +8,7 @@
  */
 import { createVoiceCallSession, type VoiceCallSession } from './voice-call-session';
 import { markCallVoice } from './agent-speaking';
+import { openMicrophone } from '../media/shared-microphone';
 
 /**
  * Interval driven by a dedicated Worker: background tabs throttle page timers
@@ -36,7 +37,7 @@ export function getVoiceCallSession(): VoiceCallSession | null {
   if (session) return session;
   const s = createVoiceCallSession({
     fetch: (input, init) => window.fetch(input, init),
-    getUserMedia: (constraints) => navigator.mediaDevices.getUserMedia(constraints),
+    getUserMedia: (constraints) => openMicrophone(constraints),
     createPeerConnection: () => new RTCPeerConnection(),
     createAudio: () => {
       const audio = new Audio();

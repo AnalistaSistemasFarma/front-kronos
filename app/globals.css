@@ -3232,6 +3232,24 @@ html[data-mantine-color-scheme='dark'] .sl-pensando {
   }
 }
 
+/* ── Floating session bars (2026-12-23) ── voice call and meeting recording,
+   stacked at the bottom right; `bottom` is set by FloatingSessionBars. */
+.floating-session-bars {
+  position: fixed;
+  right: 16px;
+  z-index: 400;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+  pointer-events: none;
+}
+.floating-session-bar {
+  max-width: min(480px, 100%);
+  pointer-events: auto;
+}
+
 /* ── Recorded meetings above the composer (2026-12-22, msg 60099) ──
    One 32 px line whatever the number of meetings. On touch screens the
    ::after grows the tap area to 44 px without making the line taller.
