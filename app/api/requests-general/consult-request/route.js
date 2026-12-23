@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/route';
 import { sql, withMssqlPool } from '../../../../lib/mssqlPool';
+import { activeProcessBlocks } from '../../../../lib/requests-general/processBlockQuery';
 import { isFirmaRequestCategoryOrProcess } from '../../../../lib/orion/access';
 import {
   SQL_CATEGORIAS_CREACION,
@@ -14,7 +15,7 @@ export async function GET(req) {
     const companyId = searchParams.get('companyId');
 
     const session = await getServerSession(authOptions);
-    void session;
+    const withBlocks = Boolean(session?.user?.email);
 
     const queryCompanies = `
       SELECT 
@@ -68,6 +69,7 @@ export async function GET(req) {
       assignedUsersRes,
       categoriesNewRes,
       processCategoriesNewRes,
+      blocks,
     ] = await withMssqlPool(async (pool) => {
       const categoriesRequest = pool.request();
       if (companyId) {
@@ -81,6 +83,7 @@ export async function GET(req) {
         pool.request().query(queryAssignedUsers),
         pool.request().query(queryCategoriesNew),
         pool.request().query(queryProcessCategoriesNew),
+        withBlocks ? activeProcessBlocks(pool) : new Map(),
       ]);
     });
 
@@ -89,9 +92,9 @@ export async function GET(req) {
     const categories = categoriesRes.recordset.filter(
       (c) => !isFirmaRequestCategoryOrProcess(c.category, null)
     );
-    const processCategories = processCategoriesRes.recordset.filter(
-      (p) => !isFirmaRequestCategoryOrProcess(p.category, p.process)
-    );
+    const processCategories = processCategoriesRes.recordset
+      .filter((p) => !isFirmaRequestCategoryOrProcess(p.category, p.process))
+      .map((p) => ({ ...p, block: blocks.get(p.id_process) ?? null }));
     const categoriesNew = categoriesNewRes.recordset.filter(
       (c) => !isFirmaRequestCategoryOrProcess(c.category, null)
     );

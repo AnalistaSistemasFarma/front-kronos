@@ -1,0 +1,37 @@
+import type { Access, Catalog, ControlRule, Effect } from './engine';
+
+/** Plain Spanish for the rules. Technical names stay as secondary data on the screen. */
+
+export const EFFECT_LABEL: Record<Effect, string> = { deny: 'Bloqueado', confirm: 'Pide aprobación', allow: 'Permitido' };
+export const EFFECT_COLOR: Record<Effect, string> = { deny: 'red', confirm: 'orange', allow: 'green' };
+export const ACCESS_LABEL: Record<Access | '*', string> = { read: 'Leer', write: 'Escribir o crear', '*': 'Leer y escribir' };
+
+const REASONS: Record<string, string> = {
+  'unknown-tool': 'El agente no tiene esa función.',
+  'unknown-company': 'Esa función necesita una empresa permitida.',
+  'missing-identity': 'No se sabe quién escribe.',
+  'default-deny': 'Ninguna regla de la política base lo permite. Todo lo que no está permitido se niega.',
+};
+
+export function targetLabel(catalog: Catalog, rule: Pick<ControlRule, 'target_kind' | 'target'>): string {
+  if (rule.target_kind === 'all') return 'Todas las funciones';
+  if (rule.target_kind === 'group') return catalog.groups.find((g) => g.id === rule.target)?.label ?? rule.target;
+  return catalog.tools.find((t) => t.name === rule.target)?.label ?? rule.target;
+}
+
+/** One sentence for a rule: "Bloqueado para todas las personas: Correo. Leer. Todas las empresas." */
+export function ruleSentence(catalog: Catalog, rule: Omit<ControlRule, 'id' | 'ends_at'>): string {
+  const who = rule.person === '*' ? 'todas las personas' : rule.person;
+  const where = rule.company === '*' ? 'Todas las empresas' : rule.company;
+  return `${EFFECT_LABEL[rule.effect]} para ${who}: ${targetLabel(catalog, rule)}. ${ACCESS_LABEL[rule.access]}. ${where}.`;
+}
+
+export function explain(rule: string): string {
+  if (rule.startsWith('control:')) return `Lo decide la regla ${rule.slice(8)} de esta pantalla.`;
+  return REASONS[rule] ?? `Lo decide la política base del agente (${rule}).`;
+}
+
+export function formatMoment(iso: string | null): string {
+  if (!iso) return 'Nunca';
+  return new Date(iso).toLocaleString('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+}

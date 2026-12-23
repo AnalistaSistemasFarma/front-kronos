@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import toast from 'react-hot-toast';
@@ -36,6 +36,7 @@ import {
   MultiSelect,
   ScrollArea,
   Table,
+  Pagination,
 } from '@mantine/core';
 import {
   IconCalendar,
@@ -209,6 +210,9 @@ const EMPTY_ASSET_FILTERS: AssetFilters = {
   model: '',
 };
 
+/** Assets drawn per page in «Asignar activos»: drawing the whole catalog made filtering slow. */
+const ASSET_MODAL_PAGE_SIZE = 30;
+
 function toAssetOption(row: Record<string, unknown>): AssetOption {
   const text = (value: unknown) => (value === null || value === undefined ? '' : String(value));
   return {
@@ -255,6 +259,9 @@ function AssignAssetsModal({
 }: AssignAssetsModalProps) {
   const [filters, setFilters] = useState<AssetFilters>(EMPTY_ASSET_FILTERS);
   const [draftIds, setDraftIds] = useState<string[]>([]);
+  const [page, setPage] = useState(1);
+  // Typing stays fluid: the list is filtered with the deferred value, not on every key press.
+  const deferredFilters = useDeferredValue(filters);
 
   useEffect(() => {
     if (opened) {
@@ -263,6 +270,10 @@ function AssignAssetsModal({
     }
   }, [opened, initialSelectedIds]);
 
+  useEffect(() => {
+    setPage(1);
+  }, [deferredFilters]);
+
   const setFilter = (key: keyof AssetFilters, value: string) =>
     setFilters((prev) => {
       const next = { ...prev, [key]: value };
@@ -270,23 +281,41 @@ function AssignAssetsModal({
       return next;
     });
 
-  const contains = (value: string, search: string) =>
-    !search || value.toLowerCase().includes(search.trim().toLowerCase());
+  const filteredAssets = useMemo(() => {
+    const f = deferredFilters;
+    const serial = f.serial.trim().toLowerCase();
+    const label = f.label.trim().toLowerCase();
+    const model = f.model.trim().toLowerCase();
+    return assets.filter(
+      (asset) =>
+        (!f.company || asset.company === f.company) &&
+        (!f.assetType || asset.assetType === f.assetType) &&
+        (!f.equipmentType || asset.equipmentType === f.equipmentType) &&
+        (!f.user || asset.user === f.user) &&
+        (!serial || asset.serial.toLowerCase().includes(serial)) &&
+        (!label || asset.label.toLowerCase().includes(label)) &&
+        (!model || asset.model.toLowerCase().includes(model))
+    );
+  }, [assets, deferredFilters]);
 
-  const filteredAssets = assets.filter(
-    (asset) =>
-      (!filters.company || asset.company === filters.company) &&
-      (!filters.assetType || asset.assetType === filters.assetType) &&
-      (!filters.equipmentType || asset.equipmentType === filters.equipmentType) &&
-      (!filters.user || asset.user === filters.user) &&
-      contains(asset.serial, filters.serial) &&
-      contains(asset.label, filters.label) &&
-      contains(asset.model, filters.model)
+  const pageCount = Math.max(1, Math.ceil(filteredAssets.length / ASSET_MODAL_PAGE_SIZE));
+  const pagedAssets = useMemo(
+    () => filteredAssets.slice((page - 1) * ASSET_MODAL_PAGE_SIZE, page * ASSET_MODAL_PAGE_SIZE),
+    [filteredAssets, page]
   );
 
-  const equipmentTypeSource = filters.assetType
-    ? assets.filter((asset) => asset.assetType === filters.assetType)
-    : assets;
+  // Filter options are computed once per catalog, not on every key press.
+  const companyOptions = useMemo(() => uniqueValues(assets, 'company'), [assets]);
+  const assetTypeOptions = useMemo(() => uniqueValues(assets, 'assetType'), [assets]);
+  const userOptions = useMemo(() => uniqueValues(assets, 'user'), [assets]);
+  const equipmentTypeOptions = useMemo(
+    () =>
+      uniqueValues(
+        filters.assetType ? assets.filter((asset) => asset.assetType === filters.assetType) : assets,
+        'equipmentType'
+      ),
+    [assets, filters.assetType]
+  );
 
   const draftSet = new Set(draftIds);
   const allFilteredSelected =
@@ -331,7 +360,7 @@ function AssignAssetsModal({
             <Select
               label='Empresa'
               placeholder='Todas'
-              data={uniqueValues(assets, 'company')}
+              data={companyOptions}
               value={filters.company || null}
               onChange={(value) => setFilter('company', value ?? '')}
               searchable
@@ -342,7 +371,7 @@ function AssignAssetsModal({
             <Select
               label='Tipo Activo'
               placeholder='Todos'
-              data={uniqueValues(assets, 'assetType')}
+              data={assetTypeOptions}
               value={filters.assetType || null}
               onChange={(value) => setFilter('assetType', value ?? '')}
               searchable
@@ -353,7 +382,7 @@ function AssignAssetsModal({
             <Select
               label='Tipo Equipo'
               placeholder='Todos'
-              data={uniqueValues(equipmentTypeSource, 'equipmentType')}
+              data={equipmentTypeOptions}
               value={filters.equipmentType || null}
               onChange={(value) => setFilter('equipmentType', value ?? '')}
               searchable
@@ -364,7 +393,7 @@ function AssignAssetsModal({
             <Select
               label='Usuario'
               placeholder='Todos'
-              data={uniqueValues(assets, 'user')}
+              data={userOptions}
               value={filters.user || null}
               onChange={(value) => setFilter('user', value ?? '')}
               searchable
@@ -451,7 +480,7 @@ function AssignAssetsModal({
                   </Table.Td>
                 </Table.Tr>
               ) : (
-                filteredAssets.map((asset) => {
+                pagedAssets.map((asset) => {
                   const selected = draftSet.has(asset.id);
                   return (
                     <Table.Tr
@@ -482,6 +511,16 @@ function AssignAssetsModal({
             </Table.Tbody>
           </Table>
         </ScrollArea>
+
+        {pageCount > 1 && (
+          <Group justify='space-between' gap='sm'>
+            <Text size='sm' c='dimmed'>
+              Mostrando {(page - 1) * ASSET_MODAL_PAGE_SIZE + 1}–
+              {Math.min(page * ASSET_MODAL_PAGE_SIZE, filteredAssets.length)} de {filteredAssets.length}
+            </Text>
+            <Pagination value={page} onChange={setPage} total={pageCount} size='sm' siblings={1} />
+          </Group>
+        )}
 
         <Divider />
 

@@ -19,11 +19,13 @@ import { bookingWindowFor, validateCancelReason } from './managers';
 import { sendServerMessage } from '../email/sendServerMessage';
 import {
   BookingError,
+  TEAMS_MEETING_FIELDS,
   expandDates,
   findConflicts,
   graphPattern,
   parseAttendees,
   requireWritable,
+  teamsFieldsForEdit,
   toOccurrences,
   validateNotPast,
   validateRequest,
@@ -225,9 +227,23 @@ async function roomResponse(cred: GraphCredentials, organizer: string, id: strin
   return (room?.status?.response ?? 'none').toLowerCase();
 }
 
+/** Does the event have its Teams join link? null when it could not be checked. */
+async function hasTeamsLink(cred: GraphCredentials, organizer: string, id: string): Promise<boolean | null> {
+  try {
+    const linked = Boolean((await getEvent(cred, organizer, id)).onlineMeeting?.joinUrl);
+    if (!linked) console.warn('[rooms] booking created without a Teams link');
+    return linked;
+  } catch (err) {
+    console.error('[rooms] could not check the Teams link:', err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
 export interface BookingResult {
   created: number;
   pendingConfirmation: boolean;
+  /** false: Microsoft 365 did not generate the Teams link; null: not checked. */
+  teamsLink: boolean | null;
 }
 
 /**
@@ -272,8 +288,8 @@ export async function createBooking(
   const type = r.recurrence?.type ?? 'none';
   const pattern = type === 'none' || type === 'specific' ? null : graphPattern(r.date, r.recurrence);
   const bodies = pattern
-    ? [eventBody(r, room, attendees, r.date, pattern, r.recurrence.until ?? null)]
-    : dates.map((d) => eventBody(r, room, attendees, d, null, null));
+    ? [{ ...eventBody(r, room, attendees, r.date, pattern, r.recurrence.until ?? null), ...TEAMS_MEETING_FIELDS }]
+    : dates.map((d) => ({ ...eventBody(r, room, attendees, d, null, null), ...TEAMS_MEETING_FIELDS }));
 
   const createdIds: string[] = [];
   const rollback = async () => {
@@ -314,7 +330,8 @@ export async function createBooking(
     pending = responses.some((s) => s !== 'accepted');
     if (!pending) break;
   }
-  return { created: createdIds.length, pendingConfirmation: pending };
+  const teamsLink = await hasTeamsLink(cred, organizer, createdIds[0]);
+  return { created: createdIds.length, pendingConfirmation: pending, teamsLink };
 }
 
 /**
@@ -477,7 +494,8 @@ export async function updateBooking(
     null
   );
   // No recurrence in the body: only this meeting (or this day of the series) changes.
-  const changes = eventBody(r, newRoom, attendees, r.date, null, null);
+  // The description is never sent: it holds the Teams join information.
+  const changes = { ...eventBody(r, newRoom, attendees, r.date, null, null), ...teamsFieldsForEdit(own) };
   await updateEvent(cred, organizer, own.id, changes);
 
   let pending = false;

@@ -20,7 +20,7 @@ function fakeFetch(handler: (url: string, init: RequestInit) => { status?: numbe
 
 describe('Correo · consultas a Graph', () => {
   it('bandeja: filtros OData con fecha primero (requisito de $orderby); un remitente con comillas no entra al filtro', () => {
-    expect(new URL(urlBandeja(MB, { de: "o'neil@ejemplo.com' or 1 eq 1" })).searchParams.get('$filter')).not.toContain('from');
+    expect(new URL(urlBandeja(MB, { de: "o'neil@ejemplo.com' or 1 eq 1", noLeidos: true })).searchParams.get('$filter')).not.toContain('from');
     const u = new URL(urlBandeja(MB, { desde: '2026-10-01', hasta: '2026-10-15', de: 'Ana.Perez@Ejemplo.com', noLeidos: true, conAdjuntos: true }));
     expect(u.pathname).toBe('/v1.0/users/laura%40gsslatam.com/mailFolders/inbox/messages');
     const f = u.searchParams.get('$filter')!;
@@ -41,7 +41,9 @@ describe('Correo · consultas a Graph', () => {
 
   it('ignora filtros mal formados', () => {
     const u = new URL(urlBandeja(MB, { desde: '2026/10/01', de: 'no-es-correo' }));
-    expect(u.searchParams.get('$filter')).toBe('receivedDateTime ge 1900-01-01T00:00:00Z');
+    // Nothing to filter: no $filter at all (a filter over the whole folder made Exchange take seconds).
+    expect(u.searchParams.get('$filter')).toBeNull();
+    expect(u.searchParams.get('$orderby')).toBe('receivedDateTime desc');
     expect(() => urlBandeja(MB, { carpetaId: '../users/otro' })).toThrow(/carpeta/);
   });
 
@@ -105,7 +107,7 @@ describe('Correo · GraphMailProvider (siempre el buzón de la sesión)', () => 
     expect(calls[1].url).toContain('$skip=25');
   });
 
-  it('hilo: UNA consulta (filtro + orden + adjuntos expandidos sin bytes); imágenes cid solo de los desplegados', async () => {
+  it('hilo: UNA consulta (filtro + orden + adjuntos expandidos sin bytes); inline images are never downloaded with the text', async () => {
     const { f, calls } = fakeFetch((url) => {
       if (url.includes('/attachments')) {
         return { body: { value: [{ id: 'ATT1AAAAAA', name: 'logo.png', contentType: 'image/png', size: 3, isInline: true, contentId: '<img1>', contentBytes: 'AAAA' }] } };
@@ -119,24 +121,24 @@ describe('Correo · GraphMailProvider (siempre el buzón de la sesión)', () => 
           attachments: [logo, { id: 'ATT2AAAAAA', name: 'a.pdf', contentType: 'application/pdf', size: 10, isInline: false }] },
       ] } };
     });
-    const hilo = await new GraphMailProvider(MB, tok, f).hilo('C1AAAAAAAA', { imagenes: 'desplegados' });
+    const hilo = await new GraphMailProvider(MB, tok, f).hilo('C1AAAAAAAA');
     expect(hilo.map((m) => m.id)).toEqual(['M1AAAAAAAA', 'M2AAAAAAAA', 'M3AAAAAAAA']);
-    // Antes: 1 consulta + 1 por mensaje con adjuntos (con los bytes de TODOS). Ahora: 1 + 1 (solo el último, desplegado).
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(1);
     const u = new URL(calls[0].url);
     expect(u.searchParams.get('$filter')).toBe("receivedDateTime ge 1900-01-01T00:00:00Z and conversationId eq 'C1AAAAAAAA'");
     expect(u.searchParams.get('$orderby')).toBe('receivedDateTime desc');
     expect(u.searchParams.get('$expand')).toBe('attachments($select=id,name,contentType,size,isInline,microsoft.graph.fileAttachment/contentId)');
     expect(u.searchParams.get('$top')).toBe('50');
     expect((calls[0].init.headers as Record<string, string>).Prefer).toContain('html');
-    expect(new URL(calls[1].url).pathname).toBe(`/v1.0/users/laura%40gsslatam.com/messages/M3AAAAAAAA/attachments`);
-    expect(new URL(calls[1].url).searchParams.get('$filter')).toBe('isInline eq true');
-    expect(hilo[2]).toMatchObject({ imagenesCid: { img1: 'data:image/png;base64,AAAA' }, imagenesPendientes: false });
-    // El más antiguo (plegado) queda pendiente: sus imágenes se piden al desplegarlo.
-    expect(hilo[0]).toMatchObject({ imagenesPendientes: true });
+    expect(hilo.map((m) => m.imagenesPendientes)).toEqual([true, false, true]);
     expect(hilo[0].imagenesCid).toBeUndefined();
     expect(hilo[0].adjuntos.map((a) => a.id)).toEqual(['ATT2AAAAAA']);
     expect(hilo[1]).toMatchObject({ html: '<p>b&lt;c</p>', imagenesPendientes: false });
+    // On demand, one message at a time.
+    const p = new GraphMailProvider(MB, tok, f);
+    await expect(p.imagenesCid('M3AAAAAAAA')).resolves.toEqual({ img1: 'data:image/png;base64,AAAA' });
+    expect(new URL(calls[1].url).pathname).toBe(`/v1.0/users/laura%40gsslatam.com/messages/M3AAAAAAAA/attachments`);
+    expect(new URL(calls[1].url).searchParams.get('$filter')).toBe('isInline eq true');
     expect(calls.every((c) => c.url.startsWith(`${BASE}/`))).toBe(true);
   });
 

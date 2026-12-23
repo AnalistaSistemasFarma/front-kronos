@@ -2,7 +2,8 @@ import { getServerSession } from 'next-auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { authOptions } from '../../../auth/[...nextauth]/route';
 import { getCompanyEndpointForUser } from '../../../../../lib/purchases/access';
-import { sendToAuthorize } from '../../../../../lib/purchases/authorization';
+import { purchaseProcessBlock, sendToAuthorize } from '../../../../../lib/purchases/authorization';
+import { PROCESS_BLOCKED_CODE, PROCESS_BLOCKED_STATUS } from '../../../../../lib/requests-general/processBlock';
 import {
   BULK_MAX_GROUPS,
   BULK_MAX_ROWS,
@@ -98,6 +99,11 @@ export async function POST(request: NextRequest) {
     const company = await getCompanyEndpointForUser(email, companyId, 'write');
     if (!company?.endpoint) {
       return NextResponse.json({ error: 'No tiene permiso de escritura en esta empresa' }, { status: 403 });
+    }
+    // Temporary block: refuse before the first draft is written in SAP. Loading drafts without sending is allowed.
+    if (send) {
+      const block = await purchaseProcessBlock(companyId);
+      if (block) return NextResponse.json({ error: block.message, code: PROCESS_BLOCKED_CODE, block }, { status: PROCESS_BLOCKED_STATUS });
     }
     const who = await resolveRequester(email, companyId);
     if (!who.ok) return NextResponse.json({ error: who.error }, { status: 422 });

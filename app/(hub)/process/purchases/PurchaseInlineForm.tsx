@@ -427,6 +427,7 @@ export default function PurchaseInlineForm({ companyId, edit, duplicate, onDone 
         body: JSON.stringify({
           companyId: Number(companyId),
           ...(edit ? { docEntry: edit.docEntry } : {}),
+          willSend: enviar,
           header: { Comments: comments, ...(requiredDate ? { RequriedDate: requiredDate } : {}) },
           // Moneda: la elegida o la de la empresa; «moneda local» viaja vacía (como SAPSEND en Ryan).
           lines: lines.map((l) => {

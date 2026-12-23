@@ -231,6 +231,29 @@ export function requireWritable(readOnly: boolean, message: string): void {
   if (readOnly) throw new BookingError(message, 423, { code: 'READ_ONLY' });
 }
 
+/**
+ * Graph fields that make an event a Teams meeting (Cristian Baldión,
+ * 2026-12-22): Exchange generates the join link and adds it to the invitation.
+ */
+export const TEAMS_MEETING_FIELDS = {
+  isOnlineMeeting: true,
+  onlineMeetingProvider: 'teamsForBusiness',
+} as const;
+
+/**
+ * Teams fields to send when EDITING an event. Only single bookings without a
+ * link get one: an event that already has it keeps its link, and one day of a
+ * series is left alone so it does not differ from the rest of the series.
+ */
+export function teamsFieldsForEdit(event: {
+  isOnlineMeeting?: boolean;
+  type?: string;
+  seriesMasterId?: string | null;
+}): Partial<typeof TEAMS_MEETING_FIELDS> {
+  const single = (event.type ?? 'singleInstance').toLowerCase() === 'singleinstance' && !event.seriesMasterId;
+  return single && !event.isOnlineMeeting ? TEAMS_MEETING_FIELDS : {};
+}
+
 const GRAPH_DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 
 /**

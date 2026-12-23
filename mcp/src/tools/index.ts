@@ -4,11 +4,13 @@
  * Cada tool recibe el alcance (AuthScope) resuelto desde la API key y aplica
  * SIEMPRE el filtro de empresa. No existe ninguna tool de escritura/mutación.
  */
+import { assertAgentMayResolve, completeDispatch } from '../agentDispatch.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { AuthScope } from '../auth.js';
 import { effectiveCompanyFilter, type CompanyFilter } from '../scope.js';
 import { getPrisma, Prisma, queryReadOnly } from '../db.js';
+import { activeBlockMessage } from '../processBlock.js';
 import { executeWrite, type TxClient } from '../write.js';
 import { insertAgentStep, recordAgentToolStep, sanitizeForLog } from '../agentLog.js';
 import { rerouteConditionalTasks } from '../reroute.js';
@@ -2603,6 +2605,10 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
             throw new Error('proceso inexistente, inactivo o no habilitado para la empresa');
           }
 
+          // Temporary block: nobody creates requests in this process until it ends. Tell the person this sentence.
+          const blocked = await activeBlockMessage(tx, args.id_process_category);
+          if (blocked) throw new Error(blocked);
+
           // 3. El solicitante existe.
           const okUser = await tx.$queryRaw<{ ok: number }[]>(Prisma.sql`
             SELECT TOP 1 1 AS ok FROM [user] u WHERE u.id = ${args.requesterUserId}
@@ -3047,6 +3053,9 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
             throw new Error('la actividad ya está cerrada (resuelta o cancelada)');
           }
 
+          // Enrolled agents (automatic dispatch) only close their own, non-approval tasks.
+          await assertAgentMayResolve(t, ctx.scope.agentCode, args.taskId, args.executorUserId);
+
           // 2. Ejecutor final: el indicado o, por defecto, el asignado actual.
           let executor = args.executorUserId && args.executorUserId.trim()
             ? args.executorUserId.trim()
@@ -3099,6 +3108,7 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
           if (updated === 0) {
             throw new Error('no se pudo actualizar la actividad');
           }
+          await completeDispatch(t, args.taskId);
 
           // 5. Creación diferida de la siguiente actividad secuencial del flujo.
           //    Solo si esta plantilla es secuencial, TODAS sus instancias de

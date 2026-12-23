@@ -1,3 +1,5 @@
+import { daysUntil } from './renewals';
+
 /**
  * Dashboard TI - «Servicios» (NOC, 2026-12-01): monitored services of each
  * company. Pure helpers: kinds, validation and the green / yellow / red rules
@@ -54,6 +56,54 @@ export function certStatus(validTo: Date | null, now: Date, error?: string): Noc
   return { status: 'green', latencyMs: null, detail: `Vigente hasta ${until} (${days} días)` };
 }
 
+export interface ServedCert {
+  validTo: Date | null;
+  /** True when the certificate covers the monitored name. */
+  matchesHost: boolean;
+  commonName: string;
+  issuer: string;
+  /** Address that answered, as seen from the SynerLink server. */
+  ip: string;
+}
+
+/**
+ * Result of the certificate served to the SynerLink server (2026-12-22). It says who issued it
+ * and which address answered, because inside the network a name can lead to another device than
+ * from a browser. A certificate of another name is reported as such: its date is not the
+ * date of the monitored site, so it is a warning and never red.
+ */
+export function servedCertStatus(cert: ServedCert, now: Date): NocResult {
+  const origin = [cert.issuer ? `emitido por ${cert.issuer}` : '', cert.ip ? `responde ${cert.ip}` : ''].filter(Boolean).join(' · ');
+  if (!cert.matchesHost && cert.validTo) {
+    const other = `Responde con otro certificado (${cert.commonName || 'sin nombre'}); no se pudo leer el de este sitio`;
+    return { status: 'yellow', latencyMs: null, detail: [other, origin].filter(Boolean).join(' · ') };
+  }
+  const r = certStatus(cert.validTo, now, cert.validTo ? undefined : 'sin certificado');
+  return { ...r, detail: [r.detail, origin].filter(Boolean).join(' · ') };
+}
+
+/**
+ * Adds the expiration date typed by hand (2026-12-22) to a check result. It can only
+ * warn: a service that answers turns yellow within 30 days or once the date has passed
+ * (never red, so it opens no case), and it never hides what the live check found, e.g.
+ * a certificate that is still the old one.
+ */
+export function withRegisteredExpiry(r: NocResult, expiresOn: string, today: string): NocResult {
+  const days = daysUntil(expiresOn, today);
+  if (days == null) return r;
+  if (r.status === 'green' && days <= CERT_WARNING_DAYS) {
+    const text = days < 0 ? `fecha registrada vencida (${expiresOn})` : `vence en ${days} días según lo registrado (${expiresOn})`;
+    return { ...r, status: 'yellow', detail: `${r.detail} · ${text}` };
+  }
+  return r.detail.includes(expiresOn) ? r : { ...r, detail: `${r.detail} · fecha registrada ${expiresOn}` };
+}
+
+function isIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
+
 /** Worst status first: red > yellow > unknown > green. */
 export function worstStatus(list: NocStatus[]): NocStatus {
   for (const s of ['red', 'yellow', 'unknown'] as NocStatus[]) if (list.includes(s)) return s;
@@ -75,13 +125,25 @@ export function isValidHost(value: string): boolean {
 export interface NocTargetInput {
   kind: NocKind;
   name: string;
-  /** Host / IP for ping and cert; full URL (https://…) for http. */
+  /** Host / IP for ping; host or host:port for cert; full URL (https://…) for http. */
   target: string;
   /** Observaciones (optional, up to 500 characters). */
   notes: string;
+  /** Expiration date typed by hand, yyyy-mm-dd or '' (2026-12-22). */
+  expiresOn: string;
 }
 
 export const NOC_NOTES_MAX = 500;
+
+export const DEFAULT_CERT_PORT = 443;
+
+/** Splits «host» or «host:port» (certificates on other ports, 2026-12-22). Null when not valid. */
+export function parseCertTarget(value: string): { host: string; port: number } | null {
+  const m = /^([^:]+)(?::(\d{1,5}))?$/.exec(value);
+  if (!m || !isValidHost(m[1])) return null;
+  const port = m[2] ? Number(m[2]) : DEFAULT_CERT_PORT;
+  return port >= 1 && port <= 65535 ? { host: m[1], port } : null;
+}
 
 export function validateNocTarget(body: unknown): { ok: true; value: NocTargetInput } | { ok: false; error: string } {
   const src = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
@@ -90,6 +152,8 @@ export function validateNocTarget(body: unknown): { ok: true; value: NocTargetIn
   const name = String(src.name ?? '').trim().slice(0, 120);
   const notes = String(src.notes ?? '').trim();
   if (notes.length > NOC_NOTES_MAX) return { ok: false, error: `Las observaciones admiten máximo ${NOC_NOTES_MAX} caracteres.` };
+  const expiresOn = String(src.expiresOn ?? '').trim();
+  if (expiresOn && !isIsoDate(expiresOn)) return { ok: false, error: 'La fecha de vencimiento no es válida.' };
   let target = String(src.target ?? '').trim();
   if (kind === 'http') {
     let url: URL;
@@ -103,9 +167,15 @@ export function validateNocTarget(body: unknown): { ok: true; value: NocTargetIn
     target = url.toString().slice(0, 300);
   } else {
     target = target.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
-    if (!isValidHost(target)) return { ok: false, error: 'Escriba un nombre de equipo, dominio o IP válido.' };
+    if (kind === 'cert') {
+      const parsed = parseCertTarget(target);
+      if (!parsed) return { ok: false, error: 'Escriba un dominio o IP válido; si no usa el puerto 443, agréguelo (dominio.com:9449).' };
+      target = parsed.port === DEFAULT_CERT_PORT ? parsed.host : `${parsed.host}:${parsed.port}`;
+    } else if (!isValidHost(target)) {
+      return { ok: false, error: 'Escriba un nombre de equipo, dominio o IP válido.' };
+    }
   }
-  return { ok: true, value: { kind, name: name || target, target, notes } };
+  return { ok: true, value: { kind, name: name || target, target, notes, expiresOn } };
 }
 
 /**

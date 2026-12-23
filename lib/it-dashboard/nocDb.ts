@@ -2,12 +2,17 @@ import { Prisma } from '../../app/generated/prisma';
 import { prisma } from '../prisma';
 import { cleanLabel } from './aggregate';
 import { isExcludedCompany } from './constants';
-import { isValidHost, type NocKind, type NocResult, type NocTargetInput } from './noc';
-import { diagnoseTarget, runCheck, type DiagnosticResult } from './nocChecks';
+import { isValidHost, withRegisteredExpiry, type NocKind, type NocResult, type NocTargetInput } from './noc';
+import { diagnoseTarget, hostOf, runCheck, type DiagnosticResult } from './nocChecks';
+import { registeredPort } from './nocPorts';
 import { openNocCase } from './nocCase';
 import { sendNocAlerts, type NocAlert } from './nocAlerts';
 
 /** Tables it_noc_target and it_noc_check (prisma/manual/2026-12-01-it-dashboard-noc.sql). */
+
+const isoDay = (v: Date | string | null | undefined) => (v ? new Date(v).toISOString().slice(0, 10) : '');
+/** Empty date as text + NULLIF: a JS null travels as INT and cannot go into a date column. */
+const sqlDate = (v: string) => Prisma.sql`TRY_CONVERT(date, NULLIF(${v}, N''))`;
 
 export interface NocTarget {
   id: number;
@@ -25,6 +30,8 @@ export interface NocTarget {
   caseId: number | null;
   /** Free notes of the service (2026-12-03). */
   notes: string;
+  /** Expiration date typed by hand, yyyy-mm-dd or '' (2026-12-22). */
+  expiresOn: string;
 }
 
 type Row = {
@@ -42,13 +49,14 @@ type Row = {
   total24: number | null;
   caseId: number | null;
   notes: string | null;
+  expiresOn: Date | null;
 };
 
 export async function listNocTargets(companyId: number): Promise<NocTarget[]> {
   const rows = await prisma.$queryRaw<Row[]>`
     SELECT t.id, t.id_company AS companyId, t.kind, t.name, t.target, t.source,
            l.status, l.latency_ms AS latencyMs, l.detail, l.checked_at AS checkedAt,
-           h.up24, h.total24, t.id_case AS caseId, t.notes
+           h.up24, h.total24, t.id_case AS caseId, t.notes, t.expires_on AS expiresOn
     FROM it_noc_target t
     OUTER APPLY (SELECT TOP 1 c.status, c.latency_ms, c.detail, c.checked_at FROM it_noc_check c
                  WHERE c.id_target = t.id ORDER BY c.checked_at DESC) l
@@ -71,6 +79,7 @@ export async function listNocTargets(companyId: number): Promise<NocTarget[]> {
     uptime24h: r.total24 ? Math.round((Number(r.up24) / Number(r.total24)) * 1000) / 10 : null,
     caseId: r.caseId == null ? null : Number(r.caseId),
     notes: r.notes ?? '',
+    expiresOn: isoDay(r.expiresOn),
   }));
 }
 
@@ -119,8 +128,8 @@ export async function nocOverview(companyId: number | null): Promise<NocOverview
 export async function createNocTarget(companyId: number, v: NocTargetInput, source: string, user: string): Promise<void> {
   await prisma.$executeRaw`
     IF NOT EXISTS (SELECT 1 FROM it_noc_target WHERE id_company = ${companyId} AND kind = ${v.kind} AND target = ${v.target} AND active = 1)
-      INSERT INTO it_noc_target (id_company, kind, name, target, source, active, created_at, created_by, notes)
-      VALUES (${companyId}, ${v.kind}, ${v.name}, ${v.target}, ${source}, 1, SYSUTCDATETIME(), ${user}, ${v.notes || null})
+      INSERT INTO it_noc_target (id_company, kind, name, target, source, active, created_at, created_by, notes, expires_on)
+      VALUES (${companyId}, ${v.kind}, ${v.name}, ${v.target}, ${source}, 1, SYSUTCDATETIME(), ${user}, ${v.notes || null}, ${sqlDate(v.expiresOn)})
   `;
 }
 
@@ -136,7 +145,8 @@ export async function updateNocTarget(companyId: number, id: number, v: NocTarge
   `;
   if (dup.length) return 'duplicate';
   const n = await prisma.$executeRaw`
-    UPDATE it_noc_target SET kind = ${v.kind}, name = ${v.name}, target = ${v.target}, notes = ${v.notes || null}
+    UPDATE it_noc_target SET kind = ${v.kind}, name = ${v.name}, target = ${v.target}, notes = ${v.notes || null},
+      expires_on = ${sqlDate(v.expiresOn)}
     WHERE id = ${id} AND id_company = ${companyId} AND active = 1
   `;
   return n > 0 ? 'ok' : 'not-found';
@@ -161,13 +171,27 @@ export async function nocHistory(companyId: number, id: number) {
   }));
 }
 
-/** «Validar servicio»: ping + traceroute of one service of the company. Null when it does not exist. */
-export async function diagnoseNocTarget(companyId: number, id: number): Promise<DiagnosticResult | null> {
+/**
+ * «Validar servicio»: ping + traceroute of one service of the company, and optionally its ports:
+ * those of every service of the company on the same address. Null when it does not exist.
+ */
+export async function diagnoseNocTarget(companyId: number, id: number, withPorts = false): Promise<DiagnosticResult | null> {
   const rows = await prisma.$queryRaw<Array<{ kind: string; target: string }>>`
     SELECT kind, target FROM it_noc_target WHERE id = ${id} AND id_company = ${companyId} AND active = 1
   `;
   if (!rows[0]) return null;
-  return diagnoseTarget(rows[0].kind as NocKind, rows[0].target);
+  const kind = rows[0].kind as NocKind;
+  const target = rows[0].target;
+  if (!withPorts) return diagnoseTarget(kind, target);
+  const host = hostOf(kind, target).toLowerCase();
+  const siblings = await prisma.$queryRaw<Array<{ kind: string; target: string }>>`
+    SELECT kind, target FROM it_noc_target WHERE id_company = ${companyId} AND active = 1
+  `;
+  const ports = siblings
+    .filter((s) => hostOf(s.kind as NocKind, s.target).toLowerCase() === host)
+    .map((s) => registeredPort(s.kind as NocKind, s.target))
+    .filter((p): p is number => p != null);
+  return diagnoseTarget(kind, target, ports);
 }
 
 async function saveCheck(targetId: number, r: NocResult): Promise<void> {
@@ -179,10 +203,10 @@ async function saveCheck(targetId: number, r: NocResult): Promise<void> {
 
 /** Runs the checks of one company (or of all when companyId is null), a few at a time. */
 export async function runNocChecks(companyId: number | null): Promise<{ checked: number; red: number; yellow: number; cases: number }> {
-  type T = { id: number; kind: string; target: string; name: string; company: string | null; prev: string | null };
+  type T = { id: number; kind: string; target: string; name: string; company: string | null; prev: string | null; expiresOn: Date | null };
   const scope = companyId == null ? Prisma.sql`t.active = 1` : Prisma.sql`t.active = 1 AND t.id_company = ${companyId}`;
   const targets = await prisma.$queryRaw<T[]>(Prisma.sql`
-    SELECT t.id, t.kind, t.target, t.name, c.company, l.status AS prev
+    SELECT t.id, t.kind, t.target, t.name, c.company, l.status AS prev, t.expires_on AS expiresOn
     FROM it_noc_target t
     LEFT JOIN company c ON c.id_company = t.id_company
     OUTER APPLY (SELECT TOP 1 x.status FROM it_noc_check x WHERE x.id_target = t.id ORDER BY x.checked_at DESC) l
@@ -191,9 +215,10 @@ export async function runNocChecks(companyId: number | null): Promise<{ checked:
   let yellow = 0;
   let cases = 0;
   const alerts: NocAlert[] = [];
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
   for (let i = 0; i < targets.length; i += 8) {
     const batch = targets.slice(i, i + 8);
-    const results = await Promise.all(batch.map((t) => runCheck(t.kind as NocKind, t.target)));
+    const results = await Promise.all(batch.map(async (t) => withRegisteredExpiry(await runCheck(t.kind as NocKind, t.target), isoDay(t.expiresOn), today)));
     for (let j = 0; j < batch.length; j++) {
       await saveCheck(Number(batch[j].id), results[j]);
       const t = batch[j];
@@ -242,19 +267,19 @@ export async function importNocTargets(companyId: number, user: string): Promise
     prisma.$queryRaw<Array<{ label: string | null; provider: string | null; ip: string | null; secondary: string | null }>>`
       SELECT label, provider, public_ip AS ip, secondary_ips AS secondary FROM company_internet WHERE id_company = ${companyId}
     `,
-    prisma.$queryRaw<Array<{ kind: string; description: string }>>`
-      SELECT kind, description FROM it_software WHERE id_company = ${companyId} AND kind IN (N'certificado', N'dominio')
+    prisma.$queryRaw<Array<{ kind: string; description: string; expiresOn: Date | null }>>`
+      SELECT kind, description, expiration_date AS expiresOn FROM it_software WHERE id_company = ${companyId} AND kind IN (N'certificado', N'dominio')
     `,
   ]);
   const wanted: NocTargetInput[] = [];
   for (const s of servers) {
     const host = (s.ip || s.host || '').trim();
-    if (isValidHost(host)) wanted.push({ kind: 'ping', name: `Servidor ${s.name ?? host}`.trim(), target: host, notes: '' });
+    if (isValidHost(host)) wanted.push({ kind: 'ping', name: `Servidor ${s.name ?? host}`.trim(), target: host, notes: '', expiresOn: '' });
   }
   for (const i of internet) {
     const name = i.label || i.provider || 'Internet';
     for (const ip of [i.ip, ...(i.secondary ?? '').split(',')].map((v) => (v ?? '').trim()).filter(Boolean)) {
-      if (isValidHost(ip)) wanted.push({ kind: 'ping', name: `Internet ${name} (${ip})`, target: ip, notes: '' });
+      if (isValidHost(ip)) wanted.push({ kind: 'ping', name: `Internet ${name} (${ip})`, target: ip, notes: '', expiresOn: '' });
     }
   }
   for (const s of software) {
@@ -264,7 +289,7 @@ export async function importNocTargets(companyId: number, user: string): Promise
         .split(/\s+/)
         .map((w) => w.replace(/^\*\./, '').replace(/^https?:\/\//i, '').split('/')[0].toLowerCase())
         .find((w) => w.includes('.') && isValidHost(w) && /[a-z]/.test(w)) ?? '';
-    if (isValidHost(host)) wanted.push({ kind: 'cert', name: `${s.kind === 'dominio' ? 'Dominio' : 'Certificado'} ${host}`, target: host, notes: '' });
+    if (isValidHost(host)) wanted.push({ kind: 'cert', name: `${s.kind === 'dominio' ? 'Dominio' : 'Certificado'} ${host}`, target: host, notes: '', expiresOn: isoDay(s.expiresOn) });
   }
   for (const w of wanted) await createNocTarget(companyId, w, 'importado', user);
   return wanted.length;

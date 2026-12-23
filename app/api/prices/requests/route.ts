@@ -6,6 +6,8 @@ import { authOptions } from '../../auth/[...nextauth]/route';
 import { prisma } from '../../../../lib/prisma';
 import { salesEndpointForUser } from '../../../../lib/sales/access';
 import { createGeneralRequest } from '../../../../lib/requests-general/createGeneralRequest';
+import { isProcessBlockedError, processBlockedBody } from '../../../../lib/requests-general/processBlock';
+import { assertProcessNotBlocked } from '../../../../lib/requests-general/processBlockQuery';
 import { currentPrices, customerContext } from '../../../../lib/prices/service';
 import { pctChange, priceRequestSubject, sanitizePriceLines } from '../../../../lib/prices/rules';
 import { sapLogin, sapLogout, SapError } from '../../../../lib/sap/serviceLayer';
@@ -35,6 +37,7 @@ export async function POST(request: NextRequest) {
     );
     const processId = Number(cfg.recordset[0]?.p ?? 0);
     if (!processId) return NextResponse.json({ error: 'La empresa no tiene configurado el flujo de actualización de listas de precios.' }, { status: 422 });
+    await assertProcessNotBlocked(pool, processId);
     const user = await prisma.user.findUnique({ where: { email }, select: { id: true } });
     if (!user) return NextResponse.json({ error: 'Usuario no encontrado.' }, { status: 401 });
 
@@ -86,6 +89,7 @@ export async function POST(request: NextRequest) {
     }
     return NextResponse.json({ ok: true, idRequest, mode: ctx.mode }, { status: 201 });
   } catch (error) {
+    if (isProcessBlockedError(error)) return NextResponse.json(processBlockedBody(error), { status: error.status });
     if (error instanceof SapError) return NextResponse.json({ error: error.friendly }, { status: error.status });
     console.error('[prices/requests] POST', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

@@ -6,6 +6,7 @@ import {
 } from '../../../../../../lib/notificationEvents.js';
 import { syncRequestToSapsend } from '../../../../../../lib/sapsend/treasury.js';
 import { createGeneralRequest } from '../../../../../../lib/requests-general/createGeneralRequest.js';
+import { isProcessBlockedError, processBlockedBody } from '../../../../../../lib/requests-general/processBlock';
 import {
   PORTAL_EXTERNO_USER_ID,
   MAX_EXTERNAL_PAYLOAD_BYTES,
@@ -240,6 +241,9 @@ export async function POST(req, { params }) {
         formValues: cleanFormValues,
       });
     } catch (dbError) {
+      if (isProcessBlockedError(dbError)) {
+        return NextResponse.json(processBlockedBody(dbError), { status: dbError.status });
+      }
       console.error('Error creando solicitud externa:', dbError);
       return NextResponse.json(
         { error: 'No se pudo registrar la solicitud' },

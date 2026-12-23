@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { isPollingPath, makeTracesSampler, sentryBaseOptions } from '../sentry';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { isPollingPath, makeTracesSampler, sentryBaseOptions, sentryEnvironment, tracesRateFor } from '../sentry';
 
 describe('Sentry: rutas de sondeo sin trazas (cuota de spans, 2026-10-01)', () => {
   it('reconoce las rutas de sondeo con método, query o URL completa', () => {
@@ -38,5 +38,37 @@ describe('Sentry: rutas de sondeo sin trazas (cuota de spans, 2026-10-01)', () =
   it('quita la integración de Prisma y conserva las demás', () => {
     const result = sentryBaseOptions.integrations([{ name: 'Http' }, { name: 'Prisma' }, { name: 'Console' }]);
     expect(result.map((i) => i.name)).toEqual(['Http', 'Console']);
+  });
+});
+
+describe('Sentry: environment of each server', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('the production proxy and both blue/green colors are production; the testing ports are not', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const byPort = (port: string) => {
+      vi.stubEnv('PORT', port);
+      return sentryEnvironment();
+    };
+    expect(['3003', '3041', '3042'].map(byPort)).toEqual(['production', 'production', 'production']);
+    expect(['3030', '3032', '3033', '3100', ''].map(byPort)).toEqual(Array(5).fill('testing'));
+  });
+
+  it('the server keeps 1 % of traces, also in production; the production browser keeps 10 %', () => {
+    expect(tracesRateFor('production', false)).toBe(0.01);
+    expect(tracesRateFor('testing', false)).toBe(0.01);
+    expect(tracesRateFor('testing', true)).toBe(0.01);
+    expect(tracesRateFor('production', true)).toBe(0.1);
+  });
+
+  it('an empty DSN turns Sentry off (CI)', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', '');
+    vi.resetModules();
+    const { sentryBaseOptions: options } = await import('../sentry');
+    expect(options.enabled).toBe(false);
   });
 });

@@ -127,6 +127,15 @@ describe('kronos_request_ia_access — deducción de empresa', () => {
     expect(link.values).toEqual([5001, 126]);
   });
 
+  it('temporarily blocked process: refused with the sentence for the person and nothing is written', async () => {
+    const base = mock.rawResolvers!;
+    mock.rawResolvers = [(q) => (/process_block/.test(q.text) ? [{ reason: 'Cierre', ends_at: '2027-01-12T05:00:00.000Z' }] : undefined), ...base];
+    const r = await call(ARGS);
+    expect(r.isError).toBe(true);
+    expect(String(r.data)).toMatch(/Este módulo está bloqueado por: Cierre\. Estará disponible el 12 de enero de 2027\./);
+    expect(inserts(/INSERT INTO requests_general/)).toHaveLength(0);
+  });
+
   it('varias empresas sin companyId → devuelve la lista y no crea nada', async () => {
     scenario({ grants: [{ id_company: 3, company: 'ONELATAMPHARMA' }, { id_company: 5, company: 'UNIDOSSIS' }] });
     const r = await call(ARGS);

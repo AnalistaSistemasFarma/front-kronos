@@ -66,6 +66,7 @@ import {
 } from '../../../../../lib/requests-general/tableField';
 import { ORION_SIGNATURE_FIELD_TYPE } from '../../../../../lib/orion/fieldType';
 import TableColumnsEditor from '../_components/TableColumnsEditor';
+import { ProcessBlockPanel } from '../../../../../components/request-general/process-block/ProcessBlockPanel';
 
 interface WorkFlow {
   id: number;
@@ -1229,6 +1230,9 @@ function RequestBoard() {
             {error}
           </Alert>
         )}
+
+        {/* Temporary blocks: administrators only (the panel hides itself for everyone else). */}
+        <ProcessBlockPanel />
 
         <Card shadow='sm' p='lg' radius='md' withBorder mb='6'>
           <Group justify='space-between' mb='md'>

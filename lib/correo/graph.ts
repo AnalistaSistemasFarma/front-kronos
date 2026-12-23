@@ -2,7 +2,7 @@ import { CORREO_PAGE_SIZE, GRAPH_BASE, GRAPH_BATCH_MAX } from './constants';
 import type { Inquilino } from './config';
 import { esDestinatarioValido } from './destinatarios';
 import { CorreoError } from './errors';
-import { conReintentos, esReintentable, esperaReintento, leerRetryAfter, limitadorBuzones, POLITICA_GRAPH, type LimitadorConcurrencia, type PoliticaReintento } from './graphResiliencia';
+import { conReintentos, esReintentable, fetchWithHeaderTimeout, GRAPH_GET_TIMEOUTS_MS, esperaReintento, leerRetryAfter, limitadorBuzones, POLITICA_GRAPH, type LimitadorConcurrencia, type PoliticaReintento } from './graphResiliencia';
 import { insertarSobreHistorial } from './plantillas/acuse.html';
 import type {
   AdjuntoInfo,
@@ -182,6 +182,11 @@ export function urlBandeja(mailbox: Mailbox, filtros: FiltrosBandeja): string {
     u.searchParams.set('$search', `"${kql.join(' ')}"`);
     return u.toString();
   }
+  // No $filter unless a filter was requested: `receivedDateTime ge 1900-01-01` returns the same messages, but
+  // Exchange then evaluates it over the whole folder (measured 2026-12-22, 11k messages: 1.2 s against 0.16 s,
+  // and up to 15 s the first time in production). Sorting alone uses the folder's own date order.
+  u.searchParams.set('$orderby', 'receivedDateTime desc');
+  if (!f.desde && !f.hasta && !f.de && !f.noLeidos && !f.conAdjuntos) return u.toString();
   // Graph exige que la propiedad de $orderby aparezca primero en $filter.
   const filtro: string[] = [`receivedDateTime ge ${f.desde ? `${f.desde}T00:00:00Z` : '1900-01-01T00:00:00Z'}`];
   if (f.hasta) filtro.push(`receivedDateTime le ${f.hasta}T23:59:59Z`);
@@ -189,7 +194,6 @@ export function urlBandeja(mailbox: Mailbox, filtros: FiltrosBandeja): string {
   if (f.noLeidos) filtro.push('isRead eq false');
   if (f.conAdjuntos) filtro.push('hasAttachments eq true');
   u.searchParams.set('$filter', filtro.join(' and '));
-  u.searchParams.set('$orderby', 'receivedDateTime desc');
   return u.toString();
 }
 
@@ -271,25 +275,13 @@ function aCompleto(m: GraphMsg): MensajeCompleto {
   };
 }
 
-/** Mensajes que se ven DESPLEGADOS al abrir el hilo (como Gmail): el último y los no leídos. */
-export function idsDesplegados(mensajes: Array<{ id: string; leido: boolean }>): Set<string> {
-  const ids = new Set(mensajes.filter((m) => !m.leido).map((m) => m.id));
-  const ultimo = mensajes[mensajes.length - 1];
-  if (ultimo) ids.add(ultimo.id);
-  return ids;
-}
-
-/** Opciones del hilo: qué imágenes incrustadas (cid) se descargan en la misma apertura. */
-export interface OpcionesHilo {
-  /** 'desplegados' = el último y los no leídos (vista del hilo); 'ninguna' = solo metadatos (marcar, vincular, acuse…). */
-  imagenes?: 'desplegados' | 'ninguna';
-}
-
 export interface OpcionesProveedorGraph {
   /** Pruebas: espera entre reintentos (por defecto, setTimeout real). */
   dormir?: (ms: number) => Promise<void>;
   politica?: PoliticaReintento;
   limitador?: LimitadorConcurrencia;
+  /** Tests: time to wait for each attempt of a GET. */
+  getTimeoutsMs?: readonly number[];
 }
 
 function escHtml(s: string): string {
@@ -372,7 +364,12 @@ export class GraphMailProvider implements MailProvider {
    */
   private async enviar(url: string, init: RequestInit, idempotente: boolean): Promise<Response> {
     const limitador = this.opciones.limitador ?? limitadorBuzones;
-    return conReintentos(() => limitador.correr(this.mailbox.correo, () => this.fetchFn(url, init)), {
+    const isGet = String(init.method ?? 'GET').toUpperCase() === 'GET';
+    // Only GET is bounded and repeated: repeating a write that timed out could apply it twice.
+    const send = isGet
+      ? () => fetchWithHeaderTimeout(this.fetchFn, url, init, this.opciones.getTimeoutsMs ?? GRAPH_GET_TIMEOUTS_MS)
+      : () => this.fetchFn(url, init);
+    return conReintentos(() => limitador.correr(this.mailbox.correo, send), {
       idempotente,
       politica: this.opciones.politica,
       dormir: this.opciones.dormir,
@@ -454,10 +451,10 @@ export class GraphMailProvider implements MailProvider {
   /**
    * Hilo en UNA consulta: mensajes con cuerpo y metadatos de adjuntos ($expand, sin bytes), ordenados en
    * Graph (el más reciente primero, para que $top conserve los 50 últimos) y devueltos del más antiguo al
-   * más reciente. Las imágenes cid solo se piden para los mensajes desplegados (una consulta por mensaje);
-   * las de los demás, al desplegarlos (imagenesPendientes).
+   * más reciente. Inline images are never downloaded here (imagenesPendientes): their bytes took up to 33 s
+   * (measured 2026-12-23, 12 MB) and held back the text. The browser asks for them with the text on screen.
    */
-  async hilo(conversationId: string, opciones: OpcionesHilo = {}): Promise<MensajeCompleto[]> {
+  async hilo(conversationId: string): Promise<MensajeCompleto[]> {
     const id = assertGraphId(conversationId, 'identificador del hilo');
     const u = new URL(`${this.me}/messages`);
     // Graph exige que la propiedad de $orderby esté primero en $filter (si no: InefficientFilter).
@@ -467,12 +464,7 @@ export class GraphMailProvider implements MailProvider {
     u.searchParams.set('$expand', EXPAND_ADJUNTOS);
     u.searchParams.set('$top', '50');
     const data = await this.json<{ value?: GraphMsg[] }>(u.toString(), undefined, 'outlook.body-content-type="html"');
-    const msgs = (data.value ?? []).map(aCompleto).sort((a, b) => a.fecha.localeCompare(b.fecha));
-    if (opciones.imagenes !== 'desplegados') return msgs;
-    const desplegados = idsDesplegados(msgs);
-    return Promise.all(
-      msgs.map(async (m) => (m.imagenesPendientes && desplegados.has(m.id) ? { ...m, imagenesCid: await this.imagenesCid(m.id), imagenesPendientes: false } : m))
-    );
+    return (data.value ?? []).map(aCompleto).sort((a, b) => a.fecha.localeCompare(b.fecha));
   }
 
   async mensaje(id: string): Promise<MensajeCompleto> {

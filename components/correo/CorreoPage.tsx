@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useSession } from 'next-auth/react';
 import {
   ActionIcon,
   Alert,
@@ -51,8 +52,23 @@ import toast from 'react-hot-toast';
 import SgcSelect from '../sgc/SgcSelect';
 import { CORREO_CONFIRMAR_MARCAR_CARPETA, CORREO_MAX_ELIMINAR_SELECCION, CORREO_MAX_MARCAR_CARPETA, CORREO_MAX_MARCAR_SELECCION } from '../../lib/correo/constants';
 import { EVENTO_NO_LEIDOS } from '../../lib/correo/iconoHeader';
+import {
+  applyLocalChanges,
+  clearMailCache,
+  dropThreads,
+  readFolders,
+  readList,
+  readStatus,
+  readThread,
+  writeFolders,
+  writeList,
+  writeStatus,
+  writeThread,
+  type LocalChange,
+} from '../../lib/correo/mailClientCache';
+import { ThreadPrefetcher } from '../../lib/correo/threadPrefetch';
 import type { Carpeta } from '../../lib/correo/types';
-import { CorreoApiError, correoApi, esCancelada, fechaCorta, fechaLarga, urlSolicitud, type EstadoCorreo, type MensajeLista, type VinculoEliminar } from './correoClient';
+import { CorreoApiError, correoApi, esCancelada, fechaCorta, fechaLarga, urlSolicitud, type EstadoCorreo, type HiloVista, type MensajeLista, type VinculoEliminar } from './correoClient'; // english-check-ignore: legacy mail API field
 import { EsqueletoCarpetas, EsqueletoFilas } from './Esqueletos';
 import FilaDeslizable, { type AccionDeslizar } from './FilaDeslizable';
 import HiloCorreo from './HiloCorreo';
@@ -82,6 +98,15 @@ function hiloDeLaUrl(): string | null {
 
 const EMPRESA_KEY = 'correo:empresa';
 
+/** Threads prepared after the list is painted (the newest ones), and the pause before starting. */
+const PREFETCH_ROWS = 3;
+const PREFETCH_DELAY_MS = 600;
+/** The pointer must stay this long on a row before its thread is prepared. */
+const HOVER_PREFETCH_MS = 120;
+
+const isDenied = (e: unknown) => e instanceof CorreoApiError && (e.status === 401 || e.status === 403);
+const savesData = () => Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData);
+
 interface Filtros {
   carpeta: string | null;
   desde: string;
@@ -93,6 +118,11 @@ interface Filtros {
 }
 
 const FILTROS_VACIOS: Filtros = { carpeta: null, desde: '', hasta: '', de: '', buscar: '', noLeidos: false, conAdjuntos: false };
+
+/** Cache key of a plain folder view ('' = inbox), or null for searches and filters (not cached). */
+function folderKey(f: Filtros): string | null {
+  return f.buscar.trim() || f.desde || f.hasta || f.de.trim() || f.noLeidos || f.conAdjuntos ? null : (f.carpeta ?? '');
+}
 
 function aParams(f: Filtros, cursor?: string | null): Record<string, string> {
   const p: Record<string, string> = {};
@@ -227,7 +257,16 @@ function ListaCarpetas({
   );
 }
 
+/** One page state per signed-in user: if the session changes to another person, everything starts empty. */
 export default function CorreoPage() {
+  const { data: session } = useSession();
+  const email = session?.user?.email?.trim().toLowerCase() ?? null;
+  const [scope, setScope] = useState({ email, generation: 0 });
+  if (email && scope.email !== email) setScope({ email, generation: scope.generation + (scope.email ? 1 : 0) });
+  return <MailPage key={scope.generation} sessionEmail={email} />;
+}
+
+function MailPage({ sessionEmail }: { sessionEmail: string | null }) {
   const desktop = useMediaQuery('(min-width: 62em)') ?? false;
   const reducirMovimiento = useReducedMotion();
   const [estado, setEstado] = useState<EstadoCorreo | null>(null);
@@ -240,8 +279,29 @@ export default function CorreoPage() {
   const [siguiente, setSiguiente] = useState<string | null>(null);
   /** Filtros a los que corresponde la lista mostrada: si no son los actuales, la lista es de otra carpeta/búsqueda y NO se muestra. */
   const [listaDe, setListaDe] = useState<Filtros | null>(null);
-  /** 'refresco' = misma carpeta (lista atenuada); 'mas' = «Cargar más» (esqueletos al final); 'nueva' = otra carpeta/búsqueda. */
-  const [carga, setCarga] = useState<'nueva' | 'refresco' | 'mas' | null>(null);
+  /**
+   * 'refresco' = misma carpeta (lista atenuada); 'mas' = «Cargar más» (esqueletos al final); 'nueva' = otra carpeta/búsqueda; // english-check-ignore: legacy mail API field
+   * 'background' = the cached list is on screen while the server answers.
+   */
+  const [carga, setCarga] = useState<'nueva' | 'refresco' | 'mas' | 'background' | null>(null);
+  const emailRef = useRef(sessionEmail);
+  emailRef.current = sessionEmail;
+  /** When the server answered the first page on screen (null: not from the server yet). */
+  const listFetchedAt = useRef<number | null>(null);
+  /** Read flags and deletes made here that a list requested earlier may not include yet. */
+  const localChanges = useRef(new Map<string, LocalChange>());
+  const [prefetcher] = useState(
+    () =>
+      new ThreadPrefetcher<HiloVista>({
+        isCached: (id) => Boolean(readThread(emailRef.current, id)),
+        load: async (id) => {
+          const owner = emailRef.current;
+          const { hilo } = await correoApi.prefetchThread(id);
+          if (owner === emailRef.current) writeThread(owner, hilo);
+          return hilo;
+        },
+      })
+  );
   const peticion = useRef<{ id: number; ctrl: AbortController | null }>({ id: 0, ctrl: null });
   const [cargandoCarpetas, setCargandoCarpetas] = useState(false);
   const peticionCarpetas = useRef<AbortController | null>(null);
@@ -272,8 +332,7 @@ export default function CorreoPage() {
   filtrosRef.current = filtros;
 
   const cargarEstado = useCallback(async () => {
-    try {
-      const e = await correoApi.estado();
+    const applyStatus = (e: EstadoCorreo) => {
       setEstado(e);
       let pref: string | null = null;
       try {
@@ -284,7 +343,22 @@ export default function CorreoPage() {
       const match =
         e.empresas.find((c) => String(c.idCompany) === pref) ?? e.empresas.find((c) => c.idCompany === e.empresaBuzon) ?? e.empresas[0];
       if (match) setEmpresaState(String(match.idCompany));
+    };
+    // The last known status and folders are painted at once; the server confirms them right behind.
+    const cached = readStatus(emailRef.current);
+    if (cached) {
+      setCarpetas(readFolders(emailRef.current) ?? []);
+      applyStatus(cached);
+    }
+    try {
+      const e = await correoApi.estado();
+      if (!e.conexion.disponible) clearMailCache();
+      writeStatus(emailRef.current, e);
+      applyStatus(e);
     } catch (e) {
+      if (isDenied(e)) clearMailCache();
+      // A temporary failure does not take away the list already on screen.
+      else if (cached) return;
       setErrorEstado({ status: e instanceof CorreoApiError ? e.status : 500, mensaje: e instanceof Error ? e.message : String(e) });
     }
   }, []);
@@ -328,18 +402,33 @@ export default function CorreoPage() {
     const ctrl = new AbortController();
     const id = ++peticion.current.id;
     peticion.current.ctrl = ctrl;
-    setCarga(cursor ? 'mas' : refresco ? 'refresco' : 'nueva');
+    const key = folderKey(f);
+    const cached = !cursor && !refresco && key !== null ? readList(emailRef.current, key) : null;
+    if (cached) {
+      listFetchedAt.current = null;
+      setMensajes(applyLocalChanges(cached.rows, localChanges.current, 0));
+      setSiguiente(cached.next);
+      setListaDe(f);
+    }
+    setCarga(cursor ? 'mas' : refresco ? 'refresco' : cached ? 'background' : 'nueva');
     setErrorLista(null);
+    const requestedAt = Date.now();
     try {
       const r = await correoApi.mensajes(aParams(f, cursor), ctrl.signal);
       if (id !== peticion.current.id) return;
-      setMensajes((prev) => (cursor ? [...prev, ...r.mensajes] : r.mensajes));
+      const rows = applyLocalChanges(r.mensajes, localChanges.current, requestedAt);
+      if (!cursor) {
+        listFetchedAt.current = Date.now();
+        for (const [changedId, c] of localChanges.current) if (c.settledAt !== null && c.settledAt < requestedAt) localChanges.current.delete(changedId);
+      }
+      setMensajes((prev) => (cursor ? [...prev, ...rows] : rows));
       setSiguiente(r.siguiente);
       setListaDe(f);
     } catch (e) {
       if (id !== peticion.current.id || esCancelada(e)) return;
+      if (isDenied(e)) clearMailCache();
       setErrorLista(e instanceof Error ? e.message : String(e));
-      if (!cursor) {
+      if (!cursor && (!cached || isDenied(e))) {
         setMensajes([]);
         setSiguiente(null);
         setListaDe(f);
@@ -357,7 +446,9 @@ export default function CorreoPage() {
     correoApi
       .carpetas(ctrl.signal)
       .then((r) => {
-        if (peticionCarpetas.current === ctrl) setCarpetas(r.carpetas);
+        if (peticionCarpetas.current !== ctrl) return;
+        setCarpetas(r.carpetas);
+        writeFolders(emailRef.current, r.carpetas);
       })
       .catch((e) => {
         if (peticionCarpetas.current === ctrl && !esCancelada(e)) setCarpetas([]);
@@ -366,6 +457,63 @@ export default function CorreoPage() {
         if (peticionCarpetas.current === ctrl) setCargandoCarpetas(false);
       });
   }, []);
+
+  // The first page of each folder stays in the cache with the changes made here (read flags, deletes).
+  useEffect(() => {
+    const key = listaDe ? folderKey(listaDe) : null;
+    if (key === null || listFetchedAt.current === null) return;
+    writeList(emailRef.current, key, { rows: mensajes, next: siguiente }, listFetchedAt.current);
+  }, [mensajes, siguiente, listaDe]);
+
+  // With the list painted, the newest threads are prepared one by one; opening a thread drops the queue.
+  useEffect(() => {
+    if (hiloAbierto) {
+      prefetcher.cancel();
+      return;
+    }
+    if (!listo || carga !== null || !listaDe || savesData()) return;
+    const ids = mensajes.slice(0, PREFETCH_ROWS).map((m) => m.conversationId);
+    if (!ids.length) return;
+    const t = setTimeout(() => {
+      if (document.visibilityState === 'visible') prefetcher.request(ids);
+    }, PREFETCH_DELAY_MS);
+    return () => clearTimeout(t);
+    // `mensajes` is left out on purpose: only when a list arrives, not on every read flag or delete.
+  }, [listo, carga, listaDe, hiloAbierto, prefetcher]);
+
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopHover = useCallback(() => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+  }, []);
+  const startHover = useCallback(
+    (conversationId: string) => {
+      stopHover();
+      if (savesData()) return;
+      hoverTimer.current = setTimeout(() => prefetcher.request([conversationId], true), HOVER_PREFETCH_MS);
+    },
+    [prefetcher, stopHover]
+  );
+  useEffect(
+    () => () => {
+      stopHover();
+      prefetcher.cancel();
+    },
+    [prefetcher, stopHover]
+  );
+
+  /** Registers changes made here until the server confirms them; returns how to settle or undo them. */
+  const trackChanges = (changes: Map<string, Omit<LocalChange, 'settledAt'>>) => {
+    const entries = new Map<string, LocalChange>([...changes].map(([id, c]) => [id, { ...c, settledAt: null }]));
+    for (const [id, c] of entries) localChanges.current.set(id, c);
+    const each = (f: (id: string, c: LocalChange) => void) => {
+      for (const [id, c] of entries) if (localChanges.current.get(id) === c) f(id, c);
+    };
+    return {
+      settle: () => each((_, c) => (c.settledAt = Date.now())),
+      undo: (ids?: Set<string>) => each((id) => (!ids || ids.has(id)) && localChanges.current.delete(id)),
+    };
+  };
 
   // Al salir del módulo se cancela lo que esté en vuelo.
   useEffect(
@@ -486,8 +634,18 @@ export default function CorreoPage() {
     }
     const carpetasAntes = carpetas;
     ajustarNoLeidos(delta);
+    const tracked = trackChanges(
+      new Map(
+        mensajes.flatMap((m) => {
+          const read = cambiar(m);
+          return read === null ? [] : [[m.id, { read }] as const];
+        })
+      )
+    );
     try {
       const r = await llamar();
+      if (r.fallidos) tracked.undo();
+      else tracked.settle();
       if (r.fallidos) {
         toast.error(`${r.fallidos} correo(s) no se pudieron marcar (pudieron moverse o borrarse).`);
         void cargarMensajes(filtros, { refresco: true });
@@ -496,6 +654,7 @@ export default function CorreoPage() {
       if (!silencioso) cargarCarpetas();
       return true;
     } catch (e) {
+      tracked.undo();
       setMensajes((prev) => prev.map((m) => (previos.has(m.id) ? { ...m, leido: previos.get(m.id)! } : m)));
       setCarpetas(carpetasAntes);
       if (!silencioso) toast.error(`No se pudo marcar: ${e instanceof Error ? e.message : String(e)}`);
@@ -558,6 +717,7 @@ export default function CorreoPage() {
     setMarcado({ leido, hechos: 0, total });
     // Optimista: las filas visibles y el contador de la carpeta.
     setMensajes((prev) => prev.map((m) => ({ ...m, leido })));
+    const tracked = trackChanges(new Map(mensajes.map((m) => [m.id, { read: leido }] as const)));
     ajustarNoLeidos(leido ? -carpetaActual.noLeidos : pendientes);
     let hechos = 0;
     let restantes = pendientes;
@@ -573,6 +733,8 @@ export default function CorreoPage() {
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
+      if (error || restantes > 0) tracked.undo();
+      else tracked.settle();
       setMarcado(null);
       setSeleccion(new Set());
       setTodaCarpeta(false);
@@ -633,6 +795,8 @@ export default function CorreoPage() {
     const quitar = new Set(ids);
     const carpetasAntes = carpetas;
     setMensajes((prev) => prev.filter((m) => !quitar.has(m.id)));
+    const tracked = trackChanges(new Map(ids.map((id) => [id, { removed: true }] as const)));
+    dropThreads(filas.map((f) => f.conversationId));
     setSeleccion((prev) => new Set([...prev].filter((id) => !quitar.has(id))));
     ajustarNoLeidos(-filas.filter((f) => !f.leido).length);
     const eliminados = new Map<string, string>();
@@ -659,6 +823,8 @@ export default function CorreoPage() {
       }
     }
     // Lo que no se movió vuelve a la lista.
+    tracked.undo(new Set(ids.filter((id) => !eliminados.has(id))));
+    tracked.settle();
     reinsertar(
       lista,
       posiciones.filter((p) => !eliminados.has(p.fila.id))
@@ -958,7 +1124,7 @@ export default function CorreoPage() {
         <Group justify='space-between' wrap='nowrap' gap='xs' style={{ flex: 1, minWidth: 0 }}>
           <Group gap={4} wrap='nowrap'>
             <Tooltip label='Actualizar'>
-              <ActionIcon variant='subtle' color='gray' radius='xl' size='lg' onClick={refrescar} aria-label='Actualizar' data-testid='correo-actualizar'>
+              <ActionIcon variant='subtle' color='gray' radius='xl' size='lg' onClick={refrescar} loading={carga === 'background'} aria-label='Actualizar' data-testid='correo-actualizar'>
                 <IconRefresh size={18} />
               </ActionIcon>
             </Tooltip>
@@ -1037,6 +1203,8 @@ export default function CorreoPage() {
           data-leido={m.leido ? '1' : '0'}
           data-seleccionado={sel ? '1' : '0'}
           onClick={() => abrir(m)}
+          onMouseEnter={() => startHover(m.conversationId)}
+          onMouseLeave={stopHover}
           onKeyDown={(e) => teclaFila(e, m)}
           role='row'
           tabIndex={0}
@@ -1204,6 +1372,9 @@ export default function CorreoPage() {
       <HiloCorreo
         key={`${hiloAbierto}-${versionHilo}`}
         conversationId={hiloAbierto}
+        row={mensajes.find((m) => m.conversationId === hiloAbierto) ?? null}
+        sessionEmail={sessionEmail}
+        prefetched={prefetcher}
         carpeta={carpetaActual?.etiqueta ?? null}
         envioHabilitado={estado.conexion.envioHabilitado}
         soloLectura={estado.conexion.tenantSendRestricted === true}
@@ -1433,7 +1604,10 @@ export default function CorreoPage() {
               setSeleccion(new Set());
               void cargarMensajes(filtros, { refresco: true });
               // Con el hilo abierto, se vuelve a leer (ya con su solicitud vinculada) sin salir de él.
-              if (hiloAbierto) setVersionHilo((v) => v + 1);
+              if (hiloAbierto) {
+                dropThreads([hiloAbierto]);
+                setVersionHilo((v) => v + 1);
+              }
             }
           }}
         />

@@ -21,7 +21,7 @@ const fecha = (iso: string) => new Date(iso).toLocaleString('es-CO', { timeZone:
  * «Acceso al flujo» in the workflow administration (2026-11-24): restricted access with its editors, «solo plantillas del
  * SGC» and the flow change log. Only system administrators change the access; everyone who sees the flow sees the state.
  */
-export function ProcessAccessCard({ processId }: { processId: number }) {
+export function ProcessAccessCard({ processId, refreshKey = 0 }: { processId: number; refreshKey?: number }) {
   const [row, setRow] = useState<AccessRow | null>(null);
   const [editing, setEditing] = useState(false);
   const [restricted, setRestricted] = useState(false);
@@ -42,7 +42,7 @@ export function ProcessAccessCard({ processId }: { processId: number }) {
   };
   useEffect(() => {
     void load();
-  }, [processId]);
+  }, [processId, refreshKey]);
 
   const startEdit = async () => {
     setEditing(true);

@@ -23,6 +23,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { AuditLogger } from '../audit.js';
 import type { AuthScope } from '../auth.js';
+import { activeBlockMessage } from '../processBlock.js';
 import { CorreoMcpError, decodificarAdjunto, sendAllowed, lectorDeConcesion, type LectorCorreo } from '../correo/graph.js';
 import {
   auditarFuera,
@@ -229,6 +230,10 @@ export function registerCorreoAgenteTools(server: McpServer, ctx: CorreoAgenteCt
         const r = await proponer(ctx.scope, args.share_id, 'SOLICITUD', async (c, tx) => {
           const ya = await vinculoActivo(tx, c);
           if (ya) throw new CorreoAgenteRechazo(`El hilo ya está vinculado a la solicitud #${ya}. Si necesita dejar constancia, proponga una nota con correo_agregar_nota.`);
+          // By name the company is not known yet: the application checks the block again when the person confirms.
+          const idProcess = Number(args.proceso);
+          const blocked = Number.isInteger(idProcess) && idProcess > 0 ? await activeBlockMessage(tx, idProcess) : null;
+          if (blocked) throw new CorreoAgenteRechazo(blocked);
           return {
             payload: { proceso: args.proceso, categoria: args.categoria ?? null, titulo: args.titulo, descripcion: args.descripcion },
             chat: [

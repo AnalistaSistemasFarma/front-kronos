@@ -329,7 +329,7 @@ describe('Correo · buzón de la sesión con la app de aplicación (modo graph)'
     expect(urls.every((u) => u.startsWith(`${BASE}/`))).toBe(true);
   });
 
-  it('throttling (2026-10-16): abrir un hilo y marcarlo leído = 1 consulta del hilo + imágenes del desplegado + 1 $batch', async () => {
+  it('throttling (2026-10-16): abrir un hilo y marcarlo leído = 1 consulta del hilo + 1 $batch; the text never waits for inline images', async () => {
     limpiarTokensApp();
     const logo = { id: 'ATT1AAAAAA', contentType: 'image/png', isInline: true, contentId: 'img1' };
     const mensajes = ['M1', 'M2', 'M3', 'M4', 'M5'].map((id, i) => ({
@@ -357,24 +357,27 @@ describe('Correo · buzón de la sesión con la app de aplicación (modo graph)'
     const hilo = urls.filter((u) => u.includes('/messages?'));
     const imagenes = urls.filter((u) => u.includes('/attachments'));
     expect(hilo).toHaveLength(1);
-    // Desplegados: los 2 no leídos (M4, M5; M5 es además el último). M1–M3 quedan pendientes hasta desplegarlos.
-    expect(imagenes).toHaveLength(2);
-    expect(h.mensajes.map((m) => m.imagenesPendientes)).toEqual([true, true, true, false, false]);
-    expect(h.mensajes[4].html).toContain('data:image/png;base64,AAAA');
+    // 2026-12-23: downloading them here held back the text for up to 50 s. The browser asks for them afterwards.
+    expect(imagenes).toHaveLength(0);
+    expect(h.mensajes.map((m) => m.imagenesPendientes)).toEqual([true, true, true, true, true]);
+    expect(h.mensajes[4].html).toContain('<p>x</p>');
     // Marcar leído al abrir: usa el hilo en caché; solo sale el $batch con los 2 no leídos.
     const r = await marcarLeidoHilo(d, yo, 'CONV0001AAAA', true, null);
     expect(r.cambiados).toBe(2);
     expect(urls.filter((u) => u.includes('/messages?'))).toHaveLength(1);
     expect(urls.filter((u) => u.endsWith('/$batch'))).toHaveLength(1);
-    // Antes: 1 + 5 (adjuntos con bytes) al abrir y otra vez 1 + 5 al marcar, más el $batch = 13 llamadas. Ahora: 4.
-    expect(urls).toHaveLength(4);
+    expect(urls).toHaveLength(2);
     // Desplegar un mensaje plegado: una consulta solo para ese mensaje (dentro del hilo propio).
     const m1 = await imagenesMensajeHilo(d, yo, 'CONV0001AAAA', 'M1AAAAAAAA', { remotas: false });
     expect(m1).toMatchObject({ id: 'M1AAAAAAAA', imagenesPendientes: false });
     expect(m1.html).toContain('data:image/png;base64,AAAA');
     // El marcado actualizó la copia en caché: desplegar no volvió a leer el hilo.
     expect(urls.filter((u) => u.includes('/messages?'))).toHaveLength(1);
-    expect(urls).toHaveLength(5);
+    expect(urls).toHaveLength(3);
+    // Kept in the cached thread: reopening it brings the images without another download.
+    const again = await verHilo(d, yo, 'CONV0001AAAA', { remotas: false });
+    expect(again.mensajes[0].html).toContain('data:image/png;base64,AAAA');
+    expect(urls).toHaveLength(3);
     await expect(imagenesMensajeHilo(d, yo, 'CONV0001AAAA', 'AAMkAJENO123', { remotas: false })).rejects.toMatchObject({ status: 404 });
     expect(urls.filter((u) => !u.endsWith('/$batch')).every((u) => u.startsWith(`${BASE}/`))).toBe(true);
   });
