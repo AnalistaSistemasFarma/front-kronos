@@ -1,6 +1,6 @@
 /*
   SEED (TEST ONLY) - attendance tools of the kronos MCP (live read-only CronoSeg data). 2026-12-14. DATABASE: KRONOSDB_PRUEBAS.
-  Authorized by Nicolás Rivera, SynerLink project 64 (Cronoseg en synerlink). Additive and idempotent.
+-- Authorized by the platform owner, SynerLink project 64. Additive and idempotent.
   Creates the api_permission codes so they can be granted per API client in SynerLink (Permisos API). Grants nothing.
   Rollback: DELETE FROM dbo.api_permission WHERE code IN (N'attendance_summary', N'attendance_punches', N'attendance_overtime');
 */
