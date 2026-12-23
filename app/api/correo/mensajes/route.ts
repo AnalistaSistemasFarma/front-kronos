@@ -29,14 +29,15 @@ export async function GET(request: Request) {
     );
     // Auditoría de la lectura: qué filtros y cuántos correos (sin contenido).
     const filtros = ['carpeta', 'desde', 'hasta', 'de', 'noLeidos', 'conAdjuntos', 'buscar'].filter((k) => q.get(k)).join(',');
-    await auditarLectura(
+    const audit = auditarLectura(
       ctx.deps,
       ctx.acceso,
       { accion: 'LEER_BANDEJA', detalle: `${pagina.mensajes.length} correo(s)${q.get('cursor') ? ', página siguiente' : ''}${filtros ? `, filtros: ${filtros}` : ''}` },
       ctx.ip
     );
     const hilos = pagina.mensajes.map((m) => m.conversationId);
-    const [vinculos, proyectos] = await Promise.all([
+    const [, vinculos, proyectos] = await Promise.all([
+      audit,
       vinculosDeHilos(ctx.deps.db, ctx.acceso.idUser, hilos),
       proyectosDeHilos(ctx.deps.db, ctx.acceso.email, hilos),
     ]);

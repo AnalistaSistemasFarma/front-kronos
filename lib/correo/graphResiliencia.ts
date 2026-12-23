@@ -11,6 +11,35 @@
  *   límite de Exchange para dejar margen a los conectores que comparten la app).
  */
 
+import { CorreoError } from './errors';
+
+/** Wait for the response headers of a GET: first attempt and its single retry. Without it a stuck call lasted up to 50 s. */
+export const GRAPH_GET_TIMEOUTS_MS: readonly number[] = [10_000, 15_000];
+
+/**
+ * GET with a limit until the response HEADERS arrive (a large attachment can take longer to download) and one
+ * retry per extra entry of `timeoutsMs`. Network errors are not retried here: they keep their current handling.
+ */
+export async function fetchWithHeaderTimeout(fetchFn: typeof fetch, url: string, init: RequestInit, timeoutsMs: readonly number[]): Promise<Response> {
+  for (const [i, ms] of timeoutsMs.entries()) {
+    const ctrl = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      ctrl.abort();
+    }, ms);
+    try {
+      return await fetchFn(url, { ...init, signal: ctrl.signal });
+    } catch (e) {
+      if (!timedOut) throw e;
+      console.warn(`[correo/graph] no response in ${ms} ms (attempt ${i + 1} of ${timeoutsMs.length})`);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw new CorreoError('Microsoft está tardando demasiado en responder. Intente de nuevo en unos segundos.', 504);
+}
+
 export interface PoliticaReintento {
   /** Reintentos después del primer intento. */
   reintentos: number;
