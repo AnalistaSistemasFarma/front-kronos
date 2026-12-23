@@ -190,6 +190,8 @@
     "asset_port",
     "it_change_request_link",
     "it_topology_node",
+    "it_in_house_app",
+    "it_in_house_app_server",
     "it_service_provider",
     "it_knowledge_file",
     "it_noc_target",
