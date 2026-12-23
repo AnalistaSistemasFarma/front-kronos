@@ -16,6 +16,8 @@ export interface Switches {
   state: (scope: SwitchScope) => SwitchState;
   toggle: (scope: SwitchScope, label: string) => void;
   disabled: boolean;
+  /** The person only looks: the screen shows words, because grey switches look alike. */
+  readOnly: boolean;
   dialog: ReactNode;
 }
 
@@ -48,6 +50,7 @@ export function useSwitches(data: ControlsData | null, catalog: Catalog | null, 
   return {
     state,
     toggle: (scope, label) => (state(scope).on ? void save(scope, false) : setAsking({ scope, label })),
+    readOnly: data?.canManage === false,
     disabled: saving || !data?.canManage,
     dialog: (
       <Modal opened={asking !== null} onClose={() => setAsking(null)} title='¿Restaurar el permiso?' centered>
