@@ -43,6 +43,26 @@ export function groupByCategory<T extends { category: string }>(items: T[]): Arr
   if (rest.length) groups.push({ value: '', label: 'Sin categoría', items: rest });
   return groups;
 }
+
+/** How often a certificate is generated again, in months (2026-12-23, Cristian Baldion). */
+export const GENERATION_PERIODS = [
+  { months: 1, label: 'Cada mes' },
+  { months: 3, label: 'Cada 3 meses' },
+  { months: 6, label: 'Cada 6 meses' },
+  { months: 12, label: 'Anual' },
+] as const;
+
+/**
+ * Next generation date of a certificate = generation date + period. It is always computed, never
+ * stored. When the target month is shorter, the last day is used (January 31 + 1 month = February 28).
+ */
+export function nextGenerationDate(generationDate: string, months: number | null): string {
+  if (!months || !isValidDate(generationDate)) return '';
+  const [y, m, d] = generationDate.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + months, Math.min(d, lastDay))).toISOString().slice(0, 10);
+}
+
 /** Max notification e-mails per item. */
 export const MAX_NOTIFY_EMAILS = 10;
 
@@ -106,6 +126,10 @@ export interface SoftwareInput {
   lastUpdateDate: string; // YYYY-MM-DD or ''
   /** Area (department) the software is assigned to. */
   areaId: number | null;
+  /** Only for certificates: when it was generated, YYYY-MM-DD or '' (2026-12-23). */
+  generationDate: string;
+  /** Only for certificates: months until the next generation (GENERATION_PERIODS). */
+  generationMonths: number | null;
 }
 
 export interface SoftwareItem extends SoftwareInput {
@@ -216,6 +240,13 @@ export function validateSoftwareInput(body: unknown): SoftwareValidation {
   const areaId = typeof areaRaw === 'number' && Number.isSafeInteger(areaRaw) && areaRaw > 0 ? areaRaw : null;
   if (areaRaw === 'bad') errors.areaId = 'Área no válida';
 
+  const isCertificate = kind === 'certificado';
+  const generationDate = isCertificate ? asText(src.generationDate) : '';
+  if (generationDate && !isValidDate(generationDate)) errors.generationDate = 'Fecha no válida';
+  const monthsRaw = isCertificate ? asNumber(src.generationMonths) : null;
+  if (monthsRaw != null && !GENERATION_PERIODS.some((p) => p.months === monthsRaw)) errors.generationMonths = 'Elija cada mes, 3 meses, 6 meses o anual';
+  else if (monthsRaw != null && !generationDate) errors.generationDate = 'Escriba la fecha de generación para calcular la próxima';
+
   const platformEmail = asText(src.platformEmail).toLowerCase();
   if (platformEmail && !isEmail(platformEmail)) errors.platformEmail = 'Correo no válido';
 
@@ -246,6 +277,8 @@ export function validateSoftwareInput(body: unknown): SoftwareValidation {
       version,
       lastUpdateDate,
       areaId,
+      generationDate,
+      generationMonths: monthsRaw as number | null,
     },
   };
 }

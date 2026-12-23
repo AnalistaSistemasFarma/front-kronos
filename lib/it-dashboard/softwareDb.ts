@@ -41,6 +41,8 @@ type Row = {
   lastUpdateDate: Date | null;
   areaId: number | null;
   area: string | null;
+  generationDate: Date | null;
+  generationMonths: number | null;
 };
 
 const day = (d: Date | null) => (d ? new Date(d).toISOString().slice(0, 10) : '');
@@ -70,6 +72,8 @@ function toItem(r: Row): SoftwareItem {
     lastUpdateDate: day(r.lastUpdateDate),
     areaId: r.areaId == null ? null : Number(r.areaId),
     area: cleanLabel(r.area, ''),
+    generationDate: day(r.generationDate),
+    generationMonths: r.generationMonths == null ? null : Number(r.generationMonths),
   };
 }
 
@@ -83,7 +87,8 @@ const SELECT = Prisma.sql`
     s.updated_at AS updatedAt, s.updated_by AS updatedBy,
     s.notify_emails AS notifyEmails, s.notice_sent_at AS noticeSentAt, s.platform_email AS platformEmail,
     s.category, s.provider_url AS providerUrl, s.version, s.last_update_date AS lastUpdateDate,
-    s.id_department AS areaId, d.department AS area
+    s.id_department AS areaId, d.department AS area,
+    s.generation_date AS generationDate, s.generation_months AS generationMonths
   FROM it_software s
   LEFT JOIN company c ON c.id_company = s.id_company
   LEFT JOIN department d ON d.id_department = s.id_department`;
@@ -131,6 +136,7 @@ export async function createSoftware(input: SoftwareInput, user: string): Promis
       (id_company, kind, description, provider, purchase_date, expiration_date, licenses,
        assigned_to, cost, license_type, notify_emails, platform_email,
        category, provider_url, version, last_update_date, id_department,
+       generation_date, generation_months,
        created_at, created_by, updated_at, updated_by)
     OUTPUT INSERTED.id INTO @ids
     VALUES (${input.companyId}, ${input.kind}, ${input.description}, ${orNull(input.provider)},
@@ -139,6 +145,7 @@ export async function createSoftware(input: SoftwareInput, user: string): Promis
             ${joinEmails(input.notifyEmails)}, ${orNull(input.platformEmail)},
             ${orNull(input.category)}, ${orNull(input.providerUrl)}, ${orNull(input.version)},
             ${sqlDate(input.lastUpdateDate)}, ${input.areaId},
+            ${sqlDate(input.generationDate)}, ${input.generationMonths},
             SYSUTCDATETIME(), ${user}, SYSUTCDATETIME(), ${user});
     SELECT id FROM @ids;
   `;
@@ -185,6 +192,8 @@ export async function updateSoftware(id: number, input: SoftwareInput, user: str
       version = ${orNull(input.version)},
       last_update_date = ${sqlDate(input.lastUpdateDate)},
       id_department = ${input.areaId},
+      generation_date = ${sqlDate(input.generationDate)},
+      generation_months = ${input.generationMonths},
       updated_at = SYSUTCDATETIME(),
       updated_by = ${user}
     WHERE id = ${id}

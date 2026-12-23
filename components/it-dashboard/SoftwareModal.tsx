@@ -33,6 +33,7 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import {
+  GENERATION_PERIODS,
   LICENSE_TYPE_GROUPS,
   SOFTWARE_CATEGORIES,
   categoryLabel,
@@ -40,6 +41,7 @@ import {
   hasRenewals,
   MAX_NOTIFY_EMAILS,
   isEmail,
+  nextGenerationDate,
   SOFTWARE_KINDS,
   SOFTWARE_TEXT_LIMITS,
   expiryState,
@@ -56,10 +58,11 @@ import SoftwareBaselineModal from './SoftwareBaselineModal';
 import DuplicateDialog from './DuplicateDialog';
 
 type FieldErrors = Partial<Record<keyof SoftwareInput, string>>;
-type FormState = Omit<SoftwareInput, 'companyId' | 'kind' | 'licenses' | 'cost' | 'areaId'> & {
+type FormState = Omit<SoftwareInput, 'companyId' | 'kind' | 'licenses' | 'cost' | 'areaId' | 'generationMonths'> & {
   companyId: string;
   kind: string;
   areaId: string;
+  generationMonths: string;
   licenses: number | string;
   cost: number | string;
 };
@@ -82,6 +85,8 @@ const EMPTY_FORM: FormState = {
   version: '',
   lastUpdateDate: '',
   areaId: '',
+  generationDate: '',
+  generationMonths: '',
 };
 
 /**
@@ -219,6 +224,8 @@ function SoftwareForm({
           version: initial.version,
           lastUpdateDate: initial.lastUpdateDate,
           areaId: initial.areaId ? String(initial.areaId) : '',
+          generationDate: initial.generationDate,
+          generationMonths: initial.generationMonths ? String(initial.generationMonths) : '',
         }
       : { ...EMPTY_FORM, companyId: lockedCompanyId ? String(lockedCompanyId) : '' }
   );
@@ -260,6 +267,7 @@ function SoftwareForm({
         licenses: form.licenses === '' ? null : form.licenses,
         cost: form.cost === '' ? null : form.cost,
         areaId: form.areaId ? Number(form.areaId) : null,
+        generationMonths: form.generationMonths ? Number(form.generationMonths) : null,
         // Software without renewals (open source / free / development) keeps no license type or notices.
         ...(renewals ? {} : { licenseType: '', expirationDate: '', notifyEmails: [] }),
         // Free / open source / development have no purchase or cost; free has no licenses either (2026-12-11).
@@ -411,6 +419,37 @@ function SoftwareForm({
             onChange={(e) => set('expirationDate', e.currentTarget.value)}
           />
         ) : null}
+        {/* Certificates (2026-12-23): the next date is computed from the generation date and the period. */}
+        {form.kind === 'certificado' ? (
+          <>
+            <TextInput
+              type='date'
+              label='Fecha de generación del certificado'
+              value={form.generationDate}
+              error={errors.generationDate}
+              onChange={(e) => set('generationDate', e.currentTarget.value)}
+            />
+            <Select
+              label='Generar de nuevo'
+              placeholder='Elija cada cuánto'
+              data={GENERATION_PERIODS.map((p) => ({ value: String(p.months), label: p.label }))}
+              value={form.generationMonths || null}
+              onChange={(v) => set('generationMonths', v ?? '')}
+              error={errors.generationMonths}
+              clearable
+              comboboxProps={{ zIndex: 500, withinPortal: true }}
+            />
+            <TextInput
+              type='date'
+              label='Fecha de próxima generación del certificado'
+              description='Se calcula con la fecha de generación y el periodo elegido'
+              readOnly
+              variant='filled'
+              value={nextGenerationDate(form.generationDate, Number(form.generationMonths) || null)}
+              style={{ gridColumn: '1 / -1' }}
+            />
+          </>
+        ) : null}
         <NumberInput
           label='Número de licencias'
           disabled={noLicenses}
@@ -537,6 +576,8 @@ function SoftwareForm({
               version: initial.version,
               lastUpdateDate: initial.lastUpdateDate,
               areaId: initial.areaId ?? null,
+              generationDate: initial.generationDate,
+              generationMonths: initial.generationMonths,
             };
             const res = await fetch('/api/it-dashboard/software', {
               method: 'POST',
