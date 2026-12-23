@@ -75,7 +75,7 @@ type Identity = { section: BaselineSection; companyId: number | null; name: stri
 export const baselineKey = (v: Identity) =>
   `${v.section}|${v.companyId ?? 0}|${v.name.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()}`;
 
-type SourceSoftware = { kind: string; companyId: number; description: string; provider: string; version: string; category: SoftwareCategory | '' };
+type SourceSoftware = { kind: string; companyId: number | null; description: string; provider: string; version: string; category: SoftwareCategory | '' };
 
 /** Copies of the registered software for a section, leaving out what is already there and what is not software. */
 export function toImport(source: SourceSoftware[], existing: Identity[], section: BaselineSection): BaselineInput[] {
