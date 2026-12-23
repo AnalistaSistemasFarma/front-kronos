@@ -4,7 +4,7 @@ import { CHAT_APPROVAL_TOOL, resolveScope, scopeFromDbEntry, type AuthScope } fr
 import { loadConfig } from '../src/config.js';
 import { APPROVAL_TEXT_RE, checkApproval, isApproval, type ApprovalRow } from '../src/tools/chatApproval.js';
 
-const TEXT = 'AUTORIZO CALENDARIO 0A1B2C3D4E';
+const TEXT = 'Sí, enviar la invitación.\n\n[autorizacion]: 0A1B2C3D4E';
 const scope = (over: Partial<AuthScope> = {}): AuthScope => ({
   agent: 'calendar-approval',
   role: 'reader',
@@ -32,7 +32,7 @@ const args = { conversation_id: 7, message_id: 9, approval_text: TEXT };
 
 describe('chat_approval_check', () => {
   it('approves the exact text of the person in the direct chat, without returning the message', async () => {
-    const result = await checkApproval(scope(), args, async () => [row({ body: ` autorizo  calendario 0a1b2c3d4e. ` })]);
+    const result = await checkApproval(scope(), args, async () => [row({ body: 'Sí, enviar la invitación.\r\n\r\n[autorizacion]: 0A1B2C3D4E ' })]);
     expect(result).toEqual({ approved: true, author_email: 'owner@example.com', created_at: '2026-12-23T18:00:00.000Z' });
   });
 
@@ -55,7 +55,7 @@ describe('chat_approval_check', () => {
     const read = vi.fn(async () => [] as ApprovalRow[]);
     expect((await checkApproval(scope(), args, read)).approved).toBe(false);
     expect(read).toHaveBeenCalledTimes(1);
-    expect(APPROVAL_TEXT_RE.test('AUTORIZO CALENDARIO 12')).toBe(false);
+    expect(APPROVAL_TEXT_RE.test('Sí, enviar la invitación.\n\n[autorizacion]: 12')).toBe(false);
     expect((await checkApproval(scope(), { ...args, approval_text: 'ok' }, read)).approved).toBe(false);
     expect((await checkApproval(scope({ allowedTools: undefined }), args, read)).approved).toBe(false);
     expect((await checkApproval(scope({ agentCode: undefined }), args, read)).approved).toBe(false);

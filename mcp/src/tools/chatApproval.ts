@@ -21,13 +21,16 @@ import { Prisma, queryReadOnly } from '../db.js';
 
 export const CHAT_APPROVAL_TOOLS = [CHAT_APPROVAL_TOOL] as const;
 export const APPROVAL_MAX_MINUTES = 30;
-/** "AUTORIZO <SUBJECT> <code>": the code has at least 40 random bits. */
-export const APPROVAL_TEXT_RE = /^AUTORIZO [A-Z]{3,20} [0-9A-F]{10,32}$/;
+/**
+ * Text posted by the button of an ApprovalCard: a short sentence plus a token of at least 40 random bits.
+ * The token is a Markdown reference definition, so the chat does not draw it and nobody types it.
+ */
+export const APPROVAL_TEXT_RE = /^Sí, [\p{Ll} ]{3,60}\.\n\n\[autorizacion\]: [0-9A-F]{10,32}$/u;
 
 export const chatApprovalArgs = {
   conversation_id: z.number().int().positive().describe('Conversation of the approval message'),
   message_id: z.number().int().positive().describe('Id of the approval message'),
-  approval_text: z.string().regex(APPROVAL_TEXT_RE).describe('Exact text the person had to write'),
+  approval_text: z.string().regex(APPROVAL_TEXT_RE).describe('Exact text posted by the button of the approval card'),
 };
 
 export interface ApprovalRow {
