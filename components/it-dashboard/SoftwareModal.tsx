@@ -9,6 +9,7 @@ import {
   Group,
   Modal,
   NumberInput,
+  SegmentedControl,
   Select,
   SimpleGrid,
   Skeleton,
@@ -52,6 +53,7 @@ import SoftwareUpdatesPanel from './SoftwareUpdatesPanel';
 import AssetAttachmentsPanel from './AssetAttachmentsPanel';
 import SoftwareSections from './SoftwareSections';
 import DuplicateDialog from './DuplicateDialog';
+import InHouseAppsPanel from './InHouseAppsPanel';
 
 type FieldErrors = Partial<Record<keyof SoftwareInput, string>>;
 type FormState = Omit<SoftwareInput, 'companyId' | 'kind' | 'licenses' | 'cost' | 'areaId'> & {
@@ -581,6 +583,8 @@ export default function SoftwareModal({
   const [mode, setMode] = useState<'list' | 'new' | SoftwareItem>('list');
   const [changesFor, setChangesFor] = useState<SoftwareItem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** Licensed software or own applications (2026-12-23). */
+  const [view, setView] = useState<'records' | 'apps'>('records');
   /** Bumped after duplicating, to reload the list without leaving the form. */
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -589,6 +593,7 @@ export default function SoftwareModal({
     setMode('list');
     setChangesFor(null);
     setNotice(null);
+    setView('records');
   }, [opened, companyId]);
 
   useEffect(() => {
@@ -662,6 +667,17 @@ export default function SoftwareModal({
         </Group>
       }
     >
+      {mode === 'list' && !changesFor ? (
+        <SegmentedControl
+          mb='sm'
+          data={[
+            { value: 'records', label: 'Licencias y certificados' },
+            { value: 'apps', label: 'Software propio' },
+          ]}
+          value={view}
+          onChange={(v) => setView(v as typeof view)}
+        />
+      ) : null}
       {changesFor ? (
         <Stack gap='sm'>
           <Group>
@@ -700,6 +716,8 @@ export default function SoftwareModal({
             onChanged();
           }}
         />
+      ) : view === 'apps' ? (
+        <InHouseAppsPanel key={companyId ?? 'all'} companyId={companyId} companies={companies} />
       ) : error ? (
         <Alert icon={<IconAlertCircle size={18} />} color='red' variant='light' title='Error al cargar'>
           {error}
