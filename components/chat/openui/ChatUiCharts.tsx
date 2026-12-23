@@ -423,9 +423,10 @@ function HeatmapChart({ node, reduced, onSelect, selected, onSelectCell, selecte
   const { categoricalPalette, isDark } = useDashboardChartPalette();
   const shown = useEntrance(reduced);
   const base = categoricalPalette[0];
-  const all = node.series.flatMap((s) => s.values);
-  const min = Math.min(...all);
-  const max = Math.max(...all);
+  // A cell without a value (null after the JSON trip) stays empty and does not move the color scale.
+  const all = node.series.flatMap((s) => s.values).filter((v) => Number.isFinite(v));
+  const min = all.length ? Math.min(...all) : 0;
+  const max = all.length ? Math.max(...all) : 0;
   const span = max - min || 1;
   const hasRow = selected !== null && selected !== undefined;
   const hasColumn = selectedColumn !== null && selectedColumn !== undefined;
@@ -455,7 +456,7 @@ function HeatmapChart({ node, reduced, onSelect, selected, onSelectCell, selecte
                   {s.name}
                 </th>
                 {node.labels.map((l, c) => {
-                  const v = s.values[c];
+                  const v = Number.isFinite(s.values[c]) ? s.values[c] : undefined;
                   const t = v === undefined ? 0 : (v - min) / span;
                   const strong = t > 0.55;
                   const dimmed = (hasRow && selected !== r) || (hasColumn && selectedColumn !== c);

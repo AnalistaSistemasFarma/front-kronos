@@ -194,8 +194,9 @@ describe('catalog sources derive week from the date column', () => {
       expect(r.blocks[0].leaf).toMatchObject({ kind: 'chart', chartType: 'heatmap', labels: CHRONO });
       const leaf = r.blocks[0].leaf as unknown as { series: Array<{ name: string; values: number[] }> };
       expect([...leaf.series].sort((a, b) => a.name.localeCompare(b.name))).toEqual([
-        { name: 'Compras', values: [0, 0, 1, 1] },
-        { name: 'Pagos', values: [1, 1, 0, 1] },
+        // A week without rows has no average: missing, never 0 days.
+        { name: 'Compras', values: [Number.NaN, Number.NaN, 1, 1] },
+        { name: 'Pagos', values: [1, 1, Number.NaN, 1] },
       ]);
       expect(r.blocks[0].interaction).toMatchObject({ columns: { dimension: 'week', dimensionLabel: 'Semana', keys: CHRONO } });
     } finally {
