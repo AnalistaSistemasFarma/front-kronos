@@ -30,7 +30,7 @@ function summary(catalog: Catalog, rules: StoredRule[], person: string, tool: Ca
 const offers = (catalog: Catalog, person: string, tool: Catalog['tools'][number]) =>
   (byCompany(tool) ? catalog.companies : [null]).some((company) => evaluateBase(catalog, { person, tool: tool.name, company }).effect !== 'deny');
 
-function PermissionSwitch({ switches, label, kind, target, short }: { switches: Switches; label: string; kind: 'tool' | 'group'; target: string; short?: boolean }) {
+export function PermissionSwitch({ switches, label, kind, target, short }: { switches: Switches; label: string; kind: 'tool' | 'group'; target: string; short?: boolean }) {
   const scope = { target_kind: kind, target, company: '*' };
   const { on, lockedBy } = switches.state(scope);
   return (

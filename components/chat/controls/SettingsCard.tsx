@@ -62,14 +62,18 @@ export function SettingsCard({ agent, canManage, onSaved }: { agent: AgentContro
           onChange={(e) => void save({ deciderEnabled: e.currentTarget.checked })}
         />
         <Group align='flex-end' gap='sm'>
-          <NumberInput label='Tope diario de turnos' description={`De 0 a ${TURNS_MAX}`} min={0} max={TURNS_MAX} allowDecimal={false} value={turns} onChange={setTurns} w={180} disabled={!canManage} />
+          <NumberInput label='Tope diario de turnos' description={`De 0 a ${TURNS_MAX.toLocaleString('es-CO')}`} min={0} max={TURNS_MAX} allowDecimal={false} value={turns} onChange={setTurns} w={180} disabled={!canManage} />
           <Button variant='light' disabled={saving || typeof turns !== 'number' || turns === agent.turnsPerDay} onClick={() => void save({ turnsPerDay: Number(turns) })}>
             Guardar tope
           </Button>
         </Group>
         <Text size='sm'>
           Uso de hoy: <b>{agent.usage?.turns ?? 0}</b> de {agent.turnsPerDay} turnos.
+          {typeof agent.usage?.processes === 'number' && ` Procesos del modelo: ${agent.usage.processes}.`}
           {typeof agent.usage?.account === 'number' && ` Cupo de la cuenta de Claude usado: ${Math.round(agent.usage.account * 100)} %.`}
+        </Text>
+        <Text size='xs' c='dimmed'>
+          El agente hace una pausa corta si detecta un ciclo, y una pausa si la cuenta de Claude llega al 90 % de su cupo. En los dos casos avisa y continúa solo.
         </Text>
         <Text size='xs' c='dimmed'>
           Último cambio: {formatMoment(agent.updatedAt)} · {agent.updatedBy}

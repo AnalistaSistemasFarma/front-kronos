@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { evaluate, validateRule, type Catalog, type ControlRule } from '../engine';
+import { evaluate, TURNS_MAX, validateRule, type Catalog, type ControlRule } from '../engine';
 import { validateReport } from '../report';
 import { ruleSentence } from '../wording';
 
@@ -10,6 +10,7 @@ const file = path.join(__dirname, 'contract.json');
 const raw = readFileSync(file, 'utf8');
 const contract = JSON.parse(raw) as {
   now: string;
+  turns_max: number;
   catalog: Catalog;
   rule_sets: Record<string, ControlRule[]>;
   cases: Array<{ rules: string; person: string; tool: string; company: string | null; effect: string; rule: string }>;
@@ -21,7 +22,11 @@ const check = (change: object = {}) => validateRule(contract.catalog, rule(chang
 describe('agent controls contract', () => {
   it('is the same file that the agent runtime tests', () => {
     // Changed it on purpose? Copy it to the runtime repository and update the hash in both tests.
-    expect(createHash('sha256').update(raw).digest('hex')).toBe('a09b5a9ec4d9a6e326333aad560506f17bd13d1aca3a254556f12ab758b18f54');
+    expect(createHash('sha256').update(raw).digest('hex')).toBe('33d93e6aedae2494860eaf11ac15b567e16e3a63f680842a4eb0e258a77a6091');
+  });
+
+  it('has the same ceiling of daily turns', () => {
+    expect(TURNS_MAX).toBe(contract.turns_max);
   });
 
   it.each(contract.cases)('$rules: $person $tool $company → $effect ($rule)', (c) => {
@@ -65,6 +70,14 @@ describe('runtime report', () => {
     expect(validateReport({ ...report, blocks: [{ ...report.blocks[0], attempts: 0 }] })).toBeNull();
     expect(validateReport({ ...report, catalog: { ...contract.catalog, rules: [{ id: 'x' }] } })).toBeNull();
     expect(validateReport(null)).toBeNull();
+  });
+  it('checks the connections and what is not connected', () => {
+    const site = { company: 'OLP', kind: 'site', name: 'Main', access: 'read', limited_by: 'server', switch: { kind: 'tool', target: 'erp_query' } };
+    const withCatalog = (extra: object) => validateReport({ ...report, catalog: { ...contract.catalog, ...extra } });
+    expect(withCatalog({ connections: [site], not_connected: ['CRM'], groups: [{ ...contract.catalog.groups[0], no_connector: ['OLP'] }] })).not.toBeNull();
+    expect(withCatalog({ connections: [{ ...site, limited_by: 'nobody' }] })).toBeNull();
+    expect(withCatalog({ connections: [{ ...site, sha256: 'x' }] })).toBeNull();
+    expect(withCatalog({ not_connected: [1] })).toBeNull();
   });
 });
 

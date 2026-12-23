@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { getAgentControlsAccess, type AgentControlsAccess } from '../../../../lib/agent-controls/access';
 import { blockingRule, evaluate, SWITCH_REASON, switchRules, TURNS_MAX, validateRule } from '../../../../lib/agent-controls/engine';
 import {
-  AgentControlsError, disableRules, findControls, listControls, listHistory, listPeople, listRules, saveRule, saveSettings,
+  AgentControlsError, disableRules, findControls, listControls, listHistory, listPeople, listRules, readConnectionSnapshot, saveRule, saveSettings,
 } from '../../../../lib/agent-controls/store';
 import { authOptions } from '../../auth/[...nextauth]/route';
 
@@ -18,6 +18,7 @@ const fail = (error: string, status: number, extra: object = {}) => NextResponse
  *
  * GET              → { agents[], canManage }
  * GET ?agent=CODE  → { agent, rules[], history[], blocks[], people[], canManage }
+ * GET ?view=connections → { snapshot } what the other agents reach. Administrators only: it names mailboxes.
  * POST { agent, action, ... }
  *   action "test"     { person, tool, company }        → the decision, with the engine of the runtime. Saves nothing.
  * Administrators only:
@@ -48,7 +49,12 @@ export async function GET(request: Request) {
   const who = await requireAgentControlsAccess();
   if (who instanceof NextResponse) return who;
   try {
-    const code = new URL(request.url).searchParams.get('agent');
+    const query = new URL(request.url).searchParams;
+    if (query.get('view') === 'connections') {
+      if (!who.canManage) return fail('Solo un administrador de SynerLink ve las conexiones de los demás agentes.', 403);
+      return NextResponse.json({ snapshot: await readConnectionSnapshot() }, NO_STORE);
+    }
+    const code = query.get('agent');
     if (!code) return NextResponse.json({ agents: (await listControls(who.companyIds)).map(({ code, name, enabled }) => ({ code, name, enabled })), canManage: who.canManage }, NO_STORE);
     const agent = await findControls(code, who.companyIds);
     const [rules, history, people] = await Promise.all([listRules(agent.idAgent), listHistory(agent.idAgent), who.canManage ? listPeople() : []]);
@@ -79,7 +85,7 @@ export async function POST(request: Request) {
       const { enabled, turnsPerDay, deciderEnabled } = body;
       if (typeof enabled !== 'boolean' || typeof deciderEnabled !== 'boolean') return fail('Solicitud no válida.', 400);
       if (typeof turnsPerDay !== 'number' || !Number.isInteger(turnsPerDay) || turnsPerDay < 0 || turnsPerDay > TURNS_MAX) {
-        return fail(`El tope diario va de 0 a ${TURNS_MAX} turnos. Un tope mayor se cambia en el código del agente.`, 400);
+        return fail(`El tope diario va de 0 a ${TURNS_MAX} turnos.`, 400);
       }
       await saveSettings(agent, revision, { enabled, turnsPerDay, deciderEnabled }, actor);
     } else if (body.action === 'rule') {

@@ -10,6 +10,14 @@ const ADMIN = { email: 'admin@example.com', name: 'Admin', id: 'u-admin', role: 
 const catalog = contract.catalog as Catalog;
 const OWNER = catalog.rules.find((r) => r.effect === 'confirm')!.persons[0];
 
+const OPEN_SITE = { company: 'OLP', kind: 'site', name: 'Sin límite por sitio', access: 'read', limited_by: 'none' };
+const published = {
+  ...catalog,
+  groups: catalog.groups.map((g) => (g.id === 'erp' ? { ...g, no_connector: ['GSS'] } : g)),
+  connections: [{ company: 'OLP', kind: 'site', name: 'Sitio de prueba', access: 'read', limited_by: 'runtime', switch: { kind: 'tool', target: 'erp_query' } }],
+  not_connected: ['Función pedida'],
+};
+
 async function signIn(context: BrowserContext, baseURL: string) {
   const token = await encode({ secret: SECRET!, token: { email: ADMIN.email, name: ADMIN.name, sub: ADMIN.id, kronosUserId: ADMIN.id, role: ADMIN.role } });
   await context.addCookies([{ name: 'next-auth.session-token', value: token, domain: new URL(baseURL).hostname, path: '/', httpOnly: true, sameSite: 'Lax' }]);
@@ -23,9 +31,10 @@ async function simulate(page: Page, canManage = true) {
   await page.route('**/api/auth/session', (r) => r.fulfill({ json: { user: ADMIN, expires: '2099-01-01T00:00:00Z' } }));
   await page.route('**/api/chat/controls**', async (r) => {
     if (r.request().method() === 'GET') {
+      if (r.request().url().includes('view=connections')) return r.fulfill({ json: { snapshot: { takenAt: now, agents: [{ agent: 'other', connections: [OPEN_SITE] }] } } });
       if (!new URL(r.request().url()).searchParams.get('agent')) return r.fulfill({ json: { agents: [{ code: 'demo', name: 'Agente demo', enabled: true }], canManage } });
       const agent = {
-        code: 'demo', name: 'Agente demo', revision, enabled: true, turnsPerDay: 100, deciderEnabled: true, updatedBy: ADMIN.email, updatedAt: now, catalog,
+        code: 'demo', name: 'Agente demo', revision, enabled: true, turnsPerDay: 100, deciderEnabled: true, updatedBy: ADMIN.email, updatedAt: now, catalog: published,
         usage: { turns: 12, stopped: false, account: 0.4 }, appliedRevision: revision, appliedAt: now, lastSeenAt: new Date().toISOString(),
       };
       const history = saved.map((after, i) => ({ id: i, revision: i + 2, action: 'rule-added', before: null, after, changed_by: ADMIN.email, changed_at: now }));
@@ -64,6 +73,10 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     await page.goto('/process/chat/controls');
     await expect(page.getByTestId('agent-applied')).toHaveText('Versión 1 aplicada');
     await expect(page.getByTestId('agent-base-policy')).toContainText(catalog.groups[0].label);
+    await expect(page.getByTestId('grid-erp-GSS')).toHaveText('Sin conector');
+    await expect(page.getByTestId('agent-connections')).toContainText('Sitio de prueba');
+    await expect(page.getByTestId('agent-not-connected')).toContainText('No conectado');
+    await expect(page.getByTestId('agent-other-connections')).toContainText('Sin límite por sitio');
     await page.screenshot({ path: info.outputPath(`${name}-page.png`), fullPage: true });
 
     expect(await page.getByTestId('agent-company-grid-scroll').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
@@ -112,4 +125,5 @@ test('agent controls: the assignable permission only looks', async ({ page, cont
   await expect(page.locator('[data-testid^="switch-"]')).toHaveCount(0);
   await expect(page.getByTestId('agent-enabled')).toBeDisabled();
   await expect(page.getByTestId('agent-rule-new')).toHaveCount(0);
+  await expect(page.getByTestId('agent-other-connections')).toHaveCount(0);
 });

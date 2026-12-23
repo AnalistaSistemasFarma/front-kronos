@@ -19,13 +19,28 @@ export interface BaseRule {
   access: Access[];
 }
 
+/** Something that an agent reaches, by name. Never a key or its hash. */
+export interface Connection {
+  company: string;
+  kind: 'site' | 'folder' | 'file' | 'drive' | 'mailbox' | 'calendar' | 'transcripts' | 'recordings' | 'chats';
+  name: string;
+  access: Access;
+  /** Who enforces the limit: the connector, the agent itself, or nobody. */
+  limited_by: 'server' | 'runtime' | 'none';
+  switch?: { kind: 'tool' | 'group'; target: string };
+}
+
 /** What the runtime publishes: the versioned base policy with names for people. */
 export interface Catalog {
   policy_id: string;
   companies: string[];
-  groups: Array<{ id: string; label: string }>;
+  /** `no_connector`: companies where the connector of this area does not exist. */
+  groups: Array<{ id: string; label: string; no_connector?: string[] }>;
   tools: Array<{ name: string; label: string; group: string; access: Access; needs_company: boolean; company_from?: 'record'; note?: string }>;
   rules: BaseRule[];
+  connections?: Connection[];
+  /** Asked for by people and not available in this agent. */
+  not_connected?: string[];
 }
 
 export interface ControlRule {
@@ -116,7 +131,8 @@ export function evaluate(catalog: Catalog, rules: ControlRule[], q: Question, no
 export type RuleInput = Omit<ControlRule, 'id'> & { reason: string };
 
 export const REASON_MAX = 300;
-export const TURNS_MAX = 100;
+/** Ceiling and default of the daily turns. The runtime detects a loop by minutes, not with this total. */
+export const TURNS_MAX = 5000;
 
 const oneOf = <T extends string>(value: unknown, options: readonly T[]): T | null => (options.includes(value as T) ? (value as T) : null);
 
