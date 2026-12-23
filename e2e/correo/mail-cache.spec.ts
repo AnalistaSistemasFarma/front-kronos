@@ -130,6 +130,38 @@ test.describe('Correo · cached first paint', () => {
     await expect.poll(() => backend.marked).toEqual([{ conversationId: 'CONV-01AAAA', leido: true }]);
   });
 
+  test('slow inline images do not hold back the text and are downloaded once', async ({ page, baseURL }) => {
+    await start(page, baseURL!);
+    const html = '<p>TEXTO DEL CORREO</p>';
+    await page.route('**/api/correo/hilo?**', (r) => {
+      const m = row(5, 'laura');
+      return r.fulfill({ json: { hilo: { conversationId: m.conversationId, asunto: m.asunto, vinculo: null, pendientes: 0, mensajes: [{ ...m, para: [], cc: [], enCaso: false, remotasBloqueadas: 0, html, adjuntos: [], imagenesPendientes: true }] } } }); // english-check-ignore: legacy mail API field
+    });
+    const downloads: string[] = [];
+    await page.route('**/api/correo/hilo/imagenes**', async (r) => {
+      downloads.push(r.request().url());
+      await new Promise((x) => setTimeout(x, SLOW_MS));
+      const m = row(5, 'laura');
+      return r.fulfill({ json: { mensaje: { ...m, para: [], cc: [], enCaso: false, remotasBloqueadas: 0, adjuntos: [], imagenesPendientes: false, html: `${html}<img id="logo" src="data:image/png;base64,iVBORw0KGgo=">` } } }); // english-check-ignore: legacy mail API field
+    });
+    await page.goto('/process/correo');
+    await page.getByTestId('correo-fila').nth(4).dispatchEvent('click');
+    const body = page.frameLocator('[data-testid="correo-cuerpo"]');
+    await expect(body.locator('p')).toContainText('TEXTO DEL CORREO', { timeout: SLOW_MS - 1_500 });
+    await expect(page.getByTestId('correo-hilo-imagenes')).toBeVisible();
+    await expect(body.locator('#logo')).toHaveCount(1);
+    await expect(page.getByTestId('correo-hilo-imagenes')).toHaveCount(0);
+    // Reopened: painted with its images, still confirmed with the server, and nothing is downloaded again.
+    await page.getByTestId('correo-hilo-volver').click();
+    const confirmed = page.waitForResponse('**/api/correo/hilo?**');
+    await page.getByTestId('correo-fila').nth(4).dispatchEvent('click');
+    await expect(body.locator('#logo')).toHaveCount(1, { timeout: 1_500 });
+    await confirmed;
+    await page.waitForTimeout(500);
+    await expect(body.locator('#logo')).toHaveCount(1);
+    expect(downloads).toHaveLength(1);
+  });
+
   test('another user in the same tab never sees the previous mail', async ({ page, baseURL }) => {
     await start(page, baseURL!);
     await page.goto('/process/correo');
