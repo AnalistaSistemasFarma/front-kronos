@@ -87,9 +87,9 @@ interface SupplierInvoice {
   departmentName?: string | null;
   U_SEND_State?: string | null;
   U_SEND_InterComments?: string | null;
-  U_link_factura?: string | null;
-  U_consecutivo_drive?: string | null;
-  U_Motivo_Can_Solicitud?: string | null;
+  U_link_factura?: string | null; // english-check-ignore: SAP field name
+  U_consecutivo_drive?: string | null; // english-check-ignore: SAP field name
+  U_Motivo_Can_Solicitud?: string | null; // english-check-ignore: SAP field name
   U_SEND_Transability?: string | null;
   NumAtCard?: string | null;
 }
@@ -584,8 +584,8 @@ function InvoicesBoard() {
           internalComments: inv.U_SEND_InterComments ?? '',
           approvalComments: inv.U_SEND_Transability ?? '',
           cancelReason: inv.U_Motivo_Can_Solicitud ?? '',
-          link: inv.U_link_factura ?? '',
-          consecutive: inv.U_consecutivo_drive ?? '',
+          link: inv.U_link_factura ?? '', // english-check-ignore: SAP field name
+          consecutive: inv.U_consecutivo_drive ?? '', // english-check-ignore: SAP field name
           requester: inv.U_SEND_UserName ?? '',
         });
       }
@@ -817,7 +817,7 @@ function InvoicesBoard() {
                     <Text size='sm' fw={600}>
                       {formatAmount(inv.DocTotal)}
                     </Text>
-                    <InvoiceLink url={inv.U_link_factura} />
+                    <InvoiceLink url={inv.U_link_factura /* english-check-ignore: SAP field name */} />
                   </Group>
                 </Group>
               </Paper>
@@ -871,7 +871,7 @@ function InvoicesBoard() {
                         {inv.CardName}
                       </Text>
                       <Text size='xs' c='dimmed' truncate>
-                        {[inv.CardCode, inv.U_consecutivo_drive].filter(Boolean).join(' · ')}
+                        {[inv.CardCode, inv.U_consecutivo_drive].filter(Boolean).join(' · ') /* english-check-ignore: SAP field name */}
                       </Text>
                     </Table.Td>
                     <Table.Td>
@@ -899,7 +899,7 @@ function InvoicesBoard() {
                       ) : null}
                     </Table.Td>
                     <Table.Td>
-                      <InvoiceLink url={inv.U_link_factura} />
+                      <InvoiceLink url={inv.U_link_factura /* english-check-ignore: SAP field name */} />
                     </Table.Td>
                   </Table.Tr>
                 ))

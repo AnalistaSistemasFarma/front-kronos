@@ -206,10 +206,10 @@ export async function POST(request: NextRequest) {
         JournalMemo: comments.slice(0, 50),
         ...(await creatorHeader(companyId, user, department)),
         NumAtCard: invoiceNumber,
-        U_link_factura: invoiceLink ?? undefined,
+        U_link_factura: invoiceLink ?? undefined, // english-check-ignore: SAP field name
         AttachmentEntry: attachmentEntry,
         DiscountPercent: 0,
-        U_Autorizadores: SAPSEND_AUTHORIZERS,
+        U_Autorizadores: SAPSEND_AUTHORIZERS, // english-check-ignore: SAP field name
         ...(seriesRead.series != null ? { Series: seriesRead.series } : {}),
         DocumentLines: lines,
       };
@@ -230,7 +230,7 @@ export async function POST(request: NextRequest) {
 
       try {
         await sapPatch(sapSession, `Drafts(${draft.DocEntry})`, {
-          U_consecutivo_drive: `${draft.DocEntry}_${invoiceNumber}_${supplier.CardCode}`,
+          U_consecutivo_drive: `${draft.DocEntry}_${invoiceNumber}_${supplier.CardCode}`, // english-check-ignore: SAP field name
         });
       } catch (error) {
         console.error(`Invoices: draft ${draft.DocEntry} created but U_consecutivo_drive was not saved.`, error);

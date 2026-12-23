@@ -295,7 +295,7 @@ export default function InvoiceDetailModal({
   const lines = draft?.DocumentLines ?? [];
   const columns = LINE_COLUMNS.filter((c) => !c.optional || lines.some((l) => text(c.render(l)).trim() !== ''));
   const state = draft ? stateOf(draft) : null;
-  const invoiceLink = text(draft?.U_link_factura).trim();
+  const invoiceLink = text(draft?.U_link_factura).trim(); // english-check-ignore: SAP field name
   const cancelReason = text(draft?.U_Motivo_Can_Solicitud).trim();
   const accountingComment = text(draft?.U_SEND_InterComments).trim();
   const approvalComment = text(draft?.U_SEND_Transability).trim();
@@ -344,7 +344,7 @@ export default function InvoiceDetailModal({
                   Creada por <b>{text(draft.U_SEND_UserName) || '—'}</b>
                 </Text>
                 <Text size='sm' c='dimmed'>
-                  Consecutivo {text(draft.U_consecutivo_drive) || '—'}
+                  Consecutivo {text(draft.U_consecutivo_drive) /* english-check-ignore: SAP field name */ || '—'}
                 </Text>
               </Stack>
               <Group gap='xs'>

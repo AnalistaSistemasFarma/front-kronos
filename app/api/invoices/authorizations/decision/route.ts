@@ -83,7 +83,7 @@ export async function POST(request: NextRequest) {
     const patch =
       action === 'authorize'
         ? { U_SEND_State: 'A', U_SEND_Transability: approvalTrace(name, comment) }
-        : { U_SEND_State: 'NAD', U_Motivo_Can_Solicitud: rejectionReason(comment) };
+        : { U_SEND_State: 'NAD', U_Motivo_Can_Solicitud: rejectionReason(comment) }; // english-check-ignore: SAP field name
 
     try {
       await sapPatch(sap, `Drafts(${docEntry})`, patch, false, { ifMatch: etag });

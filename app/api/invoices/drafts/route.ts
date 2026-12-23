@@ -220,11 +220,11 @@ export async function POST(request: NextRequest) {
           U_SEND_Ane: order.U_SEND_Ane ?? undefined,
           ...(await creatorHeader(companyId, user, department)),
           U_SEND_InterComments: comments || undefined,
-          U_link_factura: invoiceLink ?? undefined,
-          U_consecutivo_drive: consecutive,
+          U_link_factura: invoiceLink ?? undefined, // english-check-ignore: SAP field name
+          U_consecutivo_drive: consecutive, // english-check-ignore: SAP field name
           NumAtCard: invoiceNumber,
           DiscountPercent: 0,
-          U_Autorizadores: SAPSEND_AUTHORIZERS,
+          U_Autorizadores: SAPSEND_AUTHORIZERS, // english-check-ignore: SAP field name
           ...(series != null ? { Series: series } : {}),
           DocumentLines: lines.map((line) => ({
             BaseType: PURCHASE_ORDER_OBJECT,
