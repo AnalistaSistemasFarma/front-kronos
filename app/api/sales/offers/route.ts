@@ -9,6 +9,8 @@ import { applyOfferOptions, buildOfferDraftPayload, buildQuotationPayload, sanit
 import { salesCompanyConfig } from '../../../../lib/sales/companyConfig';
 import { enforceServiceCoding } from '../../../../lib/sales/serviceCodingServer';
 import { todayBogota } from '../../../../lib/purchases/drafts';
+import { isProcessBlockedError, processBlockedBody } from '../../../../lib/requests-general/processBlock';
+import { assertProcessNotBlocked } from '../../../../lib/requests-general/processBlockQuery';
 import { createDraftOfferRequest, startOfferFlow } from '../../../../lib/sales/offerFlow';
 import { sapLogin, sapLogout, sapPost, sapUploadFiles, SapError } from '../../../../lib/sap/serviceLayer';
 import { mimeFor, uniqueSapFilename, validateAttachments } from '../../../../lib/purchases/attachments';
@@ -73,12 +75,15 @@ export async function POST(request: NextRequest) {
     if (!access?.endpoint) return NextResponse.json({ error: 'No tiene permiso para crear ofertas en esta empresa (Ventas · Gestionar ofertas).' }, { status: 403 });
 
     // Antes de escribir en SAP: la empresa debe tener el flujo configurado (si se va a enviar).
+    // The temporary block is also checked here: a refusal must not leave documents in SAP. Drafts are allowed.
+    if (modo === 'directo') await assertProcessNotBlocked(await sql.connect(sqlConfig), Number(conf?.processDirecta));
     if (modo === 'enviar') {
       const pool0 = await sql.connect(sqlConfig);
       const cfg = await pool0.request().input('c', sql.Int, companyId).query(
         `SELECT TOP 1 id_process_category_oferta AS p FROM dbo.sales_company_config WHERE id_company = @c AND activo = 1;`
       );
       if (!Number(cfg.recordset[0]?.p ?? 0)) return NextResponse.json({ error: 'La empresa no tiene configurado el flujo de oferta de venta.' }, { status: 422 });
+      await assertProcessNotBlocked(pool0, Number(cfg.recordset[0].p));
     }
 
     const user = await prisma.user.findUnique({ where: { email }, select: { id: true, name: true } });
@@ -124,6 +129,7 @@ export async function POST(request: NextRequest) {
     const started = await startOfferFlow({
       companyId, userId: user.id, draft: { ...draft, Comments: header.Comments, NumAtCard: header.NumAtCard }, quotationDocEntry: quotation.DocEntry, linesCount: lines.length,
       processId: modo === 'directo' ? conf?.processDirecta : null,
+      blockChecked: true,
     });
     if (!started.ok) {
       return NextResponse.json({ error: `Se creó la oferta #${draft.DocEntry} en SAP, pero no se pudo enviar al flujo: ${started.error}`, docEntry: draft.DocEntry }, { status: started.status });
@@ -131,6 +137,7 @@ export async function POST(request: NextRequest) {
     const idRequest = started.idRequest;
     return NextResponse.json({ ok: true, idRequest, docEntry: draft.DocEntry, quotationDocEntry: quotation.DocEntry }, { status: 201 });
   } catch (error) {
+    if (isProcessBlockedError(error)) return NextResponse.json(processBlockedBody(error), { status: error.status });
     if (error instanceof SapError) return NextResponse.json({ error: error.friendly }, { status: error.status });
     console.error('Error creando la oferta de venta:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

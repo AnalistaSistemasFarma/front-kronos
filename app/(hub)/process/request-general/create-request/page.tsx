@@ -16,6 +16,8 @@ import { PREF_COMPANY_COLORS } from '../../../../../lib/ui/preferences';
 import { companyRowStyle } from '../../../../../lib/ui/companyColors';
 import SalesInlineForm from '../../sales/SalesInlineForm';
 import PriceListForm from '../../sales/price-lists/PriceListForm';
+import { ProcessBlockedPanel } from '../../../../../components/request-general/process-block/ProcessBlockedPanel';
+import { PROCESS_BLOCKED_CODE, type ProcessBlockView } from '../../../../../lib/requests-general/processBlock';
 import {
   Avatar,
   Paper,
@@ -192,6 +194,7 @@ interface ProcessCategoryData {
   email?: string;
   description?: string;
   active: number;
+  block?: ProcessBlockView | null;
 }
 
 interface ConsultResponse {
@@ -237,6 +240,12 @@ function RequestBoard() {
     url: '',
   });
   const [createLoading, setCreateLoading] = useState(false);
+  /** Temporary block of the chosen process, read when it is chosen: the form is not shown. */
+  const [selectedBlock, setSelectedBlock] = useState<string | null>(null);
+  /** The block started while the person was filling the form: the server refused and the form stays as it is. */
+  const [submitBlock, setSubmitBlock] = useState<string | null>(null);
+  /** Advance notice of a scheduled block. */
+  const [blockNotice, setBlockNotice] = useState<string | null>(null);
   // Solicitud de compra: se captura en el formulario de Compras (lineas + SAP), no aqui.
   const [isPurchaseProcess, setIsPurchaseProcess] = useState(false);
   // Oferta de venta (sales_company_config.id_process_category_oferta): formulario propio, como Compras.
@@ -269,6 +278,7 @@ function RequestBoard() {
       id_category_request: number;
       email?: string;
       description?: string;
+      block?: ProcessBlockView | null;
     }[]
   >([]);
   const [processSearch, setProcessSearch] = useState('');
@@ -285,6 +295,7 @@ function RequestBoard() {
       process: string;
       description?: string;
       email?: string;
+      block?: ProcessBlockView | null;
     }[]
   >([]);
   const [showActivitySearch, setShowActivitySearch] = useState(false);
@@ -523,6 +534,28 @@ function RequestBoard() {
       setFormFields([]);
       setFieldValues({});
     }
+  }, [formData.process]);
+
+  // Only when the process changes: a block that starts later must not unmount a half-filled form.
+  useEffect(() => {
+    setSubmitBlock(null);
+    setBlockNotice(null);
+    const id = formData.process;
+    setSelectedBlock(processCategories.find((p) => p.value === id)?.block?.message ?? null);
+    if (!id) return;
+    let cancelled = false;
+    fetch(`/api/requests-general/process-block?id=${id}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (cancelled || !d) return;
+        setSelectedBlock(d.block?.message ?? null);
+        setBlockNotice(d.notice ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formData.process]);
 
   const fetchProcessFiles = async (processId: string) => {
@@ -828,6 +861,7 @@ function RequestBoard() {
               id_category_request: p.id_category_request,
               email: p.email,
               description: p.description,
+              block: p.block ?? null,
             }))
         );
         if (data.assignedUsers) {
@@ -1062,7 +1096,7 @@ function RequestBoard() {
   const handleCreateTicketWithValidation = async () => {
     if (isSubmittingRef.current) return;
     // La solicitud de compra no se crea por el formulario generico (se haria sin borrador en SAP).
-    if (isSapFormProcess) return;
+    if (isSapFormProcess || selectedBlock) return;
     if (!validateForm()) return;
     await handleCreateTicket();
   };
@@ -1074,6 +1108,7 @@ function RequestBoard() {
     try {
       setCreateLoading(true);
       setError(null);
+      setSubmitBlock(null);
 
       let response: Response;
       try {
@@ -1106,6 +1141,11 @@ function RequestBoard() {
         try {
           const errorData = await response.json();
           detail = errorData.error || '';
+          if (errorData.code === PROCESS_BLOCKED_CODE) {
+            setSubmitBlock(detail);
+            toast.error(detail, { duration: 10000 });
+            return;
+          }
         } catch {
         }
         console.error('Fallo al crear la solicitud:', detail);
@@ -1910,7 +1950,7 @@ function RequestBoard() {
              columnas se ven sin pelear. */
           size='90%'
           // Solicitud de compra: pantalla completa para que la tabla de líneas se vea entera.
-          fullScreen={isSapFormProcess}
+          fullScreen={isSapFormProcess && !selectedBlock}
           radius='md'
           overlayProps={{ blur: 4 }}
         >
@@ -1945,7 +1985,7 @@ function RequestBoard() {
 
               {/* Oferta de venta y solicitud de compra: el asunto se arma solo
                   (OV - cliente - NIT - primera línea / SC - proveedor - primera línea). */}
-              {!isSapFormProcess && (
+              {!isSapFormProcess && !selectedBlock && (
               <Grid.Col span={{ base: 12, md: 12 }}>
                 <TextInput
                   label={parseInt(formData.process) == 4 ? 'Cargo' : 'Asunto'}
@@ -2037,6 +2077,11 @@ function RequestBoard() {
                                 <Text size='xs' c='dimmed' fw={500}>
                                   {result.process}
                                 </Text>
+                                {result.block && (
+                                  <Badge size='xs' variant='light' color='orange'>
+                                    Bloqueado temporalmente
+                                  </Badge>
+                                )}
                               </Group>
                               <Text size='sm' lineClamp={2} c='var(--app-text, var(--mantine-color-gray-8))'>
                                 {result.description || result.label}
@@ -2085,6 +2130,18 @@ function RequestBoard() {
                     handleFormChange('process', value || '');
                   }}
                   onSearchChange={(value) => setProcessSearch(value)}
+                  renderOption={({ option }) => (
+                    <Group gap='xs' justify='space-between' style={{ flex: 1 }}>
+                      <Text size='sm' style={{ flex: '1 1 160px' }}>
+                        {option.label}
+                      </Text>
+                      {processCategories.find((p) => p.value === option.value)?.block && (
+                        <Badge size='sm' variant='light' color='orange'>
+                          Bloqueado temporalmente
+                        </Badge>
+                      )}
+                    </Group>
+                  )}
                   searchValue={processSearch}
                   searchable
                   error={formErrors.process}
@@ -2095,7 +2152,14 @@ function RequestBoard() {
               </Grid.Col>
             </Grid>
 
-            {isPurchaseProcess && (
+            {selectedBlock && <ProcessBlockedPanel message={selectedBlock} />}
+            {!selectedBlock && blockNotice && (
+              <Alert color='blue' variant='light' p='xs' data-testid='process-block-notice'>
+                <Text size='sm'>{blockNotice}</Text>
+              </Alert>
+            )}
+
+            {isPurchaseProcess && !selectedBlock && (
               <PurchaseInlineForm
                 companyId={formData.company}
                 subject={formData.subject}
@@ -2108,7 +2172,7 @@ function RequestBoard() {
               />
             )}
 
-            {isPricesProcess && (
+            {isPricesProcess && !selectedBlock && (
               <PriceListForm
                 key={formData.company}
                 companyId={formData.company}
@@ -2121,7 +2185,7 @@ function RequestBoard() {
               />
             )}
 
-            {isSalesProcess && (
+            {isSalesProcess && !selectedBlock && (
               <SalesInlineForm
                 key={`${formData.company}-${salesModo}`}
                 companyId={formData.company}
@@ -2136,7 +2200,7 @@ function RequestBoard() {
               />
             )}
 
-            {!isSapFormProcess && (
+            {!isSapFormProcess && !selectedBlock && (
               <>
             {(() => {
               const processName = (
@@ -2445,6 +2509,8 @@ function RequestBoard() {
 
             <Divider />
 
+            {submitBlock && !selectedBlock && <ProcessBlockedPanel message={submitBlock} keepsForm />}
+
             <Group justify='flex-end' gap='md'>
               <Button
                 variant='outline'
@@ -2470,7 +2536,7 @@ function RequestBoard() {
               >
                 Cancelar
               </Button>
-              {!isSapFormProcess && (
+              {!isSapFormProcess && !selectedBlock && (
               <Button
                 onClick={handleCreateTicketWithValidation}
                 loading={createLoading}

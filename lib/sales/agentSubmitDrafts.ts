@@ -7,7 +7,7 @@ import { salesEndpointForUser } from './access';
 import { checkAgentTurn, TURN_MAX_HOURS, type AgentTurnCheck, type AgentTurnInput } from './agentDraftOffer';
 import { previewDraftSend, type DraftSendPreview } from './flow';
 import { EVAL_FIELD_LABEL, OPTION_CREDIT, OPTION_PRICE } from './flowOptions';
-import { startOfferFlow } from './offerFlow';
+import { offerFlowBlock, startOfferFlow } from './offerFlow';
 import type { Destino } from './rules';
 
 /**
@@ -153,6 +153,8 @@ export interface AgentSubmitDeps {
   sapLogout: typeof sapLogout;
   previewDraftSend: typeof previewDraftSend;
   startOfferFlow: typeof startOfferFlow;
+  /** Message of the temporary block of the company's offer flow, or null. */
+  offerBlockMessage?: (companyId: number) => Promise<string | null>;
   withStep: typeof withStep;
   sleep: (ms: number) => Promise<void>;
   actualWaitMs: number;
@@ -333,6 +335,7 @@ export const defaultAgentSubmitDeps: AgentSubmitDeps = {
   sapLogout,
   previewDraftSend,
   startOfferFlow,
+  offerBlockMessage: async (companyId) => (await offerFlowBlock(companyId))?.message ?? null,
   withStep,
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   actualWaitMs: ACTUAL_OUTCOME_WAIT_MS,
@@ -397,6 +400,7 @@ export async function submitAgentDrafts(input: AgentSubmitInput, deps: AgentSubm
     }
   }
 
+  const blockMessage = (await deps.offerBlockMessage?.(input.companyId)) ?? null;
   const reports: DraftReport[] = [];
   const assigneeCache = new Map<string, TaskAssignee[]>();
   const sap: SapSession = await deps.sapLogin(access.endpoint);
@@ -426,6 +430,7 @@ export async function submitAgentDrafts(input: AgentSubmitInput, deps: AgentSubm
           errors.push(`La oferta ya no está en borrador en SAP (estado ${preview.state ?? String(d.U_SEND_State ?? 'sin estado')}).`);
         }
         if (preview.trmBlock) errors.push(preview.trmBlock);
+        if (blockMessage) errors.push(blockMessage);
         const outcome = errors.length ? 'blocked' : OUTCOME_OF[preview.evaluation.destino];
         report = {
           requestId: row.id_request_general,

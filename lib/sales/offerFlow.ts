@@ -1,6 +1,8 @@
 import sql from 'mssql';
 import sqlConfig from '../../dbconfig.js';
 import { createGeneralRequest } from '../requests-general/createGeneralRequest';
+import { PROCESS_BLOCKED_STATUS, type ProcessBlockView } from '../requests-general/processBlock';
+import { activeProcessBlock } from '../requests-general/processBlockQuery';
 import { fireAndForgetNotification } from '../notificationEvents';
 import { runSapExecutors } from '../workflow-sap/engine';
 import { withStep } from '../workflow-sap/executionLog';
@@ -30,7 +32,8 @@ export function requestTexts(d: DraftLike) {
 }
 
 /** Crea la solicitud de la oferta con el flujo «Oferta de venta» (sus tareas quedan creadas; el flujo
- *  no arranca hasta que se llamen las Tareas SAP con el enlace). */
+ *  no arranca hasta que se llamen las Tareas SAP con el enlace).
+ *  Temporary block: saving a draft is allowed and startOfferFlow checks before sending, so it is not checked here. */
 export async function createOfferRequest(companyId: number, userId: string, processId: number, d: DraftLike): Promise<number> {
   const t = requestTexts(d);
   const { id_request } = await createGeneralRequest({
@@ -41,6 +44,7 @@ export async function createOfferRequest(companyId: number, userId: string, proc
     createdby: userId,
     url: `/process/sales?companyId=${companyId}&docEntry=${d.DocEntry}`,
     formValues: [],
+    allowBlocked: true,
   });
   return id_request;
 }
@@ -52,6 +56,12 @@ export async function offerProcessOf(companyId: number): Promise<number> {
     `SELECT TOP 1 id_process_category_oferta AS p FROM dbo.sales_company_config WHERE id_company = @c AND activo = 1;`
   );
   return Number(cfg.recordset[0]?.p ?? 0);
+}
+
+/** Temporary block of the company's offer flow (null = open or not configured). */
+export async function offerFlowBlock(companyId: number): Promise<ProcessBlockView | null> {
+  const processId = await offerProcessOf(companyId);
+  return processId ? activeProcessBlock(await sql.connect(sqlConfig), processId) : null;
 }
 
 /**
@@ -77,6 +87,8 @@ export async function startOfferFlow(p: {
   existingRequestId?: number | null;
   /** Flujo a usar (p. ej. «Pedido directo»); por defecto el de oferta de la empresa. */
   processId?: number | null;
+  /** The caller already checked the temporary block before writing in SAP: do not refuse halfway. */
+  blockChecked?: boolean;
 }): Promise<{ ok: true; idRequest: number } | { ok: false; status: number; error: string }> {
   const pool = await sql.connect(sqlConfig);
   const cfg = await pool.request().input('c', sql.Int, p.companyId).query(
@@ -84,6 +96,10 @@ export async function startOfferFlow(p: {
   );
   const processId = Number(p.processId || cfg.recordset[0]?.p || 0);
   if (!processId) return { ok: false, status: 422, error: 'La empresa no tiene configurado el flujo de oferta de venta.' };
+  if (!p.blockChecked) {
+    const block = await activeProcessBlock(pool, processId);
+    if (block) return { ok: false, status: PROCESS_BLOCKED_STATUS, error: block.message };
+  }
   const live = await pool.request().input('c', sql.Int, p.companyId).input('d', sql.Int, p.draft.DocEntry).query(
     `SELECT TOP 1 1 AS x FROM dbo.sales_authorization WHERE id_company = @c AND doc_entry = @d AND status IN (N'pending', N'publishing', N'publish_error', N'approved');`
   );

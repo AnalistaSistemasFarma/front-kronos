@@ -7,8 +7,10 @@ import { sanitizeOneDriveName } from '../onedriveName';
 import { dominiosAutorizados } from '../portal/config';
 import { prisma } from '../prisma';
 import { createGeneralRequest } from '../requests-general/createGeneralRequest.js';
+import { isProcessBlockedError, PROCESS_BLOCKED_CODE } from '../requests-general/processBlock';
 import { syncRequestToSapsend } from '../sapsend/treasury.js';
 import { readCorreoConfig } from './config';
+import { CorreoError } from './errors';
 import { catalogoEmpresa, insertarNota, solicitudExiste, solicitudVisible } from './kronos';
 import { casoExiste, catalogoTicket, companyUserDe, crearCaso, esTecnicoTI, validarClasificacion } from './ticketKronos';
 import type { CorreoDeps } from './service';
@@ -64,7 +66,11 @@ export function correoDeps(): CorreoDeps {
     db: prisma,
     cfg: readCorreoConfig(),
     kronos: { catalogoEmpresa, solicitudVisible, solicitudExiste, insertarNota },
-    crearSolicitud: (p) => createGeneralRequest({ ...p, url: undefined }),
+    crearSolicitud: (p) =>
+      createGeneralRequest({ ...p, url: undefined }).catch((e: unknown) => {
+        if (isProcessBlockedError(e)) throw new CorreoError(e.message, e.status, PROCESS_BLOCKED_CODE);
+        throw e;
+      }),
     notificarNueva: (p) => {
       // notificationEvents.js es JS: su tipo inferido (never[]) no admite listas; se pasa tal cual.
       fireAndForgetNotification(notifyNewRequest({ ...p, requestUrl: null } as never));
