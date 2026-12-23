@@ -2,12 +2,15 @@ import { createHmac } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import contract from './contract.json';
 
-const mocks = vi.hoisted(() => ({ session: vi.fn(), admin: vi.fn(), agent: vi.fn(), saveRule: vi.fn(), saveSettings: vi.fn(), saveReport: vi.fn(), signed: vi.fn(), disableRules: vi.fn(), grants: vi.fn(), rules: vi.fn(), snapshot: vi.fn(), listed: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: vi.fn(), admin: vi.fn(), agent: vi.fn(), saveRule: vi.fn(), saveSettings: vi.fn(), saveReport: vi.fn(), signed: vi.fn(), disableRules: vi.fn(), grants: vi.fn(), rules: vi.fn(), snapshot: vi.fn(), space: vi.fn(), member: vi.fn(), loan: vi.fn(), endLoan: vi.fn(), listed: vi.fn() }));
 vi.mock('next-auth', () => ({ getServerSession: mocks.session }));
 vi.mock('../../../app/api/auth/[...nextauth]/route', () => ({ authOptions: {} }));
 vi.mock('../../prisma', () => ({ prisma: { subprocessUserCompany: { findMany: mocks.grants } } }));
 vi.mock('../../access-control', () => ({ checkAdminPrivileges: mocks.admin }));
 vi.mock('../../chat/agent-auth', () => ({ authenticateAgent: mocks.agent }));
+vi.mock('../memory-store', () => ({
+  readMemory: async () => null, saveMemoryReads: vi.fn(), createSpace: mocks.space, setMember: mocks.member, createLoan: mocks.loan, endLoan: mocks.endLoan,
+}));
 vi.mock('../store', () => ({
   AgentControlsError: class extends Error {},
   findControls: async (_code: string, companies: number[] | null) => mocks.listed(companies) ?? ({ idAgent: 9, code: 'demo', enabled: true, revision: 4, catalog: contract.catalog }),
@@ -105,10 +108,13 @@ describe('the permission that only looks', () => {
     { action: 'switch', target_kind: 'all', target: '*', company: 'GSS', on: true, confirmed: true },
     { action: 'rule', rule: allow, confirmed: true },
     { action: 'disable', id: 1, confirmed: true },
+    { action: 'memory-space', name: 'Team', kind: 'team' },
+    { action: 'memory-member', space: 'team', access: 'read', confirmed: true },
+    { action: 'memory-loan-end', id: 1 },
     { action: 'other' },
   ])('changes nothing: $action', async (body) => {
     expect((await post(body)).status).toBe(403);
-    for (const write of [mocks.saveRule, mocks.saveSettings, mocks.disableRules]) expect(write).not.toHaveBeenCalled();
+    for (const write of [mocks.saveRule, mocks.saveSettings, mocks.disableRules, mocks.space, mocks.member, mocks.endLoan]) expect(write).not.toHaveBeenCalled();
   });
 });
 
@@ -158,6 +164,26 @@ describe('switches', () => {
     const weaker = { ...allow, person: '*', target: 'mail_save', effect: 'confirm' };
     expect((await post({ action: 'rule', rule: weaker, replaces: 1 })).status).toBe(409);
     expect((await post({ action: 'rule', rule: weaker, replaces: 1, confirmed: true })).status).toBe(200);
+  });
+});
+
+describe('shared memory', () => {
+  const loan = { action: 'memory-loan', borrower: 'other', topics: ['cierre'], access: 'read', reason: 'Prueba', endsAt: new Date(Date.now() + 86_400_000).toISOString() };
+
+  it('asks before opening memory and closes it at once', async () => {
+    expect((await post(loan)).status).toBe(409);
+    expect((await post({ action: 'memory-member', space: 'team', access: 'write' })).status).toBe(409);
+    expect(mocks.loan).not.toHaveBeenCalled();
+    expect((await post({ ...loan, confirmed: true })).status).toBe(200);
+    expect(mocks.loan).toHaveBeenCalledWith(9, expect.objectContaining({ owner: 'demo', borrower: 'other' }), 'admin@example.com');
+    expect((await post({ action: 'memory-member', space: 'team', access: null })).status).toBe(200);
+    expect((await post({ action: 'memory-loan-end', id: 3 })).status).toBe(200);
+    expect(mocks.endLoan).toHaveBeenCalledWith(9, 3, 'admin@example.com');
+  });
+
+  it('refuses a loan to itself, without topics or without an end', async () => {
+    for (const bad of [{ borrower: 'demo' }, { topics: [] }, { endsAt: null }]) expect((await post({ ...loan, ...bad, confirmed: true })).status).toBe(400);
+    expect((await post({ action: 'memory-other' })).status).toBe(400);
   });
 });
 

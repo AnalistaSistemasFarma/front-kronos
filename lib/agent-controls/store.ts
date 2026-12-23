@@ -218,8 +218,10 @@ export async function signedControls(code: string, agentKey: string): Promise<{ 
   const rules = (await listRules(row.idAgent)).map(({ id, person, target_kind, target, company, access, effect, ends_at }) => ({
     id, person, target_kind, target, company, access, effect, ends_at,
   }));
+  const { grantsFor } = await import('./memory-store');
+  const memory = await grantsFor(row.idAgent);
   const payload = JSON.stringify({
-    schema_version: 2, agent: row.code, revision: row.revision, updated_by: row.updatedBy, enabled: row.enabled,
+    ...(memory ? { schema_version: 3, memory } : { schema_version: 2 }), agent: row.code, revision: row.revision, updated_by: row.updatedBy, enabled: row.enabled,
     turns_per_day: row.turnsPerDay, decider_enabled: row.deciderEnabled, rules,
   });
   return { payload, signature: createHmac('sha256', agentKey).update(payload, 'utf8').digest('hex') };
@@ -230,6 +232,8 @@ export interface RuntimeReport {
   catalog: Catalog;
   usage: Record<string, unknown>;
   blocks: Array<{ day: string; person: string; tool: string; company: string; rule: string; attempts: number }>;
+  /** How many times the agent read the memory of another agent or of a space. */
+  memoryReads?: Array<{ day: string; place: string; reads: number }>;
 }
 
 /** The runtime tells which version it applies, what it can do and what it refused. Counts only, never content. */

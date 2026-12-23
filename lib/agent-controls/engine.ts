@@ -41,6 +41,8 @@ export interface Catalog {
   connections?: Connection[];
   /** Asked for by people and not available in this agent. */
   not_connected?: string[];
+  /** Topics of the notes that the agent wrote to lend, with how many there are. */
+  memory_topics?: Array<{ topic: string; notes: number }>;
 }
 
 export interface ControlRule {

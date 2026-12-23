@@ -1,4 +1,5 @@
 import type { Catalog, ControlRule } from '../../../lib/agent-controls/engine';
+import type { MemoryState } from '../../../lib/agent-controls/memory-rules';
 
 export interface AgentControls {
   code: string;
@@ -25,6 +26,8 @@ export interface ControlsData {
   blocks: Array<{ day: string; person: string; tool: string; company: string; rule_name: string; attempts: number; last_at: string }>;
   people: Array<{ email: string; name: string }>;
   canManage: boolean;
+  /** Null: the shared memory is not installed here. */
+  memory?: MemoryState | null;
 }
 
 export class ControlsRequestError extends Error {

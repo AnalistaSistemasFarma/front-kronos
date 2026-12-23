@@ -3,6 +3,7 @@ import { authenticateAgent } from '../../../../../lib/chat/agent-auth';
 import { extractBearer } from '../../../../../lib/chat/agent-keys';
 import { badRequest, jsonNoStore, readJsonBody, serverError, unauthorized } from '../../../../../lib/chat/http';
 import { validateReport } from '../../../../../lib/agent-controls/report';
+import { saveMemoryReads } from '../../../../../lib/agent-controls/memory-store';
 import { AgentControlsError, saveReport, signedControls } from '../../../../../lib/agent-controls/store';
 
 export const dynamic = 'force-dynamic';
@@ -36,6 +37,7 @@ export async function POST(request: NextRequest) {
     const report = validateReport(await readJsonBody(request));
     if (!report) return badRequest('El reporte no es válido.');
     await saveReport(agent.idAgent, report);
+    await saveMemoryReads(agent.idAgent, report.memoryReads ?? []);
     return jsonNoStore({ ok: true });
   } catch (error) {
     return failure('POST /api/chat/agent/controls', error);

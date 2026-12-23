@@ -25,6 +25,7 @@ function isCatalog(v: unknown): v is Catalog {
     v.groups.every((g) => isRecord(g) && isText(g.id, 60) && isText(g.label, 120) && (g.no_connector === undefined || isTexts(g.no_connector))) &&
     (v.connections === undefined || (Array.isArray(v.connections) && v.connections.every(isConnection))) &&
     (v.not_connected === undefined || isTexts(v.not_connected)) &&
+    (v.memory_topics === undefined || (Array.isArray(v.memory_topics) && v.memory_topics.every((t) => isRecord(t) && isText(t.topic, 60) && Number.isInteger(t.notes)))) &&
     v.tools.every(
       (t) => isRecord(t) && isText(t.name, 100) && isText(t.label, 200) && isText(t.group, 60) &&
         (t.access === 'read' || t.access === 'write') && typeof t.needs_company === 'boolean' && (t.company_from === undefined || t.company_from === 'record') && (t.note === undefined || isText(t.note, 400))
@@ -44,5 +45,8 @@ export function validateReport(body: unknown): RuntimeReport | null {
     (b) => isRecord(b) && /^\d{4}-\d{2}-\d{2}$/.test(String(b.day)) && isText(b.person, 200) && isText(b.tool, 100) &&
       isText(b.company, 60) && isText(b.rule, 70) && Number.isInteger(b.attempts) && Number(b.attempts) > 0
   );
-  return blocks ? (body as unknown as RuntimeReport) : null;
+  const reads = body.memoryReads === undefined || (Array.isArray(body.memoryReads) && body.memoryReads.every(
+    (r) => isRecord(r) && /^\d{4}-\d{2}-\d{2}$/.test(String(r.day)) && isText(r.place, 120) && Number.isInteger(r.reads) && Number(r.reads) > 0
+  ));
+  return blocks && reads ? (body as unknown as RuntimeReport) : null;
 }
