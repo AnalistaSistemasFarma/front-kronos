@@ -463,6 +463,16 @@ export default function AuditoriaAgentesPage() {
             ·
           </Text>
           <Link
+            href='/process/chat/controls'
+            className='chat-text-muted'
+            style={{ fontSize: 13 }}
+          >
+            Controles del agente
+          </Link>
+          <Text size='xs' c='dimmed'>
+            ·
+          </Text>
+          <Link
             href='/process/chat/auditoria/errores'
             className='chat-text-muted'
             style={{ fontSize: 13 }}

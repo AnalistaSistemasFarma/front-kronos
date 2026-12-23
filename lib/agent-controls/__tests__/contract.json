@@ -1,0 +1,65 @@
+{
+  "now": "2027-01-15T12:00:00Z",
+  "catalog": {
+    "policy_id": "contract-1",
+    "companies": ["GSS", "OLP", "RYAN"],
+    "groups": [{ "id": "mail", "label": "Correo" }, { "id": "erp", "label": "SAP" }, { "id": "notes", "label": "Avisos" }],
+    "tools": [
+      { "name": "mail_read", "label": "Leer correo", "group": "mail", "access": "read", "needs_company": false },
+      { "name": "mail_save", "label": "Guardar adjunto", "group": "mail", "access": "write", "needs_company": false },
+      { "name": "erp_query", "label": "Consultar SAP", "group": "erp", "access": "read", "needs_company": true },
+      { "name": "note_send", "label": "Enviar aviso", "group": "notes", "access": "write", "needs_company": false },
+      { "name": "locked", "label": "Cerrada", "group": "notes", "access": "write", "needs_company": false }
+    ],
+    "rules": [
+      { "id": "owner-mail", "effect": "allow", "persons": ["owner@example.com"], "tools": ["mail_read", "mail_save"], "companies": ["none"], "access": ["read", "write"] },
+      { "id": "owner-erp", "effect": "allow", "persons": ["owner@example.com"], "tools": ["erp_query"], "companies": ["GSS", "OLP"], "access": ["read"] },
+      { "id": "analyst-erp", "effect": "allow", "persons": ["analyst@example.com"], "tools": ["erp_query"], "companies": ["OLP"], "access": ["read"] },
+      { "id": "owner-note", "effect": "confirm", "persons": ["owner@example.com"], "tools": ["note_send", "locked"], "companies": ["none"], "access": ["write"] },
+      { "id": "nobody-locked", "effect": "deny", "persons": ["*"], "tools": ["locked"], "companies": ["*"], "access": ["write"] }
+    ]
+  },
+  "rule_sets": {
+    "none": [],
+    "mixed": [
+      { "id": 1, "person": "*", "target_kind": "group", "target": "mail", "company": "*", "access": "write", "effect": "deny", "ends_at": null },
+      { "id": 2, "person": "owner@example.com", "target_kind": "tool", "target": "erp_query", "company": "OLP", "access": "*", "effect": "confirm", "ends_at": null },
+      { "id": 3, "person": "owner@example.com", "target_kind": "tool", "target": "note_send", "company": "*", "access": "write", "effect": "allow", "ends_at": null },
+      { "id": 4, "person": "*", "target_kind": "all", "target": "*", "company": "*", "access": "read", "effect": "deny", "ends_at": "2027-01-15T11:59:59Z" },
+      { "id": 5, "person": "analyst@example.com", "target_kind": "all", "target": "*", "company": "*", "access": "*", "effect": "allow", "ends_at": null },
+      { "id": 6, "person": "owner@example.com", "target_kind": "tool", "target": "locked", "company": "*", "access": "*", "effect": "allow", "ends_at": null }
+    ],
+    "deny_wins": [
+      { "id": 7, "person": "owner@example.com", "target_kind": "tool", "target": "note_send", "company": "*", "access": "*", "effect": "allow", "ends_at": null },
+      { "id": 8, "person": "*", "target_kind": "all", "target": "*", "company": "*", "access": "write", "effect": "confirm", "ends_at": null },
+      { "id": 9, "person": "*", "target_kind": "tool", "target": "note_send", "company": "*", "access": "*", "effect": "deny", "ends_at": "2027-01-15T12:00:01Z" },
+      { "id": 10, "person": "*", "target_kind": "all", "target": "*", "company": "GSS", "access": "*", "effect": "deny", "ends_at": null }
+    ]
+  },
+  "cases": [
+    { "rules": "none", "person": "owner@example.com", "tool": "mail_read", "company": null, "effect": "allow", "rule": "owner-mail" },
+    { "rules": "none", "person": " Owner@Example.com ", "tool": "mail_read", "company": null, "effect": "allow", "rule": "owner-mail" },
+    { "rules": "none", "person": "analyst@example.com", "tool": "mail_read", "company": null, "effect": "deny", "rule": "default-deny" },
+    { "rules": "none", "person": "", "tool": "mail_read", "company": null, "effect": "deny", "rule": "missing-identity" },
+    { "rules": "none", "person": "owner@example.com", "tool": "shell", "company": null, "effect": "deny", "rule": "unknown-tool" },
+    { "rules": "none", "person": "owner@example.com", "tool": "erp_query", "company": null, "effect": "deny", "rule": "unknown-company" },
+    { "rules": "none", "person": "owner@example.com", "tool": "erp_query", "company": "OTHER", "effect": "deny", "rule": "unknown-company" },
+    { "rules": "none", "person": "owner@example.com", "tool": "erp_query", "company": "RYAN", "effect": "deny", "rule": "default-deny" },
+    { "rules": "none", "person": "owner@example.com", "tool": "note_send", "company": null, "effect": "confirm", "rule": "owner-note" },
+    { "rules": "none", "person": "owner@example.com", "tool": "locked", "company": null, "effect": "deny", "rule": "nobody-locked" },
+    { "rules": "mixed", "person": "owner@example.com", "tool": "mail_read", "company": null, "effect": "allow", "rule": "owner-mail" },
+    { "rules": "mixed", "person": "owner@example.com", "tool": "mail_save", "company": null, "effect": "deny", "rule": "control:1" },
+    { "rules": "mixed", "person": "owner@example.com", "tool": "erp_query", "company": "OLP", "effect": "confirm", "rule": "control:2" },
+    { "rules": "mixed", "person": "owner@example.com", "tool": "erp_query", "company": "GSS", "effect": "allow", "rule": "owner-erp" },
+    { "rules": "mixed", "person": "owner@example.com", "tool": "note_send", "company": null, "effect": "allow", "rule": "control:3" },
+    { "rules": "mixed", "person": "analyst@example.com", "tool": "erp_query", "company": "OLP", "effect": "allow", "rule": "analyst-erp" },
+    { "rules": "mixed", "person": "analyst@example.com", "tool": "erp_query", "company": "GSS", "effect": "deny", "rule": "default-deny" },
+    { "rules": "mixed", "person": "analyst@example.com", "tool": "note_send", "company": null, "effect": "deny", "rule": "default-deny" },
+    { "rules": "mixed", "person": "owner@example.com", "tool": "locked", "company": null, "effect": "deny", "rule": "nobody-locked" },
+    { "rules": "deny_wins", "person": "owner@example.com", "tool": "note_send", "company": null, "effect": "deny", "rule": "control:9" },
+    { "rules": "deny_wins", "person": "owner@example.com", "tool": "mail_save", "company": null, "effect": "confirm", "rule": "control:8" },
+    { "rules": "deny_wins", "person": "owner@example.com", "tool": "erp_query", "company": "GSS", "effect": "deny", "rule": "control:10" },
+    { "rules": "deny_wins", "person": "owner@example.com", "tool": "erp_query", "company": "OLP", "effect": "allow", "rule": "owner-erp" },
+    { "rules": "deny_wins", "person": "owner@example.com", "tool": "mail_read", "company": null, "effect": "allow", "rule": "owner-mail" }
+  ]
+}
