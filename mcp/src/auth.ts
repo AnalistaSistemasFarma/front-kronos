@@ -76,7 +76,15 @@ export function resolveScope(token: string | null, apiKeys: ApiKeyEntry[]): Auth
   return scopeFromFileEntry(matched);
 }
 
+/**
+ * Internal check between connectors (2026-12-23, src/tools/chatApproval.ts): is this message the written
+ * approval of a person? File keys only, always listed explicitly.
+ */
+export const CHAT_APPROVAL_TOOL = 'chat_approval_check';
+
 function scopeFromFileEntry(matched: ApiKeyEntry): AuthScope {
+  // A key that exists only for the approval check gets no default tools.
+  const approvalOnly = Boolean(matched.allowedTools?.length) && matched.allowedTools!.every((t) => t === CHAT_APPROVAL_TOOL);
   const allCompanies = matched.companyIds === '*';
   return {
     agent: matched.agent,
@@ -85,7 +93,7 @@ function scopeFromFileEntry(matched: ApiKeyEntry): AuthScope {
     companyIds: allCompanies ? [] : [...(matched.companyIds as number[])],
     ...(matched.allowedTools
       ? {
-          allowedTools: withDefaultProjectAdminTools(
+          allowedTools: approvalOnly ? [...matched.allowedTools] : withDefaultProjectAdminTools(
             withDefaultDashboardTools(matched.allowedTools, matched.agentCode, { canWrite: true }),
             matched.agentCode,
             { canWrite: true }
@@ -114,6 +122,7 @@ export function toolRequiresAgentCode(name: string): boolean {
   return (
     name === 'kronos_request_ia_access' ||
     name === 'chat_enviar_mensaje_usuario' ||
+    name === CHAT_APPROVAL_TOOL ||
     name === 'kronos_create_sales_offer_draft' ||
     name === 'kronos_submit_sales_offer_drafts' ||
     name === 'kronos_create_ticket' ||
@@ -206,7 +215,7 @@ export function withDefaultProjectAdminTools(
  * the agent-initiated chat message is not in the api_permission catalog yet).
  */
 // kronos_create_sales_offer_draft (2026-12-14) and kronos_submit_sales_offer_drafts (2026-12-15) are file-key only as well.
-export const FILE_KEY_ONLY_TOOLS: ReadonlySet<string> = new Set(['chat_enviar_mensaje_usuario', 'kronos_create_sales_offer_draft', 'kronos_submit_sales_offer_drafts']);
+export const FILE_KEY_ONLY_TOOLS: ReadonlySet<string> = new Set([CHAT_APPROVAL_TOOL, 'chat_enviar_mensaje_usuario', 'kronos_create_sales_offer_draft', 'kronos_submit_sales_offer_drafts']);
 
 /**
  * Narrow write tools (2026-12-16): a database client in write mode whose ONLY write permissions are these

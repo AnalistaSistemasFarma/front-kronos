@@ -118,6 +118,12 @@ const apiKeySchema = z.object({
       message: `The key of agent "${entry.agent}" allows kronos_create_ticket but does not define agentCode.`,
     });
   }
+  if (entry.allowedTools?.includes('chat_approval_check') && !entry.agentCode) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `The key of agent "${entry.agent}" allows chat_approval_check but does not define agentCode.`,
+    });
+  }
   if (entry.allowedTools?.includes('kronos_resolve_ticket') && !entry.agentCode) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
