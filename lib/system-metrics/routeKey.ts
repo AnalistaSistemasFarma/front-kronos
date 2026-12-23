@@ -182,7 +182,6 @@ const MODULE_LABELS: Record<string, string> = {
   sapsend: 'Integración SAP',
   'business-partners': 'Socios de negocio (SAP)',
   purchases: 'Compras',
-  invoices: 'Facturas de proveedores',
   'purchase-request': 'Compras',
   portal: 'Portal de formación',
   proveedor: 'Portal de proveedores',

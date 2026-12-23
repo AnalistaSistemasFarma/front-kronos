@@ -69,19 +69,10 @@ interface Props {
   companyId: string | number;
   kind: LookupKind;
   initialQuery?: string;
-  endpoint?: string;
   onSelect: (option: LookupOption) => void;
 }
 
-export default function PurchaseSearchModal({
-  opened,
-  onClose,
-  companyId,
-  kind,
-  initialQuery = '',
-  endpoint = '/api/purchases/search',
-  onSelect,
-}: Props) {
+export default function PurchaseSearchModal({ opened, onClose, companyId, kind, initialQuery = '', onSelect }: Props) {
   const [q, setQ] = useState(initialQuery);
   const [rows, setRows] = useState<Row[]>([]);
   const [page, setPage] = useState(0);
@@ -98,7 +89,7 @@ export default function PurchaseSearchModal({
     setError(null);
     try {
       const params = new URLSearchParams({ companyId: String(companyId), kind, q: query, page: String(pg) });
-      const r = await fetch(`${endpoint}?${params}`, { cache: 'no-store' });
+      const r = await fetch(`/api/purchases/search?${params}`, { cache: 'no-store' });
       const d = await r.json().catch(() => ({}));
       if (id !== reqId.current) return;
       if (!r.ok) throw new Error(d.error || 'No se pudo consultar SAP');
