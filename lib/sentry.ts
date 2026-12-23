@@ -112,6 +112,23 @@ export function tracesRateFor(env: string, inBrowser: boolean): number {
 }
 const tracesRate = tracesRateFor(environment, typeof window !== 'undefined');
 
+// Routes whose request body must never leave the server. The SDK attaches incoming bodies to errors and
+// sampled traces by default. The vote carries the voter permission next to the chosen candidate (secret
+// ballot), the identification carries a document number and the public forms can carry health data.
+const PRIVATE_BODY_ROUTES = /^\/api\/(public\/(sst-elections|external-form)|sst-elections)(\/|$)/;
+
+type EventWithRequest = { transaction?: string; request?: { url?: string; data?: unknown } };
+
+/** Removes the request body from an event of a private route (or without a known route). */
+export function dropPrivateRequestBody<T extends EventWithRequest>(event: T): T {
+  if (event.request?.data === undefined) return event;
+  const path = pathOf(event.request.url) ?? pathOf(event.transaction);
+  if (path && !PRIVATE_BODY_ROUTES.test(path)) return event;
+  const request = { ...event.request };
+  delete request.data;
+  return { ...event, request };
+}
+
 // Opciones comunes: sin PII (mensajes del chat, adjuntos y datos de usuarios no
 // se envian), sin session replay y con muestreo bajo de trazas.
 export const sentryBaseOptions = {
@@ -122,6 +139,8 @@ export const sentryBaseOptions = {
   tracesSampleRate: tracesRate,
   tracesSampler: makeTracesSampler(tracesRate),
   ignoreSpans: IGNORED_SPANS,
+  beforeSend: <T extends EventWithRequest>(event: T): T => dropPrivateRequestBody(event),
+  beforeSendTransaction: <T extends EventWithRequest>(event: T): T => dropPrivateRequestBody(event),
   // La integración de Prisma (activa por defecto en el servidor) es la que crea
   // los spans prisma:*; sin ella no se generan. En navegador y edge no existe.
   integrations: <T extends { name: string }>(defaults: T[]): T[] =>
