@@ -1,15 +1,7 @@
 'use client';
 
-import { Alert, Button, Group, Loader, Modal, NumberInput, Select, Stack, Table, Text } from '@mantine/core';
+import { Alert, Button, Group, Loader, Modal, NumberInput, Stack, Table, Text } from '@mantine/core';
 import { useEffect, useState } from 'react';
-import { SAPSEND_DEPARTMENTS_BY_NAME, sapsendDepartmentName } from '../../../../../lib/sapsend/departments';
-
-const DEPARTMENT_DATA = SAPSEND_DEPARTMENTS_BY_NAME.map((d) => ({ value: String(d.id), label: `${d.id} · ${d.name}` }));
-
-function departmentData(current: number | null) {
-  if (current == null || sapsendDepartmentName(current)) return DEPARTMENT_DATA;
-  return [{ value: String(current), label: `${current} · No existe en el catálogo` }, ...DEPARTMENT_DATA];
-}
 
 /**
  * Mapeo SAPSEND por empresa (modulo de compras). Cada SAPSEND numera sus
@@ -108,7 +100,7 @@ export default function SapsendMappingModal({ opened, onClose, userId, userName 
               <Table.Tr>
                 <Table.Th>Empresa</Table.Th>
                 <Table.Th>ID usuario SAPSEND</Table.Th>
-                <Table.Th>Departamento SAPSEND</Table.Th>
+                <Table.Th>ID departamento SAPSEND</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -127,21 +119,14 @@ export default function SapsendMappingModal({ opened, onClose, userId, userName 
                     />
                   </Table.Td>
                   <Table.Td>
-                    <Select
+                    <NumberInput
                       size='xs'
-                      placeholder='Sin departamento'
-                      data={departmentData(r.id_department_sapsend)}
-                      value={r.id_department_sapsend != null ? String(r.id_department_sapsend) : null}
-                      onChange={(v) => update(r.id_company_user, 'id_department_sapsend', v ?? '')}
-                      error={
-                        r.id_department_sapsend != null && !sapsendDepartmentName(r.id_department_sapsend)
-                          ? 'Elija un departamento del catálogo'
-                          : undefined
-                      }
-                      clearable
-                      searchable
-                      comboboxProps={{ withinPortal: true }}
-                      aria-label={`Departamento SAPSEND en ${r.company}`}
+                      min={1}
+                      allowDecimal={false}
+                      allowNegative={false}
+                      value={r.id_department_sapsend ?? ''}
+                      onChange={(v) => update(r.id_company_user, 'id_department_sapsend', v)}
+                      aria-label={`ID departamento SAPSEND en ${r.company}`}
                     />
                   </Table.Td>
                 </Table.Tr>

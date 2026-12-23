@@ -53,7 +53,6 @@ import {
 } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import AuthorizationDetailModal from './AuthorizationDetailModal';
-import InvoiceAuthorizationSection from './InvoiceAuthorizationSection';
 import ActionFeedbackHud, { type ActionHudState } from './ActionFeedbackHud';
 import styles from './authorization.module.css';
 import {
@@ -1819,8 +1818,6 @@ function AuthorizationBoard() {
                     </button>
                 </div>
             </header>
-
-            <InvoiceAuthorizationSection />
 
             {/* Kind switch: signature (legal, Orion) or other areas. The tiles below count within it. */}
             <SegmentedControl
