@@ -9,6 +9,8 @@
 -- Idempotent. Requires 2026-12-16-pharmacovigilance-company-contacts.
 
 SET XACT_ABORT ON;
+IF DB_NAME() <> N'KRONOSDB'
+  THROW 53189, N'This script is for KRONOSDB only.', 1;
 SET LOCK_TIMEOUT 5000;
 BEGIN TRANSACTION;
 
@@ -28,9 +30,9 @@ END
 
 DECLARE @actor NVARCHAR(1000) = N'pharmacovigilance-program-mailbox';
 
--- ONELATAMPHARMA shared mailboxes (to be given by OLP / TI). Example: N'farmacovigilancia@onelatampharma.com'.
-DECLARE @olp_pharmacovigilance_mailbox NVARCHAR(320) = N'';
-DECLARE @olp_technovigilance_mailbox NVARCHAR(320) = N'';
+-- ONELATAMPHARMA shared mailboxes (given by OLP on 2026-12-23).
+DECLARE @olp_pharmacovigilance_mailbox NVARCHAR(320) = N'farmacovigilancia@onelatampharma.com';
+DECLARE @olp_technovigilance_mailbox NVARCHAR(320) = N'tecnovigilancia@onelatampharma.com';
 
 IF (SELECT COUNT(*) FROM dbo.company WHERE company = N'ONELATAMPHARMA') <> 1
   THROW 53190, N'ONELATAMPHARMA company not found or not unique.', 1;
