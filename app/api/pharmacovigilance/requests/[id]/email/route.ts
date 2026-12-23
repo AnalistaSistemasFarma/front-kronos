@@ -2,7 +2,13 @@ import { NextResponse } from 'next/server';
 import { withMssqlPool } from '../../../../../../lib/mssqlPool';
 import { enviarNuevo, linkSentThread } from '../../../../../../lib/correo/service';
 import { isCorreoError } from '../../../../../../lib/correo/errors';
-import { getCorreoContext } from '../../../../correo/_lib/context';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '../../../../auth/[...nextauth]/route';
+import { prisma } from '../../../../../../lib/prisma';
+import { correoDeps } from '../../../../../../lib/correo/runtime';
+import { readClientOrigin } from '../../../../../../lib/sgc/clientOrigin';
+import { getCorreoContext, mailRateLimit, type CorreoContext } from '../../../../correo/_lib/context'; // english-check-ignore: existing Correo module type
+import { canSendFromMailbox, loadProgramMailbox, sharedMailboxAccess } from '../../../../../../lib/pharmacovigilance/mailbox';
 import { caseAccess } from '../../../../../../lib/pharmacovigilance/caseDetail';
 import {
   MAX_SUBJECT_CHARS,
@@ -14,27 +20,33 @@ import { CasesUnavailableError, recordEvent } from '../../../../../../lib/pharma
 
 export const dynamic = 'force-dynamic';
 
+async function sessionEmailOf(): Promise<string | null> {
+  const session = await getServerSession(authOptions);
+  return session?.user?.email ? String(session.user.email) : null;
+}
+
 /**
  * POST { to, subject, message, templateId?, statusKey? }
- * Sends an e-mail to the reporter FROM THE MAILBOX OF THE PERSON IN CHARGE (module Correo,
+ * Sends an e-mail to the reporter FROM THE PROGRAM SHARED MAILBOX of the company when TI configured one
+ * (lib/pharmacovigilance/mailbox.ts), otherwise FROM THE MAILBOX OF THE PERSON IN CHARGE (module Correo,
  * Microsoft Graph, same limits and audit as «Redactar») and stores it in the interactions
  * history as «vía correo», visible for the reporter. With statusKey, the case also changes
  * status in the same history entry. Needs the module subprocess and the «Gestionar» marker of
- * the case program for the request company, and access to the Correo module.
+ * the case program for the request company, and access to the Correo module (not needed when the
+ * program has a shared mailbox).
  */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const requestId = Number.parseInt(id, 10);
   if (!Number.isInteger(requestId) || requestId <= 0) return NextResponse.json({ error: 'Identificador inválido' }, { status: 400 });
 
-  // Session, Correo module access and the «envio» rate limit (10 per minute).
-  const ctx = await getCorreoContext(req, 'envio');
-  if (ctx instanceof Response) {
-    if (ctx.status === 403) {
-      return NextResponse.json({ error: 'Para enviar correos desde el caso necesita el módulo Correo. Pídalo a TI.' }, { status: 403 });
-    }
-    return ctx;
-  }
+  // Session, Correo module access and the «envio» rate limit (10 per minute). Without the personal Correo
+  // module the person can still write when the program has a shared mailbox (checked below).
+  const mailCtx = await getCorreoContext(req, 'envio');
+  if (mailCtx instanceof Response && mailCtx.status !== 403) return mailCtx;
+  const personal = mailCtx instanceof Response ? null : mailCtx;
+  const sessionEmail = personal ? personal.acceso.email : await sessionEmailOf();
+  if (!sessionEmail) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
 
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return NextResponse.json({ error: 'Cuerpo inválido' }, { status: 400 });
@@ -49,8 +61,37 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (statusKey !== null && !isCaseStatusKey(statusKey)) return NextResponse.json({ error: 'Estado no válido' }, { status: 400 });
 
   try {
-    const access = await withMssqlPool((pool) => caseAccess(pool, ctx.acceso.email, requestId, 'manage'));
+    const access = await withMssqlPool((pool) => caseAccess(pool, sessionEmail, requestId, 'manage'));
     if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
+
+    // The program's shared mailbox of the company wins: the whole team writes and reads the same conversation.
+    // Only when SynerLink may send from it (tenant with Mail.Send); otherwise the person's own mailbox, as before.
+    const mailDeps = personal?.deps ?? correoDeps();
+    const configured = await withMssqlPool((pool) => loadProgramMailbox(pool, access.companyId, access.program));
+    const box = configured && canSendFromMailbox(mailDeps.cfg, configured.mailbox) ? configured : null;
+    let ctx: CorreoContext;
+    if (box) {
+      const person = personal
+        ? { id: personal.acceso.idUser, name: personal.acceso.nombre }
+        : await prisma.user.findFirst({ where: { email: sessionEmail, isActive: true }, select: { id: true, name: true } });
+      if (!person) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
+      if (!personal) {
+        const limited = mailRateLimit('envio', person.id);
+        if (limited) return limited;
+      }
+      ctx = {
+        acceso: sharedMailboxAccess(box, { idUser: person.id, name: person.name?.trim() || sessionEmail }),
+        deps: mailDeps,
+        ip: personal?.ip ?? readClientOrigin(req).clientIp,
+      };
+    } else if (personal) {
+      ctx = personal;
+    } else {
+      return NextResponse.json(
+        { error: 'Para enviar correos desde el caso necesita el módulo Correo, o que TI configure el buzón compartido del programa.' },
+        { status: 403 }
+      );
+    }
 
     // Input contract of the existing Correo module (lib/correo/service.ts).
     // trackThread: the thread is linked to the request so the reporter's replies reach the case history.

@@ -5,20 +5,23 @@ import type { NewEvent } from './casesDb';
 
 /**
  * Replies of the reporter to the case e-mails. A case e-mail is sent through the Correo module with its
- * thread linked to the request (email route); here the linked threads are read from the mailbox of whoever
- * sent each one, and every new reply becomes a case event «Respuesta recibida por correo» (email_in). The
+ * thread linked to the request (email route); here the linked threads are read from the mailbox they were
+ * sent from (the program shared mailbox or the mailbox of whoever sent each one), and every new reply becomes a case event «Respuesta recibida por correo» (email_in). The
  * request screen merges those events into «Historial de interacciones», so no request note is added
  * (it would show the same reply twice).
  */
 
-export type ThreadLink = { idLink: number; idUser: string; conversationId: string; idRequest: number };
+export type ThreadLink = { idLink: number; idUser: string; mailbox: string; conversationId: string; idRequest: number };
 
 export type CollectRepliesDeps = {
   /** Correo mode of this environment: 'off' means replies cannot be read here. */
   mode: 'off' | 'mock' | 'graph';
   links: (requestId: number) => Promise<ThreadLink[]>;
-  /** Correo access of the owner of a thread (null when inactive or without the module). */
-  accessOf: (idUser: string) => Promise<AccesoCorreo | null>;
+  /**
+   * Correo access to read a thread: the program shared mailbox it was sent from, or the mailbox of the person
+   * who sent it (null when that person is inactive or without the module).
+   */
+  accessOf: (link: ThreadLink) => Promise<AccesoCorreo | null>;
   readThread: (access: AccesoCorreo, link: ThreadLink, onReply: (reply: ThreadReply) => Promise<void>) => Promise<{ added: number }>;
   record: (event: NewEvent) => Promise<unknown>;
 };
@@ -50,8 +53,9 @@ export async function collectCaseReplies(requestId: number, deps: CollectReplies
   let added = 0;
   let errors = 0;
   for (const link of links) {
-    if (!accessCache.has(link.idUser)) accessCache.set(link.idUser, deps.accessOf(link.idUser));
-    const access = await accessCache.get(link.idUser)!;
+    const key = `${link.idUser}|${link.mailbox.toLowerCase()}`;
+    if (!accessCache.has(key)) accessCache.set(key, deps.accessOf(link));
+    const access = await accessCache.get(key)!;
     if (!access) continue;
     try {
       const r = await deps.readThread(access, link, async (reply) => {
