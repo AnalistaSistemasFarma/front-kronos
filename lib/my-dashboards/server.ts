@@ -7,6 +7,7 @@ import { NextResponse } from 'next/server';
 import { authOptions } from '../../app/api/auth/[...nextauth]/route';
 import { checkAdminPrivileges } from '../access-control';
 import { createGeneralRequest } from '../requests-general/createGeneralRequest';
+import { isProcessBlockedError } from '../requests-general/processBlock';
 import * as db from './db';
 import { memoryFactCache, type FactCache } from './interactive';
 import { createSliceLoader, type SliceLoader } from './loading/slice-loader';
@@ -56,6 +57,9 @@ export const dbDeps: MyDashboardsDeps = {
       createdby: input.requesterId,
       url: '/process/my-dashboards',
       formValues: [],
+    }).catch((e: unknown) => {
+      if (isProcessBlockedError(e)) throw new MyDashboardsError(e.message, e.status);
+      throw e;
     });
     return Number(id_request);
   },

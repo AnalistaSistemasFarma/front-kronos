@@ -4,6 +4,8 @@ import { authOptions } from '../../auth/[...nextauth]/route';
 import { sql, withMssqlPool } from '../../../../lib/mssqlPool';
 import { createGeneralRequest } from '../../../../lib/requests-general/createGeneralRequest.js';
 import { notifyNewRequest } from '../../../../lib/notificationEvents.js';
+import { isProcessBlockedError, processBlockedBody } from '../../../../lib/requests-general/processBlock';
+import { assertProcessNotBlocked } from '../../../../lib/requests-general/processBlockQuery';
 import { flowEditDecision, logFlowChange } from '../../../../lib/workflow/flowAccess';
 import { validatePlan } from '../../../../lib/workflow/calendar';
 
@@ -103,11 +105,13 @@ export async function POST(req: Request) {
     if ('error' in plan) return NextResponse.json({ error: plan.error }, { status: 400 });
     const me = await withMssqlPool(async (pool) => (await pool.request().input('e', sql.NVarChar(255), email).query<{ id: string }>('SELECT TOP 1 id FROM [user] WHERE email = @e')).recordset[0]?.id);
     if (!me) return NextResponse.json({ error: 'Usuario no encontrado' }, { status: 404 });
+    // Checked once for the whole plan, so a block that starts meanwhile does not leave half a calendar.
+    await withMssqlPool((pool) => assertProcessNotBlocked(pool, id));
     const created: { id: number; consecutive: string | null }[] = [];
     for (const it of plan.items) {
       const formValues = [{ id_field: c.calendar_field, value_text: it.date }];
       if (c.groupField && it.groupOptionId) formValues.push({ id_field: c.groupField.id, id_option: it.groupOptionId } as never);
-      const r = (await createGeneralRequest({ company, subject: it.subject, descripcion: `Programada en el cronograma ${year} para el ${it.date}.`, process: id, createdby: me, url: null, formValues } as never)) as { id_request: number; consecutive?: string | null; processEmail: string | null; taskEmails: string[] };
+      const r = (await createGeneralRequest({ company, subject: it.subject, descripcion: `Programada en el cronograma ${year} para el ${it.date}.`, process: id, createdby: me, url: null, formValues, allowBlocked: true } as never)) as { id_request: number; consecutive?: string | null; processEmail: string | null; taskEmails: string[] };
       created.push({ id: r.id_request, consecutive: r.consecutive ?? null });
       try {
         await notifyNewRequest({ requestId: r.id_request, subject: it.subject, processEmail: r.processEmail, taskEmails: r.taskEmails, requestUrl: null } as never);
@@ -118,6 +122,7 @@ export async function POST(req: Request) {
     await logFlowChange(id, email, 'cronograma', `Cronograma ${year}: ${created.length} programación(es).`);
     return NextResponse.json({ ok: true, created });
   } catch (e) {
+    if (isProcessBlockedError(e)) return NextResponse.json(processBlockedBody(e), { status: e.status });
     console.error('Error calendar POST:', e);
     return NextResponse.json({ error: 'No se pudo programar el cronograma' }, { status: 500 });
   }

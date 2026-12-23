@@ -4,6 +4,8 @@ import { prisma } from '../prisma';
 import { fireAndForgetNotification, notifyNewRequest } from '../notificationEvents';
 import { createAndSendNotifications } from '../notifications.js';
 import { createGeneralRequest } from '../requests-general/createGeneralRequest';
+import { PROCESS_BLOCKED_STATUS, type ProcessBlockView } from '../requests-general/processBlock';
+import { activeProcessBlock } from '../requests-general/processBlockQuery';
 import { sapGet, sapLogin, sapLogout, sapPatch, SapError, type SapSession } from '../sap/serviceLayer';
 import { publishApprovedDraft, publishSap } from './publish';
 import { sapLookups, validateLinesInSap } from './validateSap';
@@ -116,6 +118,12 @@ function lineLabel(field: string): string {
   return m ? `Línea ${Number(m[1]) + 1}: ` : '';
 }
 
+/** Temporary block of the company's purchase flow (null = open or not configured). */
+export async function purchaseProcessBlock(companyId: number): Promise<ProcessBlockView | null> {
+  const config = await prisma.purchaseCompanyConfig.findUnique({ where: { id_company: companyId } });
+  return config ? activeProcessBlock(await sql.connect(sqlConfig), config.id_process_category_auth) : null;
+}
+
 /** Envia un borrador a autorizar. `sap` es la sesion abierta con el permiso del usuario. */
 export async function sendToAuthorize(params: {
   sap: SapSession;
@@ -153,6 +161,11 @@ export async function sendToAuthorize(params: {
   if (!config) {
     return { ok: false, status: 422, error: 'La empresa no tiene configurado el proceso de autorizacion de compras.' };
   }
+  // Sending is refused while the process is blocked; saving the draft is allowed.
+  if (!params.asDraft) {
+    const block = await activeProcessBlock(await sql.connect(sqlConfig), config.id_process_category_auth);
+    if (block) return { ok: false, status: PROCESS_BLOCKED_STATUS, error: block.message };
+  }
   const user = await prisma.user.findUnique({ where: { email: userEmail }, select: { id: true } });
   if (!user) return { ok: false, status: 401, error: 'Usuario no encontrado.' };
 
@@ -185,6 +198,7 @@ export async function sendToAuthorize(params: {
       createdby: user.id,
       url: `/process/purchases?companyId=${companyId}&docEntry=${docEntry}`,
       formValues: [],
+      allowBlocked: true, // draft, or already checked on arrival
     });
     await pool.request().input('id', sql.Int, created.id_request)
       .query(`UPDATE requests_general SET status_req = ${REQUEST_DRAFT_STATUS} WHERE id = @id;`);
@@ -222,6 +236,7 @@ export async function sendToAuthorize(params: {
       createdby: user.id,
       url: `/process/purchases?companyId=${companyId}&docEntry=${docEntry}`,
       formValues: [],
+      allowBlocked: true, // draft, or already checked on arrival
     });
     idRequest = created.id_request;
     processEmail = created.processEmail ?? null;

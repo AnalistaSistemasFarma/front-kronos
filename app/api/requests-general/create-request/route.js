@@ -6,6 +6,7 @@ import {
 } from '../../../../lib/notificationEvents.js';
 import { syncRequestToSapsend } from '../../../../lib/sapsend/treasury.js';
 import { createGeneralRequest } from '../../../../lib/requests-general/createGeneralRequest.js';
+import { isProcessBlockedError, processBlockedBody } from '../../../../lib/requests-general/processBlock';
 import { authOptions } from '../../auth/[...nextauth]/route';
 
 export async function POST(req) {
@@ -47,6 +48,9 @@ export async function POST(req) {
         originTaskId: originTaskId ? Number(originTaskId) : null,
       });
     } catch (dbError) {
+      if (isProcessBlockedError(dbError)) {
+        return new Response(JSON.stringify(processBlockedBody(dbError)), { status: dbError.status });
+      }
       console.error('Error en transacción:', dbError);
       return new Response(
         JSON.stringify({
