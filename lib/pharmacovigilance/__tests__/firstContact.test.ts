@@ -67,6 +67,51 @@ describe('startFirstContact', () => {
     expect(events[1].type).toBe('email_out');
   });
 
+  it('retries from the contact mailbox when the shared mailbox fails, with an internal note', async () => {
+    const shared = { idUser: 'u-daniel', email: 'tecnovigilancia@olp.com', nombre: 'Daniel Quiroga' } as never;
+    const send = vi.fn(async (access: { email: string }) => {
+      if (access.email === 'tecnovigilancia@olp.com') throw new Error('Graph 403');
+      return { conversationId: 'conv-2', internetMessageId: '<m2>' };
+    });
+    const { d, events } = deps({ sharedMailbox: vi.fn(async () => shared), send: send as never });
+    const r = await startFirstContact({ requestId: 10, program: 'technovigilance', values }, d);
+    expect(r).toEqual({ acknowledged: true, reason: null });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(d.link).toHaveBeenCalledWith(expect.objectContaining({ email: 'daniel.quiroga@gsslatam.com' }), expect.anything(), 10, expect.any(String));
+    expect(events.map((e) => e.type)).toEqual(['received', 'note', 'email_out']);
+    expect(events[1]).toMatchObject({ visibility: 'internal' });
+    expect(events[1].message).toContain('tecnovigilancia@olp.com');
+    expect(events[1].message).toContain('Graph 403');
+  });
+
+  it('leaves an internal note with both reasons when the shared and the contact mailboxes fail', async () => {
+    const shared = { idUser: 'u-daniel', email: 'tecnovigilancia@olp.com', nombre: 'Daniel Quiroga' } as never;
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Graph 403'))
+      .mockRejectedValueOnce(new Error('Graph 500'));
+    const { d, events } = deps({ sharedMailbox: vi.fn(async () => shared), send });
+    const r = await startFirstContact({ requestId: 10, program: 'technovigilance', values }, d);
+    expect(r.acknowledged).toBe(false);
+    expect(events.map((e) => e.type)).toEqual(['received', 'note']);
+    expect(events[1].message).toContain('Graph 403');
+    expect(events[1].message).toContain('Graph 500');
+  });
+
+  it('skips when the shared mailbox fails and the contact has no Correo', async () => {
+    const shared = { idUser: 'u-daniel', email: 'tecnovigilancia@olp.com', nombre: 'Daniel Quiroga' } as never;
+    const { d, events } = deps({
+      sharedMailbox: vi.fn(async () => shared),
+      mailAccess: vi.fn(async () => null),
+      send: vi.fn(async () => Promise.reject(new Error('Graph 403'))),
+    });
+    const r = await startFirstContact({ requestId: 10, program: 'technovigilance', values }, d);
+    expect(r.acknowledged).toBe(false);
+    expect(d.send).toHaveBeenCalledTimes(1);
+    expect(events.map((e) => e.type)).toEqual(['received', 'note']);
+    expect(events[1].message).toContain('Graph 403');
+  });
+
   it('ends the acknowledgement with the personal-data policy link of the company', async () => {
     const url = 'https://kronos.example/pharmacovigilance/policies/olp.pdf';
     const { d, events } = deps({ privacyPolicyUrl: vi.fn(() => url) });

@@ -1,5 +1,6 @@
 import type sqlTypes from 'mssql';
 import { sql } from '../mssqlPool';
+import { mailCapabilities, type CorreoConfig } from '../correo/config'; // english-check-ignore: existing Correo module export
 import type { AccesoCorreo } from '../correo/db';
 import { isEmailAddress } from './cases';
 import { isMissingObject } from './casesDb';
@@ -69,6 +70,16 @@ export async function findProgramMailbox(pool: Pool, mailbox: string): Promise<P
     if (isMissingObject(err)) return null;
     throw err;
   }
+}
+
+/**
+ * Whether SynerLink may send FROM the shared mailbox: Correo send must be on globally and in the mailbox's
+ * tenant (CORREO_<K>_ENVIO; OLP runs read-only until its Graph app gets Mail.Send). When it cannot, the
+ * mailbox is ignored for sending and e-mails keep leaving from the personal mailbox, so configuring the
+ * mailbox before the permission exists never stops the acknowledgements.
+ */
+export function canSendFromMailbox(cfg: CorreoConfig, mailbox: string): boolean {
+  return mailCapabilities(cfg, mailbox).envio;
 }
 
 /**

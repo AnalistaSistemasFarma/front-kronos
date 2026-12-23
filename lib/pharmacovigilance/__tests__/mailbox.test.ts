@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { findProgramMailbox, loadProgramMailbox, normalizeMailbox, sharedMailboxAccess } from '../mailbox';
+import { readCorreoConfig } from '../../correo/config';
+import { canSendFromMailbox, findProgramMailbox, loadProgramMailbox, normalizeMailbox, sharedMailboxAccess } from '../mailbox';
 import { privacyPolicyPath, privacyPolicyUrl } from '../privacyPolicy';
 
 // Shared mailbox of a vigilance program and personal-data policy of the company (2026-12-22).
@@ -59,6 +60,21 @@ describe('program shared mailbox', () => {
     expect(access).toMatchObject({ idUser: 'u1', nombre: 'Ana', email: 'tv@olp.com' }); // english-check-ignore: Correo module contract
     expect(access.empresas).toEqual([{ idCompany: 3, companyName: 'ONELATAMPHARMA' }]);
     expect(sharedMailboxAccess({ companyId: 3, company: 'OLP', program: 'technovigilance', mailbox: 'tv@olp.com' }, { idUser: 'u1', name: '' }).nombre).toBe('Tecnovigilancia · OLP');
+  });
+
+  it('is only used to send when its tenant may send (CORREO_<K>_ENVIO)', () => {
+    const env = {
+      CORREO_MODO: 'graph', // english-check-ignore: legacy env var
+      CORREO_INQUILINOS: 'olp', // english-check-ignore: legacy env var
+      CORREO_OLP_TENANT_ID: '6206efcd-0000-0000-0000-000000000000', // english-check-ignore: legacy env var
+      CORREO_OLP_CLIENT_ID: '6206efcd-1111-1111-1111-111111111111', // english-check-ignore: legacy env var
+      CORREO_OLP_CLIENT_SECRET: 'y', // english-check-ignore: legacy env var
+      CORREO_OLP_DOMINIOS: 'onelatampharma.com', // english-check-ignore: legacy env var
+    };
+    const box = 'farmacovigilancia@onelatampharma.com';
+    expect(canSendFromMailbox(readCorreoConfig(env), box)).toBe(true);
+    expect(canSendFromMailbox(readCorreoConfig({ ...env, CORREO_OLP_ENVIO: 'false' }), box)).toBe(false); // english-check-ignore: legacy env var
+    expect(canSendFromMailbox(readCorreoConfig({ ...env, CORREO_ENVIO_HABILITADO: 'false' }), box)).toBe(false); // english-check-ignore: legacy env var
   });
 });
 

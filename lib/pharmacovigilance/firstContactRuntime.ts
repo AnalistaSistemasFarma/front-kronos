@@ -10,7 +10,7 @@ import { loadCompanyContact } from './contacts';
 import { storedLocalToUtcIso } from './dossier';
 import type { FormValue } from './fields';
 import { pickAckTemplate, startFirstContact, type FirstContactResult } from './firstContact';
-import { loadProgramMailbox, sharedMailboxAccess } from './mailbox';
+import { canSendFromMailbox, loadProgramMailbox, sharedMailboxAccess } from './mailbox';
 import { privacyPolicyUrl } from './privacyPolicy';
 
 /**
@@ -55,7 +55,8 @@ export async function runFirstContact(
         },
         sharedMailbox: async (companyId, prog, contact) => {
           const box = await loadProgramMailbox(pool, companyId, prog);
-          return box ? sharedMailboxAccess(box, { idUser: contact.userId, name: contact.name }) : null;
+          if (!box || !canSendFromMailbox(deps.cfg, box.mailbox)) return null;
+          return sharedMailboxAccess(box, { idUser: contact.userId, name: contact.name });
         },
         mailAccess: (email) => getCorreoAccess(prisma, email),
         privacyPolicyUrl: (company) => privacyPolicyUrl(company, process.env.NEXTAUTH_URL),

@@ -22,6 +22,7 @@ const m = vi.hoisted(() => ({
   getMailAccess: vi.fn(),
   findUser: vi.fn(),
   mailMode: vi.fn(),
+  mailSendOff: vi.fn(),
   htmlToPdf: vi.fn(),
   loadProgramMailbox: vi.fn(),
   findProgramMailbox: vi.fn(),
@@ -61,7 +62,9 @@ vi.mock('../../../../lib/correo/service', () => ({
   readThreadReplies: m.readThreadReplies,
 }));
 vi.mock('../../../../lib/correo/db', () => ({ threadLinksOfRequest: m.threadLinksOfRequest, getCorreoAccess: m.getMailAccess })); // english-check-ignore: legacy Correo module contract
-vi.mock('../../../../lib/correo/runtime', () => ({ correoDeps: () => ({ db: {}, cfg: { modo: m.mailMode() } }) })); // english-check-ignore: legacy Correo module contract
+// Send capability: on unless a test calls m.mailSendOff.mockReturnValue(true) (read-only tenant).
+const mailCfg = () => ({ modo: m.mailMode(), envioHabilitado: m.mailSendOff() !== true, inquilinos: [] });
+vi.mock('../../../../lib/correo/runtime', () => ({ correoDeps: () => ({ db: {}, cfg: mailCfg() }) })); // english-check-ignore: legacy Correo module contract
 vi.mock('../../../../lib/correo/errors', () => ({ isCorreoError: () => false })); // english-check-ignore: existing Correo module export
 vi.mock('../../../../lib/sgc/pdf/render', () => ({ htmlToPdf: m.htmlToPdf }));
 
@@ -286,7 +289,7 @@ describe('POST /api/pharmacovigilance/requests/[id]/events', () => {
 
 describe('POST /api/pharmacovigilance/requests/[id]/email', () => {
   const post = (body: unknown) => emailPOST(json('http://x/m', body), params('7'));
-  const ctx = { acceso: { email: 'ana@gsslatam.com', idUser: 'u1', nombre: 'Ana' }, deps: {}, ip: null }; // english-check-ignore: Correo module context shape
+  const ctx = { acceso: { email: 'ana@gsslatam.com', idUser: 'u1', nombre: 'Ana' }, deps: { get cfg() { return mailCfg(); } }, ip: null }; // english-check-ignore: Correo module context shape
 
   const box = { companyId: 1, company: 'ONELATAMPHARMA', program: 'pharmacovigilance', mailbox: 'farmacovigilancia@olp.com' };
 
@@ -316,6 +319,29 @@ describe('POST /api/pharmacovigilance/requests/[id]/email', () => {
     expect(m.mailRateLimit).toHaveBeenCalledWith('envio', 'u1');
     expect(m.linkSentThread.mock.calls[0][1]).toMatchObject({ email: 'farmacovigilancia@olp.com' });
     expect(m.recordEvent.mock.calls[0][1]).toMatchObject({ type: 'email_out', userId: 'u1', userName: 'Ana' });
+  });
+
+  it('ignores a shared mailbox that cannot send yet and writes from the personal mailbox', async () => {
+    m.mailContext.mockResolvedValue(ctx);
+    m.mailSendOff.mockReturnValue(true);
+    m.pharmacovigilanceRequestCompany.mockResolvedValue(1);
+    m.getPharmacovigilanceManageCompanyIds.mockResolvedValue([1]);
+    m.loadProgramMailbox.mockResolvedValue(box);
+    m.sendNewMail.mockResolvedValue({ destinatarios: 1, sent: null }); // english-check-ignore: Correo module contract
+    const res = await post({ to: 'rep@x.co', subject: 'S', message: 'M' });
+    expect(res.status).toBe(201);
+    expect(m.sendNewMail.mock.calls[0][1]).toMatchObject({ email: 'ana@gsslatam.com' });
+  });
+
+  it('without the personal Correo module, a shared mailbox that cannot send is not used', async () => {
+    m.mailContext.mockResolvedValue(new Response(null, { status: 403 }));
+    m.mailSendOff.mockReturnValue(true);
+    m.pharmacovigilanceRequestCompany.mockResolvedValue(1);
+    m.getPharmacovigilanceManageCompanyIds.mockResolvedValue([1]);
+    m.loadProgramMailbox.mockResolvedValue(box);
+    const res = await post({ to: 'rep@x.co', subject: 'S', message: 'M' });
+    expect(res.status).toBe(403);
+    expect(m.sendNewMail).not.toHaveBeenCalled();
   });
 
   it('does not use the shared mailbox for someone who cannot manage the case', async () => {

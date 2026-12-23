@@ -33,7 +33,7 @@ export type FirstContactDeps = {
   loadContext: (requestId: number) => Promise<CaseContextRow | null>;
   contactOf: (companyId: number) => Promise<{ userId: string; name: string; email: string | null } | null>;
   ackTemplate: (companyId: number, program: VigilanceProgram) => Promise<FirstContactTemplate | null>;
-  /** Access on the program's shared mailbox of the company (acting as the contact), or null when none is configured. */
+  /** Access on the program's shared mailbox of the company (acting as the contact), or null when none is configured or SynerLink cannot send from it. */
   sharedMailbox: (companyId: number, program: VigilanceProgram, contact: { userId: string; name: string }) => Promise<AccesoCorreo | null>;
   mailAccess: (email: string) => Promise<AccesoCorreo | null>;
   /** Absolute link of the company's personal-data policy, added at the end of the acknowledgement. */
@@ -148,11 +148,13 @@ export async function startFirstContact(
   const contact = await deps.contactOf(ctx.companyId);
   if (!contact) return skip('la empresa no tiene responsable de farmacovigilancia configurado.');
   // The program's shared mailbox first (the whole team answers there); otherwise the contact's own mailbox.
+  // `sharedMailbox` only returns it when SynerLink may send from it (mailbox.ts, canSendFromMailbox).
   const shared = await deps.sharedMailbox(ctx.companyId, program, contact);
+  const personalAccess = () => (contact.email ? deps.mailAccess(contact.email) : Promise.resolve(null));
   let access = shared;
   if (!access) {
     if (!contact.email) return skip('la empresa no tiene responsable de farmacovigilancia configurado.');
-    access = await deps.mailAccess(contact.email);
+    access = await personalAccess();
     if (!access) return skip(`${contact.name} no tiene el módulo Correo y no hay buzón compartido de ${VIGILANCE_PROGRAMS[program].label.toLowerCase()} configurado.`);
   }
 
@@ -160,12 +162,31 @@ export async function startFirstContact(
   const vars = templateValues(ctx, requestId, values, contact.name);
   const subject = renderTemplate(template.subject, vars).slice(0, MAX_SUBJECT_CHARS);
   const text = withPolicyLink(renderTemplate(template.body, vars), deps.privacyPolicyUrl(ctx.company));
+  const mail = { to: reporter.email, subject, text };
+  const errorText = (err: unknown) => (err instanceof Error ? err.message : 'error');
 
   let sent: SentMailRef | null;
   try {
-    sent = await deps.send(access, { to: reporter.email, subject, text });
+    sent = await deps.send(access, mail);
   } catch (err) {
-    return skip(`el envío falló (${err instanceof Error ? err.message : 'error'}).`);
+    // A failing shared mailbox (for example, the Graph app still without Mail.Send on it) must not leave
+    // the reporter without acknowledgement: retry once from the contact's own mailbox.
+    const fallback = shared ? await personalAccess() : null;
+    if (!fallback) return skip(`el envío falló (${errorText(err)}).`);
+    try {
+      sent = await deps.send(fallback, mail);
+    } catch (retryErr) {
+      return skip(`el envío falló desde el buzón compartido ${shared?.email} (${errorText(err)}) y desde el correo de ${contact.name} (${errorText(retryErr)}).`);
+    }
+    access = fallback;
+    await deps.record({
+      requestId,
+      type: 'note',
+      visibility: 'internal',
+      channel: 'internal',
+      message: `El acuse no se pudo enviar desde el buzón compartido ${shared?.email} (${errorText(err)}); salió desde el correo de ${contact.name}. Revise con TI el permiso de envío del buzón.`,
+      userName: 'Sistema',
+    });
   }
   if (sent) {
     try {

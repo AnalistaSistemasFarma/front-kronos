@@ -8,7 +8,7 @@ import { prisma } from '../../../../../../lib/prisma';
 import { correoDeps } from '../../../../../../lib/correo/runtime';
 import { readClientOrigin } from '../../../../../../lib/sgc/clientOrigin';
 import { getCorreoContext, mailRateLimit, type CorreoContext } from '../../../../correo/_lib/context'; // english-check-ignore: existing Correo module type
-import { loadProgramMailbox, sharedMailboxAccess } from '../../../../../../lib/pharmacovigilance/mailbox';
+import { canSendFromMailbox, loadProgramMailbox, sharedMailboxAccess } from '../../../../../../lib/pharmacovigilance/mailbox';
 import { caseAccess } from '../../../../../../lib/pharmacovigilance/caseDetail';
 import {
   MAX_SUBJECT_CHARS,
@@ -65,7 +65,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
 
     // The program's shared mailbox of the company wins: the whole team writes and reads the same conversation.
-    const box = await withMssqlPool((pool) => loadProgramMailbox(pool, access.companyId, access.program));
+    // Only when SynerLink may send from it (tenant with Mail.Send); otherwise the person's own mailbox, as before.
+    const mailDeps = personal?.deps ?? correoDeps();
+    const configured = await withMssqlPool((pool) => loadProgramMailbox(pool, access.companyId, access.program));
+    const box = configured && canSendFromMailbox(mailDeps.cfg, configured.mailbox) ? configured : null;
     let ctx: CorreoContext;
     if (box) {
       const person = personal
@@ -78,7 +81,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       }
       ctx = {
         acceso: sharedMailboxAccess(box, { idUser: person.id, name: person.name?.trim() || sessionEmail }),
-        deps: personal?.deps ?? correoDeps(),
+        deps: mailDeps,
         ip: personal?.ip ?? readClientOrigin(req).clientIp,
       };
     } else if (personal) {
