@@ -3,7 +3,7 @@
 import type { ComponentType } from 'react';
 import { ActionIcon, Anchor, Badge, Group, Paper, ScrollArea, Stack, Text, ThemeIcon, Title, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconBell, IconCertificate, IconEdit, IconGitPullRequest, IconLicense, IconWorldWww } from '@tabler/icons-react';
-import { categoryLabel, expiryState, licenseTypeLabel, softwareTotalCost, type SoftwareItem } from '../../lib/it-dashboard/software';
+import { categoryLabel, expiryState, groupByCategory, licenseTypeLabel, softwareTotalCost, type SoftwareItem } from '../../lib/it-dashboard/software';
 import { formatDate, formatMoney } from './assetFormat';
 
 type IconType = ComponentType<{ size?: number }>;
@@ -14,6 +14,9 @@ const SECTIONS: Array<{ kind: string; title: string; empty: string; color: strin
   { kind: 'certificado', title: 'CERTIFICADOS', empty: 'No hay certificados registrados.', color: 'grape', icon: IconCertificate },
   { kind: 'dominio', title: 'DOMINIOS', empty: 'No hay dominios registrados.', color: 'teal', icon: IconWorldWww },
 ];
+
+/** Color of each software category; records without one use gray. */
+const CATEGORY_COLOR: Record<string, string> = { licenciado: 'blue', open_source: 'teal', free: 'green', development: 'violet' };
 
 function ExpiryChip({ date }: { date: string }) {
   const state = expiryState(date);
@@ -112,7 +115,8 @@ function Row({
 
 /**
  * Registered software listed in three sections (Software, Certificados,
- * Dominios), each sorted by expiration date (requested 2026-11-30).
+ * Dominios), each sorted by expiration date (requested 2026-11-30). Software is
+ * also grouped by category (2026-12-23).
  */
 export default function SoftwareSections({
   items,
@@ -127,6 +131,10 @@ export default function SoftwareSections({
 }) {
   const byExpiry = (a: SoftwareItem, b: SoftwareItem) =>
     (a.expirationDate || '9999').localeCompare(b.expirationDate || '9999') || a.description.localeCompare(b.description, 'es');
+
+  const row = (i: SoftwareItem) => (
+    <Row key={i.id} item={i} showCompany={showCompany} onEdit={() => onEdit(i)} onChanges={() => onChanges(i)} />
+  );
 
   return (
     <ScrollArea.Autosize mah='68vh' type='auto' offsetScrollbars>
@@ -147,10 +155,22 @@ export default function SoftwareSections({
                   {list.length}
                 </Badge>
               </Group>
-              {list.length ? (
-                list.map((i) => (
-                  <Row key={i.id} item={i} showCompany={showCompany} onEdit={() => onEdit(i)} onChanges={() => onChanges(i)} />
+              {list.length && s.kind === 'software' ? (
+                groupByCategory(list).map((g) => (
+                  <Stack key={g.value || 'none'} gap={6} pl='xs' mb={4}>
+                    <Group gap={6}>
+                      <Badge size='sm' variant='filled' color={CATEGORY_COLOR[g.value] ?? 'gray'} tt='none'>
+                        {g.label}
+                      </Badge>
+                      <Text size='xs' c='dimmed'>
+                        {g.items.length === 1 ? '1 registro' : `${g.items.length} registros`}
+                      </Text>
+                    </Group>
+                    {g.items.map(row)}
+                  </Stack>
                 ))
+              ) : list.length ? (
+                list.map(row)
               ) : (
                 <Text size='xs' c='dimmed' pl='xs'>
                   {s.empty}

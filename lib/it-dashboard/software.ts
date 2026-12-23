@@ -19,9 +19,30 @@ export const SOFTWARE_CATEGORIES = [
   { value: 'licenciado', label: 'Licenciado' },
   { value: 'open_source', label: 'Open source' },
   { value: 'free', label: 'Free' },
+  // In-house software (2026-12-23): same fields as open source.
+  { value: 'development', label: 'Desarrollo' },
 ] as const;
 export type SoftwareCategory = (typeof SOFTWARE_CATEGORIES)[number]['value'];
 export const categoryLabel = (v: string | null | undefined) => SOFTWARE_CATEGORIES.find((c) => c.value === v)?.label ?? '';
+
+/** Categories without purchase date or cost: free, open source and in-house development. */
+export const hasNoPurchase = (kind: string, category: string) =>
+  kind === 'software' && (category === 'free' || category === 'open_source' || category === 'development');
+
+/**
+ * Software records grouped by category, in the order of SOFTWARE_CATEGORIES (2026-12-23).
+ * Every category is returned, even empty; «Sin categoría» only when some record has none.
+ */
+export function groupByCategory<T extends { category: string }>(items: T[]): Array<{ value: string; label: string; items: T[] }> {
+  const groups: Array<{ value: string; label: string; items: T[] }> = SOFTWARE_CATEGORIES.map((c) => ({
+    value: c.value,
+    label: c.label,
+    items: items.filter((i) => i.category === c.value),
+  }));
+  const rest = items.filter((i) => !SOFTWARE_CATEGORIES.some((c) => c.value === i.category));
+  if (rest.length) groups.push({ value: '', label: 'Sin categoría', items: rest });
+  return groups;
+}
 /** Max notification e-mails per item. */
 export const MAX_NOTIFY_EMAILS = 10;
 
@@ -76,7 +97,7 @@ export interface SoftwareInput {
   notifyEmails: string[];
   /** Account e-mail used to register on the vendor platform (2026-11-27). */
   platformEmail: string;
-  /** Only for kind software: licenciado / open_source / free (2026-11-30). */
+  /** Only for kind software: licenciado / open_source / free (2026-11-30) / development (2026-12-23). */
   category: SoftwareCategory | '';
   /** Web page of the provider / vendor portal. */
   providerUrl: string;
@@ -182,7 +203,7 @@ export function validateSoftwareInput(body: unknown): SoftwareValidation {
   const category = kind === 'software' ? asText(src.category) : '';
   // Optional on the API (records made before 2026-11-30 have none); the form asks for it.
   if (category && !SOFTWARE_CATEGORIES.some((c) => c.value === category)) {
-    errors.category = 'Elija Licenciado, Open source o Free';
+    errors.category = 'Elija Licenciado, Open source, Free o Desarrollo';
   }
   const providerUrl = asText(src.providerUrl);
   if (providerUrl.length > SOFTWARE_TEXT_LIMITS.providerUrl) errors.providerUrl = `Máximo ${SOFTWARE_TEXT_LIMITS.providerUrl} caracteres`;
