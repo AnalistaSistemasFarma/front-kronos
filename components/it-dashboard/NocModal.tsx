@@ -563,7 +563,7 @@ function ServiceDetailModal({
                     label='Fecha de vencimiento'
                     description={
                       form.kind === 'cert'
-                        ? 'Es la fecha registrada. El estado sigue mostrando la del certificado publicado en el servidor.'
+                        ? 'El vencimiento se monitorea con esta fecha. Si la deja vacía, se usa la del certificado publicado. Actualícela al renovar.'
                         : 'Avisa en amarillo cuando falten 30 días o menos.'
                     }
                     value={form.expiresOn}
