@@ -122,6 +122,12 @@ const AUTO_MARCAR_MS = 1200;
 const lista = (ds: Array<{ nombre: string; correo: string }>, yo: string) =>
   ds.map((d) => (d.correo && d.correo.toLowerCase() === yo ? 'mí' : d.nombre || d.correo)).join(', ');
 
+/** The thread with the inline images that were already downloaded for its messages. */
+function withLoadedImages(thread: HiloVista, loaded: ReadonlyMap<string, MensajeVista>): HiloVista {
+  if (!thread.mensajes.some((m) => m.imagenesPendientes && loaded.has(m.id))) return thread;
+  return { ...thread, mensajes: thread.mensajes.map((m) => (m.imagenesPendientes && loaded.has(m.id) ? { ...m, html: loaded.get(m.id)!.html, imagenesPendientes: false } : m)) };
+}
+
 function FichaAdjunto({ m, a, onVer }: { m: MensajeVista; a: AdjuntoInfo; onVer: (a: AdjuntoInfo) => void }) {
   const tipo = a.tipo.toLowerCase();
   const esImagen = tipo.startsWith('image/');
@@ -172,6 +178,7 @@ function MensajeHilo({
   onToggle,
   remotas,
   yo,
+  loadingImages,
   onVerAdjunto,
 }: {
   m: MensajeVista;
@@ -179,6 +186,8 @@ function MensajeHilo({
   onToggle: () => void;
   remotas: boolean;
   yo: string;
+  /** Its inline images are on their way; the text is already shown. */
+  loadingImages: boolean;
   onVerAdjunto: (m: MensajeVista, a: AdjuntoInfo) => void;
 }) {
   const [detalles, setDetalles] = useState(false);
@@ -304,6 +313,11 @@ function MensajeHilo({
               </Stack>
             </Paper>
           </Collapse>
+          {loadingImages && (
+            <Text size='xs' c='dimmed' role='status' data-testid='correo-hilo-imagenes'>
+              Cargando las imágenes del correo…
+            </Text>
+          )}
           <HtmlSeguro html={m.html} remotas={remotas} titulo={`Correo de ${m.de.nombre}`} />
           {visibles.length > 0 && (
             <Stack gap={6}>
@@ -377,6 +391,10 @@ export default function HiloCorreo({
   const markedRead = useRef(false);
   /** «Actualizar»: la próxima carga ignora la caché corta del servidor. */ // english-check-ignore: legacy mail API field
   const refrescar = useRef(false);
+  /** Messages already received with their inline images (a message never changes), kept across reloads of the thread. */
+  const withImages = useRef<Map<string, MensajeVista>>(new Map());
+  const imagesRemote = useRef(false);
+  const [loadingImages, setLoadingImages] = useState<ReadonlySet<string>>(new Set());
   /** Messages whose inline images were already requested. */
   const imagenesPedidas = useRef<Set<string>>(new Set());
 
@@ -387,17 +405,22 @@ export default function HiloCorreo({
       const ctrl = new AbortController();
       peticion.current = ctrl;
       markedRead.current = false;
+      // The HTML differs with and without remote images: what was loaded for one is not valid for the other.
+      if (imagesRemote.current !== conRemotas) {
+        imagesRemote.current = conRemotas;
+        withImages.current.clear();
+        imagenesPedidas.current.clear();
+      }
       setCargando(true);
       setError(null);
       try {
         const fresco = refrescar.current;
         refrescar.current = false;
         let shown: HiloVista | null = null;
-        const show = (next: HiloVista) => {
+        const show = (answer: HiloVista) => {
           const known = new Set(shown?.mensajes.map((m) => m.id));
+          const next = withLoadedImages(answer, withImages.current);
           shown = next;
-          // The new copy comes without the images loaded on demand: they may be requested again.
-          imagenesPedidas.current.clear();
           setHilo(next);
           // Como Gmail: el último y los no leídos desplegados; los demás en una línea. A message already painted from // english-check-ignore: legacy mail API field
           // the cache keeps the state the person gave it.
@@ -412,11 +435,15 @@ export default function HiloCorreo({
         // Cached or being prefetched: painted at once, and the server is asked again right behind.
         const early = conRemotas || fresco ? null : (readThread(sessionEmail, conversationId) ?? (await prefetched?.inFlight(conversationId)) ?? null);
         if (peticion.current !== ctrl) return;
-        if (early) show(early);
+        if (early) {
+          // A cached copy may already have its images: the new answer comes without them.
+          for (const m of early.mensajes) if (!m.imagenesPendientes) withImages.current.set(m.id, m);
+          show(early);
+        }
         const r = await correoApi.hilo(conversationId, conRemotas, ctrl.signal, fresco || Boolean(early));
         if (peticion.current !== ctrl) return;
         show(markedRead.current ? { ...r.hilo, mensajes: r.hilo.mensajes.map((m) => ({ ...m, leido: true })) } : r.hilo);
-        if (!conRemotas) writeThread(sessionEmail, r.hilo);
+        if (!conRemotas) writeThread(sessionEmail, withLoadedImages(r.hilo, withImages.current));
       } catch (e) {
         if (peticion.current !== ctrl || esCancelada(e)) return;
         // Moved, deleted or no longer allowed: the cached copy must not stay on screen.
@@ -663,17 +690,22 @@ export default function HiloCorreo({
       if (!m.imagenesPendientes || !abiertos.has(m.id) || imagenesPedidas.current.has(m.id)) continue;
       imagenesPedidas.current.add(m.id);
       const conv = hilo.conversationId;
+      setLoadingImages((prev) => new Set(prev).add(m.id));
       correoApi
         .imagenes(conv, m.id, remotas)
-        .then(({ mensaje }) =>
-          setHilo((h) =>
-            h && h.conversationId === conv ? { ...h, mensajes: h.mensajes.map((x) => (x.id === mensaje.id ? { ...mensaje, leido: x.leido } : x)) } : h
-          )
-        )
+        .then(({ mensaje }) => {
+          if (imagesRemote.current !== remotas) return;
+          withImages.current.set(mensaje.id, mensaje);
+          setHilo((h) => (h && h.conversationId === conv ? withLoadedImages(h, withImages.current) : h));
+          // Reopening the thread paints it with its images.
+          const cached = remotas ? null : readThread(sessionEmail, conv);
+          if (cached) writeThread(sessionEmail, withLoadedImages(cached, withImages.current));
+        })
         // Sin imágenes el correo se sigue leyendo; se podrá reintentar con «Actualizar».
-        .catch(() => imagenesPedidas.current.delete(m.id));
+        .catch(() => imagenesPedidas.current.delete(m.id))
+        .finally(() => setLoadingImages((prev) => new Set([...prev].filter((id) => id !== m.id))));
     }
-  }, [hilo, abiertos, remotas]);
+  }, [hilo, abiertos, remotas, sessionEmail]);
 
   const accion = (label: string, icono: React.ReactNode, props: Record<string, unknown>) => (
     <Tooltip label={label}>
@@ -1014,6 +1046,7 @@ export default function HiloCorreo({
                     onToggle={() => toggle(m.id)}
                     remotas={remotas}
                     yo={yo}
+                    loadingImages={loadingImages.has(m.id)}
                     onVerAdjunto={(msg, a) => setVerAdjunto({ url: urlAdjunto(msg.id, a.id, true), nombre: a.nombre })}
                   />
                 ))}

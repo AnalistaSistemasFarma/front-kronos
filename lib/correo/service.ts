@@ -20,7 +20,7 @@ import { revisarDestinatarios } from './destinatarios';
 import * as data from './db';
 import type { AccesoCorreo, CorreoDb } from './db';
 import { CorreoError, NO_DISPONIBLE } from './errors';
-import { assertGraphId, GraphMailProvider, idsDesplegados, mailboxForSession, normalizarBusquedaDirectorio, tokenApp } from './graph';
+import { assertGraphId, GraphMailProvider, mailboxForSession, normalizarBusquedaDirectorio, tokenApp } from './graph';
 import { actualizarMensajeEnCache, hiloConCache, invalidarHilo, marcarLeidoEnCache } from './cacheHilo';
 import { MockMailProvider } from './mock';
 import { agruparPorHilo, filaDesdeHilo, notaDesdeCorreo, notaDesdeRespuesta, type FilaCrear, type ProcesoOpcion } from './rules';
@@ -240,26 +240,18 @@ async function clasificarPendientes(d: CorreoDeps, acceso: AccesoCorreo, mensaje
   return { nuevos, registrados, respuestasPropias };
 }
 
-/**
- * Imágenes cid de los mensajes que se ven desplegados y aún no las tienen (p. ej. el hilo quedó en caché
- * desde el marcado como leído, que no las pide). Se guardan en la caché para no volver a pedirlas.
- */
-async function completarImagenes(prov: MailProvider, acceso: AccesoCorreo, conversationId: string, mensajes: MensajeCompleto[], ids: Set<string>): Promise<MensajeCompleto[]> {
-  if (!prov.imagenesCid) return mensajes;
-  return Promise.all(
-    mensajes.map(async (m) => {
-      if (!m.imagenesPendientes || !ids.has(m.id)) return m;
-      const completo = { ...m, imagenesCid: await prov.imagenesCid!(m.id), imagenesPendientes: false };
-      actualizarMensajeEnCache(acceso.idUser, assertGraphId(conversationId, 'identificador del hilo'), completo);
-      return completo;
-    })
-  );
+/** Inline images of ONE message; they stay in the cached thread so that they are not downloaded again. */
+async function withInlineImages(prov: MailProvider, acceso: AccesoCorreo, conversationId: string, m: MensajeCompleto): Promise<MensajeCompleto> {
+  if (!prov.imagenesCid || !m.imagenesPendientes) return m;
+  const complete = { ...m, imagenesCid: await prov.imagenesCid(m.id), imagenesPendientes: false }; // english-check-ignore: legacy mail API field
+  actualizarMensajeEnCache(acceso.idUser, assertGraphId(conversationId, 'identificador del hilo'), complete);
+  return complete;
 }
 
 /** Hilo del buzón PROPIO con la caché corta por persona (una consulta aunque se pida varias veces a la vez). */
-async function hiloDeSesion(d: CorreoDeps, acceso: AccesoCorreo, prov: MailProvider, conversationId: string, opciones: { imagenes?: 'desplegados' | 'ninguna'; fresco?: boolean } = {}): Promise<MensajeCompleto[]> {
+async function hiloDeSesion(d: CorreoDeps, acceso: AccesoCorreo, prov: MailProvider, conversationId: string, opciones: { fresco?: boolean } = {}): Promise<MensajeCompleto[]> {
   const id = assertGraphId(conversationId, 'identificador del hilo');
-  return hiloConCache(acceso.idUser, id, () => prov.hilo(id, { imagenes: opciones.imagenes ?? 'ninguna' }), { fresco: opciones.fresco, ahora: now(d) });
+  return hiloConCache(acceso.idUser, id, () => prov.hilo(id), { fresco: opciones.fresco, ahora: now(d) });
 }
 
 function aVista(m: MensajeCompleto, remotas: boolean, registrados: Set<string>): MensajeVista {
@@ -284,9 +276,9 @@ function aVista(m: MensajeCompleto, remotas: boolean, registrados: Set<string>):
 
 export async function verHilo(d: CorreoDeps, acceso: AccesoCorreo, conversationId: string, opciones: { remotas: boolean; fresco?: boolean }): Promise<HiloVista> {
   const prov = await proveedorDe(d, acceso);
-  const enCache = await hiloDeSesion(d, acceso, prov, conversationId, { imagenes: 'desplegados', fresco: opciones.fresco });
-  if (enCache.length === 0) throw new CorreoError('No se encontró el hilo en su buzón.', 404);
-  const mensajes = await completarImagenes(prov, acceso, conversationId, enCache, idsDesplegados(enCache));
+  // The text does not wait for the inline images: the browser asks for them message by message.
+  const mensajes = await hiloDeSesion(d, acceso, prov, conversationId, { fresco: opciones.fresco });
+  if (mensajes.length === 0) throw new CorreoError('No se encontró el hilo en su buzón.', 404);
   const vinculo = await data.vinculoDeHilo(d.db, acceso.idUser, conversationId);
   let registrados = new Set<string>();
   let pendientes = 0;
@@ -314,7 +306,7 @@ export async function imagenesMensajeHilo(d: CorreoDeps, acceso: AccesoCorreo, c
   const id = assertGraphId(mensajeId);
   const m = mensajes.find((x) => x.id === id);
   if (!m) throw new CorreoError('No se encontró el correo en este hilo.', 404);
-  const [completo] = await completarImagenes(prov, acceso, conversationId, [m], new Set([id]));
+  const completo = await withInlineImages(prov, acceso, conversationId, m);
   const vinculo = await data.vinculoDeHilo(d.db, acceso.idUser, conversationId);
   const registrados = vinculo ? await data.correosRegistrados(d.db, [completo.internetMessageId]) : new Set<string>();
   return aVista(completo, opciones.remotas, registrados);
@@ -609,7 +601,7 @@ export async function readThreadReplies(
 ): Promise<{ added: number }> {
   const prov = await proveedorDe(d, acceso);
   const conversationId = assertGraphId(link.conversationId, 'identificador del hilo');
-  const messages = await prov.hilo(conversationId, { imagenes: 'ninguna' });
+  const messages = await prov.hilo(conversationId);
   const own = buzon(acceso);
   const known = await data.correosRegistrados(d.db, messages.map((m) => m.internetMessageId));
   let added = 0;

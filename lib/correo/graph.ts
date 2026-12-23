@@ -275,20 +275,6 @@ function aCompleto(m: GraphMsg): MensajeCompleto {
   };
 }
 
-/** Mensajes que se ven DESPLEGADOS al abrir el hilo (como Gmail): el último y los no leídos. */
-export function idsDesplegados(mensajes: Array<{ id: string; leido: boolean }>): Set<string> {
-  const ids = new Set(mensajes.filter((m) => !m.leido).map((m) => m.id));
-  const ultimo = mensajes[mensajes.length - 1];
-  if (ultimo) ids.add(ultimo.id);
-  return ids;
-}
-
-/** Opciones del hilo: qué imágenes incrustadas (cid) se descargan en la misma apertura. */
-export interface OpcionesHilo {
-  /** 'desplegados' = el último y los no leídos (vista del hilo); 'ninguna' = solo metadatos (marcar, vincular, acuse…). */
-  imagenes?: 'desplegados' | 'ninguna';
-}
-
 export interface OpcionesProveedorGraph {
   /** Pruebas: espera entre reintentos (por defecto, setTimeout real). */
   dormir?: (ms: number) => Promise<void>;
@@ -465,10 +451,10 @@ export class GraphMailProvider implements MailProvider {
   /**
    * Hilo en UNA consulta: mensajes con cuerpo y metadatos de adjuntos ($expand, sin bytes), ordenados en
    * Graph (el más reciente primero, para que $top conserve los 50 últimos) y devueltos del más antiguo al
-   * más reciente. Las imágenes cid solo se piden para los mensajes desplegados (una consulta por mensaje);
-   * las de los demás, al desplegarlos (imagenesPendientes).
+   * más reciente. Inline images are never downloaded here (imagenesPendientes): their bytes took up to 33 s
+   * (measured 2026-12-23, 12 MB) and held back the text. The browser asks for them with the text on screen.
    */
-  async hilo(conversationId: string, opciones: OpcionesHilo = {}): Promise<MensajeCompleto[]> {
+  async hilo(conversationId: string): Promise<MensajeCompleto[]> {
     const id = assertGraphId(conversationId, 'identificador del hilo');
     const u = new URL(`${this.me}/messages`);
     // Graph exige que la propiedad de $orderby esté primero en $filter (si no: InefficientFilter).
@@ -478,12 +464,7 @@ export class GraphMailProvider implements MailProvider {
     u.searchParams.set('$expand', EXPAND_ADJUNTOS);
     u.searchParams.set('$top', '50');
     const data = await this.json<{ value?: GraphMsg[] }>(u.toString(), undefined, 'outlook.body-content-type="html"');
-    const msgs = (data.value ?? []).map(aCompleto).sort((a, b) => a.fecha.localeCompare(b.fecha));
-    if (opciones.imagenes !== 'desplegados') return msgs;
-    const desplegados = idsDesplegados(msgs);
-    return Promise.all(
-      msgs.map(async (m) => (m.imagenesPendientes && desplegados.has(m.id) ? { ...m, imagenesCid: await this.imagenesCid(m.id), imagenesPendientes: false } : m))
-    );
+    return (data.value ?? []).map(aCompleto).sort((a, b) => a.fecha.localeCompare(b.fecha));
   }
 
   async mensaje(id: string): Promise<MensajeCompleto> {
