@@ -24,6 +24,7 @@ export interface ControlsData {
   history: Array<{ id: number; revision: number; action: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null; changed_by: string; changed_at: string }>;
   blocks: Array<{ day: string; person: string; tool: string; company: string; rule_name: string; attempts: number; last_at: string }>;
   people: Array<{ email: string; name: string }>;
+  canManage: boolean;
 }
 
 export class ControlsRequestError extends Error {

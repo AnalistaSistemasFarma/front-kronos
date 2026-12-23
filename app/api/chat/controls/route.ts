@@ -1,9 +1,9 @@
 import { getServerSession } from 'next-auth';
 import { NextResponse } from 'next/server';
-import { checkAdminPrivileges } from '../../../../lib/access-control';
-import { evaluate, TURNS_MAX, validateRule } from '../../../../lib/agent-controls/engine';
+import { getAgentControlsAccess, type AgentControlsAccess } from '../../../../lib/agent-controls/access';
+import { blockingRule, evaluate, SWITCH_REASON, switchRules, TURNS_MAX, validateRule } from '../../../../lib/agent-controls/engine';
 import {
-  AgentControlsError, disableRule, findControls, listControls, listHistory, listPeople, listRules, saveRule, saveSettings,
+  AgentControlsError, disableRules, findControls, listControls, listHistory, listPeople, listRules, saveRule, saveSettings,
 } from '../../../../lib/agent-controls/store';
 import { authOptions } from '../../auth/[...nextauth]/route';
 
@@ -13,23 +13,30 @@ const NO_STORE = { headers: { 'Cache-Control': 'no-store' } };
 const fail = (error: string, status: number, extra: object = {}) => NextResponse.json({ error, ...extra }, { status, ...NO_STORE });
 
 /**
- * «Controles del agente». Administrators only, in every method.
+ * «Controles del agente». An administrator sees and changes everything. A person with the assignable permission
+ * only looks, and only at the agents of the companies where it was given.
  *
- * GET              → { agents[] }
- * GET ?agent=CODE  → { agent, rules[], history[], blocks[], people[] }
+ * GET              → { agents[], canManage }
+ * GET ?agent=CODE  → { agent, rules[], history[], blocks[], people[], canManage }
  * POST { agent, action, ... }
  *   action "test"     { person, tool, company }        → the decision, with the engine of the runtime. Saves nothing.
+ * Administrators only:
  *   action "settings" { revision, enabled, turnsPerDay, deciderEnabled }
- *   action "rule"     { revision, rule, replaces?, confirmed? } → an "allow" needs confirmed: true.
- *   action "disable"  { revision, id }
+ *   action "switch"   { revision, target_kind, target, company, on, confirmed? }
+ *   action "rule"     { revision, rule, replaces?, confirmed? }
+ *   action "disable"  { revision, id, confirmed? }
+ * Anything that gives access back needs confirmed: true.
  */
-async function requireAdmin(): Promise<string | NextResponse> {
+async function requireAgentControlsAccess(): Promise<(AgentControlsAccess & { email: string }) | NextResponse> {
   const session = await getServerSession(authOptions);
   const email = session?.user?.email;
   if (!email) return fail('No autorizado', 401);
-  if (!(await checkAdminPrivileges(email))) return fail('Solo un administrador de SynerLink puede ver los controles de los agentes.', 403);
-  return email;
+  const access = await getAgentControlsAccess(email);
+  if (!access) return fail('No tiene permiso para ver los controles de los agentes. Pídalo a un administrador de SynerLink.', 403);
+  return { ...access, email };
 }
+
+const needsConfirmation = (error: string) => fail(error, 409, { needsConfirmation: true });
 
 function failure(error: unknown) {
   if (error instanceof AgentControlsError) return fail(error.message, error.status);
@@ -38,26 +45,28 @@ function failure(error: unknown) {
 }
 
 export async function GET(request: Request) {
-  const actor = await requireAdmin();
-  if (actor instanceof NextResponse) return actor;
+  const who = await requireAgentControlsAccess();
+  if (who instanceof NextResponse) return who;
   try {
     const code = new URL(request.url).searchParams.get('agent');
-    if (!code) return NextResponse.json({ agents: (await listControls()).map(({ code, name, enabled }) => ({ code, name, enabled })) }, NO_STORE);
-    const agent = await findControls(code);
-    const [rules, history, people] = await Promise.all([listRules(agent.idAgent), listHistory(agent.idAgent), listPeople()]);
-    return NextResponse.json({ agent, rules, ...history, people }, NO_STORE);
+    if (!code) return NextResponse.json({ agents: (await listControls(who.companyIds)).map(({ code, name, enabled }) => ({ code, name, enabled })), canManage: who.canManage }, NO_STORE);
+    const agent = await findControls(code, who.companyIds);
+    const [rules, history, people] = await Promise.all([listRules(agent.idAgent), listHistory(agent.idAgent), who.canManage ? listPeople() : []]);
+    return NextResponse.json({ agent, rules, ...history, people, canManage: who.canManage }, NO_STORE);
   } catch (error) {
     return failure(error);
   }
 }
 
 export async function POST(request: Request) {
-  const actor = await requireAdmin();
-  if (actor instanceof NextResponse) return actor;
+  const who = await requireAgentControlsAccess();
+  if (who instanceof NextResponse) return who;
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body.agent !== 'string') return fail('Solicitud no válida.', 400);
   try {
-    const agent = await findControls(body.agent);
+    if (body.action !== 'test' && !who.canManage) return fail('Su permiso es solo para ver. Un administrador de SynerLink hace los cambios.', 403);
+    const actor = who.email;
+    const agent = await findControls(body.agent, who.companyIds);
     if (!agent.catalog && body.action !== 'settings') return fail('El agente todavía no ha publicado su política base.', 409);
     if (body.action === 'test') {
       const company = body.company ? String(body.company) : null;
@@ -77,10 +86,33 @@ export async function POST(request: Request) {
       const parsed = validateRule(agent.catalog!, body.rule as Record<string, unknown> | null);
       if ('error' in parsed) return fail(parsed.error, 400);
       if (parsed.value.person !== '*' && !(await listPeople()).some((p) => p.email === parsed.value.person)) return fail('Esa persona no existe o está inactiva en SynerLink.', 400);
-      if (parsed.value.effect === 'allow' && body.confirmed !== true) return fail('Un permiso nuevo necesita una segunda confirmación.', 409, { needsConfirmation: true });
+      const old = body.replaces ? (await listRules(agent.idAgent)).find((x) => x.id === Number(body.replaces)) : undefined;
+      const loosens = parsed.value.effect === 'allow' || (old !== undefined && old.effect !== 'allow');
+      if (loosens && body.confirmed !== true) return needsConfirmation('Este cambio puede devolver accesos. Confírmelo.');
       await saveRule(agent.idAgent, revision, parsed.value, body.replaces ? Number(body.replaces) : null, actor);
+    } else if (body.action === 'switch') {
+      const rules = await listRules(agent.idAgent);
+      const parsed = validateRule(agent.catalog!, {
+        person: '*', target_kind: body.target_kind, target: body.target, company: body.company, access: '*', effect: 'deny', reason: SWITCH_REASON,
+      });
+      if ('error' in parsed) return fail(parsed.error, 400);
+      const own = switchRules(rules, parsed.value);
+      if (body.on === false) {
+        if (own.length) return fail('Ese permiso ya está revocado.', 409);
+        await saveRule(agent.idAgent, revision, parsed.value, null, actor);
+      } else if (body.on === true) {
+        const wider = blockingRule(agent.catalog!, rules.filter((x) => !own.includes(x)), parsed.value);
+        if (!own.length) return fail(wider ? `Lo bloquea la regla ${wider.id}, que es más amplia. Retire esa regla.` : 'Ese permiso no está revocado.', 409);
+        if (body.confirmed !== true) return needsConfirmation('Restaurar un permiso necesita confirmación.');
+        await disableRules(agent.idAgent, revision, own, actor);
+      } else {
+        return fail('Solicitud no válida.', 400);
+      }
     } else if (body.action === 'disable') {
-      await disableRule(agent.idAgent, revision, Number(body.id), actor);
+      const rule = (await listRules(agent.idAgent)).find((x) => x.id === Number(body.id));
+      if (!rule) return fail('Esa regla ya no está activa.', 404);
+      if (rule.effect !== 'allow' && body.confirmed !== true) return needsConfirmation('Retirar esta regla devuelve accesos. Confírmelo.');
+      await disableRules(agent.idAgent, revision, [rule], actor);
     } else {
       return fail('Acción desconocida.', 400);
     }

@@ -13,7 +13,7 @@ function isCatalog(v: unknown): v is Catalog {
     v.groups.every((g) => isRecord(g) && isText(g.id, 60) && isText(g.label, 120)) &&
     v.tools.every(
       (t) => isRecord(t) && isText(t.name, 100) && isText(t.label, 200) && isText(t.group, 60) &&
-        (t.access === 'read' || t.access === 'write') && typeof t.needs_company === 'boolean' && (t.note === undefined || isText(t.note, 400))
+        (t.access === 'read' || t.access === 'write') && typeof t.needs_company === 'boolean' && (t.company_from === undefined || t.company_from === 'record') && (t.note === undefined || isText(t.note, 400))
     ) &&
     v.rules.every(
       (r) => isRecord(r) && isText(r.id, 70) && ['deny', 'confirm', 'allow'].includes(String(r.effect)) &&

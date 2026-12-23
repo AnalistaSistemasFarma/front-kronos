@@ -3,8 +3,8 @@
 import { Alert, Button, Card, Select, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useState } from 'react';
 import toast from 'react-hot-toast';
-import type { Answer, Catalog } from '../../../lib/agent-controls/engine';
-import { EFFECT_COLOR, EFFECT_LABEL, explain } from '../../../lib/agent-controls/wording';
+import { byCompany, type Answer, type Catalog } from '../../../lib/agent-controls/engine';
+import { companyLabel, EFFECT_COLOR, EFFECT_LABEL, explain } from '../../../lib/agent-controls/wording';
 import { postControls } from './types';
 
 /** "Try it": the server decides with the same engine as the agent. Nothing is executed. */
@@ -19,7 +19,7 @@ export function TestPanel({ code, catalog, person }: { code: string; catalog: Ca
   const run = async () => {
     setBusy(true);
     try {
-      setResult(await postControls({ agent: code, action: 'test', person: email, tool, company: chosen?.needs_company ? company : null }));
+      setResult(await postControls({ agent: code, action: 'test', person: email, tool, company: chosen && byCompany(chosen) ? company : null }));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo probar.');
     } finally {
@@ -49,7 +49,7 @@ export function TestPanel({ code, catalog, person }: { code: string; catalog: Ca
           searchable
           allowDeselect={false}
         />
-        {chosen?.needs_company && <Select label='Empresa' data={catalog.companies} value={company} onChange={(v) => v && clear(setCompany)(v)} allowDeselect={false} />}
+        {chosen && byCompany(chosen) && <Select label='Empresa' data={catalog.companies.map((c) => ({ value: c, label: companyLabel(c) }))} value={company} onChange={(v) => v && clear(setCompany)(v)} allowDeselect={false} />}
         <Button variant='light' onClick={() => void run()} loading={busy} data-testid='agent-test-run'>
           Probar
         </Button>
