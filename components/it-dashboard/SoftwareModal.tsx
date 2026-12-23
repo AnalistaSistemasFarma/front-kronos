@@ -27,6 +27,7 @@ import {
   IconCheck,
   IconDeviceFloppy,
   IconLicense,
+  IconListCheck,
   IconMail,
   IconPlus,
   IconX,
@@ -51,6 +52,7 @@ import ExpiryCalendar from './ExpiryCalendar';
 import SoftwareUpdatesPanel from './SoftwareUpdatesPanel';
 import AssetAttachmentsPanel from './AssetAttachmentsPanel';
 import SoftwareSections from './SoftwareSections';
+import SoftwareBaselineModal from './SoftwareBaselineModal';
 import DuplicateDialog from './DuplicateDialog';
 
 type FieldErrors = Partial<Record<keyof SoftwareInput, string>>;
@@ -580,6 +582,7 @@ export default function SoftwareModal({
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<'list' | 'new' | SoftwareItem>('list');
   const [changesFor, setChangesFor] = useState<SoftwareItem | null>(null);
+  const [baselineOpened, setBaselineOpened] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   /** Bumped after duplicating, to reload the list without leaving the form. */
   const [reloadKey, setReloadKey] = useState(0);
@@ -588,6 +591,7 @@ export default function SoftwareModal({
     if (!opened) return;
     setMode('list');
     setChangesFor(null);
+    setBaselineOpened(false);
     setNotice(null);
   }, [opened, companyId]);
 
@@ -645,6 +649,7 @@ export default function SoftwareModal({
     <Modal
       opened={opened}
       onClose={onClose}
+      closeOnEscape={!baselineOpened}
       size={mode === 'list' || changesFor ? '80rem' : 'xl'}
       radius='md'
       centered
@@ -728,6 +733,17 @@ export default function SoftwareModal({
                 <Button leftSection={<IconPlus size={16} />} onClick={() => setMode('new')} fullWidth>
                   Registrar software
                 </Button>
+                {/* Reference software and specialized software (2026-12-23). */}
+                <Button variant='light' leftSection={<IconListCheck size={16} />} onClick={() => setBaselineOpened(true)} fullWidth>
+                  Línea Base
+                </Button>
+                <SoftwareBaselineModal
+                  opened={baselineOpened}
+                  onClose={() => setBaselineOpened(false)}
+                  companyId={companyId}
+                  companyName={companyName}
+                  companies={companies}
+                />
                 <ExpiryCalendar items={items} onOpen={(i) => setMode(i)} />
                 {counts.expired > 0 || counts.soon > 0 ? (
                   <Alert icon={<IconAlertCircle size={18} />} color={counts.expired > 0 ? 'red' : 'orange'} variant='light' p='xs'>
