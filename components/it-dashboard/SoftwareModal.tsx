@@ -34,6 +34,8 @@ import {
 import {
   LICENSE_TYPE_GROUPS,
   SOFTWARE_CATEGORIES,
+  categoryLabel,
+  hasNoPurchase,
   hasRenewals,
   MAX_NOTIFY_EMAILS,
   isEmail,
@@ -256,9 +258,9 @@ function SoftwareForm({
         licenses: form.licenses === '' ? null : form.licenses,
         cost: form.cost === '' ? null : form.cost,
         areaId: form.areaId ? Number(form.areaId) : null,
-        // Software without renewals (open source / free) keeps no license type or notices.
+        // Software without renewals (open source / free / development) keeps no license type or notices.
         ...(renewals ? {} : { licenseType: '', expirationDate: '', notifyEmails: [] }),
-        // Free / open source have no purchase or cost; free has no licenses either (2026-12-11).
+        // Free / open source / development have no purchase or cost; free has no licenses either (2026-12-11).
         ...(noPurchase ? { purchaseDate: '', cost: null } : {}),
         ...(noLicenses ? { licenses: null } : {}),
       };
@@ -283,9 +285,9 @@ function SoftwareForm({
   const companyOptions = companies.map((c) => ({ value: String(c.id), label: c.name }));
   const isSoftware = form.kind === 'software';
   const renewals = hasRenewals(form.kind, form.category);
-  const noPurchase = isSoftware && (form.category === 'free' || form.category === 'open_source');
+  const noPurchase = hasNoPurchase(form.kind, form.category);
   const noLicenses = isSoftware && form.category === 'free';
-  const disabledHint = form.category === 'free' ? 'No aplica para software Free' : 'No aplica para software Open source';
+  const disabledHint = `No aplica para software ${categoryLabel(form.category)}`;
 
   return (
     <Stack gap='sm'>
