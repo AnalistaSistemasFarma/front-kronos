@@ -9,6 +9,7 @@ import { z } from 'zod';
 import type { AuthScope } from '../auth.js';
 import { effectiveCompanyFilter, type CompanyFilter } from '../scope.js';
 import { getPrisma, Prisma, queryReadOnly } from '../db.js';
+import { activeBlockMessage } from '../processBlock.js';
 import { executeWrite, type TxClient } from '../write.js';
 import type { AuditLogger } from '../audit.js';
 import {
@@ -2411,6 +2412,10 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
           if (okProcess.length === 0) {
             throw new Error('proceso inexistente, inactivo o no habilitado para la empresa');
           }
+
+          // Temporary block: nobody creates requests in this process until it ends. Tell the person this sentence.
+          const blocked = await activeBlockMessage(tx, args.id_process_category);
+          if (blocked) throw new Error(blocked);
 
           // 3. El solicitante existe.
           const okUser = await tx.$queryRaw<{ ok: number }[]>(Prisma.sql`

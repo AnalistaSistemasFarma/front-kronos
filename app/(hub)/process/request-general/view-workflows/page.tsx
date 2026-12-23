@@ -72,6 +72,7 @@ import WorkflowValidatorsModal from '../../../../../components/request-general/W
 import BotonMejoraContinua from '../../../../../components/request-general/BotonMejoraContinua';
 import { ProcessSlaCard } from '../../../../../components/request-general/sla/ProcessSlaCard';
 import { ProcessAccessCard } from '../../../../../components/request-general/flow-access/ProcessAccessCard';
+import { ProcessBlockCard } from '../../../../../components/request-general/process-block/ProcessBlockCard';
 import { OptionRulesCard } from '../../../../../components/request-general/flow-access/OptionRulesCard';
 import { LinkedTasksCard } from '../../../../../components/request-general/flow-access/LinkedTasksCard';
 import { FollowupsCard } from '../../../../../components/request-general/flow-access/FollowupsCard';
@@ -212,6 +213,8 @@ function ViewWorkFlowPage() {
   const from = searchParams.get('from') || 'workflows';
 
   const [workflow, setWorkflow] = useState<WorkFlow | null>(null);
+  /** Refreshes the change log of the flow after a temporary block changes. */
+  const [flowLogVersion, setFlowLogVersion] = useState(0);
   // Configuracion SAP de las tareas (tareas «Ejecutora SAP» y efectos SAP de autorizaciones).
   const sapConfig = useWorkflowSapConfig(workflow?.id ?? null);
   const [sapTask, setSapTask] = useState<TaskSapInfo | null>(null);
@@ -1823,7 +1826,15 @@ if (session?.user?.id) return session.user.id as unknown as number;
                   {/* SLA (ANS) of the subprocess: own load/save, independent of the edit mode. */}
                   <ProcessSlaCard processId={workflow.id} />
 
-                  <ProcessAccessCard processId={workflow.id} />
+                  <ProcessBlockCard
+                    processId={workflow.id}
+                    label={[workflow.process, workflow.company].filter(Boolean).join(' · ')}
+                    isExternal={Boolean(workflow.is_external)}
+                    active={workflow.active === 1}
+                    onChanged={() => setFlowLogVersion((v) => v + 1)}
+                  />
+
+                  <ProcessAccessCard processId={workflow.id} refreshKey={flowLogVersion} />
 
                   <OptionRulesCard processId={workflow.id} />
 

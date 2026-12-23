@@ -15,6 +15,8 @@ import { sapLogin, sapLogout, SapError } from '../../../../lib/sap/serviceLayer'
 import { getPool, sql } from '../../../../lib/mssqlPool';
 import { prisma } from '../../../../lib/prisma';
 import { PAYMENT_RUN_PROCESS_NAME } from '../../../../lib/payment-assistant/paymentRun';
+import { isProcessBlockedError, processBlockedBody } from '../../../../lib/requests-general/processBlock';
+import { assertProcessNotBlocked } from '../../../../lib/requests-general/processBlockQuery';
 import { fireAndForgetNotification, notifyNewRequest } from '../../../../lib/notificationEvents.js';
 import {
   delegatedAssigneeApply,
@@ -153,6 +155,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    await assertProcessNotBlocked(pool, idProcessCategory);
+
     const now = new Date();
     const yyyyMmDd =
       `${now.getFullYear()}-` +
@@ -283,6 +287,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ runId, requestId, status: 'pendiente' }, { status: 201 });
   } catch (error) {
+    if (isProcessBlockedError(error)) return NextResponse.json(processBlockedBody(error), { status: error.status });
     console.error('Error enviando la corrida de pago a autorización:', error);
     const message =
       error instanceof SapError

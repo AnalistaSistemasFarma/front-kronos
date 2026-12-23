@@ -12,7 +12,8 @@ import {
 import { resolveRequester } from '../../../../lib/purchases/requester';
 import { prisma } from '../../../../lib/prisma';
 import { sapLookups, validateLinesInSap } from '../../../../lib/purchases/validateSap';
-import { refreshRequestTexts } from '../../../../lib/purchases/authorization';
+import { purchaseProcessBlock, refreshRequestTexts } from '../../../../lib/purchases/authorization';
+import { PROCESS_BLOCKED_CODE, PROCESS_BLOCKED_STATUS } from '../../../../lib/requests-general/processBlock';
 import { sapGet, sapLogin, sapLogout, sapPatch, sapPost, SapError } from '../../../../lib/sap/serviceLayer';
 
 /**
@@ -64,6 +65,11 @@ export async function POST(request: NextRequest) {
     const { header, lines, errors } = await parseBody(body, companyId);
     if (errors.length > 0) return NextResponse.json({ error: 'Datos invalidos', errors }, { status: 422 });
 
+    // «Create and send»: a blocked process refuses here, before anything is written in SAP. Drafts are allowed.
+    if (body.willSend === true) {
+      const block = await purchaseProcessBlock(companyId);
+      if (block) return NextResponse.json({ error: block.message, code: PROCESS_BLOCKED_CODE, block }, { status: PROCESS_BLOCKED_STATUS });
+    }
     const sap = await openSap(session.user.email, companyId);
     if (!sap) {
       return NextResponse.json({ error: 'No tiene permiso de escritura en esta empresa' }, { status: 403 });

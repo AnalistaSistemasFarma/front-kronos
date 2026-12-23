@@ -1,5 +1,6 @@
 import { sql, getPool } from '../../../../../lib/mssqlPool';
 import { NextResponse } from 'next/server';
+import { activeProcessBlock } from '../../../../../lib/requests-general/processBlockQuery';
 
 // api-auth-audit: public external form (/formulario-externo) for people without an account; only processes with is_external = 1, form fields only
 
@@ -39,7 +40,7 @@ export async function GET(req, { params }) {
       return NextResponse.json({ error: 'Formulario no disponible' }, { status: 404 });
     }
 
-    const [fieldsResult, optionsResult, condResult, brandResult] = await Promise.all([
+    const [fieldsResult, optionsResult, condResult, brandResult, block] = await Promise.all([
       pool.request().input('idProcess', sql.Int, idProcess).query(`
         SELECT id, field_label, field_type, required, display_order, config_json
         FROM process_form_field
@@ -69,6 +70,7 @@ export async function GET(req, { params }) {
         WHERE pc.id = @idProcess
         ORDER BY ccr.id_company
       `),
+      activeProcessBlock(pool, idProcess),
     ]);
 
     const optionsByField = {};
@@ -106,6 +108,7 @@ export async function GET(req, { params }) {
         company_name: brand.company_name ? String(brand.company_name) : null,
         company_logo: companyLogo,
         fields,
+        block,
       },
       { status: 200 }
     );

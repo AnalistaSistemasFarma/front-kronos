@@ -29,6 +29,7 @@ import { z } from 'zod';
 import type { AuthScope } from '../auth.js';
 import type { AuditLogger } from '../audit.js';
 import { Prisma } from '../db.js';
+import { activeBlockMessage } from '../processBlock.js';
 import { executeWrite, type TxClient } from '../write.js';
 import {
   instantiateInitialTasks,
@@ -256,6 +257,9 @@ export async function requestIaAccess(
     };
   }
   const processId = procByCompany.get(company.id_company)![0]!;
+
+  const blocked = await activeBlockMessage(tx, processId);
+  if (blocked) throw new IaAccessRejection(blocked);
 
   // 6. Serializar por persona (tope y duplicado consistentes ante llamadas simultáneas).
   await tx.$executeRaw(Prisma.sql`

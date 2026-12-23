@@ -29,6 +29,8 @@ interface ExternalFormConfig {
   company_name?: string | null;
   company_logo?: string | null;
   fields: ExternalField[];
+  /** Temporary block in force: the form is not shown. */
+  block?: { message: string } | null;
 }
 
 /* Prefer local landing logos (same as solicitudes). Avoid remote anniversary marks like logofarma25. */
@@ -170,6 +172,10 @@ export default function ExternalFormPage() {
           return;
         }
         const data: ExternalFormConfig = await res.json();
+        if (data.block) {
+          setLoadError(data.block.message);
+          return;
+        }
         setConfig(data);
       } catch {
         if (active) setLoadError('No se pudo cargar el formulario. Intente más tarde.');

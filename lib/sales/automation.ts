@@ -2,6 +2,7 @@ import sql from 'mssql';
 import sqlConfig from '../../dbconfig.js';
 import { companySap } from '../purchases/authorization';
 import { createGeneralRequest } from '../requests-general/createGeneralRequest';
+import { offerFlowBlock } from './offerFlow';
 import { sapGet, sapGetAll, sapLogout, sapPatch, SapError, type SapSession } from '../sap/serviceLayer';
 import { runSapExecutors } from '../workflow-sap/engine';
 import { withStep } from '../workflow-sap/executionLog';
@@ -312,6 +313,7 @@ async function sendToFlow(sap: SapSession, cfg: AutomationConfig, c: Candidate, 
     createdby: cfg.id_user_solicitante,
     url: `/process/sales?companyId=${cfg.id_company}&docEntry=${c.DocEntry}`,
     formValues: [],
+    allowBlocked: true, // checked once at the start of the run
   });
   try {
     await p
@@ -369,6 +371,12 @@ export async function runAutomation(params: {
   if (!cfg) return empty('La empresa no tiene configuración de automatización.');
   if (origen === 'programada' && !cfg.activo) return empty('La automatización está pausada.');
   if (!cfg.user_signs.length) return empty('Falta el usuario SAP de la integración (UserSign).');
+  // Temporary block of the offer flow: nothing is taken or marked as an error. The drafts stay in SAP and the first run
+  // after the block takes them. Simulations write no request, so they go on.
+  if (modo === 'crear' || (modo === 'auto' && !cfg.simulacion)) {
+    const block = await offerFlowBlock(idCompany);
+    if (block) return empty(block.message);
+  }
   if (!(await takeLock(idCompany))) return empty('Hay otra corrida en curso; intente en unos minutos.');
 
   const simulacion = modo === 'simular' || (modo === 'auto' && cfg.simulacion);

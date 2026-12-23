@@ -323,3 +323,33 @@ describe('el candado read-only sigue intacto pese a las tools de escritura', () 
     expect(writeTools.length).toBe(2);
   });
 });
+
+describe('kronos_create_request with a temporary block', () => {
+  const ARGS = { companyId: 1, subject: 'Pago', description: 'Pago de prueba', requesterUserId: 'u-1', id_process_category: 10 };
+  const rows = (blocked: boolean) => [
+    resolver([
+      { match: /process_block/i, rows: blocked ? [{ reason: 'Cierre', ends_at: '2027-01-12T05:00:00.000Z' }] : [] },
+      { match: /FROM company c WHERE/i, rows: [{ ok: 1 }] },
+      { match: /FROM process_category pc INNER JOIN company_category_request/i, rows: [{ ok: 1 }] },
+      { match: /SELECT TOP 1 1 AS ok FROM \[user\]/i, rows: [{ ok: 1 }] },
+      { match: /INSERT INTO requests_general/i, rows: [{ id: 900 }] },
+    ]),
+  ];
+  const created = () => mock.capturedRaw.some((q) => /INSERT INTO requests_general/i.test(q.text));
+
+  it('blocked: refuses with the sentence for the person and writes nothing', async () => {
+    mock.rawResolvers = rows(true);
+    const { data, isError } = await callJson(await connectClient(buildServer()), 'kronos_create_request', ARGS);
+    expect(isError).toBe(true);
+    expect(JSON.stringify(data)).toContain('Este módulo está bloqueado por: Cierre. Estará disponible el 12 de enero de 2027.');
+    expect(created()).toBe(false);
+    expect(mock.capturedWrite).toHaveLength(0);
+  });
+
+  it('open: creates as always', async () => {
+    mock.rawResolvers = rows(false);
+    const { isError } = await callJson(await connectClient(buildServer()), 'kronos_create_request', ARGS);
+    expect(isError).toBeFalsy();
+    expect(created()).toBe(true);
+  });
+});
