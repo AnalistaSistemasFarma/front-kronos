@@ -1,6 +1,6 @@
 'use client';
 
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { ActionIcon, Anchor, Badge, Group, Paper, ScrollArea, Stack, Text, ThemeIcon, Title, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconBell, IconCertificate, IconEdit, IconGitPullRequest, IconLicense, IconWorldWww } from '@tabler/icons-react';
 import { categoryLabel, expiryState, groupByCategory, licenseTypeLabel, nextGenerationDate, softwareTotalCost, type SoftwareItem } from '../../lib/it-dashboard/software';
@@ -126,11 +126,14 @@ export default function SoftwareSections({
   showCompany,
   onEdit,
   onChanges,
+  children,
 }: {
   items: SoftwareItem[];
   showCompany: boolean;
   onEdit: (item: SoftwareItem) => void;
   onChanges: (item: SoftwareItem) => void;
+  /** More sections, drawn after these ones. */
+  children?: ReactNode;
 }) {
   const byExpiry = (a: SoftwareItem, b: SoftwareItem) =>
     (a.expirationDate || '9999').localeCompare(b.expirationDate || '9999') || a.description.localeCompare(b.description, 'es');
@@ -182,6 +185,7 @@ export default function SoftwareSections({
             </Stack>
           );
         })}
+        {children}
       </Stack>
     </ScrollArea.Autosize>
   );
