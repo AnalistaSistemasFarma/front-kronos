@@ -228,7 +228,7 @@ function ServersSection({ app }: { app: InHouseApp }) {
         })}
         {check ? (
           <Text size='xs' c='dimmed'>
-            Probado desde el servidor de SynerLink a las {timeOnly.format(new Date(check.checkedAt))}.
+            Probado desde el servidor de SynerLink a las {timeOnly.format(new Date(check.checkedAt))}
           </Text>
         ) : null}
       </Stack>

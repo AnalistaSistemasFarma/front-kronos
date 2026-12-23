@@ -4,8 +4,9 @@
  * languages and dependencies. Server side only.
  *
  * GITHUB_READ_TOKEN: fine-grained token with READ access (contents, metadata, pull
- * requests, actions). Without it only public repositories answer, with a low
- * hourly limit, so the answers are kept longer.
+ * requests, actions). These tokens cover one account each, so several are written
+ * as owner:token, comma separated. Without a token only public repositories answer,
+ * with a low hourly limit, so the answers are kept longer.
  * GITHUB_ALLOWED_OWNERS: accounts that can be read (comma separated), so the token
  * cannot be pointed to another account from the form.
  */
@@ -63,7 +64,13 @@ export interface GithubStack {
 /** Error with a message that can be shown to the user. */
 export class GithubError extends Error {}
 
-const token = () => (process.env.GITHUB_READ_TOKEN ?? '').trim();
+/** Token for the owner of the repository: its own owner:token entry, or the one without owner. */
+export function tokenFor(repository: string): string {
+  const owner = repository.split('/')[0].toLowerCase();
+  const entries = (process.env.GITHUB_READ_TOKEN ?? '').split(',').map((e) => e.trim()).filter(Boolean);
+  const own = entries.find((e) => e.toLowerCase().startsWith(`${owner}:`));
+  return own ? own.slice(owner.length + 1).trim() : (entries.find((e) => !e.includes(':')) ?? '');
+}
 
 export function isAllowedRepository(repository: string): boolean {
   const owner = repository.split('/')[0]?.toLowerCase();
@@ -72,7 +79,7 @@ export function isAllowedRepository(repository: string): boolean {
 }
 
 async function request(path: string, accept = 'application/vnd.github+json'): Promise<Response> {
-  const key = token();
+  const key = tokenFor(path.replace('/repos/', ''));
   let res: Response;
   try {
     res = await fetch(`${API}${path}`, {
@@ -227,7 +234,7 @@ function assertAllowed(repository: string) {
 
 export async function githubActivity(repository: string, branch: string): Promise<GithubActivity> {
   assertAllowed(repository);
-  const ttl = token() ? LIVE_TTL_MS : LIVE_TTL_ANONYMOUS_MS;
+  const ttl = tokenFor(repository) ? LIVE_TTL_MS : LIVE_TTL_ANONYMOUS_MS;
   return cached(`activity:${repository}:${branch}`, ttl, () => loadActivity(repository, branch));
 }
 

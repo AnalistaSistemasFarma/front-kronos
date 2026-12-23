@@ -10,6 +10,7 @@ import {
   packageDependencies,
   runState,
   toCommit,
+  tokenFor,
 } from '../githubActivity';
 
 describe('own applications: validation', () => {
@@ -74,6 +75,14 @@ describe('GitHub activity', () => {
     expect(isAllowedRepository('other/app')).toBe(false);
     await expect(githubActivity('other/app', '')).rejects.toBeInstanceOf(GithubError);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('uses the token of each account', () => {
+    expect(tokenFor('acme/app')).toBe('');
+    vi.stubEnv('GITHUB_READ_TOKEN', 'one');
+    expect(tokenFor('acme/app')).toBe('one');
+    vi.stubEnv('GITHUB_READ_TOKEN', 'acme:one, other:two');
+    expect([tokenFor('ACME/app'), tokenFor('other/app'), tokenFor('third/app')]).toEqual(['one', 'two', '']);
   });
 
   it('shares one answer and still shows the changes when the extras fail', async () => {
