@@ -38,7 +38,8 @@ import {
 import toast from 'react-hot-toast';
 import CompanyLogo from '../../../../components/ui/CompanyLogo';
 import InvoiceDetailModal, { type InvoiceDetailTarget } from './InvoiceDetailModal';
-import { InvoiceDepartmentField, InvoiceRecipients, useInvoiceDepartment } from './InvoiceDepartmentField';
+import { InvoiceRecipients } from './InvoiceDepartmentField';
+import { quantityError as quantityLimitError } from '../../../../lib/invoices/orderQuantity';
 
 export interface OrderInvoiceTarget {
   companyId: number;
@@ -52,6 +53,8 @@ type OrderLine = {
   RequiredDate?: string | null;
   Quantity?: number;
   RemainingOpenQuantity?: number;
+  PendingInvoiceQuantity?: number;
+  AvailableQuantity?: number;
   LineStatus?: string;
   TaxCode?: string | null;
   TaxTotal?: number;
@@ -82,10 +85,27 @@ type PurchaseOrder = {
   U_SEND_Dep?: string | number | null;
   companyName: string;
   departmentName?: string | null;
+  department?: { source: 'synerlink' | 'sapsend'; id: number; name: string | null } | null;
+  authorizers?: { id: string; name: string; email: string }[];
   hasOpenInvoice?: boolean;
   relatedInvoices?: RelatedInvoice[];
+  relatedInvoicesError?: boolean;
   DocumentLines?: OrderLine[];
 };
+
+function maxQuantity(line: OrderLine): number {
+  return line.AvailableQuantity != null ? line.AvailableQuantity : Number(line.RemainingOpenQuantity ?? 0) || 0;
+}
+
+function lineLimitError(line: OrderLine, requested: number): string | null {
+  if (line.AvailableQuantity == null) return null;
+  return quantityLimitError(
+    line.LineNum,
+    Number(line.RemainingOpenQuantity ?? 0) || 0,
+    Number(line.PendingInvoiceQuantity ?? 0) || 0,
+    requested
+  );
+}
 
 type RelatedInvoice = {
   DocEntry: number;
@@ -164,11 +184,13 @@ function TotalRow({ label, value, strong }: { label: string; value: string; stro
 function RelatedInvoicesModal({
   opened,
   invoices,
+  failed,
   onClose,
   onOpen,
 }: {
   opened: boolean;
   invoices: RelatedInvoice[];
+  failed: boolean;
   onClose: () => void;
   onOpen: (docEntry: number) => void;
 }) {
@@ -235,7 +257,7 @@ function RelatedInvoicesModal({
               <Table.Tr>
                 <Table.Td colSpan={7}>
                   <Text c='dimmed' ta='center' py='lg'>
-                    Esta orden todavía no tiene facturas.
+                    {failed ? 'No se pudo consultar si la orden ya tiene facturas.' : 'Esta orden todavía no tiene facturas.'}
                   </Text>
                 </Table.Td>
               </Table.Tr>
@@ -267,7 +289,6 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [relatedOpened, setRelatedOpened] = useState(false);
   const [relatedTarget, setRelatedTarget] = useState<InvoiceDetailTarget | null>(null);
-  const department = useInvoiceDepartment(target?.companyId ?? null, target != null);
 
   const companyId = target?.companyId;
   const docEntry = target?.docEntry;
@@ -332,12 +353,13 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
     return { subtotal, tax, total: subtotal + tax };
   }, [chosen]);
 
-  const invalidLine = chosen.find(({ line, quantity }) => !(quantity > 0) || quantity > num(line.RemainingOpenQuantity));
+  const invalidLine = chosen.find(({ line, quantity }) => !(quantity > 0) || quantity > maxQuantity(line));
+  const limitError = invalidLine && invalidLine.quantity > 0 ? lineLimitError(invalidLine.line, invalidLine.quantity) : null;
   const nonPdf = files.find((f) => !isPdf(f));
   const missing: string[] = [];
   if (chosen.length === 0) missing.push('selecciona al menos una línea');
-  if (invalidLine) missing.push(`revisa la cantidad de la línea ${invalidLine.line.LineNum + 1}`);
-  if (department.problem) missing.push(department.problem);
+  if (invalidLine) missing.push(limitError ?? `revisa la cantidad de la línea ${invalidLine.line.LineNum + 1}`);
+  if (order && !order.department) missing.push('la orden de compra no tiene departamento');
   if (!invoiceNumber.trim()) missing.push('ingresa el número de la factura');
   if (files.length === 0) missing.push('adjunta el PDF de la factura');
   if (nonPdf) missing.push(`«${nonPdf.name}» no es un PDF`);
@@ -347,14 +369,14 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
     setSelected((prev) => {
       const next = new Map(prev);
       if (next.has(line.LineNum)) next.delete(line.LineNum);
-      else next.set(line.LineNum, num(line.RemainingOpenQuantity));
+      else next.set(line.LineNum, maxQuantity(line));
       return next;
     });
   };
 
   const allSelected = openLines.length > 0 && openLines.every((l) => selected.has(l.LineNum));
   const toggleAll = () => {
-    setSelected(allSelected ? new Map() : new Map(openLines.map((l) => [l.LineNum, num(l.RemainingOpenQuantity)])));
+    setSelected(allSelected ? new Map() : new Map(openLines.map((l) => [l.LineNum, maxQuantity(l)])));
   };
 
   const setQuantity = (lineNum: number, value: string | number) => {
@@ -366,14 +388,13 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
   };
 
   const submit = async () => {
-    if (!order || !target || !ready || !department.department) return;
+    if (!order || !target || !ready) return;
     setSubmitting(true);
     setSubmitError(null);
     try {
       const form = new FormData();
       form.set('companyId', String(target.companyId));
       form.set('orderDocEntry', String(order.DocEntry));
-      form.set('departmentId', String(department.department.id));
       form.set('invoiceNumber', invoiceNumber.trim());
       form.set('comments', comments.trim());
       form.set('lines', JSON.stringify(chosen.map(({ line, quantity }) => ({ lineNum: line.LineNum, quantity }))));
@@ -392,7 +413,6 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
   };
 
   const usd = order?.DocCurrency === 'USD' && num(order.DocRate) > 0;
-  const departmentCode = order?.U_SEND_Dep == null ? '' : String(order.U_SEND_Dep).trim();
 
   const totalsPaper = (
     <Paper withBorder radius='md' p='md' maw={420} ml='auto' w='100%'>
@@ -455,7 +475,7 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
                     leftSection={<IconFileInvoice size={16} />}
                     onClick={() => setRelatedOpened(true)}
                   >
-                    Facturas ({order.relatedInvoices?.length ?? 0})
+                    Facturas ({order.relatedInvoicesError ? '?' : (order.relatedInvoices?.length ?? 0)})
                   </Button>
                 </Group>
                 <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }} spacing='md' mt='md'>
@@ -463,7 +483,7 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
                     {[order.CardName, order.CardCode].filter(Boolean).join(' · ')}
                   </Field>
                   <Field icon={IconSitemap} label='Departamento'>
-                    {order.departmentName || (departmentCode ? `Departamento ${departmentCode}` : 'Sin asignar')}
+                    {order.department?.name ?? order.departmentName ?? 'Sin departamento'}
                   </Field>
                   <Field icon={IconCalendar} label='Fecha de contabilización'>
                     {day(order.DocDate)}
@@ -478,6 +498,12 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
                   </Text>
                 ) : null}
               </Card>
+
+              {order.relatedInvoicesError && (
+                <Alert color='yellow' title='No se pudo consultar si la orden ya tiene facturas'>
+                  El servidor vuelve a validar al enviar: no se crea una factura repetida ni por encima de lo disponible.
+                </Alert>
+              )}
 
               {order.hasOpenInvoice && (
                 <Alert color='yellow' title='Esta orden ya tiene una factura en curso'>
@@ -516,6 +542,12 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
                       <Table.Th w={100} ta='right'>
                         Pendiente
                       </Table.Th>
+                      <Table.Th w={130} ta='right'>
+                        En facturas por autorizar o causar
+                      </Table.Th>
+                      <Table.Th w={100} ta='right'>
+                        Disponible
+                      </Table.Th>
                       <Table.Th w={90}>Cod. impuesto</Table.Th>
                       <Table.Th w={110} ta='right'>
                         Impuesto
@@ -537,11 +569,12 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
                       const isSelected = selected.has(line.LineNum);
                       const quantity = selected.get(line.LineNum);
                       const remaining = num(line.RemainingOpenQuantity);
+                      const max = maxQuantity(line);
                       const quantityError =
                         isSelected && (quantity == null || !(quantity > 0))
                           ? 'Mayor que cero'
-                          : isSelected && (quantity ?? 0) > remaining
-                            ? `Máximo ${amount(remaining)}`
+                          : isSelected && (quantity ?? 0) > max
+                            ? `Máximo ${amount(max)}`
                             : undefined;
                       return (
                         <Table.Tr
@@ -578,7 +611,7 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
                                 value={quantity ?? ''}
                                 onChange={(v) => setQuantity(line.LineNum, v)}
                                 min={0}
-                                max={remaining}
+                                max={max}
                                 clampBehavior='strict'
                                 thousandSeparator='.'
                                 decimalSeparator=','
@@ -588,12 +621,18 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
                               />
                             ) : (
                               <Text size='sm' c='dimmed'>
-                                {closed ? '—' : amount(remaining)}
+                                {closed ? '—' : amount(max)}
                               </Text>
                             )}
                           </Table.Td>
                           <Table.Td ta='right'>{amount(line.Quantity)}</Table.Td>
                           <Table.Td ta='right'>{amount(remaining)}</Table.Td>
+                          <Table.Td ta='right'>
+                            {line.PendingInvoiceQuantity == null ? '—' : amount(line.PendingInvoiceQuantity)}
+                          </Table.Td>
+                          <Table.Td ta='right' fw={600}>
+                            {line.AvailableQuantity == null ? '—' : amount(line.AvailableQuantity)}
+                          </Table.Td>
                           <Table.Td>{line.TaxCode}</Table.Td>
                           <Table.Td ta='right'>{amount(line.TaxTotal, 0)}</Table.Td>
                           <Table.Td ta='right' style={{ whiteSpace: 'nowrap' }}>
@@ -617,13 +656,17 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
               {totalsPaper}
 
               <div>
-                <Text fw={700}>2. Departamento y número de la factura del proveedor</Text>
+                <Text fw={700}>2. Número de la factura del proveedor</Text>
               </div>
+              {order.department ? (
+                <InvoiceRecipients departmentName={order.department.name} recipients={order.authorizers ?? []} />
+              ) : (
+                <Alert color='red' title='La orden de compra no tiene departamento'>
+                  La factura va al departamento de la orden, y esta no tiene uno. Pide a quien creó la orden que lo asigne.
+                </Alert>
+              )}
               <Grid>
                 <Grid.Col span={{ base: 12, md: 4 }}>
-                  <InvoiceDepartmentField state={department} />
-                </Grid.Col>
-                <Grid.Col span={{ base: 12, md: 3 }}>
                   <TextInput
                     label='Número de la factura'
                     placeholder='Número de la factura del proveedor'
@@ -634,7 +677,7 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
                     required
                   />
                 </Grid.Col>
-                <Grid.Col span={{ base: 12, md: 5 }}>
+                <Grid.Col span={{ base: 12, md: 8 }}>
                   <Textarea
                     label='Comentarios'
                     placeholder='Escribe aquí tu comentario para el aprobador'
@@ -674,7 +717,7 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
                   <Button variant='default' radius='xl' onClick={onClose}>
                     Cancelar
                   </Button>
-                  <Button radius='xl' disabled={!ready || !departmentCode} onClick={() => setStep(1)}>
+                  <Button radius='xl' disabled={!ready} onClick={() => setStep(1)}>
                     Confirmar factura preliminar
                   </Button>
                 </Group>
@@ -726,9 +769,10 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
 
                     <Text fw={700}>2. Confirma el departamento</Text>
                     <Text size='sm' c='dimmed'>
-                      La factura llega a los autorizadores de este departamento en el módulo de Autorizaciones.
+                      La factura va al departamento de la orden de compra. La podrán autorizar todos los autorizadores de ese
+                      departamento en el módulo de Autorizaciones.
                     </Text>
-                    <InvoiceRecipients state={department} />
+                    <InvoiceRecipients departmentName={order.department?.name ?? null} recipients={order.authorizers ?? []} />
                   </Stack>
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, md: 5 }}>
@@ -785,6 +829,7 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
       <RelatedInvoicesModal
         opened={relatedOpened}
         invoices={order?.relatedInvoices ?? []}
+        failed={Boolean(order?.relatedInvoicesError)}
         onClose={() => setRelatedOpened(false)}
         onOpen={(entry) => companyId != null && setRelatedTarget({ companyId, docEntry: entry })}
       />

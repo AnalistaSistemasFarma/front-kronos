@@ -30,3 +30,62 @@ export function matchesUserDepartment(department: InvoiceDepartment | null, user
   if (department.source === 'synerlink') return user.departmentIds.includes(department.id);
   return user.sapsendDepartmentId != null && user.sapsendDepartmentId === department.id;
 }
+
+export function departmentHeader(department: InvoiceDepartment): { U_SL_Dep: string } | { U_SEND_Dep: string } {
+  return department.source === 'synerlink' ? { U_SL_Dep: String(department.id) } : { U_SEND_Dep: String(department.id) };
+}
+
+export function parseDepartmentFilter(value: unknown): InvoiceDepartment | null {
+  const match = /^(synerlink|sapsend):(\d+)$/.exec(String(value ?? '').trim());
+  if (!match) return null;
+  const id = normalizeDepartmentId(match[2]);
+  if (id == null) return null;
+  if (match[1] === 'sapsend') return isSapsendDepartment(id) ? { source: 'sapsend', id } : null;
+  return { source: 'synerlink', id };
+}
+
+export function departmentFilterClause(department: InvoiceDepartment): string {
+  if (department.source === 'synerlink') return `U_SL_Dep eq '${department.id}'`;
+  return `U_SEND_Dep eq '${department.id}' and (U_SL_Dep eq null or U_SL_Dep eq '')`;
+}
+
+export interface CompanyInvoiceAuthorizer {
+  id: string;
+  name: string;
+  email: string;
+  departments: { id: number; name: string }[];
+}
+
+export type AuthorizerChoice =
+  | { ok: true; authorizer: CompanyInvoiceAuthorizer; department: { source: 'synerlink'; id: number } }
+  | { ok: false; error: string };
+
+export function checkAuthorizerChoice(
+  authorizers: CompanyInvoiceAuthorizer[],
+  authorizerId: unknown,
+  departmentId: unknown,
+  creatorId: string
+): AuthorizerChoice {
+  const id = String(authorizerId ?? '').trim();
+  if (!id) return { ok: false, error: 'Elige el autorizador de la factura. No se creó nada.' };
+  if (id === creatorId) return { ok: false, error: 'No puedes elegirte como autorizador de tu propia factura. No se creó nada.' };
+  const authorizer = authorizers.find((a) => a.id === id);
+  if (!authorizer) {
+    return {
+      ok: false,
+      error: 'El autorizador elegido no puede autorizar facturas en esta empresa. No se creó nada.',
+    };
+  }
+  if (authorizer.departments.length === 0) {
+    return { ok: false, error: `${authorizer.name} no tiene departamento en SynerLink. No se creó nada.` };
+  }
+  const requested = normalizeDepartmentId(departmentId);
+  const chosen =
+    authorizer.departments.length === 1 && requested == null
+      ? authorizer.departments[0]
+      : authorizer.departments.find((d) => d.id === requested);
+  if (!chosen) {
+    return { ok: false, error: `Elige uno de los departamentos de ${authorizer.name}. No se creó nada.` };
+  }
+  return { ok: true, authorizer, department: { source: 'synerlink', id: chosen.id } };
+}

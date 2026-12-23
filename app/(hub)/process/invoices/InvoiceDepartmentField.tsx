@@ -1,44 +1,48 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Alert, Select, Text } from '@mantine/core';
-import { IconBuilding } from '@tabler/icons-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, Select, Stack, Text } from '@mantine/core';
+import { IconBuilding, IconUserCheck } from '@tabler/icons-react';
 
 interface Department {
   id: number;
   name: string;
 }
 
-interface Recipient {
+export interface InvoiceAuthorizerOption {
   id: string;
   name: string;
   email: string;
+  departments: Department[];
 }
 
-export interface InvoiceDepartmentState {
-  departments: Department[];
+export interface InvoiceAuthorizerState {
+  authorizers: InvoiceAuthorizerOption[];
+  authorizerId: string | null;
+  setAuthorizerId: (id: string | null) => void;
   departmentId: number | null;
   setDepartmentId: (id: number | null) => void;
+  authorizer: InvoiceAuthorizerOption | null;
   department: Department | null;
-  recipients: Recipient[];
+  recipients: InvoiceAuthorizerOption[];
   loading: boolean;
   loaded: boolean;
   error: string | null;
   problem: string | null;
 }
 
-export function useInvoiceDepartment(companyId: number | null, opened: boolean): InvoiceDepartmentState {
-  const [departments, setDepartments] = useState<Department[]>([]);
+export function useInvoiceAuthorizers(companyId: number | null, opened: boolean): InvoiceAuthorizerState {
+  const [authorizers, setAuthorizers] = useState<InvoiceAuthorizerOption[]>([]);
+  const [authorizerId, setAuthorizerIdState] = useState<string | null>(null);
   const [departmentId, setDepartmentId] = useState<number | null>(null);
-  const [recipients, setRecipients] = useState<Recipient[]>([]);
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (opened) return;
+    setAuthorizerIdState(null);
     setDepartmentId(null);
-    setRecipients([]);
     setLoaded(false);
   }, [opened]);
 
@@ -47,16 +51,12 @@ export function useInvoiceDepartment(companyId: number | null, opened: boolean):
     let cancelled = false;
     setLoading(true);
     setError(null);
-    const params = new URLSearchParams({ companyId: String(companyId) });
-    if (departmentId != null) params.set('departmentId', String(departmentId));
-    fetch(`/api/invoices/authorizers?${params}`, { cache: 'no-store' })
+    fetch(`/api/invoices/authorizers?companyId=${companyId}`, { cache: 'no-store' })
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'No se pudo cargar el departamento');
+        if (!res.ok) throw new Error(data.error || 'No se pudieron cargar los autorizadores');
         if (cancelled) return;
-        setDepartments(Array.isArray(data.departments) ? data.departments : []);
-        setRecipients(Array.isArray(data.authorizers) ? data.authorizers : []);
-        if (departmentId == null && data.departmentId != null) setDepartmentId(Number(data.departmentId));
+        setAuthorizers(Array.isArray(data.authorizers) ? data.authorizers : []);
         setLoaded(true);
       })
       .catch((e: Error) => !cancelled && setError(e.message))
@@ -64,68 +64,114 @@ export function useInvoiceDepartment(companyId: number | null, opened: boolean):
     return () => {
       cancelled = true;
     };
-  }, [opened, companyId, departmentId]);
+  }, [opened, companyId]);
 
-  const department = departments.find((d) => d.id === departmentId) ?? null;
+  const authorizer = authorizers.find((a) => a.id === authorizerId) ?? null;
+
+  const setAuthorizerId = (id: string | null) => {
+    setAuthorizerIdState(id);
+    const next = authorizers.find((a) => a.id === id);
+    setDepartmentId(next?.departments.length === 1 ? next.departments[0].id : null);
+  };
+
+  const department = authorizer?.departments.find((d) => d.id === departmentId) ?? null;
+  const recipients = useMemo(
+    () => (department ? authorizers.filter((a) => a.departments.some((d) => d.id === department.id)) : []),
+    [authorizers, department]
+  );
+
   let problem: string | null = null;
-  if (error) problem = 'no se pudo cargar tu departamento';
-  else if (!loaded) problem = 'espera a que cargue tu departamento';
-  else if (departments.length === 0) problem = 'tu usuario no tiene departamento en SynerLink';
-  else if (!department) problem = 'elige el departamento de la factura';
+  if (error) problem = 'no se pudieron cargar los autorizadores';
+  else if (!loaded) problem = 'espera a que carguen los autorizadores';
+  else if (!authorizer) problem = 'elige el autorizador';
+  else if (!department) problem = `elige el departamento de ${authorizer.name}`;
 
-  return { departments, departmentId, setDepartmentId, department, recipients, loading, loaded, error, problem };
+  return {
+    authorizers,
+    authorizerId,
+    setAuthorizerId,
+    departmentId,
+    setDepartmentId,
+    authorizer,
+    department,
+    recipients,
+    loading,
+    loaded,
+    error,
+    problem,
+  };
 }
 
-export function InvoiceDepartmentField({ state }: { state: InvoiceDepartmentState }) {
+export function InvoiceAuthorizerField({ state }: { state: InvoiceAuthorizerState }) {
   if (state.error) {
     return (
-      <Alert color='red' title='No se pudo cargar tu departamento'>
+      <Alert color='red' title='No se pudieron cargar los autorizadores'>
         {state.error}
       </Alert>
     );
   }
-  if (state.loaded && state.departments.length === 0) {
+  if (state.loaded && state.authorizers.length === 0) {
     return (
-      <Alert color='red' title='Sin departamento'>
-        Tu usuario no tiene departamento en SynerLink, así que la factura no llegaría a ningún autorizador. Pide a sistemas
-        que te lo asigne.
+      <Alert color='red' title='Sin autorizadores'>
+        Nadie tiene el permiso de autorizar facturas en esta empresa. Pide a sistemas que asigne uno.
       </Alert>
     );
   }
-  if (state.departments.length === 1) {
-    return (
-      <div>
-        <Text size='sm' fw={500}>
-          Departamento
-        </Text>
-        <Text size='sm'>{state.departments[0].name}</Text>
-      </div>
-    );
-  }
   return (
-    <Select
-      label='Departamento'
-      description='La factura llega a los autorizadores de este departamento'
-      placeholder='Elige el departamento'
-      data={state.departments.map((d) => ({ value: String(d.id), label: d.name }))}
-      value={state.departmentId != null ? String(state.departmentId) : null}
-      onChange={(v) => state.setDepartmentId(v ? Number(v) : null)}
-      comboboxProps={{ withinPortal: true, zIndex: 1100 }}
-      leftSection={<IconBuilding size={16} />}
-      required
-    />
+    <Stack gap='xs'>
+      <Select
+        label='Autorizador'
+        placeholder={state.loading ? 'Cargando…' : 'Busca por nombre'}
+        data={state.authorizers.map((a) => ({
+          value: a.id,
+          label: a.departments.length > 0 ? a.name : `${a.name} — Sin departamento en SynerLink`,
+          disabled: a.departments.length === 0,
+        }))}
+        value={state.authorizerId}
+        onChange={state.setAuthorizerId}
+        searchable
+        nothingFoundMessage='Sin coincidencias'
+        comboboxProps={{ withinPortal: true, zIndex: 1100 }}
+        leftSection={<IconUserCheck size={16} />}
+        required
+      />
+      {state.authorizer && state.authorizer.departments.length > 1 ? (
+        <Select
+          label='Departamento'
+          description={`${state.authorizer.name} está en varios departamentos`}
+          placeholder='Elige el departamento'
+          data={state.authorizer.departments.map((d) => ({ value: String(d.id), label: d.name }))}
+          value={state.departmentId != null ? String(state.departmentId) : null}
+          onChange={(v) => state.setDepartmentId(v ? Number(v) : null)}
+          comboboxProps={{ withinPortal: true, zIndex: 1100 }}
+          leftSection={<IconBuilding size={16} />}
+          required
+        />
+      ) : null}
+      {state.department ? (
+        <Text size='xs' c='dimmed'>
+          La factura la podrán autorizar todos los autorizadores de {state.department.name}, no solo la persona elegida.
+        </Text>
+      ) : null}
+    </Stack>
   );
 }
 
-export function InvoiceRecipients({ state }: { state: InvoiceDepartmentState }) {
+export function InvoiceRecipients({
+  departmentName,
+  recipients,
+}: {
+  departmentName: string | null;
+  recipients: { name: string }[];
+}) {
   return (
     <div>
       <Text size='sm' fw={500}>
-        Departamento: {state.department?.name ?? '—'}
+        Departamento: {departmentName ?? '—'}
       </Text>
-      {state.recipients.length > 0 ? (
+      {recipients.length > 0 ? (
         <Text size='sm' c='dimmed'>
-          Le llegará a: {state.recipients.map((r) => r.name).join(', ')}
+          Le llegará a: {recipients.map((r) => r.name).join(', ')}
         </Text>
       ) : (
         <Text size='sm' c='orange'>

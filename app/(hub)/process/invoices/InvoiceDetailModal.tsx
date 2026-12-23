@@ -300,7 +300,6 @@ export default function InvoiceDetailModal({
   const accountingComment = text(draft?.U_SEND_InterComments).trim();
   const approvalComment = text(draft?.U_SEND_Transability).trim();
   const comments = text(draft?.Comments).trim();
-  const departmentCode = text(draft?.U_SEND_Dep).trim();
   const departmentName = text(draft?.departmentName).trim();
 
   return (
@@ -376,7 +375,7 @@ export default function InvoiceDetailModal({
                 {text(draft.NumAtCard)}
               </Field>
               <Field icon={IconSitemap} label='Departamento'>
-                {departmentName || (departmentCode ? `Departamento ${departmentCode}` : 'Sin asignar')}
+                {departmentName || 'Sin departamento'}
               </Field>
               <Field icon={IconUser} label='Correo del solicitante'>
                 {text(draft.U_SEND_UserEmail)}

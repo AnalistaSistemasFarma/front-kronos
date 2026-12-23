@@ -3,7 +3,15 @@ import { sql, withMssqlPool } from '../mssqlPool';
 import { prisma } from '../prisma';
 import { sapLogin, type SapSession } from '../sap/serviceLayer';
 import { sapsendDepartmentName } from '../sapsend/departments';
-import { matchesUserDepartment, resolveInvoiceDepartment, type InvoiceDepartment, type UserDepartments } from './department';
+import {
+  checkAuthorizerChoice,
+  matchesUserDepartment,
+  resolveInvoiceDepartment,
+  type AuthorizerChoice,
+  type CompanyInvoiceAuthorizer,
+  type InvoiceDepartment,
+  type UserDepartments,
+} from './department';
 
 export const INVOICE_AUTHORIZATION_TYPE = 'Facturas';
 
@@ -18,7 +26,6 @@ export interface InvoiceAuthorizer {
   email: string;
 }
 
-/** Companies where the user may authorize invoices, with the user's departments there. Empty without 'Facturas'. */
 export async function getInvoiceAuthorizerScope(userId: string): Promise<InvoiceCompanyScope[]> {
   return withMssqlPool(async (pool) => {
     const result = await pool
@@ -59,7 +66,6 @@ export async function getInvoiceAuthorizerScope(userId: string): Promise<Invoice
   });
 }
 
-/** Scope of ONE company, or null when the user may not authorize invoices there. */
 export async function getInvoiceCompanyScope(userId: string, companyId: number): Promise<InvoiceCompanyScope | null> {
   const scope = await getInvoiceAuthorizerScope(userId);
   return scope.find((s) => s.companyId === companyId) ?? null;
@@ -69,7 +75,6 @@ export function canDecideInvoice(scope: InvoiceCompanyScope | null, department: 
   return scope != null && matchesUserDepartment(department, scope);
 }
 
-/** Active users with 'Facturas' in the company whose department matches the invoice department. */
 export async function listInvoiceAuthorizers(
   companyId: number,
   department: InvoiceDepartment | null
@@ -102,7 +107,6 @@ export async function listInvoiceAuthorizers(
   });
 }
 
-/** Creator of a draft created in SynerLink; null for SAPSEND drafts. */
 export async function getInvoiceCreator(
   companyId: number,
   docEntry: number
@@ -116,7 +120,6 @@ export async function getInvoiceCreator(
   return { id: row.created_by, email: user?.email ?? null };
 }
 
-/** Readable name of an invoice department: SynerLink catalog, or the SAPSEND one marked as such. */
 export async function invoiceDepartmentNames(departments: (InvoiceDepartment | null)[]): Promise<Map<string, string>> {
   const synerlinkIds = [...new Set(departments.filter((d) => d?.source === 'synerlink').map((d) => d!.id))];
   const rows = synerlinkIds.length
@@ -143,40 +146,55 @@ export async function invoiceDepartmentNames(departments: (InvoiceDepartment | n
 
 export const departmentKey = (d: InvoiceDepartment | null) => (d ? `${d.source}:${d.id}` : '');
 
-/** SynerLink departments of a user (department_user), sorted by name. */
-export async function listUserDepartments(userId: string): Promise<{ id: number; name: string }[]> {
-  const rows = await prisma.departmentUser.findMany({
-    where: { id_user: userId },
-    select: { department: { select: { id_department: true, department: true } } },
+export async function listCompanyInvoiceAuthorizers(companyId: number): Promise<CompanyInvoiceAuthorizer[]> {
+  return withMssqlPool(async (pool) => {
+    const result = await pool
+      .request()
+      .input('companyId', sql.Int, companyId)
+      .input('type', sql.NVarChar, INVOICE_AUTHORIZATION_TYPE).query(`
+        SELECT DISTINCT u.id AS id_username, u.name AS username, u.email, d.id_department, d.department
+          FROM user_types_authorization utp
+         INNER JOIN types_authorization tp ON tp.id = utp.type_authorization
+         INNER JOIN [user] u ON u.id = utp.id_user
+         INNER JOIN company_user cu ON cu.id_user = u.id
+         INNER JOIN company c ON c.id_company = cu.id_company
+          LEFT JOIN department_user du ON du.id_user = u.id
+          LEFT JOIN department d ON d.id_department = du.id_department
+         WHERE tp.type_authorization = @type
+           AND u.isActive = 1
+           AND c.id_company = @companyId`);
+    const byUser = new Map<string, CompanyInvoiceAuthorizer>();
+    for (const row of result.recordset as {
+      id_username: string;
+      username: string | null;
+      email: string;
+      id_department: number | null;
+      department: string | null;
+    }[]) {
+      let authorizer = byUser.get(row.id_username);
+      if (!authorizer) {
+        authorizer = { id: row.id_username, name: row.username || row.email, email: row.email, departments: [] };
+        byUser.set(row.id_username, authorizer);
+      }
+      if (row.id_department != null && !authorizer.departments.some((d) => d.id === Number(row.id_department))) {
+        authorizer.departments.push({ id: Number(row.id_department), name: row.department ?? `Departamento ${row.id_department}` });
+      }
+    }
+    const list = [...byUser.values()];
+    for (const a of list) a.departments.sort((x, y) => x.name.localeCompare(y.name, 'es'));
+    return list.sort((a, b) => a.name.localeCompare(b.name, 'es'));
   });
-  const unique = new Map(rows.map((r) => [r.department.id_department, r.department.department]));
-  return [...unique].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'es'));
 }
 
-export type CreatorDepartmentResult =
-  | { ok: true; department: { id: number; name: string } }
-  | { ok: false; error: string };
-
-/**
- * Department written in U_SL_Dep when a user creates an invoice: the only one they have,
- * or the one they chose when they have several (it must be theirs). Never trusted from the browser.
- */
-export async function resolveCreatorDepartment(userId: string, requested: unknown): Promise<CreatorDepartmentResult> {
-  const departments = await listUserDepartments(userId);
-  if (departments.length === 0) {
-    return {
-      ok: false,
-      error: 'Tu usuario no tiene departamento en SynerLink. Pide a sistemas que te lo asigne. No se creó nada.',
-    };
-  }
-  if (departments.length === 1) return { ok: true, department: departments[0] };
-  const id = Number(requested);
-  const chosen = departments.find((d) => d.id === id);
-  if (!chosen) return { ok: false, error: 'Elige el departamento de la factura entre los tuyos.' };
-  return { ok: true, department: chosen };
+export async function validateInvoiceAuthorizerChoice(
+  companyId: number,
+  authorizerId: unknown,
+  departmentId: unknown,
+  creatorId: string
+): Promise<AuthorizerChoice> {
+  return checkAuthorizerChoice(await listCompanyInvoiceAuthorizers(companyId), authorizerId, departmentId, creatorId);
 }
 
-/** SAP session of the company for authorization actions (they depend on the 'Facturas' rule, not on the board permission). */
 export async function invoiceCompanySap(companyId: number): Promise<SapSession> {
   const company = await prisma.company.findUnique({
     where: { id_company: companyId },
@@ -188,7 +206,6 @@ export async function invoiceCompanySap(companyId: number): Promise<SapSession> 
 }
 
 export const INVOICE_DRAFT_OBJECT = 'oPurchaseInvoices';
-/** U_SEND_State of an invoice waiting for authorization. */
 export const PENDING_STATE = 'LA';
 
 export type InvoiceAccess =
@@ -198,15 +215,10 @@ export type InvoiceAccess =
       department: InvoiceDepartment;
       creator: { id: string; email: string | null } | null;
       isCreator: boolean;
-      /** Pending (LA) and the user is not the creator. */
       canDecide: boolean;
     }
   | { ok: false; status: number; error: string };
 
-/**
- * The authorization rule for ONE draft, with the session user: type Facturas, company and
- * department. Used when opening the detail, reading the trace and deciding.
- */
 export async function checkInvoiceAccess(
   userId: string,
   companyId: number,
