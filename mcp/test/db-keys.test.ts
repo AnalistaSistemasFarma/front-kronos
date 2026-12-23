@@ -12,6 +12,7 @@ import { createDbKeyStore, isDbKeyExpired, type DbApiKeyEntry } from '../src/dbK
 import { createApp, KNOWN_TOOLS } from '../src/server.js';
 import { SALES_OFFER_TOOLS } from '../src/tools/salesOffer.js';
 import { TICKET_CREATE_TOOLS } from '../src/tools/ticketCreate.js';
+import { CHAT_APPROVAL_TOOLS } from '../src/tools/chatApproval.js';
 import { TICKET_RESOLVE_TOOLS } from '../src/tools/ticketResolve.js';
 import { AGENT_MESSAGE_TOOLS } from '../src/tools/agentMessage.js';
 import { DASHBOARD_TOOLS } from '../src/tools/dashboards.js';
@@ -104,6 +105,8 @@ describe('catálogo api_permission (semilla) frente a las herramientas del MCP',
     const conocidas = [...KNOWN_TOOLS]
       .filter((t) => !(AGENT_MESSAGE_TOOLS as readonly string[]).includes(t) && !(DASHBOARD_TOOLS as readonly string[]).includes(t) && !(SALES_OFFER_TOOLS as readonly string[]).includes(t) && !(TICKET_CREATE_TOOLS as readonly string[]).includes(t) && !(TICKET_RESOLVE_TOOLS as readonly string[]).includes(t))
       .filter((t) => !(PROJECT_ADMIN_CODES as readonly string[]).includes(t))
+      // chat_approval_check (2026-12-23) is file-key only: not in the DB catalog.
+      .filter((t) => !(CHAT_APPROVAL_TOOLS as readonly string[]).includes(t))
       // kronos_log_agent_decision (2026-12-21) is seeded by 2026-12-21-agent-execution-log-*.sql.
       .filter((t) => !(AGENT_LOG_TOOLS as readonly string[]).includes(t))
       .sort();
@@ -118,7 +121,7 @@ describe('catálogo api_permission (semilla) frente a las herramientas del MCP',
   });
 
   it('toolRequiresAgentCode = ia_access + correo_* + proyectos + dashboard_*', () => {
-    const esperadas = [IA_ACCESS_TOOL, ...AGENT_MESSAGE_TOOLS, ...SALES_OFFER_TOOLS, ...TICKET_CREATE_TOOLS, ...TICKET_RESOLVE_TOOLS, ...CORREO_AGENTE_TOOLS, ...PROYECTOS_TOOLS, ...DASHBOARD_TOOL_NAMES, ...PROJECT_ADMIN_CODES].sort();
+    const esperadas = [IA_ACCESS_TOOL, ...AGENT_MESSAGE_TOOLS, ...SALES_OFFER_TOOLS, ...TICKET_CREATE_TOOLS, ...TICKET_RESOLVE_TOOLS, ...CORREO_AGENTE_TOOLS, ...PROYECTOS_TOOLS, ...DASHBOARD_TOOL_NAMES, ...PROJECT_ADMIN_CODES, ...CHAT_APPROVAL_TOOLS].sort();
     expect([...KNOWN_TOOLS].filter(toolRequiresAgentCode).sort()).toEqual(esperadas);
   });
 
