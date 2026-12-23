@@ -6,6 +6,7 @@ import { oneDriveRoot } from '../onedrive/root';
 import { useGetMicrosoftToken as getMicrosoftToken } from '../../components/microsoft-365/useGetMicrosoftToken';
 import { createAndSendNotifications } from '../notifications.js';
 import { fireAndForgetNotification } from '../notificationEvents';
+import { departmentHeader, type InvoiceDepartment } from './department';
 
 export const SAPSEND_AUTHORIZERS = 51;
 
@@ -104,7 +105,7 @@ export function notifyInvoiceAuthorizers(
 export async function creatorHeader(
   companyId: number,
   user: { id: string; email: string },
-  departmentId: number
+  department: InvoiceDepartment
 ): Promise<Record<string, unknown>> {
   const row = await prisma.companyUser.findFirst({
     where: { id_company: companyId, id_user: user.id },
@@ -112,7 +113,7 @@ export async function creatorHeader(
   });
   const name = row?.user.name || user.email;
   return {
-    U_SL_Dep: String(departmentId),
+    ...departmentHeader(department),
     U_SEND_UserName: name,
     U_SEND_UserEmail: user.email,
     RequesterName: name,
@@ -120,10 +121,21 @@ export async function creatorHeader(
   };
 }
 
-export async function recordInvoiceDraft(companyId: number, docEntry: number, userId: string, departmentId: number): Promise<void> {
+export async function recordInvoiceDraft(
+  companyId: number,
+  docEntry: number,
+  userId: string,
+  department: InvoiceDepartment
+): Promise<void> {
   try {
     await prisma.supplierInvoiceDraft.create({
-      data: { company_id: companyId, draft_doc_entry: docEntry, created_by: userId, department_id: departmentId },
+      data: {
+        company_id: companyId,
+        draft_doc_entry: docEntry,
+        created_by: userId,
+        department_id: department.id,
+        department_source: department.source,
+      },
     });
   } catch (error) {
     console.error(`Invoices: cannot record the creator of draft ${docEntry} (company ${companyId}). Was the 2026-12-22 script run?`, error);

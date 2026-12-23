@@ -82,6 +82,8 @@ interface SupplierInvoice {
   CreationDate?: string | null;
   Comments?: string | null;
   U_SEND_Dep?: string | number | null;
+  U_SL_Dep?: string | null;
+  departmentKey?: string | null;
   departmentName?: string | null;
   U_SEND_State?: string | null;
   U_SEND_InterComments?: string | null;
@@ -182,14 +184,12 @@ function formatAmount(raw: unknown): string {
 }
 
 interface DepartmentOption {
-  code: string;
-  name: string;
+  group: string;
+  items: { value: string; label: string }[];
 }
 
 function departmentLabel(invoice: SupplierInvoice): string {
-  if (invoice.departmentName) return invoice.departmentName;
-  const code = String(invoice.U_SEND_Dep ?? '').trim();
-  return code ? `Departamento ${code}` : 'Sin departamento';
+  return invoice.departmentName || 'Sin departamento';
 }
 
 function InvoiceListFilters({
@@ -283,7 +283,7 @@ function InvoiceListFilters({
                   clearable
                   searchable
                   disabled={departments.length === 0}
-                  data={departments.map((d) => ({ value: d.code, label: d.name }))}
+                  data={departments}
                   value={filters.department || null}
                   onChange={(value) => set('department', value || '')}
                   leftSection={<IconSitemap size={16} />}

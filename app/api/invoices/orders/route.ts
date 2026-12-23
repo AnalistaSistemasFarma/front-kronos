@@ -2,8 +2,11 @@ import { getServerSession } from 'next-auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { authOptions } from '../../auth/[...nextauth]/route';
 import { getInvoicesCompany, loginCompany, odataLiteral } from '../../../../lib/invoices/access';
-import { sapsendDepartmentName } from '../../../../lib/sapsend/departments';
-import { sapGet, sapLogout, SapError, type SapSession } from '../../../../lib/sap/serviceLayer';
+import { invoiceDepartmentNames, listInvoiceAuthorizers } from '../../../../lib/invoices/authorization';
+import { resolveInvoiceDepartment } from '../../../../lib/invoices/department';
+import { readOrderDrafts } from '../../../../lib/invoices/creationGuards';
+import { availableQuantity, pendingByLine, type OrderDrafts } from '../../../../lib/invoices/orderQuantity';
+import { sapGet, sapLogout, SapError } from '../../../../lib/sap/serviceLayer';
 
 const PAGE_SIZE = 20;
 
@@ -39,6 +42,7 @@ const DETAIL_SELECT = [
   'U_SEND_UserName',
   'U_SEND_UserEmail',
   'U_SEND_Dep',
+  'U_SL_Dep',
   'AttachmentEntry',
   'DocumentLines',
 ].join(',');
@@ -58,64 +62,6 @@ function buildFilter(filters: OrderFilters): string {
   const requester = filters.requester?.trim();
   if (requester) clauses.push(`contains(U_SEND_UserName, '${odataLiteral(requester)}')`);
   return clauses.join(' and ');
-}
-
-const RELATED_SELECT = [
-  'DocEntry',
-  'DocNum',
-  'CardCode',
-  'CardName',
-  'NumAtCard',
-  'U_SEND_UserName',
-  'U_SEND_State',
-  'DocDate',
-  'CreationDate',
-  'Comments',
-  'DocTotal',
-  'DocCurrency',
-].join(',');
-
-const RELATED_CAP = 200;
-
-interface RelatedInvoice {
-  DocEntry: number;
-  DocNum?: number;
-  CardCode?: string;
-  CardName?: string;
-  NumAtCard?: string | null;
-  U_SEND_UserName?: string | null;
-  U_SEND_State?: string | null;
-  DocDate?: string | null;
-  CreationDate?: string | null;
-  Comments?: string | null;
-  DocTotal?: number | null;
-  DocCurrency?: string | null;
-}
-
-async function relatedInvoices(sap: SapSession, orderDocEntry: number): Promise<RelatedInvoice[]> {
-  const filter = [
-    'Drafts/DocEntry eq Drafts/DocumentLines/DocEntry',
-    "Drafts/DocObjectCode eq 'oPurchaseInvoices'",
-    'Drafts/DocumentLines/BaseType eq 22',
-    `Drafts/DocumentLines/BaseEntry eq ${orderDocEntry}`,
-  ].join(' and ');
-  const path = encodeURI(
-    `$crossjoin(Drafts,Drafts/DocumentLines)?$expand=Drafts($select=${RELATED_SELECT})&$filter=${filter}&$top=${RELATED_CAP}`
-  );
-  try {
-    const data = await sapGet<{ value?: { Drafts?: RelatedInvoice }[] }>(sap, path, {
-      Prefer: `odata.maxpagesize=${RELATED_CAP}`,
-    });
-    const byEntry = new Map<number, RelatedInvoice>();
-    for (const row of data.value ?? []) {
-      const draft = row.Drafts;
-      if (draft && !byEntry.has(draft.DocEntry)) byEntry.set(draft.DocEntry, draft);
-    }
-    return [...byEntry.values()].sort((a, b) => b.DocEntry - a.DocEntry);
-  } catch (error) {
-    console.error('Error reading the invoices of a purchase order:', error);
-    return [];
-  }
 }
 
 function sapErrorResponse(error: unknown, what: string) {
@@ -177,15 +123,46 @@ export async function GET(request: NextRequest) {
     const sap = await loginCompany(company);
     try {
       const order = await sapGet<Record<string, unknown>>(sap, `PurchaseOrders(${docEntry})?$select=${DETAIL_SELECT}`);
-      const related = await relatedInvoices(sap, docEntry);
+      let orderDrafts: OrderDrafts | null = null;
+      try {
+        orderDrafts = await readOrderDrafts(sap, company.idCompany, docEntry);
+      } catch (error) {
+        console.error('Error reading the invoices of a purchase order:', error);
+      }
+      const related = orderDrafts?.drafts ?? [];
+      const pending = orderDrafts ? pendingByLine(orderDrafts) : null;
+      const documentLines = Array.isArray(order.DocumentLines)
+        ? (order.DocumentLines as Record<string, unknown>[]).map((line) => {
+            if (!pending) return line;
+            const held = pending.get(Number(line.LineNum)) ?? 0;
+            return {
+              ...line,
+              PendingInvoiceQuantity: held,
+              AvailableQuantity: availableQuantity(Number(line.RemainingOpenQuantity ?? 0), held),
+            };
+          })
+        : order.DocumentLines;
+      const department = resolveInvoiceDepartment(order);
+      const sessionEmail = session.user.email.toLowerCase();
+      const [names, authorizers] = department
+        ? await Promise.all([
+            invoiceDepartmentNames([department]),
+            listInvoiceAuthorizers(company.idCompany, department),
+          ])
+        : [new Map<string, string>(), []];
+      const departmentName = department ? (names.get(`${department.source}:${department.id}`) ?? null) : null;
       return NextResponse.json(
         {
           order: {
             ...order,
+            DocumentLines: documentLines,
             companyId: company.idCompany,
             companyName: company.companyName,
-            departmentName: sapsendDepartmentName(order.U_SEND_Dep),
+            departmentName,
+            department: department ? { ...department, name: departmentName } : null,
+            authorizers: authorizers.filter((a) => a.email.toLowerCase() !== sessionEmail),
             relatedInvoices: related,
+            relatedInvoicesError: orderDrafts == null,
             hasOpenInvoice: related.some((r) => r.U_SEND_State !== 'NAD'),
           },
         },

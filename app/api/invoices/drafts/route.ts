@@ -1,7 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSessionUser } from '../../../../lib/chat/http';
 import { getInvoicesCompany, loginCompany } from '../../../../lib/invoices/access';
-import { listInvoiceAuthorizers, resolveCreatorDepartment } from '../../../../lib/invoices/authorization';
+import { listInvoiceAuthorizers } from '../../../../lib/invoices/authorization';
+import { resolveInvoiceDepartment } from '../../../../lib/invoices/department';
+import {
+  DuplicateCheckError,
+  findDuplicateInvoice,
+  InvoiceLockError,
+  invoiceNumberLock,
+  purchaseOrderLock,
+  readOrderDrafts,
+  withInvoiceCreationLock,
+} from '../../../../lib/invoices/creationGuards';
+import { duplicateMessage } from '../../../../lib/invoices/duplicates';
+import {
+  pendingByLine,
+  QUANTITY_CHECK_ERROR,
+  quantityError,
+  type OrderDrafts,
+} from '../../../../lib/invoices/orderQuantity';
 import {
   creatorHeader,
   invoiceNumberError,
@@ -36,6 +53,8 @@ interface PurchaseOrder {
   ControlAccount?: string | null;
   AttachmentEntry?: number | null;
   U_SEND_Ane?: string | null;
+  U_SL_Dep?: string | null;
+  U_SEND_Dep?: string | number | null;
   DocumentLines?: OrderLine[];
 }
 
@@ -47,7 +66,10 @@ function parseLines(raw: FormDataEntryValue | null): { lineNum: number; quantity
   try {
     const parsed = JSON.parse(String(raw ?? ''));
     if (!Array.isArray(parsed) || parsed.length === 0) return null;
-    const lines = parsed.map((l) => ({ lineNum: Number(l?.lineNum), quantity: Number(l?.quantity) }));
+    const lines = parsed.map((l) => ({
+      lineNum: Number(l?.lineNum),
+      quantity: Number(l?.quantity),
+    }));
     const unique = new Set(lines.map((l) => l.lineNum));
     if (unique.size !== lines.length) return null;
     if (lines.some((l) => !Number.isInteger(l.lineNum) || l.lineNum < 0 || !Number.isFinite(l.quantity))) return null;
@@ -85,10 +107,6 @@ export async function POST(request: NextRequest) {
   const company = await getInvoicesCompany(user.email, companyId);
   if (!company) return NextResponse.json({ error: 'Sin acceso a esta empresa' }, { status: 403 });
 
-  const creatorDepartment = await resolveCreatorDepartment(user.id, form.get('departmentId'));
-  if (!creatorDepartment.ok) return badRequest(creatorDepartment.error);
-  const departmentId = creatorDepartment.department.id;
-
   let sap;
   try {
     sap = await loginCompany(company);
@@ -111,102 +129,148 @@ export async function POST(request: NextRequest) {
     if (order.DocumentStatus && order.DocumentStatus !== 'bost_Open') {
       return badRequest('La orden de compra ya está cerrada.');
     }
+    const department = resolveInvoiceDepartment(order);
+    if (!department) return badRequest('La orden de compra no tiene departamento. No se creó nada.');
 
-    const orderLines = new Map((order.DocumentLines ?? []).map((l) => [Number(l.LineNum), l]));
-    for (const line of lines) {
-      const orderLine = orderLines.get(line.lineNum);
-      const label = `La línea ${line.lineNum + 1}`;
-      if (!orderLine) return badRequest(`${label} no existe en la orden.`);
-      if (orderLine.LineStatus === 'bost_Close') return badRequest(`${label} está cerrada.`);
-      const remaining = Number(orderLine.RemainingOpenQuantity ?? 0);
-      if (!(line.quantity > 0)) return badRequest(`${label} debe tener una cantidad mayor que cero.`);
-      if (line.quantity > remaining) {
-        return badRequest(`${label} no puede superar la cantidad pendiente (${remaining}).`);
-      }
-    }
+    const notPositive = lines.find((l) => !(l.quantity > 0));
+    if (notPositive) return badRequest(`La línea ${notPositive.lineNum + 1} debe tener una cantidad mayor que cero.`);
 
-    const consecutive = `${order.DocNum}_${invoiceNumber}_${order.CardCode}`;
+    const sapSession = sap;
+    return await withInvoiceCreationLock(
+      [invoiceNumberLock(companyId, order.CardCode, invoiceNumber), purchaseOrderLock(companyId, orderDocEntry)],
+      async () => {
+        const duplicate = await findDuplicateInvoice(sapSession, order.CardCode, invoiceNumber);
+        if (duplicate) return NextResponse.json({ error: duplicateMessage(invoiceNumber, duplicate) }, { status: 409 });
 
-    const seriesRead = await readInvoiceSeries(companyId);
-    if (!seriesRead.ok) return NextResponse.json({ error: SERIES_ERROR }, { status: 500 });
-    const series = seriesRead.series;
+        let orderDrafts: OrderDrafts;
+        try {
+          [order, orderDrafts] = await Promise.all([
+            sapGet<PurchaseOrder>(sapSession, `PurchaseOrders(${orderDocEntry})`),
+            readOrderDrafts(sapSession, companyId, orderDocEntry),
+          ]);
+        } catch (error) {
+          console.error(`Invoices: cannot read order ${orderDocEntry} to check the available quantity.`, error);
+          return NextResponse.json({ error: QUANTITY_CHECK_ERROR }, { status: 502 });
+        }
+        if (order.DocumentStatus && order.DocumentStatus !== 'bost_Open') {
+          return badRequest('La orden de compra ya está cerrada.');
+        }
+        const pending = pendingByLine(orderDrafts);
+        const orderLines = new Map((order.DocumentLines ?? []).map((l) => [Number(l.LineNum), l]));
+        for (const line of lines) {
+          const orderLine = orderLines.get(line.lineNum);
+          const label = `La línea ${line.lineNum + 1}`;
+          if (!orderLine) return badRequest(`${label} no existe en la orden.`);
+          if (orderLine.LineStatus === 'bost_Close') return badRequest(`${label} está cerrada.`);
+          const error = quantityError(
+            line.lineNum,
+            Number(orderLine.RemainingOpenQuantity ?? 0),
+            pending.get(line.lineNum) ?? 0,
+            line.quantity
+          );
+          if (error) return badRequest(error);
+        }
 
-    let invoiceLink: string | null = null;
-    try {
-      const uploaded = await uploadInvoicePdfs(consecutive, files);
-      folder = uploaded.folder;
-      invoiceLink = uploaded.link;
-    } catch (error) {
-      console.error('OneDrive error creating a supplier invoice:', error);
-      return NextResponse.json({ error: 'No se pudo subir la factura a OneDrive. No se creó nada en SAP.' }, { status: 502 });
-    }
+        const consecutive = `${order.DocNum}_${invoiceNumber}_${order.CardCode}`;
 
-    let attachmentEntry: number | undefined = Number(order.AttachmentEntry) > 0 ? Number(order.AttachmentEntry) : undefined;
-    if (attachmentEntry != null) {
-      try {
-        await sapGet(sap, `Attachments2(${attachmentEntry})?$select=AbsoluteEntry`);
-      } catch (error) {
-        console.warn(`Invoices: order ${order.DocEntry} has an invalid AttachmentEntry ${attachmentEntry}; the draft goes without it.`, error);
-        attachmentEntry = undefined;
-      }
-    }
+        const seriesRead = await readInvoiceSeries(companyId);
+        if (!seriesRead.ok) return NextResponse.json({ error: SERIES_ERROR }, { status: 500 });
+        const series = seriesRead.series;
 
-    const today = todayBogota();
-    const payload: Record<string, unknown> = {
-      DocObjectCode: 'oPurchaseInvoices',
-      U_SEND_State: 'LA',
-      CardCode: order.CardCode,
-      ControlAccount: order.ControlAccount ?? undefined,
-      Comments: order.Comments ?? undefined,
-      JournalMemo: order.Comments ? String(order.Comments).slice(0, 50) : undefined,
-      DocDueDate: order.DocDueDate ?? undefined,
-      RequriedDate: order.RequriedDate ?? undefined,
-      AttachmentEntry: attachmentEntry,
-      U_SEND_Ane: order.U_SEND_Ane ?? undefined,
-      ...(await creatorHeader(companyId, user, departmentId)),
-      U_SEND_InterComments: comments || undefined,
-      U_link_factura: invoiceLink ?? undefined,
-      U_consecutivo_drive: consecutive,
-      NumAtCard: invoiceNumber,
-      DiscountPercent: 0,
-      U_Autorizadores: SAPSEND_AUTHORIZERS,
-      ...(series != null ? { Series: series } : {}),
-      DocumentLines: lines.map((line) => ({
-        BaseType: PURCHASE_ORDER_OBJECT,
-        BaseEntry: order.DocEntry,
-        BaseLine: line.lineNum,
-        Quantity: line.quantity,
-        RequiredDate: today,
-      })),
-    };
+        let invoiceLink: string | null = null;
+        try {
+          const uploaded = await uploadInvoicePdfs(consecutive, files);
+          folder = uploaded.folder;
+          invoiceLink = uploaded.link;
+        } catch (error) {
+          console.error('OneDrive error creating a supplier invoice:', error);
+          return NextResponse.json(
+            {
+              error: 'No se pudo subir la factura a OneDrive. No se creó nada en SAP.',
+            },
+            { status: 502 }
+          );
+        }
 
-    let draft: { DocEntry: number; DocTotal?: number };
-    try {
-      draft = await sapPost<{ DocEntry: number; DocTotal?: number }>(sap, 'Drafts', payload);
-    } catch (error) {
-      const aboutAttachment = error instanceof SapError && /attach/i.test(error.message);
-      if (!aboutAttachment || payload.AttachmentEntry == null) throw error;
-      console.warn(`Invoices: SAP refused AttachmentEntry ${String(payload.AttachmentEntry)}; retrying without it.`, error.message);
-      delete payload.AttachmentEntry;
-      draft = await sapPost<{ DocEntry: number; DocTotal?: number }>(sap, 'Drafts', payload);
-    }
+        let attachmentEntry: number | undefined =
+          Number(order.AttachmentEntry) > 0 ? Number(order.AttachmentEntry) : undefined;
+        if (attachmentEntry != null) {
+          try {
+            await sapGet(sapSession, `Attachments2(${attachmentEntry})?$select=AbsoluteEntry`);
+          } catch (error) {
+            console.warn(
+              `Invoices: order ${order.DocEntry} has an invalid AttachmentEntry ${attachmentEntry}; the draft goes without it.`,
+              error
+            );
+            attachmentEntry = undefined;
+          }
+        }
 
-    await recordInvoiceDraft(companyId, draft.DocEntry, user.id, departmentId);
-    notifyInvoiceAuthorizers(
-      listInvoiceAuthorizers(companyId, { source: 'synerlink', id: departmentId }).then((list) => list.map((a) => a.email)),
-      {
-        companyId,
-        docEntry: draft.DocEntry,
-        invoiceNumber,
-        supplier: order.CardName ?? order.CardCode,
-        total: draft.DocTotal,
-        creatorEmail: user.email,
+        const today = todayBogota();
+        const payload: Record<string, unknown> = {
+          DocObjectCode: 'oPurchaseInvoices',
+          U_SEND_State: 'LA',
+          CardCode: order.CardCode,
+          ControlAccount: order.ControlAccount ?? undefined,
+          Comments: order.Comments ?? undefined,
+          JournalMemo: order.Comments ? String(order.Comments).slice(0, 50) : undefined,
+          DocDueDate: order.DocDueDate ?? undefined,
+          RequriedDate: order.RequriedDate ?? undefined,
+          AttachmentEntry: attachmentEntry,
+          U_SEND_Ane: order.U_SEND_Ane ?? undefined,
+          ...(await creatorHeader(companyId, user, department)),
+          U_SEND_InterComments: comments || undefined,
+          U_link_factura: invoiceLink ?? undefined,
+          U_consecutivo_drive: consecutive,
+          NumAtCard: invoiceNumber,
+          DiscountPercent: 0,
+          U_Autorizadores: SAPSEND_AUTHORIZERS,
+          ...(series != null ? { Series: series } : {}),
+          DocumentLines: lines.map((line) => ({
+            BaseType: PURCHASE_ORDER_OBJECT,
+            BaseEntry: order.DocEntry,
+            BaseLine: line.lineNum,
+            Quantity: line.quantity,
+            RequiredDate: today,
+          })),
+        };
+
+        let draft: { DocEntry: number; DocTotal?: number };
+        try {
+          draft = await sapPost<{ DocEntry: number; DocTotal?: number }>(sapSession, 'Drafts', payload);
+        } catch (error) {
+          const aboutAttachment = error instanceof SapError && /attach/i.test(error.message);
+          if (!aboutAttachment || payload.AttachmentEntry == null) throw error;
+          console.warn(
+            `Invoices: SAP refused AttachmentEntry ${String(payload.AttachmentEntry)}; retrying without it.`,
+            error.message
+          );
+          delete payload.AttachmentEntry;
+          draft = await sapPost<{ DocEntry: number; DocTotal?: number }>(sapSession, 'Drafts', payload);
+        }
+
+        await recordInvoiceDraft(companyId, draft.DocEntry, user.id, department);
+        notifyInvoiceAuthorizers(
+          listInvoiceAuthorizers(companyId, department).then((list) => list.map((a) => a.email)),
+          {
+            companyId,
+            docEntry: draft.DocEntry,
+            invoiceNumber,
+            supplier: order.CardName ?? order.CardCode,
+            total: draft.DocTotal,
+            creatorEmail: user.email,
+          }
+        );
+
+        return NextResponse.json({ docEntry: draft.DocEntry });
       }
     );
-
-    return NextResponse.json({ docEntry: draft.DocEntry });
   } catch (error) {
     if (folder) console.error(`Invoices: the PDFs stay in OneDrive ${folder} without a SAP draft.`);
+    if (error instanceof InvoiceLockError) {
+      return NextResponse.json({ error: error.message }, { status: error.busy ? 409 : 503 });
+    }
+    if (error instanceof DuplicateCheckError) return NextResponse.json({ error: error.message }, { status: 502 });
     if (error instanceof SapError) {
       console.error('SAP error creating a supplier invoice:', error.message);
       return NextResponse.json({ error: error.friendly || error.message }, { status: 502 });

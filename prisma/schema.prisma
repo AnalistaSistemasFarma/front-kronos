@@ -207,15 +207,17 @@ model PurchaseCompanyConfig {
 }
 
 /// Supplier invoice drafts created in SynerLink: who created each one (the creator cannot
-/// authorize it) and the SynerLink department written in U_SL_Dep. SAPSEND drafts have no row.
+/// authorize it) and its department (U_SL_Dep or U_SEND_Dep, see department_source). SAPSEND drafts have no row.
 /// No foreign keys on purpose. Script: prisma/manual/2026-12-22-supplier-invoice-draft-*.sql.
 model SupplierInvoiceDraft {
-  id              Int      @id @default(autoincrement())
-  company_id      Int
-  draft_doc_entry Int
-  created_by      String
-  department_id   Int
-  created_at      DateTime @default(now())
+  id                Int      @id @default(autoincrement())
+  company_id        Int
+  draft_doc_entry   Int
+  created_by        String
+  department_id     Int
+  /// Catalog of department_id: 'synerlink' (U_SL_Dep) or 'sapsend' (U_SEND_Dep).
+  department_source String   @db.VarChar(10)
+  created_at        DateTime @default(now())
 
   @@unique([company_id, draft_doc_entry], map: "supplier_invoice_draft_company_draft_key")
   @@map("supplier_invoice_draft")

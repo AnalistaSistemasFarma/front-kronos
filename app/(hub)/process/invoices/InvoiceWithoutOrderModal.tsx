@@ -38,7 +38,7 @@ import toast from 'react-hot-toast';
 import SapLookupInput from '../purchases/SapLookupInput';
 import PurchaseSearchModal from '../purchases/PurchaseSearchModal';
 import type { LookupOption } from '../../../../lib/purchases/lookups';
-import { InvoiceDepartmentField, InvoiceRecipients, useInvoiceDepartment } from './InvoiceDepartmentField';
+import { InvoiceAuthorizerField, InvoiceRecipients, useInvoiceAuthorizers } from './InvoiceDepartmentField';
 
 const LOOKUP_ENDPOINT = '/api/invoices/lookup';
 const SEARCH_ENDPOINT = '/api/invoices/search';
@@ -192,7 +192,7 @@ export default function InvoiceWithoutOrderModal({ opened, companyId, onClose, o
   const [search, setSearch] = useState<{ kind: SearchKind; lineKey: number | null; field: LookupField | null; q: string } | null>(null);
   const [focusKey, setFocusKey] = useState<number | null>(null);
   const [invalid, setInvalid] = useState<Set<string>>(new Set());
-  const department = useInvoiceDepartment(companyId, opened);
+  const routing = useInvoiceAuthorizers(companyId, opened);
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [comments, setComments] = useState('');
   const [files, setFiles] = useState<File[]>([]);
@@ -401,7 +401,7 @@ export default function InvoiceWithoutOrderModal({ opened, companyId, onClose, o
   if (!supplierCode || supplierInvalid) missing.push('elige el proveedor de la lista');
   if (lines.length === 0) missing.push('agrega al menos un artículo');
   if (badLine) missing.push(`línea ${badLine.i + 1}: ${badLine.problem}`);
-  if (department.problem) missing.push(department.problem);
+  if (routing.problem) missing.push(routing.problem);
   if (!invoiceNumber.trim()) missing.push('ingresa el número de la factura');
   if (!comments.trim()) missing.push('escribe un comentario');
   if (files.length === 0) missing.push('adjunta el PDF de la factura');
@@ -409,14 +409,15 @@ export default function InvoiceWithoutOrderModal({ opened, companyId, onClose, o
   const ready = missing.length === 0;
 
   const submit = async () => {
-    if (!ready || companyId == null || !department.department) return;
+    if (!ready || companyId == null || !routing.authorizer || !routing.department) return;
     setSubmitting(true);
     setSubmitError(null);
     try {
       const form = new FormData();
       form.set('companyId', String(companyId));
       form.set('cardCode', supplierCode);
-      form.set('departmentId', String(department.department.id));
+      form.set('authorizerId', routing.authorizer.id);
+      form.set('departmentId', String(routing.department.id));
       form.set('invoiceNumber', invoiceNumber.trim());
       form.set('comments', comments.trim());
       form.set(
@@ -680,11 +681,11 @@ export default function InvoiceWithoutOrderModal({ opened, companyId, onClose, o
             {totalsPaper}
 
             <div>
-              <Text fw={700}>3. Departamento, número de factura y comentarios</Text>
+              <Text fw={700}>3. Autorizador, número de factura y comentarios</Text>
             </div>
             <Grid>
               <Grid.Col span={{ base: 12, md: 5 }}>
-                <InvoiceDepartmentField state={department} />
+                <InvoiceAuthorizerField state={routing} />
               </Grid.Col>
               <Grid.Col span={{ base: 12, md: 3 }}>
                 <TextInput
@@ -798,11 +799,12 @@ export default function InvoiceWithoutOrderModal({ opened, companyId, onClose, o
                   </ScrollArea>
                   {totalsPaper}
 
-                  <Text fw={700}>2. Confirma el departamento</Text>
+                  <Text fw={700}>2. Confirma quién autoriza</Text>
                   <Text size='sm' c='dimmed'>
-                    La factura llega a los autorizadores de este departamento en el módulo de Autorizaciones.
+                    Elegiste a {routing.authorizer?.name ?? '—'}. La factura la podrán autorizar todos los autorizadores de este
+                    departamento en el módulo de Autorizaciones, no solo la persona elegida.
                   </Text>
-                  <InvoiceRecipients state={department} />
+                  <InvoiceRecipients departmentName={routing.department?.name ?? null} recipients={routing.recipients} />
                 </Stack>
               </Grid.Col>
               <Grid.Col span={{ base: 12, md: 5 }}>
