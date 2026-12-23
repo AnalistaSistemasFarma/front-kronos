@@ -118,7 +118,7 @@ export async function vincularCorreo(
   const conversationId = assertGraphId(entrada.conversationId, 'hilo');
   const acceso = await accesoCorreo(user);
   const prov = await proveedorDe(d, acceso);
-  const mensajes = await prov.hilo(conversationId, { imagenes: 'ninguna' });
+  const mensajes = await prov.hilo(conversationId);
   if (mensajes.length === 0) throw new LinkError('No se encontró el hilo en su buzón.', 404);
   await auditarLectura(d, acceso, { accion: 'LEER_HILO', conversationId, detalle: `Proyectos: vincular al proyecto ${project.idProject}` }, ip).catch(() => null);
 

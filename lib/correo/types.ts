@@ -109,8 +109,8 @@ export interface MailProvider {
   perfil(): Promise<{ correo: string }>;
   carpetas(): Promise<Carpeta[]>;
   mensajes(filtros: FiltrosBandeja, cursor?: string | null): Promise<PaginaMensajes>;
-  /** Hilo en una consulta. `imagenes: 'desplegados'` baja además las imágenes cid del último y los no leídos. */
-  hilo(conversationId: string, opciones?: { imagenes?: 'desplegados' | 'ninguna' }): Promise<MensajeCompleto[]>;
+  /** Thread in one request, without the bytes of its inline images (imagenesPendientes says which messages have them). */
+  hilo(conversationId: string): Promise<MensajeCompleto[]>;
   /** Imágenes incrustadas (cid) de un mensaje como data: URI. Opcional (el simulado no las tiene). */
   imagenesCid?(mensajeId: string): Promise<Record<string, string>>;
   mensaje(id: string): Promise<MensajeCompleto>;

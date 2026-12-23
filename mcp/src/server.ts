@@ -28,6 +28,7 @@ export const KNOWN_TOOLS: ReadonlySet<string> = new Set([
   ...TOOL_CAPABILITIES.ticketCreate,
   ...TOOL_CAPABILITIES.ticketResolve,
   ...TOOL_CAPABILITIES.dashboards,
+  ...TOOL_CAPABILITIES.chatApproval,
 ]);
 
 /**
