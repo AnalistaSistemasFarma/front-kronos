@@ -119,6 +119,13 @@ function forward(req, res, attempt) {
       }, 300);
       return;
     }
+    // The app closes idle keep-alive sockets after 5 s. If it does so just as one is reused, the request never
+    // got an answer: send it again (a 502 on a script leaves the page blank). Only on a reused socket, only
+    // without a body, and not when the browser itself left.
+    if (!res.headersSent && !res.destroyed && err.code === 'ECONNRESET' && upstream.reusedSocket && sinCuerpo && attempt < 3) {
+      forward(req, res, attempt + 1);
+      return;
+    }
     if (!res.headersSent) {
       res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
       res.end(`SynerLink (${LABEL}): la aplicacion no responde`);
