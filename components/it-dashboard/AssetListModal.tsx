@@ -26,6 +26,7 @@ import {
   hasActiveFilters,
   type AssetColumnFilters,
 } from '../../lib/it-dashboard/listFilters';
+import { ageBand, bogotaToday, type AgeBand } from '../../lib/it-dashboard/assetAge';
 import AssetDetailModal from './AssetDetailModal';
 import { formatDate, formatNumber, statusColor, text } from './assetFormat';
 
@@ -41,12 +42,15 @@ export default function AssetListModal({
   opened,
   title,
   query,
+  ageBandFilter = null,
   onClose,
 }: {
   opened: boolean;
   title: string;
   /** Query string for /api/it-dashboard/assets (company, type, includeRetired). */
   query: string;
+  /** Shows only the assets of one color of the age traffic light (2026-12-23). */
+  ageBandFilter?: AgeBand | null;
   onClose: () => void;
 }) {
   const [data, setData] = useState<AssetListResponse | null>(null);
@@ -79,7 +83,12 @@ export default function AssetListModal({
     };
   }, [opened, query]);
 
-  const rows = useMemo(() => data?.assets ?? [], [data]);
+  const rows = useMemo(() => {
+    const all = data?.assets ?? [];
+    if (!ageBandFilter) return all;
+    const today = bogotaToday();
+    return all.filter((a) => ageBand(a.purchaseDate, today) === ageBandFilter);
+  }, [data, ageBandFilter]);
   const filtered = useMemo(() => filterAssetRows(rows, filters), [rows, filters]);
   const categoryOptions = useMemo(() => columnOptions(rows, 'subtype'), [rows]);
   const statusOptions = useMemo(() => columnOptions(rows, 'status'), [rows]);

@@ -36,3 +36,5 @@ export function isExcludedAssetType(type: string | null | undefined): boolean {
 
 /** Max rows returned by the drill-down list. */
 export const IT_DASHBOARD_LIST_LIMIT = 2000;
+/** Limit of the age traffic light: the list is newest first, so a low limit would hide the oldest assets. */
+export const IT_DASHBOARD_FULL_LIMIT = 20000;
