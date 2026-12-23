@@ -7,6 +7,9 @@ const DEFAULT_DSN =
 export const SENTRY_DSN = process.env.NEXT_PUBLIC_SENTRY_DSN ?? DEFAULT_DSN;
 
 // Produccion corre en el puerto 3003 (serfarma05, groupsharedservices.farmalogica.com);
+// with blue/green the app listens on 3041 (A) or 3042 (B) behind the proxy on 3003. Without them the
+// production server reported its errors as "testing".
+const PRODUCTION_PORTS = new Set(['3003', '3041', '3042']);
 // pruebas en el 3030 (.230 + tunel). En local (next dev) queda "development".
 export function sentryEnvironment(): string {
   if (process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT) return process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
@@ -14,7 +17,7 @@ export function sentryEnvironment(): string {
   if (typeof window !== 'undefined') {
     return window.location.hostname === 'groupsharedservices.farmalogica.com' ? 'production' : 'testing';
   }
-  return process.env.PORT === '3003' ? 'production' : 'testing';
+  return PRODUCTION_PORTS.has(process.env.PORT ?? '') ? 'production' : 'testing';
 }
 
 // Pruebas puede mandar a un proyecto aparte de Sentry si se define
@@ -103,7 +106,11 @@ const IGNORED_SPANS = [
 ];
 
 const environment = sentryEnvironment();
-const tracesRate = environment === 'testing' ? TRACES_RATE_TESTING : TRACES_RATE_PRODUCTION;
+// The server keeps the 1 % it has been using since blue/green: 10 % would multiply its spans (see the quota above).
+export function tracesRateFor(env: string, inBrowser: boolean): number {
+  return env === 'testing' || !inBrowser ? TRACES_RATE_TESTING : TRACES_RATE_PRODUCTION;
+}
+const tracesRate = tracesRateFor(environment, typeof window !== 'undefined');
 
 // Opciones comunes: sin PII (mensajes del chat, adjuntos y datos de usuarios no
 // se envian), sin session replay y con muestreo bajo de trazas.

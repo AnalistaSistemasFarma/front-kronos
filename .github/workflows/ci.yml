@@ -193,6 +193,10 @@ jobs:
   front-e2e:
     name: Front — build and e2e (shard ${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
+    env:
+      # Empty = Sentry off. The e2e run has no database: its expected connection errors
+      # reached Sentry as if they came from the testing server (1,500+ events).
+      NEXT_PUBLIC_SENTRY_DSN: ''
     strategy:
       fail-fast: false
       matrix:
