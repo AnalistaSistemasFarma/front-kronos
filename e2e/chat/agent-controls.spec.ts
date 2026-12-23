@@ -65,6 +65,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     await expect(page.getByTestId('agent-rule')).toHaveCount(1);
     expect(saved[0]).toMatchObject({ effect: 'deny', person: '*', target_kind: 'all' });
 
+    await page.getByLabel('Correo de la persona').fill(OWNER);
     await page.getByTestId('agent-test-run').click();
     await expect(page.getByTestId('agent-test-result')).toContainText('Bloqueado');
     await expect(page.getByTestId('agent-test-result')).toContainText('regla 1');
