@@ -85,7 +85,7 @@ export default function MeetingRecorderBar() {
         <Group gap={6} wrap='nowrap' justify='flex-end'>
           {buttons.map((b) =>
             wide ? (
-              <Button key={b.key} size='compact-sm' variant={b.key === 'stop' ? 'filled' : 'light'} color={b.color} leftSection={b.icon} onClick={b.onClick} disabled={b.disabled} aria-label={b.label}>
+              <Button key={b.key} size='compact-sm' style={{ flex: '0 0 auto' }} variant={b.key === 'stop' ? 'filled' : 'light'} color={b.color} leftSection={b.icon} onClick={b.onClick} disabled={b.disabled} aria-label={b.label}>
                 {b.short}
               </Button>
             ) : (

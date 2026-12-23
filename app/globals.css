@@ -3246,7 +3246,7 @@ html[data-mantine-color-scheme='dark'] .sl-pensando {
   pointer-events: none;
 }
 .floating-session-bar {
-  max-width: min(440px, 100%);
+  max-width: min(480px, 100%);
   pointer-events: auto;
 }
 
