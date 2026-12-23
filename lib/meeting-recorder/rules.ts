@@ -53,6 +53,48 @@ export const MAX_ACTIVE_PER_USER = 2;
 /** The retention job of the server deletes the audio files this many days after the last chunk. */
 export const AUDIO_RETENTION_DAYS = 30;
 
+/**
+ * Recorded time, from what the server has: chunks of ~30 s. It never counts the time a page was closed or
+ * the microphone was lost, which the wall clock does.
+ */
+export function estimateRecordedMs(r: { chunk_count: number; started_at: Date; last_chunk_at: Date | null }, now: Date): number {
+  const wall = Math.max(0, (r.last_chunk_at ?? now).getTime() - r.started_at.getTime() + CHUNK_INTERVAL_MS);
+  return Math.min(MAX_RECORDING_MS, wall, r.chunk_count * CHUNK_INTERVAL_MS);
+}
+
+/* ───────────────────────────── Recordings without sound ───────────────────────────── */
+
+export const SILENT_RECORDING_ERROR = 'No se captó sonido en la grabación. No se generó transcripción ni resumen.';
+
+/** What Whisper invents, over and over, when it gets silence. */
+const SILENCE_PHRASES = new Set(['', 'gracias', 'muchas gracias', 'gracias por ver el video', 'gracias por ver', 'suscribete', 'subtitulos realizados por la comunidad de amara org', 'subtitulos por la comunidad de amara org']);
+
+/** A transcript that is only silence: empty, or nothing but the phrases Whisper repeats on silence. */
+export function isSilentTranscript(text: string, segments: TranscriptSegment[]): boolean {
+  if (segments.length === 0) return text.trim() === '';
+  if (segments.length < 3) return false;
+  return segments.every((s) =>
+    SILENCE_PHRASES.has(
+      s.text
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z ]+/g, ' ')
+        .replace(/ +/g, ' ')
+        .trim()
+    )
+  );
+}
+
+/** Notice left in the conversation instead of the transcript. The assistant is not asked for anything. */
+export function silentRecordingNotice(title: string, durationMs: number | null): string {
+  return (
+    `🔇 **No se captó sonido en la grabación ${title}**${durationMs !== null ? ` (${formatElapsed(durationMs)})` : ''}. ` +
+    'Por eso no hay transcripción y no se pidió el resumen al asistente. ' +
+    'Antes de grabar de nuevo, revise que el micrófono correcto esté seleccionado y sin silenciar y, si incluye el audio de la reunión, que haya compartido la pestaña con audio.'
+  );
+}
+
 /** Why a meeting cannot be deleted right now (null = it can). Shared by the server and the list. */
 export function deleteBlockedReason(status: MeetingStatus): string | null {
   if (status === 'recording') return 'No se puede borrar mientras se está grabando. Primero detenga la grabación.';

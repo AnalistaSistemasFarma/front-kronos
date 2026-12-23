@@ -133,6 +133,8 @@ export default defineConfig({
         'lib/chat/visor.ts',
         // Voice call in the background (2026-11-25): app-level session rules.
         'lib/chat/voice-call-session.ts',
+        // Meeting recording in the background (2026-12-23): app-level session rules.
+        'lib/meeting-recorder/recorder-session.ts',
         'app/api/chat/attachments/[[]id]/vista/route.ts',
         // Ventas (2026-10-30): máquina de estados y motor de reglas de la oferta de venta.
         'lib/sales/states.ts',

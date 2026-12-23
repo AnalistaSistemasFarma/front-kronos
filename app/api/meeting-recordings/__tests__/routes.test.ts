@@ -14,6 +14,8 @@ const m = vi.hoisted(() => ({
   appendChunk: vi.fn(),
   claimNextJob: vi.fn(),
   completeJob: vi.fn(),
+  closeSilentJob: vi.fn(),
+  keepRecordingAlive: vi.fn(),
   failJob: vi.fn(),
   postTranscriptToAgent: vi.fn(),
 }));
@@ -46,6 +48,8 @@ vi.mock('../../../../lib/meeting-recorder/service', async () => {
     appendChunk: m.appendChunk,
     claimNextJob: m.claimNextJob,
     completeJob: m.completeJob,
+    closeSilentJob: m.closeSilentJob,
+    keepRecordingAlive: m.keepRecordingAlive,
     failJob: m.failJob,
     postTranscriptToAgent: m.postTranscriptToAgent,
     dtoOf: (r: { id_recording: number }) => ({ id: r.id_recording }),
@@ -62,6 +66,7 @@ import { GET as listGET, POST as createPOST } from '../route';
 import { DELETE as recordingDELETE } from '../[id]/route';
 import { DELETE as showDELETE, PUT as dismissPUT } from '../[id]/dismissal/route';
 import { MeetingRecorderError } from '../../../../lib/meeting-recorder/service';
+import { POST as keepalivePOST } from '../[id]/keepalive/route';
 import { PUT as chunkPUT } from '../[id]/chunks/route';
 import { POST as claimPOST } from '../worker/claim/route';
 import { POST as resultPOST } from '../worker/[id]/result/route';
@@ -151,6 +156,18 @@ describe('delete and remove from the chat', () => {
   });
 });
 
+describe('keepalive', () => {
+  it('needs a session and is owner-only', async () => {
+    m.resolveSessionUser.mockResolvedValue(null);
+    expect(((await keepalivePOST(new Request('http://x'), params('7'))) as Response).status).toBe(401);
+    m.resolveSessionUser.mockResolvedValue(user);
+    m.loadRecordingForUser.mockResolvedValue({ recording: { id_recording: 7 } });
+    m.keepRecordingAlive.mockResolvedValue(true);
+    expect(await ((await keepalivePOST(new Request('http://x'), params('7'))) as Response).json()).toEqual({ alive: true });
+    expect(m.loadRecordingForUser).toHaveBeenCalledWith(user, 7, { ownerOnly: true });
+  });
+});
+
 describe('worker routes', () => {
   const auth = { authorization: `Bearer ${TOKEN}`, 'x-worker-id': 'horus' };
 
@@ -177,6 +194,17 @@ describe('worker routes', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, summaryPosted: true });
     expect(m.completeJob).toHaveBeenCalledWith(7, 'horus', expect.objectContaining({ text: 'Hola', language: 'es' }));
+
+    m.completeJob.mockClear();
+    m.postTranscriptToAgent.mockClear();
+    const thanks = [0, 30, 60].map((start) => ({ start, end: start + 30, text: 'Gracias.' }));
+    for (const body of [{ silent: true }, { text: 'Gracias. Gracias. Gracias.', segments: thanks }]) {
+      const silent = await resultPOST(new Request('http://x/api/meeting-recordings/worker/7/result', { method: 'POST', headers: auth, body: JSON.stringify(body) }), params('7'));
+      expect(await silent.json()).toMatchObject({ ok: true, summaryPosted: false });
+    }
+    expect(m.closeSilentJob).toHaveBeenCalledTimes(2);
+    expect(m.completeJob).not.toHaveBeenCalled();
+    expect(m.postTranscriptToAgent).not.toHaveBeenCalled();
 
     await resultPOST(new Request('http://x/api/meeting-recordings/worker/7/result', { method: 'POST', headers: auth, body: JSON.stringify({ error: 'ffmpeg' }) }), params('7'));
     expect(m.failJob).toHaveBeenCalledWith(7, 'horus', 'ffmpeg');

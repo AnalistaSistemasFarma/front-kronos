@@ -16,7 +16,7 @@ const mmss = (ms: number) => {
  * 39354): visible in every SynerLink section while the call is active, so the
  * person can keep working and still mute, hang up or go back to the chat.
  * If the call drops while the person is elsewhere, it stays with the reason
- * until dismissed.
+ * until dismissed. Placed by <FloatingSessionBars>.
  */
 export default function VoiceCallBar() {
   const call = useVoiceCall();
@@ -45,7 +45,7 @@ export default function VoiceCallBar() {
       withBorder
       px='sm'
       py={6}
-      style={{ position: 'fixed', right: 16, bottom: 'calc(96px + env(safe-area-inset-bottom))', zIndex: 400, maxWidth: 'calc(100vw - 32px)' }}
+      className='floating-session-bar'
     >
       <Group gap='xs' wrap='nowrap'>
         <span

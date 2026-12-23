@@ -39,6 +39,7 @@ import { spawn } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { audibleSeconds, isAudible } from './silence.mjs';
 
 const args = process.argv.slice(2);
 const once = args.includes('--once');
@@ -191,6 +192,7 @@ async function processJob(job) {
   try {
     const all = [];
     let offset = 0;
+    let sound = false;
     for (const seg of job.segments) {
       const ext = String(job.mimeType).includes('mp4') ? 'm4a' : 'webm';
       const src = path.join(dir, `seg-${seg.segment}.${ext}`);
@@ -199,9 +201,18 @@ async function processJob(job) {
       // -fflags +genpts/+igndts: chunk concatenation of a MediaRecorder stream can carry odd timestamps.
       await run(cfg.ffmpeg, ['-nostdin', '-y', '-loglevel', 'error', '-fflags', '+genpts+igndts', '-i', src, '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', wav], { timeoutMs: 30 * 60_000 });
       const dur = await durationOf(wav);
-      const parts = await transcribe(wav, dir);
+      // Whisper invents text («Gracias.») on silence: a segment without sound is not transcribed.
+      const audible = await audibleSeconds(wav);
+      const parts = isAudible(audible, dur) ? await transcribe(wav, dir) : [];
+      if (isAudible(audible, dur)) sound = true;
+      else log(`trabajo ${job.id}: segmento ${seg.segment} sin sonido (${audible.toFixed(1)} s audibles de ${Math.round(dur)} s)`);
       for (const p of parts) all.push({ start: p.start + offset, end: p.end + offset, text: p.text });
       offset += dur;
+    }
+    if (!sound) {
+      await api('POST', `/api/meeting-recordings/worker/${job.id}/result`, { silent: true, text: '', segments: [], model: modelName(), processingMs: Date.now() - started });
+      log(`trabajo ${job.id}: grabación sin sonido; se avisó en la conversación`);
+      return;
     }
     const text = all.map((s) => s.text).join(' ').replace(/\s+/g, ' ').trim();
     const r = await api('POST', `/api/meeting-recordings/worker/${job.id}/result`, {
