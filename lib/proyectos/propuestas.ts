@@ -16,9 +16,11 @@ import { prisma } from '../prisma';
 import { capabilitiesFor } from '../chat/projects-rules';
 import { eligibleProjectUsers, type ProjectAccess, type ProjectUser } from '../chat/projects';
 import { quitarVinculo, vincularSolicitud } from '../chat/projects-links';
-import type { PropuestaDto } from './tipos';
+import type { FileProposalDto, PropuestaDto } from './tipos';
 import { crearConversacionProyecto, errorDeProyecto, invitarMiembros, ProyectoError } from './acciones';
 import { crearTarea, editarTarea, miembroPorReferencia, registrarEvento } from './cronograma';
+import { organizeProjectFiles, planFilesOrganize, planProblem } from './file-organize';
+import type { FilesOrganizePayload } from './file-proposal-rules';
 import {
   MAX_PENDING_PROPOSALS,
   MAX_PROPOSALS_PER_TURN,
@@ -44,14 +46,48 @@ async function vencerPendientes(idProject: number): Promise<void> {
   });
 }
 
-/** Propuestas PENDIENTES del proyecto tal como las ve esta persona. */
+/** Saved payload of a file proposal, or null when it is not valid. */
+function filePayload(raw: string): FilesOrganizePayload | null {
+  try {
+    const v = validarPropuesta(JSON.parse(raw), ['files_organize']);
+    return v.ok && v.value.kind === 'files_organize' ? v.value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Pending file proposals for the Files tab, each with the exact changes it would make right now:
+ * the person must see every move before confirming.
+ */
+export async function pendingFileProposals(user: ProjectUser, project: ProjectAccess): Promise<FileProposalDto[]> {
+  const rows = await pendingRows(project.idProject, 'files_organize');
+  const cards = await proposalCards(user, project, rows);
+  const payloads = rows.map((r) => filePayload(r.payload));
+  const plans = await planFilesOrganize(project.idProject, payloads.map((p) => p ?? { kind: 'files_organize', folders: [], moves: [] }));
+  return cards.map((card, i) => ({
+    ...card,
+    newFolders: plans[i].newFolders,
+    moves: plans[i].moves.map(({ fileName, from, to }) => ({ fileName, from, to })),
+    problem: payloads[i] ? planProblem(plans[i]) : 'La propuesta no es válida.',
+  }));
+}
+
+/** Pending proposals of the schedule as this person sees them (the file ones go in the Files tab). */
 export async function propuestasPendientes(user: ProjectUser, project: ProjectAccess): Promise<PropuestaDto[]> {
-  await vencerPendientes(project.idProject);
-  const filas = await prisma.chatProjectProposal.findMany({
-    where: { id_project: project.idProject, status: 'pendiente' },
+  return proposalCards(user, project, await pendingRows(project.idProject, { not: 'files_organize' }));
+}
+
+async function pendingRows(idProject: number, kind: string | { not: string }) {
+  await vencerPendientes(idProject);
+  return prisma.chatProjectProposal.findMany({
+    where: { id_project: idProject, status: 'pendiente', kind },
     orderBy: { id_proposal: 'asc' },
     take: MAX_PENDING_PROPOSALS,
   });
+}
+
+async function proposalCards(user: ProjectUser, project: ProjectAccess, filas: Awaited<ReturnType<typeof pendingRows>>): Promise<PropuestaDto[]> {
   if (filas.length === 0) return [];
   const [agentes, personas] = await Promise.all([
     prisma.agent.findMany({ where: { id_agent: { in: [...new Set(filas.map((f) => f.id_agent))] } }, select: agenteMini }),
@@ -97,9 +133,9 @@ export async function propuestasPendientes(user: ProjectUser, project: ProjectAc
 /* ───────────────────────────── Desde el puente ───────────────────────────── */
 
 /**
- * Propuestas que el modelo de una conversación DEL PROYECTO dejó en
- * ./trabajo/propuestas-cronograma.json. La ruta ya validó la llave del puente
- * y la conversación (assertAgentProjectConversation). Solo tareas.
+ * Proposals that the model of a PROJECT conversation left in
+ * ./trabajo/propuestas-cronograma.json. The route already checked the bridge key
+ * and the conversation (assertAgentProjectConversation). Only tasks and files.
  */
 export async function crearPropuestasDelPuente(
   conv: { id: number; idProject: number },
@@ -130,6 +166,16 @@ export async function crearPropuestasDelPuente(
         continue;
       }
       titulo = t.title;
+    }
+    if (v.value.kind === 'files_organize') {
+      const [plan] = await planFilesOrganize(conv.idProject, [v.value]);
+      const error = plan.missing.length
+        ? `El archivo #${plan.missing[0]} no es de este proyecto.`
+        : (planProblem(plan) ?? (plan.moves.length === 0 && plan.newFolders.length === 0 ? 'Los archivos ya están organizados así.' : null));
+      if (error) {
+        rechazadas.push({ indice: i, error });
+        continue;
+      }
     }
     if (cupo <= 0) {
       rechazadas.push({ indice: i, error: `El proyecto ya tiene ${MAX_PENDING_PROPOSALS} propuestas pendientes.` });
@@ -237,6 +283,8 @@ async function ejecutar(user: ProjectUser, project: ProjectAccess, payload: Payl
       const r = await invitarMiembros(user, project, [u.id], payload.role);
       return r.added === 0 ? 'Esa persona ya era miembro.' : `${u.name} agregada como ${payload.role === 'reader' ? 'lector' : 'editor'}.`;
     }
+    case 'files_organize':
+      return organizeProjectFiles(user, project, payload, { via, idAgent, note: nota });
   }
 }
 
@@ -305,7 +353,8 @@ export async function confirmarPropuesta(user: ProjectUser, project: ProjectAcce
     await contarEnElChat(p, user, `✅ Confirmé la propuesta #${p.id_proposal} en el proyecto ${project.name}: ${p.summary}. ${resultado}`);
     return { resultado };
   } catch (err) {
-    // Nada se ejecutó (cada acción es todo o nada): vuelve a pendiente para corregir o rechazar.
+    // Back to pending, to fix or reject it. Each action is all or nothing, except organizing files:
+    // what already moved stays, and confirming again only does the rest.
     const e = errorDeProyecto(err);
     await prisma.chatProjectProposal
       .update({ where: { id_proposal: p.id_proposal }, data: { status: 'pendiente', decided_by: null, decided_at: null, result: (e?.error ?? 'Error inesperado').slice(0, 500) } })

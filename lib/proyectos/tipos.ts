@@ -348,6 +348,15 @@ export interface PropuestaDto {
   motivo: string | null;
 }
 
+/** Pending proposal to organize the files, with the changes it would make right now. */
+export interface FileProposalDto extends PropuestaDto {
+  newFolders: string[];
+  /** Folder null = the root of the project. */
+  moves: { fileName: string; from: string | null; to: string | null }[];
+  /** Why it cannot be confirmed as it is (e.g. a repeated name), or null. */
+  problem: string | null;
+}
+
 export interface CronogramaDto {
   /** Hoy en Bogotá (AAAA-MM-DD): la línea roja del Gantt. */
   hoy: string;

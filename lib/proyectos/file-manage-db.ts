@@ -57,6 +57,16 @@ function touchProject(tx: Prisma.TransactionClient, idProject: number) {
   return tx.chatProject.update({ where: { id_project: idProject }, data: { updated_at: new Date() } });
 }
 
+/** Who asked for the change: the page, or an agent proposal that a person confirmed. */
+export interface FileChangeOrigin {
+  via: 'web' | 'puente' | 'mcp';
+  idAgent: number | null;
+  /** Added to the audit detail, e.g. "propuesta #12 de Orus, confirmada". */
+  note?: string;
+}
+const FROM_PAGE: FileChangeOrigin = { via: 'web', idAgent: null };
+const withNote = (detail: string, origin: FileChangeOrigin) => (origin.note ? `${detail} (${origin.note})` : detail);
+
 export interface FileChangeResult {
   id: number;
   fileName: string;
@@ -73,7 +83,8 @@ export async function updateProjectFile(
   project: ProjectAccess,
   rawFileId: string,
   raw: unknown,
-  drive: ProjectDrive = graphProjectDrive
+  drive: ProjectDrive = graphProjectDrive,
+  origin: FileChangeOrigin = FROM_PAGE
 ): Promise<FileChangeResult> {
   assertCanModify(project);
   const idFile = Number.parseInt(rawFileId, 10);
@@ -139,7 +150,8 @@ export async function updateProjectFile(
           detail: `Cambió el nombre del archivo "${file.file_name}" a "${name}".`,
           changes: { fileName: [file.file_name, name] },
           idUser: user.id,
-          via: 'web',
+          idAgent: origin.idAgent,
+          via: origin.via,
         });
       }
       if (moved) {
@@ -148,10 +160,11 @@ export async function updateProjectFile(
           entity: 'file',
           idEntity: file.id_project_file,
           action: 'move',
-          detail: `Movió el archivo "${name}" de ${folderLabel(file.folder_path)} a ${folderLabel(folder)}.`,
+          detail: withNote(`Movió el archivo "${name}" de ${folderLabel(file.folder_path)} a ${folderLabel(folder)}.`, origin),
           changes: { folder: [file.folder_path ?? null, folder] },
           idUser: user.id,
-          via: 'web',
+          idAgent: origin.idAgent,
+          via: origin.via,
         });
       }
       await touchProject(tx, project.idProject);
@@ -166,7 +179,13 @@ export async function updateProjectFile(
 /* ───────────────────────────── Folders ───────────────────────────── */
 
 /** Creates a folder (and its parents). 409 when it already exists. */
-export async function createProjectFolder(user: ProjectUser, project: ProjectAccess, rawPath: unknown, drive: ProjectDrive = graphProjectDrive): Promise<{ path: string }> {
+export async function createProjectFolder(
+  user: ProjectUser,
+  project: ProjectAccess,
+  rawPath: unknown,
+  drive: ProjectDrive = graphProjectDrive,
+  origin: FileChangeOrigin = FROM_PAGE
+): Promise<{ path: string }> {
   assertCanModify(project);
   const path = parseFolder(rawPath);
   if (!path) throw new ProyectoError('Escriba el nombre de la carpeta.', 400);
@@ -178,10 +197,11 @@ export async function createProjectFolder(user: ProjectUser, project: ProjectAcc
       entity: 'file',
       idEntity: null,
       action: 'folder_create',
-      detail: `Creó la carpeta ${path}.`,
+      detail: withNote(`Creó la carpeta ${path}.`, origin),
       changes: { folder: [null, path] },
       idUser: user.id,
-      via: 'web',
+      idAgent: origin.idAgent,
+      via: origin.via,
     });
     await touchProject(tx, project.idProject);
   });

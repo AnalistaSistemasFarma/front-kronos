@@ -18,6 +18,7 @@
  *
  * Todo lo de aquí es puro o recibe sus dependencias, para las pruebas (test/openclaw.test.mjs).
  */
+import { filesProposalRule } from './project-files.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { constants as FS, copyFileSync, existsSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
@@ -380,6 +381,7 @@ export function textoEncabezadoOpenclaw({ agente, enfoque = null, contexto, ruta
     `- Trabaje SOLO con la carpeta de este proyecto (${rutas.proyecto}). No abra carpetas de otros proyectos ni de otras conversaciones.`,
     `- Para entregar un archivo: créelo en ${rutas.trabajo}/ y, al final de su respuesta, escriba una línea sola \`MEDIA:${rutas.trabajo}/nombre.ext\` por archivo (máximo ${MAX_ADJUNTOS}, 25 MB, extensiones ${EXT_PERMITIDAS.join(', ')}).${archivar ? ' Lo que adjunte queda además en la pestaña Archivos del proyecto.' : ''}${outbox ? ' Si lo dejó en su outbox, también sirve.' : ''}`,
     `- El cronograma no lo cambia usted: si conviene crear o cambiar una tarea, escriba ${path.join(rutas.trabajo, ARCHIVO_PROPUESTAS)} con una lista JSON como [{"kind":"tarea_crear","tarea":{"title":"…","startDate":"AAAA-MM-DD","endDate":"AAAA-MM-DD","responsable":"miembro","status":"pendiente"}}] o [{"kind":"tarea_editar","idTask":12,"tarea":{"status":"en_curso","progress":40}}] (máx. 10). Queda pendiente hasta que un dueño o editor la confirme; dígalo así.`,
+    filesProposalRule({ listPath: rutas.projectFiles, proposalsPath: path.join(rutas.trabajo, ARCHIVO_PROPUESTAS) }),
     ...(bloquePdf ? [bloquePdf] : []),
     // Código (2026-11-06, openclaw/codigo.mjs): solo con perfil desarrollo y nivel desarrollo en el proyecto.
     ...(bloqueCodigo ? [bloqueCodigo] : ['- En este proyecto no hay código, repositorios ni pases: no los ofrezca.']),
