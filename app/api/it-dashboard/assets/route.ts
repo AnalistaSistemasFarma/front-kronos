@@ -3,13 +3,14 @@ import { NextResponse } from 'next/server';
 import { authOptions } from '../../auth/[...nextauth]/route';
 import { canViewItDashboard } from '../../../../lib/it-dashboard/access';
 import { parseItDashboardFilters, parseTypeFilter } from '../../../../lib/it-dashboard/aggregate';
-import { IT_DASHBOARD_LIST_LIMIT } from '../../../../lib/it-dashboard/constants';
+import { IT_DASHBOARD_FULL_LIMIT, IT_DASHBOARD_LIST_LIMIT } from '../../../../lib/it-dashboard/constants';
 import { loadItAssetList } from '../../../../lib/it-dashboard/db';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * GET /api/it-dashboard/assets?company=&type=&includeRetired=
+ * GET /api/it-dashboard/assets?company=&type=&includeRetired=&full=1
+ * full=1 raises the row limit (age traffic light, 2026-12-23).
  * Dashboard TI drill-down: the assets behind a company / asset type tile.
  * Requires the /process/help-desk/it-dashboard subprocess.
  */
@@ -27,9 +28,12 @@ export async function GET(req: Request) {
     const { companyId, includeRetired } = parseItDashboardFilters(params);
     const typeId = parseTypeFilter(params);
 
-    const assets = await loadItAssetList({ companyId, typeId, includeRetired });
+    const full = params.get('full') === '1';
+    const limit = full ? IT_DASHBOARD_FULL_LIMIT : IT_DASHBOARD_LIST_LIMIT;
+
+    const assets = await loadItAssetList({ companyId, typeId, includeRetired, ...(full ? { limit } : {}) });
     return NextResponse.json(
-      { assets, limit: IT_DASHBOARD_LIST_LIMIT, truncated: assets.length >= IT_DASHBOARD_LIST_LIMIT },
+      { assets, limit, truncated: assets.length >= limit },
       { headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (err) {
