@@ -72,7 +72,7 @@ export function BasePolicyList({ catalog, rules, person, switches }: { catalog: 
             </Accordion.Control>
             <Accordion.Panel>
               <Stack gap='md'>
-                <PermissionSwitch switches={switches} label={`Toda el área: ${group.label}`} kind='group' target={group.id} />
+                {!switches.readOnly && <PermissionSwitch switches={switches} label={`Toda el área: ${group.label}`} kind='group' target={group.id} />}
                 {tools.map((tool) => (
                   <div key={tool.name}>
                     <Group justify='space-between' gap='xs' align='flex-start'>
@@ -91,8 +91,8 @@ export function BasePolicyList({ catalog, rules, person, switches }: { catalog: 
                         ))}
                       </Stack>
                     </Group>
-                    {offers(catalog, person, tool) && <PermissionSwitch switches={switches} label={tool.label} kind='tool' target={tool.name} short />}
-                    {byCompany(tool) && offers(catalog, person, tool) && (
+                    {!switches.readOnly && offers(catalog, person, tool) && <PermissionSwitch switches={switches} label={tool.label} kind='tool' target={tool.name} short />}
+                    {!switches.readOnly && byCompany(tool) && offers(catalog, person, tool) && (
                       <Group gap={6} mt={6}>
                         {catalog.companies
                           .filter((company) => evaluateBase(catalog, { person, tool: tool.name, company }).effect !== 'deny')

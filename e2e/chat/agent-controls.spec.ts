@@ -108,7 +108,8 @@ test('agent controls: the assignable permission only looks', async ({ page, cont
   await simulate(page, false);
   await page.goto('/process/chat/controls');
   await expect(page.getByTestId('agent-controls-role')).toContainText('Usted puede ver los controles');
-  await expect(page.getByTestId('grid-erp-OLP')).toBeDisabled();
+  await expect(page.getByTestId('grid-erp-OLP')).toHaveText('Activo');
+  await expect(page.locator('[data-testid^="switch-"]')).toHaveCount(0);
   await expect(page.getByTestId('agent-enabled')).toBeDisabled();
   await expect(page.getByTestId('agent-rule-new')).toHaveCount(0);
 });

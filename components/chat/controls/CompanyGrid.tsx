@@ -1,6 +1,6 @@
 'use client';
 
-import { Card, Stack, Switch, Table, Text, Title, Tooltip } from '@mantine/core';
+import { Badge, Card, Stack, Switch, Table, Text, Title, Tooltip } from '@mantine/core';
 import { byCompany, evaluateBase, type Catalog } from '../../../lib/agent-controls/engine';
 import { companyLabel } from '../../../lib/agent-controls/wording';
 import type { Switches } from './useSwitches';
@@ -24,6 +24,13 @@ export function CompanyGrid({ catalog, person, switches }: { catalog: Catalog; p
     const { on, lockedBy } = switches.state(scope);
     const label = `${group ? group.label : 'Toda la empresa'}, ${companyLabel(company)}`;
     const partial = on && offered.some((t) => !switches.state({ target_kind: 'tool', target: t.name, company }).on);
+    if (switches.readOnly) {
+      return (
+        <Badge size='sm' tt='none' variant='light' color={partial ? 'orange' : on ? 'green' : 'red'} data-testid={`grid-${group?.id ?? 'all'}-${company}`}>
+          {partial ? 'Parcial' : on ? 'Activo' : 'Revocado'}
+        </Badge>
+      );
+    }
     return (
       <Tooltip label={lockedBy ?? (partial ? 'Hay funciones revocadas dentro de esta área.' : on ? 'Revocar' : 'Restaurar')} withArrow>
         <Stack gap={2} align='center'>
@@ -52,7 +59,7 @@ export function CompanyGrid({ catalog, person, switches }: { catalog: Catalog; p
           Permisos por empresa
         </Title>
         <Text size='sm' c='dimmed'>
-          Apague un interruptor para revocar. Se aplica en segundos. Encenderlo de nuevo pide confirmación.
+          {switches.readOnly ? 'Así están hoy los permisos del agente.' : 'Apague un interruptor para revocar. Se aplica en segundos. Encenderlo de nuevo pide confirmación.'}
         </Text>
         <div style={{ overflowX: 'auto' }} data-testid='agent-company-grid-scroll'>
           <Table verticalSpacing='xs' horizontalSpacing={4} withRowBorders>
