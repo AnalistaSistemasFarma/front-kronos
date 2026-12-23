@@ -54,6 +54,8 @@ export default function MyDashboardPage({ params }: { params: Promise<{ id: stri
   const { id } = use(params);
   const [data, setData] = useState<PageData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The definition was saved but its first load is slow. */
+  const [warning, setWarning] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState('');
@@ -94,6 +96,18 @@ export default function MyDashboardPage({ params }: { params: Promise<{ id: stri
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    try {
+      const key = `dashboard-warning-${id}`;
+      const text = window.sessionStorage.getItem(key);
+      if (!text) return;
+      window.sessionStorage.removeItem(key);
+      setWarning(text);
+    } catch {
+      // no storage: no warning
+    }
+  }, [id]);
 
   const loadVersions = useCallback(async () => {
     const r = await fetch(`/api/my-dashboards/${encodeURIComponent(id)}/versions`, { cache: 'no-store' });
@@ -173,6 +187,7 @@ export default function MyDashboardPage({ params }: { params: Promise<{ id: stri
       return;
     }
     setEditing(false);
+    setWarning(d.warning ?? null);
     await applyNewVersion(null);
   };
 
@@ -286,8 +301,13 @@ export default function MyDashboardPage({ params }: { params: Promise<{ id: stri
           {error}
         </Alert>
       )}
+      {warning && (
+        <Alert color='yellow' variant='light' title='El tablero quedó guardado, pero es pesado' withCloseButton onClose={() => setWarning(null)}>
+          {warning}
+        </Alert>
+      )}
       <Text size='xs' c='dimmed'>
-        Los datos se consultan ahora, con sus permisos: cada persona ve solo lo que su usuario puede ver.
+        Los datos se consultan con sus permisos: cada persona ve solo lo que su usuario puede ver.
       </Text>
 
       {editing && data?.isOwner && (

@@ -53,6 +53,7 @@ import {
 import { codigoAgente, ProyectosRechazo } from '../proyectos/nucleo.js';
 import { resolverTurnoProyectos } from '../proyectos/turno.js';
 import { dashboardToolsDefaultOn, DASHBOARD_TOOL_NAMES } from '../auth.js';
+import { estimateLoad, loadAdvice, type CostNode, type CostSource, type LoadEstimate, type LoadStat } from './dashboardLoadCost.js';
 import { buildCatalogPolicy, type CatalogFieldRow, type CatalogRuleRow, type CatalogSourcePolicy, type CatalogSourceRow } from './dataCatalogPolicy.js';
 
 export const DASHBOARD_TOOLS = DASHBOARD_TOOL_NAMES;
@@ -169,6 +170,64 @@ export async function ownerCatalogPolicies(owner: Owner): Promise<Map<string, Ca
   } catch {
     return new Map();
   }
+}
+
+/** Longest window of the SAP families that read less than their lookback (lib/data-catalog/sap-documents.ts). */
+const FAMILY_MAX_MONTHS: Record<string, number> = { purchases: 12, sales: 12 };
+
+/**
+ * Cost of a first load for the owner, as the app computes it (lib/my-dashboards/service.ts): only
+ * the sources read company by company (SAP documents, SAP and Nexo GSS views, olp_sales_summary).
+ * null when it cannot be computed: the estimate never blocks a save by failing.
+ */
+async function estimateFor(owner: Owner, page: { nodes: CostNode[]; dateRange: { dimension: string; months: number } | null }, sources: readonly CatalogRow[]): Promise<LoadEstimate | null> {
+  try {
+    const keys = new Set(page.nodes.map((n) => n.source));
+    const [origins, rules, endpoints] = await Promise.all([
+      queryReadOnly<{ id_data_source: number; origin_type: string; origin_object: string; max_lookback_months: number; date_column: string | null }>(Prisma.sql`
+        SELECT id_data_source, origin_type, origin_object, max_lookback_months, date_column FROM data_catalog_source`),
+      queryReadOnly<{ id_data_source: number; rule_type: string; mapping: string | null }>(Prisma.sql`
+        SELECT id_data_source, rule_type, mapping FROM data_catalog_row_rule WHERE rule_type = N'company'`),
+      queryReadOnly<{ id_company: number }>(Prisma.sql`
+        SELECT DISTINCT id_company FROM sap_endpoints WHERE is_active = 1 AND client IS NOT NULL AND client <> N''`),
+    ]);
+    const withSap = new Set(endpoints.map((e) => Number(e.id_company)));
+    const mine = owner.facts.companyIds.filter((c) => withSap.has(c));
+    const costSources: CostSource[] = [];
+    for (const s of sources) {
+      if (!keys.has(s.source_key)) continue;
+      const origin = origins.find((o) => o.id_data_source === s.id_data_source);
+      // purchase_cycle answers from its own stored rows (lib/data-catalog/purchase-cycle-store.ts), not from SAP.
+      if (origin ? origin.origin_type === 'sql_view' || origin.origin_object === 'purchase_cycle' : s.source_key !== 'olp_sales_summary') continue;
+      let companyIds = s.company_scope === 'fixed' ? mine.filter((c) => c === s.id_company) : mine;
+      for (const r of rules) {
+        if (r.id_data_source !== s.id_data_source || !r.mapping) continue;
+        const only = (JSON.parse(r.mapping) as { companies?: number[] }).companies;
+        if (only?.length) companyIds = companyIds.filter((c) => only.includes(c));
+      }
+      const maxMonths = origin ? Math.min(origin.max_lookback_months, FAMILY_MAX_MONTHS[origin.origin_object] ?? origin.max_lookback_months) : 12;
+      costSources.push({ key: s.source_key, label: s.label, companyIds, maxMonths, listMonths: Math.min(12, maxMonths), dateDimension: !origin || origin.date_column ? 'date' : null });
+    }
+    let stats: LoadStat[] = [];
+    if (costSources.length > 0) {
+      stats = await queryReadOnly<{ source_key: string; id_company: number; ms_per_month: number }>(Prisma.sql`
+        SELECT source_key, id_company, ms_per_month FROM dashboard_load_stat WHERE source_key IN (${Prisma.join(costSources.map((s) => s.key))})`)
+        .then((rows) => rows.map((r) => ({ source: r.source_key, companyId: Number(r.id_company), msPerMonth: Number(r.ms_per_month) })))
+        .catch(() => []); // no history table yet: typical values
+    }
+    return estimateLoad(page.nodes, page.dateRange, costSources, stats);
+  } catch (err) {
+    console.error('[dashboard_save] load estimate', (err as Error).message);
+    return null;
+  }
+}
+
+/** Definition in effect of a page the owner owns, or null. */
+async function currentSpec(owner: Owner, pageId: number): Promise<string | null> {
+  const rows = await queryReadOnly<{ spec: string }>(Prisma.sql`
+    SELECT v.spec FROM generated_page p INNER JOIN generated_page_version v ON v.id_version = p.current_version_id
+     WHERE p.id_page = ${pageId} AND p.owner_user_id = ${owner.id}`);
+  return rows[0]?.spec ?? null;
 }
 
 export interface OwnerSources {
@@ -370,7 +429,7 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
   if (dashboardToolEnabled(ctx.scope, 'dashboard_save')) {
     server.tool(
       'dashboard_save',
-      'Mis tableros (ESCRITURA acotada). Valida la definición (OpenUI Lang con Stack, SourceTable, SourceChart, SourceStat, PivotTable, Slicer y DateRange) y que cada origen de datos esté permitido para la persona que le escribe (conversation_id + message_id del mensaje que atiende), y la guarda como tablero PRIVADO de esa persona. Si una fuente no le está permitida, el rechazo dice qué regla de acceso le falta. No guarda datos: al abrir el tablero, SynerLink consulta los datos con los permisos de quien lo ve. Para compartirlo, la persona usa Compartir en SynerLink (crea una solicitud). Devuelve el enlace /process/my-dashboards/<id>.',
+      'Mis tableros (ESCRITURA acotada). Valida la definición (OpenUI Lang con Stack, SourceTable, SourceChart, SourceStat, PivotTable, Slicer y DateRange) y que cada origen de datos esté permitido para la persona que le escribe (conversation_id + message_id del mensaje que atiende), y la guarda como tablero PRIVADO de esa persona. Si una fuente no le está permitida, el rechazo dice qué regla de acceso le falta. Calcula cuánto tardará la primera carga (orígenes × empresas × meses): avisa si es lenta y rechaza la definición si supera 3 minutos, con la forma de aligerarla. No guarda datos: al abrir el tablero, SynerLink consulta los datos con los permisos de quien lo ve. Para compartirlo, la persona usa Compartir en SynerLink (crea una solicitud). Devuelve el enlace /process/my-dashboards/<id>.',
       {
         ...ownerArgs,
         title: z.string().trim().min(1).max(PAGE_POLICY.maxTitleChars).describe('Título del tablero.'),
@@ -403,10 +462,11 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
           const policies = await ownerCatalogPolicies(owner);
           const { allowed: sources, denied } = await ownerSources(owner, new Set(policies.keys()));
           const allowedKeys = new Set(sources.map((s) => s.source_key));
-          const check = checkPageDefinition(spec, allowedKeys, {
+          const catalogPolicies = {
             params: Object.fromEntries([...policies].map(([k, p]) => [k, p.schema])),
             models: Object.fromEntries([...policies].map(([k, p]) => [k, p.model])),
-          });
+          };
+          const check = checkPageDefinition(spec, allowedKeys, catalogPolicies);
           if (!check.ok && check.status === 403) {
             const used = [...spec.matchAll(/\b(?:SourceTable|SourceChart|SourceStat|PivotTable|SourceInsights)\(\s*"([a-z][a-z0-9_]{1,63})"/g)].map((m) => m[1]!);
             const deniedKeys = [...new Set(used)].filter((k) => !allowedKeys.has(k));
@@ -416,6 +476,15 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
           const themeCheck = checkThemeKey(args.theme, owner.companyNames);
           if (!themeCheck.ok) throw new DashboardRejection(themeCheck.reason);
           const theme = themeCheck.theme;
+          const estimate = await estimateFor(owner, check, sources);
+          const warning = estimate ? loadAdvice(estimate) : null;
+          if (estimate?.level === 'heavy') {
+            // A page that was already heavy may be changed as long as it does not get heavier.
+            const before = args.pageId ? await currentSpec(owner, args.pageId) : null;
+            const beforeCheck = before ? checkPageDefinition(before, allowedKeys, catalogPolicies) : null;
+            const current = beforeCheck?.ok ? await estimateFor(owner, beforeCheck, sources) : null;
+            if (!current || estimate.seconds > current.seconds) throw new DashboardRejection(`el tablero no se guardó porque es demasiado pesado. ${warning}`);
+          }
           const saved = await executeWrite(async (tx) => {
             const recent = await tx.$queryRaw<{ n: number }[]>(Prisma.sql`
               SELECT COUNT(*) AS n FROM data_source_query_log
@@ -465,6 +534,8 @@ export function registerDashboardTools(server: McpServer, ctx: Ctx): void {
             title,
             owner: { email: owner.email, name: owner.name },
             sources: check.sourceKeys,
+            ...(estimate ? { firstLoad: { estimatedSeconds: estimate.seconds, level: estimate.level, measured: estimate.measured, sources: estimate.sources } } : {}),
+            ...(warning ? { warning: `${warning} Explíqueselo a la persona y ofrézcale aligerarlo.` } : {}),
             ...(theme ? { theme } : {}),
             url: `/process/my-dashboards/${saved.pageId}`,
             next: 'El tablero quedó PRIVADO de la persona. Ella lo abre en Mis tableros; para compartirlo usa el botón Compartir (crea una solicitud que aprueba Tecnología).',

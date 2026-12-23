@@ -1,5 +1,6 @@
 import * as https from 'https';
 import { beginSapCall, noteSapLogin, noteSapLogout } from './callMetrics';
+import { holdSession, releaseSession, waitLoginTurn } from './loginGuard';
 
 /**
  * Cliente server-side del SAP Service Layer (OData v1).
@@ -22,6 +23,18 @@ interface SapFetchInit {
   method: string;
   headers?: Record<string, string>;
   body?: string | Buffer;
+  /** Destroys the request when no complete answer arrived in this time (default: no limit). */
+  timeoutMs?: number;
+  /** Destroys the request when aborted. */
+  signal?: AbortSignal;
+}
+
+/** Optional limits of a read (used by "Mis tableros"; other callers keep the previous behavior). */
+export interface SapReadLimits {
+  /** Limit of ONE request (one page of results). */
+  timeoutMs?: number;
+  /** Hard stop: destroys the request in flight. */
+  signal?: AbortSignal;
 }
 
 interface SapFetchResponse {
@@ -49,7 +62,16 @@ interface SapFetchResponse {
  * wrapper delega en el modulo `https` en vez de `fetch`.
  */
 function sapFetchRaw(url: string, init: SapFetchInit): Promise<SapFetchResponse> {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolvePromise, rejectPromise) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const resolve = (r: SapFetchResponse) => {
+      clearTimeout(timer);
+      resolvePromise(r);
+    };
+    const reject = (e: Error) => {
+      clearTimeout(timer);
+      rejectPromise(e);
+    };
     const u = new URL(url);
     const req = https.request(
       {
@@ -59,9 +81,12 @@ function sapFetchRaw(url: string, init: SapFetchInit): Promise<SapFetchResponse>
         method: init.method,
         headers: init.headers,
         agent: sapAgent,
+        ...(init.signal ? { signal: init.signal } : {}),
       },
       (res) => {
         const chunks: Buffer[] = [];
+        // The connection may be cut after the headers arrived (timeout, abort, network).
+        res.on('error', reject);
         res.on('data', (chunk) => chunks.push(chunk));
         res.on('end', () => {
           const raw = Buffer.concat(chunks);
@@ -79,6 +104,13 @@ function sapFetchRaw(url: string, init: SapFetchInit): Promise<SapFetchResponse>
       }
     );
     req.on('error', reject);
+    if (init.timeoutMs) {
+      timer = setTimeout(() => {
+        const error = new SapError('SAP Service Layer did not answer in time', 504);
+        reject(error);
+        req.destroy(error);
+      }, init.timeoutMs);
+    }
     if (init.body) req.write(init.body);
     req.end();
   });
@@ -182,10 +214,77 @@ function dbOf(session: SapSession): string {
  * Inicia sesion en el Service Layer y devuelve el B1SESSION.
  * No registra credenciales en consola.
  */
-export async function sapLogin(creds: SapCredentials): Promise<SapSession> {
+export async function sapLogin(creds: SapCredentials, limits: SapReadLimits = {}): Promise<SapSession> {
+  let session = await openSession(creds, limits);
+  // The id of another live session: closing it would cut the other caller, so it is only discarded.
+  for (let i = 0; i < 2 && !holdSession(session.sessionId, session.expiresAt); i++) session = await openSession(creds, limits);
+  noteSapLogin(session.sessionId, session.baseUrl, session.companyDB, session.expiresAt);
+  lifecycles.set(session, { creds, closed: false, renewal: null });
+  return session;
+}
+
+/** What a read needs to replace a dead session. Kept apart so credentials never travel in SapSession. */
+interface SessionLifecycle {
+  creds: SapCredentials;
+  /** Logout was called: a late read must not open a session that nobody would close. */
+  closed: boolean;
+  /** Parallel reads that fail together share one login. */
+  renewal: Promise<void> | null;
+}
+const lifecycles = new WeakMap<SapSession, SessionLifecycle>();
+
+const RENEWAL_TIMEOUT_MS = 20_000;
+
+/** Puts a new login in the same session object. False when the session cannot be replaced. */
+async function renewSession(session: SapSession, deadId: string): Promise<boolean> {
+  const life = lifecycles.get(session);
+  if (!life || life.closed) return false;
+  // Another read of this session already replaced it.
+  if (session.sessionId !== deadId) return true;
+  life.renewal ??= (async () => {
+    const fresh = await sapLogin(life.creds, { timeoutMs: RENEWAL_TIMEOUT_MS });
+    noteSapLogout(deadId);
+    releaseSession(deadId);
+    session.sessionId = fresh.sessionId;
+    session.expiresAt = fresh.expiresAt;
+  })().finally(() => {
+    life.renewal = null;
+  });
+  try {
+    await life.renewal;
+  } catch {
+    return false;
+  }
+  return !life.closed;
+}
+
+/**
+ * GET with ONE retry on a new login when SAP answers 401 (the session died: timeout, restart, or
+ * another caller closed the same id). Only reads come through here. Writes never retry: they keep
+ * reporting the 401 to their caller.
+ */
+async function sapRead(
+  session: SapSession,
+  path: string,
+  headers: Record<string, string> = {},
+  limits: SapReadLimits = {}
+): Promise<SapFetchResponse> {
+  const cleanPath = path.replace(/^\/+/, '');
+  const url = `${session.baseUrl}/b1s/v1/${cleanPath}`;
+  const send = () =>
+    sapFetch(url, { method: 'GET', headers: { ...headers, Cookie: `B1SESSION=${session.sessionId}` }, ...limits }, dbOf(session));
+  const usedId = session.sessionId;
+  const response = await send();
+  if (response.status !== 401 || !(await renewSession(session, usedId))) return response;
+  console.warn('[sap] read repeated with a new session', dbOf(session), cleanPath.split(/[?(]/)[0]);
+  return send();
+}
+
+async function openSession(creds: SapCredentials, limits: SapReadLimits): Promise<SapSession> {
   const baseUrl = normalizeBase(creds.baseUrl);
   const companyDB = creds.companyDB;
 
+  await waitLoginTurn(baseUrl);
   const response = await sapFetch(
     `${baseUrl}/b1s/v1/Login`,
     {
@@ -196,6 +295,7 @@ export async function sapLogin(creds: SapCredentials): Promise<SapSession> {
         Password: creds.password,
         CompanyDB: companyDB,
       }),
+      ...limits,
     },
     companyDB
   );
@@ -214,7 +314,6 @@ export async function sapLogin(creds: SapCredentials): Promise<SapSession> {
   // SessionTimeout viene en minutos; por defecto SAP usa 30.
   const timeoutMin = typeof data?.SessionTimeout === 'number' ? data.SessionTimeout : 30;
   const expiresAt = Date.now() + timeoutMin * 60 * 1000;
-  noteSapLogin(sessionId, baseUrl, companyDB, expiresAt);
   return {
     sessionId,
     baseUrl,
@@ -230,25 +329,13 @@ export async function sapLogin(creds: SapCredentials): Promise<SapSession> {
 export async function sapGet<T = unknown>(
   session: SapSession,
   path: string,
-  extraHeaders?: Record<string, string>
+  extraHeaders?: Record<string, string>,
+  limits: SapReadLimits = {}
 ): Promise<T> {
-  const url = `${session.baseUrl}/b1s/v1/${path.replace(/^\/+/, '')}`;
-
-  const response = await sapFetch(
-    url,
-    {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        Cookie: `B1SESSION=${session.sessionId}`,
-        ...extraHeaders,
-      },
-    },
-    dbOf(session)
-  );
+  const response = await sapRead(session, path, { 'Content-Type': 'application/json', ...extraHeaders }, limits);
 
   if (response.status === 401) {
-    throw new SapError('Sesion SAP expirada o invalida', 401);
+    throw new SapError('La sesión con SAP expiró o no es válida', 401);
   }
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
@@ -260,9 +347,8 @@ export async function sapGet<T = unknown>(
 
 /** GET returning the raw text (e.g. `view.svc/$metadata`, XML). */
 export async function sapGetText(session: SapSession, path: string): Promise<string> {
-  const url = `${session.baseUrl}/b1s/v1/${path.replace(/^\/+/, '')}`;
-  const response = await sapFetch(url, { method: 'GET', headers: { Cookie: `B1SESSION=${session.sessionId}` } }, dbOf(session));
-  if (response.status === 401) throw new SapError('Sesion SAP expirada o invalida', 401);
+  const response = await sapRead(session, path);
+  if (response.status === 401) throw new SapError('La sesión con SAP expiró o no es válida', 401);
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
     throw new SapError(sapErrorMessage(`SAP GET ${path} fallo (${response.status})`, detail), response.status, detail);
@@ -272,13 +358,8 @@ export async function sapGetText(session: SapSession, path: string): Promise<str
 
 /** GET de un archivo (p. ej. `Attachments2(n)/$value?filename='x.pdf'`): devuelve el contenido crudo. */
 export async function sapGetBinary(session: SapSession, path: string): Promise<{ data: Buffer; contentType: string }> {
-  const url = `${session.baseUrl}/b1s/v1/${path.replace(/^\/+/, '')}`;
-  const response = await sapFetch(
-    url,
-    { method: 'GET', headers: { Cookie: `B1SESSION=${session.sessionId}` } },
-    dbOf(session)
-  );
-  if (response.status === 401) throw new SapError('Sesion SAP expirada o invalida', 401);
+  const response = await sapRead(session, path);
+  if (response.status === 401) throw new SapError('La sesión con SAP expiró o no es válida', 401);
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
     throw new SapError(sapErrorMessage(`SAP GET ${path} fallo (${response.status})`, detail), response.status, detail);
@@ -296,7 +377,12 @@ export async function sapGetBinary(session: SapSession, path: string): Promise<{
 export async function sapGetAll<T = Record<string, unknown>>(
   session: SapSession,
   path: string,
-  opts: { pageSize?: number; cap?: number } = {}
+  opts: SapReadLimits & {
+    pageSize?: number;
+    cap?: number;
+    /** Called before every page: throw to stop between pages, without cutting a request in flight. */
+    beforePage?: () => void;
+  } = {}
 ): Promise<T[]> {
   const pageSize = opts.pageSize ?? 500;
   const cap = opts.cap ?? 20000;
@@ -306,8 +392,9 @@ export async function sapGetAll<T = Record<string, unknown>>(
   let next: string | null = path.replace(/^\/+/, '');
 
   while (next && out.length < cap) {
+    opts.beforePage?.();
     const page: { value?: T[]; 'odata.nextLink'?: string; '@odata.nextLink'?: string } =
-      await sapGet(session, next, headers);
+      await sapGet(session, next, headers, { timeoutMs: opts.timeoutMs, signal: opts.signal });
     out.push(...(page.value ?? []));
     const link = page['@odata.nextLink'] ?? page['odata.nextLink'] ?? null;
     next = link ? link.replace(/^\/+/, '').replace(/^b1s\/v1\//, '') : null;
@@ -343,7 +430,7 @@ export async function sapPost<T = unknown>(
   );
 
   if (response.status === 401) {
-    throw new SapError('Sesion SAP expirada o invalida', 401);
+    throw new SapError('La sesión con SAP expiró o no es válida', 401);
   }
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
@@ -370,7 +457,7 @@ export async function sapPostText(session: SapSession, path: string, body: unkno
     },
     dbOf(session)
   );
-  if (response.status === 401) throw new SapError('Sesion SAP expirada o invalida', 401);
+  if (response.status === 401) throw new SapError('La sesión con SAP expiró o no es válida', 401);
   const text = await response.text().catch(() => '');
   if (!response.ok) {
     throw new SapError(sapErrorMessage(`SAP POST ${path} fallo (${response.status})`, text), response.status, text);
@@ -415,7 +502,7 @@ export async function sapPatch(
   );
 
   if (response.status === 401) {
-    throw new SapError('Sesion SAP expirada o invalida', 401);
+    throw new SapError('La sesión con SAP expiró o no es válida', 401);
   }
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
@@ -479,7 +566,7 @@ export async function sapUploadFiles<T = unknown>(
   );
 
   if (response.status === 401) {
-    throw new SapError('Sesion SAP expirada o invalida', 401);
+    throw new SapError('La sesión con SAP expiró o no es válida', 401);
   }
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
@@ -504,7 +591,7 @@ export async function sapDelete(session: SapSession, path: string): Promise<void
   );
 
   if (response.status === 401) {
-    throw new SapError('Sesion SAP expirada o invalida', 401);
+    throw new SapError('La sesión con SAP expiró o no es válida', 401);
   }
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
@@ -514,6 +601,12 @@ export async function sapDelete(session: SapSession, path: string): Promise<void
 
 /** Cierra la sesion del Service Layer. Best-effort: no lanza si falla. */
 export async function sapLogout(session: SapSession): Promise<void> {
+  const life = lifecycles.get(session);
+  if (life) {
+    life.closed = true;
+    // A renewal in progress ends first, so the new session is the one that gets closed.
+    await life.renewal?.catch(() => undefined);
+  }
   try {
     await sapFetch(
       `${session.baseUrl}/b1s/v1/Logout`,
@@ -527,5 +620,6 @@ export async function sapLogout(session: SapSession): Promise<void> {
     // El cierre de sesion no es critico para la respuesta al usuario.
   } finally {
     noteSapLogout(session.sessionId);
+    releaseSession(session.sessionId);
   }
 }

@@ -102,6 +102,12 @@ export default function MyDashboardsPage() {
       setError(d.error ?? 'No se pudo guardar el tablero.');
       return;
     }
+    // The new page shows the warning about its load time (./[id]/page.tsx).
+    try {
+      if (d.warning) window.sessionStorage.setItem(`dashboard-warning-${d.pageId}`, d.warning);
+    } catch {
+      // without storage the page opens without the warning
+    }
     window.location.href = `/process/my-dashboards/${d.pageId}`;
   };
 

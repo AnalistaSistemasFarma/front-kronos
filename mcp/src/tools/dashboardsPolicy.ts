@@ -7,6 +7,7 @@
  * sides accept and reject the same definitions. The app re-validates everything when a page is
  * opened (fail closed), so a drift can only make the MCP refuse, never show unauthorized data.
  */
+import type { CostNode } from './dashboardLoadCost.js';
 import { createLibrary, createParser, defineComponent, type ElementNode } from '@openuidev/lang-core';
 import { z as z4 } from 'zod/v4';
 import { z } from 'zod';
@@ -379,6 +380,8 @@ export interface FilterRef {
   filter: 'values' | 'date';
   dimension: string;
   source?: string;
+  /** DateRange: default window. */
+  months?: number;
 }
 
 function isElement(v: unknown): v is ElementNode {
@@ -416,7 +419,7 @@ function walk(node: unknown, depth: number, out: SourceRef[], filters: FilterRef
       filters.push({ filter: 'values', dimension, ...(src ? { source: src } : {}) });
     } else {
       if (p.months !== undefined && p.months !== null && (typeof p.months !== 'number' || !Number.isInteger(p.months) || p.months < 1 || p.months > PAGE_POLICY.maxDateRangeMonths)) fail(`DateRange.months: 1 to ${PAGE_POLICY.maxDateRangeMonths}`);
-      filters.push({ filter: 'date', dimension });
+      filters.push({ filter: 'date', dimension, ...(typeof p.months === 'number' ? { months: p.months } : {}) });
     }
     return;
   }
@@ -444,7 +447,15 @@ function walk(node: unknown, depth: number, out: SourceRef[], filters: FilterRef
   out.push({ source, params, kind: el.typeName });
 }
 
-export type PolicyResult = { ok: true; sourceKeys: string[] } | { ok: false; reason: string; status: 400 | 403 };
+export type PolicyResult =
+  | {
+      ok: true;
+      sourceKeys: string[];
+      /** For the load estimate (./dashboardLoadCost.ts). */
+      nodes: CostNode[];
+      dateRange: { dimension: string; months: number } | null;
+    }
+  | { ok: false; reason: string; status: 400 | 403 };
 
 /** Allowlist + limits + sources allowed for the OWNER + params. Same contract as validatePageDefinition in the app. */
 export function checkPageDefinition(spec: string, allowedSourceKeys: ReadonlySet<string>, catalog?: CatalogPolicies): PolicyResult {
@@ -494,7 +505,13 @@ export function checkPageDefinition(spec: string, allowedSourceKeys: ReadonlySet
     const ok = f.filter === 'date' ? models.some((m) => m.dateDimension === f.dimension) : models.some((m) => m.filterable.includes(f.dimension));
     if (!ok) return { ok: false, reason: `${f.dimension}: no source on the page declares this dimension`, status: 400 };
   }
-  return { ok: true, sourceKeys: keys };
+  const date = filters.find((f) => f.filter === 'date');
+  return {
+    ok: true,
+    sourceKeys: keys,
+    nodes: refs.map((r) => ({ source: r.source, view: r.kind === 'PivotTable' ? 'pivot' : r.kind === 'SourceInsights' ? 'insights' : 'block', params: r.params })),
+    dateRange: date ? { dimension: date.dimension, months: date.months ?? 6 } : null,
+  };
 }
 
 /** Same rule as lib/my-dashboards/access-rules.ts. */
@@ -556,6 +573,7 @@ export function pageGuide(): string {
     'Interactivity: Slicer and DateRange are global slicers for every block whose source declares the dimension; clicking a bar, slice or table row cross-filters the other blocks; {drill: "<hierarchy>"} drills down level by level; the viewer can change the pivot rows, columns, values and aggregation, and export the current view to Excel.',
     'The page stores only this definition: never data, SQL or URLs. The server fills every component with the data of the person who opens the page.',
     `Use only the sources listed for the owner. SourceChart needs a grouped view. At most ${PAGE_POLICY.maxSourceNodes} data components and ${PAGE_POLICY.maxDepth} levels of Stack.`,
+    'Load time: SAP sources are read company by company, so the first load costs sources x companies x months. A detail list (view: "list") reads 12 months unless it says months: write months: 1 to 3 in lists and a short DateRange. dashboard_save answers with the estimate, a warning when it is slow, and refuses a page that would take more than 3 minutes.',
     'Example:',
     'root = Stack([kpis, chart, table])',
     'kpis = Stack([open], "row")',
