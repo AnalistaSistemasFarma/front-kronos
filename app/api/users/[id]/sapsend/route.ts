@@ -2,7 +2,6 @@ import { getServerSession } from 'next-auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { checkAdminPrivileges } from '../../../../../lib/access-control';
 import { prisma } from '../../../../../lib/prisma';
-import { isSapsendDepartment } from '../../../../../lib/sapsend/departments';
 import { authOptions } from '../../../auth/[...nextauth]/route';
 
 /**
@@ -91,12 +90,6 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       if (!Number.isInteger(idCompanyUser) || idUser === 'invalid' || idDep === 'invalid') {
         return NextResponse.json(
           { error: 'Los IDs de SAPSEND deben ser enteros positivos o quedar vacios.' },
-          { status: 400 }
-        );
-      }
-      if (idDep !== null && !isSapsendDepartment(idDep)) {
-        return NextResponse.json(
-          { error: `El departamento SAPSEND ${idDep} no existe en el catálogo.` },
           { status: 400 }
         );
       }
