@@ -358,7 +358,8 @@ export function buildModel(config: CatalogSourceConfig): SourceModel {
       aggregations: f.allowedAggs,
       defaultAggregation: f.defaultAgg ?? f.allowedAggs[0],
       format: measureFormat(f),
-      ...(sapFamily(config)?.kind === 'cycle' ? { emptyIsMissing: true } : {}),
+      // A view returns NULL when there is nothing to measure (e.g. days to resolve of an open task): never shown as 0.
+      ...(config.originType === 'sql_view' || sapFamily(config)?.kind === 'cycle' ? { emptyIsMissing: true } : {}),
       // A count-only measure counts DISTINCT values (e.g. documents over line facts).
       ...(f.allowedAggs.length === 1 && f.allowedAggs[0] === 'count' ? { distinctOf: f.key } : {}),
       ...(isLineField(config, f) ? { lineLevel: true } : {}),
