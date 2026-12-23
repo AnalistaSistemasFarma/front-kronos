@@ -158,7 +158,8 @@ function AgentDetail({ agent, report }: { agent: AgentUsage; report: AgentUsageR
       )}
       {agent.models.length > 0 && (
         <p className={styles.cardHint}>
-          Modelos: {agent.models.map((m) => `${m.model} (${formatInt(m.requests)} llamadas)`).join(', ')}.
+          <b>Modelos</b>{' '}
+          {agent.models.map((m) => `${m.model} (${formatInt(m.requests)} llamadas)`).join(', ')}.
         </p>
       )}
     </>
