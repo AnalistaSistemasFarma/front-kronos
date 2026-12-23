@@ -110,8 +110,8 @@ export async function GET(request: NextRequest) {
             vatSum: Number(draft.VatSum ?? 0),
             total: Number(draft.DocTotal ?? 0),
             totalSys: Number(draft.DocTotalSys ?? 0),
-            invoiceLink: draft.U_link_factura ?? null,
-            consecutive: draft.U_consecutivo_drive ?? null,
+            invoiceLink: draft.U_link_factura ?? null, // english-check-ignore: SAP field name
+            consecutive: draft.U_consecutivo_drive ?? null, // english-check-ignore: SAP field name
             department: names.get(departmentKey(access.department)) ?? '',
             departmentSource: access.department.source,
           },

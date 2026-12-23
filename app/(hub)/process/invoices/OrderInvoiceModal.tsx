@@ -63,7 +63,7 @@ type OrderLine = {
   Currency?: string | null;
   LineTotal?: number;
   CostingCode?: string | null;
-  U_Dest_compra?: string | null;
+  U_Dest_compra?: string | null; // english-check-ignore: SAP field name
   AccountCode?: string | null;
   U_version?: string | null;
 };

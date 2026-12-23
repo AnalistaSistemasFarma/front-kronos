@@ -58,7 +58,7 @@ type Line = {
   UnitPrice: number | '';
   AccountCode: string;
   CostingCode: string;
-  U_Dest_compra: string;
+  U_Dest_compra: string; // english-check-ignore: SAP field name
 };
 
 type TextField = 'ItemCode' | 'ItemDescription' | 'RequiredDate' | 'Currency' | 'TaxCode' | 'AccountCode' | 'CostingCode' | 'U_Dest_compra';
@@ -115,7 +115,7 @@ function newLine(fields: Partial<Line> = {}): Line {
     UnitPrice: '',
     AccountCode: '',
     CostingCode: '',
-    U_Dest_compra: '',
+    U_Dest_compra: '', // english-check-ignore: SAP field name
     ...fields,
   };
 }
@@ -433,7 +433,7 @@ export default function InvoiceWithoutOrderModal({ opened, companyId, onClose, o
             UnitPrice: num(l.UnitPrice),
             AccountCode: l.AccountCode,
             CostingCode: l.CostingCode,
-            U_Dest_compra: l.U_Dest_compra,
+            U_Dest_compra: l.U_Dest_compra, // english-check-ignore: SAP field name
           }))
         )
       );
@@ -648,7 +648,7 @@ export default function InvoiceWithoutOrderModal({ opened, companyId, onClose, o
                             size='xs'
                             maxLength={DESTINATION_MAX}
                             value={line.U_Dest_compra}
-                            onChange={(e) => updateLine(line.key, { U_Dest_compra: e.currentTarget.value.toUpperCase() })}
+                            onChange={(e) => updateLine(line.key, { U_Dest_compra: e.currentTarget.value.toUpperCase() }) /* english-check-ignore: SAP field name */}
                             aria-label={`Destino línea ${i + 1}`}
                           />
                         </Table.Td>
