@@ -45,6 +45,8 @@ export default defineConfig({
       // `app/api/help-desk/**`: Dashboard Helpdesk (subprocess access, aggregates only) and the
       // help-desk routes closed in API phase 2 (technician roster, session, integration key).
       'app/api/help-desk/**/*.test.ts',
+      // `app/api/it-dashboard/**`: Dashboard TI routes (session, subprocess and validation).
+      'app/api/it-dashboard/**/*.test.ts',
       // `app/api/assets/**`: Assets module (session and assets subprocess, API phase 2, 2026-12-13).
       'app/api/assets/**/*.test.ts',
       // Sales/purchase order match: Service Layer OData paths (pure functions).

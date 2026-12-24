@@ -50,6 +50,7 @@ import { ChartContainer } from '../dashboard/ChartContainer';
 import DashboardPageShell from '../dashboard/DashboardPageShell';
 import { useDashboardChartPalette } from '../dashboard/useDashboardChartPalette';
 import { useProjectColors } from '../dashboard/useProjectColors';
+import AssetAgePanel from './AssetAgePanel';
 import AssetListModal from './AssetListModal';
 import InternetPanel from './InternetPanel';
 import TelephonyPanel from './TelephonyPanel';
@@ -623,6 +624,9 @@ export default function ItDashboardView() {
                 </Box>
               )}
             </ActividadesSection>
+
+            {/* Traffic light by age since purchase (2026-12-23). */}
+            <AssetAgePanel query={filterQuery} companyName={companyName} />
 
             <ChartCard title='Activos por estado' description={companyName} height='auto' refreshing={loading && Boolean(data)}>
               {firstLoad ? (

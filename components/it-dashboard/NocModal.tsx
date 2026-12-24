@@ -7,6 +7,7 @@ import {
   Badge,
   Button,
   Card,
+  Checkbox,
   Group,
   Modal,
   Paper,
@@ -303,7 +304,7 @@ export default function NocModal({
                 <TextInput
                   size='xs'
                   label={kind === 'http' ? 'Dirección (URL)' : 'Equipo, dominio o IP'}
-                  placeholder={kind === 'http' ? 'https://www.gsslatam.com' : kind === 'cert' ? 'gsslatam.com' : '10.0.0.10'}
+                  placeholder={kind === 'http' ? 'https://www.gsslatam.com' : kind === 'cert' ? 'gsslatam.com o gsslatam.com:9447' : '10.0.0.10'}
                   value={target}
                   onChange={(e) => setTarget(e.currentTarget.value)}
                   w={260}
@@ -470,6 +471,7 @@ function ServiceDetailModal({
   const [result, setResult] = useState<DiagnosticResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showConsole, setShowConsole] = useState(false);
+  const [withPorts, setWithPorts] = useState(true);
 
   useEffect(() => {
     setResult(null);
@@ -488,7 +490,7 @@ function ServiceDetailModal({
       const r = await fetch('/api/it-dashboard/noc', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ companyId, action: 'diagnose', id: target.id }),
+        body: JSON.stringify({ companyId, action: 'diagnose', id: target.id, ports: withPorts }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error ?? 'No se pudo validar el servicio.');
@@ -501,7 +503,7 @@ function ServiceDetailModal({
   };
 
   const color = COLOR[target?.status ?? 'unknown'] ?? 'gray';
-  const host = target ? (target.kind === 'http' ? safeHost(target.target) : target.target) : '';
+  const host = target ? (target.kind === 'http' ? safeHost(target.target) : target.target.replace(/:\d+$/, '')) : '';
 
   return (
     <Modal
@@ -561,7 +563,7 @@ function ServiceDetailModal({
                     label='Fecha de vencimiento'
                     description={
                       form.kind === 'cert'
-                        ? 'Es la fecha registrada. El estado sigue mostrando la del certificado publicado en el servidor.'
+                        ? 'El vencimiento se monitorea con esta fecha. Si la deja vacía, se usa la del certificado publicado. Actualícela al renovar.'
                         : 'Avisa en amarillo cuando falten 30 días o menos.'
                     }
                     value={form.expiresOn}
@@ -611,6 +613,14 @@ function ServiceDetailModal({
               Dejar de monitorear
             </Button>
           </Group>
+          <Checkbox
+            size='xs'
+            label='Validar también los puertos'
+            description='Revisa los puertos registrados para esta dirección y los más comunes (web, correo, SQL, escritorio remoto, SAP).'
+            checked={withPorts}
+            disabled={running}
+            onChange={(e) => setWithPorts(e.currentTarget.checked)}
+          />
 
           {showConsole ? (
             <Stack gap={6}>
@@ -624,6 +634,7 @@ function ServiceDetailModal({
                     <>
                       <div style={{ color: '#38bdf8' }}>{`synerlink> ping ${host}`}</div>
                       <div style={{ color: '#38bdf8' }}>{`synerlink> tracert ${host}`}</div>
+                      {withPorts ? <div style={{ color: '#38bdf8' }}>{`synerlink> puertos ${host}`}</div> : null}
                       <div style={{ color: '#94a3b8' }}>Ejecutando… puede tardar hasta un minuto.</div>
                     </>
                   ) : error ? (
