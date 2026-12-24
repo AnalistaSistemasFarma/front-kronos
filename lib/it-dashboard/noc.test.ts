@@ -1,5 +1,43 @@
 import { describe, expect, it } from 'vitest';
-import { certStatus, httpStatus, isValidHost, nocCaseDescription, pingStatus, uptimePercent, validateNocTarget, withRegisteredExpiry, worstStatus } from './noc';
+import { certStatus, httpStatus, isValidHost, nocCaseDescription, parseCertTarget, pingStatus, uptimePercent, validateNocTarget, servedCertStatus, withRegisteredExpiry, worstStatus } from './noc';
+
+describe('certificate on another port', () => {
+  it('reads host and port, 443 by default', () => {
+    expect(parseCertTarget('mail.example.com')).toEqual({ host: 'mail.example.com', port: 443 });
+    expect(parseCertTarget('mail.example.com:9449')).toEqual({ host: 'mail.example.com', port: 9449 });
+    for (const bad of ['mail.example.com:0', 'mail.example.com:70000', 'mail.example.com:', 'a b:443', ':443']) {
+      expect(parseCertTarget(bad)).toBeNull();
+    }
+  });
+  it('keeps the port of a pasted address and drops the default one', () => {
+    const custom = validateNocTarget({ kind: 'cert', target: 'https://Mail.example.com:9449/' });
+    expect(custom.ok && custom.value.target).toBe('mail.example.com:9449');
+    const standard = validateNocTarget({ kind: 'cert', target: 'https://mail.example.com:443' });
+    expect(standard.ok && standard.value.target).toBe('mail.example.com');
+    expect(validateNocTarget({ kind: 'ping', target: 'mail.example.com:9449' }).ok).toBe(false);
+  });
+});
+
+describe('served certificate', () => {
+  const now = new Date('2026-12-22T12:00:00Z');
+  const base = { matchesHost: true, commonName: 'site.example.com', issuer: 'RapidSSL', ip: '10.0.0.5' };
+  it('says who issued it and which address answered', () => {
+    const r = servedCertStatus({ ...base, validTo: new Date('2027-02-24T23:59:59Z') }, now);
+    expect(r.status).toBe('green');
+    expect(r.detail).toContain('2027-02-24');
+    expect(r.detail).toContain('RapidSSL');
+    expect(r.detail).toContain('10.0.0.5');
+  });
+  it('does not take the date of a certificate of another name', () => {
+    const r = servedCertStatus({ ...base, matchesHost: false, commonName: 'other.example.com', validTo: new Date('2020-01-01T00:00:00Z') }, now);
+    expect(r.status).toBe('yellow');
+    expect(r.detail).toContain('other.example.com');
+    expect(r.detail).not.toContain('2020-01-01');
+  });
+  it('is red without a certificate', () => {
+    expect(servedCertStatus({ ...base, matchesHost: false, validTo: null }, now).status).toBe('red');
+  });
+});
 
 describe('registered expiration date', () => {
   const today = '2026-12-22';
@@ -10,12 +48,25 @@ describe('registered expiration date', () => {
     expect(withRegisteredExpiry(ok, '2027-12-01', today).status).toBe('green');
     expect(withRegisteredExpiry(ok, '', today)).toEqual(ok);
   });
-  it('never hides a live certificate that is about to expire', () => {
-    const live = { status: 'yellow' as const, latencyMs: null, detail: 'Vence en 11 días (2027-01-02)' };
-    const r = withRegisteredExpiry(live, '2028-01-02', today);
-    expect(r.status).toBe('yellow');
-    expect(r.detail).toContain('2027-01-02');
-    expect(withRegisteredExpiry(live, '2027-01-02', today)).toEqual(live);
+  it('decides the color of a certificate, over the date of the served one', () => {
+    const now = new Date('2026-12-22T12:00:00Z');
+    const read = (until: string) =>
+      servedCertStatus({ validTo: new Date(`${until}T23:59:59Z`), matchesHost: true, commonName: 'site.example.com', issuer: 'CA', ip: '10.0.0.5' }, now);
+    const soon = read('2027-01-02');
+    expect(soon.status).toBe('yellow');
+    const r = withRegisteredExpiry(soon, '2027-02-22', today);
+    expect(r.status).toBe('green');
+    expect(r.detail).toContain('Vigente hasta 2027-02-22');
+    expect(r.detail).toContain('el servidor publica 2027-01-02');
+    expect(withRegisteredExpiry(read('2027-12-01'), '2027-01-10', today).status).toBe('yellow');
+    expect(withRegisteredExpiry(read('2026-12-01'), '2027-02-22', today).status).toBe('green');
+    expect(withRegisteredExpiry(read('2027-12-01'), '2026-12-01', today).status).toBe('yellow');
+    expect(withRegisteredExpiry(read('2026-12-01'), '2026-12-01', today).status).toBe('red');
+    expect(withRegisteredExpiry(soon, '', today)).toEqual(soon);
+  });
+  it('never hides that the certificate could not be read', () => {
+    const down = certStatus(null, new Date('2026-12-22T12:00:00Z'), 'tiempo agotado');
+    expect(withRegisteredExpiry(down, '2027-12-01', today).status).toBe('red');
   });
 });
 

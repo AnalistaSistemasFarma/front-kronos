@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { Anchor, Badge, Button, Divider, Grid, Group, Modal, SimpleGrid, Stack, Text, ThemeIcon, Title } from '@mantine/core';
-import { IconCpu, IconFileInvoice, IconTicket, IconUser } from '@tabler/icons-react';
+import { IconCpu, IconFileInvoice, IconLicense, IconTicket, IconUser } from '@tabler/icons-react';
 import type { ItAssetListItem } from '../../lib/it-dashboard/db';
 import { isServerType } from '../../lib/it-dashboard/server';
 import ServerPanel from './ServerPanel';
@@ -15,6 +15,8 @@ import MaintenancePanel from './MaintenancePanel';
 import ChangeControlPanel from './ChangeControlPanel';
 import AssetAttachmentsPanel from './AssetAttachmentsPanel';
 import AssetTicketsModal from './AssetTicketsModal';
+import AssetSoftwareModal from './AssetSoftwareModal';
+import { hasSoftwareType } from '../../lib/it-dashboard/assetSoftware';
 import { hasManualsType } from '../../lib/it-dashboard/knowledge';
 import { isChangeControlAssetType } from '../../lib/it-dashboard/changeControl';
 import { formatDate, formatMoney, isHttpUrl, statusColor, text } from './assetFormat';
@@ -76,11 +78,14 @@ export default function AssetDetailModal({
   const isDvr = isDvrType(asset?.type);
   const hasChangeControl = isChangeControlAssetType(asset?.type);
   const [ticketsOpen, setTicketsOpen] = useState(false);
+  const [softwareOpen, setSoftwareOpen] = useState(false);
+  const hasSoftware = hasSoftwareType(asset?.type);
 
   return (
     <Modal
       opened={asset != null}
       onClose={onClose}
+      closeOnEscape={!softwareOpen}
       size={isServer ? '80rem' : '60rem'}
       radius='md'
       zIndex={400}
@@ -124,6 +129,12 @@ export default function AssetDetailModal({
             <Button size='compact-sm' variant='light' leftSection={<IconTicket size={14} />} onClick={() => setTicketsOpen(true)}>
               Tickets asociados
             </Button>
+            {/* Software of servers and computers (2026-12-23). */}
+            {hasSoftware ? (
+              <Button size='compact-sm' variant='light' color='grape' leftSection={<IconLicense size={14} />} onClick={() => setSoftwareOpen(true)}>
+                Software Asociado
+              </Button>
+            ) : null}
           </Group>
           {/* Picture of the asset (top-right, requested 2026-11-27). */}
           <AssetPhoto assetId={asset.id} typeName={asset.type} />
@@ -204,6 +215,7 @@ export default function AssetDetailModal({
         ) : null}
         </Grid>
       ) : null}
+      {asset && hasSoftware ? <AssetSoftwareModal asset={asset} opened={softwareOpen} onClose={() => setSoftwareOpen(false)} /> : null}
       {asset ? (
         <AssetTicketsModal
           assetId={asset.id}

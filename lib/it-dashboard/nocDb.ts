@@ -3,7 +3,8 @@ import { prisma } from '../prisma';
 import { cleanLabel } from './aggregate';
 import { isExcludedCompany } from './constants';
 import { isValidHost, withRegisteredExpiry, type NocKind, type NocResult, type NocTargetInput } from './noc';
-import { diagnoseTarget, runCheck, type DiagnosticResult } from './nocChecks';
+import { diagnoseTarget, hostOf, runCheck, type DiagnosticResult } from './nocChecks';
+import { registeredPort } from './nocPorts';
 import { openNocCase } from './nocCase';
 import { sendNocAlerts, type NocAlert } from './nocAlerts';
 
@@ -170,13 +171,27 @@ export async function nocHistory(companyId: number, id: number) {
   }));
 }
 
-/** «Validar servicio»: ping + traceroute of one service of the company. Null when it does not exist. */
-export async function diagnoseNocTarget(companyId: number, id: number): Promise<DiagnosticResult | null> {
+/**
+ * «Validar servicio»: ping + traceroute of one service of the company, and optionally its ports:
+ * those of every service of the company on the same address. Null when it does not exist.
+ */
+export async function diagnoseNocTarget(companyId: number, id: number, withPorts = false): Promise<DiagnosticResult | null> {
   const rows = await prisma.$queryRaw<Array<{ kind: string; target: string }>>`
     SELECT kind, target FROM it_noc_target WHERE id = ${id} AND id_company = ${companyId} AND active = 1
   `;
   if (!rows[0]) return null;
-  return diagnoseTarget(rows[0].kind as NocKind, rows[0].target);
+  const kind = rows[0].kind as NocKind;
+  const target = rows[0].target;
+  if (!withPorts) return diagnoseTarget(kind, target);
+  const host = hostOf(kind, target).toLowerCase();
+  const siblings = await prisma.$queryRaw<Array<{ kind: string; target: string }>>`
+    SELECT kind, target FROM it_noc_target WHERE id_company = ${companyId} AND active = 1
+  `;
+  const ports = siblings
+    .filter((s) => hostOf(s.kind as NocKind, s.target).toLowerCase() === host)
+    .map((s) => registeredPort(s.kind as NocKind, s.target))
+    .filter((p): p is number => p != null);
+  return diagnoseTarget(kind, target, ports);
 }
 
 async function saveCheck(targetId: number, r: NocResult): Promise<void> {

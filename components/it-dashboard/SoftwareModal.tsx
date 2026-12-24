@@ -9,6 +9,7 @@ import {
   Group,
   Modal,
   NumberInput,
+  SegmentedControl,
   Select,
   SimpleGrid,
   Skeleton,
@@ -27,16 +28,21 @@ import {
   IconCheck,
   IconDeviceFloppy,
   IconLicense,
+  IconListCheck,
   IconMail,
   IconPlus,
   IconX,
 } from '@tabler/icons-react';
 import {
+  GENERATION_PERIODS,
   LICENSE_TYPE_GROUPS,
   SOFTWARE_CATEGORIES,
+  categoryLabel,
+  hasNoPurchase,
   hasRenewals,
   MAX_NOTIFY_EMAILS,
   isEmail,
+  nextGenerationDate,
   SOFTWARE_KINDS,
   SOFTWARE_TEXT_LIMITS,
   expiryState,
@@ -49,13 +55,17 @@ import ExpiryCalendar from './ExpiryCalendar';
 import SoftwareUpdatesPanel from './SoftwareUpdatesPanel';
 import AssetAttachmentsPanel from './AssetAttachmentsPanel';
 import SoftwareSections from './SoftwareSections';
+import SoftwareBaselineModal from './SoftwareBaselineModal';
+import VpnUsersSection from './VpnUsersSection';
 import DuplicateDialog from './DuplicateDialog';
+import InHouseAppsPanel from './InHouseAppsPanel';
 
 type FieldErrors = Partial<Record<keyof SoftwareInput, string>>;
-type FormState = Omit<SoftwareInput, 'companyId' | 'kind' | 'licenses' | 'cost' | 'areaId'> & {
+type FormState = Omit<SoftwareInput, 'companyId' | 'kind' | 'licenses' | 'cost' | 'areaId' | 'generationMonths'> & {
   companyId: string;
   kind: string;
   areaId: string;
+  generationMonths: string;
   licenses: number | string;
   cost: number | string;
 };
@@ -78,6 +88,8 @@ const EMPTY_FORM: FormState = {
   version: '',
   lastUpdateDate: '',
   areaId: '',
+  generationDate: '',
+  generationMonths: '',
 };
 
 /**
@@ -215,6 +227,8 @@ function SoftwareForm({
           version: initial.version,
           lastUpdateDate: initial.lastUpdateDate,
           areaId: initial.areaId ? String(initial.areaId) : '',
+          generationDate: initial.generationDate,
+          generationMonths: initial.generationMonths ? String(initial.generationMonths) : '',
         }
       : { ...EMPTY_FORM, companyId: lockedCompanyId ? String(lockedCompanyId) : '' }
   );
@@ -256,9 +270,10 @@ function SoftwareForm({
         licenses: form.licenses === '' ? null : form.licenses,
         cost: form.cost === '' ? null : form.cost,
         areaId: form.areaId ? Number(form.areaId) : null,
-        // Software without renewals (open source / free) keeps no license type or notices.
+        generationMonths: form.generationMonths ? Number(form.generationMonths) : null,
+        // Software without renewals (open source / free / development) keeps no license type or notices.
         ...(renewals ? {} : { licenseType: '', expirationDate: '', notifyEmails: [] }),
-        // Free / open source have no purchase or cost; free has no licenses either (2026-12-11).
+        // Free / open source / development have no purchase or cost; free has no licenses either (2026-12-11).
         ...(noPurchase ? { purchaseDate: '', cost: null } : {}),
         ...(noLicenses ? { licenses: null } : {}),
       };
@@ -283,9 +298,9 @@ function SoftwareForm({
   const companyOptions = companies.map((c) => ({ value: String(c.id), label: c.name }));
   const isSoftware = form.kind === 'software';
   const renewals = hasRenewals(form.kind, form.category);
-  const noPurchase = isSoftware && (form.category === 'free' || form.category === 'open_source');
+  const noPurchase = hasNoPurchase(form.kind, form.category);
   const noLicenses = isSoftware && form.category === 'free';
-  const disabledHint = form.category === 'free' ? 'No aplica para software Free' : 'No aplica para software Open source';
+  const disabledHint = `No aplica para software ${categoryLabel(form.category)}`;
 
   return (
     <Stack gap='sm'>
@@ -406,6 +421,37 @@ function SoftwareForm({
             error={errors.expirationDate}
             onChange={(e) => set('expirationDate', e.currentTarget.value)}
           />
+        ) : null}
+        {/* Certificates (2026-12-23): the next date is computed from the generation date and the period. */}
+        {form.kind === 'certificado' ? (
+          <>
+            <TextInput
+              type='date'
+              label='Fecha de generación del certificado'
+              value={form.generationDate}
+              error={errors.generationDate}
+              onChange={(e) => set('generationDate', e.currentTarget.value)}
+            />
+            <Select
+              label='Generar de nuevo'
+              placeholder='Elija cada cuánto'
+              data={GENERATION_PERIODS.map((p) => ({ value: String(p.months), label: p.label }))}
+              value={form.generationMonths || null}
+              onChange={(v) => set('generationMonths', v ?? '')}
+              error={errors.generationMonths}
+              clearable
+              comboboxProps={{ zIndex: 500, withinPortal: true }}
+            />
+            <TextInput
+              type='date'
+              label='Fecha de próxima generación del certificado'
+              description='Se calcula con la fecha de generación y el periodo elegido'
+              readOnly
+              variant='filled'
+              value={nextGenerationDate(form.generationDate, Number(form.generationMonths) || null)}
+              style={{ gridColumn: '1 / -1' }}
+            />
+          </>
         ) : null}
         <NumberInput
           label='Número de licencias'
@@ -533,6 +579,8 @@ function SoftwareForm({
               version: initial.version,
               lastUpdateDate: initial.lastUpdateDate,
               areaId: initial.areaId ?? null,
+              generationDate: initial.generationDate,
+              generationMonths: initial.generationMonths,
             };
             const res = await fetch('/api/it-dashboard/software', {
               method: 'POST',
@@ -578,7 +626,10 @@ export default function SoftwareModal({
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<'list' | 'new' | SoftwareItem>('list');
   const [changesFor, setChangesFor] = useState<SoftwareItem | null>(null);
+  const [baselineOpened, setBaselineOpened] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  /** Licensed software or own applications (2026-12-23). */
+  const [view, setView] = useState<'records' | 'apps'>('records');
   /** Bumped after duplicating, to reload the list without leaving the form. */
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -586,7 +637,9 @@ export default function SoftwareModal({
     if (!opened) return;
     setMode('list');
     setChangesFor(null);
+    setBaselineOpened(false);
     setNotice(null);
+    setView('records');
   }, [opened, companyId]);
 
   useEffect(() => {
@@ -643,6 +696,7 @@ export default function SoftwareModal({
     <Modal
       opened={opened}
       onClose={onClose}
+      closeOnEscape={!baselineOpened}
       size={mode === 'list' || changesFor ? '80rem' : 'xl'}
       radius='md'
       centered
@@ -660,6 +714,17 @@ export default function SoftwareModal({
         </Group>
       }
     >
+      {mode === 'list' && !changesFor ? (
+        <SegmentedControl
+          mb='sm'
+          data={[
+            { value: 'records', label: 'Licencias y certificados' },
+            { value: 'apps', label: 'Software propio' },
+          ]}
+          value={view}
+          onChange={(v) => setView(v as typeof view)}
+        />
+      ) : null}
       {changesFor ? (
         <Stack gap='sm'>
           <Group>
@@ -698,6 +763,8 @@ export default function SoftwareModal({
             onChanged();
           }}
         />
+      ) : view === 'apps' ? (
+        <InHouseAppsPanel key={companyId ?? 'all'} companyId={companyId} companies={companies} />
       ) : error ? (
         <Alert icon={<IconAlertCircle size={18} />} color='red' variant='light' title='Error al cargar'>
           {error}
@@ -719,13 +786,26 @@ export default function SoftwareModal({
                 showCompany={companyId == null}
                 onEdit={(i) => setMode(i)}
                 onChanges={(i) => setChangesFor(i)}
-              />
+              >
+                <VpnUsersSection companyId={companyId} companies={companies} />
+              </SoftwareSections>
             </Grid.Col>
             <Grid.Col span={{ base: 12, md: 4 }} order={{ base: 1, md: 2 }}>
               <Stack gap='sm'>
                 <Button leftSection={<IconPlus size={16} />} onClick={() => setMode('new')} fullWidth>
                   Registrar software
                 </Button>
+                {/* Reference software and specialized software (2026-12-23). */}
+                <Button variant='light' leftSection={<IconListCheck size={16} />} onClick={() => setBaselineOpened(true)} fullWidth>
+                  Línea Base
+                </Button>
+                <SoftwareBaselineModal
+                  opened={baselineOpened}
+                  onClose={() => setBaselineOpened(false)}
+                  companyId={companyId}
+                  companyName={companyName}
+                  companies={companies}
+                />
                 <ExpiryCalendar items={items} onOpen={(i) => setMode(i)} />
                 {counts.expired > 0 || counts.soon > 0 ? (
                   <Alert icon={<IconAlertCircle size={18} />} color={counts.expired > 0 ? 'red' : 'orange'} variant='light' p='xs'>

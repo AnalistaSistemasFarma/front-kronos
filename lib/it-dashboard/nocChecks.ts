@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import tls from 'node:tls';
-import { certStatus, httpStatus, isValidHost, pingStatus, type NocKind, type NocResult } from './noc';
+import { certStatus, httpStatus, isValidHost, parseCertTarget, pingStatus, servedCertStatus, type NocKind, type NocResult } from './noc';
 import {
   currentOs,
   decodeConsole,
@@ -12,6 +12,8 @@ import {
   traceCommand,
   type NocOs,
 } from './nocPlatform';
+
+import { checkPorts, describePorts } from './nocPorts';
 
 export { parsePing, parseTrace } from './nocPlatform';
 
@@ -55,9 +57,14 @@ export async function checkHttp(url: string): Promise<NocResult> {
   }
 }
 
-/** Reads the certificate served on host:443 (expired certificates are read too). */
-export function checkCert(host: string): Promise<NocResult> {
-  if (!isValidHost(host)) return Promise.resolve(certStatus(null, new Date(), 'host no válido'));
+/** A distinguished-name field can come as a list; the first value is enough here. */
+const firstName = (v: string | string[] | undefined) => String((Array.isArray(v) ? v[0] : v) ?? '').slice(0, 80);
+
+/** Reads the certificate served on «host» (port 443) or «host:port» (expired certificates are read too). */
+export function checkCert(target: string): Promise<NocResult> {
+  const parsed = parseCertTarget(target);
+  if (!parsed) return Promise.resolve(certStatus(null, new Date(), 'host no válido'));
+  const { host, port } = parsed;
   return new Promise((resolve) => {
     let done = false;
     const finish = (r: NocResult) => {
@@ -65,10 +72,23 @@ export function checkCert(host: string): Promise<NocResult> {
       done = true;
       resolve(r);
     };
-    const socket = tls.connect({ host, port: 443, servername: host, rejectUnauthorized: false, timeout: TIMEOUT_MS }, () => {
+    const socket = tls.connect({ host, port, servername: host, rejectUnauthorized: false, timeout: TIMEOUT_MS }, () => {
       const cert = socket.getPeerCertificate();
+      const ip = socket.remoteAddress ?? '';
       socket.end();
-      finish(certStatus(cert?.valid_to ? new Date(cert.valid_to) : null, new Date(), cert?.valid_to ? undefined : 'sin certificado'));
+      const served = Boolean(cert?.valid_to);
+      finish(
+        servedCertStatus(
+          {
+            validTo: served ? new Date(cert.valid_to) : null,
+            matchesHost: served && tls.checkServerIdentity(host, cert) === undefined,
+            commonName: firstName(cert?.subject?.CN),
+            issuer: firstName(cert?.issuer?.CN) || firstName(cert?.issuer?.O),
+            ip,
+          },
+          new Date()
+        )
+      );
     });
     socket.on('timeout', () => {
       socket.destroy();
@@ -99,8 +119,9 @@ export interface DiagnosticResult {
   ranAt: string;
 }
 
-/** Host of a target: the hostname of a URL, or the value itself. */
+/** Host of a target: the hostname of a URL, the host of «host:port», or the value itself. */
 export function hostOf(kind: NocKind, target: string): string {
+  if (kind === 'cert') return parseCertTarget(target)?.host ?? '';
   if (kind !== 'http') return target;
   try {
     return new URL(target).hostname;
@@ -161,9 +182,22 @@ export async function diagnoseHost(host: string, os: NocOs = currentOs()): Promi
   return { host, ok: pingOk, verdict, steps, ranAt };
 }
 
-/** «Validar servicio» of a monitored service: only ping and tracert to the registered address. */
-export function diagnoseTarget(kind: NocKind, target: string): Promise<DiagnosticResult> {
-  return diagnoseHost(hostOf(kind, target));
+/**
+ * «Validar servicio» of a monitored service: ping and tracert to the registered address and,
+ * when a list of registered ports is given, also its ports (2026-12-22). An open registered
+ * port proves the service is up even when a firewall blocks ping.
+ */
+export async function diagnoseTarget(kind: NocKind, target: string, registeredPorts: number[] | null = null): Promise<DiagnosticResult> {
+  const host = hostOf(kind, target);
+  if (registeredPorts == null || !isValidHost(host)) return diagnoseHost(host);
+  const [base, ports] = await Promise.all([diagnoseHost(host), checkPorts(host, registeredPorts)]);
+  const d = describePorts(ports);
+  const steps = [...base.steps, { command: `puertos ${host}`, ...d }];
+  if (!d.ok) return { ...base, ok: false, verdict: `Falla en puertos: ${d.summary} Ping y ruta: ${base.verdict}`, steps };
+  if (!base.ok && registeredPorts.length) {
+    return { ...base, ok: true, verdict: `Los puertos registrados están abiertos, aunque no responde al ping (puede estar bloqueado). ${d.summary}`, steps };
+  }
+  return { ...base, verdict: `${base.verdict} ${d.summary}`, steps };
 }
 
 export function runCheck(kind: NocKind, target: string): Promise<NocResult> {
