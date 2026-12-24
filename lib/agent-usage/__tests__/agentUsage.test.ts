@@ -88,7 +88,7 @@ describe('report', () => {
   it('gives an openclaw agent the account with the same weekly window', () => {
     const map = resolveAccounts(new Map([['horus', '51de66cc7ed6']]), [quota('horus', 88), quota('duo', 89), quota('troy', 16, '2026-12-24T01:00:00.000Z')], new Map([['51de66cc7ed6', 'L01']]));
     expect(map.get('duo')?.alias).toBe('L01');
-    expect(map.get('troy')?.label).toBe('Cuenta por identificar 1');
+    expect(map.get('troy')?.label).toBe('Cuenta de troy');
   });
   it('marks high consumption without use and keeps the shared rows apart', () => {
     const r = buildReport(input({

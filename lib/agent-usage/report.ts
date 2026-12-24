@@ -167,7 +167,8 @@ function median(values: number[]): number | null {
 export function resolveAccounts(
   hashes: Map<string, string>,
   quotas: AccountQuotaRow[],
-  licenses: Map<string, string>
+  licenses: Map<string, string>,
+  nameOf: (agent: string) => string = (agent) => agent
 ): Map<string, { alias: string; label: string }> {
   const out = new Map<string, { alias: string; label: string }>();
   for (const [agent, hash] of hashes) {
@@ -179,14 +180,12 @@ export function resolveAccounts(
     const account = out.get(quota.agent);
     if (account) known.push({ quota, account });
   }
-  let next = 1;
   for (const quota of [...quotas].sort((a, b) => a.agent.localeCompare(b.agent))) {
     if (out.has(quota.agent) || !quota.weekResetAt) continue;
     const match = known.find(
       (k) => k.quota.weekResetAt === quota.weekResetAt && Math.abs((k.quota.weekPct ?? 0) - (quota.weekPct ?? 0)) <= 5
     );
-    const account = match?.account ?? { alias: `X${next}`, label: `Cuenta por identificar ${next}` };
-    if (!match) next += 1;
+    const account = match?.account ?? { alias: `agent-${quota.agent}`, label: `Cuenta de ${nameOf(quota.agent)}` };
     out.set(quota.agent, account);
     known.push({ quota, account });
   }
@@ -225,7 +224,7 @@ export function buildReport(input: ReportInput): AgentUsageReport {
   const hashes = new Map<string, string>();
   for (const t of input.tokens) if (t.accountHash) hashes.set(t.agent, t.accountHash);
   for (const m of input.machines) if (m.accountHash) hashes.set(m.agent, m.accountHash);
-  const accounts = resolveAccounts(hashes, input.quotas, input.licenses);
+  const accounts = resolveAccounts(hashes, input.quotas, input.licenses, (agent) => displayName(agent, names));
 
   const rowOf = (agent: string, platform: Platform, machine: string): AgentUsage => {
     const key = `${agent}|${platform}`;
