@@ -2,6 +2,8 @@ import { getServerSession } from 'next-auth';
 import { NextResponse } from 'next/server';
 import { getAgentControlsAccess, type AgentControlsAccess } from '../../../../lib/agent-controls/access';
 import { blockingRule, evaluate, SWITCH_REASON, switchRules, TURNS_MAX, validateRule } from '../../../../lib/agent-controls/engine';
+import { validateGrant } from '../../../../lib/agent-controls/grant-rules';
+import { createGrant, endGrant, readGrants } from '../../../../lib/agent-controls/grant-store';
 import { validateLink } from '../../../../lib/agent-controls/link-rules';
 import { createLink, endLink, readLinks } from '../../../../lib/agent-controls/link-store';
 import { isAccess, validateLoan, validateSpace } from '../../../../lib/agent-controls/memory-rules';
@@ -36,6 +38,8 @@ const fail = (error: string, status: number, extra: object = {}) => NextResponse
  *   action "memory-loan-end" { id }
  *   action "link-add"        { to, areas, companies, mode, maxPerDay, endsAt, reason, confirmed? }   the agent may ask another one
  *   action "link-end"        { id }
+ *   action "grant-add"       { resource, folder?, access, endsAt?, reason, confirmed? }   opens a site or a folder, under the ceiling of the agent
+ *   action "grant-end"       { id }
  * Anything that gives access back needs confirmed: true.
  */
 async function requireAgentControlsAccess(): Promise<(AgentControlsAccess & { email: string }) | NextResponse> {
@@ -91,8 +95,8 @@ export async function GET(request: Request) {
     const code = query.get('agent');
     if (!code) return NextResponse.json({ agents: (await listControls(who.companyIds)).map(({ code, name, enabled }) => ({ code, name, enabled })), canManage: who.canManage }, NO_STORE);
     const agent = await findControls(code, who.companyIds);
-    const [rules, history, people, memory, links] = await Promise.all([listRules(agent.idAgent), listHistory(agent.idAgent), who.canManage ? listPeople() : [], readMemory(agent.idAgent), readLinks(agent.idAgent)]);
-    return NextResponse.json({ agent, rules, ...history, people, memory, links, canManage: who.canManage }, NO_STORE);
+    const [rules, history, people, memory, links, resources] = await Promise.all([listRules(agent.idAgent), listHistory(agent.idAgent), who.canManage ? listPeople() : [], readMemory(agent.idAgent), readLinks(agent.idAgent), readGrants(agent.idAgent)]);
+    return NextResponse.json({ agent, rules, ...history, people, memory, links, resources, canManage: who.canManage }, NO_STORE);
   } catch (error) {
     return failure(error);
   }
@@ -129,6 +133,20 @@ export async function POST(request: Request) {
     if (body.action === 'link-end') {
       if (!Number.isInteger(body.id)) return fail('Solicitud no válida.', 400);
       await endLink(agent.idAgent, Number(body.id), actor);
+      return NextResponse.json({ ok: true }, NO_STORE);
+    }
+    if (body.action === 'grant-add') {
+      const state = await readGrants(agent.idAgent);
+      if (!state) return fail('Los permisos por recurso todavía no están instalados en este ambiente.', 503);
+      const grant = validateGrant(agent.catalog?.grantable, state.directory, body);
+      if ('error' in grant) return fail(grant.error, 400);
+      if (body.confirmed !== true) return needsConfirmation('El agente podrá usar ese recurso. Confírmelo.');
+      await createGrant(agent.idAgent, grant.value, actor);
+      return NextResponse.json({ ok: true }, NO_STORE);
+    }
+    if (body.action === 'grant-end') {
+      if (!Number.isInteger(body.id)) return fail('Solicitud no válida.', 400);
+      await endGrant(agent.idAgent, Number(body.id), actor);
       return NextResponse.json({ ok: true }, NO_STORE);
     }
     const revision = Number(body.revision);

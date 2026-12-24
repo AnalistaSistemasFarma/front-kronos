@@ -218,10 +218,12 @@ export async function signedControls(code: string, agentKey: string): Promise<{ 
   const rules = (await listRules(row.idAgent)).map(({ id, person, target_kind, target, company, access, effect, ends_at }) => ({
     id, person, target_kind, target, company, access, effect, ends_at,
   }));
-  const [{ grantsFor }, { linksFor }] = await Promise.all([import('./memory-store'), import('./link-store')]);
-  const [memory, links] = await Promise.all([grantsFor(row.idAgent), linksFor(row.idAgent, row.code)]);
+  const [{ grantsFor }, { linksFor }, { signedGrants }] = await Promise.all([import('./memory-store'), import('./link-store'), import('./grant-store')]);
+  const [memory, links, grants] = await Promise.all([grantsFor(row.idAgent), linksFor(row.idAgent, row.code), signedGrants(row.idAgent)]);
+  // Each part arrives with its tables. An older environment signs an older version of the document.
+  const parts = memory && links && grants ? { schema_version: 5, memory, links, grants } : memory && links ? { schema_version: 4, memory, links } : memory ? { schema_version: 3, memory } : { schema_version: 2 };
   const payload = JSON.stringify({
-    ...(memory && links ? { schema_version: 4, memory, links } : memory ? { schema_version: 3, memory } : { schema_version: 2 }), agent: row.code, revision: row.revision, updated_by: row.updatedBy, enabled: row.enabled,
+    ...parts, agent: row.code, revision: row.revision, updated_by: row.updatedBy, enabled: row.enabled,
     turns_per_day: row.turnsPerDay, decider_enabled: row.deciderEnabled, rules,
   });
   return { payload, signature: createHmac('sha256', agentKey).update(payload, 'utf8').digest('hex') };

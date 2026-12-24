@@ -2,12 +2,16 @@ import { createHmac } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import contract from './contract.json';
 
-const mocks = vi.hoisted(() => ({ session: vi.fn(), admin: vi.fn(), agent: vi.fn(), saveRule: vi.fn(), saveSettings: vi.fn(), saveReport: vi.fn(), signed: vi.fn(), disableRules: vi.fn(), grants: vi.fn(), rules: vi.fn(), snapshot: vi.fn(), space: vi.fn(), member: vi.fn(), loan: vi.fn(), endLoan: vi.fn(), link: vi.fn(), endLink: vi.fn(), listed: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: vi.fn(), admin: vi.fn(), agent: vi.fn(), saveRule: vi.fn(), saveSettings: vi.fn(), saveReport: vi.fn(), signed: vi.fn(), disableRules: vi.fn(), grants: vi.fn(), rules: vi.fn(), snapshot: vi.fn(), space: vi.fn(), member: vi.fn(), loan: vi.fn(), endLoan: vi.fn(), link: vi.fn(), endLink: vi.fn(), grant: vi.fn(), endGrant: vi.fn(), listed: vi.fn() }));
 vi.mock('next-auth', () => ({ getServerSession: mocks.session }));
 vi.mock('../../../app/api/auth/[...nextauth]/route', () => ({ authOptions: {} }));
 vi.mock('../../prisma', () => ({ prisma: { subprocessUserCompany: { findMany: mocks.grants } } }));
 vi.mock('../../access-control', () => ({ checkAdminPrivileges: mocks.admin }));
 vi.mock('../../chat/agent-auth', () => ({ authenticateAgent: mocks.agent }));
+vi.mock('../grant-store', () => ({
+  createGrant: mocks.grant, endGrant: mocks.endGrant,
+  readGrants: async () => ({ grants: [], directory: [{ id: 1, kind: 'site', company: 'GSS', code: 'quality', label: 'Quality', sensitive: false }] }),
+}));
 vi.mock('../link-store', () => ({
   saveLinkCalls: vi.fn(), createLink: mocks.link, endLink: mocks.endLink,
   readLinks: async () => ({ links: [], targets: [{ code: 'other', name: 'Other', areas: [{ id: 'erp', label: 'ERP' }], companies: [] }] }),
@@ -117,10 +121,12 @@ describe('the permission that only looks', () => {
     { action: 'memory-loan-end', id: 1 },
     { action: 'link-add', to: 'other', areas: ['erp'], companies: [], mode: 'query', maxPerDay: 1, reason: 'x', confirmed: true },
     { action: 'link-end', id: 1 },
+    { action: 'grant-add', resource: 1, access: 'read', reason: 'x', confirmed: true },
+    { action: 'grant-end', id: 1 },
     { action: 'other' },
   ])('changes nothing: $action', async (body) => {
     expect((await post(body)).status).toBe(403);
-    for (const write of [mocks.saveRule, mocks.saveSettings, mocks.disableRules, mocks.space, mocks.member, mocks.endLoan, mocks.link, mocks.endLink]) expect(write).not.toHaveBeenCalled();
+    for (const write of [mocks.saveRule, mocks.saveSettings, mocks.disableRules, mocks.space, mocks.member, mocks.endLoan, mocks.link, mocks.endLink, mocks.grant, mocks.endGrant]) expect(write).not.toHaveBeenCalled();
   });
 });
 
@@ -190,6 +196,21 @@ describe('shared memory', () => {
   it('refuses a loan to itself, without topics or without an end', async () => {
     for (const bad of [{ borrower: 'demo' }, { topics: [] }, { endsAt: null }]) expect((await post({ ...loan, ...bad, confirmed: true })).status).toBe(400);
     expect((await post({ action: 'memory-other' })).status).toBe(400);
+  });
+});
+
+describe('resources', () => {
+  const grant = { action: 'grant-add', resource: 1, access: 'read', reason: 'Prueba' };
+  it('opens nothing over the ceiling of the agent', async () => {
+    expect((await post({ ...grant, confirmed: true })).status).toBe(400); // This catalog has no ceiling.
+    const grantable = [{ kind: 'site', companies: { GSS: 'server' }, access: ['read'], folders: { GSS: true } }];
+    mocks.listed.mockReturnValue({ idAgent: 9, code: 'demo', enabled: true, revision: 4, catalog: { ...contract.catalog, grantable } });
+    expect((await post(grant)).status).toBe(409);
+    expect((await post({ ...grant, access: 'write', confirmed: true })).status).toBe(400);
+    expect(mocks.grant).not.toHaveBeenCalled();
+    expect((await post({ ...grant, confirmed: true })).status).toBe(200);
+    expect(mocks.grant).toHaveBeenCalledWith(9, expect.objectContaining({ access: 'read' }), 'admin@example.com');
+    expect((await post({ action: 'grant-end', id: 7 })).status).toBe(200);
   });
 });
 
