@@ -10,7 +10,7 @@ export interface AccessData {
 }
 
 export async function postAccess(body: Record<string, unknown>): Promise<void> {
-  const res = await fetch('/api/chat/access', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const res = await fetch('/api/chat/controls/all', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'No se pudo completar la acción.');
 }

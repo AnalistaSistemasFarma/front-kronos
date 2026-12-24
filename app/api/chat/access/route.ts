@@ -1,100 +1,57 @@
 import { getServerSession } from 'next-auth';
 import { NextResponse } from 'next/server';
-import { decide, type AccessRule } from '../../../../lib/agent-access/engine';
-import { RUNTIMES, TEMPLATES, validateAccessRule } from '../../../../lib/agent-access/rules';
-import {
-  AccessError, addAccessRule, decideProposal, endAccessRule, listAccessAgents, listAccessExtras, listAccessRules, saveAccessProfile,
-} from '../../../../lib/agent-access/store';
-import { getAgentControlsAccess } from '../../../../lib/agent-controls/access';
-import { listAuthors } from '../../../../lib/agent-controls/store';
 import { authOptions } from '../../auth/[...nextauth]/route';
-
-export const dynamic = 'force-dynamic';
-
-const NO_STORE = { headers: { 'Cache-Control': 'no-store' } };
-const fail = (error: string, status: number, extra: object = {}) => NextResponse.json({ error, ...extra }, { status, ...NO_STORE });
+import { getChatAccess } from '../../../../lib/chat/access';
+import { checkAdminPrivileges } from '../../../../lib/access-control';
+import { prisma } from '../../../../lib/prisma';
+import { getAgentControlsAccess } from '../../../../lib/agent-controls/access';
+import { canStartPeopleChats } from '../../../../lib/chat/people';
 
 /**
- * Permissions of every agent. Administrators only: it names owners and authorized people of all companies.
+ * Qué agentes puede ver el usuario de la sesión y en qué empresas.
+ * Mismo patrón que /api/organigrama/access.
  *
- * GET  → { agents[], rules[], proposals[], history[], authors }
- * POST { action, ... }
- *   "rule-add"  { scope, key, person?, target_kind, target, company, effect, ends_at?, reason, confirmed? }
- *   "rule-end"  { id, confirmed? }
- *   "profile"   { agent, template, area, runtime, confirmed? }
- *   "proposal"  { id, accept, confirmed? }
- * Anything that can give access needs confirmed: true.
+ * Seguridad: valida sesión con getServerSession(authOptions) y resuelve TODO
+ * a partir del correo de la sesión — el cliente no manda ningún identificador
+ * de usuario, así que no hay nada que suplantar.
  */
-async function requireAdministrator(): Promise<string | NextResponse> {
-  const session = await getServerSession(authOptions);
-  const email = session?.user?.email;
-  if (!email) return fail('No autorizado', 401);
-  const access = await getAgentControlsAccess(email);
-  if (!access?.canManage) return fail('Solo un administrador de SynerLink ve y cambia los permisos de todos los agentes.', 403);
-  return email;
-}
-
-function failure(error: unknown) {
-  if (error instanceof AccessError) return fail(error.message, error.status);
-  console.error('[agent-access]', error);
-  return fail('No se pudo completar la acción. Intente de nuevo.', 500);
-}
-
-const needsConfirmation = (error: string) => fail(error, 409, { needsConfirmation: true });
-
 export async function GET() {
-  const who = await requireAdministrator();
-  if (who instanceof NextResponse) return who;
   try {
-    const [agents, rules, extras] = await Promise.all([listAccessAgents(), listAccessRules(), listAccessExtras()]);
-    const authors = await listAuthors([...rules.map((r) => r.created_by), ...extras.history.map((h) => h.changed_by)]);
-    return NextResponse.json({ agents, rules, ...extras, authors }, NO_STORE);
-  } catch (error) {
-    return failure(error);
-  }
-}
-
-export async function POST(request: Request) {
-  const who = await requireAdministrator();
-  if (who instanceof NextResponse) return who;
-  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-  if (!body) return fail('Solicitud no válida.', 400);
-  try {
-    const confirmed = body.confirmed === true;
-    if (body.action === 'rule-add') {
-      const agents = await listAccessAgents();
-      const rule = validateAccessRule(body, agents.map((a) => a.agent));
-      if ('error' in rule) return fail(rule.error, 400);
-      if (rule.value.effect !== 'deny' && !confirmed) return needsConfirmation('Esta regla puede dar acceso. Confírmela.');
-      await addAccessRule(rule.value, who);
-    } else if (body.action === 'rule-end') {
-      const rule = (await listAccessRules()).find((r) => r.id === body.id);
-      if (!rule) return fail('Esa regla ya no está activa.', 404);
-      if (rule.effect !== 'allow' && !confirmed) return needsConfirmation('Retirar esta regla puede devolver accesos. Confírmelo.');
-      await endAccessRule(rule, who);
-    } else if (body.action === 'profile') {
-      const agent = (await listAccessAgents()).find((a) => a.agent === body.agent);
-      if (!agent) return fail('Ese agente no está activo.', 404);
-      const template = body.template ? String(body.template) : null;
-      const runtime = String(body.runtime ?? 'unknown');
-      if ((template && !TEMPLATES[template]) || !RUNTIMES[runtime]) return fail('Solicitud no válida.', 400);
-      if (template !== agent.template && !confirmed) return needsConfirmation('Cambiar la plantilla cambia los permisos del agente. Confírmelo.');
-      await saveAccessProfile(agent, { template, runtime, area: body.area ? String(body.area).trim().slice(0, 60) : null }, who);
-    } else if (body.action === 'proposal') {
-      const proposal = (await listAccessExtras()).proposals.find((p) => p.id === body.id);
-      if (!proposal || typeof body.accept !== 'boolean') return fail('Esa propuesta ya no está pendiente.', 404);
-      if (body.accept && !confirmed) return needsConfirmation('Aceptar crea un permiso para ese agente. Confírmelo.');
-      await decideProposal(proposal, body.accept, who);
-    } else if (body.action === 'test') {
-      const agent = (await listAccessAgents()).find((a) => a.agent === body.agent);
-      if (!agent) return fail('Ese agente no está activo.', 404);
-      const rules: AccessRule[] = await listAccessRules();
-      return NextResponse.json({ answer: decide(rules, agent, String(body.fn ?? ''), body.company ? String(body.company) : null, body.person ? String(body.person) : agent.owner) }, NO_STORE);
-    } else {
-      return fail('Acción desconocida.', 400);
+    const session = await getServerSession(authOptions);
+    if (!session || !session.user?.email) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    return NextResponse.json({ ok: true }, NO_STORE);
+
+    const access = await getChatAccess(session.user.email);
+    // `canBroadcast` y `canCreateGroups` son solo para que la interfaz sepa si
+    // pintar el botón del mensaje masivo y el de crear grupo. Las rejas de
+    // verdad viven en POST /api/chat/broadcast y POST /api/chat/groups: una
+    // interfaz que esconde un botón no protege nada.
+    //
+    // El mensaje masivo sigue siendo de administradores (checkAdminPrivileges).
+    // Crear grupos, desde el 2026-10-06 (decisión de Nicolás), es de cualquiera
+    // con el chat que tenga al menos un agente asignado: un grupo necesita un
+    // asistente y solo puede llevar los propios.
+    const canCreateGroups = access.canUseChat && access.agents.length > 0;
+    // Piloto "Personas" (D2): solo pinta la sección con su buscador. La reja
+    // de verdad está en /api/chat/people/*.
+    // Las dos preguntas son independientes: van en paralelo (antes en serie).
+    const email = session.user.email;
+    const [canBroadcast, canMessagePeople, canViewAgentControls] = access.canUseChat
+      ? await Promise.all([
+          checkAdminPrivileges(email),
+          prisma.user
+            .findUnique({ where: { email }, select: { id: true } })
+            .then((yo) => (yo ? canStartPeopleChats(yo.id) : false)),
+          // Only paints the entry of the page; its API checks again.
+          getAgentControlsAccess(email).then((a) => a !== null),
+        ])
+      : [false, false, false];
+    return NextResponse.json({ ...access, canBroadcast, canCreateGroups, canMessagePeople, canViewAgentControls }, {
+      headers: { 'Cache-Control': 'no-store, max-age=0' },
+    });
   } catch (error) {
-    return failure(error);
+    console.error('Error fetching chat access:', error);
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

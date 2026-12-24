@@ -21,7 +21,7 @@ export default function AccessView() {
   const [filter, setFilter] = useState({ text: '', company: null as string | null, runtime: null as string | null, template: null as string | null, area: null as string | null });
 
   const load = useCallback(async () => {
-    const res = await fetch('/api/chat/access', { cache: 'no-store' }).catch(() => null);
+    const res = await fetch('/api/chat/controls/all', { cache: 'no-store' }).catch(() => null);
     const body = await res?.json().catch(() => null);
     if (!res?.ok || !body) return setError(body?.error || 'No se pudieron cargar los permisos.');
     setError(null);

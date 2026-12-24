@@ -17,10 +17,10 @@ vi.mock('../store', () => ({
   addAccessRule: mocks.add, endAccessRule: mocks.end, saveAccessProfile: mocks.profile, decideProposal: mocks.proposal, signedAccess: mocks.signed,
 }));
 
-import { GET, POST } from '../../../app/api/chat/access/route';
+import { GET, POST } from '../../../app/api/chat/controls/all/route';
 import { GET as agentGet } from '../../../app/api/chat/agent/access/route';
 
-const post = (body: object) => POST(new Request('http://x/api/chat/access', { method: 'POST', body: JSON.stringify(body) }));
+const post = (body: object) => POST(new Request('http://x/api/chat/controls/all', { method: 'POST', body: JSON.stringify(body) }));
 const add = { action: 'rule-add', scope: 'agent', key: 'demo', target_kind: 'function', target: 'sap.read', company: '*', effect: 'allow', reason: 'Prueba' };
 
 beforeEach(() => {
@@ -29,7 +29,7 @@ beforeEach(() => {
   mocks.access.mockResolvedValue({ canManage: true, companyIds: null });
 });
 
-describe('/api/chat/access', () => {
+describe('/api/chat/controls/all', () => {
   it('is only for administrators', async () => {
     mocks.session.mockResolvedValueOnce(null);
     expect((await GET()).status).toBe(401);
