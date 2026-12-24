@@ -1,6 +1,7 @@
 import type { Catalog, ControlRule } from '../../../lib/agent-controls/engine';
 import type { GrantState } from '../../../lib/agent-controls/grant-rules';
 import type { LinkState } from '../../../lib/agent-controls/link-rules';
+import type { ChangeAuthor } from '../../../lib/agent-controls/authors';
 import type { MemoryState } from '../../../lib/agent-controls/memory-rules';
 
 export interface AgentControls {
@@ -28,6 +29,8 @@ export interface ControlsData {
   blocks: Array<{ day: string; person: string; tool: string; company: string; rule_name: string; attempts: number; last_at: string }>;
   people: Array<{ email: string; name: string }>;
   canManage: boolean;
+  /** email -> who it is. */
+  authors?: Record<string, ChangeAuthor>;
   /** Null: the shared memory is not installed here. */
   memory?: MemoryState | null;
   links?: LinkState | null;

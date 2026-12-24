@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { isLive } from '../../../lib/agent-controls/engine';
 import { EFFECT_COLOR, EFFECT_LABEL, formatMoment, ruleSentence } from '../../../lib/agent-controls/wording';
+import { AuthorLine } from './AuthorLine';
 import { BasePolicyList, basePeople } from './BasePolicyList';
 import { CompanyGrid } from './CompanyGrid';
 import { ConnectionsCard, NotConnectedCard, OtherConnectionsCard } from './ConnectionsCard';
@@ -122,7 +123,7 @@ export default function AgentControlsView() {
         {data?.links && <LinksCard key={`links-${data.agent.code}`} data={data} state={data.links} onSaved={load} />}
         {data && (
           <SimpleGrid cols={{ base: 1, md: 2 }}>
-            <SettingsCard key={`${data.agent.code}-${data.agent.revision}`} agent={data.agent} canManage={data.canManage} onSaved={() => void load()} />
+            <SettingsCard key={`${data.agent.code}-${data.agent.revision}`} agent={data.agent} author={data.authors?.[data.agent.updatedBy]?.name} canManage={data.canManage} onSaved={() => void load()} />
             {catalog && <TestPanel key={data.agent.code} code={data.agent.code} catalog={catalog} person={people[0] ?? ''} />}
           </SimpleGrid>
         )}
@@ -159,8 +160,11 @@ export default function AgentControlsView() {
                         </Group>
                         <Text size='sm'>{ruleSentence(catalog, rule)}</Text>
                         <Text size='xs' c='dimmed'>
-                          Motivo: {rule.reason} · {rule.created_by} · {formatMoment(rule.created_at)}{rule.ends_at && ` · Hasta ${formatMoment(rule.ends_at)}`}
+                          Motivo: {rule.reason}{rule.ends_at && ` · Hasta ${formatMoment(rule.ends_at)}`}
                         </Text>
+                        <div style={{ marginTop: 6 }}>
+                          <AuthorLine email={rule.created_by} author={data.authors?.[rule.created_by]} at={rule.created_at} />
+                        </div>
                       </div>
                       {!data.canManage ? null : removing === rule.id ? (
                         <Stack gap={4}>

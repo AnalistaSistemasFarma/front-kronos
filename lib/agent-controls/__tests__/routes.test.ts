@@ -23,6 +23,7 @@ vi.mock('../store', () => ({
   AgentControlsError: class extends Error {},
   findControls: async (_code: string, companies: number[] | null) => mocks.listed(companies) ?? ({ idAgent: 9, code: 'demo', enabled: true, revision: 4, catalog: contract.catalog }),
   listControls: async () => [],
+  listAuthors: async () => ({}),
   listHistory: async () => ({ history: [], blocks: [] }),
   listPeople: async () => [{ email: 'owner@example.com', name: 'Owner' }],
   listRules: mocks.rules,
