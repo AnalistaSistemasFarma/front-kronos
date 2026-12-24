@@ -51,7 +51,17 @@ export async function signedGrants(idAgent: number) {
 
 export async function createGrant(idAgent: number, grant: GrantInput, actor: string): Promise<void> {
   await changeAgents(actor, 'grant-added', async (request) => {
-    await request().input('agent', sql.Int, idAgent).input('resource', sql.Int, grant.resource.id).input('folder', sql.NVarChar(400), grant.folder)
+    let resource = grant.resource.id;
+    if (!resource) {
+      const { kind, company, code, label, sensitive } = grant.resource;
+      const r = await request().input('kind', sql.VarChar(20), kind).input('company', sql.NVarChar(60), company).input('code', sql.NVarChar(120), code)
+        .input('label', sql.NVarChar(200), label).input('sensitive', sql.Bit, sensitive).query<{ id: number }>(`
+          INSERT INTO dbo.agent_resource_directory (kind, company, code, label, external_id, is_sensitive)
+            SELECT @kind, @company, @code, @label, @code, @sensitive WHERE NOT EXISTS (SELECT 1 FROM dbo.agent_resource_directory WHERE kind = @kind AND company = @company AND code = @code);
+          SELECT id_resource AS id FROM dbo.agent_resource_directory WHERE kind = @kind AND company = @company AND code = @code;`);
+      resource = r.recordset[0].id;
+    }
+    await request().input('agent', sql.Int, idAgent).input('resource', sql.Int, resource).input('folder', sql.NVarChar(400), grant.folder)
       .input('access', sql.VarChar(5), grant.access).input('reason', sql.NVarChar(300), grant.reason).input('ends', sql.VarChar(23), grant.endsAt ? grant.endsAt.slice(0, 23) : null)
       .query(`INSERT INTO dbo.agent_resource_grant (id_agent, id_resource, folder, access, reason, ends_at, created_by)
               VALUES (@agent, @resource, @folder, @access, @reason, CONVERT(datetime2(3), @ends, 126), @actor);`);

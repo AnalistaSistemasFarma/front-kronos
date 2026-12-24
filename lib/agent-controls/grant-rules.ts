@@ -38,6 +38,7 @@ export interface GrantInput {
   endsAt: string | null;
 }
 
+export const KINDS: Record<string, string> = { site: 'Sitio de SharePoint', drive: 'Carpeta de OneDrive', mailbox: 'Buzón de correo', attendance: 'Cronoseg: asistencia y horas extras' };
 export const SENSITIVE_REASON_MIN = 15;
 // Same rule as the runtime: a plain relative path that cannot climb or hide.
 const BAD = /["*:<>?\\|%\u0000-\u001f\u007f]/;
@@ -53,8 +54,24 @@ export function cleanFolder(value: unknown): string | null {
   return bad ? null : text;
 }
 
+/** A resource that is not in the list of sites: the account of a person, or the attendance system. `id` 0 means that it is new. */
+function namedResource(grantable: Grantable[] | undefined, body: Record<string, unknown>): DirectoryItem | { error: string } | null {
+  const kind = String(body.kind ?? 'site');
+  if (kind === 'site') return null;
+  const limit = grantable?.find((g) => g.kind === kind);
+  const company = String(body.company ?? '');
+  if (!KINDS[kind] || !limit?.companies[company]) return { error: 'La política base de este agente no permite ese tipo de recurso en esa empresa. Eso se cambia en el código, con revisión.' };
+  if (kind === 'attendance') return { id: 0, kind, company, code: 'cronoseg', label: 'Cronoseg', sensitive: true };
+  const account = String(body.account ?? '').trim().toLowerCase();
+  const domain = limit.domains?.[company];
+  if (!domain || !/^[a-z0-9._-]+@[a-z0-9.-]+$/.test(account) || !account.endsWith(`@${domain}`)) return { error: `Escriba una cuenta que termine en @${domain ?? 'la empresa'}.` };
+  return { id: 0, kind, company, code: account, label: account, sensitive: true };
+}
+
 export function validateGrant(grantable: Grantable[] | undefined, directory: DirectoryItem[], body: Record<string, unknown>, now = new Date()): { value: GrantInput } | { error: string } {
-  const resource = directory.find((d) => d.id === body.resource);
+  const named = namedResource(grantable, body);
+  if (named && 'error' in named) return named;
+  const resource = named ?? directory.find((d) => d.id === body.resource && d.kind === 'site');
   if (!resource) return { error: 'Escoja un recurso de la lista.' };
   const limit = grantable?.find((g) => g.kind === resource.kind);
   if (!limit || !limit.companies[resource.company]) return { error: 'La política base de este agente no permite ese tipo de recurso en esa empresa. Eso se cambia en el código, con revisión.' };
@@ -62,9 +79,10 @@ export function validateGrant(grantable: Grantable[] | undefined, directory: Dir
   const folder = cleanFolder(body.folder);
   if (folder === null) return { error: 'La carpeta no es válida. Escríbala como en SharePoint, por ejemplo Informes/2026.' };
   if (folder && !limit.folders[resource.company]) return { error: 'El conector de esa empresa no permite limitar a una carpeta.' };
+  if (resource.kind === 'drive' && !folder) return { error: 'Escriba la carpeta. Un OneDrive nunca se habilita completo.' };
   const reason = typeof body.reason === 'string' ? body.reason.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
   if (!reason) return { error: 'Escriba el motivo.' };
-  if (resource.sensitive && reason.length < SENSITIVE_REASON_MIN) return { error: `Este sitio puede tener datos personales protegidos. Explique el motivo en al menos ${SENSITIVE_REASON_MIN} caracteres.` };
+  if (resource.sensitive && reason.length < SENSITIVE_REASON_MIN) return { error: `Puede tener datos personales protegidos. Explique el motivo en al menos ${SENSITIVE_REASON_MIN} caracteres.` };
   if (body.endsAt === null || body.endsAt === undefined || body.endsAt === '') return { value: { resource, folder, access: body.access, reason, endsAt: null } };
   const ends = new Date(String(body.endsAt));
   if (!(ends.getTime() > now.getTime())) return { error: 'La fecha final debe ser posterior a hoy.' };
