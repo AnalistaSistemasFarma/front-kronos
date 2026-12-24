@@ -1,7 +1,8 @@
 'use client';
 
-import { ActionIcon, Alert, Badge, Button, Card, Container, Group, Loader, Select, SimpleGrid, Stack, Text, Title } from '@mantine/core';
+import { ActionIcon, Alert, Anchor, Badge, Button, Card, Container, Group, Loader, Select, SimpleGrid, Stack, Text, Title } from '@mantine/core';
 import { IconPencil, IconPlus, IconShieldLock, IconTrash } from '@tabler/icons-react';
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { isLive } from '../../../lib/agent-controls/engine';
@@ -98,6 +99,11 @@ export default function AgentControlsView() {
             <Select aria-label='Agente' data={agents.map((a) => ({ value: a.code, label: a.name }))} value={code} onChange={(v) => v && (setData(null), setCode(v))} allowDeselect={false} w={{ base: '100%', xs: 260 }} />
           )}
         </Group>
+        {data?.canManage && (
+          <Anchor component={Link} href='/process/chat/controls/all' size='sm' data-testid='agent-access-all'>
+            Ver los permisos de todos los agentes
+          </Anchor>
+        )}
         {data && (
           <Alert color={data.canManage ? 'gray' : 'blue'} variant='light' p='xs' data-testid='agent-controls-role'>
             <Text size='sm'>
