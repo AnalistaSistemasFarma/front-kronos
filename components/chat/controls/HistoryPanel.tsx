@@ -6,7 +6,8 @@ import { companyLabel, explain, formatMoment, ruleSentence, targetLabel } from '
 import type { ControlsData } from './types';
 
 const ACTION: Record<string, string> = { settings: 'Estado', 'rule-added': 'Regla nueva', 'rule-edited': 'Regla editada', 'rule-disabled': 'Regla retirada',
-  'memory-space': 'Espacio de memoria', 'memory-member': 'Acceso a un espacio', 'memory-loan': 'Préstamo de memoria', 'memory-loan-end': 'Préstamo terminado' };
+  'memory-space': 'Espacio de memoria', 'memory-member': 'Acceso a un espacio', 'memory-loan': 'Préstamo de memoria', 'memory-loan-end': 'Préstamo terminado',
+  'link-added': 'Enlace con otro agente', 'link-ended': 'Enlace cerrado' };
 const LEVEL: Record<string, string> = { read: 'leer', write: 'leer y escribir' };
 
 function describe(catalog: Catalog, action: string, value: Record<string, unknown> | null): string {
@@ -16,6 +17,10 @@ function describe(catalog: Catalog, action: string, value: Record<string, unknow
     const topics = Array.isArray(value.topics) ? value.topics.join(', ') : '';
     if (value.borrower) return `${String(value.owner)} presta a ${String(value.borrower)}: ${topics}. ${LEVEL[String(value.access)]}, hasta ${formatMoment(String(value.endsAt))}. Motivo: ${String(value.reason)}`;
     return value.loan ? `Préstamo ${String(value.loan)}: ${topics}` : `Espacio ${String(value.name)}`;
+  }
+  if (action.startsWith('link-')) {
+    const areas = Array.isArray(value.areas) ? value.areas.join(', ') : '';
+    return value.to ? `Puede preguntarle a ${String(value.to)}: ${areas}. ${value.mode === 'action' ? 'Consulta y pide acciones' : 'Solo consulta'}, hasta ${formatMoment(String(value.endsAt))}. Motivo: ${String(value.reason)}` : `Enlace ${String(value.link)}: ${areas}`;
   }
   if (action !== 'settings') return `${ruleSentence(catalog, value as unknown as ControlRule)} Motivo: ${String(value.reason ?? '')}`;
   return `${value.enabled ? 'Encendido' : 'Apagado'}, tope ${String(value.turnsPerDay)}, respuesta rápida ${value.deciderEnabled ? 'activa' : 'inactiva'}`;

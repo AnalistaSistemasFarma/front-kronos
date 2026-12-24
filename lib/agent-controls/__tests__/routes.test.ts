@@ -2,12 +2,16 @@ import { createHmac } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import contract from './contract.json';
 
-const mocks = vi.hoisted(() => ({ session: vi.fn(), admin: vi.fn(), agent: vi.fn(), saveRule: vi.fn(), saveSettings: vi.fn(), saveReport: vi.fn(), signed: vi.fn(), disableRules: vi.fn(), grants: vi.fn(), rules: vi.fn(), snapshot: vi.fn(), space: vi.fn(), member: vi.fn(), loan: vi.fn(), endLoan: vi.fn(), listed: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: vi.fn(), admin: vi.fn(), agent: vi.fn(), saveRule: vi.fn(), saveSettings: vi.fn(), saveReport: vi.fn(), signed: vi.fn(), disableRules: vi.fn(), grants: vi.fn(), rules: vi.fn(), snapshot: vi.fn(), space: vi.fn(), member: vi.fn(), loan: vi.fn(), endLoan: vi.fn(), link: vi.fn(), endLink: vi.fn(), listed: vi.fn() }));
 vi.mock('next-auth', () => ({ getServerSession: mocks.session }));
 vi.mock('../../../app/api/auth/[...nextauth]/route', () => ({ authOptions: {} }));
 vi.mock('../../prisma', () => ({ prisma: { subprocessUserCompany: { findMany: mocks.grants } } }));
 vi.mock('../../access-control', () => ({ checkAdminPrivileges: mocks.admin }));
 vi.mock('../../chat/agent-auth', () => ({ authenticateAgent: mocks.agent }));
+vi.mock('../link-store', () => ({
+  saveLinkCalls: vi.fn(), createLink: mocks.link, endLink: mocks.endLink,
+  readLinks: async () => ({ links: [], targets: [{ code: 'other', name: 'Other', areas: [{ id: 'erp', label: 'ERP' }], companies: [] }] }),
+}));
 vi.mock('../memory-store', () => ({
   readMemory: async () => null, saveMemoryReads: vi.fn(), createSpace: mocks.space, setMember: mocks.member, createLoan: mocks.loan, endLoan: mocks.endLoan,
 }));
@@ -111,10 +115,12 @@ describe('the permission that only looks', () => {
     { action: 'memory-space', name: 'Team', kind: 'team' },
     { action: 'memory-member', space: 'team', access: 'read', confirmed: true },
     { action: 'memory-loan-end', id: 1 },
+    { action: 'link-add', to: 'other', areas: ['erp'], companies: [], mode: 'query', maxPerDay: 1, reason: 'x', confirmed: true },
+    { action: 'link-end', id: 1 },
     { action: 'other' },
   ])('changes nothing: $action', async (body) => {
     expect((await post(body)).status).toBe(403);
-    for (const write of [mocks.saveRule, mocks.saveSettings, mocks.disableRules, mocks.space, mocks.member, mocks.endLoan]) expect(write).not.toHaveBeenCalled();
+    for (const write of [mocks.saveRule, mocks.saveSettings, mocks.disableRules, mocks.space, mocks.member, mocks.endLoan, mocks.link, mocks.endLink]) expect(write).not.toHaveBeenCalled();
   });
 });
 
@@ -184,6 +190,19 @@ describe('shared memory', () => {
   it('refuses a loan to itself, without topics or without an end', async () => {
     for (const bad of [{ borrower: 'demo' }, { topics: [] }, { endsAt: null }]) expect((await post({ ...loan, ...bad, confirmed: true })).status).toBe(400);
     expect((await post({ action: 'memory-other' })).status).toBe(400);
+  });
+});
+
+describe('links between agents', () => {
+  const link = { action: 'link-add', to: 'other', areas: ['erp'], companies: [], mode: 'query', maxPerDay: 5, reason: 'Prueba', endsAt: new Date(Date.now() + 86_400_000).toISOString() };
+  it('asks before opening and closes at once', async () => {
+    expect((await post(link)).status).toBe(409);
+    expect(mocks.link).not.toHaveBeenCalled();
+    expect((await post({ ...link, areas: ['mail'], confirmed: true })).status).toBe(400);
+    expect((await post({ ...link, confirmed: true })).status).toBe(200);
+    expect(mocks.link).toHaveBeenCalledWith(9, expect.objectContaining({ to: 'other', mode: 'query' }), 'admin@example.com');
+    expect((await post({ action: 'link-end', id: 4 })).status).toBe(200);
+    expect(mocks.endLink).toHaveBeenCalledWith(9, 4, 'admin@example.com');
   });
 });
 

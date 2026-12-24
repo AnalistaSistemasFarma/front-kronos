@@ -73,9 +73,9 @@ export async function grantsFor(idAgent: number) {
 
 type Work = (request: () => sql.Request) => Promise<{ agents: number[]; before: unknown; after: unknown }>;
 
-async function change(actor: string, action: string, work: Work): Promise<void> {
+/** One transaction for a change that touches several agents: work, new revision and history line of each one. */
+export async function changeAgents(actor: string, action: string, work: Work): Promise<void> {
   await withMssqlPool(async (pool) => {
-    if (!(await installed(pool))) throw new AgentControlsError('La memoria compartida todavía no está instalada en este ambiente.', 503);
     const tx = new sql.Transaction(pool);
     await tx.begin();
     try {
@@ -99,14 +99,19 @@ async function change(actor: string, action: string, work: Work): Promise<void> 
   });
 }
 
-async function agentId(request: () => sql.Request, code: string): Promise<number> {
+export async function controlledAgentId(request: () => sql.Request, code: string): Promise<number> {
   const r = await request().input('code', sql.NVarChar(60), code).query<{ id: number }>('SELECT c.id_agent AS id FROM dbo.agent_control c JOIN dbo.agent a ON a.id_agent = c.id_agent WHERE a.code = @code;');
   if (!r.recordset[0]) throw new AgentControlsError('Ese agente no tiene controles configurados.', 404);
   return r.recordset[0].id;
 }
 
+async function requireMemory(): Promise<void> {
+  if (!(await withMssqlPool(installed))) throw new AgentControlsError('La memoria compartida todavía no está instalada en este ambiente.', 503);
+}
+
 export async function createSpace(idAgent: number, space: { code: string; name: string; kind: SpaceKind }, actor: string): Promise<void> {
-  await change(actor, 'memory-space', async (request) => {
+  await requireMemory();
+  await changeAgents(actor, 'memory-space', async (request) => {
     const r = await request().input('code', sql.VarChar(60), space.code).input('name', sql.NVarChar(120), space.name).input('kind', sql.VarChar(10), space.kind).query(`
       INSERT INTO dbo.agent_memory_space (code, name, kind, created_by) SELECT @code, @name, @kind, @actor
       WHERE NOT EXISTS (SELECT 1 FROM dbo.agent_memory_space WHERE code = @code);`);
@@ -117,7 +122,8 @@ export async function createSpace(idAgent: number, space: { code: string; name: 
 
 /** `access` null takes the agent out of the space. */
 export async function setMember(idAgent: number, code: string, access: MemoryAccess | null, actor: string): Promise<void> {
-  await change(actor, 'memory-member', async (request) => {
+  await requireMemory();
+  await changeAgents(actor, 'memory-member', async (request) => {
     const space = (await request().input('code', sql.VarChar(60), code).query<{ id: number }>('SELECT id_space AS id FROM dbo.agent_memory_space WHERE code = @code;')).recordset[0];
     if (!space) throw new AgentControlsError('Ese espacio no existe.', 404);
     const r = await request().input('space', sql.Int, space.id).input('agent', sql.Int, idAgent).query<{ access: MemoryAccess }>(`
@@ -132,8 +138,9 @@ export async function setMember(idAgent: number, code: string, access: MemoryAcc
 }
 
 export async function createLoan(idOwner: number, loan: LoanInput, actor: string): Promise<void> {
-  await change(actor, 'memory-loan', async (request) => {
-    const borrower = await agentId(request, loan.borrower);
+  await requireMemory();
+  await changeAgents(actor, 'memory-loan', async (request) => {
+    const borrower = await controlledAgentId(request, loan.borrower);
     await request().input('owner', sql.Int, idOwner).input('borrower', sql.Int, borrower).input('topics', sql.NVarChar(2000), JSON.stringify(loan.topics))
       .input('access', sql.VarChar(5), loan.access).input('reason', sql.NVarChar(300), loan.reason).input('ends', sql.VarChar(23), loan.endsAt.slice(0, 23))
       .query(`INSERT INTO dbo.agent_memory_loan (id_owner, id_borrower, topics_json, access, reason, ends_at, created_by)
@@ -144,7 +151,8 @@ export async function createLoan(idOwner: number, loan: LoanInput, actor: string
 
 /** Either side can end a loan. */
 export async function endLoan(idAgent: number, id: number, actor: string): Promise<void> {
-  await change(actor, 'memory-loan-end', async (request) => {
+  await requireMemory();
+  await changeAgents(actor, 'memory-loan-end', async (request) => {
     const r = await request().input('loan', sql.Int, id).input('agent', sql.Int, idAgent).query<{ id_owner: number; id_borrower: number; topics_json: string }>(`
       UPDATE dbo.agent_memory_loan SET is_active = 0, ended_by = @actor, ended_at = SYSUTCDATETIME() OUTPUT deleted.id_owner, deleted.id_borrower, deleted.topics_json
       WHERE id_loan = @loan AND is_active = 1 AND (id_owner = @agent OR id_borrower = @agent);`);
