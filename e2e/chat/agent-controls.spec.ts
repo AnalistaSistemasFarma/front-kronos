@@ -48,7 +48,7 @@ async function simulate(page: Page, canManage = true) {
       };
       const history = saved.map((after, i) => ({ id: i, revision: i + 2, action: 'rule-added', before: null, after, changed_by: ADMIN.email, changed_at: now }));
       const blocks = [{ day: '2026-12-23', person: OWNER, tool: catalog.tools[0].name, company: 'none', rule_name: 'default-deny', attempts: 2, last_at: now }];
-      return r.fulfill({ json: { agent, rules, history, blocks, people: [{ email: OWNER, name: 'Owner' }], memory: MEMORY, links: LINKS, canManage } });
+      return r.fulfill({ json: { agent, rules, history, blocks, people: [{ email: OWNER, name: 'Owner' }], memory: MEMORY, links: LINKS, authors: { [ADMIN.email]: { name: 'Admin Completo', avatarUrl: null, kind: 'person' } }, canManage } });
     }
     const body = r.request().postDataJSON();
     if (body.action === 'test') return r.fulfill({ json: { answer: evaluate(catalog, rules, body), enabled: true } });
@@ -112,6 +112,8 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     await page.getByTestId('agent-rule-save').click();
     await expect(page.getByTestId('agent-rule')).toHaveCount(1);
     expect(saved[0]).toMatchObject({ effect: 'deny', person: '*', target_kind: 'all' });
+    await expect(page.getByTestId('agent-rule').getByTestId('change-author')).toContainText('Admin Completo');
+    await expect(page.getByTestId('agent-change').first()).toContainText('Ahora: Bloqueado para todas las personas');
 
     await page.getByLabel('Correo de la persona').fill(OWNER);
     await page.getByTestId('agent-test-run').click();

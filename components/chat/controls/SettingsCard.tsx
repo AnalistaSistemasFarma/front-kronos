@@ -8,7 +8,7 @@ import { formatMoment } from '../../../lib/agent-controls/wording';
 import { postControls, type AgentControls } from './types';
 
 /** Switch, daily cap, decision step and the version that the agent really applies. */
-export function SettingsCard({ agent, canManage, onSaved }: { agent: AgentControls; canManage: boolean; onSaved: () => void }) {
+export function SettingsCard({ agent, author, canManage, onSaved }: { agent: AgentControls; author?: string; canManage: boolean; onSaved: () => void }) {
   const [turns, setTurns] = useState<number | string>(agent.turnsPerDay);
   const [askOff, setAskOff] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -76,7 +76,7 @@ export function SettingsCard({ agent, canManage, onSaved }: { agent: AgentContro
           El agente hace una pausa corta si detecta un ciclo, y una pausa si la cuenta de Claude llega al 90 % de su cupo. En los dos casos avisa y continúa solo.
         </Text>
         <Text size='xs' c='dimmed'>
-          Último cambio: {formatMoment(agent.updatedAt)} · {agent.updatedBy}
+          Último cambio: {formatMoment(agent.updatedAt)} · {author ?? agent.updatedBy}
         </Text>
       </Stack>
       <Modal opened={askOff} onClose={() => setAskOff(false)} title='¿Apagar el agente?' centered>

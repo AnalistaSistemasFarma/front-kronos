@@ -2,6 +2,7 @@ import 'server-only';
 import { createHmac } from 'node:crypto';
 import { sql, withMssqlPool } from '../mssqlPool';
 import type { Catalog, Connection, ControlRule, RuleInput } from './engine';
+import { describeAuthor, type ChangeAuthor } from './authors';
 import { isConnection } from './report';
 
 /** Agent controls in the database. Each change, its new revision and its history line go in one transaction. */
@@ -118,6 +119,19 @@ export async function readConnectionSnapshot(): Promise<ConnectionSnapshot | nul
       takenAt: row.taken_at,
       agents: agents.filter((a) => typeof a?.agent === 'string' && Array.isArray(a.connections)).map((a) => ({ agent: a.agent, connections: a.connections.filter(isConnection) })),
     };
+  });
+}
+
+/** Name and photo of the people behind the changes of one agent. */
+export async function listAuthors(emails: string[]): Promise<Record<string, ChangeAuthor>> {
+  const wanted = [...new Set(emails.filter(Boolean))];
+  if (!wanted.length) return {};
+  return withMssqlPool(async (pool) => {
+    const r = await pool.request().input('emails', sql.NVarChar(sql.MAX), JSON.stringify(wanted)).query<{ email: string; name: string | null; image: string | null }>(
+      'SELECT LOWER(LTRIM(RTRIM(u.email))) AS email, u.name, u.image FROM dbo.[user] u JOIN OPENJSON(@emails) j ON LOWER(LTRIM(RTRIM(u.email))) = LOWER(j.value);'
+    );
+    const users = new Map(r.recordset.map((u) => [u.email, u]));
+    return Object.fromEntries(wanted.map((email) => [email, describeAuthor(email, users.get(email.trim().toLowerCase()))]));
   });
 }
 

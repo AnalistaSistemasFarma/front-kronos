@@ -9,7 +9,7 @@ import { createLink, endLink, readLinks } from '../../../../lib/agent-controls/l
 import { isAccess, validateLoan, validateSpace } from '../../../../lib/agent-controls/memory-rules';
 import { createLoan, createSpace, endLoan, readMemory, setMember } from '../../../../lib/agent-controls/memory-store';
 import {
-  AgentControlsError, disableRules, findControls, listControls, listHistory, listPeople, listRules, readConnectionSnapshot, saveRule, saveSettings,
+  AgentControlsError, disableRules, findControls, listAuthors, listControls, listHistory, listPeople, listRules, readConnectionSnapshot, saveRule, saveSettings,
 } from '../../../../lib/agent-controls/store';
 import { authOptions } from '../../auth/[...nextauth]/route';
 
@@ -96,7 +96,8 @@ export async function GET(request: Request) {
     if (!code) return NextResponse.json({ agents: (await listControls(who.companyIds)).map(({ code, name, enabled }) => ({ code, name, enabled })), canManage: who.canManage }, NO_STORE);
     const agent = await findControls(code, who.companyIds);
     const [rules, history, people, memory, links, resources] = await Promise.all([listRules(agent.idAgent), listHistory(agent.idAgent), who.canManage ? listPeople() : [], readMemory(agent.idAgent), readLinks(agent.idAgent), readGrants(agent.idAgent)]);
-    return NextResponse.json({ agent, rules, ...history, people, memory, links, resources, canManage: who.canManage }, NO_STORE);
+    const authors = await listAuthors([agent.updatedBy, ...rules.map((r) => r.created_by), ...history.history.map((h) => String((h as { changed_by?: string }).changed_by ?? ''))]);
+    return NextResponse.json({ agent, rules, ...history, authors, people, memory, links, resources, canManage: who.canManage }, NO_STORE);
   } catch (error) {
     return failure(error);
   }
