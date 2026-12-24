@@ -1,16 +1,17 @@
 import { authenticateAgent } from '../../../../../lib/chat/agent-auth';
 import { jsonNoStore, unauthorized } from '../../../../../lib/chat/http';
 import { answerVoiceCall, pollVoiceCalls } from '../../../../../lib/chat/voice-broker';
+import { hasVoice } from '../../../../../lib/chat/voice-agents';
 import { parseVoiceTranscript, saveVoiceTranscript } from '../../../../../lib/chat/voice-audit';
 export const runtime = 'nodejs';
 export async function GET(request: Request) {
   const agent = await authenticateAgent(request);
-  if (!agent || agent.code !== 'duo') return unauthorized();
+  if (!agent || !hasVoice(agent.code)) return unauthorized();
   return jsonNoStore(await pollVoiceCalls(agent.idAgent));
 }
 export async function POST(request: Request) {
   const agent = await authenticateAgent(request);
-  if (!agent || agent.code !== 'duo') return unauthorized();
+  if (!agent || !hasVoice(agent.code)) return unauthorized();
   const reader = request.body?.getReader();
   if (!reader) return jsonNoStore({ error: 'Falta cuerpo.' }, { status: 400 });
   const chunks: Uint8Array[] = []; let size = 0;

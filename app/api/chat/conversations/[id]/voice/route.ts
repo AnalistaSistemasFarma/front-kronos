@@ -1,4 +1,5 @@
 import { isVoiceOriginAllowed } from '../../../../../../lib/chat/voice-origin';
+import { hasVoice } from '../../../../../../lib/chat/voice-agents';
 import { prisma } from '../../../../../../lib/prisma';
 import { guardConversation, jsonNoStore } from '../../../../../../lib/chat/http';
 import { closeVoiceCall, createVoiceCall, touchVoiceCall } from '../../../../../../lib/chat/voice-broker';
@@ -11,7 +12,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   // Only the existing OpenClaw operator may delegate with its tool authority.
   if (guard.kind !== 'direct' || guard.user.email.toLowerCase() !== 'nicolas.rivera@gsslatam.com') return jsonNoStore({ error: 'Piloto de voz disponible solo para el operador de Duo.' }, { status: 403 });
   const agent = await prisma.agent.findUnique({ where: { id_agent: guard.idAgent }, select: { code: true } });
-  if (agent?.code !== 'duo') return jsonNoStore({ error: 'Agente no habilitado para voz.' }, { status: 403 });
+  if (!hasVoice(agent?.code)) return jsonNoStore({ error: 'Agente no habilitado para voz.' }, { status: 403 });
   if (!isVoiceOriginAllowed(request)) return jsonNoStore({ error: 'Origen no permitido.' }, { status: 403 });
   const reader = request.body?.getReader();
   if (!reader) return jsonNoStore({ error: 'Falta el cuerpo.' }, { status: 400 });
