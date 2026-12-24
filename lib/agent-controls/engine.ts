@@ -30,6 +30,16 @@ export interface Connection {
   switch?: { kind: 'tool' | 'group'; target: string };
 }
 
+/** Ceiling of the runtime: which kinds of resource an administrator may open for this agent, where and how. */
+export interface Grantable {
+  kind: string;
+  /** company -> who enforces the list: its connector, or only the agent. */
+  companies: Record<string, 'server' | 'runtime'>;
+  access: Access[];
+  /** company -> can it be limited to one folder? */
+  folders: Record<string, boolean>;
+}
+
 /** What the runtime publishes: the versioned base policy with names for people. */
 export interface Catalog {
   policy_id: string;
@@ -43,6 +53,7 @@ export interface Catalog {
   not_connected?: string[];
   /** Topics of the notes that the agent wrote to lend, with how many there are. */
   memory_topics?: Array<{ topic: string; notes: number }>;
+  grantable?: Grantable[];
 }
 
 export interface ControlRule {

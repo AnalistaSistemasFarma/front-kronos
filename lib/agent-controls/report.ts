@@ -18,6 +18,13 @@ export function isConnection(v: unknown): v is Connection {
   );
 }
 
+function isGrantable(v: unknown): boolean {
+  return (
+    isRecord(v) && isText(v.kind, 20) && isRecord(v.companies) && Object.values(v.companies).every((x) => x === 'server' || x === 'runtime') &&
+    Array.isArray(v.access) && v.access.every((x) => x === 'read' || x === 'write') && isRecord(v.folders) && Object.values(v.folders).every((x) => typeof x === 'boolean')
+  );
+}
+
 function isCatalog(v: unknown): v is Catalog {
   if (!isRecord(v) || !isText(v.policy_id, 100) || !isTexts(v.companies)) return false;
   if (!Array.isArray(v.groups) || !Array.isArray(v.tools) || !Array.isArray(v.rules)) return false;
@@ -25,6 +32,7 @@ function isCatalog(v: unknown): v is Catalog {
     v.groups.every((g) => isRecord(g) && isText(g.id, 60) && isText(g.label, 120) && (g.no_connector === undefined || isTexts(g.no_connector))) &&
     (v.connections === undefined || (Array.isArray(v.connections) && v.connections.every(isConnection))) &&
     (v.not_connected === undefined || isTexts(v.not_connected)) &&
+    (v.grantable === undefined || (Array.isArray(v.grantable) && v.grantable.every(isGrantable))) &&
     (v.memory_topics === undefined || (Array.isArray(v.memory_topics) && v.memory_topics.every((t) => isRecord(t) && isText(t.topic, 60) && Number.isInteger(t.notes)))) &&
     v.tools.every(
       (t) => isRecord(t) && isText(t.name, 100) && isText(t.label, 200) && isText(t.group, 60) &&

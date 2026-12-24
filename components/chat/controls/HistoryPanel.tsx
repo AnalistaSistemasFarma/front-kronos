@@ -7,7 +7,8 @@ import type { ControlsData } from './types';
 
 const ACTION: Record<string, string> = { settings: 'Estado', 'rule-added': 'Regla nueva', 'rule-edited': 'Regla editada', 'rule-disabled': 'Regla retirada',
   'memory-space': 'Espacio de memoria', 'memory-member': 'Acceso a un espacio', 'memory-loan': 'Préstamo de memoria', 'memory-loan-end': 'Préstamo terminado',
-  'link-added': 'Enlace con otro agente', 'link-ended': 'Enlace cerrado' };
+  'link-added': 'Enlace con otro agente', 'link-ended': 'Enlace cerrado',
+  'grant-added': 'Recurso habilitado', 'grant-ended': 'Recurso retirado' };
 const LEVEL: Record<string, string> = { read: 'leer', write: 'leer y escribir' };
 
 function describe(catalog: Catalog, action: string, value: Record<string, unknown> | null): string {
@@ -17,6 +18,10 @@ function describe(catalog: Catalog, action: string, value: Record<string, unknow
     const topics = Array.isArray(value.topics) ? value.topics.join(', ') : '';
     if (value.borrower) return `${String(value.owner)} presta a ${String(value.borrower)}: ${topics}. ${LEVEL[String(value.access)]}, hasta ${formatMoment(String(value.endsAt))}. Motivo: ${String(value.reason)}`;
     return value.loan ? `Préstamo ${String(value.loan)}: ${topics}` : `Espacio ${String(value.name)}`;
+  }
+  if (action.startsWith('grant-')) {
+    const what = `${companyLabel(String(value.company))}, ${String(value.label)}${value.folder ? `, carpeta ${String(value.folder)}` : ''}`;
+    return value.access ? `${what}. ${value.access === 'write' ? 'Leer y escribir' : 'Leer'}${value.endsAt ? `, hasta ${formatMoment(String(value.endsAt))}` : ''}. Motivo: ${String(value.reason)}` : what;
   }
   if (action.startsWith('link-')) {
     const areas = Array.isArray(value.areas) ? value.areas.join(', ') : '';

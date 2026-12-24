@@ -11,6 +11,7 @@ import { CompanyGrid } from './CompanyGrid';
 import { ConnectionsCard, NotConnectedCard, OtherConnectionsCard } from './ConnectionsCard';
 import { LinksCard } from './LinksCard';
 import { MemoryCard } from './MemoryCard';
+import { GrantsCard } from './GrantsCard';
 import { HistoryPanel } from './HistoryPanel';
 import { RuleDialog } from './RuleDialog';
 import { SettingsCard } from './SettingsCard';
@@ -115,6 +116,7 @@ export default function AgentControlsView() {
         {data && !catalog && <Alert color='orange'>El agente todavía no ha publicado su política base. Aparecerá cuando se conecte.</Alert>}
         {catalog && <CompanyGrid catalog={catalog} person={shown} switches={switches} />}
         {catalog?.connections && <ConnectionsCard connections={catalog.connections} switches={switches} />}
+        {data?.resources && catalog?.grantable && <GrantsCard key={`grants-${data.agent.code}`} data={data} state={data.resources} grantable={catalog.grantable} onSaved={load} />}
         {catalog?.not_connected && <NotConnectedCard names={catalog.not_connected} />}
         {data?.memory && <MemoryCard key={`memory-${data.agent.code}`} data={data} memory={data.memory} onSaved={load} />}
         {data?.links && <LinksCard key={`links-${data.agent.code}`} data={data} state={data.links} onSaved={load} />}
