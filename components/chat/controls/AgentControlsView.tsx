@@ -8,6 +8,7 @@ import { isLive } from '../../../lib/agent-controls/engine';
 import { EFFECT_COLOR, EFFECT_LABEL, formatMoment, ruleSentence } from '../../../lib/agent-controls/wording';
 import { BasePolicyList, basePeople } from './BasePolicyList';
 import { CompanyGrid } from './CompanyGrid';
+import { ConnectionsCard, NotConnectedCard, OtherConnectionsCard } from './ConnectionsCard';
 import { HistoryPanel } from './HistoryPanel';
 import { RuleDialog } from './RuleDialog';
 import { SettingsCard } from './SettingsCard';
@@ -111,6 +112,8 @@ export default function AgentControlsView() {
         {!data && !error && agents?.length !== 0 && <Loader />}
         {data && !catalog && <Alert color='orange'>El agente todavía no ha publicado su política base. Aparecerá cuando se conecte.</Alert>}
         {catalog && <CompanyGrid catalog={catalog} person={shown} switches={switches} />}
+        {catalog?.connections && <ConnectionsCard connections={catalog.connections} switches={switches} />}
+        {catalog?.not_connected && <NotConnectedCard names={catalog.not_connected} />}
         {data && (
           <SimpleGrid cols={{ base: 1, md: 2 }}>
             <SettingsCard key={`${data.agent.code}-${data.agent.revision}`} agent={data.agent} canManage={data.canManage} onSaved={() => void load()} />
@@ -196,6 +199,7 @@ export default function AgentControlsView() {
             </SimpleGrid>
           </>
         )}
+        {data?.canManage && <OtherConnectionsCard />}
       </Stack>
       {data && catalog && dialog && (
         <RuleDialog data={data} catalog={catalog} current={dialog === 'new' ? null : dialog} onClose={() => setDialog(null)} onSaved={() => void load()} />

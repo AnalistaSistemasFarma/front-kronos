@@ -1,7 +1,8 @@
 import 'server-only';
 import { createHmac } from 'node:crypto';
 import { sql, withMssqlPool } from '../mssqlPool';
-import type { Catalog, ControlRule, RuleInput } from './engine';
+import type { Catalog, Connection, ControlRule, RuleInput } from './engine';
+import { isConnection } from './report';
 
 /** Agent controls in the database. Each change, its new revision and its history line go in one transaction. */
 
@@ -95,6 +96,27 @@ export async function listHistory(idAgent: number) {
     return {
       history: log.map(({ before_json, after_json, ...x }) => ({ ...x, before: parseJson(before_json), after: parseJson(after_json) })),
       blocks,
+    };
+  });
+}
+
+export interface ConnectionSnapshot {
+  takenAt: string;
+  agents: Array<{ agent: string; connections: Connection[] }>;
+}
+
+/** The last photo of what the other agents reach. An operator publishes it without keys; the web never reads the source. */
+export async function readConnectionSnapshot(): Promise<ConnectionSnapshot | null> {
+  return withMssqlPool(async (pool) => {
+    const found = await pool.request().query<{ id: number | null }>("SELECT OBJECT_ID(N'dbo.agent_connection_snapshot', N'U') AS id");
+    if (!found.recordset[0]?.id) return null;
+    const r = await pool.request().query(`SELECT TOP 1 content_json, ${iso('taken_at')} AS taken_at FROM dbo.agent_connection_snapshot ORDER BY id_snapshot DESC;`);
+    const row = r.recordset[0];
+    const agents = parseJson<ConnectionSnapshot['agents']>(row?.content_json);
+    if (!Array.isArray(agents)) return null;
+    return {
+      takenAt: row.taken_at,
+      agents: agents.filter((a) => typeof a?.agent === 'string' && Array.isArray(a.connections)).map((a) => ({ agent: a.agent, connections: a.connections.filter(isConnection) })),
     };
   });
 }

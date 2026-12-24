@@ -11,6 +11,13 @@ export function CompanyGrid({ catalog, person, switches }: { catalog: Catalog; p
   if (!groups.length) return null;
 
   const cell = (group: Catalog['groups'][number] | null, company: string) => {
+    if (group?.no_connector?.includes(company)) {
+      return (
+        <Text size='xs' c='dimmed' data-testid={`grid-${group.id}-${company}`}>
+          Sin conector
+        </Text>
+      );
+    }
     const tools = catalog.tools.filter((t) => byCompany(t) && (!group || t.group === group.id));
     const offered = tools.filter((t) => evaluateBase(catalog, { person, tool: t.name, company }).effect !== 'deny');
     if (!offered.length) {

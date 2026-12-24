@@ -1,4 +1,4 @@
-import type { Catalog } from './engine';
+import type { Catalog, Connection } from './engine';
 import type { RuntimeReport } from './store';
 
 const MAX_CATALOG = 200_000;
@@ -6,11 +6,25 @@ const isText = (v: unknown, max: number): v is string => typeof v === 'string' &
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => isText(x, 255));
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+const KINDS = ['site', 'folder', 'file', 'drive', 'mailbox', 'calendar', 'transcripts', 'recordings', 'chats'];
+const CONNECTION_FIELDS = ['company', 'kind', 'name', 'access', 'limited_by', 'switch'];
+
+/** Exact fields only, so a key or a hash can never travel with a connection. */
+export function isConnection(v: unknown): v is Connection {
+  return (
+    isRecord(v) && Object.keys(v).every((k) => CONNECTION_FIELDS.includes(k)) && isText(v.company, 60) && KINDS.includes(String(v.kind)) &&
+    isText(v.name, 400) && (v.access === 'read' || v.access === 'write') && ['server', 'runtime', 'none'].includes(String(v.limited_by)) &&
+    (v.switch === undefined || (isRecord(v.switch) && (v.switch.kind === 'tool' || v.switch.kind === 'group') && isText(v.switch.target, 120)))
+  );
+}
+
 function isCatalog(v: unknown): v is Catalog {
   if (!isRecord(v) || !isText(v.policy_id, 100) || !isTexts(v.companies)) return false;
   if (!Array.isArray(v.groups) || !Array.isArray(v.tools) || !Array.isArray(v.rules)) return false;
   return (
-    v.groups.every((g) => isRecord(g) && isText(g.id, 60) && isText(g.label, 120)) &&
+    v.groups.every((g) => isRecord(g) && isText(g.id, 60) && isText(g.label, 120) && (g.no_connector === undefined || isTexts(g.no_connector))) &&
+    (v.connections === undefined || (Array.isArray(v.connections) && v.connections.every(isConnection))) &&
+    (v.not_connected === undefined || isTexts(v.not_connected)) &&
     v.tools.every(
       (t) => isRecord(t) && isText(t.name, 100) && isText(t.label, 200) && isText(t.group, 60) &&
         (t.access === 'read' || t.access === 'write') && typeof t.needs_company === 'boolean' && (t.company_from === undefined || t.company_from === 'record') && (t.note === undefined || isText(t.note, 400))

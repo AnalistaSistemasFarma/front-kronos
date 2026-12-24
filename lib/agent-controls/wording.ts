@@ -1,4 +1,4 @@
-import type { Access, Catalog, ControlRule, Effect } from './engine';
+import type { Access, Catalog, Connection, ControlRule, Effect } from './engine';
 
 /** Plain Spanish for the rules. Technical names stay as secondary data on the screen. */
 
@@ -9,8 +9,20 @@ export const ACCESS_LABEL: Record<Access | '*', string> = { read: 'Leer', write:
 const COMPANIES: Record<string, string> = { FARMALOGICA: 'Farmalogica', RYAN: 'Ryan', ABAMIA: 'Abamia', MEDITRACK: 'Meditrack', KELAB: 'Kelab' };
 export const companyLabel = (code: string) => COMPANIES[code] ?? code;
 
+export const KIND_LABEL: Record<Connection['kind'], string> = {
+  site: 'Sitio de SharePoint', folder: 'Carpeta', file: 'Archivo', drive: 'OneDrive', mailbox: 'Buzón', calendar: 'Calendario',
+  transcripts: 'Transcripciones', recordings: 'Grabaciones', chats: 'Chats de Teams',
+};
+export const LIMIT_LABEL: Record<Connection['limited_by'], string> = {
+  server: 'El conector impide salir de este límite.',
+  runtime: 'El agente impide salir de este límite. El conector de esta empresa todavía no puede hacerlo.',
+  none: 'El conector no pone límite.',
+};
+
 const REASONS: Record<string, string> = {
   'unknown-tool': 'El agente no tiene esa función.',
+  'site-not-in-list': 'Ese sitio no está en la lista autorizada del agente.',
+  'blocked-value': 'La consulta pide datos personales protegidos.',
   'unknown-company': 'La empresa no está permitida o el registro no la indica.',
   'missing-identity': 'No se sabe quién escribe.',
   'default-deny': 'Ninguna regla de la política base lo permite. Todo lo que no está permitido se niega.',

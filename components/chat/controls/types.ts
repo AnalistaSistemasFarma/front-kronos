@@ -10,7 +10,7 @@ export interface AgentControls {
   updatedBy: string;
   updatedAt: string;
   catalog: Catalog | null;
-  usage: { turns?: number; stopped?: boolean; account?: number | null } | null;
+  usage: { turns?: number; stopped?: boolean; account?: number | null; processes?: number; processesCap?: number } | null;
   appliedRevision: number | null;
   appliedAt: string | null;
   lastSeenAt: string | null;

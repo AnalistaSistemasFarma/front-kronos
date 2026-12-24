@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import contract from './contract.json';
 
-const mocks = vi.hoisted(() => ({ session: vi.fn(), admin: vi.fn(), agent: vi.fn(), saveRule: vi.fn(), saveSettings: vi.fn(), saveReport: vi.fn(), signed: vi.fn(), disableRules: vi.fn(), grants: vi.fn(), rules: vi.fn(), listed: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: vi.fn(), admin: vi.fn(), agent: vi.fn(), saveRule: vi.fn(), saveSettings: vi.fn(), saveReport: vi.fn(), signed: vi.fn(), disableRules: vi.fn(), grants: vi.fn(), rules: vi.fn(), snapshot: vi.fn(), listed: vi.fn() }));
 vi.mock('next-auth', () => ({ getServerSession: mocks.session }));
 vi.mock('../../../app/api/auth/[...nextauth]/route', () => ({ authOptions: {} }));
 vi.mock('../../prisma', () => ({ prisma: { subprocessUserCompany: { findMany: mocks.grants } } }));
@@ -16,6 +16,7 @@ vi.mock('../store', () => ({
   listPeople: async () => [{ email: 'owner@example.com', name: 'Owner' }],
   listRules: mocks.rules,
   disableRules: mocks.disableRules,
+  readConnectionSnapshot: mocks.snapshot,
   saveRule: mocks.saveRule,
   saveSettings: mocks.saveSettings,
   saveReport: mocks.saveReport,
@@ -64,8 +65,19 @@ describe('/api/chat/controls', () => {
 
   it('keeps the daily cap under the ceiling', async () => {
     const settings = { action: 'settings', enabled: true, deciderEnabled: false };
-    expect((await post({ ...settings, turnsPerDay: 101 })).status).toBe(400);
-    expect((await post({ ...settings, turnsPerDay: 50 })).status).toBe(200);
+    expect((await post({ ...settings, turnsPerDay: 5001 })).status).toBe(400);
+    expect((await post({ ...settings, turnsPerDay: 5000 })).status).toBe(200);
+  });
+
+  it('shows the connections of other agents to an administrator only', async () => {
+    const view = () => GET(new Request('http://x/api/chat/controls?view=connections'));
+    mocks.snapshot.mockResolvedValue({ takenAt: 'x', agents: [] });
+    expect(await (await view()).json()).toEqual({ snapshot: { takenAt: 'x', agents: [] } });
+    mocks.admin.mockResolvedValue(false);
+    mocks.grants.mockResolvedValue([{ companyUser: { id_company: 8 } }]);
+    mocks.snapshot.mockClear();
+    expect((await view()).status).toBe(403);
+    expect(mocks.snapshot).not.toHaveBeenCalled();
   });
 
   it('answers a test with the shared engine and saves nothing', async () => {
