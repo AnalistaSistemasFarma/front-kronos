@@ -1,7 +1,9 @@
 import 'server-only';
 import { createHmac } from 'node:crypto';
 import { sql, withMssqlPool } from '../mssqlPool';
-import type { Catalog, ControlRule, RuleInput } from './engine';
+import type { Catalog, Connection, ControlRule, RuleInput } from './engine';
+import { describeAuthor, type ChangeAuthor } from './authors';
+import { isConnection } from './report';
 
 /** Agent controls in the database. Each change, its new revision and its history line go in one transaction. */
 
@@ -49,13 +51,16 @@ async function ready<T>(work: (pool: sql.ConnectionPool) => Promise<T>): Promise
   });
 }
 
-export async function listControls(): Promise<AgentControlsRow[]> {
+/** `companyIds` limits the agents to those companies; null means all of them. */
+export async function listControls(companyIds: number[] | null = null): Promise<AgentControlsRow[]> {
   return ready(async (pool) => {
-    const r = await pool.request().query(`
+    const r = await pool.request().input('companies', sql.NVarChar(sql.MAX), companyIds ? JSON.stringify(companyIds) : null).query(`
       SELECT c.id_agent, a.code, a.display_name, c.revision, c.is_enabled, c.turns_per_day, c.decider_enabled, c.updated_by,
              ${iso('c.updated_at')} AS updated_at, c.catalog_json, c.usage_json, c.applied_revision,
              ${iso('c.applied_at')} AS applied_at, ${iso('c.last_seen_at')} AS last_seen_at
-      FROM dbo.agent_control c JOIN dbo.agent a ON a.id_agent = c.id_agent ORDER BY a.display_name;`);
+      FROM dbo.agent_control c JOIN dbo.agent a ON a.id_agent = c.id_agent
+      WHERE @companies IS NULL OR EXISTS (SELECT 1 FROM dbo.agent_company ac JOIN OPENJSON(@companies) j ON TRY_CONVERT(INT, j.value) = ac.id_company WHERE ac.id_agent = c.id_agent)
+      ORDER BY a.display_name;`);
     return r.recordset.map((x) => ({
       idAgent: x.id_agent, code: x.code, name: x.display_name, revision: x.revision, enabled: Boolean(x.is_enabled),
       turnsPerDay: x.turns_per_day, deciderEnabled: Boolean(x.decider_enabled), updatedBy: x.updated_by, updatedAt: x.updated_at,
@@ -65,8 +70,8 @@ export async function listControls(): Promise<AgentControlsRow[]> {
   });
 }
 
-export async function findControls(code: string): Promise<AgentControlsRow> {
-  const row = (await listControls()).find((x) => x.code === code);
+export async function findControls(code: string, companyIds: number[] | null = null): Promise<AgentControlsRow> {
+  const row = (await listControls(companyIds)).find((x) => x.code === code);
   if (!row) throw new AgentControlsError('Ese agente no tiene controles configurados.', 404);
   return row;
 }
@@ -93,6 +98,40 @@ export async function listHistory(idAgent: number) {
       history: log.map(({ before_json, after_json, ...x }) => ({ ...x, before: parseJson(before_json), after: parseJson(after_json) })),
       blocks,
     };
+  });
+}
+
+export interface ConnectionSnapshot {
+  takenAt: string;
+  agents: Array<{ agent: string; connections: Connection[] }>;
+}
+
+/** The last photo of what the other agents reach. An operator publishes it without keys; the web never reads the source. */
+export async function readConnectionSnapshot(): Promise<ConnectionSnapshot | null> {
+  return withMssqlPool(async (pool) => {
+    const found = await pool.request().query<{ id: number | null }>("SELECT OBJECT_ID(N'dbo.agent_connection_snapshot', N'U') AS id");
+    if (!found.recordset[0]?.id) return null;
+    const r = await pool.request().query(`SELECT TOP 1 content_json, ${iso('taken_at')} AS taken_at FROM dbo.agent_connection_snapshot ORDER BY id_snapshot DESC;`);
+    const row = r.recordset[0];
+    const agents = parseJson<ConnectionSnapshot['agents']>(row?.content_json);
+    if (!Array.isArray(agents)) return null;
+    return {
+      takenAt: row.taken_at,
+      agents: agents.filter((a) => typeof a?.agent === 'string' && Array.isArray(a.connections)).map((a) => ({ agent: a.agent, connections: a.connections.filter(isConnection) })),
+    };
+  });
+}
+
+/** Name and photo of the people behind the changes of one agent. */
+export async function listAuthors(emails: string[]): Promise<Record<string, ChangeAuthor>> {
+  const wanted = [...new Set(emails.filter(Boolean))];
+  if (!wanted.length) return {};
+  return withMssqlPool(async (pool) => {
+    const r = await pool.request().input('emails', sql.NVarChar(sql.MAX), JSON.stringify(wanted)).query<{ email: string; name: string | null; image: string | null }>(
+      'SELECT LOWER(LTRIM(RTRIM(u.email))) AS email, u.name, u.image FROM dbo.[user] u JOIN OPENJSON(@emails) j ON LOWER(LTRIM(RTRIM(u.email))) = LOWER(j.value);'
+    );
+    const users = new Map(r.recordset.map((u) => [u.email, u]));
+    return Object.fromEntries(wanted.map((email) => [email, describeAuthor(email, users.get(email.trim().toLowerCase()))]));
   });
 }
 
@@ -176,12 +215,14 @@ export async function saveRule(idAgent: number, revision: number, rule: RuleInpu
   });
 }
 
-export async function disableRule(idAgent: number, revision: number, id: number, actor: string): Promise<void> {
-  const before = (await listRules(idAgent)).find((r) => r.id === id);
-  if (!before) throw new AgentControlsError('Esa regla ya no está activa.', 404);
+/** Retires one rule, or the equal rules behind one switch, in a single revision. */
+export async function disableRules(idAgent: number, revision: number, rules: StoredRule[], actor: string): Promise<void> {
   await change(idAgent, revision, actor, 'rule-disabled', async (request) => {
-    await request().input('rule', sql.Int, id).query('UPDATE dbo.agent_control_rule SET is_active = 0 WHERE id_rule = @rule AND id_agent = @agent;');
-    return { before, after: null, result: undefined };
+    for (const { id } of rules) {
+      const done = await request().input('rule', sql.Int, id).query('UPDATE dbo.agent_control_rule SET is_active = 0 WHERE id_rule = @rule AND id_agent = @agent AND is_active = 1;');
+      if (done.rowsAffected[0] !== 1) throw new AgentControlsError('Esa regla ya no está activa.', 409);
+    }
+    return { before: rules[0], after: null, result: undefined };
   });
 }
 
@@ -191,8 +232,12 @@ export async function signedControls(code: string, agentKey: string): Promise<{ 
   const rules = (await listRules(row.idAgent)).map(({ id, person, target_kind, target, company, access, effect, ends_at }) => ({
     id, person, target_kind, target, company, access, effect, ends_at,
   }));
+  const [{ grantsFor }, { linksFor }, { signedGrants }] = await Promise.all([import('./memory-store'), import('./link-store'), import('./grant-store')]);
+  const [memory, links, grants] = await Promise.all([grantsFor(row.idAgent), linksFor(row.idAgent, row.code), signedGrants(row.idAgent)]);
+  // Each part arrives with its tables. An older environment signs an older version of the document.
+  const parts = memory && links && grants ? { schema_version: 5, memory, links, grants } : memory && links ? { schema_version: 4, memory, links } : memory ? { schema_version: 3, memory } : { schema_version: 2 };
   const payload = JSON.stringify({
-    schema_version: 2, agent: row.code, revision: row.revision, updated_by: row.updatedBy, enabled: row.enabled,
+    ...parts, agent: row.code, revision: row.revision, updated_by: row.updatedBy, enabled: row.enabled,
     turns_per_day: row.turnsPerDay, decider_enabled: row.deciderEnabled, rules,
   });
   return { payload, signature: createHmac('sha256', agentKey).update(payload, 'utf8').digest('hex') };
@@ -203,6 +248,10 @@ export interface RuntimeReport {
   catalog: Catalog;
   usage: Record<string, unknown>;
   blocks: Array<{ day: string; person: string; tool: string; company: string; rule: string; attempts: number }>;
+  /** How many times the agent read the memory of another agent or of a space. */
+  memoryReads?: Array<{ day: string; place: string; reads: number }>;
+  /** Requests between agents by link. */
+  linkCalls?: Array<{ day: string; link: number; answered: number; refused: number }>;
 }
 
 /** The runtime tells which version it applies, what it can do and what it refused. Counts only, never content. */

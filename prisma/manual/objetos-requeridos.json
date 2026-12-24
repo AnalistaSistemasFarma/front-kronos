@@ -1,5 +1,5 @@
 {
-  "_doc": "Objetos de KRONOSDB que el codigo usa por SQL directo y que NO estan en schema.prisma (verificar-esquema.ps1 no los ve). scripts/bluegreen/verificar-objetos-sql.cjs los comprueba en SOLO LECTURA antes del cambio de color: si falta alguno, el deploy se detiene y la version activa sigue atendiendo. Agregue aqui cada tabla o columna nueva que se cree con un SQL manual y que el codigo use sin Prisma. Pase completo 2026-11-09: + ventas-config-empresa, errores de IA y analisis de seguridad. 2026-11-18: + ANS de solicitudes (process_category.sla_*, request_sla_pause). 2026-11-24: + reglas por opción de flujos (consecutivo, ANS y responsable por opción). 2026-11-24: + acceso restringido de flujos (process_category.restricted_access/sgc_templates_only, process_category_editor, process_category_change_log). 2026-11-26: + task_process_category.linked_multiple. 2026-11-26: + fechas comprometidas y tareas diferidas (process_date_tracking, task_deferred, task_process_category.start_delay_days). 2026-11-26: + cronograma anual (process_category.calendar_field/calendar_group_field). 2026-11-26: + task_doc_template.append_images. 2026-11-27: + mapeo aprendido de ventas (sales_item_mapping_learned, sales_item_mapping_learned_log). 2026-12-01: + motivo del usuario en el mapeo aprendido (sales_item_mapping_learned.reason, sales_item_mapping_learned_log.reason). 2026-12-01: + Dashboard TI tables and latest columns (asset_*, company_internet, company_telephony, it_*). 2026-12-10: + sales_company_config.allow_line_discount (descuento por línea en ventas, Meditrack). 2026-12-15: + category_request.module_key (pharmacovigilance requests module). 2026-12-16: + pharmacovigilance_case, pharmacovigilance_case_event, pharmacovigilance_email_template, pharmacovigilance_company_contact. 2026-12-17: + service codes in sales (sales_company_config.service_coding_enabled/service_type_rule, sales_service_discount, sales_service_discount_log). 2026-12-21: + agent steps in the execution history (workflow_execution_log.agent_code/detail_json). 2026-12-22: + who may edit a form field (process_form_field.edit_scope). 2026-12-22: + purchase cycle snapshot (purchase_cycle_document, purchase_cycle_chain, purchase_cycle_sync). 2026-12-23: + temporary block of a flow (process_block).",
+  "_doc": "Objetos de KRONOSDB que el codigo usa por SQL directo y que NO estan en schema.prisma (verificar-esquema.ps1 no los ve). scripts/bluegreen/verificar-objetos-sql.cjs los comprueba en SOLO LECTURA antes del cambio de color: si falta alguno, el deploy se detiene y la version activa sigue atendiendo. Agregue aqui cada tabla o columna nueva que se cree con un SQL manual y que el codigo use sin Prisma. Pase completo 2026-11-09: + ventas-config-empresa, errores de IA y analisis de seguridad. 2026-11-18: + ANS de solicitudes (process_category.sla_*, request_sla_pause). 2026-11-24: + reglas por opción de flujos (consecutivo, ANS y responsable por opción). 2026-11-24: + acceso restringido de flujos (process_category.restricted_access/sgc_templates_only, process_category_editor, process_category_change_log). 2026-11-26: + task_process_category.linked_multiple. 2026-11-26: + fechas comprometidas y tareas diferidas (process_date_tracking, task_deferred, task_process_category.start_delay_days). 2026-11-26: + cronograma anual (process_category.calendar_field/calendar_group_field). 2026-11-26: + task_doc_template.append_images. 2026-11-27: + mapeo aprendido de ventas (sales_item_mapping_learned, sales_item_mapping_learned_log). 2026-12-01: + motivo del usuario en el mapeo aprendido (sales_item_mapping_learned.reason, sales_item_mapping_learned_log.reason). 2026-12-01: + Dashboard TI tables and latest columns (asset_*, company_internet, company_telephony, it_*). 2026-12-10: + sales_company_config.allow_line_discount (descuento por línea en ventas, Meditrack). 2026-12-15: + category_request.module_key (pharmacovigilance requests module). 2026-12-16: + pharmacovigilance_case, pharmacovigilance_case_event, pharmacovigilance_email_template, pharmacovigilance_company_contact. 2026-12-17: + service codes in sales (sales_company_config.service_coding_enabled/service_type_rule, sales_service_discount, sales_service_discount_log). 2026-12-21: + agent steps in the execution history (workflow_execution_log.agent_code/detail_json). 2026-12-22: + who may edit a form field (process_form_field.edit_scope). 2026-12-22: + purchase cycle snapshot (purchase_cycle_document, purchase_cycle_chain, purchase_cycle_sync). 2026-12-23: + temporary block of a flow (process_block). 2026-12-23: + software baseline of Dashboard TI (it_software_baseline) and certificate generation dates (it_software.generation_date/generation_months). 2026-12-23: + software of each server or computer (it_asset_software) and VPN users (it_vpn_user).",
   "columnas": [
     [
       "category_request",
@@ -118,6 +118,14 @@
       "id_department"
     ],
     [
+      "it_software",
+      "generation_date"
+    ],
+    [
+      "it_software",
+      "generation_months"
+    ],
+    [
       "asset_server_network",
       "ilo"
     ],
@@ -205,6 +213,9 @@
     "company_telephony",
     "it_software",
     "it_software_update",
+    "it_software_baseline",
+    "it_asset_software",
+    "it_vpn_user",
     "asset_photo",
     "asset_dvr_camera",
     "asset_maintenance",
@@ -214,6 +225,8 @@
     "asset_port",
     "it_change_request_link",
     "it_topology_node",
+    "it_in_house_app",
+    "it_in_house_app_server",
     "it_service_provider",
     "it_knowledge_file",
     "it_noc_target",

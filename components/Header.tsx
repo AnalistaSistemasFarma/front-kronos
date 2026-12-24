@@ -46,6 +46,7 @@ import { PROCESS_HUB_URL, isHubInstantSwapRoute } from '../lib/navigation/AppSec
 import { useDashboardAdminOptional } from '../lib/dashboard/DashboardAdminContext';
 import { useRequestRoleNavOptional } from '../lib/request-general/SolicitadoNavContext';
 import { buildLogoutCallbackUrl, clearClientSessionArtifacts } from '../lib/auth/logout';
+import { finishMeetingRecordingForLogout } from '../lib/meeting-recorder/recorder-browser';
 import { DASHBOARDS_REGISTRO, type DashboardKey } from '../lib/dashboards/registro';
 import { useDashboardsPermitidos } from '../lib/dashboards/useDashboardsPermitidos';
 
@@ -112,9 +113,12 @@ export default function Header() {
         : PROCESS_HUB_URL;
 
   const handleSignOut = () => {
-    clearClientSessionArtifacts();
-    void signOut({
-      callbackUrl: buildLogoutCallbackUrl(),
+    // A meeting being recorded is closed first, while the session can still upload its audio.
+    void finishMeetingRecordingForLogout().then(() => {
+      clearClientSessionArtifacts();
+      return signOut({
+        callbackUrl: buildLogoutCallbackUrl(),
+      });
     });
   };
 

@@ -26,6 +26,8 @@ export interface NocResult {
   status: Exclude<NocStatus, 'unknown'>;
   latencyMs: number | null;
   detail: string;
+  /** Certificate that was read: its date (yyyy-mm-dd) and who served it. Not stored. */
+  served?: { until: string; origin: string };
 }
 
 export function pingStatus(latencyMs: number | null): NocResult {
@@ -74,23 +76,43 @@ export interface ServedCert {
  */
 export function servedCertStatus(cert: ServedCert, now: Date): NocResult {
   const origin = [cert.issuer ? `emitido por ${cert.issuer}` : '', cert.ip ? `responde ${cert.ip}` : ''].filter(Boolean).join(' · ');
+  const served =
+    cert.validTo && !Number.isNaN(cert.validTo.getTime()) ? { served: { until: cert.validTo.toISOString().slice(0, 10), origin } } : {};
   if (!cert.matchesHost && cert.validTo) {
     const other = `Responde con otro certificado (${cert.commonName || 'sin nombre'}); no se pudo leer el de este sitio`;
-    return { status: 'yellow', latencyMs: null, detail: [other, origin].filter(Boolean).join(' · ') };
+    return { status: 'yellow', latencyMs: null, detail: [other, origin].filter(Boolean).join(' · '), ...served };
   }
   const r = certStatus(cert.validTo, now, cert.validTo ? undefined : 'sin certificado');
-  return { ...r, detail: [r.detail, origin].filter(Boolean).join(' · ') };
+  return { ...r, detail: [r.detail, origin].filter(Boolean).join(' · '), ...served };
 }
 
 /**
- * Adds the expiration date typed by hand (2026-12-22) to a check result. It can only
+ * Certificate with a registered date (2026-12-23, Cristian Baldion): the date typed by hand
+ * decides the color and the served one is only informative. A registered date that passed is a
+ * warning (it may just need an update) and red only when the served certificate expired too.
+ */
+function registeredCertStatus(r: NocResult, served: { until: string; origin: string }, expiresOn: string, days: number): NocResult {
+  const text =
+    days < 0
+      ? `Fecha registrada vencida (${expiresOn})`
+      : days <= CERT_WARNING_DAYS
+        ? `Vence en ${days} días (${expiresOn}), según lo registrado`
+        : `Vigente hasta ${expiresOn} (${days} días), según lo registrado`;
+  const other = served.until === expiresOn ? '' : `el servidor publica ${served.until}`;
+  const status = days > CERT_WARNING_DAYS ? 'green' : days < 0 && r.status === 'red' ? 'red' : 'yellow';
+  return { status, latencyMs: r.latencyMs, detail: [text, other, served.origin].filter(Boolean).join(' · ') };
+}
+
+/**
+ * Adds the expiration date typed by hand (2026-12-22) to a check result. For a certificate that
+ * was read, that date replaces the served one (registeredCertStatus). For the rest it can only
  * warn: a service that answers turns yellow within 30 days or once the date has passed
- * (never red, so it opens no case), and it never hides what the live check found, e.g.
- * a certificate that is still the old one.
+ * (never red, so it opens no case), and it never hides what the live check found.
  */
 export function withRegisteredExpiry(r: NocResult, expiresOn: string, today: string): NocResult {
   const days = daysUntil(expiresOn, today);
   if (days == null) return r;
+  if (r.served) return registeredCertStatus(r, r.served, expiresOn, days);
   if (r.status === 'green' && days <= CERT_WARNING_DAYS) {
     const text = days < 0 ? `fecha registrada vencida (${expiresOn})` : `vence en ${days} días según lo registrado (${expiresOn})`;
     return { ...r, status: 'yellow', detail: `${r.detail} · ${text}` };

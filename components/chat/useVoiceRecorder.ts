@@ -8,6 +8,7 @@ import {
   pickRecorderMimeType,
   recorderErrorMessage,
 } from '../../lib/chat/voice-note';
+import { openMicrophone } from '../../lib/media/shared-microphone';
 
 /**
  * Voice note recorder (2026-11-26): MediaRecorder + a level meter.
@@ -132,7 +133,7 @@ export function useVoiceRecorder(onLimit: (note: RecordedVoiceNote) => void) {
     setState('starting');
     let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
+      stream = await openMicrophone({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
     } catch (err) {

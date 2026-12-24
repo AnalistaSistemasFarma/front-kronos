@@ -1,13 +1,14 @@
 import { NextResponse } from 'next/server';
 import { NO_STORE, jsonNoStore, readJsonBody } from '../../../../../../lib/chat/http';
 import { checkWorkerAuth } from '../../../../../../lib/meeting-recorder/worker-auth';
-import { completeJob, failJob, postTranscriptToAgent } from '../../../../../../lib/meeting-recorder/service';
+import { closeSilentJob, completeJob, failJob, postTranscriptToAgent } from '../../../../../../lib/meeting-recorder/service';
 import { parseRecordingId, recorderErrorResponse } from '../../../../../../lib/meeting-recorder/http';
-import { MAX_TRANSCRIPT_CHARS, sanitizeSegments } from '../../../../../../lib/meeting-recorder/rules';
+import { MAX_TRANSCRIPT_CHARS, isSilentTranscript, sanitizeSegments } from '../../../../../../lib/meeting-recorder/rules';
 
 /**
  * POST /api/meeting-recordings/worker/7/result
  *   { text, segments: [{ start, end, text }], model, processingMs }   → «listo» + transcript to the agent
+ *   { silent: true }                                                 → «error» + notice, no summary request
  *   { error: "..." }                                                  → retry (up to 3) or «error»
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -24,9 +25,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const segments = sanitizeSegments(body.segments);
     const text = typeof body.text === 'string' && body.text.trim() ? body.text.trim() : segments.map((s) => s.text).join(' ');
     if (text.length > MAX_TRANSCRIPT_CHARS) return NextResponse.json({ error: 'Transcripción demasiado larga' }, { status: 413, headers: NO_STORE });
+    // Workers before 2026-12-23 do not measure the audio: recognize what Whisper writes on silence.
+    if (body.silent === true || isSilentTranscript(text, segments)) {
+      await closeSilentJob(id, auth.workerId);
+      return jsonNoStore({ ok: true, summaryPosted: false, reason: 'La grabación no tiene sonido.' });
+    }
     const processing = Number(body.processingMs);
     await completeJob(id, auth.workerId, {
-      text: text || '(Sin voz reconocible en la grabación.)',
+      text,
       segments,
       model: typeof body.model === 'string' ? body.model : null,
       processingMs: Number.isFinite(processing) ? Math.round(processing) : null,

@@ -34,6 +34,7 @@ import { USUARIOS_TOOLS, registerUsuariosTools } from './usuarios.js';
 import { AGENT_MESSAGE_TOOLS, registerAgentMessageTool } from './agentMessage.js';
 import { registerSalesOfferSubmitTool, registerSalesOfferTool, SALES_OFFER_TOOLS } from './salesOffer.js';
 import { registerTicketCreateTool, TICKET_CREATE_TOOLS } from './ticketCreate.js';
+import { CHAT_APPROVAL_TOOLS, registerChatApprovalTool } from './chatApproval.js';
 import { registerTicketResolveTool, TICKET_RESOLVE_TOOLS } from './ticketResolve.js';
 import { BITACORA_TOOLS, registerBitacoraTools } from './bitacoraProceso.js';
 import { CORREO_AGENTE_TOOLS, correoAgenteHabilitado, registerCorreoAgenteTools } from './correoAgente.js';
@@ -55,6 +56,7 @@ import {
   type ReadGate,
   type TurnArgs,
 } from '../requesterScope.js';
+import { ATTENDANCE_COMPANY_NAME, ATTENDANCE_TOOLS, registerAttendanceTools } from './attendance.js';
 
 interface ToolContext {
   scope: AuthScope;
@@ -546,6 +548,13 @@ export const TOOL_CAPABILITIES = {
    * proyecto_aplicar_cambios (not a tool). Default grant to keys with agentCode. Not counted in totalTools.
    */
   projectAdmin: [...PROJECT_ADMIN_CODES],
+  /** Read-only approval check for other connectors (2026-12-23, src/tools/chatApproval.ts). File keys that list it. Not counted. */
+  chatApproval: [...CHAT_APPROVAL_TOOLS],
+  /**
+   * Attendance (2026-12-14, src/tools/attendance.ts): live read-only CronoSeg data, registered ONLY for keys that list
+   * them in allowedTools and reach FARMALOGICA S.A. Not counted in totalTools.
+   */
+  attendance: [...ATTENDANCE_TOOLS],
   writeNote:
     'El servidor tiene rutas de escritura acotadas: categorización (caso: category_case; solicitud: process_category_request_general), creación de solicitudes (kronos_create_request: inserta requests_general + workflow + notificaciones), notas de bitácora (kronos_add_note) y resolución de actividades del workflow (kronos_resolve_task: cierra task_request_general con id_status=2 + date_resolution/end_date + id_executor_final, respetando el gate secuencial y avanzando el flujo), subida de adjuntos a OneDrive (kronos_upload_attachment: carpeta SAPSEND/TEC/SG/Request-<id> o SAPSEND/TEC/MA/Ticket-<id>, sin sobrescribir archivos existentes), eliminación de adjuntos (kronos_delete_attachment: solo key admin + usuario con doble llave de la app, justificación obligatoria, rechaza documentos con flujo de firma Orion y deja nota en la bitácora) y diligenciamiento del formulario dinámico (kronos_set_request_fields: UPSERT en request_form_value, sin campos de firma Orion ni solicitudes cerradas) y radicación de solicitudes de conectores IA a nombre de una persona (kronos_request_ia_access: la empresa se deduce del permiso de la persona sobre el agente de la key, nunca GSS; tope diario y sin duplicados), y PROPUESTAS sobre Proyectos (proyecto_proponer_*: solo insertan chat_project_proposal pendiente + aviso en el chat + auditoría; nada se ejecuta sin la confirmación de la persona en SynerLink). Todas parametrizadas, validadas por alcance de empresa y auditadas. El candado assertReadOnlySql sigue intacto para las tools de lectura.',
 } as const;
@@ -596,11 +605,25 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
   // Help-desk case resolution by the person of the turn (src/tools/ticketResolve.ts): only keys that list it explicitly.
   registerTicketResolveTool(server, { scope: ctx.scope, audit: ctx.audit });
 
+  // Written approval of a person, checked for another connector (src/tools/chatApproval.ts): only keys that list it.
+  registerChatApprovalTool(server, { scope: ctx.scope, audit: ctx.audit });
+
   // "Mis tableros" (src/tools/dashboards.ts): only keys that list the tools explicitly.
   registerDashboardTools(server, { scope: ctx.scope, audit: ctx.audit });
 
   // Project administration with preview + confirmation (src/tools/projectAdmin.ts): default grant to agent keys.
   registerProjectAdminTools(server, { scope: ctx.scope, audit: ctx.audit });
+  // Attendance (src/tools/attendance.ts): live CronoSeg reads, only keys that list the tools explicitly.
+  registerAttendanceTools(server, {
+    scope: ctx.scope,
+    audit: ctx.audit,
+    resolveCompanyId: async () => {
+      const rows = await queryReadOnly<{ id_company: number }>(
+        Prisma.sql`SELECT TOP 1 id_company FROM company WHERE LTRIM(RTRIM(company)) = ${ATTENDANCE_COMPANY_NAME}`,
+      );
+      return rows[0]?.id_company ?? null;
+    },
+  });
 
   // «Consultar a un agente» desde el Correo: 2 lecturas del hilo compartido + 3 PROPUESTAS que la
   // persona confirma en el chat (src/tools/correoAgente.ts).

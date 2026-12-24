@@ -26,6 +26,7 @@ import { Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { IconClockPause } from '@tabler/icons-react';
 import { ACTIVITY_HEARTBEAT_MS, type SessionExpiryReason } from '@/lib/auth/account-security/session-policy';
 import { hasActivityHold } from '@/lib/auth/account-security/activity-hold';
+import { finishMeetingRecordingForLogout } from '@/lib/meeting-recorder/recorder-browser';
 import { guardTick, isKeepAlivePath } from '@/lib/auth/account-security/keep-alive-routes';
 
 const LAST_ACTIVITY_KEY = 'synerlink.session.lastActivity';
@@ -109,7 +110,8 @@ export default function IdleSessionGuard() {
       }
     }
     closeMailCache();
-    void signOut({ callbackUrl: `/login?reason=${reason}` });
+    // A meeting being recorded is closed first, while the session can still upload its audio.
+    void finishMeetingRecordingForLogout().then(() => signOut({ callbackUrl: `/login?reason=${reason}` }));
   }, []);
 
   const markActivity = useCallback((force = false) => {

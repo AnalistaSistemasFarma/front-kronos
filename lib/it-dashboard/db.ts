@@ -77,6 +77,8 @@ export interface ItAssetListFilters {
   companyId: number | null;
   typeId: number | null;
   includeRetired: boolean;
+  /** Max rows; IT_DASHBOARD_LIST_LIMIT when missing. */
+  limit?: number;
 }
 
 /** Drill-down: assets of one company and/or type, newest first. */
@@ -101,7 +103,7 @@ export async function loadItAssetList(f: ItAssetListFilters): Promise<ItAssetLis
   }
 
   const rows = await prisma.$queryRaw<ItAssetListItem[]>(Prisma.sql`
-    SELECT TOP (${IT_DASHBOARD_LIST_LIMIT})
+    SELECT TOP (${f.limit ?? IT_DASHBOARD_LIST_LIMIT})
       a.id               AS id,
       a.name             AS name,
       a.label            AS label,

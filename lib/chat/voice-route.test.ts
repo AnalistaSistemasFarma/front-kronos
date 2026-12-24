@@ -21,6 +21,12 @@ it('does not grant another user operator tool authority', async () => {
   guard.mockResolvedValue({ kind: 'direct', user: { email: 'other@example.com' } });
   expect((await call('{}')).status).toBe(403);
 });
+it('serves only the agents with a voice bridge', async () => {
+  for (const [code, status] of [['duostrands', 400], ['duo', 400], ['orion', 403], ['DUO', 403]] as const) {
+    agent.mockResolvedValue({ code });
+    expect((await call('null')).status).toBe(status);
+  }
+});
 it('rejects foreign origins', async () => { expect((await call('{}', 'https://evil.example')).status).toBe(403); });
 it('bounds chunked request size', async () => { expect((await call('a'.repeat(64_001))).status).toBe(413); });
 it('rejects malformed and null JSON', async () => {

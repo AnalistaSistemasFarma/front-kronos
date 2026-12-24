@@ -37,7 +37,7 @@ import { mantineTupleFromHex } from '../lib/theme/customPalette';
 import { duoMantineTuple, findDuoPalette } from '../lib/theme/duoPalettes';
 import { UserProvider } from '../lib/user-context';
 import { SapProvider } from '../lib/sap-context';
-import VoiceCallBar from './chat/VoiceCallBar';
+import FloatingSessionBars from './chat/FloatingSessionBars';
 import IdleSessionGuard from './auth/IdleSessionGuard';
 import {
   appCssVariablesResolver,
@@ -242,8 +242,8 @@ export function Providers({
         <UserProvider>
           <SapProvider>
             {children}
-            {/* App-level voice call controls: survive navigation (2026-11-25). */}
-            <VoiceCallBar />
+            {/* App-level voice call and meeting recording controls: survive navigation. */}
+            <FloatingSessionBars />
             {/* Idle timeout and absolute session limit (account security, 2026-12-10). */}
             <IdleSessionGuard />
           </SapProvider>

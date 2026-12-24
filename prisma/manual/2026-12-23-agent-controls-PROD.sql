@@ -17,7 +17,7 @@ BEGIN TRY
       id_agent INT NOT NULL CONSTRAINT PK_agent_control PRIMARY KEY CONSTRAINT FK_agent_control_agent REFERENCES dbo.agent (id_agent),
       revision INT NOT NULL CONSTRAINT DF_agent_control_revision DEFAULT (1),
       is_enabled BIT NOT NULL CONSTRAINT DF_agent_control_enabled DEFAULT (1),
-      turns_per_day INT NOT NULL CONSTRAINT DF_agent_control_turns DEFAULT (100),
+      turns_per_day INT NOT NULL CONSTRAINT DF_agent_control_turns DEFAULT (5000),
       decider_enabled BIT NOT NULL CONSTRAINT DF_agent_control_decider DEFAULT (1),
       updated_by NVARCHAR(255) NOT NULL,
       updated_at DATETIME2(3) NOT NULL CONSTRAINT DF_agent_control_updated_at DEFAULT (SYSUTCDATETIME()),
@@ -27,8 +27,17 @@ BEGIN TRY
       applied_revision INT NULL,
       applied_at DATETIME2(3) NULL,
       last_seen_at DATETIME2(3) NULL,
-      CONSTRAINT CK_agent_control_turns CHECK (turns_per_day BETWEEN 0 AND 100)
+      CONSTRAINT CK_agent_control_turns CHECK (turns_per_day BETWEEN 0 AND 5000)
     );
+
+  -- The ceiling and the default were 100 in the first version. Existing values do not change.
+  IF OBJECT_DEFINITION(OBJECT_ID(N'dbo.CK_agent_control_turns')) NOT LIKE N'%5000%'
+  BEGIN
+    ALTER TABLE dbo.agent_control DROP CONSTRAINT CK_agent_control_turns;
+    ALTER TABLE dbo.agent_control ADD CONSTRAINT CK_agent_control_turns CHECK (turns_per_day BETWEEN 0 AND 5000);
+    ALTER TABLE dbo.agent_control DROP CONSTRAINT DF_agent_control_turns;
+    ALTER TABLE dbo.agent_control ADD CONSTRAINT DF_agent_control_turns DEFAULT (5000) FOR turns_per_day;
+  END;
 
   IF OBJECT_ID(N'dbo.agent_control_rule', N'U') IS NULL
   BEGIN
@@ -87,6 +96,9 @@ BEGIN TRY
      OR (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.agent_control_log')) <> 8
      OR (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.agent_control_block')) <> 8
     THROW 51002, N'The agent control tables do not have the expected shape', 1;
+  IF OBJECT_DEFINITION(OBJECT_ID(N'dbo.CK_agent_control_turns')) NOT LIKE N'%5000%'
+     OR OBJECT_DEFINITION(OBJECT_ID(N'dbo.DF_agent_control_turns')) NOT LIKE N'%5000%'
+    THROW 51003, N'The daily turns do not have the expected ceiling', 1;
 
   COMMIT TRANSACTION;
 END TRY

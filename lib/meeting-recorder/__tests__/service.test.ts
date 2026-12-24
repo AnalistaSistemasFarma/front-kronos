@@ -9,6 +9,8 @@ const m = vi.hoisted(() => ({
     meetingRecordingDismissal: { create: vi.fn(), deleteMany: vi.fn() },
     meetingTranscript: { upsert: vi.fn(), findUnique: vi.fn() },
     user: { findUnique: vi.fn() },
+    chatMessage: { create: vi.fn() },
+    chatConversation: { update: vi.fn() },
     $transaction: vi.fn(),
   },
   guardConversation: vi.fn(),
@@ -30,11 +32,13 @@ import {
   appendChunk,
   assertRecordableThread,
   claimNextJob,
+  closeSilentJob,
   completeJob,
   deleteRecording,
   dtoOf,
   failJob,
   finishRecording,
+  keepRecordingAlive,
   listRecordings,
   loadRecordingForUser,
   postTranscriptToAgent,
@@ -213,6 +217,28 @@ describe('worker jobs', () => {
     m.prisma.meetingRecording.findUnique.mockResolvedValue({ ...base, status: 'transcribing', worker_id: 'horus', attempts: 3 });
     await failJob(7, 'horus', 'ffmpeg falló');
     expect(m.prisma.meetingRecording.update).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'error' }) }));
+  });
+});
+
+describe('recording without sound and sign of life', () => {
+  it('ends in error with a system notice; nothing is published for the agent', async () => {
+    m.prisma.meetingRecording.findUnique.mockResolvedValue({ ...base, status: 'transcribing', worker_id: 'horus', duration_ms: 60_000 });
+    m.prisma.meetingRecording.updateMany.mockResolvedValueOnce({ count: 1 });
+    await closeSilentJob(7, 'horus');
+    expect(m.prisma.meetingRecording.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: { status: 'error', error: expect.stringContaining('No se captó sonido') } }));
+    expect(m.prisma.chatMessage.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ id_conversation: 12, role: 'system', delivered_at: expect.any(Date), body: expect.stringContaining('No se captó sonido') }),
+    });
+    expect(m.publicar).not.toHaveBeenCalled();
+    m.prisma.meetingRecording.updateMany.mockResolvedValueOnce({ count: 0 });
+    await closeSilentJob(7, 'horus');
+    expect(m.prisma.chatMessage.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('a paused recording is kept alive only while it is live', async () => {
+    m.prisma.meetingRecording.updateMany.mockResolvedValueOnce({ count: 1 });
+    await expect(keepRecordingAlive(base as never)).resolves.toBe(true);
+    expect(m.prisma.meetingRecording.updateMany).toHaveBeenLastCalledWith({ where: { id_recording: 7, status: 'recording' }, data: { last_chunk_at: expect.any(Date) } });
   });
 });
 

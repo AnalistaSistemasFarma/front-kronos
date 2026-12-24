@@ -48,12 +48,25 @@ describe('registered expiration date', () => {
     expect(withRegisteredExpiry(ok, '2027-12-01', today).status).toBe('green');
     expect(withRegisteredExpiry(ok, '', today)).toEqual(ok);
   });
-  it('never hides a live certificate that is about to expire', () => {
-    const live = { status: 'yellow' as const, latencyMs: null, detail: 'Vence en 11 días (2027-01-02)' };
-    const r = withRegisteredExpiry(live, '2028-01-02', today);
-    expect(r.status).toBe('yellow');
-    expect(r.detail).toContain('2027-01-02');
-    expect(withRegisteredExpiry(live, '2027-01-02', today)).toEqual(live);
+  it('decides the color of a certificate, over the date of the served one', () => {
+    const now = new Date('2026-12-22T12:00:00Z');
+    const read = (until: string) =>
+      servedCertStatus({ validTo: new Date(`${until}T23:59:59Z`), matchesHost: true, commonName: 'site.example.com', issuer: 'CA', ip: '10.0.0.5' }, now);
+    const soon = read('2027-01-02');
+    expect(soon.status).toBe('yellow');
+    const r = withRegisteredExpiry(soon, '2027-02-22', today);
+    expect(r.status).toBe('green');
+    expect(r.detail).toContain('Vigente hasta 2027-02-22');
+    expect(r.detail).toContain('el servidor publica 2027-01-02');
+    expect(withRegisteredExpiry(read('2027-12-01'), '2027-01-10', today).status).toBe('yellow');
+    expect(withRegisteredExpiry(read('2026-12-01'), '2027-02-22', today).status).toBe('green');
+    expect(withRegisteredExpiry(read('2027-12-01'), '2026-12-01', today).status).toBe('yellow');
+    expect(withRegisteredExpiry(read('2026-12-01'), '2026-12-01', today).status).toBe('red');
+    expect(withRegisteredExpiry(soon, '', today)).toEqual(soon);
+  });
+  it('never hides that the certificate could not be read', () => {
+    const down = certStatus(null, new Date('2026-12-22T12:00:00Z'), 'tiempo agotado');
+    expect(withRegisteredExpiry(down, '2027-12-01', today).status).toBe('red');
   });
 });
 

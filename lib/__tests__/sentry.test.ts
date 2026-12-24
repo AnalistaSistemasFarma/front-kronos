@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { isPollingPath, makeTracesSampler, sentryBaseOptions, sentryEnvironment, tracesRateFor } from '../sentry';
+import { dropPrivateRequestBody, isPollingPath, makeTracesSampler, sentryBaseOptions, sentryEnvironment, tracesRateFor } from '../sentry';
 
 describe('Sentry: rutas de sondeo sin trazas (cuota de spans, 2026-10-01)', () => {
   it('reconoce las rutas de sondeo con método, query o URL completa', () => {
@@ -70,5 +70,31 @@ describe('Sentry: environment of each server', () => {
     vi.resetModules();
     const { sentryBaseOptions: options } = await import('../sentry');
     expect(options.enabled).toBe(false);
+  });
+});
+
+describe('private request bodies', () => {
+  const event = (url: string) => ({ type: 'transaction' as const, request: { url, data: '{"token":"1.7.0.x","candidateId":3}' } });
+
+  it('never sends the body of the vote, the identification or the public forms', () => {
+    for (const url of [
+      'https://app.example/api/public/sst-elections/abcdefgh23/vote',
+      'https://app.example/api/public/sst-elections/abcdefgh23/identify?x=1',
+      'https://app.example/api/sst-elections/4/voters',
+      'https://app.example/api/public/external-form/9/submit',
+    ]) {
+      expect(sentryBaseOptions.beforeSend(event(url)).request).toEqual({ url });
+      expect(sentryBaseOptions.beforeSendTransaction(event(url)).request).toEqual({ url });
+    }
+  });
+
+  it('drops the body when the route is unknown and keeps the rest of the event', () => {
+    const clean = dropPrivateRequestBody({ message: 'boom', request: { data: 'secret' } });
+    expect(clean).toEqual({ message: 'boom', request: {} });
+  });
+
+  it('leaves the other routes as they were', () => {
+    const other = event('https://app.example/api/help-desk/tickets');
+    expect(dropPrivateRequestBody(other)).toBe(other);
   });
 });

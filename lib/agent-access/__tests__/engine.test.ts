@@ -1,0 +1,62 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { CATALOG, classify, decide, type AccessProfile, type AccessRule } from '../engine';
+import { companyCode, originText, scopeText, targetText, TEMPLATES, validateAccessRule } from '../rules';
+
+const read = (file: string) => readFileSync(path.join(__dirname, file), 'utf8');
+const hash = (text: string) => createHash('sha256').update(text).digest('hex');
+const contract = JSON.parse(read('access-contract.json')) as {
+  now: string;
+  profiles: Record<string, AccessProfile>;
+  rules: AccessRule[];
+  cases: Array<{ agent: string; function: string | null; company: string | null; person: string | null; effect: string; origin: string; rule: number | null }>;
+};
+const now = new Date(contract.now);
+
+describe('access contract', () => {
+  it('is the same file and the same catalog that the agents test', () => {
+    expect(hash(read('access-contract.json'))).toBe('444054959cbd5380e26d01da2d8f396e69bbdd96af139936716b3822774af40e');
+    expect(hash(read('../function-catalog.json'))).toBe('10109afc3eda7010165d86bb27b875843e40b8ca8fea329cd9c8a25dcbaafbc1');
+  });
+
+  it.each(contract.cases)('$agent $function $company $person → $effect ($origin)', (c) => {
+    expect(decide(contract.rules, contract.profiles[c.agent], c.function, c.company, c.person, now)).toEqual({ effect: c.effect, origin: c.origin, rule: c.rule });
+  });
+
+  it('classifies a technical name and leaves an unknown one without function', () => {
+    expect(classify('mcp__sapbo-olp__sap_query')).toEqual({ fn: 'sap.read', company: 'OLP' });
+    expect(classify('Bash')).toEqual({ fn: 'system.shell', company: null });
+    expect(classify('mcp__new__thing')).toEqual({ fn: null, company: null });
+  });
+});
+
+describe('access rule form', () => {
+  const form = (change: object = {}) => validateAccessRule({ scope: 'global', target_kind: 'function', target: 'sap.read', company: '*', effect: 'deny', reason: 'Prueba', ...change }, ['demo'], now);
+  it('accepts each level', () => {
+    expect(form()).toMatchObject({ value: { key: '*', person: null } });
+    expect(form({ scope: 'template', key: Object.keys(TEMPLATES)[0], effect: 'allow' })).toHaveProperty('value');
+    expect(form({ scope: 'person', key: '*', person: ' A@B.co ' })).toMatchObject({ value: { person: 'a@b.co' } });
+  });
+  it.each([
+    [{ scope: 'all' }], [{ scope: 'agent', key: 'other' }], [{ scope: 'company', key: 'X' }], [{ scope: 'template', key: 'x' }], [{ scope: 'person', key: 'demo', person: 'x' }],
+    [{ target: 'new.function' }], [{ target: 'messages.reply' }], [{ target_kind: 'all', effect: 'allow' }], [{ target_kind: 'area', target: 'x' }], [{ company: 'X' }],
+    [{ target: 'mail.read', company: 'GSS' }], [{ effect: 'maybe' }], [{ reason: ' ' }], [{ ends_at: '2020-01-01' }],
+  ])('rejects %o', (change) => {
+    expect(form(change)).toHaveProperty('error');
+  });
+});
+
+it('uses words and no names of people', () => {
+  expect(read('../function-catalog.json')).not.toContain('@');
+  const rule = contract.rules[0];
+  expect(targetText(rule)).toBe('Consultar SAP');
+  expect(scopeText(rule, (c) => c)).toBe('Plantilla Compras');
+  expect(originText('template', rule)).toBe('Plantilla Compras');
+  expect(CATALOG.functions.every((f) => CATALOG.areas.some((a) => a.id === f.area))).toBe(true);
+});
+
+it('reads the company from its name in the database', () => {
+  expect(['FARMALOGICA S.A.', 'LABORATORIOS RYAN ', 'ONELATAMPHARMA', 'GSS', 'Otra'].map(companyCode)).toEqual(['FARMALOGICA', 'RYAN', 'OLP', 'GSS', null]);
+});

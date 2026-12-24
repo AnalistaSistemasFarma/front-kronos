@@ -20,8 +20,11 @@ import {
   buildSummaryRequest,
   buildTranscriptMarkdown,
   deleteBlockedReason,
+  estimateRecordedMs,
   isMeetingStatus,
+  SILENT_RECORDING_ERROR,
   segmentLayout,
+  silentRecordingNotice,
   transcriptFileName,
   transcriptLines,
   type MeetingRecordingDto,
@@ -162,6 +165,18 @@ export async function appendChunk(recording: RecordingRow, segment: number, seq:
   return { duplicate: false };
 }
 
+/**
+ * Sign of life of a live recording that uploads nothing for a while (paused, or recovering the
+ * microphone): without it sweepAbandoned would close it after ABANDONED_AFTER_MS.
+ */
+export async function keepRecordingAlive(recording: RecordingRow, now: Date = new Date()): Promise<boolean> {
+  const done = await prisma.meetingRecording.updateMany({
+    where: { id_recording: recording.id_recording, status: 'recording' },
+    data: { last_chunk_at: now },
+  });
+  return done.count === 1;
+}
+
 /** Next segment for a resumed recording (a new MediaRecorder after a reload). */
 export async function nextSegment(idRecording: number): Promise<number> {
   const last = await prisma.meetingRecordingChunk.findFirst({
@@ -181,7 +196,7 @@ export async function finishRecording(recording: RecordingRow, durationMs: numbe
     });
   }
   const elapsed = now.getTime() - recording.started_at.getTime();
-  const duration = durationMs !== null && durationMs > 0 ? Math.min(durationMs, elapsed + 60_000, MAX_RECORDING_MS) : Math.min(elapsed, MAX_RECORDING_MS);
+  const duration = durationMs !== null && durationMs > 0 ? Math.min(durationMs, elapsed + 60_000, MAX_RECORDING_MS) : Math.min(elapsed, estimateRecordedMs(recording, now));
   return prisma.meetingRecording.update({
     where: { id_recording: recording.id_recording },
     data: { status: 'pending', ended_at: now, duration_ms: Math.round(duration) },
@@ -255,7 +270,7 @@ export async function sweepAbandoned(now: Date = new Date()): Promise<number> {
           ? {
               status: 'pending',
               ended_at: end,
-              duration_ms: Math.min(MAX_RECORDING_MS, Math.max(0, end.getTime() - r.started_at.getTime() + 30_000)),
+              duration_ms: estimateRecordedMs(r, now),
               error: null,
             }
           : { status: 'canceled', ended_at: now, error: 'La grabación se interrumpió sin audio guardado.' },
@@ -409,6 +424,31 @@ export async function completeJob(
       update: { text, segments_json: JSON.stringify(result.segments), model: result.model?.slice(0, 100) ?? null, processing_ms: result.processingMs },
     }),
     prisma.meetingRecording.update({ where: { id_recording: idRecording }, data: { status: 'ready', error: null, updated_at: now } }),
+  ]);
+}
+
+/**
+ * The audio has no sound (2026-12-23): no transcript, no summary request. The recording ends in «error»
+ * with the reason and a system notice stays in the conversation; system notices never reach an agent.
+ */
+export async function closeSilentJob(idRecording: number, workerId: string, now: Date = new Date()): Promise<void> {
+  const rec = await claimedBy(idRecording, workerId);
+  const done = await prisma.meetingRecording.updateMany({
+    where: { id_recording: idRecording, status: 'transcribing', worker_id: rec.worker_id },
+    data: { status: 'error', error: SILENT_RECORDING_ERROR },
+  });
+  if (done.count !== 1) return;
+  await prisma.$transaction([
+    prisma.chatMessage.create({
+      data: {
+        id_conversation: rec.id_conversation,
+        role: 'system',
+        body: silentRecordingNotice(rec.title, rec.duration_ms),
+        created_at: now,
+        delivered_at: now,
+      },
+    }),
+    prisma.chatConversation.update({ where: { id: rec.id_conversation }, data: { last_message_at: now } }),
   ]);
 }
 

@@ -24,6 +24,7 @@ import {
   IconUpload,
 } from '@tabler/icons-react';
 import AgentAvatar from './AgentAvatar';
+import { hasVoice } from '../../lib/chat/voice-agents';
 import { registerConversationAgent } from '../../lib/chat/agent-speaking';
 import { markAgentGrateful, prefetchGratefulAvatar } from '../../lib/chat/agent-grateful';
 import { isGratitudeMessage } from '../../lib/chat/gratitude';
@@ -1851,10 +1852,15 @@ export default function ChatThread({
           </Alert>
         ) : null}
         {(esHiloDirecto || enProyecto) && idHiloAbierto !== null ? (
-          <MeetingRecorder key={idHiloAbierto} conversationId={idHiloAbierto} />
+          <MeetingRecorder
+            key={idHiloAbierto}
+            conversationId={idHiloAbierto}
+            onScreen={active}
+            returnHref={esHiloDirecto && agent?.code ? `/process/chat?agent=${encodeURIComponent(agent.code)}` : undefined}
+          />
         ) : null}
         <ChatComposer
-          voiceConversationId={!enProyecto && agent?.code === 'duo' ? thread.conversation?.id : undefined}
+          voiceConversationId={!enProyecto && hasVoice(agent?.code) ? thread.conversation?.id : undefined}
           ref={composerRef}
           onSend={alEnviar}
           cita={cita}

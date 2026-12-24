@@ -110,8 +110,12 @@ function checkPort(host: string, port: number): Promise<PortState> {
 
 /** Opens and closes one connection per port, a few at a time. The host must be validated before. */
 export async function checkPorts(host: string, registered: number[]): Promise<PortResult[]> {
-  const list = portsToCheck(registered);
-  const out: PortResult[] = [];
+  return checkPortList(host, portsToCheck(registered));
+}
+
+/** Same check, only for the given ports. */
+export async function checkPortList<T extends { port: number }>(host: string, list: T[]): Promise<Array<T & { state: PortState }>> {
+  const out: Array<T & { state: PortState }> = [];
   for (let i = 0; i < list.length; i += BATCH) {
     out.push(...(await Promise.all(list.slice(i, i + BATCH).map(async (p) => ({ ...p, state: await checkPort(host, p.port) })))));
   }

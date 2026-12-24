@@ -1,7 +1,8 @@
 'use client';
 
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Badge, Group, Table, Text } from '@mantine/core';
+import { Badge, Group, Pagination, Table, Text } from '@mantine/core';
 import { IconTicket, IconUser } from '@tabler/icons-react';
 import type { HelpDeskCaseListItem } from '../../lib/help-desk/types';
 import { getCaseContactEmail, getCaseContactEmailDisplay } from '../../lib/help-desk/contactEmail';
@@ -14,6 +15,8 @@ interface HelpDeskCasesTableProps {
   showRequester?: boolean;
   emptyMessage?: string;
   emptyHint?: string;
+  /** Rows drawn per page; without it every case is drawn (slow with thousands of cases). */
+  pageSize?: number;
 }
 
 export function HelpDeskCasesTable({
@@ -21,8 +24,21 @@ export function HelpDeskCasesTable({
   showRequester = false,
   emptyMessage = 'No se encontraron casos',
   emptyHint = 'Intenta ajustar los filtros',
+  pageSize,
 }: HelpDeskCasesTableProps) {
   const router = useRouter();
+  const [page, setPage] = useState(1);
+
+  // Back to the first page whenever the list changes (new filter or search).
+  useEffect(() => {
+    setPage(1);
+  }, [tickets]);
+
+  const pageCount = pageSize ? Math.max(1, Math.ceil(tickets.length / pageSize)) : 1;
+  const visibleTickets = useMemo(
+    () => (pageSize ? tickets.slice((page - 1) * pageSize, page * pageSize) : tickets),
+    [tickets, page, pageSize]
+  );
 
   const openTicket = (ticket: HelpDeskCaseListItem) => {
     const contactEmail = getCaseContactEmail(ticket);
@@ -66,7 +82,7 @@ export function HelpDeskCasesTable({
               </Table.Td>
             </Table.Tr>
           ) : (
-            tickets.map((ticket) => {
+            visibleTickets.map((ticket) => {
               const contactEmail = getCaseContactEmail(ticket);
               const contactEmailLabel = getCaseContactEmailDisplay(ticket);
 
@@ -140,6 +156,14 @@ export function HelpDeskCasesTable({
           )}
         </Table.Tbody>
       </Table>
+      {pageSize && pageCount > 1 && (
+        <Group justify='space-between' mt='md' gap='sm' className='min-w-[1080px]'>
+          <Text size='sm' c='dimmed'>
+            Mostrando {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, tickets.length)} de {tickets.length}
+          </Text>
+          <Pagination value={page} onChange={setPage} total={pageCount} size='sm' siblings={1} />
+        </Group>
+      )}
     </div>
   );
 }

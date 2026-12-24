@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Box, Button, Checkbox, Group, Modal, Progress, ScrollArea, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Box, Button, Checkbox, Group, Modal, ScrollArea, Stack, Text, TextInput } from '@mantine/core';
 import {
   IconAlertCircle,
   IconMicrophone,
@@ -11,15 +11,20 @@ import {
   IconRecordMail,
   IconX,
 } from '@tabler/icons-react';
-import { formatElapsed, formatTimestamp, type MeetingRecordingDto } from '../../lib/meeting-recorder/rules';
+import { formatTimestamp, type MeetingRecordingDto } from '../../lib/meeting-recorder/rules';
 import { LiveRecordings, MeetingListModal, MeetingRecordingsBar } from './MeetingRecordingsBar';
-import { readPending, useMeetingRecorder, type PendingRecording } from './useMeetingRecorder';
+import { isPendingAlive, readPending, type PendingRecording } from '../../lib/meeting-recorder/recorder-session';
+import { CaptureWarning, DiscardRecordingModal, RecorderMeter } from './MeetingRecorderParts';
+import { useMeetingRecorder } from './useMeetingRecorder';
 
 /**
  * «Grabar reunión» (2026-12-03, approved by Nicolás Rivera, SynerLink prod conv 1 msg 45989).
  * Shown above the composer in direct agent threads and project threads (ChatThread). The audio is
  * transcribed by a self-hosted Whisper worker and the transcript is handed to the thread's agent,
  * which writes the summary, decisions and commitments in the thread.
+ *
+ * The recording itself is app-level (2026-12-23, useMeetingRecorder): unmounting this panel (another
+ * conversation, another section) never pauses or stops it; <MeetingRecorderBar> takes over the controls.
  */
 
 type Platform = 'mobile' | 'mac' | 'windows' | 'other';
@@ -58,14 +63,6 @@ function PlatformHelp({ platform }: { platform: Platform }) {
         </Text>
       )}
     </Stack>
-  );
-}
-
-function LevelMeter({ level }: { level: number }) {
-  return (
-    <Box aria-label='Nivel del micrófono' role='meter' aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(level * 100)} w={90}>
-      <Progress value={Math.round(level * 100)} size='sm' color={level > 0.85 ? 'orange' : 'teal'} transitionDuration={80} />
-    </Box>
   );
 }
 
@@ -114,7 +111,17 @@ function TranscriptModal({ id, onClose }: { id: number; onClose: () => void }) {
   );
 }
 
-export default function MeetingRecorder({ conversationId }: { conversationId: number }) {
+export default function MeetingRecorder({
+  conversationId,
+  returnHref,
+  onScreen = true,
+}: {
+  conversationId: number;
+  /** Link of the floating bar back to this conversation (default: the current address). */
+  returnHref?: string;
+  /** False while the chat window that contains it is closed but still mounted. */
+  onScreen?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [includeMeetingAudio, setIncludeMeetingAudio] = useState(false);
@@ -126,6 +133,9 @@ export default function MeetingRecorder({ conversationId }: { conversationId: nu
   const [listOpen, setListOpen] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [listError, setListError] = useState<string | null>(null);
+  const [recorderError, setRecorderError] = useState<string | null>(null);
+  const [discarding, setDiscarding] = useState(false);
+  const [clock, setClock] = useState(() => Date.now());
   const platform = useMemo(detectPlatform, []);
   const canShareAudio = platform !== 'mobile' && typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getDisplayMedia);
 
@@ -144,8 +154,30 @@ export default function MeetingRecorder({ conversationId }: { conversationId: nu
     }
   }, [conversationId]);
 
-  const rec = useMeetingRecorder(conversationId, load);
-  const active = rec.state !== 'idle';
+  const rec = useMeetingRecorder();
+  const { session } = rec;
+  const here = rec.conversationId === conversationId;
+  const active = here && rec.status !== 'idle';
+  // While this panel is really visible it has the controls and the floating bar steps aside.
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!box || !session || !onScreen) return;
+    let detach: (() => void) | null = null;
+    const observer = new IntersectionObserver((entries) => {
+      const visible = entries[entries.length - 1].isIntersecting;
+      if (visible && !detach) detach = session.attachInline(conversationId);
+      else if (!visible && detach) {
+        detach();
+        detach = null;
+      }
+    });
+    observer.observe(box);
+    return () => {
+      observer.disconnect();
+      detach?.();
+    };
+  }, [box, session, conversationId, onScreen]);
+  const linkBack = () => returnHref ?? window.location.pathname + window.location.search;
 
   // Once recording starts the setup panel is closed: after Detener the thread shows the status list again.
   useEffect(() => {
@@ -154,8 +186,8 @@ export default function MeetingRecorder({ conversationId }: { conversationId: nu
 
   useEffect(() => {
     void load();
-    setPending(readPending(conversationId));
-  }, [conversationId, load]);
+    setPending(readPending(window.localStorage, conversationId));
+  }, [conversationId, load, rec.revision]);
 
   // Poll while something is being recorded elsewhere, in the queue or being transcribed.
   const busy = recordings.some((r) => r.status === 'recording' || r.status === 'pending' || r.status === 'transcribing' || (r.status === 'ready' && r.mine && !r.summaryPosted));
@@ -166,7 +198,17 @@ export default function MeetingRecorder({ conversationId }: { conversationId: nu
   }, [busy, load]);
 
   // A pending recording that the server already closed is not offered again.
-  const interrupted = pending && rec.state === 'idle' && recordings.some((r) => r.id === pending.id && r.status === 'recording') ? pending : null;
+  // Neither is one that another tab is recording right now.
+  const interrupted = pending && !active && !isPendingAlive(pending, clock) && recordings.some((r) => r.id === pending.id && r.status === 'recording') ? pending : null;
+  const watchOtherTab = Boolean(pending) && !active;
+  useEffect(() => {
+    if (!watchOtherTab) return;
+    const t = setInterval(() => {
+      setClock(Date.now());
+      setPending(readPending(window.localStorage, conversationId));
+    }, 5_000);
+    return () => clearInterval(t);
+  }, [watchOtherTab, conversationId]);
 
   /** One action on a meeting; the list is read again either way (another device may have changed it). */
   const act = async (id: number, request: () => Promise<Response[]>, fallback: string): Promise<boolean> => {
@@ -203,9 +245,11 @@ export default function MeetingRecorder({ conversationId }: { conversationId: nu
   // Recordings live in another tab, device or person. This tab's own one has the red banner below.
   const live = recordings.filter((r) => r.status === 'recording' && r.id !== rec.recordingId);
   const notLive = recordings.filter((r) => r.status !== 'recording');
+  const error = (here ? rec.error : null) ?? recorderError ?? listError;
+  const message = error ?? (here ? rec.offline ?? rec.notice : null);
 
   return (
-    <Box className='meeting-recorder' data-testid='meeting-recorder' mb={6}>
+    <Box ref={setBox} className='meeting-recorder' data-testid='meeting-recorder' mb={6}>
       <LiveRecordings recordings={live} />
       {active && (
         <Alert color='red' variant='filled' radius='md' py={6} mb={6} icon={<IconRecordMail size={16} />} data-testid='meeting-recording-banner' role='status'>
@@ -221,22 +265,26 @@ export default function MeetingRecorder({ conversationId }: { conversationId: nu
       {active ? (
         <Group gap='xs' wrap='wrap' justify='space-between' data-testid='meeting-recorder-controls'>
           <Group gap='xs'>
-            <Text size='sm' fw={600} ff='monospace' data-testid='meeting-recorder-timer'>
-              {formatElapsed(rec.elapsedMs)}
-            </Text>
-            <LevelMeter level={rec.level} />
+            <RecorderMeter />
             <Text size='xs' className='chat-text-muted' data-testid='meeting-recorder-uploaded'>
               {rec.uploaded} copias enviadas{rec.queued > 0 ? ` · ${rec.queued} en espera` : ''}
               {rec.meetingAudio ? ' · con audio de la reunión' : ' · solo micrófono'}
+              {rec.microphoneLabel ? ` · ${rec.microphoneLabel}` : ''}
             </Text>
           </Group>
           <Group gap={6}>
-            {rec.state === 'paused' ? (
-              <Button size='compact-sm' variant='light' leftSection={<IconPlayerPlay size={14} />} onClick={rec.resumePaused}>
+            {rec.status === 'paused' ? (
+              <Button size='compact-sm' variant='light' leftSection={<IconPlayerPlay size={14} />} onClick={() => session?.resume()}>
                 Reanudar
               </Button>
             ) : (
-              <Button size='compact-sm' variant='light' leftSection={<IconPlayerPause size={14} />} onClick={rec.pause} disabled={rec.state !== 'recording'}>
+              <Button
+                size='compact-sm'
+                variant='light'
+                leftSection={<IconPlayerPause size={14} />}
+                onClick={() => session?.pause()}
+                disabled={rec.status !== 'recording' && rec.status !== 'interrupted'}
+              >
                 Pausar
               </Button>
             )}
@@ -244,13 +292,13 @@ export default function MeetingRecorder({ conversationId }: { conversationId: nu
               size='compact-sm'
               color='red'
               leftSection={<IconPlayerStop size={14} />}
-              onClick={() => void rec.stop('user')}
-              loading={rec.state === 'stopping' || rec.state === 'starting'}
+              onClick={() => void session?.stop()}
+              loading={rec.status === 'stopping' || rec.status === 'starting'}
               data-testid='meeting-recorder-stop'
             >
               Detener
             </Button>
-            <Button size='compact-sm' variant='subtle' color='gray' onClick={() => void rec.cancel()} disabled={rec.state === 'stopping'}>
+            <Button size='compact-sm' variant='subtle' color='gray' onClick={() => setDiscarding(true)} data-testid='meeting-recorder-discard'>
               Descartar
             </Button>
           </Group>
@@ -284,7 +332,7 @@ export default function MeetingRecorder({ conversationId }: { conversationId: nu
           />
           <Text size='xs' className='chat-text-muted'>
             El audio se guarda en los servidores de la compañía y se transcribe con Whisper sin salir de ellos. Al terminar, la transcripción se le
-            entrega al asistente de esta conversación para el resumen, las decisiones y los compromisos. Mantenga esta conversación abierta mientras graba.
+            entrega al asistente de esta conversación para el resumen, las decisiones y los compromisos. Puede cambiar de conversación o de sección: la grabación continúa hasta que usted la detenga o la descarte.
           </Text>
           <Group justify='flex-end'>
             <Button
@@ -292,7 +340,11 @@ export default function MeetingRecorder({ conversationId }: { conversationId: nu
               color='red'
               leftSection={<IconMicrophone size={14} />}
               disabled={!informed}
-              onClick={() => void rec.start({ title, includeMeetingAudio: canShareAudio && includeMeetingAudio })}
+              onClick={async () => {
+                setRecorderError(
+                  (await session?.start({ conversationId, title, includeMeetingAudio: canShareAudio && includeMeetingAudio, returnHref: linkBack() })) ?? null
+                );
+              }}
               data-testid='meeting-recorder-start'
             >
               Iniciar grabación
@@ -329,14 +381,14 @@ export default function MeetingRecorder({ conversationId }: { conversationId: nu
             La grabación {interrupted.title} se interrumpió. Lo que alcanzó a enviarse está guardado.
           </Text>
           <Group gap={6}>
-            <Button size='compact-xs' onClick={() => void rec.resume(interrupted, false)}>
+            <Button size='compact-xs' onClick={async () => setRecorderError((await session?.resumePending(interrupted, linkBack())) ?? null)}>
               Continuar grabando
             </Button>
             <Button
               size='compact-xs'
               variant='light'
               onClick={async () => {
-                await rec.finishPending(interrupted);
+                setRecorderError((await session?.finishPending(interrupted)) ?? null);
                 setPending(null);
               }}
             >
@@ -346,21 +398,40 @@ export default function MeetingRecorder({ conversationId }: { conversationId: nu
         </Alert>
       )}
 
-      {(rec.error || rec.notice || listError) && (
+      {active && session && (
+        <Box mt={6} hidden={rec.status !== 'recording' && rec.status !== 'interrupted'}>
+          <CaptureWarning rec={rec} session={session} />
+        </Box>
+      )}
+
+      {message && (
         <Alert
-          color={rec.error || listError ? 'red' : 'yellow'}
+          color={error ? 'red' : 'yellow'}
           radius='md'
           py={6}
           mt={6}
-          withCloseButton={Boolean(rec.error || listError)}
+          withCloseButton={Boolean(error) || !rec.offline}
+          closeButtonLabel='Cerrar aviso'
           onClose={() => {
-            rec.clearError();
+            if (here) session?.dismissMessages();
             setListError(null);
+            setRecorderError(null);
           }}
           data-testid='meeting-recorder-message'
         >
-          <Text size='xs'>{rec.error ?? listError ?? rec.notice}</Text>
+          <Text size='xs'>{message}</Text>
         </Alert>
+      )}
+
+      {discarding && active && (
+        <DiscardRecordingModal
+          title={rec.title}
+          onClose={() => setDiscarding(false)}
+          onConfirm={() => {
+            setDiscarding(false);
+            void session?.discard();
+          }}
+        />
       )}
 
       {listOpen && viewing === null && (

@@ -45,6 +45,8 @@ export default defineConfig({
       // `app/api/help-desk/**`: Dashboard Helpdesk (subprocess access, aggregates only) and the
       // help-desk routes closed in API phase 2 (technician roster, session, integration key).
       'app/api/help-desk/**/*.test.ts',
+      // `app/api/it-dashboard/**`: Dashboard TI routes (session, subprocess and validation).
+      'app/api/it-dashboard/**/*.test.ts',
       // `app/api/assets/**`: Assets module (session and assets subprocess, API phase 2, 2026-12-13).
       'app/api/assets/**/*.test.ts',
       // Sales/purchase order match: Service Layer OData paths (pure functions).
@@ -131,6 +133,8 @@ export default defineConfig({
         'lib/chat/visor.ts',
         // Voice call in the background (2026-11-25): app-level session rules.
         'lib/chat/voice-call-session.ts',
+        // Meeting recording in the background (2026-12-23): app-level session rules.
+        'lib/meeting-recorder/recorder-session.ts',
         'app/api/chat/attachments/[[]id]/vista/route.ts',
         // Ventas (2026-10-30): máquina de estados y motor de reglas de la oferta de venta.
         'lib/sales/states.ts',
