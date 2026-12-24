@@ -53,7 +53,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
       const e = await ownedElection(pool, s, id);
       if (e instanceof NextResponse) return e;
       const ok = await updateCandidate(pool, id, cid, parsed.value, photo);
-      if (!ok) return NextResponse.json({ error: 'Los candidatos solo se cambian mientras la elección está en preparación.' }, { status: 409 });
+      if (!ok) return NextResponse.json({ error: 'Los candidatos solo se cambian antes de abrir la votación.' }, { status: 409 });
       return NextResponse.json({ ok: true });
     });
   } catch (err) {
@@ -71,7 +71,7 @@ export async function DELETE(_req: Request, { params }: Ctx) {
       const e = await ownedElection(pool, s, id);
       if (e instanceof NextResponse) return e;
       const ok = await deleteCandidate(pool, id, cid);
-      if (!ok) return NextResponse.json({ error: 'Los candidatos solo se cambian mientras la elección está en preparación.' }, { status: 409 });
+      if (!ok) return NextResponse.json({ error: 'Los candidatos solo se cambian antes de abrir la votación.' }, { status: 409 });
       return NextResponse.json({ ok: true });
     });
   } catch (err) {
