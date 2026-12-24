@@ -114,9 +114,14 @@ export default function AccessView() {
                                     <Badge size='sm' tt='none' variant='outline' color='gray'>
                                       {allowed(a.agent)} funciones
                                     </Badge>
+                                    {(a.missing === null || a.missing.length > 0) && (
+                                      <Badge size='sm' tt='none' variant='light' color='yellow'>
+                                        Información incompleta
+                                      </Badge>
+                                    )}
                                     {!a.owner && (
                                       <Badge size='sm' tt='none' variant='light' color='orange'>
-                                        Sin dueño
+                                        {a.proposedOwner ? 'Dueño por confirmar' : 'Sin dueño'}
                                       </Badge>
                                     )}
                                   </Group>

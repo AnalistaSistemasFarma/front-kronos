@@ -20,6 +20,7 @@ export function AgentAccess({ agent, data, onBack, onSaved }: { agent: AccessAge
   const [profile, setProfile] = useState({ template: agent.template, area: agent.area ?? '', runtime: agent.runtime });
   const [asking, setAsking] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [owning, setOwning] = useState(false);
   const state = enforcement(agent);
   const changed = profile.template !== agent.template || profile.area !== (agent.area ?? '') || profile.runtime !== agent.runtime;
 
@@ -33,6 +34,20 @@ export function AgentAccess({ agent, data, onBack, onSaved }: { agent: AccessAge
       toast.error(e instanceof Error ? e.message : 'No se pudo guardar.');
     }
     setAsking(false);
+    await onSaved();
+    setSaving(false);
+  };
+
+  const own = async () => {
+    if (!owning) return setOwning(true);
+    setSaving(true);
+    try {
+      await postAccess({ action: 'owner', agent: agent.agent, confirmed: true });
+      toast.success('Dueño registrado.');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudo guardar.');
+    }
+    setOwning(false);
     await onSaved();
     setSaving(false);
   };
@@ -52,9 +67,30 @@ export function AgentAccess({ agent, data, onBack, onSaved }: { agent: AccessAge
           {state.text}
         </Badge>
       </Group>
+      {(agent.missing === null || agent.missing.length > 0) && (
+        <Alert color='yellow' variant='light' title='Información incompleta' data-testid='access-incomplete'>
+          <Text size='sm'>
+            {agent.missing === null ? 'Todavía no se han importado los accesos que este agente tiene hoy.' : 'Este agente puede tener más accesos de los que se ven aquí. Falta:'}
+          </Text>
+          {agent.missing?.map((m) => (
+            <Text key={m} size='sm' style={{ overflowWrap: 'anywhere' }}>
+              · {m}
+            </Text>
+          ))}
+        </Alert>
+      )}
       {!agent.owner && (
-        <Alert color='orange' variant='light'>
-          Este agente no tiene dueño registrado. Sus tareas programadas no podrán usar funciones de una persona. El dueño se registra en el perfil del agente.
+        <Alert color='orange' variant='light' title={agent.proposedOwner ? 'Dueño por confirmar' : 'Sin dueño registrado'} data-testid='access-owner'>
+          <Text size='sm' style={{ overflowWrap: 'anywhere' }}>
+            {agent.proposedOwner
+              ? `${agent.proposedOwner}. ${agent.proposedOwnerSource ?? ''}`
+              : 'No hay un registro que diga quién es. Sus tareas programadas no podrán usar funciones de una persona. El dueño se registra en el perfil del agente.'}
+          </Text>
+          {agent.proposedOwner && (
+            <Button size='xs' mt='xs' color={owning ? 'orange' : undefined} variant='light' loading={saving} onClick={() => void own()} data-testid='access-owner-confirm'>
+              {owning ? 'Sí, es el dueño' : 'Confirmar dueño'}
+            </Button>
+          )}
         </Alert>
       )}
       <Card withBorder radius='md'>
