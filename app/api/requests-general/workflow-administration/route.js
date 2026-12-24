@@ -15,7 +15,7 @@ export async function GET(req) {
 
     let query = `
         SELECT
-          pc.id ,cr.id as id_category, cr.category, pc.process, pc.description, pc.active, pc.id_status as id_status_process, scpc.status as status_process, upc.id as id_assigned_process_category ,upc.name as assigned_process_category, c.company, pc.webhook_url,
+          pc.id ,cr.id as id_category, cr.category, pc.process, pc.description, pc.active, pc.id_status as id_status_process, scpc.status as status_process, upc.id as id_assigned_process_category ,upc.name as assigned_process_category, c.company, pc.webhook_url, pc.is_external,
           upc.image AS assigned_image, pc.sla_value, pc.sla_unit, pc.sla_source
         FROM process_category pc
         LEFT JOIN category_request cr ON cr.id = pc.id_category_request

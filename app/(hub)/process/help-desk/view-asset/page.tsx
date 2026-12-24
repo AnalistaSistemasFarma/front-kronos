@@ -3,6 +3,7 @@
 import {
   useState,
   useEffect,
+  useMemo,
   useRef,
   Suspense,
   forwardRef,
@@ -11,6 +12,12 @@ import {
 import { useSession } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { SpecOptionsModal } from '../../../../../components/assets/SpecOptionsModal';
+import {
+  buildDefaultSpecOptions,
+  toSelectData,
+  type SpecOptionsByField,
+} from '../../../../../lib/assets/specOptions';
 import {
   Title,
   Stack,
@@ -223,6 +230,7 @@ const PROCESADORES = toOptions([
   'INTEL I5 6TA',
   'INTEL I5 7MA',
   'INTEL I5 8VA',
+  'INTEL I5 9VA',
   'INTEL I5 10MA',
   'INTEL I5 11VA',
   'INTEL I5 12VA',
@@ -233,6 +241,7 @@ const PROCESADORES = toOptions([
   'INTEL I7 6TA',
   'INTEL I7 7MA',
   'INTEL I7 8VA',
+  'INTEL I7 9VA',
   'INTEL I7 10MA',
   'INTEL I7 11VA',
   'INTEL I7 12VA',
@@ -692,6 +701,38 @@ function ViewAsset() {
 
   const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState<AssetFormData | null>(null);
+  const [specOptions, setSpecOptions] = useState<SpecOptionsByField>(() => buildDefaultSpecOptions());
+  const [specOptionsEditable, setSpecOptionsEditable] = useState(false);
+  const [specModalOpened, setSpecModalOpened] = useState(false);
+
+  const fetchSpecOptions = async () => {
+    try {
+      const res = await fetch('/api/assets/spec-options', { cache: 'no-store' });
+      if (!res.ok) return;
+      const json = (await res.json()) as { options?: SpecOptionsByField; editable?: boolean };
+      if (json.options) setSpecOptions(json.options);
+      setSpecOptionsEditable(Boolean(json.editable));
+    } catch {
+      // Keep default options on network failure.
+    }
+  };
+
+  useEffect(() => {
+    void fetchSpecOptions();
+  }, []);
+
+  const processorSelectData = useMemo(
+    () => toSelectData(specOptions.processor, formData?.procesador),
+    [specOptions.processor, formData?.procesador]
+  );
+  const ramSelectData = useMemo(
+    () => toSelectData(specOptions.ram, formData?.ram),
+    [specOptions.ram, formData?.ram]
+  );
+  const storageSelectData = useMemo(
+    () => toSelectData(specOptions.storage, formData?.almacenamiento),
+    [specOptions.storage, formData?.almacenamiento]
+  );
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [saveLoading, setSaveLoading] = useState(false);
   const isSubmittingRef = useRef(false);
@@ -1684,16 +1725,26 @@ function ViewAsset() {
                       </Grid.Col>
                       <Grid.Col span={{ base: 12, sm: 6, md: 4 }}>
                         {editing ? (
-                          <Select
-                            label='Procesador'
-                            placeholder='Seleccione'
-                            data={PROCESADORES}
-                            searchable
-                            clearable
-                            value={form.procesador || null}
-                            onChange={(value) => handleFormChange('procesador', value || '')}
-                            leftSection={<IconCpu size={16} />}
-                          />
+                          <Stack gap={4}>
+                            <Select
+                              label='Procesador'
+                              placeholder='Seleccione'
+                              data={processorSelectData}
+                              searchable
+                              clearable
+                              value={form.procesador || null}
+                              onChange={(value) => handleFormChange('procesador', value || '')}
+                              leftSection={<IconCpu size={16} />}
+                            />
+                            <Button
+                              size='compact-xs'
+                              variant='subtle'
+                              onClick={() => setSpecModalOpened(true)}
+                              style={{ alignSelf: 'flex-start' }}
+                            >
+                              Administrar opciones
+                            </Button>
+                          </Stack>
                         ) : (
                           <InfoItem label='Procesador' value={asset.procesador} Icon={IconCpu} />
                         )}
@@ -1703,7 +1754,7 @@ function ViewAsset() {
                           <Select
                             label='Memoria RAM'
                             placeholder='Seleccione'
-                            data={RAM_OPTIONS}
+                            data={ramSelectData}
                             clearable
                             value={form.ram || null}
                             onChange={(value) => handleFormChange('ram', value || '')}
@@ -1718,7 +1769,7 @@ function ViewAsset() {
                           <Select
                             label='Almacenamiento'
                             placeholder='Seleccione'
-                            data={ALMACENAMIENTO_OPTIONS}
+                            data={storageSelectData}
                             clearable
                             value={form.almacenamiento || null}
                             onChange={(value) => handleFormChange('almacenamiento', value || '')}
@@ -2662,6 +2713,14 @@ function ViewAsset() {
                 </Group>
               </Stack>
             </Modal>
+
+            <SpecOptionsModal
+              opened={specModalOpened}
+              onClose={() => setSpecModalOpened(false)}
+              options={specOptions}
+              editable={specOptionsEditable}
+              onChanged={fetchSpecOptions}
+            />
           </>
         )}
       </div>

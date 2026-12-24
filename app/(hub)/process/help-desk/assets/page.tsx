@@ -7,6 +7,12 @@ import { useRouter } from 'next/navigation';
 import type ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import Link from 'next/link';
+import { SpecOptionsModal } from '../../../../../components/assets/SpecOptionsModal';
+import {
+  buildDefaultSpecOptions,
+  toSelectData,
+  type SpecOptionsByField,
+} from '../../../../../lib/assets/specOptions';
 import {
   Title,
   Stack,
@@ -33,6 +39,7 @@ import {
   Loader,
   SimpleGrid,
   Tooltip,
+  Pagination,
 } from '@mantine/core';
 import { useDebouncedValue, useMediaQuery } from '@mantine/hooks';
 import {
@@ -177,6 +184,10 @@ interface AssetFormData {
 const ASSET_STORAGE_KEY = 'selectedAsset';
 // Lista visible al abrir un activo: el detalle la usa para las flechas anterior / siguiente.
 const ASSETS_LIST_STORAGE_KEY = 'assetsList';
+/** Assets drawn per page: drawing every asset at once made filtering slow. */
+const ASSETS_PAGE_SIZE = 30;
+/** Company preselected when the screen opens (matched by name, ids differ between databases). */
+const DEFAULT_COMPANY_NAME = 'GSS';
 
 /** Minúsculas y sin tildes, para que "camara" encuentre "Cámara". */
 const foldText = (value: unknown) =>
@@ -233,6 +244,7 @@ const PROCESADORES = toOptions([
   'INTEL I5 6TA',
   'INTEL I5 7MA',
   'INTEL I5 8VA',
+  'INTEL I5 9VA',
   'INTEL I5 10MA',
   'INTEL I5 11VA',
   'INTEL I5 12VA',
@@ -243,6 +255,7 @@ const PROCESADORES = toOptions([
   'INTEL I7 6TA',
   'INTEL I7 7MA',
   'INTEL I7 8VA',
+  'INTEL I7 9VA',
   'INTEL I7 10MA',
   'INTEL I7 11VA',
   'INTEL I7 12VA',
@@ -364,8 +377,30 @@ function AssetsBoard() {
   const [userOptions, setUserOptions] = useState<UserAssetRow[]>([]);
   const [statusOptions, setStatusOptions] = useState<StatusAssetRow[]>([]);
   const [companyOptions, setCompanyOptions] = useState<CompanyRow[]>([]);
+  const [specOptions, setSpecOptions] = useState<SpecOptionsByField>(() => buildDefaultSpecOptions());
+  const [specOptionsEditable, setSpecOptionsEditable] = useState(false);
+  const [specModalOpened, setSpecModalOpened] = useState(false);
   const statusesFromApiRef = useRef(false);
   const [listsLoading, setListsLoading] = useState(false);
+  // The first asset query waits until the default company (GSS) is applied, so it does not load every company first.
+  const [defaultCompanyReady, setDefaultCompanyReady] = useState(false);
+  const [page, setPage] = useState(1);
+
+  const fetchSpecOptions = async () => {
+    try {
+      const res = await fetch('/api/assets/spec-options', { cache: 'no-store' });
+      if (!res.ok) return;
+      const json = (await res.json()) as { options?: SpecOptionsByField; editable?: boolean };
+      if (json.options) setSpecOptions(json.options);
+      setSpecOptionsEditable(Boolean(json.editable));
+    } catch {
+      // Keep default options on network failure.
+    }
+  };
+
+  useEffect(() => {
+    void fetchSpecOptions();
+  }, []);
 
   const [filters, setFilters] = useState<AssetFilters>(EMPTY_FILTERS);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
@@ -380,6 +415,27 @@ function AssetsBoard() {
 
   const [modalOpened, setModalOpened] = useState(false);
   const [formData, setFormData] = useState<AssetFormData>(EMPTY_FORM);
+
+  const processorSelectData = useMemo(
+    () => toSelectData(specOptions.processor, formData.procesador),
+    [specOptions.processor, formData.procesador]
+  );
+  const ramSelectData = useMemo(
+    () => toSelectData(specOptions.ram, formData.ram),
+    [specOptions.ram, formData.ram]
+  );
+  const storageSelectData = useMemo(
+    () => toSelectData(specOptions.storage, formData.almacenamiento),
+    [specOptions.storage, formData.almacenamiento]
+  );
+  const processorFilterData = useMemo(
+    () => toSelectData(specOptions.processor, filters.procesador),
+    [specOptions.processor, filters.procesador]
+  );
+  const ramFilterData = useMemo(
+    () => toSelectData(specOptions.ram, filters.ram),
+    [specOptions.ram, filters.ram]
+  );
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [createLoading, setCreateLoading] = useState(false);
   const isSubmittingRef = useRef(false);
@@ -400,9 +456,11 @@ function AssetsBoard() {
 
   // Carga inicial y autorefresco: cada cambio de filtros (ya con la espera aplicada) vuelve a consultar.
   useEffect(() => {
-    if (status !== 'authenticated') return;
+    if (status !== 'authenticated' || !defaultCompanyReady) return;
+    // Wait for the debounced company to catch up with the default one (avoids a query of every company).
+    if (debouncedFilters.empresa !== filters.empresa) return;
     fetchAssets(debouncedFilters);
-  }, [status, debouncedFiltersKey]);
+  }, [status, debouncedFiltersKey, defaultCompanyReady]);
 
   const fetchLists = async () => {
     try {
@@ -415,7 +473,12 @@ function AssetsBoard() {
       setSubtypeOptions(Array.isArray(data.subtypes) ? data.subtypes : []);
       setDepartmentOptions(Array.isArray(data.departments) ? data.departments : []);
       setUserOptions(Array.isArray(data.users) ? data.users : []);
-      setCompanyOptions(Array.isArray(data.companies) ? data.companies : []);
+      const companies = Array.isArray(data.companies) ? data.companies : [];
+      setCompanyOptions(companies);
+      const defaultCompany = companies.find((c) => c.empresa?.trim().toUpperCase() === DEFAULT_COMPANY_NAME);
+      if (defaultCompany) {
+        setFilters((prev) => (prev.empresa ? prev : { ...prev, empresa: String(defaultCompany.id) }));
+      }
       if (Array.isArray(data.statuses) && data.statuses.length > 0) {
         statusesFromApiRef.current = true;
         setStatusOptions(data.statuses);
@@ -425,6 +488,7 @@ function AssetsBoard() {
       toast.error('No se pudieron cargar las listas de activos.');
     } finally {
       setListsLoading(false);
+      setDefaultCompanyReady(true);
     }
   };
 
@@ -483,15 +547,19 @@ function AssetsBoard() {
       .filter((s) => !typeId || String(s.id_tipo_activo) === typeId)
       .map((s) => ({ value: String(s.id), label: s.subtipo_activo }));
 
-  const departmentSelectData = departmentOptions.map((d) => ({
-    value: d.departamento,
-    label: d.departamento,
-  }));
+  const departmentSelectData = useMemo(
+    () => departmentOptions.map((d) => ({ value: d.departamento, label: d.departamento })),
+    [departmentOptions]
+  );
 
-  const userSelectData = userOptions.map((u) => ({
-    value: String(u.id),
-    label: u.cargo ? `${u.nombre_usuario} - ${u.cargo}` : u.nombre_usuario,
-  }));
+  const userSelectData = useMemo(
+    () =>
+      userOptions.map((u) => ({
+        value: String(u.id),
+        label: u.cargo ? `${u.nombre_usuario} - ${u.cargo}` : u.nombre_usuario,
+      })),
+    [userOptions]
+  );
 
   const statusSelectData = statusOptions.map((s) => ({ value: String(s.id), label: s.estado }));
 
@@ -552,6 +620,17 @@ function AssetsBoard() {
       return words.every((w) => haystack.includes(w));
     });
   }, [assets, searchQuery]);
+
+  // Back to the first page whenever the filtered list changes.
+  useEffect(() => {
+    setPage(1);
+  }, [visibleAssets]);
+
+  const pageCount = Math.max(1, Math.ceil(visibleAssets.length / ASSETS_PAGE_SIZE));
+  const pagedAssets = useMemo(
+    () => visibleAssets.slice((page - 1) * ASSETS_PAGE_SIZE, page * ASSETS_PAGE_SIZE),
+    [visibleAssets, page]
+  );
 
   const handleFormChange = <K extends keyof AssetFormData>(field: K, value: AssetFormData[K]) => {
     setFormData((prev) => {
@@ -1140,7 +1219,7 @@ function AssetsBoard() {
                   label='Procesador'
                   placeholder='Todos los procesadores'
                   clearable
-                  data={PROCESADORES}
+                  data={processorFilterData}
                   value={filters.procesador || null}
                   onChange={(value) => handleFilterChange('procesador', value || '')}
                   leftSection={<IconCpu size={16} />}
@@ -1152,7 +1231,7 @@ function AssetsBoard() {
                   label='Memoria RAM'
                   placeholder='Todas'
                   clearable
-                  data={RAM_OPTIONS}
+                  data={ramFilterData}
                   value={filters.ram || null}
                   onChange={(value) => handleFilterChange('ram', value || '')}
                   leftSection={<IconDeviceSdCard size={16} />}
@@ -1270,7 +1349,7 @@ function AssetsBoard() {
             </Stack>
           ) : useCardList ? (
             <SimpleGrid cols={{ base: 1, sm: 2 }} spacing='sm'>
-              {visibleAssets.map((asset) => {
+              {pagedAssets.map((asset) => {
                 const StatusIcon = getAssetStatusIcon(asset.estado);
                 return (
                   <Card
@@ -1365,7 +1444,7 @@ function AssetsBoard() {
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
-                  {visibleAssets.map((asset) => {
+                  {pagedAssets.map((asset) => {
                     const StatusIcon = getAssetStatusIcon(asset.estado);
                     return (
                       <Table.Tr
@@ -1451,6 +1530,16 @@ function AssetsBoard() {
                 </Table.Tbody>
               </Table>
             </Box>
+          )}
+
+          {pageCount > 1 && (
+            <Group justify='space-between' mt='md' gap='sm'>
+              <Text size='sm' c='dimmed'>
+                Mostrando {(page - 1) * ASSETS_PAGE_SIZE + 1}–{Math.min(page * ASSETS_PAGE_SIZE, visibleAssets.length)} de{' '}
+                {visibleAssets.length}
+              </Text>
+              <Pagination value={page} onChange={setPage} total={pageCount} size='sm' siblings={1} />
+            </Group>
           )}
         </Card>
 
@@ -1647,14 +1736,23 @@ function AssetsBoard() {
 
               <Divider />
 
-              <Text fw={600} c='blue.7' tt='uppercase' size='xs'>
-                3. Especificaciones Técnicas
-              </Text>
+              <Group justify='space-between' align='center'>
+                <Text fw={600} c='blue.7' tt='uppercase' size='xs'>
+                  3. Especificaciones Técnicas
+                </Text>
+                <Button
+                  size='compact-xs'
+                  variant='light'
+                  onClick={() => setSpecModalOpened(true)}
+                >
+                  Administrar opciones
+                </Button>
+              </Group>
               <div style={FLUID_FIELD_GRID}>
                 <Select
                   label='Procesador'
                   placeholder='Seleccione'
-                  data={PROCESADORES}
+                  data={processorSelectData}
                   searchable
                   clearable
                   value={formData.procesador || null}
@@ -1666,7 +1764,7 @@ function AssetsBoard() {
                 <Select
                   label='Memoria RAM'
                   placeholder='Seleccione'
-                  data={RAM_OPTIONS}
+                  data={ramSelectData}
                   clearable
                   value={formData.ram || null}
                   onChange={(value) => handleFormChange('ram', value || '')}
@@ -1677,7 +1775,7 @@ function AssetsBoard() {
                 <Select
                   label='Almacenamiento'
                   placeholder='Seleccione'
-                  data={ALMACENAMIENTO_OPTIONS}
+                  data={storageSelectData}
                   clearable
                   value={formData.almacenamiento || null}
                   onChange={(value) => handleFormChange('almacenamiento', value || '')}
@@ -1868,6 +1966,14 @@ function AssetsBoard() {
             </Stack>
           </form>
         </Modal>
+
+        <SpecOptionsModal
+          opened={specModalOpened}
+          onClose={() => setSpecModalOpened(false)}
+          options={specOptions}
+          editable={specOptionsEditable}
+          onChanged={fetchSpecOptions}
+        />
       </div>
     </div>
   );

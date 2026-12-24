@@ -319,6 +319,8 @@ export default function Header() {
                 {dashboardItems.length > 0 &&
                   (hasManyDashboards ? (
                     <Menu
+                      // Fixed id: auto ids differ between server and client and cause a hydration warning.
+                      id='app-header-dashboard-menu'
                       opened={dashMenuOpen}
                       onChange={setDashMenuOpen}
                       position='bottom-start'
@@ -427,6 +429,8 @@ export default function Header() {
                 <Loader size='sm' />
               ) : session ? (
                 <Menu
+                  // Fixed id: auto ids differ between server and client and cause a hydration warning.
+                  id='app-header-user-menu'
                   position='bottom-end'
                   offset={6}
                   withinPortal
