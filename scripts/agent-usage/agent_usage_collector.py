@@ -48,7 +48,7 @@ import time
 import urllib.error
 import urllib.request
 
-VERSION = '1.0.0'
+VERSION = '1.0.1'
 HOME = os.path.expanduser('~')
 DEFAULT_CONFIG = os.path.join(HOME, '.agent-usage', 'config.json')
 BACKFILL_DAYS = 8
@@ -495,8 +495,9 @@ class UsageReader:
                 if first and created < self.cutoff * 1000:
                     break
                 if self.exhausted():
-                    if not first:
-                        top = last
+                    # The first run goes backwards, so it has no resume point: the next run starts again
+                    # and count_once() skips what is already counted.
+                    top = None if first else last
                     break
                 last = rowid
                 if role not in ('assistant', 'user'):
@@ -526,7 +527,8 @@ class UsageReader:
                 self.add(ident, at, (code, 'openclaw', modes[session], message['model'], ''), number(usage.get('input')),
                          number(usage.get('cacheRead')), max(0, write - one_hour), min(write, one_hour),
                          number(usage.get('output')))
-            self.store.db.execute('INSERT OR REPLACE INTO files VALUES(?,?,?,?,?)', (path, 0, top, None, int(self.now)))
+            if top is not None:
+                self.store.db.execute('INSERT OR REPLACE INTO files VALUES(?,?,?,?,?)', (path, 0, top, None, int(self.now)))
             self.store.db.commit()
         finally:
             db.close()

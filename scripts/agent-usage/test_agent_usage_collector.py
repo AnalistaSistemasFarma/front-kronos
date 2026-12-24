@@ -79,6 +79,9 @@ class CollectorTest(unittest.TestCase):
         db.execute(add, ('s', 2, None, 1000 * self.now, 'user'))
         db.execute(add, ('s', 3, event.replace('r1', 'r2'), 1000 * self.now, 'assistant'))
         db.commit()
+        # A run without budget must not mark the history as read.
+        c.UsageReader(self.store, self.now, max_bytes=0).read_openclaw(path, 'duo')
+        self.assertEqual(self.usage(), {})
         for _ in range(2):
             c.UsageReader(self.store, self.now).read_openclaw(path, 'duo')
         self.assertEqual(self.usage(), {'interactive': (1, 3, 4, 0, 2, 1, 1)})
