@@ -2,6 +2,8 @@ import { getServerSession } from 'next-auth';
 import { NextResponse } from 'next/server';
 import { getAgentControlsAccess, type AgentControlsAccess } from '../../../../lib/agent-controls/access';
 import { blockingRule, evaluate, SWITCH_REASON, switchRules, TURNS_MAX, validateRule } from '../../../../lib/agent-controls/engine';
+import { isAccess, validateLoan, validateSpace } from '../../../../lib/agent-controls/memory-rules';
+import { createLoan, createSpace, endLoan, readMemory, setMember } from '../../../../lib/agent-controls/memory-store';
 import {
   AgentControlsError, disableRules, findControls, listControls, listHistory, listPeople, listRules, readConnectionSnapshot, saveRule, saveSettings,
 } from '../../../../lib/agent-controls/store';
@@ -26,6 +28,10 @@ const fail = (error: string, status: number, extra: object = {}) => NextResponse
  *   action "switch"   { revision, target_kind, target, company, on, confirmed? }
  *   action "rule"     { revision, rule, replaces?, confirmed? }
  *   action "disable"  { revision, id, confirmed? }
+ *   action "memory-space"    { name, kind }
+ *   action "memory-member"   { space, access: read | write | null, confirmed? }   the agent enters, changes or leaves
+ *   action "memory-loan"     { borrower, topics, access, endsAt, reason, confirmed? }   the agent lends
+ *   action "memory-loan-end" { id }
  * Anything that gives access back needs confirmed: true.
  */
 async function requireAgentControlsAccess(): Promise<(AgentControlsAccess & { email: string }) | NextResponse> {
@@ -45,6 +51,30 @@ function failure(error: unknown) {
   return fail('No se pudo completar la acción. Intente de nuevo.', 500);
 }
 
+/** Shared memory. Leaving a space or ending a loan applies at once; anything that opens memory asks first. */
+async function changeMemory(idAgent: number, code: string, body: Record<string, unknown>, actor: string): Promise<NextResponse | null> {
+  if (body.action === 'memory-space') {
+    const space = validateSpace(body);
+    if ('error' in space) return fail(space.error, 400);
+    await createSpace(idAgent, space.value, actor);
+  } else if (body.action === 'memory-member') {
+    if (typeof body.space !== 'string' || (body.access !== null && !isAccess(body.access))) return fail('Solicitud no válida.', 400);
+    if (body.access !== null && body.confirmed !== true) return needsConfirmation('El agente podrá usar las notas de ese espacio. Confírmelo.');
+    await setMember(idAgent, body.space, body.access, actor);
+  } else if (body.action === 'memory-loan') {
+    const loan = validateLoan(code, body);
+    if ('error' in loan) return fail(loan.error, 400);
+    if (body.confirmed !== true) return needsConfirmation('Otro agente podrá usar esos temas. Confírmelo.');
+    await createLoan(idAgent, loan.value, actor);
+  } else if (body.action === 'memory-loan-end') {
+    if (!Number.isInteger(body.id)) return fail('Solicitud no válida.', 400);
+    await endLoan(idAgent, Number(body.id), actor);
+  } else {
+    return fail('Acción desconocida.', 400);
+  }
+  return null;
+}
+
 export async function GET(request: Request) {
   const who = await requireAgentControlsAccess();
   if (who instanceof NextResponse) return who;
@@ -57,8 +87,8 @@ export async function GET(request: Request) {
     const code = query.get('agent');
     if (!code) return NextResponse.json({ agents: (await listControls(who.companyIds)).map(({ code, name, enabled }) => ({ code, name, enabled })), canManage: who.canManage }, NO_STORE);
     const agent = await findControls(code, who.companyIds);
-    const [rules, history, people] = await Promise.all([listRules(agent.idAgent), listHistory(agent.idAgent), who.canManage ? listPeople() : []]);
-    return NextResponse.json({ agent, rules, ...history, people, canManage: who.canManage }, NO_STORE);
+    const [rules, history, people, memory] = await Promise.all([listRules(agent.idAgent), listHistory(agent.idAgent), who.canManage ? listPeople() : [], readMemory(agent.idAgent)]);
+    return NextResponse.json({ agent, rules, ...history, people, memory, canManage: who.canManage }, NO_STORE);
   } catch (error) {
     return failure(error);
   }
@@ -78,6 +108,10 @@ export async function POST(request: Request) {
       const company = body.company ? String(body.company) : null;
       const answer = evaluate(agent.catalog!, await listRules(agent.idAgent), { person: String(body.person ?? ''), tool: String(body.tool ?? ''), company });
       return NextResponse.json({ answer, enabled: agent.enabled }, NO_STORE);
+    }
+    if (typeof body.action === 'string' && body.action.startsWith('memory-')) {
+      const failed = await changeMemory(agent.idAgent, agent.code, body, actor);
+      return failed ?? NextResponse.json({ ok: true }, NO_STORE);
     }
     const revision = Number(body.revision);
     if (!Number.isInteger(revision)) return fail('Falta la versión de los controles.', 400);
