@@ -107,7 +107,7 @@ export default function InvoiceAuthorizationModal({
 }: {
   target: InvoiceAuthorizationTarget | null;
   onClose: () => void;
-  onDecided: () => void;
+  onDecided: (target: InvoiceAuthorizationTarget, outcome: 'autorizado' | 'rechazado') => void;
 }) {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [loading, setLoading] = useState(false);
@@ -156,7 +156,7 @@ export default function InvoiceAuthorizationModal({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'No se pudo registrar la decisión');
       toast.success(mode === 'authorize' ? 'Factura autorizada' : 'Factura no autorizada');
-      onDecided();
+      onDecided(target, mode === 'authorize' ? 'autorizado' : 'rechazado');
     } catch (e) {
       setDecisionError((e as Error).message);
     } finally {
