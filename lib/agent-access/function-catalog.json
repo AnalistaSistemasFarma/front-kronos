@@ -1,0 +1,553 @@
+{
+ "version": 1,
+ "areas": [
+  {
+   "id": "mail",
+   "label": "Correo"
+  },
+  {
+   "id": "calendar",
+   "label": "Calendario"
+  },
+  {
+   "id": "meetings",
+   "label": "Reuniones"
+  },
+  {
+   "id": "teams",
+   "label": "Chats de Teams"
+  },
+  {
+   "id": "sharepoint",
+   "label": "SharePoint"
+  },
+  {
+   "id": "onedrive",
+   "label": "OneDrive"
+  },
+  {
+   "id": "sap",
+   "label": "SAP"
+  },
+  {
+   "id": "sapsend",
+   "label": "SAPSEND"
+  },
+  {
+   "id": "synerlink",
+   "label": "SynerLink"
+  },
+  {
+   "id": "projects",
+   "label": "Proyectos"
+  },
+  {
+   "id": "attendance",
+   "label": "Asistencia"
+  },
+  {
+   "id": "documents",
+   "label": "Documentos"
+  },
+  {
+   "id": "web",
+   "label": "Internet"
+  },
+  {
+   "id": "memory",
+   "label": "Memoria"
+  },
+  {
+   "id": "agents",
+   "label": "Otros agentes"
+  },
+  {
+   "id": "messages",
+   "label": "Mensajes"
+  },
+  {
+   "id": "tasks",
+   "label": "Tareas"
+  },
+  {
+   "id": "system",
+   "label": "Equipo y archivos"
+  },
+  {
+   "id": "code",
+   "label": "Desarrollo"
+  },
+  {
+   "id": "integrations",
+   "label": "Otras plataformas"
+  }
+ ],
+ "functions": [
+  {
+   "id": "mail.read",
+   "area": "mail",
+   "label": "Leer el correo del usuario",
+   "kind": "read",
+   "identity": true
+  },
+  {
+   "id": "mail.organize",
+   "area": "mail",
+   "label": "Organizar el correo del usuario y dejar borradores",
+   "kind": "write",
+   "identity": true
+  },
+  {
+   "id": "mail.send",
+   "area": "mail",
+   "label": "Enviar correo como el usuario",
+   "kind": "external",
+   "identity": true
+  },
+  {
+   "id": "calendar.read",
+   "area": "calendar",
+   "label": "Ver el calendario del usuario",
+   "kind": "read",
+   "identity": true
+  },
+  {
+   "id": "calendar.write",
+   "area": "calendar",
+   "label": "Crear o cambiar eventos del usuario",
+   "kind": "write",
+   "identity": true
+  },
+  {
+   "id": "meetings.transcripts",
+   "area": "meetings",
+   "label": "Leer transcripciones de reuniones del usuario",
+   "kind": "read",
+   "identity": true
+  },
+  {
+   "id": "meetings.recordings",
+   "area": "meetings",
+   "label": "Ver la lista de grabaciones del usuario",
+   "kind": "read",
+   "identity": true
+  },
+  {
+   "id": "teams.read",
+   "area": "teams",
+   "label": "Leer los chats de Teams del usuario",
+   "kind": "read",
+   "identity": true
+  },
+  {
+   "id": "teams.send",
+   "area": "teams",
+   "label": "Escribir en Teams",
+   "kind": "external",
+   "identity": true
+  },
+  {
+   "id": "sharepoint.read",
+   "area": "sharepoint",
+   "label": "Leer SharePoint",
+   "kind": "read",
+   "by_company": true
+  },
+  {
+   "id": "sharepoint.write",
+   "area": "sharepoint",
+   "label": "Escribir en SharePoint",
+   "kind": "write",
+   "by_company": true
+  },
+  {
+   "id": "onedrive.read",
+   "area": "onedrive",
+   "label": "Leer el OneDrive del usuario",
+   "kind": "read",
+   "identity": true
+  },
+  {
+   "id": "onedrive.write",
+   "area": "onedrive",
+   "label": "Escribir en el OneDrive del usuario",
+   "kind": "write",
+   "identity": true
+  },
+  {
+   "id": "sap.read",
+   "area": "sap",
+   "label": "Consultar SAP",
+   "kind": "read",
+   "by_company": true
+  },
+  {
+   "id": "sap.write",
+   "area": "sap",
+   "label": "Crear o cambiar datos en SAP",
+   "kind": "write",
+   "by_company": true
+  },
+  {
+   "id": "sapsend.read",
+   "area": "sapsend",
+   "label": "Consultar SAPSEND",
+   "kind": "read",
+   "by_company": true
+  },
+  {
+   "id": "sapsend.write",
+   "area": "sapsend",
+   "label": "Crear o cambiar datos en SAPSEND",
+   "kind": "write",
+   "by_company": true
+  },
+  {
+   "id": "synerlink.read",
+   "area": "synerlink",
+   "label": "Consultar solicitudes y casos",
+   "kind": "read",
+   "by_company": true
+  },
+  {
+   "id": "synerlink.write",
+   "area": "synerlink",
+   "label": "Crear o cambiar solicitudes, notas y adjuntos",
+   "kind": "write",
+   "by_company": true
+  },
+  {
+   "id": "synerlink.documents",
+   "area": "synerlink",
+   "label": "Consultar documentos de calidad",
+   "kind": "read",
+   "by_company": true
+  },
+  {
+   "id": "synerlink.dashboards",
+   "area": "synerlink",
+   "label": "Ver y cambiar tableros del usuario",
+   "kind": "write",
+   "identity": true
+  },
+  {
+   "id": "synerlink.users",
+   "area": "synerlink",
+   "label": "Crear usuarios y permisos",
+   "kind": "write",
+   "by_company": true
+  },
+  {
+   "id": "projects.read",
+   "area": "projects",
+   "label": "Consultar proyectos del usuario",
+   "kind": "read",
+   "identity": true
+  },
+  {
+   "id": "projects.propose",
+   "area": "projects",
+   "label": "Proponer cambios en proyectos",
+   "kind": "write",
+   "identity": true
+  },
+  {
+   "id": "attendance.read",
+   "area": "attendance",
+   "label": "Consultar asistencia y horas extras",
+   "kind": "read",
+   "by_company": true
+  },
+  {
+   "id": "documents.read",
+   "area": "documents",
+   "label": "Leer documentos adjuntos",
+   "kind": "read"
+  },
+  {
+   "id": "documents.create",
+   "area": "documents",
+   "label": "Crear documentos",
+   "kind": "write"
+  },
+  {
+   "id": "web.read",
+   "area": "web",
+   "label": "Abrir páginas de internet",
+   "kind": "external"
+  },
+  {
+   "id": "web.search",
+   "area": "web",
+   "label": "Buscar en internet",
+   "kind": "external"
+  },
+  {
+   "id": "web.browser",
+   "area": "web",
+   "label": "Usar un navegador",
+   "kind": "external"
+  },
+  {
+   "id": "memory.own",
+   "area": "memory",
+   "label": "Usar la memoria propia",
+   "kind": "write"
+  },
+  {
+   "id": "memory.shared",
+   "area": "memory",
+   "label": "Usar memoria compartida",
+   "kind": "write"
+  },
+  {
+   "id": "memory.notes",
+   "area": "memory",
+   "label": "Leer las notas del equipo",
+   "kind": "read"
+  },
+  {
+   "id": "agents.ask",
+   "area": "agents",
+   "label": "Preguntar a otros agentes",
+   "kind": "external"
+  },
+  {
+   "id": "messages.reply",
+   "area": "messages",
+   "label": "Responder en la conversación",
+   "kind": "write",
+   "always": true
+  },
+  {
+   "id": "messages.user",
+   "area": "messages",
+   "label": "Escribir al usuario por iniciativa propia",
+   "kind": "external",
+   "identity": true
+  },
+  {
+   "id": "tasks.schedule",
+   "area": "tasks",
+   "label": "Programar tareas y recordatorios",
+   "kind": "write"
+  },
+  {
+   "id": "system.sandbox",
+   "area": "system",
+   "label": "Ejecutar código en una caja aislada",
+   "kind": "write"
+  },
+  {
+   "id": "system.shell",
+   "area": "system",
+   "label": "Usar la terminal del equipo",
+   "kind": "external"
+  },
+  {
+   "id": "files.read",
+   "area": "system",
+   "label": "Leer archivos del equipo",
+   "kind": "read"
+  },
+  {
+   "id": "files.write",
+   "area": "system",
+   "label": "Escribir archivos del equipo",
+   "kind": "write"
+  },
+  {
+   "id": "session.helpers",
+   "area": "system",
+   "label": "Ayudas internas de la conversación",
+   "kind": "read",
+   "always": true
+  },
+  {
+   "id": "code.read",
+   "area": "code",
+   "label": "Leer repositorios",
+   "kind": "read"
+  },
+  {
+   "id": "code.write",
+   "area": "code",
+   "label": "Cambiar código con pull requests",
+   "kind": "write"
+  },
+  {
+   "id": "code.monitoring",
+   "area": "code",
+   "label": "Consultar errores de las aplicaciones",
+   "kind": "read"
+  },
+  {
+   "id": "integrations.flows",
+   "area": "integrations",
+   "label": "Ejecutar flujos automáticos",
+   "kind": "external"
+  },
+  {
+   "id": "integrations.crm",
+   "area": "integrations",
+   "label": "Usar Salesforce",
+   "kind": "write"
+  },
+  {
+   "id": "integrations.website",
+   "area": "integrations",
+   "label": "Publicar en el sitio web",
+   "kind": "external"
+  },
+  {
+   "id": "integrations.images",
+   "area": "integrations",
+   "label": "Generar imágenes o videos",
+   "kind": "external"
+  }
+ ],
+ "companies": {
+  "gss": "GSS",
+  "olp": "OLP",
+  "onelatampharma": "OLP",
+  "farmalogica": "FARMALOGICA",
+  "ryan": "RYAN",
+  "abamia": "ABAMIA",
+  "kelab": "KELAB",
+  "meditrack": "MEDITRACK"
+ },
+ "tools": [
+  [
+   "(Read|Glob|Grep|LS|NotebookRead|LSP)",
+   "files.read"
+  ],
+  [
+   "(Write|Edit|MultiEdit|NotebookEdit)",
+   "files.write"
+  ],
+  [
+   "(Bash|BashOutput|KillShell|Monitor|TaskStop)",
+   "system.shell"
+  ],
+  [
+   "WebFetch",
+   "web.read"
+  ],
+  [
+   "WebSearch",
+   "web.search"
+  ],
+  [
+   "(TodoWrite|ToolSearch|Skill|ExitPlanMode|EnterPlanMode|Task|Agent|SendMessage|ListAgents)",
+   "session.helpers"
+  ],
+  [
+   "mcp__(synerlink|teams|plugin_telegram_telegram)(-[a-z]+)?__(reply|reply_image|set_status|react|edit_message|download_attachment)",
+   "messages.reply"
+  ],
+  [
+   "mcp__outlook__outlook_(send_mail|reply|reply_all)",
+   "mail.send"
+  ],
+  [
+   "mcp__outlook__outlook_(create_draft|flag_message|mark_read|mark_junk|move_message|delete_message)",
+   "mail.organize"
+  ],
+  [
+   "mcp__outlook__outlook_(list|get|search).*",
+   "mail.read"
+  ],
+  [
+   "mcp__outlook__teams_.*",
+   "teams.read"
+  ],
+  [
+   "mcp__teams__(list_meetings|list_transcripts|get_transcript)",
+   "meetings.transcripts"
+  ],
+  [
+   "mcp__sap(bo)?-(gss|olp|onelatampharma|farmalogica|ryan|abamia|kelab|meditrack)__sap_(query|query_view|get|metadata)",
+   "sap.read"
+  ],
+  [
+   "mcp__sap(bo)?-(gss|olp|onelatampharma|farmalogica|ryan|abamia|kelab|meditrack)__sap_.*",
+   "sap.write"
+  ],
+  [
+   "mcp__sapsend-(gss|olp|onelatampharma|farmalogica|ryan|abamia|kelab|meditrack)__sapsend_(list|get|metadata).*",
+   "sapsend.read"
+  ],
+  [
+   "mcp__sapsend-(gss|olp|onelatampharma|farmalogica|ryan|abamia|kelab|meditrack)__.*",
+   "sapsend.write"
+  ],
+  [
+   "mcp__sharepoint-(gss|olp|onelatampharma|farmalogica|ryan|abamia|kelab|meditrack)__sharepoint_.*",
+   "sharepoint.read"
+  ],
+  [
+   "mcp__sharepoint-(gss|olp|onelatampharma|farmalogica|ryan|abamia|kelab|meditrack)__correo_.*",
+   "mail.read"
+  ],
+  [
+   "mcp__sharepoint-(gss|olp|onelatampharma|farmalogica|ryan|abamia|kelab|meditrack)__onedrive_.*",
+   "sharepoint.write"
+  ],
+  [
+   "mcp__kronos[a-z-]*__kronos_(list|get|search|metadata|bitacora).*",
+   "synerlink.read"
+  ],
+  [
+   "mcp__kronos[a-z-]*__sgc_.*",
+   "synerlink.documents"
+  ],
+  [
+   "mcp__kronos[a-z-]*__dashboard_.*",
+   "synerlink.dashboards"
+  ],
+  [
+   "mcp__kronos[a-z-]*__(proyectos_listar|proyecto_(calendario|cronograma|detalle|historial|prs))",
+   "projects.read"
+  ],
+  [
+   "mcp__kronos[a-z-]*__proyecto_proponer_.*",
+   "projects.propose"
+  ],
+  [
+   "mcp__kronos[a-z-]*__attendance_.*",
+   "attendance.read"
+  ],
+  [
+   "mcp__kronos[a-z-]*__teams_.*",
+   "meetings.transcripts"
+  ],
+  [
+   "mcp__kronos[a-z-]*__correo_(hilo|adjunto)_.*",
+   "mail.read"
+  ],
+  [
+   "mcp__kronos[a-z-]*__(kronos|correo)_.*",
+   "synerlink.write"
+  ],
+  [
+   "mcp__(plugin_)?engram[a-z_-]*__mem_.*",
+   "memory.own"
+  ],
+  [
+   "mcp__n8n-mcp__.*",
+   "integrations.flows"
+  ],
+  [
+   "mcp__sentry__(search|find|get|whoami|analyze|render).*",
+   "code.monitoring"
+  ],
+  [
+   "mcp__(chrome-devtools|playwright)__.*",
+   "web.browser"
+  ],
+  [
+   "mcp__higgsfield__.*",
+   "integrations.images"
+  ]
+ ]
+}
