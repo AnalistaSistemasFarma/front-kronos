@@ -84,7 +84,7 @@ function AccountCard({ account }: { account: AccountUsage }) {
         <div className={styles.shareFill} style={{ width: `${width}%`, background: `var(--sm-${tone})` }} />
       </div>
       <div className={styles.rowSub}>
-        {account.weekResetAt && `Se renueva: ${formatDateTime(account.weekResetAt)}. `}
+        {account.weekResetAt && `Renovación: ${formatDateTime(account.weekResetAt).replace(/\.$/, '')}. `}
         {account.projectedPct != null && `Si sigue a este ritmo, cierra la semana en ${formatInt(account.projectedPct)} %. `}
         {account.fiveHourPct != null && `Ventana de 5 horas: ${formatInt(account.fiveHourPct)} %. `}
         {account.points > 0 && `Consumo medido: ${points(account.points)} puntos.`}
@@ -131,7 +131,11 @@ function AgentDetail({ agent, report }: { agent: AgentUsage; report: AgentUsageR
       <h3 className={styles.cardTitle}>Consumo en el tiempo</h3>
       <MetricLineChart labels={labels} series={[{ label: 'Puntos', colorIndex: 0, values: agent.series.map((v) => Math.round(v * 100) / 100) }]} unit="puntos" height={180} />
       <h3 className={styles.cardTitle} style={{ marginTop: 20 }}>Memoria en el tiempo</h3>
-      <MetricLineChart labels={labels} series={[{ label: 'Memoria', colorIndex: 1, values: agent.memorySeries.map((v) => (v == null ? null : Math.round((v / 1024 ** 3) * 100) / 100)) }]} unit="GB" height={180} />
+      {agent.memorySeries.filter((v) => v != null).length < 2 ? (
+        <div className={styles.empty}>Aún no hay suficientes mediciones en este periodo.</div>
+      ) : (
+        <MetricLineChart labels={labels} series={[{ label: 'Memoria', colorIndex: 1, values: agent.memorySeries.map((v) => (v == null ? null : Math.round((v / 1024 ** 3) * 100) / 100)) }]} unit="GB" height={180} />
+      )}
       {total > 0 && (
         <>
           <h3 className={styles.cardTitle} style={{ marginTop: 20 }}>En qué se fue el consumo</h3>
@@ -359,7 +363,7 @@ export function AgentsPanel() {
               </div>
               <div className={styles.card}>
                 <h3 className={styles.cardTitle}>Consumen mucho y se usan poco</h3>
-                <p className={styles.cardHint}>Agentes con más de 1 punto y sin conversaciones útiles, o con más de 3 veces el consumo por conversación usual.</p>
+                <p className={styles.cardHint}>Agentes con más de 1 punto y sin conversaciones útiles, o con más de 3 veces el consumo por conversación usual. Solo cuentan las conversaciones de este ambiente: en pruebas la lista sale más larga.</p>
                 {!lowUse.length ? <div className={styles.empty}>Ninguno en este periodo.</div> : (
                   <div className={styles.list}>
                     {lowUse.map((a) => (
