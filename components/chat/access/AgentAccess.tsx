@@ -118,8 +118,13 @@ export function AgentAccess({ agent, data, onBack, onSaved }: { agent: AccessAge
       <Card withBorder radius='md'>
         <Stack gap='sm'>
           <Title order={3} size='h4'>
-            Qué puede hacer
+            {state.applied ? 'Qué puede hacer' : 'Qué podría hacer si estas reglas se aplicaran'}
           </Title>
+          {!state.applied && (
+            <Text size='sm' c='orange' data-testid='access-not-applied'>
+              Hoy estas reglas no bloquean a este agente. Sus accesos reales conocidos están en Propuestas.
+            </Text>
+          )}
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
             <Select label='Cuando escribe' data={people} value={person} onChange={setPerson} allowDeselect={false} placeholder='Sin personas autorizadas' data-testid='access-person' />
             <Select label='Datos de la empresa' data={COMPANIES} value={company} onChange={(v) => v && setCompany(v)} allowDeselect={false} data-testid='access-company' />
