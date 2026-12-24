@@ -21,6 +21,10 @@ export interface AccessAgent extends AccessProfile {
   mode: 'observe' | 'enforce';
   enabled: boolean;
   lastSeenAt: string | null;
+  /** What the photo of today's access does not cover. Null: there is no photo. Empty: it is complete. */
+  missing: string[] | null;
+  proposedOwner: string | null;
+  proposedOwnerSource: string | null;
 }
 
 export type StoredAccessRule = AccessRule & { reason: string; created_by: string; created_at: string };
@@ -36,6 +40,15 @@ export interface AccessProposal {
 
 const iso = (column: string) => `CONVERT(varchar(23), ${column}, 126) + 'Z'`;
 
+function parseList(value: unknown): string[] {
+  try {
+    const list = JSON.parse(String(value ?? '[]'));
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : ['No se pudo leer el detalle.'];
+  } catch {
+    return ['No se pudo leer el detalle.'];
+  }
+}
+
 async function ready<T>(work: (pool: sql.ConnectionPool) => Promise<T>): Promise<T> {
   return withMssqlPool(async (pool) => {
     const found = await pool.request().query<{ id: number | null }>("SELECT OBJECT_ID(N'dbo.agent_access_rule', N'U') AS id");
@@ -48,7 +61,8 @@ export async function listAccessAgents(only: number | null = null): Promise<Acce
   return ready(async (pool) => {
     const r = await pool.request().input('only', sql.Int, only).query(`
       SELECT a.id_agent, a.code, a.display_name, a.avatar_url, LOWER(LTRIM(RTRIM(p.owner_email))) AS owner, x.area, COALESCE(x.runtime, 'unknown') AS runtime,
-             COALESCE(x.mode, 'observe') AS mode, COALESCE(x.is_enabled, 1) AS is_enabled, x.template_code, ${iso('x.last_seen_at')} AS last_seen_at
+             COALESCE(x.mode, 'observe') AS mode, COALESCE(x.is_enabled, 1) AS is_enabled, x.template_code, ${iso('x.last_seen_at')} AS last_seen_at,
+             x.imported_at, x.import_missing, LOWER(x.proposed_owner) AS proposed_owner, x.proposed_owner_source
       FROM dbo.agent a LEFT JOIN dbo.agent_profile p ON p.id_agent = a.id_agent LEFT JOIN dbo.agent_access_profile x ON x.id_agent = a.id_agent
       WHERE a.is_active = 1 AND (@only IS NULL OR a.id_agent = @only) ORDER BY a.display_name;
       SELECT ac.id_agent, c.company FROM dbo.agent_company ac JOIN dbo.company c ON c.id_company = ac.id_company WHERE @only IS NULL OR ac.id_agent = @only;
@@ -60,6 +74,7 @@ export async function listAccessAgents(only: number | null = null): Promise<Acce
       id: a.id_agent as number, agent: a.code as string, name: a.display_name as string, avatarUrl: (a.avatar_url as string) ?? null, owner: (a.owner as string) || null,
       area: (a.area as string) ?? null, runtime: a.runtime as string, mode: a.mode as 'observe' | 'enforce', enabled: Boolean(a.is_enabled),
       template: (a.template_code as string) ?? null, lastSeenAt: (a.last_seen_at as string) ?? null,
+      missing: a.imported_at ? parseList(a.import_missing) : null, proposedOwner: (a.proposed_owner as string) ?? null, proposedOwnerSource: (a.proposed_owner_source as string) ?? null,
       companies: [...new Set(companies.filter((c) => c.id_agent === a.id_agent).map((c) => companyCode(c.company)).filter((c): c is string => c !== null))],
       users: users.filter((u) => u.id_agent === a.id_agent).map((u) => u.email),
     }));
@@ -143,6 +158,21 @@ export async function saveAccessProfile(agent: AccessAgent, form: ProfileForm, a
       UPDATE dbo.agent_access_profile SET template_code = @template, area = @area, runtime = @runtime, updated_by = @actor, updated_at = SYSUTCDATETIME() WHERE id_agent = @agent;
       IF @@ROWCOUNT = 0 INSERT INTO dbo.agent_access_profile (id_agent, template_code, area, runtime, updated_by) VALUES (@agent, @template, @area, @runtime, @actor);`);
     return { before: { agent: agent.agent, template: agent.template, area: agent.area, runtime: agent.runtime }, after: { agent: agent.agent, ...form } };
+  });
+}
+
+/** Writes the owner that an administrator confirmed. Only for an agent without one. */
+export async function confirmOwner(agent: AccessAgent, actor: string): Promise<void> {
+  await change(actor, 'owner', async (request) => {
+    const r = await request().input('agent', sql.Int, agent.id).input('owner', sql.NVarChar(255), agent.proposedOwner).query(`
+      UPDATE dbo.agent_profile SET owner_email = @owner, owner_name = COALESCE(owner_name, (SELECT TOP 1 LEFT(name, 160) FROM dbo.[user] WHERE LOWER(email) = @owner)), updated_by = @actor, updated_at = GETDATE()
+        WHERE id_agent = @agent AND owner_email IS NULL;
+      IF @@ROWCOUNT = 0 AND NOT EXISTS (SELECT 1 FROM dbo.agent_profile WHERE id_agent = @agent)
+        INSERT INTO dbo.agent_profile (id_agent, owner_email, owner_name, updated_by, updated_at) VALUES (@agent, @owner, (SELECT TOP 1 LEFT(name, 160) FROM dbo.[user] WHERE LOWER(email) = @owner), @actor, GETDATE());
+      SELECT COUNT(*) AS done FROM dbo.agent_profile WHERE id_agent = @agent AND LOWER(owner_email) = @owner;`);
+    const last = (r.recordsets as unknown as Array<Array<{ done: number }>>).at(-1);
+    if (last?.[0]?.done !== 1) throw new AccessError('Ese agente ya tiene otro dueño.', 409);
+    return { before: null, after: { agent: agent.agent, owner: agent.proposedOwner } };
   });
 }
 

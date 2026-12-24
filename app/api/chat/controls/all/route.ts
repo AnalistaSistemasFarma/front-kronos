@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { decide, type AccessRule } from '../../../../../lib/agent-access/engine';
 import { RUNTIMES, TEMPLATES, validateAccessRule } from '../../../../../lib/agent-access/rules';
 import {
-  AccessError, addAccessRule, decideProposal, endAccessRule, listAccessAgents, listAccessExtras, listAccessRules, saveAccessProfile,
+  AccessError, addAccessRule, confirmOwner, decideProposal, endAccessRule, listAccessAgents, listAccessExtras, listAccessRules, saveAccessProfile,
 } from '../../../../../lib/agent-access/store';
 import { getAgentControlsAccess } from '../../../../../lib/agent-controls/access';
 import { listAuthors } from '../../../../../lib/agent-controls/store';
@@ -23,6 +23,7 @@ const fail = (error: string, status: number, extra: object = {}) => NextResponse
  *   "rule-end"  { id, confirmed? }
  *   "profile"   { agent, template, area, runtime, confirmed? }
  *   "proposal"  { id, accept, confirmed? }
+ *   "owner"     { agent, confirmed? }   confirms the owner taken from existing records
  * Anything that can give access needs confirmed: true.
  */
 async function requireAdministrator(): Promise<string | NextResponse> {
@@ -80,6 +81,11 @@ export async function POST(request: Request) {
       if ((template && !TEMPLATES[template]) || !RUNTIMES[runtime]) return fail('Solicitud no válida.', 400);
       if (template !== agent.template && !confirmed) return needsConfirmation('Cambiar la plantilla cambia los permisos del agente. Confírmelo.');
       await saveAccessProfile(agent, { template, runtime, area: body.area ? String(body.area).trim().slice(0, 60) : null }, who);
+    } else if (body.action === 'owner') {
+      const agent = (await listAccessAgents()).find((a) => a.agent === body.agent);
+      if (!agent?.proposedOwner || agent.owner) return fail('Ese agente no tiene un dueño por confirmar.', 404);
+      if (!confirmed) return needsConfirmation('El dueño responde por las tareas programadas del agente. Confírmelo.');
+      await confirmOwner(agent, who);
     } else if (body.action === 'proposal') {
       const proposal = (await listAccessExtras()).proposals.find((p) => p.id === body.id);
       if (!proposal || typeof body.accept !== 'boolean') return fail('Esa propuesta ya no está pendiente.', 404);

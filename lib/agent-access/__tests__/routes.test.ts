@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ session: vi.fn(), access: vi.fn(), agent: vi.fn(), add: vi.fn(), end: vi.fn(), profile: vi.fn(), proposal: vi.fn(), signed: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: vi.fn(), access: vi.fn(), agent: vi.fn(), add: vi.fn(), end: vi.fn(), profile: vi.fn(), proposal: vi.fn(), owner: vi.fn(), signed: vi.fn() }));
 const RULE = { id: 1, scope: 'global', key: '*', person: null, target_kind: 'function', target: 'sap.read', company: '*', effect: 'deny', ends_at: null, reason: 'x', created_by: 'a@b.co', created_at: 'x' };
 vi.mock('next-auth', () => ({ getServerSession: mocks.session }));
 vi.mock('../../../app/api/auth/[...nextauth]/route', () => ({ authOptions: {} }));
@@ -11,10 +11,11 @@ vi.mock('../../agent-controls/store', () => ({ listAuthors: async () => ({}) }))
 vi.mock('../../chat/agent-auth', () => ({ authenticateAgent: mocks.agent }));
 vi.mock('../store', () => ({
   AccessError: class extends Error {},
-  listAccessAgents: async () => [{ id: 3, agent: 'demo', name: 'Demo', owner: 'o@b.co', users: [], companies: ['GSS'], template: null }],
+  listAccessAgents: async () => [{ id: 3, agent: 'demo', name: 'Demo', owner: 'o@b.co', users: [], companies: ['GSS'], template: null },
+    { id: 4, agent: 'orphan', name: 'Orphan', owner: null, proposedOwner: 'p@b.co', users: [], companies: ['GSS'], template: null }],
   listAccessRules: async () => [RULE, { ...RULE, id: 2, effect: 'allow' }],
   listAccessExtras: async () => ({ proposals: [{ id: 9, agent: 'demo', fn: 'mail.read', company: '*', detail: 'x', source: 'x' }], history: [] }),
-  addAccessRule: mocks.add, endAccessRule: mocks.end, saveAccessProfile: mocks.profile, decideProposal: mocks.proposal, signedAccess: mocks.signed,
+  addAccessRule: mocks.add, endAccessRule: mocks.end, saveAccessProfile: mocks.profile, decideProposal: mocks.proposal, confirmOwner: mocks.owner, signedAccess: mocks.signed,
 }));
 
 import { GET, POST } from '../../../app/api/chat/controls/all/route';
@@ -49,6 +50,13 @@ describe('/api/chat/controls/all', () => {
     expect((await post({ ...add, effect: 'deny' })).status).toBe(200);
     expect((await post({ action: 'rule-end', id: 2 })).status).toBe(200);
     expect((await post({ action: 'proposal', id: 9, accept: false })).status).toBe(200);
+  });
+
+  it('confirms a proposed owner only when there is none', async () => {
+    expect((await post({ action: 'owner', agent: 'orphan' })).status).toBe(409);
+    expect((await post({ action: 'owner', agent: 'orphan', confirmed: true })).status).toBe(200);
+    expect((await post({ action: 'owner', agent: 'demo', confirmed: true })).status).toBe(404);
+    expect(mocks.owner).toHaveBeenCalledTimes(1);
   });
 
   it('refuses what does not exist', async () => {

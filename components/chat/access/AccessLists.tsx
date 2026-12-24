@@ -177,11 +177,12 @@ export function ProposalList({ data, proposals, onSaved }: { data: AccessData; p
 }
 
 const ACTION: Record<string, string> = {
-  'first-rules': 'Creó las reglas iniciales', 'rule-added': 'Agregó una regla', 'rule-ended': 'Retiró una regla', profile: 'Cambió el perfil de un agente', 'proposal-accepted': 'Aceptó un acceso existente', 'proposal-rejected': 'Rechazó un acceso existente',
+  'first-rules': 'Creó las reglas iniciales', 'rule-added': 'Agregó una regla', 'rule-ended': 'Retiró una regla', profile: 'Cambió el perfil de un agente', owner: 'Registró el dueño de un agente', 'proposal-accepted': 'Aceptó un acceso existente', 'proposal-rejected': 'Rechazó un acceso existente',
 };
 
 export function AccessHistory({ data }: { data: AccessData }) {
   const words = (action: string, value: Record<string, unknown>): string => {
+    if (action === 'owner') return `${nameOf(data)(String(value.agent))}: ${String(value.owner)}`;
     if (action === 'profile') return `${nameOf(data)(String(value.agent))}: plantilla ${value.template ? TEMPLATES[String(value.template)] : 'ninguna'}, área ${value.area || 'sin definir'}`;
     if (action === 'first-rules') return `${String(value.rules)} reglas: una base para todos los agentes y un punto de partida para cada plantilla`;
     if (action.startsWith('proposal')) return `${nameOf(data)(String(value.agent))}: ${CATALOG.functions.find((f) => f.id === value.fn)?.label ?? ''}${value.company !== '*' ? `, ${String(value.company)}` : ''}`;

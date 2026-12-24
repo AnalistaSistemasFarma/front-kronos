@@ -17,11 +17,33 @@ describe('resources opened from the screen', () => {
   });
 
   it.each([
-    [{ resource: 99 }, /lista/], [{ resource: 3 }, /política base/], [{ resource: 4 }, /política base/], [{ access: 'write' }, /solo permite leer/], [{ access: 'all' }, /solo permite leer/],
+    [{ resource: 99 }, /lista/], [{ resource: 3 }, /política base/], [{ resource: 4 }, /lista/], [{ access: 'write' }, /solo permite leer/], [{ access: 'all' }, /solo permite leer/],
     [{ folder: '../x' }, /carpeta/], [{ folder: 'a/../b' }, /carpeta/], [{ folder: 'a%2fb' }, /carpeta/], [{ resource: 5, folder: 'a' }, /no permite limitar/],
     [{ reason: ' ' }, /motivo/], [{ resource: 2, reason: 'corto' }, /protegidos/], [{ endsAt: '2027-01-01T00:00:00Z' }, /posterior/], [{ endsAt: 'x' }, /posterior/],
   ])('rejects %o', (change, message) => {
     expect(grant(change)).toMatchObject({ error: expect.stringMatching(message) });
+  });
+
+  describe('accounts of people and attendance', () => {
+    const more: Grantable[] = [
+      ...grantable,
+      { kind: 'mailbox', companies: { GSS: 'server' }, access: ['read'], folders: { GSS: false }, domains: { GSS: 'example.com' } },
+      { kind: 'drive', companies: { GSS: 'server' }, access: ['read'], folders: { GSS: true }, domains: { GSS: 'example.com' } },
+      { kind: 'attendance', companies: { FARMALOGICA: 'runtime' }, access: ['read'], folders: {} },
+    ];
+    const open = (body: object) => validateGrant(more, directory, { access: 'read', reason: 'Autorizado por la persona', company: 'GSS', ...body }, now);
+    it('accepts an account of the company and marks it as sensitive', () => {
+      expect(open({ kind: 'mailbox', account: ' Ana@Example.com ' })).toMatchObject({ value: { resource: { id: 0, code: 'ana@example.com', sensitive: true } } });
+      expect(open({ kind: 'drive', account: 'ana@example.com', folder: 'Informes' })).toMatchObject({ value: { folder: 'Informes' } });
+      expect(open({ kind: 'attendance', company: 'FARMALOGICA' })).toMatchObject({ value: { resource: { code: 'cronoseg' } } });
+    });
+    it.each([
+      [{ kind: 'mailbox', account: 'ana@evil.com' }], [{ kind: 'mailbox', account: 'ana@evil.com@example.com' }], [{ kind: 'mailbox', account: '*@example.com' }], [{ kind: 'mailbox', account: 'ana@example.com', company: 'OLP' }],
+      [{ kind: 'mailbox', account: 'ana@example.com', reason: 'corto' }], [{ kind: 'drive', account: 'ana@example.com' }], [{ kind: 'drive', account: 'ana@example.com', folder: '../x' }],
+      [{ kind: 'attendance' }], [{ kind: 'shell', company: 'GSS' }], [{ kind: 'mailbox', account: 'ana@example.com', access: 'write' }],
+    ])('rejects %o', (body) => {
+      expect(open(body)).toHaveProperty('error');
+    });
   });
 
   it('rejects everything when the agent does not publish a ceiling', () => {

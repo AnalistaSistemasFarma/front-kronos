@@ -21,7 +21,8 @@ export function isConnection(v: unknown): v is Connection {
 function isGrantable(v: unknown): boolean {
   return (
     isRecord(v) && isText(v.kind, 20) && isRecord(v.companies) && Object.values(v.companies).every((x) => x === 'server' || x === 'runtime') &&
-    Array.isArray(v.access) && v.access.every((x) => x === 'read' || x === 'write') && isRecord(v.folders) && Object.values(v.folders).every((x) => typeof x === 'boolean')
+    Array.isArray(v.access) && v.access.every((x) => x === 'read' || x === 'write') && isRecord(v.folders) && Object.values(v.folders).every((x) => typeof x === 'boolean') &&
+    (v.domains === undefined || (isRecord(v.domains) && Object.values(v.domains).every((x) => isText(x, 100))))
   );
 }
 

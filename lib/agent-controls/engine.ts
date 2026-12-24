@@ -38,6 +38,8 @@ export interface Grantable {
   access: Access[];
   /** company -> can it be limited to one folder? */
   folders: Record<string, boolean>;
+  /** company -> mail domain, for a resource that is the account of a person. */
+  domains?: Record<string, string>;
 }
 
 /** What the runtime publishes: the versioned base policy with names for people. */
