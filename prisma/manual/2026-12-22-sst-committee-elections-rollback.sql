@@ -12,6 +12,7 @@ INNER JOIN dbo.subprocess s ON s.id_subprocess = suc.id_subprocess
 WHERE s.subprocess_url IN (N'/process/sst-elections', N'process/sst-elections');
 DELETE FROM dbo.subprocess WHERE subprocess_url IN (N'/process/sst-elections', N'process/sst-elections');
 
+IF OBJECT_ID(N'dbo.sst_election_nomination', N'U') IS NOT NULL DROP TABLE dbo.sst_election_nomination;
 IF OBJECT_ID(N'dbo.sst_election_ballot', N'U') IS NOT NULL DROP TABLE dbo.sst_election_ballot;
 IF OBJECT_ID(N'dbo.sst_election_voter', N'U') IS NOT NULL DROP TABLE dbo.sst_election_voter;
 IF OBJECT_ID(N'dbo.sst_election_candidate', N'U') IS NOT NULL DROP TABLE dbo.sst_election_candidate;

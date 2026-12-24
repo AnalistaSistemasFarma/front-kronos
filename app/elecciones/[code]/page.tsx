@@ -1,7 +1,7 @@
 'use client';
 
 import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { IconCheck, IconClockHour4, IconEyeOff, IconHandFinger, IconLock } from '@tabler/icons-react';
+import { IconCheck, IconClockHour4, IconEyeOff, IconHandFinger, IconLock, IconUserCheck, IconUserPlus, IconUserStar, IconUsersGroup } from '@tabler/icons-react';
 import { electionBrand, motifTile, rosettePath, type BrandMotif, type ElectionBrand } from '@/lib/sst-elections/brand';
 import styles from './elections.module.css';
 
@@ -10,6 +10,8 @@ import styles from './elections.module.css';
 // (colors, guilloche rosette, border motif and motion per company; see lib/sst-elections/brand.ts).
 // Mobile first: welcome → identification → ballot → confirmation (press and hold) → receipt.
 // The ballot is secret: the server stores it without any link to the voter.
+// Same link, earlier stage (nominations): welcome (stand for election / nominate a colleague) →
+// identification → colleague's name and area → confirmation → sent. One nomination per person.
 
 type Candidate = { id: number; fullName: string; area: string | null; position: string | null; proposal: string | null; photoUrl: string | null };
 
@@ -24,21 +26,36 @@ type Election = {
   description: string | null;
   periodLabel: string | null;
   seats: number;
-  status: 'draft' | 'open' | 'closed';
+  status: 'draft' | 'nominations' | 'open' | 'closed';
   opensAt: string | null;
   closesAt: string | null;
   votingOpen: boolean;
+  nominationsOpen: boolean;
   serverTime: string;
   candidates: Candidate[];
 };
 
-/** 'voted': the form stays closed for a person who already voted (this device or their document). */
-type Step = 'welcome' | 'identify' | 'ballot' | 'confirm' | 'done' | 'voted';
-const STEPS: { key: Step; label: string }[] = [
+/**
+ * 'voted' / 'nominationClosed': the form stays closed for a person who already voted or nominated (this
+ * device or their document). 'nominee', 'nominateConfirm' and 'nominated' belong to the nominations stage.
+ */
+type Step = 'welcome' | 'identify' | 'ballot' | 'confirm' | 'done' | 'voted' | 'nominee' | 'nominateConfirm' | 'nominated' | 'nominationClosed';
+const VOTE_STEPS: { key: Step; label: string }[] = [
   { key: 'identify', label: 'Identificación' },
   { key: 'ballot', label: 'Tarjetón' },
   { key: 'confirm', label: 'Confirmación' },
 ];
+const SELF_STEPS: { key: Step; label: string }[] = [
+  { key: 'identify', label: 'Identificación' },
+  { key: 'nominateConfirm', label: 'Confirmación' },
+];
+const OTHER_STEPS: { key: Step; label: string }[] = [
+  { key: 'identify', label: 'Identificación' },
+  { key: 'nominee', label: 'A quién postulas' },
+  { key: 'nominateConfirm', label: 'Confirmación' },
+];
+
+type NominationMode = 'self' | 'other';
 
 const BLANK = 'blank' as const;
 type Choice = number | typeof BLANK | null;
@@ -73,6 +90,28 @@ function storeReceipt(code: string, receipt: StoredReceipt): void {
     window.localStorage.setItem(storageKey(code), JSON.stringify(receipt));
   } catch {
     // Private mode or full storage: the server still refuses a second vote.
+  }
+}
+
+/** Nomination already sent from this device (who was nominated, never who nominated). */
+type StoredNomination = { name: string; at: string; kind: NominationMode };
+const nominationKey = (code: string) => `sst-election-nominated:${code}`;
+
+function readStoredNomination(code: string): StoredNomination | null {
+  try {
+    const raw = window.localStorage.getItem(nominationKey(code));
+    const v = raw ? (JSON.parse(raw) as Partial<StoredNomination>) : null;
+    return v && typeof v.name === 'string' && typeof v.at === 'string' && (v.kind === 'self' || v.kind === 'other') ? { name: v.name, at: v.at, kind: v.kind } : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeNomination(code: string, n: StoredNomination): void {
+  try {
+    window.localStorage.setItem(nominationKey(code), JSON.stringify(n));
+  } catch {
+    // Private mode or full storage: the server still refuses a second nomination.
   }
 }
 
@@ -295,7 +334,7 @@ function Paper({ brand, election, children, className, rosette = false }: { bran
         )}
         {election ? (
           <span className={styles.mastheadMeta}>
-            <span>Tarjetón electoral</span>
+            <span>{election.status === 'nominations' ? 'Postulaciones' : 'Tarjetón electoral'}</span>
             <strong>{election.committeeShort}</strong>
           </span>
         ) : null}
@@ -326,6 +365,11 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
   const [receipt, setReceipt] = useState<{ code: string; at: string } | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
+  const [mode, setMode] = useState<NominationMode | null>(null);
+  const [nomineeName, setNomineeName] = useState('');
+  const [nomineeArea, setNomineeArea] = useState('');
+  const [nomination, setNomination] = useState<StoredNomination | null>(null);
+
   useEffect(() => {
     let alive = true;
     fetch(`/api/public/sst-elections/${encodeURIComponent(code)}`, { cache: 'no-store' })
@@ -338,7 +382,15 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
         }
         setElection(j as Election);
         setOffset(new Date((j as Election).serverTime).getTime() - Date.now());
-        // Already voted from this device: the form opens closed, with the receipt.
+        // Already voted (or nominated) from this device: the form opens closed.
+        if ((j as Election).nominationsOpen) {
+          const sent = readStoredNomination(code);
+          if (sent) {
+            setNomination(sent);
+            setStep('nominationClosed');
+          }
+          return;
+        }
         const stored = readStoredReceipt(code);
         if (stored) {
           setReceipt(stored);
@@ -360,6 +412,8 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
   const brand = useMemo(() => electionBrand(election?.company), [election?.company]);
   const themeStyle = useMemo(() => brandStyle(brand), [brand]);
   const chosen = useMemo(() => (typeof choice === 'number' ? election?.candidates.find((c) => c.id === choice) ?? null : null), [choice, election]);
+  const nominating = Boolean(election?.nominationsOpen);
+  const STEPS = nominating ? (mode === 'other' ? OTHER_STEPS : SELF_STEPS) : VOTE_STEPS;
   const stepIndex = STEPS.findIndex((s) => s.key === step);
   const pageClass = `${styles.page} ${MOTIF_CLASS[brand.motif]}`;
 
@@ -375,12 +429,90 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
     setStep('voted');
   }
 
-  /** Shared computer or tablet: let the next person start (the server still blocks whoever already voted). */
+  /** Shared computer or tablet: let the next person start (the server still blocks whoever already took part). */
   function nextPerson() {
     setReceipt(null);
+    setNomination(null);
     setFirstName('');
     setError(null);
+    setToken(null);
+    setChoice(null);
+    setDocument('');
+    setFullName('');
+    setEmail('');
+    setMode(null);
+    setNomineeName('');
+    setNomineeArea('');
+    setStep(nominating ? 'welcome' : 'identify');
+  }
+
+  /** The person already sent a nomination: forget what was typed and show the closed form. */
+  function closeForNominator(stored: StoredNomination | null) {
+    setNomination(stored);
+    setToken(null);
+    setDocument('');
+    setFullName('');
+    setEmail('');
+    setNomineeName('');
+    setNomineeArea('');
+    setError(null);
+    setStep('nominationClosed');
+  }
+
+  function startNomination(m: NominationMode) {
+    setMode(m);
+    setError(null);
     setStep('identify');
+  }
+
+  function nomineeNext(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (nomineeName.trim().split(/\s+/).length < 2) return setError('Escribe el nombre y el apellido de la persona que postulas.');
+    if (!nomineeArea.trim()) return setError('Escribe el área o el cargo de la persona, para que SST la ubique.');
+    setStep('nominateConfirm');
+  }
+
+  async function sendNomination() {
+    if (!token || !mode) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await fetch(`/api/public/sst-elections/${encodeURIComponent(code)}/nominate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          mode === 'self'
+            ? { token, kind: 'self', email: email.trim() || undefined }
+            : { token, kind: 'other', nomineeName: nomineeName.trim(), nomineeArea: nomineeArea.trim() }
+        ),
+      });
+      const j = await r.json().catch(() => null);
+      if (j?.reason === 'already') return closeForNominator(null);
+      if (!r.ok) {
+        setError(j?.error || 'No se pudo enviar la postulación.');
+        if (j?.expired) {
+          setToken(null);
+          setStep('identify');
+        }
+        return;
+      }
+      const sent: StoredNomination = { name: String(j.nomineeName), at: String(j.createdAt || new Date().toISOString()), kind: mode };
+      storeNomination(code, sent);
+      setNomination(sent);
+      setToken(null);
+      // Nothing of the person stays typed on a shared device.
+      setDocument('');
+      setFullName('');
+      setEmail('');
+      setNomineeName('');
+      setNomineeArea('');
+      setStep('nominated');
+    } catch {
+      setError('No hay conexión. Tu postulación NO se envió; intenta de nuevo.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function identify(e: React.FormEvent) {
@@ -390,6 +522,7 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
     if (doc.length < 5) return setError('Escriba su número de cédula completo.');
     if (fullName.trim().split(/\s+/).length < 2) return setError('Escriba su nombre y su apellido.');
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setError('El correo no es válido o déjelo vacío.');
+    if (nominating && !mode) return setStep('welcome');
     setBusy(true);
     try {
       const r = await fetch(`/api/public/sst-elections/${encodeURIComponent(code)}/identify`, {
@@ -399,10 +532,13 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
       });
       const j = await r.json().catch(() => null);
       if (j?.alreadyVoted) return closeForVoter(null);
+      if (j?.alreadyNominated) return closeForNominator(null);
       if (!r.ok) return setError(j?.error || 'No se pudo validar su identidad.');
       setToken(j.token);
       setFirstName(j.firstName || '');
-      setStep('ballot');
+      // The stage may have changed since the page loaded: follow what the server answered.
+      if (j.purpose === 'nominate') setStep(mode === 'other' ? 'nominee' : 'nominateConfirm');
+      else setStep('ballot');
     } catch {
       setError('No hay conexión. Revise su internet e intente de nuevo.');
     } finally {
@@ -505,7 +641,57 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
   return (
     <main className={pageClass} style={themeStyle}>
       <div className={styles.shell}>
-        {step === 'welcome' ? (
+        {step === 'welcome' && nominating ? (
+          <Paper brand={brand} election={election} rosette className={styles.enter}>
+            <div aria-labelledby="nominate-title" role="group">
+              {election.periodLabel ? <p className={styles.period}>Periodo {election.periodLabel}</p> : null}
+              <h1 id="nominate-title" ref={headingRef} tabIndex={-1} className={styles.title}>
+                Postulaciones abiertas
+              </h1>
+              <p className={styles.lead}>
+                {election.title}. ¿Quieres representar a tus compañeros en el {election.committeeLabel}, o conoces a alguien que lo haría bien? {election.committeeDescription}
+              </p>
+              <ul className={styles.promises}>
+                <li>
+                  <IconUsersGroup size={22} stroke={1.6} className={styles.promiseIcon} aria-hidden />
+                  <span>
+                    <strong>Postúlate tú o postula a un compañero.</strong> No necesitas propuestas ni documentos.
+                  </span>
+                </li>
+                <li>
+                  <IconHandFinger size={22} stroke={1.6} className={styles.promiseIcon} aria-hidden />
+                  <span>
+                    <strong>Una sola postulación</strong> por persona habilitada.
+                  </span>
+                </li>
+                <li>
+                  <IconUserCheck size={22} stroke={1.6} className={styles.promiseIcon} aria-hidden />
+                  <span>
+                    <strong>SST revisa cada postulación</strong> y confirma con la persona antes de que salga en el tarjetón.
+                  </span>
+                </li>
+              </ul>
+              <div className={styles.choiceGrid} role="group" aria-label="¿Qué quieres hacer?">
+                <button type="button" className={`${styles.box} ${styles.choice}`} onClick={() => startNomination('self')}>
+                  <span className={`${styles.avatar} ${styles.choiceIcon}`} aria-hidden>
+                    <IconUserStar size={40} stroke={1.5} />
+                  </span>
+                  <span className={styles.boxName}>Quiero postularme</span>
+                  <span className={styles.boxMeta}>Me gustaría ser candidato</span>
+                </button>
+                <button type="button" className={`${styles.box} ${styles.choice}`} onClick={() => startNomination('other')}>
+                  <span className={`${styles.avatar} ${styles.choiceIcon}`} aria-hidden>
+                    <IconUserPlus size={40} stroke={1.5} />
+                  </span>
+                  <span className={styles.boxName}>Quiero postular a alguien</span>
+                  <span className={styles.boxMeta}>Conozco a un compañero que lo haría bien</span>
+                </button>
+              </div>
+            </div>
+          </Paper>
+        ) : null}
+
+        {step === 'welcome' && !nominating ? (
           <Paper brand={brand} election={election} rosette className={styles.enter}>
             <div aria-labelledby="welcome-title" role="group">
               {election.periodLabel ? <p className={styles.period}>Periodo {election.periodLabel}</p> : null}
@@ -579,7 +765,11 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
             <h1 id="identify-title" ref={headingRef} tabIndex={-1} className={styles.titleSm}>
               Primero, confirmemos que estás habilitado
             </h1>
-            <p className={styles.lead}>Usamos tus datos solo para comprobar que estás en el listado de votantes. Tu voto se guarda por separado y no queda ligado a ti.</p>
+            <p className={styles.lead}>
+              {nominating
+                ? 'Usamos tus datos solo para comprobar que estás en el listado de trabajadores habilitados. Cada persona envía una sola postulación.'
+                : 'Usamos tus datos solo para comprobar que estás en el listado de votantes. Tu voto se guarda por separado y no queda ligado a ti.'}
+            </p>
             <form className={styles.form} onSubmit={identify} noValidate aria-labelledby="identify-title">
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>Número de cédula</span>
@@ -604,13 +794,17 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
                   required
                 />
               </label>
-              <label className={styles.field}>
-                <span className={styles.fieldLabel}>
-                  Correo <span className={styles.optional}>(opcional)</span>
-                </span>
-                <input className={styles.input} type="email" inputMode="email" autoComplete="email" placeholder="tucorreo@empresa.com" value={email} onChange={(e) => setEmail(e.target.value.slice(0, 254))} />
-                <span className={styles.hint}>Queda junto a tu constancia de participación, nunca junto a tu voto.</span>
-              </label>
+              {mode === 'other' && nominating ? null : (
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>
+                    Correo <span className={styles.optional}>(opcional)</span>
+                  </span>
+                  <input className={styles.input} type="email" inputMode="email" autoComplete="email" placeholder="tucorreo@empresa.com" value={email} onChange={(e) => setEmail(e.target.value.slice(0, 254))} />
+                  <span className={styles.hint}>
+                    {nominating ? 'Para que SST te contacte y confirme tu postulación.' : 'Queda junto a tu constancia de participación, nunca junto a tu voto.'}
+                  </span>
+                </label>
+              )}
               {error ? (
                 <p className={styles.error} role="alert">
                   {error}
@@ -756,6 +950,11 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
             <button type="button" className={styles.ghost} onClick={() => window.print()}>
               Imprimir o guardar en PDF
             </button>
+            {election.votingOpen ? (
+              <button type="button" className={styles.linkBtn} onClick={nextPerson}>
+                ¿Otra persona va a votar en este equipo?
+              </button>
+            ) : null}
           </section>
         ) : null}
 
@@ -784,7 +983,110 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
           </Paper>
         ) : null}
 
-        <footer className={styles.footer}>Votación en línea con SynerLink, de Group Shared Services</footer>
+        {step === 'nominee' ? (
+          <Paper brand={brand} election={election} className={styles.enter}>
+            {stepper}
+            <h1 id="nominee-title" ref={headingRef} tabIndex={-1} className={styles.titleSm}>
+              {firstName ? `${firstName}, ` : ''}¿a quién postulas?
+            </h1>
+            <p className={styles.lead}>Escribe el nombre como lo conocen en la empresa y dónde trabaja. SST lo ubica en el listado y habla con la persona antes de incluirla en el tarjetón.</p>
+            <form className={styles.form} onSubmit={nomineeNext} noValidate aria-labelledby="nominee-title">
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>Nombre completo de la persona</span>
+                <input className={styles.input} autoComplete="off" placeholder="Nombre y apellido" value={nomineeName} onChange={(e) => setNomineeName(e.target.value.slice(0, 150))} required />
+              </label>
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>Área o cargo</span>
+                <input className={styles.input} autoComplete="off" placeholder="Por ejemplo: Producción, turno noche" value={nomineeArea} onChange={(e) => setNomineeArea(e.target.value.slice(0, 120))} required />
+              </label>
+              {error ? (
+                <p className={styles.error} role="alert">
+                  {error}
+                </p>
+              ) : null}
+              <div className={styles.actions}>
+                <button type="submit" className={styles.primary}>
+                  Continuar
+                </button>
+              </div>
+            </form>
+          </Paper>
+        ) : null}
+
+        {step === 'nominateConfirm' ? (
+          <Paper brand={brand} election={election} className={`${styles.enter} ${styles.center}`}>
+            {stepper}
+            <h1 id="nominate-confirm-title" ref={headingRef} tabIndex={-1} className={styles.titleSm}>
+              {mode === 'self' ? 'Confirma tu postulación' : 'Confirma a quién postulas'}
+            </h1>
+            <div className={styles.finalChoice}>
+              <span className={styles.boxPhoto}>
+                <span className={`${styles.avatarLg} ${styles.avatarInitials}`} aria-hidden>
+                  {mode === 'self' ? <IconUserStar size={56} stroke={1.4} /> : initials(nomineeName)}
+                </span>
+                <SelectionMark />
+              </span>
+              <strong className={styles.finalName}>{mode === 'self' ? `${firstName || 'Tú'}, como candidato` : nomineeName}</strong>
+              <span className={styles.boxMeta}>{mode === 'self' ? election.committeeShort : nomineeArea}</span>
+            </div>
+            <p className={styles.hint}>
+              {mode === 'self'
+                ? 'SST revisará tu postulación y te contactará para confirmarla y pedirte una foto para el tarjetón.'
+                : 'SST revisará la postulación y hablará con la persona: solo sale en el tarjetón si acepta. Ella no sabrá quién la postuló.'}{' '}
+              Después de enviarla no se puede cambiar.
+            </p>
+            {error ? (
+              <p className={styles.error} role="alert">
+                {error}
+              </p>
+            ) : null}
+            <button type="button" className={styles.primary} onClick={sendNomination} disabled={busy}>
+              {busy ? <span className={styles.spinner} aria-hidden /> : null}
+              {busy ? 'Enviando…' : 'Enviar postulación'}
+            </button>
+            <button type="button" className={styles.ghost} onClick={() => setStep(mode === 'other' ? 'nominee' : 'welcome')} disabled={busy}>
+              {mode === 'other' ? 'Cambiar los datos' : 'Cancelar'}
+            </button>
+          </Paper>
+        ) : null}
+
+        {step === 'nominated' && nomination ? (
+          <Paper brand={brand} election={election} rosette className={`${styles.enter} ${styles.center}`}>
+            <IconCheck size={44} stroke={1.8} className={styles.stateIcon} aria-hidden />
+            <h1 id="nominated-title" ref={headingRef} tabIndex={-1} className={styles.title}>
+              ¡Postulación enviada!
+            </h1>
+            <p className={styles.lead}>
+              {nomination.kind === 'self'
+                ? 'Gracias por querer representar a tus compañeros. SST revisará tu postulación y te contactará.'
+                : `Postulaste a ${nomination.name}. SST revisará la postulación y hablará con la persona.`}{' '}
+              Cuando abra la votación, este mismo enlace mostrará el tarjetón.
+            </p>
+            <button type="button" className={styles.linkBtn} onClick={nextPerson}>
+              ¿Otra persona va a postular en este equipo?
+            </button>
+          </Paper>
+        ) : null}
+
+        {step === 'nominationClosed' ? (
+          <Paper brand={brand} election={election} className={`${styles.enter} ${styles.center}`}>
+            <IconLock size={40} stroke={1.5} className={styles.stateIcon} aria-hidden />
+            <h1 id="nomination-closed-title" ref={headingRef} tabIndex={-1} className={styles.titleSm}>
+              Ya enviaste tu postulación
+            </h1>
+            <p className={styles.lead}>
+              Este formulario quedó cerrado para ti: cada persona envía una sola postulación.
+              {nomination ? (nomination.kind === 'self' ? ' Te postulaste como candidato.' : ` Postulaste a ${nomination.name}.`) : ''} Cuando abra la votación, este mismo
+              enlace mostrará el tarjetón.
+            </p>
+            {!nomination ? <p className={styles.hint}>Si crees que es un error, comunícate con el equipo de SST de tu empresa.</p> : null}
+            <button type="button" className={styles.linkBtn} onClick={nextPerson}>
+              ¿Otra persona va a postular en este equipo?
+            </button>
+          </Paper>
+        ) : null}
+
+        <footer className={styles.footer}>{nominating ? 'Postulaciones en línea con SynerLink, de Group Shared Services' : 'Votación en línea con SynerLink, de Group Shared Services'}</footer>
       </div>
       {receipt && (step === 'done' || step === 'voted') ? <PrintSheet receipt={receipt} election={election} brand={brand} sealRing={sealRing} sealSub={sealSub} /> : null}
     </main>
