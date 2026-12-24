@@ -1,6 +1,7 @@
 -- Rollback of 2026-12-22-sst-election-nominations (TEST and PROD).
 -- Drops the nominations WITH ALL THEIR DATA and takes the elections in nominations back to 'draft'.
 -- The candidates SST already created stay.
+-- sst_election.status stays NVARCHAR(20) (widened by the script): harmless for the old values.
 
 SET XACT_ABORT ON;
 SET LOCK_TIMEOUT 5000;

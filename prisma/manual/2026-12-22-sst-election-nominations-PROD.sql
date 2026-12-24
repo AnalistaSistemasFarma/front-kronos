@@ -13,6 +13,10 @@ IF OBJECT_ID(N'dbo.sst_election', N'U') IS NULL OR OBJECT_ID(N'dbo.sst_election_
 BEGIN TRANSACTION;
 
 -- 1. New stage 'nominations' between 'draft' and 'open'.
+--    status was NVARCHAR(10) and 'nominations' has 11 characters: widen it first. Changing the length of
+--    a variable-length column is allowed with its DEFAULT and CHECK constraints in place.
+IF COL_LENGTH(N'dbo.sst_election', N'status') < 40
+  ALTER TABLE dbo.sst_election ALTER COLUMN status NVARCHAR(20) NOT NULL;
 IF NOT EXISTS (
   SELECT 1 FROM sys.check_constraints
   WHERE name = N'CK_sst_election_status' AND parent_object_id = OBJECT_ID(N'dbo.sst_election') AND definition LIKE N'%nominations%'

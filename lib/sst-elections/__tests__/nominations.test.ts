@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs';
+import path from 'path';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../mssqlPool', () => {
@@ -7,6 +9,7 @@ vi.mock('../../mssqlPool', () => {
 import { createBallotToken, createNominationToken, verifyBallotToken, verifyNominationToken } from '../ballotToken';
 import { changeStatus, createNomination, ElectionsUnavailableError, type NominationRow } from '../db';
 import { groupNominations, parseNominationFields } from '../nominations';
+import { ELECTION_STATUS } from '../constants';
 
 // SST committee elections, nominations stage (2026-12-22): one nomination per worker, themselves or a
 // colleague by name and area; SST reviews them grouped by person.
@@ -167,5 +170,20 @@ describe('storing a nomination', () => {
       },
     } as never;
     await expect(changeStatus(pool, 7, 'nominations')).rejects.toBeInstanceOf(ElectionsUnavailableError);
+  });
+});
+
+describe('status column width', () => {
+  // sst_election.status was NVARCHAR(10) and 'nominations' has 11 characters: the scripts must widen it.
+  it('every status fits in the column the nominations scripts leave', () => {
+    for (const env of ['TEST', 'PROD']) {
+      const script = readFileSync(
+        path.join(__dirname, '../../../prisma/manual', `2026-12-22-sst-election-nominations-${env}.sql`),
+        'utf8'
+      );
+      const width = Number(/ALTER COLUMN status NVARCHAR\((\d+)\)/.exec(script)?.[1]);
+      expect(width).toBeGreaterThan(0);
+      for (const status of Object.keys(ELECTION_STATUS)) expect(status.length).toBeLessThanOrEqual(width);
+    }
   });
 });
