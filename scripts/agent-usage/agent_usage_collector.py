@@ -75,8 +75,9 @@ CODE_OVERRIDES = {
     ('lisa', 'openclaw', 'main'): 'lisa',
     ('eva', 'openclaw', 'main'): 'eva',
     ('horus', 'strands', 'duo-strands'): 'duostrands',
+    ('horus', 'strands', 'duo-strands-b'): 'duostrands2',
 }
-STRANDS_PROFILES = {'duo-strands'}
+STRANDS_PROFILES = {'duo-strands', 'duo-strands-b'}
 ENV_SUFFIX = re.compile(r'-(prod|production|pruebas|test|testing)$')
 JOB_PREFIX = re.compile(r'^(?:zz\.flota\.)?com\.[a-z0-9]+\.')
 BRIDGE_JOB = re.compile(r'(?:puente-hilos\.|synerlink-(?:bridge|talk)-)(.+)$')
@@ -192,6 +193,13 @@ class Fleet:
         if os.path.isdir(home + '/.claude/projects'):
             self.sources.append(('claude', home + '/.claude', 'console-' + machine, 'other', None, 'background'))
 
+    def companion_owner(self, label):
+        """Strands agent of a helper job (voice, grants): its label is the one of the agent plus a suffix."""
+        for key, agent in sorted(self.agents.items(), key=lambda item: -len(item[1]['job'] or '')):
+            if key[1] == 'strands' and label.startswith(agent['job'] + '-'):
+                return key
+        return None
+
     def owner(self, name):
         """Agent that owns a bridge called `name` (a running Claude Code bot wins over openclaw)."""
         for platform in ('claude-code', 'openclaw', 'strands'):
@@ -234,6 +242,7 @@ def measure(fleet, jobs, procs, store, now):
             key = fleet.owner(ENV_SUFFIX.sub('', bridge.group(1))) if bridge else None
             if key is None and re.search(r'synerlink-bridge(-prod|-test)?$', label):
                 key = fleet.owner('main')
+            key = key or fleet.companion_owner(label)
         if key:
             owned[key] |= pids
         elif label.endswith('strands-decider'):

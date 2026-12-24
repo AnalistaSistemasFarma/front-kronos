@@ -95,6 +95,15 @@ class CollectorTest(unittest.TestCase):
         self.assertEqual((rows['b']['memBytes'], rows['b']['sharedMemBytes']), (0, 200))
         self.assertEqual((rows['gateway-x']['memBytes'], rows['gateway-x']['kind']), (400, 'shared'))
 
+    def test_strands_helpers_belong_to_their_agent(self):
+        for name in ('duo-strands', 'duo-strands-b'):
+            os.makedirs(self.home + '/.%s/claude-config' % name)
+        jobs = {'com.horus.duo-strands': 1, 'com.horus.duo-strands-b': 2, 'com.horus.duo-strands-voice': 3}
+        fleet = c.Fleet('horus', jobs, self.home)
+        self.assertEqual(set(fleet.agents), {('duostrands', 'strands'), ('duostrands2', 'strands')})
+        self.assertEqual(fleet.companion_owner('com.horus.duo-strands-voice'), ('duostrands', 'strands'))
+        self.assertIsNone(fleet.companion_owner('com.horus.other'))
+
 
 if __name__ == '__main__':
     unittest.main()
