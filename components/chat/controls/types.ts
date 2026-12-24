@@ -1,4 +1,5 @@
 import type { Catalog, ControlRule } from '../../../lib/agent-controls/engine';
+import type { LinkState } from '../../../lib/agent-controls/link-rules';
 import type { MemoryState } from '../../../lib/agent-controls/memory-rules';
 
 export interface AgentControls {
@@ -28,6 +29,7 @@ export interface ControlsData {
   canManage: boolean;
   /** Null: the shared memory is not installed here. */
   memory?: MemoryState | null;
+  links?: LinkState | null;
 }
 
 export class ControlsRequestError extends Error {

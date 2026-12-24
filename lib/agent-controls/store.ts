@@ -218,10 +218,10 @@ export async function signedControls(code: string, agentKey: string): Promise<{ 
   const rules = (await listRules(row.idAgent)).map(({ id, person, target_kind, target, company, access, effect, ends_at }) => ({
     id, person, target_kind, target, company, access, effect, ends_at,
   }));
-  const { grantsFor } = await import('./memory-store');
-  const memory = await grantsFor(row.idAgent);
+  const [{ grantsFor }, { linksFor }] = await Promise.all([import('./memory-store'), import('./link-store')]);
+  const [memory, links] = await Promise.all([grantsFor(row.idAgent), linksFor(row.idAgent, row.code)]);
   const payload = JSON.stringify({
-    ...(memory ? { schema_version: 3, memory } : { schema_version: 2 }), agent: row.code, revision: row.revision, updated_by: row.updatedBy, enabled: row.enabled,
+    ...(memory && links ? { schema_version: 4, memory, links } : memory ? { schema_version: 3, memory } : { schema_version: 2 }), agent: row.code, revision: row.revision, updated_by: row.updatedBy, enabled: row.enabled,
     turns_per_day: row.turnsPerDay, decider_enabled: row.deciderEnabled, rules,
   });
   return { payload, signature: createHmac('sha256', agentKey).update(payload, 'utf8').digest('hex') };
@@ -234,6 +234,8 @@ export interface RuntimeReport {
   blocks: Array<{ day: string; person: string; tool: string; company: string; rule: string; attempts: number }>;
   /** How many times the agent read the memory of another agent or of a space. */
   memoryReads?: Array<{ day: string; place: string; reads: number }>;
+  /** Requests between agents by link. */
+  linkCalls?: Array<{ day: string; link: number; answered: number; refused: number }>;
 }
 
 /** The runtime tells which version it applies, what it can do and what it refused. Counts only, never content. */

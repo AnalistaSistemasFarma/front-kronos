@@ -9,6 +9,7 @@ import { EFFECT_COLOR, EFFECT_LABEL, formatMoment, ruleSentence } from '../../..
 import { BasePolicyList, basePeople } from './BasePolicyList';
 import { CompanyGrid } from './CompanyGrid';
 import { ConnectionsCard, NotConnectedCard, OtherConnectionsCard } from './ConnectionsCard';
+import { LinksCard } from './LinksCard';
 import { MemoryCard } from './MemoryCard';
 import { HistoryPanel } from './HistoryPanel';
 import { RuleDialog } from './RuleDialog';
@@ -116,6 +117,7 @@ export default function AgentControlsView() {
         {catalog?.connections && <ConnectionsCard connections={catalog.connections} switches={switches} />}
         {catalog?.not_connected && <NotConnectedCard names={catalog.not_connected} />}
         {data?.memory && <MemoryCard key={`memory-${data.agent.code}`} data={data} memory={data.memory} onSaved={load} />}
+        {data?.links && <LinksCard key={`links-${data.agent.code}`} data={data} state={data.links} onSaved={load} />}
         {data && (
           <SimpleGrid cols={{ base: 1, md: 2 }}>
             <SettingsCard key={`${data.agent.code}-${data.agent.revision}`} agent={data.agent} canManage={data.canManage} onSaved={() => void load()} />

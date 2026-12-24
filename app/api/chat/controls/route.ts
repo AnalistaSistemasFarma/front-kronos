@@ -2,6 +2,8 @@ import { getServerSession } from 'next-auth';
 import { NextResponse } from 'next/server';
 import { getAgentControlsAccess, type AgentControlsAccess } from '../../../../lib/agent-controls/access';
 import { blockingRule, evaluate, SWITCH_REASON, switchRules, TURNS_MAX, validateRule } from '../../../../lib/agent-controls/engine';
+import { validateLink } from '../../../../lib/agent-controls/link-rules';
+import { createLink, endLink, readLinks } from '../../../../lib/agent-controls/link-store';
 import { isAccess, validateLoan, validateSpace } from '../../../../lib/agent-controls/memory-rules';
 import { createLoan, createSpace, endLoan, readMemory, setMember } from '../../../../lib/agent-controls/memory-store';
 import {
@@ -32,6 +34,8 @@ const fail = (error: string, status: number, extra: object = {}) => NextResponse
  *   action "memory-member"   { space, access: read | write | null, confirmed? }   the agent enters, changes or leaves
  *   action "memory-loan"     { borrower, topics, access, endsAt, reason, confirmed? }   the agent lends
  *   action "memory-loan-end" { id }
+ *   action "link-add"        { to, areas, companies, mode, maxPerDay, endsAt, reason, confirmed? }   the agent may ask another one
+ *   action "link-end"        { id }
  * Anything that gives access back needs confirmed: true.
  */
 async function requireAgentControlsAccess(): Promise<(AgentControlsAccess & { email: string }) | NextResponse> {
@@ -87,8 +91,8 @@ export async function GET(request: Request) {
     const code = query.get('agent');
     if (!code) return NextResponse.json({ agents: (await listControls(who.companyIds)).map(({ code, name, enabled }) => ({ code, name, enabled })), canManage: who.canManage }, NO_STORE);
     const agent = await findControls(code, who.companyIds);
-    const [rules, history, people, memory] = await Promise.all([listRules(agent.idAgent), listHistory(agent.idAgent), who.canManage ? listPeople() : [], readMemory(agent.idAgent)]);
-    return NextResponse.json({ agent, rules, ...history, people, memory, canManage: who.canManage }, NO_STORE);
+    const [rules, history, people, memory, links] = await Promise.all([listRules(agent.idAgent), listHistory(agent.idAgent), who.canManage ? listPeople() : [], readMemory(agent.idAgent), readLinks(agent.idAgent)]);
+    return NextResponse.json({ agent, rules, ...history, people, memory, links, canManage: who.canManage }, NO_STORE);
   } catch (error) {
     return failure(error);
   }
@@ -112,6 +116,20 @@ export async function POST(request: Request) {
     if (typeof body.action === 'string' && body.action.startsWith('memory-')) {
       const failed = await changeMemory(agent.idAgent, agent.code, body, actor);
       return failed ?? NextResponse.json({ ok: true }, NO_STORE);
+    }
+    if (body.action === 'link-add') {
+      const state = await readLinks(agent.idAgent);
+      if (!state) return fail('Los enlaces entre agentes todavía no están instalados en este ambiente.', 503);
+      const link = validateLink(agent.code, state.targets, body);
+      if ('error' in link) return fail(link.error, 400);
+      if (body.confirmed !== true) return needsConfirmation('Este agente podrá preguntarle a otro. Confírmelo.');
+      await createLink(agent.idAgent, link.value, actor);
+      return NextResponse.json({ ok: true }, NO_STORE);
+    }
+    if (body.action === 'link-end') {
+      if (!Number.isInteger(body.id)) return fail('Solicitud no válida.', 400);
+      await endLink(agent.idAgent, Number(body.id), actor);
+      return NextResponse.json({ ok: true }, NO_STORE);
     }
     const revision = Number(body.revision);
     if (!Number.isInteger(revision)) return fail('Falta la versión de los controles.', 400);

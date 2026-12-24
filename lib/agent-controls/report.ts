@@ -48,5 +48,9 @@ export function validateReport(body: unknown): RuntimeReport | null {
   const reads = body.memoryReads === undefined || (Array.isArray(body.memoryReads) && body.memoryReads.every(
     (r) => isRecord(r) && /^\d{4}-\d{2}-\d{2}$/.test(String(r.day)) && isText(r.place, 120) && Number.isInteger(r.reads) && Number(r.reads) > 0
   ));
-  return blocks && reads ? (body as unknown as RuntimeReport) : null;
+  const count = (n: unknown) => Number.isInteger(n) && Number(n) >= 0;
+  const calls = body.linkCalls === undefined || (Array.isArray(body.linkCalls) && body.linkCalls.every(
+    (c) => isRecord(c) && /^\d{4}-\d{2}-\d{2}$/.test(String(c.day)) && count(c.link) && count(c.answered) && count(c.refused)
+  ));
+  return blocks && reads && calls ? (body as unknown as RuntimeReport) : null;
 }

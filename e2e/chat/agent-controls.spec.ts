@@ -16,6 +16,10 @@ const MEMORY = {
   loans: [{ id: 1, owner: 'other', ownerName: 'Otro agente', borrower: 'demo', borrowerName: 'Agente demo', topics: ['cierre-mensual'], access: 'read', reason: 'Prueba', endsAt: '2099-01-01T00:00:00.000Z', createdBy: ADMIN.email }],
   agents: [{ code: 'demo', name: 'Agente demo' }, { code: 'other', name: 'Otro agente' }],
 };
+const LINKS = {
+  links: [{ id: 1, from: 'demo', fromName: 'Agente demo', to: 'other', toName: 'Otro agente', areas: ['erp'], companies: ['OLP'], mode: 'query', maxPerDay: 50, reason: 'Prueba', endsAt: '2099-01-01T00:00:00.000Z', createdBy: ADMIN.email, answered: 3, refused: 1 }],
+  targets: [{ code: 'other', name: 'Otro agente', areas: [{ id: 'erp', label: 'ERP' }], companies: ['OLP'] }],
+};
 const published = {
   ...catalog,
   groups: catalog.groups.map((g) => (g.id === 'erp' ? { ...g, no_connector: ['GSS'] } : g)),
@@ -44,7 +48,7 @@ async function simulate(page: Page, canManage = true) {
       };
       const history = saved.map((after, i) => ({ id: i, revision: i + 2, action: 'rule-added', before: null, after, changed_by: ADMIN.email, changed_at: now }));
       const blocks = [{ day: '2026-12-23', person: OWNER, tool: catalog.tools[0].name, company: 'none', rule_name: 'default-deny', attempts: 2, last_at: now }];
-      return r.fulfill({ json: { agent, rules, history, blocks, people: [{ email: OWNER, name: 'Owner' }], memory: MEMORY, canManage } });
+      return r.fulfill({ json: { agent, rules, history, blocks, people: [{ email: OWNER, name: 'Owner' }], memory: MEMORY, links: LINKS, canManage } });
     }
     const body = r.request().postDataJSON();
     if (body.action === 'test') return r.fulfill({ json: { answer: evaluate(catalog, rules, body), enabled: true } });
@@ -82,6 +86,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     await expect(page.getByTestId('agent-connections')).toContainText('Sitio de prueba');
     await expect(page.getByTestId('agent-memory-mode')).toHaveText('Memoria prestada');
     await expect(page.getByTestId('agent-memory-loan')).toContainText('Recibe de Otro agente: cierre-mensual');
+    await expect(page.getByTestId('agent-link-use')).toContainText('3 respondidas, 1 rechazadas');
     await expect(page.getByTestId('agent-not-connected')).toContainText('No conectado');
     await expect(page.getByTestId('agent-other-connections')).toContainText('Sin límite por sitio');
     await page.screenshot({ path: info.outputPath(`${name}-page.png`), fullPage: true });
@@ -134,4 +139,5 @@ test('agent controls: the assignable permission only looks', async ({ page, cont
   await expect(page.getByTestId('agent-rule-new')).toHaveCount(0);
   await expect(page.getByTestId('agent-other-connections')).toHaveCount(0);
   await expect(page.getByTestId('agent-memory-loan-end')).toHaveCount(0);
+  await expect(page.getByTestId('agent-link-end')).toHaveCount(0);
 });
