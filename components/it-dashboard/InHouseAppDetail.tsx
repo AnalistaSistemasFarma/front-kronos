@@ -268,7 +268,7 @@ function ServersSection({ app }: { app: InHouseApp }) {
         })}
         {check ? (
           <Text size='xs' c='dimmed'>
-            Probado desde el servidor de SynerLink, dentro de la red de la compañía, a las {timeOnly.format(new Date(check.checkedAt))}. Que un puerto
+            Probado a las {timeOnly.format(new Date(check.checkedAt))} desde el servidor de SynerLink, dentro de la red de la compañía. Que un puerto
             responda aquí no significa que se vea desde Internet.
             {check.publicCheck.status === 'checked'
               ? ' También se probó la dirección pública de producción desde esta misma red: es un indicio, no una prueba desde fuera.'
