@@ -8,20 +8,30 @@ import {
   APP_ICONS,
   APP_LIMITS,
   APP_LOGO_SIDE,
+  MAX_APP_PORTS,
   MAX_APP_SERVERS,
-  formatPorts,
+  PORT_EXPOSURES,
+  PORT_LABEL_MAX,
   type AppIcon,
   type InHouseApp,
   type InHouseAppErrors,
+  type PortExposure,
 } from '../../lib/it-dashboard/inHouseApps';
 import InHouseAppIcon from './InHouseAppIcon';
+
+interface PortForm {
+  key: number;
+  port: string;
+  label: string;
+  exposure: PortExposure;
+}
 
 interface ServerForm {
   key: number;
   environment: string;
   name: string;
   host: string;
-  ports: string;
+  ports: PortForm[];
 }
 
 /** Shrinks the logo in the browser and keeps its transparency (PNG). */
@@ -82,7 +92,7 @@ export default function InHouseAppForm({
       environment: s.environment,
       name: s.name,
       host: s.host,
-      ports: formatPorts(s.ports),
+      ports: s.ports.map((p) => ({ key: nextKey.current++, port: String(p.port), label: p.label, exposure: p.exposure })),
     }))
   );
   const [errors, setErrors] = useState<InHouseAppErrors>({});
@@ -93,6 +103,9 @@ export default function InHouseAppForm({
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((cur) => ({ ...cur, [key]: value }));
   const setServer = (key: number, patch: Partial<ServerForm>) =>
     setServers((cur) => cur.map((s) => (s.key === key ? { ...s, ...patch } : s)));
+
+  const setPort = (server: ServerForm, key: number, patch: Partial<PortForm>) =>
+    setServer(server.key, { ports: server.ports.map((p) => (p.key === key ? { ...p, ...patch } : p)) });
 
   const pickLogo = async (file: File | undefined) => {
     if (!file) return;
@@ -118,7 +131,12 @@ export default function InHouseAppForm({
         body: JSON.stringify({
           ...form,
           companyId: form.companyId ? Number(form.companyId) : null,
-          servers: servers.map(({ environment, name, host, ports }) => ({ environment, name, host, ports })),
+          servers: servers.map(({ environment, name, host, ports }) => ({
+            environment,
+            name,
+            host,
+            ports: ports.map(({ port, label, exposure }) => ({ port, label, exposure })),
+          })),
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -261,7 +279,7 @@ export default function InHouseAppForm({
           variant='light'
           leftSection={<IconPlus size={14} />}
           disabled={servers.length >= MAX_APP_SERVERS}
-          onClick={() => setServers((cur) => [...cur, { key: nextKey.current++, environment: 'production', name: '', host: '', ports: '' }])}
+          onClick={() => setServers((cur) => [...cur, { key: nextKey.current++, environment: 'production', name: '', host: '', ports: [] }])}
         >
           Agregar servidor
         </Button>
@@ -298,13 +316,63 @@ export default function InHouseAppForm({
             />
             <TextInput label='Nombre del servidor' value={s.name} maxLength={120} onChange={(e) => setServer(s.key, { name: e.currentTarget.value })} />
             <TextInput label='IP o nombre de equipo' required value={s.host} onChange={(e) => setServer(s.key, { host: e.currentTarget.value })} />
-            <TextInput
-              label='Puertos'
-              placeholder='8445 Web, 3003 Proxy'
-              value={s.ports}
-              onChange={(e) => setServer(s.key, { ports: e.currentTarget.value })}
-            />
           </SimpleGrid>
+          <Text size='sm' fw={500} mt='xs'>
+            Puertos
+          </Text>
+          <Text size='xs' c='dimmed'>
+            Indique desde dónde se accede a cada puerto. SynerLink no lo deduce del número.
+          </Text>
+          <Stack gap='xs' mt={6}>
+            {s.ports.map((p) => (
+              <Group key={p.key} gap='xs' align='center'>
+                <TextInput
+                  w={84}
+                  inputMode='numeric'
+                  maxLength={5}
+                  placeholder='8445'
+                  aria-label='Número de puerto'
+                  value={p.port}
+                  onChange={(e) => setPort(s, p.key, { port: e.currentTarget.value })}
+                />
+                <TextInput
+                  style={{ flex: '1 1 130px' }}
+                  maxLength={PORT_LABEL_MAX}
+                  placeholder='Descripción'
+                  aria-label={`Descripción del puerto ${p.port}`}
+                  value={p.label}
+                  onChange={(e) => setPort(s, p.key, { label: e.currentTarget.value })}
+                />
+                <Select
+                  style={{ flex: '1 1 170px' }}
+                  aria-label={`Desde dónde se accede al puerto ${p.port}`}
+                  data={PORT_EXPOSURES.map((e) => ({ value: e.value, label: e.label }))}
+                  value={p.exposure}
+                  onChange={(v) => setPort(s, p.key, { exposure: (v ?? 'internal') as PortExposure })}
+                  allowDeselect={false}
+                  comboboxProps={COMBOBOX}
+                />
+                <ActionIcon
+                  variant='subtle'
+                  color='red'
+                  aria-label={`Quitar puerto ${p.port}`}
+                  onClick={() => setServer(s.key, { ports: s.ports.filter((x) => x.key !== p.key) })}
+                >
+                  <IconTrash size={14} />
+                </ActionIcon>
+              </Group>
+            ))}
+            <Button
+              size='compact-sm'
+              variant='subtle'
+              leftSection={<IconPlus size={14} />}
+              disabled={s.ports.length >= MAX_APP_PORTS}
+              onClick={() => setServer(s.key, { ports: [...s.ports, { key: nextKey.current++, port: '', label: '', exposure: 'internal' }] })}
+              style={{ alignSelf: 'flex-start' }}
+            >
+              Agregar puerto
+            </Button>
+          </Stack>
         </Paper>
       ))}
 

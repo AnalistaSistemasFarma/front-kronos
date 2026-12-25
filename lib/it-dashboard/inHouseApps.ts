@@ -30,9 +30,22 @@ export const APP_ICONS = [
 ] as const;
 export type AppIcon = (typeof APP_ICONS)[number]['value'];
 
+/**
+ * Who can reach a port (2026-12-24). It is declared by a person in the form, never guessed
+ * from the port number or from the port test, which runs inside the company network.
+ */
+export const PORT_EXPOSURES = [
+  { value: 'internal', label: 'Red interna', color: 'blue' },
+  { value: 'internet-tls', label: 'Internet, cifrado', color: 'teal' },
+  { value: 'internet-plain', label: 'Internet, sin cifrar', color: 'red' },
+  { value: 'undeclared', label: 'Sin declarar', color: 'gray' },
+] as const;
+export type PortExposure = (typeof PORT_EXPOSURES)[number]['value'];
+
 export interface AppPort {
   port: number;
   label: string;
+  exposure: PortExposure;
 }
 
 export interface AppServerInput {
@@ -79,7 +92,9 @@ export const APP_LOGO_MAX_CHARS = 200_000;
 export const APP_LOGO_SIDE = 160;
 export const MAX_APP_SERVERS = 20;
 export const MAX_APP_PORTS = 20;
-const PORT_LABEL_MAX = 40;
+export const PORT_LABEL_MAX = 40;
+/** Size of it_in_house_app_server.ports. */
+const PORTS_TEXT_MAX = 1000;
 
 const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/;
 const BRANCH = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/;
@@ -98,20 +113,63 @@ export function parseRepository(value: string): string | null {
   return REPOSITORY.test(clean) && !clean.includes('..') ? clean : null;
 }
 
-/** «8445 Web, 3003 Proxy» → ports with their label. Null when a part is not valid. */
+const EXPOSURE_TAG = /\s*\[(internal|internet-tls|internet-plain)\]$/;
+
+/**
+ * Stored text, `8445 Web [internet-tls], 3003 Proxy [internal]`, to ports. Records saved
+ * before the exposure existed have no tag: they are read as undeclared. Null when a part is not valid.
+ */
 export function parsePorts(value: string): AppPort[] | null {
   const out: AppPort[] = [];
   for (const part of value.split(/[,;\n]/).map((p) => p.trim()).filter(Boolean)) {
-    const digits = /^\d+/.exec(part)?.[0] ?? '';
+    const exposure = (EXPOSURE_TAG.exec(part)?.[1] ?? 'undeclared') as PortExposure;
+    const text = part.replace(EXPOSURE_TAG, '');
+    const digits = /^\d+/.exec(text)?.[0] ?? '';
     const port = Number(digits);
     if (port < 1 || port > 65535) return null;
-    const label = part.slice(digits.length).replace(/^[\s:-]+/, '').slice(0, PORT_LABEL_MAX).trim();
-    if (!out.some((p) => p.port === port)) out.push({ port, label });
+    const label = text.slice(digits.length).replace(/^[\s:-]+/, '').slice(0, PORT_LABEL_MAX).trim();
+    if (!out.some((p) => p.port === port)) out.push({ port, label, exposure });
   }
   return out.length <= MAX_APP_PORTS ? out : null;
 }
 
-export const formatPorts = (ports: AppPort[]): string => ports.map((p) => `${p.port}${p.label ? ` ${p.label}` : ''}`).join(', ');
+export const formatPorts = (ports: AppPort[]): string =>
+  ports.map((p) => `${p.port}${p.label ? ` ${p.label}` : ''}${p.exposure === 'undeclared' ? '' : ` [${p.exposure}]`}`).join(', ');
+
+/** Ports of the form, one object per row. Blank rows are skipped. */
+function validatePorts(raw: unknown): { ports: AppPort[] } | { error: string } {
+  // Text of a page opened before 2026-12-24: accepted, so its ports are not lost.
+  if (typeof raw === 'string') {
+    const parsed = parsePorts(raw);
+    return parsed ? { ports: parsed } : { error: 'revise los puertos' };
+  }
+  const ports: AppPort[] = [];
+  for (const item of Array.isArray(raw) ? raw : []) {
+    const src = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+    const digits = asText(src.port);
+    // The separators and the tag marks of the stored text cannot be part of a label.
+    const label = asText(src.label).replace(/[,;[\]\s]+/g, ' ').trim().slice(0, PORT_LABEL_MAX).trim();
+    if (!digits && !label) continue;
+    const port = /^\d{1,5}$/.test(digits) ? Number(digits) : 0;
+    if (port < 1 || port > 65535) return { error: 'escriba cada puerto con un número de 1 a 65535' };
+    if (ports.some((p) => p.port === port)) return { error: `el puerto ${port} está repetido` };
+    const exposure = PORT_EXPOSURES.find((e) => e.value === src.exposure)?.value;
+    if (!exposure) return { error: `elija desde dónde se accede al puerto ${port}` };
+    ports.push({ port, label, exposure });
+  }
+  if (ports.length > MAX_APP_PORTS) return { error: `máximo ${MAX_APP_PORTS} puertos` };
+  if (formatPorts(ports).length > PORTS_TEXT_MAX) return { error: 'use descripciones más cortas en los puertos' };
+  return { ports };
+}
+
+export type PublicWarning = 'internal-answers' | 'undeclared-answers';
+
+/** Compares what was declared with the answer of the public address. No answer proves nothing. */
+export function publicWarning(exposure: PortExposure, answersInPublic: boolean): PublicWarning | null {
+  if (!answersInPublic) return null;
+  if (exposure === 'internal') return 'internal-answers';
+  return exposure === 'undeclared' ? 'undeclared-answers' : null;
+}
 
 export type InHouseAppErrors = Partial<Record<keyof InHouseAppInput, string>>;
 export type InHouseAppValidation = { ok: true; value: InHouseAppInput } | { ok: false; errors: InHouseAppErrors };
@@ -127,14 +185,14 @@ function validateServers(raw: unknown): { servers: AppServerInput[] } | { error:
     if (!environment) return { error: `${where}: elija el ambiente` };
     const host = asText(src.host).toLowerCase();
     if (!isValidHost(host)) return { error: `${where}: escriba una IP o un nombre de equipo válido` };
-    const ports = parsePorts(asText(src.ports));
-    if (!ports) return { error: `${where}: revise los puertos. Ejemplo: 8445 Web, 3003 Proxy` };
-    servers.push({ environment, name: asText(src.name).slice(0, 120) || host, host, ports });
+    const ports = validatePorts(src.ports);
+    if ('error' in ports) return { error: `${where}: ${ports.error}` };
+    servers.push({ environment, name: asText(src.name).slice(0, 120) || host, host, ports: ports.ports });
   }
   return { servers };
 }
 
-/** Body of POST / PUT. The ports of each server arrive as text. */
+/** Body of POST / PUT. */
 export function validateInHouseApp(body: unknown): InHouseAppValidation {
   const src = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
   const errors: InHouseAppErrors = {};

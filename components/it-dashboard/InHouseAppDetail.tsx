@@ -4,8 +4,9 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Alert, Anchor, Badge, Button, Grid, Group, Loader, Paper, Progress, SegmentedControl, Skeleton, Stack, Text, Title } from '@mantine/core';
 import { IconAlertCircle, IconArrowLeft, IconEdit, IconExternalLink, IconPlugConnected, IconTrash } from '@tabler/icons-react';
 import type { GithubActivity, GithubRun, GithubStack } from '../../lib/it-dashboard/githubActivity';
-import { APP_ENVIRONMENTS, type AppPort, type InHouseApp } from '../../lib/it-dashboard/inHouseApps';
+import { APP_ENVIRONMENTS, PORT_EXPOSURES, publicWarning, type AppPort, type InHouseApp, type PublicWarning } from '../../lib/it-dashboard/inHouseApps';
 import type { PortState } from '../../lib/it-dashboard/nocPorts';
+import type { PublicCheck } from '../../lib/it-dashboard/publicPorts';
 import InHouseAppIcon from './InHouseAppIcon';
 
 /** The changes are read again at this pace while the window is visible. */
@@ -19,10 +20,9 @@ const RUN_STATE: Record<GithubRun['state'], { label: string; color: string }> = 
   failure: { label: 'Falló', color: 'red' },
   cancelled: { label: 'Cancelado', color: 'gray' },
 };
-const PORT_STATE: Record<PortState, { label: string; color: string }> = {
-  open: { label: 'Abierto', color: 'teal' },
-  closed: { label: 'Cerrado', color: 'red' },
-  'no-answer': { label: 'Sin respuesta', color: 'orange' },
+const PUBLIC_WARNING: Record<PublicWarning, string> = {
+  'internal-answers': 'Declarado como red interna, pero este número de puerto responde en la dirección pública. Revise si es el mismo servicio.',
+  'undeclared-answers': 'Este número de puerto responde en la dirección pública. Declare desde dónde se accede.',
 };
 
 const dateTime = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Bogota' });
@@ -144,13 +144,61 @@ function StackSections({ app }: { app: InHouseApp }) {
   );
 }
 
-type PortCheck = { servers: Array<{ id: number; ports: Array<AppPort & { state: PortState }> }>; checkedAt: string };
+type PortCheck = {
+  servers: Array<{ id: number; ports: Array<AppPort & { state: PortState }> }>;
+  publicCheck: PublicCheck;
+  checkedAt: string;
+};
+
+/** The exposure is what a person declared; the answer is only the result of the internal test. */
+function PortRow({ port, state, checking, answersInPublic }: { port: AppPort; state?: PortState; checking: boolean; answersInPublic: boolean }) {
+  const exposure = PORT_EXPOSURES.find((e) => e.value === port.exposure) ?? PORT_EXPOSURES[3];
+  const warning = publicWarning(port.exposure, answersInPublic);
+  return (
+    <div>
+      <Group gap='xs' justify='space-between'>
+        <Text size='xs' style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+          <b>{port.port}</b> {port.label}
+        </Text>
+        <Group gap={6} wrap='nowrap' ml='auto'>
+          <Badge size='sm' tt='none' variant={port.exposure === 'internet-plain' ? 'filled' : port.exposure === 'undeclared' ? 'default' : 'light'} color={exposure.color}>
+            {exposure.label}
+          </Badge>
+          {state ? (
+            <Badge size='sm' tt='none' variant='dot' color={state === 'open' ? 'teal' : 'gray'}>
+              {state === 'open' ? 'Responde' : 'No responde'}
+            </Badge>
+          ) : checking ? (
+            <Loader size={12} />
+          ) : null}
+        </Group>
+      </Group>
+      {port.exposure === 'internet-plain' ? (
+        <Text size='xs' c='red'>
+          Se accede desde Internet sin cifrado. Publíquelo con HTTPS.
+        </Text>
+      ) : null}
+      {warning ? (
+        <Text size='xs' c='orange'>
+          {PUBLIC_WARNING[warning]}
+        </Text>
+      ) : null}
+    </div>
+  );
+}
 
 function ServersSection({ app }: { app: InHouseApp }) {
   const [check, setCheck] = useState<PortCheck | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const hasPorts = app.servers.some((s) => s.ports.length);
+  const answering: number[] = check?.publicCheck.answering ?? [];
+  // A port published by one production server explains the public answer for the others.
+  const internetPorts = new Set(
+    app.servers
+      .filter((s) => s.environment === 'production')
+      .flatMap((s) => s.ports.filter((p) => p.exposure.startsWith('internet')).map((p) => p.port))
+  );
 
   const run = useCallback(async () => {
     setChecking(true);
@@ -204,31 +252,29 @@ function ServersSection({ app }: { app: InHouseApp }) {
                   </Text>
                 ) : null}
               </Group>
-              <Stack gap={4}>
-                {s.ports.map((p) => {
-                  const state = states?.find((x) => x.port === p.port)?.state;
-                  return (
-                    <Group key={p.port} gap='xs' justify='space-between' wrap='nowrap'>
-                      <Text size='xs'>
-                        <b>{p.port}</b> {p.label}
-                      </Text>
-                      {state ? (
-                        <Badge size='xs' variant='light' color={PORT_STATE[state].color}>
-                          {PORT_STATE[state].label}
-                        </Badge>
-                      ) : checking ? (
-                        <Loader size={12} />
-                      ) : null}
-                    </Group>
-                  );
-                })}
+              <Stack gap={6}>
+                {s.ports.map((p) => (
+                  <PortRow
+                    key={p.port}
+                    port={p}
+                    state={states?.find((x) => x.port === p.port)?.state}
+                    checking={checking}
+                    answersInPublic={s.environment === 'production' && !internetPorts.has(p.port) && answering.includes(p.port)}
+                  />
+                ))}
               </Stack>
             </Paper>
           );
         })}
         {check ? (
           <Text size='xs' c='dimmed'>
-            Probado desde el servidor de SynerLink a las {timeOnly.format(new Date(check.checkedAt))}
+            Probado desde el servidor de SynerLink, dentro de la red de la compañía, a las {timeOnly.format(new Date(check.checkedAt))}. Que un puerto
+            responda aquí no significa que se vea desde Internet.
+            {check.publicCheck.status === 'checked'
+              ? ' También se probó la dirección pública de producción desde esta misma red: es un indicio, no una prueba desde fuera.'
+              : check.publicCheck.status === 'not-public'
+                ? ' No se comparó con la dirección pública: desde esta red, la dirección web no lleva a Internet.'
+                : ''}
           </Text>
         ) : null}
       </Stack>
