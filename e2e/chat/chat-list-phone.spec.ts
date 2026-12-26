@@ -244,6 +244,34 @@ test.describe('phone', () => {
     await expect(page.getByTestId('chat-options')).toBeVisible();
   });
 
+  // The chat writes its address without navigating (history.replaceState); that must never cancel the tap on «Inicio».
+  for (const delay of [0, 1500]) {
+    test(`«Inicio» leaves the chat every time (server delay ${delay} ms)`, async ({ page }) => {
+      test.setTimeout(90_000);
+      await open(page);
+      await page.route(/\/process\?_rsc=/, async (r) => {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        await r.continue();
+      });
+      const bar = page.getByTestId('phone-tab-bar');
+      for (let round = 0; round < 4; round++) {
+        // Even rounds: from the list, touched just before. Odd rounds: right after closing a conversation.
+        if (round % 2 === 0) {
+          await page.getByRole('tablist', { name: 'Tipos de chat' }).getByRole('tab', { name: /^Grupos/ }).click();
+        } else {
+          await page.goto('/process/chat/persona/201');
+          await page.getByRole('button', { name: 'Volver a las carpetas' }).click();
+        }
+        await bar.getByTestId('header-inicio').click();
+        await expect(page).toHaveURL(/\/process$/);
+        await expect(bar.getByTestId('header-inicio')).toHaveAttribute('aria-current', 'page');
+        await expect(page.getByTestId('chat-options')).toHaveCount(0);
+        await bar.getByRole('link', { name: /^Chat/ }).click();
+        await expect(page.getByTestId('chat-options')).toBeVisible();
+      }
+    });
+  }
+
   test('the theme switch is in the profile menu', async ({ page }) => {
     await open(page);
     await page.getByRole('button', { name: 'Menú de usuario' }).click();
