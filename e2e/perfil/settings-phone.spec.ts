@@ -16,7 +16,6 @@ const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
 const assistant = (code: string, displayName: string, motivo: string, avatarVersion: number | null) => ({ code, displayName, avatarUrl: null, avatarVersion, motivo, config: null });
 
 const API: Record<string, unknown> = {
-  '/api/profile': { user: { ...USER, image: null, createdAt: '2026-01-01T00:00:00Z' } },
   '/api/passkeys': {
     passkeys: [
       { id: 1, name: 'Celular personal con un nombre larguísimo de dispositivo', deviceType: 'multiDevice', backedUp: true, createdAt: '2026-01-01T12:00:00Z', lastUsedAt: '2026-12-01T12:00:00Z' },
@@ -35,13 +34,14 @@ const API: Record<string, unknown> = {
   },
 };
 
-async function openSettings(page: Page, dark = false) {
+async function openSettings(page: Page, dark = false, image: string | null = null) {
   const scheme = dark ? 'dark' : 'light';
   await hideDevOverlay(page);
   await page.addInitScript((mode) => localStorage.setItem('theme', mode), scheme);
   await page.route('**/api/**', (r) => {
     const { pathname } = new URL(r.request().url());
     if (pathname === '/api/auth/session') return r.fulfill({ json: { user: { ...USER, colorScheme: scheme }, expires: '2099-01-01T00:00:00Z' } });
+    if (pathname === '/api/profile') return r.fulfill({ json: { user: { ...USER, image, createdAt: '2026-01-01T00:00:00Z' } } });
     return pathname in API ? r.fulfill({ json: API[pathname] }) : r.fulfill({ status: 404, json: {} });
   });
   await page.goto('/process');
@@ -145,6 +145,27 @@ test.describe('Settings window on phones', () => {
       await expect(row).toHaveAttribute('data-more-start');
       await expect(row).not.toHaveAttribute('data-more-end');
       await expect(row.getByRole('button', { name: 'Página de inicio' })).toBeInViewport({ ratio: 1 });
+    });
+
+    test('the photo field never shows the internal path and saving keeps the photo', async ({ page }) => {
+      const dialog = await openSettings(page, false, '/api/avatar/user/u-1?v=1700000000000');
+      const field = dialog.getByLabel('Foto de Perfil (URL)');
+      await expect(field).toHaveValue('');
+      await expect(dialog.getByText('Foto actual', { exact: true })).toBeVisible();
+      if (SHOTS) {
+        mkdirSync(SHOTS, { recursive: true });
+        await page.screenshot({ path: `${SHOTS}/account-photo.png` });
+      }
+      const save = async () => {
+        const request = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/api/profile'));
+        await dialog.getByRole('button', { name: 'Guardar Cambios' }).tap();
+        return (await request).postData() ?? '';
+      };
+      expect(await save()).not.toContain('name="image"');
+      await field.fill('https://example.com/photo.png');
+      const body = await save();
+      expect(body).toContain('name="image"');
+      expect(body).toContain('https://example.com/photo.png');
     });
 
     test('with the keyboard open the save button can be scrolled above it', async ({ page }) => {

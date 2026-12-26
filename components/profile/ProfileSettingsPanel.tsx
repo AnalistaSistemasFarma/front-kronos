@@ -40,6 +40,7 @@ import {
 } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import { useUiPreference } from '../ui/useUiPreference';
+import { changedPhotoUrl, externalPhotoUrl } from '../../lib/profile/photoUrl';
 import { PREF_COMPANY_COLORS } from '../../lib/ui/preferences';
 import { useTheme } from '../providers';
 import StartPageSection from './StartPageSection';
@@ -68,7 +69,8 @@ interface UserProfile {
 interface FormData {
   name: string;
   email: string;
-  image: string | null;
+  /** Text of the photo URL field: only an external URL, never the internal path of the avatar. */
+  image: string;
 }
 
 interface PasswordFormData {
@@ -158,7 +160,7 @@ export default function ProfileSettingsPanel({
           setFormData({
             name: data.user.name || '',
             email: data.user.email,
-            image: data.user.image || '',
+            image: externalPhotoUrl(data.user.image),
           });
         } else {
           setErrorMessage('Error al cargar el perfil');
@@ -185,17 +187,22 @@ export default function ProfileSettingsPanel({
 
   const handleProfileSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
     setErrorMessage('');
     setSuccessMessage('');
+    // Without the image field the server leaves the photo as it is.
+    const newPhoto = changedPhotoUrl(formData.image, profile?.image);
+    if (newPhoto && !externalPhotoUrl(newPhoto)) {
+      setErrorMessage('Por favor ingresa una URL válida');
+      scrollContentTop();
+      return;
+    }
+    setSaving(true);
 
     try {
       const submitData = new FormData();
       submitData.append('name', formData.name);
       submitData.append('email', formData.email);
-      if (formData.image) {
-        submitData.append('image', formData.image);
-      }
+      if (newPhoto) submitData.append('image', newPhoto);
 
       const response = await fetch('/api/profile', {
         method: 'PUT',
@@ -205,6 +212,7 @@ export default function ProfileSettingsPanel({
       if (response.ok) {
         const data = await response.json();
         setProfile(data.user);
+        setFormData((prev) => ({ ...prev, image: externalPhotoUrl(data.user.image) }));
         setSuccessMessage('Perfil actualizado exitosamente');
         if (
           data.user.name !== session?.user?.name ||
@@ -271,26 +279,6 @@ export default function ProfileSettingsPanel({
     }
   };
 
-  const validateImageUrl = (url: string): string | null => {
-    if (!url) return null;
-    try {
-      new URL(url);
-      return null;
-    } catch {
-      return 'Por favor ingresa una URL válida';
-    }
-  };
-
-  const handleImageChange = (url: string) => {
-    const error = validateImageUrl(url);
-    if (error) {
-      setErrorMessage(error);
-      return;
-    }
-    setFormData({ ...formData, image: url });
-    setErrorMessage('');
-  };
-
   // The result goes on top (colored alert) and as a toast, so it does not depend on the scroll.
   const showResult = (r: ActionResult) => {
     if (r.tipo === 'ok') {
@@ -306,7 +294,7 @@ export default function ProfileSettingsPanel({
   };
 
   const applyImage = async (image: string | null) => {
-    setFormData((prev) => ({ ...prev, image: image ?? '' }));
+    setFormData((prev) => ({ ...prev, image: externalPhotoUrl(image) }));
     setProfile((prev) => (prev ? { ...prev, image } : prev));
     // Refresh the session: the header reads the photo from the JWT.
     await update();
@@ -320,7 +308,6 @@ export default function ProfileSettingsPanel({
       const submitData = new FormData();
       submitData.append('name', formData.name);
       submitData.append('email', formData.email);
-      if (formData.image) submitData.append('image', formData.image);
       submitData.append('themePalette', nextPalette);
       submitData.append('colorScheme', nextColorScheme);
       submitData.append('uiFont', nextFont);
@@ -386,18 +373,26 @@ export default function ProfileSettingsPanel({
             <form onSubmit={handleProfileSubmit}>
               <Stack gap='md'>
                 <Group align='center' gap='md'>
-                  <Avatar src={formData.image || profile?.image} alt={profile?.name || 'Perfil'} size='xl' />
+                  <Stack gap={4} align='center'>
+                    <Avatar src={externalPhotoUrl(formData.image) || profile?.image} alt={profile?.name || 'Perfil'} size='xl' />
+                    {profile?.image && (
+                      <Text size='xs' c='dimmed'>
+                        {changedPhotoUrl(formData.image, profile.image) ? 'Foto nueva' : 'Foto actual'}
+                      </Text>
+                    )}
+                  </Stack>
                   <div className={styles.photoField}>
                     <TextInput
                       label='Foto de Perfil (URL)'
                       placeholder='Ingresa la URL de tu imagen'
-                      value={formData.image || ''}
-                      onChange={(e) => handleImageChange(e.target.value)}
+                      inputMode='url'
+                      value={formData.image}
+                      onChange={(e) => setFormData({ ...formData, image: e.target.value })}
                       size='sm'
                       leftSection={<IconUpload size={16} />}
                     />
                     <Text size='xs' c='dimmed' mt={4}>
-                      Ingresa una URL válida de imagen
+                      {profile?.image ? 'Déjalo vacío para conservar la foto actual' : 'Ingresa una URL válida de imagen'}
                     </Text>
                   </div>
                 </Group>
