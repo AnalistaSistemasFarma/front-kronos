@@ -4,9 +4,10 @@ import { Accordion, Alert, Badge, Button, Card, Group, Select, SimpleGrid, Stack
 import { IconArrowLeft } from '@tabler/icons-react';
 import { useState } from 'react';
 import toast from 'react-hot-toast';
-import { CATALOG, COMPANIES, decide, EFFECTS } from '../../../lib/agent-access/engine';
+import { CATALOG, decide, EFFECTS } from '../../../lib/agent-access/engine';
 import { EFFECT_TINT, EFFECT_WORD, originText, RUNTIMES, TEMPLATES } from '../../../lib/agent-access/rules';
 import type { AccessAgent } from '../../../lib/agent-access/store';
+import { companyLabel } from '../../../lib/agent-controls/wording';
 import { ProposalList, RuleList } from './AccessLists';
 import { enforcement, postAccess, type AccessData } from './types';
 
@@ -16,7 +17,7 @@ const KIND = { read: 'Leer', write: 'Escribir o crear', external: 'Sale de la co
 export function AgentAccess({ agent, data, onBack, onSaved }: { agent: AccessAgent; data: AccessData; onBack: () => void; onSaved: () => Promise<void> }) {
   const people = [...new Set([agent.owner, ...agent.users].filter((p): p is string => Boolean(p)))];
   const [person, setPerson] = useState<string | null>(people[0] ?? null);
-  const [company, setCompany] = useState<string>(agent.companies[0] ?? COMPANIES[0]);
+  const [company, setCompany] = useState<string>(agent.companies[0] ?? data.companies[0]);
   const [profile, setProfile] = useState({ template: agent.template, area: agent.area ?? '', runtime: agent.runtime });
   const [asking, setAsking] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -100,7 +101,7 @@ export function AgentAccess({ agent, data, onBack, onSaved }: { agent: AccessAge
           <Select label='Tipo' data={Object.entries(RUNTIMES).map(([value, label]) => ({ value, label }))} value={profile.runtime} onChange={(v) => v && setProfile({ ...profile, runtime: v })} allowDeselect={false} />
         </SimpleGrid>
         <Text size='xs' c='dimmed' mt='sm' style={{ overflowWrap: 'anywhere' }}>
-          Dueño: {agent.owner ?? 'sin registrar'} · Personas autorizadas: {agent.users.length} · Empresas: {agent.companies.join(', ') || 'ninguna'}
+          Dueño: {agent.owner ?? 'sin registrar'} · Personas autorizadas: {agent.users.length} · Empresas: {agent.companies.map(companyLabel).join(', ') || 'ninguna'}
         </Text>
         {changed && (
           <Group justify='flex-end' mt='sm'>
@@ -127,7 +128,7 @@ export function AgentAccess({ agent, data, onBack, onSaved }: { agent: AccessAge
           )}
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
             <Select label='Cuando escribe' data={people} value={person} onChange={setPerson} allowDeselect={false} placeholder='Sin personas autorizadas' data-testid='access-person' />
-            <Select label='Datos de la empresa' data={COMPANIES} value={company} onChange={(v) => v && setCompany(v)} allowDeselect={false} data-testid='access-company' />
+            <Select label='Datos de la empresa' data={data.companies.map((c) => ({ value: c, label: companyLabel(c) }))} value={company} onChange={(v) => v && setCompany(v)} allowDeselect={false} data-testid='access-company' />
           </SimpleGrid>
           <Accordion variant='separated' multiple>
             {CATALOG.areas.map((area) => {
