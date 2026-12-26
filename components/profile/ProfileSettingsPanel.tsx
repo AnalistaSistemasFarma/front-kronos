@@ -40,6 +40,7 @@ import {
 } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import { useUiPreference } from '../ui/useUiPreference';
+import { instanceBrand } from '../../lib/brand/config';
 import { PREF_COMPANY_COLORS } from '../../lib/ui/preferences';
 import { useTheme } from '../providers';
 import StartPageSection from './StartPageSection';
@@ -51,6 +52,7 @@ import { PALETTES } from '../../lib/theme/palettes';
 import { DUO_PALETTES } from '../../lib/theme/duoPalettes';
 import { AvataresAgentesSection, MiAvatarSection } from '../avatar/ProfileAvatarSections';
 import MiFirmaGssSection from '../firma-gss/MiFirmaGssSection';
+import { useKeyboardSpace, useSectionRow } from './useSettingsPhoneLayout';
 import styles from './profileSettings.module.css';
 
 /** Result the profile sections report (ok / error message). */
@@ -124,6 +126,7 @@ export default function ProfileSettingsPanel({
   const [active, setActive] = useState<ProfileSectionKey>(initialSection);
   const [query, setQuery] = useState('');
   const contentRef = useRef<HTMLDivElement>(null);
+  const navListRef = useRef<HTMLDivElement>(null);
 
   const [loading, setLoading] = useState(true);
   const [companyColors, setCompanyColors] = useUiPreference<boolean>(PREF_COMPANY_COLORS, false);
@@ -366,6 +369,9 @@ export default function ProfileSettingsPanel({
     ).filter((group) => group.length > 0);
   }, [query]);
 
+  useSectionRow(navListRef, active, filteredGroups.flatMap((group) => group.map((s) => s.key)).join());
+  useKeyboardSpace(contentRef);
+
   const renderSection = () => {
     switch (active) {
       case 'cuenta':
@@ -382,7 +388,7 @@ export default function ProfileSettingsPanel({
               <Stack gap='md'>
                 <Group align='center' gap='md'>
                   <Avatar src={formData.image || profile?.image} alt={profile?.name || 'Perfil'} size='xl' />
-                  <div>
+                  <div className={styles.photoField}>
                     <TextInput
                       label='Foto de Perfil (URL)'
                       placeholder='Ingresa la URL de tu imagen'
@@ -693,7 +699,7 @@ export default function ProfileSettingsPanel({
                   Distinguir compañías por color en las tablas
                 </Text>
                 <Text size='xs' c='dimmed' mb='sm'>
-                  Cada fila lleva un fondo sutil con el color de su compañía (por ejemplo, morado para OLP). Se guarda
+                  Cada fila lleva un fondo sutil con el color de su compañía{instanceBrand() ? '' : ' (por ejemplo, morado para OLP)'}. Se guarda
                   en su perfil.
                 </Text>
                 <Switch
@@ -721,7 +727,7 @@ export default function ProfileSettingsPanel({
           radius='md'
           aria-label='Buscar en configuración'
         />
-        <div className={styles.navList}>
+        <div ref={navListRef} className={styles.navList}>
           {filteredGroups.map((group, index) => (
             <div key={group[0].key} className={styles.navGroup}>
               {index > 0 && <span className={styles.divider} aria-hidden />}

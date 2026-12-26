@@ -1189,7 +1189,7 @@ function ReassignmentBoard() {
                   position: 'fixed',
                   left: 12,
                   right: 12,
-                  bottom: 'calc(12px + env(safe-area-inset-bottom))',
+                  bottom: 'calc(12px + var(--phone-tab-bar-h, env(safe-area-inset-bottom, 0px)))',
                   zIndex: Z_INDEX.pageFloating,
                 }
               : { position: 'sticky', bottom: 16, zIndex: 20, marginTop: 16 }

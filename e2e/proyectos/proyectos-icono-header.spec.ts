@@ -189,7 +189,7 @@ test.describe('Icono de Proyectos · con sesión y API simulado', () => {
     await expect(icono(page)).toHaveCount(0);
   });
 
-  test('celular: hoja inferior a todo lo ancho y sin desbordar la pantalla', async ({ page }) => {
+  test('phone: a tab with its count opens the list, without a panel or side scroll', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await simular(page, 200);
     await page.goto('/process');
@@ -197,13 +197,9 @@ test.describe('Icono de Proyectos · con sesión y API simulado', () => {
     const ancho = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(ancho).toBeLessThanOrEqual(390 + 1);
     if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/celular-cabecera.png` });
-    await icono(page).click();
-    const lista = page.getByTestId('proyectos-no-leidos');
-    await expect(lista).toBeVisible();
-    const caja = await lista.boundingBox();
-    expect(caja!.width).toBeGreaterThan(380);
-    await page.waitForTimeout(400);
-    if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/celular-panel.png` });
+    await page.getByTestId('phone-tab-bar').getByTestId('header-proyectos').click();
+    await expect(page).toHaveURL(/\/process\/proyectos$/);
+    await expect(page.getByTestId('proyectos-no-leidos')).toHaveCount(0);
   });
 
   test('modo oscuro: el panel usa las superficies del tema', async ({ page }) => {

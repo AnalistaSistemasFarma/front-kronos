@@ -2,6 +2,7 @@ import type { MantineColorsTuple } from '@mantine/core';
 import { hexToHsl, hslToHex, mixHex, normalizeHex } from './colorMath';
 import { contrastRatio } from './contrast';
 import type { PaletteMode, PaletteVars } from './palettes';
+import { instanceBrand } from '../brand/config';
 
 /*
  * Two-tone palettes keep their ORIGINAL color math (2026-12-07). The free color theme moved to
@@ -68,8 +69,15 @@ export type DuoPalette = {
   pastel: string;
 };
 
+/** The soft version of the standard palette: name and colors of the installation. The stored key never changes. */
+function standardDuo(): DuoPalette {
+  const brand = instanceBrand();
+  if (!brand) return { key: 'duo-gss', label: 'GSS suave', accent: '#1f3a8a', pastel: '#e4eaf8' };
+  return { key: 'duo-gss', label: `${brand.name} suave`, accent: brand.colors.primary, pastel: mixHex('#ffffff', brand.colors.primary, 0.12) };
+}
+
 export const DUO_PALETTES: DuoPalette[] = [
-  { key: 'duo-gss', label: 'GSS suave', accent: '#1f3a8a', pastel: '#e4eaf8' },
+  standardDuo(),
   { key: 'duo-cielo', label: 'Cielo', accent: '#1d5fa8', pastel: '#e1eefa' },
   { key: 'duo-lavanda', label: 'Lavanda', accent: '#5b3fa8', pastel: '#ece6f8' },
   { key: 'duo-ciruela', label: 'Ciruela', accent: '#6b2a6e', pastel: '#f3e4f3' },

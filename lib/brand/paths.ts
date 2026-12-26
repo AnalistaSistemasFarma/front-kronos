@@ -31,3 +31,15 @@ export const BRAND_TEXT_PATHS: ReadonlySet<string> = new Set(['/sw.js', '/offlin
 export function isBrandPath(pathname: string): boolean {
   return Object.hasOwn(BRAND_IMAGE_PATHS, pathname) || BRAND_TEXT_PATHS.has(pathname);
 }
+
+/** middleware.ts sets this header on the request when the installation has a brand. From outside it only gives the same public file. */
+export const BRAND_HEADER = 'x-instance-brand';
+
+/** Rules of next.config.ts. */
+export function brandRewrites() {
+  return [...Object.keys(BRAND_IMAGE_PATHS), ...BRAND_TEXT_PATHS].map((source) => ({
+    source,
+    has: [{ type: 'header' as const, key: BRAND_HEADER, value: '1' }],
+    destination: `/api/instance-brand?asset=${source}`,
+  }));
+}

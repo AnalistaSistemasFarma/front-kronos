@@ -359,7 +359,7 @@
 .dockWrap {
   position: fixed;
   left: 50%;
-  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(18px + var(--phone-tab-bar-h, env(safe-area-inset-bottom, 0px)));
   transform: translateX(-50%);
   z-index: 250;
   width: min(calc(100vw - 24px), 640px);

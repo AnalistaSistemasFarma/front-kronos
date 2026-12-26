@@ -1,17 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { isPhoneTabRoute } from '../phoneTabBar';
+import { hasPhoneBackArrow } from '../phoneTabBar';
 
-describe('isPhoneTabRoute', () => {
-  it('is on in the main page of each tab', () => {
-    for (const path of ['/process/chat', '/process/proyectos', '/process/reuniones', '/process/correo']) {
-      expect(isPhoneTabRoute(path)).toBe(true);
+describe('hasPhoneBackArrow', () => {
+  it('is off in the page each tab opens', () => {
+    for (const path of ['/process', '/process/chat', '/process/proyectos', '/process/reuniones', '/process/correo', '/process/chat/', '', null, undefined]) {
+      expect(hasPhoneBackArrow(path)).toBe(false);
     }
-    expect(isPhoneTabRoute('/process/chat/')).toBe(true);
   });
 
-  it('is off in detail pages and other modules', () => {
-    for (const path of ['/process/chat/grupo/7', '/process/chat/horus', '/process/chat/controls', '/process/proyectos/91', '/process/proyectos/configuracion', '/process', '', null, undefined]) {
-      expect(isPhoneTabRoute(path)).toBe(false);
+  it('is off in a project, which has its own arrow', () => {
+    expect(hasPhoneBackArrow('/process/proyectos/91')).toBe(false);
+  });
+
+  it('is on in detail pages and in the other modules', () => {
+    for (const path of ['/process/chat/controls', '/process/proyectos/configuracion', '/process/salas', '/dashboard/tickets', '/profile']) {
+      expect(hasPhoneBackArrow(path)).toBe(true);
     }
   });
 });
