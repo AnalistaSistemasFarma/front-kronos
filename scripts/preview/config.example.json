@@ -1,0 +1,12 @@
+{
+  "testing": {
+    "host": "<ssh host of the testing server>",
+    "envFile": "C:\\path\\to\\front-kronos-test\\.env",
+    "database": "KRONOSDB_PRUEBAS",
+    "restrictedUser": "preview_app"
+  },
+  "qaUser": "<test account used for screenshots>",
+  "worktrees": ["/absolute/path/*", "/another/*/pattern/front-kronos"],
+  "minFreeMb": 4096,
+  "maxAppMb": 5120
+}
