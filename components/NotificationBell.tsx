@@ -46,7 +46,7 @@ import {
 import { showInAppToast } from '../lib/notifications/inAppToastStore';
 import { playMessageTone } from '../lib/chat/message-sound';
 import { BREAK_LONG_WORDS, popoverListHeight, popoverWidth } from '../lib/ui/popoverWidth';
-import css from './headerPopover.module.css';
+import css from './notificationBell.module.css';
 
 interface Notification {
   id: number;
@@ -403,7 +403,8 @@ export default function NotificationBell() {
       position='bottom-end'
       width={popoverWidth(400)}
       withArrow
-      classNames={{ arrow: css.arrow }}
+      // On phones the panel takes the whole width and its arrow would point at another icon.
+      classNames={{ arrow: 'max-md:hidden' }}
       shadow='md'
     >
       <Popover.Target>

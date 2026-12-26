@@ -29,7 +29,7 @@ function api(content: Content): Record<string, unknown> {
     '/api/formacion/pendientes': {
       // The icon only shows up with something pending.
       total: Math.max(1, COUNT[content]),
-      items: list((i) => ({ id: i, courseId: i, materialId: i, titulo: title(i), material: title(i), mensaje: LONG, divulgadoAt: NOW })),
+      items: list((i) => ({ id: i, courseId: i, materialId: i, titulo: title(i), material: title(i), mensaje: LONG, divulgadoAt: NOW })), // english-check-ignore: field names of the API
     },
     '/api/meetings/recent': {
       enabled: true,
@@ -38,7 +38,7 @@ function api(content: Content): Record<string, unknown> {
     '/api/proyectos/no-leidos': {
       noLeidos: COUNT[content],
       mensajes: COUNT[content],
-      items: list((i) => ({ idProject: i, projectName: title(i), idConversation: i, conversationTitle: title(i), agent: { code: 'one', displayName: 'Asistente' }, noLeidos: 1200, ultimo: { idMessage: i, autor: title(i), autorTipo: 'persona', fragmento: LONG, createdAt: NOW } })),
+      items: list((i) => ({ idProject: i, projectName: title(i), idConversation: i, conversationTitle: title(i), agent: { code: 'one', displayName: 'Asistente' }, noLeidos: 1200, ultimo: { idMessage: i, autor: title(i), autorTipo: 'persona', fragmento: LONG, createdAt: NOW } })), // english-check-ignore: field names of the API
     },
     '/api/correo/no-leidos': { noLeidos: 1200 },
     '/api/dashboards/acceso': { dashboards: ['venta-diaria', 'gestion-comercial', 'my-dashboards'] },

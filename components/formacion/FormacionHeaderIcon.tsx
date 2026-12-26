@@ -7,7 +7,6 @@ import { useSession } from 'next-auth/react';
 import { ActionIcon, Box, Indicator, Popover, ScrollArea, Stack, Text, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconSchool } from '@tabler/icons-react';
 import { BREAK_LONG_WORDS, popoverListHeight, popoverWidth } from '../../lib/ui/popoverWidth';
-import css from '../headerPopover.module.css';
 import { ariaPendientes, etiquetaPendientes } from '../../lib/formacion/reglas';
 
 /**
@@ -81,7 +80,7 @@ export default function FormacionHeaderIcon() {
   const etiqueta = etiquetaPendientes(total);
 
   return (
-    <Popover opened={abierto} onChange={setAbierto} width={popoverWidth(340)} position='bottom-end' shadow='md' withArrow classNames={{ arrow: css.arrow }}>
+    <Popover opened={abierto} onChange={setAbierto} width={popoverWidth(340)} position='bottom-end' shadow='md' withArrow classNames={{ arrow: 'max-md:hidden' }}>
       <Popover.Target>
         <Indicator label={etiqueta ?? undefined} size={16} disabled={!etiqueta} color='red' offset={4}>
           <Tooltip label='Formación: pendientes por ver' withArrow disabled={abierto}>

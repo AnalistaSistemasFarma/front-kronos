@@ -22,12 +22,12 @@ const API: Record<string, unknown> = {
       { id: 1, name: 'Celular personal con un nombre larguísimo de dispositivo', deviceType: 'multiDevice', backedUp: true, createdAt: '2026-01-01T12:00:00Z', lastUsedAt: '2026-12-01T12:00:00Z' },
     ],
   },
-  '/api/profile/avatar': { disponible: true, config: null },
+  '/api/profile/avatar': { disponible: true, config: null }, // english-check-ignore: field names of the API
   '/api/profile/avatar/agents': {
     agentes: [assistant('one', 'Asistente', 'responsable', 2), assistant('two', 'Asistente De Nombre Largo', 'administrador', null)],
   },
-  '/api/firma-gss/mi-firma': { disponible: true, hasSignature: true, dataUrl: PIXEL, method: 'uploaded' },
-  '/api/firma-gss/datos-sello': { disponible: true, fullName: USER.name, idDocumentType: 'CC', idNumber: '1234567890', jobTitle: 'Coordinación de aseguramiento de calidad', hasSigningLegalConsent: false },
+  '/api/firma-gss/mi-firma': { disponible: true, hasSignature: true, dataUrl: PIXEL, method: 'uploaded' }, // english-check-ignore: field names of the API
+  '/api/firma-gss/datos-sello': { disponible: true, fullName: USER.name, idDocumentType: 'CC', idNumber: '1234567890', jobTitle: 'Coordinación de aseguramiento de calidad', hasSigningLegalConsent: false }, // english-check-ignore: field names of the API
   '/api/profile/start-page': {
     available: true,
     current: null,

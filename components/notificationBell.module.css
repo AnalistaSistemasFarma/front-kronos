@@ -1,11 +1,5 @@
-/* Panels that open from the header, on phones. Desktop keeps its compact sizes. */
+/* Phone: 44px touch targets inside the notifications panel. Desktop keeps its compact sizes. */
 @media (max-width: 767px) {
-  /* The panel takes the whole width, so its arrow would point at another icon. */
-  .arrow {
-    display: none;
-  }
-
-  /* 44px touch targets. */
   .markAll {
     min-height: 44px;
     margin-block: -8px;
