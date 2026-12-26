@@ -251,3 +251,16 @@ it('the route also knows the file by the address of the browser', async () => {
   expect((await GET(new NextRequest('http://localhost/Logo_Principal.svg'))).status).toBe(200);
   expect((await GET(new NextRequest('http://localhost/etc/passwd'))).status).toBe(404);
 });
+
+it('the settings only name the installation, and the stored keys stay the same', async () => {
+  configure(ACME, FILES);
+  vi.resetModules();
+  const [{ DUO_PALETTES }, { PALETTES }, { FONTS }] = await Promise.all([import('../../theme/duoPalettes'), import('../../theme/palettes'), import('../../theme/fonts')]);
+  const [duo] = DUO_PALETTES;
+  expect([duo.key, duo.label, duo.accent]).toEqual(['duo-gss', 'Acme Robotics suave', '#f59e0b']);
+  expect(PALETTES[0]).toMatchObject({ key: 'gss', label: 'Acme Robotics' });
+  expect(JSON.stringify([DUO_PALETTES, PALETTES, FONTS].map((l) => l.map((x) => [x.label, 'hint' in x ? x.hint : ''])))).not.toMatch(/GSS|SynerLink|SAPSEND|OLP/);
+  vi.stubEnv('INSTANCE_BRAND_DIR', '');
+  vi.resetModules();
+  expect((await import('../../theme/duoPalettes')).DUO_PALETTES[0]).toEqual({ key: 'duo-gss', label: 'GSS suave', accent: '#1f3a8a', pastel: '#e4eaf8' });
+});
