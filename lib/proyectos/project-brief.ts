@@ -59,7 +59,7 @@ export async function projectBrief(idProject: number, idConversation: number): P
     prisma.chatProjectEvent.findMany({ where: { id_project: idProject }, orderBy: { id_event: 'desc' }, take: EVENTS, select: { detail: true, created_at: true, id_user: true } }),
   ]);
   const people = await prisma.user.findMany({ where: { id: { in: [...new Set(events.map((e) => e.id_user).filter((x): x is string => Boolean(x)))] } }, select: { id: true, name: true } });
-  const names = new Map(people.map((u) => [u.id, u.name.trim()]));
+  const names = new Map(people.map((u) => [u.id, u.name?.trim() ?? null]));
   const status = statusFromDb(p.status);
   const computed = computeScheduleProgress(p.tasks.map((t) => ({ startDate: day(t.start_date)!, endDate: day(t.end_date)!, status: t.status, progress: t.progress, isMilestone: t.is_milestone })));
   return {
