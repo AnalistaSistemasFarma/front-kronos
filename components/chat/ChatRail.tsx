@@ -734,7 +734,7 @@ export default function ChatRail({
       icon={IconMessages}
       label='Chat'
       badge={unreadLabel}
-      active
+      active={pathname.startsWith('/process/chat')}
       ariaLabel={pendientes > 0 ? `Chat, ${pendientes} sin leer` : 'Chat'}
     />
   );

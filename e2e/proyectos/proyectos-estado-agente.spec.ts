@@ -316,6 +316,8 @@ test.describe('Proyectos · estado en vivo del agente', () => {
     await page.waitForTimeout(500);
     if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/celular-lista-proyectos-trabajando.png` });
 
+    // The list has the phone tab bar; the header panel is in the other pages.
+    await page.goto('/process/proyectos/4');
     await page.getByTestId('header-proyectos').click();
     await expect(page.getByTestId('proyectos-trabajando')).toBeVisible();
     await page.waitForTimeout(500);

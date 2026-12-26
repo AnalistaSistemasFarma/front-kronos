@@ -101,7 +101,7 @@ export default function Header() {
   // En el celular el logo lleva al chat cuando el usuario lo tiene (lo informa ChatRail,
   // que ya consulta el permiso: no se duplica la petición).
   const [chatDisponible, setChatDisponible] = useState(false);
-  // Phone chat list: the shortcuts move from the header to a bottom tab bar, and the theme switch
+  // Phone, main page of each tab: the shortcuts move from the header to a bottom tab bar, and the theme switch
   // to the profile menu (lib/navigation/phoneTabBar.ts).
   const isPhone = Boolean(useMediaQuery(PHONE_TAB_BAR_QUERY));
   const tabBar = isPhone && isPhoneTabRoute(pathname);
