@@ -7,6 +7,7 @@ import { useSession } from 'next-auth/react';
 import { ActionIcon, Indicator, Tooltip } from '@mantine/core';
 import { IconMail } from '@tabler/icons-react';
 import PhoneTab from '../layout/PhoneTab';
+import { PHONE_TAB_ORDER } from '../../lib/navigation/phoneTabBar';
 import {
   conNoLeidos,
   EVENTO_NO_LEIDOS,
@@ -154,7 +155,7 @@ export default function CorreoHeaderIcon({ tabSlot = null }: { /** Phone bottom 
     return (
       <PhoneTab
         slot={tabSlot}
-        order={5}
+        order={PHONE_TAB_ORDER.mail}
         href={CORREO_HREF}
         icon={IconMail}
         label='Correo'

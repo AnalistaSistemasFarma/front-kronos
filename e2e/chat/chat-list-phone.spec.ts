@@ -254,16 +254,37 @@ test.describe('phone', () => {
     await expect(agent).toHaveAccessibleName('Hablar con Assistant With A Long Name, 3 sin leer');
     // Its unread messages are not counted again on Chat.
     await expect(bar.getByRole('link', { name: 'Chat, 2 sin leer' })).toBeVisible();
-    await expect(bar.getByRole('link')).toHaveCount(6);
-    const boxes = await bar.getByRole('link').evaluateAll((links) =>
-      links.map((l) => ({ left: l.getBoundingClientRect().left, right: l.getBoundingClientRect().right, name: l.textContent })).sort((a, b) => a.left - b.left)
-    );
-    expect(boxes.map((b) => b.name)).toEqual([/Inicio/, /Chat/, /Assistant/, /Proyectos/, /Reuniones/, /Correo/].map((name) => expect.stringMatching(name)));
-    expect(boxes[5].right).toBeLessThanOrEqual(320);
+    // Exactly in the center, whatever else the person has.
+    const centered = async (count: number) => {
+      await expect(bar.getByRole('link')).toHaveCount(count);
+      for (const width of [320, 360, 390]) {
+        await page.setViewportSize({ width, height: 640 });
+        const box = (await agent.boundingBox())!;
+        expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThanOrEqual(1);
+      }
+    };
+    await expect(bar.getByTestId('header-reuniones')).toBeHidden();
+    await centered(5);
+    await page.getByRole('button', { name: 'Abrir menú' }).click();
+    await expect(page.getByTestId('menu-reuniones')).toBeVisible();
+    await page.getByRole('button', { name: 'Cerrar menú' }).click();
     await agent.click();
     await expect(bar).toBeHidden();
     await page.getByRole('button', { name: 'Volver a las carpetas' }).click();
     await expect(agent).toBeVisible();
+  });
+
+  test('without the chat permission there is no Chat nor assistant in the bar', async ({ page }) => {
+    await open(page, false, true, { displayName: 'Mark' });
+    await page.unroute('**/api/chat/access');
+    await page.route('**/api/chat/access', (r) =>
+      r.fulfill({ json: { canUseChat: false, companies: [], agents: [{ ...agents[2], personal: true }] } })
+    );
+    await page.goto('/process/proyectos');
+    const bar = page.getByTestId('phone-tab-bar');
+    await expect(bar.getByTestId('header-correo')).toBeVisible();
+    await expect(bar.getByRole('link')).toHaveCount(4);
+    await expect(page.getByTestId('phone-agent-tab')).toHaveCount(0);
   });
 
   test('the theme switch is in the profile menu', async ({ page }) => {

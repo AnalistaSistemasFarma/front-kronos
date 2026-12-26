@@ -9,7 +9,8 @@
     left: 0;
     right: 0;
     bottom: 0;
-    z-index: 90;
+    /* Below the dimming of the side menu (Header), drawers and modals. */
+    z-index: 45;
     display: flex;
     padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
     border-top: 1px solid var(--app-border, var(--border-subtle));
@@ -126,17 +127,25 @@
   max-width: 68px;
 }
 
-/* Six tabs on a narrow phone: each one takes the room its label needs. */
-@media (max-width: 389px) {
-  .bar:has(> :nth-child(6)) .tab {
-    flex: 1 1 auto;
-  }
+/* The halves are not boxes while there is no assistant: all the tabs share the bar evenly. */
+.side,
+.center {
+  display: contents;
+}
 
-  .bar:has(> :nth-child(6)) .label {
-    font-size: 11px;
-  }
+/* The assistant is always in the exact center: two halves of the same width, whatever is in them. */
+.bar:has(.raised) .side {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+}
 
-  .bar:has(> :nth-child(6)) .raised .label {
-    max-width: 58px;
-  }
+.bar:has(.raised) .center {
+  flex: 0 0 68px;
+  display: flex;
+}
+
+/* Two tabs per side: «Reuniones» gives its place to «Correo» and stays in the side menu. */
+.bar:has(.raised):has([data-testid='header-correo']) [data-testid='header-reuniones'] {
+  display: none;
 }

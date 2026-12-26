@@ -35,6 +35,7 @@ import {
 } from '@tabler/icons-react';
 import AgentAvatar from './AgentAvatar';
 import PhoneTab from '../layout/PhoneTab';
+import { PHONE_TAB_ORDER } from '../../lib/navigation/phoneTabBar';
 import dynamic from 'next/dynamic';
 
 // El panel (hilo, editor, voz, markdown) solo se descarga al abrir un asistente: la barra
@@ -739,7 +740,7 @@ export default function ChatRail({
     <>
       <PhoneTab
         slot={tabSlot}
-        order={1}
+        order={PHONE_TAB_ORDER.chat}
         href='/process/chat'
         icon={IconMessages}
         label='Chat'
@@ -750,7 +751,7 @@ export default function ChatRail({
       {personalAgent && personalItem && (
         <PhoneTab
           slot={tabSlot}
-          order={2}
+          order={PHONE_TAB_ORDER.agent}
           href={railItemHref(personalItem)}
           avatar={
             <AgentAvatar

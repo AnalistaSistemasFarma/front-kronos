@@ -4,8 +4,10 @@ import { readAgentsAssignedOnlyTo } from '../avatar/service';
 
 /**
  * Assistants that belong to this person, with the rule the settings already use for their avatar
- * (lib/avatar/service.ts): its owner in the agent profile, or the only person it is assigned to. Being an
- * administrator, or sharing an assistant with others, does not make it personal.
+ * (lib/avatar/service.ts): its owner in the agent profile, or the only person it is assigned to. Without any of
+ * those, the only assistant the person can use, although others share it. Being an administrator does not count.
+ *
+ * `agentIds` are the ones the person can use now (getChatAccess), so an inactive or hidden one is never returned.
  *
  * It only decides a shortcut of the phone bar, so a failure means «none» and never blocks the chat. Kept for
  * a few minutes: /api/chat/access runs often and an assignment rarely changes.
@@ -27,7 +29,8 @@ export function readPersonalAgentIds(email: string, agentIds: number[]): Promise
       cache.delete(mail);
       console.error('Error reading the personal agents:', error);
       return new Set<number>();
-    });
+    })
+    .then((ids) => (ids.size === 0 && agentIds.length === 1 ? new Set(agentIds) : ids));
   cache.set(mail, { at: Date.now(), key, promise });
   return promise;
 }

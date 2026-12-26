@@ -2,7 +2,7 @@ import { agentKey } from './rail';
 
 interface Candidate {
   idAgent: number;
-  /** From /api/chat/access: the person owns it, or it is assigned only to them. */
+  /** From /api/chat/access (personal-agents.ts). */
   personal?: boolean;
   sortOrder: number;
 }

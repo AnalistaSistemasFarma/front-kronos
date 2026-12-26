@@ -107,7 +107,7 @@ export interface ChatAgentDto {
    * interruptor CHAT_PROJECTS_AGENTS. Opcional: un servidor viejo no lo manda.
    */
   projectsEnabled?: boolean;
-  /** It belongs to this person (lib/chat/personal-agents.ts): the avatar button of the phone bar. */
+  /** The assistant of this person (lib/chat/personal-agents.ts): the avatar button of the phone bar. */
   personal?: boolean;
 }
 

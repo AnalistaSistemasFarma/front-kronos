@@ -22,10 +22,18 @@ describe('readPersonalAgentIds', () => {
     expect(owned).toHaveBeenCalledTimes(2);
   });
 
+  it('without any, the only one the person can use', async () => {
+    owned.mockResolvedValue(new Set());
+    assigned.mockResolvedValue(new Set());
+    expect(await readPersonalAgentIds('c@example.com', [7])).toEqual(new Set([7]));
+    expect(await readPersonalAgentIds('c@example.com', [7, 8])).toEqual(new Set());
+    expect(await readPersonalAgentIds('c@example.com', [])).toEqual(new Set());
+  });
+
   it('a failure means none and is not remembered', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     owned.mockRejectedValueOnce(new Error('down'));
-    expect(await readPersonalAgentIds('b@example.com', [1])).toEqual(new Set());
-    expect(await readPersonalAgentIds('b@example.com', [1])).toEqual(new Set([1, 2]));
+    expect(await readPersonalAgentIds('b@example.com', [1, 2])).toEqual(new Set());
+    expect(await readPersonalAgentIds('b@example.com', [1, 2])).toEqual(new Set([1, 2]));
   });
 });
