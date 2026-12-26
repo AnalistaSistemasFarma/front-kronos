@@ -13,6 +13,7 @@ import { parseAgentAvatarConfig } from '../../lib/avatar/agente';
 import type { AvatarConfig } from '../../lib/avatar/types';
 import { agentAvatarSrc, agentInitials } from '../../lib/chat/client';
 import AvatarEditor, { configInicial } from './AvatarEditor';
+import classes from './avatarEditor.module.css';
 
 /**
  * Secciones del Perfil para el avatar estilo Notion: la de la persona y la de
@@ -310,7 +311,7 @@ export function AvataresAgentesSection({ onResultado }: { onResultado: (r: Resul
       <Stack gap='md'>
         {agentes.map((a) => (
           <Card key={a.code} withBorder radius='md' padding='md'>
-            <Group justify='space-between' wrap='nowrap'>
+            <Group justify='space-between' wrap='nowrap' className={classes.agentRow}>
               <Group gap='sm' wrap='nowrap'>
                 <Avatar src={agentAvatarSrc(a) || undefined} alt={a.displayName} radius='xl' size={44}>
                   {agentInitials(a.displayName)}
@@ -323,7 +324,7 @@ export function AvataresAgentesSection({ onResultado }: { onResultado: (r: Resul
                 </div>
               </Group>
               {editando !== a.code && (
-                <Group gap='xs' wrap='nowrap'>
+                <Group gap='xs' wrap='nowrap' className={classes.agentRow}>
                   <Button
                     variant='default'
                     leftSection={<IconCamera size={16} />}

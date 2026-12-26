@@ -37,15 +37,18 @@ export default function ProfileSettingsModal({
           backdropFilter: 'blur(22px) saturate(160%)',
           WebkitBackdropFilter: 'blur(22px) saturate(160%)',
           border: '1px solid color-mix(in srgb, var(--app-border, var(--mantine-color-default-border)) 70%, transparent)',
+          // Phone: header and body share the screen, so the body never needs to guess the header height.
+          ...(isPhone ? { display: 'flex', flexDirection: 'column', overflow: 'hidden' } : {}),
         },
         header: {
-          padding: '14px 18px',
+          padding: isPhone ? 'max(6px, env(safe-area-inset-top)) 8px 6px 16px' : '14px 18px',
           background: 'transparent',
           borderBottom: '1px solid var(--app-border, var(--mantine-color-default-border))',
           minHeight: 0,
         },
         title: { fontWeight: 600, fontSize: 16 },
-        body: { height: isPhone ? 'calc(100dvh - 56px)' : 'min(720px, calc(100dvh - 160px))' },
+        close: isPhone ? { flex: 'none', width: 44, height: 44, '--cb-icon-size': '20px' } : {},
+        body: isPhone ? { flex: 1, minHeight: 0 } : { height: 'min(720px, calc(100dvh - 160px))' },
       }}
     >
       <ProfileSettingsPanel initialSection={section} fill />
