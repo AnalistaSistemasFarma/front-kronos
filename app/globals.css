@@ -9473,6 +9473,10 @@ html.dark {
     --avatar-size: 48px !important;
   }
 
+  .chat-hub .chat-grupo__icono {
+    background-color: var(--app-surface-raised, var(--surface-muted));
+  }
+
   /* Drawn avatars are black lines on transparent: a light disc keeps them visible in dark mode. */
   .chat-hub .agent-avatar .mantine-Avatar-image {
     background-color: #f4f4f5;
