@@ -246,3 +246,8 @@ it('sends every brand path to the route with a relative rule', async () => {
   expect(rules.map((r) => r.source).sort()).toEqual([...Object.keys(BRAND_IMAGE_PATHS), ...BRAND_TEXT_PATHS].sort());
   expect(rules.every((r) => r.destination === `/api/instance-brand?asset=${r.source}` && r.has[0].key === BRAND_HEADER)).toBe(true);
 });
+
+it('the route also knows the file by the address of the browser', async () => {
+  expect((await GET(new NextRequest('http://localhost/Logo_Principal.svg'))).status).toBe(200);
+  expect((await GET(new NextRequest('http://localhost/etc/passwd'))).status).toBe(404);
+});
