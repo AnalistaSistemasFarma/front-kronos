@@ -51,11 +51,17 @@ import { EMPTY_PORTFOLIO_FILTER, portfolioKpis, type PortfolioFilter, type Portf
 import { filterPortfolioProjects, portfolioItemOf, responsiblesOf, sortPortfolioProjects } from '../../lib/proyectos/portfolio-view';
 import { HealthBadge, ProgressLine, StatusBadge } from './portfolio/ScheduleParts';
 import { PriorityMenu } from './portfolio/PriorityParts';
-import type { PortfolioSort } from '../../lib/proyectos/priority-rules';
+import { DEFAULT_PORTFOLIO_SORT, isPortfolioSort, type PortfolioSort } from '../../lib/proyectos/priority-rules';
 import type { ProjectScheduleDto } from '../../lib/proyectos/tipos';
 import { activeKpi, countActiveFilters, filterForKpi, PortfolioFilters, PortfolioKpiSection, StatusScopeControl, type KpiKey } from './portfolio/PortfolioPanel';
 import PortfolioGantt, { type PortfolioRow } from './portfolio/PortfolioGantt';
-import PortfolioExportMenu from './portfolio/PortfolioExportMenu';
+import PortfolioExportMenu, { usePortfolioExport } from './portfolio/PortfolioExportMenu';
+import ProjectsPhoneHeader from './phone/ProjectsPhoneHeader';
+import ProjectsFilterSheet from './phone/ProjectsFilterSheet';
+import ProjectsAgenda from './phone/ProjectsAgenda';
+import { useUnreadByProject } from './phone/useUnreadByProject';
+import { usePhoneScreen } from '../../hooks/usePhoneScreen';
+import { AGENDA_SORT } from '../../lib/proyectos/portfolio-agenda';
 import { FullscreenButton, TimelineFrame, useTimelineFullscreen } from './cronograma/TimelineFullscreen';
 import cssTimeline from './cronograma/cronograma.module.css';
 
@@ -211,6 +217,8 @@ export default function ProyectosPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const escritorio = useMediaQuery(CONSULTA_ESCRITORIO) ?? true;
+  // Phones show the agenda (2026-12-25). Null while hydrating: nothing is painted for either layout yet.
+  const phone = usePhoneScreen();
   const [datos, setDatos] = useState<ListaProyectosDto | null>(null);
   const [cargando, setCargando] = useState(true);
   const [aviso, setAviso] = useState<Aviso>(null);
@@ -226,8 +234,16 @@ export default function ProyectosPage() {
   const [zoom, setZoom] = useState<PortfolioZoom>(initialUrl.zoom);
   const [filter, setFilter] = useState<PortfolioFilter>(initialUrl.filter);
   // "Ordenar por" (2026-12-11): priority by default, kept in the URL like the rest of the view.
-  const [sort, setSort] = useState<PortfolioSort>(initialUrl.sort);
+  // Null = the person did not choose: the usual order of the screen (planned end on a phone).
+  const defaultSort = phone ? AGENDA_SORT : DEFAULT_PORTFOLIO_SORT;
+  const [chosenSort, setChosenSort] = useState<PortfolioSort | null>(() => {
+    const fromUrl = searchParams.get('sort');
+    return isPortfolioSort(fromUrl) ? fromUrl : null;
+  });
+  const sort = chosenSort ?? defaultSort;
+  const setSort = (s: PortfolioSort) => setChosenSort(s === defaultSort ? null : s);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   // Full screen of the portfolio timeline (2026-12-10): zoom, filters and the chart.
   const fs = useTimelineFullscreen();
   // Without a view in the URL, the one remembered in this browser.
@@ -238,8 +254,8 @@ export default function ProyectosPage() {
   // State -> URL (replace, no new history entry). The search is written once typing pauses.
   const [searchForUrl] = useDebouncedValue(busqueda, 300);
   const query = useMemo(
-    () => serializePortfolioState({ view, zoom, scope: estado === 'archivados' ? 'archived' : 'active', search: searchForUrl, filter, sort }),
-    [view, zoom, estado, searchForUrl, filter, sort]
+    () => serializePortfolioState({ view, zoom, scope: estado === 'archivados' ? 'archived' : 'active', search: searchForUrl, filter, sort }, '', defaultSort),
+    [view, zoom, estado, searchForUrl, filter, sort, defaultSort]
   );
   const queryRef = useRef(serializePortfolioState({ ...initialUrl, view: initialUrl.view ?? 'cards' }));
   useEffect(() => {
@@ -262,10 +278,11 @@ export default function ProyectosPage() {
   const saveScroll = useCallback(() => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = null;
-    const el = listBox.current;
+    // On a phone the page scrolls, not a box inside it.
+    const el = phone ? document.scrollingElement : listBox.current;
     if (!el) return;
     writePortfolioScroll(scrollKeyOf(PORTFOLIO_PATH, queryRef.current), { top: el.scrollTop, timelineLeft: timelineLeft.current });
-  }, []);
+  }, [phone]);
   const scheduleSave = useCallback(() => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(saveScroll, 200);
@@ -273,6 +290,11 @@ export default function ProyectosPage() {
   useEffect(() => () => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
   }, []);
+  useEffect(() => {
+    if (!phone) return;
+    window.addEventListener('scroll', scheduleSave, { passive: true });
+    return () => window.removeEventListener('scroll', scheduleSave);
+  }, [phone, scheduleSave]);
   // The timeline position is restored on its FIRST mount only (later mounts start around today).
   const [timelineRestore, setTimelineRestore] = useState<number | null>(savedScroll?.timelineLeft ?? null);
   const onTimelineScroll = useCallback(
@@ -337,9 +359,23 @@ export default function ProyectosPage() {
     }
   }, []);
 
+  // A phone always lists the active projects; the archived ones are a section with its own request.
+  const listScope = phone ? 'activos' : estado;
   useEffect(() => {
-    void cargar(estado);
-  }, [cargar, estado]);
+    if (phone !== null) void cargar(listScope);
+  }, [cargar, listScope, phone]);
+
+  const [archived, setArchived] = useState<{ status: 'idle' | 'loading' | 'ready' | 'error'; projects: ProyectoResumenDto[] }>({ status: 'idle', projects: [] });
+  const searching = busqueda.trim() !== '';
+  // Loaded when the section opens, and when a search starts, so the search covers them too.
+  const archivedNeeded = phone === true && !sinModulo && (estado === 'archivados' || searching) && archived.status === 'idle';
+  useEffect(() => {
+    if (!archivedNeeded) return;
+    setArchived({ status: 'loading', projects: [] });
+    void apiGet<ListaProyectosDto>('/api/proyectos?archivados=1', '').then((r) =>
+      setArchived(r.ok ? { status: 'ready', projects: r.data.projects } : { status: 'error', projects: [] })
+    );
+  }, [archivedNeeded]);
 
   // «?nuevo=1» abre de una vez el cuadro de nuevo proyecto (enlace directo).
   useEffect(() => {
@@ -357,7 +393,7 @@ export default function ProyectosPage() {
 
   const today = datos?.projects.find((p) => p.schedule)?.schedule?.today ?? hoyBogota();
   // The portfolio (KPIs, filters, timeline) is for active projects that carry a schedule.
-  const portfolio = estado === 'activos' && (datos?.projects ?? []).some((p) => p.schedule);
+  const portfolio = listScope === 'activos' && (datos?.projects ?? []).some((p) => p.schedule);
   const kpis = useMemo(
     () => portfolioKpis((datos?.projects ?? []).map(portfolioItemOf).filter((x): x is PortfolioItem => x !== null), today),
     [datos, today]
@@ -376,10 +412,12 @@ export default function ProyectosPage() {
   const scrollRestored = useRef(false);
   useLayoutEffect(() => {
     if (scrollRestored.current || !datos) return;
+    // The open archived section is part of the height: wait for it.
+    if (phone && (archivedNeeded || archived.status === 'loading')) return;
     scrollRestored.current = true;
-    const el = listBox.current;
+    const el = phone ? document.scrollingElement : listBox.current;
     if (el && savedScroll && savedScroll.top > 0) el.scrollTop = savedScroll.top;
-  }, [datos, savedScroll]);
+  }, [datos, savedScroll, phone, archivedNeeded, archived.status]);
 
   const kpiActive = activeKpi(filter);
   const toggleKpi = (k: KpiKey) => setFilter(kpiActive === k ? EMPTY_PORTFOLIO_FILTER : filterForKpi(k));
@@ -399,6 +437,12 @@ export default function ProyectosPage() {
     [filtrados]
   );
   const showTimeline = portfolio && view === 'timeline';
+  const visibleArchived = useMemo(
+    () => ({ status: archived.status, projects: sortPortfolioProjects(filterPortfolioProjects(archived.projects, filter, busqueda, portfolio), sort) }),
+    [archived, filter, busqueda, portfolio, sort]
+  );
+  const unread = useUnreadByProject(phone === true);
+  const { busy: exportBusy, download } = usePortfolioExport({ filter, search: busqueda, sort, onError: showError });
 
   // El asistente es opcional desde el 2026-11-10: basta el permiso del módulo en alguna empresa.
   const puedeCrear = (datos?.companies.length ?? 0) > 0;
@@ -427,8 +471,26 @@ export default function ProyectosPage() {
   );
 
   return (
-    <div className={css.pantalla}>
-      <Encabezado
+    <div className={`${css.pantalla}${phone ? ` ${css.phoneScreen}` : phone === null ? ` ${css.screenPending}` : ''}`}>
+      {phone && (
+        <ProjectsPhoneHeader
+          search={busqueda}
+          onSearch={setBusqueda}
+          activeFilters={portfolio ? activeFilters : 0}
+          onClearFilters={() => setFilter(EMPTY_PORTFOLIO_FILTER)}
+          onOpenFilters={() => setFilterSheetOpen(true)}
+          view={view}
+          onViewChange={changeView}
+          exporting={exportBusy !== null}
+          onExport={(format) => void download(format)}
+          hasPortfolio={portfolio}
+          onRepositories={!sinModulo && catalogoAdmin ? () => setCatalogoAbierto(true) : undefined}
+          onSettings={puedeConfigurar ? irAConfigurar : undefined}
+          canCreate={!sinModulo && puedeCrear}
+          onCreate={() => setNuevoAbierto(true)}
+        />
+      )}
+      {!phone && <Encabezado
         titulo='Proyectos'
         derecha={
           botonConfigurar || !sinModulo ? (
@@ -443,9 +505,9 @@ export default function ProyectosPage() {
             </Group>
           ) : undefined
         }
-      />
+      />}
 
-      <div className={css.barra}>
+      {!phone && <div className={css.barra}>
         <TextInput
           className={css.buscador}
           placeholder='Buscar por nombre, empresa o asistente'
@@ -493,9 +555,9 @@ export default function ProyectosPage() {
             Filtros{activeFilters > 0 ? ` (${activeFilters})` : ''}
           </Button>
         )}
-      </div>
+      </div>}
 
-      {portfolio && (
+      {portfolio && !phone && (
         <>
           <PortfolioKpiSection
             kpis={kpis}
@@ -586,6 +648,35 @@ export default function ProyectosPage() {
               )}
             </div>
           </TimelineFrame>
+        ) : phone && datos ? (
+          <ProjectsAgenda
+            projects={filtrados}
+            archived={visibleArchived}
+            archivedOpen={estado === 'archivados'}
+            onArchivedToggle={() => setEstado(estado === 'archivados' ? 'activos' : 'archivados')}
+            onArchivedRetry={() => setArchived({ status: 'idle', projects: [] })}
+            sort={sort}
+            today={today}
+            searching={searching}
+            filtering={portfolio && activeFilters > 0}
+            statesByProject={estadosPorProyecto}
+            unread={unread}
+            onOpen={saveScroll}
+            onClearFilters={() => setFilter(EMPTY_PORTFOLIO_FILTER)}
+            emptyText={
+              <Stack align='center' gap={8} py={40}>
+                <Text fw={600}>Todavía no tiene proyectos</Text>
+                <Text size='sm' c='dimmed' ta='center'>
+                  Un proyecto reúne a las personas, los asistentes, los archivos y los correos y solicitudes de un mismo tema.
+                </Text>
+                {puedeCrear && (
+                  <Button mt='xs' variant='light' leftSection={<IconFolderPlus size={18} />} onClick={() => setNuevoAbierto(true)}>
+                    Crear el primero
+                  </Button>
+                )}
+              </Stack>
+            }
+          />
         ) : filtrados.length === 0 && activeFilters > 0 && portfolio ? (
           <Stack align='center' gap={8} py={48} px='md'>
             <Text fw={600}>Ningún proyecto coincide con los filtros</Text>
@@ -627,6 +718,19 @@ export default function ProyectosPage() {
         )}
       </div>
 
+      {phone && (
+        <ProjectsFilterSheet
+          opened={filterSheetOpen}
+          onClose={() => setFilterSheetOpen(false)}
+          filter={filter}
+          onChange={setFilter}
+          sort={sort}
+          onSortChange={setSort}
+          companies={companyOptions}
+          responsibles={responsibleOptions}
+          matches={filtrados.length}
+        />
+      )}
       {catalogoAdmin && <CatalogoReposModal opened={catalogoAbierto} onClose={() => setCatalogoAbierto(false)} />}
       {datos && (
         <NuevoProyectoModal

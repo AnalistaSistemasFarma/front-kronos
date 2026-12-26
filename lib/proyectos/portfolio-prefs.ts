@@ -44,3 +44,24 @@ export function writeKpisPref(pref: KpisPref, storage: StorageLike | null = brow
 export function kpisCollapsed(pref: KpisPref | null, desktop: boolean): boolean {
   return pref ? pref === 'collapsed' : !desktop;
 }
+
+/** Overdue group of the phone agenda (2026-12-25): the first ones, all of them, or only its title. */
+export const OVERDUE_KEY = 'projects.agenda.overdue';
+export type OverduePref = 'some' | 'all' | 'collapsed';
+
+export function readOverduePref(storage: StorageLike | null = browserStorage()): OverduePref {
+  try {
+    const v = storage?.getItem(OVERDUE_KEY);
+    return v === 'all' || v === 'collapsed' ? v : 'some';
+  } catch {
+    return 'some';
+  }
+}
+
+export function writeOverduePref(pref: OverduePref, storage: StorageLike | null = browserStorage()): void {
+  try {
+    storage?.setItem(OVERDUE_KEY, pref);
+  } catch {
+    /* Blocked storage: the choice only lasts this visit. */
+  }
+}

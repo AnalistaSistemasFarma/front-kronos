@@ -6,26 +6,11 @@ import { IconDownload, IconFileSpreadsheet, IconFileTypePdf } from '@tabler/icon
 import type { PortfolioFilter } from '../../../lib/proyectos/schedule-rules';
 import type { PortfolioSort } from '../../../lib/proyectos/priority-rules';
 
-/**
- * "Exportar" of the projects portfolio (2026-12-10): PDF or Excel of the CURRENT view (filters,
- * search and grouping by company). The server rebuilds the list for the person and applies the same
- * filter (app/api/proyectos/portfolio/export/route.ts).
- */
-export default function PortfolioExportMenu({
-  filter,
-  search,
-  sort,
-  compact,
-  onError,
-}: {
-  filter: PortfolioFilter;
-  search: string;
-  /** Same order as the screen (2026-12-11). */
-  sort?: PortfolioSort;
-  compact: boolean;
-  onError: (message: string) => void;
-}) {
-  const [busy, setBusy] = useState<'pdf' | 'xlsx' | null>(null);
+export type ExportFormat = 'pdf' | 'xlsx';
+
+/** Download of the current view; the phone menu uses it too (ProjectsPhoneHeader, 2026-12-25). */
+export function usePortfolioExport({ filter, search, sort, onError }: { filter: PortfolioFilter; search: string; sort?: PortfolioSort; onError: (message: string) => void }) {
+  const [busy, setBusy] = useState<ExportFormat | null>(null);
 
   const download = async (format: 'pdf' | 'xlsx') => {
     setBusy(format);
@@ -55,6 +40,29 @@ export default function PortfolioExportMenu({
       setBusy(null);
     }
   };
+  return { busy, download };
+}
+
+/**
+ * "Exportar" of the projects portfolio (2026-12-10): PDF or Excel of the CURRENT view (filters,
+ * search and grouping by company). The server rebuilds the list for the person and applies the same
+ * filter (app/api/proyectos/portfolio/export/route.ts).
+ */
+export default function PortfolioExportMenu({
+  filter,
+  search,
+  sort,
+  compact,
+  onError,
+}: {
+  filter: PortfolioFilter;
+  search: string;
+  /** Same order as the screen (2026-12-11). */
+  sort?: PortfolioSort;
+  compact: boolean;
+  onError: (message: string) => void;
+}) {
+  const { busy, download } = usePortfolioExport({ filter, search, sort, onError });
 
   const icon = busy ? <Loader size={16} /> : <IconDownload size={16} />;
   return (
