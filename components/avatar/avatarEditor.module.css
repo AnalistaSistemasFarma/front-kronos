@@ -252,6 +252,37 @@
   }
 }
 
+/* Phone: the buttons of each assistant go below its name instead of off the screen
+   (doubled class: beats the `nowrap` of Mantine's Group). */
+@media (max-width: 640px) {
+  .agentRow.agentRow {
+    flex-wrap: wrap;
+  }
+
+  .page {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  /* On 320px screens three 6rem options do not fit side by side. */
+  .option {
+    width: min(6rem, 100%);
+    height: auto;
+    aspect-ratio: 1;
+  }
+
+  .modalClose.modalClose {
+    --cb-icon-size: 1.25rem;
+    flex: none;
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .pages {
+    flex-wrap: wrap;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .circle {
     transition: none;

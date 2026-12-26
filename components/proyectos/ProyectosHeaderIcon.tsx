@@ -25,6 +25,7 @@ import bubbleStyles from './projectsBubble.module.css';
 import { apiGet } from './api';
 import PhoneTab from '../layout/PhoneTab';
 import { PHONE_TAB_ORDER } from '../../lib/navigation/phoneTabBar';
+import { BREAK_LONG_WORDS } from '../../lib/ui/popoverWidth';
 import ProjectLogo from './ProjectLogo';
 import CompanyMark from './CompanyMark';
 import ProjectLaunchOverlay, { type ProjectLaunch } from './ProjectLaunchOverlay';
@@ -487,7 +488,7 @@ export default function ProyectosHeaderIcon({ tabSlot = null }: { /** Phone bott
         </Group>
       </div>
 
-      <ScrollArea.Autosize mah={celular ? '60dvh' : 420}>
+      <ScrollArea.Autosize style={BREAK_LONG_WORDS} mah={celular ? '60dvh' : 420}>
         {trabajando.length > 0 && (
           <div data-testid='proyectos-trabajando'>
             <Text size='xs' fw={600} px='md' pt='sm' pb={4} className='notification-bell-text-muted'>
