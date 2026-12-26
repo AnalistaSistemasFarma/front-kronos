@@ -4334,6 +4334,145 @@ body.chat-inmersivo .chat-page-thread--completa {
   border-color: #ffffff;
 }
 
+/* ── File card inside a message (2026-12-26) ──
+   Same surface in sent and received bubbles: the text keeps its contrast with
+   any accent color or custom theme. */
+.chat-file {
+  container-type: inline-size;
+  width: 320px;
+  max-width: 100%;
+  margin-bottom: 2px;
+  padding: 10px;
+  border: 1px solid var(--app-border, var(--border-subtle));
+  border-radius: 14px;
+  background-color: var(--app-surface, var(--surface));
+  color: var(--app-text, var(--foreground));
+  overflow-wrap: normal;
+}
+
+.chat-file__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.chat-file__head--open {
+  cursor: pointer;
+}
+
+.chat-file__tile {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--app-border, var(--border-subtle));
+  border-radius: 10px;
+  background-color: var(--app-surface-raised, var(--surface-muted));
+}
+
+.chat-file__badge {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+}
+
+.chat-file__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* The start gives way with «…»; the end, with the extension, always shows. */
+.chat-file__name {
+  display: flex;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: pre;
+}
+
+.chat-file__name-start {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-file__name-end {
+  flex: none;
+}
+
+.chat-file__meta {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--app-text-muted, #64748b);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-file__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.chat-file__button {
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 1px solid var(--app-border, var(--border-subtle));
+  border-radius: 10px;
+  background-color: var(--app-surface-raised, var(--surface-muted));
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 120ms ease;
+}
+
+.chat-file__button > svg {
+  flex: none;
+}
+
+.chat-file__button:hover {
+  border-color: var(--app-accent, #2563eb);
+}
+
+.chat-file__button:focus-visible {
+  outline: 2px solid var(--app-accent, #2563eb);
+  outline-offset: 2px;
+}
+
+.chat-file__error {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* Very narrow bubble: the words matter more than the icons. */
+@container (max-width: 222px) {
+  .chat-file__button > svg {
+    display: none;
+  }
+}
+
 /* ── Reacciones, GIF y stickers (2026-10-20) ──
    Mismos tokens --app-* que las fichas de adjuntos: chips redondos con borde
    suave; el MÍO lleva el acento. Dentro de la burbuja del usuario (fondo de
