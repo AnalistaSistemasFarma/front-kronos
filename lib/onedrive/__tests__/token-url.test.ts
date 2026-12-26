@@ -17,7 +17,7 @@ it.each([
 ])('asks for the key of the files where the installation says (%s)', async (value, expected) => {
   vi.stubEnv('MICROSOFTTENANTID', 'tenant');
   vi.stubEnv('MICROSOFT_TOKEN_URL', value);
-  const { useGetMicrosoftToken: getToken } = await import('../useGetMicrosoftToken');
+  const { useGetMicrosoftToken: getToken } = await import('../../../components/microsoft-365/useGetMicrosoftToken');
   await getToken();
   expect(post).toHaveBeenCalledWith(expected, expect.anything());
 });
