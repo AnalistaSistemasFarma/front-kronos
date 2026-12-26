@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextFetchEvent, NextRequest } from 'next/server';
 import { type NextRequestWithAuth, withAuth } from 'next-auth/middleware';
-import { isBrandPath } from './lib/brand/paths';
+import { BRAND_HEADER, isBrandPath } from './lib/brand/paths';
 import { isInternalApiPath, isSupplierProtectedPath, SUPPLIER_ROLE } from './lib/proveedor/isolation';
 import { isRetiredApiPath } from './lib/security/retiredRoutes';
 import { PASSWORD_CHANGE_PAGE, accountSecurityGate } from './lib/auth/account-security/middleware-gate';
@@ -134,9 +134,10 @@ export default function middleware(req: NextRequest, event: NextFetchEvent) {
   const { pathname } = req.nextUrl;
   if (isBrandPath(pathname)) {
     if (!process.env.INSTANCE_BRAND_DIR) return NextResponse.next();
-    const target = new URL('/api/instance-brand', req.url);
-    target.searchParams.set('asset', pathname);
-    return NextResponse.rewrite(target);
+    // next.config.ts has the rule: a rewrite made here leaves the server when a proxy changes the host or the protocol.
+    const headers = new Headers(req.headers);
+    headers.set(BRAND_HEADER, '1');
+    return NextResponse.next({ request: { headers } });
   }
   return authMiddleware(req as NextRequestWithAuth, event);
 }
