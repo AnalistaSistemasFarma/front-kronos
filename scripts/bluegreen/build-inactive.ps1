@@ -27,7 +27,10 @@ param(
   [Parameter(Mandatory = $true)][string]$StateDir,
   [Parameter(Mandatory = $true)][string]$Color,
   [Parameter(Mandatory = $true)][string]$Sha,
-  [string]$RunId = 'manual'
+  [string]$RunId = 'manual',
+  # Folder with a build made by the "build" job of deploy-testing.yml (.next and mcp\dist of this
+  # same commit). When it is given, this server does not compile: it only installs the result.
+  [string]$Prebuilt = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -128,18 +131,46 @@ Push-Location $dir
 try {
   Install-IfChanged $dir 'front'
 
-  Step 'prisma generate...'
-  npx prisma generate
-  if ($LASTEXITCODE -ne 0) { throw 'prisma generate fallo' }
+  # With a prebuilt release, the Prisma client and the voice migration are repeated only when their
+  # inputs changed in this folder. The mark lives next to the generated client: without it, both run.
+  $prismaMark = Join-Path $dir 'app\generated\prisma\.bluegreen-prisma.sha'
+  $voiceSql = 'prisma/migrations/20260921193000_chat_voice_shared_state/migration.sql'
+  $prismaWant = ((@('prisma/schema.prisma', 'package-lock.json', $voiceSql) | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash }) -join '')
+  $prismaHave = if ($Prebuilt -and (Test-Path -LiteralPath $prismaMark)) { (Get-Content -LiteralPath $prismaMark -Raw).Trim() } else { '' }
+  if ($prismaHave -eq $prismaWant) {
+    Step 'prisma: esquema sin cambios, se reutiliza el cliente generado'
+  } else {
+    Remove-Item -LiteralPath $prismaMark -Force -ErrorAction SilentlyContinue
+    Step 'prisma generate...'
+    npx prisma generate
+    if ($LASTEXITCODE -ne 0) { throw 'prisma generate fallo' }
 
-  # Solo PRUEBAS. En produccion los SQL son manuales y previos al merge
-  # (build.voiceMigration = false); el workflow solo los verifica.
-  if ([bool](Get-Opt $cfg 'build.voiceMigration' $true)) {
-    Step 'migracion aditiva de estado compartido de voz...'
-    npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20260921193000_chat_voice_shared_state/migration.sql
-    if ($LASTEXITCODE -ne 0) { throw 'migracion de voz fallo' }
+    # Solo PRUEBAS. En produccion los SQL son manuales y previos al merge
+    # (build.voiceMigration = false); el workflow solo los verifica.
+    if ([bool](Get-Opt $cfg 'build.voiceMigration' $true)) {
+      Step 'migracion aditiva de estado compartido de voz...'
+      npx prisma db execute --schema prisma/schema.prisma --file $voiceSql
+      if ($LASTEXITCODE -ne 0) { throw 'migracion de voz fallo' }
+    }
+    if ($Prebuilt) { [IO.File]::WriteAllText($prismaMark, $prismaWant) }
   }
 
+  if ($Prebuilt) {
+    Step 'instalo el build ya hecho (sin compilar en este servidor)...'
+    $builtSha = [IO.File]::ReadAllText((Join-Path $Prebuilt 'RELEASE_SHA')).Trim()
+    if ($builtSha -ne $Sha) { throw "El build recibido es de $builtSha y se despliega $Sha." }
+    if (-not (Test-Path -LiteralPath (Join-Path $Prebuilt '.next\BUILD_ID'))) { throw 'El build recibido no trae .next\BUILD_ID' }
+    # /MIR deja la carpeta igual a la recibida; robocopy devuelve 8 o mas solo si falla.
+    robocopy (Join-Path $Prebuilt '.next') (Join-Path $dir '.next') /MIR /MT:8 /R:2 /W:2 /NFL /NDL /NJH /NP | Out-Host
+    if ($LASTEXITCODE -ge 8) { throw "robocopy .next fallo ($LASTEXITCODE)" }
+    if ($cfg.mcp.enabled) {
+      Install-IfChanged (Join-Path $dir 'mcp') 'mcp'
+      robocopy (Join-Path $Prebuilt 'mcp\dist') (Join-Path $dir 'mcp\dist') /MIR /R:2 /W:2 /NFL /NDL /NJH /NP | Out-Host
+      if ($LASTEXITCODE -ge 8) { throw "robocopy mcp fallo ($LASTEXITCODE)" }
+    }
+    $global:LASTEXITCODE = 0
+    Step 'build instalado'
+  } else {
   Step 'next build...'
   $env:GITHUB_SHA = $Sha
   npm run build
@@ -160,6 +191,7 @@ try {
       npm run build
       if ($LASTEXITCODE -ne 0) { throw 'npm run build (mcp) fallo' }
     } finally { Pop-Location }
+  }
   }
 } finally { Pop-Location }
 
