@@ -154,7 +154,7 @@ export default function CorreoHeaderIcon({ tabSlot = null }: { /** Phone bottom 
     return (
       <PhoneTab
         slot={tabSlot}
-        order={4}
+        order={5}
         href={CORREO_HREF}
         icon={IconMail}
         label='Correo'

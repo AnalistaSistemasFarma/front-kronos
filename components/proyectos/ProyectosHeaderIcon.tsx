@@ -363,7 +363,7 @@ export default function ProyectosHeaderIcon({ tabSlot = null }: { /** Phone bott
     return (
       <PhoneTab
         slot={tabSlot}
-        order={2}
+        order={3}
         href={PROYECTOS_HREF}
         icon={IconFolders}
         label='Proyectos'

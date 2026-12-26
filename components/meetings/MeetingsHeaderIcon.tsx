@@ -105,7 +105,7 @@ export default function MeetingsHeaderIcon({ tabSlot = null }: { /** Phone botto
 
   if (tabSlot) {
     return (
-      <PhoneTab slot={tabSlot} order={3} href={MEETINGS_HREF} icon={IconVideo} label='Reuniones' active={active} testId='header-reuniones' />
+      <PhoneTab slot={tabSlot} order={4} href={MEETINGS_HREF} icon={IconVideo} label='Reuniones' active={active} testId='header-reuniones' />
     );
   }
 

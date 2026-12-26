@@ -87,3 +87,56 @@
   line-height: 18px;
   text-align: center;
 }
+
+/* Labels in one line: a long name ends in «…» instead of pushing its neighbors. */
+.label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The person's assistant: a round button that rises above the bar, its label level with the others. */
+.raised {
+  justify-content: flex-end;
+  padding-bottom: 8px;
+}
+
+.raised .icon {
+  /* Out of the bar, so its height stays the same. */
+  margin-top: -20px;
+  padding: 2px;
+  border: 2px solid var(--app-border, var(--border-subtle));
+  border-radius: 50%;
+  background-color: var(--app-header, var(--surface));
+}
+
+.raised[aria-current='page'] .icon {
+  border-color: var(--phone-accent);
+}
+
+.raised .badge {
+  top: -4px;
+  left: auto;
+  right: -8px;
+  z-index: 3;
+}
+
+.raised .label {
+  max-width: 68px;
+}
+
+/* Six tabs on a narrow phone: each one takes the room its label needs. */
+@media (max-width: 389px) {
+  .bar:has(> :nth-child(6)) .tab {
+    flex: 1 1 auto;
+  }
+
+  .bar:has(> :nth-child(6)) .label {
+    font-size: 11px;
+  }
+
+  .bar:has(> :nth-child(6)) .raised .label {
+    max-width: 58px;
+  }
+}

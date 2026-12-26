@@ -3,11 +3,11 @@ import { CHAT_TAB_KEY, chatTabForKey, splitPinned } from './phone-chat-tabs';
 
 describe('chatTabForKey', () => {
   it('moves with the arrows and wraps around', () => {
-    expect(chatTabForKey('agents', 'ArrowRight')).toBe('groups');
-    expect(chatTabForKey('people', 'ArrowRight')).toBe('agents');
-    expect(chatTabForKey('agents', 'ArrowLeft')).toBe('people');
-    expect(chatTabForKey('groups', 'Home')).toBe('agents');
-    expect(chatTabForKey('groups', 'End')).toBe('people');
+    expect(chatTabForKey('people', 'ArrowRight')).toBe('groups');
+    expect(chatTabForKey('agents', 'ArrowRight')).toBe('people');
+    expect(chatTabForKey('people', 'ArrowLeft')).toBe('agents');
+    expect(chatTabForKey('groups', 'Home')).toBe('people');
+    expect(chatTabForKey('groups', 'End')).toBe('agents');
     expect(chatTabForKey('groups', 'Enter')).toBeNull();
   });
 });
@@ -25,18 +25,18 @@ describe('remembered tab', () => {
   afterEach(() => vi.unstubAllGlobals());
   const load = () => import('./phone-chat-tabs');
 
-  it('defaults to agents, also with an unknown saved value', async () => {
+  it('defaults to people, also with an unknown saved value', async () => {
     vi.stubGlobal('window', { localStorage: { getItem: () => 'other', setItem: () => undefined } });
-    expect((await load()).readChatTab()).toBe('agents');
+    expect((await load()).readChatTab()).toBe('people');
   });
 
   it('reads back what it saved', async () => {
     const store = new Map<string, string>();
     vi.stubGlobal('window', { localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) } });
     const tabs = await load();
-    tabs.saveChatTab('people');
-    expect(store.get(CHAT_TAB_KEY)).toBe('people');
-    expect(tabs.readChatTab()).toBe('people');
+    tabs.saveChatTab('agents');
+    expect(store.get(CHAT_TAB_KEY)).toBe('agents');
+    expect(tabs.readChatTab()).toBe('agents');
   });
 
   it('keeps the tab in memory when the storage is blocked', async () => {
@@ -45,7 +45,7 @@ describe('remembered tab', () => {
     };
     vi.stubGlobal('window', { localStorage: { getItem: blocked, setItem: blocked } });
     const tabs = await load();
-    expect(tabs.readChatTab()).toBe('agents');
+    expect(tabs.readChatTab()).toBe('people');
     tabs.saveChatTab('groups');
     expect(tabs.readChatTab()).toBe('groups');
   });

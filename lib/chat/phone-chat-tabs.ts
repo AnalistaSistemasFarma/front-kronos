@@ -1,14 +1,15 @@
-/** Tabs of the chat list on phones: agents, groups and internal one-to-one chats. Pure logic, no React. */
+/** Tabs of the chat list on phones: internal one-to-one chats, groups and agents. Pure logic, no React. */
 export const CHAT_TABS = [
-  { id: 'agents', label: 'Agentes' },
-  { id: 'groups', label: 'Grupos' },
   { id: 'people', label: 'Personas' },
+  { id: 'groups', label: 'Grupos' },
+  { id: 'agents', label: 'Agentes' },
 ] as const;
 
 export type ChatTab = (typeof CHAT_TABS)[number]['id'];
 
-export const CHAT_TAB_KEY = 'kronos:chat-phone-tab';
-const DEFAULT_TAB: ChatTab = 'agents';
+/** «-v2»: the order changed and everyone starts once on «Personas». */
+export const CHAT_TAB_KEY = 'kronos:chat-phone-tab-v2';
+const DEFAULT_TAB: ChatTab = 'people';
 
 /** Keeps the choice while the page is open when the browser blocks the storage (private mode). */
 let lastTab: ChatTab | null = null;
