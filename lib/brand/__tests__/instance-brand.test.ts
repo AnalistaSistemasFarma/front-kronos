@@ -115,7 +115,8 @@ describe('with a brand', () => {
     configure(ACME, FILES);
     for (const [asset, key] of Object.entries(BRAND_IMAGE_PATHS)) {
       const res = await middleware(new NextRequest(`http://localhost${asset}`), {} as never);
-      expect(res?.headers.get('x-middleware-rewrite')).toContain(`asset=${encodeURIComponent(asset)}`);
+      expect(res?.headers.get('x-middleware-request-x-instance-brand')).toBe('1');
+      expect(res?.headers.get('x-middleware-rewrite')).toBeNull(); // It would leave the server behind a proxy.
       const served = await ask(asset);
       expect(Buffer.from(await served.arrayBuffer()).equals(brandImage(key)!.body)).toBe(true);
       expect(served.headers.get('x-content-type-options')).toBe('nosniff');
@@ -237,4 +238,11 @@ it('the middleware matcher lists every brand path', () => {
   for (const asset of [...Object.keys(BRAND_IMAGE_PATHS), ...BRAND_TEXT_PATHS]) {
     expect(middlewareConfig.matcher).toContain(asset);
   }
+});
+
+it('sends every brand path to the route with a relative rule', async () => {
+  const { BRAND_HEADER, BRAND_IMAGE_PATHS, BRAND_TEXT_PATHS, brandRewrites } = await import('../paths');
+  const rules = brandRewrites();
+  expect(rules.map((r) => r.source).sort()).toEqual([...Object.keys(BRAND_IMAGE_PATHS), ...BRAND_TEXT_PATHS].sort());
+  expect(rules.every((r) => r.destination === `/api/instance-brand?asset=${r.source}` && r.has[0].key === BRAND_HEADER)).toBe(true);
 });

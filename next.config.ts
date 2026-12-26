@@ -2,6 +2,7 @@ import type { NextConfig } from 'next';
 import { PHASE_DEVELOPMENT_SERVER } from 'next/constants';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { brandRewrites } from './lib/brand/paths';
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
 
@@ -39,19 +40,15 @@ const appBuildId = `${(process.env.GITHUB_SHA ?? 'local').slice(0, 12)}-${Date.n
 // Entorno de pruebas (.230): SYNERLINK_ENTORNO=pruebas en su .env (ver lib/entorno).
 // Los navegadores piden /favicon.ico por su cuenta (y app/favicon.ico se declara
 // siempre), así que en pruebas se reescribe al ícono ámbar «TEST». En producción la
-// variable no existe y la config queda idéntica (no se define `rewrites`).
+// variable no existe y esa regla no se define.
 const esEntornoPruebas = (process.env.SYNERLINK_ENTORNO ?? '').trim().toLowerCase() === 'pruebas';
-const rewritesPruebas: Pick<NextConfig, 'rewrites'> = esEntornoPruebas
-  ? {
-      async rewrites() {
-        return {
-          beforeFiles: [{ source: '/favicon.ico', destination: '/icons/pruebas/favicon-pruebas.png' }],
-          afterFiles: [],
-          fallback: [],
-        };
-      },
-    }
-  : {};
+const testingRewrites = esEntornoPruebas ? [{ source: '/favicon.ico', destination: '/icons/pruebas/favicon-pruebas.png' }] : [];
+/*
+ * Brand of the installation: middleware.ts marks the request and these RELATIVE rules send it to the route. A rewrite made in the
+ * middleware needs an absolute URL. Behind a proxy, or with `next start -H 127.0.0.1`, its host or protocol differs from the one
+ * of the server, and Next.js then calls it over the network as if it were another site.
+ */
+const rewrites: NextConfig['rewrites'] = async () => ({ beforeFiles: [...brandRewrites(), ...testingRewrites], afterFiles: [], fallback: [] });
 
 /*
  * Fases del React Compiler (ver `experimental.reactCompiler`). Cada carpeta va
@@ -127,7 +124,7 @@ function carpetasReactCompiler(carpetas: string[]): string[] {
 }
 
 const nextConfig: NextConfig = {
-  ...rewritesPruebas,
+  rewrites,
   generateBuildId: async () => appBuildId,
   async headers() {
     return [
