@@ -23,6 +23,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import { IconArrowUpRight, IconCheck, IconChevronRight, IconFolders, IconMessages, IconRobot, IconUser, IconUsers } from '@tabler/icons-react';
 import bubbleStyles from './projectsBubble.module.css';
 import { apiGet } from './api';
+import PhoneTab from '../layout/PhoneTab';
 import ProjectLogo from './ProjectLogo';
 import CompanyMark from './CompanyMark';
 import ProjectLaunchOverlay, { type ProjectLaunch } from './ProjectLaunchOverlay';
@@ -116,7 +117,7 @@ const RECENT_TTL_MS = 60_000;
 // Minimum gap between unread-detail reloads when the bubble opens on hover.
 const PANEL_RELOAD_MS = 10_000;
 
-export default function ProyectosHeaderIcon() {
+export default function ProyectosHeaderIcon({ tabSlot = null }: { /** Phone bottom bar: draw a tab there instead of the icon. */ tabSlot?: HTMLElement | null }) {
   const { data: session, status } = useSession();
   const email = session?.user?.email ?? null;
   const pathname = usePathname();
@@ -355,6 +356,21 @@ export default function ProyectosHeaderIcon() {
 
   const noLeidos = estado?.noLeidos ?? null;
   const etiqueta = etiquetaNoLeidos(noLeidos);
+
+  if (tabSlot) {
+    return (
+      <PhoneTab
+        slot={tabSlot}
+        order={2}
+        href={PROYECTOS_HREF}
+        icon={IconFolders}
+        label='Proyectos'
+        badge={etiqueta}
+        ariaLabel={ariaIconoProyectos(noLeidos)}
+        testId='header-proyectos'
+      />
+    );
+  }
   const activo = pathname?.startsWith(PROYECTOS_HREF) ?? false;
 
   const openBubble = () => {

@@ -8,6 +8,7 @@ import { ActionIcon, Box, Drawer, Group, Loader, Popover, ScrollArea, Text, Tool
 import { useMediaQuery } from '@mantine/hooks';
 import { IconChevronRight, IconCrown, IconVideo } from '@tabler/icons-react';
 import { MEETINGS_HREF, formatMinutes, formatTime, relativeDay } from '../../lib/meetings/format';
+import PhoneTab from '../layout/PhoneTab';
 import type { Meeting } from '../../lib/meetings/metrics';
 
 /**
@@ -48,7 +49,7 @@ async function load(email: string): Promise<State | null> {
   }
 }
 
-export default function MeetingsHeaderIcon() {
+export default function MeetingsHeaderIcon({ tabSlot = null }: { /** Phone bottom bar: draw a tab there instead of the icon. */ tabSlot?: HTMLElement | null }) {
   const { data: session, status } = useSession();
   const email = session?.user?.email?.toLowerCase() ?? null;
   const pathname = usePathname();
@@ -101,6 +102,12 @@ export default function MeetingsHeaderIcon() {
   };
 
   const active = pathname?.startsWith(MEETINGS_HREF) ?? false;
+
+  if (tabSlot) {
+    return (
+      <PhoneTab slot={tabSlot} order={3} href={MEETINGS_HREF} icon={IconVideo} label='Reuniones' active={active} testId='header-reuniones' />
+    );
+  }
 
   const button = (
     <Tooltip label='Reuniones recientes' withArrow disabled={open}>

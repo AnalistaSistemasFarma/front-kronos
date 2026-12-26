@@ -9309,3 +9309,182 @@ body.dashboard-chat-docked .app-page-shell {
     padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+/* ── Chat list on phones (2026-12-25, redesign approved by Nicolás Rivera) ──
+   One «+», «Opciones» with named tools and a bottom tab bar (components/chat/ChatPhoneActions.tsx,
+   components/layout/PhoneTab.tsx). Colors come from the person's theme; the accent is lightened in
+   dark mode so it reads as text and carries a dark glyph. */
+html {
+  --phone-accent: var(--app-accent, #2563eb);
+  --phone-on-accent: #ffffff;
+}
+
+html.dark {
+  --phone-accent: color-mix(in srgb, var(--app-accent, #5eb3e8) 76%, #ffffff);
+  --phone-on-accent: color-mix(in srgb, var(--app-bg, #151c2e) 60%, #000000);
+}
+
+.chat-phone-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+/* Doubled class: the UnstyledButton reset of Mantine wins over a single one. */
+.chat-phone-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.chat-phone-actions .chat-options-button,
+.chat-phone-actions .chat-new-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  border-radius: 12px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chat-phone-actions .chat-options-button {
+  gap: 8px;
+  padding: 0 14px;
+  background-color: var(--app-surface-raised, var(--surface-muted));
+  color: var(--app-text, var(--foreground));
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.chat-phone-actions .chat-new-button {
+  width: 44px;
+  background-color: var(--phone-accent);
+  color: var(--phone-on-accent);
+}
+
+.chat-new-button svg {
+  transition: transform 160ms ease;
+}
+
+.chat-phone-actions .chat-new-button--open {
+  position: relative;
+  z-index: 301;
+}
+
+/* The «+» turns into an «X». */
+.chat-new-button--open svg {
+  transform: rotate(45deg);
+}
+
+.chat-options-button:focus-visible,
+.chat-new-button:focus-visible {
+  outline: 2px solid var(--phone-accent);
+  outline-offset: 3px;
+}
+
+.chat-menu-catcher {
+  position: fixed;
+  inset: 0;
+  z-index: 299;
+}
+
+.chat-menu-catcher--dim {
+  background-color: rgb(0 0 0 / 55%);
+}
+
+.chat-phone-menu {
+  background-color: var(--app-surface-raised, var(--surface-muted));
+  border-color: var(--app-border, var(--border-subtle));
+}
+
+.chat-phone-menu__item {
+  min-height: 48px;
+  font-size: 16px;
+  color: var(--app-text, var(--foreground));
+}
+
+.chat-phone-menu__item [data-position='left'] {
+  color: var(--phone-accent);
+}
+
+.chat-phone-menu__title,
+.chat-phone-menu__hint {
+  display: block;
+}
+
+.chat-phone-menu__title {
+  font-weight: 600;
+}
+
+.chat-phone-menu__hint {
+  font-size: 13px;
+  color: var(--app-text-muted, var(--foreground));
+}
+
+@media (max-width: 767px) {
+  html.phone-tab-bar:not(.chat-inmersivo):not(.teclado-abierto) body {
+    padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* No glow behind the list. Without its stacking context the open «+» can sit above the overlay. */
+  .chat-hub.ios-process-hub {
+    isolation: auto;
+  }
+
+  .chat-hub.ios-process-hub::before {
+    display: none;
+  }
+
+  .chat-hub.ios-process-hub > * {
+    z-index: auto;
+  }
+
+  .chat-hub .chat-folder__icon,
+  .chat-hub .chat-folder__new {
+    display: none;
+  }
+
+  .chat-hub .chat-folder__count {
+    height: auto;
+    padding: 0;
+    background: transparent;
+    color: var(--app-text-muted, var(--foreground));
+    font-size: 15px;
+    font-weight: 400;
+  }
+
+  .chat-hub .chat-folder__header {
+    margin-bottom: 4px;
+  }
+
+  .chat-hub .chat-agent-card--fila,
+  .chat-hub .chat-agent-card__fila {
+    min-height: 68px;
+  }
+
+  .chat-hub .chat-agent-card__fila > .agent-avatar,
+  .chat-hub .chat-agent-card__fila > .chat-grupo__icono {
+    width: 48px !important;
+    height: 48px !important;
+  }
+
+  .chat-hub .chat-agent-card__fila > .agent-avatar .mantine-Avatar-root {
+    --avatar-size: 48px !important;
+  }
+
+  .chat-hub .chat-grupo__icono {
+    background-color: var(--app-surface-raised, var(--surface-muted));
+  }
+
+  /* Drawn avatars are black lines on transparent: a light disc keeps them visible in dark mode. */
+  .chat-hub .agent-avatar .mantine-Avatar-image {
+    background-color: #f4f4f5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-new-button svg {
+    transition: none;
+  }
+}
