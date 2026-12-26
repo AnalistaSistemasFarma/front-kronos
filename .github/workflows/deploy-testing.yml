@@ -10,25 +10,28 @@ name: Deploy a PRUEBAS (.230)
 #   - GSS-Front-TEST-proxy escucha fijo en :3030 (tunel cf-kronos-test e IIS
 #     rp-kronos-test no cambian) y reenvia al color activo (A :3032 o B :3033),
 #     segun <estado>\active.json.
-#   - Job "build": construye la carpeta INACTIVA mientras la activa sigue
-#     atendiendo (sin mantenimiento, sin pm2 stop).
-#   - Job "switch": arranca el color nuevo en su puerto, smoke test, cambia el
-#     proxy (< 0,5 s, cero peticiones perdidas), mueve kronos-mcp-test (delete +
-#     start, ~2-4 s, nunca 2 instancias) y retira el color viejo. NUNCA se cancela
-#     a mitad. Si el smoke test falla, no cambia nada (rollback automatico).
+#   - Job "deploy": prepara la carpeta INACTIVA mientras la activa sigue atendiendo
+#     (sin mantenimiento, sin pm2 stop); arranca el color nuevo en su puerto, smoke
+#     test, cambia el proxy (< 0,5 s, cero peticiones perdidas), mueve
+#     kronos-mcp-test (delete + start, nunca 2 instancias) y retira el color viejo.
+#     NUNCA se cancela a mitad. Si el smoke test falla, no cambia nada.
 #   - La pagina de mantenimiento del IIS queda solo como respaldo si, al final,
 #     :3030 no responde.
-#   - CONCURRENCY (queue, 2026-11-24): one deploy at a time per environment and
-#     a running deploy is NEVER cancelled (build + switch always finish). A merge
-#     that lands while a deploy runs gets QUEUED and starts when the current one
-#     ends. GitHub keeps at most ONE pending run per group: with several merges in
-#     a row, the newest pending run replaces the older pending one (shown as
-#     "cancelled" without ever starting). That is fine because deploys are
-#     cumulative: the last run builds the whole `testing` tip. A run that starts
-#     after `testing` already moved on skips itself.
-#     Before, build had cancel-in-progress: true (a merge killed the running
-#     deploy) and build/switch used separate groups, so a newer run's build could
-#     overwrite the folder another run was about to activate.
+#   - BUILD OUTSIDE THE SERVER (2026-12-26): compiling took 13 of the 16 minutes on
+#     this server (4 cores of 2012). Job "compile" now builds the same commit on a
+#     GitHub-hosted Windows machine and job "deploy" only installs the result.
+#       * It runs only for pushes to `testing` or by hand, never for pull requests.
+#       * The repository is public, so the build travels ENCRYPTED: anybody can
+#         download the artifacts of a public repository.
+#       * Values the browser build needs come from the secret TESTING_BUILD_ENV
+#         (KEY=value lines, only variables that already travel to the browser).
+#       * Without the two secrets, or with "build_on_server", the server compiles
+#         as before.
+#   - A new push cancels a "compile" that has not finished. "deploy" (install +
+#     switch in ONE job) is never cancelled, so nobody touches a folder that
+#     another run is about to activate.
+#   - Changes that cannot affect the app (docs, tests, thread bridge, CI) do not
+#     deploy.
 # Reversa: scripts\bluegreen\revert-230.ps1 + revertir este archivo.
 
 on:
@@ -40,12 +43,15 @@ on:
         description: 'Carpeta de estado azul/verde (vacio = la real de PRUEBAS). Otra carpeta = ensayo aislado que construye la rama elegida.'
         required: false
         default: ''
+      build_on_server:
+        description: 'Compilar en el servidor, como antes (respaldo si falla la compilacion externa).'
+        type: boolean
+        required: false
+        default: false
 
-# Single group for the whole run: the running deploy always finishes and the
-# next one waits in the queue (see CONCURRENCY above).
-concurrency:
-  group: deploy-testing-230-${{ inputs.state_dir || 'pruebas' }}
-  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
 
 env:
   # Sin esto, las apps que arranca pm2 heredan RUNNER_TRACKING_ID y el runner las
@@ -56,17 +62,65 @@ env:
   IIS_SITE_PATH: C:\inetpub\testrp\rp-kronos-test
 
 jobs:
-  build:
-    name: Build en la carpeta inactiva (la activa sigue atendiendo)
+  plan:
+    name: Plan (does this change reach the app?)
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.decide.outputs.deploy }}
+      prebuilt: ${{ steps.decide.outputs.prebuilt }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 200
+
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_KEY: ${{ secrets.TESTING_BUILD_KEY != '' && secrets.TESTING_BUILD_ENV != '' }}
+          ON_SERVER: ${{ inputs.build_on_server || false }}
+        run: |
+          deploy=true
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            # Compared with the last run that finished well, not with the previous push:
+            # cancelled runs never reached the server.
+            last=$(gh run list --workflow deploy-testing.yml --branch testing --status success --limit 1 --json headSha --jq '.[0].headSha' || true)
+            if [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null; then
+              git diff --name-only --no-renames "$last" "$GITHUB_SHA" > /tmp/changed.txt
+              deploy=$(node scripts/ci/deploy-needed.mjs /tmp/changed.txt)
+            fi
+          fi
+          prebuilt=false
+          [ "$HAS_KEY" = true ] && [ "$ON_SERVER" != true ] && prebuilt=true
+          echo "deploy=$deploy" | tee -a "$GITHUB_OUTPUT"
+          echo "prebuilt=$prebuilt" | tee -a "$GITHUB_OUTPUT"
+          [ "$deploy" = true ] || echo "::notice::Nothing in this change reaches the app: no deploy."
+
+  compile:
+    name: Compile (GitHub-hosted, never on the server)
+    needs: plan
+    if: needs.plan.outputs.deploy == 'true' && needs.plan.outputs.prebuilt == 'true'
+    uses: ./.github/workflows/build-windows.yml
+    secrets:
+      build_env: ${{ secrets.TESTING_BUILD_ENV }}
+      build_key: ${{ secrets.TESTING_BUILD_KEY }}
+
+  deploy:
+    name: Instalar en la carpeta inactiva y cambiar (sin caida)
+    needs: [plan, compile]
+    if: >-
+      !cancelled() && needs.plan.outputs.deploy == 'true' &&
+      (needs.compile.result == 'success' || (needs.compile.result == 'skipped' && needs.plan.outputs.prebuilt != 'true'))
     runs-on: [self-hosted, kronos-230]
     # Upper bound so a hung build cannot block the deploy queue (same as prod).
     timeout-minutes: 75
-    outputs:
-      skip: ${{ steps.resolve.outputs.skip }}
-      color: ${{ steps.resolve.outputs.color }}
-      dir: ${{ steps.resolve.outputs.dir }}
-      sha: ${{ steps.resolve.outputs.sha }}
-      state_dir: ${{ steps.resolve.outputs.state_dir }}
+    # The running install + switch always finishes; the next one waits. GitHub keeps
+    # one pending job per group: a newer one replaces it, and that is fine because
+    # every deploy carries the whole branch.
+    concurrency:
+      group: deploy-testing-230-${{ inputs.state_dir || 'pruebas' }}
+      cancel-in-progress: false
     steps:
       - name: Resolver color inactivo y commit
         id: resolve
@@ -91,11 +145,15 @@ jobs:
           $dir = $cfg.colors.$color.dir
           git -C $dir fetch origin $branch
           if ($LASTEXITCODE -ne 0) { throw "git fetch fallo" }
-          $sha = (git -C $dir rev-parse "origin/$branch").Trim()
+          # The commit of THIS run: it is the one that was compiled.
+          $sha = $env:GITHUB_SHA
           $skip = 'false'
-          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_SHA -ne $sha) {
-            $skip = 'true'
-            Write-Host "::notice::Run obsoleto ($env:GITHUB_SHA); $branch ya esta en $sha. El run mas nuevo hace el despliegue."
+          if ($act.sha -and $act.sha -ne $sha) {
+            # An older run that waited behind a newer one must not bring the app back.
+            $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+            git -C $dir merge-base --is-ancestor $sha $act.sha 2>$null
+            if ($LASTEXITCODE -eq 0 -and $env:GITHUB_EVENT_NAME -eq 'push') { $skip = 'true'; Write-Host "::notice::$($act.sha) is live and already contains $sha." }
+            $ErrorActionPreference = $prev; $global:LASTEXITCODE = 0
           }
           Write-Host "Activo: $($act.color) (:$($act.port), $($act.sha)). Se construye $color en $dir con $branch@$sha"
           "skip=$skip"       | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
@@ -121,42 +179,60 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "git reset fallo" }
           git -C $dir rev-parse HEAD
 
-      - name: Instalar, generar Prisma, migrar y compilar (front + MCP)
+      - name: Download the compiled release
+        if: steps.resolve.outputs.skip != 'true' && needs.plan.outputs.prebuilt == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: testing-build-${{ github.sha }}
+          path: ${{ runner.temp }}/testing-build-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Open the compiled release
+        if: steps.resolve.outputs.skip != 'true' && needs.plan.outputs.prebuilt == 'true'
+        shell: powershell
+        env:
+          BUILD_KEY: ${{ secrets.TESTING_BUILD_KEY }}
+          PACK_DIR: ${{ runner.temp }}\testing-build-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          node "${{ steps.resolve.outputs.dir }}\scripts\ci\release-pack.mjs" open "$env:PACK_DIR\release.bin" "$env:PACK_DIR\release.tar"
+          if ($LASTEXITCODE -ne 0) { throw "no se pudo abrir el build" }
+          New-Item -ItemType Directory -Force -Path "$env:PACK_DIR\release" | Out-Null
+          tar -xf "$env:PACK_DIR\release.tar" -C "$env:PACK_DIR\release"
+          if ($LASTEXITCODE -ne 0) { throw "tar fallo" }
+
+      - name: Instalar dependencias y Prisma si cambiaron, y dejar el build (front + MCP)
+        if: steps.resolve.outputs.skip != 'true'
+        shell: powershell
+        env:
+          PREBUILT: ${{ needs.plan.outputs.prebuilt == 'true' && format('{0}\testing-build-{1}-{2}\release', runner.temp, github.run_id, github.run_attempt) || '' }}
+        run: |
+          $dir = "${{ steps.resolve.outputs.dir }}"
+          $extra = @()
+          if ($env:PREBUILT) { $extra = @('-Prebuilt', $env:PREBUILT) }
+          powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'scripts\bluegreen\build-inactive.ps1') `
+            -StateDir "${{ steps.resolve.outputs.state_dir }}" -Color "${{ steps.resolve.outputs.color }}" `
+            -Sha "${{ steps.resolve.outputs.sha }}" -RunId "$env:GITHUB_RUN_ID" @extra
+          if ($LASTEXITCODE -ne 0) { throw "build-inactive fallo: la version activa sigue atendiendo, sin cambios." }
+
+      - name: Arrancar color nuevo, smoke test y cambiar el proxy
         if: steps.resolve.outputs.skip != 'true'
         shell: powershell
         run: |
           $dir = "${{ steps.resolve.outputs.dir }}"
-          powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'scripts\bluegreen\build-inactive.ps1') `
+          powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'scripts\bluegreen\switch.ps1') `
             -StateDir "${{ steps.resolve.outputs.state_dir }}" -Color "${{ steps.resolve.outputs.color }}" `
             -Sha "${{ steps.resolve.outputs.sha }}" -RunId "$env:GITHUB_RUN_ID"
-          if ($LASTEXITCODE -ne 0) { throw "build-inactive fallo: la version activa sigue atendiendo, sin cambios." }
-
-  switch:
-    name: Cambio azul/verde (sin caida)
-    needs: build
-    if: needs.build.outputs.skip != 'true'
-    runs-on: [self-hosted, kronos-230]
-    # Never cancelled midway: workflow-level concurrency serializes runs.
-    timeout-minutes: 30
-    steps:
-      - name: Arrancar color nuevo, smoke test y cambiar el proxy
-        shell: powershell
-        run: |
-          $dir = "${{ needs.build.outputs.dir }}"
-          powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'scripts\bluegreen\switch.ps1') `
-            -StateDir "${{ needs.build.outputs.state_dir }}" -Color "${{ needs.build.outputs.color }}" `
-            -Sha "${{ needs.build.outputs.sha }}" -RunId "$env:GITHUB_RUN_ID"
           if ($LASTEXITCODE -eq 2) { Write-Host "::warning::Front nuevo en linea; el MCP volvio a la version anterior (ver log)." ; exit 0 }
           if ($LASTEXITCODE -ne 0) { throw "switch fallo (codigo $LASTEXITCODE). Ver log: si fallo antes del cambio, la version anterior sigue atendiendo." }
 
       # Respaldo: solo si al final el puerto publico NO responde 200 se pone la
       # pagina de mantenimiento del IIS (en el entorno real).
       - name: Respaldo - pagina de mantenimiento si :3030 no responde
-        if: ${{ always() && needs.build.outputs.state_dir == env.BG_STATE_DIR_REAL }}
+        if: ${{ always() && steps.resolve.outputs.skip == 'false' && steps.resolve.outputs.state_dir == env.BG_STATE_DIR_REAL }}
         continue-on-error: true
         shell: powershell
         run: |
-          $dir = "${{ needs.build.outputs.dir }}"
+          $dir = "${{ steps.resolve.outputs.dir }}"
           $ok = $false
           for ($i = 1; $i -le 6; $i++) {
             try { $r = Invoke-WebRequest -Uri "http://localhost:3030" -UseBasicParsing -TimeoutSec 10; if ($r.StatusCode -eq 200) { $ok = $true; break } } catch {}
@@ -171,3 +247,11 @@ jobs:
             powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'scripts\maintenance-on.ps1') -SitePath $env:IIS_SITE_PATH -Motivo "deploy $env:GITHUB_SHA sin 200 en :3030"
             exit 1
           }
+
+      - name: Delete the downloaded release
+        if: ${{ always() && needs.plan.outputs.prebuilt == 'true' }}
+        continue-on-error: true
+        shell: powershell
+        env:
+          PACK_DIR: ${{ runner.temp }}\testing-build-${{ github.run_id }}-${{ github.run_attempt }}
+        run: if (Test-Path -LiteralPath $env:PACK_DIR) { Remove-Item -LiteralPath $env:PACK_DIR -Recurse -Force }

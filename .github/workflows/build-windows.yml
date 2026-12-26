@@ -1,0 +1,210 @@
+name: Build for a Windows server
+
+# Compiles one commit (front and MCP) on a GitHub-hosted Windows machine and leaves
+# it as an ENCRYPTED artifact. Called by deploy-testing.yml. By hand it is a
+# rehearsal: it uses made-up values, then a second machine installs the result and
+# checks that it starts, without touching any of our servers.
+
+on:
+  workflow_call:
+    secrets:
+      build_env:
+        required: true
+      build_key:
+        required: true
+  # The rehearsal also runs when a pull request changes these files (no secrets there).
+  pull_request:
+    branches: [testing]
+    paths:
+      - '.github/workflows/build-windows.yml'
+      - '.github/dbconfig.env.js'
+      - 'scripts/ci/release-pack.mjs'
+      - 'scripts/bluegreen/build-inactive.ps1'
+
+permissions:
+  contents: read
+
+env:
+  OPENUI_TELEMETRY_DISABLED: '1'
+  DO_NOT_TRACK: '1'
+  NEXT_TELEMETRY_DISABLED: '1'
+  PUPPETEER_SKIP_DOWNLOAD: '1'
+  # Major version of Node on the testing server.
+  NODE_MAJOR: '24'
+
+# A newer push replaces a compilation that has not finished.
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    name: Next and MCP build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_MAJOR }}
+
+      - name: Restore node_modules
+        id: modules
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            mcp/node_modules
+          key: win-modules-node${{ env.NODE_MAJOR }}-${{ hashFiles('package-lock.json', 'mcp/package-lock.json') }}
+
+      - name: Install dependencies (cache miss only)
+        if: steps.modules.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          # The lockfile decides: npm ci, never npm install.
+          npm ci --no-audit --no-fund
+          (cd mcp && npm ci --no-audit --no-fund)
+
+      - name: Prisma client and database settings
+        shell: bash
+        run: |
+          npx prisma generate
+          cp .github/dbconfig.env.js dbconfig.js
+
+      - name: Values of the browser build
+        shell: bash
+        env:
+          BUILD_ENV: ${{ secrets.build_env }}
+        run: |
+          # Written to a file, never printed. Rehearsals (no secret) use made-up values.
+          if [ -n "$BUILD_ENV" ]; then printf '%s\n' "$BUILD_ENV" > .env; else
+            printf '%s\n' 'SYNERLINK_ENTORNO=pruebas' 'MSCALLBACKURI=https://example.invalid/callback' 'NEXT_PUBLIC_SENTRY_DSN=' > .env
+          fi
+
+      - name: Build (Next)
+        shell: bash
+        run: npm run build
+
+      - name: Build (MCP)
+        shell: bash
+        run: cd mcp && npm run build
+
+      - name: Pack and encrypt
+        shell: bash
+        env:
+          BUILD_KEY: ${{ secrets.build_key || 'rehearsal-key-without-value' }}
+        run: |
+          mkdir -p release/mcp
+          printf '%s' "$GITHUB_SHA" > release/RELEASE_SHA
+          mv .next release/.next
+          mv mcp/dist release/mcp/dist
+          rm -rf release/.next/cache
+          # The Windows tar (bsdtar), the same program that opens it on the server.
+          "$SYSTEMROOT/System32/tar.exe" -cf release.tar -C release .
+          node scripts/ci/release-pack.mjs seal release.tar release.bin
+          ls -l release.tar release.bin
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: testing-build-${{ github.sha }}
+          path: release.bin
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  rehearsal:
+    name: Install and start the result on a clean machine
+    needs: compile
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_MAJOR }}
+
+      # The usual case on the server: the packages of this lockfile are already installed.
+      - name: Restore node_modules
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            mcp/node_modules
+          key: win-modules-node${{ env.NODE_MAJOR }}-${{ hashFiles('package-lock.json', 'mcp/package-lock.json') }}
+          fail-on-cache-miss: true
+
+      - name: Download
+        uses: actions/download-artifact@v4
+        with:
+          name: testing-build-${{ github.sha }}
+          path: ${{ runner.temp }}/pack
+
+      - name: Install with the same script as the server
+        shell: powershell
+        env:
+          BUILD_KEY: rehearsal-key-without-value
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # A different folder from the one that compiled, as on the server.
+          $root = 'C:\bluegreen-rehearsal'
+          $dir = Join-Path $root 'release-b'
+          $state = Join-Path $root 'state'
+          New-Item -ItemType Directory -Force -Path $state, "$root\canonical\mcp", "$root\pack" | Out-Null
+          $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+          git clone --quiet . $dir; git -C $dir checkout --quiet --detach $env:GITHUB_SHA
+          $ErrorActionPreference = $prev
+          foreach ($folder in '', 'mcp\') {
+            Move-Item "$PWD\$($folder)node_modules" "$dir\$($folder)node_modules"
+            $hash = (@('package.json', 'package-lock.json') | ForEach-Object { (Get-FileHash -LiteralPath "$dir\$folder$_" -Algorithm SHA256).Hash }) -join ''
+            [IO.File]::WriteAllText("$dir\$($folder)node_modules\.bluegreen-deps.sha", $hash)
+          }
+          $values = @('SYNERLINK_ENTORNO=pruebas', 'NEXTAUTH_SECRET=rehearsal', 'NEXTAUTH_URL=http://127.0.0.1:3033', 'SCHEDULER_DISABLED=true', 'NEXT_PUBLIC_SENTRY_DSN=',
+            'DATABASE_URL=sqlserver://127.0.0.1:1;database=x;user=x;password=x;trustServerCertificate=true', 'SAPSENDSQL_SERVER=127.0.0.1', 'SAPSENDSQL_BD=x', 'SAPSENDSQL_USER=x', 'SAPSENDSQL_PASS=x')
+          [IO.File]::WriteAllLines("$root\canonical\.env", $values)
+          [IO.File]::WriteAllLines("$root\canonical\mcp\.env", $values)
+          Copy-Item .github\dbconfig.env.js "$root\canonical\dbconfig.js"
+          @{ proxy = @{ name = 'p'; port = 3030 }; colors = @{ A = @{ dir = "$root\release-a"; port = 3032; name = 'A' }; B = @{ dir = $dir; port = 3033; name = 'B' } }
+             mcp = @{ enabled = $true; name = 'm'; port = 3031 }; linkFrom = "$root\canonical"; links = @('.env', 'mcp\.env'); copies = @('dbconfig.js'); build = @{ voiceMigration = $false } } |
+            ConvertTo-Json -Depth 6 | Set-Content -Encoding ascii "$state\bluegreen.json"
+          '{"color":"A","port":3032,"sha":"none"}' | Set-Content -Encoding ascii "$state\active.json"
+          node scripts\ci\release-pack.mjs open "$env:RUNNER_TEMP\pack\release.bin" "$root\pack\release.tar"
+          New-Item -ItemType Directory -Force -Path "$root\pack\release" | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xf "$root\pack\release.tar" -C "$root\pack\release"
+          foreach ($round in 'cold', 'warm') {
+            $t = Get-Date
+            powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\scripts\bluegreen\build-inactive.ps1" -StateDir $state -Color B -Sha $env:GITHUB_SHA -RunId $env:GITHUB_RUN_ID -Prebuilt "$root\pack\release"
+            if ($LASTEXITCODE -ne 0) { throw "install failed ($round)" }
+            Write-Host ("::notice::Install, {0}: {1:N0} s" -f $round, ((Get-Date) - $t).TotalSeconds)
+          }
+
+      - name: Start it and check
+        shell: bash
+        run: |
+          cd /c/bluegreen-rehearsal/release-b
+          PORT=3033 NODE_ENV=production node node_modules/next/dist/bin/next start -p 3033 > /tmp/app.log 2>&1 &
+          for _ in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:3033/login 2>/dev/null && break; sleep 1; done
+          fail=0
+          check() { got=$(curl -s -o /tmp/body -w '%{http_code}' "http://127.0.0.1:3033$1"); echo "$1 -> $got"; [ "$got" = "$2" ] || fail=1; }
+          check /login 200
+          check /api/health/version 200
+          grep -q "${GITHUB_SHA:0:12}" /tmp/body || { echo "the running build is not this commit"; cat /tmp/body; fail=1; }
+          check /process/chat 307
+          check /api/chat/conversations 401
+          # Every script and style of the login page must exist.
+          curl -s http://127.0.0.1:3033/login | grep -oE '/_next/static/[^"\\ ]+\.(js|css)' | sort -u > /tmp/files
+          while read -r f; do check "$f" 200; done < <(head -40 /tmp/files)
+          # The Prisma engine and mssql must load: a sign-in has to fail on the network, not on a missing file.
+          jar=/tmp/jar; token=$(curl -s -c $jar -b $jar http://127.0.0.1:3033/api/auth/csrf | node -pe 'JSON.parse(require("fs").readFileSync(0)).csrfToken')
+          curl -s -o /tmp/body -c $jar -b $jar --data-urlencode "csrfToken=$token" -d 'email=a@b.co&password=x&json=true' http://127.0.0.1:3033/api/auth/callback/credentials
+          sleep 3; grep -vE '^\s*$' /tmp/app.log | tail -40
+          if grep -qiE "could not locate the Query Engine|Cannot find module|MODULE_NOT_FOUND|PrismaClientInitializationError.*engine" /tmp/app.log; then echo "a runtime file is missing"; fail=1; fi
+          node -e "import('file:///C:/bluegreen-rehearsal/release-b/mcp/dist/db.js').then(()=>console.log('mcp loads'),e=>{console.error(e);process.exit(1)})" || fail=1
+          exit $fail
