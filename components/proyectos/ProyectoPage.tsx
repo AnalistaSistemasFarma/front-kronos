@@ -9,6 +9,7 @@ import { handlePersona } from '../../lib/proyectos/menciones-personas-handle';
 import { ActionIcon, Anchor, Badge, Box, Button, Card, Group, Menu, NavLink, Skeleton, Stack, Tabs, Text, ThemeIcon, Title, Tooltip } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import {
+  IconBrain,
   IconArrowLeft,
   IconDotsVertical,
   IconFile,
@@ -49,6 +50,7 @@ import {
   VincularSolicitudModal,
 } from './modales';
 import type { RenameOutcome } from './FileDialogs';
+import { ProjectMemory } from './ProjectMemory';
 import { ListaConversaciones, SeccionArchivos, SeccionDetalles, SeccionMiembros, SeccionVinculados, type LoteArchivos } from './secciones';
 // Sections that are not the first view load on demand (2026-12-03): opening a project only
 // downloads the conversations view. Measured in dev: Cronograma ~367 KB, Equipo ~201 KB, plus
@@ -92,8 +94,8 @@ import { brandText } from '../../lib/brand/config';
 // «Equipo» (F2, 2026-10-18): los subagentes del proyecto, junto al cronograma.
 // «Permisos» (2026-10-20): qué pueden hacer los agentes con el código del proyecto.
 // «Reuniones» (2026-11-24): meetings assigned to the project and the agent's analysis.
-type Seccion = 'conversaciones' | 'mesas' | 'matrices' | 'cronograma' | 'reuniones' | 'equipo' | 'vinculados' | 'archivos' | 'miembros' | 'permisos' | 'detalles';
-const SECCIONES: Seccion[] = ['conversaciones', 'mesas', 'matrices', 'cronograma', 'reuniones', 'equipo', 'vinculados', 'archivos', 'miembros', 'permisos', 'detalles'];
+type Seccion = 'conversaciones' | 'mesas' | 'matrices' | 'cronograma' | 'reuniones' | 'equipo' | 'vinculados' | 'archivos' | 'memoria' | 'miembros' | 'permisos' | 'detalles';
+const SECCIONES: Seccion[] = ['conversaciones', 'mesas', 'matrices', 'cronograma', 'reuniones', 'equipo', 'vinculados', 'archivos', 'memoria', 'miembros', 'permisos', 'detalles'];
 
 function esSeccion(v: string | null): v is Seccion {
   return v !== null && (SECCIONES as string[]).includes(v);
@@ -490,6 +492,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     equipo: proyecto?.teamCount ?? null,
     vinculados: proyecto ? proyecto.links.emails.length + proyecto.links.requests.length : null,
     archivos: proyecto?.files.length ?? null,
+    memoria: null,
     miembros: proyecto?.members.length ?? null,
     permisos: null,
     detalles: null,
@@ -503,6 +506,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     equipo: 'Equipo',
     vinculados: 'Vinculados',
     archivos: 'Archivos',
+    memoria: 'Memoria',
     miembros: 'Miembros',
     permisos: 'Permisos',
     detalles: 'Detalles',
@@ -516,6 +520,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     equipo: <IconUsersGroup size={18} />,
     vinculados: <IconLink size={18} />,
     archivos: <IconFile size={18} />,
+    memoria: <IconBrain size={18} />,
     miembros: <IconUsers size={18} />,
     permisos: <IconShieldLock size={18} />,
     detalles: <IconInfoCircle size={18} />,
@@ -630,6 +635,16 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
             onInvitar={() => setModal('invitar')}
             onCambiarRol={(idUser, role) => void accion(() => apiSend('PATCH', `${base}/miembros`, { idUser, role }), 'Rol actualizado.')}
             onRetirar={retirarMiembro}
+          />
+        );
+      case 'memoria':
+        return (
+          <ProjectMemory
+            base={base}
+            onOpenConversation={(id) => {
+              setIdConversacion(id);
+              setSeccion('conversaciones');
+            }}
           />
         );
       case 'detalles':

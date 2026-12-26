@@ -11,6 +11,7 @@ import { equipoParaAgente } from '../../../../../../lib/proyectos/equipo';
 import { historialParaAgente, MAX_HISTORIAL_MENSAJES } from '../../../../../../lib/proyectos/hilos-rules';
 import { personasDelProyecto } from '../../../../../../lib/chat/notifyProjectMention';
 import { personasParaAgente } from '../../../../../../lib/proyectos/menciones-personas';
+import { projectBrief } from '../../../../../../lib/proyectos/project-brief';
 import { sortProjectFiles } from '../../../../../../lib/proyectos/file-order';
 import { brandText } from '../../../../../../lib/brand/config';
 
@@ -135,6 +136,14 @@ export async function GET(request: NextRequest) {
       console.error('[agent/projects/context] cronograma:', (err as Error).message);
     }
 
+    // Dates, roles, memory, other conversations and last changes (2026-12-25). Without them the turn goes on.
+    let brief: Awaited<ReturnType<typeof projectBrief>> = null;
+    try {
+      brief = await projectBrief(p.id_project, idConversation);
+    } catch (err) {
+      console.error('[agent/projects/context] brief:', (err as Error).message);
+    }
+
     // MATRICES (2026-11-05): cada hoja como CSV y una ficha por matriz, en la misma lista
     // de archivos (el puente las baja como cualquier archivo; no hace falta cambiarlo).
     let matrices: Awaited<ReturnType<typeof archivosParaAgente>> = [];
@@ -181,6 +190,7 @@ export async function GET(request: NextRequest) {
           })),
         },
         schedule,
+        brief,
         team,
         files: [
           // Same order the members see in the Files tab (manual order, 2026-12-17).

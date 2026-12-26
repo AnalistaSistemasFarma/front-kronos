@@ -543,11 +543,11 @@ export function whereProyectoDelAgente(idAgent: number) {
  */
 export async function filtroProyectosDelPuente(idAgent: number, code: string, config: ConfigProyectos): Promise<Prisma.ChatProjectWhereInput> {
   const propias = await prisma.agentCompany.findMany({ where: { id_agent: idAgent }, select: { id_company: true } });
-  const ramas: Prisma.ChatProjectWhereInput[] = [
-    config.filtroEmpresas(code) as Prisma.ChatProjectWhereInput,
-    { id_company: { notIn: propias.map((c) => c.id_company) } },
-  ];
-  return { archived: false, agents: { some: { id_agent: idAgent } }, OR: ramas };
+  const enabled = config.filtroEmpresas(code) as Prisma.ChatProjectWhereInput;
+  const designated = { archived: false, agents: { some: { id_agent: idAgent } } };
+  // Enabled everywhere is an empty filter, and inside an OR Prisma reads an empty filter as "nothing".
+  if (Object.keys(enabled).length === 0) return designated;
+  return { ...designated, OR: [enabled, { id_company: { notIn: propias.map((c) => c.id_company) } }] };
 }
 
 /* ─────────────────────────── Personas elegibles ───────────────────────── */
