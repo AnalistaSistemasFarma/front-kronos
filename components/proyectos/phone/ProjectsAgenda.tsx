@@ -1,0 +1,319 @@
+'use client';
+
+import { useId, useMemo, useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import { Loader, UnstyledButton } from '@mantine/core';
+import { IconBellOff, IconChevronDown, IconFlag } from '@tabler/icons-react';
+import { LineaEstadoAgente } from '../EstadoAgente';
+import { AGENDA_SORT, buildAgenda, isClosedProject, OVERDUE_PREVIEW, rowDateOf, rowStateOf } from '../../../lib/proyectos/portfolio-agenda';
+import { readOverduePref, writeOverduePref, type OverduePref } from '../../../lib/proyectos/portfolio-prefs';
+import { resumenTrabajando, vistaEstadoAgente, type EstadoAgenteProyectoDto } from '../../../lib/proyectos/estado-agente';
+import { fechaCortaIso, fechaLargaIso } from '../../../lib/proyectos/cronograma-rules';
+import type { PortfolioSort } from '../../../lib/proyectos/priority-rules';
+import type { ProyectoResumenDto } from '../../../lib/proyectos/tipos';
+import css from './projectsPhone.module.css';
+
+/** Archived projects come from their own request, made when the section opens or a search starts. */
+export interface ArchivedProjects {
+  status: 'idle' | 'loading' | 'ready' | 'error';
+  /** Already filtered and searched. */
+  projects: ProyectoResumenDto[];
+}
+
+function DateMark({ iso, tone, withYear }: { iso: string | null; tone: 'late' | 'risk' | null; withYear: boolean }) {
+  if (!iso) {
+    return (
+      <span className={css.date} aria-hidden>
+        <b>—</b>
+      </span>
+    );
+  }
+  const [day, month] = fechaCortaIso(iso).split(' ');
+  return (
+    <span className={css.date} data-tone={tone ?? undefined}>
+      <b aria-hidden>{day}</b>
+      <span aria-hidden>{month.replace('.', '')}</span>
+      {withYear && <span aria-hidden>{iso.slice(0, 4)}</span>}
+      <span className={css.srOnly}>{fechaLargaIso(iso)}</span>
+    </span>
+  );
+}
+
+function AgendaRow({
+  project: p,
+  today,
+  states,
+  unread,
+  onOpen,
+  datesNeedYear,
+}: {
+  project: ProyectoResumenDto;
+  today: string;
+  states: EstadoAgenteProyectoDto[];
+  unread: number;
+  onOpen: () => void;
+  /** The group title does not say the year. */
+  datesNeedYear: boolean;
+}) {
+  const state = rowStateOf(p, today);
+  const date = rowDateOf(p);
+  const working = resumenTrabajando(states);
+  const activity = working.primero ? { ...vistaEstadoAgente(working.primero, working.primero.agent.displayName), texto: working.texto } : null;
+  if (activity && working.n > 1) activity.actividad = null;
+  const closed = isClosedProject(p);
+  return (
+    <Link
+      href={`/process/proyectos/${p.idProject}`}
+      prefetch={false}
+      onClick={onOpen}
+      className={css.row}
+      data-testid='proyecto-tarjeta'
+      data-trabajando={working.n > 0 ? 'true' : undefined}
+    >
+      <DateMark iso={date} tone={state?.tone ?? null} withYear={datesNeedYear && date !== null && date.slice(0, 4) !== today.slice(0, 4)} />
+      <span className={css.main}>
+        <span className={css.name} data-unread={unread > 0 ? 'true' : undefined}>
+          {p.name}
+          {/* The no-break space keeps the icon with the last word. */}
+          {!closed && p.schedule?.priority === 'critical' && (
+            <>
+              {'\u00a0'}
+              <IconFlag size={16} stroke={2.2} className={css.critical} role='img' aria-label='Prioridad crítica' />
+            </>
+          )}
+          {p.muted && (
+            <>
+              {'\u00a0'}
+              <IconBellOff size={16} stroke={1.8} className={css.muted} role='img' aria-label='Silenciado' />
+            </>
+          )}
+        </span>
+        <span className={css.sub}>
+          {state && (
+            <>
+              <span className={css.state} data-tone={state.tone ?? undefined}>
+                {state.text}
+              </span>
+              {' · '}
+            </>
+          )}
+          {!closed && date && p.schedule?.datesSuggested && 'Fecha sugerida · '}
+          {p.company.companyName}
+        </span>
+        {activity && <LineaEstadoAgente vista={activity} subagentes={working.n > 1 ? 'no' : 'resumen'} testId='proyecto-tarjeta-estado' />}
+      </span>
+      <span className={css.end}>
+        {p.schedule && !closed && (
+          <span className={css.progress}>
+            <span className={css.srOnly}>Avance </span>
+            {p.schedule.progress} %
+          </span>
+        )}
+        {unread > 0 && (
+          <span className={css.unread}>
+            {unread > 99 ? '99+' : unread}
+            <span className={css.srOnly}> {unread === 1 ? 'mensaje sin leer' : 'mensajes sin leer'}</span>
+          </span>
+        )}
+      </span>
+    </Link>
+  );
+}
+
+/** Without `onToggle` the group is always open (while searching). */
+function CollapsibleGroup({ title, count, open, onToggle, testId, children }: { title: string; count?: string; open: boolean; onToggle?: () => void; testId: string; children: ReactNode }) {
+  const id = useId();
+  if (!onToggle) {
+    return (
+      <section className={css.group} data-testid={testId}>
+        <h2 className={css.groupTitle}>
+          {title} {count && <span className={css.count}>{count}</span>}
+        </h2>
+        {children}
+      </section>
+    );
+  }
+  return (
+    <section className={css.group} data-testid={testId}>
+      <h2 className={css.groupHeading}>
+        <UnstyledButton className={css.groupToggle} onClick={onToggle} aria-expanded={open} aria-controls={id}>
+          <span>{title}</span>
+          {count && <span className={css.count}>{count}</span>}
+          <IconChevronDown size={20} stroke={1.8} className={css.chevron} aria-hidden />
+        </UnstyledButton>
+      </h2>
+      <div id={id} hidden={!open}>
+        {open && children}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Projects panel on phones (2026-12-25, agenda chosen by the product owner): overdue projects, a line
+ * for today and the next ones by month. Any other order shows a flat list. Closed and archived
+ * projects are at the end, collapsed.
+ */
+export default function ProjectsAgenda({
+  projects,
+  archived,
+  archivedOpen,
+  onArchivedToggle,
+  onArchivedRetry,
+  sort,
+  today,
+  searching,
+  filtering,
+  statesByProject,
+  unread,
+  onOpen,
+  onClearFilters,
+  emptyText,
+}: {
+  /** Active projects, already filtered, searched and sorted. */
+  projects: ProyectoResumenDto[];
+  archived: ArchivedProjects;
+  archivedOpen: boolean;
+  onArchivedToggle: () => void;
+  onArchivedRetry: () => void;
+  sort: PortfolioSort;
+  today: string;
+  searching: boolean;
+  filtering: boolean;
+  statesByProject: ReadonlyMap<number, EstadoAgenteProyectoDto[]>;
+  unread: ReadonlyMap<number, number>;
+  onOpen: () => void;
+  onClearFilters: () => void;
+  /** Without any active project: the explanation and the button to create the first one. */
+  emptyText: ReactNode;
+}) {
+  const agenda = useMemo(() => buildAgenda(projects, today), [projects, today]);
+  const openProjects = useMemo(() => projects.filter((p) => !isClosedProject(p)), [projects]);
+  const [overduePref, setOverduePref] = useState<OverduePref>(() => readOverduePref());
+  const changeOverdue = (pref: OverduePref) => {
+    setOverduePref(pref);
+    writeOverduePref(pref);
+  };
+  const [closedChoice, setClosedChoice] = useState<boolean | null>(null);
+
+  const byDate = sort === AGENDA_SORT;
+  const narrowed = searching || filtering;
+  // A search shows every match; a filter that leaves only closed projects opens their section.
+  const overdueOpen = searching || overduePref !== 'collapsed';
+  const overdueAll = searching || overduePref === 'all' || agenda.overdue.length <= OVERDUE_PREVIEW;
+  const closedOpen = searching || (closedChoice ?? (filtering && openProjects.length === 0));
+  const finishedThisMonth = agenda.closed.filter((p) => p.schedule?.status === 'finished' && p.schedule.actualEndDate?.slice(0, 7) === today.slice(0, 7)).length;
+
+  const row = (p: ProyectoResumenDto, datesNeedYear = false) => (
+    <AgendaRow
+      key={p.idProject}
+      project={p}
+      today={today}
+      states={statesByProject.get(p.idProject) ?? []}
+      unread={unread.get(p.idProject) ?? 0}
+      onOpen={onOpen}
+      datesNeedYear={datesNeedYear}
+    />
+  );
+
+  return (
+    <div className={css.agenda} data-testid='projects-agenda' data-order={byDate ? 'date' : 'flat'}>
+      {!byDate && openProjects.map((p) => row(p, true))}
+
+      {byDate && agenda.overdue.length > 0 && (
+        <CollapsibleGroup
+          title='Fecha vencida'
+          count={String(agenda.overdue.length)}
+          open={overdueOpen}
+          onToggle={searching ? undefined : () => changeOverdue(overdueOpen ? 'collapsed' : 'some')}
+          testId='agenda-overdue'
+        >
+          {(overdueAll ? agenda.overdue : agenda.overdue.slice(0, OVERDUE_PREVIEW)).map((p) => row(p, true))}
+          {!searching && agenda.overdue.length > OVERDUE_PREVIEW && (
+            <UnstyledButton className={css.textButton} onClick={() => changeOverdue(overdueAll ? 'some' : 'all')}>
+              {overdueAll ? 'Ver menos' : `Ver los ${agenda.overdue.length}`}
+            </UnstyledButton>
+          )}
+        </CollapsibleGroup>
+      )}
+
+      {byDate && (agenda.overdue.length > 0 || agenda.months.length > 0) && (
+        <div className={css.today} data-testid='agenda-today'>
+          <span>Hoy, {fechaLargaIso(today).replace(/ de \d{4}$/, '')}</span>
+        </div>
+      )}
+
+      {byDate &&
+        agenda.months.map((m) => (
+          <section key={m.key} className={css.group} data-testid='agenda-month'>
+            <h2 className={css.groupTitle}>{m.label}</h2>
+            {m.items.map((p) => row(p))}
+          </section>
+        ))}
+
+      {byDate && agenda.noDate.length > 0 && (
+        <section className={css.group} data-testid='agenda-no-date'>
+          <h2 className={css.groupTitle}>Sin fecha</h2>
+          {agenda.noDate.map((p) => row(p))}
+        </section>
+      )}
+
+      {openProjects.length === 0 &&
+        (narrowed ? (
+          <div className={css.empty}>
+            <p>{searching ? 'Ningún proyecto abierto coincide con la búsqueda' : 'Ningún proyecto abierto coincide con los filtros'}</p>
+            {filtering && (
+              <UnstyledButton className={css.textButton} onClick={onClearFilters}>
+                Limpiar filtros
+              </UnstyledButton>
+            )}
+          </div>
+        ) : agenda.closed.length > 0 ? (
+          <div className={css.empty}>
+            <p>No tiene proyectos abiertos</p>
+          </div>
+        ) : (
+          emptyText
+        ))}
+
+      <div className={css.endGroups}>
+        {agenda.closed.length > 0 && (
+          <CollapsibleGroup
+            title='Finalizados'
+            count={finishedThisMonth > 0 ? `${agenda.closed.length} · ${finishedThisMonth} este mes` : String(agenda.closed.length)}
+            open={closedOpen}
+            onToggle={searching ? undefined : () => setClosedChoice(!closedOpen)}
+            testId='agenda-closed'
+          >
+            {agenda.closed.map((p) => row(p, true))}
+          </CollapsibleGroup>
+        )}
+        <CollapsibleGroup
+          title='Archivados'
+          count={archived.status === 'ready' ? String(archived.projects.length) : undefined}
+          open={searching || archivedOpen}
+          onToggle={searching ? undefined : onArchivedToggle}
+          testId='agenda-archived'
+        >
+          {archived.status === 'ready' && archived.projects.length === 0 && (
+            <p className={css.note}>{narrowed ? 'Ningún archivado coincide' : 'No tiene proyectos archivados'}</p>
+          )}
+          {archived.projects.map((p) => row(p, true))}
+        </CollapsibleGroup>
+        {archived.status === 'loading' && (
+          <p className={css.note} role='status'>
+            <Loader size={14} color='currentColor' /> {searching ? 'Buscando en los archivados…' : 'Cargando los archivados…'}
+          </p>
+        )}
+        {archived.status === 'error' && (
+          <div className={css.note} role='alert'>
+            {searching ? 'La búsqueda no incluye los archivados: no se pudieron cargar.' : 'No se pudieron cargar los archivados.'}{' '}
+            <UnstyledButton className={css.textButton} onClick={onArchivedRetry}>
+              Reintentar
+            </UnstyledButton>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

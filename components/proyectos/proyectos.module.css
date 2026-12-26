@@ -22,6 +22,26 @@
   width: 100%;
 }
 
+/* Phone (2026-12-25): the page scrolls, without a scroll box inside it. */
+.phoneScreen {
+  height: auto;
+  min-height: calc(100dvh - var(--app-header-height, 4rem) - var(--phone-tab-bar-h, 0px));
+  padding: 16px 16px 24px;
+  overflow: visible;
+}
+
+.phoneScreen .listaScroll {
+  padding: 0;
+  overflow: visible;
+}
+
+/* Before the browser says its width, a phone does not flash the desktop controls. */
+@media (max-width: 767px) {
+  .screenPending {
+    visibility: hidden;
+  }
+}
+
 @media (min-width: 62em) {
   .pantalla {
     padding: 10px 16px 12px 16px;
