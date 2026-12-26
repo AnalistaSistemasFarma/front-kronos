@@ -7,7 +7,8 @@ import { IconBellOff, IconChevronDown, IconFlag } from '@tabler/icons-react';
 import { LineaEstadoAgente } from '../EstadoAgente';
 import { AGENDA_SORT, buildAgenda, isClosedProject, OVERDUE_PREVIEW, rowDateOf, rowStateOf } from '../../../lib/proyectos/portfolio-agenda';
 import { readOverduePref, writeOverduePref, type OverduePref } from '../../../lib/proyectos/portfolio-prefs';
-import { resumenTrabajando, vistaEstadoAgente, type EstadoAgenteProyectoDto } from '../../../lib/proyectos/estado-agente';
+import { resumenTrabajando, vistaEstadoAgente } from '../../../lib/proyectos/estado-agente';
+import type { EstadoAgenteProyectoDto } from '../../../lib/proyectos/estado-agente';
 import { fechaCortaIso, fechaLargaIso } from '../../../lib/proyectos/cronograma-rules';
 import type { PortfolioSort } from '../../../lib/proyectos/priority-rules';
 import type { ProyectoResumenDto } from '../../../lib/proyectos/tipos';
@@ -36,6 +37,22 @@ function DateMark({ iso, tone, withYear }: { iso: string | null; tone: 'late' | 
       {withYear && <span aria-hidden>{iso.slice(0, 4)}</span>}
       <span className={css.srOnly}>{fechaLargaIso(iso)}</span>
     </span>
+  );
+}
+
+/** The marks stay on the line of the last word, unless that word is too long to keep it whole. */
+function NameWithMarks({ name, critical, muted }: { name: string; critical: boolean; muted: boolean }) {
+  if (!critical && !muted) return name;
+  const cut = name.lastIndexOf(' ') + 1;
+  return (
+    <>
+      {name.slice(0, cut)}
+      <span className={name.length - cut <= 16 ? css.keepTogether : undefined}>
+        {name.slice(cut)}
+        {critical && <IconFlag size={16} stroke={2.2} className={css.critical} role='img' aria-label='Prioridad crítica' />}
+        {muted && <IconBellOff size={16} stroke={1.8} className={css.muted} role='img' aria-label='Silenciado' />}
+      </span>
+    </>
   );
 }
 
@@ -73,20 +90,7 @@ function AgendaRow({
       <DateMark iso={date} tone={state?.tone ?? null} withYear={datesNeedYear && date !== null && date.slice(0, 4) !== today.slice(0, 4)} />
       <span className={css.main}>
         <span className={css.name} data-unread={unread > 0 ? 'true' : undefined}>
-          {p.name}
-          {/* The no-break space keeps the icon with the last word. */}
-          {!closed && p.schedule?.priority === 'critical' && (
-            <>
-              {'\u00a0'}
-              <IconFlag size={16} stroke={2.2} className={css.critical} role='img' aria-label='Prioridad crítica' />
-            </>
-          )}
-          {p.muted && (
-            <>
-              {'\u00a0'}
-              <IconBellOff size={16} stroke={1.8} className={css.muted} role='img' aria-label='Silenciado' />
-            </>
-          )}
+          <NameWithMarks name={p.name} critical={!closed && p.schedule?.priority === 'critical'} muted={p.muted === true} />
         </span>
         <span className={css.sub}>
           {state && (

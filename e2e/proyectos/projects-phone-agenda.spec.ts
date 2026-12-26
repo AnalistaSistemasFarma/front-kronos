@@ -81,6 +81,8 @@ async function open(page: Page, projects: ReturnType<typeof project>[], { dark =
     localStorage.setItem('theme-palette', t.themePalette);
   }, theme);
   await page.route('**/api/auth/session', (r) => r.fulfill({ json: { user: { ...USUARIO, ...theme }, expires: '2099-01-01T00:00:00Z' } }));
+  await page.route('**/api/chat/access', (r) => r.fulfill({ json: { canUseChat: true, companies: COMPANIES, agents: [] } }));
+  await page.route('**/api/chat/conversations', (r) => r.fulfill({ json: { conversations: [] } }));
   await page.route('**/api/chat/pulse**', (r) => r.fulfill({ status: 403, json: {} }));
   await page.route('**/api/correo/no-leidos', (r) => r.fulfill({ json: { noLeidos: 4 } }));
   await page.route('**/api/meetings/recent', (r) => r.fulfill({ json: { enabled: true, meetings: [] } }));
@@ -113,7 +115,10 @@ async function open(page: Page, projects: ReturnType<typeof project>[], { dark =
 
 const shot = async (page: Page, name: string, fullPage = false) => {
   await page.waitForTimeout(400);
-  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/${name}.png`, fullPage });
+  if (!CAPTURAS) return;
+  // The tabs of the bottom bar arrive after the page.
+  if (!/^(wide|project)/.test(name)) await expect(page.getByTestId('phone-tab-bar').getByTestId('header-proyectos')).toBeVisible();
+  await page.screenshot({ path: `${CAPTURAS}/${name}.png`, fullPage });
 };
 const rows = (page: Page) => page.getByTestId('proyecto-tarjeta');
 const noSideScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
@@ -245,6 +250,39 @@ test.describe('phone', () => {
     await page.getByTestId('projects-options').click();
     await page.getByRole('menuitem', { name: 'Ver agenda' }).click();
     await expect(page.getByTestId('projects-agenda')).toBeVisible();
+  });
+
+  test('inside a project: last activity and the priority menu', async ({ page }) => {
+    await open(page, FEW);
+    const detail = {
+      ...FEW[0],
+      instructions: null,
+      createdAt: `${day(-90)}T15:00:00Z`,
+      capabilities: { write: true, contribute: true, removeAny: true, edit: true, manageAgents: true, manageMembers: true, archive: true, leave: false },
+      agents: [{ ...AGENT, disponible: true, puedoEscribir: true, motivo: null }], // english-check-ignore: legacy API fields
+      members: [{ ...LEAD, email: 'persona@example.com', role: 'owner' }],
+      files: [],
+      folders: [],
+      conversations: [{ id: 28, title: 'Inicio', createdAt: `${day(-80)}T15:00:00Z`, lastMessageAt: `${bogotaToday}T05:05:00Z`, agent: AGENT, createdBy: LEAD, soloLectura: null, agentStatus: null }], // english-check-ignore: legacy API fields
+      links: { emails: [], requests: [] },
+      teamCount: 0,
+    };
+    await page.route(/\/api\/proyectos\/1(\?|$)/, (r) => r.fulfill({ json: { project: detail } }));
+    const schedule = { cronograma: { hoy: bogotaToday, tasks: [], requests: [], members: [], capabilities: { crear: true, vincular: true, fijarFecha: true }, proposals: [], avisos: [] } }; // english-check-ignore: legacy API fields
+    await page.route(/\/api\/proyectos\/1\/cronograma/, (r) => r.fulfill({ json: schedule }));
+    const saved: unknown[] = [];
+    await page.route(/\/api\/proyectos\/1\/schedule/, (r) => {
+      saved.push(r.request().postDataJSON());
+      return r.fulfill({ json: { schedule: { ...detail.schedule, priority: 'high' } } });
+    });
+    await page.goto('/process/proyectos/1?seccion=detalles');
+    // The last message is newer than the project update.
+    await expect(page.getByTestId('project-last-activity')).toContainText('12:05');
+    await page.goto('/process/proyectos/1?seccion=cronograma');
+    await page.getByTestId('proyecto-prioridad-menu').first().click();
+    await shot(page, 'project-priority-light');
+    await page.getByTestId('proyecto-prioridad-high').click();
+    await expect.poll(() => saved).toEqual([{ priority: 'high' }]);
   });
 
   test('coming back from a project keeps the position', async ({ page }) => {
