@@ -1,0 +1,15 @@
+#!/bin/bash
+# Placed first in PATH only in the integration job. Sends
+#   npx prisma db execute --schema prisma/schema.prisma --file <file>
+# to scripts/ci/sql-runner.mjs (one process for all files). Everything else, and every call when the
+# runner is not up, goes to the real npx.
+if [ "$#" -eq 7 ] && [ "$1 $2 $3 $4 $5 $6" = "prisma db execute --schema prisma/schema.prisma --file" ] \
+  && [ -n "${CI_SQL_RUNNER_PORT:-}" ] && [ "${DATABASE_URL:-}" = "${CI_SQL_RUNNER_URL:-}" ] \
+  && curl -fsS -o /dev/null "http://127.0.0.1:${CI_SQL_RUNNER_PORT}/" 2>/dev/null; then
+  [ -f "$7" ] || { echo "Error: file not found: $7" >&2; exit 1; }
+  file="$(cd "$(dirname "$7")" && pwd)/$(basename "$7")"
+  exec curl -sS --fail-with-body -G --data-urlencode "file=${file}" "http://127.0.0.1:${CI_SQL_RUNNER_PORT}/run"
+fi
+here="$(cd "$(dirname "$0")" && pwd)"
+PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$here" | paste -sd: -)"
+exec npx "$@"
