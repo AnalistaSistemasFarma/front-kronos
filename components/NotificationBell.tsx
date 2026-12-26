@@ -45,6 +45,8 @@ import {
 } from '../lib/notifications/inAppToast';
 import { showInAppToast } from '../lib/notifications/inAppToastStore';
 import { playMessageTone } from '../lib/chat/message-sound';
+import { BREAK_LONG_WORDS, popoverListHeight, popoverWidth } from '../lib/ui/popoverWidth';
+import css from './headerPopover.module.css';
 
 interface Notification {
   id: number;
@@ -399,8 +401,9 @@ export default function NotificationBell() {
       opened={opened}
       onChange={setOpened}
       position='bottom-end'
-      width={400}
+      width={popoverWidth(400)}
       withArrow
+      classNames={{ arrow: css.arrow }}
       shadow='md'
     >
       <Popover.Target>
@@ -445,7 +448,7 @@ export default function NotificationBell() {
               Notificaciones
             </Text>
             {view === 'unread' && unreadCount > 0 && (
-              <UnstyledButton onClick={markAllRead}>
+              <UnstyledButton onClick={markAllRead} className={css.markAll}>
                 <Group gap={4}>
                   <IconCheck size={14} className='notification-bell-accent' />
                   <Text size='xs' className='notification-bell-accent' fw={600}>
@@ -456,6 +459,7 @@ export default function NotificationBell() {
             )}
           </Group>
           <SegmentedControl
+            className={css.views}
             fullWidth
             size='xs'
             mt='sm'
@@ -470,7 +474,7 @@ export default function NotificationBell() {
           />
         </div>
 
-        <ScrollArea.Autosize mah={420}>
+        <ScrollArea.Autosize style={BREAK_LONG_WORDS} mah={popoverListHeight(420, 240)}>
           {view === 'unread' ? (
             fetching && notifications.length === 0 ? (
               <Group justify='center' py='xl'>
@@ -525,6 +529,8 @@ export default function NotificationBell() {
               Notificaciones push
             </Text>
             <Switch
+              className={css.push}
+              aria-label='Notificaciones push'
               size='sm'
               checked={isSubscribed}
               onChange={togglePush}

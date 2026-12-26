@@ -9,6 +9,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import { IconChevronRight, IconCrown, IconVideo } from '@tabler/icons-react';
 import { MEETINGS_HREF, formatMinutes, formatTime, relativeDay } from '../../lib/meetings/format';
 import PhoneTab from '../layout/PhoneTab';
+import { BREAK_LONG_WORDS } from '../../lib/ui/popoverWidth';
 import type { Meeting } from '../../lib/meetings/metrics';
 
 /**
@@ -134,7 +135,7 @@ export default function MeetingsHeaderIcon({ tabSlot = null }: { /** Phone botto
         </Text>
         {loading && <Loader size='xs' />}
       </Group>
-      <ScrollArea.Autosize mah={mobile ? undefined : 380}>
+      <ScrollArea.Autosize style={BREAK_LONG_WORDS} mah={mobile ? undefined : 380}>
         {state.meetings.length === 0 ? (
           <Text size='sm' c='dimmed' px='md' py='lg' ta='center'>
             No tuvo reuniones en los últimos 7 días.
