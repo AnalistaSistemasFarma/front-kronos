@@ -170,6 +170,34 @@ test.describe('phone', () => {
     await expect(page.getByTestId('phone-tab-bar')).toBeVisible();
   });
 
+  test('the bar stays in the main page of every tab', async ({ page }) => {
+    await open(page);
+    for (const { path, tab } of [
+      { path: '/process/proyectos', tab: 'header-proyectos' },
+      { path: '/process/reuniones', tab: 'header-reuniones' },
+      { path: '/process/correo', tab: 'header-correo' },
+    ]) {
+      await page.getByTestId('phone-tab-bar').getByTestId(tab).click();
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      const bar = page.getByTestId('phone-tab-bar');
+      await expect(bar.getByRole('link')).toHaveCount(4);
+      await expect(bar.locator('[aria-current=page]')).toHaveCount(1);
+      await expect(bar.getByTestId(tab)).toHaveAttribute('aria-current', 'page');
+      await expect(page.locator('header.app-header').getByTestId(tab)).toHaveCount(0);
+      await expect(page.getByTestId('mobile-history-nav')).toBeHidden();
+      await page.waitForTimeout(1000);
+      await shot(page, `tab-${tab}`);
+    }
+    // «Redactar» floats above the bar.
+    const fab = page.getByTestId('correo-redactar-fab');
+    if (await fab.count()) {
+      const box = (await fab.boundingBox())!;
+      expect(box.y + box.height).toBeLessThan((await page.getByTestId('phone-tab-bar').boundingBox())!.y);
+    }
+    await page.getByTestId('phone-tab-bar').getByRole('link', { name: /^Chat/ }).click();
+    await expect(page.getByTestId('chat-options')).toBeVisible();
+  });
+
   test('the theme switch is in the profile menu', async ({ page }) => {
     await open(page);
     await page.getByRole('button', { name: 'Menú de usuario' }).click();

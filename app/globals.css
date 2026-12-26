@@ -9423,8 +9423,12 @@ html.dark {
 }
 
 @media (max-width: 767px) {
+  html.phone-tab-bar:not(.chat-inmersivo):not(.teclado-abierto) {
+    --phone-tab-bar-h: calc(59px + env(safe-area-inset-bottom, 0px));
+  }
+
   html.phone-tab-bar:not(.chat-inmersivo):not(.teclado-abierto) body {
-    padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: var(--phone-tab-bar-h);
   }
 
   /* No glow behind the list. Without its stacking context the open «+» can sit above the overlay. */

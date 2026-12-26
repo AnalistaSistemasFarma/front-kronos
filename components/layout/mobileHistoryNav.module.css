@@ -42,7 +42,7 @@
   display: none;
 }
 
-/* The chat list on phones has its own bottom bar (phoneTabBar.module.css). */
+/* The main page of each tab has the bottom bar (phoneTabBar.module.css). */
 @media (max-width: 767px) {
   :global(html.phone-tab-bar) .bar {
     display: none;

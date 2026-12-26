@@ -357,6 +357,8 @@ export default function ProyectosHeaderIcon({ tabSlot = null }: { /** Phone bott
   const noLeidos = estado?.noLeidos ?? null;
   const etiqueta = etiquetaNoLeidos(noLeidos);
 
+  const activo = pathname?.startsWith(PROYECTOS_HREF) ?? false;
+
   if (tabSlot) {
     return (
       <PhoneTab
@@ -366,12 +368,12 @@ export default function ProyectosHeaderIcon({ tabSlot = null }: { /** Phone bott
         icon={IconFolders}
         label='Proyectos'
         badge={etiqueta}
+        active={activo}
         ariaLabel={ariaIconoProyectos(noLeidos)}
         testId='header-proyectos'
       />
     );
   }
-  const activo = pathname?.startsWith(PROYECTOS_HREF) ?? false;
 
   const openBubble = () => {
     if (celular || abierto) return;

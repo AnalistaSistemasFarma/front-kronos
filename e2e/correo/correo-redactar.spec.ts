@@ -246,7 +246,10 @@ test.describe('Correo · Redactar (celular)', () => {
     await expect(fab).toBeVisible();
     const caja = (await fab.boundingBox())!;
     expect(caja.x + caja.width).toBeGreaterThan(390 - 40);
-    expect(caja.y + caja.height).toBeGreaterThan(844 - 60);
+    // Just above the phone tab bar.
+    const bar = (await page.getByTestId('phone-tab-bar').boundingBox())!;
+    expect(caja.y + caja.height).toBeLessThan(bar.y);
+    expect(caja.y + caja.height).toBeGreaterThan(bar.y - 40);
     await captura(page, '10-movil-boton-flotante');
 
     await fab.click();
