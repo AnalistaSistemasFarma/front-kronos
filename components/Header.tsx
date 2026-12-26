@@ -18,6 +18,7 @@ import {
   IconChartLine,
 } from '@tabler/icons-react';
 import { useState, useEffect, useContext, useMemo } from 'react';
+import { useMediaQuery } from '@mantine/hooks';
 import { useTheme } from './providers';
 import NotificationBell from './NotificationBell';
 import CorreoHeaderIcon from './correo/CorreoHeaderIcon';
@@ -49,6 +50,9 @@ import { buildLogoutCallbackUrl, clearClientSessionArtifacts } from '../lib/auth
 import { finishMeetingRecordingForLogout } from '../lib/meeting-recorder/recorder-browser';
 import { DASHBOARDS_REGISTRO, type DashboardKey } from '../lib/dashboards/registro';
 import { useDashboardsPermitidos } from '../lib/dashboards/useDashboardsPermitidos';
+
+import { PHONE_TAB_BAR_CLASS, PHONE_TAB_BAR_QUERY, isPhoneTabRoute } from '../lib/navigation/phoneTabBar';
+import tabBarCss from './layout/phoneTabBar.module.css';
 
 const CHAT_URL = '/process/chat';
 
@@ -97,6 +101,16 @@ export default function Header() {
   // En el celular el logo lleva al chat cuando el usuario lo tiene (lo informa ChatRail,
   // que ya consulta el permiso: no se duplica la petición).
   const [chatDisponible, setChatDisponible] = useState(false);
+  // Phone chat list: the shortcuts move from the header to a bottom tab bar, and the theme switch
+  // to the profile menu (lib/navigation/phoneTabBar.ts).
+  const isPhone = Boolean(useMediaQuery(PHONE_TAB_BAR_QUERY));
+  const tabBar = isPhone && isPhoneTabRoute(pathname);
+  const [tabSlot, setTabSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!tabBar) return;
+    document.documentElement.classList.add(PHONE_TAB_BAR_CLASS);
+    return () => document.documentElement.classList.remove(PHONE_TAB_BAR_CLASS);
+  }, [tabBar]);
   const isSolicitanteActive = pathname.startsWith(solicitanteUrl);
   const isSolicitadoActive = pathname.startsWith(solicitadoBaseUrl);
   // Dashboards con permiso propio (lib/dashboards/registro.ts), por subproceso y empresa.
@@ -403,7 +417,7 @@ export default function Header() {
                   se monta aparte, fija a la izquierda—; en el celular deja
                   solo el botón que abre el menú deslizable de chats. Se pinta
                   solo si el usuario tiene el permiso. */}
-              <ChatRail onDisponibleChange={setChatDisponible} />
+              <ChatRail onDisponibleChange={setChatDisponible} tabSlot={tabSlot} />
               {/* Pulso del chat entre personas (mensajes directos y zumbidos
                   📳 en cualquier pantalla). No pinta nada. */}
               <ChatPulse />
@@ -412,23 +426,25 @@ export default function Header() {
               {isValentineWallSeason() && <ValentineWallRoot />}
               {/* Proyectos (2026-10-19): solo con el permiso del módulo; contador de
                   conversaciones con mensajes nuevos y panel con lo último. */}
-              <ProyectosHeaderIcon />
+              <ProyectosHeaderIcon tabSlot={tabSlot} />
               {/* Reuniones recientes (2026-11-23): Teams meetings of the signed-in account; only if enabled. */}
-              <MeetingsHeaderIcon />
+              <MeetingsHeaderIcon tabSlot={tabSlot} />
               {/* Formación (2026-10-26): cursos o videos divulgados pendientes por ver; solo si hay. */}
               <FormacionHeaderIcon />
               {/* Acceso directo al Correo (2026-10-15): solo con el permiso del módulo. */}
-              <CorreoHeaderIcon />
+              <CorreoHeaderIcon tabSlot={tabSlot} />
               <NotificationBell />
-              <ActionIcon
-                variant='subtle'
-                color='gray'
-                onClick={toggleTheme}
-                title={theme === 'light' ? 'Modo oscuro' : 'Modo claro'}
-                aria-label={theme === 'light' ? 'Activar modo oscuro' : 'Activar modo claro'}
-              >
-                {theme === 'light' ? <IconMoon size={18} /> : <IconSun size={18} />}
-              </ActionIcon>
+              {!tabBar && (
+                <ActionIcon
+                  variant='subtle'
+                  color='gray'
+                  onClick={toggleTheme}
+                  title={theme === 'light' ? 'Modo oscuro' : 'Modo claro'}
+                  aria-label={theme === 'light' ? 'Activar modo oscuro' : 'Activar modo claro'}
+                >
+                  {theme === 'light' ? <IconMoon size={18} /> : <IconSun size={18} />}
+                </ActionIcon>
+              )}
               {status === 'loading' ? (
                 <Loader size='sm' />
               ) : session ? (
@@ -465,6 +481,11 @@ export default function Header() {
                     <Menu.Item onClick={() => openSettings('cuenta')}>
                       Perfil
                     </Menu.Item>
+                    {tabBar && (
+                      <Menu.Item onClick={toggleTheme}>
+                        {theme === 'light' ? 'Modo oscuro' : 'Modo claro'}
+                      </Menu.Item>
+                    )}
                     <Menu.Item onClick={handleSignOut}>
                       Cerrar sesión
                     </Menu.Item>
@@ -475,6 +496,8 @@ export default function Header() {
           </div>
         </div>
       </header>
+
+      {tabBar && <nav ref={setTabSlot} className={tabBarCss.bar} aria-label='Secciones' data-testid='phone-tab-bar' />}
 
       {settingsSection && (
         <ProfileSettingsModal opened={settingsOpen} section={settingsSection} onClose={() => setSettingsOpen(false)} />

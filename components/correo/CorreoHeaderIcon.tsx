@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { ActionIcon, Indicator, Tooltip } from '@mantine/core';
 import { IconMail } from '@tabler/icons-react';
+import PhoneTab from '../layout/PhoneTab';
 import {
   conNoLeidos,
   EVENTO_NO_LEIDOS,
@@ -67,7 +68,7 @@ async function consultar(email: string): Promise<EstadoIconoCorreo | null> {
   return enVuelo;
 }
 
-export default function CorreoHeaderIcon() {
+export default function CorreoHeaderIcon({ tabSlot = null }: { /** Phone bottom bar: draw a tab there instead of the icon. */ tabSlot?: HTMLElement | null }) {
   const { data: session, status } = useSession();
   const email = session?.user?.email ?? null;
   const pathname = usePathname();
@@ -148,6 +149,22 @@ export default function CorreoHeaderIcon() {
   const noLeidos = estado?.noLeidos ?? null;
   const etiqueta = etiquetaNoLeidos(noLeidos);
   const activo = pathname?.startsWith(CORREO_HREF) ?? false;
+
+  if (tabSlot) {
+    return (
+      <PhoneTab
+        slot={tabSlot}
+        order={4}
+        href={CORREO_HREF}
+        icon={IconMail}
+        label='Correo'
+        badge={etiqueta}
+        active={activo}
+        ariaLabel={ariaIconoCorreo(noLeidos)}
+        testId='header-correo'
+      />
+    );
+  }
 
   return (
     <Indicator label={etiqueta ?? undefined} size={16} disabled={!etiqueta} color='red' offset={4}>

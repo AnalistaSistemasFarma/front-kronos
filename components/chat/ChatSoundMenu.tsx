@@ -16,7 +16,7 @@ import {
  * un tono suena de una vez como vista previa. Vive en localStorage: es una
  * comodidad del equipo, igual que el sonido del zumbido.
  */
-export default function ChatSoundMenu() {
+function useMessageSound() {
   const [tono, setTono] = useState<TonoMensaje>('campanita');
   useEffect(() => setTono(tonoMensaje()), []);
 
@@ -26,7 +26,44 @@ export default function ChatSoundMenu() {
     previsualizarTono(siguiente);
   };
 
-  const silencio = tono === 'silencio';
+  return { tono, elegir };
+}
+
+type MessageSound = ReturnType<typeof useMessageSound>;
+
+function SoundItems({ tono, elegir }: MessageSound) {
+  return (
+    <>
+      <Menu.Label>Sonido de mensajes nuevos</Menu.Label>
+      {TONOS_MENSAJE.map((t) => (
+        <Menu.Item
+          key={t.id}
+          closeMenuOnClick={false}
+          onClick={() => elegir(t.id)}
+          leftSection={
+            tono === t.id ? <IconCheck size={16} /> : <span style={{ width: 16 }} aria-hidden />
+          }
+          aria-checked={tono === t.id}
+          role='menuitemradio'
+        >
+          {t.label}
+        </Menu.Item>
+      ))}
+      <Menu.Label style={{ maxWidth: 230, whiteSpace: 'normal' }}>
+        Suena solo con SynerLink abierto, si no está viendo esa conversación.
+      </Menu.Label>
+    </>
+  );
+}
+
+/** The options alone, to live inside another menu («Opciones» on phones). */
+export function ChatSoundItems() {
+  return <SoundItems {...useMessageSound()} />;
+}
+
+export default function ChatSoundMenu() {
+  const sound = useMessageSound();
+  const silencio = sound.tono === 'silencio';
 
   return (
     <Menu position='bottom-end' withArrow shadow='md' closeOnItemClick={false}>
@@ -38,23 +75,7 @@ export default function ChatSoundMenu() {
         </Tooltip>
       </Menu.Target>
       <Menu.Dropdown>
-        <Menu.Label>Sonido de mensajes nuevos</Menu.Label>
-        {TONOS_MENSAJE.map((t) => (
-          <Menu.Item
-            key={t.id}
-            onClick={() => elegir(t.id)}
-            leftSection={
-              tono === t.id ? <IconCheck size={16} /> : <span style={{ width: 16 }} aria-hidden />
-            }
-            aria-checked={tono === t.id}
-            role='menuitemradio'
-          >
-            {t.label}
-          </Menu.Item>
-        ))}
-        <Menu.Label style={{ maxWidth: 230, whiteSpace: 'normal' }}>
-          Suena solo con SynerLink abierto, si no está viendo esa conversación.
-        </Menu.Label>
+        <SoundItems {...sound} />
       </Menu.Dropdown>
     </Menu>
   );
