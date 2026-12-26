@@ -735,7 +735,7 @@ export default function PurchaseInlineForm({ companyId, edit, duplicate, onDone 
         gap="xs"
         style={{
           position: 'sticky',
-          bottom: 0,
+          bottom: 'var(--phone-tab-bar-h, 0px)',
           zIndex: 5,
           background: 'var(--mantine-color-body)',
           paddingTop: 8,
