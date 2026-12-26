@@ -8,6 +8,11 @@ label=com.horus.synerlink-preview
 plist="$HOME/Library/LaunchAgents/$label.plist"
 node="${PREVIEW_NODE:-/opt/homebrew/bin/node}"
 
+# Reinstalling closes the running preview and its link: somebody may be looking at it.
+if [ "${1:-}" != "--force" ] && lsof -nP -iTCP:3460 -sTCP:LISTEN >/dev/null 2>&1; then
+  echo "A preview is running. Ask its owner, or use --force."; exit 1
+fi
+
 mkdir -p "$base/tool" "$base/logs" "$base/bin"
 chmod 700 "$base"
 [ -f "$base/config.json" ] || { echo "Missing $base/config.json (see config.example.json)"; exit 1; }
