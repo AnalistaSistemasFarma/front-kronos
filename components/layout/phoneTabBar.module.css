@@ -9,7 +9,8 @@
     left: 0;
     right: 0;
     bottom: 0;
-    z-index: 90;
+    /* Below the dimming of the side menu (Header), drawers and modals. */
+    z-index: 45;
     display: flex;
     /* Fixed height (--phone-tab-bar-h): the tabs arrive after their permission check. */
     min-height: var(--phone-tab-bar-h);
@@ -23,6 +24,12 @@
 :global(html.chat-inmersivo) .bar,
 :global(html.teclado-abierto) .bar {
   display: none;
+}
+
+@media print {
+  .bar {
+    display: none;
+  }
 }
 
 .tab {
@@ -82,4 +89,65 @@
   font-weight: 700;
   line-height: 18px;
   text-align: center;
+}
+
+/* Labels in one line: a long name ends in «…» instead of pushing its neighbors. */
+.label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The person's assistant: a round button that rises above the bar, its label level with the others. */
+.raised {
+  justify-content: flex-end;
+  padding-bottom: 8px;
+}
+
+.raised .icon {
+  /* Out of the bar, so its height stays the same. */
+  margin-top: -20px;
+  padding: 2px;
+  border: 2px solid var(--app-border, var(--border-subtle));
+  border-radius: 50%;
+  background-color: var(--app-header, var(--surface));
+}
+
+.raised[aria-current='page'] .icon {
+  border-color: var(--phone-accent);
+}
+
+.raised .badge {
+  top: -4px;
+  left: auto;
+  right: -8px;
+  z-index: 3;
+}
+
+.raised .label {
+  max-width: 68px;
+}
+
+/* The halves are not boxes while there is no assistant: all the tabs share the bar evenly. */
+.side,
+.center {
+  display: contents;
+}
+
+/* The assistant is always in the exact center: two halves of the same width, whatever is in them. */
+.bar:has(.raised) .side {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+}
+
+.bar:has(.raised) .center {
+  flex: 0 0 68px;
+  display: flex;
+}
+
+/* Two tabs per side: «Reuniones» gives its place to «Correo» and stays in the side menu. */
+.bar:has(.raised):has([data-testid='header-correo']) [data-testid='header-reuniones'] {
+  display: none;
 }

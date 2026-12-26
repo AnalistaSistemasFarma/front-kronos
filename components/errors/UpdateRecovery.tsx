@@ -90,7 +90,7 @@ export default function UpdateRecovery() {
       style={{
         position: 'fixed',
         left: '50%',
-        bottom: 16,
+        bottom: 'calc(16px + var(--phone-tab-bar-h, env(safe-area-inset-bottom, 0px)))',
         transform: 'translateX(-50%)',
         zIndex: 2147483000,
         display: 'flex',

@@ -24,6 +24,7 @@ import { IconArrowUpRight, IconCheck, IconChevronRight, IconFolders, IconMessage
 import bubbleStyles from './projectsBubble.module.css';
 import { apiGet } from './api';
 import PhoneTab from '../layout/PhoneTab';
+import { PHONE_TAB_ORDER } from '../../lib/navigation/phoneTabBar';
 import ProjectLogo from './ProjectLogo';
 import CompanyMark from './CompanyMark';
 import ProjectLaunchOverlay, { type ProjectLaunch } from './ProjectLaunchOverlay';
@@ -363,7 +364,7 @@ export default function ProyectosHeaderIcon({ tabSlot = null }: { /** Phone bott
     return (
       <PhoneTab
         slot={tabSlot}
-        order={2}
+        order={PHONE_TAB_ORDER.projects}
         href={PROYECTOS_HREF}
         icon={IconFolders}
         label='Proyectos'

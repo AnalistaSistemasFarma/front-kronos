@@ -8896,7 +8896,7 @@ summary {
 .app-offline-notice {
   position: fixed;
   left: 50%;
-  bottom: calc(12px + env(safe-area-inset-bottom));
+  bottom: calc(12px + var(--phone-tab-bar-h, env(safe-area-inset-bottom, 0px)));
   transform: translateX(-50%);
   z-index: 4000;
   max-width: calc(100vw - 24px);
@@ -9150,10 +9150,10 @@ body.dashboard-chat-docked .app-page-shell {
 .dashboard-ai-dock--sheet {
   left: 0;
   right: 0;
-  bottom: 0;
+  bottom: var(--phone-tab-bar-h, 0px);
   border-top: 1px solid var(--app-border, var(--mantine-color-default-border));
   border-radius: 16px 16px 0 0;
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: var(--page-safe-bottom);
 }
 .dashboard-ai-dock__header {
   border-bottom: 1px solid var(--app-border, var(--mantine-color-default-border));
@@ -9301,7 +9301,7 @@ body.dashboard-chat-docked .app-page-shell {
   }
 }
 
-/* Mobile back / forward pills (components/layout/MobileHistoryNav.tsx, 2026-12-13): room at the
+/* Back / forward pills of tablets (components/layout/MobileHistoryNav.tsx, 2026-12-13): room at the
    end of the page so they never cover the last row. Not in the full-screen chat or with the
    keyboard open, where the pills are hidden. */
 @media (max-width: 61.99em) {
@@ -9315,6 +9315,8 @@ body.dashboard-chat-docked .app-page-shell {
    components/layout/PhoneTab.tsx). Colors come from the person's theme; the accent is lightened in
    dark mode so it reads as text and carries a dark glyph. */
 html {
+  /* Safe area below a bar fixed at the bottom of a page: none while the phone tab bar is under it. */
+  --page-safe-bottom: env(safe-area-inset-bottom, 0px);
   --phone-accent: var(--app-accent, #2563eb);
   --phone-on-accent: #ffffff;
 }
@@ -9425,10 +9427,139 @@ html.dark {
 @media (max-width: 767px) {
   html.phone-tab-bar:not(.chat-inmersivo):not(.teclado-abierto) {
     --phone-tab-bar-h: calc(59px + env(safe-area-inset-bottom, 0px));
+    --page-safe-bottom: 0px;
   }
 
   html.phone-tab-bar:not(.chat-inmersivo):not(.teclado-abierto) body {
     padding-bottom: var(--phone-tab-bar-h);
+  }
+
+  /* A page shell inside the layout shell (module list, agent audit, org chart): the header room is
+     reserved once. Same fix as the chat list above. */
+  .app-page-shell .app-page-shell {
+    padding-top: 0;
+    min-height: 0;
+  }
+
+  /* «Disponible» is green, not gray like someone who is away. */
+  .agent-avatar .agent-avatar__estado[data-available] {
+    background-color: var(--mantine-color-green-6) !important;
+  }
+
+  /* Count of the open segment: the accent on its own tint was hard to read over the gray. */
+  .ios-segment--active .ios-segment__count {
+    background: var(--phone-accent);
+    color: var(--phone-on-accent);
+  }
+
+  /* A focused field or a link to a section must not end under the bar. */
+  html.phone-tab-bar {
+    scroll-padding-bottom: calc(var(--phone-tab-bar-h, 0px) + 12px);
+  }
+
+  /* Modals and drawers cover the bar: there the variable falls back to its default. */
+  .mantine-Modal-root,
+  .mantine-Drawer-root {
+    --phone-tab-bar-h: initial;
+  }
+
+  /* Tabs of the chat list (components/chat/ChatPhoneList.tsx): round icon buttons like stories, always at
+     hand while the list scrolls. The open one has a ring and a bold label, so it does not depend on color. */
+  .chat-phone-tabs {
+    position: sticky;
+    top: var(--app-header-height);
+    z-index: 5;
+    display: flex;
+    margin: -16px -16px 14px;
+    padding: 4px 16px;
+    background-color: var(--app-bg, var(--background));
+  }
+
+  .chat-phone-tabs__tab {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--app-text-muted, var(--foreground));
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .chat-phone-tabs__tab:focus-visible {
+    outline: none;
+  }
+
+  .chat-phone-tabs__ring {
+    position: relative;
+    width: 60px;
+    height: 60px;
+    padding: 3px;
+    border: 2.5px solid transparent;
+    border-radius: 50%;
+    transition: border-color 180ms ease;
+  }
+
+  .chat-phone-tabs__tab[aria-selected='true'] .chat-phone-tabs__ring {
+    border-color: var(--phone-accent);
+  }
+
+  .chat-phone-tabs__tab:focus-visible .chat-phone-tabs__ring {
+    outline: 2px solid var(--phone-accent);
+    outline-offset: 1px;
+  }
+
+  .chat-phone-tabs__circle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background-color: var(--app-surface-raised, var(--surface-muted));
+    transition: transform 120ms ease;
+  }
+
+  .chat-phone-tabs__tab:active .chat-phone-tabs__circle {
+    transform: scale(0.94);
+  }
+
+  .chat-phone-tabs__tab[aria-selected='true'] .chat-phone-tabs__circle {
+    color: var(--phone-accent);
+  }
+
+  .chat-phone-tabs__label {
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 17px;
+  }
+
+  .chat-phone-tabs__tab[aria-selected='true'] .chat-phone-tabs__label {
+    color: var(--app-text, var(--foreground));
+    font-weight: 700;
+  }
+
+  .chat-phone-tabs__unread {
+    position: absolute;
+    top: -3px;
+    right: -5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 5px;
+    border: 2px solid var(--app-bg, var(--background));
+    border-radius: 11px;
+    background-color: var(--mantine-color-red-filled);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
   }
 
   /* No glow behind the list. Without its stacking context the open «+» can sit above the overlay. */
@@ -9488,7 +9619,9 @@ html.dark {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chat-new-button svg {
+  .chat-new-button svg,
+  .chat-phone-tabs__ring,
+  .chat-phone-tabs__circle {
     transition: none;
   }
 }
