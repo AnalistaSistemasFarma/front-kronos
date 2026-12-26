@@ -37,9 +37,8 @@ const sgcSecurityHeaders = [
 // (/api/health/version) para detectar que hay una versión nueva desplegada.
 const appBuildId = `${(process.env.GITHUB_SHA ?? 'local').slice(0, 12)}-${Date.now().toString(36)}`;
 
-// Entorno de pruebas (.230): SYNERLINK_ENTORNO=pruebas en su .env (ver lib/entorno).
-// Los navegadores piden /favicon.ico por su cuenta (y app/favicon.ico se declara
-// siempre), así que en pruebas se reescribe al ícono ámbar «TEST».
+// Testing server: SYNERLINK_ENTORNO=pruebas in its .env (see lib/entorno). Browsers ask for /favicon.ico by themselves
+// (and app/favicon.ico is always declared), so there it is sent to the amber icon that says TEST.
 // In production the variable does not exist and that rule is not defined.
 const esEntornoPruebas = (process.env.SYNERLINK_ENTORNO ?? '').trim().toLowerCase() === 'pruebas';
 const testingRewrites = esEntornoPruebas ? [{ source: '/favicon.ico', destination: '/icons/pruebas/favicon-pruebas.png' }] : [];

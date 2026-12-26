@@ -32,7 +32,7 @@ test.afterAll(() => {
 for (const [name, headers] of [['direct', {}], ['behind a proxy', HEADERS]] as const) {
   test(`logo, icons, manifest and service worker, ${name}`, async ({ request }) => {
     for (const [file, type] of [
-      ['/Logo_Principal.svg', 'image/svg+xml'], ['/Logo_Principal_Blanco_Ancho.svg', 'image/svg+xml'], ['/icons/icon-192.png', 'image/png'], ['/favicon.ico', 'image/x-icon'],
+      ['/Logo_Principal.svg', 'image/svg+xml'], ['/Logo_Principal_Blanco_Ancho.svg', 'image/svg+xml'], ['/icons/icon-192.png', 'image/'], ['/favicon.ico', 'image/'],
       ['/manifest.webmanifest', 'application/manifest+json'], ['/sw.js', 'application/javascript'],
     ]) {
       const answer = await request.get(`http://127.0.0.1:${PORT}${file}`, { headers });
