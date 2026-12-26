@@ -1,29 +1,29 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState, type CSSProperties } from 'react';
 import { signIn } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
-import { Paper, Title, TextInput, Button, Stack, Text, ActionIcon, Divider } from '@mantine/core';
+import { TextInput, Button } from '@mantine/core';
 import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
 import {
   IconEye,
   IconEyeOff,
-  IconLock,
-  IconAt,
-  IconArrowRight,
   IconMoon,
   IconSun,
   IconFingerprint,
 } from '@tabler/icons-react';
 import { useTheme } from '../../components/providers';
-import BrandProductLine from '../../components/ui/BrandProductLine';
-import { brandGradient } from '../../lib/brand/colors';
-import LoginPharmacyBackground from '../../components/login/LoginPharmacyBackground';
+import { brandColor } from '../../lib/brand/colors';
 import { getSafeCallbackUrl } from '../../lib/auth/logout';
 import { loginErrorMessage } from '../../lib/auth/account-security/lockout';
 import { logoutReasonMessage } from '../../lib/auth/account-security/session-policy';
-import { brandName } from '../../lib/brand/config';
+import { brandName, instanceBrand } from '../../lib/brand/config';
+import css from './login.module.css';
+
+/** Same value as --login-panel in login.module.css; an installation brand replaces it. */
+const PANEL_COLOR = '#113562';
+const FIELD_CLASSES = { label: css.label, input: css.input };
 
 function LoginForm() {
   const { theme, toggleTheme } = useTheme();
@@ -32,7 +32,6 @@ function LoginForm() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [visible, setVisible] = useState(false);
-  const [focusedField, setFocusedField] = useState<string | null>(null);
   const [passkeySupported, setPasskeySupported] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
   const router = useRouter();
@@ -112,246 +111,118 @@ function LoginForm() {
         // Lock or IP limit: clear message with the minutes left (it never says whether the account exists).
         const lockMessage = loginErrorMessage(result.error);
         if (lockMessage) toast.error(lockMessage, { duration: 10000 });
-        else toast.error('Credenciales inválidas. Por favor, inténtalo de nuevo.');
+        else toast.error('El correo o la contraseña no coinciden. Revíselos e intente de nuevo.');
       } else {
         goAfterLogin();
       }
     } catch {
-      toast.error('Ocurrió un error. Por favor, inténtalo más tarde.');
+      toast.error('No se pudo iniciar sesión por un problema de conexión. Intente de nuevo en unos minutos.');
     } finally {
       setLoading(false);
     }
   };
 
+  const brand = instanceBrand();
+  const tagline = brand ? brand.productLine : 'Portal de servicios';
+
   return (
-    <div
-      className='login-page'
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        position: 'relative',
-        overflow: 'hidden',
-        padding: '20px',
-      }}
-      role='main'
+    <main
+      className={`login-page ${css.page}`}
+      style={
+        brand
+          ? ({
+              '--login-panel': brandColor(PANEL_COLOR),
+              '--login-button': brandColor(PANEL_COLOR),
+              '--login-on-button': '#ffffff',
+            } as CSSProperties)
+          : undefined
+      }
       aria-labelledby='login-title'
     >
-      <LoginPharmacyBackground theme={theme} />
+      <div className={css.panel}>
+        {/* The large mark is the one of the standard product: another installation shows only its logo. */}
+        {!brand && <img src='/Logo_Principal_Blanco.svg' alt='' className={css.mark} decoding='async' />}
+        <div className={brand ? css.brandLogo : css.logo}>
+          <img src='/Logo_Principal_Blanco_Ancho.svg' alt={brandName()} decoding='async' />
+        </div>
+        {tagline && <p className={css.tagline}>{tagline}</p>}
+      </div>
 
-      <ActionIcon
-        variant='subtle'
-        color={isDark ? 'gray' : 'blue'}
-        size='lg'
-        radius='xl'
+      <button
+        type='button'
         onClick={toggleTheme}
         aria-label={isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}
-        className='login-theme-toggle'
-        style={{
-          position: 'absolute',
-          top: 20,
-          right: 20,
-          zIndex: 2,
-          background: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.65)',
-          backdropFilter: 'blur(8px)',
-          border: isDark ? '1px solid rgba(255,255,255,0.12)' : '1px solid rgba(17,53,98,0.12)',
-        }}
+        className={css.themeToggle}
       >
-        {isDark ? <IconSun size={18} /> : <IconMoon size={18} />}
-      </ActionIcon>
+        {isDark ? <IconSun size={22} /> : <IconMoon size={22} />}
+      </button>
 
-      <style jsx>{`
-        @keyframes slideUp {
-          from {
-            opacity: 0;
-            transform: translateY(30px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
-        }
+      <div className={css.sheet}>
+        <div className={css.form}>
+          <h1 id='login-title' className={css.title}>
+            Inicie sesión
+          </h1>
 
-        .form-container {
-          animation: slideUp 0.8s ease-out 0.15s both;
-          position: relative;
-          z-index: 1;
-        }
-
-        .input-focus {
-          transform: translateY(-2px);
-          box-shadow: 0 4px 20px rgba(61, 182, 224, 0.35);
-        }
-
-        .btn-hover:hover {
-          transform: translateY(-2px);
-          box-shadow: 0 10px 25px rgba(17, 53, 98, 0.35);
-        }
-
-        @media (max-width: 480px) {
-          .form-container {
-            padding: 24px !important;
-          }
-        }
-      `}</style>
-
-      <Paper
-        shadow='xl'
-        p='xl'
-        radius='lg'
-        withBorder
-        style={{
-          maxWidth: 450,
-          width: '100%',
-          background: isDark ? 'rgba(31, 40, 64, 0.92)' : 'rgba(255, 255, 255, 0.94)',
-          backdropFilter: 'blur(16px)',
-          border: isDark
-            ? '1px solid rgba(126, 200, 239, 0.18)'
-            : '1px solid rgba(255, 255, 255, 0.6)',
-          boxShadow: isDark
-            ? '0 24px 48px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(94, 179, 232, 0.06)'
-            : '0 20px 40px rgba(17, 53, 98, 0.12)',
-        }}
-        className='form-container'
-      >
-        <img
-          src={isDark ? '/Logo_Principal_Blanco_Ancho.svg' : '/Logo_Principal.svg'}
-          alt={brandName()}
-          width={1000}
-          height={100}
-          className='h-28 w-full object-contain'
-          decoding='async'
-        />
-        <BrandProductLine />
-        <Title
-          order={2}
-          ta='center'
-          mb='lg'
-          style={{
-            color: isDark ? '#f0f4ff' : '#1a2d42',
-            fontWeight: 600,
-            paddingTop: '20px',
-          }}
-          id='login-title'
-        >
-          Bienvenido al Portal de servicios
-        </Title>
-        <Text size='sm' c='dimmed' ta='center' mb='lg'>
-          Inicia sesión para acceder a tu cuenta
-        </Text>
-
-        <form onSubmit={handleSubmit}>
-          <Stack gap='md'>
+          <form onSubmit={handleSubmit} className={css.fields}>
             <TextInput
               size='md'
               label='Correo electrónico'
-              placeholder='tu@email.com'
               type='email'
               required
+              withAsterisk={false}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              leftSection={<IconAt size={16} />}
-              onFocus={() => setFocusedField('email')}
-              onBlur={() => setFocusedField(null)}
-              style={{
-                transition: 'all 0.3s ease',
-                transform: focusedField === 'email' ? 'translateY(-2px)' : 'none',
-                boxShadow:
-                  focusedField === 'email' ? '0 4px 20px rgba(61, 182, 224, 0.35)' : 'none',
-              }}
               aria-label='Correo electrónico'
               autoComplete='email'
+              classNames={FIELD_CLASSES}
             />
             <TextInput
               size='md'
               label='Contraseña'
-              placeholder='Tu contraseña'
               type={visible ? 'text' : 'password'}
               required
+              withAsterisk={false}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              leftSection={<IconLock size={16} />}
+              rightSectionWidth={52}
               rightSection={
                 <button
                   type='button'
                   onClick={() => setVisible(!visible)}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    transition: 'color 0.3s ease',
-                    color: visible ? (isDark ? '#7ec8ef' : '#113562') : isDark ? '#9ca8c7' : '#999',
-                  }}
+                  className={css.reveal}
                   aria-label={visible ? 'Ocultar contraseña' : 'Mostrar contraseña'}
                 >
-                  {visible ? <IconEyeOff size={16} /> : <IconEye size={16} />}
+                  {visible ? <IconEyeOff size={22} /> : <IconEye size={22} />}
                 </button>
               }
-              onFocus={() => setFocusedField('password')}
-              onBlur={() => setFocusedField(null)}
-              style={{
-                transition: 'all 0.3s ease',
-                transform: focusedField === 'password' ? 'translateY(-2px)' : 'none',
-                boxShadow:
-                  focusedField === 'password' ? '0 4px 20px rgba(61, 182, 224, 0.35)' : 'none',
-              }}
               aria-label='Contraseña'
               autoComplete='current-password'
+              classNames={FIELD_CLASSES}
             />
-
-            <Button
-              type='submit'
-              loading={loading}
-              fullWidth
-              size='lg'
-              rightSection={!loading && <IconArrowRight size={16} />}
-              style={{
-                background: brandGradient('linear-gradient(135deg, #113562 0%, #3db6e0 100%)'),
-                border: 'none',
-                transition: 'all 0.3s ease',
-                marginTop: '10px',
-              }}
-              className='btn-hover'
-            >
-              {loading ? 'Iniciando sesión...' : 'Iniciar sesión'}
+            <Button type='submit' loading={loading} fullWidth className={`${css.button} ${css.primary}`}>
+              Iniciar sesión
             </Button>
-          </Stack>
-        </form>
+          </form>
 
-        {passkeySupported && (
-          <>
-            <Divider label='o' labelPosition='center' my='md' />
+          {passkeySupported && (
             <Button
               type='button'
               variant='default'
               fullWidth
-              size='md'
               loading={passkeyLoading}
               disabled={loading}
-              leftSection={<IconFingerprint size={18} />}
+              leftSection={<IconFingerprint size={22} />}
               onClick={() => void handlePasskey()}
+              className={`${css.button} ${css.secondary}`}
             >
               Entrar con Face ID o huella
             </Button>
-          </>
-        )}
-      </Paper>
+          )}
+        </div>
 
-      <Text
-        ta='center'
-        size='xs'
-        mt='md'
-        style={{
-          position: 'relative',
-          zIndex: 1,
-          color: isDark ? 'rgba(201, 214, 240, 0.75)' : 'rgba(17, 53, 98, 0.72)',
-        }}
-      >
-        © {new Date().getFullYear()} Portal de servicios. Todos los derechos reservados.
-      </Text>
-    </div>
+        <p className={css.legal}>© {new Date().getFullYear()} Portal de servicios. Todos los derechos reservados.</p>
+      </div>
+    </main>
   );
 }
 
