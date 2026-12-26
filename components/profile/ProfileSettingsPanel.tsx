@@ -40,6 +40,7 @@ import {
 } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import { useUiPreference } from '../ui/useUiPreference';
+import { instanceBrand } from '../../lib/brand/config';
 import { PREF_COMPANY_COLORS } from '../../lib/ui/preferences';
 import { useTheme } from '../providers';
 import StartPageSection from './StartPageSection';
@@ -693,7 +694,7 @@ export default function ProfileSettingsPanel({
                   Distinguir compañías por color en las tablas
                 </Text>
                 <Text size='xs' c='dimmed' mb='sm'>
-                  Cada fila lleva un fondo sutil con el color de su compañía (por ejemplo, morado para OLP). Se guarda
+                  Cada fila lleva un fondo sutil con el color de su compañía{instanceBrand() ? '' : ' (por ejemplo, morado para OLP)'}. Se guarda
                   en su perfil.
                 </Text>
                 <Switch
