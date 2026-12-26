@@ -64,6 +64,7 @@ jobs:
         if: steps.modules.outputs.cache-hit != 'true'
         shell: bash
         run: |
+          # The lockfile decides: npm ci, never npm install.
           npm ci --no-audit --no-fund
           (cd mcp && npm ci --no-audit --no-fund)
 
@@ -130,6 +131,16 @@ jobs:
         with:
           node-version: ${{ env.NODE_MAJOR }}
 
+      # The usual case on the server: the packages of this lockfile are already installed.
+      - name: Restore node_modules
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            mcp/node_modules
+          key: win-modules-node${{ env.NODE_MAJOR }}-${{ hashFiles('package-lock.json', 'mcp/package-lock.json') }}
+          fail-on-cache-miss: true
+
       - name: Download
         uses: actions/download-artifact@v4
         with:
@@ -150,6 +161,11 @@ jobs:
           $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
           git clone --quiet . $dir; git -C $dir checkout --quiet --detach $env:GITHUB_SHA
           $ErrorActionPreference = $prev
+          foreach ($folder in '', 'mcp\') {
+            Move-Item "$PWD\$($folder)node_modules" "$dir\$($folder)node_modules"
+            $hash = (@('package.json', 'package-lock.json') | ForEach-Object { (Get-FileHash -LiteralPath "$dir\$folder$_" -Algorithm SHA256).Hash }) -join ''
+            [IO.File]::WriteAllText("$dir\$($folder)node_modules\.bluegreen-deps.sha", $hash)
+          }
           $values = @('SYNERLINK_ENTORNO=pruebas', 'NEXTAUTH_SECRET=rehearsal', 'NEXTAUTH_URL=http://127.0.0.1:3033', 'SCHEDULER_DISABLED=true', 'NEXT_PUBLIC_SENTRY_DSN=',
             'DATABASE_URL=sqlserver://127.0.0.1:1;database=x;user=x;password=x;trustServerCertificate=true', 'SAPSENDSQL_SERVER=127.0.0.1', 'SAPSENDSQL_BD=x', 'SAPSENDSQL_USER=x', 'SAPSENDSQL_PASS=x')
           [IO.File]::WriteAllLines("$root\canonical\.env", $values)
