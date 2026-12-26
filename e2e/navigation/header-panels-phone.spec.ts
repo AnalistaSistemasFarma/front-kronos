@@ -54,19 +54,40 @@ function api(content: Content): Record<string, unknown> {
   };
 }
 
-async function open(page: Page, content: Content, dark = false) {
+async function open(page: Page, content: Content, dark = false, palette = USER.themePalette) {
   const scheme = dark ? 'dark' : 'light';
   const data = api(content);
   await hideDevOverlay(page);
-  await page.addInitScript((mode) => localStorage.setItem('theme', mode), scheme);
+  await page.addInitScript(
+    ([mode, key]) => {
+      localStorage.setItem('theme', mode);
+      localStorage.setItem('theme-palette', key);
+    },
+    [scheme, palette]
+  );
   await page.route('**/api/**', (r) => {
     const { pathname } = new URL(r.request().url());
-    if (pathname === '/api/auth/session') return r.fulfill({ json: { user: { ...USER, colorScheme: scheme }, expires: '2099-01-01T00:00:00Z' } });
+    if (pathname === '/api/auth/session') return r.fulfill({ json: { user: { ...USER, themePalette: palette, colorScheme: scheme }, expires: '2099-01-01T00:00:00Z' } });
     return pathname in data ? r.fulfill({ json: data[pathname] }) : r.fulfill({ status: 404, json: {} });
   });
   await page.goto('/process');
   // Last icon to arrive: with it the header has all of them.
   await expect(page.getByTestId('header-formacion')).toBeVisible();
+}
+
+/** A panel must hide the page behind it: solid background and no transparency on it. */
+async function expectSolid(page: Page, root: string, step: string) {
+  await expect
+    .poll(
+      () =>
+        page.locator(root).first().evaluate((el) => {
+          const style = getComputedStyle(el);
+          // `rgb(…)` is solid; `rgba(…)`, `color(… / a)` and `transparent` are not.
+          return Number(style.opacity) === 1 && /^rgb\(/.test(style.backgroundColor);
+        }),
+      { message: `${step} has a solid background` }
+    )
+    .toBe(true);
 }
 
 test.describe('Panels of the header on phones', () => {
@@ -90,6 +111,7 @@ test.describe('Panels of the header on phones', () => {
               await page.screenshot({ path: `${SHOTS}/${step}-${content}-${width}.png` });
             }
             expect.soft(await layoutProblems(page, [root], options), step).toEqual([]);
+            await expectSolid(page, root, step);
           };
           const close = async (root: string) => {
             await page.keyboard.press('Escape');
@@ -135,4 +157,36 @@ test.describe('Panels of the header on phones', () => {
       });
     }
   }
+
+  // The user menu over the page title, with the default and a custom theme.
+  test.describe('user menu', () => {
+    test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    test.beforeEach(async ({ context, baseURL }) => sesion(context, baseURL!));
+
+    for (const [name, palette] of [
+      ['default', 'azul'],
+      ['custom', 'custom:#b4532a:#5c7a29'],
+    ]) {
+      for (const dark of [false, true]) {
+        test(`is solid: ${name} theme, ${dark ? 'dark' : 'light'}`, async ({ page }) => {
+          await open(page, 'empty', dark, palette);
+          await page.getByRole('button', { name: 'Menú de usuario' }).tap();
+          await expectSolid(page, '[role="menu"]', 'user menu');
+          const surface = await page.evaluate(() => {
+            const probe = document.body.appendChild(document.createElement('i'));
+            probe.style.background = 'var(--app-surface)';
+            const color = getComputedStyle(probe).backgroundColor;
+            probe.remove();
+            return color;
+          });
+          await expect(page.locator('[role="menu"]')).toHaveCSS('background-color', surface);
+          if (SHOTS) {
+            await page.waitForTimeout(350);
+            mkdirSync(SHOTS, { recursive: true });
+            await page.screenshot({ path: `${SHOTS}/user-menu-${name}-${dark ? 'dark' : 'light'}.png` });
+          }
+        });
+      }
+    }
+  });
 });
