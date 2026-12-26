@@ -39,8 +39,8 @@ const appBuildId = `${(process.env.GITHUB_SHA ?? 'local').slice(0, 12)}-${Date.n
 
 // Entorno de pruebas (.230): SYNERLINK_ENTORNO=pruebas en su .env (ver lib/entorno).
 // Los navegadores piden /favicon.ico por su cuenta (y app/favicon.ico se declara
-// siempre), así que en pruebas se reescribe al ícono ámbar «TEST». En producción la
-// variable no existe y esa regla no se define.
+// siempre), así que en pruebas se reescribe al ícono ámbar «TEST».
+// In production the variable does not exist and that rule is not defined.
 const esEntornoPruebas = (process.env.SYNERLINK_ENTORNO ?? '').trim().toLowerCase() === 'pruebas';
 const testingRewrites = esEntornoPruebas ? [{ source: '/favicon.ico', destination: '/icons/pruebas/favicon-pruebas.png' }] : [];
 /*

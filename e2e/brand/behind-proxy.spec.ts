@@ -19,7 +19,7 @@ test.describe.configure({ mode: 'serial' });
 test.beforeAll(async () => {
   folder = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-proxy-'));
   fs.writeFileSync(path.join(folder, 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><title>acme-mark</title></svg>');
-  fs.writeFileSync(path.join(folder, 'brand.json'), JSON.stringify({ name: 'Acme Labs', images: { logoLight: 'logo.svg', logoDark: 'logo.svg' } }));
+  fs.writeFileSync(path.join(folder, 'brand.json'), JSON.stringify({ name: 'Acme Labs', colors: { primary: '#2563eb' }, images: { logoLight: 'logo.svg', logoDark: 'logo.svg' } }));
   server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-H', '127.0.0.1', '-p', String(PORT)], { env: { ...process.env, INSTANCE_BRAND_DIR: folder }, stdio: 'ignore' });
   await expect.poll(() => fetch(`http://127.0.0.1:${PORT}/login`).then((r) => r.status, () => 0), { timeout: 60_000 }).toBe(200);
 });
