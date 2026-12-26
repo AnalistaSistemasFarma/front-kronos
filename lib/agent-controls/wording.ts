@@ -7,7 +7,9 @@ export const EFFECT_COLOR: Record<Effect, string> = { deny: 'red', confirm: 'ora
 export const ACCESS_LABEL: Record<Access | '*', string> = { read: 'Leer', write: 'Escribir o crear', '*': 'Leer y escribir' };
 
 const COMPANIES: Record<string, string> = { FARMALOGICA: 'Farmalogica', RYAN: 'Ryan', ABAMIA: 'Abamia', MEDITRACK: 'Meditrack', KELAB: 'Kelab' };
-export const companyLabel = (code: string) => COMPANIES[code] ?? code;
+const words = (code: string) => code.split('_').map((w) => w.charAt(0) + w.slice(1).toLowerCase()).join(' ');
+/** A code with an underscore has the words of the name: ACME_LABS is Acme Labs. */
+export const companyLabel = (code: string) => COMPANIES[code] ?? (code.includes('_') ? words(code) : code);
 
 export const KIND_LABEL: Record<Connection['kind'], string> = {
   site: 'Sitio de SharePoint', folder: 'Carpeta', file: 'Archivo', drive: 'OneDrive', mailbox: 'Buzón', calendar: 'Calendario',

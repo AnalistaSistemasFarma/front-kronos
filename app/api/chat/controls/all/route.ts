@@ -1,5 +1,6 @@
 import { getServerSession } from 'next-auth';
 import { NextResponse } from 'next/server';
+import { instanceCompanies } from '../../../../../lib/agent-access/companies';
 import { decide, type AccessRule } from '../../../../../lib/agent-access/engine';
 import { RUNTIMES, TEMPLATES, validateAccessRule } from '../../../../../lib/agent-access/rules';
 import {
@@ -17,7 +18,7 @@ const fail = (error: string, status: number, extra: object = {}) => NextResponse
 /**
  * Permissions of every agent. Administrators only: it names owners and authorized people of all companies.
  *
- * GET  → { agents[], rules[], proposals[], history[], authors }
+ * GET  → { companies[], agents[], rules[], proposals[], history[], authors }
  * POST { action, ... }
  *   "rule-add"  { scope, key, person?, target_kind, target, company, effect, ends_at?, reason, confirmed? }
  *   "rule-end"  { id, confirmed? }
@@ -49,7 +50,7 @@ export async function GET() {
   try {
     const [agents, rules, extras] = await Promise.all([listAccessAgents(), listAccessRules(), listAccessExtras()]);
     const authors = await listAuthors([...rules.map((r) => r.created_by), ...extras.history.map((h) => h.changed_by)]);
-    return NextResponse.json({ agents, rules, ...extras, authors }, NO_STORE);
+    return NextResponse.json({ companies: instanceCompanies(), agents, rules, ...extras, authors }, NO_STORE);
   } catch (error) {
     return failure(error);
   }
@@ -64,7 +65,7 @@ export async function POST(request: Request) {
     const confirmed = body.confirmed === true;
     if (body.action === 'rule-add') {
       const agents = await listAccessAgents();
-      const rule = validateAccessRule(body, agents.map((a) => a.agent));
+      const rule = validateAccessRule(body, agents.map((a) => a.agent), new Date(), instanceCompanies());
       if ('error' in rule) return fail(rule.error, 400);
       if (rule.value.effect !== 'deny' && !confirmed) return needsConfirmation('Esta regla puede dar acceso. Confírmela.');
       await addAccessRule(rule.value, who);
