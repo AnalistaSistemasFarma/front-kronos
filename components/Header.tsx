@@ -296,8 +296,9 @@ export default function Header() {
             {/* Celular: el logo lleva al chat (si el usuario lo tiene); el botón ☰ abre el menú.
                 Sin chat, el logo hace lo mismo que en escritorio. */}
             {chatDisponible && (
-              <div className='flex items-center md:hidden'>
+              <div className='flex flex-1 min-w-0 items-center justify-center px-3 md:hidden'>
                 <Link
+                  className='block min-w-0'
                   href={CHAT_URL}
                   aria-label='Ir al chat'
                   onClick={() => setIsMobileMenuOpen(false)}
@@ -307,15 +308,16 @@ export default function Header() {
                     alt='Logo'
                     width={1980}
                     height={100}
-                    className='h-12 w-auto'
+                    className='h-12 w-auto max-md:max-w-full max-md:object-contain'
                   />
                 </Link>
               </div>
             )}
 
-            <div className={`items-center ${chatDisponible ? 'hidden md:flex' : 'flex'}`}>
+            <div className={`items-center max-md:flex-1 max-md:min-w-0 max-md:justify-center max-md:px-3 ${chatDisponible ? 'hidden md:flex' : 'flex'}`}>
               {sectionCtx && !showSolicitadoNav && !showSolicitanteNav ? (
                 <UnstyledButton
+                  className='max-md:min-w-0'
                   onClick={() => goToSection(isDashboardAdmin ? 'dashboard' : 'process')}
                   aria-label={isDashboardAdmin ? 'Ir al Dashboard Admin' : 'Ir a procesos'}
                 >
@@ -324,17 +326,17 @@ export default function Header() {
                     alt='Logo'
                     width={1980}
                     height={100}
-                    className='h-12 w-auto'
+                    className='h-12 w-auto max-md:max-w-full max-md:object-contain'
                   />
                 </UnstyledButton>
               ) : (
-                <Link href={homeUrl} aria-label='Ir al inicio'>
+                <Link href={homeUrl} aria-label='Ir al inicio' className='max-md:block max-md:min-w-0'>
                   <Image
                     src={logoSrc}
                     alt='Logo'
                     width={1980}
                     height={100}
-                    className='h-12 w-auto'
+                    className='h-12 w-auto max-md:max-w-full max-md:object-contain'
                   />
                 </Link>
               )}

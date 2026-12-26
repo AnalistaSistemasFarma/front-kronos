@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { isPhoneTabRoot } from '../phoneTabBar';
+import { hasPhoneBackArrow } from '../phoneTabBar';
 
-describe('isPhoneTabRoot', () => {
-  it('is the page each tab opens', () => {
-    for (const path of ['/process', '/process/chat', '/process/proyectos', '/process/reuniones', '/process/correo', '/process/chat/']) {
-      expect(isPhoneTabRoot(path)).toBe(true);
+describe('hasPhoneBackArrow', () => {
+  it('is off in the page each tab opens', () => {
+    for (const path of ['/process', '/process/chat', '/process/proyectos', '/process/reuniones', '/process/correo', '/process/chat/', '', null, undefined]) {
+      expect(hasPhoneBackArrow(path)).toBe(false);
     }
   });
 
-  it('is not a detail page or another module: they show the back arrow', () => {
-    for (const path of ['/process/chat/grupo/7', '/process/chat/controls', '/process/proyectos/91', '/process/salas', '/dashboard/tickets', '/profile', '', null, undefined]) {
-      expect(isPhoneTabRoot(path)).toBe(false);
+  it('is off in a project, which has its own arrow', () => {
+    expect(hasPhoneBackArrow('/process/proyectos/91')).toBe(false);
+  });
+
+  it('is on in detail pages and in the other modules', () => {
+    for (const path of ['/process/chat/controls', '/process/proyectos/configuracion', '/process/salas', '/dashboard/tickets', '/profile']) {
+      expect(hasPhoneBackArrow(path)).toBe(true);
     }
   });
 });

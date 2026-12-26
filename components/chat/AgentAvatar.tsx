@@ -136,6 +136,7 @@ export default function AgentAvatar({
       {showStatus && (
         <span
           className='agent-avatar__estado'
+          data-available={!status || status.state === 'idle' || undefined}
           style={{
             width: puntoTamano,
             height: puntoTamano,

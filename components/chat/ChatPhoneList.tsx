@@ -2,12 +2,12 @@
 
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { Badge, Box, Button, Group, SimpleGrid, Text } from '@mantine/core';
-import { IconFolderOff, IconRobot, IconUser, IconUsersGroup } from '@tabler/icons-react';
+import { IconRobot, IconSearch, IconUser, IconUsersGroup, type Icon } from '@tabler/icons-react';
 import { groupAgentsByCompany, type ChatAgentDto, type ChatConversationDto } from '../../lib/chat/client';
 import { agentKey, conversationKey, formatUnread } from '../../lib/chat/rail';
 import { CHAT_TABS, chatTabForKey, readChatTab, saveChatTab, splitPinned, type ChatTab } from '../../lib/chat/phone-chat-tabs';
 
-const TAB_ICONS = { agents: IconRobot, groups: IconUsersGroup, people: IconUser } satisfies Record<ChatTab, unknown>;
+const TAB_ICONS = { agents: IconRobot, groups: IconUsersGroup, people: IconUser } satisfies Record<ChatTab, Icon>;
 const PANEL_ID = 'chat-phone-panel';
 const tabId = (tab: ChatTab) => `chat-phone-tab-${tab}`;
 
@@ -31,11 +31,11 @@ function Section({ title, count, children }: { title?: string; count?: number; c
   );
 }
 
-function Empty({ title, hint, action }: { title: string; hint: ReactNode; action?: ReactNode }) {
+function Empty({ icon: EmptyIcon, title, hint, action }: { icon: Icon; title: string; hint: ReactNode; action?: ReactNode }) {
   return (
     <div className='ios-empty'>
       <div className='ios-empty__icon'>
-        <IconFolderOff size={26} />
+        <EmptyIcon size={26} aria-hidden />
       </div>
       <h2 className='text-lg font-semibold mb-1'>{title}</h2>
       <p className='ios-process-hub__subtitle mb-4'>{hint}</p>
@@ -130,6 +130,7 @@ export default function ChatPhoneList({
         )}
         {nothing && !hasMessageResults && (
           <Empty
+            icon={IconSearch}
             title='Nada coincide con su búsqueda'
             hint='Pruebe con otro nombre o limpie el filtro.'
             action={
@@ -217,7 +218,7 @@ export default function ChatPhoneList({
       <div role='tabpanel' id={PANEL_ID} aria-labelledby={tabId(tab)}>
         {tab === 'agents' &&
           (agents.length === 0 ? (
-            <Empty title='Aún no tiene asistentes' hint='Cuando le habiliten un asistente, aparecerá aquí.' />
+            <Empty icon={TAB_ICONS.agents} title='Aún no tiene asistentes' hint='Cuando le habiliten un asistente, aparecerá aquí.' />
           ) : (
             <>
               {pinnedAgents.pinned.length > 0 && (
@@ -238,6 +239,7 @@ export default function ChatPhoneList({
         {tab === 'groups' &&
           (groups.length === 0 ? (
             <Empty
+              icon={TAB_ICONS.groups}
               title='Todavía no hay grupos'
               hint={canCreateGroups ? <>Cree uno con el <b>+</b>.</> : 'Cuando lo agreguen a un grupo, aparecerá aquí.'}
             />
@@ -247,6 +249,7 @@ export default function ChatPhoneList({
         {tab === 'people' &&
           (people.length === 0 ? (
             <Empty
+              icon={TAB_ICONS.people}
               title='Todavía no ha conversado con nadie'
               hint={canMessagePeople ? <>Escríbale a alguien con el <b>+</b>.</> : 'Cuando alguien le escriba, aparecerá aquí.'}
             />

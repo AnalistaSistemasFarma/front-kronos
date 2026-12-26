@@ -20,7 +20,11 @@ export const PHONE_TAB_BAR_CLASS = 'phone-tab-bar';
 
 const TAB_ROOTS = new Set(['/process', '/process/chat', '/process/proyectos', '/process/reuniones', '/process/correo']);
 
-/** The page a tab opens. The header shows no back arrow there: the tabs are the top level. */
-export function isPhoneTabRoot(pathname: string | null | undefined): boolean {
-  return TAB_ROOTS.has((pathname ?? '').replace(/\/+$/, ''));
+/** Pages with their own back arrow under the header: one arrow is enough. */
+const OWN_BACK_ARROW = /^\/process\/proyectos\/\d+$/;
+
+/** The header shows a back arrow, except in the page a tab opens (the top level) and where the page has its own. */
+export function hasPhoneBackArrow(pathname: string | null | undefined): boolean {
+  const path = (pathname ?? '').replace(/\/+$/, '');
+  return path !== '' && !TAB_ROOTS.has(path) && !OWN_BACK_ARROW.test(path);
 }

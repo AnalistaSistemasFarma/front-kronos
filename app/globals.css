@@ -9441,6 +9441,17 @@ html.dark {
     min-height: 0;
   }
 
+  /* «Disponible» is green, not gray like someone who is away. */
+  .agent-avatar .agent-avatar__estado[data-available] {
+    background-color: var(--mantine-color-green-6) !important;
+  }
+
+  /* Count of the open segment: the accent on its own tint was hard to read over the gray. */
+  .ios-segment--active .ios-segment__count {
+    background: var(--phone-accent);
+    color: var(--phone-on-accent);
+  }
+
   /* A focused field or a link to a section must not end under the bar. */
   html.phone-tab-bar {
     scroll-padding-bottom: calc(var(--phone-tab-bar-h, 0px) + 12px);
