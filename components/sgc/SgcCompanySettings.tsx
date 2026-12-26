@@ -222,8 +222,9 @@ export default function SgcCompanySettings({ idCompany }: { idCompany: number })
         />
         <Switch
           label='Aseguramiento de Calidad puede revisar el documento que elaboró'
-          description='Excepción a la segregación de funciones solo para Calidad (apagada por defecto). La aprobación no cambia: nunca la hace quien elaboró. Quien hace la solicitud, si es de Calidad, siempre puede elaborarla y revisarla.'
+          description='Ya no aplica: cada paso de firma (elaboró, revisó, aprobó) lo hace una persona distinta, sin excepciones. Solo se puede apagar.'
           checked={qualitySelfReview}
+          disabled={!qualitySelfReview}
           onChange={(e) => setQualitySelfReview(e.currentTarget.checked)}
           data-testid='sgc-config-calidad-revisa'
         />

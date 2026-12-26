@@ -41,7 +41,8 @@ import {
   sgcAssignmentPolicy,
   type SgcAssignerInput,
 } from '../flows/assignment';
-import { assertAssignmentComplete, confirmSuggestions, createRequest, decideTask, reassignTask, setSigners } from '../db/requests';
+import { assertAssignmentComplete, assignSubstitute, confirmSuggestions, createRequest, decideTask, reassignTask, setSigners } from '../db/requests';
+import { SGC_AUTH_TYPE_SUBSTITUTES } from '../approvers';
 import { addScopeEntry, removeScopeEntry } from '../db/dissemination';
 import type { SgcCompanyAccess } from '../permissions';
 
@@ -298,12 +299,13 @@ describe('SGC · el solicitante solo SUGIERE; quien ejecuta la primera tarea y/o
       expect(JSON.stringify(created(f, 'sgcAuditLog'))).toMatch(/confirmado/);
     });
 
-    it('al confirmar se vuelve a validar la segregación: el solicitante sugerido como firmante no se confirma (400); revisor = aprobador sí se confirma', async () => {
+    it('al confirmar se vuelve a validar la segregación: el solicitante sugerido como firmante no se confirma (400); revisor = aprobador tampoco (COD-14, 409)', async () => {
       const bad = confirmDb([pendingRows[0], { ...pendingRows[1], user_email: SOL }], []);
       await expect(confirmSuggestions(bad.db, notifier, 7, actor(ELAB), access(true))).rejects.toThrow(/Quien hizo la solicitud no puede ser firmante/);
       expect(bad.writes('sgcRequestSigner')).toEqual([]);
       const same = confirmDb([pendingRows[0], { ...pendingRows[1], user_email: REV }], []);
-      expect(await confirmSuggestions(same.db, notifier, 7, actor(ELAB), access(true))).toEqual({ confirmed: 2, confirmedScope: 0, confirmedTraining: false });
+      await expect(confirmSuggestions(same.db, notifier, 7, actor(ELAB), access(true))).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/ya es firmante de .* de esta versión/) });
+      expect(same.writes('sgcRequestSigner')).toEqual([]);
     });
 
     it('sin nada sugerido no hay qué confirmar (409)', async () => {
@@ -481,14 +483,40 @@ describe('SGC · segregación y aprobador de Calidad (revisor = aprobador permit
     expect(poolSlotRoleDenial(CAL, ctx)).toBeNull();
   });
 
-  it('(1) setSigners permite que el revisor sea también aprobador, sin motivo adicional', async () => {
+  it('(1) COD-14: setSigners rejects the reviewer as approver of the same version (409, nothing written)', async () => {
     const f = fakeDb({
       sgcRequest: { findUniqueOrThrow: () => requestRow },
       subprocessUserCompany: { findMany: subprocessRows },
-      sgcRequestSigner: { findMany: (args) => (typeof (args as { where: { step_key?: unknown } }).where.step_key === 'object' ? [{ user_email: REV, step_key: 'revision' }] : []) },
+      sgcRequestSigner: { findMany: (args) => ((args as { where: { step_key?: unknown } }).where.step_key === 'aprobacion' ? [] : [{ user_email: REV, step_key: 'revision' }]) },
     });
-    expect(await setSigners(f.db, notifier, 7, { stepKey: 'aprobacion', signers: [APR, REV] }, actor(ELAB), access(true))).toEqual({ changed: true });
-    expect(f.writes('sgcRequestSigner').map((c) => (c.args as { data: { user_email: string } }).data.user_email)).toEqual([APR, REV]);
+    await expect(setSigners(f.db, notifier, 7, { stepKey: 'aprobacion', signers: [APR, REV] }, actor(ELAB), access(true))).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/revisora@x.co ya es firmante de Revisión de esta versión/) });
+    expect(f.writes('sgcRequestSigner')).toEqual([]);
+    expect(await setSigners(f.db, notifier, 7, { stepKey: 'aprobacion', signers: [APR] }, actor(ELAB), access(true))).toEqual({ changed: true });
+  });
+
+  it('(1) COD-14: whoever already SIGNED the review (pool slot or substitute, any round) cannot be assigned or sign the approval', async () => {
+    const signedReview = { sgcTaskAssignee: { findMany: () => [{ user_email: null, decided_by: CAL, task: { task_key: 'revision' } }] } };
+    const f = fakeDb({ sgcRequest: { findUniqueOrThrow: () => requestRow }, subprocessUserCompany: { findMany: subprocessRows }, ...signedReview });
+    await expect(setSigners(f.db, notifier, 7, { stepKey: 'aprobacion', signers: [CAL] }, actor(ELAB), access(true))).rejects.toThrow(/ya es firmante de Revisión de esta versión/);
+    h.pools = [SGC_AUTH_TYPE_QUALITY];
+    const d = fakeDb({ sgcTask: { findUnique: () => ({ id_request: 7 }), findUniqueOrThrow: () => poolTask }, sgcRequest: { findUniqueOrThrow: () => requestRow }, ...signedReview });
+    await expect(decideTask(d.db, notifier, 20, { decision: 'aprobar' }, actor(CAL))).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/ya es firmante de Revisión/) });
+    expect(d.writes('sgcTaskAssignee')).toEqual([]);
+  });
+
+  it('(1) COD-14: a substitute cannot be someone who signs another step of the same version', async () => {
+    h.pools = [SGC_AUTH_TYPE_SUBSTITUTES];
+    const reviewTask = { id_task: 21, task_key: 'revision', name: 'Revisión', status: 'abierta', signing_mode: 'paralelo', taskDef: { assignment: 'firmantes' }, assignees: [{ id_task_assignee: 50, id_task: 21, user_email: REV, on_behalf_of: null, pool_type_code: null, sign_order: 1, status: 'pendiente', signature_meaning: 'reviso', signature_status: 'pendiente_s3' }] };
+    const subDb = () =>
+      fakeDb({
+        sgcRequest: { findUniqueOrThrow: () => requestRow },
+        subprocessUserCompany: { findMany: subprocessRows },
+        sgcTaskAssignee: { findUnique: () => ({ id_task: 21, task: { id_request: 7 } }), findUniqueOrThrow: () => ({ ...reviewTask.assignees[0], task: reviewTask }), findMany: () => [] },
+        sgcRequestSigner: { findMany: () => [{ user_email: REV, step_key: 'revision' }, { user_email: APR, step_key: 'aprobacion' }] },
+      });
+    const f = subDb();
+    await expect(assignSubstitute(f.db, notifier, 21, { idAssignee: 50, toEmail: APR, reason: 'Vacaciones del titular' }, actor(CAL))).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/aprobadora@x.co ya es firmante de Aprobación de esta versión/) });
+    expect(f.writes('sgcTaskAssignee')).toEqual([]);
   });
 
   const poolTask = {
@@ -507,9 +535,10 @@ describe('SGC · segregación y aprobador de Calidad (revisor = aprobador permit
       sgcRequestSigner: { findMany: () => [{ user_email: REV, step_key: 'revision' }] },
     });
 
-  it('(1) un revisor SÍ puede tomar el cupo de Calidad de la aprobación (llega hasta pedir la firma)', async () => {
+  it('(1) COD-14: a reviewer can no longer take the Quality slot of the approval (409); someone outside the review reaches the signature', async () => {
     h.pools = [SGC_AUTH_TYPE_QUALITY];
-    await expect(decideTask(poolDb().db, notifier, 20, { decision: 'aprobar' }, actor(REV))).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/firma electrónica/) });
+    await expect(decideTask(poolDb().db, notifier, 20, { decision: 'aprobar' }, actor(REV))).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/ya es firmante de Revisión de esta versión/) });
+    await expect(decideTask(poolDb().db, notifier, 20, { decision: 'aprobar' }, actor(CAL))).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/firma electrónica/) });
   });
 
   it('(1) el solicitante no toma el cupo de Calidad de su propia solicitud aunque esté en el grupo (403)', async () => {
@@ -568,11 +597,12 @@ describe('[SGC-REQ-146][SGC-REQ-147] SGC · excepción de Calidad a la segregaci
     await expect(reassignTask(f.db, notifier, access(true), 4, { toEmail: SOL, reason: 'Que la haga quien pidió' }, actor(ELAB))).rejects.toThrow(/no puede quedar como elaborador/);
   });
 
-  it('(1)+(3) quien ya es REVISOR pasa a elaborar solo si es de Calidad y la empresa habilitó que revise lo que elabora', async () => {
+  it('(1)+(3) quien ya es REVISOR no pasa a elaborar, ni con el ajuste encendido (COD-14)', async () => {
     const task = { id_task: 4, id_request: 7, name: 'Elaboración', status: 'abierta', taskDef: { multi_assignee: false, assignment: 'elaborador' }, assignees: [{ id_task_assignee: 30, user_email: ELAB, status: 'pendiente', sign_order: 1, signature_status: 'pendiente', signature_meaning: 'elaboro' }] };
     const over = (stepKey: string) => ({ sgcTask: { findUnique: () => ({ id_request: 7 }), findUniqueOrThrow: () => task }, sgcRequestSigner: { findMany: () => [{ step_key: stepKey }] } });
     await expect(reassignTask(db(calRequest, false, over('revision')).db, notifier, access(true), 4, { toEmail: CAL, reason: 'Pasa a elaborar' }, actor(ELAB))).rejects.toThrow(/es firmante del documento/);
-    await expect(reassignTask(db(calRequest, true, over('revision')).db, notifier, access(true), 4, { toEmail: CAL, reason: 'Pasa a elaborar' }, actor(ELAB))).resolves.toMatchObject({ idAssignee: expect.any(Number) });
+    // COD-14: no longer allowed even with the company setting on.
+    await expect(reassignTask(db(calRequest, true, over('revision')).db, notifier, access(true), 4, { toEmail: CAL, reason: 'Pasa a elaborar' }, actor(ELAB))).rejects.toThrow(/es firmante del documento/);
     await expect(reassignTask(db(calRequest, true, over('aprobacion')).db, notifier, access(true), 4, { toEmail: CAL, reason: 'Pasa a elaborar' }, actor(ELAB))).rejects.toThrow(/es firmante del documento/);
   });
 
@@ -587,9 +617,9 @@ describe('[SGC-REQ-146][SGC-REQ-147] SGC · excepción de Calidad a la segregaci
     await expect(confirmSuggestions(f.db, notifier, 7, actor(ELAB), access(true))).rejects.toThrow(/Quien hizo la solicitud/);
   });
 
-  it('(3) el elaborador de Calidad como revisor: rechazado con el ajuste APAGADO (por defecto) y aceptado ENCENDIDO; nunca aprobador', async () => {
+  it('(3) el elaborador de Calidad como revisor: rechazado con el ajuste APAGADO y también ENCENDIDO (COD-14); nunca aprobador', async () => {
     await expect(setSigners(db(requestRow, false).db, notifier, 7, { stepKey: 'revision', signers: [ELAB] }, actor(CAL), access(true))).rejects.toThrow(/El elaborador no puede ser firmante de Revisión/);
-    expect(await setSigners(db(requestRow, true).db, notifier, 7, { stepKey: 'revision', signers: [ELAB] }, actor(CAL), access(true))).toEqual({ changed: true });
+    await expect(setSigners(db(requestRow, true).db, notifier, 7, { stepKey: 'revision', signers: [ELAB] }, actor(CAL), access(true))).rejects.toThrow(/El elaborador no puede ser firmante de Revisión/);
     await expect(setSigners(db(requestRow, true).db, notifier, 7, { stepKey: 'aprobacion', signers: [ELAB] }, actor(CAL), access(true))).rejects.toThrow(/El elaborador no puede ser firmante de Aprobación/);
   });
 
@@ -598,13 +628,12 @@ describe('[SGC-REQ-146][SGC-REQ-147] SGC · excepción de Calidad a la segregaci
     await expect(setSigners(db(r, true).db, notifier, 7, { stepKey: 'revision', signers: [REV] }, actor(CAL), access(true))).rejects.toThrow(/El elaborador no puede ser firmante/);
   });
 
-  it('(3) al decidir: el elaborador de Calidad firma «Revisó» solo con el ajuste encendido; la aprobación no cambia', async () => {
+  it('(3) al decidir: el elaborador de Calidad no firma "Revisó" ni con el ajuste encendido (COD-14); la aprobación no cambia', async () => {
     const reviewTask = { id_task: 21, task_key: 'revision', name: 'Revisión', status: 'abierta', signing_mode: 'paralelo', assignees: [{ id_task_assignee: 50, user_email: ELAB, pool_type_code: null, sign_order: 1, status: 'pendiente', signature_meaning: 'reviso', signature_status: 'pendiente_s3' }], taskDef: { assignment: 'firmantes' } };
     const approvalTask = { ...reviewTask, id_task: 22, task_key: 'aprobacion', name: 'Aprobación', assignees: [{ ...reviewTask.assignees[0], signature_meaning: 'aprobo' }] };
     const decide = (task: typeof reviewTask, on: boolean) => db(requestRow, on, { sgcTask: { findUnique: () => ({ id_request: 7 }), findUniqueOrThrow: () => task } }).db;
     await expect(decideTask(decide(reviewTask, false), notifier, 21, { decision: 'aprobar' }, actor(ELAB))).rejects.toMatchObject({ status: 403, message: expect.stringMatching(/El elaborador no puede revisar ni aprobar/) });
-    // Con el ajuste encendido pasa la segregación y llega a pedir la firma electrónica.
-    await expect(decideTask(decide(reviewTask, true), notifier, 21, { decision: 'aprobar' }, actor(ELAB))).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/firma electrónica/) });
+    await expect(decideTask(decide(reviewTask, true), notifier, 21, { decision: 'aprobar' }, actor(ELAB))).rejects.toMatchObject({ status: 403, message: expect.stringMatching(/El elaborador no puede revisar ni aprobar/) });
     await expect(decideTask(decide(approvalTask, true), notifier, 22, { decision: 'aprobar' }, actor(ELAB))).rejects.toMatchObject({ status: 403, message: expect.stringMatching(/El elaborador no puede revisar ni aprobar/) });
   });
 });

@@ -9,11 +9,15 @@
  * empresa se les permite:
  *   1. ELABORAR aunque ellas mismas hayan hecho la solicitud;
  *   2. ser REVISORAS aunque hayan hecho la solicitud;
- *   3. REVISAR el documento que ellas mismas elaboraron, solo si la empresa
- *      lo habilita (ajuste «Calidad revisa lo que elabora», APAGADO por
- *      defecto; lo cambia Calidad en Configuración del SGC y queda auditado).
+ *   3. (WITHDRAWN 2026-12-15, COD-14 / URS-FLU-01) reviewing the document
+ *      they elaborated is no longer allowed, even with the company setting on.
  * La APROBACIÓN no cambia: solo cargos autorizados, nunca quien elaboró ni
  * quien hizo la solicitud. Para quien no es de Calidad no cambia nada.
+ *
+ * DISTINCT SIGNERS PER STEP (2026-12-15, COD-14 / URS-FLU-01, no exceptions):
+ * whoever elaborated a version cannot review or approve it, and whoever
+ * reviewed it cannot approve it (nor the other way around), including
+ * substitutes.
  */
 
 export interface SgcSegregationContext {
@@ -55,10 +59,8 @@ export function requesterMayElaborate(email: string, requesterEmail: string, qua
 export function signerSegregationDenial(email: string, kind: SgcSignerStepKind, stepName: string, ctx: SgcSegregationContext): string | null {
   const e = low(email);
   const isQuality = ctx.quality.has(e);
-  if (e === low(ctx.elaboratorEmail)) {
-    // (3) Solo en revisión, solo Calidad y solo si la empresa lo habilitó.
-    if (!(kind === 'revision' && isQuality && ctx.qualitySelfReview)) return `El elaborador no puede ser firmante de ${stepName} de su propio documento.`;
-  }
+  // COD-14: the elaborator never signs review or approval of the same version (no exceptions).
+  if (e === low(ctx.elaboratorEmail)) return `El elaborador no puede ser firmante de ${stepName} de su propio documento.`;
   if (e === low(ctx.requesterEmail)) {
     // (2) Solo en revisión y solo Calidad.
     if (!(kind === 'revision' && isQuality)) return `Quien hizo la solicitud no puede ser firmante de ${stepName} de su propia solicitud.`;
@@ -66,9 +68,30 @@ export function signerSegregationDenial(email: string, kind: SgcSignerStepKind, 
   return null;
 }
 
-/** (3) ¿El elaborador puede DECIDIR (firmar «Revisó») en este paso? */
-export function elaboratorMayReview(kind: SgcSignerStepKind, ctx: SgcSegregationContext): boolean {
-  return kind === 'revision' && ctx.qualitySelfReview && ctx.quality.has(low(ctx.elaboratorEmail));
+/** (3) Withdrawn (COD-14): the elaborator never decides a review or approval step of the same version. */
+export function elaboratorMayReview(_kind: SgcSignerStepKind, _ctx: SgcSegregationContext): boolean {
+  return false;
+}
+
+/** Another signature step (elaboró, revisó or aprobó) of the same version and its people (assigned or who already signed). */
+export interface SgcOtherStepSigners {
+  stepName: string;
+  emails: readonly string[];
+}
+
+/**
+ * COD-14 / URS-FLU-01: a person signs at most one review/approval step of the
+ * same version (the reviewer never approves it). `others` excludes the step itself. Returns the reason (Spanish, user-facing) or null.
+ */
+export function crossStepSignerDenial(email: string, kind: SgcSignerStepKind, stepName: string, others: readonly SgcOtherStepSigners[]): string | null {
+  if (kind === 'otro') return null;
+  const e = low(email);
+  for (const o of others) {
+    if (o.emails.some((x) => low(x) === e)) {
+      return `${e} ya es firmante de ${o.stepName} de esta versión: cada paso de firma (elaboró, revisó, aprobó) lo debe hacer una persona distinta.`;
+    }
+  }
+  return null;
 }
 
 /** Personas (solicitante y/o elaborador) que la excepción deja ser REVISORAS en esta solicitud. */

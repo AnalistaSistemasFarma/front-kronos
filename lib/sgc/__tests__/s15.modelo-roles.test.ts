@@ -138,10 +138,10 @@ describe('SGC · S15 · quién asigna y quién firma (R16 a R19)', () => {
     });
   });
 
-  it('[SGC-REQ-160] R18: nadie revisa ni aprueba lo que elaboró; con D14 encendida, Calidad sí revisa lo que elaboró (solo revisión)', () => {
+  it('[SGC-REQ-160] R18: nadie revisa ni aprueba lo que elaboró; D14 no longer allows Quality to review what it elaborated (COD-14)', () => {
     const base = { stepName: 'Revisión', elaboratorEmail: 'elab@olp.co', requesterEmail: 'elab@olp.co', eligibleEmails: new Set(['elab@olp.co', 'par@olp.co']) };
     expect(() => normalizeSigners(['elab@olp.co'], { ...base, kind: 'revision', segregation: { quality: new Set(), qualitySelfReview: true } })).toThrow(/El elaborador no puede/);
-    expect(normalizeSigners(['elab@olp.co'], { ...base, kind: 'revision', segregation: { quality: new Set(['elab@olp.co']), qualitySelfReview: true } })).toEqual([{ email: 'elab@olp.co', order: 1 }]);
+    expect(() => normalizeSigners(['elab@olp.co'], { ...base, kind: 'revision', segregation: { quality: new Set(['elab@olp.co']), qualitySelfReview: true } })).toThrow(/El elaborador no puede/);
     expect(() => normalizeSigners(['elab@olp.co'], { ...base, kind: 'revision', segregation: { quality: new Set(['elab@olp.co']), qualitySelfReview: false } })).toThrow(/El elaborador no puede/);
     expect(() => normalizeSigners(['elab@olp.co'], { ...base, stepName: 'Aprobación', kind: 'aprobacion', segregation: { quality: new Set(['elab@olp.co']), qualitySelfReview: true } })).toThrow(/El elaborador no puede/);
   });

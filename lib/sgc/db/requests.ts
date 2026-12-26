@@ -60,7 +60,7 @@ import { getCurrentFlowVersion, loadDefinition } from './flows';
 import { resolveElaboratorFor } from './elaborator';
 import { describeElaboratorChoice } from '../flows/elaborator';
 import { isHeaderMandatory, isQualitySelfReviewEnabled, isTrainingClosedByQuality } from './companySettings';
-import { elaboratorMayReview, requesterMayElaborate, reviewExemptions, signerSegregationDenial, signerStepKind, type SgcSegregationContext } from '../flows/segregation';
+import { crossStepSignerDenial, elaboratorMayReview, requesterMayElaborate, reviewExemptions, signerSegregationDenial, signerStepKind, type SgcOtherStepSigners, type SgcSegregationContext } from '../flows/segregation';
 import { guideInputOf, loadParentDocument } from './coding';
 import { assertParentForNewChild } from './hierarchy';
 import { inheritsParentNumber } from '../coding';
@@ -145,6 +145,48 @@ export async function listQualityEmails(db: SgcDb | Tx, idCompany: number): Prom
 export async function segregationOf(db: SgcDb | Tx, request: { id_company: number; requester_email: string; elaborator_email: string }): Promise<SgcSegregationContext> {
   const [quality, qualitySelfReview] = await Promise.all([listQualityEmails(db, request.id_company), isQualitySelfReviewEnabled(db, request.id_company)]);
   return { requesterEmail: lower(request.requester_email), elaboratorEmail: lower(request.elaborator_email), quality, qualitySelfReview };
+}
+
+/**
+ * COD-14 / URS-FLU-01: people of every signature step (elaboró, revisó, aprobó)
+ * of the request, by step key: the active assigned signers (or `overrides`, the
+ * list about to be saved) plus whoever already signed that step in any round
+ * (pool slots and substitutes included).
+ */
+export async function signatureStepPeople(tx: Tx, idRequest: number, overrides?: ReadonlyMap<string, readonly string[]>): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>();
+  const add = (key: string, email: string | null | undefined) => {
+    const e = lower(email);
+    if (!e) return;
+    const set = out.get(key) ?? new Set<string>();
+    set.add(e);
+    out.set(key, set);
+  };
+  const active = await tx.sgcRequestSigner.findMany({ where: { id_request: idRequest, is_active: true }, select: { step_key: true, user_email: true } });
+  for (const r of active) if (!overrides?.has(r.step_key)) add(r.step_key, r.user_email);
+  for (const [key, emails] of overrides ?? []) for (const e of emails) add(key, e);
+  const signed = await tx.sgcTaskAssignee.findMany({
+    where: { task: { id_request: idRequest }, status: 'aprobado', signature_meaning: { in: ['elaboro', 'reviso', 'aprobo'] } },
+    select: { user_email: true, decided_by: true, task: { select: { task_key: true } } },
+  });
+  for (const a of signed) add(a.task.task_key, a.decided_by ?? a.user_email);
+  return out;
+}
+
+/** The other signature steps of the version, to check `crossStepSignerDenial` for `stepKey`. */
+export function otherSignatureSteps(people: ReadonlyMap<string, ReadonlySet<string>>, def: SgcFlowDefinition, stepKey: string): SgcOtherStepSigners[] {
+  return [...people].filter(([key]) => key !== stepKey).map(([key, emails]) => ({ stepName: def.tasks.find((t) => t.key === key)?.name ?? key, emails: [...emails] }));
+}
+
+/** Throws (409) when any of `emails` already signs another signature step of the version (COD-14). */
+export async function assertDistinctSignersPerStep(tx: Tx, idRequest: number, def: SgcFlowDefinition, stepDef: SgcTaskDefinition, emails: readonly string[], overrides?: ReadonlyMap<string, readonly string[]>) {
+  const kind = signerStepKind(stepDef);
+  if (kind === 'otro') return;
+  const others = otherSignatureSteps(await signatureStepPeople(tx, idRequest, overrides), def, stepDef.key);
+  for (const e of emails) {
+    const denial = crossStepSignerDenial(e, kind, stepDef.name, others);
+    if (denial) throw new SgcError(denial, 409);
+  }
 }
 
 async function namesFor(db: SgcDb | Tx, emails: Iterable<string | null | undefined>): Promise<Map<string, string | null>> {
@@ -840,7 +882,7 @@ export async function decideTask(db: SgcDb, notifier: SgcNotifier, idTask: numbe
       const denial = creationAuthorizationDenial(me, request.requester_email);
       if (denial) throw new SgcError(denial, 403);
     }
-    // Excepción de Calidad (2026-10-13, punto 3): en REVISIÓN, el elaborador de Calidad decide si la empresa lo habilitó.
+    // Point 3 of the Quality exception was withdrawn (COD-14): elaboratorMayReview is always false.
     const selfReview = me === lower(request.elaborator_email) && signerStepKind(taskDef) === 'revision' ? elaboratorMayReview('revision', await segregationOf(tx, request)) : false;
     const chosen = pickAssigneeForDecision(states, (task.signing_mode as 'orden' | 'paralelo' | null) ?? null, { email: me, poolTypeCodes: pools }, {
       elaboratorEmail: request.elaborator_email,
@@ -861,6 +903,8 @@ export async function decideTask(db: SgcDb, notifier: SgcNotifier, idTask: numbe
     if (taskDef.assignment !== 'firmantes' && chosenRow && !chosenRow.user_email && task.assignees.some((a) => a.user_email && lower(a.decided_by ?? a.user_email) === me && a.status === 'aprobado')) {
       throw new SgcError('Usted ya decidió en esta tarea: el cierre del grupo lo hace otra persona.', 403);
     }
+    // COD-14 / URS-FLU-01: signing a review or approval step requires a person who signs no other step of the version.
+    if (decision === 'aprobar' && taskDef.assignment === 'firmantes') await assertDistinctSignersPerStep(tx, request.id_request, def, taskDef, [me]);
     // Las condiciones previas de «enviar» se validan antes de registrar la decisión.
     if (!def.transitions.some((t) => t.from === task.task_key && t.action === decision)) {
       throw new SgcError(decision === 'devolver' ? 'Esta tarea no se puede devolver.' : 'Esta tarea no tiene a dónde avanzar.', 409);
@@ -1093,6 +1137,8 @@ export async function setSigners(db: SgcDb, notifier: SgcNotifier, idRequest: nu
     // Sprint 12: en APROBACIÓN solo quedan (ni se sugieren) los aprobadores autorizados del proceso.
     // S15 (DOC v7, R17–R19): firmantes del departamento de quien elabora (revisor también de Calidad) y, con D16 encendida, líderes.
     await assertSignersAllowed(tx, request, def, stepDef, desired.map((d) => d.email), new Date());
+    // COD-14: nobody signs two signature steps of the same version (the reviewer never approves).
+    await assertDistinctSignersPerStep(tx, idRequest, def, stepDef, desired.map((d) => d.email));
     const modes = parseSigningModes(request.signing_modes_json);
     const currentMode = signingModeFor(stepDef, modes);
     const newMode = input.mode === 'orden' || input.mode === 'paralelo' ? input.mode : currentMode;
@@ -1279,6 +1325,9 @@ export async function confirmSuggestions(db: SgcDb, notifier: SgcNotifier, idReq
       normalizeSigners(list.map((x) => x.email), { stepName: stepDef.name, elaboratorEmail: request.elaborator_email, requesterEmail: request.requester_email, eligibleEmails: eligible, kind: signerStepKind(stepDef), segregation });
       // Sprint 12: lo sugerido para APROBACIÓN se confirma solo si son aprobadores autorizados (S15: o del departamento, DOC v7).
       await assertSignersAllowed(tx, request, def, stepDef, list.map((x) => x.email), new Date());
+      // COD-14: checked against the final lists of every step (active plus confirmed suggestions).
+      const finalEmails = new Map([...finalByStep].map(([k, v]) => [k, v.map((x) => x.email)] as const));
+      await assertDistinctSignersPerStep(tx, idRequest, def, stepDef, list.map((x) => x.email), finalEmails);
     }
     const now = new Date();
     // El orden de lo confirmado sigue al de lo que ya estaba activo.
@@ -1440,7 +1489,7 @@ export async function assignSubstitute(db: SgcDb, notifier: SgcNotifier, idTask:
     const original = lower(slot.on_behalf_of ?? slot.user_email);
     const now = new Date();
     const approverCheck = await substituteApproverCheck(tx, request, def, stepDef, input.toEmail, now);
-    // Excepción de Calidad (2026-10-13): en REVISIÓN, el solicitante (o el elaborador, si la empresa lo habilitó) de Calidad puede sustituir.
+    // Quality exception (2026-10-13): in REVIEW, a Quality requester may substitute (the elaborator never, COD-14).
     const exempt = signerStepKind(stepDef) === 'revision' ? new Set(reviewExemptions(await segregationOf(tx, request))) : new Set<string>();
     const denial = substitutionDenial(input.toEmail, {
       originalEmail: original,
@@ -1452,6 +1501,8 @@ export async function assignSubstitute(db: SgcDb, notifier: SgcNotifier, idTask:
       isAuthorizedApprover: approverCheck.isAuthorizedApprover,
     });
     if (denial) throw new SgcError(denial, 409);
+    // COD-14: the substitute cannot be someone who signs (or already signed) another step of the same version.
+    await assertDistinctSignersPerStep(tx, request.id_request, def, stepDef, [input.toEmail]);
 
     await tx.sgcTaskAssignee.update({ where: { id_task_assignee: slot.id_task_assignee }, data: { status: 'reemplazado', decided_by: me, decided_at: now, comment: `Sustituido por ${input.toEmail}: ${input.reason}`.slice(0, 2000) } });
     await tx.sgcAuthorization.updateMany({ where: { id_task_assignee: slot.id_task_assignee, status: 'pendiente' }, data: { status: 'anulada' } });
