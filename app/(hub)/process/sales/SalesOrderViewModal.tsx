@@ -6,6 +6,7 @@ import { Anchor, Badge, Button, Card, Group, Modal, ScrollArea, SimpleGrid, Tabl
 import { IconDoorExit, IconFileInvoice, IconMessage, IconPackage, IconTruckDelivery } from '@tabler/icons-react';
 import RelationMap, { type RelDoc } from './RelationMap';
 import SalesOrderCloseModal from './SalesOrderCloseModal';
+import { brandText } from '../../../../lib/brand/config';
 
 /**
  * Sales order view (SAPSEND ModalViewSalesOrder) with the SynerLink layout: order and logistics blocks, items
@@ -85,7 +86,7 @@ export default function SalesOrderViewModal({ detail, companyId, onClose, onChan
                 <Field label='Fecha de entrega'>{o.dueDate}</Field>
                 <Field label='Creado por'>{o.createdBy}</Field>
                 {o.requestId ? (
-                  <Field label='Solicitud SynerLink'>
+                  <Field label={brandText('Solicitud SynerLink')}>
                     <Anchor size='sm' component={Link} href={`/process/request-general/view-request?id=${o.requestId}`}>#{o.requestId}</Anchor>
                   </Field>
                 ) : null}

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Select, Stack, Text } from '@mantine/core';
 import { IconBuilding, IconUserCheck } from '@tabler/icons-react';
+import { brandName } from '../../../../lib/brand/config';
 
 interface Department {
   id: number;
@@ -124,7 +125,7 @@ export function InvoiceAuthorizerField({ state }: { state: InvoiceAuthorizerStat
         placeholder={state.loading ? 'Cargando…' : 'Busca por nombre'}
         data={state.authorizers.map((a) => ({
           value: a.id,
-          label: a.departments.length > 0 ? a.name : `${a.name} — Sin departamento en SynerLink`,
+          label: a.departments.length > 0 ? a.name : `${a.name} — Sin departamento en ${brandName()}`,
           disabled: a.departments.length === 0,
         }))}
         value={state.authorizerId}

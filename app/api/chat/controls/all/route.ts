@@ -9,6 +9,7 @@ import {
 import { getAgentControlsAccess } from '../../../../../lib/agent-controls/access';
 import { listAuthors } from '../../../../../lib/agent-controls/store';
 import { authOptions } from '../../../auth/[...nextauth]/route';
+import { brandText } from '../../../../../lib/brand/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,7 +33,7 @@ async function requireAdministrator(): Promise<string | NextResponse> {
   const email = session?.user?.email;
   if (!email) return fail('No autorizado', 401);
   const access = await getAgentControlsAccess(email);
-  if (!access?.canManage) return fail('Solo un administrador de SynerLink ve y cambia los permisos de todos los agentes.', 403);
+  if (!access?.canManage) return fail(brandText('Solo un administrador de SynerLink ve y cambia los permisos de todos los agentes.'), 403);
   return email;
 }
 

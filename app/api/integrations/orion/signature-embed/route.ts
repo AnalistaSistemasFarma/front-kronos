@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { authOptions } from '../../../auth/[...nextauth]/route';
 import { getOrionConfig } from '@/lib/orion/config';
 import { loadOrionUserSignature, saveOrionUserSignature } from '@/lib/orion/client';
+import { brandText } from '../../../../../lib/brand/config';
 
 /** GET — firma guardada del usuario en Orion. */
 export async function GET() {
@@ -24,7 +25,7 @@ export async function GET() {
       const message =
         errBody?.error ||
         result.error ||
-        'No se pudo cargar la firma desde GSS Firma';
+        brandText('No se pudo cargar la firma desde GSS Firma');
       return NextResponse.json(
         { error: message, code: errBody?.code },
         { status: result.status >= 400 && result.status < 600 ? result.status : 502 }
@@ -72,10 +73,10 @@ export async function POST(req: Request) {
       let message =
         errBody?.error ||
         result.error ||
-        'No se pudo guardar la firma en GSS Firma';
+        brandText('No se pudo guardar la firma en GSS Firma');
       if (message.includes('<!DOCTYPE') || message.includes('Module not found')) {
         message =
-          'GSS Firma (Orion) no responde correctamente. Reinicie Orion (npm run dev) y verifique que @napi-rs/canvas no se empaquete en el cliente (/embed/sign).';
+          brandText('GSS Firma (Orion) no responde correctamente. Reinicie Orion (npm run dev) y verifique que @napi-rs/canvas no se empaquete en el cliente (/embed/sign).');
       }
       console.error('[signature-embed POST]', result.status, message.slice(0, 200));
       return NextResponse.json(

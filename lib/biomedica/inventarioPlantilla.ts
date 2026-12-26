@@ -1,5 +1,6 @@
 // Solo tipos: la librería (~900 KB) se descarga al generar la plantilla, no al abrir la pantalla.
 import type { PlantillaModelo } from './inventario';
+import { brandText } from '../brand/config';
 
 /**
  * Plantilla del cargue masivo del inventario biomédico (2026-11-10), con las columnas del formato
@@ -28,7 +29,7 @@ export const COLUMNAS_PLANTILLA: { header: string; obligatoria: string; ayuda: s
 export async function construirPlantillaInventario(empresa: string, plantillas: Record<string, PlantillaModelo>): Promise<ArrayBuffer> {
   const { default: ExcelJS } = await import('exceljs');
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'SynerLink · Ingeniería biomédica';
+  wb.creator = brandText('SynerLink · Ingeniería biomédica');
   const hoja = wb.addWorksheet('Inventario');
   hoja.addRow(COLUMNAS_PLANTILLA.map((c) => c.header));
   hoja.getRow(1).font = { bold: true };

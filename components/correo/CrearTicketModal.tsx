@@ -7,6 +7,7 @@ import { IconAlertTriangle, IconBuilding, IconCheck, IconFilter, IconFlag, IconP
 import toast from 'react-hot-toast';
 import SgcSelect, { sgcTouchComboboxProps } from '../sgc/SgcSelect';
 import { correoApi, tamano, urlTicket, type PreparacionTicket, type ResultadoTicket } from './correoClient';
+import { brandText } from '../../lib/brand/config';
 
 /**
  * «Crear ticket» desde un hilo del Correo — solo TI (técnicos de la mesa de ayuda). Los MISMOS
@@ -260,7 +261,7 @@ export default function CrearTicketModal({ opened, conversationId, onClose }: Cr
         <Stack>
           <Text size='sm' c='dimmed'>
             Correo de <b>{prep.remitente.nombre || prep.remitente.correo}</b> &lt;{prep.remitente.correo}&gt;
-            {prep.solicitante ? '' : ' — no es usuario de SynerLink: quedará como correo de contacto del ticket.'}
+            {prep.solicitante ? '' : brandText(' — no es usuario de SynerLink: quedará como correo de contacto del ticket.')}
           </Text>
           <Grid>
             <Grid.Col span={{ base: 12, md: 6 }}>

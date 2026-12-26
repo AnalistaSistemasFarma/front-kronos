@@ -3,6 +3,7 @@
  * Solo a quien NO tiene usuario de SynerLink (los demás lo ven en el ícono del
  * header). Mismo servicio de correo que la invitación a un curso.
  */
+import { brandEmailLogo } from '../brand/email';
 import 'server-only';
 import { urlDelCurso, urlPublicaDelPortal } from '../portal/invitar-curso';
 
@@ -36,7 +37,7 @@ export async function avisarDivulgacionPorCorreo(d: {
           title: que,
           table: [{ Curso: curso }, ...(d.material ? [{ Material: linea(d.material, 255) }] : [])],
           outro: `${d.mensaje ? linea(d.mensaje, 1000) + '\n\n' : ''}Ingrese a Formación para verlo: ${urlDelCurso(portal, d.cursoId)}`,
-          logoUrl: process.env.PORTAL_TH_LOGO || LOGO_POR_DEFECTO,
+          logoUrl: brandEmailLogo(process.env.PORTAL_TH_LOGO || LOGO_POR_DEFECTO),
         }),
         signal: AbortSignal.timeout(20000),
       });

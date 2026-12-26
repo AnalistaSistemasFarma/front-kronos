@@ -8,6 +8,7 @@ import {
   JUSTIFICACION_MIN,
   validarJustificacionEliminacion,
 } from '../../lib/orion/deletePolicy';
+import { brandText } from '../../lib/brand/config';
 
 type Props = {
   opened: boolean;
@@ -72,7 +73,7 @@ export default function DeleteAttachmentModal({ opened, fileName, onClose, onCon
         <Alert color='red' variant='light' icon={<IconAlertTriangle size={16} />}>
           La eliminación queda registrada con su nombre, la fecha y la justificación en el historial
           de la solicitud y en la hoja de vida del documento. Si la firma sigue en curso se detiene
-          primero en GSS Firma; si no se puede detener, no se elimina nada. Esta acción no se puede
+          primero en {brandText('GSS Firma')}; si no se puede detener, no se elimina nada. Esta acción no se puede
           deshacer.
         </Alert>
         <Textarea

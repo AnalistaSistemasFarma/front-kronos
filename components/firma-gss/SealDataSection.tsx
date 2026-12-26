@@ -22,6 +22,7 @@ import { IconAlertTriangle, IconCheck, IconId } from '@tabler/icons-react';
 import { SIGNER_ID_DOCUMENT_OPTIONS } from '../../lib/orion/signerIdentity';
 import { SIGNING_LEGAL_COPY } from '../../lib/orion/signingLegalConsent';
 import { invalidateUserProfileCache } from '../../lib/orion/userProfileClient';
+import { brandText } from '../../lib/brand/config';
 
 type Result = { tipo: 'ok' | 'error'; mensaje: string };
 interface SealView {
@@ -97,7 +98,7 @@ export default function SealDataSection({
     if (!vista?.hasSigningLegalConsent && !aceptaTerminos) {
       return setError('Debe leer y aceptar las condiciones de firma electrónica.');
     }
-    if (!password) return setError('Escriba su contraseña de SynerLink para guardar sus datos.');
+    if (!password) return setError(brandText('Escriba su contraseña de SynerLink para guardar sus datos.'));
     setGuardando(true);
     setError(null);
     try {
@@ -150,7 +151,7 @@ export default function SealDataSection({
 
       {vista && !vista.disponible && (
         <Alert color='yellow' icon={<IconAlertTriangle size={18} />}>
-          GSS Firma no responde en este momento. Intente más tarde.
+          {brandText('GSS Firma')} no responde en este momento. Intente más tarde.
         </Alert>
       )}
 
@@ -237,13 +238,13 @@ export default function SealDataSection({
               <Checkbox
                 checked={aceptaTerminos}
                 onChange={(e) => setAceptaTerminos(e.currentTarget.checked)}
-                label='He leído y acepto firmar electrónicamente los documentos que autorice o firme en SynerLink. Entiendo que esta firma tiene la misma validez legal que una firma manuscrita, y autorizo el tratamiento de mis datos de identificación para este fin.'
+                label={brandText('He leído y acepto firmar electrónicamente los documentos que autorice o firme en SynerLink. Entiendo que esta firma tiene la misma validez legal que una firma manuscrita, y autorizo el tratamiento de mis datos de identificación para este fin.')}
               />
             </Alert>
           )}
           <PasswordInput
             size='md'
-            label='Contraseña de SynerLink'
+            label={brandText('Contraseña de SynerLink')}
             description='Confirma que es usted quien registra sus datos. No se guarda.'
             autoComplete='current-password'
             value={password}

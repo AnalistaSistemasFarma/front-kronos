@@ -2,6 +2,7 @@ import { SapError, sapGet, sapGetBinary, sapPatch, sapPost, type SapSession } fr
 import { retryOnRecordLocked } from '../sap/draftWrite';
 import { todayBogota } from './drafts';
 import { normalizeState } from './states';
+import { brandName } from '../brand/config';
 
 /**
  * Publicacion de la solicitud en FIRME (PurchaseRequests) al aprobar un borrador.
@@ -64,7 +65,7 @@ export function isAttachmentEntryError(message: string | null | undefined): bool
 
 /** Visible note (Spanish, end users read SAP comments) kept within 254 characters. */
 export function appendDroppedAttachmentNote(comments: unknown, attachmentEntry: number): string {
-  const note = `[SynerLink] Anexo SAP #${attachmentEntry} no disponible; se autorizo sin anexo.`;
+  const note = `[${brandName()}] Anexo SAP #${attachmentEntry} no disponible; se autorizo sin anexo.`;
   const base = typeof comments === 'string' ? comments.trim() : '';
   if (!base) return note;
   const room = COMMENTS_MAX_LENGTH - note.length - 1;

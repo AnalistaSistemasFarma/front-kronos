@@ -12,6 +12,7 @@ import {
   type MemoryMap,
   type MemoryMapDto,
 } from "./memories";
+import { brandName } from '../brand/config';
 
 /**
  * MEMORIAS DE LOS AGENTES — parte que toca la base. Tablas en
@@ -441,7 +442,7 @@ export async function guardarMemorias(
 
     const errores = [
       ...p.errors,
-      ...res.desconocidos.map((c) => `Agente no registrado en SynerLink: ${c}`),
+      ...res.desconocidos.map((c) => `Agente no registrado en ${brandName()}: ${c}`),
     ]
       .join(" · ")
       .slice(0, 2000);

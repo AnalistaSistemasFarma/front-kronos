@@ -35,6 +35,7 @@ import {
   type PriorityFilterValue,
   type ProjectPriority,
 } from './priority-rules';
+import { brandName, brandText } from '../brand/config';
 
 export type PortfolioExportFormat = 'pdf' | 'xlsx';
 
@@ -342,7 +343,7 @@ export function portfolioPdfHtml(model: PortfolioExportModel, logo: string | nul
   const accent2 = t.secondary.light;
   const font = t.font ?? `'Source Sans 3', 'Segoe UI', Calibri, Arial, sans-serif`;
   const titleFont = t.font ?? `'DM Sans', 'Segoe UI', Arial, sans-serif`;
-  const brandLabel = model.brand.companyName && model.brand.official ? t.label : 'Group Shared Services';
+  const brandLabel = model.brand.companyName && model.brand.official ? t.label : brandText('Group Shared Services');
   const generated = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', hour12: false }).format(model.generatedAt);
   const empty = model.total === 0 ? '<p class="muted">No hay proyectos con estos filtros.</p>' : '';
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(model.title)}</title><style>
@@ -408,7 +409,7 @@ footer { margin-top: 10px; font-size: 7pt; color: #718096; }
 ${kpisHtml(model)}
 ${empty}${model.total > 0 ? tableHtml(model, accent) : ''}
 ${ganttHtml(model, accent)}
-<footer>SynerLink · Proyectos. Solo incluye los proyectos activos que esta persona puede ver.</footer>
+<footer>${brandName()} · Proyectos. Solo incluye los proyectos activos que esta persona puede ver.</footer>
 </body></html>`;
 }
 

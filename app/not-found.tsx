@@ -1,18 +1,29 @@
+import type { CSSProperties } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { IconHome } from '@tabler/icons-react';
 import BackButton from '../components/not-found/BackButton';
 import styles from '../components/not-found/notFound.module.css';
+import { brandName, brandText, instanceBrand } from '../lib/brand/config';
+import { brandScale } from '../lib/brand/colors';
 
-export const metadata: Metadata = {
-  title: 'Página no encontrada · SynerLink',
-  robots: { index: false },
-};
+export function generateMetadata(): Metadata {
+  return {
+    title: brandText('Página no encontrada · SynerLink'),
+    robots: { index: false },
+  };
+}
+
+/** Colors of the page (notFound.module.css) in an installation with its own brand. */
+function notFoundColors(): CSSProperties | undefined {
+  const scale = brandScale();
+  return scale ? ({ '--navy': scale[8], '--navy-deep': scale[9], '--sky': scale[4] } as CSSProperties) : undefined;
+}
 
 /** 404 de toda la app (reemplaza "This page could not be found." de Next.js). */
 export default function NotFound() {
   return (
-    <div className={styles.page}>
+    <div className={styles.page} style={notFoundColors()}>
       <div className={styles.bg} aria-hidden>
         <span className={`${styles.blob} ${styles.blobA}`} />
         <span className={`${styles.blob} ${styles.blobB}`} />
@@ -24,7 +35,7 @@ export default function NotFound() {
           <span className={`${styles.light} ${styles.red}`} />
           <span className={`${styles.light} ${styles.yellow}`} />
           <span className={`${styles.light} ${styles.green}`} />
-          <span className={styles.titlebarText}>SynerLink</span>
+          <span className={styles.titlebarText}>{brandName()}</span>
         </div>
 
         <div className={styles.body}>
@@ -39,7 +50,7 @@ export default function NotFound() {
               <span className={styles.sat} />
               <span className={styles.sat} />
             </div>
-            <div className={styles.core}>SL</div>
+            <div className={styles.core}>{instanceBrand() ? brandName().slice(0, 1) : 'SL'}</div>
           </div>
 
           <p className={styles.code} aria-hidden>
@@ -60,7 +71,7 @@ export default function NotFound() {
           </div>
         </div>
 
-        <div className={styles.foot}>Group Shared Services Latinoamérica</div>
+        <div className={styles.foot}>{brandText('Group Shared Services Latinoamérica')}</div>
       </main>
     </div>
   );

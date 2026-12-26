@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { SgcError } from '../sgc/errors';
 import type { BiomedAccess } from './access';
 import type { BiomedDb, InvActor } from './inventario';
+import { brandName } from '../brand/config';
 
 /**
  * BIOMEDICAL ENGINEERING · DELIVERY ACTS AND TECHNICAL VISIT (2026-12-15; CCAA meeting 2026-12-14). Generated from the
@@ -196,6 +197,6 @@ ${input.notes ? `<h2>Observaciones</h2><p>${esc(input.notes)}</p>` : ''}
 <div><b>Entrega / Ingeniería biomédica</b><br>${esc(meta.actorName)}<br>Firma:</div>
 <div><b>${esc(recipientLabel)}</b><br>${esc(input.recipientName)}${input.recipientId ? `<br>Documento: ${esc(input.recipientId)}` : ''}${input.recipientRole ? `<br>Cargo: ${esc(input.recipientRole)}` : ''}<br>Firma:</div>
 </div>
-<div class="footer">Generado desde SynerLink · Ingeniería biomédica. Impreso fuera del sistema es copia no controlada.</div>
+<div class="footer">Generado desde ${brandName()} · Ingeniería biomédica. Impreso fuera del sistema es copia no controlada.</div>
 </body></html>`;
 }

@@ -87,6 +87,7 @@ import {
   warmAuthorizationPreviewPdf,
 } from '../../../../lib/authorization/previewPdf';
 import { formatDbDateTime } from '../../../../lib/dbDate';
+import { brandText } from '../../../../lib/brand/config';
 
 interface AuthorizationRequest {
   id: number;
@@ -1207,7 +1208,7 @@ function AuthorizationBoard() {
                 authorizedRows.length > 1
                     ? `Autorizando ${authorizedRows.length} solicitudes…`
                     : 'Autorizando solicitud…',
-            subtitle: 'Confirmando la autorización en SynerLink.',
+            subtitle: brandText('Confirmando la autorización en SynerLink.'),
         });
         try {
             const results = await Promise.all(

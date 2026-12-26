@@ -13,6 +13,8 @@ import path from 'node:path';
 import type { HojaDeVida } from './cv-db';
 import type { HojaDeVidaCompleta } from './cv-completa-db';
 import { duracionLegible, nombreModoAuth } from './cv-completa';
+import { brandName, brandText } from '../brand/config';
+import { brandDocumentLogo } from '../brand/assets';
 
 export function esc(value: unknown): string {
   return String(value ?? '').replace(
@@ -52,7 +54,7 @@ function fechaCorta(iso: string | null): string {
 /** Logo oficial de GSS (blanco sobre azul) incrustado; null si no se encuentra. */
 export async function logoGssDataUri(): Promise<string | null> {
   try {
-    const buf = await readFile(path.join(process.cwd(), 'public', 'portal-th', 'logo-gss.png'));
+    const buf = brandDocumentLogo('dark') ?? await readFile(path.join(process.cwd(), 'public', 'portal-th', 'logo-gss.png'));
     return `data:image/png;base64,${buf.toString('base64')}`;
   } catch {
     return null;
@@ -143,7 +145,7 @@ export function htmlHojaDeVida(
     fila('Código', `<span class="mono">${esc(a.code)}</span>${a.handle ? ` · ${esc(a.handle)}` : ''}`),
     fila('Empresas', esc(a.empresas.map((e) => e.nombre).join(', ') || '—')),
     fila('Permiso para usarlo', esc(a.permiso ?? 'Sin subproceso asignado')),
-    fila('En SynerLink desde', esc(fechaLarga(a.creadoEl))),
+    fila(brandText('En SynerLink desde'), esc(fechaLarga(a.creadoEl))),
     fila('Estado', a.activo ? 'Activo' : 'Inactivo'),
     ...(inv
       ? [
@@ -261,7 +263,7 @@ ${c.ejecucion?.personaFingerprint ? `<li><strong>Huella de su personalidad:</str
 <li><strong>Herramientas:</strong> ${inv.tools.allow.length === 0 && inv.tools.deny.length === 0 ? 'sin lista declarada; usa las de su configuración por defecto' : `${num(inv.tools.allow.length)} permitidas y ${num(inv.tools.deny.length)} negadas`}.${inv.tools.allow.length ? `<div class="sub">Permitidas: ${esc(inv.tools.allow.join(', '))}</div>` : ''}${inv.tools.deny.length ? `<div class="sub">Negadas: ${esc(inv.tools.deny.join(', '))}</div>` : ''}</li>
 <li><strong>Canales:</strong> ${inv.channels.length ? inv.channels.map((c) => `${esc(c.type)} con ${esc(POLITICA[c.policy] ?? c.policy)}${typeof c.allowed === 'number' ? ` (${num(c.allowed)} autorizados)` : ''}`).join('; ') : 'ninguno detectado'}.</li>
 </ul>
-<p class="muted">Las reglas de negocio, roles y personalidad administrados desde SynerLink llegan con la fase de gobierno; por ahora se muestra lo que el agente tiene configurado.</p>`
+<p class="muted">Las reglas de negocio, roles y personalidad administrados desde ${brandName()} llegan con la fase de gobierno; por ahora se muestra lo que el agente tiene configurado.</p>`
     : '<p class="muted">Sin inventario: no hay reglas que mostrar todavía.</p>';
 
   const hallazgos = (lista: typeof f.hallazgos.abiertos, cerrados: boolean) =>
@@ -333,7 +335,7 @@ ${c.ejecucion?.personaFingerprint ? `<li><strong>Huella de su personalidad:</str
   <div>
     <div class="k">Hoja de vida del agente</div>
     <h1>${esc(a.displayName)}</h1>
-    <div class="s">Auditoría de agentes · SynerLink · Generada el ${esc(fechaLarga(opts.generadoEl))}</div>
+    <div class="s">Auditoría de agentes · ${brandName()} · Generada el ${esc(fechaLarga(opts.generadoEl))}</div>
   </div>
 </div>
 
@@ -382,7 +384,7 @@ ${reglas}
 ${c ? `<h2>Gobierno vigente</h2>
 ${gobiernoHtml}
 
-<h2>Casos de SynerLink vinculados (${num(c.casos.length)})</h2>
+<h2>Casos de ${brandName()} vinculados (${num(c.casos.length)})</h2>
 ${casosHtml}
 
 <h2>Hallazgos de Gobierno IA</h2>
@@ -396,6 +398,6 @@ ${hallazgos(f.hallazgos.cerrados, true)}
 <h2>Historial</h2>
 ${historial}
 
-<div class="pie">Group Shared Services Latinoamérica · Documento confidencial generado por SynerLink para Gobierno de IA. Generado por ${esc(opts.generadoPor)} el ${esc(fechaLarga(opts.generadoEl))}. No contiene el texto de las conversaciones del agente.</div>
+<div class="pie">${brandText('Group Shared Services Latinoamérica')} · Documento confidencial generado por ${brandName()} para Gobierno de IA. Generado por ${esc(opts.generadoPor)} el ${esc(fechaLarga(opts.generadoEl))}. No contiene el texto de las conversaciones del agente.</div>
 </body></html>`;
 }

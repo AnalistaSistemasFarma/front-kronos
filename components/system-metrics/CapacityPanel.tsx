@@ -10,6 +10,7 @@ import styles from './monitor.module.css';
 import type { CapacityIndicator, CapacityInput, CapacityReport } from '../../lib/system-metrics/capacity';
 import type { CapacityJobStatus } from '../../lib/system-metrics/capacityJob';
 import type { CapturedBlocker } from '../../lib/system-metrics/capacityStore';
+import { brandText } from '../../lib/brand/config';
 
 /**
  * Tab «Capacidad» of the Monitor del sistema: capacity semaphore (yellow/red thresholds),
@@ -37,7 +38,7 @@ const TONE_LABEL: Record<StatusTone, string> = {
 const GROUPS: Array<{ key: CapacityIndicator['group']; title: string; hint: string }> = [
   { key: 'sql', title: 'Base de datos (SQL Server)', hint: 'Bloqueos, CPU, memoria, consultas pesadas y discos del servidor de base de datos.' },
   { key: 'app', title: 'Aplicación', hint: 'Tiempo de respuesta y fila para conseguir conexión a SQL.' },
-  { key: 'host', title: 'Servidor de la aplicación', hint: 'CPU y memoria del servidor donde corre SynerLink.' },
+  { key: 'host', title: 'Servidor de la aplicación', hint: brandText('CPU y memoria del servidor donde corre SynerLink.') },
   { key: 'growth', title: 'Crecimiento mensual', hint: 'Meses completos y proyección lineal a 3 meses.' },
 ];
 

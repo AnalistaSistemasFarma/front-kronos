@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
-import { withAuth } from 'next-auth/middleware';
+import type { NextFetchEvent, NextRequest } from 'next/server';
+import { type NextRequestWithAuth, withAuth } from 'next-auth/middleware';
+import { isBrandPath } from './lib/brand/paths';
 import { isInternalApiPath, isSupplierProtectedPath, SUPPLIER_ROLE } from './lib/proveedor/isolation';
 import { isRetiredApiPath } from './lib/security/retiredRoutes';
 import { PASSWORD_CHANGE_PAGE, accountSecurityGate } from './lib/auth/account-security/middleware-gate';
@@ -25,7 +27,7 @@ function requiresSessionApi(pathname: string, authorization: string | null): boo
   return SESSION_API_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
-export default withAuth(
+const authMiddleware = withAuth(
   async function middleware(req) {
     const { pathname } = req.nextUrl;
 
@@ -123,8 +125,45 @@ export default withAuth(
   }
 );
 
+/**
+ * Logo, icons, app manifest and service worker of the installation brand
+ * (docs/instance-brand.md). Public files: they never go through the session
+ * check. Without INSTANCE_BRAND_DIR they are served as always.
+ */
+export default function middleware(req: NextRequest, event: NextFetchEvent) {
+  const { pathname } = req.nextUrl;
+  if (isBrandPath(pathname)) {
+    if (!process.env.INSTANCE_BRAND_DIR) return NextResponse.next();
+    const target = new URL('/api/instance-brand', req.url);
+    target.searchParams.set('asset', pathname);
+    return NextResponse.rewrite(target);
+  }
+  return authMiddleware(req as NextRequestWithAuth, event);
+}
+
 export const config = {
   matcher: [
+    // Keep in sync with lib/brand/paths.ts (checked by lib/brand/__tests__/paths.test.ts).
+    '/Logo_Principal.svg',
+    '/Logo_Principal_Oscuro.svg',
+    '/Logo_Principal_Blanco.svg',
+    '/Logo_Principal_Blanco_Ancho.svg',
+    '/logo.svg',
+    '/logo.png',
+    '/email/logo-synerlink.png',
+    '/email/logo-synerlink-blanco.png',
+    '/portal-th/logo-gss.png',
+    '/brands/gss/logo-gss.png',
+    '/favicon.ico',
+    '/iconocel.png',
+    '/icons/icon-192.png',
+    '/icons/icon-512.png',
+    '/icons/icon-maskable-512.png',
+    '/icons/apple-touch-icon.png',
+    '/icons/badge-96.png',
+    '/sw.js',
+    '/offline.html',
+    '/manifest.webmanifest',
     '/home',
     '/dashboard',
     '/dashboard/:path*',

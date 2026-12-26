@@ -6,6 +6,7 @@ import { IconAlertTriangle, IconPhoto, IconUpload } from '@tabler/icons-react';
 import SignaturePad from '../orion/SignaturePad';
 import { FirmaArchivoError, prepararImagenFirma } from './imagenFirmaCliente';
 import type { FirmaGssMetodo } from '../../lib/firma-gss/miFirma';
+import { brandText } from '../../lib/brand/config';
 
 export interface FirmaCapturada {
   imagen: string;
@@ -58,7 +59,7 @@ export default function CapturaFirma({ onCapturada, inicial = 'drawn' }: { onCap
       {modo === 'drawn' && (
         <SignaturePad
           onSave={(dataUrl) => onCapturada({ imagen: dataUrl, metodo: 'drawn' })}
-          hint='Dibuje su firma con el dedo o el mouse. Queda en GSS Firma para todo SynerLink.'
+          hint={brandText('Dibuje su firma con el dedo o el mouse. Queda en GSS Firma para todo SynerLink.')}
           saveLabel='Usar esta firma'
         />
       )}

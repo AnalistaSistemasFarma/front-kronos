@@ -70,6 +70,7 @@ import { BadgeSilenciado, BotonSilenciar } from './BotonSilenciar';
 import MedidorConsumo, { useConsumoAnthropic } from './MedidorConsumo';
 import { vistaEstadoAgente, type EstadoAgenteProyectoDto } from '../../lib/proyectos/estado-agente';
 import { usePortfolioListHref } from './portfolio/usePortfolioListHref';
+import { brandText } from '../../lib/brand/config';
 
 /**
  * UN PROYECTO — /process/proyectos/<id>.
@@ -584,7 +585,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
             onQuitarSolicitud={(id) =>
               pedirConfirmacion({
                 titulo: 'Quitar la solicitud del proyecto',
-                texto: 'El caso no cambia en SynerLink; solo deja de estar en el proyecto.',
+                texto: brandText('El caso no cambia en SynerLink; solo deja de estar en el proyecto.'),
                 accion: 'Quitar',
                 hacer: () => accion(() => apiSend('DELETE', `${base}/vinculos/solicitudes/${id}`), 'Solicitud quitada del proyecto.'),
               })

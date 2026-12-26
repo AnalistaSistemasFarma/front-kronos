@@ -7,9 +7,10 @@
 import { formatChartValue, formatPercent, rightAxisFormat } from './format';
 import { parseChatUi, type ChatUiNode } from './parse';
 import { hasOpenUiBlock, splitOpenUiSegments } from './segments';
+import { brandText } from '../../brand/config';
 
 /** User-facing notice (Spanish UI copy). */
-export const OPENUI_UNAVAILABLE_NOTICE = '_(Contenido interactivo disponible en SynerLink)_';
+export const OPENUI_UNAVAILABLE_NOTICE = brandText('_(Contenido interactivo disponible en SynerLink)_');
 
 function escapeCell(value: string): string {
   return value.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');

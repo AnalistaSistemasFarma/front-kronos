@@ -7,6 +7,7 @@ import { MAX_LINK_SUMMARY_CHARS } from '../../lib/chat/projects-rules';
 import { formatDay, formatMinutes, formatTime } from '../../lib/meetings/format';
 import type { Meeting } from '../../lib/meetings/metrics';
 import type { MeetingsProjectsDto } from '../../lib/meetings/projects/types';
+import { brandText } from '../../lib/brand/config';
 
 /**
  * «Asignar a proyecto» (2026-11-24). Two ways in:
@@ -47,7 +48,7 @@ async function post(idProject: number, body: unknown): Promise<{ ok: true; serie
     const data = (await res.json().catch(() => ({}))) as { error?: string; seriesRule?: boolean };
     return res.ok ? { ok: true, seriesRule: data.seriesRule === true } : { ok: false, error: data.error ?? 'No se pudo asignar la reunión.' };
   } catch {
-    return { ok: false, error: 'No hay conexión con SynerLink. Revise su red e intente de nuevo.' };
+    return { ok: false, error: brandText('No hay conexión con SynerLink. Revise su red e intente de nuevo.') };
   }
 }
 

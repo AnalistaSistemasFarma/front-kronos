@@ -3,6 +3,7 @@ import { SgcError } from '../errors';
 import { looksLikeAutofilledEmail } from '../autofill';
 import { SGC_SIGNATURE_LABELS, SGC_SIGNATURE_MEANINGS, type SgcSignatureMeaning } from '../flows/definition';
 import { SGC_SIGNATURE_AUTH_METHOD, SGC_SIGNATURE_CONSENT, SGC_SIGNATURE_CONSENT_REQUIRED_MESSAGE, SGC_SIGNATURE_CONSENT_VERSION } from './consent';
+import { brandText } from '../../brand/config';
 
 /**
  * Registro de la firma electrónica PROPIA del SGC — funciones PURAS (se
@@ -97,7 +98,7 @@ export function validateSignInput(raw: SgcSignInputRaw, expected: SgcSignatureMe
   if (looksLikeAutofilledEmail(reason, signerEmail)) throw new SgcError('Escriba el motivo de la firma: el campo tiene su correo (lo rellenó el navegador).');
   if (raw.consentAccepted !== true) throw new SgcError(SGC_SIGNATURE_CONSENT_REQUIRED_MESSAGE);
   const password = typeof raw.password === 'string' ? raw.password : '';
-  if (!password) throw new SgcError('Escriba su contraseña de SynerLink para firmar (reautenticación).', 401);
+  if (!password) throw new SgcError(brandText('Escriba su contraseña de SynerLink para firmar (reautenticación).'), 401);
   if (password.length > 200) throw new SgcError('Contraseña inválida.', 401);
   return { meaning: expected, reason, password };
 }
@@ -184,7 +185,7 @@ export function buildEvidenceFile(payload: SgcSignaturePayload): { fileName: str
   const doc = {
     ...payload,
     aviso:
-      'Evidencia de firma electrónica del SGC documental (SynerLink). La persona se reautenticó con su contraseña de SynerLink, que no se guarda. La hora es la del servidor (UTC). La integridad del registro se verifica con el record_hash de sgc.signature.',
+      brandText('Evidencia de firma electrónica del SGC documental (SynerLink). La persona se reautenticó con su contraseña de SynerLink, que no se guarda. La hora es la del servidor (UTC). La integridad del registro se verifica con el record_hash de sgc.signature.'),
     consentimiento: { version: payload.consentVersion, sha256: consentTextSha256() },
   };
   const stamp = payload.signedAt.replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');

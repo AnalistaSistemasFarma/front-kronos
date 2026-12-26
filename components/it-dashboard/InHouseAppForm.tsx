@@ -18,6 +18,7 @@ import {
   type PortExposure,
 } from '../../lib/it-dashboard/inHouseApps';
 import InHouseAppIcon from './InHouseAppIcon';
+import { brandName } from '../../lib/brand/config';
 
 interface PortForm {
   key: number;
@@ -321,7 +322,7 @@ export default function InHouseAppForm({
             Puertos
           </Text>
           <Text size='xs' c='dimmed'>
-            Indique desde dónde se accede a cada puerto. SynerLink no lo deduce del número.
+            Indique desde dónde se accede a cada puerto. {brandName()} no lo deduce del número.
           </Text>
           <Stack gap='xs' mt={6}>
             {s.ports.map((p) => (

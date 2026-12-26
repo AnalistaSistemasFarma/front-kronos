@@ -17,10 +17,13 @@ import {
   IconFingerprint,
 } from '@tabler/icons-react';
 import { useTheme } from '../../components/providers';
+import BrandProductLine from '../../components/ui/BrandProductLine';
+import { brandGradient } from '../../lib/brand/colors';
 import LoginPharmacyBackground from '../../components/login/LoginPharmacyBackground';
 import { getSafeCallbackUrl } from '../../lib/auth/logout';
 import { loginErrorMessage } from '../../lib/auth/account-security/lockout';
 import { logoutReasonMessage } from '../../lib/auth/account-security/session-policy';
+import { brandName } from '../../lib/brand/config';
 
 function LoginForm() {
   const { theme, toggleTheme } = useTheme();
@@ -215,12 +218,13 @@ function LoginForm() {
       >
         <img
           src={isDark ? '/Logo_Principal_Blanco_Ancho.svg' : '/Logo_Principal.svg'}
-          alt='SynerLink'
+          alt={brandName()}
           width={1000}
           height={100}
           className='h-28 w-full object-contain'
           decoding='async'
         />
+        <BrandProductLine />
         <Title
           order={2}
           ta='center'
@@ -304,7 +308,7 @@ function LoginForm() {
               size='lg'
               rightSection={!loading && <IconArrowRight size={16} />}
               style={{
-                background: 'linear-gradient(135deg, #113562 0%, #3db6e0 100%)',
+                background: brandGradient('linear-gradient(135deg, #113562 0%, #3db6e0 100%)'),
                 border: 'none',
                 transition: 'all 0.3s ease',
                 marginTop: '10px',

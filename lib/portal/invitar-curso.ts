@@ -13,6 +13,8 @@
  * pueden usarla administradores/formadores, (2) el correo tiene que poder entrar al portal (dominio del grupo o
  * «Cuentas Autorizadas»), y (3) hay topes por invitador y por persona (abajo).
  */
+import { brandEmailLogo } from '../brand/email';
+import { brandText } from '../brand/config';
 
 const LOGO_POR_DEFECTO = 'https://farmalogica.com.co/imagenes/logos/logo20.png';
 const ACENTO = '#1a3c6e';
@@ -63,7 +65,7 @@ export function cuerpoInvitacion(d: Pick<DatosInvitacion, 'cursoTitulo' | 'urlCu
   const fuente = 'font-family:Segoe UI,Arial,sans-serif;';
   return `
 <p style="margin:0 0 16px;font-size:15px;line-height:1.55;color:#1f2937;${fuente}">
-  ${quien ? `<strong>${quien}</strong> lo invitó` : 'Lo invitaron'} al curso <strong>${curso}</strong> en el Portal de Talento Humano de Group Shared Services Latinoamérica.
+  ${quien ? `<strong>${quien}</strong> lo invitó` : 'Lo invitaron'} al curso <strong>${curso}</strong> en el Portal de Talento Humano de ${brandText('Group Shared Services Latinoamérica')}.
 </p>
 <div style="margin:24px 0;text-align:center;">
   <a href="${url}" style="display:inline-block;padding:14px 32px;background:${ACENTO};color:#ffffff;font-size:16px;font-weight:700;text-decoration:none;border-radius:8px;${fuente}">Ir al curso</a>
@@ -94,7 +96,7 @@ export async function enviarInvitacionCurso(d: DatosInvitacion): Promise<void> {
       title: `Lo invitaron al curso: ${curso}`,
       table: [{ Curso: curso }, ...(d.invitadoPor ? [{ 'Lo invitó': linea(d.invitadoPor, 120) }] : [])],
       outro: cuerpoInvitacion(d),
-      logoUrl: process.env.PORTAL_TH_LOGO || LOGO_POR_DEFECTO,
+      logoUrl: brandEmailLogo(process.env.PORTAL_TH_LOGO || LOGO_POR_DEFECTO),
     }),
     signal: AbortSignal.timeout(20000),
   });

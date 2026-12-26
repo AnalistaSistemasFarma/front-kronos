@@ -9,6 +9,7 @@ import 'server-only';
 import { sendServerMessage } from '../../email/sendServerMessage';
 import { prisma } from '../../prisma';
 import type { SecuritySettings } from './settings';
+import { brandText } from '../../brand/config';
 
 export interface LockedAccountEvent {
   identifier: string;
@@ -54,7 +55,7 @@ export async function handleAccountLocked(event: LockedAccountEvent, settings: S
     tasks.push(
       sendServerMessage({
         userEmail: event.userEmail,
-        title: 'Su acceso con contraseña a SynerLink fue bloqueado',
+        title: brandText('Su acceso con contraseña a SynerLink fue bloqueado'),
         table: [
           { 'Detalle': 'Motivo', 'Valor': `${event.failedAttempts} intentos fallidos de inicio de sesión` },
           { 'Detalle': 'Bloqueado', 'Valor': untilText(event.lockedUntil) },

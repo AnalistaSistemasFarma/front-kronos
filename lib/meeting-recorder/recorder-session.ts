@@ -22,6 +22,7 @@
  * recorder-browser.ts wires the real ones.
  */
 import { CHUNK_INTERVAL_MS, MAX_RECORDING_MS, MAX_SEGMENTS } from './rules';
+import { brandText } from '../brand/config';
 
 export type MeetingRecorderStatus = 'idle' | 'starting' | 'recording' | 'interrupted' | 'paused' | 'stopping';
 export type AudioSourceKind = 'microphone' | 'meeting';
@@ -162,8 +163,8 @@ const IDLE: MeetingRecorderSnapshot = {
 };
 export const IDLE_SNAPSHOT = IDLE;
 
-const OFFLINE_NOTICE = 'Sin conexión con SynerLink: el audio se guarda en este equipo y se envía al reconectar. No cierre esta pestaña.';
-const SIGNED_OUT_NOTICE = 'Su sesión de SynerLink se cerró: el audio se guarda en este equipo. Inicie sesión en otra pestaña para enviarlo.';
+const OFFLINE_NOTICE = brandText('Sin conexión con SynerLink: el audio se guarda en este equipo y se envía al reconectar. No cierre esta pestaña.');
+const SIGNED_OUT_NOTICE = brandText('Su sesión de SynerLink se cerró: el audio se guarda en este equipo. Inicie sesión en otra pestaña para enviarlo.');
 /** Answers that will not change by retrying: the server takes no more audio. */
 const FINAL_STATUSES = new Set([400, 403, 404, 409, 413]);
 
@@ -840,7 +841,7 @@ export function createMeetingRecorderSession(deps: MeetingRecorderDeps) {
     try {
       await jsonOrError(await finishOnServer(pending.id, pending.recordedMs));
     } catch (error) {
-      if (!(error as { status?: number }).status) return 'Sin conexión con SynerLink. Intente de nuevo.';
+      if (!(error as { status?: number }).status) return brandText('Sin conexión con SynerLink. Intente de nuevo.');
       clearPending(pending.conversationId);
       return captureErrorMessage(error);
     } finally {

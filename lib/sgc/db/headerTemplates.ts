@@ -14,6 +14,7 @@ import {
 import { decodeLogoDataUrl, drawInstitutionalHeaders } from '../pdf/institutional';
 import type { SgcActor, SgcDb } from './catalogs';
 import { requireReason, writeConfigChange } from './flows';
+import { brandText } from '../../brand/config';
 
 /**
  * PLANTILLAS DE ENCABEZADO (S16, R31; D20). Ver lib/sgc/headerTemplates.ts.
@@ -168,6 +169,6 @@ export async function buildHeaderTemplatePreview(db: Db, idCompany: number, inpu
   const pages = [pdf.addPage([595.28, 841.89]), pdf.addPage([595.28, 841.89])];
   const fonts = { regular: await pdf.embedFont(StandardFonts.Helvetica), bold: await pdf.embedFont(StandardFonts.HelveticaBold) };
   await drawInstitutionalHeaders(pdf, pages, { ...SAMPLE, company: company.company.company, logo: decodeLogoDataUrl(company.logo_data_url), template: config }, fonts);
-  pages.forEach((p) => p.drawText('Vista previa del encabezado (datos de ejemplo) · SynerLink', { x: 60, y: 420, size: 10, font: fonts.regular }));
+  pages.forEach((p) => p.drawText(brandText('Vista previa del encabezado (datos de ejemplo) · SynerLink'), { x: 60, y: 420, size: 10, font: fonts.regular }));
   return pdf.save();
 }

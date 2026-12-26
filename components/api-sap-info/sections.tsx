@@ -42,6 +42,7 @@ import {
   TUNNEL_WARNING,
 } from './content';
 import s from './apiSapInfo.module.css';
+import { brandName } from '../../lib/brand/config';
 
 const FLOW_ICON: Record<(typeof FLOW)[number]['key'], ReactNode> = {
   user: <IconUser size={18} />,
@@ -66,7 +67,7 @@ export function OverviewTab() {
       <PanelSection title='Qué es'>
         <PanelCard>
           <p className={s.lead} style={{ marginTop: 0 }}>
-            Nexo GSS es el puente entre las aplicaciones de GSS y SAP. El portal de terceros, SynerLink, los agentes y México no
+            Nexo GSS es el puente entre las aplicaciones de GSS y SAP. El portal de terceros, {brandName()}, los agentes y México no
             entran directamente a SAP: le piden los datos a Nexo. Nexo revisa quién pregunta, le muestra solo lo que le toca y
             solo deja leer.
           </p>

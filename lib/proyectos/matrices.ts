@@ -31,6 +31,7 @@ import {
   type ColumnaMatriz,
   type ConsultaGrilla,
 } from './matrices-rules';
+import { brandName, brandText } from '../brand/config';
 
 export const MAX_MATRICES_PROYECTO = 30;
 export const MAX_BYTES_MATRIZ = 25 * 1024 * 1024;
@@ -241,7 +242,7 @@ export async function editarMatriz(
   const r = aplicarEdicion(objetivo.columnas, objetivo.filas, edicion);
   if (!r.ok) throw new ProyectoError(r.error, 400);
   objetivo.filas = r.filas;
-  const resumen = `Edición en SynerLink, hoja ${objetivo.nombre}: ${r.resumen}.`;
+  const resumen = `Edición en ${brandName()}, hoja ${objetivo.nombre}: ${r.resumen}.`;
   const ahora = new Date();
 
   return prisma.$transaction(
@@ -264,7 +265,7 @@ export async function editarMatriz(
         data: {
           id_matrix: m.id_matrix,
           version_no: versionNo,
-          file_name: 'Edición en SynerLink',
+          file_name: brandText('Edición en SynerLink'),
           uploaded_by: user.id,
           summary: resumen.slice(0, 1000),
           created_at: ahora,

@@ -55,6 +55,7 @@ import {
   type TipoDestino,
 } from '../../lib/chat/compartir';
 import type { AdjuntoVisor } from './ChatAttachmentViewer';
+import { brandName } from '../../lib/brand/config';
 
 /** Por encima del visor (zIndex 400), que a su vez está por encima de Multimedia. */
 const Z_COMPARTIR = 410;
@@ -229,7 +230,7 @@ export default function CompartirAdjunto({ adjunto, onAviso }: { adjunto: Adjunt
             )
           )}
           <Text size='xs' className='chat-text-muted'>
-            Por seguridad no se genera ningún enlace público: el archivo solo se abre con una sesión de SynerLink.
+            Por seguridad no se genera ningún enlace público: el archivo solo se abre con una sesión de {brandName()}.
           </Text>
           <Group grow>
             <Button component='a' href={adjunto.downloadUrl} download={adjunto.fileName} variant='light' leftSection={<IconDownload size={16} />}>

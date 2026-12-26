@@ -9,6 +9,7 @@ import { PORTFOLIO_GANTT_LEGEND, portfolioGanttStatus, type PortfolioExportModel
 import { fechaLargaIso } from './cronograma-rules';
 import { addGanttSheet, argb, dateCell, type GanttSheetRow } from './gantt-sheet-xlsx';
 import type { ProjectPriority } from './priority-rules';
+import { brandName, brandText } from '../brand/config';
 
 /** Text color of the "Prioridad" cell (same hues as the screen badges). */
 const PRIORITY_ARGB: Record<ProjectPriority, string> = { critical: 'FFC92A2A', high: 'FFD9480F', medium: 'FF946800', low: 'FF495057' };
@@ -51,7 +52,7 @@ export function portfolioGanttRows(model: PortfolioExportModel): GanttSheetRow[]
 export async function buildPortfolioWorkbook(model: PortfolioExportModel, logoPng: Buffer | null): Promise<Buffer> {
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'SynerLink';
+  wb.creator = brandName();
   wb.created = model.generatedAt;
   const theme = model.brand.theme;
   const accent = argb(theme.primary.light);
@@ -62,7 +63,7 @@ export async function buildPortfolioWorkbook(model: PortfolioExportModel, logoPn
   ws.columns = PORTFOLIO_XLSX_COLUMNS.map((c) => ({ width: c.width }));
 
   // Title block (rows 1-4); the logo sits on the right of it.
-  const brandLabel = model.brand.companyName && model.brand.official ? theme.label : 'Group Shared Services';
+  const brandLabel = model.brand.companyName && model.brand.official ? theme.label : brandText('Group Shared Services');
   ws.getCell('A1').value = brandLabel;
   ws.getCell('A1').font = { name: font, size: 10, bold: true, color: { argb: accent2 } };
   ws.getCell('A2').value = model.title;

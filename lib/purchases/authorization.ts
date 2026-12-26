@@ -15,6 +15,7 @@ import { isAuthorizationEffectEnabled } from '../workflow-sap/config';
 import { instantiateOutcomeTasks } from '../workflow-sap/outcomeTasks';
 import { checkTransition, normalizeState } from './states';
 import { purchaseDescription, purchaseSubject } from './subject';
+import { brandText } from '../brand/config';
 
 /**
  * Integracion de Compras con el modulo de Autorizaciones de SynerLink.
@@ -453,7 +454,7 @@ export async function onAuthorizationDecision(
       await finish(link.id_request_general, { status: 'reject_error', error: check.error });
       return { skipped: false, status: 'reject_error', error: check.error };
     }
-    const motivo = (reason ?? '').trim() || 'Rechazada en SynerLink';
+    const motivo = (reason ?? '').trim() || brandText('Rechazada en SynerLink');
     const session = sap;
     await withStep(
       {
@@ -625,7 +626,7 @@ export async function sendToQuotation(params: {
     if (compras.length > 0) {
       fireAndForgetNotification(
         createAndSendNotificationsTyped(compras, {
-          title: 'Solicitud de compra para cotizar · SynerLink',
+          title: brandText('Solicitud de compra para cotizar · SynerLink'),
           body: `El borrador #${docEntry} paso a cotizacion.${reason ? ` Motivo: ${reason}` : ''} ${draftComments.slice(0, 200)}`.trim(),
           url: `/process/purchases?companyId=${companyId}&docEntry=${docEntry}`,
           tag: `purchase-quote-${companyId}-${docEntry}`,

@@ -39,6 +39,7 @@ import {
 import { InsetGroup, TonePill } from './InsetList';
 import s from './apiPermissions.module.css';
 import { formatDateTime, type CompanyItem } from './types';
+import { brandText } from '../../../lib/brand/config';
 
 interface Props {
   agentCode: string;
@@ -293,7 +294,7 @@ export default function AgentInventorySection({ agentCode, authorized, companies
                       <Field label='Skills'>{scan.skillsCount}</Field>
                     </>
                   )}
-                  <Field label='Empresas del agente en SynerLink'>
+                  <Field label={brandText('Empresas del agente en SynerLink')}>
                     {data.companies.length === 0
                       ? '—'
                       : data.companies.map((c) => (

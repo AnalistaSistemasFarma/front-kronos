@@ -16,6 +16,7 @@ import { LiveRecordings, MeetingListModal, MeetingRecordingsBar } from './Meetin
 import { isPendingAlive, readPending, type PendingRecording } from '../../lib/meeting-recorder/recorder-session';
 import { CaptureWarning, DiscardRecordingModal, RecorderMeter } from './MeetingRecorderParts';
 import { useMeetingRecorder } from './useMeetingRecorder';
+import { brandText } from '../../lib/brand/config';
 
 /**
  * «Grabar reunión» (2026-12-03, approved by Nicolás Rivera, SynerLink prod conv 1 msg 45989).
@@ -223,7 +224,7 @@ export default function MeetingRecorder({
       }
       return true;
     } catch (e) {
-      setListError(e instanceof TypeError ? 'Sin conexión con SynerLink. Intente de nuevo.' : (e as Error).message);
+      setListError(e instanceof TypeError ? brandText('Sin conexión con SynerLink. Intente de nuevo.') : (e as Error).message);
       return false;
     } finally {
       await load();

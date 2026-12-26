@@ -63,6 +63,7 @@ import {
 import { removeSealBackground } from './sealBackground';
 import { usePdfBlobPreview } from './usePdfBlobPreview';
 import { showEmailSentNotification } from '../../lib/notifications/showEmailSentNotification';
+import { brandName, brandText } from '../../lib/brand/config';
 
 type EditorStep = 0 | 1 | 2;
 
@@ -1149,7 +1150,7 @@ export default function OrionDocumentEditor({
                       style={{ background: 'var(--app-surface)' }}
                     >
                       <Text size='sm' fw={500}>
-                        {departmentLabel || 'Según su perfil SynerLink'}
+                        {departmentLabel || brandText('Según su perfil SynerLink')}
                       </Text>
                     </Paper>
                   </Box>
@@ -1170,7 +1171,7 @@ export default function OrionDocumentEditor({
                   </Text>
                   <Text size='xs' c='dimmed' style={{ lineHeight: 1.5 }}>
                     Asigne firmantes (puede incluirse usted) y luego ubique las firmas sobre el PDF.
-                    El documento queda trazado en Orion con origen SynerLink.
+                    El documento queda trazado en Orion con origen {brandName()}.
                   </Text>
                 </Paper>
               </Stack>

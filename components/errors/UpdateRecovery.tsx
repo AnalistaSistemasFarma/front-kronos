@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { isChunkLoadError, recargarUnaVez, RECOVERY_ENABLED } from '../../lib/chunk-recovery';
 import { isVoiceCallActive } from '../../lib/chat/voice-call-browser';
+import { brandName } from '../../lib/brand/config';
 
 const BUILD_CLIENTE = process.env.APP_BUILD_ID ?? '';
 const INTERVALO_MS = 5 * 60_000;
@@ -105,7 +106,7 @@ export default function UpdateRecovery() {
         fontFamily: '"Source Sans 3", "Segoe UI", system-ui, sans-serif',
       }}
     >
-      <span>Hay una versión nueva de SynerLink.</span>
+      <span>Hay una versión nueva de {brandName()}.</span>
       <button
         type='button'
         onClick={() => window.location.reload()}

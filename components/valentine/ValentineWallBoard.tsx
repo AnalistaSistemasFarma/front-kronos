@@ -40,6 +40,7 @@ import {
   resolveValentineCompanyLogoSrc,
   type ValentineCategoryId,
 } from '../../lib/valentine/constants';
+import { brandName } from '../../lib/brand/config';
 
 export type ValentinePost = {
   id: number;
@@ -785,7 +786,7 @@ export default function ValentineWallBoard({
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src='/Logo_Principal.svg'
-            alt='SynerLink'
+            alt={brandName()}
             className='vw-synerlink-logo'
             width={168}
             height={48}

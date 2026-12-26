@@ -4,6 +4,7 @@ import { Badge, Card, Stack, Switch, Table, Text, Title, Tooltip } from '@mantin
 import { byCompany, evaluateBase, type Catalog } from '../../../lib/agent-controls/engine';
 import { companyLabel } from '../../../lib/agent-controls/wording';
 import type { Switches } from './useSwitches';
+import { brandName } from '../../../lib/brand/config';
 
 /** Rows are companies, columns are areas. The first switch revokes the whole company. */
 export function CompanyGrid({ catalog, person, switches }: { catalog: Catalog; person: string; switches: Switches }) {
@@ -101,7 +102,7 @@ export function CompanyGrid({ catalog, person, switches }: { catalog: Catalog; p
           </Table>
         </div>
         <Text size='xs' c='dimmed'>
-          En SynerLink, el agente toma la empresa del registro, no de lo que escribe. Oculta los registros de una empresa revocada y los que no indican empresa.
+          En {brandName()}, el agente toma la empresa del registro, no de lo que escribe. Oculta los registros de una empresa revocada y los que no indican empresa.
           Correo, Teams, documentos y memoria no trabajan por empresa.
         </Text>
       </Stack>

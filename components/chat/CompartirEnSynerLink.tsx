@@ -42,6 +42,7 @@ import {
   type TipoDestino,
 } from '../../lib/chat/compartir-share-target';
 import { borrarLoteCompartido, leerLoteCompartido } from '../../lib/chat/compartir-idb';
+import { brandName } from '../../lib/brand/config';
 
 /**
  * Pantalla «COMPARTIR EN SYNERLINK» (2026-10-22).
@@ -300,7 +301,7 @@ export default function CompartirEnSynerLink() {
         <Group gap='xs' wrap='nowrap'>
           <IconShare size={22} style={{ color: 'var(--app-accent, #2563eb)', flexShrink: 0 }} aria-hidden />
           <Title order={3} style={{ fontSize: 'clamp(1.1rem, 4.5vw, 1.4rem)' }}>
-            Compartir en SynerLink
+            Compartir en {brandName()}
           </Title>
         </Group>
 

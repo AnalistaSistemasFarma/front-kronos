@@ -7,6 +7,7 @@
  * («Actividad asignada · SynerLink») para que una tarea documental se
  * notifique igual que una tarea general.
  */
+import { brandText } from '../brand/config';
 
 export interface SgcNotificationPayload {
   title: string;
@@ -23,29 +24,29 @@ export interface SgcNotification {
 export type SgcNotifier = (notifications: SgcNotification[]) => Promise<void>;
 
 export const SGC_NOTIFICATION_TITLES = {
-  tareaAsignada: 'Tarea documental asignada · SynerLink',
-  autorizacionPendiente: 'Autorización pendiente en Documentos · SynerLink',
-  devuelta: 'Documento devuelto a elaboración · SynerLink',
-  cancelada: 'Solicitud documental cancelada · SynerLink',
-  nota: 'Nueva nota en solicitud documental · SynerLink',
-  avance: 'Solicitud documental avanzó · SynerLink',
+  tareaAsignada: brandText('Tarea documental asignada · SynerLink'),
+  autorizacionPendiente: brandText('Autorización pendiente en Documentos · SynerLink'),
+  devuelta: brandText('Documento devuelto a elaboración · SynerLink'),
+  cancelada: brandText('Solicitud documental cancelada · SynerLink'),
+  nota: brandText('Nueva nota en solicitud documental · SynerLink'),
+  avance: brandText('Solicitud documental avanzó · SynerLink'),
   // Sprint 4
-  lecturaAsignada: 'Lectura obligatoria de documento · SynerLink',
-  lecturaRecordatorio: 'Recordatorio: lectura obligatoria pendiente · SynerLink',
-  capacitacionPendiente: 'Capacitación documental pendiente · SynerLink',
-  documentoVigente: 'Documento vigente · SynerLink',
+  lecturaAsignada: brandText('Lectura obligatoria de documento · SynerLink'),
+  lecturaRecordatorio: brandText('Recordatorio: lectura obligatoria pendiente · SynerLink'),
+  capacitacionPendiente: brandText('Capacitación documental pendiente · SynerLink'),
+  documentoVigente: brandText('Documento vigente · SynerLink'),
   // Correcciones de Calidad (2026-10-03)
-  revisionMenor: 'Revisión menor de Calidad en un documento · SynerLink',
-  lecturaUmbral: 'Avance de lectura de un documento · SynerLink',
-  lecturaNoEntendi: 'Una persona no entendió un documento · SynerLink',
+  revisionMenor: brandText('Revisión menor de Calidad en un documento · SynerLink'),
+  lecturaUmbral: brandText('Avance de lectura de un documento · SynerLink'),
+  lecturaNoEntendi: brandText('Una persona no entendió un documento · SynerLink'),
   // Sprint 11: copias no controladas.
-  copiaNoControlada: 'Solicitud de copia no controlada · SynerLink',
-  copiaNoControladaDecidida: 'Su copia no controlada fue decidida · SynerLink',
+  copiaNoControlada: brandText('Solicitud de copia no controlada · SynerLink'),
+  copiaNoControladaDecidida: brandText('Su copia no controlada fue decidida · SynerLink'),
   // Generador de documentos (2026-10-10).
-  plantillaPropuesta: 'Plantilla del generador por aprobar · SynerLink',
-  plantillaDecidida: 'Su plantilla del generador fue decidida · SynerLink',
+  plantillaPropuesta: brandText('Plantilla del generador por aprobar · SynerLink'),
+  plantillaDecidida: brandText('Su plantilla del generador fue decidida · SynerLink'),
   // S15 (R15): Calidad no autorizó la creación del documento.
-  creacionNoAutorizada: 'Creación de documento no autorizada · SynerLink',
+  creacionNoAutorizada: brandText('Creación de documento no autorizada · SynerLink'),
 } as const;
 
 export function taskUrl(idTask: number): string {

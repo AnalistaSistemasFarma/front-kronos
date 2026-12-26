@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { sql, withMssqlPool } from '../../../../lib/mssqlPool';
+import { brandName } from '../../../../lib/brand/config';
 
 // GET - Obtener notas de un caso
 export async function GET(req) {
@@ -15,7 +16,7 @@ export async function GET(req) {
     }
 
     const query = `
-      SELECT n.id_note, n.note, COALESCE(u.name, n.created_by, N'SynerLink') as 'createdBy', u.image AS createdByImage, n.creation_date
+      SELECT n.id_note, n.note, COALESCE(u.name, n.created_by, N'${brandName()}') as 'createdBy', u.image AS createdByImage, n.creation_date
       FROM notes n
       LEFT JOIN [user] u ON u.id = n.created_by
       WHERE n.id_request = @id_request

@@ -20,6 +20,7 @@ import {
 } from './rules';
 import { normalizeState } from './states';
 import { trmBlock } from './trm';
+import { brandName } from '../brand/config';
 
 /**
  * Ejecutores de las Tareas SAP del flujo «Oferta de venta» (dominio Ventas del
@@ -346,13 +347,13 @@ export async function moveToStage(idRequest: number, target: 'AP' | 'AE' | 'AEDA
           ? {
               U_SEND_TraStateAE: 'SI',
               U_SEND_TraStateAETime: nowTrace(),
-              ...(state === 'AP' && empty(draft.U_SEND_TraAproAP) ? { U_SEND_TraAproAP: `${nowTrace()} | Precios autorizados en SynerLink` } : {}),
+              ...(state === 'AP' && empty(draft.U_SEND_TraAproAP) ? { U_SEND_TraAproAP: `${nowTrace()} | Precios autorizados en ${brandName()}` } : {}),
             }
           : target === 'AEDA'
             ? {
                 U_SEND_TraStateAEDA: 'SI',
                 U_SEND_TraStateAEDATime: nowTrace(),
-                ...(empty(draft.U_SEND_TraAproAE) ? { U_SEND_TraAproAE: `${nowTrace()} | Extracupo autorizado por dirección comercial en SynerLink` } : {}),
+                ...(empty(draft.U_SEND_TraAproAE) ? { U_SEND_TraAproAE: `${nowTrace()} | Extracupo autorizado por dirección comercial en ${brandName()}` } : {}),
               }
             : {};
       await withStep(
@@ -466,7 +467,7 @@ async function createOrderLocked(idRequest: number, link: SalesLink, s: SapSessi
       retryOnRecordLocked(() =>
         sapPatch(s, `Drafts(${link.doc_entry})`, {
           U_SEND_State: 'A',
-          U_SEND_TraOrdCre: `${nowTrace()} | Orden de Venta creada desde SynerLink (pedido ${created.DocNum ?? created.DocEntry})`,
+          U_SEND_TraOrdCre: `${nowTrace()} | Orden de Venta creada desde ${brandName()} (pedido ${created.DocNum ?? created.DocEntry})`,
         })
       )
     );
@@ -538,7 +539,7 @@ export async function onSalesAuthorizationDecision(
       const draft = await sapGet<Record<string, unknown>>(s, `Drafts(${link.doc_entry})?$select=DocEntry,U_SEND_State`);
       const state = normalizeState(draft.U_SEND_State);
       if (state !== 'AP' && state !== 'AE' && state !== 'AEDA') return false;
-      const trace = `${nowTrace()} | ${approved ? 'Autorizado' : 'Rechazado'} en SynerLink${motivo ? `: ${motivo}` : ''}`;
+      const trace = `${nowTrace()} | ${approved ? 'Autorizado' : 'Rechazado'} en ${brandName()}${motivo ? `: ${motivo}` : ''}`;
       const body: Record<string, string> = { [traceFieldFor(state, approved)]: trace };
       if (!approved) body.U_SEND_State = rejectedStateFor(state) as string;
       await withStep(

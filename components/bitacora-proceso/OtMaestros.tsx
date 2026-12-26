@@ -8,6 +8,7 @@ import { isOtTipoPersonal, OT_TIPO_PERSONAL_COLOR, OT_TIPO_PERSONAL_LABEL, OT_TI
 import type { OtCompanyAccess } from '../../lib/bitacora-proceso/rules';
 import { otSend, useOtFetch } from './otClient';
 import { OtImportarOperadores } from './OtImportarYPin';
+import { brandName } from '../../lib/brand/config';
 
 /**
  * Maestros de la bitácora (solo Gestión), reunión con Farmalógica del 2026-10-14:
@@ -110,7 +111,7 @@ export function OtOperadores({ company }: { company: OtCompanyAccess }) {
         <OtImportarOperadores company={company} onImportado={() => void reload(true)} />
       </Group>
       <Text size='sm' c='dimmed'>
-        Los operarios no tienen usuario de SynerLink: el supervisor los programa al abrir la bitácora y en la tablet cada uno toca su nombre. No se borran: desactive a quien ya no trabaja en el área.
+        Los operarios no tienen usuario de {brandName()}: el supervisor los programa al abrir la bitácora y en la tablet cada uno toca su nombre. No se borran: desactive a quien ya no trabaja en el área.
       </Text>
       {loading && !data ? (
         <Loader />

@@ -16,6 +16,7 @@ import {
   type DiagnosticoNabuco,
   type PeticionDiagnostico,
 } from './diagnostico';
+import { brandText } from '../brand/config';
 
 export { NabucoDiagnosticoError };
 
@@ -50,7 +51,7 @@ export function protocoloNabucoPermitido(u: URL, env: Record<string, string | un
   return u.protocol === 'http:' && env.NABUCO_PERMITIR_HTTP === '1';
 }
 
-export const MENSAJE_PROTOCOLO_NABUCO = 'La URL de Nabuco debe ser https (HTTP solo se permite en el ambiente de pruebas de SynerLink).';
+export const MENSAJE_PROTOCOLO_NABUCO = brandText('La URL de Nabuco debe ser https (HTTP solo se permite en el ambiente de pruebas de SynerLink).');
 
 function unir(base: string, ruta: string): string {
   let u: URL;

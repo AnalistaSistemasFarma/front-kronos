@@ -1,4 +1,5 @@
 import { sql, withMssqlPool } from '../mssqlPool';
+import { brandText } from '../brand/config';
 
 /**
  * View without download (2026-11-24, Calidad OLP condition to avoid validating the modules): the attachments of a request
@@ -18,7 +19,7 @@ export async function requestViewOnly(requestId: number): Promise<boolean> {
   });
 }
 
-export const VIEW_ONLY_MESSAGE = 'Este flujo es de solo consulta: los adjuntos se ven en el visor de SynerLink y no se descargan.';
+export const VIEW_ONLY_MESSAGE = brandText('Este flujo es de solo consulta: los adjuntos se ven en el visor de SynerLink y no se descargan.');
 
 /** Only PDFs and images can be shown in the secure viewer. */
 export function viewableInline(name: string, mime?: string | null): boolean {

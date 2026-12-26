@@ -12,6 +12,7 @@
  */
 
 import { judgeLog, type LogContext } from './logHealth';
+import { brandName } from '../brand/config';
 
 export type WarningSeverity = 'warning' | 'critical';
 
@@ -584,7 +585,7 @@ export function alertsToNotify(warnings: EarlyWarning[], last: Map<string, LastA
 export function notificationPayload(w: EarlyWarning): { title: string; body: string } {
   const prefix = w.severity === 'critical' ? 'Alerta crítica' : 'Alerta temprana';
   return {
-    title: `${prefix}: ${w.title} · SynerLink`.slice(0, 255),
+    title: `${prefix}: ${w.title} · ${brandName()}`.slice(0, 255),
     body: `${w.happening} Qué puede pasar: ${w.risk}`,
   };
 }

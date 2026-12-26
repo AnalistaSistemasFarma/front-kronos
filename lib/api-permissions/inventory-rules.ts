@@ -11,13 +11,14 @@
  *    controlan desde aquí (fase 2: API SAP).
  *  - «local»: corre en el equipo del agente (stdio y todo lo demás). Solo se ve.
  */
+import { brandText } from '../brand/config';
 
 export type ConnectorClass = 'synerlink' | 'gss' | 'local';
 
 export const CONNECTOR_CLASSES: readonly ConnectorClass[] = ['synerlink', 'gss', 'local'];
 
 export const CONNECTOR_CLASS_LABELS: Record<ConnectorClass, string> = {
-  synerlink: 'Controlado por SynerLink',
+  synerlink: brandText('Controlado por SynerLink'),
   gss: 'Servidor GSS, aún no controlado desde aquí',
   local: 'Local en el equipo del agente, solo visible',
 };
@@ -201,12 +202,12 @@ export function inventoryAlerts(
 
     const synerlink = scan.connectors.filter((c) => c.classification === 'synerlink');
     if (synerlink.length > 0 && (!client || !client.saved)) {
-      add('synerlink-sin-cliente', 'alta', 'Tiene el conector de SynerLink pero no tiene cliente de API guardado: hoy usa una llave del archivo (o ninguna).');
+      add('synerlink-sin-cliente', 'alta', brandText('Tiene el conector de SynerLink pero no tiene cliente de API guardado: hoy usa una llave del archivo (o ninguna).'));
     } else if (synerlink.length > 0 && !hasPermissions) {
-      add('synerlink-sin-permisos', 'alta', 'Tiene el conector de SynerLink pero el cliente no tiene permisos marcados: con la llave de la base no verá ninguna herramienta.');
+      add('synerlink-sin-permisos', 'alta', brandText('Tiene el conector de SynerLink pero el cliente no tiene permisos marcados: con la llave de la base no verá ninguna herramienta.'));
     }
     if (synerlink.length === 0 && hasPermissions) {
-      add('permisos-sin-conector', 'media', 'El cliente tiene permisos marcados, pero el agente no tiene el conector de SynerLink: no los usará hasta que se lo configuren.');
+      add('permisos-sin-conector', 'media', brandText('El cliente tiene permisos marcados, pero el agente no tiene el conector de SynerLink: no los usará hasta que se lo configuren.'));
     }
 
     if (scan.execRequiresApproval === false || scan.execMode === 'sin-aprobacion') {

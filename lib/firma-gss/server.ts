@@ -10,6 +10,7 @@ import {
 import { SIGNING_LEGAL_CONSENT_VERSION } from '../orion/signingLegalConsent';
 import type { CurrentSealData, SealDataDeps } from './sealData';
 import type { FirmaGssDeps } from './miFirma';
+import { brandText } from '../brand/config';
 
 /**
  * Dependencias REALES de «Mi firma» en GSS Firma: Orión para guardar/leer y
@@ -18,10 +19,10 @@ import type { FirmaGssDeps } from './miFirma';
 export function firmaGssDeps(): FirmaGssDeps {
   return {
     guardar: async (email, dataUrl, metodo) => {
-      if (!getOrionConfig().enabled) return { ok: false, error: 'GSS Firma no está configurada en este ambiente.' };
+      if (!getOrionConfig().enabled) return { ok: false, error: brandText('GSS Firma no está configurada en este ambiente.') };
       const r = await saveOrionUserSignature(email, dataUrl, metodo);
       const err = (r.data as { error?: string } | null)?.error || r.error;
-      return { ok: r.ok, error: r.ok ? undefined : err || 'GSS Firma no guardó la firma.' };
+      return { ok: r.ok, error: r.ok ? undefined : err || brandText('GSS Firma no guardó la firma.') };
     },
     auditar: (row) => prisma.userAuditLog.create({ data: row }),
   };
@@ -81,7 +82,7 @@ export function sealDataDeps(): SealDataDeps {
     save: async (email, dataUrl, method, datos) => {
       const r = await saveOrionUserSignature(email, dataUrl, method, datos);
       const err = (r.data as { error?: string } | null)?.error || r.error;
-      return { ok: r.ok, error: r.ok ? undefined : err || 'GSS Firma no guardó los datos.' };
+      return { ok: r.ok, error: r.ok ? undefined : err || brandText('GSS Firma no guardó los datos.') };
     },
     saveConsent: async (email) => {
       const r = await saveOrionPersonConsent(email, {
@@ -90,7 +91,7 @@ export function sealDataDeps(): SealDataDeps {
         legalConsentVersion: SIGNING_LEGAL_CONSENT_VERSION,
         legalConsentAcceptedAt: new Date().toISOString(),
       });
-      return { ok: r.ok, error: r.ok ? undefined : r.error || 'GSS Firma no guardó el consentimiento.' };
+      return { ok: r.ok, error: r.ok ? undefined : r.error || brandText('GSS Firma no guardó el consentimiento.') };
     },
     auditar: (row) => prisma.userAuditLog.create({ data: row }),
   };

@@ -1,6 +1,7 @@
 'use client';
 
 import PortalContenido, { usePortalContenido } from '../../../../components/portal/PortalContenido';
+import { brandName } from '../../../../lib/brand/config';
 
 /**
  * PORTAL DE TALENTO HUMANO — el MÓDULO dentro del hub.
@@ -34,7 +35,7 @@ export default function PortalTalentoHumanoModulo() {
               persona sin saber qué hacer. */}
           {!cargando && !email && (
             <p className='portal-th__estado'>
-              No tiene habilitado este módulo. Solicítelo a la administración de SynerLink.
+              No tiene habilitado este módulo. Solicítelo a la administración de {brandName()}.
             </p>
           )}
 

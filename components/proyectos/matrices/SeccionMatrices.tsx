@@ -48,6 +48,7 @@ import type { ProyectoDetalleDto } from '../../../lib/proyectos/tipos';
 import { apiGet, apiSend, fechaCorta } from '../api';
 import { ConfirmarModal } from '../modales';
 import type { Aviso } from '../ui';
+import { brandText } from '../../../lib/brand/config';
 
 /**
  * Sección «Matrices» de un proyecto (2026-11-05; pedido de Comex: «un Excel integrado»
@@ -858,7 +859,7 @@ function SubirMatrizModal({
         )}
         <NumberInput
           label='Fila de los encabezados (opcional)'
-          description='Si la deja vacía, SynerLink la detecta (por ejemplo, cuando hay un título arriba de la tabla).'
+          description={brandText('Si la deja vacía, SynerLink la detecta (por ejemplo, cuando hay un título arriba de la tabla).')}
           min={1}
           max={50}
           value={fila}

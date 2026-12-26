@@ -31,6 +31,7 @@ import {
   type MeetingStatus,
   type TranscriptSegment,
 } from './rules';
+import { brandText } from '../brand/config';
 
 /**
  * «Grabar reunión» — server side (2026-12-03). Pure rules in ./rules.ts, disk in ./storage.ts.
@@ -524,7 +525,7 @@ export async function postTranscriptToAgent(idRecording: number, now: Date = new
       body,
       uploaded,
       clientIp: null,
-      userAgent: 'SynerLink meeting recorder',
+      userAgent: brandText('SynerLink meeting recorder'),
       now,
     });
     await prisma.meetingRecording.update({ where: { id_recording: idRecording }, data: { id_message_summary: message.id } });

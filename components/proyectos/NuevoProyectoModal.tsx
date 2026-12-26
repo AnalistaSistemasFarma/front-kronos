@@ -25,6 +25,7 @@ import { agentesDeNegocio } from '../../lib/proyectos/agentes-desarrollo-rules';
 import { hoyBogota, sumarDias } from '../../lib/proyectos/cronograma-rules';
 import { DEFAULT_PLANNED_DAYS } from '../../lib/proyectos/schedule-rules';
 import css from './proyectos.module.css';
+import { brandName } from '../../lib/brand/config';
 
 /**
  * «Nuevo proyecto». La empresa decide qué asistentes se pueden designar (los
@@ -390,7 +391,7 @@ export default function NuevoProyectoModal({
                   <Text size='sm'>Solo conversación e información del proyecto.</Text>
                 </Group>
                 <Text size='xs' c='dimmed'>
-                  El acceso a código lo da la administración de SynerLink o quien tenga el permiso Permisos de agentes en Proyectos en esta empresa. Se puede
+                  El acceso a código lo da la administración de {brandName()} o quien tenga el permiso Permisos de agentes en Proyectos en esta empresa. Se puede
                   cambiar después, en la sección Permisos del proyecto.
                 </Text>
               </Alert>

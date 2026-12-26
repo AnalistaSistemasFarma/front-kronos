@@ -10,6 +10,7 @@
  * email that does not exist gets locked exactly like one that exists, with the same message.
  */
 import type { SecuritySettings } from './settings';
+import { brandText } from '../../brand/config';
 
 /** Login providers that use a password and therefore count failures and honor the lock. */
 export type PasswordProvider = 'credentials' | 'supplier-nit';
@@ -112,7 +113,7 @@ export function loginErrorMessage(value: string | null | undefined): string | nu
     return `Demasiados intentos fallidos desde esta conexión. Por seguridad, intente de nuevo en ${minutesText(decoded.minutes ?? 1)}.`;
   }
   if (decoded.minutes === null) {
-    return 'Por seguridad, el ingreso con contraseña de esta cuenta quedó bloqueado por varios intentos fallidos. Comuníquese con un administrador de SynerLink para desbloquearlo.';
+    return brandText('Por seguridad, el ingreso con contraseña de esta cuenta quedó bloqueado por varios intentos fallidos. Comuníquese con un administrador de SynerLink para desbloquearlo.');
   }
   return `Por seguridad, el ingreso con contraseña de esta cuenta quedó bloqueado por varios intentos fallidos. Intente de nuevo en ${minutesText(decoded.minutes)}.`;
 }

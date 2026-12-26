@@ -18,6 +18,7 @@
  * Isomorphic on purpose (no server imports): the composer and the API share the
  * limits, the body format and the validation.
  */
+import { brandText } from '../brand/config';
 
 /** Longest recording: 5 minutes. The recorder stops by itself at this point. */
 export const MAX_VOICE_NOTE_MS = 5 * 60 * 1000;
@@ -223,7 +224,7 @@ export function recorderErrorMessage(error: unknown): string {
     case 'NotAllowedError':
     case 'PermissionDeniedError':
     case 'SecurityError':
-      return 'SynerLink no tiene permiso para usar el micrófono. Habilítelo en la configuración del navegador (ícono del candado junto a la dirección) y vuelva a intentarlo.';
+      return brandText('SynerLink no tiene permiso para usar el micrófono. Habilítelo en la configuración del navegador (ícono del candado junto a la dirección) y vuelva a intentarlo.');
     case 'NotFoundError':
     case 'DevicesNotFoundError':
     case 'OverconstrainedError':

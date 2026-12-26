@@ -26,6 +26,7 @@
  * en la base están en lib/proyectos/config-agentes.ts.
  */
 import { isKnownProfile, loadProjectAgents, PROJECT_PROFILES } from '../chat/projects-rules';
+import { brandText } from '../brand/config';
 
 /** Subproceso-permiso de la CONFIGURACIÓN (marcador: no se lista en el menú). */
 export const PROJECTS_CONFIG_URL = '/process/proyectos/configuracion';
@@ -215,7 +216,7 @@ export function validarCambio(raw: Record<string, unknown>): Validacion<CambioCo
 
 /** Motivo de las filas que se copian del .env al configurar una empresa por primera vez. */
 export const MOTIVO_COPIA_ENV =
-  'Copia inicial de CHAT_PROJECTS_AGENTS: la empresa pasa a configurarse desde SynerLink.';
+  brandText('Copia inicial de CHAT_PROJECTS_AGENTS: la empresa pasa a configurarse desde SynerLink.');
 
 /**
  * Filas que se copian del .env cuando una empresa se configura por PRIMERA vez:

@@ -7,6 +7,7 @@
  * Without that variable only `SAP_API_URL` is watched (the server SynerLink really uses).
  * Status only: nothing in the API is changed from here.
  */
+import { brandName, brandText } from '../brand/config';
 
 /** URL of the «Qué es y estado» sub-page (its own subprocess, see prisma/manual/2026-11-27-api-sap-acerca-*.sql). */
 export const API_SAP_INFO_URL = '/process/api-sap/acerca';
@@ -80,7 +81,7 @@ export function parseServers(rawList: string | undefined, inUseUrl: string | und
   }
 
   if (current && !seen.has(current)) {
-    out.unshift({ id: 's0', label: 'Servidor que usa SynerLink', url: current, inUse: true });
+    out.unshift({ id: 's0', label: brandText('Servidor que usa SynerLink'), url: current, inUse: true });
   }
   return out;
 }
@@ -117,7 +118,7 @@ export function verdictOf(probes: ServerProbe[]): Verdict {
       tone: 'idle',
       kicker: 'Sin configurar',
       headline: 'No hay servidores de Nexo GSS para vigilar',
-      sub: 'Configure SAP_API_URL (y si quiere SAP_API_SERVERS) en el servidor de SynerLink.',
+      sub: brandText('Configure SAP_API_URL (y si quiere SAP_API_SERVERS) en el servidor de SynerLink.'),
       findings: [],
     };
   }
@@ -154,8 +155,8 @@ export function verdictOf(probes: ServerProbe[]): Verdict {
     if (p.guardStatus === 403) {
       findings.push({
         id: `${p.id}-ip`,
-        title: `${where} no deja entrar a SynerLink`,
-        detail: 'Nexo respondió 403: la dirección (IP) de SynerLink no está en su lista de permitidas (ALLOWED_IPS). Los datos siguen protegidos.',
+        title: `${where} no deja entrar a ${brandName()}`,
+        detail: brandText('Nexo respondió 403: la dirección (IP) de SynerLink no está en su lista de permitidas (ALLOWED_IPS). Los datos siguen protegidos.'),
         tone: 'info',
       });
     }
@@ -190,7 +191,7 @@ export function verdictOf(probes: ServerProbe[]): Verdict {
       tone: 'warning',
       kicker: 'Atención',
       headline: down ? `${down} de ${probes.length} servidores no responden` : 'Nexo GSS responde, pero hay avisos',
-      sub: inUse?.ok ? 'El servidor que usa SynerLink sí responde.' : 'Revise los hallazgos.',
+      sub: inUse?.ok ? brandText('El servidor que usa SynerLink sí responde.') : 'Revise los hallazgos.',
       findings,
     };
   }

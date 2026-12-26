@@ -3,6 +3,7 @@ import { SgcError } from './errors';
 import type { SgcCompanyAccess } from './permissions';
 import { SGC_SIGNATURE_CONSENT_REQUIRED_MESSAGE } from './signature/consent';
 import { canonicalJson, sha256HexOf } from './signature/record';
+import { brandText } from '../brand/config';
 
 /**
  * COMPANY AUDIT TRAIL (COD-11, URS-AUD-03/05) — pure rules (tested with Vitest).
@@ -159,7 +160,7 @@ export function validateAuditReviewInput(raw: Record<string, unknown>, today: st
   if (conclusion.length > 2000) throw new SgcError('La conclusión admite máximo 2000 caracteres.');
   if (raw.consentAccepted !== true) throw new SgcError(SGC_SIGNATURE_CONSENT_REQUIRED_MESSAGE);
   const password = typeof raw.password === 'string' ? raw.password : '';
-  if (!password) throw new SgcError('Escriba su contraseña de SynerLink para firmar (reautenticación).', 401);
+  if (!password) throw new SgcError(brandText('Escriba su contraseña de SynerLink para firmar (reautenticación).'), 401);
   if (password.length > 200) throw new SgcError('Contraseña inválida.', 401);
   return { periodFrom, periodTo, observations, conclusion, password };
 }

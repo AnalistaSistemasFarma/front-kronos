@@ -20,6 +20,7 @@ import type { ThemeKey } from '@/lib/my-dashboards/themes';
 import { useChatOverview } from '@/components/chat/useChatOverview';
 import type { PageVersionRow } from '@/lib/my-dashboards/db';
 import type { VersionInfo } from '@/lib/my-dashboards/live';
+import { brandName, brandText } from '../../../../../lib/brand/config';
 
 // The docked chat (thread, composer, markdown) downloads only when "Editar con IA" opens.
 const DashboardAiDock = dynamic(() => import('@/components/my-dashboards/DashboardAiDock'), { ssr: false });
@@ -215,7 +216,7 @@ export default function MyDashboardPage({ params }: { params: Promise<{ id: stri
     const skipped = (d.skipped ?? []) as string[];
     setShareResult(
       `Se creó la solicitud #${d.requestId} para ${d.pending} persona(s). Tecnología la revisa; cuando la aprueben, verán el tablero con sus propios datos.` +
-        (skipped.length ? ` No se encontraron en SynerLink: ${skipped.join(', ')}.` : '')
+        (skipped.length ? ` No se encontraron en ${brandName()}: ${skipped.join(', ')}.` : '')
     );
   };
 
@@ -356,11 +357,11 @@ export default function MyDashboardPage({ params }: { params: Promise<{ id: stri
       <Modal opened={sharing} onClose={() => setSharing(false)} title='Compartir tablero' centered>
         <Stack gap='sm'>
           <Text size='sm'>
-            Compartir no entrega sus datos: crea una solicitud en SynerLink para que Tecnología la apruebe. Cada persona verá el
+            Compartir no entrega sus datos: crea una solicitud en {brandName()} para que Tecnología la apruebe. Cada persona verá el
             tablero con sus propios datos y permisos.
           </Text>
           <Textarea
-            label='Correos de SynerLink'
+            label={brandText('Correos de SynerLink')}
             description='Separados por coma o en líneas distintas (máximo 10).'
             value={emails}
             onChange={(e) => setEmails(e.currentTarget.value)}

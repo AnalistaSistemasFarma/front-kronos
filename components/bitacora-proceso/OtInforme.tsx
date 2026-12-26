@@ -12,6 +12,7 @@ import { buildInformePrintCss, mmACm, parseMargenSuperiorCm } from '../../lib/bi
 import { OtMargenBatchCampo, useOtMargenBatch } from './OtMargenBatch';
 import OtBatchRecordExcel from './OtBatchRecordExcel';
 import { codigoOt, fmtFecha, fmtFechaHora, fmtFechaHoraSeg, nombreArchivoInforme, otHref, turnoLabel, useOtFetch } from './otClient';
+import { brandName, brandText } from '../../lib/brand/config';
 
 /**
  * Informe de la bitácora (soporte de calidad, R9 P0; se imprime para el batch
@@ -49,7 +50,7 @@ export default function OtInforme({ company, idOrden }: { company: OtCompanyAcce
   const margenEmpresaCm = mmACm(margen.margenMm);
   const margenMm = parseMargenSuperiorCm(margenCm ?? margenEmpresaCm) ?? margen.margenMm;
   const printCss = useMemo(
-    () => buildInformePrintCss(margenMm, o ? `SynerLink · Bitácora ${codigoOt(o.consecutivo)} · Lote ${o.lote}` : 'SynerLink · Bitácora de Proceso'),
+    () => buildInformePrintCss(margenMm, o ? `${brandName()} · Bitácora ${codigoOt(o.consecutivo)} · Lote ${o.lote}` : brandText('SynerLink · Bitácora de Proceso')),
     [margenMm, o]
   );
 
@@ -249,7 +250,7 @@ export default function OtInforme({ company, idOrden }: { company: OtCompanyAcce
               })}
             </SimpleGrid>
             <Text size='xs' c='dimmed' mt='md'>
-              SynerLink · Bitácora de Proceso · {codigoOt(o.consecutivo)} · Soporte generado desde el sistema. Fechas y horas del servidor (hora de Colombia).
+              {brandName()} · Bitácora de Proceso · {codigoOt(o.consecutivo)} · Soporte generado desde el sistema. Fechas y horas del servidor (hora de Colombia).
             </Text>
           </div>
         </Stack>

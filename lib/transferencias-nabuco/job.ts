@@ -2,6 +2,7 @@ import 'server-only';
 import { enviarAlerta } from './alertas';
 import { listarConfigs, marcarAlertaSinCorrer } from './db';
 import { correrConfig, textoResumen } from './motor';
+import { brandText } from '../brand/config';
 
 /**
  * job_type 'nabuco_transferir' (lib/scheduler/handlers.js). Payload: { id_config }.
@@ -40,7 +41,7 @@ export async function runNabucoVigilarJob(): Promise<{ ref: string; detail: stri
       c.alertas_correos,
       `${c.nombre} no ha corrido en ${n} minutos`,
       [{ Configuración: c.nombre }, { 'Última corrida': c.last_run_date ? new Date(c.last_run_date).toLocaleString('es-CO', { timeZone: 'America/Bogota' }) : 'Nunca' }, { Programación: c.cron_expression ?? '—' }],
-      'Revise que la tarea esté activa en SynerLink → Transferencias Nabuco y que el programador central esté corriendo.'
+      brandText('Revise que la tarea esté activa en SynerLink → Transferencias Nabuco y que el programador central esté corriendo.')
     );
     if (enviados > 0) {
       await marcarAlertaSinCorrer(c.id_config);

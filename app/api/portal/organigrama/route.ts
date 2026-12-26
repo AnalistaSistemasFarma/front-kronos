@@ -5,6 +5,7 @@ import { FormacionStorageError, FormacionStorageNoConfigurado } from '@/lib/port
 import { EMPRESA_DEL_ORGANIGRAMA, personasPorNodo, type NodoCargo, type PersonaOrganigrama } from '@/lib/portal/organigrama';
 import { getJerarquia } from '@/lib/organigrama/tree';
 import { prisma } from '@/lib/prisma';
+import { brandName } from '../../../../lib/brand/config';
 
 /**
  * ORGANIGRAMA de GSS para el portal (Cristian Baldión, 2026-10-15).
@@ -25,7 +26,7 @@ export async function GET(request: NextRequest) {
   let nodos: NodoCargo[];
   try {
     const empresa = await prisma.company.findFirst({ where: { company: nombreEmpresa }, select: { id_company: true, company: true } });
-    if (!empresa) return NextResponse.json({ error: `No se encontró la empresa ${nombreEmpresa} en SynerLink. Avise a Tecnología.` }, { status: 404 });
+    if (!empresa) return NextResponse.json({ error: `No se encontró la empresa ${nombreEmpresa} en ${brandName()}. Avise a Tecnología.` }, { status: 404 });
     const filas = await getJerarquia(empresa.id_company);
     nodos = filas.map((f) => ({ id: f.idCargo, nombre: f.nombre, nivel: f.nivel, padre: f.idCargoPadre }));
   } catch (error) {

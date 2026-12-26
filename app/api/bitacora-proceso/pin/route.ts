@@ -5,6 +5,7 @@ import { assertNoBloqueado, limiteReautenticacion } from '../../../../lib/bitaco
 import { parsePinNuevo } from '../../../../lib/bitacora-proceso/pin';
 import { OtError } from '../../../../lib/bitacora-proceso/rules';
 import { errorResponse, getOtRequestContext, jsonNoStore, readJson } from '../_lib/context';
+import { brandText } from '../../../../lib/brand/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
     const ok = await synerlinkPasswordVerifier(prisma)(ctx.email, password);
     if (!ok) {
       limiteReautenticacion.registrarFallo(ctx.email);
-      throw new OtError('Contraseña de SynerLink incorrecta: el PIN no se guardó.', 403);
+      throw new OtError(brandText('Contraseña de SynerLink incorrecta: el PIN no se guardó.'), 403);
     }
     limiteReautenticacion.limpiar(ctx.email);
     await configurarPin(prisma, ctx.actor.idUser, pin, { email: ctx.email, ip: ctx.actor.ip });

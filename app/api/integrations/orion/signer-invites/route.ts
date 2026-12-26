@@ -24,6 +24,7 @@ import { sendExternalSignerInviteEmail } from '@/lib/orion/inviteEmail';
 import { getOrionDocument, resolveOrionAbsoluteUrl, resolvePublicAppOrigin, fetchOrionSignerSignUrl } from '@/lib/orion/client';
 import { buildOrionExternalRef } from '@/lib/orion/config';
 import type { OrionSignatureState } from '@/lib/orion/types';
+import { brandText } from '../../../../../lib/brand/config';
 
 function normalizeEmail(email?: string | null) {
   return String(email || '')
@@ -378,7 +379,7 @@ export async function POST(req: Request) {
         throw Object.assign(
           new Error(
             resolved.error ||
-              'Orion aún no tiene URL /sign/… para este firmante. Asigne firmantes, envíe a firma en GSS Firma y pulse renovar.'
+              brandText('Orion aún no tiene URL /sign/… para este firmante. Asigne firmantes, envíe a firma en GSS Firma y pulse renovar.')
           ),
           { status: 422 }
         );

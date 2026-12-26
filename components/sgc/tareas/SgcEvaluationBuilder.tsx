@@ -6,6 +6,7 @@ import { IconDeviceFloppy, IconLock, IconPlus, IconTrash } from '@tabler/icons-r
 import SgcSelect from '../SgcSelect';
 import { sgcSend, useSgcFetch } from '../useSgcFetch';
 import { SGC_EVALUATION_MAX_OPTIONS, SGC_EVALUATION_MAX_QUESTIONS, SGC_QUESTION_KINDS, SGC_QUESTION_KIND_LABELS, type SgcQuestionKind } from '../../../lib/sgc/training/evaluationKinds';
+import { brandName } from '../../../lib/brand/config';
 
 /**
  * BANCO DE PREGUNTAS de la evaluación en SynerLink (S17, R30): lo arma el
@@ -69,7 +70,7 @@ export default function SgcEvaluationBuilder({ requestId, onSaved }: { requestId
   return (
     <Card withBorder radius='md' p='md' mt='md' data-testid='sgc-evaluacion-banco'>
       <Group justify='space-between' mb='xs' wrap='wrap'>
-        <Title order={5}>Evaluación en SynerLink</Title>
+        <Title order={5}>Evaluación en {brandName()}</Title>
         <Badge variant='light' color={data.locked ? 'gray' : 'blue'}>
           {questions.length} pregunta(s) · {total} punto(s)
         </Badge>

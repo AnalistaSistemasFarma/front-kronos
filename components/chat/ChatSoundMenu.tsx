@@ -10,6 +10,7 @@ import {
   tonoMensaje,
   type TonoMensaje,
 } from '../../lib/chat/message-sound';
+import { brandName } from '../../lib/brand/config';
 
 /**
  * Elegir el SONIDO DE MENSAJE NUEVO de este equipo (o "Silencio"). Al elegir
@@ -53,7 +54,7 @@ export default function ChatSoundMenu() {
           </Menu.Item>
         ))}
         <Menu.Label style={{ maxWidth: 230, whiteSpace: 'normal' }}>
-          Suena solo con SynerLink abierto, si no está viendo esa conversación.
+          Suena solo con {brandName()} abierto, si no está viendo esa conversación.
         </Menu.Label>
       </Menu.Dropdown>
     </Menu>

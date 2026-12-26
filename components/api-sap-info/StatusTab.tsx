@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/panel/Panel';
 import { SOURCE_LABEL, isProtected, type ServerProbe, type Verdict } from '@/lib/api-sap-status/servers';
 import s from './apiSapInfo.module.css';
+import { brandName, brandText } from '../../lib/brand/config';
 
 export type StatusSnapshot = {
   sampledAt: string;
@@ -53,12 +54,12 @@ export function StatusTab({ snap }: { snap: StatusSnapshot | null }) {
 
       <PanelSection
         title='Servidores'
-        hint='SynerLink los revisa cada 15 s: pregunta si están vivos y prueba que rechacen una consulta sin permiso (la prueba no trae datos).'
+        hint={brandText('SynerLink los revisa cada 15 s: pregunta si están vivos y prueba que rechacen una consulta sin permiso (la prueba no trae datos).')}
       >
         {snap && snap.servers.length === 0 ? (
           <div className={ps.card}>
             <p className={s.lead} style={{ marginTop: 0 }}>
-              Configure SAP_API_URL y, si quiere vigilar varios, SAP_API_SERVERS en el .env de SynerLink.
+              Configure SAP_API_URL y, si quiere vigilar varios, SAP_API_SERVERS en el .env de {brandName()}.
             </p>
           </div>
         ) : null}
@@ -75,7 +76,7 @@ export function StatusTab({ snap }: { snap: StatusSnapshot | null }) {
                     <div className={s.serverHost}>{p.host}</div>
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {p.inUse ? <ToneChip tone='info' label='Conectado a SynerLink' /> : null}
+                    {p.inUse ? <ToneChip tone='info' label={brandText('Conectado a SynerLink')} /> : null}
                     <ToneChip tone={p.ok ? 'ok' : p.inUse ? 'critical' : 'warning'} label={p.ok ? 'Responde' : 'No responde'} />
                   </div>
                 </div>

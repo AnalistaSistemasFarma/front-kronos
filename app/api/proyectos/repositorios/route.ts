@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { badRequest, forbidden, jsonNoStore, readJsonBody, resolveSessionUser, serverError, unauthorized } from '../../../../lib/chat/http';
 import { normalizarMotivo, normalizarRepoCatalogo } from '../../../../lib/proyectos/permisos-agentes-rules';
 import { catalogoCompleto, ErrorPermisos, esAdminCatalogo, guardarRepo, tablaNoExiste } from '../../../../lib/proyectos/permisos-agentes';
+import { brandText } from '../../../../lib/brand/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +13,7 @@ export const dynamic = 'force-dynamic';
  *   GET   todo el catálogo (activos e inactivos) con cuántos proyectos usa cada repo.
  *   POST  { slug, name, github, branchTesting, branchProduction, description?, reason }
  */
-const SOLO_ADMIN = 'Solo la administración de SynerLink administra el catálogo de repositorios.';
+const SOLO_ADMIN = brandText('Solo la administración de SynerLink administra el catálogo de repositorios.');
 
 export async function GET() {
   try {

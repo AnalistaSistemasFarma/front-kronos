@@ -8,6 +8,7 @@ import { APP_ENVIRONMENTS, PORT_EXPOSURES, publicWarning, type AppPort, type InH
 import type { PortState } from '../../lib/it-dashboard/nocPorts';
 import type { PublicCheck } from '../../lib/it-dashboard/publicPorts';
 import InHouseAppIcon from './InHouseAppIcon';
+import { brandName } from '../../lib/brand/config';
 
 /** The changes are read again at this pace while the window is visible. */
 const REFRESH_MS = 30_000;
@@ -268,7 +269,7 @@ function ServersSection({ app }: { app: InHouseApp }) {
         })}
         {check ? (
           <Text size='xs' c='dimmed'>
-            Probado a las {timeOnly.format(new Date(check.checkedAt))} desde el servidor de SynerLink, dentro de la red de la compañía. Que un puerto
+            Probado a las {timeOnly.format(new Date(check.checkedAt))} desde el servidor de {brandName()}, dentro de la red de la compañía. Que un puerto
             responda aquí no significa que se vea desde Internet.
             {check.publicCheck.status === 'checked'
               ? ' También se probó la dirección pública de producción desde esta misma red: es un indicio, no una prueba desde fuera.'

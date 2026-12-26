@@ -5,7 +5,9 @@ import {
   PALETTE_CSS_CACHE_KEY,
   PALETTE_KEY_SET,
   PALETTE_STORAGE_KEY,
+  getPaletteAppearance,
 } from '../../lib/theme/palettes';
+import { instanceBrand } from '../../lib/brand/config';
 import { darkTokens, lightTokens } from '../../lib/theme/tokens';
 import { FONT_STACKS, FONT_STORAGE_KEY } from '../../lib/theme/fonts';
 import {
@@ -19,7 +21,17 @@ export function buildInitScript(): string {
   const light = JSON.stringify(lightTokens);
   const dark = JSON.stringify(darkTokens);
   const paletteKeys = JSON.stringify(Array.from(PALETTE_KEY_SET));
-  const appearance = JSON.stringify(PALETTE_APPEARANCE);
+  const appearance = JSON.stringify(
+    instanceBrand()
+      ? {
+          ...PALETTE_APPEARANCE,
+          [DEFAULT_PALETTE_KEY]: {
+            light: getPaletteAppearance(DEFAULT_PALETTE_KEY, 'light'),
+            dark: getPaletteAppearance(DEFAULT_PALETTE_KEY, 'dark'),
+          },
+        }
+      : PALETTE_APPEARANCE
+  );
   const landingVars = JSON.stringify(LANDING_CSS_VARS);
   const fontStacks = JSON.stringify(FONT_STACKS);
 

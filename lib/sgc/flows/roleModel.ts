@@ -1,5 +1,6 @@
 import { requesterElaborates, type SgcFlowDefinition, type SgcTaskDefinition } from './definition';
 import type { SgcSignerStepKind } from './segregation';
+import { brandName } from '../../brand/config';
 
 /**
  * S15 — NUEVO MODELO DE ROLES del flujo documental (DOC v7) — funciones PURAS.
@@ -75,7 +76,7 @@ function departmentsLabel(ctx: SgcDepartmentContext): string {
  */
 export function departmentSignerDenial(email: string, kind: SgcSignerStepKind, stepName: string, ctx: SgcDepartmentContext): string | null {
   if (ctx.elaboratorDepartments.size === 0) {
-    return `Quien elabora no tiene departamento asignado en SynerLink: sin él no se pueden asignar firmantes de «${stepName}». Pídale a TI que le asigne su departamento (R40).`;
+    return `Quien elabora no tiene departamento asignado en ${brandName()}: sin él no se pueden asignar firmantes de «${stepName}». Pídale a TI que le asigne su departamento (R40).`;
   }
   if (sharesDepartment(email, ctx)) return null;
   if (kind === 'revision' && ctx.quality.has(low(email))) return null;

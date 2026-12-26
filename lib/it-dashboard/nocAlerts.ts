@@ -1,5 +1,6 @@
 import { createSgcMailer, type SgcMailer } from '../sgc/email';
 import { nocKindLabel } from './noc';
+import { brandText } from '../brand/config';
 
 /**
  * Down / restored alerts of the NOC (2026-12-01, Cristian Baldion).
@@ -99,7 +100,7 @@ export async function sendNocAlerts(
             to: address,
             title: alertTitle(a),
             rows: alertRows(a),
-            outro: 'Alerta automática del monitoreo de servicios del Dashboard TI de SynerLink.',
+            outro: brandText('Alerta automática del monitoreo de servicios del Dashboard TI de SynerLink.'),
           }))
         )
       );

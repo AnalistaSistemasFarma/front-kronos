@@ -109,6 +109,7 @@ import {
   type ChatConversationDto,
   type ChatSearchHit,
 } from '../../lib/chat/client';
+import { brandName, brandText } from '../../lib/brand/config';
 
 /**
  * Página de chats — /process/chat.
@@ -904,7 +905,7 @@ export default function ChatWorkspace({
         <div className='max-w-3xl mx-auto py-10 px-4'>
           <Alert icon={<IconLock size={18} />} color='yellow' radius='lg' title='Sin acceso'>
             No tiene habilitado el módulo de Chat. Solicítelo a la administración de
-            SynerLink para la empresa correspondiente.
+            {' '}{brandName()} para la empresa correspondiente.
           </Alert>
         </div>
       </div>
@@ -1503,7 +1504,7 @@ export default function ChatWorkspace({
           botón no tendría nada que hacer. */}
       {modoEscritorio && (
         <Tooltip
-          label={expandido ? 'Mostrar el menú de SynerLink' : 'Pantalla completa'}
+          label={expandido ? brandText('Mostrar el menú de SynerLink') : 'Pantalla completa'}
           withArrow
         >
           <ActionIcon

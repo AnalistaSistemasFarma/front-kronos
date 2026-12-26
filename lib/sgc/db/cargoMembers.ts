@@ -1,6 +1,7 @@
 import { SGC_AUDIT_ACTIONS, writeSgcAudit } from '../audit';
 import { SgcError, isUniqueViolation } from '../errors';
 import type { SgcActor, SgcDb } from './catalogs';
+import { brandText } from '../../brand/config';
 
 /**
  * PERSONAS POR CARGO del SGC (Sprint 4), para el alcance de divulgación «por
@@ -37,7 +38,7 @@ export async function addCargoMember(db: SgcDb, idCompany: number, input: { idCa
   if (reason.length < 5) throw new SgcError('Escriba el motivo (mínimo 5 caracteres).');
   if (!(await db.cargo.findFirst({ where: { id_cargo: idCargo, is_active: true } }))) throw new SgcError('El cargo no existe o está inactivo.');
   const inCompany = await db.companyUser.count({ where: { id_company: idCompany, user: { email, isActive: true } } });
-  if (!inCompany) throw new SgcError('La persona no pertenece a la empresa en SynerLink o está inactiva.');
+  if (!inCompany) throw new SgcError(brandText('La persona no pertenece a la empresa en SynerLink o está inactiva.'));
   try {
     return await db.$transaction(async (tx) => {
       const dup = await tx.sgcCargoMember.findFirst({ where: { id_company: idCompany, id_cargo: idCargo, user_email: email, is_active: true } });
