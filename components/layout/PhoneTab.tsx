@@ -1,5 +1,6 @@
 'use client';
 
+import type { MouseEventHandler } from 'react';
 import Link from 'next/link';
 import { createPortal } from 'react-dom';
 import type { Icon } from '@tabler/icons-react';
@@ -19,6 +20,7 @@ export default function PhoneTab({
   active = false,
   ariaLabel,
   testId,
+  onClick,
 }: {
   /** The bar element (Header). */
   slot: HTMLElement;
@@ -31,6 +33,7 @@ export default function PhoneTab({
   active?: boolean;
   ariaLabel?: string;
   testId?: string;
+  onClick?: MouseEventHandler<HTMLAnchorElement>;
 }) {
   return createPortal(
     <Link
@@ -41,6 +44,7 @@ export default function PhoneTab({
       aria-label={ariaLabel}
       aria-current={active ? 'page' : undefined}
       data-testid={testId}
+      onClick={onClick}
     >
       <span className={css.icon}>
         <TabIcon size={24} stroke={1.8} aria-hidden />

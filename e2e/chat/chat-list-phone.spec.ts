@@ -102,13 +102,19 @@ test.describe('phone', () => {
       if (dark) await expect(page.locator('html')).toHaveClass(/dark/);
       const bar = page.getByTestId('phone-tab-bar');
       await expect(bar.getByRole('link', { name: 'Chat, 2 sin leer' })).toHaveAttribute('aria-current', 'page');
-      await expect(bar.getByRole('link')).toHaveCount(4);
+      await expect(bar.getByRole('link')).toHaveCount(5);
       await expect(bar.getByTestId('header-correo')).toBeVisible();
       await expect(bar.getByTestId('header-reuniones')).toBeVisible();
       await expect(page.getByTestId('mobile-history-nav')).toBeHidden();
       await expect(page.getByRole('button', { name: 'Crear un grupo' })).toBeHidden();
       await expect(page.getByRole('button', { name: /Activar modo/ })).toHaveCount(0);
       await shot(page, `phone-list-${dark ? 'dark' : 'light'}`);
+
+      const tabs = page.getByRole('tablist', { name: 'Tipos de chat' });
+      await expect(tabs.getByRole('tab')).toHaveText([/Agentes$/, /Grupos$/, /Personas$/]);
+      await expect(tabs.getByRole('tab', { name: 'Agentes' })).toHaveAttribute('aria-selected', 'true');
+      await expect(tabs.getByRole('tab', { name: 'Personas, 2 sin leer' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Anclados' })).toBeVisible();
 
       // The last row stays above the bar.
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
@@ -164,15 +170,55 @@ test.describe('phone', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
+    await page.getByRole('tab', { name: /^Personas/ }).click();
     await page.getByRole('button', { name: 'Abrir la conversación con Juan Fonseca' }).click();
     await expect(page.getByTestId('phone-tab-bar')).toBeHidden();
     await page.getByRole('button', { name: 'Volver a las carpetas' }).click();
     await expect(page.getByTestId('phone-tab-bar')).toBeVisible();
+    await expect(page.getByRole('tab', { name: /^Personas/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('tabs: arrow keys, remembered choice, scroll position and search in the three', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await open(page);
+    const tab = (name: RegExp) => page.getByRole('tab', { name });
+    for (const name of [/^Agentes/, /^Grupos/, /^Personas/]) {
+      const box = (await tab(name).boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.x + box.width).toBeLessThanOrEqual(360);
+    }
+
+    // Back from a chat: same scroll position.
+    await page.evaluate(() => window.scrollTo(0, 220));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(220);
+    await page.getByRole('button', { name: 'Abrir el chat con Mark' }).click();
+    await page.getByRole('button', { name: 'Volver a las carpetas' }).click();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(220);
+
+    await tab(/^Agentes/).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(tab(/^Grupos/)).toBeFocused();
+    await expect(page.getByRole('tabpanel', { name: 'Grupos' }).getByText('SISTEMAS')).toBeVisible();
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await expect(tab(/^Personas/)).toHaveAttribute('aria-selected', 'true');
+    await shot(page, 'phone-tab-people');
+    await page.reload();
+    await expect(tab(/^Personas/)).toHaveAttribute('aria-selected', 'true');
+
+    // «s» is in names of the three kinds.
+    await page.getByLabel('Buscar personas, grupos o asistentes').fill('s');
+    for (const name of ['Agentes', 'Grupos', 'Personas']) await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    await expect(page.getByRole('tablist')).toHaveCount(0);
+    await shot(page, 'phone-search');
+    await page.getByRole('button', { name: 'Limpiar' }).click();
+    await expect(tab(/^Personas/)).toHaveAttribute('aria-selected', 'true');
   });
 
   test('the bar stays in the main page of every tab', async ({ page }) => {
     await open(page);
     for (const { path, tab } of [
+      { path: '/process', tab: 'header-inicio' },
       { path: '/process/proyectos', tab: 'header-proyectos' },
       { path: '/process/reuniones', tab: 'header-reuniones' },
       { path: '/process/correo', tab: 'header-correo' },
@@ -180,7 +226,7 @@ test.describe('phone', () => {
       await page.getByTestId('phone-tab-bar').getByTestId(tab).click();
       await expect(page).toHaveURL(new RegExp(`${path}$`));
       const bar = page.getByTestId('phone-tab-bar');
-      await expect(bar.getByRole('link')).toHaveCount(4);
+      await expect(bar.getByRole('link')).toHaveCount(5);
       await expect(bar.locator('[aria-current=page]')).toHaveCount(1);
       await expect(bar.getByTestId(tab)).toHaveAttribute('aria-current', 'page');
       await expect(page.locator('header.app-header').getByTestId(tab)).toHaveCount(0);

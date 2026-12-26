@@ -838,7 +838,7 @@ export default function SalesInlineForm({ companyId, onDone, editDocEntry, initi
         </Group>
       </div>
 
-      <Group justify="flex-end" style={{ position: 'sticky', bottom: 0, zIndex: 5, background: 'var(--mantine-color-body)', paddingTop: 8, paddingBottom: 8, borderTop: '1px solid var(--mantine-color-default-border)' }}>
+      <Group justify="flex-end" style={{ position: 'sticky', bottom: 'var(--phone-tab-bar-h, 0px)', zIndex: 5, background: 'var(--mantine-color-body)', paddingTop: 8, paddingBottom: 8, borderTop: '1px solid var(--mantine-color-default-border)' }}>
         {editing ? (
           <Button leftSection={<IconSend size={16} />} onClick={submit} loading={saving} disabled={!cardCode}>
             Guardar cambios del borrador

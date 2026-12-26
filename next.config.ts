@@ -128,6 +128,8 @@ function carpetasReactCompiler(carpetas: string[]): string[] {
 }
 
 const nextConfig: NextConfig = {
+  // Development only: the floating badge of Next covered the first tab of the phone bar (errors still show).
+  devIndicators: false,
   ...rewritesPruebas,
   generateBuildId: async () => appBuildId,
   /*

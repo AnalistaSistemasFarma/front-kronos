@@ -25,6 +25,12 @@
   display: none;
 }
 
+@media print {
+  .bar {
+    display: none;
+  }
+}
+
 .tab {
   flex: 1 1 0;
   min-width: 0;
