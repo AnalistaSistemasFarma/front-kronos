@@ -37,17 +37,22 @@ const sgcSecurityHeaders = [
 // (/api/health/version) para detectar que hay una versión nueva desplegada.
 const appBuildId = `${(process.env.GITHUB_SHA ?? 'local').slice(0, 12)}-${Date.now().toString(36)}`;
 
-// Testing server: SYNERLINK_ENTORNO=pruebas in its .env (see lib/entorno). Browsers ask for /favicon.ico by themselves
-// (and app/favicon.ico is always declared), so there it is sent to the amber icon that says TEST.
-// In production the variable does not exist and that rule is not defined.
+// Entorno de pruebas (.230): SYNERLINK_ENTORNO=pruebas en su .env (ver lib/entorno).
+// Los navegadores piden /favicon.ico por su cuenta (y app/favicon.ico se declara
+// siempre), así que en pruebas se reescribe al ícono ámbar «TEST». En producción la
+// variable no existe y la config queda idéntica (no se define `rewrites`).
 const esEntornoPruebas = (process.env.SYNERLINK_ENTORNO ?? '').trim().toLowerCase() === 'pruebas';
-const testingRewrites = esEntornoPruebas ? [{ source: '/favicon.ico', destination: '/icons/pruebas/favicon-pruebas.png' }] : [];
-/*
- * Brand of the installation: middleware.ts marks the request and these RELATIVE rules send it to the route. A rewrite made in the
- * middleware needs an absolute URL. Behind a proxy, or with `next start -H 127.0.0.1`, its host or protocol differs from the one
- * of the server, and Next.js then calls it over the network as if it were another site.
- */
-const rewrites: NextConfig['rewrites'] = async () => ({ beforeFiles: [...brandRewrites(), ...testingRewrites], afterFiles: [], fallback: [] });
+const rewritesPruebas: Pick<NextConfig, 'rewrites'> = esEntornoPruebas
+  ? {
+      async rewrites() {
+        return {
+          beforeFiles: [{ source: '/favicon.ico', destination: '/icons/pruebas/favicon-pruebas.png' }],
+          afterFiles: [],
+          fallback: [],
+        };
+      },
+    }
+  : {};
 
 /*
  * Fases del React Compiler (ver `experimental.reactCompiler`). Cada carpeta va
@@ -123,8 +128,18 @@ function carpetasReactCompiler(carpetas: string[]): string[] {
 }
 
 const nextConfig: NextConfig = {
-  rewrites,
+  ...rewritesPruebas,
   generateBuildId: async () => appBuildId,
+  /*
+   * Brand of the installation: middleware.ts marks the request and these RELATIVE rules send it to the route. A rewrite made in
+   * the middleware needs an absolute URL. Behind a proxy, or with `next start -H 127.0.0.1`, its host or protocol differs from the
+   * one of the server, and Next.js then calls it over the network as if it were another site.
+   */
+  async rewrites() {
+    const testing = await rewritesPruebas.rewrites?.();
+    const first = testing && !Array.isArray(testing) ? (testing.beforeFiles ?? []) : [];
+    return { beforeFiles: [...brandRewrites(), ...first], afterFiles: [], fallback: [] };
+  },
   async headers() {
     return [
       { source: '/process/sgc-documental/:path*', headers: sgcSecurityHeaders },
