@@ -8896,7 +8896,7 @@ summary {
 .app-offline-notice {
   position: fixed;
   left: 50%;
-  bottom: calc(12px + env(safe-area-inset-bottom));
+  bottom: calc(12px + var(--phone-tab-bar-h, env(safe-area-inset-bottom, 0px)));
   transform: translateX(-50%);
   z-index: 4000;
   max-width: calc(100vw - 24px);
@@ -9150,10 +9150,10 @@ body.dashboard-chat-docked .app-page-shell {
 .dashboard-ai-dock--sheet {
   left: 0;
   right: 0;
-  bottom: 0;
+  bottom: var(--phone-tab-bar-h, 0px);
   border-top: 1px solid var(--app-border, var(--mantine-color-default-border));
   border-radius: 16px 16px 0 0;
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: var(--page-safe-bottom);
 }
 .dashboard-ai-dock__header {
   border-bottom: 1px solid var(--app-border, var(--mantine-color-default-border));
@@ -9315,6 +9315,8 @@ body.dashboard-chat-docked .app-page-shell {
    components/layout/PhoneTab.tsx). Colors come from the person's theme; the accent is lightened in
    dark mode so it reads as text and carries a dark glyph. */
 html {
+  /* Safe area below a bar fixed at the bottom of a page: none while the phone tab bar is under it. */
+  --page-safe-bottom: env(safe-area-inset-bottom, 0px);
   --phone-accent: var(--app-accent, #2563eb);
   --phone-on-accent: #ffffff;
 }
@@ -9425,10 +9427,18 @@ html.dark {
 @media (max-width: 767px) {
   html.phone-tab-bar:not(.chat-inmersivo):not(.teclado-abierto) {
     --phone-tab-bar-h: calc(59px + env(safe-area-inset-bottom, 0px));
+    --page-safe-bottom: 0px;
   }
 
   html.phone-tab-bar:not(.chat-inmersivo):not(.teclado-abierto) body {
     padding-bottom: var(--phone-tab-bar-h);
+  }
+
+  /* A page shell inside the layout shell (module list, agent audit, org chart): the header room is
+     reserved once. Same fix as the chat list above. */
+  .app-page-shell .app-page-shell {
+    padding-top: 0;
+    min-height: 0;
   }
 
   /* A focused field or a link to a section must not end under the bar. */

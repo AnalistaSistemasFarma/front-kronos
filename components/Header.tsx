@@ -444,6 +444,8 @@ export default function Header() {
               <NotificationBell />
               {!tabBar && (
                 <ActionIcon
+                  // Phones: hidden also before the bar mounts, so it does not flash.
+                  visibleFrom='sm'
                   variant='subtle'
                   color='gray'
                   onClick={toggleTheme}
