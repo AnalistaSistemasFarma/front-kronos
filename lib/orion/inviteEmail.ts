@@ -7,16 +7,17 @@
  *
  * Remitente: notificador@gsslatam.com (forzado).
  */
+import { brandName, brandText } from '../brand/config';
 
 /** Logo de GSS servido por Kronos (public/portal-th/logo-gss.png), igual que el portal TH. */
 const GSS_LOGO_PATH = '/portal-th/logo-gss.png';
 /** Remitente corporativo GSS — no usar farmalogica. */
 const FROM_EMAIL = 'notificador@gsslatam.com';
-const FROM_DISPLAY = `GSS LATAM <${FROM_EMAIL}>`;
+const FROM_DISPLAY = `${brandText('GSS LATAM')} <${FROM_EMAIL}>`;
 
-const BRAND = 'SynerLink';
-const PRODUCT = 'GSS Firma';
-const COMPANY = 'Grupo Shared Services LATAM';
+const BRAND = brandName();
+const PRODUCT = brandText('GSS Firma');
+const COMPANY = brandText('Grupo Shared Services LATAM');
 const ACCENT = '#0f3d68';
 const HEADING = '#1e1b4b';
 
@@ -215,7 +216,7 @@ export async function sendExternalSignerInviteEmail(params: {
   const fromEmail =
     fromOverride.endsWith('@gsslatam.com') ? fromOverride : FROM_EMAIL;
   const fromDisplay =
-    fromEmail === FROM_EMAIL ? FROM_DISPLAY : `GSS LATAM <${fromEmail}>`;
+    fromEmail === FROM_EMAIL ? FROM_DISPLAY : `${brandText('GSS LATAM')} <${fromEmail}>`;
 
   const inviteUrl = String(params.inviteUrl || '').trim();
   if (!inviteUrl) {

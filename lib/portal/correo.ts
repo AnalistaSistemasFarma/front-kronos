@@ -6,6 +6,7 @@
  * un mailer ni un SMTP: uno más sería otra cosa que se cae por su cuenta y que
  * hay que configurar en cada entorno.
  */
+import { brandEmailLogo } from '../brand/email';
 import { CODIGO_VIGENCIA_MINUTOS } from './config';
 
 const LOGO_POR_DEFECTO = 'https://farmalogica.com.co/imagenes/logos/logo20.png';
@@ -31,7 +32,7 @@ export async function enviarCodigo(correo: string, codigo: string): Promise<void
       // una sola fila para que quede grande y separado del resto del texto.
       table: [{ 'Código de ingreso': codigo }],
       outro: `El código vence en ${CODIGO_VIGENCIA_MINUTOS} minutos y sirve una sola vez. Si usted no lo pidió, ignore este mensaje: sin el código nadie puede entrar con su correo.`,
-      logoUrl: process.env.PORTAL_TH_LOGO || LOGO_POR_DEFECTO,
+      logoUrl: brandEmailLogo(process.env.PORTAL_TH_LOGO || LOGO_POR_DEFECTO),
     }),
     signal: AbortSignal.timeout(20000),
   });

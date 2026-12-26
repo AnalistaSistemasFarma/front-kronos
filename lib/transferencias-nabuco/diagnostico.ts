@@ -6,6 +6,7 @@
  * token completo (Authorization → 'Bearer eyJ…(oculto, N caracteres)'). `sanitizarDiagnostico`
  * reemplaza además cualquier secreto conocido que se haya colado en textos libres.
  */
+import { brandName, brandText } from '../brand/config';
 
 export type EtapaDiagnostico = 'validacion' | 'red' | 'autenticacion' | 'envio' | 'respuesta' | 'sap' | 'interno';
 
@@ -110,7 +111,7 @@ export function esTimeout(codigo: string): boolean {
 /** Mensaje y sugerencia para un código de red. */
 export function clasificarRed(codigo: string, host: string, timeoutMs?: number): { mensaje: string; sugerencia: string } {
   if (codigo === 'ENOTFOUND' || codigo === 'EAI_AGAIN') {
-    return { mensaje: `No se pudo resolver el nombre ${host} (DNS, ${codigo}).`, sugerencia: 'Revise que el host de la URL esté bien escrito y que el servidor de SynerLink tenga DNS/salida a Internet hacia ese dominio.' };
+    return { mensaje: `No se pudo resolver el nombre ${host} (DNS, ${codigo}).`, sugerencia: brandText('Revise que el host de la URL esté bien escrito y que el servidor de SynerLink tenga DNS/salida a Internet hacia ese dominio.') };
   }
   if (codigo === 'ECONNREFUSED') {
     return { mensaje: `${host} rechazó la conexión (ECONNREFUSED).`, sugerencia: 'El puerto está cerrado o el servicio de Nabuco está caído. Verifique el puerto de la URL (pruebas usa :90 por HTTP) y que el API esté arriba.' };
@@ -125,9 +126,9 @@ export function clasificarRed(codigo: string, host: string, timeoutMs?: number):
     };
   }
   if (/^(CERT_|UNABLE_TO_VERIFY|SELF_SIGNED|DEPTH_ZERO|ERR_TLS|ERR_SSL|EPROTO)/.test(codigo)) {
-    return { mensaje: `Falló la validación TLS con ${host} (${codigo}).`, sugerencia: 'El certificado del servidor no es válido para Node (vencido, autofirmado o cadena incompleta). Use la URL con certificado válido o pida a Nabuco corregirlo; SynerLink no desactiva la validación TLS hacia Nabuco.' };
+    return { mensaje: `Falló la validación TLS con ${host} (${codigo}).`, sugerencia: brandText('El certificado del servidor no es válido para Node (vencido, autofirmado o cadena incompleta). Use la URL con certificado válido o pida a Nabuco corregirlo; SynerLink no desactiva la validación TLS hacia Nabuco.') };
   }
-  return { mensaje: `Error de red al llamar a ${host} (${codigo}).`, sugerencia: 'Revise la URL, el puerto y la conectividad desde el servidor de SynerLink.' };
+  return { mensaje: `Error de red al llamar a ${host} (${codigo}).`, sugerencia: brandText('Revise la URL, el puerto y la conectividad desde el servidor de SynerLink.') };
 }
 
 // ---------------------------------------------------------------------------------- HTTP
@@ -145,7 +146,7 @@ export function clasificarHttp(status: number, contexto: ContextoHttp, mensajeNa
         sugerencia: 'Usuario, contraseña u org incorrectos. Verifique mayúsculas y la org (suele ser 0 o 1: pruebe la otra).',
       };
     }
-    return { mensaje: `Nabuco rechazó el token en ${donde} (HTTP ${status}).${textoNabuco}`, sugerencia: 'Token vencido o sin permiso: SynerLink ya pidió un token nuevo y reintentó una vez. Si persiste, el usuario de Nabuco no tiene permiso sobre solicitudes de alistamiento.' };
+    return { mensaje: `Nabuco rechazó el token en ${donde} (HTTP ${status}).${textoNabuco}`, sugerencia: brandText('Token vencido o sin permiso: SynerLink ya pidió un token nuevo y reintentó una vez. Si persiste, el usuario de Nabuco no tiene permiso sobre solicitudes de alistamiento.') };
   }
   if (status === 400 || status === 422) {
     return { mensaje: `Nabuco rechazó los datos en ${donde} (HTTP ${status}).${textoNabuco}`, sugerencia: contexto === 'autenticacion' ? 'El cuerpo {usr, pwd, org} no tiene el formato esperado (revise la org).' : 'Payload inválido: revise el mensaje de Nabuco y el mapeo (campos obligatorios, tipos, códigos de producto/bodega).' };
@@ -278,7 +279,7 @@ export function diagnosticoSap(e: { message?: string; status?: number; detail?: 
 
 export function diagnosticoInterno(e: unknown, inicio = Date.now()): DiagnosticoNabuco {
   const m = e instanceof Error ? e.message : String(e);
-  return { ok: false, etapa: 'interno', mensaje: `Error interno de SynerLink: ${m}`, detalle: e instanceof Error ? e.name : undefined, ...base(inicio) };
+  return { ok: false, etapa: 'interno', mensaje: `Error interno de ${brandName()}: ${m}`, detalle: e instanceof Error ? e.name : undefined, ...base(inicio) };
 }
 
 // ---------------------------------------------------------------------------------- error y persistencia

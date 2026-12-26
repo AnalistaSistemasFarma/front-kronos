@@ -57,6 +57,7 @@ import SgcTrainingFlagCard from './SgcTrainingFlagCard';
 import SgcCurrentDraftCard from './SgcCurrentDraftCard';
 import SgcDocumentLayoutCard from './SgcDocumentLayoutCard';
 import { draftEditorHref } from '../../../lib/sgc/draft/view';
+import { brandName } from '../../../lib/brand/config';
 
 /**
  * Vista interna de una solicitud documental y de una «Tarea documental».
@@ -316,7 +317,7 @@ export default function SgcRequestView({ mode, id }: SgcRequestViewProps) {
                     `Nueva Nota en la Solicitud documental #${request.id} - ${request.subject}`,
                     emails.join('; '),
                     [{ 'ID de la Solicitud': request.id, 'Nombre del documento': request.subject, Proceso: request.flow.name, Empresa: request.company, Nota: body }],
-                    `Este es un mensaje automático del módulo Documentos de SynerLink. Se ha agregado una nueva nota a la solicitud #${request.id}.`,
+                    `Este es un mensaje automático del módulo Documentos de ${brandName()}. Se ha agregado una nueva nota a la solicitud #${request.id}.`,
                     'https://farmalogica.com.co/imagenes/logos/logo20.png',
                     []
                   ).catch(() => undefined);

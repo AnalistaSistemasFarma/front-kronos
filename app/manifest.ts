@@ -1,6 +1,8 @@
 import { shareTargetManifest } from '../lib/chat/compartir-share-target';
 import type { MetadataRoute } from 'next';
 import { ICONOS_PRUEBAS, esEntornoPruebas } from '../lib/entorno';
+import { brandColor } from '../lib/brand/colors';
+import { instanceBrand } from '../lib/brand/config';
 
 const ICONOS_PRUEBAS_MANIFEST: MetadataRoute.Manifest['icons'] = [
   { src: ICONOS_PRUEBAS.png192, sizes: '192x192', type: 'image/png', purpose: 'any' },
@@ -9,6 +11,17 @@ const ICONOS_PRUEBAS_MANIFEST: MetadataRoute.Manifest['icons'] = [
 
 export default function manifest(): MetadataRoute.Manifest {
   const base = manifestBase();
+  // Another company's installation. The icon paths are the same: middleware.ts serves its images.
+  const brand = instanceBrand();
+  if (brand) {
+    return {
+      ...base,
+      name: brand.name,
+      short_name: brand.shortName,
+      description: brand.description || base.description,
+      theme_color: brandColor('#0078D4'),
+    };
+  }
   // Solo en el servidor de pruebas (SYNERLINK_ENTORNO=pruebas, ver lib/entorno).
   if (!esEntornoPruebas()) return base;
   return { ...base, name: 'SynerLink TEST', short_name: 'SynerLink TEST', icons: ICONOS_PRUEBAS_MANIFEST };

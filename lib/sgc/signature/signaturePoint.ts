@@ -1,5 +1,6 @@
 import type { SgcSignatureMeaning } from '../flows/definition';
 import { SGC_SIGNATURE_LABELS } from '../flows/definition';
+import { brandText } from '../../brand/config';
 
 /**
  * PUNTO DE FIRMA del SGC en cada cupo de una tarea (Sprint 2 → Sprint 3).
@@ -30,7 +31,7 @@ export const SGC_SIGNATURE_STATUS_LABELS: Record<SgcSignatureStatus, string> = {
 };
 
 export const SGC_SIGNATURE_NOTICE =
-  'Para aprobar este paso se firma electrónicamente: confirme su contraseña de SynerLink, el significado y el motivo. Queda el sello de tiempo del servidor y la huella del contenido que firma.';
+  brandText('Para aprobar este paso se firma electrónicamente: confirme su contraseña de SynerLink, el significado y el motivo. Queda el sello de tiempo del servidor y la huella del contenido que firma.');
 
 export interface SgcSignaturePoint {
   signatureStatus: SgcSignatureStatus;

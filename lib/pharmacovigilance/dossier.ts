@@ -1,5 +1,6 @@
 import { caseStatusOf, classificationOf, eventTitle, type CaseEvent } from './cases';
 import type { DossierBrand } from './dossierBrand';
+import { brandName } from '../brand/config';
 
 /**
  * Case dossier («Expediente») as printable HTML (A4). Pure and fully escaped: every value
@@ -293,7 +294,7 @@ export function buildDossierHtml(d: DossierInput): string {
   </div>
   <aside class="side-card">
     <div class="company">${escapeHtml(companyLabel)}</div>
-    <div class="meta-row"><span class="k">Empresa en SynerLink</span><span class="v">${escapeHtml(d.company)}</span></div>
+    <div class="meta-row"><span class="k">Empresa en ${brandName()}</span><span class="v">${escapeHtml(d.company)}</span></div>
     <div class="meta-row"><span class="k">Fecha de recepción</span><span class="v">${escapeHtml(formatBogota(d.receivedAt))}</span></div>
     ${responsible}
   </aside>
@@ -308,7 +309,7 @@ ${renderSections(d) || '<p>Sin datos del reporte.</p>'}
     <div class="confidential">Confidencial — no redistribuir fuera del equipo de farmacovigilancia.</div>
     Expediente generado el ${escapeHtml(formatBogota(d.generatedAt))} por ${escapeHtml(d.generatedBy)}.
   </div>
-  <div>${escapeHtml(companyLabel)} · SynerLink</div>
+  <div>${escapeHtml(companyLabel)} · ${brandName()}</div>
 </footer>
 </body></html>`;
 }

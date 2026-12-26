@@ -72,6 +72,7 @@ import { PanelRespuestas, PreviaDeMaterialFormulario, SelectorFormulario, VisorF
 import TopEstudiantes from './TopEstudiantes';
 import PreguntasMaterial from '../formacion/PreguntasMaterial';
 import MiniaturaVideo from '../formacion/MiniaturaVideo';
+import { brandText } from '../../lib/brand/config';
 
 /**
  * FORMACIÓN — sección "tipo Moodle" al final del portal de Talento Humano.
@@ -1918,7 +1919,7 @@ export function VistaCursoFormador({
                       ? 'PDF, Word, Excel, PowerPoint o imagen. Los PDF se leen página por página dentro del curso.'
                       : tipoNuevo === 'LINK'
                         ? 'Un enlace externo (por ejemplo, un video de YouTube o una página). Se abre en otra pestaña.'
-                        : 'Una evaluación o encuesta propia de SynerLink, o importada de Microsoft Forms.'}
+                        : brandText('Una evaluación o encuesta propia de SynerLink, o importada de Microsoft Forms.')}
                 </Text>
                 <TextInput
                   label='Título de la clase'

@@ -4,6 +4,7 @@
  * Source: Nexo GSS repository (folder api-sap) (CONTRATO.md, docs/GUIA.md, deploy/INSTRUCTIVO.md, deploy/PRUEBAS.md).
  * If the API changes its routes or entities, update them here.
  */
+import { brandName, brandText } from '../../lib/brand/config';
 
 export const PROMISES = [
   {
@@ -25,14 +26,14 @@ export const PROMISES = [
 
 export const FLOW = [
   { key: 'user', title: 'Proveedor o cliente', sub: 'Entra al portal de terceros' },
-  { key: 'app', title: 'Portal / SynerLink', sub: 'Firma un token por consulta' },
+  { key: 'app', title: brandText('Portal / SynerLink'), sub: 'Firma un token por consulta' },
   { key: 'api', title: 'Nexo GSS', sub: 'Revisa el permiso y limita la consulta' },
   { key: 'sap', title: 'SAP', sub: 'Directo o copia SQL (espejo)' },
 ] as const;
 
 export const CONSUMERS = [
   { name: 'Portal de terceros', scope: 'documents:read', detail: 'Órdenes, facturas, pagos y demás documentos del socio que inició sesión.' },
-  { name: 'SynerLink', scope: 'suppliers:search', detail: 'Solo busca socios de negocio (por NIT o nombre). No lee documentos.' },
+  { name: brandName(), scope: 'suppliers:search', detail: 'Solo busca socios de negocio (por NIT o nombre). No lee documentos.' },
   {
     name: 'Informes México',
     scope: 'usuario de reportes',
@@ -201,7 +202,7 @@ export const STAGES = [
   {
     key: 'pruebas',
     title: 'Pruebas',
-    detail: 'Nexo corre en pruebas y lee la base OLP (.230) por el Service Layer. Desarrollo prueba con el portal, SynerLink y los reportes.',
+    detail: brandText('Nexo corre en pruebas y lee la base OLP (.230) por el Service Layer. Desarrollo prueba con el portal, SynerLink y los reportes.'),
     tone: 'info' as const,
     chip: 'En curso',
   },

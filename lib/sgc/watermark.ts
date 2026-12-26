@@ -1,4 +1,5 @@
 import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib';
+import { brandName, brandText } from '../brand/config';
 
 /**
  * Marca de agua de "copia controlada" del visor del SGC.
@@ -185,7 +186,7 @@ export async function stampControlledCopy(pdfBytes: Uint8Array, info: SgcWaterma
     target.drawText(text, { x: em.x + 4, y: em.y + em.height / 2 - size / 2 + 1, size, font, color: rgb(0.1, 0.12, 0.16) });
   }
 
-  pdf.setProducer('SynerLink — SGC documental (copia controlada)');
+  pdf.setProducer(brandText('SynerLink — SGC documental (copia controlada)'));
   return pdf.save();
 }
 
@@ -213,7 +214,7 @@ export function buildUncontrolledCopyLines(info: SgcUncontrolledCopyInfo): { dia
     `Vence ${formatBogotaDateTime(info.expiresAt).slice(0, 10)}`,
     `${info.mode === 'descarga' ? 'Descargada' : 'Impresa'} ${formatBogotaDateTime(info.at)} (hora Colombia)`,
   ].join(' · ');
-  const header = `COPIA NO CONTROLADA: la compañía no responde por su contenido ni por sus cambios. Consulte siempre la versión vigente en SynerLink.${info.destination ? ` Destino: ${info.destination}.` : ''}`;
+  const header = `COPIA NO CONTROLADA: la compañía no responde por su contenido ni por sus cambios. Consulte siempre la versión vigente en ${brandName()}.${info.destination ? ` Destino: ${info.destination}.` : ''}`;
   return { diagonal: 'COPIA NO CONTROLADA', footer: toWinAnsiSafe(footer), header: toWinAnsiSafe(header) };
 }
 
@@ -246,7 +247,7 @@ export async function stampUncontrolledCopy(pdfBytes: Uint8Array, info: SgcUncon
       page.drawText(text, { x: 12, y, size: fs, font: small, color, opacity: 0.9 });
     }
   }
-  pdf.setProducer('SynerLink — SGC documental (copia NO controlada)');
+  pdf.setProducer(brandText('SynerLink — SGC documental (copia NO controlada)'));
   return pdf.save();
 }
 
@@ -284,6 +285,6 @@ export async function stampSheetPreview(pdfBytes: Uint8Array, info: { fileName: 
     while (fs > 4 && small.widthOfTextAtSize(footer, fs) > width - 24) fs -= 0.5;
     page.drawText(footer, { x: 12, y: 8, size: fs, font: small, color: rgb(0.1, 0.3, 0.6), opacity: 0.9 });
   }
-  pdf.setProducer('SynerLink — SGC documental (vista previa, no controlada)');
+  pdf.setProducer(brandText('SynerLink — SGC documental (vista previa, no controlada)'));
   return pdf.save();
 }

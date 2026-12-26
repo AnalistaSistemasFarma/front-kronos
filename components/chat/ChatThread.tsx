@@ -93,6 +93,7 @@ import { DeleteMessageModal, DeletedMessageContent, InlineMessageEditor, Message
 import { messageActions, noticeLabel } from '../../lib/chat/message-edit-rules';
 import { AGENT_INITIATED_BADGE } from '../../lib/chat/agent-initiated-rules';
 import { groupPositions, type GroupPosition } from '../../lib/chat/message-grouping';
+import { brandName } from '../../lib/brand/config';
 
 /**
  * GIF o STICKER de un mensaje (2026-10-20). La imagen sale SIEMPRE de la
@@ -791,7 +792,7 @@ function AvisoPrivacidadPersonas() {
     >
       <Group gap='xs' wrap='nowrap' align='flex-start' justify='space-between'>
         <Text size='xs'>
-          Los mensajes de SynerLink pueden ser revisados por el área de Sistemas conforme a la
+          Los mensajes de {brandName()} pueden ser revisados por el área de Sistemas conforme a la
           política de tratamiento de datos.
         </Text>
         <Button size='compact-xs' variant='light' onClick={entendido} style={{ flexShrink: 0 }}>

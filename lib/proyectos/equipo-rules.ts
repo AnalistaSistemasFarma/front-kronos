@@ -20,6 +20,7 @@
  */
 import { isKnownProfile } from '../chat/projects-rules';
 import type { ProjectRole } from '../chat/projects-rules';
+import { brandText } from '../brand/config';
 
 /* ───────────────────────────── Catálogo ───────────────────────────── */
 
@@ -28,7 +29,7 @@ export type HerramientaEquipo = (typeof HERRAMIENTAS_EQUIPO)[number];
 
 export const HERRAMIENTA_INFO: Record<HerramientaEquipo, { label: string; description: string }> = {
   archivos: { label: 'Leer el proyecto', description: 'Archivos, vinculados y cronograma del proyecto.' },
-  trabajo: { label: 'Escribir borradores', description: 'Documentos en su carpeta de trabajo. No escribe en SynerLink ni en SAP.' },
+  trabajo: { label: 'Escribir borradores', description: brandText('Documentos en su carpeta de trabajo. No escribe en SynerLink ni en SAP.') },
   web: { label: 'Navegar en internet', description: 'Buscar y leer páginas web públicas. Nunca envía datos de la empresa.' },
   conectores: { label: 'Consultar sistemas', description: 'Conectores de SOLO LECTURA del perfil del proyecto (por ejemplo, SAP).' },
 };

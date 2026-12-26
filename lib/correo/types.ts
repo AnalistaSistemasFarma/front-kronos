@@ -1,4 +1,5 @@
 /** Tipos compartidos del módulo Correo (servidor y navegador). */
+import { brandText } from '../brand/config';
 
 export interface Direccion {
   nombre: string;
@@ -205,7 +206,7 @@ export type AlertaFila =
 
 export const ALERTA_TEXTO: Record<AlertaFila, string> = {
   DUPLICADO: 'Ya está vinculado a una solicitud',
-  SIN_USUARIO: 'El remitente no tiene usuario en SynerLink: elija el solicitante',
+  SIN_USUARIO: brandText('El remitente no tiene usuario en SynerLink: elija el solicitante'),
   EXTERNO: 'Remitente externo (fuera de los dominios del grupo)',
   AUTOSOLICITUD: 'Usted quedaría como solicitante: quien crea no puede cerrar',
   SIN_PROCESO: 'Elija el proceso',

@@ -7,6 +7,7 @@ import type { SgcNotifier } from '../notifications';
 import type { SgcCompanyAccess } from '../permissions';
 import type { SgcActor, SgcDb } from './catalogs';
 import { canViewDocument, listVisibleDocuments } from './documents';
+import { brandName, brandText } from '../../brand/config';
 
 /**
  * SOLICITUD DE ACCESO a un documento de otra área (Sprint 5).
@@ -120,7 +121,7 @@ export async function createAccessRequest(
   }
   const quality = (await qualityEmails(db, access.idCompany)).filter((e) => e !== email);
   if (quality.length) {
-    await notifier([{ emails: quality, payload: { title: 'Solicitud de acceso a documento · SynerLink', body: `${email} pide consultar ${code}: ${justification}`.slice(0, 300), url: `${ACCESS_URL}?empresa=${access.idCompany}`, tag: `sgc-acceso-${saved.id_access_request}` } }]).catch((e) => console.error('[sgc/notificaciones]', e));
+    await notifier([{ emails: quality, payload: { title: brandText('Solicitud de acceso a documento · SynerLink'), body: `${email} pide consultar ${code}: ${justification}`.slice(0, 300), url: `${ACCESS_URL}?empresa=${access.idCompany}`, tag: `sgc-acceso-${saved.id_access_request}` } }]).catch((e) => console.error('[sgc/notificaciones]', e));
   }
   return { idAccessRequest: saved.id_access_request, message: 'Solicitud registrada. Aseguramiento de Calidad la revisará y le notificará la decisión.' };
 }
@@ -232,7 +233,7 @@ export async function decideAccessRequest(
     {
       emails: [lower(req.requester_email)],
       payload: {
-        title: `Solicitud de acceso ${approve ? 'aprobada' : 'rechazada'} · SynerLink`,
+        title: `Solicitud de acceso ${approve ? 'aprobada' : 'rechazada'} · ${brandName()}`,
         body: `${req.requested_code}: ${reason}`.slice(0, 300),
         url: approve && req.document ? `/process/sgc-documental/documentos/${req.document.id_document}?empresa=${req.id_company}` : `${ACCESS_URL}?empresa=${req.id_company}`,
         tag: `sgc-acceso-${req.id_access_request}`,

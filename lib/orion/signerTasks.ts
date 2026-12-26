@@ -16,6 +16,7 @@ import {
 } from './signerAuthMarkers';
 import { ensureOrionSignerWorkflowTemplates } from './workflowTemplates';
 import { isRequestClosedForOrion } from './internalTasks';
+import { brandText } from '../brand/config';
 
 export {
   buildOrionFileTaskMarker,
@@ -425,7 +426,7 @@ export async function syncOrionSignerTasks(
     tasksClosed += await cancelOpenSignerTasks(
       pool,
       params.requestId,
-      `${marker} Documento rechazado en GSS Firma (Orion).`.trim(),
+      `${marker} Documento rechazado en ${brandText('GSS Firma')} (Orion).`.trim(),
       fileId
     );
   } else if (documentReturned) {

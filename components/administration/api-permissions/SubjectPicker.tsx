@@ -40,6 +40,7 @@ import { isPersonEmail } from '@/lib/api-permissions/subject-rules';
 import { InsetGroup, SwitchRow, TonePill } from './InsetList';
 import s from './apiPermissions.module.css';
 import type { ExternalSystemItem, PortalTerceroItem, SynerlinkUserItem } from './types';
+import { brandName, brandText } from '../../../lib/brand/config';
 
 export interface SubjectValue {
   ref: string;
@@ -392,13 +393,13 @@ function UserPicker({ value, onChange, usedBy, isDark }: Props) {
   return (
     <div className={s.rowStack}>
       <label className={s.rowLabel} htmlFor={id}>
-        Usuario de SynerLink
+        Usuario de {brandName()}
       </label>
       {!searching && value ? (
         <ChosenRow
           icon={<UserAvatar id={value.ref} name={value.label} isDark={isDark} />}
           title={value.label}
-          sub='Usuario de SynerLink'
+          sub={brandText('Usuario de SynerLink')}
           warning={usedWarning(usedBy, value.ref)}
           onChange={() => setSearching(true)}
           changeLabel='Cambiar el usuario'
@@ -413,7 +414,7 @@ function UserPicker({ value, onChange, usedBy, isDark }: Props) {
             onChange={setQuery}
             onCancel={value ? () => setSearching(false) : undefined}
           />
-          <div className={s.pickList} role='radiogroup' aria-label='Usuarios activos de SynerLink'>
+          <div className={s.pickList} role='radiogroup' aria-label={brandText('Usuarios activos de SynerLink')}>
             <SearchStates
               state={state}
               onRetry={retry}

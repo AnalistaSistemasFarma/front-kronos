@@ -89,6 +89,7 @@ import { usePasswordPolicyRules } from '@/components/auth/usePasswordPolicyRules
 import ApiPermissionsPanel from '@/components/administration/api-permissions/ApiPermissionsPanel';
 import DataCatalogPanel from '@/components/data-catalog/DataCatalogPanel';import { isPermisosAgentesMarkerSubprocess, PERMISOS_AGENTES_MARKER_DESCRIPTION } from '@/lib/proyectos/permisos-agentes-rules';
 import { sendMessage } from '../../../../../components/email/utils/sendMessage';
+import { brandName, brandText, instanceBrand } from '../../../../../lib/brand/config';
 
 const AVATAR_COLORS = ['blue', 'teal', 'violet', 'indigo', 'cyan', 'grape', 'orange'] as const;
 
@@ -540,25 +541,26 @@ function UserManagement() {
     }
 
     try {
-      const message = `Credenciales SynerLink  ${formData?.name}`;
+      const message = `Credenciales ${brandName()}  ${formData?.name}`;
       const emails = recipients;
+      const appAddress = instanceBrand() ? window.location.origin : 'https://groupsharedservices.farmalogica.com:8445';
 
       const table: Array<Record<string, string | number | undefined>> = [
         {
           'Usuario': formData?.email,
           'Contraseña': formData?.password,
-          'Enlace de Acceso': `<a href="https://groupsharedservices.farmalogica.com:8445/login">https://groupsharedservices.farmalogica.com:8445/login</a>`,
+          'Enlace de Acceso': `<a href="${appAddress}/login">${appAddress}/login</a>`,
         },
       ];
 
-      const outro = `Te confirmamos que tu acceso a SynerLink ya está activo con tus nuevas credenciales. Si tienes algún inconveniente al ingresar, registra un caso en la Mesa de Ayuda a través del siguiente enlace: <a href="https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=kZrxWHFYXkCtzFtukGuz9Vc3GKrCGIpKi4GcZ3rlRP1UMEtFQjZYWkVTQllJMVMwNTNZRlRCWTNZWi4u&origin=QRCode">Mesa de Ayuda</a> Este mensaje y sus adjuntos son confidenciales y para uso exclusivo de su destinatario.`;
+      const outro = brandText(`Te confirmamos que tu acceso a SynerLink ya está activo con tus nuevas credenciales. Si tienes algún inconveniente al ingresar, registra un caso en la Mesa de Ayuda a través del siguiente enlace: <a href="https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=kZrxWHFYXkCtzFtukGuz9Vc3GKrCGIpKi4GcZ3rlRP1UMEtFQjZYWkVTQllJMVMwNTNZRlRCWTNZWi4u&origin=QRCode">Mesa de Ayuda</a> Este mensaje y sus adjuntos son confidenciales y para uso exclusivo de su destinatario.`);
 
       const result = await sendMessage(
         message,
         emails,
         table,
         outro,
-        'https://groupsharedservices.farmalogica.com:8445/icons/icon-192.png', 
+        `${appAddress}/icons/icon-192.png`,
         []
       );
 

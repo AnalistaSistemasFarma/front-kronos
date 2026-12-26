@@ -28,6 +28,7 @@ import {
 } from '../../lib/chat/visor';
 import ChatMarkdown from './ChatMarkdown';
 import CompartirAdjunto, { type AvisoCompartir } from './CompartirAdjunto';
+import { brandName } from '../../lib/brand/config';
 
 /** Lo mínimo de un adjunto para abrirlo en el visor. */
 export interface AdjuntoVisor {
@@ -800,7 +801,7 @@ function SinVista({ adjunto }: { adjunto: AdjuntoVisor }) {
       <Stack align='center' gap='xs' data-testid='chat-visor-sin-vista'>
         <IconFile size={40} stroke={1.3} className='chat-text-muted' />
         <Text size='sm' fw={500} ta='center'>
-          Este tipo de archivo no tiene vista previa en SynerLink.
+          Este tipo de archivo no tiene vista previa en {brandName()}.
         </Text>
         <Button
           component='a'

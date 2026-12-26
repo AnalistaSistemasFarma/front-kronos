@@ -36,6 +36,7 @@
 import { MAX_TITLE_CHARS } from '../chat/constants';
 import { resolverAgentesMencionados, type AgenteMencionable } from '../chat/groups';
 import { capabilitiesFor, type ProjectRole } from '../chat/projects-rules';
+import { brandName } from '../brand/config';
 
 /** Título de un hilo: obligatorio al renombrar, una línea y con tope. */
 export const MAX_TITULO_HILO_CHARS = Math.min(120, MAX_TITLE_CHARS);
@@ -153,7 +154,7 @@ export function historialParaAgente(filas: FilaHistorial[]): MensajeHistorial[] 
       role === 'agent'
         ? f.agentAuthor?.display_name ?? 'Asistente'
         : role === 'system'
-          ? 'SynerLink'
+          ? brandName()
           : f.userAuthor?.name?.trim() || f.userAuthor?.email || 'Persona';
     const body =
       f.body.length > MAX_HISTORIAL_CHARS_MENSAJE ? `${f.body.slice(0, MAX_HISTORIAL_CHARS_MENSAJE)}… [recortado]` : f.body;

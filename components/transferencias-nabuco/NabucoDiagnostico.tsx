@@ -3,6 +3,7 @@
 import { Accordion, Alert, Badge, Button, Code, CopyButton, Group, ScrollArea, Stack, Text } from '@mantine/core';
 import { IconCheck, IconCopy } from '@tabler/icons-react';
 import { leerDiagnostico, type DiagnosticoNabuco, type EtapaDiagnostico } from '../../lib/transferencias-nabuco/diagnostico';
+import { brandName } from '../../lib/brand/config';
 
 const ETAPA_LABEL: Record<EtapaDiagnostico, string> = {
   validacion: 'Validación',
@@ -57,7 +58,7 @@ export default function NabucoDiagnostico({ diagnostico: d, titulo }: { diagnost
       <Group gap='xs' wrap='wrap'>
         <Badge variant='light' color={color(d)}>{`Etapa: ${ETAPA_LABEL[d.etapa] ?? d.etapa}`}</Badge>
         {d.respuesta && <Badge variant='light' color={d.respuesta.http_status < 300 ? 'green' : 'red'}>{`HTTP Nabuco/SAP ${d.respuesta.http_status}${d.respuesta.status_text ? ` ${d.respuesta.status_text}` : ''}`}</Badge>}
-        {d.http_synerlink && <Badge variant='light' color='grape'>{`HTTP SynerLink ${d.http_synerlink}`}</Badge>}
+        {d.http_synerlink && <Badge variant='light' color='grape'>{`HTTP ${brandName()} ${d.http_synerlink}`}</Badge>}
         {d.red && <Badge variant='light' color='orange'>{`Red: ${d.red.codigo}`}</Badge>}
         <Badge variant='light' color='gray'>{`${d.duracion_ms} ms`}</Badge>
         {d.cuando && <Badge variant='outline' color='gray'>{d.cuando}</Badge>}

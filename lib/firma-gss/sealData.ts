@@ -3,6 +3,7 @@ import {
   validateSignerIdentity,
   type SignerIdDocumentType,
 } from '../orion/signerIdentity';
+import { brandText } from '../brand/config';
 
 /**
  * «DATOS DEL SELLO» en el perfil (Juan Fonseca, 2026-11-20): nombre (obligatorio),
@@ -113,7 +114,7 @@ export async function saveSealData(
   const { acceptedTerms, ...data } = input.data;
 
   const r = await deps.save(input.email, signature.dataUrl, signature.method === 'uploaded' ? 'uploaded' : 'drawn', data);
-  if (!r.ok) throw new SealDataError(`No se pudieron guardar en GSS Firma: ${r.error ?? 'sin respuesta'}`, 502);
+  if (!r.ok) throw new SealDataError(`No se pudieron guardar en ${brandText('GSS Firma')}: ${r.error ?? 'sin respuesta'}`, 502);
 
   let consentSaved = false;
   if (acceptedTerms && !previous?.hasSigningLegalConsent) {

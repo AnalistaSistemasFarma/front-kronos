@@ -34,6 +34,7 @@
  * request or order is older than the documents read started before the window: it is left out.
  */
 import { businessDaysBetween } from './sap-links';
+import { brandText } from '../brand/config';
 
 export const NO_RECORD = 'Sin registro';
 /** Drafts are read this many days before the window, so an old draft is found for a newer firm document. */
@@ -789,7 +790,7 @@ const span = (name: string, description: string): CycleColumn[] => [
 
 /** The "columns" of the family (what sys.columns is for a view). */
 export const PURCHASE_CYCLE_COLUMNS: readonly CycleColumn[] = [
-  dim('CompanyId', 'Empresa (id SynerLink)', 'int'),
+  dim('CompanyId', brandText('Empresa (id SynerLink)'), 'int'),
   dim('CompanyName', 'Empresa'),
   dim('ChainDate', 'Día del primer paso conocido de la cadena', 'date'),
   dim('ChainLabel', 'Cadena: solicitud › orden › factura'),

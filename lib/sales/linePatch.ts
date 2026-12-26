@@ -5,6 +5,7 @@
  * goes to the user's chat agent, which must answer ONLY the patch JSON. A patch never touches SAP: the form
  * validates every item code in SAP (read only) before using it. PURE.
  */
+import { brandName } from '../brand/config';
 
 export interface LineChange {
   /** PO line number (the # column). */
@@ -152,7 +153,7 @@ export function patchContext(lines: Record<string, unknown>[]): Record<string, u
 /** Instruction for the user's chat agent; the lines go attached as contexto-oferta.json. PURE. */
 export function agentPatchInstruction(companyName: string, customer: { CardCode: string; CardName: string }, userText: string): string {
   return [
-    `Solicitud automática del formulario Oferta de venta de SynerLink (${companyName}). Ajuste de las líneas de la oferta del cliente ${customer.CardName} (${customer.CardCode}).`,
+    `Solicitud automática del formulario Oferta de venta de ${brandName()} (${companyName}). Ajuste de las líneas de la oferta del cliente ${customer.CardName} (${customer.CardCode}).`,
     'Adjunto contexto-oferta.json con las líneas en pantalla: "line" es el número # de la orden de compra; "po" lo que dice la OC; "sap" el artículo elegido; "confidence" la confianza, "candidates" los candidatos y "userReason" el porqué que dio el usuario para ese artículo (respétalo y aplícalo a líneas parecidas).',
     '',
     `Instrucción del usuario: "${userText.replace(/"/g, "'").slice(0, 2000)}"`,

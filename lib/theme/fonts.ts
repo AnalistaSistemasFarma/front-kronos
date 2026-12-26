@@ -21,6 +21,7 @@
  * única fuente de verdad de la tipografía (ver app/globals.css y
  * lib/theme/mantineTheme.ts, que la lee con `var()`).
  */
+import { brandText } from '../brand/config';
 
 export interface FontOption {
   /** Clave estable que se persiste en el perfil y en localStorage */
@@ -41,8 +42,8 @@ const SYSTEM_STACK = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", 
 export const FONTS: FontOption[] = [
   {
     key: 'sistema',
-    label: 'Predeterminada (SynerLink)',
-    hint: 'La que trae SynerLink. Es la que se ve hoy.',
+    label: brandText('Predeterminada (SynerLink)'),
+    hint: brandText('La que trae SynerLink. Es la que se ve hoy.'),
     stack: SYSTEM_STACK,
   },
   {

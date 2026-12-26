@@ -4,6 +4,7 @@
  * respuesta, instrucciones y normalización. El PDF no sale del computador del usuario.
  */
 import type { ImportLine } from './linesImport';
+import { brandName } from '../brand/config';
 
 /** Esquema JSON que debe cumplir la respuesta del modelo (responseConstraint). */
 export const PDF_ORDER_SCHEMA = {
@@ -234,7 +235,7 @@ export function bestCandidate(
  */
 export function agentOrderInstruction(companyName: string, fileName: string): string {
   return [
-    `Solicitud automática del formulario Oferta de venta de SynerLink (${companyName}).`,
+    `Solicitud automática del formulario Oferta de venta de ${brandName()} (${companyName}).`,
     `Adjunto la orden de compra de un cliente (${fileName}). Léela COMPLETA, todas las hojas.`,
     '',
     'Responde SOLO con un bloque ```json con este formato exacto, sin texto adicional:',

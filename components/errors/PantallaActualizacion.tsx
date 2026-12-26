@@ -8,6 +8,9 @@
  * lo que falló). Colores y tipografía de gss-design, igual que la página de
  * mantenimiento de IIS (deploy/iis/_mantenimiento/index.html).
  */
+import { brandName, brandText, instanceBrand } from '../../lib/brand/config';
+import { brandColor } from '../../lib/brand/colors';
+
 export default function PantallaActualizacion({
   recargando,
   esActualizacion,
@@ -18,9 +21,9 @@ export default function PantallaActualizacion({
   onReintentar?: () => void;
 }) {
   const titulo = recargando
-    ? 'SynerLink se acaba de actualizar'
+    ? brandText('SynerLink se acaba de actualizar')
     : esActualizacion
-      ? 'Hay una versión nueva de SynerLink'
+      ? brandText('Hay una versión nueva de SynerLink')
       : 'Algo no cargó bien';
   const texto = recargando
     ? 'Estamos recargando la página…'
@@ -57,7 +60,7 @@ export default function PantallaActualizacion({
         }}
       >
         <div
-          aria-label='SynerLink'
+          aria-label={brandName()}
           style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -68,12 +71,17 @@ export default function PantallaActualizacion({
             marginBottom: 24,
           }}
         >
-          <svg width='28' height='28' viewBox='0 0 28 28' aria-hidden='true'>
-            <rect width='28' height='28' rx='7' fill='#1a3c6e' />
-            <circle cx='10' cy='14' r='4.5' fill='none' stroke='#fff' strokeWidth='2.2' />
-            <circle cx='18' cy='14' r='4.5' fill='none' stroke='#fff' strokeWidth='2.2' />
-          </svg>
-          SynerLink
+          {instanceBrand() ? (
+            // eslint-disable-next-line @next/next/no-img-element -- no extra chunks on this screen
+            <img src='/icons/icon-192.png' alt='' width={28} height={28} style={{ borderRadius: 7 }} />
+          ) : (
+            <svg width='28' height='28' viewBox='0 0 28 28' aria-hidden='true'>
+              <rect width='28' height='28' rx='7' fill='#1a3c6e' />
+              <circle cx='10' cy='14' r='4.5' fill='none' stroke='#fff' strokeWidth='2.2' />
+              <circle cx='18' cy='14' r='4.5' fill='none' stroke='#fff' strokeWidth='2.2' />
+            </svg>
+          )}
+          {brandName()}
         </div>
         <h1 style={{ fontFamily: '"DM Sans", "Segoe UI", system-ui, sans-serif', fontSize: 22, lineHeight: 1.3, margin: '0 0 8px' }}>
           {titulo}
@@ -88,7 +96,7 @@ export default function PantallaActualizacion({
                 font: 'inherit',
                 fontWeight: 600,
                 color: '#fff',
-                background: '#1a3c6e',
+                background: brandColor('#1a3c6e'),
                 border: 0,
                 borderRadius: 8,
                 padding: '10px 20px',
@@ -105,7 +113,7 @@ export default function PantallaActualizacion({
                 style={{
                   font: 'inherit',
                   fontWeight: 600,
-                  color: '#1a3c6e',
+                  color: brandColor('#1a3c6e'),
                   background: '#fff',
                   border: '1px solid #d8dde6',
                   borderRadius: 8,
@@ -119,7 +127,7 @@ export default function PantallaActualizacion({
             )}
           </div>
         )}
-        <div style={{ marginTop: 24, fontSize: 13, color: '#6a7689' }}>Group Shared Services Latinoamérica</div>
+        <div style={{ marginTop: 24, fontSize: 13, color: '#6a7689' }}>{brandText('Group Shared Services Latinoamérica')}</div>
       </main>
     </div>
   );

@@ -4,6 +4,7 @@ import { authOptions } from '../../auth/[...nextauth]/route';
 import { checkAdminPrivileges } from '../../../../lib/access-control';
 import { parseProcessIds, toBlockView, upcomingBlockMessage, validateBlockInput } from '../../../../lib/requests-general/processBlock';
 import { listProcessBlocks, ProcessBlockAdminError, removeProcessBlocks, saveProcessBlocks } from '../../../../lib/requests-general/processBlockAdmin';
+import { brandText } from '../../../../lib/brand/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +25,7 @@ async function sessionEmail(): Promise<string | null> {
 async function requireAdmin(): Promise<{ email: string } | Response> {
   const email = await sessionEmail();
   if (!email) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
-  if (!(await checkAdminPrivileges(email))) return NextResponse.json({ error: 'Solo un administrador de SynerLink puede bloquear o desbloquear un proceso.' }, { status: 403 });
+  if (!(await checkAdminPrivileges(email))) return NextResponse.json({ error: brandText('Solo un administrador de SynerLink puede bloquear o desbloquear un proceso.') }, { status: 403 });
   return { email };
 }
 

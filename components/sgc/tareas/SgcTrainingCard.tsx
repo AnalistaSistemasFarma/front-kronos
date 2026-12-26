@@ -20,6 +20,7 @@ function downloadResultsTemplate() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 import { formatDateCO } from './format';
+import { brandText } from '../../../lib/brand/config';
 
 /**
  * CAPACITACIÓN de la solicitud (Sprint 4, paso 5, obligatoria para todos los
@@ -176,7 +177,7 @@ export default function SgcTrainingCard({ view, onSave, onUpload, onRetrain, use
                 label='Evaluación'
                 data={[
                   { value: 'forms', label: 'Microsoft Forms o Google Forms' },
-                  { value: 'synerlink', label: 'En SynerLink (preguntas en la app)' },
+                  { value: 'synerlink', label: brandText('En SynerLink (preguntas en la app)') },
                 ]}
                 value={form.evaluationProvider}
                 onChange={(v) => set('evaluationProvider', v ?? 'forms')}

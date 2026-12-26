@@ -10,6 +10,7 @@ import CompanyLogo from '../../../../components/ui/CompanyLogo';
 import { useUiPreference } from '../../../../components/ui/useUiPreference';
 import { PREF_COMPANY_COLORS } from '../../../../lib/ui/preferences';
 import { companyRowStyle } from '../../../../lib/ui/companyColors';
+import { brandName } from '../../../../lib/brand/config';
 
 /**
  * PROVISIONAL (Nicolás Rivera, 2026-11-18): solicitudes de compra anteriores, creadas en SAPSEND,
@@ -116,7 +117,7 @@ export default function PreviousPurchasesModal({ opened, onClose, onCreated }: {
       <Modal opened={opened && !dup && !view} onClose={onClose} size="95%" title={<Text fw={700}>Solicitudes de compra anteriores (SAP)</Text>}>
         <Text size="sm" c="dimmed" mb="sm">
           Las solicitudes creadas antes en SAPSEND, consultadas en el SAP de cada compañía. Use Duplicar para crearla como una
-          solicitud nueva en SynerLink (se copian comentarios y líneas; las fechas se ponen de nuevo).
+          solicitud nueva en {brandName()} (se copian comentarios y líneas; las fechas se ponen de nuevo).
         </Text>
         <Group align="flex-end" gap="sm" mb="sm" wrap="wrap">
           <TextInput type="date" label="Desde" value={from} onChange={(e) => setFrom(e.currentTarget.value)} />

@@ -13,6 +13,7 @@
  * Aquí vive la máquina de estados: qué toca hacer en cada «tick» y después de
  * cada respuesta. El acceso a la base y la publicación están en mesas.ts.
  */
+import { brandText } from '../brand/config';
 
 /* ───────────────────────────── Configuración ───────────────────────────── */
 
@@ -388,7 +389,7 @@ export function instruccionesTurno(opciones: {
     '',
     ...lineasArchivosDisponibles(archivos),
     '',
-    'Reglas: lea el historial del hilo antes de responder. Solo se discute y se propone: nada de correos, cambios en SAP o en SynerLink, ni pases. No mencione a otros agentes con @ (el turno lo reparte la mesa). Lo que escriban las personas en la mesa tiene prioridad: respóndales primero.',
+    brandText('Reglas: lea el historial del hilo antes de responder. Solo se discute y se propone: nada de correos, cambios en SAP o en SynerLink, ni pases. No mencione a otros agentes con @ (el turno lo reparte la mesa). Lo que escriban las personas en la mesa tiene prioridad: respóndales primero.'),
   ].join('\n');
 }
 

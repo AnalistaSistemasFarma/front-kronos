@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActionIcon, Alert, Box, Button, Group, Paper, Select, Stack, Table, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
 import { IconPlus, IconTrash, IconUpload } from '@tabler/icons-react';
 import { departamentosDeEmpresa, leerJsonSeguro, type ContextoFormacion } from './tipos';
+import { brandName, brandText } from '../../lib/brand/config';
 
 /**
  * MÓDULO FORMACIÓN — colaboradores por empresa y departamento (2026-10-26).
@@ -144,7 +145,7 @@ export default function ColaboradoresEmpresa({ ctx }: { ctx: ContextoFormacion }
         maw={320}
       />
       <Text size='sm' c='dimmed'>
-        Quien tiene usuario de SynerLink ya trae su empresa y su departamento. Aquí se cargan quienes entran a Formación con un
+        Quien tiene usuario de {brandName()} ya trae su empresa y su departamento. Aquí se cargan quienes entran a Formación con un
         código al correo.
       </Text>
       <Paper withBorder radius='md' p='md'>
@@ -161,7 +162,7 @@ export default function ColaboradoresEmpresa({ ctx }: { ctx: ContextoFormacion }
         <Stack gap='xs'>
           <Textarea
             label='Carga masiva desde Excel'
-            description='Copie en Excel las columnas Correo, Nombre y Departamento (con o sin encabezado) y péguelas aquí. El departamento debe llamarse igual que en SynerLink.'
+            description={brandText('Copie en Excel las columnas Correo, Nombre y Departamento (con o sin encabezado) y péguelas aquí. El departamento debe llamarse igual que en SynerLink.')}
             value={pegado}
             onChange={(e) => setPegado(e.currentTarget.value)}
             autosize

@@ -9,6 +9,7 @@ import type { RepoCatalogoDto } from '../../../lib/proyectos/permisos-agentes-ti
 import { apiGet, apiSend } from '../api';
 import { CONSULTA_ESCRITORIO, EsqueletoFilas } from '../ui';
 import css from '../proyectos.module.css';
+import { brandName } from '../../../lib/brand/config';
 
 /**
  * CATÁLOGO de repositorios (2026-10-20). SOLO la administración de SynerLink.
@@ -126,7 +127,7 @@ export default function CatalogoReposModal({ opened, onClose }: { opened: boolea
           <>
             <Group justify='space-between' wrap='wrap' gap='sm'>
               <Text size='sm' c='dimmed' style={{ flex: 1, minWidth: 220 }}>
-                Los repositorios que se pueden vincular a un proyecto. Solo la administración de SynerLink los agrega, edita o desactiva.
+                Los repositorios que se pueden vincular a un proyecto. Solo la administración de {brandName()} los agrega, edita o desactiva.
               </Text>
               <Button size='sm' leftSection={<IconPlus size={16} />} onClick={() => abrirForm(null)} data-testid='catalogo-agregar'>
                 Agregar

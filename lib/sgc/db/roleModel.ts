@@ -8,6 +8,7 @@ import type { SgcDb } from './catalogs';
 import { assertApproversAuthorized, canApprove, isApprovalStep } from './approvers';
 import { isDepartmentLeaderListEnforced } from './companySettings';
 import { listEligibleUsers, listQualityEmails } from './requests';
+import { brandText } from '../../brand/config';
 
 /**
  * S15 — reglas del DOC v7 que necesitan la base (departamentos de SynerLink,
@@ -119,7 +120,7 @@ export async function signerScopeFor(db: SgcDb, request: { id_company: number; i
   const leadersEnforced = departmentLeaderPolicyApplies(await isDepartmentLeaderListEnforced(db, request.id_company));
   let approvers = options.approvers;
   let notice: string | null = null;
-  if (ctx.elaboratorDepartments.size === 0) notice = 'Quien elabora no tiene departamento asignado en SynerLink: pídale a TI que se lo asigne para poder elegir revisores y aprobadores de su departamento.';
+  if (ctx.elaboratorDepartments.size === 0) notice = brandText('Quien elabora no tiene departamento asignado en SynerLink: pídale a TI que se lo asigne para poder elegir revisores y aprobadores de su departamento.');
   else if (leadersEnforced) {
     const leaders = await departmentLeaders(db, request.id_company);
     approvers = approvers.filter((e) => departmentLeaderDenial([e], leaders, ctx.elaboratorDepartments, bogotaDay(at).getTime(), 'Aprobación') === null);

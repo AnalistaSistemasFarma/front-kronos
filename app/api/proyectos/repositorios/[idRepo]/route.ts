@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { badRequest, forbidden, jsonNoStore, readJsonBody, resolveSessionUser, serverError, unauthorized } from '../../../../../lib/chat/http';
 import { normalizarMotivo, normalizarRepoCatalogo } from '../../../../../lib/proyectos/permisos-agentes-rules';
 import { cambiarActivoRepo, ErrorPermisos, esAdminCatalogo, guardarRepo, tablaNoExiste } from '../../../../../lib/proyectos/permisos-agentes';
+import { brandText } from '../../../../../lib/brand/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +19,7 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
   try {
     const user = await resolveSessionUser();
     if (!user) return unauthorized();
-    if (!(await esAdminCatalogo(user.email))) return forbidden('Solo la administración de SynerLink administra el catálogo de repositorios.');
+    if (!(await esAdminCatalogo(user.email))) return forbidden(brandText('Solo la administración de SynerLink administra el catálogo de repositorios.'));
     const { idRepo: raw } = await params;
     const idRepo = Number.parseInt(raw, 10);
     if (!Number.isInteger(idRepo) || idRepo <= 0 || String(idRepo) !== raw.trim()) return badRequest('Id de repositorio inválido.');

@@ -31,6 +31,7 @@ import {
   IconSearch,
 } from '@tabler/icons-react';
 import MachinesSection from './machines-section';
+import { brandName } from '../../../../../../lib/brand/config';
 
 /**
  * AUDITORÍA DE AGENTES → INVENTARIO (F1, solo lectura) — qué tiene cada agente.
@@ -670,7 +671,7 @@ export default function AuditoriaInventarioPage() {
         </Group>
         <Text className='ios-process-hub__subtitle' mb='lg'>
           Qué MCP (con su empresa y si lee o escribe), herramientas, skills y canales tiene cada
-          agente registrado en SynerLink, y los riesgos que salen de eso. Se escanea cada noche
+          agente registrado en {brandName()}, y los riesgos que salen de eso. Se escanea cada noche
           desde la Mac de horus, en solo lectura y sin guardar credenciales.
           {ultimo?.finishedAt && ` Último escaneo: ${fechaHora(ultimo.finishedAt)}`}
         </Text>
@@ -836,7 +837,7 @@ export default function AuditoriaInventarioPage() {
                   </Group>
                   <Text size='xs' c='dimmed' mt={8}>
                     Los hallazgos se calculan solos con cada escaneo: si el riesgo deja de aparecer, el
-                    hallazgo se cierra. Solo se incluyen los agentes registrados en SynerLink.
+                    hallazgo se cierra. Solo se incluyen los agentes registrados en {brandName()}.
                   </Text>
                 </Card>
 

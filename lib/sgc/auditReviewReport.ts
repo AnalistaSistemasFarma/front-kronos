@@ -3,6 +3,7 @@ import { emissionText } from './masterListExport';
 import type { SgcHtmlToPdf } from './pdf/render';
 import { SGC_SIGNATURE_AUTH_METHOD_LABEL } from './signature/consent';
 import { formatBogotaDateTime, toWinAnsiSafe } from './watermark';
+import { brandName, brandText } from '../brand/config';
 
 /**
  * AUDIT REVIEW REPORT (COD-11, URS-AUD-05): the PDF record ("acta") of one
@@ -108,7 +109,7 @@ export function auditReviewReportSections(d: SgcAuditReviewReportData): SgcRepor
     {
       title: '2. Revisor y firma electrónica',
       rows: [
-        { label: 'Revisor', value: r.reviewerName ?? 'Sin nombre registrado en SynerLink' },
+        { label: 'Revisor', value: r.reviewerName ?? brandText('Sin nombre registrado en SynerLink') },
         { label: 'Correo', value: r.reviewerEmail },
         { label: 'Rol', value: d.reviewerRole },
         { label: 'Cargo', value: d.reviewerPositions.length ? d.reviewerPositions.join(', ') : 'No registrado en el SGC' },
@@ -137,7 +138,7 @@ export function auditReviewReportSections(d: SgcAuditReviewReportData): SgcRepor
 }
 
 export const SGC_AUDIT_REVIEW_REPORT_NOTE =
-  'Esta acta reproduce la revisión periódica firmada electrónicamente en SynerLink. La firma se hizo con reautenticación y aceptación del consentimiento de firma electrónica. La revisión firmada no se puede modificar ni borrar. La huella SHA-256 permite comprobar que el registro no cambió después de la firma.';
+  brandText('Esta acta reproduce la revisión periódica firmada electrónicamente en SynerLink. La firma se hizo con reautenticación y aceptación del consentimiento de firma electrónica. La revisión firmada no se puede modificar ni borrar. La huella SHA-256 permite comprobar que el registro no cambió después de la firma.');
 
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 const multiline = (v: string) => esc(v).replace(/\r?\n/g, '<br>');
@@ -183,7 +184,7 @@ ${sections}
 <div><b>Revisó y firmó electrónicamente</b><br>${esc(r.reviewerName ?? r.reviewerEmail)}<br>${esc(d.reviewerRole)}${positions}<br>Firma electrónica: ${esc(bogota(r.reviewedAt))}</div>
 <div><b>Emitió el acta</b><br>${esc(d.emittedBy)}<br>Fecha de emisión: ${esc(bogota(d.emittedAt))}</div>
 </div>
-<div class="footer">${esc(SGC_AUDIT_REVIEW_REPORT_NOTE)}<br>Generado desde SynerLink · SGC documental. Impreso fuera del sistema es copia no controlada.</div>
+<div class="footer">${esc(SGC_AUDIT_REVIEW_REPORT_NOTE)}<br>Generado desde ${brandName()} · SGC documental. Impreso fuera del sistema es copia no controlada.</div>
 </body></html>`;
 }
 
@@ -202,7 +203,7 @@ export async function stampReportFooter(pdfBytes: Uint8Array, stamp: string, met
   pdf.setTitle(meta.title);
   pdf.setAuthor(meta.author);
   pdf.setSubject(meta.subject);
-  pdf.setCreator('SynerLink · SGC documental');
+  pdf.setCreator(brandText('SynerLink · SGC documental'));
   pdf.setCreationDate(meta.createdAt);
   return pdf.save();
 }

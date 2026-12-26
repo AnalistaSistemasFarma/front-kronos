@@ -1,4 +1,6 @@
 
+import { brandEmailLogo } from '../brand/email';
+
 export const DEFAULT_EMAIL_LOGO = 'https://farmalogica.com.co/imagenes/logos/logo20.png';
 
 export type EmailTableRow = Record<string, string | number | null | undefined>;
@@ -40,7 +42,8 @@ export async function postToEmailService(
   const res = await fetch(targetUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
+    // Callers send the standard logo; an installation with its own brand always uses its logo.
+    body: JSON.stringify({ ...payload, ...(payload.logoUrl ? { logoUrl: brandEmailLogo(payload.logoUrl) } : {}) }),
     signal: AbortSignal.timeout(20000),
   });
 

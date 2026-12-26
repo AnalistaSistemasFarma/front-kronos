@@ -24,6 +24,7 @@ import type { SgcActor, SgcDb } from './catalogs';
 import type { SgcUploader } from './documents';
 import { withSgcAppLock } from './lock';
 import { isTrainingCreator, trainingOfRequest, trainingScopeEmails } from './training';
+import { brandName, brandText } from '../../brand/config';
 
 /**
  * EVALUACIONES PROPIAS EN SYNERLINK (S17–S18, R30). Ver
@@ -94,8 +95,8 @@ export async function saveQuestionBank(db: SgcDb, access: SgcCompanyAccess, idRe
   if (access.idCompany !== request.id_company) throw new SgcError('Solicitud no encontrada.', 404);
   assertManager(access, task, actor.email);
   if (request.status !== 'abierta' || !task || task.status !== 'abierta') throw new SgcError('La solicitud no está en la preparación ni en la capacitación.', 409);
-  if (!training) throw new SgcError('Registre primero la capacitación (eligiendo «Evaluación en SynerLink»).', 409);
-  if (training.evaluation_provider !== 'synerlink') throw new SgcError('Esta capacitación evalúa con Microsoft Forms o Google Forms: elija «Evaluación en SynerLink» para armar las preguntas aquí.', 409);
+  if (!training) throw new SgcError(brandText('Registre primero la capacitación (eligiendo «Evaluación en SynerLink»).'), 409);
+  if (training.evaluation_provider !== 'synerlink') throw new SgcError(brandText('Esta capacitación evalúa con Microsoft Forms o Google Forms: elija «Evaluación en SynerLink» para armar las preguntas aquí.'), 409);
   const me = lower(actor.email);
   const now = new Date();
   return db.$transaction(async (tx) => {
@@ -113,7 +114,7 @@ export async function saveQuestionBank(db: SgcDb, access: SgcCompanyAccess, idRe
     const maxScore = Math.round(bank.reduce((s, q) => s + q.points, 0) * 100) / 100;
     await tx.sgcTraining.update({ where: { id_training: training.id_training }, data: { max_score: maxScore, updated_by: me, updated_at: now } });
     await tx.sgcInteraction.create({
-      data: { id_request: idRequest, id_task: task.id_task, kind: 'estado', author_email: me, body: `${before.length ? 'Actualizó' : 'Armó'} la evaluación en SynerLink: ${bank.length} pregunta(s), ${maxScore} punto(s); nota mínima ${Number(training.min_score_pct)} %; ${training.max_attempts} intento(s).` },
+      data: { id_request: idRequest, id_task: task.id_task, kind: 'estado', author_email: me, body: `${before.length ? 'Actualizó' : 'Armó'} la evaluación en ${brandName()}: ${bank.length} pregunta(s), ${maxScore} punto(s); nota mínima ${Number(training.min_score_pct)} %; ${training.max_attempts} intento(s).` },
     });
     await writeSgcAudit(tx, {
       idCompany: request.id_company,
@@ -135,7 +136,7 @@ async function readerContext(db: Db, idAssignee: number, email: string) {
   const rec = await db.sgcReadRecord.findUnique({ where: { id_task_assignee: idAssignee }, include: { request: { include: { tasks: { include: { taskDef: true }, orderBy: { id_task: 'asc' } } } } } });
   if (!rec || lower(rec.user_email) !== lower(email)) throw new SgcError('Lectura no encontrada.', 404);
   const training = await trainingOfRequest(db, rec.id_request);
-  if (!training || training.evaluation_provider !== 'synerlink') throw new SgcError('Esta capacitación no tiene evaluación en SynerLink.', 404);
+  if (!training || training.evaluation_provider !== 'synerlink') throw new SgcError(brandText('Esta capacitación no tiene evaluación en SynerLink.'), 404);
   const trainingTask = rec.request.tasks.filter((t) => t.taskDef.role === 'capacitacion').at(-1) ?? null;
   const closed = rec.request.status !== 'abierta' || (trainingTask !== null && trainingTask.status !== 'abierta');
   return { rec, training, closed };
@@ -220,7 +221,7 @@ export async function submitEvaluationAttempt(db: SgcDb, idAssignee: number, raw
     const after = nextAttempt([...previous.map((a) => ({ attemptNumber: a.attempt_number, passed: a.passed })), { attemptNumber: next.attemptNumber, passed: graded.passed }], training.max_attempts);
     const retrainingRequired = !after.allowed && after.retrainingRequired;
     await tx.sgcInteraction.create({
-      data: { id_request: rec.id_request, kind: 'estado', author_email: me, body: `Presentó la evaluación en SynerLink (intento ${next.attemptNumber} de ${training.max_attempts}): ${graded.score} de ${graded.maxScore} puntos (${graded.percent} %), ${graded.passed ? 'aprobó' : 'no aprobó'}.${retrainingRequired ? ' Agotó los intentos: queda en recapacitación.' : ''}\nHuella del intento: ${recordSha}`, meta_json: JSON.stringify({ idTrainingAttempt: attempt.id_training_attempt, recordSha256: recordSha }) },
+      data: { id_request: rec.id_request, kind: 'estado', author_email: me, body: `Presentó la evaluación en ${brandName()} (intento ${next.attemptNumber} de ${training.max_attempts}): ${graded.score} de ${graded.maxScore} puntos (${graded.percent} %), ${graded.passed ? 'aprobó' : 'no aprobó'}.${retrainingRequired ? ' Agotó los intentos: queda en recapacitación.' : ''}\nHuella del intento: ${recordSha}`, meta_json: JSON.stringify({ idTrainingAttempt: attempt.id_training_attempt, recordSha256: recordSha }) },
     });
     await writeSgcAudit(tx, {
       idCompany: (await tx.sgcRequest.findUniqueOrThrow({ where: { id_request: rec.id_request }, select: { id_company: true } })).id_company,
@@ -272,7 +273,7 @@ export async function evaluationProgress(db: Db, idTraining: number, maxAttempts
 /** Excel de resultados (reporte para la auditoría). */
 export async function buildEvaluationWorkbook(meta: { company: string; code: string; title: string; idRequest: number; generatedAt: Date; minScorePct: number; maxAttempts: number }, rows: (string | number)[][]): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'SynerLink — SGC documental';
+  wb.creator = brandText('SynerLink — SGC documental');
   wb.created = meta.generatedAt;
   const ws = wb.addWorksheet('Resultados');
   ws.addRow([...SGC_EVALUATION_REPORT_HEADERS]);
@@ -289,7 +290,7 @@ export async function buildEvaluationWorkbook(meta: { company: string; code: str
     ['Nota mínima (%)', meta.minScorePct],
     ['Intentos permitidos', meta.maxAttempts],
     ['Generado', meta.generatedAt.toISOString()],
-    ['Origen', 'Evaluación en SynerLink: calificada en el servidor; cada intento con su huella SHA-256.'],
+    ['Origen', brandText('Evaluación en SynerLink: calificada en el servidor; cada intento con su huella SHA-256.')],
   ]);
   info.getColumn(1).font = { bold: true };
   info.getColumn(1).width = 22;
@@ -308,7 +309,7 @@ export async function consolidateEvaluation(db: SgcDb, upload: SgcUploader, acce
   if (access.idCompany !== request.id_company) throw new SgcError('Solicitud no encontrada.', 404);
   assertManager(access, task, actor.email);
   if (request.status !== 'abierta' || !task || task.status !== 'abierta' || task.taskDef.role !== 'capacitacion') throw new SgcError('La solicitud no está en el paso de capacitación.', 409);
-  if (!training || training.evaluation_provider !== 'synerlink') throw new SgcError('Esta capacitación no evalúa en SynerLink: cargue el Excel de resultados de Forms.', 409);
+  if (!training || training.evaluation_provider !== 'synerlink') throw new SgcError(brandText('Esta capacitación no evalúa en SynerLink: cargue el Excel de resultados de Forms.'), 409);
   const scope = await trainingScopeEmails(db, idRequest);
   const attempts = await db.sgcTrainingAttempt.findMany({ where: { id_training: training.id_training }, orderBy: [{ user_email: 'asc' }, { attempt_number: 'asc' }] });
   const users = await db.user.findMany({ where: { email: { in: [...new Set(attempts.map((a) => lower(a.user_email)))] } }, select: { email: true, name: true } });
@@ -329,7 +330,7 @@ export async function consolidateEvaluation(db: SgcDb, upload: SgcUploader, acce
   const now = new Date();
   const bytes = await buildEvaluationWorkbook({ company: company.company.company, code: doc?.code ?? `SOL-${idRequest}`, title: doc?.title ?? request.subject, idRequest, generatedAt: now, minScorePct: Number(training.min_score_pct), maxAttempts: training.max_attempts }, reportRows(results, maxScore));
   const sha = sha256HexOf(bytes);
-  const fileName = `Resultados evaluación SynerLink SOL-${idRequest}.xlsx`;
+  const fileName = `Resultados evaluación ${brandName()} SOL-${idRequest}.xlsx`;
   const segments = [...company.storage_root.split('/').filter(Boolean), '_capacitacion', `SOL-${idRequest}`];
   const stamped = `${now.toISOString().slice(0, 19).replace(/[-:T]/g, '')}_${fileName}`;
   const item = await upload(segments, stamped, bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -371,7 +372,7 @@ export async function consolidateEvaluation(db: SgcDb, upload: SgcUploader, acce
         id_task: task.id_task,
         kind: 'adjunto',
         author_email: me,
-        body: `Consolidó los resultados de la evaluación en SynerLink: ${fileName} (SHA-256 ${sha}).\nDel alcance (${scope.length}): ${passed} aprobaron, ${failed} no aprobaron (${retraining} quedan en recapacitación) y ${missing.length} sin presentar.`,
+        body: `Consolidó los resultados de la evaluación en ${brandName()}: ${fileName} (SHA-256 ${sha}).\nDel alcance (${scope.length}): ${passed} aprobaron, ${failed} no aprobaron (${retraining} quedan en recapacitación) y ${missing.length} sin presentar.`,
         meta_json: JSON.stringify({ idTrainingUpload: up.id_training_upload, sha256: sha, origin: 'synerlink' }),
       },
     });

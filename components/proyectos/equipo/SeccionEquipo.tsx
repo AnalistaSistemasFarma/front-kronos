@@ -50,6 +50,7 @@ import { CONSULTA_ESCRITORIO, type Aviso } from '../ui';
 import SubagenteModal from './SubagenteModal';
 import css from './equipo.module.css';
 import cssP from '../proyectos.module.css';
+import { brandText } from '../../../lib/brand/config';
 
 /**
  * Sección «Equipo» de un proyecto (F2, 2026-10-18; pedido de Nicolás Rivera: «sugerir
@@ -340,8 +341,8 @@ export default function SeccionEquipo({ proyecto, version, avisar }: { proyecto:
               <Text fw={700}>Equipo de subagentes</Text>
               <Text size='sm' c='dimmed'>
                 {escritorio
-                  ? 'Especialistas en los que el asistente reparte el trabajo de una conversación. Solo trabajan los aprobados, con las herramientas aprobadas, y no escriben en SynerLink ni en SAP.'
-                  : 'Especialistas que apoyan al asistente. Solo trabajan los aprobados y no escriben en SynerLink ni en SAP.'}
+                  ? brandText('Especialistas en los que el asistente reparte el trabajo de una conversación. Solo trabajan los aprobados, con las herramientas aprobadas, y no escriben en SynerLink ni en SAP.')
+                  : brandText('Especialistas que apoyan al asistente. Solo trabajan los aprobados y no escriben en SynerLink ni en SAP.')}
               </Text>
             </div>
           </Group>

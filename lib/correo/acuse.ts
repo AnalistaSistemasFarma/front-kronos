@@ -10,14 +10,15 @@
  *
  * Variables de la plantilla: {id}, {titulo}, {enlace}, {firma}.
  */
+import { brandText } from '../brand/config';
 
 export const ACUSE_PLANTILLAS = {
   predeterminada: [
     'Cordial saludo.',
     '',
-    'Les informamos que a partir de este hilo de correo se creó la solicitud #{id} — {titulo} en SynerLink.',
+    brandText('Les informamos que a partir de este hilo de correo se creó la solicitud #{id} — {titulo} en SynerLink.'),
     '',
-    'El seguimiento se hará por SynerLink: {enlace}',
+    brandText('El seguimiento se hará por SynerLink: {enlace}'),
     '',
     'Si necesitan agregar información, respondan a este mismo correo y quedará como nota de la solicitud.',
     '',

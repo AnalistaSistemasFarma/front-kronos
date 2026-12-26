@@ -28,6 +28,7 @@ import { listVisibleDocuments } from './documents';
 import { colombiaToday } from './vigencia';
 import { runPendingDigest } from './pendings';
 import { alertEmailsAllowed } from '../pendings';
+import { brandName, brandText } from '../../brand/config';
 
 /**
  * VENCIMIENTOS del SGC (Sprint 5): calendario, configuración de avisos
@@ -448,7 +449,7 @@ export async function runReviewAlerts(
             .mailer(
               emails.map((to) => ({
                 to,
-                title: SGC_ALERT_TITLES[it.kind].replace(' · SynerLink', ''),
+                title: SGC_ALERT_TITLES[it.kind].replace(brandText(' · SynerLink'), ''),
                 rows: [
                   { label: 'Documento', value: `${doc.code} V${version.version_number}` },
                   { label: 'Título', value: doc.confidentiality === 'confidencial' ? '(confidencial)' : doc.title },
@@ -456,7 +457,7 @@ export async function runReviewAlerts(
                   { label: 'Aviso', value: KIND_LABELS[it.kind] + (it.kind === 'anticipado' ? ` (${it.offsetDays} días antes)` : '') },
                   { label: 'Solicitud en curso', value: openId ? `#${openId}` : 'Ninguna' },
                 ],
-                outro: `Abra la ficha del documento en SynerLink: ${deps.appUrl.replace(/\/+$/, '')}${url}`,
+                outro: `Abra la ficha del documento en ${brandName()}: ${deps.appUrl.replace(/\/+$/, '')}${url}`,
               }))
             )
             .catch((e: unknown) => emails.map((to) => ({ to, ok: false as const, error: e instanceof Error ? e.message : 'Error de correo' })))

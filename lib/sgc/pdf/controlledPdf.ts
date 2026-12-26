@@ -4,6 +4,7 @@ import { canonicalJson, sha256HexOf } from '../signature/record';
 import { formatBogotaDateTime, toWinAnsiSafe } from '../watermark';
 import { drawInstitutionalHeaders, type SgcInstitutionalHeaderData, type SgcRect } from './institutional';
 import { drawQr } from './qr';
+import { brandName, brandText } from '../../brand/config';
 
 /**
  * PDF CONTROLADO del SGC — funciones PURAS sobre pdf-lib (se prueban sin red).
@@ -260,10 +261,10 @@ function drawCover(w: Writer, m: SgcManifest, mSha: string, placed: ReadonlySet<
   }
   w.y -= 10;
   w.text(
-    'Firmado electrónicamente en SynerLink (Ley 527 de 1999, Decreto 2364 de 2012): cada firmante se reautenticó con su contraseña, indicó el significado y el motivo, y el sistema registró el sello de tiempo del servidor y la huella del contenido. El detalle está en el manifiesto de firmas al final del documento.',
+    brandText('Firmado electrónicamente en SynerLink (Ley 527 de 1999, Decreto 2364 de 2012): cada firmante se reautenticó con su contraseña, indicó el significado y el motivo, y el sistema registró el sello de tiempo del servidor y la huella del contenido. El detalle está en el manifiesto de firmas al final del documento.'),
     { size: 8.5, color: MUTED, gap: 4 }
   );
-  w.text(`Verifique la vigencia y la integridad de esta versión en SynerLink (código QR de la portada o este enlace): ${m.verifyUrl}`, { size: 8.5, color: MUTED, gap: 2 });
+  w.text(`Verifique la vigencia y la integridad de esta versión en ${brandName()} (código QR de la portada o este enlace): ${m.verifyUrl}`, { size: 8.5, color: MUTED, gap: 2 });
   w.text(`Huella del manifiesto (SHA-256): ${mSha}`, { size: 8, font: 'mono', color: MUTED });
 }
 
@@ -291,14 +292,14 @@ async function drawManifest(pdf: PDFDocument, w: Writer, m: SgcManifest, mSha: s
     w.row('Significado', s.meaningLabel);
     w.row('Sello de tiempo (servidor)', `${s.signedAt} UTC · ${colombia(s.signedAt)}`);
     w.row('Motivo', s.reason);
-    w.row('Reautenticación', s.authMethod === 'contrasena_synerlink' ? 'Contraseña de SynerLink en el momento de firmar' : s.authMethod);
+    w.row('Reautenticación', s.authMethod === 'contrasena_synerlink' ? brandText('Contraseña de SynerLink en el momento de firmar') : s.authMethod);
     w.row('Contenido firmado (SHA-256)', s.contentSha256);
     w.row('Registro de la firma (SHA-256)', s.recordHash);
     w.row('Identificador', s.uid);
     w.y -= 8;
   }
   w.text(`Huella del manifiesto (SHA-256): ${mSha}`, { size: 8, font: 'mono', color: MUTED, gap: 2 });
-  w.text('La huella del PDF completo queda registrada en SynerLink; cualquier alteración del archivo invalida la verificación.', { size: 8, color: MUTED });
+  w.text(brandText('La huella del PDF completo queda registrada en SynerLink; cualquier alteración del archivo invalida la verificación.'), { size: 8, color: MUTED });
 }
 
 // El decodificador PNG que ya trae pdf-lib (su export real es el default; los tipos declaran funciones sueltas).
@@ -513,15 +514,15 @@ export async function buildControlledPdfWithLayout(contentPdf: Uint8Array, manif
   out.catalog.set(PDFName.of(SGC_MANIFEST_KEY), PDFHexString.fromText(json));
   await out.attach(new TextEncoder().encode(JSON.stringify(manifest, null, 2)), 'manifiesto-firmas.json', {
     mimeType: 'application/json',
-    description: 'Manifiesto de firmas electrónicas del SGC (SynerLink)',
+    description: brandText('Manifiesto de firmas electrónicas del SGC (SynerLink)'),
     creationDate: new Date(manifest.generatedAt),
     modificationDate: new Date(manifest.generatedAt),
   });
   out.setTitle(toWinAnsiSafe(`${manifest.code} V${manifest.versionNumber} — ${manifest.title}`));
   out.setSubject(toWinAnsiSafe(`Documento controlado · ${manifest.company}`));
   out.setKeywords(['SGC', manifest.code, `V${manifest.versionNumber}`, `manifiesto:${mSha}`]);
-  out.setProducer('SynerLink — SGC documental (PDF controlado)');
-  out.setCreator('SynerLink — SGC documental');
+  out.setProducer(brandText('SynerLink — SGC documental (PDF controlado)'));
+  out.setCreator(brandText('SynerLink — SGC documental'));
   out.setCreationDate(new Date(manifest.generatedAt));
   out.setModificationDate(new Date(manifest.generatedAt));
   const bytes = await out.save({ useObjectStreams: false });
@@ -571,7 +572,7 @@ export async function verifyControlledPdf(
   const stored = expected.manifestJson ? (JSON.parse(expected.manifestJson) as SgcManifest) : null;
   const mSha = manifest ? manifestSha256(manifest) : null;
   const manifestMatches = Boolean(manifest && stored && mSha === manifestSha256(stored));
-  if (manifest && !manifestMatches) problems.push('El manifiesto del PDF no coincide con el registrado en SynerLink.');
+  if (manifest && !manifestMatches) problems.push(brandText('El manifiesto del PDF no coincide con el registrado en SynerLink.'));
   const byUid = new Map(expected.signatures.map((s) => [s.uid.trim(), s]));
   const accepted = manifest ? acceptedContentHashes(manifest) : new Set<string>();
   const signatures = (manifest?.signatures ?? []).map((s) => {

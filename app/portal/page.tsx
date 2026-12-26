@@ -4,6 +4,7 @@ import { useState } from 'react';
 import PortalContenido, { leerJson, usePortalContenido } from '../../components/portal/PortalContenido';
 import { rutaSiguienteValida } from '../../lib/portal/formacion-navegacion';
 import { reiniciarVentanaHoy } from '../../lib/portal/ventana-hoy';
+import { brandText } from '../../lib/brand/config';
 
 /**
  * PORTAL DE TALENTO HUMANO — entrada ABIERTA, con código al correo.
@@ -95,10 +96,10 @@ export default function PortalAbierto() {
           {/* Logo oficial de GSS (el monograma de cuatro círculos), recortado
               del asset de marca — no es un logo inventado ni bajado aparte. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className='portal-th__logo' src='/portal-th/logo-gss.png' alt='Group Shared Services Latinoamérica' />
+          <img className='portal-th__logo' src='/portal-th/logo-gss.png' alt={brandText('Group Shared Services Latinoamérica')} />
           <div>
             <h1>Portal de Talento Humano</h1>
-            <p>Group Shared Services Latinoamérica</p>
+            <p>{brandText('Group Shared Services Latinoamérica')}</p>
           </div>
         </div>
         {email && (
@@ -195,7 +196,7 @@ export default function PortalAbierto() {
       </main>
 
       <footer className='portal-th__pie'>
-        Group Shared Services Latinoamérica · Talento Humano
+        {brandText('Group Shared Services Latinoamérica')} · Talento Humano
       </footer>
     </div>
   );

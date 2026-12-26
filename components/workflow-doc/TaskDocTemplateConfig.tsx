@@ -23,6 +23,7 @@ import { IconCheck, IconCopy, IconFileText, IconUpload, IconX } from '@tabler/ic
 import { wordTag, type DocMarker } from '../../lib/workflow-doc/fields';
 import { DocTemplateEditor } from './DocTemplateEditor';
 import { DocPreviewModal, type DocPreview } from './DocPreviewModal';
+import { brandText } from '../../lib/brand/config';
 
 /**
  * Configuración de la tarea «Plantilla de documento» (pantalla «Ver flujos»): motor (editor de
@@ -289,7 +290,7 @@ export function TaskDocTemplateConfigModal({ task, onClose }: { task: { id: numb
                 setSgcLabel(null);
               }}
               data={[
-                { label: 'Editor SynerLink', value: 'editor' },
+                { label: brandText('Editor SynerLink'), value: 'editor' },
                 { label: 'Word o Excel', value: 'word' },
               ]}
             />

@@ -43,6 +43,7 @@ import AssignMeetingModal from '../../meetings/AssignMeetingModal';
 import { apiGet, apiSend } from '../api';
 import { ConfirmarModal } from '../modales';
 import type { Aviso } from '../ui';
+import { brandName } from '../../../lib/brand/config';
 
 /**
  * Sección «Reuniones» de un proyecto (2026-11-24; aprobado por Nicolás Rivera, conv. 1, msg 38206).
@@ -648,7 +649,7 @@ export default function SeccionReuniones({
       )}
 
       <Text size='xs' c='dimmed'>
-        El índice de efectividad es de la reunión, nunca de las personas. La transcripción solo la ven quienes asistieron y no se guarda en SynerLink.
+        El índice de efectividad es de la reunión, nunca de las personas. La transcripción solo la ven quienes asistieron y no se guarda en {brandName()}.
       </Text>
 
       <AssignMeetingModal

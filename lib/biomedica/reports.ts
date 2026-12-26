@@ -2,6 +2,7 @@ import { SgcError } from '../sgc/errors';
 import type { BiomedAccess } from './access';
 import type { BiomedDb } from './inventario';
 import { COMMERCIAL_ZONES, cityDepartment, departmentZone, type CommercialZone } from './regions';
+import { brandText } from '../brand/config';
 
 /**
  * BIOMEDICAL ENGINEERING · REPORTS (2026-12-15; CCAA meeting 2026-12-14):
@@ -110,7 +111,7 @@ export async function damageReport(db: BiomedDb, access: BiomedAccess, year: num
 export async function damageReportXlsx(report: Awaited<ReturnType<typeof damageReport>>, companyName: string): Promise<Uint8Array> {
   const { default: ExcelJS } = await import('exceljs');
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'SynerLink · Ingeniería biomédica';
+  wb.creator = brandText('SynerLink · Ingeniería biomédica');
   const ws = wb.addWorksheet(`Daños ${report.year}`);
   ws.addRow([`Equipos dañados y faltantes por cliente · ${report.year} · ${companyName}`]).font = { bold: true, size: 13 };
   ws.addRow([]);

@@ -18,6 +18,7 @@ import {
   type OtResponsableRol,
   type OtTurno,
 } from './constants';
+import { brandText } from '../brand/config';
 
 /**
  * Reglas de negocio de la Bitácora de Proceso — funciones PURAS (probadas con Vitest).
@@ -702,7 +703,7 @@ export const OT_MSG_SIN_MODULO =
   'No tiene acceso a Bitácora de Proceso: le falta el permiso Bitácora de Proceso (o Bitácora de Proceso: Gestión) en alguna empresa. Lo asigna un administrador en Administración → Usuarios.';
 
 /** Mensaje de la sesión con usuario inactivo. */
-export const OT_MSG_USUARIO_INACTIVO = 'Su usuario de SynerLink está inactivo. Pida a un administrador que lo active.';
+export const OT_MSG_USUARIO_INACTIVO = brandText('Su usuario de SynerLink está inactivo. Pida a un administrador que lo active.');
 
 /**
  * Qué le falta EXACTAMENTE a la sesión en la empresa pedida (2026-10-17): el permiso del

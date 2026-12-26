@@ -5,6 +5,7 @@ import { Alert, Badge, Button, Card, Group, Image, Loader, Paper, PasswordInput,
 import { IconAlertTriangle, IconSignature } from '@tabler/icons-react';
 import CapturaFirma, { type FirmaCapturada } from './CapturaFirma';
 import SealDataSection from './SealDataSection';
+import { brandName, brandText } from '../../lib/brand/config';
 
 type Resultado = { tipo: 'ok' | 'error'; mensaje: string };
 interface Vista {
@@ -52,7 +53,7 @@ export default function MiFirmaGssSection({ onResultado }: { onResultado: (r: Re
 
   const guardar = async () => {
     if (!capturada) return;
-    if (!password) return setError('Escriba su contraseña de SynerLink para guardar su firma.');
+    if (!password) return setError(brandText('Escriba su contraseña de SynerLink para guardar su firma.'));
     setGuardando(true);
     setError(null);
     try {
@@ -65,7 +66,7 @@ export default function MiFirmaGssSection({ onResultado }: { onResultado: (r: Re
       if (!res.ok) throw new Error(body.error || 'No se pudo guardar su firma.');
       setVista({ disponible: true, hasSignature: true, dataUrl: body.dataUrl ?? capturada.imagen, method: body.method ?? capturada.metodo });
       cancelar();
-      onResultado({ tipo: 'ok', mensaje: 'Firma guardada en GSS Firma. Se usará la próxima vez que firme.' });
+      onResultado({ tipo: 'ok', mensaje: brandText('Firma guardada en GSS Firma. Se usará la próxima vez que firme.') });
     } catch (e) {
       const mensaje = e instanceof Error ? e.message : 'No se pudo guardar su firma.';
       setError(mensaje);
@@ -81,18 +82,18 @@ export default function MiFirmaGssSection({ onResultado }: { onResultado: (r: Re
       <Title order={3} mb='xs'>
         <Group gap='xs'>
           <IconSignature size={20} />
-          Mi firma (GSS Firma)
+          Mi firma ({brandText('GSS Firma')})
         </Group>
       </Title>
       <Text size='sm' c='dimmed' mb='md'>
-        Su firma registrada para firmar en SynerLink. Puede dibujarla o subir una imagen de su firma manuscrita. Solo usted puede registrar la suya.
+        Su firma registrada para firmar en {brandName()}. Puede dibujarla o subir una imagen de su firma manuscrita. Solo usted puede registrar la suya.
       </Text>
 
       {!vista && <Loader size='sm' />}
 
       {vista && !vista.disponible && (
         <Alert color='yellow' icon={<IconAlertTriangle size={18} />} mb='md'>
-          GSS Firma no responde en este momento. Intente más tarde.
+          {brandText('GSS Firma')} no responde en este momento. Intente más tarde.
         </Alert>
       )}
 
@@ -135,7 +136,7 @@ export default function MiFirmaGssSection({ onResultado }: { onResultado: (r: Re
               </Button>
               <PasswordInput
                 size='md'
-                label='Contraseña de SynerLink'
+                label={brandText('Contraseña de SynerLink')}
                 description='Confirma que es usted quien registra su firma. No se guarda.'
                 autoComplete='current-password'
                 value={password}

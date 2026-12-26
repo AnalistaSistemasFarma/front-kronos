@@ -1,4 +1,5 @@
 import { OT_BASE_URL, OT_ROL_LABEL, type OtFirmaRol } from './constants';
+import { brandText } from '../brand/config';
 
 /**
  * Notificaciones de la Bitácora de Proceso (campana + push web), con eventos
@@ -23,9 +24,9 @@ export interface OtNotificacion {
 export type OtNotifier = (n: OtNotificacion[]) => Promise<void>;
 
 export const OT_NOTIF_TITULOS = {
-  inspectorAsignado: 'Fue designado inspector de una bitácora · SynerLink',
-  jefeAsignado: 'Fue designado jefe de producción de una bitácora · SynerLink',
-  porVistoBueno: 'Bitácora pendiente de su visto bueno · SynerLink',
+  inspectorAsignado: brandText('Fue designado inspector de una bitácora · SynerLink'),
+  jefeAsignado: brandText('Fue designado jefe de producción de una bitácora · SynerLink'),
+  porVistoBueno: brandText('Bitácora pendiente de su visto bueno · SynerLink'),
 } as const;
 
 /** Enlace directo a la bitácora (la pantalla toma la empresa de ?empresa=). */

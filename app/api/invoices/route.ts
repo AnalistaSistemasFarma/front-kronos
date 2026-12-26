@@ -21,6 +21,7 @@ import {
   SapError,
   type SapSession,
 } from '../../../lib/sap/serviceLayer';
+import { brandName } from '../../../lib/brand/config';
 
 const INVOICES_DOC_OBJECT_CODE = 'oPurchaseInvoices';
 
@@ -116,7 +117,7 @@ async function departmentOptions() {
   });
   return [
     {
-      group: 'SynerLink',
+      group: brandName(),
       items: synerlink.map((d) => ({ value: `synerlink:${d.id_department}`, label: d.department })),
     },
     {

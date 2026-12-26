@@ -9,6 +9,7 @@
  * Nicolás pidió el cambio. Las tablas internas conservan el prefijo `ot_` (y los
  * tipos `Ot*`) para no mover el esquema: es solo un nombre interno.
  */
+import { brandText } from '../brand/config';
 
 /** Raíz de las páginas del módulo. */
 export const OT_BASE_URL = '/process/bitacora-proceso';
@@ -308,7 +309,7 @@ export const OT_METODO_LABEL: Record<string, string> = {
   sesion_propia: 'Sesión propia',
   pin_tablet: 'PIN en tablet',
   operario_tablet: 'Operario en tablet',
-  contrasena_synerlink: 'Contraseña de SynerLink',
+  contrasena_synerlink: brandText('Contraseña de SynerLink'),
 };
 
 /** PIN personal de la bitácora (B3). */

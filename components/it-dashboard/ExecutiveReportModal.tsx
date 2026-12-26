@@ -6,6 +6,7 @@ import { IconAlertCircle, IconPrinter, IconReportAnalytics } from '@tabler/icons
 import type { ExecutiveReport } from '../../lib/it-dashboard/executiveReport';
 import CompanyLogo, { companyLogoSrc } from '../ui/CompanyLogo';
 import { formatDate, formatMoney, formatNumber } from './assetFormat';
+import { brandName, brandText } from '../../lib/brand/config';
 
 const esc = (v: unknown) =>
   String(v ?? '')
@@ -72,7 +73,7 @@ ${table(['Canal', 'Proveedor', 'Ancho de banda', 'IP pública'], r.providers.int
 ${table(['Servicio', 'Proveedor', 'Tipo', 'Líneas', 'Costo mensual'], r.providers.telephony.map((t) => [t.name, t.provider || '—', t.service || '—', t.lines == null ? '—' : formatNumber(t.lines), money(t.monthlyCost)]))}
 <div class="sub" style="margin-top:8px">Proveedores de servicio</div>
 ${table(['Proveedor', 'Servicio', 'Contacto', 'Costo mensual', 'Fin del contrato'], r.providers.services.map((s) => [s.name, s.service || '—', s.contact || '—', money(s.monthlyCost), s.endDate ? formatDate(s.endDate) : '—']))}
-<footer>DASHBOARD ACTIVOS TI · SynerLink · Group Shared Services Latinoamérica</footer>
+<footer>DASHBOARD ACTIVOS TI · ${brandName()} · ${brandText('Group Shared Services Latinoamérica')}</footer>
 </body></html>`;
 }
 
@@ -126,7 +127,7 @@ export default function ExecutiveReportModal({
     if (!report) return;
     const w = window.open('', '_blank');
     if (!w) {
-      setError('El navegador bloqueó la ventana del informe. Permita ventanas emergentes para SynerLink.');
+      setError(brandText('El navegador bloqueó la ventana del informe. Permita ventanas emergentes para SynerLink.'));
       return;
     }
     w.document.write(reportHtml(report, window.location.origin));

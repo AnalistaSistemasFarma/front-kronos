@@ -1,4 +1,5 @@
 import { formatCalendarDate, toCalendarDate } from './review';
+import { brandText } from '../brand/config';
 
 /**
  * Vencimientos del SGC — avisos anticipados y estado del calendario.
@@ -241,9 +242,9 @@ export function normalizeExtraEmails(raw: unknown): { emails: string[] } | { err
 // ---------------------------------------------------------------------------
 
 export const SGC_ALERT_TITLES: Record<SgcAlertKind, string> = {
-  anticipado: 'Documento próximo a vencer · SynerLink',
-  vencimiento: 'Documento vence hoy · SynerLink',
-  vencido: 'Documento vencido — en revisión (escalado a Calidad) · SynerLink',
+  anticipado: brandText('Documento próximo a vencer · SynerLink'),
+  vencimiento: brandText('Documento vence hoy · SynerLink'),
+  vencido: brandText('Documento vencido — en revisión (escalado a Calidad) · SynerLink'),
 };
 
 export function alertBody(input: { kind: SgcAlertKind; offsetDays: number; code: string; versionNumber: number; title: string; dueDate: string; openRequestId: number | null }): string {

@@ -1,6 +1,7 @@
 import sql from 'mssql';
 import sqlConfig from '../../../../dbconfig.js';
 import { NextResponse } from 'next/server';
+import { brandName } from '../../../../lib/brand/config';
 
 export async function GET(req) {
   try {
@@ -17,7 +18,7 @@ export async function GET(req) {
     const pool = await sql.connect(sqlConfig);
 
     const query = `
-      SELECT n.id_note, n.note, COALESCE(u.name, n.created_by, N'SynerLink') as 'createdBy', n.creation_date
+      SELECT n.id_note, n.note, COALESCE(u.name, n.created_by, N'${brandName()}') as 'createdBy', n.creation_date
       FROM notes n
       INNER JOIN [user] u ON u.id = n.created_by
       WHERE n.id_process_category = @id_process_category

@@ -17,6 +17,7 @@ import { useSession } from 'next-auth/react';
 import { IconAlertTriangle, IconCheck, IconLoader2, IconShieldLock, IconPlugConnected, IconSparkles } from '@tabler/icons-react';
 import { API_SAP_INFO_URL } from '@/lib/api-sap-status/servers';
 import s from './nexoWelcome.module.css';
+import { brandName, brandText } from '../../lib/brand/config';
 
 const SEEN_KEY = 'nexo-gss-welcome-seen';
 const AUTO_CLOSE_MS = 2600;
@@ -32,7 +33,7 @@ type StatusResponse = {
 };
 
 const NODES = [
-  { key: 'synerlink', label: 'SynerLink', hint: 'Desde aquí se da y se quita el acceso.' },
+  { key: 'synerlink', label: brandName(), hint: 'Desde aquí se da y se quita el acceso.' },
   { key: 'nexo', label: 'Nexo GSS', hint: 'Revisa quién pregunta y le muestra solo lo que le toca.' },
   { key: 'sap', label: 'SAP', hint: 'Los datos. Nexo solo lee: no cambia nada.' },
 ] as const;
@@ -191,9 +192,9 @@ export default function NexoWelcome() {
         <h2 id='nexo-welcome-title' className={s.title}>
           Nexo <span className={s.titleAccent}>GSS</span>
         </h2>
-        <p className={s.subtitle}>El puente seguro entre SynerLink y SAP.</p>
+        <p className={s.subtitle}>El puente seguro entre {brandName()} y SAP.</p>
 
-        <div className={s.bridge} aria-label='SynerLink, Nexo GSS y SAP conectados'>
+        <div className={s.bridge} aria-label={brandText('SynerLink, Nexo GSS y SAP conectados')}>
           {NODES.map((n, i) => (
             <div key={n.key} className={s.bridgeItem}>
               <button

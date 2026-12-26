@@ -5,6 +5,7 @@ import { IconAlertTriangle, IconBrandGithub, IconCode, IconEye, IconGitPullReque
 import { NIVEL_INFO, NIVELES_CODIGO, type NivelCodigo, type OperadorPases } from '../../../lib/proyectos/permisos-agentes-rules';
 import type { PoliticaAgentesDto, RepoCatalogoDto } from '../../../lib/proyectos/permisos-agentes-tipos';
 import css from '../proyectos.module.css';
+import { brandName } from '../../../lib/brand/config';
 
 /**
  * «Permisos de los agentes» (2026-10-20): el mismo bloque en «Nuevo proyecto» y
@@ -129,7 +130,7 @@ export default function FormPermisosAgentes({
             Repositorios vinculados <span style={{ color: 'var(--mantine-color-error)' }}>*</span>
           </Text>
           <Text size='xs' c='dimmed'>
-            Solo los del catálogo que administra la administración de SynerLink. El agente trabaja únicamente sobre estos.
+            Solo los del catálogo que administra la administración de {brandName()}. El agente trabaja únicamente sobre estos.
           </Text>
           {catalogo.length === 0 ? (
             <Alert color='yellow' radius='md' icon={<IconAlertTriangle size={18} />} py={8}>

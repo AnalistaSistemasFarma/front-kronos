@@ -27,6 +27,7 @@ import type {
   MachineView,
   Runtime,
 } from "../../../../../../lib/agent-audit/machines";
+import { brandName } from '../../../../../../lib/brand/config';
 
 /**
  * AGENT AUDIT -> INVENTORY -> MACHINES view: one card per fleet Mac with its
@@ -191,7 +192,7 @@ function MachineCard({
             </div>
             <div>
               <Text size="xs" c="dimmed">
-                Puentes SynerLink
+                Puentes {brandName()}
               </Text>
               <Group gap={4}>
                 <IconPlugConnected size={14} />
@@ -313,7 +314,7 @@ function FleetDiagram({ machines }: { machines: MachineView[] }) {
         fill="white"
         fontWeight={700}
       >
-        SynerLink
+        {brandName()}
       </text>
       {machines.map((m, i) => {
         const cx = i * colW + colW / 2;
@@ -484,7 +485,7 @@ export default function MachinesSection() {
           </div>
           <div>
             <Text size="xs" c="dimmed">
-              Puentes SynerLink
+              Puentes {brandName()}
             </Text>
             <Text>{capacity.totals.bridges}</Text>
           </div>

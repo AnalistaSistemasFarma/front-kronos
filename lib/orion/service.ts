@@ -88,6 +88,7 @@ import {
   applyPendingSignerTurnDeadline,
   isSignerTurnExpired,
 } from './signerDeadline';
+import { brandName, brandText } from '../brand/config';
 
 type SqlPool = import('mssql').ConnectionPool;
 type SqlTransaction = import('mssql').Transaction;
@@ -550,7 +551,7 @@ export async function ensureOrionDocumentForRequest(
     if (!tenantId) {
       throw Object.assign(
         new Error(
-          `Empresa SynerLink id_company=${ctx.id_company} (${ctx.company_name || 'sin nombre'}) no está mapeada a un tenant Orion. Configure ORION_TENANT_MAP (p. ej. {"1":"gss"}).`
+          `Empresa ${brandName()} id_company=${ctx.id_company} (${ctx.company_name || 'sin nombre'}) no está mapeada a un tenant Orion. Configure ORION_TENANT_MAP (p. ej. {"1":"gss"}).`
         ),
         { status: 422 }
       );
@@ -647,7 +648,7 @@ export async function ensureOrionDocumentForRequest(
       const message = tenantMissing
         ? `La empresa "${ctx.company_name || ctx.id_company}" no existe en Orion (slug "${tenantId}"). Ejecute la sincronización de empresas con Orion; el documento no se asigna a otra empresa por defecto.`
         : creatorInOtherTenant
-          ? `GSS Firma (Orion) no reconoce a ${createdByEmail} en la empresa "${ctx.company_name || ctx.id_company}" (slug "${tenantId}"): el usuario ya existe en Orion en otra empresa y Orion intenta crearlo de nuevo. Debe corregirse en Orion.`
+          ? `${brandText('GSS Firma')} (Orion) no reconoce a ${createdByEmail} en la empresa "${ctx.company_name || ctx.id_company}" (slug "${tenantId}"): el usuario ya existe en Orion en otra empresa y Orion intenta crearlo de nuevo. Debe corregirse en Orion.`
           : createRes.error || 'No se pudo crear el documento en Orion';
       throw Object.assign(new Error(message), {
         status: tenantMissing ? 422 : createRes.status >= 500 ? 503 : 502,
@@ -1052,9 +1053,9 @@ export async function applyOrionWebhookToRequest(
   const resolution =
     params.auditSummary ||
     (statusUpper === 'FIRMADO'
-      ? `Documento firmado vía GSS Firma (Orion)${state.fileName ? `: ${state.fileName}` : ''}.`
+      ? `Documento firmado vía ${brandText('GSS Firma')} (Orion)${state.fileName ? `: ${state.fileName}` : ''}.`
       : statusUpper === 'RECHAZADO'
-        ? `Documento rechazado vía GSS Firma (Orion)${state.fileName ? `: ${state.fileName}` : ''}.`
+        ? `Documento rechazado vía ${brandText('GSS Firma')} (Orion)${state.fileName ? `: ${state.fileName}` : ''}.`
         : statusUpper === 'DEVUELTO'
           ? `Documento devuelto para corrección (Orion)${state.fileName ? `: ${state.fileName}` : ''}.`
           : 'Actualización de firma digital (Orion).');
@@ -1069,7 +1070,7 @@ export async function applyOrionWebhookToRequest(
     tasksUpdated += await cancelOpenSignerTasks(
       pool,
       params.requestId,
-      'Documento rechazado en GSS Firma (Orion).'
+      brandText('Documento rechazado en GSS Firma (Orion).')
     );
   } else if (statusUpper === 'DEVUELTO') {
     // Devolución: cancela turnos de firma, NO cierra la solicitud (coordinador corrige y reenvía).
@@ -2268,7 +2269,7 @@ export async function setOrionDocumentSignatureIntent(
     if (hasOrionActiveSignFlow(current)) {
       throw Object.assign(
         new Error(
-          'No se puede pasar a “Solo ver”: el PDF ya está en Orion (preparado o con firmantes). Solo ver aplica mientras el archivo viva solo en OneDrive SynerLink.'
+          brandText('No se puede pasar a “Solo ver”: el PDF ya está en Orion (preparado o con firmantes). Solo ver aplica mientras el archivo viva solo en OneDrive SynerLink.')
         ),
         { status: 422 }
       );
@@ -2719,7 +2720,7 @@ export async function finalizeSignerTurn(
             ? 'No se pudo aplicar la firma. Verifique su rúbrica e intente de nuevo.'
             : status === 409
               ? 'Aún no es su turno para firmar.'
-              : 'No se pudo confirmar la firma en GSS Firma (Orion).');
+              : brandText('No se pudo confirmar la firma en GSS Firma (Orion).'));
       const httpStatus = code === 'SIGNER_NOT_FOUND' ? 404 : status === 404 ? 502 : status;
       throw Object.assign(new Error(message), {
         status: httpStatus,

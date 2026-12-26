@@ -32,6 +32,7 @@ import HtmlSeguro from './HtmlSeguro';
 import { ALERTA_TEXTO, type AlertaFila, type FilaSimulacion, type ResultadoAcuse, type ResultadoCreacion } from '../../lib/correo/types';
 import { correoApi, tamano, urlSolicitud, type CategoriaCorreo, type ProcesoCorreo } from './correoClient';
 import { categoriaDeProceso, opcionesCategorias, opcionesProcesos, opcionesProcesosAgrupadas } from './catalogoOpciones';
+import { brandText } from '../../lib/brand/config';
 
 /**
  * Simulación de la creación masiva: una fila EDITABLE por hilo (empresa, categoría → proceso,
@@ -692,7 +693,7 @@ export default function SimulacionModal({
                       checked={acuseGlobal}
                       onChange={(e) => cambiarAcuseGlobal(e.currentTarget.checked)}
                       label={ACUSE_ETIQUETA}
-                      description='Al crear cada solicitud se responde a todos en el hilo con el número, el título y el enlace de SynerLink.'
+                      description={brandText('Al crear cada solicitud se responde a todos en el hilo con el número, el título y el enlace de SynerLink.')}
                       disabled={Boolean(creando)}
                       data-testid='correo-sim-acuse-global'
                     />
@@ -724,7 +725,7 @@ export default function SimulacionModal({
                 <Switch
                   checked={etiquetar}
                   onChange={(e) => setEtiquetar(e.currentTarget.checked)}
-                  label='Marcar los correos en Outlook con la categoría SynerLink #número'
+                  label={brandText('Marcar los correos en Outlook con la categoría SynerLink #número')}
                   disabled={Boolean(creando)}
                 />
               ) : (

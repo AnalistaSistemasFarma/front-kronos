@@ -18,6 +18,7 @@ import {
   summaryText,
   validateConfig,
 } from '../../../../lib/sales/automation';
+import { brandName } from '../../../../lib/brand/config';
 
 /**
  * Panel de la automatización de borradores de Salesforce (estilo Transferencias Nabuco).
@@ -79,7 +80,7 @@ export async function PUT(request: NextRequest) {
     const solEmail = String(raw.solicitanteEmail ?? '').trim().toLowerCase();
     if (solEmail) {
       const u = await prisma.user.findUnique({ where: { email: solEmail }, select: { id: true } });
-      if (!u) return NextResponse.json({ error: `No existe en SynerLink el usuario ${solEmail}.` }, { status: 422 });
+      if (!u) return NextResponse.json({ error: `No existe en ${brandName()} el usuario ${solEmail}.` }, { status: 422 });
       solicitante = u.id;
     }
     const input = {

@@ -12,6 +12,7 @@ import {
   AgentControlsError, disableRules, findControls, listAuthors, listControls, listHistory, listPeople, listRules, readConnectionSnapshot, saveRule, saveSettings,
 } from '../../../../lib/agent-controls/store';
 import { authOptions } from '../../auth/[...nextauth]/route';
+import { brandText } from '../../../../lib/brand/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,7 +48,7 @@ async function requireAgentControlsAccess(): Promise<(AgentControlsAccess & { em
   const email = session?.user?.email;
   if (!email) return fail('No autorizado', 401);
   const access = await getAgentControlsAccess(email);
-  if (!access) return fail('No tiene permiso para ver los controles de los agentes. Pídalo a un administrador de SynerLink.', 403);
+  if (!access) return fail(brandText('No tiene permiso para ver los controles de los agentes. Pídalo a un administrador de SynerLink.'), 403);
   return { ...access, email };
 }
 
@@ -89,7 +90,7 @@ export async function GET(request: Request) {
   try {
     const query = new URL(request.url).searchParams;
     if (query.get('view') === 'connections') {
-      if (!who.canManage) return fail('Solo un administrador de SynerLink ve las conexiones de los demás agentes.', 403);
+      if (!who.canManage) return fail(brandText('Solo un administrador de SynerLink ve las conexiones de los demás agentes.'), 403);
       return NextResponse.json({ snapshot: await readConnectionSnapshot() }, NO_STORE);
     }
     const code = query.get('agent');
@@ -109,7 +110,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body.agent !== 'string') return fail('Solicitud no válida.', 400);
   try {
-    if (body.action !== 'test' && !who.canManage) return fail('Su permiso es solo para ver. Un administrador de SynerLink hace los cambios.', 403);
+    if (body.action !== 'test' && !who.canManage) return fail(brandText('Su permiso es solo para ver. Un administrador de SynerLink hace los cambios.'), 403);
     const actor = who.email;
     const agent = await findControls(body.agent, who.companyIds);
     if (!agent.catalog && body.action !== 'settings') return fail('El agente todavía no ha publicado su política base.', 409);
@@ -162,7 +163,7 @@ export async function POST(request: Request) {
     } else if (body.action === 'rule') {
       const parsed = validateRule(agent.catalog!, body.rule as Record<string, unknown> | null);
       if ('error' in parsed) return fail(parsed.error, 400);
-      if (parsed.value.person !== '*' && !(await listPeople()).some((p) => p.email === parsed.value.person)) return fail('Esa persona no existe o está inactiva en SynerLink.', 400);
+      if (parsed.value.person !== '*' && !(await listPeople()).some((p) => p.email === parsed.value.person)) return fail(brandText('Esa persona no existe o está inactiva en SynerLink.'), 400);
       const old = body.replaces ? (await listRules(agent.idAgent)).find((x) => x.id === Number(body.replaces)) : undefined;
       const loosens = parsed.value.effect === 'allow' || (old !== undefined && old.effect !== 'allow');
       if (loosens && body.confirmed !== true) return needsConfirmation('Este cambio puede devolver accesos. Confírmelo.');

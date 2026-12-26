@@ -70,6 +70,7 @@ import EditorMarkdown from './EditorMarkdown';
 import HtmlSeguro from './HtmlSeguro';
 import { AvatarPersona } from './ui';
 import css from './correo.module.css';
+import { brandName } from '../../lib/brand/config';
 
 /**
  * Vista del HILO, al estilo Gmail (2026-10-16: se abre EN EL LUGAR de la lista, con las carpetas a la vista,
@@ -1067,7 +1068,7 @@ export default function HiloCorreo({
 
               {ultimo && !envioHabilitado && soloLectura && (
                 <Text size='xs' c='dimmed' mt='xs' pl={{ base: 0, sm: 64 }} data-testid='correo-solo-lectura'>
-                  Su empresa tiene el Correo en modo solo lectura: puede leer, analizar y crear solicitudes, pero no responder desde SynerLink.
+                  Su empresa tiene el Correo en modo solo lectura: puede leer, analizar y crear solicitudes, pero no responder desde {brandName()}.
                 </Text>
               )}
 

@@ -22,6 +22,9 @@ import {
   IconArrowRight,
   IconAlertCircle,
 } from '@tabler/icons-react';
+import { brandName } from '../../../lib/brand/config';
+import { brandGradient } from '../../../lib/brand/colors';
+import BrandProductLine from '../../../components/ui/BrandProductLine';
 
 function SupplierLoginForm() {
   const [nit, setNit] = useState('');
@@ -68,7 +71,7 @@ function SupplierLoginForm() {
         alignItems: 'center',
         justifyContent: 'center',
         padding: '20px',
-        background: 'linear-gradient(135deg, #0b2545 0%, #113562 55%, #1d3b63 100%)',
+        background: brandGradient('linear-gradient(135deg, #0b2545 0%, #113562 55%, #1d3b63 100%)'),
       }}
       role='main'
       aria-labelledby='supplier-login-title'
@@ -82,12 +85,13 @@ function SupplierLoginForm() {
       >
         <img
           src='/Logo_Principal.svg'
-          alt='SynerLink'
+          alt={brandName()}
           width={1000}
           height={100}
           className='h-24 w-full object-contain'
           decoding='async'
         />
+        <BrandProductLine />
         <Title order={2} ta='center' mt='md' mb='xs' style={{ color: '#113562', fontWeight: 600 }}>
           Portal de Proveedores
         </Title>

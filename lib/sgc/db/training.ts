@@ -10,6 +10,7 @@ import { readTrainingRows } from '../training/xlsx';
 import type { SgcActor, SgcDb } from './catalogs';
 import type { SgcUploader } from './documents';
 import { evaluationProgress, type SgcEvaluationProgress } from './evaluation';
+import { brandText } from '../../brand/config';
 
 /**
  * CAPACITACIÓN del SGC (Sprint 4, paso 5 del flujo documental): registro de
@@ -88,7 +89,7 @@ export async function saveTraining(db: SgcDb, access: SgcCompanyAccess, idReques
     const prev = found ? await tx.sgcTraining.findUnique({ where: { id_training: found.id_training }, include: { uploads: { select: { id_training_upload: true }, take: 1 } } }) : null;
     // S17 (R30): con la evaluación en SynerLink el puntaje máximo es la suma del banco de preguntas; con intentos presentados no se cambia de proveedor.
     if (prev && prev.evaluation_provider !== cfg.evaluationProvider && (await tx.sgcTrainingAttempt.count({ where: { id_training: prev.id_training } }))) {
-      throw new SgcError('Ya hay personas que presentaron la evaluación en SynerLink: no se cambia el proveedor de la evaluación.', 409);
+      throw new SgcError(brandText('Ya hay personas que presentaron la evaluación en SynerLink: no se cambia el proveedor de la evaluación.'), 409);
     }
     if (cfg.evaluationProvider === 'synerlink') {
       const bank = prev ? await tx.sgcTrainingQuestion.findMany({ where: { id_training: prev.id_training }, select: { points: true } }) : [];
@@ -160,7 +161,7 @@ export async function uploadTrainingResults(
   const training = await trainingOfRequest(db, idRequest);
   if (!training) throw new SgcError('Registre primero la capacitación (modalidad, video o sesión, evaluación y nota mínima).', 409);
   // S17 (R30): con la evaluación en SynerLink los resultados se consolidan en la app (no se carga un Excel de Forms).
-  if (training.evaluation_provider === 'synerlink') throw new SgcError('Esta capacitación evalúa en SynerLink: use «Consolidar resultados de la evaluación» (no se carga un Excel).', 409);
+  if (training.evaluation_provider === 'synerlink') throw new SgcError(brandText('Esta capacitación evalúa en SynerLink: use «Consolidar resultados de la evaluación» (no se carga un Excel).'), 409);
   const fileName = file.fileName.replace(/[\\/:*?"<>|]+/g, '_').trim().slice(0, 200) || 'resultados.xlsx';
   if (!/\.(xlsx|csv)$/i.test(fileName)) throw new SgcError('El archivo de resultados debe ser un Excel (.xlsx) o un CSV exportado de Microsoft Forms o Google Forms.');
   const rows = await readTrainingRows(file.bytes, fileName);

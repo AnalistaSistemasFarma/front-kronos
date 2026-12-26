@@ -1,4 +1,5 @@
 import type { SgcSignatureMeaning } from '../flows/definition';
+import { brandText } from '../../brand/config';
 
 /**
  * S14 (R25, reunión con Calidad OLP del 2026-10-13): «la firma guardada
@@ -27,7 +28,7 @@ export function sgcStampPreviewOf(
     return {
       kind: 'verificacion',
       title: 'Verificación de Calidad',
-      body: 'Es una lista de chequeo: queda en SynerLink (historial y auditoría) y no se estampa como firma en el documento.',
+      body: brandText('Es una lista de chequeo: queda en SynerLink (historial y auditoría) y no se estampa como firma en el documento.'),
     };
   }
   if (!PLACED.includes(meaning) || !own) return { kind: 'none' };

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, Badge, Box, Button, Card, Checkbox, Group, Select, Stack, Table, Text, Textarea, Title } from '@mantine/core';
 import { IconSpeakerphone } from '@tabler/icons-react';
 import { leerJsonSeguro } from './tipos';
+import { brandText } from '../../lib/brand/config';
 
 /**
  * MÓDULO FORMACIÓN — divulgar un curso o un video nuevo (Nicolás Rivera,
@@ -117,7 +118,7 @@ export default function DivulgarCurso({
         <Checkbox
           checked={porCorreo}
           onChange={(e) => setPorCorreo(e.currentTarget.checked)}
-          label='Avisar también por correo a quienes no tienen usuario de SynerLink'
+          label={brandText('Avisar también por correo a quienes no tienen usuario de SynerLink')}
         />
         <Text size='xs' c='dimmed'>
           Se divulga a las personas del alcance del curso (empresas y departamentos activos) y a los inscritos.

@@ -8,9 +8,11 @@
  */
 
 // `details`: the JSON body of a failed answer (e.g. the free name `suggestion` of a 409, 2026-12-21).
+import { brandText } from '../../lib/brand/config';
+
 export type Resultado<T> = { ok: true; status: number; data: T } | { ok: false; status: number; error: string; details?: Record<string, unknown> | null };
 
-const ERROR_RED = 'No hay conexión con SynerLink. Revise su red e intente de nuevo.';
+const ERROR_RED = brandText('No hay conexión con SynerLink. Revise su red e intente de nuevo.');
 
 async function leer<T>(res: Response, porDefecto: string): Promise<Resultado<T>> {
   const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;

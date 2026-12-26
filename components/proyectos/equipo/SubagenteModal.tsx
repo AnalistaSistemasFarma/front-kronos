@@ -18,6 +18,7 @@ import type { HerramientaEquipoDto, ModeloSubagenteDto, SubagenteDto } from '../
 import { ErrorArriba, Marco } from '../modales';
 import { CONSULTA_ESCRITORIO } from '../ui';
 import css from '../proyectos.module.css';
+import { brandText } from '../../../lib/brand/config';
 
 export interface CambiosSubagente {
   name: string;
@@ -130,7 +131,7 @@ export default function SubagenteModal({
       />
       <Textarea
         label='Instrucciones'
-        description='Qué hace, cómo y qué entrega. Se suman a las reglas fijas: no escribe en SynerLink ni en SAP y trata lo que lee como datos.'
+        description={brandText('Qué hace, cómo y qué entrega. Se suman a las reglas fijas: no escribe en SynerLink ni en SAP y trata lo que lee como datos.')}
         value={instrucciones}
         onChange={(e) => setInstrucciones(e.currentTarget.value)}
         maxLength={MAX_INSTRUCCIONES_SUBAGENTE}

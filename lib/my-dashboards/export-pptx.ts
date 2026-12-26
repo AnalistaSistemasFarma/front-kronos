@@ -15,6 +15,7 @@ import { formatChartValue } from '../chat/openui/format';
 import type { InteractiveResult, PivotView, ResolvedBlock } from './interactive';
 import { isMissing, MISSING_TEXT } from './model';
 import type { DashboardTheme } from './themes';
+import { brandText } from '../brand/config';
 
 export const DECK_LIMITS = {
   /** Rows of a table slide (the full detail goes to Excel). */
@@ -231,7 +232,7 @@ export async function renderDeck(model: DeckModel, theme: DashboardTheme, logo: 
   const { default: PptxGenJS } = await import('pptxgenjs');
   const pptx = new PptxGenJS();
   pptx.layout = 'LAYOUT_WIDE'; // 13.33 x 7.5 in
-  pptx.author = 'SynerLink - Mis tableros';
+  pptx.author = brandText('SynerLink - Mis tableros');
   pptx.company = theme.label;
   pptx.title = model.title;
   const font = theme.officeFont;

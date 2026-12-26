@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import FormulariosSst from '../../../components/portal/FormulariosSst';
+import { brandText } from '../../../lib/brand/config';
 
 /**
  * PORTAL DE TALENTO HUMANO — FORMULARIOS SST, en su propia página (Cristian Baldión, 2026-10-20).
@@ -19,10 +20,10 @@ export default function PaginaFormulariosSst() {
       <header className='portal-th__barra'>
         <div className='portal-th__marca'>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className='portal-th__logo' src='/portal-th/logo-gss.png' alt='Group Shared Services Latinoamérica' />
+          <img className='portal-th__logo' src='/portal-th/logo-gss.png' alt={brandText('Group Shared Services Latinoamérica')} />
           <div>
             <h1>Formularios SST</h1>
-            <p>Portal de Talento Humano · Group Shared Services Latinoamérica</p>
+            <p>Portal de Talento Humano · {brandText('Group Shared Services Latinoamérica')}</p>
           </div>
         </div>
       </header>
@@ -46,7 +47,7 @@ export default function PaginaFormulariosSst() {
         )}
       </main>
 
-      <footer className='portal-th__pie'>Group Shared Services Latinoamérica · Talento Humano</footer>
+      <footer className='portal-th__pie'>{brandText('Group Shared Services Latinoamérica')} · Talento Humano</footer>
     </div>
   );
 }

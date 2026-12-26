@@ -8,6 +8,7 @@ import { assertNoBloqueado, limiteReautenticacion } from '../../../../lib/bitaco
 import { isOtError } from '../../../../lib/bitacora-proceso/rules';
 import { SealDataError, saveSealData, parseSealData } from '../../../../lib/firma-gss/sealData';
 import { getSealData, sealDataDeps } from '../../../../lib/firma-gss/server';
+import { brandText } from '../../../../lib/brand/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,7 +56,7 @@ export async function PUT(request: Request) {
     const data = parseSealData(body);
     const password = typeof body.password === 'string' ? body.password : '';
     if (!password || password.length > 200) {
-      return json({ error: 'Escriba su contraseña de SynerLink para guardar sus datos.' }, 400);
+      return json({ error: brandText('Escriba su contraseña de SynerLink para guardar sus datos.') }, 400);
     }
 
     assertNoBloqueado(limiteReautenticacion, s.email);
