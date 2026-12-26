@@ -11,6 +11,8 @@
     bottom: 0;
     z-index: 90;
     display: flex;
+    /* Fixed height (--phone-tab-bar-h): the tabs arrive after their permission check. */
+    min-height: var(--phone-tab-bar-h);
     padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
     border-top: 1px solid var(--app-border, var(--border-subtle));
     background-color: var(--app-header, var(--surface));
