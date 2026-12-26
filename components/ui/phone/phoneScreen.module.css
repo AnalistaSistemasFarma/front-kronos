@@ -1,5 +1,6 @@
 /*
- * Projects panel on phones (2026-12-25). Colors come from the person's theme and from Mantine; the
+ * Phone screens with a title, «Opciones», a search and groups: Projects (2026-12-25) and requests (2026-12-26).
+ * Colors come from the person's theme and from Mantine; the
  * state colors are mixed with the text color, so they read on the light and the dark page.
  */
 .header,
@@ -324,6 +325,8 @@
 .sheet {
   display: flex;
   flex-direction: column;
+  /* As tall as its fields: Mantine stretches an «auto» drawer. */
+  height: auto;
   max-height: 88dvh;
   border-radius: 20px 20px 0 0;
   background-color: var(--app-surface, var(--surface));
