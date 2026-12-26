@@ -61,6 +61,7 @@ import {
 } from './genie';
 import { ChatNudgeButton, ChatNudgeMenu } from './ChatNudgeControls';
 import ChatSoundMenu from './ChatSoundMenu';
+import ChatPhoneActions from './ChatPhoneActions';
 
 /*
  * Los tres cuadros (detalle de agente, mensaje masivo, grupo nuevo) quedan
@@ -79,6 +80,7 @@ const ChatPeopleModal = dynamic(() => import('./ChatPeopleModal'), { ssr: false 
 const ChatMediaPanel = dynamic(() => import('./ChatMediaPanel'), { ssr: false });
 const ChatConsumoBoton = dynamic(() => import('./ChatConsumoBoton'), { ssr: false });
 import { useChatOverview } from './useChatOverview';
+import { PHONE_TAB_BAR_QUERY } from '../../lib/navigation/phoneTabBar';
 import { precargarHiloDeAgente } from './useChatConversation';
 import { readChatListHidden, saveChatListHidden } from './chatListPreference';
 import {
@@ -100,6 +102,7 @@ import {
 import {
   describeAgentStatus,
   findAgentByRouteKey,
+  formatChatListDate,
   formatChatTime,
   groupAgentsByCompany,
   MIN_SEARCH_CHARS,
@@ -145,6 +148,7 @@ function AgentCard({
   lastAt,
   selected,
   compact,
+  phone,
   onSelect,
   onPrecargar,
   status,
@@ -163,6 +167,8 @@ function AgentCard({
   lastAt: string | null;
   selected: boolean;
   compact: boolean;
+  /** Phone list: short dates and plain status text. */
+  phone: boolean;
   onSelect: () => void;
   onPrecargar?: () => void;
   status: Parameters<typeof describeAgentStatus>[0];
@@ -201,14 +207,19 @@ function AgentCard({
             </Text>
             {lastAt && (
               <Text size='xs' className='chat-text-muted chat-agent-card__hora' style={{ flexShrink: 0 }}>
-                {formatChatTime(lastAt)}
+                {phone ? formatChatListDate(lastAt) : formatChatTime(lastAt)}
               </Text>
             )}
           </Group>
           <Text size='xs' lineClamp={compact ? 1 : 2} className='chat-text-muted chat-agent-card__previa'>
             {lastPreview || (previewPendiente ? '\u00a0' : agent.description || statusLabel)}
           </Text>
-          {!compact && (
+          {!compact && phone && (
+            <Text size='xs' className='chat-text-muted' lineClamp={1}>
+              {[statusLabel, agent.handle].filter(Boolean).join(' · ')}
+            </Text>
+          )}
+          {!compact && !phone && (
             <Group gap={6} mt={6}>
               <Badge size='xs' variant='light' color={describeAgentStatus(status).color}>
                 {statusLabel}
@@ -246,11 +257,14 @@ function GroupCard({
   grupo,
   selected,
   compact,
+  phone,
   onSelect,
 }: {
   grupo: ChatConversationDto;
   selected: boolean;
   compact: boolean;
+  /** Phone list: short dates and plain status text. */
+  phone: boolean;
   onSelect: () => void;
 }) {
   const agentes = (grupo.participants ?? []).filter((p) => p.kind === 'agent');
@@ -287,7 +301,7 @@ function GroupCard({
             </Text>
             {grupo.lastMessageAt && (
               <Text size='xs' className='chat-text-muted chat-agent-card__hora' style={{ flexShrink: 0 }}>
-                {formatChatTime(grupo.lastMessageAt)}
+                {phone ? formatChatListDate(grupo.lastMessageAt) : formatChatTime(grupo.lastMessageAt)}
               </Text>
             )}
           </Group>
@@ -331,12 +345,15 @@ function PersonCard({
   miId,
   selected,
   compact,
+  phone,
   onSelect,
 }: {
   conversacion: ChatConversationDto;
   miId: string | undefined;
   selected: boolean;
   compact: boolean;
+  /** Phone list: short dates and plain status text. */
+  phone: boolean;
   onSelect: () => void;
 }) {
   const otra = otraPersona(conversacion, miId);
@@ -372,7 +389,7 @@ function PersonCard({
             </Text>
             {conversacion.lastMessageAt && (
               <Text size='xs' className='chat-text-muted chat-agent-card__hora' style={{ flexShrink: 0 }}>
-                {formatChatTime(conversacion.lastMessageAt)}
+                {phone ? formatChatListDate(conversacion.lastMessageAt) : formatChatTime(conversacion.lastMessageAt)}
               </Text>
             )}
           </Group>
@@ -486,6 +503,7 @@ export default function ChatWorkspace({
   // muestra SOLO la conversación, y la flecha del encabezado devuelve a las
   // carpetas. En pantalla ancha no cambia nada: siguen las dos columnas.
   const enPantallaAngosta = useMediaQuery('(max-width: 992px)');
+  const isPhone = Boolean(useMediaQuery(PHONE_TAB_BAR_QUERY));
 
   // Llegar por un ENLACE DIRECTO (la notificación, o /process/chat/<code>) no
   // es lo mismo que elegir un agente en la lista: el que llega por enlace ya
@@ -913,6 +931,12 @@ export default function ChatWorkspace({
   }
 
   const totalAgents = overview.agents.length;
+  const createKinds = chatCreateOptions({
+    canMessagePeople: overview.canMessagePeople,
+    canCreateGroups: overview.canCreateGroups,
+    canBroadcast: overview.canBroadcast,
+    totalAgents,
+  });
 
   /* ─────────── Piezas que comparten los dos armazones de la página ──────── */
 
@@ -998,7 +1022,7 @@ export default function ChatWorkspace({
           {buscandoMensajes ? (
             <Loader size={12} />
           ) : (
-            <Badge size='xs' variant='light' color='gray'>
+            <Badge size='xs' variant='light' color='gray' className='chat-folder__count'>
               {resultados.length}
             </Badge>
           )}
@@ -1060,7 +1084,7 @@ export default function ChatWorkspace({
             Grupos
           </Text>
           {filteredGroups.length > 0 && (
-            <Badge size='xs' variant='light' color='gray'>
+            <Badge size='xs' variant='light' color='gray' className='chat-folder__count'>
               {filteredGroups.length}
             </Badge>
           )}
@@ -1076,6 +1100,7 @@ export default function ChatWorkspace({
                 color='gray'
                 size='sm'
                 ml='auto'
+                className='chat-folder__new'
                 onClick={() => setGrupoNuevoAbierto(true)}
                 aria-label='Crear un grupo'
               >
@@ -1105,6 +1130,7 @@ export default function ChatWorkspace({
                 key={grupo.id}
                 grupo={grupo}
                 selected={selectedGroupId === grupo.id}
+                phone={isPhone}
                 compact={
                   comoLista ||
                   viewMode === 'list' ||
@@ -1138,7 +1164,7 @@ export default function ChatWorkspace({
             Personas
           </Text>
           {filteredPeople.length > 0 && (
-            <Badge size='xs' variant='light' color='gray'>
+            <Badge size='xs' variant='light' color='gray' className='chat-folder__count'>
               {filteredPeople.length}
             </Badge>
           )}
@@ -1154,6 +1180,7 @@ export default function ChatWorkspace({
                 color='gray'
                 size='sm'
                 ml='auto'
+                className='chat-folder__new'
                 onClick={() => setPersonasAbierto(true)}
                 aria-label='Escribirle a una persona'
               >
@@ -1184,6 +1211,7 @@ export default function ChatWorkspace({
                 conversacion={conversacion}
                 miId={miId}
                 selected={selectedPersonaId === conversacion.id}
+                phone={isPhone}
                 compact={
                   comoLista ||
                   viewMode === 'list' ||
@@ -1226,7 +1254,7 @@ export default function ChatWorkspace({
             <Text fw={700} size='sm'>
               {folder.companyName}
             </Text>
-            <Badge size='xs' variant='light' color='gray'>
+            <Badge size='xs' variant='light' color='gray' className='chat-folder__count'>
               {folder.agents.length}
             </Badge>
           </Group>
@@ -1260,6 +1288,7 @@ export default function ChatWorkspace({
                   previewPendiente={!overview.conversationsReady}
                   onPrecargar={() => precargarHiloDeAgente(agent.idAgent, conversation)}
                   selected={selectedAgent?.idAgent === agent.idAgent}
+                phone={isPhone}
                   compact={
                     comoLista ||
                     viewMode === 'list' ||
@@ -1832,163 +1861,199 @@ export default function ChatWorkspace({
         }
       >
         <header className='mb-6' hidden={Boolean(conversacionSola && hayAlgoAbierto)}>
-          <h1 className='ios-process-hub__title text-3xl sm:text-4xl mb-2'>Chat</h1>
-          <p className='ios-process-hub__subtitle mb-5'>
-            Sus asistentes agrupados por empresa, y sus grupos. Elija uno para conversar.
-          </p>
+          {isPhone ? (
+            <>
+              <div className='chat-phone-title'>
+                <h1 className='ios-process-hub__title text-3xl'>Chat</h1>
+                <ChatPhoneActions
+                  createKinds={createKinds}
+                  onCreate={(kind) => abrirCreacion.current(kind)}
+                  canViewControls={overview.canViewAgentControls}
+                  canViewOrgChart={overview.canBroadcast}
+                  hasPins={totalAgents + overview.people.length + overview.groups.length > 0}
+                  viewMode={viewMode}
+                  onViewModeChange={setViewMode}
+                />
+              </div>
+              <TextInput
+                className='chat-phone-search'
+                size='md'
+                radius={14}
+                value={search}
+                onChange={(event) => setSearch(event.currentTarget.value)}
+                placeholder='Buscar personas, grupos o asistentes'
+                aria-label='Buscar personas, grupos o asistentes'
+                leftSection={<IconSearch size={20} />}
+                rightSection={
+                  search ? (
+                    <ActionIcon variant='subtle' color='gray' size={36} onClick={() => setSearch('')} aria-label='Limpiar'>
+                      <IconX size={18} />
+                    </ActionIcon>
+                  ) : null
+                }
+              />
+            </>
+          ) : (
+            <>
+              <h1 className='ios-process-hub__title text-3xl sm:text-4xl mb-2'>Chat</h1>
+              <p className='ios-process-hub__subtitle mb-5'>
+                Sus asistentes agrupados por empresa, y sus grupos. Elija uno para conversar.
+              </p>
 
-          <Group gap='xs' wrap='nowrap'>
-            {/* The search box takes the remaining width of the row (min 160px on
-                phones, 240px from 48em); the buttons stay compact on the right. */}
-            <TextInput
-              flex={1}
-              className='chat-toolbar-search'
-              value={search}
-              onChange={(event) => setSearch(event.currentTarget.value)}
-              placeholder={enPantallaAngosta ? 'Buscar…' : 'Buscar asistente o empresa…'}
-              aria-label='Buscar asistente o empresa'
-              leftSection={<IconSearch size={16} />}
-              rightSection={
-                search ? (
-                  <ActionIcon
-                    variant='subtle'
-                    color='gray'
-                    onClick={() => setSearch('')}
-                    aria-label='Limpiar'
-                  >
-                    <IconX size={14} />
-                  </ActionIcon>
-                ) : null
-              }
-              radius='md'
-            />
-            {overview.canViewAgentControls && (
-              <Tooltip label='Ver y revocar lo que puede hacer cada asistente' withArrow>
-                <Button
-                  visibleFrom='md'
-                  variant='subtle'
-                  color='gray'
+              <Group gap='xs' wrap='nowrap'>
+                {/* The search box takes the remaining width of the row (min 160px on
+                    phones, 240px from 48em); the buttons stay compact on the right. */}
+                <TextInput
+                  flex={1}
+                  className='chat-toolbar-search'
+                  value={search}
+                  onChange={(event) => setSearch(event.currentTarget.value)}
+                  placeholder={enPantallaAngosta ? 'Buscar…' : 'Buscar asistente o empresa…'}
+                  aria-label='Buscar asistente o empresa'
+                  leftSection={<IconSearch size={16} />}
+                  rightSection={
+                    search ? (
+                      <ActionIcon
+                        variant='subtle'
+                        color='gray'
+                        onClick={() => setSearch('')}
+                        aria-label='Limpiar'
+                      >
+                        <IconX size={14} />
+                      </ActionIcon>
+                    ) : null
+                  }
                   radius='md'
-                  style={{ flexShrink: 0 }}
-                  leftSection={<IconShieldLock size={16} />}
-                  component={Link}
-                  href='/process/chat/controls'
-                  data-testid='chat-agent-controls'
-                >
-                  Controles
-                </Button>
-              </Tooltip>
-            )}
-            {overview.canBroadcast && (
-              <Tooltip label='Ver el organigrama de la flota' withArrow>
-                <Button
-                  visibleFrom='md'
-                  variant='subtle'
-                  color='gray'
-                  radius='md'
-                  style={{ flexShrink: 0 }}
-                  leftSection={<IconHierarchy2 size={16} />}
-                  component={Link}
-                  href='/process/chat/organigrama'
-                >
-                  Organigrama
-                </Button>
-              </Tooltip>
-            )}
+                />
+                {overview.canViewAgentControls && (
+                  <Tooltip label='Ver y revocar lo que puede hacer cada asistente' withArrow>
+                    <Button
+                      visibleFrom='md'
+                      variant='subtle'
+                      color='gray'
+                      radius='md'
+                      style={{ flexShrink: 0 }}
+                      leftSection={<IconShieldLock size={16} />}
+                      component={Link}
+                      href='/process/chat/controls'
+                      data-testid='chat-agent-controls'
+                    >
+                      Controles
+                    </Button>
+                  </Tooltip>
+                )}
+                {overview.canBroadcast && (
+                  <Tooltip label='Ver el organigrama de la flota' withArrow>
+                    <Button
+                      visibleFrom='md'
+                      variant='subtle'
+                      color='gray'
+                      radius='md'
+                      style={{ flexShrink: 0 }}
+                      leftSection={<IconHierarchy2 size={16} />}
+                      component={Link}
+                      href='/process/chat/organigrama'
+                    >
+                      Organigrama
+                    </Button>
+                  </Tooltip>
+                )}
 
-            {overview.canBroadcast && overview.agents.length > 1 && (
-              <Tooltip label='Enviar un mensaje a varios asistentes' withArrow>
-                <Button
-                  visibleFrom='md'
-                  variant='light'
-                  radius='md'
-                  style={{ flexShrink: 0 }}
-                  leftSection={<IconSend size={16} />}
-                  onClick={() => setMasivoAbierto(true)}
-                >
-                  Enviar a todos
-                </Button>
-              </Tooltip>
-            )}
+                {overview.canBroadcast && overview.agents.length > 1 && (
+                  <Tooltip label='Enviar un mensaje a varios asistentes' withArrow>
+                    <Button
+                      visibleFrom='md'
+                      variant='light'
+                      radius='md'
+                      style={{ flexShrink: 0 }}
+                      leftSection={<IconSend size={16} />}
+                      onClick={() => setMasivoAbierto(true)}
+                    >
+                      Enviar a todos
+                    </Button>
+                  </Tooltip>
+                )}
 
-            <Group gap={4} wrap='nowrap' style={{ flexShrink: 0 }}>
-              {/* Below `md` (phones, tablets) the labelled buttons above are hidden: they
-                  did not fit next to the search box and got truncated, so they
-                  collapse to icons here, in the compact group. */}
-              {overview.canViewAgentControls && (
-                <Tooltip label='Controles del agente' withArrow>
-                  <ActionIcon
-                    hiddenFrom='md'
-                    variant='subtle'
-                    color='gray'
-                    size={36}
-                    radius='md'
-                    component={Link}
-                    href='/process/chat/controls'
-                    aria-label='Controles del agente'
-                    data-testid='chat-agent-controls-phone'
-                  >
-                    <IconShieldLock size={18} />
-                  </ActionIcon>
-                </Tooltip>
-              )}
-              {overview.canBroadcast && (
-                <Tooltip label='Organigrama' withArrow>
-                  <ActionIcon
-                    hiddenFrom='md'
-                    variant='subtle'
-                    color='gray'
-                    size={36}
-                    radius='md'
-                    component={Link}
-                    href='/process/chat/organigrama'
-                    aria-label='Organigrama'
-                  >
-                    <IconHierarchy2 size={18} />
-                  </ActionIcon>
-                </Tooltip>
-              )}
-              {overview.canBroadcast && overview.agents.length > 1 && (
-                <Tooltip label='Enviar a todos' withArrow>
-                  <ActionIcon
-                    hiddenFrom='md'
-                    variant='light'
-                    size={36}
-                    radius='md'
-                    onClick={() => setMasivoAbierto(true)}
-                    aria-label='Enviar a todos'
-                  >
-                    <IconSend size={18} />
-                  </ActionIcon>
-                </Tooltip>
-              )}
-              <ChatSoundMenu />
-              <Tooltip label='Vista en tarjetas' withArrow>
-                <ActionIcon
-                  variant={viewMode === 'grid' ? 'filled' : 'subtle'}
-                  color='gray'
-                  size={36}
-                  radius='md'
-                  onClick={() => setViewMode('grid')}
-                  aria-label='Vista en tarjetas'
-                >
-                  <IconLayoutGrid size={18} />
-                </ActionIcon>
-              </Tooltip>
-              <Tooltip label='Vista en lista' withArrow>
-                <ActionIcon
-                  variant={viewMode === 'list' ? 'filled' : 'subtle'}
-                  color='gray'
-                  size={36}
-                  radius='md'
-                  onClick={() => setViewMode('list')}
-                  aria-label='Vista en lista'
-                >
-                  <IconList size={18} />
-                </ActionIcon>
-              </Tooltip>
-            </Group>
-          </Group>
+                <Group gap={4} wrap='nowrap' style={{ flexShrink: 0 }}>
+                  {/* Below `md` (phones, tablets) the labelled buttons above are hidden: they
+                      did not fit next to the search box and got truncated, so they
+                      collapse to icons here, in the compact group. */}
+                  {overview.canViewAgentControls && (
+                    <Tooltip label='Controles del agente' withArrow>
+                      <ActionIcon
+                        hiddenFrom='md'
+                        variant='subtle'
+                        color='gray'
+                        size={36}
+                        radius='md'
+                        component={Link}
+                        href='/process/chat/controls'
+                        aria-label='Controles del agente'
+                        data-testid='chat-agent-controls-tablet'
+                      >
+                        <IconShieldLock size={18} />
+                      </ActionIcon>
+                    </Tooltip>
+                  )}
+                  {overview.canBroadcast && (
+                    <Tooltip label='Organigrama' withArrow>
+                      <ActionIcon
+                        hiddenFrom='md'
+                        variant='subtle'
+                        color='gray'
+                        size={36}
+                        radius='md'
+                        component={Link}
+                        href='/process/chat/organigrama'
+                        aria-label='Organigrama'
+                      >
+                        <IconHierarchy2 size={18} />
+                      </ActionIcon>
+                    </Tooltip>
+                  )}
+                  {overview.canBroadcast && overview.agents.length > 1 && (
+                    <Tooltip label='Enviar a todos' withArrow>
+                      <ActionIcon
+                        hiddenFrom='md'
+                        variant='light'
+                        size={36}
+                        radius='md'
+                        onClick={() => setMasivoAbierto(true)}
+                        aria-label='Enviar a todos'
+                      >
+                        <IconSend size={18} />
+                      </ActionIcon>
+                    </Tooltip>
+                  )}
+                  <ChatSoundMenu />
+                  <Tooltip label='Vista en tarjetas' withArrow>
+                    <ActionIcon
+                      variant={viewMode === 'grid' ? 'filled' : 'subtle'}
+                      color='gray'
+                      size={36}
+                      radius='md'
+                      onClick={() => setViewMode('grid')}
+                      aria-label='Vista en tarjetas'
+                    >
+                      <IconLayoutGrid size={18} />
+                    </ActionIcon>
+                  </Tooltip>
+                  <Tooltip label='Vista en lista' withArrow>
+                    <ActionIcon
+                      variant={viewMode === 'list' ? 'filled' : 'subtle'}
+                      color='gray'
+                      size={36}
+                      radius='md'
+                      onClick={() => setViewMode('list')}
+                      aria-label='Vista en lista'
+                    >
+                      <IconList size={18} />
+                    </ActionIcon>
+                  </Tooltip>
+                </Group>
+              </Group>
+            </>
+          )}
         </header>
 
         <Grid gutter='lg'>

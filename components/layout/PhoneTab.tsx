@@ -1,0 +1,57 @@
+'use client';
+
+import Link from 'next/link';
+import { createPortal } from 'react-dom';
+import type { Icon } from '@tabler/icons-react';
+import css from './phoneTabBar.module.css';
+
+/**
+ * One tab of the phone bottom bar. Each header shortcut (chat, projects, meetings, mail) draws its
+ * own tab into the bar, so its permission check and its counter stay in one place.
+ */
+export default function PhoneTab({
+  slot,
+  order,
+  href,
+  icon: TabIcon,
+  label,
+  badge,
+  active = false,
+  ariaLabel,
+  testId,
+}: {
+  /** The bar element (Header). */
+  slot: HTMLElement;
+  /** Position in the bar: the tabs mount in any order. */
+  order: number;
+  href: string;
+  icon: Icon;
+  label: string;
+  badge?: string | null;
+  active?: boolean;
+  ariaLabel?: string;
+  testId?: string;
+}) {
+  return createPortal(
+    <Link
+      href={href}
+      prefetch={false}
+      className={css.tab}
+      style={{ order }}
+      aria-label={ariaLabel}
+      aria-current={active ? 'page' : undefined}
+      data-testid={testId}
+    >
+      <span className={css.icon}>
+        <TabIcon size={24} stroke={1.8} aria-hidden />
+        {badge && (
+          <span className={css.badge} aria-hidden>
+            {badge}
+          </span>
+        )}
+      </span>
+      <span className={css.label}>{label}</span>
+    </Link>,
+    slot
+  );
+}

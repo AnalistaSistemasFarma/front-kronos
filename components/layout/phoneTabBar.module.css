@@ -1,0 +1,83 @@
+/* Phone bottom tab bar (2026-12-25). Colors come from the person's theme. */
+.bar {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 90;
+    display: flex;
+    padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+    border-top: 1px solid var(--app-border, var(--border-subtle));
+    background-color: var(--app-header, var(--surface));
+  }
+}
+
+/* Open conversation (composer at the bottom) and open keyboard: no bar. */
+:global(html.chat-inmersivo) .bar,
+:global(html.teclado-abierto) .bar {
+  display: none;
+}
+
+.tab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 58px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  color: var(--app-text-muted, var(--foreground));
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tab[aria-current='page'] {
+  color: var(--phone-accent);
+}
+
+.tab:active {
+  background-color: color-mix(in srgb, var(--app-text, #000) 6%, transparent);
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--phone-accent);
+  outline-offset: -4px;
+  border-radius: 12px;
+}
+
+.icon {
+  position: relative;
+  display: inline-flex;
+}
+
+.label {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.tab[aria-current='page'] .label {
+  font-weight: 700;
+}
+
+.badge {
+  position: absolute;
+  top: -5px;
+  left: 14px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background-color: var(--mantine-color-red-filled);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}

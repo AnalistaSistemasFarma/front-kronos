@@ -651,6 +651,18 @@ export function formatChatTime(iso: string): string {
   });
 }
 
+const SHORT_MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+/** Date for the phone chat list: today as `formatChatTime`, before that only the day («3 dic»). */
+export function formatChatListDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  if (now.toDateString() === date.toDateString()) return formatChatTime(iso);
+  const day = `${date.getDate()} ${SHORT_MONTHS[date.getMonth()]}`;
+  return date.getFullYear() === now.getFullYear() ? day : `${day} ${date.getFullYear()}`;
+}
+
 /**
  * Evento que dispara la página del chat cuando cambia algo que la barra de la
  * cabecera debe reflejar de inmediato (p.ej. el usuario leyó un hilo). Evita
