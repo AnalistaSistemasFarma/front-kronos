@@ -119,6 +119,9 @@ import { filterByText, requestSearchParts } from '../../../../../lib/requests-ge
 import { RequestListFilters } from '../../../../../components/request-general/list/RequestListFilters';
 import { useRequestListPersistence } from '../../../../../components/request-general/list/useRequestListPersistence';
 import { saveRequestListNav } from '../../../../../lib/requests-general/requestListNav';
+import { exactIdOf } from '../../../../../lib/requests-general/phoneList';
+import RequestsPhoneScreen from '../../../../../components/request-general/phone/RequestsPhoneScreen';
+import { usePhoneScreen } from '../../../../../hooks/usePhoneScreen';
 import {
   EMPTY_LIST_FILTERS,
   REQUEST_STATE_OPTIONS,
@@ -213,6 +216,8 @@ interface FolderFile {
 }
 
 function RequestBoard() {
+  // Null until the browser says its width: nothing is painted for either layout yet.
+  const phone = usePhoneScreen();
   const { data: session, status } = useSession();
   const userName = session?.user?.name || '';
   const [userId, setUserId] = useState<string | null>(null);
@@ -230,6 +235,8 @@ function RequestBoard() {
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The list could not be loaded; `error` is only about creating a request. */
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [modalOpened, setModalOpened] = useState(false);
   const [formData, setFormData] = useState({
     company: '',
@@ -359,13 +366,14 @@ function RequestBoard() {
     [ticketRows]
   );
   // Búsqueda + filtros del panel; el estado se aplica aparte para que las tarjetas no cambien.
-  const matchingRows = useMemo(
-    () =>
-      filterByText(ticketRows, deferredSearch, (x) => requestSearchParts(x.ticket)).filter((x) =>
-        matchesListFilters(x.row, filters, { ignoreStatus: true })
-      ),
-    [ticketRows, deferredSearch, filters]
-  );
+  const matchingRows = useMemo(() => {
+    // The phone has no ID filter: «#4806» in the search asks for that request only.
+    const exactId = phone ? exactIdOf(deferredSearch) : null;
+    const found = exactId
+      ? ticketRows.filter((x) => String(x.ticket.id) === exactId)
+      : filterByText(ticketRows, deferredSearch, (x) => requestSearchParts(x.ticket));
+    return found.filter((x) => matchesListFilters(x.row, filters, { ignoreStatus: true }));
+  }, [ticketRows, deferredSearch, filters, phone]);
   const statusCounts = useMemo(() => countByStatusGroup(matchingRows.map((x) => x.row)), [matchingRows]);
   const visibleTickets = useMemo(
     () => matchingRows.filter((x) => matchesListFilters(x.row, filters)).map((x) => x.ticket),
@@ -754,12 +762,13 @@ function RequestBoard() {
 
       const data = await response.json();
       setTickets(data);
+      setLoadError(null);
       setLastUpdated(new Date());
       fetchTasksForTickets(data);
     } catch (err) {
       console.error('Error fetching tickets:', err);
       // En el refresco automático un fallo de red no tapa la tabla; se reintenta en el siguiente.
-      if (!silent) setError('Unable to load tickets. Please try again.');
+      if (!silent) setLoadError('No se pudieron cargar las solicitudes.');
     } finally {
       if (silent) setRefreshing(false);
       else setLoading(false);
@@ -1580,7 +1589,51 @@ function RequestBoard() {
 
   const globalProgress = getGlobalTasksProgress();
 
-  return (
+  const noticeAlert = purchaseNotice && (
+    <Alert
+      color={purchaseNotice.ok ? 'green' : 'yellow'}
+      withCloseButton
+      onClose={() => setPurchaseNotice(null)}
+      mb='md'
+    >
+      {purchaseNotice.message}
+    </Alert>
+  );
+
+  const board = phone ? (
+    <RequestsPhoneScreen
+      requests={visibleTickets}
+      total={tickets.length}
+      flows={requestFlows}
+      loadError={loadError}
+      onRetry={() => void fetchTickets()}
+      notice={noticeAlert}
+      search={searchInput}
+      onSearch={setSearchInput}
+      filters={filters}
+      onFilters={setFilters}
+      onClear={clearListFilters}
+      options={listOptions}
+      counts={statusCounts}
+      progress={globalProgress}
+      exporting={exporting}
+      onExport={() => void exportToExcel()}
+      onPreviousPurchases={() => setPreviousOpen(true)}
+      onCreate={() => setModalOpened(true)}
+      companyColors={companyColors}
+      hrefOf={(ticket) => `/process/request-general/view-request?id=${ticket.id}&from=create-request`}
+      onOpen={(ticket, inOrder) => {
+        sessionStorage.setItem('selectedRequest', JSON.stringify(ticket));
+        saveRequestListNav(
+          'create-request',
+          inOrder.map((t) => ({ kind: 'request' as const, id: Number(t.id) })),
+          { kind: 'request', id: Number(ticket.id) }
+        );
+      }}
+      refreshing={refreshing}
+      lastUpdated={lastUpdated}
+    />
+  ) : (
     <RequestsPage>
       <RequestsHeader
         crumbs={[
@@ -1632,9 +1685,9 @@ function RequestBoard() {
         progress={globalProgress}
       />
 
-      {error && (
+      {(loadError || error) && (
         <Alert icon={<IconAlertCircle size={20} />} title='Error' color='red' radius='lg' mt='md'>
-          {error}
+          {loadError || error}
         </Alert>
       )}
 
@@ -1888,6 +1941,13 @@ function RequestBoard() {
           </Box>
         </Card>
 
+        {noticeAlert}
+    </RequestsPage>
+  );
+
+  return (
+    <div style={phone === null ? { visibility: 'hidden' } : undefined}>
+      {board}
         <PreviousPurchasesModal
           opened={previousOpen}
           onClose={() => setPreviousOpen(false)}
@@ -1897,17 +1957,6 @@ function RequestBoard() {
             fetchTickets();
           }}
         />
-        {purchaseNotice && (
-          <Alert
-            color={purchaseNotice.ok ? 'green' : 'yellow'}
-            withCloseButton
-            onClose={() => setPurchaseNotice(null)}
-            mb='md'
-          >
-            {purchaseNotice.message}
-          </Alert>
-        )}
-
         <Modal
           opened={modalOpened}
           onClose={() => {
@@ -2551,7 +2600,7 @@ function RequestBoard() {
             </Group>
           </Stack>
         </Modal>
-    </RequestsPage>
+    </div>
   );
 }
 
