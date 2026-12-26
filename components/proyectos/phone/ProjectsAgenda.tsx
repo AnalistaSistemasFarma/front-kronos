@@ -21,7 +21,7 @@ export interface ArchivedProjects {
   projects: ProyectoResumenDto[];
 }
 
-function DateMark({ iso, tone, withYear }: { iso: string | null; tone: 'late' | 'risk' | null; withYear: boolean }) {
+function DateMark({ iso, tone, withYear, suggested }: { iso: string | null; tone: 'late' | 'risk' | null; withYear: boolean; suggested: boolean }) {
   if (!iso) {
     return (
       <span className={css.date} aria-hidden>
@@ -35,7 +35,15 @@ function DateMark({ iso, tone, withYear }: { iso: string | null; tone: 'late' | 
       <b aria-hidden>{day}</b>
       <span aria-hidden>{month.replace('.', '')}</span>
       {withYear && <span aria-hidden>{iso.slice(0, 4)}</span>}
-      <span className={css.srOnly}>{fechaLargaIso(iso)}</span>
+      {suggested && (
+        <span className={css.suggested} aria-hidden>
+          sugerida
+        </span>
+      )}
+      <span className={css.srOnly}>
+        {suggested && 'Fecha sugerida: '}
+        {fechaLargaIso(iso)}
+      </span>
     </span>
   );
 }
@@ -87,22 +95,21 @@ function AgendaRow({
       data-testid='proyecto-tarjeta'
       data-trabajando={working.n > 0 ? 'true' : undefined}
     >
-      <DateMark iso={date} tone={state?.tone ?? null} withYear={datesNeedYear && date !== null && date.slice(0, 4) !== today.slice(0, 4)} />
+      <DateMark iso={date} tone={state?.tone ?? null} withYear={datesNeedYear && date !== null && date.slice(0, 4) !== today.slice(0, 4)} suggested={!closed && p.schedule?.datesSuggested === true} />
       <span className={css.main}>
         <span className={css.name} data-unread={unread > 0 ? 'true' : undefined}>
           <NameWithMarks name={p.name} critical={!closed && p.schedule?.priority === 'critical'} muted={p.muted === true} />
         </span>
         <span className={css.sub}>
           {state && (
-            <>
-              <span className={css.state} data-tone={state.tone ?? undefined}>
-                {state.text}
-              </span>
-              {' · '}
-            </>
+            <span className={css.state} data-tone={state.tone ?? undefined}>
+              {state.text}
+            </span>
           )}
-          {!closed && date && p.schedule?.datesSuggested && 'Fecha sugerida · '}
-          {p.company.companyName}
+          <span className={css.company}>
+            {state && '· '}
+            {p.company.companyName}
+          </span>
         </span>
         {activity && <LineaEstadoAgente vista={activity} subagentes={working.n > 1 ? 'no' : 'resumen'} testId='proyecto-tarjeta-estado' />}
       </span>

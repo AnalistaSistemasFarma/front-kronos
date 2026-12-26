@@ -299,6 +299,61 @@ test.describe('phone', () => {
   });
 });
 
+for (const width of [320, 390]) {
+  test(`${width} px: suggested dates stay quiet and the sheet footer covers the fields`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    const suggested = FEW.map((p) => ({
+      ...p,
+      company: { idCompany: 5, companyName: 'Laboratorios Farmacéuticos de la Sabana Internacional' },
+      schedule: { ...p.schedule, datesSuggested: true },
+    }));
+    await open(page, suggested, { dark: true });
+    await expect(rows(page).first()).toContainText('Fecha sugerida');
+    await noSideScroll(page);
+    // The note keeps its line inside the date column.
+    for (const note of await page.getByText('sugerida', { exact: true }).all()) {
+      expect(await note.evaluate((e) => e.getBoundingClientRect().width <= e.parentElement!.getBoundingClientRect().width)).toBe(true);
+    }
+    // State and company share one line, however long the company is.
+    const state = rows(page).first().getByText('12 días de atraso');
+    expect(await state.evaluate((e) => e.parentElement!.getBoundingClientRect().height)).toBeLessThan(24);
+    await shot(page, `suggested-${width}`);
+
+    await page.getByTestId('projects-options').click();
+    await page.getByRole('menuitem', { name: 'Filtrar y ordenar' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Filtrar y ordenar' });
+    await expect(sheet).toBeVisible();
+    await page.waitForTimeout(400);
+    // The arrows of the fields ignore the pointer, and elementFromPoint would not see them.
+    await page.addStyleTag({ content: '[role=dialog] * { pointer-events: auto !important; }' });
+    const uncovered = () =>
+      sheet.evaluate((dialog) => {
+        const footer = dialog.querySelector('[data-testid=portafolio-limpiar]')!.parentElement!;
+        const box = footer.getBoundingClientRect();
+        for (let x = box.left + 1; x < box.right; x += 6) {
+          for (let y = box.top + 1; y < Math.min(box.bottom, window.innerHeight); y += 6) {
+            const top = document.elementFromPoint(x, y);
+            if (top && !footer.contains(top)) return `${x},${y} ${top.tagName}`;
+          }
+        }
+        return null;
+      });
+    // Puts each field under the footer in turn.
+    for (const id of ['portafolio-filtro-empresa', 'portafolio-filtro-responsable', 'portafolio-filtro-desde', 'portafolio-filtro-hasta']) {
+      await sheet.evaluate((dialog, testId) => {
+        const field = dialog.querySelector(`[data-testid=${testId}]`)!.getBoundingClientRect();
+        const footer = dialog.querySelector('[data-testid=portafolio-limpiar]')!.getBoundingClientRect();
+        let box: Element | null = dialog.querySelector('[data-testid=portafolio-filtros]');
+        while (box && box.scrollHeight <= box.clientHeight + 1) box = box.parentElement;
+        box?.scrollBy(0, field.top - footer.top);
+      }, id);
+      await page.waitForTimeout(100);
+      expect(await uncovered(), id).toBeNull();
+      await shot(page, `sheet-${width}-${id.replace('portafolio-filtro-', '')}`);
+    }
+  });
+}
+
 test('320 px with large text and long names does not overflow', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await open(page, MANY, { dark: true, palette: 'custom:#b4532a:#5c7a29' });
