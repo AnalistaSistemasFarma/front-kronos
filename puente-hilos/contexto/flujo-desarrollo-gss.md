@@ -2,12 +2,9 @@
 
 Versión 2026-11-27. Complemento corto de su memoria: el detalle (servidores, gotchas, recetas, decisiones) está en ella; búsquelo ahí (`tema-front-kronos-ramas-ci`, `front-kronos-deploy-prod`, `tema-sapsend-entornos-deploy`, `feedback-*`, `gotcha-*`). Si esto choca con las reglas de «Acceso al código» de este turno, mandan las del puente.
 
-**Cambios visuales: primero mostrar (Nicolás Rivera, 2026-12-25):**
-1. Haga el cambio y muéstrelo **de inmediato**, antes de pruebas, PR o CI: `node /Users/horus/.synerlink-preview/tool/cli.mjs start /process/chat --dir <carpeta de front-kronos>` (cambie la ruta por la pantalla). Tarda unos 30 s y entrega un enlace para el celular. Si solo necesita una imagen: el mismo comando con `shot` en lugar de `start` (`--dark` para modo oscuro).
-2. Envíe el enlace o la captura en el hilo y pida ajustes. Cada archivo guardado se ve en unos 3 s en el mismo enlace; no reinicie nada.
-3. Solo con el diseño aceptado siga con pruebas completas, PR y CI.
-- La persona entra con su clave de **pruebas**. El enlace vence en 2 h y muestra datos de pruebas; no tiene SAP, fotos de Microsoft 365 ni adjuntos.
-- Hay una sola vista previa por Mac. Si responde «Ocupada», pregunte antes de usar `--take`. Al terminar: `stop`.
+**Cambios visuales: primero mostrar (Nicolás Rivera, 2026-12-25):** muestre el cambio **antes** de pruebas completas, PR o CI. Envíe el enlace o una captura de celular en el hilo, ajuste, y solo con el diseño aceptado siga con PR y CI. Por ahora lo nuestro se prueba solo en Eva: no fusione a `testing` hasta que Nicolás apruebe el lote.
+- **Diseño, chat y agentes → copia en Eva** (sin datos de GSS; unos 2,5 min). Con la rama subida: `bash /Users/horus/brain/migrar-agente-synerlink/traspasos/agente-eva-strands-20261225/scripts/eva-show.sh <rama>`. `--status` da el enlace; `--return` vuelve a la versión anterior; `--drop <rama>` la quita de la lista. Necesita SSH: úselo solo en turnos de Nicolás; en los demás, deje el pedido en «🔧 Para el Orus principal». Si Nicolás está revisando Eva, solo instala el Orus principal. Rechaza cambios en `prisma/`. Nunca entregue la cuenta de administrador.
+- **Cambios que necesitan datos de GSS, o ajuste fino en vivo → vista previa en horus** (cada archivo guardado se ve en unos 3 s; sirve en cualquier turno con código, sin subir la rama): `node /Users/horus/.synerlink-preview/tool/cli.mjs start /process/chat --dir <carpeta de front-kronos>` (cambie la ruta por la pantalla). Captura: `shot` en lugar de `start` (`--dark` para modo oscuro). Se entra con la clave de **pruebas**; vence en 2 h; sin SAP, fotos ni adjuntos. Hay una por Mac: si responde «Ocupada», pregunte antes de usar `--take`. Al terminar: `stop`.
 
 **A testing (front-kronos, SAPSEND):**
 1. Rama `proyecto/<id>-…` desde `origin/testing`, con el cambio mínimo y sus pruebas (`tsc`, `lint`, `vitest` / `node --test`).
