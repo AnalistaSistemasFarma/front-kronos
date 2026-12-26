@@ -17,7 +17,7 @@ export function generateMetadata(): Metadata {
 /** Colors of the page (notFound.module.css) in an installation with its own brand. */
 function notFoundColors(): CSSProperties | undefined {
   const scale = brandScale();
-  return scale ? ({ '--navy': scale[8], '--navy-deep': scale[9], '--sky': scale[4] } as CSSProperties) : undefined;
+  return scale ? ({ '--navy': scale[8], '--navy-deep': scale[9], '--sky': scale[4], '--brand-mid': scale[6], '--brand-light': scale[3] } as CSSProperties) : undefined;
 }
 
 /** 404 de toda la app (reemplaza "This page could not be found." de Next.js). */
