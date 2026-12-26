@@ -124,8 +124,8 @@ export function ProjectMemory({ base, onOpenConversation }: { base: string; onOp
           <Divider label='Historial de cambios' labelPosition='left' />
           {data.history.slice(0, 20).map((h) => (
             <Text key={h.id} size='xs' c='dimmed' style={{ overflowWrap: 'anywhere' }}>
-              <b>{h.who}</b> · {fechaCorta(h.at)} · {DID[h.action] ?? h.action}. {h.before && `Antes: ${h.before}. `}
-              {h.after && `Ahora: ${h.after}.`}
+              <b>{h.who}</b> · {fechaCorta(h.at)} · {DID[h.action] ?? h.action}. {h.before && `Antes: ${h.before} `}
+              {h.after && `Ahora: ${h.after}`}
             </Text>
           ))}
         </>
