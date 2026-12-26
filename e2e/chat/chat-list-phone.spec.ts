@@ -111,7 +111,7 @@ test.describe('phone', () => {
       await shot(page, `phone-list-${dark ? 'dark' : 'light'}`);
 
       const tabs = page.getByRole('tablist', { name: 'Tipos de chat' });
-      await expect(tabs.getByRole('tab')).toHaveText([/^Agentes/, /^Grupos/, /^Personas/]);
+      await expect(tabs.getByRole('tab')).toHaveText([/Agentes$/, /Grupos$/, /Personas$/]);
       await expect(tabs.getByRole('tab', { name: 'Agentes' })).toHaveAttribute('aria-selected', 'true');
       await expect(tabs.getByRole('tab', { name: 'Personas, 2 sin leer' })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Anclados' })).toBeVisible();

@@ -2,11 +2,12 @@
 
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { Badge, Box, Button, Group, SimpleGrid, Text } from '@mantine/core';
-import { IconFolderOff } from '@tabler/icons-react';
+import { IconFolderOff, IconRobot, IconUser, IconUsersGroup } from '@tabler/icons-react';
 import { groupAgentsByCompany, type ChatAgentDto, type ChatConversationDto } from '../../lib/chat/client';
 import { agentKey, conversationKey, formatUnread } from '../../lib/chat/rail';
 import { CHAT_TABS, chatTabForKey, readChatTab, saveChatTab, splitPinned, type ChatTab } from '../../lib/chat/phone-chat-tabs';
 
+const TAB_ICONS = { agents: IconRobot, groups: IconUsersGroup, people: IconUser } satisfies Record<ChatTab, unknown>;
 const PANEL_ID = 'chat-phone-panel';
 const tabId = (tab: ChatTab) => `chat-phone-tab-${tab}`;
 
@@ -176,37 +177,41 @@ export default function ChatPhoneList({
 
   return (
     <>
-      <div className='chat-phone-tabs'>
-        <div className='ios-segments' role='tablist' aria-label='Tipos de chat' onKeyDown={onKeyDown}>
-          {CHAT_TABS.map(({ id, label }) => {
-            const active = id === tab;
-            const badge = formatUnread(unread[id]);
-            return (
-              <button
-                key={id}
-                ref={(node) => {
-                  tabRefs.current[id] = node;
-                }}
-                type='button'
-                role='tab'
-                id={tabId(id)}
-                aria-selected={active}
-                aria-controls={PANEL_ID}
-                aria-label={unread[id] > 0 ? `${label}, ${unread[id]} sin leer` : label}
-                tabIndex={active ? 0 : -1}
-                className={`ios-segment${active ? ' ios-segment--active' : ''}`}
-                onClick={() => choose(id)}
-              >
-                {label}
+      <div className='chat-phone-tabs' role='tablist' aria-label='Tipos de chat' onKeyDown={onKeyDown}>
+        {CHAT_TABS.map(({ id, label }) => {
+          const active = id === tab;
+          const badge = formatUnread(unread[id]);
+          const TabIcon = TAB_ICONS[id];
+          return (
+            <button
+              key={id}
+              ref={(node) => {
+                tabRefs.current[id] = node;
+              }}
+              type='button'
+              role='tab'
+              id={tabId(id)}
+              aria-selected={active}
+              aria-controls={PANEL_ID}
+              aria-label={unread[id] > 0 ? `${label}, ${unread[id]} sin leer` : label}
+              tabIndex={active ? 0 : -1}
+              className='chat-phone-tabs__tab'
+              onClick={() => choose(id)}
+            >
+              <span className='chat-phone-tabs__ring'>
+                <span className='chat-phone-tabs__circle'>
+                  <TabIcon size={26} stroke={1.8} aria-hidden />
+                </span>
                 {badge && (
                   <span className='chat-phone-tabs__unread' aria-hidden>
                     {badge}
                   </span>
                 )}
-              </button>
-            );
-          })}
-        </div>
+              </span>
+              <span className='chat-phone-tabs__label'>{label}</span>
+            </button>
+          );
+        })}
       </div>
 
       <div role='tabpanel' id={PANEL_ID} aria-labelledby={tabId(tab)}>
