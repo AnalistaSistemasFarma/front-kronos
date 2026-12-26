@@ -9301,7 +9301,7 @@ body.dashboard-chat-docked .app-page-shell {
   }
 }
 
-/* Mobile back / forward pills (components/layout/MobileHistoryNav.tsx, 2026-12-13): room at the
+/* Back / forward pills of tablets (components/layout/MobileHistoryNav.tsx, 2026-12-13): room at the
    end of the page so they never cover the last row. Not in the full-screen chat or with the
    keyboard open, where the pills are hidden. */
 @media (max-width: 61.99em) {
@@ -9429,6 +9429,17 @@ html.dark {
 
   html.phone-tab-bar:not(.chat-inmersivo):not(.teclado-abierto) body {
     padding-bottom: var(--phone-tab-bar-h);
+  }
+
+  /* A focused field or a link to a section must not end under the bar. */
+  html.phone-tab-bar {
+    scroll-padding-bottom: calc(var(--phone-tab-bar-h, 0px) + 12px);
+  }
+
+  /* Modals and drawers cover the bar: there the variable falls back to its default. */
+  .mantine-Modal-root,
+  .mantine-Drawer-root {
+    --phone-tab-bar-h: initial;
   }
 
   /* No glow behind the list. Without its stacking context the open «+» can sit above the overlay. */

@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { Menu, Avatar, Loader, ActionIcon, UnstyledButton } from '@mantine/core';
 import {
+  IconHome,
   IconMoon,
   IconSun,
   IconMenu2,
@@ -51,7 +52,9 @@ import { finishMeetingRecordingForLogout } from '../lib/meeting-recorder/recorde
 import { DASHBOARDS_REGISTRO, type DashboardKey } from '../lib/dashboards/registro';
 import { useDashboardsPermitidos } from '../lib/dashboards/useDashboardsPermitidos';
 
-import { PHONE_TAB_BAR_CLASS, PHONE_TAB_BAR_QUERY, isPhoneTabRoute } from '../lib/navigation/phoneTabBar';
+import { PHONE_TAB_BAR_CLASS, PHONE_TAB_BAR_QUERY } from '../lib/navigation/phoneTabBar';
+import PhoneBackButton from './layout/PhoneBackButton';
+import PhoneTab from './layout/PhoneTab';
 import tabBarCss from './layout/phoneTabBar.module.css';
 
 const CHAT_URL = '/process/chat';
@@ -101,10 +104,9 @@ export default function Header() {
   // En el celular el logo lleva al chat cuando el usuario lo tiene (lo informa ChatRail,
   // que ya consulta el permiso: no se duplica la petición).
   const [chatDisponible, setChatDisponible] = useState(false);
-  // Phone, main page of each tab: the shortcuts move from the header to a bottom tab bar, and the theme switch
-  // to the profile menu (lib/navigation/phoneTabBar.ts).
-  const isPhone = Boolean(useMediaQuery(PHONE_TAB_BAR_QUERY));
-  const tabBar = isPhone && isPhoneTabRoute(pathname);
+  // Phone, every page: the shortcuts move from the header to a bottom tab bar, and the theme switch to the
+  // profile menu (lib/navigation/phoneTabBar.ts).
+  const tabBar = Boolean(useMediaQuery(PHONE_TAB_BAR_QUERY));
   const [tabSlot, setTabSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (!tabBar) return;
@@ -143,6 +145,11 @@ export default function Header() {
       : pathname.startsWith('/process')
         ? 'process'
         : null;
+
+  // «Inicio» is the module list. Between the dashboard and the list the hub swaps panels without navigating,
+  // and Next does not see that change, so the section decides there (see goToSection).
+  const inHub = Boolean(sectionCtx) && isHubInstantSwapRoute(pathname);
+  const isHomeActive = inHub ? activeSection === 'process' : pathname === PROCESS_HUB_URL;
 
   useEffect(() => {
     setIsMobileMenuOpen(false);
@@ -272,7 +279,7 @@ export default function Header() {
       <header className='app-header'>
         <div className='max-w-7xl mx-auto px-4 sm:px-6 lg:px-8'>
           <div className='flex justify-between items-center h-16'>
-            <div className='md:hidden'>
+            <div className='flex items-center md:hidden'>
               <ActionIcon
                 variant='subtle'
                 color='gray'
@@ -283,6 +290,7 @@ export default function Header() {
               >
                 {isMobileMenuOpen ? <IconX size={20} /> : <IconMenu2 size={20} />}
               </ActionIcon>
+              {tabBar && <PhoneBackButton />}
             </div>
 
             {/* Celular: el logo lleva al chat (si el usuario lo tiene); el botón ☰ abre el menú.
@@ -498,6 +506,22 @@ export default function Header() {
       </header>
 
       {tabBar && <nav ref={setTabSlot} className={tabBarCss.bar} aria-label='Secciones' data-testid='phone-tab-bar' />}
+      {tabBar && tabSlot && (
+        <PhoneTab
+          slot={tabSlot}
+          order={0}
+          href={PROCESS_HUB_URL}
+          icon={IconHome}
+          label='Inicio'
+          active={isHomeActive}
+          testId='header-inicio'
+          onClick={(event) => {
+            if (!inHub) return;
+            event.preventDefault();
+            goToSection('process');
+          }}
+        />
+      )}
 
       {settingsSection && (
         <ProfileSettingsModal opened={settingsOpen} section={settingsSection} onClose={() => setSettingsOpen(false)} />
