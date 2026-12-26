@@ -91,9 +91,10 @@ export function parsePortfolioState(params: ParamsLike): Omit<PortfolioUrlState,
 /**
  * Writes the portfolio state into a query string (without "?"). Only values that differ from the
  * defaults are written, so the plain list keeps the plain URL. Keys that are not the portfolio's
- * (`base`) are kept as they are.
+ * (`base`) are kept as they are. `defaultSort` is the order of a plain URL on this screen: priority,
+ * or the planned end on a phone (the agenda, 2026-12-25).
  */
-export function serializePortfolioState(state: PortfolioUrlState, base: string = ''): string {
+export function serializePortfolioState(state: PortfolioUrlState, base: string = '', defaultSort: PortfolioSort = DEFAULT_PORTFOLIO_SORT): string {
   const q = new URLSearchParams(base);
   for (const k of PORTFOLIO_QUERY_KEYS) q.delete(k);
   const f = state.filter;
@@ -109,7 +110,7 @@ export function serializePortfolioState(state: PortfolioUrlState, base: string =
   if (f.from) q.set('from', f.from);
   if (f.to) q.set('to', f.to);
   if ((f.priorities?.length ?? 0) > 0) q.set('priority', (f.priorities ?? []).join(','));
-  if (state.sort && state.sort !== DEFAULT_PORTFOLIO_SORT) q.set('sort', state.sort);
+  if (state.sort && state.sort !== defaultSort) q.set('sort', state.sort);
   return q.toString();
 }
 

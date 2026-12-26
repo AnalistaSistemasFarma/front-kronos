@@ -992,6 +992,10 @@ export function SeccionDetalles({
               ? 'Conectores: se escogen al agregar el primer asistente'
               : `Conectores: ${proyecto.profile.label} (fijos desde la creación)`}
           </Text>
+          {/* The phone list does not show it (2026-12-25). Same rule as the list: project update or last message. */}
+          <Text size='xs' c='dimmed' data-testid='project-last-activity'>
+            Última actividad: {fechaCorta([proyecto.updatedAt, ...proyecto.conversations.map((c) => c.lastMessageAt ?? '')].reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a)))}
+          </Text>
         </Group>
         {puedeEditar && (
           <Group justify='flex-end'>
