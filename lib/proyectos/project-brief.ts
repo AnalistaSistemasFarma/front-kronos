@@ -26,7 +26,7 @@ export interface ProjectBrief {
   priority: string | null;
   members: Array<{ name: string; role: string }>;
   agents: Array<{ code: string; name: string }>;
-  memory: Array<Pick<MemoryItem, 'id' | 'kind' | 'body' | 'responsible' | 'date' | 'idMessage' | 'conversationTitle' | 'author'>>;
+  memory: Array<Pick<MemoryItem, 'id' | 'kind' | 'body' | 'responsible' | 'date' | 'idMessage' | 'conversationTitle' | 'author' | 'updatedBy' | 'updatedAt'>>;
   threads: Array<{ id: number; title: string; agent: string; lastMessageAt: string | null; messages: Array<{ id: number; author: string; at: string; body: string }> }>;
   events: Array<{ at: string; detail: string; by: string | null }>;
 }
@@ -67,7 +67,7 @@ export async function projectBrief(idProject: number, idConversation: number): P
     progress: effectiveProgress({ status, progressOverride: p.progress_override, computedProgress: computed }), priority: p.priority,
     members: p.members.filter((m) => m.user.isActive).map((m) => ({ name: (m.user.name || m.user.email).trim(), role: ROLES[m.role] ?? m.role })),
     agents: p.agents.map((a) => ({ code: a.agent.code, name: a.agent.display_name })),
-    memory: memory.map(({ id, kind, body, responsible, date, idMessage, conversationTitle, author }) => ({ id, kind, body, responsible, date, idMessage, conversationTitle, author })),
+    memory: memory.map(({ id, kind, body, responsible, date, idMessage, conversationTitle, author, updatedBy, updatedAt }) => ({ id, kind, body, responsible, date, idMessage, conversationTitle, author, updatedBy, updatedAt })),
     threads: p.conversations.map((c) => ({
       id: c.id, title: c.title ?? 'Sin título', agent: c.agent.display_name, lastMessageAt: c.last_message_at?.toISOString() ?? null,
       messages: [...c.messages].reverse().map((m) => ({

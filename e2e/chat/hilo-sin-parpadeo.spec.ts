@@ -232,7 +232,7 @@ for (const pantalla of [
     test('cambiar de conversación no anima el historial ni deja ver el hilo anterior', async ({ page }) => {
       await simularChat(page);
       await page.goto('/process/chat?agent=horus');
-      await expect(hilo(page).getByText('Orus mensaje 12')).toBeVisible();
+      await expect(hilo(page).getByText('Orus mensaje 12', { exact: true })).toBeVisible();
       await page.waitForTimeout(800);
       await medir(page);
 
@@ -253,7 +253,7 @@ for (const pantalla of [
       };
 
       await abrir('Mark');
-      await expect(hilo(page).getByText('Mark mensaje 12')).toBeVisible();
+      await expect(hilo(page).getByText('Mark mensaje 12', { exact: true })).toBeVisible();
       await page.waitForTimeout(800);
       const aMark = await medir(page);
       expect(aMark.cuadrosMezclados, 'cuadros con el encabezado de Mark y mensajes de Orus').toEqual([]);
@@ -263,7 +263,7 @@ for (const pantalla of [
 
       // Volver a Orus (sale de la caché): tampoco.
       await abrir('Orus');
-      await expect(hilo(page).getByText('Orus mensaje 12')).toBeVisible();
+      await expect(hilo(page).getByText('Orus mensaje 12', { exact: true })).toBeVisible();
       await page.waitForTimeout(800);
       const aOrus = await medir(page);
       expect(aOrus.cuadrosMezclados).toEqual([]);
@@ -277,12 +277,12 @@ for (const pantalla of [
         await page.goto('/process');
         const barra = page.getByRole('complementary', { name: 'Chats' });
         await barra.getByRole('button', { name: /Chat con Orus/ }).click();
-        await expect(hilo(page).getByText('Orus mensaje 12')).toBeVisible();
+        await expect(hilo(page).getByText('Orus mensaje 12', { exact: true })).toBeVisible();
         await page.waitForTimeout(800);
         await medir(page);
 
         await barra.getByRole('button', { name: /Chat con Mark/ }).click();
-        await expect(hilo(page).getByText('Mark mensaje 12')).toBeVisible();
+        await expect(hilo(page).getByText('Mark mensaje 12', { exact: true })).toBeVisible();
         await page.waitForTimeout(800);
         const aMark = await medir(page);
         expect(aMark.nuevas, 'burbujas del historial que entran como nuevas').toEqual([]);
@@ -293,7 +293,7 @@ for (const pantalla of [
     test('el sondeo sin novedades no toca las burbujas, y lo que llega solo anima eso', async ({ page }) => {
       const chat = await simularChat(page);
       await page.goto('/process/chat?agent=horus');
-      await expect(hilo(page).getByText('Orus mensaje 12')).toBeVisible();
+      await expect(hilo(page).getByText('Orus mensaje 12', { exact: true })).toBeVisible();
       await page.waitForTimeout(800);
       await medir(page);
 
@@ -313,7 +313,7 @@ for (const pantalla of [
       chat.encolar(101, [
         { ...historial(1)[11], id: 1013, role: 'agent', body: 'Orus mensaje 13', createdAt: new Date().toISOString() },
       ]);
-      await expect(hilo(page).getByText('Orus mensaje 13')).toBeVisible();
+      await expect(hilo(page).getByText('Orus mensaje 13', { exact: true })).toBeVisible();
       await page.waitForTimeout(500);
       const llegada = await medir(page);
       expect(llegada.desmontadas).toBe(0);

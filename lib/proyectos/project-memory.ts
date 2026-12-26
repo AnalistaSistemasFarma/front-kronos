@@ -1,7 +1,7 @@
 import 'server-only';
 import { sql, withMssqlPool } from '../mssqlPool';
 import {
-  MAX_ACTIVE_MEMORY, memoryLine, sameMemory, type MemoryInput, type MemoryItem, type MemoryKind, type MemoryOperation, type MemoryStatus,
+  MAX_ACTIVE_MEMORY, memoryLine, personHasLastWord, sameMemory, type MemoryInput, type MemoryItem, type MemoryKind, type MemoryOperation, type MemoryStatus,
 } from './project-memory-rules';
 
 /** Memory of a project in the database. Each change and its history line go in one transaction. */
@@ -117,12 +117,13 @@ export async function applyAgentMemory(project: number, conversation: number, ag
   const who = agent.name.slice(0, 320);
   await change(async (request) => {
     const messages = await request().input('conversation', sql.Int, conversation).input('project', sql.Int, project).input('ids', sql.NVarChar(sql.MAX), JSON.stringify(operations.map((o) => o.messageId)))
-      .query(`SELECT m.id FROM dbo.chat_message m JOIN dbo.chat_conversation c ON c.id = m.id_conversation JOIN OPENJSON(@ids) j ON TRY_CONVERT(int, j.value) = m.id
+      .query(`SELECT m.id, CONVERT(varchar(23), m.created_at, 126) + 'Z' AS sent_at FROM dbo.chat_message m JOIN dbo.chat_conversation c ON c.id = m.id_conversation JOIN OPENJSON(@ids) j ON TRY_CONVERT(int, j.value) = m.id
               WHERE m.id_conversation = @conversation AND c.id_project = @project;`);
-    const real = new Set(messages.recordset.map((r: { id: number }) => r.id));
+    const real = new Map(messages.recordset.map((r: { id: number; sent_at: string }) => [r.id, r.sent_at]));
     for (const o of operations) {
       const target = known.find((k) => k.id === (o.op === 'add' ? o.replaces : o.id) && k.status === 'active');
-      if (!real.has(o.messageId) || (o.op === 'resolve' && !target)) {
+      const sentAt = real.get(o.messageId);
+      if (!sentAt || (o.op === 'resolve' && !target) || (target && personHasLastWord(target, sentAt))) {
         result.skipped++;
       } else if (o.op === 'resolve') {
         await setStatus(request, project, o.id, 'resolved', null, who);
