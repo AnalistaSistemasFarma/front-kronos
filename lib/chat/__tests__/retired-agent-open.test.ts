@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ access: vi.fn(), retired: vi.fn(), find: vi.fn(), create: vi.fn() }));
-vi.mock('../../../../lib/chat/access', () => ({ getChatAgentAccess: h.access, isRetiredAgentFor: h.retired }));
-vi.mock('../../../../lib/chat/forward-to-agent', () => ({ findDirectConversation: h.find, findOrCreateDirectConversation: h.create }));
-vi.mock('../../../../lib/chat/conversations', () => ({ getConversationPayload: async (id: number) => ({ id }), listUserConversations: vi.fn() }));
-vi.mock('../../../../lib/chat/http', () => ({
+vi.mock('../access', () => ({ getChatAgentAccess: h.access, isRetiredAgentFor: h.retired }));
+vi.mock('../forward-to-agent', () => ({ findDirectConversation: h.find, findOrCreateDirectConversation: h.create }));
+vi.mock('../conversations', () => ({ getConversationPayload: async (id: number) => ({ id }), listUserConversations: vi.fn() }));
+vi.mock('../http', () => ({
   resolveSessionUser: async () => ({ id: 'u1', email: 'ana@gsslatam.com' }),
   readJsonBody: (r: Request) => r.json(),
   jsonNoStore: (data: unknown, init?: ResponseInit) => Response.json(data, init),
@@ -12,7 +12,7 @@ vi.mock('../../../../lib/chat/http', () => ({
   serverError: () => Response.json({}, { status: 500 }),
 }));
 
-import { POST } from './route';
+import { POST } from '../../../app/api/chat/conversations/route';
 
 const open = () => POST(new Request('http://x/api/chat/conversations', { method: 'POST', body: JSON.stringify({ idAgent: 2 }) }) as never);
 
