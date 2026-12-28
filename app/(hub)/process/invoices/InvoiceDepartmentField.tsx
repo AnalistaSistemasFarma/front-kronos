@@ -18,6 +18,8 @@ export interface InvoiceAuthorizerOption {
 
 export interface InvoiceAuthorizerState {
   authorizers: InvoiceAuthorizerOption[];
+  /** The creator is the only person with the permission in the company. */
+  onlyCreator: boolean;
   authorizerId: string | null;
   setAuthorizerId: (id: string | null) => void;
   departmentId: number | null;
@@ -33,6 +35,7 @@ export interface InvoiceAuthorizerState {
 
 export function useInvoiceAuthorizers(companyId: number | null, opened: boolean): InvoiceAuthorizerState {
   const [authorizers, setAuthorizers] = useState<InvoiceAuthorizerOption[]>([]);
+  const [onlyCreator, setOnlyCreator] = useState(false);
   const [authorizerId, setAuthorizerIdState] = useState<string | null>(null);
   const [departmentId, setDepartmentId] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
@@ -57,6 +60,7 @@ export function useInvoiceAuthorizers(companyId: number | null, opened: boolean)
         if (!res.ok) throw new Error(data.error || 'No se pudieron cargar los autorizadores');
         if (cancelled) return;
         setAuthorizers(Array.isArray(data.authorizers) ? data.authorizers : []);
+        setOnlyCreator(Boolean(data.onlyCreator));
         setLoaded(true);
       })
       .catch((e: Error) => !cancelled && setError(e.message))
@@ -88,6 +92,7 @@ export function useInvoiceAuthorizers(companyId: number | null, opened: boolean)
 
   return {
     authorizers,
+    onlyCreator,
     authorizerId,
     setAuthorizerId,
     departmentId,
@@ -112,8 +117,10 @@ export function InvoiceAuthorizerField({ state }: { state: InvoiceAuthorizerStat
   }
   if (state.loaded && state.authorizers.length === 0) {
     return (
-      <Alert color='red' title='Sin autorizadores'>
-        Nadie tiene el permiso de autorizar facturas en esta empresa. Pide a sistemas que asigne uno.
+      <Alert color='red' title={state.onlyCreator ? 'No hay otro autorizador' : 'Sin autorizadores'}>
+        {state.onlyCreator
+          ? 'Eres la única persona con el permiso de autorizar facturas en esta empresa, y no puedes autorizar una factura que tú creas. Pide a sistemas que le asigne el permiso a otra persona.'
+          : 'Nadie tiene el permiso de autorizar facturas en esta empresa. Pide a sistemas que asigne uno.'}
       </Alert>
     );
   }
