@@ -76,8 +76,8 @@ export async function readCatalog(sap: SapSession, companyName: string): Promise
     companyNit,
     // A concept without account only works as the generic one; the others are functions of the SAP screen.
     concepts: concepts
-      .filter((c) => str(c.U_Inactivo) !== 'Y' && (str(c.U_AcctCode) || codeKey(c.U_Codigo) === 'OTROS'))
-      .map((c) => ({ code: str(c.U_Codigo), name: str(c.U_Descripcion).replace(/^[-*\s]+/, ''), account: str(c.U_AcctCode) })),
+      .filter((c) => str(c.U_Inactivo) !== 'Y' && (str(c.U_AcctCode) || codeKey(c.U_Codigo) === 'OTROS')) // english-check-ignore: SAP field name
+      .map((c) => ({ code: str(c.U_Codigo), name: str(c.U_Descripcion).replace(/^[-*\s]+/, ''), account: str(c.U_AcctCode) })), // english-check-ignore: SAP field name
     taxCodes: taxes.map((t) => ({ code: String(t.Code ?? ''), name: str(t.Name), rate: Number(t.Rate) || 0 })),
     costCenters: centers.map((c) => ({ code: str(c.CenterCode), name: str(c.CenterName) })),
     habits: summarizeHabits(
@@ -108,7 +108,7 @@ export async function findRecordedInvoices(sap: SapSession, refs: InvoiceRef[]):
       { cap: 2000 }
     );
     for (const r of rows) {
-      const key = `${nit}|${documentKey(r.U_IdDocumento)}`;
+      const key = `${nit}|${documentKey(r.U_IdDocumento)}`; // english-check-ignore: SAP field name
       if (wanted.has(key)) found.set(key, [...new Set([...(found.get(key) ?? []), str(r.U_CodeLegEnc)])]);
     }
   }
@@ -117,7 +117,7 @@ export async function findRecordedInvoices(sap: SapSession, refs: InvoiceRef[]):
     for (const code of codes) {
       if (!/^\d+$/.test(code)) continue;
       const data = await sapGet<{ value?: Row[] }>(sap, `U_HBT_LEGENC?$select=Code,U_Estado&$filter=Code eq '${code}'`);
-      if (data.value?.[0] && Number(data.value[0].U_Estado) !== CANCELLED) {
+      if (data.value?.[0] && Number(data.value[0].U_Estado) !== CANCELLED) { // english-check-ignore: SAP field name
         recorded[key] = String(Number(code));
         break;
       }

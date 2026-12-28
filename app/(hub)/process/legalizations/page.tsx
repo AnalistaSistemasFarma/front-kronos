@@ -493,7 +493,7 @@ export default function LegalizationsPage() {
                       <Text size='sm'>{conceptOf(line.conceptCode)?.name ?? 'Sin concepto'}</Text>
                       <Group justify='space-between' gap='xs'>
                         <Text size='sm' c='dimmed'>Base {money(line.base)}</Text>
-                        <Text size='sm' c='dimmed'>Impuesto {taxOf(line.taxCode)?.rate ?? 0} %: {money(line.tax)}</Text>
+                        <Text size='sm' c='dimmed'>{`Impuesto ${taxOf(line.taxCode)?.rate ?? 0} %: ${money(line.tax)}`}</Text>
                       </Group>
                       {own.map((t) => <Text key={t} size='sm' c='yellow.9'>{t}</Text>)}
                     </Box>
