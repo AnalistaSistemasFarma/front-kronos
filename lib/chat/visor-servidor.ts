@@ -104,7 +104,7 @@ const cache = new CacheVisor();
 /* ────────────────────────────── Conversiones ────────────────────────── */
 
 /**
- * El adjunto convertido a PDF por Microsoft Graph (con caché).
+ * The attachment converted to PDF by Microsoft Graph (cached).
  * `version`: content tag of a file that can change in place (files of a request).
  */
 export async function pdfDeAdjunto(onedriveItemId: string, version = ''): Promise<Uint8Array> {

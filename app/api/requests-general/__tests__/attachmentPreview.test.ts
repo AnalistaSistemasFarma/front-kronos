@@ -39,7 +39,7 @@ vi.mock('../../../../lib/orion/annotationService', () => ({ applyDocumentAnnotat
 vi.mock('../../../../lib/orion/draftService', () => ({ getOrionDraftInfo: m.draftInfo }));
 vi.mock('../../../../lib/orion/draftState', () => ({ findDraftForOneDriveItem: m.draft }));
 vi.mock('../../../../lib/orion/draftRouteAuth', () => ({ getDraftSessionActor: async () => ({ userId: 'u1' }) }));
-vi.mock('../../../../lib/chat/visor-servidor', () => ({ pdfDeAdjunto: m.pdf, hojasDeAdjunto: m.sheets }));
+vi.mock('../../../../lib/chat/visor-servidor', () => ({ pdfDeAdjunto: m.pdf, hojasDeAdjunto: m.sheets })); // english-check-ignore: existing module contract
 vi.mock('../../../../lib/chat/attachmentStorage', () => ({ downloadChatAttachment: m.raw }));
 
 import { GET } from '../attachment-file/route';
