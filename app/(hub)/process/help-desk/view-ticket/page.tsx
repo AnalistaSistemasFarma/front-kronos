@@ -1124,7 +1124,7 @@ function ViewTicketPage() {
       toast.success('Activos asignados correctamente.');
     } catch (err) {
       console.error('Error saving ticket assets:', err, payload);
-      toast.error('No se pudieron guardar los activos asignados.');
+      toast.error(err instanceof Error ? err.message : 'No se pudieron guardar los activos asignados.');
     } finally {
       setSavingAssets(false);
     }
