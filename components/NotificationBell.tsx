@@ -421,9 +421,9 @@ export default function NotificationBell() {
   const matters = countLabel(unreadRows.length, hasMore);
   const target = (
     <Indicator label={matters} size={16} disabled={unreadCount === 0} color='red' offset={4}>
-      {/* Repica 3 veces al cargar y cada vez que llega una nueva (ringKey reinicia la animación);
-          luego queda quieta con el número rojo. Ondas en spans propios, fuera del botón
-          (ActionIcon recorta con overflow:hidden y usa ::before). Estilos en globals.css. */}
+      {/* Rings 3 times on load and each time a new notice arrives (ringKey restarts the animation),
+          then stays still with the red number. The waves are their own spans outside the button:
+          ActionIcon crops with overflow:hidden and uses ::before. Styles in globals.css. */}
       <span key={ringKey} className='notification-bell-wrap'>
         {unreadCount > 0 ? (
           <>
