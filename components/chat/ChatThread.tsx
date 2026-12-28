@@ -340,6 +340,8 @@ const MessageBubble = memo(function MessageBubble({
    */
   const largo = useRef<number | null>(null);
   const ultimoToque = useRef(0);
+  /** The current touch already opened the sheet: its release must not press what is now under the finger. */
+  const openedSheet = useRef(false);
   const cancelarLargo = () => {
     if (largo.current !== null) {
       window.clearTimeout(largo.current);
@@ -350,6 +352,7 @@ const MessageBubble = memo(function MessageBubble({
 
   const alTocar = (event: React.TouchEvent) => {
     ultimoToque.current = Date.now();
+    openedSheet.current = false;
     if (!puedeCitar && !(onAbrirHoja && real)) return;
     const toque = event.touches[0];
     gesto.current = { x: toque.clientX, y: toque.clientY };
@@ -360,6 +363,7 @@ const MessageBubble = memo(function MessageBubble({
         gesto.current = null;
         setArrastre(0);
         vibrateBriefly();
+        openedSheet.current = true;
         onAbrirHoja(message);
       }, 450);
     }
@@ -381,8 +385,11 @@ const MessageBubble = memo(function MessageBubble({
     setArrastre(Math.min(dx, UMBRAL + 15));
   };
 
-  const alSoltar = () => {
+  const alSoltar = (event: React.TouchEvent) => {
     cancelarLargo();
+    // Without this the browser turns the release into a click on the sheet (it forwarded the message by itself).
+    if (openedSheet.current && event.cancelable) event.preventDefault();
+    openedSheet.current = false;
     if (arrastre >= UMBRAL && puedeCitar) onCitar?.(message);
     gesto.current = null;
     setArrastre(0);
