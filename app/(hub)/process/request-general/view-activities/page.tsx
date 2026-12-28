@@ -275,7 +275,6 @@ function ViewRequestPage() {
   const phone = usePhoneScreen();
   /** Another value reads the request again, after deciding on an authorization. */
   const [version, setVersion] = useState(0);
-  const [viewOnlyAttachments, setViewOnlyAttachments] = useState(false);
   const searchParams = useSearchParams();
   const router = useRouter();
   const id = searchParams.get('id');
@@ -311,6 +310,7 @@ function ViewRequestPage() {
   } | null>(null);
   const [attachedFiles, setAttachedFiles] = useState<UploadedFile[]>([]);
   const [folderContents, setFolderContents] = useState<FolderFile[]>([]);
+  const [viewOnlyAttachments, setViewOnlyAttachments] = useState(false);
   const [canDeleteAttachments, setCanDeleteAttachments] = useState(false);
   const [showResolution, setShowResolution] = useState(false);
   const [resolutionData, setResolutionData] = useState({
