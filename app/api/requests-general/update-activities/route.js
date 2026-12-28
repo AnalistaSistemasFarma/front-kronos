@@ -12,7 +12,8 @@ import { runAfterSettled } from '../../../../lib/workflow-sap/afterDecision';
 import { onSalesAuthorizationDecision, salesApprovalTrmBlock } from '../../../../lib/sales/flow';
 import { advanceSequentialTask } from '../../../../lib/workflow/advanceSequentialTask.js';
 import { closeRequestGeneral } from '../../../../lib/workflow/closeRequestGeneral.js';
-import { resolveSessionUser } from '../../../../lib/chat/http';
+import { withMssqlPool } from '../../../../lib/mssqlPool';
+import { authorizeTaskUpdate } from '../../../../lib/requests-general/requestActor';
 import { authorizationDecisionBlock } from '../../../../lib/request-general/workload';
 import { orionInternalTaskSql } from '../../../../lib/orion/internalTasks';
 import { closeOpenTasksOnReturn, openSlaPause } from '../../../../lib/requests-general/returnedTasks.js';
@@ -25,7 +26,6 @@ export async function POST(req) {
     const {
       id,
       id_status,
-      id_assigned,
       start_date,
       end_date,
       resolution,
@@ -34,14 +34,13 @@ export async function POST(req) {
     console.log(`${TAG} ▶ POST recibido. body =`, {
       id,
       id_status,
-      id_assigned,
       start_date,
       end_date,
       resolution: resolution ? `${String(resolution).slice(0, 40)}...` : resolution,
     });
 
-    if (!id || !id_assigned) {
-      console.warn(`${TAG} ✖ Faltan campos obligatorios (id o id_assigned).`);
+    if (!id) {
+      console.warn(`${TAG} ✖ Faltan campos obligatorios (id).`);
       return new Response(
         JSON.stringify({
           error: 'Faltan campos obligatorios',
@@ -49,6 +48,14 @@ export async function POST(req) {
         { status: 400 }
       );
     }
+
+    const actor = await withMssqlPool((appPool) =>
+      authorizeTaskUpdate(appPool, { taskId: id, status: id_status, claimedUserId: body.id_assigned })
+    );
+    if (!actor.ok) {
+      return new Response(JSON.stringify({ error: actor.error }), { status: actor.status });
+    }
+    const executorId = actor.userId;
 
     // VENTAS (RN 2026-11-05): sin la TRM del día en SAP no se permite autorizar. Se valida ANTES
     // de abrir la transacción para no retener bloqueos de BD mientras responde SAP.
@@ -102,11 +109,9 @@ export async function POST(req) {
         Number(prevRow?.is_authorization) === 1 || prevRow?.is_authorization === true;
       // Aprobador efectivo (c47 msg 16541): una autorización asignada solo la aprueba/rechaza su
       // asignado ACTUAL (el usuario sale de la sesión). Si se reasignó, el anterior ya no puede.
-      let executorId = id_assigned;
       if (isAuthorizationTask && [2, 3].includes(Number(id_status))) {
-        const sessionUser = await resolveSessionUser();
         const block = authorizationDecisionBlock({
-          sessionUserId: sessionUser?.id ?? null,
+          sessionUserId: executorId,
           currentAssignee: prevRow?.id_assigned ?? null,
           currentStatus: prevRow?.id_status ?? null,
         });
@@ -115,7 +120,6 @@ export async function POST(req) {
           console.warn(`${TAG} ✖ Decisión de autorización bloqueada (${block.status}) tarea ${id}.`);
           return new Response(JSON.stringify({ error: block.error }), { status: block.status });
         }
-        executorId = sessionUser.id;
       }
       const isSequentialTask =
         Number(prevRow?.is_sequential) === 1 || prevRow?.is_sequential === true;

@@ -5,7 +5,10 @@
  *  - manage (resolve, cancel, return, save): the "Editar / Cerrar Solicitud" button of view-request;
  *  - reopen a returned request: the "Reabrir solicitud" button of view-request;
  *  - close from the payments board: payments-scheduling, after deciding the payment task;
- *  - write a note: whoever takes part in the request or has it in one of the request lists.
+ *  - write a note or edit a form field: whoever takes part in the request or has it in one of the
+ *    request lists;
+ *  - save a task: the "Actualizar" button of view-activities, the payments board and the
+ *    authorizations inbox.
  *
  * Server code that closes or annotates requests on its own (SAPSEND, SAP executors, automatic close,
  * MCP server) writes through its own helpers and does not use these rules.
@@ -70,6 +73,12 @@ export const MSG_CANNOT_UPDATE =
   'No tiene permiso para cambiar esta solicitud. Solo puede hacerlo el responsable de la solicitud o un administrador.';
 export const MSG_CANNOT_NOTE =
   'No tiene permiso para agregar notas a esta solicitud. Solo pueden hacerlo las personas que participan en ella.';
+
+export const MSG_CANNOT_EDIT_FIELDS =
+  'No tiene permiso para cambiar los datos de esta solicitud. Solo pueden hacerlo las personas que participan en ella.';
+export const MSG_TASK_NOT_FOUND = 'Tarea no encontrada';
+export const MSG_CANNOT_UPDATE_TASK =
+  'No tiene permiso para cambiar esta tarea. Solo puede hacerlo su responsable o un administrador.';
 
 const grantSql = (condition: string) => `EXISTS (
       SELECT 1 FROM subprocess_user_company suc
@@ -172,12 +181,18 @@ export function canUpdateRequest(roles: RequestRoles, change: RequestChange): bo
   return roles.decidedPayment && (change.nextStatus === RESOLVED_STATUS || change.nextStatus === CANCELLED_STATUS);
 }
 
-/** Pure rule: may this person write a note on the request? `isVigilance` requests are already limited by their module. */
+/** Pure rule: does this person take part in the request (notes and form fields)? Vigilance requests are limited by their module. */
 export function canAddRequestNote(roles: RequestRoles, isVigilance = false): boolean {
   return isVigilance || ROLE_NAMES.some((name) => roles[name]);
 }
 
-export type RequestAction = { kind: 'update'; status: unknown; processCategory: unknown } | { kind: 'note' };
+export type RequestAction = { kind: 'update'; status: unknown; processCategory: unknown } | { kind: 'note' } | { kind: 'fields' };
+
+const REFUSALS: Record<RequestAction['kind'], string> = {
+  update: MSG_CANNOT_UPDATE,
+  note: MSG_CANNOT_NOTE,
+  fields: MSG_CANNOT_EDIT_FIELDS,
+};
 
 export type RequestActorResult =
   | { ok: true; userId: string }
@@ -208,7 +223,7 @@ export async function authorizeRequestAction(
   const canOpen = !context.isVigilance || (await canOpenRequestOutsideModule(pool, user.email, requestId));
   const allowed =
     canOpen &&
-    (action.kind === 'note'
+    (action.kind !== 'update'
       ? canAddRequestNote(context.roles, context.isVigilance)
       : canUpdateRequest(context.roles, {
           currentStatus: context.status,
@@ -226,7 +241,84 @@ export async function authorizeRequestAction(
     fromStatus: context.status,
     toStatus: action.kind === 'update' ? toNumber(action.status) : undefined,
   });
-  return { ok: false, status: 403, error: action.kind === 'note' ? MSG_CANNOT_NOTE : MSG_CANNOT_UPDATE };
+  return { ok: false, status: 403, error: REFUSALS[action.kind] };
+}
+
+export interface TaskRoles {
+  isAuthorization: boolean;
+  hasAssignee: boolean;
+  isAssignee: boolean;
+  isAdmin: boolean;
+  /** Has the payments board for the company and this is the payment task. */
+  isPaymentScheduler: boolean;
+  /** Can take authorizations of this type. */
+  isPoolAuthorizer: boolean;
+}
+
+/** One row per task with the roles of @userId on it. */
+export const TASK_ROLES_SQL = `
+  SELECT t.id_request_general, t.id_status,
+    ${flag('tpc.is_authorization = 1', 'isAuthorization')},
+    ${flag(`NULLIF(LTRIM(RTRIM(t.id_assigned)), '') IS NOT NULL`, 'hasAssignee')},
+    ${flag('LTRIM(RTRIM(t.id_assigned)) = @userId', 'isAssignee')},
+    ${flag(`EXISTS (SELECT 1 FROM [user] u WHERE u.id = @userId AND u.role IN ('admin', 'super_user'))`, 'isAdmin')},
+    ${flag(`tpc.task LIKE N'%Programación de Pago%' AND ${PAYMENT_GRANT}`, 'isPaymentScheduler')},
+    ${flag(`EXISTS (SELECT 1 FROM user_types_authorization uta
+      WHERE uta.type_authorization = tpc.type_authorization AND uta.id_user = @userId)`, 'isPoolAuthorizer')}
+  FROM task_request_general t
+  INNER JOIN requests_general rg ON rg.id = t.id_request_general
+  LEFT JOIN task_process_category tpc ON tpc.id = t.id_task
+  WHERE t.id = @taskId`;
+
+const TASK_ROLE_NAMES = [
+  'isAuthorization', 'hasAssignee', 'isAssignee', 'isAdmin', 'isPaymentScheduler', 'isPoolAuthorizer',
+] as const satisfies readonly (keyof TaskRoles)[];
+
+/** Pure rule: may this person save the task with this status? */
+export function canUpdateTask(roles: TaskRoles, nextStatus: number | null): boolean {
+  if (roles.isAssignee) return true;
+  const decides = nextStatus === RESOLVED_STATUS || nextStatus === CANCELLED_STATUS;
+  if (roles.isAuthorization && decides) {
+    // With an assignee, the route answers for it (authorizationDecisionBlock); without one, the pool of its type decides.
+    return roles.hasAssignee || roles.isPoolAuthorizer;
+  }
+  return roles.isAdmin || (roles.isPaymentScheduler && decides);
+}
+
+/** Same as authorizeRequestAction, for one task of the request. */
+export async function authorizeTaskUpdate(
+  pool: PoolLike,
+  params: { taskId: unknown; status: unknown; claimedUserId?: unknown }
+): Promise<RequestActorResult> {
+  const user = await resolveSessionUser();
+  if (!user) return { ok: false, status: 401, error: MSG_NO_SESSION };
+
+  const taskId = Number(params.taskId);
+  if (!Number.isInteger(taskId) || taskId <= 0) return { ok: false, status: 400, error: 'Tarea no válida' };
+  if (params.claimedUserId && String(params.claimedUserId) !== user.id) {
+    console.warn('[request-actor] actor taken from the session', { action: 'task', taskId, userId: user.id });
+  }
+
+  const request = pool.request();
+  request.input('taskId', sql.Int, taskId);
+  request.input('userId', sql.NVarChar(1000), user.id);
+  request.input('paymentUrl', sql.NVarChar(255), PAYMENT_BOARD_URL);
+  const row = (await request.query(TASK_ROLES_SQL)).recordset[0];
+  if (!row) return { ok: false, status: 404, error: MSG_TASK_NOT_FOUND };
+
+  const roles = Object.fromEntries(TASK_ROLE_NAMES.map((name) => [name, Number(row[name]) === 1])) as unknown as TaskRoles;
+  const nextStatus = toNumber(params.status);
+  if (canUpdateTask(roles, nextStatus)) return { ok: true, userId: user.id };
+
+  console.warn('[request-actor] refused', {
+    action: 'task',
+    taskId,
+    requestId: toNumber(row.id_request_general),
+    userId: user.id,
+    fromStatus: toNumber(row.id_status),
+    toStatus: nextStatus,
+  });
+  return { ok: false, status: 403, error: MSG_CANNOT_UPDATE_TASK };
 }
 
 /** Is this an open authorization assigned to the signed-in person? */
