@@ -241,6 +241,7 @@ export async function openDetail(page: Page, target: 'request' | 'task' | 'board
         const listed = authorization && (url.searchParams.get('status') === '0' || !decided());
         return json(listed ? [authorizationRow()] : []);
       }
+      if (p === '/api/invoices/authorizations') return json({ enabled: true, invoices: [], unassigned: [], failedCompanies: [] });
       if (p === '/api/correo/vinculos') return json({ vinculos: [] }); // english-check-ignore: legacy API field
       if (p.endsWith('/purchases/by-request')) return json({ purchase: kind === 'purchase' ? { companyId: 3, docEntry: 88, authorizationStatus: 'draft', firmDocNum: null, firmDocEntry: null, draft } : null });
       if (p.endsWith('/sales/by-request')) return json({ sale: kind === 'sales' ? { companyId: 3, docEntry: 88, flowStatus: 'pending', flowError: null, draft, relations: [], warnings: [] } : null });

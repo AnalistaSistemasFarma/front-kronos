@@ -38,10 +38,13 @@ export function useInvoiceAuthorizations() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'No se pudieron cargar las facturas');
       if (read !== readRef.current) return;
-      const inbox = data as Inbox;
-      setRows((prev) => refreshInvoiceRows(prev, inbox.invoices.map(toInvoiceRow)));
-      setUnassigned(inbox.unassigned);
-      setFailedCompanies(inbox.failedCompanies);
+      const inbox = data as Partial<Inbox>;
+      // Checked here: an error inside the state update would take down the whole page.
+      if (!Array.isArray(inbox.invoices)) throw new Error('No se pudieron cargar las facturas');
+      const fresh = inbox.invoices.map(toInvoiceRow);
+      setRows((prev) => refreshInvoiceRows(prev, fresh));
+      setUnassigned(inbox.unassigned ?? []);
+      setFailedCompanies(inbox.failedCompanies ?? []);
     } catch (e) {
       if (read === readRef.current) setError((e as Error).message);
     } finally {
