@@ -2067,6 +2067,7 @@ function ViewRequestPage() {
       } else {
         const errorData = await response.json();
         console.error('Error al agregar nota:', errorData.error);
+        toast.error(errorData.error || 'No se pudo agregar la nota');
       }
     } catch (error) {
       console.error('Error adding note:', error);
@@ -2123,6 +2124,7 @@ function ViewRequestPage() {
       } else {
         const errorData = await response.json();
         console.error('Error al agregar nota:', errorData.error);
+        toast.error(errorData.error || 'No se pudo agregar la nota');
       }
     } catch (error) {
       console.error('Error adding note:', error);

@@ -295,8 +295,8 @@ export default function Header() {
               {tabBar && <PhoneBackButton />}
             </div>
 
-            {/* Celular: el logo lleva al chat (si el usuario lo tiene); el botón ☰ abre el menú.
-                Sin chat, el logo hace lo mismo que en escritorio. */}
+            {/* Phone: the logo opens the chat (if the person has it) and ☰ opens the menu.
+                Without the chat, the logo does the same as on desktop. */}
             {chatDisponible && (
               <div className='flex flex-1 min-w-0 items-center justify-center px-3 md:hidden'>
                 <Link
