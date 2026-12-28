@@ -3,6 +3,9 @@ import {
   agentContext,
   agentReadingInstruction,
   chunk,
+  cityName,
+  fillGaps,
+  summarizePerson,
   documentKey,
   invoiceIssues,
   invoiceKey,
@@ -141,5 +144,50 @@ describe('agent request', () => {
   });
   it('splits the files by message', () => {
     expect(chunk([1, 2, 3, 4, 5], 4)).toEqual([[1, 2, 3, 4], [5]]);
+  });
+});
+
+describe('history of the person', () => {
+  const past = (costCenter: string, comment = 'PEAJE') => ({ concept: 'B529520', taxCode: 'IMP_CONS', costCenter, comment });
+  it('finds the usual cost center and keeps examples of the expenses', () => {
+    const history = summarizePerson([past('8000'), past('8000', 'TAXI'), past('8000'), past('1300')]);
+    expect(history.usualCostCenter).toEqual({ code: '8000', share: 0.75 });
+    expect(history.habits[0]).toMatchObject({ costCenter: '8000', times: 3, examples: ['PEAJE', 'TAXI'] });
+    expect(summarizePerson([]).usualCostCenter).toBeNull();
+  });
+  it('fills only the empty cost centers and says why', () => {
+    const history = summarizePerson(Array.from({ length: 10 }, () => past('8000')));
+    const empty = one({}, { costCenter: '' });
+    const [filled, kept] = fillGaps([empty, one()], history, {}, catalog);
+    expect(filled.lines[0]).toMatchObject({ costCenter: '8000', confidence: 'medium' });
+    expect(filled.lines[0].reason).toContain('la persona lo usó en el 100 %');
+    expect(kept.lines[0]).toEqual(one().lines[0]);
+  });
+  it('asks to confirm when the person works for several areas', () => {
+    const history = summarizePerson([past('8000'), past('8000'), past('1300')]);
+    expect(fillGaps([one({}, { costCenter: '' })], history, {}, catalog)[0].lines[0].confidence).toBe('low');
+  });
+  it('never suggests a cost center that is not active in SAP', () => {
+    const [line] = fillGaps([one({}, { costCenter: '' })], summarizePerson([past('0000')]), {}, catalog)[0].lines;
+    expect(line.costCenter).toBe('');
+  });
+  it('completes the city, the cost center and the concept with what SAP knows of the supplier', () => {
+    const suppliers = { '900300400': { registered: true, city: 'Cali', usualCostCenter: { code: '8000', share: 0.6 }, usualConcept: { code: 'B529520', share: 1 } } };
+    const nobody = summarizePerson([]);
+    const [filled] = fillGaps([one({ city: '' }, { costCenter: '', conceptCode: '' })], nobody, suppliers, catalog);
+    expect(filled.city).toBe('Cali');
+    expect(filled.lines[0]).toMatchObject({ costCenter: '8000', conceptCode: 'B529520', confidence: 'low' });
+    expect(filled.lines[0].reason).toContain('este proveedor lo usó en el 60 %');
+    expect(fillGaps([one()], nobody, suppliers, catalog)[0].city).toBe('Bogotá');
+  });
+  it('says when SAP does not have the supplier, and stays quiet when SAP did not answer', () => {
+    const unknown = { '900300400': { registered: false, city: '', usualCostCenter: null, usualConcept: null } };
+    const [invoice] = fillGaps([one()], summarizePerson([]), unknown, catalog);
+    expect(invoiceIssues(invoice, [invoice], catalog)[0]).toContain('NIT 900300400 no está registrado en SAP');
+    const [silent] = fillGaps([one()], summarizePerson([]), {}, catalog);
+    expect(invoiceIssues(silent, [silent], catalog)).toEqual([]);
+  });
+  it('writes the city as people do', () => {
+    expect(['BOGOTA', 'SANTIAGO DE CALI', ''].map(cityName)).toEqual(['Bogotá', 'Santiago De Cali', '']);
   });
 });

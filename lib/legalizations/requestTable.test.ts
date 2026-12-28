@@ -47,6 +47,10 @@ describe('legalization table of the request', () => {
     const [row] = tableRowsFromInvoices([{ ...invoice, buyerNit: '901000111' }], columns, catalog);
     expect(row.g).toContain('REVISAR: facturada al NIT 901000111, no a EMPRESA DEMO');
   });
+  it('tells accounting that the supplier must be created', () => {
+    const [row] = tableRowsFromInvoices([{ ...invoice, supplierRegistered: false }], columns, catalog);
+    expect(row.g).toContain('REVISAR: proveedor no registrado en SAP');
+  });
   it('leaves empty a value that does not fit the type of the column', () => {
     const mixed = columns.map((c) => (c.key === 'e' ? { ...c, type: 'money' as const } : c.key === 'f' ? { ...c, type: 'text' as const } : c));
     const [row] = tableRowsFromInvoices([invoice], mixed, catalog);

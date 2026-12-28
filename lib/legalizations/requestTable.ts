@@ -50,6 +50,7 @@ function remarks(invoice: ReadInvoice, line: InvoiceLine, catalog: LegalizationC
   return [
     line.description,
     otherBuyer && (invoice.buyerNit ? `REVISAR: facturada al NIT ${invoice.buyerNit}, no a ${catalog.companyName}` : `REVISAR: no aparece a nombre de ${catalog.companyName}`),
+    invoice.supplierRegistered === false && 'REVISAR: proveedor no registrado en SAP',
     ...missing.filter((e) => e.remark && e.value !== '').map((e) => `${e.remark} ${e.value}`),
   ].filter(Boolean).join('; ');
 }
@@ -107,6 +108,13 @@ export function rowsThatDoNotAddUp(columns: TableColumn[], rows: TableRow[]): nu
 export function legalizationFields(visibleFields: FormField[]) {
   const table = visibleFields.find((f) => f.field_type === TABLE_FIELD_TYPE && isLegalizationTable(f.field_label, parseTableConfig(f.config_json).columns));
   return table ? { table, columns: parseTableConfig(table.config_json).columns, amount: visibleFields.find((f) => plain(f.field_label) === 'valor a pagar') } : null;
+}
+
+/** SAP code of the creditor: the answer is stored as "123LG - NAME". */
+export function creditorCode(visibleFields: FormField[], values: FieldValues): string {
+  const field = visibleFields.find((f) => f.field_type === 'sap_business_partners' && plain(f.field_label) === 'acreedor');
+  const value = field ? values[field.id] : undefined;
+  return typeof value === 'string' ? value.split(' - ')[0].trim() : '';
 }
 
 /**

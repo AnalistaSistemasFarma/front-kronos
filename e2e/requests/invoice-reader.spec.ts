@@ -7,7 +7,7 @@ const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1440, height: 900 };
 const CONFIG = JSON.stringify({
   columns: [
-    ['Fecha', 'date'], ['NIT', 'text'], ['Nombre del Tercero', 'text'], ['Concepto', 'text'], ['Ciudad', 'text'], ['Valor', 'money'], ['Número de Factura', 'text'], ['Cuenta', 'text'], ['Código Impuesto', 'text'], ['Observación y/o Detalle de Transacción', 'text'],
+    ['Fecha', 'date'], ['NIT', 'text'], ['Nombre del Tercero', 'text'], ['Concepto', 'text'], ['Ciudad', 'text'], ['Valor', 'money'], ['Número de Factura', 'text'], ['Cuenta', 'text'], ['Código Impuesto', 'text'], ['Centro de Costo', 'text'], ['Observación y/o Detalle de Transacción', 'text'],
   ].map(([label, type], i) => ({ key: `col_${i + 1}`, label, type, required: false })),
 });
 const CATALOG = {
@@ -18,18 +18,20 @@ const CATALOG = {
 };
 const ANSWER = {
   invoices: [{
-    fileName: 'cafe.pdf', readable: true, supplierNit: '900300400', supplierName: 'CAFE DEMO', documentNumber: 'CEM-1641', issueDate: '2026-12-07', buyerNit: '800100200', city: 'Medellín', total: 11900, note: '',
-    lines: [{ description: 'Alimentos', conceptCode: 'B1', taxCode: 'IV19_CP', costCenter: '8000', base: 10000, tax: 1900, confidence: 'high', reason: '' }],
+    fileName: 'cafe.pdf', readable: true, supplierNit: '900300400', supplierName: 'CAFE DEMO', documentNumber: 'CEM-1641', issueDate: '2026-12-07', buyerNit: '800100200', city: '', total: 11900, note: '',
+    lines: [{ description: 'Alimentos', conceptCode: 'B1', taxCode: 'IV19_CP', costCenter: '', base: 10000, tax: 1900, confidence: 'high', reason: '' }],
   }],
 };
 
 async function mock(page: Page, pilot: boolean) {
   await page.route(/\/api\/requests-general\/process-fields/, (r) =>
-    r.fulfill({ json: [{ id: 30, field_label: 'Tabla Legalizaciones', field_type: 'table', required: true, conditions: [], options: [], config_json: CONFIG }, { id: 31, field_label: 'Valor a Pagar', field_type: 'money', required: true, conditions: [], options: [] }] }));
+    r.fulfill({ json: [{ id: 30, field_label: 'Tabla Legalizaciones', field_type: 'table', required: true, conditions: [], options: [], config_json: CONFIG }, { id: 32, field_label: 'Acreedor', field_type: 'sap_business_partners', required: true, conditions: [], options: [] }, { id: 31, field_label: 'Valor a Pagar', field_type: 'money', required: true, conditions: [], options: [] }] }));
   await page.route(/\/api\/requests-general\/process-files/, (r) => r.fulfill({ json: [] }));
   await page.route(/\/api\/legalizations/, (r) => {
-    if (r.request().method() === 'POST') return r.fulfill({ json: { recorded: {} } });
-    const catalog = new URL(r.request().url()).searchParams.has('companyId');
+    if (r.request().method() === 'POST') return r.fulfill({ json: { recorded: {}, suppliers: { '900300400': { registered: false, city: 'Medellín', usualCostCenter: null, usualConcept: null } } } });
+    const params = new URL(r.request().url()).searchParams;
+    if (params.has('person')) return r.fulfill({ json: { history: { habits: [], usualCostCenter: params.get('person') === 'P900' ? { code: '8000', share: 1 } : null } } });
+    const catalog = params.has('companyId');
     return r.fulfill({ json: catalog ? { catalog: CATALOG } : { companies: pilot ? [{ idCompany: 3, companyName: 'Nativa Pharma' }] : [] } });
   });
   await page.route(/\/api\/chat\/access/, (r) => r.fulfill({ json: { canUseChat: true, agents: [{ idAgent: 7, code: 'demo', displayName: 'Agente Demo' }] } }));
@@ -65,12 +67,15 @@ test.describe('invoice reader in the payment request', () => {
       const { sent } = await openForm(page);
       await mock(page, true);
       const root = await openPayment(page, name === 'phone');
+      await root.getByLabel('Acreedor', { exact: false }).first().fill('Aseo');
+      await page.getByRole('option', { name: 'P900 - Aseo Total' }).click();
       const reader = root.getByTestId('invoice-reader');
       await reader.getByRole('button', { name: 'Leer facturas' }).click();
       await reader.getByTestId('invoice-files').setInputFiles({ name: 'cafe.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') });
       await reader.getByRole('button', { name: 'Leer con Agente Demo' }).click();
       await expect(reader.getByText('CAFE DEMO')).toBeVisible();
-      await expect(reader.getByText('Leída')).toBeVisible();
+      await expect(reader.getByText('Centro de costo 8000 sugerido')).toBeVisible();
+      await expect(reader.getByText('no está registrado en SAP')).toBeVisible();
       await reader.scrollIntoViewIfNeeded();
       await page.screenshot({ path: info.outputPath(`reader-${name}.png`) });
       await reader.getByRole('button', { name: 'Pasar a la tabla' }).click();
@@ -92,7 +97,7 @@ test.describe('invoice reader in the payment request', () => {
       await root.getByRole('button', { name: name === 'phone' ? 'Crear solicitud' : 'Crear Solicitud' }).click();
       await expect.poll(() => sent.uploads.length).toBe(1);
       expect(sent.uploads[0].name).toBe('cafe.pdf');
-      expect(JSON.stringify(sent.creations[0])).toMatch(/CEM-1641.*52950001.*IV19_CP/);
+      expect(JSON.stringify(sent.creations[0])).toMatch(/Medellín.*CEM-1641.*52950001.*IV19_CP.*8000/);
     });
   }
 

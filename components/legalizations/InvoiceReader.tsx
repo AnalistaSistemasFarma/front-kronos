@@ -22,6 +22,8 @@ import { IconCamera, IconCheck, IconFileText, IconFileUpload, IconPencil, IconRo
 import { readInvoicesWithAgent, shrinkPhoto, type ChatAgent } from '../../lib/legalizations/agentReader';
 import {
   ACCEPTED_FILES,
+  NO_HISTORY,
+  fillGaps,
   invoiceIssues,
   invoiceKey,
   isAcceptedInvoiceFile,
@@ -30,7 +32,9 @@ import {
   lineTotal,
   type InvoiceLine,
   type LegalizationCatalog,
+  type PersonHistory,
   type ReadInvoice,
+  type SupplierFacts,
 } from '../../lib/legalizations/invoiceReading';
 import { tableRowsFromInvoices } from '../../lib/legalizations/requestTable';
 import type { TableColumn, TableRow } from '../../lib/requests-general/tableField';
@@ -145,8 +149,10 @@ function EditInvoice({ invoice, catalog, onSave, onClose }: {
  * Inside the request form, above the legalization table: an agent of the person reads the invoices and fills
  * the table. It only shows for the companies of the pilot. Nothing here writes to SAP or changes the request flow.
  */
-export default function InvoiceReader({ companyId, columns, rows, onRows, files: attached, onFiles }: {
+export default function InvoiceReader({ companyId, creditor, columns, rows, onRows, files: attached, onFiles }: {
   companyId: number;
+  /** SAP code of the person who is refunded: their previous legalizations predict the cost center and the concept. */
+  creditor: string;
   columns: TableColumn[];
   rows: TableRow[];
   onRows: (rows: TableRow[]) => void;
@@ -227,7 +233,8 @@ export default function InvoiceReader({ companyId, columns, rows, onRows, files:
     else if (small.length > MAX_FILES - files.length) setError(`Puede agregar máximo ${MAX_FILES} archivos.`);
   };
 
-  const checkRecorded = async (list: ReadInvoice[]) => {
+  /** Looks the invoices up in SAP: which ones are already recorded, and what is known of their suppliers. */
+  const checkRecorded = async (list: ReadInvoice[]): Promise<Record<string, SupplierFacts>> => {
     const response = await fetch('/api/legalizations', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -236,6 +243,7 @@ export default function InvoiceReader({ companyId, columns, rows, onRows, files:
     const data = response?.ok ? await response.json().catch(() => ({})) : null;
     setRecorded(data?.recorded ?? {});
     if (!data) setError('No se pudo revisar en SAP si las facturas ya están registradas.');
+    return data?.suppliers ?? {};
   };
 
   const agent = agents?.find((a) => String(a.idAgent) === agentId) ?? null;
@@ -251,13 +259,19 @@ export default function InvoiceReader({ companyId, columns, rows, onRows, files:
     setReading({ done: 0, total: files.length });
     localStorage.setItem(AGENT_KEY, agent.code);
     try {
+      const known = creditor
+        ? await fetch(`/api/legalizations?companyId=${companyId}&person=${encodeURIComponent(creditor)}`, { cache: 'no-store', signal: controller.signal })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null)
+        : null;
+      const person: PersonHistory = known?.history ?? NO_HISTORY;
       const result = await readInvoicesWithAgent({
-        agent, files, catalog, costCenter: costCenter ?? '', signal: controller.signal,
+        agent, files, catalog, costCenter: costCenter ?? '', person, signal: controller.signal,
         onProgress: (done) => setReading({ done, total: files.length }),
       });
-      setInvoices(result);
-      if (!result.length) setError(`${agent.displayName} no encontró facturas en los archivos.`);
-      else await checkRecorded(result);
+      if (!result.length) return setError(`${agent.displayName} no encontró facturas en los archivos.`);
+      const suppliers = await checkRecorded(result);
+      if (!controller.signal.aborted) setInvoices(fillGaps(result, person, suppliers, catalog));
     } catch (e) {
       if (!controller.signal.aborted) setError((e as Error).message || 'No se pudieron leer las facturas.');
     } finally {
@@ -335,6 +349,7 @@ export default function InvoiceReader({ companyId, columns, rows, onRows, files:
               />
               <Select
                 label='Centro de costo' placeholder={catalog ? 'Según el historial' : 'Consultando SAP...'} clearable searchable
+                description={creditor ? undefined : 'Elija antes el Acreedor para predecirlo con sus legalizaciones anteriores.'}
                 disabled={busy || !catalog} nothingFoundMessage='Sin coincidencias'
                 data={(catalog?.costCenters ?? []).map((c) => ({ value: c.code, label: `${c.code} · ${c.name}` }))}
                 value={costCenter} onChange={setCostCenter}
@@ -385,7 +400,7 @@ export default function InvoiceReader({ companyId, columns, rows, onRows, files:
                     const list = invoices.map((x, j) => (j === i ? next : x));
                     setInvoices(list);
                     setEditing(null);
-                    if (invoiceKey(next) !== invoiceKey(invoice)) void checkRecorded(list);
+                    if (invoiceKey(next) !== invoiceKey(invoice)) void checkRecorded(list).then((suppliers) => setInvoices((now) => fillGaps(now, NO_HISTORY, suppliers, catalog)));
                   }}
                 />
               ) : (
@@ -415,6 +430,7 @@ export default function InvoiceReader({ companyId, columns, rows, onRows, files:
                   {issues.length > 0
                     ? <Alert color='yellow' mt='xs' p='xs'>{[...new Set(issues)].map((t) => <Text key={t} size='sm'>{t}</Text>)}</Alert>
                     : <Badge color='green' variant='light' mt='xs' leftSection={<IconCheck size={12} />}>Leída</Badge>}
+                  {[...new Set(invoice.lines.map((l) => l.reason))].filter((t) => t && !issues.includes(t)).map((t) => <Text key={t} size='sm' c='dimmed' mt={4}>{t}</Text>)}
                   {invoice.note && <Text size='sm' mt='xs'>Nota del agente: {invoice.note}</Text>}
                 </Paper>
               )
