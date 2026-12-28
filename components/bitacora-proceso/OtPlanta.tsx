@@ -641,7 +641,7 @@ export default function OtPlanta({ company, idOrden }: { company: OtCompanyAcces
       {/* Acciones: fijas abajo en el celular; al final en escritorio. */}
       <Box
         pos={mobile ? 'fixed' : 'static'}
-        bottom={0}
+        bottom='var(--phone-tab-bar-h, 0px)'
         left={0}
         right={0}
         p={mobile ? 'md' : 0}

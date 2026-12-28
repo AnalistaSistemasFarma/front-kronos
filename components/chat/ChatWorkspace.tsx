@@ -649,8 +649,16 @@ export default function ChatWorkspace({
   //
   // Dos caminos llegan aquí: la conversación sola (celular o enlace directo) y
   // el escritorio con el botón de expandir pulsado.
+  // A link to a conversation that no longer exists shows the list: there the header and the phone tab bar stay,
+  // or there would be no way out. While the list loads it is not known yet, so nothing flashes.
+  const openExists =
+    !overview.conversationsReady ||
+    Boolean(selectedCode && findAgentByRouteKey(overview.agents, selectedCode)) ||
+    overview.groups.some((g) => g.id === selectedGroupId) ||
+    overview.people.some((p) => p.id === selectedPersonaId) ||
+    (selectedPersonaId !== null && personaRecienAbierta?.id === selectedPersonaId);
   const inmersivo =
-    (conversacionSola && Boolean(selectedCode || selectedGroupId || selectedPersonaId)) ||
+    (conversacionSola && Boolean(selectedCode || selectedGroupId || selectedPersonaId) && openExists) ||
     (modoEscritorio && expandido);
   // useLayoutEffect y no useEffect: la barra se esconde ANTES del primer
   // pintado de la conversación. Con useEffect se alcanzaba a ver un cuadro con

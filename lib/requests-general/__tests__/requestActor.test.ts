@@ -11,6 +11,7 @@ import {
   MSG_CANNOT_UPDATE,
   MSG_CANNOT_EDIT_FIELDS,
   MSG_CANNOT_UPDATE_TASK,
+  acceptsAttachments,
   authorizeRequestAction,
   authorizeTaskUpdate,
   canAddRequestNote,
@@ -223,5 +224,20 @@ describe('authorizeRequestAction', () => {
     expect(await authorizeTaskUpdate(pool, { taskId: 8, status: 2 })).toMatchObject({ status: 404 });
     m.resolveSessionUser.mockResolvedValue(null);
     expect(await authorizeTaskUpdate(pool, { taskId: 8, status: 2 })).toMatchObject({ status: 401 });
+  });
+
+  it('accepts files while the request is open or just closed', async () => {
+    const attachment = { kind: 'attachment' } as const;
+    expect(acceptsAttachments(null)).toBe(true);
+    const at = (minutes: number | null, role: object) =>
+      m.query.mockResolvedValue({ recordset: [{ status_req: minutes === null ? 1 : 2, module_key: null, minutes_closed: minutes, ...role }] });
+    at(null, { hasTask: 1 });
+    expect(await authorizeRequestAction(pool, { requestId: 5, action: attachment })).toMatchObject({ ok: true });
+    at(10, { hasTask: 1 });
+    expect(await authorizeRequestAction(pool, { requestId: 5, action: attachment })).toMatchObject({ ok: true });
+    at(11, { hasTask: 1 });
+    expect(await authorizeRequestAction(pool, { requestId: 5, action: attachment })).toMatchObject({ status: 409 });
+    at(null, {});
+    expect(await authorizeRequestAction(pool, { requestId: 5, action: attachment })).toMatchObject({ status: 403 });
   });
 });

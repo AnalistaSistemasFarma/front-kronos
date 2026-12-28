@@ -1,7 +1,5 @@
 import { oneDriveRoot } from '@/lib/onedrive/root';
-import { getServerSession } from 'next-auth';
 import { NextResponse } from 'next/server';
-import { authOptions } from '../../auth/[...nextauth]/route';
 import { useGetMicrosoftToken as getMicrosoftToken } from '@/components/microsoft-365/useGetMicrosoftToken';
 import {
   ensureOneDriveFolderPath,
@@ -10,9 +8,13 @@ import {
   uploadFileToOneDriveFolder,
 } from '@/lib/onedrive/graphFolderUpload';
 import { sanitizeOneDriveName } from '@/lib/onedriveName';
+import { resolveSessionUser } from '@/lib/chat/http';
+import { withMssqlPool } from '@/lib/mssqlPool';
+import { authorizeRequestAction } from '@/lib/requests-general/requestActor';
+import { authorizeTicketChange } from '@/lib/help-desk/ticketActor';
 
-const STORAGE_PATHS = new Set(['SG', 'MA']);
-const ENTITY_TYPES = new Set(['Request', 'Ticket']);
+/** Attachment folders: requests in SG/Request-<id>, tickets in MA/Ticket-<id>. */
+const STORAGE_PATH_OF: Record<string, string | undefined> = { Request: 'SG', Ticket: 'MA' };
 
 /**
  * Sube adjuntos a OneDrive (servidor → Graph), ruta:
@@ -22,8 +24,7 @@ const ENTITY_TYPES = new Set(['Request', 'Ticket']);
  */
 export async function POST(req: Request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user) {
+    if (!(await resolveSessionUser())) {
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     }
 
@@ -36,8 +37,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'requestId inválido' }, { status: 400 });
     }
     // Solo las carpetas de adjuntos de SynerLink (no cualquier ruta de OneDrive).
-    if (!STORAGE_PATHS.has(storagePath) || !ENTITY_TYPES.has(entityType)) {
+    if (STORAGE_PATH_OF[entityType] !== storagePath) {
       return NextResponse.json({ error: 'Carpeta no válida' }, { status: 400 });
+    }
+
+    const actor =
+      entityType === 'Ticket'
+        ? await authorizeTicketChange(requestId)
+        : await withMssqlPool((pool) => authorizeRequestAction(pool, { requestId, action: { kind: 'attachment' } }));
+    if (!actor.ok) {
+      return NextResponse.json({ error: actor.error }, { status: actor.status });
     }
 
     const rawFiles = form.getAll('files');

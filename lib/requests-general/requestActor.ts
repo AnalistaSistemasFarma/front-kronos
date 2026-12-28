@@ -7,6 +7,7 @@
  *  - close from the payments board: payments-scheduling, after deciding the payment task;
  *  - write a note or edit a form field: whoever takes part in the request or has it in one of the
  *    request lists;
+ *  - attach a file: the same people, while the request is open or was closed a few minutes ago;
  *  - save a task: the "Actualizar" button of view-activities, the payments board and the
  *    authorizations inbox.
  *
@@ -24,6 +25,9 @@ const OPEN_STATUS = 1;
 const RESOLVED_STATUS = 2;
 const CANCELLED_STATUS = 3;
 const RETURNED_STATUS = 7;
+
+/** Files chosen with the task that closes the request can arrive just after the closing. */
+export const ATTACHMENT_GRACE_MINUTES = 10;
 
 const PAYMENT_BOARD_URL = '/process/working-capital/payments-scheduling';
 const GENERAL_LIST_URL = '/process/request-general/general-requests';
@@ -58,6 +62,8 @@ export interface RequestContext {
   status: number | null;
   processCategoryId: number | null;
   isVigilance: boolean;
+  /** Minutes since the request was resolved or cancelled; null when it is open. */
+  minutesClosed: number | null;
 }
 
 export interface RequestChange {
@@ -76,6 +82,9 @@ export const MSG_CANNOT_NOTE =
 
 export const MSG_CANNOT_EDIT_FIELDS =
   'No tiene permiso para cambiar los datos de esta solicitud. Solo pueden hacerlo las personas que participan en ella.';
+export const MSG_CANNOT_ATTACH =
+  'No tiene permiso para adjuntar archivos a esta solicitud. Solo pueden hacerlo las personas que participan en ella.';
+export const MSG_ATTACH_CLOSED = 'La solicitud está cerrada; ya no admite archivos.';
 export const MSG_TASK_NOT_FOUND = 'Tarea no encontrada';
 export const MSG_CANNOT_UPDATE_TASK =
   'No tiene permiso para cambiar esta tarea. Solo puede hacerlo su responsable o un administrador.';
@@ -95,7 +104,9 @@ const PAYMENT_TASK = `SELECT 1 FROM task_request_general t
 
 /** One row per request with every role of @userId on it. */
 export const REQUEST_ROLES_SQL = `
-  SELECT rg.status_req, pcr.id_process_category, cr.module_key,
+  SELECT rg.status_req,
+    CASE WHEN rg.status_req IN (2, 3) THEN ISNULL(DATEDIFF(MINUTE, rg.date_resolution, GETDATE()), 2147483647) END AS minutes_closed,
+    pcr.id_process_category, cr.module_key,
     ${flag(`EXISTS (SELECT 1 FROM [user] u WHERE u.id = @userId AND u.role IN ('admin', 'super_user'))`, 'isAdmin')},
     ${flag('rg.id_requester = @userId', 'isRequester')},
     ${flag('LTRIM(RTRIM(rg.id_assigned)) = @userId', 'isAssignee')},
@@ -168,6 +179,7 @@ export async function loadRequestContext(pool: PoolLike, requestId: number, user
     status: toNumber(row.status_req),
     processCategoryId: toNumber(row.id_process_category),
     isVigilance: isVigilanceModuleKey(row.module_key),
+    minutesClosed: toNumber(row.minutes_closed),
   };
 }
 
@@ -186,17 +198,24 @@ export function canAddRequestNote(roles: RequestRoles, isVigilance = false): boo
   return isVigilance || ROLE_NAMES.some((name) => roles[name]);
 }
 
-export type RequestAction = { kind: 'update'; status: unknown; processCategory: unknown } | { kind: 'note' } | { kind: 'fields' };
+/** Pure rule: does the request still accept files? */
+export function acceptsAttachments(minutesClosed: number | null): boolean {
+  return minutesClosed === null || minutesClosed <= ATTACHMENT_GRACE_MINUTES;
+}
+
+export type RequestAction = { kind: 'update'; status: unknown; processCategory: unknown } | { kind: 'note' } | { kind: 'fields' }
+  | { kind: 'attachment' };
 
 const REFUSALS: Record<RequestAction['kind'], string> = {
   update: MSG_CANNOT_UPDATE,
   note: MSG_CANNOT_NOTE,
   fields: MSG_CANNOT_EDIT_FIELDS,
+  attachment: MSG_CANNOT_ATTACH,
 };
 
 export type RequestActorResult =
   | { ok: true; userId: string }
-  | { ok: false; status: 400 | 401 | 403 | 404; error: string };
+  | { ok: false; status: 400 | 401 | 403 | 404 | 409; error: string };
 
 /**
  * Resolves the signed-in person and checks the action on the request.
@@ -232,6 +251,9 @@ export async function authorizeRequestAction(
           // The route only changes the process when it receives a value.
           nextProcess: action.processCategory ? toNumber(action.processCategory) : null,
         }));
+  if (allowed && action.kind === 'attachment' && !acceptsAttachments(context.minutesClosed)) {
+    return { ok: false, status: 409, error: MSG_ATTACH_CLOSED };
+  }
   if (allowed) return { ok: true, userId: user.id };
 
   console.warn('[request-actor] refused', {
