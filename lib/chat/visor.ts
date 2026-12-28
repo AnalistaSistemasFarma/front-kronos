@@ -144,6 +144,8 @@ export function urlVistaAdjunto(downloadUrl: string | null | undefined, como?: '
   // Archivos de un proyecto (2026-11-05): mismo visor, puerta del proyecto.
   const p = /^\/api\/proyectos\/(\d+)\/archivos\/(\d+)$/.exec(downloadUrl ?? '');
   if (p) return `/api/proyectos/${p[1]}/archivos/${p[2]}/vista${sufijo}`;
+  // Attachment of the person's own mailbox: same route, which records each read.
+  if (/^\/api\/correo\/adjunto\?/.test(downloadUrl ?? '')) return `${downloadUrl}&ver=1`;
   // Files of a request: its own route, with its permissions.
   const requestFile = requestFileViewUrl(downloadUrl);
   return requestFile && como ? `${requestFile}&como=${como}` : requestFile;
