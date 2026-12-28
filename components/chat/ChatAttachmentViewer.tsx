@@ -763,7 +763,8 @@ function VistaHoja({ url, phone, onSheetsShown }: { url: string; phone?: PhoneCo
               <iframe
                 title={`Hoja ${h.nombre}`}
                 sandbox=''
-                srcDoc={documentoHoja(datos.css, h.html)}
+                // Room at the end: the zoom control never covers the last rows.
+                srcDoc={documentoHoja(phone ? `${datos.css} body{padding-bottom:72px}` : datos.css, h.html)}
                 className='chat-visor__iframe'
                 style={
                   phone && {
