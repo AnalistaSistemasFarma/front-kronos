@@ -26,7 +26,7 @@ import { analizarComando, AYUDA, LIMPIAR } from './comandos.mjs';
 import {
   asegurarCarpetas,
   bajarAdjuntos,
-  bloqueNovedades,
+  newsBlock,
   bloqueRecuperacion,
   escribirHilo,
   leerPropuestas,
@@ -102,7 +102,7 @@ export function crearAtenderOpenclaw({
   medidor = null,
   politicaDelTurno = null,
   personBroker = null,
-  copiarSesion = copySession,
+  copier = copySession,
   prepararCodigo = prepararCodigoOpenclaw,
   convertirPdf = convertirHtmlAPdf,
   chrome = undefined,
@@ -145,7 +145,7 @@ export function crearAtenderOpenclaw({
         return;
       }
       if (comando?.accion === 'limpiar') {
-        estado.reiniciarSesion(idConversation, { porPedido: true, hasta: Math.max(0, ...ids) });
+        estado.reiniciarSesion(idConversation, { porPedido: true, upTo: Math.max(0, ...ids) });
         await synerlink.responder(
           idConversation,
           '🧹 Listo: esta conversación arranca una **memoria nueva** desde el próximo mensaje. El historial del chat sigue aquí, pero el asistente ya no lo tiene presente; si hace falta algo de antes, péguelo o resúmalo.'
@@ -198,7 +198,7 @@ export function crearAtenderOpenclaw({
       // What the agent shares with the person who writes: digest, tools and an own session (person-turn.mjs).
       const personLog = (m) => log(`conversación ${idConversation}: ${m}`);
       const keyOf = (sessionId) => claveSesion({ prefijo: oc.prefijo, idConversation, sessionId });
-      const copy = (from, to) => copiarSesion({ bin: oc.bin, perfil: oc.perfil, from: claveCompleta(oc.agente, keyOf(from)), to: claveCompleta(oc.agente, keyOf(to)) });
+      const copy = (from, to) => copier({ bin: oc.bin, perfil: oc.perfil, from: claveCompleta(oc.agente, keyOf(from)), to: claveCompleta(oc.agente, keyOf(to)) });
       person = await openPersonTurn({
         cfg, estado, synerlink, broker: personBroker, idConversation, viewer, batch: lote, history: contexto.conversation?.history, cwd: rutas.cwd, log: personLog,
         keepBase: async () => {
@@ -207,10 +207,10 @@ export function crearAtenderOpenclaw({
           return !oc.local && !first.nueva && (await copy(first.id, sessionId)) ? { sessionId } : null;
         },
       });
-      const base = estado.herencia(idConversation, viewer);
+      const base = estado.baseFor(idConversation, viewer);
       if (base) {
         const sessionId = randomUUID();
-        if (await copy(base.sessionId, sessionId)) estado.heredar(idConversation, viewer, sessionId);
+        if (await copy(base.sessionId, sessionId)) estado.inherit(idConversation, viewer, sessionId);
         else personLog('the thread memory was not copied for another member; the last messages go instead.');
       }
       const sesion = estado.sesionDe(idConversation, viewer);
@@ -236,7 +236,7 @@ export function crearAtenderOpenclaw({
       mkdirSync(rutas.puente, { recursive: true, mode: 0o700 });
       archivoMensaje = path.join(rutas.puente, `mensaje-${process.pid}-${idConversation}.txt`);
       // Recuperación al reiniciar: sesión NUEVA de un hilo que ya tenía mensajes (no tras /clear).
-      const recuperacion = sesion.nueva && !sesion.sinRecuperar ? bloqueRecuperacion(contexto, ids, { rutaHilo: rutas.hilo, desde: estado.limpiadaHasta(idConversation) }) : estado.dividida(idConversation) ? bloqueNovedades(contexto, ids, estado.vistoPor(idConversation, viewer), { rutaHilo: rutas.hilo }) : '';
+      const recuperacion = sesion.nueva && !sesion.sinRecuperar ? bloqueRecuperacion(contexto, ids, { rutaHilo: rutas.hilo, after: estado.clearedUpTo(idConversation) }) : estado.isSplit(idConversation) ? newsBlock(contexto, ids, estado.seenBy(idConversation, viewer), { rutaHilo: rutas.hilo }) : '';
       if (recuperacion && sesion.nueva) log(`conversación ${idConversation}: sesión nueva con historial previo; se inyecta la recuperación (${recuperacion.length} caracteres).`);
       writeFileSync(archivoMensaje, armarMensajeOpenclaw({ encabezado: recuperacion ? `${encabezadoTurno}\n\n${recuperacion}` : encabezadoTurno, lote, adjuntos }), { mode: 0o600 });
 
@@ -443,7 +443,7 @@ export function crearAtenderOpenclaw({
         }
       }
 
-      estado.marcarVisto(idConversation, viewer, { hasta: Math.max(0, ...ids), propios: published });
+      estado.markSeen(idConversation, viewer, { upTo: Math.max(0, ...ids), own: published });
       if (s.ok && !abortado) person.done();
 
       if (s.tokens) {

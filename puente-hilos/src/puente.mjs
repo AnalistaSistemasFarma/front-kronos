@@ -87,7 +87,7 @@ import {
   armarPrompt,
   asegurarCarpetas,
   bajarAdjuntos,
-  bloqueNovedades,
+  newsBlock,
   bloqueRecuperacion,
   escribirContexto,
   leerPropuestas,
@@ -337,7 +337,7 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
         return;
       }
       if (comando?.accion === 'limpiar') {
-        estado.reiniciarSesion(idConversation, { porPedido: true, hasta: Math.max(0, ...ids) });
+        estado.reiniciarSesion(idConversation, { porPedido: true, upTo: Math.max(0, ...ids) });
         await synerlink.responder(
           idConversation,
           '🧹 Listo: este hilo arranca una **memoria nueva** desde el próximo mensaje. El historial del chat sigue aquí, pero el asistente ya no lo tiene presente; si hace falta algo de antes, péguelo o resúmalo. Si había un objetivo (/goal), también se quitó.'
@@ -568,13 +568,13 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
       });
 
       // What the other sessions of this conversation did (only when it has one session per author).
-      const novedades = estado.dividida(idConversation) ? bloqueNovedades(contexto, ids, estado.vistoPor(idConversation, viewer)) : '';
-      const promptTurno = nativo?.prompt ?? armarPrompt(lote, adjuntos, novedades + person.block + (completo ? encabezadoMensajeCompleto(completo.autores) : '') + turnReferenceLine(idConversation, lote) + encabezadoObjetivo(objetivo) + textoFallosDescarga(fallosDescarga));
+      const news = estado.isSplit(idConversation) ? newsBlock(contexto, ids, estado.seenBy(idConversation, viewer)) : '';
+      const promptTurno = nativo?.prompt ?? armarPrompt(lote, adjuntos, news + person.block + (completo ? encabezadoMensajeCompleto(completo.autores) : '') + turnReferenceLine(idConversation, lote) + encabezadoObjetivo(objetivo) + textoFallosDescarga(fallosDescarga));
       // Recuperación al reiniciar: en una sesión NUEVA de un hilo que ya tenía mensajes, el
       // primer turno lleva los últimos mensajes anteriores (no tras /clear ni con comandos nativos).
       const conRecuperacion = (sesion, prompt) => {
         if (nativo || !sesion.nueva || sesion.sinRecuperar || prompt !== promptTurno) return prompt;
-        const bloque = bloqueRecuperacion(contexto, ids, { desde: estado.limpiadaHasta(idConversation) });
+        const bloque = bloqueRecuperacion(contexto, ids, { after: estado.clearedUpTo(idConversation) });
         if (bloque) log(`conversación ${idConversation}: sesión nueva con historial previo; se inyecta la recuperación (${bloque.length} caracteres).`);
         return bloque ? `${bloque}\n${prompt}` : prompt;
       };
@@ -935,7 +935,7 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
         }
       }
 
-      estado.marcarVisto(idConversation, viewer, { hasta: Math.max(0, ...ids), propios: published });
+      estado.markSeen(idConversation, viewer, { upTo: Math.max(0, ...ids), own: published });
       if (r.resultado?.ok && !nativo) person.done({ compacted });
 
       const fin = new Date();
@@ -1082,15 +1082,15 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
       : null;
   const atenderTurno = async (clave, lote) => {
     // One author per turn (person-turn.mjs): SynerLink checks the authors in the same order.
-    for (const turno of splitByAuthor(lote)) {
+    for (const batch of splitByAuthor(lote)) {
       if (!deOpenclaw) {
-        await atender(clave, turno, synerlink);
+        await atender(clave, batch, synerlink);
         continue;
       }
       try {
-        await deOpenclaw.atender(clave, turno);
+        await deOpenclaw.atender(clave, batch);
       } finally {
-        for (const m of turno) enProceso.delete(m.id);
+        for (const m of batch) enProceso.delete(m.id);
       }
     }
   };

@@ -7,7 +7,7 @@
  *   2. ONE SESSION PER AUTHOR: from the first turn with that context, the session of the thread belongs to
  *      that person (Estado.claim). Before that, the bridge keeps a copy of the session: another member
  *      starts from the copy, with the memory of the thread and nothing private, and each session receives
- *      the public messages that it missed (hilos.mjs, bloqueNovedades).
+ *      the public messages that it missed (hilos.mjs, newsBlock).
  *   3. NOT IN THE SHARED MEMORY: the bridge keeps hashes of the private text. A hook
  *      (hook-private-memory.mjs) denies engram writes that copy it, and the project note is checked too,
  *      unless the person asks to save it. It finds copied text, not a paraphrase: for that there is only
@@ -173,14 +173,14 @@ export async function openPersonTurn({ cfg, estado, synerlink, broker, idConvers
     return without;
   }
   // From here the session is only of this person.
-  if (!estado.duenoDe(idConversation)) {
+  if (!estado.ownerOf(idConversation)) {
     const base = await keepBase().catch((e) => {
       log(`no copy of the session for other members: ${e?.message ?? e}`);
       return null;
     });
-    estado.claim(idConversation, viewer, base ? { ...base, hasta: Math.min(...batch.map((m) => Number(m.id))) - 1 } : null);
+    estado.claim(idConversation, viewer, base ? { ...base, upTo: Math.min(...batch.map((m) => Number(m.id))) - 1 } : null);
   }
-  const { text, sent, texts } = digestText(digest, { inProject: true, sent: estado.vistoPor(idConversation, viewer).persona });
+  const { text, sent, texts } = digestText(digest, { inProject: true, sent: estado.seenBy(idConversation, viewer).person });
   try {
     releasePublic(file, [...history, ...batch].map((m) => m?.body));
   } catch (e) {
@@ -216,7 +216,7 @@ export async function openPersonTurn({ cfg, estado, synerlink, broker, idConvers
       if (code) broker.close(code);
       rmSync(dir, { recursive: true, force: true });
     },
-    done: ({ compacted = false } = {}) => estado.marcarPersona(idConversation, viewer, compacted ? null : sent),
+    done: ({ compacted = false } = {}) => estado.markPerson(idConversation, viewer, compacted ? null : sent),
   };
 }
 
@@ -260,7 +260,7 @@ export function keepTranscript({ hilosDir, idConversation, session, transcript }
 
 /** New session for `viewer` with the memory that the thread had before it became private. */
 export function inheritTranscript({ estado, idConversation, viewer, log = () => {} }) {
-  const base = estado.herencia(idConversation, viewer);
+  const base = estado.baseFor(idConversation, viewer);
   if (!base?.copy || !existsSync(base.copy)) return;
   const id = randomUUID();
   try {
@@ -269,7 +269,7 @@ export function inheritTranscript({ estado, idConversation, viewer, log = () => 
     log(`the thread memory was not copied for another member: ${e?.message ?? e}`);
     return;
   }
-  estado.heredar(idConversation, viewer, id);
+  estado.inherit(idConversation, viewer, id);
   log('new session for another member, with the memory of the thread.');
 }
 

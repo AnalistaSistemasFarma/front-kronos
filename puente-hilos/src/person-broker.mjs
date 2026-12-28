@@ -79,5 +79,5 @@ export function createPersonBroker({ log = () => {} } = {}) {
 
 /** MCP server of the turn for Claude Code. */
 export function personServer(code, nodeBin = process.execPath) {
-  return { nombre: PERSON_SERVER, herramientas: PERSON_TOOL_NAMES, config: { type: 'stdio', command: nodeBin, args: [personToolsScript()], env: { PERSON_TURN_CODE: code } } };
+  return { nombre: PERSON_SERVER, herramientas: PERSON_TOOL_NAMES, config: { type: 'stdio', command: nodeBin, args: [personToolsScript()], env: { PERSON_TURN_CODE: code } } }; // english-check-ignore: contract of the bridge
 }

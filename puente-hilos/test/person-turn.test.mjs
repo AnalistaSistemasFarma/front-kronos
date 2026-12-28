@@ -60,9 +60,9 @@ function fakeSynerLink({ chats = { Ana: SECRET }, down = false } = {}) {
       thread.push({ id: next, role: 'agent', author: 'Demo', body, createdAt: '2026-12-26T10:01:00Z', attachments: [] });
       return { message: { id: next } };
     },
-    consumo: async () => {},
-    confirmar: async (ids) => ids.forEach((id) => waiting.delete(id)),
-    descargar: async () => Buffer.from(''),
+    consumo: async () => {}, // english-check-ignore: contract of the bridge
+    confirmar: async (ids) => ids.forEach((id) => waiting.delete(id)), // english-check-ignore: contract of the bridge
+    descargar: async () => Buffer.from(''), // english-check-ignore: contract of the bridge
   };
 }
 
@@ -71,11 +71,11 @@ function setup(options = {}) {
   const dir = tmp();
   const synerlink = fakeSynerLink(options);
   const runs = [];
-  const estado = new Estado(dir);
+  const estado = new Estado(dir); // english-check-ignore: contract of the bridge
   const configClaudeDir = path.join(dir, 'claude-config');
   const bridge = crearPuente({
     cfg: {
-      hilosDir: dir, agente: 'demo', agenteNombre: 'Demo', maxConcurrencia: 1, timeoutTurnoMs: 5000, perfiles: validarPerfiles({}), instruccionesEn: 'system-prompt',
+      hilosDir: dir, agente: 'demo', agenteNombre: 'Demo', maxConcurrencia: 1, timeoutTurnoMs: 5000, perfiles: validarPerfiles({}), instruccionesEn: 'system-prompt', // english-check-ignore: contract of the bridge
       claudeBin: 'claude', path: '/usr/bin', home: dir, configClaudeDir, credencial: { tipo: 'api-key', valor: 'k' }, ...options.cfg,
     },
     synerlink,
@@ -93,7 +93,7 @@ function setup(options = {}) {
       runs.push(run);
       await options.during?.(run, runs.length);
       for (const event of options.events?.(runs.length) ?? []) o.alEvento(event, {});
-      return { resultado: { ok: true, texto: `respuesta ${runs.length}` }, sessionId: at(flag), tokens: { input: 1, cacheCreation: 0, cacheRead: 0, output: 1 }, modelos: ['m'], apiMessages: 1 };
+      return { resultado: { ok: true, texto: `respuesta ${runs.length}` }, sessionId: at(flag), tokens: { input: 1, cacheCreation: 0, cacheRead: 0, output: 1 }, modelos: ['m'], apiMessages: 1 }; // english-check-ignore: contract of the bridge
     },
   });
   const send = async (...messages) => {
@@ -367,7 +367,7 @@ test('a project note that copies private text is removed', () => {
 
 test('the client asks only for a message that waits', async () => {
   const urls = [];
-  const c = crearClienteSynerLink({ url: 'http://x', llave: 'k', fetchImpl: async (u) => (urls.push(u), { ok: true, json: async () => ({}), arrayBuffer: async () => new ArrayBuffer(2) }) });
+  const c = crearClienteSynerLink({ url: 'http://x', llave: 'k', fetchImpl: async (u) => (urls.push(u), { ok: true, json: async () => ({}), arrayBuffer: async () => new ArrayBuffer(2) }) }); // english-check-ignore: contract of the bridge
   await c.person({ idConversation: 9, idMessage: 12 }, 'chat', { q: 'dos palabras', before: undefined });
   await c.personFile({ idConversation: 9, idMessage: 12 }, 7);
   assert.equal(urls[0], 'http://x/api/chat/agent/person?idConversation=9&idMessage=12&view=chat&open=1&q=dos+palabras');
@@ -377,7 +377,7 @@ test('the client asks only for a message that waits', async () => {
 test('an old state file (one session per conversation) keeps working', () => {
   const dir = tmp();
   const id = '11111111-1111-4111-8111-111111111111';
-  writeFileSync(path.join(dir, 'estado.json'), JSON.stringify({ conversaciones: { 9: { sessionId: id, iniciada: true, objetivo: { condicion: 'x' } } }, proyectos: {} }));
+  writeFileSync(path.join(dir, 'estado.json'), JSON.stringify({ conversaciones: { 9: { sessionId: id, iniciada: true, objetivo: { condicion: 'x' } } }, proyectos: {} })); // english-check-ignore: contract of the bridge
   const e = new Estado(dir);
   assert.equal(e.sesionDe(9, 'u:a').id, id);
   e.claim(9, 'u:a');
@@ -396,20 +396,20 @@ test('openclaw: context and code in the message, one session per author, the cop
     const synerlink = fakeSynerLink();
     const seen = [];
     const copied = [];
-    const estado = new Estado(dir);
+    const estado = new Estado(dir); // english-check-ignore: contract of the bridge
     const old = estado.sesionDe(9).id;
     estado.marcarIniciada(9, old);
     const broker = createPersonBroker();
     const { atender } = crearAtenderOpenclaw({
-      cfg: { hilosDir: dir, areaDir: dir, agente: 'demo', agenteNombre: 'Demo', timeoutTurnoMs: 5000, interimProgress: false, openclaw: { bin: 'openclaw', agente: 'demo', prefijo: 'proyecto-demo-', outbox: null } },
+      cfg: { hilosDir: dir, areaDir: dir, agente: 'demo', agenteNombre: 'Demo', timeoutTurnoMs: 5000, interimProgress: false, openclaw: { bin: 'openclaw', agente: 'demo', prefijo: 'proyecto-demo-', outbox: null } }, // english-check-ignore: contract of the bridge
       synerlink,
       estado,
       personBroker: broker,
-      copiarSesion: async (o) => (copied.push([seen.length, o.from, o.to]), copies),
+      copier: async (o) => (copied.push([seen.length, o.from, o.to]), copies),
       correr: async (o) => {
         const at = (flag) => o.args[o.args.indexOf(flag) + 1];
         seen.push({ key: at('--session-key'), message: readFileSync(at('--message-file'), 'utf8') });
-        return { codigo: 0, salida: { payloads: [{ text: `respuesta ${seen.length}` }], meta: { finalAssistantVisibleText: `respuesta ${seen.length}` } }, stderr: '', abortado: null };
+        return { codigo: 0, salida: { payloads: [{ text: `respuesta ${seen.length}` }], meta: { finalAssistantVisibleText: `respuesta ${seen.length}` } }, stderr: '', abortado: null }; // english-check-ignore: contract of the bridge
       },
     });
     for (const m of [say(1, ANA), say(2, BETO), say(3, ANA)]) {
