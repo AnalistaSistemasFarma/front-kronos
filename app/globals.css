@@ -4451,8 +4451,11 @@ body.chat-inmersivo .chat-page-thread--completa {
   flex: none;
 }
 
-.chat-file__button:hover {
-  border-color: var(--app-accent, #2563eb);
+/* Only with a mouse: on a phone the hover would stay after the tap. */
+@media (hover: hover) {
+  .chat-file__button:hover {
+    border-color: var(--app-accent, #2563eb);
+  }
 }
 
 .chat-file__button:focus-visible {
