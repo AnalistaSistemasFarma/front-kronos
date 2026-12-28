@@ -7,7 +7,7 @@ const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1440, height: 900 };
 const CONFIG = JSON.stringify({
   columns: [
-    ['Fecha', 'date'], ['NIT', 'text'], ['Nombre del Tercero', 'text'], ['Concepto', 'text'], ['Ciudad', 'text'], ['Valor', 'money'], ['Observación y/o Detalle de Transacción', 'text'],
+    ['Fecha', 'date'], ['NIT', 'text'], ['Nombre del Tercero', 'text'], ['Concepto', 'text'], ['Ciudad', 'text'], ['Valor', 'money'], ['Número de Factura', 'text'], ['Cuenta', 'text'], ['Código Impuesto', 'text'], ['Observación y/o Detalle de Transacción', 'text'],
   ].map(([label, type], i) => ({ key: `col_${i + 1}`, label, type, required: false })),
 });
 const CATALOG = {
@@ -25,7 +25,7 @@ const ANSWER = {
 
 async function mock(page: Page, pilot: boolean) {
   await page.route(/\/api\/requests-general\/process-fields/, (r) =>
-    r.fulfill({ json: [{ id: 30, field_label: 'Tabla Legalizaciones', field_type: 'table', required: true, conditions: [], options: [], config_json: CONFIG }] }));
+    r.fulfill({ json: [{ id: 30, field_label: 'Tabla Legalizaciones', field_type: 'table', required: true, conditions: [], options: [], config_json: CONFIG }, { id: 31, field_label: 'Valor a Pagar', field_type: 'money', required: true, conditions: [], options: [] }] }));
   await page.route(/\/api\/requests-general\/process-files/, (r) => r.fulfill({ json: [] }));
   await page.route(/\/api\/legalizations/, (r) => {
     if (r.request().method() === 'POST') return r.fulfill({ json: { recorded: {} } });
@@ -79,12 +79,20 @@ test.describe('invoice reader in the payment request', () => {
       await root.locator('input[value="CAFE DEMO"]').scrollIntoViewIfNeeded();
       await page.screenshot({ path: info.outputPath(`table-${name}.png`) });
 
+      const amount = root.getByLabel('Valor a Pagar').first();
+      await expect(amount).toHaveValue('11.900');
+      await expect(root.getByTestId('legalization-total')).toHaveText('Total: $ 11.900');
+      await amount.fill('20000');
       await root.getByLabel('Asunto', { exact: false }).first().fill('Reembolso de prueba');
       await root.getByLabel('Descripción', { exact: false }).first().fill('Reembolso de una factura de prueba');
       await root.getByRole('button', { name: name === 'phone' ? 'Crear solicitud' : 'Crear Solicitud' }).click();
+      await expect(root.getByText('No puede ser mayor que el total de las facturas').first()).toBeVisible();
+      expect(sent.creations).toHaveLength(0);
+      await amount.fill('11900');
+      await root.getByRole('button', { name: name === 'phone' ? 'Crear solicitud' : 'Crear Solicitud' }).click();
       await expect.poll(() => sent.uploads.length).toBe(1);
       expect(sent.uploads[0].name).toBe('cafe.pdf');
-      expect(JSON.stringify(sent.creations[0])).toContain('Factura CEM-1641');
+      expect(JSON.stringify(sent.creations[0])).toMatch(/CEM-1641.*52950001.*IV19_CP/);
     });
   }
 

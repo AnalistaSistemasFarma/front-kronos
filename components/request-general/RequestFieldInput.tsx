@@ -1,13 +1,13 @@
 'use client';
 
-import { Input, NumberInput, Select, TextInput, UnstyledButton } from '@mantine/core';
+import { Input, NumberInput, Select, Text, TextInput, UnstyledButton } from '@mantine/core';
 import { IconLink, IconTag } from '@tabler/icons-react';
 import SapOptionSelect from '../../app/(hub)/process/request-general/create-request/SapOptionSelect';
 import TableFieldInput from '../../app/(hub)/process/request-general/create-request/TableFieldInput';
 import { isMoneyField, type FieldValue, type FormField } from '../../lib/requests-general/requestForm';
 import { isSapField } from '../../lib/requests-general/sapSources';
 import { TABLE_FIELD_TYPE, parseTableConfig, type TableRow } from '../../lib/requests-general/tableField';
-import { isLegalizationTable } from '../../lib/legalizations/requestTable';
+import { isLegalizationTable, legalizationTotal } from '../../lib/legalizations/requestTable';
 import InvoiceReader from '../legalizations/InvoiceReader';
 import css from './phone/requestForm.module.css';
 
@@ -56,10 +56,12 @@ export default function RequestFieldInput({
     const setRows = (next: TableRow[]) => onChange(next.length > 0 ? next : undefined);
     const table = <TableFieldInput label={field.field_label} required={required} columns={columns} rows={rows} onChange={setRows} companyId={companyId} error={error} cards={phone} />;
     if (!companyId || !onInvoiceFiles || !isLegalizationTable(field.field_label, columns)) return table;
+    const total = legalizationTotal(columns, rows);
     return (
       <>
         <InvoiceReader key={companyId} companyId={companyId} columns={columns} rows={rows} onRows={setRows} files={invoiceFiles ?? []} onFiles={onInvoiceFiles} />
         {table}
+        {total > 0 && <Text fw={600} ta='right' mt='xs' data-testid='legalization-total'>Total: $ {total.toLocaleString('es-CO')}</Text>}
       </>
     );
   }

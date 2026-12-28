@@ -82,7 +82,7 @@ import {
   type TableColumn,
   type TableRow,
 } from '../../../../../lib/requests-general/tableField';
-import { isLegalizationTable } from '../../../../../lib/legalizations/requestTable';
+import { legalizationErrors, legalizationFields, legalizationTotal } from '../../../../../lib/legalizations/requestTable';
 import { ORION_SIGNATURE_FIELD_TYPE } from '../../../../../lib/orion/fieldType';
 
 function readSelectedCompanyId(): string | null {
@@ -995,6 +995,8 @@ function RequestBoard() {
       visibleFiles: visibleRequiredFiles,
       filesByDoc,
     });
+    // Only what is not already missing, and only when an agent read the invoices.
+    if (sendsInvoices) Object.assign(errors, { ...legalizationErrors(visibleFields, fieldValues), ...errors });
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -1008,6 +1010,23 @@ function RequestBoard() {
     });
     setFormErrors((prev) => (prev[`field_${fieldId}`] ? { ...prev, [`field_${fieldId}`]: '' } : prev));
   };
+
+  const legalization = legalizationFields(visibleFields);
+  const sendsInvoices = legalization !== null && invoiceFiles.length > 0;
+  const legalizationRows = legalization ? fieldValues[legalization.table.id] : undefined;
+  const invoicesTotal = sendsInvoices && Array.isArray(legalizationRows) ? legalizationTotal(legalization.columns, legalizationRows) : 0;
+  const amountFieldId = legalization?.amount?.id;
+  /** Last amount written here: one typed by the person is never replaced. */
+  const suggestedAmountRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!amountFieldId || invoicesTotal <= 0) return;
+    const current = fieldValues[amountFieldId];
+    if (current !== undefined && current !== '' && Number(current) !== suggestedAmountRef.current) return;
+    if (Number(current) === invoicesTotal) return;
+    suggestedAmountRef.current = invoicesTotal;
+    setFieldValue(amountFieldId, invoicesTotal);
+    // Only when the total changes: the person may clear the field to type another amount.
+  }, [invoicesTotal, amountFieldId]);
 
   const setDocumentFiles = (fileId: number, files: UploadedFile[]) => {
     setFilesByDoc((prev) => ({ ...prev, [fileId]: files }));
@@ -1096,8 +1115,6 @@ function RequestBoard() {
     }
     router.replace(`/process/request-general/view-request?id=${id}&from=create-request`);
   };
-
-  const sendsInvoices = visibleFields.some((f) => f.field_type === TABLE_FIELD_TYPE && isLegalizationTable(f.field_label, parseTableConfig(f.config_json).columns));
 
   const handleCreateTicket = async () => {
     if (isSubmittingRef.current) return;
