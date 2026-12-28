@@ -11,13 +11,20 @@ name: CI — Compuerta de calidad
 # `chore/fase0-quality-gate` (para poder validar la propia compuerta en verde).
 
 on:
+  # Pull requests to testing go through testing-gate.yml, which calls this file.
   pull_request:
-    branches: [testing, main]
-  # Push to testing/main runs the full gate after each merge and, above all,
-  # writes the dependency and Next caches on the base branch: caches written in
-  # a PR are only visible to that PR, so without this every PR started cold.
+    branches: [main]
+  # Push to main runs the full gate after each merge and, above all, writes the
+  # dependency and Next caches on the default branch, where every PR can read them.
   push:
-    branches: [testing, main, chore/fase0-quality-gate]
+    branches: [main, chore/fase0-quality-gate]
+  workflow_call:
+    inputs:
+      only:
+        description: 'integration = only the SQL Server test; gate = everything else; empty = everything.'
+        type: string
+        required: false
+        default: ''
   workflow_dispatch:
     inputs:
       simulate_changed:
@@ -28,7 +35,7 @@ on:
 # A new push to a PR cancels its older run; runs on testing/main are never
 # cancelled (they only queue behind the running one).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ inputs.only }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # @openuidev/lang-core sends anonymous install telemetry from its postinstall
@@ -47,7 +54,7 @@ jobs:
   english-only:
     name: English-only code (identifiers, comments, DB names, PR title)
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && inputs.only != 'integration'
     steps:
       - name: Checkout (full history for the diff)
         uses: actions/checkout@v4
@@ -84,7 +91,7 @@ jobs:
   api-auth-audit:
     name: API authorization audit (permission check on new routes)
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && inputs.only != 'integration'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -112,6 +119,7 @@ jobs:
   # ---------------------------------------------------------------------------
   front-typecheck:
     name: Front — typecheck (tsc)
+    if: inputs.only != 'integration'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -130,6 +138,7 @@ jobs:
 
   front-lint:
     name: Front — lint and dependency audit
+    if: inputs.only != 'integration'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -169,6 +178,7 @@ jobs:
 
   front-unit:
     name: Front — unit tests (vitest + coverage)
+    if: inputs.only != 'integration'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -202,7 +212,7 @@ jobs:
     name: Front — build and e2e (shard ${{ matrix.shard }}/${{ needs.cambios.outputs.e2e_total || 5 }})
     needs: cambios
     # The plan only ever makes the suite smaller; if it failed, everything runs.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && inputs.only != 'integration' }}
     runs-on: ubuntu-latest
     env:
       # Empty = Sentry off. The e2e run has no database: its expected connection errors
@@ -271,7 +281,7 @@ jobs:
     needs: [front-typecheck, front-lint, front-unit, front-e2e]
     # always(): a skipped required check counts as passed, so this job must
     # run (and fail) whenever any front job did not succeed.
-    if: always()
+    if: always() && inputs.only != 'integration'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -443,7 +453,7 @@ jobs:
   sgc-integracion:
     name: SGC — integración (SQL Server efímero)
     needs: cambios
-    if: ${{ !cancelled() && needs.cambios.outputs.relevante != 'false' }}
+    if: ${{ !cancelled() && inputs.only != 'gate' && needs.cambios.outputs.relevante != 'false' }}
     runs-on: ubuntu-latest
     services:
       mssql:
@@ -1467,6 +1477,7 @@ jobs:
   # ---------------------------------------------------------------------------
   mcp:
     name: MCP — build y tests
+    if: inputs.only != 'integration'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
