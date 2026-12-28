@@ -3,6 +3,7 @@ import sqlConfig from '../../../../dbconfig';
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/route';
+import { IS_AUTHORIZATION_SQL } from '../../../../lib/requests-general/authorizationVisibility';
 
 export async function GET(req) {
   try {
@@ -33,7 +34,8 @@ export async function GET(req) {
     let query = `
         SELECT trg.id, trg.id_task, tpc.task ,rg.id as id_request_general, rg.description, rg.subject_request, rg.id_company, c.company ,rg.created_at, 
             rg.id_requester, urq.name as name_requester, urq.image as requester_image, u.image as assigned_image,rg.status_req, trg.id_status ,sc.status as status_task, u.name as assigned, pc.process, cr.category,
-            trg.start_date, trg.resolution, trg.date_resolution, uex.name as executor_final
+            trg.start_date, trg.resolution, trg.date_resolution, uex.name as executor_final,
+            ${IS_AUTHORIZATION_SQL} as is_authorization
         FROM task_request_general trg
           INNER JOIN task_process_category tpc ON tpc.id = trg.id_task
           LEFT JOIN requests_general rg ON rg.id = trg.id_request_general

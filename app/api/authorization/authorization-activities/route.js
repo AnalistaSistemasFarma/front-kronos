@@ -5,6 +5,7 @@ import { ORION_SIGNATURE_FIELD_TYPE } from '@/lib/orion/fieldType';
 import { getOrionDocumentFromBag, parseOrionSignatureBagBag } from '@/lib/orion/formValue';
 import { isOrionReviewResolution, parseOrionReviewFileId } from '@/lib/orion/signerAuthMarkers';
 import { resolveSessionUser } from '@/lib/chat/http';
+import { authorizationVisibilitySql } from '@/lib/requests-general/authorizationVisibility';
 
 // Las fechas DATETIME de BD son hora Colombia leída como UTC; `submittedAt` es UTC real.
 const COLOMBIA_OFFSET_MS = 5 * 60 * 60 * 1000;
@@ -84,33 +85,16 @@ export async function GET(req) {
     //  - Pool por tipo en user_types_authorization + mismo departamento + empresa accesible,
     //    SOLO para tareas sin persona asignada: si la tarea es de alguien, solo la ve su asignado.
     // Scope de visibilidad (compartido entre listado y conteos).
-    const visibilitySql = `
-          tpc.is_authorization = 1
-          AND tpc.type_authorization IS NOT NULL
-          AND (
-            trg.id_assigned = @idUser
-            OR (
-              trg.id_assigned IS NULL
-              AND c.id_company IN (
-                SELECT cu.id_company
+    // Companies and authorization types of the person in session; the rest of the rule is shared with the home page.
+    const visibilitySql = authorizationVisibilitySql(
+      `SELECT cu.id_company
                 FROM company_user cu
                 INNER JOIN subprocess_user_company suc ON suc.id_company_user = cu.id_company_user
-                WHERE cu.id_user = @idUser
-              )
-              AND tpc.type_authorization IN (
-                SELECT ut.type_authorization
+                WHERE cu.id_user = @idUser`,
+      `SELECT ut.type_authorization
                 FROM user_types_authorization ut
-                WHERE ut.id_user = @idUser
-              )
-              AND EXISTS (
-                SELECT 1
-                FROM department_user du_c
-                INNER JOIN department_user du_a ON du_a.id_department = du_c.id_department
-                WHERE du_c.id_user = rg.id_requester
-                  AND du_a.id_user = @idUser
-              )
-            )
-          )`;
+                WHERE ut.id_user = @idUser`
+    );
 
     // Conteos rápidos para las tarjetas (sin OUTER APPLY ni bags Orion).
     if (countsOnly) {

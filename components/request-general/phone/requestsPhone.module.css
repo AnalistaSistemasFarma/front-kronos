@@ -1,7 +1,10 @@
 /* «Solicitudes» on phones (2026-12-26). The shared pieces are in components/ui/phone/phoneScreen.module.css. */
-.screen {
+.screen,
+.mark {
   --state-returned: color-mix(in srgb, var(--mantine-color-orange-6) 66%, var(--app-text, var(--foreground)));
+}
 
+.screen {
   min-height: calc(100dvh - var(--app-header-height, 4rem) - var(--phone-tab-bar-h, 0px));
   padding: 16px 16px 24px;
   color: var(--app-text, var(--foreground));

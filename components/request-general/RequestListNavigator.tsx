@@ -18,7 +18,7 @@ import {
  * Tickets: recorre la lista que el usuario tenía en pantalla (la guarda la lista al abrir).
  * Si el elemento no viene de una lista (correo, notificación), no se muestra.
  */
-export function RequestListNavigator({ kind, id }: NavItem) {
+export function RequestListNavigator({ kind, id, compact = false }: NavItem & { /** Phone: small arrows next to the number of the request. */ compact?: boolean }) {
   const router = useRouter();
   const [nav, setNav] = useState<RequestListNavState | null>(null);
 
@@ -37,16 +37,17 @@ export function RequestListNavigator({ kind, id }: NavItem) {
   };
 
   return (
-    <Flex justify='space-between' align='center' mt='4' data-testid='request-list-navigator'>
+    <Flex justify='space-between' align='center' mt={compact ? 0 : '4'} data-testid='request-list-navigator'>
       <ActionIcon
         variant='subtle'
-        size='lg'
+        size={compact ? 40 : 'lg'}
+        color={compact ? 'gray' : undefined}
         onClick={() => go(position.prev)}
         disabled={!position.prev}
         aria-label='Anterior'
         title='Anterior'
       >
-        <IconArrowLeft size={24} />
+        <IconArrowLeft size={compact ? 20 : 24} />
       </ActionIcon>
 
       <Text size='sm' c='gray.6' aria-live='polite'>
@@ -55,13 +56,14 @@ export function RequestListNavigator({ kind, id }: NavItem) {
 
       <ActionIcon
         variant='subtle'
-        size='lg'
+        size={compact ? 40 : 'lg'}
+        color={compact ? 'gray' : undefined}
         onClick={() => go(position.next)}
         disabled={!position.next}
         aria-label='Siguiente'
         title='Siguiente'
       >
-        <IconArrowRight size={24} />
+        <IconArrowRight size={compact ? 20 : 24} />
       </ActionIcon>
     </Flex>
   );

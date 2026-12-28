@@ -6,6 +6,7 @@ import { sql, withMssqlPool } from '../../../../lib/mssqlPool';
 import { fireConditionalTasksForRequest } from '../../../../lib/workflow/fireConditionalTasks.js';
 import { MSG_REVIEWER_ONLY, normalizeEditScope, reviewerOf } from '../../../../lib/workflow/fieldEditScope';
 import { rerouteConditionalTasks } from '../../../../lib/workflow/rerouteConditionalTasks';
+import { authorizeRequestAction } from '../../../../lib/requests-general/requestActor';
 import { finishStep, startStep } from '../../../../lib/workflow-sap/executionLog';
 import { notifyActivityAssigned } from '../../../../lib/notificationEvents.js';
 import { applyTablePrefillToRequest } from '../../../../lib/requests-general/tablePrefillDb';
@@ -25,6 +26,11 @@ export async function POST(req) {
     const idRequest = parseInt(id_request, 10);
 
     return await withMssqlPool(async (pool) => {
+      const actor = await authorizeRequestAction(pool, { requestId: idRequest, action: { kind: 'fields' } });
+      if (!actor.ok) {
+        return NextResponse.json({ error: actor.error }, { status: actor.status });
+      }
+
       const reqResult = await pool
         .request()
         .input('idRequest', sql.Int, idRequest)

@@ -8,6 +8,7 @@ export default function FranjaEntornoPruebas() {
     <div
       aria-label='Entorno de pruebas'
       role='note'
+      data-environment-tag
       style={{
         position: 'fixed',
         top: 0,

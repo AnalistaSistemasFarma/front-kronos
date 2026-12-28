@@ -18,6 +18,7 @@ export const dynamic = 'force-dynamic';
  * con limpiar en segundo plano como mucho una vez cada 6 h por usuario y proceso.
  */
 const CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const UNREAD_LIMIT = 50;
 const lastCleanupByEmail =
   globalThis.__kronosNotificationCleanup ?? (globalThis.__kronosNotificationCleanup = new Map());
 
@@ -84,7 +85,7 @@ export async function GET(request) {
           .input('email', sql.NVarChar(255), userEmail)
           .input('newTicketTitle', sql.NVarChar(255), TICKET_NEW_TITLE)
           .query(
-            `SELECT TOP 50 id, title, body, url, read_at, created_at
+            `SELECT TOP ${UNREAD_LIMIT + 1} id, title, body, url, read_at, created_at
            FROM notifications
            WHERE LOWER(LTRIM(RTRIM(email))) = @email AND read_at IS NULL
              AND (url IS NULL OR url NOT LIKE '/process/chat%')
@@ -95,10 +96,12 @@ export async function GET(request) {
 
       scheduleTicketCleanup(userEmail, isTechnician);
 
-      const notifications = filterNotificationsForUser(result.recordset, { isTechnician });
+      const notifications = filterNotificationsForUser(result.recordset.slice(0, UNREAD_LIMIT), { isTechnician });
+      // One row over the limit: the bell shows «50+» instead of a false total.
+      const hasMore = result.recordset.length > UNREAD_LIMIT;
       const unreadCount = notifications.filter((n) => !n.read_at).length;
 
-      return NextResponse.json({ notifications, unreadCount });
+      return NextResponse.json({ notifications, unreadCount, hasMore });
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
