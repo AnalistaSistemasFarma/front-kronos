@@ -14,11 +14,11 @@ import css from './phoneScreen.module.css';
 export default function PhoneScreenHeader({
   title,
   titleTestId,
-  search,
+  search = '',
   onSearch,
   searchPlaceholder,
   searchLabel,
-  activeFilters,
+  activeFilters = 0,
   onClearFilters,
   options,
   busy,
@@ -27,12 +27,13 @@ export default function PhoneScreenHeader({
 }: {
   title: string;
   titleTestId?: string;
-  search: string;
-  onSearch: (value: string) => void;
-  searchPlaceholder: string;
-  searchLabel: string;
-  activeFilters: number;
-  onClearFilters: () => void;
+  /** Without `onSearch` there is no search field. */
+  search?: string;
+  onSearch?: (value: string) => void;
+  searchPlaceholder?: string;
+  searchLabel?: string;
+  activeFilters?: number;
+  onClearFilters?: () => void;
   /** Menu items; without them there is no «Opciones». */
   options?: ReactNode;
   /** A tool of the menu is working. */
@@ -92,7 +93,7 @@ export default function PhoneScreenHeader({
           )}
         </div>
       </div>
-      <TextInput
+      {onSearch && <TextInput
         type='search'
         classNames={{ input: css.search }}
         placeholder={searchPlaceholder}
@@ -101,7 +102,7 @@ export default function PhoneScreenHeader({
         value={search}
         onChange={(e) => onSearch(e.currentTarget.value)}
         aria-label={searchLabel}
-      />
+      />}
       {activeFilters > 0 && (
         <div className={css.filterLine} data-testid={`${testId}-active-filters`}>
           <span>{activeFilters === 1 ? '1 filtro activo' : `${activeFilters} filtros activos`}</span>

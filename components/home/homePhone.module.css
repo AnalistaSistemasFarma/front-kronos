@@ -1,0 +1,75 @@
+/* Home page on phones (2026-12-28). The base is components/ui/phone/phoneScreen.module.css. */
+.page {
+  padding: 16px 16px 24px;
+}
+
+.section {
+  margin-top: 6px;
+}
+
+.lead,
+.leadSkeleton {
+  flex: none;
+  width: 2.75rem;
+}
+
+.lead {
+  display: grid;
+  place-items: center;
+  color: var(--phone-accent);
+}
+
+.number {
+  font-size: 1.625rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.arrow {
+  flex: none;
+  color: var(--app-text-muted, var(--foreground));
+}
+
+.pendingRow {
+  min-height: 56px;
+  padding: 6px 0;
+  border-radius: 0;
+}
+
+.pendingRow + .pendingRow {
+  border-top: 1px solid var(--app-border, var(--border-subtle));
+}
+
+.access {
+  width: 100%;
+  min-height: 51px;
+  padding: 6px 0;
+}
+
+.hit {
+  background: none;
+  color: var(--phone-accent);
+  font-weight: 700;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+}
+
+.lineText {
+  flex: 1;
+}
+
+.quiet {
+  color: var(--app-text-muted, var(--foreground));
+}
+
+/* Before the browser says its width, a phone does not flash the desktop cards. */
+@media (max-width: 767px) {
+  .widthPending {
+    visibility: hidden;
+  }
+}
