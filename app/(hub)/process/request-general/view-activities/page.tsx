@@ -1917,7 +1917,7 @@ function ViewRequestPage() {
 
   const resolutionForm = isEditing && (
     <Stack>
-      {/* Validación: solo permitir resolución si el estado es 2 */}
+      {/* The resolution is only allowed when the state is 2 */}
       {resolutionData.resolucion && resolutionData.estado !== '2' && !resolutionData.estado ? (
         <Alert icon={<IconAlertCircle size={16} />} title='Estado no válido' color='red' mb='md'>
           No puede agregar resolución porque el caso está en estado &quot;{request.status_task}&quot;. 
@@ -2176,7 +2176,7 @@ function ViewRequestPage() {
                         String(orionFileIdParam || '') === String(file.id)
                       }
                       onConverted={async () => {
-                        // El PDF nuevo sale debajo del Word: adjuntos + estado de firma.
+                        // The new PDF shows under the Word file: attachments and signature state.
                         await Promise.all([
                           fetchFolderContents(),
                           fetchFormValues(request.id_request_general),
@@ -2331,7 +2331,7 @@ function ViewRequestPage() {
         </ScrollArea.Autosize>
       )}
 
-      {/* Tarea «Plantilla de documento» (modo revisar): generar / editar y emitir. */}
+      {/* Document template task (review mode): generate, edit and issue. */}
       <DocTemplateTaskActions requestId={Number(request?.id_request_general) || null} onEmitted={refreshAttachmentsAfterUpload} />
       <FileUpload
         ticketId={request.id_request_general}

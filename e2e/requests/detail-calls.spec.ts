@@ -79,7 +79,7 @@ const phone: Hand = {
   },
   close: async (page, state, text, mail) => {
     await page.getByTestId('detail-options').click();
-    await page.getByRole('menuitem', { name: { Resuelto: 'Resolver solicitud', Cancelado: 'Cancelar solicitud', Devolver: 'Devolver' }[state] }).click();
+    await page.getByRole('menuitem', { name: new Map([['Resuelto', 'Resolver solicitud'], ['Cancelado', 'Cancelar solicitud']]).get(state) ?? state }).click();
     const form = sheet(page, /solicitud$/);
     await expect(form.getByLabel('Estado de la solicitud').first()).toHaveValue(state);
     if (mail) await form.getByLabel('¿Notificar por correo electrónico a los usuarios?').check();

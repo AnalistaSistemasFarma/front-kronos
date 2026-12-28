@@ -161,7 +161,7 @@ export async function openDetail(page: Page, target: 'request' | 'task', options
     { at: '2026-12-22T08:11:00.000Z', kind: 'agent', title: 'Revisión preliminar', status: 'ok', detail: 'Revisó el contrato', by: 'Asistente jurídico', durationMs: 61_000, agent: { read: [{ item: 'Contrato.pdf' }], extracted: [{ field: 'Valor', value: '$ 48.000.000' }], decision: 'Encontró 2 datos por confirmar', reasons: ['Falta el RUT'], confidence: 'alta', tool: null, input: null, output: null } },
     { at: '2026-12-22T08:40:00.000Z', kind: 'human', title: 'Tarea · Radicación', status: 'ok', detail: 'Resuelta', by: LINA.name, durationMs: 120_000 },
   ];
-  const line = { ItemCode: 'INS-01', ItemDescription: 'Guantes de nitrilo talla M caja por cien unidades', Quantity: 40, UnitPrice: 28_500, Price: 28_500, LineTotal: 1_140_000, TaxCode: 'IVA19', WarehouseCode: 'B01', Currency: '$', RequiredDate: '2027-01-15', U_NombreProveedor: 'Aseo Total S.A.S.' };
+  const line = { ItemCode: 'INS-01', ItemDescription: 'Guantes de nitrilo talla M caja por cien unidades', Quantity: 40, UnitPrice: 28_500, Price: 28_500, LineTotal: 1_140_000, TaxCode: 'IVA19', WarehouseCode: 'B01', Currency: '$', RequiredDate: '2027-01-15', U_NombreProveedor: 'Aseo Total S.A.S.' }; // english-check-ignore: SAP field
   const draft = { DocEntry: 88, CardCode: 'C900', CardName: 'Clínica del Valle', DocTotal: 1_356_600, VatSum: 216_600, DocDate: '2026-12-20', DocDueDate: '2027-01-15', NumAtCard: 'OC-77', ShipToCode: 'Principal', Comments: 'Entregar en la mañana', DocumentLines: [line, line] };
 
   const theme = { colorScheme: dark ? 'dark' : 'light', themePalette: palette };
