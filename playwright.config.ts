@@ -72,7 +72,9 @@ export default defineConfig({
   use: {
     baseURL,
     trace: 'retain-on-failure',
-    screenshot: 'on',
+    // CI keeps every screenshot: they are part of the validation evidence. A build machine that throws the reports
+    // away can set E2E_SCREENSHOTS=only-on-failure to write less to its disk.
+    screenshot: process.env.E2E_SCREENSHOTS === 'only-on-failure' ? 'only-on-failure' : 'on',
     locale: 'es-CO',
     timezoneId: 'America/Bogota',
   },
