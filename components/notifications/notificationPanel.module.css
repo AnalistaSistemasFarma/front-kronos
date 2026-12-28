@@ -1,0 +1,430 @@
+/* Notifications panel (2026-12-28): almost full-height sheet on phones, dropdown on desktop.
+   Same parts in both; phones get bigger texts and 44px touch targets. */
+.sheet {
+  height: calc(100dvh - env(safe-area-inset-top, 0px) - 10px) !important;
+  max-height: none !important;
+  margin-top: auto;
+  border-radius: 20px 20px 0 0 !important;
+  overflow: hidden !important;
+  background: var(--app-bg, var(--mantine-color-body)) !important;
+  color: var(--app-text, var(--mantine-color-text));
+}
+
+.sheetBody {
+  height: 100%;
+  padding: 0;
+}
+
+.panel {
+  --side: 16px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  color: var(--app-text, var(--mantine-color-text));
+}
+
+.sheetBody .panel {
+  height: 100%;
+}
+
+.header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: 44px;
+  padding: 4px 8px 0 var(--side);
+}
+
+.header h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 24px;
+}
+
+.iconButton {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  color: var(--app-text, var(--mantine-color-text));
+}
+
+.tabs {
+  display: flex;
+  flex: none;
+  gap: 22px;
+  margin: 0 var(--side);
+  border-bottom: 1px solid var(--app-border, var(--mantine-color-default-border));
+}
+
+.tab {
+  height: 38px;
+  border-bottom: 3px solid transparent;
+  color: var(--app-text-muted, var(--mantine-color-dimmed));
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.tab[aria-selected='true'] {
+  border-color: var(--app-accent, var(--mantine-primary-color-filled));
+  color: var(--app-text, var(--mantine-color-text));
+  font-weight: 700;
+}
+
+.textButton {
+  color: var(--app-accent, var(--mantine-primary-color-filled));
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.tabs .textButton {
+  margin-left: auto;
+}
+
+.list {
+  max-height: min(460px, calc(100dvh - 240px));
+  margin: 0;
+  padding: 0 0 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.sheetBody .list {
+  flex: 1;
+  max-height: none;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Room so that the last row can be scrolled above «Deshacer». */
+.list[data-undo] {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+}
+
+.day {
+  margin: 0;
+  padding: 14px var(--side) 2px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 24px;
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  margin-left: var(--side);
+}
+
+.row + .row {
+  border-top: 1px solid var(--app-border, var(--mantine-color-default-border));
+}
+
+.open {
+  display: flex;
+  flex: 1;
+  gap: 14px;
+  min-width: 0;
+  padding: 10px 0;
+  border-radius: 8px;
+  text-align: left;
+}
+
+.row[data-read] .open {
+  padding-right: var(--side);
+}
+
+.icon {
+  flex: none;
+  padding-top: 1px;
+  color: var(--app-accent, var(--mantine-primary-color-filled));
+}
+
+.row[data-read] .icon {
+  color: var(--app-text-muted, var(--mantine-color-dimmed));
+}
+
+.texts {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.subject {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--app-text, var(--mantine-color-text));
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19px;
+}
+
+.row[data-read] .subject {
+  font-weight: 500;
+}
+
+.facts,
+.detail {
+  display: block;
+  margin-top: 1px;
+  color: var(--app-text-muted, var(--mantine-color-dimmed));
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.detail {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+
+.detail[data-whole] {
+  -webkit-line-clamp: 2;
+}
+
+.action {
+  color: var(--app-text, var(--mantine-color-text));
+}
+
+.fact {
+  white-space: nowrap;
+}
+
+.mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  min-height: 56px;
+  border-radius: 8px;
+  color: var(--app-text-muted, var(--mantine-color-dimmed));
+}
+
+.message {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 32px 24px;
+}
+
+.sheetBody .message {
+  padding: 0 32px 120px;
+}
+
+.message svg {
+  margin-bottom: 12px;
+  color: var(--app-accent, var(--mantine-primary-color-filled));
+}
+
+.message h3,
+.settings h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 22px;
+}
+
+.message p,
+.settings p {
+  margin: 4px 0 0;
+  color: var(--app-text-muted, var(--mantine-color-dimmed));
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.message .textButton {
+  min-height: 44px;
+  margin-top: 4px;
+}
+
+.message .retry {
+  min-height: 44px;
+  margin-top: 16px;
+}
+
+.undo {
+  position: absolute;
+  right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  left: 12px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 4px 0 16px;
+  border-radius: 14px;
+  background: var(--app-text, var(--mantine-color-text));
+  color: var(--app-bg, var(--mantine-color-body));
+  font-size: 14px;
+}
+
+.undo span {
+  flex: 1;
+}
+
+.undo button {
+  height: 44px;
+  padding: 0 12px;
+  color: inherit;
+  font-size: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.settings {
+  padding: 8px var(--side) 20px;
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+}
+
+.setting > div:first-child {
+  flex: 1;
+}
+
+.steps {
+  margin-top: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--app-border, var(--mantine-color-default-border));
+}
+
+.steps ol {
+  margin: 8px 0 0;
+  padding-left: 22px;
+  list-style: decimal;
+  font-size: 14px;
+  line-height: 24px;
+}
+
+.settingsTitle {
+  text-align: center;
+}
+
+.iconButton:focus-visible,
+.tab:focus-visible,
+.open:focus-visible,
+.mark:focus-visible,
+.textButton:focus-visible,
+.undo button:focus-visible {
+  outline: 2px solid var(--app-accent, var(--mantine-primary-color-filled));
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .iconButton:hover,
+  .mark:hover,
+  .open:not(:disabled):hover {
+    background: color-mix(in srgb, var(--app-text, #000) 6%, transparent);
+  }
+}
+
+@media (max-width: 767px) {
+  .header {
+    padding-top: 10px;
+  }
+
+  .header h2 {
+    font-size: 26px;
+    line-height: 34px;
+  }
+
+  .header .settingsTitle {
+    font-size: 17px;
+    font-weight: 600;
+  }
+
+  .iconButton {
+    width: 44px;
+    height: 44px;
+  }
+
+  .tab {
+    height: 46px;
+    min-width: 44px;
+    font-size: 16px;
+  }
+
+  .textButton {
+    min-height: 44px;
+    font-size: 15px;
+  }
+
+  .day {
+    font-size: 16px;
+  }
+
+  .open {
+    min-height: 66px;
+  }
+
+  .subject {
+    font-size: 17px;
+    line-height: 22px;
+  }
+
+  .facts,
+  .detail {
+    margin-top: 2px;
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  .mark {
+    width: 52px;
+    min-height: 66px;
+  }
+
+  .message h3 {
+    font-size: 22px;
+    line-height: 28px;
+  }
+
+  .settings h3 {
+    font-size: 17px;
+  }
+
+  .message p {
+    font-size: 17px;
+    line-height: 24px;
+  }
+
+  .settings p {
+    font-size: 15px;
+  }
+
+  .steps ol {
+    font-size: 16px;
+    line-height: 26px;
+  }
+
+  .undo {
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    font-size: 16px;
+  }
+
+  .setting :global(.mantine-Switch-body) {
+    align-items: center;
+    justify-content: flex-end;
+    min-width: 52px;
+    min-height: 44px;
+  }
+}
