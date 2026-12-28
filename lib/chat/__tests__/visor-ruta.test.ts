@@ -22,7 +22,7 @@ vi.mock('../../../app/api/auth/[...nextauth]/route', () => ({ authOptions: {} })
 vi.mock('../../prisma', () => ({ prisma: { chatAttachment: { findUnique: r.adjunto } } }));
 vi.mock('../http', async (importOriginal) => {
   const real = await importOriginal<typeof import('../http')>();
-  return { ...real, resolveSessionUser: r.sesion, guardConversation: r.guard };
+  return { ...real, resolveSessionUser: r.sesion, guardConversation: r.guard, guardConversationForReading: r.guard };
 });
 vi.mock('../attachmentStorage', () => ({ downloadChatAttachment: r.bajar }));
 vi.mock('../visor-servidor', () => ({ pdfDeAdjunto: r.pdf, hojasDeAdjunto: r.hojas }));

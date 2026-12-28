@@ -21,7 +21,7 @@ vi.mock('../../prisma', () => ({
     chatConversation: { findUnique: findConversation },
   },
 }));
-vi.mock('../access', () => ({ assertConversationOwnership: ownership }));
+vi.mock('../access', () => ({ assertConversationOwnership: ownership, assertRetiredConversationRead: vi.fn(async () => null) }));
 vi.mock('../groups', () => ({ assertGroupAccess: groupAccess }));
 vi.mock('../people', () => ({ assertPeopleAccess: peopleAccess }));
 vi.mock('../projects', () => ({ assertProjectConversationAccess: projectAccess }));

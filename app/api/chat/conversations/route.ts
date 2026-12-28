@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
-import { getChatAgentAccess } from '../../../../lib/chat/access';
-import { findOrCreateDirectConversation } from '../../../../lib/chat/forward-to-agent';
+import { getChatAgentAccess, isRetiredAgentFor } from '../../../../lib/chat/access';
+import { findDirectConversation, findOrCreateDirectConversation } from '../../../../lib/chat/forward-to-agent';
 import {
   getConversationPayload,
   listUserConversations,
@@ -67,6 +67,11 @@ export async function POST(request: NextRequest) {
     // El permiso sobre el agente se comprueba SIEMPRE, en cada operación.
     const agentAccess = await getChatAgentAccess(user.email, idAgent);
     if (!agentAccess) {
+      // A retired agent opens the thread that already exists, and never a new one.
+      if (await isRetiredAgentFor(user.email, idAgent)) {
+        const old = await findDirectConversation(user.id, idAgent);
+        if (old) return jsonNoStore({ conversation: await getConversationPayload(old.id), created: false });
+      }
       return jsonNoStore({ error: 'No tiene permiso para hablar con este agente.' }, { status: 403 });
     }
 
