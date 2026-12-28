@@ -202,7 +202,7 @@ test.describe('the pages behind the numbers', () => {
     await open(page);
     const row = (id: number, subject_request: string, id_status: number) => ({ ...base, id_task_request: id, id_request_general: id, id_status, resolution: null, date_resolution: null, task: 'Autorizar', type_authorization: 'Compras', subject_request, arrived_at: base.created_at, creator_request: 'Persona Dos' });
     await page.route('**/api/authorization/authorization-activities**', (r) =>
-      r.fulfill({ json: r.request().url().includes('counts=1') ? { counts: { total: 2, pendientes: 1, autorizadas: 1, rechazadas: 0 } } : [row(1, 'Compra pendiente', 4), row(2, 'Compra autorizada', 2)] })
+      r.fulfill({ json: r.request().url().includes('counts=1') ? { counts: { total: 2, pendientes: 1, autorizadas: 1, rechazadas: 0 } } : [row(1, 'Compra pendiente', 4), row(2, 'Compra autorizada', 2)] }) // english-check-ignore: legacy API fields
     );
     await page.goto('/process/authorization?pending=1');
     await expect(page.getByText('Compra pendiente').first()).toBeVisible({ timeout: 60_000 });
