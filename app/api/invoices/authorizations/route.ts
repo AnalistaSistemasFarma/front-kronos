@@ -11,11 +11,12 @@ import {
   type InvoiceCompanyScope,
   type InvoiceCreator,
 } from '../../../../lib/invoices/authorization';
+import { hasAssigneeEmail, selectFields } from '../../../../lib/invoices/assigneeFields';
 import { invoiceAccessType, invoiceAssignee } from '../../../../lib/invoices/assignment';
 import { resolveInvoiceDepartment, type InvoiceDepartment } from '../../../../lib/invoices/department';
 import { sapGetAll, sapLogout, SapError } from '../../../../lib/sap/serviceLayer';
 
-const SELECT = [
+const FIELDS = [
   'DocEntry',
   'DocNum',
   'CardCode',
@@ -31,7 +32,7 @@ const SELECT = [
   'U_SEND_UserEmail',
   'U_SEND_State',
   'U_SEND_Transability',
-].join(',');
+];
 const INVOICES = `DocObjectCode eq '${INVOICE_DRAFT_OBJECT}'`;
 const PENDING_FILTER = `${INVOICES} and U_SEND_State eq '${PENDING_STATE}'`;
 /** Authorized and not authorized invoices created in this window stay in the list, with their result. */
@@ -65,16 +66,17 @@ interface CompanyResult {
 async function readCompany(scope: InvoiceCompanyScope, userId: string): Promise<CompanyResult> {
   const sap = await invoiceCompanySap(scope.companyId);
   const since = new Date(Date.now() - HISTORY_DAYS * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const read = (filter: string) =>
-    sapGetAll<DraftRow>(sap, `Drafts?$select=${SELECT}&$filter=${filter}&$orderby=DocEntry desc`, {
+  const read = (select: string, filter: string) =>
+    sapGetAll<DraftRow>(sap, `Drafts?$select=${select}&$filter=${filter}&$orderby=DocEntry desc`, {
       pageSize: 200,
       cap: MAX_DRAFTS_PER_COMPANY,
     });
   let rows: DraftRow[];
   try {
     // Two reads: a long history never leaves a pending invoice out.
-    const pending = await read(PENDING_FILTER);
-    const decided = await read(`${INVOICES} and (U_SEND_State eq 'A' or U_SEND_State eq 'NAD') and CreationDate ge '${since}'`);
+    const select = selectFields(FIELDS, await hasAssigneeEmail(sap));
+    const pending = await read(select, PENDING_FILTER);
+    const decided = await read(select, `${INVOICES} and (U_SEND_State eq 'A' or U_SEND_State eq 'NAD') and CreationDate ge '${since}'`);
     rows = [...pending, ...decided];
   } finally {
     await sapLogout(sap);

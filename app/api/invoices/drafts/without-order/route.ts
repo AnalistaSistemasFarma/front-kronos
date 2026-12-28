@@ -21,6 +21,7 @@ import {
   invoiceNumberLock,
   withInvoiceCreationLock,
 } from '../../../../../lib/invoices/creationGuards';
+import { assigneeIdError, hasAssigneeEmail, writableHeader } from '../../../../../lib/invoices/assigneeFields';
 import { duplicateMessage } from '../../../../../lib/invoices/duplicates';
 import { withWarehouse } from '../../../../../lib/invoices/warehouse';
 import { uniqueSapFilename } from '../../../../../lib/purchases/attachments';
@@ -160,6 +161,10 @@ export async function POST(request: NextRequest) {
     if (supplier.CardType !== 'cSupplier') return badRequest('El socio de negocio elegido no es un proveedor.');
     if (supplier.Frozen === 'tYES') return badRequest('El proveedor está inactivo en SAP.');
 
+    const withEmail = await hasAssigneeEmail(sap);
+    const idError = assigneeIdError(assignee, withEmail);
+    if (idError) return badRequest(`${idError} No se creó nada.`);
+
     const sapSession = sap;
     return await withInvoiceCreationLock([invoiceNumberLock(companyId, supplier.CardCode, invoiceNumber)], async () => {
       const duplicate = await findDuplicateInvoice(sapSession, supplier.CardCode, invoiceNumber);
@@ -206,7 +211,7 @@ export async function POST(request: NextRequest) {
         Comments: comments,
         U_SEND_InterComments: comments,
         JournalMemo: comments.slice(0, 50),
-        ...assigneeHeader(department, assignee),
+        ...writableHeader(assigneeHeader(department, assignee), withEmail),
         NumAtCard: invoiceNumber,
         U_link_factura: invoiceLink ?? undefined, // english-check-ignore: SAP field name
         AttachmentEntry: attachmentEntry,

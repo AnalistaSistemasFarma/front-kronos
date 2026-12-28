@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSessionUser } from '../../../../lib/chat/http';
 import { getInvoicesCompany, loginCompany } from '../../../../lib/invoices/access';
+import { assigneeIdError, hasAssigneeEmail, writableHeader } from '../../../../lib/invoices/assigneeFields';
 import { invoiceAssignee, isAssignedTo, reassignmentHeader, REASSIGNABLE_STATES } from '../../../../lib/invoices/assignment';
 import {
   getInvoiceCreator,
@@ -51,8 +52,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const withEmail = await hasAssigneeEmail(sap);
+    const idError = assigneeIdError(choice.authorizer, withEmail);
+    if (idError) return NextResponse.json({ error: `${idError} No se cambió nada.` }, { status: 400 });
+
     const alreadyAssigned = isAssignedTo(invoiceAssignee(draft), choice.authorizer);
-    await sapPatch(sap, `Drafts(${docEntry})`, reassignmentHeader(choice.authorizer, choice.department.id), false, {
+    const header = writableHeader(reassignmentHeader(choice.authorizer, choice.department.id), withEmail);
+    await sapPatch(sap, `Drafts(${docEntry})`, header, false, {
       ifMatch: draft['odata.etag'] as string | undefined,
     });
 

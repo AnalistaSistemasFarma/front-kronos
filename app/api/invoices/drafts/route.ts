@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { resolveSessionUser } from '../../../../lib/chat/http';
 import { getInvoicesCompany, loginCompany } from '../../../../lib/invoices/access';
 import { invoiceAuthorizerEmails } from '../../../../lib/invoices/authorization';
+import { hasAssigneeEmail, writableHeader } from '../../../../lib/invoices/assigneeFields';
 import { invoiceAssignee } from '../../../../lib/invoices/assignment';
 import { resolveInvoiceDepartment } from '../../../../lib/invoices/department';
 import {
@@ -224,7 +225,7 @@ export async function POST(request: NextRequest) {
           RequriedDate: order.RequriedDate ?? undefined,
           AttachmentEntry: attachmentEntry,
           U_SEND_Ane: order.U_SEND_Ane ?? undefined,
-          ...assigneeHeader(department, assignee),
+          ...writableHeader(assigneeHeader(department, assignee), await hasAssigneeEmail(sapSession)),
           U_SEND_InterComments: comments || undefined,
           U_link_factura: invoiceLink ?? undefined, // english-check-ignore: SAP field name
           U_consecutivo_drive: consecutive, // english-check-ignore: SAP field name
