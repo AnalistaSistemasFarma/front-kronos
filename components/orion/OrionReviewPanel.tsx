@@ -24,11 +24,13 @@ import {
   IconFileUpload,
   IconGavel,
   IconSend,
+  IconUsers,
 } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import type { OrionReviewState, OrionSignatureState } from '../../lib/orion/types';
 import {
   ORION_REVIEW_STATUS_LABEL,
+  editableValidatorPool,
   knownReadyForSigning,
   previousReviewValidatorIds,
 } from '../../lib/orion/reviewState';
@@ -48,6 +50,8 @@ type ReviewInfo = {
   canSubmit: boolean;
   canDecide: boolean;
   canUploadCorrection: boolean;
+  /** Preparer or leader of the flow: change the validators, also when it is already approved. */
+  canEditValidators?: boolean;
   readyForSigning: boolean;
   currentUserId?: string | null;
 };
@@ -123,11 +127,12 @@ export default function OrionReviewPanel({
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploadReason, setUploadReason] = useState('');
   const [submitOpen, setSubmitOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   const [validatorIds, setValidatorIds] = useState<string[]>([]);
 
   const reviewKey = `${state.review?.status ?? ''}|${state.review?.round ?? ''}|${state.versionLabel ?? ''}|${state.status ?? ''}|${
     state.review?.approvals.filter((a) => a.decision !== 'PENDIENTE').length ?? 0
-  }|${state.skipValidation ? 'sin' : 'con'}`;
+  }|${previousReviewValidatorIds(state.review).join(',')}|${state.skipValidation ? 'sin' : 'con'}`;
 
   const load = useCallback(
     async (key: string) => {
@@ -457,7 +462,69 @@ export default function OrionReviewPanel({
             Subir versión corregida
           </Button>
         ) : null}
+
+        {view.canEditValidators ? (
+          <Button
+            size='compact-xs'
+            variant='subtle'
+            leftSection={<IconUsers size={12} />}
+            disabled={Boolean(busy)}
+            onClick={() => {
+              setValidatorIds(previousReviewValidatorIds(review));
+              setEditOpen(true);
+            }}
+            fullWidth
+          >
+            Editar validadores
+          </Button>
+        ) : null}
       </Stack>
+
+      <Modal
+        opened={editOpen}
+        onClose={() => setEditOpen(false)}
+        centered
+        radius='lg'
+        size='lg'
+        title={<Text fw={800}>Editar validadores</Text>}
+      >
+        <Stack gap='sm'>
+          <Text size='sm' c='dimmed'>
+            {status === 'APROBADO'
+              ? 'El documento ya está validado. Si agrega a alguien, vuelve a validación y solo esa persona recibe el aviso; los demás conservan su aprobación. La firma se habilita cuando apruebe.'
+              : 'Quien sigue conserva su decisión y no recibe aviso. Quien entra recibe la tarea y el aviso cuando le llegue el turno; quien sale deja de tenerla.'}
+          </Text>
+          <ValidatorOrderPicker
+            options={editableValidatorPool(
+              view.validators.map((v, i) => ({ ...v, order: i + 1 })),
+              review
+            )}
+            value={validatorIds}
+            onChange={setValidatorIds}
+            disabled={busy === 'edit-validators'}
+          />
+          <Group justify='flex-end'>
+            <Button variant='default' onClick={() => setEditOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              color='violet'
+              leftSection={<IconCheck size={14} />}
+              loading={busy === 'edit-validators'}
+              disabled={validatorIds.length === 0}
+              onClick={async () => {
+                const ok = await post('edit-validators', { validatorIds }, 'Validadores actualizados');
+                if (!ok) return;
+                setEditOpen(false);
+                // Saving the same list does not change reviewKey: reload the permissions anyway.
+                await load(`${reviewKey}|${Date.now()}`);
+              }}
+            >
+              Guardar
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
 
       <Modal
         opened={submitOpen}

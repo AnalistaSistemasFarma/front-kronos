@@ -376,6 +376,35 @@ describe('preparación Word: editar validadores', () => {
     expect(state.status).toBe('VALIDADO_INTERNO');
   });
 
+  it('adding someone to a validated Word reopens the validation only for that person', () => {
+    let s = applyDraftInternalDecision(enValidacion(), { actor: ana, decision: 'approve' });
+    s = applyDraftInternalDecision(s, { actor: beto, decision: 'approve' });
+    const { state } = applyDraftEditValidators(s, { validators: [...validators, caro] });
+    expect(state.status).toBe('EN_VALIDACION_INTERNA');
+    expect(state.internalReview).toMatchObject({ status: 'EN_VALIDACION', approvedAt: null });
+    expect(pendingDraftValidators(state).map((a) => a.email)).toEqual(['caro@x.com']);
+    const done = applyDraftInternalDecision(state, {
+      actor: { userId: 'u-caro', email: 'caro@x.com', name: 'Caro' },
+      decision: 'approve',
+    });
+    expect(done.status).toBe('VALIDADO_INTERNO');
+  });
+
+  it('the leader of the flow only edits the validators: no board, upload nor PDF', () => {
+    const can = (state: ReturnType<typeof enValidacion>, workflowLocked = false) =>
+      Object.entries(
+        resolveDraftPermissions({ state, actorEmail: 'lider@x.com', isElaborator: false, isFlowLeader: true, workflowLocked })
+      )
+        .filter(([, v]) => v)
+        .map(([k]) => k);
+    expect(can(enValidacion())).toEqual(['canEditValidators']);
+    let s = applyDraftInternalDecision(enValidacion(), { actor: ana, decision: 'approve' });
+    s = applyDraftInternalDecision(s, { actor: beto, decision: 'approve' });
+    expect(can(s)).toEqual(['canEditValidators']);
+    expect(can(s, true)).toEqual([]);
+    expect(can(nuevo())).toEqual([]);
+  });
+
   it('no se puede dejar sin validadores ni editar fuera de la validación', () => {
     expect(() => applyDraftEditValidators(enValidacion(), { validators: [] })).toThrow(/al menos un validador/);
     expect(() => applyDraftEditValidators(nuevo(), { validators })).toThrow(/validación interna/);
