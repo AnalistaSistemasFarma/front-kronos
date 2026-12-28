@@ -9,8 +9,8 @@ vi.mock('../../prisma', () => ({ prisma: {
 vi.mock('../agent-auth', () => ({ authenticateAgent: m.agent, resolveAgentConversation: m.gate }));
 vi.mock('../../avatar/responsables', () => ({ readAgentOwnerIds: m.owner }));
 vi.mock('../projects', () => ({ projectModuleCompanies: m.module }));
-vi.mock('../../proyectos/matrices', () => ({ archivosParaAgente: async () => [] }));
-vi.mock('../../proyectos/cronograma', () => ({ cronogramaParaAgente: async () => null }));
+vi.mock('../../proyectos/matrices', () => ({ archivosParaAgente: async () => [] })); // english-check-ignore: existing name
+vi.mock('../../proyectos/cronograma', () => ({ cronogramaParaAgente: async () => null })); // english-check-ignore: existing name
 vi.mock('../../proyectos/project-brief', () => ({ projectBrief: async () => null }));
 vi.mock('../http', () => {
   const answer = (body: unknown, init?: ResponseInit) => new Response(JSON.stringify(body), init);
