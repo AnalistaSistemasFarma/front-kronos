@@ -721,6 +721,9 @@ function AuthorizationBoard() {
             }
             savedScrollRef.current = saved.scrollY ?? null;
         }
+        // From the detail of a request on a phone (?highlight=&request=): only its authorizations.
+        const requestId = params.get('request') ?? '';
+        if (params.has('highlight') && /^\d+$/.test(requestId)) setFilters({ ...EMPTY_LIST_FILTERS, id: requestId });
         setListStateRestored(true);
     }, []);
     const listStateRef = useRef({ filters, search: searchQuery, page });

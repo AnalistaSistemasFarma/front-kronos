@@ -3,20 +3,18 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { UnstyledButton } from '@mantine/core';
-import { IconArrowBackUp, IconCheck, IconProgress, IconX } from '@tabler/icons-react';
 import PhoneGroup from '../../ui/phone/PhoneGroup';
 import shared from '../../ui/phone/phoneScreen.module.css';
 import { companyRowStyle } from '../../../lib/ui/companyColors';
 import { fechaCortaIso } from '../../../lib/proyectos/cronograma-rules';
 import { dateKey, statusGroupOf } from '../../../lib/requests-general/listFilters';
 import type { RequestFlow } from '../../../lib/requests-general/flowProgress';
-import { GROUP_PREVIEW, groupRequests, phoneGroupOf, progressLine, rowMarkOf, type PhoneGroupKey, type PhoneRequest, type RowMark } from '../../../lib/requests-general/phoneList';
+import { GROUP_PREVIEW, groupRequests, phoneGroupOf, progressLine, rowMarkOf, type PhoneGroupKey, type PhoneRequest } from '../../../lib/requests-general/phoneList';
+import StepMark from './StepMark';
 import css from './requestsPhone.module.css';
 
 const TITLES: Record<PhoneGroupKey, string> = { attention: 'Necesitan su atención', progress: 'En curso', closed: 'Cerradas' };
 const ORDER: PhoneGroupKey[] = ['attention', 'progress', 'closed'];
-const RADIUS = 21;
-const LENGTH = 2 * Math.PI * RADIUS;
 
 /** Groups the person changed, kept in this tab so they are the same after coming back from a request. */
 const VIEW_KEY = 'kronos:requests-phone-groups';
@@ -29,29 +27,6 @@ function readViews(): Partial<Record<PhoneGroupKey, GroupView>> {
   } catch {
     return {};
   }
-}
-
-function Mark({ mark }: { mark: RowMark }) {
-  const steps = mark.kind === 'steps' ? mark : null;
-  return (
-    <span className={css.mark} data-kind={mark.kind} role={steps ? 'img' : undefined} aria-label={steps ? `${steps.done} de ${steps.total} pasos listos` : undefined} aria-hidden={steps ? undefined : true}>
-      <svg className={css.ring} viewBox='0 0 48 48' aria-hidden>
-        <circle className={css.track} cx='24' cy='24' r={RADIUS} fill='none' strokeWidth='3' />
-        {steps && steps.done > 0 && (
-          <circle className={css.arc} cx='24' cy='24' r={RADIUS} fill='none' strokeWidth='3' strokeLinecap='round' strokeDasharray={`${(LENGTH * steps.done) / steps.total} ${LENGTH}`} />
-        )}
-      </svg>
-      {steps && (
-        <span>
-          {steps.done}/{steps.total}
-        </span>
-      )}
-      {mark.kind === 'returned' && <IconArrowBackUp size={22} />}
-      {mark.kind === 'done' && <IconCheck size={22} />}
-      {mark.kind === 'cancelled' && <IconX size={22} />}
-      {mark.kind === 'unknown' && <IconProgress size={22} />}
-    </span>
-  );
 }
 
 function secondLine(request: PhoneRequest, flow: RequestFlow | undefined, thisYear: number): string {
@@ -128,7 +103,7 @@ export default function RequestsPhoneList<T extends PhoneRequest>({
                   style={tint}
                   data-testid='request-row'
                 >
-                  <Mark mark={rowMarkOf(request, flow)} />
+                  <StepMark mark={rowMarkOf(request, flow)} />
                   <span className={css.main}>
                     <span className={css.subject}>{request.subject}</span>
                     <span className={css.line} data-returned={key === 'attention' ? 'true' : undefined}>
