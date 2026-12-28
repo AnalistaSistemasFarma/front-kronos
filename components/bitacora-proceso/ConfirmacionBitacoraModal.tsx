@@ -228,7 +228,7 @@ export default function ConfirmacionBitacoraModal({
           style={mobile ? { borderTop: '1px solid var(--mantine-color-default-border)', zIndex: 2 } : undefined}
         >
           <Group grow={mobile} justify='flex-end' gap='sm'>
-            <Button variant='default' size='lg' h={60} onClick={onClose} disabled={busy}>
+            <Button variant='default' size='lg' h={60} px={mobile ? 6 : undefined} onClick={onClose} disabled={busy}>
               Cancelar
             </Button>
             <Button
