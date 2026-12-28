@@ -52,12 +52,30 @@ const isRequestSortKey = (key: string) =>
   key.startsWith(PREF_REQUEST_SORT_PREFIX) &&
   (REQUEST_SORT_LISTS as readonly string[]).includes(key.slice(PREF_REQUEST_SORT_PREFIX.length));
 
+/**
+ * Assistant of the phone bar, per user. `agent`: the id the person chose, 0 = automatic
+ * (lib/chat/personal-agent.ts). `hintSeen`: the one-time hint about choosing it was shown.
+ */
+export const PREF_BAR_AGENT = 'phone.barAgent';
+export interface BarAgentPref {
+  agent: number;
+  hintSeen: boolean;
+}
+export const DEFAULT_BAR_AGENT_PREF: BarAgentPref = { agent: 0, hintSeen: false };
+
+/** Validated value; anything unknown is automatic. */
+export function normalizeBarAgentPref(value: unknown): BarAgentPref {
+  const v = (value && typeof value === 'object' ? value : {}) as { agent?: unknown; hintSeen?: unknown };
+  const agent = typeof v.agent === 'number' && Number.isInteger(v.agent) && v.agent > 0 && v.agent <= 2_147_483_647 ? v.agent : 0;
+  return { agent, hintSeen: v.hintSeen === true };
+}
+
 export function widthsKey(table: string): string {
   return `${WIDTHS_PREFIX}${table}`;
 }
 
 export function isAllowedPrefKey(key: string): boolean {
-  return key === PREF_COMPANY_COLORS || key === PREF_REQUEST_INDICATORS || isRequestSortKey(key) || /^tables\.widths\.[a-z0-9-]{1,60}$/.test(key);
+  return key === PREF_COMPANY_COLORS || key === PREF_REQUEST_INDICATORS || key === PREF_BAR_AGENT || isRequestSortKey(key) || /^tables\.widths\.[a-z0-9-]{1,60}$/.test(key);
 }
 
 /** Valida y normaliza el valor según la clave (null = inválido). */
@@ -66,6 +84,10 @@ export function normalizePrefValue(key: string, value: unknown): string | null {
   if (key === PREF_REQUEST_INDICATORS) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
     return JSON.stringify(normalizeIndicatorPrefs(value));
+  }
+  if (key === PREF_BAR_AGENT) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    return JSON.stringify(normalizeBarAgentPref(value));
   }
   if (isRequestSortKey(key)) {
     return typeof value === 'string' && REQUEST_SORT_VALUES.includes(value) ? JSON.stringify(value) : null;

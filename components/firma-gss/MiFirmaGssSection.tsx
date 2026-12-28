@@ -10,6 +10,8 @@ import { brandName, brandText } from '../../lib/brand/config';
 type Resultado = { tipo: 'ok' | 'error'; mensaje: string };
 interface Vista {
   disponible: boolean;
+  /** false when this installation has no signature service; missing when the request itself failed. */
+  configured?: boolean;
   hasSignature: boolean;
   dataUrl: string | null;
   method: string | null;
@@ -91,7 +93,13 @@ export default function MiFirmaGssSection({ onResultado }: { onResultado: (r: Re
 
       {!vista && <Loader size='sm' />}
 
-      {vista && !vista.disponible && (
+      {vista?.configured === false && (
+        <Alert color='gray' icon={<IconAlertTriangle size={18} />} mb='md' data-testid='mi-firma-gss-not-configured'>
+          La firma no está habilitada en esta instalación.
+        </Alert>
+      )}
+
+      {vista && !vista.disponible && vista.configured !== false && (
         <Alert color='yellow' icon={<IconAlertTriangle size={18} />} mb='md'>
           {brandText('GSS Firma')} no responde en este momento. Intente más tarde.
         </Alert>

@@ -31,6 +31,8 @@ export function firmaGssDeps(): FirmaGssDeps {
 export interface FirmaGssVista {
   /** false si GSS Firma no está configurada o no respondió. */
   disponible: boolean;
+  /** false only when this installation has no signature service: tells it apart from a service that is down. */
+  configured: boolean;
   hasSignature: boolean;
   dataUrl: string | null;
   method: string | null;
@@ -41,18 +43,18 @@ export interface FirmaGssVista {
  * (USER_NOT_FOUND) cuenta como «sin firma»: al guardar, Orión la crea.
  */
 export async function consultarFirmaGss(email: string, timeoutMs = 6000): Promise<FirmaGssVista> {
-  const nada: FirmaGssVista = { disponible: false, hasSignature: false, dataUrl: null, method: null };
-  if (!getOrionConfig().enabled) return nada;
+  const nada: FirmaGssVista = { disponible: false, configured: true, hasSignature: false, dataUrl: null, method: null };
+  if (!getOrionConfig().enabled) return { ...nada, configured: false };
   const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs));
   const r = await Promise.race([loadOrionUserSignature(email).catch(() => null), timeout]);
   if (!r) return nada;
   if (!r.ok) {
     const code = (r.data as { code?: string } | null)?.code;
-    if (r.status === 404 || code === 'USER_NOT_FOUND') return { disponible: true, hasSignature: false, dataUrl: null, method: null };
+    if (r.status === 404 || code === 'USER_NOT_FOUND') return { disponible: true, configured: true, hasSignature: false, dataUrl: null, method: null };
     return nada;
   }
   const dataUrl = r.data?.dataUrl ?? null;
-  return { disponible: true, hasSignature: Boolean(dataUrl), dataUrl, method: r.data?.method ?? null };
+  return { disponible: true, configured: true, hasSignature: Boolean(dataUrl), dataUrl, method: r.data?.method ?? null };
 }
 
 /** Datos del sello y consentimiento actuales en GSS Firma (Orión). */
