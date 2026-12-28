@@ -45,7 +45,7 @@ function Empty({ icon: EmptyIcon, title, hint, action }: { icon: Icon; title: st
 }
 
 /**
- * Chat list on phones: «Agentes», «Grupos» and «Personas» in tabs (2026-12-25). A search
+ * Chat list on phones: «Personas», «Grupos» and «Agentes» in tabs (2026-12-25). A search
  * covers the three and hides the tabs, so a result is never in a hidden tab.
  *
  * It unmounts while a conversation is open: the tab comes back from the storage and the scroll position

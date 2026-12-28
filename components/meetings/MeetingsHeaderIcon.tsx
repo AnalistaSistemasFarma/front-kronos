@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { createPortal } from 'react-dom';
 import { usePathname } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { ActionIcon, Box, Drawer, Group, Loader, Popover, ScrollArea, Text, Tooltip, UnstyledButton } from '@mantine/core';
@@ -9,6 +10,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import { IconChevronRight, IconCrown, IconVideo } from '@tabler/icons-react';
 import { MEETINGS_HREF, formatMinutes, formatTime, relativeDay } from '../../lib/meetings/format';
 import PhoneTab from '../layout/PhoneTab';
+import { PHONE_TAB_ORDER } from '../../lib/navigation/phoneTabBar';
 import type { Meeting } from '../../lib/meetings/metrics';
 
 /**
@@ -49,7 +51,17 @@ async function load(email: string): Promise<State | null> {
   }
 }
 
-export default function MeetingsHeaderIcon({ tabSlot = null }: { /** Phone bottom bar: draw a tab there instead of the icon. */ tabSlot?: HTMLElement | null }) {
+export default function MeetingsHeaderIcon({
+  tabSlot = null,
+  menuSlot = null,
+  onMenuNavigate,
+}: {
+  /** Phone bottom bar: draw a tab there instead of the icon. */
+  tabSlot?: HTMLElement | null;
+  /** Phone side menu: the tab leaves the bar when the person's assistant is in it. */
+  menuSlot?: HTMLElement | null;
+  onMenuNavigate?: () => void;
+}) {
   const { data: session, status } = useSession();
   const email = session?.user?.email?.toLowerCase() ?? null;
   const pathname = usePathname();
@@ -105,7 +117,22 @@ export default function MeetingsHeaderIcon({ tabSlot = null }: { /** Phone botto
 
   if (tabSlot) {
     return (
-      <PhoneTab slot={tabSlot} order={3} href={MEETINGS_HREF} icon={IconVideo} label='Reuniones' active={active} testId='header-reuniones' />
+      <>
+        <PhoneTab slot={tabSlot} order={PHONE_TAB_ORDER.meetings} href={MEETINGS_HREF} icon={IconVideo} label='Reuniones' active={active} testId='header-reuniones' />
+        {menuSlot &&
+          createPortal(
+            <Link
+              href={MEETINGS_HREF}
+              prefetch={false}
+              onClick={onMenuNavigate}
+              className={`app-nav-link block px-3 py-2 rounded-md text-base font-medium ${active ? 'app-nav-link--active' : ''}`}
+              data-testid='menu-reuniones'
+            >
+              Reuniones
+            </Link>,
+            menuSlot
+          )}
+      </>
     );
   }
 

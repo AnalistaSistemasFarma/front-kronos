@@ -52,7 +52,7 @@ import { finishMeetingRecordingForLogout } from '../lib/meeting-recorder/recorde
 import { DASHBOARDS_REGISTRO, type DashboardKey } from '../lib/dashboards/registro';
 import { useDashboardsPermitidos } from '../lib/dashboards/useDashboardsPermitidos';
 
-import { PHONE_TAB_BAR_CLASS, PHONE_TAB_BAR_QUERY } from '../lib/navigation/phoneTabBar';
+import { PHONE_TAB_BAR_CLASS, PHONE_TAB_BAR_QUERY, PHONE_TAB_ORDER } from '../lib/navigation/phoneTabBar';
 import PhoneBackButton from './layout/PhoneBackButton';
 import PhoneTab from './layout/PhoneTab';
 import tabBarCss from './layout/phoneTabBar.module.css';
@@ -108,6 +108,7 @@ export default function Header() {
   // profile menu (lib/navigation/phoneTabBar.ts).
   const tabBar = Boolean(useMediaQuery(PHONE_TAB_BAR_QUERY));
   const [tabSlot, setTabSlot] = useState<HTMLElement | null>(null);
+  const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (!tabBar) return;
     document.documentElement.classList.add(PHONE_TAB_BAR_CLASS);
@@ -271,7 +272,8 @@ export default function Header() {
     <>
       {isMobileMenuOpen && (
         <div
-          className='fixed inset-0 z-40 bg-black/50 md:hidden'
+          // Above the phone tab bar (45), below the header and this menu (50).
+          className='fixed inset-0 z-[48] bg-black/50 md:hidden'
           onClick={() => setIsMobileMenuOpen(false)}
         />
       )}
@@ -438,7 +440,7 @@ export default function Header() {
                   conversaciones con mensajes nuevos y panel con lo último. */}
               <ProyectosHeaderIcon tabSlot={tabSlot} />
               {/* Reuniones recientes (2026-11-23): Teams meetings of the signed-in account; only if enabled. */}
-              <MeetingsHeaderIcon tabSlot={tabSlot} />
+              <MeetingsHeaderIcon tabSlot={tabSlot} menuSlot={menuSlot} onMenuNavigate={() => setIsMobileMenuOpen(false)} />
               {/* Formación (2026-10-26): cursos o videos divulgados pendientes por ver; solo si hay. */}
               <FormacionHeaderIcon />
               {/* Acceso directo al Correo (2026-10-15): solo con el permiso del módulo. */}
@@ -509,11 +511,17 @@ export default function Header() {
         </div>
       </header>
 
-      {tabBar && <nav ref={setTabSlot} className={tabBarCss.bar} aria-label='Secciones' data-testid='phone-tab-bar' />}
+      {tabBar && (
+        <nav ref={setTabSlot} className={tabBarCss.bar} aria-label='Secciones' data-testid='phone-tab-bar'>
+          <div className={tabBarCss.side} />
+          <div className={tabBarCss.center} />
+          <div className={tabBarCss.side} />
+        </nav>
+      )}
       {tabBar && tabSlot && (
         <PhoneTab
           slot={tabSlot}
-          order={0}
+          order={PHONE_TAB_ORDER.home}
           href={PROCESS_HUB_URL}
           icon={IconHome}
           label='Inicio'
@@ -604,6 +612,7 @@ export default function Header() {
               Procesos
             </Link>
           )}
+          <div ref={setMenuSlot} />
         </nav>
       </div>
     </>

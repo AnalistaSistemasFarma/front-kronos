@@ -43,7 +43,7 @@ const thread = (id: number, kind: string, name: string, min: number, unreadCount
 // A brown page with green buttons: the accent must come from the theme, not from fixed colors.
 const DARK_THEME = { colorScheme: 'dark', themePalette: 'custom:#b4532a:#5c7a29' };
 
-async function open(page: Page, dark = false, canCreate = true) {
+async function open(page: Page, dark = false, canCreate = true, personal: { displayName: string } | null = null) {
   if (dark) {
     await page.addInitScript((palette) => {
       localStorage.setItem('theme', 'dark');
@@ -62,7 +62,7 @@ async function open(page: Page, dark = false, canCreate = true) {
         canCreateGroups: canCreate,
         canMessagePeople: canCreate,
         companies: [company],
-        agents,
+        agents: personal ? agents.map((a, i) => (i === 2 ? { ...a, ...personal, personal: true } : a)) : agents,
       },
     })
   );
@@ -73,6 +73,7 @@ async function open(page: Page, dark = false, canCreate = true) {
           thread(201, 'people', 'Juan Fonseca', 5, 2),
           thread(202, 'people', 'Cristian Baldion', DAY * 40, 0),
           thread(301, 'group', 'SISTEMAS', DAY * 60, 0),
+          ...(personal ? [{ ...thread(101, 'direct', 'Laura', 9, 3), agent: agents[2] }] : []),
         ],
       },
     })
@@ -111,9 +112,10 @@ test.describe('phone', () => {
       await shot(page, `phone-list-${dark ? 'dark' : 'light'}`);
 
       const tabs = page.getByRole('tablist', { name: 'Tipos de chat' });
-      await expect(tabs.getByRole('tab')).toHaveText([/Agentes$/, /Grupos$/, /Personas$/]);
-      await expect(tabs.getByRole('tab', { name: 'Agentes' })).toHaveAttribute('aria-selected', 'true');
-      await expect(tabs.getByRole('tab', { name: 'Personas, 2 sin leer' })).toBeVisible();
+      await expect(tabs.getByRole('tab')).toHaveText([/Personas$/, /Grupos$/, /Agentes$/]);
+      await expect(tabs.getByRole('tab', { name: 'Personas, 2 sin leer' })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByTestId('phone-agent-tab')).toHaveCount(0);
+      await tabs.getByRole('tab', { name: 'Agentes' }).click();
       await expect(page.getByRole('heading', { name: 'Anclados' })).toBeVisible();
 
       // The last row stays above the bar.
@@ -189,6 +191,7 @@ test.describe('phone', () => {
     }
 
     // Back from a chat: same scroll position.
+    await tab(/^Agentes/).click();
     await page.evaluate(() => window.scrollTo(0, 220));
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(220);
     await page.getByRole('button', { name: 'Abrir el chat con Mark' }).click();
@@ -196,10 +199,9 @@ test.describe('phone', () => {
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(220);
 
     await tab(/^Agentes/).focus();
-    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowLeft');
     await expect(tab(/^Grupos/)).toBeFocused();
     await expect(page.getByRole('tabpanel', { name: 'Grupos' }).getByText('SISTEMAS')).toBeVisible();
-    await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('ArrowLeft');
     await expect(tab(/^Personas/)).toHaveAttribute('aria-selected', 'true');
     await shot(page, 'phone-tab-people');
@@ -242,6 +244,47 @@ test.describe('phone', () => {
     }
     await page.getByTestId('phone-tab-bar').getByRole('link', { name: /^Chat/ }).click();
     await expect(page.getByTestId('chat-options')).toBeVisible();
+  });
+
+  test('the personal assistant has its own button between Chat and Proyectos', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await open(page, false, true, { displayName: 'Assistant With A Long Name' });
+    const bar = page.getByTestId('phone-tab-bar');
+    const agent = page.getByTestId('phone-agent-tab');
+    await expect(agent).toHaveAccessibleName('Hablar con Assistant With A Long Name, 3 sin leer');
+    // Its unread messages are not counted again on Chat.
+    await expect(bar.getByRole('link', { name: 'Chat, 2 sin leer' })).toBeVisible();
+    // Exactly in the center, whatever else the person has.
+    const centered = async (count: number) => {
+      await expect(bar.getByRole('link')).toHaveCount(count);
+      for (const width of [320, 360, 390]) {
+        await page.setViewportSize({ width, height: 640 });
+        const box = (await agent.boundingBox())!;
+        expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThanOrEqual(1);
+      }
+    };
+    await expect(bar.getByTestId('header-reuniones')).toBeHidden();
+    await centered(5);
+    await page.getByRole('button', { name: 'Abrir menú' }).click();
+    await expect(page.getByTestId('menu-reuniones')).toBeVisible();
+    await page.getByRole('button', { name: 'Cerrar menú' }).click();
+    await agent.click();
+    await expect(bar).toBeHidden();
+    await page.getByRole('button', { name: 'Volver a las carpetas' }).click();
+    await expect(agent).toBeVisible();
+  });
+
+  test('without the chat permission there is no Chat nor assistant in the bar', async ({ page }) => {
+    await open(page, false, true, { displayName: 'Mark' });
+    await page.unroute('**/api/chat/access');
+    await page.route('**/api/chat/access', (r) =>
+      r.fulfill({ json: { canUseChat: false, companies: [], agents: [{ ...agents[2], personal: true }] } })
+    );
+    await page.goto('/process/proyectos');
+    const bar = page.getByTestId('phone-tab-bar');
+    await expect(bar.getByTestId('header-correo')).toBeVisible();
+    await expect(bar.getByRole('link')).toHaveCount(4);
+    await expect(page.getByTestId('phone-agent-tab')).toHaveCount(0);
   });
 
   test('the theme switch is in the profile menu', async ({ page }) => {
