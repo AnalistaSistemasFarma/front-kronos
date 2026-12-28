@@ -64,6 +64,7 @@ export interface ReadInvoice {
   documentNumber: string;
   issueDate: string;
   buyerNit: string;
+  city: string;
   total: number;
   note: string;
   lines: InvoiceLine[];
@@ -143,17 +144,17 @@ export function agentContext(catalog: LegalizationCatalog, costCenter: string) {
 
 export function agentReadingInstruction(companyName: string, fileNames: string[], costCenter: string): string {
   return [
-    `Solicitud automática de la pantalla Legalizaciones de gastos de ${brandName()} (${companyName}).`,
+    `Solicitud automática del formulario Solicitud de Pago (legalizaciones) de ${brandName()} (${companyName}).`,
     `Adjunto ${fileNames.length === 1 ? 'una factura' : `${fileNames.length} archivos con facturas`} de gastos: ${fileNames.join(', ')}. Pueden ser PDF, Word o fotos. Léelos COMPLETOS, todas las hojas.`,
     `El archivo ${CONTEXT_FILE_NAME} trae los conceptos, impuestos y centros de costo activos en SAP, y cómo registró Contabilidad a cada proveedor. Usa SOLO códigos de esas listas.`,
     '',
     'Responde SOLO con un bloque ```json con este formato exacto, sin texto adicional:',
     '```json',
-    '{"invoices":[{"fileName":"","readable":true,"supplierNit":"","supplierName":"","documentNumber":"","issueDate":"AAAA-MM-DD","buyerNit":"","total":0,"note":"","lines":[{"description":"","conceptCode":"","taxCode":"","costCenter":"","base":0,"tax":0,"confidence":"high|medium|low","reason":""}]}]}',
+    '{"invoices":[{"fileName":"","readable":true,"supplierNit":"","supplierName":"","documentNumber":"","issueDate":"AAAA-MM-DD","buyerNit":"","city":"","total":0,"note":"","lines":[{"description":"","conceptCode":"","taxCode":"","costCenter":"","base":0,"tax":0,"confidence":"high|medium|low","reason":""}]}]}',
     '```',
     'Reglas:',
     '1. Copia el número de la factura carácter por carácter, con prefijo. Distingue la letra O del cero. No uses el número del tiquete POS si hay número de factura electrónica.',
-    '2. supplierNit es quien vende y buyerNit es a quien se factura. Si se facturó a consumidor final, escribe el número que aparezca.',
+    '2. supplierNit es quien vende y buyerNit es a quien se factura. Si se facturó a consumidor final, escribe el número que aparezca. city es la ciudad del establecimiento que vende.',
     '3. Una línea por cada impuesto distinto de la factura (IVA 19 %, consumo 8 %, excluido, bolsa plástica). No hagas una línea por producto.',
     '4. El impuesto sale de la factura. El historial del proveedor solo sirve para elegir entre códigos equivalentes.',
     '5. base + tax de todas las líneas debe dar el total de la factura.',
@@ -194,6 +195,7 @@ export function parseReading(raw: string, catalog: LegalizationCatalog): ReadInv
       documentNumber: text(x.documentNumber, 100),
       issueDate: isoDate(x.issueDate),
       buyerNit: nitDigits(x.buyerNit).slice(0, 20),
+      city: text(x.city, 80),
       total: parseAmount(x.total),
       note: text(x.note, 300),
       lines: (Array.isArray(x.lines) ? x.lines : [])

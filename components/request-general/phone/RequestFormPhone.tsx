@@ -40,6 +40,8 @@ export default function RequestFormPhone({
   onDocument,
   onAttachments,
   attachmentCount,
+  invoiceFiles,
+  onInvoiceFiles,
   errors,
   before,
   replacement,
@@ -77,6 +79,8 @@ export default function RequestFormPhone({
   onDocument: (fileId: number, files: UploadedFile[]) => void;
   onAttachments: (files: UploadedFile[]) => void;
   attachmentCount: number;
+  invoiceFiles: File[];
+  onInvoiceFiles: (files: File[]) => void;
   errors: FormErrors;
   /** Notices over the fields. */
   before?: ReactNode;
@@ -241,7 +245,7 @@ export default function RequestFormPhone({
                 {status === 'ready' &&
                   fields.map((field) => (
                     <div key={field.id} {...problemOf(`field_${field.id}`)}>
-                      <RequestFieldInput phone field={field} value={values[field.id]} onChange={(value) => onValue(field.id, value)} companyId={Number(data.company) || undefined} error={errors[`field_${field.id}`]} />
+                      <RequestFieldInput phone field={field} value={values[field.id]} onChange={(value) => onValue(field.id, value)} companyId={Number(data.company) || undefined} error={errors[`field_${field.id}`]} invoiceFiles={invoiceFiles} onInvoiceFiles={onInvoiceFiles} />
                     </div>
                   ))}
 

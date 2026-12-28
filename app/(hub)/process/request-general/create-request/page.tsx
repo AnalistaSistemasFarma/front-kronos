@@ -82,6 +82,7 @@ import {
   type TableColumn,
   type TableRow,
 } from '../../../../../lib/requests-general/tableField';
+import { isLegalizationTable } from '../../../../../lib/legalizations/requestTable';
 import { ORION_SIGNATURE_FIELD_TYPE } from '../../../../../lib/orion/fieldType';
 
 function readSelectedCompanyId(): string | null {
@@ -341,6 +342,8 @@ function RequestBoard() {
   const [formDataError, setFormDataError] = useState<string | null>(null);
   const [idUser, setIdUser] = useState('');
   const [attachedFiles, setAttachedFiles] = useState<UploadedFile[]>([]);
+  /** Invoices an agent read for the legalization table. */
+  const [invoiceFiles, setInvoiceFiles] = useState<File[]>([]);
   const [folderContents, setFolderContents] = useState([]);
 
   const [requiredFiles, setRequiredFiles] = useState<RequiredFile[]>([]);
@@ -550,6 +553,10 @@ function RequestBoard() {
       setSearchResults([]);
     }
   }, [activitySearch, processCategories, categories]);
+
+  useEffect(() => {
+    setInvoiceFiles([]);
+  }, [formData.process, formData.company]);
 
   useEffect(() => {
     if (formData.process) {
@@ -1090,6 +1097,8 @@ function RequestBoard() {
     router.replace(`/process/request-general/view-request?id=${id}&from=create-request`);
   };
 
+  const sendsInvoices = visibleFields.some((f) => f.field_type === TABLE_FIELD_TYPE && isLegalizationTable(f.field_label, parseTableConfig(f.config_json).columns));
+
   const handleCreateTicket = async () => {
     if (isSubmittingRef.current) return;
     isSubmittingRef.current = true;
@@ -1151,6 +1160,8 @@ function RequestBoard() {
           (filesByDoc[doc.id] || []).map((f) => ({ file: f.file, label: doc.file_label }))
         ),
         ...attachedFiles.map((file) => ({ file: file.file })),
+        // Only while the table is part of the request: the person may have changed the kind of payment.
+        ...(sendsInvoices ? invoiceFiles.map((file) => ({ file })) : []),
       ];
 
       let uploadOk = true;
@@ -1213,6 +1224,7 @@ function RequestBoard() {
       setFormData(EMPTY_REQUEST_FORM);
 
       setAttachedFiles([]);
+      setInvoiceFiles([]);
       setProcessSearch('');
       setFilesByDoc({});
       setRequiredFiles([]);
@@ -2100,7 +2112,9 @@ function RequestBoard() {
             files={visibleRequiredFiles}
             onDocument={setDocumentFiles}
             onAttachments={setAttachedFiles}
-            attachmentCount={attachedFiles.length + visibleRequiredFiles.reduce((n, doc) => n + (filesByDoc[doc.id]?.length ?? 0), 0)}
+            invoiceFiles={invoiceFiles}
+            onInvoiceFiles={setInvoiceFiles}
+            attachmentCount={attachedFiles.length + invoiceFiles.length + visibleRequiredFiles.reduce((n, doc) => n + (filesByDoc[doc.id]?.length ?? 0), 0)}
             errors={formErrors}
             before={
               <>
@@ -2126,7 +2140,7 @@ function RequestBoard() {
           opened={modalOpened && phone === false}
           onClose={closeForm}
           // A tap outside must not lose what the person wrote.
-          closeOnClickOutside={!hasFormContent(formData, fieldValues, attachedFiles.length)}
+          closeOnClickOutside={!hasFormContent(formData, fieldValues, attachedFiles.length + invoiceFiles.length)}
           title={
             <Group>
               <IconPlus size={20} />
@@ -2413,6 +2427,8 @@ function RequestBoard() {
                         onChange={(value) => setFieldValue(field.id, value)}
                         companyId={Number(formData.company) || undefined}
                         error={formErrors[`field_${field.id}`]}
+                        invoiceFiles={invoiceFiles}
+                        onInvoiceFiles={setInvoiceFiles}
                       />
                     </Grid.Col>
                   ))}
