@@ -158,7 +158,8 @@ const logging = new Map<string, Promise<void>>();
 
 /**
  * The owner of the agent or an administrator read a project without being a member: the members see it in the log of the project.
- * One line for each read session (person, agent, project and conversation, for an hour). The line grows with each new kind of data.
+ * One line for each kind of data in a read session (person, agent, project and conversation, for an hour): three at most. A trigger of
+ * the database keeps this log append-only, so a line never changes.
  * If the line cannot be written, the data is not delivered.
  */
 async function logReading(agent: ChatAgentIdentity, person: TurnPerson, idProject: number, kind: ReadKind): Promise<void> {
@@ -166,19 +167,18 @@ async function logReading(agent: ChatAgentIdentity, person: TurnPerson, idProjec
   const key = `${agent.idAgent}:${person.id}:${conversation}:${idProject}`;
   const write = async () => {
     const same = { id_project: idProject, entity: 'concesion', action: 'leer', via: 'puente', id_user: person.id, id_agent: agent.idAgent }; // english-check-ignore: stored values of the audit
-    const recent = await prisma.chatProjectEvent.findMany({ where: { ...same, created_at: { gt: new Date(Date.now() - READ_SESSION_MINUTES * 60_000) } }, orderBy: { id_event: 'desc' }, take: 10, select: { id_event: true, changes: true } });
-    const session = recent.map((r) => ({ id: r.id_event, ...(JSON.parse(r.changes ?? '{}') as { conversation?: number; kinds?: ReadKind[] }) })).find((r) => r.conversation === conversation);
-    const kinds = session?.kinds ?? [];
-    if (kinds.includes(kind)) return;
-    const all = [...kinds, kind];
-    const data = {
-      detail: `Agente ${agent.code} leyó ${all.map((k) => READ_KINDS[k]).join(', ')} desde otra conversación, para ${person.name} (${person.elevated === 'admin' ? 'administrador' : 'responsable del agente'})`.slice(0, 1000),
-      changes: JSON.stringify({ conversation, kinds: all }),
-    };
-    if (session) await prisma.chatProjectEvent.update({ where: { id_event: session.id }, data });
-    else await prisma.chatProjectEvent.create({ data: { ...same, ...data } });
+    const recent = await prisma.chatProjectEvent.findMany({ where: { ...same, created_at: { gt: new Date(Date.now() - READ_SESSION_MINUTES * 60_000) } }, orderBy: { id_event: 'desc' }, take: 50, select: { changes: true } });
+    const known = recent.map((r) => JSON.parse(r.changes ?? '{}') as { conversation?: number; kind?: ReadKind });
+    if (known.some((k) => k.conversation === conversation && k.kind === kind)) return;
+    await prisma.chatProjectEvent.create({
+      data: {
+        ...same,
+        detail: `Agente ${agent.code} leyó ${READ_KINDS[kind]} desde otra conversación, para ${person.name} (${person.elevated === 'admin' ? 'administrador' : 'responsable del agente'})`.slice(0, 1000),
+        changes: JSON.stringify({ conversation, kind }),
+      },
+    });
   };
-  // Two tools of one turn can read the same project at once: one after the other, so they share the line.
+  // Two tools of one turn can read the same project at once: one after the other, so they do not repeat a line.
   const mine = (logging.get(key) ?? Promise.resolve()).catch(() => undefined).then(write);
   logging.set(key, mine);
   try {

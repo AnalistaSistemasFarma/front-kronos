@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const m = vi.hoisted(() => ({ gate: vi.fn(), message: vi.fn(), messages: vi.fn(), projects: vi.fn(), project: vi.fn(), file: vi.fn(), members: vi.fn(), event: vi.fn(), events: vi.fn(), change: vi.fn(), owner: vi.fn(), module: vi.fn(), agent: vi.fn(), conversations: vi.fn(), raw: vi.fn() }));
+const m = vi.hoisted(() => ({ gate: vi.fn(), message: vi.fn(), messages: vi.fn(), projects: vi.fn(), project: vi.fn(), file: vi.fn(), members: vi.fn(), event: vi.fn(), events: vi.fn(), owner: vi.fn(), module: vi.fn(), agent: vi.fn(), conversations: vi.fn(), raw: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('../../prisma', () => ({ prisma: {
   chatMessage: { findFirst: m.message, findMany: m.messages }, chatProject: { findMany: m.projects, findFirst: m.project }, chatProjectFile: { findFirst: m.file },
-  chatProjectMember: { count: m.members }, chatProjectEvent: { create: m.event, findMany: m.events, update: m.change }, chatConversation: { findMany: m.conversations }, $queryRaw: m.raw,
+  chatProjectMember: { count: m.members }, chatProjectEvent: { create: m.event, findMany: m.events }, chatConversation: { findMany: m.conversations }, $queryRaw: m.raw,
 } }));
 vi.mock('../agent-auth', () => ({ authenticateAgent: m.agent, resolveAgentConversation: m.gate }));
 vi.mock('../../avatar/responsables', () => ({ readAgentOwnerIds: m.owner }));
@@ -27,7 +27,7 @@ const author = (o: object = {}) => ({ userAuthor: { id: 'ana', name: 'Ana', emai
 
 beforeEach(() => {
   vi.clearAllMocks();
-  for (const f of [m.event, m.change, m.file]) f.mockReset(); // A test changes what they do.
+  for (const f of [m.event, m.file]) f.mockReset(); // A test changes what they do.
   m.agent.mockResolvedValue(AGENT);
   m.gate.mockResolvedValue({ id: 70, kind: 'project', idProject: 5 });
   m.message.mockResolvedValue(author());
@@ -116,7 +116,7 @@ describe('projects', () => {
     expect(m.event).toHaveBeenCalledTimes(1);
   });
 
-  describe('somebody who is not a member leaves one line for each read session', () => {
+  describe('somebody who is not a member leaves one line for each kind of data in a read session', () => {
     const lines: Array<{ id_event: number; detail: string; changes: string; id_project: number }> = [];
     const message = { id: 7, role: 'user', body: 'hola', created_at: new Date(), id_conversation: 44, userAuthor: { name: 'Eva', email: 'e' }, agentAuthor: null, attachments: [] };
     const thread = (members: object[]) => m.conversations.mockResolvedValue([{ id: 44, title: 'T', project: { id_project: 8, name: 'P', members } }]);
@@ -130,7 +130,6 @@ describe('projects', () => {
       thread([]);
       m.event.mockImplementation(async ({ data }) => void lines.push({ id_event: lines.length + 1, ...data }));
       m.events.mockImplementation(async ({ where }) => lines.filter((l) => l.id_project === where.id_project).reverse());
-      m.change.mockImplementation(async ({ where, data }) => void Object.assign(lines.find((l) => l.id_event === where.id_event)!, data));
     });
 
     it.each([['messages&idThread=44', 'mensajes'], ['messages&q=hola', 'mensajes'], ['file&idFile=4', 'archivos'], ['project&idProject=8', 'estado']])('%s is written down with who, agent and kind', async (view, kind) => {
@@ -141,15 +140,14 @@ describe('projects', () => {
       expect(lines[0].detail).toMatch(new RegExp(`demo.*${kind}.*Ana.*administrador`));
     });
 
-    it('reading more grows the same line, also at the same time', async () => {
-      await Promise.all([ask('view=project&idProject=8'), ask('view=messages&idThread=44'), ask('view=file&idFile=4'), ask('view=messages&idThread=44')]);
-      expect(lines).toHaveLength(1);
-      expect(JSON.parse(lines[0].changes)).toEqual({ conversation: 70, kinds: expect.arrayContaining(['state', 'messages', 'files']) });
+    it('the same kind again leaves nothing more, also at the same time, and no line is ever changed', async () => {
+      await Promise.all([ask('view=project&idProject=8'), ask('view=messages&idThread=44'), ask('view=file&idFile=4'), ask('view=messages&idThread=44'), ask('view=file&idFile=4')]);
+      expect(lines.map((l) => JSON.parse(l.changes).kind).sort()).toEqual(['files', 'messages', 'state']);
       expect(m.events.mock.calls[0][0].where.created_at.gt.getTime()).toBeGreaterThan(Date.now() - 61 * 60_000);
     });
 
     it('another conversation is another session', async () => {
-      lines.push({ id_event: 1, id_project: 8, detail: 'x', changes: JSON.stringify({ conversation: 71, kinds: ['messages'] }) });
+      lines.push({ id_event: 1, id_project: 8, detail: 'x', changes: JSON.stringify({ conversation: 71, kind: 'messages' }) });
       await ask('view=messages&idThread=44');
       expect(lines).toHaveLength(2);
     });
