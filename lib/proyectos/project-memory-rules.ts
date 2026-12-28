@@ -80,4 +80,10 @@ export function sameMemory(a: string, b: string): boolean {
   return shared / Math.max(x.size, y.size) >= 0.85;
 }
 
+/** A person wrote or corrected the item after that message: the message does not bring the old version back. `sentAt`: ISO, UTC. */
+export function personHasLastWord(item: Pick<MemoryItem, 'byAgent' | 'updatedBy' | 'updatedAt' | 'date'>, sentAt: string): boolean {
+  if (item.updatedBy && item.updatedAt) return sentAt <= item.updatedAt;
+  return !item.byAgent && sentAt.slice(0, 10) < item.date;
+}
+
 export const memoryLine = (m: Pick<MemoryItem, 'kind' | 'body' | 'responsible'>) => `${MEMORY_KINDS[m.kind]}: ${m.body}${m.responsible ? ` (${m.responsible})` : ''}`;

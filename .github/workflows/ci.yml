@@ -18,7 +18,12 @@ on:
   # a PR are only visible to that PR, so without this every PR started cold.
   push:
     branches: [testing, main, chore/fase0-quality-gate]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      simulate_changed:
+        description: 'Paths separated by spaces: run as a pull request to testing that changed only these files. Empty = everything.'
+        required: false
+        default: ''
 
 # A new push to a PR cancels its older run; runs on testing/main are never
 # cancelled (they only queue behind the running one).
@@ -96,8 +101,11 @@ jobs:
   # FRONT (root). Before 2026-12-15 one serial job took ~15 min (install 1 +
   # tsc 1.5 + lint 0.7 + build 2.5 + vitest 1.8 + Playwright 5.4). It is now
   # split into parallel jobs on GitHub-hosted runners (public repo: no minute
-  # cost): typecheck, lint, unit tests and e2e in 3 shards (each shard builds
+  # cost): typecheck, lint, unit tests and e2e in shards (each shard builds
   # Next itself: a build is faster than handing .next over as an artifact).
+  # Since 2026-12-26 a pull request to `testing` runs only the e2e specs that
+  # open a screen using the changed files (scripts/ci/e2e-plan.mjs, job
+  # `cambios`). Pushes and pull requests to `main` always run all of them.
   # The job named "Front — tsc, lint, build, tests" is now the aggregator: the
   # branch protection of testing and main requires that exact name, so it must
   # never be renamed, skipped or made conditional.
@@ -191,7 +199,10 @@ jobs:
           retention-days: 3
 
   front-e2e:
-    name: Front — build and e2e (shard ${{ matrix.shard }}/3)
+    name: Front — build and e2e (shard ${{ matrix.shard }}/${{ needs.cambios.outputs.e2e_total || 5 }})
+    needs: cambios
+    # The plan only ever makes the suite smaller; if it failed, everything runs.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     env:
       # Empty = Sentry off. The e2e run has no database: its expected connection errors
@@ -200,7 +211,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: ${{ fromJSON(needs.cambios.outputs.e2e_shards || '[1, 2, 3, 4, 5]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -213,10 +224,21 @@ jobs:
       - name: Build (next build)
         run: npm run build
 
+      - name: Restore the e2e browser
+        id: browser
+        if: needs.cambios.outputs.e2e_run != 'false'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-chromium-${{ hashFiles('package-lock.json') }}
+
       - name: Install browser for e2e (Playwright)
-        run: npx playwright install --with-deps chromium
+        if: needs.cambios.outputs.e2e_run != 'false' && steps.browser.outputs.cache-hit != 'true'
+        # No --with-deps: the ubuntu-latest image already has the system libraries of Chromium.
+        run: npx playwright install chromium
 
       - name: E2E smoke tests (Playwright, one shard)
+        if: needs.cambios.outputs.e2e_run != 'false'
         # Starts `next start` on the build above (no real database: smoke
         # tests never reach it) and runs this shard of e2e/. Session tests are
         # skipped while CI has no test user. --fully-parallel shards by test
@@ -230,7 +252,9 @@ jobs:
           DATABASE_URL: sqlserver://127.0.0.1:1;database=ci;user=ci;password=ci;trustServerCertificate=true
           # CI-only PIN hash of the agent audit module (a throwaway PIN used nowhere else).
           AGENT_AUDIT_PIN_FILE: e2e/fixtures/agent-audit/ci-pin-hash.txt
-        run: npm run test:e2e -- --fully-parallel --shard=${{ matrix.shard }}/3
+          # Empty = every spec (always so in pushes and in pull requests to main).
+          SPECS: ${{ needs.cambios.outputs.e2e_specs }}
+        run: npm run test:e2e -- $SPECS --fully-parallel --shard=${{ matrix.shard }}/${{ needs.cambios.outputs.e2e_total || 5 }}
 
       - name: Upload e2e reports
         if: always()
@@ -356,12 +380,17 @@ jobs:
       pull-requests: read
     outputs:
       relevante: ${{ steps.decidir.outputs.relevante }}
+      e2e_run: ${{ steps.e2e.outputs.run }}
+      e2e_specs: ${{ steps.e2e.outputs.specs }}
+      e2e_shards: ${{ steps.e2e.outputs.shards }}
+      e2e_total: ${{ steps.e2e.outputs.total }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Listar archivos cambiados del PR
-        if: github.event_name == 'pull_request'
+        # Only pull requests to testing: without the list, everything runs (main, pushes).
+        if: github.event_name == 'pull_request' && github.base_ref == 'testing'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -376,6 +405,19 @@ jobs:
           else
             rm -f /tmp/cambiados.txt
           fi
+
+      - name: Simulated list (manual runs only)
+        if: github.event_name == 'workflow_dispatch' && inputs.simulate_changed != ''
+        env:
+          SIMULATED: ${{ inputs.simulate_changed }}
+        run: printf '%s\n' $SIMULATED > /tmp/cambiados.txt
+
+      - name: Plan the e2e specs
+        id: e2e
+        run: |
+          node scripts/ci/e2e-plan.mjs /tmp/cambiados.txt 2> /tmp/e2e.txt >> "$GITHUB_OUTPUT"
+          cat /tmp/e2e.txt
+          { echo "## E2E"; echo ""; sed 's/^\[e2e-plan\] //' /tmp/e2e.txt; echo ""; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Decidir
         id: decidir
@@ -436,6 +478,16 @@ jobs:
               console.log('Base kronos_ci lista');
             })().catch((e) => { console.error(e); process.exit(1); });
           "
+
+      - name: Start the SQL runner (one process for the ~420 scripts below)
+        env:
+          DATABASE_URL: ${{ env.SGC_IT_DATABASE_URL }}
+        run: |
+          nohup node scripts/ci/sql-runner.mjs 4555 > /tmp/sql-runner.log 2>&1 &
+          for _ in $(seq 1 50); do curl -fsS http://127.0.0.1:4555/ && break; sleep 0.2; done
+          echo "CI_SQL_RUNNER_PORT=4555" >> "$GITHUB_ENV"
+          echo "CI_SQL_RUNNER_URL=$DATABASE_URL" >> "$GITHUB_ENV"
+          echo "$GITHUB_WORKSPACE/scripts/ci/bin" >> "$GITHUB_PATH"
 
       - name: Aplicar esquema de Prisma (dbo + sgc)
         env:

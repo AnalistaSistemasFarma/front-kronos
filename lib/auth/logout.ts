@@ -1,4 +1,5 @@
 import { closeMailCache } from '../correo/mailClientCache';
+import { clearRequestDrafts } from '../requests-general/requestDraft';
 import { isSafeRelativePath } from './safe-redirect';
 
 /** Entrada por defecto tras login; /home resuelve Mis procesos > Solicitante > hub. */
@@ -11,6 +12,7 @@ export const DEFAULT_POST_LOGIN_URL = '/home';
 export function clearClientSessionArtifacts() {
   if (typeof window === 'undefined') return;
   closeMailCache();
+  clearRequestDrafts();
   try {
     localStorage.removeItem('selectedCompany');
     // Rastros típicos de NextAuth / MSAL en storage (si existieran).

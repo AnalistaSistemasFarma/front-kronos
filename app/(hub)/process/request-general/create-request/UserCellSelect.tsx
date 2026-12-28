@@ -26,14 +26,15 @@ function loadUserOptions() {
   return cache;
 }
 
-export default function UserCellSelect({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
+export default function UserCellSelect({ value, onChange, size = 'xs', ariaLabel }: { value: string | null; onChange: (v: string | null) => void; size?: 'xs' | 'md'; ariaLabel?: string }) {
   const [data, setData] = useState<{ value: string; label: string }[]>(value ? [{ value, label: value }] : []);
   useEffect(() => {
     void loadUserOptions().then((list) => setData(value && !list.some((x) => x.value === value) ? [{ value, label: value }, ...list] : list));
   }, [value]);
   return (
     <Select
-      size='xs'
+      size={size}
+      aria-label={ariaLabel}
       placeholder='Busque la persona'
       data={data}
       value={value}

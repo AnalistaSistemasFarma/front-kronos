@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Select, Loader } from '@mantine/core';
 import { IconDatabaseSearch } from '@tabler/icons-react';
 
@@ -14,11 +14,15 @@ interface Props {
   source: string;
   /** Empresa seleccionada en el formulario; sin ella no se puede consultar. */
   companyId?: number;
-  label: string;
+  label: ReactNode;
+  /** Name of a cell without a visible label. */
+  ariaLabel?: string;
+  size?: 'md';
   required?: boolean;
   value?: string;
   onChange: (value: string) => void;
   error?: string;
+  withAsterisk?: boolean;
 }
 
 /**
@@ -34,6 +38,9 @@ export default function SapOptionSelect({
   value,
   onChange,
   error,
+  ariaLabel,
+  size,
+  withAsterisk,
 }: Props) {
   const [options, setOptions] = useState<Option[]>([]);
   const [loading, setLoading] = useState(false);
@@ -97,6 +104,9 @@ export default function SapOptionSelect({
   return (
     <Select
       label={label}
+      aria-label={ariaLabel}
+      size={size}
+      withAsterisk={withAsterisk}
       required={required}
       data={data}
       value={value || null}
