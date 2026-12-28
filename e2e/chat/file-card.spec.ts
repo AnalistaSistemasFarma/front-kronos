@@ -38,7 +38,7 @@ const MESSAGES = [
   ]),
 ];
 
-async function open(page: Page, { dark = false, palette = '' } = {}) {
+async function open(page: Page, { dark = false, palette = '', person = false } = {}) {
   await page.addInitScript(
     ([scheme, value]) => {
       localStorage.setItem('theme', scheme);
@@ -62,12 +62,42 @@ async function open(page: Page, { dark = false, palette = '' } = {}) {
     r.fulfill({ body: 'contenido', headers: { 'Content-Type': 'text/plain', 'Content-Disposition': 'attachment; filename="archivo.txt"' } })
   );
   await page.route(/\/api\/chat\/attachments\/\d+\/vista/, (r) => r.fulfill({ body: 'Texto de la vista previa', contentType: 'text/plain' }));
-  await page.goto('/process/chat?agent=horus');
+  if (person) {
+    const now = new Date().toISOString();
+    const thread = {
+      id: 201,
+      kind: 'people',
+      title: null,
+      createdAt: now,
+      updatedAt: now,
+      lastMessageAt: now,
+      archived: false,
+      company: null,
+      agent: null,
+      participants: [
+        { kind: 'user', id: USUARIO.id, name: USUARIO.name, avatarUrl: null, handle: null, role: 'member' },
+        { kind: 'user', id: 'p201', name: 'Persona De Prueba', avatarUrl: null, handle: null, role: 'member' },
+      ],
+      lastMessage: null,
+      unreadCount: 0,
+      agentStatus: null,
+      agentStatuses: [],
+    };
+    await page.route('**/api/chat/conversations', (r) => r.fulfill({ json: { conversations: [thread] } }));
+    await page.route(/\/api\/chat\/conversations\/\d+$/, (r) => r.fulfill({ json: { conversation: thread } }));
+    await page.goto('/process/chat');
+    await page.getByRole('tab', { name: /^Personas/ }).click();
+    await page.getByRole('button', { name: 'Abrir la conversación con Persona De Prueba' }).click();
+  } else {
+    await page.goto('/process/chat?agent=horus');
+  }
   await expect(page.getByTestId('chat-file-card')).toHaveCount(4);
 }
 
 const shot = async (page: Page, name: string) => {
   if (!CAPTURAS) return;
+  // Next's development badge covers the composer.
+  await page.addStyleTag({ content: 'nextjs-portal { display: none }' });
   await page.waitForTimeout(500);
   await page.screenshot({ path: `${CAPTURAS}/${name}.png` });
 };
@@ -99,6 +129,15 @@ for (const screen of [
         const only = (await plan.getByTestId('chat-file-download').boundingBox())!;
         expect(only.width).toBeGreaterThan(planBox.width - 24);
         await shot(page, `${screen.name}-${dark ? 'dark' : 'light'}`);
+        if (CAPTURAS) {
+          await page.locator('.chat-thread').first().evaluate((el) => {
+            const box = el.closest<HTMLElement>('.chat-thread')!;
+            [box, ...box.querySelectorAll<HTMLElement>('*')].forEach((node) => {
+              if (node.scrollHeight > node.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(node).overflowY)) node.scrollTop = 0;
+            });
+          });
+          await shot(page, `${screen.name}-${dark ? 'dark' : 'light'}-no-preview`);
+        }
       });
     }
 
@@ -136,6 +175,51 @@ test.describe('narrow phone', () => {
       })
     );
     expect(problems).toEqual([]);
+  });
+});
+
+test.describe('states and gestures on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+
+  for (const dark of [true, false]) {
+    test(`same card in a chat with a person (${dark ? 'dark' : 'light'})`, async ({ page }) => {
+      await open(page, { dark, person: true });
+      await expect(card(page, 'Contrato marco.pdf').getByRole('button')).toHaveText('Ver');
+      await shot(page, `phone-person-${dark ? 'dark' : 'light'}`);
+    });
+  }
+
+  test('a file on its way, or that failed, says so and has no buttons', async ({ page }) => {
+    await open(page);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\/api\/chat\/conversations\/\d+\/messages$/, async (r) => {
+      if (r.request().method() !== 'POST') return r.fallback();
+      await held;
+      return r.fulfill({ status: 500, json: { error: 'No se pudo guardar.' } });
+    });
+    await page.locator('input[type=file]').first().setInputFiles({ name: 'acta.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+    await page.getByRole('button', { name: /^Enviar/ }).last().click();
+    const sent = card(page, 'acta.pdf');
+    await expect(sent).toContainText('PDF · Enviando…');
+    await expect(sent.getByTestId('chat-file-download')).toHaveCount(0);
+    release();
+    await expect(sent).toContainText('PDF · No enviado');
+    await shot(page, 'phone-failed');
+  });
+
+  test('a long press on the card opens the message sheet and does not download', async ({ page }) => {
+    await open(page);
+    let downloads = 0;
+    page.on('download', () => (downloads += 1));
+    const box = (await card(page, 'Contrato marco.pdf').getByTestId('chat-file-download').boundingBox())!;
+    const cdp = await page.context().newCDPSession(page);
+    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await page.waitForTimeout(700);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(page.getByTestId('chat-hoja-mensaje')).toBeVisible();
+    expect(downloads).toBe(0);
   });
 });
 
