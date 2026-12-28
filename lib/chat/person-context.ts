@@ -40,6 +40,8 @@ export interface TurnPerson {
   email: string;
   /** Why the person reads every project of the agent, or null. */
   elevated: 'admin' | 'owner' | null;
+  /** The conversation of the turn. */
+  idConversation: number;
   /** The project of the conversation, or null in the direct chat. */
   idProject: number | null;
 }
@@ -74,7 +76,7 @@ export async function personOfTurn(agent: ChatAgentIdentity, idConversation: num
   if (conversation.kind === 'project' && (await prisma.chatProjectMember.count({ where: { id_project: conversation.idProject, id_user: author.id } })) === 0) return null;
   if (open && !(await isOpen(agent, idConversation, idMessage, author.id))) return null;
   const elevated = isAdmin(author.role) ? 'admin' : (await readAgentOwnerIds(author.email, [agent.idAgent])).has(agent.idAgent) ? 'owner' : null;
-  return { id: author.id, name: (author.name || author.email).trim(), email: author.email, elevated, idProject: conversation.kind === 'project' ? conversation.idProject : null };
+  return { id: author.id, name: (author.name || author.email).trim(), email: author.email, elevated, idConversation, idProject: conversation.kind === 'project' ? conversation.idProject : null };
 }
 
 const messageSelect = {
@@ -149,6 +151,43 @@ async function projectsWhere(agent: ChatAgentIdentity, person: TurnPerson) {
   return { ...base, members: { some: { id_user: person.id } } };
 }
 
+const READ_KINDS = { state: 'estado del proyecto', messages: 'mensajes de los hilos', files: 'archivos' } as const;
+type ReadKind = keyof typeof READ_KINDS;
+const READ_SESSION_MINUTES = 60;
+const logging = new Map<string, Promise<void>>();
+
+/**
+ * The owner of the agent or an administrator read a project without being a member: the members see it in the log of the project.
+ * One line for each kind of data in a read session (person, agent, project and conversation, for an hour): three at most. A trigger of
+ * the database keeps this log append-only, so a line never changes.
+ * If the line cannot be written, the data is not delivered.
+ */
+async function logReading(agent: ChatAgentIdentity, person: TurnPerson, idProject: number, kind: ReadKind): Promise<void> {
+  const conversation = person.idConversation;
+  const key = `${agent.idAgent}:${person.id}:${conversation}:${idProject}`;
+  const write = async () => {
+    const same = { id_project: idProject, entity: 'concesion', action: 'leer', via: 'puente', id_user: person.id, id_agent: agent.idAgent }; // english-check-ignore: stored values of the audit
+    const recent = await prisma.chatProjectEvent.findMany({ where: { ...same, created_at: { gt: new Date(Date.now() - READ_SESSION_MINUTES * 60_000) } }, orderBy: { id_event: 'desc' }, take: 50, select: { changes: true } });
+    const known = recent.map((r) => JSON.parse(r.changes ?? '{}') as { conversation?: number; kind?: ReadKind });
+    if (known.some((k) => k.conversation === conversation && k.kind === kind)) return;
+    await prisma.chatProjectEvent.create({
+      data: {
+        ...same,
+        detail: `Agente ${agent.code} leyó ${READ_KINDS[kind]} desde otra conversación, para ${person.name} (${person.elevated === 'admin' ? 'administrador' : 'responsable del agente'})`.slice(0, 1000),
+        changes: JSON.stringify({ conversation, kind }),
+      },
+    });
+  };
+  // Two tools of one turn can read the same project at once: one after the other, so they do not repeat a line.
+  const mine = (logging.get(key) ?? Promise.resolve()).catch(() => undefined).then(write);
+  logging.set(key, mine);
+  try {
+    await mine;
+  } finally {
+    if (logging.get(key) === mine) logging.delete(key);
+  }
+}
+
 async function projects(agent: ChatAgentIdentity, person: TurnPerson, take: number) {
   const where = await projectsWhere(agent, person);
   if (!where) return [];
@@ -196,7 +235,7 @@ export const personChat = async (agent: ChatAgentIdentity, person: TurnPerson, t
 
 export const personProjects = (agent: ChatAgentIdentity, person: TurnPerson) => projects(agent, { ...person, idProject: null }, 100);
 
-/** One project that the person may read. The reading of somebody who is not a member leaves a line in the project. */
+/** One project that the person may read. */
 export async function personProject(agent: ChatAgentIdentity, person: TurnPerson, idProject: number) {
   const where = await projectsWhere(agent, person);
   const p = where && (await prisma.chatProject.findFirst({
@@ -207,12 +246,7 @@ export async function personProject(agent: ChatAgentIdentity, person: TurnPerson
     },
   }));
   if (!p) return null;
-  if (p.members.length === 0) {
-    await prisma.chatProjectEvent.create({
-      data: { id_project: idProject, entity: 'concesion', action: 'leer', via: 'puente', id_user: person.id, id_agent: agent.idAgent, // english-check-ignore: stored values of the audit
-        detail: `Agente ${agent.code} leyó el proyecto desde otra conversación, para ${person.name} (${person.elevated === 'admin' ? 'administrador' : 'responsable del agente'})` },
-    });
-  }
+  if (p.members.length === 0) await logReading(agent, person, idProject, 'state');
   const [brief, schedule, matrices] = await Promise.all([projectBrief(idProject, 0), cronogramaParaAgente(idProject), archivosParaAgente(idProject)]);
   return {
     idProject: p.id_project, name: p.name, description: p.description, instructions: p.instructions, brief, schedule,
@@ -226,15 +260,23 @@ export async function personProjectMessages(agent: ChatAgentIdentity, person: Tu
   if (!where) return { messages: [], next: null };
   const threads = await prisma.chatConversation.findMany({
     where: { kind: 'project', archived: false, ...(o.idThread ? { id: o.idThread } : {}), project: { ...where, ...(o.idProject ? { id_project: o.idProject } : {}) } },
-    orderBy: { last_message_at: 'desc' }, take: MAX_THREADS, select: { id: true, title: true, project: { select: { id_project: true, name: true } } },
+    orderBy: { last_message_at: 'desc' }, take: MAX_THREADS, select: { id: true, title: true, project: { select: { id_project: true, name: true, members: { where: { id_user: person.id }, select: { role: true } } } } },
   });
   const page = await messages(threads.map((t) => t.id), o.text, { before: o.before, size: o.idThread ? MESSAGE_CHARS : 1200 });
   const names = new Map(threads.map((t) => [t.id, t]));
+  const foreign = page.messages.map((m) => names.get(m.idConversation)?.project).filter((p) => p && p.members.length === 0).map((p) => p!.id_project);
+  for (const idProject of new Set(foreign)) await logReading(agent, person, idProject, 'messages');
   return { ...page, messages: page.messages.map((m) => ({ ...m, thread: names.get(m.idConversation)?.title ?? 'Sin título', idProject: names.get(m.idConversation)?.project?.id_project ?? null, project: names.get(m.idConversation)?.project?.name ?? null })) };
 }
 
 /** A file of a project that the person may read, or null. */
 export async function personProjectFile(agent: ChatAgentIdentity, person: TurnPerson, idFile: number) {
   const where = await projectsWhere(agent, person);
-  return where && prisma.chatProjectFile.findFirst({ where: { id_project_file: idFile, project: where }, select: { file_name: true, content_type: true, onedrive_item_id: true } });
+  const file = where && (await prisma.chatProjectFile.findFirst({
+    where: { id_project_file: idFile, project: where },
+    select: { file_name: true, content_type: true, onedrive_item_id: true, id_project: true, project: { select: { members: { where: { id_user: person.id }, select: { role: true } } } } },
+  }));
+  if (!file) return null;
+  if (file.project.members.length === 0) await logReading(agent, person, file.id_project, 'files');
+  return file;
 }
