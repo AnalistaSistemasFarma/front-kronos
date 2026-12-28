@@ -14,6 +14,7 @@ import { personasParaAgente } from '../../../../../../lib/proyectos/menciones-pe
 import { projectBrief } from '../../../../../../lib/proyectos/project-brief';
 import { sortProjectFiles } from '../../../../../../lib/proyectos/file-order';
 import { brandText } from '../../../../../../lib/brand/config';
+import { digestForTurn } from '../../../../../../lib/chat/direct-chat';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,6 +49,11 @@ export const dynamic = 'force-dynamic';
  * `conversation.invited`. El puente escribe el historial en
  * ./contexto/hilo.md: así un agente MENCIONADO en el hilo de otro tiene la
  * conversación completa, y el principal ve lo que respondieron los demás.
+ *
+ * DIRECT CHAT (2026-12-26): with `idMessage` (the message that the bridge is about to answer) it adds
+ * `directChat`, a short digest of the direct chat between THIS agent and the author of that message, or
+ * null. `directSince` skips what the session of that person already has. It is private to that person:
+ * the bridge gives it only to the session of the author (lib/chat/direct-chat.ts).
  *
  * Solo con la llave del puente: la del bot vivo responde 404 aquí, igual que
  * una conversación que no es de un proyecto de ESTE agente.
@@ -144,6 +150,22 @@ export async function GET(request: NextRequest) {
       console.error('[agent/projects/context] brief:', (err as Error).message);
     }
 
+    // Direct chat with the author of this turn (private to that person). Without it the turn goes on.
+    const idMessage = Number(request.nextUrl.searchParams.get('idMessage'));
+    let directChat: Awaited<ReturnType<typeof digestForTurn>> = null;
+    if (Number.isInteger(idMessage) && idMessage > 0) {
+      try {
+        directChat = await digestForTurn({
+          idAgent: agent.idAgent,
+          idConversation,
+          idMessage,
+          since: Number(request.nextUrl.searchParams.get('directSince')) || 0,
+        });
+      } catch (err) {
+        console.error('[agent/projects/context] direct chat:', (err as Error).message);
+      }
+    }
+
     // MATRICES (2026-11-05): cada hoja como CSV y una ficha por matriz, en la misma lista
     // de archivos (el puente las baja como cualquier archivo; no hace falta cambiarlo).
     let matrices: Awaited<ReturnType<typeof archivosParaAgente>> = [];
@@ -220,6 +242,7 @@ export async function GET(request: NextRequest) {
         people,
         history,
       },
+      directChat,
     });
   } catch (error) {
     return serverError('GET /api/chat/agent/projects/context', error);

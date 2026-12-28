@@ -17,6 +17,7 @@
  *      el consumo y confirma (ack) los mensajes atendidos.
  */
 import { turnReferenceLine } from './turn-reference.mjs';
+import { deniedDirectChatTools, digestBlock, directChatHooks, directChatRequest, dropPrivateNote, openPrivateTurn, recordPublished, splitByAuthor, viewerOf } from './direct-chat.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -85,6 +86,7 @@ import {
   armarPrompt,
   asegurarCarpetas,
   bajarAdjuntos,
+  bloqueNovedades,
   bloqueRecuperacion,
   escribirContexto,
   leerPropuestas,
@@ -233,8 +235,9 @@ export async function politicaDelTurno({ cfg, synerlink, idConversation, idProje
   };
 }
 
-export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, convertirPdf = convertirHtmlAPdf, medidor = null, fabricaOpenclaw = null }) {
+export function crearPuente({ cfg, synerlink: cliente, estado, correr = correrTurno, convertirPdf = convertirHtmlAPdf, medidor = null, fabricaOpenclaw = null }) {
   const enProceso = new Set();
+  const synerlink = cliente;
   // Lo que el hilo adjunta queda también en los Archivos del proyecto (2026-10-23; HILOS_ARCHIVAR_EN_PROYECTO=no lo apaga).
   const archivador = cfg.archivarEnProyecto === false ? null : crearArchivador({ synerlink, log });
 
@@ -267,6 +270,10 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
   async function atender(claveConv, lote) {
     const idConversation = Number(claveConv);
     const ids = lote.map((m) => m.id);
+    // Direct chat (direct-chat.mjs): who starts the turn, and the ids that this session publishes.
+    const viewer = viewerOf(lote);
+    const published = [];
+    const synerlink = recordPublished(cliente, published);
     const inicio = new Date();
     // Supervisión del turno (progreso.mjs): avisos «sigo trabajando» y latido del indicador.
     let supervisor = null;
@@ -277,7 +284,8 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
     try {
       await synerlink.estado(idConversation, 'thinking', 'Preparando el proyecto…').catch(() => null);
 
-      const contexto = await synerlink.contexto(idConversation);
+      const contexto = await synerlink.contexto(idConversation, directChatRequest({ cfg, estado, idConversation, viewer, lote }));
+      const { digest, file: privateSet } = openPrivateTurn({ cfg, estado, contexto, idConversation, viewer, lote, log: (m) => log(`conversación ${idConversation}: ${m}`) });
       const perfilBase = cfg.perfiles.get(contexto.project.profile.key);
       if (!perfilBase) {
         // Perfil que este puente no conoce: no se improvisa ningún conector.
@@ -326,7 +334,7 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
         return;
       }
       if (comando?.accion === 'limpiar') {
-        estado.reiniciarSesion(idConversation, { porPedido: true });
+        estado.reiniciarSesion(idConversation, { porPedido: true, hasta: Math.max(0, ...ids) });
         await synerlink.responder(
           idConversation,
           '🧹 Listo: este hilo arranca una **memoria nueva** desde el próximo mensaje. El historial del chat sigue aquí, pero el asistente ya no lo tiene presente; si hace falta algo de antes, péguelo o resúmalo. Si había un objetivo (/goal), también se quitó.'
@@ -398,7 +406,11 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
         }
       }
       // Perfil del turno (permisos y revisión del init). El del proyecto sigue para el mcp.json del hilo y el equipo.
-      const perfilTurno = perfilConAgente(perfil, delAgente);
+      const perfilAgente = perfilConAgente(perfil, delAgente);
+      // Without a digest there is no private session: the direct chat tools are denied in this turn.
+      const sinChatDirecto = digest ? [] : deniedDirectChatTools(completo?.servidores ?? Object.keys(perfilAgente.mcpServers ?? {}));
+      const perfilTurno = sinChatDirecto.length ? { ...perfilAgente, prohibidas: [...(perfilAgente.prohibidas ?? []), ...sinChatDirecto] } : perfilAgente;
+      const hooksChatDirecto = directChatHooks(privateSet);
       // Descargas tolerantes (2026-11-12): un archivo que no baja se salta y se le avisa al modelo.
       const fallosDescarga = [];
       const logDescarga = (...partes) => log(`conversación ${idConversation}:`, ...partes);
@@ -547,12 +559,14 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
         log: (m) => log(`conversación ${idConversation}: ${m}`),
       });
 
-      const promptTurno = nativo?.prompt ?? armarPrompt(lote, adjuntos, (completo ? encabezadoMensajeCompleto(completo.autores) : '') + turnReferenceLine(idConversation, lote) + encabezadoObjetivo(objetivo) + textoFallosDescarga(fallosDescarga));
+      // What the other sessions of this conversation did (only when it has one session per author).
+      const novedades = estado.dividida(idConversation) ? bloqueNovedades(contexto, ids, estado.vistoPor(idConversation, viewer)) : '';
+      const promptTurno = nativo?.prompt ?? armarPrompt(lote, adjuntos, novedades + digestBlock(digest) + (completo ? encabezadoMensajeCompleto(completo.autores) : '') + turnReferenceLine(idConversation, lote) + encabezadoObjetivo(objetivo) + textoFallosDescarga(fallosDescarga));
       // Recuperación al reiniciar: en una sesión NUEVA de un hilo que ya tenía mensajes, el
       // primer turno lleva los últimos mensajes anteriores (no tras /clear ni con comandos nativos).
       const conRecuperacion = (sesion, prompt) => {
         if (nativo || !sesion.nueva || sesion.sinRecuperar || prompt !== promptTurno) return prompt;
-        const bloque = bloqueRecuperacion(contexto, ids);
+        const bloque = bloqueRecuperacion(contexto, ids, { desde: estado.limpiadaHasta(idConversation) });
         if (bloque) log(`conversación ${idConversation}: sesión nueva con historial previo; se inyecta la recuperación (${bloque.length} caracteres).`);
         return bloque ? `${bloque}\n${prompt}` : prompt;
       };
@@ -572,6 +586,8 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
               plugins: pluginsTurno,
               objetivo: conObjetivo,
               rutaAgentes: equipo ? rutas.agentes : null,
+              directChat: hooksChatDirecto,
+              negadas: sinChatDirecto,
             })
           : armarArgumentos({
           perfil: perfilTurno,
@@ -667,7 +683,7 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
         },
         alLatido: () => synerlink.estado(idConversation, indicador.state, indicador.label),
       });
-      let sesion = estado.sesionDe(idConversation);
+      let sesion = estado.sesionDe(idConversation, viewer);
       // Un comando que mira la conversación (/compact, /context, /recap…) en un hilo sin conversación todavía.
       if (nativo && !nativo.objetivo && sesion.nueva && ['compact', 'context', 'recap', 'usage', 'cost'].includes(nativo.nombre)) {
         await supervisor.detener();
@@ -683,8 +699,8 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
       const sesionPerdida = !sesion.nueva && /No conversation found|no such session/i.test(r.stderr ?? '');
       const idOcupado = sesion.nueva && /already in use|already exists/i.test(r.stderr ?? '');
       if (!r.resultado && !r.abortado && (sesionPerdida || idOcupado)) {
-        estado.reiniciarSesion(idConversation);
-        sesion = estado.sesionDe(idConversation);
+        estado.reiniciarSesion(idConversation, { viewer });
+        sesion = estado.sesionDe(idConversation, viewer);
         r = await ejecutar(sesion);
         aviso = '_Nota: esta conversación arrancó una memoria nueva; la anterior no se encontró._\n\n';
       }
@@ -692,10 +708,10 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
       // Turno cortado por tiempo: la sesión YA existe (arrancó: hubo init) y conserva el avance.
       // Se marca iniciada para que el siguiente turno («continúa») haga --resume y no abra otra.
       const cortadoPorTiempo = (x) => x.abortado === 'tiempo agotado' && Boolean(x.init);
-      if (cortadoPorTiempo(r)) estado.marcarIniciada(idConversation, sesion.id);
+      if (cortadoPorTiempo(r)) estado.marcarIniciada(idConversation, sesion.id, viewer);
       // /goal parado por revisiones: igual, la sesión existe y guarda el avance (y el objetivo).
       const paradoPorObjetivo = typeof r.abortado === 'string' && r.abortado.startsWith('objetivo sin cumplir') && Boolean(r.init);
-      if (paradoPorObjetivo) estado.marcarIniciada(idConversation, sesion.id);
+      if (paradoPorObjetivo) estado.marcarIniciada(idConversation, sesion.id, viewer);
       // Continuación automática (HILOS_CONTINUAR_AL_AGOTAR=si): UNA vez, sobre la misma sesión.
       let continuacion = false;
       if (cortadoPorTiempo(r) && cfg.continuarAlAgotar) {
@@ -704,9 +720,9 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
         await avisar(
           `⏱️ Se cumplió el tiempo máximo de este turno (${duracionLegible(cfg.timeoutTurnoMs)}) y la tarea sigue en curso. Continúo automáticamente una vez más desde donde quedé; le aviso al terminar.`
         ).catch(() => null);
-        sesion = estado.sesionDe(idConversation);
+        sesion = estado.sesionDe(idConversation, viewer);
         r = await ejecutar(sesion, PROMPT_CONTINUACION);
-        if (cortadoPorTiempo(r)) estado.marcarIniciada(idConversation, sesion.id);
+        if (cortadoPorTiempo(r)) estado.marcarIniciada(idConversation, sesion.id, viewer);
       }
       // Error del asistente (no corte por tiempo ni tope de gasto): UN reintento automático antes de
       // rendirse (2026-11-10, Kepler: «No pude completar…» dos veces; Nicolás: «esto no puede pasar con
@@ -718,15 +734,15 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
         await avisar('🔁 Tuve un error del asistente mientras trabajaba en su pedido. Reintento automáticamente una vez desde donde quedé; no tiene que volver a escribir.').catch(() => null);
         await new Promise((res) => setTimeout(res, cfg.reintentoEsperaMs ?? 15000));
         if (r.init || !sesion.nueva) {
-          estado.marcarIniciada(idConversation, sesion.id);
-          sesion = estado.sesionDe(idConversation);
+          estado.marcarIniciada(idConversation, sesion.id, viewer);
+          sesion = estado.sesionDe(idConversation, viewer);
           r = await ejecutar(sesion, `${PROMPT_REINTENTO_ERROR}\n\nPedido original (por si no alcanzó a quedar en la sesión):\n${promptTurno}`);
         } else {
-          estado.reiniciarSesion(idConversation);
-          sesion = estado.sesionDe(idConversation);
+          estado.reiniciarSesion(idConversation, { viewer });
+          sesion = estado.sesionDe(idConversation, viewer);
           r = await ejecutar(sesion);
         }
-        if (cortadoPorTiempo(r)) estado.marcarIniciada(idConversation, sesion.id);
+        if (cortadoPorTiempo(r)) estado.marcarIniciada(idConversation, sesion.id, viewer);
       }
       // Fin del trabajo del modelo: se apagan los avisos y el latido, y se espera lo que esté en
       // vuelo (un latido tardío no debe volver a encender el indicador tras la respuesta).
@@ -743,7 +759,7 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
 
       // El id de la sesión lo fija SIEMPRE el puente (--session-id); nunca se
       // adopta el que diga el proceso. Si no coinciden, algo raro pasó.
-      if (r.resultado) estado.marcarIniciada(idConversation, sesion.id);
+      if (r.resultado) estado.marcarIniciada(idConversation, sesion.id, viewer);
       if (r.sessionId && r.sessionId !== sesion.id) {
         log(`conversación ${idConversation}: el proceso reportó otra sesión (${r.sessionId}); se conserva ${sesion.id}.`);
       }
@@ -901,6 +917,7 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
 
       // The project note in the agent's vault is updated after the reply; it never blocks it.
       if (vault.ok && r.resultado?.ok) {
+        dropPrivateNote(rutas.trabajo, privateSet, (m) => log(`conversación ${idConversation}: ${m}`));
         const nota = updateProjectNote({ dir: cfg.vaultProyectos.dir, rutas, contexto, agent: agenteNombre, idConversation, lote, reply: cuerpo, secret: codigo?.token ?? null });
         if (!nota.ok || nota.reason) log(`conversación ${idConversation}: project note in the vault: ${nota.ok ? 'updated' : 'NOT updated'}${nota.reason ? ` (${nota.reason})` : ''}.`);
         if (nota.ok && cfg.vaultProyectos.engram) {
@@ -908,6 +925,8 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
           if (!mem.ok) log(`conversación ${idConversation}: project memory in engram NOT saved (${mem.reason}).`);
         }
       }
+
+      estado.marcarVisto(idConversation, viewer, { hasta: Math.max(0, ...ids), propios: published, directo: nativo ? 0 : digest?.lastId });
 
       const fin = new Date();
       // Lo que hizo cada subagente: a SynerLink (sección Equipo) y a consumo.jsonl.
@@ -1048,11 +1067,17 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
         })
       : null;
   const atenderTurno = async (clave, lote) => {
-    if (!deOpenclaw) return atender(clave, lote);
-    try {
-      return await deOpenclaw.atender(clave, lote);
-    } finally {
-      for (const m of lote) enProceso.delete(m.id);
+    // One author per turn (direct-chat.mjs): SynerLink checks the authors in the same order.
+    for (const turno of splitByAuthor(lote)) {
+      if (!deOpenclaw) {
+        await atender(clave, turno);
+        continue;
+      }
+      try {
+        await deOpenclaw.atender(clave, turno);
+      } finally {
+        for (const m of turno) enProceso.delete(m.id);
+      }
     }
   };
   const sugerirTurno = deOpenclaw ? deOpenclaw.sugerirEquipo : sugerirEquipo;
@@ -1096,7 +1121,7 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
     return nuevos;
   }
 
-  return { recibir, recibirPedidos, cola, enProceso, atender: deOpenclaw ? atenderTurno : atender, sugerirEquipo: sugerirTurno };
+  return { recibir, recibirPedidos, cola, enProceso, atender: atenderTurno, sugerirEquipo: sugerirTurno };
 }
 
 /** Conectores del agente para la línea «listo:» (solo NOMBRES; nunca su configuración). */

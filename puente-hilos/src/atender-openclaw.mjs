@@ -12,6 +12,7 @@
  * con Chrome en sandbox) sí aplica desde 2026-10-27 (Nicolás Rivera: «sí, claro, con todos»).
  */
 import { turnReferenceLine } from './turn-reference.mjs';
+import { digestBlock, directChatRequest, dropPrivateNote, openPrivateTurn, recordPublished, viewerOf } from './direct-chat.mjs';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { prepararAdjuntos } from './adjuntos-salida.mjs';
@@ -24,6 +25,7 @@ import { analizarComando, AYUDA, LIMPIAR } from './comandos.mjs';
 import {
   asegurarCarpetas,
   bajarAdjuntos,
+  bloqueNovedades,
   bloqueRecuperacion,
   escribirHilo,
   leerPropuestas,
@@ -86,7 +88,7 @@ export function comandoOpenclaw(lote) {
  */
 export function crearAtenderOpenclaw({
   cfg,
-  synerlink,
+  synerlink: cliente,
   estado,
   archivador = null,
   log = () => {},
@@ -112,6 +114,10 @@ export function crearAtenderOpenclaw({
   async function atender(claveConv, lote) {
     const idConversation = Number(claveConv);
     const ids = lote.map((m) => m.id);
+    // Direct chat (direct-chat.mjs): who starts the turn, and the ids that this session publishes.
+    const viewer = viewerOf(lote);
+    const published = [];
+    const synerlink = recordPublished(cliente, published);
     const inicio = ahora();
     let supervisor = null;
     let observador = null;
@@ -120,7 +126,8 @@ export function crearAtenderOpenclaw({
     let stopProgressPoll = null;
     try {
       await synerlink.estado(idConversation, 'thinking', 'Preparando el proyecto…').catch(() => null);
-      const contexto = await synerlink.contexto(idConversation);
+      const contexto = await synerlink.contexto(idConversation, directChatRequest({ cfg, estado, idConversation, viewer, lote }));
+      const { digest, file: privateSet } = openPrivateTurn({ cfg, estado, contexto, idConversation, viewer, lote, log: (m) => log(`conversación ${idConversation}: ${m}`) });
       // Con openclaw el perfil de conectores del proyecto no cambia nada: el
       // agente siempre trabaja con SUS herramientas (los perfiles van vacíos).
       // Por eso no se rechaza un proyecto de otro perfil (Farmalógica, OLP…):
@@ -133,7 +140,7 @@ export function crearAtenderOpenclaw({
         return;
       }
       if (comando?.accion === 'limpiar') {
-        estado.reiniciarSesion(idConversation, { porPedido: true });
+        estado.reiniciarSesion(idConversation, { porPedido: true, hasta: Math.max(0, ...ids) });
         await synerlink.responder(
           idConversation,
           '🧹 Listo: esta conversación arranca una **memoria nueva** desde el próximo mensaje. El historial del chat sigue aquí, pero el asistente ya no lo tiene presente; si hace falta algo de antes, péguelo o resúmalo.'
@@ -183,7 +190,7 @@ export function crearAtenderOpenclaw({
         }
       }
 
-      const sesion = estado.sesionDe(idConversation);
+      const sesion = estado.sesionDe(idConversation, viewer);
       const clave = claveSesion({ prefijo: oc.prefijo, idConversation, sessionId: sesion.id });
       const completa = claveCompleta(oc.agente, clave);
       const encabezado = textoEncabezadoOpenclaw({
@@ -202,12 +209,12 @@ export function crearAtenderOpenclaw({
       });
       const avisoDescargas = textoFallosDescarga(fallosDescarga).trim();
       const bloqueVault = vault.ok ? vaultHeaderText({ file: vault.file, trabajo: rutas.trabajo, contexto: rutas.contexto }).trim() : '';
-      const encabezadoTurno = [encabezado, bloqueVault, avisoDescargas, turnReferenceLine(idConversation, lote).trim()].filter(Boolean).join('\n\n');
+      const encabezadoTurno = [encabezado, bloqueVault, avisoDescargas, digestBlock(digest).trim(), turnReferenceLine(idConversation, lote).trim()].filter(Boolean).join('\n\n');
       mkdirSync(rutas.puente, { recursive: true, mode: 0o700 });
       archivoMensaje = path.join(rutas.puente, `mensaje-${process.pid}-${idConversation}.txt`);
       // Recuperación al reiniciar: sesión NUEVA de un hilo que ya tenía mensajes (no tras /clear).
-      const recuperacion = sesion.nueva && !sesion.sinRecuperar ? bloqueRecuperacion(contexto, ids, { rutaHilo: rutas.hilo }) : '';
-      if (recuperacion) log(`conversación ${idConversation}: sesión nueva con historial previo; se inyecta la recuperación (${recuperacion.length} caracteres).`);
+      const recuperacion = sesion.nueva && !sesion.sinRecuperar ? bloqueRecuperacion(contexto, ids, { rutaHilo: rutas.hilo, desde: estado.limpiadaHasta(idConversation) }) : estado.dividida(idConversation) ? bloqueNovedades(contexto, ids, estado.vistoPor(idConversation, viewer), { rutaHilo: rutas.hilo }) : '';
+      if (recuperacion && sesion.nueva) log(`conversación ${idConversation}: sesión nueva con historial previo; se inyecta la recuperación (${recuperacion.length} caracteres).`);
       writeFileSync(archivoMensaje, armarMensajeOpenclaw({ encabezado: recuperacion ? `${encabezadoTurno}\n\n${recuperacion}` : encabezadoTurno, lote, adjuntos }), { mode: 0o600 });
 
       // Indicador: lo que esté mostrando ahora (los avisos y el latido lo conservan).
@@ -322,7 +329,7 @@ export function crearAtenderOpenclaw({
         }
       }
       // La sesión existe en openclaw desde que el turno arrancó: «continúa» retoma la misma.
-      if (r.salida || abortado) estado.marcarIniciada(idConversation, sesion.id);
+      if (r.salida || abortado) estado.marcarIniciada(idConversation, sesion.id, viewer);
       await supervisor.detener();
       // Interim messages in flight go out BEFORE the final answer; their lines are not repeated in it.
       await progress?.flush();
@@ -404,6 +411,7 @@ export function crearAtenderOpenclaw({
 
       // The project note in the agent's vault is updated after the reply; it never blocks it.
       if (vault.ok && s.ok && !abortado) {
+        dropPrivateNote(rutas.trabajo, privateSet, (m) => log(`conversación ${idConversation}: ${m}`));
         const nota = updateProjectNote({ dir: cfg.vaultProyectos.dir, rutas, contexto, agent: cfg.agenteNombre ?? cfg.agente, idConversation, lote, reply: cuerpo });
         if (!nota.ok || nota.reason) log(`conversación ${idConversation}: project note in the vault: ${nota.ok ? 'updated' : 'NOT updated'}${nota.reason ? ` (${nota.reason})` : ''}.`);
         if (nota.ok && cfg.vaultProyectos.engram) {
@@ -411,6 +419,8 @@ export function crearAtenderOpenclaw({
           if (!mem.ok) log(`conversación ${idConversation}: project memory in engram NOT saved (${mem.reason}).`);
         }
       }
+
+      estado.marcarVisto(idConversation, viewer, { hasta: Math.max(0, ...ids), propios: published, directo: digest?.lastId });
 
       if (s.tokens) {
         const reporte = {
@@ -449,7 +459,7 @@ export function crearAtenderOpenclaw({
 
   /** «Sugerir equipo» usa `claude -p`: con openclaw no aplica, y se dice para no dejar la pantalla esperando. */
   async function sugerirEquipo(pedido) {
-    await synerlink
+    await cliente
       .entregarSugerencia(pedido?.idRequest, { error: 'Este asistente trabaja con su propio motor (openclaw) y no arma equipos de subagentes sugeridos. Use el proyecto sin equipo.' })
       .catch((e) => log(`pedido de equipo ${pedido?.idRequest}: no se pudo responder:`, e.message));
   }

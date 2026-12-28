@@ -14,7 +14,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 export const TAINT_POST_MATCHER =
-  '^(WebFetch|WebSearch|Read|Bash)$|^mcp__(playwright|chrome-devtools)__.*$|^mcp__.*__(.*correo.*|.*mail.*|.*message.*|.*sharepoint.*|.*onedrive.*|.*attachment.*|.*adjunto.*|kronos_get_request|kronos_get_ticket|kronos_list_request_notes|.*transcript.*|documento_leer|.*browse.*|.*download.*|.*search.*|.*hilo.*)$';
+  '^(WebFetch|WebSearch|Read|Bash)$|^mcp__(playwright|chrome-devtools)__.*$|^mcp__.*__(.*correo.*|.*mail.*|.*message.*|.*sharepoint.*|.*onedrive.*|.*attachment.*|.*adjunto.*|kronos_get_request|kronos_get_ticket|kronos_list_request_notes|.*transcript.*|documento_leer|.*browse.*|.*download.*|.*search.*|.*hilo.*|direct_chat_.*)$';
 export const TAINT_PRE_MATCHER =
   '^(Bash|WebFetch)$|^mcp__(playwright__browser_(navigate|run_code_unsafe|evaluate|file_upload|fill_form)|chrome-devtools__(navigate_page|new_page|evaluate_script|upload_file|fill_form))$|^mcp__.*__(.*send.*|.*reply.*|.*delete.*|.*move.*|.*mark_junk|.*upload.*|.*create.*|.*add_note|.*resolve.*|set_request_fields|.*save.*|.*proponer.*|.*agregar.*|.*crear.*|execute_workflow|.*write.*|.*escribir.*|.*categorize.*)$';
 export const TAINT_APPROVERS = 'nicolas.rivera@gsslatam.com';
