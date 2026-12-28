@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const m = vi.hoisted(() => ({ gate: vi.fn(), message: vi.fn(), messages: vi.fn(), projects: vi.fn(), project: vi.fn(), file: vi.fn(), members: vi.fn(), event: vi.fn(), owner: vi.fn(), module: vi.fn(), agent: vi.fn() }));
+const m = vi.hoisted(() => ({ gate: vi.fn(), message: vi.fn(), messages: vi.fn(), projects: vi.fn(), project: vi.fn(), file: vi.fn(), members: vi.fn(), event: vi.fn(), owner: vi.fn(), module: vi.fn(), agent: vi.fn(), conversations: vi.fn(), raw: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('../../prisma', () => ({ prisma: {
   chatMessage: { findFirst: m.message, findMany: m.messages }, chatProject: { findMany: m.projects, findFirst: m.project }, chatProjectFile: { findFirst: m.file },
-  chatProjectMember: { count: m.members }, chatProjectEvent: { create: m.event }, chatConversation: { findMany: async () => [] },
+  chatProjectMember: { count: m.members }, chatProjectEvent: { create: m.event }, chatConversation: { findMany: m.conversations }, $queryRaw: m.raw,
 } }));
 vi.mock('../agent-auth', () => ({ authenticateAgent: m.agent, resolveAgentConversation: m.gate }));
 vi.mock('../../avatar/responsables', () => ({ readAgentOwnerIds: m.owner }));
@@ -35,19 +35,22 @@ beforeEach(() => {
   for (const list of [m.messages, m.projects]) list.mockResolvedValue([]);
   m.project.mockResolvedValue(null);
   m.members.mockResolvedValue(3);
+  m.conversations.mockResolvedValue([{ id: 44, title: 'T', project: { id_project: 5, name: 'P' } }]);
+  m.raw.mockResolvedValue([]);
 });
 
 describe('who is asking', () => {
   it('is the author of the message, checked in that conversation of the agent of the key', async () => {
-    await ask('view=chat&q=caja');
+    await ask('view=chat');
     expect(m.gate).toHaveBeenCalledWith(9, 70, 'projects');
     expect(m.message.mock.calls[0][0].where).toMatchObject({ id: 500, id_conversation: 70, role: 'user', created_at: { gt: expect.any(Date) } });
-    expect(m.messages.mock.calls[0][0].where).toMatchObject({ conversation: { kind: 'direct', id_agent: 9, id_user: 'ana' }, AND: [{ body: { contains: 'caja' } }] });
+    expect(m.conversations.mock.calls[0][0].where).toEqual({ kind: 'direct', id_agent: 9, id_user: 'ana', archived: false });
+    expect(m.messages.mock.calls[0][0].where).toMatchObject({ id_conversation: { in: [44] } });
   });
 
   it('cannot be chosen by the caller', async () => {
     await ask('view=chat&idUser=luis&person=luis&email=luis@x.co');
-    expect(JSON.stringify(m.messages.mock.calls)).not.toContain('luis');
+    expect(JSON.stringify([m.messages.mock.calls, m.conversations.mock.calls])).not.toContain('luis');
   });
 
   it.each([
@@ -56,6 +59,7 @@ describe('who is asking', () => {
     ['an old message, or one of another conversation', () => m.message.mockResolvedValue(null)],
     ['a message without a person', () => m.message.mockResolvedValue({ userAuthor: null })],
     ['a person who left', () => m.message.mockResolvedValue(author({ isActive: false }))],
+    ['a person who is not a member', () => m.members.mockResolvedValue(0)],
     ['a supplier', () => m.message.mockResolvedValue(author({ role: 'supplier' }))],
     ['a direct chat of somebody else', () => m.gate.mockResolvedValue({ id: 70, kind: 'direct', idUser: 'luis' })],
   ])('%s gets the same 404', async (_name, change) => {
@@ -63,6 +67,26 @@ describe('who is asking', () => {
     for (const view of ['digest', 'chat', 'projects', 'project&idProject=5', 'messages', 'file&idFile=1']) expect((await ask(`view=${view}`)).status).toBe(404);
     expect(m.messages).not.toHaveBeenCalled();
     expect(m.projects).not.toHaveBeenCalled();
+  });
+
+  it('with open=1 only while the message waits, and never behind another author', async () => {
+    m.messages.mockResolvedValueOnce([{ id: 500, id_user_author: 'ana' }]);
+    expect((await ask('view=chat&open=1')).status).toBe(200);
+    for (const waiting of [[], [{ id: 499, id_user_author: 'ana' }], [{ id: 500, id_user_author: 'ana' }, { id: 498, id_user_author: 'luis' }]]) {
+      m.messages.mockResolvedValueOnce(waiting);
+      expect((await ask('view=chat&open=1')).status).toBe(404);
+    }
+  });
+
+  it('a pasted key does not travel, and a search has a limit', async () => {
+    const row = { id: 7, role: 'user', body: 'la clave es Azul-2026-x y el pedido 45', created_at: new Date(), id_conversation: 44, userAuthor: { name: 'Ana', email: 'a' }, agentAuthor: null, attachments: [] };
+    m.messages.mockResolvedValue([row]);
+    const text = JSON.stringify(await (await ask('view=chat')).json());
+    expect(text).not.toContain('Azul-2026-x');
+    expect(text).toContain('pedido 45');
+    m.raw.mockResolvedValue([{ id: 7, oldest: 3, looked: 4000 }]);
+    expect(await (await ask('view=chat&q=pedido%20100%25')).json()).toMatchObject({ next: 3 });
+    expect(JSON.stringify(m.raw.mock.calls[0][0].values)).toContain('100\\\\%');
   });
 
   it('needs a key', async () => {
@@ -92,7 +116,7 @@ describe('projects', () => {
 
   it('messages and files keep the same limit', async () => {
     await ask('view=messages&idThread=33');
-    expect(m.messages.mock.calls[0][0].where.conversation).toMatchObject({ kind: 'project', id: 33, project: { members: { some: { id_user: 'ana' } } } });
+    expect(m.conversations.mock.calls[0][0].where).toMatchObject({ kind: 'project', id: 33, project: { members: { some: { id_user: 'ana' } } } });
     await ask('view=file&idFile=4');
     expect(m.file.mock.calls[0][0].where.project).toMatchObject({ members: { some: { id_user: 'ana' } } });
   });

@@ -17,6 +17,9 @@ export const dynamic = 'force-dynamic';
  *   view=messages  [&idProject=3] [&idThread=9] [&q=] [&before=] messages of those projects
  *   view=file      &idFile=7                                     one file of those projects
  *
+ * `open=1`: only while the message waits for this agent, for the bridges that confirm at the end of the turn. `since=id` on the
+ * digest: only newer messages of the direct chat. A page of messages has `next`: the `before` of the older page, or null.
+ *
  * Every refusal is the same 404: it does not say if something exists.
  */
 export async function GET(request: NextRequest) {
@@ -29,15 +32,15 @@ export async function GET(request: NextRequest) {
       return Number.isInteger(n) && n > 0 ? n : null;
     };
     const missing = () => jsonNoStore({ error: 'No encontrado.' }, { status: 404 });
-    const person = await personOfTurn(agent, id('idConversation') ?? 0, id('idMessage') ?? 0);
+    const person = await personOfTurn(agent, id('idConversation') ?? 0, id('idMessage') ?? 0, query.get('open') === '1');
     if (!person) return missing();
     const text = (query.get('q') ?? '').trim().slice(0, 200);
 
     switch (query.get('view')) {
       case 'digest':
-        return jsonNoStore(await personDigest(agent, person));
+        return jsonNoStore(await personDigest(agent, person, id('since')));
       case 'chat':
-        return jsonNoStore({ messages: await personChat(agent, person, text, id('before')) });
+        return jsonNoStore(await personChat(agent, person, text, id('before')));
       case 'projects':
         return jsonNoStore({ projects: await personProjects(agent, person) });
       case 'project': {
@@ -45,7 +48,7 @@ export async function GET(request: NextRequest) {
         return project ? jsonNoStore({ project }) : missing();
       }
       case 'messages':
-        return jsonNoStore({ messages: await personProjectMessages(agent, person, { idProject: id('idProject'), idThread: id('idThread'), text, before: id('before') }) });
+        return jsonNoStore(await personProjectMessages(agent, person, { idProject: id('idProject'), idThread: id('idThread'), text, before: id('before') }));
       case 'file': {
         const file = await personProjectFile(agent, person, id('idFile') ?? 0);
         const content = file?.onedrive_item_id ? await downloadChatAttachment(file.onedrive_item_id) : null;
