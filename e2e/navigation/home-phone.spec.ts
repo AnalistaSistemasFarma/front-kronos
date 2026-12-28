@@ -27,8 +27,8 @@ const FEW = [
   group(1, 'Solicitudes', [['Mis solicitudes', '/process/custom-views'], ['Nueva solicitud', '/process/custom-views']]),
   group(2, 'Soporte', [['Mis casos', '/process/custom-views'], ['Crear un caso']]),
 ];
-const use = (id_subprocess: number, score: number) => ({ id_subprocess, id_process: Math.floor(id_subprocess / 100), score, count: score, lastAt: Date.now() });
-const USED = [use(1600, 30), use(500, 20), use(600, 90), use(2001, 9), use(1801, 8), use(301, 7), use(1701, 1)];
+const usage = (id_subprocess: number, score: number) => ({ id_subprocess, id_process: Math.floor(id_subprocess / 100), score, count: score, lastAt: Date.now() });
+const USED = [usage(1600, 30), usage(500, 20), usage(600, 90), usage(2001, 9), usage(1801, 8), usage(301, 7), usage(1701, 1)];
 const COURSE = { id: 1, courseId: 77, materialId: null, titulo: 'Buenas prácticas', material: null, mensaje: null, divulgadoAt: new Date().toISOString() }; // english-check-ignore: fields of the API
 
 interface Options {
@@ -177,6 +177,36 @@ test.describe('phone', () => {
     await open(page, { dark: true, palette: 'custom:#b4532a:#5c7a29' });
     await expect(page.getByTestId('home-pending-tasks')).toBeVisible();
     await shot(page, 'home-theme-dark');
+  });
+});
+
+test.describe('the pages behind the numbers', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const base = { id_company: 3, company: 'Nativa Pharma', created_at: '2026-12-20T15:00:00Z', description: 'Detalle', id_requester: 'u-2', name_requester: 'Persona Dos', assigned: 'Laura', process: 'Pagos', category: 'Finanzas' };
+
+  test('tasks: only the open ones, without the authorizations, and they can be shown', async ({ page }) => {
+    await open(page);
+    const task = (id: number, subject_request: string, id_status: number, is_authorization = 0) => ({ ...base, id, id_task: id, id_request_general: id, task: subject_request, subject_request, id_status, status_req: 1, status_task: id_status === 2 ? 'Resuelto' : 'Abierto', is_authorization });
+    await page.route('**/api/requests-general/request-assigned**', (r) => r.fulfill({ json: [] }));
+    await page.route('**/api/requests-general/activities-assigned**', (r) => r.fulfill({ json: [task(1, 'Tarea abierta', 4), task(2, 'Tarea resuelta', 2), task(3, 'Tarea de autorizar', 4, 1)] }));
+    await page.goto('/process/request-general/assigned-requests?type=tasks&pending=1');
+    const list = page.getByTestId('assigned-mobile-list');
+    await expect(list.getByText('Tarea abierta').first()).toBeVisible({ timeout: 60_000 });
+    await expect(list.getByText('Tarea resuelta')).toHaveCount(0);
+    await expect(list.getByText('Tarea de autorizar')).toHaveCount(0);
+    await page.getByTestId('without-authorizations').getByRole('button', { name: 'Mostrarlas' }).click();
+    await expect(list.getByText('Tarea de autorizar').first()).toBeVisible();
+  });
+
+  test('authorizations: only the pending ones', async ({ page }) => {
+    await open(page);
+    const row = (id: number, subject_request: string, id_status: number) => ({ ...base, id_task_request: id, id_request_general: id, id_status, resolution: null, date_resolution: null, task: 'Autorizar', type_authorization: 'Compras', subject_request, arrived_at: base.created_at, creator_request: 'Persona Dos' });
+    await page.route('**/api/authorization/authorization-activities**', (r) =>
+      r.fulfill({ json: r.request().url().includes('counts=1') ? { counts: { total: 2, pendientes: 1, autorizadas: 1, rechazadas: 0 } } : [row(1, 'Compra pendiente', 4), row(2, 'Compra autorizada', 2)] })
+    );
+    await page.goto('/process/authorization?pending=1');
+    await expect(page.getByText('Compra pendiente').first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText('Compra autorizada')).toHaveCount(0);
   });
 });
 
