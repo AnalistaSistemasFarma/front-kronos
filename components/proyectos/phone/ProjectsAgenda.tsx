@@ -1,9 +1,9 @@
 'use client';
 
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Loader, UnstyledButton } from '@mantine/core';
-import { IconBellOff, IconChevronDown, IconFlag } from '@tabler/icons-react';
+import { IconBellOff, IconFlag } from '@tabler/icons-react';
 import LogoPensando from '../../chat/LogoPensando';
 import { LineaEstadoAgente } from '../EstadoAgente';
 import { AGENDA_SORT, buildAgenda, isClosedProject, OVERDUE_PREVIEW, rowDateOf, rowStateOf } from '../../../lib/proyectos/portfolio-agenda';
@@ -14,7 +14,8 @@ import { fechaCortaIso, fechaLargaIso } from '../../../lib/proyectos/cronograma-
 import type { PortfolioSort } from '../../../lib/proyectos/priority-rules';
 import type { ProyectoResumenDto } from '../../../lib/proyectos/tipos';
 import { unreadIn, type UnreadSummary } from '../../../lib/proyectos/unread-summary';
-import css from './projectsPhone.module.css';
+import PhoneGroup from '../../ui/phone/PhoneGroup';
+import css from '../../ui/phone/phoneScreen.module.css';
 
 /** Archived projects come from their own request, made when the section opens or a search starts. */
 export interface ArchivedProjects {
@@ -141,36 +142,6 @@ function AgendaRow({
   );
 }
 
-/** Without `onToggle` the group is always open (while searching). */
-function CollapsibleGroup({ title, count, signals, open, onToggle, testId, children }: { title: string; count?: string; /** What happens inside, shown while collapsed. */ signals?: ReactNode; open: boolean; onToggle?: () => void; testId: string; children: ReactNode }) {
-  const id = useId();
-  if (!onToggle) {
-    return (
-      <section className={css.group} data-testid={testId}>
-        <h2 className={css.groupTitle}>
-          {title} {count && <span className={css.count}>{count}</span>}
-        </h2>
-        {children}
-      </section>
-    );
-  }
-  return (
-    <section className={css.group} data-testid={testId}>
-      <h2 className={css.groupHeading}>
-        <UnstyledButton className={css.groupToggle} onClick={onToggle} aria-expanded={open} aria-controls={id}>
-          <span>{title}</span>
-          {count && <span className={css.count}>{count}</span>}
-          {!open && signals}
-          <IconChevronDown size={20} stroke={1.8} className={css.chevron} aria-hidden />
-        </UnstyledButton>
-      </h2>
-      <div id={id} hidden={!open}>
-        {open && children}
-      </div>
-    </section>
-  );
-}
-
 /**
  * Projects panel on phones (2026-12-25, agenda chosen by the product owner): overdue projects, a line
  * for today and the next ones by month. Any other order shows a flat list. Closed and archived
@@ -268,7 +239,7 @@ export default function ProjectsAgenda({
       {!byDate && openProjects.map((p) => row(p, true))}
 
       {byDate && agenda.overdue.length > 0 && (
-        <CollapsibleGroup
+        <PhoneGroup
           title='Fecha vencida'
           count={String(agenda.overdue.length)}
           signals={signalsOf(agenda.overdue)}
@@ -283,7 +254,7 @@ export default function ProjectsAgenda({
               {!overdueAll && signalsOf(agenda.overdue.slice(OVERDUE_PREVIEW))}
             </UnstyledButton>
           )}
-        </CollapsibleGroup>
+        </PhoneGroup>
       )}
 
       {byDate && (agenda.overdue.length > 0 || agenda.months.length > 0) && (
@@ -327,7 +298,7 @@ export default function ProjectsAgenda({
 
       <div className={css.endGroups}>
         {agenda.closed.length > 0 && (
-          <CollapsibleGroup
+          <PhoneGroup
             title='Finalizados'
             count={finishedThisMonth > 0 ? `${agenda.closed.length} · ${finishedThisMonth} este mes` : String(agenda.closed.length)}
             signals={signalsOf(agenda.closed)}
@@ -336,9 +307,9 @@ export default function ProjectsAgenda({
             testId='agenda-closed'
           >
             {agenda.closed.map((p) => row(p, true))}
-          </CollapsibleGroup>
+          </PhoneGroup>
         )}
-        <CollapsibleGroup
+        <PhoneGroup
           title='Archivados'
           count={archived.status === 'ready' ? String(archived.projects.length) : undefined}
           open={searching || archivedOpen}
@@ -349,7 +320,7 @@ export default function ProjectsAgenda({
             <p className={css.note}>{narrowed ? 'Ningún archivado coincide' : 'No tiene proyectos archivados'}</p>
           )}
           {archived.projects.map((p) => row(p, true))}
-        </CollapsibleGroup>
+        </PhoneGroup>
         {archived.status === 'loading' && (
           <p className={css.note} role='status'>
             <Loader size={14} color='currentColor' /> {searching ? 'Buscando en los archivados…' : 'Cargando los archivados…'}

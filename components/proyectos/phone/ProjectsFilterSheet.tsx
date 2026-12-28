@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Drawer, MultiSelect, Select, TextInput, UnstyledButton } from '@mantine/core';
+import { Button, MultiSelect, Select, TextInput, UnstyledButton } from '@mantine/core';
 import {
   EMPTY_PORTFOLIO_FILTER,
   PROJECT_HEALTH_LABELS,
@@ -11,25 +11,12 @@ import {
 } from '../../../lib/proyectos/schedule-rules';
 import { PORTFOLIO_SORT_LABELS, PRIORITY_FILTER_VALUES, priorityFilterLabel, type PortfolioSort } from '../../../lib/proyectos/priority-rules';
 import type { PersonaAvatarDto } from '../../../lib/proyectos/tipos';
-import css from './projectsPhone.module.css';
+import PhoneChoices from '../../ui/phone/PhoneChoices';
+import PhoneSheet from '../../ui/phone/PhoneSheet';
+import css from '../../ui/phone/phoneScreen.module.css';
 
 const SORTS: PortfolioSort[] = ['end', 'priority', 'name', 'progress'];
 const HEALTHS: ProjectHealth[] = ['on_track', 'at_risk', 'delayed'];
-
-function Choices<V extends string>({ title, options, isOn, onPick }: { title: string; options: readonly { value: V; label: string }[]; isOn: (value: V) => boolean; onPick: (value: V) => void }) {
-  return (
-    <div role='group' aria-label={title}>
-      <h3 className={css.sheetTitle}>{title}</h3>
-      <div className={css.choices}>
-        {options.map((o) => (
-          <UnstyledButton key={o.value} className={css.choice} aria-pressed={isOn(o.value)} onClick={() => onPick(o.value)}>
-            {o.label}
-          </UnstyledButton>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 function toggled<V>(list: readonly V[] | undefined, value: V): V[] {
   const current = list ?? [];
@@ -59,30 +46,22 @@ export default function ProjectsFilterSheet({
   matches: number;
 }) {
   return (
-    <Drawer
-      opened={opened}
-      onClose={onClose}
-      position='bottom'
-      size='auto'
-      title='Filtrar y ordenar'
-      closeButtonProps={{ 'aria-label': 'Cerrar', size: 44 }}
-      classNames={{ content: css.sheet, header: css.sheetHeader, title: css.sheetHeading, body: css.sheetBody }}
-    >
+    <PhoneSheet opened={opened} onClose={onClose} title='Filtrar y ordenar'>
       <div className={css.sheetFields} data-testid='portafolio-filtros'>
-        <Choices title='Ordenar por' options={SORTS.map((value) => ({ value, label: PORTFOLIO_SORT_LABELS[value] }))} isOn={(v) => v === sort} onPick={onSortChange} />
-        <Choices
+        <PhoneChoices title='Ordenar por' options={SORTS.map((value) => ({ value, label: PORTFOLIO_SORT_LABELS[value] }))} isOn={(v) => v === sort} onPick={onSortChange} />
+        <PhoneChoices
           title='Prioridad'
           options={PRIORITY_FILTER_VALUES.map((value) => ({ value, label: priorityFilterLabel(value) }))}
           isOn={(v) => filter.priorities?.includes(v) ?? false}
           onPick={(v) => onChange({ ...filter, priorities: toggled(filter.priorities, v) })}
         />
-        <Choices
+        <PhoneChoices
           title='Avance frente al plan'
           options={HEALTHS.map((value) => ({ value, label: PROJECT_HEALTH_LABELS[value] }))}
           isOn={(v) => filter.healths?.includes(v) ?? false}
           onPick={(v) => onChange({ ...filter, healths: toggled(filter.healths, v) })}
         />
-        <Choices
+        <PhoneChoices
           title='Estado'
           options={PROJECT_STATUSES.map((value) => ({ value, label: PROJECT_STATUS_LABELS[value] }))}
           isOn={(v) => filter.statuses.includes(v)}
@@ -121,6 +100,6 @@ export default function ProjectsFilterSheet({
           {matches === 0 ? 'Ningún proyecto coincide' : matches === 1 ? 'Ver 1 proyecto' : `Ver ${matches} proyectos`}
         </UnstyledButton>
       </div>
-    </Drawer>
+    </PhoneSheet>
   );
 }
