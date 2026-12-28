@@ -2520,11 +2520,11 @@ function ViewRequestPage() {
 
   const typePanels = (
     <>
-      {/* Ventas: oferta en SAP (datos, cupo y cartera, mapa de relaciones y líneas), encima de la información de la solicitud. */}
+      {/* Sales: the offer in SAP (data, credit, relation map and lines), over the data of the request. */}
       <SalesOfferDetail requestId={request.id} mb='lg' />
       <PriceUpdateDetail requestId={request.id} mb='lg' />
 
-      {/* Compras: solicitud de compra en SAP (datos, anexos, trazabilidad, historial y líneas), a todo el ancho como Ventas. */}
+      {/* Purchases: the request in SAP (data, annexes, traceability, history and lines), full width like Sales. */}
       <PurchaseRequestDetail requestId={request.id} mb='lg' />
 
       {/* Pharmacovigilance: case status, emails and case history inside the request. */}
@@ -3107,7 +3107,7 @@ function ViewRequestPage() {
                                   String(orionFileIdParam || '') === fileId
                                 }
                                 onConverted={async () => {
-                                  // El PDF nuevo sale debajo del Word: adjuntos + estado de firma.
+                                  // The new PDF shows under the Word file: attachments and signature state.
                                   await Promise.all([fetchFolderContents(), fetchFormValues(request.id)]);
                                   refreshAttachmentsAfterUpload();
                                 }}
@@ -3297,7 +3297,7 @@ function ViewRequestPage() {
                   </ScrollArea.Autosize>
                 )}
 
-                {/* Tarea «Plantilla de documento» (modo revisar): generar / editar y emitir. */}
+                {/* Document template task (review mode): generate, edit and issue. */}
                 <DocTemplateTaskActions requestId={Number(request?.id) || null} onEmitted={refreshAttachmentsAfterUpload} />
                 <FileUpload
                   ticketId={request.id}
