@@ -4,6 +4,7 @@ import { authOptions } from '../../../auth/[...nextauth]/route';
 import { withMssqlPool } from '@/lib/mssqlPool';
 import {
   decideOrionReview,
+  editOrionReviewValidators,
   getOrionReviewInfo,
   resubmitOrionReview,
   setOrionReviewMode,
@@ -56,6 +57,7 @@ export async function GET(req: Request) {
  * POST /api/integrations/orion/review
  * { action: 'submit' | 'approve' | 'return' | 'resubmit' | 'set-mode', requestId, fileId, ... }
  * submit/resubmit: validatorIds = validadores del documento en orden de aprobación.
+ * edit-validators: validatorIds = the full new list, in order (preparer or leader of the flow).
  * set-mode: skipValidation = true (sin validación) | false (con validación).
  */
 export async function POST(req: Request) {
@@ -91,6 +93,14 @@ export async function POST(req: Request) {
             fileId,
             fileName: typeof body.fileName === 'string' ? body.fileName : null,
             skipValidation: body.skipValidation === true,
+            actor,
+            isAdmin,
+          });
+        case 'edit-validators':
+          return editOrionReviewValidators(pool, {
+            requestId,
+            fileId,
+            validatorIds: body.validatorIds,
             actor,
             isAdmin,
           });

@@ -178,6 +178,74 @@ export function approvalsForCorrectedVersion(
   });
 }
 
+function validatorKey(a: { userId?: string | null; email: string }): string {
+  return String(a.userId ?? '').trim() || a.email.trim().toLowerCase();
+}
+
+/**
+ * People who can be on the list when it is edited: the flow validators plus the ones the document
+ * already has. Someone no longer enabled in the flow is not dropped just because the list was saved.
+ */
+export function editableValidatorPool(
+  flowValidators: OrionReviewValidator[],
+  review?: OrionReviewState | null
+): OrionReviewValidator[] {
+  const known = new Set(flowValidators.map((v) => v.userId));
+  const extra = (review?.approvals ?? []).flatMap((a) => {
+    const userId = String(a.userId ?? '').trim();
+    if (!userId || known.has(userId)) return [];
+    return [{ userId, email: a.email, name: a.name ?? null, jobTitle: a.jobTitle ?? null, order: a.order }];
+  });
+  return [...flowValidators, ...extra];
+}
+
+/** New list of validators: whoever stays keeps the decision, whoever enters is pending. */
+export function replaceReviewApprovals(
+  current: OrionReviewApproval[],
+  validators: OrionReviewValidator[]
+): { approvals: OrionReviewApproval[]; added: OrionReviewApproval[]; removed: OrionReviewApproval[] } {
+  const previous = new Map(current.map((a) => [validatorKey(a), a]));
+  const added: OrionReviewApproval[] = [];
+  const approvals = validators.map((v, index) => {
+    const order = index + 1;
+    const kept = previous.get(validatorKey(v));
+    if (kept) return { ...kept, order };
+    const fresh = { ...buildPendingApprovals([v])[0], order };
+    added.push(fresh);
+    return fresh;
+  });
+  const keptKeys = new Set(approvals.map(validatorKey));
+  return { approvals, added, removed: current.filter((a) => !keptKeys.has(validatorKey(a))) };
+}
+
+/**
+ * Edits the validators of a PDF that is in validation, returned or already approved (2026-12-28,
+ * Juan Fonseca). Adding someone to an approved PDF reopens the validation only for that person.
+ * A returned PDF stays returned: the corrected version is still required.
+ */
+export function editReviewValidators(
+  review: OrionReviewState,
+  validators: OrionReviewValidator[],
+  at: string
+): { review: OrionReviewState; added: OrionReviewApproval[]; removed: OrionReviewApproval[] } {
+  const { approvals, added, removed } = replaceReviewApprovals(review.approvals, validators);
+  // With a new validator the PDF has its own validation: it no longer just inherits the one of the
+  // Word, so a correction asked by that person cannot be approved by uploading another version.
+  const base = added.length > 0 ? { ...review, source: null, sourceVersionLabel: null } : review;
+  if (review.status === 'DEVUELTO_CORRECCION') return { review: { ...base, approvals }, added, removed };
+  const allApproved = approvals.every((a) => a.decision === 'APROBADO');
+  return {
+    review: {
+      ...base,
+      approvals,
+      status: allApproved ? 'APROBADO' : 'EN_VALIDACION',
+      approvedAt: allApproved ? review.approvedAt ?? at : null,
+    },
+    added,
+    removed,
+  };
+}
+
 export function completedApprovals(review?: OrionReviewState | null): OrionReviewApproval[] {
   return (review?.approvals ?? [])
     .filter((a) => a.decision === 'APROBADO')
