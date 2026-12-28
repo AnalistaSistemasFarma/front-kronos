@@ -131,6 +131,15 @@ test('after a compaction the whole context goes again', async () => {
   assert.match(t.runs[1].prompt, /Naranja/);
 });
 
+test('after /compact of the person, the whole context goes again', async () => {
+  const t = setup({ events: (n) => (n === 2 ? [{ type: 'system', subtype: 'compact_boundary' }] : []) });
+  await t.send(say(1, ANA));
+  await t.send(say(2, ANA, '/compact'));
+  assert.equal(t.runs[1].prompt, '/compact');
+  await t.send(say(3, ANA));
+  assert.match(t.runs[2].prompt, /Naranja/);
+});
+
 test('a second member never gets the session or the context of the first', async () => {
   const t = setup();
   await t.send(say(1, ANA));

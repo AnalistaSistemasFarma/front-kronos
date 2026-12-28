@@ -936,7 +936,8 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
       }
 
       estado.markSeen(idConversation, viewer, { upTo: Math.max(0, ...ids), own: published });
-      if (r.resultado?.ok && !nativo) person.done({ compacted });
+      // A native command carries no digest, but /compact also takes the earlier one out of the session.
+      if (r.resultado?.ok && (compacted || !nativo)) person.done({ compacted });
 
       const fin = new Date();
       // Lo que hizo cada subagente: a SynerLink (sección Equipo) y a consumo.jsonl.
