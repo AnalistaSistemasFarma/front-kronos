@@ -168,6 +168,28 @@ test.describe('Settings window on phones', () => {
       expect(body).toContain('https://example.com/photo.png');
     });
 
+    test('tells a signature service that is not enabled from one that is down', async ({ page }) => {
+      const dialog = await openSettings(page);
+      const answer = { disponible: false, hasSignature: false, dataUrl: null, method: null }; // english-check-ignore: field names of the API
+      const notEnabled = dialog.getByText('La firma no está habilitada en esta instalación.');
+      const down = dialog.getByText(/no responde en este momento/);
+      const openSignature = async (configured: boolean) => {
+        await page.route('**/api/firma-gss/mi-firma', (r) => r.fulfill({ json: { ...answer, configured } }));
+        await dialog.getByRole('button', { name: 'Cuenta', exact: true }).tap();
+        await dialog.getByRole('button', { name: 'Mi firma', exact: true }).tap();
+      };
+      await openSignature(false);
+      await expect(notEnabled).toBeVisible();
+      await expect(down).toHaveCount(0);
+      if (SHOTS) {
+        mkdirSync(SHOTS, { recursive: true });
+        await page.screenshot({ path: `${SHOTS}/signature-not-enabled.png` });
+      }
+      await openSignature(true);
+      await expect(down).toBeVisible();
+      await expect(notEnabled).toHaveCount(0);
+    });
+
     test('with the keyboard open the save button can be scrolled above it', async ({ page }) => {
       const dialog = await openSettings(page);
       await dialog.getByRole('button', { name: 'Seguridad', exact: true }).tap();
