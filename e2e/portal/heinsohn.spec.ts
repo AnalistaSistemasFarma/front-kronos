@@ -67,7 +67,7 @@ test.describe('Portal TH · HEINSOHN NÓMINA', () => {
     }
     if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/111-heinsohn-ventana.png` });
     // Pulsar una empresa abre una pestaña nueva con SU enlace (la navegación externa se intercepta).
-    await page.route('https://portal.heinsohn.com.co/**', (r) => r.fulfill({ contentType: 'text/html', body: '<h1>Heinsohn</h1>' }));
+    await page.context().route('https://portal.heinsohn.com.co/**', (r) => r.fulfill({ contentType: 'text/html', body: '<h1>Heinsohn</h1>' }));
     const [nueva] = await Promise.all([page.context().waitForEvent('page'), ventana.getByRole('link', { name: 'GROUP SHARED SERVICES SAS' }).click()]);
     await nueva.waitForLoadState('domcontentloaded');
     expect(nueva.url()).toBe('https://portal.heinsohn.com.co/?domain=gss.com');
