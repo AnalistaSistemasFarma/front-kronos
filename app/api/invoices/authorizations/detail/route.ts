@@ -106,6 +106,8 @@ export async function GET(request: NextRequest) {
             createdBy: draft.U_SEND_UserName ?? null,
             comments: draft.Comments ?? '',
             approverComment: draft.U_SEND_InterComments ?? '',
+            approvalTrace: draft.U_SEND_Transability ?? '',
+            rejectionReason: draft.U_Motivo_Can_Solicitud ?? '', // english-check-ignore: SAP field name
             currency: draft.DocCurrency ?? '',
             rate: draft.DocRate ?? null,
             vatSum: Number(draft.VatSum ?? 0),

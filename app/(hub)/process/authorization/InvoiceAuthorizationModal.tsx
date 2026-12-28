@@ -54,6 +54,9 @@ interface Detail {
     createdBy: string | null;
     comments: string;
     approverComment: string;
+    /** Date, time, person and comment of the authorization, written by SynerLink or SAPSEND. */
+    approvalTrace: string;
+    rejectionReason: string;
     currency: string;
     rate: number | null;
     vatSum: number;
@@ -169,6 +172,8 @@ export default function InvoiceAuthorizationModal({
   const approverComment = inv?.approverComment.trim() ?? '';
   // An invoice without order stores the same text in both fields.
   const documentComment = inv && inv.comments.trim() !== approverComment ? inv.comments.trim() : '';
+  const approvalTrace = inv?.approvalTrace.trim() ?? '';
+  const rejectionReason = inv?.rejectionReason.trim() ?? '';
   const fileUrl = (line: number, download = false) =>
     target
       ? `/api/invoices/authorizations/detail?companyId=${target.companyId}&docEntry=${target.docEntry}&line=${line}${download ? '&download=1' : ''}`
@@ -248,6 +253,20 @@ export default function InvoiceAuthorizationModal({
             <Alert color='blue' variant='light' radius='md' title='Comentario para el autorizador'>
               <Text size='sm' style={{ whiteSpace: 'pre-wrap' }}>
                 {approverComment}
+              </Text>
+            </Alert>
+          ) : null}
+          {approvalTrace ? (
+            <Alert color='green' variant='light' radius='md' title='Comentarios de aprobación'>
+              <Text size='sm' style={{ whiteSpace: 'pre-wrap' }}>
+                {approvalTrace}
+              </Text>
+            </Alert>
+          ) : null}
+          {rejectionReason ? (
+            <Alert color='red' variant='light' radius='md' title='Motivo de no autorización'>
+              <Text size='sm' style={{ whiteSpace: 'pre-wrap' }}>
+                {rejectionReason}
               </Text>
             </Alert>
           ) : null}
