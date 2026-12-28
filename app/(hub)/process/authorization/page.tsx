@@ -86,6 +86,8 @@ import {
   authorizationPreviewPdfUrl,
   warmAuthorizationPreviewPdf,
 } from '../../../../lib/authorization/previewPdf';
+import { AUTHORIZED, REJECTED, saveAuthorizationDecision, type DecisionStatus } from '../../../../lib/authorization/decision';
+import { AuthorizeDialog, RejectDialog } from '../../../../components/authorization/AuthorizationDialogs';
 import { formatDbDateTime } from '../../../../lib/dbDate';
 import { brandText } from '../../../../lib/brand/config';
 
@@ -261,13 +263,6 @@ function saveAuthorizationListState(state: AuthorizationListState): void {
     /* sin espacio o modo privado */
   }
 }
-
-const QUICK_REJECT_REASONS = [
-  'Falta soporte documental',
-  'Información incompleta',
-  'Valores o datos por corregir',
-  'No corresponde al presupuesto',
-];
 
 function StatusPill({
   status,
@@ -953,35 +948,8 @@ function AuthorizationBoard() {
     const targetIds = (): number[] =>
         actionTarget !== null ? [actionTarget] : Array.from(selectedIds);
 
-    const updateActivityStatus = async (
-        taskId: number,
-        idStatus: number,
-        resolution: string | null
-    ): Promise<{ ok: boolean; error?: string }> => {
-        try {
-            const response = await fetch('/api/requests-general/update-activities', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    id: taskId,
-                    id_status: idStatus,
-                    id_assigned: userId,
-                    resolution,
-                }),
-            });
-            const data = await response.json().catch(() => ({}));
-            if (!response.ok) {
-                return {
-                    ok: false,
-                    error: typeof data.error === 'string' ? data.error : `Error ${response.status}`,
-                };
-            }
-            return { ok: true };
-        } catch (e) {
-            console.error('Error updating activity', taskId, e);
-            return { ok: false, error: 'Error de red al autorizar' };
-        }
-    };
+    const updateActivityStatus = (taskId: number, idStatus: DecisionStatus, resolution: string | null) =>
+        saveAuthorizationDecision({ taskId, status: idStatus, userId, resolution });
 
     const isFirmaAuthorizationRow = (row: AuthorizationRequest) =>
         isFirmaAuthorizationItem({
@@ -1247,7 +1215,7 @@ function AuthorizationBoard() {
                         }
                     }
 
-                    const updated = await updateActivityStatus(row.id, 2, null);
+                    const updated = await updateActivityStatus(row.id, AUTHORIZED, null);
                     return {
                         ok: updated.ok,
                         error: updated.error,
@@ -1369,7 +1337,7 @@ function AuthorizationBoard() {
                         ? returnDraftReview(row, reason)
                         : row && isReviewRow(row)
                           ? decideReview(row, 'return', reason)
-                          : updateActivityStatus(id, 3, reason);
+                          : updateActivityStatus(id, REJECTED, reason);
                 })
             );
             const ok = results.filter((r) => r.ok).length;
@@ -2233,179 +2201,29 @@ function AuthorizationBoard() {
                 </div>
             )}
 
-            {/* Approval modal */}
-            <Modal
+            <AuthorizeDialog
                 opened={authorizeModalOpened}
                 onClose={() => setAuthorizeModalOpened(false)}
-                title='Confirmar autorización'
-                radius='lg'
-                centered
-            >
-                <Stack gap='md'>
-                <Group gap='sm' wrap='nowrap'>
-                    <ThemeIcon variant='light' color='green' size={44} radius='xl'>
-                    <IconThumbUp size={22} />
-                    </ThemeIcon>
-                    <div>
-                        <Text fw={600} size='md'>
-                            ¿Deseas autorizar{' '}
-                            {actionCount === 1
-                                ? 'esta solicitud'
-                                : `${actionCount} solicitudes`}
-                            ?
-                        </Text>
-                        <Text size='xs' c='dimmed'>
-                            La decisión quedará registrada de inmediato en el historial.
-                        </Text>
-                    </div>
-                </Group>
+                count={actionCount}
+                rows={actionTargetRows}
+                signsDocument={authorizeSignsDocument}
+                closeDisabled={actionSubmitting || Boolean(openingSignDocument)}
+                loading={actionSubmitting || Boolean(openingSignDocument)}
+                onConfirm={() => void confirmAuthorize()}
+            />
 
-                {actionTargetRows.length > 0 && (
-                    <div className={styles.modalPreviewList}>
-                        {actionTargetRows.slice(0, 5).map((r) => (
-                            <div key={r.id} className={styles.modalPreviewItem}>
-                                <Text size='xs' fw={700} c='blue' style={{ flexShrink: 0 }}>
-                                    #{r.id_request_general}
-                                </Text>
-                                <Text size='xs' lineClamp={1} style={{ minWidth: 0 }}>
-                                    {r.subject}
-                                </Text>
-                                <Text size='xs' c='dimmed' ml='auto' style={{ flexShrink: 0 }}>
-                                    {r.company}
-                                </Text>
-                            </div>
-                        ))}
-                        {actionTargetRows.length > 5 && (
-                            <Text size='xs' c='dimmed' ta='center'>
-                                y {actionTargetRows.length - 5} solicitud(es) más…
-                            </Text>
-                        )}
-                    </div>
-                )}
-
-                {authorizeSignsDocument && (
-                    <Alert color='violet' variant='light' radius='md' icon={<IconFileText size={16} />}>
-                        <Text size='xs'>
-                            Al autorizar se firma el documento con su firma y sus datos del sello
-                            (Mi perfil → Mi firma). Si le falta alguno (cédula, cargo) o el documento
-                            exige huella, se le pedirá antes de firmar.
-                        </Text>
-                    </Alert>
-                )}
-
-                <Group justify='flex-end' mt='xs'>
-                    <Button
-                        variant='default'
-                        radius='xl'
-                        onClick={() => setAuthorizeModalOpened(false)}
-                        disabled={actionSubmitting || Boolean(openingSignDocument)}
-                    >
-                    Cancelar
-                    </Button>
-                    <Button
-                        color='green'
-                        radius='xl'
-                        leftSection={<IconCheck size={16} />}
-                        onClick={() => void confirmAuthorize()}
-                        loading={actionSubmitting || Boolean(openingSignDocument)}
-                    >
-                    {authorizeSignsDocument ? 'Autorizar y firmar' : 'Autorizar'}
-                    </Button>
-                </Group>
-                </Stack>
-            </Modal>
-
-            {/* Rejection modal (required reason and quick chips) */}
-            <Modal
+            <RejectDialog
                 opened={rejectModalOpened}
                 onClose={() => setRejectModalOpened(false)}
-                title={`Rechazar ${actionCount} solicitud${actionCount !== 1 ? 'es' : ''}`}
-                radius='lg'
-                centered
-            >
-                <Stack gap='md'>
-                <Group gap='sm' wrap='nowrap'>
-                    <ThemeIcon variant='light' color='red' size={44} radius='xl'>
-                        <IconThumbDown size={22} />
-                    </ThemeIcon>
-                    <Text size='sm' c='dimmed'>
-                        Indica el motivo del rechazo. Esta información será visible para el solicitante.
-                    </Text>
-                </Group>
-
-                {actionTargetRows.length > 0 && (
-                    <div className={styles.modalPreviewList}>
-                        {actionTargetRows.slice(0, 4).map((r) => (
-                            <div key={r.id} className={styles.modalPreviewItem}>
-                                <Text size='xs' fw={700} c='red' style={{ flexShrink: 0 }}>
-                                    #{r.id_request_general}
-                                </Text>
-                                <Text size='xs' lineClamp={1} style={{ minWidth: 0 }}>
-                                    {r.subject}
-                                </Text>
-                            </div>
-                        ))}
-                        {actionTargetRows.length > 4 && (
-                            <Text size='xs' c='dimmed' ta='center'>
-                                y {actionTargetRows.length - 4} solicitud(es) más…
-                            </Text>
-                        )}
-                    </div>
-                )}
-
-                <div>
-                    <Text size='xs' fw={600} c='dimmed' mb={6}>
-                        Motivos frecuentes
-                    </Text>
-                    <div className={styles.reasonChipRow}>
-                        {QUICK_REJECT_REASONS.map((chip) => (
-                            <button
-                                key={chip}
-                                type='button'
-                                className={styles.reasonChip}
-                                onClick={() => {
-                                    setRejectReason((prev) =>
-                                        prev.trim() ? `${prev.trim()}. ${chip}` : chip
-                                    );
-                                    if (rejectReasonError) setRejectReasonError(false);
-                                }}
-                            >
-                                + {chip}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-
-                <Textarea
-                    label='Motivo del rechazo'
-                    placeholder='Escribe el motivo...'
-                    radius='md'
-                    required
-                    minRows={3}
-                    autosize
-                    value={rejectReason}
-                    error={rejectReasonError ? 'El motivo es obligatorio' : undefined}
-                    onChange={(e) => {
-                    setRejectReason(e.currentTarget.value);
-                    if (rejectReasonError) setRejectReasonError(false);
-                    }}
-                />
-                <Group justify='flex-end'>
-                    <Button variant='default' radius='xl' onClick={() => setRejectModalOpened(false)}>
-                    Cancelar
-                    </Button>
-                    <Button
-                        color='red'
-                        radius='xl'
-                        leftSection={<IconX size={16} />}
-                        onClick={confirmReject}
-                        loading={actionSubmitting}
-                    >
-                    Rechazar
-                    </Button>
-                </Group>
-                </Stack>
-            </Modal>
+                count={actionCount}
+                rows={actionTargetRows}
+                reason={rejectReason}
+                onReason={setRejectReason}
+                error={rejectReasonError}
+                onError={setRejectReasonError}
+                loading={actionSubmitting}
+                onConfirm={() => void confirmReject()}
+            />
 
             {/* HUD cristalino animado tras acciones */}
             <ActionFeedbackHud hud={actionHud} onDismiss={dismissHud} />
