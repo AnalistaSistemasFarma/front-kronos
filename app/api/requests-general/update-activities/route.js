@@ -15,6 +15,7 @@ import { closeRequestGeneral } from '../../../../lib/workflow/closeRequestGenera
 import { resolveSessionUser } from '../../../../lib/chat/http';
 import { authorizationDecisionBlock } from '../../../../lib/request-general/workload';
 import { orionInternalTaskSql } from '../../../../lib/orion/internalTasks';
+import { forgetPendingCounts } from '../../../../lib/home/pendingCountsCache';
 import { closeOpenTasksOnReturn, openSlaPause } from '../../../../lib/requests-general/returnedTasks.js';
 
 export async function POST(req) {
@@ -271,6 +272,8 @@ export async function POST(req) {
       }
 
       await transaction.commit();
+      // The home page counts again for who had the task and for who resolved it.
+      forgetPendingCounts(id_assigned, prevRow?.id_assigned, executorId);
       console.log(`${TAG} 3) UPDATE + commit OK. Tarea ${id} pasó a estado ${id_status}.`);
 
       const prevStatus = prevRow?.id_status ?? null;

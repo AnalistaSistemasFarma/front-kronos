@@ -70,7 +70,8 @@ async function open(page: Page, content: Content, dark = false, palette = USER.t
     if (pathname === '/api/auth/session') return r.fulfill({ json: { user: { ...USER, themePalette: palette, colorScheme: scheme }, expires: '2099-01-01T00:00:00Z' } });
     return pathname in data ? r.fulfill({ json: data[pathname] }) : r.fulfill({ status: 404, json: {} });
   });
-  await page.goto('/process');
+  // Not the home page: there the pending courses are in the page, not in the header.
+  await page.goto('/process/chat');
   // Last icon to arrive: with it the header has all of them.
   await expect(page.getByTestId('header-formacion')).toBeVisible();
 }
