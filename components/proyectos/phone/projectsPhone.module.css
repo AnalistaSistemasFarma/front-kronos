@@ -73,6 +73,17 @@
 }
 
 /* ---- Agenda ---- */
+.more {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.working {
+  display: inline-flex;
+  flex: none;
+}
+
 .group + .group,
 .today + .group {
   margin-top: 8px;

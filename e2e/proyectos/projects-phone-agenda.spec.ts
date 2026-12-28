@@ -73,7 +73,26 @@ const MANY = [
 ];
 const ARCHIVED = [{ ...project(50, 'Portal antiguo', { end: -200, health: 'delayed' }), archived: true }];
 
-async function open(page: Page, projects: ReturnType<typeof project>[], { dark = false, query = '', archivedFails = false, palette = 'gss' } = {}) {
+const UNREAD = [
+  { idProject: 1, idConversation: 28, noLeidos: 1 },
+  { idProject: 1, idConversation: 29, noLeidos: 2 },
+  { idProject: 3, idConversation: 30, noLeidos: 1 },
+];
+/** An assistant that works now in a project. */
+const working = (idProject: number) => ({
+  idConversation: idProject * 10,
+  idProject,
+  projectName: 'x',
+  conversationTitle: 'x',
+  agent: AGENT,
+  state: 'tool',
+  label: null,
+  tasks: [],
+  updatedAt: new Date().toISOString(),
+});
+
+async function open(page: Page, projects: ReturnType<typeof project>[], { dark = false, query = '', archivedFails = false, palette = 'gss', unread = UNREAD, unreadTotal = unread.length } = {}) {
+  let unreadNow = { noLeidos: unreadTotal, mensajes: 9, items: unread };
   const requests: string[] = [];
   const theme = { colorScheme: dark ? 'dark' : 'light', themePalette: palette };
   await page.addInitScript((t) => {
@@ -88,19 +107,14 @@ async function open(page: Page, projects: ReturnType<typeof project>[], { dark =
   await page.route('**/api/meetings/recent', (r) => r.fulfill({ json: { enabled: true, meetings: [] } }));
   await page.route('**/api/proyectos/permisos-agentes', (r) => r.fulfill({ json: { catalogAdmin: true } }));
   await page.route('**/api/proyectos/configuracion', (r) => r.fulfill({ json: { companies: COMPANIES } }));
-  await page.route(/\/api\/proyectos\/no-leidos/, (r) =>
-    r.fulfill({
-      json: {
-        noLeidos: 2,
-        mensajes: 4,
-        items: [
-          { idProject: 1, noLeidos: 1 },
-          { idProject: 1, noLeidos: 2 },
-          { idProject: 3, noLeidos: 1 },
-        ],
-      },
-    })
-  );
+  await page.route(/\/api\/proyectos\/no-leidos/, (r) => {
+    if (r.request().method() === 'POST') {
+      requests.push('read-all');
+      unreadNow = { noLeidos: 0, mensajes: 0, items: [] };
+      return r.fulfill({ json: { ok: true } });
+    }
+    return r.fulfill({ json: unreadNow });
+  });
   await page.route(/\/api\/proyectos(\?|$)/, (r) => {
     const archived = r.request().url().includes('archivados=1');
     requests.push(archived ? 'archived' : 'active');
@@ -137,7 +151,7 @@ test.describe('phone', () => {
       expect(names.map((name) => name.trim())).toEqual([1, 2, 3, 4, 5, 6, 7].map((id) => FEW[id - 1].name));
       await expect(rows(page).nth(0)).toContainText('12 días de atraso');
       await expect(rows(page).nth(0).getByRole('img', { name: 'Prioridad crítica' })).toBeVisible();
-      await expect(rows(page).nth(0)).toContainText('3 mensajes sin leer');
+      await expect(rows(page).nth(0)).toContainText('2 conversaciones con mensajes nuevos');
       await expect(rows(page).nth(4)).toContainText('Fecha sugerida');
       // Without an end date: its own group, no date and no invented delay.
       const noDate = page.getByTestId('agenda-no-date');
@@ -161,7 +175,7 @@ test.describe('phone', () => {
 
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.getByTestId('projects-options').click();
-      for (const name of ['Filtrar y ordenar', 'Ver línea de tiempo', 'Descargar en PDF', 'Descargar en Excel', 'Repositorios', 'Configuración']) {
+      for (const name of ['Marcar todo como leído', 'Filtrar y ordenar', 'Ver línea de tiempo', 'Descargar en PDF', 'Descargar en Excel', 'Repositorios', 'Configuración']) {
         await expect(page.getByRole('menuitem', { name })).toBeVisible();
       }
       await shot(page, `options-${mode}`);
@@ -194,6 +208,45 @@ test.describe('phone', () => {
     await expect(overdue.getByRole('button', { name: /Fecha vencida/ })).toHaveAttribute('aria-expanded', 'false');
     await expect(overdue.getByTestId('proyecto-tarjeta')).toHaveCount(0);
     await shot(page, 'many-collapsed-dark');
+  });
+
+  test('collapsed groups say what is new and who works, and the sum is the number of the tab', async ({ page }) => {
+    const projects = [...MANY, FEW[7]].map((p) => ([110, 100, 8].includes(p.idProject) ? { ...p, trabajando: [working(p.idProject)] } : p));
+    // 115 is among the first five overdue; 100 and 101 are behind «Ver los 16»; 8 is finished.
+    const unread = [115, 100, 100, 101, 8, 200].map((idProject, i) => ({ idProject, idConversation: 500 + i, noLeidos: 7 }));
+    const requests = await open(page, projects, { dark: true, unread });
+    const tab = page.getByTestId('phone-tab-bar').getByTestId('header-proyectos');
+    await expect(tab).toContainText('6');
+    const overdue = page.getByTestId('agenda-overdue');
+    const more = overdue.getByRole('button', { name: /Ver los 16/ });
+    await expect(more).toContainText('3 conversaciones con mensajes nuevos');
+    await expect(more.getByTestId('agenda-working')).toBeVisible();
+    await shot(page, 'signals-more-dark');
+    const title = overdue.getByRole('button', { name: /Fecha vencida/ });
+    await expect(title).not.toContainText('mensajes nuevos');
+    await title.click();
+    await expect(title).toContainText('4 conversaciones con mensajes nuevos');
+    await expect(title.getByTestId('agenda-working')).toBeVisible();
+    const closed = page.getByTestId('agenda-closed');
+    await expect(closed).toContainText('1 conversación con mensajes nuevos');
+    await expect(closed.getByTestId('agenda-working')).toBeVisible();
+    await shot(page, 'signals-collapsed-dark');
+
+    await page.getByTestId('projects-options').click();
+    await page.getByRole('menuitem', { name: 'Marcar todo como leído' }).click();
+    await expect(title).not.toContainText('mensajes nuevos');
+    expect(requests).toContain('read-all');
+    await expect(tab).not.toContainText('6');
+    await page.getByTestId('projects-options').click();
+    await expect(page.getByRole('menuitem', { name: 'Filtrar y ordenar' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Marcar todo como leído' })).toHaveCount(0);
+  });
+
+  test('an incomplete detail never contradicts the tab', async ({ page }) => {
+    await open(page, FEW, { unreadTotal: 34 });
+    await expect(page.getByTestId('agenda-more-unread')).toHaveText('Hay 31 conversaciones más con mensajes nuevos');
+    await expect(rows(page).first()).toContainText('2+');
+    await shot(page, 'unread-partial-light');
   });
 
   test('another order shows a flat list, and links keep working', async ({ page }) => {
@@ -263,7 +316,10 @@ test.describe('phone', () => {
       members: [{ ...LEAD, email: 'persona@example.com', role: 'owner' }],
       files: [],
       folders: [],
-      conversations: [{ id: 28, title: 'Inicio', createdAt: `${day(-80)}T15:00:00Z`, lastMessageAt: `${bogotaToday}T05:05:00Z`, agent: AGENT, createdBy: LEAD, soloLectura: null, agentStatus: null }], // english-check-ignore: legacy API fields
+      conversations: [
+        { id: 28, title: 'Inicio', createdAt: `${day(-80)}T15:00:00Z`, lastMessageAt: `${bogotaToday}T05:05:00Z`, agent: AGENT, createdBy: LEAD, soloLectura: null, agentStatus: null }, // english-check-ignore: legacy API fields
+        { id: 40, title: 'Compras', createdAt: `${day(-80)}T15:00:00Z`, lastMessageAt: `${day(-3)}T15:00:00Z`, agent: AGENT, createdBy: LEAD, soloLectura: null, agentStatus: null }, // english-check-ignore: legacy API fields
+      ],
       links: { emails: [], requests: [] },
       teamCount: 0,
     };
@@ -278,6 +334,11 @@ test.describe('phone', () => {
     await page.goto('/process/proyectos/1?seccion=detalles');
     // The last message is newer than the project update.
     await expect(page.getByTestId('project-last-activity')).toContainText('12:05');
+    await page.goto('/process/proyectos/1');
+    const conversations = page.getByTestId('proyecto-conversacion');
+    await expect(conversations.filter({ hasText: 'Inicio' }).getByTestId('conversation-unread')).toHaveText('1 nuevo');
+    await expect(conversations.filter({ hasText: 'Compras' }).getByTestId('conversation-unread')).toHaveCount(0);
+    await shot(page, 'project-unread-light');
     await page.goto('/process/proyectos/1?seccion=cronograma');
     await page.getByTestId('proyecto-prioridad-menu').first().click();
     await shot(page, 'project-priority-light');

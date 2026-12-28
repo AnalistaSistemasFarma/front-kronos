@@ -4,6 +4,7 @@ import { useId, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Loader, UnstyledButton } from '@mantine/core';
 import { IconBellOff, IconChevronDown, IconFlag } from '@tabler/icons-react';
+import LogoPensando from '../../chat/LogoPensando';
 import { LineaEstadoAgente } from '../EstadoAgente';
 import { AGENDA_SORT, buildAgenda, isClosedProject, OVERDUE_PREVIEW, rowDateOf, rowStateOf } from '../../../lib/proyectos/portfolio-agenda';
 import { readOverduePref, writeOverduePref, type OverduePref } from '../../../lib/proyectos/portfolio-prefs';
@@ -12,6 +13,7 @@ import type { EstadoAgenteProyectoDto } from '../../../lib/proyectos/estado-agen
 import { fechaCortaIso, fechaLargaIso } from '../../../lib/proyectos/cronograma-rules';
 import type { PortfolioSort } from '../../../lib/proyectos/priority-rules';
 import type { ProyectoResumenDto } from '../../../lib/proyectos/tipos';
+import { unreadIn, type UnreadSummary } from '../../../lib/proyectos/unread-summary';
 import css from './projectsPhone.module.css';
 
 /** Archived projects come from their own request, made when the section opens or a search starts. */
@@ -19,6 +21,17 @@ export interface ArchivedProjects {
   status: 'idle' | 'loading' | 'ready' | 'error';
   /** Already filtered and searched. */
   projects: ProyectoResumenDto[];
+}
+
+/** Conversations with new messages, like the number of the tab. With an incomplete detail it is a minimum. */
+function UnreadBadge({ count, atLeast }: { count: number; atLeast: boolean }) {
+  if (count === 0) return null;
+  return (
+    <span className={css.unread}>
+      {count > 99 ? '99+' : `${count}${atLeast ? '+' : ''}`}
+      <span className={css.srOnly}> {count === 1 && !atLeast ? 'conversación con mensajes nuevos' : 'conversaciones con mensajes nuevos'}</span>
+    </span>
+  );
 }
 
 function DateMark({ iso, tone, withYear, suggested }: { iso: string | null; tone: 'late' | 'risk' | null; withYear: boolean; suggested: boolean }) {
@@ -69,6 +82,7 @@ function AgendaRow({
   today,
   states,
   unread,
+  unreadAtLeast,
   onOpen,
   datesNeedYear,
 }: {
@@ -76,6 +90,7 @@ function AgendaRow({
   today: string;
   states: EstadoAgenteProyectoDto[];
   unread: number;
+  unreadAtLeast: boolean;
   onOpen: () => void;
   /** The group title does not say the year. */
   datesNeedYear: boolean;
@@ -120,19 +135,14 @@ function AgendaRow({
             {p.schedule.progress} %
           </span>
         )}
-        {unread > 0 && (
-          <span className={css.unread}>
-            {unread > 99 ? '99+' : unread}
-            <span className={css.srOnly}> {unread === 1 ? 'mensaje sin leer' : 'mensajes sin leer'}</span>
-          </span>
-        )}
+        <UnreadBadge count={unread} atLeast={unreadAtLeast} />
       </span>
     </Link>
   );
 }
 
 /** Without `onToggle` the group is always open (while searching). */
-function CollapsibleGroup({ title, count, open, onToggle, testId, children }: { title: string; count?: string; open: boolean; onToggle?: () => void; testId: string; children: ReactNode }) {
+function CollapsibleGroup({ title, count, signals, open, onToggle, testId, children }: { title: string; count?: string; /** What happens inside, shown while collapsed. */ signals?: ReactNode; open: boolean; onToggle?: () => void; testId: string; children: ReactNode }) {
   const id = useId();
   if (!onToggle) {
     return (
@@ -150,6 +160,7 @@ function CollapsibleGroup({ title, count, open, onToggle, testId, children }: { 
         <UnstyledButton className={css.groupToggle} onClick={onToggle} aria-expanded={open} aria-controls={id}>
           <span>{title}</span>
           {count && <span className={css.count}>{count}</span>}
+          {!open && signals}
           <IconChevronDown size={20} stroke={1.8} className={css.chevron} aria-hidden />
         </UnstyledButton>
       </h2>
@@ -192,7 +203,7 @@ export default function ProjectsAgenda({
   searching: boolean;
   filtering: boolean;
   statesByProject: ReadonlyMap<number, EstadoAgenteProyectoDto[]>;
-  unread: ReadonlyMap<number, number>;
+  unread: UnreadSummary;
   onOpen: () => void;
   onClearFilters: () => void;
   /** Without any active project: the explanation and the button to create the first one. */
@@ -221,28 +232,55 @@ export default function ProjectsAgenda({
       project={p}
       today={today}
       states={statesByProject.get(p.idProject) ?? []}
-      unread={unread.get(p.idProject) ?? 0}
+      unread={unread.byProject.get(p.idProject) ?? 0}
+      unreadAtLeast={unread.hidden > 0}
       onOpen={onOpen}
       datesNeedYear={datesNeedYear}
     />
   );
 
+  /** New messages and working assistants of projects that are not on screen. */
+  const signalsOf = (hiddenProjects: ProyectoResumenDto[]) => {
+    const working = resumenTrabajando(hiddenProjects.flatMap((p) => statesByProject.get(p.idProject) ?? []));
+    return (
+      <>
+        {working.n > 0 && (
+          <span className={css.working} data-testid='agenda-working'>
+            <span className='chat-aro' data-variante='thinking' aria-hidden>
+              <LogoPensando variante='thinking' size={20} />
+            </span>
+            <span className={css.srOnly}>{working.texto}</span>
+          </span>
+        )}
+        <UnreadBadge count={unreadIn(hiddenProjects, unread)} atLeast={unread.hidden > 0} />
+      </>
+    );
+  };
+
   return (
     <div className={css.agenda} data-testid='projects-agenda' data-order={byDate ? 'date' : 'flat'}>
+      {unread.hidden > 0 && (
+        <p className={css.note} data-testid='agenda-more-unread'>
+          {unread.hidden === 1 ? 'Hay 1 conversación más con mensajes nuevos' : `Hay ${unread.hidden} conversaciones más con mensajes nuevos`}
+        </p>
+      )}
+
       {!byDate && openProjects.map((p) => row(p, true))}
 
       {byDate && agenda.overdue.length > 0 && (
         <CollapsibleGroup
           title='Fecha vencida'
           count={String(agenda.overdue.length)}
+          signals={signalsOf(agenda.overdue)}
           open={overdueOpen}
           onToggle={searching ? undefined : () => changeOverdue(overdueOpen ? 'collapsed' : 'some')}
           testId='agenda-overdue'
         >
           {(overdueAll ? agenda.overdue : agenda.overdue.slice(0, OVERDUE_PREVIEW)).map((p) => row(p, true))}
           {!searching && agenda.overdue.length > OVERDUE_PREVIEW && (
-            <UnstyledButton className={css.textButton} onClick={() => changeOverdue(overdueAll ? 'some' : 'all')}>
+            <UnstyledButton className={`${css.textButton} ${css.more}`} onClick={() => changeOverdue(overdueAll ? 'some' : 'all')}>
               {overdueAll ? 'Ver menos' : `Ver los ${agenda.overdue.length}`}
+              {!overdueAll && signalsOf(agenda.overdue.slice(OVERDUE_PREVIEW))}
             </UnstyledButton>
           )}
         </CollapsibleGroup>
@@ -292,6 +330,7 @@ export default function ProjectsAgenda({
           <CollapsibleGroup
             title='Finalizados'
             count={finishedThisMonth > 0 ? `${agenda.closed.length} · ${finishedThisMonth} este mes` : String(agenda.closed.length)}
+            signals={signalsOf(agenda.closed)}
             open={closedOpen}
             onToggle={searching ? undefined : () => setClosedChoice(!closedOpen)}
             testId='agenda-closed'
