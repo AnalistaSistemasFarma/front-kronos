@@ -14,10 +14,11 @@ on:
   # Pull requests to testing go through testing-gate.yml, which calls this file.
   pull_request:
     branches: [main]
-  # Push to main runs the full gate after each merge and, above all, writes the
-  # dependency and Next caches on the default branch, where every PR can read them.
+  # Push to testing/main runs the full gate after each merge and, above all,
+  # writes the dependency and Next caches on the base branch: caches written in
+  # a PR are only visible to that PR, so without this every PR started cold.
   push:
-    branches: [main, chore/fase0-quality-gate]
+    branches: [testing, main, chore/fase0-quality-gate]
   workflow_call:
     inputs:
       only:
