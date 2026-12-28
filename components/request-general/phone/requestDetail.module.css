@@ -310,6 +310,14 @@
   color: inherit;
 }
 
+.reject {
+  color: color-mix(in srgb, var(--mantine-color-red-6) 70%, var(--app-text, var(--foreground)));
+}
+
+.actions button:disabled {
+  opacity: 0.6;
+}
+
 .actions .write {
   flex: 1;
   border: 1px solid var(--mantine-color-default-border);
