@@ -191,7 +191,7 @@ function makePdf(r: OverviewRow) {
       { key: 'cantidad', label: 'Cantidad' },
     ],
     sections: [],
-    grid: Array.from({ length: 30 }, () => ({ product: { articulo: 'PT1', cantidad: '10' }, sections: {} })),
+    grid: Array.from({ length: 30 }, () => ({ product: { ['articulo']: 'PT1', cantidad: '10' }, sections: {} })),
     unmatched: [],
     tasks: [],
   });

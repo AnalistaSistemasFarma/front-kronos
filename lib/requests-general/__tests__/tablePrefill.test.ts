@@ -26,21 +26,21 @@ const fields: PrefillField[] = [
 ];
 
 const order = [
-  { articulo: 'PTAM0157 - AMPICILINA 1g NICARAGUA', cantidad: 7370 },
-  { articulo: 'PTCP0157 - CEFEPIME 1g NICARAGUA', cantidad: 3670 },
+  { ['articulo']: 'PTAM0157 - AMPICILINA 1g NICARAGUA', cantidad: 7370 },
+  { ['articulo']: 'PTCP0157 - CEFEPIME 1g NICARAGUA', cantidad: 3670 },
 ];
 
 describe('table prefill', () => {
   it('each area receives the products once: Planeación one row per material, Dirección Técnica one per item', () => {
     const out = applyTablePrefill(fields, new Map<number, TableRow[]>([[1, order]]));
     expect(out.get(2)).toHaveLength(6);
-    expect(out.get(2)?.[0]).toEqual({ articulo: order[0].articulo, material: 'Etiqueta' });
-    expect(out.get(3)).toEqual([{ articulo: order[0].articulo }, { articulo: order[1].articulo }]);
+    expect(out.get(2)?.[0]).toEqual({ ['articulo']: order[0]['articulo'], material: 'Etiqueta' });
+    expect(out.get(3)).toEqual([{ ['articulo']: order[0]['articulo'] }, { ['articulo']: order[1]['articulo'] }]);
     expect(out.has(4)).toBe(false); // nothing marked as missing yet
   });
 
   it('never overwrites what an area wrote and adds only the new item when the order changes', () => {
-    const planning = [{ articulo: 'ptam0157', material: 'Etiqueta', inv1_cantidad: 500, inv1_version: 'V3' }];
+    const planning = [{ ['articulo']: 'ptam0157', material: 'Etiqueta', ['inv1_cantidad']: 500, inv1_version: 'V3' }];
     const out = applyTablePrefill(fields, new Map<number, TableRow[]>([[1, [order[0]]], [2, planning]]));
     const rows = out.get(2)!;
     expect(rows[0]).toEqual(planning[0]);
@@ -49,19 +49,19 @@ describe('table prefill', () => {
 
   it('Compras only receives the materials Planeación marked as missing, and is stable afterwards', () => {
     const planning = [
-      { articulo: order[0].articulo, material: 'Etiqueta', falta_material: true },
-      { articulo: order[0].articulo, material: 'Inserto', falta_material: false },
+      { ['articulo']: order[0]['articulo'], material: 'Etiqueta', falta_material: true },
+      { ['articulo']: order[0]['articulo'], material: 'Inserto', falta_material: false },
     ];
     const first = applyTablePrefill(fields, new Map<number, TableRow[]>([[1, [order[0]]], [2, planning]]));
     const purchases = first.get(4)!;
-    expect(purchases).toEqual([{ articulo: order[0].articulo, material: 'Etiqueta' }]);
+    expect(purchases).toEqual([{ ['articulo']: order[0]['articulo'], material: 'Etiqueta' }]);
     const again = applyTablePrefill(fields, new Map<number, TableRow[]>([[1, [order[0]]], [2, first.get(2)!], [4, purchases], [3, first.get(3)!]]));
     expect(again.size).toBe(0);
   });
 
   it('rows without the copied value are not copied, and empty placeholder rows are replaced', () => {
-    const out = applyTablePrefill(fields, new Map<number, TableRow[]>([[1, [{ articulo: '', cantidad: 1 }, order[1]]], [3, [{}]]]));
-    expect(out.get(3)).toEqual([{ articulo: order[1].articulo }]);
+    const out = applyTablePrefill(fields, new Map<number, TableRow[]>([[1, [{ ['articulo']: '', cantidad: 1 }, order[1]]], [3, [{}]]]));
+    expect(out.get(3)).toEqual([{ ['articulo']: order[1]['articulo'] }]);
   });
 
   it('ignores invalid or missing configuration', () => {

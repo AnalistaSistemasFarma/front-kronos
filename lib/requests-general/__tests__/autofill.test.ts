@@ -4,7 +4,7 @@ import type { FormField } from '../requestForm';
 
 // 2026-12-28: choosing the customer and the items proposes the rest of the clarification; never overwrites.
 
-const customerRule = { source: 'export_customer_product', role: 'customer', fill: { País: 'country', Incoterm: 'incoterm', 'Lugar de entrega (puerto o aeropuerto)': 'destination' } };
+const customerRule = { source: 'export_customer_product', role: 'customer', fill: { ['País']: 'country', Incoterm: 'incoterm', 'Lugar de entrega (puerto o aeropuerto)': 'destination' } };
 const itemRule = { source: 'export_customer_product', role: 'item', match: 'articulo', columns: { presentacion: 'presentation', titular: 'holder' } };
 
 const fields: FormField[] = [
@@ -41,15 +41,15 @@ describe('autofill', () => {
   it('each item fills the empty cells of its row and keeps what was typed', () => {
     const rule = parseAutofill(fields[4].config_json)!;
     const rows = [
-      { articulo: 'PTAM0157 - AMPICILINA', cantidad: 7370 },
-      { articulo: 'PTCP0157 - CEFEPIME', presentacion: 'CAJA X 5' },
-      { articulo: '' },
+      { ['articulo']: 'PTAM0157 - AMPICILINA', cantidad: 7370 },
+      { ['articulo']: 'PTCP0157 - CEFEPIME', presentacion: 'CAJA X 5' },
+      { ['articulo']: '' },
     ];
     const byItem = (item: unknown) => (String(item).startsWith('PT') ? { presentation: 'CAJA X 10', holder: 'FL-NICARAGUA' } : undefined);
     expect(rowUpdates(rows, rule, byItem)).toEqual([
-      { articulo: 'PTAM0157 - AMPICILINA', cantidad: 7370, presentacion: 'CAJA X 10', titular: 'FL-NICARAGUA' },
-      { articulo: 'PTCP0157 - CEFEPIME', presentacion: 'CAJA X 5', titular: 'FL-NICARAGUA' },
-      { articulo: '' },
+      { ['articulo']: 'PTAM0157 - AMPICILINA', cantidad: 7370, presentacion: 'CAJA X 10', titular: 'FL-NICARAGUA' },
+      { ['articulo']: 'PTCP0157 - CEFEPIME', presentacion: 'CAJA X 5', titular: 'FL-NICARAGUA' },
+      { ['articulo']: '' },
     ]);
     expect(rowUpdates(rows, rule, () => undefined)).toBeNull();
   });

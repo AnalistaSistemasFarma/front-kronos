@@ -135,7 +135,7 @@ export function parseTableConfig(configJson: string | null | undefined): TableCo
   return Object.keys(extra).length ? { columns, extra } : { columns };
 }
 
-/** Serializa una lista de columnas a config_json (string), conservando las claves extra del campo. */
+/** Serializes table columns to config_json and keeps the extra keys of the field. */
 export function serializeTableConfig(columns: TableColumn[], extra?: Record<string, unknown>): string {
   return JSON.stringify({ ...(extra ?? {}), columns });
 }

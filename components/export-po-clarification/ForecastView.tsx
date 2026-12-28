@@ -360,7 +360,7 @@ export default function ForecastView({
           </Group>
         </Group>
         <Text size='sm' c='dimmed' mt='sm'>
-          Pronóstico esperado = cantidades confirmadas + cantidad de cada licitación pendiente × probabilidad. El escenario bajo
+          El pronóstico esperado suma las cantidades confirmadas y la cantidad de cada licitación pendiente multiplicada por su probabilidad. El escenario bajo
           incluye solo lo confirmado y el alto suma todas las licitaciones pendientes. Las órdenes canceladas y los borradores se excluyen.
         </Text>
         {country ? (
