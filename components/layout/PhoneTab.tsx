@@ -1,6 +1,6 @@
 'use client';
 
-import type { MouseEventHandler, ReactNode } from 'react';
+import type { AnchorHTMLAttributes, MouseEventHandler, ReactNode } from 'react';
 import Link from 'next/link';
 import { createPortal } from 'react-dom';
 import type { Icon } from '@tabler/icons-react';
@@ -23,6 +23,7 @@ export default function PhoneTab({
   ariaLabel,
   testId,
   onClick,
+  linkProps,
 }: {
   /** The bar element (Header): left half, center and right half. */
   slot: HTMLElement;
@@ -38,9 +39,12 @@ export default function PhoneTab({
   ariaLabel?: string;
   testId?: string;
   onClick?: MouseEventHandler<HTMLAnchorElement>;
+  /** Extra attributes and handlers of the link (long press). */
+  linkProps?: Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>;
 }) {
   return createPortal(
     <Link
+      {...linkProps}
       href={href}
       prefetch={false}
       className={avatar ? `${css.tab} ${css.raised}` : css.tab}

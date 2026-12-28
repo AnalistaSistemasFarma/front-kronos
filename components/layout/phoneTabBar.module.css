@@ -105,6 +105,13 @@
   padding-bottom: 8px;
 }
 
+/* Long press chooses the assistant: no link preview, no selection of the name. */
+.raised {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .raised .icon {
   /* Out of the bar, so its height stays the same. */
   margin-top: -20px;
