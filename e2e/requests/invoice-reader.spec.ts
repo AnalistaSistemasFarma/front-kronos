@@ -28,7 +28,7 @@ async function mock(page: Page, pilot: boolean) {
     r.fulfill({ json: [{ id: 30, field_label: 'Tabla Legalizaciones', field_type: 'table', required: true, conditions: [], options: [], config_json: CONFIG }, { id: 32, field_label: 'Acreedor', field_type: 'sap_business_partners', required: true, conditions: [], options: [] }, { id: 31, field_label: 'Valor a Pagar', field_type: 'money', required: true, conditions: [], options: [] }] }));
   await page.route(/\/api\/requests-general\/process-files/, (r) => r.fulfill({ json: [] }));
   await page.route(/\/api\/legalizations/, (r) => {
-    if (r.request().method() === 'POST') return r.fulfill({ json: { recorded: {}, suppliers: { '900300400': { city: 'Medellín', usualCostCenter: null, usualConcept: null } } } });
+    if (r.request().method() === 'POST') return r.fulfill({ json: { recorded: {}, suppliers: { '900300400': { registered: false, city: 'Medellín', usualCostCenter: null, usualConcept: null } } } });
     const params = new URL(r.request().url()).searchParams;
     if (params.has('person')) return r.fulfill({ json: { history: { habits: [], usualCostCenter: params.get('person') === 'P900' ? { code: '8000', share: 1 } : null } } });
     const catalog = params.has('companyId');
@@ -75,6 +75,7 @@ test.describe('invoice reader in the payment request', () => {
       await reader.getByRole('button', { name: 'Leer con Agente Demo' }).click();
       await expect(reader.getByText('CAFE DEMO')).toBeVisible();
       await expect(reader.getByText('Centro de costo 8000 sugerido')).toBeVisible();
+      await expect(reader.getByText('no está registrado en SAP')).toBeVisible();
       await reader.scrollIntoViewIfNeeded();
       await page.screenshot({ path: info.outputPath(`reader-${name}.png`) });
       await reader.getByRole('button', { name: 'Pasar a la tabla' }).click();

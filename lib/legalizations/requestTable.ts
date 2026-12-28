@@ -50,6 +50,7 @@ function remarks(invoice: ReadInvoice, line: InvoiceLine, catalog: LegalizationC
   return [
     line.description,
     otherBuyer && (invoice.buyerNit ? `REVISAR: facturada al NIT ${invoice.buyerNit}, no a ${catalog.companyName}` : `REVISAR: no aparece a nombre de ${catalog.companyName}`),
+    invoice.supplierRegistered === false && 'REVISAR: proveedor no registrado en SAP',
     ...missing.filter((e) => e.remark && e.value !== '').map((e) => `${e.remark} ${e.value}`),
   ].filter(Boolean).join('; ');
 }

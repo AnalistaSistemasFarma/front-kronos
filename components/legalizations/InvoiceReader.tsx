@@ -400,7 +400,7 @@ export default function InvoiceReader({ companyId, creditor, columns, rows, onRo
                     const list = invoices.map((x, j) => (j === i ? next : x));
                     setInvoices(list);
                     setEditing(null);
-                    if (invoiceKey(next) !== invoiceKey(invoice)) void checkRecorded(list);
+                    if (invoiceKey(next) !== invoiceKey(invoice)) void checkRecorded(list).then((suppliers) => setInvoices((now) => fillGaps(now, NO_HISTORY, suppliers, catalog)));
                   }}
                 />
               ) : (
@@ -430,7 +430,7 @@ export default function InvoiceReader({ companyId, creditor, columns, rows, onRo
                   {issues.length > 0
                     ? <Alert color='yellow' mt='xs' p='xs'>{[...new Set(issues)].map((t) => <Text key={t} size='sm'>{t}</Text>)}</Alert>
                     : <Badge color='green' variant='light' mt='xs' leftSection={<IconCheck size={12} />}>Leída</Badge>}
-                  {issues.length === 0 && [...new Set(invoice.lines.map((l) => l.reason).filter(Boolean))].map((t) => <Text key={t} size='sm' c='dimmed' mt={4}>{t}</Text>)}
+                  {[...new Set(invoice.lines.map((l) => l.reason))].filter((t) => t && !issues.includes(t)).map((t) => <Text key={t} size='sm' c='dimmed' mt={4}>{t}</Text>)}
                   {invoice.note && <Text size='sm' mt='xs'>Nota del agente: {invoice.note}</Text>}
                 </Paper>
               )

@@ -89,6 +89,8 @@ export interface ReadInvoice {
   city: string;
   total: number;
   note: string;
+  /** False when SAP has no such supplier. Undefined until SAP answers: no message without knowing. */
+  supplierRegistered?: boolean;
   lines: InvoiceLine[];
 }
 
@@ -186,6 +188,7 @@ export function usualOf(values: string[]): Usual | null {
 
 /** What SAP knows of a supplier: its record and every legalization, not only the recent ones sent to the agent. */
 export interface SupplierFacts {
+  registered: boolean;
   city: string;
   usualCostCenter: Usual | null;
   usualConcept: Usual | null;
@@ -214,6 +217,7 @@ export function fillGaps(invoices: ReadInvoice[], person: PersonHistory, supplie
     const concept = active(supplier?.usualConcept, catalog.concepts);
     return {
       ...invoice,
+      supplierRegistered: supplier ? supplier.registered : invoice.supplierRegistered,
       city: invoice.city || (supplier?.city ?? ''),
       lines: invoice.lines.map((l) => {
         const reasons: string[] = [];
@@ -352,6 +356,9 @@ export function invoiceIssues(
   const issues: string[] = [];
   if (!invoice.readable) issues.push('No se pudo leer bien. Toma la foto de nuevo o sube otro archivo.');
   if (!invoice.supplierNit) issues.push('Falta el NIT del proveedor.');
+  if (invoice.supplierRegistered === false) {
+    issues.push(`El proveedor con NIT ${invoice.supplierNit} no está registrado en SAP. Contabilidad debe crearlo antes de contabilizar.`);
+  }
   if (!invoice.documentNumber) issues.push('Falta el número de la factura.');
   if (!invoice.issueDate) issues.push('Falta la fecha de la factura.');
   if (!invoice.lines.length) issues.push('No se encontraron valores.');
