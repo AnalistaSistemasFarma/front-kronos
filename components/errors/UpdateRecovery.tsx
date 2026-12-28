@@ -19,6 +19,9 @@ const INTERVALO_MS = 5 * 60_000;
 export default function UpdateRecovery() {
   const pathname = usePathname();
   const [hayVersionNueva, setHayVersionNueva] = useState(false);
+  // Phones: the notice can cover the last button of a form, and «Actualizar» would lose what the person typed.
+  // It comes back by itself: the next page change loads the new version.
+  const [dismissed, setDismissed] = useState(false);
   const rutaInicial = useRef(pathname);
 
   useEffect(() => {
@@ -82,19 +85,21 @@ export default function UpdateRecovery() {
     if (hayVersionNueva && !isVoiceCallActive()) window.location.reload();
   }, [pathname, hayVersionNueva]);
 
-  if (!hayVersionNueva) return null;
+  if (!hayVersionNueva || dismissed) return null;
   return (
     <div
       role='status'
       style={{
         position: 'fixed',
         left: '50%',
-        bottom: 16,
+        bottom: 'calc(16px + var(--phone-tab-bar-h, env(safe-area-inset-bottom, 0px)))',
         transform: 'translateX(-50%)',
         zIndex: 2147483000,
         display: 'flex',
         alignItems: 'center',
         gap: 12,
+        // Without it, `left: 50%` leaves half a phone screen and the text takes four lines.
+        width: 'max-content',
         maxWidth: 'calc(100vw - 32px)',
         background: '#1a3c6e',
         color: '#fff',
@@ -121,6 +126,9 @@ export default function UpdateRecovery() {
         }}
       >
         Actualizar
+      </button>
+      <button type='button' className='update-notice__close' aria-label='Cerrar aviso' onClick={() => setDismissed(true)}>
+        ×
       </button>
     </div>
   );

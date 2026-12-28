@@ -61,6 +61,9 @@ export default defineConfig({
       'app/api/virtual-warehouses/**/*.test.ts',
       // `app/api/security/**`: agent audit module PIN unlock (step-up, lockout, attempt log, 2026-12-17).
       'app/api/security/**/*.test.ts',
+      // `app/api/profile/**`: saving the account keeps the photo; `app/api/chat/access/**`: personal assistant (2026-12-26).
+      'app/api/profile/**/*.test.ts',
+      'app/api/chat/access/**/*.test.ts',
       'components/sgc/**/*.test.ts',
       // Medidor del consumo de Anthropic en Proyectos (render del marcado, 2026-10-22).
       'components/proyectos/**/*.test.ts',

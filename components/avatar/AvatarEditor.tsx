@@ -170,7 +170,7 @@ export default function AvatarEditor({ config, onChange, owner = 'user', semilla
         onCerrar={() => setAbierto(null)}
       />
 
-      <Modal opened={descarga} onClose={() => setDescarga(false)} title='Descargar avatar' centered radius='lg'>
+      <Modal opened={descarga} onClose={() => setDescarga(false)} title='Descargar avatar' centered radius='lg' classNames={{ close: classes.modalClose }}>
         <Group justify='center' gap='md'>
           <Button variant='default' onClick={() => void descargar('SVG')}>
             SVG
@@ -251,6 +251,7 @@ function SelectorModal({
       centered
       radius='lg'
       size='md'
+      classNames={{ close: classes.modalClose }}
       styles={{ title: { fontWeight: 600, width: '100%', textAlign: 'center' } }}
     >
       <p className={classes.modalHint}>Haga clic en una opción para seleccionarla y cerrar esta ventana</p>

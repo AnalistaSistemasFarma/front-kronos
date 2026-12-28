@@ -363,6 +363,9 @@ export function railOpenDetail(item: ChatRailItem): ChatRailOpenDetail {
  */
 export const CHAT_RAIL_CREATE_EVENT = 'synerlink:chat-rail-crear';
 
+/** Opens the phone drawer of the rail (pinned chats) from the chat list, where its header button is hidden. */
+export const CHAT_RAIL_DRAWER_EVENT = 'synerlink:chat-rail-drawer';
+
 /** Parámetro de la URL con el que se pide abrir un cuadro de creación. */
 export const CHAT_CREATE_PARAM = 'nuevo';
 

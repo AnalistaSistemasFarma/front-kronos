@@ -34,6 +34,8 @@ import {
   IconUsersGroup,
 } from '@tabler/icons-react';
 import AgentAvatar from './AgentAvatar';
+import PhoneTab from '../layout/PhoneTab';
+import { PHONE_TAB_ORDER } from '../../lib/navigation/phoneTabBar';
 import dynamic from 'next/dynamic';
 
 // El panel (hilo, editor, voz, markdown) solo se descarga al abrir un asistente: la barra
@@ -50,6 +52,7 @@ function preloadFloatingPanel(): void {
   });
 }
 import type { FloatingConversation } from './AgentChatPanel';
+import { pickPersonalAgent } from '../../lib/chat/personal-agent';
 import { DOCKED_CHAT_OPENED_EVENT, offerAgentToDockedChat } from '../../lib/chat/docked-chat';
 import { precargarHiloDeAgente as preloadAgentThread } from './useChatConversation';
 import { useChatOverview } from './useChatOverview';
@@ -63,6 +66,7 @@ import {
 } from '../../lib/chat/client';
 import {
   CHAT_RAIL_CREATE_EVENT,
+  CHAT_RAIL_DRAWER_EVENT,
   CHAT_RAIL_EXPANDIDA_KEY,
   CHAT_RAIL_OPEN_EVENT,
   CHAT_RAIL_RESERVA_CLASS,
@@ -420,9 +424,12 @@ function RailList({
 
 export default function ChatRail({
   onDisponibleChange,
+  tabSlot = null,
 }: {
   /** Avisa si el usuario puede usar el chat (el Header lo usa para el logo en el celular). */
   onDisponibleChange?: (disponible: boolean) => void;
+  /** Phone bottom bar: when set, the header button becomes the «Chat» tab. */
+  tabSlot?: HTMLElement | null;
 } = {}) {
   const { data: session, status } = useSession();
   const router = useRouter();
@@ -575,6 +582,12 @@ export default function ChatRail({
   }, [pathname]);
 
   useEffect(() => {
+    const open = () => setDrawerAbierto(true);
+    window.addEventListener(CHAT_RAIL_DRAWER_EVENT, open);
+    return () => window.removeEventListener(CHAT_RAIL_DRAWER_EVENT, open);
+  }, []);
+
+  useEffect(() => {
     if (expandida && enfocarBuscador.current) {
       enfocarBuscador.current = false;
       buscadorRef.current?.focus();
@@ -714,7 +727,61 @@ export default function ChatRail({
     [router]
   );
 
-  if (!visible || !hayChats) return null;
+  const unreadLabel = formatUnread(pendientes);
+  // Phone bar: the person's assistant has its own button, and its unread messages count there only.
+  const personalAgent = useMemo(
+    () => pickPersonalAgent(overview.agents, pins.pins, (id) => overview.conversationByAgent.get(id)?.lastMessageAt ?? null),
+    [overview.agents, overview.conversationByAgent, pins.pins]
+  );
+  const personalItem = personalAgent && items.find((item) => item.key === agentKey(personalAgent.idAgent));
+  const personalActive = Boolean(personalItem) && activeKey === personalItem?.key;
+  const chatUnread = pendientes - (personalItem?.unread ?? 0);
+  const tab = tabSlot && visible && (
+    <>
+      <PhoneTab
+        slot={tabSlot}
+        order={PHONE_TAB_ORDER.chat}
+        href='/process/chat'
+        icon={IconMessages}
+        label='Chat'
+        badge={formatUnread(chatUnread)}
+        active={pathname.startsWith('/process/chat') && !personalActive}
+        ariaLabel={chatUnread > 0 ? `Chat, ${chatUnread} sin leer` : 'Chat'}
+      />
+      {personalAgent && personalItem && (
+        <PhoneTab
+          slot={tabSlot}
+          order={PHONE_TAB_ORDER.agent}
+          href={railItemHref(personalItem)}
+          avatar={
+            <AgentAvatar
+              code={personalAgent.code}
+              displayName={personalAgent.displayName}
+              avatarUrl={personalAgent.avatarUrl}
+              avatarVersion={personalAgent.avatarVersion}
+              status={overview.statusByAgent.get(personalAgent.idAgent) ?? null}
+              working={personalAgent.busy}
+              size={40}
+              showStatus={false}
+              withTooltip={false}
+            />
+          }
+          label={personalAgent.displayName}
+          badge={formatUnread(personalItem.unread)}
+          active={personalActive}
+          ariaLabel={`Hablar con ${personalAgent.displayName}${personalItem.unread > 0 ? `, ${personalItem.unread} sin leer` : ''}`}
+          testId='phone-agent-tab'
+          onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+            event.preventDefault();
+            onOpen(personalItem);
+          }}
+        />
+      )}
+    </>
+  );
+
+  if (!visible || !hayChats) return tab || null;
 
   const avisoError = pins.error ? (
     <Alert
@@ -796,24 +863,26 @@ export default function ChatRail({
   if (enCelular) {
     return (
       <>
-        <Indicator
-          label={formatUnread(pendientes)}
-          size={16}
-          disabled={pendientes === 0}
-          color='red'
-          offset={4}
-        >
-          <ActionIcon
-            variant='subtle'
-            color='gray'
-            onClick={() => setDrawerAbierto(true)}
-            aria-label={pendientes > 0 ? `Abrir chats, ${pendientes} sin leer` : 'Abrir chats'}
-            aria-expanded={drawerAbierto}
-            aria-controls='chat-rail-drawer'
+        {tab || (
+          <Indicator
+            label={unreadLabel}
+            size={16}
+            disabled={pendientes === 0}
+            color='red'
+            offset={4}
           >
-            <IconMessages size={20} />
-          </ActionIcon>
-        </Indicator>
+            <ActionIcon
+              variant='subtle'
+              color='gray'
+              onClick={() => setDrawerAbierto(true)}
+              aria-label={pendientes > 0 ? `Abrir chats, ${pendientes} sin leer` : 'Abrir chats'}
+              aria-expanded={drawerAbierto}
+              aria-controls='chat-rail-drawer'
+            >
+              <IconMessages size={20} />
+            </ActionIcon>
+          </Indicator>
+        )}
         <Drawer
           id='chat-rail-drawer'
           opened={drawerAbierto}
