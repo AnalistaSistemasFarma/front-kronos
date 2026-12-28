@@ -91,8 +91,8 @@ const working = (idProject: number) => ({
   updatedAt: new Date().toISOString(),
 });
 
-async function open(page: Page, projects: ReturnType<typeof project>[], { dark = false, query = '', archivedFails = false, palette = 'gss', unread = UNREAD, unreadTotal = unread.length } = {}) {
-  let unreadNow = { noLeidos: unreadTotal, mensajes: 9, items: unread };
+async function open(page: Page, projects: ReturnType<typeof project>[], { dark = false, query = '', archivedFails = false, palette = 'gss', unread = UNREAD, unreadTotal = null as number | null } = {}) {
+  let unreadNow = { noLeidos: unreadTotal ?? unread.length, mensajes: 9, items: unread };
   const requests: string[] = [];
   const theme = { colorScheme: dark ? 'dark' : 'light', themePalette: palette };
   await page.addInitScript((t) => {
