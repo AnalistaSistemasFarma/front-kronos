@@ -59,7 +59,7 @@ import PortfolioExportMenu, { usePortfolioExport } from './portfolio/PortfolioEx
 import ProjectsPhoneHeader from './phone/ProjectsPhoneHeader';
 import ProjectsFilterSheet from './phone/ProjectsFilterSheet';
 import ProjectsAgenda from './phone/ProjectsAgenda';
-import { useUnreadByProject } from './phone/useUnreadByProject';
+import { useProjectUnread } from './useProjectUnread';
 import { usePhoneScreen } from '../../hooks/usePhoneScreen';
 import { AGENDA_SORT } from '../../lib/proyectos/portfolio-agenda';
 import { FullscreenButton, TimelineFrame, useTimelineFullscreen } from './cronograma/TimelineFullscreen';
@@ -441,7 +441,10 @@ export default function ProyectosPage() {
     () => ({ status: archived.status, projects: sortPortfolioProjects(filterPortfolioProjects(archived.projects, filter, busqueda, portfolio), sort) }),
     [archived, filter, busqueda, portfolio, sort]
   );
-  const unread = useUnreadByProject(phone === true);
+  const { unread, markAllRead } = useProjectUnread(phone === true);
+  const readAll = async () => {
+    if (!(await markAllRead())) showError('No se pudieron marcar los mensajes como leídos. Intente de nuevo.');
+  };
   const { busy: exportBusy, download } = usePortfolioExport({ filter, search: busqueda, sort, onError: showError });
 
   // El asistente es opcional desde el 2026-11-10: basta el permiso del módulo en alguna empresa.
@@ -486,6 +489,7 @@ export default function ProyectosPage() {
           hasPortfolio={portfolio}
           onRepositories={!sinModulo && catalogoAdmin ? () => setCatalogoAbierto(true) : undefined}
           onSettings={puedeConfigurar ? irAConfigurar : undefined}
+          onMarkAllRead={unread.total > 0 ? () => void readAll() : undefined}
           canCreate={!sinModulo && puedeCrear}
           onCreate={() => setNuevoAbierto(true)}
         />
