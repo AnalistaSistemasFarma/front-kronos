@@ -9,11 +9,16 @@ vi.mock('../../pharmacovigilance/access', () => ({ canOpenRequestOutsideModule: 
 import {
   MSG_CANNOT_NOTE,
   MSG_CANNOT_UPDATE,
+  MSG_CANNOT_EDIT_FIELDS,
+  MSG_CANNOT_UPDATE_TASK,
   authorizeRequestAction,
+  authorizeTaskUpdate,
   canAddRequestNote,
   canUpdateRequest,
+  canUpdateTask,
   isOwnOpenAuthorization,
   type RequestRoles,
+  type TaskRoles,
 } from '../requestActor';
 
 const NONE: RequestRoles = {
@@ -92,6 +97,39 @@ describe('canAddRequestNote', () => {
   });
 });
 
+describe('canUpdateTask', () => {
+  const task = (over: Partial<TaskRoles> = {}): TaskRoles => ({
+    isAuthorization: false,
+    hasAssignee: true,
+    isAssignee: false,
+    isAdmin: false,
+    isPaymentScheduler: false,
+    isPoolAuthorizer: false,
+    ...over,
+  });
+
+  it.each([1, 2, 3, 4])('ordinary task, status %i: assignee and admin only', (next) => {
+    expect(canUpdateTask(task({ isAssignee: true }), next)).toBe(true);
+    expect(canUpdateTask(task({ isAdmin: true }), next)).toBe(true);
+    expect(canUpdateTask(task(), next)).toBe(false);
+    expect(canUpdateTask(task({ isPoolAuthorizer: true }), next)).toBe(false);
+    expect(canUpdateTask(task({ hasAssignee: false }), next)).toBe(false);
+  });
+
+  it('the payments board resolves or rejects the payment task', () => {
+    expect(canUpdateTask(task({ isPaymentScheduler: true }), 2)).toBe(true);
+    expect(canUpdateTask(task({ isPaymentScheduler: true }), 3)).toBe(true);
+    expect(canUpdateTask(task({ isPaymentScheduler: true }), 1)).toBe(false);
+  });
+
+  it('an authorization without assignee is decided by the people of its type', () => {
+    const open = { isAuthorization: true, hasAssignee: false };
+    expect(canUpdateTask(task({ ...open, isPoolAuthorizer: true }), 2)).toBe(true);
+    expect(canUpdateTask(task(open), 2)).toBe(false);
+    expect(canUpdateTask(task({ ...open, isAdmin: true }), 3)).toBe(false);
+  });
+});
+
 describe('isOwnOpenAuthorization', () => {
   const task = { is_authorization: true, id_assigned: 'u1', id_status: 4 };
   it('is true only for an open authorization of the signed-in person', () => {
@@ -161,5 +199,29 @@ describe('authorizeRequestAction', () => {
     expect(await authorizeRequestAction(pool, { requestId: 5, action: note })).toMatchObject({ status: 403 });
     m.canOpen.mockResolvedValue(true);
     expect(await authorizeRequestAction(pool, { requestId: 5, action: note })).toMatchObject({ ok: true });
+  });
+
+  it('applies the participant rule to form fields', async () => {
+    const fields = { kind: 'fields' } as const;
+    expect(await authorizeRequestAction(pool, { requestId: 5, action: fields })).toMatchObject({ ok: true });
+    m.query.mockResolvedValue({ recordset: [{ status_req: 1, id_process_category: 10, module_key: null }] });
+    expect(await authorizeRequestAction(pool, { requestId: 5, action: fields })).toMatchObject({
+      status: 403,
+      error: MSG_CANNOT_EDIT_FIELDS,
+    });
+  });
+
+  it('checks a task for the session person', async () => {
+    m.query.mockResolvedValue({ recordset: [{ id_request_general: 5, id_status: 1, hasAssignee: 1, isAssignee: 1 }] });
+    expect(await authorizeTaskUpdate(pool, { taskId: 8, status: 2, claimedUserId: 'u9' })).toEqual({ ok: true, userId: 'u1' });
+    expect(m.input.mock.calls.flat()).not.toContain('u9');
+
+    m.query.mockResolvedValue({ recordset: [{ id_request_general: 5, id_status: 1, hasAssignee: 1 }] });
+    expect(await authorizeTaskUpdate(pool, { taskId: 8, status: 2 })).toMatchObject({ status: 403, error: MSG_CANNOT_UPDATE_TASK });
+
+    m.query.mockResolvedValue({ recordset: [] });
+    expect(await authorizeTaskUpdate(pool, { taskId: 8, status: 2 })).toMatchObject({ status: 404 });
+    m.resolveSessionUser.mockResolvedValue(null);
+    expect(await authorizeTaskUpdate(pool, { taskId: 8, status: 2 })).toMatchObject({ status: 401 });
   });
 });
