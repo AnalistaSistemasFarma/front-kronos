@@ -10,6 +10,7 @@ import { applyOfferOptions, buildOfferDraftPayload, buildQuotationPayload, sanit
 import { createDraftOfferRequest } from './offerFlow';
 import { searchPath, searchRows } from './search';
 import { enforceServiceCoding } from './serviceCodingServer';
+import { brandName } from '../brand/config';
 
 /**
  * Sales offer DRAFT created by a SynerLink assistant on behalf of a person (Nicolás Rivera, 2026-12-14,
@@ -345,7 +346,7 @@ export async function createAgentDraftOffer(input: AgentOfferInput, deps: AgentO
     }
 
     const stamp = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'medium' }).format(deps.now());
-    const trace = `${stamp} | Oferta creada por ${person.name ?? person.email} en SynerLink con el asistente ${input.agentCode} (borrador)`;
+    const trace = `${stamp} | Oferta creada por ${person.name ?? person.email} en ${brandName()} con el asistente ${input.agentCode} (borrador)`;
     const quotation = await deps.sapPost<{ DocEntry: number; DocumentLines?: { LineNum: number }[] }>(sap, 'Quotations', buildQuotationPayload(header, lines, today, trace));
     const draft = await deps.sapPost<{ DocEntry: number; DocTotal?: number; CardCode?: string; CardName?: string; DocumentLines?: { ItemDescription?: string; ItemCode?: string }[] }>(
       sap,

@@ -2,6 +2,7 @@ import type { NextConfig } from 'next';
 import { PHASE_DEVELOPMENT_SERVER } from 'next/constants';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { brandRewrites } from './lib/brand/paths';
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
 
@@ -127,8 +128,20 @@ function carpetasReactCompiler(carpetas: string[]): string[] {
 }
 
 const nextConfig: NextConfig = {
+  // Development only: the floating badge of Next covered the first tab of the phone bar (errors still show).
+  devIndicators: false,
   ...rewritesPruebas,
   generateBuildId: async () => appBuildId,
+  /*
+   * Brand of the installation: middleware.ts marks the request and these RELATIVE rules send it to the route. A rewrite made in
+   * the middleware needs an absolute URL. Behind a proxy, or with `next start -H 127.0.0.1`, its host or protocol differs from the
+   * one of the server, and Next.js then calls it over the network as if it were another site.
+   */
+  async rewrites() {
+    const testing = await rewritesPruebas.rewrites?.();
+    const first = testing && !Array.isArray(testing) ? (testing.beforeFiles ?? []) : [];
+    return { beforeFiles: [...brandRewrites(), ...first], afterFiles: [], fallback: [] };
+  },
   async headers() {
     return [
       { source: '/process/sgc-documental/:path*', headers: sgcSecurityHeaders },

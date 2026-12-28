@@ -44,6 +44,7 @@ import RoomFormModal from '../../../../components/rooms/RoomFormModal';
 import RoomEditModal from '../../../../components/rooms/RoomEditModal';
 import LiveClock from '../../../../components/rooms/LiveClock';
 import { formatTime12h } from '../../../../lib/rooms/dates';
+import { brandName } from '../../../../lib/brand/config';
 
 /**
  * Rooms module (/process/salas): daily occupancy of the meeting rooms,
@@ -685,7 +686,7 @@ export default function RoomsPage() {
             allowDeselect={false}
           />
           <Text size="sm">
-            La sala dejará de verse y no se podrá reservar desde SynerLink. No se borra el buzón de la sala ni sus
+            La sala dejará de verse y no se podrá reservar desde {brandName()}. No se borra el buzón de la sala ni sus
             reuniones en Microsoft 365.
           </Text>
           <Group justify="flex-end" gap="sm">

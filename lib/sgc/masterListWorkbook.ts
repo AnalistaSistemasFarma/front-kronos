@@ -1,6 +1,7 @@
 // Solo tipos: la librería (~900 KB) se descarga al exportar/importar, no al abrir la pantalla.
 import type ExcelJS from 'exceljs';
 import { SGC_MASTER_LIST_COLUMNS, parseMasterListTable, type SgcMasterListTable } from './masterListImport';
+import { brandText } from '../brand/config';
 
 /**
  * Plantilla y lectura del Excel del LISTADO MAESTRO (Sprint 8). Usa ExcelJS,
@@ -27,7 +28,7 @@ export interface SgcTemplateCatalogs {
 export async function buildMasterListTemplate(catalogs: SgcTemplateCatalogs): Promise<ArrayBuffer> {
   const { default: ExcelJS } = await import('exceljs');
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'SynerLink · SGC documental';
+  wb.creator = brandText('SynerLink · SGC documental');
   const data = wb.addWorksheet(SGC_MASTER_LIST_SHEET);
   data.addRow(SGC_MASTER_LIST_COLUMNS.map((c) => c.header));
   data.getRow(1).font = { bold: true };

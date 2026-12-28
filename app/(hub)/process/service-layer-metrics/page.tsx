@@ -43,6 +43,7 @@ import { SignalTile } from '../../../../components/system-metrics/SignalTile';
 import type { Insight, Verdict } from '../../../../lib/system-metrics/insights';
 import { formatAgo, formatInt, formatMs } from '../../../../components/system-metrics/format';
 import styles from '../../../../components/system-metrics/monitor.module.css';
+import { brandName, brandText } from '../../../../lib/brand/config';
 
 /**
  * Monitor Service Layer: en vivo (concurrencia/latencia por empresa desde esta
@@ -109,7 +110,7 @@ function verdictFromLive(snap: ServiceLayerLiveSnapshot | null): Verdict {
     return {
       severity: 'ok',
       headline: 'Service Layer respondiendo bien',
-      sub: `${snap.totals.inflight} llamadas en vuelo · ${snap.totals.openSessions} sesiones abiertas desde SynerLink.`,
+      sub: `${snap.totals.inflight} llamadas en vuelo · ${snap.totals.openSessions} sesiones abiertas desde ${brandName()}.`,
     };
   }
   return {
@@ -146,7 +147,7 @@ function insightsFromLive(snap: ServiceLayerLiveSnapshot | null): Insight[] {
       severity: 'info',
       area: 'externos',
       title: `${snap.totals.openSessions} sesiones B1 abiertas`,
-      detail: 'Sesiones Login de SynerLink que aún no hicieron Logout (o no expiraron).',
+      detail: brandText('Sesiones Login de SynerLink que aún no hicieron Logout (o no expiraron).'),
     });
   }
   return out;
@@ -315,7 +316,7 @@ export default function ServiceLayerMetricsPage() {
             </div>
             <h1 className={styles.largeTitle}>Monitor Service Layer</h1>
             <Text size="sm" c="dimmed" mt={4}>
-              Todas las empresas · concurrencia y latencia desde SynerLink · histórico OLP
+              Todas las empresas · concurrencia y latencia desde {brandName()} · histórico OLP
             </Text>
           </div>
           <div className={styles.headerControls}>

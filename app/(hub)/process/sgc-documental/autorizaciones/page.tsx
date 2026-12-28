@@ -47,6 +47,7 @@ import type { SgcCompanyAccess } from '../../../../../lib/sgc/permissions';
 import type { SgcRequestDetail } from '../../../../../lib/sgc/db/requests';
 import type { SgcSignatureMeaning } from '../../../../../lib/sgc/flows/definition';
 import SgcSignModal from '../../../../../components/sgc/signature/SgcSignModal';
+import { brandName } from '../../../../../lib/brand/config';
 
 /**
  * «Autorizaciones SGC» — MÓDULO INDEPENDIENTE del SGC. COPIA CONGELADA
@@ -83,7 +84,7 @@ function TypesAdmin({ company }: { company: SgcCompanyAccess }) {
         </Alert>
       )}
       <Text size='sm' c='dimmed'>
-        Tipos de Autorización SGC y el GRUPO de cada tipo (quién puede tomar una autorización de grupo). Tablas propias del SGC; no se usa el tipo «Autorización de documento» de SynerLink general. Cada
+        Tipos de Autorización SGC y el GRUPO de cada tipo (quién puede tomar una autorización de grupo). Tablas propias del SGC; no se usa el tipo «Autorización de documento» de {brandName()} general. Cada
         cambio pide motivo y queda en el registro de cambios.
       </Text>
       {(types.data?.types ?? []).map((t) => (

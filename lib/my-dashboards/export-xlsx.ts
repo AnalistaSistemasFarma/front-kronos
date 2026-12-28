@@ -8,6 +8,7 @@
 import ExcelJS from 'exceljs';
 import type { InteractiveResult } from './interactive';
 import { dataTime, loadSummary } from './stream';
+import { brandText } from '../brand/config';
 
 const MAX_SHEET_NAME = 31;
 
@@ -52,7 +53,7 @@ export async function buildDashboardWorkbook(
   meta: { viewerEmail: string; filtersText: string; generatedAt: Date }
 ): Promise<{ buffer: Buffer; summary: ExportSummary }> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'SynerLink - Mis tableros';
+  wb.creator = brandText('SynerLink - Mis tableros');
   wb.created = meta.generatedAt;
   const used = new Set<string>();
   const cover = wb.addWorksheet(sheetName('Resumen', used));

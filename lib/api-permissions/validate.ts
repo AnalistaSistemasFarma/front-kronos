@@ -22,6 +22,7 @@ import {
 import { findPortalTerceroByNit } from './portal-terceros';
 import { parseApiClientInput, type ApiClientInput, type ParseResult } from './rules';
 import { clampSubjectLabel } from './subject-rules';
+import { brandText } from '../brand/config';
 
 /**
  * Confirma que el sujeto existe y devuelve su nombre visible. Falla cerrado:
@@ -45,7 +46,7 @@ async function resolveSubjectLabel(input: ApiClientInput): Promise<ParseResult<s
 
   if (kind === 'usuario') {
     const user = await findActiveSynerlinkUser(ref);
-    if (!user) return { ok: false, error: 'El usuario de SynerLink no existe o está inactivo' };
+    if (!user) return { ok: false, error: brandText('El usuario de SynerLink no existe o está inactivo') };
     return { ok: true, value: clampSubjectLabel(user.name || user.email) };
   }
 

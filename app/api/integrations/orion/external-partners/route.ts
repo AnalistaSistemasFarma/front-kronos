@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { escapeOData } from '@/lib/health-records/records';
 import { sql, withMssqlPool } from '@/lib/mssqlPool';
 import { sapGet, sapLogin, sapLogout, SapError, type SapSession } from '@/lib/sap/serviceLayer';
+import { brandName, brandText } from '../../../../../lib/brand/config';
 
 type PartnerOption = {
   value: string;
@@ -123,11 +124,11 @@ async function searchUsers(q: string): Promise<PartnerOption[]> {
     .filter((u) => u.email)
     .map((u) => ({
       value: `user:${u.email}`,
-      label: `${u.name || u.email} <${u.email}> · Usuario SynerLink`,
+      label: `${u.name || u.email} <${u.email}> · Usuario ${brandName()}`,
       cardCode: '',
       cardName: u.name || u.email,
       email: u.email,
-      cardType: 'Usuario SynerLink',
+      cardType: brandText('Usuario SynerLink'),
       source: 'user' as const,
     }));
 }

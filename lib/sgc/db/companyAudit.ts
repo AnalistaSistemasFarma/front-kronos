@@ -23,6 +23,7 @@ import { formatBogotaDateTime } from '../watermark';
 import type { SgcActor, SgcDb } from './catalogs';
 import { withSgcAppLock } from './lock';
 import { ensureConsent } from './signatures';
+import { brandText } from '../../brand/config';
 
 /**
  * COMPANY AUDIT TRAIL (COD-11): query of sgc.audit_log for a whole company and
@@ -244,7 +245,7 @@ export async function signAuditReview(db: SgcDb, verifyPassword: SgcPasswordVeri
     }
     return valid;
   });
-  if (!ok) throw new SgcError('Contraseña incorrecta: no se firmó. Escriba su contraseña de SynerLink.', 403);
+  if (!ok) throw new SgcError(brandText('Contraseña incorrecta: no se firmó. Escriba su contraseña de SynerLink.'), 403);
 
   await ensureConsent(db, idCompany, actor, now);
 

@@ -11,6 +11,7 @@ import type {
   OrionCreateDocumentPayload,
   OrionDocumentResponse,
 } from './types';
+import { brandName, brandText } from '../brand/config';
 
 function isLoopbackHost(hostname: string): boolean {
   const h = hostname.toLowerCase();
@@ -208,7 +209,7 @@ async function orionFetch<T>(path: string, init?: RequestInit): Promise<OrionRes
       /^\s*</.test(text) || /<!DOCTYPE|This page could not be found/i.test(text);
     const fallback =
       res.status === 404 && looksLikeHtml
-        ? `Orion no expone ${path} (404). Reinicie GSS Firma / front-orion para cargar las rutas de integración SynerLink.`
+        ? `Orion no expone ${path} (404). Reinicie ${brandText('GSS Firma')} / front-orion para cargar las rutas de integración ${brandName()}.`
         : looksLikeHtml
           ? `Respuesta no válida de Orion (${res.status}) en ${path}`
           : text || res.statusText;

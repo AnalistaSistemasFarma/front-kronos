@@ -1,5 +1,6 @@
 import { getServerSession } from 'next-auth';
 import { NextResponse } from 'next/server';
+import { instanceCompanies } from '../../../../../lib/agent-access/companies';
 import { decide, type AccessRule } from '../../../../../lib/agent-access/engine';
 import { RUNTIMES, TEMPLATES, validateAccessRule } from '../../../../../lib/agent-access/rules';
 import {
@@ -8,6 +9,7 @@ import {
 import { getAgentControlsAccess } from '../../../../../lib/agent-controls/access';
 import { listAuthors } from '../../../../../lib/agent-controls/store';
 import { authOptions } from '../../../auth/[...nextauth]/route';
+import { brandText } from '../../../../../lib/brand/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,7 +19,7 @@ const fail = (error: string, status: number, extra: object = {}) => NextResponse
 /**
  * Permissions of every agent. Administrators only: it names owners and authorized people of all companies.
  *
- * GET  → { agents[], rules[], proposals[], history[], authors }
+ * GET  → { companies[], agents[], rules[], proposals[], history[], authors }
  * POST { action, ... }
  *   "rule-add"  { scope, key, person?, target_kind, target, company, effect, ends_at?, reason, confirmed? }
  *   "rule-end"  { id, confirmed? }
@@ -31,7 +33,7 @@ async function requireAdministrator(): Promise<string | NextResponse> {
   const email = session?.user?.email;
   if (!email) return fail('No autorizado', 401);
   const access = await getAgentControlsAccess(email);
-  if (!access?.canManage) return fail('Solo un administrador de SynerLink ve y cambia los permisos de todos los agentes.', 403);
+  if (!access?.canManage) return fail(brandText('Solo un administrador de SynerLink ve y cambia los permisos de todos los agentes.'), 403);
   return email;
 }
 
@@ -49,7 +51,7 @@ export async function GET() {
   try {
     const [agents, rules, extras] = await Promise.all([listAccessAgents(), listAccessRules(), listAccessExtras()]);
     const authors = await listAuthors([...rules.map((r) => r.created_by), ...extras.history.map((h) => h.changed_by)]);
-    return NextResponse.json({ agents, rules, ...extras, authors }, NO_STORE);
+    return NextResponse.json({ companies: instanceCompanies(), agents, rules, ...extras, authors }, NO_STORE);
   } catch (error) {
     return failure(error);
   }
@@ -64,7 +66,7 @@ export async function POST(request: Request) {
     const confirmed = body.confirmed === true;
     if (body.action === 'rule-add') {
       const agents = await listAccessAgents();
-      const rule = validateAccessRule(body, agents.map((a) => a.agent));
+      const rule = validateAccessRule(body, agents.map((a) => a.agent), new Date(), instanceCompanies());
       if ('error' in rule) return fail(rule.error, 400);
       if (rule.value.effect !== 'deny' && !confirmed) return needsConfirmation('Esta regla puede dar acceso. Confírmela.');
       await addAccessRule(rule.value, who);

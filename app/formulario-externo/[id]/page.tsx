@@ -23,6 +23,7 @@ import {
 } from '@/lib/pharmacovigilance/sapLookups';
 import { SuggestInput, type SuggestOption } from './SuggestInput';
 import { EVIDENCE_ACCEPT, MAX_EVIDENCE_FILES, evidenceFileError } from '@/lib/pharmacovigilance/publicUpload';
+import { brandText } from '../../../lib/brand/config';
 
 // Public form (no login): shows only the fields of a process marked is_external.
 // Multi-step layout grouped by field labels; advanced types fall back to text.
@@ -345,7 +346,7 @@ export default function ExternalFormPage() {
   const isOlp = /onelatam|one\s*latam|\bolp\b/i.test(companyName);
   const brandName =
     companyName ||
-    (isFarmalogica ? 'Farmalógica' : isRyan ? 'Laboratorios Ryan' : isOlp ? 'One Latam Pharma' : 'SynerLink');
+    (isFarmalogica ? 'Farmalógica' : isRyan ? 'Laboratorios Ryan' : isOlp ? 'One Latam Pharma' : brandText('SynerLink'));
   const brandSub = isTechnovigilance ? 'Tecnovigilancia' : isPharmacovigilance ? 'Farmacovigilancia' : 'Formulario externo';
   const kicker = isTechnovigilance
     ? 'Reporte de evento o incidente con dispositivo médico'

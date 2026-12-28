@@ -12,6 +12,7 @@ import type { DiagnosticoNabuco } from '../../lib/transferencias-nabuco/diagnost
 import { diagnosticoDe, errorTexto, nabucoSend, useNabucoFetch, type NabucoCompany } from './client';
 import NabucoMapeo from './NabucoMapeo';
 import NabucoDiagnostico from './NabucoDiagnostico';
+import { brandName } from '../../lib/brand/config';
 
 /** Resultado de «Probar conexión» (también lo usa la pestaña Pruebas manuales). */
 export interface ResultadoProbar {
@@ -41,9 +42,9 @@ export async function probarConexionApi(idConfig: number, datos: Partial<DatosCo
     const res = await fetch(`/api/transferencias-nabuco/configs/${idConfig}/probar`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos) });
     const b = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; diagnostico?: DiagnosticoNabuco; usaCambiosSinGuardar?: boolean };
     if (b.diagnostico) return { diagnostico: res.ok ? b.diagnostico : { ...b.diagnostico, http_synerlink: b.diagnostico.http_synerlink ?? res.status }, usaCambiosSinGuardar: Boolean(b.usaCambiosSinGuardar) };
-    return { diagnostico: diagnosticoDe(new Error(`SynerLink respondió HTTP ${res.status}: ${b.error ?? 'sin mensaje'}`)), usaCambiosSinGuardar: false };
+    return { diagnostico: diagnosticoDe(new Error(`${brandName()} respondió HTTP ${res.status}: ${b.error ?? 'sin mensaje'}`)), usaCambiosSinGuardar: false };
   } catch (e) {
-    return { diagnostico: { ...diagnosticoDe(e), etapa: 'red', mensaje: `No se pudo llamar a SynerLink: ${errorTexto(e)}` }, usaCambiosSinGuardar: false };
+    return { diagnostico: { ...diagnosticoDe(e), etapa: 'red', mensaje: `No se pudo llamar a ${brandName()}: ${errorTexto(e)}` }, usaCambiosSinGuardar: false };
   }
 }
 
@@ -335,7 +336,7 @@ export default function NabucoConfiguracion({ company }: { company: NabucoCompan
           <NumberInput label='Máximo de documentos por corrida' min={1} max={500} value={form.lote_max} onChange={(v) => set('lote_max', Number(v) || DEFAULTS.loteMax)} />
         </SimpleGrid>
         <Text size='sm' c='dimmed' mt='sm'>
-          El log de SynerLink garantiza que un documento enviado nunca se reenvíe. Opcionalmente puede marcar además un campo de usuario en SAP (vía Service Layer).
+          El log de {brandName()} garantiza que un documento enviado nunca se reenvíe. Opcionalmente puede marcar además un campo de usuario en SAP (vía Service Layer).
         </Text>
         <SimpleGrid cols={{ base: 1, sm: 3 }} mt='xs'>
           <Switch label='Marcar UDF en SAP al enviar' checked={form.marcar_udf} onChange={(e) => set('marcar_udf', e.currentTarget.checked)} />

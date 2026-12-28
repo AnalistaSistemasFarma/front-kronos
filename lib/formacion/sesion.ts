@@ -9,6 +9,7 @@ import { authOptions } from '../../app/api/auth/[...nextauth]/route';
 import { formadoresDePortal } from '../portal/config';
 import { contextoAdmin } from './servidor';
 import { normalizarCorreo, type ContextoAdmin } from './reglas';
+import { brandText } from '../brand/config';
 
 export const SIN_CACHE = { 'Cache-Control': 'no-store' };
 
@@ -35,7 +36,7 @@ export async function exigirAdminFormacion(): Promise<ResultadoAdmin> {
     return {
       ok: false,
       respuesta: NextResponse.json(
-        { error: 'No tiene habilitado el módulo Formación. Solicítelo a la administración de SynerLink.' },
+        { error: brandText('No tiene habilitado el módulo Formación. Solicítelo a la administración de SynerLink.') },
         { status: 403, headers: SIN_CACHE }
       ),
     };

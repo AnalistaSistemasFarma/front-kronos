@@ -9,6 +9,8 @@ import {
 } from './customPalette';
 import { appearanceFromDuo, DUO_PALETTES, findDuoPalette } from './duoPalettes';
 import { getAppTokens } from './tokens';
+import { brandPaletteKey } from '../brand/colors';
+import { brandName, instanceBrand } from '../brand/config';
 
 /**
  * Catálogo de paletas de color seleccionables por el usuario.
@@ -28,7 +30,12 @@ export interface PaletteOption {
 }
 
 export const PALETTES: PaletteOption[] = [
-  { key: 'gss', label: 'GSS Corporativo', primaryColor: 'blue', swatch: '#1f3a8a' },
+  {
+    key: 'gss',
+    label: instanceBrand() ? brandName() : 'GSS Corporativo',
+    primaryColor: 'blue',
+    swatch: instanceBrand()?.colors.primary ?? '#1f3a8a',
+  },
   { key: 'ocean', label: 'Océano', primaryColor: 'cyan', swatch: '#0891b2' },
   { key: 'sunset', label: 'Atardecer', primaryColor: 'orange', swatch: '#ea580c' },
   { key: 'forest', label: 'Bosque', primaryColor: 'green', swatch: '#16a34a' },
@@ -40,6 +47,15 @@ export const PALETTES: PaletteOption[] = [
 
 /** Paleta por defecto (corporativa GSS → azul) */
 export const DEFAULT_PALETTE_KEY = 'gss';
+
+/**
+ * The standard palette is also the value stored for everyone who never chose one. With an
+ * installation brand it takes the colors of that brand; the stored key stays the same.
+ */
+function effectiveKey(key: unknown): unknown {
+  if (typeof key === 'string' && key !== DEFAULT_PALETTE_KEY && isValidPaletteKey(key)) return key;
+  return brandPaletteKey() ?? key;
+}
 
 /** Clave de localStorage donde se persiste la paleta elegida */
 export const PALETTE_STORAGE_KEY = 'theme-palette';
@@ -57,7 +73,8 @@ export function isValidPaletteKey(key: unknown): key is string {
 }
 
 /** Resuelve una clave de paleta a su color base de Mantine, con fallback al default */
-export function resolvePrimaryColor(key: unknown): string {
+export function resolvePrimaryColor(storedKey: unknown): string {
+  const key = effectiveKey(storedKey);
   if (typeof key === 'string' && parseCustomPaletteHex(key)) return 'custom';
   if (findDuoPalette(key)) return 'custom';
   const found = PALETTES.find((p) => p.key === key);
@@ -70,7 +87,8 @@ export function resolvePrimaryColor(key: unknown): string {
  * Color con el que se genera la tupla `custom` de Mantine: el color personalizado o el tono
  * fuerte de una combinación de dos tonos. null para las paletas fijas (usan un color de Mantine).
  */
-export function paletteCustomHex(key: unknown): string | null {
+export function paletteCustomHex(storedKey: unknown): string | null {
+  const key = effectiveKey(storedKey);
   if (typeof key !== 'string') return null;
   return parseCustomPaletteHex(key) ?? findDuoPalette(key)?.accent ?? null;
 }
@@ -165,7 +183,8 @@ export const PALETTE_APPEARANCE: Record<string, { light: PaletteVars; dark: Pale
 };
 
 /** Devuelve las variables de apariencia de una paleta+modo, con fallback al default */
-export function getPaletteAppearance(key: unknown, mode: PaletteMode): PaletteVars {
+export function getPaletteAppearance(storedKey: unknown, mode: PaletteMode): PaletteVars {
+  const key = effectiveKey(storedKey);
   const custom = parseCustomPalette(key);
   if (custom) {
     return appearanceFromColors(custom.primary, custom.secondary)[mode];
@@ -180,7 +199,8 @@ export function getPaletteAppearance(key: unknown, mode: PaletteMode): PaletteVa
  * when there is one (the main one paints the background), otherwise the main color. In dark
  * mode, if it would vanish on the dark page (< 3:1), the readable accent is used instead.
  */
-export function paletteButtonHex(key: unknown, mode: PaletteMode): string | null {
+export function paletteButtonHex(storedKey: unknown, mode: PaletteMode): string | null {
+  const key = effectiveKey(storedKey);
   // Free color themes only: two-tone palettes keep their original scale (duoMantineTuple).
   const custom = parseCustomPalette(key);
   const hex = custom ? custom.secondary ?? custom.primary : null;
@@ -204,13 +224,15 @@ export function paletteSecondaryHex(_key: unknown, _mode: PaletteMode): string |
  * Free color theme, dark mode: readable text color of the soft (light/outline/subtle) variants
  * of the button scale (`custom`). Empty for any other palette.
  */
-export function paletteSoftVariantText(key: unknown): Partial<Record<'custom' | 'secondary', string>> {
+export function paletteSoftVariantText(storedKey: unknown): Partial<Record<'custom' | 'secondary', string>> {
+  const key = effectiveKey(storedKey);
   if (!parseCustomPalette(key)) return {};
   return { custom: getPaletteAppearance(key, 'dark').accent };
 }
 
 /** Mantine `dark` scale for a free color theme in dark mode; null keeps the default navy one. */
-export function paletteDarkScale(key: unknown): MantineColorsTuple | null {
+export function paletteDarkScale(storedKey: unknown): MantineColorsTuple | null {
+  const key = effectiveKey(storedKey);
   if (!isCustomPaletteKey(key)) return null;
   return mantineDarkScaleFromVars(getPaletteAppearance(key, 'dark'));
 }

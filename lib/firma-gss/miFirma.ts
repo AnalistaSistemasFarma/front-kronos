@@ -1,4 +1,5 @@
 import { FirmaImagenError, sanearFirmaPng } from './png';
+import { brandText } from '../brand/config';
 
 /**
  * «MI FIRMA» en GSS Firma (el maestro de firmas compartido de SynerLink, que
@@ -73,9 +74,9 @@ export async function registrarFirmaGss(deps: FirmaGssDeps, input: RegistroFirma
   try {
     const r = await deps.guardar(input.email, limpia.dataUrl, input.firma.metodo);
     guardada = r.ok;
-    if (!r.ok) error = r.error || 'GSS Firma no guardó la firma.';
+    if (!r.ok) error = r.error || brandText('GSS Firma no guardó la firma.');
   } catch (e) {
-    error = e instanceof Error ? e.message : 'GSS Firma no respondió.';
+    error = e instanceof Error ? e.message : brandText('GSS Firma no respondió.');
   }
   await deps.auditar({
     user_id: input.idUser,

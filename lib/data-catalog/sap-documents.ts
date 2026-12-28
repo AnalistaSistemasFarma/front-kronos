@@ -26,6 +26,7 @@
  */
 import { documentLinks, type BaseIndex, type LinkValues } from './sap-links';
 import { PURCHASE_CYCLE_COLUMNS } from './purchase-cycle';
+import { brandText } from '../brand/config';
 
 export const SAP_CONNECTION_KEY = 'sap_sl';
 
@@ -181,7 +182,7 @@ export interface SapColumn {
 
 /** The "columns" of the families (what sys.columns is for a view). */
 export const SAP_DOCUMENT_COLUMNS: readonly SapColumn[] = [
-  { name: 'CompanyId', typeName: 'int', line: false, description: 'Empresa (id SynerLink)' },
+  { name: 'CompanyId', typeName: 'int', line: false, description: brandText('Empresa (id SynerLink)') },
   { name: 'CompanyName', typeName: 'nvarchar', line: false, description: 'Empresa' },
   { name: 'DocKey', typeName: 'nvarchar', line: false, description: 'Documento único (empresa-tipo-DocEntry), para contar documentos' },
   { name: 'DocType', typeName: 'nvarchar', line: false, description: 'Tipo de documento' },

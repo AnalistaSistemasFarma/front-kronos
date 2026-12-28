@@ -32,6 +32,7 @@ import {
   type SummaryNoteInput,
   type SummaryTaskInput,
 } from '../../../../../lib/ai/summaryInput';
+import { brandText } from '../../../../../lib/brand/config';
 
 interface AiSummarizeButtonProps {
   request: SummaryRequestInput | null | undefined;
@@ -46,7 +47,7 @@ type Phase = 'idle' | 'downloading' | 'summarizing' | 'done' | 'error';
 
 // Contexto compartido para el fallback extractivo (Summarizer API).
 const SHARED_CONTEXT =
-  'Resumen de una solicitud interna de la plataforma SynerLink (gestión de ' +
+  brandText('Resumen de una solicitud interna de la plataforma SynerLink (gestión de ') +
   'procesos administrativos y financieros). Resume en español, tono formal.';
 
 export default function AiSummarizeButton({

@@ -43,6 +43,7 @@ import { loadDefinition } from './flows';
 import { headerTemplateForType } from './headerTemplates';
 import { addInteraction, assertCanView, type SgcViewer } from './requests';
 import { currentDraftInTx } from './signatureRecord';
+import { brandText } from '../../brand/config';
 
 /**
  * COMPOSICIÓN DEL DOCUMENTO del SGC (correcciones de Calidad OLP, 2026-10-02):
@@ -602,7 +603,7 @@ export async function buildLayoutPreview(
       page.drawText(top, { x: 20, y: height - 14, size, font: fonts.regular, color: rgb(0.42, 0.45, 0.5) });
     }
   }
-  for (const page of pdf.getPages()) page.drawText('Vista previa del documento final (sin firmas) · SynerLink', { x: 20, y: 8, size: 7, font: fonts.regular, color: rgb(0.55, 0.1, 0.1) });
+  for (const page of pdf.getPages()) page.drawText(brandText('Vista previa del documento final (sin firmas) · SynerLink'), { x: 20, y: 8, size: 7, font: fonts.regular, color: rgb(0.55, 0.1, 0.1) });
   const out = await pdf.save();
   if (previewCache.size > 30) previewCache.delete(previewCache.keys().next().value!);
   previewCache.set(key, { bytes: out, at: Date.now() });

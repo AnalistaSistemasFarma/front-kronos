@@ -11,6 +11,7 @@ import { sgcSend, useSgcFetch } from '../../../../../components/sgc/useSgcFetch'
 import { SGC_SIGNATURE_AUTH_METHOD_LABEL, SGC_SIGNATURE_CONSENT, SGC_SIGNATURE_CONSENT_VERSION } from '../../../../../lib/sgc/signature/consent';
 import type { SgcCompanyAccess } from '../../../../../lib/sgc/permissions';
 import { SGC_MASTER_STATUS_LABELS, type SgcMasterStatus } from '../../../../../lib/sgc/signature/ownSignature';
+import { brandText } from '../../../../../lib/brand/config';
 
 /**
  * «Firma electrónica del SGC» — MAESTRO DE FIRMAS (Sprint 3, solo Calidad).
@@ -90,7 +91,7 @@ function Masters({ company }: { company: SgcCompanyAccess }) {
         </Title>
         <Text size='sm'>{SGC_SIGNATURE_CONSENT.body}</Text>
         <Text size='xs' c='dimmed' mt='xs'>
-          Método: {SGC_SIGNATURE_AUTH_METHOD_LABEL}. Texto del consentimiento: versión <Code>{SGC_SIGNATURE_CONSENT_VERSION}</Code>. Las evidencias quedan en la carpeta propia de la empresa (<Code>SGC/…/_firmas/</Code>). No depende de GSS Firma/Orión.
+          Método: {SGC_SIGNATURE_AUTH_METHOD_LABEL}. Texto del consentimiento: versión <Code>{SGC_SIGNATURE_CONSENT_VERSION}</Code>. Las evidencias quedan en la carpeta propia de la empresa (<Code>SGC/…/_firmas/</Code>). No depende de {brandText('GSS Firma')}/Orión.
         </Text>
       </Card>
 

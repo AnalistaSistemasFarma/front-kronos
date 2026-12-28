@@ -3,6 +3,7 @@
 import { Button, Modal, Stack, Text } from '@mantine/core';
 import { IconArrowBackUp, IconCheck, IconFileText } from '@tabler/icons-react';
 import styles from './signSuccessModal.module.css';
+import { brandText } from '../../lib/brand/config';
 
 export type SignSuccessInfo = {
   message: string;
@@ -115,7 +116,7 @@ export default function SignSuccessModal({
         ? 'Su firma quedó registrada y el documento quedó completo. Gracias por completar el flujo.'
         : info?.nextSignerLabel
           ? `Su firma quedó registrada. Sigue ${info.nextSignerLabel} en la secuencia.`
-          : 'Su firma quedó registrada correctamente en GSS Firma.'
+          : brandText('Su firma quedó registrada correctamente en GSS Firma.')
       : info?.message ||
         (kind === 'already'
           ? 'No es necesario firmar de nuevo. Puede continuar con el flujo.'

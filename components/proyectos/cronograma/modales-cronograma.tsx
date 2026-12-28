@@ -39,6 +39,7 @@ import { apiGet, apiSend, fechaCorta } from '../api';
 import { ErrorArriba, Marco } from '../modales';
 import { EsqueletoFilas } from '../ui';
 import css from '../proyectos.module.css';
+import { brandName } from '../../../lib/brand/config';
 
 /* ───────────────────────────── Crear / editar tarea ───────────────────────────── */
 
@@ -376,7 +377,7 @@ export function DetalleSolicitudModal({
           <b>Cerrada:</b> {solicitud.resolvedAt && !f.abierta ? fechaLargaIso(solicitud.resolvedAt) : 'Sigue abierta'}
         </Text>
         <Text size='xs' c='dimmed'>
-          Vinculada por {solicitud.linkedBy?.name ?? '—'}. Abrir el caso sigue sujeto a su permiso en SynerLink.
+          Vinculada por {solicitud.linkedBy?.name ?? '—'}. Abrir el caso sigue sujeto a su permiso en {brandName()}.
         </Text>
       </Stack>
       {solicitud.puedoFijarFecha ? (

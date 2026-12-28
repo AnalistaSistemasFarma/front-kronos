@@ -7,6 +7,7 @@ import { parseDashboardState } from '../../../../../lib/my-dashboards/interactiv
 import { queryPage } from '../../../../../lib/my-dashboards/service';
 import { dbDeps, errorResponse, NO_STORE, parseId, sessionViewer } from '../../../../../lib/my-dashboards/server';
 import { themeOf, type DashboardTheme } from '../../../../../lib/my-dashboards/themes';
+import { brandDocumentLogo } from '../../../../../lib/brand/assets';
 
 /**
  * Export of the CURRENT view (same state as /query):
@@ -19,6 +20,8 @@ type Ctx = { params: Promise<{ id: string }> };
 
 /** Brand logo for the slides as a data URL (PNG from /public), or null. */
 async function officeLogo(theme: DashboardTheme): Promise<string | null> {
+  const brandLogo = theme.key === 'gss' ? brandDocumentLogo('light') : null;
+  if (brandLogo) return `data:image/png;base64,${brandLogo.toString('base64')}`;
   if (!theme.officeLogo || !/^\/brands\/[a-z0-9-]+\/[a-z0-9-]+\.png$/.test(theme.officeLogo)) return null;
   try {
     // The path comes from the fixed theme catalog and was checked by the pattern above.

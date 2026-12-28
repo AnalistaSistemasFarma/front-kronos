@@ -27,6 +27,7 @@
 import type { MetadataRoute } from 'next';
 import { getChatAttachmentError, MAX_CHAT_ATTACHMENTS_PER_MESSAGE } from './attachments';
 import { MAX_USER_MESSAGE_CHARS } from './constants';
+import { brandText } from '../brand/config';
 
 /** Donde cae el POST del menú Compartir. La intercepta el service worker. */
 export const SHARE_TARGET_ACTION = '/api/chat/compartir';
@@ -279,7 +280,7 @@ export function claveUltimoDestino(userId: string): string {
 export function mensajeDeAviso(codigo: string | null): string | null {
   switch (codigo) {
     case 'sin-sw':
-      return 'SynerLink no alcanzó a recibir los archivos en este celular. Abra SynerLink una vez desde el ícono instalado y vuelva a compartir.';
+      return brandText('SynerLink no alcanzó a recibir los archivos en este celular. Abra SynerLink una vez desde el ícono instalado y vuelva a compartir.');
     case 'recepcion':
       return 'No se pudo recibir lo compartido. Intente de nuevo.';
     case 'lote-vencido':

@@ -7,6 +7,7 @@ import {
 } from '@mantine/core';
 import { IconAlertTriangle, IconChevronRight, IconPlayerPlay, IconRefresh, IconRobot, IconSearch, IconTestPipe, IconSend } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
+import { brandText } from '../../../../../lib/brand/config';
 
 /**
  * Ventas · Automatización (administración): borradores de pedido que llegan de Salesforce
@@ -398,7 +399,7 @@ export default function VentasAutomatizacionPage() {
                 <TextInput label='Fecha del documento desde (opcional)' type='date'
                   description='Solo toma borradores con fecha de documento igual o posterior. Vacío = sin filtro de fecha.'
                   value={form.desde_fecha} onChange={(e) => setForm({ ...form, desde_fecha: e.currentTarget.value })} />
-                <TextInput label='Solicitante en SynerLink (correo)' description='A nombre de quién quedan las solicitudes creadas por la automatización.'
+                <TextInput label={brandText('Solicitante en SynerLink (correo)')} description='A nombre de quién quedan las solicitudes creadas por la automatización.'
                   value={form.solicitanteEmail} onChange={(e) => setForm({ ...form, solicitanteEmail: e.currentTarget.value })} />
                 {cfg?.updated_at && <Text size='xs' c='dimmed'>Última actualización: {fmt(cfg.updated_at)}</Text>}
                 <Group justify='flex-end'>

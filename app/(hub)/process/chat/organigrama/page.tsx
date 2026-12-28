@@ -19,6 +19,7 @@ import {
 import { IconAlertCircle, IconArrowLeft, IconHierarchy2, IconLock } from '@tabler/icons-react';
 import AgentAvatar from '../../../../../components/chat/AgentAvatar';
 import { EsqueletoListaAgentes } from '../../../../../components/chat/ChatSkeletons';
+import { brandName } from '../../../../../lib/brand/config';
 
 /**
  * ORGANIGRAMA DE LA FLOTA, dentro de SynerLink.
@@ -175,7 +176,7 @@ export default function OrganigramaAgentesPage() {
         </Group>
         <Text className='ios-process-hub__subtitle' mb='lg'>
           Los asistentes agrupados por empresa, con quién opera cada uno. Se arma con los datos de
-          SynerLink en el momento de abrirlo: un asistente nuevo aparece aquí solo.
+          {' '}{brandName()} en el momento de abrirlo: un asistente nuevo aparece aquí solo.
         </Text>
 
         {error && (
@@ -250,7 +251,7 @@ export default function OrganigramaAgentesPage() {
             <Text size='xs' c='dimmed'>
               {agentes.length} asistentes activos en {empresas.length}{' '}
               {empresas.length === 1 ? 'empresa' : 'empresas'}. Los bots de la flota que todavía no
-              están en SynerLink no aparecen aquí: no existen en esta base.
+              están en {brandName()} no aparecen aquí: no existen en esta base.
             </Text>
           </Stack>
         )}

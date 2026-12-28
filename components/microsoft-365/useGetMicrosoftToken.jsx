@@ -11,7 +11,9 @@ const clientSecret = `${process.env.MICROSOFTCLIENTSECRET}`;
 const tenantId = `${process.env.MICROSOFTTENANTID}`;
 
 // URL del endpoint de token
-const tokenUrl = `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`;
+// An installation without Microsoft 365 can keep its files in a compatible server: it sets MICROSOFTGRAPHUSERROUTE and
+// MICROSOFT_TOKEN_URL to that server. Without the variable, always Microsoft.
+const tokenUrl = process.env.MICROSOFT_TOKEN_URL || `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`;
 
 // El token dura ~1 hora: se reutiliza hasta 5 minutos antes de vencer en vez de pedir uno
 // nuevo a Microsoft en cada lectura de OneDrive (cada pedido tardaba cientos de ms).

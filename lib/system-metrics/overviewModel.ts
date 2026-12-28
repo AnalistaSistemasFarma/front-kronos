@@ -12,6 +12,7 @@
  */
 
 import type { LogContext, LogVerdict } from './logHealth';
+import { brandText } from '../brand/config';
 
 export type AppKind = 'kronos' | 'orion' | 'sapsend' | 'sap' | 'reportes' | 'sistema' | 'otra';
 
@@ -148,7 +149,7 @@ export function sqlLiteral(value: string): string {
 
 export function classifyDatabase(name: string, kronosLike = false): { kind: AppKind; app: string } {
   if (kronosLike || /kronos/i.test(name)) return { kind: 'kronos', app: 'Kronos' };
-  if (/^oriondb/i.test(name)) return { kind: 'orion', app: 'Orion (GSS Firma)' };
+  if (/^oriondb/i.test(name)) return { kind: 'orion', app: brandText('Orion (GSS Firma)') };
   if (/^sapsend/i.test(name)) return { kind: 'sapsend', app: 'SAPSEND' };
   if (/^(sbo[-_]|sldmodel)/i.test(name)) return { kind: 'sap', app: 'SAP Business One' };
   if (/^reportserver/i.test(name)) return { kind: 'reportes', app: 'Reporting Services' };

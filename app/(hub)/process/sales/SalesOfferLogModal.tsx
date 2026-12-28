@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Alert, Anchor, Badge, Button, Card, Group, Modal, ScrollArea, SimpleGrid, Stack, Table, Text, Timeline } from '@mantine/core';
 import { IconClipboardList, IconHistory, IconMessage, IconPackage, IconReportMoney, IconUser } from '@tabler/icons-react';
+import { brandText } from '../../../../lib/brand/config';
 
 /**
  * Sales offer view of the «Logs Proceso Ventas» board (SAPSEND ModalViewQuotation) with the SynerLink layout:
@@ -65,7 +66,7 @@ export default function SalesOfferLogModal({ detail, onClose }: { detail: OfferL
               <Anchor component={Link} href={`/process/request-general/view-request?id=${detail.requestId}`} fw={600}>{`Solicitud #${detail.requestId}`}</Anchor>
             </Alert>
           ) : (
-            <Alert color='gray' variant='light' mb='md'>{'Esta oferta no tiene solicitud en SynerLink (se creó en SAPSEND o en SAP). Vista de solo lectura.'}</Alert>
+            <Alert color='gray' variant='light' mb='md'>{brandText('Esta oferta no tiene solicitud en SynerLink (se creó en SAPSEND o en SAP). Vista de solo lectura.')}</Alert>
           )}
 
           <SimpleGrid cols={{ base: 1, lg: 3 }} mb='md'>

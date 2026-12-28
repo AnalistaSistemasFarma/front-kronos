@@ -80,6 +80,7 @@ import {
   type ApiPermissionItem,
   type CompanyItem,
 } from './types';
+import { brandName } from '../../../lib/brand/config';
 
 interface Props {
   opened: boolean;
@@ -1335,7 +1336,7 @@ export default function ApiClientModal({
                     Copia la llave ahora
                   </div>
                   <div className={s.rowHint}>
-                    Solo se muestra una vez. SynerLink no la guarda: si se pierde, hay que generar otra.
+                    Solo se muestra una vez. {brandName()} no la guarda: si se pierde, hay que generar otra.
                   </div>
                   <div className={s.newKeyValue}>{newKey}</div>
                   <CopyButton value={newKey}>

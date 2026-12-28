@@ -19,6 +19,7 @@ import {
   type TipoFormulario,
   type TipoPregunta,
 } from './formulario';
+import { brandText } from '../brand/config';
 
 export const DATOS = {
   nombre: { id: 'dato_nombre', texto: 'Nombre completo', prellenar: 'nombre' as const },
@@ -33,7 +34,7 @@ export const AUTORIZACION_ESTANDAR: AutorizacionDatos = {
   pendienteValidacion: true,
   titulo: 'Aviso de privacidad y autorización de tratamiento de datos personales',
   texto: [
-    'En cumplimiento de la Ley 1581 de 2012 y del Decreto 1377 de 2013 (compilado en el Decreto 1074 de 2015), le informamos que la empresa del grupo Group Shared Services Latinoamérica con la que usted tiene vínculo laboral, como responsable del tratamiento, recolectará, almacenará, usará y conservará los datos que registre en este formulario (nombre, correo y número de documento) con la finalidad de gestionar su formación, dejar constancia de su participación y de su resultado y cumplir las obligaciones legales en seguridad y salud en el trabajo.',
+    brandText('En cumplimiento de la Ley 1581 de 2012 y del Decreto 1377 de 2013 (compilado en el Decreto 1074 de 2015), le informamos que la empresa del grupo Group Shared Services Latinoamérica con la que usted tiene vínculo laboral, como responsable del tratamiento, recolectará, almacenará, usará y conservará los datos que registre en este formulario (nombre, correo y número de documento) con la finalidad de gestionar su formación, dejar constancia de su participación y de su resultado y cumplir las obligaciones legales en seguridad y salud en el trabajo.'),
     'Sus respuestas solo las consultan las personas autorizadas de Talento Humano y del SG-SST, no se publican y se conservan durante el tiempo que exija la normativa aplicable.',
     'Como titular, usted tiene derecho a conocer, actualizar y rectificar sus datos, solicitar prueba de esta autorización, ser informado(a) sobre su uso, revocar la autorización o pedir la supresión cuando proceda y presentar quejas ante la Superintendencia de Industria y Comercio. Puede ejercerlos a través del área de Talento Humano, conforme a la política de tratamiento de datos personales de la empresa.',
   ],
@@ -49,7 +50,7 @@ export const AUTORIZACION_SST: AutorizacionDatos = {
   pendienteValidacion: true,
   titulo: 'Aviso de privacidad y autorización de tratamiento de datos personales',
   texto: [
-    'En cumplimiento de la Ley 1581 de 2012 y del Decreto 1377 de 2013 (compilado en el Decreto 1074 de 2015), le informamos que la empresa del grupo Group Shared Services Latinoamérica con la que usted tiene vínculo laboral, como responsable del tratamiento, recolectará, almacenará, usará y conservará los datos que registre en este formulario, incluidos datos relacionados con su salud, que son datos sensibles, con la finalidad de gestionar el Sistema de Gestión de Seguridad y Salud en el Trabajo (SG-SST), prevenir accidentes y enfermedades laborales y cumplir las obligaciones legales en la materia.',
+    brandText('En cumplimiento de la Ley 1581 de 2012 y del Decreto 1377 de 2013 (compilado en el Decreto 1074 de 2015), le informamos que la empresa del grupo Group Shared Services Latinoamérica con la que usted tiene vínculo laboral, como responsable del tratamiento, recolectará, almacenará, usará y conservará los datos que registre en este formulario, incluidos datos relacionados con su salud, que son datos sensibles, con la finalidad de gestionar el Sistema de Gestión de Seguridad y Salud en el Trabajo (SG-SST), prevenir accidentes y enfermedades laborales y cumplir las obligaciones legales en la materia.'),
     'Usted no está obligado(a) a autorizar el tratamiento de datos sensibles. Sus respuestas solo las consultan las personas autorizadas del equipo de Seguridad y Salud en el Trabajo, no se publican y se conservan durante el tiempo que exija la normativa aplicable.',
     'Como titular, usted tiene derecho a conocer, actualizar y rectificar sus datos, solicitar prueba de esta autorización, ser informado(a) sobre su uso, revocar la autorización o pedir la supresión cuando proceda y presentar quejas ante la Superintendencia de Industria y Comercio. Puede ejercerlos a través del área de Talento Humano, conforme a la política de tratamiento de datos personales de la empresa.',
   ],

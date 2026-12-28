@@ -12,6 +12,7 @@ import {
 } from './signerAuthMarkers';
 import { ensureOrionSignerWorkflowTemplates } from './workflowTemplates';
 import { isRequestClosedForOrion } from './internalTasks';
+import { brandName, brandText } from '../brand/config';
 
 type SqlPool = import('mssql').ConnectionPool;
 
@@ -200,7 +201,7 @@ export async function createOrionSignerAuthorizations(
 
     const user = await findUserIdByEmail(pool, email);
     if (!user) {
-      errors.push(`Firmante sin usuario SynerLink: ${email}`);
+      errors.push(`Firmante sin usuario ${brandName()}: ${email}`);
       continue;
     }
 
@@ -292,7 +293,7 @@ export async function createOrionSignerAuthorizations(
         await createAndSendNotifications([emailAddr], {
           title: docLabel
             ? `Firmar${progress.total > 1 ? ` (${progress.total} firmas)` : ''}: ${docLabel}`
-            : 'Autorizar firma · SynerLink',
+            : brandText('Autorizar firma · SynerLink'),
           body: [
             `Solicitud #${params.requestId}`,
             docLabel ? `Documento: ${docLabel}` : null,

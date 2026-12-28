@@ -20,6 +20,7 @@ import { construirPayload } from './mapeo';
 import { type NabucoConexion } from './nabucoClient';
 import { enviarConToken, obtenerToken, renovarToken, type IdentidadToken } from './tokenCache';
 import { filtroCandidatos, reintentosAgotados, seleccionarDocumentos, type DocCandidato } from './seleccion';
+import { brandText } from '../brand/config';
 
 /**
  * Motor de Transferencias Nabuco: lee documentos de SAP (Service Layer, cliente común
@@ -113,7 +114,7 @@ async function alertarFallo(cfg: NabucoConfig, doc: DocCandidato, idEnvio: numbe
       { Intentos: String(intentos) },
       { Error: error.slice(0, 500) },
     ],
-    'Se agotaron los reintentos automáticos. Revise el envío en SynerLink → Transferencias Nabuco y use Reintentar o Descartar.'
+    brandText('Se agotaron los reintentos automáticos. Revise el envío en SynerLink → Transferencias Nabuco y use Reintentar o Descartar.')
   );
   if (n > 0) await marcarAlertaEnviada(idEnvio);
 }

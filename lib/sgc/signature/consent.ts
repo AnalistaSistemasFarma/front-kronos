@@ -1,4 +1,5 @@
 import type { SgcSignatureMeaning } from '../flows/definition';
+import { brandText } from '../../brand/config';
 
 /**
  * Textos de la firma electrónica PROPIA del SGC (seguros para el navegador:
@@ -22,7 +23,7 @@ export const SGC_SIGNATURE_CONSENT = {
   title: 'Firma electrónica del Sistema de Gestión de Calidad',
   body:
     'Este documento se firma electrónicamente de conformidad con el artículo 7° de la Ley 527 de 1999 y el Decreto 2364 de 2012, que reconocen validez y fuerza probatoria a la firma electrónica cuando el método utilizado permite identificar al firmante y su consentimiento sobre el contenido, siempre que sea confiable y apropiado para el fin del documento. ' +
-    'Para firmar usted confirma su identidad con su contraseña de SynerLink (no se guarda), indica el significado y el motivo de la firma, y el sistema registra la fecha y hora del servidor, la huella SHA-256 del contenido que firma y la información técnica de la sesión (IP y navegador) en el registro de auditoría inmodificable del SGC.',
+    brandText('Para firmar usted confirma su identidad con su contraseña de SynerLink (no se guarda), indica el significado y el motivo de la firma, y el sistema registra la fecha y hora del servidor, la huella SHA-256 del contenido que firma y la información técnica de la sesión (IP y navegador) en el registro de auditoría inmodificable del SGC.'),
   checkbox:
     'He leído y acepto firmar electrónicamente este documento. Entiendo que esta firma tiene la misma validez que una firma manuscrita y que queda vinculada al contenido que estoy firmando.',
 } as const;
@@ -31,7 +32,7 @@ export const SGC_SIGNATURE_CONSENT_REQUIRED_MESSAGE = 'Debe leer y aceptar las c
 
 /** Método de reautenticación del S3 (decisión de Nicolás 17:24: firma propia con reautenticación y motivo). */
 export const SGC_SIGNATURE_AUTH_METHOD = 'contrasena_synerlink';
-export const SGC_SIGNATURE_AUTH_METHOD_LABEL = 'Contraseña de SynerLink (reautenticación al firmar)';
+export const SGC_SIGNATURE_AUTH_METHOD_LABEL = brandText('Contraseña de SynerLink (reautenticación al firmar)');
 
 /** Motivos sugeridos por significado (la persona puede escribir el suyo). */
 export const SGC_SIGNATURE_REASONS: Record<SgcSignatureMeaning, string[]> = {

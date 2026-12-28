@@ -42,6 +42,7 @@ import type {
   ErrorIaDto,
   EventoIaDto,
 } from "../../../../../../lib/agent-audit/errors-db";
+import { brandName } from '../../../../../../lib/brand/config';
 
 /**
  * AUDITORÍA DE AGENTES → ERRORES DE IA (Nicolás, 2026-11-03: «como un Sentry
@@ -422,7 +423,7 @@ export default function ErroresIaPage() {
           </SimpleGrid>
           <Text size="xs" c="dimmed" mt={8}>
             Última recepción del recolector: {fechaHora(datos?.ultimaRecepcion ?? null)} · Avisos a Nicolás por
-            SynerLink: {datos?.notificacionActiva ? `activos (máximo uno por error cada ${datos.horasEntreAvisos} h)` : "apagados en este ambiente"}.
+            {' '}{brandName()}: {datos?.notificacionActiva ? `activos (máximo uno por error cada ${datos.horasEntreAvisos} h)` : "apagados en este ambiente"}.
           </Text>
         </Card>
 

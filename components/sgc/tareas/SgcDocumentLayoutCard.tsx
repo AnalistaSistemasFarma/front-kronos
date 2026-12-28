@@ -9,6 +9,7 @@ import { describeSheetSettings, type SgcSheetSettings } from '../../../lib/sgc/s
 import type { SgcSheetInspection } from '../../../lib/sgc/pdf/viewable';
 import { sgcSend, useSgcFetch } from '../useSgcFetch';
 import { formatDateCO } from './format';
+import { brandName } from '../../../lib/brand/config';
 
 /**
  * «Firmas en el documento» (correcciones de Calidad OLP, 2026-10-02): dónde
@@ -90,7 +91,7 @@ export default function SgcDocumentLayoutCard({ requestId, onMessage }: { reques
       </Group>
       <Stack gap='sm'>
         <Text size='sm' c='dimmed'>
-          Las firmas electrónicas (Elaboró, Revisó y Aprobó) quedan estampadas dentro del documento, en el lugar que ubique el elaborador. La firma sigue exigiendo la contraseña de SynerLink y el motivo.
+          Las firmas electrónicas (Elaboró, Revisó y Aprobó) quedan estampadas dentro del documento, en el lugar que ubique el elaborador. La firma sigue exigiendo la contraseña de {brandName()} y el motivo.
         </Text>
         <Switch
           label='Usar el encabezado institucional (logo, código, versión, página x de y, elaboró, revisó, aprobó con su recuadro «Firma», fecha de emisión y proceso)'

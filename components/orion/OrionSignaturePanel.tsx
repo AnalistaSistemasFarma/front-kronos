@@ -47,6 +47,7 @@ import {
   type OrionFileMeta,
   type OrionSignatureApi,
 } from './OrionSignatureContext';
+import { brandText } from '../../lib/brand/config';
 
 type Props = {
   requestId: number;
@@ -988,10 +989,10 @@ export default function OrionSignaturePanel({
           (err instanceof Error && /abort/i.test(err.message));
         const detail = err instanceof Error ? err.message : '';
         const msg = aborted
-          ? 'La confirmación tardó demasiado. Verifique GSS Firma (Orion) e intente de nuevo.'
+          ? brandText('La confirmación tardó demasiado. Verifique GSS Firma (Orion) e intente de nuevo.')
           : detail && /fetch|network|failed/i.test(detail)
-            ? `Error de conexión al confirmar la firma (${detail}). Verifique que GSS Firma (Orion) esté en marcha.`
-            : 'Error de conexión al confirmar la firma. Verifique que GSS Firma (Orion) esté en marcha e intente de nuevo.';
+            ? `Error de conexión al confirmar la firma (${detail}). Verifique que ${brandText('GSS Firma')} (Orion) esté en marcha.`
+            : brandText('Error de conexión al confirmar la firma. Verifique que GSS Firma (Orion) esté en marcha e intente de nuevo.');
         setIdentityError(msg);
         setError(msg);
         return false;
@@ -1178,7 +1179,7 @@ export default function OrionSignaturePanel({
             editorSrc = `data:application/pdf;base64,${pdfBase64}`;
           } catch {
             setError(
-              'No se pudo leer el PDF en SynerLink. Vuelva a subir el archivo e intente Preparar de nuevo.'
+              brandText('No se pudo leer el PDF en SynerLink. Vuelva a subir el archivo e intente Preparar de nuevo.')
             );
             setActiveFile({ ...file, pdfUrl: '' });
             await rubricPromise;
@@ -1186,7 +1187,7 @@ export default function OrionSignaturePanel({
           }
         } else {
           setError(
-            'Este PDF ya no está en SynerLink (solo queda el registro de firma). Elimínelo de la lista, súbalo otra vez y vuelva a Preparar.'
+            brandText('Este PDF ya no está en SynerLink (solo queda el registro de firma). Elimínelo de la lista, súbalo otra vez y vuelva a Preparar.')
           );
           setActiveFile({ ...file, pdfUrl: '' });
           await rubricPromise;
@@ -2203,7 +2204,7 @@ export default function OrionSignaturePanel({
           <Group justify='center' py='xl' style={{ flex: 1 }}>
             <Loader />
             <Text size='sm' c='dimmed'>
-              Preparando documento en GSS Firma…
+              Preparando documento en {brandText('GSS Firma')}…
             </Text>
           </Group>
         ) : useNativeEditor && state.orionDocumentId && activeFile ? (
@@ -2258,7 +2259,7 @@ export default function OrionSignaturePanel({
           </div>
         ) : signerModalIntent === 'manage' && documentIframeSrc ? (
           <iframe
-            title='Editor GSS Firma'
+            title={brandText('Editor GSS Firma')}
             src={documentIframeSrc}
             style={{
               flex: 1,
@@ -2274,7 +2275,7 @@ export default function OrionSignaturePanel({
           <Stack gap='md' style={{ flex: 1, minHeight: 0 }}>
             <Alert color='red' variant='light' title='No se pudo preparar el documento'>
               {error ||
-                'GSS Firma (Orion) no está disponible. Inicie el servicio Orion (ORION_API_BASE_URL) y pulse Reintentar.'}
+                brandText('GSS Firma (Orion) no está disponible. Inicie el servicio Orion (ORION_API_BASE_URL) y pulse Reintentar.')}
             </Alert>
             <Group>
               <Button

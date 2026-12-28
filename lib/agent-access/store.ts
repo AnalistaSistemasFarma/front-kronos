@@ -1,6 +1,7 @@
 import 'server-only';
 import { createHmac } from 'node:crypto';
 import { sql, withMssqlPool } from '../mssqlPool';
+import { instanceCompanies } from './companies';
 import type { AccessProfile, AccessRule } from './engine';
 import { companyCode, type RuleForm } from './rules';
 
@@ -70,12 +71,13 @@ export async function listAccessAgents(only: number | null = null): Promise<Acce
         JOIN dbo.subprocess_user_company s ON s.id_subprocess = a.id_subprocess JOIN dbo.company_user cu ON cu.id_company_user = s.id_company_user
         JOIN dbo.[user] u ON u.id = cu.id_user WHERE a.is_active = 1 AND u.isActive = 1 AND (@only IS NULL OR a.id_agent = @only);`);
     const [agents, companies, users] = r.recordsets as unknown as [Array<Record<string, never>>, Array<{ id_agent: number; company: string }>, Array<{ id_agent: number; email: string }>];
+    const known = instanceCompanies();
     return agents.map((a: Record<string, unknown>) => ({
       id: a.id_agent as number, agent: a.code as string, name: a.display_name as string, avatarUrl: (a.avatar_url as string) ?? null, owner: (a.owner as string) || null,
       area: (a.area as string) ?? null, runtime: a.runtime as string, mode: a.mode as 'observe' | 'enforce', enabled: Boolean(a.is_enabled),
       template: (a.template_code as string) ?? null, lastSeenAt: (a.last_seen_at as string) ?? null,
       missing: a.imported_at ? parseList(a.import_missing) : null, proposedOwner: (a.proposed_owner as string) ?? null, proposedOwnerSource: (a.proposed_owner_source as string) ?? null,
-      companies: [...new Set(companies.filter((c) => c.id_agent === a.id_agent).map((c) => companyCode(c.company)).filter((c): c is string => c !== null))],
+      companies: [...new Set(companies.filter((c) => c.id_agent === a.id_agent).map((c) => companyCode(c.company, known)).filter((c): c is string => c !== null))],
       users: users.filter((u) => u.id_agent === a.id_agent).map((u) => u.email),
     }));
   });

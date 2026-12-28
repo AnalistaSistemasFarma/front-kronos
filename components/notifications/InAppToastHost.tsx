@@ -34,6 +34,7 @@ import {
 } from '../../lib/notifications/inAppToastStore';
 import { Z_INDEX } from '../../lib/ui/zIndex';
 import styles from './InAppToastHost.module.css';
+import { brandText } from '../../lib/brand/config';
 
 /**
  * Host of the in-app notification cards (lib/notifications/inAppToast.ts). Mounted once in the
@@ -59,7 +60,7 @@ export default function InAppToastHost() {
 
   if (!mounted) return null;
   return createPortal(
-    <section className={styles.region} style={{ zIndex: Z_INDEX.inAppToasts }} aria-live='polite' aria-label='Notificaciones de SynerLink'>
+    <section className={styles.region} style={{ zIndex: Z_INDEX.inAppToasts }} aria-live='polite' aria-label={brandText('Notificaciones de SynerLink')}>
       {toasts.map((t) => (
         <ToastCard key={t.key} toast={t} />
       ))}

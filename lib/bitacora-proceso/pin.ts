@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { OT_PIN_LONGITUD, OT_PIN_MAX_FALLOS } from './constants';
 import { OtError } from './rules';
+import { brandText } from '../brand/config';
 
 /**
  * PIN personal de la Bitácora de Proceso (B3, 2026-10-15) — reglas PURAS.
@@ -44,7 +45,7 @@ export function parsePinNuevo(body: Record<string, unknown> | null): PinNuevoInp
   if (pin !== confirmacion) throw new OtError('La confirmación no coincide con el PIN.', 400);
   if (esPinDebil(pin)) throw new OtError('Elija un PIN menos obvio (no 0000, 1111, 1234 ni 4321).', 400);
   const password = typeof body.password === 'string' ? body.password : '';
-  if (!password) throw new OtError('Escriba su contraseña de SynerLink para configurar el PIN.', 400);
+  if (!password) throw new OtError(brandText('Escriba su contraseña de SynerLink para configurar el PIN.'), 400);
   if (password.length > 200) throw new OtError('Contraseña no válida.', 400);
   return { pin, password };
 }

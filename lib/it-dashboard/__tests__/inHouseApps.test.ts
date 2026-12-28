@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { formatPorts, parsePorts, parseRepository, splitList, validateInHouseApp } from '../inHouseApps';
+import { formatPorts, parsePorts, parseRepository, publicWarning, splitList, validateInHouseApp } from '../inHouseApps';
 import {
   GithubError,
   clearGithubCache,
@@ -14,17 +14,47 @@ import {
 } from '../githubActivity';
 
 describe('own applications: validation', () => {
-  it('reads ports with and without label', () => {
+  it('reads old ports as undeclared, whatever their number', () => {
     expect(parsePorts('8445 Web, 3003 Proxy; 443')).toEqual([
-      { port: 8445, label: 'Web' },
-      { port: 3003, label: 'Proxy' },
-      { port: 443, label: '' },
+      { port: 8445, label: 'Web', exposure: 'undeclared' },
+      { port: 3003, label: 'Proxy', exposure: 'undeclared' },
+      { port: 443, label: '', exposure: 'undeclared' },
     ]);
     expect(parsePorts('')).toEqual([]);
     expect(parsePorts('70000')).toBeNull();
     expect(parsePorts('Web')).toBeNull();
-    const ports = parsePorts('8445 Web, 443')!;
-    expect(parsePorts(formatPorts(ports))).toEqual(ports);
+  });
+
+  it('keeps the declared exposure in the stored text', () => {
+    const text = '8445 Web [internet-tls], 80 Old web [internet-plain], 3003 [internal], 443 Other';
+    const ports = parsePorts(text)!;
+    expect(ports.map((p) => p.exposure)).toEqual(['internet-tls', 'internet-plain', 'internal', 'undeclared']);
+    expect(ports[2].label).toBe('');
+    expect(formatPorts(ports)).toBe(text);
+    expect(parsePorts('443 Web [other]')).toEqual([{ port: 443, label: 'Web [other]', exposure: 'undeclared' }]);
+  });
+
+  it('validates each port of the form', () => {
+    const check = (ports: unknown) => {
+      const v = validateInHouseApp({ name: 'App', servers: [{ environment: 'production', host: '10.0.0.1', ports }] });
+      return v.ok ? v.value.servers[0].ports : v.errors.servers;
+    };
+    expect(check([{ port: '3003', label: 'Proxy, [internal]', exposure: 'internet-tls' }, { port: '', label: ' ', exposure: 'internal' }])).toEqual([
+      { port: 3003, label: 'Proxy internal', exposure: 'internet-tls' },
+    ]);
+    expect(check([{ port: '70000', label: '', exposure: 'internal' }])).toContain('65535');
+    expect(check([{ port: '443', exposure: 'public' }])).toContain('443');
+    expect(check([{ port: '443', exposure: 'internal' }, { port: '443', exposure: 'internet-tls' }])).toContain('repetido');
+    expect(check('443 Web')).toEqual([{ port: 443, label: 'Web', exposure: 'undeclared' }]);
+    const many = Array.from({ length: 20 }, (_, i) => ({ port: 10000 + i, label: 'x'.repeat(40), exposure: 'internet-plain' }));
+    expect(check(many)).toContain('más cortas');
+  });
+
+  it('warns only when an internal or undeclared port answers in public', () => {
+    expect(publicWarning('internal', true)).toBe('internal-answers');
+    expect(publicWarning('undeclared', true)).toBe('undeclared-answers');
+    expect(publicWarning('internet-tls', true)).toBeNull();
+    expect(publicWarning('internal', false)).toBeNull();
   });
 
   it('accepts owner/name or the GitHub address only', () => {
@@ -41,14 +71,14 @@ describe('own applications: validation', () => {
       name: ' App ',
       repository: 'acme/app',
       branches: 'main, testing',
-      servers: [{ environment: 'production', name: '', host: '10.0.0.1', ports: '443 Web' }],
+      servers: [{ environment: 'production', name: '', host: '10.0.0.1', ports: [{ port: 443, label: 'Web', exposure: 'internal' }] }],
     });
     expect(ok.ok && ok.value).toMatchObject({
       name: 'App',
       companyId: null,
       icon: 'app',
       branches: ['main', 'testing'],
-      servers: [{ name: '10.0.0.1', host: '10.0.0.1', ports: [{ port: 443, label: 'Web' }] }],
+      servers: [{ name: '10.0.0.1', host: '10.0.0.1', ports: [{ port: 443, label: 'Web', exposure: 'internal' }] }],
     });
     const bad = validateInHouseApp({ name: '', url: 'javascript:alert(1)', logo: 'data:text/html;base64,AAAA', servers: [{ environment: 'x', host: 'a b' }] });
     expect(bad.ok).toBe(false);

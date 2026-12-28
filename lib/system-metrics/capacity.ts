@@ -8,6 +8,7 @@
  * incidents in KRONOSDB (parallel UPDATE chat_message SET read_at).
  */
 import type { EarlyWarning, WarningSeverity } from './earlyWarnings';
+import { brandName, brandText } from '../brand/config';
 
 export type CapacityTone = 'ok' | 'warning' | 'critical' | 'idle';
 
@@ -214,14 +215,14 @@ export function evaluateBlockerAlerts(snapshot: BlockingSnapshot, blockedInPrevi
         severity,
         title:
           totalBlocked === 1
-            ? `La sesión ${head.sessionId} de SQL bloquea una consulta de SynerLink hace ${secondsText(maxWait)}`
-            : `La sesión ${head.sessionId} de SQL bloquea ${fmt(totalBlocked)} consultas de SynerLink`,
+            ? `La sesión ${head.sessionId} de SQL bloquea una consulta de ${brandName()} hace ${secondsText(maxWait)}`
+            : `La sesión ${head.sessionId} de SQL bloquea ${fmt(totalBlocked)} consultas de ${brandName()}`,
         happening:
           `${fmt(totalBlocked)} consulta(s) esperan. La espera más larga es de ${secondsText(maxWait)}. ` +
           `Sesión que bloquea: ${head.sessionId} (${whoText(head)}). ` +
           (statement ? `Sentencia: ${statement}` : 'No se pudo leer la sentencia.'),
         why: 'Una consulta o transacción larga tiene tablas tomadas. Las demás hacen fila detrás de ella.',
-        risk: 'Las pantallas que usan esas tablas se congelan. Las conexiones se agotan y SynerLink deja de responder.',
+        risk: brandText('Las pantallas que usan esas tablas se congelan. Las conexiones se agotan y SynerLink deja de responder.'),
         action:
           'Abra Monitor del sistema, pestaña Capacidad, sección Bloqueos capturados. Revise la sentencia. Si no se libera, el DBA termina la sesión que bloquea.',
       });
@@ -557,7 +558,7 @@ export function buildCapacityReport(input: CapacityInput): CapacityReport {
     const slope = slopePerDay(toPoints(a.daily));
     indicators.push({
       key: 'app-p95',
-      label: 'Tiempo de respuesta p95 de SynerLink',
+      label: brandText('Tiempo de respuesta p95 de SynerLink'),
       group: 'app',
       value: msText(a.avg7d),
       tone: levelAbove(a.avg7d, T.appP95Ms),

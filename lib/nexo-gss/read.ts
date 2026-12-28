@@ -16,6 +16,7 @@ import { NEXO_VIEW_NAME_PATTERN } from '../data-catalog/nexo-views';
 import { SourceUserError } from '../my-dashboards/types';
 import { listReportViews } from './db';
 import { fetchServerCatalogs, inspectViewColumns } from './inspect';
+import { brandText } from '../brand/config';
 
 export const VIEWS_READ_SCOPE = 'views:read';
 const READ_TIMEOUT_MS = 60_000;
@@ -69,7 +70,7 @@ export async function readNexoView(
   if (!res.ok) {
     console.error(`[nexo-gss] Lectura de ${view} (${companyKey}): Nexo GSS respondió ${res.status}`);
     if (res.status === 413) throw new SourceUserError('La vista tiene demasiadas filas para este periodo: acote las fechas.', 422);
-    if (res.status === 401) throw new SourceUserError('Nexo GSS no aceptó la consulta de SynerLink (revise la llave y que Nexo tenga views:read).', 502);
+    if (res.status === 401) throw new SourceUserError(brandText('Nexo GSS no aceptó la consulta de SynerLink (revise la llave y que Nexo tenga views:read).'), 502);
     if (res.status === 429) throw new SourceUserError('Nexo GSS está recibiendo demasiadas consultas. Intente en un minuto.', 503);
     throw new SourceUserError('Nexo GSS no pudo leer la vista.', 502);
   }

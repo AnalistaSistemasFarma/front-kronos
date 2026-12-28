@@ -2,6 +2,7 @@
  * PERMISOS API — constantes PURAS sin `node:crypto` (las usa también la
  * pantalla, que corre en el navegador). Reglas con crypto: rules.ts.
  */
+import { brandName, brandText } from '../brand/config';
 
 /**
  * Tipos de cliente, en el orden en que se muestran (secciones de la pestaña y
@@ -45,7 +46,7 @@ export const API_CLIENT_TYPE_LABELS: Record<ApiClientType, string> = {
   agente: 'Agente de IA',
   mexico: 'México (casa matriz)',
   portal_terceros: 'Proveedor o cliente',
-  synerlink: 'Usuario SynerLink',
+  synerlink: brandText('Usuario SynerLink'),
   otro: 'Otro',
 };
 
@@ -54,7 +55,7 @@ export const API_CLIENT_TYPE_SHORT_LABELS: Record<ApiClientType, string> = {
   agente: 'Agente de IA',
   mexico: 'México',
   portal_terceros: 'Proveedor / cliente',
-  synerlink: 'SynerLink',
+  synerlink: brandName(),
   otro: 'Otro',
 };
 
@@ -63,7 +64,7 @@ export const API_CLIENT_TYPE_HINTS: Record<ApiClientType, string> = {
   agente: 'Un agente de IA (Zoe, Horus…). Le das rutas del MCP y una llave.',
   mexico: 'Una persona de casa matriz México, con su correo y su propia llave.',
   portal_terceros: 'Un proveedor o cliente de SAP: se administra lo que ve en el portal (no usa llave de API).',
-  synerlink: 'Integración que actúa como un usuario de SynerLink.',
+  synerlink: brandText('Integración que actúa como un usuario de SynerLink.'),
   otro: 'Otro sistema (Power Automate, n8n, Orion, SAPSEND…): elígelo de la lista.',
 };
 
@@ -82,7 +83,7 @@ export const API_CLIENT_TYPE_SECTION_TITLES: Record<ApiClientType, string> = {
   agente: 'Agentes de IA',
   mexico: 'México',
   portal_terceros: 'Proveedores o clientes',
-  synerlink: 'Usuarios SynerLink',
+  synerlink: brandText('Usuarios SynerLink'),
   otro: 'Otros',
 };
 
@@ -91,7 +92,7 @@ export const API_CLIENT_TYPE_SECTION_TITLES: Record<ApiClientType, string> = {
  * Hoy el catálogo solo tiene SynerLink (herramientas MCP); fase 2 sumará más.
  */
 export const API_PERMISSION_SYSTEM_LABELS: Record<string, string> = {
-  synerlink: 'SynerLink',
+  synerlink: brandName(),
   portal_terceros: 'Portal de terceros',
   mexico: 'México',
   sap: 'SAP',
@@ -210,7 +211,7 @@ export const API_CLIENT_SUBJECT_LABELS: Record<ApiClientSubjectKind, string> = {
 /** Mensaje cuando falta elegir el sujeto (servidor y pantalla). */
 export const API_CLIENT_SUBJECT_REQUIRED: Record<ApiClientSubjectKind, string> = {
   tercero: 'Elige el proveedor o cliente',
-  usuario: 'Elige el usuario de SynerLink',
+  usuario: brandText('Elige el usuario de SynerLink'),
   sistema: 'Elige el sistema',
   persona: 'Agrega la persona de México (nombre y correo)',
 };

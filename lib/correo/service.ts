@@ -31,6 +31,7 @@ import { fragmentoAcuse, logoAcuseUrl } from './plantillas/acuse.html';
 import type { SolicitudVisible } from './kronos';
 import type { TicketPort } from './ticket';
 import type { ArchivoAdjunto, Direccion, FilaSimulacion, MailProvider, MensajeCompleto, ResultadoAcuse, ResultadoCreacion, SentMailRef, SugerenciaDestinatario, VinculoHilo } from './types';
+import { brandName } from '../brand/config';
 
 /**
  * Orquestación del módulo Correo. Las dependencias se inyectan (base, Graph,
@@ -322,8 +323,8 @@ export function noSendReason(d: CorreoDeps, acceso: AccesoCorreo, accion: string
   const cap = mailCapabilities(d.cfg, acceso.email);
   if (cap.envio) return null;
   return cap.tenantSendRestricted
-    ? `${accion} desde SynerLink no está habilitado para su empresa: el Correo está en modo solo lectura.`
-    : `${accion} desde SynerLink no está habilitado en este ambiente.`;
+    ? `${accion} desde ${brandName()} no está habilitado para su empresa: el Correo está en modo solo lectura.`
+    : `${accion} desde ${brandName()} no está habilitado en este ambiente.`;
 }
 
 function requireSend(d: CorreoDeps, acceso: AccesoCorreo, accion: string): void {

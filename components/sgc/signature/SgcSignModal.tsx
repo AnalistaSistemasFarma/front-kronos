@@ -19,6 +19,7 @@ import {
 } from '../../../lib/sgc/signature/consent';
 import { looksLikeAutofilledEmail, sgcNoAutofill } from '../../../lib/sgc/autofill';
 import SgcDocumentViewerModal from '../SgcDocumentViewerModal';
+import { brandText } from '../../../lib/brand/config';
 
 /**
  * Formulario de FIRMA ELECTRÓNICA PROPIA del SGC (Sprint 3).
@@ -297,7 +298,7 @@ export default function SgcSignModal({ opened, onClose, title, meaning, draft, d
           />
         )}
         <TextInput
-          label='Contraseña de SynerLink'
+          label={brandText('Contraseña de SynerLink')}
           description={SGC_SIGNATURE_AUTH_METHOD_LABEL}
           leftSection={<IconLock size={16} />}
           {...sgcSignaturePasswordProps({ nonce, textSecurity: textSecurity !== false })}

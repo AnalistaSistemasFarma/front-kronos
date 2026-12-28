@@ -16,6 +16,8 @@
  * TODO valor dinámico pasa por escaparHtml (título, nombres, empresa…) y el enlace solo se acepta
  * http(s): nada que llegue del correo o de la solicitud puede inyectar HTML.
  */
+import { brandName, brandText, instanceBrand } from '../../brand/config';
+import { brandColor } from '../../brand/colors';
 
 export interface DatosAcuseHtml {
   id: number | string;
@@ -35,8 +37,8 @@ export interface DatosAcuseHtml {
 }
 
 export const ACUSE_HTML_TITULO = 'Se creó una solicitud a partir de este correo';
-export const ACUSE_HTML_BOTON = 'Ver solicitud en SynerLink';
-export const ACUSE_ORGANIZACION = 'Group Shared Services Latinoamérica';
+export const ACUSE_HTML_BOTON = brandText('Ver solicitud en SynerLink');
+export const ACUSE_ORGANIZACION = brandText('Group Shared Services Latinoamérica');
 export const LOGO_ACUSE_RUTA = '/email/logo-synerlink.png';
 export const LOGO_ACUSE_ANCHO = 160;
 export const LOGO_ACUSE_ALTO = 33;
@@ -93,8 +95,8 @@ const C = {
   gris: '#6e6e73',
   gris2: '#86868b',
   separador: '#e8e8ed',
-  marca: '#2d2e82',
-  marca2: '#1d70b7',
+  marca: brandColor('#2d2e82'),
+  marca2: brandColor('#1d70b7'),
 } as const;
 const FUENTE = `font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','SF Pro Text','Helvetica Neue',Helvetica,Arial,sans-serif;`;
 
@@ -162,14 +164,16 @@ export function fragmentoAcuse(d: DatosAcuseHtml): string {
   const firma = limpio(d.firma);
   const id = escaparHtml(limpio(d.id));
   const img = (src: string, clase: string) =>
-    `<img class="${clase}" src="${escaparHtml(src)}" width="${LOGO_ACUSE_ANCHO}" height="${LOGO_ACUSE_ALTO}" alt="SynerLink" style="display:block;margin:0 auto;width:${LOGO_ACUSE_ANCHO}px;max-width:${LOGO_ACUSE_ANCHO}px;height:auto;border:0;outline:none;text-decoration:none;">`;
+    `<img class="${clase}" src="${escaparHtml(src)}" width="${LOGO_ACUSE_ANCHO}" height="${LOGO_ACUSE_ALTO}" alt="${brandName()}" style="display:block;margin:0 auto;width:${LOGO_ACUSE_ANCHO}px;max-width:${LOGO_ACUSE_ANCHO}px;height:auto;border:0;outline:none;text-decoration:none;">`;
   const logoOscuro = logo && logo.endsWith(LOGO_ACUSE_RUTA) ? logo.replace(/\.png$/, '-blanco.png') : null;
   const marca = logo
     ? img(logo, 'sl-logo-claro') +
       (logoOscuro
         ? `<!--[if !mso]><!-- --><div class="sl-logo-oscuro" style="display:none;max-height:0;overflow:hidden;mso-hide:all;">${img(logoOscuro, '')}</div><!--<![endif]-->`
         : '')
-    : `<span style="${FUENTE}font-size:20px;font-weight:600;color:${C.marca};">Syner</span><span style="${FUENTE}font-size:20px;font-weight:600;color:${C.marca2};">Link</span>`;
+    : instanceBrand()
+      ? `<span style="${FUENTE}font-size:20px;font-weight:600;color:${C.marca};">${brandName()}</span>`
+      : `<span style="${FUENTE}font-size:20px;font-weight:600;color:${C.marca};">Syner</span><span style="${FUENTE}font-size:20px;font-weight:600;color:${C.marca2};">Link</span>`;
   const filas = datosTarjeta(d);
 
   return `<div class="synerlink-acuse" style="margin:0;padding:0;">
@@ -180,7 +184,7 @@ ${ESTILO_OSCURO}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;">
 <tr><td align="center" style="padding:0 0 32px 0;">${marca}</td></tr>
 <tr><td class="sl-tinta" align="center" style="padding:0 8px;${FUENTE}font-size:30px;line-height:1.15;font-weight:700;letter-spacing:-0.02em;color:${C.tinta};">${escaparHtml(ACUSE_HTML_TITULO)}</td></tr>
-<tr><td class="sl-gris" align="center" style="padding:14px 16px 32px 16px;${FUENTE}font-size:17px;line-height:1.5;color:${C.gris};">A partir de este hilo de correo se registró la siguiente solicitud en SynerLink.</td></tr>
+<tr><td class="sl-gris" align="center" style="padding:14px 16px 32px 16px;${FUENTE}font-size:17px;line-height:1.5;color:${C.gris};">A partir de este hilo de correo se registró la siguiente solicitud en ${brandName()}.</td></tr>
 <tr><td>
 <table class="sl-tarjeta" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.tarjeta}" style="background-color:${C.tarjeta};border-radius:18px;box-shadow:0 2px 12px rgba(0,0,0,0.06);border-collapse:separate;">
 <tr><td style="padding:28px 28px 8px 28px;">
@@ -200,10 +204,10 @@ ${filas.map(([k, v], i) => filaDato(k, v, i === 0)).join('\n')}
 </table>
 </td></tr>
 <tr><td align="center" style="padding:32px 0 8px 0;">${boton(href)}</td></tr>
-<tr><td class="sl-gris" align="center" style="padding:20px 16px 0 16px;${FUENTE}font-size:15px;line-height:1.55;color:${C.gris};">El seguimiento se hará por SynerLink. Si necesitan agregar información, respondan a este mismo correo y quedará como nota de la solicitud.</td></tr>
+<tr><td class="sl-gris" align="center" style="padding:20px 16px 0 16px;${FUENTE}font-size:15px;line-height:1.55;color:${C.gris};">El seguimiento se hará por ${brandName()}. Si necesitan agregar información, respondan a este mismo correo y quedará como nota de la solicitud.</td></tr>
 <tr><td style="padding:36px 0 0 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="sl-sep" style="border-top:1px solid #d2d2d7;height:1px;line-height:1px;font-size:0;">&nbsp;</td></tr></table></td></tr>
 <tr><td class="sl-gris" align="center" style="padding:18px 16px 0 16px;${FUENTE}font-size:12px;line-height:1.6;color:${C.gris2};">
-${firma ? `<span class="sl-tinta" style="color:${C.gris};font-weight:600;">${escaparHtml(firma)}</span><br>` : ''}${escaparHtml(ACUSE_ORGANIZACION)}<br>Mensaje generado desde SynerLink al registrar la solicitud.
+${firma ? `<span class="sl-tinta" style="color:${C.gris};font-weight:600;">${escaparHtml(firma)}</span><br>` : ''}${escaparHtml(ACUSE_ORGANIZACION)}<br>Mensaje generado desde ${brandName()} al registrar la solicitud.
 </td></tr>
 </table>
 <!--[if mso]></td></tr></table><![endif]-->

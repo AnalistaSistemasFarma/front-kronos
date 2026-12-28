@@ -46,6 +46,7 @@ import {
 import { bogotaDate } from './rules';
 import { MeetingLinkError } from './links';
 import type { AnalysisMetrics, MeetingAnalysisDto } from './types';
+import { brandName } from '../../brand/config';
 
 /** Name the agent sees as the author of the request (no e-mail: it never activates a person's permissions). */
 export const ANALYSIS_AUTHOR_NAME = 'Análisis de reuniones';
@@ -274,7 +275,7 @@ export async function analysisTurnForAgent(m: { id: number; role: string; body: 
   });
   if (!a) return null;
   if (a.status !== 'analizando') {
-    return { body: `${m.body}\n\n(Este análisis ya no está pendiente en SynerLink: responda solo Entendido.)` };
+    return { body: `${m.body}\n\n(Este análisis ya no está pendiente en ${brandName()}: responda solo Entendido.)` };
   }
   let lines = transcripts.get(a.id_analysis)?.lines ?? null;
   if (!lines) {

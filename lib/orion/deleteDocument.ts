@@ -18,6 +18,7 @@ import {
 import { isMissingTableError, logOrionDocumentEvent } from './documentEvents';
 import { getOrionDocumentFromBag } from './formValue';
 import { insertRequestNote, loadOrionFormBag, upsertOrionFormBag } from './service';
+import { brandName } from '../brand/config';
 
 type SqlPool = import('mssql').ConnectionPool;
 
@@ -140,7 +141,7 @@ export async function deleteRequestDocumentCompletely(
     try {
       const res = await rejectOrionDocument(currentDocId, {
         email: params.actorEmail,
-        reason: `Documento eliminado en SynerLink por ${actorLabel}`,
+        reason: `Documento eliminado en ${brandName()} por ${actorLabel}`,
       });
       if (!res.ok) stopError = res.error || `HTTP ${res.status}`;
     } catch (err) {
@@ -156,7 +157,7 @@ export async function deleteRequestDocumentCompletely(
     try {
       const res = await rejectOrionDocument(currentDocId, {
         email: params.actorEmail,
-        reason: `Documento eliminado en SynerLink por ${actorLabel}`,
+        reason: `Documento eliminado en ${brandName()} por ${actorLabel}`,
       });
       if (!res.ok) console.warn(`[orion/delete] borrador ${currentDocId} no rechazado:`, res.error);
     } catch (err) {

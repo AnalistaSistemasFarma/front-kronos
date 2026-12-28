@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import {
   IconArrowRight,
   IconMail,
@@ -14,6 +15,7 @@ import CountUp from '../components/landing/CountUp';
 import CompanyShowcase from '../components/landing/CompanyShowcase';
 import BenefitsVisual from '../components/landing/BenefitsVisual';
 import styles from '../components/landing/landing.module.css';
+import { instanceBrand } from '../lib/brand/config';
 
 const BENEFITS = [
   'Reducción significativa de costos operativos',
@@ -45,6 +47,8 @@ const FOOTER_COMPANY = ['Nosotros', 'Carreras', 'Casos de Éxito', 'Blog'];
 
 /** Las animaciones (GSAP) viven en LandingMotion y se enganchan a los atributos data-*. */
 export default function LandingPage() {
+  // This page presents the group and its companies: another company starts in the application.
+  if (instanceBrand()) redirect('/process');
   return (
     <LandingMotion>
       <LandingHeader />

@@ -49,6 +49,7 @@ import ColaboradoresEmpresa from './ColaboradoresEmpresa';
 import DepartamentosEmpresa from './DepartamentosEmpresa';
 import DivulgarCurso from './DivulgarCurso';
 import { leerJsonSeguro, type ContextoFormacion, type CursoModulo } from './tipos';
+import { brandName } from '../../lib/brand/config';
 
 /**
  * MÓDULO FORMACIÓN (/process/formacion) — Nicolás Rivera, 2026-10-26.
@@ -168,7 +169,7 @@ export default function ModuloFormacion() {
     try {
       const ExcelJS = (await import('exceljs')).default;
       const wb = new ExcelJS.Workbook();
-      wb.creator = 'SynerLink';
+      wb.creator = brandName();
       const ws = wb.addWorksheet('Cursos');
       ws.columns = [
         { header: 'ID', key: 'id', width: 8 },

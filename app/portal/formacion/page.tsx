@@ -12,6 +12,7 @@ import {
   urlIngresoYVolverAFormacion,
   urlVolverAlPortal,
 } from '../../../lib/portal/formacion-navegacion';
+import { brandText } from '../../../lib/brand/config';
 
 /**
  * PORTAL DE TALENTO HUMANO — FORMACIÓN, en su propia página.
@@ -47,7 +48,7 @@ function PaginaFormacion() {
       <RequestsHeader
         crumbs={[{ title: 'Portal de Talento Humano', href: volver }, { title: 'Formación' }]}
         title='Formación'
-        subtitle='Portal de Talento Humano · Group Shared Services Latinoamérica'
+        subtitle={brandText('Portal de Talento Humano · Group Shared Services Latinoamérica')}
       />
 
       <Box mt='md' data-testid='formacion-cuerpo'>

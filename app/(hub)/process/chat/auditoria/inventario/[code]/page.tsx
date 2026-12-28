@@ -39,6 +39,7 @@ import {
   IdentificacionAmpliada,
   type Completa,
 } from './secciones-completas';
+import { brandName, brandText } from '../../../../../../../lib/brand/config';
 
 /**
  * AUDITORÍA DE AGENTES → INVENTARIO → HOJA DE VIDA (F2) — la ficha de un agente.
@@ -655,7 +656,7 @@ export default function HojaDeVidaAgentePage() {
               <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing='sm' mt='sm'>
                 <Dato k='Empresas' v={a.empresas.map((e) => e.nombre).join(', ') || '—'} />
                 <Dato k='Permiso para usarlo' v={a.permiso ?? 'Sin subproceso asignado'} />
-                <Dato k='En SynerLink desde' v={fechaLarga(a.creadoEl)} />
+                <Dato k={brandText('En SynerLink desde')} v={fechaLarga(a.creadoEl)} />
                 <Dato
                   k='Equipo'
                   v={inv ? `${inv.host}${inv.model ? ` · ${inv.model}` : ''}` : 'Sin escanear'}
@@ -982,7 +983,7 @@ export default function HojaDeVidaAgentePage() {
                       </Group>
                     </div>
                     <Text size='xs' c='dimmed'>
-                      Las reglas de negocio, roles y personalidad administrados desde SynerLink
+                      Las reglas de negocio, roles y personalidad administrados desde {brandName()}{' '}
                       llegan con la fase de gobierno; por ahora se muestra lo que el agente tiene
                       configurado.
                     </Text>

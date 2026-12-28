@@ -325,6 +325,9 @@ export function railItemHref(item: Pick<ChatRailItem, 'kind' | 'agentCode' | 'id
  */
 export const CHAT_RAIL_OPEN_EVENT = 'synerlink:chat-rail-open';
 
+/** Opens the sheet to choose the assistant of the phone bar (PhoneChatTabs). */
+export const CHAT_BAR_AGENT_EVENT = 'synerlink:chat-bar-agent';
+
 /** localStorage: la barra está expandida ('1') o contraída. */
 export const CHAT_RAIL_EXPANDIDA_KEY = 'synerlink:chat-rail-expandida';
 
@@ -362,6 +365,9 @@ export function railOpenDetail(item: ChatRailItem): ChatRailOpenDetail {
  * `/process/chat?nuevo=<tipo>` y la página abre el cuadro al cargar.
  */
 export const CHAT_RAIL_CREATE_EVENT = 'synerlink:chat-rail-crear';
+
+/** Opens the phone drawer of the rail (pinned chats) from the chat list, where its header button is hidden. */
+export const CHAT_RAIL_DRAWER_EVENT = 'synerlink:chat-rail-drawer';
 
 /** Parámetro de la URL con el que se pide abrir un cuadro de creación. */
 export const CHAT_CREATE_PARAM = 'nuevo';

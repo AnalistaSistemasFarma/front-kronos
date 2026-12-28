@@ -16,6 +16,7 @@ const m = vi.hoisted(() => ({
   githubActivity: vi.fn(),
   githubStack: vi.fn(),
   checkPortList: vi.fn(),
+  checkPublicPorts: vi.fn(),
 }));
 
 vi.mock('next-auth', () => ({ getServerSession: m.getServerSession }));
@@ -37,6 +38,7 @@ vi.mock('../../../../lib/it-dashboard/githubActivity', () => ({
   githubStack: m.githubStack,
 }));
 vi.mock('../../../../lib/it-dashboard/nocPorts', () => ({ checkPortList: m.checkPortList }));
+vi.mock('../../../../lib/it-dashboard/publicPorts', () => ({ checkPublicPorts: m.checkPublicPorts }));
 
 import { GithubError } from '../../../../lib/it-dashboard/githubActivity';
 import { GET, POST } from '../in-house-apps/route';
@@ -48,7 +50,7 @@ const EMAIL = 'user@example.com';
 const URL_BASE = 'http://x/api/it-dashboard/in-house-apps';
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 const send = (method: string, body: unknown) => new Request(URL_BASE, { method, body: JSON.stringify(body) });
-const APP = { id: 3, repository: 'acme/app', branches: ['main', 'testing'], servers: [{ id: 9, host: '10.0.0.1', ports: [{ port: 443, label: '' }] }] };
+const APP = { id: 3, url: 'https://app.example.com', repository: 'acme/app', branches: ['main', 'testing'], servers: [{ id: 9, host: '10.0.0.1', ports: [{ port: 443, label: '', exposure: 'internal' }] }] };
 
 beforeEach(() => {
   for (const fn of Object.values(m)) fn.mockReset();
@@ -64,7 +66,8 @@ beforeEach(() => {
   m.mainLanguages.mockResolvedValue(['TypeScript']);
   m.githubActivity.mockResolvedValue({ commits: [] });
   m.githubStack.mockResolvedValue({ languages: [], dependencies: [] });
-  m.checkPortList.mockResolvedValue([{ port: 443, label: '', state: 'open' }]);
+  m.checkPortList.mockResolvedValue([{ port: 443, label: '', exposure: 'internal', state: 'open' }]);
+  m.checkPublicPorts.mockResolvedValue({ status: 'checked', answering: [443] });
 });
 
 describe('/api/it-dashboard/in-house-apps', () => {
@@ -115,7 +118,9 @@ describe('/api/it-dashboard/in-house-apps', () => {
 
   it('ports: tries only the registered addresses', async () => {
     const json = await (await GET_PORTS(new Request(URL_BASE), ctx('3'))).json();
-    expect(m.checkPortList).toHaveBeenCalledWith('10.0.0.1', [{ port: 443, label: '' }]);
-    expect(json.servers).toEqual([{ id: 9, ports: [{ port: 443, label: '', state: 'open' }] }]);
+    expect(m.checkPortList).toHaveBeenCalledWith('10.0.0.1', [{ port: 443, label: '', exposure: 'internal' }]);
+    expect(json.servers).toEqual([{ id: 9, ports: [{ port: 443, label: '', exposure: 'internal', state: 'open' }] }]);
+    expect(m.checkPublicPorts).toHaveBeenCalledWith(APP.url, APP.servers);
+    expect(json.publicCheck).toEqual({ status: 'checked', answering: [443] });
   });
 });

@@ -1,3 +1,5 @@
+import { brandText } from '../brand/config';
+
 /** Códigos estables que Orion devuelve junto al mensaje de error (contrato v3). */
 export type OrionErrorCode =
   | 'SIGNATURE_NOT_REGISTERED'
@@ -37,5 +39,5 @@ export function looksLikeFingerprintNotRegistered(message: unknown): boolean {
 
 export function orionErrorMessage(code: unknown, fallback?: string | null): string {
   if (isOrionErrorCode(code)) return MESSAGES[code];
-  return String(fallback || '').trim() || 'No se pudo completar la operación en GSS Firma (Orion).';
+  return String(fallback || '').trim() || brandText('No se pudo completar la operación en GSS Firma (Orion).');
 }

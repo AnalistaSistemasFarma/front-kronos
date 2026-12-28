@@ -8,6 +8,7 @@ import {
 import { IconChevronRight, IconDownload, IconFileInvoice, IconSearch } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import SalesOrderViewModal, { type OrderDetail } from './SalesOrderViewModal';
+import { brandName, brandText } from '../../../../lib/brand/config';
 
 /**
  * Sales orders board: firm sales orders in SAP (Orders), as the SAPSEND «Ordenes de Venta» board
@@ -146,11 +147,11 @@ export default function SalesOrdersBoard({ crumbs, showDetail = true }: {
         { header: 'NIT', key: 'cardCode', width: 15 }, { header: 'Cliente', key: 'cardName', width: 45 }, { header: 'Referencia (OC del cliente)', key: 'numAtCard', width: 22 },
         { header: 'Punto de entrega', key: 'shipTo', width: 20 }, { header: 'Total', key: 'total', width: 16 }, { header: 'IVA', key: 'vat', width: 14 },
         { header: 'Estado', key: 'status', width: 11 }, { header: 'Creado por', key: 'createdBy', width: 28 }, { header: 'Origen', key: 'origin', width: 12 },
-        { header: 'Solicitud SynerLink', key: 'requestId', width: 14 }, { header: 'Comentario para el cliente', key: 'comments', width: 50 },
+        { header: brandText('Solicitud SynerLink'), key: 'requestId', width: 14 }, { header: 'Comentario para el cliente', key: 'comments', width: 50 },
         { header: 'Comentario interno', key: 'interComments', width: 40 },
       ];
       ws.getRow(1).font = { bold: true };
-      for (const x of list) ws.addRow({ ...x, origin: x.draftDocEntry ? 'SynerLink' : 'SAP / otro' });
+      for (const x of list) ws.addRow({ ...x, origin: x.draftDocEntry ? brandName() : 'SAP / otro' });
       ws.getColumn('total').numFmt = '#,##0';
       ws.getColumn('vat').numFmt = '#,##0';
       const buf = await wb.xlsx.writeBuffer();
@@ -210,7 +211,7 @@ export default function SalesOrdersBoard({ crumbs, showDetail = true }: {
             </div>
             <div>
               <Text size='sm' fw={500} mb={4}>Origen</Text>
-              <SegmentedControl value={origin} onChange={setOrigin} data={[{ value: 'todos', label: 'Todos' }, { value: 'synerlink', label: 'SynerLink' }]} />
+              <SegmentedControl value={origin} onChange={setOrigin} data={[{ value: 'todos', label: 'Todos' }, { value: 'synerlink', label: brandName() }]} />
             </div>
           </Group>
           <Text size='xs' c='dimmed' mt='xs'>{'Sin fechas, el Excel trae el mes anterior y el actual (como SAPSEND).'}</Text>
@@ -252,8 +253,8 @@ export default function SalesOrdersBoard({ crumbs, showDetail = true }: {
                     <Table.Td>
                       {r.draftDocEntry ? (
                         r.requestId ? (
-                          <Anchor size='sm' style={{ whiteSpace: 'nowrap' }} component={Link} href={`/process/request-general/view-request?id=${r.requestId}`} onClick={(e) => e.stopPropagation()}>SynerLink #{r.requestId}</Anchor>
-                        ) : <Badge size='sm' variant='outline'>SynerLink</Badge>
+                          <Anchor size='sm' style={{ whiteSpace: 'nowrap' }} component={Link} href={`/process/request-general/view-request?id=${r.requestId}`} onClick={(e) => e.stopPropagation()}>{brandName()} #{r.requestId}</Anchor>
+                        ) : <Badge size='sm' variant='outline'>{brandName()}</Badge>
                       ) : <Text size='xs' c='dimmed'>SAP / otro</Text>}
                     </Table.Td>
                   </Table.Tr>

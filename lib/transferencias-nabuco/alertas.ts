@@ -1,3 +1,4 @@
+import { brandEmailLogo } from '../brand/email';
 import 'server-only';
 import { NABUCO_MODULE_NAME } from './constants';
 
@@ -20,7 +21,7 @@ export async function enviarAlerta(destinatarios: string[], titulo: string, fila
       const res = await fetch(`${base}/sapsend/sendMessage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userEmail: to, title: `${NABUCO_MODULE_NAME} · ${titulo}`, table: filas, outro, logoUrl: LOGO_POR_DEFECTO }),
+        body: JSON.stringify({ userEmail: to, title: `${NABUCO_MODULE_NAME} · ${titulo}`, table: filas, outro, logoUrl: brandEmailLogo(LOGO_POR_DEFECTO) }),
         signal: AbortSignal.timeout(20000),
       });
       if (res.ok) enviados += 1;

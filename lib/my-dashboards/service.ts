@@ -35,6 +35,7 @@ import { allowedThemes, checkTheme, type ThemeKey } from './themes';
 import { collectFilterNodes, collectSourceNodes, type PageNode } from './definition';
 import { estimateLoad, loadAdvice, type CostSource, type LoadEstimate, type LoadStat } from './load-cost';
 import type { SliceLoader } from './loading/slice-loader';
+import { brandText } from '../brand/config';
 
 export const MY_DASHBOARDS_LIMITS = {
   /** Source queries per viewer per minute (each SourceTable/Chart/Stat is one query). */
@@ -458,7 +459,7 @@ export async function requestShare(
   const page = await deps.getPage(input.pageId);
   if (!page || page.status !== 'active' || page.ownerUserId !== owner.userId) throw new MyDashboardsError('Solo el dueño puede pedir compartir este tablero.', 403);
   const emails = normalizeEmails(input.emails).filter((e) => e !== owner.email.trim().toLowerCase());
-  if (emails.length === 0) throw new MyDashboardsError('Escriba al menos un correo de SynerLink.', 400);
+  if (emails.length === 0) throw new MyDashboardsError(brandText('Escriba al menos un correo de SynerLink.'), 400);
   if (emails.length > MY_DASHBOARDS_LIMITS.shareTargetsPerRequest) {
     throw new MyDashboardsError(`Máximo ${MY_DASHBOARDS_LIMITS.shareTargetsPerRequest} personas por solicitud.`, 400);
   }
@@ -467,7 +468,7 @@ export async function requestShare(
   const skipped = emails.filter((e) => !found.has(e));
   const already = new Set((await deps.existingShares(page.id)).map((s) => s.granteeUserId));
   const targets = users.filter((u) => u.id !== owner.userId && !already.has(u.id));
-  if (targets.length === 0) throw new MyDashboardsError('Esas personas no existen en SynerLink o ya tienen el tablero (o una solicitud pendiente).', 409);
+  if (targets.length === 0) throw new MyDashboardsError(brandText('Esas personas no existen en SynerLink o ya tienen el tablero (o una solicitud pendiente).'), 409);
   const proc = await deps.findShareProcess();
   if (!proc) throw new MyDashboardsError('El flujo "Solicitud para compartir tablero" no está configurado.', 503);
   const reason = typeof input.reason === 'string' ? input.reason.trim().slice(0, 500) : '';

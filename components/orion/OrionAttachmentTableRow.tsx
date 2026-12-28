@@ -49,6 +49,7 @@ import {
   getCurrentPendingSigner,
   signersForEmail,
 } from '../../lib/orion/signerStatus';
+import { brandText } from '../../lib/brand/config';
 
 type RowProps = OrionAttachmentSignActionsProps & {
   /** Adjunto generado por una tarea «Plantilla de documento» (distintivo junto al nombre). */
@@ -475,7 +476,7 @@ export default function OrionAttachmentTableRow({
             <Tooltip
               label={
                 d.intentLockedReason ||
-                'Solo ver · OneDrive SynerLink'
+                brandText('Solo ver · OneDrive SynerLink')
               }
               multiline
               maw={280}

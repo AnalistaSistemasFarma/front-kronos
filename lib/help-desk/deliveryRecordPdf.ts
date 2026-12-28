@@ -1,5 +1,6 @@
 
 import { PDFDocument, PDFFont, PDFImage, PDFPage, StandardFonts, rgb } from 'pdf-lib';
+import { brandName } from '../brand/config';
 
 const hex = (h: string) =>
   rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
@@ -145,7 +146,7 @@ const LEGAL_TEXT = (company: string) =>
 export async function buildDeliveryRecordPdf(data: DeliveryRecordPdfData): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(`Acta de Entrega - ${pdfSafe(data.employeeName)}`);
-  doc.setCreator('SynerLink');
+  doc.setCreator(brandName());
 
   const regular = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -366,7 +367,7 @@ export async function buildDeliveryRecordPdf(data: DeliveryRecordPdfData): Promi
   const pages = doc.getPages();
   pages.forEach((p, i) => {
     const footer = pdfSafe(
-      `Generado desde SynerLink · ${generatedAt}${pages.length > 1 ? ` · Página ${i + 1} de ${pages.length}` : ''}`
+      `Generado desde ${brandName()} · ${generatedAt}${pages.length > 1 ? ` · Página ${i + 1} de ${pages.length}` : ''}`
     );
     p.drawLine({
       start: { x: MARGIN, y: MARGIN + 6 },

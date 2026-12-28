@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CATALOG, classify, decide, type AccessProfile, type AccessRule } from '../engine';
+import { companyLabel } from '../../agent-controls/wording';
+import { instanceCompanies } from '../companies';
 import { companyCode, originText, scopeText, targetText, TEMPLATES, validateAccessRule } from '../rules';
 
 const read = (file: string) => readFileSync(path.join(__dirname, file), 'utf8');
@@ -58,5 +60,17 @@ it('uses words and no names of people', () => {
 });
 
 it('reads the company from its name in the database', () => {
-  expect(['FARMALOGICA S.A.', 'LABORATORIOS RYAN ', 'ONELATAMPHARMA', 'GSS', 'Otra'].map(companyCode)).toEqual(['FARMALOGICA', 'RYAN', 'OLP', 'GSS', null]);
+  expect(['FARMALOGICA S.A.', 'LABORATORIOS RYAN ', 'ONELATAMPHARMA', 'GSS', 'Otra'].map((n) => companyCode(n))).toEqual(['FARMALOGICA', 'RYAN', 'OLP', 'GSS', null]);
+});
+
+it('has the companies of the installation', () => {
+  expect(instanceCompanies(undefined)).toContain('OLP');
+  expect(instanceCompanies(' , bad code')).toContain('OLP');
+  const own = instanceCompanies('ACME_LABS, ACME_LABS');
+  expect(own).toEqual(['ACME_LABS']);
+  expect(['Acme Labs S.A.S.', 'ONELATAMPHARMA', 'GSS'].map((n) => companyCode(n, own))).toEqual(['ACME_LABS', null, null]);
+  expect(['ACME_LABS', 'GSS', 'RYAN'].map(companyLabel)).toEqual(['Acme Labs', 'GSS', 'Ryan']);
+  const rule = (company: string) => validateAccessRule({ scope: 'global', target_kind: 'function', target: 'sap.read', company, effect: 'deny', reason: 'x' }, [], now, own);
+  expect(rule('ACME_LABS')).toHaveProperty('value');
+  expect(rule('GSS')).toHaveProperty('error');
 });

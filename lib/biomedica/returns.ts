@@ -2,6 +2,7 @@ import type { PrismaClient } from '../../app/generated/prisma';
 import { SgcError } from '../sgc/errors';
 import type { SgcEmailResult, SgcMailer } from '../sgc/email';
 import { BIOMED_SUBPROCESS_URL, type BiomedAccess } from './access';
+import { brandText } from '../brand/config';
 
 /**
  * BIOMEDICAL ENGINEERING · RETURNS (2026-12-14, CCAA meeting with Juan Mora and Byron Guerrero; format OLP-GCC-04-FR-009).
@@ -128,7 +129,7 @@ export async function notifyReturn(
       to: email,
       title: `Devolución de equipos biomédicos · ${input.equipment.length} equipo(s)`,
       rows,
-      outro: 'Los equipos quedaron en estado Devuelto en el inventario de Ingeniería biomédica de SynerLink. Revíselos y páselos a bodega o márquelos como dañados.',
+      outro: brandText('Los equipos quedaron en estado Devuelto en el inventario de Ingeniería biomédica de SynerLink. Revíselos y páselos a bodega o márquelos como dañados.'),
     }))
   );
 }

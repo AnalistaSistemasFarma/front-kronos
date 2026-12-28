@@ -32,6 +32,7 @@ import { buildOrionReviewResolution } from './signerAuthMarkers';
 import { isRequestClosedForOrion } from './internalTasks';
 import type { OrionReviewState, OrionSignatureState } from './types';
 import { nextOrionSubversionLabel, resolveOrionVersionLabel } from './versionLabel';
+import { brandText } from '../brand/config';
 
 type SqlPool = import('mssql').ConnectionPool;
 
@@ -280,7 +281,7 @@ export async function openReviewTask(
 
   const docLabel = String(params.fileName || '').trim();
   void createAndSendNotifications([pending.email], {
-    title: docLabel ? `Validar: ${docLabel}` : 'Validar documento · SynerLink',
+    title: docLabel ? `Validar: ${docLabel}` : brandText('Validar documento · SynerLink'),
     body: [
       `Solicitud #${params.requestId}`,
       docLabel ? `Documento: ${docLabel}` : null,
@@ -792,7 +793,7 @@ export async function resubmitOrionReview(
 
   const replaced = await replaceSynerlinkAttachmentContent(params.fileId, params.pdfBase64);
   if (!replaced) {
-    throw httpError('No se pudo guardar el PDF corregido en SynerLink. Intente de nuevo.', 502);
+    throw httpError(brandText('No se pudo guardar el PDF corregido en SynerLink. Intente de nuevo.'), 502);
   }
 
   const previousLabel = resolveOrionVersionLabel(current.versionLabel);

@@ -27,6 +27,7 @@
  * leen la configuración efectiva de lib/proyectos/config-agentes.ts, no estas
  * funciones directamente.
  */
+import { brandText } from '../brand/config';
 
 /** Un perfil de conectores. El PUENTE (puente-hilos/) decide qué MCP monta. */
 export interface ProjectProfile {
@@ -67,7 +68,7 @@ export const PROJECT_PROFILES: readonly ProjectProfile[] = [
   {
     key: 'gss',
     label: 'GSS',
-    description: 'SAP Business One de Group Shared Services (solo lectura) y consulta de páginas web públicas.',
+    description: brandText('SAP Business One de Group Shared Services (solo lectura) y consulta de páginas web públicas.'),
   },
   {
     key: 'comex-latam',

@@ -45,6 +45,7 @@ import {
 import { NOC_KINDS, NOC_NOTES_MAX, nocKindLabel, worstStatus, type NocStatus } from '../../lib/it-dashboard/noc';
 import type { NocTarget } from '../../lib/it-dashboard/nocDb';
 import type { DiagnosticResult } from '../../lib/it-dashboard/nocChecks';
+import { brandName } from '../../lib/brand/config';
 
 const COLOR: Record<string, string> = { green: 'teal', yellow: 'yellow', red: 'red', unknown: 'gray' };
 const LABEL: Record<string, string> = { green: 'Operativo', yellow: 'Advertencia', red: 'Caído', unknown: 'Sin revisar' };
@@ -654,7 +655,7 @@ function ServiceDetailModal({
                 <Alert color={result.ok ? 'teal' : 'red'} variant='light' icon={<IconAlertCircle size={18} />} title={result.ok ? 'Servicio correcto' : 'Algo está fallando'}>
                   {result.verdict}
                   <Text size='10px' c='dimmed' mt={4}>
-                    {`Ejecutado desde el servidor de SynerLink · ${formatTime(result.ranAt)}`}
+                    {`Ejecutado desde el servidor de ${brandName()} · ${formatTime(result.ranAt)}`}
                   </Text>
                 </Alert>
               ) : null}

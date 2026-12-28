@@ -5,6 +5,7 @@
 import type { Prisma } from '../../app/generated/prisma';
 import { prisma } from '../prisma';
 import { evaluarHallazgos, type InventoryAgent, type InventoryPayload } from './inventory';
+import { brandName } from '../brand/config';
 
 /** Una solicitud 'en_curso' más vieja que esto se da por perdida. */
 export const SOLICITUD_VENCE_MS = 2 * 60 * 60 * 1000;
@@ -195,7 +196,7 @@ export async function guardarInventario(p: InventoryPayload): Promise<ResultadoI
   const notas = [
     ...p.errors,
     ...(ignorados.length > 0
-      ? [`No registrados en SynerLink (no se guardaron): ${ignorados.join(', ')}`]
+      ? [`No registrados en ${brandName()} (no se guardaron): ${ignorados.join(', ')}`]
       : []),
   ];
   await prisma.agentScanRequest.update({

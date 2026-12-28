@@ -56,6 +56,8 @@ export interface ProjectScheduleDto {
   health: ProjectHealth;
   /** The dates were suggested (backfill) and nobody confirmed them yet. */
   datesSuggested: boolean;
+  /** The project has no planned end stored: plannedEndDate is only a proposal (2026-12-25). Optional: an older response does not carry it. */
+  plannedEndMissing?: boolean;
   /** Today in Bogotá, the reference for the health. */
   today: string;
   /**

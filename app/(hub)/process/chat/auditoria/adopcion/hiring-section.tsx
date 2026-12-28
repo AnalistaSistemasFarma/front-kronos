@@ -16,6 +16,7 @@ import {
   type StaffTypeFilter,
 } from "../../../../../../lib/agent-audit/hiring-model";
 import { HIRE_CATEGORIES, ROLE_CATEGORIES, ROLE_CATEGORY_LABELS, type HireCategory, type RoleCategory } from "../../../../../../lib/agent-audit/role-category";
+import { brandText } from '../../../../../../lib/brand/config';
 
 /**
  * GROUP HIRING VS AI (requested by Nicolás Rivera, 2026-11-30): monthly hires per company (SAP employee business
@@ -264,7 +265,7 @@ export default function HiringSection({ companyId, refreshKey, dark }: { company
       <SimpleGrid cols={{ base: 2, sm: 3, lg: 5 }} spacing="sm" mb="md">
         {[
           { t: "Contrataciones desde ene 2025", v: num(last?.cumulativeHires), s: "socios de negocio empleados en SAP" },
-          { t: "Agentes de IA", v: num(last?.cumulativeAgents), s: last?.agentsApprox ? "aproximado (flota)" : "catálogo de SynerLink" },
+          { t: "Agentes de IA", v: num(last?.cumulativeAgents), s: last?.agentsApprox ? "aproximado (flota)" : brandText("catálogo de SynerLink") },
           { t: "Personas que trabajan con agentes", v: num(last?.cumulativePeopleAi), s: "han escrito a un agente" },
           { t: "Cobertura con agente (nómina)", v: cov ? pct(cov.total.withAgent, cov.total.people) : "—", s: cov ? `${num(cov.total.withAgent)} de ${num(cov.total.people)} personas` : "base de Talento Humano no disponible" },
           {

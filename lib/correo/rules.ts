@@ -2,6 +2,7 @@ import { CORREO_MAX_ASUNTO, CORREO_MAX_DESCRIPCION, CORREO_MAX_LOTE } from './co
 import { CorreoError } from './errors';
 import { extracto, htmlATexto } from './sanitize';
 import type { AlertaFila, Direccion, FilaSimulacion, MensajeCompleto } from './types';
+import { brandName, brandText } from '../brand/config';
 
 /** Reglas PURAS del módulo Correo (simulación, validación de filas, sugerencias). */
 
@@ -205,7 +206,7 @@ export function parseFilaCrear(body: unknown): FilaCrear {
   if (!GRAPH_ID_RE.test(conversationId) || !GRAPH_ID_RE.test(mensajeId)) throw new CorreoError('Correo inválido.', 400);
   if (!idCompany) throw new CorreoError('Elija la empresa.', 400);
   if (!idProcess) throw new CorreoError('Elija el proceso.', 400);
-  if (!ID_USER_RE.test(idSolicitante)) throw new CorreoError('Elija el solicitante (usuario de SynerLink).', 400);
+  if (!ID_USER_RE.test(idSolicitante)) throw new CorreoError(brandText('Elija el solicitante (usuario de SynerLink).'), 400);
   if (titulo.length < 3) throw new CorreoError('El título es obligatorio.', 400);
   if (descripcion.length < 3) throw new CorreoError('La descripción es obligatoria.', 400);
   const adjuntosIds = Array.isArray(b.adjuntosIds) ? b.adjuntosIds.map(String).filter((x) => GRAPH_ID_RE.test(x)).slice(0, 30) : [];
@@ -242,7 +243,7 @@ export function notaDesdeCorreo(m: MensajeCompleto, max: number): string {
 export function notaDesdeRespuesta(p: { operador: string; para: string[]; texto: string; adjuntos: string[]; todos: boolean; automatica?: boolean }, max: number): string {
   const adj = p.adjuntos.length ? `\nAdjuntos: ${p.adjuntos.join(', ')}` : '';
   return extracto(
-    `${p.automatica ? 'Respuesta automática (acuse de creación del caso)' : 'Respuesta'} enviada desde SynerLink (módulo Correo) por ${p.operador}${p.todos ? ' a todos' : ''}${p.para.length ? ` — para: ${p.para.join(', ')}` : ''}.${adj}\n\n${p.texto.trim()}`,
+    `${p.automatica ? 'Respuesta automática (acuse de creación del caso)' : 'Respuesta'} enviada desde ${brandName()} (módulo Correo) por ${p.operador}${p.todos ? ' a todos' : ''}${p.para.length ? ` — para: ${p.para.join(', ')}` : ''}.${adj}\n\n${p.texto.trim()}`,
     max
   );
 }

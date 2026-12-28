@@ -1,16 +1,10 @@
 import sql from 'mssql';
 import sqlConfig from '../../../../../dbconfig';
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '../../../auth/[...nextauth]/route';
+import { authorizeTicketChange } from '../../../../../lib/help-desk/ticketActor';
 
 export async function POST(req) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
-    }
-
     const body = await req.json();
     const { assetIds, caseId } = body;
 
@@ -23,6 +17,11 @@ export async function POST(req) {
         }),
         { status: 400 }
       );
+    }
+
+    const actor = await authorizeTicketChange(ticketId);
+    if (!actor.ok) {
+      return NextResponse.json({ error: actor.error }, { status: actor.status });
     }
 
     const uniqueAssetIds = Array.from(new Set(assetIds.map(Number)));
@@ -66,6 +65,7 @@ export async function POST(req) {
       }
 
       await transaction.commit();
+      console.info('[help-desk/assets] saved', { caseId: ticketId, userId: actor.userId, assetIds: uniqueAssetIds });
 
       return new Response(
         JSON.stringify({

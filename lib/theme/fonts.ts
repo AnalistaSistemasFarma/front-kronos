@@ -21,6 +21,7 @@
  * única fuente de verdad de la tipografía (ver app/globals.css y
  * lib/theme/mantineTheme.ts, que la lee con `var()`).
  */
+import { brandText, instanceBrand } from '../brand/config';
 
 export interface FontOption {
   /** Clave estable que se persiste en el perfil y en localStorage */
@@ -41,8 +42,8 @@ const SYSTEM_STACK = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", 
 export const FONTS: FontOption[] = [
   {
     key: 'sistema',
-    label: 'Predeterminada (SynerLink)',
-    hint: 'La que trae SynerLink. Es la que se ve hoy.',
+    label: brandText('Predeterminada (SynerLink)'),
+    hint: brandText('La que trae SynerLink. Es la que se ve hoy.'),
     stack: SYSTEM_STACK,
   },
   {
@@ -51,8 +52,8 @@ export const FONTS: FontOption[] = [
     // `--font-google-sans` la define next/font en <html> (fontFaces.ts); el
     // nombre de respaldo cubre el caso en que la variable no exista.
     key: 'sapsend',
-    label: 'Google Sans (SAPSEND)',
-    hint: 'La misma letra de SAPSEND. Se descarga una sola vez (unos 36 KB) solo si la escoge.',
+    label: instanceBrand() ? 'Google Sans' : 'Google Sans (SAPSEND)',
+    hint: `${instanceBrand() ? '' : 'La misma letra de SAPSEND. '}Se descarga una sola vez (unos 36 KB) solo si la escoge.`,
     stack: `var(--font-google-sans, "Google Sans"), ${SYSTEM_STACK}`,
     webFont: true,
   },

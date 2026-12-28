@@ -15,6 +15,10 @@
  * Pure module (browser and server).
  */
 
+import { brandButtonColor } from '../brand/colors';
+import { instanceBrand } from '../brand/config';
+import { tuneAccent } from '../theme/customPalette';
+
 export type ThemeKey = 'gss' | 'olp' | 'farmalogica' | 'ryan' | 'kelab' | 'abamia' | 'meditrack';
 
 export interface DashboardTheme {
@@ -42,6 +46,26 @@ export interface DashboardTheme {
 const GSS_PALETTE_LIGHT = ['#1a3c6e', '#2f5a98', '#2a8a5f', '#c2742c', '#7c4cc2', '#1f7a8c', '#8a4a6b', '#7a9bc6'] as const;
 const GSS_PALETTE_DARK = ['#7a9bc6', '#9db8de', '#5cc79a', '#e8a566', '#b294e6', '#5fc1d3', '#d08fb0', '#c9d7ea'] as const;
 
+/** The base theme of "Mis tableros" with the name and colors of the installation brand, if any. */
+function installationTheme(standard: DashboardTheme): DashboardTheme {
+  const brand = instanceBrand();
+  const button = brandButtonColor();
+  if (!brand || !button) return standard;
+  const soft = tuneAccent(brand.colors.primary, '#161e33', 'dark');
+  return {
+    ...standard,
+    label: brand.name,
+    companyNames: [...new Set([brand.name.toUpperCase(), brand.organization.toUpperCase()])],
+    primary: { light: button, dark: soft },
+    secondary: { light: button, dark: soft },
+    palette: {
+      light: [button, ...standard.palette.light.slice(1)],
+      dark: [soft, ...standard.palette.dark.slice(1)],
+    },
+    logo: { light: '/Logo_Principal.svg', dark: '/Logo_Principal_Blanco_Ancho.svg' },
+  };
+}
+
 function accentTheme(key: ThemeKey, label: string, companyNames: string[], accent: string, accentDark: string): DashboardTheme {
   return {
     key,
@@ -62,7 +86,7 @@ function accentTheme(key: ThemeKey, label: string, companyNames: string[], accen
 }
 
 export const DASHBOARD_THEMES: Record<ThemeKey, DashboardTheme> = {
-  gss: {
+  gss: installationTheme({
     key: 'gss',
     label: 'GSS',
     companyNames: ['GSS'],
@@ -75,7 +99,7 @@ export const DASHBOARD_THEMES: Record<ThemeKey, DashboardTheme> = {
     logo: { light: '/brands/gss/logo-gss.png', dark: '/brands/gss/logo-gss.png' },
     officeLogo: '/brands/gss/logo-gss.png',
     official: true,
-  },
+  }),
   olp: {
     key: 'olp',
     label: 'One Latam Pharma',

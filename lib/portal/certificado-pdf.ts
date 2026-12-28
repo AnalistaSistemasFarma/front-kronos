@@ -21,11 +21,14 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { PDFDocument, PDFFont, StandardFonts, rgb } from 'pdf-lib';
+import { brandDocumentLogo } from '../brand/assets';
+import { brandColor } from '../brand/colors';
+import { brandOrganization } from '../brand/config';
 
 const hex = (h: string) => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
 
 /** Azul de marca de GSS (el mismo de la banda del portal de Talento Humano). */
-const AZUL_MARCA = hex('#1a3c6e');
+const AZUL_MARCA = hex(brandColor('#1a3c6e'));
 /** Tokens del tema claro de SynerLink. */
 const TEXTO = hex('#1a1d21');
 const TEXTO_ATENUADO = hex('#5c6370');
@@ -88,7 +91,7 @@ export async function generarCertificadoPdf(datos: DatosCertificado): Promise<Ui
   // El logo es blanco sobre transparente: solo se ve sobre la banda. Si el archivo
   // llegara a faltar, el certificado sigue siendo válido (sin logo).
   try {
-    const bytesLogo = await readFile(path.join(process.cwd(), 'public', 'portal-th', 'logo-gss.png'));
+    const bytesLogo = brandDocumentLogo('dark') ?? await readFile(path.join(process.cwd(), 'public', 'portal-th', 'logo-gss.png'));
     const logo = await doc.embedPng(bytesLogo);
     const logoAlto = 66;
     const logoAncho = (logo.width / logo.height) * logoAlto;
@@ -97,7 +100,7 @@ export async function generarCertificadoPdf(datos: DatosCertificado): Promise<Ui
     // Sin logo: ver comentario arriba.
   }
 
-  const org = 'GROUP SHARED SERVICES LATINOAMÉRICA';
+  const org = brandOrganization('Group Shared Services Latinoamérica').toUpperCase();
   pagina.drawText(org, { x: centrar(org, bold, 12, width), y: yBanda + 14, size: 12, font: bold, color: BLANCO });
 
   let y = yBanda - 62;

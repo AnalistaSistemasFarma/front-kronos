@@ -9,6 +9,7 @@ import SgcSecureViewer from '../SgcSecureViewer';
 import SgcSignModal from '../signature/SgcSignModal';
 import { sgcSend } from '../useSgcFetch';
 import { formatDateCO } from './format';
+import { brandName } from '../../../lib/brand/config';
 
 /**
  * LECTURA OBLIGATORIA de la divulgación (Sprint 4, paso 4). La persona lee el
@@ -82,7 +83,7 @@ export default function SgcReadingPanel({ idTask, requestId, reading, canSign, o
       <Stack gap='sm'>
         {pending && (
           <Alert color='blue' variant='light' icon={<IconLock size={16} />}>
-            Lea el documento completo. «Leído» se habilita al llegar al final y se firma electrónicamente (contraseña de SynerLink y motivo). Mientras la divulgación no termine, la versión anterior sigue vigente.
+            Lea el documento completo. «Leído» se habilita al llegar al final y se firma electrónicamente (contraseña de {brandName()} y motivo). Mientras la divulgación no termine, la versión anterior sigue vigente.
           </Alert>
         )}
         {reading.status === 'leido' && (
@@ -119,7 +120,7 @@ export default function SgcReadingPanel({ idTask, requestId, reading, canSign, o
               {reading.training.sessionDate && <Text size='sm'>Sesión: {reading.training.sessionDate}</Text>}
               {reading.training.evaluationUrl && reading.status !== 'leido' && (
                 <Text size='sm' data-testid='sgc-lectura-evaluacion-espera'>
-                  Evaluación en SynerLink: se habilita aquí mismo después de firmar «Leído» (tiene {reading.training.maxAttempts} intento(s)).
+                  Evaluación en {brandName()}: se habilita aquí mismo después de firmar «Leído» (tiene {reading.training.maxAttempts} intento(s)).
                 </Text>
               )}
               {reading.training.formsUrl && (

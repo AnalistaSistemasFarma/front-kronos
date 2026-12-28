@@ -6,6 +6,7 @@ import { getActiveUserId, getVitrinaAccessForUser } from '../../../../lib/vitrin
 import { VITRINA_GESTION_NAME, VITRINA_MODULE_NAME } from '../../../../lib/vitrina/constants';
 import { companyVitrinaAccess, isVitrinaError, type VitrinaCompanyAccess } from '../../../../lib/vitrina/rules';
 import type { VitrinaActor } from '../../../../lib/vitrina/service';
+import { brandText } from '../../../../lib/brand/config';
 
 /**
  * Contexto común de las rutas /api/vitrina/**: sesión, usuario activo y acceso por
@@ -29,7 +30,7 @@ export async function getVitrinaContext(): Promise<VitrinaRequestContext | NextR
   const email = session?.user?.email;
   if (!email) return jsonNoStore({ error: 'No autorizado' }, 401);
   const [access, idUser] = await Promise.all([getVitrinaAccessForUser(prisma, email), getActiveUserId(prisma, email)]);
-  if (!idUser) return jsonNoStore({ error: 'Su usuario está inactivo en SynerLink.' }, 403);
+  if (!idUser) return jsonNoStore({ error: brandText('Su usuario está inactivo en SynerLink.') }, 403);
   return { email, idUser, access };
 }
 

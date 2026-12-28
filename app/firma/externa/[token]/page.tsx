@@ -14,6 +14,7 @@ import {
   Center,
 } from '@mantine/core';
 import { useParams } from 'next/navigation';
+import { brandText } from '../../../../lib/brand/config';
 
 type InviteInfo = {
   requestId: number;
@@ -180,7 +181,7 @@ export default function FirmaExternaPage() {
         ) : info?.signUrl ? (
           <Stack>
             <Text size='sm'>
-              Será redirigido al portal de firma de GSS Firma (Orion) para completar su firma.
+              Será redirigido al portal de firma de {brandText('GSS Firma')} (Orion) para completar su firma.
             </Text>
             <Button onClick={() => { window.location.href = info.signUrl!; }} size='md'>
               Continuar a firmar

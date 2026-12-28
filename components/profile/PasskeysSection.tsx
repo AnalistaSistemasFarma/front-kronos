@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActionIcon, Alert, Badge, Button, Card, Group, Loader, Stack, Text, TextInput, Title, Tooltip } from '@mantine/core';
 import { IconAlertTriangle, IconFingerprint, IconShieldCheck, IconTrash } from '@tabler/icons-react';
 import { browserSupportsWebAuthn, startRegistration } from '@simplewebauthn/browser';
+import { brandName } from '../../lib/brand/config';
 
 type Resultado = { tipo: 'ok' | 'error'; mensaje: string };
 
@@ -119,8 +120,8 @@ export default function PasskeysSection({ onResultado }: { onResultado: (r: Resu
       </Title>
 
       <Text size='sm' c='dimmed' mb='md'>
-        Entre a SynerLink sin escribir la contraseña, con Face ID, la huella o Windows Hello de su
-        dispositivo. Su cara o su huella nunca salen del dispositivo: SynerLink solo recibe una firma
+        Entre a {brandName()} sin escribir la contraseña, con Face ID, la huella o Windows Hello de su
+        dispositivo. Su cara o su huella nunca salen del dispositivo: {brandName()} solo recibe una firma
         digital.
       </Text>
 

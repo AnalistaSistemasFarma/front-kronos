@@ -9,6 +9,7 @@ import { useState } from 'react';
 import { signOut, useSession } from 'next-auth/react';
 import { finishMeetingRecordingForLogout } from '../../lib/meeting-recorder/recorder-browser';
 import { closeMailCache } from '../../lib/correo/mailClientCache';
+import { clearRequestDrafts } from '../../lib/requests-general/requestDraft';
 import { Alert, Button, Group, List, Paper, PasswordInput, Stack, Text, Title } from '@mantine/core';
 import { IconAlertCircle, IconKey, IconLogout } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
@@ -139,6 +140,7 @@ export default function ChangePasswordPage() {
                 leftSection={<IconLogout size={16} />}
                 onClick={() => {
                   closeMailCache();
+                  clearRequestDrafts();
                   void finishMeetingRecordingForLogout().then(() => signOut({ callbackUrl: '/login' }));
                 }}
               >

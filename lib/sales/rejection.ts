@@ -5,6 +5,7 @@ import { sapGet, sapLogout, sapPatch } from '../sap/serviceLayer';
 import { closeOfferDocuments } from './sapDocumentAction';
 import { createDraftOfferRequest } from './offerFlow';
 import { normalizeState } from './states';
+import { brandName } from '../brand/config';
 
 /**
  * Ciclo de rechazo de una oferta, como SAPSEND (variantes levantadas el 2026-11-09):
@@ -62,7 +63,7 @@ export async function rejectionAction(p: {
 
     if (p.accion === 'retomar') {
       if (!REJECTED.includes(state)) return { ok: false, status: 409, error: `Solo se retoma una oferta devuelta o negada (estado actual: ${state || 'sin estado'}).` };
-      await sapPatch(sap, `Drafts(${p.docEntry})`, { U_SEND_State: 'B', U_SEND_TraCorP: `${stamp()} | Retomada por ${p.userName} en SynerLink (estaba en ${state})` });
+      await sapPatch(sap, `Drafts(${p.docEntry})`, { U_SEND_State: 'B', U_SEND_TraCorP: `${stamp()} | Retomada por ${p.userName} en ${brandName()} (estaba en ${state})` });
       const idRequest = await createDraftOfferRequest(p.companyId, p.userId, { ...(draft as Record<string, unknown>), DocEntry: p.docEntry } as never);
       await pool.request().input('c', sql.Int, p.companyId).input('d', sql.Int, p.docEntry).input('q', sql.Int, quotation).input('u', sql.NVarChar(50), p.userId).input('r', sql.Int, idRequest).query(`
         MERGE dbo.sales_offer_draft AS t USING (SELECT @c AS id_company, @d AS doc_entry) AS s ON t.id_company = s.id_company AND t.doc_entry = s.doc_entry
@@ -77,7 +78,7 @@ export async function rejectionAction(p: {
     const comentario = String(p.comentario ?? '').trim().slice(0, 150);
     await sapPatch(sap, `Drafts(${p.docEntry})`, {
       U_SEND_CanOfe: motivo,
-      U_SEND_TraOrdCan: `${stamp()} | Oferta de venta cancelada en SynerLink por ${p.userName} | ${CANCEL_REASONS[motivo]}${comentario ? ` | "${comentario}"` : ''}`,
+      U_SEND_TraOrdCan: `${stamp()} | Oferta de venta cancelada en ${brandName()} por ${p.userName} | ${CANCEL_REASONS[motivo]}${comentario ? ` | "${comentario}"` : ''}`,
     });
     await closeOfferDocuments(sap, { draftDocEntry: p.docEntry, quotationDocEntry: quotation });
     const texto = `Oferta cancelada: ${CANCEL_REASONS[motivo]}${comentario ? ` — ${comentario}` : ''}.`;

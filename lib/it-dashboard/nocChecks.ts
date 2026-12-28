@@ -14,6 +14,7 @@ import {
 } from './nocPlatform';
 
 import { checkPorts, describePorts } from './nocPorts';
+import { brandText } from '../brand/config';
 
 export { parsePing, parseTrace } from './nocPlatform';
 
@@ -174,7 +175,7 @@ export async function diagnoseHost(host: string, os: NocOs = currentOs()): Promi
   else if (pingOk) verdict = 'Responde, pero con pérdida de paquetes: revise la conexión o el canal.';
   else if (traceOk) verdict = 'La ruta llega al destino pero no responde al ping: es probable que un firewall bloquee el ping.';
   else if (!trace.missing && t.answered === 0) {
-    verdict = 'Falla: el servidor de SynerLink no alcanza esa red. Revise la VPN o la ruta hacia la sede, o si el equipo está en una red interna sin acceso.';
+    verdict = brandText('Falla: el servidor de SynerLink no alcanza esa red. Revise la VPN o la ruta hacia la sede, o si el equipo está en una red interna sin acceso.');
   } else if (!trace.missing && t.lastIp) {
     verdict = `Falla: la ruta llega hasta ${t.lastIp} y se corta ahí. El equipo puede estar apagado, sin red, o un firewall bloquea el ping.`;
   } else verdict = 'Falla: no responde al ping.';

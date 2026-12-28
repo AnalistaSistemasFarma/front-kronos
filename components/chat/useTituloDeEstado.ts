@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { describeAgentStatus, type ChatStatusDto } from '../../lib/chat/client';
+import { brandName } from '../../lib/brand/config';
 
 /**
  * Pone en la PESTAÑA del navegador lo que están haciendo los asistentes.
@@ -50,7 +51,7 @@ export function useTituloDeEstado(
     if (document.title !== nuestroRef.current) {
       baseRef.current = document.title;
     }
-    const base = baseRef.current || 'SynerLink';
+    const base = baseRef.current || brandName();
 
     const ocupados = agentes
       .map((agente) => ({ agente, vista: describeAgentStatus(estadoPorAgente.get(agente.idAgent) ?? null) }))

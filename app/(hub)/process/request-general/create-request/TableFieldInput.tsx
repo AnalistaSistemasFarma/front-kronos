@@ -12,6 +12,8 @@ import {
   Text,
   ScrollArea,
   Group,
+  Paper,
+  Stack,
   FileButton,
   Alert,
 } from '@mantine/core';
@@ -38,6 +40,8 @@ interface TableFieldInputProps {
   onChange: (rows: TableRow[]) => void;
   companyId?: number;
   error?: string;
+  /** Phone: one card for each row, instead of a table wider than the screen. */
+  cards?: boolean;
 }
 
 /**
@@ -53,6 +57,7 @@ export default function TableFieldInput({
   onChange,
   companyId,
   error,
+  cards = false,
 }: TableFieldInputProps) {
   // Cargue masivo por Excel: resultado del último archivo procesado.
   const [importErrors, setImportErrors] = useState<string[]>([]);
@@ -125,13 +130,15 @@ export default function TableFieldInput({
 
   const renderCell = (col: TableColumn, rowIndex: number) => {
     const raw = rows[rowIndex]?.[col.key];
-    const commonSize = 'xs' as const;
+    const commonSize = cards ? 'md' : 'xs';
+    const cellLabel = `${col.label}, fila ${rowIndex + 1}`;
 
     switch (col.type) {
       case 'number':
         return (
           <NumberInput
             size={commonSize}
+            aria-label={cellLabel}
             placeholder='0'
             value={raw === undefined || raw === null || raw === '' ? '' : (raw as number | string)}
             onChange={(v) =>
@@ -145,6 +152,7 @@ export default function TableFieldInput({
         return (
           <NumberInput
             size={commonSize}
+            aria-label={cellLabel}
             placeholder='0'
             value={raw === undefined || raw === null || raw === '' ? '' : (raw as number | string)}
             onChange={(v) =>
@@ -162,6 +170,7 @@ export default function TableFieldInput({
         return (
           <TextInput
             size={commonSize}
+            aria-label={cellLabel}
             type='date'
             value={typeof raw === 'string' ? raw : ''}
             onChange={(e) => updateCell(rowIndex, col.key, e.currentTarget.value)}
@@ -171,6 +180,7 @@ export default function TableFieldInput({
         return (
           <Select
             size={commonSize}
+            aria-label={cellLabel}
             placeholder='Seleccione'
             data={(col.options || []).map((o) => ({ value: o, label: o }))}
             value={typeof raw === 'string' ? raw : null}
@@ -182,6 +192,8 @@ export default function TableFieldInput({
       case 'yesno':
         return (
           <Switch
+            size={cards ? 'md' : undefined}
+            aria-label={cellLabel}
             checked={raw === true}
             onChange={(e) => updateCell(rowIndex, col.key, e.currentTarget.checked)}
             label={raw === true ? 'Sí' : 'No'}
@@ -191,6 +203,7 @@ export default function TableFieldInput({
         return (
           <TextInput
             size={commonSize}
+            aria-label={cellLabel}
             type='url'
             placeholder='https://…'
             value={typeof raw === 'string' ? raw : ''}
@@ -198,7 +211,7 @@ export default function TableFieldInput({
           />
         );
       case 'user':
-        return <UserCellSelect value={typeof raw === 'string' ? raw : null} onChange={(v) => updateCell(rowIndex, col.key, v ?? undefined)} />;
+        return <UserCellSelect size={commonSize} ariaLabel={cellLabel} value={typeof raw === 'string' ? raw : null} onChange={(v) => updateCell(rowIndex, col.key, v ?? undefined)} />;
       case 'sap_items':
       case 'sap_business_partners':
         return isSapColumn(col.type) ? (
@@ -206,6 +219,8 @@ export default function TableFieldInput({
             source={col.type}
             companyId={companyId}
             label=''
+            ariaLabel={cellLabel}
+            size={cards ? 'md' : undefined}
             value={typeof raw === 'string' ? raw : undefined}
             onChange={(v) => updateCell(rowIndex, col.key, v || undefined)}
           />
@@ -215,6 +230,7 @@ export default function TableFieldInput({
         return (
           <TextInput
             size={commonSize}
+            aria-label={cellLabel}
             placeholder='Escriba…'
             value={typeof raw === 'string' ? raw : ''}
             onChange={(e) => updateCell(rowIndex, col.key, e.currentTarget.value)}
@@ -229,66 +245,97 @@ export default function TableFieldInput({
         <Text fw={500} size='sm'>
           {label}
         </Text>
-        {required && (
+        {required && !cards && (
           <Text component='span' c='red' size='sm'>
             *
           </Text>
         )}
       </Group>
 
-      <ScrollArea>
-        <Table withTableBorder withColumnBorders verticalSpacing='xs' horizontalSpacing='xs'>
-          <Table.Thead>
-            <Table.Tr>
-              {columns.map((col) => (
-                <Table.Th key={col.key} style={{ minWidth: 140 }}>
-                  {col.label}
-                  {col.required && (
-                    <Text component='span' c='red'>
-                      {' '}
-                      *
+      {cards ? (
+        <Stack gap='sm'>
+          {rows.map((_, rowIndex) => (
+            <Paper key={rowIndex} withBorder radius={12} p='sm' data-testid='table-row-card'>
+              <Group justify='space-between' wrap='nowrap'>
+                <Text fw={600}>Fila {rowIndex + 1}</Text>
+                <ActionIcon color='red' variant='subtle' size={44} onClick={() => removeRow(rowIndex)} aria-label={`Quitar fila ${rowIndex + 1}`}>
+                  <IconTrash size={20} />
+                </ActionIcon>
+              </Group>
+              <Stack gap='xs'>
+                {columns.map((col) => (
+                  <div key={col.key}>
+                    <Text size='sm' fw={500} mb={4}>
+                      {col.label}
+                      {!col.required && (
+                        <Text span c='dimmed' size='sm'>
+                          {' '}
+                          opcional
+                        </Text>
+                      )}
                     </Text>
-                  )}
-                </Table.Th>
-              ))}
-              <Table.Th style={{ width: 48 }} />
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {rows.length === 0 ? (
+                    {renderCell(col, rowIndex)}
+                  </div>
+                ))}
+              </Stack>
+            </Paper>
+          ))}
+        </Stack>
+      ) : (
+        <ScrollArea>
+          <Table withTableBorder withColumnBorders verticalSpacing='xs' horizontalSpacing='xs'>
+            <Table.Thead>
               <Table.Tr>
-                <Table.Td colSpan={columns.length + 1}>
-                  <Text size='sm' c='dimmed' ta='center'>
-                    Sin filas. Use &quot;Agregar fila&quot; para comenzar.
-                  </Text>
-                </Table.Td>
+                {columns.map((col) => (
+                  <Table.Th key={col.key} style={{ minWidth: 140 }}>
+                    {col.label}
+                    {col.required && (
+                      <Text component='span' c='red'>
+                        {' '}
+                        *
+                      </Text>
+                    )}
+                  </Table.Th>
+                ))}
+                <Table.Th style={{ width: 48 }} />
               </Table.Tr>
-            ) : (
-              rows.map((_, rowIndex) => (
-                <Table.Tr key={rowIndex}>
-                  {columns.map((col) => (
-                    <Table.Td key={col.key}>{renderCell(col, rowIndex)}</Table.Td>
-                  ))}
-                  <Table.Td>
-                    <ActionIcon
-                      color='red'
-                      variant='subtle'
-                      onClick={() => removeRow(rowIndex)}
-                      title='Quitar fila'
-                    >
-                      <IconTrash size={16} />
-                    </ActionIcon>
+            </Table.Thead>
+            <Table.Tbody>
+              {rows.length === 0 ? (
+                <Table.Tr>
+                  <Table.Td colSpan={columns.length + 1}>
+                    <Text size='sm' c='dimmed' ta='center'>
+                      Sin filas. Use &quot;Agregar fila&quot; para comenzar.
+                    </Text>
                   </Table.Td>
                 </Table.Tr>
-              ))
-            )}
-          </Table.Tbody>
-        </Table>
-      </ScrollArea>
+              ) : (
+                rows.map((_, rowIndex) => (
+                  <Table.Tr key={rowIndex}>
+                    {columns.map((col) => (
+                      <Table.Td key={col.key}>{renderCell(col, rowIndex)}</Table.Td>
+                    ))}
+                    <Table.Td>
+                      <ActionIcon
+                        color='red'
+                        variant='subtle'
+                        onClick={() => removeRow(rowIndex)}
+                        title='Quitar fila'
+                      >
+                        <IconTrash size={16} />
+                      </ActionIcon>
+                    </Table.Td>
+                  </Table.Tr>
+                ))
+              )}
+            </Table.Tbody>
+          </Table>
+        </ScrollArea>
+      )}
 
       <Group mt='xs' gap='xs'>
         <Button
-          size='xs'
+          size={cards ? 'md' : 'xs'}
           variant='light'
           leftSection={<IconPlus size={16} />}
           onClick={addRow}
@@ -296,7 +343,7 @@ export default function TableFieldInput({
           Agregar fila
         </Button>
         <Button
-          size='xs'
+          size={cards ? 'md' : 'xs'}
           variant='subtle'
           leftSection={<IconDownload size={16} />}
           onClick={handleDownloadTemplate}
@@ -310,7 +357,7 @@ export default function TableFieldInput({
           {(props) => (
             <Button
               {...props}
-              size='xs'
+              size={cards ? 'md' : 'xs'}
               variant='subtle'
               loading={importing}
               leftSection={<IconUpload size={16} />}

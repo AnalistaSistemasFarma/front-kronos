@@ -4,10 +4,10 @@ import { Badge, Button, Card, Divider, Group, Modal, Select, SimpleGrid, Stack, 
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import toast from 'react-hot-toast';
-import { CATALOG, COMPANIES, type AccessRule, type Effect, type Level } from '../../../lib/agent-access/engine';
+import { CATALOG, type AccessRule, type Effect, type Level } from '../../../lib/agent-access/engine';
 import { EFFECT_TINT, EFFECT_WORD, LEVEL_LABEL, scopeText, targetText, TEMPLATES } from '../../../lib/agent-access/rules';
 import type { AccessAgent, AccessProposal, StoredAccessRule } from '../../../lib/agent-access/store';
-import { formatMoment } from '../../../lib/agent-controls/wording';
+import { companyLabel, formatMoment } from '../../../lib/agent-controls/wording';
 import { AuthorLine } from '../controls/AuthorLine';
 import { postAccess, type AccessData } from './types';
 
@@ -106,7 +106,7 @@ function RuleForm({ data, scopes, agent, onClose, onSaved }: { data: AccessData;
     <Modal opened onClose={onClose} title='Agregar regla' centered>
       <Stack>
         <Select label='A quién se aplica' data={scopes.map((s) => ({ value: s, label: s === 'person' && !agent ? 'Persona, en todos los agentes' : LEVEL_LABEL[s] }))} value={form.scope} onChange={(v) => v && set({ scope: v as Level, key: agent?.agent ?? '' })} allowDeselect={false} data-testid='access-form-scope' />
-        {form.scope === 'company' && <Select label='Agentes de la empresa' data={COMPANIES} value={form.key || null} onChange={(v) => set({ key: v ?? '' })} />}
+        {form.scope === 'company' && <Select label='Agentes de la empresa' data={data.companies.map((c) => ({ value: c, label: companyLabel(c) }))} value={form.key || null} onChange={(v) => set({ key: v ?? '' })} />}
         {form.scope === 'template' && <Select label='Plantilla' data={Object.entries(TEMPLATES).map(([value, label]) => ({ value, label }))} value={form.key || null} onChange={(v) => set({ key: v ?? '' })} data-testid='access-form-template' />}
         {form.scope === 'person' && <Select label='Persona' searchable data={people} value={form.person || null} onChange={(v) => set({ person: v ?? '' })} />}
         <Select
@@ -119,7 +119,7 @@ function RuleForm({ data, scopes, agent, onClose, onSaved }: { data: AccessData;
         />
         <SimpleGrid cols={2}>
           <Select label='Efecto' data={(['deny', 'confirm', 'allow'] as const).map((e) => ({ value: e, label: EFFECT_WORD[e] }))} value={form.effect} onChange={(v) => v && set({ effect: v as Effect })} allowDeselect={false} data-testid='access-form-effect' />
-          <Select label='Datos de' data={[{ value: '*', label: 'Todas las empresas' }, ...COMPANIES.map((c) => ({ value: c, label: c }))]} value={byCompany ? form.company : '*'} disabled={!byCompany} onChange={(v) => v && set({ company: v })} allowDeselect={false} />
+          <Select label='Datos de' data={[{ value: '*', label: 'Todas las empresas' }, ...data.companies.map((c) => ({ value: c, label: companyLabel(c) }))]} value={byCompany ? form.company : '*'} disabled={!byCompany} onChange={(v) => v && set({ company: v })} allowDeselect={false} />
         </SimpleGrid>
         <TextInput type='date' label='Hasta (opcional)' value={form.until} onChange={(e) => set({ until: e.currentTarget.value })} />
         <TextInput label='Motivo' value={form.reason} maxLength={300} onChange={(e) => set({ reason: e.currentTarget.value })} data-testid='access-form-reason' />

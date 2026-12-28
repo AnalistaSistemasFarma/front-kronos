@@ -7,6 +7,7 @@
  *
  * Biometría (huella): autorización específica Ley 1581 art. 6 — dato sensible.
  */
+import { brandText } from '../brand/config';
 
 export const SIGNING_LEGAL_CONSENT_VERSION = 'co-ley527-d2364-v1';
 
@@ -36,7 +37,7 @@ export const SIGNING_LEGAL_COPY: Record<
 /** Autorización específica para dato biométrico (huella). */
 export const BIOMETRIC_CONSENT_COPY = {
   title: 'Huella dactilar (dato biométrico)',
-  body: 'La huella dactilar es un dato personal sensible conforme al artículo 6 de la Ley 1581 de 2012. Solo se solicita cuando el expediente lo exige, con la finalidad de identificar al firmante sobre este documento, y se transmite de forma cifrada al motor de firma (Orion / GSS Firma) para estamparla en la caja correspondiente. No se usa para otros fines.',
+  body: brandText('La huella dactilar es un dato personal sensible conforme al artículo 6 de la Ley 1581 de 2012. Solo se solicita cuando el expediente lo exige, con la finalidad de identificar al firmante sobre este documento, y se transmite de forma cifrada al motor de firma (Orion / GSS Firma) para estamparla en la caja correspondiente. No se usa para otros fines.'),
   checkbox:
     'Autorizo de forma previa, expresa e informada el tratamiento de mi huella dactilar exclusivamente para firmar este documento, conforme a la Ley 1581 de 2012.',
 };

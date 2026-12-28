@@ -4,6 +4,7 @@ import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { IconCheck, IconClockHour4, IconEyeOff, IconHandFinger, IconLock } from '@tabler/icons-react';
 import { electionBrand, motifTile, rosettePath, type BrandMotif, type ElectionBrand } from '@/lib/sst-elections/brand';
 import styles from './elections.module.css';
+import { brandName, brandText } from '../../../lib/brand/config';
 
 // Public voting page of the SST committee elections (COPASST / Workplace Coexistence Committee).
 // The page is a ballot printed on the security paper of the company that owns the election
@@ -784,7 +785,7 @@ export default function ElectionPage({ params }: { params: Promise<{ code: strin
           </Paper>
         ) : null}
 
-        <footer className={styles.footer}>Votación en línea con SynerLink, de Group Shared Services</footer>
+        <footer className={styles.footer}>Votación en línea con {brandName()}, de {brandText('Group Shared Services')}</footer>
       </div>
       {receipt && (step === 'done' || step === 'voted') ? <PrintSheet receipt={receipt} election={election} brand={brand} sealRing={sealRing} sealSub={sealSub} /> : null}
     </main>
@@ -818,7 +819,7 @@ function PrintSheet({ receipt, election, brand, sealRing, sealSub }: { receipt: 
       <h1 className={styles.printTitle}>{election.title}</h1>
       <p className={styles.printBody}>
         {election.company} hace constar que la persona que presenta este documento participó en la elección
-        {election.periodLabel ? ` del periodo ${election.periodLabel}` : ''} y registró su voto en SynerLink.
+        {election.periodLabel ? ` del periodo ${election.periodLabel}` : ''} y registró su voto en {brandName()}.
       </p>
 
       <dl className={styles.printFacts}>
@@ -847,7 +848,7 @@ function PrintSheet({ receipt, election, brand, sealRing, sealSub }: { receipt: 
         </p>
         <Seal brand={brand} ring={sealRing} sub={sealSub} className={styles.printSeal} />
       </div>
-      <footer className={styles.printFooter}>Documento generado por SynerLink, de Group Shared Services.</footer>
+      <footer className={styles.printFooter}>Documento generado por {brandName()}, de {brandText('Group Shared Services')}.</footer>
     </article>
   );
 }

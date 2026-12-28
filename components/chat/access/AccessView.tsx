@@ -4,8 +4,9 @@ import { Alert, Anchor, Badge, Card, Container, Group, Loader, Select, SimpleGri
 import { IconShieldLock } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CATALOG, COMPANIES, decide } from '../../../lib/agent-access/engine';
+import { CATALOG, decide } from '../../../lib/agent-access/engine';
 import { RUNTIMES, TEMPLATES } from '../../../lib/agent-access/rules';
+import { companyLabel } from '../../../lib/agent-controls/wording';
 import AgentAvatar from '../AgentAvatar';
 import { AgentAccess } from './AgentAccess';
 import { AccessHistory, ProposalList, RuleList } from './AccessLists';
@@ -38,7 +39,7 @@ export default function AccessView() {
   const agent = data?.agents.find((a) => a.agent === selected) ?? null;
   const allowed = (code: string) => {
     const a = data!.agents.find((x) => x.agent === code)!;
-    return CATALOG.functions.filter((f) => !f.always && (f.by_company ? COMPANIES : [null]).some((c) => decide(data!.rules, a, f.id, c, a.owner ?? a.users[0] ?? null).effect !== 'deny')).length;
+    return CATALOG.functions.filter((f) => !f.always && (f.by_company ? data!.companies : [null]).some((c) => decide(data!.rules, a, f.id, c, a.owner ?? a.users[0] ?? null).effect !== 'deny')).length;
   };
 
   return (
@@ -84,7 +85,7 @@ export default function AccessView() {
                   <Stack gap='sm'>
                     <SimpleGrid cols={{ base: 2, md: 5 }} spacing='xs'>
                       <TextInput aria-label='Buscar agente' placeholder='Buscar agente' value={filter.text} onChange={(e) => setFilter({ ...filter, text: e.currentTarget.value })} data-testid='access-search' />
-                      <Select aria-label='Empresa' placeholder='Empresa' clearable data={COMPANIES} value={filter.company} onChange={(company) => setFilter({ ...filter, company })} />
+                      <Select aria-label='Empresa' placeholder='Empresa' clearable data={data.companies.map((c) => ({ value: c, label: companyLabel(c) }))} value={filter.company} onChange={(company) => setFilter({ ...filter, company })} />
                       <Select aria-label='Área' placeholder='Área' clearable data={areas} value={filter.area} onChange={(area) => setFilter({ ...filter, area })} />
                       <Select aria-label='Plantilla' placeholder='Plantilla' clearable data={options(TEMPLATES)} value={filter.template} onChange={(template) => setFilter({ ...filter, template })} />
                       <Select aria-label='Tipo' placeholder='Tipo' clearable data={options(RUNTIMES)} value={filter.runtime} onChange={(runtime) => setFilter({ ...filter, runtime })} />
@@ -105,7 +106,7 @@ export default function AccessView() {
                                     {a.name}
                                   </Text>
                                   <Text size='xs' c='dimmed'>
-                                    {[a.companies.join(', ') || 'Sin empresa', a.template ? TEMPLATES[a.template] : 'Sin plantilla', RUNTIMES[a.runtime]].join(' · ')}
+                                    {[a.companies.map(companyLabel).join(', ') || 'Sin empresa', a.template ? TEMPLATES[a.template] : 'Sin plantilla', RUNTIMES[a.runtime]].join(' · ')}
                                   </Text>
                                   <Group gap={6} mt={6}>
                                     <Badge size='sm' tt='none' variant='light' color={state.applied ? 'green' : 'gray'}>

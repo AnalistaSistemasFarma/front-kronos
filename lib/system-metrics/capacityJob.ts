@@ -1,5 +1,6 @@
 import 'server-only';
 import { buildCapacityReport, cotParts, evaluateBlockerAlerts, isWeeklyReportDue, weeklyReportKey, weeklyReportWarning } from './capacity';
+import { brandName } from '../brand/config';
 
 /**
  * Capacity cycle of the Monitor del sistema. The collector calls it every minute, only in the
@@ -151,7 +152,7 @@ export async function runCapacityCycle(pool: Pool, host: string, sampledAt: Date
         const warning = weeklyReportWarning(report, now);
         await alertJob.raiseWarnings(pool, host, [warning], await alertJob.defaultAlertDeps(), now, {
           url: alertJob.CAPACITY_URL,
-          payloadFor: (w) => ({ title: `${w.title} · SynerLink`.slice(0, 255), body: `${w.happening}\n${w.risk}` }),
+          payloadFor: (w) => ({ title: `${w.title} · ${brandName()}`.slice(0, 255), body: `${w.happening}\n${w.risk}` }),
         });
         console.log(`[system-metrics] Informe semanal de capacidad enviado (${weeklyKey})`);
       }

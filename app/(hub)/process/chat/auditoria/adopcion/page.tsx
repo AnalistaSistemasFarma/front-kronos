@@ -25,6 +25,7 @@ import { getChartUiColors, mergeChartOptionsForTheme } from "../../../../../../l
 import type { AdoptionDto } from "../../../../../../lib/agent-audit/adoption-db";
 import type { FitStatus, ModelName } from "../../../../../../lib/agent-audit/adoption-model";
 import HiringSection from "./hiring-section";
+import { brandName, brandText } from '../../../../../../lib/brand/config';
 
 /**
  * AUDITORÍA DE AGENTES → ADOPCIÓN DE IA VS PLANTILLA (Nicolás Rivera, 2026-11-26, conv 1 msgs 40043/40045).
@@ -146,7 +147,7 @@ export default function AdopcionIaPage() {
           : []),
         { label: "Han usado IA (acumulado)", data: de(obs, (p: { cumulativeAi: number }) => p.cumulativeAi), borderColor: c.ia, backgroundColor: c.ia, borderWidth: 3, pointRadius: 3, fill: false, order: 1 },
         { label: "Activos con IA en la semana", data: de(obs, (p: { activeAi: number }) => p.activeAi), borderColor: c.active, backgroundColor: c.active, borderWidth: 2, pointRadius: 2, fill: false, order: 2 },
-        { label: "Plantilla SynerLink (usuarios activos)", data: de(obs, (p: { headcount: number }) => p.headcount), borderColor: c.plantilla, backgroundColor: c.plantilla, borderWidth: 2, pointRadius: 0, fill: false, order: 4 },
+        { label: brandText("Plantilla SynerLink (usuarios activos)"), data: de(obs, (p: { headcount: number }) => p.headcount), borderColor: c.plantilla, backgroundColor: c.plantilla, borderWidth: 2, pointRadius: 0, fill: false, order: 4 },
         { label: "Personas con licencia Microsoft 365", data: de(obs, (p: { m365: number | null }) => p.m365), borderColor: c.m365, backgroundColor: c.m365, borderWidth: 1.5, pointRadius: 4, spanGaps: true, fill: false, order: 5 },
         { label: "Base de personal (Talento Humano)", data: de(obs, (p: { th: number | null }) => p.th), borderColor: c.th, backgroundColor: c.th, borderWidth: 1.5, pointRadius: 4, spanGaps: true, fill: false, order: 6 },
         ...(hasCurve
@@ -317,12 +318,12 @@ export default function AdopcionIaPage() {
               Curva de adopción semanal (secundaria)
             </Title>
             <Text size="sm" c="dimmed" mb="md">
-              Usuarios de SynerLink que usan IA semana a semana y estimación de cuándo se estabiliza la adopción.
+              Usuarios de {brandName()} que usan IA semana a semana y estimación de cuándo se estabiliza la adopción.
               {` Desde el ${weekLabel(datos.historyStart)} hasta la semana del ${weekLabel(datos.lastWeek)} (la semana en curso no se cuenta).`}
             </Text>
             <SimpleGrid cols={{ base: 2, sm: 3, lg: 6 }} spacing="sm" mb="md">
               {[
-                { t: "Plantilla SynerLink", v: n(k.headcount), s: `M365: ${n(k.m365)} · TH: ${n(k.th)}` },
+                { t: brandText("Plantilla SynerLink"), v: n(k.headcount), s: `M365: ${n(k.m365)} · TH: ${n(k.th)}` },
                 { t: "Activos con IA (semana)", v: n(k.activeAi), s: `${pct(k.activeRate)} de la plantilla` },
                 { t: "Han usado IA", v: n(k.cumulativeAi), s: k.headcount ? `${pct(k.cumulativeAi / k.headcount)} de la plantilla` : "—" },
                 { t: "Interacciones por persona activa", v: n(k.interactionsPerActive, 1), s: `${n(k.interactions)} en la semana` },
@@ -411,7 +412,7 @@ export default function AdopcionIaPage() {
 
             <Alert color="gray" variant="light" p="xs" mb="md">
               <Text size="xs">
-                <b>Cómo se calcula.</b> Plantilla = usuarios activos de SynerLink al cierre de cada semana (con su fecha de
+                <b>Cómo se calcula.</b> Plantilla = usuarios activos de {brandName()} al cierre de cada semana (con su fecha de
                 creación y las desactivaciones registradas). Persona activa con IA = escribió al menos un mensaje a un agente en
                 la semana (chat directo, grupo o proyecto). La curva en S se ajusta al número acumulado de personas que han usado
                 IA con tres modelos (logística, Gompertz y Bass) y se elige el de menor AIC; la banda sale de un bootstrap de los

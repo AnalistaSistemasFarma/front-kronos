@@ -15,6 +15,7 @@ import {
 import type { OrdenDetalle } from './db';
 import { OtError } from './rules';
 import { BATCH_RECORD_PLANTILLA_BASE64 } from './batchRecordPlantilla';
+import { brandName } from '../brand/config';
 
 /**
  * EXCEL DEL BATCH RECORD (reunión de mejoras con Farmalógica, 2026-11-24). La bitácora se
@@ -331,7 +332,7 @@ export function filasBitacora(ordenes: OrdenDetalle[], e: EstilosBitacora, gener
     const cerro = o.cierre ? `${o.cierre.nombre}${o.cierre.como === 'JEFE_PROD' ? ' (jefe de producción)' : ''}` : 'pendiente';
     // La cuenta que registró (casi siempre la de la tablet) va una vez aquí, no en cada fila.
     const cuentas = [...new Set(o.registros.map((x) => x.usuario))];
-    ancho(`Abrió: ${o.abiertaPor} · Cerró: ${cerro} · Jefe de producción: ${o.jefe?.name ?? '—'}${cuentas.length ? ` · Registró en SynerLink: ${cuentas.join(', ')}` : ''}`, e.linea);
+    ancho(`Abrió: ${o.abiertaPor} · Cerró: ${cerro} · Jefe de producción: ${o.jefe?.name ?? '—'}${cuentas.length ? ` · Registró en ${brandName()}: ${cuentas.join(', ')}` : ''}`, e.linea);
     // Personal del turno agrupado por tipo (2026-11-26): operarios, mantenimiento e inspectores de calidad.
     for (const t of OT_TIPOS_PERSONAL) {
       const del = o.operadores.filter((x) => (isOtTipoPersonal(x.tipo) ? x.tipo : 'OPERARIO') === t);
@@ -374,7 +375,7 @@ export function filasBitacora(ordenes: OrdenDetalle[], e: EstilosBitacora, gener
     filas.push({ alto: 9, celdas: [] }); // separación entre bitácoras
   }
   filas.push(...filasFirmaJefe(ordenes, e));
-  ancho(`Generado por SynerLink (Bitácora de Proceso) el ${fmtFechaHora(generado.toISOString())}. Fechas y horas del servidor, hora de Colombia. Los registros no se editan ni se borran.`, e.pie, 150);
+  ancho(`Generado por ${brandName()} (Bitácora de Proceso) el ${fmtFechaHora(generado.toISOString())}. Fechas y horas del servidor, hora de Colombia. Los registros no se editan ni se borran.`, e.pie, 150);
   return filas;
 }
 

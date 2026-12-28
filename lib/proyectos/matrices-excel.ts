@@ -7,6 +7,7 @@
  * - Exportar: una matriz vuelve a .xlsx para descargarla.
  */
 import { construirHoja, leerCsv, MATRIZ_MAX_HOJAS, type ColumnaMatriz, type Celda, type HojaMatriz } from './matrices-rules';
+import { brandName } from '../brand/config';
 
 export type ResultadoLibro = { ok: true; hojas: HojaMatriz[] } | { ok: false; error: string };
 
@@ -98,7 +99,7 @@ export async function leerLibro(fileName: string, bytes: Uint8Array, filaEncabez
 export async function exportarXlsx(hojas: { nombre: string; columnas: ColumnaMatriz[]; filas: Celda[][] }[]): Promise<Buffer> {
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'SynerLink';
+  wb.creator = brandName();
   const usados = new Set<string>();
   for (const h of hojas) {
     let nombre = h.nombre.replace(/[\\/*?:[\]]/g, ' ').slice(0, 31) || 'Hoja';

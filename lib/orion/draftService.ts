@@ -102,6 +102,7 @@ import type {
   OrionSignatureState,
 } from './types';
 import { ORION_INITIAL_VERSION_LABEL } from './versionLabel';
+import { brandText } from '../brand/config';
 
 type SqlPool = import('mssql').ConnectionPool;
 
@@ -999,7 +1000,7 @@ function draftExternalRef(requestId: number, fileId: string, versionLabel: strin
 /** Orion aún sin contrato v3: mensaje claro en vez de un error genérico. */
 function orionDraftUnsupported(): Error {
   return httpError(
-    'GSS Firma (Orion) todavía no tiene la revisión de borradores por el cliente (contrato v3: docs/orion-contrato-v3-borrador.md). Pídale al equipo de Orion que la habilite.',
+    brandText('GSS Firma (Orion) todavía no tiene la revisión de borradores por el cliente (contrato v3: docs/orion-contrato-v3-borrador.md). Pídale al equipo de Orion que la habilite.'),
     501
   );
 }

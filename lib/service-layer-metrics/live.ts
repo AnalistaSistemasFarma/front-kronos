@@ -1,6 +1,7 @@
 import type { PrismaClient } from '../../app/generated/prisma';
 import { getSapLiveStats, sapMetricKey, type SapEndpointLiveStats } from '../sap/callMetrics';
 import os from 'node:os';
+import { brandText } from '../brand/config';
 
 export type CompanySlStatus = 'ok' | 'warning' | 'critical' | 'idle' | 'inactive';
 
@@ -157,7 +158,7 @@ export async function buildServiceLayerLiveSnapshot(
     host: os.hostname(),
     pid: process.pid,
     note:
-      'Concurrencia y latencia de esta instancia de SynerLink hacia cada Service Layer (últimos 5 min). Con pm2 en cluster, cada proceso tiene su propio contador.',
+      brandText('Concurrencia y latencia de esta instancia de SynerLink hacia cada Service Layer (últimos 5 min). Con pm2 en cluster, cada proceso tiene su propio contador.'),
     totals,
     companies,
   };

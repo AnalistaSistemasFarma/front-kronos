@@ -316,9 +316,9 @@ test.describe('Proyectos · estado en vivo del agente', () => {
     await page.waitForTimeout(500);
     if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/celular-lista-proyectos-trabajando.png` });
 
-    await page.getByTestId('header-proyectos').click();
-    await expect(page.getByTestId('proyectos-trabajando')).toBeVisible();
-    await page.waitForTimeout(500);
-    if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/celular-panel-cabecera-trabajando.png` });
+    // On phones the shortcut is a tab that opens the list, without a panel.
+    await page.goto('/process/proyectos/4');
+    await page.getByTestId('phone-tab-bar').getByTestId('header-proyectos').click();
+    await expect(page).toHaveURL(/\/process\/proyectos$/);
   });
 });

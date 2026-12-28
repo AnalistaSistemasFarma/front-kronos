@@ -76,6 +76,7 @@ import RedactarCorreo from './RedactarCorreo';
 import SimulacionModal from './SimulacionModal';
 import { AvatarPersona, carpetasOrdenadas, IconoCarpeta } from './ui';
 import css from './correo.module.css';
+import { brandName, brandText } from '../../lib/brand/config';
 
 /**
  * Módulo «Correo»: la bandeja de Outlook de la persona dentro de SynerLink (solo SU buzón:
@@ -203,7 +204,7 @@ function AvisoPrivacidad() {
     <Group gap={6} wrap='nowrap' align='flex-start' data-testid='correo-aviso-privacidad'>
       <IconLock size={14} style={{ flexShrink: 0, marginTop: 2 }} color='var(--mantine-color-dimmed)' />
       <Text size='xs' c='dimmed'>
-        Solo usted ve su buzón en SynerLink. Cada consulta queda registrada; SynerLink no guarda el contenido de los correos, salvo el extracto que usted pasa a una
+        Solo usted ve su buzón en {brandName()}. Cada consulta queda registrada; {brandName()} no guarda el contenido de los correos, salvo el extracto que usted pasa a una
         solicitud o a sus notas (Ley 1581 de 2012).
       </Text>
     </Group>
@@ -1393,8 +1394,8 @@ function MailPage({ sessionEmail }: { sessionEmail: string | null }) {
 
   const envio = estado.conexion.envioHabilitado;
   const textoSinEnvio = estado.conexion.tenantSendRestricted
-    ? 'Su empresa tiene el Correo en modo solo lectura: no se pueden enviar correos desde SynerLink.'
-    : 'Enviar correos desde SynerLink no está habilitado en este ambiente.';
+    ? brandText('Su empresa tiene el Correo en modo solo lectura: no se pueden enviar correos desde SynerLink.')
+    : brandText('Enviar correos desde SynerLink no está habilitado en este ambiente.');
   const botonRedactar = (
     <Tooltip label={textoSinEnvio} disabled={envio} withArrow>
       <div>

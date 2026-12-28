@@ -17,6 +17,7 @@ import { IconCheck, IconCopy, IconMail, IconRefresh } from '@tabler/icons-react'
 import { useCallback, useEffect, useState } from 'react';
 import { showEmailSentNotification } from '../../lib/notifications/showEmailSentNotification';
 import toast from 'react-hot-toast';
+import { brandName, brandText } from '../../lib/brand/config';
 
 type SignerRow = {
   email: string;
@@ -183,12 +184,12 @@ export default function OrionFirmantesInviteModal({
       <Stack gap='md'>
         <Text size='sm' c='dimmed'>
           La URL es el enlace público de <strong>Orion</strong> (<code>/sign/…</code>), el mismo
-          que genera GSS Firma. Tras asignar firmantes y enviar a firma, pulse renovar si está vacío.
+          que genera {brandText('GSS Firma')}. Tras asignar firmantes y enviar a firma, pulse renovar si está vacío.
         </Text>
 
         {orionSynced === true ? (
           <Alert color='teal' variant='light'>
-            Sincronizado con Orion. Las URLs corresponden al documento en GSS Firma.
+            Sincronizado con Orion. Las URLs corresponden al documento en {brandText('GSS Firma')}.
           </Alert>
         ) : null}
         {orionSynced === false || orionError ? (
@@ -253,7 +254,7 @@ export default function OrionFirmantesInviteModal({
                   </Badge>
                 ) : source === 'synerlink' ? (
                   <Badge size='sm' color='gray' variant='light'>
-                    Respaldo SynerLink
+                    Respaldo {brandName()}
                   </Badge>
                 ) : null}
               </Group>

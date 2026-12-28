@@ -15,6 +15,7 @@ import {
 } from './lifeRecordTypes';
 import { ETIQUETA_CAMPO, ETIQUETA_ESTADO, historialEquipo } from './inventario';
 import type { BiomedDb, EquipoDto, EstadoEquipo, InvActor } from './inventario';
+import { brandName } from '../brand/config';
 
 /**
  * BIOMEDICAL ENGINEERING · LIFE RECORD AND MAINTENANCE (phase 3, 2026-11-23; meeting of Nicolás Rivera with
@@ -489,7 +490,7 @@ ${h.maintenance.length ? `<table><thead><tr><th>Fecha</th><th>Tipo</th><th>Repor
 ${h.formRecords.length ? `<table><thead><tr><th>Formato</th><th>Actividad</th><th>Estado</th><th>Fecha</th><th>Diligenció</th></tr></thead><tbody>${formRows}</tbody></table>` : '<p>Sin formatos diligenciados ligados al equipo.</p>'}
 <h2>Trazabilidad (ubicación y cambios)</h2>
 ${h.history.length ? `<table><thead><tr><th>Fecha</th><th>Acción</th><th>Justificación</th><th>Quién</th></tr></thead><tbody>${historyRows}</tbody></table>` : '<p>Sin movimientos.</p>'}
-<div class="footer">Generado desde SynerLink por ${esc(meta.generatedBy)} el ${esc(formatDateTime(meta.generatedAt.toISOString()))}. Impreso o descargado fuera del sistema es copia no controlada.</div>
+<div class="footer">Generado desde ${brandName()} por ${esc(meta.generatedBy)} el ${esc(formatDateTime(meta.generatedAt.toISOString()))}. Impreso o descargado fuera del sistema es copia no controlada.</div>
 </body></html>`;
 }
 

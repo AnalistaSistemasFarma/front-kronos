@@ -9,6 +9,7 @@
 import 'server-only';
 import { sql, withMssqlPool } from '../mssqlPool';
 import type { ReportUserCreateInput, ReportUserPatch, ReportUserRow, ReportViewInput, ReportViewRow } from './rules';
+import { brandText } from '../brand/config';
 
 export interface ReportViewItem {
   id: number;
@@ -394,7 +395,7 @@ async function assertActiveSynerlinkUsers(tx: sql.Transaction, userIds: readonly
         AND (isActive IS NULL OR isActive = 1)`
   );
   if ((r.recordset[0]?.n ?? 0) !== userIds.length) {
-    throw new ReportConflictError('Alguna persona no existe o está inactiva en SynerLink');
+    throw new ReportConflictError(brandText('Alguna persona no existe o está inactiva en SynerLink'));
   }
 }
 

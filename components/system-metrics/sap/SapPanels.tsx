@@ -21,6 +21,7 @@ import { formatAgo, formatBucket, formatDateTime, formatInt, formatMs, formatVal
 import type { RangeKey } from '../types';
 import styles from '../monitor.module.css';
 import { rankViews, type ViewRank } from '../../../lib/sap-monitor/viewRank';
+import { brandText } from '../../../lib/brand/config';
 
 /**
  * Tabs «Base de datos SAP», «Vistas SAP» and «Service Layer» of the Monitor del sistema.
@@ -432,7 +433,7 @@ const SORTERS: Record<SortKey, (v: ViewRank) => number> = {
   lecturas: (v) => v.sqlReads,
 };
 const SOURCE_HINT: Record<string, string> = {
-  '192.168.10.5': 'Servidor de aplicaciones (SynerLink/SAPSEND/conectores)',
+  '192.168.10.5': brandText('Servidor de aplicaciones (SynerLink/SAPSEND/conectores)'),
   '192.168.10.11': 'Puerta de enlace (NAT): automatizaciones/equipos de otra red — origen real oculto',
 };
 

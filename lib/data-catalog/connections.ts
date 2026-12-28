@@ -24,6 +24,7 @@ import { parseViewsDatabaseUrl } from '../custom-views/roDb';
 import { connectionKeysFromEnv, CONNECTION_ENV_PREFIX } from './connection-keys';
 import type { CatalogSqlQuery } from './sql-builder';
 import { SAP_CONNECTION_KEY } from './sap-documents';
+import { brandText } from '../brand/config';
 
 export { connectionKeysFromEnv };
 
@@ -54,7 +55,7 @@ function poolFor(key: string, url: string): Promise<sql.ConnectionPool> {
 export function describeConnection(key: string): { key: string; label: string; available: boolean; readOnlyLogin: boolean } {
   if (key === 'kronos') {
     const ro = Boolean(process.env.VIEWS_DATABASE_URL) && databaseOf(process.env.VIEWS_DATABASE_URL) === databaseOf(process.env.DATABASE_URL);
-    return { key, label: 'SynerLink (KRONOS)', available: true, readOnlyLogin: ro };
+    return { key, label: brandText('SynerLink (KRONOS)'), available: true, readOnlyLogin: ro };
   }
   const url = process.env[`${CONNECTION_ENV_PREFIX}${key.toUpperCase()}`];
   return { key, label: `Vistas SAP · ${key.replace(/^sap_views_/, '').toUpperCase()}`, available: Boolean(url), readOnlyLogin: Boolean(url) };

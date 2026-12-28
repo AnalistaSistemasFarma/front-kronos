@@ -5,6 +5,9 @@ import './globals.css';
 import '@mantine/core/styles.css';
 import { Providers } from '../components/providers';
 import { ThemeInitScript } from '../components/theme/ThemeInitScript';
+import { BrandScript } from '../components/theme/BrandScript';
+import { brandColor } from '../lib/brand/colors';
+import { instanceBrand } from '../lib/brand/config';
 import { FONT_FACE_VARIABLES } from '../lib/theme/fontFaces';
 import AppToaster from '../components/ui/AppToaster';
 import ServiceWorkerRegistrar from '../components/ServiceWorkerRegistrar';
@@ -31,6 +34,17 @@ const metadataBase: Metadata = {
 // En producción devuelve `metadataBase` tal cual. Solo con SYNERLINK_ENTORNO=pruebas
 // (servidor de la .230) cambia el título y los íconos para distinguir la pestaña.
 export function generateMetadata(): Metadata {
+  // Another company's installation: its own name and icons (docs/instance-brand.md).
+  const brand = instanceBrand();
+  if (brand) {
+    return {
+      ...metadataBase,
+      title: brand.name,
+      description: brand.description || metadataBase.description,
+      appleWebApp: { ...appleWebAppBase, title: brand.shortName },
+      icons: { icon: '/icons/icon-192.png', apple: '/icons/apple-touch-icon.png' },
+    };
+  }
   if (!esEntornoPruebas()) return metadataBase;
   return {
     ...metadataBase,
@@ -47,7 +61,7 @@ export function generateMetadata(): Metadata {
   };
 }
 
-export const viewport: Viewport = {
+const viewportBase: Viewport = {
   themeColor: '#0078D4',
   // Without `cover`, iOS reports env(safe-area-inset-*) as 0 even though the
   // installed app draws down to the home indicator: the chat composer ended up
@@ -55,6 +69,10 @@ export const viewport: Viewport = {
   // that care already pad with env(safe-area-inset-bottom).
   viewportFit: 'cover',
 };
+
+export function generateViewport(): Viewport {
+  return { ...viewportBase, themeColor: brandColor('#0078D4') };
+}
 
 export default async function RootLayout({
   children,
@@ -68,6 +86,7 @@ export default async function RootLayout({
   return (
     <html lang='es' className={FONT_FACE_VARIABLES} suppressHydrationWarning>
       <head>
+        <BrandScript />
         <ThemeInitScript />
       </head>
       <body

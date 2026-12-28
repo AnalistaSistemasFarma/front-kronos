@@ -9,6 +9,9 @@
  * el resultado por destinatario para dejarlo en la auditoría.
  */
 
+import { brandEmailLogo } from '../brand/email';
+import { brandText } from '../brand/config';
+
 export interface SgcEmailMessage {
   to: string;
   title: string;
@@ -37,8 +40,8 @@ export function buildEmailPayload(message: SgcEmailMessage, from: string = FROM_
     title: message.title,
     table,
     outro: message.outro,
-    logoUrl: LOGO,
-    from: `GSS LATAM <${from}>`,
+    logoUrl: brandEmailLogo(LOGO),
+    from: `${brandText('GSS LATAM')} <${from}>`,
     fromEmail: from,
     sender: from,
     mailFrom: from,

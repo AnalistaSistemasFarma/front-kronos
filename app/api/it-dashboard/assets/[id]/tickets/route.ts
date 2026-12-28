@@ -3,6 +3,7 @@ import { validateAssetTicket } from '../../../../../../lib/it-dashboard/assetTic
 import { createAssetTicket, listAssetTickets } from '../../../../../../lib/it-dashboard/assetTicketsDb';
 import { loadAssetTypeName } from '../../../../../../lib/it-dashboard/serverDb';
 import { NO_STORE, itDashboardUser, positiveId } from '../../../_guard';
+import { brandText } from '../../../../../../lib/brand/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,7 +39,7 @@ export async function POST(req: Request, ctx: Ctx) {
     if (!v.ok) return NextResponse.json({ error: 'Revise los datos del ticket.', fields: v.errors }, { status: 400 });
     const r = await createAssetTicket(g.assetId, v.value, g.email);
     if (r === 'no-asset') return NextResponse.json({ error: 'Activo no encontrado.' }, { status: 404 });
-    if (r === 'no-user') return NextResponse.json({ error: 'Su usuario no está asociado a una empresa en SynerLink.' }, { status: 400 });
+    if (r === 'no-user') return NextResponse.json({ error: brandText('Su usuario no está asociado a una empresa en SynerLink.') }, { status: 400 });
     return NextResponse.json({ id: r, tickets: await listAssetTickets(g.assetId) }, { status: 201, headers: NO_STORE });
   } catch (err) {
     console.error('Error POST asset ticket:', err);

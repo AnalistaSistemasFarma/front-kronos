@@ -40,11 +40,11 @@ export function scopeText(rule: Pick<AccessRule, 'scope' | 'key' | 'person'>, ag
 export type RuleForm = Omit<AccessRule, 'id'> & { reason: string };
 
 /** Validates the form. The messages are for the administrator. */
-export function validateAccessRule(body: Record<string, unknown>, agents: string[], now = new Date()): { value: RuleForm } | { error: string } {
+export function validateAccessRule(body: Record<string, unknown>, agents: string[], now = new Date(), companies: string[] = COMPANIES): { value: RuleForm } | { error: string } {
   const scope = LEVELS.find((l) => l === body.scope);
   if (!scope) return { error: 'Escoja a quién se aplica la regla.' };
   const key = scope === 'global' ? '*' : String(body.key ?? '');
-  if (scope === 'company' && !COMPANIES.includes(key)) return { error: 'Escoja la empresa.' };
+  if (scope === 'company' && !companies.includes(key)) return { error: 'Escoja la empresa.' };
   if (scope === 'template' && !TEMPLATES[key]) return { error: 'Escoja la plantilla.' };
   if (scope === 'agent' && !agents.includes(key)) return { error: 'Escoja el agente.' };
   if (scope === 'person' && key !== '*' && !agents.includes(key)) return { error: 'Escoja el agente.' };
@@ -62,7 +62,7 @@ export function validateAccessRule(body: Record<string, unknown>, agents: string
   // Everything at once can be blocked, never allowed: a new function would open by itself.
   if (kind === 'all' && effect !== 'deny') return { error: 'Solo se puede bloquear todo de una vez. Para permitir, escoja funciones o áreas.' };
   const company = String(body.company ?? '*');
-  if (company !== '*' && !COMPANIES.includes(company)) return { error: 'Escoja la empresa de los datos.' };
+  if (company !== '*' && !companies.includes(company)) return { error: 'Escoja la empresa de los datos.' };
   if (company !== '*' && fn && !fn.by_company) return { error: 'Esa función no trabaja por empresa.' };
   const reason = typeof body.reason === 'string' ? body.reason.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
   if (!reason) return { error: 'Escriba el motivo.' };
@@ -76,8 +76,8 @@ export function validateAccessRule(body: Record<string, unknown>, agents: string
 }
 
 /** Company names of the database -> code of the catalog. */
-export function companyCode(name: string): string | null {
+export function companyCode(name: string, companies: string[] = COMPANIES): string | null {
   const plain = name.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
-  if (/ONE ?LATAM/.test(plain)) return 'OLP';
-  return COMPANIES.find((c) => new RegExp(`\\b${c}\\b`).test(plain)) ?? null;
+  if (companies.includes('OLP') && /ONE ?LATAM/.test(plain)) return 'OLP';
+  return companies.find((c) => new RegExp(`\\b${c.replace(/_/g, '[ _-]')}\\b`).test(plain)) ?? null;
 }

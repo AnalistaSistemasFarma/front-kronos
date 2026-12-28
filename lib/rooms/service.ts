@@ -33,6 +33,7 @@ import {
   type BookingRequest,
   type ExistingEvent,
 } from './rules';
+import { brandText } from '../brand/config';
 
 /**
  * Rooms module use cases (SERVER ONLY). The app/api/rooms routes resolve the
@@ -371,7 +372,7 @@ async function notifyOrganizer(args: {
           'Motivo': args.reason,
         },
       ],
-      outro: 'Si necesita la sala, puede hacer una nueva reserva en SynerLink, en Procesos → Salas.',
+      outro: brandText('Si necesita la sala, puede hacer una nueva reserva en SynerLink, en Procesos → Salas.'),
     });
     return true;
   } catch (err) {

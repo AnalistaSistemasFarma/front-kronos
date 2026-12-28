@@ -1,3 +1,5 @@
+import { brandText } from '../brand/config';
+
 /**
  * S14 (R23, reunión con Calidad OLP del 2026-10-13, 12:19): «No lo deja, ¿se
  * ve que no tiene permiso?». La auditoría de producción muestra que el
@@ -17,7 +19,7 @@ export interface SgcViewerError {
 
 export function sgcViewerError(status: number | null, apiMessage: string | null | undefined): SgcViewerError {
   if (status === 401) {
-    return { kind: 'tecnico', title: 'Su sesión terminó', message: 'Vuelva a iniciar sesión en SynerLink y abra el documento de nuevo.' };
+    return { kind: 'tecnico', title: 'Su sesión terminó', message: brandText('Vuelva a iniciar sesión en SynerLink y abra el documento de nuevo.') };
   }
   if (status === 403 || status === 404) {
     return {

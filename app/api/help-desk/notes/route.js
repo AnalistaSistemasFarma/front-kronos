@@ -1,8 +1,8 @@
 import sql from 'mssql';
 import sqlConfig from '../../../../dbconfig.js';
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '../../auth/[...nextauth]/route';
+import { resolveSessionUser } from '../../../../lib/chat/http';
+import { canViewHelpDeskCase } from '../../../../lib/help-desk/access';
 
 // GET - Obtener notas de un caso
 export async function GET(req) {
@@ -49,13 +49,13 @@ export async function GET(req) {
 // POST - Agregar una nueva nota a un caso
 export async function POST(req) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.email) {
+    const actor = await resolveSessionUser();
+    if (!actor) {
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     }
 
     const body = await req.json();
-    const { id_case, note, created_by } = body;
+    const { id_case, note } = body;
 
     if (!id_case || !note || note.trim() === '') {
       return new Response(
@@ -67,13 +67,12 @@ export async function POST(req) {
       );
     }
 
-    if (!created_by) {
-      return new Response(
-        JSON.stringify({
-          error: 'Campo obligatorio faltante',
-          details: 'El campo created_by es requerido',
-        }),
-        { status: 400 }
+    // Same rule as opening the ticket: technicians, its requester and its assigned technician.
+    if (!(await canViewHelpDeskCase(actor.email, Number(id_case)))) {
+      console.warn('[help-desk/notes] refused', { caseId: Number(id_case), userId: actor.id });
+      return NextResponse.json(
+        { error: 'No tiene permiso para agregar notas a este ticket.' },
+        { status: 403 }
       );
     }
 
@@ -92,7 +91,7 @@ export async function POST(req) {
       const request = new sql.Request(transaction);
       request.input('note', sql.Text, note.trim());
       request.input('id_case', sql.Int, id_case);
-      request.input('created_by', sql.NVarChar, created_by);
+      request.input('created_by', sql.NVarChar, actor.id);
 
       const result = await request.query(insertNoteQuery);
       const newNoteId = result.recordset[0].id_note;

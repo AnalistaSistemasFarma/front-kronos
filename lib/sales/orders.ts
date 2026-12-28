@@ -1,5 +1,6 @@
 import { odataString } from '../purchases/drafts';
 import { parseOrderMarker } from './publish';
+import { brandName } from '../brand/config';
 
 /**
  * Panel de pedidos de venta en firme (Orders de SAP), como «Órdenes de Venta» de SAPSEND
@@ -141,7 +142,7 @@ export const CLOSE_TRACE_MAX = 254;
 
 /** Close reason as SAPSEND writes it: «Name: comment», trimmed to the SAP field size. PURE. */
 export function closeTrace(name: string, comment: string): string {
-  return `${name.trim() || 'SynerLink'}: ${comment.replace(/\s+/g, ' ').trim()}`.slice(0, CLOSE_TRACE_MAX);
+  return `${name.trim() || brandName()}: ${comment.replace(/\s+/g, ' ').trim()}`.slice(0, CLOSE_TRACE_MAX);
 }
 
 /** An order can be closed while it is open and not cancelled. PURE. */

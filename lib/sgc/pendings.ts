@@ -1,4 +1,5 @@
 import type { SgcEmailMessage } from './email';
+import { brandName } from '../brand/config';
 
 /**
  * «MIS PENDIENTES DEL SGC» y POLÍTICA DE CORREO por empresa (Sprint 9,
@@ -76,6 +77,6 @@ export function buildDigestMessage(to: string, company: string, counts: SgcPendi
     to,
     title: `Sus pendientes del SGC · ${company}`,
     rows: SGC_PENDING_GROUPS.filter((g) => counts[g] > 0).map((g) => ({ label: SGC_PENDING_LABELS[g], value: String(counts[g]) })),
-    outro: `Tiene ${counts.total} pendiente(s) en el SGC documental. Revíselos en SynerLink: ${appUrl.replace(/\/+$/, '')}/process/sgc-documental?empresa=${idCompany}`,
+    outro: `Tiene ${counts.total} pendiente(s) en el SGC documental. Revíselos en ${brandName()}: ${appUrl.replace(/\/+$/, '')}/process/sgc-documental?empresa=${idCompany}`,
   };
 }

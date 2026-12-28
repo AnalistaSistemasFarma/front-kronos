@@ -2,6 +2,7 @@ import { sapGet, sapGetAll, sapPost, sapPatch, sapDelete, type SapSession } from
 import type { CompanySapEndpoint } from './access';
 import { AUTO_LOG_PREFIX, DATE_FIELDS, FIELD_LABELS } from './fields';
 import { SAP_HEALTH_RECORD_LOG_FIELDS as LOG } from './sap-contract';
+import { brandText } from '../brand/config';
 
 /**
  * Logica de negocio de registros sanitarios (UDO de SAP B1), compartida por las
@@ -328,7 +329,7 @@ export async function crearRegistro(
       endpoint.healthRecordsLogCollection,
       docNum,
       userName,
-      comentario || 'Creado desde SynerLink'
+      comentario || brandText('Creado desde SynerLink')
     );
   }
 

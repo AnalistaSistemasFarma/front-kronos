@@ -7,6 +7,7 @@ import { IconAlertTriangle, IconCheck, IconKey } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import { OT_PIN_LONGITUD, OT_PIN_MAX_FALLOS } from '../../lib/bitacora-proceso/constants';
 import { otSend, useOtFetch } from './otClient';
+import { brandText } from '../../lib/brand/config';
 
 /**
  * «Configurar PIN de bitácora» (B3, 2026-10-15): la persona de la SESIÓN fija o cambia
@@ -75,7 +76,7 @@ export default function OtPinPropio() {
             <Text fw={600} mb={4}>Repita el PIN</Text>
             <PinInput length={OT_PIN_LONGITUD} type='number' mask size='xl' inputMode='numeric' oneTimeCode={false} value={confirmacion} onChange={setConfirmacion} aria-label='Repita el PIN' data-testid='ot-pin-confirmacion' />
           </div>
-          <PasswordInput size='md' label='Su contraseña de SynerLink' description='Solo para confirmar que es usted. No se guarda.' autoComplete='current-password' value={password} onChange={(ev) => setPassword(ev.currentTarget.value)} data-testid='ot-pin-password' />
+          <PasswordInput size='md' label={brandText('Su contraseña de SynerLink')} description='Solo para confirmar que es usted. No se guarda.' autoComplete='current-password' value={password} onChange={(ev) => setPassword(ev.currentTarget.value)} data-testid='ot-pin-password' />
           <Group grow={mobile} justify='flex-end'>
             <Button variant='default' size='lg' h={56} onClick={() => setAbierto(false)} disabled={busy}>Cancelar</Button>
             <Button size='lg' h={56} leftSection={<IconCheck size={20} />} onClick={guardar} loading={busy} disabled={pin.length !== OT_PIN_LONGITUD || confirmacion.length !== OT_PIN_LONGITUD || !password} data-testid='ot-pin-guardar'>

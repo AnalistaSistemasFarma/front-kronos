@@ -13,6 +13,7 @@ import { IconCode, IconLayoutDashboard, IconPlus } from '@tabler/icons-react';
 import DashboardPageShell from '@/components/dashboard/DashboardPageShell';
 import DashboardBuilder, { newBlock } from '@/components/my-dashboards/DashboardBuilder';
 import { buildPageSpec, type BuilderPage, type BuilderSource } from '@/lib/my-dashboards/builder';
+import { brandName } from '../../../../lib/brand/config';
 
 interface PageItem {
   id: number;
@@ -214,7 +215,7 @@ export default function MyDashboardsPage() {
             <Text fw={600}>Mis tableros</Text>
             {own.length === 0 ? (
               <Text size='sm' c='dimmed'>
-                Aún no tiene tableros. Pídale a su asistente de SynerLink que le arme uno, o cree uno nuevo.
+                Aún no tiene tableros. Pídale a su asistente de {brandName()} que le arme uno, o cree uno nuevo.
               </Text>
             ) : (
               <PageGrid pages={own} />

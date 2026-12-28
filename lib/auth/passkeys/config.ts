@@ -8,6 +8,7 @@
  * con una llave que solo se desbloquea con el biométrico de la persona (o su PIN). Al
  * servidor solo llega la llave PÚBLICA (al registrar) y la firma (al entrar).
  */
+import { brandName } from '../../brand/config';
 
 /** Identidad del sitio para WebAuthn: el dominio (rpID) y el origen exacto (con puerto). */
 export interface RelyingParty {
@@ -16,7 +17,7 @@ export interface RelyingParty {
   origin: string;
 }
 
-export const PASSKEY_RP_NAME = 'SynerLink';
+export const PASSKEY_RP_NAME = brandName();
 
 /** Tiempo que tiene la persona para poner el dedo o la cara (y vida del reto). */
 export const PASSKEY_TIMEOUT_MS = 120_000;

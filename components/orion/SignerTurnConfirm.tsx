@@ -26,6 +26,7 @@ import {
 } from '../../lib/orion/signingLegalConsent';
 
 import type { SignerTurnPreview } from '@/lib/orion/userProfileClient';
+import { brandText } from '../../lib/brand/config';
 export type { SignerTurnPreview };
 
 export type SignerTurnConfirmation = {
@@ -189,7 +190,7 @@ export default function SignerTurnConfirm({
         <Group gap='xs'>
           <Loader size='xs' />
           <Text size='sm' c='dimmed'>
-            Consultando su perfil en GSS Firma…
+            Consultando su perfil en {brandText('GSS Firma')}…
           </Text>
         </Group>
       ) : (
@@ -198,7 +199,7 @@ export default function SignerTurnConfirm({
           style={{ border: '1px solid var(--mantine-color-gray-3)', borderRadius: 8 }}
         >
           <Text size='xs' c='dimmed' mb={6}>
-            Datos de su perfil en GSS Firma (Orion)
+            Datos de su perfil en {brandText('GSS Firma')} (Orion)
           </Text>
           <Stack gap={4}>
             {preview?.fullName && !missing.has('fullName') ? (
@@ -299,7 +300,7 @@ export default function SignerTurnConfirm({
           </Alert>
         ) : preview?.hasFingerprint ? (
           <Alert color='green' variant='light' icon={<IconCheck size={16} />}>
-            <Text size='xs'>Se usará la huella registrada en “Mi huella” de GSS Firma.</Text>
+            <Text size='xs'>Se usará la huella registrada en “Mi huella” de {brandText('GSS Firma')}.</Text>
           </Alert>
         ) : null
       ) : null}

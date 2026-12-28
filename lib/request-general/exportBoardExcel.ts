@@ -5,6 +5,7 @@ import {
   type OrionTaskLike,
 } from '@/lib/orion/taskProgress';
 import { styleHeaderRow, writeDistributionTable, writeIndicatorTable } from '@/lib/dashboard/excel/excelHelpers';
+import { brandName } from '../brand/config';
 
 const HEADER_FILL = 'FF113562';
 
@@ -271,7 +272,7 @@ export async function buildBoardWorkbook(input: {
   const requests = input.requests ?? [];
   const assignedTasks = input.assignedTasks ?? [];
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'SynerLink';
+  workbook.creator = brandName();
   workbook.created = new Date();
 
   const resumen = workbook.addWorksheet('Resumen');

@@ -5,6 +5,7 @@ import { ActionIcon, Alert, Button, Group, Loader, Modal, ScrollArea, Stack, Tex
 import { useMediaQuery } from '@mantine/hooks';
 import { IconDownload, IconExternalLink, IconEye } from '@tabler/icons-react';
 import { usePdfPageImages } from './usePdfPageImages';
+import { brandName } from '../../lib/brand/config';
 
 /** Celular o tableta: el navegador descarga los PDF en vez de mostrarlos. */
 const MOBILE_QUERY = '(max-width: 48em), (pointer: coarse)';
@@ -148,7 +149,7 @@ export default function ViewOnlineButton({
             ) : null}
             {kind === 'other' ? (
               <Alert color='blue' variant='light'>
-                Este tipo de archivo no se puede mostrar dentro de SynerLink en el celular.
+                Este tipo de archivo no se puede mostrar dentro de {brandName()} en el celular.
                 {webUrl ? ' Ábralo en Office en línea para verlo sin descargarlo.' : ''}
               </Alert>
             ) : null}

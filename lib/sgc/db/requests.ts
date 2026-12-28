@@ -70,6 +70,7 @@ import { SGC_TRAINING_FLAG_SOURCE_LABELS, SGC_TRAINING_LOCKED_ROLES, effectiveRe
 import { annulUnpublishedVersion, publishApprovedVersion, type SgcPublishResult } from './vigencia';
 import { isApprovalStep, isSubstituteAssigner } from './approvers';
 import { SGC_AUTH_TYPE_SUBSTITUTES, normalizeSubstitution, substitutionDenial } from '../approvers';
+import { brandText } from '../../brand/config';
 
 /**
  * Solicitudes y «Tareas documentales» del SGC (Sprint 2): instancias del
@@ -895,7 +896,7 @@ export async function decideTask(db: SgcDb, notifier: SgcNotifier, idTask: numbe
     // Sprint 3 — FIRMA ELECTRÓNICA PROPIA: aprobar (o enviar) un paso con firma exige firmar.
     const needsSignature = decision === 'aprobar' && Boolean(assignee.signature_meaning);
     if (needsSignature && !input.signature) {
-      throw new SgcError('Este paso se aprueba con firma electrónica: use «Firmar» (contraseña de SynerLink y motivo).', 409);
+      throw new SgcError(brandText('Este paso se aprueba con firma electrónica: use «Firmar» (contraseña de SynerLink y motivo).'), 409);
     }
     if (!needsSignature && input.signature) throw new SgcError('Esta decisión no lleva firma electrónica.', 409);
     // Lista de chequeo de Calidad: la responde el cupo del GRUPO de verificación de la tarea.

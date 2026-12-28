@@ -16,6 +16,7 @@ import { toPlainPreview } from '../chat/client';
 import { notificationKind } from './notificationKind';
 import { inferNotificationPath } from './resolveNotificationTarget';
 import { notificationReplyTarget, replyPlaceholder } from './replyTarget';
+import { brandName } from '../brand/config';
 
 /** 'urgent' = signatures/validations and monitor alerts; 'nudge' = 📳 between people. */
 export type InAppToastTone = 'default' | 'urgent' | 'nudge';
@@ -367,7 +368,7 @@ export function toastFromBellNotification(n: BellNotificationInput): InAppToast 
     : (kind.label ?? (kind.kind === 'ticket' ? 'Mesa de ayuda' : kind.kind === 'actividad' ? 'Actividad' : 'Notificación'));
   return {
     key: `bell-${n.id}`,
-    title: plainPreview(n.title, 90) ?? 'SynerLink',
+    title: plainPreview(n.title, 90) ?? brandName(),
     label,
     context: null,
     preview: plainPreview(n.body, 200),

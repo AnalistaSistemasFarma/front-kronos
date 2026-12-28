@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { SgcError } from '../sgc/errors';
 import { textoCelda } from './inventarioExcel';
+import { brandText } from '../brand/config';
 
 /**
  * Generic Excel import and template for the biomedical bulk loads (2026-11-30): maintenance schedule and spare parts.
@@ -93,7 +94,7 @@ export async function readSheet<K extends string>(bytes: Uint8Array, columns: Sh
 
 export async function buildTemplate<K extends string>(opts: { sheet: string; title: string; notes: string[]; columns: SheetColumn<K>[]; examples?: string[][] }): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'SynerLink · Ingeniería biomédica';
+  wb.creator = brandText('SynerLink · Ingeniería biomédica');
   const data = wb.addWorksheet(opts.sheet);
   data.addRow(opts.columns.map((c) => c.header));
   data.getRow(1).font = { bold: true };

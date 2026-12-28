@@ -1,0 +1,127 @@
+import 'server-only';
+import { prisma } from '../prisma';
+import type { CompanySapEndpoint } from '../invoices/access';
+import { sapGet, sapGetAll, sapLogin, sapPost, type SapSession } from '../sap/serviceLayer';
+import {
+  codeKey,
+  documentKey,
+  nitDigits,
+  summarizeHabits,
+  type LegalizationCatalog,
+} from './invoiceReading';
+
+export const LEGALIZATIONS_URL = '/process/legalizations';
+
+/** Lines of history that show how accounting treats each supplier (about one year in Farmalogica). */
+const HISTORY_LINES = 1200;
+const CANCELLED = 4;
+
+export interface LegalizationCompany {
+  idCompany: number;
+  companyName: string;
+  endpoint: CompanySapEndpoint;
+}
+
+/** Companies where the user has the module and SAP is configured. */
+export async function getLegalizationCompanies(userEmail: string): Promise<LegalizationCompany[]> {
+  const rows = await prisma.subprocessUserCompany.findMany({
+    where: { companyUser: { user: { email: userEmail } }, subprocess: { subprocess_url: LEGALIZATIONS_URL } },
+    include: { companyUser: { include: { company: { include: { sap_endpoints: true } } } } },
+  });
+  const companies = new Map<number, LegalizationCompany>();
+  for (const { companyUser } of rows) {
+    const company = companyUser.company;
+    const ep = company.sap_endpoints.find((e) => e.is_active);
+    if (!ep?.base_url || !ep.client) continue;
+    companies.set(company.id_company, {
+      idCompany: company.id_company,
+      companyName: company.company.trim(),
+      endpoint: { baseUrl: ep.base_url, username: ep.username ?? '', password: ep.password ?? '', companyDB: ep.client },
+    });
+  }
+  return [...companies.values()].sort((a, b) => a.companyName.localeCompare(b.companyName, 'es'));
+}
+
+export const loginLegalizationCompany = (company: LegalizationCompany): Promise<SapSession> => sapLogin(company.endpoint);
+
+type Row = Record<string, unknown>;
+const str = (v: unknown) => String(v ?? '').trim();
+
+/** Tax ID of the company, to check who the invoice was billed to. Without it that check is skipped. */
+async function readCompanyNit(sap: SapSession): Promise<string> {
+  try {
+    const info = await sapPost<Row>(sap, 'CompanyService_GetAdminInfo', {});
+    return nitDigits(info.FederalTaxID);
+  } catch (error) {
+    console.warn('Legalizations: SAP did not return the company tax ID.', error);
+    return '';
+  }
+}
+
+/** Everything the agent needs from SAP. Read only: the tables belong to the localization add-on. */
+export async function readCatalog(sap: SapSession, companyName: string): Promise<LegalizationCatalog> {
+  const [concepts, taxes, centers, history, companyNit] = await Promise.all([
+    sapGetAll<Row>(sap, 'U_HBT_LEGCON?$select=Code,U_Codigo,U_Descripcion,U_AcctCode,U_Inactivo&$orderby=Code asc'),
+    sapGetAll<Row>(sap, "SalesTaxCodes?$select=Code,Name,Rate&$filter=ValidForAP eq 'tYES' and Inactive eq 'tNO'&$orderby=Code asc"),
+    sapGetAll<Row>(sap, "ProfitCenters?$select=CenterCode,CenterName&$filter=InWhichDimension eq 1 and Active eq 'tYES'&$orderby=CenterCode asc"),
+    sapGetAll<Row>(
+      sap,
+      'U_HBT_LEGDET?$select=Code,U_CardCode,U_CardName,U_CodeConcepto,U_CodeIva,U_ProfitCode&$orderby=Code desc',
+      { cap: HISTORY_LINES }
+    ),
+    readCompanyNit(sap),
+  ]);
+  return {
+    companyName,
+    companyNit,
+    // A concept without account only works as the generic one; the others are functions of the SAP screen.
+    concepts: concepts
+      .filter((c) => str(c.U_Inactivo) !== 'Y' && (str(c.U_AcctCode) || codeKey(c.U_Codigo) === 'OTROS')) // english-check-ignore: SAP field name
+      .map((c) => ({ code: str(c.U_Codigo), name: str(c.U_Descripcion).replace(/^[-*\s]+/, ''), account: str(c.U_AcctCode) })), // english-check-ignore: SAP field name
+    taxCodes: taxes.map((t) => ({ code: String(t.Code ?? ''), name: str(t.Name), rate: Number(t.Rate) || 0 })),
+    costCenters: centers.map((c) => ({ code: str(c.CenterCode), name: str(c.CenterName) })),
+    habits: summarizeHabits(
+      history.map((h) => ({
+        nit: nitDigits(h.U_CardCode),
+        name: str(h.U_CardName),
+        concept: str(h.U_CodeConcepto),
+        taxCode: String(h.U_CodeIva ?? ''),
+        costCenter: str(h.U_ProfitCode),
+      }))
+    ),
+  };
+}
+
+export interface InvoiceRef {
+  supplierNit: string;
+  documentNumber: string;
+}
+
+/** Legalization that already has each invoice, by invoiceKey. Cancelled ones do not count. */
+export async function findRecordedInvoices(sap: SapSession, refs: InvoiceRef[]): Promise<Record<string, string>> {
+  const wanted = new Set(refs.map((r) => `${r.supplierNit}|${documentKey(r.documentNumber)}`));
+  const found = new Map<string, string[]>();
+  for (const nit of new Set(refs.map((r) => r.supplierNit))) {
+    const rows = await sapGetAll<Row>(
+      sap,
+      `U_HBT_LEGDET?$select=Code,U_IdDocumento,U_CodeLegEnc&$filter=U_CardCode eq '${nit}'&$orderby=Code desc`,
+      { cap: 2000 }
+    );
+    for (const r of rows) {
+      const key = `${nit}|${documentKey(r.U_IdDocumento)}`; // english-check-ignore: SAP field name
+      if (wanted.has(key)) found.set(key, [...new Set([...(found.get(key) ?? []), str(r.U_CodeLegEnc)])]);
+    }
+  }
+  const recorded: Record<string, string> = {};
+  for (const [key, codes] of found) {
+    for (const code of codes) {
+      if (!/^\d+$/.test(code)) continue;
+      const data = await sapGet<{ value?: Row[] }>(sap, `U_HBT_LEGENC?$select=Code,U_Estado&$filter=Code eq '${code}'`);
+      if (data.value?.[0] && Number(data.value[0].U_Estado) !== CANCELLED) { // english-check-ignore: SAP field name
+        recorded[key] = String(Number(code));
+        break;
+      }
+    }
+  }
+  return recorded;
+}

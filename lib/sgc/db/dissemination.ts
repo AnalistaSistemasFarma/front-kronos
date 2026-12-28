@@ -25,6 +25,7 @@ import { SGC_PENDING_SUGGESTION, assignmentDenial, canSuggestParticipants, first
 import { getPoolMembers, getPoolTypeCodes } from './authorizations';
 import { loadDefinition } from './flows';
 import type { SgcActor, SgcDb } from './catalogs';
+import { brandText } from '../../brand/config';
 
 /**
  * DIVULGACIÓN del SGC (Sprint 4, paso 4 del flujo documental): alcance,
@@ -222,7 +223,7 @@ export async function addScopeEntry(db: SgcDb, notifier: SgcNotifier, access: Sg
   } else if (entry.kind === 'cargo') {
     if (!(await db.cargo.findUnique({ where: { id_cargo: entry.idCargo! } }))) throw new SgcError('El cargo no existe.');
   } else if (entry.kind === 'persona') {
-    if (!(await db.user.findFirst({ where: { email: entry.userEmail!, isActive: true } }))) throw new SgcError('La persona no existe o está inactiva en SynerLink.');
+    if (!(await db.user.findFirst({ where: { email: entry.userEmail!, isActive: true } }))) throw new SgcError(brandText('La persona no existe o está inactiva en SynerLink.'));
   }
   const key = scopeKey(entry);
   const notifications: SgcNotification[] = [];

@@ -9,6 +9,7 @@
 import { ESTADO_VISUAL_LABELS, fechaLargaIso } from './cronograma-rules';
 import { addGanttSheet, argb, dateCell, type GanttSheetRow } from './gantt-sheet-xlsx';
 import { SCHEDULE_KIND_LABELS, SCHEDULE_VISUAL_COLOR, type ScheduleExportModel, type ScheduleExportRow, type VisualStatus } from './schedule-export';
+import { brandName, brandText } from '../brand/config';
 
 export const SCHEDULE_COLUMNS: { header: string; width: number }[] = [
   { header: 'Tipo', width: 11 },
@@ -55,13 +56,13 @@ const LEGEND_ORDER: VisualStatus[] = ['pendiente', 'en_curso', 'hecha', 'bloquea
 export async function buildScheduleWorkbook(model: ScheduleExportModel, logoPng: Buffer | null): Promise<Buffer> {
   const ExcelJS = (await import('exceljs')).default;
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'SynerLink';
+  wb.creator = brandName();
   wb.created = model.generatedAt;
   const theme = model.brand.theme;
   const accent = argb(theme.primary.light);
   const accent2 = argb(theme.secondary.light);
   const font = theme.officeFont;
-  const brandLabel = model.brand.companyName && model.brand.official ? theme.label : 'Group Shared Services';
+  const brandLabel = model.brand.companyName && model.brand.official ? theme.label : brandText('Group Shared Services');
 
   const ws = wb.addWorksheet('Detalle', {
     views: [{ state: 'frozen', ySplit: HEADER_ROW }],

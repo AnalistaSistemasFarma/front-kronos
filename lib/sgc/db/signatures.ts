@@ -31,6 +31,7 @@ import type { Prisma } from '../../../app/generated/prisma';
 import { latestTrainingUpload, trainingNeedsJustification, uploadSummary } from './training';
 import { trainingResultsChangedMessage } from '../training/results';
 import { isQualityVerificationSlot } from '../signature/qualityVerification';
+import { brandText } from '../../brand/config';
 
 /**
  * FIRMA ELECTRÓNICA PROPIA del SGC y PDF CONTROLADO (Sprint 3).
@@ -132,7 +133,7 @@ export async function signTask(db: SgcDb, deps: SgcSignatureDeps, idTask: number
     return valid;
   });
   if (!ok) {
-    throw new SgcError('Contraseña incorrecta: no se firmó. Escriba su contraseña de SynerLink.', 403);
+    throw new SgcError(brandText('Contraseña incorrecta: no se firmó. Escriba su contraseña de SynerLink.'), 403);
   }
 
   await ensureConsent(db, idCompany, actor, now);

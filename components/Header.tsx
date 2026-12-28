@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { Menu, Avatar, Loader, ActionIcon, UnstyledButton } from '@mantine/core';
 import {
+  IconHome,
   IconMoon,
   IconSun,
   IconMenu2,
@@ -18,6 +19,7 @@ import {
   IconChartLine,
 } from '@tabler/icons-react';
 import { useState, useEffect, useContext, useMemo } from 'react';
+import { useMediaQuery } from '@mantine/hooks';
 import { useTheme } from './providers';
 import NotificationBell from './NotificationBell';
 import CorreoHeaderIcon from './correo/CorreoHeaderIcon';
@@ -49,6 +51,11 @@ import { buildLogoutCallbackUrl, clearClientSessionArtifacts } from '../lib/auth
 import { finishMeetingRecordingForLogout } from '../lib/meeting-recorder/recorder-browser';
 import { DASHBOARDS_REGISTRO, type DashboardKey } from '../lib/dashboards/registro';
 import { useDashboardsPermitidos } from '../lib/dashboards/useDashboardsPermitidos';
+
+import { PHONE_TAB_BAR_CLASS, PHONE_TAB_BAR_QUERY, PHONE_TAB_ORDER } from '../lib/navigation/phoneTabBar';
+import PhoneBackButton from './layout/PhoneBackButton';
+import PhoneTab from './layout/PhoneTab';
+import tabBarCss from './layout/phoneTabBar.module.css';
 
 const CHAT_URL = '/process/chat';
 
@@ -97,6 +104,16 @@ export default function Header() {
   // En el celular el logo lleva al chat cuando el usuario lo tiene (lo informa ChatRail,
   // que ya consulta el permiso: no se duplica la petición).
   const [chatDisponible, setChatDisponible] = useState(false);
+  // Phone, every page: the shortcuts move from the header to a bottom tab bar, and the theme switch to the
+  // profile menu (lib/navigation/phoneTabBar.ts).
+  const tabBar = Boolean(useMediaQuery(PHONE_TAB_BAR_QUERY));
+  const [tabSlot, setTabSlot] = useState<HTMLElement | null>(null);
+  const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!tabBar) return;
+    document.documentElement.classList.add(PHONE_TAB_BAR_CLASS);
+    return () => document.documentElement.classList.remove(PHONE_TAB_BAR_CLASS);
+  }, [tabBar]);
   const isSolicitanteActive = pathname.startsWith(solicitanteUrl);
   const isSolicitadoActive = pathname.startsWith(solicitadoBaseUrl);
   // Dashboards con permiso propio (lib/dashboards/registro.ts), por subproceso y empresa.
@@ -129,6 +146,11 @@ export default function Header() {
       : pathname.startsWith('/process')
         ? 'process'
         : null;
+
+  // «Inicio» is the module list. Between the dashboard and the list the hub swaps panels without navigating,
+  // and Next does not see that change, so the section decides there (see goToSection).
+  const inHub = Boolean(sectionCtx) && isHubInstantSwapRoute(pathname);
+  const isHomeActive = inHub ? activeSection === 'process' : pathname === PROCESS_HUB_URL;
 
   useEffect(() => {
     setIsMobileMenuOpen(false);
@@ -250,7 +272,8 @@ export default function Header() {
     <>
       {isMobileMenuOpen && (
         <div
-          className='fixed inset-0 z-40 bg-black/50 md:hidden'
+          // Above the phone tab bar (45), below the header and this menu (50).
+          className='fixed inset-0 z-[48] bg-black/50 md:hidden'
           onClick={() => setIsMobileMenuOpen(false)}
         />
       )}
@@ -258,7 +281,7 @@ export default function Header() {
       <header className='app-header'>
         <div className='max-w-7xl mx-auto px-4 sm:px-6 lg:px-8'>
           <div className='flex justify-between items-center h-16'>
-            <div className='md:hidden'>
+            <div className='flex items-center md:hidden'>
               <ActionIcon
                 variant='subtle'
                 color='gray'
@@ -269,13 +292,15 @@ export default function Header() {
               >
                 {isMobileMenuOpen ? <IconX size={20} /> : <IconMenu2 size={20} />}
               </ActionIcon>
+              {tabBar && <PhoneBackButton />}
             </div>
 
-            {/* Celular: el logo lleva al chat (si el usuario lo tiene); el botón ☰ abre el menú.
-                Sin chat, el logo hace lo mismo que en escritorio. */}
+            {/* Phone: the logo opens the chat (if the person has it) and ☰ opens the menu.
+                Without the chat, the logo does the same as on desktop. */}
             {chatDisponible && (
-              <div className='flex items-center md:hidden'>
+              <div className='flex flex-1 min-w-0 items-center justify-center px-3 md:hidden'>
                 <Link
+                  className='block min-w-0'
                   href={CHAT_URL}
                   aria-label='Ir al chat'
                   onClick={() => setIsMobileMenuOpen(false)}
@@ -285,15 +310,16 @@ export default function Header() {
                     alt='Logo'
                     width={1980}
                     height={100}
-                    className='h-12 w-auto'
+                    className='h-12 w-auto max-md:max-w-full max-md:object-contain'
                   />
                 </Link>
               </div>
             )}
 
-            <div className={`items-center ${chatDisponible ? 'hidden md:flex' : 'flex'}`}>
+            <div className={`items-center max-md:flex-1 max-md:min-w-0 max-md:justify-center max-md:px-3 ${chatDisponible ? 'hidden md:flex' : 'flex'}`}>
               {sectionCtx && !showSolicitadoNav && !showSolicitanteNav ? (
                 <UnstyledButton
+                  className='max-md:min-w-0'
                   onClick={() => goToSection(isDashboardAdmin ? 'dashboard' : 'process')}
                   aria-label={isDashboardAdmin ? 'Ir al Dashboard Admin' : 'Ir a procesos'}
                 >
@@ -302,17 +328,17 @@ export default function Header() {
                     alt='Logo'
                     width={1980}
                     height={100}
-                    className='h-12 w-auto'
+                    className='h-12 w-auto max-md:max-w-full max-md:object-contain'
                   />
                 </UnstyledButton>
               ) : (
-                <Link href={homeUrl} aria-label='Ir al inicio'>
+                <Link href={homeUrl} aria-label='Ir al inicio' className='max-md:block max-md:min-w-0'>
                   <Image
                     src={logoSrc}
                     alt='Logo'
                     width={1980}
                     height={100}
-                    className='h-12 w-auto'
+                    className='h-12 w-auto max-md:max-w-full max-md:object-contain'
                   />
                 </Link>
               )}
@@ -403,7 +429,7 @@ export default function Header() {
                   se monta aparte, fija a la izquierda—; en el celular deja
                   solo el botón que abre el menú deslizable de chats. Se pinta
                   solo si el usuario tiene el permiso. */}
-              <ChatRail onDisponibleChange={setChatDisponible} />
+              <ChatRail onDisponibleChange={setChatDisponible} tabSlot={tabSlot} />
               {/* Pulso del chat entre personas (mensajes directos y zumbidos
                   📳 en cualquier pantalla). No pinta nada. */}
               <ChatPulse />
@@ -412,23 +438,27 @@ export default function Header() {
               {isValentineWallSeason() && <ValentineWallRoot />}
               {/* Proyectos (2026-10-19): solo con el permiso del módulo; contador de
                   conversaciones con mensajes nuevos y panel con lo último. */}
-              <ProyectosHeaderIcon />
+              <ProyectosHeaderIcon tabSlot={tabSlot} />
               {/* Reuniones recientes (2026-11-23): Teams meetings of the signed-in account; only if enabled. */}
-              <MeetingsHeaderIcon />
+              <MeetingsHeaderIcon tabSlot={tabSlot} menuSlot={menuSlot} onMenuNavigate={() => setIsMobileMenuOpen(false)} />
               {/* Formación (2026-10-26): cursos o videos divulgados pendientes por ver; solo si hay. */}
               <FormacionHeaderIcon />
               {/* Acceso directo al Correo (2026-10-15): solo con el permiso del módulo. */}
-              <CorreoHeaderIcon />
+              <CorreoHeaderIcon tabSlot={tabSlot} />
               <NotificationBell />
-              <ActionIcon
-                variant='subtle'
-                color='gray'
-                onClick={toggleTheme}
-                title={theme === 'light' ? 'Modo oscuro' : 'Modo claro'}
-                aria-label={theme === 'light' ? 'Activar modo oscuro' : 'Activar modo claro'}
-              >
-                {theme === 'light' ? <IconMoon size={18} /> : <IconSun size={18} />}
-              </ActionIcon>
+              {!tabBar && (
+                <ActionIcon
+                  // Phones: hidden also before the bar mounts, so it does not flash.
+                  visibleFrom='sm'
+                  variant='subtle'
+                  color='gray'
+                  onClick={toggleTheme}
+                  title={theme === 'light' ? 'Modo oscuro' : 'Modo claro'}
+                  aria-label={theme === 'light' ? 'Activar modo oscuro' : 'Activar modo claro'}
+                >
+                  {theme === 'light' ? <IconMoon size={18} /> : <IconSun size={18} />}
+                </ActionIcon>
+              )}
               {status === 'loading' ? (
                 <Loader size='sm' />
               ) : session ? (
@@ -465,6 +495,11 @@ export default function Header() {
                     <Menu.Item onClick={() => openSettings('cuenta')}>
                       Perfil
                     </Menu.Item>
+                    {tabBar && (
+                      <Menu.Item onClick={toggleTheme}>
+                        {theme === 'light' ? 'Modo oscuro' : 'Modo claro'}
+                      </Menu.Item>
+                    )}
                     <Menu.Item onClick={handleSignOut}>
                       Cerrar sesión
                     </Menu.Item>
@@ -475,6 +510,30 @@ export default function Header() {
           </div>
         </div>
       </header>
+
+      {tabBar && (
+        <nav ref={setTabSlot} className={tabBarCss.bar} aria-label='Secciones' data-testid='phone-tab-bar'>
+          <div className={tabBarCss.side} />
+          <div className={tabBarCss.center} />
+          <div className={tabBarCss.side} />
+        </nav>
+      )}
+      {tabBar && tabSlot && (
+        <PhoneTab
+          slot={tabSlot}
+          order={PHONE_TAB_ORDER.home}
+          href={PROCESS_HUB_URL}
+          icon={IconHome}
+          label='Inicio'
+          active={isHomeActive}
+          testId='header-inicio'
+          onClick={(event) => {
+            if (!inHub) return;
+            event.preventDefault();
+            goToSection('process');
+          }}
+        />
+      )}
 
       {settingsSection && (
         <ProfileSettingsModal opened={settingsOpen} section={settingsSection} onClose={() => setSettingsOpen(false)} />
@@ -553,6 +612,7 @@ export default function Header() {
               Procesos
             </Link>
           )}
+          <div ref={setMenuSlot} />
         </nav>
       </div>
     </>

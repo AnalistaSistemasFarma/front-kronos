@@ -14,6 +14,7 @@ import { agentPatchInstruction, cleanPatch, parseLineCommand, patchContext, rean
 import type { LearnedEntry } from '../../../../lib/sales/learnedMappings';
 import { agentOrderInstruction, assembleAgentReply, chunkOrderText, isJsonAttachment, rawLineCount, mergePdfOrders, PDF_ORDER_SCHEMA, PDF_ORDER_SYSTEM_PROMPT, parsePdfOrder, pdfOrderChunkPrompt, tableHeaderRow, type PdfOrderResult } from '../../../../lib/sales/pdfOrder';
 import { formatWholePesos } from '../../../../lib/sales/displayMoney';
+import { brandName } from '../../../../lib/brand/config';
 
 /**
  * «Montar oferta desde PDF»: lee la orden de compra del cliente con la IA NATIVA del navegador (Prompt API,
@@ -751,7 +752,7 @@ export default function SalesPdfImport({ companyId, companyName, cardCode, onLoa
       {agents.length > 0 && (
         <>
           {agents.length === 1 ? (
-            <Tooltip label={`Envía la OC a ${agents[0].displayName} por el chat de SynerLink; lee el PDF completo y la oferta se monta con su respuesta.`} multiline w={300}>
+            <Tooltip label={`Envía la OC a ${agents[0].displayName} por el chat de ${brandName()}; lee el PDF completo y la oferta se monta con su respuesta.`} multiline w={300}>
               <Button variant="light" color="indigo" leftSection={<IconRobot size={16} />} loading={working} onClick={() => { setAgent(agents[0]); document.getElementById(agentInputId)?.click(); }}>
                 Montar con {agents[0].displayName}
               </Button>

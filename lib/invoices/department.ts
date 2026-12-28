@@ -1,4 +1,5 @@
 import { isSapsendDepartment } from '../sapsend/departments';
+import { brandName } from '../brand/config';
 
 export type InvoiceDepartment = { source: 'synerlink'; id: number } | { source: 'sapsend'; id: number };
 
@@ -83,7 +84,7 @@ export function checkAuthorizerChoice<T extends CompanyInvoiceAuthorizer>(
     };
   }
   if (authorizer.departments.length === 0) {
-    return { ok: false, error: `${authorizer.name} no tiene departamento en SynerLink. No se creó nada.` };
+    return { ok: false, error: `${authorizer.name} no tiene departamento en ${brandName()}. No se creó nada.` };
   }
   const requested = normalizeDepartmentId(departmentId);
   const chosen =

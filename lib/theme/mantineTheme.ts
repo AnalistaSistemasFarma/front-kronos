@@ -9,6 +9,13 @@ import {
 } from '@mantine/core';
 import { darkTokens, lightTokens } from './tokens';
 import { COLOR_ESTADO } from './estados';
+import { brandScale } from '../brand/colors';
+
+/** Pieces with a fixed `blue` also take the installation brand. Empty without a brand. */
+function brandColors(): { blue?: MantineColorsTuple } {
+  const blue = brandScale();
+  return blue ? { blue } : {};
+}
 
 /** Escala dark navy (alineada a --app-bg / --app-surface) */
 const appDark: MantineColorsTuple = [
@@ -80,6 +87,7 @@ export function buildLightTheme(
     black: '#1a1d21',
     colors: {
       dark: appDark,
+      ...brandColors(),
       ...(customColors ? { custom: customColors } : {}),
       ...secondary.colors,
     },
@@ -112,6 +120,7 @@ export function buildDarkTheme(
     black: darkScale ? darkScale[9] : '#121824',
     colors: {
       dark: darkScale ?? appDark,
+      ...brandColors(),
       ...(customColors ? { custom: customColors } : {}),
       ...secondary.colors,
     },

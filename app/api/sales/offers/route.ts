@@ -16,6 +16,7 @@ import { sapLogin, sapLogout, sapPost, sapUploadFiles, SapError } from '../../..
 import { mimeFor, uniqueSapFilename, validateAttachments } from '../../../../lib/purchases/attachments';
 import { SALES_ATTACHMENT_RULES } from '../../../../lib/sales/attachments';
 import { randomUUID } from 'crypto';
+import { brandName } from '../../../../lib/brand/config';
 
 /**
  * Crea una oferta de venta desde «Mis solicitudes» y la manda por su flujo:
@@ -89,7 +90,7 @@ export async function POST(request: NextRequest) {
     const user = await prisma.user.findUnique({ where: { email }, select: { id: true, name: true } });
     if (!user) return NextResponse.json({ error: 'Usuario no encontrado.' }, { status: 401 });
 
-    const trace = `${new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'medium' }).format(new Date())} | Oferta creada por ${user.name ?? email} en SynerLink`;
+    const trace = `${new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'medium' }).format(new Date())} | Oferta creada por ${user.name ?? email} en ${brandName()}`;
     const sap = await sapLogin(access.endpoint);
     let quotation: { DocEntry: number; DocNum?: number; DocumentLines?: { LineNum: number }[] };
     let draft: { DocEntry: number; DocTotal?: number; CardCode?: string; CardName?: string; DocumentLines?: { ItemDescription?: string; ItemCode?: string }[] };

@@ -41,6 +41,7 @@ import type { SgcActor, SgcDb } from './catalogs';
 import { canViewDocument, type SgcUploader } from './documents';
 import { cargoOf, changeHistoryRows, personLabel } from './layout';
 import { withSgcAppLock } from './lock';
+import { brandText } from '../../brand/config';
 
 /**
  * GENERADOR DE DOCUMENTOS — capa de datos (reglas en lib/sgc/generator.ts).
@@ -449,7 +450,7 @@ async function renderRecordPdf(db: SgcDb, deps: Pick<SgcGeneratorDeps, 'htmlToPd
     page.drawText(safeLegend, { x: 20, y: 20, size, font: fonts.regular, color: rgb(0.1, 0.2, 0.45) });
   }
   pdf.setTitle(`${l.doc.title} - documento generado`);
-  pdf.setProducer('SynerLink · SGC · Generador de documentos');
+  pdf.setProducer(brandText('SynerLink · SGC · Generador de documentos'));
   return pdf.save();
 }
 

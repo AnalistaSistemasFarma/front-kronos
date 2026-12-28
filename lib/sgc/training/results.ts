@@ -1,4 +1,5 @@
 import { SgcError } from '../errors';
+import { brandText } from '../../brand/config';
 
 /**
  * CAPACITACIÓN del SGC (Sprint 4, paso 5 del flujo documental, obligatoria
@@ -48,7 +49,7 @@ export const SGC_EVALUATION_PROVIDERS = ['microsoft', 'google'] as const;
 export type SgcEvaluationProvider = (typeof SGC_EVALUATION_PROVIDERS)[number];
 /** S17 (R30): «synerlink» = evaluación propia de SynerLink (preguntas, intentos y calificación en el servidor). */
 export type SgcEvaluationSource = SgcEvaluationProvider | 'synerlink';
-export const SGC_EVALUATION_PROVIDER_LABELS: Record<SgcEvaluationSource, string> = { microsoft: 'Microsoft Forms', google: 'Google Forms', synerlink: 'Evaluación en SynerLink' };
+export const SGC_EVALUATION_PROVIDER_LABELS: Record<SgcEvaluationSource, string> = { microsoft: 'Microsoft Forms', google: 'Google Forms', synerlink: brandText('Evaluación en SynerLink') };
 export const SGC_EVALUATION_HOSTS: Readonly<Record<SgcEvaluationProvider, readonly string[]>> = {
   microsoft: ['forms.office.com', 'forms.microsoft.com', 'forms.cloud.microsoft'],
   google: ['docs.google.com', 'forms.gle'],
@@ -129,7 +130,7 @@ export function normalizeTrainingConfig(raw: unknown): SgcTrainingConfig {
   if ((mode === 'sesion' || mode === 'mixta') && !sessionDate) throw new SgcError('Indique la fecha de la sesión de capacitación.');
   // S17 (R30): con la evaluación propia de SynerLink no hay enlace de Forms; el puntaje máximo sale del banco de preguntas.
   const own = r.evaluationProvider === 'synerlink';
-  if (own && formsUrl) throw new SgcError('Con la evaluación en SynerLink no se usa un enlace de Forms: quítelo o elija Forms.');
+  if (own && formsUrl) throw new SgcError(brandText('Con la evaluación en SynerLink no se usa un enlace de Forms: quítelo o elija Forms.'));
   if (!own && !formsUrl) throw new SgcError('Indique el enlace de la evaluación en Microsoft Forms o Google Forms.');
   const evaluationProvider: SgcEvaluationSource | null = own ? 'synerlink' : evaluationProviderOf(formsUrl!);
   if (!evaluationProvider) throw new SgcError('La evaluación debe estar en Microsoft Forms o en Google Forms (enlace permanente del formulario).');

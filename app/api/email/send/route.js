@@ -5,6 +5,7 @@ import {
   postToEmailService,
   DEFAULT_EMAIL_LOGO,
 } from '../../../../lib/email/sendServerMessage';
+import { brandText } from '../../../../lib/brand/config';
 
 /**
  * Proxy server-side para el servicio de correo (API_EMAIL).
@@ -49,7 +50,7 @@ export async function POST(req) {
       table,
       outro,
       logoUrl: logoUrl || DEFAULT_EMAIL_LOGO,
-      from: emailOnly.includes('<') ? emailOnly : `GSS LATAM <${emailOnly}>`,
+      from: emailOnly.includes('<') ? emailOnly : `${brandText('GSS LATAM')} <${emailOnly}>`,
       fromEmail: emailOnly,
       sender: emailOnly,
       mailFrom: emailOnly,

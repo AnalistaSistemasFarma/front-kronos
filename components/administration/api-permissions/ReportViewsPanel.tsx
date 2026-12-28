@@ -63,6 +63,7 @@ import {
 import { API_SAP_LIST_PATH } from './ApiClientPage';
 import { ActionSheet } from './InsetList';
 import s from './apiPermissions.module.css';
+import { brandName, brandText } from '../../../lib/brand/config';
 
 const API = '/api/administration/api-clients';
 
@@ -124,15 +125,15 @@ interface ReportData {
 }
 
 const SERVER_HINT =
-  'Está en la configuración del servidor de Nexo GSS (código o archivo .env), no en SynerLink. Se ve aquí, pero para cambiarlo o desactivarlo hay que hacerlo en el servidor.';
+  brandText('Está en la configuración del servidor de Nexo GSS (código o archivo .env), no en SynerLink. Se ve aquí, pero para cambiarlo o desactivarlo hay que hacerlo en el servidor.');
 
 const SERVER_PROBLEM: Record<ServerProblemStatus, string> = {
   unsupported: 'tiene una versión de Nexo GSS que todavía no informa sus vistas y usuarios propios; hay que actualizarlo',
-  unauthorized: 'no reconoció la llave de SynerLink',
+  unauthorized: brandText('no reconoció la llave de SynerLink'),
   error: 'no respondió',
 };
 
-const NOT_CONFIGURED = 'SynerLink no tiene configurada la conexión con Nexo GSS, así que no puede mostrar las vistas y usuarios de los servidores.';
+const NOT_CONFIGURED = brandText('SynerLink no tiene configurada la conexión con Nexo GSS, así que no puede mostrar las vistas y usuarios de los servidores.');
 
 const serverChip = (servers: string[]) => (
   <span title={`${SERVER_HINT} Servidor: ${servers.join(', ')}.`}>
@@ -309,7 +310,7 @@ export default function ReportViewsPanel() {
           </div>
         </div>
         <div className={s.rowSide}>
-          <span className={s.metric} title='Personas de SynerLink con esta vista'>
+          <span className={s.metric} title={brandText('Personas de SynerLink con esta vista')}>
             <IconUser size={14} />
             <span className={s.metricStrong}>{view.personCount ?? people.length}</span>
           </span>
@@ -499,7 +500,7 @@ export default function ReportViewsPanel() {
       </header>
 
       <Text size='sm' c='dimmed' mb='md'>
-        Lo más simple: en <strong>{'Vistas'}</strong> abra la vista → <strong>Quién puede verla</strong> → elija cualquier persona de SynerLink y arrástrela a «Con permiso». Esa vista queda disponible como origen en <strong>Mis tableros</strong> para esas personas.
+        Lo más simple: en <strong>{'Vistas'}</strong> abra la vista → <strong>Quién puede verla</strong> → elija cualquier persona de {brandName()} y arrástrela a «Con permiso». Esa vista queda disponible como origen en <strong>Mis tableros</strong> para esas personas.
       </Text>
 
       {error && (
@@ -591,7 +592,7 @@ export default function ReportViewsPanel() {
           {!serverProblem && (serverViewCount > 0 || serverUserCount > 0) && (
             <Text size='xs' c='dimmed' mt='sm'>
               Las marcadas «En Nexo: …» están en la configuración del propio servidor (código o archivo .env): se ven aquí, pero
-              no se pueden editar ni desactivar desde SynerLink.
+              no se pueden editar ni desactivar desde {brandName()}.
             </Text>
           )}
         </>
@@ -1205,7 +1206,7 @@ function ViewAccessEditor({
       draggable
       onDragStart={(e) => onDragStart(e, p.id)}
       onDragEnd={onDragEnd}
-      title={zone === 'available' ? 'Arrastre a «Con permiso»' : 'Arrastre a «Personas de SynerLink» para quitar'}
+      title={zone === 'available' ? 'Arrastre a «Con permiso»' : brandText('Arrastre a «Personas de SynerLink» para quitar')}
     >
       <IconGripVertical size={16} aria-hidden style={{ color: 'var(--pn-muted, var(--mantine-color-dimmed))' }} />
       <div className={s.accessPersonName}>
@@ -1245,7 +1246,7 @@ function ViewAccessEditor({
     >
       <Stack gap='md'>
         <Text size='sm' c='dimmed'>
-          Listado de cualquier persona activa con cuenta en SynerLink. Arrástrela a <strong>Con permiso</strong> (o
+          Listado de cualquier persona activa con cuenta en {brandName()}. Arrástrela a <strong>Con permiso</strong> (o
           pulse +). Use la búsqueda si no aparece de primeras.
         </Text>
 
@@ -1254,7 +1255,7 @@ function ViewAccessEditor({
           value={peopleQuery}
           onChange={(e) => setPeopleQuery(e.currentTarget.value)}
           leftSection={<IconSearch size={16} />}
-          aria-label='Filtrar persona de SynerLink'
+          aria-label={brandText('Filtrar persona de SynerLink')}
         />
 
         <div className={s.accessBoard}>
@@ -1269,12 +1270,12 @@ function ViewAccessEditor({
             onDrop={(e) => dropOn('available', e)}
           >
             <div className={s.accessColumnHead}>
-              <span>Personas de SynerLink</span>
+              <span>Personas de {brandName()}</span>
               <span>{loadingPeople ? '…' : available.length}</span>
             </div>
             <div className={s.accessColumnBody}>
               {loadingPeople && available.length === 0 ? (
-                <div className={s.accessEmpty}>Cargando personas de SynerLink…</div>
+                <div className={s.accessEmpty}>Cargando personas de {brandName()}…</div>
               ) : available.length === 0 ? (
                 <div className={s.accessEmpty}>
                   {peopleQuery.trim().length === 1
@@ -1305,7 +1306,7 @@ function ViewAccessEditor({
             </div>
             <div className={s.accessColumnBody}>
               {granted.length === 0 ? (
-                <div className={s.accessEmpty}>Arrastre aquí a quien deba ver esta vista en SynerLink.</div>
+                <div className={s.accessEmpty}>Arrastre aquí a quien deba ver esta vista en {brandName()}.</div>
               ) : (
                 granted.map((p) => renderPerson(p, 'granted'))
               )}
@@ -1348,7 +1349,7 @@ function PasswordReveal({ reveal, onClose }: { reveal: { userName: string; passw
               Copie la contraseña ahora
             </div>
             <div className={s.rowHint}>
-              Solo se muestra una vez. SynerLink no la guarda: si se pierde, hay que generar otra. Nexo GSS la acepta en menos de 1 minuto.
+              Solo se muestra una vez. {brandName()} no la guarda: si se pierde, hay que generar otra. Nexo GSS la acepta en menos de 1 minuto.
             </div>
             <div className={s.newKeyValue}>{reveal.password}</div>
             <CopyButton value={reveal.password}>

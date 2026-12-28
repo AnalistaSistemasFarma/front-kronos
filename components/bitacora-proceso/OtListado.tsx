@@ -227,7 +227,7 @@ export default function OtListado({ company }: { company: OtCompanyAccess }) {
       )}
 
       {conBarra && (
-        <Box pos='fixed' bottom={0} left={0} right={0} p='md' bg='var(--mantine-color-body)' style={{ borderTop: '1px solid var(--mantine-color-default-border)', zIndex: 150 }}>
+        <Box pos='fixed' bottom='var(--phone-tab-bar-h, 0px)' left={0} right={0} p='md' bg='var(--mantine-color-body)' style={{ borderTop: '1px solid var(--mantine-color-default-border)', zIndex: 150 }}>
           <Group grow gap='sm'>
             {company.canManage && (
               <Button variant='default' size='md' h={52} component={Link} href={otHref(`${OT_BASE_URL}/gestion`, company.idCompany)} leftSection={<IconSettings size={18} />}>

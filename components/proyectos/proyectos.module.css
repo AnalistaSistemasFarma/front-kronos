@@ -10,8 +10,8 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  height: calc(100vh - var(--app-header-height, 4rem));
-  height: calc(100dvh - var(--app-header-height, 4rem));
+  height: calc(100vh - var(--app-header-height, 4rem) - var(--phone-tab-bar-h, 0px));
+  height: calc(100dvh - var(--app-header-height, 4rem) - var(--phone-tab-bar-h, 0px));
   max-width: 1920px;
   margin: 0 auto;
   padding: 8px 8px 8px;
@@ -20,6 +20,26 @@
   /* Nada se sale por los lados en el celular: los textos largos se cortan con «…». */
   min-width: 0;
   width: 100%;
+}
+
+/* Phone (2026-12-25): the page scrolls, without a scroll box inside it. */
+.phoneScreen {
+  height: auto;
+  min-height: calc(100dvh - var(--app-header-height, 4rem) - var(--phone-tab-bar-h, 0px));
+  padding: 16px 16px 24px;
+  overflow: visible;
+}
+
+.phoneScreen .listaScroll {
+  padding: 0;
+  overflow: visible;
+}
+
+/* Before the browser says its width, a phone does not flash the desktop controls. */
+@media (max-width: 767px) {
+  .screenPending {
+    visibility: hidden;
+  }
 }
 
 @media (min-width: 62em) {

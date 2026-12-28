@@ -1,3 +1,5 @@
+import { brandName } from '../brand/config';
+
 export const INVOICE_TRACE_MAX = 254;
 
 const BOGOTA_OFFSET_MS = -5 * 60 * 60 * 1000;
@@ -10,7 +12,7 @@ export function approvalTrace(person: string, comment: string, at: Date = new Da
   const hours = local.getUTCHours();
   const hour12 = hours % 12 === 0 ? 12 : hours % 12;
   const time = `${hour12}:${two(local.getUTCMinutes())}:${two(local.getUTCSeconds())} ${hours < 12 ? 'a.m.' : 'p.m.'}`;
-  const name = person.replace(/[:\s]+/g, ' ').trim() || 'SynerLink';
+  const name = person.replace(/[:\s]+/g, ' ').trim() || brandName();
   const note = comment.replace(/\s+/g, ' ').trim() || 'Autorizado';
   return `${date} ${time} ${name}: ${note}`.slice(0, INVOICE_TRACE_MAX);
 }

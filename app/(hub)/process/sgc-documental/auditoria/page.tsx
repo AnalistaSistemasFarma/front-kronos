@@ -11,6 +11,7 @@ import type { SgcAuditTrailRow } from '../../../../../lib/sgc/auditTrail';
 import { prettyAuditJson } from '../../../../../lib/sgc/auditValues';
 import type { SgcAuditReviewListItem } from '../../../../../lib/sgc/db/companyAudit';
 import type { SgcCompanyAccess } from '../../../../../lib/sgc/permissions';
+import { brandText } from '../../../../../lib/brand/config';
 
 /**
  * COMPANY AUDIT TRAIL (COD-11, URS-AUD-03/05): the whole company's SGC audit
@@ -240,7 +241,7 @@ function AuditReviews({ company }: { company: SgcCompanyAccess }) {
             <Text size='xs' c='dimmed'>{SGC_SIGNATURE_CONSENT.body}</Text>
             <Checkbox mt='xs' checked={consent} onChange={(e) => setConsent(e.currentTarget.checked)} label={SGC_SIGNATURE_CONSENT.checkbox} data-testid='sgc-revision-consentimiento' />
           </Card>
-          <PasswordInput label='Contraseña de SynerLink' description={SGC_SIGNATURE_AUTH_METHOD_LABEL} autoComplete='off' data-1p-ignore='true' data-lpignore='true' value={password} onChange={(e) => setPassword(e.currentTarget.value)} w={320} required data-testid='sgc-revision-contrasena' />
+          <PasswordInput label={brandText('Contraseña de SynerLink')} description={SGC_SIGNATURE_AUTH_METHOD_LABEL} autoComplete='off' data-1p-ignore='true' data-lpignore='true' value={password} onChange={(e) => setPassword(e.currentTarget.value)} w={320} required data-testid='sgc-revision-contrasena' />
           {error && <Alert color='red' icon={<IconAlertTriangle size={16} />}>{error}</Alert>}
           {done && (
             <Alert color='green' icon={<IconCheck size={16} />} data-testid='sgc-revision-firmada'>

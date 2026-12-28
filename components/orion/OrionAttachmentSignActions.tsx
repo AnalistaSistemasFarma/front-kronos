@@ -22,6 +22,7 @@ import {
 import type { OrionSignatureIntent, OrionSignatureState } from '../../lib/orion/types';
 import { useOrionSignatureApi } from './OrionSignatureContext';
 import OrionSignatureFlow from './OrionSignatureFlow';
+import { brandText } from '../../lib/brand/config';
 
 export type OrionAttachmentSignActionsProps = {
   requestId: number;
@@ -238,7 +239,7 @@ export function useOrionAttachmentDerived(props: OrionAttachmentSignActionsProps
     : activeSignFlow
       ? hasCompletedSignatures
         ? 'Ya hay firmas: el documento queda en Orion y no puede pasar a Solo ver.'
-        : 'El PDF ya está en Orion (preparado o con firmantes). Solo ver solo aplica mientras esté en OneDrive SynerLink.'
+        : brandText('El PDF ya está en Orion (preparado o con firmantes). Solo ver solo aplica mientras esté en OneDrive SynerLink.')
       : hasCompletedSignatures
         ? 'Ya hay firmas: no se puede cambiar a Solo ver.'
         : null;

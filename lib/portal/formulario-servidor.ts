@@ -25,6 +25,7 @@ import {
   type Respuestas,
   type RespuestaGuardada,
 } from './formulario';
+import { brandText } from '../brand/config';
 
 /** Registra un error SIN su mensaje ni sus datos (ver nota arriba). */
 export function registrarErrorSinDatos(contexto: string, error: unknown): void {
@@ -206,7 +207,7 @@ const fechaHora = (v: Date | string | null) => {
 /** El Excel de respuestas (una hoja; una fila por persona). */
 export async function excelDeRespuestas(tabla: TablaDeRespuestas, curso: string): Promise<Buffer> {
   const libro = new ExcelJS.Workbook();
-  libro.creator = 'SynerLink — Portal de Talento Humano';
+  libro.creator = brandText('SynerLink — Portal de Talento Humano');
   libro.created = new Date();
   const hoja = libro.addWorksheet('Respuestas', { views: [{ state: 'frozen', ySplit: 1 }] });
   const fijas = ['Correo (sesión)', 'Enviado', 'Versión', 'Autorización de datos', 'Autorizado el'];

@@ -28,6 +28,7 @@ import {
   type OrionUserOption,
 } from '../../lib/orion/participants';
 import toast from 'react-hot-toast';
+import { brandName, brandText } from '../../lib/brand/config';
 
 type Props = {
   participants: OrionParticipant[];
@@ -289,7 +290,7 @@ export function PartnerSearch({
               <Text size='xs' c='dimmed'>
                 {o.cardCode}
                 {o.email ? ` · ${o.email}` : ' · sin correo en SAP'}
-                {o.source === 'user' ? ' · Usuario SynerLink' : ''}
+                {o.source === 'user' ? brandText(' · Usuario SynerLink') : ''}
               </Text>
             </UnstyledButton>
           ))}
@@ -405,7 +406,7 @@ export default function OrionSignerAssignment({
           Asignar firmantes
         </Text>
         <Text size='xs' c='dimmed' mb='md'>
-          Usuarios SynerLink o socios de negocio (externos). Plazo por turno: 24 horas.
+          Usuarios {brandName()} o socios de negocio (externos). Plazo por turno: 24 horas.
         </Text>
 
         <Stack gap='sm'>
@@ -575,7 +576,7 @@ export default function OrionSignerAssignment({
                             }))
                           }
                           data={[
-                            { label: 'Usuario SynerLink', value: 'internal' },
+                            { label: brandText('Usuario SynerLink'), value: 'internal' },
                             { label: 'Socio de negocio', value: 'external' },
                           ]}
                         />

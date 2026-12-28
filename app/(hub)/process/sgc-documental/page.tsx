@@ -32,6 +32,7 @@ import { sgcHref } from '../../../../components/sgc/useSgcCompany';
 import { useSgcFetch } from '../../../../components/sgc/useSgcFetch';
 import { SGC_BASE_URL } from '../../../../lib/sgc/constants';
 import { canCreateDocumentRequest, type SgcCompanyAccess } from '../../../../lib/sgc/permissions';
+import { brandText } from '../../../../lib/brand/config';
 
 /**
  * SGC documental — página de entrada (tablero de accesos).
@@ -196,7 +197,7 @@ function documentAccessGroups(company: SgcCompanyAccess, selfSignature = false, 
     },
     {
       title: 'Tareas documentales',
-      description: 'Elaboración, revisión y aprobación, igual que una tarea de SynerLink.',
+      description: brandText('Elaboración, revisión y aprobación, igual que una tarea de SynerLink.'),
       icon: <IconChecklist size={24} />,
       sprint: 'Sprint 2',
       href: sgcHref(`${SGC_BASE_URL}/tareas`, id),

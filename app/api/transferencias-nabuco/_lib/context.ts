@@ -4,6 +4,7 @@ import { authOptions } from '../../auth/[...nextauth]/route';
 import { getActiveUserId, getNabucoAccessForUser, type NabucoCompanyAccess } from '../../../../lib/transferencias-nabuco/access';
 import { NABUCO_ADMIN_NAME, NABUCO_MODULE_NAME } from '../../../../lib/transferencias-nabuco/constants';
 import { respuestaErrorApi } from '../../../../lib/transferencias-nabuco/diagnostico';
+import { brandText } from '../../../../lib/brand/config';
 
 /**
  * Contexto común de /api/transferencias-nabuco/** (mismo patrón que Vitrina): sesión,
@@ -27,7 +28,7 @@ export async function getNabucoContext(): Promise<NabucoContext | NextResponse> 
   const email = session?.user?.email;
   if (!email) return jsonNoStore({ error: 'No autorizado' }, 401);
   const [access, idUser] = await Promise.all([getNabucoAccessForUser(email), getActiveUserId(email)]);
-  if (!idUser) return jsonNoStore({ error: 'Su usuario está inactivo en SynerLink.' }, 403);
+  if (!idUser) return jsonNoStore({ error: brandText('Su usuario está inactivo en SynerLink.') }, 403);
   return { email, idUser, access };
 }
 

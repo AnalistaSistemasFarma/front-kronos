@@ -7,6 +7,7 @@
  */
 
 import type { EarlyWarning } from '../system-metrics/earlyWarnings';
+import { brandText } from '../brand/config';
 
 export const SAP_THRESHOLDS = {
   /** A request counts as "long" from this many seconds (shown live). */
@@ -399,7 +400,7 @@ export function evaluateSqlAlerts(observations: IncidentObservation[]): EarlyWar
         title: `SAP: bloqueo de ${durationText(o.seconds)} en ${o.databaseName ?? 'SQL'}`,
         happening: `La sesión ${o.sessionId} (${who(o)}) tiene ${fmt(o.blocked ?? 0)} consulta(s) de SAP esperándola desde hace ${durationText(o.seconds)}.`,
         why: 'Casi siempre es una transacción que quedó abierta (una ventana de SAP en un documento sin terminar, una integración que no confirmó) o una consulta pesada que retiene bloqueos.',
-        risk: 'Los usuarios de SAP y las apps (SAPSEND, SynerLink, Service Layer) quedan congelados en lo que toque esas tablas.',
+        risk: brandText('Los usuarios de SAP y las apps (SAPSEND, SynerLink, Service Layer) quedan congelados en lo que toque esas tablas.'),
         action: 'Revise en Monitor del sistema → Base de datos SAP quién es la cabeza del bloqueo y pídale a esa persona o equipo que termine o cancele. No mate sesiones sin validar con infraestructura.',
       });
     } else if (o.kind === 'consulta' && o.seconds >= t.queryWarningSec) {

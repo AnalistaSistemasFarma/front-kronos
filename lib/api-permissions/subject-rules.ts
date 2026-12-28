@@ -13,6 +13,7 @@ import {
   subjectKindOf,
   type ApiClientType,
 } from './constants';
+import { brandText } from '../brand/config';
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -59,7 +60,7 @@ export function parseSubjectRef(type: ApiClientType, value: unknown): Result<str
     return NIT_PATTERN.test(ref) ? { ok: true, value: ref } : { ok: false, error: 'El NIT debe tener de 5 a 15 dígitos, sin puntos ni dígito de verificación' };
   }
   if (kind === 'usuario') {
-    return USER_ID_PATTERN.test(ref) ? { ok: true, value: ref } : { ok: false, error: 'Usuario de SynerLink no válido' };
+    return USER_ID_PATTERN.test(ref) ? { ok: true, value: ref } : { ok: false, error: brandText('Usuario de SynerLink no válido') };
   }
   if (kind === 'persona') {
     return isPersonEmail(ref)
@@ -113,7 +114,7 @@ export function resolveSapApiConfig(env: Record<string, string | undefined>): Sa
 export const SAP_API_COMPANIES: readonly PortalTerceroEmpresa[] = [
   { clave: 'FARMALOGICA', nombre: 'Farmalógica' },
   { clave: 'ONELATAM', nombre: 'One Latam Pharma' },
-  { clave: 'GSS', nombre: 'Group Shared Services' },
+  { clave: 'GSS', nombre: brandText('Group Shared Services') },
   { clave: 'ABAMIA', nombre: 'Abamia' },
   { clave: 'MEDITRACK', nombre: 'Meditrack' },
   { clave: 'KELAB', nombre: 'Kelab Analítica' },

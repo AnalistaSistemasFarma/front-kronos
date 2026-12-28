@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Card, Group, Loader, Select, Stack, Text, Title } from '@mantine/core';
 import { IconAccessible, IconAlertTriangle, IconHome } from '@tabler/icons-react';
+import { brandName, brandText } from '../../lib/brand/config';
 
 type Resultado = { tipo: 'ok' | 'error'; mensaje: string };
 
@@ -59,7 +60,7 @@ export default function StartPageSection({ onResultado }: { onResultado: (r: Res
     return [
       {
         group: 'Automático',
-        items: [{ value: AUTOMATIC, label: 'Automático (como SynerLink decida)' }],
+        items: [{ value: AUTOMATIC, label: brandText('Automático (como SynerLink decida)') }],
       },
       ...[...groups.entries()].map(([group, items]) => ({ group, items })),
     ];
@@ -111,7 +112,7 @@ export default function StartPageSection({ onResultado }: { onResultado: (r: Res
             </Group>
           </Text>
           <Text size='sm' c='dimmed'>
-            Elige qué se abre primero cuando entras a SynerLink. Se queda guardado hasta que lo
+            Elige qué se abre primero cuando entras a {brandName()}. Se queda guardado hasta que lo
             cambies. Si algún día pierdes acceso a esa página, entrarás con el inicio automático.
           </Text>
         </div>

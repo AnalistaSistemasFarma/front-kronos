@@ -2,6 +2,8 @@ import type { AccessAgent, AccessProposal, StoredAccessRule } from '../../../lib
 import type { ChangeAuthor } from '../../../lib/agent-controls/authors';
 
 export interface AccessData {
+  /** Companies of this installation. */
+  companies: string[];
   agents: AccessAgent[];
   rules: StoredAccessRule[];
   proposals: AccessProposal[];

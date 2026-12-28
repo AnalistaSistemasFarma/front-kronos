@@ -110,7 +110,9 @@ test.describe('Icono del Correo · con sesión y Graph simulado', () => {
     await expect(page.getByText('99+', { exact: true }).first()).toBeVisible();
     const ancho = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(ancho).toBeLessThanOrEqual(390 + 1);
-    await page.getByRole('button', { name: /Activar modo (oscuro|claro)/ }).first().click();
+    // On phones the theme switch is in the profile menu.
+    await page.getByRole('button', { name: 'Menú de usuario' }).click();
+    await page.getByRole('menuitem', { name: /^Modo (oscuro|claro)/ }).click();
     await expect(icono).toBeVisible();
   });
 });

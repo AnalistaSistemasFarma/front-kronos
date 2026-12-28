@@ -1,6 +1,9 @@
 import sql from 'mssql';
 import sqlConfig from '../../../../dbconfig.js';
 import { NextResponse } from 'next/server';
+import { brandName } from '../../../../lib/brand/config';
+import { resolveSessionUser } from '../../../../lib/chat/http';
+import { requireFlowEditor } from '../../../../lib/workflow/flowAccess';
 
 export async function GET(req) {
   try {
@@ -17,7 +20,7 @@ export async function GET(req) {
     const pool = await sql.connect(sqlConfig);
 
     const query = `
-      SELECT n.id_note, n.note, COALESCE(u.name, n.created_by, N'SynerLink') as 'createdBy', n.creation_date
+      SELECT n.id_note, n.note, COALESCE(u.name, n.created_by, N'${brandName()}') as 'createdBy', n.creation_date
       FROM notes n
       INNER JOIN [user] u ON u.id = n.created_by
       WHERE n.id_process_category = @id_process_category
@@ -46,7 +49,7 @@ export async function GET(req) {
 export async function POST(req) {
   try {
     const body = await req.json();
-    const { id_process_category, note, created_by } = body;
+    const { id_process_category, note } = body;
 
     if (!id_process_category || !note || note.trim() === '') {
       return new Response(
@@ -58,15 +61,10 @@ export async function POST(req) {
       );
     }
 
-    if (!created_by) {
-      return new Response(
-        JSON.stringify({
-          error: 'Campo obligatorio faltante',
-          details: 'El campo created_by es requerido',
-        }),
-        { status: 400 }
-      );
-    }
+    const editor = await requireFlowEditor(id_process_category);
+    if (editor instanceof Response) return editor;
+    const actor = await resolveSessionUser();
+    if (!actor) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
 
     const pool = await sql.connect(sqlConfig);
     const transaction = new sql.Transaction(pool);
@@ -83,7 +81,7 @@ export async function POST(req) {
       const request = new sql.Request(transaction);
       request.input('note', sql.Text, note.trim());
       request.input('id_process_category', sql.Int, id_process_category);
-      request.input('created_by', sql.NVarChar, created_by);
+      request.input('created_by', sql.NVarChar, actor.id);
 
       const result = await request.query(insertNoteQuery);
       const newNoteId = result.recordset[0].id_note;

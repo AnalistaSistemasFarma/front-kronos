@@ -1,6 +1,7 @@
 'use client';
 
 import type { DiagnosticoNabuco } from '../../lib/transferencias-nabuco/diagnostico';
+import { brandName } from '../../lib/brand/config';
 
 /** Utilidades de cliente de Transferencias Nabuco (reusa el fetch y los formatos de Bitácora de Proceso, como Vitrina). */
 export { useOtFetch as useNabucoFetch, fmtFechaHora } from '../bitacora-proceso/otClient';
@@ -19,7 +20,7 @@ export class NabucoApiError extends Error {
 
 /** Diagnóstico de una respuesta fallida de NUESTRA API cuando no trae uno (401/403/404/400…). */
 export function diagnosticoApi(status: number, error: string | undefined): DiagnosticoNabuco {
-  const mensaje = `SynerLink respondió HTTP ${status}: ${error || (status === 401 ? 'Su sesión expiró.' : 'sin mensaje')}`;
+  const mensaje = `${brandName()} respondió HTTP ${status}: ${error || (status === 401 ? 'Su sesión expiró.' : 'sin mensaje')}`;
   return { ok: false, etapa: status >= 500 ? 'interno' : 'validacion', mensaje, http_synerlink: status, duracion_ms: 0, cuando: new Date().toISOString() };
 }
 
@@ -40,7 +41,7 @@ export async function nabucoSend<T = unknown>(url: string, method: 'POST' | 'PAT
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch (e) {
-    throw new NabucoApiError(0, { ok: false, etapa: 'red', mensaje: `No se pudo llamar a SynerLink: ${errorTexto(e)}`, duracion_ms: 0, cuando: new Date().toISOString() });
+    throw new NabucoApiError(0, { ok: false, etapa: 'red', mensaje: `No se pudo llamar a ${brandName()}: ${errorTexto(e)}`, duracion_ms: 0, cuando: new Date().toISOString() });
   }
   return leerRespuesta<T>(res);
 }

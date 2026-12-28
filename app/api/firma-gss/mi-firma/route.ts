@@ -9,6 +9,7 @@ import { isOtError } from '../../../../lib/bitacora-proceso/rules';
 import { FirmaImagenError } from '../../../../lib/firma-gss/png';
 import { parseFirmaNueva, registrarFirmaGss } from '../../../../lib/firma-gss/miFirma';
 import { consultarFirmaGss, firmaGssDeps } from '../../../../lib/firma-gss/server';
+import { brandText } from '../../../../lib/brand/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,7 +58,7 @@ export async function POST(request: Request) {
     }
     const firma = parseFirmaNueva({ imagen: body.imagen, metodo: body.metodo });
     const password = typeof body.password === 'string' ? body.password : '';
-    if (!password || password.length > 200) return json({ error: 'Escriba su contraseña de SynerLink para guardar su firma.' }, 400);
+    if (!password || password.length > 200) return json({ error: brandText('Escriba su contraseña de SynerLink para guardar su firma.') }, 400);
 
     assertNoBloqueado(limiteReautenticacion, s.email);
     const ok = await synerlinkPasswordVerifier(prisma)(s.email, password);
@@ -69,7 +70,7 @@ export async function POST(request: Request) {
 
     const { clientIp, userAgent } = readClientOrigin(request);
     const r = await registrarFirmaGss(firmaGssDeps(), { idUser: s.idUser, email: s.email, firma: firma!, origen: 'perfil', ip: clientIp, userAgent });
-    if (!r.guardada) return json({ error: `No se pudo guardar la firma en GSS Firma: ${r.error ?? 'sin respuesta'}` }, 502);
+    if (!r.guardada) return json({ error: `No se pudo guardar la firma en ${brandText('GSS Firma')}: ${r.error ?? 'sin respuesta'}` }, 502);
     return json({ ok: true, hasSignature: true, dataUrl: r.dataUrl, method: firma!.metodo }, 201);
   } catch (error) {
     if (error instanceof FirmaImagenError) return json({ error: error.message }, 400);

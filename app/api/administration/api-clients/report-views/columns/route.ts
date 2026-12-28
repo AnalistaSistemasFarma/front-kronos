@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { NO_STORE, requireApiClientAdmin } from '@/lib/api-permissions/access';
 import { inspectViewColumns } from '@/lib/nexo-gss/inspect';
 import { isReportCompany, isReportViewName } from '@/lib/nexo-gss/rules';
+import { brandText } from '../../../../../../lib/brand/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,7 +41,7 @@ export async function GET(request: Request) {
       );
     case 'unauthorized':
       return NextResponse.json(
-        { error: 'Nexo GSS no aceptó la firma de SynerLink. Revise la llave pública en Nexo GSS.' },
+        { error: brandText('Nexo GSS no aceptó la firma de SynerLink. Revise la llave pública en Nexo GSS.') },
         { status: 502, headers: NO_STORE }
       );
     default:

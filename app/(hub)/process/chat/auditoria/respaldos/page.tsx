@@ -27,6 +27,7 @@ import type {
   MaquinaDto,
   RespaldosDto,
 } from "../../../../../../lib/agent-audit/backups-db";
+import { brandName } from '../../../../../../lib/brand/config';
 
 /**
  * AUDITORÍA DE AGENTES → COPIAS DE SEGURIDAD (Nicolás, 2026-10-30): qué copias de
@@ -688,7 +689,7 @@ export default function RespaldosPage() {
               </ScrollArea>
               <Text size="xs" c="dimmed" mt={6}>
                 Se muestran las últimas 500 copias. Los registros de cada Mac
-                guardan 14 días; desde ahora el historial queda en SynerLink.
+                guardan 14 días; desde ahora el historial queda en {brandName()}.
               </Text>
             </Card>
           </>

@@ -10,6 +10,7 @@ import {
   licenseTypeLabel,
   parseEmailList,
 } from './software';
+import { brandName, brandText } from '../brand/config';
 
 /**
  * job_type «it_software_expiry» (Dashboard TI, 2026-11-27), daily at 7:00 a. m.:
@@ -62,7 +63,7 @@ export function buildExpiryMessages(r: Row, todayIso: string): SgcEmailMessage[]
     to,
     title: `${kind} por vencer: ${r.description} (${when})`,
     rows,
-    outro: 'Aviso automático del Dashboard TI de SynerLink. Para cambiar los destinatarios, edite el registro en Tecnología → Dashboard TI → Software.',
+    outro: brandText('Aviso automático del Dashboard TI de SynerLink. Para cambiar los destinatarios, edite el registro en Tecnología → Dashboard TI → Software.'),
   }));
 }
 
@@ -101,7 +102,7 @@ export async function sendManualExpiryNotice(
     to,
     title,
     rows: rowsForMail,
-    outro: `Aviso enviado desde el Dashboard TI de SynerLink por ${sentBy}.`,
+    outro: `Aviso enviado desde el Dashboard TI de ${brandName()} por ${sentBy}.`,
   }));
   const results = await mailer(messages);
   const ok = results.filter((x) => x.ok).length;

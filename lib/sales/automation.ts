@@ -9,6 +9,7 @@ import { withStep } from '../workflow-sap/executionLog';
 import { simulateDraft } from './flow';
 import { offerSubject } from './offer';
 import { normalizeState } from './states';
+import { brandText } from '../brand/config';
 
 /**
  * Automatización de los borradores de pedido que llegan de Salesforce (OLP), con
@@ -139,7 +140,7 @@ export function validateConfig(c: ConfigInput): string[] {
   if (c.user_signs.length > 10) e.push('Indique como máximo 10 usuarios SAP.');
   if (c.desde_fecha != null && !/^\d{4}-\d{2}-\d{2}$/.test(c.desde_fecha)) e.push('La fecha desde no es válida.');
   if (c.activo && !c.user_signs.length) e.push('Para activarla, indique el usuario SAP que crea los borradores (UserSign).');
-  if (c.activo && !c.id_user_solicitante) e.push('Para activarla, indique el solicitante en SynerLink.');
+  if (c.activo && !c.id_user_solicitante) e.push(brandText('Para activarla, indique el solicitante en SynerLink.'));
   return e;
 }
 
@@ -288,7 +289,7 @@ async function sendToFlow(sap: SapSession, cfg: AutomationConfig, c: Candidate, 
   );
   const processId = Number(conf.recordset[0]?.id_proceso ?? 0);
   if (!processId) throw new Error('La empresa no tiene configurado el flujo Oferta de venta (sales_company_config).');
-  if (!cfg.id_user_solicitante) throw new Error('Falta el solicitante en SynerLink en la configuración.');
+  if (!cfg.id_user_solicitante) throw new Error(brandText('Falta el solicitante en SynerLink en la configuración.'));
 
   // Releer el borrador justo antes: debe seguir en B y sin enlace vivo.
   const draft = await sapGet<Record<string, unknown>>(

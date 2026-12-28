@@ -7,6 +7,7 @@
  * de APLICACIÓN del inquilino (decisión de Nicolás, 2026-10-15 10:26); el buzón
  * SIEMPRE es el del usuario de la sesión (lib/correo/graph.ts → mailboxForSession).
  */
+import { brandText } from '../brand/config';
 
 /** Subproceso-permiso (entrada del menú). Se otorga por persona y empresa en Administración → Usuarios. */
 export const CORREO_SUBPROCESS_URL = '/process/correo';
@@ -50,7 +51,7 @@ export const CORREO_RECIENTES_MENSAJES = 50;
 export const CORREO_RECIENTES_CACHE_MS = 5 * 60_000;
 
 /** Categoría de Outlook con la que se marca un correo convertido: «SynerLink #123». */
-export const CORREO_CATEGORIA_PREFIJO = 'SynerLink #';
+export const CORREO_CATEGORIA_PREFIJO = brandText('SynerLink #');
 export function correoCategoria(idRequest: number): string {
   return `${CORREO_CATEGORIA_PREFIJO}${idRequest}`;
 }

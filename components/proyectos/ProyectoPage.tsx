@@ -9,6 +9,7 @@ import { handlePersona } from '../../lib/proyectos/menciones-personas-handle';
 import { ActionIcon, Anchor, Badge, Box, Button, Card, Group, Menu, NavLink, Skeleton, Stack, Tabs, Text, ThemeIcon, Title, Tooltip } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import {
+  IconBrain,
   IconArrowLeft,
   IconDotsVertical,
   IconFile,
@@ -49,6 +50,7 @@ import {
   VincularSolicitudModal,
 } from './modales';
 import type { RenameOutcome } from './FileDialogs';
+import { ProjectMemory } from './ProjectMemory';
 import { ListaConversaciones, SeccionArchivos, SeccionDetalles, SeccionMiembros, SeccionVinculados, type LoteArchivos } from './secciones';
 // Sections that are not the first view load on demand (2026-12-03): opening a project only
 // downloads the conversations view. Measured in dev: Cronograma ~367 KB, Equipo ~201 KB, plus
@@ -66,10 +68,13 @@ import css from './proyectos.module.css';
 import ProjectLogo from './ProjectLogo';
 import CompanyMark from './CompanyMark';
 import { useEstadosAgentes } from './useEstadosAgentes';
+import { useProjectUnread } from './useProjectUnread';
+import { usePhoneScreen } from '../../hooks/usePhoneScreen';
 import { BadgeSilenciado, BotonSilenciar } from './BotonSilenciar';
 import MedidorConsumo, { useConsumoAnthropic } from './MedidorConsumo';
 import { vistaEstadoAgente, type EstadoAgenteProyectoDto } from '../../lib/proyectos/estado-agente';
 import { usePortfolioListHref } from './portfolio/usePortfolioListHref';
+import { brandText } from '../../lib/brand/config';
 
 /**
  * UN PROYECTO — /process/proyectos/<id>.
@@ -91,8 +96,8 @@ import { usePortfolioListHref } from './portfolio/usePortfolioListHref';
 // «Equipo» (F2, 2026-10-18): los subagentes del proyecto, junto al cronograma.
 // «Permisos» (2026-10-20): qué pueden hacer los agentes con el código del proyecto.
 // «Reuniones» (2026-11-24): meetings assigned to the project and the agent's analysis.
-type Seccion = 'conversaciones' | 'mesas' | 'matrices' | 'cronograma' | 'reuniones' | 'equipo' | 'vinculados' | 'archivos' | 'miembros' | 'permisos' | 'detalles';
-const SECCIONES: Seccion[] = ['conversaciones', 'mesas', 'matrices', 'cronograma', 'reuniones', 'equipo', 'vinculados', 'archivos', 'miembros', 'permisos', 'detalles'];
+type Seccion = 'conversaciones' | 'mesas' | 'matrices' | 'cronograma' | 'reuniones' | 'equipo' | 'vinculados' | 'archivos' | 'memoria' | 'miembros' | 'permisos' | 'detalles';
+const SECCIONES: Seccion[] = ['conversaciones', 'mesas', 'matrices', 'cronograma', 'reuniones', 'equipo', 'vinculados', 'archivos', 'memoria', 'miembros', 'permisos', 'detalles'];
 
 function esSeccion(v: string | null): v is Seccion {
   return v !== null && (SECCIONES as string[]).includes(v);
@@ -256,6 +261,8 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     [proyecto]
   );
   const estados = useEstadosAgentes(semillaEstados, (e) => e.idProject === idProject);
+  // Phones only: the desktop has the header panel, and this detail costs a request per project activity.
+  const { unread } = useProjectUnread(usePhoneScreen() === true);
 
   // Agents working now in any conversation of this project: ring on their stacked avatars.
   const workingAgentIds = useMemo(
@@ -489,6 +496,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     equipo: proyecto?.teamCount ?? null,
     vinculados: proyecto ? proyecto.links.emails.length + proyecto.links.requests.length : null,
     archivos: proyecto?.files.length ?? null,
+    memoria: null,
     miembros: proyecto?.members.length ?? null,
     permisos: null,
     detalles: null,
@@ -502,6 +510,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     equipo: 'Equipo',
     vinculados: 'Vinculados',
     archivos: 'Archivos',
+    memoria: 'Memoria',
     miembros: 'Miembros',
     permisos: 'Permisos',
     detalles: 'Detalles',
@@ -515,6 +524,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     equipo: <IconUsersGroup size={18} />,
     vinculados: <IconLink size={18} />,
     archivos: <IconFile size={18} />,
+    memoria: <IconBrain size={18} />,
     miembros: <IconUsers size={18} />,
     permisos: <IconShieldLock size={18} />,
     detalles: <IconInfoCircle size={18} />,
@@ -531,6 +541,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
             onAbrir={(id) => setIdConversacion(id)}
             onNueva={() => setModal('conversacion')}
             estados={estados}
+            unread={unread.byConversation}
           />
         );
       case 'mesas':
@@ -584,7 +595,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
             onQuitarSolicitud={(id) =>
               pedirConfirmacion({
                 titulo: 'Quitar la solicitud del proyecto',
-                texto: 'El caso no cambia en SynerLink; solo deja de estar en el proyecto.',
+                texto: brandText('El caso no cambia en SynerLink; solo deja de estar en el proyecto.'),
                 accion: 'Quitar',
                 hacer: () => accion(() => apiSend('DELETE', `${base}/vinculos/solicitudes/${id}`), 'Solicitud quitada del proyecto.'),
               })
@@ -629,6 +640,16 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
             onInvitar={() => setModal('invitar')}
             onCambiarRol={(idUser, role) => void accion(() => apiSend('PATCH', `${base}/miembros`, { idUser, role }), 'Rol actualizado.')}
             onRetirar={retirarMiembro}
+          />
+        );
+      case 'memoria':
+        return (
+          <ProjectMemory
+            base={base}
+            onOpenConversation={(id) => {
+              setIdConversacion(id);
+              setSeccion('conversaciones');
+            }}
           />
         );
       case 'detalles':

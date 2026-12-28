@@ -17,6 +17,7 @@ import type { SgcActor, SgcDb } from './catalogs';
 import { getPoolTypeCodes } from './authorizations';
 import { listEligibleUsers } from './requests';
 import { isDepartmentLeaderListEnforced } from './companySettings';
+import { brandName } from '../../brand/config';
 
 /**
  * APROBADORES AUTORIZADOS (Sprint 12, R11). Ver lib/sgc/approvers.ts.
@@ -141,7 +142,7 @@ export async function grantApproverAuthorization(db: SgcDb, access: SgcCompanyAc
   if (input.idDepartment !== null) {
     if (!(await db.department.findUnique({ where: { id_department: input.idDepartment } }))) throw new SgcError('Departamento no encontrado.', 404);
     const belongs = await db.departmentUser.count({ where: { id_department: input.idDepartment, user: { email: input.email } } });
-    if (!belongs) throw new SgcError(`${input.email} no pertenece a ese departamento en SynerLink: un líder aprobador es del mismo departamento.`, 409);
+    if (!belongs) throw new SgcError(`${input.email} no pertenece a ese departamento en ${brandName()}: un líder aprobador es del mismo departamento.`, 409);
   }
   return db.$transaction(async (tx) => {
     const same = await tx.sgcApproverAuthorization.findFirst({ where: { id_company: access.idCompany, user_email: input.email, id_process_map: input.idProcessMap, id_department: input.idDepartment, revoked_at: null, OR: [{ valid_to: null }, { valid_to: { gte: input.validFrom } }] } });

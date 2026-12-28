@@ -17,6 +17,7 @@ import {
 import type { SheetColumn, SheetRow } from './sheetImport';
 import type { SgcEmailMessage, SgcMailer } from '../sgc/email';
 import { biomedEngineerEmails } from './returns';
+import { brandText } from '../brand/config';
 
 /**
  * BIOMEDICAL ENGINEERING · BULK OPERATIONS (2026-11-30; Calidad OLP meeting): with 6,128 pumps nothing can be done one
@@ -253,7 +254,7 @@ export function scheduleNoticeMessage(n: ScheduleNotice, companyName: string, ac
       { label: 'Justificación', value: reason ?? 'Programación nueva' },
       { label: 'Programó', value: actorEmail },
     ],
-    outro: n.kind === 'assigned' ? 'Consulte el cronograma de mantenimiento en SynerLink · Ingeniería biomédica.' : 'Estos mantenimientos ya no están a su cargo.',
+    outro: n.kind === 'assigned' ? brandText('Consulte el cronograma de mantenimiento en SynerLink · Ingeniería biomédica.') : 'Estos mantenimientos ya no están a su cargo.',
   };
 }
 

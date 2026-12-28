@@ -19,6 +19,7 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { IconAlertCircle, IconLink, IconPencil, IconPlus } from '@tabler/icons-react';
+import { brandName, brandText } from '../../../../../../../lib/brand/config';
 
 /**
  * HOJA DE VIDA COMPLETA (incremento 1, 2026-10-20) — secciones nuevas de la
@@ -516,7 +517,7 @@ export function CasosVinculados({
     <Card withBorder radius='md' padding='md' mb='md' className='chat-surface' data-testid='hv-casos'>
       <Group justify='space-between' mb={6} wrap='wrap' gap='xs'>
         <Text fw={600} size='sm'>
-          Casos de SynerLink vinculados ({c.casos.length})
+          Casos de {brandName()} vinculados ({c.casos.length})
         </Text>
         {puedeConfigurar && (
           <Button
@@ -601,7 +602,7 @@ export function CasosVinculados({
         </Table.ScrollContainer>
       )}
 
-      <Modal opened={abierto} onClose={() => setAbierto(false)} title='Vincular un caso de SynerLink' radius='md'>
+      <Modal opened={abierto} onClose={() => setAbierto(false)} title={brandText('Vincular un caso de SynerLink')} radius='md'>
         <Stack gap='sm'>
           {error && (
             <Alert color='red' radius='md' icon={<IconAlertCircle size={18} />} title='No se vinculó'>

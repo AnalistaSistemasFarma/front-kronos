@@ -26,6 +26,7 @@ import {
   type FotoInventario,
   type PerfilEntrada,
 } from './cv';
+import { brandText } from '../brand/config';
 
 // ── Métricas diarias ─────────────────────────────────────────────────────────
 
@@ -227,7 +228,7 @@ export async function reconstruirHistorial(opts: { desde?: Date | null; idAgents
       id_agent: a.id_agent,
       occurred_at: a.created_at,
       kind: 'alta',
-      title: 'Alta en SynerLink',
+      title: brandText('Alta en SynerLink'),
       detail: `${a.display_name.trim()} quedó registrado como agente del chat.`,
       source_ref: 'alta',
     });
