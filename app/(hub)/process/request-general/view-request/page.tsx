@@ -51,6 +51,7 @@ import {
   Progress,
   Accordion,
   Loader,
+  Menu,
 } from '@mantine/core';
 import {
   IconCalendar,
@@ -88,6 +89,12 @@ import {
   IconInbox,
 } from '@tabler/icons-react';
 import Link from 'next/link';
+import RequestDetailPhone from '../../../../../components/request-general/phone/RequestDetailPhone';
+import RequestFacts, { Fact } from '../../../../../components/request-general/phone/RequestFacts';
+import { authorizationHref, usePendingAuthorization } from '../../../../../components/request-general/phone/useRequestTurn';
+import { useRequestFlows } from '../../../../../components/request-general/RequestFlow';
+import { arrivalOf, myOpenTask, positionOf, returnNoteOf, type DetailTurn } from '../../../../../lib/requests-general/requestDetail';
+import { usePhoneScreen } from '../../../../../hooks/usePhoneScreen';
 import { sendMessage } from '../../../../../components/email/utils/sendMessage';
 import FileUpload, { UploadedFile } from '../../../../../components/ui/FileUpload';
 import TestAttachmentDeleteButton from '../../../../../components/attachments/TestAttachmentDeleteButton';
@@ -346,6 +353,7 @@ function formatDateCO(
 }
 
 function ViewRequestPage() {
+  const phone = usePhoneScreen();
   const searchParams = useSearchParams();
   const router = useRouter();
   const id = searchParams.get('id');
@@ -831,6 +839,12 @@ function ViewRequestPage() {
       }),
     [modalBusinessTasks]
   );
+
+  // Phone: the steps of the request, and the authorization that waits for this person.
+  const phoneRequestId = phone && request?.id ? Number(request.id) : null;
+  const phoneIds = useMemo(() => (phoneRequestId ? [phoneRequestId] : []), [phoneRequestId]);
+  const { flows: requestFlows } = useRequestFlows(phoneIds);
+  const pendingAuthorization = usePendingAuthorization(phoneRequestId, Number(request?.id_status_case ?? request?.status_req) === OPEN_STATUS_ID);
 
   const startEditingField = (fv: (typeof requestFormValues)[number]) => {
     if (fv.id_form_field == null) return;
@@ -2502,6 +2516,1400 @@ function ViewRequestPage() {
     return raw;
   })();
 
+  const typePanels = (
+    <>
+      {/* Ventas: oferta en SAP (datos, cupo y cartera, mapa de relaciones y líneas), encima de la información de la solicitud. */}
+      <SalesOfferDetail requestId={request.id} mb='lg' />
+      <PriceUpdateDetail requestId={request.id} mb='lg' />
+
+      {/* Compras: solicitud de compra en SAP (datos, anexos, trazabilidad, historial y líneas), a todo el ancho como Ventas. */}
+      <PurchaseRequestDetail requestId={request.id} mb='lg' />
+
+      {/* Pharmacovigilance: case status, emails and case history inside the request. */}
+      {isVigilanceModuleKey(request.module_key) && (
+        <PharmacovigilanceCasePanel requestId={request.id} mb='lg' onEventsLoaded={handleCaseEvents} />
+      )}
+    </>
+  );
+
+  const noteItems = (
+    <Stack gap='sm' py={4}>
+      {interactionItems.length > 0 ? (
+        interactionItems.map((item) => {
+          if (item.kind === 'email') {
+            const ev = item.event;
+            const incoming = ev.type === 'email_in';
+            return (
+              <Box
+                key={`case-email-${ev.id}`}
+                style={{ display: 'flex', justifyContent: incoming ? 'flex-start' : 'flex-end' }}
+              >
+                <Box
+                  maw='85%'
+                  px='sm'
+                  py='xs'
+                  style={{
+                    borderRadius: 14,
+                    background: 'color-mix(in srgb, var(--mantine-color-blue-6) 10%, var(--app-surface))',
+                    border: '1px solid color-mix(in srgb, var(--mantine-color-blue-6) 35%, var(--app-border))',
+                  }}
+                >
+                  <Group gap={8} mb={4} wrap='nowrap'>
+                    <ThemeIcon size={24} radius='xl' color='blue' variant='light'>
+                      {incoming ? <IconInbox size={14} /> : <IconMailForward size={14} />}
+                    </ThemeIcon>
+                    <Text size='xs' fw={600} lineClamp={1}>
+                      {eventTitle(ev)}
+                    </Text>
+                    <Text size='10px' c='dimmed' ml='auto' style={{ whiteSpace: 'nowrap' }}>
+                      {formatDateCO(ev.createdAt, { month: 'short' })}
+                    </Text>
+                  </Group>
+                  <Text size='xs' c='dimmed'>
+                    {ev.createdByName || 'Sistema'}
+                    {ev.emailTo ? ` · ${incoming ? 'De' : 'Para'}: ${ev.emailTo}` : ''}
+                  </Text>
+                  {ev.emailSubject && (
+                    <Text size='xs' fw={600} mt={2}>
+                      Asunto: {ev.emailSubject}
+                    </Text>
+                  )}
+                  {ev.message && (
+                    <Text size='sm' mt={4} className='whitespace-pre-line' style={{ lineHeight: 1.5 }}>
+                      {ev.message}
+                    </Text>
+                  )}
+                </Box>
+              </Box>
+            );
+          }
+          const note = item.note;
+          const isCurrentUser = note.createdBy === userName;
+          return (
+            <Box
+              key={note.id_note}
+              style={{
+                display: 'flex',
+                justifyContent: isCurrentUser ? 'flex-end' : 'flex-start',
+              }}
+            >
+              <Box
+                maw='85%'
+                px='sm'
+                py='xs'
+                style={{
+                  borderRadius: 14,
+                  borderBottomRightRadius: isCurrentUser ? 4 : 14,
+                  borderBottomLeftRadius: isCurrentUser ? 14 : 4,
+                  background: isCurrentUser
+                    ? 'color-mix(in srgb, var(--app-accent) 16%, var(--app-surface))'
+                    : 'var(--app-surface-raised)',
+                  border: '1px solid var(--app-border)',
+                }}
+              >
+                <Group gap={8} mb={6} wrap='nowrap'>
+                  <Avatar
+                    size={24}
+                    radius='xl'
+                    src={note.createdByImage || null}
+                    name={note.createdBy || brandName()}
+                    color='initials'
+                    data-testid='note-author-avatar'
+                  />
+                  <Text size='xs' fw={600} lineClamp={1}>
+                    {note.createdBy || brandName()}
+                  </Text>
+                  {note.creation_date && (
+                    <Text size='10px' c='dimmed' ml='auto' style={{ whiteSpace: 'nowrap' }}>
+                      {formatDateCO(note.creation_date, { month: 'short' })}
+                    </Text>
+                  )}
+                </Group>
+                <NoteBody text={note.note} />
+              </Box>
+            </Box>
+          );
+        })
+      ) : (
+        <Stack align='center' py='xl' gap={4}>
+          <Text size='sm' c='dimmed'>
+            No hay interacciones registradas
+          </Text>
+          <Text size='xs' c='dimmed'>
+            Sé el primero en añadir un comentario
+          </Text>
+        </Stack>
+      )}
+      <div ref={chatEndRef} />
+    </Stack>
+  );
+
+  const noteComposer = (
+    <Stack gap='xs'>
+      <Group align='flex-end' gap='sm' wrap='nowrap'>
+        <Textarea
+          placeholder='Escribe un mensaje…'
+          value={newNote}
+          onChange={(e) => setNewNote(e.target.value)}
+          minRows={2}
+          autosize
+          maxRows={4}
+          disabled={!userId || loadingUserId}
+          style={{ flex: 1 }}
+          styles={{
+            input: {
+              borderRadius: 10,
+              background: 'var(--app-surface-raised)',
+              borderColor: 'var(--app-border)',
+            },
+          }}
+        />
+        <ActionIcon
+          variant='filled'
+          color='blue'
+          size='lg'
+          radius='md'
+          onClick={handleAddNote}
+          disabled={!userId || loadingUserId || !newNote.trim()}
+          aria-label='Enviar mensaje'
+            data-testid='send-note'
+        >
+          <IconCheck size={18} />
+        </ActionIcon>
+      </Group>
+
+      <Checkbox
+        label='Notificar por correo'
+        size='xs'
+        checked={noteData.notificarPorCorreo}
+        onChange={(e) => {
+          const checked = e.currentTarget.checked;
+          setNoteData({
+            ...noteData,
+            notificarPorCorreo: checked,
+            correo: checked ? noteData.correo : '',
+          });
+          if (!checked) {
+            setSelectedNoteEmails([]);
+          }
+        }}
+      />
+
+      {noteData.notificarPorCorreo && (
+        <MultiSelect
+          placeholder='Destinatarios del correo…'
+          data={availableUsers}
+          value={selectedNoteEmails}
+          onChange={(values) => {
+            setSelectedNoteEmails(values);
+            setNoteData({
+              ...noteData,
+              correo: values.join('; '),
+            });
+          }}
+          searchable
+          clearable
+          nothingFoundMessage='No se encontraron usuarios'
+          disabled={loadingUsers}
+          size='xs'
+        />
+      )}
+
+      {(!userId || loadingUserId) && (
+        <Text size='xs' c='orange'>
+          {loadingUserId
+            ? 'Cargando información del usuario…'
+            : 'No se pudo identificar al usuario actual'}
+        </Text>
+      )}
+    </Stack>
+  );
+
+  const orionPanel = showOrionPanel && (
+    <OrionSignaturePanel
+      requestId={request?.id ?? Number(id)}
+      requestTitle={request?.subject}
+      initialDocuments={orionInitialDocuments}
+      createdByEmail={request?.requester_email}
+      requesterId={request?.id_requester != null ? String(request.id_requester) : null}
+      currentUserEmail={session?.user?.email ?? undefined}
+      currentUserId={
+        userId ||
+        (session?.user?.id != null ? String(session.user.id) : undefined)
+      }
+      participants={orionParticipants}
+      availableUsers={availableUsers}
+      currentUserName={session?.user?.name ?? undefined}
+      companyId={request?.id_company ?? null}
+      onDocumentsChange={handleOrionDocumentsChange}
+      workflowLocked={orionWorkflowLocked}
+      autoOpenFileId={deepLinkFileId}
+      autoOpenAction={deepLinkAction}
+      autoOpenFileName={autoOpenFile?.name || fallbackManageOrSignFile?.name || null}
+      autoOpenPdfUrl={deepLinkPdfUrl}
+      fromAuthorization={from === 'authorization'}
+    />
+  );
+
+  const closeForm = !isRequestResolved() && isEditing && canClose && (
+    <Stack>
+      <Select
+        label='Estado de la solicitud'
+        placeholder='Selecciona estado'
+        data={[
+          { value: '2', label: 'Resuelto' },
+          { value: '3', label: 'Cancelado' },
+          { value: '7', label: 'Devolver' },
+        ]}
+        value={resolutionData.estado}
+        onChange={(val) =>
+          setResolutionData({ ...resolutionData, estado: val || '' })
+        }
+        error={formErrors.estado}
+      />
+      <Checkbox
+        label='¿Notificar por correo electrónico a los usuarios?'
+        checked={resolutionData.notificarPorCorreo}
+        onChange={(e) => {
+          const checked = e.currentTarget.checked;
+          if (checked) {
+            const requesterEmail = request?.requester_email?.trim();
+            const defaultEmails = requesterEmail ? [requesterEmail] : [];
+            setSelectedEmails(defaultEmails);
+            setResolutionData({
+              ...resolutionData,
+              notificarPorCorreo: true,
+              correo: defaultEmails.join('; '),
+            });
+          } else {
+            setResolutionData({
+              ...resolutionData,
+              notificarPorCorreo: false,
+              correo: '',
+            });
+            setSelectedEmails([]);
+          }
+        }}
+        mb='sm'
+      />
+      {resolutionData.notificarPorCorreo && (
+        <MultiSelect
+          label='Correo electrónico de contacto'
+          placeholder='Buscar y seleccionar usuarios...'
+          data={availableUsers}
+          value={selectedEmails}
+          onChange={(values) => {
+            setSelectedEmails(values);
+            setResolutionData({
+              ...resolutionData,
+              correo: values.join('; '),
+            });
+          }}
+          searchable
+          clearable
+          nothingFoundMessage='No se encontraron usuarios'
+          error={formErrors.correo}
+          disabled={loadingUsers}
+        />
+      )}
+      <Textarea
+        label='Descripción de la resolución'
+        placeholder='Describe la resolución aplicada...'
+        value={resolutionData.resolucion}
+        onChange={(e) =>
+          setResolutionData({
+            ...resolutionData,
+            resolucion: e.currentTarget.value,
+          })
+        }
+        minRows={3}
+        error={formErrors.resolucion}
+      />
+    </Stack>
+  );
+
+  const vigilanceReport = (
+    <>
+      {/* Farmacovigilancia: the adverse event report organized by section (read-only web answers). */}
+      {isVigilanceModuleKey(request.module_key) && requestFormValues.length > 0 && (
+        <Card shadow='sm' p='lg' radius='md' withBorder mt='6'>
+          <Title order={3} mb='md' className='flex items-center gap-2'>
+            <IconTag size={20} />
+            {VIGILANCE_PROGRAMS[request.module_key].reportNoun}
+          </Title>
+          <PharmacovigilanceReportSheet
+            program={request.module_key}
+            values={requestFormValues
+              .filter((fv) => fv.field_type !== ORION_SIGNATURE_FIELD_TYPE)
+              .map((fv, i) => ({ label: fv.field_label, value: fv.option_label || fv.value_text, displayOrder: i }))}
+          />
+        </Card>
+      )}
+    </>
+  );
+
+  const relatedCard = (originRequest || derivedRequests.length > 0) && (
+    <Card shadow='sm' p='lg' radius='md' withBorder mt='6'>
+      <Title order={3} className='flex items-center gap-2' mb='xs'>
+        <IconSitemap size={20} />
+        Solicitudes relacionadas
+      </Title>
+      <Text size='sm' c='dimmed' mb='md'>
+        Despliega una solicitud para ver sus archivos. Solo se pueden ver o descargar; se
+        gestionan desde su propia solicitud.
+      </Text>
+      <Accordion
+        variant='separated'
+        radius='md'
+        multiple
+        onChange={(values) => values.forEach((v) => void fetchRelatedFiles(Number(v)))}
+      >
+        {originRequest && (
+          <>
+            <Text size='sm' fw={600} mb={6}>
+              Se desprende de
+            </Text>
+            {renderRelatedRequest(
+              originRequest,
+              originRequest.origin_task ? `Tarea «${originRequest.origin_task}»` : ''
+            )}
+          </>
+        )}
+        {derivedRequests.length > 0 && (
+          <>
+            <Text size='sm' fw={600} mb={6} mt={originRequest ? 'md' : 0}>
+              Solicitudes derivadas ({derivedRequests.length})
+            </Text>
+            {derivedRequests.map((d) =>
+              renderRelatedRequest(d, d.origin_task ? `Generada por la tarea «${d.origin_task}»` : '')
+            )}
+          </>
+        )}
+      </Accordion>
+    </Card>
+  );
+
+  const attachmentsCard = (
+            <Card shadow='sm' p='lg' radius='md' withBorder mt='6'>
+              <Group justify='space-between' align='center' mb='md' wrap='wrap'>
+                <Title order={3} className='flex items-center gap-2'>
+                  <IconEye size={20} />
+                  Archivos adjuntos
+                  {attachmentRows.length > 0 ? (
+                    <Text span size='sm' c='dimmed' fw={400}>
+                      ({attachmentRows.length})
+                    </Text>
+                  ) : null}
+                </Title>
+                {attachmentRows.length > 0 && !viewOnlyAttachments && (
+                  <Button
+                    size='xs'
+                    variant='light'
+                    color='blue'
+                    onClick={downloadAllFilesAsZip}
+                    disabled={loadingDownload}
+                  >
+                    Descargar todos
+                  </Button>
+                )}
+              </Group>
+
+              {attachmentRows.length > 0 && (
+                <ScrollArea.Autosize
+                  mah={{ base: 'none', sm: 560 }}
+                  offsetScrollbars
+                  type='auto'
+                  mb='md'
+                  className='doc-attachments-scroll'
+                >
+                  <Table
+                    className={showOrionPanel ? 'doc-table doc-table--orion' : 'doc-table'}
+                    horizontalSpacing='md'
+                    verticalSpacing='sm'
+                    highlightOnHover
+                    withTableBorder
+                    withColumnBorders={false}
+                    style={{ width: '100%' }}
+                  >
+                    <Table.Thead>
+                      <Table.Tr>
+                        {showOrionPanel ? (
+                          <>
+                            <Table.Th className='doc-col--secondary'>N.º</Table.Th>
+                            <Table.Th>Documento</Table.Th>
+                            <Table.Th className='doc-col--secondary'>Departamento</Table.Th>
+                            <Table.Th>Estado</Table.Th>
+                            <Table.Th className='doc-col--secondary'>Validadores / firmantes</Table.Th>
+                            <Table.Th className='doc-col--secondary'>Le toca a</Table.Th>
+                            <Table.Th>Acciones</Table.Th>
+                          </>
+                        ) : (
+                          <>
+                            <Table.Th>Documento</Table.Th>
+                            <Table.Th style={{ width: 140 }}>Abrir</Table.Th>
+                          </>
+                        )}
+                      </Table.Tr>
+                    </Table.Thead>
+                    <Table.Tbody>
+                      {nestDraftPdfRows(attachmentRows, (f: FolderFile) =>
+                        showOrionPanel && /\.pdf$/i.test(f.name)
+                          ? getOrionDocForFile(String(f.id), f.name).sourceDraftFileId
+                          : null
+                      ).map(({ file, rowNumber, nested }) => {
+                        const fileId = String(file.id);
+                        const openUrl =
+                          resolveAttachmentDownloadUrl(file) ?? file.webUrl ?? '#';
+                        const sizeLabel = [
+                          file.size ? formatFileSize(file.size) : null,
+                          file.lastModifiedDateTime
+                            ? new Date(file.lastModifiedDateTime).toLocaleString('es-CO', {
+                                dateStyle: 'short',
+                                timeStyle: 'short',
+                              })
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ');
+
+                        if (showOrionPanel && /\.pdf$/i.test(file.name)) {
+                          const orionState = getOrionDocForFile(fileId, file.name);
+                          const pdfUrl = resolveRequestPdfAccessUrl({
+                            requestId: request.id,
+                            fileId,
+                            state: orionState,
+                          });
+                          const orionLatest = resolveOrionPdfAccessUrl(orionState, null, {
+                            requestId: request.id,
+                            fileId,
+                          });
+                          return (
+                            <OrionAttachmentTableRow
+                              key={file.id}
+                              rowNumber={rowNumber}
+                              requestId={request.id}
+                              fileId={fileId}
+                              fileName={file.name}
+                              autogenerated={file.autogenerated}
+                              pdfUrl={pdfUrl}
+                              fileSizeLabel={sizeLabel}
+                              openUrl={orionLatest || openUrl}
+                              previewUrl={file.webUrl ?? null}
+                              autoOpenReview={
+                                orionActionParam === 'review' &&
+                                String(orionFileIdParam || '') === fileId
+                              }
+                              focusFromLink={
+                                from === 'authorization' &&
+                                Boolean(orionFileIdParam) &&
+                                String(orionFileIdParam) === fileId
+                              }
+                              processName={request?.process || request?.category || null}
+                              requesterName={request?.requester || null}
+                              currentUserEmail={session?.user?.email}
+                              currentUserId={
+                                session?.user?.id != null ? String(session.user.id) : null
+                              }
+                              createdByEmail={request?.requester_email}
+                              requesterId={
+                                request?.id_requester != null
+                                  ? String(request.id_requester)
+                                  : null
+                              }
+                              fallbackState={orionState}
+                              allDocuments={{
+                                ...orionInitialDocuments,
+                                ...orionDocuments,
+                              }}
+                              workflowLocked={orionWorkflowLocked}
+                              onDocumentsUpdate={handleOrionDocumentsChange}
+                              canDeleteAttachment={canDeleteAttachments}
+                              onDeleteAttachment={requestDeleteAttachment}
+                              testDeleteSlot={
+                                request.id ? (
+                                  <TestAttachmentDeleteButton
+                                    requestId={request.id}
+                                    fileId={String(file.id)}
+                                    fileName={file.name}
+                                    onDeleted={handleTestAttachmentDeleted}
+                                  />
+                                ) : null
+                              }
+                              nestedUnderWord={nested}
+                              forceSignerUi={(() => {
+                                const me = currentUserEmailNorm;
+                                if (!me) return false;
+                                if (allSlotsCompletedForEmail(orionState.signers, me)) return false;
+                                const pending = getCurrentPendingSigner(orionState.signers);
+                                const isMyTurn = Boolean(
+                                  pending &&
+                                    String(pending.email || '')
+                                      .trim()
+                                      .toLowerCase() === me
+                                );
+                                if (!isMyTurn) return false;
+                                const fileMatch =
+                                  !orionFileIdParam ||
+                                  String(orionFileIdParam) === String(fileId);
+                                return (
+                                  ((from === 'authorization' || orionActionParam === 'sign') &&
+                                    fileMatch) ||
+                                  isMyTurn
+                                );
+                              })()}
+                              versionsSlot={
+                                <OrionDocumentVersionsButton
+                                  state={orionState}
+                                  fileName={file.name}
+                                  canView={canViewOrionVersions}
+                                  fallbackOriginalUrl={
+                                    getFolderPdfDownloadUrl(file) || getFolderFileUrl(file) || null
+                                  }
+                                  requestId={request.id}
+                                  fileId={fileId}
+                                />
+                              }
+                            />
+                          );
+                        }
+
+                        if (showOrionPanel && isWordDraftFileName(file.name)) {
+                          return (
+                            <OrionDraftTableRow
+                              key={file.id}
+                              rowNumber={rowNumber}
+                              requestId={request.id}
+                              fileId={fileId}
+                              fileName={file.name}
+                              autogenerated={file.autogenerated}
+                              fileSizeLabel={sizeLabel}
+                              processName={request?.process || request?.category || null}
+                              requesterName={request?.requester || null}
+                              openUrl={openUrl}
+                              canDeleteAttachment={canDeleteAttachments}
+                              onDeleteAttachment={requestDeleteAttachment}
+                              testDeleteSlot={
+                                request.id ? (
+                                  <TestAttachmentDeleteButton
+                                    requestId={request.id}
+                                    fileId={String(file.id)}
+                                    fileName={file.name}
+                                    onDeleted={handleTestAttachmentDeleted}
+                                  />
+                                ) : null
+                              }
+                              autoOpenReview={
+                                orionActionParam === 'review' &&
+                                String(orionFileIdParam || '') === fileId
+                              }
+                              onConverted={async () => {
+                                // El PDF nuevo sale debajo del Word: adjuntos + estado de firma.
+                                await Promise.all([fetchFolderContents(), fetchFormValues(request.id)]);
+                                refreshAttachmentsAfterUpload();
+                              }}
+                            />
+                          );
+                        }
+
+                        return (
+                          <Table.Tr key={file.id}>
+                            {showOrionPanel ? (
+                              <>
+                                <Table.Td data-label='N.º'>
+                                  <Text size='sm' c='dimmed'>
+                                    {rowNumber}
+                                  </Text>
+                                </Table.Td>
+                                <Table.Td data-label='Documento'>
+                                  <Text size='sm' fw={700} lineClamp={2}>
+                                    {file.name}
+                                  </Text>
+                                  <AutogeneratedBadge info={file.autogenerated} />
+                                  {sizeLabel ? (
+                                    <Text size='xs' c='dimmed' mt={2}>
+                                      {sizeLabel}
+                                    </Text>
+                                  ) : null}
+                                </Table.Td>
+                                <Table.Td data-label='Departamento'>
+                                  <Text size='sm' lineClamp={2}>
+                                    {request?.process || request?.category || '—'}
+                                  </Text>
+                                </Table.Td>
+                                <Table.Td data-label='Estado'>
+                                  <Text size='sm' c='dimmed'>
+                                    —
+                                  </Text>
+                                </Table.Td>
+                                <Table.Td data-label='Firmantes'>
+                                  <Text size='sm' c='dimmed'>
+                                    —
+                                  </Text>
+                                </Table.Td>
+                                <Table.Td data-label='Responsable'>
+                                  {request?.requester ? (
+                                    <PersonLine name={request.requester} image={request.requester_image} />
+                                  ) : (
+                                    <Text size='sm'>—</Text>
+                                  )}
+                                </Table.Td>
+                                <Table.Td
+                                  data-label='Acciones'
+                                  style={{
+                                    borderLeft: '2px solid var(--mantine-color-blue-5)',
+                                  }}
+                                >
+                                  <Group gap={6} wrap='nowrap'>
+                                    {viewOnlyAttachments ? (
+                                      <ViewOnlyAttachmentButton fileName={file.name} src={buildSynerLinkAttachmentFileUrl({ requestId: request.id, fileId })} />
+                                    ) : (
+                                    <>
+    {file.webUrl ? (
+                                      <ViewOnlineButton
+                                        fileName={file.name}
+                                        href={file.webUrl}
+                                        inlineSrc={buildSynerLinkAttachmentFileUrl({
+                                          requestId: request.id,
+                                          fileId,
+                                        })}
+                                        webUrl={file.webUrl}
+                                        downloadUrl={openUrl}
+                                      />
+                                    ) : null}
+                                    <UnstyledButton
+                                      component='a'
+                                      href={openUrl}
+                                      target='_blank'
+                                      rel='noopener noreferrer'
+                                      style={{
+                                        fontSize: 13,
+                                        color: 'var(--mantine-color-blue-6)',
+                                        fontWeight: 600,
+                                      }}
+                                    >
+                                      Abrir
+                                    </UnstyledButton>
+                                    </>
+                                    )}
+                                    {canDeleteAttachments ? (
+                                      <Tooltip label='Eliminar adjunto'>
+                                        <ActionIcon
+                                          variant='subtle'
+                                          color='red'
+                                          size='sm'
+                                          aria-label={`Eliminar ${file.name}`}
+                                          onClick={() => requestDeleteAttachment(fileId, file.name)}
+                                        >
+                                          <IconTrash size={16} />
+                                        </ActionIcon>
+                                      </Tooltip>
+                                    ) : null}
+                                    {!file.fromOrionBag ? (
+                                      <TestAttachmentDeleteButton
+                                        requestId={request.id}
+                                        fileId={fileId}
+                                        fileName={file.name}
+                                        onDeleted={handleTestAttachmentDeleted}
+                                      />
+                                    ) : null}
+                                  </Group>
+                                </Table.Td>
+                              </>
+                            ) : (
+                              <>
+                                <Table.Td data-label='Documento'>
+                                  <Text size='sm' fw={600} lineClamp={2}>
+                                    {file.name}
+                                  </Text>
+                                  <AutogeneratedBadge info={file.autogenerated} />
+                                  {sizeLabel ? (
+                                    <Text size='xs' c='dimmed' mt={2}>
+                                      {sizeLabel}
+                                    </Text>
+                                  ) : null}
+                                </Table.Td>
+                                <Table.Td data-label='Abrir'>
+                                  <Group gap={6} wrap='nowrap'>
+                                  {viewOnlyAttachments ? (
+                                    <ViewOnlyAttachmentButton fileName={file.name} src={buildSynerLinkAttachmentFileUrl({ requestId: request.id, fileId })} />
+                                  ) : (
+                                  <>
+    {file.webUrl ? (
+                                    <ViewOnlineButton
+                                      fileName={file.name}
+                                      href={file.webUrl}
+                                      inlineSrc={buildSynerLinkAttachmentFileUrl({
+                                        requestId: request.id,
+                                        fileId,
+                                      })}
+                                      webUrl={file.webUrl}
+                                      downloadUrl={openUrl}
+                                    />
+                                  ) : null}
+                                  <UnstyledButton
+                                    component='a'
+                                    href={openUrl}
+                                    target='_blank'
+                                    rel='noopener noreferrer'
+                                    aria-label={`Abrir ${file.name}`}
+                                    style={{
+                                      fontSize: 13,
+                                      color: 'var(--mantine-color-blue-6)',
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    Abrir
+                                  </UnstyledButton>
+                                  </>
+                                  )}
+                                  {canDeleteAttachments ? (
+                                    <ActionIcon
+                                      variant='subtle'
+                                      color='red'
+                                      size='sm'
+                                      aria-label={`Eliminar ${file.name}`}
+                                      onClick={() => requestDeleteAttachment(fileId, file.name)}
+                                    >
+                                      <IconTrash size={16} />
+                                    </ActionIcon>
+                                  ) : null}
+                                  {!file.fromOrionBag ? (
+                                    <TestAttachmentDeleteButton
+                                      requestId={request.id}
+                                      fileId={fileId}
+                                      fileName={file.name}
+                                      onDeleted={handleTestAttachmentDeleted}
+                                    />
+                                  ) : null}
+                                  </Group>
+                                </Table.Td>
+                              </>
+                            )}
+                          </Table.Tr>
+                        );
+                      })}
+                    </Table.Tbody>
+                  </Table>
+                </ScrollArea.Autosize>
+              )}
+
+              {/* Tarea «Plantilla de documento» (modo revisar): generar / editar y emitir. */}
+              <DocTemplateTaskActions requestId={Number(request?.id) || null} onEmitted={refreshAttachmentsAfterUpload} />
+              <FileUpload
+                ticketId={request.id}
+                onFilesChange={handleFilesChange}
+                onUploadComplete={(uploaded) => {
+                  void addSystemNote('Se cargaron archivos a la solicitud.');
+                  if (uploaded.graphItem?.id) {
+                    const optimistic: FolderFile = {
+                      id: uploaded.graphItem.id,
+                      name: uploaded.graphItem.name || uploaded.file.name,
+                      size: uploaded.graphItem.size ?? uploaded.file.size,
+                      lastModifiedDateTime:
+                        uploaded.graphItem.lastModifiedDateTime || new Date().toISOString(),
+                      webUrl: uploaded.graphItem.webUrl || '',
+                      ...(uploaded.graphItem['@microsoft.graph.downloadUrl']
+                        ? {
+                            '@microsoft.graph.downloadUrl':
+                              uploaded.graphItem['@microsoft.graph.downloadUrl'],
+                          }
+                        : {}),
+                    };
+                    rememberPendingAttachment(request.id, optimistic);
+                    setFolderContents((prev) => {
+                      if (prev.some((f) => String(f.id) === String(optimistic.id))) return prev;
+                      return [...prev, optimistic];
+                    });
+                  }
+                  const fileName = uploaded.graphItem?.name || uploaded.file.name;
+                  void addSystemNote(`Documento adjunto: ${fileName}`);
+                  refreshAttachmentsAfterUpload();
+                  void triggerSapsendFiles(false);
+                }}
+                disabled={isRequestResolved()}
+                storagePath='SG'
+                entityType='Request'
+              />
+            </Card>
+  );
+
+  const updateAlert = updateMessage && (
+    <Alert
+      color={updateMessage.type === 'success' ? 'green' : 'red'}
+      mb='md'
+      icon={
+        updateMessage.type === 'success' ? (
+          <IconCheck size={16} />
+        ) : (
+          <IconAlertCircle size={16} />
+        )
+      }
+      style={{ whiteSpace: 'pre-line' }}
+    >
+      {updateMessage.text}
+    </Alert>
+  );
+
+  const dialogs = (
+    <>
+              <DeleteAttachmentModal
+                opened={pendingDelete != null}
+                fileName={pendingDelete?.fileName ?? null}
+                onClose={() => setPendingDelete(null)}
+                onConfirm={(justification) =>
+                  pendingDelete
+                    ? handleDeleteAttachment(pendingDelete.fileId, pendingDelete.fileName, justification)
+                    : Promise.resolve(false)
+                }
+              />
+
+              <Modal
+                opened={reopenModalOpened}
+                onClose={() => {
+                  if (!reopenSubmitting) setReopenModalOpened(false);
+                }}
+                title={
+                  <Text fw={600} size="lg">
+                    Reabrir solicitud #{request?.id}
+                  </Text>
+                }
+                centered
+              >
+                <Stack gap="md">
+                  <Text size="sm" c="dimmed">
+                    La solicitud volverá a estado &quot;En progreso&quot;. Indica el motivo de la
+                    reapertura; quedará registrado como nota.
+                  </Text>
+                  <Textarea
+                    label="Motivo de la reapertura"
+                    placeholder="Escribe el motivo..."
+                    autosize
+                    minRows={3}
+                    value={reopenReason}
+                    onChange={(e) => {
+                      setReopenReason(e.currentTarget.value);
+                      if (reopenError) setReopenError('');
+                    }}
+                    error={reopenError || undefined}
+                    withAsterisk
+                  />
+                  <Group justify="flex-end">
+                    <Button
+                      variant="outline"
+                      color="gray"
+                      onClick={() => setReopenModalOpened(false)}
+                      disabled={reopenSubmitting}
+                    >
+                      Cancelar
+                    </Button>
+                    <Button
+                      color="orange"
+                      leftSection={<IconArrowBackUp size={16} />}
+                      onClick={handleReopenRequest}
+                      loading={reopenSubmitting}
+                    >
+                      Reabrir
+                    </Button>
+                  </Group>
+                </Stack>
+              </Modal>
+
+              <Modal
+                opened={modalTasksOpened}
+                onClose={() => setModalTasksOpened(false)}
+                title={
+                  <Text fw={600} size="lg">
+                    Tareas Asignadas - Solicitud #{request?.id}
+                  </Text>
+                }
+                size="xl"
+                centered
+              >
+                {loadingTaskRG ? (
+                  <div className="text-center py-8">
+                    <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-600 mx-auto mb-4"></div>
+                    <Text>Cargando tareas...</Text>
+                  </div>
+                ) : taskRQ.length > 0 ? (
+      <ScrollArea.Autosize mah="65vh" offsetScrollbars>
+                    <Stack gap="md">
+                    {modalOrionByFile.length > 0 ? (
+                      <Stack gap="sm">
+                        <Text size="sm" fw={600}>
+                          Firmas por documento
+                        </Text>
+                        {modalOrionByFile.map((group) => {
+                          const firstTaskId = group.taskIds[0];
+                          const firstTask = taskRQ.find((t) => String(t.id) === String(firstTaskId));
+                          return (
+                            <Paper key={group.fileId} withBorder p="sm" radius="md">
+                              <Group justify="space-between" align="flex-start" wrap="nowrap" mb={8}>
+                                <Box style={{ flex: 1, minWidth: 0 }}>
+                                  <Text fw={600} lineClamp={1}>
+                                    Firma · {group.label}
+                                  </Text>
+                                  <Text size="xs" c="dimmed" mt={2}>
+                                    {group.completedSignTasks}/{group.totalSignTasks} firmas
+                                    {group.totalAuthTasks > 0
+                                      ? ` · ${group.completedAuthTasks}/${group.totalAuthTasks} autorizaciones`
+                                      : ''}
+                                  </Text>
+                                </Box>
+                                <Badge
+                                  color={group.allDone ? 'green' : 'blue'}
+                                  variant="light"
+                                  size="sm"
+                                >
+                                  {group.allDone ? 'Resuelto' : `${group.percent}%`}
+                                </Badge>
+                              </Group>
+                              <Progress
+                                value={group.percent}
+                                color={group.allDone ? 'green' : 'blue'}
+                                size="sm"
+                                radius="xl"
+                                mb={firstTask ? 8 : 0}
+                              />
+                              {firstTask ? (
+                                <Group justify="flex-end">
+                                  <ActionIcon
+                                    variant="subtle"
+                                    color="blue"
+                                    onClick={() => handleViewTask(firstTask)}
+                                    title="Ver tarea de firma"
+                                  >
+                                    <IconEye size={18} />
+                                  </ActionIcon>
+                                </Group>
+                              ) : null}
+                            </Paper>
+                          );
+                        })}
+                      </Stack>
+                    ) : null}
+
+                    {modalTimelineTasks.length > 0 ? (
+                    <Stack gap={0}>
+                    {modalTimelineTasks.map((task, index, arr) => {
+                        const isLast = index === arr.length - 1;
+                        const statusLower = task.status?.toLowerCase();
+                        const isResolved = task.id_status === 2 || statusLower === 'resuelto';
+                        const isCancelled = task.id_status === 3 || statusLower === 'cancelado';
+                        const isLocked = !!task.locked;
+                        const bulletColor = isResolved
+                          ? 'green'
+                          : isCancelled
+                          ? 'red'
+                          : isLocked
+                          ? 'gray'
+                          : 'blue';
+                        const fmtDate = (d?: string) =>
+                          formatDateCO(d, { month: 'short', fallback: 'N/A' });
+                        return (
+                          <Flex key={task.id} gap="md" align="stretch">
+                            <Flex direction="column" align="center" style={{ flexShrink: 0 }}>
+                              <ThemeIcon
+                                radius="xl"
+                                size={36}
+                                color={bulletColor}
+                                variant={isLocked ? 'light' : 'filled'}
+                              >
+                                {isResolved ? (
+                                  <IconCheck size={18} />
+                                ) : isCancelled ? (
+                                  <IconX size={18} />
+                                ) : isLocked ? (
+                                  <IconLock size={16} />
+                                ) : (
+                                  <Text fw={700} size="sm" c="white">
+                                    {index + 1}
+                                  </Text>
+                                )}
+                              </ThemeIcon>
+                              {!isLast && (
+                                <Box
+                                  style={{
+                                    flex: 1,
+                                    width: 2,
+                                    minHeight: 20,
+                                    backgroundColor: isResolved
+                                      ? 'var(--mantine-color-green-5)'
+                                      : 'var(--mantine-color-default-border)',
+                                  }}
+                                />
+                              )}
+                            </Flex>
+                            <Paper
+                              withBorder
+                              p="sm"
+                              radius="md"
+                              mb="sm"
+                              style={{ flex: 1, minWidth: 0, opacity: isLocked ? 0.75 : 1 }}
+                            >
+                              <Group justify="space-between" align="flex-start" wrap="nowrap">
+                                <Box style={{ flex: 1, minWidth: 0 }}>
+                                  <Group gap={8} mb={6}>
+                                    <Text fw={600}>{task.task}</Text>
+                                    <Badge
+                                      color={getStatusColorTask(task.status)}
+                                      size="sm"
+                                      styles={{
+                                        root: { maxWidth: 'unset' },
+                                        label: { overflow: 'visible' },
+                                      }}
+                                    >
+                                      {getStatusTask(task.status)}
+                                    </Badge>
+                                    <Badge
+                                      color={task.is_sequential ? 'grape' : 'gray'}
+                                      variant="light"
+                                      size="sm"
+                                    >
+                                      {task.is_sequential ? 'Secuencial' : 'Paralela'}
+                                    </Badge>
+                                    {isLocked && (
+                                      <Badge
+                                        color="orange"
+                                        variant="light"
+                                        size="sm"
+                                        leftSection={<IconLock size={12} />}
+                                      >
+                                        Bloqueada
+                                      </Badge>
+                                    )}
+                                    {!isResolved && !isCancelled && !isLocked && task.id ? <TaskReminderButton taskId={Number(task.id)} /> : null}
+                                  </Group>
+                                  <Group gap={6} align="center" mb={8} wrap="nowrap">
+                                    <Text size="sm" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
+                                      Asignado:
+                                    </Text>
+                                    {isResolved ? (
+                                      <PersonLine name={task.name} image={task.assigned_image} />
+                                    ) : (
+                                      <Select
+                                        leftSection={
+                                          <Avatar
+                                            size={18}
+                                            radius='xl'
+                                            src={task.assigned_image || null}
+                                            name={task.name || '?'}
+                                            color='initials'
+                                          />
+                                        }
+                                        data={assignableUsers}
+                                        value={task.id_assigned ? String(task.id_assigned) : null}
+                                        onChange={(value) => handleUpdateTaskAssigned(task.id, value)}
+                                        searchable
+                                        allowDeselect={false}
+                                        disabled={updatingAssigneeId === task.id}
+                                        size="xs"
+                                        comboboxProps={{ withinPortal: true }}
+                                        style={{ minWidth: 220 }}
+                                      />
+                                    )}
+                                  </Group>
+                                  <Group gap="lg">
+                                    <Text size="xs" c="dimmed">
+                                      Inicio: {fmtDate(task.start_date)}
+                                    </Text>
+                                    <Text size="xs" c="dimmed">
+                                      Fin: {fmtDate(task.end_date)}
+                                    </Text>
+                                  </Group>
+                                  {task.resolution && (
+                                    <Text size="sm" mt={6}>
+                                      <Text span fw={500}>
+                                        Resolución:{' '}
+                                      </Text>
+                                      {task.resolution}
+                                    </Text>
+                                  )}
+                                  {isLocked && (
+                                    <Group gap={4} mt={8} wrap="nowrap">
+                                      <IconLock size={13} color="var(--mantine-color-orange-6)" />
+                                      <Text size="xs" c="orange">
+                                        Esperando que se resuelva la tarea anterior.
+                                      </Text>
+                                    </Group>
+                                  )}
+                                </Box>
+                                <ActionIcon
+                                  variant="subtle"
+                                  color="blue"
+                                  onClick={() => handleViewTask(task)}
+                                  disabled={isLocked}
+                                  title={
+                                    isLocked
+                                      ? 'Bloqueada: primero debe resolverse la tarea anterior'
+                                      : 'Ver / resolver tarea'
+                                  }
+                                  style={{ flexShrink: 0 }}
+                                >
+                                  <IconEye size={18} />
+                                </ActionIcon>
+                              </Group>
+                            </Paper>
+                          </Flex>
+                        );
+                      })}
+                    </Stack>
+                    ) : null}
+
+                    {modalOrionByFile.length === 0 && modalTimelineTasks.length === 0 ? (
+                      <Text c="dimmed" ta="center">
+                        No hay tareas para mostrar
+                      </Text>
+                    ) : null}
+                    </Stack>
+                  </ScrollArea.Autosize>
+                ) : (
+                  <div className="text-center py-8">
+                    <Text color="gray">No hay tareas asignadas a esta solicitud</Text>
+                  </div>
+                )}
+              </Modal>
+    </>
+  );
+
+  /** Field being changed: the same control and buttons in both layouts. */
+  const fieldEditor = (fv: (typeof requestFormValues)[number]) => (
+    <Stack gap={fv.field_type === TABLE_FIELD_TYPE ? 'sm' : 'xs'} mt={fv.field_type === TABLE_FIELD_TYPE || phone ? 0 : 4}>
+      {fv.field_type === TABLE_FIELD_TYPE ? (
+        <TableFieldInput
+          label={fv.field_label}
+          required={false}
+          columns={parseTableConfig(fv.config_json).columns}
+          rows={editingTableRows}
+          onChange={setEditingTableRows}
+          companyId={request?.id_company}
+          cards={phone === true}
+        />
+      ) : fv.field_type === 'select' ? (
+        <Select
+          data={(fv.options || []).map((o) => ({
+            value: String(o.id),
+            label: o.option_label,
+          }))}
+          value={editingValue || null}
+          onChange={(v) => setEditingValue(v || '')}
+          searchable
+          clearable
+          placeholder='Seleccione una opción'
+          aria-label={fv.field_label}
+          size={phone ? 'md' : undefined}
+        />
+      ) : (
+        <TextInput
+          type={fv.field_type === 'number' ? 'number' : fv.field_type === 'date' ? 'date' : 'text'}
+          value={editingValue}
+          onChange={(e) => setEditingValue(e.target.value)}
+          aria-label={fv.field_label}
+          size={phone ? 'md' : undefined}
+        />
+      )}
+      <Group justify='flex-end' gap='xs'>
+        <Button variant='outline' size={phone ? 'md' : 'xs'} onClick={cancelEditingField} disabled={savingFieldValue}>
+          Cancelar
+        </Button>
+        <Button
+          size={phone ? 'md' : 'xs'}
+          leftSection={<IconCheck size={14} />}
+          loading={savingFieldValue}
+          onClick={() => saveFieldValue(fv)}
+        >
+          Guardar
+        </Button>
+      </Group>
+    </Stack>
+  );
+
+  const answers = requestFormValues.filter((fv) => fv.field_type !== ORION_SIGNATURE_FIELD_TYPE);
+  const editedField = answers.find((fv) => fv.id_form_field != null && fv.id_form_field === editingFieldId);
+  const statusId = Number(request.id_status_case ?? request.status_req);
+  const canReopen =
+    statusId === RETURNED_STATUS_ID && !loadingPermissions && (canEdit || String(request.id_requester ?? '') === String(userId ?? ''));
+  const myTask = myOpenTask(modalBusinessTasks, userId);
+  const turn: DetailTurn | null = pendingAuthorization
+    ? { kind: 'authorize', since: pendingAuthorization.since }
+    : userIsCurrentOrionSigner
+      ? { kind: 'sign' }
+      : myTask
+        ? { kind: 'task', name: myTask.task, since: arrivalOf(myTask, modalBusinessTasks, request.created_at) }
+        : null;
+  const returned = returnNoteOf(notes);
+  const startClosing = (state: string) => {
+    setResolutionData({ ...resolutionData, estado: state }); // english-check-ignore: legacy state field
+    handleStartEditing();
+  };
+  const openReopen = () => {
+    setReopenReason('');
+    setReopenError('');
+    setReopenModalOpened(true);
+  };
+  const isPayment = request.process === 'Solicitud de Pago';
+
+  if (phone) {
+    return (
+      <OrionSignatureProvider>
+        <RequestDetailPhone
+          requestId={Number(request.id)}
+          nav={{ kind: 'request', id: Number(request.id) }}
+          company={request.company}
+          consecutive={request.consecutive}
+          title={request.subject}
+          position={positionOf({
+            statusId,
+            statusName: request.status,
+            flow: requestFlows[Number(request.id)],
+            tasks: modalBusinessTasks,
+            createdAt: request.created_at,
+            handler: request.user ?? null,
+            requester: request.requester,
+            turn,
+            canReopen,
+            returned,
+            closedBy: request.executor_final,
+            closedAt: request.date_resolution ?? null,
+          })}
+          reason={
+            statusId === RETURNED_STATUS_ID && returned
+              ? { label: 'Motivo', text: returned.reason }
+              : request.resolution?.trim()
+                ? { label: 'Resolución', text: request.resolution }
+                : null
+          }
+          alerts={
+            (updateMessage && !isEditing) || request.sapsend_status ? (
+              <>
+                {!isEditing && updateAlert}
+                {renderSapsendStatus()}
+              </>
+            ) : null
+          }
+          options={
+            <>
+              {(isAssignedTo(request, userId) || isDocumentPreparer) && (
+                <Menu.Item
+                  leftSection={<IconTicket size={20} aria-hidden />}
+                  onClick={() => {
+                    setModalTasksOpened(true);
+                    fetchTasksRG(request.id);
+                  }}
+                >
+                  Tareas y responsables
+                </Menu.Item>
+              )}
+              {attachmentRows.length > 0 && !viewOnlyAttachments && (
+                <Menu.Item leftSection={<IconDownload size={20} aria-hidden />} disabled={loadingDownload} onClick={downloadAllFilesAsZip}>
+                  Descargar todos los archivos
+                </Menu.Item>
+              )}
+              {canClose && !isRequestResolved() && !loadingPermissions && (
+                <>
+                  <Menu.Divider />
+                  <Menu.Item leftSection={<IconCheck size={20} aria-hidden />} onClick={() => startClosing('2')}>
+                    Resolver solicitud
+                  </Menu.Item>
+                  <Menu.Item leftSection={<IconArrowBackUp size={20} aria-hidden />} onClick={() => startClosing('7')}>
+                    Devolver
+                  </Menu.Item>
+                  <Menu.Item leftSection={<IconX size={20} aria-hidden />} color='red' onClick={() => startClosing('3')}>
+                    Cancelar solicitud
+                  </Menu.Item>
+                </>
+              )}
+            </>
+          }
+          fileCount={attachmentRows.length}
+          notes={notes}
+          noteCount={interactionItems.length}
+          conversation={noteItems}
+          composer={noteComposer}
+          description={request.description}
+          underDescription={
+            <Group mt='xs'>
+              <AiSummarizeButton request={request} notes={notes} tasks={taskRQ} />
+              <CorreoHiloVinculado requestId={id} />
+            </Group>
+          }
+          facts={
+            isVigilanceModuleKey(request.module_key) ? null : (
+              <RequestFacts
+                answers={answers}
+                canEdit={(answer) => {
+                  const fv = answers.find((x) => x.id_form_field === answer.id_form_field);
+                  return Boolean(fv?.editable) && !isRequestResolved() && !fv?.locked;
+                }}
+                onEdit={(answer) => {
+                  const fv = answers.find((x) => x.id_form_field === answer.id_form_field);
+                  if (fv) startEditingField(fv);
+                }}
+                before={isPayment && <Fact label='Fecha estimada de pago'>{formatEstimatedPaymentDate(request.company, request.created_at)}</Fact>}
+              />
+            )
+          }
+          panels={
+            <>
+              {typePanels}
+              {vigilanceReport}
+            </>
+          }
+          files={
+            <>
+              {orionPanel}
+              {attachmentsCard}
+            </>
+          }
+          related={relatedCard}
+          moreFacts={
+            <>
+              <Fact label='Solicitante'>{request.requester || '—'}</Fact>
+              <Fact label='Asignado a'>{request.user || '—'}</Fact>
+              <Fact label='Creada'>{formatDateCO(request.created_at)}</Fact>
+              <Fact label='Categoría'>{request.category || '—'}</Fact>
+              <Fact label='Proceso'>{request.process || '—'}</Fact>
+              <Fact label='Empresa'>{request.company}</Fact>
+            </>
+          }
+          editor={editedField ? { label: editedField.field_label, content: fieldEditor(editedField), onClose: cancelEditingField } : null}
+          form={
+            isEditing
+              ? {
+                  title: resolutionData.estado === '7' ? 'Devolver solicitud' : resolutionData.estado === '3' ? 'Cancelar solicitud' : 'Resolver solicitud', // english-check-ignore: legacy state field
+                  content: (
+                    <>
+                      {closeForm}
+                      <Stack mt='md'>
+                        {updateAlert}
+                        <Button color='green' size='md' onClick={handleUpdateRequest} leftSection={<IconCheck size={16} />} loading={isUpdating}>
+                          Guardar Cambios
+                        </Button>
+                        <Button variant='outline' color='gray' size='md' onClick={handleCancelEditing}>
+                          Cancelar
+                        </Button>
+                      </Stack>
+                    </>
+                  ),
+                  onClose: handleCancelEditing,
+                }
+              : null
+          }
+          primary={
+            canReopen
+              ? { label: 'Reabrir solicitud', onClick: openReopen }
+              : pendingAuthorization
+                ? { label: 'Ir a autorizar', onClick: () => router.push(authorizationHref(Number(request.id), pendingAuthorization.taskId)) }
+                : myTask
+                  ? { label: 'Resolver tarea', onClick: () => handleViewTask(myTask) }
+                  : null
+          }
+          canAttach={!isRequestResolved()}
+        />
+        {dialogs}
+      </OrionSignatureProvider>
+    );
+  }
+
   return (
     <OrionSignatureProvider>
     <div className='app-canvas'>
@@ -2563,18 +3971,7 @@ function ViewRequestPage() {
           <RequestListNavigator kind='request' id={Number(request.id)} />
         </Card>
 
-        {/* Ventas: oferta en SAP (datos, cupo y cartera, mapa de relaciones y líneas), encima de la información de la solicitud. */}
-        <SalesOfferDetail requestId={request.id} mb='lg' />
-        <PriceUpdateDetail requestId={request.id} mb='lg' />
-
-        {/* Compras: solicitud de compra en SAP (datos, anexos, trazabilidad, historial y líneas), a todo el ancho como Ventas. */}
-        <PurchaseRequestDetail requestId={request.id} mb='lg' />
-
-        {/* Pharmacovigilance: case status, emails and case history inside the request. */}
-        {isVigilanceModuleKey(request.module_key) && (
-          <PharmacovigilanceCasePanel requestId={request.id} mb='lg' onEventsLoaded={handleCaseEvents} />
-        )}
-
+        {typePanels}
         {/* Execution history: every step of the flow, including what the AI agents did and decided. */}
         <div className='mb-6'>
           <ExecutionHistoryCard requestId={request.id} />
@@ -2607,223 +4004,15 @@ function ViewRequestPage() {
                   viewport: { paddingRight: 4 },
                 }}
               >
-                <Stack gap='sm' py={4}>
-                  {interactionItems.length > 0 ? (
-                    interactionItems.map((item) => {
-                      if (item.kind === 'email') {
-                        const ev = item.event;
-                        const incoming = ev.type === 'email_in';
-                        return (
-                          <Box
-                            key={`case-email-${ev.id}`}
-                            style={{ display: 'flex', justifyContent: incoming ? 'flex-start' : 'flex-end' }}
-                          >
-                            <Box
-                              maw='85%'
-                              px='sm'
-                              py='xs'
-                              style={{
-                                borderRadius: 14,
-                                background: 'color-mix(in srgb, var(--mantine-color-blue-6) 10%, var(--app-surface))',
-                                border: '1px solid color-mix(in srgb, var(--mantine-color-blue-6) 35%, var(--app-border))',
-                              }}
-                            >
-                              <Group gap={8} mb={4} wrap='nowrap'>
-                                <ThemeIcon size={24} radius='xl' color='blue' variant='light'>
-                                  {incoming ? <IconInbox size={14} /> : <IconMailForward size={14} />}
-                                </ThemeIcon>
-                                <Text size='xs' fw={600} lineClamp={1}>
-                                  {eventTitle(ev)}
-                                </Text>
-                                <Text size='10px' c='dimmed' ml='auto' style={{ whiteSpace: 'nowrap' }}>
-                                  {formatDateCO(ev.createdAt, { month: 'short' })}
-                                </Text>
-                              </Group>
-                              <Text size='xs' c='dimmed'>
-                                {ev.createdByName || 'Sistema'}
-                                {ev.emailTo ? ` · ${incoming ? 'De' : 'Para'}: ${ev.emailTo}` : ''}
-                              </Text>
-                              {ev.emailSubject && (
-                                <Text size='xs' fw={600} mt={2}>
-                                  Asunto: {ev.emailSubject}
-                                </Text>
-                              )}
-                              {ev.message && (
-                                <Text size='sm' mt={4} className='whitespace-pre-line' style={{ lineHeight: 1.5 }}>
-                                  {ev.message}
-                                </Text>
-                              )}
-                            </Box>
-                          </Box>
-                        );
-                      }
-                      const note = item.note;
-                      const isCurrentUser = note.createdBy === userName;
-                      return (
-                        <Box
-                          key={note.id_note}
-                          style={{
-                            display: 'flex',
-                            justifyContent: isCurrentUser ? 'flex-end' : 'flex-start',
-                          }}
-                        >
-                          <Box
-                            maw='85%'
-                            px='sm'
-                            py='xs'
-                            style={{
-                              borderRadius: 14,
-                              borderBottomRightRadius: isCurrentUser ? 4 : 14,
-                              borderBottomLeftRadius: isCurrentUser ? 14 : 4,
-                              background: isCurrentUser
-                                ? 'color-mix(in srgb, var(--app-accent) 16%, var(--app-surface))'
-                                : 'var(--app-surface-raised)',
-                              border: '1px solid var(--app-border)',
-                            }}
-                          >
-                            <Group gap={8} mb={6} wrap='nowrap'>
-                              <Avatar
-                                size={24}
-                                radius='xl'
-                                src={note.createdByImage || null}
-                                name={note.createdBy || brandName()}
-                                color='initials'
-                                data-testid='note-author-avatar'
-                              />
-                              <Text size='xs' fw={600} lineClamp={1}>
-                                {note.createdBy || brandName()}
-                              </Text>
-                              {note.creation_date && (
-                                <Text size='10px' c='dimmed' ml='auto' style={{ whiteSpace: 'nowrap' }}>
-                                  {formatDateCO(note.creation_date, { month: 'short' })}
-                                </Text>
-                              )}
-                            </Group>
-                            <NoteBody text={note.note} />
-                          </Box>
-                        </Box>
-                      );
-                    })
-                  ) : (
-                    <Stack align='center' py='xl' gap={4}>
-                      <Text size='sm' c='dimmed'>
-                        No hay interacciones registradas
-                      </Text>
-                      <Text size='xs' c='dimmed'>
-                        Sé el primero en añadir un comentario
-                      </Text>
-                    </Stack>
-                  )}
-                  <div ref={chatEndRef} />
-                </Stack>
+                {noteItems}
               </ScrollArea>
 
               <Divider mb='sm' color='var(--app-border)' />
 
-              <Stack gap='xs'>
-                <Group align='flex-end' gap='sm' wrap='nowrap'>
-                  <Textarea
-                    placeholder='Escribe un mensaje…'
-                    value={newNote}
-                    onChange={(e) => setNewNote(e.target.value)}
-                    minRows={2}
-                    autosize
-                    maxRows={4}
-                    disabled={!userId || loadingUserId}
-                    style={{ flex: 1 }}
-                    styles={{
-                      input: {
-                        borderRadius: 10,
-                        background: 'var(--app-surface-raised)',
-                        borderColor: 'var(--app-border)',
-                      },
-                    }}
-                  />
-                  <ActionIcon
-                    variant='filled'
-                    color='blue'
-                    size='lg'
-                    radius='md'
-                    onClick={handleAddNote}
-                    disabled={!userId || loadingUserId || !newNote.trim()}
-                    aria-label='Enviar mensaje'
-                  >
-                    <IconCheck size={18} />
-                  </ActionIcon>
-                </Group>
-
-                <Checkbox
-                  label='Notificar por correo'
-                  size='xs'
-                  checked={noteData.notificarPorCorreo}
-                  onChange={(e) => {
-                    const checked = e.currentTarget.checked;
-                    setNoteData({
-                      ...noteData,
-                      notificarPorCorreo: checked,
-                      correo: checked ? noteData.correo : '',
-                    });
-                    if (!checked) {
-                      setSelectedNoteEmails([]);
-                    }
-                  }}
-                />
-
-                {noteData.notificarPorCorreo && (
-                  <MultiSelect
-                    placeholder='Destinatarios del correo…'
-                    data={availableUsers}
-                    value={selectedNoteEmails}
-                    onChange={(values) => {
-                      setSelectedNoteEmails(values);
-                      setNoteData({
-                        ...noteData,
-                        correo: values.join('; '),
-                      });
-                    }}
-                    searchable
-                    clearable
-                    nothingFoundMessage='No se encontraron usuarios'
-                    disabled={loadingUsers}
-                    size='xs'
-                  />
-                )}
-
-                {(!userId || loadingUserId) && (
-                  <Text size='xs' c='orange'>
-                    {loadingUserId
-                      ? 'Cargando información del usuario…'
-                      : 'No se pudo identificar al usuario actual'}
-                  </Text>
-                )}
-              </Stack>
+              {noteComposer}
             </Card>
 
-            {showOrionPanel && (
-              <OrionSignaturePanel
-                requestId={request?.id ?? Number(id)}
-                requestTitle={request?.subject}
-                initialDocuments={orionInitialDocuments}
-                createdByEmail={request?.requester_email}
-                requesterId={request?.id_requester != null ? String(request.id_requester) : null}
-                currentUserEmail={session?.user?.email ?? undefined}
-                currentUserId={
-                  userId ||
-                  (session?.user?.id != null ? String(session.user.id) : undefined)
-                }
-                participants={orionParticipants}
-                availableUsers={availableUsers}
-                currentUserName={session?.user?.name ?? undefined}
-                companyId={request?.id_company ?? null}
-                onDocumentsChange={handleOrionDocumentsChange}
-                workflowLocked={orionWorkflowLocked}
-                autoOpenFileId={deepLinkFileId}
-                autoOpenAction={deepLinkAction}
-                autoOpenFileName={autoOpenFile?.name || fallbackManageOrSignFile?.name || null}
-                autoOpenPdfUrl={deepLinkPdfUrl}
-                fromAuthorization={from === 'authorization'}
-              />
-            )}
+            {orionPanel}
           </div>
 
           <div className='w-full lg:w-150 order-1 lg:order-2'>
@@ -3030,104 +4219,14 @@ function ViewRequestPage() {
                     </Title>
                   </Group>
 
-                  {!isRequestResolved() && isEditing && canClose && (
-                    <Stack>
-                      <Select
-                        label='Estado de la solicitud'
-                        placeholder='Selecciona estado'
-                        data={[
-                          { value: '2', label: 'Resuelto' },
-                          { value: '3', label: 'Cancelado' },
-                          { value: '7', label: 'Devolver' },
-                        ]}
-                        value={resolutionData.estado}
-                        onChange={(val) =>
-                          setResolutionData({ ...resolutionData, estado: val || '' })
-                        }
-                        error={formErrors.estado}
-                      />
-                      <Checkbox
-                        label='¿Notificar por correo electrónico a los usuarios?'
-                        checked={resolutionData.notificarPorCorreo}
-                        onChange={(e) => {
-                          const checked = e.currentTarget.checked;
-                          if (checked) {
-                            const requesterEmail = request?.requester_email?.trim();
-                            const defaultEmails = requesterEmail ? [requesterEmail] : [];
-                            setSelectedEmails(defaultEmails);
-                            setResolutionData({
-                              ...resolutionData,
-                              notificarPorCorreo: true,
-                              correo: defaultEmails.join('; '),
-                            });
-                          } else {
-                            setResolutionData({
-                              ...resolutionData,
-                              notificarPorCorreo: false,
-                              correo: '',
-                            });
-                            setSelectedEmails([]);
-                          }
-                        }}
-                        mb='sm'
-                      />
-                      {resolutionData.notificarPorCorreo && (
-                        <MultiSelect
-                          label='Correo electrónico de contacto'
-                          placeholder='Buscar y seleccionar usuarios...'
-                          data={availableUsers}
-                          value={selectedEmails}
-                          onChange={(values) => {
-                            setSelectedEmails(values);
-                            setResolutionData({
-                              ...resolutionData,
-                              correo: values.join('; '),
-                            });
-                          }}
-                          searchable
-                          clearable
-                          nothingFoundMessage='No se encontraron usuarios'
-                          error={formErrors.correo}
-                          disabled={loadingUsers}
-                        />
-                      )}
-                      <Textarea
-                        label='Descripción de la resolución'
-                        placeholder='Describe la resolución aplicada...'
-                        value={resolutionData.resolucion}
-                        onChange={(e) =>
-                          setResolutionData({
-                            ...resolutionData,
-                            resolucion: e.currentTarget.value,
-                          })
-                        }
-                        minRows={3}
-                        error={formErrors.resolucion}
-                      />
-                    </Stack>
-                  )}
+                  {closeForm}
                 </div>
               </Stack>
             </Card>
           </div>
         </div>
 
-        {/* Farmacovigilancia: the adverse event report organized by section (read-only web answers). */}
-        {isVigilanceModuleKey(request.module_key) && requestFormValues.length > 0 && (
-          <Card shadow='sm' p='lg' radius='md' withBorder mt='6'>
-            <Title order={3} mb='md' className='flex items-center gap-2'>
-              <IconTag size={20} />
-              {VIGILANCE_PROGRAMS[request.module_key].reportNoun}
-            </Title>
-            <PharmacovigilanceReportSheet
-              program={request.module_key}
-              values={requestFormValues
-                .filter((fv) => fv.field_type !== ORION_SIGNATURE_FIELD_TYPE)
-                .map((fv, i) => ({ label: fv.field_label, value: fv.option_label || fv.value_text, displayOrder: i }))}
-            />
-          </Card>
-        )}
-
+        {vigilanceReport}
         {!isVigilanceModuleKey(request.module_key) &&
           requestFormValues.filter((fv) => fv.field_type !== ORION_SIGNATURE_FIELD_TYPE).length > 0 && (
           <Card shadow='sm' p='lg' radius='md' withBorder mt='6'>
@@ -3158,27 +4257,6 @@ function ViewRequestPage() {
                     </Badge>
                   </Tooltip>
                 ) : null;
-                const editActions = (
-                  <Group justify='flex-end' gap='xs'>
-                    <Button
-                      variant='outline'
-                      size='xs'
-                      onClick={cancelEditingField}
-                      disabled={savingFieldValue}
-                    >
-                      Cancelar
-                    </Button>
-                    <Button
-                      size='xs'
-                      leftSection={<IconCheck size={14} />}
-                      loading={savingFieldValue}
-                      onClick={() => saveFieldValue(fv)}
-                    >
-                      Guardar
-                    </Button>
-                  </Group>
-                );
-
                 if (fv.field_type === TABLE_FIELD_TYPE) {
                   const columns = parseTableConfig(fv.config_json).columns;
                   const rows = parseTableValue(fv.value_text).rows;
@@ -3204,17 +4282,7 @@ function ViewRequestPage() {
                           </Group>
                         </Group>
                         {isEditingThis ? (
-                          <Stack gap='sm'>
-                            <TableFieldInput
-                              label={fv.field_label}
-                              required={false}
-                              columns={columns}
-                              rows={editingTableRows}
-                              onChange={setEditingTableRows}
-                              companyId={request?.id_company}
-                            />
-                            {editActions}
-                          </Stack>
+                          fieldEditor(fv)
                         ) : columns.length === 0 || rows.length === 0 ? (
                           <Text size='sm' c='dimmed'>
                             Sin datos.
@@ -3263,34 +4331,7 @@ function ViewRequestPage() {
                         </Group>
                       </Group>
                       {isEditingThis ? (
-                        <Stack gap='xs' mt={4}>
-                          {fv.field_type === 'select' ? (
-                            <Select
-                              data={(fv.options || []).map((o) => ({
-                                value: String(o.id),
-                                label: o.option_label,
-                              }))}
-                              value={editingValue || null}
-                              onChange={(v) => setEditingValue(v || '')}
-                              searchable
-                              clearable
-                              placeholder='Seleccione una opción'
-                            />
-                          ) : (
-                            <TextInput
-                              type={
-                                fv.field_type === 'number'
-                                  ? 'number'
-                                  : fv.field_type === 'date'
-                                    ? 'date'
-                                    : 'text'
-                              }
-                              value={editingValue}
-                              onChange={(e) => setEditingValue(e.target.value)}
-                            />
-                          )}
-                          {editActions}
-                        </Stack>
+                        fieldEditor(fv)
                       ) : (
                         <Text size='md' fw={600} mt={4}>
                           {fv.option_label || fv.value_text || '—'}
@@ -3304,507 +4345,10 @@ function ViewRequestPage() {
           </Card>
         )}
 
-        {(originRequest || derivedRequests.length > 0) && (
-          <Card shadow='sm' p='lg' radius='md' withBorder mt='6'>
-            <Title order={3} className='flex items-center gap-2' mb='xs'>
-              <IconSitemap size={20} />
-              Solicitudes relacionadas
-            </Title>
-            <Text size='sm' c='dimmed' mb='md'>
-              Despliega una solicitud para ver sus archivos. Solo se pueden ver o descargar; se
-              gestionan desde su propia solicitud.
-            </Text>
-            <Accordion
-              variant='separated'
-              radius='md'
-              multiple
-              onChange={(values) => values.forEach((v) => void fetchRelatedFiles(Number(v)))}
-            >
-              {originRequest && (
-                <>
-                  <Text size='sm' fw={600} mb={6}>
-                    Se desprende de
-                  </Text>
-                  {renderRelatedRequest(
-                    originRequest,
-                    originRequest.origin_task ? `Tarea «${originRequest.origin_task}»` : ''
-                  )}
-                </>
-              )}
-              {derivedRequests.length > 0 && (
-                <>
-                  <Text size='sm' fw={600} mb={6} mt={originRequest ? 'md' : 0}>
-                    Solicitudes derivadas ({derivedRequests.length})
-                  </Text>
-                  {derivedRequests.map((d) =>
-                    renderRelatedRequest(d, d.origin_task ? `Generada por la tarea «${d.origin_task}»` : '')
-                  )}
-                </>
-              )}
-            </Accordion>
-          </Card>
-        )}
-
+        {relatedCard}
+        {attachmentsCard}
         <Card shadow='sm' p='lg' radius='md' withBorder mt='6'>
-          <Group justify='space-between' align='center' mb='md' wrap='wrap'>
-            <Title order={3} className='flex items-center gap-2'>
-              <IconEye size={20} />
-              Archivos adjuntos
-              {attachmentRows.length > 0 ? (
-                <Text span size='sm' c='dimmed' fw={400}>
-                  ({attachmentRows.length})
-                </Text>
-              ) : null}
-            </Title>
-            {attachmentRows.length > 0 && !viewOnlyAttachments && (
-              <Button
-                size='xs'
-                variant='light'
-                color='blue'
-                onClick={downloadAllFilesAsZip}
-                disabled={loadingDownload}
-              >
-                Descargar todos
-              </Button>
-            )}
-          </Group>
-
-          {attachmentRows.length > 0 && (
-            <ScrollArea.Autosize
-              mah={{ base: 'none', sm: 560 }}
-              offsetScrollbars
-              type='auto'
-              mb='md'
-              className='doc-attachments-scroll'
-            >
-              <Table
-                className={showOrionPanel ? 'doc-table doc-table--orion' : 'doc-table'}
-                horizontalSpacing='md'
-                verticalSpacing='sm'
-                highlightOnHover
-                withTableBorder
-                withColumnBorders={false}
-                style={{ width: '100%' }}
-              >
-                <Table.Thead>
-                  <Table.Tr>
-                    {showOrionPanel ? (
-                      <>
-                        <Table.Th className='doc-col--secondary'>N.º</Table.Th>
-                        <Table.Th>Documento</Table.Th>
-                        <Table.Th className='doc-col--secondary'>Departamento</Table.Th>
-                        <Table.Th>Estado</Table.Th>
-                        <Table.Th className='doc-col--secondary'>Validadores / firmantes</Table.Th>
-                        <Table.Th className='doc-col--secondary'>Le toca a</Table.Th>
-                        <Table.Th>Acciones</Table.Th>
-                      </>
-                    ) : (
-                      <>
-                        <Table.Th>Documento</Table.Th>
-                        <Table.Th style={{ width: 140 }}>Abrir</Table.Th>
-                      </>
-                    )}
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {nestDraftPdfRows(attachmentRows, (f: FolderFile) =>
-                    showOrionPanel && /\.pdf$/i.test(f.name)
-                      ? getOrionDocForFile(String(f.id), f.name).sourceDraftFileId
-                      : null
-                  ).map(({ file, rowNumber, nested }) => {
-                    const fileId = String(file.id);
-                    const openUrl =
-                      resolveAttachmentDownloadUrl(file) ?? file.webUrl ?? '#';
-                    const sizeLabel = [
-                      file.size ? formatFileSize(file.size) : null,
-                      file.lastModifiedDateTime
-                        ? new Date(file.lastModifiedDateTime).toLocaleString('es-CO', {
-                            dateStyle: 'short',
-                            timeStyle: 'short',
-                          })
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ');
-
-                    if (showOrionPanel && /\.pdf$/i.test(file.name)) {
-                      const orionState = getOrionDocForFile(fileId, file.name);
-                      const pdfUrl = resolveRequestPdfAccessUrl({
-                        requestId: request.id,
-                        fileId,
-                        state: orionState,
-                      });
-                      const orionLatest = resolveOrionPdfAccessUrl(orionState, null, {
-                        requestId: request.id,
-                        fileId,
-                      });
-                      return (
-                        <OrionAttachmentTableRow
-                          key={file.id}
-                          rowNumber={rowNumber}
-                          requestId={request.id}
-                          fileId={fileId}
-                          fileName={file.name}
-                          autogenerated={file.autogenerated}
-                          pdfUrl={pdfUrl}
-                          fileSizeLabel={sizeLabel}
-                          openUrl={orionLatest || openUrl}
-                          previewUrl={file.webUrl ?? null}
-                          autoOpenReview={
-                            orionActionParam === 'review' &&
-                            String(orionFileIdParam || '') === fileId
-                          }
-                          focusFromLink={
-                            from === 'authorization' &&
-                            Boolean(orionFileIdParam) &&
-                            String(orionFileIdParam) === fileId
-                          }
-                          processName={request?.process || request?.category || null}
-                          requesterName={request?.requester || null}
-                          currentUserEmail={session?.user?.email}
-                          currentUserId={
-                            session?.user?.id != null ? String(session.user.id) : null
-                          }
-                          createdByEmail={request?.requester_email}
-                          requesterId={
-                            request?.id_requester != null
-                              ? String(request.id_requester)
-                              : null
-                          }
-                          fallbackState={orionState}
-                          allDocuments={{
-                            ...orionInitialDocuments,
-                            ...orionDocuments,
-                          }}
-                          workflowLocked={orionWorkflowLocked}
-                          onDocumentsUpdate={handleOrionDocumentsChange}
-                          canDeleteAttachment={canDeleteAttachments}
-                          onDeleteAttachment={requestDeleteAttachment}
-                          testDeleteSlot={
-                            request.id ? (
-                              <TestAttachmentDeleteButton
-                                requestId={request.id}
-                                fileId={String(file.id)}
-                                fileName={file.name}
-                                onDeleted={handleTestAttachmentDeleted}
-                              />
-                            ) : null
-                          }
-                          nestedUnderWord={nested}
-                          forceSignerUi={(() => {
-                            const me = currentUserEmailNorm;
-                            if (!me) return false;
-                            if (allSlotsCompletedForEmail(orionState.signers, me)) return false;
-                            const pending = getCurrentPendingSigner(orionState.signers);
-                            const isMyTurn = Boolean(
-                              pending &&
-                                String(pending.email || '')
-                                  .trim()
-                                  .toLowerCase() === me
-                            );
-                            if (!isMyTurn) return false;
-                            const fileMatch =
-                              !orionFileIdParam ||
-                              String(orionFileIdParam) === String(fileId);
-                            return (
-                              ((from === 'authorization' || orionActionParam === 'sign') &&
-                                fileMatch) ||
-                              isMyTurn
-                            );
-                          })()}
-                          versionsSlot={
-                            <OrionDocumentVersionsButton
-                              state={orionState}
-                              fileName={file.name}
-                              canView={canViewOrionVersions}
-                              fallbackOriginalUrl={
-                                getFolderPdfDownloadUrl(file) || getFolderFileUrl(file) || null
-                              }
-                              requestId={request.id}
-                              fileId={fileId}
-                            />
-                          }
-                        />
-                      );
-                    }
-
-                    if (showOrionPanel && isWordDraftFileName(file.name)) {
-                      return (
-                        <OrionDraftTableRow
-                          key={file.id}
-                          rowNumber={rowNumber}
-                          requestId={request.id}
-                          fileId={fileId}
-                          fileName={file.name}
-                          autogenerated={file.autogenerated}
-                          fileSizeLabel={sizeLabel}
-                          processName={request?.process || request?.category || null}
-                          requesterName={request?.requester || null}
-                          openUrl={openUrl}
-                          canDeleteAttachment={canDeleteAttachments}
-                          onDeleteAttachment={requestDeleteAttachment}
-                          testDeleteSlot={
-                            request.id ? (
-                              <TestAttachmentDeleteButton
-                                requestId={request.id}
-                                fileId={String(file.id)}
-                                fileName={file.name}
-                                onDeleted={handleTestAttachmentDeleted}
-                              />
-                            ) : null
-                          }
-                          autoOpenReview={
-                            orionActionParam === 'review' &&
-                            String(orionFileIdParam || '') === fileId
-                          }
-                          onConverted={async () => {
-                            // El PDF nuevo sale debajo del Word: adjuntos + estado de firma.
-                            await Promise.all([fetchFolderContents(), fetchFormValues(request.id)]);
-                            refreshAttachmentsAfterUpload();
-                          }}
-                        />
-                      );
-                    }
-
-                    return (
-                      <Table.Tr key={file.id}>
-                        {showOrionPanel ? (
-                          <>
-                            <Table.Td data-label='N.º'>
-                              <Text size='sm' c='dimmed'>
-                                {rowNumber}
-                              </Text>
-                            </Table.Td>
-                            <Table.Td data-label='Documento'>
-                              <Text size='sm' fw={700} lineClamp={2}>
-                                {file.name}
-                              </Text>
-                              <AutogeneratedBadge info={file.autogenerated} />
-                              {sizeLabel ? (
-                                <Text size='xs' c='dimmed' mt={2}>
-                                  {sizeLabel}
-                                </Text>
-                              ) : null}
-                            </Table.Td>
-                            <Table.Td data-label='Departamento'>
-                              <Text size='sm' lineClamp={2}>
-                                {request?.process || request?.category || '—'}
-                              </Text>
-                            </Table.Td>
-                            <Table.Td data-label='Estado'>
-                              <Text size='sm' c='dimmed'>
-                                —
-                              </Text>
-                            </Table.Td>
-                            <Table.Td data-label='Firmantes'>
-                              <Text size='sm' c='dimmed'>
-                                —
-                              </Text>
-                            </Table.Td>
-                            <Table.Td data-label='Responsable'>
-                              {request?.requester ? (
-                                <PersonLine name={request.requester} image={request.requester_image} />
-                              ) : (
-                                <Text size='sm'>—</Text>
-                              )}
-                            </Table.Td>
-                            <Table.Td
-                              data-label='Acciones'
-                              style={{
-                                borderLeft: '2px solid var(--mantine-color-blue-5)',
-                              }}
-                            >
-                              <Group gap={6} wrap='nowrap'>
-                                {viewOnlyAttachments ? (
-                                  <ViewOnlyAttachmentButton fileName={file.name} src={buildSynerLinkAttachmentFileUrl({ requestId: request.id, fileId })} />
-                                ) : (
-                                <>
-{file.webUrl ? (
-                                  <ViewOnlineButton
-                                    fileName={file.name}
-                                    href={file.webUrl}
-                                    inlineSrc={buildSynerLinkAttachmentFileUrl({
-                                      requestId: request.id,
-                                      fileId,
-                                    })}
-                                    webUrl={file.webUrl}
-                                    downloadUrl={openUrl}
-                                  />
-                                ) : null}
-                                <UnstyledButton
-                                  component='a'
-                                  href={openUrl}
-                                  target='_blank'
-                                  rel='noopener noreferrer'
-                                  style={{
-                                    fontSize: 13,
-                                    color: 'var(--mantine-color-blue-6)',
-                                    fontWeight: 600,
-                                  }}
-                                >
-                                  Abrir
-                                </UnstyledButton>
-                                </>
-                                )}
-                                {canDeleteAttachments ? (
-                                  <Tooltip label='Eliminar adjunto'>
-                                    <ActionIcon
-                                      variant='subtle'
-                                      color='red'
-                                      size='sm'
-                                      aria-label={`Eliminar ${file.name}`}
-                                      onClick={() => requestDeleteAttachment(fileId, file.name)}
-                                    >
-                                      <IconTrash size={16} />
-                                    </ActionIcon>
-                                  </Tooltip>
-                                ) : null}
-                                {!file.fromOrionBag ? (
-                                  <TestAttachmentDeleteButton
-                                    requestId={request.id}
-                                    fileId={fileId}
-                                    fileName={file.name}
-                                    onDeleted={handleTestAttachmentDeleted}
-                                  />
-                                ) : null}
-                              </Group>
-                            </Table.Td>
-                          </>
-                        ) : (
-                          <>
-                            <Table.Td data-label='Documento'>
-                              <Text size='sm' fw={600} lineClamp={2}>
-                                {file.name}
-                              </Text>
-                              <AutogeneratedBadge info={file.autogenerated} />
-                              {sizeLabel ? (
-                                <Text size='xs' c='dimmed' mt={2}>
-                                  {sizeLabel}
-                                </Text>
-                              ) : null}
-                            </Table.Td>
-                            <Table.Td data-label='Abrir'>
-                              <Group gap={6} wrap='nowrap'>
-                              {viewOnlyAttachments ? (
-                                <ViewOnlyAttachmentButton fileName={file.name} src={buildSynerLinkAttachmentFileUrl({ requestId: request.id, fileId })} />
-                              ) : (
-                              <>
-{file.webUrl ? (
-                                <ViewOnlineButton
-                                  fileName={file.name}
-                                  href={file.webUrl}
-                                  inlineSrc={buildSynerLinkAttachmentFileUrl({
-                                    requestId: request.id,
-                                    fileId,
-                                  })}
-                                  webUrl={file.webUrl}
-                                  downloadUrl={openUrl}
-                                />
-                              ) : null}
-                              <UnstyledButton
-                                component='a'
-                                href={openUrl}
-                                target='_blank'
-                                rel='noopener noreferrer'
-                                aria-label={`Abrir ${file.name}`}
-                                style={{
-                                  fontSize: 13,
-                                  color: 'var(--mantine-color-blue-6)',
-                                  fontWeight: 600,
-                                }}
-                              >
-                                Abrir
-                              </UnstyledButton>
-                              </>
-                              )}
-                              {canDeleteAttachments ? (
-                                <ActionIcon
-                                  variant='subtle'
-                                  color='red'
-                                  size='sm'
-                                  aria-label={`Eliminar ${file.name}`}
-                                  onClick={() => requestDeleteAttachment(fileId, file.name)}
-                                >
-                                  <IconTrash size={16} />
-                                </ActionIcon>
-                              ) : null}
-                              {!file.fromOrionBag ? (
-                                <TestAttachmentDeleteButton
-                                  requestId={request.id}
-                                  fileId={fileId}
-                                  fileName={file.name}
-                                  onDeleted={handleTestAttachmentDeleted}
-                                />
-                              ) : null}
-                              </Group>
-                            </Table.Td>
-                          </>
-                        )}
-                      </Table.Tr>
-                    );
-                  })}
-                </Table.Tbody>
-              </Table>
-            </ScrollArea.Autosize>
-          )}
-
-          {/* Tarea «Plantilla de documento» (modo revisar): generar / editar y emitir. */}
-          <DocTemplateTaskActions requestId={Number(request?.id) || null} onEmitted={refreshAttachmentsAfterUpload} />
-          <FileUpload
-            ticketId={request.id}
-            onFilesChange={handleFilesChange}
-            onUploadComplete={(uploaded) => {
-              void addSystemNote('Se cargaron archivos a la solicitud.');
-              if (uploaded.graphItem?.id) {
-                const optimistic: FolderFile = {
-                  id: uploaded.graphItem.id,
-                  name: uploaded.graphItem.name || uploaded.file.name,
-                  size: uploaded.graphItem.size ?? uploaded.file.size,
-                  lastModifiedDateTime:
-                    uploaded.graphItem.lastModifiedDateTime || new Date().toISOString(),
-                  webUrl: uploaded.graphItem.webUrl || '',
-                  ...(uploaded.graphItem['@microsoft.graph.downloadUrl']
-                    ? {
-                        '@microsoft.graph.downloadUrl':
-                          uploaded.graphItem['@microsoft.graph.downloadUrl'],
-                      }
-                    : {}),
-                };
-                rememberPendingAttachment(request.id, optimistic);
-                setFolderContents((prev) => {
-                  if (prev.some((f) => String(f.id) === String(optimistic.id))) return prev;
-                  return [...prev, optimistic];
-                });
-              }
-              const fileName = uploaded.graphItem?.name || uploaded.file.name;
-              void addSystemNote(`Documento adjunto: ${fileName}`);
-              refreshAttachmentsAfterUpload();
-              void triggerSapsendFiles(false);
-            }}
-            disabled={isRequestResolved()}
-            storagePath='SG'
-            entityType='Request'
-          />
-        </Card>
-
-        <Card shadow='sm' p='lg' radius='md' withBorder mt='6'>
-          {updateMessage && (
-            <Alert
-              color={updateMessage.type === 'success' ? 'green' : 'red'}
-              mb='md'
-              icon={
-                updateMessage.type === 'success' ? (
-                  <IconCheck size={16} />
-                ) : (
-                  <IconAlertCircle size={16} />
-                )
-              }
-              style={{ whiteSpace: 'pre-line' }}
-            >
-              {updateMessage.text}
-            </Alert>
-          )}
-
+          {updateAlert}
           <Group justify='space-between'>
             <Group>
               {!isEditing ? (
@@ -3893,322 +4437,7 @@ function ViewRequestPage() {
           </Group>
         </Card>
 
-        <DeleteAttachmentModal
-          opened={pendingDelete != null}
-          fileName={pendingDelete?.fileName ?? null}
-          onClose={() => setPendingDelete(null)}
-          onConfirm={(justification) =>
-            pendingDelete
-              ? handleDeleteAttachment(pendingDelete.fileId, pendingDelete.fileName, justification)
-              : Promise.resolve(false)
-          }
-        />
-
-        <Modal
-          opened={reopenModalOpened}
-          onClose={() => {
-            if (!reopenSubmitting) setReopenModalOpened(false);
-          }}
-          title={
-            <Text fw={600} size="lg">
-              Reabrir solicitud #{request?.id}
-            </Text>
-          }
-          centered
-        >
-          <Stack gap="md">
-            <Text size="sm" c="dimmed">
-              La solicitud volverá a estado &quot;En progreso&quot;. Indica el motivo de la
-              reapertura; quedará registrado como nota.
-            </Text>
-            <Textarea
-              label="Motivo de la reapertura"
-              placeholder="Escribe el motivo..."
-              autosize
-              minRows={3}
-              value={reopenReason}
-              onChange={(e) => {
-                setReopenReason(e.currentTarget.value);
-                if (reopenError) setReopenError('');
-              }}
-              error={reopenError || undefined}
-              withAsterisk
-            />
-            <Group justify="flex-end">
-              <Button
-                variant="outline"
-                color="gray"
-                onClick={() => setReopenModalOpened(false)}
-                disabled={reopenSubmitting}
-              >
-                Cancelar
-              </Button>
-              <Button
-                color="orange"
-                leftSection={<IconArrowBackUp size={16} />}
-                onClick={handleReopenRequest}
-                loading={reopenSubmitting}
-              >
-                Reabrir
-              </Button>
-            </Group>
-          </Stack>
-        </Modal>
-
-        <Modal
-          opened={modalTasksOpened}
-          onClose={() => setModalTasksOpened(false)}
-          title={
-            <Text fw={600} size="lg">
-              Tareas Asignadas - Solicitud #{request?.id}
-            </Text>
-          }
-          size="xl"
-          centered
-        >
-          {loadingTaskRG ? (
-            <div className="text-center py-8">
-              <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-600 mx-auto mb-4"></div>
-              <Text>Cargando tareas...</Text>
-            </div>
-          ) : taskRQ.length > 0 ? (
-<ScrollArea.Autosize mah="65vh" offsetScrollbars>
-              <Stack gap="md">
-              {modalOrionByFile.length > 0 ? (
-                <Stack gap="sm">
-                  <Text size="sm" fw={600}>
-                    Firmas por documento
-                  </Text>
-                  {modalOrionByFile.map((group) => {
-                    const firstTaskId = group.taskIds[0];
-                    const firstTask = taskRQ.find((t) => String(t.id) === String(firstTaskId));
-                    return (
-                      <Paper key={group.fileId} withBorder p="sm" radius="md">
-                        <Group justify="space-between" align="flex-start" wrap="nowrap" mb={8}>
-                          <Box style={{ flex: 1, minWidth: 0 }}>
-                            <Text fw={600} lineClamp={1}>
-                              Firma · {group.label}
-                            </Text>
-                            <Text size="xs" c="dimmed" mt={2}>
-                              {group.completedSignTasks}/{group.totalSignTasks} firmas
-                              {group.totalAuthTasks > 0
-                                ? ` · ${group.completedAuthTasks}/${group.totalAuthTasks} autorizaciones`
-                                : ''}
-                            </Text>
-                          </Box>
-                          <Badge
-                            color={group.allDone ? 'green' : 'blue'}
-                            variant="light"
-                            size="sm"
-                          >
-                            {group.allDone ? 'Resuelto' : `${group.percent}%`}
-                          </Badge>
-                        </Group>
-                        <Progress
-                          value={group.percent}
-                          color={group.allDone ? 'green' : 'blue'}
-                          size="sm"
-                          radius="xl"
-                          mb={firstTask ? 8 : 0}
-                        />
-                        {firstTask ? (
-                          <Group justify="flex-end">
-                            <ActionIcon
-                              variant="subtle"
-                              color="blue"
-                              onClick={() => handleViewTask(firstTask)}
-                              title="Ver tarea de firma"
-                            >
-                              <IconEye size={18} />
-                            </ActionIcon>
-                          </Group>
-                        ) : null}
-                      </Paper>
-                    );
-                  })}
-                </Stack>
-              ) : null}
-
-              {modalTimelineTasks.length > 0 ? (
-              <Stack gap={0}>
-              {modalTimelineTasks.map((task, index, arr) => {
-                  const isLast = index === arr.length - 1;
-                  const statusLower = task.status?.toLowerCase();
-                  const isResolved = task.id_status === 2 || statusLower === 'resuelto';
-                  const isCancelled = task.id_status === 3 || statusLower === 'cancelado';
-                  const isLocked = !!task.locked;
-                  const bulletColor = isResolved
-                    ? 'green'
-                    : isCancelled
-                    ? 'red'
-                    : isLocked
-                    ? 'gray'
-                    : 'blue';
-                  const fmtDate = (d?: string) =>
-                    formatDateCO(d, { month: 'short', fallback: 'N/A' });
-                  return (
-                    <Flex key={task.id} gap="md" align="stretch">
-                      <Flex direction="column" align="center" style={{ flexShrink: 0 }}>
-                        <ThemeIcon
-                          radius="xl"
-                          size={36}
-                          color={bulletColor}
-                          variant={isLocked ? 'light' : 'filled'}
-                        >
-                          {isResolved ? (
-                            <IconCheck size={18} />
-                          ) : isCancelled ? (
-                            <IconX size={18} />
-                          ) : isLocked ? (
-                            <IconLock size={16} />
-                          ) : (
-                            <Text fw={700} size="sm" c="white">
-                              {index + 1}
-                            </Text>
-                          )}
-                        </ThemeIcon>
-                        {!isLast && (
-                          <Box
-                            style={{
-                              flex: 1,
-                              width: 2,
-                              minHeight: 20,
-                              backgroundColor: isResolved
-                                ? 'var(--mantine-color-green-5)'
-                                : 'var(--mantine-color-default-border)',
-                            }}
-                          />
-                        )}
-                      </Flex>
-                      <Paper
-                        withBorder
-                        p="sm"
-                        radius="md"
-                        mb="sm"
-                        style={{ flex: 1, minWidth: 0, opacity: isLocked ? 0.75 : 1 }}
-                      >
-                        <Group justify="space-between" align="flex-start" wrap="nowrap">
-                          <Box style={{ flex: 1, minWidth: 0 }}>
-                            <Group gap={8} mb={6}>
-                              <Text fw={600}>{task.task}</Text>
-                              <Badge
-                                color={getStatusColorTask(task.status)}
-                                size="sm"
-                                styles={{
-                                  root: { maxWidth: 'unset' },
-                                  label: { overflow: 'visible' },
-                                }}
-                              >
-                                {getStatusTask(task.status)}
-                              </Badge>
-                              <Badge
-                                color={task.is_sequential ? 'grape' : 'gray'}
-                                variant="light"
-                                size="sm"
-                              >
-                                {task.is_sequential ? 'Secuencial' : 'Paralela'}
-                              </Badge>
-                              {isLocked && (
-                                <Badge
-                                  color="orange"
-                                  variant="light"
-                                  size="sm"
-                                  leftSection={<IconLock size={12} />}
-                                >
-                                  Bloqueada
-                                </Badge>
-                              )}
-                              {!isResolved && !isCancelled && !isLocked && task.id ? <TaskReminderButton taskId={Number(task.id)} /> : null}
-                            </Group>
-                            <Group gap={6} align="center" mb={8} wrap="nowrap">
-                              <Text size="sm" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
-                                Asignado:
-                              </Text>
-                              {isResolved ? (
-                                <PersonLine name={task.name} image={task.assigned_image} />
-                              ) : (
-                                <Select
-                                  leftSection={
-                                    <Avatar
-                                      size={18}
-                                      radius='xl'
-                                      src={task.assigned_image || null}
-                                      name={task.name || '?'}
-                                      color='initials'
-                                    />
-                                  }
-                                  data={assignableUsers}
-                                  value={task.id_assigned ? String(task.id_assigned) : null}
-                                  onChange={(value) => handleUpdateTaskAssigned(task.id, value)}
-                                  searchable
-                                  allowDeselect={false}
-                                  disabled={updatingAssigneeId === task.id}
-                                  size="xs"
-                                  comboboxProps={{ withinPortal: true }}
-                                  style={{ minWidth: 220 }}
-                                />
-                              )}
-                            </Group>
-                            <Group gap="lg">
-                              <Text size="xs" c="dimmed">
-                                Inicio: {fmtDate(task.start_date)}
-                              </Text>
-                              <Text size="xs" c="dimmed">
-                                Fin: {fmtDate(task.end_date)}
-                              </Text>
-                            </Group>
-                            {task.resolution && (
-                              <Text size="sm" mt={6}>
-                                <Text span fw={500}>
-                                  Resolución:{' '}
-                                </Text>
-                                {task.resolution}
-                              </Text>
-                            )}
-                            {isLocked && (
-                              <Group gap={4} mt={8} wrap="nowrap">
-                                <IconLock size={13} color="var(--mantine-color-orange-6)" />
-                                <Text size="xs" c="orange">
-                                  Esperando que se resuelva la tarea anterior.
-                                </Text>
-                              </Group>
-                            )}
-                          </Box>
-                          <ActionIcon
-                            variant="subtle"
-                            color="blue"
-                            onClick={() => handleViewTask(task)}
-                            disabled={isLocked}
-                            title={
-                              isLocked
-                                ? 'Bloqueada: primero debe resolverse la tarea anterior'
-                                : 'Ver / resolver tarea'
-                            }
-                            style={{ flexShrink: 0 }}
-                          >
-                            <IconEye size={18} />
-                          </ActionIcon>
-                        </Group>
-                      </Paper>
-                    </Flex>
-                  );
-                })}
-              </Stack>
-              ) : null}
-
-              {modalOrionByFile.length === 0 && modalTimelineTasks.length === 0 ? (
-                <Text c="dimmed" ta="center">
-                  No hay tareas para mostrar
-                </Text>
-              ) : null}
-              </Stack>
-            </ScrollArea.Autosize>
-          ) : (
-            <div className="text-center py-8">
-              <Text color="gray">No hay tareas asignadas a esta solicitud</Text>
-            </div>
-          )}
-        </Modal>
+        {dialogs}
       </div>
     </div>
     </OrionSignatureProvider>
