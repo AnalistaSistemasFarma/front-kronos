@@ -1,5 +1,6 @@
 'use client';
 
+import TableFieldView from '../../../../../components/request-general/TableFieldView';
 import { Suspense, useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import LinkedRequestsList from '../../../../../components/request-general/LinkedRequestsList';
 import ExecutionHistoryCard from '../../../../../components/request-general/ExecutionHistoryCard';
@@ -77,6 +78,7 @@ import {
 import Link from 'next/link';
 import RequestDetailPhone from '../../../../../components/request-general/phone/RequestDetailPhone';
 import RequestFacts, { Fact } from '../../../../../components/request-general/phone/RequestFacts';
+import { useAuthorizationDecision } from '../../../../../components/request-general/phone/useAuthorizationDecision';
 import { authorizationHref, usePendingAuthorization } from '../../../../../components/request-general/phone/useRequestTurn';
 import { useRequestFlows } from '../../../../../components/request-general/RequestFlow';
 import { arrivalOf, positionOf, returnNoteOf, shortMoment, type DetailPosition, type DetailTurn } from '../../../../../lib/requests-general/requestDetail';
@@ -127,6 +129,9 @@ import OrionSignaturePanel from '../../../../../components/orion/OrionSignatureP
 import { OrionSignatureProvider } from '../../../../../components/orion/OrionSignatureContext';
 import OrionAttachmentTableRow from '../../../../../components/orion/OrionAttachmentTableRow';
 import ViewOnlineButton from '../../../../../components/orion/ViewOnlineButton';
+import PhoneFileButton from '../../../../../components/attachments/PhoneFileButton';
+import { requestFileViewUrl } from '../../../../../lib/attachments/requestFileView';
+import ViewOnlyAttachmentButton from '../../../../../components/request-general/attachments/ViewOnlyAttachmentButton';
 import OrionDraftTableRow from '../../../../../components/orion/OrionDraftTableRow';
 import { nestDraftPdfRows } from '../../../../../lib/orion/attachmentNesting';
 import { isWordDraftFileName } from '../../../../../lib/orion/draftState';
@@ -182,6 +187,8 @@ interface Request {
   linked_requests_json?: string | null;
   linked_request_id?: number | null;
   linked_request_status?: number | null;
+  /** The task is an open authorization of the signed-in person (decided by the server). */
+  isMyOpenAuthorization?: boolean;
 }
 
 interface Option {
@@ -267,6 +274,8 @@ function getFolderFileUrl(file: FolderFile): string | null {
 
 function ViewRequestPage() {
   const phone = usePhoneScreen();
+  /** Another value reads the request again, after deciding on an authorization. */
+  const [version, setVersion] = useState(0);
   const searchParams = useSearchParams();
   const router = useRouter();
   const id = searchParams.get('id');
@@ -302,6 +311,7 @@ function ViewRequestPage() {
   } | null>(null);
   const [attachedFiles, setAttachedFiles] = useState<UploadedFile[]>([]);
   const [folderContents, setFolderContents] = useState<FolderFile[]>([]);
+  const [viewOnlyAttachments, setViewOnlyAttachments] = useState(false);
   const [canDeleteAttachments, setCanDeleteAttachments] = useState(false);
   const [showResolution, setShowResolution] = useState(false);
   const [resolutionData, setResolutionData] = useState({
@@ -433,7 +443,7 @@ function ViewRequestPage() {
     };
 
     void loadTask();
-  }, [id, requestIdParam, from, orionFileIdParam, router]);
+  }, [id, requestIdParam, from, orionFileIdParam, router, version]);
 
   useEffect(() => {
     if (request) {
@@ -459,7 +469,7 @@ function ViewRequestPage() {
     }
     // Por id y no por el objeto: `request` se asigna dos veces al abrir (sessionStorage y API)
     // y otra vez al guardar; antes cada vez se repetían notas, OneDrive, tareas y permisos.
-  }, [request?.id_request_general]);
+  }, [request?.id_request_general, version]);
 
   useEffect(() => {
     if (notesViewportRef.current) {
@@ -644,12 +654,14 @@ function ViewRequestPage() {
           webUrl?: string;
           '@microsoft.graph.downloadUrl'?: string;
         }>;
+        viewOnly?: boolean;
       };
       if (!response.ok) {
         throw new Error(data.error || `Error listando adjuntos (HTTP ${response.status})`);
       }
 
       const files = Array.isArray(data.files) ? data.files : [];
+      setViewOnlyAttachments(Boolean(data.viewOnly));
       setFolderContents((prev) => mergeListedWithPending(requestId, files, prev));
     } catch (error) {
       console.error('Error al listar los archivos de la carpeta:', error);
@@ -828,8 +840,18 @@ function ViewRequestPage() {
   // Phone: the steps of the request, and the authorization that waits for this person.
   const phoneRequestId = phone && request?.id_request_general ? Number(request.id_request_general) : null;
   const phoneIds = useMemo(() => (phoneRequestId ? [phoneRequestId] : []), [phoneRequestId]);
-  const { flows: requestFlows } = useRequestFlows(phoneIds);
-  const pendingAuthorization = usePendingAuthorization(phoneRequestId, ![2, 3].includes(Number(request?.id_status)));
+  const { flows: requestFlows } = useRequestFlows(phoneIds, version);
+  const pendingAuthorization = usePendingAuthorization(phoneRequestId, ![2, 3].includes(Number(request?.id_status)), version);
+
+  const decidesHere =
+    pendingAuthorization?.plain &&
+    pendingAuthorization.taskId === Number(request?.id) &&
+    (pendingAuthorization.shared || request?.isMyOpenAuthorization === true);
+  const authorizationDecision = useAuthorizationDecision({
+    row: decidesHere && request ? { id: pendingAuthorization.taskId, id_request_general: Number(request.id_request_general), subject: request.subject_request, company: request.company } : null,
+    userId: userId == null ? null : String(userId),
+    onDone: () => setVersion((value) => value + 1),
+  });
 
   const startEditingField = (fv: (typeof requestFormValues)[number]) => {
     if (fv.id_form_field == null) return;
@@ -2110,6 +2132,7 @@ function ViewRequestPage() {
                         ) : null
                       }
                       nestedUnderWord={nested}
+                      viewOnly={viewOnlyAttachments}
                       forceSignerUi={(() => {
                         const me = String(session?.user?.email || '')
                           .trim()
@@ -2161,6 +2184,7 @@ function ViewRequestPage() {
                       processName={request?.process || request?.category || null}
                       requesterName={request?.name_requester || null}
                       openUrl={openUrl}
+                      viewOnly={viewOnlyAttachments}
                       canDeleteAttachment={canDeleteAttachments}
                       onDeleteAttachment={requestDeleteAttachment}
                       testDeleteSlot={
@@ -2287,6 +2311,15 @@ function ViewRequestPage() {
                         </Table.Td>
                         <Table.Td data-label='Abrir'>
                           <Group gap={6} wrap='nowrap'>
+                            {phone && viewOnlyAttachments ? (
+                              <ViewOnlyAttachmentButton
+                                fileName={file.name}
+                                src={buildSynerLinkAttachmentFileUrl({ requestId: request.id_request_general, fileId })}
+                              />
+                            ) : phone && requestFileViewUrl(openUrl) ? (
+                              <PhoneFileButton label='Abrir' fileName={file.name} downloadUrl={openUrl} sizeBytes={file.size ?? null} />
+                            ) : (
+                              <>
                             {file.webUrl ? (
                               <ViewOnlineButton
                                 fileName={file.name}
@@ -2313,6 +2346,8 @@ function ViewRequestPage() {
                             >
                               Abrir
                             </UnstyledButton>
+                              </>
+                            )}
                             {!file.fromOrionBag && request?.id_request_general ? (
                               <TestAttachmentDeleteButton
                                 requestId={request.id_request_general}
@@ -2707,6 +2742,7 @@ function ViewRequestPage() {
     return (
       <OrionSignatureProvider>
         <RequestDetailPhone
+          key={version}
           requestId={Number(request.id_request_general)}
           nav={{ kind: 'task', id: Number(request.id) }}
           company={request.company}
@@ -2721,8 +2757,9 @@ function ViewRequestPage() {
                 : null
           }
           alerts={
-            (updateMessage && !isEditing) || linkedBlock ? (
+            (updateMessage && !isEditing) || linkedBlock || authorizationDecision.problem ? (
               <>
+                {authorizationDecision.problem}
                 {!isEditing && updateAlert}
                 {linkedBlock}
               </>
@@ -2825,8 +2862,10 @@ function ViewRequestPage() {
                     : { label: 'Crear solicitud del flujo', onClick: createLinked }
                   : { label: Number(request.id_status) === 1 ? 'Resolver tarea' : 'Editar tarea', onClick: handleStartEditing }
           }
+          decision={authorizationDecision.actions}
           canAttach={!isRequestCaseClosed()}
         />
+        {authorizationDecision.dialogs}
         {dialogs}
       </OrionSignatureProvider>
     );
@@ -3254,12 +3293,6 @@ function ViewRequestPage() {
                 if (fv.field_type === TABLE_FIELD_TYPE) {
                   const columns = parseTableConfig(fv.config_json).columns;
                   const rows = parseTableValue(fv.value_text).rows;
-                  const renderCellValue = (value: unknown) => {
-                    if (value === true) return 'Sí';
-                    if (value === false) return 'No';
-                    if (value === undefined || value === null || value === '') return '—';
-                    return String(value);
-                  };
                   return (
                     <Grid.Col
                       span={12}
@@ -3277,33 +3310,8 @@ function ViewRequestPage() {
                         </Group>
                         {isEditingThis ? (
                           fieldEditor(fv)
-                        ) : columns.length === 0 || rows.length === 0 ? (
-                          <Text size='sm' c='dimmed'>
-                            Sin datos.
-                          </Text>
                         ) : (
-                          <ScrollArea>
-                            <Table withTableBorder withColumnBorders striped>
-                              <Table.Thead>
-                                <Table.Tr>
-                                  {columns.map((col) => (
-                                    <Table.Th key={col.key}>{col.label}</Table.Th>
-                                  ))}
-                                </Table.Tr>
-                              </Table.Thead>
-                              <Table.Tbody>
-                                {rows.map((row, ri) => (
-                                  <Table.Tr key={ri}>
-                                    {columns.map((col) => (
-                                      <Table.Td key={col.key}>
-                                        {renderCellValue(row[col.key])}
-                                      </Table.Td>
-                                    ))}
-                                  </Table.Tr>
-                                ))}
-                              </Table.Tbody>
-                            </Table>
-                          </ScrollArea>
+                          <TableFieldView label={fv.field_label ?? ''} columns={columns} rows={rows} />
                         )}
                       </Card>
                     </Grid.Col>

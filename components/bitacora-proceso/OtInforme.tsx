@@ -13,6 +13,7 @@ import { OtMargenBatchCampo, useOtMargenBatch } from './OtMargenBatch';
 import OtBatchRecordExcel from './OtBatchRecordExcel';
 import { codigoOt, fmtFecha, fmtFechaHora, fmtFechaHoraSeg, nombreArchivoInforme, otHref, turnoLabel, useOtFetch } from './otClient';
 import { brandName, brandText } from '../../lib/brand/config';
+import { phoneBarButton } from '@/lib/phone-bar-button';
 
 /**
  * Informe de la bitácora (soporte de calidad, R9 P0; se imprime para el batch
@@ -279,12 +280,12 @@ export default function OtInforme({ company, idOrden }: { company: OtCompanyAcce
             description={`Espacio en blanco arriba de cada página para el encabezado del lote batch. Empresa: ${margenEmpresaCm} cm${company.canManage ? '' : ' (lo cambia el supervisor)'}.`}
           />
         </Box>
-        <Group grow={!desktop} justify='flex-end' gap='sm'>
-          <Button variant='default' size={desktop ? 'lg' : 'md'} h={desktop ? undefined : 52} leftSection={<IconArrowLeft size={18} />} component={Link} href={otHref(`${OT_BASE_URL}/${o.id}`, company.idCompany)}>
+        <Group grow={!desktop} align={desktop ? undefined : 'stretch'} justify='flex-end' gap={desktop ? 'sm' : 'xs'}>
+          <Button variant='default' size={desktop ? 'lg' : 'md'} {...phoneBarButton(!desktop)} leftSection={desktop ? <IconArrowLeft size={18} /> : undefined} component={Link} href={otHref(`${OT_BASE_URL}/${o.id}`, company.idCompany)}>
             Volver
           </Button>
           <OtBatchRecordExcel company={company} idOrden={o.id} />
-          <Button size={desktop ? 'lg' : 'md'} h={desktop ? undefined : 52} leftSection={<IconPrinter size={18} />} onClick={() => {
+          <Button size={desktop ? 'lg' : 'md'} {...phoneBarButton(!desktop)} leftSection={desktop ? <IconPrinter size={18} /> : undefined} onClick={() => {
               if (titulo) document.title = titulo;
               window.print();
             }} data-testid='ot-imprimir'>

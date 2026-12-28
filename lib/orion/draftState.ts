@@ -10,6 +10,7 @@ import type {
 import {
   buildPendingApprovals,
   currentPendingApproval,
+  replaceReviewApprovals,
   SELF_REVIEW_COMMENT,
   type OrionReviewValidator,
 } from './reviewState';
@@ -270,7 +271,14 @@ export type DraftPermissions = {
   canMarkFixed: boolean;
   /** En corrección y con la versión corregida ya subida: enviarla a los validadores. */
   canResendInternal: boolean;
+  /** Preparer or leader of the flow: change the validators, in validation or already validated. */
+  canEditValidators: boolean;
 };
+
+/** The Word has a list of validators that can still change (not with the client nor in PDF yet). */
+export function canEditDraftValidatorsIn(state: OrionDraftState): boolean {
+  return Boolean(state.internalReview) && (state.status === 'EN_VALIDACION_INTERNA' || state.status === 'VALIDADO_INTERNO');
+}
 
 export function resolveDraftPermissions(params: {
   state: OrionDraftState;
@@ -278,6 +286,8 @@ export function resolveDraftPermissions(params: {
   /** Usuario de Kronos de la sesión (reconoce al validador aunque su correo no coincida). */
   actorUserId?: string | null;
   isElaborator: boolean;
+  /** Leader of the flow: only changes the validators; does not open the board nor the Word. */
+  isFlowLeader?: boolean;
   isAdmin?: boolean;
   workflowLocked?: boolean;
 }): DraftPermissions {
@@ -294,6 +304,7 @@ export function resolveDraftPermissions(params: {
     canConvertPdf: false,
     canMarkFixed: false,
     canResendInternal: false,
+    canEditValidators: false,
   };
   const isValidator = isDraftValidator(state, me, params.actorUserId);
   // Solo las personas del documento: quien lo prepara y sus validadores (ni siquiera admin).
@@ -336,6 +347,7 @@ export function resolveDraftPermissions(params: {
     canConvertPdf: (clientApproved || state.status === 'VALIDADO_INTERNO') && prepares,
     canMarkFixed: correctionReady,
     canResendInternal: correctionReady,
+    canEditValidators: (prepares || Boolean(params.isFlowLeader)) && canEditDraftValidatorsIn(state),
   };
 }
 
@@ -584,8 +596,9 @@ export function applyDraftSubmitInternal(
 }
 
 /**
- * Cambia los validadores durante la validación: quien sigue conserva su decisión, quien entra
- * queda pendiente. Si con el cambio ya aprobaron todos, el documento queda validado.
+ * Changes the validators while the Word is in validation or already validated: whoever stays keeps
+ * the decision, whoever enters is pending. If everyone left has approved, the Word is validated;
+ * adding someone to a validated Word reopens the validation only for that person (2026-12-28).
  */
 export function applyDraftEditValidators(
   state: OrionDraftState,
@@ -593,25 +606,13 @@ export function applyDraftEditValidators(
   now = new Date().toISOString()
 ): { state: OrionDraftState; added: OrionReviewApproval[]; removed: OrionReviewApproval[] } {
   const review = state.internalReview;
-  if (state.status !== 'EN_VALIDACION_INTERNA' || !review) {
-    throw draftError('Solo se pueden cambiar los validadores mientras el documento está en validación interna.');
+  if (!canEditDraftValidatorsIn(state) || !review) {
+    throw draftError('Solo se pueden cambiar los validadores mientras el documento está en validación interna o ya validado.');
   }
   if (params.validators.length === 0) {
     throw draftError('Deje al menos un validador.', 400);
   }
-  const key = (a: { userId?: string | null; email: string }) => String(a.userId || '').trim() || normalizeEmail(a.email);
-  const previous = new Map(review.approvals.map((a) => [key(a), a]));
-  const added: OrionReviewApproval[] = [];
-  const approvals: OrionReviewApproval[] = params.validators.map((v, index) => {
-    const kept = previous.get(key(v));
-    if (kept) return { ...kept, order: index + 1 };
-    const fresh = buildPendingApprovals([{ ...v, order: index + 1 }])[0];
-    const approval = { ...fresh, order: index + 1 };
-    added.push(approval);
-    return approval;
-  });
-  const keptKeys = new Set(approvals.map(key));
-  const removed = review.approvals.filter((a) => !keptKeys.has(key(a)));
+  const { approvals, added, removed } = replaceReviewApprovals(review.approvals, params.validators);
   const allApproved = approvals.every((a) => a.decision === 'APROBADO');
   return {
     state: {
@@ -620,7 +621,8 @@ export function applyDraftEditValidators(
       internalReview: {
         ...review,
         approvals,
-        ...(allApproved ? { status: 'APROBADO' as const, approvedAt: now } : {}),
+        status: allApproved ? 'APROBADO' : 'EN_VALIDACION',
+        approvedAt: allApproved ? review.approvedAt ?? now : null,
       },
       updatedAt: now,
     },

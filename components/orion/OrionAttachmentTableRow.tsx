@@ -42,6 +42,8 @@ import { esEstadoFinalOrion } from '../../lib/orion/deletePolicy';
 import { PDF_STAGES, pdfStageOf } from '../../lib/orion/pdfStage';
 import DocStageTrack from './DocStageTrack';
 import ViewOnlineButton from './ViewOnlineButton';
+import ViewOnlyAttachmentButton from '../request-general/attachments/ViewOnlyAttachmentButton';
+import { usePhoneScreen } from '../../hooks/usePhoneScreen';
 import OrionAnnotationsModal from './OrionAnnotationsModal';
 import { emailHasSigned } from '../../lib/orion/annotations';
 import {
@@ -68,6 +70,8 @@ type RowProps = OrionAttachmentSignActionsProps & {
   autoOpenReview?: boolean;
   /** PDF que salió de un Word en preparación: se muestra como sub-fila debajo de ese Word. */
   nestedUnderWord?: boolean;
+  /** Request of a restricted flow: on phones the file opens in the secure viewer. */
+  viewOnly?: boolean;
   /**
    * Llegó desde Autorizaciones por este documento (2026-11-13): la página baja hasta la fila,
    * que brilla suave dos veces y queda con una franja azul fina.
@@ -146,8 +150,10 @@ export default function OrionAttachmentTableRow({
   autoOpenReview = false,
   nestedUnderWord = false,
   focusFromLink = false,
+  viewOnly = false,
   ...props
 }: RowProps) {
+  const phone = usePhoneScreen();
   void previewUrl; // OneDrive webUrl no se usa: Ver en línea va por proxy SynerLink.
   const d = useOrionAttachmentDerived(props);
   const rowRef = useRef<HTMLTableRowElement>(null);
@@ -413,7 +419,9 @@ export default function OrionAttachmentTableRow({
               </Tooltip>
             ) : null}
           </div>
-          {viewOnlineHref ? (
+          {viewOnlineHref && phone && viewOnly ? (
+            <ViewOnlyAttachmentButton fileName={props.fileName} src={viewOnlineHref} />
+          ) : viewOnlineHref ? (
             <ViewOnlineButton
               fileName={props.fileName}
               href={viewOnlineHref}
@@ -615,7 +623,7 @@ export default function OrionAttachmentTableRow({
 
             <Stack gap={2} mt={2}>
               {/* Descargar = binario; ojito en nombre = visor en línea. */}
-              {downloadHref ? (
+              {downloadHref && !(phone && viewOnly) ? (
                 <ActionLink
                   icon={<IconFile size={15} stroke={1.6} />}
                   label='Descargar'

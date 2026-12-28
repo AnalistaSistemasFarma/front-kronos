@@ -70,7 +70,7 @@ export function PhoneViewerActions({ file, onNotice }: { file: AdjuntoVisor; onN
   }, [error]);
   return (
     <footer className='viewer-actions'>
-      <CompartirAdjunto adjunto={file} onAviso={onNotice} phone />
+      {file.shareable !== false && <CompartirAdjunto adjunto={file} onAviso={onNotice} phone />}
       <a
         className='viewer-actions__button'
         href={file.downloadUrl}

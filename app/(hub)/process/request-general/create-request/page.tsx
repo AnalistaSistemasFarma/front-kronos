@@ -82,6 +82,7 @@ import {
   type TableColumn,
   type TableRow,
 } from '../../../../../lib/requests-general/tableField';
+import { creditorCode, legalizationErrors, legalizationFields, legalizationTotal } from '../../../../../lib/legalizations/requestTable';
 import { ORION_SIGNATURE_FIELD_TYPE } from '../../../../../lib/orion/fieldType';
 
 function readSelectedCompanyId(): string | null {
@@ -341,6 +342,8 @@ function RequestBoard() {
   const [formDataError, setFormDataError] = useState<string | null>(null);
   const [idUser, setIdUser] = useState('');
   const [attachedFiles, setAttachedFiles] = useState<UploadedFile[]>([]);
+  /** Invoices an agent read for the legalization table. */
+  const [invoiceFiles, setInvoiceFiles] = useState<File[]>([]);
   const [folderContents, setFolderContents] = useState([]);
 
   const [requiredFiles, setRequiredFiles] = useState<RequiredFile[]>([]);
@@ -550,6 +553,10 @@ function RequestBoard() {
       setSearchResults([]);
     }
   }, [activitySearch, processCategories, categories]);
+
+  useEffect(() => {
+    setInvoiceFiles([]);
+  }, [formData.process, formData.company]);
 
   useEffect(() => {
     if (formData.process) {
@@ -988,6 +995,8 @@ function RequestBoard() {
       visibleFiles: visibleRequiredFiles,
       filesByDoc,
     });
+    // Only what is not already missing, and only when an agent read the invoices.
+    if (sendsInvoices) Object.assign(errors, { ...legalizationErrors(visibleFields, fieldValues), ...errors });
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -1001,6 +1010,24 @@ function RequestBoard() {
     });
     setFormErrors((prev) => (prev[`field_${fieldId}`] ? { ...prev, [`field_${fieldId}`]: '' } : prev));
   };
+
+  const legalization = legalizationFields(visibleFields);
+  const sendsInvoices = legalization !== null && invoiceFiles.length > 0;
+  const legalizationRows = legalization ? fieldValues[legalization.table.id] : undefined;
+  const invoicesTotal = sendsInvoices && Array.isArray(legalizationRows) ? legalizationTotal(legalization.columns, legalizationRows) : 0;
+  const creditor = legalization ? creditorCode(visibleFields, fieldValues) : '';
+  const amountFieldId = legalization?.amount?.id;
+  /** Last amount written here: one typed by the person is never replaced. */
+  const suggestedAmountRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!amountFieldId || invoicesTotal <= 0) return;
+    const current = fieldValues[amountFieldId];
+    if (current !== undefined && current !== '' && Number(current) !== suggestedAmountRef.current) return;
+    if (Number(current) === invoicesTotal) return;
+    suggestedAmountRef.current = invoicesTotal;
+    setFieldValue(amountFieldId, invoicesTotal);
+    // Only when the total changes: the person may clear the field to type another amount.
+  }, [invoicesTotal, amountFieldId]);
 
   const setDocumentFiles = (fileId: number, files: UploadedFile[]) => {
     setFilesByDoc((prev) => ({ ...prev, [fileId]: files }));
@@ -1151,6 +1178,8 @@ function RequestBoard() {
           (filesByDoc[doc.id] || []).map((f) => ({ file: f.file, label: doc.file_label }))
         ),
         ...attachedFiles.map((file) => ({ file: file.file })),
+        // Only while the table is part of the request: the person may have changed the kind of payment.
+        ...(sendsInvoices ? invoiceFiles.map((file) => ({ file })) : []),
       ];
 
       let uploadOk = true;
@@ -1213,6 +1242,7 @@ function RequestBoard() {
       setFormData(EMPTY_REQUEST_FORM);
 
       setAttachedFiles([]);
+      setInvoiceFiles([]);
       setProcessSearch('');
       setFilesByDoc({});
       setRequiredFiles([]);
@@ -2100,7 +2130,10 @@ function RequestBoard() {
             files={visibleRequiredFiles}
             onDocument={setDocumentFiles}
             onAttachments={setAttachedFiles}
-            attachmentCount={attachedFiles.length + visibleRequiredFiles.reduce((n, doc) => n + (filesByDoc[doc.id]?.length ?? 0), 0)}
+            invoiceFiles={invoiceFiles}
+            onInvoiceFiles={setInvoiceFiles}
+            creditor={creditor}
+            attachmentCount={attachedFiles.length + invoiceFiles.length + visibleRequiredFiles.reduce((n, doc) => n + (filesByDoc[doc.id]?.length ?? 0), 0)}
             errors={formErrors}
             before={
               <>
@@ -2126,7 +2159,7 @@ function RequestBoard() {
           opened={modalOpened && phone === false}
           onClose={closeForm}
           // A tap outside must not lose what the person wrote.
-          closeOnClickOutside={!hasFormContent(formData, fieldValues, attachedFiles.length)}
+          closeOnClickOutside={!hasFormContent(formData, fieldValues, attachedFiles.length + invoiceFiles.length)}
           title={
             <Group>
               <IconPlus size={20} />
@@ -2413,6 +2446,9 @@ function RequestBoard() {
                         onChange={(value) => setFieldValue(field.id, value)}
                         companyId={Number(formData.company) || undefined}
                         error={formErrors[`field_${field.id}`]}
+                        invoiceFiles={invoiceFiles}
+                        onInvoiceFiles={setInvoiceFiles}
+                        creditor={creditor}
                       />
                     </Grid.Col>
                   ))}

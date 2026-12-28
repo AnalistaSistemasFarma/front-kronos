@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Avatar, Menu, UnstyledButton } from '@mantine/core';
+import { Avatar, Loader, Menu, UnstyledButton } from '@mantine/core';
 import { IconChevronRight, IconDots, IconMessage, IconPaperclip, IconTimeline } from '@tabler/icons-react';
 import { brandName } from '../../../lib/brand/config';
 import { shortMoment, type DetailPosition } from '../../../lib/requests-general/requestDetail';
@@ -11,6 +11,7 @@ import PhoneSheet from '../../ui/phone/PhoneSheet';
 import PhoneGroup from '../../ui/phone/PhoneGroup';
 import { RequestFlowSteps, useRequestFlows } from '../RequestFlow';
 import { RequestListNavigator } from '../RequestListNavigator';
+import type { DecisionActions } from './useAuthorizationDecision';
 import AgentSteps from './AgentSteps';
 import StepMark from './StepMark';
 import css from './requestDetail.module.css';
@@ -49,6 +50,7 @@ export default function RequestDetailPhone({
   editor,
   form,
   primary,
+  decision,
   canAttach,
 }: {
   requestId: number;
@@ -82,6 +84,8 @@ export default function RequestDetailPhone({
   /** Dialog of the main action: close the request or change the state of the task. */
   form: { title: string; content: ReactNode; onClose: () => void } | null;
   primary: DetailAction | null;
+  /** The person authorizes or rejects here. */
+  decision?: DecisionActions | null;
   canAttach: boolean;
 }) {
   const [sheet, setSheet] = useState<'notes' | 'steps' | null>(null);
@@ -223,7 +227,16 @@ export default function RequestDetailPhone({
       </div>
 
       <div className={css.actions} data-testid='detail-actions'>
-        {primary ? (
+        {decision ? (
+          <>
+            <UnstyledButton className={`${css.secondary} ${css.reject}`} onClick={decision.onReject} disabled={decision.busy} data-testid='detail-reject'>
+              Rechazar
+            </UnstyledButton>
+            <UnstyledButton className={css.primary} onClick={decision.onAuthorize} disabled={decision.busy} data-testid='detail-authorize'>
+              {decision.busy ? <Loader size={22} color='currentColor' aria-label='Registrando la decisión' /> : 'Autorizar'}
+            </UnstyledButton>
+          </>
+        ) : primary ? (
           <>
             <UnstyledButton className={css.secondary} onClick={() => setSheet('notes')}>
               Escribir nota

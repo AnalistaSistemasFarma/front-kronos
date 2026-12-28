@@ -96,6 +96,12 @@ export interface ChatAccess {
   companies: ChatAgentCompanyAccess[];
   /** Agentes que puede ver, ya filtrados por permiso y por empresa. */
   agents: ChatAgentAccess[];
+  /**
+   * Inactive agents that this person still holds a permission for. Only their old direct
+   * conversations can be READ (assertRetiredConversationRead). Never use this list to
+   * send, create, forward or mention.
+   */
+  retiredAgents: ChatAgentAccess[];
 }
 
 /**
@@ -153,11 +159,12 @@ function cached<T>(
   return promise;
 }
 
-// Agentes activos que ya tienen su subproceso-permiso creado. Un agente sin
-// id_subprocess es invisible para todos: no hay forma de otorgarlo.
+// Agents with their permission subprocess. One without id_subprocess is invisible to
+// everybody: there is no way to grant it. Inactive agents come too, but getChatAccess puts
+// them in `retiredAgents`, never in `agents`.
 function loadAgentCatalog() {
   return prisma.agent.findMany({
-    where: { is_active: true, id_subprocess: { not: null } },
+    where: { id_subprocess: { not: null } },
     include: {
       companies: { include: { company: true } },
     },
@@ -231,6 +238,7 @@ export async function getChatAccess(userEmail: string): Promise<ChatAccess> {
   }
 
   const visibleAgents: ChatAgentAccess[] = [];
+  const retiredAgents: ChatAgentAccess[] = [];
 
   for (const agent of agents) {
     const granted = grantsByAgent.get(agent.id_agent);
@@ -248,7 +256,7 @@ export async function getChatAccess(userEmail: string): Promise<ChatAccess> {
 
     if (companies.length === 0) continue;
 
-    visibleAgents.push({
+    (agent.is_active === false ? retiredAgents : visibleAgents).push({
       idAgent: agent.id_agent,
       code: agent.code,
       displayName: agent.display_name,
@@ -260,7 +268,7 @@ export async function getChatAccess(userEmail: string): Promise<ChatAccess> {
       companies,
       // Se llena abajo, de una sola consulta para todos.
       busy: false,
-      projectsEnabled: projectsEnabledFor(agent.code),
+      projectsEnabled: agent.is_active !== false && projectsEnabledFor(agent.code),
     });
   }
 
@@ -270,6 +278,7 @@ export async function getChatAccess(userEmail: string): Promise<ChatAccess> {
     canUseChat: moduleCompanies.size > 0,
     companies: [...moduleCompanies.values()],
     agents: visibleAgents,
+    retiredAgents,
   };
 }
 
@@ -360,5 +369,35 @@ export async function assertConversationOwnership(
   const agentAccess = await getChatAgentAccess(userEmail, conversation.id_agent);
   if (!agentAccess) return null;
 
+  return { id: conversation.id, idAgent: conversation.id_agent };
+}
+
+/** True when the agent is inactive and this person still holds the permission for it. It only grants reading. */
+export async function isRetiredAgentFor(userEmail: string, agentId: number): Promise<boolean> {
+  const access = await getChatAccess(userEmail);
+  return access.canUseChat && access.retiredAgents.some((a) => a.idAgent === agentId);
+}
+
+/**
+ * READ access to an old direct conversation whose agent was retired (`agent.is_active = 0`).
+ * Same conditions as `assertConversationOwnership` -own thread, chat module, live permission
+ * over the agent- except that the agent is inactive. A revoked permission still closes it.
+ *
+ * It is a separate gate on purpose: every route that writes keeps using the strict one, so a
+ * route nobody reviewed stays closed.
+ */
+export async function assertRetiredConversationRead(
+  userEmail: string,
+  conversationId: number
+): Promise<{ id: number; idAgent: number } | null> {
+  if (!Number.isInteger(conversationId) || conversationId <= 0) return null;
+
+  const conversation = await prisma.chatConversation.findFirst({
+    where: { id: conversationId, kind: 'direct', user: { email: userEmail } },
+    select: { id: true, id_agent: true },
+  });
+  if (!conversation) return null;
+
+  if (!(await isRetiredAgentFor(userEmail, conversation.id_agent))) return null;
   return { id: conversation.id, idAgent: conversation.id_agent };
 }

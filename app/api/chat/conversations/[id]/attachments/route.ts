@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { prisma } from '../../../../../../lib/prisma';
 import { deletedMessageIds } from '../../../../../../lib/chat/message-edit';
 import { parseNonNegativeInt, parsePositiveInt } from '../../../../../../lib/chat/constants';
-import { badRequest, guardConversation, jsonNoStore, serverError } from '../../../../../../lib/chat/http';
+import { badRequest, guardConversationForReading, jsonNoStore, serverError } from '../../../../../../lib/chat/http';
 import { esImagenAdjunta } from '../../../../../../lib/chat/attachments';
 import type { ChatSharedFileDto } from '../../../../../../lib/chat/client';
 
@@ -35,7 +35,7 @@ const PAGE_MAX = 120;
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const guard = await guardConversation(id);
+    const guard = await guardConversationForReading(id);
     if ('response' in guard) return guard.response;
 
     const sp = request.nextUrl.searchParams;

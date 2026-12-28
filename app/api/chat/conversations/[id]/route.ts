@@ -1,5 +1,5 @@
 import { getConversationPayload } from '../../../../../lib/chat/conversations';
-import { guardConversation, jsonNoStore, serverError } from '../../../../../lib/chat/http';
+import { guardConversationForReading, jsonNoStore, serverError } from '../../../../../lib/chat/http';
 
 /**
  * Ficha de UNA conversación: título, empresa, integrantes, no leídos y el
@@ -19,7 +19,7 @@ import { guardConversation, jsonNoStore, serverError } from '../../../../../lib/
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const guard = await guardConversation(id);
+    const guard = await guardConversationForReading(id);
     if ('response' in guard) return guard.response;
 
     const conversation = await getConversationPayload(guard.conversationId, guard.user.id);

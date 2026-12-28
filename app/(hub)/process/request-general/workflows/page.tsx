@@ -67,6 +67,7 @@ import {
 import { ORION_SIGNATURE_FIELD_TYPE } from '../../../../../lib/orion/fieldType';
 import TableColumnsEditor from '../_components/TableColumnsEditor';
 import { ProcessBlockPanel } from '../../../../../components/request-general/process-block/ProcessBlockPanel';
+import { WRAP_LABEL } from '@/lib/phone-bar-button';
 
 interface WorkFlow {
   id: number;
@@ -1155,7 +1156,7 @@ function RequestBoard() {
             {breadcrumbItems}
           </Breadcrumbs>
 
-          <Flex justify='space-between' align='center' mb='4'>
+          <Flex justify='space-between' align='center' mb='4' gap={{ base: 'md', sm: 0 }} wrap={{ base: 'wrap', sm: 'nowrap' }}>
             <div>
               <Title
                 order={1}
@@ -1172,6 +1173,7 @@ function RequestBoard() {
             <Button
               onClick={() => setModalOpened(true)}
               size='lg'
+              {...WRAP_LABEL}
               leftSection={<IconPlus size={18} />}
               className='bg-blue-600 hover:bg-blue-700'
             >
