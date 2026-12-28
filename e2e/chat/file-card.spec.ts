@@ -212,13 +212,31 @@ test.describe('states and gestures on a phone', () => {
     await open(page);
     let downloads = 0;
     page.on('download', () => (downloads += 1));
-    const box = (await card(page, 'Contrato marco.pdf').getByTestId('chat-file-download').boundingBox())!;
-    const cdp = await page.context().newCDPSession(page);
+    const button = card(page, 'Contrato marco.pdf').getByTestId('chat-file-download');
+    // The touch goes to fixed coordinates: wait until the thread stops moving under them.
+    const place = async () => JSON.stringify(await button.boundingBox());
+    let last = '';
+    await expect
+      .poll(
+        async () => {
+          const before = last;
+          last = await place();
+          return last === before;
+        },
+        { intervals: [300] }
+      )
+      .toBe(true);
+    const box = JSON.parse(last) as { x: number; y: number; width: number; height: number };
     const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const cdp = await page.context().newCDPSession(page);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
-    await page.waitForTimeout(700);
+    // The finger stays down until the sheet answers, however slow the machine is.
+    const sheet = page.getByTestId('chat-hoja-mensaje');
+    await expect(sheet).toBeVisible();
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await expect(page.getByTestId('chat-hoja-mensaje')).toBeVisible();
+    // Time for a late click to arrive: it must neither download, nor close the sheet, nor press one of its actions.
+    await page.waitForTimeout(500);
+    await expect(sheet).toBeVisible();
     expect(downloads).toBe(0);
   });
 });
