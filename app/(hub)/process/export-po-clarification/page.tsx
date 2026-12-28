@@ -44,6 +44,14 @@ import type {
   TaskState,
 } from '../../../../lib/export-po-clarification/data';
 
+import ClarificationWorkspace from '../../../../components/export-po-clarification/ClarificationWorkspace';
+import {
+  clarificationAlerts,
+  findDuplicates,
+  type ClarificationAlert,
+  type Overview,
+} from '../../../../lib/export-po-clarification/analytics';
+
 type StatusFilter = 'all' | 'open' | 'closed';
 
 interface Attachment {
@@ -255,7 +263,7 @@ function Grid({ detail }: { detail: ClarificationDetail }) {
   );
 }
 
-function Detail({ id }: { id: number }) {
+function Detail({ id, alerts = [], showPdf = false }: { id: number; alerts?: ClarificationAlert[]; showPdf?: boolean }) {
   const [detail, setDetail] = useState<ClarificationDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -291,16 +299,44 @@ function Detail({ id }: { id: number }) {
             {row.incoterm ? ` · ${row.incoterm}` : ''}
           </Text>
         </div>
-        <Button
-          component='a'
-          href={requestUrl(row.id)}
-          target='_blank'
-          rel='noopener noreferrer'
-          leftSection={<IconExternalLink size={16} />}
-        >
-          Abrir solicitud {row.consecutive ?? `#${row.id}`}
-        </Button>
+        <Group gap='xs'>
+          {showPdf ? (
+            <Button
+              component='a'
+              variant='default'
+              href={`/api/export-po-clarification/${row.id}/pdf`}
+              leftSection={<IconDownload size={16} />}
+            >
+              Descargar PDF
+            </Button>
+          ) : null}
+          <Button
+            component='a'
+            href={requestUrl(row.id)}
+            target='_blank'
+            rel='noopener noreferrer'
+            leftSection={<IconExternalLink size={16} />}
+          >
+            Abrir solicitud {row.consecutive ?? `#${row.id}`}
+          </Button>
+        </Group>
       </Group>
+
+      {alerts.length > 0 ? (
+        <Alert
+          color={alerts.some((a) => a.severity === 'error') ? 'red' : 'yellow'}
+          icon={<IconAlertCircle size={16} />}
+          title='Alertas'
+        >
+          <Stack gap={2}>
+            {alerts.map((a, i) => (
+              <Text key={i} size='sm'>
+                {a.message}
+              </Text>
+            ))}
+          </Stack>
+        </Alert>
+      ) : null}
 
       <Group gap='lg'>
         <Text size='sm'>
@@ -395,7 +431,7 @@ function Detail({ id }: { id: number }) {
   );
 }
 
-export default function ExportPoClarificationPage() {
+function LegacyClarificationPage() {
   const [rows, setRows] = useState<ClarificationRow[]>([]);
   const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -580,5 +616,82 @@ export default function ExportPoClarificationPage() {
         {openId !== null ? <Detail id={openId} /> : null}
       </Drawer>
     </RequestsPage>
+  );
+}
+
+export default function ExportPoClarificationPage() {
+  const [data, setData] = useState<Overview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [openId, setOpenId] = useState<number | null>(null);
+
+  const load = useCallback(async () => {
+    setRefreshing(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/export-po-clarification/overview');
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error((body as { error?: string }).error || 'No se pudo cargar la información');
+      setData(body as Overview);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const duplicates = useMemo(() => findDuplicates(data?.rows ?? []), [data]);
+
+  if (data && !data.enabled) return <LegacyClarificationPage />;
+  if (!data) {
+    return (
+      <RequestsPage>
+        {error ? (
+          <Alert color='red' icon={<IconAlertCircle size={16} />}>
+            <Stack gap='xs' align='flex-start'>
+              {error}
+              <Button size='xs' variant='default' onClick={() => void load()}>
+                Reintentar
+              </Button>
+            </Stack>
+          </Alert>
+        ) : (
+          <Group justify='center' p='xl'>
+            <Loader />
+          </Group>
+        )}
+      </RequestsPage>
+    );
+  }
+
+  const selected = openId == null ? null : data.rows.find((r) => r.id === openId);
+  return (
+    <>
+      {error ? (
+        <Alert color='red' icon={<IconAlertCircle size={16} />}>
+          {error}
+        </Alert>
+      ) : null}
+      <ClarificationWorkspace data={data} onRefresh={() => void load()} onOpen={setOpenId} refreshing={refreshing} />
+      <Drawer
+        opened={openId !== null}
+        onClose={() => setOpenId(null)}
+        position='right'
+        size='90%'
+        title='Aclaración de la orden de compra'
+      >
+        {openId !== null ? (
+          <Detail
+            id={openId}
+            showPdf
+            alerts={selected ? clarificationAlerts(selected, duplicates) : []}
+          />
+        ) : null}
+      </Drawer>
+    </>
   );
 }

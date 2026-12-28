@@ -1,0 +1,51 @@
+-- Rollback for 2026-12-28-export-clarification-automation-TEST.sql / -PROD.sql (any database).
+-- Removes the master table and the autofill/prefill configuration, takes the «¿Falta material?» column
+-- out of Planeación and deactivates the added options (kept for the history of existing requests).
+-- The Compras condition is NOT removed: it existed before this change.
+SET XACT_ABORT ON;
+SET NOCOUNT ON;
+SET LOCK_TIMEOUT 5000;
+
+BEGIN TRY
+  BEGIN TRANSACTION;
+
+  IF OBJECT_ID(N'dbo.export_customer_product', N'U') IS NOT NULL
+    DROP TABLE dbo.export_customer_product;
+
+  DECLARE @pc INT = (SELECT TOP 1 id FROM dbo.process_category WHERE process = N'Aclaración de la orden de compra - Exportaciones' ORDER BY id DESC);
+  IF @pc IS NOT NULL
+  BEGIN
+    UPDATE dbo.process_form_field
+       SET config_json = JSON_MODIFY(JSON_MODIFY(config_json, '$.autofill', NULL), '$.prefill', NULL)
+     WHERE id_process_category = @pc AND ISJSON(config_json) = 1
+       AND (JSON_QUERY(config_json, '$.autofill') IS NOT NULL OR JSON_QUERY(config_json, '$.prefill') IS NOT NULL);
+
+    -- The customer field had no configuration before.
+    UPDATE dbo.process_form_field SET config_json = NULL
+     WHERE id_process_category = @pc AND field_label = N'Cliente' AND config_json = N'{}';
+
+    UPDATE f
+       SET config_json = JSON_MODIFY(f.config_json, '$.columns', JSON_QUERY(N'[' + ISNULL(STUFF((
+             SELECT N',' + c.value
+               FROM OPENJSON(f.config_json, '$.columns') c
+              WHERE JSON_VALUE(c.value, '$.key') <> N'falta_material'
+              ORDER BY CAST(c.[key] AS INT)
+                FOR XML PATH(''), TYPE).value('.', 'NVARCHAR(MAX)'), 1, 1, N''), N'') + N']'))
+      FROM dbo.process_form_field f
+     WHERE f.id_process_category = @pc AND f.field_label = N'[Planeación] Inventario de materiales'
+       AND ISJSON(f.config_json) = 1 AND f.config_json LIKE N'%"falta_material"%';
+
+    UPDATE o SET active = 0
+      FROM dbo.process_form_field_option o
+      JOIN dbo.process_form_field f ON f.id = o.id_form_field
+     WHERE f.id_process_category = @pc
+       AND ((f.field_label = N'Incoterm' AND o.option_label = N'DDP')
+         OR (f.field_label = N'País' AND o.option_label IN (N'Colombia', N'Costa Rica')));
+  END
+
+  COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+  IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+  THROW;
+END CATCH;

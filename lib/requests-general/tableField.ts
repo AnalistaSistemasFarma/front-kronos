@@ -68,6 +68,11 @@ export interface TableColumn {
 /** Config completa serializada en config_json. */
 export interface TableConfig {
   columns: TableColumn[];
+  /**
+   * Other top-level keys of config_json (e.g. «prefill», «autofill», 2026-12-28). The flow editor only
+   * edits the columns, so it must write these back untouched.
+   */
+  extra?: Record<string, unknown>;
 }
 
 /** Una fila diligenciada: mapa columnKey -> valor. */
@@ -97,6 +102,10 @@ export function parseTableConfig(configJson: string | null | undefined): TableCo
   }
   const cols = (raw as { columns?: unknown })?.columns;
   if (!Array.isArray(cols)) return { columns: [] };
+  const extra: Record<string, unknown> = {};
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (k !== 'columns') extra[k] = v;
+  }
 
   const columns: TableColumn[] = [];
   for (const c of cols) {
@@ -123,12 +132,12 @@ export function parseTableConfig(configJson: string | null | undefined): TableCo
     }
     columns.push(column);
   }
-  return { columns };
+  return Object.keys(extra).length ? { columns, extra } : { columns };
 }
 
-/** Serializa una lista de columnas a config_json (string). */
-export function serializeTableConfig(columns: TableColumn[]): string {
-  return JSON.stringify({ columns });
+/** Serializa una lista de columnas a config_json (string), conservando las claves extra del campo. */
+export function serializeTableConfig(columns: TableColumn[], extra?: Record<string, unknown>): string {
+  return JSON.stringify({ ...(extra ?? {}), columns });
 }
 
 /**
