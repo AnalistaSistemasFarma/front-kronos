@@ -1,6 +1,6 @@
 -- Rollback of the export purchase order clarification flow (2026-12-10). Works on KRONOSDB_PRUEBAS and KRONOSDB.
 -- Aborts when requests already use the process. Company access rows added by the flow script are kept.
-SET XACT_ABORT ON; SET NOCOUNT ON;
+SET XACT_ABORT ON; SET NOCOUNT ON; SET LOCK_TIMEOUT 5000;
 IF DB_NAME() NOT IN (N'KRONOSDB_PRUEBAS', N'KRONOSDB') THROW 50201, N'Unexpected database', 1;
 DECLARE @proc INT = (SELECT id FROM dbo.process_category WHERE process = 'Aclaración de la orden de compra - Exportaciones');
 IF @proc IS NULL BEGIN PRINT N'The process does not exist: nothing to roll back.'; RETURN; END
@@ -23,5 +23,14 @@ BEGIN
   DELETE FROM dbo.company_category_request WHERE id_category_request = @cat;
   DELETE FROM dbo.category_request WHERE id = @cat;
 END
+
+-- Validation before COMMIT: the process, its tasks and its fields must be gone.
+IF EXISTS (SELECT 1 FROM dbo.process_category WHERE id = @proc)
+   OR EXISTS (SELECT 1 FROM dbo.task_process_category WHERE id_process_category = @proc)
+   OR EXISTS (SELECT 1 FROM dbo.process_form_field WHERE id_process_category = @proc)
+BEGIN
+  ROLLBACK;
+  THROW 50203, N'Validation failed, rolled back: process, task or field rows remain', 1;
+END;
 COMMIT;
 PRINT N'Rollback applied.';

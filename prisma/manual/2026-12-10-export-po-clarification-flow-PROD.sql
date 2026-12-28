@@ -11,7 +11,7 @@
 --   5 Quality assurance: certificates                          (authorization, @adriana)
 --   6 Foreign trade: clarification close                       (@carol, closes the request)
 -- PROD: every assignee must exist; otherwise the script aborts without changes. Technology runs it in the release, after a backup.
-SET XACT_ABORT ON; SET NOCOUNT ON;
+SET XACT_ABORT ON; SET NOCOUNT ON; SET LOCK_TIMEOUT 5000;
 IF DB_NAME() <> N'KRONOSDB' THROW 50101, N'Wrong database: run this script on KRONOSDB', 1;
 DECLARE @company INT = 1;
 DECLARE @fallback BIT = 0;
@@ -155,6 +155,17 @@ SELECT t.id_task, t.id_user FROM (VALUES
 ) t(id_task, id_user)
 WHERE t.id_user IS NOT NULL
 GROUP BY t.id_task, t.id_user;
+
+-- Validation before COMMIT: 21 fields, 7 tasks and 7 assignments.
+DECLARE @fieldCount INT = (SELECT COUNT(*) FROM dbo.process_form_field WHERE id_process_category = @proc);
+DECLARE @taskCount INT = (SELECT COUNT(*) FROM dbo.task_process_category WHERE id_process_category = @proc);
+DECLARE @assignmentCount INT = (SELECT COUNT(*) FROM dbo.user_task_request_general ut JOIN dbo.task_process_category t ON t.id = ut.id_task WHERE t.id_process_category = @proc);
+IF @fieldCount <> 21 OR @taskCount <> 7 OR @assignmentCount <> 7
+BEGIN
+  DECLARE @validationError NVARCHAR(400) = CONCAT(N'Validation failed, rolled back. Expected 21 fields, 7 tasks, 7 assignments; found ', @fieldCount, N', ', @taskCount, N', ', @assignmentCount);
+  ROLLBACK;
+  THROW 50105, @validationError, 1;
+END;
 COMMIT;
 
 SELECT @cat AS category_id, @proc AS process_id,
