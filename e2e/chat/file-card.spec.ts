@@ -213,22 +213,30 @@ test.describe('states and gestures on a phone', () => {
     let downloads = 0;
     page.on('download', () => (downloads += 1));
     const button = card(page, 'Contrato marco.pdf').getByTestId('chat-file-download');
-    // The thread scrolls to its end after it loads: press only when the card is still.
-    let box = (await button.boundingBox())!;
+    // The touch goes to fixed coordinates: wait until the thread stops moving under them.
+    const place = async () => JSON.stringify(await button.boundingBox());
+    let last = '';
     await expect
-      .poll(async () => {
-        const before = box;
-        box = (await button.boundingBox())!;
-        return box.y === before.y && box.x === before.x;
-      }, { intervals: [250] })
+      .poll(
+        async () => {
+          const before = last;
+          last = await place();
+          return last === before;
+        },
+        { intervals: [300] }
+      )
       .toBe(true);
-    const cdp = await page.context().newCDPSession(page);
+    const box = JSON.parse(last) as { x: number; y: number; width: number; height: number };
     const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const cdp = await page.context().newCDPSession(page);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
-    // The finger stays down until the sheet opens: a fixed time is too short on a busy machine.
-    await expect(page.getByTestId('chat-hoja-mensaje')).toBeVisible();
+    // The finger stays down until the sheet answers, however slow the machine is.
+    const sheet = page.getByTestId('chat-hoja-mensaje');
+    await expect(sheet).toBeVisible();
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await expect(page.getByTestId('chat-hoja-mensaje')).toBeVisible();
+    // Time for a late click to arrive: it must neither download, nor close the sheet, nor press one of its actions.
+    await page.waitForTimeout(500);
+    await expect(sheet).toBeVisible();
     expect(downloads).toBe(0);
   });
 });
