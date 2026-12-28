@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { buildContentDisposition, inlineImageContentType } from './attachments';
 import { downloadChatAttachment } from './attachmentStorage';
 import { NO_STORE } from './http';
@@ -14,13 +14,13 @@ import { hojasDeAdjunto, pdfDeAdjunto } from './visor-servidor';
  * Lo que responde según el tipo está documentado en la ruta del chat.
  */
 export async function responderVista(
-  request: NextRequest,
-  a: { itemId: string; nombre: string; contentType: string | null; etiqueta: string }
+  request: Request,
+  a: { itemId: string; nombre: string; contentType: string | null; etiqueta: string; version?: string }
 ): Promise<NextResponse> {
   const tipo = tipoDeVisor(a.contentType, a.nombre);
   const itemId = a.itemId;
   const nombre = a.nombre;
-  const comoPdf = request.nextUrl.searchParams.get('como') === 'pdf';
+  const comoPdf = new URL(request.url).searchParams.get('como') === 'pdf';
 
   if (tipo === 'ninguno') {
     return NextResponse.json({ error: 'Este tipo de archivo no tiene vista previa.' }, { status: 415, headers: NO_STORE });
@@ -29,7 +29,7 @@ export async function responderVista(
   if (tipo === 'office' || (tipo === 'hoja' && comoPdf)) {
     let pdf: Uint8Array;
     try {
-      pdf = await pdfDeAdjunto(itemId);
+      pdf = await pdfDeAdjunto(itemId, a.version);
     } catch (error) {
       console.error(`[${a.etiqueta}] conversión a PDF fallida`, error);
       if (esLimiteDePaginas(error)) {
@@ -49,7 +49,7 @@ export async function responderVista(
 
   if (tipo === 'hoja') {
     try {
-      const hojas = await hojasDeAdjunto(itemId);
+      const hojas = await hojasDeAdjunto(itemId, a.version);
       return NextResponse.json(hojas, { status: 200, headers: { ...cabecerasBase(), 'Cache-Control': 'private, max-age=600' } });
     } catch (error) {
       // Libro dañado o con algo que exceljs no lee: el visor cae al PDF de Graph.

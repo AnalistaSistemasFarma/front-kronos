@@ -128,6 +128,9 @@ import OrionSignaturePanel from '../../../../../components/orion/OrionSignatureP
 import { OrionSignatureProvider } from '../../../../../components/orion/OrionSignatureContext';
 import OrionAttachmentTableRow from '../../../../../components/orion/OrionAttachmentTableRow';
 import ViewOnlineButton from '../../../../../components/orion/ViewOnlineButton';
+import PhoneFileButton from '../../../../../components/attachments/PhoneFileButton';
+import { requestFileViewUrl } from '../../../../../lib/attachments/requestFileView';
+import ViewOnlyAttachmentButton from '../../../../../components/request-general/attachments/ViewOnlyAttachmentButton';
 import OrionDraftTableRow from '../../../../../components/orion/OrionDraftTableRow';
 import { nestDraftPdfRows } from '../../../../../lib/orion/attachmentNesting';
 import { isWordDraftFileName } from '../../../../../lib/orion/draftState';
@@ -272,6 +275,7 @@ function ViewRequestPage() {
   const phone = usePhoneScreen();
   /** Another value reads the request again, after deciding on an authorization. */
   const [version, setVersion] = useState(0);
+  const [viewOnlyAttachments, setViewOnlyAttachments] = useState(false);
   const searchParams = useSearchParams();
   const router = useRouter();
   const id = searchParams.get('id');
@@ -649,12 +653,14 @@ function ViewRequestPage() {
           webUrl?: string;
           '@microsoft.graph.downloadUrl'?: string;
         }>;
+        viewOnly?: boolean;
       };
       if (!response.ok) {
         throw new Error(data.error || `Error listando adjuntos (HTTP ${response.status})`);
       }
 
       const files = Array.isArray(data.files) ? data.files : [];
+      setViewOnlyAttachments(Boolean(data.viewOnly));
       setFolderContents((prev) => mergeListedWithPending(requestId, files, prev));
     } catch (error) {
       console.error('Error al listar los archivos de la carpeta:', error);
@@ -2125,6 +2131,7 @@ function ViewRequestPage() {
                         ) : null
                       }
                       nestedUnderWord={nested}
+                      viewOnly={viewOnlyAttachments}
                       forceSignerUi={(() => {
                         const me = String(session?.user?.email || '')
                           .trim()
@@ -2176,6 +2183,7 @@ function ViewRequestPage() {
                       processName={request?.process || request?.category || null}
                       requesterName={request?.name_requester || null}
                       openUrl={openUrl}
+                      viewOnly={viewOnlyAttachments}
                       canDeleteAttachment={canDeleteAttachments}
                       onDeleteAttachment={requestDeleteAttachment}
                       testDeleteSlot={
@@ -2302,6 +2310,15 @@ function ViewRequestPage() {
                         </Table.Td>
                         <Table.Td data-label='Abrir'>
                           <Group gap={6} wrap='nowrap'>
+                            {phone && viewOnlyAttachments ? (
+                              <ViewOnlyAttachmentButton
+                                fileName={file.name}
+                                src={buildSynerLinkAttachmentFileUrl({ requestId: request.id_request_general, fileId })}
+                              />
+                            ) : phone && requestFileViewUrl(openUrl) ? (
+                              <PhoneFileButton label='Abrir' fileName={file.name} downloadUrl={openUrl} sizeBytes={file.size ?? null} />
+                            ) : (
+                              <>
                             {file.webUrl ? (
                               <ViewOnlineButton
                                 fileName={file.name}
@@ -2328,6 +2345,8 @@ function ViewRequestPage() {
                             >
                               Abrir
                             </UnstyledButton>
+                              </>
+                            )}
                             {!file.fromOrionBag && request?.id_request_general ? (
                               <TestAttachmentDeleteButton
                                 requestId={request.id_request_general}
