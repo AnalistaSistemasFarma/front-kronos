@@ -7,6 +7,7 @@ import { IconAlertTriangle, IconCheck, IconKey } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import { OT_PIN_LONGITUD, OT_PIN_MAX_FALLOS } from '../../lib/bitacora-proceso/constants';
 import { otSend, useOtFetch } from './otClient';
+import { WRAP_LABEL } from '@/lib/phone-bar-button';
 
 /**
  * «Configurar PIN de bitácora» (B3, 2026-10-15): la persona de la SESIÓN fija o cambia
@@ -51,12 +52,12 @@ export default function OtPinPropio() {
   const e = estado.data;
   return (
     <>
-      <Button variant='default' size='md' leftSection={<IconKey size={18} />} onClick={() => setAbierto(true)} data-testid='ot-pin-propio'>
+      <Button variant='default' size='md' {...WRAP_LABEL} leftSection={<IconKey size={18} />} onClick={() => setAbierto(true)} data-testid='ot-pin-propio'>
         Configurar PIN de bitácora
         {e?.bloqueado ? (
-          <Badge ml={8} color='red' variant='light'>Bloqueado</Badge>
+          <Badge ml={8} flex='none' color='red' variant='light'>Bloqueado</Badge>
         ) : e?.configurado ? (
-          <Badge ml={8} color='green' variant='light'>Activo</Badge>
+          <Badge ml={8} flex='none' color='green' variant='light'>Activo</Badge>
         ) : null}
       </Button>
       <Modal opened={abierto} onClose={() => !busy && setAbierto(false)} title={<Text fw={700} size='lg'>Configurar PIN de bitácora</Text>} fullScreen={mobile} size='md' radius={mobile ? 0 : 'md'} data-testid='ot-pin-modal'>

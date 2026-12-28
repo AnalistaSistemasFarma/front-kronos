@@ -706,8 +706,11 @@ function AuthorizationBoard() {
     const savedScrollRef = useRef<number | null>(null);
     useEffect(() => {
         const params = new URLSearchParams(window.location.search);
+        // «Le toca a usted» of the home page: only the pending ones, without the saved filters.
+        const onlyPending = params.get('pending') === '1';
+        if (onlyPending) setFilters({ ...EMPTY_LIST_FILTERS, status: '4' });
         const saved =
-            params.has('highlight') || params.has('orionReviewFileId') ? null : loadAuthorizationListState();
+            onlyPending || params.has('highlight') || params.has('orionReviewFileId') ? null : loadAuthorizationListState();
         if (saved) {
             const targetKey = listFilterKey(saved.search, saved.filters);
             if (targetKey !== pageFilterKeyRef.current) restoreTargetKeyRef.current = targetKey;

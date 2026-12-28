@@ -43,6 +43,7 @@ import {
 } from '../../lib/bitacora-proceso/constants';
 import { OT_SAP_OP_ESTADO_LABEL, opPorNumero, type SapOpSnapshot } from '../../lib/bitacora-proceso/rules';
 import { fmtFecha, otSend, useOtFetch } from './otClient';
+import { phoneBarButton } from '@/lib/phone-bar-button';
 
 /**
  * «Nueva bitácora» (solo supervisor, «desde afuera»). Hora inicio = la del servidor al abrir.
@@ -485,10 +486,10 @@ export default function NuevaOrdenModal({
           style={mobile ? { borderTop: '1px solid var(--mantine-color-default-border)', zIndex: 2 } : undefined}
         >
           <Group grow={mobile} justify='flex-end' gap='sm'>
-            <Button variant='default' size='lg' onClick={onClose} disabled={busy}>
+            <Button variant='default' size='lg' {...phoneBarButton(mobile)} onClick={onClose} disabled={busy}>
               Cancelar
             </Button>
-            <Button size='lg' onClick={submit} loading={busy} data-testid='ot-abrir'>
+            <Button size='lg' {...phoneBarButton(mobile)} onClick={submit} loading={busy} data-testid='ot-abrir'>
               Abrir bitácora
             </Button>
           </Group>

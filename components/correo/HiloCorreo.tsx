@@ -62,7 +62,9 @@ import { dropThreads, readThread, writeThread } from '../../lib/correo/mailClien
 import { htmlATexto } from '../../lib/correo/sanitize';
 import type { ThreadPrefetcher } from '../../lib/correo/threadPrefetch';
 import type { AdjuntoInfo, ResultadoAcuse } from '../../lib/correo/types';
-import { CorreoApiError, correoApi, esCancelada, fechaCorta, fechaLarga, PREVISUALIZABLES, tamano, urlAdjunto, urlSolicitud, urlTicket, type ConcesionCorreo, type HiloVista, type MensajeLista, type MensajeVista } from './correoClient'; // english-check-ignore: legacy mail API field
+import { CorreoApiError, correoApi, esCancelada, fechaCorta, fechaLarga, opensInPhoneViewer, PREVISUALIZABLES, tamano, urlAdjunto, urlSolicitud, urlTicket, type ConcesionCorreo, type HiloVista, type MensajeLista, type MensajeVista } from './correoClient'; // english-check-ignore: legacy mail API field
+import PhoneFileButton from '../attachments/PhoneFileButton';
+import { usePhoneScreen } from '../../hooks/usePhoneScreen';
 import ConsultarAgenteModal from './ConsultarAgenteModal';
 import CrearTicketModal from './CrearTicketModal';
 import { EsqueletoHiloCorreo, ThreadPreview } from './Esqueletos';
@@ -133,6 +135,7 @@ function FichaAdjunto({ m, a, onVer }: { m: MensajeVista; a: AdjuntoInfo; onVer:
   const esImagen = tipo.startsWith('image/');
   const esPdf = tipo === 'application/pdf';
   const visible = PREVISUALIZABLES.has(tipo);
+  const phoneViewer = usePhoneScreen() && opensInPhoneViewer(a.tipo, a.nombre);
   return (
     <Paper withBorder radius='md' p={8} w={{ base: '100%', xs: 220 }} data-testid='correo-adjunto'>
       <Group gap={8} wrap='nowrap'>
@@ -148,7 +151,8 @@ function FichaAdjunto({ m, a, onVer }: { m: MensajeVista; a: AdjuntoInfo; onVer:
           </Text>
         </Stack>
         <Group gap={0} wrap='nowrap'>
-          {visible && (
+          {phoneViewer && <PhoneFileButton fileName={a.nombre} contentType={a.tipo} sizeBytes={a.tamano} downloadUrl={urlAdjunto(m.id, a.id)} />}
+          {visible && !phoneViewer && (
             <Tooltip label='Vista previa'>
               {esImagen ? (
                 <ActionIcon variant='subtle' color='gray' onClick={() => onVer(a)} aria-label={`Ver ${a.nombre}`}>
