@@ -52,6 +52,10 @@ import {
 const MAX_FILES = 20;
 const MAX_FILE_BYTES = 6 * 1024 * 1024;
 const AGENT_KEY = 'legalizations-agent';
+const TABLE_COLUMNS = [
+  { label: 'Concepto' }, { label: 'Cuenta' }, { label: 'C. costo' }, { label: 'Base', amount: true },
+  { label: 'Impuesto' }, { label: 'Valor', amount: true }, { label: 'Total', amount: true }, { label: 'Estado' },
+];
 
 const money = (n: number) => `$${Math.round(n).toLocaleString('es-CO')}`;
 const isPhoto = (f: File) => f.type.startsWith('image/');
@@ -467,8 +471,7 @@ export default function LegalizationsPage() {
                   <Table>
                     <Table.Thead>
                       <Table.Tr>
-                        <Table.Th>Concepto</Table.Th><Table.Th>Cuenta</Table.Th><Table.Th>C. costo</Table.Th><Table.Th ta='right'>Base</Table.Th>
-                        <Table.Th>Impuesto</Table.Th><Table.Th ta='right'>Valor</Table.Th><Table.Th ta='right'>Total</Table.Th><Table.Th>Estado</Table.Th>
+                        {TABLE_COLUMNS.map((c) => <Table.Th key={c.label} ta={c.amount ? 'right' : undefined}>{c.label}</Table.Th>)}
                       </Table.Tr>
                     </Table.Thead>
                     <Table.Tbody>
