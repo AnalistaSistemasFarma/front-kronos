@@ -142,7 +142,7 @@ test.describe('phone', () => {
       await expect(page.getByRole('menuitem', { name: /Nuevo chat/ })).toBeHidden();
 
       await page.getByTestId('chat-options').click();
-      for (const name of ['Chats anclados', 'Enviar a todos', 'Controles del agente', 'Organigrama', 'Sonido de mensajes', 'Vista en lista']) {
+      for (const name of ['Chats anclados', 'Agente de la barra', 'Enviar a todos', 'Controles del agente', 'Organigrama', 'Sonido de mensajes', 'Vista en lista']) {
         await expect(page.getByRole('menuitem', { name })).toBeVisible();
       }
       await page.waitForTimeout(300);
@@ -313,6 +313,99 @@ test.describe('phone', () => {
     await expect(bar.getByTestId('header-correo')).toBeVisible();
     await expect(bar.getByRole('link')).toHaveCount(4);
     await expect(page.getByTestId('phone-agent-tab')).toHaveCount(0);
+  });
+
+  test.describe('choosing the assistant of the bar', () => {
+    /** The preference as the server keeps it. */
+    const withPreference = async (page: Page, value: { agent: number; hintSeen: boolean } | null) => {
+      const saved = { value };
+      await page.route('**/api/profile/ui-preferences', async (r) => {
+        if (r.request().method() === 'PUT') {
+          const body = r.request().postDataJSON() as { key: string; value: { agent: number; hintSeen: boolean } };
+          if (body.key === 'phone.barAgent') saved.value = body.value;
+          return r.fulfill({ json: { ok: true } });
+        }
+        return r.fulfill({ json: { prefs: saved.value ? { 'phone.barAgent': saved.value } : {} } });
+      });
+      return saved;
+    };
+    const longPress = async (page: Page, testId: string) => {
+      const box = (await page.getByTestId(testId).boundingBox())!;
+      const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+      await page.waitForTimeout(700);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+
+    test('a long press opens the sheet, does not open the chat, and the choice is kept', async ({ page }) => {
+      const saved = await withPreference(page, null);
+      await open(page, false, true, { displayName: 'Mark' });
+      const button = page.getByTestId('phone-agent-tab');
+      const bar = page.getByTestId('phone-tab-bar');
+      const picker = page.getByTestId('bar-agent-picker');
+      await expect(page.getByTestId('bar-agent-hint')).toContainText('Mantenga oprimido');
+      await shot(page, 'picker-hint');
+
+      await longPress(page, 'phone-agent-tab');
+      // The release of the finger neither chooses a row nor closes the sheet.
+      await expect(picker).toBeVisible();
+      await page.waitForTimeout(600);
+      await expect(picker).toBeVisible();
+      expect(saved.value?.agent).toBe(0);
+      await expect(page).toHaveURL(/\/process\/chat$/);
+      await expect(page.getByTestId('bar-agent-hint')).toHaveCount(0);
+      // Automatic first, then the own one.
+      const rows = picker.getByRole('listitem');
+      await expect(rows).toHaveCount(agents.length + 1);
+      await expect(rows.nth(0)).toContainText('Ahora es Mark');
+      await expect(rows.nth(1)).toContainText('Mark');
+      await shot(page, 'picker-open');
+
+      await picker.getByRole('button', { name: 'Troy', exact: true }).click();
+      await expect(picker).toBeHidden();
+      await expect(button).toHaveAccessibleName('Hablar con Troy');
+      // The unread messages of Mark (3) count on Chat again.
+      await expect(bar.getByRole('link', { name: 'Chat, 5 sin leer' })).toBeVisible();
+      await expect.poll(() => saved.value).toEqual({ agent: 5, hintSeen: true });
+
+      await page.reload();
+      await expect(button).toHaveAccessibleName('Hablar con Troy');
+      await expect(page.getByTestId('bar-agent-hint')).toHaveCount(0);
+
+      // A tap still opens the conversation, and so does «Abrir chat» of any row.
+      await button.tap();
+      await expect(bar).toBeHidden();
+      await page.getByRole('button', { name: 'Volver a las carpetas' }).click();
+      await button.dispatchEvent('contextmenu');
+      await picker.getByRole('button', { name: 'Abrir chat con Cali' }).click();
+      await expect(bar).toBeHidden();
+      expect(saved.value?.agent).toBe(5);
+    });
+
+    test('without an own assistant, one can be chosen from «Opciones» and removed again', async ({ page }) => {
+      await withPreference(page, null);
+      await open(page, false, true);
+      const button = page.getByTestId('phone-agent-tab');
+      await expect(page.getByTestId('bar-agent-hint')).toContainText('Ponga un agente');
+      await expect(button).toHaveCount(0);
+      const choose = async (name: RegExp) => {
+        await page.getByTestId('chat-options').click();
+        await page.getByRole('menuitem', { name: 'Agente de la barra' }).click();
+        await page.getByTestId('bar-agent-picker').getByRole('button', { name }).click();
+      };
+      await choose(/^Vision$/);
+      await expect(button).toHaveAccessibleName('Hablar con Vision');
+      await choose(/^Automático/);
+      await expect(button).toHaveCount(0);
+    });
+
+    test('a choice that is no longer available falls back to the automatic one', async ({ page }) => {
+      await withPreference(page, { agent: 999, hintSeen: true });
+      await open(page, false, true, { displayName: 'Mark' });
+      await expect(page.getByTestId('phone-agent-tab')).toHaveAccessibleName('Hablar con Mark, 3 sin leer');
+      await expect(page.getByTestId('bar-agent-hint')).toHaveCount(0);
+    });
   });
 
   test('the theme switch is in the profile menu', async ({ page }) => {
