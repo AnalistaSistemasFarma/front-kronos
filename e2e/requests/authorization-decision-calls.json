@@ -1,0 +1,39 @@
+{
+  "authorize": [
+    {
+      "method": "POST",
+      "url": "/api/requests-general/update-activities",
+      "body": {
+        "id": 903,
+        "id_status": 2,
+        "id_assigned": "u-yo",
+        "resolution": null
+      }
+    }
+  ],
+  "authorize and cancel sends nothing": [],
+  "reject": [
+    {
+      "method": "POST",
+      "url": "/api/requests-general/update-activities",
+      "body": {
+        "id": 903,
+        "id_status": 3,
+        "id_assigned": "u-yo",
+        "resolution": "Falta soporte documental. Información incompleta. Adjunte el acta."
+      }
+    }
+  ],
+  "reject without a reason sends nothing": [],
+  "a signature has its own path": [
+    {
+      "method": "POST",
+      "url": "/api/integrations/orion/consume-auth",
+      "body": {
+        "taskId": 903,
+        "requestId": 4821,
+        "fileId": "f-2"
+      }
+    }
+  ]
+}

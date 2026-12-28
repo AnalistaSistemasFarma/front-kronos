@@ -1,9 +1,23 @@
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/route';
+import { resolveSessionUser } from '../../../../lib/chat/http';
 import { sql, withMssqlPool } from '../../../../lib/mssqlPool';
 import { canOpenRequestOutsideModule } from '../../../../lib/pharmacovigilance/access';
+import { canAddRequestNote, loadRequestContext } from '../../../../lib/requests-general/requestActor';
 import { fieldEditState, normalizeEditScope, reviewerOf } from '../../../../lib/workflow/fieldEditScope';
+
+/** Without an answer there is no pencil, and the values still show. */
+async function mayEditFields(pool, requestId) {
+  try {
+    const user = await resolveSessionUser();
+    const context = user ? await loadRequestContext(pool, requestId, user.id) : null;
+    return Boolean(context && canAddRequestNote(context.roles, context.isVigilance));
+  } catch (error) {
+    console.error('[request-form-values] edit permission', error);
+    return false;
+  }
+}
 
 export async function GET(req) {
   try {
@@ -74,13 +88,16 @@ export async function GET(req) {
         ? Boolean(await reviewerOf(pool, parseInt(idRequest, 10), session.user.email))
         : false;
 
-      return { values: valuesResult.recordset, options: optionsResult.recordset, hasOpenTask };
+      // Same rule as update-form-values: who may not save a field does not get the pencil.
+      const canEditFields = valuesResult.recordset.some((v) => v.editable) && (await mayEditFields(pool, parseInt(idRequest, 10)));
+
+      return { values: valuesResult.recordset, options: optionsResult.recordset, hasOpenTask, canEditFields };
     });
 
     if (!loaded) {
       return NextResponse.json({ error: 'Solicitud no encontrada' }, { status: 404 });
     }
-    const { values, options, hasOpenTask } = loaded;
+    const { values, options, hasOpenTask, canEditFields } = loaded;
 
     const optionsByField = {};
     for (const opt of options) {
@@ -94,6 +111,7 @@ export async function GET(req) {
       ...v,
       // Already resolved for the current user (lib/workflow/fieldEditScope.ts).
       ...fieldEditState(v, hasOpenTask),
+      ...(canEditFields ? {} : { editable: false }),
       options: optionsByField[v.id_form_field] || [],
     }));
 

@@ -60,7 +60,7 @@ async function fetchFlows(ids: number[]): Promise<Record<number, RequestFlow>> {
 }
 
 /** Flujo de varias solicitudes (listados). Muestra lo que ya tenía mientras actualiza. */
-export function useRequestFlows(ids: number[]): { flows: Record<number, RequestFlow>; loaded: boolean } {
+export function useRequestFlows(ids: number[], /** Another value reads them again. */ version = 0): { flows: Record<number, RequestFlow>; loaded: boolean } {
   const key = useMemo(() => Array.from(new Set(ids.filter((n) => n > 0))).sort((a, b) => a - b).join(','), [ids]);
   const [flows, setFlows] = useState<Record<number, RequestFlow>>({});
   const [loaded, setLoaded] = useState(false);
@@ -93,7 +93,7 @@ export function useRequestFlows(ids: number[]): { flows: Record<number, RequestF
     return () => {
       cancelled = true;
     };
-  }, [key]);
+  }, [key, version]);
 
   return { flows, loaded };
 }

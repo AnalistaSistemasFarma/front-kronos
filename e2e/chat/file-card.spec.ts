@@ -212,11 +212,21 @@ test.describe('states and gestures on a phone', () => {
     await open(page);
     let downloads = 0;
     page.on('download', () => (downloads += 1));
-    const box = (await card(page, 'Contrato marco.pdf').getByTestId('chat-file-download').boundingBox())!;
+    const button = card(page, 'Contrato marco.pdf').getByTestId('chat-file-download');
+    // The thread scrolls to its end after it loads: press only when the card is still.
+    let box = (await button.boundingBox())!;
+    await expect
+      .poll(async () => {
+        const before = box;
+        box = (await button.boundingBox())!;
+        return box.y === before.y && box.x === before.x;
+      }, { intervals: [250] })
+      .toBe(true);
     const cdp = await page.context().newCDPSession(page);
     const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
-    await page.waitForTimeout(700);
+    // The finger stays down until the sheet opens: a fixed time is too short on a busy machine.
+    await expect(page.getByTestId('chat-hoja-mensaje')).toBeVisible();
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await expect(page.getByTestId('chat-hoja-mensaje')).toBeVisible();
     expect(downloads).toBe(0);

@@ -91,6 +91,7 @@ import {
 import Link from 'next/link';
 import RequestDetailPhone from '../../../../../components/request-general/phone/RequestDetailPhone';
 import RequestFacts, { Fact } from '../../../../../components/request-general/phone/RequestFacts';
+import { useAuthorizationDecision } from '../../../../../components/request-general/phone/useAuthorizationDecision';
 import { authorizationHref, usePendingAuthorization } from '../../../../../components/request-general/phone/useRequestTurn';
 import { useRequestFlows } from '../../../../../components/request-general/RequestFlow';
 import { arrivalOf, myOpenTask, positionOf, returnNoteOf, type DetailTurn } from '../../../../../lib/requests-general/requestDetail';
@@ -205,6 +206,8 @@ interface Request {
   sapsend_files_error?: string | null;
   /** When set (e.g. pharmacovigilance), unlocks module panels inside the solicitud. */
   module_key?: string | null;
+  /** Some open task is an authorization of the signed-in person (decided by the server). */
+  isMyOpenAuthorization?: boolean;
 }
 
 interface Option {
@@ -354,6 +357,8 @@ function formatDateCO(
 
 function ViewRequestPage() {
   const phone = usePhoneScreen();
+  /** Another value reads the request again, after deciding on an authorization. */
+  const [version, setVersion] = useState(0);
   const searchParams = useSearchParams();
   const router = useRouter();
   const id = searchParams.get('id');
@@ -582,6 +587,7 @@ function ViewRequestPage() {
         merged.executor_final_image = data.executor_final_image ?? null;
         // Module panels (e.g. pharmacovigilance) must not rely on a stale list cache.
         merged.module_key = data.module_key ?? null;
+        merged.isMyOpenAuthorization = data.isMyOpenAuthorization === true;
         merged.id = urlId;
 
         setOriginRequest(data.originRequest ?? null);
@@ -602,7 +608,7 @@ function ViewRequestPage() {
         }
         setLoading(false);
       });
-  }, [id]);
+  }, [id, version]);
 
   // Con id en la URL, notas/tareas/formulario/adjuntos arrancan junto con el detalle
   // (antes esperaban a que llegara view-request). Sin id en la URL, se usa la solicitud en caché.
@@ -645,7 +651,7 @@ function ViewRequestPage() {
       controller.abort();
       if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [relatedRequestId, from, orionActionParam]);
+  }, [relatedRequestId, from, orionActionParam, version]);
 
   // consult-request (empresas/categorías/procesos) solo al editar: no satura la carga inicial.
   const consultOptionsLoadedRef = useRef(false);
@@ -843,8 +849,15 @@ function ViewRequestPage() {
   // Phone: the steps of the request, and the authorization that waits for this person.
   const phoneRequestId = phone && request?.id ? Number(request.id) : null;
   const phoneIds = useMemo(() => (phoneRequestId ? [phoneRequestId] : []), [phoneRequestId]);
-  const { flows: requestFlows } = useRequestFlows(phoneIds);
-  const pendingAuthorization = usePendingAuthorization(phoneRequestId, Number(request?.id_status_case ?? request?.status_req) === OPEN_STATUS_ID);
+  const { flows: requestFlows } = useRequestFlows(phoneIds, version);
+  const pendingAuthorization = usePendingAuthorization(phoneRequestId, Number(request?.id_status_case ?? request?.status_req) === OPEN_STATUS_ID, version);
+
+  const decidesHere = pendingAuthorization?.plain && (pendingAuthorization.shared || request?.isMyOpenAuthorization === true);
+  const authorizationDecision = useAuthorizationDecision({
+    row: decidesHere && request ? { id: pendingAuthorization.taskId, id_request_general: Number(request.id), subject: request.subject, company: request.company } : null,
+    userId,
+    onDone: () => setVersion((value) => value + 1),
+  });
 
   const startEditingField = (fv: (typeof requestFormValues)[number]) => {
     if (fv.id_form_field == null) return;
@@ -3763,6 +3776,7 @@ function ViewRequestPage() {
     return (
       <OrionSignatureProvider>
         <RequestDetailPhone
+          key={version}
           requestId={Number(request.id)}
           nav={{ kind: 'request', id: Number(request.id) }}
           company={request.company}
@@ -3790,8 +3804,9 @@ function ViewRequestPage() {
                 : null
           }
           alerts={
-            (updateMessage && !isEditing) || request.sapsend_status ? (
+            (updateMessage && !isEditing) || request.sapsend_status || authorizationDecision.problem ? (
               <>
+                {authorizationDecision.problem}
                 {!isEditing && updateAlert}
                 {renderSapsendStatus()}
               </>
@@ -3917,8 +3932,10 @@ function ViewRequestPage() {
                   ? { label: 'Resolver tarea', onClick: () => handleViewTask(myTask) }
                   : null
           }
+          decision={authorizationDecision.actions}
           canAttach={!isRequestResolved()}
         />
+        {authorizationDecision.dialogs}
         {dialogs}
       </OrionSignatureProvider>
     );
