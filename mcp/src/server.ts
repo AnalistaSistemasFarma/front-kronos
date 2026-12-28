@@ -13,8 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { loadConfig } from './config.js';
-import { directChatEnabledFor, extractBearer, resolveScopeCombined, type AuthScope } from './auth.js';
-import { codigoAgente } from './proyectos/nucleo.js';
+import { extractBearer, resolveScopeCombined, type AuthScope } from './auth.js';
 import { createDbKeyStore, type DbKeyStore } from './dbKeys.js';
 import { createFileAuditLogger, type AuditLogger } from './audit.js';
 import { registerTools, TOOL_CAPABILITIES } from './tools/index.js';
@@ -30,7 +29,6 @@ export const KNOWN_TOOLS: ReadonlySet<string> = new Set([
   ...TOOL_CAPABILITIES.ticketResolve,
   ...TOOL_CAPABILITIES.dashboards,
   ...TOOL_CAPABILITIES.projectAdmin,
-  ...TOOL_CAPABILITIES.directChat,
   ...TOOL_CAPABILITIES.chatApproval,
   ...TOOL_CAPABILITIES.attendance,
 ]);
@@ -59,10 +57,6 @@ export function calledToolNames(body: unknown): string[] {
 export const INSTRUCCION_PROYECTOS_CHAT =
   'PROYECTOS: si en su chat normal le preguntan por trabajo de un proyecto de SynerLink (lo que se habló, lo que entregó, un PR), consúltelo con proyectos_listar, proyecto_historial, proyecto_detalle y proyecto_prs pasando conversation_id y message_id del mensaje que está atendiendo; no niegue lo que hizo en un proyecto. El código y los PR solo se hacen dentro del proyecto. ADMINISTRAR un proyecto (fechas, estado, avance, prioridad, descripción, miembros) solo con proyecto_actualizar y proyecto_miembros si los tiene, cuando la persona lo pida: primero la vista previa y la ApprovalCard; aplique (confirm=true) solo con el message_id de la respuesta de la persona al botón. Nunca por iniciativa propia.';
 
-/** Inside a project: the direct chat with the person of the turn (src/tools/directChat.ts). */
-export const DIRECT_CHAT_INSTRUCTION =
-  'CHAT DIRECTO: si dentro de un proyecto la persona se refiere a algo que habló con usted en su chat directo, búsquelo con direct_chat_search o direct_chat_read y la referencia de SynerLink del turno. No diga que no puede verlo sin buscar. Es privado de esa persona.';
-
 /** Construye una instancia de McpServer ya configurada para un alcance. */
 export function buildMcpServer(
   scope: AuthScope,
@@ -74,10 +68,10 @@ export function buildMcpServer(
   const base = restricted
     ? `Servidor de SynerLink/Kronos con acceso RESTRINGIDO para el agente ${scope.agent}. Solo dispone de: ${scope.allowedTools!.join(', ')}.`
     : 'Servidor de SynerLink/Kronos. Las consultas SQL siguen limitadas a las empresas del alcance de la API key. Incluye herramientas de lectura de reuniones/transcripciones de Teams mediante Microsoft Graph; estas usan el usuario Graph configurado en el servidor y requieren permisos de aplicación con consentimiento de administrador.';
-  const instructions = [base];
-  if (conProyectos) instructions.push(INSTRUCCION_PROYECTOS_CHAT);
-  if (directChatEnabledFor(codigoAgente(scope))) instructions.push(DIRECT_CHAT_INSTRUCTION);
-  const server = new McpServer({ name: 'kronos-mcp', version: '1.0.0' }, { instructions: instructions.join(' ') });
+  const server = new McpServer(
+    { name: 'kronos-mcp', version: '1.0.0' },
+    { instructions: conProyectos ? `${base} ${INSTRUCCION_PROYECTOS_CHAT}` : base }
+  );
   registerTools(server, { scope, audit, ...opts });
   return server;
 }

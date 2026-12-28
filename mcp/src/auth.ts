@@ -93,13 +93,10 @@ function scopeFromFileEntry(matched: ApiKeyEntry): AuthScope {
     companyIds: allCompanies ? [] : [...(matched.companyIds as number[])],
     ...(matched.allowedTools
       ? {
-          allowedTools: approvalOnly ? [...matched.allowedTools] : withDirectChatTools(
-            withDefaultProjectAdminTools(
-              withDefaultDashboardTools(matched.allowedTools, matched.agentCode, { canWrite: true }),
-              matched.agentCode,
-              { canWrite: true }
-            ),
-            matched.agentCode
+          allowedTools: approvalOnly ? [...matched.allowedTools] : withDefaultProjectAdminTools(
+            withDefaultDashboardTools(matched.allowedTools, matched.agentCode, { canWrite: true }),
+            matched.agentCode,
+            { canWrite: true }
           ),
         }
       : {}),
@@ -133,9 +130,7 @@ export function toolRequiresAgentCode(name: string): boolean {
     /^correo_/.test(name) ||
     /^proyectos?_/.test(name) ||
     // dashboard_* resolve the person from the chat turn of the key's agent (src/tools/dashboards.ts).
-    /^dashboard_/.test(name) ||
-    // direct_chat_* deliver the direct chat of the key's agent (src/tools/directChat.ts).
-    /^direct_chat_/.test(name)
+    /^dashboard_/.test(name)
   );
 }
 
@@ -215,28 +210,6 @@ export function withDefaultProjectAdminTools(
   return out;
 }
 
-/** Direct chat of the person of the turn, inside a project thread (src/tools/directChat.ts). */
-export const DIRECT_CHAT_TOOL_NAMES = ['direct_chat_search', 'direct_chat_read'] as const;
-
-/**
- * Agents with the direct chat tools on: MCP_DIRECT_CHAT_AGENTS is a comma list of agent codes, or `*`.
- * Unset or empty = off for every agent.
- */
-export function directChatEnabledFor(agentCode: string | null | undefined, env: NodeJS.ProcessEnv = process.env): boolean {
-  const code = String(agentCode ?? '').trim().toLowerCase();
-  if (!code) return false;
-  const list = String(env.MCP_DIRECT_CHAT_AGENTS ?? '').split(',').map((item) => item.trim().toLowerCase());
-  return list.includes('*') || list.includes(code);
-}
-
-/** Default grant to the keys of the enabled agents (read only, so the write mode of the client does not matter). */
-export function withDirectChatTools(allowedTools: readonly string[], agentCode: string | null | undefined, env: NodeJS.ProcessEnv = process.env): string[] {
-  const out = [...allowedTools];
-  if (!directChatEnabledFor(agentCode, env)) return out;
-  for (const tool of DIRECT_CHAT_TOOL_NAMES) if (!out.includes(tool)) out.push(tool);
-  return out;
-}
-
 /**
  * Tools that only a key from the FILE (MCP_API_KEYS) can enable, never a database key (2026-11-24:
  * the agent-initiated chat message is not in the api_permission catalog yet).
@@ -267,7 +240,7 @@ export function scopeFromDbEntry(entry: DbApiKeyEntry): AuthScope {
     allCompanies: entry.allCompanies,
     companyIds: entry.allCompanies ? [] : [...entry.companyIds],
     // SIEMPRE lista blanca (aunque esté vacía): una llave de la base nunca es «sin restricción».
-    allowedTools: withDirectChatTools(withDefaultProjectAdminTools(
+    allowedTools: withDefaultProjectAdminTools(
       withDefaultDashboardTools(
         (entry.agentCode ? [...entry.allowedTools] : entry.allowedTools.filter((t) => !toolRequiresAgentCode(t))).filter(
           (t) => !FILE_KEY_ONLY_TOOLS.has(t)
@@ -278,7 +251,7 @@ export function scopeFromDbEntry(entry: DbApiKeyEntry): AuthScope {
       entry.agentCode,
       // Same rule as dashboard_save: read-only clients (and narrow-write ones) get only the preview.
       { canWrite: dbClientGetsDefaultDashboardSave(entry) }
-    ), entry.agentCode),
+    ),
     ...(entry.agentCode ? { agentCode: entry.agentCode } : {}),
   };
 }

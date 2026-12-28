@@ -41,7 +41,6 @@ import { CORREO_AGENTE_TOOLS, correoAgenteHabilitado, registerCorreoAgenteTools 
 import { PROYECTOS_TOOLS_LECTURA, PROYECTOS_TOOLS_PROPUESTA, registerProyectosTools } from './proyectos.js';
 import { SGC_TOOLS, registerSgcTools } from './sgcDocumentos.js';
 import { DASHBOARD_TOOLS, registerDashboardTools } from './dashboards.js';
-import { DIRECT_CHAT_TOOLS, registerDirectChatTools } from './directChat.js';
 import { registerProjectAdminTools } from './projectAdmin.js';
 import { PROJECT_ADMIN_CODES } from '../auth.js';
 import {
@@ -549,8 +548,6 @@ export const TOOL_CAPABILITIES = {
    * proyecto_aplicar_cambios (not a tool). Default grant to keys with agentCode. Not counted in totalTools.
    */
   projectAdmin: [...PROJECT_ADMIN_CODES],
-  /** Direct chat of the person of the turn, inside a project (2026-12-26, src/tools/directChat.ts). Off without MCP_DIRECT_CHAT_AGENTS. Not counted. */
-  directChat: [...DIRECT_CHAT_TOOLS],
   /** Read-only approval check for other connectors (2026-12-23, src/tools/chatApproval.ts). File keys that list it. Not counted. */
   chatApproval: [...CHAT_APPROVAL_TOOLS],
   /**
@@ -616,8 +613,6 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
 
   // Project administration with preview + confirmation (src/tools/projectAdmin.ts): default grant to agent keys.
   registerProjectAdminTools(server, { scope: ctx.scope, audit: ctx.audit });
-  // Direct chat with the person of the turn, inside a project (src/tools/directChat.ts): agents in MCP_DIRECT_CHAT_AGENTS.
-  registerDirectChatTools(server, { scope: ctx.scope, audit: ctx.audit });
   // Attendance (src/tools/attendance.ts): live CronoSeg reads, only keys that list the tools explicitly.
   registerAttendanceTools(server, {
     scope: ctx.scope,

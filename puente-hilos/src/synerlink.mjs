@@ -74,15 +74,8 @@ export function crearClienteSynerLink({ url, llave, fetchImpl = globalThis.fetch
     confirmar: (messageIds) => json('/api/chat/agent/ack', { method: 'POST', body: { messageIds } }),
     /** Permisos de los agentes del proyecto de ese hilo (se piden al iniciar cada turno). */
     politica: (idConversation) => json(`/api/chat/agent/projects/policy?idConversation=${encodeURIComponent(idConversation)}`),
-    /**
-     * `turno` = { idMessage, directSince }: the message that this turn answers. SynerLink deduces from it
-     * who writes and adds `directChat`, the digest of that person's direct chat (direct-chat.mjs).
-     */
-    contexto: (idConversation, turno = null) =>
-      json(
-        `/api/chat/agent/projects/context?idConversation=${encodeURIComponent(idConversation)}` +
-          (turno?.idMessage ? `&idMessage=${encodeURIComponent(turno.idMessage)}&directSince=${encodeURIComponent(turno.directSince ?? 0)}` : '')
-      ),
+    contexto: (idConversation) =>
+      json(`/api/chat/agent/projects/context?idConversation=${encodeURIComponent(idConversation)}`),
     estado: (idConversation, state, label, tasks) =>
       json('/api/chat/agent/status', {
         method: 'POST',
