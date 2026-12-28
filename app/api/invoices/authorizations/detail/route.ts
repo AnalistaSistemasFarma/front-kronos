@@ -105,6 +105,7 @@ export async function GET(request: NextRequest) {
             createdAt: draft.CreationDate ?? null,
             createdBy: draft.U_SEND_UserName ?? null,
             comments: draft.Comments ?? '',
+            approverComment: draft.U_SEND_InterComments ?? '',
             currency: draft.DocCurrency ?? '',
             rate: draft.DocRate ?? null,
             vatSum: Number(draft.VatSum ?? 0),

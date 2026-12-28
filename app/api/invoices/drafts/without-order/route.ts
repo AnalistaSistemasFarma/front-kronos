@@ -8,7 +8,7 @@ import {
   invoiceNumberError,
   invoicePdfError,
   notifyInvoiceAuthorizers,
-  readInvoiceSeries,
+  readInvoiceConfig,
   recordInvoiceDraft,
   SAPSEND_AUTHORIZERS,
   SERIES_ERROR,
@@ -22,6 +22,7 @@ import {
   withInvoiceCreationLock,
 } from '../../../../../lib/invoices/creationGuards';
 import { duplicateMessage } from '../../../../../lib/invoices/duplicates';
+import { withWarehouse } from '../../../../../lib/invoices/warehouse';
 import { uniqueSapFilename } from '../../../../../lib/purchases/attachments';
 import { sanitizeLine, todayBogota } from '../../../../../lib/purchases/drafts';
 import { sapGet, sapLogout, sapPatch, sapPost, sapUploadFiles, SapError } from '../../../../../lib/sap/serviceLayer';
@@ -163,8 +164,8 @@ export async function POST(request: NextRequest) {
       const duplicate = await findDuplicateInvoice(sapSession, supplier.CardCode, invoiceNumber);
       if (duplicate) return NextResponse.json({ error: duplicateMessage(invoiceNumber, duplicate) }, { status: 409 });
 
-      const seriesRead = await readInvoiceSeries(companyId);
-      if (!seriesRead.ok) return NextResponse.json({ error: SERIES_ERROR }, { status: 500 });
+      const config = await readInvoiceConfig(companyId);
+      if (!config.ok) return NextResponse.json({ error: SERIES_ERROR }, { status: 500 });
 
       let invoiceLink: string | null = null;
       try {
@@ -210,8 +211,8 @@ export async function POST(request: NextRequest) {
         AttachmentEntry: attachmentEntry,
         DiscountPercent: 0,
         U_Autorizadores: SAPSEND_AUTHORIZERS, // english-check-ignore: SAP field name
-        ...(seriesRead.series != null ? { Series: seriesRead.series } : {}),
-        DocumentLines: lines,
+        ...(config.series != null ? { Series: config.series } : {}),
+        DocumentLines: withWarehouse(lines, config.warehouse),
       };
 
       let draft: { DocEntry: number; DocTotal?: number };

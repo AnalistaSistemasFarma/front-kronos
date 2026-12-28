@@ -7,6 +7,7 @@ import { useGetMicrosoftToken as getMicrosoftToken } from '../../components/micr
 import { createAndSendNotifications } from '../notifications.js';
 import { fireAndForgetNotification } from '../notificationEvents';
 import { departmentHeader, type InvoiceDepartment } from './department';
+import { invoiceWarehouse } from './warehouse';
 
 export const SAPSEND_AUTHORIZERS = 51;
 
@@ -38,15 +39,15 @@ export function invoicePdfError(files: File[]): string | null {
   return null;
 }
 
-export async function readInvoiceSeries(
+export async function readInvoiceConfig(
   companyId: number
-): Promise<{ ok: true; series: number | null } | { ok: false }> {
+): Promise<{ ok: true; series: number | null; warehouse: string | null } | { ok: false }> {
   try {
     const row = await prisma.purchaseCompanyConfig.findUnique({
       where: { id_company: companyId },
-      select: { invoice_series: true },
+      select: { invoice_series: true, default_warehouse: true },
     });
-    return { ok: true, series: row?.invoice_series ?? null };
+    return { ok: true, series: row?.invoice_series ?? null, warehouse: invoiceWarehouse(companyId, row?.default_warehouse) };
   } catch (error) {
     console.error('Invoices: cannot read purchase_company_config.invoice_series (script or prisma generate missing?):', error);
     return { ok: false };

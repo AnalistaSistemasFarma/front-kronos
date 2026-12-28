@@ -24,7 +24,7 @@ import {
   invoiceNumberError,
   invoicePdfError,
   notifyInvoiceAuthorizers,
-  readInvoiceSeries,
+  readInvoiceConfig,
   recordInvoiceDraft,
   SAPSEND_AUTHORIZERS,
   SERIES_ERROR,
@@ -173,7 +173,7 @@ export async function POST(request: NextRequest) {
 
         const consecutive = `${order.DocNum}_${invoiceNumber}_${order.CardCode}`;
 
-        const seriesRead = await readInvoiceSeries(companyId);
+        const seriesRead = await readInvoiceConfig(companyId);
         if (!seriesRead.ok) return NextResponse.json({ error: SERIES_ERROR }, { status: 500 });
         const series = seriesRead.series;
 

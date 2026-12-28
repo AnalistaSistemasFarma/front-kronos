@@ -53,6 +53,7 @@ interface Detail {
     createdAt: string | null;
     createdBy: string | null;
     comments: string;
+    approverComment: string;
     currency: string;
     rate: number | null;
     vatSum: number;
@@ -165,6 +166,9 @@ export default function InvoiceAuthorizationModal({
   };
 
   const inv = detail?.invoice;
+  const approverComment = inv?.approverComment.trim() ?? '';
+  // An invoice without order stores the same text in both fields.
+  const documentComment = inv && inv.comments.trim() !== approverComment ? inv.comments.trim() : '';
   const fileUrl = (line: number, download = false) =>
     target
       ? `/api/invoices/authorizations/detail?companyId=${target.companyId}&docEntry=${target.docEntry}&line=${line}${download ? '&download=1' : ''}`
@@ -228,12 +232,25 @@ export default function InvoiceAuthorizationModal({
                 {inv.currency}
               </Field>
             </SimpleGrid>
-            {inv.comments ? (
-              <Text size='sm' c='dimmed' mt='sm' style={{ whiteSpace: 'pre-wrap' }}>
-                {inv.comments}
-              </Text>
+            {documentComment ? (
+              <div style={{ marginTop: 12 }}>
+                <Text size='xs' c='dimmed'>
+                  Comentarios del documento
+                </Text>
+                <Text size='sm' style={{ whiteSpace: 'pre-wrap' }}>
+                  {documentComment}
+                </Text>
+              </div>
             ) : null}
           </Card>
+
+          {approverComment ? (
+            <Alert color='blue' variant='light' radius='md' title='Comentario para el autorizador'>
+              <Text size='sm' style={{ whiteSpace: 'pre-wrap' }}>
+                {approverComment}
+              </Text>
+            </Alert>
+          ) : null}
 
           <ScrollArea type='auto'>
             <Table striped withTableBorder verticalSpacing='xs' miw={1200} fz='sm'>
