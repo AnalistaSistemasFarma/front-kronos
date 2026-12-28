@@ -16,6 +16,10 @@ import ProcessCard from './ProcessCard';
 import ProcessSearch from './ProcessSearch';
 import ProcessFilters from './ProcessFilters';
 import ProcessSkeleton from './ProcessSkeleton';
+import HomePhone from '../home/HomePhone';
+import homeCss from '../home/homePhone.module.css';
+import { usePhoneScreen } from '../../hooks/usePhoneScreen';
+import { PROCESS_HUB_URL } from '../../lib/navigation/AppSectionContext';
 import { useProcessData, type ProcessRecord } from '../../lib/process/ProcessDataContext';
 import { isHubHiddenRequestDashboardSubprocess } from '../../lib/request-general/dashboardRoutes';
 import {
@@ -43,6 +47,8 @@ type Subprocess = ProcessRecord['subprocesses'][number];
 function ProcessViewInner() {
   const { data: session } = useSession();
   const router = useRouter();
+  // Phones have their own home page (2026-12-28). Null while hydrating.
+  const phone = usePhoneScreen();
   const { processes, loading, error, fetchProcesses } = useProcessData();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -117,6 +123,12 @@ function ProcessViewInner() {
     // En empate se conserva el orden de siempre: abrir algo una vez o de último no lo sube.
     return sortByRecurrence(visible, (process) => usageIndex.byProcess.get(process.id_process));
   }, [processes, usageIndex]);
+
+  // The list of the phone does not move with the use: alphabetical, as it arrives.
+  const modulesByName = useMemo(
+    () => [...enhancedProcesses].sort((a, b) => a.process.localeCompare(b.process, 'es')),
+    [enhancedProcesses]
+  );
 
   const filteredProcesses = useMemo(() => {
     let filtered = enhancedProcesses;
@@ -225,11 +237,27 @@ function ProcessViewInner() {
   }
 
   const firstName = session.user?.name?.split(' ')[0] || '';
+
+  if (phone) {
+    return (
+      <HomePhone
+        firstName={firstName}
+        modules={modulesByName}
+        loading={loading}
+        error={error}
+        onRetry={() => void fetchProcesses({ silent: false })}
+        active={pathname === PROCESS_HUB_URL}
+        scoreOf={(id) => usageIndex.bySubprocess.get(id)}
+        onOpen={(sub, parent) => handleSubprocessClick(sub, { id_process: parent.id_process, process: parent.process })}
+      />
+    );
+  }
+  const widthPending = phone === null ? ` ${homeCss.widthPending}` : '';
   const searching = Boolean(searchTerm.trim());
 
   if (loading && processes.length === 0) {
     return (
-      <div className='app-page-shell app-page-shell--fill ios-process-hub min-h-screen'>
+      <div className={`app-page-shell app-page-shell--fill ios-process-hub min-h-screen${widthPending}`}>
         <div className='max-w-6xl mx-auto py-10 px-4 sm:px-6 lg:px-8'>
           <h1 className='ios-process-hub__title text-3xl mb-2'>Procesos</h1>
           <p className='ios-process-hub__subtitle mb-8'>Cargando tus accesos…</p>
@@ -242,7 +270,7 @@ function ProcessViewInner() {
   }
 
   return (
-    <div className='app-page-shell app-page-shell--fill ios-process-hub min-h-screen'>
+    <div className={`app-page-shell app-page-shell--fill ios-process-hub min-h-screen${widthPending}`}>
       <div className='max-w-6xl mx-auto py-10 px-4 sm:px-6 lg:px-8'>
         <header className='mb-7'>
           <h1 className='ios-process-hub__title text-3xl sm:text-4xl mb-2'>

@@ -23,7 +23,7 @@ function api(content: Content): Record<string, unknown> {
   const agent = (i: number) => ({ idAgent: i, code: `agent-${i}`, displayName: title(i), sortOrder: i, handle: `@agent_${i}`, avatarUrl: null, avatarVersion: null, description: LONG, companies: [COMPANY], busy: false });
   return {
     '/api/notifications': {
-      notifications: list((i) => ({ id: i, title: title(i), body: LONG, url: '/process/request-general/view-request?id=1', read_at: null, created_at: NOW })),
+      notifications: list((i) => ({ id: i, title: title(i), body: LONG, url: `/process/request-general/view-request?id=${i}`, read_at: null, created_at: NOW })),
       unreadCount: COUNT[content],
     },
     '/api/formacion/pendientes': {
@@ -70,7 +70,8 @@ async function open(page: Page, content: Content, dark = false, palette = USER.t
     if (pathname === '/api/auth/session') return r.fulfill({ json: { user: { ...USER, themePalette: palette, colorScheme: scheme }, expires: '2099-01-01T00:00:00Z' } });
     return pathname in data ? r.fulfill({ json: data[pathname] }) : r.fulfill({ status: 404, json: {} });
   });
-  await page.goto('/process');
+  // Not the home page: there the pending courses are in the page, not in the header.
+  await page.goto('/process/chat');
   // Last icon to arrive: with it the header has all of them.
   await expect(page.getByTestId('header-formacion')).toBeVisible();
 }
@@ -123,9 +124,9 @@ test.describe('Panels of the header on phones', () => {
           await check('notifications', dialog);
           const list = await page.locator(dialog).boundingBox();
           expect.soft(list!.y + list!.height, 'the notifications panel ends inside the screen').toBeLessThanOrEqual(page.viewportSize()!.height);
-          await page.locator(dialog).getByText('Leídas', { exact: true }).tap();
+          await page.locator(dialog).getByRole('tab', { name: 'Leídas' }).tap();
           await check('notifications-read', dialog);
-          await header.getByRole('button', { name: /^Notificaciones/ }).tap();
+          await page.locator(dialog).getByRole('button', { name: 'Cerrar' }).tap();
           await expect(page.locator(dialog)).toHaveCount(0);
 
           await header.getByTestId('header-formacion').tap();

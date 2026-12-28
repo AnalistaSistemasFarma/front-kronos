@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ActionIcon, Alert, Button, Center, Group, Loader, Modal, SegmentedControl, Stack, Table, Tabs, Text, Tooltip } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import {
@@ -29,6 +29,11 @@ import {
 import ChatMarkdown from './ChatMarkdown';
 import CompartirAdjunto, { type AvisoCompartir } from './CompartirAdjunto';
 import { brandName } from '../../lib/brand/config';
+import { DOCUMENT_ZOOM, SHEET_ZOOM, TEXT_ZOOM, type ZoomRange } from '../../lib/chat/viewer-zoom';
+import { useFileDownload } from './useFileDownload';
+import { PhoneViewerActions, PhoneViewerFloating, PhoneViewerTop } from './viewer/PhoneViewerBars';
+import PhonePdfPages from './viewer/PhonePdfPages';
+import { useTouchZoom } from './viewer/useTouchZoom';
 
 /** Lo mínimo de un adjunto para abrirlo en el visor. */
 export interface AdjuntoVisor {
@@ -44,6 +49,24 @@ const ZOOM_MAX = 5;
 const ZOOM_PASO = 0.5;
 /** Escala base del PDF (la misma del visor seguro del SGC). */
 const PDF_ESCALA_BASE = 1.3;
+/** The zoom control of the phone fades after this time without use. */
+const ZOOM_CONTROL_MS = 2500;
+
+/** Zoom and page, wired by the phone layout. Without it, each view works as on desktop. */
+interface PhoneControls {
+  zoom: number;
+  onZoom: (zoom: number) => void;
+  onTap: () => void;
+  onPage: (current: number, total: number) => void;
+}
+
+/** Zoom range of each type on a phone, or null when it has none. */
+function phoneZoomRange(type: TipoVisor, sheetsShown: boolean): ZoomRange | null {
+  if (type === 'imagen' || type === 'pdf' || type === 'office') return DOCUMENT_ZOOM;
+  if (type === 'hoja') return sheetsShown ? SHEET_ZOOM : DOCUMENT_ZOOM;
+  if (type === 'texto' || type === 'markdown' || type === 'csv') return TEXT_ZOOM;
+  return null;
+}
 
 function mensajeDeError(status: number, cuerpo: { error?: string } | null): string {
   if (status === 404) return 'El archivo ya no está disponible o usted no tiene acceso a esta conversación.';
@@ -93,7 +116,8 @@ export default function ChatAttachmentViewer({
   onIndice: (i: number) => void;
   onClose: () => void;
 }) {
-  const movil = useMediaQuery('(max-width: 768px)') ?? false;
+  // Known on the first paint: the document is not loaded twice.
+  const movil = useMediaQuery('(max-width: 768px)', undefined, { getInitialValueInEffect: false }) ?? false;
   const actual = adjuntos[Math.min(Math.max(indice, 0), adjuntos.length - 1)];
   const tipo: TipoVisor = actual ? tipoDeVisor(actual.contentType, actual.fileName) : 'ninguno';
   const vista = actual ? urlVistaAdjunto(actual.downloadUrl) : null;
@@ -102,7 +126,40 @@ export default function ChatAttachmentViewer({
   const hayVarios = adjuntos.length > 1;
   const conZoom = tipoEfectivo === 'imagen' || tipoEfectivo === 'pdf' || tipoEfectivo === 'office';
 
-  useEffect(() => setZoom(1), [actual?.id]);
+  // Phone layout: page being read, whether the Excel shows its sheets, and the zoom control.
+  const [page, setPage] = useState<{ current: number; total: number } | null>(null);
+  const [sheetsShown, setSheetsShown] = useState(true);
+  const [zoomShown, setZoomShown] = useState(true);
+  const fadeTimer = useRef<number | null>(null);
+  const showZoom = useCallback(() => {
+    setZoomShown(true);
+    if (fadeTimer.current !== null) window.clearTimeout(fadeTimer.current);
+    fadeTimer.current = window.setTimeout(() => setZoomShown(false), ZOOM_CONTROL_MS);
+  }, []);
+  useEffect(() => {
+    showZoom();
+    return () => {
+      if (fadeTimer.current !== null) window.clearTimeout(fadeTimer.current);
+    };
+  }, [zoom, page?.total, actual?.id, showZoom]);
+  const onPage = useCallback(
+    (current: number, total: number) =>
+      setPage((before) => (before && before.current === current && before.total === total ? before : { current, total })),
+    []
+  );
+  const onSheetsShown = useCallback((shown: boolean) => {
+    setSheetsShown(shown);
+    setZoom(1);
+    setPage(null);
+  }, []);
+  // Pages have no zoom while they load or when they fail.
+  const hasPages = tipoEfectivo === 'pdf' || tipoEfectivo === 'office' || (tipoEfectivo === 'hoja' && !sheetsShown);
+  const zoomRange = movil && (!hasPages || page) ? phoneZoomRange(tipoEfectivo, sheetsShown) : null;
+
+  useEffect(() => {
+    setZoom(1);
+    setPage(null);
+  }, [actual?.id]);
 
   // Confirmación de «Compartir», ARRIBA del visor y con color; se va sola.
   const [aviso, setAviso] = useState<AvisoCompartir | null>(null);
@@ -137,6 +194,8 @@ export default function ChatAttachmentViewer({
 
   if (!actual) return null;
 
+  const phone: PhoneControls | undefined = movil ? { zoom, onZoom: setZoom, onTap: showZoom, onPage } : undefined;
+
   return (
     <Modal
       opened
@@ -156,70 +215,62 @@ export default function ChatAttachmentViewer({
       classNames={{ content: `chat-visor__contenido chat-visor__contenido--doc${movil ? ' chat-visor__contenido--movil' : ''}`, body: 'chat-visor__cuerpo' }}
       aria-label={`Vista previa de ${actual.fileName}`}
     >
-      <Group justify='space-between' wrap='nowrap' gap='xs' className='chat-visor__barra' data-testid='chat-visor-barra'>
-        <Group gap={6} wrap='nowrap' style={{ minWidth: 0 }}>
-          <Text size='sm' fw={600} lineClamp={1} style={{ minWidth: 0 }} title={actual.fileName}>
-            {actual.fileName}
-          </Text>
-          {actual.sizeBytes !== null && (
-            <Text span size='xs' className='chat-text-muted' style={{ flexShrink: 0 }}>
-              {formatBytes(actual.sizeBytes)}
+      {movil ? (
+        <PhoneViewerTop file={actual} onClose={onClose} />
+      ) : (
+        <Group justify='space-between' wrap='nowrap' gap='xs' className='chat-visor__barra' data-testid='chat-visor-barra'>
+          <Group gap={6} wrap='nowrap' style={{ minWidth: 0 }}>
+            <Text size='sm' fw={600} lineClamp={1} style={{ minWidth: 0 }} title={actual.fileName}>
+              {actual.fileName}
             </Text>
-          )}
-        </Group>
-        <Group gap={2} wrap='nowrap' style={{ flexShrink: 0 }}>
-          {hayVarios && (
-            <>
-              <ActionIcon variant='subtle' color='gray' onClick={anterior} disabled={indice === 0} aria-label='Anterior'>
-                <IconChevronLeft size={18} />
-              </ActionIcon>
-              <Text size='xs' className='chat-text-muted' data-testid='chat-visor-contador'>
-                {indice + 1} de {adjuntos.length}
+            {actual.sizeBytes !== null && (
+              <Text span size='xs' className='chat-text-muted' style={{ flexShrink: 0 }}>
+                {formatBytes(actual.sizeBytes)}
               </Text>
-              <ActionIcon variant='subtle' color='gray' onClick={siguiente} disabled={indice === adjuntos.length - 1} aria-label='Siguiente'>
-                <IconChevronRight size={18} />
-              </ActionIcon>
-            </>
-          )}
-          {conZoom && (
-            <>
-              <ActionIcon variant='subtle' color='gray' onClick={alejar} disabled={zoom <= ZOOM_MIN} aria-label='Alejar'>
-                <IconZoomOut size={18} />
-              </ActionIcon>
-              {!movil && (
-                <Text size='xs' className='chat-text-muted' w={38} ta='center'>
-                  {Math.round(zoom * 100)} %
-                </Text>
-              )}
-              <ActionIcon variant='subtle' color='gray' onClick={acercar} disabled={zoom >= ZOOM_MAX} aria-label='Acercar'>
-                <IconZoomIn size={18} />
-              </ActionIcon>
-              {zoom !== 1 && (
-                <ActionIcon variant='subtle' color='gray' onClick={() => setZoom(1)} aria-label='Tamaño original'>
-                  <IconZoomReset size={18} />
+            )}
+          </Group>
+          <Group gap={2} wrap='nowrap' style={{ flexShrink: 0 }}>
+            {hayVarios && (
+              <>
+                <ActionIcon variant='subtle' color='gray' onClick={anterior} disabled={indice === 0} aria-label='Anterior'>
+                  <IconChevronLeft size={18} />
                 </ActionIcon>
-              )}
-            </>
-          )}
-          <CompartirAdjunto adjunto={actual} onAviso={setAviso} />
-          <Tooltip label='Descargar' withArrow>
-            <ActionIcon
-              component='a'
-              href={actual.downloadUrl}
-              download={actual.fileName}
-              variant='subtle'
-              color='gray'
-              aria-label={`Descargar ${actual.fileName}`}
-              data-testid='chat-visor-descargar'
-            >
-              <IconDownload size={17} />
+                <Text size='xs' className='chat-text-muted' data-testid='chat-visor-contador'>
+                  {indice + 1} de {adjuntos.length}
+                </Text>
+                <ActionIcon variant='subtle' color='gray' onClick={siguiente} disabled={indice === adjuntos.length - 1} aria-label='Siguiente'>
+                  <IconChevronRight size={18} />
+                </ActionIcon>
+              </>
+            )}
+            {conZoom && (
+              <>
+                <ActionIcon variant='subtle' color='gray' onClick={alejar} disabled={zoom <= ZOOM_MIN} aria-label='Alejar'>
+                  <IconZoomOut size={18} />
+                </ActionIcon>
+                {!movil && (
+                  <Text size='xs' className='chat-text-muted' w={38} ta='center'>
+                    {Math.round(zoom * 100)} %
+                  </Text>
+                )}
+                <ActionIcon variant='subtle' color='gray' onClick={acercar} disabled={zoom >= ZOOM_MAX} aria-label='Acercar'>
+                  <IconZoomIn size={18} />
+                </ActionIcon>
+                {zoom !== 1 && (
+                  <ActionIcon variant='subtle' color='gray' onClick={() => setZoom(1)} aria-label='Tamaño original'>
+                    <IconZoomReset size={18} />
+                  </ActionIcon>
+                )}
+              </>
+            )}
+            <CompartirAdjunto adjunto={actual} onAviso={setAviso} />
+            <DesktopDownload key={actual.id} file={actual} onNotice={setAviso} />
+            <ActionIcon variant='subtle' color='gray' onClick={onClose} aria-label='Cerrar' data-testid='chat-visor-cerrar'>
+              <IconX size={18} />
             </ActionIcon>
-          </Tooltip>
-          <ActionIcon variant='subtle' color='gray' onClick={onClose} aria-label='Cerrar' data-testid='chat-visor-cerrar'>
-            <IconX size={18} />
-          </ActionIcon>
+          </Group>
         </Group>
-      </Group>
+      )}
 
       {aviso && (
         <Alert
@@ -246,14 +297,17 @@ export default function ChatAttachmentViewer({
             alt={actual.fileName}
             zoom={zoom}
             setZoom={setZoom}
+            phone={phone}
             onAnterior={hayVarios ? anterior : undefined}
             onSiguiente={hayVarios ? siguiente : undefined}
           />
         )}
-        {(tipoEfectivo === 'pdf' || tipoEfectivo === 'office') && vista && <VistaPdf key={actual.id} url={vista} zoom={zoom} convertido={tipoEfectivo === 'office'} />}
-        {tipoEfectivo === 'hoja' && vista && <VistaHoja key={actual.id} url={vista} />}
+        {(tipoEfectivo === 'pdf' || tipoEfectivo === 'office') && vista && (
+          <VistaPdf key={actual.id} url={vista} zoom={zoom} convertido={tipoEfectivo === 'office'} phone={phone} />
+        )}
+        {tipoEfectivo === 'hoja' && vista && <VistaHoja key={actual.id} url={vista} phone={phone} onSheetsShown={onSheetsShown} />}
         {(tipoEfectivo === 'markdown' || tipoEfectivo === 'csv' || tipoEfectivo === 'texto') && vista && (
-          <VistaTexto key={actual.id} url={vista} tipo={tipoEfectivo} fileName={actual.fileName} />
+          <VistaTexto key={actual.id} url={vista} tipo={tipoEfectivo} fileName={actual.fileName} phone={phone} />
         )}
         {tipoEfectivo === 'video' && vista && <VistaVideo key={actual.id} url={vista} />}
         {tipoEfectivo === 'audio' && vista && (
@@ -261,9 +315,50 @@ export default function ChatAttachmentViewer({
             <audio key={actual.id} src={vista} controls preload='metadata' style={{ width: '100%' }} data-testid='chat-visor-audio' />
           </Center>
         )}
-        {tipoEfectivo === 'ninguno' && <SinVista adjunto={actual} />}
+        {tipoEfectivo === 'ninguno' && <SinVista adjunto={actual} withButton={!movil} />}
+        {movil && (
+          <PhoneViewerFloating
+            zoom={zoom}
+            range={zoomRange}
+            // The sheets are isolated documents and do not hear the fingers: their zoom stays in view.
+            shown={zoomShown || (tipoEfectivo === 'hoja' && sheetsShown)}
+            onZoom={setZoom}
+            onActivity={showZoom}
+            page={page}
+            files={hayVarios ? { current: indice + 1, total: adjuntos.length, onPrevious: anterior, onNext: siguiente } : null}
+          />
+        )}
       </div>
+      {movil && <PhoneViewerActions key={actual.id} file={actual} onNotice={setAviso} />}
     </Modal>
+  );
+}
+
+/** Download icon of the desktop bar. A large iPad with the app installed also gets the system sheet. */
+function DesktopDownload({ file, onNotice }: { file: AdjuntoVisor; onNotice: (notice: AvisoCompartir) => void }) {
+  const { state, error, onDownload } = useFileDownload(file);
+  const notify = useRef(onNotice);
+  notify.current = onNotice;
+  useEffect(() => {
+    if (error) notify.current({ color: 'red', texto: error });
+  }, [error]);
+  const label = state === 'ready' ? 'Guardar' : 'Descargar';
+  return (
+    <Tooltip label={label} withArrow>
+      <ActionIcon
+        component='a'
+        href={file.downloadUrl}
+        download={file.fileName}
+        onClick={(event: React.MouseEvent) => void onDownload(event)}
+        loading={state === 'loading'}
+        variant='subtle'
+        color='gray'
+        aria-label={`${label} ${file.fileName}`}
+        data-testid='chat-visor-descargar'
+      >
+        <IconDownload size={17} />
+      </ActionIcon>
+    </Tooltip>
   );
 }
 
@@ -326,6 +421,7 @@ function VistaImagen({
   setZoom,
   onAnterior,
   onSiguiente,
+  phone,
 }: {
   src: string;
   alt: string;
@@ -333,8 +429,17 @@ function VistaImagen({
   setZoom: (z: number | ((z: number) => number)) => void;
   onAnterior?: () => void;
   onSiguiente?: () => void;
+  phone?: PhoneControls;
 }) {
   const marcoRef = useRef<HTMLDivElement>(null);
+  const noTouch = useRef<HTMLDivElement>(null);
+  useTouchZoom(phone ? marcoRef : noTouch, {
+    zoom,
+    range: DOCUMENT_ZOOM,
+    onZoom: setZoom,
+    onTap: phone?.onTap,
+    onSwipe: (direction) => (direction === 1 ? onSiguiente?.() : onAnterior?.()),
+  });
   const imgRef = useRef<HTMLImageElement>(null);
   const [base, setBase] = useState<{ w: number; h: number } | null>(null);
   const [fallo, setFallo] = useState(false);
@@ -401,7 +506,7 @@ function VistaImagen({
       onPointerUp={(e) => {
         const g = gesto.current;
         gesto.current = null;
-        if (!g || zoom !== 1) return;
+        if (!g || zoom !== 1 || (phone && e.pointerType === 'touch')) return;
         // Deslizar a los lados (celular o arrastre con el mouse) cambia de imagen.
         const dx = e.clientX - g.x;
         const dy = e.clientY - g.y;
@@ -436,12 +541,14 @@ function VistaPdf({
   zoom,
   convertido,
   onFallo,
+  phone,
 }: {
   url: string;
   zoom: number;
   convertido: boolean;
   /** Si se pasa, quien lo usa decide qué mostrar cuando el PDF no se puede preparar. */
   onFallo?: (mensaje: string) => void;
+  phone?: PhoneControls;
 }) {
   const paginasRef = useRef<HTMLDivElement>(null);
   const bytesRef = useRef<Uint8Array | null>(null);
@@ -467,7 +574,8 @@ function VistaPdf({
     pedir(url, ctrl.signal)
       .then(async (res) => {
         bytesRef.current = new Uint8Array(await res.arrayBuffer());
-        await dibujar(1);
+        // On a phone, PhonePdfPages draws the pages.
+        if (paginasRef.current) await dibujar(1);
         if (!ctrl.signal.aborted) setEstado({ tipo: 'listo' });
       })
       .catch((e: unknown) => {
@@ -490,12 +598,27 @@ function VistaPdf({
         <Cargando texto={convertido ? 'Preparando la vista previa del documento…' : 'Cargando el documento…'} />
       )}
       {estado.tipo === 'error' && <ErrorVista mensaje={estado.mensaje} onReintentar={() => setIntento((n) => n + 1)} />}
-      <div
-        ref={paginasRef}
-        className='chat-visor__paginas'
-        style={{ display: estado.tipo === 'error' ? 'none' : undefined }}
-        data-testid='chat-visor-pdf'
-      />
+      {!phone && (
+        <div
+          ref={paginasRef}
+          className='chat-visor__paginas'
+          style={{ display: estado.tipo === 'error' ? 'none' : undefined }}
+          data-testid='chat-visor-pdf'
+        />
+      )}
+      {phone && estado.tipo === 'listo' && bytesRef.current && (
+        <PhonePdfPages
+          bytes={bytesRef.current}
+          zoom={phone.zoom}
+          onZoom={phone.onZoom}
+          onTap={phone.onTap}
+          onPage={phone.onPage}
+          onError={(message) => {
+            setEstado({ tipo: 'error', mensaje: message });
+            onFalloRef.current?.(message);
+          }}
+        />
+      )}
     </>
   );
 }
@@ -526,8 +649,9 @@ function documentoHoja(css: string, html: string): string {
   ].join('');
 }
 
-function VistaHoja({ url }: { url: string }) {
+function VistaHoja({ url, phone, onSheetsShown }: { url: string; phone?: PhoneControls; onSheetsShown: (shown: boolean) => void }) {
   const [modo, setModo] = useState<'hojas' | 'pdf'>('hojas');
+  useEffect(() => onSheetsShown(modo === 'hojas'), [modo, onSheetsShown]);
   const [datos, setDatos] = useState<HojasDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [intento, setIntento] = useState(0);
@@ -581,7 +705,9 @@ function VistaHoja({ url }: { url: string }) {
     <Stack gap={0} className='chat-visor__hoja'>
       <Group justify='flex-end' px='sm' py={6} className='chat-visor__subbarra'>
         <SegmentedControl
-          size='xs'
+          size={phone ? 'md' : 'xs'}
+          fullWidth={Boolean(phone)}
+          style={phone ? { flex: 1 } : undefined}
           value={modo}
           onChange={(v) => setModo(v as 'hojas' | 'pdf')}
           data={[
@@ -606,7 +732,11 @@ function VistaHoja({ url }: { url: string }) {
         </Alert>
       )}
       {modo === 'pdf' ? (
-        <VistaPdfConZoom url={urlPdf} onFallo={alFallarPdf} />
+        phone ? (
+          <VistaPdf url={urlPdf} zoom={phone.zoom} convertido onFallo={alFallarPdf} phone={phone} />
+        ) : (
+          <VistaPdfConZoom url={urlPdf} onFallo={alFallarPdf} />
+        )
       ) : error ? (
         <ErrorVista mensaje={error} onReintentar={() => setIntento((n) => n + 1)} />
       ) : !datos ? (
@@ -633,8 +763,17 @@ function VistaHoja({ url }: { url: string }) {
               <iframe
                 title={`Hoja ${h.nombre}`}
                 sandbox=''
-                srcDoc={documentoHoja(datos.css, h.html)}
+                // Room at the end: the zoom control never covers the last rows.
+                srcDoc={documentoHoja(phone ? `${datos.css} body{padding-bottom:72px}` : datos.css, h.html)}
                 className='chat-visor__iframe'
+                style={
+                  phone && {
+                    width: `${100 / phone.zoom}%`,
+                    height: `${100 / phone.zoom}%`,
+                    transform: `scale(${phone.zoom})`,
+                    transformOrigin: '0 0',
+                  }
+                }
                 data-testid='chat-visor-hoja'
               />
             </Tabs.Panel>
@@ -665,7 +804,28 @@ function VistaPdfConZoom({ url, onFallo }: { url: string; onFallo?: (mensaje: st
 
 /* ───────────────────────── Markdown, CSV y texto ─────────────────────── */
 
-function VistaTexto({ url, tipo, fileName }: { url: string; tipo: 'markdown' | 'csv' | 'texto'; fileName: string }) {
+/** Text on a phone: the pinch makes the letters bigger and the lines wrap again. */
+function PhoneTextZoom({ phone, testId, children }: { phone: PhoneControls; testId: string; children: ReactNode }) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  useTouchZoom(boxRef, { zoom: phone.zoom, range: TEXT_ZOOM, onZoom: phone.onZoom, onTap: phone.onTap });
+  return (
+    <div ref={boxRef} className='chat-visor__texto viewer-scroll' data-testid={testId} tabIndex={0} role='region' aria-label='Texto del archivo'>
+      <div style={{ zoom: phone.zoom } as CSSProperties}>{children}</div>
+    </div>
+  );
+}
+
+function VistaTexto({
+  url,
+  tipo,
+  fileName,
+  phone,
+}: {
+  url: string;
+  tipo: 'markdown' | 'csv' | 'texto';
+  fileName: string;
+  phone?: PhoneControls;
+}) {
   const [texto, setTexto] = useState<string | null>(null);
   const [recortado, setRecortado] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -691,8 +851,8 @@ function VistaTexto({ url, tipo, fileName }: { url: string; tipo: 'markdown' | '
   if (error) return <ErrorVista mensaje={error} onReintentar={() => setIntento((n) => n + 1)} />;
   if (texto === null) return <Cargando texto='Cargando…' />;
 
-  return (
-    <div className='chat-visor__texto' data-testid={`chat-visor-${tipo}`}>
+  const content = (
+    <>
       {recortado && (
         <Alert color='yellow' variant='light' mb='sm' py={6}>
           <Text size='xs'>El archivo es muy grande: se muestra solo el comienzo. Para verlo completo, descárguelo.</Text>
@@ -701,6 +861,16 @@ function VistaTexto({ url, tipo, fileName }: { url: string; tipo: 'markdown' | '
       {tipo === 'markdown' && <ChatMarkdown content={texto} />}
       {tipo === 'csv' && <TablaCsv texto={texto} fileName={fileName} />}
       {tipo === 'texto' && <CodigoResaltado texto={texto} fileName={fileName} />}
+    </>
+  );
+  const testId = `chat-visor-${tipo}`;
+  return phone ? (
+    <PhoneTextZoom phone={phone} testId={testId}>
+      {content}
+    </PhoneTextZoom>
+  ) : (
+    <div className='chat-visor__texto' data-testid={testId}>
+      {content}
     </div>
   );
 }
@@ -795,7 +965,8 @@ function ErrorVista({ mensaje, onReintentar }: { mensaje: string; onReintentar: 
   );
 }
 
-function SinVista({ adjunto }: { adjunto: AdjuntoVisor }) {
+function SinVista({ adjunto, withButton }: { adjunto: AdjuntoVisor; withButton: boolean }) {
+  const { onDownload } = useFileDownload(adjunto);
   return (
     <Center p='xl'>
       <Stack align='center' gap='xs' data-testid='chat-visor-sin-vista'>
@@ -803,16 +974,19 @@ function SinVista({ adjunto }: { adjunto: AdjuntoVisor }) {
         <Text size='sm' fw={500} ta='center'>
           Este tipo de archivo no tiene vista previa en {brandName()}.
         </Text>
-        <Button
-          component='a'
-          href={adjunto.downloadUrl}
-          download={adjunto.fileName}
-          size='xs'
-          variant='light'
-          leftSection={<IconDownload size={14} />}
-        >
-          Descargar
-        </Button>
+        {withButton && (
+          <Button
+            component='a'
+            href={adjunto.downloadUrl}
+            download={adjunto.fileName}
+            onClick={(event: React.MouseEvent) => void onDownload(event)}
+            size='xs'
+            variant='light'
+            leftSection={<IconDownload size={14} />}
+          >
+            Descargar
+          </Button>
+        )}
       </Stack>
     </Center>
   );

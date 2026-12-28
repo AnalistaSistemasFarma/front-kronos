@@ -1,0 +1,375 @@
+{
+  "task: cancel": [
+    {
+      "method": "POST",
+      "url": "/api/requests-general/update-activities",
+      "body": {
+        "id": 903,
+        "id_status": 3,
+        "id_assigned": "u-yo",
+        "start_date": "2026-12-22T09:00:00.000Z",
+        "end_date": null,
+        "resolution": null
+      }
+    }
+  ],
+  "task: resolve without text sends nothing": [],
+  "request: note": [
+    {
+      "method": "POST",
+      "url": "/api/requests-general/notes",
+      "body": {
+        "id_request": 4821,
+        "note": "¿Ya tiene fecha?",
+        "created_by": "u-yo"
+      }
+    }
+  ],
+  "request: note with mail": [
+    {
+      "method": "POST",
+      "url": "/api/requests-general/notes",
+      "body": {
+        "id_request": 4821,
+        "note": "Quedo atento.",
+        "created_by": "u-yo"
+      }
+    },
+    {
+      "method": "POST",
+      "url": "/api/email/send",
+      "body": {
+        "userEmail": "u-oscar@example.com",
+        "title": "Nueva Nota en la Solicitud #4821 - Contrato con el proveedor de aseo",
+        "table": [
+          {
+            "ID de la Solicitud": 4821,
+            "Asunto": "Contrato con el proveedor de aseo",
+            "Categoría": "Jurídica",
+            "Proceso": "Contrato con proveedor",
+            "Empresa": "Nativa Pharma",
+            "Fecha de Creación": "2026-12-20"
+          }
+        ],
+        "outro": "\n        \n        <div style=\"margin-top:20px;padding:15px;border-radius:8px;background:#f8f9fa;border:1px solid #e0e0e0;\">\n          <h3 style=\"margin:0 0 10px 0;font-size:16px;\">📝 Nota agregada</h3>\n          <p style=\"\n            margin:0;\n            white-space:pre-wrap;\n            word-break:break-word;\n            overflow-wrap:break-word;\n            line-height:1.6;\n            font-size:14px;\n          \">\n            Quedo atento.\n          </p>\n        </div>\n      \n\n        <p style=\"margin-top:20px;\">\n          Este es un mensaje automático del sistema de Solicitudes Generales.\n          Se ha agregado una nueva nota a la solicitud #4821.\n          Si tiene alguna pregunta, por favor contacte al administrador del sistema.\n        </p>\n      ",
+        "logoUrl": "https://farmalogica.com.co/imagenes/logos/logo20.png"
+      }
+    }
+  ],
+  "request: resolve": [
+    {
+      "method": "POST",
+      "url": "/api/requests-general/update-request",
+      "body": {
+        "id": 4821,
+        "id_technical": "u-yo",
+        "process_category": 102,
+        "status": 2,
+        "resolucion": "Contrato firmado."
+      }
+    },
+    {
+      "method": "POST",
+      "url": "/api/requests-general/notes",
+      "body": {
+        "id_request": 4821,
+        "note": "Se ha cerrado la solicitud",
+        "created_by": "u-yo"
+      }
+    }
+  ],
+  "request: resolve with mail": [
+    {
+      "method": "POST",
+      "url": "/api/requests-general/update-request",
+      "body": {
+        "id": 4821,
+        "id_technical": "u-yo",
+        "process_category": 102,
+        "status": 2,
+        "resolucion": "Contrato firmado."
+      }
+    },
+    {
+      "method": "POST",
+      "url": "/api/email/send",
+      "body": {
+        "userEmail": "u-lina@example.com",
+        "title": "Actualización de la Solicitud #4821 - Contrato con el proveedor de aseo",
+        "table": [
+          {
+            "ID de la Solicitud": 4821,
+            "Asunto": "Contrato con el proveedor de aseo",
+            "Categoría": "Jurídica",
+            "Proceso": "Contrato con proveedor",
+            "Empresa": "Nativa Pharma",
+            "Fecha de Creación": "2026-12-20"
+          }
+        ],
+        "outro": "\n        \n        <div style=\"margin-top:20px;padding:15px;border-radius:8px;background:#f8f9fa;border:1px solid #e0e0e0;\">\n          <h3 style=\"margin:0 0 10px 0;font-size:16px;\">Resolución agregada</h3>\n          <p style=\"\n            margin:0;\n            white-space:pre-wrap;\n            word-break:break-word;\n            overflow-wrap:break-word;\n            line-height:1.6;\n            font-size:14px;\n          \">\n            Contrato firmado.\n          </p>\n        </div>\n      \n\n        <p style=\"margin-top:20px;\">\n          Este es un mensaje automático del sistema de Solicitudes Generales.\n          La solicitud #4821 ha sido actualizada.\n          Si tiene alguna pregunta, por favor contacte al administrador del sistema.\n        </p>\n      ",
+        "logoUrl": "https://farmalogica.com.co/imagenes/logos/logo20.png"
+      }
+    },
+    {
+      "method": "POST",
+      "url": "/api/requests-general/notes",
+      "body": {
+        "id_request": 4821,
+        "note": "Se ha cerrado la solicitud",
+        "created_by": "u-yo"
+      }
+    }
+  ],
+  "request: cancel": [
+    {
+      "method": "POST",
+      "url": "/api/requests-general/update-request",
+      "body": {
+        "id": 4821,
+        "id_technical": "u-yo",
+        "process_category": 102,
+        "status": 3,
+        "resolucion": "Ya no se necesita."
+      }
+    },
+    {
+      "method": "POST",
+      "url": "/api/requests-general/notes",
+      "body": {
+        "id_request": 4821,
+        "note": "Se ha cerrado la solicitud",
+        "created_by": "u-yo"
+      }
+    }
+  ],
+  "request: return": [
+    {
+      "method": "POST",
+      "url": "/api/requests-general/update-request",
+      "body": {
+        "id": 4821,
+        "id_technical": "u-yo",
+        "process_category": 102,
+        "status": 7,
+        "resolucion": null
+      }
+    },
+    {
+      "method": "POST",
+      "url": "/api/requests-general/notes",
+      "body": {
+        "id_request": 4821,
+        "note": "Solicitud devuelta. Motivo: Falta el RUT.",
+        "created_by": "u-yo"
+      }
+    }
+  ],
+  "request: reopen": [
+    {
+      "method": "POST",
+      "url": "/api/requests-general/update-request",
+      "body": {
+        "id": 4821,
+        "id_technical": "u-yo",
+        "process_category": 102,
+        "status": 1,
+        "resolucion": null
+      }
+    },
+    {
+      "method": "POST",
+      "url": "/api/requests-general/notes",
+      "body": {
+        "id_request": 4821,
+        "note": "Solicitud reabierta. Motivo: Ya adjunté el RUT.",
+        "created_by": "u-yo"
+      }
+    }
+  ],
+  "request: edit a list field": [
+    {
+      "method": "POST",
+      "url": "/api/requests-general/update-form-values",
+      "body": {
+        "id_request": 4821,
+        "values": [
+          {
+            "id_field": 11,
+            "id_option": 51
+          }
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "url": "/api/requests-general/notes",
+      "body": {
+        "id_request": 4821,
+        "note": "Se modificó el campo adicional \"Tipo de contrato\": de \"Renovación\" a \"Nuevo\".",
+        "created_by": "u-yo"
+      }
+    }
+  ],
+  "request: edit a text field": [
+    {
+      "method": "POST",
+      "url": "/api/requests-general/update-form-values",
+      "body": {
+        "id_request": 4821,
+        "values": [
+          {
+            "id_field": 12,
+            "value_text": "Sede sur"
+          }
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "url": "/api/requests-general/notes",
+      "body": {
+        "id_request": 4821,
+        "note": "Se modificó el campo adicional \"Observación\": de \"Sede norte\" a \"Sede sur\".",
+        "created_by": "u-yo"
+      }
+    }
+  ],
+  "request: delete a file": [
+    {
+      "method": "POST",
+      "url": "/api/requests-general/delete-attachment",
+      "body": {
+        "requestId": 4821,
+        "fileId": "f-1",
+        "fileName": "cotizacion.xlsx",
+        "justification": "Se cargó una versión equivocada del documento."
+      }
+    }
+  ],
+  "request: upload a file": [
+    {
+      "method": "POST",
+      "url": "/api/requests-general/upload-attachments",
+      "body": {
+        "requestId": "4821",
+        "storagePath": "SG",
+        "entityType": "Request",
+        "name": "soporte.pdf"
+      }
+    },
+    {
+      "method": "POST",
+      "url": "/api/requests-general/notes",
+      "body": {
+        "id_request": 4821,
+        "note": "Se cargaron archivos a la solicitud.",
+        "created_by": "u-yo"
+      }
+    },
+    {
+      "method": "POST",
+      "url": "/api/requests-general/notes",
+      "body": {
+        "id_request": 4821,
+        "note": "Documento adjunto: soporte.pdf",
+        "created_by": "u-yo"
+      }
+    },
+    {
+      "method": "POST",
+      "url": "/api/requests-general/sapsend-files",
+      "body": {
+        "id": 4821
+      }
+    }
+  ],
+  "request: reassign a task and send a reminder": [
+    {
+      "method": "POST",
+      "url": "/api/requests-general/task-reminder",
+      "body": {
+        "taskId": 903
+      }
+    },
+    {
+      "method": "POST",
+      "url": "/api/requests-general/update-task-assigned",
+      "body": {
+        "id": 903,
+        "id_assigned": "u-lina"
+      }
+    }
+  ],
+  "task: note": [
+    {
+      "method": "POST",
+      "url": "/api/requests-general/notes",
+      "body": {
+        "id_request": 4821,
+        "note": "En revisión.",
+        "created_by": "u-yo"
+      }
+    }
+  ],
+  "task: start": [
+    {
+      "method": "POST",
+      "url": "/api/requests-general/update-activities",
+      "body": {
+        "id": 903,
+        "id_status": 1,
+        "id_assigned": "u-yo",
+        "start_date": "<now>",
+        "end_date": null,
+        "resolution": null
+      }
+    }
+  ],
+  "task: resolve": [
+    {
+      "method": "POST",
+      "url": "/api/requests-general/update-activities",
+      "body": {
+        "id": 903,
+        "id_status": 2,
+        "id_assigned": "u-yo",
+        "start_date": "2026-12-22T09:00:00.000Z",
+        "end_date": "<now>",
+        "resolution": "Revisado y aprobado."
+      }
+    },
+    {
+      "method": "POST",
+      "url": "/api/requests-general/notes",
+      "body": {
+        "id_request": 4821,
+        "note": "Revisado y aprobado.",
+        "created_by": "u-yo"
+      }
+    }
+  ],
+  "task: edit a text field": [
+    {
+      "method": "POST",
+      "url": "/api/requests-general/update-form-values",
+      "body": {
+        "id_request": 4821,
+        "values": [
+          {
+            "id_field": 12,
+            "value_text": "Sede sur"
+          }
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "url": "/api/requests-general/notes",
+      "body": {
+        "id_request": 4821,
+        "note": "Se modificó el campo adicional \"Observación\": de \"Sede norte\" a \"Sede sur\".",
+        "created_by": "u-yo"
+      }
+    }
+  ]
+}
