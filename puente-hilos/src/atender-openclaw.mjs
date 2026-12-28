@@ -12,7 +12,8 @@
  * con Chrome en sandbox) sí aplica desde 2026-10-27 (Nicolás Rivera: «sí, claro, con todos»).
  */
 import { turnReferenceLine } from './turn-reference.mjs';
-import { digestBlock, directChatRequest, dropPrivateNote, openPrivateTurn, recordPublished, viewerOf } from './direct-chat.mjs';
+import { codeLine, dropPrivateNote, openPersonTurn, recordPublished, viewerOf } from './person-turn.mjs';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { prepararAdjuntos } from './adjuntos-salida.mjs';
@@ -43,6 +44,7 @@ import {
   armarMensajeOpenclaw,
   claveCompleta,
   claveSesion,
+  copySession,
   correrOpenclaw,
   entornoOpenclaw,
   esperarAnuncio,
@@ -88,7 +90,7 @@ export function comandoOpenclaw(lote) {
  */
 export function crearAtenderOpenclaw({
   cfg,
-  synerlink: cliente,
+  synerlink,
   estado,
   archivador = null,
   log = () => {},
@@ -99,25 +101,29 @@ export function crearAtenderOpenclaw({
   anunciosPendientes = null,
   medidor = null,
   politicaDelTurno = null,
+  personBroker = null,
+  copiarSesion = copySession,
   prepararCodigo = prepararCodigoOpenclaw,
   convertirPdf = convertirHtmlAPdf,
   chrome = undefined,
   ahora = Date.now,
 }) {
   const oc = cfg.openclaw;
+  const client = synerlink;
   // HTML → PDF en el puente (pdf.mjs), igual que con Claude Code: Chrome en sandbox, sin red.
   const chromePdf = cfg.pdf?.habilitado ? (chrome !== undefined ? chrome : resolverChrome({ explicito: cfg.pdf?.chrome ?? null, home: process.env.HOME })) : null;
   const recursos = oc.recursos ?? [];
   // Interim progress messages (chat-style.mjs, 2026-12-04; HILOS_AVANCE_EN_CHAT=no turns them off).
   const interimOn = cfg.interimProgress !== false;
 
-  async function atender(claveConv, lote) {
+  async function atender(claveConv, lote, synerlink = client) {
     const idConversation = Number(claveConv);
     const ids = lote.map((m) => m.id);
-    // Direct chat (direct-chat.mjs): who starts the turn, and the ids that this session publishes.
+    // One session per author (person-turn.mjs): who starts the turn, and the ids that this session publishes.
     const viewer = viewerOf(lote);
     const published = [];
-    const synerlink = recordPublished(cliente, published);
+    synerlink = recordPublished(synerlink, published);
+    let person = null;
     const inicio = ahora();
     let supervisor = null;
     let observador = null;
@@ -126,8 +132,7 @@ export function crearAtenderOpenclaw({
     let stopProgressPoll = null;
     try {
       await synerlink.estado(idConversation, 'thinking', 'Preparando el proyecto…').catch(() => null);
-      const contexto = await synerlink.contexto(idConversation, directChatRequest({ cfg, estado, idConversation, viewer, lote }));
-      const { digest, file: privateSet } = openPrivateTurn({ cfg, estado, contexto, idConversation, viewer, lote, log: (m) => log(`conversación ${idConversation}: ${m}`) });
+      const contexto = await synerlink.contexto(idConversation);
       // Con openclaw el perfil de conectores del proyecto no cambia nada: el
       // agente siempre trabaja con SUS herramientas (los perfiles van vacíos).
       // Por eso no se rechaza un proyecto de otro perfil (Farmalógica, OLP…):
@@ -190,8 +195,26 @@ export function crearAtenderOpenclaw({
         }
       }
 
+      // What the agent shares with the person who writes: digest, tools and an own session (person-turn.mjs).
+      const personLog = (m) => log(`conversación ${idConversation}: ${m}`);
+      const keyOf = (sessionId) => claveSesion({ prefijo: oc.prefijo, idConversation, sessionId });
+      const copy = (from, to) => copiarSesion({ bin: oc.bin, perfil: oc.perfil, from: claveCompleta(oc.agente, keyOf(from)), to: claveCompleta(oc.agente, keyOf(to)) });
+      person = await openPersonTurn({
+        cfg, estado, synerlink, broker: personBroker, idConversation, viewer, batch: lote, history: contexto.conversation?.history, cwd: rutas.cwd, log: personLog,
+        keepBase: async () => {
+          const first = estado.sesionDe(idConversation);
+          const sessionId = randomUUID();
+          return !oc.local && !first.nueva && (await copy(first.id, sessionId)) ? { sessionId } : null;
+        },
+      });
+      const base = estado.herencia(idConversation, viewer);
+      if (base) {
+        const sessionId = randomUUID();
+        if (await copy(base.sessionId, sessionId)) estado.heredar(idConversation, viewer, sessionId);
+        else personLog('the thread memory was not copied for another member; the last messages go instead.');
+      }
       const sesion = estado.sesionDe(idConversation, viewer);
-      const clave = claveSesion({ prefijo: oc.prefijo, idConversation, sessionId: sesion.id });
+      const clave = keyOf(sesion.id);
       const completa = claveCompleta(oc.agente, clave);
       const encabezado = textoEncabezadoOpenclaw({
         agente: cfg.agenteNombre ?? cfg.agente,
@@ -209,7 +232,7 @@ export function crearAtenderOpenclaw({
       });
       const avisoDescargas = textoFallosDescarga(fallosDescarga).trim();
       const bloqueVault = vault.ok ? vaultHeaderText({ file: vault.file, trabajo: rutas.trabajo, contexto: rutas.contexto }).trim() : '';
-      const encabezadoTurno = [encabezado, bloqueVault, avisoDescargas, digestBlock(digest).trim(), turnReferenceLine(idConversation, lote).trim()].filter(Boolean).join('\n\n');
+      const encabezadoTurno = [encabezado, bloqueVault, avisoDescargas, person.block.trim(), codeLine(person.code), turnReferenceLine(idConversation, lote).trim()].filter(Boolean).join('\n\n');
       mkdirSync(rutas.puente, { recursive: true, mode: 0o700 });
       archivoMensaje = path.join(rutas.puente, `mensaje-${process.pid}-${idConversation}.txt`);
       // Recuperación al reiniciar: sesión NUEVA de un hilo que ya tenía mensajes (no tras /clear).
@@ -411,7 +434,7 @@ export function crearAtenderOpenclaw({
 
       // The project note in the agent's vault is updated after the reply; it never blocks it.
       if (vault.ok && s.ok && !abortado) {
-        dropPrivateNote(rutas.trabajo, privateSet, (m) => log(`conversación ${idConversation}: ${m}`));
+        dropPrivateNote(rutas.trabajo, person.file, personLog);
         const nota = updateProjectNote({ dir: cfg.vaultProyectos.dir, rutas, contexto, agent: cfg.agenteNombre ?? cfg.agente, idConversation, lote, reply: cuerpo });
         if (!nota.ok || nota.reason) log(`conversación ${idConversation}: project note in the vault: ${nota.ok ? 'updated' : 'NOT updated'}${nota.reason ? ` (${nota.reason})` : ''}.`);
         if (nota.ok && cfg.vaultProyectos.engram) {
@@ -420,7 +443,8 @@ export function crearAtenderOpenclaw({
         }
       }
 
-      estado.marcarVisto(idConversation, viewer, { hasta: Math.max(0, ...ids), propios: published, directo: digest?.lastId });
+      estado.marcarVisto(idConversation, viewer, { hasta: Math.max(0, ...ids), propios: published });
+      if (s.ok && !abortado) person.done();
 
       if (s.tokens) {
         const reporte = {
@@ -451,6 +475,9 @@ export function crearAtenderOpenclaw({
       await stopProgressPoll?.();
       await supervisor?.detener().catch(() => null);
       if (archivoMensaje) rmSync(archivoMensaje, { force: true });
+      try {
+        person?.close();
+      } catch {}
       // ack al final (con ack=false en la bandeja): si el puente se cae a mitad, el mensaje vuelve.
       await synerlink.confirmar(ids).catch((e) => log('no se pudo confirmar:', e.message));
       await synerlink.estado(idConversation, 'idle', null, []).catch(() => null);
@@ -459,7 +486,7 @@ export function crearAtenderOpenclaw({
 
   /** «Sugerir equipo» usa `claude -p`: con openclaw no aplica, y se dice para no dejar la pantalla esperando. */
   async function sugerirEquipo(pedido) {
-    await cliente
+    await synerlink
       .entregarSugerencia(pedido?.idRequest, { error: 'Este asistente trabaja con su propio motor (openclaw) y no arma equipos de subagentes sugeridos. Use el proyecto sin equipo.' })
       .catch((e) => log(`pedido de equipo ${pedido?.idRequest}: no se pudo responder:`, e.message));
   }

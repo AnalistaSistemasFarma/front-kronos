@@ -23,7 +23,7 @@
  * memoria; todas comparten instrucciones, archivos y CLAUDE.md del proyecto.
  */
 import { PROJECT_ADMIN_RULE } from './turn-reference.mjs';
-import { DIRECT_CHAT_RULE } from './direct-chat.mjs';
+import { PERSON_RULE } from './person-turn.mjs';
 import { randomUUID } from 'node:crypto';
 import { textoAdjuntosSalida } from './adjuntos-salida.mjs';
 import { isSidecar, sidecarBase, writeOfficeSidecar } from './office-texto.mjs';
@@ -74,7 +74,7 @@ export class Estado {
   }
 
   /**
-   * Session record of a viewer (direct-chat.mjs → viewerOf). The conversation has one session until a
+   * Session record of a viewer (person-turn.mjs → viewerOf). The conversation has one session until a
    * person receives something private in it (`claim`): then it is of that person, and each other viewer
    * has an own record in `sesiones`. `viewer` null = the server sent no identity.
    */
@@ -85,11 +85,30 @@ export class Estado {
     return (conv.sesiones[viewer ?? 'shared'] ??= {});
   }
 
-  /** From now on, the session that this viewer uses is only of this viewer. */
-  claim(idConversation, viewer) {
+  /** Whose session is the first one of the conversation: a viewer, or null while it is of everybody. */
+  duenoDe(idConversation) {
+    return this.datos.conversaciones[idConversation]?.viewer ?? null;
+  }
+
+  /** From now on, the first session is only of this viewer. `base`: the copy for the others, or null. */
+  claim(idConversation, viewer, base = null) {
     const conv = (this.datos.conversaciones[idConversation] ??= {});
     if (conv.viewer) return;
     conv.viewer = viewer;
+    if (base) conv.base = base;
+    this.guardar();
+  }
+
+  /** The copy that a viewer without session can start from, or null. */
+  herencia(idConversation, viewer = null) {
+    const conv = this.datos.conversaciones[idConversation];
+    if (!conv?.base || !conv.viewer || conv.viewer === viewer) return null;
+    return this.registro(idConversation, viewer).sessionId ? null : conv.base;
+  }
+
+  heredar(idConversation, viewer, sessionId) {
+    const hasta = this.datos.conversaciones[idConversation]?.base?.hasta ?? 0;
+    Object.assign(this.registro(idConversation, viewer), { sessionId, iniciada: true, vistoHasta: hasta });
     this.guardar();
   }
 
@@ -116,19 +135,26 @@ export class Estado {
     this.guardar();
   }
 
-  /** What the session of this viewer already has: newest thread message, own answers and direct chat. */
+  /** What the session of this viewer already has: newest thread message, own answers and context of the person. */
   vistoPor(idConversation, viewer = null) {
     const r = this.registro(idConversation, viewer);
-    if (!r.iniciada) return { hasta: 0, propios: [], directo: 0 };
-    return { hasta: r.vistoHasta ?? 0, propios: r.propios ?? [], directo: r.directoHasta ?? 0 };
+    if (!r.iniciada) return { hasta: 0, propios: [], persona: null };
+    return { hasta: r.vistoHasta ?? 0, propios: r.propios ?? [], persona: r.persona ?? null };
   }
 
-  marcarVisto(idConversation, viewer, { hasta, propios = [], directo = 0 }) {
+  marcarVisto(idConversation, viewer, { hasta, propios = [] }) {
     const r = this.registro(idConversation, viewer);
     if (!r.iniciada) return;
     r.vistoHasta = Math.max(r.vistoHasta ?? 0, hasta || 0);
     r.propios = [...(r.propios ?? []), ...propios].filter((id) => id > r.vistoHasta).slice(-100);
-    if (directo) r.directoHasta = directo;
+    this.guardar();
+  }
+
+  /** What the session has of the context of the person (digestText → sent); null = nothing. */
+  marcarPersona(idConversation, viewer, persona) {
+    const r = this.registro(idConversation, viewer);
+    if (!r.iniciada) return;
+    r.persona = persona;
     this.guardar();
   }
 
@@ -150,7 +176,7 @@ export class Estado {
     // Se recuerda la sesión anterior (con /clear la pide la persona; así Tecnología la puede recuperar).
     const registro = porPedido ? (this.datos.conversaciones[idConversation] ??= {}) : this.registro(idConversation, viewer);
     const anterior = registro.sessionId ?? null;
-    const dueno = !porPedido && registro.viewer ? { viewer: registro.viewer, ...(registro.sesiones ? { sesiones: registro.sesiones } : {}) } : {};
+    const dueno = !porPedido && registro.viewer ? { viewer: registro.viewer, ...(registro.sesiones ? { sesiones: registro.sesiones } : {}), ...(registro.base ? { base: registro.base } : {}) } : {};
     const limpiada = porPedido ? hasta : registro.limpiadaHasta;
     for (const k of Object.keys(registro)) delete registro[k];
     Object.assign(registro, {
@@ -233,7 +259,7 @@ export function textoSistema({ agente, contexto, instruccionesEn, bloqueEquipo =
     `Está atendiendo el PROYECTO ${p.name} (empresa: ${p.company.companyName}; perfil de conectores: ${p.profile.label}) dentro del chat de SynerLink.`,
     'Reglas de este hilo:',
     '- Trabaje SOLO con el contexto de este proyecto. No traiga información de otros proyectos ni de conversaciones de otras personas.',
-    DIRECT_CHAT_RULE,
+    PERSON_RULE,
     '- Los archivos del proyecto están en la carpeta de archivos agregada a la sesión; los adjuntos del chat, en ./adjuntos.',
     '- Word, Excel y PowerPoint (.docx, .xlsx, .xlsm, .pptx): Read no abre el binario, pero el puente deja al lado `<archivo>.md` con su texto (encabezados, tablas, celdas, listas desplegables). Léalo con Read y úselo; nunca diga que no puede leer Word o Excel.',
     '- Lo VINCULADO al proyecto (correos y solicitudes de SynerLink) está en ./contexto/vinculados.md: léalo con Read cuando la pregunta lo necesite. De cada correo solo tiene asunto, remitente, fecha y el resumen que escribió quien lo vinculó; NO tiene el cuerpo: no lo invente. Si hace falta, pida que se lo pasen.',
@@ -405,7 +431,7 @@ export function bloqueRecuperacion(contexto, idsLote = [], { max = RECUPERACION_
 
 /**
  * Thread messages that this session has not seen, when the conversation has one session per author
- * (direct-chat.mjs): what the other members and the agent wrote in turns of other sessions.
+ * (person-turn.mjs): what the other members and the agent wrote in turns of other sessions.
  */
 export function bloqueNovedades(contexto, idsLote, { hasta, propios = [] }, { rutaHilo = './contexto/hilo.md' } = {}) {
   if (!hasta) return '';

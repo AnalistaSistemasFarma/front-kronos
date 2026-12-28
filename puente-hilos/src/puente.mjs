@@ -17,7 +17,8 @@
  *      el consumo y confirma (ack) los mensajes atendidos.
  */
 import { turnReferenceLine } from './turn-reference.mjs';
-import { deniedDirectChatTools, digestBlock, directChatHooks, directChatRequest, dropPrivateNote, openPrivateTurn, recordPublished, splitByAuthor, viewerOf } from './direct-chat.mjs';
+import { dropPrivateNote, inheritTranscript, keepTranscript, openPersonTurn, recordPublished, splitByAuthor, viewerOf } from './person-turn.mjs';
+import { createPersonBroker } from './person-broker.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -235,9 +236,10 @@ export async function politicaDelTurno({ cfg, synerlink, idConversation, idProje
   };
 }
 
-export function crearPuente({ cfg, synerlink: cliente, estado, correr = correrTurno, convertirPdf = convertirHtmlAPdf, medidor = null, fabricaOpenclaw = null }) {
+export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, convertirPdf = convertirHtmlAPdf, medidor = null, fabricaOpenclaw = null }) {
   const enProceso = new Set();
-  const synerlink = cliente;
+  // Tools of the person who writes each turn (person-broker.mjs): one local door for all the turns.
+  const personBroker = createPersonBroker({ log });
   // Lo que el hilo adjunta queda también en los Archivos del proyecto (2026-10-23; HILOS_ARCHIVAR_EN_PROYECTO=no lo apaga).
   const archivador = cfg.archivarEnProyecto === false ? null : crearArchivador({ synerlink, log });
 
@@ -267,13 +269,15 @@ export function crearPuente({ cfg, synerlink: cliente, estado, correr = correrTu
     } catch {}
   }
 
-  async function atender(claveConv, lote) {
+  async function atender(claveConv, lote, synerlink) {
     const idConversation = Number(claveConv);
     const ids = lote.map((m) => m.id);
-    // Direct chat (direct-chat.mjs): who starts the turn, and the ids that this session publishes.
+    // One session per author (person-turn.mjs): who starts the turn, and the ids that this session publishes.
     const viewer = viewerOf(lote);
     const published = [];
-    const synerlink = recordPublished(cliente, published);
+    synerlink = recordPublished(synerlink, published);
+    let person = null;
+    let compacted = false;
     const inicio = new Date();
     // Supervisión del turno (progreso.mjs): avisos «sigo trabajando» y latido del indicador.
     let supervisor = null;
@@ -284,8 +288,7 @@ export function crearPuente({ cfg, synerlink: cliente, estado, correr = correrTu
     try {
       await synerlink.estado(idConversation, 'thinking', 'Preparando el proyecto…').catch(() => null);
 
-      const contexto = await synerlink.contexto(idConversation, directChatRequest({ cfg, estado, idConversation, viewer, lote }));
-      const { digest, file: privateSet } = openPrivateTurn({ cfg, estado, contexto, idConversation, viewer, lote, log: (m) => log(`conversación ${idConversation}: ${m}`) });
+      const contexto = await synerlink.contexto(idConversation);
       const perfilBase = cfg.perfiles.get(contexto.project.profile.key);
       if (!perfilBase) {
         // Perfil que este puente no conoce: no se improvisa ningún conector.
@@ -370,6 +373,15 @@ export function crearPuente({ cfg, synerlink: cliente, estado, correr = correrTu
 
       const rutas = rutasDelHilo(cfg.hilosDir, contexto.project.idProject, idConversation);
       asegurarCarpetas(rutas);
+      // What the agent shares with the person who writes: digest, tools and an own session (person-turn.mjs).
+      const personLog = (m) => log(`conversación ${idConversation}: ${m}`);
+      const transcript = (id) => rutaTranscripcion(cfg.configClaudeDir, rutas.cwd, id);
+      person = await openPersonTurn({
+        cfg, estado, synerlink, broker: personBroker, idConversation, viewer, batch: lote, history: contexto.conversation?.history, cwd: rutas.cwd, log: personLog,
+        keepBase: async () => keepTranscript({ hilosDir: cfg.hilosDir, idConversation, session: estado.sesionDe(idConversation), transcript }),
+      });
+      inheritTranscript({ estado, idConversation, viewer, log: personLog });
+      if (person.server) perfil = combinarPerfil(perfil, { servidores: [person.server] });
       // Base de PRUEBAS (lectura y escritura) y testing como QA: TODOS los proyectos, todos los
       // usuarios, con o sin terminal (pruebas-kronos.mjs). Si faltan credenciales, va sin ellos.
       const chromePdf = cfg.pdf?.habilitado === false ? null : resolverChrome({ explicito: cfg.pdf?.chrome ?? null, home: cfg.home });
@@ -406,11 +418,7 @@ export function crearPuente({ cfg, synerlink: cliente, estado, correr = correrTu
         }
       }
       // Perfil del turno (permisos y revisión del init). El del proyecto sigue para el mcp.json del hilo y el equipo.
-      const perfilAgente = perfilConAgente(perfil, delAgente);
-      // Without a digest there is no private session: the direct chat tools are denied in this turn.
-      const sinChatDirecto = digest ? [] : deniedDirectChatTools(completo?.servidores ?? Object.keys(perfilAgente.mcpServers ?? {}));
-      const perfilTurno = sinChatDirecto.length ? { ...perfilAgente, prohibidas: [...(perfilAgente.prohibidas ?? []), ...sinChatDirecto] } : perfilAgente;
-      const hooksChatDirecto = directChatHooks(privateSet);
+      const perfilTurno = perfilConAgente(perfil, delAgente);
       // Descargas tolerantes (2026-11-12): un archivo que no baja se salta y se le avisa al modelo.
       const fallosDescarga = [];
       const logDescarga = (...partes) => log(`conversación ${idConversation}:`, ...partes);
@@ -561,7 +569,7 @@ export function crearPuente({ cfg, synerlink: cliente, estado, correr = correrTu
 
       // What the other sessions of this conversation did (only when it has one session per author).
       const novedades = estado.dividida(idConversation) ? bloqueNovedades(contexto, ids, estado.vistoPor(idConversation, viewer)) : '';
-      const promptTurno = nativo?.prompt ?? armarPrompt(lote, adjuntos, novedades + digestBlock(digest) + (completo ? encabezadoMensajeCompleto(completo.autores) : '') + turnReferenceLine(idConversation, lote) + encabezadoObjetivo(objetivo) + textoFallosDescarga(fallosDescarga));
+      const promptTurno = nativo?.prompt ?? armarPrompt(lote, adjuntos, novedades + person.block + (completo ? encabezadoMensajeCompleto(completo.autores) : '') + turnReferenceLine(idConversation, lote) + encabezadoObjetivo(objetivo) + textoFallosDescarga(fallosDescarga));
       // Recuperación al reiniciar: en una sesión NUEVA de un hilo que ya tenía mensajes, el
       // primer turno lleva los últimos mensajes anteriores (no tras /clear ni con comandos nativos).
       const conRecuperacion = (sesion, prompt) => {
@@ -586,8 +594,7 @@ export function crearPuente({ cfg, synerlink: cliente, estado, correr = correrTu
               plugins: pluginsTurno,
               objetivo: conObjetivo,
               rutaAgentes: equipo ? rutas.agentes : null,
-              directChat: hooksChatDirecto,
-              negadas: sinChatDirecto,
+              privateHooks: person.hooks,
             })
           : armarArgumentos({
           perfil: perfilTurno,
@@ -608,6 +615,7 @@ export function crearPuente({ cfg, synerlink: cliente, estado, correr = correrTu
           // La lectura de los clones solo si el turno NO lleva worktree ni índice bajo demanda (el código ya lo maneja).
           lectura: codigo || indiceRepos ? null : politicaTurno.lectura,
           scripts,
+          privateHooks: person.hooks,
         });
         let ultimaEtiqueta = null;
         let ultimosActivos = '';
@@ -636,6 +644,7 @@ export function crearPuente({ cfg, synerlink: cliente, estado, correr = correrTu
               medidor?.registrarEvento(evento);
               return;
             }
+            if (evento?.type === 'system' && evento.subtype === 'compact_boundary') compacted = true;
             // Interim progress lines of the main thread (never a subagent's text).
             const mainText = mainThreadAssistantText(evento);
             if (mainText) void progress.offer(mainText);
@@ -917,7 +926,7 @@ export function crearPuente({ cfg, synerlink: cliente, estado, correr = correrTu
 
       // The project note in the agent's vault is updated after the reply; it never blocks it.
       if (vault.ok && r.resultado?.ok) {
-        dropPrivateNote(rutas.trabajo, privateSet, (m) => log(`conversación ${idConversation}: ${m}`));
+        dropPrivateNote(rutas.trabajo, person.file, personLog);
         const nota = updateProjectNote({ dir: cfg.vaultProyectos.dir, rutas, contexto, agent: agenteNombre, idConversation, lote, reply: cuerpo, secret: codigo?.token ?? null });
         if (!nota.ok || nota.reason) log(`conversación ${idConversation}: project note in the vault: ${nota.ok ? 'updated' : 'NOT updated'}${nota.reason ? ` (${nota.reason})` : ''}.`);
         if (nota.ok && cfg.vaultProyectos.engram) {
@@ -926,7 +935,8 @@ export function crearPuente({ cfg, synerlink: cliente, estado, correr = correrTu
         }
       }
 
-      estado.marcarVisto(idConversation, viewer, { hasta: Math.max(0, ...ids), propios: published, directo: nativo ? 0 : digest?.lastId });
+      estado.marcarVisto(idConversation, viewer, { hasta: Math.max(0, ...ids), propios: published });
+      if (r.resultado?.ok && !nativo) person.done({ compacted });
 
       const fin = new Date();
       // Lo que hizo cada subagente: a SynerLink (sección Equipo) y a consumo.jsonl.
@@ -990,6 +1000,9 @@ export function crearPuente({ cfg, synerlink: cliente, estado, correr = correrTu
       } catch {}
       try {
         borrarMcpAgente(delAgente?.rutaMcp);
+      } catch {}
+      try {
+        person?.close();
       } catch {}
       // Se confirma SIEMPRE al final (éxito o error ya avisado): con ack=false
       // en la bandeja, si el puente se cae a mitad de turno, el mensaje vuelve
@@ -1064,13 +1077,14 @@ export function crearPuente({ cfg, synerlink: cliente, estado, correr = correrTu
           anunciosPendientes,
           medidor,
           politicaDelTurno,
+          personBroker,
         })
       : null;
   const atenderTurno = async (clave, lote) => {
-    // One author per turn (direct-chat.mjs): SynerLink checks the authors in the same order.
+    // One author per turn (person-turn.mjs): SynerLink checks the authors in the same order.
     for (const turno of splitByAuthor(lote)) {
       if (!deOpenclaw) {
-        await atender(clave, turno);
+        await atender(clave, turno, synerlink);
         continue;
       }
       try {

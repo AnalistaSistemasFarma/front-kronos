@@ -19,7 +19,7 @@
  * Todo lo de aquí es puro o recibe sus dependencias, para las pruebas (test/openclaw.test.mjs).
  */
 import { PROJECT_ADMIN_RULE } from './turn-reference.mjs';
-import { DIRECT_CHAT_RULE } from './direct-chat.mjs';
+import { PERSON_RULE } from './person-turn.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { constants as FS, copyFileSync, existsSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
@@ -223,6 +223,31 @@ export function correrOpenclaw({ bin, args, env, cwd, timeoutMs, alAbortar = asy
   });
 }
 
+/**
+ * Copies a session (`openclaw gateway call sessions.create` with fork) so another member of the thread starts
+ * with its memory. The Gateway refuses it when the session is too long. Resolves true or false, never throws.
+ */
+export function copySession({ bin, perfil = null, from, to, spawnImpl = spawn, timeoutMs = 45_000 }) {
+  return new Promise((resolve) => {
+    try {
+      const args = [...(perfil ? ['--profile', perfil] : []), 'gateway', 'call', 'sessions.create', '--params', JSON.stringify({ key: to, parentSessionKey: from, fork: true })];
+      const child = spawnImpl(bin, args, { stdio: 'ignore', env: entornoOpenclaw(process.env, bin) });
+      const timer = setTimeout(() => {
+        child.kill('SIGKILL');
+        resolve(false);
+      }, timeoutMs);
+      const end = (ok) => {
+        clearTimeout(timer);
+        resolve(ok);
+      };
+      child.on('close', (code) => end(code === 0));
+      child.on('error', () => end(false));
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
 /** `openclaw gateway call chat.abort` de la sesión (al vencer el tope). Nunca lanza. */
 export function abortarEnGateway({ bin, perfil = null, clave, spawnImpl = spawn, timeoutMs = 20_000 }) {
   return new Promise((resolve) => {
@@ -382,7 +407,7 @@ export function textoEncabezadoOpenclaw({ agente, enfoque = null, contexto, ruta
     `- Trabaje SOLO con la carpeta de este proyecto (${rutas.proyecto}). No abra carpetas de otros proyectos ni de otras conversaciones.`,
     `- Para entregar un archivo: créelo en ${rutas.trabajo}/ y, al final de su respuesta, escriba una línea sola \`MEDIA:${rutas.trabajo}/nombre.ext\` por archivo (máximo ${MAX_ADJUNTOS}, 25 MB, extensiones ${EXT_PERMITIDAS.join(', ')}).${archivar ? ' Lo que adjunte queda además en la pestaña Archivos del proyecto.' : ''}${outbox ? ' Si lo dejó en su outbox, también sirve.' : ''}`,
     `- El cronograma no lo cambia usted: si conviene crear o cambiar una tarea, escriba ${path.join(rutas.trabajo, ARCHIVO_PROPUESTAS)} con una lista JSON como [{"kind":"tarea_crear","tarea":{"title":"…","startDate":"AAAA-MM-DD","endDate":"AAAA-MM-DD","responsable":"miembro","status":"pendiente"}}] o [{"kind":"tarea_editar","idTask":12,"tarea":{"status":"en_curso","progress":40}}] (máx. 10). Queda pendiente hasta que un dueño o editor la confirme; dígalo así.`,
-    DIRECT_CHAT_RULE,
+    PERSON_RULE,
     // Project administration with preview + confirmation (turn-reference.mjs, 2026-12-17).
     PROJECT_ADMIN_RULE,
     ...(bloquePdf ? [bloquePdf] : []),

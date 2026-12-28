@@ -57,7 +57,7 @@ export const SETTINGS_HIJO = {
  * fija el id con --session-id (así el puente lo conoce de antemano); después,
  * --resume con ese mismo id.
  */
-export function armarArgumentos({ perfil, sesion, rutaMcp, rutaSistema, dirArchivos, modelo, esfuerzo = null, presupuestoUsd, equipo = null, codigo = null, plugins = null, objetivo = false, lectura = null, scripts = null, adjuntos = hookAdjuntosBase64(), taint = hookTaintGuard(), directChat = null }) {
+export function armarArgumentos({ perfil, sesion, rutaMcp, rutaSistema, dirArchivos, modelo, esfuerzo = null, presupuestoUsd, equipo = null, codigo = null, plugins = null, objetivo = false, lectura = null, scripts = null, adjuntos = hookAdjuntosBase64(), taint = hookTaintGuard(), privateHooks = null }) {
   if (!perfil) throw new Error('Falta el perfil.');
   if (!sesion?.id || !/^[0-9a-f-]{36}$/i.test(sesion.id)) throw new Error('session id inválido.');
 
@@ -108,8 +108,8 @@ export function armarArgumentos({ perfil, sesion, rutaMcp, rutaSistema, dirArchi
         : SETTINGS_HIJO;
   // taint-guard (hook-taint-guard.mjs, 2026-12-19): in EVERY variant when the runtime is installed,
   // appended after the existing hooks. `taint: null` leaves the settings untouched.
-  // Direct chat (hook-direct-chat.mjs): the private text never goes to the shared memory.
-  const settings = withTaint(withTaint(settingsBase, taint), directChat);
+  // The private text of the person never goes to the shared memory (hook-private-memory.mjs).
+  const settings = withTaint(withTaint(settingsBase, taint), privateHooks);
 
   const args = [
     '-p',
@@ -177,11 +177,11 @@ export const SETTINGS_COMPLETO = {
  * settings de proyecto/local plantado en la carpeta del hilo), sin hooks y las negaciones de
  * protección de ramas cuando hay repos montados.
  */
-export function armarArgumentosCompleto({ completo, sesion, rutaSistema, dirArchivos, modelo, esfuerzo = null, presupuestoUsd, codigo = null, plugins = null, objetivo = false, rutaAgentes = null, taint = hookTaintGuard(), directChat = null, negadas = [] }) {
+export function armarArgumentosCompleto({ completo, sesion, rutaSistema, dirArchivos, modelo, esfuerzo = null, presupuestoUsd, codigo = null, plugins = null, objetivo = false, rutaAgentes = null, taint = hookTaintGuard(), privateHooks = null }) {
   if (completo?.activo !== true || !completo.rutaMcp) throw new Error('Modo completo sin activar: no se arma.');
   if (!sesion?.id || !/^[0-9a-f-]{36}$/i.test(sesion.id)) throw new Error('session id inválido.');
-  const prohibidas = [...NEGADAS_COMPLETO, ...(codigo?.prohibidas ?? []), ...negadas];
-  const settings = withTaint(withTaint(objetivo ? { ...SETTINGS_COMPLETO, disableAllHooks: false, hooks: {} } : SETTINGS_COMPLETO, taint), directChat);
+  const prohibidas = [...NEGADAS_COMPLETO, ...(codigo?.prohibidas ?? [])];
+  const settings = withTaint(withTaint(objetivo ? { ...SETTINGS_COMPLETO, disableAllHooks: false, hooks: {} } : SETTINGS_COMPLETO, taint), privateHooks);
   const args = [
     '-p',
     '--output-format',
