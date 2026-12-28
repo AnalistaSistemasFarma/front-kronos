@@ -18,7 +18,9 @@ export async function GET(request: NextRequest) {
 
     const all = await listCompanyInvoiceAuthorizers(companyId);
     // Nobody authorizes an own invoice: the list leaves the creator out, and says so when no one else is left.
-    const authorizers = all.filter((a) => a.id !== user.id);
+    const authorizers = all
+      .filter((a) => a.id !== user.id)
+      .map(({ id, name, email, departments, byDepartment }) => ({ id, name, email, departments, byDepartment }));
     const onlyCreator = all.length > 0 && authorizers.length === 0;
 
     return NextResponse.json({ authorizers, onlyCreator }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });

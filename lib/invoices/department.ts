@@ -62,19 +62,19 @@ export interface CompanyInvoiceAuthorizer {
   departments: { id: number; name: string }[];
 }
 
-export type AuthorizerChoice =
-  | { ok: true; authorizer: CompanyInvoiceAuthorizer; department: { source: 'synerlink'; id: number } }
+export type AuthorizerChoice<T extends CompanyInvoiceAuthorizer = CompanyInvoiceAuthorizer> =
+  | { ok: true; authorizer: T; department: { source: 'synerlink'; id: number } }
   | { ok: false; error: string };
 
-export function checkAuthorizerChoice(
-  authorizers: CompanyInvoiceAuthorizer[],
+export function checkAuthorizerChoice<T extends CompanyInvoiceAuthorizer>(
+  authorizers: T[],
   authorizerId: unknown,
   departmentId: unknown,
   creatorId: string
-): AuthorizerChoice {
+): AuthorizerChoice<T> {
   const id = String(authorizerId ?? '').trim();
   if (!id) return { ok: false, error: 'Elige el autorizador de la factura. No se creó nada.' };
-  if (id === creatorId) return { ok: false, error: 'No puedes elegirte como autorizador de tu propia factura. No se creó nada.' };
+  if (id === creatorId) return { ok: false, error: 'Quien creó la factura no puede ser su autorizador. No se creó nada.' };
   const authorizer = authorizers.find((a) => a.id === id);
   if (!authorizer) {
     return {

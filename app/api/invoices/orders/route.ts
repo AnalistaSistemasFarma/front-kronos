@@ -2,7 +2,8 @@ import { getServerSession } from 'next-auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { authOptions } from '../../auth/[...nextauth]/route';
 import { getInvoicesCompany, loginCompany, odataLiteral } from '../../../../lib/invoices/access';
-import { invoiceDepartmentNames, listInvoiceAuthorizers } from '../../../../lib/invoices/authorization';
+import { assigneeStatus, invoiceAccessType, invoiceAssignee } from '../../../../lib/invoices/assignment';
+import { invoiceDepartmentNames, listCompanyInvoiceAuthorizers } from '../../../../lib/invoices/authorization';
 import { resolveInvoiceDepartment } from '../../../../lib/invoices/department';
 import { readOrderDrafts } from '../../../../lib/invoices/creationGuards';
 import { availableQuantity, pendingByLine, type OrderDrafts } from '../../../../lib/invoices/orderQuantity';
@@ -144,10 +145,11 @@ export async function GET(request: NextRequest) {
         : order.DocumentLines;
       const department = resolveInvoiceDepartment(order);
       const sessionEmail = session.user.email.toLowerCase();
-      const [names, authorizers] = department
+      const assignee = invoiceAssignee(order);
+      const [names, people] = department
         ? await Promise.all([
             invoiceDepartmentNames([department]),
-            listInvoiceAuthorizers(company.idCompany, department),
+            listCompanyInvoiceAuthorizers(company.idCompany),
           ])
         : [new Map<string, string>(), []];
       const departmentName = department ? (names.get(`${department.source}:${department.id}`) ?? null) : null;
@@ -160,7 +162,14 @@ export async function GET(request: NextRequest) {
             companyName: company.companyName,
             departmentName,
             department: department ? { ...department, name: departmentName } : null,
-            authorizers: authorizers.filter((a) => a.email.toLowerCase() !== sessionEmail),
+            authorizers: people
+              .filter((p) => p.email.toLowerCase() !== sessionEmail && invoiceAccessType(p, department, assignee) != null)
+              .map(({ id, name, email }) => ({ id, name, email })),
+            assignee: {
+              name: assignee.name,
+              isCreator: assignee.email === sessionEmail,
+              status: assigneeStatus(people, department, assignee),
+            },
             relatedInvoices: related,
             relatedInvoicesError: orderDrafts == null,
             hasOpenInvoice: related.some((r) => r.U_SEND_State !== 'NAD'),

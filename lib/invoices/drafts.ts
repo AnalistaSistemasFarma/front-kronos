@@ -6,6 +6,7 @@ import { oneDriveRoot } from '../onedrive/root';
 import { useGetMicrosoftToken as getMicrosoftToken } from '../../components/microsoft-365/useGetMicrosoftToken';
 import { createAndSendNotifications } from '../notifications.js';
 import { fireAndForgetNotification } from '../notificationEvents';
+import type { InvoiceAssignee } from './assignment';
 import { departmentHeader, type InvoiceDepartment } from './department';
 import { invoiceWarehouse } from './warehouse';
 
@@ -82,43 +83,32 @@ export function formatMoney(value: unknown): string {
 }
 
 export function notifyInvoiceAuthorizers(
-  emails: Promise<string[]>,
+  emails: string[],
   info: { companyId: number; docEntry: number; invoiceNumber: string; supplier: string; total: unknown; creatorEmail: string }
 ): void {
   const creator = info.creatorEmail.toLowerCase();
+  const to = [...new Set(emails.filter((e) => e && e.toLowerCase() !== creator))];
+  if (to.length === 0) {
+    console.warn(`Invoices: no authorizer to notify for draft ${info.docEntry} (company ${info.companyId}).`);
+    return;
+  }
   fireAndForgetNotification(
-    emails.then((all) => {
-      const to = [...new Set(all.filter((e) => e && e.toLowerCase() !== creator))];
-      if (to.length === 0) {
-        console.warn(`Invoices: no authorizer to notify for draft ${info.docEntry} (company ${info.companyId}).`);
-        return;
-      }
-      return notify(to, {
-        title: 'Autorización de factura pendiente',
-        body: `Factura ${info.invoiceNumber} · ${info.supplier} · Valor ${formatMoney(info.total)}`,
-        url: '/process/authorization',
-        tag: `invoice-authorization-${info.companyId}-${info.docEntry}`,
-      });
+    notify(to, {
+      title: 'Autorización de factura pendiente',
+      body: `Factura ${info.invoiceNumber} · ${info.supplier} · Valor ${formatMoney(info.total)}`,
+      url: '/process/authorization',
+      tag: `invoice-authorization-${info.companyId}-${info.docEntry}`,
     })
   );
 }
 
-export async function creatorHeader(
-  companyId: number,
-  user: { id: string; email: string },
-  department: InvoiceDepartment
-): Promise<Record<string, unknown>> {
-  const row = await prisma.companyUser.findFirst({
-    where: { id_company: companyId, id_user: user.id },
-    select: { id_user_sapsend: true, user: { select: { name: true } } },
-  });
-  const name = row?.user.name || user.email;
+/** U_SEND_User* hold the person who authorizes, as in SAPSEND. The creator is kept in supplier_invoice_draft. */
+export function assigneeHeader(department: InvoiceDepartment, assignee: InvoiceAssignee): Record<string, unknown> {
   return {
     ...departmentHeader(department),
-    U_SEND_UserName: name,
-    U_SEND_UserEmail: user.email,
-    RequesterName: name,
-    ...(row?.id_user_sapsend != null ? { U_SEND_UserId: row.id_user_sapsend } : {}),
+    ...(assignee.name ? { U_SEND_UserName: assignee.name, RequesterName: assignee.name } : {}),
+    ...(assignee.email ? { U_SEND_UserEmail: assignee.email } : {}),
+    ...(assignee.sapsendUserId != null ? { U_SEND_UserId: assignee.sapsendUserId } : {}),
   };
 }
 

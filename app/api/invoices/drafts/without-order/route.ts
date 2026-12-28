@@ -2,9 +2,9 @@ import { randomUUID } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSessionUser } from '../../../../../lib/chat/http';
 import { getInvoicesCompany, loginCompany } from '../../../../../lib/invoices/access';
-import { listInvoiceAuthorizers, validateInvoiceAuthorizerChoice } from '../../../../../lib/invoices/authorization';
+import { invoiceAuthorizerEmails, validateInvoiceAuthorizerChoice } from '../../../../../lib/invoices/authorization';
 import {
-  creatorHeader,
+  assigneeHeader,
   invoiceNumberError,
   invoicePdfError,
   notifyInvoiceAuthorizers,
@@ -135,6 +135,7 @@ export async function POST(request: NextRequest) {
   );
   if (!choice.ok) return badRequest(choice.error);
   const department = choice.department;
+  const assignee = choice.authorizer;
 
   let sap;
   try {
@@ -205,7 +206,7 @@ export async function POST(request: NextRequest) {
         Comments: comments,
         U_SEND_InterComments: comments,
         JournalMemo: comments.slice(0, 50),
-        ...(await creatorHeader(companyId, user, department)),
+        ...assigneeHeader(department, assignee),
         NumAtCard: invoiceNumber,
         U_link_factura: invoiceLink ?? undefined, // english-check-ignore: SAP field name
         AttachmentEntry: attachmentEntry,
@@ -239,7 +240,7 @@ export async function POST(request: NextRequest) {
 
       await recordInvoiceDraft(companyId, draft.DocEntry, user.id, department);
       notifyInvoiceAuthorizers(
-        listInvoiceAuthorizers(companyId, department).then((list) => list.map((a) => a.email)),
+        await invoiceAuthorizerEmails(companyId, department, assignee),
         {
           companyId,
           docEntry: draft.DocEntry,

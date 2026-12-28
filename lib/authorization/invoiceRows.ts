@@ -2,8 +2,6 @@
  * Supplier invoices (SAP drafts) shown as rows of the authorization list, next to the SynerLink tasks.
  * An invoice has no task: its row id is synthetic and negative, so it never matches a task id.
  */
-export const INVOICE_ROW_TYPE = 'Facturas';
-
 const DOC_ENTRY_SPAN = 1e10;
 const BOGOTA_OFFSET_MS = -5 * 60 * 60 * 1000;
 
@@ -20,7 +18,15 @@ export interface InvoiceInboxItem extends InvoiceRef {
   total: number;
   currency: string;
   createdAt: string | null;
+  /** Null for the invoices of SAPSEND, which does not store the creator. */
   createdBy: string | null;
+  assignedTo: string | null;
+  /** Authorization type that opens the invoice to the user. */
+  authorizationType: string;
+  /** U_SEND_State. */
+  state: string;
+  /** U_SEND_Transability: date, time, person and comment. */
+  approvalTrace: string;
   department: string;
 }
 
@@ -46,6 +52,17 @@ export function invoiceRowId({ companyId, docEntry }: InvoiceRef): number {
   return -(companyId * DOC_ENTRY_SPAN + docEntry);
 }
 
+const ROW_STATUS: Record<string, InvoiceAuthorizationRow['status']> = { A: 'autorizado', NAD: 'rechazado' };
+
+/** Date and time at the start of the approval trace, written the same way by SynerLink and SAPSEND. */
+export function approvalDate(trace: string): string | null {
+  const match = /^(\d{4}-\d{2}-\d{2}) (\d{1,2}):(\d{2}):(\d{2}) ([ap])\.?\s?m/i.exec(trace.trim());
+  if (!match) return null;
+  const [, date, hour, minute, second, half] = match;
+  const hours = (Number(hour) % 12) + (half.toLowerCase() === 'p' ? 12 : 0);
+  return `${date}T${String(hours).padStart(2, '0')}:${minute}:${second}.000Z`;
+}
+
 export function toInvoiceRow(item: InvoiceInboxItem): InvoiceAuthorizationRow {
   const supplier = item.cardName || item.cardCode;
   const total = Number.isFinite(item.total)
@@ -60,23 +77,23 @@ export function toInvoiceRow(item: InvoiceInboxItem): InvoiceAuthorizationRow {
       .join(' · '),
     company: item.company,
     id_company: item.companyId,
-    type_authorization: INVOICE_ROW_TYPE,
+    type_authorization: item.authorizationType,
     task: null,
     requester: item.createdBy || '—',
     created_at: createdAt,
     arrived_at: createdAt,
-    resolved_at: null,
-    status: 'pendiente',
+    resolved_at: item.state === 'A' ? approvalDate(item.approvalTrace) : null,
+    status: ROW_STATUS[item.state] ?? 'pendiente',
     resolution: null,
     invoice: {
       companyId: item.companyId,
       docEntry: item.docEntry,
-      summary: [total, item.department].filter(Boolean).join(' · '),
+      summary: [total, item.department, item.assignedTo ? `Asignada a ${item.assignedTo}` : ''].filter(Boolean).join(' · '),
     },
   };
 }
 
-/** Fresh inbox plus the invoices decided in this visit: SAP only returns the pending ones. */
+/** Fresh inbox plus the invoices decided in this visit that are too old for its history. */
 export function refreshInvoiceRows(
   previous: readonly InvoiceAuthorizationRow[],
   fresh: readonly InvoiceAuthorizationRow[]

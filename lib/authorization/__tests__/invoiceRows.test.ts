@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isFirmaAuthorizationItem } from '../../orion/signerAuthMarkers';
-import { dbNow, invoiceRowId, mergeByArrival, refreshInvoiceRows, toInvoiceRow, type InvoiceInboxItem } from '../invoiceRows';
+import { approvalDate, dbNow, invoiceRowId, mergeByArrival, refreshInvoiceRows, toInvoiceRow, type InvoiceInboxItem } from '../invoiceRows';
 
 const item = (over: Partial<InvoiceInboxItem> = {}): InvoiceInboxItem => ({
   companyId: 3,
@@ -13,6 +13,10 @@ const item = (over: Partial<InvoiceInboxItem> = {}): InvoiceInboxItem => ({
   currency: 'COP',
   createdAt: '2026-12-23T00:00:00Z',
   createdBy: 'Creator',
+  assignedTo: 'Assignee',
+  authorizationType: 'Facturas Asignadas',
+  state: 'LA',
+  approvalTrace: '',
   department: 'IT',
   ...over,
 });
@@ -33,12 +37,12 @@ describe('invoice rows', () => {
     expect(row).toMatchObject({
       id_request_general: 1520,
       subject: 'Factura FE-10 · Supplier A',
-      type_authorization: 'Facturas',
+      type_authorization: 'Facturas Asignadas',
       status: 'pendiente',
       requester: 'Creator',
     });
     expect(row.invoice).toMatchObject({ companyId: 3, docEntry: 1520 });
-    expect(row.invoice.summary).toMatch(/COP · IT$/);
+    expect(row.invoice.summary).toMatch(/COP · IT · Asignada a Assignee$/);
     expect(isFirmaAuthorizationItem({ resolution: row.resolution, typeAuthorization: row.type_authorization })).toBe(false);
   });
 
@@ -47,6 +51,15 @@ describe('invoice rows', () => {
     expect(row.subject).toBe('Factura sin número · P001');
     expect(row.arrived_at).toBe('');
     expect(row.requester).toBe('—');
+  });
+
+  it('shows the result and the approval time of a decided invoice', () => {
+    const approved = toInvoiceRow(item({ state: 'A', approvalTrace: '2026-12-28 12:05:09 p.m. Person: OK' }));
+    expect(approved).toMatchObject({ status: 'autorizado', resolved_at: '2026-12-28T12:05:09.000Z' });
+    expect(toInvoiceRow(item({ state: 'NAD' }))).toMatchObject({ status: 'rechazado', resolved_at: null });
+    expect(approvalDate('2026-12-28 12:05:09 a.m. Person: OK')).toBe('2026-12-28T00:05:09.000Z');
+    expect(approvalDate('2026-12-28 8:40:15 a.m. Person: OK')).toBe('2026-12-28T08:40:15.000Z');
+    expect(approvalDate('OK')).toBeNull();
   });
 
   it('keeps the invoices decided in this visit and drops pending ones that left the inbox', () => {

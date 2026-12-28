@@ -52,6 +52,7 @@ interface Detail {
     invoiceNumber: string;
     createdAt: string | null;
     createdBy: string | null;
+    assignedTo: string | null;
     comments: string;
     approverComment: string;
     /** Date, time, person and comment of the authorization, written by SynerLink or SAPSEND. */
@@ -224,6 +225,9 @@ export default function InvoiceAuthorizationModal({
               <Field icon={IconSitemap} label='Departamento'>
                 {inv.department}
               </Field>
+              <Field icon={IconUser} label='Asignada a'>
+                {inv.assignedTo}
+              </Field>
               <Field icon={IconUser} label='Creada por'>
                 {inv.createdBy}
               </Field>
@@ -377,7 +381,7 @@ export default function InvoiceAuthorizationModal({
           </SimpleGrid>
 
           {detail.isCreator && (
-            <Alert color='gray'>Tú creaste esta factura: otra persona de tu departamento debe autorizarla.</Alert>
+            <Alert color='gray'>Tú creaste esta factura: otra persona con el permiso debe autorizarla.</Alert>
           )}
           {!detail.canDecide && !detail.isCreator && (
             <Alert color='gray'>La factura ya no está pendiente de autorización.</Alert>

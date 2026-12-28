@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSessionUser } from '../../../../lib/chat/http';
 import { getInvoicesCompany, loginCompany } from '../../../../lib/invoices/access';
-import { listInvoiceAuthorizers } from '../../../../lib/invoices/authorization';
+import { invoiceAuthorizerEmails } from '../../../../lib/invoices/authorization';
+import { invoiceAssignee } from '../../../../lib/invoices/assignment';
 import { resolveInvoiceDepartment } from '../../../../lib/invoices/department';
 import {
   DuplicateCheckError,
@@ -20,7 +21,7 @@ import {
   type OrderDrafts,
 } from '../../../../lib/invoices/orderQuantity';
 import {
-  creatorHeader,
+  assigneeHeader,
   invoiceNumberError,
   invoicePdfError,
   notifyInvoiceAuthorizers,
@@ -55,6 +56,9 @@ interface PurchaseOrder {
   U_SEND_Ane?: string | null;
   U_SL_Dep?: string | null;
   U_SEND_Dep?: string | number | null;
+  U_SEND_UserId?: number | string | null;
+  U_SEND_UserName?: string | null;
+  U_SEND_UserEmail?: string | null;
   DocumentLines?: OrderLine[];
 }
 
@@ -206,6 +210,8 @@ export async function POST(request: NextRequest) {
           }
         }
 
+        // The owner of the order authorizes its invoice.
+        const assignee = invoiceAssignee(order);
         const today = todayBogota();
         const payload: Record<string, unknown> = {
           DocObjectCode: 'oPurchaseInvoices',
@@ -218,7 +224,7 @@ export async function POST(request: NextRequest) {
           RequriedDate: order.RequriedDate ?? undefined,
           AttachmentEntry: attachmentEntry,
           U_SEND_Ane: order.U_SEND_Ane ?? undefined,
-          ...(await creatorHeader(companyId, user, department)),
+          ...assigneeHeader(department, assignee),
           U_SEND_InterComments: comments || undefined,
           U_link_factura: invoiceLink ?? undefined, // english-check-ignore: SAP field name
           U_consecutivo_drive: consecutive, // english-check-ignore: SAP field name
@@ -251,7 +257,7 @@ export async function POST(request: NextRequest) {
 
         await recordInvoiceDraft(companyId, draft.DocEntry, user.id, department);
         notifyInvoiceAuthorizers(
-          listInvoiceAuthorizers(companyId, department).then((list) => list.map((a) => a.email)),
+          await invoiceAuthorizerEmails(companyId, department, assignee),
           {
             companyId,
             docEntry: draft.DocEntry,

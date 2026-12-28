@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authOptions } from '../auth/[...nextauth]/route';
 import { attachmentName, getInvoicesAccess, isCompanyReady, loginCompany, odataLiteral } from '../../../lib/invoices/access';
 import { SAPSEND_DEPARTMENTS_BY_NAME } from '../../../lib/sapsend/departments';
-import { departmentKey, invoiceDepartmentNames } from '../../../lib/invoices/authorization';
+import { departmentKey, getInvoiceCreator, invoiceCreators, invoiceDepartmentNames } from '../../../lib/invoices/authorization';
 import {
   departmentFilterClause,
   parseDepartmentFilter,
@@ -197,9 +197,13 @@ export async function POST(request: NextRequest) {
       const filter = buildFilter(filters, departmentFilter, filters.state);
       const tagAll = async (rows: Record<string, unknown>[]) => {
         const departments = rows.map(resolveInvoiceDepartment);
-        const names = await invoiceDepartmentNames(departments);
+        const [names, creators] = await Promise.all([
+          invoiceDepartmentNames(departments),
+          invoiceCreators(company.idCompany, rows.map((row) => Number(row.DocEntry))),
+        ]);
         return rows.map((row, i) => ({
           ...row,
+          createdByName: creators.get(Number(row.DocEntry))?.name ?? null,
           companyId: company.idCompany,
           companyName: company.companyName,
           departmentKey: departmentKey(departments[i]) || null,
@@ -336,6 +340,7 @@ export async function GET(request: NextRequest) {
             ...invoice,
             companyId: company.idCompany,
             companyName: company.companyName,
+            createdByName: (await getInvoiceCreator(company.idCompany, docEntry))?.name ?? null,
             ...(await detailDepartment(invoice)),
           },
           attachments,

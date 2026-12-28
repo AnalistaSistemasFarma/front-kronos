@@ -14,6 +14,8 @@ export interface InvoiceAuthorizerOption {
   name: string;
   email: string;
   departments: Department[];
+  /** Can authorize every invoice of the department, not only the assigned ones. */
+  byDepartment: boolean;
 }
 
 export interface InvoiceAuthorizerState {
@@ -80,8 +82,11 @@ export function useInvoiceAuthorizers(companyId: number | null, opened: boolean)
 
   const department = authorizer?.departments.find((d) => d.id === departmentId) ?? null;
   const recipients = useMemo(
-    () => (department ? authorizers.filter((a) => a.departments.some((d) => d.id === department.id)) : []),
-    [authorizers, department]
+    () =>
+      department
+        ? authorizers.filter((a) => a.id === authorizerId || (a.byDepartment && a.departments.some((d) => d.id === department.id)))
+        : [],
+    [authorizers, authorizerId, department]
   );
 
   let problem: string | null = null;
@@ -157,7 +162,8 @@ export function InvoiceAuthorizerField({ state }: { state: InvoiceAuthorizerStat
       ) : null}
       {state.department ? (
         <Text size='xs' c='dimmed'>
-          La factura la podrán autorizar todos los autorizadores de {state.department.name}, no solo la persona elegida.
+          La factura queda asignada a {state.authorizer?.name}. También la puede autorizar quien tenga el permiso «Facturas de mi
+          Departamento» en {state.department.name}.
         </Text>
       ) : null}
     </Stack>
@@ -182,8 +188,8 @@ export function InvoiceRecipients({
         </Text>
       ) : (
         <Text size='sm' c='orange'>
-          Nadie en este departamento tiene el permiso de autorizar facturas en la empresa. La factura queda creada, pero
-          avisa a sistemas para que asigne un autorizador.
+          Hoy nadie puede autorizar esta factura. Se puede crear, pero pide a sistemas que asigne el permiso a alguien del
+          departamento.
         </Text>
       )}
     </div>
