@@ -37,7 +37,7 @@ const reply = (invoice: Record<string, unknown> = {}, line: Record<string, unkno
     invoices: [
       {
         fileName: 'a.pdf', readable: true, supplierNit: '900.300.400-1', supplierName: 'CAFE DEMO', documentNumber: 'CEM-164111',
-        issueDate: '2026-12-07', buyerNit: '800100200-3', total: 23600, note: '',
+        issueDate: '2026-12-07', buyerNit: '800100200-3', city: 'Bogotá', total: 23600, note: '',
         lines: [{ description: 'Alimentos', conceptCode: 'b529520', taxCode: 'IMP_CONS', costCenter: '8000', base: 21852, tax: 1748, confidence: 'high', reason: '', ...line }],
         ...invoice,
       },
