@@ -1,7 +1,7 @@
 import { prisma } from '../../../../../../lib/prisma';
 import { parseAgentTasks } from '../../../../../../lib/chat/status-tasks';
 import { agentMetricsForViewer } from '../../../../../../lib/chat/agent-metrics-store';
-import { guardConversation, jsonNoStore, serverError } from '../../../../../../lib/chat/http';
+import { guardConversationForReading, jsonNoStore, serverError } from '../../../../../../lib/chat/http';
 
 /**
  * Estado en vivo del agente en una conversación — lo que alimenta el indicador
@@ -30,7 +30,7 @@ import { guardConversation, jsonNoStore, serverError } from '../../../../../../l
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const guard = await guardConversation(id);
+    const guard = await guardConversationForReading(id);
     if ('response' in guard) return guard.response;
 
     const [filas, metrics] = await Promise.all([

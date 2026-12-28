@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '../../../../../lib/prisma';
 import { deletedMessageIds } from '../../../../../lib/chat/message-edit';
-import { assertConversationOwnership } from '../../../../../lib/chat/access';
+import { assertConversationOwnership, assertRetiredConversationRead } from '../../../../../lib/chat/access';
 import { authenticateAgent } from '../../../../../lib/chat/agent-auth';
 import { agentePuedeBajarAdjuntoDeMesa } from '../../../../../lib/proyectos/mesas';
 import {
@@ -157,7 +157,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       // sobre el agente. Es el mismo guardia del resto del módulo
       // (lib/chat/http.ts, guardConversation).
       if (requester.kind === 'user') {
-        const owned = await assertConversationOwnership(sessionEmail ?? '', conversation.id);
+        const owned = (await assertConversationOwnership(sessionEmail ?? '', conversation.id))
+          ?? (await assertRetiredConversationRead(sessionEmail ?? '', conversation.id));
         if (!owned) return notFound();
       }
     }

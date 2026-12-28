@@ -14,7 +14,7 @@ import { subagentesEnCurso } from '../../../../../../lib/chat/client';
 import { agentMetricsForViewer } from '../../../../../../lib/chat/agent-metrics-store';
 import {
   badRequest,
-  guardConversation,
+  guardConversationForReading,
   jsonNoStore,
   serverError,
 } from '../../../../../../lib/chat/http';
@@ -47,7 +47,7 @@ import {
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const guard = await guardConversation(id);
+    const guard = await guardConversationForReading(id);
     if ('response' in guard) return guard.response;
 
     const sp = request.nextUrl.searchParams;
@@ -153,7 +153,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     // cuando contesta, y el pulso global (/api/chat/pulse) avisa al instante.
     const awaitingAgent =
       guard.kind === 'direct' || guard.kind === 'project'
-        ? lastRole === 'user'
+        ? lastRole === 'user' && !(guard.kind === 'direct' && guard.retired)
         : guard.kind === 'people'
           ? false
           : (await prisma.chatMessageDelivery.count({

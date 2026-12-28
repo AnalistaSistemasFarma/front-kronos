@@ -13,7 +13,7 @@ vi.mock('../../../app/api/auth/[...nextauth]/route', () => ({ authOptions: {} })
 vi.mock('../../prisma', () => ({ prisma: { chatMessage: { create: createMessage, findUnique: vi.fn() }, $transaction: vi.fn() } }));
 vi.mock('../http', async (importOriginal) => {
   const real = await importOriginal<typeof import('../http')>();
-  return { ...real, guardConversation: guard };
+  return { ...real, guardConversation: guard, guardConversationForReading: guard };
 });
 
 import { NextRequest } from 'next/server';

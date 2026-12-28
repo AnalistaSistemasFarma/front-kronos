@@ -37,7 +37,7 @@ vi.mock('../../prisma', () => ({
 }));
 vi.mock('../http', async (importOriginal) => {
   const real = await importOriginal<typeof import('../http')>();
-  return { ...real, resolveSessionUser: r.sesion, guardConversation: r.guard };
+  return { ...real, resolveSessionUser: r.sesion, guardConversation: r.guard, guardConversationForReading: r.guard };
 });
 vi.mock('../access', () => ({ getChatAccess: r.acceso, getChatAgentAccess: r.accesoAgente }));
 vi.mock('../attachmentStorage', () => ({ downloadChatAttachment: vi.fn(), uploadChatAttachments: vi.fn() }));
