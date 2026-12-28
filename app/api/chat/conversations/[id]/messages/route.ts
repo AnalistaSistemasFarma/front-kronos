@@ -17,6 +17,7 @@ import {
   badRequest,
   forbidden,
   guardConversation,
+  guardConversationForReading,
   jsonNoStore,
   readMessageRequest,
   rejectOversizedBody,
@@ -53,7 +54,7 @@ import { voiceJobCreate } from '../../../../../../lib/chat/voice-transcription-q
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const guard = await guardConversation(id);
+    const guard = await guardConversationForReading(id);
     if ('response' in guard) return guard.response;
 
     const sp = request.nextUrl.searchParams;

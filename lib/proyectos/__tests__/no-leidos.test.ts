@@ -47,7 +47,7 @@ vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('../../../app/api/auth/[...nextauth]/route', () => ({ authOptions: {} }));
 vi.mock('../../chat/http', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../chat/http')>();
-  return { ...real, resolveSessionUser: m.sessionUser, guardConversation: m.guard };
+  return { ...real, resolveSessionUser: m.sessionUser, guardConversation: m.guard, guardConversationForReading: m.guard };
 });
 
 import { NextRequest } from 'next/server';

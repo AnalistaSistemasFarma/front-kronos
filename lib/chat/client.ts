@@ -109,6 +109,8 @@ export interface ChatAgentDto {
   projectsEnabled?: boolean;
   /** The assistant of this person (lib/chat/personal-agents.ts): the avatar button of the phone bar. */
   personal?: boolean;
+  /** The agent was retired: its old conversation can be read, not continued. */
+  retired?: boolean;
 }
 
 export interface ChatAccessDto {
@@ -126,6 +128,8 @@ export interface ChatAccessDto {
   canMessagePeople?: boolean;
   companies: ChatAgentCompanyDto[];
   agents: ChatAgentDto[];
+  /** Retired agents with an old conversation. Never a destination to write to. */
+  retiredAgents?: ChatAgentDto[];
 }
 
 /**
@@ -593,7 +597,7 @@ export function groupAgentsByCompany(
   list.sort((a, b) => a.companyName.localeCompare(b.companyName, 'es'));
   for (const folder of list) {
     folder.agents.sort(
-      (a, b) => a.sortOrder - b.sortOrder || a.displayName.localeCompare(b.displayName, 'es')
+      (a, b) => Number(Boolean(a.retired)) - Number(Boolean(b.retired)) || a.sortOrder - b.sortOrder || a.displayName.localeCompare(b.displayName, 'es')
     );
   }
   return list;

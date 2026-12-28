@@ -715,17 +715,23 @@ export default function ChatWorkspace({
     if (fromUrl) setSeleccion({ tipo: 'agente', code: fromUrl });
   }, [searchParams]);
 
+  // Everything that can be OPENED. Pickers, groups and counters keep using overview.agents.
+  const openableAgents = useMemo(
+    () => [...overview.agents, ...overview.retiredAgents],
+    [overview.agents, overview.retiredAgents]
+  );
+
   const filteredAgents = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query) return overview.agents;
-    return overview.agents.filter(
+    if (!query) return openableAgents;
+    return openableAgents.filter(
       (agent) =>
         agent.displayName.toLowerCase().includes(query) ||
         (agent.handle ?? '').toLowerCase().includes(query) ||
         (agent.description ?? '').toLowerCase().includes(query) ||
         agent.companies.some((company) => company.companyName.toLowerCase().includes(query))
     );
-  }, [overview.agents, search]);
+  }, [openableAgents, search]);
 
   const folders = useMemo(() => groupAgentsByCompany(filteredAgents), [filteredAgents]);
 
@@ -749,8 +755,8 @@ export default function ChatWorkspace({
   };
 
   const selectedAgent = useMemo(
-    () => findAgentByRouteKey(overview.agents, selectedCode),
-    [overview.agents, selectedCode]
+    () => findAgentByRouteKey(openableAgents, selectedCode),
+    [openableAgents, selectedCode]
   );
   // Live status of the open thread first; the conversation list status as fallback (2026-12-05).
   const liveStatus = useLiveAgentStatus(selectedAgent?.idAgent);
@@ -798,7 +804,7 @@ export default function ChatWorkspace({
       selectPersona(detalle.id);
       return true;
     }
-    const agente = overview.agents.find((a) => a.code === detalle.code);
+    const agente = openableAgents.find((a) => a.code === detalle.code);
     if (!agente) return false;
     selectAgent(agente);
     return true;
@@ -1004,7 +1010,7 @@ export default function ChatWorkspace({
       selectPersona(hit.idConversation);
       return;
     }
-    const agente = overview.agents.find((a) => a.code === hit.agentCode);
+    const agente = openableAgents.find((a) => a.code === hit.agentCode);
     if (agente) selectAgent(agente);
   };
 
@@ -1102,7 +1108,7 @@ export default function ChatWorkspace({
         unread={overview.unreadByAgent.get(agent.idAgent) ?? 0}
         statusLabel={describeAgentStatus(agentStatus).label}
         status={agentStatus}
-        lastPreview={conversation?.lastMessage ? toPlainPreview(conversation.lastMessage.preview) : null}
+        lastPreview={agent.retired ? 'Retirado · solo lectura' : conversation?.lastMessage ? toPlainPreview(conversation.lastMessage.preview) : null}
         lastAt={conversation?.lastMessageAt ?? null}
         previewPendiente={!overview.conversationsReady}
         onPrecargar={() => precargarHiloDeAgente(agent.idAgent, conversation)}
@@ -1716,7 +1722,7 @@ export default function ChatWorkspace({
 
   // El hilo con su encabezado. `clase` decide si va como tarjeta (la rejilla de
   // siempre) o como panel de borde a borde (escritorio y pantalla completa).
-  const botonConsumo = selectedAgent ? (
+  const botonConsumo = selectedAgent && !selectedAgent.retired ? (
     <ChatConsumoBoton
       key={selectedAgent.code}
       code={selectedAgent.code}
