@@ -1,42 +1,15 @@
 'use client';
 
-import {
-  ActionIcon,
-  Badge,
-  Group,
-  Indicator,
-  Popover,
-  ScrollArea,
-  SegmentedControl,
-  Switch,
-  Text,
-  ThemeIcon,
-  Tooltip,
-  UnstyledButton,
-  Loader,
-} from '@mantine/core';
-import {
-  IconBell,
-  IconBellRinging,
-  IconCheck,
-  IconChevronRight,
-  IconClipboardList,
-  IconListCheck,
-  IconShieldCheck,
-  IconSignature,
-  IconTicket,
-} from '@tabler/icons-react';
+import { ActionIcon, Drawer, Indicator, Popover, Tooltip } from '@mantine/core';
+import { IconBell, IconBellRinging } from '@tabler/icons-react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { usePushNotifications } from '../hooks/usePushNotifications';
-import {
-  getNotificationActionLabel,
-  inferNotificationPath,
-  isExternalNotificationPath,
-} from '../lib/notifications/resolveNotificationTarget';
-import { notificationKind, type NotificationKind } from '../lib/notifications/notificationKind';
+import { usePhoneScreen } from '../hooks/usePhoneScreen';
+import { isExternalNotificationPath } from '../lib/notifications/resolveNotificationTarget';
+import { countLabel, groupByMatter, type BellNotification as Notification, type NotificationRow } from '../lib/notifications/notificationGroups';
 import {
   BELL_BURST_LIMIT,
   bellSummaryToast,
@@ -45,30 +18,19 @@ import {
 } from '../lib/notifications/inAppToast';
 import { showInAppToast } from '../lib/notifications/inAppToastStore';
 import { playMessageTone } from '../lib/chat/message-sound';
-import { BREAK_LONG_WORDS, popoverListHeight, popoverWidth } from '../lib/ui/popoverWidth';
-import css from './notificationBell.module.css';
-
-interface Notification {
-  id: number;
-  title: string;
-  body: string;
-  url: string | null;
-  read_at: string | null;
-  created_at: string;
-}
+import { popoverWidth } from '../lib/ui/popoverWidth';
+import NotificationPanel, { type NotificationView } from './notifications/NotificationPanel';
+import css from './notifications/notificationPanel.module.css';
 
 const POLL_INTERVAL_MS = 30_000;
+/** How long «Deshacer» stays: the read mark is sent when it ends. */
+const UNDO_MS = 5_000;
 
-function formatRelative(date: string) {
-  const diff = Date.now() - new Date(date).getTime();
-  const min = Math.floor(diff / 60_000);
-  if (min < 1) return 'Ahora';
-  if (min < 60) return `Hace ${min} min`;
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return `Hace ${hr} h`;
-  const days = Math.floor(hr / 24);
-  if (days < 7) return `Hace ${days} d`;
-  return new Date(date).toLocaleDateString('es-CO');
+/** Marked on screen and not sent yet. */
+interface PendingRead {
+  ids: number[];
+  body: { ids: number[] } | { all: true; upTo: number };
+  text: string;
 }
 
 function isAbortError(err: unknown): boolean {
@@ -87,15 +49,6 @@ async function apiFetch(input: string, init?: RequestInit): Promise<Response> {
   });
 }
 
-/** Ícono por tipo (2026-11-11): firma y validación con distintivo propio (lib/notifications/notificationKind.ts). */
-const KIND_ICON: Record<NotificationKind, typeof IconClipboardList> = {
-  validacion: IconShieldCheck,
-  firma: IconSignature,
-  ticket: IconTicket,
-  actividad: IconListCheck,
-  general: IconClipboardList,
-};
-
 export default function NotificationBell() {
   const { data: session, status } = useSession();
   const router = useRouter();
@@ -104,10 +57,18 @@ export default function NotificationBell() {
   const { isSupported, isAvailable, isSubscribed, permission, loading: pushLoading, lastError, subscribe, unsubscribe } =
     usePushNotifications(userEmail);
 
+  const phone = usePhoneScreen() === true;
   const [opened, setOpened] = useState(false);
   // Lista de NO leídas: es la que alimenta el polling recurrente y el badge.
   const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // Marked as read here: they leave the list at once, before the server knows.
+  const [hiddenIds, setHiddenIds] = useState<ReadonlySet<number>>(new Set());
+  const unread = useMemo(() => notifications.filter((n) => !hiddenIds.has(n.id)), [notifications, hiddenIds]);
+  const unreadRows = useMemo(() => groupByMatter(unread), [unread]);
+  const unreadCount = unread.length;
   // Sube cuando aumentan las no leídas: la campana vuelve a repicar (key del contenedor).
   const [ringKey, setRingKey] = useState(0);
   const prevUnreadRef = useRef(0);
@@ -124,9 +85,11 @@ export default function NotificationBell() {
   const lastSeenRef = useRef<{ email: string | null | undefined; id: number | null }>({ email: null, id: null });
 
   // Vista activa en el dropdown y lista de leídas (se carga solo bajo demanda).
-  const [view, setView] = useState<'unread' | 'read'>('unread');
+  const [view, setView] = useState<NotificationView>('unread');
   const [readNotifications, setReadNotifications] = useState<Notification[]>([]);
   const [readLoaded, setReadLoaded] = useState(false);
+  const [readFailed, setReadFailed] = useState(false);
+  const readRows = useMemo(() => groupByMatter(readNotifications), [readNotifications]);
   const [fetchingRead, setFetchingRead] = useState(false);
   const readAbortRef = useRef<AbortController | null>(null);
 
@@ -170,16 +133,22 @@ export default function NotificationBell() {
     try {
       const res = await apiFetch('/api/notifications?status=unread', { signal: controller.signal });
       if (controller.signal.aborted) return;
-      if (!res.ok) return;
+      if (!res.ok) {
+        setFailed(true);
+        return;
+      }
 
       const data = await res.json();
       if (controller.signal.aborted) return;
 
+      setFailed(false);
+      setLoaded(true);
       setNotifications(data.notifications || []);
-      setUnreadCount(data.unreadCount || 0);
+      setHasMore(Boolean(data.hasMore));
       announceNewNotifications(data.notifications || []);
     } catch (err) {
       if (isAbortError(err) || controller.signal.aborted) return;
+      setFailed(true);
     } finally {
       fetchInFlightRef.current = false;
       if (!controller.signal.aborted) {
@@ -200,15 +169,20 @@ export default function NotificationBell() {
     try {
       const res = await apiFetch('/api/notifications?status=read', { signal: controller.signal });
       if (controller.signal.aborted) return;
-      if (!res.ok) return;
+      if (!res.ok) {
+        setReadFailed(true);
+        return;
+      }
 
       const data = await res.json();
       if (controller.signal.aborted) return;
 
+      setReadFailed(false);
       setReadNotifications(data.notifications || []);
       setReadLoaded(true);
     } catch (err) {
       if (isAbortError(err) || controller.signal.aborted) return;
+      setReadFailed(true);
     } finally {
       if (!controller.signal.aborted) {
         setFetchingRead(false);
@@ -267,8 +241,7 @@ export default function NotificationBell() {
   }, []);
 
   const handleViewChange = useCallback(
-    (next: string) => {
-      const nextView = next === 'read' ? 'read' : 'unread';
+    (nextView: NotificationView) => {
       setView(nextView);
       if (nextView === 'read' && !readLoaded) {
         void fetchRead();
@@ -322,51 +295,100 @@ export default function NotificationBell() {
     [router]
   );
 
-  const handleClick = (n: Notification) => {
-    const detailPath = inferNotificationPath(n);
+  const hide = (ids: number[]) => setHiddenIds((prev) => new Set([...prev, ...ids]));
+  const unhide = useCallback((ids: number[]) => {
+    // Coming back is not news: the bell does not ring for it.
+    prevUnreadRef.current = Infinity;
+    setHiddenIds((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
+  }, []);
 
-    if (!detailPath) {
-      toast.error('No hay enlace de detalle para esta notificación.');
-      return;
-    }
+  const sendRead = useCallback(async (body: PendingRead['body']) => {
+    const res = await apiFetch('/api/notifications/read', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      // Also when the page is closing.
+      keepalive: true,
+    });
+    if (!res.ok) throw new Error('request failed');
+  }, []);
 
-    // Navegar primero; marcar leída en segundo plano (no esperar red).
-    setOpened(false);
-    navigateToDetail(detailPath);
+  // «Deshacer»: the row leaves at once and the mark is sent when the time ends, or before if
+  // another row is marked, the panel closes or the page goes away.
+  const [undoText, setUndoText] = useState<string | null>(null);
+  const pendingRef = useRef<{ read: PendingRead; timer: number } | null>(null);
+  const viewRef = useRef(view);
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
 
-    if (!n.read_at) {
-      setNotifications((prev) => prev.filter((x) => x.id !== n.id));
-      setUnreadCount((c) => Math.max(0, c - 1));
-      setReadLoaded(false);
-      void apiFetch('/api/notifications/read', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: n.id }),
-      }).catch(() => {
-        /* la UI ya avanzó; el próximo poll corrige el contador si falló */
-      });
-    }
+  const flushPending = useCallback(() => {
+    const pending = pendingRef.current;
+    if (!pending) return;
+    pendingRef.current = null;
+    window.clearTimeout(pending.timer);
+    setUndoText(null);
+    sendRead(pending.read.body).then(
+      () => {
+        setReadLoaded(false);
+        if (viewRef.current === 'read') void fetchRead();
+      },
+      () => {
+        unhide(pending.read.ids);
+        toast.error('No se pudieron marcar las notificaciones. Intenta de nuevo.');
+      }
+    );
+  }, [sendRead, unhide, fetchRead]);
+
+  const markWithUndo = (read: PendingRead) => {
+    flushPending();
+    hide(read.ids);
+    setUndoText(read.text);
+    pendingRef.current = { read, timer: window.setTimeout(flushPending, UNDO_MS) };
   };
 
-  const markAllRead = async () => {
-    try {
-      const res = await apiFetch('/api/notifications/read', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ all: true }),
-      });
-      if (!res.ok) throw new Error('request failed');
-    } catch {
-      toast.error('No se pudieron marcar las notificaciones. Intenta de nuevo.');
-      return;
-    }
-    // Todas pasan a leídas: se vacía la lista de no leídas y se invalida la de leídas.
-    setNotifications([]);
-    setUnreadCount(0);
+  const undo = () => {
+    const pending = pendingRef.current;
+    if (!pending) return;
+    pendingRef.current = null;
+    window.clearTimeout(pending.timer);
+    setUndoText(null);
+    unhide(pending.read.ids);
+  };
+
+  useEffect(() => {
+    if (!opened) flushPending();
+  }, [opened, flushPending]);
+  useEffect(() => {
+    window.addEventListener('pagehide', flushPending);
+    return () => {
+      window.removeEventListener('pagehide', flushPending);
+      flushPending();
+    };
+  }, [flushPending]);
+
+  const markRow = (row: NotificationRow) =>
+    markWithUndo({
+      ids: row.ids,
+      body: { ids: row.ids },
+      text: row.ids.length > 1 ? `${row.ids.length} avisos marcados como leídos` : 'Marcada como leída',
+    });
+
+  const markAll = () => {
+    if (unread.length === 0) return;
+    const ids = unread.map((n) => n.id);
+    markWithUndo({ ids, body: { all: true, upTo: Math.max(...ids) }, text: 'Todas marcadas como leídas' });
+  };
+
+  const openRow = (row: NotificationRow) => {
+    if (!row.path) return;
+    // Navigate first; the mark goes in the background.
+    setOpened(false);
+    navigateToDetail(row.path);
+    if (row.latest.read_at) return;
+    hide(row.ids);
     setReadLoaded(false);
-    if (view === 'read') {
-      void fetchRead();
-    }
+    sendRead({ ids: row.ids }).catch(() => unhide(row.ids));
   };
 
   const togglePush = async () => {
@@ -396,268 +418,84 @@ export default function NotificationBell() {
     );
   }
 
-  return (
-    <Popover
-      opened={opened}
-      onChange={setOpened}
-      position='bottom-end'
-      width={popoverWidth(400)}
-      withArrow
-      // On phones the panel takes the whole width and its arrow would point at another icon.
-      classNames={{ arrow: 'max-md:hidden' }}
-      shadow='md'
-    >
-      <Popover.Target>
-        <Indicator
-          label={unreadCount > 99 ? '99+' : unreadCount}
-          size={16}
-          disabled={unreadCount === 0}
-          color='red'
-          offset={4}
-        >
-          {/* Repica 3 veces al cargar y cada vez que llega una nueva (ringKey reinicia la animación);
-              luego queda quieta con el número rojo. Ondas en spans propios, fuera del botón
-              (ActionIcon recorta con overflow:hidden y usa ::before). Estilos en globals.css. */}
-          <span key={ringKey} className='notification-bell-wrap'>
-            {unreadCount > 0 ? (
-              <>
-                <span className='notification-bell-wave' aria-hidden />
-                <span className='notification-bell-wave notification-bell-wave--late' aria-hidden />
-              </>
-            ) : null}
-            <Tooltip label='Notificaciones' withArrow>
-              <ActionIcon
-                variant='subtle'
-                color='gray'
-                onClick={() => setOpened((o) => !o)}
-                aria-label={unreadCount > 0 ? `Notificaciones: ${unreadCount} sin leer` : 'Notificaciones'}
-              >
-                {unreadCount > 0 ? (
-                  <IconBellRinging size={18} className='notification-bell-icon--ringing' />
-                ) : (
-                  <IconBell size={18} />
-                )}
-              </ActionIcon>
-            </Tooltip>
-          </span>
-        </Indicator>
-      </Popover.Target>
-      <Popover.Dropdown p={0} className='notification-bell-dropdown'>
-        <div className='notification-bell-header border-b border-[var(--app-border)]'>
-          <Group justify='space-between' px='md' pt='sm'>
-            <Text size='sm' fw={600} className='notification-bell-text'>
-              Notificaciones
-            </Text>
-            {view === 'unread' && unreadCount > 0 && (
-              <UnstyledButton onClick={markAllRead} className={css.markAll}>
-                <Group gap={4}>
-                  <IconCheck size={14} className='notification-bell-accent' />
-                  <Text size='xs' className='notification-bell-accent' fw={600}>
-                    Marcar todas
-                  </Text>
-                </Group>
-              </UnstyledButton>
-            )}
-          </Group>
-          <SegmentedControl
-            className={css.views}
-            fullWidth
-            size='xs'
-            mt='sm'
-            mx='md'
-            mb='sm'
-            value={view}
-            onChange={handleViewChange}
-            data={[
-              { value: 'unread', label: unreadCount > 0 ? `No leídas (${unreadCount})` : 'No leídas' },
-              { value: 'read', label: 'Leídas' },
-            ]}
-          />
-        </div>
-
-        <ScrollArea.Autosize style={BREAK_LONG_WORDS} mah={popoverListHeight(420, 240)}>
-          {view === 'unread' ? (
-            fetching && notifications.length === 0 ? (
-              <Group justify='center' py='xl'>
-                <Loader size='sm' />
-              </Group>
-            ) : notifications.length === 0 ? (
-              <Text size='sm' ta='center' py='xl' className='notification-bell-text-muted'>
-                No tienes notificaciones sin leer
-              </Text>
-            ) : (
-              <ul className='list-none m-0 p-0'>
-                {notifications.map((n) => (
-                  <NotificationRow
-                    key={n.id}
-                    notification={n}
-                    onOpen={handleClick}
-                    onPrefetch={prefetchDetail}
-                  />
-                ))}
-              </ul>
-            )
-          ) : fetchingRead && readNotifications.length === 0 ? (
-            <Group justify='center' py='xl'>
-              <Loader size='sm' />
-            </Group>
-          ) : readNotifications.length === 0 ? (
-            <Text size='sm' ta='center' py='xl' className='notification-bell-text-muted'>
-              No tienes notificaciones leídas
-            </Text>
-          ) : (
-            <ul className='list-none m-0 p-0'>
-              {readNotifications.map((n) => (
-                <NotificationRow
-                  key={n.id}
-                  notification={n}
-                  onOpen={handleClick}
-                  onPrefetch={prefetchDetail}
-                />
-              ))}
-            </ul>
-          )}
-        </ScrollArea.Autosize>
-
-        {isSupported && isAvailable && (
-          <Group
-            justify='space-between'
-            px='md'
-            py='sm'
-            className='notification-bell-footer border-t border-[var(--app-border)]'
+  const matters = countLabel(unreadRows.length, hasMore);
+  const target = (
+    <Indicator label={matters} size={16} disabled={unreadCount === 0} color='red' offset={4}>
+      {/* Repica 3 veces al cargar y cada vez que llega una nueva (ringKey reinicia la animación);
+          luego queda quieta con el número rojo. Ondas en spans propios, fuera del botón
+          (ActionIcon recorta con overflow:hidden y usa ::before). Estilos en globals.css. */}
+      <span key={ringKey} className='notification-bell-wrap'>
+        {unreadCount > 0 ? (
+          <>
+            <span className='notification-bell-wave' aria-hidden />
+            <span className='notification-bell-wave notification-bell-wave--late' aria-hidden />
+          </>
+        ) : null}
+        {/* A tap also counts as hover: without this the tooltip showed up behind the open panel. */}
+        <Tooltip label='Notificaciones' withArrow disabled={opened || phone}>
+          <ActionIcon
+            variant='subtle'
+            color='gray'
+            onClick={() => setOpened((o) => !o)}
+            aria-label={unreadCount > 0 ? `Notificaciones: ${matters} sin leer` : 'Notificaciones'}
           >
-            <Text size='xs' className='notification-bell-text' fw={500}>
-              Notificaciones push
-            </Text>
-            <Switch
-              className={css.push}
-              aria-label='Notificaciones push'
-              size='sm'
-              checked={isSubscribed}
-              onChange={togglePush}
-              disabled={pushLoading || permission === 'denied'}
-            />
-          </Group>
-        )}
+            {unreadCount > 0 ? (
+              <IconBellRinging size={18} className='notification-bell-icon--ringing' />
+            ) : (
+              <IconBell size={18} />
+            )}
+          </ActionIcon>
+        </Tooltip>
+      </span>
+    </Indicator>
+  );
+
+  const panel = (
+    <NotificationPanel
+      phone={phone}
+      view={view}
+      onView={handleViewChange}
+      rows={view === 'unread' ? unreadRows : readRows}
+      unreadRows={unreadRows.length}
+      hasMore={hasMore}
+      loading={view === 'unread' ? fetching || (!loaded && !failed) : fetchingRead || (!readLoaded && !readFailed)}
+      failed={view === 'unread' ? failed : readFailed}
+      onRetry={() => void (view === 'unread' ? fetchNotifications() : fetchRead())}
+      onOpen={openRow}
+      onPrefetch={prefetchDetail}
+      onMark={markRow}
+      onMarkAll={markAll}
+      undoText={undoText}
+      onUndo={undo}
+      push={
+        isSupported && isAvailable
+          ? { subscribed: isSubscribed, blocked: permission === 'denied', loading: pushLoading, onToggle: () => void togglePush() }
+          : null
+      }
+      onClose={() => setOpened(false)}
+    />
+  );
+
+  if (phone) {
+    return (
+      <>
+        {target}
+        <Drawer.Root opened={opened} onClose={() => setOpened(false)} position='bottom'>
+          <Drawer.Overlay />
+          <Drawer.Content className={css.sheet} aria-label='Notificaciones'>
+            <Drawer.Body className={css.sheetBody}>{panel}</Drawer.Body>
+          </Drawer.Content>
+        </Drawer.Root>
+      </>
+    );
+  }
+
+  return (
+    <Popover opened={opened} onChange={setOpened} position='bottom-end' width={popoverWidth(400)} withArrow shadow='md'>
+      <Popover.Target>{target}</Popover.Target>
+      <Popover.Dropdown p={0} className='notification-bell-dropdown' aria-label='Notificaciones'>
+        {panel}
       </Popover.Dropdown>
     </Popover>
-  );
-}
-
-function NotificationRow({
-  notification: n,
-  onOpen,
-  onPrefetch,
-}: {
-  notification: Notification;
-  onOpen: (n: Notification) => void;
-  onPrefetch?: (path: string) => void;
-}) {
-  const detailPath = inferNotificationPath(n);
-  const actionLabel = getNotificationActionLabel(detailPath, n.title);
-  const kind = notificationKind(n.title, detailPath);
-  const Icon = KIND_ICON[kind.kind];
-  const isUnread = !n.read_at;
-  // Firma y validación conservan su color aunque estén leídas; las demás, gris al leerlas (como antes).
-  const hasOwnColor = kind.label !== null;
-  const hasLink = Boolean(detailPath);
-
-  return (
-    <li>
-      <UnstyledButton
-        onClick={() => onOpen(n)}
-        onMouseEnter={() => {
-          if (detailPath) onPrefetch?.(detailPath);
-        }}
-        onFocus={() => {
-          if (detailPath) onPrefetch?.(detailPath);
-        }}
-        disabled={!hasLink}
-        w='100%'
-        aria-label={hasLink ? `${actionLabel}: ${n.title}` : n.title}
-        style={{
-          display: 'block',
-          opacity: hasLink ? 1 : 0.72,
-          cursor: hasLink ? 'pointer' : 'default',
-        }}
-      >
-        <Group
-          gap='sm'
-          wrap='nowrap'
-          align='flex-start'
-          px='md'
-          py='sm'
-          className={[
-            'notification-bell-row',
-            'border-b',
-            'border-[var(--app-border)]',
-            'transition-colors',
-            isUnread ? 'notification-bell-row--unread' : '',
-            hasLink ? 'notification-bell-row--interactive' : '',
-          ]
-            .filter(Boolean)
-            .join(' ')}
-        >
-          <ThemeIcon
-            size={36}
-            radius='md'
-            variant={isUnread || hasOwnColor ? 'light' : 'default'}
-            color={isUnread || hasOwnColor ? kind.color : 'gray'}
-            aria-hidden
-            style={{ flexShrink: 0 }}
-          >
-            <Icon size={18} />
-          </ThemeIcon>
-
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <Group gap={6} wrap='nowrap' mb={2}>
-              {isUnread ? (
-                <Badge size='xs' variant='dot' color='blue'>
-                  Nueva
-                </Badge>
-              ) : null}
-              <Text
-                size='sm'
-                fw={600}
-                lineClamp={1}
-                style={{ flex: 1 }}
-                className='notification-bell-text'
-              >
-                {n.title}
-              </Text>
-            </Group>
-            <Text size='xs' lineClamp={2} className='notification-bell-text-muted'>
-              {n.body}
-            </Text>
-            <Group gap={6} mt={6} wrap='nowrap'>
-              {kind.label ? (
-                <Badge size='xs' variant='light' color={kind.color} radius='xl' style={{ flexShrink: 0 }}>
-                  {kind.label}
-                </Badge>
-              ) : null}
-              <Text size='xs' className='notification-bell-text-muted'>
-                {formatRelative(n.created_at)}
-              </Text>
-              {hasLink ? (
-                <>
-                  <Text size='xs' className='notification-bell-text-muted'>
-                    ·
-                  </Text>
-                  <Text size='xs' fw={600} lineClamp={1} className='notification-bell-accent'>
-                    {actionLabel}
-                  </Text>
-                </>
-              ) : null}
-            </Group>
-          </div>
-
-          {hasLink ? (
-            <ThemeIcon size='sm' variant='transparent' color='gray' style={{ flexShrink: 0, marginTop: 4 }}>
-              <IconChevronRight size={16} />
-            </ThemeIcon>
-          ) : null}
-        </Group>
-      </UnstyledButton>
-    </li>
   );
 }
