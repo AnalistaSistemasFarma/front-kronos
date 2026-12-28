@@ -6,6 +6,7 @@ import {
   getLegalizationCompanies,
   loginLegalizationCompany,
   readCatalog,
+  readPersonHistory,
 } from '../../../lib/legalizations/sapCatalog';
 import { sapLogout, SapError } from '../../../lib/sap/serviceLayer';
 
@@ -23,7 +24,7 @@ function failure(error: unknown) {
   return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
 }
 
-/** Without companyId: companies of the user. With it: the SAP lists for the agent and the review. */
+/** Without companyId: companies of the user. With it: the SAP lists. With person too: how that person was recorded before. */
 export async function GET(request: NextRequest) {
   const user = await resolveSessionUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -40,6 +41,8 @@ export async function GET(request: NextRequest) {
     if (!company) return NextResponse.json({ error: 'Sin acceso a esta empresa' }, { status: 403 });
     const sap = await loginLegalizationCompany(company);
     try {
+      const person = request.nextUrl.searchParams.get('person');
+      if (person) return NextResponse.json({ history: await readPersonHistory(sap, person.slice(0, 50)) }, { headers: NO_STORE });
       return NextResponse.json({ catalog: await readCatalog(sap, company.companyName) }, { headers: NO_STORE });
     } finally {
       await sapLogout(sap);

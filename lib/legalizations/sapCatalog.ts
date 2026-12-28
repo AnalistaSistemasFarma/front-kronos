@@ -3,10 +3,14 @@ import { prisma } from '../prisma';
 import type { CompanySapEndpoint } from '../invoices/access';
 import { sapGet, sapGetAll, sapLogin, sapPost, type SapSession } from '../sap/serviceLayer';
 import {
+  chunk,
   codeKey,
   documentKey,
   nitDigits,
   summarizeHabits,
+  summarizePerson,
+  NO_HISTORY,
+  type PersonHistory,
   type LegalizationCatalog,
 } from './invoiceReading';
 
@@ -90,6 +94,34 @@ export async function readCatalog(sap: SapSession, companyName: string): Promise
       }))
     ),
   };
+}
+
+const POSTED = 3;
+const PERSON_LEGALIZATIONS = 40;
+/** Codes in one filter: longer ones make the URL too long for the Service Layer. */
+const CODES_PER_QUERY = 15;
+
+/** Digits of a SAP partner code: the same person has one code for cards and another for refunds (123TC, 123LG). */
+export const personDigits = (cardCode: string) => /^\d+/.exec(cardCode.trim())?.[0] ?? '';
+
+/** Posted legalizations of a person, summarized. The name and the document do not leave this function. */
+export async function readPersonHistory(sap: SapSession, cardCode: string): Promise<PersonHistory> {
+  const digits = personDigits(cardCode);
+  if (digits.length < 5) return NO_HISTORY;
+  const headers = await sapGetAll<Row>(
+    sap,
+    `U_HBT_LEGENC?$select=Code,U_CardCode&$filter=startswith(U_CardCode,'${digits}') and U_Estado eq ${POSTED}&$orderby=Code desc`,
+    { cap: PERSON_LEGALIZATIONS }
+  );
+  const codes = headers.filter((h) => personDigits(str(h.U_CardCode)) === digits).map((h) => str(h.Code)).filter((c) => /^\d+$/.test(c));
+  const lines: Row[] = [];
+  for (const group of chunk(codes, CODES_PER_QUERY)) {
+    const filter = group.map((c) => `U_CodeLegEnc eq '${c}'`).join(' or ');
+    lines.push(...(await sapGetAll<Row>(sap, `U_HBT_LEGDET?$select=Code,U_CodeConcepto,U_CodeIva,U_ProfitCode,U_Comentario&$filter=${filter}&$orderby=Code desc`)));
+  }
+  return summarizePerson(
+    lines.map((l) => ({ concept: str(l.U_CodeConcepto), taxCode: String(l.U_CodeIva ?? ''), costCenter: str(l.U_ProfitCode), comment: str(l.U_Comentario) }))
+  );
 }
 
 export interface InvoiceRef {

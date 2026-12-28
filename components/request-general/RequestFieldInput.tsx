@@ -24,6 +24,7 @@ export default function RequestFieldInput({
   phone = false,
   invoiceFiles,
   onInvoiceFiles,
+  creditor = '',
 }: {
   field: FormField;
   value: FieldValue | undefined;
@@ -35,6 +36,8 @@ export default function RequestFieldInput({
   /** Invoices an agent read for the legalization table: they are sent with the request. */
   invoiceFiles?: File[];
   onInvoiceFiles?: (files: File[]) => void;
+  /** SAP code of the creditor chosen in the form. */
+  creditor?: string;
 }) {
   const { required, field_type: type } = field;
   const label = phone && !required ? <OptionalLabel text={field.field_label} /> : field.field_label;
@@ -59,7 +62,7 @@ export default function RequestFieldInput({
     const total = legalizationTotal(columns, rows);
     return (
       <>
-        <InvoiceReader key={companyId} companyId={companyId} columns={columns} rows={rows} onRows={setRows} files={invoiceFiles ?? []} onFiles={onInvoiceFiles} />
+        <InvoiceReader key={companyId} companyId={companyId} creditor={creditor} columns={columns} rows={rows} onRows={setRows} files={invoiceFiles ?? []} onFiles={onInvoiceFiles} />
         {table}
         {total > 0 && <Text fw={600} ta='right' mt='xs' data-testid='legalization-total'>Total: $ {total.toLocaleString('es-CO')}</Text>}
       </>

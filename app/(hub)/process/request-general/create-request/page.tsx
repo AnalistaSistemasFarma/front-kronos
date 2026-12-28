@@ -82,7 +82,7 @@ import {
   type TableColumn,
   type TableRow,
 } from '../../../../../lib/requests-general/tableField';
-import { legalizationErrors, legalizationFields, legalizationTotal } from '../../../../../lib/legalizations/requestTable';
+import { creditorCode, legalizationErrors, legalizationFields, legalizationTotal } from '../../../../../lib/legalizations/requestTable';
 import { ORION_SIGNATURE_FIELD_TYPE } from '../../../../../lib/orion/fieldType';
 
 function readSelectedCompanyId(): string | null {
@@ -1015,6 +1015,7 @@ function RequestBoard() {
   const sendsInvoices = legalization !== null && invoiceFiles.length > 0;
   const legalizationRows = legalization ? fieldValues[legalization.table.id] : undefined;
   const invoicesTotal = sendsInvoices && Array.isArray(legalizationRows) ? legalizationTotal(legalization.columns, legalizationRows) : 0;
+  const creditor = legalization ? creditorCode(visibleFields, fieldValues) : '';
   const amountFieldId = legalization?.amount?.id;
   /** Last amount written here: one typed by the person is never replaced. */
   const suggestedAmountRef = useRef<number | null>(null);
@@ -2131,6 +2132,7 @@ function RequestBoard() {
             onAttachments={setAttachedFiles}
             invoiceFiles={invoiceFiles}
             onInvoiceFiles={setInvoiceFiles}
+            creditor={creditor}
             attachmentCount={attachedFiles.length + invoiceFiles.length + visibleRequiredFiles.reduce((n, doc) => n + (filesByDoc[doc.id]?.length ?? 0), 0)}
             errors={formErrors}
             before={
@@ -2446,6 +2448,7 @@ function RequestBoard() {
                         error={formErrors[`field_${field.id}`]}
                         invoiceFiles={invoiceFiles}
                         onInvoiceFiles={setInvoiceFiles}
+                        creditor={creditor}
                       />
                     </Grid.Col>
                   ))}

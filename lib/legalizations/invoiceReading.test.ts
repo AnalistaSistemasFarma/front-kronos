@@ -3,6 +3,8 @@ import {
   agentContext,
   agentReadingInstruction,
   chunk,
+  fillFromHistory,
+  summarizePerson,
   documentKey,
   invoiceIssues,
   invoiceKey,
@@ -141,5 +143,31 @@ describe('agent request', () => {
   });
   it('splits the files by message', () => {
     expect(chunk([1, 2, 3, 4, 5], 4)).toEqual([[1, 2, 3, 4], [5]]);
+  });
+});
+
+describe('history of the person', () => {
+  const past = (costCenter: string, comment = 'PEAJE') => ({ concept: 'B529520', taxCode: 'IMP_CONS', costCenter, comment });
+  it('finds the usual cost center and keeps examples of the expenses', () => {
+    const history = summarizePerson([past('8000'), past('8000', 'TAXI'), past('8000'), past('1300')]);
+    expect(history.usualCostCenter).toEqual({ code: '8000', share: 0.75 });
+    expect(history.habits[0]).toMatchObject({ costCenter: '8000', times: 3, examples: ['PEAJE', 'TAXI'] });
+    expect(summarizePerson([]).usualCostCenter).toBeNull();
+  });
+  it('fills only the empty cost centers and says why', () => {
+    const history = summarizePerson(Array.from({ length: 10 }, () => past('8000')));
+    const empty = one({}, { costCenter: '' });
+    const [filled, kept] = fillFromHistory([empty, one()], history, catalog);
+    expect(filled.lines[0]).toMatchObject({ costCenter: '8000', confidence: 'medium' });
+    expect(filled.lines[0].reason).toContain('100 % de sus legalizaciones');
+    expect(kept.lines[0]).toEqual(one().lines[0]);
+  });
+  it('asks to confirm when the person works for several areas', () => {
+    const history = summarizePerson([past('8000'), past('8000'), past('1300')]);
+    expect(fillFromHistory([one({}, { costCenter: '' })], history, catalog)[0].lines[0].confidence).toBe('low');
+  });
+  it('never suggests a cost center that is not active in SAP', () => {
+    const [line] = fillFromHistory([one({}, { costCenter: '' })], summarizePerson([past('0000')]), catalog)[0].lines;
+    expect(line.costCenter).toBe('');
   });
 });

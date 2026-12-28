@@ -5,8 +5,10 @@ import {
   chunk,
   CONTEXT_FILE_NAME,
   INVOICES_PER_MESSAGE,
+  fillFromHistory,
   parseReading,
   type LegalizationCatalog,
+  type PersonHistory,
   type ReadInvoice,
 } from './invoiceReading';
 
@@ -87,10 +89,11 @@ export async function readInvoicesWithAgent(options: {
   files: File[];
   catalog: LegalizationCatalog;
   costCenter: string;
+  person: PersonHistory;
   signal: AbortSignal;
   onProgress: (done: number) => void;
 }): Promise<ReadInvoice[]> {
-  const { agent, files, catalog, costCenter, signal, onProgress } = options;
+  const { agent, files, catalog, costCenter, person, signal, onProgress } = options;
   const opened = await fetch('/api/chat/conversations', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -102,7 +105,7 @@ export async function readInvoicesWithAgent(options: {
     throw new Error(conversation.error || `No se pudo abrir la conversación con ${agent.displayName}.`);
   }
   const conversationId = Number(conversation.conversation.id);
-  const context = new File([JSON.stringify(agentContext(catalog, costCenter))], CONTEXT_FILE_NAME, { type: 'application/json' });
+  const context = new File([JSON.stringify(agentContext(catalog, costCenter, person))], CONTEXT_FILE_NAME, { type: 'application/json' });
 
   const invoices: ReadInvoice[] = [];
   let done = 0;
@@ -117,5 +120,5 @@ export async function readInvoicesWithAgent(options: {
     done += group.length;
     onProgress(done);
   }
-  return invoices;
+  return fillFromHistory(invoices, person, catalog);
 }

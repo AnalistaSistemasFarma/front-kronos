@@ -109,6 +109,13 @@ export function legalizationFields(visibleFields: FormField[]) {
   return table ? { table, columns: parseTableConfig(table.config_json).columns, amount: visibleFields.find((f) => plain(f.field_label) === 'valor a pagar') } : null;
 }
 
+/** SAP code of the creditor: the answer is stored as "123LG - NAME". */
+export function creditorCode(visibleFields: FormField[], values: FieldValues): string {
+  const field = visibleFields.find((f) => f.field_type === 'sap_business_partners' && plain(f.field_label) === 'acreedor');
+  const value = field ? values[field.id] : undefined;
+  return typeof value === 'string' ? value.split(' - ')[0].trim() : '';
+}
+
 /**
  * Problems between the table and the amount to pay. Paying less is allowed (a partial refund, or a card that is
  * only legalized); paying more than the invoices is not.

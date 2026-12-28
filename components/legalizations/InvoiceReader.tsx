@@ -22,6 +22,7 @@ import { IconCamera, IconCheck, IconFileText, IconFileUpload, IconPencil, IconRo
 import { readInvoicesWithAgent, shrinkPhoto, type ChatAgent } from '../../lib/legalizations/agentReader';
 import {
   ACCEPTED_FILES,
+  NO_HISTORY,
   invoiceIssues,
   invoiceKey,
   isAcceptedInvoiceFile,
@@ -145,8 +146,10 @@ function EditInvoice({ invoice, catalog, onSave, onClose }: {
  * Inside the request form, above the legalization table: an agent of the person reads the invoices and fills
  * the table. It only shows for the companies of the pilot. Nothing here writes to SAP or changes the request flow.
  */
-export default function InvoiceReader({ companyId, columns, rows, onRows, files: attached, onFiles }: {
+export default function InvoiceReader({ companyId, creditor, columns, rows, onRows, files: attached, onFiles }: {
   companyId: number;
+  /** SAP code of the person who is refunded: their previous legalizations predict the cost center and the concept. */
+  creditor: string;
   columns: TableColumn[];
   rows: TableRow[];
   onRows: (rows: TableRow[]) => void;
@@ -251,8 +254,13 @@ export default function InvoiceReader({ companyId, columns, rows, onRows, files:
     setReading({ done: 0, total: files.length });
     localStorage.setItem(AGENT_KEY, agent.code);
     try {
+      const known = creditor
+        ? await fetch(`/api/legalizations?companyId=${companyId}&person=${encodeURIComponent(creditor)}`, { cache: 'no-store', signal: controller.signal })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null)
+        : null;
       const result = await readInvoicesWithAgent({
-        agent, files, catalog, costCenter: costCenter ?? '', signal: controller.signal,
+        agent, files, catalog, costCenter: costCenter ?? '', person: known?.history ?? NO_HISTORY, signal: controller.signal,
         onProgress: (done) => setReading({ done, total: files.length }),
       });
       setInvoices(result);
@@ -335,6 +343,7 @@ export default function InvoiceReader({ companyId, columns, rows, onRows, files:
               />
               <Select
                 label='Centro de costo' placeholder={catalog ? 'Según el historial' : 'Consultando SAP...'} clearable searchable
+                description={creditor ? undefined : 'Elija antes el Acreedor para predecirlo con sus legalizaciones anteriores.'}
                 disabled={busy || !catalog} nothingFoundMessage='Sin coincidencias'
                 data={(catalog?.costCenters ?? []).map((c) => ({ value: c.code, label: `${c.code} · ${c.name}` }))}
                 value={costCenter} onChange={setCostCenter}
@@ -415,6 +424,7 @@ export default function InvoiceReader({ companyId, columns, rows, onRows, files:
                   {issues.length > 0
                     ? <Alert color='yellow' mt='xs' p='xs'>{[...new Set(issues)].map((t) => <Text key={t} size='sm'>{t}</Text>)}</Alert>
                     : <Badge color='green' variant='light' mt='xs' leftSection={<IconCheck size={12} />}>Leída</Badge>}
+                  {issues.length === 0 && [...new Set(invoice.lines.map((l) => l.reason).filter(Boolean))].map((t) => <Text key={t} size='sm' c='dimmed' mt={4}>{t}</Text>)}
                   {invoice.note && <Text size='sm' mt='xs'>Nota del agente: {invoice.note}</Text>}
                 </Paper>
               )
