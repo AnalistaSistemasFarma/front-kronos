@@ -6,6 +6,7 @@ import {
   Alert,
   Button,
   Center,
+  Drawer,
   Group,
   Loader,
   Menu,
@@ -56,9 +57,13 @@ import {
 } from '../../lib/chat/compartir';
 import type { AdjuntoVisor } from './ChatAttachmentViewer';
 import { brandName } from '../../lib/brand/config';
+import { useFileDownload } from './useFileDownload';
 
 /** Por encima del visor (zIndex 400), que a su vez está por encima de Multimedia. */
 const Z_COMPARTIR = 410;
+
+const TO_CHAT = 'Enviar a un chat';
+const toOutside = () => `Compartir fuera de ${brandName()}`;
 
 export type AvisoCompartir = { color: 'green' | 'red'; texto: string };
 
@@ -91,7 +96,18 @@ function enEscritorio(): boolean {
  *     Descargar + WhatsApp Web. Si la hoja del celular falla por algo que no
  *     sea cancelar, el mismo respaldo con un aviso arriba.
  */
-export default function CompartirAdjunto({ adjunto, onAviso }: { adjunto: AdjuntoVisor; onAviso: (aviso: AvisoCompartir) => void }) {
+export default function CompartirAdjunto({
+  adjunto,
+  onAviso,
+  phone = false,
+}: {
+  adjunto: AdjuntoVisor;
+  onAviso: (aviso: AvisoCompartir) => void;
+  /** Named button and bottom sheet instead of an icon with a menu. */
+  phone?: boolean;
+}) {
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const { state: downloadState, error: downloadError, onDownload } = useFileDownload(adjunto);
   const [reenviar, setReenviar] = useState(false);
   const [sinHoja, setSinHoja] = useState(false);
   // Respaldo abierto porque la hoja del celular falló (aviso arriba).
@@ -166,29 +182,92 @@ export default function CompartirAdjunto({ adjunto, onAviso }: { adjunto: Adjunt
 
   return (
     <>
-      <Menu position='bottom-end' withinPortal zIndex={Z_COMPARTIR} onOpen={preparar} shadow='md'>
-        <Menu.Target>
-          <Tooltip label='Compartir' withArrow>
-            <ActionIcon variant='subtle' color='gray' aria-label={`Compartir ${adjunto.fileName}`} data-testid='chat-visor-compartir'>
-              <IconShare size={17} />
-            </ActionIcon>
-          </Tooltip>
-        </Menu.Target>
-        <Menu.Dropdown>
-          <Menu.Label>Compartir</Menu.Label>
-          <Menu.Item leftSection={<IconMessageForward size={16} />} onClick={() => setReenviar(true)} data-testid='chat-compartir-reenviar'>
-            Reenviar por el chat
-          </Menu.Item>
-          <Menu.Item
-            leftSection={preparando ? <Loader size={14} /> : <IconBrandWhatsapp size={16} />}
-            onClick={compartirFuera}
-            disabled={preparando}
-            data-testid='chat-compartir-fuera'
+      {phone ? (
+        <>
+          <button
+            type='button'
+            className='viewer-actions__button'
+            onClick={() => {
+              setSheetOpen(true);
+              preparar();
+            }}
+            aria-haspopup='dialog'
+            data-testid='chat-visor-compartir'
           >
-            {preparando ? 'Preparando el archivo…' : 'WhatsApp u otra app'}
-          </Menu.Item>
-        </Menu.Dropdown>
-      </Menu>
+            <IconShare size={20} stroke={1.8} aria-hidden />
+            Compartir
+          </button>
+          <Drawer
+            opened={sheetOpen}
+            onClose={() => setSheetOpen(false)}
+            position='bottom'
+            size='auto'
+            radius='lg'
+            withCloseButton={false}
+            padding='md'
+            zIndex={Z_COMPARTIR}
+            // Locking the page moves the conversation behind the viewer (see its own Modal).
+            lockScroll={false}
+            classNames={{ content: 'chat-hoja' }}
+            aria-label={`Compartir ${adjunto.fileName}`}
+          >
+            <div className='chat-hoja__agarre' aria-hidden />
+            <Stack gap={4}>
+              <UnstyledButton
+                className='chat-hoja__accion viewer-share__option'
+                onClick={() => {
+                  setSheetOpen(false);
+                  setReenviar(true);
+                }}
+                data-testid='chat-compartir-reenviar'
+              >
+                <IconMessageForward size={22} stroke={1.7} aria-hidden />
+                {TO_CHAT}
+              </UnstyledButton>
+              <UnstyledButton
+                className='chat-hoja__accion viewer-share__option'
+                onClick={() => {
+                  // First the system sheet, inside this same tap; then close ours.
+                  compartirFuera();
+                  setSheetOpen(false);
+                }}
+                disabled={preparando}
+                data-testid='chat-compartir-fuera'
+              >
+                {preparando ? <Loader size={20} /> : <IconShare size={22} stroke={1.7} aria-hidden />}
+                {preparando ? 'Preparando el archivo…' : toOutside()}
+              </UnstyledButton>
+              <UnstyledButton className='chat-hoja__accion viewer-share__option viewer-share__cancel' onClick={() => setSheetOpen(false)}>
+                Cancelar
+              </UnstyledButton>
+            </Stack>
+          </Drawer>
+        </>
+      ) : (
+        <Menu position='bottom-end' withinPortal zIndex={Z_COMPARTIR} onOpen={preparar} shadow='md'>
+          <Menu.Target>
+            <Tooltip label='Compartir' withArrow>
+              <ActionIcon variant='subtle' color='gray' aria-label={`Compartir ${adjunto.fileName}`} data-testid='chat-visor-compartir'>
+                <IconShare size={17} />
+              </ActionIcon>
+            </Tooltip>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Label>Compartir</Menu.Label>
+            <Menu.Item leftSection={<IconMessageForward size={16} />} onClick={() => setReenviar(true)} data-testid='chat-compartir-reenviar'>
+              {TO_CHAT}
+            </Menu.Item>
+            <Menu.Item
+              leftSection={preparando ? <Loader size={14} /> : <IconBrandWhatsapp size={16} />}
+              onClick={compartirFuera}
+              disabled={preparando}
+              data-testid='chat-compartir-fuera'
+            >
+              {preparando ? 'Preparando el archivo…' : toOutside()}
+            </Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
+      )}
 
       {reenviar && (
         <ReenviarModal
@@ -229,12 +308,25 @@ export default function CompartirAdjunto({ adjunto, onAviso }: { adjunto: Adjunt
               </Text>
             )
           )}
+          {downloadError && (
+            <Text size='sm' role='alert'>
+              {downloadError}
+            </Text>
+          )}
           <Text size='xs' className='chat-text-muted'>
             Por seguridad no se genera ningún enlace público: el archivo solo se abre con una sesión de {brandName()}.
           </Text>
           <Group grow>
-            <Button component='a' href={adjunto.downloadUrl} download={adjunto.fileName} variant='light' leftSection={<IconDownload size={16} />}>
-              Descargar
+            <Button
+              component='a'
+              href={adjunto.downloadUrl}
+              download={adjunto.fileName}
+              onClick={(event: React.MouseEvent) => void onDownload(event)}
+              loading={downloadState === 'loading'}
+              variant='light'
+              leftSection={<IconDownload size={16} />}
+            >
+              {downloadState === 'ready' ? 'Guardar' : 'Descargar'}
             </Button>
             <Button
               component='a'
