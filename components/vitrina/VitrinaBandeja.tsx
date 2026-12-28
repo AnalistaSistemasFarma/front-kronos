@@ -190,7 +190,7 @@ export default function VitrinaBandeja({ company, version, avisar }: { company: 
       )}
 
       {barra && !desktop && (
-        <Box pos='fixed' bottom={0} left={0} right={0} p='md' bg='var(--mantine-color-body)' style={{ borderTop: '1px solid var(--mantine-color-default-border)', zIndex: 150 }}>
+        <Box pos='fixed' bottom='var(--phone-tab-bar-h, 0px)' left={0} right={0} p='md' bg='var(--mantine-color-body)' style={{ borderTop: '1px solid var(--mantine-color-default-border)', zIndex: 150 }}>
           <SimpleGrid cols={2} spacing='sm'>
             {acciones}
           </SimpleGrid>
