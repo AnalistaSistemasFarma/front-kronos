@@ -174,6 +174,8 @@ for (const layout of LAYOUTS) {
     test.use({ viewport: layout.viewport });
     for (const c of CASES) {
       test(`${c.name}: sends what the recorded page sent`, async ({ page }) => {
+        // The page sends no mail when the build has no mail service (next.config.ts puts API_EMAIL in the bundle).
+        test.skip(c.name.endsWith('with mail') && !process.env.API_EMAIL, 'Needs a build and a run with API_EMAIL; any value works, the mail is simulated');
         const { calls } = await openDetail(page, c.target, c.options);
         await expect(page.getByText(`#${c.target === 'task' && layout.name === 'computer' ? TASK_ID : REQUEST_ID}`).first()).toBeVisible();
         await c.act(page, layout.hand);
