@@ -62,6 +62,8 @@ import {
 import { ChatNudgeButton, ChatNudgeMenu } from './ChatNudgeControls';
 import ChatSoundMenu from './ChatSoundMenu';
 import ChatPhoneActions from './ChatPhoneActions';
+import ChatPhoneList from './ChatPhoneList';
+import { useChatPins } from './useChatPins';
 
 /*
  * Los tres cuadros (detalle de agente, mensaje masivo, grupo nuevo) quedan
@@ -504,6 +506,9 @@ export default function ChatWorkspace({
   // carpetas. En pantalla ancha no cambia nada: siguen las dos columnas.
   const enPantallaAngosta = useMediaQuery('(max-width: 992px)');
   const isPhone = Boolean(useMediaQuery(PHONE_TAB_BAR_QUERY));
+  // Phone list: the pinned chats go first, and closing a conversation returns to the same scroll position.
+  const pins = useChatPins(isPhone && overview.canUseChat);
+  const phoneScrollRef = useRef(0);
 
   // Llegar por un ENLACE DIRECTO (la notificación, o /process/chat/<code>) no
   // es lo mismo que elegir un agente en la lista: el que llega por enlace ya
@@ -1060,6 +1065,55 @@ export default function ChatWorkspace({
     );
   };
 
+  // One card per kind, shared by the desktop folders and the phone tabs.
+  const compactCards = (comoLista: boolean) =>
+    comoLista || viewMode === 'list' || Boolean(selectedAgent || selectedGroup || selectedPersona);
+
+  const renderGroupCard = (group: ChatConversationDto, comoLista: boolean) => (
+    <GroupCard
+      key={group.id}
+      grupo={group}
+      selected={selectedGroupId === group.id}
+      phone={isPhone}
+      compact={compactCards(comoLista)}
+      onSelect={() => selectGroup(group.id)}
+    />
+  );
+
+  const renderPersonCard = (conversation: ChatConversationDto, comoLista: boolean) => (
+    <PersonCard
+      key={conversation.id}
+      conversacion={conversation}
+      miId={miId}
+      selected={selectedPersonaId === conversation.id}
+      phone={isPhone}
+      compact={compactCards(comoLista)}
+      onSelect={() => selectPersona(conversation.id)}
+    />
+  );
+
+  const renderAgentCard = (agent: ChatAgentDto, key: string, comoLista: boolean) => {
+    const conversation = overview.conversationByAgent.get(agent.idAgent) ?? null;
+    const agentStatus = overview.statusByAgent.get(agent.idAgent) ?? null;
+    return (
+      <AgentCard
+        key={key}
+        agent={agent}
+        unread={overview.unreadByAgent.get(agent.idAgent) ?? 0}
+        statusLabel={describeAgentStatus(agentStatus).label}
+        status={agentStatus}
+        lastPreview={conversation?.lastMessage ? toPlainPreview(conversation.lastMessage.preview) : null}
+        lastAt={conversation?.lastMessageAt ?? null}
+        previewPendiente={!overview.conversationsReady}
+        onPrecargar={() => precargarHiloDeAgente(agent.idAgent, conversation)}
+        selected={selectedAgent?.idAgent === agent.idAgent}
+        phone={isPhone}
+        compact={compactCards(comoLista)}
+        onSelect={() => selectAgent(agent)}
+      />
+    );
+  };
+
   /**
    * La carpeta de GRUPOS, que va ANTES de las de empresa.
    *
@@ -1125,20 +1179,7 @@ export default function ChatWorkspace({
             }
             spacing='sm'
           >
-            {filteredGroups.map((grupo) => (
-              <GroupCard
-                key={grupo.id}
-                grupo={grupo}
-                selected={selectedGroupId === grupo.id}
-                phone={isPhone}
-                compact={
-                  comoLista ||
-                  viewMode === 'list' ||
-                  Boolean(selectedAgent || selectedGroup || selectedPersona)
-                }
-                onSelect={() => selectGroup(grupo.id)}
-              />
-            ))}
+            {filteredGroups.map((grupo) => renderGroupCard(grupo, comoLista))}
           </SimpleGrid>
         )}
       </Box>
@@ -1205,21 +1246,7 @@ export default function ChatWorkspace({
             }
             spacing='sm'
           >
-            {filteredPeople.map((conversacion) => (
-              <PersonCard
-                key={conversacion.id}
-                conversacion={conversacion}
-                miId={miId}
-                selected={selectedPersonaId === conversacion.id}
-                phone={isPhone}
-                compact={
-                  comoLista ||
-                  viewMode === 'list' ||
-                  Boolean(selectedAgent || selectedGroup || selectedPersona)
-                }
-                onSelect={() => selectPersona(conversacion.id)}
-              />
-            ))}
+            {filteredPeople.map((conversacion) => renderPersonCard(conversacion, comoLista))}
           </SimpleGrid>
         )}
       </Box>
@@ -1269,35 +1296,7 @@ export default function ChatWorkspace({
             }
             spacing='sm'
           >
-            {folder.agents.map((agent) => {
-              const conversation = overview.conversationByAgent.get(agent.idAgent) ?? null;
-              const agentStatus = overview.statusByAgent.get(agent.idAgent) ?? null;
-              return (
-                <AgentCard
-                  key={`${folder.idCompany}-${agent.idAgent}`}
-                  agent={agent}
-                  unread={overview.unreadByAgent.get(agent.idAgent) ?? 0}
-                  statusLabel={describeAgentStatus(agentStatus).label}
-                  status={agentStatus}
-                  lastPreview={
-                    conversation?.lastMessage
-                      ? toPlainPreview(conversation.lastMessage.preview)
-                      : null
-                  }
-                  lastAt={conversation?.lastMessageAt ?? null}
-                  previewPendiente={!overview.conversationsReady}
-                  onPrecargar={() => precargarHiloDeAgente(agent.idAgent, conversation)}
-                  selected={selectedAgent?.idAgent === agent.idAgent}
-                phone={isPhone}
-                  compact={
-                    comoLista ||
-                    viewMode === 'list' ||
-                    Boolean(selectedAgent || selectedGroup || selectedPersona)
-                  }
-                  onSelect={() => selectAgent(agent)}
-                />
-              );
-            })}
+            {folder.agents.map((agent) => renderAgentCard(agent, `${folder.idCompany}-${agent.idAgent}`, comoLista))}
           </SimpleGrid>
         </Box>
       ))
@@ -2060,11 +2059,34 @@ export default function ChatWorkspace({
           {/* Columna de carpetas */}
           {!(conversacionSola && hayAlgoAbierto) && (
             <Grid.Col span={{ base: 12, lg: hayAlgoAbierto ? 5 : 12 }}>
-              {renderResultados(false)}
-              {renderPersonas(false)}
-              {renderGrupos(false)}
-              {renderCarpetas(false)}
-              {pieDeLista}
+              {isPhone ? (
+                <ChatPhoneList
+                  agents={filteredAgents}
+                  groups={filteredGroups}
+                  people={filteredPeople}
+                  unread={{ agents: overview.totalUnread, groups: overview.groupUnread, people: overview.peopleUnread }}
+                  pins={pins.pins}
+                  searching={search.trim() !== ''}
+                  onClearSearch={() => setSearch('')}
+                  messageResults={renderResultados(false)}
+                  hasMessageResults={buscandoMensajes || resultados.length > 0}
+                  canCreateGroups={overview.canCreateGroups}
+                  canMessagePeople={overview.canMessagePeople}
+                  totalAgents={totalAgents}
+                  scrollRef={phoneScrollRef}
+                  renderAgent={(agent, key) => renderAgentCard(agent, key, false)}
+                  renderGroup={(group) => renderGroupCard(group, false)}
+                  renderPerson={(conversation) => renderPersonCard(conversation, false)}
+                />
+              ) : (
+                <>
+                  {renderResultados(false)}
+                  {renderPersonas(false)}
+                  {renderGrupos(false)}
+                  {renderCarpetas(false)}
+                  {pieDeLista}
+                </>
+              )}
             </Grid.Col>
           )}
 

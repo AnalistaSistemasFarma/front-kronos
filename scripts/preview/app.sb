@@ -1,0 +1,22 @@
+(version 1)
+;; Sandbox of the preview app (macOS sandbox-exec).
+;; Parameters: RUN = folder of the app copy; SQL = "localhost:<port>" of the SQL gateway;
+;; ONLINE = "yes" only while installing packages (no database port exists for that step).
+(allow default)
+
+;; Network: the only way out of the running app is the SQL gateway. SAP, mail, Microsoft 365, push
+;; services, the agents of this Mac and the production servers are unreachable, whatever the code does.
+(deny network*)
+(allow network-inbound (local ip "localhost:*"))
+(allow network-bind (local ip "localhost:*"))
+(if (equal? (param "ONLINE") "yes")
+    (allow network-outbound)
+    (allow network-outbound (remote ip (param "SQL"))))
+
+;; Files: nothing of the people or agents of this Mac, only the app copy.
+(deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath "/Library/Keychains"))
+(allow file-read-data (subpath (param "RUN")))
+(deny file-write* (subpath "/"))
+(allow file-write* (subpath (param "RUN")) (subpath "/dev"))
+(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc"))
+(deny process-exec (literal "/usr/bin/ssh") (literal "/usr/bin/security") (literal "/usr/bin/osascript") (literal "/usr/bin/open"))

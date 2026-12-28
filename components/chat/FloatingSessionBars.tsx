@@ -33,7 +33,7 @@ export default function FloatingSessionBars() {
     };
   }, []);
   return (
-    <div ref={boxRef} className='floating-session-bars' style={{ bottom }}>
+    <div ref={boxRef} className='floating-session-bars' style={{ bottom: `max(${bottom}px, calc(var(--phone-tab-bar-h, 0px) + 12px))` }}>
       <MeetingRecorderBar />
       <VoiceCallBar />
     </div>
