@@ -334,6 +334,9 @@
 
 /* ---- Filter sheet ---- */
 .sheet {
+  /* Mixed with the text color, so the errors read on the light and the dark sheet. */
+  --mantine-color-error: color-mix(in srgb, var(--mantine-color-red-6) 70%, var(--app-text, var(--foreground)));
+
   display: flex;
   flex-direction: column;
   /* As tall as its fields: Mantine stretches an «auto» drawer. */

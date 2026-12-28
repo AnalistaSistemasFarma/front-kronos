@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RequestFlow } from '../flowProgress';
-import { arrivalOf, myOpenTask, positionOf, returnNoteOf, shortMoment, type DetailTask } from '../requestDetail';
+import { arrivalOf, myOpenTask, positionOf, returnNoteOf, shortMoment, sinceText, type DetailTask } from '../requestDetail';
 
 const now = new Date('2026-12-28T15:00:00Z');
 const task = (id: number, id_status: number, id_assigned: string, extra: Partial<DetailTask> = {}): DetailTask => ({ id, task: `Paso ${id}`, id_status, id_assigned, display_order: id, is_sequential: true, ...extra });
@@ -11,6 +11,9 @@ describe('dates', () => {
     expect(shortMoment('2026-12-27T16:20:00.000Z', now)).toBe('ayer, 16:20');
     expect(shortMoment('2026-12-22T09:00:00.000Z', now)).toBe('22 dic');
     expect(shortMoment('2025-12-02', now)).toBe('2 dic 2025');
+    expect(sinceText('2026-12-22T09:00:00.000Z', now)).toBe('desde el 22 dic');
+    expect(sinceText('2026-12-28T08:10:00.000Z', now)).toBe('desde hoy, 8:10');
+    expect(sinceText(null, now)).toBe('');
     expect(shortMoment(null, now)).toBe('');
     expect(shortMoment('soon', now)).toBe('');
     // 23:30 of the 27th in Bogotá is already the 28th in UTC.

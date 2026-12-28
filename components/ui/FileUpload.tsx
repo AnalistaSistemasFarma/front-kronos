@@ -376,8 +376,15 @@ const FileUpload: React.FC<FileUploadProps> = ({
           <div key={f.id} className={css.file}>
             <span className={css.text}>
               <span className={css.name}>{f.file.name}</span>
-              <span className={css.hint}>{formatFileSize(f.file.size)}</span>
+              <span className={css.hint} role={f.status === 'error' ? 'alert' : undefined}>
+                {f.status === 'uploading' ? 'Subiendo…' : f.status === 'error' ? f.error || 'No se pudo subir' : formatFileSize(f.file.size)}
+              </span>
             </span>
+            {f.status === 'error' && (
+              <button type='button' className={css.add} onClick={() => void retryUpload(f.id)}>
+                Reintentar
+              </button>
+            )}
             <button type='button' className={css.remove} onClick={() => removeFile(f.id)} aria-label={`Quitar ${f.file.name}`}>
               <IconX size={20} aria-hidden />
             </button>

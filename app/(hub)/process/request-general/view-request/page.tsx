@@ -2889,282 +2889,354 @@ function ViewRequestPage() {
     </Card>
   );
 
-  const attachmentsCard = (
-            <Card shadow='sm' p='lg' radius='md' withBorder mt='6'>
-              <Group justify='space-between' align='center' mb='md' wrap='wrap'>
-                <Title order={3} className='flex items-center gap-2'>
-                  <IconEye size={20} />
-                  Archivos adjuntos
-                  {attachmentRows.length > 0 ? (
-                    <Text span size='sm' c='dimmed' fw={400}>
-                      ({attachmentRows.length})
-                    </Text>
-                  ) : null}
-                </Title>
-                {attachmentRows.length > 0 && !viewOnlyAttachments && (
-                  <Button
-                    size='xs'
-                    variant='light'
-                    color='blue'
-                    onClick={downloadAllFilesAsZip}
-                    disabled={loadingDownload}
+  const attachments = (
+    <>
+      {!phone && (
+                  <Group justify='space-between' align='center' mb='md' wrap='wrap'>
+                    <Title order={3} className='flex items-center gap-2'>
+                      <IconEye size={20} />
+                      Archivos adjuntos
+                      {attachmentRows.length > 0 ? (
+                        <Text span size='sm' c='dimmed' fw={400}>
+                          ({attachmentRows.length})
+                        </Text>
+                      ) : null}
+                    </Title>
+                    {attachmentRows.length > 0 && !viewOnlyAttachments && (
+                      <Button
+                        size='xs'
+                        variant='light'
+                        color='blue'
+                        onClick={downloadAllFilesAsZip}
+                        disabled={loadingDownload}
+                      >
+                        Descargar todos
+                      </Button>
+                    )}
+                  </Group>
+      )}
+
+                {attachmentRows.length > 0 && (
+                  <ScrollArea.Autosize
+                    mah={{ base: 'none', sm: 560 }}
+                    offsetScrollbars={!phone}
+                    type='auto'
+                    mb='md'
+                    className='doc-attachments-scroll'
                   >
-                    Descargar todos
-                  </Button>
-                )}
-              </Group>
+                    <Table
+                      className={showOrionPanel ? 'doc-table doc-table--orion' : 'doc-table'}
+                      horizontalSpacing='md'
+                      verticalSpacing='sm'
+                      highlightOnHover
+                      withTableBorder
+                      withColumnBorders={false}
+                      style={{ width: '100%' }}
+                    >
+                      <Table.Thead>
+                        <Table.Tr>
+                          {showOrionPanel ? (
+                            <>
+                              <Table.Th className='doc-col--secondary'>N.º</Table.Th>
+                              <Table.Th>Documento</Table.Th>
+                              <Table.Th className='doc-col--secondary'>Departamento</Table.Th>
+                              <Table.Th>Estado</Table.Th>
+                              <Table.Th className='doc-col--secondary'>Validadores / firmantes</Table.Th>
+                              <Table.Th className='doc-col--secondary'>Le toca a</Table.Th>
+                              <Table.Th>Acciones</Table.Th>
+                            </>
+                          ) : (
+                            <>
+                              <Table.Th>Documento</Table.Th>
+                              <Table.Th style={{ width: 140 }}>Abrir</Table.Th>
+                            </>
+                          )}
+                        </Table.Tr>
+                      </Table.Thead>
+                      <Table.Tbody>
+                        {nestDraftPdfRows(attachmentRows, (f: FolderFile) =>
+                          showOrionPanel && /\.pdf$/i.test(f.name)
+                            ? getOrionDocForFile(String(f.id), f.name).sourceDraftFileId
+                            : null
+                        ).map(({ file, rowNumber, nested }) => {
+                          const fileId = String(file.id);
+                          const openUrl =
+                            resolveAttachmentDownloadUrl(file) ?? file.webUrl ?? '#';
+                          const sizeLabel = [
+                            file.size ? formatFileSize(file.size) : null,
+                            file.lastModifiedDateTime
+                              ? new Date(file.lastModifiedDateTime).toLocaleString('es-CO', {
+                                  dateStyle: 'short',
+                                  timeStyle: 'short',
+                                })
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ');
 
-              {attachmentRows.length > 0 && (
-                <ScrollArea.Autosize
-                  mah={{ base: 'none', sm: 560 }}
-                  offsetScrollbars
-                  type='auto'
-                  mb='md'
-                  className='doc-attachments-scroll'
-                >
-                  <Table
-                    className={showOrionPanel ? 'doc-table doc-table--orion' : 'doc-table'}
-                    horizontalSpacing='md'
-                    verticalSpacing='sm'
-                    highlightOnHover
-                    withTableBorder
-                    withColumnBorders={false}
-                    style={{ width: '100%' }}
-                  >
-                    <Table.Thead>
-                      <Table.Tr>
-                        {showOrionPanel ? (
-                          <>
-                            <Table.Th className='doc-col--secondary'>N.º</Table.Th>
-                            <Table.Th>Documento</Table.Th>
-                            <Table.Th className='doc-col--secondary'>Departamento</Table.Th>
-                            <Table.Th>Estado</Table.Th>
-                            <Table.Th className='doc-col--secondary'>Validadores / firmantes</Table.Th>
-                            <Table.Th className='doc-col--secondary'>Le toca a</Table.Th>
-                            <Table.Th>Acciones</Table.Th>
-                          </>
-                        ) : (
-                          <>
-                            <Table.Th>Documento</Table.Th>
-                            <Table.Th style={{ width: 140 }}>Abrir</Table.Th>
-                          </>
-                        )}
-                      </Table.Tr>
-                    </Table.Thead>
-                    <Table.Tbody>
-                      {nestDraftPdfRows(attachmentRows, (f: FolderFile) =>
-                        showOrionPanel && /\.pdf$/i.test(f.name)
-                          ? getOrionDocForFile(String(f.id), f.name).sourceDraftFileId
-                          : null
-                      ).map(({ file, rowNumber, nested }) => {
-                        const fileId = String(file.id);
-                        const openUrl =
-                          resolveAttachmentDownloadUrl(file) ?? file.webUrl ?? '#';
-                        const sizeLabel = [
-                          file.size ? formatFileSize(file.size) : null,
-                          file.lastModifiedDateTime
-                            ? new Date(file.lastModifiedDateTime).toLocaleString('es-CO', {
-                                dateStyle: 'short',
-                                timeStyle: 'short',
-                              })
-                            : null,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ');
-
-                        if (showOrionPanel && /\.pdf$/i.test(file.name)) {
-                          const orionState = getOrionDocForFile(fileId, file.name);
-                          const pdfUrl = resolveRequestPdfAccessUrl({
-                            requestId: request.id,
-                            fileId,
-                            state: orionState,
-                          });
-                          const orionLatest = resolveOrionPdfAccessUrl(orionState, null, {
-                            requestId: request.id,
-                            fileId,
-                          });
-                          return (
-                            <OrionAttachmentTableRow
-                              key={file.id}
-                              rowNumber={rowNumber}
-                              requestId={request.id}
-                              fileId={fileId}
-                              fileName={file.name}
-                              autogenerated={file.autogenerated}
-                              pdfUrl={pdfUrl}
-                              fileSizeLabel={sizeLabel}
-                              openUrl={orionLatest || openUrl}
-                              previewUrl={file.webUrl ?? null}
-                              autoOpenReview={
-                                orionActionParam === 'review' &&
-                                String(orionFileIdParam || '') === fileId
-                              }
-                              focusFromLink={
-                                from === 'authorization' &&
-                                Boolean(orionFileIdParam) &&
-                                String(orionFileIdParam) === fileId
-                              }
-                              processName={request?.process || request?.category || null}
-                              requesterName={request?.requester || null}
-                              currentUserEmail={session?.user?.email}
-                              currentUserId={
-                                session?.user?.id != null ? String(session.user.id) : null
-                              }
-                              createdByEmail={request?.requester_email}
-                              requesterId={
-                                request?.id_requester != null
-                                  ? String(request.id_requester)
-                                  : null
-                              }
-                              fallbackState={orionState}
-                              allDocuments={{
-                                ...orionInitialDocuments,
-                                ...orionDocuments,
-                              }}
-                              workflowLocked={orionWorkflowLocked}
-                              onDocumentsUpdate={handleOrionDocumentsChange}
-                              canDeleteAttachment={canDeleteAttachments}
-                              onDeleteAttachment={requestDeleteAttachment}
-                              testDeleteSlot={
-                                request.id ? (
-                                  <TestAttachmentDeleteButton
-                                    requestId={request.id}
-                                    fileId={String(file.id)}
+                          if (showOrionPanel && /\.pdf$/i.test(file.name)) {
+                            const orionState = getOrionDocForFile(fileId, file.name);
+                            const pdfUrl = resolveRequestPdfAccessUrl({
+                              requestId: request.id,
+                              fileId,
+                              state: orionState,
+                            });
+                            const orionLatest = resolveOrionPdfAccessUrl(orionState, null, {
+                              requestId: request.id,
+                              fileId,
+                            });
+                            return (
+                              <OrionAttachmentTableRow
+                                key={file.id}
+                                rowNumber={rowNumber}
+                                requestId={request.id}
+                                fileId={fileId}
+                                fileName={file.name}
+                                autogenerated={file.autogenerated}
+                                pdfUrl={pdfUrl}
+                                fileSizeLabel={sizeLabel}
+                                openUrl={orionLatest || openUrl}
+                                previewUrl={file.webUrl ?? null}
+                                autoOpenReview={
+                                  orionActionParam === 'review' &&
+                                  String(orionFileIdParam || '') === fileId
+                                }
+                                focusFromLink={
+                                  from === 'authorization' &&
+                                  Boolean(orionFileIdParam) &&
+                                  String(orionFileIdParam) === fileId
+                                }
+                                processName={request?.process || request?.category || null}
+                                requesterName={request?.requester || null}
+                                currentUserEmail={session?.user?.email}
+                                currentUserId={
+                                  session?.user?.id != null ? String(session.user.id) : null
+                                }
+                                createdByEmail={request?.requester_email}
+                                requesterId={
+                                  request?.id_requester != null
+                                    ? String(request.id_requester)
+                                    : null
+                                }
+                                fallbackState={orionState}
+                                allDocuments={{
+                                  ...orionInitialDocuments,
+                                  ...orionDocuments,
+                                }}
+                                workflowLocked={orionWorkflowLocked}
+                                onDocumentsUpdate={handleOrionDocumentsChange}
+                                canDeleteAttachment={canDeleteAttachments}
+                                onDeleteAttachment={requestDeleteAttachment}
+                                testDeleteSlot={
+                                  request.id ? (
+                                    <TestAttachmentDeleteButton
+                                      requestId={request.id}
+                                      fileId={String(file.id)}
+                                      fileName={file.name}
+                                      onDeleted={handleTestAttachmentDeleted}
+                                    />
+                                  ) : null
+                                }
+                                nestedUnderWord={nested}
+                                forceSignerUi={(() => {
+                                  const me = currentUserEmailNorm;
+                                  if (!me) return false;
+                                  if (allSlotsCompletedForEmail(orionState.signers, me)) return false;
+                                  const pending = getCurrentPendingSigner(orionState.signers);
+                                  const isMyTurn = Boolean(
+                                    pending &&
+                                      String(pending.email || '')
+                                        .trim()
+                                        .toLowerCase() === me
+                                  );
+                                  if (!isMyTurn) return false;
+                                  const fileMatch =
+                                    !orionFileIdParam ||
+                                    String(orionFileIdParam) === String(fileId);
+                                  return (
+                                    ((from === 'authorization' || orionActionParam === 'sign') &&
+                                      fileMatch) ||
+                                    isMyTurn
+                                  );
+                                })()}
+                                versionsSlot={
+                                  <OrionDocumentVersionsButton
+                                    state={orionState}
                                     fileName={file.name}
-                                    onDeleted={handleTestAttachmentDeleted}
-                                  />
-                                ) : null
-                              }
-                              nestedUnderWord={nested}
-                              forceSignerUi={(() => {
-                                const me = currentUserEmailNorm;
-                                if (!me) return false;
-                                if (allSlotsCompletedForEmail(orionState.signers, me)) return false;
-                                const pending = getCurrentPendingSigner(orionState.signers);
-                                const isMyTurn = Boolean(
-                                  pending &&
-                                    String(pending.email || '')
-                                      .trim()
-                                      .toLowerCase() === me
-                                );
-                                if (!isMyTurn) return false;
-                                const fileMatch =
-                                  !orionFileIdParam ||
-                                  String(orionFileIdParam) === String(fileId);
-                                return (
-                                  ((from === 'authorization' || orionActionParam === 'sign') &&
-                                    fileMatch) ||
-                                  isMyTurn
-                                );
-                              })()}
-                              versionsSlot={
-                                <OrionDocumentVersionsButton
-                                  state={orionState}
-                                  fileName={file.name}
-                                  canView={canViewOrionVersions}
-                                  fallbackOriginalUrl={
-                                    getFolderPdfDownloadUrl(file) || getFolderFileUrl(file) || null
-                                  }
-                                  requestId={request.id}
-                                  fileId={fileId}
-                                />
-                              }
-                            />
-                          );
-                        }
-
-                        if (showOrionPanel && isWordDraftFileName(file.name)) {
-                          return (
-                            <OrionDraftTableRow
-                              key={file.id}
-                              rowNumber={rowNumber}
-                              requestId={request.id}
-                              fileId={fileId}
-                              fileName={file.name}
-                              autogenerated={file.autogenerated}
-                              fileSizeLabel={sizeLabel}
-                              processName={request?.process || request?.category || null}
-                              requesterName={request?.requester || null}
-                              openUrl={openUrl}
-                              canDeleteAttachment={canDeleteAttachments}
-                              onDeleteAttachment={requestDeleteAttachment}
-                              testDeleteSlot={
-                                request.id ? (
-                                  <TestAttachmentDeleteButton
+                                    canView={canViewOrionVersions}
+                                    fallbackOriginalUrl={
+                                      getFolderPdfDownloadUrl(file) || getFolderFileUrl(file) || null
+                                    }
                                     requestId={request.id}
-                                    fileId={String(file.id)}
-                                    fileName={file.name}
-                                    onDeleted={handleTestAttachmentDeleted}
+                                    fileId={fileId}
                                   />
-                                ) : null
-                              }
-                              autoOpenReview={
-                                orionActionParam === 'review' &&
-                                String(orionFileIdParam || '') === fileId
-                              }
-                              onConverted={async () => {
-                                // El PDF nuevo sale debajo del Word: adjuntos + estado de firma.
-                                await Promise.all([fetchFolderContents(), fetchFormValues(request.id)]);
-                                refreshAttachmentsAfterUpload();
-                              }}
-                            />
-                          );
-                        }
+                                }
+                              />
+                            );
+                          }
 
-                        return (
-                          <Table.Tr key={file.id}>
-                            {showOrionPanel ? (
-                              <>
-                                <Table.Td data-label='N.º'>
-                                  <Text size='sm' c='dimmed'>
-                                    {rowNumber}
-                                  </Text>
-                                </Table.Td>
-                                <Table.Td data-label='Documento'>
-                                  <Text size='sm' fw={700} lineClamp={2}>
-                                    {file.name}
-                                  </Text>
-                                  <AutogeneratedBadge info={file.autogenerated} />
-                                  {sizeLabel ? (
-                                    <Text size='xs' c='dimmed' mt={2}>
-                                      {sizeLabel}
+                          if (showOrionPanel && isWordDraftFileName(file.name)) {
+                            return (
+                              <OrionDraftTableRow
+                                key={file.id}
+                                rowNumber={rowNumber}
+                                requestId={request.id}
+                                fileId={fileId}
+                                fileName={file.name}
+                                autogenerated={file.autogenerated}
+                                fileSizeLabel={sizeLabel}
+                                processName={request?.process || request?.category || null}
+                                requesterName={request?.requester || null}
+                                openUrl={openUrl}
+                                canDeleteAttachment={canDeleteAttachments}
+                                onDeleteAttachment={requestDeleteAttachment}
+                                testDeleteSlot={
+                                  request.id ? (
+                                    <TestAttachmentDeleteButton
+                                      requestId={request.id}
+                                      fileId={String(file.id)}
+                                      fileName={file.name}
+                                      onDeleted={handleTestAttachmentDeleted}
+                                    />
+                                  ) : null
+                                }
+                                autoOpenReview={
+                                  orionActionParam === 'review' &&
+                                  String(orionFileIdParam || '') === fileId
+                                }
+                                onConverted={async () => {
+                                  // El PDF nuevo sale debajo del Word: adjuntos + estado de firma.
+                                  await Promise.all([fetchFolderContents(), fetchFormValues(request.id)]);
+                                  refreshAttachmentsAfterUpload();
+                                }}
+                              />
+                            );
+                          }
+
+                          return (
+                            <Table.Tr key={file.id}>
+                              {showOrionPanel && !phone ? (
+                                <>
+                                  <Table.Td data-label='N.º'>
+                                    <Text size='sm' c='dimmed'>
+                                      {rowNumber}
                                     </Text>
-                                  ) : null}
-                                </Table.Td>
-                                <Table.Td data-label='Departamento'>
-                                  <Text size='sm' lineClamp={2}>
-                                    {request?.process || request?.category || '—'}
-                                  </Text>
-                                </Table.Td>
-                                <Table.Td data-label='Estado'>
-                                  <Text size='sm' c='dimmed'>
-                                    —
-                                  </Text>
-                                </Table.Td>
-                                <Table.Td data-label='Firmantes'>
-                                  <Text size='sm' c='dimmed'>
-                                    —
-                                  </Text>
-                                </Table.Td>
-                                <Table.Td data-label='Responsable'>
-                                  {request?.requester ? (
-                                    <PersonLine name={request.requester} image={request.requester_image} />
-                                  ) : (
-                                    <Text size='sm'>—</Text>
-                                  )}
-                                </Table.Td>
-                                <Table.Td
-                                  data-label='Acciones'
-                                  style={{
-                                    borderLeft: '2px solid var(--mantine-color-blue-5)',
-                                  }}
-                                >
-                                  <Group gap={6} wrap='nowrap'>
+                                  </Table.Td>
+                                  <Table.Td data-label='Documento'>
+                                    <Text size='sm' fw={700} lineClamp={2}>
+                                      {file.name}
+                                    </Text>
+                                    <AutogeneratedBadge info={file.autogenerated} />
+                                    {sizeLabel ? (
+                                      <Text size='xs' c='dimmed' mt={2}>
+                                        {sizeLabel}
+                                      </Text>
+                                    ) : null}
+                                  </Table.Td>
+                                  <Table.Td data-label='Departamento'>
+                                    <Text size='sm' lineClamp={2}>
+                                      {request?.process || request?.category || '—'}
+                                    </Text>
+                                  </Table.Td>
+                                  <Table.Td data-label='Estado'>
+                                    <Text size='sm' c='dimmed'>
+                                      —
+                                    </Text>
+                                  </Table.Td>
+                                  <Table.Td data-label='Firmantes'>
+                                    <Text size='sm' c='dimmed'>
+                                      —
+                                    </Text>
+                                  </Table.Td>
+                                  <Table.Td data-label='Responsable'>
+                                    {request?.requester ? (
+                                      <PersonLine name={request.requester} image={request.requester_image} />
+                                    ) : (
+                                      <Text size='sm'>—</Text>
+                                    )}
+                                  </Table.Td>
+                                  <Table.Td
+                                    data-label='Acciones'
+                                    style={{
+                                      borderLeft: '2px solid var(--mantine-color-blue-5)',
+                                    }}
+                                  >
+                                    <Group gap={6} wrap='nowrap'>
+                                      {viewOnlyAttachments ? (
+                                        <ViewOnlyAttachmentButton fileName={file.name} src={buildSynerLinkAttachmentFileUrl({ requestId: request.id, fileId })} />
+                                      ) : (
+                                      <>
+      {file.webUrl ? (
+                                        <ViewOnlineButton
+                                          fileName={file.name}
+                                          href={file.webUrl}
+                                          inlineSrc={buildSynerLinkAttachmentFileUrl({
+                                            requestId: request.id,
+                                            fileId,
+                                          })}
+                                          webUrl={file.webUrl}
+                                          downloadUrl={openUrl}
+                                        />
+                                      ) : null}
+                                      <UnstyledButton
+                                        component='a'
+                                        href={openUrl}
+                                        target='_blank'
+                                        rel='noopener noreferrer'
+                                        style={{
+                                          fontSize: 13,
+                                          color: 'var(--mantine-color-blue-6)',
+                                          fontWeight: 600,
+                                        }}
+                                      >
+                                        Abrir
+                                      </UnstyledButton>
+                                      </>
+                                      )}
+                                      {canDeleteAttachments ? (
+                                        <Tooltip label='Eliminar adjunto'>
+                                          <ActionIcon
+                                            variant='subtle'
+                                            color='red'
+                                            size='sm'
+                                            aria-label={`Eliminar ${file.name}`}
+                                            onClick={() => requestDeleteAttachment(fileId, file.name)}
+                                          >
+                                            <IconTrash size={16} />
+                                          </ActionIcon>
+                                        </Tooltip>
+                                      ) : null}
+                                      {!file.fromOrionBag ? (
+                                        <TestAttachmentDeleteButton
+                                          requestId={request.id}
+                                          fileId={fileId}
+                                          fileName={file.name}
+                                          onDeleted={handleTestAttachmentDeleted}
+                                        />
+                                      ) : null}
+                                    </Group>
+                                  </Table.Td>
+                                </>
+                              ) : (
+                                <>
+                                  <Table.Td data-label='Documento'>
+                                    <Text size='sm' fw={600} lineClamp={2}>
+                                      {file.name}
+                                    </Text>
+                                    <AutogeneratedBadge info={file.autogenerated} />
+                                    {sizeLabel ? (
+                                      <Text size='xs' c='dimmed' mt={2}>
+                                        {sizeLabel}
+                                      </Text>
+                                    ) : null}
+                                  </Table.Td>
+                                  <Table.Td data-label='Abrir'>
+                                    <Group gap={6} wrap='nowrap'>
                                     {viewOnlyAttachments ? (
                                       <ViewOnlyAttachmentButton fileName={file.name} src={buildSynerLinkAttachmentFileUrl({ requestId: request.id, fileId })} />
                                     ) : (
                                     <>
-    {file.webUrl ? (
+      {file.webUrl ? (
                                       <ViewOnlineButton
                                         fileName={file.name}
                                         href={file.webUrl}
@@ -3181,6 +3253,7 @@ function ViewRequestPage() {
                                       href={openUrl}
                                       target='_blank'
                                       rel='noopener noreferrer'
+                                      aria-label={`Abrir ${file.name}`}
                                       style={{
                                         fontSize: 13,
                                         color: 'var(--mantine-color-blue-6)',
@@ -3192,17 +3265,15 @@ function ViewRequestPage() {
                                     </>
                                     )}
                                     {canDeleteAttachments ? (
-                                      <Tooltip label='Eliminar adjunto'>
-                                        <ActionIcon
-                                          variant='subtle'
-                                          color='red'
-                                          size='sm'
-                                          aria-label={`Eliminar ${file.name}`}
-                                          onClick={() => requestDeleteAttachment(fileId, file.name)}
-                                        >
-                                          <IconTrash size={16} />
-                                        </ActionIcon>
-                                      </Tooltip>
+                                      <ActionIcon
+                                        variant='subtle'
+                                        color='red'
+                                        size='sm'
+                                        aria-label={`Eliminar ${file.name}`}
+                                        onClick={() => requestDeleteAttachment(fileId, file.name)}
+                                      >
+                                        <IconTrash size={16} />
+                                      </ActionIcon>
                                     ) : null}
                                     {!file.fromOrionBag ? (
                                       <TestAttachmentDeleteButton
@@ -3212,125 +3283,63 @@ function ViewRequestPage() {
                                         onDeleted={handleTestAttachmentDeleted}
                                       />
                                     ) : null}
-                                  </Group>
-                                </Table.Td>
-                              </>
-                            ) : (
-                              <>
-                                <Table.Td data-label='Documento'>
-                                  <Text size='sm' fw={600} lineClamp={2}>
-                                    {file.name}
-                                  </Text>
-                                  <AutogeneratedBadge info={file.autogenerated} />
-                                  {sizeLabel ? (
-                                    <Text size='xs' c='dimmed' mt={2}>
-                                      {sizeLabel}
-                                    </Text>
-                                  ) : null}
-                                </Table.Td>
-                                <Table.Td data-label='Abrir'>
-                                  <Group gap={6} wrap='nowrap'>
-                                  {viewOnlyAttachments ? (
-                                    <ViewOnlyAttachmentButton fileName={file.name} src={buildSynerLinkAttachmentFileUrl({ requestId: request.id, fileId })} />
-                                  ) : (
-                                  <>
-    {file.webUrl ? (
-                                    <ViewOnlineButton
-                                      fileName={file.name}
-                                      href={file.webUrl}
-                                      inlineSrc={buildSynerLinkAttachmentFileUrl({
-                                        requestId: request.id,
-                                        fileId,
-                                      })}
-                                      webUrl={file.webUrl}
-                                      downloadUrl={openUrl}
-                                    />
-                                  ) : null}
-                                  <UnstyledButton
-                                    component='a'
-                                    href={openUrl}
-                                    target='_blank'
-                                    rel='noopener noreferrer'
-                                    aria-label={`Abrir ${file.name}`}
-                                    style={{
-                                      fontSize: 13,
-                                      color: 'var(--mantine-color-blue-6)',
-                                      fontWeight: 600,
-                                    }}
-                                  >
-                                    Abrir
-                                  </UnstyledButton>
-                                  </>
-                                  )}
-                                  {canDeleteAttachments ? (
-                                    <ActionIcon
-                                      variant='subtle'
-                                      color='red'
-                                      size='sm'
-                                      aria-label={`Eliminar ${file.name}`}
-                                      onClick={() => requestDeleteAttachment(fileId, file.name)}
-                                    >
-                                      <IconTrash size={16} />
-                                    </ActionIcon>
-                                  ) : null}
-                                  {!file.fromOrionBag ? (
-                                    <TestAttachmentDeleteButton
-                                      requestId={request.id}
-                                      fileId={fileId}
-                                      fileName={file.name}
-                                      onDeleted={handleTestAttachmentDeleted}
-                                    />
-                                  ) : null}
-                                  </Group>
-                                </Table.Td>
-                              </>
-                            )}
-                          </Table.Tr>
-                        );
-                      })}
-                    </Table.Tbody>
-                  </Table>
-                </ScrollArea.Autosize>
-              )}
+                                    </Group>
+                                  </Table.Td>
+                                </>
+                              )}
+                            </Table.Tr>
+                          );
+                        })}
+                      </Table.Tbody>
+                    </Table>
+                  </ScrollArea.Autosize>
+                )}
 
-              {/* Tarea «Plantilla de documento» (modo revisar): generar / editar y emitir. */}
-              <DocTemplateTaskActions requestId={Number(request?.id) || null} onEmitted={refreshAttachmentsAfterUpload} />
-              <FileUpload
-                ticketId={request.id}
-                onFilesChange={handleFilesChange}
-                onUploadComplete={(uploaded) => {
-                  void addSystemNote('Se cargaron archivos a la solicitud.');
-                  if (uploaded.graphItem?.id) {
-                    const optimistic: FolderFile = {
-                      id: uploaded.graphItem.id,
-                      name: uploaded.graphItem.name || uploaded.file.name,
-                      size: uploaded.graphItem.size ?? uploaded.file.size,
-                      lastModifiedDateTime:
-                        uploaded.graphItem.lastModifiedDateTime || new Date().toISOString(),
-                      webUrl: uploaded.graphItem.webUrl || '',
-                      ...(uploaded.graphItem['@microsoft.graph.downloadUrl']
-                        ? {
-                            '@microsoft.graph.downloadUrl':
-                              uploaded.graphItem['@microsoft.graph.downloadUrl'],
-                          }
-                        : {}),
-                    };
-                    rememberPendingAttachment(request.id, optimistic);
-                    setFolderContents((prev) => {
-                      if (prev.some((f) => String(f.id) === String(optimistic.id))) return prev;
-                      return [...prev, optimistic];
-                    });
-                  }
-                  const fileName = uploaded.graphItem?.name || uploaded.file.name;
-                  void addSystemNote(`Documento adjunto: ${fileName}`);
-                  refreshAttachmentsAfterUpload();
-                  void triggerSapsendFiles(false);
-                }}
-                disabled={isRequestResolved()}
-                storagePath='SG'
-                entityType='Request'
-              />
-            </Card>
+                {/* Tarea «Plantilla de documento» (modo revisar): generar / editar y emitir. */}
+                <DocTemplateTaskActions requestId={Number(request?.id) || null} onEmitted={refreshAttachmentsAfterUpload} />
+                <FileUpload
+                  ticketId={request.id}
+                  onFilesChange={handleFilesChange}
+                  onUploadComplete={(uploaded) => {
+                    void addSystemNote('Se cargaron archivos a la solicitud.');
+                    if (uploaded.graphItem?.id) {
+                      const optimistic: FolderFile = {
+                        id: uploaded.graphItem.id,
+                        name: uploaded.graphItem.name || uploaded.file.name,
+                        size: uploaded.graphItem.size ?? uploaded.file.size,
+                        lastModifiedDateTime:
+                          uploaded.graphItem.lastModifiedDateTime || new Date().toISOString(),
+                        webUrl: uploaded.graphItem.webUrl || '',
+                        ...(uploaded.graphItem['@microsoft.graph.downloadUrl']
+                          ? {
+                              '@microsoft.graph.downloadUrl':
+                                uploaded.graphItem['@microsoft.graph.downloadUrl'],
+                            }
+                          : {}),
+                      };
+                      rememberPendingAttachment(request.id, optimistic);
+                      setFolderContents((prev) => {
+                        if (prev.some((f) => String(f.id) === String(optimistic.id))) return prev;
+                        return [...prev, optimistic];
+                      });
+                    }
+                    const fileName = uploaded.graphItem?.name || uploaded.file.name;
+                    void addSystemNote(`Documento adjunto: ${fileName}`);
+                    refreshAttachmentsAfterUpload();
+                    void triggerSapsendFiles(false);
+                  }}
+                  disabled={isRequestResolved()}
+                  storagePath='SG'
+                  entityType='Request'
+        compact={phone ? { title: 'Agregar archivos', hint: 'PDF, Word, Excel, imagen o texto' } : undefined}
+                />
+    </>
+  );
+
+  const attachmentsCard = (
+    <Card shadow='sm' p='lg' radius='md' withBorder mt='6'>
+      {attachments}
+    </Card>
   );
 
   const updateAlert = updateMessage && (
@@ -3804,6 +3813,9 @@ function ViewRequestPage() {
                   Descargar todos los archivos
                 </Menu.Item>
               )}
+              <Menu.Item leftSection={<IconArrowLeft size={20} aria-hidden />} onClick={() => router.push(canEdit ? '/process/request-general/assigned-requests' : '/process/request-general/create-request')}>
+                Volver al panel
+              </Menu.Item>
               {canClose && !isRequestResolved() && !loadingPermissions && (
                 <>
                   <Menu.Divider />
@@ -3844,7 +3856,7 @@ function ViewRequestPage() {
                   const fv = answers.find((x) => x.id_form_field === answer.id_form_field);
                   if (fv) startEditingField(fv);
                 }}
-                before={isPayment && <Fact label='Fecha estimada de pago'>{formatEstimatedPaymentDate(request.company, request.created_at)}</Fact>}
+                between={isPayment && <Fact label='Fecha estimada de pago'>{formatEstimatedPaymentDate(request.company, request.created_at)}</Fact>}
               />
             )
           }
@@ -3857,7 +3869,7 @@ function ViewRequestPage() {
           files={
             <>
               {orionPanel}
-              {attachmentsCard}
+              {attachments}
             </>
           }
           related={relatedCard}

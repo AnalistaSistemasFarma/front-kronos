@@ -1955,35 +1955,37 @@ function ViewRequestPage() {
     </Stack>
   );
 
-  const attachmentsCard = (
-    <Card shadow='sm' p='lg' radius='md' withBorder mt='6'>
-      <Group justify='space-between' align='center' mb='md' wrap='wrap'>
-        <Title order={3} className='flex items-center gap-2'>
-          <IconEye size={20} />
-          Archivos adjuntos
-          {attachmentRows.length > 0 ? (
-            <Text span size='sm' c='dimmed' fw={400}>
-              ({attachmentRows.length})
-            </Text>
-          ) : null}
-        </Title>
-        {attachmentRows.length > 0 && (
-          <Button
-            size='xs'
-            variant='light'
-            color='blue'
-            onClick={downloadAllFilesAsZip}
-            disabled={loadingOptions}
-          >
-            Descargar todos
-          </Button>
-        )}
-      </Group>
+  const attachments = (
+    <>
+      {!phone && (
+        <Group justify='space-between' align='center' mb='md' wrap='wrap'>
+          <Title order={3} className='flex items-center gap-2'>
+            <IconEye size={20} />
+            Archivos adjuntos
+            {attachmentRows.length > 0 ? (
+              <Text span size='sm' c='dimmed' fw={400}>
+                ({attachmentRows.length})
+              </Text>
+            ) : null}
+          </Title>
+          {attachmentRows.length > 0 && (
+            <Button
+              size='xs'
+              variant='light'
+              color='blue'
+              onClick={downloadAllFilesAsZip}
+              disabled={loadingOptions}
+            >
+              Descargar todos
+            </Button>
+          )}
+        </Group>
+      )}
 
       {attachmentRows.length > 0 && (
         <ScrollArea.Autosize
           mah={{ base: 'none', sm: 560 }}
-          offsetScrollbars
+          offsetScrollbars={!phone}
           type='auto'
           mb='md'
           className='doc-attachments-scroll'
@@ -2187,7 +2189,7 @@ function ViewRequestPage() {
 
                 return (
                   <Table.Tr key={file.id}>
-                    {showOrionPanel ? (
+                    {showOrionPanel && !phone ? (
                       <>
                         <Table.Td data-label='N.º'>
                           <Text size='sm' c='dimmed'>
@@ -2364,7 +2366,14 @@ function ViewRequestPage() {
         disabled={isRequestCaseClosed()}
         storagePath='SG'
         entityType='Request'
+        compact={phone ? { title: 'Agregar archivos', hint: 'PDF, Word, Excel, imagen o texto' } : undefined}
       />
+    </>
+  );
+
+  const attachmentsCard = (
+    <Card shadow='sm' p='lg' radius='md' withBorder mt='6'>
+      {attachments}
     </Card>
   );
 
@@ -2733,6 +2742,9 @@ function ViewRequestPage() {
                   Descargar todos los archivos
                 </Menu.Item>
               )}
+              <Menu.Item leftSection={<IconArrowLeft size={20} aria-hidden />} onClick={() => router.push('/process/request-general/assigned-activities')}>
+                Volver al panel
+              </Menu.Item>
             </>
           }
           fileCount={attachmentRows.length}
@@ -2752,7 +2764,7 @@ function ViewRequestPage() {
                 const fv = answers.find((x) => x.id_form_field === answer.id_form_field);
                 if (fv) startEditingField(fv);
               }}
-              before={
+              between={
                 request.process === 'Solicitud de Pago' && (
                   <Fact label='Fecha estimada de pago'>{formatEstimatedPaymentDate(request.company, request.created_at)}</Fact>
                 )
@@ -2762,7 +2774,7 @@ function ViewRequestPage() {
           files={
             <>
               {orionPanel}
-              {attachmentsCard}
+              {attachments}
             </>
           }
           moreFacts={

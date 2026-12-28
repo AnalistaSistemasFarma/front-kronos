@@ -31,11 +31,13 @@ test.describe('phone', () => {
       await openDetail(page, 'request', { dark, nav: true });
       await expect(screen(page).getByRole('heading', { level: 1 })).toHaveText('Contrato con el proveedor de aseo');
       await expect(position(page)).toContainText('Revisión jurídica');
-      await expect(position(page)).toContainText('Óscar Mena, desde 22 dic');
+      await expect(position(page)).toContainText('Óscar Mena, desde el 22 dic');
       await expect(screen(page)).toContainText('2 de 3');
       await expect(screen(page)).toContainText('Mañana le confirmo.');
       await expect(primary(page)).toHaveCount(0);
       expect(await sideScroll(page)).toBeLessThanOrEqual(0);
+      const avatar = (await screen(page).locator('.mantine-Avatar-root').first().boundingBox())!;
+      expect(avatar.width).toBe(avatar.height);
       await shotDetail(page, `detail-requester-${dark ? 'dark' : 'light'}`);
       await shotDetail(page, `detail-requester-${dark ? 'dark' : 'light'}-full`, true);
       await page.getByTestId('detail-options').click();

@@ -63,6 +63,12 @@ export function shortMoment(value: string | null | undefined, now = new Date()):
   return `${Number(day)} ${MONTHS[Number(month) - 1]}${year === bogotaDay(now).slice(0, 4) ? '' : ` ${year}`}`;
 }
 
+/** «desde hoy, 8:10», «desde el 22 dic». */
+export function sinceText(value: string | null | undefined, now = new Date()): string {
+  const moment = shortMoment(value, now);
+  return moment && `desde ${/^\d/.test(moment) ? 'el ' : ''}${moment}`;
+}
+
 export type DetailPosition = {
   kind: 'mine' | 'open' | 'returned' | 'done' | 'cancelled';
   title: string;
@@ -119,14 +125,14 @@ export function positionOf(input: {
   const { turn } = input;
   if (turn) {
     const title = turn.kind === 'authorize' ? 'Le toca autorizar' : turn.kind === 'sign' ? 'Le toca firmar' : `Le toca: ${turn.name}`;
-    const since = turn.kind === 'sign' ? '' : shortMoment(turn.since, now);
-    return { kind: 'mine', title, detail: joined([since && `Desde ${since}`, input.requester && `Pide ${input.requester}`], ' · '), steps };
+    const since = turn.kind === 'sign' ? '' : sinceText(turn.since, now);
+    return { kind: 'mine', title, detail: joined([since && since.replace('desde', 'Desde'), input.requester && `Pide ${input.requester}`], ' · '), steps };
   }
   const step = flow?.steps.find((s) => s.status === 'current');
   if (!step) return { kind: 'open', title: input.statusName || 'Abierta', detail: input.handler ? `La atiende ${input.handler}` : '', steps };
   const task = input.tasks.find((t) => isOpen(t) && t.task.trim() === step.name.trim());
-  const since = task ? shortMoment(arrivalOf(task, input.tasks, input.createdAt), now) : '';
+  const since = task ? sinceText(arrivalOf(task, input.tasks, input.createdAt), now) : '';
   const [first, ...others] = step.assignees;
   const people = first ? `${first}${others.length > 0 ? ` y ${others.length} más` : ''}` : '';
-  return { kind: 'open', title: step.name, detail: people ? joined([people, since && `desde ${since}`]) : since ? `Desde ${since}` : '', steps };
+  return { kind: 'open', title: step.name, detail: people ? joined([people, since]) : since.replace('desde', 'Desde'), steps };
 }

@@ -222,7 +222,7 @@
   padding: 6px 0;
 }
 
-.note > div {
+.note > div:last-child {
   flex: 1;
   min-width: 0;
 }
@@ -249,13 +249,14 @@
   scroll-margin-top: calc(var(--app-header-height, 4rem) + 8px);
 }
 
-/* The files keep the rows of the page; their card and its heading would repeat the section. */
-.files > :global(.mantine-Card-root) {
-  padding: 0;
+/* The files keep the rows of the page, without the frame of its table. */
+.files :global(.doc-table) {
   border: none;
-  background: transparent;
-  box-shadow: none;
-  overflow: visible;
+}
+
+.files :global(.doc-cell--file) {
+  width: 100% !important;
+  max-width: none !important;
 }
 
 .event {
