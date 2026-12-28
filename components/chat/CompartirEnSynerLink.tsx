@@ -494,9 +494,9 @@ export default function CompartirEnSynerLink() {
           position: 'fixed',
           left: 0,
           right: 0,
-          bottom: 0,
+          bottom: 'var(--phone-tab-bar-h, 0px)',
           zIndex: 50,
-          padding: '12px 16px calc(12px + env(safe-area-inset-bottom))',
+          padding: '12px 16px calc(12px + var(--page-safe-bottom))',
           background: 'var(--app-surface, var(--mantine-color-body))',
           borderTop: '1px solid var(--app-border, var(--border-subtle))',
         }}

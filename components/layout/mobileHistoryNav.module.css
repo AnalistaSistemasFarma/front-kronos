@@ -21,8 +21,9 @@
   --glow: color-mix(in srgb, var(--mantine-primary-color-filled) 48%, #ffffff);
 }
 
-/* Phones and tablets only: the same breakpoint as the chat and Correo (62em). */
-@media (max-width: 61.99em) {
+/* Tablets only: up to the breakpoint of the chat and Correo (62em). Phones have the tab bar
+   (phoneTabBar.module.css) and the back arrow of the header. */
+@media (min-width: 768px) and (max-width: 61.99em) {
   .bar {
     position: fixed;
     left: 50%;
@@ -40,13 +41,6 @@
 :global(html.chat-inmersivo) .bar,
 :global(html.teclado-abierto) .bar {
   display: none;
-}
-
-/* The main page of each tab has the bottom bar (phoneTabBar.module.css). */
-@media (max-width: 767px) {
-  :global(html.phone-tab-bar) .bar {
-    display: none;
-  }
 }
 
 .pill {

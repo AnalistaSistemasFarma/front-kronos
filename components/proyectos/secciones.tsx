@@ -81,6 +81,7 @@ export function ListaConversaciones({
   onAbrir,
   onNueva,
   estados,
+  unread,
 }: {
   proyecto: ProyectoDetalleDto;
   activa: number | null;
@@ -88,6 +89,8 @@ export function ListaConversaciones({
   onNueva: () => void;
   /** Estado en vivo del agente por conversación (2026-10-20). */
   estados?: ReadonlyMap<number, EstadoAgenteProyectoDto>;
+  /** New messages per conversation (2026-12-26). The open one is being read: it shows none. */
+  unread?: ReadonlyMap<number, number>;
 }) {
   const puedeAbrir = proyecto.capabilities.write && proyecto.agents.some((a) => a.puedoEscribir);
   return (
@@ -121,6 +124,7 @@ export function ListaConversaciones({
         proyecto.conversations.map((c) => {
           // «Orus está trabajando…» (2026-10-20): el mismo estado del chat, en vivo por el pulso.
           const vista = vistaEstadoAgente(estados?.get(c.id) ?? c.agentStatus ?? null, c.agent.displayName);
+          const newMessages = c.id === activa ? 0 : (unread?.get(c.id) ?? 0);
           return (
           <UnstyledButton
             key={c.id}
@@ -129,11 +133,12 @@ export function ListaConversaciones({
             aria-current={c.id === activa ? 'true' : undefined}
             data-testid='proyecto-conversacion'
             data-trabajando={vista.trabajando ? 'true' : undefined}
+            data-unread={newMessages > 0 ? 'true' : undefined}
           >
             <AgentAvatar code={c.agent.code} displayName={c.agent.displayName} avatarUrl={c.agent.avatarUrl} avatarVersion={c.agent.avatarVersion} size={34} showStatus={false} withTooltip={false} working={vista.trabajando} />
             <div className={css.item} style={{ flex: 1 }}>
               <Group gap={6} wrap='nowrap' justify='space-between'>
-                <Text size='sm' fw={600} className={css.truncar}>
+                <Text size='sm' fw={newMessages > 0 ? 800 : 600} className={css.truncar}>
                   {c.title ?? 'Conversación'}
                 </Text>
                 <Text size='xs' c='dimmed' style={{ flexShrink: 0 }}>
@@ -146,6 +151,11 @@ export function ListaConversaciones({
                   {c.createdBy ? ` · ${c.createdBy.name}` : ''}
                 </Text>
                 {c.soloLectura && <IconLock size={12} color='var(--mantine-color-dimmed)' style={{ flexShrink: 0 }} aria-label='Solo lectura' />}
+                {newMessages > 0 && (
+                  <Badge size='sm' color='red' variant='filled' ml='auto' style={{ flexShrink: 0, textTransform: 'none' }} data-testid='conversation-unread'>
+                    {newMessages > 99 ? '99+' : newMessages} {newMessages === 1 ? 'nuevo' : 'nuevos'}
+                  </Badge>
+                )}
               </Group>
               <LineaEstadoAgente vista={vista} subagentes='tabla' testId='proyecto-conversacion-estado' />
             </div>
@@ -991,6 +1001,10 @@ export function SeccionDetalles({
             {proyecto.agents.length === 0 && proyecto.conversationCount === 0
               ? 'Conectores: se escogen al agregar el primer asistente'
               : `Conectores: ${proyecto.profile.label} (fijos desde la creación)`}
+          </Text>
+          {/* The phone list does not show it (2026-12-25). Same rule as the list: project update or last message. */}
+          <Text size='xs' c='dimmed' data-testid='project-last-activity'>
+            Última actividad: {fechaCorta([proyecto.updatedAt, ...proyecto.conversations.map((c) => c.lastMessageAt ?? '')].reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a)))}
           </Text>
         </Group>
         {puedeEditar && (

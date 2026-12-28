@@ -10,7 +10,7 @@ import manifest from '../../manifest';
 /**
  * api-auth-audit: public logo, icons and app manifest of the installation; the login page needs them.
  *
- * middleware.ts rewrites the public paths of the logo here (lib/brand/paths.ts).
+ * middleware.ts and next.config.ts bring the public paths of the logo here (lib/brand/paths.ts).
  * `asset` only selects an entry of a fixed list: it is never used as a path.
  */
 export const dynamic = 'force-dynamic';
@@ -47,7 +47,8 @@ const TYPES: Record<string, string> = {
 };
 
 export async function GET(req: NextRequest): Promise<Response> {
-  const asset = req.nextUrl.searchParams.get('asset') ?? '';
+  // With a rule of next.config the route sees the address that the browser asked for.
+  const asset = req.nextUrl.searchParams.get('asset') ?? req.nextUrl.pathname;
   const imageKey = Object.hasOwn(BRAND_IMAGE_PATHS, asset) ? BRAND_IMAGE_PATHS[asset] : null;
   if (!imageKey && !BRAND_TEXT_PATHS.has(asset)) return new Response('Not found', { status: 404 });
 
