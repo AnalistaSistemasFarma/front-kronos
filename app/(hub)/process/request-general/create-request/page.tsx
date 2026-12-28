@@ -125,7 +125,7 @@ import RequestFormPhone from '../../../../../components/request-general/phone/Re
 import type { CreatedRequest } from '../../../../../components/request-general/phone/RequestCreated';
 import RequestFieldInput from '../../../../../components/request-general/RequestFieldInput';
 import { frequentProcesses, type ProcessOption } from '../../../../../lib/requests-general/processSearch';
-import { loadDraft, clearRequestDrafts, removeDraft, restorableValues, saveDraft, type RequestDraft } from '../../../../../lib/requests-general/requestDraft';
+import { loadDraft, clearRequestDrafts, removeDraft, restorableValues, saveDraft, storableValues, type RequestDraft } from '../../../../../lib/requests-general/requestDraft';
 import {
   EMPTY_REQUEST_FORM,
   createRequestBody,
@@ -712,8 +712,8 @@ function RequestBoard() {
     const { company, ...data } = formData;
     const pending = pendingValuesRef.current;
     const values = pending?.process === formData.process ? pending.values : fieldValues;
-    setDraftKept(saveDraft({ userId, companyId: company }, { data, values }));
-  }, [phone, modalOpened, created, lockedLinked, isSapFormProcess, userId, draftCompany, formData, fieldValues]);
+    setDraftKept(saveDraft({ userId, companyId: company }, { data, values: storableValues(formFields, values) }));
+  }, [phone, modalOpened, created, lockedLinked, isSapFormProcess, userId, draftCompany, formData, formFields, fieldValues]);
 
   const handleActivitySelect = (result: (typeof searchResults)[0]) => {
     setFormData({

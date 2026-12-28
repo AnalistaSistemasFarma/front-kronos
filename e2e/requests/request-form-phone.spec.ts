@@ -97,6 +97,7 @@ test.describe('phone', () => {
     expect(await drafts(page)).toEqual([`kronos:request-draft:${USUARIO.id}:3`]);
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('cotizacion.pdf');
     await page.reload();
+    await page.addStyleTag({ content: 'nextjs-portal { display: none; }' });
     await page.getByTestId('requests-new').click();
     await expect(form(page).getByTestId('draft-restored')).toBeVisible();
     await expect(form(page).getByLabel('Asunto')).toHaveValue('Contrato de aseo');

@@ -172,6 +172,23 @@
     "uploads": [],
     "sapsend": []
   },
+  "process blocked while filling": {
+    "creations": [
+      {
+        "company": "3",
+        "subject": "Certificación anual",
+        "descripcion": "Para el banco, antes del viernes.",
+        "category": 12,
+        "process": 107,
+        "createdby": "u-yo",
+        "url": "",
+        "originTaskId": null,
+        "formValues": []
+      }
+    ],
+    "uploads": [],
+    "sapsend": []
+  },
   "opened from a task": {
     "creations": [
       {

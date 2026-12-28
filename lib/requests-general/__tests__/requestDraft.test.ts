@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearClientSessionArtifacts } from '../../auth/logout';
-import { DRAFT_MAX_AGE_MS, clearRequestDrafts, draftKey, loadDraft, removeDraft, restorableValues, saveDraft, type RequestDraft } from '../requestDraft';
+import { DRAFT_MAX_AGE_MS, clearRequestDrafts, draftKey, loadDraft, removeDraft, restorableValues, saveDraft, storableValues, type RequestDraft } from '../requestDraft';
 import { frequentProcesses, searchProcesses, type ProcessOption } from '../processSearch';
 import type { FormField } from '../requestForm';
 
@@ -79,6 +79,14 @@ describe('draft of a request', () => {
     const field = (id: number, field_type: string, options: FormField['options'] = []): FormField => ({ id, field_label: '', field_type, required: false, options, conditions: [] });
     const fields = [field(1, 'select', [{ id: 52, option_label: '' }]), field(2, 'select', [{ id: 60, option_label: '' }]), field(3, 'text'), field(4, 'table'), field(5, 'table')];
     expect(restorableValues(fields, { 1: 52, 2: 61, 3: 'x', 4: [{ a: 1 }], 5: 'x', 99: 'gone' })).toEqual({ 1: 52, 3: 'x', 4: [{ a: 1 }] });
+  });
+});
+
+describe('signatures', () => {
+  it('are neither stored nor restored', () => {
+    const fields = [{ id: 9, field_label: '', field_type: 'orion_signature', required: true, options: [], conditions: [] }];
+    expect(storableValues(fields, { 3: 'x', 9: 'signature' })).toEqual({ 3: 'x' });
+    expect(restorableValues(fields, { 9: 'signature' })).toEqual({});
   });
 });
 

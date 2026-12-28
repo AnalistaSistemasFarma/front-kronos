@@ -1,10 +1,12 @@
+import { ORION_SIGNATURE_FIELD_TYPE } from '../orion/fieldType';
 import { TABLE_FIELD_TYPE } from './tableField';
 import type { FieldValue, FieldValues, FormField, RequestFormData } from './requestForm';
 
 /**
  * Unfinished request kept on the phone (2026-12-26). One draft for each person and company, only on this device;
- * attachments are never stored. It ends when the request is created, with «Descartar», on sign-out
- * (lib/auth/logout.ts) and after a week.
+ * attachments and signatures are never stored. It ends when the request is created, with «Descartar», when the person
+ * signs out (lib/auth/logout.ts) and after a week. A session that ends by inactivity keeps it: the same person finds
+ * the text after signing in again, and anybody else who opens the form removes it.
  */
 const PREFIX = 'kronos:request-draft:';
 const VERSION = 1;
@@ -86,12 +88,18 @@ export function clearRequestDrafts(exceptUserId?: string): void {
   }
 }
 
+/** Answers that may be stored: never those of a signature. */
+export function storableValues(fields: FormField[], values: FieldValues): FieldValues {
+  const signatures = new Set(fields.filter((f) => f.field_type === ORION_SIGNATURE_FIELD_TYPE).map((f) => String(f.id)));
+  return Object.fromEntries(Object.entries(values).filter(([id]) => !signatures.has(id)));
+}
+
 /** Saved answers that still fit the fields of the process: the form may have changed since then. */
 export function restorableValues(fields: FormField[], saved: FieldValues): FieldValues {
   const values: FieldValues = {};
   for (const field of fields) {
     const value: FieldValue | null | undefined = saved[field.id];
-    if (value === undefined || value === null || value === '') continue;
+    if (value === undefined || value === null || value === '' || field.field_type === ORION_SIGNATURE_FIELD_TYPE) continue;
     if (field.field_type === 'select') {
       if (field.options.some((option) => option.id === value)) values[field.id] = value;
     } else if (field.field_type === TABLE_FIELD_TYPE) {

@@ -144,6 +144,17 @@ const CASES: Case[] = [
     },
   },
   {
+    // The server refuses it: what was sent is compared, and nothing else goes out.
+    name: 'process blocked while filling',
+    fill: async (form) => {
+      await form.process('Financiera', 'Certificación');
+      await expect(form.root.getByTestId('process-block-notice')).toBeVisible();
+      await text(form, 'Asunto', 'Certificación anual');
+      await text(form, 'Descripción', 'Para el banco, antes del viernes.');
+      await form.attach('free', pdf('no-debe-subir.pdf'));
+    },
+  },
+  {
     name: 'opened from a task',
     query: '?linkedProcess=101&originTask=77&company=4',
     fill: async (form) => {

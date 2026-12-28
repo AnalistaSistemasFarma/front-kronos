@@ -19,6 +19,9 @@
 }
 
 .form {
+  /* Mixed with the text color, so the errors read on the light and the dark page. */
+  --mantine-color-error: color-mix(in srgb, var(--mantine-color-red-6) 70%, var(--app-text, var(--foreground)));
+
   position: relative;
   display: flex;
   flex-direction: column;
@@ -109,7 +112,7 @@
   overflow-wrap: anywhere;
 }
 
-.option span,
+.option > span,
 .muted {
   color: var(--app-text-muted, var(--foreground));
   font-size: 0.9375rem;
@@ -117,7 +120,7 @@
   overflow-wrap: anywhere;
 }
 
-.option .blocked {
+.option > .blocked {
   color: color-mix(in srgb, var(--mantine-color-orange-6) 66%, var(--app-text, var(--foreground)));
 }
 
@@ -209,7 +212,7 @@
 
 .yesNoOption {
   min-height: 46px;
-  border: 1px solid var(--mantine-color-default-border);
+  border: 1px solid color-mix(in srgb, var(--app-text, #000) 40%, transparent);
   border-radius: 12px;
   font-size: 1rem;
   text-align: center;
