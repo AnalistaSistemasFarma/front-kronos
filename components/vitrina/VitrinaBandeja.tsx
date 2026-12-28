@@ -10,6 +10,7 @@ import type { BandejaItem, BandejaResp, CompanyAccess, Presentacion } from './ty
 import { CanalBadge, RegistroBadge } from './VitrinaBadges';
 import PresentacionModal from './PresentacionModal';
 import { errorTexto, nombrePresentacion, useVitrinaFetch, vitrinaSend, type Avisar } from './vitrinaClient';
+import { phoneBarButton } from '@/lib/phone-bar-button';
 
 /**
  * Bandeja: artículos de SAP de la empresa que todavía no tienen presentación.
@@ -76,10 +77,10 @@ export default function VitrinaBandeja({ company, version, avisar }: { company: 
 
   const acciones = (
     <>
-      <Button size='md' h={desktop ? undefined : 52} px={desktop ? undefined : 'xs'} leftSection={desktop ? <IconPlus size={18} /> : undefined} onClick={() => setCrear(true)} disabled={!barra} data-testid='vitrina-crear-presentacion'>
+      <Button size='md' {...phoneBarButton(!desktop)} leftSection={desktop ? <IconPlus size={18} /> : undefined} onClick={() => setCrear(true)} disabled={!barra} data-testid='vitrina-crear-presentacion'>
         {desktop ? 'Crear presentación' : 'Nueva presentación'}
       </Button>
-      <Button size='md' h={desktop ? undefined : 52} px={desktop ? undefined : 'xs'} variant='default' leftSection={desktop ? <IconFolderPlus size={18} /> : undefined} onClick={() => setAsignar(true)} disabled={!barra} data-testid='vitrina-agregar-existente'>
+      <Button size='md' {...phoneBarButton(!desktop)} variant='default' leftSection={desktop ? <IconFolderPlus size={18} /> : undefined} onClick={() => setAsignar(true)} disabled={!barra} data-testid='vitrina-agregar-existente'>
         {desktop ? 'Agregar a existente' : 'Agregar a otra'}
       </Button>
     </>

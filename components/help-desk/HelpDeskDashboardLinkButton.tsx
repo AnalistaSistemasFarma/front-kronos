@@ -5,6 +5,7 @@ import { Button } from '@mantine/core';
 import { IconChartBar } from '@tabler/icons-react';
 import { DASHBOARD_TAB_URL } from '../../lib/dashboard/DashboardTabContext';
 import { useDashboardAdminOptional } from '../../lib/dashboard/DashboardAdminContext';
+import { WRAP_LABEL } from '@/lib/phone-bar-button';
 
 type HelpDeskDashboardLinkButtonProps = {
   size?: 'sm' | 'md' | 'lg';
@@ -25,6 +26,7 @@ export function HelpDeskDashboardLinkButton({
       href={DASHBOARD_TAB_URL.tickets}
       variant='light'
       size={size}
+      {...WRAP_LABEL}
       leftSection={<IconChartBar size={18} />}
     >
       Dashboard de tickets

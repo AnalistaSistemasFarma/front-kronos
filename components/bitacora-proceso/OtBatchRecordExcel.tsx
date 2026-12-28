@@ -7,6 +7,7 @@ import { IconAlertTriangle, IconArrowLeft, IconDownload, IconEye, IconFileSpread
 import toast from 'react-hot-toast';
 import type { OtCompanyAccess } from '../../lib/bitacora-proceso/rules';
 import { codigoOt, fmtFechaHora, turnoLabel, useOtFetch } from './otClient';
+import { phoneBarButton } from '@/lib/phone-bar-button';
 
 interface Encabezado {
   producto: string;
@@ -178,7 +179,7 @@ export default function OtBatchRecordExcel({ company, idOrden }: { company: OtCo
   const bitacoras = prev.data?.bitacoras ?? [];
   return (
     <>
-      <Button variant='light' size={mobile ? 'md' : 'lg'} h={mobile ? 52 : undefined} leftSection={<IconFileSpreadsheet size={18} />} onClick={() => { setVista(null); setOpened(true); }} data-testid='ot-batch-excel'>
+      <Button variant='light' size={mobile ? 'md' : 'lg'} {...phoneBarButton(mobile)} leftSection={mobile ? undefined : <IconFileSpreadsheet size={18} />} onClick={() => { setVista(null); setOpened(true); }} data-testid='ot-batch-excel'>
         Excel batch record
       </Button>
       <Modal opened={opened} onClose={() => setOpened(false)} title='Excel del batch record' size='xl' fullScreen={mobile} centered>
