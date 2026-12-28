@@ -34,7 +34,7 @@ const API: Record<string, unknown> = {
   },
 };
 
-async function openSettings(page: Page, dark = false, image: string | null = null) {
+async function mockApi(page: Page, dark = false, image: string | null = null) {
   const scheme = dark ? 'dark' : 'light';
   await hideDevOverlay(page);
   await page.addInitScript((mode) => localStorage.setItem('theme', mode), scheme);
@@ -44,6 +44,10 @@ async function openSettings(page: Page, dark = false, image: string | null = nul
     if (pathname === '/api/profile') return r.fulfill({ json: { user: { ...USER, image, createdAt: '2026-01-01T00:00:00Z' } } });
     return pathname in API ? r.fulfill({ json: API[pathname] }) : r.fulfill({ status: 404, json: {} });
   });
+}
+
+async function openSettings(page: Page, dark = false, image: string | null = null) {
+  await mockApi(page, dark, image);
   await page.goto('/process');
   await page.getByRole('button', { name: 'Menú de usuario' }).tap();
   await page.getByRole('menuitem', { name: 'Perfil' }).tap();
@@ -166,6 +170,47 @@ test.describe('Settings window on phones', () => {
       const body = await save();
       expect(body).toContain('name="image"');
       expect(body).toContain('https://example.com/photo.png');
+    });
+
+    test('a finished save keeps what was typed while it was on its way', async ({ page }) => {
+      const dialog = await openSettings(page);
+      let answer = () => {};
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      await page.route('**/api/profile', async (r) => {
+        if (r.request().method() !== 'PUT') return r.fallback();
+        await held;
+        return r.fallback();
+      });
+      const name = dialog.getByLabel('Nombre Completo');
+      const photo = dialog.getByLabel('Foto de Perfil (URL)');
+      await dialog.getByRole('button', { name: 'Guardar Cambios' }).tap();
+      await photo.fill('https://example.com/typed-later.png');
+      await name.fill('Nombre escrito después');
+      answer();
+      await expect(dialog.getByText('Perfil actualizado exitosamente')).toBeVisible();
+      await expect(photo).toHaveValue('https://example.com/typed-later.png');
+      await expect(name).toHaveValue('Nombre escrito después');
+    });
+
+    test('the full page also keeps it when the save refreshes the session', async ({ page }) => {
+      await mockApi(page);
+      let answer = () => {};
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      await page.route('**/api/profile', async (r) => {
+        if (r.request().method() !== 'PUT') return r.fallback();
+        await held;
+        return r.fulfill({ json: { user: { ...USER, name: 'Otro nombre', image: null, createdAt: '2026-01-01T00:00:00Z' } } });
+      });
+      await page.goto('/profile');
+      const photo = page.getByLabel('Foto de Perfil (URL)');
+      await expect(page.getByLabel('Nombre Completo')).toHaveValue(USER.name);
+      await page.getByRole('button', { name: 'Guardar Cambios' }).tap();
+      await photo.fill('https://example.com/typed-later.png');
+      const refreshed = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/api/auth/session'));
+      answer();
+      await refreshed;
+      await expect(page.getByText('Perfil actualizado exitosamente')).toBeVisible();
+      await expect(photo).toHaveValue('https://example.com/typed-later.png');
     });
 
     test('with the keyboard open the save button can be scrolled above it', async ({ page }) => {
