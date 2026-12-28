@@ -258,7 +258,7 @@ export default function OtInforme({ company, idOrden }: { company: OtCompanyAcce
       <Box
         className='ot-no-print'
         pos={desktop ? 'static' : 'fixed'}
-        bottom={0}
+        bottom='var(--phone-tab-bar-h, 0px)'
         left={0}
         right={0}
         p={desktop ? 0 : 'md'}
