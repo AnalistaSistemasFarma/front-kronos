@@ -103,7 +103,7 @@ describe('tipos', () => {
     r.pdf.mockResolvedValue(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]));
     const res = await pedir();
     expect(res.status).toBe(200);
-    expect(r.pdf).toHaveBeenCalledWith('ITEM-1');
+    expect(r.pdf).toHaveBeenCalledWith('ITEM-1', undefined);
     expect(res.headers.get('content-type')).toBe('application/pdf');
     expect(res.headers.get('content-disposition')).toMatch(/^inline; filename="acta\.pdf"/);
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');

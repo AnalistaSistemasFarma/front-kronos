@@ -13,6 +13,8 @@
  * Nada de HTML: el resaltado devuelve FICHAS que React pinta como texto.
  */
 
+import { requestFileViewUrl } from '../attachments/requestFileView';
+
 export type TipoVisor =
   | 'imagen'
   | 'pdf'
@@ -144,7 +146,9 @@ export function urlVistaAdjunto(downloadUrl: string | null | undefined, como?: '
   if (p) return `/api/proyectos/${p[1]}/archivos/${p[2]}/vista${sufijo}`;
   // Attachment of the person's own mailbox: same route, which records each read.
   if (/^\/api\/correo\/adjunto\?/.test(downloadUrl ?? '')) return `${downloadUrl}&ver=1`;
-  return null;
+  // Files of a request: its own route, with its permissions.
+  const requestFile = requestFileViewUrl(downloadUrl);
+  return requestFile && como ? `${requestFile}&como=${como}` : requestFile;
 }
 
 /** URL de «Reenviar por el chat» del mismo archivo (adjunto del chat o archivo de proyecto). */
