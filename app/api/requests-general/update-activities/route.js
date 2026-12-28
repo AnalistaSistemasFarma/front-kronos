@@ -277,7 +277,7 @@ export async function POST(req) {
 
       await transaction.commit();
       // The home page counts again for who had the task and for who resolved it.
-      forgetPendingCounts(id_assigned, prevRow?.id_assigned, executorId);
+      forgetPendingCounts(prevRow?.id_assigned, executorId);
       console.log(`${TAG} 3) UPDATE + commit OK. Tarea ${id} pasó a estado ${id_status}.`);
 
       const prevStatus = prevRow?.id_status ?? null;
