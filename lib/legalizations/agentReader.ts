@@ -5,7 +5,6 @@ import {
   chunk,
   CONTEXT_FILE_NAME,
   INVOICES_PER_MESSAGE,
-  fillFromHistory,
   parseReading,
   type LegalizationCatalog,
   type PersonHistory,
@@ -120,5 +119,5 @@ export async function readInvoicesWithAgent(options: {
     done += group.length;
     onProgress(done);
   }
-  return fillFromHistory(invoices, person, catalog);
+  return invoices;
 }

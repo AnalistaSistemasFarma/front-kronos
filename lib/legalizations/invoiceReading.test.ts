@@ -3,7 +3,8 @@ import {
   agentContext,
   agentReadingInstruction,
   chunk,
-  fillFromHistory,
+  cityName,
+  fillGaps,
   summarizePerson,
   documentKey,
   invoiceIssues,
@@ -157,17 +158,29 @@ describe('history of the person', () => {
   it('fills only the empty cost centers and says why', () => {
     const history = summarizePerson(Array.from({ length: 10 }, () => past('8000')));
     const empty = one({}, { costCenter: '' });
-    const [filled, kept] = fillFromHistory([empty, one()], history, catalog);
+    const [filled, kept] = fillGaps([empty, one()], history, {}, catalog);
     expect(filled.lines[0]).toMatchObject({ costCenter: '8000', confidence: 'medium' });
-    expect(filled.lines[0].reason).toContain('100 % de sus legalizaciones');
+    expect(filled.lines[0].reason).toContain('la persona lo usó en el 100 %');
     expect(kept.lines[0]).toEqual(one().lines[0]);
   });
   it('asks to confirm when the person works for several areas', () => {
     const history = summarizePerson([past('8000'), past('8000'), past('1300')]);
-    expect(fillFromHistory([one({}, { costCenter: '' })], history, catalog)[0].lines[0].confidence).toBe('low');
+    expect(fillGaps([one({}, { costCenter: '' })], history, {}, catalog)[0].lines[0].confidence).toBe('low');
   });
   it('never suggests a cost center that is not active in SAP', () => {
-    const [line] = fillFromHistory([one({}, { costCenter: '' })], summarizePerson([past('0000')]), catalog)[0].lines;
+    const [line] = fillGaps([one({}, { costCenter: '' })], summarizePerson([past('0000')]), {}, catalog)[0].lines;
     expect(line.costCenter).toBe('');
+  });
+  it('completes the city, the cost center and the concept with what SAP knows of the supplier', () => {
+    const suppliers = { '900300400': { city: 'Cali', usualCostCenter: { code: '8000', share: 0.6 }, usualConcept: { code: 'B529520', share: 1 } } };
+    const nobody = summarizePerson([]);
+    const [filled] = fillGaps([one({ city: '' }, { costCenter: '', conceptCode: '' })], nobody, suppliers, catalog);
+    expect(filled.city).toBe('Cali');
+    expect(filled.lines[0]).toMatchObject({ costCenter: '8000', conceptCode: 'B529520', confidence: 'low' });
+    expect(filled.lines[0].reason).toContain('este proveedor lo usó en el 60 %');
+    expect(fillGaps([one()], nobody, suppliers, catalog)[0].city).toBe('Bogotá');
+  });
+  it('writes the city as people do', () => {
+    expect(['BOGOTA', 'SANTIAGO DE CALI', ''].map(cityName)).toEqual(['Bogotá', 'Santiago De Cali', '']);
   });
 });

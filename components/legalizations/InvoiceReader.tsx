@@ -23,6 +23,7 @@ import { readInvoicesWithAgent, shrinkPhoto, type ChatAgent } from '../../lib/le
 import {
   ACCEPTED_FILES,
   NO_HISTORY,
+  fillGaps,
   invoiceIssues,
   invoiceKey,
   isAcceptedInvoiceFile,
@@ -31,7 +32,9 @@ import {
   lineTotal,
   type InvoiceLine,
   type LegalizationCatalog,
+  type PersonHistory,
   type ReadInvoice,
+  type SupplierFacts,
 } from '../../lib/legalizations/invoiceReading';
 import { tableRowsFromInvoices } from '../../lib/legalizations/requestTable';
 import type { TableColumn, TableRow } from '../../lib/requests-general/tableField';
@@ -230,7 +233,8 @@ export default function InvoiceReader({ companyId, creditor, columns, rows, onRo
     else if (small.length > MAX_FILES - files.length) setError(`Puede agregar máximo ${MAX_FILES} archivos.`);
   };
 
-  const checkRecorded = async (list: ReadInvoice[]) => {
+  /** Looks the invoices up in SAP: which ones are already recorded, and what is known of their suppliers. */
+  const checkRecorded = async (list: ReadInvoice[]): Promise<Record<string, SupplierFacts>> => {
     const response = await fetch('/api/legalizations', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -239,6 +243,7 @@ export default function InvoiceReader({ companyId, creditor, columns, rows, onRo
     const data = response?.ok ? await response.json().catch(() => ({})) : null;
     setRecorded(data?.recorded ?? {});
     if (!data) setError('No se pudo revisar en SAP si las facturas ya están registradas.');
+    return data?.suppliers ?? {};
   };
 
   const agent = agents?.find((a) => String(a.idAgent) === agentId) ?? null;
@@ -259,13 +264,14 @@ export default function InvoiceReader({ companyId, creditor, columns, rows, onRo
             .then((r) => (r.ok ? r.json() : null))
             .catch(() => null)
         : null;
+      const person: PersonHistory = known?.history ?? NO_HISTORY;
       const result = await readInvoicesWithAgent({
-        agent, files, catalog, costCenter: costCenter ?? '', person: known?.history ?? NO_HISTORY, signal: controller.signal,
+        agent, files, catalog, costCenter: costCenter ?? '', person, signal: controller.signal,
         onProgress: (done) => setReading({ done, total: files.length }),
       });
-      setInvoices(result);
-      if (!result.length) setError(`${agent.displayName} no encontró facturas en los archivos.`);
-      else await checkRecorded(result);
+      if (!result.length) return setError(`${agent.displayName} no encontró facturas en los archivos.`);
+      const suppliers = await checkRecorded(result);
+      if (!controller.signal.aborted) setInvoices(fillGaps(result, person, suppliers, catalog));
     } catch (e) {
       if (!controller.signal.aborted) setError((e as Error).message || 'No se pudieron leer las facturas.');
     } finally {

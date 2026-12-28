@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSessionUser } from '../../../lib/chat/http';
-import { nitDigits, documentKey } from '../../../lib/legalizations/invoiceReading';
+import { nitDigits } from '../../../lib/legalizations/invoiceReading';
 import {
-  findRecordedInvoices,
+  lookUpInvoices,
   getLegalizationCompanies,
   loginLegalizationCompany,
   readCatalog,
@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-/** Which of these invoices are already in a legalization. */
+/** Which of these invoices are already in a legalization, and what SAP knows of their suppliers. */
 export async function POST(request: NextRequest) {
   const user = await resolveSessionUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -66,11 +66,11 @@ export async function POST(request: NextRequest) {
         supplierNit: nitDigits(x?.supplierNit).slice(0, 20),
         documentNumber: String(x?.documentNumber ?? '').slice(0, 100),
       }))
-      .filter((x) => x.supplierNit && documentKey(x.documentNumber));
-    if (!refs.length) return NextResponse.json({ recorded: {} }, { headers: NO_STORE });
+      .filter((x) => x.supplierNit);
+    if (!refs.length) return NextResponse.json({ recorded: {}, suppliers: {} }, { headers: NO_STORE });
     const sap = await loginLegalizationCompany(company);
     try {
-      return NextResponse.json({ recorded: await findRecordedInvoices(sap, refs) }, { headers: NO_STORE });
+      return NextResponse.json(await lookUpInvoices(sap, refs), { headers: NO_STORE });
     } finally {
       await sapLogout(sap);
     }

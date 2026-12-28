@@ -4,6 +4,7 @@ import type { CompanySapEndpoint } from '../invoices/access';
 import { sapGet, sapGetAll, sapLogin, sapPost, type SapSession } from '../sap/serviceLayer';
 import {
   chunk,
+  cityName,
   codeKey,
   documentKey,
   nitDigits,
@@ -11,6 +12,8 @@ import {
   summarizePerson,
   NO_HISTORY,
   type PersonHistory,
+  type SupplierFacts,
+  usualOf,
   type LegalizationCatalog,
 } from './invoiceReading';
 
@@ -129,20 +132,41 @@ export interface InvoiceRef {
   documentNumber: string;
 }
 
-/** Legalization that already has each invoice, by invoiceKey. Cancelled ones do not count. */
-export async function findRecordedInvoices(sap: SapSession, refs: InvoiceRef[]): Promise<Record<string, string>> {
+/** City of the supplier in its SAP record. */
+async function readCity(sap: SapSession, nit: string): Promise<string> {
+  const rows = await sapGetAll<Row>(
+    sap,
+    `BusinessPartners?$select=CardCode,City&$filter=CardType eq 'cSupplier' and (CardCode eq '${nit}' or startswith(FederalTaxID,'${nit}'))&$orderby=CardCode asc`,
+    { cap: 20 }
+  );
+  const own = rows.find((r) => str(r.CardCode) === nit) ?? rows[0];
+  return cityName(str(own?.City));
+}
+
+/**
+ * For each invoice, the legalization that already has it (by invoiceKey; cancelled ones do not count) and, for each
+ * supplier, what SAP knows to complete the line.
+ */
+export async function lookUpInvoices(sap: SapSession, refs: InvoiceRef[]): Promise<{ recorded: Record<string, string>; suppliers: Record<string, SupplierFacts> }> {
   const wanted = new Set(refs.map((r) => `${r.supplierNit}|${documentKey(r.documentNumber)}`));
   const found = new Map<string, string[]>();
+  const suppliers: Record<string, SupplierFacts> = {};
   for (const nit of new Set(refs.map((r) => r.supplierNit))) {
     const rows = await sapGetAll<Row>(
       sap,
-      `U_HBT_LEGDET?$select=Code,U_IdDocumento,U_CodeLegEnc&$filter=U_CardCode eq '${nit}'&$orderby=Code desc`,
+      `U_HBT_LEGDET?$select=Code,U_IdDocumento,U_CodeLegEnc,U_CodeConcepto,U_ProfitCode&$filter=U_CardCode eq '${nit}'&$orderby=Code desc`,
       { cap: 2000 }
     );
     for (const r of rows) {
       const key = `${nit}|${documentKey(r.U_IdDocumento)}`; // english-check-ignore: SAP field name
       if (wanted.has(key)) found.set(key, [...new Set([...(found.get(key) ?? []), str(r.U_CodeLegEnc)])]);
     }
+    const recent = rows.slice(0, 30);
+    suppliers[nit] = {
+      city: await readCity(sap, nit),
+      usualCostCenter: usualOf(recent.map((r) => str(r.U_ProfitCode))),
+      usualConcept: usualOf(recent.map((r) => str(r.U_CodeConcepto))),
+    };
   }
   const recorded: Record<string, string> = {};
   for (const [key, codes] of found) {
@@ -155,5 +179,5 @@ export async function findRecordedInvoices(sap: SapSession, refs: InvoiceRef[]):
       }
     }
   }
-  return recorded;
+  return { recorded, suppliers };
 }

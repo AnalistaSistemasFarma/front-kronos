@@ -18,7 +18,7 @@ const CATALOG = {
 };
 const ANSWER = {
   invoices: [{
-    fileName: 'cafe.pdf', readable: true, supplierNit: '900300400', supplierName: 'CAFE DEMO', documentNumber: 'CEM-1641', issueDate: '2026-12-07', buyerNit: '800100200', city: 'Medellín', total: 11900, note: '',
+    fileName: 'cafe.pdf', readable: true, supplierNit: '900300400', supplierName: 'CAFE DEMO', documentNumber: 'CEM-1641', issueDate: '2026-12-07', buyerNit: '800100200', city: '', total: 11900, note: '',
     lines: [{ description: 'Alimentos', conceptCode: 'B1', taxCode: 'IV19_CP', costCenter: '', base: 10000, tax: 1900, confidence: 'high', reason: '' }],
   }],
 };
@@ -28,7 +28,7 @@ async function mock(page: Page, pilot: boolean) {
     r.fulfill({ json: [{ id: 30, field_label: 'Tabla Legalizaciones', field_type: 'table', required: true, conditions: [], options: [], config_json: CONFIG }, { id: 32, field_label: 'Acreedor', field_type: 'sap_business_partners', required: true, conditions: [], options: [] }, { id: 31, field_label: 'Valor a Pagar', field_type: 'money', required: true, conditions: [], options: [] }] }));
   await page.route(/\/api\/requests-general\/process-files/, (r) => r.fulfill({ json: [] }));
   await page.route(/\/api\/legalizations/, (r) => {
-    if (r.request().method() === 'POST') return r.fulfill({ json: { recorded: {} } });
+    if (r.request().method() === 'POST') return r.fulfill({ json: { recorded: {}, suppliers: { '900300400': { city: 'Medellín', usualCostCenter: null, usualConcept: null } } } });
     const params = new URL(r.request().url()).searchParams;
     if (params.has('person')) return r.fulfill({ json: { history: { habits: [], usualCostCenter: params.get('person') === 'P900' ? { code: '8000', share: 1 } : null } } });
     const catalog = params.has('companyId');
@@ -96,7 +96,7 @@ test.describe('invoice reader in the payment request', () => {
       await root.getByRole('button', { name: name === 'phone' ? 'Crear solicitud' : 'Crear Solicitud' }).click();
       await expect.poll(() => sent.uploads.length).toBe(1);
       expect(sent.uploads[0].name).toBe('cafe.pdf');
-      expect(JSON.stringify(sent.creations[0])).toMatch(/CEM-1641.*52950001.*IV19_CP.*8000/);
+      expect(JSON.stringify(sent.creations[0])).toMatch(/Medellín.*CEM-1641.*52950001.*IV19_CP.*8000/);
     });
   }
 
