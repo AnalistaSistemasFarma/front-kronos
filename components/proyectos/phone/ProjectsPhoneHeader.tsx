@@ -3,6 +3,7 @@
 import { Menu } from '@mantine/core';
 import {
   IconBrandGithub,
+  IconChecks,
   IconFileSpreadsheet,
   IconFileTypePdf,
   IconFilter,
@@ -27,6 +28,7 @@ export default function ProjectsPhoneHeader({
   hasPortfolio,
   onRepositories,
   onSettings,
+  onMarkAllRead,
   canCreate,
   onCreate,
 }: {
@@ -44,10 +46,12 @@ export default function ProjectsPhoneHeader({
   /** Undefined when the person may not use the tool. */
   onRepositories?: () => void;
   onSettings?: () => void;
+  /** Undefined when there is nothing unread. */
+  onMarkAllRead?: () => void;
   canCreate: boolean;
   onCreate: () => void;
 }) {
-  const hasOptions = hasPortfolio || onRepositories !== undefined || onSettings !== undefined;
+  const hasOptions = hasPortfolio || onRepositories !== undefined || onSettings !== undefined || onMarkAllRead !== undefined;
 
   return (
     <PhoneScreenHeader
@@ -65,6 +69,11 @@ export default function ProjectsPhoneHeader({
       options={
         hasOptions && (
           <>
+          {onMarkAllRead && (
+            <Menu.Item leftSection={<IconChecks size={20} aria-hidden />} onClick={onMarkAllRead} data-testid='projects-mark-all-read'>
+              Marcar todo como leído
+            </Menu.Item>
+          )}
           {hasPortfolio && (
             <>
               <Menu.Item leftSection={<IconFilter size={20} aria-hidden />} onClick={onOpenFilters} data-testid='portafolio-ver-filtros'>
@@ -85,7 +94,7 @@ export default function ProjectsPhoneHeader({
               </Menu.Item>
             </>
           )}
-          {hasPortfolio && (onRepositories || onSettings) && <Menu.Divider />}
+          {(hasPortfolio || onMarkAllRead) && (onRepositories || onSettings) && <Menu.Divider />}
           {onRepositories && (
             <Menu.Item leftSection={<IconBrandGithub size={20} aria-hidden />} onClick={onRepositories} data-testid='proyectos-repositorios'>
               Repositorios

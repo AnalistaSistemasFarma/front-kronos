@@ -6,7 +6,7 @@ import { IconChevronDown } from '@tabler/icons-react';
 import css from './phoneScreen.module.css';
 
 /** Without `onToggle` the group is always open (while searching). */
-export default function PhoneGroup({ title, count, open, onToggle, testId, children }: { title: string; count?: string; open: boolean; onToggle?: () => void; testId: string; children: ReactNode }) {
+export default function PhoneGroup({ title, count, signals, open, onToggle, testId, children }: { title: string; count?: string; /** What happens inside, shown while collapsed. */ signals?: ReactNode; open: boolean; onToggle?: () => void; testId: string; children: ReactNode }) {
   const id = useId();
   if (!onToggle) {
     return (
@@ -24,6 +24,7 @@ export default function PhoneGroup({ title, count, open, onToggle, testId, child
         <UnstyledButton className={css.groupToggle} onClick={onToggle} aria-expanded={open} aria-controls={id}>
           <span>{title}</span>
           {count && <span className={css.count}>{count}</span>}
+          {!open && signals}
           <IconChevronDown size={20} stroke={1.8} className={css.chevron} aria-hidden />
         </UnstyledButton>
       </h2>
