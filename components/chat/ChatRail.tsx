@@ -35,6 +35,7 @@ import {
 } from '@tabler/icons-react';
 import AgentAvatar from './AgentAvatar';
 import PhoneTab from '../layout/PhoneTab';
+import { PHONE_TAB_ORDER } from '../../lib/navigation/phoneTabBar';
 import dynamic from 'next/dynamic';
 
 // El panel (hilo, editor, voz, markdown) solo se descarga al abrir un asistente: la barra
@@ -51,6 +52,7 @@ function preloadFloatingPanel(): void {
   });
 }
 import type { FloatingConversation } from './AgentChatPanel';
+import { pickPersonalAgent } from '../../lib/chat/personal-agent';
 import { DOCKED_CHAT_OPENED_EVENT, offerAgentToDockedChat } from '../../lib/chat/docked-chat';
 import { precargarHiloDeAgente as preloadAgentThread } from './useChatConversation';
 import { useChatOverview } from './useChatOverview';
@@ -726,17 +728,57 @@ export default function ChatRail({
   );
 
   const unreadLabel = formatUnread(pendientes);
+  // Phone bar: the person's assistant has its own button, and its unread messages count there only.
+  const personalAgent = useMemo(
+    () => pickPersonalAgent(overview.agents, pins.pins, (id) => overview.conversationByAgent.get(id)?.lastMessageAt ?? null),
+    [overview.agents, overview.conversationByAgent, pins.pins]
+  );
+  const personalItem = personalAgent && items.find((item) => item.key === agentKey(personalAgent.idAgent));
+  const personalActive = Boolean(personalItem) && activeKey === personalItem?.key;
+  const chatUnread = pendientes - (personalItem?.unread ?? 0);
   const tab = tabSlot && visible && (
-    <PhoneTab
-      slot={tabSlot}
-      order={1}
-      href='/process/chat'
-      icon={IconMessages}
-      label='Chat'
-      badge={unreadLabel}
-      active={pathname.startsWith('/process/chat')}
-      ariaLabel={pendientes > 0 ? `Chat, ${pendientes} sin leer` : 'Chat'}
-    />
+    <>
+      <PhoneTab
+        slot={tabSlot}
+        order={PHONE_TAB_ORDER.chat}
+        href='/process/chat'
+        icon={IconMessages}
+        label='Chat'
+        badge={formatUnread(chatUnread)}
+        active={pathname.startsWith('/process/chat') && !personalActive}
+        ariaLabel={chatUnread > 0 ? `Chat, ${chatUnread} sin leer` : 'Chat'}
+      />
+      {personalAgent && personalItem && (
+        <PhoneTab
+          slot={tabSlot}
+          order={PHONE_TAB_ORDER.agent}
+          href={railItemHref(personalItem)}
+          avatar={
+            <AgentAvatar
+              code={personalAgent.code}
+              displayName={personalAgent.displayName}
+              avatarUrl={personalAgent.avatarUrl}
+              avatarVersion={personalAgent.avatarVersion}
+              status={overview.statusByAgent.get(personalAgent.idAgent) ?? null}
+              working={personalAgent.busy}
+              size={40}
+              showStatus={false}
+              withTooltip={false}
+            />
+          }
+          label={personalAgent.displayName}
+          badge={formatUnread(personalItem.unread)}
+          active={personalActive}
+          ariaLabel={`Hablar con ${personalAgent.displayName}${personalItem.unread > 0 ? `, ${personalItem.unread} sin leer` : ''}`}
+          testId='phone-agent-tab'
+          onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+            event.preventDefault();
+            onOpen(personalItem);
+          }}
+        />
+      )}
+    </>
   );
 
   if (!visible || !hayChats) return tab || null;
