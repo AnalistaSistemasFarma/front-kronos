@@ -14,6 +14,10 @@ import {
 } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import type { OrionDraftState } from '../../lib/orion/types';
+import PhoneFileButton from '../attachments/PhoneFileButton';
+import ViewOnlyAttachmentButton from '../request-general/attachments/ViewOnlyAttachmentButton';
+import { requestFileViewUrl } from '../../lib/attachments/requestFileView';
+import { usePhoneScreen } from '../../hooks/usePhoneScreen';
 import {
   ORION_DRAFT_STATUS_COLOR,
   ORION_DRAFT_STATUS_LABEL,
@@ -44,6 +48,8 @@ type Props = {
   requesterName?: string | null;
   /** Descarga directa del adjunto (antes de iniciar la preparación). */
   openUrl?: string | null;
+  /** Request of a restricted flow: on phones there is no download, only the notice. */
+  viewOnly?: boolean;
   canDeleteAttachment?: boolean;
   onDeleteAttachment?: (fileId: string, fileName?: string | null) => void | Promise<void>;
   /** Botón para borrar adjuntos de prueba (solo testing/local; lo arma la página). */
@@ -155,7 +161,9 @@ export default function OrionDraftTableRow({
   testDeleteSlot,
   autoOpenReview = false,
   onConverted,
+  viewOnly = false,
 }: Props) {
+  const phone = usePhoneScreen();
   const [info, setInfo] = useState<DraftInfo | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -505,6 +513,10 @@ export default function OrionDraftTableRow({
                 label={`Descargar Word ${draft.versionLabel}`}
                 href={`${API}/file?${new URLSearchParams({ requestId: String(requestId), fileId }).toString()}`}
               />
+            ) : !draft && phone && viewOnly ? (
+              <ViewOnlyAttachmentButton fileName={fileName} src='' />
+            ) : !draft && phone && requestFileViewUrl(openUrl) ? (
+              <PhoneFileButton label='Abrir' fileName={fileName} downloadUrl={openUrl!} />
             ) : !draft && openUrl ? (
               <RowAction icon={<IconFile size={15} stroke={1.6} />} label='Abrir / descargar' href={openUrl} />
             ) : null}

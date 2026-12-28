@@ -137,6 +137,8 @@ import OrionSignaturePanel from '../../../../../components/orion/OrionSignatureP
 import { OrionSignatureProvider } from '../../../../../components/orion/OrionSignatureContext';
 import OrionAttachmentTableRow from '../../../../../components/orion/OrionAttachmentTableRow';
 import ViewOnlineButton from '../../../../../components/orion/ViewOnlineButton';
+import PhoneFileButton from '../../../../../components/attachments/PhoneFileButton';
+import { requestFileViewUrl } from '../../../../../lib/attachments/requestFileView';
 import OrionDraftTableRow from '../../../../../components/orion/OrionDraftTableRow';
 import { nestDraftPdfRows } from '../../../../../lib/orion/attachmentNesting';
 import { isWordDraftFileName } from '../../../../../lib/orion/draftState';
@@ -1961,6 +1963,12 @@ function ViewRequestPage() {
                       fileName={file.name}
                       src={buildSynerLinkAttachmentFileUrl({ requestId: relatedId, fileId: String(file.id) })}
                     />
+                  ) : phone ? (
+                    <PhoneFileButton
+                      fileName={file.name}
+                      downloadUrl={buildSynerLinkAttachmentFileUrl({ requestId: relatedId, fileId: String(file.id), download: true })}
+                      sizeBytes={file.size ?? null}
+                    />
                   ) : (
                     <Tooltip label='Ver / Descargar' withArrow>
                       <ActionIcon
@@ -3053,6 +3061,7 @@ function ViewRequestPage() {
                                   ) : null
                                 }
                                 nestedUnderWord={nested}
+                                viewOnly={viewOnlyAttachments}
                                 forceSignerUi={(() => {
                                   const me = currentUserEmailNorm;
                                   if (!me) return false;
@@ -3103,6 +3112,7 @@ function ViewRequestPage() {
                                 processName={request?.process || request?.category || null}
                                 requesterName={request?.requester || null}
                                 openUrl={openUrl}
+                                viewOnly={viewOnlyAttachments}
                                 canDeleteAttachment={canDeleteAttachments}
                                 onDeleteAttachment={requestDeleteAttachment}
                                 testDeleteSlot={
@@ -3249,6 +3259,8 @@ function ViewRequestPage() {
                                     <Group gap={6} wrap='nowrap'>
                                     {viewOnlyAttachments ? (
                                       <ViewOnlyAttachmentButton fileName={file.name} src={buildSynerLinkAttachmentFileUrl({ requestId: request.id, fileId })} />
+                                    ) : phone && requestFileViewUrl(openUrl) ? (
+                                      <PhoneFileButton label='Abrir' fileName={file.name} downloadUrl={openUrl} sizeBytes={file.size ?? null} />
                                     ) : (
                                     <>
       {file.webUrl ? (

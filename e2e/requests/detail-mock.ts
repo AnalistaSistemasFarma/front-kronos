@@ -24,6 +24,10 @@ export type DetailOptions = {
   subject?: string;
   extraQuery?: string;
   nav?: boolean;
+  files?: { id: string; name: string; size: number; webUrl?: string }[];
+  viewOnly?: boolean;
+  /** Answer of the file route, by file id. */
+  fileAnswer?: (query: URLSearchParams) => { contentType: string; body: Buffer | string; status?: number };
 };
 export type Call = { method: string; url: string; body: unknown };
 
@@ -223,7 +227,8 @@ export async function openDetail(page: Page, target: 'request' | 'task' | 'board
       if (p.endsWith('/requests-general/notes')) return json(state.notes);
       if (p.endsWith('/view-tasks_request-general')) return json(tasks());
       if (p.endsWith('/request-form-values')) return json(formValues);
-      if (p.endsWith('/list-attachments')) return json({ files: url.searchParams.get('requestId') === String(REQUEST_ID) ? [PDF, DOC] : [], viewOnly: role === 'viewer' });
+      if (p.endsWith('/list-attachments')) return json({ files: url.searchParams.get('requestId') === String(REQUEST_ID) ? (options.files ?? [PDF, DOC]) : [], viewOnly: options.viewOnly ?? role === 'viewer' });
+      if (p.endsWith('/attachment-file') && options.fileAnswer) return r.fulfill(options.fileAnswer(url.searchParams));
       if (p.endsWith('/attachment-permissions')) return json({ canDeleteAttachments: role === 'owner' });
       if (p.endsWith('/users-emails')) return json({ users: [ME, OSCAR, LINA].map((u) => ({ ...u, email: `${u.id}@example.com` })) });
       if (p.endsWith('/flow-progress')) return json({ flows: { [REQUEST_ID]: flow() } });
