@@ -1,5 +1,5 @@
 import type { TableColumn, TableRow } from '../requests-general/tableField';
-import { codeKey, lineTotal, type InvoiceLine, type LegalizationCatalog, type ReadInvoice } from './invoiceReading';
+import { codeKey, lineTotal, sameNit, type InvoiceLine, type LegalizationCatalog, type ReadInvoice } from './invoiceReading';
 
 /** Bridge between the invoices read by the agent and the legalization table of the payment request. PURE. */
 
@@ -13,47 +13,59 @@ export function isLegalizationTable(label: string, columns: TableColumn[]): bool
 }
 
 type Cell = string | number;
+type Entry = { matches: (name: string) => boolean; value: Cell; /** How it reads in the remarks when the table has no column for it. */ remark?: string };
 
-/** What the table has no column for goes in the remarks, so accounting sees it without changing the form. */
-function remarks(invoice: ReadInvoice, line: InvoiceLine, catalog: LegalizationCatalog): string {
+const named = (...names: string[]) => (name: string) => names.includes(name);
+const withName = (code: string, name: string | undefined) => (code && name ? `${code} - ${name}` : code);
+
+function entriesOf(invoice: ReadInvoice, line: InvoiceLine, catalog: LegalizationCatalog): Entry[] {
   const concept = catalog.concepts.find((c) => c.code === line.conceptCode);
+  const tax = catalog.taxCodes.find((t) => t.code === line.taxCode);
+  const total = Math.round(lineTotal(line));
+  const base = Math.round(line.base);
   return [
-    invoice.documentNumber && `Factura ${invoice.documentNumber}`,
-    invoice.issueDate && `fecha ${invoice.issueDate}`,
-    `base ${Math.round(line.base)}`,
-    `impuesto ${codeKey(line.taxCode) || 'sin código'} ${Math.round(line.tax)}`,
-    concept && `concepto ${concept.code}`,
-    concept?.account && `cuenta ${concept.account}`,
-    line.costCenter && `centro de costo ${line.costCenter}`,
-  ].filter(Boolean).join('; ');
+    { matches: named('numero de factura', 'factura'), value: invoice.documentNumber, remark: 'Factura' },
+    { matches: named('fecha', 'fecha de factura', 'fecha factura'), value: invoice.issueDate, remark: 'fecha' },
+    { matches: named('nit'), value: invoice.supplierNit },
+    { matches: named('nombre del tercero'), value: invoice.supplierName },
+    { matches: named('concepto'), value: withName(concept?.code ?? '', concept?.name) },
+    { matches: named('cuenta', 'cuenta contable'), value: concept?.account ?? '', remark: 'cuenta' },
+    { matches: named('centro de costo'), value: line.costCenter, remark: 'centro de costo' },
+    { matches: named('base'), value: base, remark: 'base' },
+    { matches: named('impuesto'), value: withName(codeKey(line.taxCode), tax?.name), remark: 'impuesto' },
+    // Base, tax and total are rounded so that they always add up.
+    { matches: named('valor impuesto', 'valor del impuesto'), value: total - base, remark: 'valor del impuesto' },
+    { matches: named('valor', 'valor total'), value: total },
+    { matches: named('ciudad'), value: invoice.city },
+  ];
 }
 
-function cells(invoice: ReadInvoice, line: InvoiceLine, catalog: LegalizationCatalog): [test: (name: string) => boolean, value: Cell][] {
+/** What the invoice was for, who it was billed to when it is not the company, and the data without a column. */
+function remarks(invoice: ReadInvoice, line: InvoiceLine, catalog: LegalizationCatalog, missing: Entry[]): string {
+  const otherBuyer = catalog.companyNit && !sameNit(invoice.buyerNit, catalog.companyNit);
   return [
-    [(n) => n === 'fecha', invoice.issueDate],
-    [(n) => n === 'nit', invoice.supplierNit],
-    [(n) => n === 'nombre del tercero', invoice.supplierName],
-    [(n) => n === 'concepto', catalog.concepts.find((c) => c.code === line.conceptCode)?.name ?? ''],
-    [(n) => n === 'ciudad', invoice.city],
-    [(n) => n === 'valor', Math.round(lineTotal(line))],
-    [(n) => n.startsWith('observacion'), remarks(invoice, line, catalog)],
-  ];
+    line.description,
+    otherBuyer && (invoice.buyerNit ? `REVISAR: facturada al NIT ${invoice.buyerNit}, no a ${catalog.companyName}` : `REVISAR: no aparece a nombre de ${catalog.companyName}`),
+    ...missing.filter((e) => e.remark && e.value !== '').map((e) => `${e.remark} ${e.value}`),
+  ].filter(Boolean).join('; ');
 }
 
 /** One row for each tax of each invoice. A value that does not fit the type of its column is left for the person. */
 export function tableRowsFromInvoices(invoices: ReadInvoice[], columns: TableColumn[], catalog: LegalizationCatalog): TableRow[] {
   return invoices.flatMap((invoice) =>
     invoice.lines.map((line) => {
-      const values = cells(invoice, line, catalog);
+      const entries = entriesOf(invoice, line, catalog);
+      const names = columns.map((c) => plain(c.label));
+      const missing = entries.filter((e) => !names.some(e.matches));
       const row: TableRow = {};
-      for (const column of columns) {
-        const value = values.find(([test]) => test(plain(column.label)))?.[1];
-        if (value === undefined || value === '') continue;
+      columns.forEach((column, i) => {
+        const value = names[i].startsWith('observacion') ? remarks(invoice, line, catalog, missing) : entries.find((e) => e.matches(names[i]))?.value;
+        if (value === undefined || value === '') return;
         const numeric = column.type === 'money' || column.type === 'number';
-        if (numeric && typeof value !== 'number') continue;
-        if (!numeric && column.type !== 'text' && column.type !== 'date') continue;
+        if (numeric && typeof value !== 'number') return;
+        if (!numeric && column.type !== 'text' && column.type !== 'date') return;
         row[column.key] = numeric ? value : String(value);
-      }
+      });
       return row;
     })
   );
