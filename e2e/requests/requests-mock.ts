@@ -46,7 +46,7 @@ export const FLOW = {
   currentStarted: true,
 };
 
-export type MockOptions = { dark?: boolean; palette?: string; requests?: ReturnType<typeof request>[]; query?: string; failList?: boolean; extra?: () => Promise<void> };
+export type MockOptions = { dark?: boolean; palette?: string; requests?: (ReturnType<typeof request> & { id_category?: number })[]; query?: string; failList?: boolean; extra?: () => Promise<void> };
 
 export async function openRequests(page: Page, { dark = false, palette = 'gss', requests = [], query = '', failList = false, extra }: MockOptions = {}) {
   const state = { failList, exports: 0 };
