@@ -60,20 +60,22 @@ test.describe('phone', () => {
     await shotDetail(page, 'detail-task-dark');
   });
 
-  for (const target of ['request', 'task'] as const) {
-    test(`person who must authorize goes to the item in Autorizaciones (${target})`, async ({ page }) => {
-      const { calls } = await openDetail(page, target, { role: 'assignee', taskStatus: 4, authorization: true, kind: 'payment', dark: true });
-      await expect(position(page)).toContainText('Le toca autorizar');
-      await expect(primary(page)).toHaveText('Ir a autorizar');
-      await expect(page.getByTestId('request-facts')).toContainText('$ 48.250.000');
-      await expect(page.getByText('Fecha estimada de pago')).toBeVisible();
-      await shotDetail(page, `detail-authorize-${target}-dark`);
-      await primary(page).click();
-      await expect(page).toHaveURL(/\/process\/authorization/);
-      await expect(page.getByLabel('ID Solicitud')).toHaveValue(String(REQUEST_ID));
-      expect(calls).toEqual([]);
-    });
-  }
+  test('payment to authorize: the amount and the date on the first screen', async ({ page }) => {
+    await openDetail(page, 'request', { role: 'assignee', taskStatus: 4, authorization: true, kind: 'payment', dark: true });
+    await expect(position(page)).toContainText('Le toca autorizar');
+    await expect(position(page)).toContainText('Desde el 22 dic');
+    await expect(page.getByTestId('request-facts').getByText('$ 48.250.000')).toBeInViewport();
+    await expect(page.getByText('Fecha estimada de pago')).toBeInViewport();
+  });
+
+  test('a signature opens the item in Autorizaciones', async ({ page }) => {
+    const { calls } = await openDetail(page, 'request', { role: 'assignee', taskStatus: 4, authorization: true, authorizationKind: 'signature' });
+    await expect(primary(page)).toHaveText('Ir a autorizar');
+    await primary(page).click();
+    await expect(page).toHaveURL(/\/process\/authorization/);
+    await expect(page.getByLabel('ID Solicitud')).toHaveValue(String(REQUEST_ID));
+    expect(calls).toEqual([]);
+  });
 
   test('returned: the reason first, and reopening', async ({ page }) => {
     await openDetail(page, 'request', { status: 7, dark: true });

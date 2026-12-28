@@ -77,6 +77,7 @@ import {
 import Link from 'next/link';
 import RequestDetailPhone from '../../../../../components/request-general/phone/RequestDetailPhone';
 import RequestFacts, { Fact } from '../../../../../components/request-general/phone/RequestFacts';
+import { useAuthorizationDecision } from '../../../../../components/request-general/phone/useAuthorizationDecision';
 import { authorizationHref, usePendingAuthorization } from '../../../../../components/request-general/phone/useRequestTurn';
 import { useRequestFlows } from '../../../../../components/request-general/RequestFlow';
 import { arrivalOf, positionOf, returnNoteOf, shortMoment, type DetailPosition, type DetailTurn } from '../../../../../lib/requests-general/requestDetail';
@@ -182,6 +183,8 @@ interface Request {
   linked_requests_json?: string | null;
   linked_request_id?: number | null;
   linked_request_status?: number | null;
+  /** The task is an open authorization of the signed-in person (decided by the server). */
+  isMyOpenAuthorization?: boolean;
 }
 
 interface Option {
@@ -267,6 +270,8 @@ function getFolderFileUrl(file: FolderFile): string | null {
 
 function ViewRequestPage() {
   const phone = usePhoneScreen();
+  /** Another value reads the request again, after deciding on an authorization. */
+  const [version, setVersion] = useState(0);
   const searchParams = useSearchParams();
   const router = useRouter();
   const id = searchParams.get('id');
@@ -433,7 +438,7 @@ function ViewRequestPage() {
     };
 
     void loadTask();
-  }, [id, requestIdParam, from, orionFileIdParam, router]);
+  }, [id, requestIdParam, from, orionFileIdParam, router, version]);
 
   useEffect(() => {
     if (request) {
@@ -459,7 +464,7 @@ function ViewRequestPage() {
     }
     // Por id y no por el objeto: `request` se asigna dos veces al abrir (sessionStorage y API)
     // y otra vez al guardar; antes cada vez se repetían notas, OneDrive, tareas y permisos.
-  }, [request?.id_request_general]);
+  }, [request?.id_request_general, version]);
 
   useEffect(() => {
     if (notesViewportRef.current) {
@@ -828,8 +833,18 @@ function ViewRequestPage() {
   // Phone: the steps of the request, and the authorization that waits for this person.
   const phoneRequestId = phone && request?.id_request_general ? Number(request.id_request_general) : null;
   const phoneIds = useMemo(() => (phoneRequestId ? [phoneRequestId] : []), [phoneRequestId]);
-  const { flows: requestFlows } = useRequestFlows(phoneIds);
-  const pendingAuthorization = usePendingAuthorization(phoneRequestId, ![2, 3].includes(Number(request?.id_status)));
+  const { flows: requestFlows } = useRequestFlows(phoneIds, version);
+  const pendingAuthorization = usePendingAuthorization(phoneRequestId, ![2, 3].includes(Number(request?.id_status)), version);
+
+  const decidesHere =
+    pendingAuthorization?.plain &&
+    pendingAuthorization.taskId === Number(request?.id) &&
+    (pendingAuthorization.shared || request?.isMyOpenAuthorization === true);
+  const authorizationDecision = useAuthorizationDecision({
+    row: decidesHere && request ? { id: pendingAuthorization.taskId, id_request_general: Number(request.id_request_general), subject: request.subject_request, company: request.company } : null,
+    userId: userId == null ? null : String(userId),
+    onDone: () => setVersion((value) => value + 1),
+  });
 
   const startEditingField = (fv: (typeof requestFormValues)[number]) => {
     if (fv.id_form_field == null) return;
@@ -2707,6 +2722,7 @@ function ViewRequestPage() {
     return (
       <OrionSignatureProvider>
         <RequestDetailPhone
+          key={version}
           requestId={Number(request.id_request_general)}
           nav={{ kind: 'task', id: Number(request.id) }}
           company={request.company}
@@ -2721,8 +2737,9 @@ function ViewRequestPage() {
                 : null
           }
           alerts={
-            (updateMessage && !isEditing) || linkedBlock ? (
+            (updateMessage && !isEditing) || linkedBlock || authorizationDecision.problem ? (
               <>
+                {authorizationDecision.problem}
                 {!isEditing && updateAlert}
                 {linkedBlock}
               </>
@@ -2825,8 +2842,10 @@ function ViewRequestPage() {
                     : { label: 'Crear solicitud del flujo', onClick: createLinked }
                   : { label: Number(request.id_status) === 1 ? 'Resolver tarea' : 'Editar tarea', onClick: handleStartEditing }
           }
+          decision={authorizationDecision.actions}
           canAttach={!isRequestCaseClosed()}
         />
+        {authorizationDecision.dialogs}
         {dialogs}
       </OrionSignatureProvider>
     );
