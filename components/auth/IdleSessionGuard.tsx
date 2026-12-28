@@ -22,6 +22,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { getCsrfToken, signOut, useSession } from 'next-auth/react';
 import { closeMailCache } from '../../lib/correo/mailClientCache';
+import { clearRequestDrafts } from '../../lib/requests-general/requestDraft';
 import { Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { IconClockPause } from '@tabler/icons-react';
 import { ACTIVITY_HEARTBEAT_MS, type SessionExpiryReason } from '@/lib/auth/account-security/session-policy';
@@ -110,6 +111,7 @@ export default function IdleSessionGuard() {
       }
     }
     closeMailCache();
+    clearRequestDrafts();
     // A meeting being recorded is closed first, while the session can still upload its audio.
     void finishMeetingRecordingForLogout().then(() => signOut({ callbackUrl: `/login?reason=${reason}` }));
   }, []);

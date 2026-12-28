@@ -46,9 +46,9 @@ export const FLOW = {
   currentStarted: true,
 };
 
-export type MockOptions = { dark?: boolean; palette?: string; requests?: ReturnType<typeof request>[]; query?: string; failList?: boolean };
+export type MockOptions = { dark?: boolean; palette?: string; requests?: ReturnType<typeof request>[]; query?: string; failList?: boolean; extra?: () => Promise<void> };
 
-export async function openRequests(page: Page, { dark = false, palette = 'gss', requests = [], query = '', failList = false }: MockOptions = {}) {
+export async function openRequests(page: Page, { dark = false, palette = 'gss', requests = [], query = '', failList = false, extra }: MockOptions = {}) {
   const state = { failList, exports: 0 };
   const theme = { colorScheme: dark ? 'dark' : 'light', themePalette: palette };
   await page.addInitScript((t) => {
@@ -74,6 +74,8 @@ export async function openRequests(page: Page, { dark = false, palette = 'gss', 
     return r.fulfill({ json: requests.map((x) => ({ id: x.id * 10, id_request_general: x.id, task: 'Revisión', id_status: 2, status_task: 'Resuelto' })) });
   });
   await page.route(/\/api\/requests-general\/consult-request/, (r) => r.fulfill({ json: { companies: COMPANIES, categories: [], processCategories: [], assignedUsers: [] } }));
+  // Later routes win, so a test can replace any of the above.
+  await extra?.();
   await page.goto(`/process/request-general/create-request${query}`);
   await page.addStyleTag({ content: 'nextjs-portal { display: none; }' });
   return state;

@@ -1,0 +1,192 @@
+{
+  "simple process": {
+    "creations": [
+      {
+        "company": "3",
+        "subject": "  Concepto sobre arriendo ",
+        "descripcion": "Necesito un concepto.\nEs para la sede norte. ",
+        "category": 11,
+        "process": 101,
+        "createdby": "u-yo",
+        "url": "https://example.com/a?b=1",
+        "originTaskId": null,
+        "formValues": []
+      }
+    ],
+    "uploads": [
+      {
+        "requestId": "4821",
+        "storagePath": "SG",
+        "entityType": "Request",
+        "name": "soporte ñ.pdf"
+      }
+    ],
+    "sapsend": [
+      {
+        "id": 4821
+      }
+    ]
+  },
+  "fields that depend on others, and required documents": {
+    "creations": [
+      {
+        "company": "3",
+        "subject": "Contrato de aseo",
+        "descripcion": "Renovar el contrato de aseo.",
+        "category": 11,
+        "process": 102,
+        "createdby": "u-yo",
+        "url": "",
+        "originTaskId": null,
+        "formValues": [
+          {
+            "id_field": 1,
+            "id_option": 52
+          },
+          {
+            "id_field": 2,
+            "value_text": "C-2025-014"
+          },
+          {
+            "id_field": 4,
+            "value_text": "48000000"
+          },
+          {
+            "id_field": 5,
+            "value_text": "2027-02-01"
+          },
+          {
+            "id_field": 6,
+            "value_text": "Sí"
+          },
+          {
+            "id_field": 7,
+            "value_text": "12"
+          },
+          {
+            "id_field": 8,
+            "value_text": "https://example.com/carpeta"
+          }
+        ]
+      }
+    ],
+    "uploads": [
+      {
+        "requestId": "4821",
+        "storagePath": "SG",
+        "entityType": "Request",
+        "name": "Borrador del contrato - borrador.pdf"
+      },
+      {
+        "requestId": "4821",
+        "storagePath": "SG",
+        "entityType": "Request",
+        "name": "Cotización firmada - cotizacion.pdf"
+      },
+      {
+        "requestId": "4821",
+        "storagePath": "SG",
+        "entityType": "Request",
+        "name": "otro.pdf"
+      }
+    ],
+    "sapsend": [
+      {
+        "id": 4821
+      }
+    ]
+  },
+  "payment with SAP search": {
+    "creations": [
+      {
+        "company": "3",
+        "subject": "Pago de aseo",
+        "descripcion": "Factura de diciembre.",
+        "category": 12,
+        "process": 103,
+        "createdby": "u-yo",
+        "url": "",
+        "originTaskId": null,
+        "formValues": [
+          {
+            "id_field": 20,
+            "value_text": "1250000"
+          },
+          {
+            "id_field": 21,
+            "value_text": "P900 - Aseo Total"
+          }
+        ]
+      }
+    ],
+    "uploads": [
+      {
+        "requestId": "4821",
+        "storagePath": "SG",
+        "entityType": "Request",
+        "name": "Factura - factura.pdf"
+      }
+    ],
+    "sapsend": [
+      {
+        "id": 4821
+      }
+    ]
+  },
+  "table with Excel and a typed row": {
+    "creations": [
+      {
+        "company": "3",
+        "subject": "Dotación enero",
+        "descripcion": "Dotación del equipo nuevo.",
+        "category": 13,
+        "process": 104,
+        "createdby": "u-yo",
+        "url": "",
+        "originTaskId": null,
+        "formValues": [
+          {
+            "id_field": 30,
+            "value_text": "{\"rows\":[{\"item\":\"Overol\",\"price\":85000,\"size\":\"M\",\"urgent\":true,\"due\":\"2027-01-20\"},{\"item\":\"Casco\",\"size\":\"S\",\"urgent\":false},{\"item\":\"Botas\",\"price\":120000,\"size\":\"S\"}]}"
+          }
+        ]
+      }
+    ],
+    "uploads": [],
+    "sapsend": []
+  },
+  "process 4 labels": {
+    "creations": [
+      {
+        "company": "3",
+        "subject": "Analista",
+        "descripcion": "Dos años de experiencia.",
+        "category": 13,
+        "process": 4,
+        "createdby": "u-yo",
+        "url": "",
+        "originTaskId": null,
+        "formValues": []
+      }
+    ],
+    "uploads": [],
+    "sapsend": []
+  },
+  "opened from a task": {
+    "creations": [
+      {
+        "company": "4",
+        "subject": "Concepto enlazado",
+        "descripcion": "Viene de una tarea.",
+        "category": 11,
+        "process": 101,
+        "createdby": "u-yo",
+        "url": "",
+        "originTaskId": "77",
+        "formValues": []
+      }
+    ],
+    "uploads": [],
+    "sapsend": []
+  }
+}
