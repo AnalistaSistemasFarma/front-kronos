@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ComponentProps } from 'react';
 import { Loader } from '@mantine/core';
 import { IconArrowLeft, IconChevronLeft, IconChevronRight, IconDownload, IconMinus, IconPlus } from '@tabler/icons-react';
 import { describeFileType, formatFileSize, splitFileName } from '../../../lib/chat/file-card';
 import { stepZoom, zoomPercent, type ZoomRange } from '../../../lib/chat/viewer-zoom';
 import { useFileDownload } from '../useFileDownload';
-import CompartirAdjunto, { type AvisoCompartir } from '../CompartirAdjunto';
+import CompartirAdjunto from '../CompartirAdjunto';
 import type { AdjuntoVisor } from '../ChatAttachmentViewer';
 
 /** The name on two lines at most. When it does not fit, the cut goes before the extension. */
@@ -61,7 +61,7 @@ export function PhoneViewerTop({ file, onClose }: { file: AdjuntoVisor; onClose:
   );
 }
 
-export function PhoneViewerActions({ file, onNotice }: { file: AdjuntoVisor; onNotice: (notice: AvisoCompartir) => void }) {
+export function PhoneViewerActions({ file, onNotice }: { file: AdjuntoVisor; onNotice: ComponentProps<typeof CompartirAdjunto>['onAviso'] }) {
   const { state, error, onDownload } = useFileDownload(file);
   const notify = useRef(onNotice);
   notify.current = onNotice;
