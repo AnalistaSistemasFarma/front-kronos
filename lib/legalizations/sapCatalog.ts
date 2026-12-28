@@ -120,7 +120,7 @@ export async function readPersonHistory(sap: SapSession, cardCode: string): Prom
     lines.push(...(await sapGetAll<Row>(sap, `U_HBT_LEGDET?$select=Code,U_CodeConcepto,U_CodeIva,U_ProfitCode,U_Comentario&$filter=${filter}&$orderby=Code desc`)));
   }
   return summarizePerson(
-    lines.map((l) => ({ concept: str(l.U_CodeConcepto), taxCode: String(l.U_CodeIva ?? ''), costCenter: str(l.U_ProfitCode), comment: str(l.U_Comentario) }))
+    lines.map((l) => ({ concept: str(l.U_CodeConcepto), taxCode: String(l.U_CodeIva ?? ''), costCenter: str(l.U_ProfitCode), comment: str(l.U_Comentario) })) // english-check-ignore: SAP field name
   );
 }
 
