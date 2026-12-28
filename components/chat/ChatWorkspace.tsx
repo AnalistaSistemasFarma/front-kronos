@@ -200,6 +200,7 @@ function AgentCard({
           unread={unread}
           status={status}
           size={compact ? 34 : 42}
+          showStatus={!agent.retired}
           withTooltip={false}
         />
         <Box className='chat-agent-card__texto' style={{ flex: 1, minWidth: 0 }}>
@@ -522,7 +523,7 @@ export default function ChatWorkspace({
   // the header and the phone tab bar would be hidden, with no way out. While the list loads it is not known yet, so nothing flashes.
   const openExists =
     !overview.conversationsReady ||
-    Boolean(selectedCode && findAgentByRouteKey(overview.agents, selectedCode)) ||
+    Boolean(selectedCode && findAgentByRouteKey([...overview.agents, ...overview.retiredAgents], selectedCode)) ||
     overview.groups.some((g) => g.id === selectedGroupId) ||
     overview.people.some((p) => p.id === selectedPersonaId) ||
     (selectedPersonaId !== null && personaRecienAbierta?.id === selectedPersonaId);
@@ -1115,7 +1116,7 @@ export default function ChatWorkspace({
         key={key}
         agent={agent}
         unread={overview.unreadByAgent.get(agent.idAgent) ?? 0}
-        statusLabel={describeAgentStatus(agentStatus).label}
+        statusLabel={agent.retired ? 'Retirado' : describeAgentStatus(agentStatus).label}
         status={agentStatus}
         lastPreview={agent.retired ? 'Retirado · solo lectura' : conversation?.lastMessage ? toPlainPreview(conversation.lastMessage.preview) : null}
         lastAt={conversation?.lastMessageAt ?? null}
