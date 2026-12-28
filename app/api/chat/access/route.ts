@@ -5,6 +5,7 @@ import { getChatAccess } from '../../../../lib/chat/access';
 import { checkAdminPrivileges } from '../../../../lib/access-control';
 import { prisma } from '../../../../lib/prisma';
 import { canStartPeopleChats } from '../../../../lib/chat/people';
+import { readPersonalAgentIds } from '../../../../lib/chat/personal-agents';
 
 /**
  * Qué agentes puede ver el usuario de la sesión y en qué empresas.
@@ -36,15 +37,18 @@ export async function GET() {
     // de verdad está en /api/chat/people/*.
     // Las dos preguntas son independientes: van en paralelo (antes en serie).
     const email = session.user.email;
-    const [canBroadcast, canMessagePeople] = access.canUseChat
+    const [canBroadcast, canMessagePeople, personalAgents] = access.canUseChat
       ? await Promise.all([
           checkAdminPrivileges(email),
           prisma.user
             .findUnique({ where: { email }, select: { id: true } })
             .then((yo) => (yo ? canStartPeopleChats(yo.id) : false)),
+          // Shortcut of the phone bar; it grants nothing.
+          readPersonalAgentIds(email, access.agents.map((a) => a.idAgent)),
         ])
-      : [false, false];
-    return NextResponse.json({ ...access, canBroadcast, canCreateGroups, canMessagePeople }, {
+      : [false, false, new Set<number>()];
+    const agents = access.agents.map((a) => ({ ...a, personal: personalAgents.has(a.idAgent) }));
+    return NextResponse.json({ ...access, agents, canBroadcast, canCreateGroups, canMessagePeople }, {
       headers: { 'Cache-Control': 'no-store, max-age=0' },
     });
   } catch (error) {

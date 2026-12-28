@@ -45,7 +45,7 @@ export default function VoiceCallBar() {
       withBorder
       px='sm'
       py={6}
-      style={{ position: 'fixed', right: 16, bottom: 'calc(96px + env(safe-area-inset-bottom))', zIndex: 400, maxWidth: 'calc(100vw - 32px)' }}
+      style={{ position: 'fixed', right: 16, bottom: 'calc(96px + var(--phone-tab-bar-h, env(safe-area-inset-bottom, 0px)))', zIndex: 400, maxWidth: 'calc(100vw - 32px)' }}
     >
       <Group gap='xs' wrap='nowrap'>
         <span

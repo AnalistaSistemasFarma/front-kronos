@@ -23,6 +23,9 @@ import { useMediaQuery } from '@mantine/hooks';
 import { IconArrowUpRight, IconCheck, IconChevronRight, IconFolders, IconMessages, IconRobot, IconUser, IconUsers } from '@tabler/icons-react';
 import bubbleStyles from './projectsBubble.module.css';
 import { apiGet } from './api';
+import PhoneTab from '../layout/PhoneTab';
+import { BREAK_LONG_WORDS } from '../../lib/ui/popoverWidth';
+import { PHONE_TAB_ORDER } from '../../lib/navigation/phoneTabBar';
 import ProjectLogo from './ProjectLogo';
 import CompanyMark from './CompanyMark';
 import ProjectLaunchOverlay, { type ProjectLaunch } from './ProjectLaunchOverlay';
@@ -116,7 +119,7 @@ const RECENT_TTL_MS = 60_000;
 // Minimum gap between unread-detail reloads when the bubble opens on hover.
 const PANEL_RELOAD_MS = 10_000;
 
-export default function ProyectosHeaderIcon() {
+export default function ProyectosHeaderIcon({ tabSlot = null }: { /** Phone bottom bar: draw a tab there instead of the icon. */ tabSlot?: HTMLElement | null }) {
   const { data: session, status } = useSession();
   const email = session?.user?.email ?? null;
   const pathname = usePathname();
@@ -355,7 +358,24 @@ export default function ProyectosHeaderIcon() {
 
   const noLeidos = estado?.noLeidos ?? null;
   const etiqueta = etiquetaNoLeidos(noLeidos);
+
   const activo = pathname?.startsWith(PROYECTOS_HREF) ?? false;
+
+  if (tabSlot) {
+    return (
+      <PhoneTab
+        slot={tabSlot}
+        order={PHONE_TAB_ORDER.projects}
+        href={PROYECTOS_HREF}
+        icon={IconFolders}
+        label='Proyectos'
+        badge={etiqueta}
+        active={activo}
+        ariaLabel={ariaIconoProyectos(noLeidos)}
+        testId='header-proyectos'
+      />
+    );
+  }
 
   const openBubble = () => {
     if (celular || abierto) return;
@@ -468,7 +488,7 @@ export default function ProyectosHeaderIcon() {
         </Group>
       </div>
 
-      <ScrollArea.Autosize mah={celular ? '60dvh' : 420}>
+      <ScrollArea.Autosize style={BREAK_LONG_WORDS} mah={celular ? '60dvh' : 420}>
         {trabajando.length > 0 && (
           <div data-testid='proyectos-trabajando'>
             <Text size='xs' fw={600} px='md' pt='sm' pb={4} className='notification-bell-text-muted'>

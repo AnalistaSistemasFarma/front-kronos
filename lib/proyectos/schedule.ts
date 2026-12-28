@@ -99,6 +99,7 @@ export function scheduleDtoOf(row: ScheduleRow, tasks: readonly ScheduleTask[], 
     computedProgress,
     health: computeHealth({ status: values.status, startDate: values.startDate, plannedEndDate: values.plannedEndDate, progress }, today),
     datesSuggested: suggested,
+    plannedEndMissing: !row.planned_end_date,
     today,
     priority: priorityFromDb(row.priority),
   };
