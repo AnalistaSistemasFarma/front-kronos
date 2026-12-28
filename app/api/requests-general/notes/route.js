@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { sql, withMssqlPool } from '../../../../lib/mssqlPool';
 import { brandName } from '../../../../lib/brand/config';
+import { authorizeRequestAction } from '../../../../lib/requests-general/requestActor';
 
 // GET - Obtener notas de un caso
 export async function GET(req) {
@@ -48,7 +49,7 @@ export async function GET(req) {
 export async function POST(req) {
   try {
     const body = await req.json();
-    const { id_request, note, created_by } = body;
+    const { id_request, note } = body;
 
     if (!id_request || !note || note.trim() === '') {
       return new Response(
@@ -60,14 +61,15 @@ export async function POST(req) {
       );
     }
 
-    if (!created_by) {
-      return new Response(
-        JSON.stringify({
-          error: 'Campo obligatorio faltante',
-          details: 'El campo created_by es requerido',
-        }),
-        { status: 400 }
-      );
+    const actor = await withMssqlPool((pool) =>
+      authorizeRequestAction(pool, {
+        requestId: id_request,
+        claimedUserId: body.created_by,
+        action: { kind: 'note' },
+      })
+    );
+    if (!actor.ok) {
+      return new Response(JSON.stringify({ error: actor.error }), { status: actor.status });
     }
 
     const newNoteId = await withMssqlPool(async (pool) => {
@@ -84,7 +86,7 @@ export async function POST(req) {
         const request = new sql.Request(transaction);
         request.input('note', sql.Text, note.trim());
         request.input('id_request', sql.Int, id_request);
-        request.input('created_by', sql.NVarChar, created_by);
+        request.input('created_by', sql.NVarChar, actor.userId);
 
         const result = await request.query(insertNoteQuery);
         await transaction.commit();

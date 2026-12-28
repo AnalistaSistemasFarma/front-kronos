@@ -3,6 +3,7 @@ import sqlConfig from '../../../../dbconfig.js';
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/route';
+import { isOwnOpenAuthorization } from '../../../../lib/requests-general/requestActor';
 
 const TASK_SELECT = `
         SELECT
@@ -15,7 +16,8 @@ const TASK_SELECT = `
             tpc.linked_multiple,
             (SELECT r2.id, r2.consecutive, r2.subject_request AS subject, r2.status_req
                FROM requests_general r2 WHERE r2.id_origin_task = trg.id ORDER BY r2.id FOR JSON PATH) AS linked_requests_json,
-            pc.id AS id_process_category
+            pc.id AS id_process_category,
+            trg.id_assigned, tpc.is_authorization
         FROM task_request_general trg
             INNER JOIN task_process_category tpc ON tpc.id = trg.id_task
             LEFT JOIN requests_general rg ON rg.id = trg.id_request_general
@@ -195,7 +197,18 @@ export async function GET(req) {
       return NextResponse.json({ error: 'Solicitud no encontrada' }, { status: 404 });
     }
 
-    return NextResponse.json(result.recordset[0], { status: 200 });
+    const { id_assigned, is_authorization, ...detail } = result.recordset[0];
+    return NextResponse.json(
+      {
+        ...detail,
+        // The open task is an authorization assigned to the signed-in person.
+        isMyOpenAuthorization: isOwnOpenAuthorization(
+          { id_assigned, is_authorization, id_status: detail.id_status },
+          guardSession.user.id
+        ),
+      },
+      { status: 200 }
+    );
   } catch (err) {
     console.error('Error al obtener la solicitud:', err);
     return NextResponse.json(
