@@ -339,6 +339,18 @@ test.describe('phone', () => {
     await expect(conversations.filter({ hasText: 'Inicio' }).getByTestId('conversation-unread')).toHaveText('1 nuevo');
     await expect(conversations.filter({ hasText: 'Compras' }).getByTestId('conversation-unread')).toHaveCount(0);
     await shot(page, 'project-unread-light');
+    // The desktop stays as it was: no badge and no request for the detail.
+    let asked = 0;
+    page.on('request', (r) => {
+      if (r.url().includes('/api/proyectos/no-leidos?detalle=1')) asked++;
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.reload();
+    await expect(conversations.filter({ hasText: 'Inicio' })).toBeVisible();
+    await page.waitForTimeout(1500);
+    await expect(page.getByTestId('conversation-unread')).toHaveCount(0);
+    expect(asked).toBe(0);
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/process/proyectos/1?seccion=cronograma');
     await page.getByTestId('proyecto-prioridad-menu').first().click();
     await shot(page, 'project-priority-light');

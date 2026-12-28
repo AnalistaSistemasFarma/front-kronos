@@ -69,6 +69,7 @@ import ProjectLogo from './ProjectLogo';
 import CompanyMark from './CompanyMark';
 import { useEstadosAgentes } from './useEstadosAgentes';
 import { useProjectUnread } from './useProjectUnread';
+import { usePhoneScreen } from '../../hooks/usePhoneScreen';
 import { BadgeSilenciado, BotonSilenciar } from './BotonSilenciar';
 import MedidorConsumo, { useConsumoAnthropic } from './MedidorConsumo';
 import { vistaEstadoAgente, type EstadoAgenteProyectoDto } from '../../lib/proyectos/estado-agente';
@@ -260,7 +261,8 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     [proyecto]
   );
   const estados = useEstadosAgentes(semillaEstados, (e) => e.idProject === idProject);
-  const { unread } = useProjectUnread(true);
+  // Phones only: the desktop has the header panel, and this detail costs a request per project activity.
+  const { unread } = useProjectUnread(usePhoneScreen() === true);
 
   // Agents working now in any conversation of this project: ring on their stacked avatars.
   const workingAgentIds = useMemo(
