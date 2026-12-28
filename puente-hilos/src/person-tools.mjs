@@ -88,7 +88,7 @@ export function digestText(digest, { inProject, sent = null }) {
   if (projectRows.length > 0) lines.push(`${title}:`, ...projectRows);
   else if (whole) lines.push(`${title}: ninguno.`);
   if (whole) {
-    lines.push('Usted es el mismo asistente aquí, en el chat directo y en los proyectos. Lo completo o más antiguo se lee con person_chat, person_projects y person_project_file. Nunca diga que no puede ver el otro lado sin buscar antes.');
+    lines.push('Usted es el mismo asistente aquí, en el chat directo y en los proyectos. Lo completo o más antiguo se lee con person_chat, person_projects y person_project_file. Nunca diga que no puede ver el otro lado sin buscar antes. El resumen trae solo lo último: antes de decir que un dato no existe o no está definido, búsquelo con person_chat y con person_projects.');
     if (inProject) {
       lines.push(
         digest?.otherReaders
