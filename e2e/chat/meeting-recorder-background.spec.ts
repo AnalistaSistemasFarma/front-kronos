@@ -217,6 +217,7 @@ test.describe('Chat · meeting recording bar on a phone', () => {
     await page.getByRole('button', { name: /^Volver/ }).first().click();
     await expect(bar).toBeVisible();
     await capturar(page, 'recorder-5-phone-list');
+    await page.getByRole('tab', { name: /^Agentes/ }).click();
     await page.getByRole('button', { name: 'Abrir el chat con Duo' }).first().click();
     await expect(page.getByTestId('chat-composer-pill')).toBeVisible();
     await page.waitForTimeout(1_000);

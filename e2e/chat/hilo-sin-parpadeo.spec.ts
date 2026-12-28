@@ -245,6 +245,7 @@ for (const pantalla of [
       const abrir = async (nombre: string) => {
         if (pantalla.nombre === 'celular') {
           await page.getByRole('button', { name: 'Volver a las carpetas' }).click();
+          await page.getByRole('tab', { name: /^Agentes/ }).click();
           await page.getByRole('button', { name: `Abrir el chat con ${nombre}` }).first().click();
           return;
         }

@@ -1,9 +1,10 @@
 'use client';
 
-import type { MouseEventHandler } from 'react';
+import type { MouseEventHandler, ReactNode } from 'react';
 import Link from 'next/link';
 import { createPortal } from 'react-dom';
 import type { Icon } from '@tabler/icons-react';
+import { PHONE_TAB_ORDER } from '../../lib/navigation/phoneTabBar';
 import css from './phoneTabBar.module.css';
 
 /**
@@ -15,6 +16,7 @@ export default function PhoneTab({
   order,
   href,
   icon: TabIcon,
+  avatar,
   label,
   badge,
   active = false,
@@ -22,12 +24,14 @@ export default function PhoneTab({
   testId,
   onClick,
 }: {
-  /** The bar element (Header). */
+  /** The bar element (Header): left half, center and right half. */
   slot: HTMLElement;
-  /** Position in the bar: the tabs mount in any order. */
+  /** Position in the bar (PHONE_TAB_ORDER): the tabs mount in any order. */
   order: number;
   href: string;
-  icon: Icon;
+  icon?: Icon;
+  /** Instead of the icon: a raised round button (the person's assistant). */
+  avatar?: ReactNode;
   label: string;
   badge?: string | null;
   active?: boolean;
@@ -39,7 +43,7 @@ export default function PhoneTab({
     <Link
       href={href}
       prefetch={false}
-      className={css.tab}
+      className={avatar ? `${css.tab} ${css.raised}` : css.tab}
       style={{ order }}
       aria-label={ariaLabel}
       aria-current={active ? 'page' : undefined}
@@ -47,7 +51,7 @@ export default function PhoneTab({
       onClick={onClick}
     >
       <span className={css.icon}>
-        <TabIcon size={24} stroke={1.8} aria-hidden />
+        {avatar ?? (TabIcon && <TabIcon size={24} stroke={1.8} aria-hidden />)}
         {badge && (
           <span className={css.badge} aria-hidden>
             {badge}
@@ -56,6 +60,6 @@ export default function PhoneTab({
       </span>
       <span className={css.label}>{label}</span>
     </Link>,
-    slot
+    slot.children[order < PHONE_TAB_ORDER.agent ? 0 : order === PHONE_TAB_ORDER.agent ? 1 : 2]
   );
 }

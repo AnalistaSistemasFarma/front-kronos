@@ -100,7 +100,7 @@ test.describe('Settings window on phones', () => {
           await dialog.locator('[class*="pickerColumn"] button[aria-label]').first().tap();
           await expect(page.getByText(/disponibles:/)).toBeVisible();
           await check('avatar-picker');
-          await page.locator('[class*="avatarEditor_option"]').first().tap();
+          await page.locator('button[aria-pressed]:has(> [class*="optionLabel"])').first().tap();
           await expect(page.getByText(/disponibles:/)).toBeHidden();
 
           await go('Asistentes');

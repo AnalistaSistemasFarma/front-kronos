@@ -18,7 +18,14 @@ export const PHONE_TAB_BAR_QUERY = '(max-width: 767px)';
 /** On <html> while the bar is mounted: reserves its room (globals.css). */
 export const PHONE_TAB_BAR_CLASS = 'phone-tab-bar';
 
-const TAB_ROOTS = new Set(['/process', '/process/chat', '/process/proyectos', '/process/reuniones', '/process/correo']);
+/**
+ * Left to right. The person's assistant is always in the exact center: two halves of the same width at its
+ * sides. Then «Reuniones» leaves the bar if there is «Correo» (phoneTabBar.module.css); it is in the side menu.
+ */
+export const PHONE_TAB_ORDER = { home: 0, chat: 1, agent: 2, projects: 3, meetings: 4, mail: 5 } as const;
+
+/** Not meetings: its tab is not always in the bar. */
+const TAB_ROOTS = new Set(['/process', '/process/chat', '/process/proyectos', '/process/correo']);
 
 /** Pages with their own back arrow under the header: one arrow is enough. */
 const OWN_BACK_ARROW = /^\/process\/proyectos\/\d+$/;

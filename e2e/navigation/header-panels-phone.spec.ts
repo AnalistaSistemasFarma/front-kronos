@@ -137,17 +137,8 @@ test.describe('Panels of the header on phones', () => {
           await check('user-menu', '[role="menu"]', { targets: false });
           await close('[role="menu"]');
 
-          await header.getByTestId('header-reuniones').tap();
-          await check('meetings', dialog, { targets: false });
-          await close(dialog);
-
-          await header.getByTestId('header-proyectos').tap();
-          await check('projects', dialog, { targets: false });
-          await close(dialog);
-
-          await header.getByRole('button', { name: /^Abrir chats/ }).tap();
-          await check('chats', dialog, { targets: false });
-          await close(dialog);
+          // Projects, meetings and mail are tabs of the bottom bar on phones, without a panel in the header.
+          for (const id of ['header-reuniones', 'header-proyectos', 'header-correo']) await expect(header.getByTestId(id)).toHaveCount(0);
 
           await header.getByRole('button', { name: 'Abrir menú' }).tap();
           await page.locator('#mobile-menu').getByRole('button', { name: 'Dashboard' }).tap();
