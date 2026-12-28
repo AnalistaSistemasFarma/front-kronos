@@ -25,7 +25,8 @@ test('una misma sesión nunca corre dos veces a la vez', async () => {
   const m = ejecutorMedido();
   const cola = new ColaHilos({ maxConcurrencia: 2, ejecutar: m.ejecutar });
   for (let i = 0; i < 5; i++) cola.encolar('A', i);
-  await pausa(5);
+  // Wait for the first turn itself: a fixed 5 ms can end before it on a busy machine.
+  while (m.lotes.length === 0) await new Promise((r) => setImmediate(r));
   for (let i = 5; i < 8; i++) cola.encolar('A', i);
   await cola.vacia();
   assert.equal(m.maxPorHilo, 1);
@@ -53,7 +54,7 @@ test('un hilo con mensajes nuevos vuelve al final de la fila (no acapara el turn
   const cola = new ColaHilos({ maxConcurrencia: 1, ejecutar: m.ejecutar });
   cola.encolar('A', 1);
   cola.encolar('B', 1);
-  await pausa(5);
+  while (m.lotes.length === 0) await new Promise((r) => setImmediate(r));
   cola.encolar('A', 2); // llega mientras A corre; B ya esperaba
   await cola.vacia();
   assert.deepEqual(m.lotes.map((l) => l.clave), ['A', 'B', 'A']);
