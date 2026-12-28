@@ -292,6 +292,14 @@ export function dropPrivateNote(trabajo, file, log = () => {}) {
   log('project note of the agent ignored: it copied private text of the person.');
 }
 
+/**
+ * The answer, as the bridge writes it in the log of the project note, which also goes to engram: every thread of the
+ * agent reads both. The answer of a turn with private context may tell a private fact in other words, so it stays out.
+ */
+export function replyForNote(person, reply) {
+  return person?.digest || person?.file ? '(respondido en la conversación)' : reply;
+}
+
 /** PreToolUse hook on the engram writes (hook-private-memory.mjs). */
 export function memoryHooks(file, nodeBin = process.execPath) {
   if (!file || /["$`\\\n]/.test(file)) return null;

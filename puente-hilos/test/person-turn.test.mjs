@@ -12,8 +12,9 @@ import { crearAtenderOpenclaw } from '../src/atender-openclaw.mjs';
 import { Estado } from '../src/hilos.mjs';
 import { validarPerfiles } from '../src/config.mjs';
 import { crearClienteSynerLink } from '../src/synerlink.mjs';
-import { addPrivate, copiesPrivate, dropPrivateNote, privateFile, readPrivate, releasePublic, splitByAuthor, viewerOf } from '../src/person-turn.mjs';
+import { addPrivate, copiesPrivate, dropPrivateNote, privateFile, readPrivate, releasePublic, replyForNote, splitByAuthor, viewerOf } from '../src/person-turn.mjs';
 import { createPersonBroker, personToolsScript } from '../src/person-broker.mjs';
+import { engramMemory, updateProjectNote } from '../src/vault-proyectos.mjs';
 import { DIGEST_EVERY, digestText, personPath, runPersonTool, toolsWithCode } from '../src/person-tools.mjs';
 
 const ANA = { kind: 'user', id: 'user-ana', name: 'Ana', email: 'ana@example.com' };
@@ -372,6 +373,23 @@ test('a project note that copies private text is removed', () => {
   writeFileSync(note, '### Decisiones\n- El informe va en Excel');
   dropPrivateNote(dir, file);
   assert.ok(existsSync(note));
+});
+
+test('the answer of a private turn does not reach the project note or engram, not even in other words', () => {
+  const contexto = { project: { idProject: 5, name: 'P' }, conversation: { title: 'T' } }; // english-check-ignore: contract of the bridge
+  const write = (person) => {
+    const dir = tmp();
+    const note = updateProjectNote({ dir, rutas: { trabajo: dir }, contexto, agent: 'A', idConversation: 9, lote: [{ body: 'QUESTION' }], reply: replyForNote(person, 'The limit is 7.350.000') }); // english-check-ignore: contract of the bridge
+    assert.ok(note.ok, note.reason);
+    const noteText = readFileSync(note.file, 'utf8');
+    return `${noteText}\n${engramMemory({ noteText, file: note.file }).content}`;
+  };
+  assert.match(write({ digest: null, file: null }), /7\.350/);
+  for (const person of [{ digest: {}, file: null }, { digest: null, file: '/x' }]) {
+    const text = write(person);
+    assert.doesNotMatch(text, /7\.350/);
+    assert.match(text, /QUESTION/);
+  }
 });
 
 test('the client asks only for a message that waits', async () => {

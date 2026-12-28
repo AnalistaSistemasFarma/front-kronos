@@ -12,7 +12,7 @@
  * con Chrome en sandbox) sí aplica desde 2026-10-27 (Nicolás Rivera: «sí, claro, con todos»).
  */
 import { turnReferenceLine } from './turn-reference.mjs';
-import { codeLine, dropPrivateNote, openPersonTurn, recordPublished, viewerOf } from './person-turn.mjs';
+import { codeLine, dropPrivateNote, openPersonTurn, recordPublished, replyForNote, viewerOf } from './person-turn.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -435,7 +435,7 @@ export function crearAtenderOpenclaw({
       // The project note in the agent's vault is updated after the reply; it never blocks it.
       if (vault.ok && s.ok && !abortado) {
         dropPrivateNote(rutas.trabajo, person.file, personLog);
-        const nota = updateProjectNote({ dir: cfg.vaultProyectos.dir, rutas, contexto, agent: cfg.agenteNombre ?? cfg.agente, idConversation, lote, reply: cuerpo });
+        const nota = updateProjectNote({ dir: cfg.vaultProyectos.dir, rutas, contexto, agent: cfg.agenteNombre ?? cfg.agente, idConversation, lote, reply: replyForNote(person, cuerpo) });
         if (!nota.ok || nota.reason) log(`conversación ${idConversation}: project note in the vault: ${nota.ok ? 'updated' : 'NOT updated'}${nota.reason ? ` (${nota.reason})` : ''}.`);
         if (nota.ok && cfg.vaultProyectos.engram) {
           const mem = await saveProjectToEngram({ engram: cfg.vaultProyectos.engram, file: nota.file });

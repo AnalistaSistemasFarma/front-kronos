@@ -17,7 +17,7 @@
  *      el consumo y confirma (ack) los mensajes atendidos.
  */
 import { turnReferenceLine } from './turn-reference.mjs';
-import { dropPrivateNote, inheritTranscript, keepTranscript, openPersonTurn, recordPublished, splitByAuthor, viewerOf } from './person-turn.mjs';
+import { dropPrivateNote, inheritTranscript, keepTranscript, openPersonTurn, recordPublished, replyForNote, splitByAuthor, viewerOf } from './person-turn.mjs';
 import { createPersonBroker } from './person-broker.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
@@ -927,7 +927,7 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
       // The project note in the agent's vault is updated after the reply; it never blocks it.
       if (vault.ok && r.resultado?.ok) {
         dropPrivateNote(rutas.trabajo, person.file, personLog);
-        const nota = updateProjectNote({ dir: cfg.vaultProyectos.dir, rutas, contexto, agent: agenteNombre, idConversation, lote, reply: cuerpo, secret: codigo?.token ?? null });
+        const nota = updateProjectNote({ dir: cfg.vaultProyectos.dir, rutas, contexto, agent: agenteNombre, idConversation, lote, reply: replyForNote(person, cuerpo), secret: codigo?.token ?? null });
         if (!nota.ok || nota.reason) log(`conversación ${idConversation}: project note in the vault: ${nota.ok ? 'updated' : 'NOT updated'}${nota.reason ? ` (${nota.reason})` : ''}.`);
         if (nota.ok && cfg.vaultProyectos.engram) {
           const mem = await saveProjectToEngram({ engram: cfg.vaultProyectos.engram, file: nota.file });
