@@ -1,4 +1,4 @@
-import { leerEntornoDispositivo, type EntornoDispositivo } from './compartir';
+import { leerEntornoDispositivo } from './compartir';
 import { extensionDe, tipoDeVisor, urlVistaAdjunto } from './visor';
 
 /** Pure rules of the file card shown inside a chat message (2026-12-26). */
@@ -103,7 +103,7 @@ export function canPreviewFile(file: { contentType: string | null; fileName: str
 }
 
 /** iPhone or iPad, also when iPadOS says it is a Mac. */
-export function isAppleMobile(device: Pick<EntornoDispositivo, 'userAgent' | 'maxTouchPoints'>): boolean {
+export function isAppleMobile(device: { userAgent: string; maxTouchPoints: number }): boolean {
   if (/iPhone|iPad|iPod/i.test(device.userAgent)) return true;
   return /Macintosh/i.test(device.userAgent) && device.maxTouchPoints > 1;
 }

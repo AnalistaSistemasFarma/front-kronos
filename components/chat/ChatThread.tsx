@@ -171,10 +171,11 @@ function MediaDelMensaje({ message }: { message: ChatMessageDto }) {
  *
  * Pedido de Nicolás Rivera: «evitemos la descarga de archivos y tengamos
  * previsualizadores»; y luego: «ya después de abierto, si decidimos si lo
- * descargamos o no». Tocar la miniatura de una imagen abre el visor.
+ * descargamos o no». Tocar la ficha (o la miniatura de una imagen) abre
+ * SIEMPRE el visor; Descargar quedó DENTRO del visor, no en la burbuja.
  *
- * 2026-12-26: every other file is a card with «Ver» and «Descargar»
- * (ChatFileCard).
+ * 2026-12-26: that now holds for images only; every other file is a card with
+ * its own view and download buttons (ChatFileCard).
  *
  * La URL sigue siendo /api/chat/attachments/<id> (nunca OneDrive), que
  * revalida el permiso en cada lectura. Mientras el mensaje está en vuelo el id
