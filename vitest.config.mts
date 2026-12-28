@@ -59,6 +59,8 @@ export default defineConfig({
       'app/api/health-records/**/*.test.ts',
       // `app/api/virtual-warehouses/**`: Virtual warehouses (session, company grant, geometry parsing).
       'app/api/virtual-warehouses/**/*.test.ts',
+      // `app/api/requests-general/**`: close/return and note routes (person taken from the session).
+      'app/api/requests-general/**/*.test.ts',
       // `app/api/security/**`: agent audit module PIN unlock (step-up, lockout, attempt log, 2026-12-17).
       'app/api/security/**/*.test.ts',
       // `app/api/profile/**`: saving the account keeps the photo; `app/api/chat/access/**`: personal assistant (2026-12-26).
