@@ -1882,6 +1882,7 @@ export default function ChatWorkspace({
                   createKinds={createKinds}
                   onCreate={(kind) => abrirCreacion.current(kind)}
                   canViewOrgChart={overview.canBroadcast}
+                  canChooseBarAgent={totalAgents > 1}
                   hasPins={totalAgents + overview.people.length + overview.groups.length > 0}
                   viewMode={viewMode}
                   onViewModeChange={setViewMode}
