@@ -1,5 +1,6 @@
 'use client';
 
+import TableFieldView from '../../../../../components/request-general/TableFieldView';
 import { Suspense, useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import TaskReminderButton from '../../../../../components/request-general/TaskReminderButton';
 import ViewOnlyAttachmentButton from '../../../../../components/request-general/attachments/ViewOnlyAttachmentButton';
@@ -4303,12 +4304,6 @@ function ViewRequestPage() {
                 if (fv.field_type === TABLE_FIELD_TYPE) {
                   const columns = parseTableConfig(fv.config_json).columns;
                   const rows = parseTableValue(fv.value_text).rows;
-                  const renderCellValue = (value: unknown) => {
-                    if (value === true) return 'Sí';
-                    if (value === false) return 'No';
-                    if (value === undefined || value === null || value === '') return '—';
-                    return String(value);
-                  };
                   return (
                     <Grid.Col
                       span={12}
@@ -4326,33 +4321,8 @@ function ViewRequestPage() {
                         </Group>
                         {isEditingThis ? (
                           fieldEditor(fv)
-                        ) : columns.length === 0 || rows.length === 0 ? (
-                          <Text size='sm' c='dimmed'>
-                            Sin datos.
-                          </Text>
                         ) : (
-                          <ScrollArea>
-                            <Table withTableBorder withColumnBorders striped>
-                              <Table.Thead>
-                                <Table.Tr>
-                                  {columns.map((col) => (
-                                    <Table.Th key={col.key}>{col.label}</Table.Th>
-                                  ))}
-                                </Table.Tr>
-                              </Table.Thead>
-                              <Table.Tbody>
-                                {rows.map((row, ri) => (
-                                  <Table.Tr key={ri}>
-                                    {columns.map((col) => (
-                                      <Table.Td key={col.key}>
-                                        {renderCellValue(row[col.key])}
-                                      </Table.Td>
-                                    ))}
-                                  </Table.Tr>
-                                ))}
-                              </Table.Tbody>
-                            </Table>
-                          </ScrollArea>
+                          <TableFieldView label={fv.field_label ?? ''} columns={columns} rows={rows} />
                         )}
                       </Card>
                     </Grid.Col>
