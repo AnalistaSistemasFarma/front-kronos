@@ -61,7 +61,10 @@ vi.mock('../review', () => ({
   listRequestValidators: vi.fn(async () => [
     { userId: 'u-ana', email: 'ana@x.com', name: 'Ana', order: 1 },
     { userId: 'u-beto', email: 'beto@x.com', name: 'Beto', order: 2 },
+    { userId: 'u-caro', email: 'caro@x.com', name: 'Caro', order: 3 },
+    { userId: 'u-leader', email: 'leader@x.com', name: 'Leo', order: 4 },
   ]),
+  userLeadsRequestFlow: vi.fn(async (_pool: unknown, _req: number, userId: string) => userId === 'u-leader'),
   openReviewTask: vi.fn(async (_pool: unknown, p: { review: { approvals: Array<{ email: string; decision: string; order: number }>; status: string }; notify?: boolean }) => {
     const pending = [...p.review.approvals].sort((a, b) => a.order - b.order).find((a) => a.decision === 'PENDIENTE');
     if (pending) h.taskOpens.push({ email: pending.email, notify: p.notify });
@@ -147,6 +150,7 @@ import { createDraftState } from '../draftState';
 import {
   convertOrionDraftToPdf,
   decideOrionDraftInternal,
+  editOrionDraftValidators,
   getOrionDraftInfo,
   orionDraftMarkAction,
   resendOrionDraftInternal,
@@ -299,5 +303,67 @@ describe('flujo completo de validación en Word (servicio real, BD simulada)', (
     expect(sentTo('ela@x.com').at(-1)?.title).toBe('Validado internamente: Contrato.docx');
     // Validado: puede subir otra versión (conserva la validación) o convertir a PDF.
     expect(await perms(ela)).toMatchObject({ canUpload: true, canConvertPdf: true });
+  });
+});
+
+describe('the leader of the flow edits the validators of a Word prepared by someone else', () => {
+  const leader = { userId: 'u-leader', email: 'leader@x.com', name: 'Leo' };
+  const target = { requestId: REQ, fileId: FILE };
+
+  beforeEach(async () => {
+    await submitOrionDraftInternal(pool, { ...target, actor: ela, validatorIds: ['u-ana', 'u-beto'] });
+    h.taskOpens = [];
+    h.notifications = [];
+  });
+
+  const approveAll = async () => {
+    await decideOrionDraftInternal(pool, { ...target, actor: ana, decision: 'approve' });
+    await decideOrionDraftInternal(pool, { ...target, actor: beto, decision: 'approve' });
+    h.taskOpens = [];
+    h.notifications = [];
+  };
+
+  it('already validated: only the added person gets the task and the notice', async () => {
+    await approveAll();
+    await editOrionDraftValidators(pool, { ...target, actor: leader, validatorIds: ['u-ana', 'u-beto', 'u-caro'] });
+    expect(draft().status).toBe('EN_VALIDACION_INTERNA');
+    expect(draft().internalReview.approvals.map((a) => a.decision)).toEqual(['APROBADO', 'APROBADO', 'PENDIENTE']);
+    expect(h.taskOpens).toEqual([{ email: 'caro@x.com', notify: true }]);
+    expect(h.notifications).toEqual([]);
+    expect((await perms(ela)).canConvertPdf).toBe(false);
+  });
+
+  it('in validation: whoever is still pending is not notified again', async () => {
+    await editOrionDraftValidators(pool, { ...target, actor: leader, validatorIds: ['u-ana', 'u-beto', 'u-caro'] });
+    expect(h.taskOpens.map((t) => t.email)).toEqual(['caro@x.com']);
+  });
+
+  it('a leader who adds himself has to review: he did not prepare the document', async () => {
+    await approveAll();
+    await editOrionDraftValidators(pool, { ...target, actor: leader, validatorIds: ['u-ana', 'u-beto', 'u-leader'] });
+    expect(draft().status).toBe('EN_VALIDACION_INTERNA');
+    expect(h.taskOpens.map((t) => t.email)).toEqual(['leader@x.com']);
+  });
+
+  it('saving the same list changes nothing', async () => {
+    await approveAll();
+    await editOrionDraftValidators(pool, { ...target, actor: leader, validatorIds: ['u-ana', 'u-beto'] });
+    expect(draft().status).toBe('VALIDADO_INTERNO');
+    expect(h.taskOpens).toEqual([]);
+    expect(h.notifications).toEqual([]);
+  });
+
+  it('gets the lists to choose from, without the content of the document', async () => {
+    const info = await getOrionDraftInfo(pool, { ...target, actor: leader, isAdmin: false });
+    expect(info.documentValidatorIds).toEqual(['u-ana', 'u-beto']);
+    expect(info.validators.map((v) => v.userId)).toContain('u-caro');
+    expect(info.permissions).toMatchObject({ canEditValidators: true, canViewBoard: false });
+    expect(info.draft?.versions).toEqual([]);
+  });
+
+  it('a validator who does not lead the flow cannot edit the list', async () => {
+    await expect(
+      editOrionDraftValidators(pool, { ...target, actor: ana, validatorIds: ['u-ana'] })
+    ).rejects.toMatchObject({ status: 403 });
   });
 });

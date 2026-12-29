@@ -204,6 +204,8 @@ interface AssignedTask {
   category?: string | null;
   requester_image?: string | null;
   assigned_image?: string | null;
+  /** It is also in Autorizaciones (2026-12-28). */
+  is_authorization?: number;
 }
 
 type AssignedItem =
@@ -278,6 +280,9 @@ function RequestBoard() {
   // Status filter from before the button forced "Pendientes", restored when it turns off.
   const statusBeforeOpenAllRef = useRef<StatusSnapshot | null>(null);
   const initialType = searchParams.get('type');
+  // «Le toca a usted» of the home page (?pending=1): open tasks, without the ones counted in Autorizaciones.
+  const onlyPending = searchParams.get('pending') === '1';
+  const [hideAuthorizations, setHideAuthorizations] = useState(onlyPending);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>(
     initialType === 'tasks' || initialType === 'requests' ? initialType : 'all'
   );
@@ -316,7 +321,7 @@ function RequestBoard() {
   // Filtros iguales a los de Mis solicitudes: el estado es GENERAL ("Pendientes" trae solicitudes
   // y tareas a la vez) y todo se filtra en el navegador sobre la lista COMPLETA, no por página.
   // La paginación solo reparte lo ya filtrado para pintarlo.
-  const [filters, setFilters] = useState<ListFilters>(EMPTY_LIST_FILTERS);
+  const [filters, setFilters] = useState<ListFilters>(onlyPending ? { ...EMPTY_LIST_FILTERS, status: 'pending' } : EMPTY_LIST_FILTERS);
   // SLA (ANS) widget: card filter, also reachable from the dashboard with ?sla=overdue.
   const [slaFilter, setSlaFilter] = useState<InboxSlaState | null>(() => {
     const v = searchParams.get('sla');
@@ -356,10 +361,11 @@ function RequestBoard() {
       },
       parts: requestSearchParts(t),
     }));
+    const ownTasks = hideAuthorizations ? assignedTasks.filter((t) => !t.is_authorization) : assignedTasks;
     const ownTaskIds = new Set(assignedTasks.map((t) => t.id));
     const taskRows = openAll
-      ? [...assignedTasks, ...openScopeTasks.filter((t) => !ownTaskIds.has(t.id))]
-      : assignedTasks;
+      ? [...ownTasks, ...openScopeTasks.filter((t) => !ownTaskIds.has(t.id))]
+      : ownTasks;
     const tasks: AssignedEntry[] = taskRows.map((t) => ({
       item: { kind: 'task', key: `task-${t.id}`, data: t, createdAt: t.created_at },
       row: {
@@ -385,7 +391,7 @@ function RequestBoard() {
       ],
     }));
     return [...requests, ...tasks].sort((a, b) => byCreatedAtDesc(a.item, b.item));
-  }, [tickets, assignedTasks, openAll, openScopeTasks]);
+  }, [tickets, assignedTasks, hideAuthorizations, openAll, openScopeTasks]);
 
   // «Estado» exacto (Sin empezar, Abierto, Cancelado, Resuelto, Devuelta): el filtro que había antes del panel.
   const listOptions = useMemo(
@@ -504,6 +510,7 @@ function RequestBoard() {
     setFilters(EMPTY_LIST_FILTERS);
     setSearchInput('');
     setTypeFilter('all');
+    setHideAuthorizations(false);
   };
 
   // Filtros, pestaña, «Todo lo abierto», búsqueda y página se conservan al volver del detalle.
@@ -513,6 +520,7 @@ function RequestBoard() {
     'assigned-requests',
     { filters, search: searchInput, type: typeFilter, openAll, page: safePage },
     (saved) => {
+      if (onlyPending) return;
       setFilters(saved.filters);
       setSearchInput(saved.search);
       if (saved.type && !initialType) setTypeFilter(saved.type);
@@ -1367,6 +1375,16 @@ function RequestBoard() {
             </Title>
             <AutoRefreshNote refreshing={refreshing} lastUpdated={lastUpdated} />
           </Group>
+          {hideAuthorizations && (
+            <Group gap={8} mb='xs' data-testid='without-authorizations'>
+              <Text size='sm' c='dimmed'>
+                Sin las tareas que ya están en Autorizaciones.
+              </Text>
+              <Button size='compact-sm' variant='subtle' onClick={() => setHideAuthorizations(false)}>
+                Mostrarlas
+              </Button>
+            </Group>
+          )}
 
           <Group justify='space-between' align='flex-start' mb='md' wrap='wrap' gap='sm'>
             <Box style={{ flex: '1 1 320px', minWidth: 0 }}>

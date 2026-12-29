@@ -24,7 +24,9 @@ function ProfileSettingsContent() {
     if (!session) router.push('/login');
   }, [session, status, router]);
 
-  if (status === 'loading' || !session) {
+  // A saved profile refreshes the session («loading» again, with the data still here): unmounting the
+  // panel for that would throw away what the person typed since.
+  if (!session) {
     return (
       <Container size='lg' py='xl'>
         <LoadingOverlay visible />

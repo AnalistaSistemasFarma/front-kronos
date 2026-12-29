@@ -62,6 +62,8 @@ import {
 import { ChatNudgeButton, ChatNudgeMenu } from './ChatNudgeControls';
 import ChatSoundMenu from './ChatSoundMenu';
 import ChatPhoneActions from './ChatPhoneActions';
+import ChatPhoneList from './ChatPhoneList';
+import { useChatPins } from './useChatPins';
 
 /*
  * Los tres cuadros (detalle de agente, mensaje masivo, grupo nuevo) quedan
@@ -198,6 +200,7 @@ function AgentCard({
           unread={unread}
           status={status}
           size={compact ? 34 : 42}
+          showStatus={!agent.retired}
           withTooltip={false}
         />
         <Box className='chat-agent-card__texto' style={{ flex: 1, minWidth: 0 }}>
@@ -504,6 +507,9 @@ export default function ChatWorkspace({
   // carpetas. En pantalla ancha no cambia nada: siguen las dos columnas.
   const enPantallaAngosta = useMediaQuery('(max-width: 992px)');
   const isPhone = Boolean(useMediaQuery(PHONE_TAB_BAR_QUERY));
+  // Phone list: the pinned chats go first, and closing a conversation returns to the same scroll position.
+  const pins = useChatPins(isPhone && overview.canUseChat);
+  const phoneScrollRef = useRef(0);
 
   // Llegar por un ENLACE DIRECTO (la notificación, o /process/chat/<code>) no
   // es lo mismo que elegir un agente en la lista: el que llega por enlace ya
@@ -513,12 +519,20 @@ export default function ChatWorkspace({
   // siempre.
   const [soloConversacion, setSoloConversacion] = useState(Boolean(initialAgentCode));
 
+  // A link to a conversation that no longer exists shows the list: there it behaves as if nothing were open. If not,
+  // the header and the phone tab bar would be hidden, with no way out. While the list loads it is not known yet, so nothing flashes.
+  const openExists =
+    !overview.conversationsReady ||
+    Boolean(selectedCode && findAgentByRouteKey([...overview.agents, ...overview.retiredAgents], selectedCode)) ||
+    overview.groups.some((g) => g.id === selectedGroupId) ||
+    overview.people.some((p) => p.id === selectedPersonaId) ||
+    (selectedPersonaId !== null && personaRecienAbierta?.id === selectedPersonaId);
   // Solo la conversación: por enlace directo, o en pantalla angosta con un
   // agente abierto (allí las dos columnas se apilan y la conversación quedaría
   // debajo de la lista, fuera de la vista).
   const conversacionSola =
-    soloConversacion ||
-    Boolean(enPantallaAngosta && (selectedCode || selectedGroupId || selectedPersonaId));
+    openExists &&
+    (soloConversacion || Boolean(enPantallaAngosta && (selectedCode || selectedGroupId || selectedPersonaId)));
 
   // ESCRITORIO con una conversación abierta: el chat ocupa la pantalla y la
   // lista de agentes se convierte en una barra lateral angosta con su propio
@@ -526,6 +540,7 @@ export default function ChatWorkspace({
   // Pedido de Nicolás. Sin conversación abierta la página sigue siendo la
   // rejilla de carpetas de siempre, que es donde uno escoge.
   const modoEscritorio =
+    openExists &&
     !enPantallaAngosta &&
     !conversacionSola &&
     Boolean(selectedCode || selectedGroupId || selectedPersonaId);
@@ -710,17 +725,23 @@ export default function ChatWorkspace({
     if (fromUrl) setSeleccion({ tipo: 'agente', code: fromUrl });
   }, [searchParams]);
 
+  // Everything that can be OPENED. Pickers, groups and counters keep using overview.agents.
+  const openableAgents = useMemo(
+    () => [...overview.agents, ...overview.retiredAgents],
+    [overview.agents, overview.retiredAgents]
+  );
+
   const filteredAgents = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query) return overview.agents;
-    return overview.agents.filter(
+    if (!query) return openableAgents;
+    return openableAgents.filter(
       (agent) =>
         agent.displayName.toLowerCase().includes(query) ||
         (agent.handle ?? '').toLowerCase().includes(query) ||
         (agent.description ?? '').toLowerCase().includes(query) ||
         agent.companies.some((company) => company.companyName.toLowerCase().includes(query))
     );
-  }, [overview.agents, search]);
+  }, [openableAgents, search]);
 
   const folders = useMemo(() => groupAgentsByCompany(filteredAgents), [filteredAgents]);
 
@@ -744,8 +765,8 @@ export default function ChatWorkspace({
   };
 
   const selectedAgent = useMemo(
-    () => findAgentByRouteKey(overview.agents, selectedCode),
-    [overview.agents, selectedCode]
+    () => findAgentByRouteKey(openableAgents, selectedCode),
+    [openableAgents, selectedCode]
   );
   // Live status of the open thread first; the conversation list status as fallback (2026-12-05).
   const liveStatus = useLiveAgentStatus(selectedAgent?.idAgent);
@@ -793,7 +814,7 @@ export default function ChatWorkspace({
       selectPersona(detalle.id);
       return true;
     }
-    const agente = overview.agents.find((a) => a.code === detalle.code);
+    const agente = openableAgents.find((a) => a.code === detalle.code);
     if (!agente) return false;
     selectAgent(agente);
     return true;
@@ -999,7 +1020,7 @@ export default function ChatWorkspace({
       selectPersona(hit.idConversation);
       return;
     }
-    const agente = overview.agents.find((a) => a.code === hit.agentCode);
+    const agente = openableAgents.find((a) => a.code === hit.agentCode);
     if (agente) selectAgent(agente);
   };
 
@@ -1057,6 +1078,55 @@ export default function ChatWorkspace({
           </SimpleGrid>
         )}
       </Box>
+    );
+  };
+
+  // One card per kind, shared by the desktop folders and the phone tabs.
+  const compactCards = (comoLista: boolean) =>
+    comoLista || viewMode === 'list' || Boolean(selectedAgent || selectedGroup || selectedPersona);
+
+  const renderGroupCard = (group: ChatConversationDto, comoLista: boolean) => (
+    <GroupCard
+      key={group.id}
+      grupo={group}
+      selected={selectedGroupId === group.id}
+      phone={isPhone}
+      compact={compactCards(comoLista)}
+      onSelect={() => selectGroup(group.id)}
+    />
+  );
+
+  const renderPersonCard = (conversation: ChatConversationDto, comoLista: boolean) => (
+    <PersonCard
+      key={conversation.id}
+      conversacion={conversation}
+      miId={miId}
+      selected={selectedPersonaId === conversation.id}
+      phone={isPhone}
+      compact={compactCards(comoLista)}
+      onSelect={() => selectPersona(conversation.id)}
+    />
+  );
+
+  const renderAgentCard = (agent: ChatAgentDto, key: string, comoLista: boolean) => {
+    const conversation = overview.conversationByAgent.get(agent.idAgent) ?? null;
+    const agentStatus = overview.statusByAgent.get(agent.idAgent) ?? null;
+    return (
+      <AgentCard
+        key={key}
+        agent={agent}
+        unread={overview.unreadByAgent.get(agent.idAgent) ?? 0}
+        statusLabel={agent.retired ? 'Retirado' : describeAgentStatus(agentStatus).label}
+        status={agentStatus}
+        lastPreview={agent.retired ? 'Retirado · solo lectura' : conversation?.lastMessage ? toPlainPreview(conversation.lastMessage.preview) : null}
+        lastAt={conversation?.lastMessageAt ?? null}
+        previewPendiente={!overview.conversationsReady}
+        onPrecargar={() => precargarHiloDeAgente(agent.idAgent, conversation)}
+        selected={selectedAgent?.idAgent === agent.idAgent}
+        phone={isPhone}
+        compact={compactCards(comoLista)}
+        onSelect={() => selectAgent(agent)}
+      />
     );
   };
 
@@ -1125,20 +1195,7 @@ export default function ChatWorkspace({
             }
             spacing='sm'
           >
-            {filteredGroups.map((grupo) => (
-              <GroupCard
-                key={grupo.id}
-                grupo={grupo}
-                selected={selectedGroupId === grupo.id}
-                phone={isPhone}
-                compact={
-                  comoLista ||
-                  viewMode === 'list' ||
-                  Boolean(selectedAgent || selectedGroup || selectedPersona)
-                }
-                onSelect={() => selectGroup(grupo.id)}
-              />
-            ))}
+            {filteredGroups.map((grupo) => renderGroupCard(grupo, comoLista))}
           </SimpleGrid>
         )}
       </Box>
@@ -1205,21 +1262,7 @@ export default function ChatWorkspace({
             }
             spacing='sm'
           >
-            {filteredPeople.map((conversacion) => (
-              <PersonCard
-                key={conversacion.id}
-                conversacion={conversacion}
-                miId={miId}
-                selected={selectedPersonaId === conversacion.id}
-                phone={isPhone}
-                compact={
-                  comoLista ||
-                  viewMode === 'list' ||
-                  Boolean(selectedAgent || selectedGroup || selectedPersona)
-                }
-                onSelect={() => selectPersona(conversacion.id)}
-              />
-            ))}
+            {filteredPeople.map((conversacion) => renderPersonCard(conversacion, comoLista))}
           </SimpleGrid>
         )}
       </Box>
@@ -1269,35 +1312,7 @@ export default function ChatWorkspace({
             }
             spacing='sm'
           >
-            {folder.agents.map((agent) => {
-              const conversation = overview.conversationByAgent.get(agent.idAgent) ?? null;
-              const agentStatus = overview.statusByAgent.get(agent.idAgent) ?? null;
-              return (
-                <AgentCard
-                  key={`${folder.idCompany}-${agent.idAgent}`}
-                  agent={agent}
-                  unread={overview.unreadByAgent.get(agent.idAgent) ?? 0}
-                  statusLabel={describeAgentStatus(agentStatus).label}
-                  status={agentStatus}
-                  lastPreview={
-                    conversation?.lastMessage
-                      ? toPlainPreview(conversation.lastMessage.preview)
-                      : null
-                  }
-                  lastAt={conversation?.lastMessageAt ?? null}
-                  previewPendiente={!overview.conversationsReady}
-                  onPrecargar={() => precargarHiloDeAgente(agent.idAgent, conversation)}
-                  selected={selectedAgent?.idAgent === agent.idAgent}
-                phone={isPhone}
-                  compact={
-                    comoLista ||
-                    viewMode === 'list' ||
-                    Boolean(selectedAgent || selectedGroup || selectedPersona)
-                  }
-                  onSelect={() => selectAgent(agent)}
-                />
-              );
-            })}
+            {folder.agents.map((agent) => renderAgentCard(agent, `${folder.idCompany}-${agent.idAgent}`, comoLista))}
           </SimpleGrid>
         </Box>
       ))
@@ -1717,7 +1732,7 @@ export default function ChatWorkspace({
 
   // El hilo con su encabezado. `clase` decide si va como tarjeta (la rejilla de
   // siempre) o como panel de borde a borde (escritorio y pantalla completa).
-  const botonConsumo = selectedAgent ? (
+  const botonConsumo = selectedAgent && !selectedAgent.retired ? (
     <ChatConsumoBoton
       key={selectedAgent.code}
       code={selectedAgent.code}
@@ -1870,6 +1885,7 @@ export default function ChatWorkspace({
                   onCreate={(kind) => abrirCreacion.current(kind)}
                   canViewControls={overview.canViewAgentControls}
                   canViewOrgChart={overview.canBroadcast}
+                  canChooseBarAgent={totalAgents > 1}
                   hasPins={totalAgents + overview.people.length + overview.groups.length > 0}
                   viewMode={viewMode}
                   onViewModeChange={setViewMode}
@@ -2060,11 +2076,34 @@ export default function ChatWorkspace({
           {/* Columna de carpetas */}
           {!(conversacionSola && hayAlgoAbierto) && (
             <Grid.Col span={{ base: 12, lg: hayAlgoAbierto ? 5 : 12 }}>
-              {renderResultados(false)}
-              {renderPersonas(false)}
-              {renderGrupos(false)}
-              {renderCarpetas(false)}
-              {pieDeLista}
+              {isPhone ? (
+                <ChatPhoneList
+                  agents={filteredAgents}
+                  groups={filteredGroups}
+                  people={filteredPeople}
+                  unread={{ agents: overview.totalUnread, groups: overview.groupUnread, people: overview.peopleUnread }}
+                  pins={pins.pins}
+                  searching={search.trim() !== ''}
+                  onClearSearch={() => setSearch('')}
+                  messageResults={renderResultados(false)}
+                  hasMessageResults={buscandoMensajes || resultados.length > 0}
+                  canCreateGroups={overview.canCreateGroups}
+                  canMessagePeople={overview.canMessagePeople}
+                  totalAgents={totalAgents}
+                  scrollRef={phoneScrollRef}
+                  renderAgent={(agent, key) => renderAgentCard(agent, key, false)}
+                  renderGroup={(group) => renderGroupCard(group, false)}
+                  renderPerson={(conversation) => renderPersonCard(conversation, false)}
+                />
+              ) : (
+                <>
+                  {renderResultados(false)}
+                  {renderPersonas(false)}
+                  {renderGrupos(false)}
+                  {renderCarpetas(false)}
+                  {pieDeLista}
+                </>
+              )}
             </Grid.Col>
           )}
 

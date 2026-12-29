@@ -19,12 +19,14 @@ import {
   IconFile,
   IconFileText,
   IconFileSpreadsheet,
+  IconPaperclip,
   IconPhoto,
   IconAlertCircle,
   IconCheck,
   IconCloudUpload,
 } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
+import css from './fileUploadRow.module.css';
 import {
   MAX_UPLOAD_REQUEST_BYTES,
   REQUEST_ATTACHMENT_ACCEPT,
@@ -61,6 +63,8 @@ interface FileUploadProps {
   storagePath?: string;
   entityType?: string;
   autoUpload?: boolean;
+  /** One row with this title instead of the drop area (phones, where nothing is dragged). */
+  compact?: { title: string; hint: string; error?: string };
 }
 
 // Tipos y tope: lib/attachments/uploadRules.ts. Se valida por EXTENSIÓN o MIME (en Android y
@@ -76,6 +80,7 @@ const FileUpload: React.FC<FileUploadProps> = ({
   storagePath = 'MA',
   entityType = 'Ticket',
   autoUpload = true,
+  compact,
 }) => {
   const [files, setFiles] = useState<UploadedFile[]>([]);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -322,6 +327,78 @@ const FileUpload: React.FC<FileUploadProps> = ({
     [files]
   );
 
+  // Same pattern as the chat composer (2026-09-08): not `display:none`, because several phone browsers do not open
+  // the picker with `.click()` on an input that is out of the layout. And `stopPropagation`: the programmatic click
+  // bubbles to the card, which called `.click()` again; on Safari iOS that second call cancels the picker.
+  const fileInput = (
+    <input
+      ref={fileInputRef}
+      type='file'
+      multiple
+      accept={REQUEST_ATTACHMENT_ACCEPT}
+      onChange={handleFileInputChange}
+      onClick={(e) => e.stopPropagation()}
+      tabIndex={-1}
+      style={{
+        position: 'absolute',
+        width: 1,
+        height: 1,
+        padding: 0,
+        margin: -1,
+        border: 0,
+        opacity: 0,
+        overflow: 'hidden',
+        clip: 'rect(0 0 0 0)',
+        pointerEvents: 'none',
+      }}
+      disabled={disabled}
+      aria-label='Seleccionar archivos para subir'
+    />
+  );
+
+  if (compact) {
+    return (
+      <div data-testid='file-row' data-title={compact.title} className={css.root}>
+        <div className={css.row} data-error={compact.error ? 'true' : undefined}>
+          <IconPaperclip size={22} stroke={1.8} aria-hidden />
+          <span className={css.text}>
+            <span className={css.title}>{compact.title}</span>
+            <span className={css.hint} role={compact.error ? 'alert' : undefined}>
+              {compact.error ?? compact.hint}
+            </span>
+          </span>
+          <button type='button' className={css.add} onClick={handleFileSelect} disabled={disabled} aria-label={`Adjuntar ${compact.title}`}>
+            Adjuntar
+          </button>
+          {fileInput}
+        </div>
+        {files.map((f) => (
+          <div key={f.id} className={css.file}>
+            <span className={css.text}>
+              <span className={css.name}>{f.file.name}</span>
+              <span className={css.hint} role={f.status === 'error' ? 'alert' : undefined}>
+                {f.status === 'uploading' ? 'Subiendo…' : f.status === 'error' ? f.error || 'No se pudo subir' : formatFileSize(f.file.size)}
+              </span>
+            </span>
+            {f.status === 'error' && (
+              <button type='button' className={css.add} onClick={() => void retryUpload(f.id)}>
+                Reintentar
+              </button>
+            )}
+            <button type='button' className={css.remove} onClick={() => removeFile(f.id)} aria-label={`Quitar ${f.file.name}`}>
+              <IconX size={20} aria-hidden />
+            </button>
+          </div>
+        ))}
+        {error && (
+          <p className={css.error} role='alert'>
+            {error}
+          </p>
+        )}
+      </div>
+    );
+  }
+
   return (
     <Stack gap='md'>
       {/* Área de drop */}
@@ -368,34 +445,7 @@ const FileUpload: React.FC<FileUploadProps> = ({
           </Stack>
         </Stack>
 
-        {/* Mismo patrón que el compositor del chat (2026-09-08): sin `display:none`, porque
-            varios navegadores móviles no abren el selector al hacer `.click()` sobre un input
-            que no está en el layout. Y el `stopPropagation`: el clic programático del input
-            sube a la tarjeta, que volvía a llamar `.click()`; en Safari iOS ese segundo
-            llamado cancela el selector que se acababa de abrir. */}
-        <input
-          ref={fileInputRef}
-          type='file'
-          multiple
-          accept={REQUEST_ATTACHMENT_ACCEPT}
-          onChange={handleFileInputChange}
-          onClick={(e) => e.stopPropagation()}
-          tabIndex={-1}
-          style={{
-            position: 'absolute',
-            width: 1,
-            height: 1,
-            padding: 0,
-            margin: -1,
-            border: 0,
-            opacity: 0,
-            overflow: 'hidden',
-            clip: 'rect(0 0 0 0)',
-            pointerEvents: 'none',
-          }}
-          disabled={disabled}
-          aria-label='Seleccionar archivos para subir'
-        />
+        {fileInput}
       </Card>
 
       {/* Mensaje de error */}

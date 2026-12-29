@@ -34,7 +34,7 @@ import {
   IconUsersGroup,
 } from '@tabler/icons-react';
 import AgentAvatar from './AgentAvatar';
-import PhoneTab from '../layout/PhoneTab';
+import PhoneChatTabs from './PhoneChatTabs';
 import dynamic from 'next/dynamic';
 
 // El panel (hilo, editor, voz, markdown) solo se descarga al abrir un asistente: la barra
@@ -508,8 +508,8 @@ export default function ChatRail({
   );
 
   const openAgent = useMemo(
-    () => overview.agents.find((a) => a.idAgent === openAgentId) ?? null,
-    [overview.agents, openAgentId]
+    () => [...overview.agents, ...overview.retiredAgents].find((a) => a.idAgent === openAgentId) ?? null,
+    [overview.agents, overview.retiredAgents, openAgentId]
   );
 
   // La persona o el grupo de la ventanita, con lo que necesita el hilo (participantes para el
@@ -727,15 +727,15 @@ export default function ChatRail({
 
   const unreadLabel = formatUnread(pendientes);
   const tab = tabSlot && visible && (
-    <PhoneTab
+    <PhoneChatTabs
       slot={tabSlot}
-      order={1}
-      href='/process/chat'
-      icon={IconMessages}
-      label='Chat'
-      badge={unreadLabel}
-      active={pathname.startsWith('/process/chat')}
-      ariaLabel={pendientes > 0 ? `Chat, ${pendientes} sin leer` : 'Chat'}
+      agents={overview.agents}
+      items={items}
+      statusByAgent={overview.statusByAgent}
+      pins={pins.pins}
+      unread={pendientes}
+      activeKey={activeKey}
+      onOpen={onOpen}
     />
   );
 

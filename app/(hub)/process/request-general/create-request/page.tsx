@@ -82,6 +82,7 @@ import {
   type TableColumn,
   type TableRow,
 } from '../../../../../lib/requests-general/tableField';
+import { creditorCode, legalizationErrors, legalizationFields, legalizationTotal } from '../../../../../lib/legalizations/requestTable';
 import { ORION_SIGNATURE_FIELD_TYPE } from '../../../../../lib/orion/fieldType';
 
 function readSelectedCompanyId(): string | null {
@@ -119,6 +120,29 @@ import { filterByText, requestSearchParts } from '../../../../../lib/requests-ge
 import { RequestListFilters } from '../../../../../components/request-general/list/RequestListFilters';
 import { useRequestListPersistence } from '../../../../../components/request-general/list/useRequestListPersistence';
 import { saveRequestListNav } from '../../../../../lib/requests-general/requestListNav';
+import { exactIdOf } from '../../../../../lib/requests-general/phoneList';
+import RequestsPhoneScreen from '../../../../../components/request-general/phone/RequestsPhoneScreen';
+import RequestFormPhone from '../../../../../components/request-general/phone/RequestFormPhone';
+import type { CreatedRequest } from '../../../../../components/request-general/phone/RequestCreated';
+import RequestFieldInput from '../../../../../components/request-general/RequestFieldInput';
+import { frequentProcesses, type ProcessOption } from '../../../../../lib/requests-general/processSearch';
+import { loadDraft, clearRequestDrafts, removeDraft, restorableValues, saveDraft, storableValues, type RequestDraft } from '../../../../../lib/requests-general/requestDraft';
+import {
+  EMPTY_REQUEST_FORM,
+  createRequestBody,
+  formLabels,
+  hasFormContent,
+  requestFormErrors,
+  visibleFieldsOf,
+  visibleFilesOf,
+  withoutHiddenValues,
+  type FieldValue,
+  type FieldValues,
+  type FormField,
+  type RequestFormData,
+  type RequiredFile,
+} from '../../../../../lib/requests-general/requestForm';
+import { usePhoneScreen } from '../../../../../hooks/usePhoneScreen';
 import {
   EMPTY_LIST_FILTERS,
   REQUEST_STATE_OPTIONS,
@@ -213,6 +237,8 @@ interface FolderFile {
 }
 
 function RequestBoard() {
+  // Null until the browser says its width: nothing is painted for either layout yet.
+  const phone = usePhoneScreen();
   const { data: session, status } = useSession();
   const userName = session?.user?.name || '';
   const [userId, setUserId] = useState<string | null>(null);
@@ -230,18 +256,27 @@ function RequestBoard() {
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The list could not be loaded; `error` is only about creating a request. */
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [modalOpened, setModalOpened] = useState(false);
-  const [formData, setFormData] = useState({
-    company: '',
-    subject: '',
-    category: '',
-    process: '',
-    descripcion: '',
-    url: '',
-  });
+  const [formData, setFormData] = useState<RequestFormData>(EMPTY_REQUEST_FORM);
   const [createLoading, setCreateLoading] = useState(false);
   /** Temporary block of the chosen process, read when it is chosen: the form is not shown. */
   const [selectedBlock, setSelectedBlock] = useState<string | null>(null);
+  /** Fields and documents that finished loading, by process; the phone does not send before that. */
+  const [fieldsLoaded, setFieldsLoaded] = useState<{ process: string; ok: boolean } | null>(null);
+  const [filesLoaded, setFilesLoaded] = useState<{ process: string; ok: boolean } | null>(null);
+  /** `company-process` whose own form (purchases, prices, sales) was already looked up. */
+  const [entriesChecked, setEntriesChecked] = useState<Record<string, string>>({});
+  /** Phone: the request that was just created, for the confirmation. */
+  const [created, setCreated] = useState<CreatedRequest | null>(null);
+  /** Phone draft: company whose draft is on screen, whether the device keeps it and whether it was restored. */
+  const [draftCompany, setDraftCompany] = useState<string | null>(null);
+  const [draftKept, setDraftKept] = useState(false);
+  /** A new key empties the phone form, with the files its rows hold. */
+  const [phoneFormKey, setPhoneFormKey] = useState(0);
+  const companyChangingRef = useRef(false);
+  const [draftRestored, setDraftRestored] = useState(false);
   /** The block started while the person was filling the form: the server refused and the form stays as it is. */
   const [submitBlock, setSubmitBlock] = useState<string | null>(null);
   /** Advance notice of a scheduled block. */
@@ -268,6 +303,8 @@ function RequestBoard() {
   const [originTaskId, setOriginTaskId] = useState<string | null>(null);
   const [lockedLinked, setLockedLinked] = useState(false);
   const linkedAppliedRef = useRef(false);
+  /** Opened from a task, and its process is not on screen yet. */
+  const linkedPending = Boolean(linkedProcessParam) && !linkedAppliedRef.current;
 
   const [companies, setCompany] = useState<{ value: string; label: string }[]>([]);
   const [categories, setCategories] = useState<{ value: string; label: string }[]>([]);
@@ -275,6 +312,7 @@ function RequestBoard() {
     {
       value: string;
       label: string;
+      name: string;
       id_category_request: number;
       email?: string;
       description?: string;
@@ -304,30 +342,21 @@ function RequestBoard() {
   const [formDataError, setFormDataError] = useState<string | null>(null);
   const [idUser, setIdUser] = useState('');
   const [attachedFiles, setAttachedFiles] = useState<UploadedFile[]>([]);
+  /** Invoices an agent read for the legalization table. */
+  const [invoiceFiles, setInvoiceFiles] = useState<File[]>([]);
   const [folderContents, setFolderContents] = useState([]);
 
-  const [requiredFiles, setRequiredFiles] = useState<
-    { id: number; file_label: string; required: boolean; conditions: number[] }[]
-  >([]);
+  const [requiredFiles, setRequiredFiles] = useState<RequiredFile[]>([]);
   const [filesByDoc, setFilesByDoc] = useState<Record<number, UploadedFile[]>>({});
   const [loadingProcessFiles, setLoadingProcessFiles] = useState(false);
 
-  const [formFields, setFormFields] = useState<
-    {
-      id: number;
-      field_label: string;
-      field_type: string;
-      required: boolean;
-      options: { id: number; option_label: string }[];
-      conditions: number[];
-      config_json?: string | null;
-    }[]
-  >([]);
-  // Los campos tipo tabla guardan su valor como TableRow[] (filas); el resto
-  // guarda un id de opción (number) o un valor libre (string).
-  const [fieldValues, setFieldValues] = useState<
-    Record<number, number | string | TableRow[]>
-  >({});
+  const [formFields, setFormFields] = useState<FormField[]>([]);
+  const [fieldValues, setFieldValues] = useState<FieldValues>({});
+  /** Process on screen now: an answer about an earlier one arrives late and is ignored. */
+  const processRef = useRef('');
+  processRef.current = formData.process;
+  /** Answers of a draft, waiting for the fields of their process. */
+  const pendingValuesRef = useRef<{ process: string; values: FieldValues } | null>(null);
 
   // Filtros iguales a los de Asignadas: se aplican al instante sobre TODAS las solicitudes
   // cargadas (la lista se pide completa una vez; nada se filtra por página).
@@ -359,13 +388,14 @@ function RequestBoard() {
     [ticketRows]
   );
   // Búsqueda + filtros del panel; el estado se aplica aparte para que las tarjetas no cambien.
-  const matchingRows = useMemo(
-    () =>
-      filterByText(ticketRows, deferredSearch, (x) => requestSearchParts(x.ticket)).filter((x) =>
-        matchesListFilters(x.row, filters, { ignoreStatus: true })
-      ),
-    [ticketRows, deferredSearch, filters]
-  );
+  const matchingRows = useMemo(() => {
+    // The phone has no ID filter: «#4806» in the search asks for that request only.
+    const exactId = phone ? exactIdOf(deferredSearch) : null;
+    const found = exactId
+      ? ticketRows.filter((x) => String(x.ticket.id) === exactId)
+      : filterByText(ticketRows, deferredSearch, (x) => requestSearchParts(x.ticket));
+    return found.filter((x) => matchesListFilters(x.row, filters, { ignoreStatus: true }));
+  }, [ticketRows, deferredSearch, filters, phone]);
   const statusCounts = useMemo(() => countByStatusGroup(matchingRows.map((x) => x.row)), [matchingRows]);
   const visibleTickets = useMemo(
     () => matchingRows.filter((x) => matchesListFilters(x.row, filters)).map((x) => x.ticket),
@@ -525,6 +555,10 @@ function RequestBoard() {
   }, [activitySearch, processCategories, categories]);
 
   useEffect(() => {
+    setInvoiceFiles([]);
+  }, [formData.process, formData.company]);
+
+  useEffect(() => {
     if (formData.process) {
       fetchProcessFiles(formData.process);
       fetchProcessFields(formData.process);
@@ -568,6 +602,7 @@ function RequestBoard() {
       if (!response.ok) throw new Error('Failed to fetch process files');
 
       const data = await response.json();
+      if (processRef.current !== processId) return;
       setRequiredFiles(
         data.map(
           (f: {
@@ -584,8 +619,11 @@ function RequestBoard() {
         )
       );
       setFilesByDoc({});
+      setFilesLoaded({ process: processId, ok: true });
     } catch (err) {
       console.error('Error fetching process files:', err);
+      if (processRef.current !== processId) return;
+      setFilesLoaded({ process: processId, ok: false });
       setRequiredFiles([]);
       setFilesByDoc({});
     } finally {
@@ -602,8 +640,8 @@ function RequestBoard() {
       if (!response.ok) throw new Error('Failed to fetch process fields');
 
       const data = await response.json();
-      setFormFields(
-        data.map(
+      if (processRef.current !== processId) return;
+      const fields: FormField[] = data.map(
           (f: {
             id: number;
             field_label: string;
@@ -621,65 +659,68 @@ function RequestBoard() {
             conditions: f.conditions || [],
             config_json: f.config_json ?? null,
           })
-        )
-      );
-      setFieldValues({});
+        );
+      setFormFields(fields);
+      const pending = pendingValuesRef.current;
+      pendingValuesRef.current = null;
+      setFieldValues(pending?.process === processId ? restorableValues(fields, pending.values) : {});
+      setFieldsLoaded({ process: processId, ok: true });
     } catch (err) {
       console.error('Error fetching process fields:', err);
+      if (processRef.current !== processId) return;
+      setFieldsLoaded({ process: processId, ok: false });
       setFormFields([]);
       setFieldValues({});
     }
   };
 
-  const computeVisibility = () => {
-    const selected = new Set<number>();
-    const visibleFields: typeof formFields = [];
-    for (const field of formFields) {
-      const visible =
-        field.conditions.length === 0 || field.conditions.some((c) => selected.has(c));
-      if (visible) {
-        visibleFields.push(field);
-        // Solo los campos tipo lista aportan una opción al conjunto que condiciona a otros
-        // campos/archivos; texto/número/fecha guardan un valor libre (sin id de opción).
-        const val = fieldValues[field.id];
-        if (field.field_type === 'select' && typeof val === 'number') selected.add(val);
-      }
-    }
-    return { visibleFields, selectedOptionIds: selected };
-  };
-
-  const { visibleFields, selectedOptionIds } = computeVisibility();
+  const { visibleFields, selectedOptionIds } = visibleFieldsOf(formFields, fieldValues);
   // La firma digital se configura después de crear la solicitud; no se muestra al crearla.
   const displayedFields = visibleFields.filter((f) => f.field_type !== ORION_SIGNATURE_FIELD_TYPE);
 
-  const isFileVisible = (doc: { conditions: number[] }) =>
-    doc.conditions.length === 0 || doc.conditions.some((c) => selectedOptionIds.has(c));
-
-  const visibleRequiredFiles = requiredFiles.filter(isFileVisible);
+  const visibleRequiredFiles = visibleFilesOf(requiredFiles, selectedOptionIds);
 
   useEffect(() => {
-    const selected = new Set<number>();
-    const visibleIds = new Set<number>();
-    for (const field of formFields) {
-      const visible =
-        field.conditions.length === 0 || field.conditions.some((c) => selected.has(c));
-      if (visible) {
-        visibleIds.add(field.id);
-        const val = fieldValues[field.id];
-        if (field.field_type === 'select' && typeof val === 'number') selected.add(val);
-      }
-    }
-    const toRemove = Object.keys(fieldValues)
-      .map(Number)
-      .filter((id) => !visibleIds.has(id));
-    if (toRemove.length > 0) {
-      setFieldValues((prev) => {
-        const next = { ...prev };
-        toRemove.forEach((id) => delete next[id]);
-        return next;
-      });
-    }
+    setFieldValues((prev) => withoutHiddenValues(formFields, prev));
   }, [formFields, fieldValues]);
+
+  /** Puts a saved draft on screen. Its answers wait for the fields when the process has to load them. */
+  const showDraft = (companyId: string, saved: RequestDraft) => {
+    const process = processCategories.find((p) => p.value === saved.data.process);
+    pendingValuesRef.current = process ? { process: process.value, values: saved.values } : null;
+    if (process && processRef.current === process.value) setFieldValues(restorableValues(formFields, saved.values));
+    setFormData({
+      ...saved.data,
+      company: companyId,
+      category: process ? String(process.id_category_request) : '',
+      process: process?.value ?? '',
+    });
+    setDraftRestored(true);
+    setDraftCompany(companyId);
+  };
+
+  // Phone: opening the form shows the draft of this person in this company, when there is one.
+  useEffect(() => {
+    if (!phone || !modalOpened || created || lockedLinked || linkedPending || companyChangingRef.current) return;
+    if (!userId || !formData.company || draftCompany !== null || processCategories.length === 0) return;
+    // A shared phone never keeps the text of the person before.
+    clearRequestDrafts(userId);
+    const saved = loadDraft({ userId, companyId: formData.company });
+    if (saved) showDraft(formData.company, saved);
+    else setDraftCompany(formData.company);
+     
+  }, [phone, modalOpened, created, lockedLinked, linkedPending, userId, formData.company, draftCompany, processCategories]);
+
+  useEffect(() => {
+    if (!phone || !modalOpened || created || lockedLinked || isSapFormProcess || !userId || !draftCompany || draftCompany !== formData.company) {
+      setDraftKept(false);
+      return;
+    }
+    const { company, ...data } = formData;
+    const pending = pendingValuesRef.current;
+    const values = pending?.process === formData.process ? pending.values : fieldValues;
+    setDraftKept(saveDraft({ userId, companyId: company }, { data, values: storableValues(formFields, values) }));
+  }, [phone, modalOpened, created, lockedLinked, isSapFormProcess, userId, draftCompany, formData, formFields, fieldValues]);
 
   const handleActivitySelect = (result: (typeof searchResults)[0]) => {
     setFormData({
@@ -754,12 +795,13 @@ function RequestBoard() {
 
       const data = await response.json();
       setTickets(data);
+      setLoadError(null);
       setLastUpdated(new Date());
       fetchTasksForTickets(data);
     } catch (err) {
       console.error('Error fetching tickets:', err);
       // En el refresco automático un fallo de red no tapa la tabla; se reintenta en el siguiente.
-      if (!silent) setError('Unable to load tickets. Please try again.');
+      if (!silent) setLoadError('No se pudieron cargar las solicitudes.');
     } finally {
       if (silent) setRefreshing(false);
       else setLoading(false);
@@ -858,6 +900,7 @@ function RequestBoard() {
             .map((p) => ({
               value: p.id_process.toString(),
               label: p.description ? `${p.process} - ${p.description}` : p.process,
+              name: p.process,
               id_category_request: p.id_category_request,
               email: p.email,
               description: p.description,
@@ -905,7 +948,7 @@ function RequestBoard() {
     }
   };
 
-  const fetchCategoriesByCompany = async (companyId: string) => {
+  const fetchCategoriesByCompany = async (companyId: string): Promise<boolean> => {
     try {
       setFormDataLoading(true);
       const url = `/api/requests-general/consult-request?companyId=${companyId}`;
@@ -918,6 +961,7 @@ function RequestBoard() {
         );
         setFormData((prev) => ({ ...prev, category: '', process: '' }));
         setFilteredProcesses([]);
+        return true;
       } else {
         console.error('Frontend - fetchCategoriesByCompany failed with status:', response.status);
       }
@@ -926,6 +970,7 @@ function RequestBoard() {
     } finally {
       setFormDataLoading(false);
     }
+    return false;
   };
 
   const handleFormChange = (field: string, value: string) => {
@@ -942,100 +987,52 @@ function RequestBoard() {
     }
   };
 
-  // Validación genérica de los campos dinámicos de proceso (process_form_field). Es la
-  // MISMA para cualquier proceso: no sabe nada específico de ningún campo.
-  const collectVisibleFieldErrors = (): Record<string, string> => {
-    const errors: Record<string, string> = {};
-    for (const field of visibleFields) {
-      if (field.field_type === ORION_SIGNATURE_FIELD_TYPE) continue;
-      const val = fieldValues[field.id];
-      if (field.field_type === TABLE_FIELD_TYPE) {
-        const columns = parseTableConfig(field.config_json).columns;
-        const rows = Array.isArray(val) ? (val as TableRow[]) : [];
-        const tableError = validateTableRows(columns, rows, field.required, field.field_label);
-        if (tableError) errors[`field_${field.id}`] = tableError;
-        continue;
-      }
-      const empty = val === undefined || val === null || val === '';
-      if (field.required && empty) {
-        errors[`field_${field.id}`] =
-          field.field_type === 'select'
-            ? `Debe seleccionar: ${field.field_label}`
-            : `Debe completar: ${field.field_label}`;
-      } else if (
-        field.field_type === 'url' &&
-        !empty &&
-        typeof val === 'string' &&
-        !/^https?:\/\/\S+$/i.test(val.trim())
-      ) {
-        errors[`field_${field.id}`] =
-          `${field.field_label}: ingrese una URL válida que empiece por http:// o https://`;
-      }
-    }
-    return errors;
-  };
-
   const validateForm = () => {
-    const errors: Record<string, string> = {};
-
-    if (!formData.company) {
-      errors.company = 'La empresa es obligatoria';
-    }
-    if (!formData.category) {
-      errors.category = 'La categoría es obligatoria';
-    }
-    if (!formData.process) {
-      errors.process = 'El proceso es obligatorio';
-    }
-
-    if (!formData.subject.trim()) {
-      errors.subject = 'El asunto es obligatorio';
-    }
-    if (!formData.descripcion.trim()) {
-      errors.descripcion = 'La descripción es obligatoria';
-    } else if (formData.descripcion.trim().length < 10) {
-      errors.descripcion = 'La descripción debe tener al menos 10 caracteres';
-    }
-
-    Object.assign(errors, collectVisibleFieldErrors());
-
-    for (const doc of visibleRequiredFiles) {
-      if (doc.required && !(filesByDoc[doc.id]?.length > 0)) {
-        errors[`file_${doc.id}`] = `Debe adjuntar el documento: ${doc.file_label}`;
-      }
-    }
-
+    const errors = requestFormErrors({
+      data: formData,
+      visibleFields,
+      values: fieldValues,
+      visibleFiles: visibleRequiredFiles,
+      filesByDoc,
+    });
+    // Only what is not already missing, and only when an agent read the invoices.
+    if (sendsInvoices) Object.assign(errors, { ...legalizationErrors(visibleFields, fieldValues), ...errors });
     setFormErrors(errors);
     return Object.keys(errors).length === 0;
   };
 
-  // Serializa las respuestas de los campos dinámicos de proceso al formato que espera
-  // el motor genérico ([{ id_field, id_option? | value_text? }] -- ver
-  // createGeneralRequest.js).
-  const buildFormValuesPayload = () =>
-    visibleFields
-      .filter((f) => {
-        const v = fieldValues[f.id];
-        if (f.field_type === TABLE_FIELD_TYPE) {
-          const columns = parseTableConfig(f.config_json).columns;
-          const rows = Array.isArray(v) ? (v as TableRow[]) : [];
-          return rows.some((r) => !isRowEmpty(r, columns));
-        }
-        return v !== undefined && v !== null && v !== '';
-      })
-      .map((f) => {
-        const v = fieldValues[f.id];
-        if (f.field_type === TABLE_FIELD_TYPE) {
-          const columns = parseTableConfig(f.config_json).columns;
-          const rows = (Array.isArray(v) ? (v as TableRow[]) : []).filter(
-            (r) => !isRowEmpty(r, columns)
-          );
-          return { id_field: f.id, value_text: serializeTableValue(rows) };
-        }
-        return f.field_type === 'select'
-          ? { id_field: f.id, id_option: v }
-          : { id_field: f.id, value_text: String(v) };
-      });
+  const setFieldValue = (fieldId: number, value: FieldValue | undefined) => {
+    setFieldValues((prev) => {
+      const next = { ...prev };
+      if (value === undefined) delete next[fieldId];
+      else next[fieldId] = value;
+      return next;
+    });
+    setFormErrors((prev) => (prev[`field_${fieldId}`] ? { ...prev, [`field_${fieldId}`]: '' } : prev));
+  };
+
+  const legalization = legalizationFields(visibleFields);
+  const sendsInvoices = legalization !== null && invoiceFiles.length > 0;
+  const legalizationRows = legalization ? fieldValues[legalization.table.id] : undefined;
+  const invoicesTotal = sendsInvoices && Array.isArray(legalizationRows) ? legalizationTotal(legalization.columns, legalizationRows) : 0;
+  const creditor = legalization ? creditorCode(visibleFields, fieldValues) : '';
+  const amountFieldId = legalization?.amount?.id;
+  /** Last amount written here: one typed by the person is never replaced. */
+  const suggestedAmountRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!amountFieldId || invoicesTotal <= 0) return;
+    const current = fieldValues[amountFieldId];
+    if (current !== undefined && current !== '' && Number(current) !== suggestedAmountRef.current) return;
+    if (Number(current) === invoicesTotal) return;
+    suggestedAmountRef.current = invoicesTotal;
+    setFieldValue(amountFieldId, invoicesTotal);
+    // Only when the total changes: the person may clear the field to type another amount.
+  }, [invoicesTotal, amountFieldId]);
+
+  const setDocumentFiles = (fileId: number, files: UploadedFile[]) => {
+    setFilesByDoc((prev) => ({ ...prev, [fileId]: files }));
+    if (files.length > 0) setFormErrors((prev) => (prev[`file_${fileId}`] ? { ...prev, [`file_${fileId}`]: '' } : prev));
+  };
 
   useEffect(() => {
     if (!formData.company || !formData.process) {
@@ -1050,6 +1047,9 @@ function RequestBoard() {
       })
       .catch(() => {
         if (!cancelled) setIsPurchaseProcess(false);
+      })
+      .finally(() => {
+        if (!cancelled) setEntriesChecked((prev) => ({ ...prev, purchases: `${formData.company}-${formData.process}` }));
       });
     return () => {
       cancelled = true;
@@ -1065,7 +1065,10 @@ function RequestBoard() {
     fetch(`/api/prices/entry?companyId=${formData.company}&processId=${formData.process}`)
       .then((r) => r.json())
       .then((d) => { if (!cancelled) setIsPricesProcess(Boolean(d?.isPrices)); })
-      .catch(() => { if (!cancelled) setIsPricesProcess(false); });
+      .catch(() => { if (!cancelled) setIsPricesProcess(false); })
+      .finally(() => {
+        if (!cancelled) setEntriesChecked((prev) => ({ ...prev, prices: `${formData.company}-${formData.process}` }));
+      });
     return () => {
       cancelled = true;
     };
@@ -1087,6 +1090,9 @@ function RequestBoard() {
       })
       .catch(() => {
         if (!cancelled) setIsSalesProcess(false);
+      })
+      .finally(() => {
+        if (!cancelled) setEntriesChecked((prev) => ({ ...prev, sales: `${formData.company}-${formData.process}` }));
       });
     return () => {
       cancelled = true;
@@ -1101,9 +1107,21 @@ function RequestBoard() {
     await handleCreateTicket();
   };
 
+  const openCreatedRequest = ({ id, subject }: { id: number; subject: string }) => {
+    try {
+      // english-check-ignore: legacy API field
+      sessionStorage.setItem('selectedRequest', JSON.stringify({ id, subject, description: formData.descripcion }));
+    } catch {
+      sessionStorage.removeItem('selectedRequest');
+    }
+    router.replace(`/process/request-general/view-request?id=${id}&from=create-request`);
+  };
+
   const handleCreateTicket = async () => {
     if (isSubmittingRef.current) return;
     isSubmittingRef.current = true;
+    /** The request exists and the page is leaving: the button stays locked, or a second tap would create another one. */
+    let leaving = false;
 
     try {
       setCreateLoading(true);
@@ -1117,22 +1135,17 @@ function RequestBoard() {
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({
-            company: formData.company,
-            subject: formData.subject,
-            descripcion: formData.descripcion,
-            category: parseInt(formData.category),
-            process: parseInt(formData.process),
-            createdby: userId,
-            url: formData.url,
-            originTaskId: originTaskId || null,
-            formValues: buildFormValuesPayload(),
-          }),
+          body: JSON.stringify(createRequestBody({ data: formData, userId, originTaskId, visibleFields, values: fieldValues })),
         });
       } catch (networkErr) {
         console.error('Error de red al crear la solicitud:', networkErr);
-        setError('No se pudo crear la solicitud. Intente de nuevo.');
-        toast.error('No se pudo crear la solicitud. Intente de nuevo.');
+        // Without an answer the request may exist: on a phone that is common, so the text says how to check.
+        setError(
+          phone
+            ? 'No hubo respuesta. Antes de intentar de nuevo, revise en Solicitudes si quedó creada.'
+            : 'No se pudo crear la solicitud. Intente de nuevo.'
+        );
+        if (!phone) toast.error('No se pudo crear la solicitud. Intente de nuevo.');
         return;
       }
 
@@ -1143,14 +1156,14 @@ function RequestBoard() {
           detail = errorData.error || '';
           if (errorData.code === PROCESS_BLOCKED_CODE) {
             setSubmitBlock(detail);
-            toast.error(detail, { duration: 10000 });
+            if (!phone) toast.error(detail, { duration: 10000 });
             return;
           }
         } catch {
         }
         console.error('Fallo al crear la solicitud:', detail);
         setError('No se pudo crear la solicitud. Intente de nuevo.');
-        toast.error('No se pudo crear la solicitud. Intente de nuevo.');
+        if (!phone) toast.error('No se pudo crear la solicitud. Intente de nuevo.');
         return;
       }
 
@@ -1165,6 +1178,8 @@ function RequestBoard() {
           (filesByDoc[doc.id] || []).map((f) => ({ file: f.file, label: doc.file_label }))
         ),
         ...attachedFiles.map((file) => ({ file: file.file })),
+        // Only while the table is part of the request: the person may have changed the kind of payment.
+        ...(sendsInvoices ? invoiceFiles.map((file) => ({ file })) : []),
       ];
 
       let uploadOk = true;
@@ -1182,7 +1197,7 @@ function RequestBoard() {
         } catch (uploadErr) {
           uploadOk = false;
           console.error('Error al subir archivos:', uploadErr);
-          toast.error(
+          if (!phone) toast.error(
             `Solicitud #${requestId} creada, pero NO se pudieron subir los archivos. ` +
               `Cárguelos en la vista de la solicitud.`,
             { duration: 10000 }
@@ -1199,40 +1214,35 @@ function RequestBoard() {
         console.error('Error en notificación por correo:', notifyErr);
       });
 
-      if (uploadOk) {
+      if (uploadOk && !phone) {
         toast.success(`Solicitud #${requestId} creada correctamente.`);
+      }
+
+      if (phone && Number.isInteger(requestId) && requestId > 0) {
+        if (userId && !lockedLinked) removeDraft({ userId, companyId: formData.company });
+        setDraftCompany(null);
+        setCreated({
+          id: requestId,
+          subject: formData.subject,
+          processId: formData.process,
+          optionIds: [...selectedOptionIds],
+          uploadFailed: !uploadOk,
+        });
+        void fetchTicketsWithUserId(userId ?? '', true);
+        return;
       }
 
       // Ir de inmediato a la solicitud creada (creador marca PDFs / sigue el flujo).
       if (Number.isInteger(requestId) && requestId > 0) {
-        try {
-          sessionStorage.setItem(
-            'selectedRequest',
-            JSON.stringify({
-              id: requestId,
-              subject: formData.subject,
-              description: formData.descripcion,
-            })
-          );
-        } catch {
-          sessionStorage.removeItem('selectedRequest');
-        }
-        router.replace(
-          `/process/request-general/view-request?id=${requestId}&from=create-request`
-        );
+        leaving = true;
+        openCreatedRequest({ id: requestId, subject: formData.subject });
         return;
       }
 
-      setFormData({
-        company: '',
-        subject: '',
-        category: '',
-        process: '',
-        descripcion: '',
-        url: '',
-      });
+      setFormData(EMPTY_REQUEST_FORM);
 
       setAttachedFiles([]);
+      setInvoiceFiles([]);
       setProcessSearch('');
       setFilesByDoc({});
       setRequiredFiles([]);
@@ -1242,8 +1252,10 @@ function RequestBoard() {
       fetchTickets();
       setModalOpened(false);
     } finally {
-      setCreateLoading(false);
-      isSubmittingRef.current = false;
+      if (!leaving) {
+        setCreateLoading(false);
+        isSubmittingRef.current = false;
+      }
     }
   };
 
@@ -1580,7 +1592,186 @@ function RequestBoard() {
 
   const globalProgress = getGlobalTasksProgress();
 
-  return (
+  const closeForm = () => {
+    setModalOpened(false);
+    setProcessSearch('');
+    setFormErrors({});
+    setAttachedFiles([]);
+    setActivitySearch('');
+    setSearchResults([]);
+    setShowActivitySearch(false);
+    setError(null);
+    pendingValuesRef.current = null;
+    if (!phone) {
+      setFormData(EMPTY_REQUEST_FORM);
+      return;
+    }
+    // The categories on screen are those of this company, so the company stays.
+    setFormData((prev) => ({ ...EMPTY_REQUEST_FORM, company: prev.company }));
+    setSubmitBlock(null);
+    setCreated(null);
+    setDraftCompany(null);
+    setDraftRestored(false);
+    // The next request is not of the task that opened this one.
+    setOriginTaskId(null);
+    setLockedLinked(false);
+  };
+
+  const closeSapForm = ({ ok, message }: { ok: boolean; message: string }) => {
+    closeForm();
+    setPurchaseNotice({ ok, message });
+    fetchTickets();
+  };
+
+  const processOptionOf = (p: (typeof processCategories)[number]): ProcessOption => ({
+    value: p.value,
+    name: p.name,
+    description: p.description,
+    categoryId: String(p.id_category_request),
+    category: categories.find((c) => c.value === String(p.id_category_request))?.label ?? '',
+    blocked: Boolean(p.block),
+  });
+  const chosenProcess = processCategories.find((p) => p.value === formData.process);
+  const processOptions = phone ? processCategories.map(processOptionOf).filter((p) => p.category !== '') : [];
+
+  const entryKey = `${formData.company}-${formData.process}`;
+  const fieldsStatus =
+    fieldsLoaded?.process !== formData.process ||
+    filesLoaded?.process !== formData.process ||
+    ['purchases', 'prices', 'sales'].some((kind) => entriesChecked[kind] !== entryKey)
+      ? 'loading'
+      : fieldsLoaded.ok && filesLoaded.ok
+        ? 'ready'
+        : 'failed';
+
+  const discardDraft = () => {
+    if (userId) removeDraft({ userId, companyId: formData.company });
+    pendingValuesRef.current = null;
+    setFormData((prev) => ({ ...EMPTY_REQUEST_FORM, company: prev.company }));
+    setFieldValues({});
+    setFormErrors({});
+    setError(null);
+    setSubmitBlock(null);
+    setAttachedFiles([]);
+    setDraftRestored(false);
+    setPhoneFormKey((key) => key + 1);
+  };
+
+  /** Phone: another company brings its own draft; without one, the text the person already wrote goes with it. */
+  const changeCompanyOnPhone = async (companyId: string) => {
+    const previous = draftCompany;
+    companyChangingRef.current = true;
+    setDraftCompany(null);
+    setFormDataError(null);
+    setFormData((prev) => ({ ...prev, company: companyId }));
+    const loaded = await fetchCategoriesByCompany(companyId);
+    companyChangingRef.current = false;
+    if (!loaded) {
+      // Never offer the processes of the previous company.
+      setCategories([]);
+      setFormData((prev) => ({ ...prev, category: '', process: '' }));
+      setFormDataError('No se pudieron cargar los procesos.');
+      return;
+    }
+    const saved = userId ? loadDraft({ userId, companyId }) : null;
+    if (saved) {
+      setAttachedFiles([]);
+      setPhoneFormKey((key) => key + 1);
+      showDraft(companyId, saved);
+      return;
+    }
+    if (previous && userId) removeDraft({ userId, companyId: previous });
+    setDraftRestored(false);
+    setDraftCompany(companyId);
+  };
+
+  const paymentNote =
+    (chosenProcess?.label || '').split(' - ')[0] === 'Solicitud de Pago' ? (
+      <Alert icon={<IconCalendarEvent size={20} />} color='blue' variant='light' title='Fecha estimada de pago'>
+        <Text size='sm' tt='capitalize'>
+          {formatEstimatedPaymentDate(companies.find((c) => c.value === formData.company)?.label || '', new Date())}
+        </Text>
+        <Text size='xs' c='dimmed' mt={4}>
+          Estimación según la fecha de creación; puede variar.
+        </Text>
+      </Alert>
+    ) : null;
+
+  const sapForm = isSapFormProcess ? (
+    <>
+      {isPurchaseProcess && (
+        <PurchaseInlineForm
+          companyId={formData.company}
+          subject={formData.subject}
+          onDone={closeSapForm}
+        />
+      )}
+
+      {isPricesProcess && (
+        <PriceListForm
+          key={formData.company}
+          companyId={formData.company}
+          onDone={closeSapForm}
+        />
+      )}
+
+      {isSalesProcess && (
+        <SalesInlineForm
+          key={`${formData.company}-${salesModo}`}
+          companyId={formData.company}
+          subject={formData.subject}
+          initialModo={salesModo}
+          onDone={closeSapForm}
+        />
+      )}
+    </>
+  ) : null;
+
+  const noticeAlert = purchaseNotice && (
+    <Alert
+      color={purchaseNotice.ok ? 'green' : 'yellow'}
+      withCloseButton
+      onClose={() => setPurchaseNotice(null)}
+      mb='md'
+    >
+      {purchaseNotice.message}
+    </Alert>
+  );
+
+  const board = phone ? (
+    <RequestsPhoneScreen
+      requests={visibleTickets}
+      total={tickets.length}
+      flows={requestFlows}
+      loadError={loadError}
+      onRetry={() => void fetchTickets()}
+      notice={noticeAlert}
+      search={searchInput}
+      onSearch={setSearchInput}
+      filters={filters}
+      onFilters={setFilters}
+      onClear={clearListFilters}
+      options={listOptions}
+      counts={statusCounts}
+      progress={globalProgress}
+      exporting={exporting}
+      onExport={() => void exportToExcel()}
+      onPreviousPurchases={() => setPreviousOpen(true)}
+      onCreate={() => setModalOpened(true)}
+      companyColors={companyColors}
+      hrefOf={(ticket) => `/process/request-general/view-request?id=${ticket.id}&from=create-request`}
+      onOpen={(ticket, inOrder) => {
+        sessionStorage.setItem('selectedRequest', JSON.stringify(ticket));
+        saveRequestListNav(
+          'create-request',
+          inOrder.map((t) => ({ kind: 'request' as const, id: Number(t.id) })),
+          { kind: 'request', id: Number(ticket.id) }
+        );
+      }}
+      refreshing={refreshing}
+      lastUpdated={lastUpdated}
+    />
+  ) : (
     <RequestsPage>
       <RequestsHeader
         crumbs={[
@@ -1632,9 +1823,9 @@ function RequestBoard() {
         progress={globalProgress}
       />
 
-      {error && (
+      {loadError && (
         <Alert icon={<IconAlertCircle size={20} />} title='Error' color='red' radius='lg' mt='md'>
-          {error}
+          {loadError}
         </Alert>
       )}
 
@@ -1888,6 +2079,13 @@ function RequestBoard() {
           </Box>
         </Card>
 
+        {noticeAlert}
+    </RequestsPage>
+  );
+
+  return (
+    <div style={phone === null ? { visibility: 'hidden' } : undefined}>
+      {board}
         <PreviousPurchasesModal
           opened={previousOpen}
           onClose={() => setPreviousOpen(false)}
@@ -1897,37 +2095,71 @@ function RequestBoard() {
             fetchTickets();
           }}
         />
-        {purchaseNotice && (
-          <Alert
-            color={purchaseNotice.ok ? 'green' : 'yellow'}
-            withCloseButton
-            onClose={() => setPurchaseNotice(null)}
-            mb='md'
-          >
-            {purchaseNotice.message}
-          </Alert>
+        {phone && (
+          <RequestFormPhone
+            key={phoneFormKey}
+            opened={modalOpened}
+            onClose={closeForm}
+            data={formData}
+            onData={handleFormChange}
+            companies={companies}
+            onCompany={(companyId) => void changeCompanyOnPhone(companyId)}
+            processes={processOptions}
+            process={chosenProcess ? processOptionOf(chosenProcess) : null}
+            frequent={frequentProcesses(processOptions, tickets, formData.company)}
+            catalogLoading={formDataLoading}
+            catalogError={formDataError}
+            onCatalogRetry={() => void (processCategories.length === 0 ? fetchFormData() : changeCompanyOnPhone(formData.company))}
+            onProcess={(process) => {
+              pendingValuesRef.current = null;
+              setFormErrors({});
+              setError(null);
+              setFormData((prev) => ({ ...prev, category: process.categoryId, process: process.value }));
+            }}
+            locked={lockedLinked}
+            status={fieldsStatus}
+            onFieldsRetry={() => {
+              setFieldsLoaded(null);
+              setFilesLoaded(null);
+              void fetchProcessFiles(formData.process);
+              void fetchProcessFields(formData.process);
+            }}
+            fields={displayedFields}
+            values={fieldValues}
+            onValue={setFieldValue}
+            files={visibleRequiredFiles}
+            onDocument={setDocumentFiles}
+            onAttachments={setAttachedFiles}
+            invoiceFiles={invoiceFiles}
+            onInvoiceFiles={setInvoiceFiles}
+            creditor={creditor}
+            attachmentCount={attachedFiles.length + invoiceFiles.length + visibleRequiredFiles.reduce((n, doc) => n + (filesByDoc[doc.id]?.length ?? 0), 0)}
+            errors={formErrors}
+            before={
+              <>
+                {paymentNote}
+                {blockNotice && (
+                  <Alert color='blue' variant='light' p='xs' data-testid='process-block-notice'>
+                    <Text size='sm'>{blockNotice}</Text>
+                  </Alert>
+                )}
+              </>
+            }
+            replacement={selectedBlock ? <ProcessBlockedPanel message={selectedBlock} /> : sapForm}
+            submitProblem={submitBlock || error}
+            sending={createLoading}
+            onSubmit={() => void handleCreateTicketWithValidation()}
+            draft={{ kept: draftKept, restored: draftRestored }}
+            onDiscard={discardDraft}
+            created={created}
+            onOpenCreated={() => created && openCreatedRequest(created)}
+          />
         )}
-
         <Modal
-          opened={modalOpened}
-          onClose={() => {
-            setModalOpened(false);
-            setProcessSearch('');
-            setFormErrors({});
-            setAttachedFiles([]);
-            setActivitySearch('');
-            setSearchResults([]);
-            setShowActivitySearch(false);
-            setError(null);
-            setFormData({
-              company: '',
-              subject: '',
-              category: '',
-              process: '',
-              descripcion: '',
-              url: '',
-            });
-          }}
+          opened={modalOpened && phone === false}
+          onClose={closeForm}
+          // A tap outside must not lose what the person wrote.
+          closeOnClickOutside={!hasFormContent(formData, fieldValues, attachedFiles.length + invoiceFiles.length)}
           title={
             <Group>
               <IconPlus size={20} />
@@ -1988,7 +2220,7 @@ function RequestBoard() {
               {!isSapFormProcess && !selectedBlock && (
               <Grid.Col span={{ base: 12, md: 12 }}>
                 <TextInput
-                  label={parseInt(formData.process) == 4 ? 'Cargo' : 'Asunto'}
+                  label={formLabels(formData.process).subject}
                   placeholder='Ingrese el asunto de la solicitud'
                   value={formData.subject}
                   onChange={(e) => {
@@ -2159,75 +2391,14 @@ function RequestBoard() {
               </Alert>
             )}
 
-            {isPurchaseProcess && !selectedBlock && (
-              <PurchaseInlineForm
-                companyId={formData.company}
-                subject={formData.subject}
-                onDone={({ ok, message }) => {
-                  setModalOpened(false);
-                  setFormData({ company: '', subject: '', category: '', process: '', descripcion: '', url: '' });
-                  setPurchaseNotice({ ok, message });
-                  fetchTickets();
-                }}
-              />
-            )}
-
-            {isPricesProcess && !selectedBlock && (
-              <PriceListForm
-                key={formData.company}
-                companyId={formData.company}
-                onDone={({ ok, message }) => {
-                  setModalOpened(false);
-                  setFormData({ company: '', subject: '', category: '', process: '', descripcion: '', url: '' });
-                  setPurchaseNotice({ ok, message });
-                  fetchTickets();
-                }}
-              />
-            )}
-
-            {isSalesProcess && !selectedBlock && (
-              <SalesInlineForm
-                key={`${formData.company}-${salesModo}`}
-                companyId={formData.company}
-                subject={formData.subject}
-                initialModo={salesModo}
-                onDone={({ ok, message }) => {
-                  setModalOpened(false);
-                  setFormData({ company: '', subject: '', category: '', process: '', descripcion: '', url: '' });
-                  setPurchaseNotice({ ok, message });
-                  fetchTickets();
-                }}
-              />
-            )}
+            {!selectedBlock && sapForm}
 
             {!isSapFormProcess && !selectedBlock && (
               <>
-            {(() => {
-              const processName = (
-                filteredProcesses.find((p) => p.value === formData.process)?.label || ''
-              ).split(' - ')[0];
-              if (processName !== 'Solicitud de Pago') return null;
-              const companyName =
-                companies.find((c) => c.value === formData.company)?.label || '';
-              return (
-                <Alert
-                  icon={<IconCalendarEvent size={20} />}
-                  color='blue'
-                  variant='light'
-                  title='Fecha estimada de pago'
-                >
-                  <Text size='sm' tt='capitalize'>
-                    {formatEstimatedPaymentDate(companyName, new Date())}
-                  </Text>
-                  <Text size='xs' c='dimmed' mt={4}>
-                    Estimación según la fecha de creación; puede variar.
-                  </Text>
-                </Alert>
-              );
-            })()}
+            {paymentNote}
 
             <Textarea
-              label={parseInt(formData.process) == 4 ? 'Conocimientos - Experiencia' : 'Descripción Detallada'}
+              label={formLabels(formData.process).description}
               placeholder='Describa detalladamente la solicitud. Incluya toda la información relevante para una mejor atención.'
               value={formData.descripcion}
               onChange={(e) => {
@@ -2267,182 +2438,20 @@ function RequestBoard() {
               <Stack gap='md'>
                 <Text fw={600}>Información adicional</Text>
                 <Grid>
-                  {displayedFields.map((field) => {
-                    const rawValue = fieldValues[field.id];
-                    const clearFieldError = () => {
-                      if (formErrors[`field_${field.id}`]) {
-                        setFormErrors((prev) => ({ ...prev, [`field_${field.id}`]: '' }));
-                      }
-                    };
-                    const setTextValue = (v: string) => {
-                      setFieldValues((prev) => {
-                        const next = { ...prev };
-                        if (v) next[field.id] = v;
-                        else delete next[field.id];
-                        return next;
-                      });
-                      clearFieldError();
-                    };
-                    // Moneda: por field_type ('money') o, para campos viejos sin tipo de
-                    // moneda, detectada por label ("Valor a Pagar"/monto). Muestra separador
-                    // de miles (400.000) y guarda el número limpio (400000).
-                    const isMoneyField =
-                      field.field_type === 'money' ||
-                      /valor a pagar|monto/i.test(field.field_label);
-                    const isTableField = field.field_type === TABLE_FIELD_TYPE;
-                    return (
-                      <Grid.Col span={{ base: 12, md: isTableField ? 12 : 6 }} key={field.id}>
-                        {isTableField ? (
-                          <TableFieldInput
-                            label={field.field_label}
-                            required={field.required}
-                            columns={parseTableConfig(field.config_json).columns}
-                            rows={Array.isArray(rawValue) ? (rawValue as TableRow[]) : []}
-                            onChange={(newRows) => {
-                              setFieldValues((prev) => {
-                                const next = { ...prev };
-                                if (newRows.length > 0) next[field.id] = newRows;
-                                else delete next[field.id];
-                                return next;
-                              });
-                              clearFieldError();
-                            }}
-                            companyId={Number(formData.company) || undefined}
-                            error={formErrors[`field_${field.id}`]}
-                          />
-                        ) : isMoneyField ? (
-                          <NumberInput
-                            label={field.field_label}
-                            placeholder='Ingrese el valor'
-                            required={field.required}
-                            value={
-                              rawValue === undefined || rawValue === ''
-                                ? ''
-                                : (rawValue as number | string)
-                            }
-                            onChange={(value) => {
-                              setFieldValues((prev) => {
-                                const next = { ...prev };
-                                if (value === '' || value === null || value === undefined)
-                                  delete next[field.id];
-                                else next[field.id] = value;
-                                return next;
-                              });
-                              clearFieldError();
-                            }}
-                            thousandSeparator='.'
-                            decimalSeparator=','
-                            decimalScale={0}
-                            allowNegative={false}
-                            hideControls
-                            min={0}
-                            error={formErrors[`field_${field.id}`]}
-                            leftSection={<IconTag size={16} />}
-                          />
-                        ) : field.field_type === 'select' ? (
-                          <Select
-                            label={field.field_label}
-                            placeholder='Seleccione una opción'
-                            required={field.required}
-                            data={field.options.map((o) => ({
-                              value: o.id.toString(),
-                              label: o.option_label,
-                            }))}
-                            value={
-                              typeof rawValue === 'number' ? rawValue.toString() : null
-                            }
-                            onChange={(value) => {
-                              setFieldValues((prev) => {
-                                const next = { ...prev };
-                                if (value) next[field.id] = parseInt(value);
-                                else delete next[field.id];
-                                return next;
-                              });
-                              clearFieldError();
-                            }}
-                            error={formErrors[`field_${field.id}`]}
-                            clearable
-                            leftSection={<IconTag size={16} />}
-                          />
-                        ) : isSapField(field.field_type) ? (
-                          <SapOptionSelect
-                            source={field.field_type}
-                            companyId={Number(formData.company) || undefined}
-                            label={field.field_label}
-                            required={field.required}
-                            value={typeof rawValue === 'string' ? rawValue : undefined}
-                            onChange={setTextValue}
-                            error={formErrors[`field_${field.id}`]}
-                          />
-                        ) : field.field_type === 'number' ? (
-                          <NumberInput
-                            label={field.field_label}
-                            placeholder='Ingrese un valor'
-                            required={field.required}
-                            value={rawValue === undefined ? '' : (rawValue as number | string)}
-                            onChange={(value) => {
-                              setFieldValues((prev) => {
-                                const next = { ...prev };
-                                if (value === '' || value === null || value === undefined)
-                                  delete next[field.id];
-                                else next[field.id] = value;
-                                return next;
-                              });
-                              clearFieldError();
-                            }}
-                            error={formErrors[`field_${field.id}`]}
-                            leftSection={<IconTag size={16} />}
-                          />
-                        ) : field.field_type === 'date' ? (
-                          <TextInput
-                            type='date'
-                            label={field.field_label}
-                            required={field.required}
-                            value={typeof rawValue === 'string' ? rawValue : ''}
-                            onChange={(e) => setTextValue(e.currentTarget.value)}
-                            error={formErrors[`field_${field.id}`]}
-                            leftSection={<IconTag size={16} />}
-                          />
-                        ) : field.field_type === 'yesno' ? (
-                          <Select
-                            label={field.field_label}
-                            placeholder='Seleccione Sí o No'
-                            required={field.required}
-                            data={[
-                              { value: 'Sí', label: 'Sí' },
-                              { value: 'No', label: 'No' },
-                            ]}
-                            value={typeof rawValue === 'string' ? rawValue : null}
-                            onChange={(value) => setTextValue(value || '')}
-                            error={formErrors[`field_${field.id}`]}
-                            clearable
-                            leftSection={<IconTag size={16} />}
-                          />
-                        ) : field.field_type === 'url' ? (
-                          <TextInput
-                            type='url'
-                            label={field.field_label}
-                            placeholder='https://…'
-                            required={field.required}
-                            value={typeof rawValue === 'string' ? rawValue : ''}
-                            onChange={(e) => setTextValue(e.currentTarget.value)}
-                            error={formErrors[`field_${field.id}`]}
-                            leftSection={<IconLink size={16} />}
-                          />
-                        ) : (
-                          <TextInput
-                            label={field.field_label}
-                            placeholder='Ingrese el valor'
-                            required={field.required}
-                            value={typeof rawValue === 'string' ? rawValue : ''}
-                            onChange={(e) => setTextValue(e.currentTarget.value)}
-                            error={formErrors[`field_${field.id}`]}
-                            leftSection={<IconTag size={16} />}
-                          />
-                        )}
-                      </Grid.Col>
-                    );
-                  })}
+                  {displayedFields.map((field) => (
+                    <Grid.Col span={{ base: 12, md: field.field_type === TABLE_FIELD_TYPE ? 12 : 6 }} key={field.id}>
+                      <RequestFieldInput
+                        field={field}
+                        value={fieldValues[field.id]}
+                        onChange={(value) => setFieldValue(field.id, value)}
+                        companyId={Number(formData.company) || undefined}
+                        error={formErrors[`field_${field.id}`]}
+                        invoiceFiles={invoiceFiles}
+                        onInvoiceFiles={setInvoiceFiles}
+                        creditor={creditor}
+                      />
+                    </Grid.Col>
+                  ))}
                 </Grid>
                 <Divider />
               </Stack>
@@ -2472,12 +2481,7 @@ function RequestBoard() {
                     </Group>
                     <FileUpload
                       ticketId={0}
-                      onFilesChange={(files) => {
-                        setFilesByDoc((prev) => ({ ...prev, [doc.id]: files }));
-                        if (formErrors[`file_${doc.id}`]) {
-                          setFormErrors((prev) => ({ ...prev, [`file_${doc.id}`]: '' }));
-                        }
-                      }}
+                      onFilesChange={(files) => setDocumentFiles(doc.id, files)}
                       autoUpload={false}
                       disabled={formDataLoading}
                     />
@@ -2510,28 +2514,16 @@ function RequestBoard() {
             <Divider />
 
             {submitBlock && !selectedBlock && <ProcessBlockedPanel message={submitBlock} keepsForm />}
+            {error && (
+              <Alert icon={<IconAlertCircle size={20} />} title='Error' color='red'>
+                {error}
+              </Alert>
+            )}
 
             <Group justify='flex-end' gap='md'>
               <Button
                 variant='outline'
-                onClick={() => {
-                  setModalOpened(false);
-                  setProcessSearch('');
-                  setFormErrors({});
-                  setAttachedFiles([]);
-                  setActivitySearch('');
-                  setSearchResults([]);
-                  setShowActivitySearch(false);
-                  setError(null);
-                  setFormData({
-                    company: '',
-                    subject: '',
-                    category: '',
-                    process: '',
-                    descripcion: '',
-                    url: '',
-                  });
-                }}
+                onClick={closeForm}
                 size='md'
               >
                 Cancelar
@@ -2551,7 +2543,7 @@ function RequestBoard() {
             </Group>
           </Stack>
         </Modal>
-    </RequestsPage>
+    </div>
   );
 }
 

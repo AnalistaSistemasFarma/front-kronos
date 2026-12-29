@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { sameMemory, validateMemory, validateOperations } from '../project-memory-rules';
+import { personHasLastWord, sameMemory, validateMemory, validateOperations } from '../project-memory-rules';
 
 const m = vi.hoisted(() => ({ guard: vi.fn(), list: vi.fn(), add: vi.fn(), correct: vi.fn(), agent: vi.fn(), gate: vi.fn(), apply: vi.fn() }));
 vi.mock('server-only', () => ({}));
@@ -43,6 +43,14 @@ describe('rules', () => {
       expect(validateOperations(bad, today)).toHaveProperty('error');
     }
   });
+  it('an old message does not undo the correction of a person', () => {
+    const item = { byAgent: true, updatedBy: 'Ana', updatedAt: '2026-12-26T05:22:39.044Z', date: '2026-12-26' };
+    expect(personHasLastWord(item, '2026-12-26T05:21:40.000Z')).toBe(true);
+    expect(personHasLastWord(item, '2026-12-26T05:30:00.000Z')).toBe(false);
+    expect(personHasLastWord({ ...item, updatedBy: null, updatedAt: null }, '2026-12-20T05:00:00.000Z')).toBe(false);
+    expect(personHasLastWord({ byAgent: false, updatedBy: null, updatedAt: null, date: '2026-12-26' }, '2026-12-25T05:00:00.000Z')).toBe(true);
+  });
+
   it('knows the same fact with other accents and order', () => {
     expect(sameMemory('Se usará el envase de vidrio ámbar', 'el envase de vidrio ambar se usara')).toBe(true);
     expect(sameMemory('Se usa el envase de vidrio', 'Se usa el envase de plástico reciclado')).toBe(false);

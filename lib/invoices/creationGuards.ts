@@ -1,7 +1,7 @@
 import 'server-only';
 import { getPool, sql } from '../mssqlPool';
 import { prisma } from '../prisma';
-import { sapGetAll, type SapSession } from '../sap/serviceLayer';
+import { sapGetAll, SapError, type SapSession } from '../sap/serviceLayer';
 import { odataLiteral } from './access';
 import {
   longestDigitGroup,
@@ -16,7 +16,11 @@ import type { FirmInvoiceRef, OrderDraftHeader, OrderDraftLine, OrderDrafts } fr
 const PURCHASE_ORDER_OBJECT = 22;
 const READ_CAP = 5000;
 
-export const DUPLICATE_CHECK_ERROR = 'No se pudo verificar si la factura ya existe. No se creó nada.';
+/** Says why, so the person or support can act: SAP's own message, or that there was no answer. */
+export function duplicateCheckMessage(reason: string): string {
+  const clean = reason.replace(/\s+/g, ' ').trim().replace(/\.$/, '').slice(0, 300);
+  return `No se pudo verificar si la factura ya existe. Causa: ${clean}. No se creó nada.`;
+}
 
 export class DuplicateCheckError extends Error {}
 
@@ -50,12 +54,16 @@ export async function findDuplicateInvoice(
       sapGetAll<InvoiceCandidate>(sap, invoicesPath, { pageSize: 500, cap: CHECK_CAP }),
     ]);
   } catch (error) {
-    console.error('Invoices: the duplicate check failed.', error);
-    throw new DuplicateCheckError(DUPLICATE_CHECK_ERROR);
+    console.error(`Invoices: the duplicate check failed (${sap.companyDB}, supplier ${cardCode}).`, error);
+    throw new DuplicateCheckError(
+      duplicateCheckMessage(error instanceof SapError ? `SAP respondió «${error.friendly}» (${error.status})` : 'no hubo respuesta de SAP')
+    );
   }
   if (drafts.length >= CHECK_CAP || invoices.length >= CHECK_CAP) {
     console.error(`Invoices: the duplicate check reached ${CHECK_CAP} rows for supplier ${cardCode}.`);
-    throw new DuplicateCheckError(DUPLICATE_CHECK_ERROR);
+    throw new DuplicateCheckError(
+      duplicateCheckMessage('el proveedor tiene demasiados documentos con un número parecido; escribe el número completo de la factura')
+    );
   }
   return pickDuplicate(drafts, invoices, cardCode, invoiceNumber);
 }

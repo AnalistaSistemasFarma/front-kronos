@@ -540,7 +540,8 @@ export async function conversationScopeFor(
   const access = await getChatAccess(userEmail);
   if (!access.canUseChat) return null;
 
-  const allowedAgentIds = access.agents.map((a) => a.idAgent);
+  // Retired agents count here: the inbox and the search only read (see assertRetiredConversationRead).
+  const allowedAgentIds = [...access.agents, ...(access.retiredAgents ?? [])].map((a) => a.idAgent);
   const empresasDelModulo = access.companies.map((c) => c.idCompany);
   // Hilos entre personas: los que la regla D1 deja ver HOY (ver
   // lib/chat/people.ts). Ya vienen filtrados por participante.

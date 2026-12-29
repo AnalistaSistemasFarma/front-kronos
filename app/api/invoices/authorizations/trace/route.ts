@@ -1,8 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSessionUser } from '../../../../../lib/chat/http';
+import { hasAssigneeEmail, selectFields } from '../../../../../lib/invoices/assigneeFields';
 import { checkInvoiceAccess, invoiceCompanySap } from '../../../../../lib/invoices/authorization';
 import { sapGet, sapLogout, SapError, type SapSession } from '../../../../../lib/sap/serviceLayer';
 
+const DRAFT_FIELDS = [
+  'DocEntry',
+  'DocObjectCode',
+  'U_SEND_State',
+  'CreationDate',
+  'U_SL_Dep',
+  'U_SEND_Dep',
+  'U_SEND_UserId',
+  'U_SEND_UserEmail',
+  'DocumentLines',
+];
 const PURCHASE_ORDER = 22;
 const PURCHASE_REQUEST = 1470000113;
 const MAX_ORDERS = 20;
@@ -49,7 +61,7 @@ export async function GET(request: NextRequest) {
       try {
         draft = await sapGet<Record<string, unknown>>(
           sap,
-          `Drafts(${docEntry})?$select=DocEntry,DocObjectCode,U_SEND_State,CreationDate,U_SL_Dep,U_SEND_Dep,DocumentLines`
+          `Drafts(${docEntry})?$select=${selectFields(DRAFT_FIELDS, await hasAssigneeEmail(sap))}`
         );
       } catch (error) {
         if (error instanceof SapError && error.status === 404) {

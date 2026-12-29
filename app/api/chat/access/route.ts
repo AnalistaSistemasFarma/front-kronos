@@ -6,6 +6,7 @@ import { checkAdminPrivileges } from '../../../../lib/access-control';
 import { prisma } from '../../../../lib/prisma';
 import { getAgentControlsAccess } from '../../../../lib/agent-controls/access';
 import { canStartPeopleChats } from '../../../../lib/chat/people';
+import { readPersonalAgentIds } from '../../../../lib/chat/personal-agents';
 
 /**
  * Qué agentes puede ver el usuario de la sesión y en qué empresas.
@@ -37,7 +38,7 @@ export async function GET() {
     // de verdad está en /api/chat/people/*.
     // Las dos preguntas son independientes: van en paralelo (antes en serie).
     const email = session.user.email;
-    const [canBroadcast, canMessagePeople, canViewAgentControls] = access.canUseChat
+    const [canBroadcast, canMessagePeople, canViewAgentControls, personalAgents] = access.canUseChat
       ? await Promise.all([
           checkAdminPrivileges(email),
           prisma.user
@@ -45,9 +46,23 @@ export async function GET() {
             .then((yo) => (yo ? canStartPeopleChats(yo.id) : false)),
           // Only paints the entry of the page; its API checks again.
           getAgentControlsAccess(email).then((a) => a !== null),
+          // Shortcut of the phone bar; it grants nothing.
+          readPersonalAgentIds(email, access.agents.map((a) => a.idAgent)),
         ])
-      : [false, false, false];
-    return NextResponse.json({ ...access, canBroadcast, canCreateGroups, canMessagePeople, canViewAgentControls }, {
+      : [false, false, false, new Set<number>()];
+    const agents = access.agents.map((a) => ({ ...a, personal: personalAgents.has(a.idAgent) }));
+    // Only the retired agents with something to read; the list shows them at the end.
+    const retired = access.canUseChat ? access.retiredAgents ?? [] : [];
+    const threads = retired.length > 0
+      ? await prisma.chatConversation.findMany({
+          where: { kind: 'direct', archived: false, user: { email }, id_agent: { in: retired.map((a) => a.idAgent) } },
+          select: { id_agent: true },
+          distinct: ['id_agent'],
+        })
+      : [];
+    const readable = new Set(threads.map((t) => t.id_agent));
+    const retiredAgents = retired.filter((a) => readable.has(a.idAgent)).map((a) => ({ ...a, busy: false, retired: true }));
+    return NextResponse.json({ ...access, agents, retiredAgents, canBroadcast, canCreateGroups, canMessagePeople, canViewAgentControls }, {
       headers: { 'Cache-Control': 'no-store, max-age=0' },
     });
   } catch (error) {

@@ -1,6 +1,7 @@
 'use client';
 
 import { rutaSolicitud, type OpcionesAcuse } from '../../lib/correo/acuse';
+import { tipoDeVisor } from '../../lib/chat/visor';
 import type { AdjuntoInfo, Carpeta, Direccion, FilaSimulacion, MensajeResumen, ResultadoAcuse, ResultadoCreacion, VinculoHilo } from '../../lib/correo/types';
 
 /** Cliente del navegador para /api/correo/**. Nunca envía un buzón: el servidor usa el de la sesión. */
@@ -304,6 +305,14 @@ export const urlSolicitud = (id: number) => rutaSolicitud(id);
 export const urlTicket = (id: number) => `/process/help-desk/view-ticket?id=${id}`;
 
 export const PREVISUALIZABLES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'application/pdf']);
+
+/** Images and PDFs open in the phone viewer. Some senders declare a PDF as a generic file: its name decides. */
+export function opensInPhoneViewer(contentType: string, fileName: string): boolean {
+  const type = contentType.split(';')[0].trim().toLowerCase();
+  const view = tipoDeVisor(type, fileName);
+  if (view === 'pdf') return type === 'application/pdf' || type === 'application/octet-stream';
+  return view === 'imagen' && PREVISUALIZABLES.has(type);
+}
 
 export function fechaCorta(iso: string): string {
   const d = new Date(iso);

@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/route';
 import { sql, withMssqlPool } from '../../../../lib/mssqlPool';
 import { canOpenRequestOutsideModule } from '../../../../lib/pharmacovigilance/access';
+import { isOwnOpenAuthorization } from '../../../../lib/requests-general/requestActor';
 
 export async function GET(req) {
   try {
@@ -100,6 +101,13 @@ export async function GET(req) {
       ORDER BY d.id
     `;
 
+    const authorizationQuery = `
+      SELECT trg.id_assigned, trg.id_status, tpc.is_authorization
+      FROM task_request_general trg
+      INNER JOIN task_process_category tpc ON tpc.id = trg.id_task
+      WHERE trg.id_request_general = @id AND tpc.is_authorization = 1
+    `;
+
     const loaded = await withMssqlPool(async (pool) => {
       // Pharmacovigilance reports carry health data: only the module subprocess or whoever handles them.
       if (!(await canOpenRequestOutsideModule(pool, session.user.email, Number(id)))) return null;
@@ -107,13 +115,14 @@ export async function GET(req) {
         pool.request().input('id', sql.Int, Number(id)).query(query),
         pool.request().input('id', sql.Int, Number(id)).query(originQuery),
         pool.request().input('id', sql.Int, Number(id)).query(derivedQuery),
+        pool.request().input('id', sql.Int, Number(id)).query(authorizationQuery),
       ]);
     });
 
     if (!loaded) {
       return NextResponse.json({ error: 'Solicitud no encontrada' }, { status: 404 });
     }
-    const [result, originResult, derivedResult] = loaded;
+    const [result, originResult, derivedResult, authorizationResult] = loaded;
 
     if (result.recordset.length === 0) {
       return NextResponse.json({ error: 'Solicitud no encontrada' }, { status: 404 });
@@ -124,6 +133,10 @@ export async function GET(req) {
         ...result.recordset[0],
         originRequest: originResult.recordset[0] ?? null,
         derivedRequests: derivedResult.recordset,
+        // Some open task of the request is an authorization assigned to the signed-in person.
+        isMyOpenAuthorization: authorizationResult.recordset.some((task) =>
+          isOwnOpenAuthorization(task, session.user.id)
+        ),
       },
       { status: 200 }
     );

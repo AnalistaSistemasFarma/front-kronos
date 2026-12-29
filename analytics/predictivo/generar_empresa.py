@@ -113,7 +113,8 @@ def ventas_vista(sap, vista):
     for r in filas:
         if not r.get("Fecha"):
             continue
-        out.append({"doc": (r.get("Documento") or "").strip(), "ref": r.get("Referencia") or "",
+        # Some views return the document number as an integer.
+        out.append({"doc": str(r.get("Documento") or "").strip(), "ref": r.get("Referencia") or "",
                     "desc": (r.get("Descripción") or "").strip(),
                     "cant": float(r.get("Cantidad") or 0),  # notas crédito ya vienen negativas
                     "total": float(r.get("Total") or 0),

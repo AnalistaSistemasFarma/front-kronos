@@ -463,6 +463,12 @@ describe('Correo · rutas: app de aplicación y buzón de la sesión (anti-IDOR)
     ]);
   });
 
+  it('the preview of an attachment is recorded like its download', async () => {
+    comoUsuario();
+    await adjunto.GET(get('/adjunto?mensaje=mock-msg-0001AAAA&adjunto=mock-adj-1AAAA&ver=1'));
+    expect(m.auditar.mock.calls.map((c) => c[1])).toEqual([expect.objectContaining({ accion: 'DESCARGAR_ADJUNTO', mailbox: 'laura@gsslatam.com', mensajeId: 'mock-msg-0001AAAA' })]);
+  });
+
   it('a prefetched thread only reads (no write to the mailbox) and the audit tells it apart from an opened one', async () => {
     const methods: string[] = [];
     cfgEnv = GRAPH_ENV;

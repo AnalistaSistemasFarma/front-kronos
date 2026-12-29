@@ -82,8 +82,14 @@ import { addCommentsToDocx } from './docxComments';
 import { stampDraftWatermark } from './draftWatermark';
 import { setOrionDocumentInBag } from './formValue';
 import { sendExternalSignerInviteEmail } from './inviteEmail';
-import { closeReviewTasks, listRequestValidators, openReviewTask } from './review';
-import { orderDocumentValidators, SELF_REVIEW_COMMENT, type OrionReviewValidator } from './reviewState';
+import { closeReviewTasks, listRequestValidators, openReviewTask, userLeadsRequestFlow } from './review';
+import {
+  editableValidatorPool,
+  orderDocumentValidators,
+  previousReviewValidatorIds,
+  SELF_REVIEW_COMMENT,
+  type OrionReviewValidator,
+} from './reviewState';
 import {
   assertUserIsOrionDocumentPreparer,
   getRequestOrionContext,
@@ -354,12 +360,14 @@ async function openDraftReviewTask(
   requestId: number,
   draft: OrionDraftState,
   /** Validadores que reciben un aviso propio (lo suyo corregido): la tarea se abre sin otro aviso. */
-  opts: { silentFor?: Set<string> } = {}
+  /** `onlyFor`: open the task (and notify) only for these emails; the other pending ones are not touched. */
+  opts: { silentFor?: Set<string>; onlyFor?: Set<string> } = {}
 ): Promise<void> {
   const review = draft.internalReview;
   if (!review) return;
   const ctx = await getRequestOrionContext(pool, requestId).catch(() => null);
   for (const pending of pendingDraftValidators(draft)) {
+    if (opts.onlyFor && !opts.onlyFor.has(normalizeEmail(pending.email))) continue;
     try {
       // openReviewTask abre la del primer pendiente: se le pasa una vista donde solo este lo está.
       await openReviewTask(pool, {
@@ -422,6 +430,8 @@ export type OrionDraftInfo = {
   isElaborator: boolean;
   /** Validadores habilitados en el flujo (para elegir orden). */
   validators: OrionReviewValidator[];
+  /** Validators of this document now, by user id; empty for whoever cannot change them. */
+  documentValidatorIds: string[];
   /** Empresa de la solicitud (buscar socios SAP). */
   companyId: number | null;
   /** Correo del usuario de la sesión (para mostrar "le toca a usted" / "esperando a …"). */
@@ -432,12 +442,13 @@ export async function getOrionDraftInfo(
   pool: SqlPool,
   params: { requestId: number; fileId: string; actor: DraftActor; isAdmin: boolean }
 ): Promise<OrionDraftInfo> {
-  const [draft, elaborator, workflowLocked, ctx] = await Promise.all([
+  const [draft, elaborator, workflowLocked, ctx, isFlowLeader] = await Promise.all([
     // Solo lectura: consultar no debe crear el campo de firma en el proceso.
     loadOrionFormBag(pool, params.requestId).then((l) => l?.bag.drafts?.[params.fileId] ?? null),
     isElaborator(pool, params.requestId, params.actor),
     isOrionRequestWorkflowLocked(pool, params.requestId),
     getRequestOrionContext(pool, params.requestId),
+    userLeadsRequestFlow(pool, params.requestId, params.actor.userId),
   ]);
   // Esperando al cliente: en segundo plano se trae de Orion lo que haya respondido (por si el
   // webhook no llegó). No se espera: la fila se muestra ya y el cambio llega al recargar / al tablero.
@@ -446,26 +457,31 @@ export async function getOrionDraftInfo(
   }
   // Con permiso del flujo, pero de este documento solo su preparadora (no otra ni un validador).
   const owner = elaborator && isDraftOwner(draft, params.actor, ctx?.id_requester);
-  const validators = owner ? await listRequestValidators(pool, params.requestId) : [];
+  const permissions = draft
+    ? resolveDraftPermissions({
+        state: draft,
+        actorEmail: params.actor.email,
+        actorUserId: params.actor.userId,
+        isElaborator: owner,
+        isFlowLeader,
+        isAdmin: params.isAdmin,
+        workflowLocked,
+      })
+    : null;
+  const canEditValidators = Boolean(permissions?.canEditValidators);
+  const flowValidators = owner || canEditValidators ? await listRequestValidators(pool, params.requestId) : [];
+  const validators = canEditValidators ? editableValidatorPool(flowValidators, draft?.internalReview) : flowValidators;
   // Quien no prepara ni valida este documento solo ve el estado y el avance.
   const participant = owner || isDraftValidator(draft, params.actor.email, params.actor.userId);
   return {
     companyId: ctx?.id_company != null ? Number(ctx.id_company) : null,
     currentUserEmail: normalizeEmail(params.actor.email),
     draft: draft && !participant ? redactDraftForOutsider(draft) : draft,
-    permissions: draft
-      ? resolveDraftPermissions({
-          state: draft,
-          actorEmail: params.actor.email,
-          actorUserId: params.actor.userId,
-          isElaborator: owner,
-          isAdmin: params.isAdmin,
-          workflowLocked,
-        })
-      : null,
+    permissions,
     canStart: !draft && elaborator && !workflowLocked,
     isElaborator: owner,
     validators,
+    documentValidatorIds: canEditValidators ? previousReviewValidatorIds(draft?.internalReview) : [],
   };
 }
 
@@ -798,7 +814,11 @@ export async function resendOrionDraftInternal(
   return draft;
 }
 
-/** La preparadora agrega o quita validadores durante la validación (quien sale pierde su tarea). */
+/**
+ * The preparer or the leader of the flow adds or removes validators, with the Word in validation
+ * or already validated (2026-12-28). Only whoever enters gets a task and a notice; whoever leaves
+ * loses the task; everyone else keeps the decision and hears nothing.
+ */
 export async function editOrionDraftValidators(
   pool: SqlPool,
   params: { requestId: number; fileId: string; actor: DraftActor; validatorIds: unknown }
@@ -806,17 +826,32 @@ export async function editOrionDraftValidators(
   await assertRequestOpen(pool, params.requestId);
   const current = await loadDraft(pool, params.requestId, params.fileId);
   if (!current.draft) throw httpError('Este documento no está en preparación.', 404);
-  await assertDraftOwner(pool, params.requestId, params.actor, current.draft);
+  const isLeader = await userLeadsRequestFlow(pool, params.requestId, params.actor.userId);
+  if (!isLeader) await assertDraftOwner(pool, params.requestId, params.actor, current.draft);
+  // A leader who also prepared the document keeps the preparer's rule (own step approved on send).
+  const isOwner =
+    !isLeader ||
+    ((await isElaborator(pool, params.requestId, params.actor)) &&
+      isDraftOwner(
+        current.draft,
+        params.actor,
+        (await getRequestOrionContext(pool, params.requestId))?.id_requester
+      ));
   const flowValidators = await listRequestValidators(pool, params.requestId);
-  const { validators, unknownIds } = orderDocumentValidators(flowValidators, params.validatorIds);
+  const loaded = await loadDraft(pool, params.requestId, params.fileId);
+  if (!loaded.draft) throw httpError('Este documento no está en preparación.', 404);
+  const { validators, unknownIds } = orderDocumentValidators(
+    editableValidatorPool(flowValidators, loaded.draft.internalReview),
+    params.validatorIds
+  );
   if (unknownIds.length > 0) {
     throw httpError('Uno de los validadores elegidos ya no está habilitado en el flujo. Recargue y vuelva a elegir.', 422);
   }
-  const loaded = await loadDraft(pool, params.requestId, params.fileId);
-  if (!loaded.draft) throw httpError('Este documento no está en preparación.', 404);
   const edited = applyDraftEditValidators(loaded.draft, { validators });
   const { added, removed } = edited;
-  const draft = applyDraftSelfApproval(edited.state, params.actor);
+  if (added.length === 0 && removed.length === 0) return loaded.draft;
+  // A leader who adds himself did not prepare the document: he has to review it.
+  const draft = isOwner ? applyDraftSelfApproval(edited.state, params.actor) : edited.state;
   await saveDraft(pool, params.requestId, loaded.formFieldId, loaded.bag, draft);
 
   for (const r of removed) {
@@ -830,7 +865,11 @@ export async function editOrionDraftValidators(
       onlyUserId: r.userId,
     });
   }
-  if (added.length > 0) await openDraftReviewTask(pool, params.requestId, draft);
+  if (added.length > 0) {
+    await openDraftReviewTask(pool, params.requestId, draft, {
+      onlyFor: new Set(added.map((a) => normalizeEmail(a.email))),
+    });
+  }
 
   const parts = [
     added.length ? `agregó a ${added.map((a) => a.name || a.email).join(', ')}` : null,
@@ -844,7 +883,7 @@ export async function editOrionDraftValidators(
       params.actor
     );
   }
-  if (draft.status === 'VALIDADO_INTERNO') {
+  if (draft.status === 'VALIDADO_INTERNO' && loaded.draft.status !== 'VALIDADO_INTERNO') {
     notify([draft.internalReview?.submittedBy, draft.createdByEmail], {
       title: `Validado internamente: ${draft.fileName}`,
       body: `Solicitud #${params.requestId} · versión ${draft.versionLabel}. Listo para enviarlo al cliente.`,

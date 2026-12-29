@@ -125,24 +125,58 @@
 /* Phone: sections become a horizontal row on top, content below. */
 @media (max-width: 640px) {
   .root {
-    grid-template-columns: 1fr;
+    /* minmax(0, …): a plain `1fr` never gets narrower than its content, and the row of sections
+       (about 900px wide) stretched the search box and every field with it. */
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     height: calc(100dvh - 140px);
   }
 
   .sidebar {
+    min-width: 0;
     border-right: 0;
     border-bottom: 1px solid var(--app-border, var(--mantine-color-default-border));
-    padding: 10px;
+    padding: 10px 0 6px;
+    gap: 6px;
+  }
+
+  .search {
+    margin: 0 16px;
+  }
+
+  .search :global(.mantine-Input-input) {
+    min-height: 44px;
   }
 
   .navList {
+    --fade-start: 0px;
+    --fade-end: 0px;
     flex-direction: row;
     overflow-x: auto;
     overflow-y: hidden;
+    padding: 0 8px;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--fade-start),
+      #000 calc(100% - var(--fade-end)),
+      transparent
+    );
+  }
+
+  /* The side that hides more sections fades out: the row reads as scrollable. */
+  .navList[data-more-start] {
+    --fade-start: 40px;
+  }
+
+  .navList[data-more-end] {
+    --fade-end: 40px;
   }
 
   .navGroup {
+    flex: none;
     flex-direction: row;
     align-items: center;
   }
@@ -155,10 +189,51 @@
 
   .navItem {
     width: auto;
+    min-height: 44px;
     white-space: nowrap;
   }
 
   .content {
-    padding: 16px;
+    min-width: 0;
+    padding: 16px 16px calc(16px + max(env(safe-area-inset-bottom, 0px), var(--settings-keyboard, 0px)));
+    overscroll-behavior: contain;
+  }
+
+  .photoField {
+    flex: 1 1 200px;
+    min-width: 0;
+  }
+
+  /* Fingers need 44px. The avatar circles and the signature buttons are already bigger. */
+  .content button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* A long text (the name of an assistant) goes to a second line instead of being cut. */
+  .content :global(.mantine-Button-root) {
+    height: auto;
+    padding-block: 6px;
+  }
+
+  .content :global(.mantine-Button-label) {
+    white-space: normal;
+    text-align: center;
+  }
+
+  .content :global(.mantine-Input-input) {
+    min-height: 44px;
+  }
+
+  .content :global(.mantine-SegmentedControl-label),
+  .content :global(.mantine-Switch-body) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+  }
+
+  .content :global(.mantine-Switch-body) {
+    justify-content: flex-start;
   }
 }

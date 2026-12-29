@@ -20,18 +20,23 @@ import type { DestinoReenvio } from './compartir';
  * (getChatAccess / getChatAgentAccess, the same list as the chat sidebar).
  */
 
+/** The open direct thread of a person with an agent, or null. It never creates one. */
+export function findDirectConversation(userId: string, idAgent: number): Promise<{ id: number } | null> {
+  // Only `kind = 'direct'`: a group also stores id_user/id_agent (creator and
+  // host), see the note in app/api/chat/conversations/route.ts.
+  return prisma.chatConversation.findFirst({
+    where: { kind: 'direct', id_user: userId, id_agent: idAgent, archived: false },
+    orderBy: { id: 'desc' },
+    select: { id: true },
+  });
+}
+
 /** The user's active direct conversation with an agent, creating it if missing. */
 export async function findOrCreateDirectConversation(
   userId: string,
   agent: Pick<ChatAgentAccess, 'idAgent' | 'displayName'>
 ): Promise<{ id: number; created: boolean }> {
-  // Only `kind = 'direct'`: a group also stores id_user/id_agent (creator and
-  // host), see the note in app/api/chat/conversations/route.ts.
-  const existing = await prisma.chatConversation.findFirst({
-    where: { kind: 'direct', id_user: userId, id_agent: agent.idAgent, archived: false },
-    orderBy: { id: 'desc' },
-    select: { id: true },
-  });
+  const existing = await findDirectConversation(userId, agent.idAgent);
   if (existing) return { id: existing.id, created: false };
 
   const created = await prisma.chatConversation.create({

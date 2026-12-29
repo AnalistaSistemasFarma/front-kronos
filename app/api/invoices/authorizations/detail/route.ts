@@ -103,8 +103,12 @@ export async function GET(request: NextRequest) {
             cardName: draft.CardName ?? '',
             invoiceNumber: draft.NumAtCard ?? '',
             createdAt: draft.CreationDate ?? null,
-            createdBy: draft.U_SEND_UserName ?? null,
+            createdBy: access.creator?.name ?? access.creator?.email ?? null,
+            assignedTo: access.assignee.name ?? access.assignee.email,
             comments: draft.Comments ?? '',
+            approverComment: draft.U_SEND_InterComments ?? '',
+            approvalTrace: draft.U_SEND_Transability ?? '',
+            rejectionReason: draft.U_Motivo_Can_Solicitud ?? '', // english-check-ignore: SAP field name
             currency: draft.DocCurrency ?? '',
             rate: draft.DocRate ?? null,
             vatSum: Number(draft.VatSum ?? 0),
@@ -113,7 +117,7 @@ export async function GET(request: NextRequest) {
             invoiceLink: draft.U_link_factura ?? null, // english-check-ignore: SAP field name
             consecutive: draft.U_consecutivo_drive ?? null, // english-check-ignore: SAP field name
             department: names.get(departmentKey(access.department)) ?? '',
-            departmentSource: access.department.source,
+            departmentSource: access.department?.source ?? null,
           },
           lines,
           attachments: attachmentLines.map((l) => ({

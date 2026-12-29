@@ -70,8 +70,8 @@
   }
 
   /* Menos relleno en las tarjetas grandes y títulos que caben (eran de 30 px en 3 renglones). */
-  .sgc-movil .max-w-7xl.mx-auto,
-  .sgc-movil .max-w-5xl.mx-auto {
+  .sgc-movil main .max-w-7xl.mx-auto,
+  .sgc-movil main .max-w-5xl.mx-auto {
     padding-top: 1rem;
   }
   .sgc-movil .mantine-Card-root[style*='padding: var(--mantine-spacing-xl)'] {
