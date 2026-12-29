@@ -40,7 +40,8 @@ function Get-MissingObjects([string]$Sql) {
     if ($b -match '^\s*CONSTRAINT') { continue }
     foreach ($c in [regex]::Matches($b, '(?:^|,)\s*\[(?<c>[^\]]+)\]\s+[A-Za-z]')) { [void]$set.Add("columna " + $m.Groups['t'].Value + "." + $c.Groups['c'].Value) }
   }
-  return $set
+  # The comma keeps the set: PowerShell turns an empty one into null and one element into text.
+  return , $set
 }
 
 function Invoke-Diff([string]$SchemaFile) {
