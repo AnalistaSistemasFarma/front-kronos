@@ -12,6 +12,7 @@
  */
 
 import { judgeLog, type LogContext } from './logHealth';
+import { withMacText } from './macWarningText';
 import { brandName } from '../brand/config';
 
 export type WarningSeverity = 'warning' | 'critical';
@@ -88,6 +89,8 @@ export type WatchInput = {
    * a switch starts, and the minutes when the old and the new one overlap, do not alert.
    */
   plannedSwitches?: { host: string; times: number[] };
+  /** The server that is a Mac, if any: its warnings use the texts of macWarningText.ts. */
+  macHost?: string;
 };
 
 export type EarlyWarning = {
@@ -265,6 +268,7 @@ export function evaluateEarlyWarnings(input: WatchInput): EarlyWarning[] {
     const where = multiHost ? ` (${host})` : '';
     const minutes = groupByMinute(hostSamples);
     if (!minutes.length) continue;
+    const firstOfHost = out.length;
     const switches = input.plannedSwitches?.host === host ? input.plannedSwitches.times : [];
     // El minuto en curso puede estar incompleto (cada proceso guarda en su propio segundo).
     const settled = minutes.filter((m) => m.at < nowMinute);
@@ -552,6 +556,8 @@ export function evaluateEarlyWarnings(input: WatchInput): EarlyWarning[] {
         });
       }
     }
+
+    if (host === input.macHost) out.push(...out.splice(firstOfHost).map(withMacText));
   }
 
   // --- SQL Server (foto cada 5 minutos) -----------------------------------------------------------

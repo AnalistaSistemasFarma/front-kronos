@@ -95,6 +95,7 @@ export async function runEarlyWarnings(
     logContext,
     blockerCaptureActive: options.blockerCaptureActive,
     plannedSwitches: { host, times: await readPlannedSwitches(now) },
+    macHost: process.platform === 'darwin' ? host : undefined,
   });
   const notified = await raiseWarnings(pool, host, active, deps, now);
   return { active, notified };
