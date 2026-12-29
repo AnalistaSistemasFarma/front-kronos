@@ -3,13 +3,14 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { load } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
 import { buildEnvironment } from '../bluegreen/package/build-package.mjs';
 import { decide } from '../bluegreen/package/wait-package.mjs';
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const { MARKERS, MUST_BE_EMPTY, fillMarkers, findProblems, parseEnv, sha256 } = createRequire(import.meta.url)('../bluegreen/package/server-env.cjs');
+// Through require: the package comes without types.
+const { load } = createRequire(import.meta.url)('js-yaml');
 const HEAD = 'a'.repeat(40);
 const HASH = 'b'.repeat(64);
 
@@ -155,7 +156,7 @@ describe('settings of the server and of the package', () => {
     mkdirSync(path.join(dir, 'server'));
     writeFileSync(path.join(dir, 'server', 'a.js'), Object.keys(MARKERS).map((m) => `"${m}"`).join(';'));
     expect(fillMarkers(dir, env).problems).toEqual([]);
-    expect(readFileSync(path.join(dir, 'server', 'a.js'), 'utf8')).toBe(Object.values(MARKERS).map((n) => `"${env[n as string]}"`).join(';'));
+    expect(readFileSync(path.join(dir, 'server', 'a.js'), 'utf8')).toBe(Object.values(MARKERS).map((n) => `"${(env as Record<string, string>)[n as string]}"`).join(';'));
     writeFileSync(path.join(dir, 'b.js'), '"zzmark-other"');
     expect(fillMarkers(dir, env).problems).toContain('unknown marker in b.js');
   });
