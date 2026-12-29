@@ -46,10 +46,41 @@ export function chatTabForKey(current: ChatTab, key: string): ChatTab | null {
   return null;
 }
 
-/** Pinned items first, the last one pinned on top (same order as the rail); the rest keeps its order. */
-export function splitPinned<T>(items: readonly T[], keyOf: (item: T) => string, pins: readonly string[]): { pinned: T[]; rest: T[] } {
-  const order = new Map(pins.map((key, i) => [key, i]));
-  const pinned = items.filter((item) => order.has(keyOf(item)));
-  pinned.sort((a, b) => order.get(keyOf(b))! - order.get(keyOf(a))!);
-  return { pinned, rest: items.filter((item) => !order.has(keyOf(item))) };
+/** Pinned chats kept on top of each tab; the other pinned ones go in the list by last message. */
+export const MAX_PINNED_ON_TOP = 3;
+
+function messageTime(iso: string | null | undefined): number {
+  const time = iso ? Date.parse(iso) : Number.NaN;
+  return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
+}
+
+/**
+ * Standard messenger order: newest message first, chats without messages last. At most
+ * `MAX_PINNED_ON_TOP` pinned chats go on top, the ones with the newest message. Ties use the name
+ * when it is given and keep the received order otherwise.
+ */
+export function orderChats<T>(
+  items: readonly T[],
+  {
+    keyOf,
+    lastMessageAt,
+    nameOf,
+    pins,
+  }: {
+    keyOf: (item: T) => string;
+    lastMessageAt: (item: T) => string | null | undefined;
+    nameOf?: (item: T) => string;
+    pins: readonly string[];
+  }
+): { pinned: T[]; rest: T[] } {
+  const pinnedKeys = new Set(pins);
+  const sorted = [...items].sort((a, b) => {
+    const timeA = messageTime(lastMessageAt(a));
+    const timeB = messageTime(lastMessageAt(b));
+    if (timeA !== timeB) return timeB > timeA ? 1 : -1;
+    return nameOf ? nameOf(a).localeCompare(nameOf(b), 'es') : 0;
+  });
+  const pinned = sorted.filter((item) => pinnedKeys.has(keyOf(item))).slice(0, MAX_PINNED_ON_TOP);
+  const onTop = new Set(pinned);
+  return { pinned, rest: sorted.filter((item) => !onTop.has(item)) };
 }
