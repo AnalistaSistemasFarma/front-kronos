@@ -7,6 +7,7 @@ import {
   type LastAlert,
 } from './earlyWarnings';
 import { LOG_THRESHOLDS, type LogContext } from './logHealth';
+import { readPlannedSwitches } from './plannedSwitches';
 import { insertAlert, readAlertSubscribers, readRecentAlerts, readWatchWindow } from './store';
 
 /**
@@ -19,6 +20,7 @@ import { insertAlert, readAlertSubscribers, readRecentAlerts, readWatchWindow } 
  *
  * Activación: SYSTEM_ALERTS_ENABLED=true|false; por defecto, igual que el colector (solo en
  * producción). SYSTEM_ALERTS_EXPECTED_PROCESSES = copias de Kronos que deberían correr (2).
+ * SYSTEM_ALERTS_PLANNED_SWITCH_FILE = optional file with the planned switches (plannedSwitches.ts).
  */
 
 type Pool = Awaited<ReturnType<typeof import('../mssqlPool').getPool>>;
@@ -92,6 +94,8 @@ export async function runEarlyWarnings(
     expectedProcesses: expectedProcesses(),
     logContext,
     blockerCaptureActive: options.blockerCaptureActive,
+    plannedSwitches: { host, times: await readPlannedSwitches(now) },
+    macHost: process.platform === 'darwin' ? host : undefined,
   });
   const notified = await raiseWarnings(pool, host, active, deps, now);
   return { active, notified };

@@ -12,12 +12,22 @@ export type DetailOptions = {
   /** status_case of the open task: 4 not started, 1 in progress. */
   taskStatus?: 1 | 2 | 4;
   authorization?: boolean;
+  /** What is authorized: signatures and document validations have their own path. */
+  authorizationKind?: 'normal' | 'signature' | 'review';
+  /** The authorization has no assignee: anybody of its type can take it. */
+  shared?: boolean;
+  /** Answer to the decision: refused by the server, or lost on the way (applied, but without an answer). */
+  decisionFails?: 'refused' | 'lost';
   linked?: boolean;
   dark?: boolean;
   palette?: string;
   subject?: string;
   extraQuery?: string;
   nav?: boolean;
+  files?: { id: string; name: string; size: number; webUrl?: string }[];
+  viewOnly?: boolean;
+  /** Answer of the file route, by file id. */
+  fileAnswer?: (query: URLSearchParams) => { contentType: string; body: Buffer | string; status?: number };
 };
 export type Call = { method: string; url: string; body: unknown };
 
@@ -51,8 +61,8 @@ function bodyOf(request: Request): unknown {
   }
 }
 
-export async function openDetail(page: Page, target: 'request' | 'task', options: DetailOptions = {}) {
-  const { role = 'requester', status = 1, kind = 'plain', taskStatus = 1, authorization = false, linked = false, dark = false, palette = 'gss' } = options;
+export async function openDetail(page: Page, target: 'request' | 'task' | 'board', options: DetailOptions = {}) {
+  const { role = 'requester', status = 1, kind = 'plain', taskStatus = 1, authorization = false, authorizationKind = 'normal', linked = false, dark = false, palette = 'gss' } = options;
   const calls: Call[] = [];
   const reads = new Set<string>();
   const state = { status, taskStatus: taskStatus as number, notes: [] as { id_note: number; note: string; createdBy: string; creation_date: string }[] };
@@ -90,6 +100,7 @@ export async function openDetail(page: Page, target: 'request' | 'task', options
     date_resolution: state.status === 2 || state.status === 3 ? '2026-12-26T15:40:00.000Z' : null,
     sapsend_status: kind === 'payment' ? 'pending' : null,
     module_key: null,
+    isMyOpenAuthorization: authorization && !options.shared && role === 'assignee' && !decided(),
     originRequest: null,
     derivedRequests: [{ id: 4900, consecutive: null, subject_request: 'Póliza del contrato de aseo', status_req: 1, process: 'Póliza', origin_task: 'Revisión jurídica' }],
   });
@@ -115,15 +126,32 @@ export async function openDetail(page: Page, target: 'request' | 'task', options
   });
   const taskName = authorization ? 'Aprobación del líder' : 'Revisión jurídica';
   const closed = () => state.status === 2 || state.status === 3;
+  const decided = () => state.taskStatus === 2 || state.taskStatus === 3;
+  const marker = { normal: null, signature: '[orionAuth] [orionFile:f-2]', review: '[orionReview] [orionReviewFile:f-2]' }[authorizationKind];
+  const authorizationRow = () => ({
+    id_task_request: TASK_ID,
+    id_request_general: REQUEST_ID,
+    id_status: state.taskStatus,
+    resolution: marker,
+    task: taskName,
+    assigned_task: options.shared ? null : assignee.name,
+    type_authorization: kind === 'payment' ? 'TESORERIA' : 'LIDER',
+    subject_request: subject,
+    id_company: 3,
+    company: 'Nativa Pharma',
+    created_at: '2026-12-20T09:15:00.000Z',
+    arrived_at: '2026-12-22T08:10:00.000Z',
+    creator_request: requester.name,
+  });
   const tasks = () => [
     taskRow(TASK_ID - 1, 'Radicación', 2, LINA, 1, '2026-12-22T08:10:00.000Z'),
-    taskRow(TASK_ID, taskName, closed() ? 2 : state.status === 7 ? 3 : state.taskStatus, assignee, 2, closed() ? '2026-12-26T15:40:00.000Z' : null),
+    taskRow(TASK_ID, taskName, closed() ? 2 : state.status === 7 ? 3 : state.taskStatus, assignee, 2, closed() || decided() ? '2026-12-26T15:40:00.000Z' : null),
   ];
   const step = (key: string, name: string, stepStatus: string, people: string[], agentState: unknown = null) => ({ key, name, status: stepStatus, assignees: people, doneCount: stepStatus === 'done' ? 1 : 0, totalCount: 1, sequential: true, started: true, agentState });
   const flow = () => ({
-    steps: [step('t-501', 'Radicación', 'done', [LINA.name]), step('t-502', taskName, closed() ? 'done' : state.status === 7 ? 'cancelled' : 'current', [assignee.name]), step('t-503', 'Firma', closed() ? 'done' : 'pending', [])],
+    steps: [step('t-501', 'Radicación', 'done', [LINA.name]), step('t-502', taskName, closed() || state.taskStatus === 2 ? 'done' : state.status === 7 ? 'cancelled' : 'current', [assignee.name]), step('t-503', 'Firma', closed() ? 'done' : state.taskStatus === 2 ? 'current' : 'pending', state.taskStatus === 2 ? [OSCAR.name] : [])],
     total: 3,
-    done: closed() ? 3 : 1,
+    done: closed() ? 3 : state.taskStatus === 2 ? 2 : 1,
     percent: 33,
     currentIndex: closed() ? null : 2,
     currentName: closed() ? null : taskName,
@@ -174,7 +202,7 @@ export async function openDetail(page: Page, target: 'request' | 'task', options
         sessionStorage.setItem('kronos:request-list-nav', JSON.stringify({ origin: kindOf === 'task' ? 'assigned-requests' : 'create-request', items, savedAt: Date.now() }));
       }
     },
-    [theme, options.nav ?? false, target === 'task' ? TASK_ID : REQUEST_ID, target] as const
+    [theme, options.nav ?? false, target === 'task' ? TASK_ID : REQUEST_ID, target === 'task' ? 'task' : 'request'] as const
   );
   const own = (url: string) => /requests-general|authorization|workflow|purchases|sales|prices|sapsend|email|orion|correo\/vinculos/.test(url);
   await page.route('**/api/**', (r) => {
@@ -199,14 +227,21 @@ export async function openDetail(page: Page, target: 'request' | 'task', options
       if (p.endsWith('/requests-general/notes')) return json(state.notes);
       if (p.endsWith('/view-tasks_request-general')) return json(tasks());
       if (p.endsWith('/request-form-values')) return json(formValues);
-      if (p.endsWith('/list-attachments')) return json({ files: url.searchParams.get('requestId') === String(REQUEST_ID) ? [PDF, DOC] : [], viewOnly: role === 'viewer' });
+      if (p.endsWith('/list-attachments')) return json({ files: url.searchParams.get('requestId') === String(REQUEST_ID) ? (options.files ?? [PDF, DOC]) : [], viewOnly: options.viewOnly ?? role === 'viewer' });
+      if (p.endsWith('/attachment-file') && options.fileAnswer) return r.fulfill(options.fileAnswer(url.searchParams));
       if (p.endsWith('/attachment-permissions')) return json({ canDeleteAttachments: role === 'owner' });
       if (p.endsWith('/users-emails')) return json({ users: [ME, OSCAR, LINA].map((u) => ({ ...u, email: `${u.id}@example.com` })) });
       if (p.endsWith('/flow-progress')) return json({ flows: { [REQUEST_ID]: flow() } });
       if (p.endsWith('/assign-preparer')) return json({ preparers: [] });
       if (p.endsWith('/consult-request')) return json({ companies: [], categories: [], processCategories: [], assignedUsers: [] });
       if (p.endsWith('/workflow-sap/history')) return json({ events: kind === 'ai' ? events : events.slice(1) });
-      if (p.endsWith('/authorization-activities')) return json(authorization ? [{ id_task_request: TASK_ID, id_request_general: REQUEST_ID, id_status: 4 }] : []);
+      if (p.endsWith('/authorization-activities')) {
+        if (url.searchParams.get('counts') === '1') return json({ counts: { total: 1, pendientes: 1, autorizadas: 0, rechazadas: 0 } }); // english-check-ignore: legacy API field
+        // Without `status` the route answers only what is still open.
+        const listed = authorization && (url.searchParams.get('status') === '0' || !decided());
+        return json(listed ? [authorizationRow()] : []);
+      }
+      if (p === '/api/invoices/authorizations') return json({ enabled: true, invoices: [], unassigned: [], failedCompanies: [] });
       if (p === '/api/correo/vinculos') return json({ vinculos: [] }); // english-check-ignore: legacy API field
       if (p.endsWith('/purchases/by-request')) return json({ purchase: kind === 'purchase' ? { companyId: 3, docEntry: 88, authorizationStatus: 'draft', firmDocNum: null, firmDocEntry: null, draft } : null });
       if (p.endsWith('/sales/by-request')) return json({ sale: kind === 'sales' ? { companyId: 3, docEntry: 88, flowStatus: 'pending', flowError: null, draft, relations: [], warnings: [] } : null });
@@ -225,14 +260,23 @@ export async function openDetail(page: Page, target: 'request' | 'task', options
       return json({ success: true });
     }
     if (p.endsWith('/update-activities')) {
-      state.taskStatus = request.postDataJSON().id_status;
+      const decision = request.postDataJSON();
+      if (options.decisionFails === 'refused') return json({ error: 'Esta autorización ya fue decidida por otra persona.' }, 409);
+      state.taskStatus = decision.id_status;
+      if (authorization && decision.id_status === 3) {
+        state.status = 7;
+        state.notes.push({ id_note: 90, note: `Solicitud Rechazada: ${decision.resolution}`, createdBy: assignee.name, creation_date: '2026-12-27T10:00:00.000Z' });
+      }
+      if (options.decisionFails === 'lost') return r.abort();
       return json({ success: true });
     }
+    if (p.endsWith('/consume-auth')) return json({ closed: 1, fileId: 'f-2' });
     if (p.endsWith('/upload-attachments')) return json({ uploaded: [{ id: 'f-9', name: 'soporte.pdf', size: 13 }] });
     return json({ ok: true, success: true });
   });
   const id = target === 'task' ? TASK_ID : REQUEST_ID;
-  await page.goto(`/process/request-general/${target === 'task' ? 'view-activities' : 'view-request'}?id=${id}${options.extraQuery ?? ''}`);
+  if (target === 'board') await page.goto('/process/authorization');
+  else await page.goto(`/process/request-general/${target === 'task' ? 'view-activities' : 'view-request'}?id=${id}${options.extraQuery ?? ''}`);
   await page.addStyleTag({ content: 'nextjs-portal { display: none; }' });
   return { calls, reads, state };
 }

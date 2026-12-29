@@ -103,9 +103,12 @@ const cache = new CacheVisor();
 
 /* ────────────────────────────── Conversiones ────────────────────────── */
 
-/** El adjunto convertido a PDF por Microsoft Graph (con caché). */
-export async function pdfDeAdjunto(onedriveItemId: string): Promise<Uint8Array> {
-  return cache.obtener(`pdf:${onedriveItemId}`, async () => {
+/**
+ * The attachment converted to PDF by Microsoft Graph (cached).
+ * `version`: content tag of a file that can change in place (files of a request).
+ */
+export async function pdfDeAdjunto(onedriveItemId: string, version = ''): Promise<Uint8Array> {
+  return cache.obtener(`pdf:${onedriveItemId}:${version}`, async () => {
     const token = await getMicrosoftToken();
     if (!token) throw new Error('No se pudo obtener el token de Microsoft Graph');
     return new Uint8Array(await convertOneDriveItemToPdf(token, onedriveItemId));
@@ -208,8 +211,8 @@ export async function leerHojasDeExcel(bytes: Uint8Array): Promise<HojasDeExcel 
 }
 
 /** Las hojas de un .xlsx (con caché). Lanza si el libro no se puede leer. */
-export async function hojasDeAdjunto(onedriveItemId: string): Promise<HojasDeExcel> {
-  const json = await cache.obtener(`hojas:${onedriveItemId}`, async () => {
+export async function hojasDeAdjunto(onedriveItemId: string, version = ''): Promise<HojasDeExcel> {
+  const json = await cache.obtener(`hojas:${onedriveItemId}:${version}`, async () => {
     const { reparado, ...salida } = await leerHojasDeExcel(await bytesDeGraph(onedriveItemId));
     if (reparado) console.info(`[chat/visor] Excel ${onedriveItemId} leído con la copia reparada (formato de openpyxl)`);
     return new TextEncoder().encode(JSON.stringify(salida satisfies HojasDeExcel));

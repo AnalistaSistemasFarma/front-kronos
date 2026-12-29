@@ -22,7 +22,7 @@ vi.mock('../../../app/api/auth/[...nextauth]/route', () => ({ authOptions: {} })
 vi.mock('../../prisma', () => ({ prisma: { chatAttachment: { findUnique: r.adjunto } } }));
 vi.mock('../http', async (importOriginal) => {
   const real = await importOriginal<typeof import('../http')>();
-  return { ...real, resolveSessionUser: r.sesion, guardConversation: r.guard };
+  return { ...real, resolveSessionUser: r.sesion, guardConversation: r.guard, guardConversationForReading: r.guard };
 });
 vi.mock('../attachmentStorage', () => ({ downloadChatAttachment: r.bajar }));
 vi.mock('../visor-servidor', () => ({ pdfDeAdjunto: r.pdf, hojasDeAdjunto: r.hojas }));
@@ -103,7 +103,7 @@ describe('tipos', () => {
     r.pdf.mockResolvedValue(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]));
     const res = await pedir();
     expect(res.status).toBe(200);
-    expect(r.pdf).toHaveBeenCalledWith('ITEM-1');
+    expect(r.pdf).toHaveBeenCalledWith('ITEM-1', undefined);
     expect(res.headers.get('content-type')).toBe('application/pdf');
     expect(res.headers.get('content-disposition')).toMatch(/^inline; filename="acta\.pdf"/);
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');

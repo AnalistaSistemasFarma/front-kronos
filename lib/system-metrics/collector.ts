@@ -3,6 +3,7 @@ import dc from 'node:diagnostics_channel';
 import os from 'node:os';
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import { getPool } from '../mssqlPool';
+import { availableHostMemory } from './hostMemory';
 import { probeDatabase } from './dbProbe';
 import sql from 'mssql';
 import { ChatKindCache, type ChatKind } from './chatKind';
@@ -386,7 +387,7 @@ export function startSystemMetrics(): void {
 
     const mem = process.memoryUsage();
     const total = os.totalmem();
-    const free = os.freemem();
+    const free = availableHostMemory();
 
     const loopMs = (ns: number) => Math.max(0, ns / 1e6 - LOOP_RESOLUTION_MS);
     const p50 = loopMs(loopDelay.percentile(50));

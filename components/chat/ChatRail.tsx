@@ -508,8 +508,8 @@ export default function ChatRail({
   );
 
   const openAgent = useMemo(
-    () => overview.agents.find((a) => a.idAgent === openAgentId) ?? null,
-    [overview.agents, openAgentId]
+    () => [...overview.agents, ...overview.retiredAgents].find((a) => a.idAgent === openAgentId) ?? null,
+    [overview.agents, overview.retiredAgents, openAgentId]
   );
 
   // La persona o el grupo de la ventanita, con lo que necesita el hilo (participantes para el

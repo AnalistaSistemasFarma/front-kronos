@@ -29,6 +29,7 @@ import type { OrdenResumen } from '../../lib/bitacora-proceso/db';
 import type { OtCompanyAccess } from '../../lib/bitacora-proceso/rules';
 import NuevaOrdenModal from './NuevaOrdenModal';
 import { codigoOt, fmtFechaHora, haceCuanto, otHref, turnoLabel, useOtFetch } from './otClient';
+import { phoneBarButton } from '@/lib/phone-bar-button';
 
 /**
  * Listado (pantalla 1). Celular primero: tarjetas grandes de las bitácoras
@@ -227,15 +228,15 @@ export default function OtListado({ company }: { company: OtCompanyAccess }) {
       )}
 
       {conBarra && (
-        <Box pos='fixed' bottom={0} left={0} right={0} p='md' bg='var(--mantine-color-body)' style={{ borderTop: '1px solid var(--mantine-color-default-border)', zIndex: 150 }}>
+        <Box pos='fixed' bottom='var(--phone-tab-bar-h, 0px)' left={0} right={0} p='md' bg='var(--mantine-color-body)' style={{ borderTop: '1px solid var(--mantine-color-default-border)', zIndex: 150 }}>
           <Group grow gap='sm'>
             {company.canManage && (
-              <Button variant='default' size='md' h={52} component={Link} href={otHref(`${OT_BASE_URL}/gestion`, company.idCompany)} leftSection={<IconSettings size={18} />}>
+              <Button variant='default' size='md' {...phoneBarButton()} component={Link} href={otHref(`${OT_BASE_URL}/gestion`, company.idCompany)} leftSection={<IconSettings size={18} />}>
                 Catálogo
               </Button>
             )}
             {puedeAbrir && (
-              <Button size='md' h={52} leftSection={<IconPlus size={18} />} onClick={() => setNueva(true)} data-testid='ot-nueva'>
+              <Button size='md' {...phoneBarButton()} leftSection={<IconPlus size={18} />} onClick={() => setNueva(true)} data-testid='ot-nueva'>
                 Nueva bitácora
               </Button>
             )}

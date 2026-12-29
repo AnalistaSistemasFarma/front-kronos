@@ -200,6 +200,7 @@ function AgentCard({
           unread={unread}
           status={status}
           size={compact ? 34 : 42}
+          showStatus={!agent.retired}
           withTooltip={false}
         />
         <Box className='chat-agent-card__texto' style={{ flex: 1, minWidth: 0 }}>
@@ -518,12 +519,20 @@ export default function ChatWorkspace({
   // siempre.
   const [soloConversacion, setSoloConversacion] = useState(Boolean(initialAgentCode));
 
+  // A link to a conversation that no longer exists shows the list: there it behaves as if nothing were open. If not,
+  // the header and the phone tab bar would be hidden, with no way out. While the list loads it is not known yet, so nothing flashes.
+  const openExists =
+    !overview.conversationsReady ||
+    Boolean(selectedCode && findAgentByRouteKey([...overview.agents, ...overview.retiredAgents], selectedCode)) ||
+    overview.groups.some((g) => g.id === selectedGroupId) ||
+    overview.people.some((p) => p.id === selectedPersonaId) ||
+    (selectedPersonaId !== null && personaRecienAbierta?.id === selectedPersonaId);
   // Solo la conversación: por enlace directo, o en pantalla angosta con un
   // agente abierto (allí las dos columnas se apilan y la conversación quedaría
   // debajo de la lista, fuera de la vista).
   const conversacionSola =
-    soloConversacion ||
-    Boolean(enPantallaAngosta && (selectedCode || selectedGroupId || selectedPersonaId));
+    openExists &&
+    (soloConversacion || Boolean(enPantallaAngosta && (selectedCode || selectedGroupId || selectedPersonaId)));
 
   // ESCRITORIO con una conversación abierta: el chat ocupa la pantalla y la
   // lista de agentes se convierte en una barra lateral angosta con su propio
@@ -531,6 +540,7 @@ export default function ChatWorkspace({
   // Pedido de Nicolás. Sin conversación abierta la página sigue siendo la
   // rejilla de carpetas de siempre, que es donde uno escoge.
   const modoEscritorio =
+    openExists &&
     !enPantallaAngosta &&
     !conversacionSola &&
     Boolean(selectedCode || selectedGroupId || selectedPersonaId);
@@ -715,17 +725,23 @@ export default function ChatWorkspace({
     if (fromUrl) setSeleccion({ tipo: 'agente', code: fromUrl });
   }, [searchParams]);
 
+  // Everything that can be OPENED. Pickers, groups and counters keep using overview.agents.
+  const openableAgents = useMemo(
+    () => [...overview.agents, ...overview.retiredAgents],
+    [overview.agents, overview.retiredAgents]
+  );
+
   const filteredAgents = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query) return overview.agents;
-    return overview.agents.filter(
+    if (!query) return openableAgents;
+    return openableAgents.filter(
       (agent) =>
         agent.displayName.toLowerCase().includes(query) ||
         (agent.handle ?? '').toLowerCase().includes(query) ||
         (agent.description ?? '').toLowerCase().includes(query) ||
         agent.companies.some((company) => company.companyName.toLowerCase().includes(query))
     );
-  }, [overview.agents, search]);
+  }, [openableAgents, search]);
 
   const folders = useMemo(() => groupAgentsByCompany(filteredAgents), [filteredAgents]);
 
@@ -749,8 +765,8 @@ export default function ChatWorkspace({
   };
 
   const selectedAgent = useMemo(
-    () => findAgentByRouteKey(overview.agents, selectedCode),
-    [overview.agents, selectedCode]
+    () => findAgentByRouteKey(openableAgents, selectedCode),
+    [openableAgents, selectedCode]
   );
   // Live status of the open thread first; the conversation list status as fallback (2026-12-05).
   const liveStatus = useLiveAgentStatus(selectedAgent?.idAgent);
@@ -798,7 +814,7 @@ export default function ChatWorkspace({
       selectPersona(detalle.id);
       return true;
     }
-    const agente = overview.agents.find((a) => a.code === detalle.code);
+    const agente = openableAgents.find((a) => a.code === detalle.code);
     if (!agente) return false;
     selectAgent(agente);
     return true;
@@ -1004,7 +1020,7 @@ export default function ChatWorkspace({
       selectPersona(hit.idConversation);
       return;
     }
-    const agente = overview.agents.find((a) => a.code === hit.agentCode);
+    const agente = openableAgents.find((a) => a.code === hit.agentCode);
     if (agente) selectAgent(agente);
   };
 
@@ -1100,9 +1116,9 @@ export default function ChatWorkspace({
         key={key}
         agent={agent}
         unread={overview.unreadByAgent.get(agent.idAgent) ?? 0}
-        statusLabel={describeAgentStatus(agentStatus).label}
+        statusLabel={agent.retired ? 'Retirado' : describeAgentStatus(agentStatus).label}
         status={agentStatus}
-        lastPreview={conversation?.lastMessage ? toPlainPreview(conversation.lastMessage.preview) : null}
+        lastPreview={agent.retired ? 'Retirado · solo lectura' : conversation?.lastMessage ? toPlainPreview(conversation.lastMessage.preview) : null}
         lastAt={conversation?.lastMessageAt ?? null}
         previewPendiente={!overview.conversationsReady}
         onPrecargar={() => precargarHiloDeAgente(agent.idAgent, conversation)}
@@ -1716,7 +1732,7 @@ export default function ChatWorkspace({
 
   // El hilo con su encabezado. `clase` decide si va como tarjeta (la rejilla de
   // siempre) o como panel de borde a borde (escritorio y pantalla completa).
-  const botonConsumo = selectedAgent ? (
+  const botonConsumo = selectedAgent && !selectedAgent.retired ? (
     <ChatConsumoBoton
       key={selectedAgent.code}
       code={selectedAgent.code}

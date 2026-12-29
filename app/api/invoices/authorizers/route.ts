@@ -16,9 +16,14 @@ export async function GET(request: NextRequest) {
     const company = await getInvoicesCompany(user.email, companyId);
     if (!company) return NextResponse.json({ error: 'Sin acceso a esta empresa' }, { status: 403 });
 
-    const authorizers = (await listCompanyInvoiceAuthorizers(companyId)).filter((a) => a.id !== user.id);
+    const all = await listCompanyInvoiceAuthorizers(companyId);
+    // Nobody authorizes an own invoice: the list leaves the creator out, and says so when no one else is left.
+    const authorizers = all
+      .filter((a) => a.id !== user.id)
+      .map(({ id, name, email, departments, byDepartment }) => ({ id, name, email, departments, byDepartment }));
+    const onlyCreator = all.length > 0 && authorizers.length === 0;
 
-    return NextResponse.json({ authorizers }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
+    return NextResponse.json({ authorizers, onlyCreator }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
     console.error('Error listing supplier invoice authorizers:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

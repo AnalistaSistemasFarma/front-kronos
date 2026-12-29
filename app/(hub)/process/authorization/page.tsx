@@ -53,7 +53,8 @@ import {
 } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import AuthorizationDetailModal from './AuthorizationDetailModal';
-import InvoiceAuthorizationSection from './InvoiceAuthorizationSection';
+import InvoiceAuthorizationModal from './InvoiceAuthorizationModal';
+import { decideInvoice, runDecisions, useInvoiceAuthorizations } from './useInvoiceAuthorizations';
 import ActionFeedbackHud, { type ActionHudState } from './ActionFeedbackHud';
 import styles from './authorization.module.css';
 import {
@@ -63,6 +64,8 @@ import {
   matchesKind,
   type AuthorizationKind,
 } from '../../../../lib/authorization/kind';
+import { invoiceRowId, mergeByArrival, type InvoiceAuthorizationRow } from '../../../../lib/authorization/invoiceRows';
+import { INVOICE_TRACE_MAX } from '../../../../lib/invoices/approval';
 import IosSearchField from '../../../../components/ui/IosSearchField';
 import type { DocumentFlowTarget } from '../../../../components/orion/DocumentFlowModal';
 import {
@@ -86,6 +89,8 @@ import {
   authorizationPreviewPdfUrl,
   warmAuthorizationPreviewPdf,
 } from '../../../../lib/authorization/previewPdf';
+import { AUTHORIZED, REJECTED, saveAuthorizationDecision, type DecisionStatus } from '../../../../lib/authorization/decision';
+import { AuthorizeDialog, RejectDialog } from '../../../../components/authorization/AuthorizationDialogs';
 import { formatDbDateTime } from '../../../../lib/dbDate';
 import { brandText } from '../../../../lib/brand/config';
 
@@ -104,6 +109,8 @@ interface AuthorizationRequest {
   resolved_at?: string | null;
   status: 'pendiente' | 'autorizado' | 'rechazado' | 'cancelado';
   resolution?: string | null;
+  /** Supplier invoice of SAP: it has no task and is decided through the invoice API. */
+  invoice?: InvoiceAuthorizationRow['invoice'];
 }
 
 interface RawActivity {
@@ -169,6 +176,12 @@ const DATE_CELL_FORMAT: Intl.DateTimeFormatOptions = {
   hour: 'numeric',
   minute: '2-digit',
 };
+
+/** SAP gives the creation day of a draft, without time. */
+const DAY_CELL_FORMAT: Intl.DateTimeFormatOptions = { day: '2-digit', month: '2-digit', year: 'numeric' };
+
+const rowReference = (row: AuthorizationRequest) =>
+  row.invoice ? `Factura · borrador #${row.invoice.docEntry}` : `Solicitud #${row.id_request_general}`;
 
 const resolvedDateLabel = (status: AuthorizationRequest['status']) => {
   switch (status) {
@@ -261,13 +274,6 @@ function saveAuthorizationListState(state: AuthorizationListState): void {
     /* sin espacio o modo privado */
   }
 }
-
-const QUICK_REJECT_REASONS = [
-  'Falta soporte documental',
-  'Información incompleta',
-  'Valores o datos por corregir',
-  'No corresponde al presupuesto',
-];
 
 function StatusPill({
   status,
@@ -384,6 +390,7 @@ function AuthorizationBoard() {
         if (ids.length === 0) return;
         const idSet = new Set(ids);
         const nowIso = new Date().toISOString();
+        if (ids.some((id) => id < 0)) invoiceInbox.markDecided(idSet, outcome);
 
         setStatPulse(outcome === 'autorizado' ? 'ok' : 'reject');
         const pulseTimer = setTimeout(() => setStatPulse(null), 620);
@@ -392,7 +399,7 @@ function AuthorizationBoard() {
         if (filters.status === '4') {
             // In "Pending": show the flash and a smooth exit first, then remove it from the view
             // (the row stays in `requests` with its new status so it shows up under Approved/Rejected).
-            setRequests((prev) =>
+            setTaskRequests((prev) =>
                 prev.map((r) =>
                     idSet.has(r.id) ? { ...r, status: outcome, resolved_at: nowIso } : r
                 )
@@ -416,7 +423,7 @@ function AuthorizationBoard() {
             animTimersRef.current.push(exitTimer);
         } else {
             // In "All" or another status: update in place with a side flash + pill pop.
-            setRequests((prev) =>
+            setTaskRequests((prev) =>
                 prev.map((r) =>
                     idSet.has(r.id) ? { ...r, status: outcome, resolved_at: nowIso } : r
                 )
@@ -448,10 +455,27 @@ function AuthorizationBoard() {
     const [userIdInitialized, setUserIdInitialized] = useState(false);
     const [userId, setUserId] = useState<string | null>(null);
 
-    const [requests, setRequests] = useState<AuthorizationRequest[]>([]);
+    const [taskRequests, setTaskRequests] = useState<AuthorizationRequest[]>([]);
+    const invoiceInbox = useInvoiceAuthorizations();
+    const requests = useMemo(
+        () => mergeByArrival<AuthorizationRequest>(taskRequests, invoiceInbox.rows),
+        [taskRequests, invoiceInbox.rows]
+    );
     const [activitiesLoaded, setActivitiesLoaded] = useState(false);
-    const [companyOptions, setCompanyOptions] = useState<{ value: string; label: string }[]>([]);
-    const [typeOptions, setTypeOptions] = useState<{ value: string; label: string }[]>([]);
+    const companyOptions = useMemo(() => {
+        const seen = new Map<number, string>();
+        requests.forEach((r) => {
+            if (r.id_company != null && !seen.has(r.id_company)) seen.set(r.id_company, r.company);
+        });
+        return Array.from(seen, ([value, label]) => ({ value: value.toString(), label }));
+    }, [requests]);
+    const typeOptions = useMemo(
+        () =>
+            Array.from(new Set(requests.map((r) => r.type_authorization).filter(Boolean)))
+                .sort((a, b) => a.localeCompare(b, 'es'))
+                .map((t) => ({ value: t, label: t })),
+        [requests]
+    );
 
     // Por defecto «Todos» (pedido de Juan, 2026-11-13): se ve el historial completo al entrar.
     const [filters, setFilters] = useState<AuthorizationListFilters>({ ...EMPTY_LIST_FILTERS });
@@ -477,6 +501,7 @@ function AuthorizationBoard() {
     const [detailRequest, setDetailRequest] = useState<AuthorizationRequest | null>(null);
     const prefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const prefetchAcciones = (req: AuthorizationRequest) => {
+        if (req.invoice) return;
         const requestId = Number(req.id_request_general);
         if (!Number.isInteger(requestId) || requestId <= 0) return;
         // Debounce: al pasar el mouse por muchas filas no disparamos 4 peticiones por fila.
@@ -497,7 +522,12 @@ function AuthorizationBoard() {
         }, 180);
     };
 
+    const [invoiceTarget, setInvoiceTarget] = useState<InvoiceAuthorizationRow['invoice'] | null>(null);
     const openDetailModal = (req: AuthorizationRequest) => {
+        if (req.invoice) {
+            setInvoiceTarget(req.invoice);
+            return;
+        }
         prefetchAcciones(req);
         setDetailRequest(req);
         setDetailModalOpened(true);
@@ -579,6 +609,7 @@ function AuthorizationBoard() {
                     req.company,
                     req.requester,
                     req.type_authorization,
+                    req.invoice?.summary ?? '',
                     getStatusLabel(req.status),
                 ].join(' ')
             );
@@ -586,7 +617,7 @@ function AuthorizationBoard() {
                 req,
                 idText,
                 arrivedDay: toLocalDayKey(req.arrived_at),
-                arrivedFormatted: formatDbDateTime(req.arrived_at, DATE_CELL_FORMAT),
+                arrivedFormatted: formatDbDateTime(req.arrived_at, req.invoice ? DAY_CELL_FORMAT : DATE_CELL_FORMAT),
                 resolvedFormatted: req.resolved_at
                     ? formatDbDateTime(req.resolved_at, DATE_CELL_FORMAT)
                     : null,
@@ -863,32 +894,13 @@ function AuthorizationBoard() {
                 resolution: a.resolution ?? null,
             }));
 
-            setRequests(mapped);
+            setTaskRequests(mapped);
             setActivitiesLoaded(true);
-
-            const seenCompanies = new Map<number, string>();
-            const seenTypes = new Set<string>();
-            mapped.forEach((m) => {
-                if (m.id_company != null && !seenCompanies.has(m.id_company)) {
-                    seenCompanies.set(m.id_company, m.company);
-                }
-                if (m.type_authorization) {
-                    seenTypes.add(m.type_authorization);
-                }
-            });
-            setCompanyOptions(
-                Array.from(seenCompanies, ([value, label]) => ({ value: value.toString(), label }))
-            );
-            setTypeOptions(
-                Array.from(seenTypes)
-                    .sort((a, b) => a.localeCompare(b, 'es'))
-                    .map((t) => ({ value: t, label: t }))
-            );
         } catch (e) {
             console.error('Error fetching authorization activities:', e);
             if (!silent) {
                 setError(e instanceof Error ? e.message : 'Error al cargar solicitudes');
-                setRequests([]);
+                setTaskRequests([]);
             }
         } finally {
             if (!silent) setLoading(false);
@@ -953,35 +965,8 @@ function AuthorizationBoard() {
     const targetIds = (): number[] =>
         actionTarget !== null ? [actionTarget] : Array.from(selectedIds);
 
-    const updateActivityStatus = async (
-        taskId: number,
-        idStatus: number,
-        resolution: string | null
-    ): Promise<{ ok: boolean; error?: string }> => {
-        try {
-            const response = await fetch('/api/requests-general/update-activities', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    id: taskId,
-                    id_status: idStatus,
-                    id_assigned: userId,
-                    resolution,
-                }),
-            });
-            const data = await response.json().catch(() => ({}));
-            if (!response.ok) {
-                return {
-                    ok: false,
-                    error: typeof data.error === 'string' ? data.error : `Error ${response.status}`,
-                };
-            }
-            return { ok: true };
-        } catch (e) {
-            console.error('Error updating activity', taskId, e);
-            return { ok: false, error: 'Error de red al autorizar' };
-        }
-    };
+    const updateActivityStatus = (taskId: number, idStatus: DecisionStatus, resolution: string | null) =>
+        saveAuthorizationDecision({ taskId, status: idStatus, userId, resolution });
 
     const isFirmaAuthorizationRow = (row: AuthorizationRequest) =>
         isFirmaAuthorizationItem({
@@ -1217,8 +1202,11 @@ function AuthorizationBoard() {
             subtitle: brandText('Confirmando la autorización en SynerLink.'),
         });
         try {
-            const results = await Promise.all(
-                authorizedRows.map(async (row) => {
+            const results = await runDecisions(authorizedRows, async (row) => {
+                    if (row.invoice) {
+                        const decided = await decideInvoice(row.invoice, 'authorize', '');
+                        return { ...decided, row, isFirma: false, fileId: null };
+                    }
                     if (isFirmaAuthorizationRow(row)) {
                         try {
                             const consumeRes = await fetch('/api/integrations/orion/consume-auth', {
@@ -1247,7 +1235,7 @@ function AuthorizationBoard() {
                         }
                     }
 
-                    const updated = await updateActivityStatus(row.id, 2, null);
+                    const updated = await updateActivityStatus(row.id, AUTHORIZED, null);
                     return {
                         ok: updated.ok,
                         error: updated.error,
@@ -1255,12 +1243,13 @@ function AuthorizationBoard() {
                         isFirma: isFirmaAuthorizationRow(row),
                         fileId: parseOrionFileIdFromAuthResolution(row.resolution),
                     };
-                })
-            );
+            });
 
             const okResults = results.filter((r) => r.ok);
             const fail = results.length - okResults.length;
             const failMessage = results.find((r) => !r.ok)?.error;
+            // The invoice may have been decided by someone else: read SAP again.
+            const reloadInvoices = results.some((r) => !r.ok && r.row.invoice);
 
             setSelectedIds(new Set());
             setAuthorizeBlock(fail > 0 ? failMessage || `${fail} solicitud(es) no se pudieron autorizar` : null);
@@ -1286,6 +1275,7 @@ function AuthorizationBoard() {
                     autorizadas: prev.autorizadas + okIdsArr.length,
                 }));
             }
+            if (reloadInvoices) void invoiceInbox.reload();
 
             if (shouldOpenSignFlow && singleOk) {
                 setActionSubmitting(false);
@@ -1312,7 +1302,7 @@ function AuthorizationBoard() {
             if (okResults.length > 0) {
                 const meta =
                     okResults.length === 1
-                        ? `Solicitud #${okResults[0].row.id_request_general}`
+                        ? rowReference(okResults[0].row)
                         : `${okResults.length} solicitudes actualizadas`;
                 showDoneHud(
                     'ok',
@@ -1362,24 +1352,24 @@ function AuthorizationBoard() {
 
         try {
             const reason = rejectReason.trim();
-            const results = await Promise.all(
-                ids.map((id) => {
-                    const row = requests.find((r) => r.id === id);
-                    return row && isDraftReviewRow(row)
-                        ? returnDraftReview(row, reason)
-                        : row && isReviewRow(row)
-                          ? decideReview(row, 'return', reason)
-                          : updateActivityStatus(id, 3, reason);
-                })
+            const results = await runDecisions(targetRows, (row) =>
+                row.invoice
+                    ? decideInvoice(row.invoice, 'reject', reason)
+                    : isDraftReviewRow(row)
+                      ? returnDraftReview(row, reason)
+                      : isReviewRow(row)
+                        ? decideReview(row, 'return', reason)
+                        : updateActivityStatus(row.id, REJECTED, reason)
             );
             const ok = results.filter((r) => r.ok).length;
             const fail = results.length - ok;
 
             setSelectedIds(new Set());
             if (fail > 0) {
-                toast.error(`${fail} solicitud(es) no se pudieron rechazar`);
+                const invoiceError = results.find((r, i) => !r.ok && targetRows[i].invoice)?.error;
+                toast.error(invoiceError || `${fail} solicitud(es) no se pudieron rechazar`);
             }
-            const rejectedIdsArr = ids.filter((_, i) => results[i]?.ok);
+            const rejectedIdsArr = targetRows.filter((_, i) => results[i]?.ok).map((r) => r.id);
             if (rejectedIdsArr.length > 0) {
                 triggerRowOutcome(rejectedIdsArr, 'rechazado');
                 setStats((prev) => ({
@@ -1390,7 +1380,7 @@ function AuthorizationBoard() {
                 const firstRow = targetRows.find((r) => rejectedIdsArr.includes(r.id));
                 const meta =
                     rejectedIdsArr.length === 1 && firstRow
-                        ? `Solicitud #${firstRow.id_request_general}`
+                        ? rowReference(firstRow)
                         : `${rejectedIdsArr.length} solicitudes rechazadas`;
                 showDoneHud(
                     'reject',
@@ -1401,6 +1391,7 @@ function AuthorizationBoard() {
             } else {
                 setActionHud(null);
             }
+            if (results.some((r, i) => !r.ok && targetRows[i].invoice)) void invoiceInbox.reload();
             setActionSubmitting(false);
             cancelScheduledSync();
             syncTimerRef.current = setTimeout(() => {
@@ -1485,7 +1476,7 @@ function AuthorizationBoard() {
                 checked={isSelected}
                 onChange={() => toggleSelect(req.id)}
                 disabled={!isPending}
-                aria-label={`Seleccionar solicitud ${req.id_request_general}`}
+                aria-label={`Seleccionar ${rowReference(req)}`}
             />
             </Table.Td>
             <Table.Td>
@@ -1507,11 +1498,21 @@ function AuthorizationBoard() {
                     #{req.id_request_general}
                 </Text>
             )}
+            {req.invoice ? (
+                <Text size='10px' c='dimmed' style={{ whiteSpace: 'nowrap' }}>
+                    Borrador SAP
+                </Text>
+            ) : null}
             </Table.Td>
             <Table.Td style={{ minWidth: 220, maxWidth: 340 }}>
             <Text size='sm' fw={500} lineClamp={2}>
                 {req.subject}
             </Text>
+            {req.invoice?.summary ? (
+                <Text size='xs' c='dimmed' lineClamp={1} mt={4} title={req.invoice.summary}>
+                    {req.invoice.summary}
+                </Text>
+            ) : null}
             {docName ? (
                 <Group gap={4} wrap='nowrap' mt={4}>
                     <IconFileText size={13} className='text-gray-400' style={{ flexShrink: 0 }} />
@@ -1663,7 +1664,7 @@ function AuthorizationBoard() {
                     checked={isSelected}
                     onChange={() => toggleSelect(req.id)}
                     disabled={!isPending}
-                    aria-label={`Seleccionar solicitud ${req.id_request_general}`}
+                    aria-label={`Seleccionar ${rowReference(req)}`}
                 />
                 {isLinked ? (
                 <UnstyledButton onClick={() => goToRelatedRequest(req)}>
@@ -1677,6 +1678,7 @@ function AuthorizationBoard() {
                 ) : (
                 <Text size='sm' fw={700}>
                     #{req.id_request_general}
+                    {req.invoice ? ' · Borrador SAP' : ''}
                 </Text>
                 )}
                 </Group>
@@ -1686,6 +1688,10 @@ function AuthorizationBoard() {
             <Text size='sm' fw={600} lineClamp={2}>
                 {req.subject}
             </Text>
+
+            {req.invoice?.summary ? (
+                <Text size='sm' c='dimmed'>{req.invoice.summary}</Text>
+            ) : null}
 
             {docName ? (
                 <Group gap={6} wrap='nowrap'>
@@ -1818,6 +1824,7 @@ function AuthorizationBoard() {
                             if (!userId) return;
                             void fetchActivities(userId);
                             void fetchStats(userId);
+                            void invoiceInbox.reload();
                         }}
                         aria-label='Actualizar listado de autorizaciones'
                     >
@@ -1826,8 +1833,6 @@ function AuthorizationBoard() {
                     </button>
                 </div>
             </header>
-
-            <InvoiceAuthorizationSection />
 
             {/* Kind switch: signature (legal, Orion) or other areas. The tiles below count within it. */}
             <SegmentedControl
@@ -1929,6 +1934,21 @@ function AuthorizationBoard() {
                 mt='lg'
             >
                 {error}
+            </Alert>
+            )}
+
+            {(invoiceInbox.error || invoiceInbox.failedCompanies.length > 0) && (
+            <Alert
+                icon={<IconAlertCircle size={20} />}
+                title='Faltan facturas por mostrar'
+                color='yellow'
+                radius='lg'
+                mt='lg'
+            >
+                {invoiceInbox.error ||
+                    `No se pudo consultar SAP de: ${invoiceInbox.failedCompanies
+                        .map((f) => `${f.company} (${f.error})`)
+                        .join(' · ')}. Se muestran las demás empresas.`}
             </Alert>
             )}
 
@@ -2055,6 +2075,11 @@ function AuthorizationBoard() {
                             Solicitudes por autorizar
                         </h2>
                         <span className={styles.countPill}>{filteredIndexed.length}</span>
+                        {invoiceInbox.loading ? (
+                            <Tooltip label='Consultando facturas en SAP' withArrow>
+                                <Loader size={14} aria-label='Consultando facturas en SAP' />
+                            </Tooltip>
+                        ) : null}
                     </div>
                     {!useCardLayout && selectableRequests.length > 0 && (
                     <Checkbox
@@ -2189,6 +2214,20 @@ function AuthorizationBoard() {
                 )}
             </section>
 
+            {invoiceInbox.unassigned.length > 0 && (
+                <Text size='xs' c='dimmed' mt='sm'>
+                    Facturas sin departamento (no llegan a ninguna bandeja):{' '}
+                    {invoiceInbox.unassigned
+                        .map(
+                            (u) =>
+                                `${u.company}: ${u.drafts
+                                    .map((d) => `#${d.docEntry}${d.sendDep ? ` (U_SEND_Dep ${d.sendDep})` : ''}`)
+                                    .join(', ')}`
+                        )
+                        .join(' · ')}
+                </Text>
+            )}
+
             {/* Dock flotante estilo macOS / iOS para acciones masivas */}
             {selectedIds.size > 0 && (
                 <div className={styles.bulkDockWrap} role='region' aria-label='Acciones masivas'>
@@ -2233,179 +2272,30 @@ function AuthorizationBoard() {
                 </div>
             )}
 
-            {/* Approval modal */}
-            <Modal
+            <AuthorizeDialog
                 opened={authorizeModalOpened}
                 onClose={() => setAuthorizeModalOpened(false)}
-                title='Confirmar autorización'
-                radius='lg'
-                centered
-            >
-                <Stack gap='md'>
-                <Group gap='sm' wrap='nowrap'>
-                    <ThemeIcon variant='light' color='green' size={44} radius='xl'>
-                    <IconThumbUp size={22} />
-                    </ThemeIcon>
-                    <div>
-                        <Text fw={600} size='md'>
-                            ¿Deseas autorizar{' '}
-                            {actionCount === 1
-                                ? 'esta solicitud'
-                                : `${actionCount} solicitudes`}
-                            ?
-                        </Text>
-                        <Text size='xs' c='dimmed'>
-                            La decisión quedará registrada de inmediato en el historial.
-                        </Text>
-                    </div>
-                </Group>
+                count={actionCount}
+                rows={actionTargetRows}
+                signsDocument={authorizeSignsDocument}
+                closeDisabled={actionSubmitting || Boolean(openingSignDocument)}
+                loading={actionSubmitting || Boolean(openingSignDocument)}
+                onConfirm={() => void confirmAuthorize()}
+            />
 
-                {actionTargetRows.length > 0 && (
-                    <div className={styles.modalPreviewList}>
-                        {actionTargetRows.slice(0, 5).map((r) => (
-                            <div key={r.id} className={styles.modalPreviewItem}>
-                                <Text size='xs' fw={700} c='blue' style={{ flexShrink: 0 }}>
-                                    #{r.id_request_general}
-                                </Text>
-                                <Text size='xs' lineClamp={1} style={{ minWidth: 0 }}>
-                                    {r.subject}
-                                </Text>
-                                <Text size='xs' c='dimmed' ml='auto' style={{ flexShrink: 0 }}>
-                                    {r.company}
-                                </Text>
-                            </div>
-                        ))}
-                        {actionTargetRows.length > 5 && (
-                            <Text size='xs' c='dimmed' ta='center'>
-                                y {actionTargetRows.length - 5} solicitud(es) más…
-                            </Text>
-                        )}
-                    </div>
-                )}
-
-                {authorizeSignsDocument && (
-                    <Alert color='violet' variant='light' radius='md' icon={<IconFileText size={16} />}>
-                        <Text size='xs'>
-                            Al autorizar se firma el documento con su firma y sus datos del sello
-                            (Mi perfil → Mi firma). Si le falta alguno (cédula, cargo) o el documento
-                            exige huella, se le pedirá antes de firmar.
-                        </Text>
-                    </Alert>
-                )}
-
-                <Group justify='flex-end' mt='xs'>
-                    <Button
-                        variant='default'
-                        radius='xl'
-                        onClick={() => setAuthorizeModalOpened(false)}
-                        disabled={actionSubmitting || Boolean(openingSignDocument)}
-                    >
-                    Cancelar
-                    </Button>
-                    <Button
-                        color='green'
-                        radius='xl'
-                        leftSection={<IconCheck size={16} />}
-                        onClick={() => void confirmAuthorize()}
-                        loading={actionSubmitting || Boolean(openingSignDocument)}
-                    >
-                    {authorizeSignsDocument ? 'Autorizar y firmar' : 'Autorizar'}
-                    </Button>
-                </Group>
-                </Stack>
-            </Modal>
-
-            {/* Rejection modal (required reason and quick chips) */}
-            <Modal
+            <RejectDialog
                 opened={rejectModalOpened}
                 onClose={() => setRejectModalOpened(false)}
-                title={`Rechazar ${actionCount} solicitud${actionCount !== 1 ? 'es' : ''}`}
-                radius='lg'
-                centered
-            >
-                <Stack gap='md'>
-                <Group gap='sm' wrap='nowrap'>
-                    <ThemeIcon variant='light' color='red' size={44} radius='xl'>
-                        <IconThumbDown size={22} />
-                    </ThemeIcon>
-                    <Text size='sm' c='dimmed'>
-                        Indica el motivo del rechazo. Esta información será visible para el solicitante.
-                    </Text>
-                </Group>
-
-                {actionTargetRows.length > 0 && (
-                    <div className={styles.modalPreviewList}>
-                        {actionTargetRows.slice(0, 4).map((r) => (
-                            <div key={r.id} className={styles.modalPreviewItem}>
-                                <Text size='xs' fw={700} c='red' style={{ flexShrink: 0 }}>
-                                    #{r.id_request_general}
-                                </Text>
-                                <Text size='xs' lineClamp={1} style={{ minWidth: 0 }}>
-                                    {r.subject}
-                                </Text>
-                            </div>
-                        ))}
-                        {actionTargetRows.length > 4 && (
-                            <Text size='xs' c='dimmed' ta='center'>
-                                y {actionTargetRows.length - 4} solicitud(es) más…
-                            </Text>
-                        )}
-                    </div>
-                )}
-
-                <div>
-                    <Text size='xs' fw={600} c='dimmed' mb={6}>
-                        Motivos frecuentes
-                    </Text>
-                    <div className={styles.reasonChipRow}>
-                        {QUICK_REJECT_REASONS.map((chip) => (
-                            <button
-                                key={chip}
-                                type='button'
-                                className={styles.reasonChip}
-                                onClick={() => {
-                                    setRejectReason((prev) =>
-                                        prev.trim() ? `${prev.trim()}. ${chip}` : chip
-                                    );
-                                    if (rejectReasonError) setRejectReasonError(false);
-                                }}
-                            >
-                                + {chip}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-
-                <Textarea
-                    label='Motivo del rechazo'
-                    placeholder='Escribe el motivo...'
-                    radius='md'
-                    required
-                    minRows={3}
-                    autosize
-                    value={rejectReason}
-                    error={rejectReasonError ? 'El motivo es obligatorio' : undefined}
-                    onChange={(e) => {
-                    setRejectReason(e.currentTarget.value);
-                    if (rejectReasonError) setRejectReasonError(false);
-                    }}
-                />
-                <Group justify='flex-end'>
-                    <Button variant='default' radius='xl' onClick={() => setRejectModalOpened(false)}>
-                    Cancelar
-                    </Button>
-                    <Button
-                        color='red'
-                        radius='xl'
-                        leftSection={<IconX size={16} />}
-                        onClick={confirmReject}
-                        loading={actionSubmitting}
-                    >
-                    Rechazar
-                    </Button>
-                </Group>
-                </Stack>
-            </Modal>
+                count={actionCount}
+                rows={actionTargetRows}
+                reason={rejectReason}
+                maxLength={actionTargetRows.some((r) => r.invoice) ? INVOICE_TRACE_MAX : undefined}
+                onReason={setRejectReason}
+                error={rejectReasonError}
+                onError={setRejectReasonError}
+                loading={actionSubmitting}
+                onConfirm={() => void confirmReject()}
+            />
 
             {/* HUD cristalino animado tras acciones */}
             <ActionFeedbackHud hud={actionHud} onDismiss={dismissHud} />
@@ -2415,6 +2305,15 @@ function AuthorizationBoard() {
                 opened={detailModalOpened}
                 onClose={() => setDetailModalOpened(false)}
                 request={detailRequest}
+            />
+            <InvoiceAuthorizationModal
+                target={invoiceTarget}
+                onClose={() => setInvoiceTarget(null)}
+                onDecided={(target, outcome) => {
+                    setInvoiceTarget(null);
+                    setSelectedIds(new Set());
+                    triggerRowOutcome([invoiceRowId(target)], outcome);
+                }}
             />
         </RequestsPage>
     );

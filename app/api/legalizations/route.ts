@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSessionUser } from '../../../lib/chat/http';
-import { nitDigits, documentKey } from '../../../lib/legalizations/invoiceReading';
+import { nitDigits } from '../../../lib/legalizations/invoiceReading';
 import {
-  findRecordedInvoices,
+  lookUpInvoices,
   getLegalizationCompanies,
   loginLegalizationCompany,
   readCatalog,
+  readPersonHistory,
 } from '../../../lib/legalizations/sapCatalog';
 import { sapLogout, SapError } from '../../../lib/sap/serviceLayer';
 
@@ -23,7 +24,7 @@ function failure(error: unknown) {
   return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
 }
 
-/** Without companyId: companies of the user. With it: the SAP lists for the agent and the review. */
+/** Without companyId: companies of the user. With it: the SAP lists. With person too: how that person was recorded before. */
 export async function GET(request: NextRequest) {
   const user = await resolveSessionUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -40,6 +41,8 @@ export async function GET(request: NextRequest) {
     if (!company) return NextResponse.json({ error: 'Sin acceso a esta empresa' }, { status: 403 });
     const sap = await loginLegalizationCompany(company);
     try {
+      const person = request.nextUrl.searchParams.get('person');
+      if (person) return NextResponse.json({ history: await readPersonHistory(sap, person.slice(0, 50)) }, { headers: NO_STORE });
       return NextResponse.json({ catalog: await readCatalog(sap, company.companyName) }, { headers: NO_STORE });
     } finally {
       await sapLogout(sap);
@@ -49,7 +52,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-/** Which of these invoices are already in a legalization. */
+/** Which of these invoices are already in a legalization, and what SAP knows of their suppliers. */
 export async function POST(request: NextRequest) {
   const user = await resolveSessionUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -63,11 +66,11 @@ export async function POST(request: NextRequest) {
         supplierNit: nitDigits(x?.supplierNit).slice(0, 20),
         documentNumber: String(x?.documentNumber ?? '').slice(0, 100),
       }))
-      .filter((x) => x.supplierNit && documentKey(x.documentNumber));
-    if (!refs.length) return NextResponse.json({ recorded: {} }, { headers: NO_STORE });
+      .filter((x) => x.supplierNit);
+    if (!refs.length) return NextResponse.json({ recorded: {}, suppliers: {} }, { headers: NO_STORE });
     const sap = await loginLegalizationCompany(company);
     try {
-      return NextResponse.json({ recorded: await findRecordedInvoices(sap, refs) }, { headers: NO_STORE });
+      return NextResponse.json(await lookUpInvoices(sap, refs), { headers: NO_STORE });
     } finally {
       await sapLogout(sap);
     }

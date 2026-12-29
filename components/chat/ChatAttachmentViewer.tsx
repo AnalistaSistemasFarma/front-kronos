@@ -42,6 +42,8 @@ export interface AdjuntoVisor {
   contentType: string | null;
   sizeBytes: number | null;
   downloadUrl: string;
+  /** False hides «Compartir». Files of other modules have no forward route. */
+  shareable?: boolean;
 }
 
 const ZOOM_MIN = 1;
@@ -68,7 +70,8 @@ function phoneZoomRange(type: TipoVisor, sheetsShown: boolean): ZoomRange | null
   return null;
 }
 
-function mensajeDeError(status: number, cuerpo: { error?: string } | null): string {
+function mensajeDeError(url: string, status: number, cuerpo: { error?: string } | null): string {
+  if (status === 404 && !/^\/api\/(chat|proyectos)\//.test(url)) return cuerpo?.error || 'El archivo ya no está disponible.';
   if (status === 404) return 'El archivo ya no está disponible o usted no tiene acceso a esta conversación.';
   if (status === 401) return 'Su sesión venció. Recargue la página e intente de nuevo.';
   if (status === 415) return 'Este tipo de archivo no tiene vista previa.';
@@ -79,7 +82,7 @@ async function pedir(url: string, signal: AbortSignal): Promise<Response> {
   const res = await fetch(url, { credentials: 'same-origin', signal });
   if (!res.ok) {
     const cuerpo = (await res.json().catch(() => null)) as { error?: string; usarPdf?: boolean } | null;
-    throw Object.assign(new Error(mensajeDeError(res.status, cuerpo)), { usarPdf: Boolean(cuerpo?.usarPdf) });
+    throw Object.assign(new Error(mensajeDeError(url, res.status, cuerpo)), { usarPdf: Boolean(cuerpo?.usarPdf) });
   }
   return res;
 }
@@ -263,7 +266,7 @@ export default function ChatAttachmentViewer({
                 )}
               </>
             )}
-            <CompartirAdjunto adjunto={actual} onAviso={setAviso} />
+            {actual.shareable !== false && <CompartirAdjunto adjunto={actual} onAviso={setAviso} />}
             <DesktopDownload key={actual.id} file={actual} onNotice={setAviso} />
             <ActionIcon variant='subtle' color='gray' onClick={onClose} aria-label='Cerrar' data-testid='chat-visor-cerrar'>
               <IconX size={18} />
@@ -699,7 +702,7 @@ function VistaHoja({ url, phone, onSheetsShown }: { url: string; phone?: PhoneCo
     return () => ctrl.abort();
   }, [url, modo, intento]);
 
-  const urlPdf = `${url}?como=pdf`;
+  const urlPdf = `${url}${url.includes('?') ? '&' : '?'}como=pdf`;
 
   return (
     <Stack gap={0} className='chat-visor__hoja'>

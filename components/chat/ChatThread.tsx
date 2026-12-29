@@ -337,6 +337,8 @@ const MessageBubble = memo(function MessageBubble({
    */
   const largo = useRef<number | null>(null);
   const ultimoToque = useRef(0);
+  /** The current touch already opened the sheet: its release must not press what is now under the finger. */
+  const openedSheet = useRef(false);
   const cancelarLargo = () => {
     if (largo.current !== null) {
       window.clearTimeout(largo.current);
@@ -347,6 +349,7 @@ const MessageBubble = memo(function MessageBubble({
 
   const alTocar = (event: React.TouchEvent) => {
     ultimoToque.current = Date.now();
+    openedSheet.current = false;
     if (!puedeCitar && !(onAbrirHoja && real)) return;
     const toque = event.touches[0];
     gesto.current = { x: toque.clientX, y: toque.clientY };
@@ -357,6 +360,7 @@ const MessageBubble = memo(function MessageBubble({
         gesto.current = null;
         setArrastre(0);
         vibrateBriefly();
+        openedSheet.current = true;
         onAbrirHoja(message);
       }, 450);
     }
@@ -378,8 +382,11 @@ const MessageBubble = memo(function MessageBubble({
     setArrastre(Math.min(dx, UMBRAL + 15));
   };
 
-  const alSoltar = () => {
+  const alSoltar = (event: React.TouchEvent) => {
     cancelarLargo();
+    // Without this the browser turns the release into a click on the sheet (it forwarded the message by itself).
+    if (openedSheet.current && event.cancelable) event.preventDefault();
+    openedSheet.current = false;
     if (arrastre >= UMBRAL && puedeCitar) onCitar?.(message);
     gesto.current = null;
     setArrastre(0);
@@ -1431,7 +1438,7 @@ export default function ChatThread({
   // hijo dispara dragleave del padre y el aviso parpadea.
   const dragDepth = useRef(0);
 
-  const composerDisabled = thread.loading || thread.conversation === null;
+  const composerDisabled = thread.loading || thread.conversation === null || Boolean(esHiloDirecto && agent?.retired);
 
   // Props del compositor ESTABLES (va en `memo`): sin esto se recreaban en cada
   // render del hilo, o sea en cada vuelta del sondeo.
@@ -1493,7 +1500,12 @@ export default function ChatThread({
   /* ───────────── Reacciones, GIF y stickers (2026-10-20) ───────────── */
 
   // En un proyecto de solo lectura no se reacciona (el servidor también lo niega).
-  const soloLectura = Boolean(enProyecto && project?.readOnly);
+  const readOnlyNotice = enProyecto
+    ? project?.readOnly || null
+    : esHiloDirecto && agent?.retired
+      ? 'Este asistente se retiró. Puede leer la conversación, pero no escribir en ella.'
+      : null;
+  const soloLectura = Boolean(readOnlyNotice);
   // OpenUI approval buttons post a normal reply through the same send path as
   // the composer (2026-12-10 pilot). Read-only threads get no actions.
   const chatUiActions = useMemo<ChatUiActions | null>(
@@ -1834,10 +1846,10 @@ export default function ChatThread({
         </Alert>
       )}
 
-      {enProyecto && project?.readOnly ? (
+      {readOnlyNotice ? (
         <Box className='chat-thread__composer'>
           <Alert icon={<IconLock size={16} />} color='gray' radius='md' py={8} data-testid='chat-solo-lectura'>
-            <Text size='xs'>{project.readOnly}</Text>
+            <Text size='xs'>{readOnlyNotice}</Text>
           </Alert>
         </Box>
       ) : (

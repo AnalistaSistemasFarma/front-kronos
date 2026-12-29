@@ -5,6 +5,7 @@ import { UnstyledButton } from '@mantine/core';
 import { IconLock, IconPencil } from '@tabler/icons-react';
 import { fechaCortaIso } from '../../../lib/proyectos/cronograma-rules';
 import { isMoneyField } from '../../../lib/requests-general/requestForm';
+import { isLegalizationTable, legalizationTotal } from '../../../lib/legalizations/requestTable';
 import { TABLE_FIELD_TYPE, parseTableConfig, parseTableValue } from '../../../lib/requests-general/tableField';
 import css from './requestDetail.module.css';
 
@@ -77,6 +78,7 @@ export default function RequestFacts({ answers, canEdit, onEdit, between }: { an
         }
         const { columns } = parseTableConfig(answer.config_json);
         const { rows } = parseTableValue(answer.value_text);
+        const total = isLegalizationTable(answer.field_label ?? '', columns) ? legalizationTotal(columns, rows) : 0;
         return (
           <Fact key={key} label={answer.field_label} long end={end(answer)}>
             <div style={{ flex: 1, minWidth: 0 }}>
@@ -93,6 +95,7 @@ export default function RequestFacts({ answers, canEdit, onEdit, between }: { an
                   </div>
                 ))
               )}
+              {total > 0 && <strong>Total: {pesos(total)}</strong>}
             </div>
           </Fact>
         );

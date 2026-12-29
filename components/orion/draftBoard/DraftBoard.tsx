@@ -291,8 +291,10 @@ export default function DraftBoard({ requestId, fileId }: { requestId: number; f
 
   const me = board?.currentUserEmail ?? '';
   // La preparadora que también es validadora: su aprobación queda al enviar (sin tarea propia).
-  const selfValidatorId =
-    (board?.validators ?? []).find((v) => v.email.trim().toLowerCase() === me.trim().toLowerCase())?.userId ?? null;
+  // Only the preparer's own step is approved on send; a leader who edits the list still reviews.
+  const selfValidatorId = board?.isElaborator
+    ? (board.validators ?? []).find((v) => v.email.trim().toLowerCase() === me.trim().toLowerCase())?.userId ?? null
+    : null;
   const typing = useMemo(() => {
     const map: Record<number, string> = {};
     for (const p of presence) {
@@ -975,7 +977,7 @@ export default function DraftBoard({ requestId, fileId }: { requestId: number; f
                   <Text size='xs' fw={700} c='dimmed' tt='uppercase' style={{ letterSpacing: 1 }}>
                     Validadores
                   </Text>
-                  {isElaborator && draft.status === 'EN_VALIDACION_INTERNA' ? (
+                  {permissions.canEditValidators ? (
                     <Button
                       size='compact-xs'
                       variant='subtle'
@@ -1268,7 +1270,9 @@ export default function DraftBoard({ requestId, fileId }: { requestId: number; f
         <Stack gap='sm'>
           <Text size='sm' c='dimmed'>
             {validatorsOpen === 'edit'
-              ? 'Agregue o quite validadores. Quien sigue conserva su aprobación; quien entra recibe una tarea; quien sale deja de tenerla.'
+              ? draft.status === 'VALIDADO_INTERNO'
+                ? 'El documento ya está validado. Si agrega a alguien, vuelve a validación y solo esa persona recibe el aviso; los demás conservan su aprobación.'
+                : 'Agregue o quite validadores. Quien sigue conserva su decisión y no recibe aviso; quien entra recibe una tarea; quien sale deja de tenerla.'
               : `Los validadores revisarán la ${draft.versionLabel} aquí en el tablero, al mismo tiempo: marcan, usted corrige y ellos aprueban cada subversión.`}
           </Text>
           {(board.validators ?? []).length === 0 ? (

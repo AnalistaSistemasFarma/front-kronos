@@ -97,7 +97,7 @@ export async function POST(request: NextRequest) {
       throw error;
     }
 
-    const creatorEmail = access.creator?.email ?? (String(draft.U_SEND_UserEmail ?? '').trim() || null);
+    const creatorEmail = access.creator?.email;
     if (creatorEmail && creatorEmail.toLowerCase() !== user.email.toLowerCase()) {
       const authorized = action === 'authorize';
       fireAndForgetNotification(

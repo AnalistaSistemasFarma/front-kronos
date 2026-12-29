@@ -11,6 +11,8 @@ import {
   completedApprovals,
   SELF_REVIEW_COMMENT,
   currentPendingApproval,
+  editableValidatorPool,
+  editReviewValidators,
   isOrionReadyForSigning,
   keepWordApprovalForNewVersion,
   orderDocumentValidators,
@@ -22,6 +24,7 @@ import {
   buildNextVersionBaseState,
   getRequestOrionContext,
   insertRequestNote,
+  isOrionRequestWorkflowLocked,
   loadOrionFormBagEnsured,
   replaceSynerlinkAttachmentContent,
   upsertOrionFormBag,
@@ -365,6 +368,38 @@ async function assertCanSubmit(
   });
 }
 
+/**
+ * Leader of the flow of the request (user_process_category_request_general, the owner of the
+ * process). Changes the validators of a document without being its preparer (2026-12-28).
+ */
+export async function userLeadsRequestFlow(pool: SqlPool, requestId: number, userId: string): Promise<boolean> {
+  const id = String(userId || '').trim();
+  if (!id || !Number.isInteger(requestId) || requestId <= 0) return false;
+  const result = await pool
+    .request()
+    .input('requestId', sql.Int, requestId)
+    .input('userId', sql.NVarChar(1000), id)
+    .query(`
+      SELECT TOP 1 1 AS ok
+      FROM process_category_request_general pcr
+      INNER JOIN user_process_category_request_general o ON o.id_process_category = pcr.id_process_category
+      WHERE pcr.id_request_general = @requestId AND o.id_user = @userId
+    `);
+  return Boolean(result.recordset[0]);
+}
+
+const SIGNING_STATUSES = ['PENDIENTE_FIRMA', 'EN_PROCESO', 'FIRMADO'];
+
+/** The PDF has a list of validators that can still change: sent to validation and not in signing. */
+function canEditPdfValidatorsIn(state: OrionSignatureState): boolean {
+  const review = state.review;
+  return (
+    Boolean(review && review.status !== 'SIN_VALIDACION' && review.approvals.length > 0) &&
+    !state.skipValidation &&
+    !SIGNING_STATUSES.includes(String(state.status || '').toUpperCase())
+  );
+}
+
 export type OrionReviewInfo = {
   hasValidators: boolean;
   validators: OrionReviewValidator[];
@@ -377,6 +412,8 @@ export type OrionReviewInfo = {
   canSubmit: boolean;
   canDecide: boolean;
   canUploadCorrection: boolean;
+  /** Preparer or leader of the flow: change the validators, in validation or already approved. */
+  canEditValidators: boolean;
   readyForSigning: boolean;
   /** Usuario de la sesión: si se elige como validador, su paso queda aprobado al enviar. */
   currentUserId: string | null;
@@ -392,7 +429,7 @@ export async function getOrionReviewInfo(
   }
 ): Promise<OrionReviewInfo> {
   const actorUserId = params.isAdmin ? null : params.actor?.userId || null;
-  const [validators, loaded, canPrepare, isFlowPreparer] = await Promise.all([
+  const [validators, loaded, canPrepare, isFlowPreparer, isFlowLeader, workflowLocked] = await Promise.all([
     listRequestValidators(pool, params.requestId),
     loadOrionFormBagEnsured(pool, params.requestId),
     actorUserId
@@ -401,6 +438,8 @@ export async function getOrionReviewInfo(
     actorUserId
       ? userIsOrionFlowSignatureResponsible(pool, params.requestId, actorUserId)
       : Promise.resolve(false),
+    actorUserId ? userLeadsRequestFlow(pool, params.requestId, actorUserId) : Promise.resolve(false),
+    isOrionRequestWorkflowLocked(pool, params.requestId),
   ]);
   const state = getOrionDocumentFromBag(loaded.bag, params.fileId);
   const review = state.review ?? null;
@@ -428,6 +467,7 @@ export async function getOrionReviewInfo(
       isPreparer &&
       (review?.status === 'DEVUELTO_CORRECCION' ||
         (returnedBySigner && (!hasValidators || skipValidation))),
+    canEditValidators: (isPreparer || isFlowLeader) && !workflowLocked && canEditPdfValidatorsIn(state),
     readyForSigning: isOrionReadyForSigning(state, hasValidators),
     currentUserId: params.actor?.userId ?? null,
   };
@@ -522,6 +562,112 @@ export async function submitOrionReview(
     review,
     actor: params.actor,
   });
+
+  return { state: getOrionDocumentFromBag(bag, params.fileId), documents: bag.documents };
+}
+
+/**
+ * The preparer or the leader of the flow changes the validators of a PDF in validation, returned or
+ * already approved (2026-12-28, Juan Fonseca). Whoever stays keeps the decision and is not notified.
+ * The PDF is validated in order, so whoever enters gets the task and the notice on their turn: at
+ * once when the PDF was already approved.
+ */
+export async function editOrionReviewValidators(
+  pool: SqlPool,
+  params: { requestId: number; fileId: string; validatorIds: unknown; actor: OrionReviewActor; isAdmin: boolean }
+): Promise<{ state: OrionSignatureState; documents: Record<string, OrionSignatureState> }> {
+  if (!(await userLeadsRequestFlow(pool, params.requestId, params.actor.userId))) {
+    await assertCanSubmit(pool, params.requestId, params.actor, params.isAdmin);
+  }
+  if (await isOrionRequestWorkflowLocked(pool, params.requestId)) {
+    throw httpError('La solicitud está cerrada; el documento ya no se puede modificar.', 403);
+  }
+  const flowValidators = await listRequestValidators(pool, params.requestId);
+  const loaded = await loadOrionFormBagEnsured(pool, params.requestId);
+  const current = getOrionDocumentFromBag(loaded.bag, params.fileId);
+  const before = current.review;
+  if (!before || !canEditPdfValidatorsIn(current)) {
+    throw httpError('Los validadores se cambian después de enviar el documento a validación y antes de enviarlo a firma.', 409);
+  }
+  const validators = resolveDocumentValidators(editableValidatorPool(flowValidators, before), params.validatorIds);
+  const { review, added, removed } = editReviewValidators(before, validators, new Date().toISOString());
+
+  const state: OrionSignatureState = { ...current, review };
+  const bag = setOrionDocumentInBag(loaded.bag, params.fileId, state);
+  await upsertOrionFormBag(pool, params.requestId, loaded.field.id_form_field, bag);
+
+  const who = params.actor.name || params.actor.email;
+  // Whoever left, or lost the turn because someone was placed first, has no open task any more.
+  const turnBefore = currentPendingApproval(before);
+  const turnAfter = currentPendingApproval(review);
+  if (turnBefore?.userId && turnBefore.userId !== turnAfter?.userId) {
+    await closeReviewTasks(pool, {
+      requestId: params.requestId,
+      fileId: params.fileId,
+      status: 3,
+      note: `Validadores cambiados por ${who}`,
+      executorId: params.actor.userId,
+      onlyUserId: turnBefore.userId,
+    });
+  }
+  const names = (list: Array<{ name?: string | null; email: string }>) => list.map((a) => a.name || a.email).join(', ');
+  const parts = [
+    added.length ? `agregó a ${names(added)}` : null,
+    removed.length ? `quitó a ${names(removed)}` : null,
+  ].filter(Boolean);
+  const docLabel = state.fileName || 'documento';
+  if (parts.length) {
+    try {
+      await insertRequestNote(
+        pool,
+        params.requestId,
+        `${who} cambió los validadores de ${docLabel}: ${parts.join(' y ')}.`,
+        params.actor.userId
+      );
+    } catch (err) {
+      console.warn('[orion/review] nota de cambio de validadores:', err);
+    }
+  }
+
+  const ctx = await getRequestOrionContext(pool, params.requestId);
+  const eventBase = {
+    requestId: params.requestId,
+    fileId: params.fileId,
+    orionDocumentId: current.orionDocumentId ?? null,
+    versionLabel: resolveOrionVersionLabel(review.versionLabel ?? current.versionLabel),
+    actorEmail: params.actor.email,
+    actorName: params.actor.name ?? null,
+  };
+  if (added.length > 0 && review.status === 'EN_VALIDACION') {
+    fireAndForgetOrionDocumentEvent(pool, {
+      ...eventBase,
+      eventType: 'ENVIADO_VALIDACION',
+      detail: `Validador agregado: ${names(added)}`,
+    });
+  }
+  if (review.status === 'APROBADO' && before.status !== 'APROBADO') {
+    fireAndForgetOrionDocumentEvent(pool, {
+      ...eventBase,
+      eventType: 'APROBADO_PARA_FIRMA',
+      detail: names(completedApprovals(review)),
+    });
+    void notifyEmails([review.submittedBy, ctx?.requester_email], {
+      title: `Aprobado para firma: ${docLabel}`,
+      body: `Solicitud #${params.requestId} · Ya puede preparar el documento, ubicar el visto bueno de los validadores y asignar firmantes.`,
+      url: buildAppUrl(`/process/request-general/view-request?id=${params.requestId}`),
+      tag: `orion-review-approved-${params.requestId}-${params.fileId}`,
+    });
+  }
+  // Same turn as before: nothing to open, and nobody already on the list hears about the change.
+  if (turnAfter && turnAfter.userId !== turnBefore?.userId) {
+    await openReviewTask(pool, {
+      requestId: params.requestId,
+      fileId: params.fileId,
+      fileName: state.fileName,
+      review,
+      subject: ctx?.subject_request ?? null,
+    });
+  }
 
   return { state: getOrionDocumentFromBag(bag, params.fileId), documents: bag.documents };
 }

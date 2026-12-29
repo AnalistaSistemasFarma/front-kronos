@@ -212,6 +212,15 @@ export function validateTableRows(
   return null;
 }
 
+/** Text of a cell in the read-only views. */
+export function formatTableCell(value: unknown, type: TableColumnType): string {
+  if (value === true) return 'Sí';
+  if (value === false) return 'No';
+  if (isCellEmpty(value)) return '—';
+  const amount = Number(value);
+  return type === 'money' && Number.isFinite(amount) ? `$ ${amount.toLocaleString('es-CO', { maximumFractionDigits: 2 })}` : String(value);
+}
+
 /** Genera una clave de columna estable y única dentro de una lista dada. */
 export function newColumnKey(existing: TableColumn[]): string {
   const used = new Set(existing.map((c) => c.key));

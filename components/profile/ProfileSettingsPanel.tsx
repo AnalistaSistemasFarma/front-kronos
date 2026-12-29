@@ -213,7 +213,8 @@ export default function ProfileSettingsPanel({
       if (response.ok) {
         const data = await response.json();
         setProfile(data.user);
-        setFormData((prev) => ({ ...prev, image: externalPhotoUrl(data.user.image) }));
+        // The person may have typed something else while the save was on its way: that text stays.
+        setFormData((prev) => (prev.image === formData.image ? { ...prev, image: externalPhotoUrl(data.user.image) } : prev));
         setSuccessMessage('Perfil actualizado exitosamente');
         if (
           data.user.name !== session?.user?.name ||

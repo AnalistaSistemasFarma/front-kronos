@@ -194,7 +194,7 @@ test('encabezado: nombre, miembros, archivos con ruta absoluta, contexto, trabaj
   assert.match(t, /máximo de 60 min/);
   assert.match(t, /> Respuestas breves\./);
   assert.match(t, /Group Shared Services Latinoamérica/);
-  assert.match(t, /separada de su chat normal/);
+  assert.match(t, /tiene su propia memoria/);
   assert.ok(!/\.\/trabajo|\.\/contexto/.test(t), 'sin rutas relativas: el agente trabaja desde su workspace');
 });
 

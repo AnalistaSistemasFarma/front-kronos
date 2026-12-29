@@ -31,6 +31,11 @@ describe('resolveInvoiceDepartment + matchesUserDepartment', () => {
     expect(viewers({ U_SL_Dep: '6', U_SEND_Dep: '2' })).toEqual([logistics]);
   });
 
+  it('U_SL_Dep with a value that is not a department: does not fall back to U_SEND_Dep', () => {
+    expect(resolveInvoiceDepartment({ U_SL_Dep: 'abc', U_SEND_Dep: '2' })).toBeNull();
+    expect(resolveInvoiceDepartment({ U_SL_Dep: '  ', U_SEND_Dep: '2' })).toEqual({ source: 'sapsend', id: 2 });
+  });
+
   it('SynerLink only department 24', () => {
     expect(viewers({ U_SL_Dep: '24' })).toEqual([design]);
   });

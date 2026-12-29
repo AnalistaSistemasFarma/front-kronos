@@ -2,10 +2,13 @@ import { getServerSession } from 'next-auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { authOptions } from '../../auth/[...nextauth]/route';
 import { getInvoicesCompany, loginCompany, odataLiteral } from '../../../../lib/invoices/access';
-import { invoiceDepartmentNames, listInvoiceAuthorizers } from '../../../../lib/invoices/authorization';
+import { hasAssigneeEmail, selectFields } from '../../../../lib/invoices/assigneeFields';
+import { assigneeStatus, invoiceAccessType, invoiceAssignee, isAssignedTo } from '../../../../lib/invoices/assignment';
+import { invoiceDepartmentNames, listCompanyInvoiceAuthorizers } from '../../../../lib/invoices/authorization';
 import { resolveInvoiceDepartment } from '../../../../lib/invoices/department';
 import { readOrderDrafts } from '../../../../lib/invoices/creationGuards';
 import { availableQuantity, pendingByLine, type OrderDrafts } from '../../../../lib/invoices/orderQuantity';
+import { prisma } from '../../../../lib/prisma';
 import { sapGet, sapLogout, SapError } from '../../../../lib/sap/serviceLayer';
 
 const PAGE_SIZE = 20;
@@ -22,7 +25,7 @@ const LIST_SELECT = [
   'DocCurrency',
 ].join(',');
 
-const DETAIL_SELECT = [
+const DETAIL_FIELDS = [
   'DocEntry',
   'DocNum',
   'DocumentStatus',
@@ -45,7 +48,7 @@ const DETAIL_SELECT = [
   'U_SL_Dep',
   'AttachmentEntry',
   'DocumentLines',
-].join(',');
+];
 
 interface OrderFilters {
   order?: string;
@@ -122,7 +125,8 @@ export async function GET(request: NextRequest) {
 
     const sap = await loginCompany(company);
     try {
-      const order = await sapGet<Record<string, unknown>>(sap, `PurchaseOrders(${docEntry})?$select=${DETAIL_SELECT}`);
+      const select = selectFields(DETAIL_FIELDS, await hasAssigneeEmail(sap));
+      const order = await sapGet<Record<string, unknown>>(sap, `PurchaseOrders(${docEntry})?$select=${select}`);
       let orderDrafts: OrderDrafts | null = null;
       try {
         orderDrafts = await readOrderDrafts(sap, company.idCompany, docEntry);
@@ -144,10 +148,15 @@ export async function GET(request: NextRequest) {
         : order.DocumentLines;
       const department = resolveInvoiceDepartment(order);
       const sessionEmail = session.user.email.toLowerCase();
-      const [names, authorizers] = department
+      const assignee = invoiceAssignee(order);
+      const me = await prisma.companyUser.findFirst({
+        where: { id_company: company.idCompany, user: { email: session.user.email } },
+        select: { id_user_sapsend: true },
+      });
+      const [names, people] = department
         ? await Promise.all([
             invoiceDepartmentNames([department]),
-            listInvoiceAuthorizers(company.idCompany, department),
+            listCompanyInvoiceAuthorizers(company.idCompany),
           ])
         : [new Map<string, string>(), []];
       const departmentName = department ? (names.get(`${department.source}:${department.id}`) ?? null) : null;
@@ -160,7 +169,14 @@ export async function GET(request: NextRequest) {
             companyName: company.companyName,
             departmentName,
             department: department ? { ...department, name: departmentName } : null,
-            authorizers: authorizers.filter((a) => a.email.toLowerCase() !== sessionEmail),
+            authorizers: people
+              .filter((p) => p.email.toLowerCase() !== sessionEmail && invoiceAccessType(p, department, assignee) != null)
+              .map(({ id, name, email }) => ({ id, name, email })),
+            assignee: {
+              name: assignee.name,
+              isCreator: isAssignedTo(assignee, { email: sessionEmail, sapsendUserId: me?.id_user_sapsend ?? null }),
+              status: assigneeStatus(people, department, assignee),
+            },
             relatedInvoices: related,
             relatedInvoicesError: orderDrafts == null,
             hasOpenInvoice: related.some((r) => r.U_SEND_State !== 'NAD'),

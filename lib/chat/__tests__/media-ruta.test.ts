@@ -35,7 +35,7 @@ vi.mock('../../prisma', () => {
 });
 vi.mock('../http', async (importOriginal) => {
   const real = await importOriginal<typeof import('../http')>();
-  return { ...real, guardConversation: r.guard };
+  return { ...real, guardConversation: r.guard, guardConversationForReading: r.guard };
 });
 vi.mock('../media-access', () => ({ accesoAMedia: r.acceso }));
 vi.mock('../notifyPeople', () => ({ notifyPeopleMessage: r.notificar }));

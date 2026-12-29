@@ -78,6 +78,7 @@ interface SupplierInvoice {
   CardCode?: string | null;
   CardName?: string | null;
   U_SEND_UserName?: string | null;
+  createdByName?: string | null;
   DocDate?: string | null;
   CreationDate?: string | null;
   Comments?: string | null;
@@ -564,7 +565,8 @@ function InvoicesBoard() {
         { header: 'Motivo de cancelación', key: 'cancelReason', width: 30 },
         { header: 'Link factura', key: 'link', width: 40 },
         { header: 'Consecutivo', key: 'consecutive', width: 30 },
-        { header: 'Solicitado por', key: 'requester', width: 26 },
+        { header: 'Asignada a', key: 'assignee', width: 26 },
+        { header: 'Creada por', key: 'creator', width: 26 },
       ];
       for (const inv of rows) {
         sheet.addRow({
@@ -586,7 +588,8 @@ function InvoicesBoard() {
           cancelReason: inv.U_Motivo_Can_Solicitud ?? '',
           link: inv.U_link_factura ?? '', // english-check-ignore: SAP field name
           consecutive: inv.U_consecutivo_drive ?? '', // english-check-ignore: SAP field name
-          requester: inv.U_SEND_UserName ?? '',
+          assignee: inv.U_SEND_UserName ?? '',
+          creator: inv.createdByName ?? '',
         });
       }
       sheet.getRow(1).font = { bold: true };
@@ -699,7 +702,7 @@ function InvoicesBoard() {
         departments={departments}
       />
 
-      <InvoiceDetailModal target={detailTarget} onClose={() => setDetailTarget(null)} />
+      <InvoiceDetailModal target={detailTarget} onClose={() => setDetailTarget(null)} onChanged={() => void loadFirstPage()} />
       <OrdersForInvoiceModal
         opened={ordersOpened && companyId != null}
         companyId={companyId}
@@ -808,7 +811,7 @@ function InvoicesBoard() {
                 </Text>
                 <Group justify='space-between' mt={6} wrap='nowrap' align='flex-start'>
                   <div style={{ minWidth: 0 }}>
-                    <PersonLine name={inv.U_SEND_UserName} role='requester' />
+                    <PersonLine name={inv.U_SEND_UserName} role='assignee' />
                     <Text size='xs' c='dimmed' truncate pl={104}>
                       {departmentLabel(inv)}
                     </Text>
@@ -833,7 +836,7 @@ function InvoicesBoard() {
                 <ResizableTh col='supplier' width={colWidths.widths.supplier} onResize={colWidths.setWidth}>Proveedor</ResizableTh>
                 <ResizableTh col='state' width={colWidths.widths.state} onResize={colWidths.setWidth}>Estado</ResizableTh>
                 <ResizableTh col='date' width={colWidths.widths.date} onResize={colWidths.setWidth}>Fecha</ResizableTh>
-                <ResizableTh col='requester' width={colWidths.widths.requester} onResize={colWidths.setWidth}>Solicitado por / Departamento</ResizableTh>
+                <ResizableTh col='requester' width={colWidths.widths.requester} onResize={colWidths.setWidth}>Asignada a / Departamento</ResizableTh>
                 <ResizableTh col='total' width={colWidths.widths.total} onResize={colWidths.setWidth}>Total</ResizableTh>
                 <ResizableTh col='link' width={colWidths.widths.link} onResize={colWidths.setWidth}> </ResizableTh>
               </Table.Tr>

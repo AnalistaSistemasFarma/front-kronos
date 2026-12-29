@@ -15,10 +15,14 @@ export interface InvoiceAuthorizerOption {
   name: string;
   email: string;
   departments: Department[];
+  /** Can authorize every invoice of the department, not only the assigned ones. */
+  byDepartment: boolean;
 }
 
 export interface InvoiceAuthorizerState {
   authorizers: InvoiceAuthorizerOption[];
+  /** The creator is the only person with the permission in the company. */
+  onlyCreator: boolean;
   authorizerId: string | null;
   setAuthorizerId: (id: string | null) => void;
   departmentId: number | null;
@@ -34,6 +38,7 @@ export interface InvoiceAuthorizerState {
 
 export function useInvoiceAuthorizers(companyId: number | null, opened: boolean): InvoiceAuthorizerState {
   const [authorizers, setAuthorizers] = useState<InvoiceAuthorizerOption[]>([]);
+  const [onlyCreator, setOnlyCreator] = useState(false);
   const [authorizerId, setAuthorizerIdState] = useState<string | null>(null);
   const [departmentId, setDepartmentId] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
@@ -58,6 +63,7 @@ export function useInvoiceAuthorizers(companyId: number | null, opened: boolean)
         if (!res.ok) throw new Error(data.error || 'No se pudieron cargar los autorizadores');
         if (cancelled) return;
         setAuthorizers(Array.isArray(data.authorizers) ? data.authorizers : []);
+        setOnlyCreator(Boolean(data.onlyCreator));
         setLoaded(true);
       })
       .catch((e: Error) => !cancelled && setError(e.message))
@@ -77,8 +83,11 @@ export function useInvoiceAuthorizers(companyId: number | null, opened: boolean)
 
   const department = authorizer?.departments.find((d) => d.id === departmentId) ?? null;
   const recipients = useMemo(
-    () => (department ? authorizers.filter((a) => a.departments.some((d) => d.id === department.id)) : []),
-    [authorizers, department]
+    () =>
+      department
+        ? authorizers.filter((a) => a.id === authorizerId || (a.byDepartment && a.departments.some((d) => d.id === department.id)))
+        : [],
+    [authorizers, authorizerId, department]
   );
 
   let problem: string | null = null;
@@ -89,6 +98,7 @@ export function useInvoiceAuthorizers(companyId: number | null, opened: boolean)
 
   return {
     authorizers,
+    onlyCreator,
     authorizerId,
     setAuthorizerId,
     departmentId,
@@ -113,8 +123,10 @@ export function InvoiceAuthorizerField({ state }: { state: InvoiceAuthorizerStat
   }
   if (state.loaded && state.authorizers.length === 0) {
     return (
-      <Alert color='red' title='Sin autorizadores'>
-        Nadie tiene el permiso de autorizar facturas en esta empresa. Pide a sistemas que asigne uno.
+      <Alert color='red' title={state.onlyCreator ? 'No hay otro autorizador' : 'Sin autorizadores'}>
+        {state.onlyCreator
+          ? 'Eres la única persona con el permiso de autorizar facturas en esta empresa, y no puedes autorizar una factura que tú creas. Pide a sistemas que le asigne el permiso a otra persona.'
+          : 'Nadie tiene el permiso de autorizar facturas en esta empresa. Pide a sistemas que asigne uno.'}
       </Alert>
     );
   }
@@ -151,7 +163,8 @@ export function InvoiceAuthorizerField({ state }: { state: InvoiceAuthorizerStat
       ) : null}
       {state.department ? (
         <Text size='xs' c='dimmed'>
-          La factura la podrán autorizar todos los autorizadores de {state.department.name}, no solo la persona elegida.
+          La factura queda asignada a {state.authorizer?.name}. También la puede autorizar quien tenga el permiso «Facturas de mi
+          Departamento» en {state.department.name}.
         </Text>
       ) : null}
     </Stack>
@@ -176,8 +189,8 @@ export function InvoiceRecipients({
         </Text>
       ) : (
         <Text size='sm' c='orange'>
-          Nadie en este departamento tiene el permiso de autorizar facturas en la empresa. La factura queda creada, pero
-          avisa a sistemas para que asigne un autorizador.
+          Hoy nadie puede autorizar esta factura. Se puede crear, pero pide a sistemas que asigne el permiso a alguien del
+          departamento.
         </Text>
       )}
     </div>

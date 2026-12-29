@@ -70,6 +70,9 @@ type CacheChat = {
 
 let cache: CacheChat | null = null;
 
+/** One stable empty list, so memoized components do not redraw. */
+const NO_AGENTS: ChatAgentDto[] = [];
+
 /** Session user id, for the «other person» of a people thread in the in-app cards. */
 let currentUserId: string | null = null;
 
@@ -245,6 +248,8 @@ export interface ChatOverview {
   /** Piloto "Personas": puede INICIAR conversaciones con otras personas. */
   canMessagePeople: boolean;
   agents: ChatAgentDto[];
+  /** Retired agents with an old conversation: read only (never in pickers or counters). */
+  retiredAgents: ChatAgentDto[];
   /** TODAS las conversaciones: hilos directos y grupos. */
   conversations: ChatConversationDto[];
   /** Solo los grupos, ya separados y ordenados por actividad. */
@@ -501,7 +506,8 @@ export function useChatOverview(opciones?: {
     canViewAgentControls: access?.canViewAgentControls ?? false,
     canCreateGroups: access?.canCreateGroups ?? false,
     canMessagePeople: access?.canMessagePeople ?? false,
-    agents: access?.agents ?? [],
+    agents: access?.agents ?? NO_AGENTS,
+    retiredAgents: access?.retiredAgents ?? NO_AGENTS,
     conversations,
     ...derived,
     conversationsReady,
