@@ -285,14 +285,14 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     } as ChatAgentDto;
   }, [proyecto, conversacion]);
 
-  // Multiagente (2026-10-29): OTROS asistentes del proyecto a los que la persona
-  // les puede escribir; se mencionan con @ en el hilo (el servidor revalida).
+  // Multi-agent (2026-10-29): the OTHER agents of the project, even if the person does
+  // not have them assigned (2026-12-29); mentioned with @ (the server checks again).
   // @persona (2026-11-26): también los MIEMBROS (menos uno mismo), por el usuario del
   // correo. Si el mensaje menciona solo personas, ningún asistente lo atiende.
   const mencionables = useMemo(() => {
     if (!proyecto || !conversacion || conversacion.soloLectura) return [];
     const agentes = proyecto.agents
-      .filter((a) => a.puedoEscribir && a.idAgent !== conversacion.agent.idAgent)
+      .filter((a) => a.canMention && a.idAgent !== conversacion.agent.idAgent)
       .map((a) => ({ valor: a.code, nombre: a.displayName, avatarUrl: a.avatarUrl }));
     const tomados = new Set([conversacion.agent.code, ...agentes.map((a) => a.valor)].map((v) => v.toLowerCase()));
     const personas = proyecto.members
