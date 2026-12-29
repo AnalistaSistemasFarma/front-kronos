@@ -5,6 +5,7 @@ import { Suspense, useEffect, useState, useRef, useMemo, useCallback } from 'rea
 import TaskReminderButton from '../../../../../components/request-general/TaskReminderButton';
 import ViewOnlyAttachmentButton from '../../../../../components/request-general/attachments/ViewOnlyAttachmentButton';
 import PurchaseRequestDetail from '../../purchases/PurchaseRequestDetail';
+import LegalizationDraftCard from '../../../../../components/legalizations/LegalizationDraftCard';
 import ExecutionHistoryCard from '../../../../../components/request-general/ExecutionHistoryCard';
 import NoteBody from '../../../../../components/request-general/NoteBody';
 import SalesOfferDetail from '../../sales/SalesOfferDetail';
@@ -4016,6 +4017,9 @@ function ViewRequestPage() {
         </Card>
 
         {typePanels}
+        <div className='mb-6 empty:hidden'>
+          <LegalizationDraftCard requestId={request.id} />
+        </div>
         {/* Execution history: every step of the flow, including what the AI agents did and decided. */}
         <div className='mb-6'>
           <ExecutionHistoryCard requestId={request.id} />
