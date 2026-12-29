@@ -112,11 +112,6 @@
   user-select: none;
 }
 
-/* A picture can be dragged by itself even inside a link with draggable=false, and that cancels the long press. */
-.raised img {
-  pointer-events: none;
-}
-
 .raised .icon {
   /* Out of the bar, so its height stays the same. */
   margin-top: -20px;

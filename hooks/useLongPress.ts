@@ -31,7 +31,7 @@ function swallowReleaseClick() {
  * the same (`contextmenu`).
  *
  * The iOS preview and text selection are turned off with CSS (`-webkit-touch-callout`, `user-select`) and
- * `draggable={false}` on the element. A picture inside needs `pointer-events: none`: it has its own native drag.
+ * `draggable={false}` on the element.
  */
 export function useLongPress(onLongPress: (() => void) | null) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
