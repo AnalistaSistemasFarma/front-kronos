@@ -120,7 +120,8 @@ jobs:
   # ---------------------------------------------------------------------------
   front-typecheck:
     name: Front — typecheck (tsc)
-    if: inputs.only != 'integration'
+    needs: cambios
+    if: ${{ !cancelled() && inputs.only != 'integration' && !(github.event_name == 'push' && needs.cambios.outputs.verified == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -139,7 +140,8 @@ jobs:
 
   front-lint:
     name: Front — lint and dependency audit
-    if: inputs.only != 'integration'
+    needs: cambios
+    if: ${{ !cancelled() && inputs.only != 'integration' && !(github.event_name == 'push' && needs.cambios.outputs.verified == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -179,7 +181,8 @@ jobs:
 
   front-unit:
     name: Front — unit tests (vitest + coverage)
-    if: inputs.only != 'integration'
+    needs: cambios
+    if: ${{ !cancelled() && inputs.only != 'integration' && !(github.event_name == 'push' && needs.cambios.outputs.verified == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -213,7 +216,7 @@ jobs:
     name: Front — build and e2e (shard ${{ matrix.shard }}/${{ needs.cambios.outputs.e2e_total || 5 }})
     needs: cambios
     # The plan only ever makes the suite smaller; if it failed, everything runs.
-    if: ${{ !cancelled() && inputs.only != 'integration' }}
+    if: ${{ !cancelled() && inputs.only != 'integration' && !(github.event_name == 'push' && needs.cambios.outputs.verified == 'true') }}
     runs-on: ubuntu-latest
     env:
       # Empty = Sentry off. The e2e run has no database: its expected connection errors
@@ -279,10 +282,12 @@ jobs:
   front:
     # Required check (branch protection on testing and main): keep this name.
     name: Front — tsc, lint, build, tests
-    needs: [front-typecheck, front-lint, front-unit, front-e2e]
+    needs: [cambios, front-typecheck, front-lint, front-unit, front-e2e]
     # always(): a skipped required check counts as passed, so this job must
-    # run (and fail) whenever any front job did not succeed.
-    if: always() && inputs.only != 'integration'
+    # run (and fail) whenever any front job did not succeed. The only exception is
+    # the push to main of content that its pull request already checked (see `cambios`);
+    # the condition on `push` keeps it out of every pull request.
+    if: ${{ always() && inputs.only != 'integration' && !(github.event_name == 'push' && needs.cambios.outputs.verified == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -365,6 +370,8 @@ jobs:
             let ok = true;
             for (const [job, v] of Object.entries(needs)) {
               console.log(`${job}: ${v.result}`);
+              // Not a check: when it fails, everything runs.
+              if (job === "cambios") continue;
               if (v.result !== "success") ok = false;
             }
             process.exit(ok ? 0 : 1);
@@ -389,7 +396,9 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      checks: read
     outputs:
+      verified: ${{ steps.merged.outputs.verified }}
       relevante: ${{ steps.decidir.outputs.relevante }}
       e2e_run: ${{ steps.e2e.outputs.run }}
       e2e_specs: ${{ steps.e2e.outputs.specs }}
@@ -422,6 +431,19 @@ jobs:
         env:
           SIMULATED: ${{ inputs.simulate_changed }}
         run: printf '%s\n' $SIMULATED > /tmp/cambiados.txt
+
+      - name: Merge to main already checked by its pull request
+        # Same content, both required checks green and nothing of the SGC, the schema or the
+        # dependencies: the front and MCP jobs do not repeat. The SQL Server test always runs.
+        # Any doubt or error answers "false" and everything runs.
+        id: merged
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/ci/already-verified.mjs 2> /tmp/merged.txt >> "$GITHUB_OUTPUT"
+          cat /tmp/merged.txt
+          { echo "## Merge to main"; echo ""; sed 's/^\[already-verified\] //' /tmp/merged.txt; echo ""; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Plan the e2e specs
         id: e2e
@@ -1478,7 +1500,8 @@ jobs:
   # ---------------------------------------------------------------------------
   mcp:
     name: MCP — build y tests
-    if: inputs.only != 'integration'
+    needs: cambios
+    if: ${{ !cancelled() && inputs.only != 'integration' && !(github.event_name == 'push' && needs.cambios.outputs.verified == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

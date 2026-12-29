@@ -39,6 +39,8 @@ jobs:
         uses: ./.github/actions/setup-front
 
       - name: Instalar dependencias (mcp)
+        # Only the full run uses them; `npm audit` reads the lockfile.
+        if: github.event_name != 'pull_request'
         run: cd mcp && (npm ci || npm install)
 
       - name: Asegurar la rama base para el diff
@@ -53,4 +55,6 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
         run: |
           BASE="${{ github.event.inputs.base || 'origin/main' }}"
-          node scripts/prod-gate-check.mjs --base "$BASE"
+          # In a pull request the required checks of ci.yml already run tsc and the tests
+          # on the same commit. A manual run repeats everything.
+          node scripts/prod-gate-check.mjs --base "$BASE" ${{ github.event_name == 'pull_request' && '--covered-by-ci' || '' }}

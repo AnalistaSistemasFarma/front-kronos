@@ -36,7 +36,7 @@ git fetch origin main:refs/remotes/origin/main
 node scripts/prod-gate-check.mjs
 ```
 
-Flags: `--base <rama>`, `--skip-build`. Veredicto en exit code `0` = GO / GO-CONDICIONADO.
+Flags: `--base <rama>`, `--skip-build`, `--covered-by-ci` (lo usa el PR a `main`: no repite tsc ni las pruebas del front y del MCP, que ya ejecutan los checks obligatorios; a mano corre todo). Veredicto en exit code `0` = GO / GO-CONDICIONADO.
 
 ## Página "SynerLink se está actualizando" (IIS de prod)
 
