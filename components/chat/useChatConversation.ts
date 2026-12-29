@@ -22,6 +22,7 @@ import { avisarMensajeEntrante, mensajeFresco } from '../../lib/chat/message-sou
 import { avisarProyectoLeido } from '../../lib/proyectos/iconoHeader';
 import { alternarReaccion, type ChatReactionDto } from '../../lib/chat/media-rules';
 import { buildVoiceNoteBody } from '../../lib/chat/voice-note';
+import { loadOlderPage } from '../../lib/chat/older-messages';
 import { clientDeviceHeaders } from '../../lib/chat/client-device-browser';
 import {
   FRESH_THREAD_CACHE_MS,
@@ -160,6 +161,8 @@ export interface ChatThreadState {
   error: string | null;
   hasOlder: boolean;
   loadingOlder: boolean;
+  /** The last `loadOlder` failed; calling it again retries from the same cursor. */
+  olderFailed: boolean;
   /** `cita` = mensaje al que responde, o null. */
   send: (body: string, files?: File[], cita?: ChatReplyToDto | null, opciones?: { voiceDurationMs?: number }) => Promise<boolean>;
   /** Pone o quita MI reacción (optimista; 2026-10-20). */
@@ -242,6 +245,7 @@ export function useChatConversation(
   const [error, setError] = useState<string | null>(null);
   const [hasOlder, setHasOlder] = useState(inicial?.hasOlder ?? false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderFailed, setOlderFailed] = useState(false);
 
   // Cursor del sondeo: id del último mensaje REAL que ya tenemos.
   const cursorRef = useRef(0);
@@ -258,6 +262,8 @@ export function useChatConversation(
   // The server has no chat_message_edit table: stop asking.
   const noEditsRef = useRef(false);
   const olderCursorRef = useRef<number | null>(null);
+  // Goes up when the thread changes: a late `loadOlder` of the previous one is ignored.
+  const olderThreadRef = useRef(0);
   const timerRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const conversationIdRef = useRef<number | null>(null);
@@ -336,6 +342,9 @@ export function useChatConversation(
       setHasOlder(false);
     }
     setError(null);
+    olderThreadRef.current += 1;
+    setLoadingOlder(false);
+    setOlderFailed(false);
     setClaveCargada(targetKey);
     reaccionCursorRef.current = null;
     editCursorRef.current = null;
@@ -941,27 +950,29 @@ export function useChatConversation(
     const before = olderCursorRef.current;
     if (conversationId === null || before === null) return;
 
-    setLoadingOlder(true);
-    try {
-      const data = await chatGetJson<{
-        messages: ChatMessageDto[];
-        hasMore: boolean;
-        nextCursor: number | null;
-      }>(
-        `/api/chat/conversations/${conversationId}/messages?limit=${MESSAGES_PAGE_DEFAULT}&before=${before}`
-      );
-      if (!data) return;
-
-      const ordered = [...data.messages].sort((a, b) => a.id - b.id);
-      setMessages((prev) => {
-        const known = new Set(prev.map((m) => m.id));
-        return [...ordered.filter((m) => !known.has(m.id)), ...prev];
-      });
-      setHasOlder(data.hasMore);
-      olderCursorRef.current = data.nextCursor;
-    } finally {
-      setLoadingOlder(false);
-    }
+    const thread = olderThreadRef.current;
+    await loadOlderPage({
+      request: () =>
+        chatGetJson<{
+          messages: ChatMessageDto[];
+          hasMore: boolean;
+          nextCursor: number | null;
+        }>(
+          `/api/chat/conversations/${conversationId}/messages?limit=${MESSAGES_PAGE_DEFAULT}&before=${before}`
+        ),
+      isCurrent: () => olderThreadRef.current === thread,
+      onPage: (data) => {
+        const ordered = [...data.messages].sort((a, b) => a.id - b.id);
+        setMessages((prev) => {
+          const known = new Set(prev.map((m) => m.id));
+          return [...ordered.filter((m) => !known.has(m.id)), ...prev];
+        });
+        setHasOlder(data.hasMore);
+        olderCursorRef.current = data.nextCursor;
+      },
+      setLoading: setLoadingOlder,
+      setFailed: setOlderFailed,
+    });
   }, []);
 
   // Hasta qué mensaje ya se marcó leído un hilo entre personas (ver abajo).
@@ -1042,6 +1053,7 @@ export function useChatConversation(
     error,
     hasOlder,
     loadingOlder,
+    olderFailed,
     send,
     react,
     sendMedia,
