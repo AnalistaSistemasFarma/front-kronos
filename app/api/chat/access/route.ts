@@ -48,7 +48,18 @@ export async function GET() {
         ])
       : [false, false, new Set<number>()];
     const agents = access.agents.map((a) => ({ ...a, personal: personalAgents.has(a.idAgent) }));
-    return NextResponse.json({ ...access, agents, canBroadcast, canCreateGroups, canMessagePeople }, {
+    // Only the retired agents with something to read; the list shows them at the end.
+    const retired = access.canUseChat ? access.retiredAgents ?? [] : [];
+    const threads = retired.length > 0
+      ? await prisma.chatConversation.findMany({
+          where: { kind: 'direct', archived: false, user: { email }, id_agent: { in: retired.map((a) => a.idAgent) } },
+          select: { id_agent: true },
+          distinct: ['id_agent'],
+        })
+      : [];
+    const readable = new Set(threads.map((t) => t.id_agent));
+    const retiredAgents = retired.filter((a) => readable.has(a.idAgent)).map((a) => ({ ...a, busy: false, retired: true }));
+    return NextResponse.json({ ...access, agents, retiredAgents, canBroadcast, canCreateGroups, canMessagePeople }, {
       headers: { 'Cache-Control': 'no-store, max-age=0' },
     });
   } catch (error) {

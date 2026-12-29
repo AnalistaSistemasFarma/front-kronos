@@ -11,7 +11,7 @@ import { getServerSession } from 'next-auth';
 import { NextResponse } from 'next/server';
 import { authOptions } from '../../app/api/auth/[...nextauth]/route';
 import { prisma } from '../prisma';
-import { assertConversationOwnership } from './access';
+import { assertConversationOwnership, assertRetiredConversationRead } from './access';
 import { assertGroupAccess, type AgenteMencionable, type ParticipantRole } from './groups';
 import { assertPeopleAccess } from './people';
 import { assertProjectConversationAccess, type WriteAccess } from './projects';
@@ -124,6 +124,8 @@ export type ConversationGuard =
       kind: 'direct';
       /** El agente del hilo directo. */
       idAgent: number;
+      /** The agent is retired: only guardConversationForReading returns this. */
+      retired?: true;
     }
   | {
       user: ChatSessionUser;
@@ -168,12 +170,34 @@ export async function guardConversation(rawId: string): Promise<ConversationGuar
   return guardConversationForUser(user, conversationId);
 }
 
+/** What the owner reads when something tries to write in a thread of a retired agent. */
+export const RETIRED_AGENT_MESSAGE = 'Este asistente se retiró. Puede leer la conversación, pero no escribir en ella.';
+
+/**
+ * The gate for routes that ONLY READ a thread. It also opens a direct thread whose agent was
+ * retired. Never use it in a route that writes, notifies an agent or starts a call.
+ */
+export async function guardConversationForReading(rawId: string): Promise<ConversationGuard> {
+  const user = await resolveSessionUser();
+  if (!user) return { response: unauthorized() };
+
+  const conversationId = Number.parseInt(rawId, 10);
+  if (!Number.isInteger(conversationId) || conversationId <= 0) {
+    return { response: badRequest('Id de conversación inválido.') };
+  }
+  return guardConversationForUser(user, conversationId, { reading: true });
+}
+
 /**
  * The same gate for a user resolved by the caller (2026-12-03, «Grabar reunión»): the transcription
  * worker has no session, and SynerLink publishes the transcript in the thread AS the person who
  * recorded it, after checking that person still has access right now.
  */
-export async function guardConversationForUser(user: ChatSessionUser, conversationId: number): Promise<ConversationGuard> {
+export async function guardConversationForUser(
+  user: ChatSessionUser,
+  conversationId: number,
+  options: { reading?: boolean } = {}
+): Promise<ConversationGuard> {
 
   // La clase del hilo se lee UNA sola vez y decide qué puerta se prueba.
   // Antes se probaba primero la del hilo directo y, si fallaba, la del grupo:
@@ -190,6 +214,11 @@ export async function guardConversationForUser(user: ChatSessionUser, conversati
     const owned = await assertConversationOwnership(user.email, conversationId);
     if (owned) {
       return { user, conversationId: owned.id, kind: 'direct', idAgent: owned.idAgent };
+    }
+    const retired = await assertRetiredConversationRead(user.email, conversationId);
+    if (retired) {
+      if (options.reading) return { user, conversationId: retired.id, kind: 'direct', idAgent: retired.idAgent, retired: true };
+      return { response: forbidden(RETIRED_AGENT_MESSAGE) };
     }
   } else if (fila?.kind === 'group') {
     const grupo = await assertGroupAccess(user.email, user.id, conversationId);

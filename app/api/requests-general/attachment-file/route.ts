@@ -26,6 +26,7 @@ import {
   PDF_CACHE_TTL_SEALED_MS,
   setCachedPdf,
 } from '@/lib/orion/pdfResponseCache';
+import { responderVista } from '@/lib/chat/vista-respuesta';
 import type { OrionSignatureState } from '@/lib/orion/types';
 
 function safePathSegment(value: string, fallback: string): string {
@@ -118,6 +119,9 @@ function contentDisposition(fileName: string, download: boolean): string {
  * (SAPSEND/TEC/<storagePath>/<entityType>-<requestId>).
  *
  * GET ?requestId=&fileId=&storagePath=SG&entityType=Request&download=1
+ *
+ * preview=1: what the file viewer shows, after the same checks. PDFs are the same as without it
+ * (stamps included); Word, Excel, text and the rest are prepared as in the chat.
  */
 export async function GET(req: Request) {
   try {
@@ -178,6 +182,20 @@ export async function GET(req: Request) {
       if (blocked) return NextResponse.json({ error: blocked }, { status: 403 });
     }
 
+    const looksPdf = /\.pdf$/i.test(meta.name) || /pdf/i.test(meta.mimeType || '');
+    if (searchParams.get('preview') === '1' && !viewOnly && !looksPdf) {
+      const preview = await responderVista(req, {
+        itemId: fileId,
+        nombre: meta.name,
+        contentType: meta.mimeType ?? null,
+        etiqueta: 'attachment-file/preview',
+        // These files can change in place: a conversion is reused only for the same content.
+        version: meta.cTag || String(Date.now()),
+      });
+      preview.headers.set('Cache-Control', 'private, no-store');
+      return preview;
+    }
+
     const respond = (body: Uint8Array, contentType: string | null | undefined, fileName: string) => {
       // Headers solo ASCII: si Content-Type o el nombre traen tildes, Node lanza ByteString.
       const headers = new Headers();
@@ -189,7 +207,6 @@ export async function GET(req: Request) {
     };
 
     // PDF ya armado hace poco: mismo contenido en OneDrive (cTag) y mismo estado de firma.
-    const looksPdf = /\.pdf$/i.test(meta.name) || /pdf/i.test(meta.mimeType || '');
     const signingState = looksPdf ? await loadSigningState(requestId, fileId) : null;
     const cacheKey =
       looksPdf && meta.cTag

@@ -67,6 +67,7 @@ import {
   IconBuilding,
   IconDownload,
 } from '@tabler/icons-react';
+import { WRAP_LABEL } from '@/lib/phone-bar-button';
 
 type Ticket = HelpDeskCaseListItem;
 
@@ -739,11 +740,12 @@ function TicketsBoard() {
               </Text>
             </div>
 
-            <Group wrap='nowrap'>
+            <Group>
               <HelpDeskDashboardLinkButton />
               <Button
                 onClick={() => setModalOpened(true)}
                 size='lg'
+                {...WRAP_LABEL}
                 leftSection={<IconPlus size={18} />}
                 className='bg-blue-600 hover:bg-blue-700'
               >
@@ -809,6 +811,7 @@ function TicketsBoard() {
               <Card p='md' radius='md' withBorder className='bg-green-50 border-green-200'>
                 <Group>
                   <Button
+                    {...WRAP_LABEL}
                     onClick={() => exportToExcel()}
                     size='lg'
                     leftSection={<IconDownload size={18} />}

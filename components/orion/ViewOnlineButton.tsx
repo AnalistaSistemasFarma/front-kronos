@@ -5,6 +5,9 @@ import { ActionIcon, Alert, Button, Group, Loader, Modal, ScrollArea, Stack, Tex
 import { useMediaQuery } from '@mantine/hooks';
 import { IconDownload, IconExternalLink, IconEye } from '@tabler/icons-react';
 import { usePdfPageImages } from './usePdfPageImages';
+import PhoneFileButton from '../attachments/PhoneFileButton';
+import { requestFileViewUrl } from '../../lib/attachments/requestFileView';
+import { usePhoneScreen } from '../../hooks/usePhoneScreen';
 
 /** Celular o tableta: el navegador descarga los PDF en vez de mostrarlos. */
 const MOBILE_QUERY = '(max-width: 48em), (pointer: coarse)';
@@ -84,12 +87,17 @@ export default function ViewOnlineButton({
   style,
 }: Props) {
   const isMobile = useMediaQuery(MOBILE_QUERY) ?? false;
+  const phone = usePhoneScreen();
   const [opened, setOpened] = useState(false);
   const kind = fileKind(fileName);
   const viewerSrc = String(inlineSrc || '').trim() || null;
   const desktopHref = String(href || '').trim() || null;
 
   if (!desktopHref && !viewerSrc && !webUrl) return null;
+
+  // Phone: the viewer of the chat, for files of a request. It shows the same copy it downloads.
+  const phoneSource = phone ? [downloadUrl, viewerSrc].find((url) => requestFileViewUrl(url)) : null;
+  if (phoneSource) return <PhoneFileButton fileName={fileName} downloadUrl={phoneSource} style={style} />;
 
   if (!isMobile || !viewerSrc) {
     const target = desktopHref || webUrl || viewerSrc;

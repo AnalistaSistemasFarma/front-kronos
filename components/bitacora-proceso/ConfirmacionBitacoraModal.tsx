@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Box, Button, Group, Loader, Modal, Paper, PinInput, Radio, SimpleGrid, Stack, Text, Textarea } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { IconAlertTriangle, IconLock, IconSquareCheck, IconUserCheck } from '@tabler/icons-react';
+import { WRAP_LABEL } from '@/lib/phone-bar-button';
 import { OT_CONFIRMACION_TEXTO, OT_LIMITS, OT_PIN_LONGITUD, OT_ROL_LABEL, type OtFirmaRol } from '../../lib/bitacora-proceso/constants';
 
 /**
@@ -227,12 +228,14 @@ export default function ConfirmacionBitacoraModal({
           style={mobile ? { borderTop: '1px solid var(--mantine-color-default-border)', zIndex: 2 } : undefined}
         >
           <Group grow={mobile} justify='flex-end' gap='sm'>
-            <Button variant='default' size='lg' h={60} onClick={onClose} disabled={busy}>
+            <Button variant='default' size='lg' h={60} px={mobile ? 6 : undefined} onClick={onClose} disabled={busy}>
               Cancelar
             </Button>
             <Button
               size='lg'
               h={60}
+              px={mobile ? 6 : undefined}
+              styles={mobile ? WRAP_LABEL.styles : undefined}
               color={rol === 'SUPERVISOR' ? 'red' : undefined}
               leftSection={<IconSquareCheck size={22} />}
               onClick={confirmar}

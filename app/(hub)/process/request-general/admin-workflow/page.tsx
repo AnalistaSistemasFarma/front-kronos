@@ -75,6 +75,7 @@ import {
   buildCronFromPreset,
   describeCron,
 } from '../../../../../lib/scheduler/presets';
+import { WRAP_LABEL } from '@/lib/phone-bar-button';
 
 /** Texto comparable de un campo del flujo (sin espacios sobrantes). */
 const cleanText = (value: string | null | undefined) => String(value ?? '').trim();
@@ -1373,7 +1374,7 @@ function RequestBoard() {
             {breadcrumbItems}
           </Breadcrumbs>
 
-          <Flex justify='space-between' align='center' mb='4'>
+          <Flex justify='space-between' align='center' mb='4' gap={{ base: 'md', sm: 0 }} wrap={{ base: 'wrap', sm: 'nowrap' }}>
             <div>
               <Title
                 order={1}
@@ -1391,6 +1392,7 @@ function RequestBoard() {
               <Button
                 onClick={() => setReplicateModalOpened(true)}
                 size='lg'
+                {...WRAP_LABEL}
                 variant='outline'
                 leftSection={<IconCopy size={18} />}
               >
@@ -1399,6 +1401,7 @@ function RequestBoard() {
               <Button
                 onClick={() => setModalOpened(true)}
                 size='lg'
+                {...WRAP_LABEL}
                 leftSection={<IconPlus size={18} />}
                 className='bg-blue-600 hover:bg-blue-700'
               >

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useSession } from 'next-auth/react';
@@ -8,6 +8,14 @@ import { ActionIcon, Box, Indicator, Popover, ScrollArea, Stack, Text, Tooltip, 
 import { IconSchool } from '@tabler/icons-react';
 import { BREAK_LONG_WORDS, popoverListHeight, popoverWidth } from '../../lib/ui/popoverWidth';
 import { ariaPendientes, etiquetaPendientes } from '../../lib/formacion/reglas';
+import {
+  PENDING_TRAINING_TTL_MS,
+  clearPendingTraining,
+  hasLoadedPendingTraining,
+  loadPendingTraining,
+  usePendingTraining,
+  type PendingTraining,
+} from '../../lib/formacion/pendingStore';
 
 /**
  * Ícono de FORMACIÓN en la cabecera (Nicolás Rivera, 2026-10-26): cursos o
@@ -16,66 +24,42 @@ import { ariaPendientes, etiquetaPendientes } from '../../lib/formacion/reglas';
  * tooltip y contador rojo. Solo aparece si hay pendientes. La consulta es
  * diferida, se repite cada 3 min con la pestaña visible y nunca muestra errores.
  */
-interface Pendiente {
-  id: number;
-  courseId: number;
-  materialId: number | null;
-  titulo: string;
-  material: string | null;
-  mensaje: string | null;
-  divulgadoAt: string;
-}
-
 const RETRASO_MS = 2500;
-const TTL_MS = 3 * 60_000;
 
-export const urlPendiente = (p: Pick<Pendiente, 'courseId'>) => `/process/formacion?vista=estudiante&curso=${p.courseId}`;
+export const urlPendiente = (p: Pick<PendingTraining, 'courseId'>) => `/process/formacion?vista=estudiante&curso=${p.courseId}`;
 
 export default function FormacionHeaderIcon() {
   const { status } = useSession();
   const pathname = usePathname();
-  const [total, setTotal] = useState(0);
-  const [items, setItems] = useState<Pendiente[]>([]);
+  const { total: loadedTotal, items, shownInPage } = usePendingTraining();
+  const total = loadedTotal ?? 0;
   const [abierto, setAbierto] = useState(false);
-  const ultima = useRef(0);
-
-  const consultar = useCallback(async () => {
-    try {
-      const res = await fetch('/api/formacion/pendientes', { credentials: 'same-origin', cache: 'no-store' });
-      if (!res.ok) return;
-      const data = (await res.json()) as { total?: number; items?: Pendiente[] };
-      ultima.current = Date.now();
-      setTotal(Number(data.total ?? 0));
-      setItems(Array.isArray(data.items) ? data.items : []);
-    } catch {
-      // Silencioso: el ícono no debe molestar si falla la red.
-    }
-  }, []);
 
   useEffect(() => {
     if (status !== 'authenticated') {
-      setTotal(0);
-      setItems([]);
+      clearPendingTraining();
       return;
     }
-    const t = setTimeout(() => void consultar(), RETRASO_MS);
-    const refrescar = () => {
-      if (document.visibilityState === 'visible' && Date.now() - ultima.current >= TTL_MS) void consultar();
+    const t = setTimeout(() => void loadPendingTraining(), RETRASO_MS);
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void loadPendingTraining();
     };
-    document.addEventListener('visibilitychange', refrescar);
-    const intervalo = setInterval(refrescar, TTL_MS);
+    document.addEventListener('visibilitychange', refresh);
+    const interval = setInterval(refresh, PENDING_TRAINING_TTL_MS);
     return () => {
       clearTimeout(t);
-      clearInterval(intervalo);
-      document.removeEventListener('visibilitychange', refrescar);
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', refresh);
     };
-  }, [status, consultar]);
+  }, [status]);
 
   // Al volver de Formación, el pendiente que se abrió ya no debe contar.
   useEffect(() => {
-    if (status === 'authenticated' && ultima.current && !pathname?.startsWith('/process/formacion')) void consultar();
-  }, [pathname, status, consultar]);
+    if (status === 'authenticated' && hasLoadedPendingTraining() && !pathname?.startsWith('/process/formacion')) void loadPendingTraining({ force: true });
+  }, [pathname, status]);
 
+  // The home page on phones lists them (2026-12-28).
+  if (shownInPage) return null;
   if (status !== 'authenticated' || total <= 0) return null;
   const etiqueta = etiquetaPendientes(total);
 

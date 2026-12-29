@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { prisma } from '../../../../../../lib/prisma';
 import {
   badRequest,
-  guardConversation,
+  guardConversationForReading,
   jsonNoStore,
   readJsonBody,
   serverError,
@@ -43,7 +43,7 @@ import { marcarLeidaProyecto } from '../../../../../../lib/proyectos/no-leidos';
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const guard = await guardConversation(id);
+    const guard = await guardConversationForReading(id);
     if ('response' in guard) return guard.response;
 
     const payload = (await readJsonBody(request)) ?? {};

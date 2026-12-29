@@ -69,6 +69,7 @@ import { OtIconoActividad } from './otIconos';
 import OtRelojServidor from './OtRelojServidor';
 import ConfirmacionBitacoraModal, { type Confirmante, type DatosConfirmacion } from './ConfirmacionBitacoraModal';
 import { codigoOt, fmtFechaHora, fmtFechaHoraSeg, fmtHora, otHref, otSend, turnoLabel, useOtFetch } from './otClient';
+import { phoneBarButton } from '@/lib/phone-bar-button';
 
 /**
  * Pantalla de planta (tablet). Reunión con Farmalógica del 2026-10-14:
@@ -648,8 +649,8 @@ export default function OtPlanta({ company, idOrden }: { company: OtCompanyAcces
         bg={mobile ? 'var(--mantine-color-body)' : undefined}
         style={mobile ? { borderTop: '1px solid var(--mantine-color-default-border)', zIndex: 150 } : undefined}
       >
-        <Group grow={mobile} justify='flex-end' gap='sm'>
-          <Button variant='default' size={mobile ? 'md' : 'lg'} h={mobile ? 52 : undefined} leftSection={<IconPrinter size={18} />} component={Link} href={informeHref} data-testid='ot-informe'>
+        <Group grow={mobile} align={mobile ? 'stretch' : undefined} justify='flex-end' gap={mobile ? 'xs' : 'sm'}>
+          <Button variant='default' size={mobile ? 'md' : 'lg'} {...phoneBarButton(mobile)} leftSection={mobile ? undefined : <IconPrinter size={18} />} component={Link} href={informeHref} data-testid='ot-informe'>
             {mobile ? 'Informe' : 'Informe / PDF'}
           </Button>
           {/* R4: el visto bueno del operario es opcional y ya no frena el cierre; se puede dar mientras esté abierta. */}
@@ -657,10 +658,10 @@ export default function OtPlanta({ company, idOrden }: { company: OtCompanyAcces
             <Button
               variant='light'
               size={mobile ? 'md' : 'lg'}
-              h={mobile ? 52 : undefined}
-              leftSection={<IconSquareCheck size={18} />}
+              leftSection={mobile ? undefined : <IconSquareCheck size={18} />}
               onClick={() => setConfirmar('OPERARIO')}
               styles={{ label: { whiteSpace: 'normal', lineHeight: 1.15 } }}
+              {...phoneBarButton(mobile)}
               data-testid='ot-visto-operario'
             >
               {BOTON_VISTO.OPERARIO}
@@ -670,10 +671,10 @@ export default function OtPlanta({ company, idOrden }: { company: OtCompanyAcces
             <Button
               color={o.siguiente === 'SUPERVISOR' ? 'red' : undefined}
               size={mobile ? 'md' : 'lg'}
-              h={mobile ? 52 : undefined}
-              leftSection={o.siguiente === 'SUPERVISOR' ? <IconLock size={18} /> : <IconSquareCheck size={18} />}
+              leftSection={mobile ? undefined : o.siguiente === 'SUPERVISOR' ? <IconLock size={18} /> : <IconSquareCheck size={18} />}
               onClick={() => setConfirmar(o.siguiente)}
               styles={{ label: { whiteSpace: 'normal', lineHeight: 1.15 } }}
+              {...phoneBarButton(mobile)}
               data-testid={o.siguiente === 'SUPERVISOR' ? 'ot-cerrar' : 'ot-visto-bueno'}
               data-rol={o.siguiente}
             >

@@ -55,6 +55,7 @@ import { esImagenAdjunta, formatBytes } from '../../lib/chat/attachments';
 import { isVoiceNoteMessage } from '../../lib/chat/voice-note';
 import { ChatImageThumb } from './ChatImageViewer';
 import IconoAdjunto from './IconoAdjunto';
+import ChatFileCard from './ChatFileCard';
 import type { AdjuntoVisor } from './ChatAttachmentViewer';
 
 // The viewer (pdf.js, tables, player) and the secondary modals load only when used.
@@ -171,6 +172,9 @@ function MediaDelMensaje({ message }: { message: ChatMessageDto }) {
  * descargamos o no». Tocar la ficha (o la miniatura de una imagen) abre
  * SIEMPRE el visor; Descargar quedó DENTRO del visor, no en la burbuja.
  *
+ * 2026-12-26: that now holds for images only; every other file is a card with
+ * its own view and download buttons (ChatFileCard).
+ *
  * La URL sigue siendo /api/chat/attachments/<id> (nunca OneDrive), que
  * revalida el permiso en cada lectura. Mientras el mensaje está en vuelo el id
  * todavía no existe, así que la ficha se muestra sin acción.
@@ -183,10 +187,24 @@ function MessageAttachments({ message }: { message: ChatMessageDto }) {
   const abrir = (adjunto: ChatAttachmentDto) => (abrirEnElHilo ? abrirEnElHilo(adjunto) : setSuelto(adjunto));
 
   return (
-    <Stack gap={4} mt={6}>
+    <Stack gap={6} mt={6}>
       {message.attachments.map((attachment) => {
-        const content = (
-          <>
+        // Images keep their inline thumbnail; everything else is a card (2026-12-26).
+        // An image still on its way has no URL to show, so it is a card too.
+        if (!attachment.downloadUrl || !esImagenAdjunta(attachment)) {
+          return (
+            <ChatFileCard key={attachment.id} file={attachment} failed={message.failed} onOpen={() => abrir(attachment)} />
+          );
+        }
+
+        const ficha = (
+          <button
+            type='button'
+            onClick={() => abrir(attachment)}
+            className='chat-attachment chat-attachment--link'
+            title={`Ver ${attachment.fileName}`}
+            data-testid='chat-adjunto'
+          >
             <IconoAdjunto fileName={attachment.fileName} contentType={attachment.contentType} />
             <Text size='xs' lineClamp={1} className='chat-attachment__name'>
               {attachment.fileName}
@@ -196,31 +214,8 @@ function MessageAttachments({ message }: { message: ChatMessageDto }) {
                 {formatBytes(attachment.sizeBytes)}
               </Text>
             )}
-          </>
-        );
-
-        if (!attachment.downloadUrl) {
-          return (
-            <span key={attachment.id} className='chat-attachment'>
-              {content}
-            </span>
-          );
-        }
-
-        const ficha = (
-          <button
-            key={attachment.id}
-            type='button'
-            onClick={() => abrir(attachment)}
-            className='chat-attachment chat-attachment--link'
-            title={`Ver ${attachment.fileName}`}
-            data-testid='chat-adjunto'
-          >
-            {content}
           </button>
         );
-
-        if (!esImagenAdjunta(attachment)) return ficha;
 
         return (
           <Stack key={attachment.id} gap={4}>
@@ -1441,7 +1436,7 @@ export default function ChatThread({
   // hijo dispara dragleave del padre y el aviso parpadea.
   const dragDepth = useRef(0);
 
-  const composerDisabled = thread.loading || thread.conversation === null;
+  const composerDisabled = thread.loading || thread.conversation === null || Boolean(esHiloDirecto && agent?.retired);
 
   // Props del compositor ESTABLES (va en `memo`): sin esto se recreaban en cada
   // render del hilo, o sea en cada vuelta del sondeo.
@@ -1503,7 +1498,12 @@ export default function ChatThread({
   /* ───────────── Reacciones, GIF y stickers (2026-10-20) ───────────── */
 
   // En un proyecto de solo lectura no se reacciona (el servidor también lo niega).
-  const soloLectura = Boolean(enProyecto && project?.readOnly);
+  const readOnlyNotice = enProyecto
+    ? project?.readOnly || null
+    : esHiloDirecto && agent?.retired
+      ? 'Este asistente se retiró. Puede leer la conversación, pero no escribir en ella.'
+      : null;
+  const soloLectura = Boolean(readOnlyNotice);
   // OpenUI approval buttons post a normal reply through the same send path as
   // the composer (2026-12-10 pilot). Read-only threads get no actions.
   const chatUiActions = useMemo<ChatUiActions | null>(
@@ -1844,10 +1844,10 @@ export default function ChatThread({
         </Alert>
       )}
 
-      {enProyecto && project?.readOnly ? (
+      {readOnlyNotice ? (
         <Box className='chat-thread__composer'>
           <Alert icon={<IconLock size={16} />} color='gray' radius='md' py={8} data-testid='chat-solo-lectura'>
-            <Text size='xs'>{project.readOnly}</Text>
+            <Text size='xs'>{readOnlyNotice}</Text>
           </Alert>
         </Box>
       ) : (
