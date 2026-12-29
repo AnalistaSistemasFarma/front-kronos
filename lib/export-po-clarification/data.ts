@@ -52,6 +52,7 @@ export interface ClarificationRow {
   createdAt: string | null;
   requester: string | null;
   status: string;
+  statusCode?: number;
   open: boolean;
   /** Area of the first unfinished task (null = all finished). */
   currentArea: string | null;
@@ -194,6 +195,7 @@ function buildRow(base: BaseRow, values: ValueRow[], tasks: TaskSummary[]): Clar
     createdAt: iso(base.created_at),
     requester: base.requester,
     status: base.status ?? '',
+    statusCode: Number(base.status_req),
     open: !CLOSED_STATUSES.has(base.status_req),
     currentArea: current?.area ?? null,
     tasksDone: tasks.filter((t) => t.state === 'done').length,

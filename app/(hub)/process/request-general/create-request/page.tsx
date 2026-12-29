@@ -98,6 +98,7 @@ function readSelectedCompanyId(): string | null {
 }
 import SapOptionSelect from './SapOptionSelect';
 import TableFieldInput from './TableFieldInput';
+import { useFormAutofill } from './useFormAutofill';
 import {
   formatEstimatedPaymentDate,
   formatEstimatedPaymentDateShort,
@@ -352,6 +353,8 @@ function RequestBoard() {
 
   const [formFields, setFormFields] = useState<FormField[]>([]);
   const [fieldValues, setFieldValues] = useState<FieldValues>({});
+  // Customer and items propose country, Incoterm, presentation… from the master (only empty values).
+  useFormAutofill(formFields, fieldValues, setFieldValues);
   /** Process on screen now: an answer about an earlier one arrives late and is ignored. */
   const processRef = useRef('');
   processRef.current = formData.process;

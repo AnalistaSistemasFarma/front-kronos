@@ -9,6 +9,7 @@ import { rerouteConditionalTasks } from '../../../../lib/workflow/rerouteConditi
 import { authorizeRequestAction } from '../../../../lib/requests-general/requestActor';
 import { finishStep, startStep } from '../../../../lib/workflow-sap/executionLog';
 import { notifyActivityAssigned } from '../../../../lib/notificationEvents.js';
+import { applyTablePrefillToRequest } from '../../../../lib/requests-general/tablePrefillDb';
 
 export async function POST(req) {
   try {
@@ -194,6 +195,9 @@ export async function POST(req) {
                 VALUES (@idRequest, @idField, @idOption, @valueText, @locked);
             `);
         }
+
+        // Tables fed by another table get the new rows (only added; what an area wrote stays).
+        await applyTablePrefillToRequest(transaction, sql, idRequest);
 
         rerouted = await rerouteConditionalTasks(transaction, {
           requestId: idRequest,

@@ -43,7 +43,7 @@ vi.mock('../../../../lib/requests-general/requestActor', () => ({
 vi.mock('../../../../lib/chat/http', () => ({ resolveSessionUser: m.user }));
 vi.mock('../../../../lib/workflow/flowAccess', () => ({ requireFlowEditor: m.flowEditor }));
 vi.mock('../../../../lib/help-desk/access', () => ({ canViewHelpDeskCase: m.canViewCase }));
-vi.mock('../../../../lib/brand/config', () => ({ brandName: () => 'SynerLink' }));
+vi.mock('../../../../lib/brand/config', () => ({ brandName: () => 'SynerLink', brandText: (text: string) => text }));
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 vi.mock('../../auth/[...nextauth]/route', () => ({ authOptions: {} }));
 vi.mock('../../../../lib/notificationEvents.js', () => ({

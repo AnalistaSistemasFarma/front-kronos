@@ -164,6 +164,8 @@ interface FormFieldDef {
   conditions: number[];
   // Solo para field_type === 'table': definición de columnas de la tabla.
   columns: TableColumn[];
+  /** Other config_json keys of a table (prefill, autofill): kept as they are on save. */
+  tableExtra?: Record<string, unknown>;
 }
 
 const FIELD_TYPE_LABELS: Record<string, string> = {
@@ -527,6 +529,9 @@ if (session?.user?.id) return session.user.id as unknown as number;
               (f.field_type || 'select') === TABLE_FIELD_TYPE
                 ? parseTableConfig(f.config_json).columns
                 : [],
+            // Keys the editor does not manage (prefill, autofill) are written back as they were.
+            tableExtra:
+              (f.field_type || 'select') === TABLE_FIELD_TYPE ? parseTableConfig(f.config_json).extra : undefined,
           })
         )
       );
@@ -1108,7 +1113,8 @@ if (session?.user?.id) return session.user.id as unknown as number;
                   ...(c.type === 'select'
                     ? { options: (c.options || []).filter((o) => o.trim()) }
                     : {}),
-                }))
+                })),
+              field.tableExtra
             )
           : null;
 
