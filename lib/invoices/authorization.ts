@@ -4,26 +4,30 @@ import { prisma } from '../prisma';
 import { sapLogin, type SapSession } from '../sap/serviceLayer';
 import { sapsendDepartmentName } from '../sapsend/departments';
 import {
-  checkAuthorizerChoice,
-  matchesUserDepartment,
-  resolveInvoiceDepartment,
-  type AuthorizerChoice,
-  type CompanyInvoiceAuthorizer,
-  type InvoiceDepartment,
-  type UserDepartments,
-} from './department';
+  INVOICE_ASSIGNED_TYPE,
+  INVOICE_DEPARTMENT_TYPE,
+  invoiceAccessType,
+  invoiceAssignee,
+  type InvoiceAssignee,
+  type InvoiceAuthorizerPerson,
+  type InvoicePerson,
+} from './assignment';
+import { checkAuthorizerChoice, resolveInvoiceDepartment, type AuthorizerChoice, type InvoiceDepartment } from './department';
 
-export const INVOICE_AUTHORIZATION_TYPE = 'Facturas';
+/** One row per user with an invoice authorization type; by_department is null for the others. */
+const PERMISSIONS_APPLY = `
+  CROSS APPLY (
+    SELECT MAX(CASE WHEN tp.type_authorization = @departmentType THEN 1 ELSE 0 END) AS by_department,
+           MAX(CASE WHEN tp.type_authorization = @assignedType THEN 1 ELSE 0 END) AS by_assignment
+      FROM user_types_authorization utp
+     INNER JOIN types_authorization tp ON tp.id = utp.type_authorization
+     WHERE utp.id_user = u.id
+       AND tp.type_authorization IN (@departmentType, @assignedType)
+  ) p`;
 
-export interface InvoiceCompanyScope extends UserDepartments {
+export interface InvoiceCompanyScope extends InvoicePerson {
   companyId: number;
   company: string;
-}
-
-export interface InvoiceAuthorizer {
-  id: string;
-  name: string;
-  email: string;
 }
 
 export async function getInvoiceAuthorizerScope(userId: string): Promise<InvoiceCompanyScope[]> {
@@ -31,19 +35,27 @@ export async function getInvoiceAuthorizerScope(userId: string): Promise<Invoice
     const result = await pool
       .request()
       .input('userId', sql.NVarChar, userId)
-      .input('type', sql.NVarChar, INVOICE_AUTHORIZATION_TYPE).query(`
-        SELECT DISTINCT c.id_company, c.company, cu.id_department_sapsend
-          FROM user_types_authorization utp
-         INNER JOIN types_authorization tp ON tp.id = utp.type_authorization
-         INNER JOIN [user] u ON u.id = utp.id_user
+      .input('departmentType', sql.NVarChar, INVOICE_DEPARTMENT_TYPE)
+      .input('assignedType', sql.NVarChar, INVOICE_ASSIGNED_TYPE).query(`
+        SELECT DISTINCT c.id_company, c.company, cu.id_department_sapsend, cu.id_user_sapsend, u.email, p.by_department, p.by_assignment
+          FROM [user] u
          INNER JOIN company_user cu ON cu.id_user = u.id
          INNER JOIN company c ON c.id_company = cu.id_company
-         WHERE tp.type_authorization = @type
+         ${PERMISSIONS_APPLY}
+         WHERE u.id = @userId
            AND u.isActive = 1
-           AND u.id = @userId;
+           AND p.by_department IS NOT NULL;
         SELECT DISTINCT du.id_department FROM department_user du WHERE du.id_user = @userId;`);
     const [companies, departments] = result.recordsets as unknown as [
-      { id_company: number; company: string; id_department_sapsend: number | null }[],
+      {
+        id_company: number;
+        company: string;
+        id_department_sapsend: number | null;
+        id_user_sapsend: number | null;
+        email: string;
+        by_department: number;
+        by_assignment: number;
+      }[],
       { id_department: number }[],
     ];
     const departmentIds = departments.map((d) => Number(d.id_department));
@@ -51,8 +63,10 @@ export async function getInvoiceAuthorizerScope(userId: string): Promise<Invoice
     for (const row of companies) {
       const current = byCompany.get(row.id_company);
       const sapsend = row.id_department_sapsend != null ? Number(row.id_department_sapsend) : null;
+      const sapsendUser = row.id_user_sapsend != null ? Number(row.id_user_sapsend) : null;
       if (current) {
         current.sapsendDepartmentId ??= sapsend;
+        current.sapsendUserId ??= sapsendUser;
         continue;
       }
       byCompany.set(row.id_company, {
@@ -60,6 +74,10 @@ export async function getInvoiceAuthorizerScope(userId: string): Promise<Invoice
         company: row.company,
         departmentIds,
         sapsendDepartmentId: sapsend,
+        sapsendUserId: sapsendUser,
+        email: row.email,
+        byDepartment: row.by_department === 1,
+        byAssignment: row.by_assignment === 1,
       });
     }
     return [...byCompany.values()].sort((a, b) => a.company.localeCompare(b.company, 'es'));
@@ -71,53 +89,63 @@ export async function getInvoiceCompanyScope(userId: string, companyId: number):
   return scope.find((s) => s.companyId === companyId) ?? null;
 }
 
-export function canDecideInvoice(scope: InvoiceCompanyScope | null, department: InvoiceDepartment | null): boolean {
-  return scope != null && matchesUserDepartment(department, scope);
-}
-
+/** People who can authorize an invoice of this department and assignee. */
 export async function listInvoiceAuthorizers(
   companyId: number,
-  department: InvoiceDepartment | null
-): Promise<InvoiceAuthorizer[]> {
-  if (!department) return [];
-  const departmentFilter =
-    department.source === 'synerlink'
-      ? `EXISTS (SELECT 1 FROM department_user du WHERE du.id_user = u.id AND du.id_department = @departmentId)`
-      : // TODO: remove after SAPSEND shutdown.
-        `cu.id_department_sapsend = @departmentId`;
-  return withMssqlPool(async (pool) => {
-    const result = await pool
-      .request()
-      .input('companyId', sql.Int, companyId)
-      .input('departmentId', sql.Int, department.id)
-      .input('type', sql.NVarChar, INVOICE_AUTHORIZATION_TYPE).query(`
-        SELECT DISTINCT u.id AS id_username, u.name AS username, u.email
-          FROM user_types_authorization utp
-         INNER JOIN types_authorization tp ON tp.id = utp.type_authorization
-         INNER JOIN [user] u ON u.id = utp.id_user
-         INNER JOIN company_user cu ON cu.id_user = u.id
-         INNER JOIN company c ON c.id_company = cu.id_company
-         WHERE tp.type_authorization = @type
-           AND u.isActive = 1
-           AND c.id_company = @companyId
-           AND ${departmentFilter}`);
-    return (result.recordset as { id_username: string; username: string | null; email: string }[])
-      .map((r) => ({ id: r.id_username, name: r.username || r.email, email: r.email }))
-      .sort((a, b) => a.name.localeCompare(b.name, 'es'));
-  });
+  department: InvoiceDepartment | null,
+  assignee: InvoiceAssignee
+): Promise<InvoiceAuthorizerPerson[]> {
+  return (await listCompanyInvoiceAuthorizers(companyId)).filter((p) => invoiceAccessType(p, department, assignee) != null);
 }
 
-export async function getInvoiceCreator(
+/** Emails to notify. The invoice already exists: a failure here only leaves it without notification. */
+export async function invoiceAuthorizerEmails(
   companyId: number,
-  docEntry: number
-): Promise<{ id: string; email: string | null } | null> {
-  const row = await prisma.supplierInvoiceDraft.findUnique({
-    where: { company_id_draft_doc_entry: { company_id: companyId, draft_doc_entry: docEntry } },
-    select: { created_by: true },
-  });
-  if (!row) return null;
-  const user = await prisma.user.findUnique({ where: { id: row.created_by }, select: { email: true } });
-  return { id: row.created_by, email: user?.email ?? null };
+  department: InvoiceDepartment,
+  assignee: InvoiceAssignee
+): Promise<string[]> {
+  try {
+    return (await listInvoiceAuthorizers(companyId, department, assignee)).map((p) => p.email);
+  } catch (error) {
+    console.error(`Invoices: cannot read the authorizers to notify (company ${companyId}).`, error);
+    return [];
+  }
+}
+
+export interface InvoiceCreator {
+  id: string;
+  name: string | null;
+  email: string | null;
+}
+
+const CREATOR_CHUNK = 1000;
+
+/** Creators of the drafts made in SynerLink. SAPSEND does not store who creates an invoice. */
+export async function invoiceCreators(companyId: number, docEntries: number[]): Promise<Map<number, InvoiceCreator>> {
+  const drafts: { draft_doc_entry: number; created_by: string }[] = [];
+  for (let i = 0; i < docEntries.length; i += CREATOR_CHUNK) {
+    drafts.push(
+      ...(await prisma.supplierInvoiceDraft.findMany({
+        where: { company_id: companyId, draft_doc_entry: { in: docEntries.slice(i, i + CREATOR_CHUNK) } },
+        select: { draft_doc_entry: true, created_by: true },
+      }))
+    );
+  }
+  const ids = [...new Set(drafts.map((d) => d.created_by))];
+  const users = ids.length
+    ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, email: true } })
+    : [];
+  const byId = new Map(users.map((u) => [u.id, u]));
+  return new Map(
+    drafts.map((d) => {
+      const user = byId.get(d.created_by);
+      return [d.draft_doc_entry, { id: d.created_by, name: user?.name ?? null, email: user?.email ?? null }];
+    })
+  );
+}
+
+export async function getInvoiceCreator(companyId: number, docEntry: number): Promise<InvoiceCreator | null> {
+  return (await invoiceCreators(companyId, [docEntry])).get(docEntry) ?? null;
 }
 
 export async function invoiceDepartmentNames(departments: (InvoiceDepartment | null)[]): Promise<Map<string, string>> {
@@ -146,43 +174,59 @@ export async function invoiceDepartmentNames(departments: (InvoiceDepartment | n
 
 export const departmentKey = (d: InvoiceDepartment | null) => (d ? `${d.source}:${d.id}` : '');
 
-export async function listCompanyInvoiceAuthorizers(companyId: number): Promise<CompanyInvoiceAuthorizer[]> {
+/** Everybody with an invoice authorization type in the company, one row per person. */
+export async function listCompanyInvoiceAuthorizers(companyId: number): Promise<InvoiceAuthorizerPerson[]> {
   return withMssqlPool(async (pool) => {
     const result = await pool
       .request()
       .input('companyId', sql.Int, companyId)
-      .input('type', sql.NVarChar, INVOICE_AUTHORIZATION_TYPE).query(`
-        SELECT DISTINCT u.id AS id_username, u.name AS username, u.email, d.id_department, d.department
-          FROM user_types_authorization utp
-         INNER JOIN types_authorization tp ON tp.id = utp.type_authorization
-         INNER JOIN [user] u ON u.id = utp.id_user
-         INNER JOIN company_user cu ON cu.id_user = u.id
-         INNER JOIN company c ON c.id_company = cu.id_company
-          LEFT JOIN department_user du ON du.id_user = u.id
-          LEFT JOIN department d ON d.id_department = du.id_department
-         WHERE tp.type_authorization = @type
-           AND u.isActive = 1
-           AND c.id_company = @companyId`);
-    const byUser = new Map<string, CompanyInvoiceAuthorizer>();
-    for (const row of result.recordset as {
-      id_username: string;
-      username: string | null;
-      email: string;
-      id_department: number | null;
-      department: string | null;
-    }[]) {
-      let authorizer = byUser.get(row.id_username);
-      if (!authorizer) {
-        authorizer = { id: row.id_username, name: row.username || row.email, email: row.email, departments: [] };
-        byUser.set(row.id_username, authorizer);
-      }
-      if (row.id_department != null && !authorizer.departments.some((d) => d.id === Number(row.id_department))) {
-        authorizer.departments.push({ id: Number(row.id_department), name: row.department ?? `Departamento ${row.id_department}` });
-      }
-    }
-    const list = [...byUser.values()];
-    for (const a of list) a.departments.sort((x, y) => x.name.localeCompare(y.name, 'es'));
-    return list.sort((a, b) => a.name.localeCompare(b.name, 'es'));
+      .input('departmentType', sql.NVarChar, INVOICE_DEPARTMENT_TYPE)
+      .input('assignedType', sql.NVarChar, INVOICE_ASSIGNED_TYPE).query(`
+        SELECT u.id, u.name, u.email, p.by_department, p.by_assignment, m.id_user_sapsend, m.id_department_sapsend,
+               (SELECT DISTINCT d.id_department AS id, d.department AS name
+                  FROM department_user du
+                 INNER JOIN department d ON d.id_department = du.id_department
+                 WHERE du.id_user = u.id
+                   FOR JSON PATH) AS departments
+          FROM [user] u
+          ${PERMISSIONS_APPLY}
+         CROSS APPLY (
+           SELECT TOP 1 cu.id_user_sapsend, cu.id_department_sapsend
+             FROM company_user cu
+            WHERE cu.id_user = u.id AND cu.id_company = @companyId
+            ORDER BY CASE WHEN cu.id_user_sapsend IS NULL THEN 1 ELSE 0 END
+         ) m
+         WHERE u.isActive = 1
+           AND p.by_department IS NOT NULL`);
+    return (
+      result.recordset as {
+        id: string;
+        name: string | null;
+        email: string;
+        by_department: number;
+        by_assignment: number;
+        id_user_sapsend: number | null;
+        id_department_sapsend: number | null;
+        departments: string | null;
+      }[]
+    )
+      .map((row) => {
+        const departments = (JSON.parse(row.departments ?? '[]') as { id: number; name: string }[]).sort((x, y) =>
+          x.name.localeCompare(y.name, 'es')
+        );
+        return {
+          id: row.id,
+          name: row.name?.trim() || row.email,
+          email: row.email,
+          departments,
+          departmentIds: departments.map((d) => d.id),
+          sapsendDepartmentId: row.id_department_sapsend,
+          sapsendUserId: row.id_user_sapsend,
+          byDepartment: row.by_department === 1,
+          byAssignment: row.by_assignment === 1,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, 'es'));
   });
 }
 
@@ -191,7 +235,7 @@ export async function validateInvoiceAuthorizerChoice(
   authorizerId: unknown,
   departmentId: unknown,
   creatorId: string
-): Promise<AuthorizerChoice> {
+): Promise<AuthorizerChoice<InvoiceAuthorizerPerson>> {
   return checkAuthorizerChoice(await listCompanyInvoiceAuthorizers(companyId), authorizerId, departmentId, creatorId);
 }
 
@@ -212,8 +256,9 @@ export type InvoiceAccess =
   | {
       ok: true;
       scope: InvoiceCompanyScope;
-      department: InvoiceDepartment;
-      creator: { id: string; email: string | null } | null;
+      department: InvoiceDepartment | null;
+      assignee: InvoiceAssignee;
+      creator: InvoiceCreator | null;
       isCreator: boolean;
       canDecide: boolean;
     }
@@ -228,13 +273,19 @@ export async function checkInvoiceAccess(
   const scope = await getInvoiceCompanyScope(userId, companyId);
   if (!scope) return { ok: false, status: 403, error: 'No tienes el permiso de autorizar facturas en esta empresa.' };
   const department = resolveInvoiceDepartment(draft);
-  if (!department) return { ok: false, status: 403, error: 'La factura no tiene departamento: no está en ninguna bandeja.' };
-  if (!canDecideInvoice(scope, department)) {
-    return { ok: false, status: 403, error: 'Esta factura no es de tu departamento.' };
+  const assignee = invoiceAssignee(draft);
+  if (!invoiceAccessType(scope, department, assignee)) {
+    return {
+      ok: false,
+      status: 403,
+      error: scope.byDepartment
+        ? 'Esta factura no es de tu departamento ni está asignada a ti con el permiso de facturas asignadas.'
+        : 'Esta factura no está asignada a ti.',
+    };
   }
   const docEntry = Number(draft.DocEntry);
   const creator = await getInvoiceCreator(companyId, docEntry);
   const isCreator = creator?.id === userId;
   const pending = String(draft.U_SEND_State ?? '').trim() === PENDING_STATE;
-  return { ok: true, scope, department, creator, isCreator, canDecide: pending && !isCreator };
+  return { ok: true, scope, department, assignee, creator, isCreator, canDecide: pending && !isCreator };
 }

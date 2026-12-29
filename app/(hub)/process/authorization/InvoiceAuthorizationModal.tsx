@@ -52,7 +52,12 @@ interface Detail {
     invoiceNumber: string;
     createdAt: string | null;
     createdBy: string | null;
+    assignedTo: string | null;
     comments: string;
+    approverComment: string;
+    /** Date, time, person and comment of the authorization, written by SynerLink or SAPSEND. */
+    approvalTrace: string;
+    rejectionReason: string;
     currency: string;
     rate: number | null;
     vatSum: number;
@@ -107,7 +112,7 @@ export default function InvoiceAuthorizationModal({
 }: {
   target: InvoiceAuthorizationTarget | null;
   onClose: () => void;
-  onDecided: () => void;
+  onDecided: (target: InvoiceAuthorizationTarget, outcome: 'autorizado' | 'rechazado') => void;
 }) {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [loading, setLoading] = useState(false);
@@ -156,7 +161,7 @@ export default function InvoiceAuthorizationModal({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'No se pudo registrar la decisión');
       toast.success(mode === 'authorize' ? 'Factura autorizada' : 'Factura no autorizada');
-      onDecided();
+      onDecided(target, mode === 'authorize' ? 'autorizado' : 'rechazado');
     } catch (e) {
       setDecisionError((e as Error).message);
     } finally {
@@ -165,6 +170,11 @@ export default function InvoiceAuthorizationModal({
   };
 
   const inv = detail?.invoice;
+  const approverComment = inv?.approverComment.trim() ?? '';
+  // An invoice without order stores the same text in both fields.
+  const documentComment = inv && inv.comments.trim() !== approverComment ? inv.comments.trim() : '';
+  const approvalTrace = inv?.approvalTrace.trim() ?? '';
+  const rejectionReason = inv?.rejectionReason.trim() ?? '';
   const fileUrl = (line: number, download = false) =>
     target
       ? `/api/invoices/authorizations/detail?companyId=${target.companyId}&docEntry=${target.docEntry}&line=${line}${download ? '&download=1' : ''}`
@@ -215,6 +225,9 @@ export default function InvoiceAuthorizationModal({
               <Field icon={IconSitemap} label='Departamento'>
                 {inv.department}
               </Field>
+              <Field icon={IconUser} label='Asignada a'>
+                {inv.assignedTo}
+              </Field>
               <Field icon={IconUser} label='Creada por'>
                 {inv.createdBy}
               </Field>
@@ -228,12 +241,39 @@ export default function InvoiceAuthorizationModal({
                 {inv.currency}
               </Field>
             </SimpleGrid>
-            {inv.comments ? (
-              <Text size='sm' c='dimmed' mt='sm' style={{ whiteSpace: 'pre-wrap' }}>
-                {inv.comments}
-              </Text>
+            {documentComment ? (
+              <div style={{ marginTop: 12 }}>
+                <Text size='xs' c='dimmed'>
+                  Comentarios del documento
+                </Text>
+                <Text size='sm' style={{ whiteSpace: 'pre-wrap' }}>
+                  {documentComment}
+                </Text>
+              </div>
             ) : null}
           </Card>
+
+          {approverComment ? (
+            <Alert color='blue' variant='light' radius='md' title='Comentario para el autorizador'>
+              <Text size='sm' style={{ whiteSpace: 'pre-wrap' }}>
+                {approverComment}
+              </Text>
+            </Alert>
+          ) : null}
+          {approvalTrace ? (
+            <Alert color='green' variant='light' radius='md' title='Comentarios de aprobación'>
+              <Text size='sm' style={{ whiteSpace: 'pre-wrap' }}>
+                {approvalTrace}
+              </Text>
+            </Alert>
+          ) : null}
+          {rejectionReason ? (
+            <Alert color='red' variant='light' radius='md' title='Motivo de no autorización'>
+              <Text size='sm' style={{ whiteSpace: 'pre-wrap' }}>
+                {rejectionReason}
+              </Text>
+            </Alert>
+          ) : null}
 
           <ScrollArea type='auto'>
             <Table striped withTableBorder verticalSpacing='xs' miw={1200} fz='sm'>
@@ -341,7 +381,7 @@ export default function InvoiceAuthorizationModal({
           </SimpleGrid>
 
           {detail.isCreator && (
-            <Alert color='gray'>Tú creaste esta factura: otra persona de tu departamento debe autorizarla.</Alert>
+            <Alert color='gray'>Tú creaste esta factura: otra persona con el permiso debe autorizarla.</Alert>
           )}
           {!detail.canDecide && !detail.isCreator && (
             <Alert color='gray'>La factura ya no está pendiente de autorización.</Alert>

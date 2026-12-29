@@ -801,8 +801,8 @@ export default function InvoiceWithoutOrderModal({ opened, companyId, onClose, o
 
                   <Text fw={700}>2. Confirma quién autoriza</Text>
                   <Text size='sm' c='dimmed'>
-                    Elegiste a {routing.authorizer?.name ?? '—'}. La factura la podrán autorizar todos los autorizadores de este
-                    departamento en el módulo de Autorizaciones, no solo la persona elegida.
+                    La factura queda asignada a {routing.authorizer?.name ?? '—'}. También la puede autorizar quien tenga el permiso
+                    «Facturas de mi Departamento» en este departamento.
                   </Text>
                   <InvoiceRecipients departmentName={routing.department?.name ?? null} recipients={routing.recipients} />
                 </Stack>

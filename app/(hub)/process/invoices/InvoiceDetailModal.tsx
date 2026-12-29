@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import {
   ActionIcon,
   Alert,
@@ -26,6 +26,7 @@ import {
   IconCalendar,
   IconDownload,
   IconExternalLink,
+  IconEdit,
   IconEye,
   IconFileInvoice,
   IconHash,
@@ -33,8 +34,11 @@ import {
   IconSitemap,
   IconUser,
 } from '@tabler/icons-react';
+import toast from 'react-hot-toast';
 import CompanyLogo from '../../../../components/ui/CompanyLogo';
 import ViewOnlineButton from '../../../../components/orion/ViewOnlineButton';
+import { REASSIGNABLE_STATES } from '../../../../lib/invoices/assignment';
+import { InvoiceAuthorizerField, useInvoiceAuthorizers } from './InvoiceDepartmentField';
 
 export interface InvoiceDetailTarget {
   companyId: number;
@@ -247,21 +251,85 @@ function TotalRow({ label, value, strong }: { label: string; value: string; stro
   );
 }
 
+function AssigneeEditor({
+  target,
+  onCancel,
+  onSaved,
+}: {
+  target: InvoiceDetailTarget;
+  onCancel: () => void;
+  onSaved: () => void;
+}) {
+  const state = useInvoiceAuthorizers(target.companyId, true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async () => {
+    if (!state.authorizer || !state.department) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/invoices/assignee', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...target, authorizerId: state.authorizer.id, departmentId: state.department.id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'No se pudo modificar el asignado');
+      toast.success(`Factura asignada a ${state.authorizer.name}`);
+      onSaved();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Paper withBorder radius='md' p='md' maw={520}>
+      <Stack gap='sm'>
+        <Text size='sm' fw={600}>
+          Modificar el asignado
+        </Text>
+        <InvoiceAuthorizerField state={state} />
+        <Text size='xs' c='dimmed'>
+          Cambia solo esta factura. La orden de compra queda como está.
+        </Text>
+        {error && <Alert color='red'>{error}</Alert>}
+        <Group justify='flex-end' gap='xs'>
+          <Button variant='default' size='xs' onClick={onCancel} disabled={saving}>
+            Cancelar
+          </Button>
+          <Button size='xs' onClick={() => void save()} loading={saving} disabled={state.problem != null}>
+            Guardar
+          </Button>
+        </Group>
+      </Stack>
+    </Paper>
+  );
+}
+
 export default function InvoiceDetailModal({
   target,
   onClose,
+  onChanged,
   zIndex,
 }: {
   target: InvoiceDetailTarget | null;
   onClose: () => void;
+  onChanged?: () => void;
   zIndex?: number;
 }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [attachments, setAttachments] = useState<AttachmentFile[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [version, setVersion] = useState(0);
+  const cancelEditing = useCallback(() => setEditing(false), []);
 
   useEffect(() => {
+    setEditing(false);
     if (!target) return;
     let cancelled = false;
     setDraft(null);
@@ -285,7 +353,7 @@ export default function InvoiceDetailModal({
     return () => {
       cancelled = true;
     };
-  }, [target]);
+  }, [target, version]);
 
   const fileUrl = (line: number, download = false) =>
     target
@@ -340,9 +408,21 @@ export default function InvoiceDetailModal({
                   </Badge>
                   <CompanyLogo name={draft.companyName} height={26} />
                 </Group>
-                <Text size='sm'>
-                  Creada por <b>{text(draft.U_SEND_UserName) || '—'}</b>
-                </Text>
+                <Group gap='xs'>
+                  <Text size='sm'>
+                    Asignada a <b>{text(draft.U_SEND_UserName) || '—'}</b>
+                  </Text>
+                  {!editing && REASSIGNABLE_STATES.includes(text(draft.U_SEND_State).trim()) ? (
+                    <Button size='compact-xs' variant='light' leftSection={<IconEdit size={12} />} onClick={() => setEditing(true)}>
+                      Modificar
+                    </Button>
+                  ) : null}
+                </Group>
+                {text(draft.createdByName) ? (
+                  <Text size='sm' c='dimmed'>
+                    Creada por {text(draft.createdByName)}
+                  </Text>
+                ) : null}
                 <Text size='sm' c='dimmed'>
                   Consecutivo {text(draft.U_consecutivo_drive) /* english-check-ignore: SAP field name */ || '—'}
                 </Text>
@@ -365,6 +445,18 @@ export default function InvoiceDetailModal({
             </Group>
           </Card>
 
+          {editing && target ? (
+            <AssigneeEditor
+              target={target}
+              onCancel={cancelEditing}
+              onSaved={() => {
+                setEditing(false);
+                setVersion((v) => v + 1);
+                onChanged?.();
+              }}
+            />
+          ) : null}
+
           {/* Document data. */}
           <Paper withBorder radius='md' p='md'>
             <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }} spacing='md'>
@@ -377,7 +469,7 @@ export default function InvoiceDetailModal({
               <Field icon={IconSitemap} label='Departamento'>
                 {departmentName || 'Sin departamento'}
               </Field>
-              <Field icon={IconUser} label='Correo del solicitante'>
+              <Field icon={IconUser} label='Correo del asignado'>
                 {text(draft.U_SEND_UserEmail)}
               </Field>
               <Field icon={IconCalendar} label='Fecha de contabilización'>

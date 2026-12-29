@@ -87,6 +87,7 @@ type PurchaseOrder = {
   departmentName?: string | null;
   department?: { source: 'synerlink' | 'sapsend'; id: number; name: string | null } | null;
   authorizers?: { id: string; name: string; email: string }[];
+  assignee?: { name: string | null; isCreator: boolean; status: 'none' | 'can-authorize' | 'without-permission' };
   hasOpenInvoice?: boolean;
   relatedInvoices?: RelatedInvoice[];
   relatedInvoicesError?: boolean;
@@ -181,6 +182,34 @@ function TotalRow({ label, value, strong }: { label: string; value: string; stro
   );
 }
 
+function AssigneeNotice({ assignee }: { assignee: PurchaseOrder['assignee'] }) {
+  if (!assignee) return null;
+  if (assignee.status === 'none') {
+    return (
+      <Alert color='yellow' title='La orden no tiene dueño'>
+        La factura queda sin una persona asignada. La tendrá que autorizar alguien del departamento que tenga el permiso.
+      </Alert>
+    );
+  }
+  return (
+    <Stack gap='xs'>
+      <Text size='sm'>
+        La factura queda asignada a <b>{assignee.name ?? 'el dueño de la orden'}</b>, dueño de la orden de compra.
+      </Text>
+      {assignee.isCreator ? (
+        <Alert color='yellow' title='La orden es tuya'>
+          No puedes autorizar una factura que tú creas. La tendrá que autorizar otra persona del departamento que tenga el
+          permiso, o puedes modificar el asignado después de crearla.
+        </Alert>
+      ) : assignee.status === 'without-permission' ? (
+        <Alert color='yellow' title='Esta persona no tiene autorización directa de facturas'>
+          La tendrá que autorizar alguien de su departamento que tenga el permiso.
+        </Alert>
+      ) : null}
+    </Stack>
+  );
+}
+
 function RelatedInvoicesModal({
   opened,
   invoices,
@@ -215,7 +244,7 @@ function RelatedInvoicesModal({
               <Table.Th w={100}>Documento</Table.Th>
               <Table.Th w={130}>Factura</Table.Th>
               <Table.Th w={190}>Estado</Table.Th>
-              <Table.Th>Solicitante</Table.Th>
+              <Table.Th>Asignada a</Table.Th>
               <Table.Th w={100}>Fecha</Table.Th>
               <Table.Th>Comentarios</Table.Th>
               <Table.Th w={130} ta='right'>
@@ -659,7 +688,10 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
                 <Text fw={700}>2. Número de la factura del proveedor</Text>
               </div>
               {order.department ? (
-                <InvoiceRecipients departmentName={order.department.name} recipients={order.authorizers ?? []} />
+                <Stack gap='xs'>
+                  <AssigneeNotice assignee={order.assignee} />
+                  <InvoiceRecipients departmentName={order.department.name} recipients={order.authorizers ?? []} />
+                </Stack>
               ) : (
                 <Alert color='red' title='La orden de compra no tiene departamento'>
                   La factura va al departamento de la orden, y esta no tiene uno. Pide a quien creó la orden que lo asigne.
@@ -767,11 +799,8 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
                     </ScrollArea>
                     {totalsPaper}
 
-                    <Text fw={700}>2. Confirma el departamento</Text>
-                    <Text size='sm' c='dimmed'>
-                      La factura va al departamento de la orden de compra. La podrán autorizar todos los autorizadores de ese
-                      departamento en el módulo de Autorizaciones.
-                    </Text>
+                    <Text fw={700}>2. Confirma quién autoriza</Text>
+                    <AssigneeNotice assignee={order.assignee} />
                     <InvoiceRecipients departmentName={order.department?.name ?? null} recipients={order.authorizers ?? []} />
                   </Stack>
                 </Grid.Col>

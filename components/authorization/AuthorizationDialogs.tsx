@@ -107,7 +107,15 @@ export function RejectDialog({
   onReason,
   error,
   onError,
-}: DialogProps & { reason: string; onReason: (reason: string) => void; error: boolean; onError: (error: boolean) => void }) {
+  maxLength,
+}: DialogProps & {
+  reason: string;
+  onReason: (reason: string) => void;
+  error: boolean;
+  onError: (error: boolean) => void;
+  /** Limit of the field that stores the reason, e.g. the SAP field of an invoice. */
+  maxLength?: number;
+}) {
   return (
     <Modal
         opened={opened}
@@ -174,6 +182,7 @@ export function RejectDialog({
             required
             minRows={3}
             autosize
+            maxLength={maxLength}
             value={reason}
             error={error ? 'El motivo es obligatorio' : undefined}
             onChange={(e) => {

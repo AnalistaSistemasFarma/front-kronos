@@ -2,13 +2,13 @@ import { randomUUID } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSessionUser } from '../../../../../lib/chat/http';
 import { getInvoicesCompany, loginCompany } from '../../../../../lib/invoices/access';
-import { listInvoiceAuthorizers, validateInvoiceAuthorizerChoice } from '../../../../../lib/invoices/authorization';
+import { invoiceAuthorizerEmails, validateInvoiceAuthorizerChoice } from '../../../../../lib/invoices/authorization';
 import {
-  creatorHeader,
+  assigneeHeader,
   invoiceNumberError,
   invoicePdfError,
   notifyInvoiceAuthorizers,
-  readInvoiceSeries,
+  readInvoiceConfig,
   recordInvoiceDraft,
   SAPSEND_AUTHORIZERS,
   SERIES_ERROR,
@@ -21,7 +21,9 @@ import {
   invoiceNumberLock,
   withInvoiceCreationLock,
 } from '../../../../../lib/invoices/creationGuards';
+import { assigneeIdError, hasAssigneeEmail, writableHeader } from '../../../../../lib/invoices/assigneeFields';
 import { duplicateMessage } from '../../../../../lib/invoices/duplicates';
+import { withWarehouse } from '../../../../../lib/invoices/warehouse';
 import { uniqueSapFilename } from '../../../../../lib/purchases/attachments';
 import { sanitizeLine, todayBogota } from '../../../../../lib/purchases/drafts';
 import { sapGet, sapLogout, sapPatch, sapPost, sapUploadFiles, SapError } from '../../../../../lib/sap/serviceLayer';
@@ -134,6 +136,7 @@ export async function POST(request: NextRequest) {
   );
   if (!choice.ok) return badRequest(choice.error);
   const department = choice.department;
+  const assignee = choice.authorizer;
 
   let sap;
   try {
@@ -158,13 +161,17 @@ export async function POST(request: NextRequest) {
     if (supplier.CardType !== 'cSupplier') return badRequest('El socio de negocio elegido no es un proveedor.');
     if (supplier.Frozen === 'tYES') return badRequest('El proveedor está inactivo en SAP.');
 
+    const withEmail = await hasAssigneeEmail(sap);
+    const idError = assigneeIdError(assignee, withEmail);
+    if (idError) return badRequest(`${idError} No se creó nada.`);
+
     const sapSession = sap;
     return await withInvoiceCreationLock([invoiceNumberLock(companyId, supplier.CardCode, invoiceNumber)], async () => {
       const duplicate = await findDuplicateInvoice(sapSession, supplier.CardCode, invoiceNumber);
       if (duplicate) return NextResponse.json({ error: duplicateMessage(invoiceNumber, duplicate) }, { status: 409 });
 
-      const seriesRead = await readInvoiceSeries(companyId);
-      if (!seriesRead.ok) return NextResponse.json({ error: SERIES_ERROR }, { status: 500 });
+      const config = await readInvoiceConfig(companyId);
+      if (!config.ok) return NextResponse.json({ error: SERIES_ERROR }, { status: 500 });
 
       let invoiceLink: string | null = null;
       try {
@@ -204,14 +211,14 @@ export async function POST(request: NextRequest) {
         Comments: comments,
         U_SEND_InterComments: comments,
         JournalMemo: comments.slice(0, 50),
-        ...(await creatorHeader(companyId, user, department)),
+        ...writableHeader(assigneeHeader(department, assignee), withEmail),
         NumAtCard: invoiceNumber,
         U_link_factura: invoiceLink ?? undefined, // english-check-ignore: SAP field name
         AttachmentEntry: attachmentEntry,
         DiscountPercent: 0,
         U_Autorizadores: SAPSEND_AUTHORIZERS, // english-check-ignore: SAP field name
-        ...(seriesRead.series != null ? { Series: seriesRead.series } : {}),
-        DocumentLines: lines,
+        ...(config.series != null ? { Series: config.series } : {}),
+        DocumentLines: withWarehouse(lines, config.warehouse),
       };
 
       let draft: { DocEntry: number; DocTotal?: number };
@@ -238,7 +245,7 @@ export async function POST(request: NextRequest) {
 
       await recordInvoiceDraft(companyId, draft.DocEntry, user.id, department);
       notifyInvoiceAuthorizers(
-        listInvoiceAuthorizers(companyId, department).then((list) => list.map((a) => a.email)),
+        await invoiceAuthorizerEmails(companyId, department, assignee),
         {
           companyId,
           docEntry: draft.DocEntry,
