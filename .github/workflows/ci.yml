@@ -733,6 +733,8 @@ jobs:
           echo "UPDATE dbo.chat_project_event SET detail = N'alterado';" > /tmp/cronograma-alterar.sql
           if npx prisma db execute --schema prisma/schema.prisma --file /tmp/cronograma-alterar.sql; then echo "La auditoría del cronograma debió negarse a cambiar"; exit 1; fi
           if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-10-18-proyectos-cronograma-PROD.sql; then echo "El script de PROD del cronograma debió negarse en kronos_ci"; exit 1; fi
+          # File organization proposals (2026-12-22): the integration tests below need the wider CHECK. The round trip runs after them.
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-22-file-organization-proposals-TEST.sql
           # Equipo de subagentes de Proyectos (F2, 2026-10-18): migración y PRUEBAS dos veces (idempotencia), CHECKs, slug único entre los vivos, trigger de auditoría inmutable y PROD que se niega.
           npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261018220000_proyectos_equipo_subagentes/migration.sql
           npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261018220000_proyectos_equipo_subagentes/migration.sql
@@ -1269,6 +1271,16 @@ jobs:
           echo "IF OBJECT_ID(N'dbo.chat_project_logo', N'U') IS NULL OR OBJECT_ID(N'dbo.chat_project_logo_project_fkey', N'F') IS NULL OR OBJECT_ID(N'dbo.chat_project_logo_size_ck', N'C') IS NULL OR OBJECT_ID(N'dbo.chat_project_logo_content_type_ck', N'C') IS NULL THROW 50000, N'The project logo TEST script did not leave the table, FK and checks.', 1;" > /tmp/logo-ok.sql
           npx prisma db execute --schema prisma/schema.prisma --file /tmp/logo-ok.sql
           if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-03-project-logo-PROD.sql; then echo "The PROD project logo script should have refused on kronos_ci"; exit 1; fi
+          # File organization proposals (2026-12-22): TEST twice (idempotent), rollback, TEST again, the wider CHECK, and PROD refusing on kronos_ci.
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-22-file-organization-proposals-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-22-file-organization-proposals-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-22-file-organization-proposals-rollback.sql
+          echo "IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.chat_project_proposal') AND definition LIKE N'%files[_]organize%') THROW 50000, N'The file proposals rollback did not narrow the CHECK.', 1;" > /tmp/file-proposals-gone.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/file-proposals-gone.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-22-file-organization-proposals-TEST.sql
+          echo "IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.chat_project_proposal') AND definition LIKE N'%files[_]organize%' AND is_not_trusted = 0) THROW 50000, N'The file proposals TEST script did not leave a trusted CHECK.', 1;" > /tmp/file-proposals-ok.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/file-proposals-ok.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-22-file-organization-proposals-PROD.sql; then echo "The PROD file proposals script should have refused on kronos_ci"; exit 1; fi
           # Project schedule (2026-12-10): TEST script and backfill twice (idempotent), columns + checks, a project
           # without dates gets suggested ones, rollback and re-apply, and both PROD scripts refusing on kronos_ci.
           npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-10-project-schedule-TEST.sql

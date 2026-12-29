@@ -792,7 +792,7 @@ export function useChatConversation(
 
         if (!res.ok) {
           const payload = (await res.json().catch(() => null)) as { error?: string } | null;
-          // Un 413 de IIS (adjuntos que pasan de 30.000.000 bytes) llega en HTML, sin JSON.
+          // A 413 from the proxy arrives as HTML, without JSON.
           setError(
             payload?.error ??
               (files.length > 0 ? proxyUploadErrorMessage(res.status) : null) ??

@@ -98,3 +98,11 @@ test('mentions between assistants: @ by default and always in ASD-STE100; @perso
   const mesa = lineasMultiagente({ conversation: { history: [], agentMentions: false } }, 'Orus', './h').join('\n');
   assert.doesNotMatch(mesa, /ASD-STE100|PERSONAS/);
 });
+
+test('openclaw: the turn header carries the SQL safety rule (2026-11-25)', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'hilos-regla-sql-'));
+  const rutas = rutasDelHilo(dir, 7, 40);
+  const e = textoEncabezadoOpenclaw({ agente: 'Duo', contexto: invitado, rutas, idConversation: 40, topeMs: 3_600_000 });
+  assert.match(e, /REGLA SQL/);
+  assert.match(e, /COMMIT o ROLLBACK en el MISMO lote/);
+});
