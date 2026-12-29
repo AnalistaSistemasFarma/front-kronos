@@ -18,16 +18,19 @@ export function normalizeDepartmentId(value: unknown): number | null {
 
 /**
  * U_SL_Dep with a value: a SynerLink department, compared with the departments of the user.
- * U_SL_Dep empty: U_SEND_Dep, a department of the fixed SAPSEND table.
+ * U_SL_Dep empty: U_SEND_Dep, a department of the fixed SAPSEND table of the company.
  */
-export function resolveInvoiceDepartment(draft: { U_SL_Dep?: unknown; U_SEND_Dep?: unknown }): InvoiceDepartment | null {
+export function resolveInvoiceDepartment(
+  draft: { U_SL_Dep?: unknown; U_SEND_Dep?: unknown },
+  companyId: number
+): InvoiceDepartment | null {
   if (String(draft.U_SL_Dep ?? '').trim() !== '') {
     const synerlink = normalizeDepartmentId(draft.U_SL_Dep);
     return synerlink != null ? { source: 'synerlink', id: synerlink } : null;
   }
 
   const sapsend = normalizeDepartmentId(draft.U_SEND_Dep);
-  if (sapsend != null && isSapsendDepartment(sapsend)) return { source: 'sapsend', id: sapsend };
+  if (sapsend != null && isSapsendDepartment(sapsend, companyId)) return { source: 'sapsend', id: sapsend };
 
   return null;
 }
@@ -42,12 +45,12 @@ export function departmentHeader(department: InvoiceDepartment): { U_SL_Dep: str
   return department.source === 'synerlink' ? { U_SL_Dep: String(department.id) } : { U_SEND_Dep: String(department.id) };
 }
 
-export function parseDepartmentFilter(value: unknown): InvoiceDepartment | null {
+export function parseDepartmentFilter(value: unknown, companyId: number): InvoiceDepartment | null {
   const match = /^(synerlink|sapsend):(\d+)$/.exec(String(value ?? '').trim());
   if (!match) return null;
   const id = normalizeDepartmentId(match[2]);
   if (id == null) return null;
-  if (match[1] === 'sapsend') return isSapsendDepartment(id) ? { source: 'sapsend', id } : null;
+  if (match[1] === 'sapsend') return isSapsendDepartment(id, companyId) ? { source: 'sapsend', id } : null;
   return { source: 'synerlink', id };
 }
 

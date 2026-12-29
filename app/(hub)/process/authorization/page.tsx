@@ -180,6 +180,9 @@ const DATE_CELL_FORMAT: Intl.DateTimeFormatOptions = {
 /** SAP gives the creation day of a draft, without time. */
 const DAY_CELL_FORMAT: Intl.DateTimeFormatOptions = { day: '2-digit', month: '2-digit', year: 'numeric' };
 
+/** Pending and not an invoice created by the user, which another person has to authorize. */
+const canDecideRow = (row: AuthorizationRequest) => row.status === 'pendiente' && !row.invoice?.own;
+
 const rowReference = (row: AuthorizationRequest) =>
   row.invoice ? `Factura · borrador #${row.invoice.docEntry}` : `Solicitud #${row.id_request_general}`;
 
@@ -790,7 +793,7 @@ function AuthorizationBoard() {
 
     // "Select all" only marks what is visible (the current page), not the other pages.
     const selectableRequests = useMemo(
-        () => pagedIndexed.filter(({ req: r }) => r.status === 'pendiente').map(({ req }) => req),
+        () => pagedIndexed.filter(({ req: r }) => canDecideRow(r)).map(({ req }) => req),
         [pagedIndexed]
     );
 
@@ -1452,7 +1455,7 @@ function AuthorizationBoard() {
             arrivedFormatted,
             resolvedFormatted,
         } = item;
-        const isPending = req.status === 'pendiente';
+        const isPending = canDecideRow(req);
         const isLinked = isFirma || isReview;
         const isSelected = selectedIds.has(req.id);
         const recent = recentOutcomes[req.id];
@@ -1638,7 +1641,7 @@ function AuthorizationBoard() {
             arrivedFormatted,
             resolvedFormatted,
         } = item;
-        const isPending = req.status === 'pendiente';
+        const isPending = canDecideRow(req);
         const isLinked = isFirma || isReview;
         const isSelected = selectedIds.has(req.id);
         const recent = recentOutcomes[req.id];

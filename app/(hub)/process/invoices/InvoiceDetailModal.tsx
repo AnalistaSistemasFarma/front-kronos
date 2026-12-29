@@ -31,6 +31,7 @@ import {
   IconFileInvoice,
   IconHash,
   IconPaperclip,
+  IconSend,
   IconSitemap,
   IconUser,
 } from '@tabler/icons-react';
@@ -327,6 +328,7 @@ export default function InvoiceDetailModal({
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [version, setVersion] = useState(0);
+  const [resending, setResending] = useState(false);
   const cancelEditing = useCallback(() => setEditing(false), []);
 
   useEffect(() => {
@@ -360,6 +362,28 @@ export default function InvoiceDetailModal({
     target
       ? `/api/invoices?companyId=${target.companyId}&docEntry=${target.docEntry}&line=${line}${download ? '&download=1' : ''}`
       : '#';
+
+  const resend = async () => {
+    if (!target) return;
+    setResending(true);
+    try {
+      const res = await fetch('/api/invoices/resend', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(target),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'No se pudo enviar de nuevo la factura');
+      toast.success('Factura enviada de nuevo a aprobar');
+      if (data.attachmentCleared) toast(ATTACHMENT_CLEARED);
+      setVersion((v) => v + 1);
+      onChanged?.();
+    } catch (e) {
+      toast.error((e as Error).message, { duration: 8000 });
+    } finally {
+      setResending(false);
+    }
+  };
 
   const lines = draft?.DocumentLines ?? [];
   const columns = LINE_COLUMNS.filter((c) => !c.optional || lines.some((l) => text(c.render(l)).trim() !== ''));
@@ -429,6 +453,11 @@ export default function InvoiceDetailModal({
                 </Text>
               </Stack>
               <Group gap='xs'>
+                {text(draft.U_SEND_State).trim() === 'NAD' ? (
+                  <Button radius='xl' leftSection={<IconSend size={16} />} loading={resending} disabled={editing} onClick={() => void resend()}>
+                    Enviar de nuevo a aprobar
+                  </Button>
+                ) : null}
                 {invoiceLink ? (
                   <Button
                     component='a'

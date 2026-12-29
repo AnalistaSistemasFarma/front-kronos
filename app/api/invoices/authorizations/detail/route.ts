@@ -75,7 +75,7 @@ export async function GET(request: NextRequest) {
         });
       }
 
-      const names = await invoiceDepartmentNames([access.department]);
+      const names = await invoiceDepartmentNames([access.department], companyId);
       const company = await prisma.company.findUnique({ where: { id_company: companyId }, select: { company: true } });
       const lines = ((draft.DocumentLines as Record<string, unknown>[] | undefined) ?? []).map((l) => ({
         lineNum: Number(l.LineNum),

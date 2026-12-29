@@ -14,7 +14,7 @@ import {
   readOrderDrafts,
   withInvoiceCreationLock,
 } from '../../../../lib/invoices/creationGuards';
-import { isAttachmentRefusal } from '../../../../lib/invoices/draftPatch';
+import { createInvoiceDraft, CreatorRecordError, invoiceSapError, recordCreatorOrUndo } from '../../../../lib/invoices/draftCreate';
 import { duplicateMessage } from '../../../../lib/invoices/duplicates';
 import {
   pendingByLine,
@@ -28,13 +28,12 @@ import {
   invoicePdfError,
   notifyInvoiceAuthorizers,
   readInvoiceConfig,
-  recordInvoiceDraft,
   SAPSEND_AUTHORIZERS,
   SERIES_ERROR,
   uploadInvoicePdfs,
 } from '../../../../lib/invoices/drafts';
 import { todayBogota } from '../../../../lib/purchases/drafts';
-import { sapGet, sapLogout, sapPost, SapError } from '../../../../lib/sap/serviceLayer';
+import { sapGet, sapLogout, SapError } from '../../../../lib/sap/serviceLayer';
 
 const PURCHASE_ORDER_OBJECT = 22;
 
@@ -135,7 +134,7 @@ export async function POST(request: NextRequest) {
     if (order.DocumentStatus && order.DocumentStatus !== 'bost_Open') {
       return badRequest('La orden de compra ya está cerrada.');
     }
-    const department = resolveInvoiceDepartment(order);
+    const department = resolveInvoiceDepartment(order, companyId);
     if (!department) return badRequest('La orden de compra no tiene departamento. No se creó nada.');
 
     const notPositive = lines.find((l) => !(l.quantity > 0));
@@ -243,21 +242,9 @@ export async function POST(request: NextRequest) {
           })),
         };
 
-        let draft: { DocEntry: number; DocTotal?: number };
-        try {
-          draft = await sapPost<{ DocEntry: number; DocTotal?: number }>(sapSession, 'Drafts', payload);
-        } catch (error) {
-          const aboutAttachment = error instanceof SapError && (isAttachmentRefusal(error) || /attach/i.test(error.message));
-          if (!aboutAttachment || payload.AttachmentEntry == null) throw error;
-          console.warn(
-            `Invoices: SAP refused AttachmentEntry ${String(payload.AttachmentEntry)}; retrying without it.`,
-            error.message
-          );
-          delete payload.AttachmentEntry;
-          draft = await sapPost<{ DocEntry: number; DocTotal?: number }>(sapSession, 'Drafts', payload);
-        }
+        const draft = await createInvoiceDraft(sapSession, payload);
 
-        await recordInvoiceDraft(companyId, draft.DocEntry, user.id, department);
+        await recordCreatorOrUndo(sapSession, companyId, draft.DocEntry, user.id, department);
         notifyInvoiceAuthorizers(
           await invoiceAuthorizerEmails(companyId, department, assignee),
           {
@@ -278,10 +265,11 @@ export async function POST(request: NextRequest) {
     if (error instanceof InvoiceLockError) {
       return NextResponse.json({ error: error.message }, { status: error.busy ? 409 : 503 });
     }
+    if (error instanceof CreatorRecordError) return NextResponse.json({ error: error.message }, { status: 500 });
     if (error instanceof DuplicateCheckError) return NextResponse.json({ error: error.message }, { status: 502 });
     if (error instanceof SapError) {
       console.error('SAP error creating a supplier invoice:', error.message);
-      return NextResponse.json({ error: error.friendly || error.message }, { status: 502 });
+      return NextResponse.json({ error: invoiceSapError(error) }, { status: 502 });
     }
     console.error('Error creating a supplier invoice:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

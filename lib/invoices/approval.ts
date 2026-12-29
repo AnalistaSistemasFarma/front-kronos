@@ -17,6 +17,11 @@ export function approvalTrace(person: string, comment: string, at: Date = new Da
   return `${date} ${time} ${name}: ${note}`.slice(0, INVOICE_TRACE_MAX);
 }
 
+/** Who did not authorize, when and why, in the format of the approvals. */
+export function rejectionTrace(person: string, reason: string, at: Date = new Date()): string {
+  return approvalTrace(person, rejectionReason(reason), at);
+}
+
 export function rejectionReason(reason: string): string {
   return reason.replace(/\s+/g, ' ').trim().slice(0, INVOICE_TRACE_MAX);
 }

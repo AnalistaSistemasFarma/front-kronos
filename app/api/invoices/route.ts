@@ -2,7 +2,7 @@ import { getServerSession } from 'next-auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { authOptions } from '../auth/[...nextauth]/route';
 import { attachmentName, getInvoicesAccess, isCompanyReady, loginCompany, odataLiteral } from '../../../lib/invoices/access';
-import { SAPSEND_DEPARTMENTS_BY_NAME } from '../../../lib/sapsend/departments';
+import { sapsendDepartmentsByName } from '../../../lib/sapsend/departments';
 import { departmentKey, getInvoiceCreator, invoiceCreators, invoiceDepartmentNames } from '../../../lib/invoices/authorization';
 import {
   departmentFilterClause,
@@ -110,7 +110,7 @@ function buildFilter(filters: InvoiceFilters, department: InvoiceDepartment | nu
   return clauses.join(' and ');
 }
 
-async function departmentOptions() {
+async function departmentOptions(companyId: number) {
   const synerlink = await prisma.department.findMany({
     select: { id_department: true, department: true },
     orderBy: { department: 'asc' },
@@ -122,14 +122,14 @@ async function departmentOptions() {
     },
     {
       group: 'SAPSEND',
-      items: SAPSEND_DEPARTMENTS_BY_NAME.map((d) => ({ value: `sapsend:${d.id}`, label: d.name })),
+      items: sapsendDepartmentsByName(companyId).map((d) => ({ value: `sapsend:${d.id}`, label: d.name })),
     },
   ];
 }
 
-async function detailDepartment(invoice: Record<string, unknown>) {
-  const department = resolveInvoiceDepartment(invoice);
-  const names = await invoiceDepartmentNames([department]);
+async function detailDepartment(invoice: Record<string, unknown>, companyId: number) {
+  const department = resolveInvoiceDepartment(invoice, companyId);
+  const names = await invoiceDepartmentNames([department], companyId);
   return { departmentKey: departmentKey(department) || null, departmentName: names.get(departmentKey(department)) ?? null };
 }
 
@@ -174,10 +174,6 @@ export async function POST(request: NextRequest) {
     const body: ListRequestBody = await request.json().catch(() => ({}));
     const filters = body.filters ?? {};
     const page = Math.max(0, Math.floor(Number(body.page) || 0));
-    const departmentFilter = filters.department?.trim() ? parseDepartmentFilter(filters.department) : null;
-    if (filters.department?.trim() && !departmentFilter) {
-      return NextResponse.json({ error: 'Filtro de departamento inválido' }, { status: 400 });
-    }
 
     const access = (await getInvoicesAccess(session.user.email)).filter(isCompanyReady);
     companies = access.map((a) => ({ idCompany: a.idCompany, companyName: a.companyName }));
@@ -191,15 +187,21 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ companyId: null, companies, rows: [], hasMore: false });
     }
 
+    // The SAPSEND departments change with the company: a filter that does not exist in this one matches nothing.
+    const departmentFilter = filters.department?.trim() ? parseDepartmentFilter(filters.department, company.idCompany) : null;
+    if (filters.department?.trim() && !departmentFilter) {
+      return NextResponse.json({ error: 'Ese departamento no existe en esta empresa', companies, companyId: company.idCompany }, { status: 400 });
+    }
+
     failedCompany = { idCompany: company.idCompany, companyName: company.companyName };
     const sap = await loginCompany(company);
 
     try {
       const filter = buildFilter(filters, departmentFilter, filters.state);
       const tagAll = async (rows: Record<string, unknown>[]) => {
-        const departments = rows.map(resolveInvoiceDepartment);
+        const departments = rows.map((row) => resolveInvoiceDepartment(row, company.idCompany));
         const [names, creators] = await Promise.all([
-          invoiceDepartmentNames(departments),
+          invoiceDepartmentNames(departments, company.idCompany),
           invoiceCreators(company.idCompany, rows.map((row) => Number(row.DocEntry))),
         ]);
         return rows.map((row, i) => ({
@@ -240,7 +242,7 @@ export async function POST(request: NextRequest) {
         rows: await tagAll(rows),
         hasMore: rows.length >= PAGE_SIZE,
         counts,
-        departments: body.withCounts ? await departmentOptions() : undefined,
+        departments: body.withCounts ? await departmentOptions(company.idCompany) : undefined,
       });
     } finally {
       await sapLogout(sap);
@@ -342,7 +344,7 @@ export async function GET(request: NextRequest) {
             companyId: company.idCompany,
             companyName: company.companyName,
             createdByName: (await getInvoiceCreator(company.idCompany, docEntry))?.name ?? null,
-            ...(await detailDepartment(invoice)),
+            ...(await detailDepartment(invoice, company.idCompany)),
           },
           attachments,
         },

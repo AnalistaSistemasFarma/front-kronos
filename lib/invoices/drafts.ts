@@ -102,9 +102,17 @@ export function notifyInvoiceAuthorizers(
   );
 }
 
-/** U_SEND_User* hold the person who authorizes, as in SAPSEND. The creator is kept in supplier_invoice_draft. */
-export function assigneeHeader(department: InvoiceDepartment, assignee: InvoiceAssignee): Record<string, unknown> {
+/**
+ * U_SEND_User* hold the person who authorizes, as in SAPSEND. The creator is kept in supplier_invoice_draft.
+ * sapsendDepartmentId: department of the person in SAPSEND, so the invoice also shows there; U_SL_Dep still rules here.
+ */
+export function assigneeHeader(
+  department: InvoiceDepartment,
+  assignee: InvoiceAssignee,
+  sapsendDepartmentId: number | null = null
+): Record<string, unknown> {
   return {
+    ...(sapsendDepartmentId != null ? { U_SEND_Dep: String(sapsendDepartmentId) } : {}),
     ...departmentHeader(department),
     ...(assignee.name ? { U_SEND_UserName: assignee.name, RequesterName: assignee.name } : {}),
     ...(assignee.email ? { U_SEND_UserEmail: assignee.email } : {}),
@@ -112,23 +120,17 @@ export function assigneeHeader(department: InvoiceDepartment, assignee: InvoiceA
   };
 }
 
+/** Throws when it cannot be stored: see recordCreatorOrUndo. */
 export async function recordInvoiceDraft(
   companyId: number,
   docEntry: number,
   userId: string,
   department: InvoiceDepartment
 ): Promise<void> {
-  try {
-    await prisma.supplierInvoiceDraft.create({
-      data: {
-        company_id: companyId,
-        draft_doc_entry: docEntry,
-        created_by: userId,
-        department_id: department.id,
-        department_source: department.source,
-      },
-    });
-  } catch (error) {
-    console.error(`Invoices: cannot record the creator of draft ${docEntry} (company ${companyId}). Was the 2026-12-22 script run?`, error);
-  }
+  const key = { company_id: companyId, draft_doc_entry: docEntry };
+  await prisma.supplierInvoiceDraft.upsert({
+    where: { company_id_draft_doc_entry: key },
+    create: { ...key, created_by: userId, department_id: department.id, department_source: department.source },
+    update: { created_by: userId, department_id: department.id, department_source: department.source },
+  });
 }

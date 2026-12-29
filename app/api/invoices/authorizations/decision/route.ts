@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSessionUser } from '../../../../../lib/chat/http';
-import { approvalTrace, rejectionReason } from '../../../../../lib/invoices/approval';
+import { approvalTrace, rejectionReason, rejectionTrace } from '../../../../../lib/invoices/approval';
 import {
   checkInvoiceAccess,
   getInvoiceCompanyScope,
   invoiceCompanySap,
   PENDING_STATE,
 } from '../../../../../lib/invoices/authorization';
+import { invoiceSapError } from '../../../../../lib/invoices/draftCreate';
 import { patchInvoiceDraft } from '../../../../../lib/invoices/draftPatch';
 import { formatMoney } from '../../../../../lib/invoices/drafts';
 import { createAndSendNotifications } from '../../../../../lib/notifications.js';
@@ -83,7 +84,7 @@ export async function POST(request: NextRequest) {
     const patch =
       action === 'authorize'
         ? { U_SEND_State: 'A', U_SEND_Transability: approvalTrace(name, comment) }
-        : { U_SEND_State: 'NAD', U_Motivo_Can_Solicitud: rejectionReason(comment) }; // english-check-ignore: SAP field name
+        : { U_SEND_State: 'NAD', U_Motivo_Can_Solicitud: rejectionTrace(name, comment) }; // english-check-ignore: SAP field name
 
     let attachmentCleared = false;
     try {
@@ -117,7 +118,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (error instanceof SapError) {
       console.error('SAP error deciding a supplier invoice:', error.message);
-      return NextResponse.json({ error: `${error.friendly || error.message} No se cambió nada.` }, { status: 502 });
+      return NextResponse.json({ error: `${invoiceSapError(error)} No se cambió nada.` }, { status: 502 });
     }
     console.error('Error deciding a supplier invoice:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

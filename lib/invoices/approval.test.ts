@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseInvoiceApproval } from '../data-catalog/purchase-cycle';
-import { approvalTrace, INVOICE_TRACE_MAX, rejectionReason } from './approval';
+import { approvalTrace, INVOICE_TRACE_MAX, rejectionReason, rejectionTrace } from './approval';
 
 describe('approvalTrace', () => {
   it('writes the SAPSEND format in Bogota time (afternoon)', () => {
@@ -30,6 +30,12 @@ describe('approvalTrace', () => {
 });
 
 describe('rejectionReason', () => {
+  it('keeps who, when and why in one text of the field size', () => {
+    const at = new Date('2026-12-03T14:00:00Z');
+    expect(rejectionTrace('Ana', ' falta\n soporte ', at)).toBe('2026-12-03 9:00:00 a.m. Ana: falta soporte');
+    expect(rejectionTrace('Ana', 'y'.repeat(300), at).length).toBe(INVOICE_TRACE_MAX);
+  });
+
   it('is single line and cut to the field size', () => {
     expect(rejectionReason('  falta\n soporte ')).toBe('falta soporte');
     expect(rejectionReason('y'.repeat(300)).length).toBe(INVOICE_TRACE_MAX);

@@ -272,7 +272,7 @@ export default function InvoiceAuthorizationModal({
             </Alert>
           ) : null}
           {rejectionReason ? (
-            <Alert color='red' variant='light' radius='md' title='Motivo de no autorización'>
+            <Alert color='red' variant='light' radius='md' title={inv.state === 'LA' ? 'Antes no se autorizó por este motivo' : 'Motivo de no autorización'}>
               <Text size='sm' style={{ whiteSpace: 'pre-wrap' }}>
                 {rejectionReason}
               </Text>
