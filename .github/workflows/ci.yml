@@ -234,7 +234,7 @@ jobs:
           retention-days: 3
 
   front-e2e:
-    name: Front — build and e2e (shard ${{ matrix.shard }}/${{ needs.cambios.outputs.e2e_total || 7 }})
+    name: Front — build and e2e (shard ${{ matrix.shard }}/${{ needs.cambios.outputs.e2e_total || 10 }})
     needs: cambios
     # The plan only ever makes the suite smaller; if it failed, everything runs.
     if: ${{ !cancelled() && inputs.only != 'integration' && !(github.event_name == 'push' && needs.cambios.outputs.verified == 'true') }}
@@ -250,7 +250,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.cambios.outputs.e2e_shards || '[1, 2, 3, 4, 5, 6, 7]') }}
+        shard: ${{ fromJSON(needs.cambios.outputs.e2e_shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]') }}
     steps:
       - name: Checkout
         id: checkout
@@ -265,28 +265,17 @@ jobs:
       - name: Set up front dependencies
         uses: ./.github/actions/setup-front
 
-      - name: Restore the e2e browser
-        id: browser
-        if: needs.cambios.outputs.e2e_run != 'false'
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-chromium-${{ hashFiles('package-lock.json') }}
-
-      - name: Install browser for e2e (Playwright)
-        if: needs.cambios.outputs.e2e_run != 'false' && steps.browser.outputs.cache-hit != 'true'
-        # No --with-deps: the ubuntu-latest image already has the system libraries of Chromium.
-        run: npx playwright install chromium
-
       # No .next/cache here: measured on 2026-12-15, `next build --turbopack`
       # (Next 15.5) does not reuse it, the build took the same with it warm. The
       # persistent cache of Turbopack only exists in canary versions of 15.5.
       # Every shard builds; the first one that finishes shares it with the others.
+      # The browser downloads at the same time (7 to 10 s, so a cache of 270 MB saves nothing).
       - name: Build (next build)
         id: build
         env:
           GH_TOKEN: ${{ github.token }}
-          SHARDS: ${{ needs.cambios.outputs.e2e_total || 7 }}
+          SHARDS: ${{ needs.cambios.outputs.e2e_total || 10 }}
+          BROWSER: ${{ needs.cambios.outputs.e2e_run != 'false' }}
         run: bash scripts/ci/shared-build.sh
 
       - name: Share the build with the other shards
@@ -321,7 +310,7 @@ jobs:
           # Not GROUPS: that name is reserved in bash.
           E2E_GROUPS: ${{ needs.cambios.outputs.e2e_groups }}
           SHARD: ${{ matrix.shard }}
-          TOTAL: ${{ needs.cambios.outputs.e2e_total || 7 }}
+          TOTAL: ${{ needs.cambios.outputs.e2e_total || 10 }}
         run: |
           mine=$(jq -r --arg shard "$SHARD" '.[$shard] // ""' <<< "${E2E_GROUPS:-null}" || true)
           # One worker per processor of the runner.

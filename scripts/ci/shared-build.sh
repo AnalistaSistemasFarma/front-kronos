@@ -17,6 +17,15 @@ dir="$RUNNER_TEMP/shared-build"
 mkdir -p "$dir"
 
 start=$(date +%s)
+browser=
+if [ "${BROWSER:-false}" = true ]; then
+  # No --with-deps: the runner image already has the system libraries of Chromium.
+  npx playwright install chromium > "$dir/browser.log" 2>&1 &
+  browser=$!
+fi
+browser_ready() {
+  [ -z "$browser" ] || wait "$browser" || npx playwright install chromium
+}
 setsid npm run build &
 build=$!
 
@@ -41,7 +50,8 @@ while kill -0 "$build" 2> /dev/null; do
     wait "$build" 2> /dev/null
     rm -rf .next && mv "$dir/incoming/.next" .next || exit 1
     echo "Used the build of another shard after $(($(date +%s) - start)) s"
-    exit 0
+    browser_ready
+    exit $?
   fi
   sleep 4
 done
@@ -51,4 +61,4 @@ echo "Own build finished after $(($(date +%s) - start)) s"
 if [ "${SHARDS:-1}" -gt 1 ] && tar -I 'zstd -T0 -3' --exclude=.next/cache -cf "$dir/next.tar.zst" .next; then
   echo "packed=true" >> "$GITHUB_OUTPUT"
 fi
-exit 0
+browser_ready

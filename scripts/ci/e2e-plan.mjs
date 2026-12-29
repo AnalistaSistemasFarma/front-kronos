@@ -19,9 +19,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const FULL_SHARDS = 7;
-// Seconds of test work in one shard; the full suite was about 1,500 when it was measured.
-const WORK_PER_SHARD = 220;
+export const FULL_SHARDS = 10;
+// Seconds of test work in one shard; the full suite is about 2,500 with four workers.
+const WORK_PER_SHARD = 250;
 
 const IGNORED = [
   /^(docs|mcp|puente-hilos|analytics|deploy|emails|prisma\/manual|scripts\/(preview|bluegreen|sgc|evidencia|geoip)|tests|\.claude|\.agents|\.vscode)\//,

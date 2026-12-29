@@ -73,7 +73,7 @@ describe('spread by duration', () => {
   });
   it('gives Playwright a filter that matches only that file', () => {
     // Playwright reads each argument as a regular expression against the absolute path.
-    for (const spec of all) expect(all.filter((f) => new RegExp(spec, 'i').test(`/repo/${f}`))).toEqual([spec]);
+    for (const spec of all) expect(all.filter((f: string) => new RegExp(spec, 'i').test(`/repo/${f}`))).toEqual([spec]);
   });
   it('balances the work and still places specs that were never measured', () => {
     const work = split(spread(all, FULL_SHARDS, durations)).map((g) => g.reduce((sum, s) => sum + ((durations as Record<string, number>)[s] ?? 0), 0));
