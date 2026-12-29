@@ -44,6 +44,7 @@ import {
   IconUsersGroup,
   IconMessageCircle,
   IconPhoto,
+  IconPinFilled,
   IconX,
   IconDots,
 } from '@tabler/icons-react';
@@ -62,7 +63,7 @@ import {
 import { ChatNudgeButton, ChatNudgeMenu } from './ChatNudgeControls';
 import ChatSoundMenu from './ChatSoundMenu';
 import ChatPhoneActions from './ChatPhoneActions';
-import ChatPhoneList from './ChatPhoneList';
+import ChatPhoneList, { type ChatRowOptions } from './ChatPhoneList';
 import { useChatPins } from './useChatPins';
 
 /*
@@ -142,6 +143,14 @@ type Seleccion =
   | { tipo: 'persona'; id: number }
   | null;
 
+/** Added to the row label, which replaces its content for screen readers. */
+const PINNED_LABEL = ', anclado';
+
+/** Pin next to the date, for a pinned chat outside the «Anclados» section. */
+function RowPin() {
+  return <IconPinFilled size={14} aria-hidden className='chat-text-muted' style={{ flexShrink: 0, marginLeft: 'auto', alignSelf: 'center' }} data-testid='chat-row-pin' />;
+}
+
 function AgentCard({
   agent,
   unread,
@@ -155,6 +164,8 @@ function AgentCard({
   onPrecargar,
   status,
   previewPendiente = false,
+  pinIcon = false,
+  showCompany = false,
 }: {
   agent: ChatAgentDto;
   unread: number;
@@ -174,7 +185,7 @@ function AgentCard({
   onSelect: () => void;
   onPrecargar?: () => void;
   status: Parameters<typeof describeAgentStatus>[0];
-}) {
+} & ChatRowOptions) {
   return (
     <UnstyledButton
       onClick={onSelect}
@@ -188,7 +199,7 @@ function AgentCard({
       ]
         .filter(Boolean)
         .join(' ')}
-      aria-label={`Abrir el chat con ${agent.displayName}`}
+      aria-label={`Abrir el chat con ${agent.displayName}${pinIcon ? PINNED_LABEL : ''}`}
     >
       <Group gap='sm' wrap='nowrap' align='flex-start' className='chat-agent-card__fila'>
         <AgentAvatar
@@ -208,6 +219,7 @@ function AgentCard({
             <Text size='sm' fw={600} lineClamp={1} className='chat-agent-card__nombre'>
               {agent.displayName}
             </Text>
+            {pinIcon && <RowPin />}
             {lastAt && (
               <Text size='xs' className='chat-text-muted chat-agent-card__hora' style={{ flexShrink: 0 }}>
                 {phone ? formatChatListDate(lastAt) : formatChatTime(lastAt)}
@@ -219,7 +231,7 @@ function AgentCard({
           </Text>
           {!compact && phone && (
             <Text size='xs' className='chat-text-muted' lineClamp={1}>
-              {[statusLabel, agent.handle].filter(Boolean).join(' · ')}
+              {[statusLabel, showCompany && agent.companies.map((c) => c.companyName).join(', '), agent.handle].filter(Boolean).join(' · ')}
             </Text>
           )}
           {!compact && !phone && (
@@ -262,6 +274,7 @@ function GroupCard({
   compact,
   phone,
   onSelect,
+  pinIcon = false,
 }: {
   grupo: ChatConversationDto;
   selected: boolean;
@@ -269,7 +282,7 @@ function GroupCard({
   /** Phone list: short dates and plain status text. */
   phone: boolean;
   onSelect: () => void;
-}) {
+} & Pick<ChatRowOptions, 'pinIcon'>) {
   const agentes = (grupo.participants ?? []).filter((p) => p.kind === 'agent');
   const personas = (grupo.participants ?? []).filter((p) => p.kind === 'user');
   const trabajando = (grupo.agentStatuses ?? []).filter((s) => s.state !== 'idle');
@@ -285,7 +298,7 @@ function GroupCard({
       ]
         .filter(Boolean)
         .join(' ')}
-      aria-label={`Abrir el grupo ${grupo.title ?? ''}`}
+      aria-label={`Abrir el grupo ${grupo.title ?? ''}${pinIcon ? PINNED_LABEL : ''}`}
     >
       <Group gap='sm' wrap='nowrap' align='flex-start' className='chat-agent-card__fila'>
         <Box className='chat-grupo__icono' style={{ flexShrink: 0 }}>
@@ -302,6 +315,7 @@ function GroupCard({
             <Text size='sm' fw={600} lineClamp={1} className='chat-agent-card__nombre'>
               {grupo.title ?? 'Grupo'}
             </Text>
+            {pinIcon && <RowPin />}
             {grupo.lastMessageAt && (
               <Text size='xs' className='chat-text-muted chat-agent-card__hora' style={{ flexShrink: 0 }}>
                 {phone ? formatChatListDate(grupo.lastMessageAt) : formatChatTime(grupo.lastMessageAt)}
@@ -350,6 +364,7 @@ function PersonCard({
   compact,
   phone,
   onSelect,
+  pinIcon = false,
 }: {
   conversacion: ChatConversationDto;
   miId: string | undefined;
@@ -358,7 +373,7 @@ function PersonCard({
   /** Phone list: short dates and plain status text. */
   phone: boolean;
   onSelect: () => void;
-}) {
+} & Pick<ChatRowOptions, 'pinIcon'>) {
   const otra = otraPersona(conversacion, miId);
   const nombre = otra?.name ?? 'Persona';
 
@@ -373,7 +388,7 @@ function PersonCard({
       ]
         .filter(Boolean)
         .join(' ')}
-      aria-label={`Abrir la conversación con ${nombre}`}
+      aria-label={`Abrir la conversación con ${nombre}${pinIcon ? PINNED_LABEL : ''}`}
     >
       <Group gap='sm' wrap='nowrap' align='flex-start' className='chat-agent-card__fila'>
         <AgentAvatar
@@ -390,6 +405,7 @@ function PersonCard({
             <Text size='sm' fw={600} lineClamp={1} className='chat-agent-card__nombre'>
               {nombre}
             </Text>
+            {pinIcon && <RowPin />}
             {conversacion.lastMessageAt && (
               <Text size='xs' className='chat-text-muted chat-agent-card__hora' style={{ flexShrink: 0 }}>
                 {phone ? formatChatListDate(conversacion.lastMessageAt) : formatChatTime(conversacion.lastMessageAt)}
@@ -1085,7 +1101,7 @@ export default function ChatWorkspace({
   const compactCards = (comoLista: boolean) =>
     comoLista || viewMode === 'list' || Boolean(selectedAgent || selectedGroup || selectedPersona);
 
-  const renderGroupCard = (group: ChatConversationDto, comoLista: boolean) => (
+  const renderGroupCard = (group: ChatConversationDto, comoLista: boolean, options?: ChatRowOptions) => (
     <GroupCard
       key={group.id}
       grupo={group}
@@ -1093,10 +1109,11 @@ export default function ChatWorkspace({
       phone={isPhone}
       compact={compactCards(comoLista)}
       onSelect={() => selectGroup(group.id)}
+      pinIcon={options?.pinIcon}
     />
   );
 
-  const renderPersonCard = (conversation: ChatConversationDto, comoLista: boolean) => (
+  const renderPersonCard = (conversation: ChatConversationDto, comoLista: boolean, options?: ChatRowOptions) => (
     <PersonCard
       key={conversation.id}
       conversacion={conversation}
@@ -1105,10 +1122,11 @@ export default function ChatWorkspace({
       phone={isPhone}
       compact={compactCards(comoLista)}
       onSelect={() => selectPersona(conversation.id)}
+      pinIcon={options?.pinIcon}
     />
   );
 
-  const renderAgentCard = (agent: ChatAgentDto, key: string, comoLista: boolean) => {
+  const renderAgentCard = (agent: ChatAgentDto, key: string, comoLista: boolean, options?: ChatRowOptions) => {
     const conversation = overview.conversationByAgent.get(agent.idAgent) ?? null;
     const agentStatus = overview.statusByAgent.get(agent.idAgent) ?? null;
     return (
@@ -1126,6 +1144,7 @@ export default function ChatWorkspace({
         phone={isPhone}
         compact={compactCards(comoLista)}
         onSelect={() => selectAgent(agent)}
+        {...options}
       />
     );
   };
@@ -2083,6 +2102,7 @@ export default function ChatWorkspace({
                   people={filteredPeople}
                   unread={{ agents: overview.totalUnread, groups: overview.groupUnread, people: overview.peopleUnread }}
                   pins={pins.pins}
+                  conversationByAgent={overview.conversationByAgent}
                   searching={search.trim() !== ''}
                   onClearSearch={() => setSearch('')}
                   messageResults={renderResultados(false)}
@@ -2091,9 +2111,9 @@ export default function ChatWorkspace({
                   canMessagePeople={overview.canMessagePeople}
                   totalAgents={totalAgents}
                   scrollRef={phoneScrollRef}
-                  renderAgent={(agent, key) => renderAgentCard(agent, key, false)}
-                  renderGroup={(group) => renderGroupCard(group, false)}
-                  renderPerson={(conversation) => renderPersonCard(conversation, false)}
+                  renderAgent={(agent, options) => renderAgentCard(agent, String(agent.idAgent), false, options)}
+                  renderGroup={(group, options) => renderGroupCard(group, false, options)}
+                  renderPerson={(conversation, options) => renderPersonCard(conversation, false, options)}
                 />
               ) : (
                 <>
