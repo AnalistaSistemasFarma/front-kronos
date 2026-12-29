@@ -25,6 +25,8 @@ export default defineConfig({
       'lib/**/*.test.ts',
       // `scripts/ci/**`: English-only guard for code, comments and DB names (2026-11-27).
       'scripts/ci/**/*.test.ts',
+      // `scripts/bluegreen/**`: production package (packing, Prisma client, unpacking, 2026-12-29).
+      'scripts/bluegreen/**/*.test.ts',
       'app/api/sgc/**/*.test.ts',
       // `app/api/authorization/**`: rutas de Autorizaciones (sesión obligatoria, anti-IDOR).
       'app/api/authorization/**/*.test.ts',
