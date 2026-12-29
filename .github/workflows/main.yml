@@ -189,10 +189,9 @@ jobs:
           $ErrorActionPreference = "Stop"
           if ($env:TARGET_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:TARGET_SHA -cne $env:PACKAGE_SHA) { throw "The package is not of the head of main. Run the workflow again. Nothing changed." }
           $source = Join-Path $env:RUNNER_TEMP "package-check-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
-          $archive = "$source.zip"
-          git -C $env:TARGET_DIR archive --format=zip "--output=$archive" $env:TARGET_SHA package.json prisma scripts/bluegreen
-          if ($LASTEXITCODE -ne 0) { throw "git archive failed. Nothing changed." }
-          Expand-Archive -LiteralPath $archive -DestinationPath $source -Force
+          # The program comes from the commit itself, through a pipe: the file is ASCII.
+          git -C $env:TARGET_DIR show "$($env:TARGET_SHA):scripts/bluegreen/package/unpack-source.cjs" | node - $env:TARGET_DIR $env:TARGET_SHA $source
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $source 'scripts\bluegreen\package\install-package.ps1'))) { throw "The files of the commit were not unpacked. Nothing changed." }
           $options = @('-StateDir', $env:BG_STATE_DIR, '-Color', $env:TARGET_COLOR, '-Sha', $env:TARGET_SHA, '-Sha256', $env:PACKAGE_SHA256, '-SourceDir', $source)
           if ($env:SCHEMA_MODE -eq 'aviso') { $options += @('-SchemaMode', 'warn') }
           if ($env:DEPENDENCY_INSTALL -eq 'allow') { $options += '-AllowDependencyInstall' }

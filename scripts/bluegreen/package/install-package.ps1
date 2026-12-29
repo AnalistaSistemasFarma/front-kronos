@@ -183,9 +183,11 @@ Step 'Unpacked and completed'
 
 Push-Location $dir
 try {
-  npx --no-install prisma generate
+  # It keeps the installed client only when it is surely the same; any doubt = generate.
+  node (Join-Path $PSScriptRoot 'generate-prisma.cjs') $dir
   if ($LASTEXITCODE -ne 0) { throw 'prisma generate failed' }
 } finally { Pop-Location }
+Step 'Prisma client ready'
 
 # One previous build stays in the folder, for an inspection.
 $places = @(
