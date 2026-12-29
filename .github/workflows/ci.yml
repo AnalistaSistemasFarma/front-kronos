@@ -125,6 +125,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: actions/checkout@v4
+
+      - name: Checkout again (only when the first one hangs or fails)
+        if: steps.checkout.outcome != 'success'
         uses: actions/checkout@v4
 
       - name: Set up front dependencies
@@ -145,6 +152,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: actions/checkout@v4
+
+      - name: Checkout again (only when the first one hangs or fails)
+        if: steps.checkout.outcome != 'success'
         uses: actions/checkout@v4
 
       - name: Set up front dependencies
@@ -186,6 +200,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: actions/checkout@v4
+
+      - name: Checkout again (only when the first one hangs or fails)
+        if: steps.checkout.outcome != 'success'
         uses: actions/checkout@v4
 
       - name: Set up front dependencies
@@ -213,11 +234,15 @@ jobs:
           retention-days: 3
 
   front-e2e:
-    name: Front — build and e2e (shard ${{ matrix.shard }}/${{ needs.cambios.outputs.e2e_total || 5 }})
+    name: Front — build and e2e (shard ${{ matrix.shard }}/${{ needs.cambios.outputs.e2e_total || 7 }})
     needs: cambios
     # The plan only ever makes the suite smaller; if it failed, everything runs.
     if: ${{ !cancelled() && inputs.only != 'integration' && !(github.event_name == 'push' && needs.cambios.outputs.verified == 'true') }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To read the build that another shard of this run shares.
+      actions: read
     env:
       # Empty = Sentry off. The e2e run has no database: its expected connection errors
       # reached Sentry as if they came from the testing server (1,500+ events).
@@ -225,18 +250,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.cambios.outputs.e2e_shards || '[1, 2, 3, 4, 5]') }}
+        shard: ${{ fromJSON(needs.cambios.outputs.e2e_shards || '[1, 2, 3, 4, 5, 6, 7]') }}
     steps:
       - name: Checkout
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: actions/checkout@v4
+
+      - name: Checkout again (only when the first one hangs or fails)
+        if: steps.checkout.outcome != 'success'
         uses: actions/checkout@v4
 
       - name: Set up front dependencies
         uses: ./.github/actions/setup-front
-
-      # No .next/cache here: measured on 2026-12-15, `next build --turbopack`
-      # (Next 15.5) does not reuse it, the build took the same with it warm.
-      - name: Build (next build)
-        run: npm run build
 
       - name: Restore the e2e browser
         id: browser
@@ -251,13 +278,36 @@ jobs:
         # No --with-deps: the ubuntu-latest image already has the system libraries of Chromium.
         run: npx playwright install chromium
 
+      # No .next/cache here: measured on 2026-12-15, `next build --turbopack`
+      # (Next 15.5) does not reuse it, the build took the same with it warm. The
+      # persistent cache of Turbopack only exists in canary versions of 15.5.
+      # Every shard builds; the first one that finishes shares it with the others.
+      - name: Build (next build)
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHARDS: ${{ needs.cambios.outputs.e2e_total || 7 }}
+        run: bash scripts/ci/shared-build.sh
+
+      - name: Share the build with the other shards
+        if: steps.build.outputs.packed == 'true'
+        # This shard already has its build: a failed upload only means that the others keep theirs.
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: next-build-${{ github.run_attempt }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shared-build/next.tar.zst
+          compression-level: 0
+          retention-days: 1
+
       - name: E2E smoke tests (Playwright, one shard)
         if: needs.cambios.outputs.e2e_run != 'false'
         # Starts `next start` on the build above (no real database: smoke
         # tests never reach it) and runs this shard of e2e/. Session tests are
-        # skipped while CI has no test user. --fully-parallel shards by test
-        # instead of by file: by file, one slow file (portal/calendario, ~2 min)
-        # left one shard twice as long as the others. Only the "publico"
+        # skipped while CI has no test user. The plan gives each shard its files,
+        # spread by measured duration (scripts/ci/e2e-durations.json); without a
+        # plan, Playwright splits the suite by number of tests. --fully-parallel
+        # also runs the tests of one file at the same time. Only the "publico"
         # project runs here and its tests do not share state; files marked
         # serial keep their order anyway.
         env:
@@ -268,7 +318,18 @@ jobs:
           AGENT_AUDIT_PIN_FILE: e2e/fixtures/agent-audit/ci-pin-hash.txt
           # Empty = every spec (always so in pushes and in pull requests to main).
           SPECS: ${{ needs.cambios.outputs.e2e_specs }}
-        run: npm run test:e2e -- $SPECS --fully-parallel --shard=${{ matrix.shard }}/${{ needs.cambios.outputs.e2e_total || 5 }}
+          # Not GROUPS: that name is reserved in bash.
+          E2E_GROUPS: ${{ needs.cambios.outputs.e2e_groups }}
+          SHARD: ${{ matrix.shard }}
+          TOTAL: ${{ needs.cambios.outputs.e2e_total || 7 }}
+        run: |
+          mine=$(jq -r --arg shard "$SHARD" '.[$shard] // ""' <<< "${E2E_GROUPS:-null}" || true)
+          # One worker per processor of the runner.
+          if [ -n "$mine" ]; then
+            npm run test:e2e -- $mine --fully-parallel --workers=4
+          else
+            npm run test:e2e -- $SPECS --fully-parallel --workers=4 --shard="$SHARD/$TOTAL"
+          fi
 
       - name: Upload e2e reports
         if: always()
@@ -291,6 +352,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: actions/checkout@v4
+
+      - name: Checkout again (only when the first one hangs or fails)
+        if: steps.checkout.outcome != 'success'
         uses: actions/checkout@v4
 
       - name: Set up Node 20
@@ -311,6 +379,13 @@ jobs:
         with:
           pattern: front-e2e-reports-*
           path: reports/e2e-shards
+
+      - name: Every e2e spec ran
+        if: ${{ needs.front-e2e.result == 'success' && needs.cambios.outputs.e2e_run != 'false' }}
+        env:
+          SPECS: ${{ needs.cambios.outputs.e2e_specs }}
+          E2E_GROUPS: ${{ needs.cambios.outputs.e2e_groups }}
+        run: node scripts/ci/e2e-coverage.mjs reports/e2e-shards
 
       - name: SGC evidence (manifest + traceability matrix)
         if: always()
@@ -404,8 +479,16 @@ jobs:
       e2e_specs: ${{ steps.e2e.outputs.specs }}
       e2e_shards: ${{ steps.e2e.outputs.shards }}
       e2e_total: ${{ steps.e2e.outputs.total }}
+      e2e_groups: ${{ steps.e2e.outputs.groups }}
     steps:
       - name: Checkout
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: actions/checkout@v4
+
+      - name: Checkout again (only when the first one hangs or fails)
+        if: steps.checkout.outcome != 'success'
         uses: actions/checkout@v4
 
       - name: Listar archivos cambiados del PR
@@ -1505,6 +1588,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: actions/checkout@v4
+
+      - name: Checkout again (only when the first one hangs or fails)
+        if: steps.checkout.outcome != 'success'
         uses: actions/checkout@v4
 
       - name: Set up front dependencies (for the Prisma client)

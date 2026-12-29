@@ -2,7 +2,9 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FULL_SHARDS, planE2e, routeSegments } from './e2e-plan.mjs';
+import { checkCoverage } from './e2e-coverage.mjs';
+import durations from './e2e-durations.json';
+import { FULL_SHARDS, planE2e, publicSpecs, routeSegments, spread } from './e2e-plan.mjs';
 
 function project(files: Record<string, string>) {
   const root = mkdtempSync(path.join(tmpdir(), 'e2e-plan-'));
@@ -55,5 +57,39 @@ describe('planE2e', () => {
   });
   it('reads route segments without groups', () => {
     expect(routeSegments('app/(hub)/orders/[id]/page.tsx')).toEqual(['orders', '[id]']);
+  });
+});
+
+describe('spread by duration', () => {
+  const repo = process.cwd();
+  const all = publicSpecs(repo);
+  const split = (groups: Record<string, string>) => Object.values(groups).map((g) => g.split(' ').filter(Boolean));
+
+  it('puts every spec of the repository in exactly one shard', () => {
+    const groups = split(planE2e({ root: repo, changed: [], durations }).groups);
+    expect(groups).toHaveLength(FULL_SHARDS);
+    expect(groups.flat().sort()).toEqual([...all].sort());
+    expect(groups.every((g) => g.length > 0)).toBe(true);
+  });
+  it('gives Playwright a filter that matches only that file', () => {
+    // Playwright reads each argument as a regular expression against the absolute path.
+    for (const spec of all) expect(all.filter((f) => new RegExp(spec, 'i').test(`/repo/${f}`))).toEqual([spec]);
+  });
+  it('balances the work and still places specs that were never measured', () => {
+    const work = split(spread(all, FULL_SHARDS, durations)).map((g) => g.reduce((sum, s) => sum + ((durations as Record<string, number>)[s] ?? 0), 0));
+    expect(Math.max(...work)).toBeLessThan((work.reduce((a, b) => a + b, 0) / FULL_SHARDS) * 1.25);
+    expect(split(spread(['e2e/a.spec.ts', 'e2e/new.spec.ts', 'e2e/b.spec.ts'], 2, { 'e2e/a.spec.ts': 9, 'e2e/b.spec.ts': 1 })).flat()).toHaveLength(3);
+  });
+});
+
+describe('checkCoverage', () => {
+  const ran = (...files: string[][]) => files.map((f, i) => ({ shard: String(i + 1), files: f }));
+  it('accepts each spec in one shard and rejects a missing or repeated one', () => {
+    expect(checkCoverage(['a', 'b'], ran(['a'], ['b']), true)).toEqual([]);
+    expect(checkCoverage(['a', 'b'], ran(['a'], []), true)).toEqual(['b did not run']);
+    expect(checkCoverage(['a', 'b'], ran(['a'], ['a', 'b']), true)).toEqual(['a ran in shards 1, 2']);
+  });
+  it('accepts a spec split by Playwright itself when there were no groups', () => {
+    expect(checkCoverage(['a'], ran(['a'], ['a']), false)).toEqual([]);
   });
 });
