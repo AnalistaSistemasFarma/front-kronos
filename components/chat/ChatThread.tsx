@@ -40,6 +40,7 @@ import ChatVoiceNotePlayer from './ChatVoiceNotePlayer';
 import { useAccionesCorreo } from '../correo/useAccionesCorreo';
 import { useChatConversation, type ChatTarget } from './useChatConversation';
 import { useAltoVisible, usuarioInteractuando } from './useAltoVisible';
+import { nextFollowing } from '../../lib/chat/bottom-follow';
 import {
   agentAvatarSrc,
   describeAgentStatus,
@@ -817,6 +818,9 @@ function BodyWithPageContext({ body }: { body: string }) {
   );
 }
 
+/** A scroll this close to a gesture of the person belongs to that gesture. */
+const GESTURE_MS = 700;
+
 export default function ChatThread({
   agent,
   group,
@@ -1186,6 +1190,11 @@ export default function ChatThread({
   // un hilo heredaba el `stickToBottom = false` del anterior y quedaba subido.
   const hiloPrevioRef = useRef(claveHilo);
   const usuarioMovioRef = useRef(false);
+  // Last scroll position seen, and the gesture that may be moving the thread
+  // now (see nextFollowing): only the person scrolling up stops the anchor.
+  const lastTopRef = useRef(0);
+  const lastGestureRef = useRef(0);
+  const pointerHeldRef = useRef(false);
   // ¿Se alcanzó a pintar el esqueleto en este hilo? (ver `conFundido`).
   const esqueletoVistoRef = useRef(false);
   if (hiloPrevioRef.current !== claveHilo) {
@@ -1193,6 +1202,8 @@ export default function ChatThread({
     esqueletoVistoRef.current = false;
     yaEstaban.current = null;
     usuarioMovioRef.current = false;
+    lastTopRef.current = 0;
+    lastGestureRef.current = 0;
     lastCountRef.current = 0;
     stickToBottomRef.current = true;
     turnoActivoRef.current = false;
@@ -1401,11 +1412,24 @@ export default function ChatThread({
       raf2 = 0;
     };
 
+    // Growth that arrives during a gesture is not lost: the anchor waits for the
+    // gesture to end. Without this the thread stayed above the new messages.
+    let retry = 0;
+    const anchorAfterGesture = () => {
+      window.clearTimeout(retry);
+      retry = window.setTimeout(() => {
+        if (!stickToBottomRef.current) return;
+        if (usuarioInteractuando()) return anchorAfterGesture();
+        viewport.scrollTop = viewport.scrollHeight;
+      }, 120);
+    };
+
     const observador = new ResizeObserver(() => {
       ajustarTurno();
+      if (!stickToBottomRef.current) return;
       // Nunca re-anclar con el dedo puesto o en plena inercia: eso era lo que
       // "subía" (o bajaba) el hilo en contra del gesto.
-      if (!stickToBottomRef.current || usuarioInteractuando()) return;
+      if (usuarioInteractuando()) return anchorAfterGesture();
       // Coalesce pending rAFs so rapid layout changes on mobile do not stack
       // redundant scrollHeight reads.
       cancelPendingScroll();
@@ -1413,7 +1437,8 @@ export default function ChatThread({
         raf1 = 0;
         raf2 = requestAnimationFrame(() => {
           raf2 = 0;
-          if (!stickToBottomRef.current || usuarioInteractuando()) return;
+          if (!stickToBottomRef.current) return;
+          if (usuarioInteractuando()) return anchorAfterGesture();
           viewport.scrollTop = viewport.scrollHeight;
         });
       });
@@ -1423,6 +1448,7 @@ export default function ChatThread({
     observador.observe(viewport);
     return () => {
       cancelPendingScroll();
+      window.clearTimeout(retry);
       observador.disconnect();
     };
   }, [claveHilo, ajustarTurno]);
@@ -1664,18 +1690,45 @@ export default function ChatThread({
     const viewport = viewportRef.current;
     if (!viewport) return;
     const distanceToBottom = viewport.scrollHeight - viewport.clientHeight - y;
+    const previousTop = lastTopRef.current;
+    lastTopRef.current = y;
     // Mientras el usuario no haya tocado el scroll de este hilo, se sigue
     // pegado al fondo: los eventos de scroll que produce el propio reacomodo
     // (contenido que crece, teclado, ajustes programáticos) no cuentan como
     // "el usuario subió a leer".
-    if (!usuarioMovioRef.current && distanceToBottom >= 80) return;
+    const byPerson =
+      usuarioMovioRef.current &&
+      (pointerHeldRef.current || usuarioInteractuando() || Date.now() - lastGestureRef.current < GESTURE_MS);
+    // A long smooth scroll or a trackpad glide stays part of the same gesture.
+    if (byPerson && y < previousTop) lastGestureRef.current = Date.now();
+    const following = nextFollowing({
+      following: stickToBottomRef.current,
+      previousTop,
+      top: y,
+      distanceToBottom,
+      byPerson,
+    });
     // The ref changes in this same event: a re-anchor already queued in a rAF
     // runs before React renders, and it used to undo the scroll of the person.
-    stickToBottomRef.current = distanceToBottom < 80;
-    setStickToBottom(distanceToBottom < 80);
+    stickToBottomRef.current = following;
+    setStickToBottom(following);
   };
   const marcarInteraccion = () => {
     usuarioMovioRef.current = true;
+    lastGestureRef.current = Date.now();
+  };
+  // The scroll bar can be held still for a long time before it moves.
+  const holdPointer = () => {
+    marcarInteraccion();
+    pointerHeldRef.current = true;
+    const release = () => {
+      pointerHeldRef.current = false;
+      lastGestureRef.current = Date.now();
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', release, true);
+    };
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
   };
 
   return (
@@ -1718,7 +1771,7 @@ export default function ChatThread({
         onWheel={marcarInteraccion}
         onTouchMove={marcarInteraccion}
         onKeyDown={marcarInteraccion}
-        onPointerDown={marcarInteraccion}
+        onPointerDown={holdPointer}
         offsetScrollbars
       >
         <Stack
