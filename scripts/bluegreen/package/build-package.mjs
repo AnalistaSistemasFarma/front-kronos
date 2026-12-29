@@ -5,12 +5,13 @@
  *   node scripts/bluegreen/package/build-package.mjs --out <folder> --public-env <file> [--started <ISO time>]
  *
  * Run it in a clean checkout of the commit, with dependencies and dbconfig.js in place. It writes
- * <out>/<sha>.zip and then <out>/<sha>.json (the manifest). It installs nothing, copies nothing to a
+ * <out>/<sha>.zip and then <out>/<sha>.json (the manifest). The source maps of this package and of the
+ * previous one stay in <out>/<sha>.maps.zip: they are never copied to a server. It installs nothing, copies nothing to a
  * server and needs no private value: see server-env.cjs.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,6 +59,15 @@ function fileHash(file) {
   });
 }
 
+/** Source maps that are too old: only the newest ones stay. */
+export function oldMaps(files, keep = 2) {
+  return files
+    .filter((f) => /^[0-9a-f]{40}\.maps\.zip$/.test(f.name))
+    .sort((a, b) => b.time - a.time)
+    .slice(keep)
+    .map((f) => f.name);
+}
+
 async function main() {
   const { values } = parseArgs({ options: { out: { type: 'string' }, 'public-env': { type: 'string' }, started: { type: 'string' } } });
   if (!values.out || !values['public-env']) throw new Error('--out and --public-env are required');
@@ -86,8 +96,10 @@ async function main() {
   const zip = path.join(values.out, `${sha}.zip`);
   const manifestFile = path.join(values.out, `${sha}.json`);
   rmSync(manifestFile, { force: true });
-  run('package', 'python3', [path.join(HERE, 'make-package.py'), ROOT, `${zip}.partial`]);
+  const maps = path.join(values.out, `${sha}.maps.zip`);
+  run('package', 'python3', [path.join(HERE, 'make-package.py'), ROOT, `${zip}.partial`, `${maps}.partial`]);
   renameSync(`${zip}.partial`, zip);
+  renameSync(`${maps}.partial`, maps);
   const manifest = {
     version: 1,
     sha,
@@ -103,6 +115,10 @@ async function main() {
   // The manifest is written last: its presence means that the zip is complete.
   writeFileSync(`${manifestFile}.partial`, `${JSON.stringify(manifest, null, 2)}\n`);
   renameSync(`${manifestFile}.partial`, manifestFile);
+  for (const name of oldMaps(readdirSync(values.out).map((n) => ({ name: n, time: statSync(path.join(values.out, n)).mtimeMs })))) {
+    rmSync(path.join(values.out, name));
+    console.log(`Old source maps deleted: ${name}`);
+  }
   console.log(`READY ${sha} SHA-256 ${manifest.zipSha256}`);
 }
 
