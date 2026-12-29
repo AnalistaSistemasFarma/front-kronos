@@ -17,6 +17,7 @@ import { isPurchasesWriteMarkerSubprocess } from '../purchases/fields';
 import { isTeamTasksSubprocess } from './teamTasksAccess';
 import { isRoomsMarkerSubprocess } from '../rooms/permissions';
 import { isPharmacovigilanceMarkerSubprocess } from '../pharmacovigilance/constants';
+import { isPortalPublishMarkerSubprocess } from '../portal-publications/constants';
 
 export const DASHBOARD_SOLICITANTE_URL = '/process/request-general/dashboard-solicitante';
 export const DASHBOARD_SOLICITADO_URL = '/process/request-general/dashboard-solicitado';
@@ -44,6 +45,8 @@ export function isHubHiddenRequestDashboardSubprocess(subprocess: {
     isRoomsMarkerSubprocess(subprocess) ||
     // Pharmacovigilance export/manage level (2026-12-15): marker, not a page.
     isPharmacovigilanceMarkerSubprocess(subprocess) ||
+    // Publish to the national fund (2026-12-29): marker, not a page.
+    isPortalPublishMarkerSubprocess(subprocess) ||
     isTeamTasksSubprocess(subprocess)
   ) {
     return true;
