@@ -56,9 +56,9 @@ const rules = (procs: Proc[], times?: number[], host = HOST) =>
     .map((w) => w.rule)
     .sort();
 
-/** An installation: the new process starts 8 minutes ago, the old one stops 2 minutes later. */
+/** An installation: the new process starts 8 minutes ago and the old one stops in the same minute. */
 const oneSwitch: Proc[] = [
-  { pid: 100, from: 70, to: 6 },
+  { pid: 100, from: 70, to: 8 },
   { pid: 200, from: 8, to: 0 },
 ];
 /** The same, in progress: both processes run in the last complete minutes. */
