@@ -106,7 +106,7 @@ test('config: HILOS_CONECTORES_AGENTE_* validan rutas y no aceptan el config ais
   assert.throws(() => cargarConfig({ ...base, HILOS_CONECTORES_AGENTE_CONFIG_DIR: path.join(d, 'no-existe') }), /no tiene .claude.json/);
   assert.throws(() => cargarConfig({ ...base, HILOS_CONECTORES_AGENTE_CONFIG_DIR: conf, HILOS_CONECTORES_AGENTE_ENV: 'x.env' }), /ruta absoluta/);
   const cfg = cargarConfig({ ...base, HILOS_CONECTORES_AGENTE_CONFIG_DIR: conf, HILOS_CONECTORES_AGENTE_ENV: env, HILOS_CONECTORES_AGENTE_PROYECTO: vault, HILOS_CONECTORES_AGENTE_EXCLUIR: 'a, b' });
-  assert.deepEqual(cfg.conectoresAgente, { configDir: conf, envArchivo: env, proyectoDir: vault, excluir: ['a', 'b'], engramProyecto: null, engramBin: null, engramDataDir: null, engramPort: null });
+  assert.deepEqual(cfg.conectoresAgente, { configDir: conf, envArchivo: env, proyectoDir: vault, excluir: ['a', 'b'], negar: [], engramProyecto: null, engramBin: null, engramDataDir: null, engramPort: null });
   assert.equal(cargarConfig({ ...base, HILOS_CONECTORES_AGENTE_CONFIG_DIR: conf, HILOS_CONECTORES_AGENTE_ENGRAM_PROYECTO: 'gsslatam-graph' }).conectoresAgente.engramProyecto, 'gsslatam-graph');
   assert.throws(() => cargarConfig({ ...base, HILOS_CONECTORES_AGENTE_CONFIG_DIR: conf, HILOS_CONECTORES_AGENTE_ENGRAM_PROYECTO: '../x y' }), /ENGRAM_PROYECTO/);
   const listo = conectoresAgenteListo(cfg);
@@ -241,6 +241,16 @@ test('agent chat MCP denies go to --disallowedTools and are checked in the init 
   // Unreadable settings: fails closed (the caller runs the turn without the agent connectors).
   writeFileSync(path.join(conf, 'settings.local.json'), '{ no json');
   assert.throws(() => prepararConectoresAgente({ cfg, idConversation: 5, perfilServidores: {}, ahora: 3 }), /settings\.local\.json/);
+});
+
+test('HILOS_CONECTORES_AGENTE_NEGAR: project-only denies join the chat denies', () => {
+  const d = tmp();
+  const { conf, env, vault } = configAgente(d);
+  const cfg = { hilosDir: path.join(d, 'puente'), conectoresAgente: { configDir: conf, envArchivo: env, proyectoDir: vault, excluir: [], negar: ['mcp__mi-api__calendario_leer', 'mcp__ajeno__x'] } };
+  const a = prepararConectoresAgente({ cfg, idConversation: 6, perfilServidores: {}, ahora: 4 });
+  assert.deepEqual(a.prohibidas, ['mcp__mi-api__calendario_leer'], 'only rules of servers in the turn');
+  const perfil = perfilConAgente({ mcpServers: {}, herramientas: [], web: false }, a);
+  assert.deepEqual(revisarInit({ tools: ['mcp__mi-api__calendario_leer'], mcp_servers: [{ name: 'mi-api' }] }, perfil), ['herramienta negada en el chat del agente: mcp__mi-api__calendario_leer']);
 });
 
 test('coincideNegada: exact tool, whole server and wildcard', async () => {
