@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSessionUser } from '../../../../../lib/chat/http';
+import { emailAccounting } from '../../../../../lib/invoices/accountingEmail';
 import { approvalTrace, commentError, rejectionReason, rejectionTrace } from '../../../../../lib/invoices/approval';
 import {
   checkInvoiceAccess,
@@ -101,6 +102,8 @@ export async function POST(request: NextRequest) {
       }
       throw error;
     }
+
+    emailAccounting(companyId, draft, { kind: action === 'authorize' ? 'authorized' : 'rejected', person: name, comment });
 
     const creatorEmail = access.creator?.email;
     if (creatorEmail && creatorEmail.toLowerCase() !== user.email.toLowerCase()) {

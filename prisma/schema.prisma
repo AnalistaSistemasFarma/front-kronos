@@ -224,6 +224,17 @@ model SupplierInvoiceDraft {
   @@schema("dbo")
 }
 
+/// Who gets the supplier invoice emails in Accounting. No row, or active = 0: that company sends none.
+model SupplierInvoiceEmailConfig {
+  company_id        Int     @id
+  /// Comma separated, like SENDMAILTOCONTABILIDAD in the .env of each SAPSEND.
+  accounting_emails String  @db.NVarChar(500)
+  active            Boolean @default(false)
+
+  @@map("supplier_invoice_email_config")
+  @@schema("dbo")
+}
+
 model Process {
   id_process   Int          @id @default(autoincrement())
   process      String
