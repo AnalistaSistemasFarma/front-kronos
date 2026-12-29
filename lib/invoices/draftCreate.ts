@@ -10,6 +10,7 @@ import { recordInvoiceDraft } from './drafts';
 export interface CreatedDraft {
   DocEntry: number;
   DocTotal?: number;
+  [field: string]: unknown;
 }
 
 /** SAP message plus what to do about it, when it is a known one (rate, posting period, item). */
@@ -39,7 +40,7 @@ export async function createInvoiceDraft(
       onRetry: (attempt) => console.warn(`Invoices: SAP record lock creating a draft (${sap.companyDB}), retry ${attempt}.`),
       alreadyDone: async () => {
         const found = await findDuplicateInvoice(sap, String(body.CardCode), String(body.NumAtCard));
-        return found?.kind === 'draft' ? sapGet<CreatedDraft>(sap, `Drafts(${found.number})?$select=DocEntry,DocTotal`) : null;
+        return found?.kind === 'draft' ? sapGet<CreatedDraft>(sap, `Drafts(${found.number})`) : null;
       },
     });
   try {

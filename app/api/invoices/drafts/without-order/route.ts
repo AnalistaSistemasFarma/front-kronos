@@ -20,6 +20,7 @@ import {
   withInvoiceCreationLock,
 } from '../../../../../lib/invoices/creationGuards';
 import { assigneeIdError, hasAssigneeEmail, writableHeader } from '../../../../../lib/invoices/assigneeFields';
+import { emailAccounting } from '../../../../../lib/invoices/accountingEmail';
 import { uploadInvoiceAttachment } from '../../../../../lib/invoices/attachments';
 import { createInvoiceDraft, CreatorRecordError, invoiceSapError, recordCreatorOrUndo } from '../../../../../lib/invoices/draftCreate';
 import { duplicateMessage } from '../../../../../lib/invoices/duplicates';
@@ -240,6 +241,8 @@ export async function POST(request: NextRequest) {
           creatorEmail: user.email,
         }
       );
+
+      emailAccounting(companyId, { ...draft, NumAtCard: invoiceNumber, CardName: supplier.CardName ?? supplier.CardCode }, { kind: 'created-without-order', comment: comments });
 
       return NextResponse.json({ docEntry: draft.DocEntry });
     });
