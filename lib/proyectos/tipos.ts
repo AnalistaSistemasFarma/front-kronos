@@ -82,6 +82,8 @@ export interface AgenteProyectoDto extends AgenteMiniDto {
   disponible: boolean;
   /** Esta persona le puede escribir (rol + permiso del agente en la empresa). */
   puedoEscribir: boolean;
+  /** Can be mentioned with @ in a conversation, even without the assignment (2026-12-29). */
+  canMention: boolean;
   /** Si no puede, por qué (texto para la interfaz). */
   motivo: string | null;
   /** Agente de OTRA empresa (2026-11-25): el perfil de SU empresa con el que trabaja aquí. */

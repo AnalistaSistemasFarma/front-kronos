@@ -1037,8 +1037,8 @@ export function SeccionDetalles({
               <Text size='sm' fw={600} className={css.truncar}>
                 {a.displayName}
               </Text>
-              <Text size='xs' c={a.puedoEscribir ? 'dimmed' : 'orange'} className={css.truncar}>
-                {a.puedoEscribir ? a.handle ?? 'Disponible' : a.motivo ?? 'Solo lectura'}
+              <Text size='xs' c={a.canMention ? 'dimmed' : 'orange'} className={css.truncar}>
+                {a.canMention ? a.handle ?? 'Disponible' : a.motivo ?? 'Solo lectura'}
               </Text>
             </div>
             {proyecto.capabilities.manageAgents && !proyecto.archived && (

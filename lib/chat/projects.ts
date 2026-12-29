@@ -180,7 +180,7 @@ export type WriteAccess =
 
 /** Notice for a person using, in a conversation, an agent they do not have assigned. */
 export const NOTA_SIN_ASISTENTE =
-  'No tiene asignado este asistente: lo puede usar solo en las conversaciones de este proyecto con él, no en otras ni en su chat.';
+  'No tiene asignado este asistente: lo puede usar solo en las conversaciones de este proyecto, no en otras ni en su chat.';
 
 /**
  * Writing in a CONVERSATION (not to the agent): if the only thing missing is
@@ -453,9 +453,12 @@ export async function assertAgentProjectConversation(
 }
 
 /**
- * Agentes que ESTA persona puede MENCIONAR en un hilo (2026-10-29): designados
- * en el proyecto, que ella misma puede usar ahí (evaluarAgente) y distintos
- * del principal. Devuelve también al principal, para resolver la mención.
+ * Agents THIS person can MENTION in a thread (2026-10-29): in the project, able
+ * to work there (evaluarAgente) and different from the thread's own agent, which
+ * is also returned to resolve the mention.
+ *
+ * Since 2026-12-29 the agent does not have to be assigned to the person: being
+ * in the project is enough, as with the conversation's own agent (onlyInThisThread).
  */
 export async function mencionablesDelHilo(
   user: ProjectUser,
@@ -491,10 +494,12 @@ export async function mencionablesDelHilo(
       code: x.agent.code,
       displayName: x.agent.display_name,
       handle: x.agent.handle,
-      puedoEscribir: evaluarAgente(
-        { idAgent: x.agent.id_agent, code: x.agent.code, isActive: x.agent.is_active, conectores: conectores.get(x.agent.id_agent) ?? null },
-        { role },
-        asignados
+      puedoEscribir: onlyInThisThread(
+        evaluarAgente(
+          { idAgent: x.agent.id_agent, code: x.agent.code, isActive: x.agent.is_active, conectores: conectores.get(x.agent.id_agent) ?? null },
+          { role },
+          asignados
+        )
       ).ok,
     })),
     idAgentPrincipal
@@ -503,12 +508,10 @@ export async function mencionablesDelHilo(
 }
 
 /**
- * Asistentes a los que un ASISTENTE puede despertar con @ en un hilo de
- * proyecto (2026-11-12, menciones entre asistentes): los mismos que podría
- * mencionar la PERSONA que escribió por última vez en el hilo (`idUserOrigen`)
- * —designados, vigentes, con Proyectos habilitado y asignados a ella—, más el
- * principal del hilo si sigue designado. Sin persona de origen, o si ella ya
- * no puede escribir en el proyecto, nadie. El autor nunca se incluye.
+ * Agents that an AGENT can wake with @ in a project thread (2026-11-12): the same
+ * ones the last PERSON who wrote in the thread (`idUserOrigen`) could mention,
+ * plus the thread's own agent if it is still in the project. Without that person,
+ * or if they can no longer write in the project, nobody. Never the author.
  */
 export async function mencionablesParaAgente(opciones: {
   idProject: number;
@@ -1004,6 +1007,8 @@ export async function getProjectDetail(user: ProjectUser, acceso: ProjectAccess,
         // Agente de OTRA empresa (2026-11-25): con qué perfil de conectores trabaja aquí.
         conectoresOtraEmpresa: c?.otraEmpresa ? { profile: c.perfil, profileLabel: profileLabel(c.perfil) } : null,
         puedoEscribir: w.ok,
+        // Mentions do not need the assignment (2026-12-29): same rule as mencionablesDelHilo.
+        canMention: onlyInThisThread(w).ok,
         motivo: w.ok ? null : w.motivo,
       };
     }),

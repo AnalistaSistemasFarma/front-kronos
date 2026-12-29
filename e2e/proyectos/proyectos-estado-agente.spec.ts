@@ -62,7 +62,7 @@ function detalle(estado28: Estado) {
     capabilities: { write: true, contribute: true, removeAny: true, edit: true, manageAgents: true, manageMembers: true, archive: true, leave: false },
     createdAt: hace(3 * 86400),
     updatedAt: hace(3600),
-    agents: [{ ...ORUS, disponible: true, puedoEscribir: true, motivo: null }],
+    agents: [{ ...ORUS, disponible: true, puedoEscribir: true, canMention: true, motivo: null }],
     members: [{ id: 'u-nr', name: 'Nicolás Rivera', email: 'nicolas.rivera@gsslatam.com', avatarUrl: null, role: 'owner' }],
     files: [],
     conversations: conversaciones,
