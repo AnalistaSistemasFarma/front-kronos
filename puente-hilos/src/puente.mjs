@@ -44,6 +44,9 @@ import {
   reposDelTurno,
   registrarReposSolicitados,
   turnoAutorizado,
+  prConventionText,
+  synerlinkThreadUrl,
+  PUBLIC_URL_BY_ENVIRONMENT,
 } from './codigo.mjs';
 import { ColaHilos } from './cola.mjs';
 import { analizarComando, catalogoPlugins, encabezadoObjetivo, MAX_REVISIONES_OBJETIVO, SKILLS_CON_GIT, estadoObjetivoSesion, resolverComando, rutaTranscripcion, skillsDePlugins, textoObjetivo } from './comandos.mjs';
@@ -150,7 +153,7 @@ export function ocultarSecreto(texto, secreto) {
  * Acceso al código del turno (nivel 2). Devuelve null si el proyecto no tiene
  * repos vinculados. Si algo falla, el turno corre SIN código (falla cerrado).
  */
-export function prepararCodigoTurno({ cfg, idProject, idConversation, rutas, lote, agenteNombre, conEquipo = false, completo = false, cargar = cargarReposPorProyecto, preparar = prepararWorktrees, elegirRepos = reposDelTurno, leerToken = leerTokenGithub, prepararHome = prepararHomeCodigo }) {
+export function prepararCodigoTurno({ cfg, idProject, idConversation, projectName = '', rutas, lote, agenteNombre, conEquipo = false, completo = false, cargar = cargarReposPorProyecto, preparar = prepararWorktrees, elegirRepos = reposDelTurno, leerToken = leerTokenGithub, prepararHome = prepararHomeCodigo }) {
   // Perfil de negocio (perfil-agente.mjs): NUNCA código, aunque el proyecto tenga repos vinculados.
   if (esNegocio(cfg) || !cfg.rutaReposPorProyecto) return null;
   const vinculos = cargar(cfg.rutaReposPorProyecto);
@@ -171,7 +174,7 @@ export function prepararCodigoTurno({ cfg, idProject, idConversation, rutas, lot
     // pero con el índice para que Orus sepa qué hay y cómo pedirlo.
     return { soloIndice: true, disponibles, bajoDemanda: true, bloque: textoIndiceRepos({ disponibles, montados: [] }) };
   }
-  const worktrees = preparar({ repos: aMontar, rutas, idProject, idConversation, envGit }).map((w) => ({ ...w, dependencias: w.dependencias ?? estadoDependencias(w.worktree) }));
+  const worktrees = preparar({ repos: aMontar, rutas, idProject, idConversation, projectName, envGit }).map((w) => ({ ...w, dependencias: w.dependencias ?? estadoDependencias(w.worktree) }));
   const cacheNpm = rutaCacheNpm(cfg.hilosDir); // la crea prepararHomeCodigo
   // Merge into testing (2026-12-17): authors and repos from the Mac-local mergeTesting block.
   const mergeAuthors = vinculos.mergeTesting?.authors ?? [];
@@ -193,7 +196,7 @@ export function prepararCodigoTurno({ cfg, idProject, idConversation, rutas, lot
     disponibles,
     bajoDemanda: proyecto.bajoDemanda,
     bloque:
-      (worktrees.length ? textoCodigo({ worktrees, autorizado, puedePasar: permisos.puedePasar, autores, operadores: vinculos.operadores, equipo: conEquipo, mergeTesting: permisos.puedePasar ? [] : mergeTesting, mergeAuthors }) : '') +
+      (worktrees.length ? textoCodigo({ worktrees, autorizado, puedePasar: permisos.puedePasar, autores, operadores: vinculos.operadores, equipo: conEquipo, mergeTesting: permisos.puedePasar ? [] : mergeTesting, mergeAuthors, prConvention: prConventionText({ idProject, projectName, idConversation, threadUrl: synerlinkThreadUrl(cfg.synerlinkPublicUrl ?? PUBLIC_URL_BY_ENVIRONMENT[cfg.entorno] ?? null, idProject, idConversation) }) }) : '') +
       (terminal && completo !== true ? `\n${textoTerminalCompleta({ autores })}` : '') +
       (proyecto.bajoDemanda ? `\n${textoIndiceRepos({ disponibles, montados: worktrees })}` : ''),
   };
@@ -468,7 +471,7 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
       try {
         // Permisos de la base (politica.mjs) → mismo formato de repos-por-proyecto.json que valida codigo.mjs.
         codigo = jsonCodigo
-          ? prepararCodigoTurno({ cfg, idProject: contexto.project.idProject, idConversation, rutas, lote, agenteNombre, conEquipo: Boolean(equipo), completo: Boolean(completo), cargar: () => validarReposPorProyecto(jsonCodigo) })
+          ? prepararCodigoTurno({ cfg, idProject: contexto.project.idProject, idConversation, projectName: contexto.project.name, rutas, lote, agenteNombre, conEquipo: Boolean(equipo), completo: Boolean(completo), cargar: () => validarReposPorProyecto(jsonCodigo) })
           : null;
         if (codigo?.soloIndice) {
           indiceRepos = codigo;
