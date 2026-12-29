@@ -45,6 +45,7 @@ import type {
 } from '../../../../lib/export-po-clarification/data';
 
 import ClarificationWorkspace from '../../../../components/export-po-clarification/ClarificationWorkspace';
+import NationalFundPublishing from '../../../../components/export-po-clarification/NationalFundPublishing';
 import {
   clarificationAlerts,
   findDuplicates,
@@ -184,6 +185,7 @@ function Documents({ requestId }: { requestId: number }) {
           </Group>
         </Group>
       ))}
+      <NationalFundPublishing requestId={requestId} files={files} />
     </Stack>
   );
 }
