@@ -4,6 +4,7 @@ import {
   MAX_ORION_CORRECTION_PDF_BASE64_LENGTH,
   MAX_ORION_CORRECTION_PDF_BYTES,
   MAX_UPLOAD_REQUEST_BYTES,
+  MIDDLEWARE_MAX_REQUEST_BYTES,
   REQUEST_ATTACHMENT_ACCEPT,
   fileExtension,
   isAllowedRequestAttachment,
@@ -42,18 +43,18 @@ describe('fileExtension', () => {
 });
 
 describe('topes y mensajes', () => {
-  it('el tope del navegador queda por debajo del límite de IIS', () => {
-    expect(MAX_UPLOAD_REQUEST_BYTES).toBeLessThan(IIS_MAX_REQUEST_BYTES);
+  it('keeps the browser limit below the middleware limit, and that one below IIS', () => {
+    expect(MAX_UPLOAD_REQUEST_BYTES).toBeLessThan(MIDDLEWARE_MAX_REQUEST_BYTES);
+    expect(MIDDLEWARE_MAX_REQUEST_BYTES).toBeLessThan(IIS_MAX_REQUEST_BYTES);
   });
 
-  it('el PDF corregido de Orion en base64 cabe en el tope de IIS y del middleware', () => {
+  it('fits the corrected Orion PDF in base64 below the middleware limit', () => {
     expect(MAX_ORION_CORRECTION_PDF_BASE64_LENGTH).toBeGreaterThanOrEqual(
       (MAX_ORION_CORRECTION_PDF_BYTES * 4) / 3
     );
     // Margen de 512 KB para el resto del JSON (ids, nombre, motivo, validadores).
     const cuerpo = MAX_ORION_CORRECTION_PDF_BASE64_LENGTH + 512 * 1024;
-    expect(cuerpo).toBeLessThan(IIS_MAX_REQUEST_BYTES);
-    expect(cuerpo).toBeLessThan(30 * 1024 * 1024);
+    expect(cuerpo).toBeLessThan(MIDDLEWARE_MAX_REQUEST_BYTES);
   });
 
   it('el accept lleva extensiones y MIME', () => {
