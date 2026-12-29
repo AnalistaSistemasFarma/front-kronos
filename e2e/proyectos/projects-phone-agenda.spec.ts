@@ -312,7 +312,7 @@ test.describe('phone', () => {
       instructions: null,
       createdAt: `${day(-90)}T15:00:00Z`,
       capabilities: { write: true, contribute: true, removeAny: true, edit: true, manageAgents: true, manageMembers: true, archive: true, leave: false },
-      agents: [{ ...AGENT, disponible: true, puedoEscribir: true, motivo: null }], // english-check-ignore: legacy API fields
+      agents: [{ ...AGENT, disponible: true, puedoEscribir: true, canMention: true, motivo: null }], // english-check-ignore: legacy API fields
       members: [{ ...LEAD, email: 'persona@example.com', role: 'owner' }],
       files: [],
       folders: [],

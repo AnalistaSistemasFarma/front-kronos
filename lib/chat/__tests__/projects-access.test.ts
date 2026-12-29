@@ -38,6 +38,7 @@ import {
   assertProjectConversationAccess,
   eligibleProjectUsers,
   NOTA_SIN_ASISTENTE,
+  mencionablesDelHilo,
   resolveProjectForUser,
   writeAccessForAgent,
 } from '../projects';
@@ -224,6 +225,45 @@ describe('assertProjectConversationAccess (conversación)', () => {
     findProject.mockResolvedValue(proyecto());
     findDesignation.mockResolvedValue(null);
     expect((await assertProjectConversationAccess(ANA, 40))?.writable.ok).toBe(false);
+  });
+});
+
+describe('mencionablesDelHilo (mentions, 2026-12-29)', () => {
+  const ORUS = 22;
+  const inProject = (code: string, idAgent: number, over: Record<string, unknown> = {}) => ({
+    added_by: 'u-ana',
+    agent: { id_agent: idAgent, code, display_name: code, handle: code, is_active: true, companies: [{ id_company: EMPRESA }], ...over },
+  });
+  const withAgents = (orus: Record<string, unknown> = {}) => ({
+    id_company: EMPRESA,
+    profile: 'comex-latam',
+    archived: false,
+    agents: [inProject('play', PLAY), inProject('orus', ORUS, orus)],
+  });
+  const codes = async (role: 'owner' | 'editor' | 'reader') => (await mencionablesDelHilo(ANA, 7, role, PLAY)).mencionables.map((a) => a.code);
+
+  beforeEach(() => {
+    process.env.CHAT_PROJECTS_AGENTS = '{"play":["comex-latam"],"orus":["comex-latam"]}';
+    __resetProjectAgentsCache();
+    chatAccess.mockResolvedValue(conAgente([]));
+    findProject.mockResolvedValue(withAgents());
+  });
+
+  it('a member mentions an agent of the project without having it assigned', async () => {
+    expect(await codes('editor')).toEqual(['orus']);
+  });
+
+  it('a reader mentions nobody', async () => {
+    expect(await codes('reader')).toEqual([]);
+  });
+
+  it('an inactive agent, or one without projects enabled, is still not mentionable', async () => {
+    findProject.mockResolvedValue(withAgents({ is_active: false }));
+    expect(await codes('owner')).toEqual([]);
+    findProject.mockResolvedValue(withAgents());
+    process.env.CHAT_PROJECTS_AGENTS = '{"play":["comex-latam"]}';
+    __resetProjectAgentsCache();
+    expect(await codes('owner')).toEqual([]);
   });
 });
 
