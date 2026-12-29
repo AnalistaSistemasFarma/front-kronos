@@ -10,6 +10,7 @@ import { sapGet, sapLogin, sapLogout, sapPatch, SapError, type SapSession } from
 import { publishApprovedDraft, publishSap } from './publish';
 import { sapLookups, validateLinesInSap } from './validateSap';
 import type { DraftLine } from './drafts';
+import { authorizerCoverage, missingAuthorizerMessage } from './authorizers';
 import { startStep, finishStep, withStep, type TriggeredBy } from '../workflow-sap/executionLog';
 import { isAuthorizationEffectEnabled } from '../workflow-sap/config';
 import { instantiateOutcomeTasks } from '../workflow-sap/outcomeTasks';
@@ -169,6 +170,18 @@ export async function sendToAuthorize(params: {
   }
   const user = await prisma.user.findUnique({ where: { email: userEmail }, select: { id: true } });
   if (!user) return { ok: false, status: 401, error: 'Usuario no encontrado.' };
+
+  // Before opening the flow: somebody other than the requester must be able to authorize.
+  // A new draft is kept in the requester's list, so it is not lost and can be sent later.
+  if (!params.asDraft) {
+    const reason = missingAuthorizerMessage(
+      await authorizerCoverage({ companyId, processId: config.id_process_category_auth, requesterId: user.id })
+    );
+    if (reason) {
+      const kept = state === 'B' && (await sendToAuthorize({ ...params, asDraft: true })).ok;
+      return { ok: false, status: 422, error: kept ? `${reason}. La solicitud quedó en Mis solicitudes, En Borrador` : reason };
+    }
+  }
 
   // Before opening the flow: a missing item or a partner that is not a supplier
   // would only fail when publishing the firm document, after authorization.
