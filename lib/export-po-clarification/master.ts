@@ -190,9 +190,11 @@ export function fillForItem(rows: MasterRow[], item: string, chosenCustomer?: st
   const candidates = rows.filter((r) => r.itemCode === code);
   if (candidates.length === 0) return null;
   const byCustomer = chosenCustomer ? candidates.filter((r) => sameCustomer(r.customerName, chosenCustomer)) : [];
-  const pick = byCustomer[0] ?? (candidates.length === 1 ? candidates[0] : null);
+  // With a customer chosen, only ITS row counts: the row of another customer would propose a foreign
+  // country, Incoterm or holder (review of 2026-12-29). Without a customer, a single row is used.
+  const pick = chosenCustomer?.trim() ? (byCustomer[0] ?? null) : candidates.length === 1 ? candidates[0] : null;
   if (!pick) {
-    // Same item for several customers and none chosen: only what they share.
+    // Item of other customers, or of several and none chosen: only what they all share.
     return { presentation: [...new Set(candidates.map((r) => r.presentation))].length === 1 ? candidates[0].presentation : '' };
   }
   return {

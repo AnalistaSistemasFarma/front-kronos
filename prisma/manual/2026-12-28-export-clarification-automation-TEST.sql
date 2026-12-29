@@ -1,5 +1,6 @@
 -- TEST (KRONOSDB_PRUEBAS).
 -- Export clarification automation: customer-product master, autofill, rows copied to each area.
+-- Requires the flow «Aclaración de la orden de compra - Exportaciones» (PR #1396 script) to exist.
 -- Additive and idempotent. Rollback: 2026-12-28-export-clarification-automation-rollback.sql
 SET XACT_ABORT ON;
 SET NOCOUNT ON;
@@ -39,6 +40,34 @@ BEGIN TRY
     ALTER TABLE dbo.export_customer_product DROP COLUMN selectivity;
   IF COL_LENGTH(N'dbo.export_customer_product', N'dex_status') IS NOT NULL
     ALTER TABLE dbo.export_customer_product DROP COLUMN dex_status;
+
+  /* 1b. Previous master, kept by every load as a backup (one level). */
+  IF OBJECT_ID(N'dbo.export_customer_product_previous', N'U') IS NULL
+    CREATE TABLE dbo.export_customer_product_previous (
+      id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_export_customer_product_previous PRIMARY KEY,
+      customer_name NVARCHAR(255) NOT NULL,
+      customer_key NVARCHAR(255) NOT NULL,
+      item_code NVARCHAR(100) NOT NULL,
+      product_name NVARCHAR(400) NULL,
+      presentation NVARCHAR(150) NULL,
+      incoterm NVARCHAR(20) NULL,
+      country NVARCHAR(100) NULL,
+      holder NVARCHAR(150) NULL,
+      units_per_box DECIMAL(18,4) NULL,
+      marking NVARCHAR(150) NULL,
+      loaded_by NVARCHAR(255) NOT NULL,
+      loaded_at DATETIME2(0) NOT NULL
+    );
+
+  /* 1c. Rows each table already received by prefill (generic engine): a row an area deletes is not copied again. */
+  IF OBJECT_ID(N'dbo.request_form_table_prefill', N'U') IS NULL
+    CREATE TABLE dbo.request_form_table_prefill (
+      id_request_general INT NOT NULL,
+      id_form_field INT NOT NULL,
+      row_key NVARCHAR(400) NOT NULL,
+      created_at DATETIME2(0) NOT NULL CONSTRAINT DF_request_form_table_prefill_created DEFAULT (SYSUTCDATETIME()),
+      CONSTRAINT PK_request_form_table_prefill PRIMARY KEY (id_request_general, id_form_field, row_key)
+    );
 
   /* 2. Flow «Aclaración de la orden de compra - Exportaciones», found by name (ids differ per database). */
   DECLARE @pc INT = (SELECT TOP 1 id FROM dbo.process_category WHERE process = N'Aclaración de la orden de compra - Exportaciones' ORDER BY id DESC);
@@ -128,6 +157,30 @@ BEGIN TRY
   IF @tPurchases IS NOT NULL AND @oYes IS NOT NULL
      AND NOT EXISTS (SELECT 1 FROM dbo.task_condition_option WHERE id_task = @tPurchases AND id_option = @oYes)
     INSERT INTO dbo.task_condition_option (id_task, id_option) VALUES (@tPurchases, @oYes);
+
+  /* 8. Validation before committing. */
+  IF OBJECT_ID(N'dbo.export_customer_product', N'U') IS NULL
+     OR OBJECT_ID(N'dbo.export_customer_product_previous', N'U') IS NULL
+     OR OBJECT_ID(N'dbo.request_form_table_prefill', N'U') IS NULL
+    THROW 51462, N'Validation failed: automation tables are missing.', 1;
+  IF COL_LENGTH(N'dbo.export_customer_product', N'destination') IS NOT NULL
+    THROW 51463, N'Validation failed: the master still has the delivery place column.', 1;
+  IF NOT EXISTS (SELECT 1 FROM dbo.process_form_field WHERE id = @fCustomer AND JSON_VALUE(config_json, '$.autofill.role') = N'customer')
+     OR NOT EXISTS (SELECT 1 FROM dbo.process_form_field WHERE id = @fProducts AND JSON_VALUE(config_json, '$.autofill.role') = N'item'
+                    AND config_json LIKE N'%"texto_marcacion"%' AND config_json LIKE N'%"vida_util_minima"%')
+     OR EXISTS (SELECT 1 FROM dbo.process_form_field WHERE id IN (@fCustomer, @fProducts) AND config_json LIKE N'%"destination"%')
+    THROW 51464, N'Validation failed: autofill configuration was not applied.', 1;
+  IF (SELECT COUNT(*) FROM dbo.process_form_field
+       WHERE id IN (@fPlanning, @fArts, @fPurchases, @fTechnical, @fPlant) AND JSON_QUERY(config_json, '$.prefill') IS NOT NULL) <> 5
+     OR NOT EXISTS (SELECT 1 FROM dbo.process_form_field WHERE id = @fPlanning AND config_json LIKE N'%"falta_material"%')
+    THROW 51465, N'Validation failed: prefill configuration was not applied.', 1;
+  IF (SELECT COUNT(*) FROM dbo.process_form_field_option
+       WHERE active = 1 AND ((id_form_field = @fIncoterm AND option_label = N'DDP')
+          OR (id_form_field = @fCountry AND option_label IN (N'Colombia', N'Costa Rica')))) <> 3
+    THROW 51466, N'Validation failed: list options are missing.', 1;
+  IF @tPurchases IS NULL OR @oYes IS NULL
+     OR NOT EXISTS (SELECT 1 FROM dbo.task_condition_option WHERE id_task = @tPurchases AND id_option = @oYes)
+    THROW 51467, N'Validation failed: the Compras condition is missing.', 1;
 
   COMMIT TRANSACTION;
 END TRY

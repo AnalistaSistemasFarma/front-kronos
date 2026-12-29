@@ -83,13 +83,19 @@ export async function masterSummary(pool: Pool): Promise<{ rows: number; custome
   });
 }
 
-/** Replaces the whole master with the rows of the uploaded sheet (all or nothing). */
+/** Replaces the whole master with the rows of the uploaded sheet (all or nothing); the previous list is kept as a backup. */
 export async function replaceMaster(pool: Pool, rows: MasterRow[], loadedBy: string): Promise<number> {
   return guard(async () => {
     const tx = new sql.Transaction(pool);
     await tx.begin();
     try {
-      await new sql.Request(tx).query('DELETE FROM dbo.export_customer_product');
+      await new sql.Request(tx).query(`
+        DELETE FROM dbo.export_customer_product_previous;
+        INSERT INTO dbo.export_customer_product_previous (customer_name, customer_key, item_code, product_name, presentation,
+          incoterm, country, holder, units_per_box, marking, loaded_by, loaded_at)
+        SELECT customer_name, customer_key, item_code, product_name, presentation, incoterm, country, holder,
+          units_per_box, marking, loaded_by, loaded_at FROM dbo.export_customer_product;
+        DELETE FROM dbo.export_customer_product;`);
       for (const r of rows) {
         await new sql.Request(tx)
           .input('customer_name', sql.NVarChar(255), r.customerName.slice(0, 255))

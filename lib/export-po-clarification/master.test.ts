@@ -71,4 +71,12 @@ describe('what the master proposes', () => {
     expect(fillForItem(rows, 'PTAZ0155A')).toEqual({ presentation: 'CAJA X 1' });
     expect(fillForItem(rows, 'NOEXISTE')).toBeNull();
   });
+
+  it('never proposes the country, Incoterm or holder of another customer', () => {
+    // PTAM0157 is only REFANIC's; the person chose CORVAL.
+    const fill = fillForItem(rows, 'PTAM0157 - AMPICILINA', 'C9 - CORVAL S.A.C.');
+    expect(fill).toEqual({ presentation: 'CAJA X 10' });
+    expect(fill).not.toHaveProperty('country');
+    expect(fill).not.toHaveProperty('holder');
+  });
 });

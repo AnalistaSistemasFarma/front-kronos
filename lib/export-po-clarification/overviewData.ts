@@ -26,10 +26,16 @@ import {
   type ProductLine,
 } from './analytics';
 
-/** The new views are initially enabled only on the test database. */
-export async function isClarificationTestDatabase(pool: ConnectionPool): Promise<boolean> {
-  const r = await pool.request().query<{ db: string }>('SELECT DB_NAME() AS db');
-  return r.recordset[0]?.db === 'KRONOSDB_PRUEBAS';
+/**
+ * The new views (workspace, PDF, forecast, customer master) turn on where their SQL scripts were run:
+ * 2026-12-28-export-forecast-*.sql and 2026-12-28-export-clarification-automation-*.sql. Until then the
+ * module keeps the previous view, so merging does not change production by itself (2026-12-29).
+ */
+export async function isClarificationWorkspaceInstalled(pool: ConnectionPool): Promise<boolean> {
+  const r = await pool.request().query<{ ok: number }>(`
+    SELECT CASE WHEN OBJECT_ID(N'dbo.export_forecast_tender', N'U') IS NOT NULL
+                 AND OBJECT_ID(N'dbo.export_customer_product', N'U') IS NOT NULL THEN 1 ELSE 0 END AS ok`);
+  return r.recordset[0]?.ok === 1;
 }
 
 export interface ClarificationViewer {
@@ -117,7 +123,7 @@ interface AssigneeDb {
 }
 
 export async function getClarificationOverview(email: string): Promise<Overview> {
-  const enabled = await withMssqlPool(isClarificationTestDatabase);
+  const enabled = await withMssqlPool(isClarificationWorkspaceInstalled);
   const empty: Overview = { enabled: false, rows: [], truncated: false, createUrl: null, canEditForecast: false, workflow: [] };
   if (!enabled) return empty;
 

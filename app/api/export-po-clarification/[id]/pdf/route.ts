@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { authOptions } from '../../../auth/[...nextauth]/route';
 import { hasClarificationAccess } from '../../../../../lib/export-po-clarification/access';
 import { getClarification } from '../../../../../lib/export-po-clarification/data';
-import { isClarificationTestDatabase } from '../../../../../lib/export-po-clarification/overviewData';
+import { isClarificationWorkspaceInstalled } from '../../../../../lib/export-po-clarification/overviewData';
 import { buildClarificationPdf } from '../../../../../lib/export-po-clarification/pdf';
 import { withMssqlPool } from '../../../../../lib/mssqlPool';
 
@@ -15,8 +15,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     if (!(await hasClarificationAccess(email))) {
       return NextResponse.json({ error: 'No tiene acceso a este módulo' }, { status: 403 });
     }
-    if (!(await withMssqlPool(isClarificationTestDatabase))) {
-      return NextResponse.json({ error: 'El PDF solo está disponible en el ambiente de pruebas' }, { status: 403 });
+    if (!(await withMssqlPool(isClarificationWorkspaceInstalled))) {
+      return NextResponse.json({ error: 'El PDF aún no está habilitado en este ambiente' }, { status: 403 });
     }
     const id = Number((await params).id);
     if (!Number.isInteger(id) || id <= 0) {

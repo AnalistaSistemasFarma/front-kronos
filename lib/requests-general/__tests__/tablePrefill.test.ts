@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyTablePrefill, cellKey, parsePrefill, type PrefillField } from '../tablePrefill';
+import { applyTablePrefill, applyTablePrefillWithMemory, cellKey, parsePrefill, type PrefillField, type PrefillMemory } from '../tablePrefill';
 import { parseTableConfig, serializeTableConfig, type TableRow } from '../tableField';
 
 // 2026-12-28: each area of the export clarification receives the order's products without typing them.
@@ -75,6 +75,57 @@ describe('table prefill', () => {
   it('compares items by SAP code', () => {
     expect(cellKey('PTAM0157 - AMPICILINA')).toBe(cellKey(' ptam0157 '));
     expect(cellKey({ ItemCode: 'PTAM0157' })).toBe('PTAM0157');
+  });
+});
+
+describe('table prefill with memory (review of 2026-12-29)', () => {
+  const ARTS: PrefillField = {
+    id: 6,
+    field_label: '[Artes] Autorización',
+    field_type: 'table',
+    config_json: cfg({ from: PRODUCTS, copy: ['articulo'], expand: { column: 'material', values: ['Etiqueta', 'Inserto'] } }),
+  };
+  const all = [...fields, ARTS];
+  const item = order[0]['articulo'];
+
+  it('a row the area deleted is not copied again', () => {
+    const first = applyTablePrefillWithMemory(all, new Map<number, TableRow[]>([[1, [order[0]]]]), new Map());
+    expect(first.rows.get(6)).toHaveLength(2);
+    // Artes deletes «Inserto» (the product has no insert) and saves.
+    const arts = first.rows.get(6)!.filter((r) => r.material !== 'Inserto');
+    const again = applyTablePrefillWithMemory(all, new Map<number, TableRow[]>([[1, [order[0]]], [6, arts]]), first.memory);
+    expect(again.rows.has(6)).toBe(false);
+  });
+
+  it('Compras loses an untouched row when Planeación unmarks it, and keeps one it already worked on', () => {
+    const planning = (missing: boolean) => [
+      { articulo: item, material: 'Etiqueta', falta_material: missing },
+      { articulo: item, material: 'Inserto', falta_material: true },
+    ];
+    const first = applyTablePrefillWithMemory(all, new Map<number, TableRow[]>([[1, [order[0]]], [2, planning(true)]]), new Map());
+    expect(first.rows.get(4)).toHaveLength(2);
+    const purchases = first.rows.get(4)!.map((r) => (r.material === 'Inserto' ? { ...r, solicitud_compra: 'SC-1' } : r));
+    const after = applyTablePrefillWithMemory(
+      all,
+      new Map<number, TableRow[]>([[1, [order[0]]], [2, planning(false)], [4, purchases]]),
+      first.memory
+    );
+    expect(after.rows.get(4)).toEqual([{ articulo: item, material: 'Inserto', solicitud_compra: 'SC-1' }]);
+    expect(after.forgotten.get(4)).toHaveLength(1);
+    // Marked again: it comes back.
+    const back = applyTablePrefillWithMemory(
+      all,
+      new Map<number, TableRow[]>([[1, [order[0]]], [2, planning(true)], [4, after.rows.get(4)!]]),
+      after.memory
+    );
+    expect(back.rows.get(4)?.map((r) => r.material)).toEqual(['Inserto', 'Etiqueta']);
+  });
+
+  it('rows that existed before the memory are remembered, not duplicated', () => {
+    const memory: PrefillMemory = new Map();
+    const r = applyTablePrefillWithMemory(all, new Map<number, TableRow[]>([[1, [order[0]]], [3, [{ articulo: item }]]]), memory);
+    expect(r.rows.has(3)).toBe(false);
+    expect(r.memory.get(3)?.size).toBe(1);
   });
 });
 

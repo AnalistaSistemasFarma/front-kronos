@@ -12,6 +12,11 @@ BEGIN TRY
 
   IF OBJECT_ID(N'dbo.export_customer_product', N'U') IS NOT NULL
     DROP TABLE dbo.export_customer_product;
+  IF OBJECT_ID(N'dbo.export_customer_product_previous', N'U') IS NOT NULL
+    DROP TABLE dbo.export_customer_product_previous;
+  -- Prefill memory: generic, but only this flow uses prefill today.
+  IF OBJECT_ID(N'dbo.request_form_table_prefill', N'U') IS NOT NULL
+    DROP TABLE dbo.request_form_table_prefill;
 
   DECLARE @pc INT = (SELECT TOP 1 id FROM dbo.process_category WHERE process = N'Aclaración de la orden de compra - Exportaciones' ORDER BY id DESC);
   IF @pc IS NOT NULL

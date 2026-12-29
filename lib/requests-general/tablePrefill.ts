@@ -13,8 +13,13 @@
  *   }
  *
  * Rules:
- * - Rows are only ADDED: a row the area already has (same copied/expanded values) is never touched,
- *   and nothing is deleted when the source changes. What an area wrote is never overwritten.
+ * - A row the area already has (same copied/expanded values) is never touched: what an area wrote is
+ *   never overwritten.
+ * - Each copied row is REMEMBERED (table request_form_table_prefill, 2026-12-29): if the area deletes it
+ *   (e.g. the product has no insert), it is not copied again.
+ * - When the source no longer asks for a copied row (Planeación unmarks «¿Falta material?», a product
+ *   leaves the order) the row is removed only if the area did not fill anything in it; then it is
+ *   forgotten, so it comes back if the source asks for it again.
  * - Targets can be chained (Compras takes the rows Planeación marked), so prefill runs until stable.
  */
 
@@ -104,16 +109,50 @@ function wantedRows(rule: TablePrefill, source: TableRow[]): TableRow[] {
   return out;
 }
 
+function keyColumns(rule: TablePrefill): string[] {
+  return [...rule.copy, ...(rule.expand && !rule.copy.includes(rule.expand.column) ? [rule.expand.column] : [])];
+}
+
 function identity(rule: TablePrefill, row: TableRow): string {
-  const cols = [...rule.copy, ...(rule.expand && !rule.copy.includes(rule.expand.column) ? [rule.expand.column] : [])];
-  return cols.map((c) => cellKey(row[c])).join('|');
+  return keyColumns(rule).map((c) => cellKey(row[c])).join('|');
+}
+
+/** True when the area wrote nothing in the row besides the copied values. */
+function untouched(rule: TablePrefill, row: TableRow): boolean {
+  const own = new Set(keyColumns(rule));
+  return Object.entries(row).every(([k, v]) => own.has(k) || isBlank(v) || v === false);
+}
+
+/** Copied row keys per target field (field id → keys). */
+export type PrefillMemory = Map<number, Set<string>>;
+
+export type PrefillResult = {
+  /** Target fields whose rows changed, with their full new rows. */
+  rows: Map<number, TableRow[]>;
+  /** Keys copied now (to remember) and keys released (rows removed because the source dropped them). */
+  remembered: Map<number, string[]>;
+  forgotten: Map<number, string[]>;
+  /** Copied keys per target after this run (what the memory must hold now). */
+  memory: PrefillMemory;
+};
+
+/**
+ * Applies every prefill rule of the process to the current table values (field id → rows), without
+ * memory: rows are only added (used where no memory is stored, and by the tests of the basic rules).
+ */
+export function applyTablePrefill(fields: PrefillField[], values: Map<number, TableRow[]>): Map<number, TableRow[]> {
+  return applyTablePrefillWithMemory(fields, values, null).rows;
 }
 
 /**
- * Applies every prefill rule of the process to the current table values (field id → rows).
- * Returns only the target fields whose rows changed, with their full new rows.
+ * Same as applyTablePrefill, remembering the copied rows: with «memory» (keys copied before) a row the
+ * area deleted is not copied again, and a copied row the source no longer asks for is removed if untouched.
  */
-export function applyTablePrefill(fields: PrefillField[], values: Map<number, TableRow[]>): Map<number, TableRow[]> {
+export function applyTablePrefillWithMemory(
+  fields: PrefillField[],
+  values: Map<number, TableRow[]>,
+  memory: PrefillMemory | null
+): PrefillResult {
   const byLabel = new Map(fields.map((f) => [f.field_label.trim().toLowerCase(), f]));
   const rules = fields
     .filter((f) => f.field_type === 'table')
@@ -121,6 +160,10 @@ export function applyTablePrefill(fields: PrefillField[], values: Map<number, Ta
     .filter((x): x is { field: PrefillField; rule: TablePrefill } => x.rule !== null);
   const current = new Map(values);
   const changed = new Map<number, TableRow[]>();
+  const known: PrefillMemory = new Map([...(memory ?? new Map<number, Set<string>>())].map(([k, v]) => [k, new Set(v)]));
+  const remembered = new Map<number, string[]>();
+  const forgotten = new Map<number, string[]>();
+  const note = (m: Map<number, string[]>, id: number, key: string) => m.set(id, [...(m.get(id) ?? []), key]);
 
   // Chained rules (A → B → C) settle in at most «rules» passes.
   for (let pass = 0; pass <= rules.length; pass++) {
@@ -129,16 +172,42 @@ export function applyTablePrefill(fields: PrefillField[], values: Map<number, Ta
       const source = byLabel.get(rule.from.trim().toLowerCase());
       if (!source || source.id === field.id || source.field_type !== 'table') continue;
       const target = current.get(field.id) ?? [];
-      const have = new Set(target.map((r) => identity(rule, r)));
-      const add = wantedRows(rule, current.get(source.id) ?? []).filter((r) => {
+      const wanted = wantedRows(rule, current.get(source.id) ?? []);
+      const wantedKeys = new Set(wanted.map((r) => identity(rule, r)));
+      const copied = memory ? (known.get(field.id) ?? new Set<string>()) : null;
+
+      // A copied row the source no longer asks for leaves, unless the area already worked on it.
+      let removed = false;
+      const remaining = target.filter((r) => {
         const k = identity(rule, r);
-        if (have.has(k)) return false;
+        if (!copied || !copied.has(k) || wantedKeys.has(k) || !untouched(rule, r)) return true;
+        copied.delete(k);
+        note(forgotten, field.id, k);
+        removed = true;
+        return false;
+      });
+
+      const have = new Set(remaining.map((r) => identity(rule, r)));
+      const add = wanted.filter((r) => {
+        const k = identity(rule, r);
+        if (have.has(k)) {
+          // Already in the table (copied before the memory existed, or typed): remember it from now on.
+          if (copied && !copied.has(k)) {
+            copied.add(k);
+            note(remembered, field.id, k);
+          }
+          return false;
+        }
         have.add(k);
+        if (copied?.has(k)) return false; // copied before and deleted by the area: respected
+        copied?.add(k);
+        if (copied) note(remembered, field.id, k);
         return true;
       });
-      if (add.length === 0) continue;
+      if (copied) known.set(field.id, copied);
+      if (add.length === 0 && !removed) continue;
       // Empty placeholder rows the form may have left are replaced, never real ones.
-      const kept = target.filter((r) => Object.values(r).some((v) => !isBlank(v)));
+      const kept = add.length ? remaining.filter((r) => Object.values(r).some((v) => !isBlank(v))) : remaining;
       const next = [...kept, ...add].slice(0, MAX_ROWS);
       current.set(field.id, next);
       changed.set(field.id, next);
@@ -146,7 +215,7 @@ export function applyTablePrefill(fields: PrefillField[], values: Map<number, Ta
     }
     if (!any) break;
   }
-  return changed;
+  return { rows: changed, remembered, forgotten, memory: known };
 }
 
 /** Table rows of a stored value_text (helper for the server hooks). */

@@ -4,7 +4,7 @@ import type { ConnectionPool } from 'mssql';
 import { sql, withMssqlPool } from '../mssqlPool';
 import { CLARIFICATION_PROCESS_NAME, itemKey } from './constants';
 import { TENDER_STATUSES, type ForecastData } from './forecast';
-import { getClarificationViewer, isClarificationTestDatabase } from './overviewData';
+import { getClarificationViewer, isClarificationWorkspaceInstalled } from './overviewData';
 
 export class ForecastError extends Error {
   constructor(message: string, public status: number) {
@@ -49,9 +49,9 @@ export const forecastMutation = z.discriminatedUnion('kind', [
 
 export type ForecastMutation = z.infer<typeof forecastMutation>;
 
-async function assertTest(pool: ConnectionPool) {
-  if (!(await isClarificationTestDatabase(pool))) {
-    throw new ForecastError('El pronóstico solo está disponible en el ambiente de pruebas', 403);
+async function assertEnabled(pool: ConnectionPool) {
+  if (!(await isClarificationWorkspaceInstalled(pool))) {
+    throw new ForecastError('El pronóstico aún no está habilitado en este ambiente', 403);
   }
 }
 
@@ -65,7 +65,7 @@ async function installed(pool: ConnectionPool): Promise<boolean> {
 
 export async function readForecast(email: string): Promise<ForecastData> {
   return withMssqlPool(async (pool) => {
-    await assertTest(pool);
+    await assertEnabled(pool);
     const viewer = await getClarificationViewer(pool, email);
     if (!(await installed(pool))) {
       return { installed: false, canEdit: false, molecules: [], items: [], tenders: [], history: [] };
@@ -117,7 +117,7 @@ export async function readForecast(email: string): Promise<ForecastData> {
 
 export async function saveForecast(email: string, input: ForecastMutation): Promise<void> {
   await withMssqlPool(async (pool) => {
-    await assertTest(pool);
+    await assertEnabled(pool);
     const viewer = await getClarificationViewer(pool, email);
     if (!viewer.canEditForecast) throw new ForecastError('No tiene permiso para modificar el pronóstico', 403);
     if (!(await installed(pool))) throw new ForecastError('Falta instalar el pronóstico en la base de pruebas', 409);

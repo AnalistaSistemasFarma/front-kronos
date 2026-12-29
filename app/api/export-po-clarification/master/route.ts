@@ -4,13 +4,16 @@ import { authOptions } from '../../auth/[...nextauth]/route';
 import { hasClarificationAccess } from '../../../../lib/export-po-clarification/access';
 import { MASTER_SHEET, normalizeText, parseMasterSheet } from '../../../../lib/export-po-clarification/master';
 import { MasterUnavailableError, masterSummary, replaceMaster } from '../../../../lib/export-po-clarification/masterDb';
+import { getClarificationViewer } from '../../../../lib/export-po-clarification/overviewData';
 import { withMssqlPool } from '../../../../lib/mssqlPool';
 
 /**
  * Customer–product master of the export clarification (DATOS sheet of the export workbook).
  * GET  → how many rows it has and when it was loaded.
- * POST → multipart «file» (.xlsx with a DATOS sheet): replaces the whole master.
- * Requires the '/process/export-po-clarification' subprocess or admin (same as the module).
+ * POST → multipart «file» (.xlsx with a DATOS sheet): replaces the whole master (the previous one is kept
+ *        in export_customer_product_previous).
+ * Reading requires the module access; replacing also the forecast edit permission (admin, Comercial
+ * exterior or users of the flow).
  */
 
 const MAX_BYTES = 15 * 1024 * 1024;
@@ -27,8 +30,8 @@ export async function GET() {
   const who = await allowed();
   if (who instanceof NextResponse) return who;
   try {
-    const summary = await withMssqlPool((pool) => masterSummary(pool));
-    return NextResponse.json({ installed: true, ...summary }, { headers: { 'Cache-Control': 'no-store' } });
+    const [summary, viewer] = await withMssqlPool((pool) => Promise.all([masterSummary(pool), getClarificationViewer(pool, who.email)]));
+    return NextResponse.json({ installed: true, canReplace: viewer.canEditForecast, ...summary }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     if (err instanceof MasterUnavailableError) return NextResponse.json({ installed: false, rows: 0, customers: 0, loadedAt: null, loadedBy: null });
     console.error('Error reading the customer-product master:', err);
@@ -50,6 +53,8 @@ export async function POST(req: Request) {
   const who = await allowed();
   if (who instanceof NextResponse) return who;
   try {
+    const viewer = await withMssqlPool((pool) => getClarificationViewer(pool, who.email));
+    if (!viewer.canEditForecast) return NextResponse.json({ error: 'No tiene permiso para reemplazar el maestro' }, { status: 403 });
     const form = await req.formData().catch(() => null);
     const file = form?.get('file');
     if (!(file instanceof File)) return NextResponse.json({ error: 'Adjunte el archivo de Excel.' }, { status: 400 });
@@ -72,7 +77,7 @@ export async function POST(req: Request) {
 
     const saved = await withMssqlPool((pool) => replaceMaster(pool, rows, who.email));
     const summary = await withMssqlPool((pool) => masterSummary(pool));
-    return NextResponse.json({ saved, problems: problems.slice(0, 50), ...summary });
+    return NextResponse.json({ saved, problems: problems.slice(0, 50), canReplace: true, ...summary });
   } catch (err) {
     if (err instanceof MasterUnavailableError) return NextResponse.json({ error: err.message }, { status: 503 });
     console.error('Error loading the customer-product master:', err);

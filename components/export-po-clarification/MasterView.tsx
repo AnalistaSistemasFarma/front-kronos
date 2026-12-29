@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, Badge, Button, Card, FileButton, Group, List, Loader, SimpleGrid, Stack, Text, Title } from '@mantine/core';
 import { IconAlertCircle, IconCheck, IconDatabase, IconFileSpreadsheet, IconUpload } from '@tabler/icons-react';
 
-type Summary = { installed: boolean; rows: number; customers: number; loadedAt: string | null; loadedBy: string | null };
+type Summary = { installed: boolean; canReplace?: boolean; rows: number; customers: number; loadedAt: string | null; loadedBy: string | null };
 type UploadResult = Summary & { saved: number; problems: string[] };
 
 const when = (iso: string | null) =>
@@ -71,12 +71,17 @@ export default function MasterView() {
             </Text>
             <Text size='sm' c='dimmed'>
               Suba el Excel del formato GCV-04-FR-015 con la hoja <b>DATOS</b> (puede estar oculta). La carga reemplaza
-              toda la lista.
+              toda la lista; la anterior queda guardada como respaldo.
             </Text>
+            {summary?.canReplace === false ? (
+              <Text size='sm' c='dimmed'>
+                Solo Comercial exterior, quienes crean aclaraciones o un administrador pueden cargar el maestro.
+              </Text>
+            ) : null}
           </Stack>
           <FileButton onChange={(f) => void upload(f)} accept='.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'>
             {(props) => (
-              <Button {...props} leftSection={<IconUpload size={16} />} loading={uploading} disabled={summary?.installed === false}>
+              <Button {...props} leftSection={<IconUpload size={16} />} loading={uploading} disabled={summary?.installed === false || summary?.canReplace === false}>
                 Cargar Excel
               </Button>
             )}
