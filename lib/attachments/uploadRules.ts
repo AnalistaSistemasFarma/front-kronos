@@ -11,20 +11,35 @@
  *     archivos en el navegador, sin que la petición llegara nunca al servidor.
  *     La regla ahora es: vale si la EXTENSIÓN está permitida o si el MIME lo está.
  *
- *  2. TAMAÑO. IIS (sitio groupsharedservices en serfarma05) corta todo cuerpo
- *     de más de 30.000.000 bytes (requestFiltering, valor por defecto) con un
- *     413 en HTML, antes de que Next lo vea. Las fotos y videos de celular
- *     llegan fácil a ese tamaño. El tope del navegador queda un poco por debajo
- *     (28 MB) para dejar margen al sobre del multipart.
+ *  2. SIZE. Two limits apply before a route sees the body: the Next.js middleware
+ *     (30 MB, `middlewareClientMaxBodySize` in next.config.ts), which is the real one,
+ *     and IIS (64 MB, `maxAllowedContentLength` in deploy/iis/web.config), which stays
+ *     above it. Phone photos and videos reach 30 MB easily. The browser limit is a
+ *     little lower (28 MB) to leave room for the multipart envelope.
  *
  * Isomórfico: no importa nada de servidor, lo pueden usar componentes y pruebas.
  */
 
-/** Tope que deja pasar IIS por petición (maxAllowedContentLength por defecto). */
-export const IIS_MAX_REQUEST_BYTES = 30_000_000;
+/** Request size allowed by IIS (`maxAllowedContentLength` in deploy/iis/web.config). */
+export const IIS_MAX_REQUEST_BYTES = 64 * 1024 * 1024;
+
+/** Request size allowed by the Next.js middleware (`middlewareClientMaxBodySize` in next.config.ts). */
+export const MIDDLEWARE_MAX_REQUEST_BYTES = 30 * 1024 * 1024;
 
 /** Tope por petición que se valida en el navegador (margen para el multipart). */
 export const MAX_UPLOAD_REQUEST_BYTES = 28 * 1024 * 1024;
+
+/**
+ * Largest corrected PDF that the validation panel sends to Orion.
+ * It travels as base64 inside JSON (33 % larger) and goes through the middleware
+ * (`MIDDLEWARE_MAX_REQUEST_BYTES`). Above that limit Next cuts the body silently and
+ * the route answered a confusing 400. 21 MB are 29,360,128 bytes in base64, which
+ * leaves about 2 MB for the rest of the JSON.
+ */
+export const MAX_ORION_CORRECTION_PDF_BYTES = 21 * 1024 * 1024;
+
+/** Maximum base64 length of that PDF (checked by the server). */
+export const MAX_ORION_CORRECTION_PDF_BASE64_LENGTH = Math.ceil(MAX_ORION_CORRECTION_PDF_BYTES / 3) * 4;
 
 /** Extensiones permitidas en los adjuntos de solicitudes y tickets. */
 export const REQUEST_ATTACHMENT_EXTENSIONS: readonly string[] = [
