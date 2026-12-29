@@ -210,3 +210,40 @@ test('error del asistente (Claude Code): UN reintento automático; sesión arran
   await p2.cola.vacia();
   assert.equal(n2, 1, 'credencial: no reintenta');
 });
+
+test('lost session: an errored result with "No conversation found" opens a new session and retries once', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'puente-'));
+  const cfg = {
+    hilosDir: dir, agente: 'play', agenteNombre: 'Play', maxConcurrencia: 1, timeoutTurnoMs: 600000, reintentoEsperaMs: 1,
+    perfiles: validarPerfiles({}), instruccionesEn: 'system-prompt', claudeBin: 'claude',
+    path: '/usr/bin', home: dir, configClaudeDir: path.join(dir, 'claude-config'), credencial: { tipo: 'api-key', valor: 'k' },
+  };
+  const s = synerlinkFalso();
+  const runs = [];
+  const bridge = crearPuente({
+    cfg, synerlink: s, estado: new Estado(dir),
+    correr: async (opts) => {
+      runs.push(opts.args);
+      if (opts.args.includes('--resume')) {
+        const lost = opts.args[opts.args.indexOf('--resume') + 1];
+        return { codigo: 1, resultado: { ok: false, subtipo: 'error_during_execution', texto: '' }, stderr: `No conversation found with session ID: ${lost}`, tokens: null };
+      }
+      return { codigo: 0, resultado: { ok: true, texto: 'Done.' }, stderr: '', tokens: null };
+    },
+  });
+  const message = (id) => ({ id, idConversation: 40, body: 'hi', conversation: { kind: 'project' } });
+  const newId = (args) => args[args.indexOf('--session-id') + 1];
+
+  bridge.recibir([message(1)]);
+  await bridge.cola.vacia();
+  bridge.recibir([message(2)]);
+  await bridge.cola.vacia();
+
+  assert.equal(runs.length, 3, 'first turn, failed resume, one retry');
+  assert.equal(runs[1][runs[1].indexOf('--resume') + 1], newId(runs[0]));
+  assert.ok(runs[2].includes('--session-id') && !runs[2].includes('--resume'));
+  assert.notEqual(newId(runs[2]), newId(runs[0]));
+  const answers = s.llamadas.filter((l) => l[0] === 'responder');
+  assert.equal(answers.length, 2);
+  assert.match(answers[1][2], /memoria nueva[\s\S]*Done\./);
+});
