@@ -33,6 +33,15 @@ export function esGitLectura(comando) {
 /** Decisión del hook para una entrada. null = no opina (sigue el flujo normal). */
 export function decidir(entrada) {
   if (!entrada?.agent_id) return null; // agente principal
+  // 2026-11-11 (project 24 reviewers): a subagent NEVER writes in the code (./codigo/<repo>),
+  // only in ./trabajo. Ported from the on-site patch on 2026-12-17.
+  if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(entrada.tool_name)) {
+    const target = String(entrada.tool_input?.file_path ?? entrada.tool_input?.notebook_path ?? '');
+    if (/(^|\/)codigo(\/|$)/.test(target) || target.includes('..')) {
+      return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `Subagente ${entrada.agent_type ?? ''}: el código es de SOLO lectura para los subagentes; escriba sus hallazgos en ./trabajo.` } };
+    }
+    return null;
+  }
   if (entrada.tool_name !== 'Bash') return null;
   if (esGitLectura(entrada.tool_input?.command)) return null;
   return {
