@@ -1,0 +1,90 @@
+name: Testing gate
+
+# Pull requests to testing. A build machine checks the merge result and publishes
+# the commit status "Testing gate". This workflow waits for that result. When it
+# does not come in time, the full checks run here and publish the same status, so
+# a pull request is never blocked. Pull requests to main do not use this file.
+
+on:
+  pull_request:
+    branches: [testing]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: testing-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  # Needs a database server, so it always runs here. It starts only when its paths change.
+  integration:
+    if: ${{ !github.event.pull_request.draft }}
+    uses: ./.github/workflows/ci.yml
+    with:
+      only: integration
+
+  route:
+    name: Wait for the build machine
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      statuses: write
+    outputs:
+      here: ${{ steps.wait.outputs.here }}
+    steps:
+      - name: Wait for the result
+        id: wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Not started in 3 minutes, no result in 10 minutes, or "error": the checks run here.
+          # The same when a person runs this workflow again.
+          start=$(date +%s); here=true; state=again; waited=0
+          while [ "$GITHUB_RUN_ATTEMPT" = 1 ]; do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD/status" \
+              --jq '[.statuses[] | select(.context == "Testing gate")][0].state // "none"' || echo none)
+            waited=$(( $(date +%s) - start ))
+            case "$state" in
+              success|failure) here=false; break ;;
+              error) break ;;
+              pending) [ "$waited" -lt 600 ] || break ;;
+              *) [ "$waited" -lt 180 ] || break ;;
+            esac
+            sleep 10
+          done
+          echo "status: $state after $waited s; full checks here: $here"
+          echo "here=$here" >> "$GITHUB_OUTPUT"
+          if [ "$here" = true ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD" -f context='Testing gate' \
+              -f state=pending -f description='GitHub: running the full checks' > /dev/null
+          fi
+
+  full:
+    needs: route
+    if: needs.route.outputs.here == 'true'
+    uses: ./.github/workflows/ci.yml
+    with:
+      only: gate
+
+  publish:
+    name: Publish the result of the full checks
+    needs: [route, full]
+    if: ${{ !cancelled() && needs.route.outputs.here == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          RESULT: ${{ needs.full.result }}
+        run: |
+          if [ "$RESULT" = success ]; then state=success; else state=failure; fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD" -f context='Testing gate' \
+            -f state="$state" -f description="GitHub: full checks, $RESULT" > /dev/null
