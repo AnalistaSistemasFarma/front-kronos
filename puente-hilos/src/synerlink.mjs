@@ -22,8 +22,12 @@
  *   GET  /api/chat/agent/projects/policy?idConversation=N  permisos de los agentes del proyecto
  *                                                    (nivel de código, repos, autorizadores; 2026-10-20)
  *
+ *   GET  /api/chat/agent/person           what the agent shares with the author of a message (person-tools.mjs)
+ *
  * La llave nunca se escribe en registros ni pasa al proceso del modelo.
  */
+import { personPath } from './person-tools.mjs';
+
 export class ErrorSynerLink extends Error {
   /**
    * @param {string} mensaje
@@ -76,6 +80,11 @@ export function crearClienteSynerLink({ url, llave, fetchImpl = globalThis.fetch
     politica: (idConversation) => json(`/api/chat/agent/projects/policy?idConversation=${encodeURIComponent(idConversation)}`),
     contexto: (idConversation) =>
       json(`/api/chat/agent/projects/context?idConversation=${encodeURIComponent(idConversation)}`),
+    /** `turno` = { idConversation, idMessage }. `open`: only while the message waits, because the bridge confirms at the end. */
+    person: (turno, view, query = {}) => json(personPath({ ...turno, open: true }, view, query), { timeoutMs: 20_000 }),
+    personFile(turno, idFile) {
+      return this.descargar(personPath({ ...turno, open: true }, 'file', { idFile }));
+    },
     estado: (idConversation, state, label, tasks) =>
       json('/api/chat/agent/status', {
         method: 'POST',
