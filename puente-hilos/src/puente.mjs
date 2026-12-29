@@ -19,6 +19,7 @@
 import { turnReferenceLine } from './turn-reference.mjs';
 import { dropPrivateNote, inheritTranscript, keepTranscript, openPersonTurn, recordPublished, replyForNote, splitByAuthor, viewerOf } from './person-turn.mjs';
 import { createPersonBroker } from './person-broker.mjs';
+import { proposalsNote } from './project-files.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -896,13 +897,10 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
       if (r.resultado?.ok && prop.items.length > 0) {
         try {
           const res = await synerlink.proponer(idConversation, prop.items);
-          const n = res?.creadas?.length ?? 0;
-          const m = res?.rechazadas?.length ?? 0;
-          if (n > 0) notaPropuestas += `\n\n📌 Dejé ${n === 1 ? '1 propuesta' : `${n} propuestas`} en el **Cronograma** del proyecto. Nada cambia hasta que un dueño o editor la${n === 1 ? '' : 's'} confirme.`;
-          if (m > 0) notaPropuestas += `\n\n⚠️ ${m === 1 ? '1 propuesta no se pudo registrar' : `${m} propuestas no se pudieron registrar`}: ${res.rechazadas.map((x) => x.error).slice(0, 3).join(' · ')}`;
+          notaPropuestas += proposalsNote(prop.items, res);
         } catch (e) {
           log(`conversación ${idConversation}: no se pudieron entregar las propuestas:`, e.message);
-          notaPropuestas = '\n\n⚠️ No pude registrar mis propuestas en el Cronograma por un error. Intente de nuevo.';
+          notaPropuestas = '\n\n⚠️ No pude registrar mis propuestas por un error. Intente de nuevo.';
         }
       }
       // Matrices the model left in ./trabajo/matrices/: created or updated in the project (bridge key).

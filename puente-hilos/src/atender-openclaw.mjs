@@ -14,6 +14,7 @@
 import { turnReferenceLine } from './turn-reference.mjs';
 import { codeLine, dropPrivateNote, openPersonTurn, recordPublished, replyForNote, viewerOf } from './person-turn.mjs';
 import { randomUUID } from 'node:crypto';
+import { projectFilesText, proposalsNote } from './project-files.mjs';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { prepararAdjuntos } from './adjuntos-salida.mjs';
@@ -170,6 +171,7 @@ export function crearAtenderOpenclaw({
       const adjuntos = await copiarABandeja({ adjuntos: adjuntosRel.map((r) => path.join(rutas.cwd, r)), dir: bandeja, idConversation, binOpenclaw: oc.bin, log: (m) => log(`conversación ${idConversation}: ${m}`) });
       writeFileSync(rutas.vinculados, textoVinculados(contexto), { mode: 0o600 });
       writeFileSync(rutas.cronograma, textoCronograma(contexto), { mode: 0o600 });
+      writeFileSync(rutas.projectFiles, projectFilesText(contexto), { mode: 0o600 });
       // Multiagente (2026-10-29): historial del hilo (también lo de otros asistentes).
       escribirHilo(rutas, contexto, 0o600);
       limpiarPropuestas(rutas);
@@ -408,13 +410,10 @@ export function crearAtenderOpenclaw({
       if (s.ok && !abortado && prop.items.length > 0) {
         try {
           const res = await synerlink.proponer(idConversation, prop.items);
-          const n = res?.creadas?.length ?? 0;
-          const m = res?.rechazadas?.length ?? 0;
-          if (n > 0) notas += `\n\n📌 Dejé ${n === 1 ? '1 propuesta' : `${n} propuestas`} en el **Cronograma** del proyecto. Nada cambia hasta que un dueño o editor la${n === 1 ? '' : 's'} confirme.`;
-          if (m > 0) notas += `\n\n⚠️ ${m === 1 ? '1 propuesta no se pudo registrar' : `${m} propuestas no se pudieron registrar`}: ${res.rechazadas.map((x) => x.error).slice(0, 3).join(' · ')}`;
+          notas += proposalsNote(prop.items, res);
         } catch (e) {
           log(`conversación ${idConversation}: no se pudieron entregar las propuestas:`, e.message);
-          notas = '\n\n⚠️ No pude registrar mis propuestas en el Cronograma por un error. Intente de nuevo.';
+          notas = '\n\n⚠️ No pude registrar mis propuestas por un error. Intente de nuevo.';
         }
       }
       // Matrices the model left in ./trabajo/matrices/: created or updated in the project (bridge key).

@@ -51,6 +51,7 @@ import {
 } from './modales';
 import type { RenameOutcome } from './FileDialogs';
 import { ProjectMemory } from './ProjectMemory';
+import FileProposals from './FileProposals';
 import { ListaConversaciones, SeccionArchivos, SeccionDetalles, SeccionMiembros, SeccionVinculados, type LoteArchivos } from './secciones';
 // Sections that are not the first view load on demand (2026-12-03): opening a project only
 // downloads the conversations view. Measured in dev: Cronograma ~367 KB, Equipo ~201 KB, plus
@@ -614,6 +615,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
         return (
           <SeccionArchivos
             proyecto={proyecto}
+            proposals={<FileProposals idProject={idProject} refreshKey={proyecto} onNotice={avisar} onChanged={cargar} />}
             subiendo={ocupado}
             onSubir={subirArchivos}
             onQuitar={(id) =>
