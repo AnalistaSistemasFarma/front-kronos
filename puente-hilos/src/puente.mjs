@@ -707,7 +707,8 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
       // Lo mismo si un intento anterior dejó el id «ocupado» (stub de sesión).
       const sesionPerdida = !sesion.nueva && /No conversation found|no such session/i.test(r.stderr ?? '');
       const idOcupado = sesion.nueva && /already in use|already exists/i.test(r.stderr ?? '');
-      if (!r.resultado && !r.abortado && (sesionPerdida || idOcupado)) {
+      // Recent CLI versions also emit a result (`error_during_execution`) here, so its presence is not a success.
+      if (!r.resultado?.ok && !r.abortado && (sesionPerdida || idOcupado)) {
         estado.reiniciarSesion(idConversation, { viewer });
         sesion = estado.sesionDe(idConversation, viewer);
         r = await ejecutar(sesion);

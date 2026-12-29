@@ -1,0 +1,7 @@
+{
+  "zzmark-apiemail@invalid.test": "API_EMAIL",
+  "zzmark-clientid": "MICROSOFTCLIENTID",
+  "zzmark-tenantid": "MICROSOFTTENANTID",
+  "https://zzmark-graphroute.invalid/users/": "MICROSOFTGRAPHUSERROUTE",
+  "https://zzmark-callback.invalid/cb": "MSCALLBACKURI"
+}
