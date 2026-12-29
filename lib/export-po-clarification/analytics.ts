@@ -16,6 +16,10 @@ export interface ProductLine {
   tender: string;
   labelMarking: string;
   cartonMarking: string;
+  /** Marking text of the product: GTIN, ISSS code, legends (2026-12-29). */
+  markingText: string;
+  /** Minimum shelf life the customer requires. */
+  minShelfLife: string;
   holder: string;
   requirements: string;
   samples: string;
@@ -176,6 +180,14 @@ export function clarificationAlerts(
   if (!row.open) return alerts;
 
   const ship = parseDay(row.shipDate);
+  const ordered = parseDay(row.poDate);
+  if (ship && ordered && ship < ordered) {
+    alerts.push({
+      code: 'schedule',
+      severity: 'error',
+      message: `La fecha de despacho (${displayDay(ship)}) es anterior a la de la orden de compra (${displayDay(ordered)}).`,
+    });
+  }
   if (ship) {
     const left = daysBetween(now, ship);
     if (left < 0) {

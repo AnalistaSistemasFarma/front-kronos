@@ -122,7 +122,7 @@ export async function buildClarificationPdf(detail: ClarificationDetail, resolve
     y -= 2;
   };
 
-  text('GCV-04-FR-015', { size: 10, strong: true, color: navy });
+  text('GCV-04-FR-015 · Versión 8', { size: 10, strong: true, color: navy });
   text('Aclaración de la orden de compra - Exportaciones', { size: 16, strong: true, color: navy });
   text(`${row.company ? row.company + ' · ' : ''}Solicitud ${label}`, { color: gray });
   text(`Estado: ${row.status || (row.open ? 'Abierta' : 'Cerrada')}${final ? '' : ' · Documento preliminar'}`, {

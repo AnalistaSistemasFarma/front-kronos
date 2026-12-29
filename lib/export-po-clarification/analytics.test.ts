@@ -23,6 +23,8 @@ function product(overrides: Partial<ProductLine> = {}): ProductLine {
     tender: '',
     labelMarking: 'MM/AAAA',
     cartonMarking: 'MM/AAAA',
+    markingText: '',
+    minShelfLife: '',
     holder: 'Holder',
     requirements: 'N.A',
     samples: '',
@@ -103,6 +105,12 @@ describe('clarification alerts and filters', () => {
   it('parses valid dates and rejects impossible ones', () => {
     expect(parseDay('20/03/2027')).toBe('2027-03-20');
     expect(parseDay('2027-02-30')).toBeNull();
+  });
+
+  it('warns when the shipment date is before the purchase order date', () => {
+    const early = clarificationAlerts(row({ poDate: '10/03/2027', shipDate: '05/03/2027' }), new Map(), '2027-03-01');
+    expect(early.find((x) => x.code === 'schedule')?.message).toContain('anterior a la de la orden de compra');
+    expect(clarificationAlerts(row(), new Map(), '2027-03-01').some((x) => x.code === 'schedule')).toBe(false);
   });
 
   it('detects overdue shipments, duplicates and missing data', () => {

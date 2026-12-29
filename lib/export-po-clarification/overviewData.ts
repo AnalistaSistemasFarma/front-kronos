@@ -246,6 +246,8 @@ export async function getClarificationOverview(email: string): Promise<Overview>
         tender: cellText(p.licitacion),
         labelMarking: cellText(p['marcacion_etiqueta']),
         cartonMarking: cellText(p['marcacion_plegadiza']),
+        markingText: cellText(p['texto_marcacion']),
+        minShelfLife: cellText(p['vida_util_minima']),
         holder: cellText(p.titular),
         requirements: cellText(p.requisitos),
         samples: cellText(p.muestras),

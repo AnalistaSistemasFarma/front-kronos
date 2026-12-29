@@ -66,7 +66,7 @@ export default function MasterView() {
               <Title order={4}>Maestro de clientes y productos</Title>
             </Group>
             <Text size='sm' c='dimmed'>
-              Al crear una aclaración, el cliente propone país, Incoterm y lugar de entrega, y cada artículo propone su
+              Al crear una aclaración, el cliente propone país e Incoterm, y cada artículo propone su
               presentación y titular del registro. Solo se llenan los datos vacíos: lo que la persona escriba no se cambia.
             </Text>
             <Text size='sm' c='dimmed'>

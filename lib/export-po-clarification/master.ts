@@ -1,6 +1,8 @@
 /**
  * CUSTOMER–PRODUCT MASTER of the export clarification (2026-12-28): the «DATOS» sheet of the export
- * team's workbook (customer, item, presentation, Incoterm, country, registration holder, destination…).
+ * team's workbook (customer, item, presentation, Incoterm, country, registration holder…).
+ * The sheet's «TERMINAL DESTINO», «Selectividad» and «Estado DEX» columns are NOT read: they are loose
+ * dropdown lists that do not belong to the customer of each row (2026-12-29).
  * With it, choosing the customer and the items in a new clarification proposes the rest, so nobody types
  * the same data twice. PURE module (no database): parsing, normalization and matching.
  */
@@ -15,9 +17,6 @@ export type MasterRow = {
   holder: string;
   unitsPerBox: number | null;
   marking: string;
-  destination: string;
-  selectivity: string;
-  dexStatus: string;
 };
 
 /** Values the master can propose (keys used in the flow's «autofill» configuration). */
@@ -30,7 +29,6 @@ export type MasterFill = Partial<{
   holder: string;
   unitsPerBox: string;
   marking: string;
-  destination: string;
 }>;
 
 export const MASTER_SHEET = 'DATOS';
@@ -111,9 +109,6 @@ const HEADERS: Record<keyof Omit<MasterRow, 'unitsPerBox'> | 'unitsPerBox', stri
   holder: ['TITULAR REGISTRO', 'TITULAR'],
   unitsPerBox: ['CANTIDAD POR CORRUGADO'],
   marking: ['MARCACION ETIQUETA', 'MARCACION'],
-  destination: ['TERMINAL DESTINO', 'DESTINO'],
-  selectivity: ['SELECTIVIDAD'],
-  dexStatus: ['ESTADO DEX'],
 };
 
 /**
@@ -163,9 +158,6 @@ export function parseMasterSheet(rows: unknown[][]): { rows: MasterRow[]; proble
       holder: get('holder'),
       unitsPerBox: Number.isFinite(units) && units > 0 ? units : null,
       marking: na(get('marking')),
-      destination: get('destination'),
-      selectivity: get('selectivity'),
-      dexStatus: get('dexStatus'),
     });
   });
   if (out.length > MAX_MASTER_ROWS) {
@@ -175,7 +167,7 @@ export function parseMasterSheet(rows: unknown[][]): { rows: MasterRow[]; proble
 }
 
 /** The value all rows share for a key, or '' when they disagree (then nothing is proposed). */
-function common(rows: MasterRow[], key: 'incoterm' | 'country' | 'destination' | 'holder'): string {
+function common(rows: MasterRow[], key: 'incoterm' | 'country' | 'holder'): string {
   const values = [...new Set(rows.map((r) => r[key]).filter(Boolean))];
   return values.length === 1 ? values[0] : '';
 }
@@ -188,7 +180,6 @@ export function fillForCustomer(rows: MasterRow[], chosen: string): MasterFill |
     customer: mine[0].customerName,
     country: common(mine, 'country'),
     incoterm: common(mine, 'incoterm'),
-    destination: common(mine, 'destination'),
   };
 }
 
@@ -213,6 +204,5 @@ export function fillForItem(rows: MasterRow[], item: string, chosenCustomer?: st
     holder: pick.holder,
     unitsPerBox: pick.unitsPerBox != null ? String(pick.unitsPerBox) : '',
     marking: pick.marking,
-    destination: pick.destination,
   };
 }

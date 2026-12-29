@@ -22,7 +22,8 @@ describe('DATOS sheet', () => {
       [],
     ]);
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatchObject({ customerName: 'REFANIC', itemCode: 'PTAM0157', country: 'NICARAGUA', destination: 'PUERTO CORINTO.', unitsPerBox: 1000 });
+    expect(rows[0]).toMatchObject({ customerName: 'REFANIC', itemCode: 'PTAM0157', country: 'NICARAGUA', unitsPerBox: 1000 });
+    expect(rows[0]).not.toHaveProperty('destination'); // column K is a loose list, not the customer's port
     expect(rows[1]).toMatchObject({ itemCode: 'PTCP0157', incoterm: '' });
     expect(problems).toHaveLength(2);
     expect(problems[0]).toContain('repetido');
@@ -59,8 +60,8 @@ describe('what the master proposes', () => {
     row('GABAME', 'PTAZ0155A', { 3: 'CAJA X 1', 4: 'EXW', 5: 'MEXICO', 10: 'MANZANILLO' }),
   ]);
 
-  it('customer: country, Incoterm and destination when all its products agree', () => {
-    expect(fillForCustomer(rows, 'C1 - REFANIC S.A.')).toEqual({ customer: 'REFANIC', country: 'NICARAGUA', incoterm: 'CIP', destination: 'PUERTO CORINTO.' });
+  it('customer: country and Incoterm when all its products agree', () => {
+    expect(fillForCustomer(rows, 'C1 - REFANIC S.A.')).toEqual({ customer: 'REFANIC', country: 'NICARAGUA', incoterm: 'CIP' });
     expect(fillForCustomer(rows, 'Otro cliente')).toBeNull();
   });
 

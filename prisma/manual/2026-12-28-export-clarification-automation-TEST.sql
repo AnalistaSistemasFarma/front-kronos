@@ -25,15 +25,20 @@ BEGIN TRY
       holder NVARCHAR(150) NULL,
       units_per_box DECIMAL(18,4) NULL,
       marking NVARCHAR(150) NULL,
-      destination NVARCHAR(400) NULL,
-      selectivity NVARCHAR(60) NULL,
-      dex_status NVARCHAR(60) NULL,
       loaded_by NVARCHAR(255) NOT NULL,
       loaded_at DATETIME2(0) NOT NULL CONSTRAINT DF_export_customer_product_loaded DEFAULT (SYSUTCDATETIME()),
       CONSTRAINT UQ_export_customer_product UNIQUE (customer_key, item_code)
     );
   IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_export_customer_product_item' AND object_id = OBJECT_ID(N'dbo.export_customer_product'))
     CREATE INDEX IX_export_customer_product_item ON dbo.export_customer_product (item_code);
+  -- «TERMINAL DESTINO», «Selectividad» and «Estado DEX» of the DATOS sheet are loose lists, not data of the
+  -- customer of each row: they are not stored (removed from an earlier TEST version, 2026-12-29).
+  IF COL_LENGTH(N'dbo.export_customer_product', N'destination') IS NOT NULL
+    ALTER TABLE dbo.export_customer_product DROP COLUMN destination;
+  IF COL_LENGTH(N'dbo.export_customer_product', N'selectivity') IS NOT NULL
+    ALTER TABLE dbo.export_customer_product DROP COLUMN selectivity;
+  IF COL_LENGTH(N'dbo.export_customer_product', N'dex_status') IS NOT NULL
+    ALTER TABLE dbo.export_customer_product DROP COLUMN dex_status;
 
   /* 2. Flow «Aclaración de la orden de compra - Exportaciones», found by name (ids differ per database). */
   DECLARE @pc INT = (SELECT TOP 1 id FROM dbo.process_category WHERE process = N'Aclaración de la orden de compra - Exportaciones' ORDER BY id DESC);
@@ -74,13 +79,37 @@ BEGIN TRY
            JSON_QUERY(N'{"key":"falta_material","label":"¿Falta material? (pasa a Compras)","type":"yesno","required":false}'))
    WHERE id = @fPlanning AND ISJSON(config_json) = 1 AND config_json NOT LIKE N'%"falta_material"%';
 
-  /* 5. Autofill from the master: the customer proposes country/Incoterm/destination; each item its presentation and holder. */
+  /* 5. Autofill from the master: the customer proposes country and Incoterm; each item its presentation and holder.
+        The delivery place is NOT proposed: the sheet has no reliable value per customer. */
   UPDATE dbo.process_form_field
-     SET config_json = JSON_MODIFY(ISNULL(NULLIF(config_json, N''), N'{}'), '$.autofill', JSON_QUERY(N'{"source":"export_customer_product","role":"customer","fill":{"País":"country","Incoterm":"incoterm","Lugar de entrega (puerto o aeropuerto)":"destination"}}'))
+     SET config_json = JSON_MODIFY(ISNULL(NULLIF(config_json, N''), N'{}'), '$.autofill', JSON_QUERY(N'{"source":"export_customer_product","role":"customer","fill":{"País":"country","Incoterm":"incoterm"}}'))
    WHERE id = @fCustomer AND (config_json IS NULL OR config_json = N'' OR ISJSON(config_json) = 1);
   UPDATE dbo.process_form_field
-     SET config_json = JSON_MODIFY(config_json, '$.autofill', JSON_QUERY(N'{"source":"export_customer_product","role":"item","match":"articulo","columns":{"presentacion":"presentation","titular":"holder"},"fill":{"País":"country","Incoterm":"incoterm","Lugar de entrega (puerto o aeropuerto)":"destination"}}'))
+     SET config_json = JSON_MODIFY(config_json, '$.autofill', JSON_QUERY(N'{"source":"export_customer_product","role":"item","match":"articulo","columns":{"presentacion":"presentation","titular":"holder"},"fill":{"País":"country","Incoterm":"incoterm"}}'))
    WHERE id = @fProducts AND ISJSON(config_json) = 1;
+
+  /* 5b. Product columns of the format: marking text (GTIN, ISSS code, legends) and minimum shelf life. */
+  UPDATE dbo.process_form_field
+     SET config_json = JSON_MODIFY(config_json, 'append $.columns',
+           JSON_QUERY(N'{"key":"texto_marcacion","label":"Texto de marcación (GTIN, código ISSS, leyendas)","type":"text","required":false}'))
+   WHERE id = @fProducts AND ISJSON(config_json) = 1 AND config_json NOT LIKE N'%"texto_marcacion"%';
+  UPDATE dbo.process_form_field
+     SET config_json = JSON_MODIFY(config_json, 'append $.columns',
+           JSON_QUERY(N'{"key":"vida_util_minima","label":"Vida útil mínima requerida","type":"text","required":false}'))
+   WHERE id = @fProducts AND ISJSON(config_json) = 1 AND config_json NOT LIKE N'%"vida_util_minima"%';
+
+  /* 5c. Compras may not know the delivery date yet: optional. */
+  UPDATE f
+     SET config_json = JSON_MODIFY(f.config_json, '$.columns', JSON_QUERY(N'[' + STUFF((
+           SELECT N',' + CASE WHEN JSON_VALUE(c.value, '$.key') = N'fecha_entrega'
+                              THEN JSON_MODIFY(c.value, '$.required', CAST(0 AS BIT)) ELSE c.value END
+             FROM OPENJSON(f.config_json, '$.columns') c
+            ORDER BY CAST(c.[key] AS INT)
+              FOR XML PATH(''), TYPE).value('.', 'NVARCHAR(MAX)'), 1, 1, N'') + N']'))
+    FROM dbo.process_form_field f
+   WHERE f.id = @fPurchases AND ISJSON(f.config_json) = 1
+     AND EXISTS (SELECT 1 FROM OPENJSON(f.config_json, '$.columns') c
+                  WHERE JSON_VALUE(c.value, '$.key') = N'fecha_entrega' AND JSON_VALUE(c.value, '$.required') = 'true');
 
   /* 6. Each area receives the order's products (rows are only added, never overwritten). */
   UPDATE dbo.process_form_field

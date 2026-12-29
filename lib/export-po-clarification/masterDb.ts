@@ -43,9 +43,6 @@ type RawRow = {
   holder: string | null;
   units_per_box: number | null;
   marking: string | null;
-  destination: string | null;
-  selectivity: string | null;
-  dex_status: string | null;
 };
 
 const toRow = (r: RawRow): MasterRow => ({
@@ -58,13 +55,10 @@ const toRow = (r: RawRow): MasterRow => ({
   holder: r.holder ?? '',
   unitsPerBox: r.units_per_box != null ? Number(r.units_per_box) : null,
   marking: r.marking ?? '',
-  destination: r.destination ?? '',
-  selectivity: r.selectivity ?? '',
-  dexStatus: r.dex_status ?? '',
 });
 
 const SELECT = `SELECT customer_name, item_code, product_name, presentation, incoterm, country, holder,
-  units_per_box, marking, destination, selectivity, dex_status FROM dbo.export_customer_product`;
+  units_per_box, marking FROM dbo.export_customer_product`;
 
 /** Every row (the master is small: one row per customer and item). */
 export async function loadMaster(pool: Pool): Promise<MasterRow[]> {
@@ -108,15 +102,12 @@ export async function replaceMaster(pool: Pool, rows: MasterRow[], loadedBy: str
           .input('holder', sql.NVarChar(150), r.holder.slice(0, 150) || null)
           .input('units_per_box', sql.Decimal(18, 4), r.unitsPerBox)
           .input('marking', sql.NVarChar(150), r.marking.slice(0, 150) || null)
-          .input('destination', sql.NVarChar(400), r.destination.slice(0, 400) || null)
-          .input('selectivity', sql.NVarChar(60), r.selectivity.slice(0, 60) || null)
-          .input('dex_status', sql.NVarChar(60), r.dexStatus.slice(0, 60) || null)
           .input('loaded_by', sql.NVarChar(255), loadedBy.slice(0, 255))
           .query(`
             INSERT INTO dbo.export_customer_product (customer_name, customer_key, item_code, product_name, presentation,
-              incoterm, country, holder, units_per_box, marking, destination, selectivity, dex_status, loaded_by)
+              incoterm, country, holder, units_per_box, marking, loaded_by)
             VALUES (@customer_name, @customer_key, @item_code, @product_name, @presentation, @incoterm, @country, @holder,
-              @units_per_box, @marking, @destination, @selectivity, @dex_status, @loaded_by)`);
+              @units_per_box, @marking, @loaded_by)`);
       }
       await tx.commit();
       return rows.length;

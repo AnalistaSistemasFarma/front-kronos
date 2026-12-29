@@ -1,6 +1,7 @@
 -- Rollback for 2026-12-28-export-clarification-automation-TEST.sql / -PROD.sql (any database).
--- Removes the master table and the autofill/prefill configuration, takes the «¿Falta material?» column
--- out of Planeación and deactivates the added options (kept for the history of existing requests).
+-- Removes the master table and the autofill/prefill configuration, takes the added columns out of
+-- Planeación («¿Falta material?») and Productos (marking text, minimum shelf life), makes the Compras
+-- delivery date required again and deactivates the added options (kept for the history of existing requests).
 -- The Compras condition is NOT removed: it existed before this change.
 SET XACT_ABORT ON;
 SET NOCOUNT ON;
@@ -28,12 +29,24 @@ BEGIN TRY
        SET config_json = JSON_MODIFY(f.config_json, '$.columns', JSON_QUERY(N'[' + ISNULL(STUFF((
              SELECT N',' + c.value
                FROM OPENJSON(f.config_json, '$.columns') c
-              WHERE JSON_VALUE(c.value, '$.key') <> N'falta_material'
+              WHERE JSON_VALUE(c.value, '$.key') NOT IN (N'falta_material', N'texto_marcacion', N'vida_util_minima')
               ORDER BY CAST(c.[key] AS INT)
                 FOR XML PATH(''), TYPE).value('.', 'NVARCHAR(MAX)'), 1, 1, N''), N'') + N']'))
       FROM dbo.process_form_field f
-     WHERE f.id_process_category = @pc AND f.field_label = N'[Planeación] Inventario de materiales'
-       AND ISJSON(f.config_json) = 1 AND f.config_json LIKE N'%"falta_material"%';
+     WHERE f.id_process_category = @pc
+       AND f.field_label IN (N'[Planeación] Inventario de materiales', N'Productos de la orden de compra')
+       AND ISJSON(f.config_json) = 1
+       AND (f.config_json LIKE N'%"falta_material"%' OR f.config_json LIKE N'%"texto_marcacion"%' OR f.config_json LIKE N'%"vida_util_minima"%');
+
+    UPDATE f
+       SET config_json = JSON_MODIFY(f.config_json, '$.columns', JSON_QUERY(N'[' + STUFF((
+             SELECT N',' + CASE WHEN JSON_VALUE(c.value, '$.key') = N'fecha_entrega'
+                                THEN JSON_MODIFY(c.value, '$.required', CAST(1 AS BIT)) ELSE c.value END
+               FROM OPENJSON(f.config_json, '$.columns') c
+              ORDER BY CAST(c.[key] AS INT)
+                FOR XML PATH(''), TYPE).value('.', 'NVARCHAR(MAX)'), 1, 1, N'') + N']'))
+      FROM dbo.process_form_field f
+     WHERE f.id_process_category = @pc AND f.field_label = N'[Compras] Compra de material' AND ISJSON(f.config_json) = 1;
 
     UPDATE o SET active = 0
       FROM dbo.process_form_field_option o
