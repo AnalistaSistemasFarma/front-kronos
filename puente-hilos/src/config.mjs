@@ -701,7 +701,7 @@ export function cargarConfig(env = process.env) {
         .map((x) => x.trim())
         .filter(Boolean),
       // Project-only denies (2026-11-30): tools the chat has but project members must not reach.
-      negar: (env.HILOS_CONECTORES_AGENTE_NEGAR ?? '')
+      negar: (env.HILOS_CONECTORES_AGENTE_NEGAR ?? '') // english-check-ignore: legacy env var
         .split(',')
         .map((x) => x.trim())
         .filter(Boolean),
