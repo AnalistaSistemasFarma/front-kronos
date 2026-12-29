@@ -25,6 +25,10 @@
  *   --base <rama>   Rama base para el diff (default: origin/main).
  *   --skip-build    Omite el `next build` implícito (aquí no se corre build;
  *                   la bandera se acepta por compatibilidad y para el futuro).
+ *   --covered-by-ci Pull requests to main only: does not repeat tsc, the front
+ *                   tests and the MCP tests, because the required checks of
+ *                   ci.yml run them on the same commit and block the merge.
+ *                   Without the flag (manual or local run) everything runs.
  *
  * Uso local (Agente Orus): ver scripts/README.md.
  */
@@ -43,10 +47,12 @@ const ROOT = join(__dirname, '..');
 const args = process.argv.slice(2);
 let baseRef = 'origin/main';
 let skipBuild = false;
+let coveredByCi = false;
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--base') baseRef = args[++i];
   else if (args[i].startsWith('--base=')) baseRef = args[i].split('=')[1];
   else if (args[i] === '--skip-build') skipBuild = true;
+  else if (args[i] === '--covered-by-ci') coveredByCi = true;
 }
 
 // ---------------------------------------------------------------------------
@@ -77,6 +83,14 @@ function run(cmd, cmdArgs, opts = {}) {
 const gates = [];
 function addGate(name, status, detail, actions = []) {
   gates.push({ name, status, detail, actions });
+}
+
+// Required checks of main (branch protection). They run the covered gates.
+const REQUIRED_FRONT = 'Front — tsc, lint, build, tests';
+const REQUIRED_MCP = 'MCP — build y tests';
+/** Gate that a required check runs on the same commit. It is not a result: it only says where to look. */
+function addCovered(name, check) {
+  addGate(name, 'covered', `No se repite aquí: lo ejecuta el check obligatorio "${check}", que bloquea la fusión si falla.`);
 }
 
 // ---------------------------------------------------------------------------
@@ -328,6 +342,14 @@ function checkMcpToolsSurface() {
   const m = (grep.stdout || '').match(/toBe\((\d+)\)/);
   const expected = m ? m[1] : '¿?';
   // Si las pruebas del MCP pasaron (gate 4), el contrato de tools está intacto.
+  if (coveredByCi) {
+    addGate(
+      'Regresión de tools MCP',
+      'covered',
+      `Se esperan ${expected} tools; lo valida el check obligatorio "${REQUIRED_MCP}".`,
+    );
+    return;
+  }
   const mcpGate = gates.find((g) => g.name === 'Pruebas MCP');
   if (mcpGate && mcpGate.status === 'ok') {
     addGate(
@@ -351,10 +373,17 @@ function checkMcpToolsSurface() {
 console.log('== Compuerta de promoción a producción — front-kronos ==');
 console.log(`Base del diff: ${baseRef}${skipBuild ? ' · --skip-build' : ''}\n`);
 
-checkTsc();
-checkLint();
-checkFrontTests();
-checkMcpTests();
+if (coveredByCi) {
+  addCovered('tsc --noEmit (raíz)', REQUIRED_FRONT);
+  checkLint();
+  addCovered('Pruebas + cobertura (front)', REQUIRED_FRONT);
+  addCovered('Pruebas MCP', REQUIRED_MCP);
+} else {
+  checkTsc();
+  checkLint();
+  checkFrontTests();
+  checkMcpTests();
+}
 summarizeAudit(ROOT, 'raíz');
 if (existsSync(join(ROOT, 'mcp'))) summarizeAudit(join(ROOT, 'mcp'), 'mcp');
 checkSchema();
@@ -363,7 +392,7 @@ checkMcpToolsSurface();
 // ---------------------------------------------------------------------------
 // Veredicto
 // ---------------------------------------------------------------------------
-const icon = (s) => (s === 'ok' ? OK : s === 'warn' ? WARN : BAD);
+const icon = (s) => (s === 'ok' ? OK : s === 'warn' ? WARN : s === 'covered' ? '➡️' : BAD);
 const lines = [];
 lines.push('## Resumen de compuertas\n');
 lines.push('| Compuerta | Estado | Detalle |');
@@ -395,6 +424,9 @@ const pendingActions = gates
 
 lines.push('');
 lines.push(`## Veredicto: ${verdict}`);
+if (coveredByCi) {
+  lines.push(`\nEste veredicto NO incluye las filas ➡️. Antes de fusionar, "${REQUIRED_FRONT}" y "${REQUIRED_MCP}" también deben estar en verde.`);
+}
 if (pendingActions.length) {
   lines.push('\n### Acciones pendientes');
   lines.push(...pendingActions);
