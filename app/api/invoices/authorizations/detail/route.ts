@@ -45,12 +45,15 @@ export async function GET(request: NextRequest) {
 
       const attachmentEntry = Number(draft.AttachmentEntry) || null;
       let attachmentLines: Record<string, unknown>[] = [];
+      let attachmentsUnavailable = false;
       if (attachmentEntry) {
         try {
           const att = await sapGet<{ Attachments2_Lines?: Record<string, unknown>[] }>(sap, `Attachments2(${attachmentEntry})`);
           attachmentLines = att.Attachments2_Lines ?? [];
         } catch (error) {
-          if (!(error instanceof SapError) || error.status !== 404 || line != null) throw error;
+          if (!(error instanceof SapError) || error.status === 401 || line != null) throw error;
+          console.warn(`Invoices: cannot read attachment ${attachmentEntry} of draft ${docEntry}.`, error.friendly);
+          attachmentsUnavailable = true;
         }
       }
 
@@ -125,6 +128,7 @@ export async function GET(request: NextRequest) {
             name: attachmentName(l),
             date: l.AttachmentDate ?? null,
           })),
+          attachmentsUnavailable,
           canDecide: access.canDecide,
           isCreator: access.isCreator,
         },

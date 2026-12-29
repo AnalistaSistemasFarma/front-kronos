@@ -33,6 +33,7 @@ import {
   IconUser,
 } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
+import { ATTACHMENT_CLEARED } from '../../../../lib/invoices/assignment';
 import InvoiceTracePanel from './InvoiceTracePanel';
 
 export interface InvoiceAuthorizationTarget {
@@ -82,6 +83,8 @@ interface Detail {
     destination: string;
   }[];
   attachments: { line: number; name: string; date: string | null }[];
+  /** The invoice has an attachment in SAP that cannot be read; it does not stop the decision. */
+  attachmentsUnavailable: boolean;
   canDecide: boolean;
   isCreator: boolean;
 }
@@ -161,6 +164,7 @@ export default function InvoiceAuthorizationModal({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'No se pudo registrar la decisión');
       toast.success(mode === 'authorize' ? 'Factura autorizada' : 'Factura no autorizada');
+      if (data.attachmentCleared) toast(ATTACHMENT_CLEARED);
       onDecided(target, mode === 'authorize' ? 'autorizado' : 'rechazado');
     } catch (e) {
       setDecisionError((e as Error).message);
@@ -340,7 +344,11 @@ export default function InvoiceAuthorizationModal({
                     </Anchor>
                   </Group>
                 ))}
-                {!inv.invoiceLink && detail.attachments.length === 0 ? (
+                {detail.attachmentsUnavailable ? (
+                  <Text size='sm' c='orange'>
+                    SAP no encontró el anexo. Puedes autorizar o no autorizar la factura de todas formas.
+                  </Text>
+                ) : !inv.invoiceLink && detail.attachments.length === 0 ? (
                   <Text size='sm' c='dimmed'>
                     La factura no tiene anexos.
                   </Text>

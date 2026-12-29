@@ -37,7 +37,7 @@ import {
 import toast from 'react-hot-toast';
 import CompanyLogo from '../../../../components/ui/CompanyLogo';
 import ViewOnlineButton from '../../../../components/orion/ViewOnlineButton';
-import { REASSIGNABLE_STATES } from '../../../../lib/invoices/assignment';
+import { ATTACHMENT_CLEARED, REASSIGNABLE_STATES } from '../../../../lib/invoices/assignment';
 import { InvoiceAuthorizerField, useInvoiceAuthorizers } from './InvoiceDepartmentField';
 
 export interface InvoiceDetailTarget {
@@ -277,6 +277,7 @@ function AssigneeEditor({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'No se pudo modificar el asignado');
       toast.success(`Factura asignada a ${state.authorizer.name}`);
+      if (data.attachmentCleared) toast(ATTACHMENT_CLEARED);
       onSaved();
     } catch (e) {
       setError((e as Error).message);

@@ -22,6 +22,7 @@ import {
   withInvoiceCreationLock,
 } from '../../../../../lib/invoices/creationGuards';
 import { assigneeIdError, hasAssigneeEmail, writableHeader } from '../../../../../lib/invoices/assigneeFields';
+import { isAttachmentRefusal } from '../../../../../lib/invoices/draftPatch';
 import { duplicateMessage } from '../../../../../lib/invoices/duplicates';
 import { withWarehouse } from '../../../../../lib/invoices/warehouse';
 import { uniqueSapFilename } from '../../../../../lib/purchases/attachments';
@@ -225,7 +226,7 @@ export async function POST(request: NextRequest) {
       try {
         draft = await sapPost<{ DocEntry: number; DocTotal?: number }>(sapSession, 'Drafts', payload);
       } catch (error) {
-        const aboutAttachment = error instanceof SapError && /attach/i.test(error.message);
+        const aboutAttachment = error instanceof SapError && (isAttachmentRefusal(error) || /attach/i.test(error.message));
         if (!aboutAttachment || payload.AttachmentEntry == null) throw error;
         console.warn(
           `Invoices: SAP refused AttachmentEntry ${String(payload.AttachmentEntry)}; retrying without it.`,
