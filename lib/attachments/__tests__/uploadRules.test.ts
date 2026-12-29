@@ -52,9 +52,9 @@ describe('topes y mensajes', () => {
     expect(MAX_ORION_CORRECTION_PDF_BASE64_LENGTH).toBeGreaterThanOrEqual(
       (MAX_ORION_CORRECTION_PDF_BYTES * 4) / 3
     );
-    // Margen de 512 KB para el resto del JSON (ids, nombre, motivo, validadores).
-    const cuerpo = MAX_ORION_CORRECTION_PDF_BASE64_LENGTH + 512 * 1024;
-    expect(cuerpo).toBeLessThan(MIDDLEWARE_MAX_REQUEST_BYTES);
+    // 512 KB of room for the rest of the JSON (ids, name, reason, validators).
+    const bodyLength = MAX_ORION_CORRECTION_PDF_BASE64_LENGTH + 512 * 1024;
+    expect(bodyLength).toBeLessThan(MIDDLEWARE_MAX_REQUEST_BYTES);
   });
 
   it('el accept lleva extensiones y MIME', () => {

@@ -38,7 +38,7 @@ export const MAX_UPLOAD_REQUEST_BYTES = 28 * 1024 * 1024;
  */
 export const MAX_ORION_CORRECTION_PDF_BYTES = 21 * 1024 * 1024;
 
-/** Longitud máxima del base64 de ese PDF (lo valida el servidor). */
+/** Maximum base64 length of that PDF (checked by the server). */
 export const MAX_ORION_CORRECTION_PDF_BASE64_LENGTH = Math.ceil(MAX_ORION_CORRECTION_PDF_BYTES / 3) * 4;
 
 /** Extensiones permitidas en los adjuntos de solicitudes y tickets. */

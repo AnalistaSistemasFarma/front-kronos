@@ -81,7 +81,7 @@ export default function VitrinaShell({ title, subtitle, requireGestion, trail, a
       } catch {
         /* sin almacenamiento */
       }
-      // Al cambiar de empresa, la búsqueda y los filtros de la otra empresa ya no aplican.
+      // The search and the filters of the previous company no longer apply.
       const qs = new URLSearchParams(window.location.search);
       for (const k of FILTROS_CLAVES) qs.delete(k);
       qs.delete('company');

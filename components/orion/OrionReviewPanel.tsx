@@ -260,7 +260,7 @@ export default function OrionReviewPanel({
       return;
     }
     if (uploadFile.size > MAX_ORION_CORRECTION_PDF_BYTES) {
-      // Más grande, el cuerpo en base64 pasa de 30 MB y Next lo corta en silencio.
+      // A larger base64 body goes above 30 MB and Next cuts it silently.
       const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1).replace('.', ',');
       toast.error(
         `El PDF corregido pesa ${mb(uploadFile.size)} MB y el máximo es ${mb(MAX_ORION_CORRECTION_PDF_BYTES)} MB. Comprímalo y vuelva a subirlo.`
