@@ -55,11 +55,11 @@ export function shellSegments(command) {
       quote = ch;
       word = word ?? '';
     } else if (ch === '`' || (ch === '$' && s[i + 1] === '(')) return null;
-    else if (/\s/.test(ch)) push();
     else if (ch === ';' || ch === '|' || ch === '&' || ch === '\n') {
       push();
       if (segments[segments.length - 1].length) segments.push([]);
-    } else word = (word ?? '') + ch;
+    } else if (/\s/.test(ch)) push();
+    else word = (word ?? '') + ch;
   }
   if (quote) return null;
   push();

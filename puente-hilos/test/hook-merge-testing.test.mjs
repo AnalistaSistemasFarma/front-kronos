@@ -88,6 +88,8 @@ test('strict guard: gh pr create needs a testing base, in any flag order', () =>
   assert.ok(!denied('cd /abs/codigo/front-kronos && gh pr create -B testing --title t --body b && gh pr view --json url'));
   assert.ok(denied('cd codigo/front-kronos && gh pr create --draft --base main --title t --body b'));
   assert.ok(denied('gh pr create --title t --body b'));
+  // A new line starts a new command: the base is checked there too.
+  assert.ok(denied('echo ready\ngh pr create --base main --title t --body b'));
   assert.ok(denied('gh pr create --base testing --base main --title t --body b'));
   assert.ok(denied('gh pr create --base testing -R Org/other --title t --body b'));
   assert.ok(denied('gh pr create --base testing --title t --body "$(cat x)"'));
