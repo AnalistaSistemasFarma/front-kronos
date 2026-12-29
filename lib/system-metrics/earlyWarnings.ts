@@ -83,6 +83,11 @@ export type WatchInput = {
    * the blocking alerts with the head statement, and the 5-minute rule below stays quiet.
    */
   blockerCaptureActive?: boolean;
+  /**
+   * Planned switches of one server (plannedSwitches.ts), in milliseconds. The processes that such
+   * a switch starts, and the minutes when the old and the new one overlap, do not alert.
+   */
+  plannedSwitches?: { host: string; times: number[] };
 };
 
 export type EarlyWarning = {
@@ -109,6 +114,8 @@ export const WARNING_THRESHOLDS = {
   restartsLookbackMin: 60,
   /** Reinicio programado de pm2 (cron_restart 00:02): los procesos nuevos en esta franja no cuentan. */
   cronWindow: { fromMin: 0, toMin: 15 },
+  /** Minutes after a planned switch in which its process changes are expected. */
+  plannedSwitchMin: 3,
   gapMin: 3,
   gapCriticalMin: 10,
   stalledLoopMs: 500,
@@ -210,6 +217,27 @@ function slopePerMinute(points: Array<{ at: number; value: number }>): number {
   return den === 0 ? 0 : num / den;
 }
 
+/** Samples carry the start of their minute, so the minute of the switch itself also counts. */
+function followsSwitch(at: number, switchAt: number): boolean {
+  return at >= Math.floor(switchAt / MINUTE) * MINUTE && at <= switchAt + WARNING_THRESHOLDS.plannedSwitchMin * MINUTE;
+}
+
+/**
+ * The processes that the planned switches started. Each switch explains at most
+ * `expectedProcesses` new ones: a process that starts in a loop after an installation still alerts.
+ */
+function plannedPids(firstSeen: Map<number, { at: number }>, switches: number[], expectedProcesses: number): Set<number> {
+  const planned = new Set<number>();
+  const byStart = Array.from(firstSeen.entries()).sort((a, b) => a[1].at - b[1].at);
+  for (const switchAt of switches) {
+    byStart
+      .filter(([pid, first]) => !planned.has(pid) && followsSwitch(first.at, switchAt))
+      .slice(0, expectedProcesses)
+      .forEach(([pid]) => planned.add(pid));
+  }
+  return planned;
+}
+
 function levelOf(value: number, t: { warning: number; critical: number }): WarningSeverity | null {
   if (value >= t.critical) return 'critical';
   if (value >= t.warning) return 'warning';
@@ -237,6 +265,7 @@ export function evaluateEarlyWarnings(input: WatchInput): EarlyWarning[] {
     const where = multiHost ? ` (${host})` : '';
     const minutes = groupByMinute(hostSamples);
     if (!minutes.length) continue;
+    const switches = input.plannedSwitches?.host === host ? input.plannedSwitches.times : [];
     // El minuto en curso puede estar incompleto (cada proceso guarda en su propio segundo).
     const settled = minutes.filter((m) => m.at < nowMinute);
     const recent = (lookbackMin: number) => minutes.filter((m) => m.at >= nowMs - lookbackMin * MINUTE);
@@ -244,6 +273,7 @@ export function evaluateEarlyWarnings(input: WatchInput): EarlyWarning[] {
     // --- Kronos duplicado -------------------------------------------------------------------
     const lastSettled = settled.slice(-3);
     const duplicated = lastSettled.filter((m) => {
+      if (switches.some((switchAt) => followsSwitch(m.at, switchAt))) return false;
       const pids = distinctPids(m.rows);
       const perInstance = new Map<string, Set<number>>();
       for (const r of m.rows) perInstance.set(r.instance, (perInstance.get(r.instance) ?? new Set()).add(r.pid));
@@ -383,7 +413,9 @@ export function evaluateEarlyWarnings(input: WatchInput): EarlyWarning[] {
       const { minuteOfDay } = localParts(iso, tz);
       return minuteOfDay >= T.cronWindow.fromMin && minuteOfDay < T.cronWindow.toMin;
     };
+    const planned = plannedPids(firstSeen, switches, input.expectedProcesses);
     const started = Array.from(firstSeen.entries())
+      .filter(([pid]) => !planned.has(pid))
       .filter(([, f]) => f.at > windowStart + 2 * MINUTE && f.at >= nowMs - T.restartsLookbackMin * MINUTE && !inCron(f.iso))
       .sort((a, b) => a[1].at - b[1].at);
     let restartsFired = false;
@@ -408,7 +440,7 @@ export function evaluateEarlyWarnings(input: WatchInput): EarlyWarning[] {
       const earliestNew = Math.min(...latestStarts.map((f) => f.at));
       const hadOlder = Array.from(lastSeen.entries()).some(([pid, last]) => !latestPids.includes(pid) && last <= earliestNew);
       const startIso = new Date(earliestNew).toISOString();
-      if (allNew && hadOlder && !inCron(startIso)) {
+      if (allNew && hadOlder && !inCron(startIso) && !latestPids.every((pid) => planned.has(pid))) {
         out.push({
           key: `reinicio-total${suffix}-${startIso.slice(0, 16)}`,
           rule: 'reinicio-total',
