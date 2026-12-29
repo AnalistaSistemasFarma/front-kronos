@@ -2759,6 +2759,15 @@ function ViewRequestPage() {
                               }}
                             >
                               <Group gap={6} wrap='nowrap'>
+                                {phone && viewOnlyAttachments ? (
+                                  <ViewOnlyAttachmentButton
+                                    fileName={file.name}
+                                    src={buildSynerLinkAttachmentFileUrl({ requestId: request.id_request_general, fileId })}
+                                  />
+                                ) : phone && requestFileViewUrl(openUrl) ? (
+                                  <PhoneFileButton label='Abrir' fileName={file.name} downloadUrl={openUrl} sizeBytes={file.size ?? null} />
+                                ) : (
+                                  <>
                                 {file.webUrl ? (
                                   <ViewOnlineButton
                                     fileName={file.name}
@@ -2784,6 +2793,8 @@ function ViewRequestPage() {
                                 >
                                   Abrir
                                 </UnstyledButton>
+                                  </>
+                                )}
                                 {!file.fromOrionBag && request?.id_request_general ? (
                                   <TestAttachmentDeleteButton
                                     requestId={request.id_request_general}

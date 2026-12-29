@@ -3517,6 +3517,8 @@ function ViewRequestPage() {
                               <Group gap={6} wrap='nowrap'>
                                 {viewOnlyAttachments ? (
                                   <ViewOnlyAttachmentButton fileName={file.name} src={buildSynerLinkAttachmentFileUrl({ requestId: request.id, fileId })} />
+                                ) : phone && requestFileViewUrl(openUrl) ? (
+                                  <PhoneFileButton label='Abrir' fileName={file.name} downloadUrl={openUrl} sizeBytes={file.size ?? null} />
                                 ) : (
                                 <>
 {file.webUrl ? (
