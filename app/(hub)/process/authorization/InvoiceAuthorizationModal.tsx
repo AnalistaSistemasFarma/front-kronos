@@ -33,6 +33,8 @@ import {
   IconUser,
 } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
+import { INVOICE_COMMENT_MAX } from '../../../../lib/invoices/approval';
+import { ATTACHMENT_CLEARED } from '../../../../lib/invoices/assignment';
 import InvoiceTracePanel from './InvoiceTracePanel';
 
 export interface InvoiceAuthorizationTarget {
@@ -82,6 +84,9 @@ interface Detail {
     destination: string;
   }[];
   attachments: { line: number; name: string; date: string | null }[];
+  orderAttachments: { orderDocEntry: number; orderDocNum: number | null; files: { line: number; name: string }[] }[];
+  /** The invoice has an attachment in SAP that cannot be read; it does not stop the decision. */
+  attachmentsUnavailable: boolean;
   canDecide: boolean;
   isCreator: boolean;
 }
@@ -161,6 +166,7 @@ export default function InvoiceAuthorizationModal({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'No se pudo registrar la decisión');
       toast.success(mode === 'authorize' ? 'Factura autorizada' : 'Factura no autorizada');
+      if (data.attachmentCleared) toast(ATTACHMENT_CLEARED);
       onDecided(target, mode === 'authorize' ? 'autorizado' : 'rechazado');
     } catch (e) {
       setDecisionError((e as Error).message);
@@ -175,9 +181,9 @@ export default function InvoiceAuthorizationModal({
   const documentComment = inv && inv.comments.trim() !== approverComment ? inv.comments.trim() : '';
   const approvalTrace = inv?.approvalTrace.trim() ?? '';
   const rejectionReason = inv?.rejectionReason.trim() ?? '';
-  const fileUrl = (line: number, download = false) =>
+  const fileUrl = (line: number, download = false, order?: number) =>
     target
-      ? `/api/invoices/authorizations/detail?companyId=${target.companyId}&docEntry=${target.docEntry}&line=${line}${download ? '&download=1' : ''}`
+      ? `/api/invoices/authorizations/detail?companyId=${target.companyId}&docEntry=${target.docEntry}&line=${line}${order != null ? `&order=${order}` : ''}${download ? '&download=1' : ''}`
       : '#';
 
   return (
@@ -268,7 +274,7 @@ export default function InvoiceAuthorizationModal({
             </Alert>
           ) : null}
           {rejectionReason ? (
-            <Alert color='red' variant='light' radius='md' title='Motivo de no autorización'>
+            <Alert color='red' variant='light' radius='md' title={inv.state === 'LA' ? 'Antes no se autorizó por este motivo' : 'Motivo de no autorización'}>
               <Text size='sm' style={{ whiteSpace: 'pre-wrap' }}>
                 {rejectionReason}
               </Text>
@@ -340,11 +346,32 @@ export default function InvoiceAuthorizationModal({
                     </Anchor>
                   </Group>
                 ))}
-                {!inv.invoiceLink && detail.attachments.length === 0 ? (
+                {detail.attachmentsUnavailable ? (
+                  <Text size='sm' c='orange'>
+                    SAP no encontró el anexo. Puedes autorizar o no autorizar la factura de todas formas.
+                  </Text>
+                ) : !inv.invoiceLink && detail.attachments.length === 0 ? (
                   <Text size='sm' c='dimmed'>
                     La factura no tiene anexos.
                   </Text>
                 ) : null}
+                {detail.orderAttachments.map((o) => (
+                  <Stack key={o.orderDocEntry} gap={4} mt='xs'>
+                    <Text size='xs' fw={600} c='dimmed'>
+                      Anexos de la orden de compra {o.orderDocNum}
+                    </Text>
+                    {o.files.map((f) => (
+                      <Group key={f.line} gap='xs' wrap='nowrap'>
+                        <Anchor href={fileUrl(f.line, false, o.orderDocEntry)} target='_blank' rel='noreferrer' size='sm' lineClamp={1}>
+                          {f.name}
+                        </Anchor>
+                        <Anchor href={fileUrl(f.line, true, o.orderDocEntry)} size='xs' c='dimmed'>
+                          Descargar
+                        </Anchor>
+                      </Group>
+                    ))}
+                  </Stack>
+                ))}
               </Stack>
             </Paper>
 
@@ -395,7 +422,8 @@ export default function InvoiceAuthorizationModal({
                   placeholder={mode === 'authorize' ? 'Comentario para el registro de aprobación' : 'Explica por qué no se autoriza'}
                   value={comment}
                   onChange={(e) => setComment(e.currentTarget.value)}
-                  maxLength={200}
+                  maxLength={INVOICE_COMMENT_MAX}
+                  description={`${comment.length} de ${INVOICE_COMMENT_MAX} caracteres`}
                   autosize
                   minRows={2}
                   required={mode === 'reject'}

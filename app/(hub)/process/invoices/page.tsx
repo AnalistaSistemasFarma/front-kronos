@@ -647,6 +647,7 @@ function InvoicesBoard() {
                   if (!value) return;
                   setCompanyId(Number(value));
                   setSelectedCompanyId(Number(value));
+                  setFilters((prev) => (prev.department.startsWith('sapsend:') ? { ...prev, department: '' } : prev));
                 }}
                 allowDeselect={false}
                 searchable

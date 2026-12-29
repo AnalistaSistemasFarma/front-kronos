@@ -32,6 +32,7 @@ const FIELDS = [
   'U_SEND_UserEmail',
   'U_SEND_State',
   'U_SEND_Transability',
+  'U_Motivo_Can_Solicitud',
 ];
 const INVOICES = `DocObjectCode eq '${INVOICE_DRAFT_OBJECT}'`;
 const PENDING_FILTER = `${INVOICES} and U_SEND_State eq '${PENDING_STATE}'`;
@@ -55,11 +56,12 @@ interface DraftRow {
   U_SEND_UserEmail?: string | null;
   U_SEND_State?: string | null;
   U_SEND_Transability?: string | null;
+  U_Motivo_Can_Solicitud?: string | null; // english-check-ignore: SAP field name
 }
 
 interface CompanyResult {
   scope: InvoiceCompanyScope;
-  mine: { row: DraftRow; department: InvoiceDepartment | null; accessType: string; creator: InvoiceCreator | null }[];
+  mine: { row: DraftRow; department: InvoiceDepartment | null; accessType: string; creator: InvoiceCreator | null; own: boolean }[];
   unassigned: { docEntry: number; sendDep: string | null }[];
 }
 
@@ -89,7 +91,7 @@ async function readCompany(scope: InvoiceCompanyScope, userId: string): Promise<
   const mine: CompanyResult['mine'] = [];
   const unassigned: CompanyResult['unassigned'] = [];
   for (const row of rows) {
-    const department = resolveInvoiceDepartment(row);
+    const department = resolveInvoiceDepartment(row, scope.companyId);
     const accessType = invoiceAccessType(scope, department, invoiceAssignee(row));
     if (!accessType) {
       if (!department && scope.byDepartment && row.U_SEND_State === PENDING_STATE) {
@@ -98,7 +100,8 @@ async function readCompany(scope: InvoiceCompanyScope, userId: string): Promise<
       continue;
     }
     const creator = creators.get(row.DocEntry) ?? null;
-    if (creator?.id !== userId) mine.push({ row, department, accessType, creator });
+    // The creator sees the invoice, with who has to authorize it, but cannot decide it.
+    mine.push({ row, department, accessType, creator, own: creator?.id === userId });
   }
   return { scope, mine, unassigned };
 }
@@ -131,10 +134,10 @@ export async function GET() {
       });
     });
 
-    const names = await invoiceDepartmentNames(results.flatMap((r) => r.mine.map((m) => m.department)));
+    const names = await Promise.all(results.map((r) => invoiceDepartmentNames(r.mine.map((m) => m.department), r.scope.companyId)));
     const invoices = results
-      .flatMap(({ scope, mine }) =>
-        mine.map(({ row, department, accessType, creator }) => ({
+      .flatMap(({ scope, mine }, i) =>
+        mine.map(({ row, department, accessType, creator, own }) => ({
           companyId: scope.companyId,
           company: scope.company,
           docEntry: row.DocEntry,
@@ -149,8 +152,9 @@ export async function GET() {
           assignedTo: row.U_SEND_UserName ?? null,
           authorizationType: accessType,
           state: row.U_SEND_State ?? '',
-          approvalTrace: row.U_SEND_Transability ?? '',
-          department: names.get(departmentKey(department)) ?? '',
+          decisionTrace: (row.U_SEND_State === 'NAD' ? row.U_Motivo_Can_Solicitud : row.U_SEND_Transability) ?? '', // english-check-ignore: SAP field name
+          own,
+          department: names[i].get(departmentKey(department)) ?? '',
         }))
       )
       .sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')) || b.docEntry - a.docEntry);

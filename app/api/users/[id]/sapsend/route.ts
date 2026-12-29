@@ -94,23 +94,27 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
           { status: 400 }
         );
       }
-      if (idDep !== null && !isSapsendDepartment(idDep)) {
-        return NextResponse.json(
-          { error: `El departamento SAPSEND ${idDep} no existe en el catálogo.` },
-          { status: 400 }
-        );
-      }
       mappings.push({ id_company_user: idCompanyUser, id_user_sapsend: idUser, id_department_sapsend: idDep });
     }
 
     // Solo se aceptan filas que pertenezcan a este usuario.
     const owned = await prisma.companyUser.findMany({
       where: { id_user: userId, id_company_user: { in: mappings.map((m) => m.id_company_user) } },
-      select: { id_company_user: true },
+      select: { id_company_user: true, id_company: true },
     });
     const ownedIds = new Set(owned.map((o) => o.id_company_user));
     if (mappings.some((m) => !ownedIds.has(m.id_company_user))) {
       return NextResponse.json({ error: 'Alguna empresa no pertenece a este usuario.' }, { status: 400 });
+    }
+    const companyOf = new Map(owned.map((o) => [o.id_company_user, o.id_company]));
+    const unknown = mappings.find(
+      (m) => m.id_department_sapsend !== null && !isSapsendDepartment(m.id_department_sapsend, companyOf.get(m.id_company_user)!)
+    );
+    if (unknown) {
+      return NextResponse.json(
+        { error: `El departamento SAPSEND ${unknown.id_department_sapsend} no existe en el catálogo de esa empresa.` },
+        { status: 400 }
+      );
     }
 
     await prisma.$transaction(

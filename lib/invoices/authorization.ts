@@ -148,7 +148,11 @@ export async function getInvoiceCreator(companyId: number, docEntry: number): Pr
   return (await invoiceCreators(companyId, [docEntry])).get(docEntry) ?? null;
 }
 
-export async function invoiceDepartmentNames(departments: (InvoiceDepartment | null)[]): Promise<Map<string, string>> {
+/** Names for the departments of ONE company: the same SAPSEND id is another department in another company. */
+export async function invoiceDepartmentNames(
+  departments: (InvoiceDepartment | null)[],
+  companyId: number
+): Promise<Map<string, string>> {
   const synerlinkIds = [...new Set(departments.filter((d) => d?.source === 'synerlink').map((d) => d!.id))];
   const rows = synerlinkIds.length
     ? await prisma.department.findMany({
@@ -166,7 +170,7 @@ export async function invoiceDepartmentNames(departments: (InvoiceDepartment | n
       key,
       d.source === 'synerlink'
         ? `Departamento ${d.id}`
-        : `${sapsendDepartmentName(d.id) ?? `Departamento ${d.id}`} (SAPSEND)`
+        : `${sapsendDepartmentName(d.id, companyId) ?? `Departamento ${d.id}`} (SAPSEND)`
     );
   }
   return names;
@@ -272,7 +276,7 @@ export async function checkInvoiceAccess(
   if (draft.DocObjectCode !== INVOICE_DRAFT_OBJECT) return { ok: false, status: 404, error: 'Factura no encontrada.' };
   const scope = await getInvoiceCompanyScope(userId, companyId);
   if (!scope) return { ok: false, status: 403, error: 'No tienes el permiso de autorizar facturas en esta empresa.' };
-  const department = resolveInvoiceDepartment(draft);
+  const department = resolveInvoiceDepartment(draft, companyId);
   const assignee = invoiceAssignee(draft);
   if (!invoiceAccessType(scope, department, assignee)) {
     return {

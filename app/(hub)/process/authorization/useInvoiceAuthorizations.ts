@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import toast from 'react-hot-toast';
 import {
   dbNow,
   refreshInvoiceRows,
@@ -9,6 +10,7 @@ import {
   type InvoiceInboxItem,
   type InvoiceRef,
 } from '../../../../lib/authorization/invoiceRows';
+import { ATTACHMENT_CLEARED } from '../../../../lib/invoices/assignment';
 
 interface Inbox {
   enabled: boolean;
@@ -77,7 +79,9 @@ export async function decideInvoice(
       body: JSON.stringify({ companyId, docEntry, action, comment }),
     });
     const data = await res.json().catch(() => ({}));
-    return res.ok ? { ok: true } : { ok: false, error: data.error || `Error ${res.status}` };
+    if (!res.ok) return { ok: false, error: data.error || `Error ${res.status}` };
+    if (data.attachmentCleared) toast(ATTACHMENT_CLEARED, { id: 'invoice-attachment-cleared' });
+    return { ok: true };
   } catch {
     return { ok: false, error: 'Error de red al registrar la decisión de la factura' };
   }

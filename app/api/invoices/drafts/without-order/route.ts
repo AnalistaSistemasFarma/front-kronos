@@ -1,4 +1,3 @@
-import { randomUUID } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSessionUser } from '../../../../../lib/chat/http';
 import { getInvoicesCompany, loginCompany } from '../../../../../lib/invoices/access';
@@ -9,7 +8,6 @@ import {
   invoicePdfError,
   notifyInvoiceAuthorizers,
   readInvoiceConfig,
-  recordInvoiceDraft,
   SAPSEND_AUTHORIZERS,
   SERIES_ERROR,
   uploadInvoicePdfs,
@@ -22,11 +20,13 @@ import {
   withInvoiceCreationLock,
 } from '../../../../../lib/invoices/creationGuards';
 import { assigneeIdError, hasAssigneeEmail, writableHeader } from '../../../../../lib/invoices/assigneeFields';
+import { uploadInvoiceAttachment } from '../../../../../lib/invoices/attachments';
+import { createInvoiceDraft, CreatorRecordError, invoiceSapError, recordCreatorOrUndo } from '../../../../../lib/invoices/draftCreate';
 import { duplicateMessage } from '../../../../../lib/invoices/duplicates';
 import { withWarehouse } from '../../../../../lib/invoices/warehouse';
-import { uniqueSapFilename } from '../../../../../lib/purchases/attachments';
 import { sanitizeLine, todayBogota } from '../../../../../lib/purchases/drafts';
-import { sapGet, sapLogout, sapPatch, sapPost, sapUploadFiles, SapError } from '../../../../../lib/sap/serviceLayer';
+import { sapLookups, validateLinesInSap } from '../../../../../lib/purchases/validateSap';
+import { sapGet, sapLogout, sapPatch, SapError } from '../../../../../lib/sap/serviceLayer';
 
 const MAX_LINES = 100;
 const COMMENTS_MAX = 199;
@@ -165,6 +165,17 @@ export async function POST(request: NextRequest) {
     const idError = assigneeIdError(assignee, withEmail);
     if (idError) return badRequest(`${idError} No se creó nada.`);
 
+    // Before the PDF is uploaded: SAP would refuse a wrong code at the end, without saying which line.
+    const lineErrors = await validateLinesInSap(lines, sapLookups(sap));
+    if (lineErrors.length > 0) {
+      const detail = lineErrors.map((e) => {
+        const [, index, field] = /^DocumentLines\[(\d+)\]\.(\w+)$/.exec(e.field) ?? [];
+        const code = index ? lines[Number(index)][field as keyof InvoiceLine] : '';
+        return `Línea ${Number(index ?? 0) + 1}${code ? ` (${code})` : ''}: ${e.error}`;
+      });
+      return badRequest(`${detail.join(' ')} No se creó nada.`);
+    }
+
     const sapSession = sap;
     return await withInvoiceCreationLock([invoiceNumberLock(companyId, supplier.CardCode, invoiceNumber)], async () => {
       const duplicate = await findDuplicateInvoice(sapSession, supplier.CardCode, invoiceNumber);
@@ -186,21 +197,7 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      let attachmentEntry: number | undefined;
-      try {
-        const uniqueId = randomUUID().slice(0, 8);
-        const parts = await Promise.all(
-          files.map(async (f) => ({
-            filename: uniqueSapFilename(f.name, uniqueId),
-            contentType: 'application/pdf',
-            data: Buffer.from(await f.arrayBuffer()),
-          }))
-        );
-        const created = await sapUploadFiles<{ AbsoluteEntry: number }>(sapSession, 'Attachments2', parts, 'POST');
-        attachmentEntry = Number(created?.AbsoluteEntry) > 0 ? Number(created?.AbsoluteEntry) : undefined;
-      } catch (error) {
-        console.warn('Invoices: SAP refused the invoice attachments; the draft goes without AttachmentEntry.', error);
-      }
+      const attachmentEntry = await uploadInvoiceAttachment(sapSession, files);
 
       const payload: Record<string, unknown> = {
         DocObjectCode: 'oPurchaseInvoices',
@@ -211,29 +208,18 @@ export async function POST(request: NextRequest) {
         Comments: comments,
         U_SEND_InterComments: comments,
         JournalMemo: comments.slice(0, 50),
-        ...writableHeader(assigneeHeader(department, assignee), withEmail),
+        ...writableHeader(assigneeHeader(department, assignee, assignee.sapsendDepartmentId), withEmail),
         NumAtCard: invoiceNumber,
         U_link_factura: invoiceLink ?? undefined, // english-check-ignore: SAP field name
-        AttachmentEntry: attachmentEntry,
+        AttachmentEntry: attachmentEntry ?? undefined,
         DiscountPercent: 0,
         U_Autorizadores: SAPSEND_AUTHORIZERS, // english-check-ignore: SAP field name
         ...(config.series != null ? { Series: config.series } : {}),
         DocumentLines: withWarehouse(lines, config.warehouse),
       };
 
-      let draft: { DocEntry: number; DocTotal?: number };
-      try {
-        draft = await sapPost<{ DocEntry: number; DocTotal?: number }>(sapSession, 'Drafts', payload);
-      } catch (error) {
-        const aboutAttachment = error instanceof SapError && /attach/i.test(error.message);
-        if (!aboutAttachment || payload.AttachmentEntry == null) throw error;
-        console.warn(
-          `Invoices: SAP refused AttachmentEntry ${String(payload.AttachmentEntry)}; retrying without it.`,
-          error.message
-        );
-        delete payload.AttachmentEntry;
-        draft = await sapPost<{ DocEntry: number; DocTotal?: number }>(sapSession, 'Drafts', payload);
-      }
+      const draft = await createInvoiceDraft(sapSession, payload);
+      await recordCreatorOrUndo(sapSession, companyId, draft.DocEntry, user.id, department);
 
       try {
         await sapPatch(sapSession, `Drafts(${draft.DocEntry})`, {
@@ -243,7 +229,6 @@ export async function POST(request: NextRequest) {
         console.error(`Invoices: draft ${draft.DocEntry} created but U_consecutivo_drive was not saved.`, error);
       }
 
-      await recordInvoiceDraft(companyId, draft.DocEntry, user.id, department);
       notifyInvoiceAuthorizers(
         await invoiceAuthorizerEmails(companyId, department, assignee),
         {
@@ -263,10 +248,11 @@ export async function POST(request: NextRequest) {
     if (error instanceof InvoiceLockError) {
       return NextResponse.json({ error: error.message }, { status: error.busy ? 409 : 503 });
     }
+    if (error instanceof CreatorRecordError) return NextResponse.json({ error: error.message }, { status: 500 });
     if (error instanceof DuplicateCheckError) return NextResponse.json({ error: error.message }, { status: 502 });
     if (error instanceof SapError) {
       console.error('SAP error creating a supplier invoice without order:', error.message);
-      return NextResponse.json({ error: error.friendly || error.message }, { status: 502 });
+      return NextResponse.json({ error: invoiceSapError(error) }, { status: 502 });
     }
     console.error('Error creating a supplier invoice without order:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

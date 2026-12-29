@@ -2,13 +2,12 @@
 
 import { Alert, Button, Group, Loader, Modal, NumberInput, Select, Stack, Table, Text } from '@mantine/core';
 import { useEffect, useState } from 'react';
-import { SAPSEND_DEPARTMENTS_BY_NAME, sapsendDepartmentName } from '../../../../../lib/sapsend/departments';
+import { sapsendDepartmentName, sapsendDepartmentsByName } from '../../../../../lib/sapsend/departments';
 
-const DEPARTMENT_DATA = SAPSEND_DEPARTMENTS_BY_NAME.map((d) => ({ value: String(d.id), label: `${d.id} · ${d.name}` }));
-
-function departmentData(current: number | null) {
-  if (current == null || sapsendDepartmentName(current)) return DEPARTMENT_DATA;
-  return [{ value: String(current), label: `${current} · No existe en el catálogo` }, ...DEPARTMENT_DATA];
+function departmentData(current: number | null, companyId: number) {
+  const options = sapsendDepartmentsByName(companyId).map((d) => ({ value: String(d.id), label: `${d.id} · ${d.name}` }));
+  if (current == null || sapsendDepartmentName(current, companyId)) return options;
+  return [{ value: String(current), label: `${current} · No existe en el catálogo` }, ...options];
 }
 
 /**
@@ -130,11 +129,11 @@ export default function SapsendMappingModal({ opened, onClose, userId, userName 
                     <Select
                       size='xs'
                       placeholder='Sin departamento'
-                      data={departmentData(r.id_department_sapsend)}
+                      data={departmentData(r.id_department_sapsend, r.id_company)}
                       value={r.id_department_sapsend != null ? String(r.id_department_sapsend) : null}
                       onChange={(v) => update(r.id_company_user, 'id_department_sapsend', v ?? '')}
                       error={
-                        r.id_department_sapsend != null && !sapsendDepartmentName(r.id_department_sapsend)
+                        r.id_department_sapsend != null && !sapsendDepartmentName(r.id_department_sapsend, r.id_company)
                           ? 'Elija un departamento del catálogo'
                           : undefined
                       }

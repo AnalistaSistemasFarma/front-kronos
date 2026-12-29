@@ -9,8 +9,9 @@ import {
   PENDING_STATE,
   validateInvoiceAuthorizerChoice,
 } from '../../../../lib/invoices/authorization';
+import { patchInvoiceDraft } from '../../../../lib/invoices/draftPatch';
 import { notifyInvoiceAuthorizers } from '../../../../lib/invoices/drafts';
-import { sapGet, sapLogout, sapPatch, SapError } from '../../../../lib/sap/serviceLayer';
+import { sapGet, sapLogout, SapError } from '../../../../lib/sap/serviceLayer';
 
 /** Changes who authorizes an invoice draft. The purchase order is never touched. */
 export async function POST(request: NextRequest) {
@@ -58,9 +59,7 @@ export async function POST(request: NextRequest) {
 
     const alreadyAssigned = isAssignedTo(invoiceAssignee(draft), choice.authorizer);
     const header = writableHeader(reassignmentHeader(choice.authorizer, choice.department.id), withEmail);
-    await sapPatch(sap, `Drafts(${docEntry})`, header, false, {
-      ifMatch: draft['odata.etag'] as string | undefined,
-    });
+    const { attachmentCleared } = await patchInvoiceDraft(sap, docEntry, draft, header);
 
     if (state === PENDING_STATE && !alreadyAssigned) {
       notifyInvoiceAuthorizers([choice.authorizer.email], {
@@ -72,7 +71,7 @@ export async function POST(request: NextRequest) {
         creatorEmail: user.email,
       });
     }
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, attachmentCleared });
   } catch (error) {
     if (error instanceof SapError) {
       if (error.status === 404) return NextResponse.json({ error: 'Factura no encontrada.' }, { status: 404 });

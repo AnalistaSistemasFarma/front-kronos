@@ -1,17 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSessionUser } from '../../../../../lib/chat/http';
-import { approvalTrace, rejectionReason } from '../../../../../lib/invoices/approval';
+import { approvalTrace, commentError, rejectionReason, rejectionTrace } from '../../../../../lib/invoices/approval';
 import {
   checkInvoiceAccess,
   getInvoiceCompanyScope,
   invoiceCompanySap,
   PENDING_STATE,
 } from '../../../../../lib/invoices/authorization';
+import { invoiceSapError } from '../../../../../lib/invoices/draftCreate';
+import { patchInvoiceDraft } from '../../../../../lib/invoices/draftPatch';
 import { formatMoney } from '../../../../../lib/invoices/drafts';
 import { createAndSendNotifications } from '../../../../../lib/notifications.js';
 import { fireAndForgetNotification } from '../../../../../lib/notificationEvents';
 import { prisma } from '../../../../../lib/prisma';
-import { sapGet, sapLogout, sapPatch, SapError } from '../../../../../lib/sap/serviceLayer';
+import { sapGet, sapLogout, SapError } from '../../../../../lib/sap/serviceLayer';
 
 const notify = createAndSendNotifications as unknown as (
   emails: string[],
@@ -38,6 +40,9 @@ export async function POST(request: NextRequest) {
   if (action === 'reject' && !rejectionReason(comment)) {
     return NextResponse.json({ error: 'Escribe el motivo para no autorizar la factura.' }, { status: 400 });
   }
+
+  const tooLong = commentError(comment);
+  if (tooLong) return NextResponse.json({ error: `${tooLong} No se cambió nada.` }, { status: 400 });
 
   // Cheap check before connecting to SAP; the full rule runs again with the draft.
   if (!(await getInvoiceCompanyScope(user.id, companyId))) {
@@ -75,18 +80,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'No puedes autorizar una factura que tú creaste.' }, { status: 403 });
     }
 
-    const etag = draft['odata.etag'] as string | undefined;
-    if (!etag) console.warn(`Invoice decision: SAP sent no ETag for draft ${docEntry} (company ${companyId}).`);
+    if (!draft['odata.etag']) console.warn(`Invoice decision: SAP sent no ETag for draft ${docEntry} (company ${companyId}).`);
 
     const person = await prisma.user.findUnique({ where: { id: user.id }, select: { name: true } });
     const name = person?.name || user.email;
     const patch =
       action === 'authorize'
         ? { U_SEND_State: 'A', U_SEND_Transability: approvalTrace(name, comment) }
-        : { U_SEND_State: 'NAD', U_Motivo_Can_Solicitud: rejectionReason(comment) }; // english-check-ignore: SAP field name
+        : { U_SEND_State: 'NAD', U_Motivo_Can_Solicitud: rejectionTrace(name, comment) }; // english-check-ignore: SAP field name
 
+    let attachmentCleared = false;
     try {
-      await sapPatch(sap, `Drafts(${docEntry})`, patch, false, { ifMatch: etag });
+      ({ attachmentCleared } = await patchInvoiceDraft(sap, docEntry, draft, patch));
     } catch (error) {
       if (error instanceof SapError && error.status === 412) {
         return NextResponse.json(
@@ -112,11 +117,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    return NextResponse.json({ ok: true, state: patch.U_SEND_State });
+    return NextResponse.json({ ok: true, state: patch.U_SEND_State, attachmentCleared });
   } catch (error) {
     if (error instanceof SapError) {
       console.error('SAP error deciding a supplier invoice:', error.message);
-      return NextResponse.json({ error: `${error.friendly || error.message} No se cambió nada.` }, { status: 502 });
+      return NextResponse.json({ error: `${invoiceSapError(error)} No se cambió nada.` }, { status: 502 });
     }
     console.error('Error deciding a supplier invoice:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isFirmaAuthorizationItem } from '../../orion/signerAuthMarkers';
-import { approvalDate, dbNow, invoiceRowId, mergeByArrival, refreshInvoiceRows, toInvoiceRow, type InvoiceInboxItem } from '../invoiceRows';
+import { dbNow, decisionDate, invoiceRowId, mergeByArrival, refreshInvoiceRows, toInvoiceRow, type InvoiceInboxItem } from '../invoiceRows';
 
 const item = (over: Partial<InvoiceInboxItem> = {}): InvoiceInboxItem => ({
   companyId: 3,
@@ -16,7 +16,8 @@ const item = (over: Partial<InvoiceInboxItem> = {}): InvoiceInboxItem => ({
   assignedTo: 'Assignee',
   authorizationType: 'Facturas Asignadas',
   state: 'LA',
-  approvalTrace: '',
+  decisionTrace: '',
+  own: false,
   department: 'IT',
   ...over,
 });
@@ -54,12 +55,19 @@ describe('invoice rows', () => {
   });
 
   it('shows the result and the approval time of a decided invoice', () => {
-    const approved = toInvoiceRow(item({ state: 'A', approvalTrace: '2026-12-28 12:05:09 p.m. Person: OK' }));
+    const approved = toInvoiceRow(item({ state: 'A', decisionTrace: '2026-12-28 12:05:09 p.m. Person: OK' }));
     expect(approved).toMatchObject({ status: 'autorizado', resolved_at: '2026-12-28T12:05:09.000Z' });
-    expect(toInvoiceRow(item({ state: 'NAD' }))).toMatchObject({ status: 'rechazado', resolved_at: null });
-    expect(approvalDate('2026-12-28 12:05:09 a.m. Person: OK')).toBe('2026-12-28T00:05:09.000Z');
-    expect(approvalDate('2026-12-28 8:40:15 a.m. Person: OK')).toBe('2026-12-28T08:40:15.000Z');
-    expect(approvalDate('OK')).toBeNull();
+    const rejected = item({ state: 'NAD', decisionTrace: '2026-12-29 9:00:00 a.m. Person: no support' });
+    expect(toInvoiceRow(rejected)).toMatchObject({ status: 'rechazado', resolved_at: '2026-12-29T09:00:00.000Z' });
+    expect(toInvoiceRow(item({ state: 'NAD', decisionTrace: 'no support' }))).toMatchObject({ status: 'rechazado', resolved_at: null });
+    expect(decisionDate('2026-12-28 12:05:09 a.m. Person: OK')).toBe('2026-12-28T00:05:09.000Z');
+    expect(decisionDate('2026-12-28 8:40:15 a.m. Person: OK')).toBe('2026-12-28T08:40:15.000Z');
+    expect(decisionDate('OK')).toBeNull();
+  });
+
+  it('tells the creator who has to authorize the own invoice, only while it is pending', () => {
+    expect(toInvoiceRow(item({ own: true })).invoice).toMatchObject({ own: true, summary: expect.stringContaining('la debe autorizar otra persona') });
+    expect(toInvoiceRow(item({ own: true, state: 'A' })).invoice.summary).not.toContain('otra persona');
   });
 
   it('keeps the invoices decided in this visit and drops pending ones that left the inbox', () => {
