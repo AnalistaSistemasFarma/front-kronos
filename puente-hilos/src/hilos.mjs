@@ -36,12 +36,12 @@ const MODO_DIR = 0o700;
 export const ARCHIVO_PROPUESTAS = 'propuestas-cronograma.json';
 
 /**
- * SQL safety rule (approved by Nicolás Rivera on 2026-11-25, SynerLink prod conv 1 msg 39486)
- * after a delivered script left BEGIN TRAN open and blocked KRONOSDB for 25 minutes.
+ * SQL safety rule: a delivered script must never leave a transaction open.
  * Goes in every turn header (Claude Code and openclaw runners), for every agent and project.
  */
 export const TEXTO_REGLA_SQL =
-  '- REGLA SQL (2026-11-25, Nicolás): nunca entregue ni ejecute un script con BEGIN TRAN sin COMMIT o ROLLBACK en el MISMO lote. Todo script de cambio lleva SET XACT_ABORT ON; SET LOCK_TIMEOUT 5000; y una validación automática: si los conteos no cuadran, ROLLBACK y THROW; si cuadran, COMMIT. Nunca deje una transacción abierta «para revisar». Proponga primero el módulo de la aplicación. No use usuarios de aplicación (AdminSAPSEND, etc.) para cambios manuales.';
+  '- REGLA SQL: nunca entregue ni ejecute un script con BEGIN TRAN sin COMMIT o ROLLBACK en el MISMO lote. Todo script de cambio lleva SET XACT_ABORT ON; SET LOCK_TIMEOUT 5000; y una validación automática: si los conteos no cuadran, ROLLBACK y THROW; si cuadran, COMMIT. Nunca deje una transacción abierta para revisar. Proponga primero el módulo de la aplicación. No use usuarios de aplicación para cambios manuales.';
+
 /** Tope del archivo de propuestas: lo que pase de aquí no se lee. */
 const MAX_BYTES_PROPUESTAS = 64 * 1024;
 const MODO_ARCHIVO = 0o600;
