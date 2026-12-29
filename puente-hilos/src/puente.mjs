@@ -49,7 +49,7 @@ import { ColaHilos } from './cola.mjs';
 import { analizarComando, catalogoPlugins, encabezadoObjetivo, MAX_REVISIONES_OBJETIVO, SKILLS_CON_GIT, estadoObjetivoSesion, resolverComando, rutaTranscripcion, skillsDePlugins, textoObjetivo } from './comandos.mjs';
 import { combinarPerfil, prepararConectoresTurno, secretosConectores } from './conectores.mjs';
 import { ensureAgentSkillsPlugin, mergePluginDirs, prepareSkillScripts, scriptsSandbox, skillScriptsText, agentSkillSources, DEFAULT_EXCLUDED } from './chat-parity.mjs';
-import { borrarMcpAgente, perfilConAgente, prepararConectoresAgente, secretosConectoresAgente, servidoresAgente, textoConectoresAgente } from './conectores-agente.mjs';
+import { borrarMcpAgente, failedAgentConnectors, perfilConAgente, prepararConectoresAgente, secretosConectoresAgente, servidoresAgente, textoConectoresAgente } from './conectores-agente.mjs';
 import { guiaDesarrolloSegura } from './guia.mjs';
 import { esNegocio, perfilListo, textoPerfilNegocio } from './perfil-agente.mjs';
 import { prepararPruebasTurno, secretosPruebas, verificarSecretosPruebas } from './pruebas-kronos.mjs';
@@ -651,6 +651,11 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
               return;
             }
             if (evento?.type === 'system' && evento.subtype === 'compact_boundary') compacted = true;
+            // Agent connectors that failed to connect at turn start: log them (names and status only).
+            if (delAgente?.servidores?.length) {
+              const caidos = failedAgentConnectors(evento, delAgente.servidores);
+              if (caidos.length) log(`conversación ${idConversation}: AVISO conectores del agente sin conexión al iniciar el turno: ${caidos.map((c) => `${c.name} (${c.status})`).join(', ')}.`);
+            }
             // Interim progress lines of the main thread (never a subagent's text).
             const mainText = mainThreadAssistantText(evento);
             if (mainText) void progress.offer(mainText);

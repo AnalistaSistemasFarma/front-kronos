@@ -710,6 +710,8 @@ export function cargarConfig(env = process.env) {
       engramBin: rutaOpcional('HILOS_CONECTORES_AGENTE_ENGRAM_BIN'),
       engramDataDir: rutaOpcional('HILOS_CONECTORES_AGENTE_ENGRAM_DATA_DIR'),
       engramPort: (env.HILOS_CONECTORES_AGENTE_ENGRAM_PORT ?? '').trim() || null,
+      // HOME given to the agent stdio servers (conectores-agente.mjs withAgentHome). Default: the bridge user's home.
+      home: rutaOpcional('HILOS_CONECTORES_AGENTE_HOME'),
     };
     for (const r of conectoresAgente.negar) {
       if (!/^mcp__[A-Za-z0-9_-]+(__[A-Za-z0-9_*-]{1,128})?$/.test(r)) throw new ErrorConfig(`HILOS_CONECTORES_AGENTE_NEGAR: invalid rule ${r}.`);
