@@ -83,7 +83,7 @@ export function puedeGestionarHilo(a: ActorHilo): PermisoHilo {
 
 /** Agente del proyecto, con lo que hace falta para decidir si se le puede mencionar. */
 export interface AgenteDelProyecto extends AgenteMencionable {
-  /** La PERSONA le puede escribir (evaluarAgente de lib/chat/projects.ts). */
+  /** The PERSON can use it in the thread (mencionablesDelHilo in lib/chat/projects.ts). */
   puedoEscribir: boolean;
 }
 
