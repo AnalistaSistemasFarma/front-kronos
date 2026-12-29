@@ -65,7 +65,7 @@ import {
   type AuthorizationKind,
 } from '../../../../lib/authorization/kind';
 import { invoiceRowId, mergeByArrival, type InvoiceAuthorizationRow } from '../../../../lib/authorization/invoiceRows';
-import { INVOICE_TRACE_MAX } from '../../../../lib/invoices/approval';
+import { INVOICE_COMMENT_MAX } from '../../../../lib/invoices/approval';
 import IosSearchField from '../../../../components/ui/IosSearchField';
 import type { DocumentFlowTarget } from '../../../../components/orion/DocumentFlowModal';
 import {
@@ -2292,7 +2292,7 @@ function AuthorizationBoard() {
                 count={actionCount}
                 rows={actionTargetRows}
                 reason={rejectReason}
-                maxLength={actionTargetRows.some((r) => r.invoice) ? INVOICE_TRACE_MAX : undefined}
+                maxLength={actionTargetRows.some((r) => r.invoice) ? INVOICE_COMMENT_MAX : undefined}
                 onReason={setRejectReason}
                 error={rejectReasonError}
                 onError={setRejectReasonError}

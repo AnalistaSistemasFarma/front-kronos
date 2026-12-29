@@ -52,6 +52,12 @@ interface AttachmentFile {
   date: string | null;
 }
 
+interface OrderAttachments {
+  orderDocEntry: number;
+  orderDocNum: number | null;
+  files: AttachmentFile[];
+}
+
 type DraftLine = Record<string, unknown>;
 type Draft = Record<string, unknown> & {
   companyId: number;
@@ -142,13 +148,13 @@ interface AttachmentRow {
   downloadUrl?: string;
 }
 
-function AttachmentsCard({ files }: { files: AttachmentRow[] }) {
+function AttachmentsCard({ title, files }: { title: string; files: AttachmentRow[] }) {
   return (
     <Card shadow='sm' p='lg' radius='md' withBorder>
       <Group justify='space-between' align='center' mb='md' wrap='wrap'>
         <Title order={4} className='flex items-center gap-2'>
           <IconEye size={20} />
-          Archivos adjuntos
+          {title}
           {files.length > 0 ? (
             <Text span size='sm' c='dimmed' fw={400}>
               ({files.length})
@@ -324,6 +330,7 @@ export default function InvoiceDetailModal({
 }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [attachments, setAttachments] = useState<AttachmentFile[]>([]);
+  const [orderAttachments, setOrderAttachments] = useState<OrderAttachments[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -337,6 +344,7 @@ export default function InvoiceDetailModal({
     let cancelled = false;
     setDraft(null);
     setAttachments([]);
+    setOrderAttachments([]);
     setError(null);
     setLoading(true);
     fetch(`/api/invoices?companyId=${target.companyId}&docEntry=${target.docEntry}`)
@@ -346,6 +354,7 @@ export default function InvoiceDetailModal({
         if (cancelled) return;
         setDraft(data.invoice ?? null);
         setAttachments(Array.isArray(data.attachments) ? data.attachments : []);
+        setOrderAttachments(Array.isArray(data.orderAttachments) ? data.orderAttachments : []);
       })
       .catch((e: Error) => {
         if (!cancelled) setError(e.message);
@@ -358,9 +367,9 @@ export default function InvoiceDetailModal({
     };
   }, [target, version]);
 
-  const fileUrl = (line: number, download = false) =>
+  const fileUrl = (line: number, download = false, order?: number) =>
     target
-      ? `/api/invoices?companyId=${target.companyId}&docEntry=${target.docEntry}&line=${line}${download ? '&download=1' : ''}`
+      ? `/api/invoices?companyId=${target.companyId}&docEntry=${target.docEntry}&line=${line}${order != null ? `&order=${order}` : ''}${download ? '&download=1' : ''}`
       : '#';
 
   const resend = async () => {
@@ -562,6 +571,7 @@ export default function InvoiceDetailModal({
           </div>
 
           <AttachmentsCard
+            title='Archivos de la factura'
             files={[
               ...(invoiceLink
                 ? [{ key: 'invoice', name: 'Factura del proveedor', detail: 'OneDrive', openUrl: invoiceLink, webUrl: invoiceLink }]
@@ -576,6 +586,20 @@ export default function InvoiceDetailModal({
               })),
             ]}
           />
+          {orderAttachments.map((o) => (
+            <AttachmentsCard
+              key={o.orderDocEntry}
+              title={`Archivos de la orden de compra ${o.orderDocNum ?? ''}`.trim()}
+              files={o.files.map((f) => ({
+                key: `order-${o.orderDocEntry}-${f.line}`,
+                name: f.name,
+                detail: f.date ? `Anexo de la orden · ${day(f.date)}` : 'Anexo de la orden',
+                openUrl: fileUrl(f.line, false, o.orderDocEntry),
+                inlineSrc: fileUrl(f.line, false, o.orderDocEntry),
+                downloadUrl: fileUrl(f.line, true, o.orderDocEntry),
+              }))}
+            />
+          ))}
 
           <Grid gutter='md'>
             <Grid.Col span={{ base: 12, md: 7 }}>

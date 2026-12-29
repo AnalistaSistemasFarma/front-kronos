@@ -1,4 +1,3 @@
-import { randomUUID } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSessionUser } from '../../../../../lib/chat/http';
 import { getInvoicesCompany, loginCompany } from '../../../../../lib/invoices/access';
@@ -21,13 +20,13 @@ import {
   withInvoiceCreationLock,
 } from '../../../../../lib/invoices/creationGuards';
 import { assigneeIdError, hasAssigneeEmail, writableHeader } from '../../../../../lib/invoices/assigneeFields';
+import { uploadInvoiceAttachment } from '../../../../../lib/invoices/attachments';
 import { createInvoiceDraft, CreatorRecordError, invoiceSapError, recordCreatorOrUndo } from '../../../../../lib/invoices/draftCreate';
 import { duplicateMessage } from '../../../../../lib/invoices/duplicates';
 import { withWarehouse } from '../../../../../lib/invoices/warehouse';
-import { uniqueSapFilename } from '../../../../../lib/purchases/attachments';
 import { sanitizeLine, todayBogota } from '../../../../../lib/purchases/drafts';
 import { sapLookups, validateLinesInSap } from '../../../../../lib/purchases/validateSap';
-import { sapGet, sapLogout, sapPatch, sapUploadFiles, SapError } from '../../../../../lib/sap/serviceLayer';
+import { sapGet, sapLogout, sapPatch, SapError } from '../../../../../lib/sap/serviceLayer';
 
 const MAX_LINES = 100;
 const COMMENTS_MAX = 199;
@@ -198,21 +197,7 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      let attachmentEntry: number | undefined;
-      try {
-        const uniqueId = randomUUID().slice(0, 8);
-        const parts = await Promise.all(
-          files.map(async (f) => ({
-            filename: uniqueSapFilename(f.name, uniqueId),
-            contentType: 'application/pdf',
-            data: Buffer.from(await f.arrayBuffer()),
-          }))
-        );
-        const created = await sapUploadFiles<{ AbsoluteEntry: number }>(sapSession, 'Attachments2', parts, 'POST');
-        attachmentEntry = Number(created?.AbsoluteEntry) > 0 ? Number(created?.AbsoluteEntry) : undefined;
-      } catch (error) {
-        console.warn('Invoices: SAP refused the invoice attachments; the draft goes without AttachmentEntry.', error);
-      }
+      const attachmentEntry = await uploadInvoiceAttachment(sapSession, files);
 
       const payload: Record<string, unknown> = {
         DocObjectCode: 'oPurchaseInvoices',
@@ -226,7 +211,7 @@ export async function POST(request: NextRequest) {
         ...writableHeader(assigneeHeader(department, assignee, assignee.sapsendDepartmentId), withEmail),
         NumAtCard: invoiceNumber,
         U_link_factura: invoiceLink ?? undefined, // english-check-ignore: SAP field name
-        AttachmentEntry: attachmentEntry,
+        AttachmentEntry: attachmentEntry ?? undefined,
         DiscountPercent: 0,
         U_Autorizadores: SAPSEND_AUTHORIZERS, // english-check-ignore: SAP field name
         ...(config.series != null ? { Series: config.series } : {}),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseInvoiceApproval } from '../data-catalog/purchase-cycle';
-import { approvalTrace, INVOICE_TRACE_MAX, rejectionReason, rejectionTrace } from './approval';
+import { approvalTrace, commentError, INVOICE_COMMENT_MAX, INVOICE_TRACE_MAX, rejectionReason, rejectionTrace } from './approval';
 
 describe('approvalTrace', () => {
   it('writes the SAPSEND format in Bogota time (afternoon)', () => {
@@ -33,11 +33,20 @@ describe('rejectionReason', () => {
   it('keeps who, when and why in one text of the field size', () => {
     const at = new Date('2026-12-03T14:00:00Z');
     expect(rejectionTrace('Ana', ' falta\n soporte ', at)).toBe('2026-12-03 9:00:00 a.m. Ana: falta soporte');
-    expect(rejectionTrace('Ana', 'y'.repeat(300), at).length).toBe(INVOICE_TRACE_MAX);
+  });
+
+  it('keeps the longest reason complete, even with a long name', () => {
+    const reason = 'y'.repeat(INVOICE_COMMENT_MAX);
+    const trace = rejectionTrace('Long Name '.repeat(10), reason, new Date('2026-12-03T16:10:10Z'));
+    expect(trace.length).toBeLessThanOrEqual(INVOICE_TRACE_MAX);
+    expect(trace.endsWith(`: ${reason}`)).toBe(true);
+    expect(parseInvoiceApproval(trace)?.by).toMatch(/^Long Name/);
+    expect(commentError(reason)).toBeNull();
+    expect(commentError(`${reason}y`)).toContain('200');
   });
 
   it('is single line and cut to the field size', () => {
     expect(rejectionReason('  falta\n soporte ')).toBe('falta soporte');
-    expect(rejectionReason('y'.repeat(300)).length).toBe(INVOICE_TRACE_MAX);
+    expect(rejectionReason('y'.repeat(300)).length).toBe(INVOICE_COMMENT_MAX);
   });
 });

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSessionUser } from '../../../../../lib/chat/http';
-import { approvalTrace, rejectionReason, rejectionTrace } from '../../../../../lib/invoices/approval';
+import { approvalTrace, commentError, rejectionReason, rejectionTrace } from '../../../../../lib/invoices/approval';
 import {
   checkInvoiceAccess,
   getInvoiceCompanyScope,
@@ -40,6 +40,9 @@ export async function POST(request: NextRequest) {
   if (action === 'reject' && !rejectionReason(comment)) {
     return NextResponse.json({ error: 'Escribe el motivo para no autorizar la factura.' }, { status: 400 });
   }
+
+  const tooLong = commentError(comment);
+  if (tooLong) return NextResponse.json({ error: `${tooLong} No se cambió nada.` }, { status: 400 });
 
   // Cheap check before connecting to SAP; the full rule runs again with the draft.
   if (!(await getInvoiceCompanyScope(user.id, companyId))) {

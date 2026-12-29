@@ -4,6 +4,7 @@ import { getInvoicesCompany, loginCompany } from '../../../../lib/invoices/acces
 import { invoiceAuthorizerEmails } from '../../../../lib/invoices/authorization';
 import { hasAssigneeEmail, writableHeader } from '../../../../lib/invoices/assigneeFields';
 import { invoiceAssignee } from '../../../../lib/invoices/assignment';
+import { uploadInvoiceAttachment } from '../../../../lib/invoices/attachments';
 import { resolveInvoiceDepartment } from '../../../../lib/invoices/department';
 import {
   DuplicateCheckError,
@@ -53,7 +54,6 @@ interface PurchaseOrder {
   DocDueDate?: string | null;
   RequriedDate?: string | null;
   ControlAccount?: string | null;
-  AttachmentEntry?: number | null;
   U_SEND_Ane?: string | null;
   U_SL_Dep?: string | null;
   U_SEND_Dep?: string | number | null;
@@ -197,19 +197,8 @@ export async function POST(request: NextRequest) {
           );
         }
 
-        let attachmentEntry: number | undefined =
-          Number(order.AttachmentEntry) > 0 ? Number(order.AttachmentEntry) : undefined;
-        if (attachmentEntry != null) {
-          try {
-            await sapGet(sapSession, `Attachments2(${attachmentEntry})?$select=AbsoluteEntry`);
-          } catch (error) {
-            console.warn(
-              `Invoices: order ${order.DocEntry} has an invalid AttachmentEntry ${attachmentEntry}; the draft goes without it.`,
-              error
-            );
-            attachmentEntry = undefined;
-          }
-        }
+        // Its own attachment: removing this draft must not touch the files of the order.
+        const attachmentEntry = await uploadInvoiceAttachment(sapSession, files);
 
         // The owner of the order authorizes its invoice.
         const assignee = invoiceAssignee(order);
@@ -223,7 +212,7 @@ export async function POST(request: NextRequest) {
           JournalMemo: order.Comments ? String(order.Comments).slice(0, 50) : undefined,
           DocDueDate: order.DocDueDate ?? undefined,
           RequriedDate: order.RequriedDate ?? undefined,
-          AttachmentEntry: attachmentEntry,
+          AttachmentEntry: attachmentEntry ?? undefined,
           U_SEND_Ane: order.U_SEND_Ane ?? undefined,
           ...writableHeader(assigneeHeader(department, assignee), await hasAssigneeEmail(sapSession)),
           U_SEND_InterComments: comments || undefined,
