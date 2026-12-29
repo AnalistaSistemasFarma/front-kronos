@@ -13,13 +13,14 @@ import {
   IconList,
   IconPin,
   IconPlus,
+  IconRobot,
   IconSend,
   IconUser,
   IconUsers,
   IconVolume,
 } from '@tabler/icons-react';
 import { ChatSoundItems } from './ChatSoundMenu';
-import { CHAT_RAIL_DRAWER_EVENT, type ChatCreateKind } from '../../lib/chat/rail';
+import { CHAT_BAR_AGENT_EVENT, CHAT_RAIL_DRAWER_EVENT, type ChatCreateKind } from '../../lib/chat/rail';
 
 /**
  * Actions of the chat list on phones (2026-12-25, redesign approved by Nicolás Rivera): one «+» for
@@ -106,6 +107,7 @@ export default function ChatPhoneActions({
   onCreate,
   canViewOrgChart,
   hasPins,
+  canChooseBarAgent,
   viewMode,
   onViewModeChange,
 }: {
@@ -115,6 +117,8 @@ export default function ChatPhoneActions({
   canViewOrgChart: boolean;
   /** There are chats, so the drawer with the pinned ones can open. */
   hasPins: boolean;
+  /** The person can use more than one assistant. */
+  canChooseBarAgent: boolean;
   viewMode: 'grid' | 'list';
   onViewModeChange: (mode: 'grid' | 'list') => void;
 }) {
@@ -169,6 +173,14 @@ export default function ChatPhoneActions({
                   onClick={() => window.dispatchEvent(new Event(CHAT_RAIL_DRAWER_EVENT))}
                 >
                   Chats anclados
+                </Menu.Item>
+              )}
+              {canChooseBarAgent && (
+                <Menu.Item
+                  leftSection={<IconRobot size={20} aria-hidden />}
+                  onClick={() => window.dispatchEvent(new Event(CHAT_BAR_AGENT_EVENT))}
+                >
+                  Agente de la barra
                 </Menu.Item>
               )}
               {createKinds.includes('masivo') && (

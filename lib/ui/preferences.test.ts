@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PREF_BAR_AGENT,
   PREF_COMPANY_COLORS,
   PREF_REQUEST_INDICATORS,
   isAllowedPrefKey,
+  normalizeBarAgentPref,
   normalizeIndicatorPrefs,
   normalizePrefValue,
   parsePrefValue,
@@ -51,5 +53,17 @@ describe('requests.sort.* (Vencimiento sort per list)', () => {
     expect(normalizePrefValue('requests.sort.general', 'drop table')).toBeNull();
     expect(normalizePrefValue('requests.sort.general', { a: 1 })).toBeNull();
     expect(parsePrefValue('requests.sort.general', '"due_desc"')).toBe('due_desc');
+  });
+});
+
+describe('assistant of the phone bar', () => {
+  it('stores the chosen id and the hint; anything else is automatic', () => {
+    expect(isAllowedPrefKey(PREF_BAR_AGENT)).toBe(true);
+    expect(normalizePrefValue(PREF_BAR_AGENT, { agent: 7, hintSeen: true, other: 'x' })).toBe('{"agent":7,"hintSeen":true}');
+    expect(normalizePrefValue(PREF_BAR_AGENT, { agent: '7' })).toBe('{"agent":0,"hintSeen":false}');
+    expect(normalizePrefValue(PREF_BAR_AGENT, 7)).toBeNull();
+    for (const bad of [null, undefined, 'x', { agent: -1 }, { agent: 1.5 }, { agent: 1e12 }]) {
+      expect(normalizeBarAgentPref(bad)).toEqual({ agent: 0, hintSeen: false });
+    }
   });
 });

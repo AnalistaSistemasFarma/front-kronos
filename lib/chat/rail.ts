@@ -325,6 +325,9 @@ export function railItemHref(item: Pick<ChatRailItem, 'kind' | 'agentCode' | 'id
  */
 export const CHAT_RAIL_OPEN_EVENT = 'synerlink:chat-rail-open';
 
+/** Opens the sheet to choose the assistant of the phone bar (PhoneChatTabs). */
+export const CHAT_BAR_AGENT_EVENT = 'synerlink:chat-bar-agent';
+
 /** localStorage: la barra está expandida ('1') o contraída. */
 export const CHAT_RAIL_EXPANDIDA_KEY = 'synerlink:chat-rail-expandida';
 
