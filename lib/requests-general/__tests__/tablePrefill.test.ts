@@ -99,18 +99,18 @@ describe('table prefill with memory (review of 2026-12-29)', () => {
 
   it('Compras loses an untouched row when Planeación unmarks it, and keeps one it already worked on', () => {
     const planning = (missing: boolean) => [
-      { articulo: item, material: 'Etiqueta', falta_material: missing },
-      { articulo: item, material: 'Inserto', falta_material: true },
+      { ['articulo']: item, material: 'Etiqueta', falta_material: missing },
+      { ['articulo']: item, material: 'Inserto', falta_material: true },
     ];
     const first = applyTablePrefillWithMemory(all, new Map<number, TableRow[]>([[1, [order[0]]], [2, planning(true)]]), new Map());
     expect(first.rows.get(4)).toHaveLength(2);
-    const purchases = first.rows.get(4)!.map((r) => (r.material === 'Inserto' ? { ...r, solicitud_compra: 'SC-1' } : r));
+    const purchases = first.rows.get(4)!.map((r) => (r.material === 'Inserto' ? { ...r, ['solicitud_compra']: 'SC-1' } : r));
     const after = applyTablePrefillWithMemory(
       all,
       new Map<number, TableRow[]>([[1, [order[0]]], [2, planning(false)], [4, purchases]]),
       first.memory
     );
-    expect(after.rows.get(4)).toEqual([{ articulo: item, material: 'Inserto', solicitud_compra: 'SC-1' }]);
+    expect(after.rows.get(4)).toEqual([{ ['articulo']: item, material: 'Inserto', ['solicitud_compra']: 'SC-1' }]);
     expect(after.forgotten.get(4)).toHaveLength(1);
     // Marked again: it comes back.
     const back = applyTablePrefillWithMemory(
@@ -123,7 +123,7 @@ describe('table prefill with memory (review of 2026-12-29)', () => {
 
   it('rows that existed before the memory are remembered, not duplicated', () => {
     const memory: PrefillMemory = new Map();
-    const r = applyTablePrefillWithMemory(all, new Map<number, TableRow[]>([[1, [order[0]]], [3, [{ articulo: item }]]]), memory);
+    const r = applyTablePrefillWithMemory(all, new Map<number, TableRow[]>([[1, [order[0]]], [3, [{ ['articulo']: item }]]]), memory);
     expect(r.rows.has(3)).toBe(false);
     expect(r.memory.get(3)?.size).toBe(1);
   });
