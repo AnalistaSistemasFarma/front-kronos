@@ -82,6 +82,10 @@ on:
         type: choice
         options: [stop, allow]
         default: stop
+      redeploy:
+        description: 'Deploy the active version again in the other color, so that new processes read a changed .env.'
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy-prod-serfarma05
@@ -142,6 +146,8 @@ jobs:
       - name: Resolver color inactivo y commit
         id: resolve
         shell: powershell
+        env:
+          REDEPLOY: ${{ inputs.redeploy || 'false' }}
         run: |
           $ErrorActionPreference = "Stop"
           $state = $env:BG_STATE_DIR
@@ -162,7 +168,10 @@ jobs:
             $skip = 'true'
             Write-Host "::notice::Run obsoleto ($env:GITHUB_SHA); main ya esta en $sha. El run mas nuevo hace el despliegue."
           }
-          if ($act.sha -eq $sha) {
+          if ($act.sha -eq $sha -and $env:REDEPLOY -eq 'true') {
+            Write-Host "::notice::$sha is the active version ($($act.color)). It is deployed again in $color because redeploy was requested."
+          }
+          elseif ($act.sha -eq $sha) {
             $skip = 'true'
             Write-Host "::notice::$sha ya es la version activa ($($act.color)). Nada que desplegar."
           }
