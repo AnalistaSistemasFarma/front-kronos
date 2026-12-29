@@ -28,6 +28,7 @@ import {
   IconArrowLeft,
   IconBuildingStore,
   IconCalendar,
+  IconEdit,
   IconFileInvoice,
   IconFileTypePdf,
   IconHash,
@@ -38,7 +39,7 @@ import {
 import toast from 'react-hot-toast';
 import CompanyLogo from '../../../../components/ui/CompanyLogo';
 import InvoiceDetailModal, { type InvoiceDetailTarget } from './InvoiceDetailModal';
-import { InvoiceRecipients } from './InvoiceDepartmentField';
+import { InvoiceAuthorizerField, InvoiceRecipients, useInvoiceAuthorizers } from './InvoiceDepartmentField';
 import { quantityError as quantityLimitError } from '../../../../lib/invoices/orderQuantity';
 
 export interface OrderInvoiceTarget {
@@ -199,7 +200,7 @@ function AssigneeNotice({ assignee }: { assignee: PurchaseOrder['assignee'] }) {
       {assignee.isCreator ? (
         <Alert color='yellow' title='La orden es tuya'>
           No puedes autorizar una factura que tú creas. La tendrá que autorizar otra persona del departamento que tenga el
-          permiso, o puedes modificar el asignado después de crearla.
+          permiso, o puedes modificar el asignado.
         </Alert>
       ) : assignee.status === 'without-permission' ? (
         <Alert color='yellow' title='Esta persona no tiene autorización directa de facturas'>
@@ -318,9 +319,14 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [relatedOpened, setRelatedOpened] = useState(false);
   const [relatedTarget, setRelatedTarget] = useState<InvoiceDetailTarget | null>(null);
+  const [changingAssignee, setChangingAssignee] = useState(false);
 
   const companyId = target?.companyId;
   const docEntry = target?.docEntry;
+
+  // An order created directly in SAP has no department: somebody has to be chosen.
+  const choosing = order != null && (changingAssignee || !order.department);
+  const choice = useInvoiceAuthorizers(companyId ?? null, choosing);
 
   useEffect(() => {
     setOrder(null);
@@ -333,6 +339,7 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
     setError(null);
     setRelatedOpened(false);
     setRelatedTarget(null);
+    setChangingAssignee(false);
     if (companyId == null || docEntry == null) return;
 
     let cancelled = false;
@@ -388,7 +395,7 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
   const missing: string[] = [];
   if (chosen.length === 0) missing.push('selecciona al menos una línea');
   if (invalidLine) missing.push(limitError ?? `revisa la cantidad de la línea ${invalidLine.line.LineNum + 1}`);
-  if (order && !order.department) missing.push('la orden de compra no tiene departamento');
+  if (choosing && choice.problem) missing.push(choice.problem);
   if (!invoiceNumber.trim()) missing.push('ingresa el número de la factura');
   if (files.length === 0) missing.push('adjunta el PDF de la factura');
   if (nonPdf) missing.push(`«${nonPdf.name}» no es un PDF`);
@@ -426,6 +433,10 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
       form.set('orderDocEntry', String(order.DocEntry));
       form.set('invoiceNumber', invoiceNumber.trim());
       form.set('comments', comments.trim());
+      if (choosing && choice.authorizer && choice.department) {
+        form.set('authorizerId', choice.authorizer.id);
+        form.set('departmentId', String(choice.department.id));
+      }
       form.set('lines', JSON.stringify(chosen.map(({ line, quantity }) => ({ lineNum: line.LineNum, quantity }))));
       for (const file of files) form.append('files', file, file.name);
 
@@ -685,17 +696,37 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
               {totalsPaper}
 
               <div>
-                <Text fw={700}>2. Número de la factura del proveedor</Text>
+                <Text fw={700}>2. Quién autoriza y número de la factura</Text>
               </div>
-              {order.department ? (
-                <Stack gap='xs'>
-                  <AssigneeNotice assignee={order.assignee} />
-                  <InvoiceRecipients departmentName={order.department.name} recipients={order.authorizers ?? []} />
-                </Stack>
+              {choosing ? (
+                <Paper withBorder radius='md' p='md' maw={520}>
+                  <Stack gap='sm'>
+                    {order.department ? null : (
+                      <Alert color='yellow' title='La orden de compra no tiene departamento'>
+                        Elige quién autoriza la factura.
+                      </Alert>
+                    )}
+                    <InvoiceAuthorizerField state={choice} />
+                    <Text size='xs' c='dimmed'>
+                      Cambia solo esta factura. La orden de compra queda como está.
+                    </Text>
+                    {order.department ? (
+                      <Group justify='flex-end'>
+                        <Button size='xs' variant='default' onClick={() => setChangingAssignee(false)}>
+                          Usar el asignado de la orden
+                        </Button>
+                      </Group>
+                    ) : null}
+                  </Stack>
+                </Paper>
               ) : (
-                <Alert color='red' title='La orden de compra no tiene departamento'>
-                  La factura va al departamento de la orden, y esta no tiene uno. Pide a quien creó la orden que lo asigne.
-                </Alert>
+                <Stack gap='xs' align='flex-start'>
+                  <AssigneeNotice assignee={order.assignee} />
+                  <Button size='compact-xs' variant='light' leftSection={<IconEdit size={12} />} onClick={() => setChangingAssignee(true)}>
+                    Modificar
+                  </Button>
+                  <InvoiceRecipients departmentName={order.department?.name ?? null} recipients={order.authorizers ?? []} />
+                </Stack>
               )}
               <Grid>
                 <Grid.Col span={{ base: 12, md: 4 }}>
@@ -800,8 +831,19 @@ export default function OrderInvoiceModal({ target, onClose, onCreated }: Props)
                     {totalsPaper}
 
                     <Text fw={700}>2. Confirma quién autoriza</Text>
-                    <AssigneeNotice assignee={order.assignee} />
-                    <InvoiceRecipients departmentName={order.department?.name ?? null} recipients={order.authorizers ?? []} />
+                    {choosing ? (
+                      <>
+                        <Text size='sm'>
+                          La factura queda asignada a <b>{choice.authorizer?.name}</b>.
+                        </Text>
+                        <InvoiceRecipients departmentName={choice.department?.name ?? null} recipients={choice.recipients} />
+                      </>
+                    ) : (
+                      <>
+                        <AssigneeNotice assignee={order.assignee} />
+                        <InvoiceRecipients departmentName={order.department?.name ?? null} recipients={order.authorizers ?? []} />
+                      </>
+                    )}
                   </Stack>
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, md: 5 }}>

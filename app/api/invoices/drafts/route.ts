@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSessionUser } from '../../../../lib/chat/http';
 import { getInvoicesCompany, loginCompany } from '../../../../lib/invoices/access';
-import { invoiceAuthorizerEmails } from '../../../../lib/invoices/authorization';
-import { hasAssigneeEmail, writableHeader } from '../../../../lib/invoices/assigneeFields';
+import { invoiceAuthorizerEmails, validateInvoiceAuthorizerChoice } from '../../../../lib/invoices/authorization';
+import { assigneeIdError, hasAssigneeEmail, writableHeader } from '../../../../lib/invoices/assigneeFields';
 import { invoiceAssignee } from '../../../../lib/invoices/assignment';
 import { uploadInvoiceAttachment } from '../../../../lib/invoices/attachments';
 import { resolveInvoiceDepartment } from '../../../../lib/invoices/department';
@@ -112,6 +112,12 @@ export async function POST(request: NextRequest) {
   const company = await getInvoicesCompany(user.email, companyId);
   if (!company) return NextResponse.json({ error: 'Sin acceso a esta empresa' }, { status: 403 });
 
+  // Orders created directly in SAP come without owner or department: the person who authorizes is chosen here.
+  const chosen = form.get('authorizerId')
+    ? await validateInvoiceAuthorizerChoice(companyId, form.get('authorizerId'), form.get('departmentId'), user.id)
+    : null;
+  if (chosen && !chosen.ok) return badRequest(chosen.error);
+
   let sap;
   try {
     sap = await loginCompany(company);
@@ -134,8 +140,13 @@ export async function POST(request: NextRequest) {
     if (order.DocumentStatus && order.DocumentStatus !== 'bost_Open') {
       return badRequest('La orden de compra ya está cerrada.');
     }
-    const department = resolveInvoiceDepartment(order, companyId);
-    if (!department) return badRequest('La orden de compra no tiene departamento. No se creó nada.');
+    const department = chosen ? chosen.department : resolveInvoiceDepartment(order, companyId);
+    if (!department) {
+      return badRequest('La orden de compra no tiene departamento. Elige quién autoriza la factura. No se creó nada.');
+    }
+    const withEmail = await hasAssigneeEmail(sap);
+    const idError = chosen ? assigneeIdError(chosen.authorizer, withEmail) : null;
+    if (idError) return badRequest(`${idError} No se creó nada.`);
 
     const notPositive = lines.find((l) => !(l.quantity > 0));
     if (notPositive) return badRequest(`La línea ${notPositive.lineNum + 1} debe tener una cantidad mayor que cero.`);
@@ -200,8 +211,8 @@ export async function POST(request: NextRequest) {
         // Its own attachment: removing this draft must not touch the files of the order.
         const attachmentEntry = await uploadInvoiceAttachment(sapSession, files);
 
-        // The owner of the order authorizes its invoice.
-        const assignee = invoiceAssignee(order);
+        // The owner of the order authorizes its invoice, unless another person was chosen. The order never changes.
+        const assignee = chosen ? chosen.authorizer : invoiceAssignee(order);
         const today = todayBogota();
         const payload: Record<string, unknown> = {
           DocObjectCode: 'oPurchaseInvoices',
@@ -214,7 +225,7 @@ export async function POST(request: NextRequest) {
           RequriedDate: order.RequriedDate ?? undefined,
           AttachmentEntry: attachmentEntry ?? undefined,
           U_SEND_Ane: order.U_SEND_Ane ?? undefined,
-          ...writableHeader(assigneeHeader(department, assignee), await hasAssigneeEmail(sapSession)),
+          ...writableHeader(assigneeHeader(department, assignee, chosen?.authorizer.sapsendDepartmentId), withEmail),
           U_SEND_InterComments: comments || undefined,
           U_link_factura: invoiceLink ?? undefined, // english-check-ignore: SAP field name
           U_consecutivo_drive: consecutive, // english-check-ignore: SAP field name
