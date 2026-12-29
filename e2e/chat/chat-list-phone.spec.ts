@@ -43,7 +43,7 @@ const thread = (id: number, kind: string, name: string, min: number, unreadCount
 // A brown page with green buttons: the accent must come from the theme, not from fixed colors.
 const DARK_THEME = { colorScheme: 'dark', themePalette: 'custom:#b4532a:#5c7a29' };
 
-async function open(page: Page, dark = false, canCreate = true, personal: { displayName: string } | null = null) {
+async function open(page: Page, dark = false, canCreate = true, personal: { displayName: string; avatarUrl?: string } | null = null) {
   if (dark) {
     await page.addInitScript((palette) => {
       localStorage.setItem('theme', 'dark');
@@ -380,6 +380,25 @@ test.describe('phone', () => {
       await picker.getByRole('button', { name: 'Abrir chat con Cali' }).click();
       await expect(bar).toBeHidden();
       expect(saved.value?.agent).toBe(5);
+    });
+
+    test('the picture of the assistant does not start its own drag during the hold', async ({ page }) => {
+      await withPreference(page, { agent: 0, hintSeen: true });
+      await open(page, false, true, { displayName: 'Mark', avatarUrl: '/logo.png' });
+      const picture = page.getByTestId('phone-agent-tab').locator('img');
+      await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+      const box = (await picture.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      // Less than the movement that cancels the hold, enough for a native drag to start.
+      await page.mouse.move(x + 6, y, { steps: 3 });
+      await expect(page.getByTestId('bar-agent-picker')).toBeVisible();
+      await page.mouse.up();
+      await page.waitForTimeout(600);
+      await expect(page.getByTestId('bar-agent-picker')).toBeVisible();
+      await expect(page).toHaveURL(/\/process\/chat$/);
     });
 
     test('without an own assistant, one can be chosen from «Opciones» and removed again', async ({ page }) => {
