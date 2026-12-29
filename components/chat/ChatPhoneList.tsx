@@ -3,13 +3,20 @@
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { Badge, Box, Button, Group, SimpleGrid, Text } from '@mantine/core';
 import { IconRobot, IconSearch, IconUser, IconUsersGroup, type Icon } from '@tabler/icons-react';
-import { groupAgentsByCompany, type ChatAgentDto, type ChatConversationDto } from '../../lib/chat/client';
+import { type ChatAgentDto, type ChatConversationDto } from '../../lib/chat/client';
 import { agentKey, conversationKey, formatUnread } from '../../lib/chat/rail';
-import { CHAT_TABS, chatTabForKey, readChatTab, saveChatTab, splitPinned, type ChatTab } from '../../lib/chat/phone-chat-tabs';
+import { CHAT_TABS, chatTabForKey, readChatTab, saveChatTab, orderChats, type ChatTab } from '../../lib/chat/phone-chat-tabs';
 
 const TAB_ICONS = { agents: IconRobot, groups: IconUsersGroup, people: IconUser } satisfies Record<ChatTab, Icon>;
 const PANEL_ID = 'chat-phone-panel';
 const tabId = (tab: ChatTab) => `chat-phone-tab-${tab}`;
+
+export interface ChatRowOptions {
+  /** Pin icon: a pinned chat outside the «Anclados» section. */
+  pinIcon?: boolean;
+  /** Company name in the secondary line of an agent. */
+  showCompany?: boolean;
+}
 
 function Section({ title, count, children }: { title?: string; count?: number; children: ReactNode }) {
   return (
@@ -48,6 +55,9 @@ function Empty({ icon: EmptyIcon, title, hint, action }: { icon: Icon; title: st
  * Chat list on phones: «Personas», «Grupos» and «Agentes» in tabs (2026-12-25). A search
  * covers the three and hides the tabs, so a result is never in a hidden tab.
  *
+ * Each tab follows the last message (2026-12-29): up to three pinned chats on top and one list for
+ * the rest, where the other pinned ones carry a pin icon. Agents have no company folders here.
+ *
  * It unmounts while a conversation is open: the tab comes back from the storage and the scroll position
  * from `scrollRef`, which belongs to the page.
  */
@@ -57,6 +67,7 @@ export default function ChatPhoneList({
   people,
   unread,
   pins,
+  conversationByAgent,
   searching,
   onClearSearch,
   messageResults,
@@ -75,6 +86,8 @@ export default function ChatPhoneList({
   people: ChatConversationDto[];
   unread: Record<ChatTab, number>;
   pins: readonly string[];
+  /** The direct conversation with each agent: its last message sorts the agents. */
+  conversationByAgent: ReadonlyMap<number, ChatConversationDto>;
   searching: boolean;
   onClearSearch: () => void;
   messageResults: ReactNode;
@@ -84,9 +97,9 @@ export default function ChatPhoneList({
   canMessagePeople: boolean;
   totalAgents: number;
   scrollRef: RefObject<number>;
-  renderAgent: (agent: ChatAgentDto, key: string) => ReactNode;
-  renderGroup: (group: ChatConversationDto) => ReactNode;
-  renderPerson: (conversation: ChatConversationDto) => ReactNode;
+  renderAgent: (agent: ChatAgentDto, options?: ChatRowOptions) => ReactNode;
+  renderGroup: (group: ChatConversationDto, options?: ChatRowOptions) => ReactNode;
+  renderPerson: (conversation: ChatConversationDto, options?: ChatRowOptions) => ReactNode;
 }) {
   // Rendered only after the phone width is known, so never on the server: the storage can be read here.
   const [tab, setTab] = useState<ChatTab>(readChatTab);
@@ -101,12 +114,25 @@ export default function ChatPhoneList({
     return () => window.removeEventListener('scroll', onScroll);
   }, [scrollRef]);
 
-  const pinnedAgents = useMemo(() => splitPinned(agents, (a) => agentKey(a.idAgent), pins), [agents, pins]);
-  const folders = useMemo(() => groupAgentsByCompany(pinnedAgents.rest), [pinnedAgents]);
-  const conversations = useMemo(() => {
-    const keyOf = (c: ChatConversationDto) => conversationKey(c.id);
-    return { groups: splitPinned(groups, keyOf, pins), people: splitPinned(people, keyOf, pins) };
-  }, [groups, people, pins]);
+  const ordered = useMemo(() => {
+    const byActivity = {
+      keyOf: (c: ChatConversationDto) => conversationKey(c.id),
+      lastMessageAt: (c: ChatConversationDto) => c.lastMessageAt,
+      pins,
+    };
+    return {
+      agents: orderChats(agents, {
+        keyOf: (a) => agentKey(a.idAgent),
+        lastMessageAt: (a) => conversationByAgent.get(a.idAgent)?.lastMessageAt,
+        nameOf: (a) => a.displayName,
+        pins,
+      }),
+      // Both arrive by last message and, without messages, by name: ties keep that order.
+      groups: orderChats(groups, byActivity),
+      people: orderChats(people, byActivity),
+    };
+  }, [agents, groups, people, conversationByAgent, pins]);
+  const pinnedKeys = useMemo(() => new Set(pins), [pins]);
 
   if (searching) {
     const nothing = agents.length + groups.length + people.length === 0;
@@ -115,17 +141,17 @@ export default function ChatPhoneList({
         {(!nothing || hasMessageResults) && messageResults}
         {agents.length > 0 && (
           <Section title='Agentes' count={agents.length}>
-            {agents.map((agent) => renderAgent(agent, String(agent.idAgent)))}
+            {agents.map((agent) => renderAgent(agent))}
           </Section>
         )}
         {groups.length > 0 && (
           <Section title='Grupos' count={groups.length}>
-            {groups.map(renderGroup)}
+            {groups.map((group) => renderGroup(group))}
           </Section>
         )}
         {people.length > 0 && (
           <Section title='Personas' count={people.length}>
-            {people.map(renderPerson)}
+            {people.map((conversation) => renderPerson(conversation))}
           </Section>
         )}
         {nothing && !hasMessageResults && (
@@ -158,23 +184,28 @@ export default function ChatPhoneList({
     tabRefs.current[next]?.focus();
   };
 
-  const conversationPanel = (
-    { pinned, rest }: { pinned: ChatConversationDto[]; rest: ChatConversationDto[] },
-    render: (conversation: ChatConversationDto) => ReactNode
+  const chatPanel = <T,>(
+    { pinned, rest }: { pinned: T[]; rest: T[] },
+    keyOf: (item: T) => string,
+    render: (item: T, pinIcon: boolean) => ReactNode
   ) => (
     <>
       {pinned.length > 0 && (
         <Section title='Anclados' count={pinned.length}>
-          {pinned.map(render)}
+          {pinned.map((item) => render(item, false))}
         </Section>
       )}
       {rest.length > 0 && (
         <Section title={pinned.length > 0 ? 'Recientes' : undefined} count={rest.length}>
-          {rest.map(render)}
+          {rest.map((item) => render(item, pinnedKeys.has(keyOf(item))))}
         </Section>
       )}
     </>
   );
+  const conversationPanel = (
+    list: { pinned: ChatConversationDto[]; rest: ChatConversationDto[] },
+    render: typeof renderGroup
+  ) => chatPanel(list, (c) => conversationKey(c.id), (c, pinIcon) => render(c, { pinIcon }));
 
   return (
     <>
@@ -221,16 +252,7 @@ export default function ChatPhoneList({
             <Empty icon={TAB_ICONS.agents} title='Aún no tiene asistentes' hint='Cuando le habiliten un asistente, aparecerá aquí.' />
           ) : (
             <>
-              {pinnedAgents.pinned.length > 0 && (
-                <Section title='Anclados' count={pinnedAgents.pinned.length}>
-                  {pinnedAgents.pinned.map((agent) => renderAgent(agent, String(agent.idAgent)))}
-                </Section>
-              )}
-              {folders.map((folder) => (
-                <Section key={folder.idCompany} title={folder.companyName} count={folder.agents.length}>
-                  {folder.agents.map((agent) => renderAgent(agent, `${folder.idCompany}-${agent.idAgent}`))}
-                </Section>
-              ))}
+              {chatPanel(ordered.agents, (a) => agentKey(a.idAgent), (a, pinIcon) => renderAgent(a, { pinIcon, showCompany: true }))}
               <Text size='xs' className='chat-text-muted'>
                 {totalAgents === 1 ? '1 asistente disponible' : `${totalAgents} asistentes disponibles`}
               </Text>
@@ -244,7 +266,7 @@ export default function ChatPhoneList({
               hint={canCreateGroups ? <>Cree uno con el <b>+</b>.</> : 'Cuando lo agreguen a un grupo, aparecerá aquí.'}
             />
           ) : (
-            conversationPanel(conversations.groups, renderGroup)
+            conversationPanel(ordered.groups, renderGroup)
           ))}
         {tab === 'people' &&
           (people.length === 0 ? (
@@ -254,7 +276,7 @@ export default function ChatPhoneList({
               hint={canMessagePeople ? <>Escríbale a alguien con el <b>+</b>.</> : 'Cuando alguien le escriba, aparecerá aquí.'}
             />
           ) : (
-            conversationPanel(conversations.people, renderPerson)
+            conversationPanel(ordered.people, renderPerson)
           ))}
       </div>
     </>

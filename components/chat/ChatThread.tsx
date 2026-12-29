@@ -248,6 +248,8 @@ function vibrateBriefly(): void {
 /** Messages drawn first when a thread opens (about one screen); the rest follow right after. */
 const INITIAL_DRAWN_MESSAGES = 10;
 
+const OLDER_FAILED_TEXT = 'No se pudo cargar. Toque para reintentar.';
+
 const MessageBubble = memo(function MessageBubble({
   message,
   agent,
@@ -1731,10 +1733,15 @@ export default function ChatThread({
                 size='xs'
                 variant='subtle'
                 loading={thread.loadingOlder}
+                leftSection={thread.olderFailed ? <IconAlertCircle size={16} /> : undefined}
                 onClick={() => void thread.loadOlder()}
               >
-                Ver mensajes anteriores
+                {thread.olderFailed ? OLDER_FAILED_TEXT : 'Ver mensajes anteriores'}
               </Button>
+              {/* Always mounted: screen readers only announce changes inside a live region. */}
+              <span className='sr-only' role='status' aria-live='polite'>
+                {thread.olderFailed ? OLDER_FAILED_TEXT : ''}
+              </span>
             </Center>
           )}
 
