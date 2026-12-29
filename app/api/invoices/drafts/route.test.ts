@@ -9,6 +9,9 @@ const h = vi.hoisted(() => ({
   sapUploadFiles: vi.fn(),
   record: vi.fn(),
   notify: vi.fn(),
+  choose: vi.fn(),
+  emails: vi.fn(),
+  header: vi.fn(),
 }));
 vi.mock('../../../../lib/sap/serviceLayer', async (original) => ({
   ...(await original<typeof import('../../../../lib/sap/serviceLayer')>()),
@@ -25,8 +28,12 @@ vi.mock('../../../../lib/invoices/access', () => ({
   loginCompany: async () => ({ companyDB: 'TEST' }),
   attachmentName: () => '',
 }));
-vi.mock('../../../../lib/invoices/authorization', () => ({ invoiceAuthorizerEmails: async () => [] }));
+vi.mock('../../../../lib/invoices/authorization', () => ({
+  invoiceAuthorizerEmails: h.emails,
+  validateInvoiceAuthorizerChoice: h.choose,
+}));
 vi.mock('../../../../lib/invoices/assigneeFields', () => ({
+  assigneeIdError: () => null,
   hasAssigneeEmail: async () => true,
   writableHeader: (header: Record<string, unknown>) => header,
 }));
@@ -40,7 +47,7 @@ vi.mock('../../../../lib/invoices/creationGuards', () => ({
   withInvoiceCreationLock: (_locks: string[], fn: () => Promise<unknown>) => fn(),
 }));
 vi.mock('../../../../lib/invoices/drafts', () => ({
-  assigneeHeader: () => ({}),
+  assigneeHeader: h.header,
   invoiceNumberError: () => null,
   invoicePdfError: () => null,
   notifyInvoiceAuthorizers: h.notify,
@@ -56,8 +63,9 @@ import { POST } from './route';
 const ORDER_ATTACHMENT = 9;
 const OWN_ATTACHMENT = 77;
 
-function request() {
+function request(extra: Record<string, string> = {}) {
   const form = new FormData();
+  for (const [field, value] of Object.entries(extra)) form.set(field, value);
   form.set('companyId', '1');
   form.set('orderDocEntry', '50');
   form.set('invoiceNumber', 'FE-1');
@@ -81,6 +89,45 @@ beforeEach(() => {
   });
   h.sapUploadFiles.mockResolvedValue({ AbsoluteEntry: OWN_ATTACHMENT });
   h.sapPost.mockResolvedValue({ DocEntry: 10 });
+  h.emails.mockResolvedValue([]);
+  h.header.mockReturnValue({});
+});
+
+describe('invoice with order: who authorizes', () => {
+  const person = { id: 'u2', name: 'Ana', email: 'ana@test.local', sapsendUserId: 8, sapsendDepartmentId: 4 };
+  const direct = { DocEntry: 50, DocNum: 500, CardCode: 'P1', DocumentStatus: 'bost_Open', DocumentLines: [{ LineNum: 0, RemainingOpenQuantity: 5 }] };
+
+  it('is the owner of the order when nobody is chosen', async () => {
+    await POST(request());
+    expect(h.choose).not.toHaveBeenCalled();
+    expect(h.header.mock.calls[0][0]).toEqual({ source: 'sapsend', id: 1 });
+  });
+
+  it('an order without department asks for a person and does not create anything', async () => {
+    h.sapGet.mockResolvedValue(direct);
+    const res = await POST(request());
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain('Elige quién autoriza');
+    expect(h.sapPost).not.toHaveBeenCalled();
+  });
+
+  it('the chosen person and department go to the invoice, the notice and the record; the order is not changed', async () => {
+    h.sapGet.mockResolvedValue(direct);
+    const department = { source: 'synerlink', id: 9 };
+    h.choose.mockResolvedValue({ ok: true, department, authorizer: person });
+    expect((await POST(request({ authorizerId: 'u2', departmentId: '9' }))).status).toBe(200);
+    expect(h.choose).toHaveBeenCalledWith(1, 'u2', '9', 'u1');
+    expect(h.header).toHaveBeenCalledWith(department, person, 4);
+    expect(h.emails).toHaveBeenCalledWith(1, department, person);
+    expect(h.record.mock.calls[0][3]).toEqual(department);
+    expect(h.sapPatch).not.toHaveBeenCalled();
+  });
+
+  it('refuses a person that cannot authorize', async () => {
+    h.choose.mockResolvedValue({ ok: false, error: 'No puede' });
+    expect((await POST(request({ authorizerId: 'u1', departmentId: '9' }))).status).toBe(400);
+    expect(h.sapPost).not.toHaveBeenCalled();
+  });
 });
 
 describe('invoice with order: own attachment', () => {
