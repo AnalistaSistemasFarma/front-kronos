@@ -54,11 +54,11 @@ export async function publicarMensajeDePersona(
         })
       : { idAgents: [], cadenaCortada: false };
 
-  // PROYECTO (2026-10-29, multiagente): una persona puede mencionar con @ a
-  // otro agente designado en el proyecto al que ella misma le escribe. Ese
-  // agente recibe el mensaje por SU puente (fila de entrega, como en un
-  // grupo). Si mencionó solo a otros, el principal no lo atiende: el mensaje
-  // nace entregado para él (lo verá en el historial de su próximo turno).
+  // PROJECT (2026-10-29, multi-agent): a person can mention with @ another agent
+  // of the project, even without having it assigned. That agent gets the message
+  // through ITS bridge (delivery row, as in a group). If only others were
+  // mentioned, the thread's own agent does not answer: the message is born
+  // delivered for it (it will see it in the history of its next turn).
   //
   // @PERSONA (2026-11-26, lib/proyectos/menciones-personas.ts): también puede
   // mencionar a otro MIEMBRO del proyecto (@usuario del correo). Si menciona
@@ -77,8 +77,8 @@ export async function publicarMensajeDePersona(
   }
 
   // MEMBER WITHOUT THE AGENT (2026-11-29, formerly «people only»): uses the
-  // agent of THIS conversation like any member; other agents can be mentioned
-  // only if the person has them (mencionablesDelHilo already filters).
+  // agent of THIS conversation like any member, and since 2026-12-29 can also
+  // mention the other agents of the project (mencionablesDelHilo).
 
   // MESA DE DISCUSIÓN (2026-11-04): lo que escribe una persona en una mesa NO
   // despierta al moderador fuera de turno; todos lo leen en su siguiente turno.

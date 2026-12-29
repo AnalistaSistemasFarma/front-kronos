@@ -19,6 +19,7 @@
 import { turnReferenceLine } from './turn-reference.mjs';
 import { dropPrivateNote, inheritTranscript, keepTranscript, openPersonTurn, recordPublished, replyForNote, splitByAuthor, viewerOf } from './person-turn.mjs';
 import { createPersonBroker } from './person-broker.mjs';
+import { proposalsNote } from './project-files.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -44,12 +45,15 @@ import {
   reposDelTurno,
   registrarReposSolicitados,
   turnoAutorizado,
+  prConventionText,
+  synerlinkThreadUrl,
+  PUBLIC_URL_BY_ENVIRONMENT,
 } from './codigo.mjs';
 import { ColaHilos } from './cola.mjs';
 import { analizarComando, catalogoPlugins, encabezadoObjetivo, MAX_REVISIONES_OBJETIVO, SKILLS_CON_GIT, estadoObjetivoSesion, resolverComando, rutaTranscripcion, skillsDePlugins, textoObjetivo } from './comandos.mjs';
 import { combinarPerfil, prepararConectoresTurno, secretosConectores } from './conectores.mjs';
 import { ensureAgentSkillsPlugin, mergePluginDirs, prepareSkillScripts, scriptsSandbox, skillScriptsText, agentSkillSources, DEFAULT_EXCLUDED } from './chat-parity.mjs';
-import { borrarMcpAgente, perfilConAgente, prepararConectoresAgente, secretosConectoresAgente, servidoresAgente, textoConectoresAgente } from './conectores-agente.mjs';
+import { borrarMcpAgente, failedAgentConnectors, perfilConAgente, prepararConectoresAgente, secretosConectoresAgente, servidoresAgente, textoConectoresAgente } from './conectores-agente.mjs';
 import { guiaDesarrolloSegura } from './guia.mjs';
 import { esNegocio, perfilListo, textoPerfilNegocio } from './perfil-agente.mjs';
 import { prepararPruebasTurno, secretosPruebas, verificarSecretosPruebas } from './pruebas-kronos.mjs';
@@ -92,6 +96,9 @@ import {
   escribirContexto,
   leerPropuestas,
   limpiarPropuestas,
+  clearOutgoingMatrices,
+  readOutgoingMatrices,
+  matricesNote,
   Estado,
   registrarConsumoLocal,
   rutasDelHilo,
@@ -150,7 +157,7 @@ export function ocultarSecreto(texto, secreto) {
  * Acceso al código del turno (nivel 2). Devuelve null si el proyecto no tiene
  * repos vinculados. Si algo falla, el turno corre SIN código (falla cerrado).
  */
-export function prepararCodigoTurno({ cfg, idProject, idConversation, rutas, lote, agenteNombre, conEquipo = false, completo = false, cargar = cargarReposPorProyecto, preparar = prepararWorktrees, elegirRepos = reposDelTurno, leerToken = leerTokenGithub, prepararHome = prepararHomeCodigo }) {
+export function prepararCodigoTurno({ cfg, idProject, idConversation, projectName = '', rutas, lote, agenteNombre, conEquipo = false, completo = false, cargar = cargarReposPorProyecto, preparar = prepararWorktrees, elegirRepos = reposDelTurno, leerToken = leerTokenGithub, prepararHome = prepararHomeCodigo }) {
   // Perfil de negocio (perfil-agente.mjs): NUNCA código, aunque el proyecto tenga repos vinculados.
   if (esNegocio(cfg) || !cfg.rutaReposPorProyecto) return null;
   const vinculos = cargar(cfg.rutaReposPorProyecto);
@@ -171,23 +178,29 @@ export function prepararCodigoTurno({ cfg, idProject, idConversation, rutas, lot
     // pero con el índice para que Orus sepa qué hay y cómo pedirlo.
     return { soloIndice: true, disponibles, bajoDemanda: true, bloque: textoIndiceRepos({ disponibles, montados: [] }) };
   }
-  const worktrees = preparar({ repos: aMontar, rutas, idProject, idConversation, envGit }).map((w) => ({ ...w, dependencias: w.dependencias ?? estadoDependencias(w.worktree) }));
+  const worktrees = preparar({ repos: aMontar, rutas, idProject, idConversation, projectName, envGit }).map((w) => ({ ...w, dependencias: w.dependencias ?? estadoDependencias(w.worktree) }));
   const cacheNpm = rutaCacheNpm(cfg.hilosDir); // la crea prepararHomeCodigo
-  const permisos = terminal ? permisosTerminalCompleta({ repos: worktrees, pases: proyecto.pases, cwd: rutas.cwd }) : permisosCodigo({ repos: worktrees, autorizado, pases: proyecto.pases, cwd: rutas.cwd });
+  // Merge into testing (2026-12-17): authors and repos from the Mac-local mergeTesting block.
+  const mergeAuthors = vinculos.mergeTesting?.authors ?? [];
+  const mergeTurn = !terminal && vinculos.mergeTesting ? turnoAutorizado(lote, mergeAuthors).autorizado : false;
+  const mergeTesting = mergeTurn ? worktrees.filter((w) => vinculos.mergeTesting.repos.includes(w.nombre)) : [];
+  const strict = cfg.guardiaEstricta === true || process.env.HILOS_GUARDIA_ESTRICTA === 'si'; // english-check-ignore: legacy env var
+  const permisos = terminal ? permisosTerminalCompleta({ repos: worktrees, pases: proyecto.pases, cwd: rutas.cwd }) : permisosCodigo({ repos: worktrees, autorizado, pases: proyecto.pases, cwd: rutas.cwd, strict, mergeTesting });
   return {
     ...permisos,
+    mergeTesting: permisos.puedePasar ? [] : mergeTesting,
     autorizado,
     autores,
     worktrees,
     token,
     // Terminal completa: sin sandbox y con la casa real (llaves SSH), como el Orus principal.
-    sandbox: terminal ? { enabled: false } : sandboxCodigo({ worktrees, homeReal: cfg.home, homeCodigo, hilosDir: cfg.hilosDir, secretos: [cfg.githubTokenArchivo, ...secretosConectores(cfg), ...secretosPruebas(cfg), ...secretosConectoresAgente(cfg)], cacheNpm }),
+    sandbox: terminal ? { enabled: false } : sandboxCodigo({ worktrees, homeReal: cfg.home, homeCodigo, hilosDir: cfg.hilosDir, secretos: [cfg.githubTokenArchivo, ...secretosConectores(cfg), ...secretosPruebas(cfg), ...secretosConectoresAgente(cfg), ...(strict && cfg.conectoresAgente?.configDir ? [path.dirname(cfg.conectoresAgente.configDir)] : [])], cacheNpm }),
     entorno: terminal ? { ...entornoCodigo({ token, homeCodigo, cacheNpm }), HOME: cfg.home } : entornoCodigo({ token, homeCodigo, cacheNpm }),
-    hooks: hooksCodigo(),
+    hooks: hooksCodigo(process.execPath, { mergeTesting: permisos.puedePasar ? [] : mergeTesting, createBases: strict && !permisos.puedePasar && !terminal ? [...new Set(worktrees.map((w) => w.ramaPruebas))] : null }),
     disponibles,
     bajoDemanda: proyecto.bajoDemanda,
     bloque:
-      (worktrees.length ? textoCodigo({ worktrees, autorizado, puedePasar: permisos.puedePasar, autores, operadores: vinculos.operadores, equipo: conEquipo }) : '') +
+      (worktrees.length ? textoCodigo({ worktrees, autorizado, puedePasar: permisos.puedePasar, autores, operadores: vinculos.operadores, equipo: conEquipo, mergeTesting: permisos.puedePasar ? [] : mergeTesting, mergeAuthors, prConvention: prConventionText({ idProject, projectName, idConversation, threadUrl: synerlinkThreadUrl(cfg.synerlinkPublicUrl ?? PUBLIC_URL_BY_ENVIRONMENT[cfg.entorno] ?? null, idProject, idConversation) }) }) : '') +
       (terminal && completo !== true ? `\n${textoTerminalCompleta({ autores })}` : '') +
       (proyecto.bajoDemanda ? `\n${textoIndiceRepos({ disponibles, montados: worktrees })}` : ''),
   };
@@ -462,7 +475,7 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
       try {
         // Permisos de la base (politica.mjs) → mismo formato de repos-por-proyecto.json que valida codigo.mjs.
         codigo = jsonCodigo
-          ? prepararCodigoTurno({ cfg, idProject: contexto.project.idProject, idConversation, rutas, lote, agenteNombre, conEquipo: Boolean(equipo), completo: Boolean(completo), cargar: () => validarReposPorProyecto(jsonCodigo) })
+          ? prepararCodigoTurno({ cfg, idProject: contexto.project.idProject, idConversation, projectName: contexto.project.name, rutas, lote, agenteNombre, conEquipo: Boolean(equipo), completo: Boolean(completo), cargar: () => validarReposPorProyecto(jsonCodigo) })
           : null;
         if (codigo?.soloIndice) {
           indiceRepos = codigo;
@@ -471,7 +484,7 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
         } else if (codigo) {
           if (codigo.bajoDemanda) indiceRepos = codigo;
           log(
-            `conversación ${idConversation}: código ${codigo.worktrees.map((w) => `${w.nombre}@${w.rama}`).join(', ') || '(ningún repo montado)'}; pases ${codigo.puedePasar ? 'AUTORIZADOS' : 'no'}${codigo.terminalCompleta ? '; TERMINAL COMPLETA (sin sandbox)' : ''} (autores: ${codigo.autores.join(', ')}).`
+            `conversación ${idConversation}: código ${codigo.worktrees.map((w) => `${w.nombre}@${w.rama}`).join(', ') || '(ningún repo montado)'}; pases ${codigo.puedePasar ? 'AUTORIZADOS' : 'no'}${codigo.mergeTesting?.length ? `; merge to testing: ${codigo.mergeTesting.map((w) => w.nombre).join(', ')}` : ''}${codigo.terminalCompleta ? '; TERMINAL COMPLETA (sin sandbox)' : ''} (autores: ${codigo.autores.join(', ')}).`
           );
         }
       } catch (e) {
@@ -498,7 +511,7 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
       let scripts = null;
       if (skillsChat && !completo) {
         try {
-          scripts = prepareSkillScripts({ cfg, skillsRoots: [skillsChat.skillsRoot], bridgeDir: path.join(cfg.hilosDir, 'scripts-skill', `c${idConversation}`) });
+          scripts = prepareSkillScripts({ cfg, skillsRoots: [skillsChat.skillsRoot], workRoots: [rutas.trabajo], bridgeDir: path.join(cfg.hilosDir, 'scripts-skill', `c${idConversation}`) });
           if (scripts) scripts.sandbox = scriptsSandbox({ hilosDir: cfg.hilosDir, homeReal: cfg.home, secrets: [...secretosConectoresAgente(cfg), path.join(cfg.hilosDir, 'scripts-skill')] });
         } catch (e) {
           scripts = null;
@@ -550,6 +563,7 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
         politicaTurno: codigo || indiceRepos ? { ...politicaTurno, bloque: '' } : politicaTurno,
       });
       limpiarPropuestas(rutas);
+      clearOutgoingMatrices(rutas);
       let vigia = null;
       // Lo que el indicador muestra ahora (el aviso y el latido lo conservan, nunca lo apagan),
       // y lo último que se sabe del turno para los avisos y el mensaje de corte.
@@ -645,6 +659,11 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
               return;
             }
             if (evento?.type === 'system' && evento.subtype === 'compact_boundary') compacted = true;
+            // Agent connectors that failed to connect at turn start: log them (names and status only).
+            if (delAgente?.servidores?.length) {
+              const caidos = failedAgentConnectors(evento, delAgente.servidores);
+              if (caidos.length) log(`conversación ${idConversation}: AVISO conectores del agente sin conexión al iniciar el turno: ${caidos.map((c) => `${c.name} (${c.status})`).join(', ')}.`);
+            }
             // Interim progress lines of the main thread (never a subagent's text).
             const mainText = mainThreadAssistantText(evento);
             if (mainText) void progress.offer(mainText);
@@ -707,7 +726,8 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
       // Lo mismo si un intento anterior dejó el id «ocupado» (stub de sesión).
       const sesionPerdida = !sesion.nueva && /No conversation found|no such session/i.test(r.stderr ?? '');
       const idOcupado = sesion.nueva && /already in use|already exists/i.test(r.stderr ?? '');
-      if (!r.resultado && !r.abortado && (sesionPerdida || idOcupado)) {
+      // Recent CLI versions also emit a result (`error_during_execution`) here, so its presence is not a success.
+      if (!r.resultado?.ok && !r.abortado && (sesionPerdida || idOcupado)) {
         estado.reiniciarSesion(idConversation, { viewer });
         sesion = estado.sesionDe(idConversation, viewer);
         r = await ejecutar(sesion);
@@ -877,14 +897,26 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
       if (r.resultado?.ok && prop.items.length > 0) {
         try {
           const res = await synerlink.proponer(idConversation, prop.items);
-          const n = res?.creadas?.length ?? 0;
-          const m = res?.rechazadas?.length ?? 0;
-          if (n > 0) notaPropuestas += `\n\n📌 Dejé ${n === 1 ? '1 propuesta' : `${n} propuestas`} en el **Cronograma** del proyecto. Nada cambia hasta que un dueño o editor la${n === 1 ? '' : 's'} confirme.`;
-          if (m > 0) notaPropuestas += `\n\n⚠️ ${m === 1 ? '1 propuesta no se pudo registrar' : `${m} propuestas no se pudieron registrar`}: ${res.rechazadas.map((x) => x.error).slice(0, 3).join(' · ')}`;
+          notaPropuestas += proposalsNote(prop.items, res);
         } catch (e) {
           log(`conversación ${idConversation}: no se pudieron entregar las propuestas:`, e.message);
-          notaPropuestas = '\n\n⚠️ No pude registrar mis propuestas en el Cronograma por un error. Intente de nuevo.';
+          notaPropuestas = '\n\n⚠️ No pude registrar mis propuestas por un error. Intente de nuevo.';
         }
+      }
+      // Matrices the model left in ./trabajo/matrices/: created or updated in the project (bridge key).
+      const outgoing = readOutgoingMatrices(rutas);
+      for (const w of outgoing.warnings) log(`conversación ${idConversation}: matriz: ${w}`);
+      if (r.resultado?.ok && (outgoing.files.length > 0 || outgoing.warnings.length > 0)) {
+        let uploaded = [];
+        if (outgoing.files.length > 0) {
+          try {
+            uploaded = (await synerlink.uploadMatrices(idConversation, outgoing.files))?.results ?? [];
+          } catch (e) {
+            log(`conversación ${idConversation}: no se pudieron subir las matrices:`, e.message);
+            uploaded = outgoing.files.map((f) => ({ fileName: f.name, ok: false, error: e.detalle ?? 'error del servidor' }));
+          }
+        }
+        notaPropuestas += matricesNote(uploaded, outgoing.warnings);
       }
       const avisoComando = comando?.accion === 'aviso' ? comando.texto : '';
       const notas = notaObjetivo + notaPropuestas;

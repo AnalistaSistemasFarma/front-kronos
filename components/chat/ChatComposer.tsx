@@ -393,9 +393,9 @@ const ChatComposer = forwardRef<ChatComposerHandle, {
         accepted.push(file);
       }
 
-      // Todos los adjuntos de un mensaje viajan en UNA petición, y IIS corta las de más de
-      // 30.000.000 bytes con un 413 que la app nunca ve (se veía "No se pudo enviar el
-      // mensaje."). Con fotos o videos de celular el tope se alcanza rápido: se avisa aquí.
+      // All the attachments of a message travel in ONE request, and the server refuses
+      // requests above 30 MB with a 413. Phone photos and videos reach that limit fast,
+      // so the person is told here, before the upload starts.
       const merged = [...files];
       let totalBytes = merged.reduce((sum, f) => sum + f.size, 0);
       let overTotal = false;

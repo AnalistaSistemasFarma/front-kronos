@@ -25,8 +25,10 @@ export interface InvoiceInboxItem extends InvoiceRef {
   authorizationType: string;
   /** U_SEND_State. */
   state: string;
-  /** U_SEND_Transability: date, time, person and comment. */
-  approvalTrace: string;
+  /** Date, time, person and comment of the decision. */
+  decisionTrace: string;
+  /** Created by the user: it can be followed here, not decided. */
+  own: boolean;
   department: string;
 }
 
@@ -45,7 +47,7 @@ export interface InvoiceAuthorizationRow {
   resolved_at: string | null;
   status: 'pendiente' | 'autorizado' | 'rechazado';
   resolution: null;
-  invoice: InvoiceRef & { summary: string };
+  invoice: InvoiceRef & { summary: string; own: boolean };
 }
 
 export function invoiceRowId({ companyId, docEntry }: InvoiceRef): number {
@@ -54,8 +56,8 @@ export function invoiceRowId({ companyId, docEntry }: InvoiceRef): number {
 
 const ROW_STATUS: Record<string, InvoiceAuthorizationRow['status']> = { A: 'autorizado', NAD: 'rechazado' };
 
-/** Date and time at the start of the approval trace, written the same way by SynerLink and SAPSEND. */
-export function approvalDate(trace: string): string | null {
+/** Date and time at the start of the trace. SAPSEND writes them only when it authorizes. */
+export function decisionDate(trace: string): string | null {
   const match = /^(\d{4}-\d{2}-\d{2}) (\d{1,2}):(\d{2}):(\d{2}) ([ap])\.?\s?m/i.exec(trace.trim());
   if (!match) return null;
   const [, date, hour, minute, second, half] = match;
@@ -82,13 +84,21 @@ export function toInvoiceRow(item: InvoiceInboxItem): InvoiceAuthorizationRow {
     requester: item.createdBy || '—',
     created_at: createdAt,
     arrived_at: createdAt,
-    resolved_at: item.state === 'A' ? approvalDate(item.approvalTrace) : null,
+    resolved_at: item.state in ROW_STATUS ? decisionDate(item.decisionTrace) : null,
     status: ROW_STATUS[item.state] ?? 'pendiente',
     resolution: null,
     invoice: {
       companyId: item.companyId,
       docEntry: item.docEntry,
-      summary: [total, item.department, item.assignedTo ? `Asignada a ${item.assignedTo}` : ''].filter(Boolean).join(' · '),
+      own: item.own,
+      summary: [
+        item.own && !(item.state in ROW_STATUS) ? 'Tú la creaste: la debe autorizar otra persona' : '',
+        total,
+        item.department,
+        item.assignedTo ? `Asignada a ${item.assignedTo}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
     },
   };
 }

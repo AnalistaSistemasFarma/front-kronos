@@ -65,7 +65,7 @@ import {
   type AuthorizationKind,
 } from '../../../../lib/authorization/kind';
 import { invoiceRowId, mergeByArrival, type InvoiceAuthorizationRow } from '../../../../lib/authorization/invoiceRows';
-import { INVOICE_TRACE_MAX } from '../../../../lib/invoices/approval';
+import { INVOICE_COMMENT_MAX } from '../../../../lib/invoices/approval';
 import IosSearchField from '../../../../components/ui/IosSearchField';
 import type { DocumentFlowTarget } from '../../../../components/orion/DocumentFlowModal';
 import {
@@ -179,6 +179,9 @@ const DATE_CELL_FORMAT: Intl.DateTimeFormatOptions = {
 
 /** SAP gives the creation day of a draft, without time. */
 const DAY_CELL_FORMAT: Intl.DateTimeFormatOptions = { day: '2-digit', month: '2-digit', year: 'numeric' };
+
+/** Pending and not an invoice created by the user, which another person has to authorize. */
+const canDecideRow = (row: AuthorizationRequest) => row.status === 'pendiente' && !row.invoice?.own;
 
 const rowReference = (row: AuthorizationRequest) =>
   row.invoice ? `Factura · borrador #${row.invoice.docEntry}` : `Solicitud #${row.id_request_general}`;
@@ -790,7 +793,7 @@ function AuthorizationBoard() {
 
     // "Select all" only marks what is visible (the current page), not the other pages.
     const selectableRequests = useMemo(
-        () => pagedIndexed.filter(({ req: r }) => r.status === 'pendiente').map(({ req }) => req),
+        () => pagedIndexed.filter(({ req: r }) => canDecideRow(r)).map(({ req }) => req),
         [pagedIndexed]
     );
 
@@ -1452,7 +1455,7 @@ function AuthorizationBoard() {
             arrivedFormatted,
             resolvedFormatted,
         } = item;
-        const isPending = req.status === 'pendiente';
+        const isPending = canDecideRow(req);
         const isLinked = isFirma || isReview;
         const isSelected = selectedIds.has(req.id);
         const recent = recentOutcomes[req.id];
@@ -1638,7 +1641,7 @@ function AuthorizationBoard() {
             arrivedFormatted,
             resolvedFormatted,
         } = item;
-        const isPending = req.status === 'pendiente';
+        const isPending = canDecideRow(req);
         const isLinked = isFirma || isReview;
         const isSelected = selectedIds.has(req.id);
         const recent = recentOutcomes[req.id];
@@ -2289,7 +2292,7 @@ function AuthorizationBoard() {
                 count={actionCount}
                 rows={actionTargetRows}
                 reason={rejectReason}
-                maxLength={actionTargetRows.some((r) => r.invoice) ? INVOICE_TRACE_MAX : undefined}
+                maxLength={actionTargetRows.some((r) => r.invoice) ? INVOICE_COMMENT_MAX : undefined}
                 onReason={setRejectReason}
                 error={rejectReasonError}
                 onError={setRejectReasonError}

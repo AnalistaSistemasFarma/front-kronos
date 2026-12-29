@@ -14,6 +14,7 @@
 import { turnReferenceLine } from './turn-reference.mjs';
 import { codeLine, dropPrivateNote, openPersonTurn, recordPublished, replyForNote, viewerOf } from './person-turn.mjs';
 import { randomUUID } from 'node:crypto';
+import { projectFilesText, proposalsNote } from './project-files.mjs';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { prepararAdjuntos } from './adjuntos-salida.mjs';
@@ -31,6 +32,9 @@ import {
   escribirHilo,
   leerPropuestas,
   limpiarPropuestas,
+  clearOutgoingMatrices,
+  readOutgoingMatrices,
+  matricesNote,
   registrarConsumoLocal,
   rutasDelHilo,
   sincronizarArchivos,
@@ -167,9 +171,11 @@ export function crearAtenderOpenclaw({
       const adjuntos = await copiarABandeja({ adjuntos: adjuntosRel.map((r) => path.join(rutas.cwd, r)), dir: bandeja, idConversation, binOpenclaw: oc.bin, log: (m) => log(`conversación ${idConversation}: ${m}`) });
       writeFileSync(rutas.vinculados, textoVinculados(contexto), { mode: 0o600 });
       writeFileSync(rutas.cronograma, textoCronograma(contexto), { mode: 0o600 });
+      writeFileSync(rutas.projectFiles, projectFilesText(contexto), { mode: 0o600 });
       // Multiagente (2026-10-29): historial del hilo (también lo de otros asistentes).
       escribirHilo(rutas, contexto, 0o600);
       limpiarPropuestas(rutas);
+      clearOutgoingMatrices(rutas);
       // Project note in the agent's vault (vault-proyectos.mjs): current «Estado» to ./contexto.
       const vault = prepareVaultTurn({ dir: cfg.vaultProyectos?.dir, rutas, contexto });
 
@@ -182,7 +188,7 @@ export function crearAtenderOpenclaw({
           const pol = await politicaDelTurno({ cfg, synerlink, idConversation, idProject: contexto.project.idProject });
           if (pol.api?.estado === 'error') log(`conversación ${idConversation}: no se pudo leer la política (${pol.api.error}); turno sin código.`);
           const jsonCodigo = jsonParaCodigo(pol.politica, pol.archivo, contexto.project.idProject);
-          const codigo = jsonCodigo ? prepararCodigo({ cfg, jsonCodigo, rutas, idProject: contexto.project.idProject, idConversation }) : null;
+          const codigo = jsonCodigo ? prepararCodigo({ cfg, jsonCodigo, rutas, idProject: contexto.project.idProject, idConversation, projectName: contexto.project.name }) : null;
           if (codigo) {
             bloqueCodigo = codigo.bloque;
             log(`conversación ${idConversation}: código ${codigo.worktrees.map((w) => `${w.nombre}@${w.rama}`).join(', ')}; token ${codigo.tokenListo ? 'sí' : 'NO (sin push ni PR)'}; PR solo a testing, sin pases.`);
@@ -404,14 +410,26 @@ export function crearAtenderOpenclaw({
       if (s.ok && !abortado && prop.items.length > 0) {
         try {
           const res = await synerlink.proponer(idConversation, prop.items);
-          const n = res?.creadas?.length ?? 0;
-          const m = res?.rechazadas?.length ?? 0;
-          if (n > 0) notas += `\n\n📌 Dejé ${n === 1 ? '1 propuesta' : `${n} propuestas`} en el **Cronograma** del proyecto. Nada cambia hasta que un dueño o editor la${n === 1 ? '' : 's'} confirme.`;
-          if (m > 0) notas += `\n\n⚠️ ${m === 1 ? '1 propuesta no se pudo registrar' : `${m} propuestas no se pudieron registrar`}: ${res.rechazadas.map((x) => x.error).slice(0, 3).join(' · ')}`;
+          notas += proposalsNote(prop.items, res);
         } catch (e) {
           log(`conversación ${idConversation}: no se pudieron entregar las propuestas:`, e.message);
-          notas = '\n\n⚠️ No pude registrar mis propuestas en el Cronograma por un error. Intente de nuevo.';
+          notas = '\n\n⚠️ No pude registrar mis propuestas por un error. Intente de nuevo.';
         }
+      }
+      // Matrices the model left in ./trabajo/matrices/: created or updated in the project (bridge key).
+      const outgoing = readOutgoingMatrices(rutas);
+      for (const w of outgoing.warnings) log(`conversación ${idConversation}: matriz: ${w}`);
+      if (s.ok && !abortado && (outgoing.files.length > 0 || outgoing.warnings.length > 0)) {
+        let uploaded = [];
+        if (outgoing.files.length > 0) {
+          try {
+            uploaded = (await synerlink.uploadMatrices(idConversation, outgoing.files))?.results ?? [];
+          } catch (e) {
+            log(`conversación ${idConversation}: no se pudieron subir las matrices:`, e.message);
+            uploaded = outgoing.files.map((f) => ({ fileName: f.name, ok: false, error: e.detalle ?? 'error del servidor' }));
+          }
+        }
+        notas += matricesNote(uploaded, outgoing.warnings);
       }
       cuerpo = avisoCodigo + cuerpo.slice(0, MAX_RESPUESTA - notas.length - avisoCodigo.length) + notas;
 

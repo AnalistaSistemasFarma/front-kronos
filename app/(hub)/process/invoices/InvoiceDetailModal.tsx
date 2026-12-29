@@ -31,13 +31,14 @@ import {
   IconFileInvoice,
   IconHash,
   IconPaperclip,
+  IconSend,
   IconSitemap,
   IconUser,
 } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import CompanyLogo from '../../../../components/ui/CompanyLogo';
 import ViewOnlineButton from '../../../../components/orion/ViewOnlineButton';
-import { REASSIGNABLE_STATES } from '../../../../lib/invoices/assignment';
+import { ATTACHMENT_CLEARED, REASSIGNABLE_STATES } from '../../../../lib/invoices/assignment';
 import { InvoiceAuthorizerField, useInvoiceAuthorizers } from './InvoiceDepartmentField';
 
 export interface InvoiceDetailTarget {
@@ -49,6 +50,12 @@ interface AttachmentFile {
   line: number;
   name: string;
   date: string | null;
+}
+
+interface OrderAttachments {
+  orderDocEntry: number;
+  orderDocNum: number | null;
+  files: AttachmentFile[];
 }
 
 type DraftLine = Record<string, unknown>;
@@ -141,13 +148,13 @@ interface AttachmentRow {
   downloadUrl?: string;
 }
 
-function AttachmentsCard({ files }: { files: AttachmentRow[] }) {
+function AttachmentsCard({ title, files }: { title: string; files: AttachmentRow[] }) {
   return (
     <Card shadow='sm' p='lg' radius='md' withBorder>
       <Group justify='space-between' align='center' mb='md' wrap='wrap'>
         <Title order={4} className='flex items-center gap-2'>
           <IconEye size={20} />
-          Archivos adjuntos
+          {title}
           {files.length > 0 ? (
             <Text span size='sm' c='dimmed' fw={400}>
               ({files.length})
@@ -277,6 +284,7 @@ function AssigneeEditor({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'No se pudo modificar el asignado');
       toast.success(`Factura asignada a ${state.authorizer.name}`);
+      if (data.attachmentCleared) toast(ATTACHMENT_CLEARED);
       onSaved();
     } catch (e) {
       setError((e as Error).message);
@@ -322,10 +330,12 @@ export default function InvoiceDetailModal({
 }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [attachments, setAttachments] = useState<AttachmentFile[]>([]);
+  const [orderAttachments, setOrderAttachments] = useState<OrderAttachments[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [version, setVersion] = useState(0);
+  const [resending, setResending] = useState(false);
   const cancelEditing = useCallback(() => setEditing(false), []);
 
   useEffect(() => {
@@ -334,6 +344,7 @@ export default function InvoiceDetailModal({
     let cancelled = false;
     setDraft(null);
     setAttachments([]);
+    setOrderAttachments([]);
     setError(null);
     setLoading(true);
     fetch(`/api/invoices?companyId=${target.companyId}&docEntry=${target.docEntry}`)
@@ -343,6 +354,7 @@ export default function InvoiceDetailModal({
         if (cancelled) return;
         setDraft(data.invoice ?? null);
         setAttachments(Array.isArray(data.attachments) ? data.attachments : []);
+        setOrderAttachments(Array.isArray(data.orderAttachments) ? data.orderAttachments : []);
       })
       .catch((e: Error) => {
         if (!cancelled) setError(e.message);
@@ -355,10 +367,32 @@ export default function InvoiceDetailModal({
     };
   }, [target, version]);
 
-  const fileUrl = (line: number, download = false) =>
+  const fileUrl = (line: number, download = false, order?: number) =>
     target
-      ? `/api/invoices?companyId=${target.companyId}&docEntry=${target.docEntry}&line=${line}${download ? '&download=1' : ''}`
+      ? `/api/invoices?companyId=${target.companyId}&docEntry=${target.docEntry}&line=${line}${order != null ? `&order=${order}` : ''}${download ? '&download=1' : ''}`
       : '#';
+
+  const resend = async () => {
+    if (!target) return;
+    setResending(true);
+    try {
+      const res = await fetch('/api/invoices/resend', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(target),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'No se pudo enviar de nuevo la factura');
+      toast.success('Factura enviada de nuevo a aprobar');
+      if (data.attachmentCleared) toast(ATTACHMENT_CLEARED);
+      setVersion((v) => v + 1);
+      onChanged?.();
+    } catch (e) {
+      toast.error((e as Error).message, { duration: 8000 });
+    } finally {
+      setResending(false);
+    }
+  };
 
   const lines = draft?.DocumentLines ?? [];
   const columns = LINE_COLUMNS.filter((c) => !c.optional || lines.some((l) => text(c.render(l)).trim() !== ''));
@@ -428,6 +462,11 @@ export default function InvoiceDetailModal({
                 </Text>
               </Stack>
               <Group gap='xs'>
+                {text(draft.U_SEND_State).trim() === 'NAD' ? (
+                  <Button radius='xl' leftSection={<IconSend size={16} />} loading={resending} disabled={editing} onClick={() => void resend()}>
+                    Enviar de nuevo a aprobar
+                  </Button>
+                ) : null}
                 {invoiceLink ? (
                   <Button
                     component='a'
@@ -532,6 +571,7 @@ export default function InvoiceDetailModal({
           </div>
 
           <AttachmentsCard
+            title='Archivos de la factura'
             files={[
               ...(invoiceLink
                 ? [{ key: 'invoice', name: 'Factura del proveedor', detail: 'OneDrive', openUrl: invoiceLink, webUrl: invoiceLink }]
@@ -546,6 +586,20 @@ export default function InvoiceDetailModal({
               })),
             ]}
           />
+          {orderAttachments.map((o) => (
+            <AttachmentsCard
+              key={o.orderDocEntry}
+              title={`Archivos de la orden de compra ${o.orderDocNum ?? ''}`.trim()}
+              files={o.files.map((f) => ({
+                key: `order-${o.orderDocEntry}-${f.line}`,
+                name: f.name,
+                detail: f.date ? `Anexo de la orden · ${day(f.date)}` : 'Anexo de la orden',
+                openUrl: fileUrl(f.line, false, o.orderDocEntry),
+                inlineSrc: fileUrl(f.line, false, o.orderDocEntry),
+                downloadUrl: fileUrl(f.line, true, o.orderDocEntry),
+              }))}
+            />
+          ))}
 
           <Grid gutter='md'>
             <Grid.Col span={{ base: 12, md: 7 }}>

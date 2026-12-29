@@ -146,7 +146,7 @@ export async function GET(request: NextRequest) {
             };
           })
         : order.DocumentLines;
-      const department = resolveInvoiceDepartment(order);
+      const department = resolveInvoiceDepartment(order, company.idCompany);
       const sessionEmail = session.user.email.toLowerCase();
       const assignee = invoiceAssignee(order);
       const me = await prisma.companyUser.findFirst({
@@ -155,7 +155,7 @@ export async function GET(request: NextRequest) {
       });
       const [names, people] = department
         ? await Promise.all([
-            invoiceDepartmentNames([department]),
+            invoiceDepartmentNames([department], company.idCompany),
             listCompanyInvoiceAuthorizers(company.idCompany),
           ])
         : [new Map<string, string>(), []];

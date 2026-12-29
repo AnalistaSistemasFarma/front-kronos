@@ -7,7 +7,8 @@
  * Qué puede hacer el modelo en un proyecto con repositorios vinculados:
  *   - leer y buscar en el código (Read/Glob/Grep, confinados a la carpeta del hilo);
  *   - trabajar en un GIT WORKTREE propio de la conversación, en la rama
- *     `proyecto/<idProject>-c<idConversation>` (o en otras `proyecto/…`),
+ *     `proyecto/<idProject>-<project slug>-c<idConversation>` (old conversations
+ *     keep `proyecto/<idProject>-c<idConversation>`; or in other `proyecto/…` branches),
  *     editar, correr pruebas (npm/npx/node) y abrir PR con `gh` hacia la rama
  *     de pruebas del repo;
  *   - FUSIONAR (`gh pr merge --merge --admin`) y disparar el despliegue por CI
@@ -36,11 +37,20 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ErrorConfig } from './config.mjs';
+import { encodeConfig } from './hook-merge-testing.mjs';
 
 /** Hook PreToolUse que deja a los SUBAGENTES solo git de lectura (hook-subagentes.mjs). */
-export function hooksCodigo(nodeBin = process.execPath) {
+export function hooksCodigo(nodeBin = process.execPath, { mergeTesting = [], createBases = null } = {}) {
   const script = fileURLToPath(new URL('./hook-subagentes.mjs', import.meta.url));
-  return { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: `"${nodeBin}" "${script}"`, timeout: 10 }] }] };
+  const preToolUse = [{ matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit', hooks: [{ type: 'command', command: `"${nodeBin}" "${script}"`, timeout: 10 }] }];
+  // Merge into testing (2026-12-17): the hook checks the PR base before `gh pr merge` runs.
+  // Strict guard (createBases): the same hook checks the base of `gh pr create`.
+  if (mergeTesting.length || createBases?.length) {
+    const mergeHook = fileURLToPath(new URL('./hook-merge-testing.mjs', import.meta.url));
+    const config = encodeConfig({ repos: mergeTesting.map((r) => ({ name: r.nombre, github: r.github, testingBranch: r.ramaPruebas, worktree: r.worktree ?? null })), ...(createBases?.length ? { createBases } : {}) });
+    preToolUse.push({ matcher: 'Bash', hooks: [{ type: 'command', command: `"${nodeBin}" "${mergeHook}" ${config}`, timeout: 30 }] });
+  }
+  return { PreToolUse: preToolUse };
 }
 
 /** Ramas que el modelo puede empujar: solo las suyas. */
@@ -168,7 +178,19 @@ export function validarReposPorProyecto(json) {
     if (p.terminalCompleta !== undefined && typeof p.terminalCompleta !== 'boolean') throw new ErrorConfig(`Proyecto ${id}: terminalCompleta debe ser true o false.`);
     proyectos.set(Number(id), { repos: [...new Set(p.repos)], nivel: 2, pases: p.pases === true, bajoDemanda: p.bajoDemanda === true, terminalCompleta: p.terminalCompleta === true });
   }
-  return { operadores: operadores.map((c) => c.toLowerCase()), repos, proyectos };
+  // Merge into the testing branch from threads (2026-12-17). Mac-local ceiling:
+  // { "mergeTesting": { "authors": ["mail", …], "repos": ["<name>", …] } }. Only the
+  // listed authors (identity from the server) and only the listed repos.
+  let mergeTesting = null;
+  if (json.mergeTesting !== undefined) {
+    const m = json.mergeTesting;
+    const authors = m?.authors;
+    const names = m?.repos;
+    if (!Array.isArray(authors) || authors.length === 0 || authors.some((c) => typeof c !== 'string' || !RE_CORREO.test(c))) throw new ErrorConfig('repos-por-proyecto.json: mergeTesting.authors must be a non-empty list of e-mails.');
+    if (!Array.isArray(names) || names.length === 0 || names.some((n) => !repos.has(n))) throw new ErrorConfig('repos-por-proyecto.json: mergeTesting.repos must list declared repos.');
+    mergeTesting = { authors: authors.map((c) => c.toLowerCase()), repos: [...new Set(names)] };
+  }
+  return { operadores: operadores.map((c) => c.toLowerCase()), repos, proyectos, mergeTesting };
 }
 
 /** Lee el archivo (opcional). Sin archivo = ningún proyecto tiene código. */
@@ -217,9 +239,115 @@ export function turnoAutorizado(mensajes, operadores) {
   return { autorizado: todos, autores: [...new Set(autores)] };
 }
 
-/** Rama de trabajo de una conversación. */
-export function ramaDeConversacion(idProject, idConversation) {
-  return `${PREFIJO_RAMA}${idProject}-c${idConversation}`;
+/** Maximum length of the project-name slug in the branch. */
+export const MAX_PROJECT_SLUG = 40;
+
+/**
+ * Project-name slug for the branch: lowercase ASCII, accents removed, anything that is
+ * not a letter or digit becomes «-», no repeated or edge dashes, and at most
+ * MAX_PROJECT_SLUG characters (cut at a word boundary when possible).
+ */
+export function projectSlug(name, max = MAX_PROJECT_SLUG) {
+  let s = String(name ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  if (s.length > max) {
+    const cut = s.slice(0, max);
+    const lastDash = cut.lastIndexOf('-');
+    s = (lastDash >= Math.floor(max / 2) ? cut.slice(0, lastDash) : cut).replace(/-+$/g, '');
+  }
+  return s;
+}
+
+/**
+ * NEW work branch of a conversation: `proyecto/<id>-<slug>-c<conv>` (Nicolás Rivera,
+ * msg 49271: branch and PR must show which project they belong to). Without a name (or
+ * with a name that has no letters or digits) the old format `proyecto/<id>-c<conv>` stays.
+ */
+export function ramaDeConversacion(idProject, idConversation, projectName = '') {
+  const slug = projectSlug(projectName);
+  return `${PREFIJO_RAMA}${idProject}-${slug ? `${slug}-` : ''}c${idConversation}`;
+}
+
+/** Is `branch` a work branch of this conversation (old format or with slug)? */
+export function isConversationBranch(branch, idProject, idConversation) {
+  if (typeof branch !== 'string') return false;
+  const prefix = `${PREFIJO_RAMA}${idProject}-`;
+  const suffix = `c${idConversation}`;
+  if (!branch.startsWith(prefix) || !branch.endsWith(suffix)) return false;
+  const middle = branch.slice(prefix.length, branch.length - suffix.length);
+  return middle === '' || (middle.endsWith('-') && middle.slice(0, -1).split('-').every((part) => /^[a-z0-9]+$/.test(part)));
+}
+
+/**
+ * Local branch the conversation already has in the clone (compatibility: old branches
+ * and folders are NOT renamed). Prefers the exact old format; otherwise the first one
+ * with a slug. null when there is none.
+ */
+export function findExistingConversationBranch({ clon, idProject, idConversation, envGit, ejecutarGit = git }) {
+  let output = '';
+  try {
+    output = ejecutarGit(['for-each-ref', '--format=%(refname:short)', `refs/heads/${PREFIJO_RAMA}${idProject}-*`], { cwd: clon, env: envGit });
+  } catch {
+    return null;
+  }
+  const branches = String(output ?? '')
+    .split('\n')
+    .map((x) => x.trim())
+    .filter((x) => isConversationBranch(x, idProject, idConversation));
+  const legacy = ramaDeConversacion(idProject, idConversation);
+  return branches.includes(legacy) ? legacy : branches.sort()[0] ?? null;
+}
+
+/** Branch checked out in an already mounted worktree (HEAD); null if detached or on error. */
+function worktreeBranch(dir, envGit, runGit) {
+  try {
+    const r = String(runGit(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: dir, env: envGit }) ?? '').trim();
+    return r && r !== 'HEAD' ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Public SynerLink base URL per environment (thread links in PRs). */
+export const PUBLIC_URL_BY_ENVIRONMENT = {
+  produccion: 'https://groupsharedservices.farmalogica.com:8445',
+  pruebas: 'https://testing-synerlink.gsslatam.com:8460', // english-check-ignore: legacy HILOS_ENTORNO value
+};
+
+/** Link to the project thread in SynerLink (same path as the notifications). */
+export function synerlinkThreadUrl(base, idProject, idConversation) {
+  if (!base) return null;
+  return `${String(base).replace(/\/+$/, '')}/process/proyectos/${idProject}?conversacion=${idConversation}`;
+}
+
+/**
+ * Convention for the PRs the agent opens: ENGLISH title prefix `[Project <id>]` (the
+ * front-kronos `english-only` job rejects Spanish titles, and project names usually are
+ * Spanish) and a body block with the project name, its ids and the thread link.
+ */
+export function prConventionText({ idProject, projectName, idConversation, threadUrl }) {
+  if (!idProject) return '';
+  const name = String(projectName ?? '').replace(/[\r\n`]+/g, ' ').trim() || `Project ${idProject}`;
+  const footer = [
+    `- SynerLink project: ${name} (id ${idProject})`,
+    `- Conversation: ${idConversation}`,
+    ...(threadUrl ? [`- Thread: ${threadUrl}`] : []),
+  ];
+  return [
+    '',
+    '### Cómo nombrar ramas y PR de este proyecto (regla de Nicolás Rivera, msg 49271)',
+    `- Si crea otra rama, que empiece por \`${ramaDeConversacion(idProject, idConversation, projectName).replace(/-c\d+$/, '')}-…\` (id y nombre del proyecto).`,
+    `- El TÍTULO del PR empieza SIEMPRE por \`[Project ${idProject}] \` y sigue en inglés (por ejemplo \`[Project ${idProject}] Add supplier filter to purchase orders\`). No ponga el nombre del proyecto en el título: el CI rechaza títulos en español.`,
+    '- El CUERPO del PR (en inglés) termina con este bloque, tal cual:',
+    '```',
+    '**SynerLink project**',
+    ...footer,
+    '```',
+  ].join('\n');
 }
 
 /** Contenido del hook pre-push: rechaza todo destino que no sea refs/heads/proyecto/*. */
@@ -341,10 +469,11 @@ export function textoIndiceRepos({ disponibles, montados }) {
  * El hook pre-push vive en el clon (lo comparten todos los worktrees).
  * Devuelve lo que necesita el turno: rutas, ramas y el .git común (para el sandbox).
  */
-export function prepararWorktrees({ repos, rutas, idProject, idConversation, envGit, ejecutarGit = git }) {
+export function prepararWorktrees({ repos, rutas, idProject, idConversation, projectName = '', envGit, ejecutarGit = git }) {
   const listos = [];
-  const rama = ramaDeConversacion(idProject, idConversation);
+  const newBranch = ramaDeConversacion(idProject, idConversation, projectName);
   for (const r of repos) {
+    let rama = newBranch; // english-check-ignore: legacy field name returned to callers (w.rama)
     if (!existsSync(path.join(r.clon, '.git'))) throw new Error(`El clon de ${r.nombre} no existe en ${r.clon}.`);
     const hooks = path.join(r.clon, '.git', 'hooks');
     mkdirSync(hooks, { recursive: true });
@@ -366,14 +495,15 @@ export function prepararWorktrees({ repos, rutas, idProject, idConversation, env
 
     const destino = path.join(rutas.cwd, 'codigo', r.nombre);
     ejecutarGit(['fetch', '--prune', 'origin'], { cwd: r.clon, env: envGit });
-    if (!existsSync(path.join(destino, '.git'))) {
+    if (existsSync(path.join(destino, '.git'))) {
+      // Worktree already mounted (old `proyecto/<id>-c<conv>` ones too): keep its branch.
+      rama = worktreeBranch(destino, envGit, ejecutarGit) ?? findExistingConversationBranch({ clon: r.clon, idProject, idConversation, envGit, ejecutarGit }) ?? newBranch;
+    } else {
       mkdirSync(path.dirname(destino), { recursive: true, mode: 0o700 });
-      let existeRama = false;
-      try {
-        ejecutarGit(['rev-parse', '--verify', '--quiet', `refs/heads/${rama}`], { cwd: r.clon, env: envGit });
-        existeRama = true;
-      } catch {}
-      const args = existeRama
+      // The conversation already had a branch (old or with slug): reuse it, never rename it.
+      const existing = findExistingConversationBranch({ clon: r.clon, idProject, idConversation, envGit, ejecutarGit });
+      if (existing) rama = existing;
+      const args = existing
         ? ['worktree', 'add', destino, rama]
         : ['worktree', 'add', '--no-track', '-b', rama, destino, `origin/${r.ramaPruebas}`];
       ejecutarGit(args, { cwd: r.clon, env: envGit });
@@ -432,7 +562,7 @@ export function reglasEscrituraAbsolutas(cwd) {
  * Herramientas y reglas del turno con código. `autorizado` agrega SOLO el merge
  * de PR y el despliegue por workflow de producción de los repos del proyecto.
  */
-export function permisosCodigo({ repos, autorizado, pases, cwd = null }) {
+export function permisosCodigo({ repos, autorizado, pases, cwd = null, strict = false, mergeTesting = [] }) {
   // Claude Code 2.1.299 NIEGA `cd <dir> && git …` (protección contra repos
   // plantados), así que git va SIEMPRE con `git -C codigo/<repo> …`, y las reglas
   // se arman por repo con esa ruta exacta. Ojo con la sintaxis: un patrón que
@@ -477,8 +607,28 @@ export function permisosCodigo({ repos, autorizado, pases, cwd = null }) {
   if (puedePasar) {
     permitidas.push('Bash(gh pr merge *)', 'Bash(cd codigo/* && gh pr merge *)');
     for (const r of repos) for (const w of r.workflowsProduccion) permitidas.push(`Bash(gh workflow run ${w} --ref ${r.ramaProduccion}*)`, `Bash(cd codigo/* && gh workflow run ${w} --ref ${r.ramaProduccion}*)`);
+  } else if (mergeTesting.length) {
+    // Merge into testing only (2026-12-17): hook-merge-testing.mjs checks the base and the form.
+    permitidas.push('Bash(gh pr merge *)', 'Bash(cd codigo/* && gh pr merge *)');
+    for (const r of mergeTesting) if (r.worktree) permitidas.push(`Bash(cd ${r.worktree} && gh pr merge *)`);
+    for (const pre of ['', '* ']) prohibidas.push(`Bash(${pre}gh pr merge *--squash*)`, `Bash(${pre}gh pr merge *--rebase*)`, `Bash(${pre}gh pr merge *--auto*)`);
+    prohibidas.push('Bash(gh workflow run *)', 'Bash(gh workflow run)', 'Bash(* gh workflow run *)');
   } else {
     prohibidas.push('Bash(gh pr merge *)', 'Bash(gh pr merge)', 'Bash(* gh pr merge *)', 'Bash(gh workflow run *)', 'Bash(gh workflow run)', 'Bash(* gh workflow run *)');
+  }
+  // Strict guard (2026-11-11, Zoe; HILOS_GUARDIA_ESTRICTA=si). Without production passes a PR is
+  // opened only against the repo's testing branch, a PR base cannot be changed and there are no
+  // long --watch waits (same rule as Kepler's guard). Ported from the on-site patch on 2026-12-17.
+  // The base of `gh pr create` is checked by hook-merge-testing.mjs (createBases), in any flag
+  // order: a permission pattern cannot say "contains --base testing" and the old deny rule
+  // `gh pr create * --base *` blocked `gh pr create --draft --base testing` (2026-12-17).
+  if (strict && !puedePasar) {
+    for (let i = permitidas.length - 1; i >= 0; i--) if (/gh run watch/.test(permitidas[i])) permitidas.splice(i, 1);
+    for (const pre of ['', '* ']) {
+      prohibidas.push(`Bash(${pre}gh pr create *--repo*)`, `Bash(${pre}gh pr create * -R *)`);
+      prohibidas.push(`Bash(${pre}gh pr edit * --base*)`, `Bash(${pre}gh pr edit * -B *)`, `Bash(${pre}gh run watch*)`);
+    }
+    prohibidas.push('Bash(*--watch*)');
   }
   // Se monta el WORKTREE (los archivos), nunca el .git del clon: con el .git
   // montado el modelo creyó que el código era solo el .pack (prueba real del
@@ -516,7 +666,7 @@ export function sandboxCodigo({ worktrees, homeReal, homeCodigo, hilosDir, secre
 }
 
 /** Bloque del encabezado de sistema con las reglas del código (lo lee el modelo). */
-export function textoCodigo({ worktrees, autorizado, puedePasar, autores, operadores, equipo = false }) {
+export function textoCodigo({ worktrees, autorizado, puedePasar, autores, operadores, equipo = false, mergeTesting = [], mergeAuthors = [], prConvention = '' }) {
   const l = [
     '',
     '## Acceso al código (nivel 2: desarrollo; aprobado por Nicolás Rivera el 2026-10-20)',
@@ -545,6 +695,7 @@ export function textoCodigo({ worktrees, autorizado, puedePasar, autores, operad
     '- **Usted (el hilo principal) SÍ puede ejecutar comandos con la herramienta Bash en este turno**: git, gh, npm y npx dentro del worktree. NO le pida a la persona que corra pruebas, `tsc` o el lint: córralos usted y reporte el resultado real. Si un comando se bloquea, diga cuál y con qué mensaje.',
     '- Cada comando de Bash arranca en la carpeta del hilo (el `cd` no se conserva de un comando a otro). Comandos de npm/npx SIEMPRE con la ruta completa del worktree: `cd <ruta completa del worktree> && npx vitest run <archivo>`, `cd <ruta completa> && npx tsc --noEmit`, `cd <ruta completa> && npx eslint <rutas>`, `cd <ruta completa> && npm test`, `cd <ruta completa> && npm run lint`.',
     '- Si el worktree no tiene `node_modules`, corra primero `cd <ruta completa del worktree> && npm ci` (con `timeout` de 600000 en Bash). La caché de npm es compartida y no pide nada a la persona. `npx` no descarga paquetes que no estén en `node_modules`: si dice que falta, es que falta `npm ci`. Si el repo usa Prisma y `tsc` no encuentra el cliente, corra `npx prisma generate` (como en el CI).',
+    ...(prConvention ? [prConvention] : []),
     '',
     'Qué NO puede (está bloqueado y además está prohibido intentarlo):',
     `- push a \`main\`, \`testing\`, \`production\` u otra rama que no sea \`${PREFIJO_RAMA}…\`; push forzado; borrar ramas.`,
@@ -566,9 +717,19 @@ export function textoCodigo({ worktrees, autorizado, puedePasar, autores, operad
       '  4. Producción de SAPSEND es POR EMPRESA y manual: tras fusionar a `production`, dispare `gh workflow run deploy-<empresa>.yml --ref production` SOLO para las empresas que el operador indicó (si no lo dijo, pregunte cuáles) y siga con `gh run watch <id> --exit-status`. En los demás repos solo se disparan los workflows de producción que tengan declarados.',
       '  5. Al terminar, deje en la respuesta el AVISO POSTERIOR para Teams (misma bandera), con el resultado y la duración del despliegue.'
     );
-  } else {
+  } else if (mergeTesting.length) {
+    const branches = mergeTesting.map((r) => `\`${r.nombre}\` → \`${r.ramaPruebas}\``).join(', ');
     l.push(
-      `- **Este turno NO está autorizado para pases** (autores según el servidor: ${autores.join(', ') || 'desconocido'}). \`gh pr merge\` y \`gh workflow run\` están bloqueados. Si le piden fusionar o desplegar, RECHÁCELO con amabilidad, diga que solo lo autorizan Nicolás Rivera o Cristian Baldión escribiendo ellos mismos en este hilo, y deje el PR abierto.`
+      `- **Este turno SÍ puede fusionar a la rama de PRUEBAS** (${branches}), igual que en su chat directo. Lo pidió una persona autorizada para pases a pruebas (autor verificado por el servidor: ${mergeAuthors.join(', ')}). Producción sigue cerrada: \`gh workflow run\` y cualquier fusión a la rama de producción están bloqueados; esos pases solo los autorizan Nicolás Rivera o Cristian Baldión.`,
+      '  1. Revise el PR antes: `cd codigo/<repo> && gh pr view <n>` y `cd codigo/<repo> && gh pr checks <n>`. Si el CI tiene fallas, dígalas en su respuesta antes de fusionar. Si trae SQL (migraciones, `.sql`, cambios de esquema) o toca `prisma/` o `package.json`, avíselo: el SQL NO lo aplica usted.',
+      '  2. Fusione con el comando SOLO, sin encadenar nada más: `cd codigo/<repo> && gh pr merge <n> --merge --admin`. Nunca `--delete-branch`, `--squash` ni `--auto`. Un control revisa que la base del PR sea la rama de pruebas; si lo niega, diga el motivo y deje el PR abierto.',
+      '  3. Después revise el despliegue una o dos veces con `cd codigo/<repo> && gh run list --branch <rama de pruebas> --limit 3` (sin `--watch`) y diga en su respuesta el PR, el commit de la fusión y el estado del despliegue.',
+      '  4. Si tiene el conector de Teams de desarrollo, publique el aviso 🧪 TESTING como en su chat; si no, deje en su respuesta el bloque listo para copiar.'
+    );
+  } else {
+    const testingNote = mergeAuthors.length ? ` Los pases a la rama de PRUEBAS los pueden pedir en este hilo ${mergeAuthors.join(' o ')}.` : '';
+    l.push(
+      `- **Este turno NO está autorizado para pases** (autores según el servidor: ${autores.join(', ') || 'desconocido'}). \`gh pr merge\` y \`gh workflow run\` están bloqueados. Si le piden fusionar o desplegar, RECHÁCELO con amabilidad, diga que solo lo autorizan Nicolás Rivera o Cristian Baldión escribiendo ellos mismos en este hilo, y deje el PR abierto.${testingNote}`
     );
   }
   return l.join('\n');

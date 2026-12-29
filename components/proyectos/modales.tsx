@@ -564,7 +564,7 @@ export function InvitarModal({
             </Text>
           ))}
           <Text size='xs'>
-            Podrá{warnings.length === 1 ? '' : 'n'} usarlos solo en las conversaciones de este proyecto con esos asistentes, no en otras ni en su chat. Los
+            Podrá{warnings.length === 1 ? '' : 'n'} usarlos solo en las conversaciones de este proyecto, no en otras ni en su chat. Los
             asistentes trabajan con sus conectores (por ejemplo SAP) también para {warnings.length === 1 ? 'esta persona' : 'estas personas'}.
           </Text>
         </Alert>

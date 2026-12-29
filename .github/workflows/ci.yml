@@ -120,10 +120,18 @@ jobs:
   # ---------------------------------------------------------------------------
   front-typecheck:
     name: Front — typecheck (tsc)
-    if: inputs.only != 'integration'
+    needs: cambios
+    if: ${{ !cancelled() && inputs.only != 'integration' && !(github.event_name == 'push' && needs.cambios.outputs.verified == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: actions/checkout@v4
+
+      - name: Checkout again (only when the first one hangs or fails)
+        if: steps.checkout.outcome != 'success'
         uses: actions/checkout@v4
 
       - name: Set up front dependencies
@@ -139,10 +147,18 @@ jobs:
 
   front-lint:
     name: Front — lint and dependency audit
-    if: inputs.only != 'integration'
+    needs: cambios
+    if: ${{ !cancelled() && inputs.only != 'integration' && !(github.event_name == 'push' && needs.cambios.outputs.verified == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: actions/checkout@v4
+
+      - name: Checkout again (only when the first one hangs or fails)
+        if: steps.checkout.outcome != 'success'
         uses: actions/checkout@v4
 
       - name: Set up front dependencies
@@ -179,10 +195,18 @@ jobs:
 
   front-unit:
     name: Front — unit tests (vitest + coverage)
-    if: inputs.only != 'integration'
+    needs: cambios
+    if: ${{ !cancelled() && inputs.only != 'integration' && !(github.event_name == 'push' && needs.cambios.outputs.verified == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: actions/checkout@v4
+
+      - name: Checkout again (only when the first one hangs or fails)
+        if: steps.checkout.outcome != 'success'
         uses: actions/checkout@v4
 
       - name: Set up front dependencies
@@ -210,11 +234,15 @@ jobs:
           retention-days: 3
 
   front-e2e:
-    name: Front — build and e2e (shard ${{ matrix.shard }}/${{ needs.cambios.outputs.e2e_total || 5 }})
+    name: Front — build and e2e (shard ${{ matrix.shard }}/${{ needs.cambios.outputs.e2e_total || 10 }})
     needs: cambios
     # The plan only ever makes the suite smaller; if it failed, everything runs.
-    if: ${{ !cancelled() && inputs.only != 'integration' }}
+    if: ${{ !cancelled() && inputs.only != 'integration' && !(github.event_name == 'push' && needs.cambios.outputs.verified == 'true') }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To read the build that another shard of this run shares.
+      actions: read
     env:
       # Empty = Sentry off. The e2e run has no database: its expected connection errors
       # reached Sentry as if they came from the testing server (1,500+ events).
@@ -222,39 +250,53 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.cambios.outputs.e2e_shards || '[1, 2, 3, 4, 5]') }}
+        shard: ${{ fromJSON(needs.cambios.outputs.e2e_shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]') }}
     steps:
       - name: Checkout
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: actions/checkout@v4
+
+      - name: Checkout again (only when the first one hangs or fails)
+        if: steps.checkout.outcome != 'success'
         uses: actions/checkout@v4
 
       - name: Set up front dependencies
         uses: ./.github/actions/setup-front
 
       # No .next/cache here: measured on 2026-12-15, `next build --turbopack`
-      # (Next 15.5) does not reuse it, the build took the same with it warm.
+      # (Next 15.5) does not reuse it, the build took the same with it warm. The
+      # persistent cache of Turbopack only exists in canary versions of 15.5.
+      # Every shard builds; the first one that finishes shares it with the others.
+      # The browser downloads at the same time (7 to 10 s, so a cache of 270 MB saves nothing).
       - name: Build (next build)
-        run: npm run build
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHARDS: ${{ needs.cambios.outputs.e2e_total || 10 }}
+          BROWSER: ${{ needs.cambios.outputs.e2e_run != 'false' }}
+        run: bash scripts/ci/shared-build.sh
 
-      - name: Restore the e2e browser
-        id: browser
-        if: needs.cambios.outputs.e2e_run != 'false'
-        uses: actions/cache@v4
+      - name: Share the build with the other shards
+        if: steps.build.outputs.packed == 'true'
+        # This shard already has its build: a failed upload only means that the others keep theirs.
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-chromium-${{ hashFiles('package-lock.json') }}
-
-      - name: Install browser for e2e (Playwright)
-        if: needs.cambios.outputs.e2e_run != 'false' && steps.browser.outputs.cache-hit != 'true'
-        # No --with-deps: the ubuntu-latest image already has the system libraries of Chromium.
-        run: npx playwright install chromium
+          name: next-build-${{ github.run_attempt }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shared-build/next.tar.zst
+          compression-level: 0
+          retention-days: 1
 
       - name: E2E smoke tests (Playwright, one shard)
         if: needs.cambios.outputs.e2e_run != 'false'
         # Starts `next start` on the build above (no real database: smoke
         # tests never reach it) and runs this shard of e2e/. Session tests are
-        # skipped while CI has no test user. --fully-parallel shards by test
-        # instead of by file: by file, one slow file (portal/calendario, ~2 min)
-        # left one shard twice as long as the others. Only the "publico"
+        # skipped while CI has no test user. The plan gives each shard its files,
+        # spread by measured duration (scripts/ci/e2e-durations.json); without a
+        # plan, Playwright splits the suite by number of tests. --fully-parallel
+        # also runs the tests of one file at the same time. Only the "publico"
         # project runs here and its tests do not share state; files marked
         # serial keep their order anyway.
         env:
@@ -265,7 +307,18 @@ jobs:
           AGENT_AUDIT_PIN_FILE: e2e/fixtures/agent-audit/ci-pin-hash.txt
           # Empty = every spec (always so in pushes and in pull requests to main).
           SPECS: ${{ needs.cambios.outputs.e2e_specs }}
-        run: npm run test:e2e -- $SPECS --fully-parallel --shard=${{ matrix.shard }}/${{ needs.cambios.outputs.e2e_total || 5 }}
+          # Not GROUPS: that name is reserved in bash.
+          E2E_GROUPS: ${{ needs.cambios.outputs.e2e_groups }}
+          SHARD: ${{ matrix.shard }}
+          TOTAL: ${{ needs.cambios.outputs.e2e_total || 10 }}
+        run: |
+          mine=$(jq -r --arg shard "$SHARD" '.[$shard] // ""' <<< "${E2E_GROUPS:-null}" || true)
+          # One worker per processor of the runner.
+          if [ -n "$mine" ]; then
+            npm run test:e2e -- $mine --fully-parallel --workers=4
+          else
+            npm run test:e2e -- $SPECS --fully-parallel --workers=4 --shard="$SHARD/$TOTAL"
+          fi
 
       - name: Upload e2e reports
         if: always()
@@ -279,13 +332,22 @@ jobs:
   front:
     # Required check (branch protection on testing and main): keep this name.
     name: Front — tsc, lint, build, tests
-    needs: [front-typecheck, front-lint, front-unit, front-e2e]
+    needs: [cambios, front-typecheck, front-lint, front-unit, front-e2e]
     # always(): a skipped required check counts as passed, so this job must
-    # run (and fail) whenever any front job did not succeed.
-    if: always() && inputs.only != 'integration'
+    # run (and fail) whenever any front job did not succeed. The only exception is
+    # the push to main of content that its pull request already checked (see `cambios`);
+    # the condition on `push` keeps it out of every pull request.
+    if: ${{ always() && inputs.only != 'integration' && !(github.event_name == 'push' && needs.cambios.outputs.verified == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: actions/checkout@v4
+
+      - name: Checkout again (only when the first one hangs or fails)
+        if: steps.checkout.outcome != 'success'
         uses: actions/checkout@v4
 
       - name: Set up Node 20
@@ -306,6 +368,13 @@ jobs:
         with:
           pattern: front-e2e-reports-*
           path: reports/e2e-shards
+
+      - name: Every e2e spec ran
+        if: ${{ needs.front-e2e.result == 'success' && needs.cambios.outputs.e2e_run != 'false' }}
+        env:
+          SPECS: ${{ needs.cambios.outputs.e2e_specs }}
+          E2E_GROUPS: ${{ needs.cambios.outputs.e2e_groups }}
+        run: node scripts/ci/e2e-coverage.mjs reports/e2e-shards
 
       - name: SGC evidence (manifest + traceability matrix)
         if: always()
@@ -365,6 +434,8 @@ jobs:
             let ok = true;
             for (const [job, v] of Object.entries(needs)) {
               console.log(`${job}: ${v.result}`);
+              // Not a check: when it fails, everything runs.
+              if (job === "cambios") continue;
               if (v.result !== "success") ok = false;
             }
             process.exit(ok ? 0 : 1);
@@ -389,14 +460,24 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      checks: read
     outputs:
+      verified: ${{ steps.merged.outputs.verified }}
       relevante: ${{ steps.decidir.outputs.relevante }}
       e2e_run: ${{ steps.e2e.outputs.run }}
       e2e_specs: ${{ steps.e2e.outputs.specs }}
       e2e_shards: ${{ steps.e2e.outputs.shards }}
       e2e_total: ${{ steps.e2e.outputs.total }}
+      e2e_groups: ${{ steps.e2e.outputs.groups }}
     steps:
       - name: Checkout
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: actions/checkout@v4
+
+      - name: Checkout again (only when the first one hangs or fails)
+        if: steps.checkout.outcome != 'success'
         uses: actions/checkout@v4
 
       - name: Listar archivos cambiados del PR
@@ -422,6 +503,19 @@ jobs:
         env:
           SIMULATED: ${{ inputs.simulate_changed }}
         run: printf '%s\n' $SIMULATED > /tmp/cambiados.txt
+
+      - name: Merge to main already checked by its pull request
+        # Same content, both required checks green and nothing of the SGC, the schema or the
+        # dependencies: the front and MCP jobs do not repeat. The SQL Server test always runs.
+        # Any doubt or error answers "false" and everything runs.
+        id: merged
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/ci/already-verified.mjs 2> /tmp/merged.txt >> "$GITHUB_OUTPUT"
+          cat /tmp/merged.txt
+          { echo "## Merge to main"; echo ""; sed 's/^\[already-verified\] //' /tmp/merged.txt; echo ""; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Plan the e2e specs
         id: e2e
@@ -639,6 +733,8 @@ jobs:
           echo "UPDATE dbo.chat_project_event SET detail = N'alterado';" > /tmp/cronograma-alterar.sql
           if npx prisma db execute --schema prisma/schema.prisma --file /tmp/cronograma-alterar.sql; then echo "La auditoría del cronograma debió negarse a cambiar"; exit 1; fi
           if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-10-18-proyectos-cronograma-PROD.sql; then echo "El script de PROD del cronograma debió negarse en kronos_ci"; exit 1; fi
+          # File organization proposals (2026-12-22): the integration tests below need the wider CHECK. The round trip runs after them.
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-22-file-organization-proposals-TEST.sql
           # Equipo de subagentes de Proyectos (F2, 2026-10-18): migración y PRUEBAS dos veces (idempotencia), CHECKs, slug único entre los vivos, trigger de auditoría inmutable y PROD que se niega.
           npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261018220000_proyectos_equipo_subagentes/migration.sql
           npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261018220000_proyectos_equipo_subagentes/migration.sql
@@ -1175,6 +1271,16 @@ jobs:
           echo "IF OBJECT_ID(N'dbo.chat_project_logo', N'U') IS NULL OR OBJECT_ID(N'dbo.chat_project_logo_project_fkey', N'F') IS NULL OR OBJECT_ID(N'dbo.chat_project_logo_size_ck', N'C') IS NULL OR OBJECT_ID(N'dbo.chat_project_logo_content_type_ck', N'C') IS NULL THROW 50000, N'The project logo TEST script did not leave the table, FK and checks.', 1;" > /tmp/logo-ok.sql
           npx prisma db execute --schema prisma/schema.prisma --file /tmp/logo-ok.sql
           if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-03-project-logo-PROD.sql; then echo "The PROD project logo script should have refused on kronos_ci"; exit 1; fi
+          # File organization proposals (2026-12-22): TEST twice (idempotent), rollback, TEST again, the wider CHECK, and PROD refusing on kronos_ci.
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-22-file-organization-proposals-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-22-file-organization-proposals-TEST.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-22-file-organization-proposals-rollback.sql
+          echo "IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.chat_project_proposal') AND definition LIKE N'%files[_]organize%') THROW 50000, N'The file proposals rollback did not narrow the CHECK.', 1;" > /tmp/file-proposals-gone.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/file-proposals-gone.sql
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-22-file-organization-proposals-TEST.sql
+          echo "IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'dbo.chat_project_proposal') AND definition LIKE N'%files[_]organize%' AND is_not_trusted = 0) THROW 50000, N'The file proposals TEST script did not leave a trusted CHECK.', 1;" > /tmp/file-proposals-ok.sql
+          npx prisma db execute --schema prisma/schema.prisma --file /tmp/file-proposals-ok.sql
+          if npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-22-file-organization-proposals-PROD.sql; then echo "The PROD file proposals script should have refused on kronos_ci"; exit 1; fi
           # Project schedule (2026-12-10): TEST script and backfill twice (idempotent), columns + checks, a project
           # without dates gets suggested ones, rollback and re-apply, and both PROD scripts refusing on kronos_ci.
           npx prisma db execute --schema prisma/schema.prisma --file prisma/manual/2026-12-10-project-schedule-TEST.sql
@@ -1478,10 +1584,18 @@ jobs:
   # ---------------------------------------------------------------------------
   mcp:
     name: MCP — build y tests
-    if: inputs.only != 'integration'
+    needs: cambios
+    if: ${{ !cancelled() && inputs.only != 'integration' && !(github.event_name == 'push' && needs.cambios.outputs.verified == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: actions/checkout@v4
+
+      - name: Checkout again (only when the first one hangs or fails)
+        if: steps.checkout.outcome != 'success'
         uses: actions/checkout@v4
 
       - name: Set up front dependencies (for the Prisma client)

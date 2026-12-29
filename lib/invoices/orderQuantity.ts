@@ -107,3 +107,41 @@ export function quantityError(lineNum: number, remaining: number, pending: numbe
 }
 
 export const QUANTITY_CHECK_ERROR = 'No se pudo verificar la cantidad disponible de la orden. No se creó nada.';
+
+export interface DraftOrderLine {
+  BaseType?: number | null;
+  BaseEntry?: number | null;
+  BaseLine?: number | null;
+  Quantity?: number | null;
+}
+
+const PURCHASE_ORDER_OBJECT = 22;
+
+/** Quantity of an invoice draft per order (DocEntry) and order line. */
+export function orderLinesOfDraft(lines: DraftOrderLine[] | undefined): Map<number, Map<number, number>> {
+  const byOrder = new Map<number, Map<number, number>>();
+  for (const line of lines ?? []) {
+    if (Number(line.BaseType) !== PURCHASE_ORDER_OBJECT || !(Number(line.BaseEntry) > 0) || line.BaseLine == null) continue;
+    const quantities = byOrder.get(Number(line.BaseEntry)) ?? new Map<number, number>();
+    const base = Number(line.BaseLine);
+    quantities.set(base, round((quantities.get(base) ?? 0) + (Number(line.Quantity) || 0)));
+    byOrder.set(Number(line.BaseEntry), quantities);
+  }
+  return byOrder;
+}
+
+/** Error when the order no longer has the quantity of a draft that is sent again (a draft in NAD holds nothing). */
+export function draftQuantityError(
+  quantities: Map<number, number>,
+  orderLines: { LineNum: number; RemainingOpenQuantity?: number }[],
+  orderDrafts: Pick<OrderDrafts, 'lines' | 'firmInvoices' | 'synerlinkDrafts'>
+): string | null {
+  const pending = pendingByLine(orderDrafts);
+  const remaining = new Map(orderLines.map((l) => [Number(l.LineNum), Number(l.RemainingOpenQuantity ?? 0)]));
+  for (const [line, quantity] of quantities) {
+    if (!remaining.has(line)) return `La línea ${line + 1} ya no existe en la orden.`;
+    const error = quantityError(line, remaining.get(line)!, pending.get(line) ?? 0, quantity);
+    if (error) return error;
+  }
+  return null;
+}

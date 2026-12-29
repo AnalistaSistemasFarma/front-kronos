@@ -17,6 +17,9 @@ concurrency:
 permissions:
   contents: read
   pull-requests: read
+  # Asked by jobs of ci.yml; a called workflow cannot have more than its caller.
+  checks: read
+  actions: read
 
 jobs:
   # Needs a database server, so it always runs here. It starts only when its paths change.

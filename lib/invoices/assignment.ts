@@ -78,3 +78,6 @@ export function reassignmentHeader(person: InvoiceAuthorizerPerson, departmentId
 }
 
 export const REASSIGNABLE_STATES = ['LA', 'NAD'];
+
+/** Shown when a change was saved without the attachment (see draftPatch.ts). */
+export const ATTACHMENT_CLEARED = 'SAP no encontró el anexo de la factura, así que se quitó para guardar el cambio.';

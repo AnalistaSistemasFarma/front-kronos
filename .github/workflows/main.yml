@@ -50,6 +50,16 @@ name: Deploy to Production (Self-Hosted)
 # (un build de un merge nuevo no puede pisar la carpeta que otro run esta por
 # activar). GitHub deja en cola solo el ultimo merge pendiente; un run viejo que
 # arranca cuando main ya avanzo se salta solo.
+#
+# TWO ROUTES TO THE SAME SWITCH (2026-12-29). The repository variable
+# PRODUCTION_BUILD_SOURCE chooses; without it, or with "server", nothing changes:
+#   server   the job "build" compiles in the inactive folder, as described above.
+#   package  a computer outside this repository compiles the head of main, leaves
+#            the package in the server and publishes a commit status. The job
+#            "package" waits for it, and "build" checks and installs it instead of
+#            compiling. The checks of the database and the job "switch" are the same.
+# A manual run can choose the route once (build_source): "server" is the way out when
+# that computer does not answer.
 
 on:
   push:
@@ -62,6 +72,16 @@ on:
         type: choice
         options: [estricto, aviso]
         default: estricto
+      build_source:
+        description: 'Who compiles in this run: default (repository variable), server (this server) or package (the package built outside).'
+        type: choice
+        options: [default, server, package]
+        default: default
+      dependency_install:
+        description: 'Package route only: allow npm install in the inactive folder if dependencies changed. Needs an explicit yes.'
+        type: choice
+        options: [stop, allow]
+        default: stop
 
 concurrency:
   group: deploy-prod-serfarma05
@@ -78,8 +98,38 @@ env:
   IIS_SITE_PATH: C:\inetpub\wwwroot\GSS
 
 jobs:
+  package:
+    name: Wait for the package built outside the server
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.build_source == 'package') ||
+      ((github.event_name != 'workflow_dispatch' || inputs.build_source == 'default') && vars.PRODUCTION_BUILD_SOURCE == 'package')
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      statuses: read
+    outputs:
+      superseded: ${{ steps.wait.outputs.superseded }}
+      sha: ${{ steps.wait.outputs.sha }}
+      sha256: ${{ steps.wait.outputs.sha256 }}
+      started_at: ${{ steps.wait.outputs.started_at }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/bluegreen/package
+          persist-credentials: false
+      - name: Wait for the package of the head of main
+        id: wait
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PUBLISHER: ${{ vars.PRODUCTION_PACKAGE_PUBLISHER }}
+        run: node scripts/bluegreen/package/wait-package.mjs
+
   build:
     name: Build en la carpeta inactiva (la activa sigue atendiendo)
+    # A skipped "package" is the server route. A failed or cancelled one stops everything here.
+    needs: package
+    if: ${{ !cancelled() && (needs.package.result == 'skipped' || (needs.package.result == 'success' && needs.package.outputs.superseded == 'false')) }}
     # RUNNER FIJO: el repo tiene dos runners self-hosted Windows (prod y la .230).
     runs-on: [self-hosted, serfarma05]
     timeout-minutes: 75
@@ -123,6 +173,31 @@ jobs:
           "sha=$sha"              | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "active_sha=$($act.sha)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
+      # Before the inactive folder changes: a refusal here keeps the previous build ready for a return.
+      - name: (Package route) check package, settings, dependencies and pending SQL
+        if: steps.resolve.outputs.skip != 'true' && needs.package.result == 'success'
+        shell: powershell
+        env:
+          TARGET_DIR: ${{ steps.resolve.outputs.dir }}
+          TARGET_COLOR: ${{ steps.resolve.outputs.color }}
+          TARGET_SHA: ${{ steps.resolve.outputs.sha }}
+          PACKAGE_SHA: ${{ needs.package.outputs.sha }}
+          PACKAGE_SHA256: ${{ needs.package.outputs.sha256 }}
+          SCHEMA_MODE: ${{ inputs.verificar_esquema || 'estricto' }}
+          DEPENDENCY_INSTALL: ${{ inputs.dependency_install || 'stop' }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ($env:TARGET_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:TARGET_SHA -cne $env:PACKAGE_SHA) { throw "The package is not of the head of main. Run the workflow again. Nothing changed." }
+          $source = Join-Path $env:RUNNER_TEMP "package-check-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          # The program comes from the commit itself, through a pipe: the file is ASCII.
+          git -C $env:TARGET_DIR show "$($env:TARGET_SHA):scripts/bluegreen/package/unpack-source.cjs" | node - $env:TARGET_DIR $env:TARGET_SHA $source
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $source 'scripts\bluegreen\package\install-package.ps1'))) { throw "The files of the commit were not unpacked. Nothing changed." }
+          $options = @('-StateDir', $env:BG_STATE_DIR, '-Color', $env:TARGET_COLOR, '-Sha', $env:TARGET_SHA, '-Sha256', $env:PACKAGE_SHA256, '-SourceDir', $source)
+          if ($env:SCHEMA_MODE -eq 'aviso') { $options += @('-SchemaMode', 'warn') }
+          if ($env:DEPENDENCY_INSTALL -eq 'allow') { $options += '-AllowDependencyInstall' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $source 'scripts\bluegreen\package\install-package.ps1') -CheckOnly @options
+          if ($LASTEXITCODE -ne 0) { throw "The package was refused. The active version and the inactive folder did not change." }
+
       - name: Actualizar codigo de la carpeta inactiva y detectar cambios
         id: changes
         if: steps.resolve.outputs.skip != 'true'
@@ -151,8 +226,23 @@ jobs:
           # git diff --quiet deja $LASTEXITCODE=1 cuando hay cambios; sin esto el paso falla (pase #924, 2026-11-10).
           exit 0
 
+      - name: (Package route) install the package in the inactive folder
+        if: steps.resolve.outputs.skip != 'true' && needs.package.result == 'success'
+        shell: powershell
+        env:
+          TARGET_DIR: ${{ steps.resolve.outputs.dir }}
+          TARGET_COLOR: ${{ steps.resolve.outputs.color }}
+          TARGET_SHA: ${{ steps.resolve.outputs.sha }}
+          PACKAGE_SHA256: ${{ needs.package.outputs.sha256 }}
+          DEPENDENCY_INSTALL: ${{ inputs.dependency_install || 'stop' }}
+        run: |
+          $options = @('-StateDir', $env:BG_STATE_DIR, '-Color', $env:TARGET_COLOR, '-Sha', $env:TARGET_SHA, '-Sha256', $env:PACKAGE_SHA256, '-RunId', $env:GITHUB_RUN_ID)
+          if ($env:DEPENDENCY_INSTALL -eq 'allow') { $options += '-AllowDependencyInstall' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $env:TARGET_DIR 'scripts\bluegreen\package\install-package.ps1') @options
+          if ($LASTEXITCODE -ne 0) { throw "The package was not installed: the active version keeps working, without changes." }
+
       - name: Instalar, generar Prisma y compilar (front + MCP) en la carpeta inactiva
-        if: steps.resolve.outputs.skip != 'true'
+        if: steps.resolve.outputs.skip != 'true' && needs.package.result == 'skipped'
         shell: powershell
         run: |
           $dir = "${{ steps.resolve.outputs.dir }}"
@@ -194,8 +284,9 @@ jobs:
 
   switch:
     name: Cambio azul/verde (sin caida)
-    needs: build
-    if: needs.build.outputs.skip != 'true'
+    # Without !cancelled(), GitHub skips this job in the server route, because "package" was skipped.
+    needs: [package, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.skip != 'true' }}
     runs-on: [self-hosted, serfarma05]
     timeout-minutes: 30
     steps:
@@ -241,3 +332,15 @@ jobs:
           $v = try { (Invoke-WebRequest -UseBasicParsing -Uri http://localhost:3003/api/health/version -TimeoutSec 10).Content } catch { "sin respuesta" }
           $m = try { (Invoke-WebRequest -UseBasicParsing -Uri http://localhost:3020/health -TimeoutSec 10).StatusCode } catch { "sin respuesta" }
           "### Produccion`n- active.json: ``$($a -replace '\s+',' ')```n- /api/health/version: ``$v```n- kronos-mcp /health: $m" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - name: (Package route) deployed version and times
+        if: always() && needs.package.result == 'success'
+        shell: powershell
+        env:
+          TARGET_SHA: ${{ needs.build.outputs.sha }}
+          STARTED_AT: ${{ needs.package.outputs.started_at }}
+        run: |
+          $a = Get-Content (Join-Path $env:BG_STATE_DIR 'active.json') -Raw | ConvertFrom-Json
+          $m = Get-Content (Join-Path $env:BG_STATE_DIR "incoming\$env:TARGET_SHA.json") -Raw | ConvertFrom-Json
+          $live = if ($a.sha -ceq $env:TARGET_SHA) { 'yes' } else { 'NO: the previous version keeps working' }
+          "### Deployed version`n| | |`n|---|---|`n| Commit | $env:TARGET_SHA |`n| In production | $live |`n| Colour | $($a.color) |`n| Built outside the server | $($m.startedAt) to $($m.builtAt) |`n| Run started | $env:STARTED_AT |`n| Active since | $($a.since) |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8

@@ -82,6 +82,8 @@ export interface AgenteProyectoDto extends AgenteMiniDto {
   disponible: boolean;
   /** Esta persona le puede escribir (rol + permiso del agente en la empresa). */
   puedoEscribir: boolean;
+  /** Can be mentioned with @ in a conversation, even without the assignment (2026-12-29). */
+  canMention: boolean;
   /** Si no puede, por qué (texto para la interfaz). */
   motivo: string | null;
   /** Agente de OTRA empresa (2026-11-25): el perfil de SU empresa con el que trabaja aquí. */
@@ -348,6 +350,15 @@ export interface PropuestaDto {
   expiresAt: string;
   puedoConfirmar: boolean;
   motivo: string | null;
+}
+
+/** Pending proposal to organize the files, with the changes it would make right now. */
+export interface FileProposalDto extends PropuestaDto {
+  newFolders: string[];
+  /** Folder null = the root of the project. */
+  moves: { fileName: string; from: string | null; to: string | null }[];
+  /** Why it cannot be confirmed as it is (e.g. a repeated name), or null. */
+  problem: string | null;
 }
 
 export interface CronogramaDto {

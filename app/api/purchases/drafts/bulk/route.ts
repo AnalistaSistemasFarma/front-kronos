@@ -127,7 +127,7 @@ export async function POST(request: NextRequest) {
           // Enviado o no, queda en Mis solicitudes: enviado a autorización o «En Borrador».
           const s = await sendToAuthorize({ sap, companyId, docEntry: created.DocEntry, userEmail: email, asDraft: !send });
           if (s.ok) result.sent = send;
-          else result.error = `Borrador creado, pero no quedó en Mis solicitudes: ${s.error}`;
+          else result.error = `Borrador creado, pero no ${send ? 'se envió a autorizar' : 'quedó en Mis solicitudes'}: ${s.error}`;
           results.push(result);
         } catch (e) {
           results.push({ ...base, ok: false, error: e instanceof SapError ? e.friendly : 'Error inesperado' });

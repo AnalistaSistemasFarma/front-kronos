@@ -1,15 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSessionUser } from '../../../../../lib/chat/http';
-import { attachmentName } from '../../../../../lib/invoices/access';
+import {
+  attachmentLines,
+  invoiceFile,
+  invoiceFileResponse,
+  orderFiles,
+  toInvoiceFiles,
+  type InvoiceFile,
+} from '../../../../../lib/invoices/attachments';
 import {
   checkInvoiceAccess,
   departmentKey,
   invoiceCompanySap,
   invoiceDepartmentNames,
 } from '../../../../../lib/invoices/authorization';
-import { mimeFor } from '../../../../../lib/purchases/attachments';
 import { prisma } from '../../../../../lib/prisma';
-import { sapGet, sapGetBinary, sapLogout, SapError } from '../../../../../lib/sap/serviceLayer';
+import { sapGet, sapLogout, SapError } from '../../../../../lib/sap/serviceLayer';
 
 export async function GET(request: NextRequest) {
   try {
@@ -27,6 +33,7 @@ export async function GET(request: NextRequest) {
     if (line != null && (!Number.isInteger(line) || line < 0)) {
       return NextResponse.json({ error: 'Línea de anexo inválida' }, { status: 400 });
     }
+    const order = sp.get('order') == null ? null : Number(sp.get('order'));
 
     const sap = await invoiceCompanySap(companyId);
     try {
@@ -43,36 +50,26 @@ export async function GET(request: NextRequest) {
       const access = await checkInvoiceAccess(user.id, companyId, draft);
       if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
 
+      if (line != null) {
+        const file = await invoiceFile(sap, draft, { line, order });
+        if (!file) return NextResponse.json({ error: 'Anexo no encontrado' }, { status: 404 });
+        return invoiceFileResponse(file, sp.get('download') === '1');
+      }
+
       const attachmentEntry = Number(draft.AttachmentEntry) || null;
-      let attachmentLines: Record<string, unknown>[] = [];
+      let attachments: InvoiceFile[] = [];
+      let attachmentsUnavailable = false;
       if (attachmentEntry) {
         try {
-          const att = await sapGet<{ Attachments2_Lines?: Record<string, unknown>[] }>(sap, `Attachments2(${attachmentEntry})`);
-          attachmentLines = att.Attachments2_Lines ?? [];
+          attachments = toInvoiceFiles(await attachmentLines(sap, attachmentEntry));
         } catch (error) {
-          if (!(error instanceof SapError) || error.status !== 404 || line != null) throw error;
+          if (!(error instanceof SapError) || error.status === 401) throw error;
+          console.warn(`Invoices: cannot read attachment ${attachmentEntry} of draft ${docEntry}.`, error.friendly);
+          attachmentsUnavailable = true;
         }
       }
 
-      if (line != null) {
-        const target = attachmentLines.find((l) => Number(l.LineNum) === line);
-        if (!attachmentEntry || !target) return NextResponse.json({ error: 'Anexo no encontrado' }, { status: 404 });
-        const name = attachmentName(target);
-        const file = await sapGetBinary(
-          sap,
-          `Attachments2(${attachmentEntry})/$value?filename='${encodeURIComponent(name.replace(/'/g, "''"))}'`
-        );
-        const type = mimeFor(name);
-        return new NextResponse(new Uint8Array(file.data), {
-          headers: {
-            'Content-Type': type !== 'application/octet-stream' ? type : file.contentType,
-            'Content-Disposition': `${sp.get('download') === '1' ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name)}`,
-            'Cache-Control': 'private, no-store',
-          },
-        });
-      }
-
-      const names = await invoiceDepartmentNames([access.department]);
+      const names = await invoiceDepartmentNames([access.department], companyId);
       const company = await prisma.company.findUnique({ where: { id_company: companyId }, select: { company: true } });
       const lines = ((draft.DocumentLines as Record<string, unknown>[] | undefined) ?? []).map((l) => ({
         lineNum: Number(l.LineNum),
@@ -120,11 +117,9 @@ export async function GET(request: NextRequest) {
             departmentSource: access.department?.source ?? null,
           },
           lines,
-          attachments: attachmentLines.map((l) => ({
-            line: Number(l.LineNum),
-            name: attachmentName(l),
-            date: l.AttachmentDate ?? null,
-          })),
+          attachments,
+          orderAttachments: await orderFiles(sap, draft),
+          attachmentsUnavailable,
           canDecide: access.canDecide,
           isCreator: access.isCreator,
         },

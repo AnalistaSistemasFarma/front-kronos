@@ -1630,7 +1630,7 @@ model ChatProjectEvent {
 model ChatProjectProposal {
   id_proposal     Int       @id @default(autoincrement())
   id_project      Int
-  /// 'tarea_crear' | 'tarea_editar' | 'solicitud_vincular' | 'solicitud_desvincular' | 'conversacion_crear' | 'miembro_invitar'
+  /// 'tarea_crear' | 'tarea_editar' | 'solicitud_vincular' | 'solicitud_desvincular' | 'conversacion_crear' | 'miembro_invitar' | 'files_organize'
   kind            String    @db.NVarChar(30)
   /// JSON validado con lib/proyectos/propuestas-rules.ts.
   payload         String    @db.NVarChar(Max)
