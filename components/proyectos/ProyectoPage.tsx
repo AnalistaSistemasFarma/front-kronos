@@ -6,7 +6,7 @@ import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { handlePersona } from '../../lib/proyectos/menciones-personas-handle';
-import { ActionIcon, Anchor, Badge, Box, Button, Card, Group, Menu, NavLink, Skeleton, Stack, Tabs, Text, ThemeIcon, Title, Tooltip } from '@mantine/core';
+import { ActionIcon, Anchor, Badge, Box, Button, Card, Divider, Group, Menu, NavLink, Skeleton, Stack, Tabs, Text, ThemeIcon, Title, Tooltip } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import {
   IconBrain,
@@ -62,7 +62,7 @@ const SeccionPermisos = dynamic(() => import('./permisos/SeccionPermisos'), { ss
 const SeccionMesas = dynamic(() => import('./mesas/SeccionMesas'), { ssr: false, loading: SectionLoading });
 const SeccionMatrices = dynamic(() => import('./matrices/SeccionMatrices'), { ssr: false, loading: SectionLoading });
 const SeccionReuniones = dynamic(() => import('./reuniones/SeccionReuniones'), { ssr: false, loading: SectionLoading });
-import { AgentesApilados, AvisoArriba, BadgeRol, CONSULTA_ESCRITORIO, Encabezado, EsqueletoFilas, type Aviso } from './ui';
+import { AgentesApilados, AvisoArriba, BadgeRol, CONSULTA_ESCRITORIO, Encabezado, EsqueletoFilas, StackedPeople, type Aviso } from './ui';
 import { ScheduleCompact } from './portfolio/ScheduleParts';
 import css from './proyectos.module.css';
 import ProjectLogo from './ProjectLogo';
@@ -98,6 +98,14 @@ import { brandText } from '../../lib/brand/config';
 // «Reuniones» (2026-11-24): meetings assigned to the project and the agent's analysis.
 type Seccion = 'conversaciones' | 'mesas' | 'matrices' | 'cronograma' | 'reuniones' | 'equipo' | 'vinculados' | 'archivos' | 'memoria' | 'miembros' | 'permisos' | 'detalles';
 const SECCIONES: Seccion[] = ['conversaciones', 'mesas', 'matrices', 'cronograma', 'reuniones', 'equipo', 'vinculados', 'archivos', 'memoria', 'miembros', 'permisos', 'detalles'];
+
+/** "Orus, Troy, Doki · 3 miembros": the agents by name and the people as a count. */
+function teamSummary(p: { agents: { displayName: string }[]; members: unknown[] }): string {
+  const agentNames = p.agents.map((a) => a.displayName).join(', ');
+  const n = p.members.length;
+  const memberCount = n > 0 ? `${n} ${n === 1 ? 'miembro' : 'miembros'}` : '';
+  return [agentNames, memberCount].filter(Boolean).join(' · ');
+}
 
 function esSeccion(v: string | null): v is Seccion {
   return v !== null && (SECCIONES as string[]).includes(v);
@@ -919,10 +927,16 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
               <ScheduleCompact schedule={proyecto.schedule} />
             </Box>
           )}
-          <Group gap={8} mt={8} wrap='nowrap'>
+          <Group gap={8} mt={8} wrap='wrap' style={{ rowGap: 4 }}>
             <AgentesApilados agentes={proyecto.agents} size={24} trabajando={workingAgentIds} />
-            <Text size='xs' c='dimmed' className={css.truncar}>
-              {proyecto.agents.map((a) => a.displayName).join(', ')}
+            {proyecto.members.length > 0 && (
+              <>
+                <Divider orientation='vertical' />
+                <StackedPeople people={proyecto.members} size={24} max={5} />
+              </>
+            )}
+            <Text size='xs' c='dimmed' className={css.truncar} style={{ flex: '1 1 140px' }}>
+              {teamSummary(proyecto)}
             </Text>
           </Group>
         </>
