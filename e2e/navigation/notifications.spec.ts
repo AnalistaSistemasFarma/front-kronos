@@ -16,8 +16,8 @@ type Notice = { id: number; title: string; body: string; url: string | null; rea
 
 /** Calendar days, so that the groups do not depend on the hour of the run. */
 function at(daysAgo: number, hour: number, minute = 0) {
-  const date = new Date();
-  // Colombia has no daylight saving time: the hour is written in UTC.
+  // The day of Colombia (UTC-5, no daylight saving time): after 19:00 the UTC day is already tomorrow.
+  const date = new Date(Date.now() - 5 * 60 * 60 * 1000);
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() - daysAgo, hour + 5, minute)).toISOString();
 }
 
