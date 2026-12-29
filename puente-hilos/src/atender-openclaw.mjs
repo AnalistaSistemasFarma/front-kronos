@@ -12,6 +12,8 @@
  * con Chrome en sandbox) sí aplica desde 2026-10-27 (Nicolás Rivera: «sí, claro, con todos»).
  */
 import { turnReferenceLine } from './turn-reference.mjs';
+import { codeLine, dropPrivateNote, openPersonTurn, recordPublished, replyForNote, viewerOf } from './person-turn.mjs';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { prepararAdjuntos } from './adjuntos-salida.mjs';
@@ -24,6 +26,7 @@ import { analizarComando, AYUDA, LIMPIAR } from './comandos.mjs';
 import {
   asegurarCarpetas,
   bajarAdjuntos,
+  newsBlock,
   bloqueRecuperacion,
   escribirHilo,
   leerPropuestas,
@@ -41,6 +44,7 @@ import {
   armarMensajeOpenclaw,
   claveCompleta,
   claveSesion,
+  copySession,
   correrOpenclaw,
   entornoOpenclaw,
   esperarAnuncio,
@@ -97,21 +101,29 @@ export function crearAtenderOpenclaw({
   anunciosPendientes = null,
   medidor = null,
   politicaDelTurno = null,
+  personBroker = null,
+  copier = copySession,
   prepararCodigo = prepararCodigoOpenclaw,
   convertirPdf = convertirHtmlAPdf,
   chrome = undefined,
   ahora = Date.now,
 }) {
   const oc = cfg.openclaw;
+  const client = synerlink;
   // HTML → PDF en el puente (pdf.mjs), igual que con Claude Code: Chrome en sandbox, sin red.
   const chromePdf = cfg.pdf?.habilitado ? (chrome !== undefined ? chrome : resolverChrome({ explicito: cfg.pdf?.chrome ?? null, home: process.env.HOME })) : null;
   const recursos = oc.recursos ?? [];
   // Interim progress messages (chat-style.mjs, 2026-12-04; HILOS_AVANCE_EN_CHAT=no turns them off).
   const interimOn = cfg.interimProgress !== false;
 
-  async function atender(claveConv, lote) {
+  async function atender(claveConv, lote, synerlink = client) {
     const idConversation = Number(claveConv);
     const ids = lote.map((m) => m.id);
+    // One session per author (person-turn.mjs): who starts the turn, and the ids that this session publishes.
+    const viewer = viewerOf(lote);
+    const published = [];
+    synerlink = recordPublished(synerlink, published);
+    let person = null;
     const inicio = ahora();
     let supervisor = null;
     let observador = null;
@@ -133,7 +145,7 @@ export function crearAtenderOpenclaw({
         return;
       }
       if (comando?.accion === 'limpiar') {
-        estado.reiniciarSesion(idConversation, { porPedido: true });
+        estado.reiniciarSesion(idConversation, { porPedido: true, upTo: Math.max(0, ...ids) });
         await synerlink.responder(
           idConversation,
           '🧹 Listo: esta conversación arranca una **memoria nueva** desde el próximo mensaje. El historial del chat sigue aquí, pero el asistente ya no lo tiene presente; si hace falta algo de antes, péguelo o resúmalo.'
@@ -183,8 +195,26 @@ export function crearAtenderOpenclaw({
         }
       }
 
-      const sesion = estado.sesionDe(idConversation);
-      const clave = claveSesion({ prefijo: oc.prefijo, idConversation, sessionId: sesion.id });
+      // What the agent shares with the person who writes: digest, tools and an own session (person-turn.mjs).
+      const personLog = (m) => log(`conversación ${idConversation}: ${m}`);
+      const keyOf = (sessionId) => claveSesion({ prefijo: oc.prefijo, idConversation, sessionId });
+      const copy = (from, to) => copier({ bin: oc.bin, perfil: oc.perfil, from: claveCompleta(oc.agente, keyOf(from)), to: claveCompleta(oc.agente, keyOf(to)) });
+      person = await openPersonTurn({
+        cfg, estado, synerlink, broker: personBroker, idConversation, viewer, batch: lote, history: contexto.conversation?.history, cwd: rutas.cwd, log: personLog,
+        keepBase: async () => {
+          const first = estado.sesionDe(idConversation);
+          const sessionId = randomUUID();
+          return !oc.local && !first.nueva && (await copy(first.id, sessionId)) ? { sessionId } : null;
+        },
+      });
+      const base = estado.baseFor(idConversation, viewer);
+      if (base) {
+        const sessionId = randomUUID();
+        if (await copy(base.sessionId, sessionId)) estado.inherit(idConversation, viewer, sessionId);
+        else personLog('the thread memory was not copied for another member; the last messages go instead.');
+      }
+      const sesion = estado.sesionDe(idConversation, viewer);
+      const clave = keyOf(sesion.id);
       const completa = claveCompleta(oc.agente, clave);
       const encabezado = textoEncabezadoOpenclaw({
         agente: cfg.agenteNombre ?? cfg.agente,
@@ -202,12 +232,12 @@ export function crearAtenderOpenclaw({
       });
       const avisoDescargas = textoFallosDescarga(fallosDescarga).trim();
       const bloqueVault = vault.ok ? vaultHeaderText({ file: vault.file, trabajo: rutas.trabajo, contexto: rutas.contexto }).trim() : '';
-      const encabezadoTurno = [encabezado, bloqueVault, avisoDescargas, turnReferenceLine(idConversation, lote).trim()].filter(Boolean).join('\n\n');
+      const encabezadoTurno = [encabezado, bloqueVault, avisoDescargas, person.block.trim(), codeLine(person.code), turnReferenceLine(idConversation, lote).trim()].filter(Boolean).join('\n\n');
       mkdirSync(rutas.puente, { recursive: true, mode: 0o700 });
       archivoMensaje = path.join(rutas.puente, `mensaje-${process.pid}-${idConversation}.txt`);
       // Recuperación al reiniciar: sesión NUEVA de un hilo que ya tenía mensajes (no tras /clear).
-      const recuperacion = sesion.nueva && !sesion.sinRecuperar ? bloqueRecuperacion(contexto, ids, { rutaHilo: rutas.hilo }) : '';
-      if (recuperacion) log(`conversación ${idConversation}: sesión nueva con historial previo; se inyecta la recuperación (${recuperacion.length} caracteres).`);
+      const recuperacion = sesion.nueva && !sesion.sinRecuperar ? bloqueRecuperacion(contexto, ids, { rutaHilo: rutas.hilo, after: estado.clearedUpTo(idConversation) }) : estado.isSplit(idConversation) ? newsBlock(contexto, ids, estado.seenBy(idConversation, viewer), { rutaHilo: rutas.hilo }) : '';
+      if (recuperacion && sesion.nueva) log(`conversación ${idConversation}: sesión nueva con historial previo; se inyecta la recuperación (${recuperacion.length} caracteres).`);
       writeFileSync(archivoMensaje, armarMensajeOpenclaw({ encabezado: recuperacion ? `${encabezadoTurno}\n\n${recuperacion}` : encabezadoTurno, lote, adjuntos }), { mode: 0o600 });
 
       // Indicador: lo que esté mostrando ahora (los avisos y el latido lo conservan).
@@ -322,7 +352,7 @@ export function crearAtenderOpenclaw({
         }
       }
       // La sesión existe en openclaw desde que el turno arrancó: «continúa» retoma la misma.
-      if (r.salida || abortado) estado.marcarIniciada(idConversation, sesion.id);
+      if (r.salida || abortado) estado.marcarIniciada(idConversation, sesion.id, viewer);
       await supervisor.detener();
       // Interim messages in flight go out BEFORE the final answer; their lines are not repeated in it.
       await progress?.flush();
@@ -404,13 +434,17 @@ export function crearAtenderOpenclaw({
 
       // The project note in the agent's vault is updated after the reply; it never blocks it.
       if (vault.ok && s.ok && !abortado) {
-        const nota = updateProjectNote({ dir: cfg.vaultProyectos.dir, rutas, contexto, agent: cfg.agenteNombre ?? cfg.agente, idConversation, lote, reply: cuerpo });
+        dropPrivateNote(rutas.trabajo, person.file, personLog);
+        const nota = updateProjectNote({ dir: cfg.vaultProyectos.dir, rutas, contexto, agent: cfg.agenteNombre ?? cfg.agente, idConversation, lote, reply: replyForNote(person, cuerpo) });
         if (!nota.ok || nota.reason) log(`conversación ${idConversation}: project note in the vault: ${nota.ok ? 'updated' : 'NOT updated'}${nota.reason ? ` (${nota.reason})` : ''}.`);
         if (nota.ok && cfg.vaultProyectos.engram) {
           const mem = await saveProjectToEngram({ engram: cfg.vaultProyectos.engram, file: nota.file });
           if (!mem.ok) log(`conversación ${idConversation}: project memory in engram NOT saved (${mem.reason}).`);
         }
       }
+
+      estado.markSeen(idConversation, viewer, { upTo: Math.max(0, ...ids), own: published });
+      if (s.ok && !abortado) person.done();
 
       if (s.tokens) {
         const reporte = {
@@ -441,6 +475,9 @@ export function crearAtenderOpenclaw({
       await stopProgressPoll?.();
       await supervisor?.detener().catch(() => null);
       if (archivoMensaje) rmSync(archivoMensaje, { force: true });
+      try {
+        person?.close();
+      } catch {}
       // ack al final (con ack=false en la bandeja): si el puente se cae a mitad, el mensaje vuelve.
       await synerlink.confirmar(ids).catch((e) => log('no se pudo confirmar:', e.message));
       await synerlink.estado(idConversation, 'idle', null, []).catch(() => null);

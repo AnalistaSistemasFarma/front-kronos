@@ -583,6 +583,10 @@ export function cargarConfig(env = process.env) {
   const interimRaw = (env.HILOS_AVANCE_EN_CHAT ?? 'si').trim().toLowerCase(); // english-check-ignore: env var follows the HILOS_* contract
   if (interimRaw !== 'si' && interimRaw !== 'no') throw new ErrorConfig("HILOS_AVANCE_EN_CHAT solo admite 'si' o 'no'."); // english-check-ignore: env var follows the HILOS_* contract
 
+  // What the agent shares with the person who writes the turn (person-turn.mjs, 2026-12-28). On by default.
+  const personRaw = (env.HILOS_CONTEXTO_PERSONA ?? 'si').trim().toLowerCase(); // english-check-ignore: env var follows the HILOS_* contract
+  if (personRaw !== 'si' && personRaw !== 'no') throw new ErrorConfig("HILOS_CONTEXTO_PERSONA solo admite 'si' o 'no'."); // english-check-ignore: env var follows the HILOS_* contract
+
   for (const v of ['HILOS_REPOS_POR_PROYECTO', 'HILOS_GITHUB_TOKEN_ARCHIVO', 'HILOS_MEMORIA_DIR', 'HILOS_CONECTORES_POR_PROYECTO', 'HILOS_CONECTORES_SECRETOS', 'HILOS_GRAFOS_DIR']) {
     const r = (env[v] ?? '').trim();
     if (r && !path.isAbsolute(r)) throw new ErrorConfig(`${v} debe ser una ruta absoluta.`);
@@ -820,6 +824,7 @@ export function cargarConfig(env = process.env) {
     avisoProgresoMs,
     continuarAlAgotar: continuar === 'si',
     interimProgress: interimRaw === 'si',
+    personContext: personRaw === 'si',
     modelo,
     esfuerzo,
     presupuestoUsd: presupuesto && !sinTopeGasto ? Number(presupuesto) : null,
