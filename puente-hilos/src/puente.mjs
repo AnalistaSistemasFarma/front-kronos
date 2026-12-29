@@ -49,7 +49,7 @@ import { ColaHilos } from './cola.mjs';
 import { analizarComando, catalogoPlugins, encabezadoObjetivo, MAX_REVISIONES_OBJETIVO, SKILLS_CON_GIT, estadoObjetivoSesion, resolverComando, rutaTranscripcion, skillsDePlugins, textoObjetivo } from './comandos.mjs';
 import { combinarPerfil, prepararConectoresTurno, secretosConectores } from './conectores.mjs';
 import { ensureAgentSkillsPlugin, mergePluginDirs, prepareSkillScripts, scriptsSandbox, skillScriptsText, agentSkillSources, DEFAULT_EXCLUDED } from './chat-parity.mjs';
-import { borrarMcpAgente, perfilConAgente, prepararConectoresAgente, secretosConectoresAgente, servidoresAgente, textoConectoresAgente } from './conectores-agente.mjs';
+import { borrarMcpAgente, failedAgentConnectors, perfilConAgente, prepararConectoresAgente, secretosConectoresAgente, servidoresAgente, textoConectoresAgente } from './conectores-agente.mjs';
 import { guiaDesarrolloSegura } from './guia.mjs';
 import { esNegocio, perfilListo, textoPerfilNegocio } from './perfil-agente.mjs';
 import { prepararPruebasTurno, secretosPruebas, verificarSecretosPruebas } from './pruebas-kronos.mjs';
@@ -173,21 +173,27 @@ export function prepararCodigoTurno({ cfg, idProject, idConversation, rutas, lot
   }
   const worktrees = preparar({ repos: aMontar, rutas, idProject, idConversation, envGit }).map((w) => ({ ...w, dependencias: w.dependencias ?? estadoDependencias(w.worktree) }));
   const cacheNpm = rutaCacheNpm(cfg.hilosDir); // la crea prepararHomeCodigo
-  const permisos = terminal ? permisosTerminalCompleta({ repos: worktrees, pases: proyecto.pases, cwd: rutas.cwd }) : permisosCodigo({ repos: worktrees, autorizado, pases: proyecto.pases, cwd: rutas.cwd });
+  // Merge into testing (2026-12-17): authors and repos from the Mac-local mergeTesting block.
+  const mergeAuthors = vinculos.mergeTesting?.authors ?? [];
+  const mergeTurn = !terminal && vinculos.mergeTesting ? turnoAutorizado(lote, mergeAuthors).autorizado : false;
+  const mergeTesting = mergeTurn ? worktrees.filter((w) => vinculos.mergeTesting.repos.includes(w.nombre)) : [];
+  const strict = cfg.guardiaEstricta === true || process.env.HILOS_GUARDIA_ESTRICTA === 'si'; // english-check-ignore: legacy env var
+  const permisos = terminal ? permisosTerminalCompleta({ repos: worktrees, pases: proyecto.pases, cwd: rutas.cwd }) : permisosCodigo({ repos: worktrees, autorizado, pases: proyecto.pases, cwd: rutas.cwd, strict, mergeTesting });
   return {
     ...permisos,
+    mergeTesting: permisos.puedePasar ? [] : mergeTesting,
     autorizado,
     autores,
     worktrees,
     token,
     // Terminal completa: sin sandbox y con la casa real (llaves SSH), como el Orus principal.
-    sandbox: terminal ? { enabled: false } : sandboxCodigo({ worktrees, homeReal: cfg.home, homeCodigo, hilosDir: cfg.hilosDir, secretos: [cfg.githubTokenArchivo, ...secretosConectores(cfg), ...secretosPruebas(cfg), ...secretosConectoresAgente(cfg)], cacheNpm }),
+    sandbox: terminal ? { enabled: false } : sandboxCodigo({ worktrees, homeReal: cfg.home, homeCodigo, hilosDir: cfg.hilosDir, secretos: [cfg.githubTokenArchivo, ...secretosConectores(cfg), ...secretosPruebas(cfg), ...secretosConectoresAgente(cfg), ...(strict && cfg.conectoresAgente?.configDir ? [path.dirname(cfg.conectoresAgente.configDir)] : [])], cacheNpm }),
     entorno: terminal ? { ...entornoCodigo({ token, homeCodigo, cacheNpm }), HOME: cfg.home } : entornoCodigo({ token, homeCodigo, cacheNpm }),
-    hooks: hooksCodigo(),
+    hooks: hooksCodigo(process.execPath, { mergeTesting: permisos.puedePasar ? [] : mergeTesting, createBases: strict && !permisos.puedePasar && !terminal ? [...new Set(worktrees.map((w) => w.ramaPruebas))] : null }),
     disponibles,
     bajoDemanda: proyecto.bajoDemanda,
     bloque:
-      (worktrees.length ? textoCodigo({ worktrees, autorizado, puedePasar: permisos.puedePasar, autores, operadores: vinculos.operadores, equipo: conEquipo }) : '') +
+      (worktrees.length ? textoCodigo({ worktrees, autorizado, puedePasar: permisos.puedePasar, autores, operadores: vinculos.operadores, equipo: conEquipo, mergeTesting: permisos.puedePasar ? [] : mergeTesting, mergeAuthors }) : '') +
       (terminal && completo !== true ? `\n${textoTerminalCompleta({ autores })}` : '') +
       (proyecto.bajoDemanda ? `\n${textoIndiceRepos({ disponibles, montados: worktrees })}` : ''),
   };
@@ -471,7 +477,7 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
         } else if (codigo) {
           if (codigo.bajoDemanda) indiceRepos = codigo;
           log(
-            `conversación ${idConversation}: código ${codigo.worktrees.map((w) => `${w.nombre}@${w.rama}`).join(', ') || '(ningún repo montado)'}; pases ${codigo.puedePasar ? 'AUTORIZADOS' : 'no'}${codigo.terminalCompleta ? '; TERMINAL COMPLETA (sin sandbox)' : ''} (autores: ${codigo.autores.join(', ')}).`
+            `conversación ${idConversation}: código ${codigo.worktrees.map((w) => `${w.nombre}@${w.rama}`).join(', ') || '(ningún repo montado)'}; pases ${codigo.puedePasar ? 'AUTORIZADOS' : 'no'}${codigo.mergeTesting?.length ? `; merge to testing: ${codigo.mergeTesting.map((w) => w.nombre).join(', ')}` : ''}${codigo.terminalCompleta ? '; TERMINAL COMPLETA (sin sandbox)' : ''} (autores: ${codigo.autores.join(', ')}).`
           );
         }
       } catch (e) {
@@ -498,7 +504,7 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
       let scripts = null;
       if (skillsChat && !completo) {
         try {
-          scripts = prepareSkillScripts({ cfg, skillsRoots: [skillsChat.skillsRoot], bridgeDir: path.join(cfg.hilosDir, 'scripts-skill', `c${idConversation}`) });
+          scripts = prepareSkillScripts({ cfg, skillsRoots: [skillsChat.skillsRoot], workRoots: [rutas.trabajo], bridgeDir: path.join(cfg.hilosDir, 'scripts-skill', `c${idConversation}`) });
           if (scripts) scripts.sandbox = scriptsSandbox({ hilosDir: cfg.hilosDir, homeReal: cfg.home, secrets: [...secretosConectoresAgente(cfg), path.join(cfg.hilosDir, 'scripts-skill')] });
         } catch (e) {
           scripts = null;
@@ -645,6 +651,11 @@ export function crearPuente({ cfg, synerlink, estado, correr = correrTurno, conv
               return;
             }
             if (evento?.type === 'system' && evento.subtype === 'compact_boundary') compacted = true;
+            // Agent connectors that failed to connect at turn start: log them (names and status only).
+            if (delAgente?.servidores?.length) {
+              const caidos = failedAgentConnectors(evento, delAgente.servidores);
+              if (caidos.length) log(`conversación ${idConversation}: AVISO conectores del agente sin conexión al iniciar el turno: ${caidos.map((c) => `${c.name} (${c.status})`).join(', ')}.`);
+            }
             // Interim progress lines of the main thread (never a subagent's text).
             const mainText = mainThreadAssistantText(evento);
             if (mainText) void progress.offer(mainText);

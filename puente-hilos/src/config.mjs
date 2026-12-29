@@ -126,6 +126,7 @@
  *   HILOS_CONECTORES_AGENTE_PROYECTO    Carpeta de trabajo del bot (su vault): elige los MCP de proyecto.
  *   HILOS_CONECTORES_AGENTE_ENV         .env del bot para resolver ${VAR} (no se imprime).
  *   HILOS_CONECTORES_AGENTE_EXCLUIR     Servidores del agente que no entran (coma).
+ *   HILOS_CONECTORES_AGENTE_NEGAR       Extra mcp__ deny rules for project turns only; the chat keeps those tools (comma).
  *                                    Its chat `permissions.deny` mcp__<server>__<tool> rules are applied
  *                                    in the turn (--disallowedTools), so a single denied tool no longer
  *                                    needs the whole server excluded.
@@ -699,12 +700,22 @@ export function cargarConfig(env = process.env) {
         .split(',')
         .map((x) => x.trim())
         .filter(Boolean),
+      // Project-only denies (2026-11-30): tools the chat has but project members must not reach.
+      negar: (env.HILOS_CONECTORES_AGENTE_NEGAR ?? '') // english-check-ignore: legacy env var
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean),
       engramProyecto: (env.HILOS_CONECTORES_AGENTE_ENGRAM_PROYECTO ?? '').trim() || null,
       // Engram of the agent (2026-11-19): its binary and ITS OWN base, as in its chat (never another agent's).
       engramBin: rutaOpcional('HILOS_CONECTORES_AGENTE_ENGRAM_BIN'),
       engramDataDir: rutaOpcional('HILOS_CONECTORES_AGENTE_ENGRAM_DATA_DIR'),
       engramPort: (env.HILOS_CONECTORES_AGENTE_ENGRAM_PORT ?? '').trim() || null,
+      // HOME given to the agent stdio servers (conectores-agente.mjs withAgentHome). Default: the bridge user's home.
+      home: rutaOpcional('HILOS_CONECTORES_AGENTE_HOME'),
     };
+    for (const r of conectoresAgente.negar) {
+      if (!/^mcp__[A-Za-z0-9_-]+(__[A-Za-z0-9_*-]{1,128})?$/.test(r)) throw new ErrorConfig(`HILOS_CONECTORES_AGENTE_NEGAR: invalid rule ${r}.`);
+    }
     if (conectoresAgente.engramPort && !/^[0-9]{2,5}$/.test(conectoresAgente.engramPort)) throw new ErrorConfig('HILOS_CONECTORES_AGENTE_ENGRAM_PORT debe ser un número de puerto.');
     if (conectoresAgente.engramProyecto && !/^[A-Za-z0-9._-]{1,100}$/.test(conectoresAgente.engramProyecto)) {
       throw new ErrorConfig('HILOS_CONECTORES_AGENTE_ENGRAM_PROYECTO solo admite letras, números, punto, guion y guion bajo.');
@@ -752,6 +763,7 @@ export function cargarConfig(env = process.env) {
   //   HILOS_SKILLS_AGENTE_EXCLUIR   extra skills left out (comma)
   //   HILOS_SCRIPTS_SKILL           'si' (default) or 'no'
   //   HILOS_SCRIPTS_SKILL_INTERPRETES  absolute interpreters (comma); default: python3 and the bridge's node
+  //   HILOS_SCRIPTS_TRABAJO         'si' (default) or 'no': own scripts written in ./trabajo of the thread (same sandbox)
   //   HILOS_CONECTORES_AGENTE_ENGRAM_BIN / _ENGRAM_DATA_DIR / _ENGRAM_PORT  engram of the agent (its own base)
   let skillsAgente = null;
   let skillScripts = null;
@@ -778,7 +790,7 @@ export function cargarConfig(env = process.env) {
       const interpretes = lista('HILOS_SCRIPTS_SKILL_INTERPRETES');
       for (const i of interpretes) if (!path.isAbsolute(i) || /\s/.test(i)) throw new ErrorConfig('HILOS_SCRIPTS_SKILL_INTERPRETES: rutas absolutas sin espacios.');
       const porDefecto = ['/opt/homebrew/bin/python3', '/usr/local/bin/python3', '/usr/bin/python3'].filter((p) => existsSync(p)).slice(0, 1);
-      skillScripts = { enabled: true, interpreters: interpretes.length ? interpretes : [...porDefecto, process.execPath].filter((p) => !/\s/.test(p)) };
+      skillScripts = { enabled: true, ownScripts: siNo('HILOS_SCRIPTS_TRABAJO'), interpreters: interpretes.length ? interpretes : [...porDefecto, process.execPath].filter((p) => !/\s/.test(p)) };
     }
   }
 

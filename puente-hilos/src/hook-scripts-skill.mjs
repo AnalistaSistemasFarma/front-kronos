@@ -2,7 +2,7 @@
 /**
  * PreToolUse hook for skill scripts in project threads (chat-parity.mjs).
  *
- *   node hook-scripts-skill.mjs <config.json>   (config: { interpreters: [...], roots: [...] })
+ *   node hook-scripts-skill.mjs <config.json>   (config: { interpreters: [...], roots: [...], workRoots: [...] })
  *
  * Only judges Bash calls that start with one of the allowed interpreters: those must be exactly
  * «<interpreter> <script under a root> [plain args]» (checkScriptCommand) or they are denied.
@@ -26,7 +26,7 @@ export function decide(input, config, realpath = realpathSync) {
   // Interpreter-like commands (allowed paths or any python/node name) must pass the strict check.
   const looksLikeInterpreter = interpreters.includes(first) || /^(python[0-9.]*|node|nodejs)$/.test(base);
   if (!looksLikeInterpreter) return null;
-  const r = checkScriptCommand(command, { interpreters, roots: config?.roots ?? [], realpath });
+  const r = checkScriptCommand(command, { interpreters, roots: config?.roots ?? [], workRoots: config?.workRoots ?? [], cwd: input?.cwd ?? null, realpath });
   return r.ok ? null : deny(r.reason);
 }
 
