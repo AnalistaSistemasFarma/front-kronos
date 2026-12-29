@@ -11,7 +11,9 @@ export default function DashboardAdminGate({ children }: { children: ReactNode }
   const router = useRouter();
 
   useEffect(() => {
-    if (!loadingDashboardAdmin && !isDashboardAdmin) {
+    // The hub mounts this gate for a moment when /process opens from another screen. A replace
+    // there goes nowhere new and cancels the navigation the person has just started.
+    if (!loadingDashboardAdmin && !isDashboardAdmin && window.location.pathname.startsWith('/dashboard')) {
       router.replace(PROCESS_HUB_URL);
     }
   }, [loadingDashboardAdmin, isDashboardAdmin, router]);
