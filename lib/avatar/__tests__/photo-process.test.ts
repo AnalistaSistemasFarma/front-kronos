@@ -44,6 +44,31 @@ describe('buildAgentPhoto', () => {
     expect(bytes.includes('SecretCamera')).toBe(false);
   });
 
+  it('applies the camera orientation', async () => {
+    // Left half red, right half blue; orientation 6 = turn 90 degrees clockwise: red ends on top.
+    const blue = await solid(400, 800).png().toBuffer();
+    const source = await sharp({ create: { width: 800, height: 800, channels: 3, background: '#ff0000' } })
+      .composite([{ input: blue, left: 400, top: 0 }])
+      .withMetadata({ orientation: 6 })
+      .jpeg()
+      .toBuffer();
+    const { bytes } = await buildAgentPhoto(source);
+    const { data, info } = await sharp(bytes).raw().toBuffer({ resolveWithObject: true });
+    const at = (x: number, y: number) => [...data.subarray((y * info.width + x) * 3, (y * info.width + x) * 3 + 3)];
+    for (const x of [100, 400]) {
+      expect(at(x, 60)[0]).toBeGreaterThan(200);
+      expect(at(x, 450)[2]).toBeGreaterThan(at(x, 450)[0]);
+    }
+    expect((await sharp(bytes).metadata()).orientation).toBeUndefined();
+  });
+
+  it('accepts a photo of more than 10 MB', async () => {
+    const source = await noise(2100, 2100).png({ compressionLevel: 0 }).toBuffer();
+    expect(source.byteLength).toBeGreaterThan(10 * 1024 * 1024);
+    const { bytes } = await buildAgentPhoto(source);
+    expect(bytes.byteLength).toBeLessThanOrEqual(MAX_AVATAR_BYTES);
+  });
+
   it('paints transparency white', async () => {
     const source = await sharp({ create: { width: 200, height: 200, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer();
     const { bytes } = await buildAgentPhoto(source);

@@ -55,11 +55,14 @@ describe('which keys get the tool', () => {
     expect(await toolNames({ ...base, allowedTools: ['kronos_list_requests', AGENT_IMAGE_TOOL] })).not.toContain(AGENT_IMAGE_TOOL);
   });
 
-  it('file keys: restricted with agentCode and historic unrestricted ones; not the approval-only key', async () => {
+  it('file keys: only with agentCode, unrestricted ones too; not the approval-only key', async () => {
     const key = (over: Record<string, unknown>) => resolveScope('k'.repeat(40), [{ key: 'k'.repeat(40), agent: 'nova', role: 'reader', companyIds: [8], ...over } as never])!;
     expect(key({ agentCode: 'nova', allowedTools: ['kronos_list_requests'] }).allowedTools).toContain(AGENT_IMAGE_TOOL);
     expect(key({ agentCode: 'nova', allowedTools: ['chat_approval_check'] }).allowedTools).toEqual(['chat_approval_check']);
-    expect(await toolNames(key({}))).toContain(AGENT_IMAGE_TOOL);
+    // The name of a key does not identify an agent.
+    expect(await toolNames(key({}))).not.toContain(AGENT_IMAGE_TOOL);
+    expect(await toolNames(key({ agentCode: '  ' }))).not.toContain(AGENT_IMAGE_TOOL);
+    expect(await toolNames(key({ agentCode: 'nova' }))).toContain(AGENT_IMAGE_TOOL);
   });
 
   it('the switch turns the default off; an explicit grant is kept and never duplicated', async () => {
@@ -67,7 +70,7 @@ describe('which keys get the tool', () => {
     expect(withDefaultAgentImageTool(['a'], 'nova', off)).toEqual(['a']);
     expect(withDefaultAgentImageTool([AGENT_IMAGE_TOOL], 'nova', {} as NodeJS.ProcessEnv)).toEqual([AGENT_IMAGE_TOOL]);
     process.env.MCP_AGENT_IMAGE_TOOL_DEFAULT = 'off';
-    expect(await toolNames(base)).not.toContain(AGENT_IMAGE_TOOL);
+    expect(await toolNames({ ...base, agentCode: 'nova' })).not.toContain(AGENT_IMAGE_TOOL);
     expect(KNOWN_TOOLS.has(AGENT_IMAGE_TOOL)).toBe(true);
   });
 });
@@ -120,7 +123,23 @@ describe('the tool', () => {
     const result = await client.callTool({ name: AGENT_IMAGE_TOOL, arguments: { ...args, agent: 'atlas' } });
     expect(request).toHaveBeenCalledWith('nova', args);
     expect(result).toMatchObject({ isError: true, content: [{ text: 'Rechazado: Solo un administrador…' }] });
-    expect(log).toHaveBeenCalledWith(expect.objectContaining({ tool: AGENT_IMAGE_TOOL, outcome: 'denied', params: args }));
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ tool: AGENT_IMAGE_TOOL, outcome: 'denied', error: 'refused' }));
+  });
+
+  it('keeps the file name out of the log, also when the answer mentions it', async () => {
+    const request = vi.fn(async () => ({ kind: 'denied' as const, message: 'No hay una imagen llamada "private name.png".' }));
+    const { client, log } = await connect(request);
+    await client.callTool({ name: AGENT_IMAGE_TOOL, arguments: { ...args, file_name: 'private name.png' } });
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ params: { ...args, named_file: true } }));
+    expect(JSON.stringify(log.mock.calls)).not.toContain('private name');
+  });
+
+  it('explains when a generated image is available in a project', async () => {
+    const { client } = await connect(vi.fn());
+    const [tool] = (await client.listTools()).tools;
+    const fileName = (tool.inputSchema.properties as Record<string, { description: string }>).file_name.description;
+    expect(tool.description).toMatch(/En un proyecto.*cuando la persona escriba de nuevo/);
+    expect(fileName).toMatch(/Obligatorio si la imagen la generó usted.*siguiente mensaje de la persona/);
   });
 
   it('a drawing needs its name; an unknown one never leaves the MCP', async () => {

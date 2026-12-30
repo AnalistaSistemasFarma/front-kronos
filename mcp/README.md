@@ -456,15 +456,24 @@ An agent changes **its own** profile image when a person asks for it in the mess
 | Argument | Meaning |
 |---|---|
 | `conversation_id`, `message_id` | The message being served. The app reads who wrote it. |
-| `action` | `photo` (an image already attached in the conversation), `figure` (a drawn head), `remove_photo`. |
-| `file_name` | `photo`: exact name. Without it, the newest image of the last 24 hours. |
+| `action` | `photo` (an image of this conversation), `figure` (a drawn head), `remove_photo`. |
+| `file_name` | `photo`: exact name, for an image the agent generated or one of an earlier message. Without it, only the image of the message being served, or one the agent sent after it. |
 | `figure` | `figure`: id of the head (`src/agentImageFigures.ts`). |
 
 - **Rule**: only an administrator, the agent's owner or the person it is assigned to. The MCP decides nothing:
   it calls `POST /api/chat/agent/profile-image` in the app, which applies `findManagedAgent`.
+- **Message**: the last one that a person wrote to this agent, at most 75 minutes old (the longest turn is 60). A second
+  message of the same person does not matter; one of anyone else does, and the person must ask again. Each message
+  authorises one change. Messages that the app inserts do not authorise a change. In projects and groups the author must
+  still be a member.
+- **Images generated in a project**: the bridge publishes the files after the turn, so the image is available on the
+  next message of the person, by `file_name`.
+- **Limits**: 2 photos at a time per app process and 10 attempts in 10 minutes per agent.
 - **Requires** `CHAT_MCP_APP_URL` and `CHAT_MCP_NOTIFY_SECRET` in the MCP, and the same secret in the app (the
   push of `chat_enviar_mensaje_usuario` already uses them). Without them the tool says that it is not configured.
-- **Keys** (`withDefaultAgentImageTool` in `src/auth.ts`): every key with an `agentCode`, read-only ones too. It
+- **Keys** (`withDefaultAgentImageTool` in `src/auth.ts`): every key with an `agentCode`, read-only ones too. A key
+  without it never gets the tool, not even an unrestricted one. It
   adds this one tool and no other write. `MCP_AGENT_IMAGE_TOOL_DEFAULT=off` removes the default; then only file
   keys that list it get it (it has no row in `api_permission`).
-- **Audit**: `user_audit_log` (`AGENT_IMAGE_UPDATE`) in the app and the JSONL log of the MCP.
+- **Audit**: `user_audit_log` in the app (`AGENT_IMAGE_UPDATE`, in the same transaction as the change, and
+  `AGENT_IMAGE_REFUSED`) and the JSONL log of the MCP, without file names.

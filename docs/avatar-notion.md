@@ -47,11 +47,13 @@ En los asistentes aplica lo siguiente (desde el 2026-10-08 su cabeza también pu
 
 La persona se lo pide en el chat y el asistente usa la herramienta `agent_profile_image` del MCP:
 
-- `photo`: una imagen ya adjunta en la conversación, enviada por esa persona o por el mismo asistente. El servidor la deja en JPG de 512 × 512, sin metadatos.
+- `photo`: una imagen de la conversación, enviada por esa persona o por el mismo asistente. Sin nombre de archivo, solo sirve la imagen del mensaje que atiende o la que el asistente envió después. En un proyecto, una imagen generada queda disponible con el siguiente mensaje de la persona, por su nombre. El servidor la deja en JPG de 512 × 512, sin metadatos.
 - `figure`: una cabeza-figura del catálogo. Conserva la cara y los colores del dibujo actual.
-- `remove_photo`: quita la foto y vuelve el dibujo.
+- `remove_photo`: quita la foto y vuelve el dibujo, si existe.
 
-El MCP no decide permisos: llama a `POST /api/chat/agent/profile-image` y la app lee quién escribió el mensaje y aplica `findManagedAgent`, la misma regla del Perfil (`lib/avatar/agent-request.ts`). Cada cambio queda en `user_audit_log` con la acción `AGENT_IMAGE_UPDATE`. Detalle de la herramienta en `mcp/README.md`.
+El mensaje debe ser el último que la persona escribió a ese asistente y tener menos de 75 minutos. Cada mensaje autoriza un solo cambio.
+
+El MCP no decide permisos: llama a `POST /api/chat/agent/profile-image` y la app lee quién escribió el mensaje y aplica `findManagedAgent`, la misma regla del Perfil (`lib/avatar/agent-request.ts`). Cada cambio queda en `user_audit_log` con la acción `AGENT_IMAGE_UPDATE`, y cada rechazo con `AGENT_IMAGE_REFUSED`. Detalle de la herramienta en `mcp/README.md`.
 
 ## Cabezas-figura para los asistentes (2026-10-08)
 

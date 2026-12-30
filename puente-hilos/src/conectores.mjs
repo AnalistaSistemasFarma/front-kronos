@@ -51,6 +51,8 @@ export const HERRAMIENTAS_ESCRITURA = [
   'kronos_categorize_case', 'kronos_categorize_request', 'kronos_create_request', 'kronos_add_note', 'kronos_resolve_task', 'kronos_log_agent_decision',
   'kronos_upload_attachment', 'kronos_delete_attachment', 'kronos_set_request_fields', 'kronos_request_ia_access',
   'correo_proponer_respuesta', 'correo_crear_solicitud_desde_hilo', 'correo_agregar_nota',
+  // An agent changes its image with its own key, never with the key of a shared project connector.
+  'agent_profile_image',
 ];
 const PREFIJOS_ESCRITURA = ['proyecto_proponer_', 'sapsend_create', 'sapsend_update', 'sapsend_delete'];
 

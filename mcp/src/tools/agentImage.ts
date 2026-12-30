@@ -14,16 +14,18 @@ import { z } from 'zod';
 import { AGENT_IMAGE_FIGURES } from '../agentImageFigures.js';
 import type { AuditLogger } from '../audit.js';
 import { AGENT_IMAGE_TOOL, agentImageToolDefaultOn, type AuthScope } from '../auth.js';
-import { codigoAgente } from '../proyectos/nucleo.js';
 import { loadNotifyConfig } from './agentMessage.js';
 
 /** The app downloads the attachment and processes it before it answers. */
 const TIMEOUT_MS = 60_000;
 
-/** Restricted keys: listed (explicitly or by default) and with agentCode. Unrestricted file keys: by the switch. */
+/** The agent of the key. Only its agentCode counts: the name of a key does not identify an agent. */
+const ownCode = (scope: AuthScope): string => (scope.agentCode ?? '').trim().toLowerCase();
+
+/** Every key needs an agentCode. Restricted keys: also listed (explicitly or by default). Unrestricted ones: by the switch. */
 export function agentImageToolEnabled(scope: AuthScope, env: NodeJS.ProcessEnv = process.env): boolean {
-  if (scope.allowedTools) return scope.allowedTools.includes(AGENT_IMAGE_TOOL) && Boolean(scope.agentCode);
-  return agentImageToolDefaultOn(env) && Boolean(codigoAgente(scope));
+  if (!ownCode(scope)) return false;
+  return scope.allowedTools ? scope.allowedTools.includes(AGENT_IMAGE_TOOL) : agentImageToolDefaultOn(env);
 }
 
 export interface AgentImageArgs {
@@ -80,28 +82,35 @@ export function registerAgentImageTool(server: McpServer, ctx: Ctx): void {
   if (!agentImageToolEnabled(ctx.scope)) return;
   server.tool(
     AGENT_IMAGE_TOOL,
-    'ESCRITURA acotada. Cambia SU PROPIA imagen de perfil en SynerLink, solo cuando la persona se lo pide en el mensaje que atiende. photo: usa una imagen ya adjunta en esta conversación por esa persona o por usted (si la generó, envíela primero con su respuesta). figure: elige un dibujo del catálogo. remove_photo: quita la foto y vuelve el dibujo. Solo lo autoriza un administrador, su responsable o la persona a la que usted está asignado.',
+    'ESCRITURA acotada. Cambia SU PROPIA imagen de perfil en SynerLink, solo cuando la persona se lo pide en el mensaje que atiende. photo: usa una imagen de esta conversación, enviada por esa persona o por usted. Si usted generó la imagen, indique siempre file_name. En un proyecto, sus archivos se publican al terminar el turno: entregue la imagen con su respuesta y cámbiela cuando la persona escriba de nuevo, con el nombre del archivo. Diga siempre qué imagen quedó. figure: elige un dibujo del catálogo. remove_photo: quita la foto subida. Cada mensaje de la persona autoriza un solo cambio, y debe ser el último que usted recibió. Solo lo autoriza un administrador, su responsable o la persona a la que usted está asignado.',
     {
       conversation_id: z.number().int().positive().describe('conversation_id del mensaje que está atendiendo.'),
       message_id: z.number().int().positive().describe('message_id del mensaje que está atendiendo.'),
       action: z.enum(['photo', 'figure', 'remove_photo']).describe('Qué hacer con su imagen.'),
-      file_name: z.string().trim().min(1).max(400).optional().describe('photo: nombre exacto del adjunto. Sin él, la imagen más reciente de las últimas 24 horas.'),
+      file_name: z.string().trim().min(1).max(400).optional().describe('photo: nombre exacto del archivo. Obligatorio si la imagen la generó usted o si está en un mensaje anterior. Sin él, solo se usa la imagen adjunta al mensaje que atiende o la que usted envió después. En un proyecto, una imagen generada queda disponible con el siguiente mensaje de la persona.'),
       figure: z.enum(AGENT_IMAGE_FIGURES).optional().describe('figure: dibujo elegido.'),
     },
     async (args) => {
       const outcome: AgentImageOutcome =
         args.action === 'figure' && !args.figure
           ? { kind: 'denied', message: 'Falta el dibujo. Indique figure.' }
-          : await (ctx.request ?? requestAgentImage)(codigoAgente(ctx.scope), args);
+          : await (ctx.request ?? requestAgentImage)(ownCode(ctx.scope), args);
       ctx.audit.log({
         ts: new Date().toISOString(),
         agent: ctx.scope.agent,
         role: ctx.scope.role,
         companyIds: ctx.scope.companyIds,
         tool: AGENT_IMAGE_TOOL,
-        params: { ...args },
+        // Never the file name, neither here nor inside the text of the app (which goes to the agent).
+        params: {
+          conversation_id: args.conversation_id,
+          message_id: args.message_id,
+          action: args.action,
+          ...(args.figure ? { figure: args.figure } : {}),
+          named_file: Boolean(args.file_name),
+        },
         outcome: outcome.kind,
-        ...(outcome.kind === 'ok' ? {} : { error: outcome.message }),
+        ...(outcome.kind === 'ok' ? {} : { error: outcome.kind === 'denied' ? 'refused' : 'not confirmed' }),
       });
       return {
         content: [{ type: 'text' as const, text: outcome.kind === 'denied' ? `Rechazado: ${outcome.message}` : outcome.message }],
