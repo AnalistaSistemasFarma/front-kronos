@@ -1,6 +1,6 @@
 import 'server-only';
 import { getPool, sql } from '../mssqlPool';
-import { collectReadings, countFailure, finishWithProblem, readingMessage, type TaskMessage } from '../legalizations/readingTask';
+import { collectReadings, countFailure, finishWithProblem, isReadingTask, readingMessage, type TaskMessage } from '../legalizations/readingTask';
 import { orionInternalTaskSql } from '../orion/internalTasks';
 import { alertPayload, dispatchMessage, reasonText } from './message';
 import type {
@@ -449,7 +449,10 @@ async function ownMessage({ id: idDispatch, resend }: { id: number; resend: bool
     return found && { ...found, id_conversation: await ensureConversation(tx, found) };
   });
   if (!info) return null;
+  let reading = false;
   try {
+    reading = await isReadingTask(info.id_task);
+    if (!reading) return null;
     const message = await readingMessage({
       idDispatch: info.id_dispatch,
       idRequest: info.id_request_general,
@@ -462,7 +465,9 @@ async function ownMessage({ id: idDispatch, resend }: { id: number; resend: bool
     // A problem of this task must not stop the tasks of the other agents.
     console.error(`[agent-dispatch] could not prepare the message of dispatch ${idDispatch}:`, error);
     if (resend) return null; // The usual reminder is enough: the first message has the files.
-    if (countFailure(Number(idDispatch))) await finishWithProblem(info.id_request_general, info.id_task_request, 'SAP no respondió al preparar la lectura.');
+    const stop = countFailure(Number(idDispatch));
+    if (stop && !reading) return null; // Not confirmed as a reading: it is sent as usual and nobody closes it here.
+    if (stop) await finishWithProblem(info.id_request_general, info.id_task_request, 'SAP no respondió al preparar la lectura.');
     await (await getPool()).request().input('id', sql.BigInt, idDispatch)
       .query('UPDATE dbo.agent_task_dispatch SET next_attempt_at = DATEADD(MINUTE, 1, SYSUTCDATETIME()) WHERE id_dispatch = @id AND closed_at IS NULL');
     return 'skip';
