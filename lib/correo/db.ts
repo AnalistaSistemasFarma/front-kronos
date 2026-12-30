@@ -465,14 +465,14 @@ export async function forgetMail(db: CorreoDb, idLink: number, internetMessageId
 }
 
 /** Active threads linked to one request, with their owner (whose mailbox holds them). */
-export async function threadLinksOfRequest(db: CorreoDb, idRequest: number): Promise<Array<{ idLink: number; idUser: string; conversationId: string; idRequest: number }>> {
+export async function threadLinksOfRequest(db: CorreoDb, idRequest: number): Promise<Array<{ idLink: number; idUser: string; mailbox: string; conversationId: string; idRequest: number }>> {
   const rows = await db.emailThreadLink.findMany({
     where: { id_request: idRequest, estado: 'ACTIVO' },
     orderBy: { id: 'asc' },
     take: 50,
-    select: { id: true, id_user: true, conversation_id: true },
+    select: { id: true, id_user: true, mailbox: true, conversation_id: true },
   });
-  return rows.map((r) => ({ idLink: r.id, idUser: r.id_user, conversationId: r.conversation_id, idRequest }));
+  return rows.map((r) => ({ idLink: r.id, idUser: r.id_user, mailbox: r.mailbox, conversationId: r.conversation_id, idRequest }));
 }
 
 /** Hilos activos, los menos recientes primero (para la tarea de fondo). */
