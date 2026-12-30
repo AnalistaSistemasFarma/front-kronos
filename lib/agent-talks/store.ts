@@ -148,6 +148,7 @@ export async function createQuestion({ ask, from, to, person, refusal }: AskInpu
     const known = await request().input('from', sql.Int, from).input('key', sql.VarChar(64), ask.key)
       .query(`SELECT ${RESULT}, r.question_hash AS hash FROM dbo.agent_talk_request r WHERE r.id_from = @from AND r.request_key = @key;`);
     if (known.recordset[0]) {
+      // eslint-disable-next-line security/detect-possible-timing-attacks -- a public digest of the text, not a secret
       if (known.recordset[0].hash !== hash) throw new TalkError('Esa clave ya se usó con otra pregunta.', 409);
       return toResult(known.recordset[0]);
     }
@@ -393,6 +394,7 @@ export async function decideCard(email: string, idCard: number, hash: string, ch
     const card = r.recordset[0];
     if (card.owner !== actor) throw missing;
     if (!card.is_open) throw new TalkError('Esta autorización ya se decidió o venció.', 409);
+    // eslint-disable-next-line security/detect-possible-timing-attacks -- a public digest of the text, not a secret
     if (cardHash(idCard, await questionsOf(request, idCard)) !== hash) throw new TalkError('Llegaron más preguntas. Revíselas y decida de nuevo.', 409);
     const { general, pair, now } = await permissionsOf(request, card.id_from, card.id_to);
     const closed = settings.protectedAgents.includes(String(card.to_code).toLowerCase());

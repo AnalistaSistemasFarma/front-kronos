@@ -16,7 +16,10 @@ const ALWAYS: readonly RegExp[] = [
 ];
 /** Words with a normal business use: refused only near a person. */
 const NEAR_PERSON = /\b(?:nominas?|bonificaci(?:on|ones)|bonos?|comision(?:es)?|compensaci(?:on|ones)|liquidaci(?:on|ones)|embargos?|deducci(?:on|ones)|sancion(?:es)?|diagnosticos?|cuentas?\s+(?:bancarias?|de\s+ahorros)|payroll|bank\s+accounts?)\b/g;
-const PERSON = /\b(?:emplead[oa]s?|trabajador(?:es|as?)?|colaborador(?:es|as?)?|funcionari[oa]s?|persona(?:s|l)?|emplo(?:yee|yees)|jefes?|gerentes?|director(?:es|as?)?|vendedor(?:es|as?)?|analistas?|cuanto\s+(?:le|se\s+le)|(?:cada|de)\s+(?:uno|quien|el|ella|ellos))\b/;
+/** Starts of the words for a person. */
+const PEOPLE = /^(?:emplead|trabajador|colaborador|funcionari|persona|employee|jefe|gerente|director|vendedor|analista)/;
+const ABOUT_ONE = /\bcuanto (?:le|se le)\b|\b(?:cada|de) (?:uno|quien|el|ella|ellos)\b/;
+const namesPeople = (text: string) => ABOUT_ONE.test(text.replace(/\s+/g, ' ')) || (text.match(/[a-z]+/g) ?? []).some((word) => PEOPLE.test(word));
 /** Two capitalized words after "de", "a" or "para": it looks like the name of a person. */
 const NAME = /\b(?:de|del|a|para)\s+(?:\p{Lu}\p{Ll}+)\s+(?:\p{Lu}\p{Ll}+)/u;
 const WINDOW = 120;
@@ -29,6 +32,6 @@ export function hasPersonalData(raw: string): boolean {
   return [...text.matchAll(NEAR_PERSON)].some((m) => {
     const from = Math.max(0, m.index - WINDOW);
     const to = m.index + m[0].length + WINDOW;
-    return PERSON.test(text.slice(from, to)) || NAME.test(original.slice(from, to));
+    return namesPeople(text.slice(from, to)) || NAME.test(original.slice(from, to));
   });
 }
