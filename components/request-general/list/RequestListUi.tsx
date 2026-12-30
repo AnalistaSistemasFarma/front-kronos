@@ -39,11 +39,17 @@ export function RequestsHeader({
   return (
     <header className={ps.header}>
       <div style={{ minWidth: 0 }}>
-        <nav className={styles.crumbs} aria-label='Ruta'>
+        <nav className={`${styles.crumbs} ${styles.crumbBar}`} aria-label='Ruta'>
           {crumbs.map((c, i) => (
             <span key={c.title} className={styles.crumbs}>
-              {i > 0 ? <IconChevronRight size={14} aria-hidden /> : null}
-              {c.href ? <Link href={c.href}>{c.title}</Link> : <span>{c.title}</span>}
+              {i > 0 ? <IconChevronRight size={14} aria-hidden className={styles.crumbSeparator} /> : null}
+              {c.href ? (
+                <Link href={c.href}>{c.title}</Link>
+              ) : (
+                <span className={styles.crumbCurrent} aria-current='page'>
+                  {c.title}
+                </span>
+              )}
             </span>
           ))}
         </nav>
@@ -51,7 +57,7 @@ export function RequestsHeader({
           <span className={styles.titleIcon} aria-hidden>
             <IconFileDescription size={24} stroke={2} />
           </span>
-          <h1 className={ps.largeTitle} style={{ margin: 0 }}>
+          <h1 className={`${ps.largeTitle} ${styles.headerTitle}`} style={{ margin: 0 }}>
             {title}
           </h1>
         </div>
@@ -180,7 +186,7 @@ export function FilterPanel({
   children: ReactNode;
 }) {
   return (
-    <div className={ps.card} style={{ marginTop: 24 }}>
+    <div className={`${ps.card} ${styles.filterCard}`}>
       <button
         type='button'
         className={styles.filterHead}
@@ -233,3 +239,7 @@ export function RequestProgressBar({
     </div>
   );
 }
+
+/** Classes of the «Lista de solicitudes» card: same corners as the filters panel, compact on phones. */
+export const LIST_CARD_CLASS = `overflow-hidden ${styles.listCard}`;
+export const LIST_TITLE_CLASS = `flex items-center gap-2 ${styles.listTitle}`;

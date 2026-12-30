@@ -30,6 +30,8 @@ import {
   RequestProgressBar,
   RequestsHeader,
   RequestsPage,
+  LIST_CARD_CLASS,
+  LIST_TITLE_CLASS,
 } from '../../../../../components/request-general/list/RequestListUi';
 import { RequestListFilters } from '../../../../../components/request-general/list/RequestListFilters';
 import {
@@ -581,11 +583,11 @@ function RequestGeneralPage() {
         </Alert>
       )}
 
-      <Card shadow='sm' radius='md' withBorder className='overflow-hidden'>
+      <Card shadow='sm' withBorder className={LIST_CARD_CLASS}>
         <LoadingOverlay visible={loading} />
 
         <Group justify='space-between' align='center' mb='xs' wrap='wrap'>
-          <Title order={3} className='flex items-center gap-2'>
+          <Title order={3} className={LIST_TITLE_CLASS}>
             <IconFileDescription size={20} />
             Lista de Solicitudes
           </Title>
