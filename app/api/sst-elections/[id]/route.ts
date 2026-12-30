@@ -39,7 +39,7 @@ export async function GET(_req: Request, { params }: Ctx) {
   }
 }
 
-/** PATCH: { action: 'open' | 'close' } or the election fields. */
+/** PATCH: { action: 'nominations' | 'open' | 'close' } or the election fields. */
 export async function PATCH(req: Request, { params }: Ctx) {
   const s = await electionsSession();
   if (s instanceof NextResponse) return s;
@@ -51,13 +51,15 @@ export async function PATCH(req: Request, { params }: Ctx) {
     return await withMssqlPool(async (pool) => {
       const e = await ownedElection(pool, s, id);
       if (e instanceof NextResponse) return e;
-      if (body.action === 'open' || body.action === 'close') {
-        const ok = await changeStatus(pool, id, body.action === 'open' ? 'open' : 'closed');
+      if (body.action === 'nominations' || body.action === 'open' || body.action === 'close') {
+        const ok = await changeStatus(pool, id, body.action === 'close' ? 'closed' : body.action);
         if (!ok) {
           const msg =
-            body.action === 'open'
-              ? 'Para abrir la votación la elección debe estar en preparación, con candidatos y votantes cargados.'
-              : 'Solo se puede cerrar una votación abierta.';
+            body.action === 'nominations'
+              ? 'Para abrir las postulaciones la elección debe estar en preparación y con el listado de votantes cargado.'
+              : body.action === 'open'
+                ? 'Para abrir la votación la elección debe estar en preparación o en postulaciones, con candidatos y votantes cargados.'
+                : 'Solo se puede cerrar una votación abierta.';
           return NextResponse.json({ error: msg }, { status: 409 });
         }
         return NextResponse.json({ election: await getElection(pool, id) });

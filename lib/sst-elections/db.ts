@@ -1,7 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import type sqlTypes from 'mssql';
 import { sql } from '../mssqlPool';
-import type { CommitteeKey, ElectionStatus } from './constants';
+import type { CommitteeKey, ElectionStatus, NominationKind, NominationReview } from './constants';
 import type { VoterRow } from './voters';
 
 /**
@@ -12,10 +12,13 @@ import type { VoterRow } from './voters';
 type Pool = sqlTypes.ConnectionPool;
 
 export class ElectionsUnavailableError extends Error {
-  constructor() {
-    super('El módulo de elecciones aún no está instalado en esta base.');
+  constructor(message = 'El módulo de elecciones aún no está instalado en esta base.') {
+    super(message);
   }
 }
+
+/** The nominations stage needs its own script (prisma/manual/2026-12-22-sst-election-nominations-*.sql). */
+const NOMINATIONS_MISSING = 'Las postulaciones aún no están instaladas en esta base. TI debe correr el script de postulaciones.';
 
 function isMissingObject(err: unknown): boolean {
   const n = (err as { number?: number } | null)?.number;
@@ -128,7 +131,7 @@ export async function listElections(pool: Pool, companyIds: number[]): Promise<E
       .input('ids', sql.NVarChar(sql.MAX), JSON.stringify(companyIds))
       .query<RawElection>(`${ELECTION_SELECT}
         WHERE e.id_company IN (SELECT CAST([value] AS INT) FROM OPENJSON(@ids))
-        ORDER BY CASE e.status WHEN 'open' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END, e.created_at DESC`);
+        ORDER BY CASE e.status WHEN 'open' THEN 0 WHEN 'nominations' THEN 1 WHEN 'draft' THEN 2 ELSE 3 END, e.created_at DESC`);
     return r.recordset.map(mapElection);
   });
 }
@@ -190,7 +193,7 @@ export async function createElection(pool: Pool, input: ElectionInput, createdBy
   });
 }
 
-/** Updates the data of an election. Committee and seats only while it is being prepared. */
+/** Updates the data of an election. Committee and seats only before the vote opens. */
 export async function updateElection(pool: Pool, id: number, input: Omit<ElectionInput, 'companyId'>): Promise<boolean> {
   return guard(async () => {
     const r = await pool
@@ -205,8 +208,8 @@ export async function updateElection(pool: Pool, id: number, input: Omit<Electio
       .input('closes', sql.DateTime2, input.closesAt)
       .query(`
         UPDATE sst_election SET
-          committee_key = CASE WHEN status = 'draft' THEN @committee ELSE committee_key END,
-          seats = CASE WHEN status = 'draft' THEN @seats ELSE seats END,
+          committee_key = CASE WHEN status IN ('draft', 'nominations') THEN @committee ELSE committee_key END,
+          seats = CASE WHEN status IN ('draft', 'nominations') THEN @seats ELSE seats END,
           title = @title, description = @description, period_label = @period,
           opens_at = @opens, closes_at = @closes, updated_at = SYSUTCDATETIME()
         WHERE id = @id AND status <> 'closed'`);
@@ -214,23 +217,36 @@ export async function updateElection(pool: Pool, id: number, input: Omit<Electio
   });
 }
 
-/** draft → open (needs candidates and voters) and open → closed. Returns false when the move is not allowed. */
-export async function changeStatus(pool: Pool, id: number, to: 'open' | 'closed'): Promise<boolean> {
+const STATUS_MOVES: Record<'nominations' | 'open' | 'closed', string> = {
+  // draft → nominations: workers identify against the list, so it must be loaded.
+  nominations: `UPDATE e SET status = 'nominations', updated_at = SYSUTCDATETIME()
+    FROM sst_election e
+    WHERE e.id = @id AND e.status = 'draft'
+      AND EXISTS (SELECT 1 FROM sst_election_voter v WHERE v.id_election = e.id)`,
+  // draft or nominations → open: needs candidates and voters.
+  open: `UPDATE e SET status = 'open', opened_at = SYSUTCDATETIME(), updated_at = SYSUTCDATETIME()
+    FROM sst_election e
+    WHERE e.id = @id AND e.status IN ('draft', 'nominations')
+      AND EXISTS (SELECT 1 FROM sst_election_candidate c WHERE c.id_election = e.id)
+      AND EXISTS (SELECT 1 FROM sst_election_voter v WHERE v.id_election = e.id)`,
+  closed: `UPDATE sst_election SET status = 'closed', closed_at = SYSUTCDATETIME(), updated_at = SYSUTCDATETIME()
+    WHERE id = @id AND status = 'open'`,
+};
+
+/**
+ * draft → nominations (needs voters), draft/nominations → open (needs candidates and voters) and
+ * open → closed. Returns false when the move is not allowed.
+ */
+export async function changeStatus(pool: Pool, id: number, to: 'nominations' | 'open' | 'closed'): Promise<boolean> {
   return guard(async () => {
-    const r = await pool
-      .request()
-      .input('id', sql.Int, id)
-      .query(
-        to === 'open'
-          ? `UPDATE e SET status = 'open', opened_at = SYSUTCDATETIME(), updated_at = SYSUTCDATETIME()
-             FROM sst_election e
-             WHERE e.id = @id AND e.status = 'draft'
-               AND EXISTS (SELECT 1 FROM sst_election_candidate c WHERE c.id_election = e.id)
-               AND EXISTS (SELECT 1 FROM sst_election_voter v WHERE v.id_election = e.id)`
-          : `UPDATE sst_election SET status = 'closed', closed_at = SYSUTCDATETIME(), updated_at = SYSUTCDATETIME()
-             WHERE id = @id AND status = 'open'`
-      );
-    return r.rowsAffected[0] === 1;
+    try {
+      const r = await pool.request().input('id', sql.Int, id).query(STATUS_MOVES[to]);
+      return r.rowsAffected[0] === 1;
+    } catch (err) {
+      // CHECK constraint still without 'nominations': the nominations script was not run.
+      if ((err as { number?: number } | null)?.number === 547 && to === 'nominations') throw new ElectionsUnavailableError(NOMINATIONS_MISSING);
+      throw err;
+    }
   });
 }
 
@@ -246,6 +262,8 @@ export async function deleteDraftElection(pool: Pool, id: number): Promise<boole
         return false;
       }
       await tx.request().input('id', sql.Int, id).query(`
+        IF OBJECT_ID(N'dbo.sst_election_nomination', N'U') IS NOT NULL
+          DELETE FROM sst_election_nomination WHERE id_election = @id;
         DELETE FROM sst_election_voter WHERE id_election = @id;
         DELETE FROM sst_election_candidate WHERE id_election = @id;
         DELETE FROM sst_election WHERE id = @id;`);
@@ -304,7 +322,7 @@ export async function listCandidates(pool: Pool, electionId: number): Promise<Ca
   });
 }
 
-/** Adds a candidate while the election is being prepared. null when it is no longer a draft. */
+/** Adds a candidate before the vote opens. null when the vote is already open or closed. */
 export async function addCandidate(pool: Pool, electionId: number, input: CandidateInput, photo: { bytes: Buffer; type: string } | null): Promise<number | null> {
   return guard(async () => {
     const r = await pool
@@ -321,12 +339,12 @@ export async function addCandidate(pool: Pool, electionId: number, input: Candid
         OUTPUT INSERTED.id
         SELECT @id, @name, @area, @position, @proposal, @photo, @photoType,
                ISNULL((SELECT MAX(display_order) FROM sst_election_candidate WHERE id_election = @id), 0) + 1
-        WHERE EXISTS (SELECT 1 FROM sst_election WHERE id = @id AND status = 'draft')`);
+        WHERE EXISTS (SELECT 1 FROM sst_election WHERE id = @id AND status IN ('draft', 'nominations'))`);
     return r.recordset[0]?.id ?? null;
   });
 }
 
-/** Updates a candidate of a draft election. photo: undefined keeps it, null removes it. */
+/** Updates a candidate before the vote opens. photo: undefined keeps it, null removes it. */
 export async function updateCandidate(
   pool: Pool,
   electionId: number,
@@ -352,7 +370,7 @@ export async function updateCandidate(
           photo_type = CASE WHEN @keepPhoto = 1 THEN c.photo_type ELSE @photoType END
         FROM sst_election_candidate c
         INNER JOIN sst_election e ON e.id = c.id_election
-        WHERE c.id = @cid AND c.id_election = @id AND e.status = 'draft'`);
+        WHERE c.id = @cid AND c.id_election = @id AND e.status IN ('draft', 'nominations')`);
     return r.rowsAffected[0] === 1;
   });
 }
@@ -366,7 +384,7 @@ export async function deleteCandidate(pool: Pool, electionId: number, candidateI
       .query(`
         DELETE c FROM sst_election_candidate c
         INNER JOIN sst_election e ON e.id = c.id_election
-        WHERE c.id = @cid AND c.id_election = @id AND e.status = 'draft'`);
+        WHERE c.id = @cid AND c.id_election = @id AND e.status IN ('draft', 'nominations')`);
     return r.rowsAffected[0] === 1;
   });
 }
@@ -436,7 +454,7 @@ export async function listVoters(
   });
 }
 
-/** Adds voters (draft or open election); documents already in the list are skipped. */
+/** Adds voters (any stage but closed); documents already in the list are skipped. */
 export async function addVoters(pool: Pool, electionId: number, rows: VoterRow[]): Promise<{ added: number; skipped: number } | null> {
   return guard(async () => {
     const r = await pool
@@ -444,7 +462,7 @@ export async function addVoters(pool: Pool, electionId: number, rows: VoterRow[]
       .input('id', sql.Int, electionId)
       .input('rows', sql.NVarChar(sql.MAX), JSON.stringify(rows))
       .query<{ added: number }>(`
-        IF NOT EXISTS (SELECT 1 FROM sst_election WHERE id = @id AND status IN ('draft', 'open'))
+        IF NOT EXISTS (SELECT 1 FROM sst_election WHERE id = @id AND status IN ('draft', 'nominations', 'open'))
         BEGIN
           SELECT CAST(-1 AS INT) AS added;
           RETURN;
@@ -560,5 +578,160 @@ export async function countBallots(pool: Pool, electionId: number): Promise<{ by
       else byCandidate.set(row.id_candidate, row.votes);
     }
     return { byCandidate, blank };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Nominations (stage before the vote; not secret: SST reviews them)
+// ---------------------------------------------------------------------------
+
+/** Nominations need their own table: a missing one is reported with its own message. */
+async function guardNominations<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await guard(run);
+  } catch (err) {
+    if (err instanceof ElectionsUnavailableError) throw new ElectionsUnavailableError(NOMINATIONS_MISSING);
+    throw err;
+  }
+}
+
+/** The nomination this voter already sent, if any (one per person and election). */
+export async function findNominationOf(pool: Pool, electionId: number, voterId: number): Promise<{ kind: NominationKind; nomineeName: string; createdAt: string } | null> {
+  return guardNominations(async () => {
+    const r = await pool
+      .request()
+      .input('id', sql.Int, electionId)
+      .input('vid', sql.Int, voterId)
+      .query<{ kind: NominationKind; nominee_name: string; created_at: Date }>(`
+        SELECT kind, nominee_name, created_at FROM sst_election_nomination WHERE id_election = @id AND id_voter = @vid`);
+    const n = r.recordset[0];
+    return n ? { kind: n.kind, nomineeName: n.nominee_name, createdAt: iso(n.created_at) ?? '' } : null;
+  });
+}
+
+export type NominationInput =
+  | { kind: 'self'; contactEmail: string | null }
+  | { kind: 'other'; nomineeName: string; nomineeArea: string | null; contactEmail: string | null };
+
+export type NominateResult = { ok: true; nomineeName: string; createdAt: string } | { ok: false; reason: 'already' | 'closed' };
+
+/**
+ * Stores ONE nomination of the voter while the nominations are open. A self nomination takes the name and
+ * area from the voter list (not from what was typed).
+ */
+export async function createNomination(pool: Pool, electionId: number, voterId: number, input: NominationInput): Promise<NominateResult> {
+  return guardNominations(async () => {
+    try {
+      const r = await pool
+        .request()
+        .input('id', sql.Int, electionId)
+        .input('vid', sql.Int, voterId)
+        .input('kind', sql.NVarChar(10), input.kind)
+        .input('name', sql.NVarChar(150), input.kind === 'other' ? input.nomineeName : null)
+        .input('area', sql.NVarChar(120), input.kind === 'other' ? input.nomineeArea : null)
+        .input('email', sql.NVarChar(254), input.contactEmail)
+        .query<{ nominee_name: string; created_at: Date }>(`
+          INSERT INTO sst_election_nomination (id_election, id_voter, kind, nominee_name, nominee_area, nominee_voter_id, contact_email)
+          OUTPUT INSERTED.nominee_name, INSERTED.created_at
+          SELECT @id, v.id, @kind,
+                 CASE WHEN @kind = 'self' THEN v.full_name ELSE @name END,
+                 CASE WHEN @kind = 'self' THEN v.area ELSE @area END,
+                 CASE WHEN @kind = 'self' THEN v.id ELSE NULL END,
+                 @email
+          FROM sst_election_voter v
+          INNER JOIN sst_election e ON e.id = v.id_election
+          WHERE v.id = @vid AND v.id_election = @id AND e.status = 'nominations'
+            AND NOT EXISTS (SELECT 1 FROM sst_election_nomination n WHERE n.id_election = @id AND n.id_voter = @vid)`);
+      const row = r.recordset[0];
+      if (row) return { ok: true, nomineeName: row.nominee_name, createdAt: iso(row.created_at) ?? '' };
+      return { ok: false, reason: (await findNominationOf(pool, electionId, voterId)) ? 'already' : 'closed' };
+    } catch (err) {
+      // Two submissions at the same time: the unique key keeps only one.
+      const n = (err as { number?: number } | null)?.number;
+      if (n === 2627 || n === 2601) return { ok: false, reason: 'already' };
+      throw err;
+    }
+  });
+}
+
+export type NominationRow = {
+  id: number;
+  kind: NominationKind;
+  nomineeName: string;
+  nomineeArea: string | null;
+  nomineeVoterId: number | null;
+  contactEmail: string | null;
+  review: NominationReview;
+  candidateId: number | null;
+  createdAt: string;
+};
+
+/** All nominations of an election (internal screen; never shows who nominated whom). */
+export async function listNominations(pool: Pool, electionId: number): Promise<NominationRow[]> {
+  return guardNominations(async () => {
+    const r = await pool.request().input('id', sql.Int, electionId).query<{
+      id: number;
+      kind: NominationKind;
+      nominee_name: string;
+      nominee_area: string | null;
+      nominee_voter_id: number | null;
+      contact_email: string | null;
+      review_status: NominationReview;
+      id_candidate: number | null;
+      created_at: Date;
+    }>(`
+      SELECT id, kind, nominee_name, nominee_area, nominee_voter_id, contact_email, review_status, id_candidate, created_at
+      FROM sst_election_nomination WHERE id_election = @id ORDER BY created_at`);
+    return r.recordset.map((n) => ({
+      id: n.id,
+      kind: n.kind,
+      nomineeName: n.nominee_name,
+      nomineeArea: n.nominee_area,
+      nomineeVoterId: n.nominee_voter_id,
+      contactEmail: n.contact_email,
+      review: n.review_status,
+      candidateId: n.id_candidate,
+      createdAt: iso(n.created_at) ?? '',
+    }));
+  });
+}
+
+/** Names and areas of the voter list, to recognize the colleagues proposed by name (internal screen). */
+export async function voterNames(pool: Pool, electionId: number): Promise<{ id: number; fullName: string; area: string | null }[]> {
+  return guard(async () => {
+    const r = await pool
+      .request()
+      .input('id', sql.Int, electionId)
+      .query<{ id: number; full_name: string; area: string | null }>(`SELECT id, full_name, area FROM sst_election_voter WHERE id_election = @id`);
+    return r.recordset.map((v) => ({ id: v.id, fullName: v.full_name, area: v.area }));
+  });
+}
+
+/** SST review of a group of nominations (same person). accepted carries the candidate created for them. */
+export async function reviewNominations(
+  pool: Pool,
+  electionId: number,
+  ids: number[],
+  review: NominationReview,
+  candidateId: number | null,
+  reviewedBy: string
+): Promise<number> {
+  if (ids.length === 0) return 0;
+  return guardNominations(async () => {
+    const r = await pool
+      .request()
+      .input('id', sql.Int, electionId)
+      .input('ids', sql.NVarChar(sql.MAX), JSON.stringify(ids))
+      .input('review', sql.NVarChar(10), review)
+      .input('cid', sql.Int, candidateId)
+      .input('by', sql.NVarChar(1000), reviewedBy)
+      .query(`
+        UPDATE n SET review_status = @review, id_candidate = @cid, reviewed_by = @by, reviewed_at = SYSUTCDATETIME()
+        FROM sst_election_nomination n
+        INNER JOIN sst_election e ON e.id = n.id_election
+        WHERE n.id_election = @id AND e.status IN ('draft', 'nominations')
+          AND n.id IN (SELECT CAST([value] AS INT) FROM OPENJSON(@ids))
+          AND (@cid IS NULL OR EXISTS (SELECT 1 FROM sst_election_candidate c WHERE c.id = @cid AND c.id_election = @id))`);
+    return r.rowsAffected[0] ?? 0;
   });
 }

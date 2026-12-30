@@ -14,7 +14,7 @@ import { COMMITTEES, ELECTION_STATUS, MAX_SEATS, type CommitteeKey } from '@/lib
  * create the election, load candidates and enabled voters, open it, share the link and get the count.
  */
 
-const STATUS_COLOR = { draft: 'gray', open: 'green', closed: 'blue' } as const;
+const STATUS_COLOR = { draft: 'gray', nominations: 'orange', open: 'green', closed: 'blue' } as const;
 
 function NewElectionModal({
   opened,

@@ -33,6 +33,7 @@ import {
   IconCopy,
   IconExternalLink,
   IconLock,
+  IconSpeakerphone,
   IconPencil,
   IconPlayerPlay,
   IconPlus,
@@ -43,9 +44,10 @@ import {
   IconUpload,
 } from '@tabler/icons-react';
 import { COMMITTEES, ELECTION_STATUS, MAX_SEATS } from '@/lib/sst-elections/constants';
+import NominationsPanel, { type NominationGroup } from './NominationsPanel';
 import { api, fmtDateTime, fromLocalInput, resizePhoto, toLocalInput, type Candidate, type Election, type Tally } from './types';
 
-const STATUS_COLOR = { draft: 'gray', open: 'green', closed: 'blue' } as const;
+const STATUS_COLOR = { draft: 'gray', nominations: 'orange', open: 'green', closed: 'blue' } as const;
 
 function QrCode({ text, size = 180 }: { text: string; size?: number }) {
   const cells = useMemo(() => {
@@ -75,12 +77,15 @@ function photoSrc(electionId: number, c: Candidate): string | undefined {
 function CandidateModal({
   electionId,
   candidate,
+  nomination,
   opened,
   onClose,
   onSaved,
 }: {
   electionId: number;
   candidate: Candidate | null;
+  /** New candidate from a nomination: prefilled, and the nomination is accepted when saving. */
+  nomination?: NominationGroup | null;
   opened: boolean;
   onClose: () => void;
   onSaved: () => void;
@@ -95,13 +100,13 @@ function CandidateModal({
 
   useEffect(() => {
     if (!opened) return;
-    setFullName(candidate?.fullName ?? '');
+    setFullName(candidate?.fullName ?? nomination?.name ?? '');
     setPosition(candidate?.position ?? '');
-    setArea(candidate?.area ?? '');
+    setArea(candidate?.area ?? nomination?.area ?? '');
     setProposal(candidate?.proposal ?? '');
     setPhoto(undefined);
     setError(null);
-  }, [opened, candidate]);
+  }, [opened, candidate, nomination]);
 
   async function pick(file: File | null) {
     if (!file) return;
@@ -118,6 +123,7 @@ function CandidateModal({
     try {
       const body: Record<string, unknown> = { fullName, position, area, proposal };
       if (photo !== undefined) body.photo = photo ?? '';
+      if (!candidate && nomination) body.nominationIds = nomination.ids;
       await api(candidate ? `/api/sst-elections/${electionId}/candidates/${candidate.id}` : `/api/sst-elections/${electionId}/candidates`, {
         method: candidate ? 'PATCH' : 'POST',
         body: JSON.stringify(body),
@@ -133,8 +139,13 @@ function CandidateModal({
   const preview = photo === undefined ? (candidate ? photoSrc(electionId, candidate) : undefined) : (photo ?? undefined);
 
   return (
-    <Modal opened={opened} onClose={onClose} title={candidate ? 'Editar candidato' : 'Nuevo candidato'} radius="md">
+    <Modal opened={opened} onClose={onClose} title={candidate ? 'Editar candidato' : nomination ? 'Pasar postulación a candidato' : 'Nuevo candidato'} radius="md">
       <Stack gap="sm">
+        {nomination ? (
+          <Alert color="blue" variant="light">
+            Confirme con la persona que acepta ser candidata antes de guardar. Revise el nombre como debe salir en el tarjetón y agregue su foto si la tiene.
+          </Alert>
+        ) : null}
         <Group>
           <Avatar src={preview} size={84} radius={84} color="teal">
             {fullName.trim().slice(0, 1).toUpperCase() || '?'}
@@ -540,6 +551,8 @@ export default function ElectionDetail({ id, onBack, onChanged, onDeleted }: { i
   const [tab, setTab] = useState<string | null>('share');
   const [editing, setEditing] = useState(false);
   const [candidate, setCandidate] = useState<Candidate | null | undefined>(undefined);
+  const [fromNomination, setFromNomination] = useState<NominationGroup | null>(null);
+  const [nominationsVersion, setNominationsVersion] = useState(0);
   const [busy, setBusy] = useState(false);
   const firstLoad = useRef(true);
 
@@ -550,7 +563,17 @@ export default function ElectionDetail({ id, onBack, onChanged, onDeleted }: { i
       setError(null);
       if (firstLoad.current) {
         firstLoad.current = false;
-        setTab(r.election.status === 'closed' ? 'results' : r.election.candidates === 0 ? 'candidates' : r.election.voters === 0 ? 'voters' : 'share');
+        setTab(
+          r.election.status === 'closed'
+            ? 'results'
+            : r.election.status === 'nominations'
+              ? 'nominations'
+              : r.election.voters === 0
+                ? 'voters'
+                : r.election.candidates === 0
+                  ? 'candidates'
+                  : 'share'
+        );
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo cargar la elección.');
@@ -561,11 +584,13 @@ export default function ElectionDetail({ id, onBack, onChanged, onDeleted }: { i
     load();
   }, [load]);
 
-  // Live participation while the vote is open (paused when the tab is hidden).
+  // Live participation while the vote is open, and new nominations (paused when the tab is hidden).
   useEffect(() => {
-    if (data?.election.status !== 'open') return;
+    if (data?.election.status !== 'open' && data?.election.status !== 'nominations') return;
     const t = setInterval(() => {
-      if (document.visibilityState === 'visible') load();
+      if (document.visibilityState !== 'visible') return;
+      load();
+      setNominationsVersion((v) => v + 1);
     }, 20_000);
     return () => clearInterval(t);
   }, [data?.election.status, load]);
@@ -575,16 +600,19 @@ export default function ElectionDetail({ id, onBack, onChanged, onDeleted }: { i
     onChanged();
   };
 
-  async function act(action: 'open' | 'close') {
+  async function act(action: 'nominations' | 'open' | 'close') {
     const msg =
-      action === 'open'
-        ? '¿Abrir la votación? Después ya no podrá cambiar los candidatos.'
-        : '¿Cerrar la votación? Nadie más podrá votar y se mostrará el escrutinio.';
+      action === 'nominations'
+        ? '¿Abrir las postulaciones? Con el mismo enlace, cada persona del listado podrá postularse o postular a un compañero, una sola vez.'
+        : action === 'open'
+          ? '¿Abrir la votación? Se cierran las postulaciones y ya no podrá cambiar los candidatos.'
+          : '¿Cerrar la votación? Nadie más podrá votar y se mostrará el escrutinio.';
     if (!window.confirm(msg)) return;
     setBusy(true);
     try {
       await api(`/api/sst-elections/${id}`, { method: 'PATCH', body: JSON.stringify({ action }) });
       if (action === 'close') setTab('results');
+      if (action === 'nominations') setTab('nominations');
       refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo cambiar el estado.');
@@ -627,6 +655,8 @@ export default function ElectionDetail({ id, onBack, onChanged, onDeleted }: { i
   const link = typeof window !== 'undefined' ? `${window.location.origin}/elecciones/${e.publicCode}` : `/elecciones/${e.publicCode}`;
   const pct = e.voters ? Math.round((e.voted / e.voters) * 100) : 0;
   const draft = e.status === 'draft';
+  const nominating = e.status === 'nominations';
+  const candidatesEditable = draft || nominating;
 
   return (
     <Stack gap="md">
@@ -668,6 +698,15 @@ export default function ElectionDetail({ id, onBack, onChanged, onDeleted }: { i
                 <Button variant="subtle" color="red" leftSection={<IconTrash size={16} />} onClick={remove}>
                   Eliminar
                 </Button>
+                <Tooltip label="Primero cargue el listado de votantes" disabled={e.voters > 0}>
+                  <Button variant="light" color="orange" leftSection={<IconSpeakerphone size={16} />} onClick={() => act('nominations')} loading={busy} disabled={e.voters === 0}>
+                    Abrir postulaciones
+                  </Button>
+                </Tooltip>
+              </>
+            ) : null}
+            {candidatesEditable ? (
+              <>
                 <Tooltip label="Necesita al menos un candidato y un votante" disabled={e.candidates > 0 && e.voters > 0}>
                   <Button color="green" leftSection={<IconPlayerPlay size={16} />} onClick={() => act('open')} loading={busy} disabled={e.candidates === 0 || e.voters === 0}>
                     Abrir votación
@@ -700,6 +739,7 @@ export default function ElectionDetail({ id, onBack, onChanged, onDeleted }: { i
       <Tabs value={tab} onChange={setTab} radius="md">
         <Tabs.List>
           <Tabs.Tab value="share">Enlace y QR</Tabs.Tab>
+          {e.status !== 'draft' ? <Tabs.Tab value="nominations">Postulaciones</Tabs.Tab> : null}
           <Tabs.Tab value="candidates">Candidatos ({e.candidates})</Tabs.Tab>
           <Tabs.Tab value="voters">Votantes ({e.voters})</Tabs.Tab>
           <Tabs.Tab value="results" disabled={e.status !== 'closed'}>
@@ -712,9 +752,11 @@ export default function ElectionDetail({ id, onBack, onChanged, onDeleted }: { i
             <Group align="flex-start" gap="xl">
               <QrCode text={link} />
               <Stack gap="xs" style={{ flex: 1, minWidth: 240 }}>
-                <Text fw={700}>Enlace de votación</Text>
+                <Text fw={700}>{nominating ? 'Enlace de postulaciones y votación' : 'Enlace de votación'}</Text>
                 <Text size="sm" c="dimmed">
-                  Compártalo por correo, WhatsApp o imprima el QR en carteleras. Solo votan las personas del listado, una vez cada una.
+                  {nominating
+                    ? 'Es el mismo enlace para las dos etapas. Ahora muestra el formulario de postulación; cuando abra la votación, mostrará el tarjetón.'
+                    : 'Compártalo por correo, WhatsApp o imprima el QR en carteleras. Solo votan las personas del listado, una vez cada una.'}
                 </Text>
                 <TextInput value={link} readOnly onFocus={(ev) => ev.currentTarget.select()} aria-label="Enlace de votación" />
                 <Group gap="xs">
@@ -731,7 +773,8 @@ export default function ElectionDetail({ id, onBack, onChanged, onDeleted }: { i
                 </Group>
                 {draft ? (
                   <Alert color="blue" mt="xs">
-                    La votación aún no está abierta: el enlace muestra la elección, pero nadie puede votar hasta que pulse «Abrir votación».
+                    La votación aún no está abierta: el enlace muestra la elección, pero nadie puede votar hasta que pulse «Abrir votación». Si quiere que los
+                    trabajadores se postulen primero, pulse «Abrir postulaciones».
                   </Alert>
                 ) : null}
               </Stack>
@@ -739,9 +782,23 @@ export default function ElectionDetail({ id, onBack, onChanged, onDeleted }: { i
           </Card>
         </Tabs.Panel>
 
+        {e.status !== 'draft' ? (
+          <Tabs.Panel value="nominations" pt="md">
+            <NominationsPanel
+              electionId={e.id}
+              editable={nominating}
+              version={nominationsVersion}
+              onAccept={(g) => {
+                setFromNomination(g);
+                setCandidate(null);
+              }}
+            />
+          </Tabs.Panel>
+        ) : null}
+
         <Tabs.Panel value="candidates" pt="md">
           <Stack gap="sm">
-            {draft ? (
+            {candidatesEditable ? (
               <Group justify="flex-end">
                 <Button leftSection={<IconPlus size={16} />} onClick={() => setCandidate(null)}>
                   Agregar candidato
@@ -768,7 +825,7 @@ export default function ElectionDetail({ id, onBack, onChanged, onDeleted }: { i
                         {c.proposal}
                       </Text>
                     ) : null}
-                    {draft ? (
+                    {candidatesEditable ? (
                       <Group gap={4}>
                         <ActionIcon variant="subtle" onClick={() => setCandidate(c)} aria-label={`Editar ${c.fullName}`}>
                           <IconPencil size={16} />
@@ -803,10 +860,16 @@ export default function ElectionDetail({ id, onBack, onChanged, onDeleted }: { i
       <CandidateModal
         electionId={e.id}
         candidate={candidate ?? null}
+        nomination={fromNomination}
         opened={candidate !== undefined}
-        onClose={() => setCandidate(undefined)}
+        onClose={() => {
+          setCandidate(undefined);
+          setFromNomination(null);
+        }}
         onSaved={() => {
           setCandidate(undefined);
+          setFromNomination(null);
+          setNominationsVersion((v) => v + 1);
           refresh();
         }}
       />
