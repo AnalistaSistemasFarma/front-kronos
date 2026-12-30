@@ -4,6 +4,7 @@ import { authOptions } from '../../auth/[...nextauth]/route';
 import { getChatAccess } from '../../../../lib/chat/access';
 import { checkAdminPrivileges } from '../../../../lib/access-control';
 import { prisma } from '../../../../lib/prisma';
+import { getAgentControlsAccess } from '../../../../lib/agent-controls/access';
 import { canStartPeopleChats } from '../../../../lib/chat/people';
 import { readPersonalAgentIds } from '../../../../lib/chat/personal-agents';
 
@@ -37,16 +38,18 @@ export async function GET() {
     // de verdad está en /api/chat/people/*.
     // Las dos preguntas son independientes: van en paralelo (antes en serie).
     const email = session.user.email;
-    const [canBroadcast, canMessagePeople, personalAgents] = access.canUseChat
+    const [canBroadcast, canMessagePeople, canViewAgentControls, personalAgents] = access.canUseChat
       ? await Promise.all([
           checkAdminPrivileges(email),
           prisma.user
             .findUnique({ where: { email }, select: { id: true } })
             .then((yo) => (yo ? canStartPeopleChats(yo.id) : false)),
+          // Only paints the entry of the page; its API checks again. A failure hides the entry and never breaks the list.
+          getAgentControlsAccess(email).then((a) => a !== null, () => false),
           // Shortcut of the phone bar; it grants nothing.
           readPersonalAgentIds(email, access.agents.map((a) => a.idAgent)),
         ])
-      : [false, false, new Set<number>()];
+      : [false, false, false, new Set<number>()];
     const agents = access.agents.map((a) => ({ ...a, personal: personalAgents.has(a.idAgent) }));
     // Only the retired agents with something to read; the list shows them at the end.
     const retired = access.canUseChat ? access.retiredAgents ?? [] : [];
@@ -59,7 +62,7 @@ export async function GET() {
       : [];
     const readable = new Set(threads.map((t) => t.id_agent));
     const retiredAgents = retired.filter((a) => readable.has(a.idAgent)).map((a) => ({ ...a, busy: false, retired: true }));
-    return NextResponse.json({ ...access, agents, retiredAgents, canBroadcast, canCreateGroups, canMessagePeople }, {
+    return NextResponse.json({ ...access, agents, retiredAgents, canBroadcast, canCreateGroups, canMessagePeople, canViewAgentControls }, {
       headers: { 'Cache-Control': 'no-store, max-age=0' },
     });
   } catch (error) {
