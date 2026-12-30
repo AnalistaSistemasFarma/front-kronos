@@ -180,7 +180,7 @@ export default function RequestDetailPhone({
       </div>
 
       <div className={css.panels}>
-        <LegalizationCard inTask={nav.kind === 'task'} requestId={requestId} />
+        <LegalizationCard phone requestId={requestId} />
       </div>
       <AgentSteps requestId={requestId} onOpen={() => setSheet('steps')} />
 

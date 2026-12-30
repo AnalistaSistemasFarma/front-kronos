@@ -1,5 +1,6 @@
 import 'server-only';
 import { getPool, sql } from '../mssqlPool';
+import { collectReadings, countFailure, finishWithProblem, isReadingTask, readingMessage, type TaskMessage } from '../legalizations/readingTask';
 import { orionInternalTaskSql } from '../orion/internalTasks';
 import { alertPayload, dispatchMessage, reasonText } from './message';
 import type {
@@ -51,6 +52,8 @@ export interface DispatchStore {
   enqueue(settings: StoredSettings): Promise<{ created: number; alerts: PushAlert[] }>;
   loadWork(): Promise<AgentWork[]>;
   apply(action: DispatchAction, settings: StoredSettings): Promise<PushAlert | null>;
+  /** Tasks whose answer SynerLink applies by itself. It does not delay the round. */
+  collectReplies?(): void;
 }
 
 const OPEN_TASK = '(2, 3)';
@@ -383,7 +386,7 @@ async function ensureConversation(tx: Tx, info: DispatchInfo): Promise<number> {
   return id;
 }
 
-async function send(tx: Tx, action: { id: number; resend: boolean }, settings: StoredSettings): Promise<void> {
+async function send(tx: Tx, action: { id: number; resend: boolean }, settings: StoredSettings, own: TaskMessage | null): Promise<void> {
   // Claim first: only one winner, and only while the task is still the agent's open task.
   const claim = await new sql.Request(tx).input('id', sql.BigInt, action.id).query(`
     UPDATE d SET
@@ -401,7 +404,7 @@ async function send(tx: Tx, action: { id: number; resend: boolean }, settings: S
   const info = await readInfo(tx, action.id);
   if (!info) throw new Error(`dispatch ${action.id} has no request data`);
   const conversation = await ensureConversation(tx, info);
-  const body = dispatchMessage({
+  const body = own?.body ?? dispatchMessage({
     idDispatch: info.id_dispatch,
     idRequest: info.id_request_general,
     idTaskRequest: info.id_task_request,
@@ -422,11 +425,59 @@ async function send(tx: Tx, action: { id: number; resend: boolean }, settings: S
       VALUES (@conversation, N'user', @body, SYSUTCDATETIME(), @user);
       UPDATE dbo.chat_conversation SET last_message_at = SYSUTCDATETIME(), updated_at = SYSUTCDATETIME() WHERE id = @conversation;
       UPDATE dbo.agent_task_dispatch SET id_message = (SELECT id FROM @message) WHERE id_dispatch = @id;`);
+  for (const file of own?.attachments ?? []) {
+    await new sql.Request(tx)
+      .input('id', sql.BigInt, action.id)
+      .input('name', sql.NVarChar(500), file.file_name)
+      .input('type', sql.NVarChar(200), file.content_type)
+      .input('size', sql.Int, file.size_bytes)
+      .input('item', sql.NVarChar(500), file.onedrive_item_id)
+      .input('url', sql.NVarChar(sql.MAX), file.web_url).query(`
+        INSERT INTO dbo.chat_attachment (id_message, file_name, content_type, size_bytes, onedrive_item_id, web_url, created_at)
+        SELECT id_message, @name, @type, @size, @item, @url, SYSUTCDATETIME() FROM dbo.agent_task_dispatch WHERE id_dispatch = @id`);
+  }
   await logStep(tx, info, action.resend ? 'recordatorio automático de la tarea' : 'avisado automáticamente de la tarea');
+}
+
+/**
+ * Message of a task that SynerLink prepares itself (files and data), before the transaction because it reads SAP and
+ * OneDrive. Null: the usual message. 'skip': nothing to send now.
+ */
+async function ownMessage({ id: idDispatch, resend }: { id: number; resend: boolean }): Promise<TaskMessage | 'skip' | null> {
+  const info = await inTransaction(async (tx) => {
+    const found = await readInfo(tx, idDispatch);
+    return found && { ...found, id_conversation: await ensureConversation(tx, found) };
+  });
+  if (!info) return null;
+  let reading = false;
+  try {
+    reading = await isReadingTask(info.id_task);
+    if (!reading) return null;
+    const message = await readingMessage({
+      idDispatch: info.id_dispatch,
+      idRequest: info.id_request_general,
+      idTask: info.id_task,
+      idTaskRequest: info.id_task_request,
+      idConversation: info.id_conversation,
+    });
+    return message === 'closed' ? 'skip' : message;
+  } catch (error) {
+    // A problem of this task must not stop the tasks of the other agents.
+    console.error(`[agent-dispatch] could not prepare the message of dispatch ${idDispatch}:`, error);
+    if (resend) return null; // The usual reminder is enough: the first message has the files.
+    const stop = countFailure(Number(idDispatch));
+    if (stop && !reading) return null; // Not confirmed as a reading: it is sent as usual and nobody closes it here.
+    if (stop) await finishWithProblem(info.id_request_general, info.id_task_request, 'SAP no respondió al preparar la lectura.');
+    await (await getPool()).request().input('id', sql.BigInt, idDispatch)
+      .query('UPDATE dbo.agent_task_dispatch SET next_attempt_at = DATEADD(MINUTE, 1, SYSUTCDATETIME()) WHERE id_dispatch = @id AND closed_at IS NULL');
+    return 'skip';
+  }
 }
 
 /** Applies one action. A row that changed meanwhile is left alone; the next round decides again. */
 async function apply(action: DispatchAction, settings: StoredSettings): Promise<PushAlert | null> {
+  const own = action.type === 'send' ? await ownMessage(action) : null;
+  if (own === 'skip') return null;
   return inTransaction(async (tx) => {
     const update = async (set: string, where: string, inputs: Record<string, Date | string | null> = {}) => {
       const rq = new sql.Request(tx).input('id', sql.BigInt, action.id);
@@ -441,7 +492,7 @@ async function apply(action: DispatchAction, settings: StoredSettings): Promise<
 
     switch (action.type) {
       case 'send':
-        await send(tx, action, settings);
+        await send(tx, action, settings, own);
         return null;
       case 'defer':
         await update('attempt_count = attempt_count + 1, next_attempt_at = @next, reason = @reason', "status = N'pending'", {
@@ -495,4 +546,4 @@ async function apply(action: DispatchAction, settings: StoredSettings): Promise<
   });
 }
 
-export const sqlDispatchStore: DispatchStore = { readSettings, acquireLease, syncClosures, enqueue, loadWork, apply };
+export const sqlDispatchStore: DispatchStore = { readSettings, acquireLease, syncClosures, enqueue, loadWork, apply, collectReplies: () => void collectReadings() };

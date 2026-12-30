@@ -29,6 +29,8 @@ import {
   downloadTableTemplate,
   parseTableExcelFile,
 } from '../../../../../lib/requests-general/tableExcel';
+import { ResizableTh, useColumnWidths } from '../../../../../components/ui/ResizableTh';
+import { defaultWidths, widthsTable } from '../../../../../components/request-general/tableColumnWidths';
 import SapOptionSelect from './SapOptionSelect';
 import UserCellSelect from './UserCellSelect';
 
@@ -63,6 +65,7 @@ export default function TableFieldInput({
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const [importSummary, setImportSummary] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const { widths, total, setWidth } = useColumnWidths(widthsTable(label), defaultWidths(columns));
 
   const handleDownloadTemplate = async () => {
     try {
@@ -282,12 +285,12 @@ export default function TableFieldInput({
           ))}
         </Stack>
       ) : (
-        <ScrollArea>
-          <Table withTableBorder withColumnBorders verticalSpacing='xs' horizontalSpacing='xs'>
+        <ScrollArea type='auto' offsetScrollbars='x'>
+          <Table withTableBorder withColumnBorders verticalSpacing='xs' horizontalSpacing='xs' layout='fixed' style={{ width: total + 48 }}>
             <Table.Thead>
               <Table.Tr>
                 {columns.map((col) => (
-                  <Table.Th key={col.key} style={{ minWidth: 140 }}>
+                  <ResizableTh key={col.key} col={col.key} width={widths[col.key]} onResize={setWidth} style={{ whiteSpace: 'normal' }}>
                     {col.label}
                     {col.required && (
                       <Text component='span' c='red'>
@@ -295,7 +298,7 @@ export default function TableFieldInput({
                         *
                       </Text>
                     )}
-                  </Table.Th>
+                  </ResizableTh>
                 ))}
                 <Table.Th style={{ width: 48 }} />
               </Table.Tr>

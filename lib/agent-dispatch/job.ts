@@ -33,6 +33,7 @@ export async function runDispatchRound(
 
   const alerts: PushAlert[] = [];
   await store.syncClosures();
+  store.collectReplies?.();
   const queued = await store.enqueue(settings);
   alerts.push(...queued.alerts);
   let actions = 0;

@@ -5,6 +5,7 @@ import { Suspense, useEffect, useState, useRef, useMemo, useCallback } from 'rea
 import TaskReminderButton from '../../../../../components/request-general/TaskReminderButton';
 import ViewOnlyAttachmentButton from '../../../../../components/request-general/attachments/ViewOnlyAttachmentButton';
 import PurchaseRequestDetail from '../../purchases/PurchaseRequestDetail';
+import { isListedAnswer } from '../../../../../lib/requests-general/requestForm';
 import LegalizationCard from '../../../../../components/legalizations/LegalizationCard';
 import ExecutionHistoryCard from '../../../../../components/request-general/ExecutionHistoryCard';
 import NoteBody from '../../../../../components/request-general/NoteBody';
@@ -3042,7 +3043,7 @@ function ViewRequestPage() {
           <PharmacovigilanceReportSheet
             program={request.module_key}
             values={requestFormValues
-              .filter((fv) => fv.field_type !== ORION_SIGNATURE_FIELD_TYPE)
+              .filter(isListedAnswer)
               .map((fv, i) => ({ label: fv.field_label, value: fv.option_label || fv.value_text, displayOrder: i }))}
           />
         </Card>
@@ -4004,7 +4005,7 @@ function ViewRequestPage() {
     </Stack>
   );
 
-  const answers = requestFormValues.filter((fv) => fv.field_type !== ORION_SIGNATURE_FIELD_TYPE);
+  const answers = requestFormValues.filter(isListedAnswer);
   const editedField = answers.find((fv) => fv.id_form_field != null && fv.id_form_field === editingFieldId);
   const statusId = Number(request.id_status_case ?? request.status_req);
   const canReopen =
@@ -4519,7 +4520,7 @@ function ViewRequestPage() {
 
         {vigilanceReport}
         {!isVigilanceModuleKey(request.module_key) &&
-          requestFormValues.filter((fv) => fv.field_type !== ORION_SIGNATURE_FIELD_TYPE).length > 0 && (
+          requestFormValues.filter(isListedAnswer).length > 0 && (
           <Card shadow='sm' p='lg' radius='md' withBorder mt='6'>
             <Title order={3} mb='md' className='flex items-center gap-2'>
               <IconTag size={20} />
@@ -4527,7 +4528,7 @@ function ViewRequestPage() {
             </Title>
             <Grid>
               {requestFormValues
-                .filter((fv) => fv.field_type !== ORION_SIGNATURE_FIELD_TYPE)
+                .filter(isListedAnswer)
                 .map((fv, fvIndex) => {
                 const canEditField = Boolean(fv.editable) && !isRequestResolved() && !fv.locked;
                 const isEditingThis = editingFieldId === fv.id_form_field;
