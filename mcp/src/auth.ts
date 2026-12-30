@@ -93,10 +93,13 @@ function scopeFromFileEntry(matched: ApiKeyEntry): AuthScope {
     companyIds: allCompanies ? [] : [...(matched.companyIds as number[])],
     ...(matched.allowedTools
       ? {
-          allowedTools: approvalOnly ? [...matched.allowedTools] : withDefaultProjectAdminTools(
-            withDefaultDashboardTools(matched.allowedTools, matched.agentCode, { canWrite: true }),
-            matched.agentCode,
-            { canWrite: true }
+          allowedTools: approvalOnly ? [...matched.allowedTools] : withDefaultAgentImageTool(
+            withDefaultProjectAdminTools(
+              withDefaultDashboardTools(matched.allowedTools, matched.agentCode, { canWrite: true }),
+              matched.agentCode,
+              { canWrite: true }
+            ),
+            matched.agentCode
           ),
         }
       : {}),
@@ -130,7 +133,9 @@ export function toolRequiresAgentCode(name: string): boolean {
     /^correo_/.test(name) ||
     /^proyectos?_/.test(name) ||
     // dashboard_* resolve the person from the chat turn of the key's agent (src/tools/dashboards.ts).
-    /^dashboard_/.test(name)
+    /^dashboard_/.test(name) ||
+    // The agent changes its own image: without a code there is no "own" (src/tools/agentImage.ts).
+    name === AGENT_IMAGE_TOOL
   );
 }
 
@@ -210,6 +215,28 @@ export function withDefaultProjectAdminTools(
   return out;
 }
 
+/** The agent changes its own profile image (2026-12-30, src/tools/agentImage.ts). */
+export const AGENT_IMAGE_TOOL = 'agent_profile_image';
+
+/** Central switch: MCP_AGENT_IMAGE_TOOL_DEFAULT=off turns the default grant off. Anything else (or unset) = on. */
+export function agentImageToolDefaultOn(env: NodeJS.ProcessEnv = process.env): boolean {
+  return switchOn(env.MCP_AGENT_IMAGE_TOOL_DEFAULT, 'on');
+}
+
+/**
+ * Default grant: every key with an agentCode gets this ONE tool, read-only clients too. It gives no other
+ * write power: the tool writes only the image of the key's own agent, and the app decides who may ask.
+ */
+export function withDefaultAgentImageTool(
+  allowedTools: readonly string[],
+  agentCode: string | null | undefined,
+  env: NodeJS.ProcessEnv = process.env
+): string[] {
+  const out = [...allowedTools];
+  if (agentCode && agentImageToolDefaultOn(env) && !out.includes(AGENT_IMAGE_TOOL)) out.push(AGENT_IMAGE_TOOL);
+  return out;
+}
+
 /**
  * Tools that only a key from the FILE (MCP_API_KEYS) can enable, never a database key (2026-11-24:
  * the agent-initiated chat message is not in the api_permission catalog yet).
@@ -240,17 +267,20 @@ export function scopeFromDbEntry(entry: DbApiKeyEntry): AuthScope {
     allCompanies: entry.allCompanies,
     companyIds: entry.allCompanies ? [] : [...entry.companyIds],
     // SIEMPRE lista blanca (aunque esté vacía): una llave de la base nunca es «sin restricción».
-    allowedTools: withDefaultProjectAdminTools(
-      withDefaultDashboardTools(
-        (entry.agentCode ? [...entry.allowedTools] : entry.allowedTools.filter((t) => !toolRequiresAgentCode(t))).filter(
-          (t) => !FILE_KEY_ONLY_TOOLS.has(t)
+    allowedTools: withDefaultAgentImageTool(
+      withDefaultProjectAdminTools(
+        withDefaultDashboardTools(
+          (entry.agentCode ? [...entry.allowedTools] : entry.allowedTools.filter((t) => !toolRequiresAgentCode(t))).filter(
+            (t) => !FILE_KEY_ONLY_TOOLS.has(t)
+          ),
+          entry.agentCode,
+          { canWrite: dbClientGetsDefaultDashboardSave(entry) }
         ),
         entry.agentCode,
+        // Same rule as dashboard_save: read-only clients (and narrow-write ones) get only the preview.
         { canWrite: dbClientGetsDefaultDashboardSave(entry) }
       ),
-      entry.agentCode,
-      // Same rule as dashboard_save: read-only clients (and narrow-write ones) get only the preview.
-      { canWrite: dbClientGetsDefaultDashboardSave(entry) }
+      entry.agentCode
     ),
     ...(entry.agentCode ? { agentCode: entry.agentCode } : {}),
   };

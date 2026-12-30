@@ -1,4 +1,5 @@
 import 'server-only';
+import type { Prisma } from '../../app/generated/prisma';
 import { checkAdminPrivileges } from '../access-control';
 import { getChatAccess, type ChatAgentAccess } from '../chat/access';
 import { prisma } from '../prisma';
@@ -238,15 +239,19 @@ export async function findManagedAgent(email: string, code: string): Promise<Man
   return lista.find((a) => a.code === code) ?? null;
 }
 
-export async function saveAgentAvatar(agent: ManagedAgent, email: string, config: AgentAvatarConfig): Promise<string> {
-  const fila = await prisma.agent.findUnique({ where: { id_agent: agent.idAgent }, select: { avatar_url: true } });
+/** The agent table, from the global client or from the caller's transaction. */
+type AgentDb = Pick<Prisma.TransactionClient, 'agent'>;
+
+export async function saveAgentAvatar(agent: ManagedAgent, email: string, config: AgentAvatarConfig, tx?: Prisma.TransactionClient): Promise<string> {
+  const db: AgentDb = tx ?? prisma;
+  const fila = await db.agent.findUnique({ where: { id_agent: agent.idAgent }, select: { avatar_url: true } });
   const ahora = new Date();
   const anterior = isNotionAvatarUrl(fila?.avatar_url) ? null : fila?.avatar_url ?? null;
   // Regla: la semilla del avatar de un asistente es SU NOMBRE (se fuerza aquí, no se confía en el cliente).
   const final: AgentAvatarConfig = { ...config, seed: agent.displayName.slice(0, 64) };
-  await upsertAvatarConfig('agent', String(agent.idAgent), serializeAgentAvatarConfig(final), anterior, email, ahora);
+  await upsertAvatarConfig('agent', String(agent.idAgent), serializeAgentAvatarConfig(final), anterior, email, ahora, tx);
   const url = agentAvatarNotionUrl(agent.code, ahora.getTime());
-  await prisma.agent.update({ where: { id_agent: agent.idAgent }, data: { avatar_url: url } });
+  await db.agent.update({ where: { id_agent: agent.idAgent }, data: { avatar_url: url } });
   console.info(`[avatar] ${email} cambió el avatar del agente ${agent.code} -> ${url}`);
   return url;
 }
@@ -269,9 +274,9 @@ export async function removeAgentAvatar(agent: ManagedAgent, email: string): Pro
 /* ───────────────────────────── Agent photo ───────────────────────────── */
 
 /** Stores the uploaded photo (already validated by the route). Returns its version. */
-export async function saveAgentPhoto(agent: ManagedAgent, email: string, bytes: Buffer, mime: string): Promise<number> {
+export async function saveAgentPhoto(agent: ManagedAgent, email: string, bytes: Buffer, mime: string, db: AgentDb = prisma): Promise<number> {
   const when = new Date();
-  await prisma.agent.update({
+  await db.agent.update({
     where: { id_agent: agent.idAgent },
     data: { avatar_blob: bytes, avatar_mime: mime, avatar_updated_at: when },
   });
@@ -287,17 +292,17 @@ export async function saveAgentPhoto(agent: ManagedAgent, email: string, bytes: 
  * avatar» can still bring it back. Without a drawn avatar only the photo goes.
  * Returns the resulting avatar_url.
  */
-export async function removeAgentPhoto(agent: ManagedAgent, email: string): Promise<string | null> {
+export async function removeAgentPhoto(agent: ManagedAgent, email: string, db: AgentDb = prisma): Promise<string | null> {
   const [row, current] = await Promise.all([
     readAvatarConfig('agent', String(agent.idAgent)).catch((error) => {
       if (error instanceof AvatarStoreUnavailableError) return null;
       throw error;
     }),
-    prisma.agent.findUnique({ where: { id_agent: agent.idAgent }, select: { avatar_url: true } }),
+    db.agent.findUnique({ where: { id_agent: agent.idAgent }, select: { avatar_url: true } }),
   ]);
   let url = current?.avatar_url ?? null;
   if (row && !isNotionAvatarUrl(url)) url = agentAvatarNotionUrl(agent.code, Date.now());
-  await prisma.agent.update({
+  await db.agent.update({
     where: { id_agent: agent.idAgent },
     data: { avatar_blob: null, avatar_mime: null, avatar_updated_at: null, avatar_url: url },
   });

@@ -111,6 +111,24 @@ export async function deletedMessageIds(ids: number[]): Promise<Set<number>> {
   }
 }
 
+/**
+ * Same question for a WRITE that a message authorises: here a failed read throws, so the caller refuses.
+ * Without the table no message can have been deleted.
+ */
+export async function deletedMessageIdsStrict(ids: number[]): Promise<Set<number>> {
+  if (ids.length === 0) return new Set();
+  try {
+    const rows = await prisma.chatMessageEdit.findMany({
+      where: { id_message: { in: ids }, action: 'delete' },
+      select: { id_message: true },
+    });
+    return new Set(rows.map((r) => r.id_message));
+  } catch (error) {
+    if (editTableMissing(error)) return new Set();
+    throw error;
+  }
+}
+
 /** Live-update cursor of a conversation: highest chat_message_edit id. null = table missing. */
 export async function editCursor(idConversation: number): Promise<number | null> {
   try {
