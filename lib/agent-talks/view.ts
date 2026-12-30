@@ -13,7 +13,7 @@ export interface TalkPermission {
 }
 interface ExchangeBase { id: number; from: string; fromName: string; to: string; toName: string; person: string | null; topic: string | null; topicLabel: string; company: string | null; status: string; result: string | null; at: string }
 export interface TalkQuestion extends ExchangeBase { route: string | null; seconds: number | null; decision: string | null; decidedBy: string | null; decidedAt: string | null }
-export interface TalkReport extends ExchangeBase { urgent: boolean; told: number }
+export interface TalkReport extends ExchangeBase { urgent: boolean; told: number; toldAt: string | null; seenAt: string | null }
 export type Exchange = ({ kind: 'question' } & TalkQuestion) | ({ kind: 'report' } & TalkReport);
 export interface TalksData { agents: TalkAgent[]; topics: TalkTopic[]; companies: string[]; permissions: TalkPermission[]; questions: TalkQuestion[]; reports: TalkReport[]; canReadTexts: boolean; timeoutSeconds: number }
 
@@ -310,7 +310,13 @@ export function authorizedBy(q: TalkQuestion): string | null {
   return q.route === 'direct' ? 'Un permiso de esta página' : null;
 }
 
-export const toldText = (told: number) => (told === 0 ? 'Todavía no' : told === 1 ? '1 persona' : `${told} personas`);
+/** The first notice counts. Its hour alone is enough on the same day. */
+export function toldText(r: Pick<TalkReport, 'told' | 'toldAt' | 'seenAt' | 'at'>, now: Date): string {
+  if (r.told === 0) return 'Todavía sin avisar al operador.';
+  const who = r.told === 1 ? 'Avisado al operador' : `Avisado a ${r.told} operadores`;
+  const hour = (iso: string) => (dayKey(new Date(iso)) === dayKey(new Date(r.at)) ? clock(iso) : moment(iso, now));
+  return `${who}${r.toldAt === null ? '' : `, ${hour(r.toldAt)}`}.${r.seenAt === null ? '' : ` Visto, ${hour(r.seenAt)}.`}`;
+}
 
 // ── Card of the operator ───────────────────────────────────────────────────
 

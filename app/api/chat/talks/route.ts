@@ -3,6 +3,7 @@ import { instanceCompanies } from '../../../../lib/agent-access/companies';
 import { badRequest, forbidden, jsonNoStore, resolveSessionUser, unauthorized } from '../../../../lib/chat/http';
 import { notFound, talkFailure } from '../../../../lib/agent-talks/http';
 import { TOPICS, topicLabel, validatePermission } from '../../../../lib/agent-talks/rules';
+import { noticesInstalled } from '../../../../lib/agent-talks/notices';
 import { listReports, readReportText } from '../../../../lib/agent-talks/report-store';
 import { reportTopicLabel } from '../../../../lib/agent-talks/reports';
 import { talkSettings, type TalkSettings } from '../../../../lib/agent-talks/settings';
@@ -33,7 +34,7 @@ export async function GET(request: Request) {
   const query = new URL(request.url).searchParams;
   const before = (name: string) => Number(query.get(name)) || null;
   try {
-    const [agents, permissions, questions, reports] = await Promise.all([activeAgents(), listPermissions(), listQuestions(before('before')), listReports(before('beforeReport'))]);
+    const [agents, permissions, questions, reports] = await Promise.all([activeAgents(), listPermissions(), listQuestions(before('before')), listReports(before('beforeReport'), await noticesInstalled())]);
     return jsonNoStore({
       agents: agents.map(({ code, name, avatarUrl, avatarAt }) => ({ code, name, avatarUrl: avatarUrl ?? null, avatarVersion: avatarAt ? new Date(avatarAt).getTime() : null, canReceive: !who.settings.protectedAgents.includes(code.toLowerCase()), canHoldGeneral: who.settings.generalAgents.includes(code.toLowerCase()) })),
       topics: TOPICS.map(({ id, label, byCompany }) => ({ id, label, byCompany })), companies: instanceCompanies(), permissions,
@@ -54,7 +55,7 @@ export async function POST(request: Request) {
       if (!who.settings.readers.includes(who.user.id)) return forbidden('Usted no puede leer estos textos.');
       const id = Number(body.id);
       const known = Number.isSafeInteger(id) && id > 0;
-      const texts = !known ? null : body.action === 'texts' ? await readTexts(id, who.user.email) : await readReportText(id, who.user.id);
+      const texts = !known ? null : body.action === 'texts' ? await readTexts(id, who.user.email) : await readReportText(id, who.user.id, await noticesInstalled());
       return texts ? jsonNoStore(texts) : notFound();
     }
     if (body?.action !== 'permission') return badRequest('Acción desconocida.');

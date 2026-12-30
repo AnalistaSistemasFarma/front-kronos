@@ -5,7 +5,7 @@ import {
   type Ask, type Choice, type Permission, type PermissionInput, type TopicGrant,
 } from './rules';
 import { notifyCard } from './notify-card';
-import type { TalkSettings } from './settings';
+import { reportersFor, type TalkSettings } from './settings';
 
 /**
  * Questions between agents: every read and write. The database clock decides what expired. A question moves forward only:
@@ -97,15 +97,15 @@ async function permissionsOf(request: Request, idFrom: number, idTo: number, set
 
 const OPEN_STATES = "('waiting', 'pending', 'claimed', 'working')";
 const CLOSED_STATES = "('answered', 'refused', 'expired', 'failed')";
-/** A question after its time counts as expired, also before `closeExpired` writes it. */
-const OVERDUE = `(r.status IN ${OPEN_STATES} AND r.expires_at <= SYSUTCDATETIME())`;
+/** A question after its time, or after its last delivery without an acknowledgement, counts as expired, also before `closeExpired` writes it. */
+const OVERDUE = `((r.status IN ${OPEN_STATES} AND r.expires_at <= SYSUTCDATETIME()) OR (r.status = 'claimed' AND r.attempts >= ${MAX_ATTEMPTS} AND r.lease_until <= SYSUTCDATETIME()))`;
 
 /** Writes what expired. Small batches: it runs with the normal traffic. The reads do not depend on it. */
 async function closeExpired(request: Request): Promise<void> {
   await request().query(`
-    UPDATE TOP (200) dbo.agent_talk_request WITH (READPAST) SET status = 'expired', result = CASE status WHEN 'waiting' THEN 'card-expired' ELSE 'timeout' END,
+    UPDATE TOP (200) r SET status = 'expired', result = CASE r.status WHEN 'waiting' THEN 'card-expired' ELSE 'timeout' END,
       lease_token = NULL, finished_at = SYSUTCDATETIME()
-    WHERE status IN ${OPEN_STATES} AND expires_at <= SYSUTCDATETIME();
+    FROM dbo.agent_talk_request r WITH (READPAST) WHERE ${OVERDUE};
     UPDATE TOP (200) dbo.agent_talk_card WITH (READPAST) SET status = 'expired' WHERE status = 'open' AND expires_at <= SYSUTCDATETIME();`);
 }
 
@@ -169,7 +169,7 @@ export async function activeAgents(): Promise<Array<AgentRef & { avatarUrl: stri
 }
 
 /** The active person that answers for the agent. Null: nobody can decide, so there is no card. */
-const OPERATOR = `
+export const OPERATOR = `
   SELECT TOP (1) u.id, u.email FROM dbo.agent_profile p JOIN dbo.[user] u ON LOWER(u.email) = LOWER(LTRIM(RTRIM(p.owner_email))) AND u.isActive = 1
   WHERE p.id_agent = @to`;
 
@@ -563,8 +563,8 @@ export interface TalkAgent { code: string; name: string }
  */
 export async function agentsFor(idFrom: number, permissions: Permission[], settings: TalkSettings): Promise<{ agents: Array<TalkAgent & { connected: boolean }>; reportTo: TalkAgent[] }> {
   return run(async (request) => {
-    const r = await request().input('from', sql.Int, idFrom).query<{ id: number; code: string; name: string; known: number; connected: number; now: string }>(`
-      SELECT t.id_agent AS id, t.code, t.display_name AS name, ${iso('SYSUTCDATETIME()')} AS now,
+    const r = await request().input('from', sql.Int, idFrom).query<{ id: number; code: string; name: string; sender: string; known: number; connected: number; now: string }>(`
+      SELECT t.id_agent AS id, t.code, t.display_name AS name, (SELECT code FROM dbo.agent WHERE id_agent = @from) AS sender, ${iso('SYSUTCDATETIME()')} AS now,
         CASE WHEN p.id_agent IS NULL THEN 0 ELSE 1 END AS known,
         CASE WHEN p.last_poll_at > DATEADD(SECOND, -${PRESENT_SECONDS}, SYSUTCDATETIME())
           OR EXISTS (SELECT 1 FROM dbo.agent_talk_request WHERE id_to = t.id_agent AND ${IN_WORK}) THEN 1 ELSE 0 END AS connected
@@ -574,7 +574,7 @@ export async function agentsFor(idFrom: number, permissions: Permission[], setti
     return {
       agents: all.filter((x) => x.known === 1 && !settings.protectedAgents.includes(x.key) && mayAsk(permissions, x.id, new Date(x.now)))
         .map(({ code, name, connected }) => ({ code, name, connected: connected === 1 })),
-      reportTo: all.filter((x) => Object.hasOwn(settings.reports, x.key)).map(({ code, name }) => ({ code, name })),
+      reportTo: all.filter((x) => reportersFor(settings, x.sender, x.key).length > 0).map(({ code, name }) => ({ code, name })),
     };
   });
 }

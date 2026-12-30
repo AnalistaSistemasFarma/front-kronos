@@ -31,6 +31,8 @@ import {
 } from '../../../../../lib/chat/attachmentStorage';
 import { notifyAgentReply } from '../../../../../lib/chat/notifyAgentReply';
 import { isAgentFollowup } from '../../../../../lib/chat/agent-followup';
+import { looksLikeNotice } from '../../../../../lib/agent-talks/notice-text';
+import { isNotice } from '../../../../../lib/agent-talks/notices';
 import { alPublicarAgenteEnMesa } from '../../../../../lib/proyectos/mesas';
 import { onAgentPublishedAnalysis } from '../../../../../lib/meetings/projects/analysis';
 import { projectMutedUserIds, projectPushRecipients } from '../../../../../lib/proyectos/mute';
@@ -221,9 +223,10 @@ export async function POST(request: NextRequest) {
       const previous = await tx.chatMessage.findFirst({
         where: { id_conversation: conversation.id, role: { not: 'system' } },
         orderBy: { id: 'desc' },
-        select: { role: true, id_agent_author: true, created_at: true },
+        select: { id: true, role: true, id_agent_author: true, created_at: true, body: true },
       });
-      const isFollowup = isAgentFollowup(previous, agent.idAgent, now);
+      // A notice of a report is not part of the turn: the answer after it notifies as always.
+      const isFollowup = isAgentFollowup(previous, agent.idAgent, now) && !(previous && looksLikeNotice(previous.body ?? '') && (await isNotice(tx, previous.id)));
 
       if (conversation.kind === 'group') {
         // El conteo va DENTRO de la transacción: si se hiciera antes, dos
