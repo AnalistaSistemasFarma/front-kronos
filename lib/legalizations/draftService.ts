@@ -1,10 +1,12 @@
 import 'server-only';
+import { InvoiceLockError, withInvoiceCreationLock } from '../invoices/creationGuards';
 import { sql, withMssqlPool } from '../mssqlPool';
 import { fireAndForgetNotification, notifyActivityAssigned } from '../notificationEvents.js';
 import { prisma } from '../prisma';
 import type { FieldValues, FormField } from '../requests-general/requestForm';
 import { filledAtTask, parseTableValue, serializeTableValue, TABLE_FIELD_TYPE, type TableColumn, type TableRow } from '../requests-general/tableField';
 import { sapGet, sapLogout, type SapSession } from '../sap/serviceLayer';
+import { canWriteInSap, NOT_A_TEST_DATABASE } from '../sap/testDatabaseGuard';
 import { finishStep, startStep, type TriggeredBy } from '../workflow-sap/executionLog';
 import { fireConditionalTasksForRequest } from '../workflow/fireConditionalTasks';
 import { buildDraft, CREATE_DRAFT_ACTION, DRAFT_STATES } from './draft';
@@ -145,13 +147,27 @@ export function cleanRows(raw: unknown, columns: TableColumn[]): TableRow[] | nu
   return rows;
 }
 
-export async function saveRows(legalization: Legalization, rows: TableRow[]): Promise<void> {
-  await withMssqlPool((pool) =>
-    pool.request().input('r', sql.Int, legalization.requestId).input('f', sql.Int, legalization.fieldId).input('v', sql.NVarChar(sql.MAX), serializeTableValue(rows)).query(`
+/**
+ * `reading`: rows of the agent. They are saved only while its task is open and no draft appeared after `knownDraft`,
+ * the last number when the reading began. False when they were not saved.
+ */
+export async function saveRows(legalization: Legalization, rows: TableRow[], reading?: { taskRequestId: number; knownDraft: string | null }): Promise<boolean> {
+  const r = await withMssqlPool((pool) =>
+    pool.request().input('r', sql.Int, legalization.requestId).input('f', sql.Int, legalization.fieldId).input('v', sql.NVarChar(sql.MAX), serializeTableValue(rows))
+      .input('t', sql.Int, reading?.taskRequestId ?? null).input('d', sql.Int, Number(reading?.knownDraft ?? 0)).input('a', sql.NVarChar(50), CREATE_DRAFT_ACTION).query<{ saved: number }>(`
+      IF @t IS NOT NULL AND (
+        NOT EXISTS (SELECT 1 FROM task_request_general WHERE id = @t AND id_request_general = @r AND id_status NOT IN (2, 3))
+        OR EXISTS (SELECT 1 FROM dbo.workflow_execution_log WHERE id_request_general = @r AND action_key = @a AND status = N'ok' AND sap_doc_num <> @d))
+      BEGIN
+        SELECT 0 AS saved;
+        RETURN;
+      END;
       UPDATE request_form_value SET value_text = @v WHERE id_request_general = @r AND id_form_field = @f;
       IF @@ROWCOUNT = 0
-        INSERT INTO request_form_value (id_request_general, id_form_field, id_option, value_text) VALUES (@r, @f, NULL, @v);`)
+        INSERT INTO request_form_value (id_request_general, id_form_field, id_option, value_text) VALUES (@r, @f, NULL, @v);
+      SELECT 1 AS saved;`)
   );
+  return Number(r.recordset[0]?.saved) === 1;
 }
 
 const supplierRows = ({ columns, rows }: Legalization): PendingSupplier[] => {
@@ -243,6 +259,14 @@ async function attempt(legalization: Legalization, sap: SapSession, company: Leg
   return { code: await writeDraft(sap, requestId, draft), total: draft.total, isNew: true };
 }
 
+/** One attempt for each request at a time, also between two servers: the second one finds the draft of the first. */
+const draftLock = (requestId: number) => ({
+  name: `legalization-draft:${requestId}`,
+  waitMs: 10_000,
+  busyMessage: 'El borrador de esta legalización ya se está creando. Espera un momento y revisa de nuevo.',
+});
+const LOCK_UNAVAILABLE = 'No se pudo reservar la creación del borrador. Intenta de nuevo en un momento. No se creó nada.';
+
 async function run(requestId: number, triggeredBy: TriggeredBy): Promise<void> {
   const legalization = await loadLegalization(requestId);
   if (!legalization) return;
@@ -260,14 +284,16 @@ async function run(requestId: number, triggeredBy: TriggeredBy): Promise<void> {
   try {
     const company = await companyOf(legalization.idCompany);
     if (!company) return await fail(['La empresa no tiene conexión activa con SAP.']);
-    sap = await loginLegalizationCompany(company);
-    const result = await attempt(legalization, sap, company);
+    if (!canWriteInSap(company.endpoint.companyDB)) return await fail([NOT_A_TEST_DATABASE]);
+    const session = (sap = await loginLegalizationCompany(company));
+    const result = await withInvoiceCreationLock([draftLock(requestId)], () => attempt(legalization, session, company));
     if ('problems' in result) await fail(result.problems);
     else if ('missing' in result) await finishStep(step, { status: 'skipped', responseSummary: savedSuppliers(result.missing) });
     else await finishStep(step, { status: 'ok', sapDocNum: Number(result.code), responseSummary: { code: result.code, total: result.total, isNew: result.isNew } });
   } catch (error) {
     console.error(`Legalizations: could not create the draft of request ${requestId}:`, error);
-    await fail([`SAP no permitió crear el borrador: ${error instanceof Error ? error.message : String(error)}`]);
+    if (error instanceof InvoiceLockError) await fail([error.busy ? error.message : LOCK_UNAVAILABLE]);
+    else await fail([`SAP no permitió crear el borrador: ${error instanceof Error ? error.message : String(error)}`]);
   } finally {
     if (sap) await sapLogout(sap).catch(() => undefined);
   }
@@ -387,7 +413,7 @@ async function openReader(requestId: number, taskTemplateId: number): Promise<st
   return row ? (row.name?.trim() || 'El asistente') : null;
 }
 
-async function savedCode(requestId: number): Promise<string | null> {
+export async function savedCode(requestId: number): Promise<string | null> {
   const row = await withMssqlPool(async (pool) =>
     (await pool.request().input('r', sql.Int, requestId).input('a', sql.NVarChar(50), CREATE_DRAFT_ACTION).query<{ n: number }>(`
       SELECT TOP 1 sap_doc_num AS n FROM dbo.workflow_execution_log
