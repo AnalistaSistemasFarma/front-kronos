@@ -64,6 +64,7 @@ import type { AdjuntoVisor } from './ChatAttachmentViewer';
 const ChatAttachmentViewer = dynamic(() => import('./ChatAttachmentViewer'), { ssr: false });
 // «Grabar reunión» (2026-12-03): loaded only where it is shown (agent and project threads).
 const MeetingRecorder = dynamic(() => import('./MeetingRecorder'), { ssr: false });
+const TalkCards = dynamic(() => import('./talks/TalkCards'), { ssr: false });
 const TarjetaAccionCorreo = dynamic(() => import('../correo/TarjetaAccionCorreo'), { ssr: false });
 const ReenviarModal = dynamic(
   () => import('./CompartirAdjunto').then((m) => m.ReenviarModal),
@@ -1905,6 +1906,9 @@ export default function ChatThread({
           <Text size='xs'>{thread.error}</Text>
         </Alert>
       )}
+
+      {/* Questions of other agents that this person must authorize. */}
+      {esHiloDirecto && agent && active && <TalkCards key={agent.code} agentCode={agent.code} />}
 
       {readOnlyNotice ? (
         <Box className='chat-thread__composer'>

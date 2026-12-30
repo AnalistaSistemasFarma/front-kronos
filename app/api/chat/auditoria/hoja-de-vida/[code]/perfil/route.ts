@@ -7,6 +7,7 @@ import { badRequest, jsonNoStore, readJsonBody, serverError, unauthorized } from
 import { resolveAuditSessionUser } from '../../../../../../../lib/agent-audit/step-up';
 import { PerfilInvalidoError, validarPerfil } from '../../../../../../../lib/agent-audit/cv';
 import { guardarPerfil } from '../../../../../../../lib/agent-audit/cv-db';
+import { mayChangeOwner } from '../../../../../../../lib/agent-talks/owner';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,6 +47,9 @@ export async function PUT(request: Request, { params }: { params: Promise<{ code
         { error: 'Ese agente está fuera de las empresas que usted puede auditar.' },
         { status: 403 }
       );
+    }
+    if (!(await mayChangeOwner(codigo, entrada.ownerEmail, user.email))) {
+      return jsonNoStore({ error: 'Solo un administrador puede cambiar la persona responsable de un agente.' }, { status: 403 });
     }
     const r = await guardarPerfil(codigo, entrada, user.email);
     if (!r) return jsonNoStore({ error: 'No existe ese agente.' }, { status: 404 });
