@@ -462,9 +462,10 @@ An agent changes **its own** profile image when a person asks for it in the mess
 
 - **Rule**: only an administrator, the agent's owner or the person it is assigned to. The MCP decides nothing:
   it calls `POST /api/chat/agent/profile-image` in the app, which applies `findManagedAgent`.
-- **Message**: the last one that a person wrote to this agent, at most 75 minutes old (the longest turn is 60). A second
+- **Message**: the last one for this agent in that conversation, at most 75 minutes old (the longest turn is 60). A second
   message of the same person does not matter; one of anyone else does, and the person must ask again. Each message
-  authorises one change. Messages that the app inserts do not authorise a change. In projects and groups the author must
+  authorises one change. Messages that the app inserts do not authorise a change; a late voice
+  transcript is one of them, so the person must ask again. In projects and groups the author must
   still be a member.
 - **Images generated in a project**: the bridge publishes the files after the turn, so the image is available on the
   next message of the person, by `file_name`.

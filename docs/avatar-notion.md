@@ -51,7 +51,9 @@ La persona se lo pide en el chat y el asistente usa la herramienta `agent_profil
 - `figure`: una cabeza-figura del catálogo. Conserva la cara y los colores del dibujo actual.
 - `remove_photo`: quita la foto y vuelve el dibujo, si existe.
 
-El mensaje debe ser el último que la persona escribió a ese asistente y tener menos de 75 minutos. Cada mensaje autoriza un solo cambio.
+El mensaje debe ser el último para ese asistente en esa conversación y tener menos de 75 minutos. Cada mensaje autoriza un solo cambio. Si la transcripción de una nota de voz llega tarde, la persona debe repetir la solicitud.
+
+En un proyecto también sirve el nombre con que el asistente ve el adjunto (`5123-foto.png`). Si no hay coincidencia, la respuesta muestra hasta 5 imágenes disponibles.
 
 El MCP no decide permisos: llama a `POST /api/chat/agent/profile-image` y la app lee quién escribió el mensaje y aplica `findManagedAgent`, la misma regla del Perfil (`lib/avatar/agent-request.ts`). Cada cambio queda en `user_audit_log` con la acción `AGENT_IMAGE_UPDATE`, y cada rechazo con `AGENT_IMAGE_REFUSED`. Detalle de la herramienta en `mcp/README.md`.
 

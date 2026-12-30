@@ -128,7 +128,8 @@ vi.mock('../store', () => ({
   AvatarStoreUnavailableError: class extends Error {},
   readAvatarConfigs: vi.fn(async () => new Map()),
   readAvatarConfig: vi.fn(async () => state.row),
-  upsertAvatarConfig: vi.fn(async (_type: string, id: string, json: string) => {
+  upsertAvatarConfig: vi.fn(async (_type: string, id: string, json: string, _previous: unknown, _by: unknown, _when: unknown, tx?: unknown) => {
+    if (!tx) throw new Error('written outside the transaction');
     state.drawings.push({ id, json });
   }),
   deleteAvatarConfig: vi.fn(),
@@ -182,12 +183,13 @@ vi.mock('../../prisma', () => {
       chatAttachment: {
         // Applies the filters of the real query, so a wrong filter fails here.
         findMany: vi.fn(
-          async ({ where }: { where: { file_name?: string; message: { id_conversation: number; OR: Array<Record<string, unknown>> } } }) =>
+          async ({ where }: { where: { file_name?: string; message: { id?: number; id_conversation: number; OR: Array<Record<string, unknown>> } } }) =>
             state.attachments
               .filter((a) => {
                 const message = state.messages.find((m) => m.id === a.id_message)!;
                 return (
                   message.id_conversation === where.message.id_conversation &&
+                  (where.message.id === undefined || message.id === where.message.id) &&
                   where.message.OR.some((rule) =>
                     Object.entries(rule).every(([k, v]) => {
                       const value = (message as unknown as Record<string, unknown>)[k];
@@ -214,7 +216,7 @@ vi.mock('../../prisma', () => {
       $queryRaw: vi.fn(async () => [{ r: state.lockResult }]),
       // Undoes the audit rows and the agent changes when the work fails, as the database does.
       $transaction: vi.fn(async (work: (tx: unknown) => Promise<unknown>) => {
-        const before = { audits: [...state.audits], agentUpdates: [...state.agentUpdates] };
+        const before = { audits: [...state.audits], agentUpdates: [...state.agentUpdates], drawings: [...state.drawings] };
         try {
           return await work(prisma);
         } catch (error) {
@@ -226,7 +228,8 @@ vi.mock('../../prisma', () => {
   return { prisma };
 });
 
-import { MAX_ATTEMPTS, resetAgentImageLimits } from '../agent-request';
+import { nombreSeguro } from '../../../puente-hilos/src/hilos.mjs';
+import { bridgeFileName, MAX_ATTEMPTS, resetAgentImageLimits } from '../agent-request';
 import { POST } from '../../../app/api/chat/agent/profile-image/route';
 
 const call = async (body: Record<string, unknown>, secret: string | null = SECRET) => {
@@ -387,6 +390,61 @@ describe('photo from the conversation', () => {
     nothingChanged();
   });
 
+  describe('name shown by the bridge: <message id>-<clean name>', () => {
+    beforeEach(() => {
+      state.conversations.set(10, { kind: 'project', id_agent: 48, id_user: 'owner', archived: false, id_project: 7 });
+      state.attachments = [];
+      state.messages = [message(5123), message(5124)];
+    });
+    const shown = (fileName: string) => photo({ idMessage: 5124, fileName });
+
+    it('a photo alone, then the request: finds it', async () => {
+      await attach(5123, 'foto.png', await png());
+      expect((await shown('5123-foto.png')).body.message).toBe('Listo. La foto de perfil ahora es "foto.png", enviada por la persona.');
+    });
+
+    it.each(['Mi foto de perfil año.png', 'Jose\u0301 "nuevo": 1/2?.png', '..oculto.png', `${'a'.repeat(170)}.png`])('cleans like the bridge: %s', async (name) => {
+      expect(bridgeFileName(name)).toBe(nombreSeguro(name));
+      await attach(5123, name, await png());
+      expect((await shown(`./adjuntos/${nombreSeguro(name, '5123-')}`)).status).toBe(200);
+    });
+
+    it('an exact name wins', async () => {
+      await attach(5123, 'foto.png', await png());
+      await attach(5124, '5123-foto.png', await png());
+      expect((await shown('5123-foto.png')).body.message).toContain('"5123-foto.png"');
+    });
+
+    it('two images of the message with the same clean name: refused', async () => {
+      await attach(5123, 'a:b.png', await png());
+      await attach(5123, 'a?b.png', await png());
+      const result = await shown('5123-a_b.png');
+      expect(result.status).toBe(400);
+      expect(result.body.error).toContain('varias imágenes con ese nombre');
+      nothingChanged();
+    });
+
+    it('refuses other conversations, authors, messages and deleted ones, and lists only usable names', async () => {
+      state.conversations.set(11, { kind: 'project', id_agent: 48, id_user: 'owner', archived: false, id_project: 7 });
+      state.messages.unshift(message(90, { id_conversation: 11 }), message(91, { id_user_author: 'other' }), message(92));
+      state.deleted.add(92);
+      for (const id of [90, 91, 92]) await attach(id, `hidden${id}.png`, await png());
+      await attach(5123, 'foto.png', await png());
+      await attach(5123, 'notes.pdf', await png(), { content_type: 'application/pdf' });
+      for (const name of ['90-hidden90.png', '91-hidden91.png', '92-hidden92.png', '5124-foto.png', '9999999999-foto.png']) {
+        const result = await shown(name);
+        expect(result.status).toBe(404);
+        expect(result.body.error).toContain('Imágenes disponibles: foto.png. En un proyecto');
+      }
+      nothingChanged();
+    });
+
+    it('lists five names at most, also without a name', async () => {
+      for (let i = 1; i <= 7; i += 1) await attach(5123, `p${i}.png`, await png());
+      expect((await photo({ idMessage: 5124 })).body.error).toContain('Imágenes disponibles: p7.png, p6.png, p5.png, p4.png, p3.png. ');
+    });
+  });
+
   it('an image of an earlier message needs its name', async () => {
     state.messages.push(message(101));
     expect((await photo({ idMessage: 101 })).status).toBe(404);
@@ -427,6 +485,7 @@ describe('photo from the conversation', () => {
     state.auditFails = false;
     state.updateFails = true;
     expect((await photo()).status).toBe(500);
+    expect((await photo({ action: 'figure', figure: 'zorro' })).status).toBe(500);
     nothingChanged();
     expect(state.invalidated).toBe(0);
     state.updateFails = false;

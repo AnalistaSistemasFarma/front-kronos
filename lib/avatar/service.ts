@@ -239,16 +239,17 @@ export async function findManagedAgent(email: string, code: string): Promise<Man
   return lista.find((a) => a.code === code) ?? null;
 }
 
-/** The agent table, from the global client or from the caller's transaction. avatar_config uses its own connection. */
+/** The agent table, from the global client or from the caller's transaction. */
 type AgentDb = Pick<Prisma.TransactionClient, 'agent'>;
 
-export async function saveAgentAvatar(agent: ManagedAgent, email: string, config: AgentAvatarConfig, db: AgentDb = prisma): Promise<string> {
+export async function saveAgentAvatar(agent: ManagedAgent, email: string, config: AgentAvatarConfig, tx?: Prisma.TransactionClient): Promise<string> {
+  const db: AgentDb = tx ?? prisma;
   const fila = await db.agent.findUnique({ where: { id_agent: agent.idAgent }, select: { avatar_url: true } });
   const ahora = new Date();
   const anterior = isNotionAvatarUrl(fila?.avatar_url) ? null : fila?.avatar_url ?? null;
   // Regla: la semilla del avatar de un asistente es SU NOMBRE (se fuerza aquí, no se confía en el cliente).
   const final: AgentAvatarConfig = { ...config, seed: agent.displayName.slice(0, 64) };
-  await upsertAvatarConfig('agent', String(agent.idAgent), serializeAgentAvatarConfig(final), anterior, email, ahora);
+  await upsertAvatarConfig('agent', String(agent.idAgent), serializeAgentAvatarConfig(final), anterior, email, ahora, tx);
   const url = agentAvatarNotionUrl(agent.code, ahora.getTime());
   await db.agent.update({ where: { id_agent: agent.idAgent }, data: { avatar_url: url } });
   console.info(`[avatar] ${email} cambió el avatar del agente ${agent.code} -> ${url}`);

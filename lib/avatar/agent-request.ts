@@ -52,6 +52,7 @@ export const AUDIT_ACTION = 'AGENT_IMAGE_UPDATE';
 export const REFUSED_ACTION = 'AGENT_IMAGE_REFUSED';
 
 const MAX_CANDIDATES = 50;
+const MAX_LISTED_NAMES = 5;
 
 /* ──────────────────────────────── Limits ──────────────────────────────── */
 
@@ -97,25 +98,30 @@ async function withPhotoSlot<T>(work: () => Promise<T>): Promise<T> {
 const looksLikeImage = (a: { file_name: string; content_type: string | null }) =>
   /^image\//i.test(a.content_type ?? '') || /\.(jpe?g|png|webp|gif|heic|heif|bmp|svg)$/i.test(a.file_name);
 
-/**
- * The image to use, always from this conversation and sent by the person who asks or by this same agent.
- * With a name: the newest one with that name. Without it: only what the message being served brings, or what
- * the agent sent after it, and only when there is a single one. An older image is never guessed.
- */
-async function pickAttachment(request: AgentImageRequest, turn: Turn) {
-  const fileName = request.fileName?.trim() || null;
+/** Same clean-up as nombreSeguro in puente-hilos/src/hilos.mjs (a test compares both). */
+export function bridgeFileName(name: string): string {
+  return (
+    name
+      .normalize('NFC')
+      .replace(/[\\/]/g, '_')
+      .replace(/[\u0000-\u001f<>:"|?*]/g, '_')
+      .replace(/^\.+/, '_')
+      .trim()
+      .slice(0, 150) || 'archivo'
+  );
+}
+
+/** In a project the agent sees an attachment as ./adjuntos/<message id>-<clean name>. */
+function parseBridgeName(fileName: string): { idMessage: number; name: string } | null {
+  const match = /^(\d{1,10})-(.+)$/.exec(fileName.split(/[\\/]/).pop() ?? '');
+  const idMessage = Number(match?.[1]);
+  return match && idMessage <= 2_147_483_647 ? { idMessage, name: bridgeFileName(match[2]).trim().toLowerCase() } : null;
+}
+
+/** Images that match, newest first, without those of deleted messages. */
+async function findImages(where: Prisma.ChatAttachmentWhereInput) {
   const rows = await prisma.chatAttachment.findMany({
-    where: fileName
-      ? {
-          file_name: fileName,
-          message: { id_conversation: request.idConversation, OR: [{ id_user_author: turn.idUser }, { id_agent_author: turn.idAgent }] },
-        }
-      : {
-          message: {
-            id_conversation: request.idConversation,
-            OR: [{ id: request.idMessage }, { id: { gt: request.idMessage }, id_agent_author: turn.idAgent }],
-          },
-        },
+    where,
     orderBy: { id: 'desc' },
     take: MAX_CANDIDATES,
     select: {
@@ -129,21 +135,44 @@ async function pickAttachment(request: AgentImageRequest, turn: Turn) {
     },
   });
   const deleted = await deletedMessageIdsStrict([...new Set(rows.map((r) => r.id_message))]);
-  const images = rows.filter((r) => !deleted.has(r.id_message) && looksLikeImage(r) && (!fileName || r.file_name.toLowerCase() === fileName.toLowerCase()));
-  const [newest] = images;
-  if (!newest) {
-    throw new AgentImageRejection(
-      fileName
-        ? `No hay una imagen llamada "${fileName}" en esta conversación, enviada por quien escribe o por usted. ${NEXT_MESSAGE_HINT}`
-        : `El mensaje que atiende no trae una imagen. Si la persona se refiere a una anterior, indique su nombre en file_name. ${NEXT_MESSAGE_HINT}`,
-      404,
-      'no_image'
-    );
+  return rows.filter((r) => !deleted.has(r.id_message) && looksLikeImage(r));
+}
+
+/**
+ * The image to use, always from this conversation and sent by the person who asks or by this same agent.
+ * With a name: the newest one with that name, or the one that the bridge shows with that name. Without it:
+ * only what the message being served brings, or what the agent sent after it, and only when there is a single
+ * one. An older image is never guessed.
+ */
+async function pickAttachment(request: AgentImageRequest, turn: Turn) {
+  const fileName = request.fileName?.trim() || null;
+  const usable = { id_conversation: request.idConversation, OR: [{ id_user_author: turn.idUser }, { id_agent_author: turn.idAgent }] };
+  if (fileName) {
+    const [exact] = (await findImages({ file_name: fileName, message: usable })).filter((r) => r.file_name.toLowerCase() === fileName.toLowerCase());
+    if (exact) return exact;
+    const shown = parseBridgeName(fileName);
+    const matches = shown
+      ? (await findImages({ message: { ...usable, id: shown.idMessage } })).filter((r) => bridgeFileName(r.file_name).trim().toLowerCase() === shown.name)
+      : [];
+    if (matches.length > 1) {
+      throw new AgentImageRejection('Ese mensaje tiene varias imágenes con ese nombre. Pida a la persona que envíe de nuevo la que quiere usar.', 400, 'several_images');
+    }
+    if (matches.length === 1) return matches[0];
+  } else {
+    const images = await findImages({
+      message: { id_conversation: request.idConversation, OR: [{ id: request.idMessage }, { id: { gt: request.idMessage }, id_agent_author: turn.idAgent }] },
+    });
+    if (images.length > 1) {
+      throw new AgentImageRejection(`Hay varias imágenes. Indique cuál en file_name: ${images.map((r) => r.file_name).join(', ')}.`, 400, 'several_images');
+    }
+    if (images.length === 1) return images[0];
   }
-  if (!fileName && images.length > 1) {
-    throw new AgentImageRejection(`Hay varias imágenes. Indique cuál en file_name: ${images.map((r) => r.file_name).join(', ')}.`, 400, 'several_images');
-  }
-  return newest;
+  const names = [...new Set((await findImages({ message: usable })).map((r) => r.file_name))].slice(0, MAX_LISTED_NAMES);
+  const reason = fileName
+    ? `No hay una imagen llamada "${fileName}" en esta conversación, enviada por quien escribe o por usted.`
+    : 'El mensaje que atiende no trae una imagen. Si la persona se refiere a una anterior, indique su nombre en file_name.';
+  const available = names.length > 0 ? ` Imágenes disponibles: ${names.join(', ')}.` : '';
+  throw new AgentImageRejection(`${reason}${available} ${NEXT_MESSAGE_HINT}`, 404, 'no_image');
 }
 
 /** Gives up on a download that does not start, so that it cannot keep a place in the queue. */
