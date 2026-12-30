@@ -28,7 +28,7 @@ vi.mock('../store', () => ({
   findAgent: async (code: string) => ({ asker: { id: 1, code: 'asker', name: 'Asker' }, other: { id: 2, code: 'other', name: 'Other' }, boss: { id: 3, code: 'boss', name: 'Boss' } })[code] ?? null,
   activeAgents: async () => [{ id: 1, code: 'asker', name: 'Asker' }, { id: 2, code: 'other', name: 'Other' }, { id: 3, code: 'boss', name: 'Boss' }],
   createQuestion: m.create, claimQuestion: m.claim, finishQuestion: m.finish, recordPresence: m.presence, acknowledgeQuestion: m.ack, readResult: m.result, lateResults: m.late, markTold: m.told,
-  cardsOf: m.cards, decideCard: m.decide, savePermission: m.save, readTexts: m.texts, listPermissions: async () => [], permissionsFrom: async () => [],
+  cardsOf: m.cards, decideCard: m.decide, savePermission: m.save, readTexts: m.texts, listPermissions: async () => [], permissionsFrom: async () => [], agentsFor: async () => ({ agents: [{ code: 'other', name: 'Other', connected: true }], reportTo: [] }),
   listQuestions: async () => [{ id: 1, topic: 'sales', status: 'answered' }],
 }));
 
@@ -116,6 +116,9 @@ describe('ask', () => {
   it('hides secrets before it stores the question', async () => {
     await postAsk(request({ ...question, question: 'password: hunter2345' }));
     expect(m.create.mock.calls[0][0].ask.question).not.toContain('hunter2345');
+  });
+  it('gives the topics with the codes of the other agents', async () => {
+    expect(await (await readAsk(request(undefined))).json()).toMatchObject({ permissions: [], agents: [{ code: 'other', connected: true }], reportTo: [] });
   });
   it('reads a result only through the agent that asked', async () => {
     m.result.mockResolvedValue(null);

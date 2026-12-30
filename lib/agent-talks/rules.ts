@@ -78,6 +78,12 @@ export function routeOf(general: Permission | null, pair: Permission | null, top
   return pair === null ? UNCONFIGURED_PAIR : 'card';
 }
 
+/** Whether an administrator let this agent ask that one about something. A pair that would only get a card does not count. */
+export function mayAsk(permissions: Permission[], idTo: number, now: Date): boolean {
+  const own = permissions.filter((p) => p.idTo === null || p.idTo === idTo);
+  return !own.some((p) => p.blocked) && own.some((p) => live(p, now) && (p.allTopics || p.topics.length > 0));
+}
+
 /** A general permission counts only for the agents of the setting. A general block always counts. */
 export const generalFor = (general: Permission | null, from: string, allowed: string[]): Permission | null =>
   general === null || general.blocked || allowed.includes(from.toLowerCase()) ? general : null;
