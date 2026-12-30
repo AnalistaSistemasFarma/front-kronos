@@ -1,13 +1,64 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import { useSession } from 'next-auth/react';
-import { Loader, Alert, Table, TextInput, Select, Pagination, Badge, Group, Button, ActionIcon } from '@mantine/core';
-import { IconSearch, IconAlertTriangle, IconPlus, IconUpload, IconEdit, IconEye, IconTrash } from '@tabler/icons-react';
+import {
+  Loader,
+  Alert,
+  Table,
+  TextInput,
+  Select,
+  Pagination,
+  Badge,
+  Group,
+  Button,
+  ActionIcon,
+  Modal,
+  Skeleton,
+  Text,
+  Tooltip,
+} from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
+import {
+  IconSearch,
+  IconAlertTriangle,
+  IconPlus,
+  IconUpload,
+  IconEdit,
+  IconEye,
+  IconTrash,
+  IconChartPie,
+  IconListDetails,
+  IconCircleCheck,
+  IconCircleOff,
+  IconCalendarDue,
+  IconBuilding,
+  IconX,
+} from '@tabler/icons-react';
 import CreateModal from './CreateModal';
 import BulkModal from './BulkModal';
 import EditModal from './EditModal';
 import type { HealthRecordLog } from '../../../../lib/health-records/fields';
+import {
+  EXPIRING_DAYS,
+  countByFilter,
+  daysToExpiry,
+  expiryState,
+  matchesStateFilter,
+  recordState,
+  type StateFilter,
+  type SummaryRecord,
+} from '../../../../lib/health-records/summary';
+import { RequestsHeader, RequestsPage, StatFilterTile } from '../../../../components/request-general/list/RequestListUi';
+import listStyles from '../../../../components/request-general/list/requestList.module.css';
+import { ToneChip, panelStyles as ps, type StatusTone } from '../../../../components/ui/panel/Panel';
+
+// chart.js only downloads when the person opens «Ver en gráfica».
+const HealthRecordsCharts = dynamic(() => import('./HealthRecordsCharts'), {
+  ssr: false,
+  loading: () => <Skeleton h={420} radius='md' />,
+});
 
 /**
  * Registros Sanitarios (multiempresa).
@@ -50,6 +101,63 @@ interface CompanyError {
 
 const ITEMS_PER_PAGE = 15;
 
+/** Same order as the tiles. */
+const STATE_TILES: Array<{ key: StateFilter; label: string; icon: React.ReactNode; tone: StatusTone; hint?: string }> = [
+  { key: 'all', label: 'Total', icon: <IconListDetails size={20} />, tone: 'info' },
+  { key: 'active', label: 'Activos', icon: <IconCircleCheck size={20} />, tone: 'ok' },
+  { key: 'inactive', label: 'Inactivos', icon: <IconCircleOff size={20} />, tone: 'idle' },
+  { key: 'expiring', label: 'Por vencer', icon: <IconCalendarDue size={20} />, tone: 'warning', hint: `Próximos ${EXPIRING_DAYS} días` },
+  { key: 'expired', label: 'Vencidos', icon: <IconAlertTriangle size={20} />, tone: 'critical' },
+];
+
+/** SAP row → what the filter, the tiles and the charts read. */
+function toSummary(r: HealthRecord): SummaryRecord {
+  return { company: r.companyName, status: r.U_Estado_Comercializacion, expiryDate: r.U_Fecha_Vencimiento, country: r.U_Pais };
+}
+
+const STATUS_CHIP: Record<ReturnType<typeof recordState>, { tone: StatusTone; label: string }> = {
+  active: { tone: 'ok', label: 'Activo' },
+  inactive: { tone: 'idle', label: 'Inactivo' },
+  unknown: { tone: 'warning', label: 'Sin estado' },
+};
+
+function formatDate(iso?: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '');
+  if (!m) return '—';
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString('es-CO', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+/** Expiry date with a short note: «vence en 12 días» / «vencido hace 3 días». */
+function ExpiryCell({ date }: { date?: string }) {
+  const days = daysToExpiry(date);
+  const state = expiryState(days);
+  const note =
+    days == null
+      ? null
+      : days < 0
+        ? `Vencido hace ${Math.abs(days)} día${Math.abs(days) === 1 ? '' : 's'}`
+        : days === 0
+          ? 'Vence hoy'
+          : state === 'expiring'
+            ? `Vence en ${days} día${days === 1 ? '' : 's'}`
+            : null;
+  const color = state === 'expired' ? 'red' : state === 'expiring' ? 'orange' : undefined;
+  return (
+    <div style={{ whiteSpace: 'nowrap' }}>
+      <Text size='sm'>{formatDate(date)}</Text>
+      {note ? (
+        <Text size='xs' c={color} fw={500}>
+          {note}
+        </Text>
+      ) : null}
+    </div>
+  );
+}
+
 export default function HealthRecordsPage() {
   const { data: session } = useSession();
 
@@ -68,6 +176,9 @@ export default function HealthRecordsPage() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [stateFilter, setStateFilter] = useState<StateFilter>('all');
+  const [chartsOpen, setChartsOpen] = useState(false);
+  const isPhone = useMediaQuery('(max-width: 48em)');
 
   useEffect(() => {
     if (session) loadData();
@@ -136,7 +247,8 @@ export default function HealthRecordsPage() {
     }
   };
 
-  const filtered = useMemo(() => {
+  // Company + search: what the tiles count and the charts draw. The status tile filters on top.
+  const scoped = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
     return records.filter((r) => {
       if (selectedCompany !== 'all' && String(r.companyId) !== selectedCompany) return false;
@@ -153,26 +265,53 @@ export default function HealthRecordsPage() {
     });
   }, [records, searchTerm, selectedCompany]);
 
+  const scopedSummary = useMemo(() => scoped.map(toSummary), [scoped]);
+  const counts = useMemo(() => countByFilter(scopedSummary), [scopedSummary]);
+  const filtered = useMemo(
+    () => (stateFilter === 'all' ? scoped : scoped.filter((r) => matchesStateFilter(toSummary(r), stateFilter))),
+    [scoped, stateFilter]
+  );
+
   const totalPages = Math.max(1, Math.ceil(filtered.length / ITEMS_PER_PAGE));
   const pageItems = filtered.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, selectedCompany]);
+  }, [searchTerm, selectedCompany, stateFilter]);
+
+  const header = (actions?: React.ReactNode) => (
+    <RequestsHeader
+      crumbs={[{ title: 'Procesos', href: '/process' }, { title: 'Registros sanitarios' }]}
+      title='Registros Sanitarios'
+      subtitle='Registros de todas las empresas a las que tiene acceso'
+      actions={actions}
+    />
+  );
 
   if (loading) {
     return (
-      <Group justify="center" mt="xl">
-        <Loader />
-      </Group>
+      <RequestsPage wide>
+        {header()}
+        <div className={listStyles.statGrid}>
+          {STATE_TILES.map((t) => (
+            <Skeleton key={t.key} h={76} radius='lg' />
+          ))}
+        </div>
+        <Group justify='center' mt='xl'>
+          <Loader />
+        </Group>
+      </RequestsPage>
     );
   }
 
   if (error) {
     return (
-      <Alert color="red" title="Registros Sanitarios" mt="md">
-        {error}
-      </Alert>
+      <RequestsPage wide>
+        {header()}
+        <Alert color='red' title='Registros Sanitarios' mt='md' icon={<IconAlertTriangle size={16} />}>
+          {error}
+        </Alert>
+      </RequestsPage>
     );
   }
 
@@ -188,21 +327,34 @@ export default function HealthRecordsPage() {
   const canWriteFor = (companyId: number) =>
     companies.find((c) => c.idCompany === companyId)?.canWrite ?? false;
 
+  const pickState = (key: StateFilter) => setStateFilter((prev) => (prev === key && key !== 'all' ? 'all' : key));
+  const activeTile = STATE_TILES.find((t) => t.key === stateFilter);
+
   return (
-    <div style={{ padding: '1rem' }}>
-      <Group justify="space-between" align="center">
-        <h2 style={{ margin: 0 }}>Registros Sanitarios</h2>
-        {writable.length > 0 && (
-          <Group gap="xs">
-            <Button leftSection={<IconPlus size={16} />} onClick={() => setCreateOpen(true)}>
-              Crear
-            </Button>
-            <Button variant="default" leftSection={<IconUpload size={16} />} onClick={() => setBulkOpen(true)}>
-              Cargue masivo
-            </Button>
-          </Group>
-        )}
-      </Group>
+    <RequestsPage wide>
+      {header(
+        <Group gap='xs' wrap='wrap'>
+          <Button
+            variant='light'
+            radius='xl'
+            leftSection={<IconChartPie size={16} />}
+            onClick={() => setChartsOpen(true)}
+            disabled={records.length === 0}
+          >
+            Ver en gráfica
+          </Button>
+          {writable.length > 0 && (
+            <>
+              <Button radius='xl' leftSection={<IconPlus size={16} />} onClick={() => setCreateOpen(true)}>
+                Crear
+              </Button>
+              <Button variant='default' radius='xl' leftSection={<IconUpload size={16} />} onClick={() => setBulkOpen(true)}>
+                Cargue masivo
+              </Button>
+            </>
+          )}
+        </Group>
+      )}
 
       <CreateModal opened={createOpen} onClose={() => setCreateOpen(false)} companies={writable} onCreated={refresh} />
       <BulkModal opened={bulkOpen} onClose={() => setBulkOpen(false)} companies={writable} onLoaded={loadData} />
@@ -213,113 +365,214 @@ export default function HealthRecordsPage() {
         onUpdated={refresh}
       />
 
+      <Modal
+        opened={chartsOpen}
+        onClose={() => setChartsOpen(false)}
+        title={
+          <div>
+            <Text fw={700} size='lg'>
+              Registros sanitarios en gráfica
+            </Text>
+            <Text size='xs' c='dimmed'>
+              {selectedCompany === 'all'
+                ? 'Todas las empresas'
+                : companies.find((c) => String(c.idCompany) === selectedCompany)?.companyName}
+              {searchTerm.trim() ? ` · búsqueda «${searchTerm.trim()}»` : ''}
+            </Text>
+          </div>
+        }
+        size='80rem'
+        fullScreen={isPhone}
+        radius='lg'
+        transitionProps={{ transition: 'pop', duration: 180 }}
+      >
+        {chartsOpen ? <HealthRecordsCharts records={scopedSummary} /> : null}
+      </Modal>
+
       {notice && (
         <Alert
-          color="yellow"
+          color='yellow'
           icon={<IconAlertTriangle size={16} />}
-          title="Guardado, pero sin notificación"
+          title='Guardado, pero sin notificación'
           withCloseButton
           onClose={() => setNotice(null)}
-          mt="sm"
-          mb="sm"
+          mb='md'
         >
           {notice}
         </Alert>
       )}
 
       {companyErrors.length > 0 && (
-        <Alert color="yellow" icon={<IconAlertTriangle size={16} />} mt="sm" mb="sm">
-          No se pudo consultar:{' '}
-          {companyErrors.map((e) => `${e.companyName} (${e.message})`).join(', ')}
+        <Alert color='yellow' icon={<IconAlertTriangle size={16} />} mb='md'>
+          No se pudo consultar: {companyErrors.map((e) => `${e.companyName} (${e.message})`).join(', ')}
         </Alert>
       )}
 
-      <Group mt="md" mb="md" gap="sm" wrap="wrap">
-        <TextInput
-          placeholder="Buscar por registro, referencia, descripcion, titular o pais"
-          leftSection={<IconSearch size={16} />}
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.currentTarget.value)}
-          style={{ flex: '1 1 240px' }}
-        />
-        <Select
-          data={companyOptions}
-          value={selectedCompany}
-          onChange={(v) => setSelectedCompany(v ?? 'all')}
-          allowDeselect={false}
-          style={{ flex: '0 1 220px', minWidth: 180 }}
-        />
-      </Group>
+      <div className={listStyles.statGrid}>
+        {STATE_TILES.map((tile) => (
+          <StatFilterTile
+            key={tile.key}
+            icon={tile.icon}
+            label={tile.label}
+            value={counts[tile.key].toLocaleString('es-CO')}
+            tone={tile.tone}
+            hint={tile.hint}
+            active={stateFilter === tile.key}
+            onClick={() => pickState(tile.key)}
+            ariaLabel={tile.key === 'all' ? 'Mostrar todos' : `Mostrar ${tile.label.toLowerCase()}`}
+          />
+        ))}
+      </div>
 
-      <Table.ScrollContainer minWidth={780}>
-      <Table striped highlightOnHover withTableBorder>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Empresa</Table.Th>
-            <Table.Th>Registro Sanitario</Table.Th>
-            <Table.Th>Referencia</Table.Th>
-            <Table.Th>Descripcion</Table.Th>
-            <Table.Th>Pais</Table.Th>
-            <Table.Th>Titular</Table.Th>
-            <Table.Th>Vencimiento</Table.Th>
-            <Table.Th>Estado</Table.Th>
-            <Table.Th>Acciones</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {pageItems.length === 0 ? (
-            <Table.Tr>
-              <Table.Td colSpan={9} style={{ textAlign: 'center' }}>
-                Sin registros para mostrar.
-              </Table.Td>
-            </Table.Tr>
-          ) : (
-            pageItems.map((r) => (
-              <Table.Tr key={`${r.companyId}-${r.DocNum ?? r.U_Registro_Sanitario}`}>
-                <Table.Td>
-                  <Badge variant="light">{r.companyName}</Badge>
-                </Table.Td>
-                <Table.Td>{r.U_Registro_Sanitario ?? '-'}</Table.Td>
-                <Table.Td>{r.U_Referencia ?? '-'}</Table.Td>
-                <Table.Td>{r.U_Descripcion ?? '-'}</Table.Td>
-                <Table.Td>{r.U_Pais ?? '-'}</Table.Td>
-                <Table.Td>{r.U_Titular ?? '-'}</Table.Td>
-                <Table.Td>{r.U_Fecha_Vencimiento?.slice(0, 10) ?? '-'}</Table.Td>
-                <Table.Td>{r.U_Estado_Comercializacion ?? '-'}</Table.Td>
-                <Table.Td>
-                  <Group gap={4} wrap="nowrap">
-                    <ActionIcon variant="subtle" size="sm" onClick={() => setSelected(r)} aria-label={canWriteFor(r.companyId) ? 'Editar' : 'Ver detalle'}>
-                      {canWriteFor(r.companyId) ? <IconEdit size={16} /> : <IconEye size={16} />}
-                    </ActionIcon>
-                    {isAdmin && canWriteFor(r.companyId) && (
-                      <ActionIcon
-                        variant="subtle"
-                        color="red"
-                        size="sm"
-                        loading={deletingKey === `${r.companyId}-${r.DocNum}`}
-                        onClick={() => handleDelete(r)}
-                        aria-label="Eliminar"
-                      >
-                        <IconTrash size={16} />
-                      </ActionIcon>
-                    )}
-                  </Group>
-                </Table.Td>
+      <div className={ps.card} style={{ marginTop: 24 }}>
+        <Group gap='sm' wrap='wrap'>
+          <TextInput
+            placeholder='Buscar por registro, referencia, descripción, titular o país'
+            aria-label='Buscar registros sanitarios'
+            leftSection={<IconSearch size={16} />}
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.currentTarget.value)}
+            radius='xl'
+            style={{ flex: '1 1 260px' }}
+          />
+          <Select
+            aria-label='Empresa'
+            data={companyOptions}
+            value={selectedCompany}
+            onChange={(v) => setSelectedCompany(v ?? 'all')}
+            allowDeselect={false}
+            radius='xl'
+            leftSection={<IconBuilding size={16} />}
+            style={{ flex: '0 1 240px', minWidth: 180 }}
+          />
+          {stateFilter !== 'all' && activeTile ? (
+            <Tooltip label='Quitar el filtro de estado' withArrow>
+              <Button
+                variant='light'
+                color='gray'
+                radius='xl'
+                size='sm'
+                rightSection={<IconX size={14} />}
+                onClick={() => setStateFilter('all')}
+              >
+                Solo {activeTile.label.toLowerCase()}
+              </Button>
+            </Tooltip>
+          ) : null}
+        </Group>
+
+        <Table.ScrollContainer minWidth={1280} mt='md'>
+          <Table highlightOnHover striped verticalSpacing='sm' horizontalSpacing='md' stickyHeader>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Empresa</Table.Th>
+                <Table.Th>Registro sanitario</Table.Th>
+                <Table.Th>Referencia</Table.Th>
+                <Table.Th style={{ minWidth: 320 }}>Descripción</Table.Th>
+                <Table.Th>País</Table.Th>
+                <Table.Th style={{ minWidth: 220 }}>Titular</Table.Th>
+                <Table.Th>Vencimiento</Table.Th>
+                <Table.Th>Estado</Table.Th>
+                <Table.Th style={{ width: 80 }} aria-label='Acciones' />
               </Table.Tr>
-            ))
-          )}
-        </Table.Tbody>
-      </Table>
-      </Table.ScrollContainer>
+            </Table.Thead>
+            <Table.Tbody>
+              {pageItems.length === 0 ? (
+                <Table.Tr>
+                  <Table.Td colSpan={9}>
+                    <Text ta='center' c='dimmed' py='xl'>
+                      {records.length === 0
+                        ? 'Todavía no hay registros sanitarios.'
+                        : 'Ningún registro coincide con los filtros elegidos.'}
+                    </Text>
+                  </Table.Td>
+                </Table.Tr>
+              ) : (
+                pageItems.map((r) => {
+                  const status = STATUS_CHIP[recordState(r.U_Estado_Comercializacion)];
+                  return (
+                    <Table.Tr key={`${r.companyId}-${r.DocNum ?? r.U_Registro_Sanitario}`}>
+                      <Table.Td>
+                        <Badge variant='light' radius='sm'>
+                          {r.companyName}
+                        </Badge>
+                      </Table.Td>
+                      <Table.Td>
+                        <Text size='sm' fw={600} style={{ whiteSpace: 'nowrap' }}>
+                          {r.U_Registro_Sanitario || '—'}
+                        </Text>
+                      </Table.Td>
+                      <Table.Td>
+                        <Text size='sm' ff='monospace'>
+                          {r.U_Referencia || '—'}
+                        </Text>
+                      </Table.Td>
+                      <Table.Td>
+                        <Text size='sm'>
+                          {r.U_Descripcion || '—'}
+                        </Text>
+                      </Table.Td>
+                      <Table.Td>
+                        <Text size='sm'>{r.U_Pais || '—'}</Text>
+                      </Table.Td>
+                      <Table.Td>
+                        <Text size='sm'>
+                          {r.U_Titular || '—'}
+                        </Text>
+                      </Table.Td>
+                      <Table.Td>
+                        <ExpiryCell date={r.U_Fecha_Vencimiento} />
+                      </Table.Td>
+                      <Table.Td>
+                        <ToneChip tone={status.tone} label={status.label} />
+                      </Table.Td>
+                      <Table.Td>
+                        <Group gap={4} wrap='nowrap' justify='flex-end'>
+                          <Tooltip label={canWriteFor(r.companyId) ? 'Editar' : 'Ver detalle'} withArrow>
+                            <ActionIcon
+                              variant='subtle'
+                              radius='xl'
+                              onClick={() => setSelected(r)}
+                              aria-label={canWriteFor(r.companyId) ? 'Editar' : 'Ver detalle'}
+                            >
+                              {canWriteFor(r.companyId) ? <IconEdit size={17} /> : <IconEye size={17} />}
+                            </ActionIcon>
+                          </Tooltip>
+                          {isAdmin && canWriteFor(r.companyId) && (
+                            <Tooltip label='Eliminar' withArrow>
+                              <ActionIcon
+                                variant='subtle'
+                                color='red'
+                                radius='xl'
+                                loading={deletingKey === `${r.companyId}-${r.DocNum}`}
+                                onClick={() => handleDelete(r)}
+                                aria-label='Eliminar'
+                              >
+                                <IconTrash size={17} />
+                              </ActionIcon>
+                            </Tooltip>
+                          )}
+                        </Group>
+                      </Table.Td>
+                    </Table.Tr>
+                  );
+                })
+              )}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
 
-      <Group justify="space-between" mt="md">
-        <span style={{ fontSize: 13, color: '#666' }}>
-          {filtered.length} registro(s) — {companies.length} empresa(s) con acceso
-        </span>
-        {totalPages > 1 && (
-          <Pagination total={totalPages} value={currentPage} onChange={setCurrentPage} />
-        )}
-      </Group>
-    </div>
+        <Group justify='space-between' mt='md' gap='sm'>
+          <Text size='sm' c='dimmed'>
+            {filtered.length.toLocaleString('es-CO')} registro{filtered.length === 1 ? '' : 's'}
+            {stateFilter !== 'all' ? ` de ${counts.all.toLocaleString('es-CO')}` : ''} · {companies.length} empresa
+            {companies.length === 1 ? '' : 's'} con acceso
+          </Text>
+          {totalPages > 1 && (
+            <Pagination total={totalPages} value={currentPage} onChange={setCurrentPage} radius='xl' size='sm' />
+          )}
+        </Group>
+      </div>
+    </RequestsPage>
   );
 }
