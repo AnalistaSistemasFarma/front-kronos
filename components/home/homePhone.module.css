@@ -21,6 +21,7 @@
 
 .number {
   font-size: 1.625rem;
+  font-family: var(--font-amount, inherit);
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
 }

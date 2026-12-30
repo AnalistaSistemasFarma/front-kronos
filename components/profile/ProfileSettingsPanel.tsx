@@ -43,11 +43,11 @@ import { useUiPreference } from '../ui/useUiPreference';
 import { changedPhotoUrl, externalPhotoUrl } from '../../lib/profile/photoUrl';
 import { PREF_COMPANY_COLORS } from '../../lib/ui/preferences';
 import { useTheme } from '../providers';
+import FontSection from './FontSection';
 import StartPageSection from './StartPageSection';
 import PasskeysSection from './PasskeysSection';
 import { usePasswordPolicyRules } from '../auth/usePasswordPolicyRules';
 import { CustomColorPicker } from '../theme/CustomColorPicker';
-import { FONTS } from '../../lib/theme/fonts';
 import { PALETTES } from '../../lib/theme/palettes';
 import { DUO_PALETTES } from '../../lib/theme/duoPalettes';
 import { AvataresAgentesSection, MiAvatarSection } from '../avatar/ProfileAvatarSections';
@@ -96,7 +96,7 @@ const SECTION_GROUPS: SectionDef[][] = [
     { key: 'seguridad', label: 'Seguridad', icon: IconShieldLock, keywords: 'contraseña clave biométrico huella face id windows hello passkey' },
   ],
   [
-    { key: 'apariencia', label: 'Apariencia', icon: IconPalette, keywords: 'tema color paleta oscuro claro fuente letra personalización compañías' },
+    { key: 'apariencia', label: 'Apariencia', icon: IconPalette, keywords: 'tema color paleta oscuro claro fuente letra grosor google personalización compañías' },
     { key: 'avatar', label: 'Mi avatar', icon: IconMoodSmile, keywords: 'avatar notion foto personaje' },
     { key: 'asistentes', label: 'Asistentes', icon: IconRobot, keywords: 'agentes avatar muñequitos 3d chat' },
     { key: 'firma', label: 'Mi firma', icon: IconSignature, keywords: 'firma gss manuscrita documento' },
@@ -302,16 +302,16 @@ export default function ProfileSettingsPanel({
   };
 
   // Appearance: color palette, light/dark mode and font
-  const { theme, setThemeMode, palette, setPalette, font, setFont } = useTheme();
+  const { theme, setThemeMode, palette, setPalette, font } = useTheme();
 
-  const persistAppearance = async (nextPalette: string, nextColorScheme: 'light' | 'dark', nextFont: string = font) => {
+  const persistAppearance = async (nextPalette: string, nextColorScheme: 'light' | 'dark', nextFont?: string) => {
     try {
       const submitData = new FormData();
       submitData.append('name', formData.name);
       submitData.append('email', formData.email);
       submitData.append('themePalette', nextPalette);
       submitData.append('colorScheme', nextColorScheme);
-      submitData.append('uiFont', nextFont);
+      submitData.append('uiFont', nextFont ?? font);
 
       const response = await fetch('/api/profile', { method: 'PUT', body: submitData });
       if (!response.ok) {
@@ -322,7 +322,8 @@ export default function ProfileSettingsPanel({
       // Refresh the JWT so navigating/reloading does not bring back the old session theme.
       await update();
       setErrorMessage('');
-      setSuccessMessage('Apariencia actualizada');
+      // A new font is already in sight, and a notice above would move the list under the finger.
+      setSuccessMessage(nextFont ? '' : 'Apariencia actualizada');
     } catch {
       setErrorMessage('Error al guardar la apariencia');
     }
@@ -337,8 +338,8 @@ export default function ProfileSettingsPanel({
     setPalette(key);
   };
 
-  const handleFontSelect = (key: string) => {
-    setFont(key);
+  /** The font is already loaded and applied (FontSection). */
+  const handleFontSave = (key: string) => {
     void persistAppearance(palette, theme, key);
   };
 
@@ -513,7 +514,7 @@ export default function ProfileSettingsPanel({
 
             <Stack gap='lg'>
               <div>
-                <Text fw={600} size='sm' mb={4}>
+                <Text fw='var(--fw-strong, 600)' size='sm' mb={4}>
                   Paleta de colores
                 </Text>
                 <Text size='xs' c='dimmed' mb='sm'>
@@ -554,7 +555,7 @@ export default function ProfileSettingsPanel({
               </div>
 
               <div>
-                <Text fw={600} size='sm' mb={4}>
+                <Text fw='var(--fw-strong, 600)' size='sm' mb={4}>
                   Combinaciones de dos tonos
                 </Text>
                 <Text size='xs' c='dimmed' mb='sm'>
@@ -611,7 +612,7 @@ export default function ProfileSettingsPanel({
               <CustomColorPicker palette={palette} onSelect={handlePaletteSelect} onPreview={handlePalettePreview} />
 
               <div>
-                <Text fw={600} size='sm' mb={4}>
+                <Text fw='var(--fw-strong, 600)' size='sm' mb={4}>
                   Modo de color
                 </Text>
                 <Text size='xs' c='dimmed' mb='sm'>
@@ -643,54 +644,10 @@ export default function ProfileSettingsPanel({
                 />
               </div>
 
-              <div>
-                <Text fw={600} size='sm' mb={4}>
-                  Fuente de la interfaz
-                </Text>
-                <Text size='xs' c='dimmed' mb='sm'>
-                  Cambia la letra de toda la aplicación, también en el chat y en el celular. Se aplica de inmediato y
-                  queda guardada en su perfil.
-                </Text>
-                <SimpleGrid cols={{ base: 1, xs: 2 }} spacing='sm'>
-                  {FONTS.map((f) => {
-                    const selected = font === f.key;
-                    return (
-                      <UnstyledButton
-                        key={f.key}
-                        onClick={() => handleFontSelect(f.key)}
-                        aria-pressed={selected}
-                        aria-label={`Fuente ${f.label}`}
-                        data-font-key={f.key}
-                        style={{
-                          padding: rem(10),
-                          borderRadius: 'var(--mantine-radius-md)',
-                          border: selected
-                            ? '2px solid var(--mantine-primary-color-filled)'
-                            : '1px solid var(--app-border, var(--mantine-color-default-border))',
-                          background: selected ? 'var(--mantine-primary-color-light)' : 'transparent',
-                        }}
-                      >
-                        <Group gap={8} wrap='nowrap' mb={2}>
-                          {selected ? <IconCheck size={14} /> : null}
-                          <Text size='sm' fw={selected ? 600 : 500}>
-                            {f.label}
-                          </Text>
-                        </Group>
-                        {/* The sample uses the option's own font: the only way to pick one without guessing. */}
-                        <Text size='sm' style={{ fontFamily: f.stack }}>
-                          Solicitud #1234 — Aa Bb Cc 0123
-                        </Text>
-                        <Text size='xs' c='dimmed' mt={2}>
-                          {f.hint}
-                        </Text>
-                      </UnstyledButton>
-                    );
-                  })}
-                </SimpleGrid>
-              </div>
+              <FontSection onSave={handleFontSave} />
 
               <div>
-                <Text fw={600} size='sm' mb={4}>
+                <Text fw='var(--fw-strong, 600)' size='sm' mb={4}>
                   Distinguir compañías por color en las tablas
                 </Text>
                 <Text size='xs' c='dimmed' mb='sm'>

@@ -35,7 +35,7 @@ const makeShared = (primaryColor: string) => ({
   fontFamily: 'var(--font-sans, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif)',
   headings: {
     fontFamily: 'var(--font-sans, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif)',
-    fontWeight: '700',
+    fontWeight: 'var(--fw-title, 700)',
   },
   autoContrast: true,
   luminanceThreshold: 0.35,

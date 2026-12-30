@@ -540,6 +540,7 @@
   font-size: 12px;
   color: var(--sm-muted);
   white-space: nowrap;
+  font-family: var(--font-amount, inherit);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1330,6 +1331,7 @@
   font-weight: 700;
   color: var(--sm-muted);
   text-align: center;
+  font-family: var(--font-amount, inherit);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1355,6 +1357,7 @@
 .userShareLabel {
   font-size: 12px;
   color: var(--sm-muted);
+  font-family: var(--font-amount, inherit);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1604,6 +1607,7 @@
   font-size: 22px;
   font-weight: 700;
   color: var(--sm-text);
+  font-family: var(--font-amount, inherit);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1685,6 +1689,7 @@
   min-width: 44px;
   text-align: center;
   font-size: 12px;
+  font-family: var(--font-amount, inherit);
   font-variant-numeric: tabular-nums;
   color: var(--sm-muted);
 }

@@ -1,0 +1,143 @@
+/* Font of the interface (2026-12-30): built-in options, weight and the Google Fonts list. */
+
+.option {
+  padding: 10px;
+  border-radius: var(--mantine-radius-md);
+  /* The same thickness always: the grid does not move when the choice changes. */
+  border: 1px solid var(--app-border, var(--mantine-color-default-border));
+}
+
+.option[aria-pressed='true'] {
+  border-color: var(--mantine-primary-color-filled);
+  box-shadow: inset 0 0 0 1px var(--mantine-primary-color-filled);
+  background: var(--mantine-primary-color-light);
+}
+
+.current {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 30px;
+  margin-top: 16px;
+}
+
+.weight {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin-top: 12px;
+}
+
+.message {
+  flex: 1 1 220px;
+}
+
+.search {
+  margin-top: 24px;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.list {
+  height: 340px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--app-border, var(--mantine-color-default-border));
+  border-radius: var(--mantine-radius-md);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  align-items: baseline;
+  width: 100%;
+  min-height: 66px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--app-border, var(--mantine-color-default-border));
+}
+
+.row:hover {
+  background: color-mix(in srgb, var(--app-text, #000) 5%, transparent);
+}
+
+.row:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.row[aria-pressed='true'] {
+  background: var(--mantine-primary-color-light);
+}
+
+.name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: var(--fw-strong, 600);
+}
+
+.category {
+  font-size: 12px;
+  color: var(--mantine-color-dimmed);
+}
+
+.sample {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sample[data-waiting] {
+  opacity: 0.4;
+}
+
+.more {
+  padding: 12px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--mantine-color-dimmed);
+}
+
+@media (max-width: 768px) {
+  .weight {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .levels label {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+    padding-inline: 4px;
+  }
+
+  .touch,
+  .chip {
+    height: 44px;
+  }
+
+  .input {
+    height: 44px;
+    /* Smaller text makes iOS zoom the page on focus. */
+    font-size: 16px;
+  }
+
+  .list {
+    height: 380px;
+  }
+}

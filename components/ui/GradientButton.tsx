@@ -70,7 +70,7 @@ const GradientButton: React.FC<GradientButtonProps> = ({
         style={{
           ...getVariantStyles(),
           transition: 'all 0.3s ease',
-          fontWeight: 500,
+          fontWeight: 'max(500, var(--fw-body, 400))',
         }}
         leftSection={leftIcon}
         rightSection={rightIcon}

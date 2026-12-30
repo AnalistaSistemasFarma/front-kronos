@@ -63,7 +63,7 @@ const StatusBadge: React.FC<StatusBadgeProps> = ({
           backgroundColor: `${getStatusColor()}20`,
           color: getStatusColor(),
           border: `1px solid ${getStatusColor()}40`,
-          fontWeight: 500,
+          fontWeight: 'max(500, var(--fw-body, 400))',
           fontSize: '12px',
           padding: '4px 8px',
           borderRadius: '12px',

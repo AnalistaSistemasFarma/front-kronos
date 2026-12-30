@@ -333,7 +333,7 @@ export function RequestFlowHeader({ requestId, highlightTask }: { requestId: num
           <Text size='sm' c={finished ? 'teal.7' : 'dimmed'} fw={finished ? 700 : 500}>
             {finished ? 'Flujo completo' : `${flow.done} de ${flow.total} tareas`}
           </Text>
-          <Text size='lg' fw={700} c={finished ? 'teal.7' : undefined} style={{ fontVariantNumeric: 'tabular-nums' }}>
+          <Text size='lg' fw={700} c={finished ? 'teal.7' : undefined} style={{ fontFamily: 'var(--font-amount, inherit)', fontVariantNumeric: 'tabular-nums' }}>
             {flow.percent}%
           </Text>
         </Group>
