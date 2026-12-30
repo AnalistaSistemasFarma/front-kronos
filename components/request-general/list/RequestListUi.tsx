@@ -15,10 +15,12 @@ import styles from './requestList.module.css';
  * Envolver la pantalla con <RequestsPage>.
  */
 
-export function RequestsPage({ children }: { children: ReactNode }) {
+export function RequestsPage({ children, wide = false }: { children: ReactNode; /** Edge to edge (wide tables). */ wide?: boolean }) {
   return (
     <div className={`${ps.root} ${ps.page}`}>
-      <div className={ps.container}>{children}</div>
+      <div className={ps.container} style={wide ? { maxWidth: 'none' } : undefined}>
+        {children}
+      </div>
     </div>
   );
 }
