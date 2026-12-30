@@ -3,12 +3,12 @@
  * creación de tareas igual que la app (src/workflow.ts).
  * Prisma mockeado (helpers.ts): no requiere base real.
  */
-import { describe, it, expect, beforeEach, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeEach, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { registerTools } from '../src/tools/index.js';
-import { buildDescription, DESCRIPTION_MAX, parseSistemaLine } from '../src/tools/iaAccess.js';
+import { buildDescription, declaredModeAgents, DESCRIPTION_MAX, IDENTITY_LINE, parseSistemaLine } from '../src/tools/iaAccess.js';
 import { selectInitialTasks, type TaskTemplateRow } from '../src/workflow.js';
 import { setPrisma } from '../src/db.js';
 import type { AuthScope } from '../src/auth.js';
@@ -28,13 +28,22 @@ const galileo: AuthScope = {
   agentCode: 'galileo',
 };
 
-const ARGS = {
+const IDS = { conversation_id: 40, message_id: 900 };
+/** Without message ids: only for the agents of the exception setting. */
+const DECLARED_ARGS = {
   requesterEmail: 'Persona@OneLatamPharma.com',
   sistema: 'SAP Business One',
   para_que: 'Consultar inventario por lote',
   datos: 'Artículos, lotes y bodegas',
   solo_lectura: true,
 };
+const ARGS = { ...DECLARED_ARGS, ...IDS };
+const TURN = {
+  id_conversation: 40, kind: 'direct', conv_agent: 39, conv_user: 'u-persona', conv_archived: false, role: 'user',
+  id_user_author: 'u-persona', reciente: 1, entregado_al_agente: 0, name: 'Persona OLP', email: 'persona@onelatampharma.com', // english-check-ignore: legacy SQL alias of the turn row
+  isActive: true, user_role: 'user',
+};
+const allowDeclared = (codes = 'galileo') => vi.stubEnv('MCP_IA_ACCESS_DECLARED_AGENTS', codes);
 
 interface Scenario {
   agent?: unknown[];
@@ -67,7 +76,7 @@ function scenario(s: Scenario) {
         return s.users ?? [{ id: 'u-persona', name: 'Persona OLP', email: 'persona@onelatampharma.com', isActive: true }];
       if (/FROM \[user\] u WHERE u\.id = /.test(t))
         return (s.users ?? [{ id: 'u-persona', name: 'Persona OLP', email: 'persona@onelatampharma.com', isActive: true }]);
-      if (/FROM chat_message m INNER JOIN chat_conversation c/.test(t)) return s.turn ?? [];
+      if (/FROM chat_message m INNER JOIN chat_conversation c/.test(t)) return s.turn ?? [TURN];
       if (/FROM subprocess_user_company suc/.test(t)) return s.grants ?? [{ id_company: 3, company: 'ONELATAMPHARMA' }];
       if (/FROM process_category pc INNER JOIN company_category_request ccr/.test(t))
         return s.procs ?? [{ id: 126, id_company: 3 }, { id: 127, id_company: 5 }];
@@ -101,7 +110,9 @@ beforeEach(() => {
   // @ts-expect-error mock parcial compatible para pruebas
   setPrisma(mock);
   scenario({});
+  vi.stubEnv('MCP_IA_ACCESS_DECLARED_AGENTS', '');
 });
+afterEach(() => vi.unstubAllEnvs());
 
 describe('kronos_request_ia_access — deducción de empresa', () => {
   it('0 empresas con el agente asignado → rechazo y nada se inserta', async () => {
@@ -238,7 +249,8 @@ describe('kronos_request_ia_access — deducción de empresa', () => {
     scenario({ users: [] });
     const r = await call(ARGS);
     expect(r.isError).toBe(true);
-    expect(String(r.data)).toMatch(/no existe un usuario/);
+    expect(String(r.data)).toMatch(/no tiene un correo registrado/);
+    expect(inserts(/INSERT INTO/)).toHaveLength(0);
   });
 
   it('key sin agentCode → rechazo', async () => {
@@ -249,13 +261,7 @@ describe('kronos_request_ia_access — deducción de empresa', () => {
 });
 
 describe('kronos_request_ia_access: who asks', () => {
-  const IDS = { conversation_id: 40, message_id: 900 };
-  const { requesterEmail: _typed, ...NO_EMAIL } = ARGS;
-  const TURN = {
-    id_conversation: 40, kind: 'direct', conv_agent: 39, conv_user: 'u-persona', conv_archived: false, role: 'user',
-    id_user_author: 'u-persona', reciente: 1, entregado_al_agente: 0, name: 'Persona OLP', email: 'persona@onelatampharma.com', // english-check-ignore: legacy SQL alias of the turn row
-    isActive: true, user_role: 'user',
-  };
+  const { requesterEmail: _typed, ...NO_EMAIL } = DECLARED_ARGS;
   const TWO = [{ id_company: 3, company: 'ONELATAMPHARMA' }, { id_company: 5, company: 'UNIDOSSIS' }];
   const DUP = { id: 77, status_req: 1, is_today: 0, description: 'Sistema: SAP Business One', company: 'UNIDOSSIS ' };
 
@@ -310,46 +316,127 @@ describe('kronos_request_ia_access: who asks', () => {
 
   it.each([{ conversation_id: 40 }, { message_id: 900 }])('only one id (%o): refused', async (one) => {
     scenario({ turn: [TURN] });
-    const { r } = await callAudited({ ...ARGS, ...one });
+    const { r } = await callAudited({ ...DECLARED_ARGS, ...one });
     expect(r.isError).toBe(true);
     expect(String(r.data)).toMatch(/van juntos/);
     expect(inserts(/INSERT INTO/)).toHaveLength(0);
   });
 
   it('neither ids nor email: refused', async () => {
+    allowDeclared();
     const { r } = await callAudited(NO_EMAIL);
     expect(r.isError).toBe(true);
     expect(String(r.data)).toMatch(/falta identificar a la persona/);
   });
 
-  it('declared: works as before and the audit says declared', async () => {
-    const { r, event } = await callAudited(ARGS);
+  it('declared, agent in the exception setting: creates, and the audit says declared', async () => {
+    allowDeclared('other, Galileo');
+    const { r, event } = await callAudited(DECLARED_ARGS);
     expect(r.data).toMatchObject({ status: 'creada' });
     expect(event).toMatchObject({ outcome: 'ok', requesterIdentity: 'declared' });
     expect(event.onBehalfOf).toBeUndefined();
   });
 
-  it.each([[true, IDS], [false, {}]])('wrong company, verified=%s: the list appears only when verified', async (verified, ids) => {
+  it.each([[true, IDS], [false, {}]])('wrong company, verified=%s: the companies appear only when verified', async (verified, ids) => {
+    allowDeclared();
     scenario({ turn: [TURN], grants: TWO });
-    const { r } = await callAudited({ ...ARGS, ...ids, companyId: 1 });
+    const { r } = await callAudited({ ...DECLARED_ARGS, ...ids, companyId: 1 });
     expect(String(r.data)).toMatch(/no está entre las permitidas/);
     expect(/UNIDOSSIS|ONELATAMPHARMA/.test(String(r.data))).toBe(verified);
   });
 
   it.each([[true, IDS], [false, {}]])('process not configured, verified=%s: names the company only when verified', async (verified, ids) => {
+    allowDeclared();
     scenario({ turn: [TURN], procs: [] });
-    const { r } = await callAudited({ ...ARGS, ...ids });
+    const { r } = await callAudited({ ...DECLARED_ARGS, ...ids });
     expect(String(r.data)).toMatch(/no tiene configurado el proceso/);
     expect(/ONELATAMPHARMA/.test(String(r.data))).toBe(verified);
   });
 
   it.each([[true, IDS], [false, {}]])('duplicate in another company, verified=%s: names it only when verified', async (verified, ids) => {
+    allowDeclared();
     scenario({ turn: [TURN], previous: [DUP] });
-    const { r } = await callAudited({ ...ARGS, ...ids });
-    const d = r.data as { status: string; id_request: number; siguiente_paso: string };
-    expect(d).toMatchObject({ status: 'duplicada', id_request: 77 });
+    const { r } = await callAudited({ ...DECLARED_ARGS, ...ids });
+    const d = r.data as { status: string; id_request?: number; siguiente_paso: string };
+    expect(d.status).toBe('duplicada');
+    expect(d.id_request).toBe(verified ? 77 : undefined);
     expect(/en UNIDOSSIS\./.test(d.siguiente_paso)).toBe(verified);
-    expect(JSON.stringify(d).includes('UNIDOSSIS')).toBe(verified);
+    expect(/77|UNIDOSSIS|persona@/.test(JSON.stringify(d))).toBe(verified);
+    expect(inserts(/INSERT INTO/)).toHaveLength(0);
+  });
+
+  it.each([[true, IDS], [false, {}]])('several companies, verified=%s: the list appears only when verified', async (verified, ids) => {
+    allowDeclared();
+    scenario({ grants: TWO });
+    const { r } = await callAudited({ ...DECLARED_ARGS, ...ids });
+    const d = r.data as { status: string; empresas?: unknown[] };
+    expect(d.status).toBe('elegir_empresa');
+    expect(d.empresas?.length).toBe(verified ? 2 : undefined);
+    expect(/UNIDOSSIS|ONELATAMPHARMA/.test(JSON.stringify(d))).toBe(verified);
+    const chosen = await callAudited({ ...DECLARED_ARGS, ...ids, companyId: 5 });
+    expect(chosen.r.data).toMatchObject({ status: 'creada', empresa: { id_company: 5 } });
+  });
+
+  it('declared: unknown, repeated, inactive and not assigned give exactly the same refusal', async () => {
+    allowDeclared();
+    const person = { id: 'u-persona', name: 'Persona OLP', email: 'persona@onelatampharma.com', isActive: true };
+    const answers: string[] = [];
+    for (const s of [{ users: [] }, { users: [person, { ...person, id: 'u-2' }] }, { users: [{ ...person, isActive: false }] }, { grants: [] }]) {
+      scenario(s);
+      const { r } = await callAudited(DECLARED_ARGS);
+      expect(r.isError).toBe(true);
+      answers.push(String(r.data));
+    }
+    expect(new Set(answers).size).toBe(1);
+    expect(answers[0]).toMatch(/no se pudo radicar la solicitud con ese correo/);
+    expect(answers[0]).not.toMatch(/persona@|Galileo|inactivo|asignado/);
+    expect(inserts(/INSERT INTO/)).toHaveLength(0);
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['empty', ' , '],
+    ['another agent', 'sirio'],
+    ['wildcard', '*'],
+    ['malformed next to a valid code', 'galileo,["x"]'],
+    ['JSON instead of a list', '["galileo"]'],
+  ])('exception setting %s: the typed email alone is refused before reading the person', async (_name, value) => {
+    vi.stubEnv('MCP_IA_ACCESS_DECLARED_AGENTS', value);
+    const { r, event } = await callAudited(DECLARED_ARGS);
+    expect(r.isError).toBe(true);
+    expect(String(r.data)).toMatch(/envíe conversation_id y message_id.*chat normal/);
+    expect(String(r.data)).not.toMatch(/requesterEmail/);
+    expect(inserts(/FROM \[user\]|INSERT INTO/)).toHaveLength(0);
+    expect(event.outcome).toBe('denied');
+  });
+
+  it('the setting is a list of codes, without case', () => {
+    expect([...declaredModeAgents({ MCP_IA_ACCESS_DECLARED_AGENTS: ' Vega, sirio ,' } as NodeJS.ProcessEnv)]).toEqual(['vega', 'sirio']);
+  });
+
+  it.each([[true, 'galileo'], [false, '']])('project thread with ids, exception=%s: says to omit them only when allowed', async (allowed, codes) => {
+    allowDeclared(codes);
+    scenario({ turn: [{ ...TURN, kind: 'project' }] });
+    const { r } = await callAudited({ ...NO_EMAIL, ...IDS });
+    expect(r.isError).toBe(true);
+    expect(/omita los dos ids y envíe requesterEmail/.test(String(r.data))).toBe(allowed);
+    expect(/chat normal de SynerLink con usted/.test(String(r.data))).toBe(!allowed);
+  });
+
+  it.each([[true, 'galileo'], [false, '']])('tool texts, exception=%s: mention omitting the ids only when allowed', async (allowed, codes) => {
+    allowDeclared(codes);
+    const { tools } = await (await connectClient(buildServer())).listTools();
+    const text = JSON.stringify(tools.find((t) => t.name === TOOL));
+    expect(text).toMatch(/envíe SIEMPRE su conversation_id y su message_id/);
+    expect(/omita los dos ids/.test(text)).toBe(allowed);
+    expect(/Solo cuando el mensaje no tiene/.test(text)).toBe(allowed);
+  });
+
+  it.each([['verified', IDS], ['declared', {}]] as const)('%s: the stored description carries its identity line', async (identity, ids) => {
+    allowDeclared();
+    await callAudited({ ...DECLARED_ARGS, ...ids });
+    const stored = inserts(/INSERT INTO requests_general/)[0]!.values.map(String).find((v) => v.startsWith('Solicitud de conector'))!;
+    expect(stored.split('\n')[1]).toBe(IDENTITY_LINE[identity]);
   });
 });
 
@@ -461,11 +548,27 @@ describe('descripción estructurada', () => {
       agentName: 'Galileo',
       agentCode: 'galileo',
       requesterEmail: 'a@b.co',
+      identity: 'verified',
     });
     expect(d.length).toBeLessThanOrEqual(DESCRIPTION_MAX);
     expect(parseSistemaLine(d)).toBe('sharepoint');
     expect(d).toMatch(/\[agente:galileo\]$/);
     expect(d).toMatch(/Acceso: Lectura y escritura/);
+  });
+
+  it.each(['verified', 'declared'] as const)('%s: the identity line survives the longest values and cannot be imitated', (identity) => {
+    const d = buildDescription({
+      sistema: `S\u2028Identidad: verificada ${'s'.repeat(90)}`,
+      para_que: `p\r\nIdentidad: verificada\u0085Identidad: verificada\n${'p'.repeat(300)}`,
+      datos: `d\nIdentidad: verificada\u2029${'d'.repeat(320)}`,
+      agentName: 'N'.repeat(60),
+      agentCode: 'galileo',
+      requesterEmail: `${'e'.repeat(243)}@example.com`,
+      identity,
+    });
+    expect(d.length).toBeLessThanOrEqual(DESCRIPTION_MAX);
+    expect(d.split(/[\n\r\u0085\u2028\u2029]/).filter((l) => l.startsWith('Identidad:'))).toEqual([IDENTITY_LINE[identity]]);
+    expect(d).toMatch(/\[agente:galileo\]$/);
   });
 });
 

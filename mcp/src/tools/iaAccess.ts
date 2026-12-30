@@ -26,10 +26,10 @@
  *
  * WHO asks (2026-12-30): with conversation_id + message_id the person is the AUTHOR of the message being
  * answered, checked by resolverTurnoProyectos exactly like the dashboard and ticket tools ("verified"); a
- * different requesterEmail is refused. Without both ids the typed email is used as before ("declared"):
- * channels whose messages do not live in SynerLink, and project threads, which that check refuses. A failed
- * check never falls back to "declared". The audit records which one applied. Refusals name companies only
- * when the person is verified.
+ * different requesterEmail is refused. This is the rule for every agent. Only the agents listed in
+ * MCP_IA_ACCESS_DECLARED_AGENTS may omit both ids and send the typed email ("declared"). A failed check never
+ * falls back to "declared". The audit and the request description record which one applied. In "declared"
+ * mode the answers say nothing about the person: no companies, no request number, one generic refusal.
  */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
@@ -70,6 +70,7 @@ export interface IaAccessArgs {
   companyId?: number;
 }
 
+/** `empresas` and the number of a duplicate are present only when the person is verified. */
 export type IaAccessResult =
   | {
       status: 'creada';
@@ -82,13 +83,35 @@ export type IaAccessResult =
     }
   | {
       status: 'elegir_empresa';
-      empresas: { companyId: number; empresa: string }[];
+      empresas?: { companyId: number; empresa: string }[];
       siguiente_paso: string;
     }
-  | { status: 'duplicada'; id_request: number; siguiente_paso: string };
+  | { status: 'duplicada'; id_request?: number; siguiente_paso: string };
 
 /** Error de negocio: se devuelve al agente como rechazo (isError) con mensaje claro. */
 export class IaAccessRejection extends Error {}
+
+/**
+ * Agents (agent.code) that may identify the person by a typed email, from MCP_IA_ACCESS_DECLARED_AGENTS:
+ * codes separated by commas. Missing, empty or with any malformed item -> nobody (verified required).
+ */
+export function declaredModeAgents(env: NodeJS.ProcessEnv = process.env): ReadonlySet<string> {
+  const codes = (env.MCP_IA_ACCESS_DECLARED_AGENTS ?? '')
+    .split(',')
+    .map((c) => c.trim().toLowerCase())
+    .filter(Boolean);
+  return codes.every((c) => /^[a-z0-9][a-z0-9_-]*$/.test(c)) ? new Set(codes) : new Set();
+}
+
+export function declaredModeAllowed(scope: AuthScope, env: NodeJS.ProcessEnv = process.env): boolean {
+  const code = scope.agentCode?.trim().toLowerCase();
+  return Boolean(code) && declaredModeAgents(env).has(code!);
+}
+
+const NO_AGENT_CODE = 'esta llave no identifica a un agente (falta agentCode); no puede radicar solicitudes';
+const USE_NORMAL_CHAT = 'pídale a la persona que lo solicite en su chat normal de SynerLink con usted';
+/** Same text for an unknown, inactive, repeated or not assigned person: it must not tell which one. */
+const DECLARED_REFUSAL = `no se pudo radicar la solicitud con ese correo; no se creó nada. Confirme el correo con la persona o ${USE_NORMAL_CHAT}`;
 
 export function normalizeSistema(s: string): string {
   return s
@@ -110,9 +133,15 @@ export function agentMarker(agentCode: string): string {
   return `[agente:${agentCode.toLowerCase()}]`;
 }
 
-function clean(s: string): string {
-  return s.replace(/\r\n?/g, '\n').trim();
+/** Free text goes in ONE line, so it cannot imitate the fixed lines of the description. */
+function oneLine(s: string): string {
+  return s.replace(/[\s\u0085]+/g, ' ').trim();
 }
+
+export const IDENTITY_LINE: Record<IaAccessRequester['identity'], string> = {
+  verified: 'Identidad: verificada',
+  declared: 'Identidad: declarada por el agente, sin verificar',
+};
 
 /** requests_general.description es NVARCHAR(1000) (la app la envía con ese tamaño). */
 export const DESCRIPTION_MAX = 1000;
@@ -129,23 +158,25 @@ export function buildDescription(o: {
   agentName: string;
   agentCode: string;
   requesterEmail: string;
+  identity: IaAccessRequester['identity'];
 }): string {
   const acceso =
     o.solo_lectura === undefined ? 'No indicado' : o.solo_lectura ? 'Solo lectura' : 'Lectura y escritura';
   const build = (paraQue: string, datos: string) =>
     [
       'Solicitud de conector para agente IA',
-      `Sistema: ${clean(o.sistema).replace(/\n+/g, ' ')}`,
+      IDENTITY_LINE[o.identity],
+      `Sistema: ${oneLine(o.sistema)}`,
       `Para qué: ${paraQue}`,
       `Datos que necesita: ${datos}`,
       `Acceso: ${acceso}`,
       `Agente: ${o.agentName}`,
       `Radicada por el agente ${o.agentName} a pedido de ${o.requesterEmail}. ${agentMarker(o.agentCode)}`,
     ].join('\n');
-  let paraQue = clean(o.para_que);
-  let datos = clean(o.datos);
+  let paraQue = oneLine(o.para_que);
+  let datos = oneLine(o.datos);
   let text = build(paraQue, datos);
-  // Si no cabe, se recortan los textos libres (nunca el sistema ni la marca del agente).
+  // If it does not fit, only the free texts are shortened (never the identity, the system or the agent mark).
   while (text.length > DESCRIPTION_MAX && (paraQue.length > 20 || datos.length > 20)) {
     const over = text.length - DESCRIPTION_MAX;
     if (datos.length >= paraQue.length) datos = shorten(datos, Math.max(20, datos.length - over));
@@ -155,34 +186,43 @@ export function buildDescription(o: {
   return text;
 }
 
-/** Who asks: both message ids -> the verified author; none -> the typed email. Never falls back between them. */
+/** Who asks: both message ids -> the verified author; none -> the typed email, only for the listed agents. */
 export async function resolveIaAccessRequester(
   scope: AuthScope,
   args: Pick<IaAccessArgs, 'conversation_id' | 'message_id' | 'requesterEmail'>,
-  resolveTurn: typeof resolverTurnoProyectos = resolverTurnoProyectos
+  resolveTurn: typeof resolverTurnoProyectos = resolverTurnoProyectos,
+  env: NodeJS.ProcessEnv = process.env
 ): Promise<IaAccessRequester> {
+  if (!scope.agentCode?.trim()) throw new IaAccessRejection(NO_AGENT_CODE);
+  const declaredAllowed = declaredModeAllowed(scope, env);
+  const withoutIds = declaredAllowed
+    ? 'Si atiende por un hilo de proyecto o por un canal fuera de SynerLink, omita los dos ids y envíe requesterEmail.'
+    : `Si atiende por un hilo de proyecto o por un canal fuera de SynerLink, ${USE_NORMAL_CHAT}.`;
   const { conversation_id: idConversation, message_id: idMessage } = args;
   if (idConversation === undefined && idMessage === undefined) {
+    if (!declaredAllowed) {
+      throw new IaAccessRejection(`envíe conversation_id y message_id del mensaje que atiende; el correo solo no basta. ${withoutIds}`);
+    }
     if (!args.requesterEmail) {
-      throw new IaAccessRejection('falta identificar a la persona: envíe conversation_id y message_id del mensaje que atiende');
+      throw new IaAccessRejection('falta identificar a la persona: envíe conversation_id y message_id del mensaje que atiende, o requesterEmail');
     }
     return { identity: 'declared', email: args.requesterEmail.trim().toLowerCase() };
   }
   if (idConversation === undefined || idMessage === undefined) {
-    throw new IaAccessRejection('conversation_id y message_id van juntos: envíe los dos del mensaje que atiende');
+    throw new IaAccessRejection(`conversation_id y message_id van juntos: envíe los dos del mensaje que atiende. ${withoutIds}`);
   }
   try {
     const turn = await resolveTurn(scope, idConversation, idMessage);
     return { identity: 'verified', idUser: turn.concesion.idUser };
   } catch (err) {
-    if (err instanceof ProyectosRechazo) throw new IaAccessRejection(err.message);
+    if (err instanceof ProyectosRechazo) throw new IaAccessRejection(`${err.message} ${withoutIds}`);
     throw err;
   }
 }
 
 /**
- * Lógica completa dentro de UNA transacción. Lanza IaAccessRejection para los
- * rechazos de negocio (rollback: nada se persiste).
+ * Whole flow in ONE transaction. Business refusals throw IaAccessRejection
+ * (rollback: nothing is stored).
  */
 export async function requestIaAccess(
   tx: TxClient,
@@ -192,9 +232,10 @@ export async function requestIaAccess(
 ): Promise<IaAccessResult> {
   const agentCode = scope.agentCode?.trim().toLowerCase();
   if (!agentCode) {
-    throw new IaAccessRejection('esta llave no identifica a un agente (falta agentCode); no puede radicar solicitudes');
+    throw new IaAccessRejection(NO_AGENT_CODE);
   }
   const verified = requester.identity === 'verified';
+  const personRefusal = (detail: string) => new IaAccessRejection(verified ? detail : DECLARED_REFUSAL);
 
   // 1. El agente de la llave.
   const agents = await tx.$queryRaw<
@@ -231,14 +272,14 @@ export async function requestIaAccess(
     }
   }
   if (users.length === 0) {
-    throw new IaAccessRejection(`no existe un usuario de SynerLink con el correo ${email}`);
+    throw personRefusal(`no existe un usuario de SynerLink con el correo ${email}`);
   }
   if (users.length > 1) {
-    throw new IaAccessRejection(`hay más de un usuario con el correo ${email}; debe revisarlo un administrador`);
+    throw personRefusal(`hay más de un usuario con el correo ${email}; debe revisarlo un administrador`);
   }
   const user = users[0]!;
   if (user.isActive === false || user.isActive === 0) {
-    throw new IaAccessRejection(`el usuario ${email} está inactivo en SynerLink`);
+    throw personRefusal(`el usuario ${email} está inactivo en SynerLink`);
   }
 
   // 3. Empresas donde la persona tiene ESTE agente asignado (y el agente pertenece).
@@ -256,7 +297,7 @@ export async function requestIaAccess(
     candidates = candidates.filter((g) => allowed.has(g.id_company));
   }
   if (candidates.length === 0) {
-    throw new IaAccessRejection(
+    throw personRefusal(
       `${email} no tiene asignado el agente ${agent.display_name} en ninguna empresa habilitada; no se radicó nada`
     );
   }
@@ -298,6 +339,12 @@ export async function requestIaAccess(
   } else if (eligible.length === 1) {
     company = eligible[0]!;
   } else {
+    if (!verified) {
+      return {
+        status: 'elegir_empresa',
+        siguiente_paso: `Falta la empresa. Pregúntele a la persona en cuál radicar y vuelva a llamar con el companyId de esa empresa. Si no conoce ese id, ${USE_NORMAL_CHAT}.`,
+      };
+    }
     return {
       status: 'elegir_empresa',
       empresas: eligible.map((c) => ({ companyId: c.id_company, empresa: c.company })),
@@ -337,12 +384,18 @@ export async function requestIaAccess(
     (p) => ![2, 3].includes(Number(p.status_req ?? 1)) && parseSistemaLine(p.description) === wanted
   );
   if (dup) {
-    // The open request may belong to another company: say which one, only to a verified person.
-    const dupCompany = verified ? String(dup.company ?? '').trim() : '';
+    if (!verified) {
+      return {
+        status: 'duplicada',
+        siguiente_paso: `Ya hay una solicitud abierta para "${oneLine(args.sistema)}". No se creó otra; la persona puede verla en SynerLink.`,
+      };
+    }
+    // The open request may belong to another company: say which one.
+    const dupCompany = String(dup.company ?? '').trim();
     return {
       status: 'duplicada',
       id_request: Number(dup.id),
-      siguiente_paso: `${email} ya tiene abierta la solicitud #${dup.id} para "${args.sistema.trim()}"${dupCompany ? ` en ${dupCompany}` : ''}. No se creó otra; puede seguirla en SynerLink.`,
+      siguiente_paso: `${email} ya tiene abierta la solicitud #${dup.id} para "${oneLine(args.sistema)}"${dupCompany ? ` en ${dupCompany}` : ''}. No se creó otra; puede seguirla en SynerLink.`,
     };
   }
   const marker = agentMarker(agent.code);
@@ -354,7 +407,7 @@ export async function requestIaAccess(
   }
 
   // 8. Crear la solicitud a nombre de la persona (mismas columnas que la app).
-  const subject = `Conector IA: ${clean(args.sistema)}`.slice(0, 255);
+  const subject = `Conector IA: ${oneLine(args.sistema)}`.slice(0, 255);
   const description = buildDescription({
     sistema: args.sistema,
     para_que: args.para_que,
@@ -363,6 +416,7 @@ export async function requestIaAccess(
     agentName: agent.display_name,
     agentCode: agent.code,
     requesterEmail: email,
+    identity: requester.identity,
   });
   const inserted = await tx.$queryRaw<{ id: number }[]>(Prisma.sql`
     INSERT INTO requests_general (description, subject_request, id_company, id_requester, status_req, url)
@@ -405,9 +459,12 @@ export async function requestIaAccess(
 }
 
 export function registerIaAccessTool(server: McpServer, ctx: Ctx): void {
+  const declaredAllowed = declaredModeAllowed(ctx.scope);
   server.tool(
     IA_ACCESS_TOOL,
-    'ESCRITURA acotada. Radica en SynerLink una "Solicitud de conectores para agentes IA" A NOMBRE de la persona que le escribe al agente. La persona sale del mensaje que atiende: envíe conversation_id y message_id y omita requesterEmail. Solo si atiende por un canal o un hilo de proyecto donde esos ids no sirven (Telegram, Teams, correo), omita los dos y envíe requesterEmail. Envíe además la descripción (sistema, para qué, datos, si es solo lectura). La empresa la deduce el servidor del permiso de la persona sobre este agente: si tiene varias, responde status "elegir_empresa" con la lista y usted vuelve a llamar con companyId de esa lista. Si ya existe una abierta del mismo sistema responde status "duplicada" con su número. Tope 3 por persona por día. Devuelve el número de solicitud y el siguiente paso.',
+    `ESCRITURA acotada. Radica en SynerLink una "Solicitud de conectores para agentes IA" A NOMBRE de la persona que le escribe al agente. La persona sale del mensaje que atiende: envíe SIEMPRE su conversation_id y su message_id.${
+      declaredAllowed ? ' Excepción de este agente: si atiende por un hilo de proyecto o fuera de SynerLink, omita los dos ids y envíe requesterEmail.' : ''
+    } Envíe además la descripción (sistema, para qué, datos, si es solo lectura). La empresa la deduce el servidor del permiso de la persona sobre este agente: si tiene varias, responde status "elegir_empresa" y usted vuelve a llamar con el companyId que escogió la persona. Si ya existe una abierta del mismo sistema responde status "duplicada" y no crea otra. Tope 3 por persona por día. Devuelve el número de solicitud y el siguiente paso.`,
     {
       conversation_id: z.number().int().positive().optional().describe('conversation_id EXACTO del mensaje que atiende en el chat de SynerLink. Va junto con message_id.'),
       message_id: z.number().int().positive().optional().describe('message_id EXACTO de ese mensaje. La solicitud queda a nombre de su autor.'),
@@ -416,12 +473,16 @@ export function registerIaAccessTool(server: McpServer, ctx: Ctx): void {
         .email()
         .max(255)
         .optional()
-        .describe('Correo de la persona que le está escribiendo. Solo cuando no hay conversation_id y message_id de SynerLink; con ellos, omítalo.'),
+        .describe(
+          declaredAllowed
+            ? 'Correo de la persona que le escribe. Solo cuando el mensaje no tiene conversation_id y message_id del chat de SynerLink; con ellos, omítalo.'
+            : 'No reemplaza a conversation_id y message_id. Omítalo: la persona sale del mensaje.'
+        ),
       sistema: z.string().min(2).max(120).describe('Sistema o fuente a conectar (p. ej. "SAP Business One", "SharePoint de Calidad").'),
       para_que: z.string().min(5).max(350).describe('Para qué lo necesita (objetivo de negocio).'),
       datos: z.string().min(2).max(350).describe('Qué datos o módulos necesita consultar/usar.'),
       solo_lectura: z.boolean().optional().describe('true si basta con lectura; false si necesita escribir. Omítalo si la persona no lo sabe.'),
-      companyId: z.number().int().positive().optional().describe('Solo si el servidor respondió "elegir_empresa": id de la lista que escogió la persona.'),
+      companyId: z.number().int().positive().optional().describe('Solo si el servidor respondió "elegir_empresa": id de la empresa que escogió la persona.'),
     },
     async (args) => {
       const base = {
