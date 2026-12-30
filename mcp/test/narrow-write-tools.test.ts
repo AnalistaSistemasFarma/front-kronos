@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { dbClientGetsDefaultDashboardSave, scopeFromDbEntry } from '../src/auth.js';
+import { dbClientGetsDefaultDashboardSave, PROJECT_APPLY_PERMISSION, scopeFromDbEntry } from '../src/auth.js';
 import type { DbApiKeyEntry } from '../src/dbKeys.js';
 import { IA_ACCESS_TOOL } from '../src/tools/iaAccess.js';
 
@@ -32,7 +32,7 @@ describe('kronos_request_ia_access is a narrow write tool', () => {
   // The test setup turns the default grants off; production has them on.
   beforeEach(() => {
     vi.stubEnv('MCP_DASHBOARD_TOOLS_DEFAULT', 'on');
-    vi.stubEnv('MCP_PROJECT_ADMIN_DEFAULT', 'on');
+    vi.stubEnv('MCP_PROJECT_ADMIN_TOOLS_DEFAULT', 'on');
   });
   afterEach(() => vi.unstubAllEnvs());
 
@@ -49,7 +49,7 @@ describe('kronos_request_ia_access is a narrow write tool', () => {
   it('the key gets the tool and its reads, and none of the writer defaults', () => {
     const tools = scopeFromDbEntry(entry()).allowedTools ?? [];
     expect(tools).toEqual(expect.arrayContaining([READ_TOOL, IA_ACCESS_TOOL]));
-    expect(writerDefaults()).toContain('dashboard_save');
+    expect(writerDefaults()).toEqual(expect.arrayContaining(['dashboard_save', PROJECT_APPLY_PERMISSION]));
     for (const tool of writerDefaults()) expect(tools).not.toContain(tool);
   });
 
