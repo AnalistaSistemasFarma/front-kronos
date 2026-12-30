@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import catalog from '../../agent-access/function-catalog.json';
 import { hasPersonalData } from '../personal-data';
 import {
-  ANY_TOPIC, cardHash, CLOSED_TOPICS, DEFAULT_PER_DAY, generalFor, limitsOf, questionHash, routeOf, TOPICS, validateAsk, validatePermission, withTopic, type Permission,
+  ANY_TOPIC, cardHash, CLOSED_TOPICS, DEFAULT_PER_DAY, generalFor, isExplicit, limitsOf, questionHash, routeOf, TOPICS, validateAsk, validatePermission, withTopic, type Permission,
 } from '../rules';
 import phrases from './personal-data-phrases.json';
 import { followsReports, readersOf, receivers, reportersFor, talkSettings } from '../settings';
@@ -35,8 +35,8 @@ describe('topics', () => {
 });
 
 describe('routeOf', () => {
-  it('answers directly with the general permission, for every agent and topic', () => {
-    for (const topic of [...TOPICS.map((t) => t.id), ANY_TOPIC]) expect(routeOf(everything, null, topic, 'GSS', NOW)).toBe('direct');
+  it('answers directly with the general permission, for every agent and every topic without its own permission', () => {
+    for (const topic of [...TOPICS.filter((t) => !t.explicit).map((t) => t.id), ANY_TOPIC]) expect(routeOf(everything, null, topic, 'GSS', NOW)).toBe('direct');
   });
   it('asks the operator only about another topic of a live permission', () => {
     const sales = permission({ topics: [{ topic: 'sales', companies: ['RYAN'] }] });
@@ -70,6 +70,43 @@ it('counts all the questions of an agent with the general permission, and each p
   expect(limits(null, null)).toEqual([{ perDay: DEFAULT_PER_DAY, scope: 'pair' }]);
   // A general permission that does not cover the topic does not lend its limit.
   expect(limits({ ...everything, allTopics: false, topics: [] }, permission())).toEqual([{ perDay: 5, scope: 'pair' }]);
+});
+
+describe('the work notes of an agent', () => {
+  const NOTES = 'work_notes';
+  const grant = { topic: NOTES, companies: null };
+  const pair = permission({ topics: [grant] });
+  it('is the only topic with its own permission', () => {
+    expect(TOPICS.filter((t) => t.explicit).map((t) => t.id)).toEqual([NOTES]);
+    expect(isExplicit(NOTES) && !isExplicit('sales') && !isExplicit(ANY_TOPIC)).toBe(true);
+  });
+  it('passes only with a live permission of the pair that names it', () => {
+    expect(routeOf(null, pair, NOTES, null, NOW)).toBe('direct');
+    expect(routeOf(everything, pair, NOTES, null, NOW)).toBe('direct');
+    expect(limitsOf(everything, pair, NOTES, null, NOW)).toEqual([{ perDay: 5, scope: 'pair' }]);
+  });
+  it.each<[string, Permission | null, Permission | null]>([
+    ['no permission', null, null],
+    ['a permission for another topic', null, permission({ topics: [{ topic: 'sales', companies: null }] })],
+    ['a pair with every topic', null, permission({ allTopics: true })],
+    ['the general permission', everything, null],
+    ['the general permission and a pair for another topic', everything, permission({ topics: [{ topic: 'sales', companies: null }] })],
+    ['a general permission that names it', permission({ idTo: null, topics: [grant] }), null],
+    ['an ended permission', everything, permission({ topics: [grant], endsAt: '2030-01-10T12:00:00.000Z' })],
+    ['a permission without an end', null, permission({ topics: [grant], endsAt: null })],
+    ['a withdrawn permission', everything, permission({ topics: [] })],
+    ['a blocked pair', everything, permission({ topics: [grant], blocked: true })],
+    ['a general block', { ...everything, blocked: true }, pair],
+  ])('refuses without a card: %s', (_name, general, own) => expect(routeOf(general, own, NOTES, null, NOW)).toBe('blocked'));
+  it('does not come with a permission for all the topics at once', () => {
+    expect(routeOf(null, pair, ANY_TOPIC, null, NOW)).toBe('topic');
+  });
+  it('is turned on for one agent, with an end', () => {
+    const save = (change: object) => validatePermission({ from: 'a', to: 'b', topics: [grant], maxPerDay: 5, endsAt: '2030-02-01T00:00:00.000Z', ...change }, ['a', 'b'], [], ['a'], ['RYAN'], NOW);
+    expect(save({})).toMatchObject({ value: { topics: [grant] } });
+    expect(save({ to: null })).toEqual({ error: 'Notas de trabajo del agente: ese tema se permite agente por agente.' });
+    expect(save({ endsAt: null })).toEqual({ error: 'Falta la fecha de vencimiento.' });
+  });
 });
 
 describe('withTopic', () => {

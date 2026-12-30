@@ -303,6 +303,68 @@ it('records the reader before it returns the texts, in one transaction', async (
   expect(db.commits).toBe(1);
 });
 
+describe('a topic that only the permission of the pair opens', () => {
+  const END = '2030-02-01T00:00:00.000Z';
+  const notes = { ...ask, topic: 'work_notes', company: null };
+  const granted = (extra: object = {}) => row({ topics_json: '[{"topic":"work_notes","companies":null}]', ends_at: END, ...extra });
+  const everyone = row({ id_to: null, all_topics: true });
+  const CLOSED: Array<[string, unknown[]]> = [
+    ['no permission', [row({ topics_json: null, id_to: null })]],
+    ['only the general permission', [everyone]],
+    ['a permission for another topic', [everyone, row({ topics_json: '[{"topic":"sales","companies":null}]', ends_at: END })]],
+    ['an ended permission', [everyone, granted({ ends_at: '2030-01-09T00:00:00.000Z' })]],
+    ['a withdrawn permission', [everyone, row({ ends_at: END })]],
+    ['a blocked pair', [everyone, granted({ is_blocked: true })]],
+  ];
+  const finished = () => db.log.find((q) => q.text.includes('SET status = @status'))?.input;
+  const taken = { id: '7', token: 't', id_from: 1, id_person: 'u1', person_name: 'P', person_email: 'p@example.com', topic: 'work_notes', company: null, question: 'q', route: 'direct', at: NOW, expires_at: '2030-01-10T12:03:00.000Z' };
+  beforeEach(() => {
+    script('WITH next AS', [taken]);
+    script('SELECT f.code AS [from]', [{ from: 'asker', name: 'Asker', to: 'other', active: 1 }]);
+    script('AS found', [{ found: 1 }]);
+    script('id_from AS asker', [{ asker: 1, topic: 'work_notes', company: null }]);
+  });
+
+  it('goes directly, and the delivery says that the pair opened it', async () => {
+    script('LEFT JOIN dbo.agent_talk_permission', [everyone, granted()]);
+    await createQuestion({ ...input, ask: notes }, SETTINGS);
+    expect(inserted()).toMatchObject({ status: 'pending', route: 'direct', card: null });
+    expect(await claimQuestion(2, SETTINGS)).toMatchObject({ route: 'pair', topic: 'work_notes', expiresAt: taken.expires_at });
+    await finishQuestion(2, 7, 't', { answer: 'A' });
+    expect(finished()).toMatchObject({ status: 'answered', answer: 'A' });
+  });
+  it('gives no more time than the permission', async () => {
+    script('LEFT JOIN dbo.agent_talk_permission', [granted({ ends_at: '2030-01-10T12:01:00.000Z' })]);
+    expect(await claimQuestion(2, SETTINGS)).toMatchObject({ expiresAt: '2030-01-10T12:01:00.000Z' });
+  });
+  it.each(CLOSED)('refuses the question, the delivery and the answer with %s', async (_name, rows) => {
+    script('LEFT JOIN dbo.agent_talk_permission', rows);
+    await createQuestion({ ...input, ask: notes }, SETTINGS);
+    expect(inserted()).toMatchObject({ status: 'refused', result: 'blocked', route: 'none', card: null });
+    expect(cardMade()).toBe(false);
+    expect(await claimQuestion(2, SETTINGS)).toBeNull();
+    db.log = [];
+    await finishQuestion(2, 7, 't', { answer: 'A' });
+    expect(finished()).toMatchObject({ status: 'refused', result: 'blocked', answer: null });
+  });
+  it('looks for the permission in the direction of the question', async () => {
+    await createQuestion({ ...input, ask: notes, from: 2, to: 1 }, SETTINGS);
+    const looked = db.log.find((q) => q.text.includes('LEFT JOIN dbo.agent_talk_permission'));
+    expect(looked?.input).toMatchObject({ from: 2, to: 1 });
+    expect(looked?.text).toContain('p.id_from = @from AND (p.id_to = @to OR p.id_to IS NULL)');
+    // The same row of the other direction is not the pair of this one.
+    script('LEFT JOIN dbo.agent_talk_permission', [granted()]);
+    db.log = [];
+    await createQuestion({ ...input, ask: { ...notes, key: 'ijklmnop' }, from: 2, to: 1 }, SETTINGS);
+    expect(inserted()).toMatchObject({ status: 'refused', result: 'blocked' });
+  });
+  it('does not check the permission again for another topic', async () => {
+    script('id_from AS asker', [{ asker: 1, topic: 'sales', company: 'RYAN' }]);
+    await finishQuestion(2, 7, 't', { answer: 'A' });
+    expect(finished()).toMatchObject({ status: 'answered' });
+  });
+});
+
 describe('reports', () => {
   const content = { to: 'boss', topic: 'other', company: null, urgent: true, text: 'Three lots came.', idConversation: 3, idMessage: 4, key: 'abcdefgh' };
   const sent = { report: content, from: 1, to: 3, person: input.person, refusal: null as string | null };

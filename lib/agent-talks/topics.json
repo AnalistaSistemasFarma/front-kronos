@@ -10,6 +10,7 @@
   { "id": "treasury", "label": "Tesorería", "function": "sapsend.read" },
   { "id": "quality_documents", "label": "Documentos de calidad", "function": "synerlink.documents" },
   { "id": "sharepoint_files", "label": "Archivos de SharePoint", "function": "sharepoint.read" },
-  { "id": "activity", "label": "Actividad del agente", "function": "session.helpers" }
+  { "id": "activity", "label": "Actividad del agente", "function": "session.helpers" },
+  { "id": "work_notes", "label": "Notas de trabajo del agente", "function": "session.helpers", "explicit": true }
  ]
 }

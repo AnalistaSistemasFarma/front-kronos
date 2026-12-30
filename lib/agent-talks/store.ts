@@ -1,7 +1,7 @@
 import 'server-only';
 import { sql, withMssqlPool } from '../mssqlPool';
 import {
-  cardHash, generalFor, limitsOf, MAX_OPEN_CARDS, MAX_PER_MESSAGE, MAX_QUESTIONS_PER_CARD, mayAsk, questionHash, routeOf, withTopic,
+  cardHash, generalFor, isExplicit, limitsOf, MAX_OPEN_CARDS, MAX_PER_MESSAGE, MAX_QUESTIONS_PER_CARD, mayAsk, questionHash, routeOf, withTopic,
   type Ask, type Choice, type Permission, type PermissionInput, type TopicGrant,
 } from './rules';
 import { notifyCard } from './notify-card';
@@ -86,7 +86,7 @@ function topicsOf(json: string): TopicGrant[] {
 const toPermission = (r: PermissionRow): Permission =>
   ({ idTo: r.id_to, blocked: r.is_blocked, allTopics: r.all_topics, topics: topicsOf(r.topics_json), maxPerDay: r.max_per_day, endsAt: r.ends_at });
 
-async function permissionsOf(request: Request, idFrom: number, idTo: number, settings: TalkSettings): Promise<{ general: Permission | null; pair: Permission | null; now: Date }> {
+async function permissionsOf(request: Request, idFrom: number, idTo: number, settings: Pick<TalkSettings, 'generalAgents'>): Promise<{ general: Permission | null; pair: Permission | null; now: Date }> {
   const r = await request().input('from', sql.Int, idFrom).input('to', sql.Int, idTo).query<PermissionRow & { now: string; from_code: string }>(`
     SELECT n.now, (SELECT code FROM dbo.agent WHERE id_agent = @from) AS from_code, p.id_to, p.is_blocked, p.all_topics, p.topics_json, p.max_per_day, ${iso('p.ends_at')} AS ends_at
     FROM (SELECT ${iso('SYSUTCDATETIME()')} AS now) n
@@ -320,6 +320,7 @@ export interface Delivery {
   topic: string;
   company: string | null;
   question: string;
+  /** How it passed. 'pair': a topic that only the permission of this pair opens. */
   route: string;
   at: string;
   expiresAt: string;
@@ -353,9 +354,12 @@ export async function claimQuestion(idTo: number, settings: TalkSettings): Promi
       return null;
     }
     const n = names.recordset[0];
+    const byPair = isExplicit(x.topic);
+    // The permission of the pair can end before the time to answer.
+    const end = byPair && pair?.endsAt && new Date(pair.endsAt) < new Date(x.expires_at) ? pair.endsAt : x.expires_at;
     return {
       id: Number(x.id), token: x.token, from: n.from, fromName: n.name, idFrom: x.id_from, to: n.to, person: { id: x.id_person, name: x.person_name, email: x.person_email },
-      topic: x.topic, company: x.company, question: x.question, route: x.route, at: x.at, expiresAt: x.expires_at,
+      topic: x.topic, company: x.company, question: x.question, route: byPair ? 'pair' : x.route, at: x.at, expiresAt: end,
     };
   });
 }
@@ -374,10 +378,22 @@ export async function acknowledgeQuestion(idTo: number, id: number, token: strin
 
 export type Outcome = { answer: string } | { refused: string } | { failed: true };
 
+/** Whether the topic of this question needs the permission of the pair, and that permission ended while the agent worked. */
+async function lostPermission(request: Request, idTo: number, id: number): Promise<boolean> {
+  const r = await request().input('to', sql.Int, idTo).input('id', sql.BigInt, id).query<{ asker: number; topic: string; company: string | null }>(
+    'SELECT id_from AS asker, topic, company FROM dbo.agent_talk_request WHERE id_request = @id AND id_to = @to;');
+  const x = r.recordset[0];
+  if (!x || !isExplicit(x.topic)) return false;
+  // A general permission never opens this topic, so the setting of general agents does not count.
+  const { general, pair, now } = await permissionsOf(request, x.asker, idTo, { generalAgents: [] });
+  return routeOf(general, pair, x.topic, x.company, now) !== 'direct';
+}
+
 /** The same token again gives true: the agent did not receive the first confirmation. */
-export async function finishQuestion(idTo: number, id: number, token: string, outcome: Outcome): Promise<boolean> {
-  const status = 'answer' in outcome ? 'answered' : 'refused' in outcome ? 'refused' : 'failed';
+export async function finishQuestion(idTo: number, id: number, token: string, given: Outcome): Promise<boolean> {
   return run(async (request) => {
+    const outcome: Outcome = 'answer' in given && (await lostPermission(request, idTo, id)) ? { refused: 'blocked' } : given;
+    const status = 'answer' in outcome ? 'answered' : 'refused' in outcome ? 'refused' : 'failed';
     const r = await request().input('to', sql.Int, idTo).input('id', sql.BigInt, id).input('token', sql.VarChar(36), token).input('status', sql.VarChar(10), status)
       .input('result', sql.VarChar(20), 'refused' in outcome ? outcome.refused : status === 'failed' ? 'error' : null)
       .input('answer', sql.NVarChar(sql.MAX), 'answer' in outcome ? outcome.answer : null).query<{ found: number }>(`

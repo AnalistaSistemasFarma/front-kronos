@@ -37,7 +37,7 @@ export async function GET(request: Request) {
     const [agents, permissions, questions, reports] = await Promise.all([activeAgents(), listPermissions(), listQuestions(before('before')), listReports(before('beforeReport'), await noticesInstalled())]);
     return jsonNoStore({
       agents: agents.map(({ code, name, avatarUrl, avatarAt }) => ({ code, name, avatarUrl: avatarUrl ?? null, avatarVersion: avatarAt ? new Date(avatarAt).getTime() : null, canReceive: !who.settings.protectedAgents.includes(code.toLowerCase()), canHoldGeneral: who.settings.generalAgents.includes(code.toLowerCase()) })),
-      topics: TOPICS.map(({ id, label, byCompany }) => ({ id, label, byCompany })), companies: instanceCompanies(), permissions,
+      topics: TOPICS.map(({ id, label, byCompany, explicit }) => ({ id, label, byCompany, explicit })), companies: instanceCompanies(), permissions,
       questions: questions.map((q) => ({ ...q, topicLabel: topicLabel(q.topic) })),
       reports: reports.map((r) => ({ ...r, topicLabel: reportTopicLabel(r.topic) })), canReadTexts: who.settings.readers.includes(who.user.id), timeoutSeconds: who.settings.timeoutSeconds,
     });

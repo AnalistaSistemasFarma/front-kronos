@@ -12,13 +12,16 @@ export interface Topic {
   /** Record types of SAP. The agent that answers can open only these. */
   entities?: string[];
   byCompany: boolean;
+  /** Only a permission of one pair that names it, with an end, lets it pass. "All topics" and a card never do. */
+  explicit: boolean;
 }
 
 /** Topics point to functions of the shared catalog. They never add a function. */
 export const TOPICS: readonly Topic[] = source.topics.map((topic) => {
   const fn = catalog.functions.find((f) => f.id === topic.function) as { by_company?: boolean } | undefined;
-  return { ...topic, byCompany: Boolean(fn?.by_company) };
+  return { ...topic, byCompany: Boolean(fn?.by_company), explicit: (topic as { explicit?: boolean }).explicit === true };
 });
+export const isExplicit = (id: string): boolean => TOPICS.some((t) => t.id === id && t.explicit);
 /** Every topic at once. Only a permission for all topics can use it. */
 export const ANY_TOPIC = 'any';
 export const topicLabel = (id: string): string => (id === ANY_TOPIC ? 'Todos los temas' : TOPICS.find((t) => t.id === id)?.label ?? 'Tema no permitido');
@@ -55,6 +58,7 @@ export type Route = 'direct' | 'card' | 'blocked' | 'topic';
 const live = (p: Permission | null, now: Date): p is Permission => p !== null && !p.blocked && (p.endsAt === null || new Date(p.endsAt) > now);
 
 function allows(p: Permission, topic: string, company: string | null): boolean {
+  if (isExplicit(topic)) return p.idTo !== null && p.endsAt !== null && p.topics.some((g) => g.topic === topic);
   if (p.allTopics) return true;
   return p.topics.some((g) => g.topic === topic && (g.companies === null || (company !== null && g.companies.includes(company))));
 }
@@ -68,6 +72,7 @@ export function routeOf(general: Permission | null, pair: Permission | null, top
   if (topic === ANY_TOPIC) return live(general, now) && general.allTopics ? 'direct' : live(pair, now) && pair.allTopics ? 'direct' : 'topic';
   const known = TOPICS.find((t) => t.id === topic);
   if (!known) return 'topic';
+  if (known.explicit) return live(pair, now) && allows(pair, topic, company) ? 'direct' : 'blocked';
   if ((live(general, now) && allows(general, topic, company)) || (live(pair, now) && allows(pair, topic, company))) return 'direct';
   return live(general, now) || live(pair, now) ? 'card' : 'blocked';
 }
@@ -173,6 +178,7 @@ export function validatePermission(body: Record<string, unknown>, agents: string
     const grant = (raw ?? {}) as Record<string, unknown>;
     const topic = TOPICS.find((t) => t.id === grant.topic);
     if (!topic || topics.some((g) => g.topic === topic.id)) return { error: 'Ese tema no existe o está repetido.' };
+    if (topic.explicit && to === null) return { error: `${topic.label}: ese tema se permite agente por agente.` };
     const chosen = grant.companies === null ? null : Array.isArray(grant.companies) ? [...new Set(grant.companies.map(String))] : [];
     if (topic.byCompany && chosen !== null && (chosen.length === 0 || chosen.some((c) => !companies.includes(c)))) return { error: 'Escoja una empresa válida para cada tema.' };
     topics.push({ topic: topic.id, companies: topic.byCompany ? chosen : null });

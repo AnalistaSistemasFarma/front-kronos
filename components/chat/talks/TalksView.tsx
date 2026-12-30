@@ -88,16 +88,16 @@ export default function TalksView() {
 
   const target = (p: TalkPermission) => (p.to === null ? 'todos' : p.toName);
   const flip = (p: TalkPermission) => {
-    const next = flipped(p, now, covered(p, data?.permissions ?? [], now));
+    const next = flipped(p, now, covered(p, data?.permissions ?? [], now), data?.topics);
     if (!next) return setEditing({ kind: 'form', edited: p });
     void save(next, `${p.fromName} ${next.blocked ? 'ya no puede' : 'ya puede'} preguntar a ${target(p)}`, changeOf(p));
   };
   const flipTopic = (p: TalkPermission, topic: TalkTopic) => {
     const topics = toggleTopic(p.topics, topic, data?.topics ?? []);
     if (!topics) return setEditing({ kind: 'form', edited: p, start: { topics: [...p.topics.map((g) => g.topic), topic.id], company: '' } });
-    // An expired permission needs a new date first.
-    if (!active(p, now)) return setEditing({ kind: 'form', edited: p, start: { topics: topics.map((g) => g.topic) } });
-    void save({ ...changeOf(p), topics }, `${topic.label}: ${topics.length > p.topics.length ? 'permitido' : 'pide autorización'}`, changeOf(p));
+    // A permission that ended, or that has no end, needs a date first.
+    if (!active(p, now) || p.endsAt === null) return setEditing({ kind: 'form', edited: p, start: { topics: topics.map((g) => g.topic) } });
+    void save({ ...changeOf(p), topics }, `${topic.label}: ${topics.length > p.topics.length ? 'permitido' : topic.explicit ? 'apagado' : 'pide autorización'}`, changeOf(p));
   };
 
   const groups = useMemo(() => (data ? permissionGroups(data, by, search, now) : []), [data, by, search, now]);
@@ -229,7 +229,7 @@ export default function TalksView() {
                               <Face agent={code ? byCode.get(code) : undefined} code={code} name={name} />
                               <span className={css.main}>
                                 <span className={css.name}>{name}</span>
-                                <Notes notes={permissionNotes(p, now, covered(p, data.permissions, now))} />
+                                <Notes notes={permissionNotes(p, now, covered(p, data.permissions, now), data.topics)} />
                               </span>
                             </UnstyledButton>
                             <Switch on={active(p, now)} label={`${p.fromName} puede preguntar a ${target(p)}`} busy={saving} onFlip={() => flip(p)} />

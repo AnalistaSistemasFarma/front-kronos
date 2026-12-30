@@ -59,6 +59,14 @@ describe('permissions', () => {
     expect(toggleTopic([{ topic: 'sales', companies: ['X'] }, { topic: 'other', companies: null }], topics[0], topics)).toEqual([{ topic: 'other', companies: null }]);
     expect(companiesText(permission({ topics: [{ topic: 'sales', companies: ['X'] }, { topic: 'stock', companies: null }] }), topics, (c) => c)).toBe('Cambia según el tema');
   });
+  it('a topic with its own permission shows under the general one, and unblocking does not open it again', () => {
+    const catalog = [...topics, { id: 'notes', label: 'Notas', byCompany: false, explicit: true }];
+    const own = permission({ topics: [{ topic: 'sales', companies: ['X'] }, { topic: 'notes', companies: null }] });
+    expect(permissionNotes(own, NOW, true, catalog)[0].text).toBe('Todos los temas, y notas. Sin usar');
+    expect(permissionNotes({ ...own, endsAt: null }, NOW, true, catalog)[0].text).toBe('Todos los temas. Sin usar');
+    for (const under of [true, false]) expect(flipped({ ...own, blocked: true }, NOW, under, catalog)).toMatchObject({ blocked: false, topics: [{ topic: 'sales', companies: ['X'] }] });
+    expect(flipped(own, NOW, false, catalog)).toMatchObject({ blocked: true, topics: own.topics });
+  });
   it('unblocks in one step only when no date is needed', () => {
     const blocked = permission({ blocked: true, topics: [], endsAt: null });
     expect(flipped(blocked, NOW)).toBeNull();
