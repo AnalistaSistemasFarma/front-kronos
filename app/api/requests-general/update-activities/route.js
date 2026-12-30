@@ -10,7 +10,7 @@ import { onAuthorizationDecision as onPurchaseAuthorizationDecision } from '../.
 import { runSapExecutors } from '../../../../lib/workflow-sap/engine';
 import { runAfterSettled } from '../../../../lib/workflow-sap/afterDecision';
 import { onSalesAuthorizationDecision, salesApprovalTrmBlock } from '../../../../lib/sales/flow';
-import { createDraftAfterSuppliers, pendingSuppliersBlock } from '../../../../lib/legalizations/draftService';
+import { createDraftAfterSuppliers, legalizationTaskBlock } from '../../../../lib/legalizations/draftService';
 import { advanceSequentialTask } from '../../../../lib/workflow/advanceSequentialTask.js';
 import { closeRequestGeneral } from '../../../../lib/workflow/closeRequestGeneral.js';
 import { withMssqlPool } from '../../../../lib/mssqlPool';
@@ -67,10 +67,10 @@ export async function POST(req) {
         console.warn(`${TAG} ✖ Autorización de ventas bloqueada por TRM (tarea ${id}).`);
         return new Response(JSON.stringify({ error: sinTrm, code: 'TRM_MISSING' }), { status: 409 });
       }
-      // Legalizations: the task that creates suppliers is resolved only when SAP already has them.
-      const missingSuppliers = await pendingSuppliersBlock(Number(id));
-      if (missingSuppliers) {
-        return new Response(JSON.stringify({ error: missingSuppliers, code: 'SUPPLIERS_MISSING' }), { status: 409 });
+      // Legalizations: the suppliers must be in SAP, and accounting does not finish without the draft.
+      const notReady = await legalizationTaskBlock(Number(id), executorId);
+      if (notReady) {
+        return new Response(JSON.stringify({ error: notReady, code: 'LEGALIZATION_NOT_READY' }), { status: 409 });
       }
     }
 

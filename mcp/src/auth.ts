@@ -248,9 +248,14 @@ export const FILE_KEY_ONLY_TOOLS: ReadonlySet<string> = new Set([CHAT_APPROVAL_T
  * Narrow write tools (2026-12-16): a database client in write mode whose ONLY write permissions are these
  * does not get the default dashboard_save. Write mode is needed to load the permission (dbKeys.ts), but it
  * must not turn the client into a general writer (Dylon: kronos_create_ticket only, msg 56249;
- * kronos_resolve_ticket added 2026-12-21, msg 58903).
+ * kronos_resolve_ticket added 2026-12-21, msg 58903; kronos_request_ia_access added 2026-12-30: it only
+ * files a connector request for the person who writes).
  */
-export const NARROW_WRITE_TOOLS: ReadonlySet<string> = new Set(['kronos_create_ticket', 'kronos_resolve_ticket']);
+export const NARROW_WRITE_TOOLS: ReadonlySet<string> = new Set([
+  'kronos_create_ticket',
+  'kronos_resolve_ticket',
+  'kronos_request_ia_access',
+]);
 
 /** PURE: may this database client get the default dashboard_save? */
 export function dbClientGetsDefaultDashboardSave(entry: Pick<DbApiKeyEntry, 'canWrite' | 'writeTools'>): boolean {

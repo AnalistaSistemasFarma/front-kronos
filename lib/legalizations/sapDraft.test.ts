@@ -38,7 +38,7 @@ import { findDraft, readAccountingUse, writeDraft } from './sapDraft';
 
 const HEADER = 'U_HBT_LEGENC';
 const LINE = 'U_HBT_LEGDET';
-const session = {} as SapSession;
+const session = { companyDB: 'z_PRUEBAS_DEMO' } as SapSession;
 const draft = { total: 300, header: { U_Estado: 1, U_VlrTotal: 300, U_Comentario: 'SOLICITUD SYNERLINK 5' }, lines: [{ U_VlrTotal: 100 }, { U_VlrTotal: 200 }] }; // english-check-ignore: SAP field name
 const codes = (table: string) => sap.tables[table].map((r) => r.Code);
 
@@ -62,6 +62,10 @@ describe('writeDraft', () => {
     expect(await findDraft(session, 5)).toMatchObject(expected);
     expect(await findDraft(session, 5, '0000000793')).toMatchObject(expected);
     expect(await findDraft(session, 6)).toBeNull();
+  });
+  it('writes nothing in a database that is not a test one', async () => {
+    await expect(writeDraft({ companyDB: 'DEMO' } as SapSession, 5, draft)).rejects.toThrow('no apunta a una base de pruebas');
+    expect(codes(HEADER)).toHaveLength(3);
   });
   it('takes the next number when somebody else took it first', async () => {
     let taken = false;
