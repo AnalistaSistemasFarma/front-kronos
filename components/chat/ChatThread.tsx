@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, Fragment, memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useSession } from 'next-auth/react';
 import {
@@ -59,6 +59,9 @@ import { ChatImageThumb } from './ChatImageViewer';
 import IconoAdjunto from './IconoAdjunto';
 import ChatFileCard from './ChatFileCard';
 import type { AdjuntoVisor } from './ChatAttachmentViewer';
+import { NoticeBody, ReportNoticesProvider, SentReports, useLastTalkMessage } from './talks/ReportNotices';
+
+const NO_MESSAGES: ChatMessageDto[] = [];
 
 // The viewer (pdf.js, tables, player) and the secondary modals load only when used.
 const ChatAttachmentViewer = dynamic(() => import('./ChatAttachmentViewer'), { ssr: false });
@@ -601,7 +604,7 @@ const MessageBubble = memo(function MessageBubble({
             {message.media ? (
               <MediaDelMensaje message={message} />
             ) : (
-              message.body.trim().length > 0 && <BodyWithPageContext body={message.body} />
+              message.body.trim().length > 0 && <NoticeBody message={message}><BodyWithPageContext body={message.body} /></NoticeBody>
             )}
             <MessageAttachments message={message} />
           </>
@@ -664,15 +667,16 @@ MessageBubble.displayName = 'MessageBubble';
  */
 function SinRespuesta({
   agent,
-  ultimoMensaje,
+  messages,
   status,
 }: {
   agent: ChatAgentDto;
-  ultimoMensaje: ChatMessageDto | undefined;
+  messages: ChatMessageDto[];
   status: Parameters<typeof describeAgentStatus>[0];
 }) {
   // Un tic propio: si el aviso dependiera solo de que lleguen mensajes, en un
   // hilo callado nunca aparecería — que es exactamente el caso que importa.
+  const ultimoMensaje = useLastTalkMessage(messages);
   const [, setTic] = useState(0);
   useEffect(() => {
     const t = setInterval(() => setTic((n) => n + 1), 30_000);
@@ -1824,6 +1828,7 @@ export default function ChatThread({
             </Center>
           )}
 
+          <ReportNoticesProvider enabled={thread.reportNotices} idConversation={esHiloDirecto ? idHiloAbierto ?? null : null} messages={esHiloDirecto ? drawnMessages : NO_MESSAGES}>
           <ChatUiActionsProvider value={chatUiActions}>
           {drawnMessages.map((message, index) => {
             const accion = message.role === 'agent' ? accionesCorreo.porMensaje.get(message.id) : undefined;
@@ -1838,25 +1843,27 @@ export default function ChatThread({
               );
             }
             return (
-              <MessageBubble
-                key={message.id}
-                message={message}
-                agent={agent}
-                currentUserId={currentUserId}
-                porAutor={!esHiloDirecto}
-                groupPosition={positions[index]}
-                nueva={yaEstaban.current ? !yaEstaban.current.has(message.id) : false}
-                onCitar={citar}
-                onIrAlCitado={irAlMensaje}
-                onReaccionar={soloLectura ? undefined : reaccionar}
-                onAbrirHoja={abrirHoja}
-                onReenviar={idHiloAbierto ? reenviar : undefined}
-                editing={editingId === message.id}
-                onEditMessage={soloLectura ? undefined : startEdit}
-                onDeleteMessage={soloLectura ? undefined : askDelete}
-                onSaveEdit={saveEdit}
-                onCancelEdit={cancelEdit}
-              />
+              <Fragment key={message.id}>
+                <MessageBubble
+                  message={message}
+                  agent={agent}
+                  currentUserId={currentUserId}
+                  porAutor={!esHiloDirecto}
+                  groupPosition={positions[index]}
+                  nueva={yaEstaban.current ? !yaEstaban.current.has(message.id) : false}
+                  onCitar={citar}
+                  onIrAlCitado={irAlMensaje}
+                  onReaccionar={soloLectura ? undefined : reaccionar}
+                  onAbrirHoja={abrirHoja}
+                  onReenviar={idHiloAbierto ? reenviar : undefined}
+                  editing={editingId === message.id}
+                  onEditMessage={soloLectura ? undefined : startEdit}
+                  onDeleteMessage={soloLectura ? undefined : askDelete}
+                  onSaveEdit={saveEdit}
+                  onCancelEdit={cancelEdit}
+                />
+                {message.role === 'user' && <SentReports idMessage={message.id} />}
+              </Fragment>
             );
           })}
           </ChatUiActionsProvider>
@@ -1870,10 +1877,11 @@ export default function ChatThread({
           {esHiloDirecto && agent && (
             <SinRespuesta
               agent={agent}
-              ultimoMensaje={thread.messages[thread.messages.length - 1]}
+              messages={thread.messages}
               status={thread.status}
             />
           )}
+          </ReportNoticesProvider>
           {/* Empty space under the last turn (see ajustarTurno). The negative
               margin cancels the Stack gap so it costs nothing when empty. */}
           <div

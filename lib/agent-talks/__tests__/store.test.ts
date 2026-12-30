@@ -29,7 +29,7 @@ import { createReport, markReportsTold, readReports, readReportText, untold } fr
 import { reportHash } from '../reports';
 import { acknowledgeQuestion, agentsFor, claimQuestion, createQuestion, decideCard, finishQuestion, lateResults, maintainTalks, permissionsFrom, recordPresence, readTexts } from '../store';
 
-const SETTINGS = { protectedAgents: ['boss'], people: [], readers: [], generalAgents: ['asker'], textDays: 90, cardHours: 24, timeoutSeconds: 180, generalPerMessage: 10, reports: { boss: ['u1'] }, reportsPerDay: 2, reportLength: 2000, reportHour: 17 };
+const SETTINGS = { protectedAgents: ['boss'], people: [], readers: [], generalAgents: ['asker'], textDays: 90, cardHours: 24, timeoutSeconds: 180, generalPerMessage: 10, reports: { boss: ['u1'] }, reportReaders: {}, reportsPerDay: 2, reportLength: 2000, reportHour: 17, pushEveryReport: false, tellAnswers: false };
 const ask = { to: 'other', topic: 'sales', company: 'RYAN', question: 'Open orders?', idConversation: 3, idMessage: 4, key: 'abcdefgh' };
 const input = { ask, from: 1, to: 2, person: { id: 'u1', name: 'P', email: 'p@example.com' }, refusal: null as string | null };
 const NOW = '2030-01-10T12:00:00.000Z';
@@ -193,7 +193,8 @@ describe('the end of the texts', () => {
 it('gives a question after its time as expired, although nobody closed it yet', async () => {
   await lateResults(1);
   expect(db.log.at(-1)?.text).toContain("THEN 'expired'");
-  expect(db.log.at(-1)?.text).toMatch(/OR \(r\.status IN \('waiting'/);
+  expect(db.log.at(-1)?.text).toMatch(/\(r\.status IN \('waiting'/);
+  expect(db.log.at(-1)?.text).toContain("OR (r.status = 'claimed' AND r.attempts >= 3 AND r.lease_until <= SYSUTCDATETIME())");
 });
 
 describe('decideCard', () => {
@@ -331,8 +332,16 @@ describe('reports', () => {
   });
   it('does not give a text to the audit when the reading cannot be recorded', async () => {
     db.affected = (text) => { if (text.includes('report_reading')) throw new Error('down'); return 1; };
-    await expect(readReportText(9, 'reader')).rejects.toThrow('down');
+    await expect(readReportText(9, 'reader', true)).rejects.toThrow('down');
     expect(db.commits).toBe(0);
+  });
+  it('marks as seen only the own notice of the reader, and not without the table', async () => {
+    const seen = () => db.log.filter((q) => q.text.includes('SET seen_at'));
+    await readReportText(9, 'reader', false);
+    expect(seen()).toHaveLength(0);
+    await readReportText(9, 'reader', true);
+    expect(seen()[0].input).toEqual({ id: 9, reader: 'reader' });
+    expect(seen()[0].text).toContain('id_reader = @reader AND seen_at IS NULL');
   });
   it('tells the urgent ones at once and the other ones after the summary, once for each person', async () => {
     await untold(3, 'u1', [], new Date('2030-01-10T22:00:00Z'));
@@ -352,7 +361,7 @@ describe('reports', () => {
 });
 
 describe('agentsFor', () => {
-  const agent = (id: number, code: string, connected = 1, known = 1) => ({ id, code, name: code.toUpperCase(), known, connected, now: NOW });
+  const agent = (id: number, code: string, connected = 1, known = 1) => ({ id, code, name: code.toUpperCase(), sender: 'Asker', known, connected, now: NOW });
   const allowed = (extra: object = {}) => ({ idTo: null, blocked: false, allTopics: true, topics: [], maxPerDay: 5, endsAt: null, ...extra });
   const codes = async (permissions: ReturnType<typeof allowed>[]) => (await agentsFor(1, permissions, SETTINGS)).agents.map((a) => a.code);
   beforeEach(() => script('LEFT JOIN dbo.agent_talk_presence p', [agent(2, 'other'), agent(3, 'Boss'), agent(4, 'quiet', 0)]));
@@ -375,6 +384,10 @@ describe('agentsFor', () => {
   });
   it('gives nobody without a permission, and still says who receives reports', async () => {
     expect(await agentsFor(1, [], SETTINGS)).toEqual({ agents: [], reportTo: [{ code: 'Boss', name: 'BOSS' }] });
+  });
+  it('lists the destination of a directed pair only for its sender', async () => {
+    const reportTo = async (pair: string) => (await agentsFor(1, [], { ...SETTINGS, reports: { [pair]: ['u1'] } })).reportTo.map((a) => a.code);
+    expect([await reportTo('asker>other'), await reportTo('quiet>other')]).toEqual([['other'], []]);
   });
   it('respects a block, an end and a pair without topics', async () => {
     expect(await codes([allowed(), allowed({ idTo: 2, blocked: true })])).toEqual(['quiet']);

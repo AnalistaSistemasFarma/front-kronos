@@ -22,7 +22,7 @@ export interface ReportInput {
   refusal: string | null;
 }
 
-const LIVE_TEXT = 'CASE WHEN r.text_until > SYSUTCDATETIME() THEN r.body END';
+export const LIVE_TEXT = 'CASE WHEN r.text_until > SYSUTCDATETIME() THEN r.body END';
 
 /** Stores one report. The same key and the same content give the same row. Refused reports count in the daily limit. */
 export async function createReport({ report, from, to, person, refusal }: ReportInput, settings: TalkSettings): Promise<StoredReport> {
@@ -71,8 +71,8 @@ export interface ReceivedReport {
 }
 
 const RECEIVED = `r.id_report AS id, f.code AS [from], f.display_name AS fromName, r.person_name AS person, r.topic, r.company, r.is_urgent AS urgent, r.body AS text, ${iso('r.created_at')} AS at`;
-const HAS_TEXT = "r.status = 'received' AND r.body IS NOT NULL AND r.text_until > SYSUTCDATETIME()";
-const SAME_COMPANY = '(r.company IS NULL OR r.company IN (SELECT value FROM OPENJSON(@companies)))';
+export const HAS_TEXT = "r.status = 'received' AND r.body IS NOT NULL AND r.text_until > SYSUTCDATETIME()";
+export const SAME_COMPANY = '(r.company IS NULL OR r.company IN (SELECT value FROM OPENJSON(@companies)))';
 const toReceived = (x: ReceivedReport): ReceivedReport => ({
   id: Number(x.id), from: x.from, fromName: x.fromName, person: x.person, topic: x.topic, company: x.company, urgent: Boolean(x.urgent), text: x.text, at: x.at,
 });
@@ -84,17 +84,18 @@ export async function readReports(idTo: number, reader: string, companies: strin
       SELECT TOP (20) ${RECEIVED} FROM dbo.agent_talk_report r JOIN dbo.agent f ON f.id_agent = r.id_from
       WHERE r.id_to = @to AND ${HAS_TEXT} AND ${SAME_COMPANY} AND (@before IS NULL OR r.id_report < @before) ORDER BY r.id_report DESC;`);
     const found = r.recordset.map(toReceived);
-    if (found.length > 0) await record(request, found.map((x) => x.id), reader, 'chat');
+    if (found.length > 0) await recordReadings(request, found.map((x) => x.id), reader, 'chat');
     return found;
   });
 }
 
 type Requests = Parameters<Parameters<typeof inTransaction>[0]>[0];
-async function record(request: Requests, ids: number[], person: string, kind: 'told' | 'chat' | 'audit'): Promise<void> {
+/** `audit` is each opening. The other two are once for each person and report. The range lock stops a second row at the same time. */
+export async function recordReadings(request: Requests, ids: number[], person: string, kind: 'told' | 'chat' | 'audit'): Promise<void> {
   await request().input('ids', sql.NVarChar(sql.MAX), JSON.stringify(ids)).input('reader', sql.NVarChar(191), person).input('kind', sql.VarChar(10), kind).query(`
     INSERT INTO dbo.agent_talk_report_reading (id_report, id_reader, kind)
     SELECT r.id_report, @reader, @kind FROM dbo.agent_talk_report r WHERE r.id_report IN (SELECT CAST(value AS BIGINT) FROM OPENJSON(@ids))
-      AND (@kind <> 'told' OR NOT EXISTS (SELECT 1 FROM dbo.agent_talk_report_reading x WHERE x.id_report = r.id_report AND x.id_reader = @reader AND x.kind = 'told'));`);
+      AND (@kind = 'audit' OR NOT EXISTS (SELECT 1 FROM dbo.agent_talk_report_reading x WITH (UPDLOCK, HOLDLOCK) WHERE x.id_report = r.id_report AND x.id_reader = @reader AND x.kind = @kind));`);
 }
 
 export interface Listener {
@@ -114,7 +115,7 @@ export async function listenersOf(idAgent: number, people: string[]): Promise<Li
 }
 
 /** Nobody hears a report later than this: a new listener does not get the old ones. */
-const TELL_DAYS = 3;
+export const TELL_DAYS = 3;
 
 /** What this person has not heard: the urgent ones, and the other ones that came before the last summary. */
 export async function untold(idTo: number, person: string, companies: string[], summary: Date): Promise<ReceivedReport[]> {
@@ -139,27 +140,30 @@ export async function markReportsTold(idAgent: number, idConversation: number, i
     const mine = await request().input('agent', sql.Int, idAgent).input('ids', sql.NVarChar(sql.MAX), JSON.stringify(ids))
       .query<{ id: number | string }>('SELECT id_report AS id FROM dbo.agent_talk_report WHERE id_to = @agent AND id_report IN (SELECT CAST(value AS BIGINT) FROM OPENJSON(@ids));');
     if (mine.recordset.length === 0) return false;
-    await record(request, mine.recordset.map((x) => Number(x.id)), r.recordset[0].person, 'told');
+    await recordReadings(request, mine.recordset.map((x) => Number(x.id)), r.recordset[0].person, 'told');
     return true;
   });
 }
 
 /** The audit, without texts. */
-export async function listReports(before: number | null, take = 50) {
+export async function listReports(before: number | null, withSeen: boolean, take = 50) {
   return run(async (request) => {
     const r = await request().input('before', sql.BigInt, before).input('take', sql.Int, take).query(`
       SELECT TOP (@take) r.id_report AS id, f.code AS [from], f.display_name AS fromName, t.code AS [to], t.display_name AS toName, r.person_name AS person, r.topic, r.company, r.is_urgent AS urgent,
-        r.status, r.result, ${iso('r.created_at')} AS at, (SELECT COUNT(*) FROM dbo.agent_talk_report_reading x WHERE x.id_report = r.id_report AND x.kind = 'told') AS told
+        r.status, r.result, ${iso('r.created_at')} AS at, h.told, ${iso('h.toldAt')} AS toldAt, ${withSeen ? `(SELECT ${iso('MIN(n.seen_at)')} FROM dbo.agent_talk_report_notice n WHERE n.id_report = r.id_report)` : 'NULL'} AS seenAt
       FROM dbo.agent_talk_report r JOIN dbo.agent f ON f.id_agent = r.id_from JOIN dbo.agent t ON t.id_agent = r.id_to
+      CROSS APPLY (SELECT COUNT(*) AS told, MIN(x.read_at) AS toldAt FROM dbo.agent_talk_report_reading x WHERE x.id_report = r.id_report AND x.kind = 'told') h
       WHERE @before IS NULL OR r.id_report < @before ORDER BY r.id_report DESC;`);
     return r.recordset.map((x) => ({ ...x, id: Number(x.id), urgent: Boolean(x.urgent) }));
   });
 }
 
 /** One text for the audit. If the record of the reading fails, the text does not come out. */
-export async function readReportText(id: number, reader: string): Promise<{ text: string | null; textUntil: string } | null> {
+export async function readReportText(id: number, reader: string, withSeen: boolean): Promise<{ text: string | null; textUntil: string } | null> {
   return inTransaction(async (request) => {
-    await record(request, [id], reader, 'audit');
+    await recordReadings(request, [id], reader, 'audit');
+    // "Seen" is only for a person that got the notice. Another reader of the audit changes nothing.
+    if (withSeen) await request().input('id', sql.BigInt, id).input('reader', sql.NVarChar(191), reader).query('UPDATE dbo.agent_talk_report_notice SET seen_at = SYSUTCDATETIME() WHERE id_report = @id AND id_reader = @reader AND seen_at IS NULL;');
     const r = await request().input('id', sql.BigInt, id)
       .query<{ text: string | null; textUntil: string }>(`SELECT ${LIVE_TEXT} AS text, ${iso('r.text_until')} AS textUntil FROM dbo.agent_talk_report r WHERE r.id_report = @id;`);
     return r.recordset[0] ?? null;

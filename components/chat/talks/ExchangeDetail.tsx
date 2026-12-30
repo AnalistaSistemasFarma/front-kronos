@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { UnstyledButton } from '@mantine/core';
 import { companyLabel } from '../../../lib/agent-controls/wording';
-import { authorizedBy, dateLabel, duration, exchangeReason, fullMoment, toldText, type Exchange } from '../../../lib/agent-talks/view';
+import { authorizedBy, clock, dateLabel, duration, exchangeReason, fullMoment, toldText, type Exchange } from '../../../lib/agent-talks/view';
 import { Facts } from './parts';
 import css from './talks.module.css';
 
@@ -25,36 +25,69 @@ export default function ExchangeDetail({ exchange: e, canRead, timeoutSeconds }:
   };
   const none = <span style={{ color: 'var(--talk-muted)' }}>No hay texto guardado.</span>;
 
+  const readButton = (
+    <UnstyledButton className={css.primary} disabled={state === 'loading'} onClick={load} data-testid='talks-read'>
+      {state === 'loading' ? 'Cargando…' : report ? 'Leer el reporte' : 'Leer pregunta y respuesta'}
+    </UnstyledButton>
+  );
+  const failed = state !== 'idle' && state !== 'loading' && <p className={css.error} role='alert'>{state}</p>;
+  const closed = `Usted no está en la lista de personas que pueden leer ${report ? 'el reporte' : 'la pregunta y la respuesta'}.`;
+
+  if (e.kind === 'report') {
+    const received = e.status === 'received';
+    return (
+      <>
+        <ol className={css.talk} aria-live='polite'>
+          <li>
+            <h3>{e.fromName} a {e.toName}{e.urgent && <span data-tone='late'> Urgente</span>}</h3>
+            <time dateTime={e.at}>{clock(e.at)}</time>
+            {!received ? <p className={css.sub}>{'El texto no se guardó.'}</p> : !canRead ? <p className={css.sub}>{closed}</p> : texts ? (
+              <>
+                <p className={css.said}>{texts.text || 'El texto de este reporte ya se borró.'}</p>
+                <p className={css.sub}>Su lectura quedó registrada. Este texto se borra el {dateLabel(texts.textUntil)}.</p>
+              </>
+            ) : (
+              <>
+                {failed}
+                <div className={css.foot}>{readButton}</div>
+                <p className={css.sub}>Su lectura quedará registrada.</p>
+              </>
+            )}
+          </li>
+          <li>
+            <h3>{e.toName}</h3>
+            <time dateTime={e.at}>{clock(e.at)}</time>
+            <p className={css.said}>{received ? 'Recibido.' : 'No recibido.'}</p>
+            <p className={css.sub}>{received ? toldText(e, new Date()) : reason}</p>
+          </li>
+        </ol>
+        <Facts rows={[['En nombre de', e.person || 'Sin identificar'], ['Tema', e.topicLabel], e.company !== null && ['Empresa', companyLabel(e.company)], ['Fecha', fullMoment(e.at)]]} />
+      </>
+    );
+  }
+
   return (
     <>
       {reason && <p className={css.reason}>{reason}</p>}
       <Facts rows={[
-        report && ['Tipo', e.urgent ? 'Reporte urgente' : 'Reporte'],
         ['En nombre de', e.person || 'Sin identificar'], ['Tema', e.topicLabel],
         e.company !== null && ['Empresa', companyLabel(e.company)],
-        !report && authorizedBy(e) !== null && ['Autorizó', authorizedBy(e)],
+        authorizedBy(e) !== null && ['Autorizó', authorizedBy(e)],
         ['Fecha', fullMoment(e.at)],
-        !report && e.seconds !== null && e.status === 'answered' && ['Duración', duration(e.seconds)],
-        report && e.status === 'received' && ['Avisado a', toldText(e.told)],
+        e.seconds !== null && e.status === 'answered' && ['Duración', duration(e.seconds)],
       ]} />
-      {!canRead ? (
-        <p className={css.explain} style={{ marginTop: 16 }}>Usted no está en la lista de personas que pueden leer {report ? 'el reporte' : 'la pregunta y la respuesta'}.</p>
-      ) : texts ? (
+      {!canRead ? <p className={css.explain} style={{ marginTop: 16 }}>{closed}</p> : texts ? (
         <div className={css.words} aria-live='polite'>
-          <h3>{e.fromName} {report ? 'reportó' : 'preguntó'}</h3>
-          <p>{(report ? texts.text : texts.question) || none}</p>
-          {!report && <h3>{e.toName} respondió</h3>}
-          {!report && <p>{texts.answer || none}</p>}
+          <h3>{e.fromName} preguntó</h3>
+          <p>{texts.question || none}</p>
+          <h3>{e.toName} respondió</h3>
+          <p>{texts.answer || none}</p>
           <p className={css.explain}>Su lectura quedó registrada. Este texto se borra el {dateLabel(texts.textUntil)}.</p>
         </div>
       ) : (
         <>
-          {state !== 'idle' && state !== 'loading' && <p className={css.error} role='alert'>{state}</p>}
-          <div className={css.foot}>
-            <UnstyledButton className={css.primary} disabled={state === 'loading'} onClick={load} data-testid='talks-read'>
-              {state === 'loading' ? 'Cargando…' : report ? 'Leer el reporte' : 'Leer pregunta y respuesta'}
-            </UnstyledButton>
-          </div>
+          {failed}
+          <div className={css.foot}>{readButton}</div>
           <p className={css.explain} style={{ marginTop: 8 }}>Su lectura quedará registrada.</p>
         </>
       )}

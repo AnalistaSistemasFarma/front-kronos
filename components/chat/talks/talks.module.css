@@ -1,6 +1,8 @@
 /* Phone family of SynerLink (components/ui/phone): same tokens, sizes and rows. */
 .view,
 .surface,
+.notice,
+.sent,
 .card {
   --talk-text: var(--app-text, var(--foreground));
   --talk-muted: var(--app-text-muted);
@@ -421,6 +423,114 @@
   min-height: 44px;
   font-weight: 700;
   text-decoration: underline;
+}
+
+/* A report as a short talk between two agents. */
+.talk {
+  display: grid;
+  gap: 20px;
+  margin: 8px 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.talk li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 12px;
+}
+
+.talk li > :not(h3, time) {
+  grid-column: 1 / -1;
+}
+
+.talk :is(h3, p),
+.notice :is(h3, h4, p) {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.talk h3,
+.notice h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.talk time {
+  color: var(--talk-muted);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.talk [data-tone='late'],
+.notice [data-tone='late'] {
+  color: var(--talk-late);
+}
+
+.talk .foot {
+  margin: 10px 0 6px;
+}
+
+.said {
+  padding: 6px 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+/* Inside the bubble of the agent. */
+.notice h4 {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.notice ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notice li {
+  padding: 10px 0 4px;
+}
+
+.notice li + li {
+  border-top: 1px solid var(--talk-border);
+}
+
+/* Below the bubble of the person that sent the report: words, not a new bubble. */
+.sent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-self: flex-end;
+  max-width: min(34rem, 88%);
+  gap: 10px;
+  text-align: right;
+}
+
+.sent :is(h3, p) {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.sent h3 {
+  font-weight: 600;
+}
+
+.sent h3[data-tone='refused'] {
+  color: var(--talk-late);
+}
+
+.sent strong {
+  margin-left: 12px;
+  color: var(--talk-text);
+  font-weight: 600;
 }
 
 /* The operator decides here, between the messages and the box to write. */

@@ -22,6 +22,8 @@ export interface AuditEvent {
   readScope?: string;
   /** user.id of the person on whose behalf a requester-scoped read ran (never personal data values). */
   onBehalfOf?: string;
+  /** Who the person is: author of a checked chat message, or an email typed by the agent (kronos_request_ia_access). */
+  requesterIdentity?: 'verified' | 'declared';
   /** Agent role scope name, when configured. */
   agentRole?: string | null;
 }

@@ -319,6 +319,8 @@ export interface ChatPollDto {
   reactions?: { cursor: number; changes: Record<string, ChatReactionDto[]> };
   /** Edited / deleted messages since `eafter` (2026-12-03), whole: the client replaces them. */
   edits?: { cursor: number; messages: ChatMessageDto[] };
+  /** This person can have notices or the state of a report between agents. Absent: the browser does not ask for them. */
+  reportNotices?: boolean;
   /** Cadencia que ORDENA el servidor. El cliente la respeta tal cual. */
   nextPollMs: number;
   serverTime: string;

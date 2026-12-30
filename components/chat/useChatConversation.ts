@@ -149,6 +149,8 @@ export interface ChatThreadState {
    * ve; null = las ve pero el agente no ha reportado nada en este hilo.
    */
   metrics: AgentMetricsDto | null | undefined;
+  /** The server says that this person can have notices of reports between agents. */
+  reportNotices: boolean;
   loading: boolean;
   /**
    * `messages` (y lo demás) todavía son del hilo ANTERIOR. Pasa en el render
@@ -238,6 +240,7 @@ export function useChatConversation(
     inicial?.conversation.agentStatuses ?? []
   );
   const [metrics, setMetrics] = useState<AgentMetricsDto | null | undefined>(undefined);
+  const [reportNotices, setReportNotices] = useState(false);
   const [loading, setLoading] = useState(target !== null && !inicial);
   // De qué hilo es lo que hay en el estado (ver `stale`).
   const [claveCargada, setClaveCargada] = useState(targetKey);
@@ -667,6 +670,7 @@ export function useChatConversation(
       }
       // Sin el campo, el usuario no ve métricas (o la API es vieja): se oculta.
       setMetrics((prev) => igualQue(prev, data.metrics));
+      setReportNotices(data.reportNotices === true);
 
       // ⬅️ La cadencia la ordena el servidor.
       scheduleNext(data.nextPollMs);
@@ -1047,6 +1051,7 @@ export function useChatConversation(
     status,
     statuses,
     metrics,
+    reportNotices,
     loading,
     stale: claveCargada !== targetKey,
     sending,
