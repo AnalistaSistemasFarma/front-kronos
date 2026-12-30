@@ -79,59 +79,58 @@ export function NotConnectedCard({ names }: { names: string[] }) {
   );
 }
 
-interface Snapshot {
+export interface Snapshot {
   takenAt: string;
   agents: Array<{ agent: string; connections: Connection[] }>;
 }
 
 /** Read-only photo of the other agents. The server gives it to administrators only. */
 export function OtherConnectionsCard() {
-  const [snapshot, setSnapshot] = useState<Snapshot | null | undefined>(undefined);
-  const [filter, setFilter] = useState('');
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   useEffect(() => {
     void fetch('/api/chat/controls?view=connections', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : { snapshot: null }))
       .then((body) => setSnapshot(body.snapshot ?? null))
       .catch(() => setSnapshot(null));
   }, []);
-  if (snapshot === undefined) return null;
+  return <ConnectionSnapshot snapshot={snapshot} />;
+}
+
+/** Nothing to show while it loads, without the table or without a published photo. */
+export function ConnectionSnapshot({ snapshot }: { snapshot: Snapshot | null }) {
+  const [filter, setFilter] = useState('');
+  if (!snapshot) return null;
   const wanted = filter.trim().toLowerCase();
-  const agents = snapshot?.agents.filter((a) => !wanted || `${a.agent} ${a.connections.map((c) => c.name).join(' ')}`.toLowerCase().includes(wanted)) ?? [];
+  const agents = snapshot.agents.filter((a) => !wanted || `${a.agent} ${a.connections.map((c) => c.name).join(' ')}`.toLowerCase().includes(wanted));
   return (
     <Card withBorder radius='md' data-testid='agent-other-connections'>
       <Stack gap='sm'>
         <Title order={3} size='h4'>
           Conexiones de los demás agentes
         </Title>
-        {!snapshot ? (
-          <Text size='sm' c='dimmed'>Todavía no se ha publicado esta información.</Text>
-        ) : (
-          <>
-            <Text size='sm' c='dimmed'>
-              Solo lectura y solo para quien puede cambiar los controles. Foto del {formatMoment(snapshot.takenAt)}. Cubre los conectores de SharePoint y Microsoft 365; no cubre SAP ni conectores propios de cada agente.
-            </Text>
-            <TextInput aria-label='Buscar' placeholder='Buscar por agente, sitio o buzón' value={filter} onChange={(e) => setFilter(e.currentTarget.value)} />
-            <Accordion variant='separated' multiple>
-              {agents.map((a) => (
-                <Accordion.Item key={a.agent} value={a.agent}>
-                  <Accordion.Control>
-                    <Group justify='space-between' pr='xs' gap='xs'>
-                      <Text fw={500}>{a.agent}</Text>
-                      <Group gap={6}>
-                        {a.connections.some((c) => c.access === 'write') && <Badge color='orange' variant='light' tt='none'>Escribe</Badge>}
-                        {a.connections.some((c) => c.limited_by === 'none') && <Badge color='orange' variant='outline' tt='none'>Sin límite por sitio</Badge>}
-                        <Badge color='gray' variant='light' tt='none'>{a.connections.length}</Badge>
-                      </Group>
-                    </Group>
-                  </Accordion.Control>
-                  <Accordion.Panel>
-                    <ConnectionList connections={a.connections} />
-                  </Accordion.Panel>
-                </Accordion.Item>
-              ))}
-            </Accordion>
-          </>
-        )}
+        <Text size='sm' c='dimmed'>
+          Solo lectura y solo para quien puede cambiar los controles. Foto del {formatMoment(snapshot.takenAt)}. Cubre los conectores de SharePoint y Microsoft 365; no cubre SAP ni conectores propios de cada agente.
+        </Text>
+        <TextInput aria-label='Buscar' placeholder='Buscar por agente, sitio o buzón' value={filter} onChange={(e) => setFilter(e.currentTarget.value)} />
+        <Accordion variant='separated' multiple>
+          {agents.map((a) => (
+            <Accordion.Item key={a.agent} value={a.agent}>
+              <Accordion.Control>
+                <Group justify='space-between' pr='xs' gap='xs'>
+                  <Text fw={500}>{a.agent}</Text>
+                  <Group gap={6}>
+                    {a.connections.some((c) => c.access === 'write') && <Badge color='orange' variant='light' tt='none'>Escribe</Badge>}
+                    {a.connections.some((c) => c.limited_by === 'none') && <Badge color='orange' variant='outline' tt='none'>Sin límite por sitio</Badge>}
+                    <Badge color='gray' variant='light' tt='none'>{a.connections.length}</Badge>
+                  </Group>
+                </Group>
+              </Accordion.Control>
+              <Accordion.Panel>
+                <ConnectionList connections={a.connections} />
+              </Accordion.Panel>
+            </Accordion.Item>
+          ))}
+        </Accordion>
       </Stack>
     </Card>
   );

@@ -2,8 +2,19 @@ import type { Catalog, Connection } from './engine';
 import type { RuntimeReport } from './store';
 
 const MAX_CATALOG = 200_000;
+/** Far over what a runtime sends. The stores keep fewer rows. */
+const MAX_ROWS = 1000;
+const MAX_INT32 = 2_147_483_647;
 const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => isText(x, 255));
+const isInt = (v: unknown, min = 0): v is number => Number.isInteger(v) && Number(v) >= min && Number(v) <= MAX_INT32;
+const isRows = (v: unknown): v is unknown[] => Array.isArray(v) && v.length <= MAX_ROWS;
+/** A day that exists in the calendar: 2026-02-30 is refused here and not by the database. */
+const isDay = (v: unknown): boolean => {
+  if (typeof v !== 'string' || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(v)) return false;
+  const date = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === v;
+};
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 const KINDS = ['site', 'folder', 'file', 'drive', 'mailbox', 'calendar', 'transcripts', 'recordings', 'chats'];
@@ -48,18 +59,17 @@ function isCatalog(v: unknown): v is Catalog {
 
 /** Checks the report of the runtime. Anything unexpected rejects the whole report. */
 export function validateReport(body: unknown): RuntimeReport | null {
-  if (!isRecord(body) || !Number.isInteger(body.appliedRevision) || !isRecord(body.usage) || !Array.isArray(body.blocks)) return null;
+  if (!isRecord(body) || !isInt(body.appliedRevision, -MAX_INT32) || !isRecord(body.usage) || !isRows(body.blocks)) return null;
   if (!isCatalog(body.catalog) || JSON.stringify(body.catalog).length > MAX_CATALOG) return null;
   const blocks = body.blocks.every(
-    (b) => isRecord(b) && /^\d{4}-\d{2}-\d{2}$/.test(String(b.day)) && isText(b.person, 200) && isText(b.tool, 100) &&
-      isText(b.company, 60) && isText(b.rule, 70) && Number.isInteger(b.attempts) && Number(b.attempts) > 0
+    (b) => isRecord(b) && isDay(b.day) && isText(b.person, 200) && isText(b.tool, 100) &&
+      isText(b.company, 60) && isText(b.rule, 70) && isInt(b.attempts, 1)
   );
-  const reads = body.memoryReads === undefined || (Array.isArray(body.memoryReads) && body.memoryReads.every(
-    (r) => isRecord(r) && /^\d{4}-\d{2}-\d{2}$/.test(String(r.day)) && isText(r.place, 120) && Number.isInteger(r.reads) && Number(r.reads) > 0
+  const reads = body.memoryReads === undefined || (isRows(body.memoryReads) && body.memoryReads.every(
+    (r) => isRecord(r) && isDay(r.day) && isText(r.place, 120) && isInt(r.reads, 1)
   ));
-  const count = (n: unknown) => Number.isInteger(n) && Number(n) >= 0;
-  const calls = body.linkCalls === undefined || (Array.isArray(body.linkCalls) && body.linkCalls.every(
-    (c) => isRecord(c) && /^\d{4}-\d{2}-\d{2}$/.test(String(c.day)) && count(c.link) && count(c.answered) && count(c.refused)
+  const calls = body.linkCalls === undefined || (isRows(body.linkCalls) && body.linkCalls.every(
+    (c) => isRecord(c) && isDay(c.day) && isInt(c.link) && isInt(c.answered) && isInt(c.refused)
   ));
   return blocks && reads && calls ? (body as unknown as RuntimeReport) : null;
 }

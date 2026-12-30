@@ -11,6 +11,7 @@ import { createLoan, createSpace, endLoan, readMemory, setMember } from '../../.
 import {
   AgentControlsError, disableRules, findControls, listAuthors, listControls, listHistory, listPeople, listRules, readConnectionSnapshot, saveRule, saveSettings,
 } from '../../../../lib/agent-controls/store';
+import { personOfAlias, viewerScope } from '../../../../lib/agent-controls/viewer';
 import { authOptions } from '../../auth/[...nextauth]/route';
 
 export const dynamic = 'force-dynamic';
@@ -24,6 +25,7 @@ const fail = (error: string, status: number, extra: object = {}) => NextResponse
  *
  * GET              → { agents[], canManage }
  * GET ?agent=CODE  → { agent, rules[], history[], blocks[], people[], canManage }
+ *                    Who only looks gets no e-mail, no connections and nothing of agents outside its companies.
  * GET ?view=connections → { snapshot } what the other agents reach. Only who may change them: it names mailboxes.
  * POST { agent, action, ... }
  *   action "test"     { person, tool, company }        → the decision, with the engine of the runtime. Saves nothing.
@@ -96,8 +98,12 @@ export async function GET(request: Request) {
     if (!code) return NextResponse.json({ agents: (await listControls(who.companyIds)).map(({ code, name, enabled }) => ({ code, name, enabled })), canManage: who.canManage }, NO_STORE);
     const agent = await findControls(code, who.companyIds);
     const [rules, history, people, memory, links, resources] = await Promise.all([listRules(agent.idAgent), listHistory(agent.idAgent), who.canManage ? listPeople() : [], readMemory(agent.idAgent), readLinks(agent.idAgent), readGrants(agent.idAgent)]);
-    const authors = await listAuthors([agent.updatedBy, ...rules.map((r) => r.created_by), ...history.history.map((h) => String((h as { changed_by?: string }).changed_by ?? ''))]);
-    return NextResponse.json({ agent, rules, ...history, authors, people, memory, links, resources, canManage: who.canManage }, NO_STORE);
+    const makers = who.canManage ? [] : [...(memory?.loans ?? []), ...(links?.links ?? []), ...(resources?.grants ?? [])].map((x) => x.createdBy);
+    const authors = await listAuthors([agent.updatedBy, ...rules.map((r) => r.created_by), ...history.history.map((h) => String((h as { changed_by?: string }).changed_by ?? '')), ...makers]);
+    const data = { agent, rules, ...history, authors, people, memory, links, resources, canManage: who.canManage };
+    if (who.canManage) return NextResponse.json(data, NO_STORE);
+    const visible = (await listControls(who.companyIds)).map((a) => a.code);
+    return NextResponse.json(viewerScope(data, visible), NO_STORE);
   } catch (error) {
     return failure(error);
   }
@@ -115,7 +121,7 @@ export async function POST(request: Request) {
     if (!agent.catalog && body.action !== 'settings') return fail('El agente todavía no ha publicado su política base.', 409);
     if (body.action === 'test') {
       const company = body.company ? String(body.company) : null;
-      const answer = evaluate(agent.catalog!, await listRules(agent.idAgent), { person: String(body.person ?? ''), tool: String(body.tool ?? ''), company });
+      const answer = evaluate(agent.catalog!, await listRules(agent.idAgent), { person: who.canManage ? String(body.person ?? '') : personOfAlias(agent.catalog!, String(body.person ?? '')), tool: String(body.tool ?? ''), company });
       return NextResponse.json({ answer, enabled: agent.enabled }, NO_STORE);
     }
     if (typeof body.action === 'string' && body.action.startsWith('memory-')) {

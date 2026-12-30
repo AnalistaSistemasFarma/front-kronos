@@ -17,7 +17,7 @@ export async function getAgentControlsAccess(userEmail: string): Promise<AgentCo
   const email = userEmail.trim();
   if (!email) return null;
   const rows = await prisma.subprocessUserCompany.findMany({
-    where: { companyUser: { user: { email } }, subprocess: { subprocess_url: { in: [AGENT_CONTROLS_URL, AGENT_CONTROLS_MANAGE_URL] } } },
+    where: { companyUser: { user: { email, isActive: true } }, subprocess: { subprocess_url: { in: [AGENT_CONTROLS_URL, AGENT_CONTROLS_MANAGE_URL] } } },
     select: { companyUser: { select: { id_company: true } }, subprocess: { select: { subprocess_url: true } } },
   });
   const manages = rows.some((r) => r.subprocess.subprocess_url === AGENT_CONTROLS_MANAGE_URL);
