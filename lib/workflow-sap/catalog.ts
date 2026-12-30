@@ -251,35 +251,6 @@ export const SAP_ACTIONS: SapActionDef[] = [
       { source: 'Precio nuevo (lista compartida o sin asignar)', target: 'SpecialPrices(CardCode, ItemCode).Price', editable: false },
     ],
   },
-  // ── Finance · expense legalizations (2026-12-29). Executor in lib/legalizations/draftService.ts ──
-  {
-    key: 'legalization.check_suppliers',
-    label: 'Revisar proveedores de la legalización',
-    domain: 'Financiera · Legalizaciones',
-    endpoint: 'GET BusinessPartners',
-    triggers: ['on_execute'],
-    taskKinds: ['sap_executor'],
-    resultingState: null,
-    mapping: [
-      { source: 'Tabla Legalizaciones · NIT', target: 'BusinessPartners.CardCode / FederalTaxID', editable: false },
-      { source: 'Resultado (rama del flujo)', target: 'Campo Proveedores sin registrar en SAP al autorizar', editable: false },
-    ],
-  },
-  {
-    key: 'legalization.create_draft',
-    label: 'Crear borrador de legalización',
-    domain: 'Financiera · Legalizaciones',
-    endpoint: 'POST U_HBT_LEGENC · POST U_HBT_LEGDET',
-    triggers: ['on_execute'],
-    taskKinds: ['sap_executor'],
-    resultingState: null,
-    mapping: [
-      { source: 'Acreedor de la solicitud', target: 'U_HBT_LEGENC.U_CardCode', editable: false },
-      { source: 'Número de la solicitud', target: 'U_HBT_LEGENC.U_Comentario', editable: false },
-      { source: 'Tabla Legalizaciones (una línea por fila)', target: 'U_HBT_LEGDET', editable: false },
-      { source: 'Estado', target: 'U_HBT_LEGENC.U_Estado = 1 (Borrador)', editable: false },
-    ],
-  },
 ];
 
 /** Acciones que se pueden configurar hoy en un tipo de tarea y disparador. */

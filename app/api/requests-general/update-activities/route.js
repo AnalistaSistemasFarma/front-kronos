@@ -10,7 +10,7 @@ import { onAuthorizationDecision as onPurchaseAuthorizationDecision } from '../.
 import { runSapExecutors } from '../../../../lib/workflow-sap/engine';
 import { runAfterSettled } from '../../../../lib/workflow-sap/afterDecision';
 import { onSalesAuthorizationDecision, salesApprovalTrmBlock } from '../../../../lib/sales/flow';
-import { pendingSuppliersBlock } from '../../../../lib/legalizations/draftService';
+import { createDraftAfterSuppliers, pendingSuppliersBlock } from '../../../../lib/legalizations/draftService';
 import { advanceSequentialTask } from '../../../../lib/workflow/advanceSequentialTask.js';
 import { closeRequestGeneral } from '../../../../lib/workflow/closeRequestGeneral.js';
 import { withMssqlPool } from '../../../../lib/mssqlPool';
@@ -415,6 +415,8 @@ export async function POST(req) {
         fireAndForgetNotification(
           runAfterSettled(sapDecisions, () => runSapExecutors(prevRow.id_request_general))
         );
+        // Legalizations: the draft that was waiting for the suppliers.
+        fireAndForgetNotification(createDraftAfterSuppliers(Number(id)));
       } else if (justResolved && isFirmaAuthorization) {
         console.log(`${TAG} 5b) Auth FIRMA/Orion: no se avanza workflow secuencial.`);
       } else if (Number(nextStatus) === 3) {

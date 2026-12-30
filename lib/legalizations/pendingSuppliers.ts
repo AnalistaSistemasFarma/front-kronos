@@ -1,12 +1,10 @@
 /** Suppliers of a legalization that somebody must create in SAP before the draft. PURE. */
 
-export const CHECK_SUPPLIERS_ACTION = 'legalization.check_suppliers';
-
 /**
- * Option that the SAP step marks in the request when a supplier is missing. The task that creates suppliers is
+ * Option that is marked in the request when a supplier is missing. The task that creates suppliers is
  * conditioned to it, so the flow opens that task only in those requests. Same pattern as the sales evaluation.
  */
-export const PENDING_SUPPLIERS_FIELD = 'Proveedores sin registrar en SAP al autorizar';
+export const PENDING_SUPPLIERS_FIELD = 'Proveedores sin registrar en SAP';
 export const PENDING_SUPPLIERS_OPTION = 'Sí';
 
 export interface PendingSupplier {

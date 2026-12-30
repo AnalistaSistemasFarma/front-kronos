@@ -1,14 +1,12 @@
 'use client';
 
-import { Input, NumberInput, Select, Text, TextInput, UnstyledButton } from '@mantine/core';
+import { Input, NumberInput, Select, TextInput, UnstyledButton } from '@mantine/core';
 import { IconLink, IconTag } from '@tabler/icons-react';
 import SapOptionSelect from '../../app/(hub)/process/request-general/create-request/SapOptionSelect';
 import TableFieldInput from '../../app/(hub)/process/request-general/create-request/TableFieldInput';
 import { isMoneyField, type FieldValue, type FormField } from '../../lib/requests-general/requestForm';
 import { isSapField } from '../../lib/requests-general/sapSources';
-import { TABLE_FIELD_TYPE, parseTableConfig, type TableRow } from '../../lib/requests-general/tableField';
-import { isLegalizationTable, legalizationTotal } from '../../lib/legalizations/requestTable';
-import InvoiceReader from '../legalizations/InvoiceReader';
+import { TABLE_FIELD_TYPE, parseTableConfig } from '../../lib/requests-general/tableField';
 import css from './phone/requestForm.module.css';
 
 /**
@@ -22,9 +20,6 @@ export default function RequestFieldInput({
   companyId,
   error,
   phone = false,
-  invoiceFiles,
-  onInvoiceFiles,
-  creditor = '',
 }: {
   field: FormField;
   value: FieldValue | undefined;
@@ -33,11 +28,6 @@ export default function RequestFieldInput({
   companyId?: number;
   error?: string;
   phone?: boolean;
-  /** Invoices an agent read for the legalization table: they are sent with the request. */
-  invoiceFiles?: File[];
-  onInvoiceFiles?: (files: File[]) => void;
-  /** SAP code of the creditor chosen in the form. */
-  creditor?: string;
 }) {
   const { required, field_type: type } = field;
   const label = phone && !required ? <OptionalLabel text={field.field_label} /> : field.field_label;
@@ -54,18 +44,17 @@ export default function RequestFieldInput({
   const tag = phone ? undefined : <IconTag size={16} />;
 
   if (type === TABLE_FIELD_TYPE) {
-    const { columns } = parseTableConfig(field.config_json);
-    const rows = Array.isArray(value) ? value : [];
-    const setRows = (next: TableRow[]) => onChange(next.length > 0 ? next : undefined);
-    const table = <TableFieldInput label={field.field_label} required={required} columns={columns} rows={rows} onChange={setRows} companyId={companyId} error={error} cards={phone} />;
-    if (!companyId || !onInvoiceFiles || !isLegalizationTable(field.field_label, columns)) return table;
-    const total = legalizationTotal(columns, rows);
     return (
-      <>
-        <InvoiceReader key={companyId} companyId={companyId} creditor={creditor} columns={columns} rows={rows} onRows={setRows} files={invoiceFiles ?? []} onFiles={onInvoiceFiles} />
-        {table}
-        {total > 0 && <Text fw={600} ta='right' mt='xs' data-testid='legalization-total'>Total: $ {total.toLocaleString('es-CO')}</Text>}
-      </>
+      <TableFieldInput
+        label={field.field_label}
+        required={required}
+        columns={parseTableConfig(field.config_json).columns}
+        rows={Array.isArray(value) ? value : []}
+        onChange={(rows) => onChange(rows.length > 0 ? rows : undefined)}
+        companyId={companyId}
+        error={error}
+        cards={phone}
+      />
     );
   }
   if (isMoneyField(field)) {
