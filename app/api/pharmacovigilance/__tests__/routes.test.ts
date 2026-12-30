@@ -63,7 +63,7 @@ vi.mock('../../../../lib/correo/service', () => ({
 }));
 vi.mock('../../../../lib/correo/db', () => ({ threadLinksOfRequest: m.threadLinksOfRequest, getCorreoAccess: m.getMailAccess })); // english-check-ignore: legacy Correo module contract
 // Send capability: on unless a test calls m.mailSendOff.mockReturnValue(true) (read-only tenant).
-const mailCfg = () => ({ modo: m.mailMode(), envioHabilitado: m.mailSendOff() !== true, inquilinos: [] });
+const mailCfg = () => ({ modo: m.mailMode(), envioHabilitado: m.mailSendOff() !== true, inquilinos: [] }); // english-check-ignore: existing Correo configuration fields
 vi.mock('../../../../lib/correo/runtime', () => ({ correoDeps: () => ({ db: {}, cfg: mailCfg() }) })); // english-check-ignore: legacy Correo module contract
 vi.mock('../../../../lib/correo/errors', () => ({ isCorreoError: () => false })); // english-check-ignore: existing Correo module export
 vi.mock('../../../../lib/sgc/pdf/render', () => ({ htmlToPdf: m.htmlToPdf }));

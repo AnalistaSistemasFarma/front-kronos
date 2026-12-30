@@ -3,6 +3,7 @@ import { resolveSessionUser } from '../../../../lib/chat/http';
 import { createLegalizationDraft, draftAccess, readDraftView } from '../../../../lib/legalizations/draftService';
 import { runSapExecutors } from '../../../../lib/workflow-sap/engine';
 
+// api-auth-audit: permission draftAccess() (lib/legalizations/draftService.ts) gates GET (requester, task assignee, process owner, admin) and POST (the same without the requester)
 /** Legalization draft of a payment request. GET ?requestId=N shows it. POST { requestId } tries to create it again. */
 
 const NO_STORE = { 'Cache-Control': 'no-store, max-age=0' };
