@@ -448,3 +448,23 @@ behalf of the person who writes to it, from its chat or from a thread of that pr
 comes only when the client may write: file keys, and database clients in write mode that are not narrow
 writers (same rule as the default `dashboard_save`). A key without it previews only. Catalog rows:
 `prisma/manual/2026-12-17-project-admin-permissions-{TEST,PROD,rollback}.sql`.
+
+## Own profile image (`agent_profile_image`, 2026-12-30)
+
+An agent changes **its own** profile image when a person asks for it in the message being served.
+
+| Argument | Meaning |
+|---|---|
+| `conversation_id`, `message_id` | The message being served. The app reads who wrote it. |
+| `action` | `photo` (an image already attached in the conversation), `figure` (a drawn head), `remove_photo`. |
+| `file_name` | `photo`: exact name. Without it, the newest image of the last 24 hours. |
+| `figure` | `figure`: id of the head (`src/agentImageFigures.ts`). |
+
+- **Rule**: only an administrator, the agent's owner or the person it is assigned to. The MCP decides nothing:
+  it calls `POST /api/chat/agent/profile-image` in the app, which applies `findManagedAgent`.
+- **Requires** `CHAT_MCP_APP_URL` and `CHAT_MCP_NOTIFY_SECRET` in the MCP, and the same secret in the app (the
+  push of `chat_enviar_mensaje_usuario` already uses them). Without them the tool says that it is not configured.
+- **Keys** (`withDefaultAgentImageTool` in `src/auth.ts`): every key with an `agentCode`, read-only ones too. It
+  adds this one tool and no other write. `MCP_AGENT_IMAGE_TOOL_DEFAULT=off` removes the default; then only file
+  keys that list it get it (it has no row in `api_permission`).
+- **Audit**: `user_audit_log` (`AGENT_IMAGE_UPDATE`) in the app and the JSONL log of the MCP.

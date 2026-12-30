@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { DB_KEY_ROLE, resolveScopeCombined, scopeFromDbEntry, toolRequiresAgentCode, DASHBOARD_TOOL_NAMES, PROJECT_ADMIN_CODES } from '../src/auth.js';
+import { DB_KEY_ROLE, resolveScopeCombined, scopeFromDbEntry, toolRequiresAgentCode, DASHBOARD_TOOL_NAMES, AGENT_IMAGE_TOOL, PROJECT_ADMIN_CODES } from '../src/auth.js';
 import { USUARIOS_TOOL_NAMES, type ApiKeyEntry, type McpConfig } from '../src/config.js';
 import { createDbKeyStore, isDbKeyExpired, type DbApiKeyEntry } from '../src/dbKeys.js';
 import { createApp, KNOWN_TOOLS } from '../src/server.js';
@@ -106,6 +106,8 @@ describe('catálogo api_permission (semilla) frente a las herramientas del MCP',
     const conocidas = [...KNOWN_TOOLS]
       .filter((t) => !(AGENT_MESSAGE_TOOLS as readonly string[]).includes(t) && !(DASHBOARD_TOOLS as readonly string[]).includes(t) && !(SALES_OFFER_TOOLS as readonly string[]).includes(t) && !(TICKET_CREATE_TOOLS as readonly string[]).includes(t) && !(TICKET_RESOLVE_TOOLS as readonly string[]).includes(t))
       .filter((t) => !(PROJECT_ADMIN_CODES as readonly string[]).includes(t))
+      // agent_profile_image (2026-12-30) comes only from the default grant: not in the DB catalog.
+      .filter((t) => t !== AGENT_IMAGE_TOOL)
       // chat_approval_check (2026-12-23) is file-key only: not in the DB catalog.
       .filter((t) => !(CHAT_APPROVAL_TOOLS as readonly string[]).includes(t))
       // kronos_log_agent_decision (2026-12-21) is seeded by 2026-12-21-agent-execution-log-*.sql.
@@ -124,7 +126,7 @@ describe('catálogo api_permission (semilla) frente a las herramientas del MCP',
   });
 
   it('toolRequiresAgentCode = ia_access + correo_* + proyectos + dashboard_*', () => {
-    const esperadas = [IA_ACCESS_TOOL, ...AGENT_MESSAGE_TOOLS, ...SALES_OFFER_TOOLS, ...TICKET_CREATE_TOOLS, ...TICKET_RESOLVE_TOOLS, ...CORREO_AGENTE_TOOLS, ...PROYECTOS_TOOLS, ...DASHBOARD_TOOL_NAMES, ...PROJECT_ADMIN_CODES, ...CHAT_APPROVAL_TOOLS].sort();
+    const esperadas = [IA_ACCESS_TOOL, ...AGENT_MESSAGE_TOOLS, ...SALES_OFFER_TOOLS, ...TICKET_CREATE_TOOLS, ...TICKET_RESOLVE_TOOLS, ...CORREO_AGENTE_TOOLS, ...PROYECTOS_TOOLS, ...DASHBOARD_TOOL_NAMES, ...PROJECT_ADMIN_CODES, ...CHAT_APPROVAL_TOOLS, AGENT_IMAGE_TOOL].sort();
     expect([...KNOWN_TOOLS].filter(toolRequiresAgentCode).sort()).toEqual(esperadas);
   });
 

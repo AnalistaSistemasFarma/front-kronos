@@ -272,7 +272,7 @@ export async function getChatAccess(userEmail: string): Promise<ChatAccess> {
     });
   }
 
-  await marcarAgentesOcupados(visibleAgents);
+  await Promise.all([marcarAgentesOcupados(visibleAgents), refreshAgentImages(visibleAgents)]);
 
   return {
     canUseChat: moduleCompanies.size > 0,
@@ -314,6 +314,30 @@ async function marcarAgentesOcupados(agents: ChatAgentAccess[]): Promise<void> {
 
   const set = new Set(ocupados.map((o) => o.id_agent));
   for (const agent of agents) agent.busy = set.has(agent.idAgent);
+}
+
+/**
+ * Profile image read fresh, not from the 30 s catalog: the app runs in more than one process and
+ * invalidateChatAccessCache only clears one, so another process would keep showing the old image.
+ * Only the two small columns (never the photo bytes), by primary key. If it fails, the cached image stays.
+ */
+async function refreshAgentImages(agents: ChatAgentAccess[]): Promise<void> {
+  if (agents.length === 0) return;
+  try {
+    const rows = await prisma.agent.findMany({
+      where: { id_agent: { in: agents.map((a) => a.idAgent) } },
+      select: { id_agent: true, avatar_url: true, avatar_updated_at: true },
+    });
+    const byId = new Map(rows.map((r) => [r.id_agent, r]));
+    for (const agent of agents) {
+      const row = byId.get(agent.idAgent);
+      if (!row) continue;
+      agent.avatarUrl = row.avatar_url;
+      agent.avatarVersion = row.avatar_updated_at ? row.avatar_updated_at.getTime() : null;
+    }
+  } catch (error) {
+    console.error('[chat/access] fresh agent images', error);
+  }
 }
 
 /**
