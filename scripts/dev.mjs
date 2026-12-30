@@ -131,10 +131,17 @@ function startNextDev() {
   // Webpack por defecto: en Windows, con las rutas ya compiladas, responde ~3x más rápido
   // que Turbopack en esta app (medido en ráfagas de 12 APIs). `--turbo` lo reactiva.
   const bundlerArgs = process.argv.includes('--turbo') ? ['--turbopack'] : [];
+  // Next dev re-reads every folder of app/ on each request (~450 ms here); this preload keeps that
+  // scan in memory until something in app/ changes. `--no-scan-cache` turns it off.
+  const scanCache = path.join(projectRoot, 'scripts', 'dev-route-scan-cache.cjs');
+  const useScanCache = !process.argv.includes('--no-scan-cache') && existsSync(scanCache);
+  const env = useScanCache
+    ? { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require "${scanCache.replace(/\\/g, '/')}"`.trim() }
+    : process.env;
   const child = spawn(process.execPath, [nextBin, 'dev', '-p', String(PORT), ...bundlerArgs], {
     cwd: projectRoot,
     stdio: 'inherit',
-    env: process.env,
+    env,
   });
 
   child.on('exit', (code, signal) => {

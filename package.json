@@ -6,6 +6,7 @@
     "dev": "node scripts/dev.mjs",
     "dev:clean": "node scripts/dev.mjs --clean",
     "dev:turbo": "node scripts/dev.mjs --turbo",
+    "local": "node scripts/local-prod.mjs",
     "build": "next build --turbopack",
     "start": "next start -p 3003",
     "lint": "eslint",
