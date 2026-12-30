@@ -27,7 +27,7 @@ vi.mock('../notify-card', () => ({ notifyCard: push.card }));
 import { cardHash, questionHash } from '../rules';
 import { createReport, markReportsTold, readReports, readReportText, untold } from '../report-store';
 import { reportHash } from '../reports';
-import { acknowledgeQuestion, claimQuestion, createQuestion, decideCard, finishQuestion, lateResults, maintainTalks, permissionsFrom, recordPresence, readTexts } from '../store';
+import { acknowledgeQuestion, agentsFor, claimQuestion, createQuestion, decideCard, finishQuestion, lateResults, maintainTalks, permissionsFrom, recordPresence, readTexts } from '../store';
 
 const SETTINGS = { protectedAgents: ['boss'], people: [], readers: [], generalAgents: ['asker'], textDays: 90, cardHours: 24, timeoutSeconds: 180, generalPerMessage: 10, reports: { boss: ['u1'] }, reportsPerDay: 2, reportLength: 2000, reportHour: 17 };
 const ask = { to: 'other', topic: 'sales', company: 'RYAN', question: 'Open orders?', idConversation: 3, idMessage: 4, key: 'abcdefgh' };
@@ -348,5 +348,39 @@ describe('reports', () => {
     script('SELECT id_report AS id FROM', [{ id: '9' }]);
     expect(await markReportsTold(3, 5, [9, 10])).toBe(true);
     expect(readings().at(-1)?.input).toMatchObject({ ids: '[9]', reader: 'u1', kind: 'told' });
+  });
+});
+
+describe('agentsFor', () => {
+  const agent = (id: number, code: string, connected = 1, known = 1) => ({ id, code, name: code.toUpperCase(), known, connected, now: NOW });
+  const allowed = (extra: object = {}) => ({ idTo: null, blocked: false, allTopics: true, topics: [], maxPerDay: 5, endsAt: null, ...extra });
+  const codes = async (permissions: ReturnType<typeof allowed>[]) => (await agentsFor(1, permissions, SETTINGS)).agents.map((a) => a.code);
+  beforeEach(() => script('LEFT JOIN dbo.agent_talk_presence p', [agent(2, 'other'), agent(3, 'Boss'), agent(4, 'quiet', 0)]));
+
+  it('gives the codes of a general permission, without a protected agent', async () => {
+    expect(await agentsFor(1, [allowed()], SETTINGS)).toEqual({
+      agents: [{ code: 'other', name: 'OTHER', connected: true }, { code: 'quiet', name: 'QUIET', connected: false }], reportTo: [{ code: 'Boss', name: 'BOSS' }],
+    });
+    expect(db.log.at(-1)?.input).toEqual({ from: 1 });
+  });
+  it('lists the destination of a report before its first connection, and never as an agent to ask', async () => {
+    script('LEFT JOIN dbo.agent_talk_presence p', [agent(2, 'other', 0, 0), agent(3, 'boss', 0, 0)]);
+    expect(await agentsFor(1, [allowed()], SETTINGS)).toEqual({ agents: [], reportTo: [{ code: 'boss', name: 'BOSS' }] });
+  });
+  it('leaves out the agent itself and an inactive one, and counts work as a connection', async () => {
+    await agentsFor(1, [allowed()], SETTINGS);
+    const text = db.log.at(-1)?.text ?? '';
+    expect(text).toContain('t.is_active = 1 AND t.id_agent <> @from');
+    expect(text).toMatch(/OR EXISTS \(SELECT 1 FROM dbo\.agent_talk_request WHERE id_to = t\.id_agent AND/);
+  });
+  it('gives nobody without a permission, and still says who receives reports', async () => {
+    expect(await agentsFor(1, [], SETTINGS)).toEqual({ agents: [], reportTo: [{ code: 'Boss', name: 'BOSS' }] });
+  });
+  it('respects a block, an end and a pair without topics', async () => {
+    expect(await codes([allowed(), allowed({ idTo: 2, blocked: true })])).toEqual(['quiet']);
+    expect(await codes([allowed({ blocked: true }), allowed({ idTo: 2 })])).toEqual([]);
+    expect(await codes([allowed({ endsAt: '2030-01-01T00:00:00.000Z' })])).toEqual([]);
+    expect(await codes([allowed({ idTo: 2, allTopics: false })])).toEqual([]);
+    expect(await codes([allowed({ idTo: 2, allTopics: false, topics: [{ topic: 'sales', companies: null }] as never[] })])).toEqual(['other']);
   });
 });
