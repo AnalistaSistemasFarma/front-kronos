@@ -330,7 +330,11 @@ Cubre (vitest, Prisma mockeado — no requiere DB real):
 - Las keys **sin** estos campos (horus, nancy, test-local) siguen exactamente igual.
 - **Orden de despliegue:** primero el código, después las keys nuevas. Un servidor anterior ignora `allowedTools` y daría a la key acceso completo.
 
-**`kronos_request_ia_access`** `{requesterEmail, sistema, para_que, datos, solo_lectura?, companyId?}` radica una "Solicitud de conectores para agentes IA" a nombre de la persona:
+**`kronos_request_ia_access`** `{conversation_id?, message_id?, requesterEmail?, sistema, para_que, datos, solo_lectura?, companyId?}` radica una "Solicitud de conectores para agentes IA" a nombre de la persona:
+
+- **Persona verificada:** con `conversation_id` y `message_id`, la persona es el autor de ese mensaje (misma comprobación que los tableros: `resolverTurnoProyectos`). Un `requesterEmail` distinto se rechaza. Si la comprobación falla, no se usa el correo.
+- **Persona declarada (transición):** sin los dos ids se usa `requesterEmail`, como antes. Aplica a Telegram, Teams y correo, cuyos mensajes no están en SynerLink, y a los hilos de proyecto, que esa comprobación no acepta.
+- La auditoría guarda `requesterIdentity`: `verified` o `declared`. Los rechazos y el aviso `duplicada` nombran empresas solo si la persona está verificada.
 
 1. La persona debe existir, estar activa y tener asignado el agente de la key (subproceso del agente en `subprocess_user_company`, en empresas de `agent_company` y del alcance de la key). GSS sigue las mismas reglas que las demás empresas (desde 2026-12-30).
 2. 0 empresas → rechazo. 1 → esa. Varias → responde `elegir_empresa` con la lista; solo se acepta un `companyId` de esa lista.
@@ -340,7 +344,7 @@ Cubre (vitest, Prisma mockeado — no requiere DB real):
 
 `kronos_create_request` usa ahora la misma lógica de tareas (antes creaba todas las tareas del flujo de una vez).
 
-El script `sql/proceso-conectores-ia.template.sql` crea el proceso por empresa (copia de 249 con otro autorizador), idempotente y con verificación de `DB_NAME()`.
+El script `sql/proceso-conectores-ia.template.sql` crea el proceso por empresa, también para GSS (copia de 249 con otro autorizador), idempotente y con verificación de `DB_NAME()`.
 
 
 ## Administración de usuarios por agente: `kronos_usuarios_consultar` y `kronos_usuarios_crear` (2026-10-22)

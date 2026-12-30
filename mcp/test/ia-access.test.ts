@@ -45,6 +45,7 @@ interface Scenario {
   templates?: TaskTemplateRow[];
   conditions?: unknown[];
   owners?: unknown[];
+  turn?: unknown[];
 }
 
 const DEFAULT_TEMPLATES: TaskTemplateRow[] = [
@@ -64,6 +65,9 @@ function scenario(s: Scenario) {
         return s.agent ?? [{ id_agent: 39, code: 'galileo', display_name: 'Galileo', id_subprocess: 95 }];
       if (/FROM \[user\] u WHERE LOWER\(LTRIM\(RTRIM\(u\.email/.test(t))
         return s.users ?? [{ id: 'u-persona', name: 'Persona OLP', email: 'persona@onelatampharma.com', isActive: true }];
+      if (/FROM \[user\] u WHERE u\.id = /.test(t))
+        return (s.users ?? [{ id: 'u-persona', name: 'Persona OLP', email: 'persona@onelatampharma.com', isActive: true }]);
+      if (/FROM chat_message m INNER JOIN chat_conversation c/.test(t)) return s.turn ?? [];
       if (/FROM subprocess_user_company suc/.test(t)) return s.grants ?? [{ id_company: 3, company: 'ONELATAMPHARMA' }];
       if (/FROM process_category pc INNER JOIN company_category_request ccr/.test(t))
         return s.procs ?? [{ id: 126, id_company: 3 }, { id: 127, id_company: 5 }];
@@ -241,6 +245,111 @@ describe('kronos_request_ia_access — deducción de empresa', () => {
     const r = await call(ARGS, { ...galileo, agentCode: undefined });
     expect(r.isError).toBe(true);
     expect(String(r.data)).toMatch(/no identifica a un agente/);
+  });
+});
+
+describe('kronos_request_ia_access: who asks', () => {
+  const IDS = { conversation_id: 40, message_id: 900 };
+  const { requesterEmail: _typed, ...NO_EMAIL } = ARGS;
+  const TURN = {
+    id_conversation: 40, kind: 'direct', conv_agent: 39, conv_user: 'u-persona', conv_archived: false, role: 'user',
+    id_user_author: 'u-persona', reciente: 1, entregado_al_agente: 0, name: 'Persona OLP', email: 'persona@onelatampharma.com', // english-check-ignore: legacy SQL alias of the turn row
+    isActive: true, user_role: 'user',
+  };
+  const TWO = [{ id_company: 3, company: 'ONELATAMPHARMA' }, { id_company: 5, company: 'UNIDOSSIS' }];
+  const DUP = { id: 77, status_req: 1, is_today: 0, description: 'Sistema: SAP Business One', company: 'UNIDOSSIS ' };
+
+  async function callAudited(args: Record<string, unknown>) {
+    const events: Record<string, unknown>[] = [];
+    const server = new McpServer({ name: 'test', version: '1.0.0' });
+    registerTools(server, { scope: galileo, audit: { log: async (e) => void events.push({ ...e }) }, maxPageSize: 200, defaultPageSize: 50 });
+    const r = await callJson(await connectClient(server), TOOL, args);
+    return { r, event: events.at(-1)! };
+  }
+
+  it('verified: the person is the author of the message, looked up by id, and the audit says so', async () => {
+    scenario({ turn: [TURN] });
+    const { r, event } = await callAudited({ ...NO_EMAIL, ...IDS });
+    expect(r.data).toMatchObject({ status: 'creada', solicitante: { email: 'persona@onelatampharma.com' } }); // english-check-ignore: existing response field
+    expect(inserts(/FROM \[user\] u WHERE u\.id = /)[0]!.values).toContain('u-persona');
+    expect(inserts(/INSERT INTO requests_general/)[0]!.values).toContain('u-persona');
+    expect(event).toMatchObject({ outcome: 'ok', requesterIdentity: 'verified', onBehalfOf: 'u-persona' });
+  });
+
+  it('verified with the same email in another case: accepted', async () => {
+    scenario({ turn: [TURN] });
+    expect((await callAudited({ ...ARGS, ...IDS })).r.data).toMatchObject({ status: 'creada' });
+  });
+
+  it('verified with the email of someone else: refused, without revealing the author, and nothing is written', async () => {
+    scenario({ turn: [TURN] });
+    const { r, event } = await callAudited({ ...ARGS, requesterEmail: 'otra@onelatampharma.com', ...IDS });
+    expect(r.isError).toBe(true);
+    expect(String(r.data)).toMatch(/no es el de la persona que escribió/);
+    expect(String(r.data)).not.toMatch(/persona@onelatampharma/);
+    expect(inserts(/INSERT INTO/)).toHaveLength(0);
+    expect(event).toMatchObject({ outcome: 'denied', requesterIdentity: 'verified' });
+  });
+
+  it.each([
+    ['unknown message', []],
+    ['project thread', [{ ...TURN, kind: 'project' }]],
+    ['conversation of another agent', [{ ...TURN, conv_agent: 1 }]],
+    ['old message', [{ ...TURN, reciente: 0 }]],
+    ['message written by the agent', [{ ...TURN, role: 'agent' }]],
+    ['group message not delivered to this agent', [{ ...TURN, kind: 'group' }]],
+  ])('%s: refused and never falls back to the typed email', async (_name, turn) => {
+    scenario({ turn });
+    const { r, event } = await callAudited({ ...ARGS, ...IDS });
+    expect(r.isError).toBe(true);
+    expect(String(r.data)).toMatch(/no pude comprobar quién le escribe/);
+    expect(inserts(/INSERT INTO/)).toHaveLength(0);
+    expect(event.outcome).toBe('denied');
+    expect(event.requesterIdentity).toBeUndefined();
+  });
+
+  it.each([{ conversation_id: 40 }, { message_id: 900 }])('only one id (%o): refused', async (one) => {
+    scenario({ turn: [TURN] });
+    const { r } = await callAudited({ ...ARGS, ...one });
+    expect(r.isError).toBe(true);
+    expect(String(r.data)).toMatch(/van juntos/);
+    expect(inserts(/INSERT INTO/)).toHaveLength(0);
+  });
+
+  it('neither ids nor email: refused', async () => {
+    const { r } = await callAudited(NO_EMAIL);
+    expect(r.isError).toBe(true);
+    expect(String(r.data)).toMatch(/falta identificar a la persona/);
+  });
+
+  it('declared: works as before and the audit says declared', async () => {
+    const { r, event } = await callAudited(ARGS);
+    expect(r.data).toMatchObject({ status: 'creada' });
+    expect(event).toMatchObject({ outcome: 'ok', requesterIdentity: 'declared' });
+    expect(event.onBehalfOf).toBeUndefined();
+  });
+
+  it.each([[true, IDS], [false, {}]])('wrong company, verified=%s: the list appears only when verified', async (verified, ids) => {
+    scenario({ turn: [TURN], grants: TWO });
+    const { r } = await callAudited({ ...ARGS, ...ids, companyId: 1 });
+    expect(String(r.data)).toMatch(/no está entre las permitidas/);
+    expect(/UNIDOSSIS|ONELATAMPHARMA/.test(String(r.data))).toBe(verified);
+  });
+
+  it.each([[true, IDS], [false, {}]])('process not configured, verified=%s: names the company only when verified', async (verified, ids) => {
+    scenario({ turn: [TURN], procs: [] });
+    const { r } = await callAudited({ ...ARGS, ...ids });
+    expect(String(r.data)).toMatch(/no tiene configurado el proceso/);
+    expect(/ONELATAMPHARMA/.test(String(r.data))).toBe(verified);
+  });
+
+  it.each([[true, IDS], [false, {}]])('duplicate in another company, verified=%s: names it only when verified', async (verified, ids) => {
+    scenario({ turn: [TURN], previous: [DUP] });
+    const { r } = await callAudited({ ...ARGS, ...ids });
+    const d = r.data as { status: string; id_request: number; siguiente_paso: string };
+    expect(d).toMatchObject({ status: 'duplicada', id_request: 77 });
+    expect(/en UNIDOSSIS\./.test(d.siguiente_paso)).toBe(verified);
+    expect(JSON.stringify(d).includes('UNIDOSSIS')).toBe(verified);
   });
 });
 

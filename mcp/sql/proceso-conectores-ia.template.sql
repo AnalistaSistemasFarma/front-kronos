@@ -45,7 +45,6 @@ BEGIN TRANSACTION;
 
 DECLARE @id_company int = (SELECT id_company FROM company WHERE UPPER(LTRIM(RTRIM(company))) = UPPER(@company_name));
 IF @id_company IS NULL THROW 50002, 'Empresa no encontrada.', 1;
-IF UPPER(@company_name) = N'GSS' THROW 50003, 'Nunca en GSS.', 1;
 
 DECLARE @n_cat int = (SELECT COUNT(*) FROM category_request cr
                        JOIN company_category_request ccr ON ccr.id_category_request = cr.id
