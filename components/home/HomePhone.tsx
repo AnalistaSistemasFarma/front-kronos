@@ -8,7 +8,7 @@ import PhoneGroup from '../ui/phone/PhoneGroup';
 import PhoneScreenHeader from '../ui/phone/PhoneScreenHeader';
 import phoneCss from '../ui/phone/phoneScreen.module.css';
 import { highlight, isSmallHome, mostUsed, searchAccesses, type HomeModule } from '../../lib/home/homeAccesses';
-import { uniqueSubprocessIcons, type TablerIcon } from '../../lib/process/processVisuals';
+import { headerIconForProcess, uniqueSubprocessIcons, type TablerIcon } from '../../lib/process/processVisuals';
 import { loadPendingTraining, setPendingTrainingShownInPage, usePendingTraining } from '../../lib/formacion/pendingStore';
 import { usePendingCounts } from './usePendingCounts';
 import css from './homePhone.module.css';
@@ -82,7 +82,8 @@ function PendingSection({ enabled, hidden }: { enabled: boolean; /** While searc
 
   return (
     <section className={css.section} hidden={hidden} data-testid='home-pending'>
-      <h2 className={phoneCss.groupTitle}>Le toca a usted</h2>
+      <h2 className={phoneCss.groupTitle}>Pendiente para usted</h2>
+      <div className={css.block}>
       {(status === 'loading' || (status === 'ready' && rows.length === 0 && !trainingChecked)) && (
         <div className={css.line} role='status' aria-label='Revisando lo pendiente'>
           <Skeleton height={22} width={28} radius='sm' className={css.leadSkeleton} />
@@ -110,6 +111,7 @@ function PendingSection({ enabled, hidden }: { enabled: boolean; /** While searc
           <span className={css.quiet}>Nada pendiente por ahora</span>
         </div>
       )}
+      </div>
     </section>
   );
 }
@@ -167,6 +169,16 @@ export default function HomePhone<M extends HomeModule>({
       </UnstyledButton>
     );
   };
+  /** «Accesos rápidos» are square tiles, so they do not look like the list of modules below (2026-12-30). */
+  const accessTile = (module: M, access: M['subprocesses'][number], Icon: TablerIcon) => (
+    <UnstyledButton key={access.id_subprocess} className={css.tile} onClick={() => onOpen(access, module)} data-testid='home-access'>
+      <span className={css.tileIcon}>
+        <Icon size={22} stroke={1.7} />
+      </span>
+      <span className={css.tileName}>{access.subprocess}</span>
+      <span className={css.tileModule}>{module.process}</span>
+    </UnstyledButton>
+  );
   // Same icon for an access wherever it appears: they are chosen per module, by id.
   const iconsOf = (module: M) => {
     const byId = [...module.subprocesses].sort((a, b) => a.id_subprocess - b.id_subprocess);
@@ -208,8 +220,8 @@ export default function HomePhone<M extends HomeModule>({
         <>
           {frequent.length > 0 && (
             <section className={css.section} data-testid='home-most-used'>
-              <h2 className={phoneCss.groupTitle}>Lo que más usa</h2>
-              {rowsOf(frequent)}
+              <h2 className={phoneCss.groupTitle}>Accesos rápidos</h2>
+              <div className={css.tiles}>{frequent.map(({ module, access }) => accessTile(module, access, iconsOf(module).get(access.id_subprocess)!))}</div>
             </section>
           )}
 
@@ -246,22 +258,31 @@ export default function HomePhone<M extends HomeModule>({
                   Todos los módulos <span className={phoneCss.count}>{modules.length}</span>
                 </h2>
               )}
-              {modules.map((module) => {
-                const icons = iconsOf(module);
-                const open = small || openId === module.id_process;
-                return (
-                  <PhoneGroup
-                    key={module.id_process}
-                    title={module.process}
-                    count={small ? undefined : String(module.subprocesses.length)}
-                    open={open}
-                    onToggle={small ? undefined : () => setOpenId(open ? null : module.id_process)}
-                    testId='home-module'
-                  >
-                    {module.subprocesses.map((access) => accessRow(module, access, icons.get(access.id_subprocess)!))}
-                  </PhoneGroup>
-                );
-              })}
+              <div className={`${css.block} ${css.modules}`}>
+                {modules.map((module) => {
+                  const icons = iconsOf(module);
+                  const open = small || openId === module.id_process;
+                  const ModuleIcon = headerIconForProcess(module.process);
+                  const n = module.subprocesses.length;
+                  return (
+                    <PhoneGroup
+                      key={module.id_process}
+                      title={module.process}
+                      icon={
+                        <span className={css.moduleIcon} aria-hidden>
+                          <ModuleIcon size={18} stroke={1.8} />
+                        </span>
+                      }
+                      count={small ? undefined : `${n} ${n === 1 ? 'acceso' : 'accesos'}`}
+                      open={open}
+                      onToggle={small ? undefined : () => setOpenId(open ? null : module.id_process)}
+                      testId='home-module'
+                    >
+                      {module.subprocesses.map((access) => accessRow(module, access, icons.get(access.id_subprocess)!))}
+                    </PhoneGroup>
+                  );
+                })}
+              </div>
             </section>
           )}
         </>
