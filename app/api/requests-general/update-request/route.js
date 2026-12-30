@@ -15,13 +15,14 @@ import {
   openSlaPause,
   closeSlaPause,
 } from '../../../../lib/requests-general/returnedTasks.js';
+import { authorizeRequestAction } from '../../../../lib/requests-general/requestActor';
 
 export async function POST(req) {
   try {
     const body = await req.json();
-    const { id, status, process_category, id_technical, resolucion } = body;
+    const { id, status, process_category, resolucion } = body;
 
-    if (!id || !id_technical) {
+    if (!id) {
       return new Response(
         JSON.stringify({
           error: 'Campos obligatorios faltantes',
@@ -30,6 +31,17 @@ export async function POST(req) {
         }),
         { status: 400 }
       );
+    }
+
+    const actor = await withMssqlPool((pool) =>
+      authorizeRequestAction(pool, {
+        requestId: id,
+        claimedUserId: body.id_technical,
+        action: { kind: 'update', status, processCategory: process_category },
+      })
+    );
+    if (!actor.ok) {
+      return new Response(JSON.stringify({ error: actor.error }), { status: actor.status });
     }
 
     // Al cerrar la solicitud (Resuelto=2 / Cancelado=3) todas sus tareas deben estar
@@ -102,7 +114,7 @@ export async function POST(req) {
         const updateCaseRequest = new sql.Request(transaction);
         updateCaseRequest.input('status', sql.Int, status);
         updateCaseRequest.input('resolucion', sql.NVarChar(255), resolucion || null);
-        updateCaseRequest.input('id_executor_final', sql.NVarChar(1000), id_technical || null);
+        updateCaseRequest.input('id_executor_final', sql.NVarChar(1000), actor.userId);
         updateCaseRequest.input('id', sql.Int, id);
 
         await updateCaseRequest.query(updateCaseQuery);
@@ -183,7 +195,7 @@ export async function POST(req) {
             closeLinkedOriginTask(pool, {
               originTaskId: prevRow.id_origin_task,
               mirroredStatus: Number(nextStatus),
-              closedByUserId: id_technical,
+              closedByUserId: actor.userId,
               linkedRequestId: id,
             })
           )
