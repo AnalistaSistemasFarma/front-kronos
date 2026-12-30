@@ -7,19 +7,23 @@ import toast from 'react-hot-toast';
 import { TextInput, Button } from '@mantine/core';
 import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
 import {
+  IconArrowRight,
+  IconAt,
   IconEye,
   IconEyeOff,
+  IconFingerprint,
+  IconLock,
   IconMoon,
   IconSun,
-  IconFingerprint,
 } from '@tabler/icons-react';
 import { useTheme } from '../../components/providers';
+import LoginMoleculePanel from '../../components/login/LoginMoleculePanel';
 import { getSafeCallbackUrl } from '../../lib/auth/logout';
 import { loginErrorMessage } from '../../lib/auth/account-security/lockout';
 import { logoutReasonMessage } from '../../lib/auth/account-security/session-policy';
 import css from './login.module.css';
 
-const FIELD_CLASSES = { label: css.label, input: css.input };
+const FIELD_CLASSES = { label: css.label, input: css.input, section: css.section };
 
 function LoginForm() {
   const { theme, toggleTheme } = useTheme();
@@ -123,12 +127,15 @@ function LoginForm() {
       className={`login-page ${css.page}`}
       aria-labelledby='login-title'
     >
+      {/* Brand panel: a band on top on the phone, the left side of the page on desktop. */}
       <div className={css.panel}>
-        <img src='/Logo_Principal_Blanco.svg' alt='' className={css.mark} decoding='async' />
+        <LoginMoleculePanel variant='band' className={css.phoneShapes} />
+        <LoginMoleculePanel className={css.desktopShapes} />
         <div className={css.logo}>
           <img src='/Logo_Principal_Blanco_Ancho.svg' alt='SynerLink' decoding='async' />
         </div>
         <p className={css.tagline}>Portal de servicios</p>
+        <img src='/brands/gss/logo-gss-white.png' alt='Group Shared Services' className={css.ownerLogo} decoding='async' />
       </div>
 
       <button
@@ -142,6 +149,8 @@ function LoginForm() {
 
       <div className={css.sheet}>
         <div className={css.form}>
+          {/* Desktop only: on the phone the same logo is in the corner of the band. */}
+          <div role='img' aria-label='Group Shared Services' className={css.formLogo} />
           <h1 id='login-title' className={css.title}>
             Inicie sesión
           </h1>
@@ -150,11 +159,13 @@ function LoginForm() {
             <TextInput
               size='md'
               label='Correo electrónico'
+              placeholder='tu@email.com'
               type='email'
               required
               withAsterisk={false}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              leftSection={<IconAt size={18} />}
               aria-label='Correo electrónico'
               autoComplete='email'
               classNames={FIELD_CLASSES}
@@ -162,11 +173,13 @@ function LoginForm() {
             <TextInput
               size='md'
               label='Contraseña'
+              placeholder='Su contraseña'
               type={visible ? 'text' : 'password'}
               required
               withAsterisk={false}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              leftSection={<IconLock size={18} />}
               rightSectionWidth={52}
               rightSection={
                 <button
@@ -182,24 +195,35 @@ function LoginForm() {
               autoComplete='current-password'
               classNames={FIELD_CLASSES}
             />
-            <Button type='submit' loading={loading} fullWidth className={`${css.button} ${css.primary}`}>
-              Iniciar sesión
+            <Button
+              type='submit'
+              loading={loading}
+              fullWidth
+              className={`${css.button} ${css.primary}`}
+              rightSection={!loading && <IconArrowRight size={18} className={css.arrow} />}
+            >
+              {loading ? 'Iniciando sesión...' : 'Iniciar sesión'}
             </Button>
           </form>
 
           {passkeySupported && (
-            <Button
-              type='button'
-              variant='default'
-              fullWidth
-              loading={passkeyLoading}
-              disabled={loading}
-              leftSection={<IconFingerprint size={22} />}
-              onClick={() => void handlePasskey()}
-              className={`${css.button} ${css.secondary}`}
-            >
-              Entrar con Face ID o huella
-            </Button>
+            <>
+              <div className={css.divider} role='separator'>
+                <span>o</span>
+              </div>
+              <Button
+                type='button'
+                variant='default'
+                fullWidth
+                loading={passkeyLoading}
+                disabled={loading}
+                leftSection={<IconFingerprint size={22} />}
+                onClick={() => void handlePasskey()}
+                className={`${css.button} ${css.secondary}`}
+              >
+                Entrar con Face ID o huella
+              </Button>
+            </>
           )}
         </div>
 
