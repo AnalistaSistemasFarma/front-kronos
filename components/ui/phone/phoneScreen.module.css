@@ -113,6 +113,12 @@
   font-weight: 700;
 }
 
+/* With large text a long title wraps instead of pushing the count and the arrow off the screen. */
+.groupToggle > span:not([aria-hidden], .count) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .count {
   flex: 1;
   color: var(--app-text-muted, var(--foreground));
