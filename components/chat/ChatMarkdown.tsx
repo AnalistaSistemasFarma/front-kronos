@@ -117,8 +117,10 @@ const components: Components = {
     // react-markdown pasa `className='language-xxx'` solo en los bloques
     // cercados; sin clase es código en línea.
     const isBlock = Boolean(className);
+    // A `text` block has prose, not code: its long lines wrap.
+    const wraps = className === 'language-text' ? ' chat-md__code-block--wrap' : '';
     return (
-      <code className={isBlock ? 'chat-md__code-block' : 'chat-md__code-inline'}>
+      <code className={isBlock ? `chat-md__code-block${wraps}` : 'chat-md__code-inline'}>
         {children}
       </code>
     );
