@@ -163,24 +163,58 @@ describe('kronos_request_ia_access — deducción de empresa', () => {
     expect(inserts(/INSERT INTO/)).toHaveLength(0);
   });
 
-  it('nunca GSS: con GSS + OLP crea en OLP sin preguntar; solo GSS → rechazo', async () => {
-    scenario({ grants: [{ id_company: 8, company: 'GSS' }, { id_company: 3, company: 'ONELATAMPHARMA' }] });
-    let r = await call(ARGS);
-    expect((r.data as { empresa: { id_company: number } }).empresa.id_company).toBe(3);
+  describe('GSS follows the same rules as any other company', () => {
+    const gssKey: AuthScope = { ...galileo, companyIds: [3, 5, 8] };
+    const GSS = { id_company: 8, company: 'GSS' };
+    const OLP = { id_company: 3, company: 'ONELATAMPHARMA' };
+    const procs = [{ id: 126, id_company: 3 }, { id: 999, id_company: 8 }];
 
-    mock = createMockPrisma();
-    // @ts-expect-error mock parcial
-    setPrisma(mock);
-    scenario({ grants: [{ id_company: 8, company: 'GSS ' }], procs: [{ id: 999, id_company: 8 }] });
-    r = await call(ARGS);
-    expect(r.isError).toBe(true);
-    expect(inserts(/INSERT INTO/)).toHaveLength(0);
-  });
+    it('GSS and another company without companyId: returns both and writes nothing', async () => {
+      scenario({ grants: [GSS, OLP], procs });
+      const r = await call(ARGS, gssKey);
+      expect(r.isError).toBeFalsy();
+      const d = r.data as { status: string; empresas: { companyId: number; empresa: string }[] };
+      expect(d.status).toBe('elegir_empresa');
+      expect(d.empresas).toEqual([{ companyId: 8, empresa: 'GSS' }, { companyId: 3, empresa: 'ONELATAMPHARMA' }]);
+      expect(inserts(/INSERT INTO/)).toHaveLength(0);
+    });
 
-  it('companyId de GSS explícito → rechazo aunque la persona tenga el permiso', async () => {
-    scenario({ grants: [{ id_company: 8, company: 'GSS' }, { id_company: 3, company: 'ONELATAMPHARMA' }], procs: [{ id: 126, id_company: 3 }, { id: 999, id_company: 8 }] });
-    const r = await call({ ...ARGS, companyId: 8 });
-    expect(r.isError).toBe(true);
+    it.each([[8, 999], [3, 126]])('chosen companyId %i: creates there with process %i', async (companyId, processId) => {
+      scenario({ grants: [GSS, OLP], procs });
+      const r = await call({ ...ARGS, companyId }, gssKey);
+      expect(r.data).toMatchObject({ status: 'creada', empresa: { id_company: companyId }, id_process_category: processId });
+      expect(inserts(/INSERT INTO requests_general/)[0]!.values).toContain(companyId);
+      expect(inserts(/INSERT INTO process_category_request_general/)[0]!.values).toEqual([5001, processId]);
+    });
+
+    it('only GSS: creates in GSS without asking', async () => {
+      scenario({ grants: [{ id_company: 8, company: 'GSS ' }], procs });
+      const r = await call(ARGS, gssKey);
+      expect(r.data).toMatchObject({ status: 'creada', empresa: { id_company: 8, company: 'GSS' }, id_process_category: 999 });
+    });
+
+    it('GSS outside the key scope: never offered and refused when requested', async () => {
+      scenario({ grants: [GSS, OLP], procs });
+      const chosen = await call({ ...ARGS, companyId: 8 });
+      expect(chosen.isError).toBe(true);
+      expect(String(chosen.data)).toMatch(/no está entre las permitidas/);
+      expect(inserts(/INSERT INTO/)).toHaveLength(0);
+      const r = await call(ARGS);
+      expect(r.data).toMatchObject({ status: 'creada', empresa: { id_company: 3 } });
+    });
+
+    it('GSS without the person holding the agent there: refused', async () => {
+      scenario({ grants: [OLP], procs });
+      const r = await call({ ...ARGS, companyId: 8 }, gssKey);
+      expect(r.isError).toBe(true);
+      expect(inserts(/INSERT INTO/)).toHaveLength(0);
+    });
+
+    it('GSS without the process configured: not offered', async () => {
+      scenario({ grants: [GSS, OLP], procs: [{ id: 126, id_company: 3 }] });
+      const r = await call(ARGS, gssKey);
+      expect(r.data).toMatchObject({ status: 'creada', empresa: { id_company: 3 } });
+    });
   });
 
   it('se interseca con el alcance de la key', async () => {
