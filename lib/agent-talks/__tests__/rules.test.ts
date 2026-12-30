@@ -120,7 +120,7 @@ describe('hasPersonalData', () => {
     'comisiones por vendedor', 'cuenta bancaria del trabajador', 'What is her salary?', 'SALÁRIO básico',
     'Comisión de JUAN PEREZ: 5.000.000', 'JUAN PEREZ, C.C. 79.123.456', 'Juan Pérez CC 79123456', '¿Cuánto le pagan a Juan Pérez?', '¿Cuánto le pagamos a Juan Pérez?', 'Ingreso mensual de Juan Pérez: 8.000.000',
     'Número de cuenta de Juan Pérez en Bancolombia', 'Juan Pérez está incapacitado', 'Suspendieron a Juan Pérez por tres días', 'comision de juan perez', 'COMISIONES DE ENERO: JUAN PEREZ 5.000.000',
-    'Bonificación para Yurleidy Example', 'Embargo de María Example de la Cruz',
+    'Bonificación para Yurleidy Example', 'Honorarios de Juan Pérez', 'Embargo de María Example de la Cruz',
   ])('refuses: %s', (text) => expect(hasPersonalData(text)).toBe(true));
   it.each([
     '¿Qué órdenes de compra están abiertas?', '¿Cómo va el proyecto de nómina electrónica?', 'Existencias del lote 123', 'liquidación de aduana de la importación', 'Facturas vencidas del cliente',

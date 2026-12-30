@@ -22,7 +22,7 @@ const ALWAYS: readonly RegExp[] = [
 ];
 /** Words with a normal business use: refused only near a person. */
 // eslint-disable-next-line security/detect-unsafe-regex -- fixed pattern over a text of limited length; the test measures it
-const NEAR_PERSON = /\b(?:nominas?|bonificaci(?:on|ones)|bonos?|comision(?:es)?|compensaci(?:on|ones)|liquidaci(?:on|ones)|embargos?|deducci(?:on|ones)|sancion(?:es)?|diagnosticos?|cuentas?\s+(?:bancarias?|de\s+ahorros)|numeros?\s+de\s+(?:la\s+)?cuentas?|ingresos?\s+mensual(?:es)?|suspend(?:ieron|io|ido|ida|idos|idas)|suspension(?:es)?|payroll|bank\s+accounts?)\b/g;
+const NEAR_PERSON = /\b(?:nominas?|honorarios|bonificaci(?:on|ones)|bonos?|comision(?:es)?|compensaci(?:on|ones)|liquidaci(?:on|ones)|embargos?|deducci(?:on|ones)|sancion(?:es)?|diagnosticos?|cuentas?\s+(?:bancarias?|de\s+ahorros)|numeros?\s+de\s+(?:la\s+)?cuentas?|ingresos?\s+mensual(?:es)?|suspend(?:ieron|io|ido|ida|idos|idas)|suspension(?:es)?|payroll|bank\s+accounts?)\b/g;
 /** Something done to one person: "le pagamos a Juan". */
 const DONE_TO = /\b(?:pag(?:amos|aron|aban|ar)|suspendi(?:eron|o)|despidi(?:eron|o)|sancion(?:aron|o)|embarg(?:aron|o))\s+a\s+/g;
 /** Starts of the words for a person. */
@@ -41,7 +41,7 @@ const COMPANY = list(
 );
 /** Capitalized words that are not a name: the start of a sentence, a title or a month. */
 const NOT_NAMES = list(
-  'a al ante bajo cada como con cual cuales cuando cuanto cuantos de del desde donde e el en entre es esta este hay la las los lo mas no o para pero por que se segun si sin sobre su sus un una y ya total totales empresa empresas area areas ventas venta compras compra orden ordenes pedido pedidos cliente clientes proveedor proveedores factura facturas importacion aduana producto productos articulo articulos lote lotes comercial comerciales mes ano dia periodo enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre pago pagos valor valores numero cuenta cuentas gasto gastos costo costos presupuesto resumen detalle informe reporte tema proyecto proyectos nomina nominas electronica bonificacion bonificaciones bono bonos comision comisiones compensacion compensaciones liquidacion liquidaciones embargo embargos deduccion deducciones sancion sanciones diagnostico diagnosticos ingreso ingresos mensual mensuales suspension suspendieron bancaria bancarias contable contables cop usd iva',
+  'a al ante bajo cada como con cual cuales cuando cuanto cuantos de del desde donde e el en entre es esta este hay la las los lo mas no o para pero por que se segun si sin sobre su sus un una y ya total totales empresa empresas area areas ventas venta compras compra orden ordenes pedido pedidos cliente clientes proveedor proveedores factura facturas importacion aduana producto productos articulo articulos lote lotes comercial comerciales mes ano dia periodo enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre pago pagos valor valores numero cuenta cuentas gasto gastos costo costos presupuesto resumen detalle informe reporte tema proyecto proyectos nomina nominas honorarios electronica bonificacion bonificaciones bono bonos comision comisiones compensacion compensaciones liquidacion liquidaciones embargo embargos deduccion deducciones sancion sanciones diagnostico diagnosticos ingreso ingresos mensual mensuales suspension suspendieron bancaria bancarias contable contables cop usd iva',
 );
 
 interface Word { text: string; plain: string; index: number }
