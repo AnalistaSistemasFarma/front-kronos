@@ -1,113 +1,131 @@
 import { expect, test, type Page } from '@playwright/test';
 import { REMOTO, SECRET, sesion } from '../chat/chat-simulado';
+import { openDetail, REQUEST_ID, shotDetail } from './detail-mock';
 import { openForm } from './form-mock';
 
-/** An agent reads the invoices INSIDE the payment request and fills its table. Invented data, nothing real is called. */
-const PHONE = { width: 390, height: 844 };
-const DESKTOP = { width: 1440, height: 900 };
-const CONFIG = JSON.stringify({
-  columns: [
-    ['Fecha', 'date'], ['NIT', 'text'], ['Nombre del Tercero', 'text'], ['Concepto', 'text'], ['Ciudad', 'text'], ['Valor', 'money'], ['Número de Factura', 'text'], ['Cuenta', 'text'], ['Código Impuesto', 'text'], ['Centro de Costo', 'text'], ['Observación y/o Detalle de Transacción', 'text'],
-  ].map(([label, type], i) => ({ key: `col_${i + 1}`, label, type, required: false })),
-});
+/** Legalization inside the task of accounting. Invented data: neither SAP nor an agent is called. */
+const VIEWPORTS = [['phone', { width: 390, height: 844 }], ['computer', { width: 1440, height: 900 }]] as const;
+const COLUMNS = [
+  ['Fecha', 'date'], ['NIT', 'text'], ['Nombre del Tercero', 'text'], ['Concepto', 'text'], ['Ciudad', 'text'], ['Valor', 'money'], ['Número de Factura', 'text'], ['Cuenta', 'text'], ['Código Impuesto', 'text'], ['Centro de Costo', 'text'],
+].map(([label, type], i) => ({ key: `col_${i + 1}`, label, type, required: false }));
 const CATALOG = {
   companyName: 'Nativa Pharma', companyNit: '800100200', habits: [],
   concepts: [{ code: 'B1', name: 'GASTOS DE REPRESENTACION', account: '52950001' }],
   taxCodes: [{ code: 'IV19_CP', name: 'IVA 19 %', rate: 19 }],
   costCenters: [{ code: '8000', name: 'COMERCIAL' }],
 };
-const ANSWER = {
-  invoices: [{
-    fileName: 'cafe.pdf', readable: true, supplierNit: '900300400', supplierName: 'CAFE DEMO', documentNumber: 'CEM-1641', issueDate: '2026-12-07', buyerNit: '800100200', city: '', total: 11900, note: '',
-    lines: [{ description: 'Alimentos', conceptCode: 'B1', taxCode: 'IV19_CP', costCenter: '', base: 10000, tax: 1900, confidence: 'high', reason: '' }],
-  }],
-};
+const invoice = (changes: object = {}) => ({
+  fileName: 'cafe.pdf', readable: true, supplierNit: '900300400', supplierName: 'CAFE DEMO', documentNumber: 'CEM-1641', issueDate: '2026-12-07', buyerNit: '800100200', city: '', total: 11900, note: '',
+  lines: [{ description: 'Alimentos', conceptCode: 'B1', taxCode: 'IV19_CP', costCenter: '', base: 10000, tax: 1900, confidence: 'high', reason: '' }], ...changes,
+});
+const VIEW = { applies: true, canCreate: true, isMine: true, agentCode: 'demo', columns: COLUMNS, rows: [] as object[], invoicesTotal: 0, amount: 11900, draft: null as object | null, problems: [] as string[], suppliers: [] as object[] };
+const DRAFT = { number: 794, state: 'Borrador', journal: '', total: 11900, lines: 1, complete: true };
+type Result = Partial<typeof VIEW>;
 
-async function mock(page: Page, pilot: boolean) {
-  await page.route(/\/api\/requests-general\/process-fields/, (r) =>
-    r.fulfill({ json: [{ id: 30, field_label: 'Tabla Legalizaciones', field_type: 'table', required: true, conditions: [], options: [], config_json: CONFIG }, { id: 32, field_label: 'Acreedor', field_type: 'sap_business_partners', required: true, conditions: [], options: [] }, { id: 31, field_label: 'Valor a Pagar', field_type: 'money', required: true, conditions: [], options: [] }] }));
-  await page.route(/\/api\/requests-general\/process-files/, (r) => r.fulfill({ json: [] }));
-  await page.route(/\/api\/legalizations/, (r) => {
-    if (r.request().method() === 'POST') return r.fulfill({ json: { recorded: {}, suppliers: { '900300400': { registered: false, city: 'Medellín', usualCostCenter: null, usualConcept: null } } } });
-    const params = new URL(r.request().url()).searchParams;
-    if (params.has('person')) return r.fulfill({ json: { history: { habits: [], usualCostCenter: params.get('person') === 'P900' ? { code: '8000', share: 1 } : null } } });
-    const catalog = params.has('companyId');
-    return r.fulfill({ json: catalog ? { catalog: CATALOG } : { companies: pilot ? [{ idCompany: 3, companyName: 'Nativa Pharma' }] : [] } });
+async function openTask(page: Page, { view = {}, read = invoice(), registered = true, result = { draft: DRAFT } }: { view?: Result; read?: object; registered?: boolean; result?: Result } = {}) {
+  const posts: { requestId: number; rows?: Record<string, unknown>[] }[] = [];
+  const messages: string[] = [];
+  await openDetail(page, 'task', {
+    role: 'assignee', kind: 'payment', files: [{ id: 'f-1', name: 'cafe.pdf', size: 100 }, { id: 'f-2', name: 'relacion.xlsx', size: 100 }],
+    fileAnswer: () => ({ contentType: 'application/pdf', body: '%PDF-1.4 test' }),
   });
-  await page.route(/\/api\/chat\/access/, (r) => r.fulfill({ json: { canUseChat: true, agents: [{ idAgent: 7, code: 'demo', displayName: 'Agente Demo' }] } }));
+  await page.route(/\/api\/legalizations(\?|$)/, (r) =>
+    r.fulfill({ json: r.request().method() === 'GET' ? { catalog: CATALOG, history: { habits: [], usualCostCenter: { code: '8000', share: 1 } } } : { recorded: {}, suppliers: { '900300400': { registered, city: 'Medellín', usualCostCenter: null, usualConcept: null } } } }));
+  await page.route(/\/api\/legalizations\/draft/, (r) => {
+    if (r.request().method() === 'GET') return r.fulfill({ json: { ...VIEW, ...view } });
+    const body = r.request().postDataJSON();
+    posts.push(body);
+    const rows = body.rows ?? view.rows ?? [];
+    return r.fulfill({ json: { ...VIEW, ...view, rows, invoicesTotal: 11900, problems: [], ...result } });
+  });
+  await page.route(/\/api\/chat\/access/, (r) => r.fulfill({ json: { canUseChat: true, agents: [{ idAgent: 7, code: 'demo', displayName: 'Agente Demo' }, { idAgent: 8, code: 'other', displayName: 'Otro' }] } }));
   await page.route(/\/api\/chat\/conversations$/, (r) => r.fulfill({ json: { conversation: { id: 70 } } }));
-  await page.route(/\/api\/chat\/conversations\/70\/messages/, (r) =>
-    r.fulfill({ json: r.request().method() === 'POST' ? { message: { id: 1 } } : { messages: [{ id: 2, role: 'agent', body: `\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\`` }] } }));
+  await page.route(/\/api\/chat\/conversations\/70\/messages/, (r) => {
+    if (r.request().method() === 'POST') messages.push((r.request().postDataBuffer() ?? Buffer.from('')).toString('utf8'));
+    return r.fulfill({ json: r.request().method() === 'POST' ? { message: { id: 1 } } : { messages: [{ id: 2, role: 'agent', body: `\`\`\`json\n${JSON.stringify({ invoices: [read] })}\n\`\`\`` }] } });
+  });
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('legalizations-')).forEach((k) => localStorage.removeItem(k)));
+  await page.reload();
+  return { posts, messages, card: page.getByTestId('legalization').filter({ visible: true }) };
 }
 
-async function openPayment(page: Page, phone: boolean) {
-  if (phone) {
-    await page.getByTestId('requests-new').click();
-    const root = page.getByTestId('request-form-phone');
-    await root.getByRole('button', { name: 'Financiera' }).click();
-    await root.getByTestId('process-option').filter({ hasText: 'Solicitud de Pago' }).click();
-    return root;
-  }
+test.skip(REMOTO || !SECRET, 'Needs the local server with a test secret.');
+test.beforeEach(({ context, baseURL }) => sesion(context, baseURL!));
+
+for (const [name, viewport] of VIEWPORTS) {
+  test.describe(name, () => {
+    test.use({ viewport });
+
+    test('opening the task reads the invoices of the request and creates the draft', async ({ page }) => {
+      const { posts, messages, card } = await openTask(page);
+      await expect(card).toContainText('Agente Demo está leyendo las facturas');
+      await shotDetail(page, `legalization-reading-${name}`);
+      await expect(card).toContainText('Número 794 · 1 línea · $ 11.900', { timeout: 15_000 });
+      expect(posts).toHaveLength(1);
+      expect(posts[0].requestId).toBe(REQUEST_ID);
+      expect(JSON.stringify(posts[0].rows)).toMatch(/900300400.*Medellín.*11900.*CEM-1641.*52950001.*IV19_CP.*8000/);
+      // Only what may be an invoice goes to the agent.
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toContain('cafe.pdf');
+      expect(messages[0]).not.toContain('relacion.xlsx');
+      await card.getByRole('button', { name: 'Ver 1 fila' }).click();
+      await expect(card.getByRole('cell', { name: 'CAFE DEMO' })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      await shotDetail(page, `legalization-draft-${name}`);
+    });
+
+    test('with doubts it waits for the person', async ({ page }) => {
+      const { posts, card } = await openTask(page, { read: invoice({ total: 20000 }) });
+      await expect(card).toContainText('Las líneas no suman el total de la factura.', { timeout: 15_000 });
+      expect(posts).toHaveLength(0);
+      await card.scrollIntoViewIfNeeded();
+      await shotDetail(page, `legalization-review-${name}`);
+      await card.getByRole('button', { name: 'Corregir la factura CEM-1641' }).click();
+      await card.getByLabel('Total de la factura').fill('11900');
+      await card.getByRole('button', { name: 'Guardar', exact: true }).click();
+      await card.getByRole('button', { name: 'Guardar y crear borrador' }).click();
+      await expect(card).toContainText('Número 794');
+      expect(posts).toHaveLength(1);
+    });
+
+    test('a supplier that is not in SAP does not stop the reading, only the draft', async ({ page }) => {
+      const { posts, card } = await openTask(page, { registered: false, result: { suppliers: [{ nit: '900300400', name: 'CAFE DEMO' }] } });
+      await expect(card).toContainText('Falta crear un proveedor en SAP', { timeout: 15_000 });
+      await expect(card).toContainText('CAFE DEMO · NIT 900300400');
+      expect(posts).toHaveLength(1);
+      await card.scrollIntoViewIfNeeded();
+      await shotDetail(page, `legalization-suppliers-${name}`);
+    });
+  });
+}
+
+test('it does not read again by itself, nor without the agent of accounting', async ({ page }) => {
+  const rows = [{ col_2: '900300400', col_6: 11900 }];
+  const { posts, messages, card } = await openTask(page, { view: { rows, invoicesTotal: 11900, amount: 15000, problems: ['Fila 1: falta la cuenta.'] } });
+  await expect(card).toContainText('Fila 1: falta la cuenta.');
+  await expect(card).toContainText('Las facturas suman $ 11.900 y la solicitud pide $ 15.000.');
+  expect(messages).toHaveLength(0);
+  await card.getByRole('button', { name: 'Crear borrador' }).click();
+  await expect(card).toContainText('Número 794');
+  expect(posts).toEqual([{ requestId: REQUEST_ID }]);
+
+  const other = await openTask(page, { view: { agentCode: 'accounting' } });
+  await expect(other.card).toContainText('No tienes asignado el asistente de Contabilidad');
+  expect(other.messages).toHaveLength(0);
+});
+
+test('who asks for the payment does not see the table that accounting fills', async ({ page }) => {
+  await openForm(page);
+  const field = (id: number, filledAtTask?: number) => ({ id, field_label: filledAtTask ? 'Tabla Legalizaciones' : 'Tabla de apoyo', field_type: 'table', required: true, conditions: [], options: [], config_json: JSON.stringify({ columns: COLUMNS, ...(filledAtTask ? { filledAtTask } : {}) }) });
+  await page.route(/\/api\/requests-general\/process-fields/, (r) => r.fulfill({ json: [field(30, 249), field(31)] }));
+  await page.route(/\/api\/requests-general\/process-files/, (r) => r.fulfill({ json: [] }));
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('button', { name: 'Crear Nueva Solicitud' }).click();
   const root = page.getByRole('dialog');
   for (const [label, option] of [['Categoría', 'Financiera'], ['Proceso', /^Solicitud de Pago/]] as const) {
     await root.getByLabel(label, { exact: false }).first().click();
     await page.getByRole('option', { name: option }).click();
   }
-  return root;
-}
-
-test.describe('invoice reader in the payment request', () => {
-  test.skip(REMOTO || !SECRET, 'Needs the local server with a test secret.');
-
-  for (const [name, viewport] of [['computer', DESKTOP], ['phone', PHONE]] as const) {
-    test(`fills the table and attaches the invoice (${name})`, async ({ page, context, baseURL }, info) => {
-      await page.setViewportSize(viewport);
-      await sesion(context, baseURL!);
-      const { sent } = await openForm(page);
-      await mock(page, true);
-      const root = await openPayment(page, name === 'phone');
-      await root.getByLabel('Acreedor', { exact: false }).first().fill('Aseo');
-      await page.getByRole('option', { name: 'P900 - Aseo Total' }).click();
-      const reader = root.getByTestId('invoice-reader');
-      await reader.getByRole('button', { name: 'Leer facturas' }).click();
-      await reader.getByTestId('invoice-files').setInputFiles({ name: 'cafe.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') });
-      await reader.getByRole('button', { name: 'Leer con Agente Demo' }).click();
-      await expect(reader.getByText('CAFE DEMO')).toBeVisible();
-      await expect(reader.getByText('Centro de costo 8000 sugerido')).toBeVisible();
-      await expect(reader.getByText('no está registrado en SAP')).toBeVisible();
-      await reader.scrollIntoViewIfNeeded();
-      await page.screenshot({ path: info.outputPath(`reader-${name}.png`) });
-      await reader.getByRole('button', { name: 'Pasar a la tabla' }).click();
-      await expect(reader.getByText('cafe.pdf')).toBeVisible();
-      await expect(root.locator('input[value="CAFE DEMO"]')).toBeVisible();
-      await root.locator('input[value="CAFE DEMO"]').scrollIntoViewIfNeeded();
-      await page.screenshot({ path: info.outputPath(`table-${name}.png`) });
-
-      const amount = root.getByLabel('Valor a Pagar').first();
-      await expect(amount).toHaveValue('11.900');
-      await expect(root.getByTestId('legalization-total')).toHaveText('Total: $ 11.900');
-      await amount.fill('20000');
-      await root.getByLabel('Asunto', { exact: false }).first().fill('Reembolso de prueba');
-      await root.getByLabel('Descripción', { exact: false }).first().fill('Reembolso de una factura de prueba');
-      await root.getByRole('button', { name: name === 'phone' ? 'Crear solicitud' : 'Crear Solicitud' }).click();
-      await expect(root.getByText('No puede ser mayor que el total de las facturas').first()).toBeVisible();
-      expect(sent.creations).toHaveLength(0);
-      await amount.fill('11900');
-      await root.getByRole('button', { name: name === 'phone' ? 'Crear solicitud' : 'Crear Solicitud' }).click();
-      await expect.poll(() => sent.uploads.length).toBe(1);
-      expect(sent.uploads[0].name).toBe('cafe.pdf');
-      expect(JSON.stringify(sent.creations[0])).toMatch(/Medellín.*CEM-1641.*52950001.*IV19_CP.*8000/);
-    });
-  }
-
-  test('does not show outside the pilot', async ({ page, context, baseURL }) => {
-    await page.setViewportSize(DESKTOP);
-    await sesion(context, baseURL!);
-    await openForm(page);
-    await mock(page, false);
-    const root = await openPayment(page, false);
-    await expect(root.getByText('Tabla Legalizaciones').first()).toBeVisible();
-    await expect(root.getByTestId('invoice-reader')).toHaveCount(0);
-  });
+  await expect(root.getByText('Tabla de apoyo').first()).toBeVisible();
+  await expect(root.getByText('Tabla Legalizaciones')).toHaveCount(0);
 });

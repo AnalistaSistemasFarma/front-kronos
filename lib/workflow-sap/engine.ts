@@ -8,7 +8,6 @@ import { orionInternalTaskSql } from '../orion/internalTasks';
 import { getSapAction } from './catalog';
 import { createOrder, evaluateRules, moveToStage, reevaluateCredit, salesLinkOf } from '../sales/flow';
 import { applyPrices } from '../prices/service';
-import { createLegalizationDraft } from '../legalizations/draftService';
 import { processActions } from './config';
 import { finishStep, startStep, type TriggeredBy } from './executionLog';
 
@@ -118,7 +117,7 @@ async function runAction(
   idRequest: number,
   actionKey: string,
   triggeredBy: TriggeredBy
-): Promise<{ ok: true; detail: string; /** Nothing was written in SAP, but the flow goes on. */ notWritten?: boolean } | { ok: false; wait?: boolean; error: string }> {
+): Promise<{ ok: true; detail: string } | { ok: false; wait?: boolean; error: string }> {
   switch (actionKey) {
     case 'purchase.publish_firm': {
       // Ya publicada (p. ej. por un reintento manual): la tarea se da por hecha.
@@ -172,12 +171,6 @@ async function runAction(
     // ── Sales · customer price list updates (lib/prices/service.ts) ──
     case 'prices.apply':
       return applyPrices(idRequest, triggeredBy);
-    // ── Finance · expense legalizations (lib/legalizations/draftService.ts) ──
-    case 'legalization.create_draft': {
-      // The payment does not wait for the draft: what is missing stays in the request and accounting tries again.
-      const r = await createLegalizationDraft(idRequest, triggeredBy);
-      return { ok: true, detail: r.detail, notWritten: !r.created };
-    }
     default:
       return { ok: false, error: `La acción ${actionKey} no tiene ejecutor automático.` };
   }
@@ -316,14 +309,11 @@ export async function runSapExecutors(
           continue;
         }
         const details: string[] = [];
-        let wrote = false;
         let failure: { wait?: boolean; error: string; key: string } | null = null;
         for (const a of run) {
           const r = await runAction(req, a.action_key, triggeredBy);
-          if (r.ok) {
-            details.push(r.detail);
-            wrote ||= !r.notWritten;
-          } else {
+          if (r.ok) details.push(r.detail);
+          else {
             failure = { ...r, key: a.action_key };
             break;
           }
@@ -336,7 +326,7 @@ export async function runSapExecutors(
           }
           continue;
         }
-        await complete(task, req, `${wrote ? 'Ejecutada en SAP · ' : ''}${details.join(' · ')}`);
+        await complete(task, req, `Ejecutada en SAP · ${details.join(' · ')}`);
         result.executed++;
         progressed = true;
       }

@@ -25,6 +25,13 @@ describe('topics', () => {
     }
     expect(new Set(TOPICS.map((t) => t.id)).size).toBe(TOPICS.length);
   });
+
+  it('has the activity of the agent: no company, and its counts pass the check of personal data', () => {
+    const topic = TOPICS.find((t) => t.id === 'activity');
+    expect(topic?.byCompany).toBeFalsy();
+    const days = Array.from({ length: 14 }, (_, i) => `- 2030-01-${10 + i}: 48 turnos (21 de chat, 27 en proyectos), 2 proyectos. Consultas y acciones por categoría: SAP (producción) 52, Correo del usuario 12.`);
+    expect(hasPersonalData(`Actividad de este agente, hora de Bogotá.\n${days.join('\n')}\nTareas programadas activas ahora: 0.`)).toBe(false);
+  });
 });
 
 describe('routeOf', () => {

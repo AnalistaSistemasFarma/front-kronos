@@ -5,11 +5,28 @@ import {
   chunk,
   CONTEXT_FILE_NAME,
   INVOICES_PER_MESSAGE,
+  isAcceptedInvoiceFile,
   parseReading,
   type LegalizationCatalog,
   type PersonHistory,
   type ReadInvoice,
 } from './invoiceReading';
+
+/** Attachments of the request that may be invoices, ready for the agent. The others (Excel, ZIP) are left out. */
+export async function loadInvoiceFiles(requestId: number, signal: AbortSignal): Promise<File[]> {
+  const params = `requestId=${requestId}&storagePath=SG&entityType=Request`;
+  const listed = await fetch(`/api/requests-general/list-attachments?${params}`, { cache: 'no-store', signal });
+  if (!listed.ok) throw new Error('No se pudieron consultar los archivos de la solicitud.');
+  const { files = [] } = (await readJson(listed)) as { files?: { id: string; name: string }[] };
+  const invoices: File[] = [];
+  for (const { id, name } of files.filter((f) => isAcceptedInvoiceFile(f.name))) {
+    const response = await fetch(`/api/requests-general/attachment-file?${params}&fileId=${encodeURIComponent(id)}`, { signal });
+    if (!response.ok) throw new Error(`No se pudo abrir el archivo ${name}.`);
+    const blob = await response.blob();
+    invoices.push(await shrinkPhoto(new File([blob], name, { type: blob.type })));
+  }
+  return invoices;
+}
 
 /** Browser side: sends the invoices to the chosen agent through its chat, with the chat permissions of the user. */
 

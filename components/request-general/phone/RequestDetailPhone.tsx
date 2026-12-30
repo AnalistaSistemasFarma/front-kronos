@@ -12,7 +12,7 @@ import PhoneGroup from '../../ui/phone/PhoneGroup';
 import { RequestFlowSteps, useRequestFlows } from '../RequestFlow';
 import { RequestListNavigator } from '../RequestListNavigator';
 import type { DecisionActions } from './useAuthorizationDecision';
-import LegalizationDraftCard from '../../legalizations/LegalizationDraftCard';
+import LegalizationCard from '../../legalizations/LegalizationCard';
 import AgentSteps from './AgentSteps';
 import StepMark from './StepMark';
 import css from './requestDetail.module.css';
@@ -180,7 +180,7 @@ export default function RequestDetailPhone({
       </div>
 
       <div className={css.panels}>
-        <LegalizationDraftCard requestId={requestId} />
+        <LegalizationCard inTask={nav.kind === 'task'} requestId={requestId} />
       </div>
       <AgentSteps requestId={requestId} onOpen={() => setSheet('steps')} />
 
