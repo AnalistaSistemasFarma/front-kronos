@@ -134,7 +134,7 @@ describe('questions and reports', () => {
     expect(exchangeReason(late(), 90)).toContain('en 90 segundos');
     expect(exchangeReason(late({ route: 'card' }), 180)).toContain('no respondió a tiempo');
     expect(exchangeReason(late({ status: 'refused', result: 'not-connected' }), 180)).toContain('todavía no está conectado a esta función');
-    expect(exchangeReason(late({ status: 'refused', result: 'stopped' }), 180)).toBe('B está apagado. La pregunta no se entregó.');
+    expect(exchangeReason(late({ status: 'refused', result: 'stopped' }), 180)).toBe('B está apagado. La pregunta no se contestó.');
     expect(authorizedBy(question(1, '2026-12-30T15:00:00Z', { decision: 'once', decidedBy: 'Op', decidedAt: '2026-12-30T16:09:00Z' }))).toBe('Op. Responder esta vez. 30 de diciembre, 11:09');
   });
   it('shows a card only in the chat of the agent that must answer', () => {
