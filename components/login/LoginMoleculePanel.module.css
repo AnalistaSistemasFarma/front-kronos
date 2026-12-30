@@ -1,0 +1,162 @@
+/* Brand panel of the login (desktop side panel and phone band). Colors come from the page: --login-panel and --login-shape. */
+
+/* Registered so the light glides to its new place instead of jumping. */
+@property --glow-x {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 76%;
+}
+
+@property --glow-y {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 24%;
+}
+
+.root {
+  --halo-size: 420px;
+  --light-size: 300px;
+  --bond-width: 1.6;
+
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--login-panel) 92%, #ffffff) 0%,
+    var(--login-panel) 45%,
+    color-mix(in srgb, var(--login-panel) 72%, #000000) 100%
+  );
+  transition:
+    --glow-x 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+    --glow-y 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.halo,
+.base,
+.lit {
+  position: absolute;
+  inset: 0;
+}
+
+.halo {
+  background: radial-gradient(
+    circle var(--halo-size) at var(--glow-x) var(--glow-y),
+    color-mix(in srgb, var(--login-shape) 20%, transparent),
+    transparent
+  );
+}
+
+.base {
+  opacity: 0.26;
+}
+
+.lit {
+  opacity: 0.95;
+  mask-image: radial-gradient(circle var(--light-size) at var(--glow-x) var(--glow-y), #000000 0%, transparent 100%);
+}
+
+.drawing {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.molecule {
+  animation: moleculeFloat 16s ease-in-out infinite;
+}
+
+.bond {
+  stroke: var(--login-shape);
+  stroke-width: var(--bond-width);
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  animation: bondDraw 0.5s ease-out var(--delay) both;
+}
+
+.innerBond {
+  stroke-width: calc(var(--bond-width) * 0.7);
+  opacity: 0.6;
+}
+
+.atom {
+  fill: var(--login-shape);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: atomIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) var(--delay) both;
+}
+
+/* The phone has no mouse: the light goes around the band slowly. */
+.band {
+  --halo-size: 230px;
+  --light-size: 190px;
+  --bond-width: 2.4;
+
+  animation: lightDrift 18s ease-in-out 2s infinite;
+}
+
+/* Wide phones and tablets: the drawing stops growing and stays on the right. */
+.band .drawing {
+  max-width: 560px;
+  margin-left: auto;
+}
+
+@keyframes lightDrift {
+  0%,
+  100% {
+    --glow-x: 76%;
+    --glow-y: 24%;
+  }
+  35% {
+    --glow-x: 22%;
+    --glow-y: 14%;
+  }
+  65% {
+    --glow-x: 30%;
+    --glow-y: 84%;
+  }
+}
+
+@keyframes bondDraw {
+  from {
+    stroke-dashoffset: 1;
+    stroke-opacity: 0;
+  }
+  to {
+    stroke-dashoffset: 0;
+    stroke-opacity: 1;
+  }
+}
+
+@keyframes atomIn {
+  from {
+    transform: scale(0);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+@keyframes moleculeFloat {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(6px, -10px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root {
+    transition: none;
+  }
+
+  .band,
+  .molecule,
+  .bond,
+  .atom {
+    animation: none;
+  }
+}
