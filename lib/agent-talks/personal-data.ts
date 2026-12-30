@@ -9,6 +9,7 @@ const fold = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toL
 
 const ALWAYS: readonly RegExp[] = [
   /\bsalari(?:o|os|al|ales)\b|\bsueldos?\b|\bremuneraci(?:on|ones)\b|\bcuanto\s+(?:gana|ganan|devenga|devengan)\b/,
+  // eslint-disable-next-line security/detect-unsafe-regex -- fixed pattern over a text of limited length; the test measures it
   /\bcuanto\s+(?:se\s+)?les?\s+pagan?\b/,
   /\bdesprendibles?\b|\bcolillas?\s+de\s+pago\b|\bprestaciones\s+sociales\b|\bcesantias\b/,
   /\bincapacidad(?:es)?\b|\bincapacitad[oa]s?\b|\bhistorias?\s+clinicas?\b|\bexamen(?:es)?\s+(?:medicos?|ocupacional(?:es)?)\b|\bestado\s+de\s+salud\b|\benfermedad(?:es)?\s+de\b/,
@@ -16,9 +17,11 @@ const ALWAYS: readonly RegExp[] = [
   /\bcedulas?\b|\b(?:numero|documento)s?\s+de\s+identi(?:dad|ficacion)\b|\bdireccion\s+de\s+(?:residencia|la\s+casa|su\s+casa)\b|\bdonde\s+vive\b/,
   /\bsalar(?:y|ies)\b|\bpayslips?\b|\bmedical\s+(?:record|leave)s?\b|\bhome\s+address\b/,
   // "C.C. 79.123.456". A cost center has fewer digits.
+  // eslint-disable-next-line security/detect-unsafe-regex -- fixed pattern over a text of limited length; the test measures it
   /\bc\.?\s?c\.?\s*(?:n(?:o|ro|um)?[.°º]*|#|:)?\s*(?:\d{1,4}(?:[.,\s']\d{3}){2,3}|\d{7,10})\b/,
 ];
 /** Words with a normal business use: refused only near a person. */
+// eslint-disable-next-line security/detect-unsafe-regex -- fixed pattern over a text of limited length; the test measures it
 const NEAR_PERSON = /\b(?:nominas?|bonificaci(?:on|ones)|bonos?|comision(?:es)?|compensaci(?:on|ones)|liquidaci(?:on|ones)|embargos?|deducci(?:on|ones)|sancion(?:es)?|diagnosticos?|cuentas?\s+(?:bancarias?|de\s+ahorros)|numeros?\s+de\s+(?:la\s+)?cuentas?|ingresos?\s+mensual(?:es)?|suspend(?:ieron|io|ido|ida|idos|idas)|suspension(?:es)?|payroll|bank\s+accounts?)\b/g;
 /** Something done to one person: "le pagamos a Juan". */
 const DONE_TO = /\b(?:pag(?:amos|aron|aban|ar)|suspendi(?:eron|o)|despidi(?:eron|o)|sancion(?:aron|o)|embarg(?:aron|o))\s+a\s+/g;
@@ -42,6 +45,7 @@ const NOT_NAMES = list(
 );
 
 interface Word { text: string; plain: string; index: number }
+// eslint-disable-next-line security/detect-unsafe-regex -- fixed pattern over a text of limited length; the test measures it
 const wordsOf = (original: string): Word[] => [...original.matchAll(/[\p{L}]+(?:\.[\p{L}]+)*/gu)].map((m) => ({ text: m[0], plain: fold(m[0]).replace(/\./g, ''), index: m.index }));
 const capital = (w: Word) => /^\p{Lu}/u.test(w.text) && w.plain.length > 1 && !NOT_NAMES.has(w.plain);
 

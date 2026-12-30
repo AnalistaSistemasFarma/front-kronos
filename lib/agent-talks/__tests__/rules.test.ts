@@ -129,6 +129,14 @@ describe('hasPersonalData', () => {
     'Ingresos mensuales de la empresa', 'Bonificación comercial del cliente DROGUERIA ALEMANA LTDA', 'Comisiones de Banco Popular', '¿Cuánto le pagamos a Distribuidora Andina?', 'Número de cuenta contable 110505',
     'CC 510100 Mercadeo', 'Suspendieron el pedido de la Clínica San Juan', 'Costo total de la nómina de la empresa',
   ])('allows: %s', (text) => expect(hasPersonalData(text)).toBe(false));
+  it.each([
+    'c.c. ' + '1.'.repeat(6000), 'cc 1234 '.repeat(1500), 'cc' + ' '.repeat(12000), 'cc n' + '.'.repeat(12000), 'cuanto' + ' '.repeat(12000), 'numeros de '.repeat(1100),
+    'comision '.repeat(1300), '1.234.567.'.repeat(1200), 'A.'.repeat(6000),
+  ])('stays fast with a long text', (text) => {
+    const start = performance.now();
+    hasPersonalData(text);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
 });
 
 describe('talkSettings', () => {
