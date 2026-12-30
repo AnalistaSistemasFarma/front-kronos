@@ -43,7 +43,7 @@ vi.mock('../http', async (importOriginal) => {
 
 import { NextRequest } from 'next/server';
 import { DELETE, PATCH } from '../../../app/api/chat/conversations/[id]/messages/[messageId]/route';
-import { changedMessageIds, deletedMessageIds, editInfoFor, editTableMissing } from '../message-edit';
+import { changedMessageIds, deletedMessageIds, deletedMessageIdsStrict, editInfoFor, editTableMissing } from '../message-edit';
 import { DELETE_NOTICE_TEXT } from '../message-edit-rules';
 
 const P2021 = Object.assign(new Error('The table `dbo.chat_message_edit` does not exist'), { code: 'P2021' });
@@ -265,6 +265,15 @@ describe('reads for the interface', () => {
     expect((await editInfoFor([1])).deleted.size).toBe(0);
     expect(await deletedMessageIds([1])).toEqual(new Set());
     expect(await changedMessageIds(12, 5)).toBeNull();
+  });
+
+  it('strict deleted check: a failed read throws; a missing table means none', async () => {
+    h.editFindMany.mockRejectedValue(P2021);
+    expect(await deletedMessageIdsStrict([1])).toEqual(new Set());
+    h.editFindMany.mockRejectedValue(new Error('timeout'));
+    await expect(deletedMessageIdsStrict([1])).rejects.toThrow('timeout');
+    h.editFindMany.mockResolvedValue([{ id_message: 1 }]);
+    expect(await deletedMessageIdsStrict([1, 2])).toEqual(new Set([1]));
   });
 
   it('poll cursor: without a cursor only the current one; with one, the touched messages', async () => {

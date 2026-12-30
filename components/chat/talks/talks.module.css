@@ -1,0 +1,516 @@
+/* Phone family of SynerLink (components/ui/phone): same tokens, sizes and rows. */
+.view,
+.surface,
+.card {
+  --talk-text: var(--app-text, var(--foreground));
+  --talk-muted: var(--app-text-muted);
+  --talk-surface: var(--app-surface-raised, var(--surface-muted));
+  --talk-page: var(--app-bg, var(--background));
+  --talk-border: var(--app-border, var(--border-subtle));
+  --talk-late: color-mix(in srgb, var(--mantine-color-red-6) 70%, var(--talk-text));
+  --talk-risk: color-mix(in srgb, var(--mantine-color-orange-6) 60%, var(--talk-text));
+  --talk-track: color-mix(in srgb, var(--talk-text) 48%, var(--talk-page));
+  color: var(--talk-text);
+}
+
+.view {
+  max-width: 1120px;
+  min-height: calc(100dvh - var(--app-header-height, 4rem) - var(--phone-tab-bar-h, 0px));
+  margin: 0 auto;
+  padding: 16px 16px 24px;
+}
+
+.view :is(button, a, input, select):focus-visible,
+.surface :is(button, input, select):focus-visible,
+.card button:focus-visible {
+  outline: 2px solid var(--phone-accent);
+  outline-offset: 2px;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 12px 0 8px;
+}
+
+.tabs button {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 12px;
+  color: var(--talk-muted);
+  font-weight: 600;
+  text-align: center;
+}
+
+.tabs [aria-selected='true'] {
+  background: var(--talk-surface);
+  color: var(--talk-text);
+}
+
+.group + .group {
+  margin-top: 8px;
+}
+
+.group h2,
+.rest h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.toggle span {
+  flex: 1;
+  color: var(--talk-muted);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.toggle svg {
+  flex: none;
+  color: var(--talk-muted);
+}
+
+.toggle[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+
+.day {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 700;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.row {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 60px;
+  padding: 8px 0;
+  border-radius: 12px;
+  text-align: left;
+}
+
+.row:active {
+  background: color-mix(in srgb, var(--talk-text) 6%, transparent);
+}
+
+.everyone {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--talk-surface);
+  color: var(--talk-muted);
+}
+
+.main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.name {
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.off .name {
+  color: var(--talk-muted);
+  font-weight: 500;
+}
+
+.sub,
+.time {
+  color: var(--talk-muted);
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+.time {
+  align-self: flex-start;
+  padding-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sub [data-tone] {
+  font-weight: 600;
+}
+
+.sub [data-tone='late'] {
+  color: var(--talk-late);
+}
+
+.sub [data-tone='risk'] {
+  color: var(--talk-risk);
+}
+
+.switch {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: 44px;
+  border-radius: 12px;
+}
+
+.switch i {
+  position: relative;
+  width: 48px;
+  height: 28px;
+  border-radius: 14px;
+  background: var(--talk-track);
+}
+
+.switch i::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  content: '';
+}
+
+.switch[aria-checked='true'] i {
+  background: var(--phone-accent);
+}
+
+.switch[aria-checked='true'] i::after {
+  background: var(--phone-on-accent);
+  transform: translateX(20px);
+}
+
+.switch:disabled {
+  cursor: progress;
+}
+
+.rest {
+  margin-top: 16px;
+  padding-top: 4px;
+  border-top: 1px solid var(--talk-border);
+}
+
+.textButton {
+  min-height: 44px;
+  color: var(--phone-accent);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.filterLine {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--talk-muted);
+  font-size: 0.9375rem;
+}
+
+.empty {
+  padding: 32px 8px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.empty p {
+  margin: 0 0 8px;
+}
+
+.panel {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100dvh - 32px);
+  padding: 20px 24px 24px;
+  overflow: auto;
+  border-radius: 16px;
+  background: var(--talk-surface);
+}
+
+.panel h2 {
+  margin: 0 0 8px;
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+
+.facts {
+  margin: 0;
+}
+
+.facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--talk-border);
+}
+
+.facts dt {
+  color: var(--talk-muted);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.heading {
+  margin: 4px 0 0;
+  font-size: 1rem;
+}
+
+.explain {
+  margin: 2px 0 8px;
+  color: var(--talk-muted);
+  font-size: 0.9375rem;
+}
+
+.reason {
+  margin: 0;
+  padding-bottom: 6px;
+}
+
+.topics {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.topics li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  border-bottom: 1px solid var(--talk-border);
+}
+
+.words h3 {
+  margin: 18px 0 4px;
+  font-size: 0.9375rem;
+}
+
+.words p {
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.words .explain {
+  margin-top: 18px;
+}
+
+.foot {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.foot button,
+.stack button {
+  flex: 1;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--talk-page);
+  font-weight: 600;
+  text-align: center;
+}
+
+.foot .primary,
+.stack .primary {
+  background: var(--phone-accent);
+  color: var(--phone-on-accent);
+}
+
+.foot button:disabled,
+.stack button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.field {
+  display: block;
+  margin-bottom: 14px;
+}
+
+.field > span,
+.fieldset legend {
+  padding: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.field select,
+.field input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--talk-track);
+  border-radius: 12px;
+  background: var(--talk-surface);
+  color: inherit;
+  font-size: 16px;
+}
+
+.field [aria-invalid='true'] {
+  border-color: var(--talk-late);
+}
+
+.error {
+  margin: 4px 0 0;
+  color: var(--talk-late);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.fieldset {
+  min-width: 0;
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.toast button {
+  min-height: 44px;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+/* The operator decides here, between the messages and the box to write. */
+.cards {
+  display: grid;
+  flex: 0 1 auto;
+  min-height: 0;
+  gap: 8px;
+  max-height: 70dvh;
+  margin: 0 12px 8px;
+  overflow: auto;
+}
+
+.card {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 16px;
+  border: 1px solid var(--talk-border);
+  border-radius: 16px;
+  background: var(--app-surface, var(--surface));
+}
+
+.card h2 {
+  margin: 0;
+  font-size: 1.0625rem;
+  line-height: 1.35;
+}
+
+.card blockquote {
+  margin: 12px 0 4px;
+  padding: 0;
+  border: 0;
+  font-size: 1.0625rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.stack {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 10px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (min-width: 992px) {
+  .view {
+    padding: 28px 24px;
+  }
+
+  .tabs {
+    max-width: 420px;
+  }
+
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 24px;
+  }
+
+  .row {
+    padding: 8px;
+  }
+
+  .row:hover {
+    background: color-mix(in srgb, var(--talk-text) 5%, transparent);
+  }
+
+  .row[aria-current='true'] {
+    background: var(--talk-surface);
+  }
+
+  .stack {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .switch i::after,
+  .toggle svg {
+    transition: transform 0.16s ease;
+  }
+}

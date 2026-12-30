@@ -307,6 +307,12 @@
    "kind": "read"
   },
   {
+   "id": "agents.own-image",
+   "area": "agents",
+   "label": "Cambiar su propia imagen de perfil",
+   "kind": "write"
+  },
+  {
    "id": "agents.ask",
    "area": "agents",
    "label": "Preguntar a otros agentes",
@@ -500,6 +506,10 @@
   [
    "mcp__kronos[a-z-]*__sgc_.*",
    "synerlink.documents"
+  ],
+  [
+   "mcp__kronos[a-z-]*__agent_profile_image",
+   "agents.own-image"
   ],
   [
    "mcp__kronos[a-z-]*__dashboard_.*",

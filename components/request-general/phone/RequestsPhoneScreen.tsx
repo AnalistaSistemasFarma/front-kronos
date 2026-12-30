@@ -47,6 +47,7 @@ export default function RequestsPhoneScreen<T extends PhoneRequest>({
   onOpen,
   refreshing,
   lastUpdated,
+  taskProgress,
 }: {
   requests: T[];
   /** Requests of the person, without filters. */
@@ -73,6 +74,8 @@ export default function RequestsPhoneScreen<T extends PhoneRequest>({
   onOpen: (request: T, inOrder: T[]) => void;
   refreshing: boolean;
   lastUpdated: Date | null;
+  /** Progress of the tasks of a request without a flow; its bar is shown in the row. */
+  taskProgress?: (request: T) => { done: number; total: number; percent: number } | null;
 }) {
   const [sheet, setSheet] = useState<'filters' | 'summary' | null>(null);
   const close = () => setSheet(null);
@@ -122,7 +125,7 @@ export default function RequestsPhoneScreen<T extends PhoneRequest>({
         </div>
       )}
 
-      <RequestsPhoneList requests={requests} flows={flows} searching={searching} filtering={activeFilters > 0} companyColors={companyColors} hrefOf={hrefOf} onOpen={onOpen} />
+      <RequestsPhoneList requests={requests} flows={flows} searching={searching} filtering={activeFilters > 0} companyColors={companyColors} hrefOf={hrefOf} onOpen={onOpen} taskProgress={taskProgress} />
 
       {requests.length === 0 && !loadError && (
         <div className={shared.empty}>

@@ -50,6 +50,22 @@ El puente de hilos tiene sus propias variables (`HILOS_*`), que viven en el `.en
 
 Las reacciones y los stickers no necesitan variables, pero sí el SQL `prisma/manual/2026-10-20-chat-reacciones-stickers-{PRUEBAS,PROD}.sql`. Sin ese SQL el chat funciona igual y estas funciones responden «aún no están habilitadas».
 
+## Conversaciones entre agentes (2026-12-30)
+
+Todo está apagado si falta `AGENT_TALKS` o `AGENT_TALKS_PROTECTED`. Requiere el SQL `prisma/manual/2026-12-30-agent-talks-TEST.sql`.
+
+- `AGENT_TALKS`: `on` enciende la función.
+- `AGENT_TALKS_PROTECTED`: códigos de los agentes que nadie puede consultar, separados por comas. `none` indica que no hay ninguno.
+- `AGENT_TALKS_GENERAL`: códigos de los agentes que pueden tener un permiso para preguntar a todos. Sin la variable, ninguno.
+- `AGENT_TALKS_PEOPLE`: ids de los usuarios que pueden usar la función. Sin la variable, nadie.
+- `AGENT_TALKS_TEXT_READERS`: ids de los administradores que leen los textos en la auditoría. Máximo dos. Sin la variable, o con más de dos, nadie.
+- `AGENT_TALKS_TEXT_DAYS` (90), `AGENT_TALKS_CARD_HOURS` (24) y `AGENT_TALKS_TIMEOUT_SECONDS` (180): retención de los textos, vigencia de la autorización y plazo para responder. Máximos: 90 días, 24 horas y 240 segundos.
+- `AGENT_TALKS_GENERAL_PER_MESSAGE` (10): preguntas por mensaje de una persona cuando el agente tiene permiso para preguntar a todos. Entre 3 y 20. Con otro permiso el límite es 3. Los límites diarios se conservan.
+- `AGENT_TALKS_REPORTS`: agentes que reciben reportes y quién puede reportarles, por id de usuario. Formato `codigo:id1,id2;otro:id3`. Sin la variable, ninguno.
+- `AGENT_TALKS_REPORTS_PER_DAY` (10), `AGENT_TALKS_REPORT_LENGTH` (2000) y `AGENT_TALKS_REPORT_HOUR` (17): reportes por persona y día, caracteres por reporte y hora de Bogotá del resumen diario. Un reporte urgente se avisa de inmediato.
+
+El planificador borra cada hora los textos vencidos, también con la función apagada.
+
 ## Otros
 
 - `FARMADOSIS_COMPANY_ID`

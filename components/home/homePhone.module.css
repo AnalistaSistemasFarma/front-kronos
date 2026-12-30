@@ -73,3 +73,95 @@
     visibility: hidden;
   }
 }
+
+/* ---------- Blocks, quick accesses and modules (2026-12-30) ---------- */
+
+/* Every section sits in its own block, so «pendiente», «accesos rápidos» and «módulos» do not run together. */
+.block {
+  padding: 4px 14px;
+  border: 1px solid var(--app-border, var(--border-subtle));
+  border-radius: 18px;
+  background: var(--app-surface, #fff);
+}
+
+.section + .section {
+  margin-top: 14px;
+}
+
+/* Quick accesses: two square tiles per row. */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 108px;
+  padding: 12px;
+  border: 1px solid var(--app-border, var(--border-subtle));
+  border-radius: 18px;
+  background: var(--app-surface, #fff);
+  color: inherit;
+  text-align: left;
+}
+
+.tile:active {
+  background-color: color-mix(in srgb, var(--app-text, #000) 6%, var(--app-surface, #fff));
+}
+
+.tile:focus-visible {
+  outline: 2px solid var(--phone-accent);
+  outline-offset: 2px;
+}
+
+.tileIcon,
+.moduleIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--phone-accent);
+  background: color-mix(in srgb, var(--phone-accent) 12%, transparent);
+}
+
+.tileIcon {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+}
+
+.tileName {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: var(--phone-fs-name);
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.tileModule {
+  margin-top: auto;
+  color: var(--app-text-muted, var(--foreground));
+  font-size: var(--phone-fs-meta);
+}
+
+/* Modules: icon, name and «N accesos», one line each, separated by a thin rule. */
+.moduleIcon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+
+.modules.modules > section + section {
+  margin-top: 0;
+  border-top: 1px solid var(--app-border, var(--border-subtle));
+}
+
+.modules > section {
+  padding: 2px 0;
+}

@@ -108,6 +108,26 @@ export async function GET(req) {
       WHERE trg.id_request_general = @id AND tpc.is_authorization = 1
     `;
 
+    const followUpQuery = `
+      SELECT 'source' AS kind, s.id, s.consecutive, s.subject_request, s.status_req, pc.process
+      FROM requests_general rg
+      INNER JOIN requests_general s ON s.id = rg.id_source_request
+      LEFT JOIN process_category_request_general pcrg ON pcrg.id_request_general = s.id
+      LEFT JOIN process_category pc ON pc.id = pcrg.id_process_category
+      WHERE rg.id = @id
+      UNION ALL
+      SELECT 'generated' AS kind, f.id, f.consecutive, f.subject_request, f.status_req, pc.process
+      FROM requests_general f
+      LEFT JOIN process_category_request_general pcrg ON pcrg.id_request_general = f.id
+      LEFT JOIN process_category pc ON pc.id = pcrg.id_process_category
+      WHERE f.id_source_request = @id;
+
+      SELECT TOP 1 pc.allows_follow_up_schedule
+      FROM process_category_request_general pcrg
+      INNER JOIN process_category pc ON pc.id = pcrg.id_process_category
+      WHERE pcrg.id_request_general = @id;
+    `;
+
     const loaded = await withMssqlPool(async (pool) => {
       // Pharmacovigilance reports carry health data: only the module subprocess or whoever handles them.
       if (!(await canOpenRequestOutsideModule(pool, session.user.email, Number(id)))) return null;
@@ -116,13 +136,27 @@ export async function GET(req) {
         pool.request().input('id', sql.Int, Number(id)).query(originQuery),
         pool.request().input('id', sql.Int, Number(id)).query(derivedQuery),
         pool.request().input('id', sql.Int, Number(id)).query(authorizationQuery),
+        pool
+          .request()
+          .input('id', sql.Int, Number(id))
+          .query(followUpQuery)
+          .catch((err) => {
+            console.error('Follow-up data unavailable for request', id, err.message);
+            return null;
+          }),
       ]);
     });
 
     if (!loaded) {
       return NextResponse.json({ error: 'Solicitud no encontrada' }, { status: 404 });
     }
-    const [result, originResult, derivedResult, authorizationResult] = loaded;
+    const [result, originResult, derivedResult, authorizationResult, followUpResult] = loaded;
+    const followUpRows = followUpResult?.recordsets?.[0] ?? [];
+    const sourceRequest = followUpRows.find((row) => row.kind === 'source') ?? null;
+    const followUpRequests = followUpRows.filter((row) => row.kind === 'generated');
+    const allowsFollowUpSchedule = Boolean(
+      followUpResult?.recordsets?.[1]?.[0]?.allows_follow_up_schedule
+    );
 
     if (result.recordset.length === 0) {
       return NextResponse.json({ error: 'Solicitud no encontrada' }, { status: 404 });
@@ -137,6 +171,9 @@ export async function GET(req) {
         isMyOpenAuthorization: authorizationResult.recordset.some((task) =>
           isOwnOpenAuthorization(task, session.user.id)
         ),
+        sourceRequest,
+        followUpRequests,
+        allows_follow_up_schedule: allowsFollowUpSchedule,
       },
       { status: 200 }
     );

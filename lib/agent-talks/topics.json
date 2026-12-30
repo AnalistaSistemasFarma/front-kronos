@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "topics": [
+  { "id": "projects", "label": "Proyectos", "function": "projects.read" },
+  { "id": "requests", "label": "Solicitudes y casos", "function": "synerlink.read" },
+  { "id": "purchases", "label": "Compras", "function": "sap.read", "entities": ["PurchaseRequests", "PurchaseQuotations", "PurchaseOrders", "PurchaseDeliveryNotes", "PurchaseReturns", "PurchaseInvoices"] },
+  { "id": "sales", "label": "Ventas", "function": "sap.read", "entities": ["Quotations", "Orders", "DeliveryNotes", "Returns"] },
+  { "id": "inventory", "label": "Inventarios", "function": "sap.read", "entities": ["Items", "Warehouses", "BatchNumberDetails", "StockTransfers", "InventoryTransferRequests", "InventoryGenEntries", "InventoryGenExits"] },
+  { "id": "receivables", "label": "Cartera", "function": "sap.read", "entities": ["Invoices", "CreditNotes", "IncomingPayments"] },
+  { "id": "treasury", "label": "Tesorería", "function": "sapsend.read" },
+  { "id": "quality_documents", "label": "Documentos de calidad", "function": "synerlink.documents" },
+  { "id": "sharepoint_files", "label": "Archivos de SharePoint", "function": "sharepoint.read" }
+ ]
+}

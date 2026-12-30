@@ -1,0 +1,186 @@
+import { createHash } from 'node:crypto';
+import catalog from '../agent-access/function-catalog.json';
+import { CLOSED_AREAS } from '../agent-controls/link-rules';
+import source from './topics.json';
+
+/** Who can ask whom, and about what. Pure rules: no database and no clock of their own. */
+
+export interface Topic {
+  id: string;
+  label: string;
+  function: string;
+  /** Record types of SAP. The agent that answers can open only these. */
+  entities?: string[];
+  byCompany: boolean;
+}
+
+/** Topics point to functions of the shared catalog. They never add a function. */
+export const TOPICS: readonly Topic[] = source.topics.map((topic) => {
+  const fn = catalog.functions.find((f) => f.id === topic.function) as { by_company?: boolean } | undefined;
+  return { ...topic, byCompany: Boolean(fn?.by_company) };
+});
+/** Every topic at once. Only a permission for all topics can use it. */
+export const ANY_TOPIC = 'any';
+export const topicLabel = (id: string): string => (id === ANY_TOPIC ? 'Todos los temas' : TOPICS.find((t) => t.id === id)?.label ?? 'Tema no permitido');
+export const CLOSED_TOPICS = CLOSED_AREAS;
+
+export const MAX_QUESTION = 4000;
+export const MAX_ANSWER = 12000;
+export const MAX_PER_MESSAGE = 3;
+export const MAX_QUESTIONS_PER_CARD = 10;
+export const MAX_OPEN_CARDS = 20;
+export const DEFAULT_PER_DAY = 20;
+export const MAX_PER_DAY = 1000;
+export const MAX_DAYS = 366;
+
+/** A topic and its companies. null: every company. They stay together, so a new topic never widens the companies of another one. */
+export interface TopicGrant {
+  topic: string;
+  companies: string[] | null;
+}
+
+export interface Permission {
+  /** null: every agent, also the ones that arrive later. */
+  idTo: number | null;
+  blocked: boolean;
+  allTopics: boolean;
+  topics: TopicGrant[];
+  maxPerDay: number;
+  /** null: no end. */
+  endsAt: string | null;
+}
+
+/**
+ * What happens to a pair that no administrator has configured. 'card': the operator of the agent that answers decides.
+ * 'blocked': refused without a card. This is the only place to change it.
+ */
+export const UNCONFIGURED_PAIR: 'card' | 'blocked' = 'card';
+
+export type Route = 'direct' | 'card' | 'blocked' | 'topic';
+
+const live = (p: Permission | null, now: Date): p is Permission => p !== null && !p.blocked && (p.endsAt === null || new Date(p.endsAt) > now);
+
+function allows(p: Permission, topic: string, company: string | null): boolean {
+  if (p.allTopics) return true;
+  return p.topics.some((g) => g.topic === topic && (g.companies === null || (company !== null && g.companies.includes(company))));
+}
+
+/**
+ * The approval card appears only when the agent that asks has no permission. A block wins over everything. `topic`: nobody can
+ * authorize it, so there is no card.
+ */
+export function routeOf(general: Permission | null, pair: Permission | null, topic: string, company: string | null, now: Date): Route {
+  if (pair?.blocked || general?.blocked) return 'blocked';
+  if (topic === ANY_TOPIC) return live(general, now) && general.allTopics ? 'direct' : live(pair, now) && pair.allTopics ? 'direct' : 'topic';
+  const known = TOPICS.find((t) => t.id === topic);
+  if (!known) return 'topic';
+  if ((live(general, now) && allows(general, topic, company)) || (live(pair, now) && allows(pair, topic, company))) return 'direct';
+  return pair === null ? UNCONFIGURED_PAIR : 'card';
+}
+
+/** A general permission counts only for the agents of the setting. A general block always counts. */
+export const generalFor = (general: Permission | null, from: string, allowed: string[]): Permission | null =>
+  general === null || general.blocked || allowed.includes(from.toLowerCase()) ? general : null;
+
+export interface DayLimit {
+  perDay: number;
+  /** All the questions of the agent, or the ones of this pair. */
+  scope: 'agent' | 'pair';
+}
+
+/** Every daily limit that counts: the one of the permission that lets the question pass, and always the one of the pair. */
+export function limitsOf(general: Permission | null, pair: Permission | null, topic: string, company: string | null, now: Date): DayLimit[] {
+  const ofPair: DayLimit | null = live(pair, now) ? { perDay: pair.maxPerDay, scope: 'pair' } : null;
+  const byGeneral = live(general, now) && (topic === ANY_TOPIC ? general.allTopics : allows(general, topic, company));
+  if (byGeneral) return [{ perDay: general.maxPerDay, scope: 'agent' }, ...(ofPair ? [ofPair] : [])];
+  return [ofPair ?? { perDay: DEFAULT_PER_DAY, scope: 'pair' }];
+}
+
+export interface Ask {
+  to: string;
+  topic: string;
+  company: string | null;
+  question: string;
+  idConversation: number;
+  idMessage: number;
+  key: string;
+}
+
+const TOPIC_SHAPE = /^[a-z][a-z_]{1,39}$/;
+
+export function validateAsk(body: Record<string, unknown> | null, companies: string[]): { value: Ask } | { error: string } {
+  const to = String(body?.to ?? '').trim();
+  const question = typeof body?.question === 'string' ? body.question.trim() : '';
+  const topic = String(body?.topic ?? '').trim();
+  const company = body?.company ? String(body.company).trim() : null;
+  const key = String(body?.idempotencyKey ?? '');
+  const idConversation = Number(body?.idConversation);
+  const idMessage = Number(body?.idMessage);
+  if (!to || to.length > 60) return { error: 'Falta el agente que responde.' };
+  if (!question) return { error: 'Falta la pregunta.' };
+  if (question.length > MAX_QUESTION) return { error: `La pregunta pasa de ${MAX_QUESTION} caracteres.` };
+  if (!TOPIC_SHAPE.test(topic)) return { error: 'Falta el tema.' };
+  if (company !== null && !companies.includes(company)) return { error: 'Esa empresa no existe.' };
+  if (TOPICS.find((t) => t.id === topic)?.byCompany && company === null) return { error: 'Ese tema necesita una empresa.' };
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(key)) return { error: 'Falta la clave de la solicitud.' };
+  if (![idConversation, idMessage].every((n) => Number.isInteger(n) && n > 0)) return { error: 'Falta el mensaje que se atiende.' };
+  return { value: { to, topic, company, question, idConversation, idMessage, key } };
+}
+
+const sha = (value: unknown) => createHash('sha256').update(JSON.stringify(value), 'utf8').digest('hex');
+
+export const questionHash = (a: Pick<Ask, 'to' | 'topic' | 'company' | 'question'>) => sha([a.to.toLowerCase(), a.topic, a.company, a.question]);
+
+/** The decision of a card covers exactly the questions that the operator saw. */
+export const cardHash = (idCard: number, questions: Array<{ id: number; hash: string }>) =>
+  sha([idCard, [...questions].sort((a, b) => a.id - b.id).map((q) => [q.id, q.hash])]);
+
+export type Choice = 'once' | 'always' | 'no';
+export const isChoice = (value: unknown): value is Choice => value === 'once' || value === 'always' || value === 'no';
+
+/** "Always" adds one topic for one company. An ended permission starts again with only this topic: its old topics do not return. */
+export function withTopic(pair: Permission | null, topic: string, company: string | null, now: Date): Omit<Permission, 'idTo'> {
+  const base = live(pair, now) ? pair : null;
+  const grants = base?.topics ?? [];
+  const old = grants.find((g) => g.topic === topic);
+  const companies = old?.companies === null || company === null ? null : [...new Set([...(old?.companies ?? []), company])];
+  return {
+    blocked: false, allTopics: base?.allTopics ?? false, topics: [...grants.filter((g) => g.topic !== topic), { topic, companies }],
+    maxPerDay: base?.maxPerDay ?? DEFAULT_PER_DAY, endsAt: base ? base.endsAt : new Date(now.getTime() + 365 * 86_400_000).toISOString(),
+  };
+}
+
+export interface PermissionInput extends Omit<Permission, 'idTo'> {
+  from: string;
+  /** null: every agent. */
+  to: string | null;
+}
+
+export function validatePermission(body: Record<string, unknown>, agents: string[], guarded: string[], general: string[], companies: string[], now: Date): { value: PermissionInput } | { error: string } {
+  const from = agents.find((a) => a === body.from);
+  const to = body.to === null ? null : agents.find((a) => a === body.to);
+  if (!from) return { error: 'Escoja el agente que pregunta.' };
+  if (to === undefined) return { error: 'Escoja el agente que responde.' };
+  if (from === to) return { error: 'Un agente no puede preguntarse a sí mismo.' };
+  if (to !== null && guarded.includes(to.toLowerCase())) return { error: 'Ese agente no recibe preguntas de otros agentes.' };
+  const blocked = body.blocked === true;
+  const allTopics = body.allTopics === true;
+  if (to === null && !blocked && !general.includes(from.toLowerCase())) return { error: 'Ese agente no puede tener un permiso para todos los agentes.' };
+  // One pair must name its topics. "All topics" is only for the general permission.
+  if (allTopics && to !== null) return { error: 'Escoja los temas permitidos.' };
+  const topics: TopicGrant[] = [];
+  for (const raw of Array.isArray(body.topics) ? (body.topics as unknown[]) : []) {
+    const grant = (raw ?? {}) as Record<string, unknown>;
+    const topic = TOPICS.find((t) => t.id === grant.topic);
+    if (!topic || topics.some((g) => g.topic === topic.id)) return { error: 'Ese tema no existe o está repetido.' };
+    const chosen = grant.companies === null ? null : Array.isArray(grant.companies) ? [...new Set(grant.companies.map(String))] : [];
+    if (topic.byCompany && chosen !== null && (chosen.length === 0 || chosen.some((c) => !companies.includes(c)))) return { error: 'Escoja una empresa válida para cada tema.' };
+    topics.push({ topic: topic.id, companies: topic.byCompany ? chosen : null });
+  }
+  const maxPerDay = Number(body.maxPerDay ?? DEFAULT_PER_DAY);
+  if (!Number.isInteger(maxPerDay) || maxPerDay < 1 || maxPerDay > MAX_PER_DAY) return { error: `El límite diario va de 1 a ${MAX_PER_DAY}.` };
+  const end = body.endsAt ? new Date(String(body.endsAt)) : null;
+  if (end && !(end > now && end.getTime() - now.getTime() <= MAX_DAYS * 86_400_000)) return { error: 'La fecha de vencimiento no es válida.' };
+  if (!end && to !== null && !blocked) return { error: 'Falta la fecha de vencimiento.' };
+  return { value: { from, to, blocked, allTopics, topics: allTopics ? [] : topics, maxPerDay, endsAt: end?.toISOString() ?? null } };
+}

@@ -42,7 +42,8 @@ import { PROYECTOS_TOOLS_LECTURA, PROYECTOS_TOOLS_PROPUESTA, registerProyectosTo
 import { SGC_TOOLS, registerSgcTools } from './sgcDocumentos.js';
 import { DASHBOARD_TOOLS, registerDashboardTools } from './dashboards.js';
 import { registerProjectAdminTools } from './projectAdmin.js';
-import { PROJECT_ADMIN_CODES } from '../auth.js';
+import { registerAgentImageTool } from './agentImage.js';
+import { AGENT_IMAGE_TOOL, PROJECT_ADMIN_CODES } from '../auth.js';
 import {
   gateAuditTag,
   participantRequestSql,
@@ -548,6 +549,8 @@ export const TOOL_CAPABILITIES = {
    * proyecto_aplicar_cambios (not a tool). Default grant to keys with agentCode. Not counted in totalTools.
    */
   projectAdmin: [...PROJECT_ADMIN_CODES],
+  /** The agent changes its own profile image (2026-12-30, src/tools/agentImage.ts). Default grant to keys with agentCode. Not counted. */
+  agentImage: [AGENT_IMAGE_TOOL],
   /** Read-only approval check for other connectors (2026-12-23, src/tools/chatApproval.ts). File keys that list it. Not counted. */
   chatApproval: [...CHAT_APPROVAL_TOOLS],
   /**
@@ -613,6 +616,8 @@ export function registerTools(rawServer: McpServer, ctx: ToolContext): void {
 
   // Project administration with preview + confirmation (src/tools/projectAdmin.ts): default grant to agent keys.
   registerProjectAdminTools(server, { scope: ctx.scope, audit: ctx.audit });
+  // The agent's own profile image (src/tools/agentImage.ts): default grant to agent keys.
+  registerAgentImageTool(server, { scope: ctx.scope, audit: ctx.audit });
   // Attendance (src/tools/attendance.ts): live CronoSeg reads, only keys that list the tools explicitly.
   registerAttendanceTools(server, {
     scope: ctx.scope,

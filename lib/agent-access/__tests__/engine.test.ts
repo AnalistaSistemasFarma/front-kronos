@@ -20,7 +20,7 @@ const now = new Date(contract.now);
 describe('access contract', () => {
   it('is the same file and the same catalog that the agents test', () => {
     expect(hash(read('access-contract.json'))).toBe('444054959cbd5380e26d01da2d8f396e69bbdd96af139936716b3822774af40e');
-    expect(hash(read('../function-catalog.json'))).toBe('10109afc3eda7010165d86bb27b875843e40b8ca8fea329cd9c8a25dcbaafbc1');
+    expect(hash(read('../function-catalog.json'))).toBe('978e68bab106b63280da1895c74357ebe2e495d89edede725d6924ca5111cb91');
   });
 
   it.each(contract.cases)('$agent $function $company $person → $effect ($origin)', (c) => {
@@ -30,6 +30,7 @@ describe('access contract', () => {
   it('classifies a technical name and leaves an unknown one without function', () => {
     expect(classify('mcp__sapbo-olp__sap_query')).toEqual({ fn: 'sap.read', company: 'OLP' });
     expect(classify('Bash')).toEqual({ fn: 'system.shell', company: null });
+    expect(classify('mcp__kronos-synerlink__agent_profile_image')).toEqual({ fn: 'agents.own-image', company: null });
     expect(classify('mcp__new__thing')).toEqual({ fn: null, company: null });
   });
 });

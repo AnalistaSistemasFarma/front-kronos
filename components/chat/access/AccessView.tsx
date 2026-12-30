@@ -15,7 +15,7 @@ import { enforcement, type AccessData } from './types';
 const options = (values: Record<string, string>) => Object.entries(values).map(([value, label]) => ({ value, label }));
 
 /** «Permisos de todos los agentes»: one catalog, rules at five levels, and what each agent really obeys. */
-export default function AccessView() {
+export default function AccessView({ talks = false }: { talks?: boolean }) {
   const [data, setData] = useState<AccessData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -52,9 +52,16 @@ export default function AccessView() {
               Permisos de todos los agentes
             </Title>
           </Group>
-          <Anchor component={Link} href='/process/chat/controls' size='sm'>
-            Controles de un agente
-          </Anchor>
+          <Group gap='md'>
+            {talks && (
+              <Anchor component={Link} href='/process/chat/controls/talks' size='sm'>
+                Conversaciones entre agentes
+              </Anchor>
+            )}
+            <Anchor component={Link} href='/process/chat/controls' size='sm'>
+              Controles de un agente
+            </Anchor>
+          </Group>
         </Group>
         {error && (
           <Alert color='red' variant='light' data-testid='access-error'>
