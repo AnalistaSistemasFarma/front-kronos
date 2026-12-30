@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** A fake driver: each query gets the first script whose text it contains. It proves the decisions, not the behavior of the database. */
-const db = vi.hoisted(() => ({ scripts: [] as Array<[string, unknown]>, log: [] as Array<{ text: string; input: Record<string, unknown> }>, commits: 0, rollbacks: 0, affected: (_text: string) => 1 }));
+const db = vi.hoisted(() => ({ scripts: [] as Array<[string, unknown]>, log: [] as Array<{ text: string; input: Record<string, unknown> }>, commits: 0, rollbacks: 0, affected: (_text: string): number => 1 }));
 vi.mock('../../mssqlPool', () => {
   class Request {
     values: Record<string, unknown> = {};

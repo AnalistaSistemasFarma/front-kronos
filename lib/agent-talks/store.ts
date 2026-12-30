@@ -158,8 +158,8 @@ export async function findAgent(code: string): Promise<AgentRef | null> {
   });
 }
 
-export async function activeAgents(): Promise<AgentRef[]> {
-  return run(async (request) => (await request().query<AgentRef>('SELECT id_agent AS id, code, display_name AS name FROM dbo.agent WHERE is_active = 1 ORDER BY display_name;')).recordset);
+export async function activeAgents(): Promise<Array<AgentRef & { avatarUrl: string | null; avatarAt: Date | null }>> {
+  return run(async (request) => (await request().query('SELECT id_agent AS id, code, display_name AS name, avatar_url AS avatarUrl, avatar_updated_at AS avatarAt FROM dbo.agent WHERE is_active = 1 ORDER BY display_name;')).recordset);
 }
 
 /** The active person that answers for the agent. Null: nobody can decide, so there is no card. */
