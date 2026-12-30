@@ -34,6 +34,25 @@ describe('requestMayCelebrate', () => {
     expect(await answer).toBe(false);
   });
 
+  it('cancels the query that is late, and does not start it when the connection is the late one', async () => {
+    const request = { input: vi.fn().mockReturnThis(), query: vi.fn(() => new Promise(() => undefined)), cancel: vi.fn() };
+    m.pool.mockImplementation((work: (pool: unknown) => unknown) => work({ request: () => request }));
+    const answer = requestMayCelebrate(5, 12);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(await answer).toBe(false);
+    expect(request.cancel).toHaveBeenCalledTimes(1);
+
+    request.query.mockClear();
+    m.pool.mockImplementation(async (work: (pool: unknown) => unknown) => {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      return work({ request: () => request });
+    });
+    const late = requestMayCelebrate(5, 12);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(await late).toBe(false);
+    expect(request.query).not.toHaveBeenCalled();
+  });
+
   it('a failure means no', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     m.pool.mockRejectedValue(new Error('down'));

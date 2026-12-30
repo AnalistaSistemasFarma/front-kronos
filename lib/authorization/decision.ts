@@ -1,3 +1,4 @@
+import { ASKS_CELEBRATION } from '../ui/celebration';
 import { isFirmaAuthorizationItem, isOrionReviewResolution } from '../orion/signerAuthMarkers';
 
 /** Decision on an authorization: one call for «Autorizaciones» and for the detail of a request on phones (2026-12-28). */
@@ -18,7 +19,7 @@ export async function saveAuthorizationDecision(decision: {
   try {
     const response = await fetch('/api/requests-general/update-activities', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...ASKS_CELEBRATION },
       body: JSON.stringify({ id: decision.taskId, id_status: decision.status, id_assigned: decision.userId, resolution: decision.resolution }),
     });
     const data = await response.json().catch(() => ({}));

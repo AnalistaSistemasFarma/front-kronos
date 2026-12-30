@@ -17,6 +17,7 @@ import {
 } from '../../../../lib/requests-general/returnedTasks.js';
 import { authorizeRequestAction } from '../../../../lib/requests-general/requestActor';
 import { requestMayCelebrate } from '../../../../lib/workflow/celebrationMarker';
+import { asksCelebration } from '../../../../lib/ui/celebration';
 
 export async function POST(req) {
   try {
@@ -83,9 +84,6 @@ export async function POST(req) {
         );
       }
     }
-
-    // Before the change: the category may move in this same call, and both processes count.
-    const celebrate = Number(status) === 2 && (await requestMayCelebrate(id, process_category));
 
     const { prevRow } = await withMssqlPool(async (pool) => {
       const transaction = new sql.Transaction(pool);
@@ -206,6 +204,15 @@ export async function POST(req) {
         );
       }
     }
+
+    // The close is already saved: this read only decides the emojis. The process may have moved in this same call,
+    // so the one it had before counts too; when that one is not known there is no celebration.
+    const originalProcess = actor.processCategoryId;
+    const celebrate =
+      asksCelebration(req) &&
+      Number(status) === 2 &&
+      Boolean(originalProcess) &&
+      (await requestMayCelebrate(id, originalProcess));
 
     return new Response(
       JSON.stringify({

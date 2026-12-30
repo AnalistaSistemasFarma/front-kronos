@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CELEBRATION_LEVELS, DEFAULT_CELEBRATION, celebrates, firstEmoji, normalizeCelebration, withEmoji } from './celebration';
-import { CELEBRATION_EMOJIS, findEmojis } from './celebrationEmojis';
+import { CELEBRATION_EMOJIS, emojiName, findEmojis } from './celebrationEmojis';
 import { PREF_CELEBRATION, isAllowedPrefKey, normalizePrefValue } from './preferences';
 
 describe('celebrations', () => {
@@ -46,6 +46,8 @@ describe('celebrations', () => {
     const emojis = CELEBRATION_EMOJIS.map(([emoji]) => emoji);
     expect(emojis.filter((emoji) => firstEmoji(emoji) !== emoji)).toEqual([]);
     expect(new Set(emojis).size).toBe(emojis.length);
+    const names = CELEBRATION_EMOJIS.map(([, words]) => emojiName(words));
+    expect(names.filter((name, i) => names.indexOf(name) !== i)).toEqual([]);
     expect(findEmojis('CORAZON').length).toBe(5);
     expect(findEmojis('zzz')).toEqual([]);
   });

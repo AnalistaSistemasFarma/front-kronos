@@ -52,9 +52,11 @@ vi.mock('../../../../lib/brand/config', () => ({ brandName: () => 'SynerLink' })
 
 import { POST as updatePOST } from '../update-request/route';
 import { POST as notesPOST } from '../notes/route';
+import { ASKS_CELEBRATION } from '../../../../lib/ui/celebration';
 import { closeRequestGeneral } from '../../../../lib/workflow/closeRequestGeneral.js';
 
-const post = (body: unknown) => new Request('http://x/api', { method: 'POST', body: JSON.stringify(body) });
+const post = (body: unknown, headers: Record<string, string> = {}) =>
+  new Request('http://x/api', { method: 'POST', headers, body: JSON.stringify(body) });
 const written = (name: string) => m.inputs.filter(([n]) => n === name).map(([, v]) => v);
 
 beforeEach(() => {
@@ -92,36 +94,54 @@ describe('POST update-request', () => {
 });
 
 describe('POST update-request: emojis', () => {
-  const closing = async (marks: unknown[] | Error, status = 2) => {
+  const NORMAL = { sgc_templates_only: false };
+  const readsMark = () => m.query.mock.calls.some(([text]) => /sgc_templates_only/.test(text));
+  /** `marks` are the ones of the processes that the read finds: the linked ones and the original one. */
+  const closing = async (marks: unknown[] | Error, { status = 2, asks = true } = {}) => {
+    m.query.mockClear();
     const base = m.query.getMockImplementation()!;
     m.query.mockImplementation(async (text: string) => {
       if (!/sgc_templates_only/.test(text)) return base(text);
+      expect(m.commit).toHaveBeenCalledTimes(1);
       if (marks instanceof Error) throw marks;
       return { recordset: marks };
     });
-    const res = await updatePOST(post({ id: 5, status, process_category: 12, resolucion: 'ok' }));
+    m.commit.mockClear();
+    const res = await updatePOST(post({ id: 5, status, process_category: 12, resolucion: 'ok' }, asks ? ASKS_CELEBRATION : {}));
     expect(res.status).toBe(200);
+    expect(m.commit).toHaveBeenCalledTimes(1);
     return (await res.json()).celebrate;
   };
 
-  it('says yes for a normal request and no for one of the SGC', async () => {
-    expect(await closing([{ sgc_templates_only: false }])).toBe(true);
-    expect(written('id_process')).toEqual([12]);
-    expect(await closing([{ sgc_templates_only: false }, { sgc_templates_only: true }])).toBe(false);
+  beforeEach(() => m.authorize.mockResolvedValue({ ok: true, userId: 'session-user', processCategoryId: 40 }));
+
+  it('reads the mark after the commit, with the process that the request had before', async () => {
+    expect(await closing([NORMAL])).toBe(true);
+    expect(written('id_process')).toEqual([40]);
   });
 
-  it('says no when the mark is unknown, and the close is saved', async () => {
+  it('a request that leaves the SGC in the same close is not celebrated', async () => {
+    expect(await closing([NORMAL, { sgc_templates_only: true }])).toBe(false);
+  });
+
+  it('says no when the mark is unknown or the read fails, and the close is saved', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     for (const marks of [[], [{ sgc_templates_only: null }], new Error("Invalid column name 'sgc_templates_only'")]) {
-      m.commit.mockClear();
       expect(await closing(marks)).toBe(false);
-      expect(m.commit).toHaveBeenCalledTimes(1);
     }
   });
 
-  it('does not ask when the request is cancelled or returned', async () => {
-    for (const status of [3, 7]) expect(await closing([{ sgc_templates_only: false }], status)).toBe(false);
-    expect(m.query.mock.calls.some(([text]) => /sgc_templates_only/.test(text))).toBe(false);
+  it('does not read when the original process is not known', async () => {
+    m.authorize.mockResolvedValue({ ok: true, userId: 'session-user', processCategoryId: null });
+    expect(await closing([NORMAL])).toBe(false);
+    expect(readsMark()).toBe(false);
+  });
+
+  it('does not read when the request is cancelled or returned, nor for a page that does not ask', async () => {
+    for (const options of [{ status: 3 }, { status: 7 }, { asks: false }]) {
+      expect(await closing([NORMAL], options)).toBe(false);
+      expect(readsMark()).toBe(false);
+    }
   });
 });
 

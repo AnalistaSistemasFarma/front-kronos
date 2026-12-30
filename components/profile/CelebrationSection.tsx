@@ -16,7 +16,7 @@ import {
   type CelebrationLevel,
   type CelebrationPrefs,
 } from '../../lib/ui/celebration';
-import { findEmojis } from '../../lib/ui/celebrationEmojis';
+import { emojiName, findEmojis } from '../../lib/ui/celebrationEmojis';
 import { PREF_CELEBRATION } from '../../lib/ui/preferences';
 import { useUiPreference } from '../ui/useUiPreference';
 import styles from './celebrationSection.module.css';
@@ -142,7 +142,7 @@ export default function CelebrationSection() {
                   {found.length > 0 ? (
                     <div className={styles.grid} role='group' aria-label='Emojis'>
                       {found.map(([emoji, words]) => (
-                        <UnstyledButton key={emoji} aria-label={words} onClick={() => changeEmojis(withEmoji(prefs.emojis, place, emoji))}>
+                        <UnstyledButton key={emoji} aria-label={emojiName(words)} onClick={() => changeEmojis(withEmoji(prefs.emojis, place, emoji))}>
                           {emoji}
                         </UnstyledButton>
                       ))}

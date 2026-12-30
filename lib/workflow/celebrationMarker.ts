@@ -18,9 +18,12 @@ export async function requestMayCelebrate(requestId: unknown, processId?: unknow
   const id = Number(requestId);
   if (!Number.isInteger(id) || id <= 0) return false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let query: sql.Request | undefined;
+  let gaveUp = false;
   const read = withMssqlPool(async (pool) => {
-    const { recordset } = await pool
-      .request()
+    if (gaveUp) return false;
+    query = pool.request();
+    const { recordset } = await query
       .input('id_request', sql.Int, id)
       .input('id_process', sql.Int, Number(processId) || null)
       .query<ProcessMark>(`
@@ -38,7 +41,11 @@ export async function requestMayCelebrate(requestId: unknown, processId?: unknow
     return false;
   });
   const late = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => resolve(false), MAX_WAIT_MS);
+    timer = setTimeout(() => {
+      gaveUp = true;
+      resolve(false);
+      query?.cancel();
+    }, MAX_WAIT_MS);
   });
   try {
     return await Promise.race([read, late]);

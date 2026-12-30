@@ -104,6 +104,51 @@ test.describe('computer', () => {
     await never(page);
   });
 
+  test('a group is celebrated once, and not when one of them fails', async ({ page }) => {
+    for (const fails of [false, true]) {
+      await openDetail(page, 'board', { ...PAYMENT, group: true });
+      await page.route('**/update-activities', (r) =>
+        fails && r.request().postDataJSON().id === 904 ? r.fulfill({ status: 409, json: { error: 'Ya fue decidida.' } }) : r.fallback()
+      );
+      await page.getByRole('row').getByLabel('Seleccionar todo').check();
+      await page.getByRole('region', { name: 'Acciones masivas' }).getByRole('button', { name: /^Autorizar/ }).click();
+      await page.getByRole('dialog', { name: 'Confirmar autorización' }).getByRole('button', { name: /^Autorizar/ }).click();
+      if (fails) {
+        await expect(page.getByText('Se autorizaron 1 y 1 no pudieron procesarse.')).toBeVisible();
+        await never(page);
+      } else {
+        await expect(page.getByText('Solicitudes autorizadas')).toBeVisible();
+        await expect.poll(() => bursts(page)).toBe(1);
+      }
+    }
+  });
+
+  test('an invoice is celebrated; one that the server refuses is not', async ({ page }) => {
+    const invoice = { companyId: 3, docEntry: 700, company: 'Nativa Pharma', cardName: 'Aseo Total', cardCode: 'P1', invoiceNumber: 'F-9', total: 1000, currency: '$', createdAt: '2026-12-22T08:10:00.000Z', createdBy: 'Lina Prado', assignedTo: null, authorizationType: 'LIDER', state: 'P', decisionTrace: '', own: false, department: 'Compras' };
+    for (const refused of [false, true]) {
+      await openDetail(page, 'board', {});
+      await page.route('**/api/invoices/authorizations', (r) => r.fulfill({ json: { enabled: true, invoices: [invoice], unassigned: [], failedCompanies: [] } }));
+      await page.route('**/api/invoices/authorizations/decision', (r) => (refused ? r.fulfill({ status: 409, json: { error: 'Ya fue decidida.' } }) : r.fulfill({ json: { ok: true } })));
+      await page.reload();
+      await page.getByRole('row').getByLabel('Seleccionar todo').check();
+      await page.getByRole('region', { name: 'Acciones masivas' }).getByRole('button', { name: 'Autorizar' }).click();
+      await page.getByRole('dialog', { name: 'Confirmar autorización' }).getByRole('button', { name: /^Autorizar/ }).click();
+      if (refused) {
+        await expect(page.getByText('Ya fue decidida.').first()).toBeVisible();
+        await never(page);
+      } else await expect.poll(() => bursts(page)).toBe(1);
+    }
+  });
+
+  test('nothing appears when the choice of the person cannot be read', async ({ page }) => {
+    await openDetail(page, 'board', PAYMENT);
+    await page.route(PREFS, (r) => r.fulfill({ status: 503, json: { prefs: {} } }));
+    await page.reload();
+    await authorize(page);
+    await expect(page.getByText('Solicitud autorizada').first()).toBeVisible();
+    await never(page);
+  });
+
   test('a rejection is not celebrated', async ({ page }) => {
     await openDetail(page, 'board', PAYMENT);
     await page.getByRole('button', { name: 'Rechazar', exact: true }).first().click();
@@ -257,6 +302,22 @@ for (const [name, viewport] of [['computer', { width: 1280, height: 900 }], ['ph
     });
   });
 }
+
+test('the last choice is the one saved, also when the first save is slow', async ({ page }) => {
+  await openDetail(page, 'board', {});
+  const levels: string[] = [];
+  await page.route(PREFS, async (r) => {
+    if (r.request().method() === 'GET') return r.fulfill({ json: { prefs: {} } });
+    const { level } = r.request().postDataJSON().value;
+    if (level === 'high') await page.waitForTimeout(800);
+    levels.push(level);
+    return r.fulfill({ json: { ok: true } });
+  });
+  await page.goto('/profile?seccion=celebraciones');
+  await page.getByText('Muchos', { exact: true }).click();
+  await page.getByText('Normal', { exact: true }).click();
+  await expect.poll(() => levels).toEqual(['high', 'normal']);
+});
 
 test('says when the choice was not saved', async ({ page }) => {
   await openDetail(page, 'board', {});

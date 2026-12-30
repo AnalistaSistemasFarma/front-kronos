@@ -71,7 +71,7 @@ export function throwEmojis(prefs: CelebrationPrefs, origin?: DOMRect): boolean 
 
 /**
  * Celebrates an action of the person. Call it only after the server confirms it. The caller does not
- * wait for it, and a failure here never reaches the action.
+ * wait for it, and a failure here never reaches the action. If the choice of the person cannot be read, nothing appears.
  */
 export function celebrate(action: CelebrationAction): void {
   void readUiPreference(PREF_CELEBRATION)

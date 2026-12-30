@@ -1320,8 +1320,8 @@ function AuthorizationBoard() {
                         ? `Se autorizaron ${okResults.length} y ${fail} no pudieron procesarse.`
                         : 'La autorización quedó registrada correctamente.',
                     meta,
-                    // One signature, SGC item or unknown process in the group is enough to stay quiet.
-                    okResults.every((r) => r.celebrate)
+                    // One failure, signature, SGC item or unknown process in the group is enough to stay quiet.
+                    fail === 0 && okResults.every((r) => r.celebrate)
                 );
             } else {
                 setActionHud(null);

@@ -67,4 +67,12 @@ export function normalizeCelebration(value: unknown): CelebrationPrefs {
   };
 }
 
+/**
+ * A page that shows the emojis asks for the answer with this header. Without it the server does not read the mark,
+ * so callers that never celebrate (the payments board) pay nothing. A header keeps the saved data as it was.
+ */
+export const CELEBRATION_HEADER = 'x-celebration';
+export const ASKS_CELEBRATION = { [CELEBRATION_HEADER]: '1' } as const;
+export const asksCelebration = (request: { headers: Headers }): boolean => request.headers.get(CELEBRATION_HEADER) === '1';
+
 export const celebrates = (prefs: CelebrationPrefs, action: CelebrationAction): boolean => prefs.on && prefs.actions[action];
