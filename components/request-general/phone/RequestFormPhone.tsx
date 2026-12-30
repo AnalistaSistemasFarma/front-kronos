@@ -2,21 +2,37 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Loader, Modal, TextInput, Textarea, UnstyledButton } from '@mantine/core';
-import { IconAlertCircle, IconArrowLeft, IconX } from '@tabler/icons-react';
+import { IconAlertCircle, IconArrowLeft, IconCircle, IconCircleCheckFilled, IconHistory, IconX } from '@tabler/icons-react';
 import FileUpload, { type UploadedFile } from '../../ui/FileUpload';
 import { DESCRIPTION_MAX, SUBJECT_MAX, URL_MAX, formLabels, type FieldValue, type FieldValues, type FormErrors, type FormField, type RequestFormData, type RequiredFile } from '../../../lib/requests-general/requestForm';
 import type { ProcessOption } from '../../../lib/requests-general/processSearch';
+import { TABLE_FIELD_TYPE } from '../../../lib/requests-general/tableField';
+import type { ProcessPreview, ProcessSuggestion } from '../../../lib/requests-general/requestMemory';
 import RequestFieldInput, { OptionalLabel } from '../RequestFieldInput';
 import ProcessPicker from './ProcessPicker';
 import RequestCreated, { type CreatedRequest } from './RequestCreated';
 import { useVisibleArea } from './useVisibleArea';
 import css from './requestForm.module.css';
 
+/** The latest request of the person for the chosen process, offered to fill the form again. */
+export type LastRequestOffer = {
+  id: number;
+  subject: string;
+  ago: string;
+  state: 'idle' | 'loading' | 'done' | 'failed';
+};
+
 /**
- * Form that creates a request on phones (2026-12-26): what the person needs first, then only the fields of
- * that process. The state, the validation and the sending belong to the page and are those of the computer.
+ * Form that creates a request (phone 2026-12-26, computer too since 2026-12-30): what the person needs first,
+ * then only the fields of that process. The state, the validation and the sending belong to the page.
  */
 export default function RequestFormPhone({
+  desktop = false,
+  expand = false,
+  lastRequest = null,
+  onUseLast,
+  documentCounts = {},
+  describeProcess,
   opened,
   onClose,
   data,
@@ -51,6 +67,16 @@ export default function RequestFormPhone({
   created,
   onOpenCreated,
 }: {
+  /** Centered window on a computer instead of the full screen of a phone. */
+  desktop?: boolean;
+  /** Computer: the whole screen, for the forms with long tables (purchases, sales, price lists). */
+  expand?: boolean;
+  lastRequest?: LastRequestOffer | null;
+  onUseLast?: () => void;
+  /** Files chosen for each required document. */
+  documentCounts?: Record<number, number>;
+  /** What a process asks for, shown on hover before choosing it. */
+  describeProcess?: (process: ProcessOption) => Promise<ProcessPreview>;
   opened: boolean;
   onClose: () => void;
   data: RequestFormData;
@@ -60,7 +86,7 @@ export default function RequestFormPhone({
   processes: ProcessOption[];
   /** The chosen one, also when a task opened the form. */
   process: ProcessOption | null;
-  frequent: ProcessOption[];
+  frequent: ProcessSuggestion[];
   catalogLoading: boolean;
   catalogError: string | null;
   onCatalogRetry: () => void;
@@ -95,7 +121,8 @@ export default function RequestFormPhone({
   const [category, setCategory] = useState<string | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const fieldsRef = useRef<HTMLDivElement>(null);
-  useVisibleArea(opened);
+  // Only phones have a keyboard that covers the button.
+  useVisibleArea(opened && !desktop);
 
   useEffect(() => {
     if (opened) return;
@@ -129,6 +156,8 @@ export default function RequestFormPhone({
     else if (choosing || locked) onClose();
     else setChanging(true);
   };
+  /** 16 px where one types on a phone (the iPhone zooms in below that), 14 px on a computer like every other form. */
+  const inputSize = desktop ? 'sm' : 'md';
   const closes = locked || (choosing && !category && !data.process);
   const problemOf = (key: string) => (errors[key] ? { 'data-problem': true } : {});
 
@@ -136,18 +165,23 @@ export default function RequestFormPhone({
     <Modal
       opened={opened}
       onClose={onClose}
-      fullScreen
+      fullScreen={!desktop || expand}
+      // Tables with many columns need the width of the window.
+      size={desktop ? (!choosing && fields.some((f) => f.field_type === TABLE_FIELD_TYPE) ? '90vw' : 'min(1040px, 94vw)') : undefined}
+      centered={desktop}
+      radius={desktop && !expand ? 22 : undefined}
+      overlayProps={desktop ? { blur: 4 } : undefined}
       withCloseButton={false}
       padding={0}
-      transitionProps={{ duration: 0 }}
+      transitionProps={desktop ? undefined : { duration: 0 }}
       closeOnClickOutside={false}
-      classNames={{ inner: css.inner, content: css.content, body: css.modalBody }}
+      classNames={desktop ? { content: `${css.content} ${expand ? '' : css.desktopContent}`, body: css.modalBody } : { inner: css.inner, content: css.content, body: css.modalBody }}
       aria-label={created ? 'Solicitud creada' : 'Nueva solicitud'}
     >
       {created ? (
         <RequestCreated request={created} onOpen={onOpenCreated} onClose={onClose} />
       ) : (
-        <div className={css.form} data-request-form data-testid='request-form-phone'>
+        <div className={`${css.form} ${desktop ? css.desktop : ''}`} data-request-form data-testid='request-form-phone'>
           <div className={css.bar}>
             <UnstyledButton className={css.iconButton} onClick={back} aria-label={closes ? 'Cerrar' : 'Volver'} disabled={sending}>
               {closes ? <IconX size={24} aria-hidden /> : <IconArrowLeft size={24} aria-hidden />}
@@ -163,6 +197,7 @@ export default function RequestFormPhone({
           {choosing && (
             <div className={css.scroll}>
               <ProcessPicker
+                inputSize={inputSize}
                 companies={companies}
                 companyId={data.company}
                 onCompany={onCompany}
@@ -173,6 +208,7 @@ export default function RequestFormPhone({
                 onRetry={onCatalogRetry}
                 category={category}
                 onCategory={setCategory}
+                describe={describeProcess}
                 onPick={(picked) => {
                   setCategory(null);
                   setChanging(false);
@@ -205,17 +241,56 @@ export default function RequestFormPhone({
                 </UnstyledButton>
               </div>
             )}
+            {lastRequest && !draft.restored && !replacement && (
+              <div className={css.memory} data-testid='request-last-offer'>
+                <IconHistory size={20} aria-hidden className={css.memoryIcon} />
+                <p>
+                  {lastRequest.state === 'done' ? (
+                    <>Listo: copiamos lo de su solicitud #{lastRequest.id}. Revise y ajuste lo que cambió.</>
+                  ) : lastRequest.state === 'failed' ? (
+                    <>No se pudieron traer los datos de la #{lastRequest.id}.</>
+                  ) : (
+                    <>
+                      La última vez ({lastRequest.ago}) pidió la <b>#{lastRequest.id}</b> «{lastRequest.subject}».
+                    </>
+                  )}
+                </p>
+                {lastRequest.state !== 'done' && (
+                  <UnstyledButton className={css.memoryButton} onClick={onUseLast} disabled={lastRequest.state === 'loading' || status !== 'ready' || sending}>
+                    {lastRequest.state === 'loading' && <Loader size={14} color='currentColor' />}
+                    {lastRequest.state === 'failed' ? 'Reintentar' : 'Usar esos datos'}
+                  </UnstyledButton>
+                )}
+              </div>
+            )}
             {replacement ?? (
               <div className={css.fields}>
+                {status === 'ready' && files.length > 0 && (
+                  <div className={css.checklist} data-testid='request-documents-checklist'>
+                    <span className={css.checklistTitle}>Este proceso pide</span>
+                    <ul>
+                      {files.map((file) => {
+                        const ready = (documentCounts[file.id] ?? 0) > 0;
+                        return (
+                          <li key={file.id} data-ready={ready || undefined}>
+                            {ready ? <IconCircleCheckFilled size={16} aria-hidden /> : <IconCircle size={16} aria-hidden />}
+                            <span>{file.file_label}</span>
+                            <em>{ready ? 'Adjunto' : file.required ? 'Obligatorio' : 'Opcional'}</em>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
                 {before}
                 <div {...problemOf('subject')}>
-                  <TextInput label={labels.subject} size='md' required withAsterisk={false} maxLength={SUBJECT_MAX} value={data.subject} onChange={(e) => onData('subject', e.currentTarget.value)} error={errors.subject} />
+                  <TextInput label={labels.subject} size={inputSize} required withAsterisk={false} maxLength={SUBJECT_MAX} value={data.subject} onChange={(e) => onData('subject', e.currentTarget.value)} error={errors.subject} />
                 </div>
                 <div {...problemOf('descripcion') /* english-check-ignore: legacy API field */}>
                   <Textarea
                     label={labels.description === 'Descripción Detallada' ? 'Descripción' : labels.description}
                     placeholder='Cuente qué necesita y para cuándo'
-                    size='md'
+                    size={inputSize}
                     required
                     withAsterisk={false}
                     autosize
@@ -240,8 +315,8 @@ export default function RequestFormPhone({
                 )}
                 {status === 'ready' &&
                   fields.map((field) => (
-                    <div key={field.id} {...problemOf(`field_${field.id}`)}>
-                      <RequestFieldInput phone field={field} value={values[field.id]} onChange={(value) => onValue(field.id, value)} companyId={Number(data.company) || undefined} error={errors[`field_${field.id}`]} />
+                    <div key={field.id} {...problemOf(`field_${field.id}`)} className={field.field_type === TABLE_FIELD_TYPE ? css.wideField : css.field}>
+                      <RequestFieldInput phone={!desktop} field={field} value={values[field.id]} onChange={(value) => onValue(field.id, value)} companyId={Number(data.company) || undefined} error={errors[`field_${field.id}`]} />
                     </div>
                   ))}
 
@@ -260,7 +335,7 @@ export default function RequestFormPhone({
                     ))}
                   <FileUpload ticketId={0} autoUpload={false} onFilesChange={onAttachments} compact={{ title: files.length > 0 ? 'Otro archivo' : 'Archivo', hint: 'Opcional' }} />
                   {linkOpen || data.url ? (
-                    <TextInput mt='sm' type='url' inputMode='url' size='md' label={<OptionalLabel text='Enlace' />} placeholder='https://…' maxLength={URL_MAX} value={data.url} onChange={(e) => onData('url', e.currentTarget.value)} />
+                    <TextInput mt='sm' type='url' inputMode='url' size={inputSize} label={<OptionalLabel text='Enlace' />} placeholder='https://…' maxLength={URL_MAX} value={data.url} onChange={(e) => onData('url', e.currentTarget.value)} />
                   ) : (
                     <UnstyledButton className={css.link} onClick={() => setLinkOpen(true)}>
                       Agregar un enlace
@@ -289,6 +364,11 @@ export default function RequestFormPhone({
                   <IconAlertCircle size={20} aria-hidden />
                   <span>{problems === 1 ? 'Revise 1 dato' : `Revise ${problems} datos`}</span>
                   <em>Ir al primero</em>
+                </UnstyledButton>
+              )}
+              {desktop && (
+                <UnstyledButton className={css.cancel} onClick={onClose} disabled={sending}>
+                  Cancelar
                 </UnstyledButton>
               )}
               <UnstyledButton

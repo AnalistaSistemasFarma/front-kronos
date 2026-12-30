@@ -121,11 +121,9 @@ test('who asks for the payment does not see the table that accounting fills', as
   await page.route(/\/api\/requests-general\/process-files/, (r) => r.fulfill({ json: [] }));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('button', { name: 'Crear Nueva Solicitud' }).click();
-  const root = page.getByRole('dialog');
-  for (const [label, option] of [['Categoría', 'Financiera'], ['Proceso', /^Solicitud de Pago/]] as const) {
-    await root.getByLabel(label, { exact: false }).first().click();
-    await page.getByRole('option', { name: option }).click();
-  }
+  const root = page.getByTestId('request-form-phone');
+  await root.getByRole('button', { name: 'Financiera' }).click();
+  await root.getByTestId('process-option').filter({ hasText: 'Solicitud de Pago' }).click();
   await expect(root.getByText('Tabla de apoyo').first()).toBeVisible();
   await expect(root.getByText('Tabla Legalizaciones')).toHaveCount(0);
 });
