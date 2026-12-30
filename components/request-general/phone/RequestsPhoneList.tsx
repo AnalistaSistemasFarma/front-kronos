@@ -10,8 +10,11 @@ import { fechaCortaIso } from '../../../lib/proyectos/cronograma-rules';
 import { dateKey, statusGroupOf } from '../../../lib/requests-general/listFilters';
 import type { RequestFlow } from '../../../lib/requests-general/flowProgress';
 import { GROUP_PREVIEW, groupRequests, phoneGroupOf, progressLine, rowMarkOf, type PhoneGroupKey, type PhoneRequest } from '../../../lib/requests-general/phoneList';
+import { RequestProgressBar } from '../list/RequestListUi';
 import StepMark from './StepMark';
 import css from './requestsPhone.module.css';
+
+type TaskProgress = { done: number; total: number; percent: number };
 
 const TITLES: Record<PhoneGroupKey, string> = { attention: 'Necesitan su atención', progress: 'En curso', closed: 'Cerradas' };
 const ORDER: PhoneGroupKey[] = ['attention', 'progress', 'closed'];
@@ -48,6 +51,7 @@ export default function RequestsPhoneList<T extends PhoneRequest>({
   companyColors,
   hrefOf,
   onOpen,
+  taskProgress,
 }: {
   /** Already searched and filtered, newest first. */
   requests: T[];
@@ -58,6 +62,8 @@ export default function RequestsPhoneList<T extends PhoneRequest>({
   hrefOf: (request: T) => string;
   /** Receives the requests in the order of the screen, for «Anterior / Siguiente» in the detail. */
   onOpen: (request: T, inOrder: T[]) => void;
+  /** Progress of the tasks of a request, for the ones without a flow. */
+  taskProgress?: (request: T) => TaskProgress | null;
 }) {
   const [views, setViews] = useState(readViews);
   const thisYear = new Date().getFullYear();
@@ -93,6 +99,8 @@ export default function RequestsPhoneList<T extends PhoneRequest>({
               const flow = flows[request.id];
               const tint = companyRowStyle(request.company, companyColors);
               const day = dateKey(request.created_at);
+              // Bar of the request: its flow, or its tasks when it has no flow (as before 2026-12-26).
+              const bar = flow && flow.total > 0 ? flow : taskProgress?.(request);
               return (
                 <Link
                   key={request.id}
@@ -109,6 +117,11 @@ export default function RequestsPhoneList<T extends PhoneRequest>({
                     <span className={css.line} data-returned={key === 'attention' ? 'true' : undefined}>
                       {secondLine(request, flow, thisYear)}
                     </span>
+                    {bar && bar.total > 0 && (
+                      <span className={css.bar}>
+                        <RequestProgressBar done={bar.done} total={bar.total} percent={bar.percent} />
+                      </span>
+                    )}
                     <span className={css.facts}>
                       {[request.consecutive ? `${request.consecutive} · #${request.id}` : `#${request.id}`, request.company, day && shortDate(day, thisYear)].filter(Boolean).join(' · ')}
                     </span>
