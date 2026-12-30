@@ -9,7 +9,7 @@ import type { TableRow } from '../../lib/requests-general/tableField';
 import TableFieldView from '../request-general/TableFieldView';
 import InvoiceReader from './InvoiceReader';
 
-const STATE_COLOR: Record<string, string> = { Borrador: 'blue', Contabilizada: 'teal', Aprobada: 'teal' };
+const STATE_COLOR: Record<string, string> = { Borrador: 'blue', Contabilizada: 'teal', Aprobada: 'teal' }; // english-check-ignore: state names that the UI shows
 const pesos = (n: number) => `$ ${Math.round(n).toLocaleString('es-CO')}`;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
