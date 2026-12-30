@@ -237,27 +237,38 @@ describe('flujo completo de validación en Word (servicio real, BD simulada)', (
       /Primero suba la versión corregida/
     );
 
-    // 3. Sube la versión corregida: sin doble validación, queda validado de una vez. Ana recibe
-    // solo un aviso informativo (sin tarea) y nadie vuelve a validar.
+    // 3. Upload the corrected version: it validates nothing and nobody is notified yet (2026-12-16).
     const before = h.notifications.length;
-    const tasksBefore = h.taskOpens.length;
     await uploadOrionDraftVersion(pool, { requestId: REQ, fileId: FILE, actor: ela, content: DOCX, baseVersion: 'v0.1' });
     expect(draft().versionLabel).toBe('v0.2');
-    expect(draft().status).toBe('VALIDADO_INTERNO');
-    expect(draft().internalReview.approvals.map((a) => [a.email, a.decision, a.autoApprovedIn ?? null])).toEqual([
-      ['ana@x.com', 'APROBADO', 'v0.2'],
+    expect(draft().status).toBe('EN_VALIDACION_INTERNA');
+    expect((await perms(ana)).canMark).toBe(false);
+    // Kronos detected that the date was fixed (the mark becomes "corregida").
+    expect(h.marks[0].status).toBe('corregida');
+    expect(await perms(ela)).toMatchObject({ canResendInternal: true, canConvertPdf: false });
+
+    // 4. Send the correction: only Ana (who asked for it) reviews; Beto keeps his approval.
+    await resendOrionDraftInternal(pool, { requestId: REQ, fileId: FILE, actor: ela });
+    expect(draft().internalReview.approvals.map((a) => [a.email, a.decision, a.correctedIn ?? null])).toEqual([
+      ['ana@x.com', 'PENDIENTE', 'v0.2'],
       ['beto@x.com', 'APROBADO', null],
     ]);
-    expect((await perms(ana)).canMark).toBe(false);
     expect(
       h.notifications
         .slice(before)
         .filter((n) => n.to.includes('ana@x.com') || n.to.includes('beto@x.com'))
         .map((n) => [n.to, n.title])
-    ).toEqual([[['ana@x.com'], 'Corrección subida: Contrato.docx']]);
-    expect(h.taskOpens.length).toBe(tasksBefore);
-    // Kronos detectó solo que la fecha quedó corregida (la marca pasa a "corregida").
-    expect(h.marks[0].status).toBe('corregida');
+    ).toEqual([[['ana@x.com'], 'Nueva versión para validar: Contrato.docx']]);
+    await expect(
+      decideOrionDraftInternal(pool, { requestId: REQ, fileId: FILE, actor: beto, decision: 'approve' })
+    ).rejects.toThrow(/Ya aprobó/);
+    // Ana reviews what she asked for: confirms her mark, then approves.
+    await expect(
+      decideOrionDraftInternal(pool, { requestId: REQ, fileId: FILE, actor: ana, decision: 'approve' })
+    ).rejects.toThrow(/sin confirmar/);
+    await orionDraftMarkAction(pool, { requestId: REQ, fileId: FILE, actor: ana, isAdmin: false, input: { action: 'confirm', markId: 1 } });
+    await decideOrionDraftInternal(pool, { requestId: REQ, fileId: FILE, actor: ana, decision: 'approve' });
+    expect(draft().status).toBe('VALIDADO_INTERNO');
     expect(await perms(ela)).toMatchObject({ canResendInternal: false, canConvertPdf: true });
 
     // 7. Convertir a PDF: nace validado con los validadores del Word (sin otra validación).

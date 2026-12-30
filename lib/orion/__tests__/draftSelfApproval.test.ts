@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyDraftInternalDecision,
   applyDraftNewVersion,
+  applyDraftResendInternal,
   applyDraftSelfApproval,
   applyDraftSubmitInternal,
   createDraftState,
@@ -59,7 +60,7 @@ describe('Word: la preparadora también valida', () => {
     expect(fin.status).toBe('VALIDADO_INTERNO');
   });
 
-  it('tras una corrección, subir la versión corregida deja el Word validado (sin reenviar)', () => {
+  it('after a correction, the corrected version waits for whoever asked for it (never auto-validated)', () => {
     let s = enviar([elaV, anaV]);
     s = applyDraftInternalDecision(s, { actor: ana, decision: 'return', comment: 'Ajustar', baseVersion: 'v0.1' });
     expect(draftReviewPhase(s)).toBe('correccion');
@@ -73,12 +74,25 @@ describe('Word: la preparadora también valida', () => {
         createdAt: '2026-11-03T11:00:00.000Z',
       },
     });
-    expect(s.status).toBe('VALIDADO_INTERNO');
-    expect(pendingDraftValidators(s)).toEqual([]);
-    expect(s.internalReview?.approvals.find((a) => a.email === 'ana@x.com')).toMatchObject({
-      decision: 'APROBADO',
-      autoApprovedIn: s.versionLabel,
+    expect(s.status).toBe('EN_VALIDACION_INTERNA');
+    // Sending it (with the preparer's self-approval step) leaves only Ana pending; Ela keeps hers.
+    s = applyDraftSelfApproval(applyDraftResendInternal(s, { actor: ela }), ela);
+    expect(s.status).toBe('EN_VALIDACION_INTERNA');
+    expect(pendingDraftValidators(s).map((a) => a.email)).toEqual(['ana@x.com']);
+    expect(s.internalReview?.approvals.find((a) => a.email === 'ela@x.com')?.decision).toBe('APROBADO');
+  });
+
+  it('a preparer who asked for a correction herself still has to approve the corrected version', () => {
+    // Ela is preparer and validator, and asks for a correction on her own document.
+    let t = applyDraftSubmitInternal(nuevo(), { actor: ela, validators: [elaV, anaV] });
+    t = applyDraftInternalDecision(t, { actor: ela, decision: 'return', comment: 'Revisar anexo' });
+    t = applyDraftInternalDecision(t, { actor: ana, decision: 'approve' });
+    t = applyDraftNewVersion(t, {
+      actor: ela,
+      version: { id: 'c', oneDriveItemId: 'item-c', fileName: 'Contrato.docx', uploadedByEmail: 'ela@x.com', createdAt: '2026-11-03T12:00:00.000Z' },
     });
+    t = applyDraftSelfApproval(applyDraftResendInternal(t, { actor: ela }), ela);
+    expect(pendingDraftValidators(t).map((a) => a.email)).toEqual(['ela@x.com']);
   });
 
   it('si no es validadora no cambia nada', () => {
