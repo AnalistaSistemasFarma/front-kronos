@@ -39,6 +39,7 @@ test('validar: rechaza escritura, comodines, cabeceras, credenciales en la URL y
     (j) => (j.conectores['sapbo-onelatampharma'].herramientas = ['sap_*']),
     (j) => (j.conectores['sapbo-onelatampharma'].herramientas = ['kronos_create_request']),
     (j) => (j.conectores['sapbo-onelatampharma'].herramientas = ['proyecto_proponer_tarea']),
+    (j) => (j.conectores['sapbo-onelatampharma'].herramientas = ['agent_profile_image']),
     (j) => (j.conectores['sapsend-olp'].headers = { Authorization: 'Bearer x' }),
     (j) => (j.conectores['sapsend-olp'].url = 'http://u:p@192.168.10.5:3030/mcp'),
     (j) => (j.conectores['sapsend-olp'].url = 'file:///etc/passwd'),

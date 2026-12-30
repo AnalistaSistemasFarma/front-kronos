@@ -43,6 +43,20 @@ En los asistentes aplica lo siguiente (desde el 2026-10-08 su cabeza también pu
 - **Semilla = nombre del asistente** (Atlas, Galileo, Kepler, Mercurio, Orión, Sirio, Vega…). Es el avatar con el que abre el editor si aún no tiene uno, y el servidor guarda siempre `seed` = nombre del asistente.
 - **Bocas limitadas a `happy*`**: el editor solo las ofrece, el aleatorio solo las elige y el servidor rechaza cualquier otra (`parseAvatarConfig(…, 'agent')`).
 
+### El asistente cambia su propia imagen (2026-12-30)
+
+La persona se lo pide en el chat y el asistente usa la herramienta `agent_profile_image` del MCP:
+
+- `photo`: una imagen de la conversación, enviada por esa persona o por el mismo asistente. Sin nombre de archivo, solo sirve la imagen del mensaje que atiende o la que el asistente envió después. En un proyecto, una imagen generada queda disponible con el siguiente mensaje de la persona, por su nombre. El servidor la deja en JPG de 512 × 512, sin metadatos.
+- `figure`: una cabeza-figura del catálogo. Conserva la cara y los colores del dibujo actual.
+- `remove_photo`: quita la foto y vuelve el dibujo, si existe.
+
+El mensaje debe ser el último para ese asistente en esa conversación y tener menos de 75 minutos. Cada mensaje autoriza un solo cambio. Si la transcripción de una nota de voz llega tarde, la persona debe repetir la solicitud.
+
+En un proyecto también sirve el nombre con que el asistente ve el adjunto (`5123-foto.png`). Si no hay coincidencia, la respuesta muestra hasta 5 imágenes disponibles.
+
+El MCP no decide permisos: llama a `POST /api/chat/agent/profile-image` y la app lee quién escribió el mensaje y aplica `findManagedAgent`, la misma regla del Perfil (`lib/avatar/agent-request.ts`). Cada cambio queda en `user_audit_log` con la acción `AGENT_IMAGE_UPDATE`, y cada rechazo con `AGENT_IMAGE_REFUSED`. Detalle de la herramienta en `mcp/README.md`.
+
 ## Cabezas-figura para los asistentes (2026-10-08)
 
 Pedido de Nicolás Rivera (SynerLink c47, mensajes 15785 y anteriores): en **Perfil → Avatar de mis asistentes**, las figuras (animales, planetas, constelaciones, estrellas, robots) son **opciones adicionales del selector «Cabezas»** de Lorelei, después de Cabeza 1…4, para que sean **compatibles con los demás accesorios**: sobre la figura se siguen componiendo ojos, cejas, boca, nariz, gafas, aretes, pecas, barba, flores y pelo (o «Ninguno»), con sus colores. Sustituye a la primera versión (#554), que las ponía en pestañas aparte con caritas propias. El avatar de las personas (Mi avatar) y su editor no cambian.
