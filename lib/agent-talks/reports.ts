@@ -64,7 +64,9 @@ const TITLES = new Set(['agente', 'asistente', 'el', 'la']);
 const WISH = /^(?:necesit(?:o|amos)|quiero|queremos|importante|interesa)$/;
 const KNOW = /^(?:sepa|entere|enterad[oa])$/;
 /** After one of these words, a request in the same clause is a prohibition. "No olvide decirle" and "sin falta" are requests. */
-const NEGATION = /\b(?:no(?! (?:(?:se )?(?:le |te )?olvid(?:e|es|en)|dej(?:e|es|en) de|dud(?:e|es|en))\b)|nunca|jamas|tampoco|ni|nadie|prohibid[oa]|evit(?:e|en|ar)|sin(?! (?:falta|demora|excusa)\b)|(?<!no )dej(?:e|en|ar) de|(?:vez|lugar) de)\b/g;
+const NEGATION = /\b(?:no(?! (?:(?:se )?(?:le |te )?olvid(?:e|es|en)|dej(?:e|es|en) de|dud(?:e|es|en))\b)|nunca|jamas|tampoco|ni|nadie|prohibid[oa]|evit(?:e|en|ar)|sin(?! (?:falta|demora|excusa)\b)|(?<!no )dej(?:e|en|ar) de|(?:vez|lugar) de|(?:por|bajo|en|de) ninguna? (?:motivo|circunstancia|concepto|razon|caso|manera))\b/g;
+/** The names after one of these words stay out of the request: "a todos menos a Boss", "a Other, pero no a Boss", "a Other pero Boss no". */
+const EXCEPT = /\b(?:excepto|exceptuando|salvo|(?:(?<!mas o )menos|no|ni|nunca|tampoco|ninguna? (?:motivo|circunstancia|concepto|razon|caso|manera))(?= al? )|pero(?= \w+ no | \w+ \w+ no ))/;
 /** A clause that starts like this goes on with the one before it: "no quiero, por ningun motivo, que le diga". */
 const GOES_ON = /^ *(?:que|ni|por(?! favor\b)|bajo)\b/;
 
@@ -84,11 +86,13 @@ function clausesOf(message: string): string[] {
   return clauses.map((c) => ` ${words(c).join(' ')} `).filter((c) => c.trim());
 }
 
-/** The part of a clause before a prohibition. */
+/** The part of a clause before a prohibition or an exception. */
 function allowedPart(clause: string): string {
   const requests = (text: string) => { const all = words(text); return all.some((_w, i) => isRequest(all, i)); };
   const at = [...clause.matchAll(NEGATION)].map((m) => m.index).find((i) => requests(clause.slice(i)) || KNOW.test(words(clause.slice(i)).find((w) => KNOW.test(w)) ?? ''));
-  return at === undefined ? clause : clause.slice(0, at);
+  const part = at === undefined ? clause : clause.slice(0, at);
+  const except = part.search(EXCEPT);
+  return except < 0 ? part : part.slice(0, except);
 }
 
 /**

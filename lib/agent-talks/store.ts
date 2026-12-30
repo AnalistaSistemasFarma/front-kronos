@@ -97,15 +97,15 @@ async function permissionsOf(request: Request, idFrom: number, idTo: number, set
 
 const OPEN_STATES = "('waiting', 'pending', 'claimed', 'working')";
 const CLOSED_STATES = "('answered', 'refused', 'expired', 'failed')";
-/** A question after its time counts as expired, also before `closeExpired` writes it. */
-const OVERDUE = `(r.status IN ${OPEN_STATES} AND r.expires_at <= SYSUTCDATETIME())`;
+/** A question after its time, or after its last delivery without an acknowledgement, counts as expired, also before `closeExpired` writes it. */
+const OVERDUE = `((r.status IN ${OPEN_STATES} AND r.expires_at <= SYSUTCDATETIME()) OR (r.status = 'claimed' AND r.attempts >= ${MAX_ATTEMPTS} AND r.lease_until <= SYSUTCDATETIME()))`;
 
 /** Writes what expired. Small batches: it runs with the normal traffic. The reads do not depend on it. */
 async function closeExpired(request: Request): Promise<void> {
   await request().query(`
-    UPDATE TOP (200) dbo.agent_talk_request WITH (READPAST) SET status = 'expired', result = CASE status WHEN 'waiting' THEN 'card-expired' ELSE 'timeout' END,
+    UPDATE TOP (200) r SET status = 'expired', result = CASE r.status WHEN 'waiting' THEN 'card-expired' ELSE 'timeout' END,
       lease_token = NULL, finished_at = SYSUTCDATETIME()
-    WHERE status IN ${OPEN_STATES} AND expires_at <= SYSUTCDATETIME();
+    FROM dbo.agent_talk_request r WITH (READPAST) WHERE ${OVERDUE};
     UPDATE TOP (200) dbo.agent_talk_card WITH (READPAST) SET status = 'expired' WHERE status = 'open' AND expires_at <= SYSUTCDATETIME();`);
 }
 
@@ -169,7 +169,7 @@ export async function activeAgents(): Promise<Array<AgentRef & { avatarUrl: stri
 }
 
 /** The active person that answers for the agent. Null: nobody can decide, so there is no card. */
-const OPERATOR = `
+export const OPERATOR = `
   SELECT TOP (1) u.id, u.email FROM dbo.agent_profile p JOIN dbo.[user] u ON LOWER(u.email) = LOWER(LTRIM(RTRIM(p.owner_email))) AND u.isActive = 1
   WHERE p.id_agent = @to`;
 

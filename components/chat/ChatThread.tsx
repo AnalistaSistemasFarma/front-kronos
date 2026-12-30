@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, Fragment, memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useSession } from 'next-auth/react';
 import {
@@ -59,6 +59,9 @@ import { ChatImageThumb } from './ChatImageViewer';
 import IconoAdjunto from './IconoAdjunto';
 import ChatFileCard from './ChatFileCard';
 import type { AdjuntoVisor } from './ChatAttachmentViewer';
+import { lastTalkMessage, NoticeBody, ReportNoticesProvider, SentReports } from './talks/ReportNotices';
+
+const NO_MESSAGES: ChatMessageDto[] = [];
 
 // The viewer (pdf.js, tables, player) and the secondary modals load only when used.
 const ChatAttachmentViewer = dynamic(() => import('./ChatAttachmentViewer'), { ssr: false });
@@ -601,7 +604,7 @@ const MessageBubble = memo(function MessageBubble({
             {message.media ? (
               <MediaDelMensaje message={message} />
             ) : (
-              message.body.trim().length > 0 && <BodyWithPageContext body={message.body} />
+              message.body.trim().length > 0 && <NoticeBody message={message}><BodyWithPageContext body={message.body} /></NoticeBody>
             )}
             <MessageAttachments message={message} />
           </>
@@ -1825,6 +1828,7 @@ export default function ChatThread({
           )}
 
           <ChatUiActionsProvider value={chatUiActions}>
+          <ReportNoticesProvider key={idHiloAbierto ?? 0} idConversation={esHiloDirecto ? idHiloAbierto ?? null : null} messages={esHiloDirecto ? drawnMessages : NO_MESSAGES}>
           {drawnMessages.map((message, index) => {
             const accion = message.role === 'agent' ? accionesCorreo.porMensaje.get(message.id) : undefined;
             if (accion) {
@@ -1838,27 +1842,30 @@ export default function ChatThread({
               );
             }
             return (
-              <MessageBubble
-                key={message.id}
-                message={message}
-                agent={agent}
-                currentUserId={currentUserId}
-                porAutor={!esHiloDirecto}
-                groupPosition={positions[index]}
-                nueva={yaEstaban.current ? !yaEstaban.current.has(message.id) : false}
-                onCitar={citar}
-                onIrAlCitado={irAlMensaje}
-                onReaccionar={soloLectura ? undefined : reaccionar}
-                onAbrirHoja={abrirHoja}
-                onReenviar={idHiloAbierto ? reenviar : undefined}
-                editing={editingId === message.id}
-                onEditMessage={soloLectura ? undefined : startEdit}
-                onDeleteMessage={soloLectura ? undefined : askDelete}
-                onSaveEdit={saveEdit}
-                onCancelEdit={cancelEdit}
-              />
+              <Fragment key={message.id}>
+                <MessageBubble
+                  message={message}
+                  agent={agent}
+                  currentUserId={currentUserId}
+                  porAutor={!esHiloDirecto}
+                  groupPosition={positions[index]}
+                  nueva={yaEstaban.current ? !yaEstaban.current.has(message.id) : false}
+                  onCitar={citar}
+                  onIrAlCitado={irAlMensaje}
+                  onReaccionar={soloLectura ? undefined : reaccionar}
+                  onAbrirHoja={abrirHoja}
+                  onReenviar={idHiloAbierto ? reenviar : undefined}
+                  editing={editingId === message.id}
+                  onEditMessage={soloLectura ? undefined : startEdit}
+                  onDeleteMessage={soloLectura ? undefined : askDelete}
+                  onSaveEdit={saveEdit}
+                  onCancelEdit={cancelEdit}
+                />
+                {message.role === 'user' && <SentReports idMessage={message.id} />}
+              </Fragment>
             );
           })}
+          </ReportNoticesProvider>
           </ChatUiActionsProvider>
 
           {/* What the agent is doing lives ONLY in the working panel above the composer
@@ -1870,7 +1877,7 @@ export default function ChatThread({
           {esHiloDirecto && agent && (
             <SinRespuesta
               agent={agent}
-              ultimoMensaje={thread.messages[thread.messages.length - 1]}
+              ultimoMensaje={lastTalkMessage(thread.messages)}
               status={thread.status}
             />
           )}
