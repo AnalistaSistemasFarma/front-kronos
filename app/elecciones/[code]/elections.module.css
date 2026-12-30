@@ -1230,6 +1230,36 @@
   margin-top: 14vh;
 }
 
+/* Nominations stage: the two ways to take part (stand for election / nominate a colleague). */
+.choiceGrid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 560px) {
+  .choiceGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+}
+
+.choice {
+  min-height: 0;
+  padding: 22px 16px 20px;
+}
+
+.choiceIcon {
+  display: inline-grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--brand) 10%, var(--paper));
+  color: var(--brand);
+}
+
+.choice:hover .choiceIcon {
+  background: color-mix(in srgb, var(--brand) 16%, var(--paper));
+}
+
 .stateIcon {
   color: var(--brand);
 }

@@ -8,6 +8,7 @@ import { correoDeps } from '../../../../../../lib/correo/runtime';
 import { readThreadReplies } from '../../../../../../lib/correo/service';
 import { caseAccess } from '../../../../../../lib/pharmacovigilance/caseDetail';
 import { CasesUnavailableError, recordEvent } from '../../../../../../lib/pharmacovigilance/casesDb';
+import { findProgramMailbox, sharedMailboxAccess } from '../../../../../../lib/pharmacovigilance/mailbox';
 import { collectCaseReplies, shouldCheck } from '../../../../../../lib/pharmacovigilance/replies';
 
 export const dynamic = 'force-dynamic';
@@ -16,8 +17,9 @@ export const dynamic = 'force-dynamic';
  * POST { force? }: reads the replies of the reporter to the case e-mails (threads linked when the e-mail
  * was sent) and stores the new ones in the case history («Respuesta recibida por correo»). Called when the
  * case opens (throttled per request) and by «Buscar respuestas» (force). Any person who can view the case
- * may trigger it; each thread is read from the mailbox of the person who sent it, through the Correo
- * application permission, only while that person still has the Correo module.
+ * may trigger it; each thread is read from the mailbox it was sent from, through the Correo application
+ * permission: the program shared mailbox of the company, or the mailbox of the person who sent it while that
+ * person still has the Correo module.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getServerSession(authOptions);
@@ -39,8 +41,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const result = await collectCaseReplies(requestId, {
       mode: deps.cfg.modo,
       links: (rid) => threadLinksOfRequest(deps.db, rid),
-      accessOf: async (idUser) => {
-        const owner = await prisma.user.findFirst({ where: { id: idUser, isActive: true }, select: { email: true } });
+      accessOf: async (link) => {
+        // Thread of the program shared mailbox: read from it, only if it is the mailbox of THIS case's company and program.
+        const box = await withMssqlPool((pool) => findProgramMailbox(pool, link.mailbox));
+        if (box) {
+          if (box.companyId !== access.companyId || box.program !== access.program) return null;
+          const sender = await prisma.user.findFirst({ where: { id: link.idUser }, select: { name: true } });
+          return sharedMailboxAccess(box, { idUser: link.idUser, name: sender?.name?.trim() ?? '' });
+        }
+        const owner = await prisma.user.findFirst({ where: { id: link.idUser, isActive: true }, select: { email: true } });
         return owner?.email ? getCorreoAccess(prisma, owner.email) : null;
       },
       readThread: (ownerAccess, link, onReply) => readThreadReplies(deps, ownerAccess, link, onReply),

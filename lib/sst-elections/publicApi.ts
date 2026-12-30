@@ -26,6 +26,8 @@ export const PUBLIC_RULES = {
   documentFailures: { max: 5, windowMs: 30 * 60_000 },
   /** Attempts of the same voter, counted after the signed permission is verified. */
   votePerVoter: { max: 20, windowMs: 10 * 60_000 },
+  /** Same for the nominations stage. */
+  nominatePerVoter: { max: 20, windowMs: 10 * 60_000 },
 } as const satisfies Record<string, SgcRateRule>;
 
 export function clientIp(req: Request): string {
@@ -76,6 +78,7 @@ export function publicElection(e: ElectionRow, candidates: CandidateRow[]) {
     opensAt: e.opensAt,
     closesAt: e.closesAt,
     votingOpen: isVotingOpen(e),
+    nominationsOpen: e.status === 'nominations',
     serverTime: new Date().toISOString(),
     candidates: candidates.map((c) => ({
       id: c.id,
