@@ -11,7 +11,7 @@ const permission = (more: Partial<TalkPermission> = {}): TalkPermission => ({
   from: 'a', fromName: 'A', to: 'b', toName: 'B', blocked: false, allTopics: false, topics: [{ topic: 'sales', companies: ['X'] }], maxPerDay: 20, today: 0, endsAt: '2027-03-01T04:59:59.000Z', lastUse: null, changedBy: 'Admin', changedAt: '2026-12-29T15:00:00Z', ...more,
 });
 const general = permission({ to: null, toName: null, allTopics: true, topics: [], endsAt: null });
-const data = (permissions: TalkPermission[]): TalksData => ({ agents: [agent('a', { canHoldGeneral: true, canReceive: false }), agent('b'), agent('c')], topics, companies: ['X', 'Y'], permissions, questions: [], reports: [], canReadTexts: false });
+const data = (permissions: TalkPermission[]): TalksData => ({ agents: [agent('a', { canHoldGeneral: true, canReceive: false }), agent('b'), agent('c')], topics, companies: ['X', 'Y'], permissions, questions: [], reports: [], canReadTexts: false, timeoutSeconds: 180 });
 const question = (id: number, at: string, more: Partial<TalkQuestion> = {}): TalkQuestion => ({
   id, at, from: 'a', fromName: 'A', to: 'b', toName: 'B', person: 'Person One', topic: 'sales', topicLabel: 'Ventas', company: 'X', status: 'answered', result: null, route: 'direct', seconds: 9, decision: null, decidedBy: null, decidedAt: null, ...more,
 });
@@ -111,8 +111,14 @@ describe('questions and reports', () => {
     expect(addPage([{ id: 3 }, { id: 2 }], [{ id: 2 }, { id: 1 }])).toEqual([{ id: 3 }, { id: 2 }, { id: 1 }]);
   });
   it('says why there is no answer and who authorized', () => {
-    expect(exchangeReason(list[2])).toContain('Nadie puede autorizar');
-    expect(exchangeReason(list[0])).toBeNull();
+    expect(exchangeReason(list[2], 180)).toContain('Nadie puede autorizar');
+    expect(exchangeReason(list[0], 180)).toBeNull();
+    const late = (extra: object = {}) => ({ kind: 'question' as const, ...question(3, '2026-12-30T15:00:00Z', { status: 'expired', result: 'timeout', route: 'direct', ...extra }) });
+    expect(exchangeReason(late(), 180)).toContain('no respondió en 3 minutos');
+    expect(exchangeReason(late(), 60)).toContain('en 1 minuto.');
+    expect(exchangeReason(late(), 90)).toContain('en 90 segundos');
+    expect(exchangeReason(late({ route: 'card' }), 180)).toContain('no respondió a tiempo');
+    expect(exchangeReason(late({ status: 'refused', result: 'not-connected' }), 180)).toContain('todavía no está conectado a esta función');
     expect(authorizedBy(question(1, '2026-12-30T15:00:00Z', { decision: 'once', decidedBy: 'Op', decidedAt: '2026-12-30T16:09:00Z' }))).toBe('Op. Responder esta vez. 30 de diciembre, 11:09');
   });
   it('shows a card only in the chat of the agent that must answer', () => {

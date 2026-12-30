@@ -10,11 +10,11 @@ import css from './talks.module.css';
 type Texts = { question?: string | null; answer?: string | null; text?: string | null; textUntil: string };
 
 /** One question or one report. The texts load only when a reader asks for them, because each reading is recorded. */
-export default function ExchangeDetail({ exchange: e, canRead }: { exchange: Exchange; canRead: boolean }) {
+export default function ExchangeDetail({ exchange: e, canRead, timeoutSeconds }: { exchange: Exchange; canRead: boolean; timeoutSeconds: number }) {
   const [texts, setTexts] = useState<Texts | null>(null);
   const [state, setState] = useState<'idle' | 'loading' | string>('idle');
   const report = e.kind === 'report';
-  const reason = exchangeReason(e);
+  const reason = exchangeReason(e, timeoutSeconds);
   const load = async () => {
     setState('loading');
     const res = await fetch('/api/chat/talks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: report ? 'report-text' : 'texts', id: e.id }) }).catch(() => null);

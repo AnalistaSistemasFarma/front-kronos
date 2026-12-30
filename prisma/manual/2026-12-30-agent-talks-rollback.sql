@@ -7,6 +7,7 @@ BEGIN TRY
   IF DB_NAME() <> N'KRONOSDB_PRUEBAS' THROW 51000, N'Wrong database: run this script on KRONOSDB_PRUEBAS', 1;
   BEGIN TRANSACTION;
 
+  DROP TABLE IF EXISTS dbo.agent_talk_presence;
   DROP TABLE IF EXISTS dbo.agent_talk_report_reading;
   DROP TABLE IF EXISTS dbo.agent_talk_report;
   DROP TABLE IF EXISTS dbo.agent_talk_text_access;

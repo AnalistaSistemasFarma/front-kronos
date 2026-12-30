@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
-  agent: vi.fn(), person: vi.fn(), access: vi.fn(), user: vi.fn(), admin: vi.fn(), create: vi.fn(), claim: vi.fn(), finish: vi.fn(), ack: vi.fn(), result: vi.fn(), late: vi.fn(), current: vi.fn(), told: vi.fn(),
+  agent: vi.fn(), person: vi.fn(), access: vi.fn(), user: vi.fn(), admin: vi.fn(), create: vi.fn(), claim: vi.fn(), presence: vi.fn(), finish: vi.fn(), ack: vi.fn(), result: vi.fn(), late: vi.fn(), current: vi.fn(), told: vi.fn(),
   cards: vi.fn(), decide: vi.fn(), save: vi.fn(), texts: vi.fn(),
   written: vi.fn(), createReport: vi.fn(), readReports: vi.fn(), listeners: vi.fn(), untold: vi.fn(), reportsTold: vi.fn(), reportText: vi.fn(),
 }));
@@ -27,7 +27,7 @@ vi.mock('../store', () => ({
   TalkError: class extends Error { constructor(message: string, readonly status: number) { super(message); } },
   findAgent: async (code: string) => ({ asker: { id: 1, code: 'asker', name: 'Asker' }, other: { id: 2, code: 'other', name: 'Other' }, boss: { id: 3, code: 'boss', name: 'Boss' } })[code] ?? null,
   activeAgents: async () => [{ id: 1, code: 'asker', name: 'Asker' }, { id: 2, code: 'other', name: 'Other' }, { id: 3, code: 'boss', name: 'Boss' }],
-  createQuestion: m.create, claimQuestion: m.claim, finishQuestion: m.finish, acknowledgeQuestion: m.ack, readResult: m.result, lateResults: m.late, markTold: m.told,
+  createQuestion: m.create, claimQuestion: m.claim, finishQuestion: m.finish, recordPresence: m.presence, acknowledgeQuestion: m.ack, readResult: m.result, lateResults: m.late, markTold: m.told,
   cardsOf: m.cards, decideCard: m.decide, savePermission: m.save, readTexts: m.texts, listPermissions: async () => [], permissionsFrom: async () => [],
   listQuestions: async () => [{ id: 1, topic: 'sales', status: 'answered' }],
 }));

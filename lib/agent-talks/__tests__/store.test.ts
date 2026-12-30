@@ -21,12 +21,15 @@ vi.mock('../../mssqlPool', () => {
   };
 });
 
+const push = vi.hoisted(() => ({ card: vi.fn() }));
+vi.mock('../notify-card', () => ({ notifyCard: push.card }));
+
 import { cardHash, questionHash } from '../rules';
 import { createReport, markReportsTold, readReports, readReportText, untold } from '../report-store';
 import { reportHash } from '../reports';
-import { claimQuestion, createQuestion, decideCard, finishQuestion, lateResults, maintainTalks, permissionsFrom, readTexts } from '../store';
+import { acknowledgeQuestion, claimQuestion, createQuestion, decideCard, finishQuestion, lateResults, maintainTalks, permissionsFrom, recordPresence, readTexts } from '../store';
 
-const SETTINGS = { protectedAgents: ['boss'], people: [], readers: [], generalAgents: ['asker'], textDays: 90, cardHours: 24, timeoutSeconds: 180, reports: { boss: ['u1'] }, reportsPerDay: 2, reportLength: 2000, reportHour: 17 };
+const SETTINGS = { protectedAgents: ['boss'], people: [], readers: [], generalAgents: ['asker'], textDays: 90, cardHours: 24, timeoutSeconds: 180, generalPerMessage: 10, reports: { boss: ['u1'] }, reportsPerDay: 2, reportLength: 2000, reportHour: 17 };
 const ask = { to: 'other', topic: 'sales', company: 'RYAN', question: 'Open orders?', idConversation: 3, idMessage: 4, key: 'abcdefgh' };
 const input = { ask, from: 1, to: 2, person: { id: 'u1', name: 'P', email: 'p@example.com' }, refusal: null as string | null };
 const NOW = '2030-01-10T12:00:00.000Z';
@@ -36,13 +39,15 @@ const inserted = () => db.log.find((q) => q.text.includes('INSERT INTO dbo.agent
 const cardMade = () => db.log.some((q) => q.text.includes('INSERT INTO dbo.agent_talk_card'));
 
 beforeEach(() => {
+  push.card.mockReset();
   db.scripts = []; db.log = []; db.commits = 0; db.rollbacks = 0; db.affected = () => 1;
   script('OBJECT_ID', [{ id: 1 }]);
   script('sp_getapplock', [{ held: 0 }]);
   script('LEFT JOIN dbo.agent_talk_permission', [row({ topics_json: null, id_to: null })]);
   script('AS agent, COALESCE', [{ agent: 0, pair: 0, message: 0 }]);
   script('AS working', [{ working: 0 }]);
-  script('FROM dbo.agent_profile p JOIN', [{ id: 'op' }]);
+  script('AS connected', [{ connected: 1 }]);
+  script('FROM dbo.agent_profile p JOIN', [{ id: 'op', email: 'op@example.com' }]);
   script('SELECT c.id_card AS id', [], [{ total: 0 }]);
   script('INSERT INTO dbo.agent_talk_card', [{ id: '30' }]);
   script('INSERT INTO dbo.agent_talk_request', [{ id: '7', status: 'pending', result: null, answer: null }]);
@@ -72,7 +77,36 @@ describe('createQuestion', () => {
   it('refuses when no active person answers for the agent', async () => {
     script('FROM dbo.agent_profile p JOIN', []);
     await createQuestion(input, SETTINGS);
-    expect(inserted()).toMatchObject({ status: 'refused', result: 'no-operator' });
+    expect(inserted()).toMatchObject({ status: 'refused', result: 'no-operator', route: 'none', card: null });
+    expect(push.card).not.toHaveBeenCalled();
+  });
+  it('says at once that an agent is not connected, without a card', async () => {
+    script('AS connected', [{ connected: 0 }]);
+    await createQuestion(input, SETTINGS);
+    script('LEFT JOIN dbo.agent_talk_permission', [row({ id_to: null, all_topics: true })]);
+    await createQuestion(input, SETTINGS);
+    const rows = db.log.filter((q) => q.text.includes('INSERT INTO dbo.agent_talk_request')).map((q) => q.input);
+    expect(rows).toHaveLength(2);
+    for (const values of rows) expect(values).toMatchObject({ status: 'refused', result: 'not-connected', route: 'none', card: null });
+    expect(cardMade()).toBe(false);
+  });
+  it('tells the operator once for each new card, after the commit', async () => {
+    push.card.mockImplementation(async () => expect(db.commits).toBe(1));
+    await createQuestion(input, SETTINGS);
+    expect(push.card.mock.calls).toEqual([['op@example.com', 2]]);
+    script('SELECT c.id_card AS id', [{ id: '12', questions: 3 }], [{ total: 1 }]);
+    await createQuestion(input, SETTINGS);
+    expect(push.card).toHaveBeenCalledTimes(1);
+  });
+  it('lets a general permission consult several agents for one message', async () => {
+    script('LEFT JOIN dbo.agent_talk_permission', [row({ id_to: null, all_topics: true, max_per_day: 200 })]);
+    script('AS agent, COALESCE', [{ agent: 9, pair: 1, message: 9 }]);
+    await createQuestion(input, SETTINGS);
+    expect(inserted()).toMatchObject({ status: 'pending' });
+    script('AS agent, COALESCE', [{ agent: 10, pair: 1, message: 10 }]);
+    await expect(createQuestion(input, SETTINGS)).rejects.toMatchObject({ status: 429 });
+    script('AS agent, COALESCE', [{ agent: 200, pair: 1, message: 0 }]);
+    await expect(createQuestion(input, SETTINGS)).rejects.toMatchObject({ status: 429 });
   });
   it('joins the open card, up to its limit', async () => {
     script('SELECT c.id_card AS id', [{ id: '12', questions: 3 }], [{ total: 1 }]);
@@ -183,6 +217,10 @@ describe('decideCard', () => {
     expect(JSON.parse(String(written()?.topics))).toEqual([{ topic: 'sales', companies: ['RYAN'] }]);
     expect(written()).toMatchObject({ all: false, card: 30 });
   });
+  it('keeps an authorized question until the end of its card', async () => {
+    await decideCard('op@example.com', 30, hash, 'once', SETTINGS);
+    expect(db.log.at(-1)?.text).toContain('IIF(expires_at > DATEADD(SECOND, @timeout, SYSUTCDATETIME()), expires_at,');
+  });
   it('is only for the person that answers for that agent', async () => {
     await expect(decideCard('admin@example.com', 30, hash, 'once', SETTINGS)).rejects.toMatchObject({ status: 404 });
     expect(decided()).toBeUndefined();
@@ -227,6 +265,19 @@ describe('claimQuestion', () => {
     expect(await claimQuestion(2, SETTINGS)).not.toBeNull();
     script('LEFT JOIN dbo.agent_talk_permission', [row({ is_blocked: true })]);
     expect(await claimQuestion(2, SETTINGS)).toBeNull();
+  });
+  it('gives the time to answer from the delivery, and again from the acknowledgement of an authorized question', async () => {
+    await claimQuestion(2, SETTINGS);
+    const claim = db.log.find((q) => q.text.includes('WITH next AS'));
+    expect(claim?.text).toContain('IIF(inserted.expires_at < DATEADD(SECOND, @timeout, SYSUTCDATETIME()), inserted.expires_at,');
+    expect(claim?.input.timeout).toBe(180);
+    await acknowledgeQuestion(2, 7, 't', SETTINGS);
+    expect(db.log.at(-1)?.text).toContain("WHEN route = 'card' AND status = 'claimed' THEN DATEADD(SECOND, @timeout");
+  });
+  it('records that the agent asked for its questions, not at every call', async () => {
+    await recordPresence(2);
+    expect(db.log.at(-1)?.input).toEqual({ agent: 2 });
+    expect(db.log.at(-1)?.text).toContain('last_poll_at > DATEADD(SECOND, -30,');
   });
   it('never delivers after the time', async () => {
     await claimQuestion(2, SETTINGS);

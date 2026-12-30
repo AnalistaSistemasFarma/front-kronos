@@ -1,8 +1,9 @@
 -- TEST (KRONOSDB_PRUEBAS). Same script for TEST and PROD after the database name changes.
--- Questions between agents that the server carries: permissions, their history, questions, approval cards, reports and who opened the texts.
+-- Questions between agents that the server carries: permissions, their history, questions, approval cards, reports, who opened the texts and which agents
+-- ask for their questions.
 -- Without rows in agent_talk_permission nobody has a direct permission. The code also needs AGENT_TALKS=on, so the tables alone
 -- change nothing. Independent of dbo.agent_link: that model is for two agents of one computer.
--- Dates are UTC (datetime2). Additive and idempotent: seven new tables, no change to an existing one.
+-- Dates are UTC (datetime2). Additive and idempotent: eight new tables, no change to an existing one.
 -- ORDER: before AGENT_TALKS=on. ROLLBACK: 2026-12-30-agent-talks-rollback.sql, after AGENT_TALKS is off.
 
 SET NOCOUNT ON;
@@ -162,6 +163,13 @@ BEGIN TRY
     CREATE UNIQUE INDEX UX_agent_talk_report_reading_told ON dbo.agent_talk_report_reading (id_report, id_reader) WHERE kind = 'told';
   END;
 
+  -- The last time that each agent asked for its questions. Without a recent one, nobody waits for its answer.
+  IF OBJECT_ID(N'dbo.agent_talk_presence', N'U') IS NULL
+    CREATE TABLE dbo.agent_talk_presence (
+      id_agent INT NOT NULL CONSTRAINT PK_agent_talk_presence PRIMARY KEY CONSTRAINT FK_agent_talk_presence_agent REFERENCES dbo.agent (id_agent),
+      last_poll_at DATETIME2(3) NOT NULL
+    );
+
   IF (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.agent_talk_permission')) <> 10
      OR (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.agent_talk_log')) <> 8
      OR (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.agent_talk_card')) <> 10
@@ -169,6 +177,7 @@ BEGIN TRY
      OR (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.agent_talk_text_access')) <> 4
      OR (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.agent_talk_report')) <> 18
      OR (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.agent_talk_report_reading')) <> 5
+     OR (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.agent_talk_presence')) <> 2
     THROW 51002, N'The agent talk tables do not have the expected shape', 1;
 
   COMMIT TRANSACTION;

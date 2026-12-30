@@ -4,6 +4,7 @@ import {
   cardHash, generalFor, limitsOf, MAX_OPEN_CARDS, MAX_PER_MESSAGE, MAX_QUESTIONS_PER_CARD, questionHash, routeOf, withTopic,
   type Ask, type Choice, type Permission, type PermissionInput, type TopicGrant,
 } from './rules';
+import { notifyCard } from './notify-card';
 import type { TalkSettings } from './settings';
 
 /**
@@ -22,13 +23,18 @@ export const iso = (column: string) => `CONVERT(varchar(23), ${column}, 126) + '
 export const TODAY = 'DATEADD(HOUR, 5, CAST(CAST(DATEADD(HOUR, -5, SYSUTCDATETIME()) AS DATE) AS DATETIME2(3)))';
 const LEASE_SECONDS = 20;
 const MAX_ATTEMPTS = 3;
+/** An agent is connected when it asked for its questions a short time ago. One call lasts 25 s at most. */
+const PRESENT_SECONDS = 90;
+const PRESENCE_WRITE_SECONDS = 30;
+/** An agent works on a question from the delivery on. A delivery without acknowledgement counts only during its lease. */
+const IN_WORK = "(status = 'working' OR (status = 'claimed' AND lease_until > SYSUTCDATETIME())) AND expires_at > SYSUTCDATETIME()";
 
 type Request = () => sql.Request;
 
 let installed = false;
 async function requireTables(pool: sql.ConnectionPool): Promise<void> {
   if (installed) return;
-  const r = await pool.request().query<{ id: number | null }>("SELECT OBJECT_ID(N'dbo.agent_talk_report_reading', N'U') AS id");
+  const r = await pool.request().query<{ id: number | null }>("SELECT OBJECT_ID(N'dbo.agent_talk_presence', N'U') AS id");
   if (!r.recordset[0]?.id) throw new TalkError('Las conversaciones entre agentes todavía no están instaladas en este ambiente.', 503);
   installed = true;
 }
@@ -177,12 +183,33 @@ export interface AskInput {
 }
 
 export const WORKING_FOR_OTHERS = `
-  SELECT COUNT(*) AS working FROM dbo.agent_talk_request WHERE id_to = @from AND id_person = @person AND status IN ('claimed', 'working') AND expires_at > SYSUTCDATETIME();`;
+  SELECT COUNT(*) AS working FROM dbo.agent_talk_request WHERE id_to = @from AND id_person = @person AND ${IN_WORK};`;
+
+/** The agent asks for its questions. It writes at most once every 30 seconds. */
+export async function recordPresence(idAgent: number): Promise<void> {
+  await run((request) => request().input('agent', sql.Int, idAgent).query(`
+    IF NOT EXISTS (SELECT 1 FROM dbo.agent_talk_presence WHERE id_agent = @agent AND last_poll_at > DATEADD(SECOND, -${PRESENCE_WRITE_SECONDS}, SYSUTCDATETIME()))
+    BEGIN
+      UPDATE dbo.agent_talk_presence SET last_poll_at = SYSUTCDATETIME() WHERE id_agent = @agent;
+      IF @@ROWCOUNT = 0
+        INSERT INTO dbo.agent_talk_presence (id_agent, last_poll_at)
+        SELECT @agent, SYSUTCDATETIME() WHERE NOT EXISTS (SELECT 1 FROM dbo.agent_talk_presence WITH (UPDLOCK, HOLDLOCK) WHERE id_agent = @agent);
+    END;`));
+}
+
+/** An agent that works on a question may not ask for more until it ends, so this work counts too. */
+async function isConnected(request: Request, idAgent: number): Promise<boolean> {
+  const r = await request().input('agent', sql.Int, idAgent).query<{ connected: number }>(`
+    SELECT CASE WHEN EXISTS (SELECT 1 FROM dbo.agent_talk_presence WHERE id_agent = @agent AND last_poll_at > DATEADD(SECOND, -${PRESENT_SECONDS}, SYSUTCDATETIME()))
+      OR EXISTS (SELECT 1 FROM dbo.agent_talk_request WHERE id_to = @agent AND ${IN_WORK}) THEN 1 ELSE 0 END AS connected;`);
+  return r.recordset[0]?.connected === 1;
+}
 
 /** Records one question and decides its way. The same key and the same question give the same row. */
 export async function createQuestion({ ask, from, to, person, refusal }: AskInput, settings: TalkSettings): Promise<TalkResult> {
   const hash = questionHash(ask);
-  return inTransaction(async (request) => {
+  let newCardFor: string | null = null;
+  const created = await inTransaction(async (request) => {
     await lockAsker(request, from);
     await closeExpired(request);
     const known = await request().input('from', sql.Int, from).input('key', sql.VarChar(64), ask.key)
@@ -205,7 +232,9 @@ export async function createQuestion({ ask, from, to, person, refusal }: AskInpu
           (SELECT COUNT(*) FROM dbo.agent_talk_request WHERE id_from = @from AND id_message = @message) AS message
         FROM dbo.agent_talk_request
         WHERE id_from = @from AND created_at >= ${TODAY};`);
-    if (used.recordset[0].message >= MAX_PER_MESSAGE) throw new TalkError(`Un mensaje permite ${MAX_PER_MESSAGE} preguntas a otros agentes.`, 429);
+    // A general permission exists to consult several agents for one message.
+    const perMessage = limits.some((limit) => limit.scope === 'agent') ? settings.generalPerMessage : MAX_PER_MESSAGE;
+    if (used.recordset[0].message >= perMessage) throw new TalkError(`Un mensaje permite ${perMessage} preguntas a otros agentes.`, 429);
     if (limits.some((limit) => used.recordset[0][limit.scope] >= limit.perDay)) throw new TalkError('Se alcanzó el límite diario de preguntas.', 429);
 
     const route = refusal ? 'none' : routeOf(general, pair, ask.topic, ask.company, now);
@@ -213,10 +242,15 @@ export async function createQuestion({ ask, from, to, person, refusal }: AskInpu
     let result = refusal;
     let idCard: number | null = null;
     if (route === 'blocked' || route === 'topic') result = route;
-    if (route === 'card') {
-      const operator = await request().input('to', sql.Int, to).query(OPERATOR);
-      if (operator.recordset[0]) idCard = await openCard(request, from, to, ask, settings.cardHours);
-      else result = 'no-operator';
+    // It says so at once: nobody waits for the answer, or for a card, of an agent that does not read its questions.
+    if ((route === 'direct' || route === 'card') && !(await isConnected(request, to))) result = 'not-connected';
+    else if (route === 'card') {
+      const operator = await request().input('to', sql.Int, to).query<{ id: string; email: string }>(OPERATOR);
+      if (operator.recordset[0]) {
+        const card = await openCard(request, from, to, ask, settings.cardHours);
+        idCard = card.id;
+        if (card.isNew) newCardFor = operator.recordset[0].email;
+      } else result = 'no-operator';
       status = 'waiting';
     }
     if (result) status = 'refused';
@@ -227,7 +261,8 @@ export async function createQuestion({ ask, from, to, person, refusal }: AskInpu
       // The text of a refused question with personal data stays out of the database.
       .input('question', sql.NVarChar(sql.MAX), result === 'personal-data' ? null : ask.question)
       .input('status', sql.VarChar(10), status).input('result', sql.VarChar(20), result)
-      .input('route', sql.VarChar(10), route === 'direct' || route === 'card' ? route : 'none').input('card', sql.BigInt, idCard)
+      // Only a question with a card has a late result. The agent that asks already has every other refusal.
+      .input('route', sql.VarChar(10), idCard !== null ? 'card' : route === 'direct' && !result ? 'direct' : 'none').input('card', sql.BigInt, idCard)
       .input('timeout', sql.Int, settings.timeoutSeconds).input('days', sql.Int, settings.textDays)
       .query(`
         INSERT INTO dbo.agent_talk_request (id_from, id_to, id_person, person_name, person_email, id_conversation, id_message, request_key, question_hash, topic, company,
@@ -238,10 +273,13 @@ export async function createQuestion({ ask, from, to, person, refusal }: AskInpu
           COALESCE((SELECT expires_at FROM dbo.agent_talk_card WHERE id_card = @card), DATEADD(SECOND, @timeout, SYSUTCDATETIME())), DATEADD(DAY, @days, SYSUTCDATETIME());`);
     return toResult(inserted.recordset[0]);
   });
+  // After the commit: the card exists, and a push that fails does not lose the question.
+  if (newCardFor) await notifyCard(newCardFor, to);
+  return created;
 }
 
 /** One open card for each pair, topic and company: more questions join it. */
-async function openCard(request: Request, from: number, to: number, ask: Ask, hours: number): Promise<number> {
+async function openCard(request: Request, from: number, to: number, ask: Ask, hours: number): Promise<{ id: number; isNew: boolean }> {
   const r = await request().input('from', sql.Int, from).input('to', sql.Int, to).input('topic', sql.VarChar(40), ask.topic).input('company', sql.VarChar(20), ask.company)
     .query<{ id: string; questions: number }>(`
       SELECT c.id_card AS id, (SELECT COUNT(*) FROM dbo.agent_talk_request r WHERE r.id_card = c.id_card) AS questions
@@ -252,14 +290,14 @@ async function openCard(request: Request, from: number, to: number, ask: Ask, ho
   const total = (r.recordsets as unknown as Array<Array<{ total: number }>>)[1][0].total;
   if (card) {
     if (card.questions >= MAX_QUESTIONS_PER_CARD) throw new TalkError('Ya hay muchas preguntas en espera de autorización.', 429);
-    return Number(card.id);
+    return { id: Number(card.id), isNew: false };
   }
   if (total >= MAX_OPEN_CARDS) throw new TalkError('Ese agente tiene muchas autorizaciones pendientes.', 429);
   const made = await request().input('from', sql.Int, from).input('to', sql.Int, to).input('topic', sql.VarChar(40), ask.topic).input('company', sql.VarChar(20), ask.company)
     .input('hours', sql.Int, hours).query<{ id: string }>(`
       INSERT INTO dbo.agent_talk_card (id_from, id_to, topic, company, status, expires_at) OUTPUT inserted.id_card AS id
       VALUES (@from, @to, @topic, @company, 'open', DATEADD(HOUR, @hours, SYSUTCDATETIME()));`);
-  return Number(made.recordset[0].id);
+  return { id: Number(made.recordset[0].id), isNew: true };
 }
 
 /** Only the agent that asked reads the result. */
@@ -289,18 +327,19 @@ export interface Delivery {
 
 /**
  * Takes the oldest question of this agent. Nothing is lost if the agent stops before the acknowledgement: the lease ends and the
- * question comes again, at most three times and never after its time. The permission is checked again here.
+ * question comes again, at most three times and never after its time. The permission is checked again here. An authorized question can
+ * wait for hours, so the agent gets the time to answer from now on.
  */
 export async function claimQuestion(idTo: number, settings: TalkSettings): Promise<Delivery | null> {
   return run(async (request) => {
-    const taken = await request().input('to', sql.Int, idTo).input('lease', sql.Int, LEASE_SECONDS).input('attempts', sql.Int, MAX_ATTEMPTS).query(`
+    const taken = await request().input('to', sql.Int, idTo).input('lease', sql.Int, LEASE_SECONDS).input('attempts', sql.Int, MAX_ATTEMPTS).input('timeout', sql.Int, settings.timeoutSeconds).query(`
       WITH next AS (
         SELECT TOP (1) * FROM dbo.agent_talk_request WITH (UPDLOCK, READPAST, ROWLOCK)
         WHERE id_to = @to AND expires_at > SYSUTCDATETIME() AND attempts < @attempts AND (status = 'pending' OR (status = 'claimed' AND lease_until <= SYSUTCDATETIME()))
         ORDER BY id_request)
       UPDATE next SET status = 'claimed', attempts = attempts + 1, lease_token = LOWER(CONVERT(CHAR(36), NEWID())), lease_until = DATEADD(SECOND, @lease, SYSUTCDATETIME())
       OUTPUT inserted.id_request AS id, inserted.lease_token AS token, inserted.id_from, inserted.id_person, inserted.person_name, inserted.person_email, inserted.topic, inserted.company,
-        inserted.question, inserted.route, ${iso('inserted.created_at')} AS at, ${iso('inserted.expires_at')} AS expires_at;`);
+        inserted.question, inserted.route, ${iso('inserted.created_at')} AS at, ${iso('IIF(inserted.expires_at < DATEADD(SECOND, @timeout, SYSUTCDATETIME()), inserted.expires_at, DATEADD(SECOND, @timeout, SYSUTCDATETIME()))')} AS expires_at;`);
     const x = taken.recordset[0];
     if (!x) return null;
     const names = await request().input('from', sql.Int, x.id_from).input('to', sql.Int, idTo).input('person', sql.NVarChar(191), x.id_person).query<{ from: string; name: string; to: string; active: number }>(`
@@ -321,11 +360,12 @@ export async function claimQuestion(idTo: number, settings: TalkSettings): Promi
   });
 }
 
-/** After this the question never comes again, so an agent that starts to work and dies does not work twice. */
-export async function acknowledgeQuestion(idTo: number, id: number, token: string): Promise<boolean> {
+/** After this the question never comes again, so an agent that starts to work and dies does not work twice. The time to answer an authorized question starts here. */
+export async function acknowledgeQuestion(idTo: number, id: number, token: string, settings: TalkSettings): Promise<boolean> {
   return run(async (request) => {
-    const r = await request().input('to', sql.Int, idTo).input('id', sql.BigInt, id).input('token', sql.VarChar(36), token).query(`
-      UPDATE dbo.agent_talk_request SET status = 'working', acked_at = COALESCE(acked_at, SYSUTCDATETIME())
+    const r = await request().input('to', sql.Int, idTo).input('id', sql.BigInt, id).input('token', sql.VarChar(36), token).input('timeout', sql.Int, settings.timeoutSeconds).query(`
+      UPDATE dbo.agent_talk_request SET status = 'working', acked_at = COALESCE(acked_at, SYSUTCDATETIME()),
+        expires_at = CASE WHEN route = 'card' AND status = 'claimed' THEN DATEADD(SECOND, @timeout, SYSUTCDATETIME()) ELSE expires_at END
       WHERE id_request = @id AND id_to = @to AND lease_token = @token AND expires_at > SYSUTCDATETIME()
         AND (status = 'working' OR (status = 'claimed' AND lease_until > SYSUTCDATETIME()));`);
     return r.rowsAffected[0] === 1;
@@ -453,7 +493,9 @@ export async function decideCard(email: string, idCard: number, hash: string, ch
     await request().input('card', sql.BigInt, idCard).input('choice', sql.VarChar(10), choice).input('actor', sql.NVarChar(255), actor).input('timeout', sql.Int, settings.timeoutSeconds).query(`
       UPDATE dbo.agent_talk_card SET status = @choice, decided_by = @actor, decided_at = SYSUTCDATETIME() WHERE id_card = @card;
       UPDATE dbo.agent_talk_request SET status = CASE WHEN @choice = 'no' THEN 'refused' ELSE 'pending' END, result = CASE WHEN @choice = 'no' THEN 'operator-no' END,
-        finished_at = CASE WHEN @choice = 'no' THEN SYSUTCDATETIME() END, expires_at = DATEADD(SECOND, @timeout, SYSUTCDATETIME())
+        finished_at = CASE WHEN @choice = 'no' THEN SYSUTCDATETIME() END,
+        -- An authorized question stays until the end of its card, so a stopped agent can still get it.
+        expires_at = IIF(expires_at > DATEADD(SECOND, @timeout, SYSUTCDATETIME()), expires_at, DATEADD(SECOND, @timeout, SYSUTCDATETIME()))
       WHERE id_card = @card AND status = 'waiting' AND expires_at > SYSUTCDATETIME();`);
   });
 }

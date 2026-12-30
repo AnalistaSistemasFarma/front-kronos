@@ -15,7 +15,7 @@ interface ExchangeBase { id: number; from: string; fromName: string; to: string;
 export interface TalkQuestion extends ExchangeBase { route: string | null; seconds: number | null; decision: string | null; decidedBy: string | null; decidedAt: string | null }
 export interface TalkReport extends ExchangeBase { urgent: boolean; told: number }
 export type Exchange = ({ kind: 'question' } & TalkQuestion) | ({ kind: 'report' } & TalkReport);
-export interface TalksData { agents: TalkAgent[]; topics: TalkTopic[]; companies: string[]; permissions: TalkPermission[]; questions: TalkQuestion[]; reports: TalkReport[]; canReadTexts: boolean }
+export interface TalksData { agents: TalkAgent[]; topics: TalkTopic[]; companies: string[]; permissions: TalkPermission[]; questions: TalkQuestion[]; reports: TalkReport[]; canReadTexts: boolean; timeoutSeconds: number }
 
 export const PAGE = 50;
 export const DEFAULT_PER_DAY = 20;
@@ -273,8 +273,13 @@ export function exchangeNotes(e: Exchange): Note[] {
   return [...notes, { text: e.topicLabel }];
 }
 
+const waitText = (seconds: number) => {
+  const minutes = seconds / 60;
+  return Number.isInteger(minutes) ? `${minutes} ${minutes === 1 ? 'minuto' : 'minutos'}` : `${seconds} segundos`;
+};
+
 /** Why there is no answer. Null: the exchange ended well. */
-export function exchangeReason(e: Exchange): string | null {
+export function exchangeReason(e: Exchange, timeoutSeconds: number): string | null {
   if (e.kind === 'report') {
     if (e.result === 'personal-data') return 'Contiene datos personales protegidos. El reporte no se entregó y su texto no se guardó.';
     if (e.result === 'person') return 'Esa persona no está autorizada para reportar a este agente.';
@@ -290,7 +295,8 @@ export function exchangeReason(e: Exchange): string | null {
     limit: `${e.fromName} llegó a su límite de preguntas.`,
     error: `${e.toName} no pudo terminar la respuesta.`,
     'card-expired': `El responsable de ${e.toName} no decidió a tiempo. La pregunta se cerró sin respuesta.`,
-    timeout: `${e.toName} no respondió en 3 minutos. La pregunta ya no se entregará.`,
+    'not-connected': `${e.toName} todavía no está conectado a esta función.`,
+    timeout: `${e.toName} no respondió ${e.route === 'card' ? 'a tiempo' : `en ${waitText(timeoutSeconds)}`}. La pregunta ya no se entregará.`,
   };
   if (e.result && reasons[e.result]) return reasons[e.result];
   if (e.status === 'waiting') return `El responsable de ${e.toName} todavía no decide.`;

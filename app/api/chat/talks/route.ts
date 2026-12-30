@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
 /**
  * Who can ask whom, and the audit. Administrators only. The texts have their own shorter list of people.
  *
- * GET ?before=120&beforeReport=9 → { agents[], topics[], companies[], permissions[], questions[], reports[], canReadTexts }
+ * GET ?before=120&beforeReport=9 → { agents[], topics[], companies[], permissions[], questions[], reports[], canReadTexts, timeoutSeconds }
  * POST { action: "permission", from, to | null, blocked, allTopics, topics[], maxPerDay, endsAt, confirmed }
  * POST { action: "texts", id } → { question, answer, textUntil }   recorded; a POST because it writes
  * POST { action: "report-text", id } → { text, textUntil }       recorded too
@@ -38,7 +38,7 @@ export async function GET(request: Request) {
       agents: agents.map(({ code, name, avatarUrl, avatarAt }) => ({ code, name, avatarUrl: avatarUrl ?? null, avatarVersion: avatarAt ? new Date(avatarAt).getTime() : null, canReceive: !who.settings.protectedAgents.includes(code.toLowerCase()), canHoldGeneral: who.settings.generalAgents.includes(code.toLowerCase()) })),
       topics: TOPICS.map(({ id, label, byCompany }) => ({ id, label, byCompany })), companies: instanceCompanies(), permissions,
       questions: questions.map((q) => ({ ...q, topicLabel: topicLabel(q.topic) })),
-      reports: reports.map((r) => ({ ...r, topicLabel: reportTopicLabel(r.topic) })), canReadTexts: who.settings.readers.includes(who.user.id),
+      reports: reports.map((r) => ({ ...r, topicLabel: reportTopicLabel(r.topic) })), canReadTexts: who.settings.readers.includes(who.user.id), timeoutSeconds: who.settings.timeoutSeconds,
     });
   } catch (error) {
     return talkFailure(error);

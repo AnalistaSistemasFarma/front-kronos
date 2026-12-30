@@ -29,6 +29,8 @@ export interface TalkSettings {
   textDays: number;
   cardHours: number;
   timeoutSeconds: number;
+  /** Questions for one message of a person when the agent asks with a permission for every agent. */
+  generalPerMessage: number;
   /** Agents that receive reports, and the user ids that can send them. An agent outside this list receives none. */
   reports: Record<string, string[]>;
   /** For each person and day. */
@@ -52,6 +54,7 @@ export function talkSettings(env: Record<string, string | undefined> = process.e
     textDays: whole(env.AGENT_TALKS_TEXT_DAYS, 90, 1, 90),
     cardHours: whole(env.AGENT_TALKS_CARD_HOURS, 24, 1, 24),
     timeoutSeconds: whole(env.AGENT_TALKS_TIMEOUT_SECONDS, 180, 30, 240),
+    generalPerMessage: whole(env.AGENT_TALKS_GENERAL_PER_MESSAGE, 10, 3, 20),
     reports: reportersOf(env.AGENT_TALKS_REPORTS),
     reportsPerDay: whole(env.AGENT_TALKS_REPORTS_PER_DAY, 10, 1, 50),
     reportLength: whole(env.AGENT_TALKS_REPORT_LENGTH, 2000, 100, 4000),

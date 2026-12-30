@@ -1,9 +1,13 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import catalog from '../../agent-access/function-catalog.json';
 import { hasPersonalData } from '../personal-data';
 import {
   ANY_TOPIC, cardHash, CLOSED_TOPICS, DEFAULT_PER_DAY, generalFor, limitsOf, questionHash, routeOf, TOPICS, validateAsk, validatePermission, withTopic, type Permission,
 } from '../rules';
+import phrases from './personal-data-phrases.json';
 import { talkSettings } from '../settings';
 
 const NOW = new Date('2030-01-10T12:00:00Z');
@@ -114,24 +118,17 @@ it('changes the hash of a card when a question arrives or changes', () => {
 });
 
 describe('hasPersonalData', () => {
-  it.each([
-    '¿Cuánto gana el gerente?', 'Salario de Juana Example', 'sueldos del área', 'el desprendible de pago de enero', '¿Quién tiene incapacidad esta semana?', 'historia clínica de un paciente',
-    'proceso disciplinario abierto', 'llamados de atención', 'número de cédula', 'dirección de residencia de un empleado', 'la nómina de cada empleado', 'bonificación de Juana Example',
-    'comisiones por vendedor', 'cuenta bancaria del trabajador', 'What is her salary?', 'SALÁRIO básico',
-    'Comisión de JUAN PEREZ: 5.000.000', 'JUAN PEREZ, C.C. 79.123.456', 'Juan Pérez CC 79123456', '¿Cuánto le pagan a Juan Pérez?', '¿Cuánto le pagamos a Juan Pérez?', 'Ingreso mensual de Juan Pérez: 8.000.000',
-    'Número de cuenta de Juan Pérez en Bancolombia', 'Juan Pérez está incapacitado', 'Suspendieron a Juan Pérez por tres días', 'comision de juan perez', 'COMISIONES DE ENERO: JUAN PEREZ 5.000.000',
-    'Bonificación para Yurleidy Example', 'Honorarios de Juan Pérez', 'Embargo de María Example de la Cruz',
-  ])('refuses: %s', (text) => expect(hasPersonalData(text)).toBe(true));
-  it.each([
-    '¿Qué órdenes de compra están abiertas?', '¿Cómo va el proyecto de nómina electrónica?', 'Existencias del lote 123', 'liquidación de aduana de la importación', 'Facturas vencidas del cliente',
-    'dirección de entrega del pedido', 'Número de documento de la orden',
-    'Comisiones totales de la empresa en enero', 'COMISIONES TOTALES DE LA EMPRESA EN ENERO', 'Total de Comisiones de LABORATORIOS RYAN', 'Ventas al cliente JUAN PEREZ', '¿Cuánto le vendimos a Juan Pérez en diciembre?',
-    'Ingresos mensuales de la empresa', 'Bonificación comercial del cliente DROGUERIA ALEMANA LTDA', 'Comisiones de Banco Popular', '¿Cuánto le pagamos a Distribuidora Andina?', 'Número de cuenta contable 110505',
-    'CC 510100 Mercadeo', 'Suspendieron el pedido de la Clínica San Juan', 'Costo total de la nómina de la empresa',
-  ])('allows: %s', (text) => expect(hasPersonalData(text)).toBe(false));
+  it('has the same rules and phrases as the runtime of the agents', () => {
+    const hash = (file: string) => createHash('sha256').update(readFileSync(path.join(__dirname, file))).digest('hex');
+    // Change these files in both repositories, together with these values.
+    expect(hash('../personal-data-rules.json')).toBe('cf279158facb1f66704d88a89baa049351ea28a042f951826819894747b9e305');
+    expect(hash('personal-data-phrases.json')).toBe('67e5a515333de71c71a518bbbd9c790938b920a2810c9100e5e367806592eab2');
+  });
+  it.each(phrases.refuse)('refuses: %s', (text) => expect(hasPersonalData(text)).toBe(true));
+  it.each(phrases.pass)('allows: %s', (text) => expect(hasPersonalData(text)).toBe(false));
   it.each([
     'c.c. ' + '1.'.repeat(6000), 'cc 1234 '.repeat(1500), 'cc' + ' '.repeat(12000), 'cc n' + '.'.repeat(12000), 'cuanto' + ' '.repeat(12000), 'numeros de '.repeat(1100),
-    'comision '.repeat(1300), '1.234.567.'.repeat(1200), 'A.'.repeat(6000),
+    'comision '.repeat(1300), '1.234.567.'.repeat(1200), 'A.'.repeat(6000), 'JUAN '.repeat(2400), 'cuanto le pagan '.repeat(750), 'nit '.repeat(3000), 'vive en '.repeat(1500),
   ])('stays fast with a long text', (text) => {
     const start = performance.now();
     hasPersonalData(text);
@@ -147,10 +144,14 @@ describe('talkSettings', () => {
   });
   it('opens to nobody by default and keeps safe limits', () => {
     expect(talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'Boss', AGENT_TALKS_TEXT_DAYS: '9999' }))
-      .toEqual({ protectedAgents: ['boss'], people: [], readers: [], generalAgents: [], textDays: 90, cardHours: 24, timeoutSeconds: 180, reports: {}, reportsPerDay: 10, reportLength: 2000, reportHour: 17 });
+      .toEqual({ protectedAgents: ['boss'], people: [], readers: [], generalAgents: [], textDays: 90, cardHours: 24, timeoutSeconds: 180, generalPerMessage: 10, reports: {}, reportsPerDay: 10, reportLength: 2000, reportHour: 17 });
     const wide = { AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'none', AGENT_TALKS_TEXT_DAYS: '91', AGENT_TALKS_CARD_HOURS: '25' };
     expect(talkSettings({ ...wide, AGENT_TALKS_TEXT_READERS: 'a,b,c' })).toMatchObject({ readers: [], textDays: 90, cardHours: 24 });
     expect(talkSettings({ ...wide, AGENT_TALKS_TEXT_READERS: 'a,b' })?.readers).toEqual(['a', 'b']);
+  });
+  it('keeps the questions of one message between 3 and 20', () => {
+    const read = (value: string) => talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'none', AGENT_TALKS_GENERAL_PER_MESSAGE: value })?.generalPerMessage;
+    expect(['3', '20', '2', '21', 'x'].map(read)).toEqual([3, 20, 10, 10, 10]);
   });
   it('reads who can report to each agent, and ignores a bad part', () => {
     const base = { AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'boss' };
