@@ -7,6 +7,7 @@ vi.mock('../../auth/[...nextauth]/route', () => ({ authOptions: {} }));
 vi.mock('../../../../lib/chat/access', () => ({ getChatAccess: access }));
 vi.mock('../../../../lib/access-control', () => ({ checkAdminPrivileges: async () => false }));
 vi.mock('../../../../lib/prisma', () => ({ prisma: { user: { findUnique: async () => null } } }));
+vi.mock('../../../../lib/agent-controls/access', () => ({ getAgentControlsAccess: async () => null }));
 vi.mock('../../../../lib/chat/people', () => ({ canStartPeopleChats: async () => false }));
 vi.mock('../../../../lib/chat/personal-agents', () => ({ readPersonalAgentIds: personal }));
 

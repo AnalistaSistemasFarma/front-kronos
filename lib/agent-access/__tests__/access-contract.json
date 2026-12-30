@@ -1,0 +1,439 @@
+{
+ "now": "2027-01-15T12:00:00Z",
+ "profiles": {
+  "buyer": {
+   "agent": "buyer",
+   "owner": "owner@example.com",
+   "users": [
+    "user@example.com"
+   ],
+   "companies": [
+    "GSS"
+   ],
+   "template": "purchasing"
+  },
+  "other": {
+   "agent": "other",
+   "owner": "owner@example.com",
+   "users": [],
+   "companies": [
+    "OLP"
+   ],
+   "template": null
+  }
+ },
+ "rules": [
+  {
+   "id": 1,
+   "scope": "template",
+   "key": "purchasing",
+   "person": null,
+   "target_kind": "function",
+   "target": "sap.read",
+   "company": "*",
+   "effect": "allow",
+   "ends_at": null
+  },
+  {
+   "id": 2,
+   "scope": "template",
+   "key": "purchasing",
+   "person": null,
+   "target_kind": "function",
+   "target": "sap.write",
+   "company": "*",
+   "effect": "confirm",
+   "ends_at": null
+  },
+  {
+   "id": 3,
+   "scope": "template",
+   "key": "purchasing",
+   "person": null,
+   "target_kind": "function",
+   "target": "mail.read",
+   "company": "*",
+   "effect": "allow",
+   "ends_at": null
+  },
+  {
+   "id": 4,
+   "scope": "global",
+   "key": "*",
+   "person": null,
+   "target_kind": "function",
+   "target": "system.shell",
+   "company": "*",
+   "effect": "deny",
+   "ends_at": null
+  },
+  {
+   "id": 5,
+   "scope": "agent",
+   "key": "buyer",
+   "person": null,
+   "target_kind": "function",
+   "target": "system.shell",
+   "company": "*",
+   "effect": "allow",
+   "ends_at": null
+  },
+  {
+   "id": 6,
+   "scope": "company",
+   "key": "GSS",
+   "person": null,
+   "target_kind": "area",
+   "target": "mail",
+   "company": "*",
+   "effect": "confirm",
+   "ends_at": null
+  },
+  {
+   "id": 7,
+   "scope": "agent",
+   "key": "buyer",
+   "person": null,
+   "target_kind": "function",
+   "target": "web.search",
+   "company": "*",
+   "effect": "allow",
+   "ends_at": null
+  },
+  {
+   "id": 8,
+   "scope": "person",
+   "key": "buyer",
+   "person": "user@example.com",
+   "target_kind": "function",
+   "target": "web.search",
+   "company": "*",
+   "effect": "deny",
+   "ends_at": null
+  },
+  {
+   "id": 9,
+   "scope": "agent",
+   "key": "buyer",
+   "person": null,
+   "target_kind": "function",
+   "target": "sharepoint.read",
+   "company": "GSS",
+   "effect": "allow",
+   "ends_at": null
+  },
+  {
+   "id": 10,
+   "scope": "agent",
+   "key": "buyer",
+   "person": null,
+   "target_kind": "area",
+   "target": "sapsend",
+   "company": "*",
+   "effect": "allow",
+   "ends_at": "2027-01-01T00:00:00Z"
+  },
+  {
+   "id": 11,
+   "scope": "agent",
+   "key": "buyer",
+   "person": null,
+   "target_kind": "function",
+   "target": "tasks.schedule",
+   "company": "*",
+   "effect": "allow",
+   "ends_at": "2027-02-01T00:00:00Z"
+  },
+  {
+   "id": 12,
+   "scope": "company",
+   "key": "OLP",
+   "person": null,
+   "target_kind": "all",
+   "target": "*",
+   "company": "*",
+   "effect": "deny",
+   "ends_at": null
+  },
+  {
+   "id": 13,
+   "scope": "agent",
+   "key": "other",
+   "person": null,
+   "target_kind": "function",
+   "target": "sap.read",
+   "company": "*",
+   "effect": "allow",
+   "ends_at": null
+  },
+  {
+   "id": 14,
+   "scope": "person",
+   "key": "*",
+   "person": "owner@example.com",
+   "target_kind": "function",
+   "target": "calendar.read",
+   "company": "*",
+   "effect": "allow",
+   "ends_at": null
+  },
+  {
+   "id": 15,
+   "scope": "company",
+   "key": "GSS",
+   "person": null,
+   "target_kind": "function",
+   "target": "sap.read",
+   "company": "KELAB",
+   "effect": "deny",
+   "ends_at": null
+  },
+  {
+   "id": 16,
+   "scope": "agent",
+   "key": "buyer",
+   "person": null,
+   "target_kind": "function",
+   "target": "sap.write",
+   "company": "*",
+   "effect": "allow",
+   "ends_at": null
+  }
+ ],
+ "cases": [
+  {
+   "agent": "buyer",
+   "function": "sap.read",
+   "company": "GSS",
+   "person": "user@example.com",
+   "effect": "allow",
+   "origin": "template",
+   "rule": 1
+  },
+  {
+   "agent": "buyer",
+   "function": "sap.read",
+   "company": "KELAB",
+   "person": "user@example.com",
+   "effect": "deny",
+   "origin": "company",
+   "rule": 15
+  },
+  {
+   "agent": "buyer",
+   "function": "sap.read",
+   "company": null,
+   "person": "user@example.com",
+   "effect": "deny",
+   "origin": "company",
+   "rule": 15
+  },
+  {
+   "agent": "buyer",
+   "function": "sap.write",
+   "company": "GSS",
+   "person": "user@example.com",
+   "effect": "confirm",
+   "origin": "template",
+   "rule": 2
+  },
+  {
+   "agent": "buyer",
+   "function": "mail.read",
+   "company": null,
+   "person": "owner@example.com",
+   "effect": "confirm",
+   "origin": "company",
+   "rule": 6
+  },
+  {
+   "agent": "buyer",
+   "function": "mail.send",
+   "company": null,
+   "person": "owner@example.com",
+   "effect": "deny",
+   "origin": "nobody-allows",
+   "rule": null
+  },
+  {
+   "agent": "buyer",
+   "function": "system.shell",
+   "company": null,
+   "person": "owner@example.com",
+   "effect": "deny",
+   "origin": "global",
+   "rule": 4
+  },
+  {
+   "agent": "buyer",
+   "function": "web.search",
+   "company": null,
+   "person": "user@example.com",
+   "effect": "deny",
+   "origin": "person",
+   "rule": 8
+  },
+  {
+   "agent": "buyer",
+   "function": "web.search",
+   "company": null,
+   "person": "owner@example.com",
+   "effect": "allow",
+   "origin": "agent",
+   "rule": 7
+  },
+  {
+   "agent": "buyer",
+   "function": "sharepoint.read",
+   "company": "GSS",
+   "person": "user@example.com",
+   "effect": "allow",
+   "origin": "agent",
+   "rule": 9
+  },
+  {
+   "agent": "buyer",
+   "function": "sharepoint.read",
+   "company": "OLP",
+   "person": "user@example.com",
+   "effect": "deny",
+   "origin": "nobody-allows",
+   "rule": null
+  },
+  {
+   "agent": "buyer",
+   "function": "sharepoint.read",
+   "company": null,
+   "person": "user@example.com",
+   "effect": "deny",
+   "origin": "nobody-allows",
+   "rule": null
+  },
+  {
+   "agent": "buyer",
+   "function": "sapsend.read",
+   "company": "GSS",
+   "person": "user@example.com",
+   "effect": "deny",
+   "origin": "nobody-allows",
+   "rule": null
+  },
+  {
+   "agent": "buyer",
+   "function": "tasks.schedule",
+   "company": null,
+   "person": "user@example.com",
+   "effect": "allow",
+   "origin": "agent",
+   "rule": 11
+  },
+  {
+   "agent": "buyer",
+   "function": "calendar.read",
+   "company": null,
+   "person": "owner@example.com",
+   "effect": "allow",
+   "origin": "person",
+   "rule": 14
+  },
+  {
+   "agent": "buyer",
+   "function": "calendar.read",
+   "company": null,
+   "person": "user@example.com",
+   "effect": "deny",
+   "origin": "nobody-allows",
+   "rule": null
+  },
+  {
+   "agent": "other",
+   "function": "calendar.read",
+   "company": null,
+   "person": "owner@example.com",
+   "effect": "deny",
+   "origin": "company",
+   "rule": 12
+  },
+  {
+   "agent": "other",
+   "function": "sap.read",
+   "company": "OLP",
+   "person": "owner@example.com",
+   "effect": "deny",
+   "origin": "company",
+   "rule": 12
+  },
+  {
+   "agent": "other",
+   "function": "sap.read",
+   "company": "OLP",
+   "person": "user@example.com",
+   "effect": "deny",
+   "origin": "not-authorized",
+   "rule": null
+  },
+  {
+   "agent": "buyer",
+   "function": "sap.read",
+   "company": "GSS",
+   "person": "stranger@example.com",
+   "effect": "deny",
+   "origin": "not-authorized",
+   "rule": null
+  },
+  {
+   "agent": "buyer",
+   "function": "sap.read",
+   "company": "GSS",
+   "person": null,
+   "effect": "deny",
+   "origin": "not-authorized",
+   "rule": null
+  },
+  {
+   "agent": "buyer",
+   "function": "messages.reply",
+   "company": null,
+   "person": "stranger@example.com",
+   "effect": "allow",
+   "origin": "always",
+   "rule": null
+  },
+  {
+   "agent": "other",
+   "function": "messages.reply",
+   "company": null,
+   "person": null,
+   "effect": "allow",
+   "origin": "always",
+   "rule": null
+  },
+  {
+   "agent": "buyer",
+   "function": "brand.new",
+   "company": null,
+   "person": "owner@example.com",
+   "effect": "deny",
+   "origin": "unclassified",
+   "rule": null
+  },
+  {
+   "agent": "buyer",
+   "function": null,
+   "company": null,
+   "person": "owner@example.com",
+   "effect": "deny",
+   "origin": "unclassified",
+   "rule": null
+  },
+  {
+   "agent": "buyer",
+   "function": "attendance.read",
+   "company": "FARMALOGICA",
+   "person": "owner@example.com",
+   "effect": "deny",
+   "origin": "nobody-allows",
+   "rule": null
+  }
+ ]
+}

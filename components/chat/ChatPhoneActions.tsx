@@ -15,6 +15,7 @@ import {
   IconPlus,
   IconRobot,
   IconSend,
+  IconShieldLock,
   IconUser,
   IconUsers,
   IconVolume,
@@ -105,6 +106,7 @@ function NewChatMenu({ kinds, onCreate }: { kinds: NewKind[]; onCreate: (kind: N
 export default function ChatPhoneActions({
   createKinds,
   onCreate,
+  canViewControls,
   canViewOrgChart,
   hasPins,
   canChooseBarAgent,
@@ -114,6 +116,7 @@ export default function ChatPhoneActions({
   /** What this person may create (chatCreateOptions). */
   createKinds: ChatCreateKind[];
   onCreate: (kind: ChatCreateKind) => void;
+  canViewControls: boolean;
   canViewOrgChart: boolean;
   /** There are chats, so the drawer with the pinned ones can open. */
   hasPins: boolean;
@@ -186,6 +189,15 @@ export default function ChatPhoneActions({
               {createKinds.includes('masivo') && (
                 <Menu.Item leftSection={<IconSend size={20} aria-hidden />} onClick={() => onCreate('masivo')}>
                   Enviar a todos
+                </Menu.Item>
+              )}
+              {canViewControls && (
+                <Menu.Item
+                  leftSection={<IconShieldLock size={20} aria-hidden />}
+                  onClick={() => router.push('/process/chat/controls')}
+                  data-testid='chat-agent-controls-phone'
+                >
+                  Controles del agente
                 </Menu.Item>
               )}
               {canViewOrgChart && (

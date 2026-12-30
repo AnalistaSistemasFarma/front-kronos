@@ -58,6 +58,7 @@ async function open(page: Page, dark = false, canCreate = true, personal: { disp
       json: {
         canUseChat: true,
         canBroadcast: canCreate,
+        canViewAgentControls: canCreate,
         canCreateGroups: canCreate,
         canMessagePeople: canCreate,
         companies: [company],
@@ -141,7 +142,7 @@ test.describe('phone', () => {
       await expect(page.getByRole('menuitem', { name: /Nuevo chat/ })).toBeHidden();
 
       await page.getByTestId('chat-options').click();
-      for (const name of ['Chats anclados', 'Agente de la barra', 'Enviar a todos', 'Organigrama', 'Sonido de mensajes', 'Vista en lista']) {
+      for (const name of ['Chats anclados', 'Agente de la barra', 'Enviar a todos', 'Controles del agente', 'Organigrama', 'Sonido de mensajes', 'Vista en lista']) {
         await expect(page.getByRole('menuitem', { name })).toBeVisible();
       }
       await page.waitForTimeout(300);
@@ -424,7 +425,7 @@ test.describe('phone', () => {
 test('desktop keeps its toolbar', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
-  await expect(page.getByRole('link', { name: 'Organigrama' })).toBeVisible();
+  await expect(page.getByTestId('chat-agent-controls')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Crear un grupo' })).toBeVisible();
   await expect(page.getByTestId('phone-tab-bar')).toHaveCount(0);
   await expect(page.getByTestId('chat-options')).toHaveCount(0);
