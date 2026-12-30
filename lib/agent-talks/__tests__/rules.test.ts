@@ -104,7 +104,7 @@ describe('the work notes of an agent', () => {
   it('is turned on for one agent, with an end', () => {
     const save = (change: object) => validatePermission({ from: 'a', to: 'b', topics: [grant], maxPerDay: 5, endsAt: '2030-02-01T00:00:00.000Z', ...change }, ['a', 'b'], [], ['a'], ['RYAN'], NOW);
     expect(save({})).toMatchObject({ value: { topics: [grant] } });
-    expect(save({ to: null })).toEqual({ error: 'Notas de trabajo del agente: ese tema se permite agente por agente.' });
+    expect(save({ to: null })).toEqual({ error: 'Criterios para compartir: ese tema se permite agente por agente.' });
     expect(save({ endsAt: null })).toEqual({ error: 'Falta la fecha de vencimiento.' });
   });
 });
