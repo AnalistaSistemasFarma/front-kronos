@@ -289,10 +289,11 @@ async function requestOfSupplierTask(taskRequestId: number): Promise<number | nu
 
 /** Why the task that creates suppliers cannot be resolved yet. Null for any other task, and when SAP does not answer. */
 export async function pendingSuppliersBlock(taskRequestId: number): Promise<string | null> {
-  const requestId = await requestOfSupplierTask(taskRequestId);
-  if (requestId === null) return null;
   let sap: SapSession | null = null;
   try {
+    // Inside the try: every task of every process comes through here, and a problem of this check must not stop them.
+    const requestId = await requestOfSupplierTask(taskRequestId);
+    if (requestId === null) return null;
     const legalization = await loadLegalization(requestId);
     const company = legalization && (await companyOf(legalization.idCompany));
     if (!company) return null;
@@ -301,7 +302,7 @@ export async function pendingSuppliersBlock(taskRequestId: number): Promise<stri
     for (const supplier of supplierRows(legalization)) if (!(await readSupplier(sap, supplier.nit)).registered) missing.push(supplier);
     return missing.length ? stillMissingText(missing) : null;
   } catch (error) {
-    console.warn(`Legalizations: could not check the suppliers of request ${requestId}.`, error);
+    console.warn(`Legalizations: could not check the suppliers of task ${taskRequestId}.`, error);
     return null;
   } finally {
     if (sap) await sapLogout(sap).catch(() => undefined);
