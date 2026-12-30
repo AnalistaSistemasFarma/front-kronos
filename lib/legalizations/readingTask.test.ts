@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   draft: null as object | null,
   readingTask: true,
   sapFails: false,
+  searches: [] as string[],
 }));
 const CATALOG = { companyName: 'DEMO', companyNit: '1', habits: [], concepts: [], taxCodes: [], costCenters: [] };
 
@@ -40,6 +41,7 @@ vi.mock('../mssqlPool', () => ({
   sql: { NVarChar: () => undefined, DateTime2: () => undefined },
   withMssqlPool: async (work: (pool: unknown) => unknown) => {
     const request = { input: () => request, query: async (text: string) => {
+      if (text.includes('created_at >=')) m.searches.push(text);
       if (text.includes('agent_task_dispatch d')) return { recordset: m.open };
       if (text.includes('FROM dbo.chat_message m')) return { recordset: m.rows };
       if (text.includes('f.field_label, f.config_json')) return { recordset: [{ field_label: 'Tabla Legalizaciones', config_json: JSON.stringify({ columns: ['NIT', 'Concepto', 'Valor'].map((label, i) => ({ key: `c${i}`, label, type: 'text' })), filledAtTask: m.readingTask ? 90 : 91 }) }] };
@@ -130,6 +132,16 @@ describe('answer of the agent', () => {
   });
   it('an answer of another reading does not hide the right one', async () => {
     expect(await collect(sent(dispatch, 'cafe.pdf'), reply(answer(dispatch + 1)), reply(answer(dispatch)))).toEqual(SAVED);
+  });
+  it('is searched with a margin: the clocks of the app and of the database may differ', async () => {
+    m.searches = [];
+    await collect(sent(dispatch, 'cafe.pdf'), reply(answer(dispatch)));
+    expect(m.searches).toHaveLength(2);
+    expect(m.searches[0]).toContain('r.created_at >= DATEADD(MINUTE, -10, d.created_at)');
+    expect(m.searches[1]).toContain('m.created_at >= DATEADD(MINUTE, -10, @since)');
+  });
+  it('the margin does not take the answer of the previous reading', async () => {
+    expect(await collect(sent(dispatch - 1, 'cafe.pdf'), reply(answer(dispatch)), sent(dispatch, 'cafe.pdf'))).toEqual([]);
   });
   it('an answer before the reminder still counts', async () => {
     expect(await collect(sent(dispatch, 'cafe.pdf'), reply(answer(dispatch)), sent(dispatch, 'cafe.pdf', ' (recordatorio)'))).toEqual(SAVED);
