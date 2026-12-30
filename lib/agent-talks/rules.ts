@@ -12,7 +12,7 @@ export interface Topic {
   /** Record types of SAP. The agent that answers can open only these. */
   entities?: string[];
   byCompany: boolean;
-  /** Only a permission of one pair that names it, with an end, lets it pass. "All topics" and a card never do. */
+  /** Only a permission of one pair that names it, with an end, lets it pass. "All topics" never does. */
   explicit: boolean;
 }
 
@@ -30,8 +30,6 @@ export const CLOSED_TOPICS = CLOSED_AREAS;
 export const MAX_QUESTION = 4000;
 export const MAX_ANSWER = 12000;
 export const MAX_PER_MESSAGE = 3;
-export const MAX_QUESTIONS_PER_CARD = 10;
-export const MAX_OPEN_CARDS = 20;
 export const DEFAULT_PER_DAY = 20;
 export const MAX_PER_DAY = 1000;
 export const MAX_DAYS = 366;
@@ -53,7 +51,8 @@ export interface Permission {
   endsAt: string | null;
 }
 
-export type Route = 'direct' | 'card' | 'blocked' | 'topic';
+/** Every value except 'direct' is a refusal, and it is also the stored result. */
+export type Route = 'direct' | 'topic-missing' | 'company-missing' | 'blocked' | 'topic';
 
 const live = (p: Permission | null, now: Date): p is Permission => p !== null && !p.blocked && (p.endsAt === null || new Date(p.endsAt) > now);
 
@@ -64,8 +63,8 @@ function allows(p: Permission, topic: string, company: string | null): boolean {
 }
 
 /**
- * Closed by default: without a live permission there is no question and no card, so an operator cannot open or renew a pair. The card
- * is for another topic of a live permission. A block wins over everything. `topic`: nobody can authorize it, so there is no card.
+ * Closed by default: only the permission of an administrator opens a question. A block wins over everything. With a live permission the
+ * refusal says what is missing, the topic or the company of that topic. `topic`: the topic does not exist or is never for all at once.
  */
 export function routeOf(general: Permission | null, pair: Permission | null, topic: string, company: string | null, now: Date): Route {
   if (pair?.blocked || general?.blocked) return 'blocked';
@@ -74,10 +73,12 @@ export function routeOf(general: Permission | null, pair: Permission | null, top
   if (!known) return 'topic';
   if (known.explicit) return live(pair, now) && allows(pair, topic, company) ? 'direct' : 'blocked';
   if ((live(general, now) && allows(general, topic, company)) || (live(pair, now) && allows(pair, topic, company))) return 'direct';
-  return live(general, now) || live(pair, now) ? 'card' : 'blocked';
+  const open = [general, pair].filter((p): p is Permission => live(p, now));
+  if (open.length === 0) return 'blocked';
+  return open.some((p) => p.topics.some((g) => g.topic === topic)) ? 'company-missing' : 'topic-missing';
 }
 
-/** Whether an administrator let this agent ask that one about something. A pair that would only get a card does not count. */
+/** Whether an administrator let this agent ask that one about something. A pair without topics does not count. */
 export function mayAsk(permissions: Permission[], idTo: number, now: Date): boolean {
   const own = permissions.filter((p) => p.idTo === null || p.idTo === idTo);
   return !own.some((p) => p.blocked) && own.some((p) => live(p, now) && (p.allTopics || p.topics.length > 0));

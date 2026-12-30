@@ -299,6 +299,8 @@ export function exchangeReason(e: Exchange, timeoutSeconds: number): string | nu
     person: 'La persona no tiene acceso a los dos agentes o a esa empresa.',
     blocked: `${e.fromName} no puede preguntar a ${e.toName}. Nadie recibió una solicitud.`,
     topic: 'El tema no está en la lista de temas permitidos.',
+    'topic-missing': `${e.fromName} no tiene permiso para preguntar a ${e.toName} sobre ese tema.`,
+    'company-missing': `${e.fromName} no tiene permiso para preguntar a ${e.toName} sobre ese tema en esa empresa.`,
     'no-operator': `${e.toName} no tiene un responsable que pueda autorizar.`,
     'operator-no': `El responsable de ${e.toName} decidió no compartir.`,
     limit: `${e.fromName} llegó a su límite de preguntas.`,
