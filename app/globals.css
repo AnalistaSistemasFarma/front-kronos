@@ -3608,7 +3608,7 @@ html[data-mantine-color-scheme='dark'] .sl-pensando {
   }
 
   .chat-folder .chat-agent-card--fila {
-    min-height: 76px;
+    min-height: 64px;
     padding: 0;
     border: 0;
     border-radius: 0;
@@ -3631,7 +3631,7 @@ html[data-mantine-color-scheme='dark'] .sl-pensando {
   .chat-folder .chat-agent-card__fila {
     --group-align: center !important;
     --group-gap: 14px !important;
-    min-height: 76px;
+    min-height: 64px;
     align-items: stretch;
   }
 
@@ -3639,12 +3639,12 @@ html[data-mantine-color-scheme='dark'] .sl-pensando {
   .chat-folder .chat-agent-card__fila > .agent-avatar,
   .chat-folder .chat-agent-card__fila > .chat-grupo__icono {
     align-self: center;
-    width: 54px !important;
-    height: 54px !important;
+    width: var(--phone-avatar) !important;
+    height: var(--phone-avatar) !important;
   }
 
   .chat-folder .chat-agent-card__fila > .agent-avatar .mantine-Avatar-root {
-    --avatar-size: 54px !important;
+    --avatar-size: var(--phone-avatar) !important;
   }
 
   .chat-folder .chat-agent-card__fila > .chat-grupo__icono svg {
@@ -3658,7 +3658,7 @@ html[data-mantine-color-scheme='dark'] .sl-pensando {
     flex-direction: column;
     justify-content: center;
     gap: 3px;
-    padding: 10px 0;
+    padding: 8px 0;
     border-bottom: 1px solid var(--app-border, var(--border-subtle));
   }
 
@@ -3671,19 +3671,19 @@ html[data-mantine-color-scheme='dark'] .sl-pensando {
   }
 
   .chat-folder .chat-agent-card__nombre {
-    --text-fz: 17px !important;
+    --text-fz: var(--phone-fs-name) !important;
     --text-lh: 1.3 !important;
     font-weight: 600;
   }
 
   .chat-folder .chat-agent-card__hora {
-    --text-fz: 13px !important;
+    --text-fz: var(--phone-fs-meta) !important;
     --text-lh: 1.3 !important;
     padding-top: 2px;
   }
 
   .chat-folder .chat-agent-card__previa {
-    --text-fz: 15px !important;
+    --text-fz: var(--phone-fs-body) !important;
     --text-lh: 1.35 !important;
     --text-line-clamp: 1 !important;
   }
@@ -9752,6 +9752,16 @@ body.dashboard-chat-docked .app-page-shell {
 html {
   /* Safe area below a bar fixed at the bottom of a page: none while the phone tab bar is under it. */
   --page-safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* One type scale for every phone screen (2026-12-30, Juan): titles, section titles, row names,
+     second lines and small data read the same in Inicio, Solicitudes, Chat and the rest. */
+  --phone-fs-title: 1.5rem;
+  --phone-fs-section: 0.9375rem;
+  --phone-fs-name: 0.9375rem;
+  --phone-fs-body: 0.8125rem;
+  --phone-fs-meta: 0.75rem;
+  /* Text of chat messages; the boxes where one types stay at 16 px (iPhone zooms in below that). */
+  --phone-fs-message: 0.9375rem;
+  --phone-avatar: 44px;
   --phone-accent: var(--app-accent, #2563eb);
   --phone-on-accent: #ffffff;
 }
@@ -10073,17 +10083,17 @@ html.dark {
 
   .chat-hub .chat-agent-card--fila,
   .chat-hub .chat-agent-card__fila {
-    min-height: 68px;
+    min-height: 64px;
   }
 
   .chat-hub .chat-agent-card__fila > .agent-avatar,
   .chat-hub .chat-agent-card__fila > .chat-grupo__icono {
-    width: 48px !important;
-    height: 48px !important;
+    width: var(--phone-avatar) !important;
+    height: var(--phone-avatar) !important;
   }
 
   .chat-hub .chat-agent-card__fila > .agent-avatar .mantine-Avatar-root {
-    --avatar-size: 48px !important;
+    --avatar-size: var(--phone-avatar) !important;
   }
 
   .chat-hub .chat-grupo__icono {
@@ -10101,5 +10111,41 @@ html.dark {
   .chat-phone-tabs__ring,
   .chat-phone-tabs__circle {
     transition: none;
+  }
+}
+
+/* ── Phone type scale in the chat (2026-12-30, Juan: «toda la plataforma debe manejar el mismo tamaño
+   de letra») ── The title «Chat» and the messages use the same sizes as the other phone screens
+   (--phone-fs-*, defined on html). It also covers the Google Sans Flex (Gemini) font, which made the
+   messages 17 px and the box to type 18 px; the box stays at 16 px so the iPhone does not zoom in. */
+@media (max-width: 767px) {
+  .chat-hub .ios-process-hub__title {
+    font-size: var(--phone-fs-title);
+    line-height: 1.3;
+  }
+
+  .chat-md,
+  html[data-font='gemini'] .chat-md {
+    font-size: var(--phone-fs-message);
+    line-height: 1.5;
+  }
+
+  html[data-font='gemini'] .chat-composer__input {
+    font-size: 16px !important;
+  }
+
+  /* Tabs of the chat list: smaller circles, like the icons of the other phone screens. */
+  .chat-hub .chat-phone-tabs__ring {
+    width: 50px;
+    height: 50px;
+  }
+
+  .chat-hub .chat-phone-tabs__circle svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .chat-hub .chat-phone-tabs__label {
+    font-size: var(--phone-fs-meta);
   }
 }

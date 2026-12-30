@@ -107,6 +107,7 @@ interface WorkFlow {
   company: string;
   id_assigned_process_category: string;
   is_external?: boolean;
+  allows_follow_up_schedule?: boolean;
 }
 
 interface Task {
@@ -924,7 +925,9 @@ if (session?.user?.id) return session.user.id as unknown as number;
         originalRequest?.active !== editedWorkflow.active ||
         originalRequest?.id_status_process !== editedWorkflow.id_status_process ||
         originalRequest?.id_assigned_process_category !== editedWorkflow.id_assigned_process_category ||
-        Boolean(originalRequest?.is_external) !== Boolean(editedWorkflow.is_external);
+        Boolean(originalRequest?.is_external) !== Boolean(editedWorkflow.is_external) ||
+        Boolean(originalRequest?.allows_follow_up_schedule) !==
+          Boolean(editedWorkflow.allows_follow_up_schedule);
 
       const newTasks = editedTasks.filter(task => task.id < 0);
       
@@ -1126,6 +1129,7 @@ if (session?.user?.id) return session.user.id as unknown as number;
         id_status?: number;
         id_user_assigned?: string;
         is_external?: number;
+        allows_follow_up_schedule?: number;
         updateProcess: boolean;
         updateTasks: boolean;
         updateFiles: boolean;
@@ -1150,6 +1154,7 @@ if (session?.user?.id) return session.user.id as unknown as number;
         requestBody.id_status = editedWorkflow.id_status_process;
         requestBody.id_user_assigned = editedWorkflow.id_assigned_process_category;
         requestBody.is_external = editedWorkflow.is_external ? 1 : 0;
+        requestBody.allows_follow_up_schedule = editedWorkflow.allows_follow_up_schedule ? 1 : 0;
         requestBody.updateProcess = true;
       } else {
         requestBody.updateProcess = false;
@@ -1855,6 +1860,38 @@ if (session?.user?.id) return session.user.id as unknown as number;
                   <LinkedTasksCard processId={workflow.id} />
 
                   <FollowupsCard processId={workflow.id} />
+
+                  <Card withBorder radius='md' p='md'>
+                    <Stack gap='sm'>
+                      <Text size='sm' c='dimmed' fw={500}>
+                        Programar nueva solicitud al resolver
+                      </Text>
+                      {isEditing ? (
+                        <Switch
+                          checked={Boolean(editedWorkflow?.allows_follow_up_schedule)}
+                          onChange={(e) =>
+                            setEditedWorkflow((prev) =>
+                              prev
+                                ? { ...prev, allows_follow_up_schedule: e.target.checked }
+                                : prev
+                            )
+                          }
+                          label='Al resolver una solicitud se puede programar otra (una vez o periódica)'
+                          color='teal'
+                        />
+                      ) : (
+                        <Group gap='xs'>
+                          <Badge
+                            color={workflow.allows_follow_up_schedule ? 'teal' : 'gray'}
+                            size='lg'
+                            variant='light'
+                          >
+                            {workflow.allows_follow_up_schedule ? 'Habilitado' : 'Deshabilitado'}
+                          </Badge>
+                        </Group>
+                      )}
+                    </Stack>
+                  </Card>
 
                   {/* Formulario externo: expone este flujo en una página pública SIN login. */}
                   <Card withBorder radius='md' p='md'>

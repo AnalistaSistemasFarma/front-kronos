@@ -330,22 +330,57 @@
   outline: 2px solid var(--pn-info);
 }
 
-/* Same tiles as the status cards; on phones two per row so the ANS row stays short. */
-@media (max-width: 480px) {
-  .slaGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+/*
+ * Phones (2026-12-30): every row of indicators (ANS and states) is one line of small chips
+ * that slides sideways, instead of a column of big cards that pushed the list far down.
+ */
+@media (max-width: 48em) {
+  .statGrid {
+    display: flex;
     gap: 8px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    /* Room for the ring of the selected chip, which the scroll would otherwise cut. */
+    padding: 4px 28px 6px 4px;
+    margin: -4px -4px -2px;
+    /* The right edge fades so it is clear there are more chips. */
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
   }
-  .slaGrid .statTile {
-    padding: 10px 12px;
-    gap: 10px;
+  .statGrid::-webkit-scrollbar {
+    display: none;
   }
-  .slaGrid .statIcon {
+  .statGrid .statTile {
+    flex: 0 0 auto;
+    width: auto;
+    padding: 8px 12px;
+    gap: 8px;
+    border-radius: 14px;
+    scroll-snap-align: start;
+  }
+  .statGrid .statIcon {
+    width: 28px;
+    height: 28px;
+    border-radius: 9px;
+  }
+  .statGrid .statIcon svg {
+    width: 16px;
+    height: 16px;
+  }
+  .statGrid .ringSvg {
     width: 32px;
     height: 32px;
-    border-radius: 10px;
   }
-  .slaGrid .statHint {
+  .statGrid .statLabel {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .statGrid .statValue {
+    font-size: 18px;
+    line-height: 1.2;
+  }
+  .statGrid .statHint {
     display: none;
   }
 }
@@ -364,4 +399,84 @@
 
 .slaShowLink:hover {
   text-decoration: underline;
+}
+
+/* ---------- Filters panel and list card (2026-12-30) ---------- */
+
+.filterCard {
+  margin-top: 24px;
+}
+
+/* The list card has the same corners as the filters panel above it (it was square next to a round one). */
+.listCard.listCard {
+  --paper-radius: var(--pn-radius);
+}
+
+@media (max-width: 48em) {
+  /* Phones: smaller panel, card and title so the list starts higher. */
+  .filterCard.filterCard {
+    margin-top: 12px;
+    padding: 12px 16px;
+    border-radius: 18px;
+  }
+  .filterCard .filterTitle.filterTitle {
+    font-size: 15px;
+  }
+  .listCard.listCard {
+    --paper-radius: 18px;
+    --card-padding: 14px;
+  }
+  .listTitle.listTitle {
+    font-size: var(--phone-fs-section);
+    line-height: 1.3;
+  }
+  .listTitle svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+/* ---------- Route and title of the header (2026-12-30) ---------- */
+
+/* The route is a soft pill and the current screen is in strong text, so it does not fade away. */
+.crumbBar {
+  display: inline-flex;
+  max-width: 100%;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--pn-fill-strong);
+  font-size: 14px;
+}
+
+.crumbSeparator {
+  flex: 0 0 auto;
+  color: var(--pn-muted);
+}
+
+.crumbCurrent {
+  color: var(--pn-text);
+  font-weight: 700;
+}
+
+@media (max-width: 48em) {
+  .crumbBar {
+    font-size: 13px;
+    padding: 5px 12px;
+  }
+  /* Phones: the big title and its icon take less room. */
+  .headerTitle.headerTitle {
+    font-size: var(--phone-fs-title);
+  }
+  .titleIcon {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+  }
+  .titleIcon svg {
+    width: 20px;
+    height: 20px;
+  }
+  .subtitle {
+    font-size: 13px;
+  }
 }

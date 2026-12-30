@@ -165,6 +165,8 @@ interface PeriodicJobPayload {
   subject?: string;
   descripcion?: string;
   preset?: string;
+  source_request_id?: number;
+  run_once?: boolean;
 }
 
 const EMPTY_JOB_FORM = {
@@ -518,6 +520,9 @@ function RequestBoard() {
         active: jobForm.active,
         source_module: 'request-general',
         payload: {
+          ...(editingJobId
+            ? parseJobPayload(periodicJobs.find((j) => j.id === editingJobId)?.payload ?? null)
+            : {}),
           company: Number(jobForm.company),
           process: Number(jobForm.process),
           subject: jobForm.subject.trim(),
