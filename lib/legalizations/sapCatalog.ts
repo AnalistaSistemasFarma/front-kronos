@@ -133,14 +133,14 @@ export interface InvoiceRef {
 }
 
 /** The supplier in SAP, if it exists, and its city. */
-async function readSupplier(sap: SapSession, nit: string): Promise<Pick<SupplierFacts, 'registered' | 'city'>> {
+async function readSupplier(sap: SapSession, nit: string): Promise<Pick<SupplierFacts, 'registered' | 'city' | 'cardCode' | 'cardName'>> {
   const rows = await sapGetAll<Row>(
     sap,
-    `BusinessPartners?$select=CardCode,City&$filter=CardType eq 'cSupplier' and (CardCode eq '${nit}' or startswith(FederalTaxID,'${nit}'))&$orderby=CardCode asc`,
+    `BusinessPartners?$select=CardCode,CardName,City&$filter=CardType eq 'cSupplier' and (CardCode eq '${nit}' or startswith(FederalTaxID,'${nit}'))&$orderby=CardCode asc`,
     { cap: 20 }
   );
   const own = rows.find((r) => str(r.CardCode) === nit) ?? rows[0];
-  return { registered: own !== undefined, city: cityName(str(own?.City)) };
+  return { registered: own !== undefined, city: cityName(str(own?.City)), ...(own ? { cardCode: str(own.CardCode), cardName: str(own.CardName) } : {}) };
 }
 
 /**

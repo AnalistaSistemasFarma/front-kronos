@@ -189,6 +189,9 @@ export function usualOf(values: string[]): Usual | null {
 /** What SAP knows of a supplier: its record and every legalization, not only the recent ones sent to the agent. */
 export interface SupplierFacts {
   registered: boolean;
+  /** Business partner in SAP, when it is registered. */
+  cardCode?: string;
+  cardName?: string;
   city: string;
   usualCostCenter: Usual | null;
   usualConcept: Usual | null;

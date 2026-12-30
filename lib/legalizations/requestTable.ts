@@ -86,6 +86,14 @@ export function tableTotals(columns: TableColumn[], rows: TableRow[]): Record<st
   return totals;
 }
 
+/** Reads a cell by the name of its column, whatever its key is. The first name that the table has wins. */
+export function columnReader(columns: TableColumn[]) {
+  return (row: TableRow, ...names: string[]) => {
+    const column = names.map((name) => findColumn(columns, name)).find(Boolean);
+    return column ? row[column.key] : undefined;
+  };
+}
+
 const findColumn = (columns: TableColumn[], name: string) => columns.find((c) => plain(c.label) === name);
 
 /** Total of the legalization, from its "Valor" column. */
