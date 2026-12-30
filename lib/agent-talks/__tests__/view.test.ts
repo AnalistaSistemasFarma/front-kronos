@@ -59,6 +59,14 @@ describe('permissions', () => {
     expect(toggleTopic([{ topic: 'sales', companies: ['X'] }, { topic: 'other', companies: null }], topics[0], topics)).toEqual([{ topic: 'other', companies: null }]);
     expect(companiesText(permission({ topics: [{ topic: 'sales', companies: ['X'] }, { topic: 'stock', companies: null }] }), topics, (c) => c)).toBe('Cambia según el tema');
   });
+  it('a topic with its own permission shows under the general one, and unblocking does not open it again', () => {
+    const catalog = [...topics, { id: 'notes', label: 'Notas', byCompany: false, explicit: true }];
+    const own = permission({ topics: [{ topic: 'sales', companies: ['X'] }, { topic: 'notes', companies: null }] });
+    expect(permissionNotes(own, NOW, true, catalog)[0].text).toBe('Todos los temas, y notas. Sin usar');
+    expect(permissionNotes({ ...own, endsAt: null }, NOW, true, catalog)[0].text).toBe('Todos los temas. Sin usar');
+    for (const under of [true, false]) expect(flipped({ ...own, blocked: true }, NOW, under, catalog)).toMatchObject({ blocked: false, topics: [{ topic: 'sales', companies: ['X'] }] });
+    expect(flipped(own, NOW, false, catalog)).toMatchObject({ blocked: true, topics: own.topics });
+  });
   it('unblocks in one step only when no date is needed', () => {
     const blocked = permission({ blocked: true, topics: [], endsAt: null });
     expect(flipped(blocked, NOW)).toBeNull();
@@ -126,6 +134,7 @@ describe('questions and reports', () => {
     expect(exchangeReason(late(), 90)).toContain('en 90 segundos');
     expect(exchangeReason(late({ route: 'card' }), 180)).toContain('no respondió a tiempo');
     expect(exchangeReason(late({ status: 'refused', result: 'not-connected' }), 180)).toContain('todavía no está conectado a esta función');
+    expect(exchangeReason(late({ status: 'refused', result: 'stopped' }), 180)).toBe('B está apagado. La pregunta no se contestó.');
     expect(authorizedBy(question(1, '2026-12-30T15:00:00Z', { decision: 'once', decidedBy: 'Op', decidedAt: '2026-12-30T16:09:00Z' }))).toBe('Op. Responder esta vez. 30 de diciembre, 11:09');
   });
   it('shows a card only in the chat of the agent that must answer', () => {

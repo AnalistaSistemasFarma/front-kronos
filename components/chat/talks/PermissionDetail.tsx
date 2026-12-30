@@ -42,12 +42,23 @@ export default function PermissionDetail({ permission: p, topics, now, count, un
 
   const until = p.endsAt === null ? 'Sin fecha' : dateLabel(p.endsAt);
   const today = `${p.today} de ${p.maxPerDay}`;
+  const explicit = topics.filter((t) => t.explicit);
+  const switches = (shown: TalkTopic[]) => (
+    <ul className={css.topics}>
+      {shown.map((t) => (
+        <li key={t.id}>
+          {t.label}
+          <Switch on={p.topics.some((g) => g.topic === t.id)} label={t.label} busy={busy} onFlip={() => onTopic(t)} />
+        </li>
+      ))}
+    </ul>
+  );
   if (everyone) {
     return (
       <>
         <Facts rows={[
           ['Agentes', 'Todos, también los nuevos'],
-          ['Temas', p.allTopics ? 'Todos' : p.topics.map((g) => topics.find((t) => t.id === g.topic)?.label ?? g.topic).join(', ') || 'Ninguno'],
+          ['Temas', p.allTopics ? ['Todos', ...topics.filter((t) => t.explicit).map((t) => t.label.toLowerCase())].join(', menos ') : p.topics.map((g) => topics.find((t) => t.id === g.topic)?.label ?? g.topic).join(', ') || 'Ninguno'],
           ['Preguntas hoy', today], ['Vence', until], ['Último cambio', changed],
         ]} />
         <div className={css.foot}>
@@ -63,10 +74,13 @@ export default function PermissionDetail({ permission: p, topics, now, count, un
     return (
       <>
         <p className={css.reason}>{p.fromName} puede preguntarle sobre todos los temas por su permiso general.</p>
-        <Facts rows={[['Preguntas hoy', today], ['Último cambio', changed]]} />
+        {explicit.length > 0 && <p className={css.explain}>Estos temas no están en el permiso general. Apagados, {p.toName} no los responde.</p>}
+        {explicit.length > 0 && switches(explicit)}
+        <Facts rows={[['Preguntas hoy', today], ['Vence', until], ['Último cambio', changed]]} />
         <div className={css.foot}>
           {see}
           <UnstyledButton disabled={busy} onClick={onToggle}>Bloquear</UnstyledButton>
+          <UnstyledButton className={css.primary} onClick={onEdit}>Cambiar límites</UnstyledButton>
         </div>
       </>
     );
@@ -75,17 +89,10 @@ export default function PermissionDetail({ permission: p, topics, now, count, un
   const companies = companiesText(p, topics, companyLabel);
   return (
     <>
-      {!active(p, now) && expired(p, now) && <p className={css.reason}>Este permiso venció. {p.toName} no responde hasta que usted elija otra fecha o el responsable autorice.</p>}
+      {!active(p, now) && expired(p, now) && <p className={css.reason}>Este permiso venció. {p.toName} no responde hasta que usted elija otra fecha.</p>}
       <h3 className={css.heading}>Temas que {p.toName} responde</h3>
-      <p className={css.explain}>Un tema apagado pide autorización al responsable.</p>
-      <ul className={css.topics}>
-        {topics.map((t) => (
-          <li key={t.id}>
-            {t.label}
-            <Switch on={p.topics.some((g) => g.topic === t.id)} label={t.label} busy={busy} onFlip={() => onTopic(t)} />
-          </li>
-        ))}
-      </ul>
+      {active(p, now) && <p className={css.explain}>Un tema apagado pide autorización al responsable.{explicit.map((t) => ` ${t.label}: apagado, no se responde.`)}</p>}
+      {switches(topics)}
       <Facts rows={[companies !== null && ['Empresa', companies], ['Preguntas hoy', today], ['Vence', until], ['Último cambio', changed]]} />
       <div className={css.foot}>
         {see}

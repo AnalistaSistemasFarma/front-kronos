@@ -21,7 +21,7 @@ export async function GET(request: Request) {
     if (raw === null) {
       const permissions = await permissionsFrom(agent.idAgent, settings);
       return jsonNoStore({
-        topics: TOPICS.map(({ id, label, byCompany }) => ({ id, label, byCompany })), permissions,
+        topics: TOPICS.map(({ id, label, byCompany, explicit }) => ({ id, label, byCompany, explicit })), permissions,
         ...(await agentsFor(agent.idAgent, permissions, settings)),
       });
     }

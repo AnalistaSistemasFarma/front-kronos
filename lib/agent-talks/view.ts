@@ -3,7 +3,8 @@ import type { TopicGrant } from './rules';
 /** What the administration screen shows and sends. No React and no node modules: the browser loads this file. */
 
 export interface TalkAgent { code: string; name: string; avatarUrl: string | null; avatarVersion: number | null; canReceive: boolean; canHoldGeneral: boolean }
-export interface TalkTopic { id: string; label: string; byCompany: boolean }
+/** `explicit`: only the permission of one pair opens it. "All topics" and a card do not. */
+export interface TalkTopic { id: string; label: string; byCompany: boolean; explicit?: boolean }
 export interface TalkPermission {
   from: string; fromName: string;
   /** null: every agent. */
@@ -72,9 +73,13 @@ export interface Note { text: string; tone?: 'late' | 'risk' }
 /** A live general permission of the same agent already lets every topic pass, so the pair adds only a daily limit. */
 export const covered = (p: TalkPermission, all: TalkPermission[], now: Date) => p.to !== null && all.some((g) => g.from === p.from && g.to === null && g.allTopics && active(g, now));
 
-export function permissionNotes(p: TalkPermission, now: Date, underGeneral = false): Note[] {
+/** The topics that "all topics" does not include and that this permission opens now. */
+export const explicitOf = (p: TalkPermission, catalog: TalkTopic[], now: Date): TalkTopic[] =>
+  p.to === null || p.endsAt === null || !active(p, now) ? [] : catalog.filter((t) => t.explicit && p.topics.some((g) => g.topic === t.id));
+
+export function permissionNotes(p: TalkPermission, now: Date, underGeneral = false, catalog: TalkTopic[] = []): Note[] {
   if (p.blocked) return [{ text: 'Bloqueado', tone: 'late' }];
-  if (underGeneral) return [{ text: `Todos los temas. ${p.lastUse ? `Último uso ${moment(p.lastUse, now)}` : 'Sin usar'}` }];
+  if (underGeneral) return [{ text: `Todos los temas${explicitOf(p, catalog, now).map((t) => `, y ${t.label.toLowerCase()}`).join('')}. ${p.lastUse ? `Último uso ${moment(p.lastUse, now)}` : 'Sin usar'}` }];
   if (expired(p, now)) return [{ text: 'Vencido', tone: 'late' }];
   const use = p.lastUse ? `Último uso ${moment(p.lastUse, now)}` : 'Sin usar';
   const left = p.endsAt === null ? null : -daysAgo(p.endsAt, now);
@@ -155,12 +160,16 @@ export function toggleTopic(topics: TopicGrant[], topic: TalkTopic, catalog: Tal
 export type PermissionChange = Pick<TalkPermission, 'from' | 'to' | 'blocked' | 'allTopics' | 'topics' | 'maxPerDay' | 'endsAt'>;
 export const changeOf = (p: PermissionChange): PermissionChange => ({ from: p.from, to: p.to, blocked: p.blocked, allTopics: p.allTopics, topics: p.topics, maxPerDay: p.maxPerDay, endsAt: p.endsAt });
 
-/** Unblocking needs a valid end. Null: the person must choose it in the form. Under a general permission there is nothing to choose. */
-export function flipped(p: TalkPermission, now: Date, underGeneral = false): PermissionChange | null {
+/**
+ * Unblocking needs a valid end. Null: the person must choose it in the form. Under a general permission there is nothing to choose.
+ * Unblocking does not open again a topic that needs its own permission: the person turns it on.
+ */
+export function flipped(p: TalkPermission, now: Date, underGeneral = false, catalog: TalkTopic[] = []): PermissionChange | null {
   if (active(p, now)) return { ...changeOf(p), blocked: true };
-  if (underGeneral) return { ...changeOf(p), blocked: !p.blocked, endsAt: p.endsAt && !expired(p, now) ? p.endsAt : endOfDay(lastDate(now)) };
+  const topics = p.topics.filter((g) => !catalog.some((t) => t.explicit && t.id === g.topic));
+  if (underGeneral) return { ...changeOf(p), topics, blocked: !p.blocked, endsAt: p.endsAt && !expired(p, now) ? p.endsAt : endOfDay(lastDate(now)) };
   if (p.to !== null && (p.endsAt === null || expired(p, now))) return null;
-  return { ...changeOf(p), blocked: false };
+  return { ...changeOf(p), topics, blocked: false };
 }
 
 // ── Form ───────────────────────────────────────────────────────────────────
@@ -293,6 +302,7 @@ export function exchangeReason(e: Exchange, timeoutSeconds: number): string | nu
     'no-operator': `${e.toName} no tiene un responsable que pueda autorizar.`,
     'operator-no': `El responsable de ${e.toName} decidió no compartir.`,
     limit: `${e.fromName} llegó a su límite de preguntas.`,
+    stopped: `${e.toName} está apagado. La pregunta no se contestó.`,
     error: `${e.toName} no pudo terminar la respuesta.`,
     'card-expired': `El responsable de ${e.toName} no decidió a tiempo. La pregunta se cerró sin respuesta.`,
     'not-connected': `${e.toName} todavía no está conectado a esta función.`,
@@ -320,7 +330,7 @@ export function toldText(r: Pick<TalkReport, 'told' | 'toldAt' | 'seenAt' | 'at'
 
 // ── Card of the operator ───────────────────────────────────────────────────
 
-export interface TalkCardDto { id: number; from: string; fromName: string; to: string; toName: string; topic: string; topicLabel: string; company: string | null; expiresAt: string; questions: Array<{ id: number; text: string | null; person: string | null; at: string }>; hash: string }
+export interface TalkCardDto { id: number; from: string; fromName: string; to: string; toName: string; topic: string; topicLabel: string; company: string | null; expiresAt: string; questions: Array<{ id: number; text: string | null; person: string | null; at: string }>; canAlways: boolean; hash: string }
 export type CardChoice = 'once' | 'always' | 'no';
 export const cardResult: Record<CardChoice, string> = { once: 'Usted autorizó esta respuesta', always: 'Usted permitió este tema siempre', no: 'Usted no compartió la información' };
 export const cardsFor = (cards: TalkCardDto[] | undefined, agent: string) => (cards ?? []).filter((c) => c.to.toLowerCase() === agent.toLowerCase());

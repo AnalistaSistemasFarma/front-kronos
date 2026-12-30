@@ -107,7 +107,7 @@ function TalkCard({ card, onDecided, onStale }: { card: TalkCardDto; onDecided: 
       ]} />
       <div className={css.stack}>
         {button('once', others.length ? 'Responder estas veces' : 'Responder esta vez')}
-        {button('always', 'Permitir siempre este tema')}
+        {card.canAlways && button('always', 'Permitir siempre este tema')}
         {button('no', 'No compartir')}
       </div>
       {error && <p className={css.error} role='alert'>{error}</p>}

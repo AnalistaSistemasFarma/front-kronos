@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import catalog from '../../agent-access/function-catalog.json';
 import { hasPersonalData } from '../personal-data';
 import {
-  ANY_TOPIC, cardHash, CLOSED_TOPICS, DEFAULT_PER_DAY, generalFor, limitsOf, questionHash, routeOf, TOPICS, validateAsk, validatePermission, withTopic, type Permission,
+  ANY_TOPIC, canAlways, cardHash, CLOSED_TOPICS, DEFAULT_PER_DAY, generalFor, isExplicit, limitsOf, questionHash, routeOf, TOPICS, validateAsk, validatePermission, withTopic, type Permission,
 } from '../rules';
 import phrases from './personal-data-phrases.json';
 import { followsReports, readersOf, receivers, reportersFor, talkSettings } from '../settings';
@@ -35,16 +35,22 @@ describe('topics', () => {
 });
 
 describe('routeOf', () => {
-  it('answers directly with the general permission, for every agent and topic', () => {
-    for (const topic of [...TOPICS.map((t) => t.id), ANY_TOPIC]) expect(routeOf(everything, null, topic, 'GSS', NOW)).toBe('direct');
+  it('answers directly with the general permission, for every agent and every topic without its own permission', () => {
+    for (const topic of [...TOPICS.filter((t) => !t.explicit).map((t) => t.id), ANY_TOPIC]) expect(routeOf(everything, null, topic, 'GSS', NOW)).toBe('direct');
   });
-  it('asks the operator only when the permission is missing', () => {
+  it('asks the operator only about another topic of a live permission', () => {
     const sales = permission({ topics: [{ topic: 'sales', companies: ['RYAN'] }] });
     expect(routeOf(null, sales, 'sales', 'RYAN', NOW)).toBe('direct');
     expect(routeOf(null, sales, 'sales', 'FARMA', NOW)).toBe('card');
     expect(routeOf(null, sales, 'inventory', 'RYAN', NOW)).toBe('card');
-    expect(routeOf(null, null, 'sales', 'RYAN', NOW)).toBe('card');
-    expect(routeOf(null, { ...sales, endsAt: '2030-01-09T00:00:00.000Z' }, 'sales', 'RYAN', NOW)).toBe('card');
+  });
+  it('is closed without a live permission: no card, also after its end', () => {
+    const ended = permission({ topics: [{ topic: 'sales', companies: null }], endsAt: '2030-01-09T00:00:00.000Z' });
+    for (const topic of TOPICS.map((t) => t.id)) {
+      expect(routeOf(null, null, topic, 'RYAN', NOW)).toBe('blocked');
+      expect(routeOf(null, ended, topic, 'RYAN', NOW)).toBe('blocked');
+      expect(routeOf({ ...everything, endsAt: ended.endsAt }, ended, topic, 'RYAN', NOW)).toBe('blocked');
+    }
   });
   it('refuses a blocked pair without a card, also with the general permission', () => {
     expect(routeOf(everything, permission({ blocked: true }), 'sales', 'RYAN', NOW)).toBe('blocked');
@@ -66,16 +72,55 @@ it('counts all the questions of an agent with the general permission, and each p
   expect(limits({ ...everything, allTopics: false, topics: [] }, permission())).toEqual([{ perDay: 5, scope: 'pair' }]);
 });
 
+describe('the work notes of an agent', () => {
+  const NOTES = 'work_notes';
+  const grant = { topic: NOTES, companies: null };
+  const pair = permission({ topics: [grant] });
+  it('is the only topic with its own permission', () => {
+    expect(TOPICS.filter((t) => t.explicit).map((t) => t.id)).toEqual([NOTES]);
+    expect(isExplicit(NOTES) && !isExplicit('sales') && !isExplicit(ANY_TOPIC)).toBe(true);
+  });
+  it('passes only with a live permission of the pair that names it', () => {
+    expect(routeOf(null, pair, NOTES, null, NOW)).toBe('direct');
+    expect(routeOf(everything, pair, NOTES, null, NOW)).toBe('direct');
+    expect(limitsOf(everything, pair, NOTES, null, NOW)).toEqual([{ perDay: 5, scope: 'pair' }]);
+  });
+  it.each<[string, Permission | null, Permission | null]>([
+    ['no permission', null, null],
+    ['a permission for another topic', null, permission({ topics: [{ topic: 'sales', companies: null }] })],
+    ['a pair with every topic', null, permission({ allTopics: true })],
+    ['the general permission', everything, null],
+    ['the general permission and a pair for another topic', everything, permission({ topics: [{ topic: 'sales', companies: null }] })],
+    ['a general permission that names it', permission({ idTo: null, topics: [grant] }), null],
+    ['an ended permission', everything, permission({ topics: [grant], endsAt: '2030-01-10T12:00:00.000Z' })],
+    ['a permission without an end', null, permission({ topics: [grant], endsAt: null })],
+    ['a withdrawn permission', everything, permission({ topics: [] })],
+    ['a blocked pair', everything, permission({ topics: [grant], blocked: true })],
+    ['a general block', { ...everything, blocked: true }, pair],
+  ])('refuses without a card: %s', (_name, general, own) => expect(routeOf(general, own, NOTES, null, NOW)).toBe('blocked'));
+  it('does not come with a permission for all the topics at once', () => {
+    expect(routeOf(null, pair, ANY_TOPIC, null, NOW)).toBe('topic');
+  });
+  it('is turned on for one agent, with an end', () => {
+    const save = (change: object) => validatePermission({ from: 'a', to: 'b', topics: [grant], maxPerDay: 5, endsAt: '2030-02-01T00:00:00.000Z', ...change }, ['a', 'b'], [], ['a'], ['RYAN'], NOW);
+    expect(save({})).toMatchObject({ value: { topics: [grant] } });
+    expect(save({ to: null })).toEqual({ error: 'Criterios para compartir: ese tema se permite agente por agente.' });
+    expect(save({ endsAt: null })).toEqual({ error: 'Falta la fecha de vencimiento.' });
+  });
+});
+
 describe('withTopic', () => {
   it('adds one company to one topic and never widens another topic', () => {
-    const next = withTopic(permission({ topics: [{ topic: 'sales', companies: ['RYAN'] }] }), 'inventory', 'FARMA', NOW);
+    const next = withTopic(permission({ topics: [{ topic: 'sales', companies: ['RYAN'] }] }), 'inventory', 'FARMA');
     expect(routeOf(null, { ...next, idTo: 2 }, 'inventory', 'FARMA', NOW)).toBe('direct');
     expect(routeOf(null, { ...next, idTo: 2 }, 'sales', 'FARMA', NOW)).toBe('card');
   });
-  it('does not bring back the topics of an ended permission', () => {
-    const next = withTopic(permission({ endsAt: '2030-01-01T00:00:00.000Z', topics: [{ topic: 'treasury', companies: null }] }), 'sales', 'RYAN', NOW);
-    expect(next.topics).toEqual([{ topic: 'sales', companies: ['RYAN'] }]);
-    expect(next.endsAt).toBe('2031-01-10T12:00:00.000Z');
+  it('does not change the end or the daily limit', () => {
+    expect(withTopic(permission(), 'sales', 'RYAN')).toMatchObject({ topics: [{ topic: 'sales', companies: ['RYAN'] }], endsAt: permission().endsAt, maxPerDay: 5 });
+  });
+  it('is only for a pair that an administrator opened', () => {
+    expect(canAlways(permission(), NOW)).toBe(true);
+    for (const pair of [null, permission({ endsAt: '2030-01-01T00:00:00.000Z' }), permission({ blocked: true })]) expect(canAlways(pair, NOW)).toBe(false);
   });
 });
 
