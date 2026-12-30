@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRequestFlow, type FlowTaskInstance, type FlowTemplateTask } from '../flowProgress';
+import { buildRequestFlow, stepPeople, stepPeopleShort, type FlowTaskInstance, type FlowTemplateTask } from '../flowProgress';
 
 const tpl = (id: number, task: string, order: number, seq = true): FlowTemplateTask => ({
   id,
@@ -88,5 +88,24 @@ describe('flow progress · started step (2026-12-09)', () => {
     const flow = buildRequestFlow(template, [instance(1)]);
     expect(flow.steps[0]).toMatchObject({ status: 'current', started: true });
     expect(flow.currentStarted).toBe(true);
+  });
+});
+
+describe('who has a step', () => {
+  const authorization = (authorizers: string[] | null, assigned: string | null = null) =>
+    buildRequestFlow(template, [{ idTask: 10, task: 'Radicar', displayOrder: 1, idStatus: 4, assigned, authorizers }]).steps[0]!;
+  it('names who may decide an authorization of a group', () => {
+    expect(stepPeople(authorization(['Ana']))).toBe('Autoriza Ana');
+    expect(stepPeople(authorization(['Ana', 'Luis', 'Marta']))).toBe('Puede autorizar Ana, Luis o Marta');
+    expect([['Ana'], ['Ana', 'Luis'], ['Ana', 'Luis', 'Marta']].map((p) => stepPeopleShort(authorization(p)))).toEqual(['Autoriza Ana', 'Autoriza Ana o Luis', 'Autoriza Ana o 2 más']);
+  });
+  it('warns when nobody can decide it', () => {
+    expect(stepPeople(authorization([]))).toContain('Nadie puede autorizarla');
+    expect(stepPeopleShort(authorization([]))).toBe('');
+  });
+  it('keeps the assignee when there is one, and the usual texts for other tasks', () => {
+    expect(stepPeople(authorization(null, 'Marta'))).toBe('Marta');
+    expect(stepPeople(authorization(null))).toBe('Sin responsable');
+    expect(buildRequestFlow(template, []).steps.map(stepPeople)).toEqual(Array(3).fill('Se asigna cuando termine el paso anterior'));
   });
 });
