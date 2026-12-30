@@ -17,9 +17,9 @@ export class TalkError extends Error {
   }
 }
 
-const iso = (column: string) => `CONVERT(varchar(23), ${column}, 126) + 'Z'`;
+export const iso = (column: string) => `CONVERT(varchar(23), ${column}, 126) + 'Z'`;
 /** The start of today in Bogota, in UTC. */
-const TODAY = 'DATEADD(HOUR, 5, CAST(CAST(DATEADD(HOUR, -5, SYSUTCDATETIME()) AS DATE) AS DATETIME2(3)))';
+export const TODAY = 'DATEADD(HOUR, 5, CAST(CAST(DATEADD(HOUR, -5, SYSUTCDATETIME()) AS DATE) AS DATETIME2(3)))';
 const LEASE_SECONDS = 20;
 const MAX_ATTEMPTS = 3;
 
@@ -28,12 +28,12 @@ type Request = () => sql.Request;
 let installed = false;
 async function requireTables(pool: sql.ConnectionPool): Promise<void> {
   if (installed) return;
-  const r = await pool.request().query<{ id: number | null }>("SELECT OBJECT_ID(N'dbo.agent_talk_text_access', N'U') AS id");
+  const r = await pool.request().query<{ id: number | null }>("SELECT OBJECT_ID(N'dbo.agent_talk_report_reading', N'U') AS id");
   if (!r.recordset[0]?.id) throw new TalkError('Las conversaciones entre agentes todavía no están instaladas en este ambiente.', 503);
   installed = true;
 }
 
-async function inTransaction<T>(work: (request: Request) => Promise<T>): Promise<T> {
+export async function inTransaction<T>(work: (request: Request) => Promise<T>): Promise<T> {
   return withMssqlPool(async (pool) => {
     await requireTables(pool);
     const tx = new sql.Transaction(pool);
@@ -49,7 +49,7 @@ async function inTransaction<T>(work: (request: Request) => Promise<T>): Promise
   });
 }
 
-async function run<T>(work: (request: Request) => Promise<T>): Promise<T> {
+export async function run<T>(work: (request: Request) => Promise<T>): Promise<T> {
   return withMssqlPool(async (pool) => {
     await requireTables(pool);
     return work(() => pool.request());
@@ -57,8 +57,10 @@ async function run<T>(work: (request: Request) => Promise<T>): Promise<T> {
 }
 
 /** Questions, decisions and permissions of one asking agent go one after the other. */
-async function lockAsker(request: Request, idFrom: number): Promise<void> {
-  const r = await request().input('name', sql.NVarChar(80), `agent-talks:${idFrom}`)
+const lockAsker = (request: Request, idFrom: number) => lockTalks(request, String(idFrom));
+
+export async function lockTalks(request: Request, name: string): Promise<void> {
+  const r = await request().input('name', sql.NVarChar(255), `agent-talks:${name}`)
     .query<{ held: number }>("DECLARE @r INT; EXEC @r = sp_getapplock @Resource = @name, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 5000; SELECT @r AS held;");
   if (!(r.recordset[0]?.held >= 0)) throw new TalkError('El sistema está ocupado. Intente de nuevo.', 503);
 }
@@ -104,6 +106,16 @@ async function closeExpired(request: Request): Promise<void> {
 const PURGE_BATCH = 500;
 const MAX_BATCHES = 200;
 
+async function purge(request: Request, change: string): Promise<number> {
+  let total = 0;
+  for (let i = 0; i < MAX_BATCHES; i += 1) {
+    const done = await request().query(`UPDATE TOP (${PURGE_BATCH}) ${change} AND text_until <= SYSUTCDATETIME();`);
+    total += done.rowsAffected[0];
+    if (done.rowsAffected[0] < PURGE_BATCH) break;
+  }
+  return total;
+}
+
 /**
  * The scheduler calls it every hour, also when the feature is off: a text never stays longer than its time. Returns the texts that
  * it deleted. Without the tables it does nothing.
@@ -114,14 +126,9 @@ export async function maintainTalks(): Promise<number> {
     const r = await request().query<{ id: number | null }>("SELECT OBJECT_ID(N'dbo.agent_talk_request', N'U') AS id");
     if (!r.recordset[0]?.id) return 0;
     await closeExpired(request);
-    let total = 0;
-    for (let i = 0; i < MAX_BATCHES; i += 1) {
-      const done = await request().query(`
-        UPDATE TOP (${PURGE_BATCH}) dbo.agent_talk_request WITH (READPAST) SET question = NULL, answer = NULL WHERE question IS NOT NULL AND text_until <= SYSUTCDATETIME();`);
-      total += done.rowsAffected[0];
-      if (done.rowsAffected[0] < PURGE_BATCH) break;
-    }
-    return total;
+    const texts = await purge(request, 'dbo.agent_talk_request WITH (READPAST) SET question = NULL, answer = NULL WHERE question IS NOT NULL');
+    const reports = await request().query<{ id: number | null }>("SELECT OBJECT_ID(N'dbo.agent_talk_report', N'U') AS id");
+    return texts + (reports.recordset[0]?.id ? await purge(request, 'dbo.agent_talk_report WITH (READPAST) SET body = NULL WHERE body IS NOT NULL') : 0);
   });
 }
 
@@ -169,6 +176,9 @@ export interface AskInput {
   refusal: string | null;
 }
 
+export const WORKING_FOR_OTHERS = `
+  SELECT COUNT(*) AS working FROM dbo.agent_talk_request WHERE id_to = @from AND id_person = @person AND status IN ('claimed', 'working') AND expires_at > SYSUTCDATETIME();`;
+
 /** Records one question and decides its way. The same key and the same question give the same row. */
 export async function createQuestion({ ask, from, to, person, refusal }: AskInput, settings: TalkSettings): Promise<TalkResult> {
   const hash = questionHash(ask);
@@ -184,8 +194,7 @@ export async function createQuestion({ ask, from, to, person, refusal }: AskInpu
     }
 
     // Depth 1: an agent that works for this person on a question of another agent asks nobody.
-    const busy = await request().input('from', sql.Int, from).input('person', sql.NVarChar(191), person.id).query<{ working: number }>(`
-      SELECT COUNT(*) AS working FROM dbo.agent_talk_request WHERE id_to = @from AND id_person = @person AND status IN ('claimed', 'working') AND expires_at > SYSUTCDATETIME();`);
+    const busy = await request().input('from', sql.Int, from).input('person', sql.NVarChar(191), person.id).query<{ working: number }>(WORKING_FOR_OTHERS);
     if (busy.recordset[0].working > 0) throw new TalkError('Este agente está respondiendo a otro agente. Intente después.', 403);
 
     const { general, pair, now } = await permissionsOf(request, from, to, settings);

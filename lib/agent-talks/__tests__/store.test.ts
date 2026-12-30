@@ -22,9 +22,11 @@ vi.mock('../../mssqlPool', () => {
 });
 
 import { cardHash, questionHash } from '../rules';
+import { createReport, markReportsTold, readReports, readReportText, untold } from '../report-store';
+import { reportHash } from '../reports';
 import { claimQuestion, createQuestion, decideCard, finishQuestion, lateResults, maintainTalks, permissionsFrom, readTexts } from '../store';
 
-const SETTINGS = { protectedAgents: ['boss'], people: [], readers: [], generalAgents: ['asker'], textDays: 90, cardHours: 24, timeoutSeconds: 180 };
+const SETTINGS = { protectedAgents: ['boss'], people: [], readers: [], generalAgents: ['asker'], textDays: 90, cardHours: 24, timeoutSeconds: 180, reports: { boss: ['u1'] }, reportsPerDay: 2, reportLength: 2000, reportHour: 17 };
 const ask = { to: 'other', topic: 'sales', company: 'RYAN', question: 'Open orders?', idConversation: 3, idMessage: 4, key: 'abcdefgh' };
 const input = { ask, from: 1, to: 2, person: { id: 'u1', name: 'P', email: 'p@example.com' }, refusal: null as string | null };
 const NOW = '2030-01-10T12:00:00.000Z';
@@ -132,7 +134,8 @@ describe('the end of the texts', () => {
       left -= n;
       return n;
     };
-    expect(await maintainTalks()).toBe(1200);
+    expect(await maintainTalks()).toBe(1201);
+    expect(db.log.some((q) => q.text.includes('SET body = NULL WHERE body IS NOT NULL AND text_until <= SYSUTCDATETIME()'))).toBe(true);
     expect(purges()).toHaveLength(3);
     expect(purges().every((q) => q.text.includes('question IS NOT NULL AND text_until <= SYSUTCDATETIME()'))).toBe(true);
   });
@@ -236,4 +239,63 @@ it('records the reader before it returns the texts, in one transaction', async (
   expect(await readTexts(7, 'reader@example.com')).toMatchObject({ question: 'q' });
   expect(db.log.at(-1)?.input).toMatchObject({ id: 7, reader: 'reader@example.com' });
   expect(db.commits).toBe(1);
+});
+
+describe('reports', () => {
+  const content = { to: 'boss', topic: 'other', company: null, urgent: true, text: 'Three lots came.', idConversation: 3, idMessage: 4, key: 'abcdefgh' };
+  const sent = { report: content, from: 1, to: 3, person: input.person, refusal: null as string | null };
+  const saved = () => db.log.find((q) => q.text.includes('INSERT INTO dbo.agent_talk_report ('))?.input;
+  const readings = () => db.log.filter((q) => q.text.includes('INSERT INTO dbo.agent_talk_report_reading'));
+  beforeEach(() => {
+    script('AS reports', [{ reports: 1 }]);
+    script('INSERT INTO dbo.agent_talk_report (', [{ id: '9' }]);
+  });
+  it('stores the text and gives it back exactly', async () => {
+    expect(await createReport(sent, SETTINGS)).toEqual({ id: 9, status: 'received', result: null, text: content.text });
+    expect(saved()).toMatchObject({ from: 1, to: 3, person: 'u1', urgent: true, body: content.text, days: 90 });
+    expect(db.log.find((q) => q.text.includes('sp_getapplock'))?.input.name).toBe('agent-talks:report:u1');
+  });
+  it('stores a refused report without its text', async () => {
+    expect(await createReport({ ...sent, refusal: 'personal-data' }, SETTINGS)).toMatchObject({ status: 'refused', text: null });
+    expect(saved()).toMatchObject({ status: 'refused', result: 'personal-data', body: null });
+  });
+  it('stops at the daily limit of the person, and while the agent serves another agent', async () => {
+    script('AS reports', [{ reports: 2 }]);
+    await expect(createReport(sent, SETTINGS)).rejects.toMatchObject({ status: 429 });
+    script('AS working', [{ working: 1 }]);
+    await expect(createReport(sent, SETTINGS)).rejects.toMatchObject({ status: 403 });
+    expect(saved()).toBeUndefined();
+  });
+  it('gives the same report for the same key, and refuses other content', async () => {
+    script('r.body_hash AS hash', [{ id: '9', status: 'received', result: null, hash: reportHash(content), text: 'Three lots came.' }]);
+    expect(await createReport(sent, SETTINGS)).toMatchObject({ id: 9, status: 'received' });
+    await expect(createReport({ ...sent, report: { ...content, text: 'x' } }, SETTINGS)).rejects.toMatchObject({ status: 409 });
+    expect(saved()).toBeUndefined();
+  });
+  it('records each reading, and gives only the companies of the person', async () => {
+    script('SELECT TOP (20)', [{ id: '9', from: 'asker', urgent: 1, text: 't' }]);
+    expect(await readReports(3, 'u1', ['RYAN'], null)).toHaveLength(1);
+    expect(readings()[0].input).toMatchObject({ ids: '[9]', reader: 'u1', kind: 'chat' });
+    expect(db.log.find((q) => q.text.includes('SELECT TOP (20)'))?.input.companies).toBe('["RYAN"]');
+  });
+  it('does not give a text to the audit when the reading cannot be recorded', async () => {
+    db.affected = (text) => { if (text.includes('report_reading')) throw new Error('down'); return 1; };
+    await expect(readReportText(9, 'reader')).rejects.toThrow('down');
+    expect(db.commits).toBe(0);
+  });
+  it('tells the urgent ones at once and the other ones after the summary, once for each person', async () => {
+    await untold(3, 'u1', [], new Date('2030-01-10T22:00:00Z'));
+    const { text, input: values } = db.log.at(-1)!;
+    expect(text).toContain('(r.is_urgent = 1 OR r.created_at <= CONVERT(datetime2(3), @summary, 126))');
+    expect(text).toMatch(/NOT EXISTS .*x\.kind = 'told'/);
+    expect(values.summary).toBe('2030-01-10T22:00:00.000');
+  });
+  it('marks as told only its own reports, in its own direct conversation', async () => {
+    script('id_user AS person', []);
+    expect(await markReportsTold(3, 5, [9])).toBe(false);
+    script('id_user AS person', [{ person: 'u1' }]);
+    script('SELECT id_report AS id FROM', [{ id: '9' }]);
+    expect(await markReportsTold(3, 5, [9, 10])).toBe(true);
+    expect(readings().at(-1)?.input).toMatchObject({ ids: '[9]', reader: 'u1', kind: 'told' });
+  });
 });

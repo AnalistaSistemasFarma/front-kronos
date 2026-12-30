@@ -1,8 +1,8 @@
 -- TEST (KRONOSDB_PRUEBAS). Same script for TEST and PROD after the database name changes.
--- Questions between agents that the server carries: permissions, their history, questions, approval cards and who opened the texts.
+-- Questions between agents that the server carries: permissions, their history, questions, approval cards, reports and who opened the texts.
 -- Without rows in agent_talk_permission nobody has a direct permission. The code also needs AGENT_TALKS=on, so the tables alone
 -- change nothing. Independent of dbo.agent_link: that model is for two agents of one computer.
--- Dates are UTC (datetime2). Additive and idempotent: five new tables, no change to an existing one.
+-- Dates are UTC (datetime2). Additive and idempotent: seven new tables, no change to an existing one.
 -- ORDER: before AGENT_TALKS=on. ROLLBACK: 2026-12-30-agent-talks-rollback.sql, after AGENT_TALKS is off.
 
 SET NOCOUNT ON;
@@ -117,11 +117,58 @@ BEGIN TRY
       read_at DATETIME2(3) NOT NULL CONSTRAINT DF_agent_talk_text_access_read_at DEFAULT (SYSUTCDATETIME())
     );
 
+  -- Information that a person sends from the own agent to another one. A refused report keeps no text.
+  IF OBJECT_ID(N'dbo.agent_talk_report', N'U') IS NULL
+  BEGIN
+    CREATE TABLE dbo.agent_talk_report (
+      id_report BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_agent_talk_report PRIMARY KEY,
+      id_from INT NOT NULL CONSTRAINT FK_agent_talk_report_from REFERENCES dbo.agent (id_agent),
+      id_to INT NOT NULL CONSTRAINT FK_agent_talk_report_to REFERENCES dbo.agent (id_agent),
+      id_person NVARCHAR(191) NOT NULL,
+      person_name NVARCHAR(255) NOT NULL,
+      person_email NVARCHAR(255) NOT NULL,
+      id_conversation INT NOT NULL,
+      id_message INT NOT NULL,
+      request_key VARCHAR(64) NOT NULL,
+      body_hash CHAR(64) NOT NULL,
+      topic VARCHAR(40) NOT NULL,
+      company VARCHAR(20) NULL,
+      is_urgent BIT NOT NULL,
+      body NVARCHAR(MAX) NULL,
+      status VARCHAR(10) NOT NULL,
+      result VARCHAR(20) NULL,
+      created_at DATETIME2(3) NOT NULL CONSTRAINT DF_agent_talk_report_created_at DEFAULT (SYSUTCDATETIME()),
+      text_until DATETIME2(3) NOT NULL,
+      CONSTRAINT UQ_agent_talk_report_key UNIQUE (id_from, request_key),
+      CONSTRAINT CK_agent_talk_report_status CHECK (status IN ('received', 'refused')),
+      CONSTRAINT CK_agent_talk_report_refused CHECK (status = 'received' OR body IS NULL)
+    );
+    CREATE INDEX IX_agent_talk_report_to ON dbo.agent_talk_report (id_to, created_at);
+    CREATE INDEX IX_agent_talk_report_person ON dbo.agent_talk_report (id_person, created_at);
+    CREATE INDEX IX_agent_talk_report_text ON dbo.agent_talk_report (text_until) WHERE body IS NOT NULL;
+  END;
+
+  -- told: the agent told it to this person. chat: this person read it through the agent. audit: opened in the audit.
+  IF OBJECT_ID(N'dbo.agent_talk_report_reading', N'U') IS NULL
+  BEGIN
+    CREATE TABLE dbo.agent_talk_report_reading (
+      id_reading BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_agent_talk_report_reading PRIMARY KEY,
+      id_report BIGINT NOT NULL CONSTRAINT FK_agent_talk_report_reading_report REFERENCES dbo.agent_talk_report (id_report),
+      id_reader NVARCHAR(191) NOT NULL,
+      kind VARCHAR(10) NOT NULL,
+      read_at DATETIME2(3) NOT NULL CONSTRAINT DF_agent_talk_report_reading_read_at DEFAULT (SYSUTCDATETIME()),
+      CONSTRAINT CK_agent_talk_report_reading_kind CHECK (kind IN ('told', 'chat', 'audit'))
+    );
+    CREATE UNIQUE INDEX UX_agent_talk_report_reading_told ON dbo.agent_talk_report_reading (id_report, id_reader) WHERE kind = 'told';
+  END;
+
   IF (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.agent_talk_permission')) <> 10
      OR (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.agent_talk_log')) <> 8
      OR (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.agent_talk_card')) <> 10
      OR (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.agent_talk_request')) <> 27
      OR (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.agent_talk_text_access')) <> 4
+     OR (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.agent_talk_report')) <> 18
+     OR (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.agent_talk_report_reading')) <> 5
     THROW 51002, N'The agent talk tables do not have the expected shape', 1;
 
   COMMIT TRANSACTION;

@@ -14,12 +14,18 @@ import { isCurrentMessage } from './turn';
 
 /** The rules around the store: who asks, for which person, and what never travels. */
 
+/** The companies of a person who can use all these agents. null: this person cannot. */
+export async function companiesFor(email: string, ids: number[]): Promise<string[] | null> {
+  const access = await getChatAccess(email);
+  if (!access.canUseChat || !ids.every((id) => access.agents.some((a) => a.idAgent === id))) return null;
+  const all = instanceCompanies();
+  return access.companies.map((c) => companyCode(c.companyName, all)).filter((code): code is string => Boolean(code));
+}
+
 /** This person can use both agents and works in the company of the question. */
 async function mayUse(email: string, ids: number[], company: string | null): Promise<boolean> {
-  const access = await getChatAccess(email);
-  const all = instanceCompanies();
-  return access.canUseChat && ids.every((id) => access.agents.some((a) => a.idAgent === id))
-    && (company === null || access.companies.some((c) => companyCode(c.companyName, all) === company));
+  const companies = await companiesFor(email, ids);
+  return companies !== null && (company === null || companies.includes(company));
 }
 
 export async function ask(agent: ChatAgentIdentity, body: Record<string, unknown> | null, settings: TalkSettings): Promise<TalkResult> {

@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const m = vi.hoisted(() => ({ message: vi.fn(), profile: vi.fn(), admin: vi.fn() }));
-vi.mock('../../prisma', () => ({ prisma: { chatMessage: { findFirst: m.message }, agentProfile: { findFirst: m.profile } } }));
+const m = vi.hoisted(() => ({ message: vi.fn(), profile: vi.fn(), admin: vi.fn(), recordings: vi.fn() }));
+vi.mock('../../prisma', () => ({ prisma: { chatMessage: { findFirst: m.message }, agentProfile: { findFirst: m.profile }, meetingRecording: { count: m.recordings } } }));
 vi.mock('../../agent-controls/access', () => ({ getAgentControlsAccess: m.admin }));
 
 import { mayChangeOwner } from '../owner';
-import { isCurrentMessage } from '../turn';
+import { isCurrentMessage, textOfPerson } from '../turn';
 
 beforeEach(() => { vi.resetAllMocks(); vi.stubEnv('AGENT_TALKS', 'on'); vi.stubEnv('AGENT_TALKS_PROTECTED', 'boss'); });
 
@@ -24,6 +24,24 @@ describe('isCurrentMessage', () => {
     m.message.mockResolvedValueOnce(null);
     expect(await isCurrentMessage(3, 4, now)).toBe(false);
     expect(m.message.mock.calls[0][0].where).toMatchObject({ id: 4, id_conversation: 3, role: 'user' });
+  });
+});
+
+describe('textOfPerson', () => {
+  const now = new Date('2030-01-10T12:00:00Z');
+  const body = async (text: string, recordings = 0) => {
+    m.message.mockResolvedValueOnce({ created_at: now }).mockResolvedValueOnce({ body: text });
+    m.recordings.mockResolvedValue(recordings);
+    return textOfPerson(3, 4, now);
+  };
+  it('gives the words of the person, never the text of a recording', async () => {
+    expect(await body('Dígale a Boss que ya llegó')).toBe('Dígale a Boss que ya llegó');
+    expect(await body('Dígale a Boss que ya llegó', 1)).toBeNull();
+    expect(await body('🎙️ **Transcripción de la reunión: Comité** dígale a Boss')).toBeNull();
+  });
+  it('gives nothing for a message that is not the current one', async () => {
+    m.message.mockResolvedValueOnce(null);
+    expect(await textOfPerson(3, 4, now)).toBeNull();
   });
 });
 

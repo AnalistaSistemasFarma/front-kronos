@@ -4,11 +4,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const m = vi.hoisted(() => ({
   agent: vi.fn(), person: vi.fn(), access: vi.fn(), user: vi.fn(), admin: vi.fn(), create: vi.fn(), claim: vi.fn(), finish: vi.fn(), ack: vi.fn(), result: vi.fn(), late: vi.fn(), current: vi.fn(), told: vi.fn(),
   cards: vi.fn(), decide: vi.fn(), save: vi.fn(), texts: vi.fn(),
+  written: vi.fn(), createReport: vi.fn(), readReports: vi.fn(), listeners: vi.fn(), untold: vi.fn(), reportsTold: vi.fn(), reportText: vi.fn(),
 }));
 vi.mock('../../chat/agent-auth', () => ({ authenticateAgent: m.agent }));
 vi.mock('../../chat/person-context', () => ({ personOfTurn: m.person }));
 vi.mock('../../chat/access', () => ({ getChatAccess: m.access }));
-vi.mock('../turn', () => ({ isCurrentMessage: m.current }));
+vi.mock('../turn', () => ({ isCurrentMessage: m.current, textOfPerson: m.written }));
+vi.mock('../report-store', () => ({
+  createReport: m.createReport, readReports: m.readReports, listenersOf: m.listeners, untold: m.untold, markReportsTold: m.reportsTold, readReportText: m.reportText,
+  listReports: async () => [{ id: 9, topic: 'other', status: 'received' }],
+}));
 vi.mock('../../agent-controls/access', () => ({ getAgentControlsAccess: m.admin }));
 vi.mock('../../chat/http', async () => {
   const { NextResponse } = await import('next/server');
@@ -20,7 +25,7 @@ vi.mock('../../chat/http', async () => {
 });
 vi.mock('../store', () => ({
   TalkError: class extends Error { constructor(message: string, readonly status: number) { super(message); } },
-  findAgent: async (code: string) => ({ asker: { id: 1, code: 'asker' }, other: { id: 2, code: 'other' }, boss: { id: 3, code: 'boss' } })[code] ?? null,
+  findAgent: async (code: string) => ({ asker: { id: 1, code: 'asker', name: 'Asker' }, other: { id: 2, code: 'other', name: 'Other' }, boss: { id: 3, code: 'boss', name: 'Boss' } })[code] ?? null,
   activeAgents: async () => [{ id: 1, code: 'asker', name: 'Asker' }, { id: 2, code: 'other', name: 'Other' }, { id: 3, code: 'boss', name: 'Boss' }],
   createQuestion: m.create, claimQuestion: m.claim, finishQuestion: m.finish, acknowledgeQuestion: m.ack, readResult: m.result, lateResults: m.late, markTold: m.told,
   cardsOf: m.cards, decideCard: m.decide, savePermission: m.save, readTexts: m.texts, listPermissions: async () => [], permissionsFrom: async () => [],
@@ -31,6 +36,8 @@ import { GET as readAsk, POST as postAsk } from '../../../app/api/chat/agent/tal
 import { POST as claim } from '../../../app/api/chat/agent/talks/claim/route';
 import { POST as ack } from '../../../app/api/chat/agent/talks/ack/route';
 import { POST as answer } from '../../../app/api/chat/agent/talks/answer/route';
+import { GET as readReport, POST as sendReport } from '../../../app/api/chat/agent/talks/reports/route';
+import { GET as due, POST as told } from '../../../app/api/chat/agent/talks/reports/due/route';
 import { GET as updates } from '../../../app/api/chat/agent/talks/updates/route';
 import { GET as cards, POST as decide } from '../../../app/api/chat/talk-cards/route';
 import { GET as audit, POST as manage } from '../../../app/api/chat/talks/route';
@@ -49,6 +56,7 @@ beforeEach(() => {
   vi.stubEnv('AGENT_TALKS_PROTECTED', 'boss');
   vi.stubEnv('AGENT_TALKS_PEOPLE', 'u1');
   vi.stubEnv('AGENT_TALKS_TEXT_READERS', '');
+  vi.stubEnv('AGENT_TALKS_REPORTS', 'boss:u1');
   vi.stubEnv('AGENT_COMPANIES', 'RYAN,FARMA');
   m.agent.mockResolvedValue({ idAgent: 1, code: 'asker', scope: 'channel' });
   m.person.mockResolvedValue(PERSON);
@@ -213,5 +221,82 @@ describe('administration', () => {
     expect(m.save).not.toHaveBeenCalled();
     expect((await manage(request({ ...body, confirmed: true }))).status).toBe(200);
     expect(m.save).toHaveBeenCalledWith(expect.objectContaining({ blocked: true }), 'admin@example.com');
+  });
+});
+
+describe('reports', () => {
+  const news = { to: 'boss', text: 'Three lots came. password=hunter2abc', company: 'RYAN', idConversation: 3, idMessage: 4, idempotencyKey: 'abcdefgh' };
+  const asBoss = () => {
+    m.agent.mockResolvedValue({ idAgent: 3, code: 'boss', scope: 'channel' });
+    m.access.mockResolvedValue({ canUseChat: true, agents: [{ idAgent: 3 }], companies: COMPANIES });
+  };
+  beforeEach(() => {
+    m.written.mockResolvedValue('Dígale a Boss que llegaron tres lotes');
+    m.createReport.mockImplementation(async ({ report, refusal }) => ({ id: 9, status: refusal ? 'refused' : 'received', result: refusal, text: refusal ? null : report.text }));
+  });
+  it('returns a fixed receipt and the exact stored text, without access of the person to the target', async () => {
+    const r = await sendReport(request({ ...news, person: 'boss@example.com' }));
+    const body = await r.json();
+    expect(r.status).toBe(200);
+    expect(body).toMatchObject({ id: 9, status: 'received', receipt: 'recibido', to: 'Boss', topicLabel: 'Otro tema' });
+    expect(body.text).toContain('Three lots came.');
+    expect(body.text).not.toContain('hunter2abc');
+    expect(m.createReport.mock.calls[0][0]).toMatchObject({ from: 1, to: 3, person: PERSON });
+  });
+  it.each<[string, () => void]>([
+    ['the feature gives no one the right', () => vi.stubEnv('AGENT_TALKS_REPORTS', '')],
+    ['the person is not in the list', () => vi.stubEnv('AGENT_TALKS_REPORTS', 'boss:u2')],
+    ['the server cannot tell who writes', () => m.person.mockResolvedValue(null)],
+    ['it comes from a project', () => m.person.mockResolvedValue({ ...PERSON, idProject: 5 })],
+    ['it is a recording or an old message', () => m.written.mockResolvedValue(null)],
+    ['the person did not ask for it', () => m.written.mockResolvedValue('¿Qué sabe Boss de los lotes?')],
+    ['the agent reports to itself', () => m.agent.mockResolvedValue({ idAgent: 3, code: 'boss', scope: 'channel' })],
+  ])('refuses when %s', async (_name, change) => {
+    change();
+    expect((await sendReport(request(news))).status).toBe(403);
+    expect(m.createReport).not.toHaveBeenCalled();
+  });
+  it('refuses personal data and the company of others, with a record', async () => {
+    const r = await (await sendReport(request({ ...news, text: 'El salario de Juan Pérez es 5.000.000' }))).json();
+    expect(r).toMatchObject({ status: 'refused', result: 'personal-data', receipt: null, text: null });
+    expect(await (await sendReport(request({ ...news, company: 'FARMA' }))).json()).toMatchObject({ status: 'refused', result: 'person' });
+  });
+  it('lets only the target read, for a person of the function', async () => {
+    m.readReports.mockResolvedValue([{ id: 9, topic: 'sales', text: 't' }]);
+    const read = () => readReport(request(undefined, '?idConversation=3&idMessage=4'));
+    expect((await read()).status).toBe(403);
+    asBoss();
+    expect((await (await read()).json()).reports).toEqual([{ id: 9, topic: 'sales', topicLabel: 'Ventas', text: 't' }]);
+    expect(m.readReports).toHaveBeenCalledWith(3, 'u1', ['RYAN'], null);
+    vi.stubEnv('AGENT_TALKS_PEOPLE', 'u2');
+    expect((await read()).status).toBe(403);
+  });
+  it('tells by conversation, urgent apart, and never to a person who lost the access', async () => {
+    asBoss();
+    m.listeners.mockResolvedValue([{ id: 'u1', email: 'person@example.com', idConversation: 5 }]);
+    m.untold.mockResolvedValue([{ id: 8, topic: 'other', urgent: false }, { id: 9, topic: 'other', urgent: true }]);
+    const body = await (await due(request())).json();
+    expect(body.due.map((d: { urgent: boolean; reports: { id: number }[] }) => [d.urgent, d.reports.map((r) => r.id)])).toEqual([[true, [9]], [false, [8]]]);
+    m.access.mockResolvedValue({ canUseChat: true, agents: [], companies: COMPANIES });
+    expect((await (await due(request())).json()).due).toEqual([]);
+  });
+  it('gives nothing to tell to an agent that receives no reports', async () => {
+    expect((await (await due(request())).json()).due).toEqual([]);
+    expect(m.listeners).not.toHaveBeenCalled();
+  });
+  it('marks what was told', async () => {
+    asBoss();
+    m.reportsTold.mockResolvedValue(true);
+    expect((await told(request({ idConversation: 5, told: [9, 'x'] }))).status).toBe(200);
+    expect(m.reportsTold).toHaveBeenCalledWith(3, 5, [9]);
+    expect((await told(request({ idConversation: 5, told: [] }))).status).toBe(404);
+  });
+  it('shows them in the audit without text, and the text only to a reader', async () => {
+    expect((await (await audit(request())).json()).reports).toEqual([{ id: 9, topic: 'other', topicLabel: 'Otro tema', status: 'received' }]);
+    expect((await manage(request({ action: 'report-text', id: 9 }))).status).toBe(403);
+    vi.stubEnv('AGENT_TALKS_TEXT_READERS', 'admin1');
+    m.reportText.mockResolvedValue({ text: 't', textUntil: 'x' });
+    expect((await manage(request({ action: 'report-text', id: 9 }))).status).toBe(200);
+    expect(m.reportText).toHaveBeenCalledWith(9, 'admin1');
   });
 });

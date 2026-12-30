@@ -8,6 +8,13 @@ const whole = (value: string | undefined, fallback: number, min: number, max: nu
   return Number.isInteger(n) && n >= min && n <= max ? n : fallback;
 };
 
+/** "agent:user1,user2;other:user3" → who can report to each agent. */
+function reportersOf(value: string | undefined): Record<string, string[]> {
+  const pairs = (value ?? '').split(';').map((part) => part.split(':')).filter((part) => part.length === 2)
+    .map(([code, people]) => [code.trim().toLowerCase(), list(people)] as const).filter(([code, people]) => code && people.length > 0);
+  return Object.fromEntries(pairs);
+}
+
 const MAX_READERS = 2;
 
 export interface TalkSettings {
@@ -22,6 +29,13 @@ export interface TalkSettings {
   textDays: number;
   cardHours: number;
   timeoutSeconds: number;
+  /** Agents that receive reports, and the user ids that can send them. An agent outside this list receives none. */
+  reports: Record<string, string[]>;
+  /** For each person and day. */
+  reportsPerDay: number;
+  reportLength: number;
+  /** Hour of Bogota of the summary of the reports that are not urgent. */
+  reportHour: number;
 }
 
 /** null: off. AGENT_TALKS_PROTECTED must exist, so that nobody turns the feature on and forgets the protected agents ("none" is explicit). */
@@ -38,5 +52,9 @@ export function talkSettings(env: Record<string, string | undefined> = process.e
     textDays: whole(env.AGENT_TALKS_TEXT_DAYS, 90, 1, 90),
     cardHours: whole(env.AGENT_TALKS_CARD_HOURS, 24, 1, 24),
     timeoutSeconds: whole(env.AGENT_TALKS_TIMEOUT_SECONDS, 180, 30, 240),
+    reports: reportersOf(env.AGENT_TALKS_REPORTS),
+    reportsPerDay: whole(env.AGENT_TALKS_REPORTS_PER_DAY, 10, 1, 50),
+    reportLength: whole(env.AGENT_TALKS_REPORT_LENGTH, 2000, 100, 4000),
+    reportHour: whole(env.AGENT_TALKS_REPORT_HOUR, 17, 0, 23),
   };
 }

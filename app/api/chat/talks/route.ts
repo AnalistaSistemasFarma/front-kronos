@@ -3,6 +3,8 @@ import { instanceCompanies } from '../../../../lib/agent-access/companies';
 import { badRequest, forbidden, jsonNoStore, resolveSessionUser, unauthorized } from '../../../../lib/chat/http';
 import { notFound, talkFailure } from '../../../../lib/agent-talks/http';
 import { TOPICS, topicLabel, validatePermission } from '../../../../lib/agent-talks/rules';
+import { listReports, readReportText } from '../../../../lib/agent-talks/report-store';
+import { reportTopicLabel } from '../../../../lib/agent-talks/reports';
 import { talkSettings, type TalkSettings } from '../../../../lib/agent-talks/settings';
 import { activeAgents, listPermissions, listQuestions, readTexts, savePermission } from '../../../../lib/agent-talks/store';
 
@@ -11,9 +13,10 @@ export const dynamic = 'force-dynamic';
 /**
  * Who can ask whom, and the audit. Administrators only. The texts have their own shorter list of people.
  *
- * GET ?before=120 → { agents[], topics[], companies[], permissions[], questions[], canReadTexts }
+ * GET ?before=120&beforeReport=9 → { agents[], topics[], companies[], permissions[], questions[], reports[], canReadTexts }
  * POST { action: "permission", from, to | null, blocked, allTopics, topics[], maxPerDay, endsAt, confirmed }
  * POST { action: "texts", id } → { question, answer, textUntil }   recorded; a POST because it writes
+ * POST { action: "report-text", id } → { text, textUntil }       recorded too
  */
 async function requireAdministrator(): Promise<{ user: { id: string; email: string }; settings: TalkSettings } | Response> {
   const settings = talkSettings();
@@ -27,13 +30,15 @@ async function requireAdministrator(): Promise<{ user: { id: string; email: stri
 export async function GET(request: Request) {
   const who = await requireAdministrator();
   if (who instanceof Response) return who;
-  const before = Number(new URL(request.url).searchParams.get('before')) || null;
+  const query = new URL(request.url).searchParams;
+  const before = (name: string) => Number(query.get(name)) || null;
   try {
-    const [agents, permissions, questions] = await Promise.all([activeAgents(), listPermissions(), listQuestions(before)]);
+    const [agents, permissions, questions, reports] = await Promise.all([activeAgents(), listPermissions(), listQuestions(before('before')), listReports(before('beforeReport'))]);
     return jsonNoStore({
       agents: agents.map(({ code, name }) => ({ code, name, canReceive: !who.settings.protectedAgents.includes(code.toLowerCase()), canHoldGeneral: who.settings.generalAgents.includes(code.toLowerCase()) })),
       topics: TOPICS.map(({ id, label, byCompany }) => ({ id, label, byCompany })), companies: instanceCompanies(), permissions,
-      questions: questions.map((q) => ({ ...q, topicLabel: topicLabel(q.topic) })), canReadTexts: who.settings.readers.includes(who.user.id),
+      questions: questions.map((q) => ({ ...q, topicLabel: topicLabel(q.topic) })),
+      reports: reports.map((r) => ({ ...r, topicLabel: reportTopicLabel(r.topic) })), canReadTexts: who.settings.readers.includes(who.user.id),
     });
   } catch (error) {
     return talkFailure(error);
@@ -45,10 +50,11 @@ export async function POST(request: Request) {
   if (who instanceof Response) return who;
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   try {
-    if (body?.action === 'texts') {
+    if (body?.action === 'texts' || body?.action === 'report-text') {
       if (!who.settings.readers.includes(who.user.id)) return forbidden('Usted no puede leer estos textos.');
       const id = Number(body.id);
-      const texts = Number.isSafeInteger(id) && id > 0 ? await readTexts(id, who.user.email) : null;
+      const known = Number.isSafeInteger(id) && id > 0;
+      const texts = !known ? null : body.action === 'texts' ? await readTexts(id, who.user.email) : await readReportText(id, who.user.id);
       return texts ? jsonNoStore(texts) : notFound();
     }
     if (body?.action !== 'permission') return badRequest('Acción desconocida.');

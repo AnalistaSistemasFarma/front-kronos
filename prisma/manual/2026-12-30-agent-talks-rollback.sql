@@ -1,5 +1,5 @@
 -- ROLLBACK of 2026-12-30-agent-talks. TEST only (KRONOSDB_PRUEBAS).
--- Turn AGENT_TALKS off and restart first. It deletes the permissions, the questions and their audit: export them before if they matter.
+-- Turn AGENT_TALKS off and restart first. It deletes the permissions, the questions, the reports and their audit: export them before if they matter.
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
 SET LOCK_TIMEOUT 5000;
@@ -7,6 +7,8 @@ BEGIN TRY
   IF DB_NAME() <> N'KRONOSDB_PRUEBAS' THROW 51000, N'Wrong database: run this script on KRONOSDB_PRUEBAS', 1;
   BEGIN TRANSACTION;
 
+  DROP TABLE IF EXISTS dbo.agent_talk_report_reading;
+  DROP TABLE IF EXISTS dbo.agent_talk_report;
   DROP TABLE IF EXISTS dbo.agent_talk_text_access;
   DROP TABLE IF EXISTS dbo.agent_talk_request;
   DROP TABLE IF EXISTS dbo.agent_talk_card;

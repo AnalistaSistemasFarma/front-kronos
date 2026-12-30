@@ -147,9 +147,15 @@ describe('talkSettings', () => {
   });
   it('opens to nobody by default and keeps safe limits', () => {
     expect(talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'Boss', AGENT_TALKS_TEXT_DAYS: '9999' }))
-      .toEqual({ protectedAgents: ['boss'], people: [], readers: [], generalAgents: [], textDays: 90, cardHours: 24, timeoutSeconds: 180 });
+      .toEqual({ protectedAgents: ['boss'], people: [], readers: [], generalAgents: [], textDays: 90, cardHours: 24, timeoutSeconds: 180, reports: {}, reportsPerDay: 10, reportLength: 2000, reportHour: 17 });
     const wide = { AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'none', AGENT_TALKS_TEXT_DAYS: '91', AGENT_TALKS_CARD_HOURS: '25' };
     expect(talkSettings({ ...wide, AGENT_TALKS_TEXT_READERS: 'a,b,c' })).toMatchObject({ readers: [], textDays: 90, cardHours: 24 });
     expect(talkSettings({ ...wide, AGENT_TALKS_TEXT_READERS: 'a,b' })?.readers).toEqual(['a', 'b']);
+  });
+  it('reads who can report to each agent, and ignores a bad part', () => {
+    const base = { AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'boss' };
+    expect(talkSettings({ ...base, AGENT_TALKS_REPORTS: 'Boss: u1, u2;other:;u9;', AGENT_TALKS_REPORT_HOUR: '0' })).toMatchObject({ reports: { boss: ['u1', 'u2'] }, reportHour: 0 });
+    expect(talkSettings({ ...base, AGENT_TALKS_REPORTS_PER_DAY: '900', AGENT_TALKS_REPORT_LENGTH: '90000', AGENT_TALKS_REPORT_HOUR: '24' }))
+      .toMatchObject({ reportsPerDay: 10, reportLength: 2000, reportHour: 17 });
   });
 });
