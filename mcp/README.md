@@ -183,6 +183,7 @@ La comparación de keys es **timing-safe** (`src/auth.ts`, SHA-256 + `timingSafe
 | `MCP_DEFAULT_PAGE_SIZE` | `50` | Tamaño de página por defecto. |
 | `MCP_MAX_PAGE_SIZE` | `200` | Tope máximo de filas por consulta. |
 | `MCP_AUDIT_LOG_FILE` | `kronos-mcp-audit.log` | Archivo de auditoría (una línea JSON por llamada). |
+| `MCP_IA_ACCESS_DECLARED_AGENTS` | — | Lista de `agent.code` separados por comas. Solo esos agentes pueden usar `kronos_request_ia_access` con `requesterEmail` y sin los ids del mensaje. Vacía, ausente o con un código mal escrito: ninguno. |
 | `MICROSOFTCLIENTID` | — | Client ID de la aplicación app-only de Microsoft Graph. |
 | `MICROSOFTCLIENTSECRET` | — | Secreto de esa aplicación. No se versiona. |
 | `MICROSOFTTENANTID` | — | Tenant de Microsoft Entra ID de la aplicación. |
@@ -330,17 +331,22 @@ Cubre (vitest, Prisma mockeado — no requiere DB real):
 - Las keys **sin** estos campos (horus, nancy, test-local) siguen exactamente igual.
 - **Orden de despliegue:** primero el código, después las keys nuevas. Un servidor anterior ignora `allowedTools` y daría a la key acceso completo.
 
-**`kronos_request_ia_access`** `{requesterEmail, sistema, para_que, datos, solo_lectura?, companyId?}` radica una "Solicitud de conectores para agentes IA" a nombre de la persona:
+**`kronos_request_ia_access`** `{conversation_id?, message_id?, requesterEmail?, sistema, para_que, datos, solo_lectura?, companyId?}` radica una "Solicitud de conectores para agentes IA" a nombre de la persona:
 
-1. La persona debe existir, estar activa y tener asignado el agente de la key (subproceso del agente en `subprocess_user_company`, en empresas de `agent_company` y del alcance de la key). **GSS nunca es candidata.**
-2. 0 empresas → rechazo. 1 → esa. Varias → responde `elegir_empresa` con la lista; solo se acepta un `companyId` de esa lista.
+- **Persona verificada:** con `conversation_id` y `message_id`, la persona es el autor de ese mensaje (misma comprobación que los tableros: `resolverTurnoProyectos`). Un `requesterEmail` distinto se rechaza. Si la comprobación falla, no se usa el correo.
+- **Persona declarada (excepción):** solo los agentes de `MCP_IA_ACCESS_DECLARED_AGENTS` pueden omitir los dos ids y enviar `requesterEmail`. Sirve para los canales cuyos mensajes no están en SynerLink y para los hilos de proyecto, que esa comprobación no acepta. Sin la variable, todos los agentes deben enviar los ids.
+- **Respuestas en modo declarado:** `elegir_empresa` no trae la lista, `duplicada` no trae el número, y hay un solo rechazo para una persona inexistente, inactiva, repetida o sin el agente asignado.
+- La auditoría guarda `requesterIdentity`: `verified` o `declared`. La descripción de la solicitud lleva la línea `Identidad: verificada` o `Identidad: declarada por el agente, sin verificar`.
+
+1. La persona debe existir, estar activa y tener asignado el agente de la key (subproceso del agente en `subprocess_user_company`, en empresas de `agent_company` y del alcance de la key). GSS sigue las mismas reglas que las demás empresas (desde 2026-12-30).
+2. 0 empresas → rechazo. 1 → esa. Varias → responde `elegir_empresa` (con la lista si la persona está verificada); solo se acepta un `companyId` permitido para ella.
 3. Proceso: el activo llamado `Solicitud de conectores para agentes IA` (configurable con `MCP_IA_ACCESS_PROCESS_NAME`) habilitado para la empresa. Se resuelve por nombre porque los ids cambian entre pruebas y producción.
-4. Sin duplicados: si la persona tiene una abierta del mismo sistema, devuelve `duplicada` con su número. Tope: 3 por persona, por día y por agente (marca `[agente:<code>]` en la descripción). Candado `sp_getapplock` por persona.
+4. Sin duplicados: si la persona tiene una abierta del mismo sistema, devuelve `duplicada` (con su número si la persona está verificada). Tope: 3 por persona, por día y por agente (marca `[agente:<code>]` en la descripción). Candado `sp_getapplock` por persona.
 5. Crea la solicitud, la vincula al proceso y crea las tareas **igual que la app** (`src/workflow.ts`, réplica de `lib/requests-general/createGeneralRequest.js`: solo activas, condiciones por opción, solo la primera secuencial, autorizaciones sin responsable con NULL) y las notificaciones de campana.
 
 `kronos_create_request` usa ahora la misma lógica de tareas (antes creaba todas las tareas del flujo de una vez).
 
-El script `sql/proceso-conectores-ia.template.sql` crea el proceso por empresa (copia de 249 con otro autorizador), idempotente y con verificación de `DB_NAME()`.
+El script `sql/proceso-conectores-ia.template.sql` crea el proceso por empresa, también para GSS (copia de 249 con otro autorizador), idempotente, con verificación de `DB_NAME()` y validación de conteos antes de confirmar. La vuelta atrás es `sql/ia-access-process-rollback.template.sql`.
 
 
 ## Administración de usuarios por agente: `kronos_usuarios_consultar` y `kronos_usuarios_crear` (2026-10-22)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addPage, agentsWithout, authorizedBy, cardsFor, changeOf, companiesText, covered, deadline, duration, exchangeGroups, exchangeNotes, exchangeReason, exchangeTitle, flipped, formOf, matches, moment, permissionGroups, permissionNotes, readForm, timeline, toggleTopic, withoutNote,
+  addPage, agentsWithout, authorizedBy, cardsFor, changeOf, companiesText, covered, deadline, duration, exchangeGroups, exchangeNotes, exchangeReason, exchangeTitle, flipped, formOf, matches, moment, permissionGroups, permissionNotes, readForm, timeline, toldText, toggleTopic, withoutNote,
   type Exchange, type TalkCardDto, type TalkPermission, type TalkQuestion, type TalkReport, type TalksData,
 } from '../view';
 
@@ -16,7 +16,7 @@ const question = (id: number, at: string, more: Partial<TalkQuestion> = {}): Tal
   id, at, from: 'a', fromName: 'A', to: 'b', toName: 'B', person: 'Person One', topic: 'sales', topicLabel: 'Ventas', company: 'X', status: 'answered', result: null, route: 'direct', seconds: 9, decision: null, decidedBy: null, decidedAt: null, ...more,
 });
 const report = (id: number, at: string, more: Partial<TalkReport> = {}): TalkReport => ({
-  id, at, from: 'b', fromName: 'B', to: 'a', toName: 'A', person: 'Person One', topic: 'cases', topicLabel: 'Casos', company: null, status: 'received', result: null, urgent: false, told: 1, ...more,
+  id, at, from: 'b', fromName: 'B', to: 'a', toName: 'A', person: 'Person One', topic: 'cases', topicLabel: 'Casos', company: null, status: 'received', result: null, urgent: false, told: 1, toldAt: null, seenAt: null, ...more,
 });
 const all = { search: '', result: 'all', kind: 'all', pair: null } as const;
 
@@ -93,6 +93,13 @@ describe('form', () => {
 });
 
 describe('questions and reports', () => {
+  it('says when the operator was told and when a person saw the report', () => {
+    const at = '2026-12-30T15:00:00Z';
+    expect(toldText(report(1, at, { told: 0 }), NOW)).toBe('Todavía sin avisar al operador.');
+    expect(toldText(report(1, at), NOW)).toBe('Avisado al operador.');
+    expect(toldText(report(1, at, { toldAt: '2026-12-30T15:41:00Z' }), NOW)).toBe('Avisado al operador, 10:41.');
+    expect(toldText(report(1, at, { told: 2, toldAt: '2026-12-30T15:41:00Z', seenAt: '2026-12-30T15:52:00Z' }), NOW)).toBe('Avisado a 2 operadores, 10:41. Visto, 10:52.');
+  });
   const list: Exchange[] = timeline([question(2, '2026-12-30T15:00:00Z'), question(1, '2026-12-28T15:00:00Z', { status: 'refused', result: 'personal-data' })], [report(1, '2026-12-29T15:00:00Z', { urgent: true })], { questions: false, reports: false });
   it('mixes both by date and names them differently', () => {
     expect(list.map(exchangeTitle)).toEqual(['A preguntó a B', 'B reportó a A', 'A preguntó a B']);

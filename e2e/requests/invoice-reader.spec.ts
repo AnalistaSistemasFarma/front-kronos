@@ -3,50 +3,28 @@ import { REMOTO, SECRET, sesion } from '../chat/chat-simulado';
 import { openDetail, REQUEST_ID, shotDetail } from './detail-mock';
 import { openForm } from './form-mock';
 
-/** Legalization inside the task of accounting. Invented data: neither SAP nor an agent is called. */
+/** Legalization of a payment request, read by an agent in its own task. Invented data: neither SAP nor an agent is called. */
 const VIEWPORTS = [['phone', { width: 390, height: 844 }], ['computer', { width: 1440, height: 900 }]] as const;
-const COLUMNS = [
-  ['Fecha', 'date'], ['NIT', 'text'], ['Nombre del Tercero', 'text'], ['Concepto', 'text'], ['Ciudad', 'text'], ['Valor', 'money'], ['Número de Factura', 'text'], ['Cuenta', 'text'], ['Código Impuesto', 'text'], ['Centro de Costo', 'text'],
-].map(([label, type], i) => ({ key: `col_${i + 1}`, label, type, required: false }));
-const CATALOG = {
-  companyName: 'Nativa Pharma', companyNit: '800100200', habits: [],
-  concepts: [{ code: 'B1', name: 'GASTOS DE REPRESENTACION', account: '52950001' }],
-  taxCodes: [{ code: 'IV19_CP', name: 'IVA 19 %', rate: 19 }],
-  costCenters: [{ code: '8000', name: 'COMERCIAL' }],
-};
-const invoice = (changes: object = {}) => ({
-  fileName: 'cafe.pdf', readable: true, supplierNit: '900300400', supplierName: 'CAFE DEMO', documentNumber: 'CEM-1641', issueDate: '2026-12-07', buyerNit: '800100200', city: '', total: 11900, note: '',
-  lines: [{ description: 'Alimentos', conceptCode: 'B1', taxCode: 'IV19_CP', costCenter: '', base: 10000, tax: 1900, confidence: 'high', reason: '' }], ...changes,
-});
-const VIEW = { applies: true, canCreate: true, isMine: true, agentCode: 'demo', columns: COLUMNS, rows: [] as object[], invoicesTotal: 0, amount: 11900, draft: null as object | null, problems: [] as string[], suppliers: [] as object[] };
+const COLUMNS = [['Fecha Factura', 'date'], ['NIT', 'text'], ['Nombre del Tercero', 'text'], ['Concepto', 'text'], ['Valor', 'money'], ['Número de Factura', 'text'], ['Base', 'money'], ['Impuesto', 'text'], ['Valor Impuesto', 'money'], ['Centro de Costo', 'text'], ['Observación', 'text']]
+  .map(([label, type], i) => ({ key: `col_${i + 1}`, label, type, required: false }));
+const ROWS = [{ col_1: '2026-12-07', col_2: '900300400', col_3: 'CAFE DEMO', col_4: 'ALIMENTACION', col_5: 11900, col_6: 'CEM-1641', col_7: 10000, col_8: 'IVA 19 %', col_9: 1900, col_10: '8000', col_11: 'Refrigerio de la visita al cliente' }];
+const EMPTY = { applies: true, canCreate: true, reader: null as string | null, columns: COLUMNS, rows: [] as object[], invoicesTotal: 0, amount: 11900, draft: null as object | null, problems: [] as string[], suppliers: [] as object[], warnings: [] as string[] };
+const READ = { ...EMPTY, rows: ROWS, invoicesTotal: 11900 };
 const DRAFT = { number: 794, state: 'Borrador', journal: '', total: 11900, lines: 1, complete: true };
-type Result = Partial<typeof VIEW>;
+type View = typeof EMPTY;
 
-async function openTask(page: Page, { view = {}, read = invoice(), registered = true, result = { draft: DRAFT } }: { view?: Result; read?: object; registered?: boolean; result?: Result } = {}) {
-  const posts: { requestId: number; rows?: Record<string, unknown>[] }[] = [];
-  const messages: string[] = [];
-  await openDetail(page, 'task', {
-    role: 'assignee', kind: 'payment', files: [{ id: 'f-1', name: 'cafe.pdf', size: 100 }, { id: 'f-2', name: 'relacion.xlsx', size: 100 }],
-    fileAnswer: () => ({ contentType: 'application/pdf', body: '%PDF-1.4 test' }),
-  });
-  await page.route(/\/api\/legalizations(\?|$)/, (r) =>
-    r.fulfill({ json: r.request().method() === 'GET' ? { catalog: CATALOG, history: { habits: [], usualCostCenter: { code: '8000', share: 1 } } } : { recorded: {}, suppliers: { '900300400': { registered, city: 'Medellín', usualCostCenter: null, usualConcept: null } } } }));
+/** `views`: what each query answers, in order; the last one stays. */
+async function openTask(page: Page, views: View[], result: View = views[views.length - 1]) {
+  const posts: Record<string, unknown>[] = [];
+  await openDetail(page, 'task', { role: 'assignee', kind: 'payment' });
+  let query = 0;
   await page.route(/\/api\/legalizations\/draft/, (r) => {
-    if (r.request().method() === 'GET') return r.fulfill({ json: { ...VIEW, ...view } });
-    const body = r.request().postDataJSON();
-    posts.push(body);
-    const rows = body.rows ?? view.rows ?? [];
-    return r.fulfill({ json: { ...VIEW, ...view, rows, invoicesTotal: 11900, problems: [], ...result } });
+    if (r.request().method() === 'GET') return r.fulfill({ json: views[Math.min(query++, views.length - 1)] });
+    posts.push(r.request().postDataJSON());
+    return r.fulfill({ json: result });
   });
-  await page.route(/\/api\/chat\/access/, (r) => r.fulfill({ json: { canUseChat: true, agents: [{ idAgent: 7, code: 'demo', displayName: 'Agente Demo' }, { idAgent: 8, code: 'other', displayName: 'Otro' }] } }));
-  await page.route(/\/api\/chat\/conversations$/, (r) => r.fulfill({ json: { conversation: { id: 70 } } }));
-  await page.route(/\/api\/chat\/conversations\/70\/messages/, (r) => {
-    if (r.request().method() === 'POST') messages.push((r.request().postDataBuffer() ?? Buffer.from('')).toString('utf8'));
-    return r.fulfill({ json: r.request().method() === 'POST' ? { message: { id: 1 } } : { messages: [{ id: 2, role: 'agent', body: `\`\`\`json\n${JSON.stringify({ invoices: [read] })}\n\`\`\`` }] } });
-  });
-  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('legalizations-')).forEach((k) => localStorage.removeItem(k)));
   await page.reload();
-  return { posts, messages, card: page.getByTestId('legalization').filter({ visible: true }) };
+  return { posts, card: page.getByTestId('legalization').filter({ visible: true }) };
 }
 
 test.skip(REMOTO || !SECRET, 'Needs the local server with a test secret.');
@@ -56,65 +34,62 @@ for (const [name, viewport] of VIEWPORTS) {
   test.describe(name, () => {
     test.use({ viewport });
 
-    test('opening the task reads the invoices of the request and creates the draft', async ({ page }) => {
-      const { posts, messages, card } = await openTask(page);
-      await expect(card).toContainText('Agente Demo está leyendo las facturas');
-      await shotDetail(page, `legalization-reading-${name}`);
-      await expect(card).toContainText('Número 794 · 1 línea · $ 11.900', { timeout: 15_000 });
-      expect(posts).toHaveLength(1);
-      expect(posts[0].requestId).toBe(REQUEST_ID);
-      expect(JSON.stringify(posts[0].rows)).toMatch(/900300400.*Medellín.*11900.*CEM-1641.*52950001.*IV19_CP.*8000/);
-      // Only what may be an invoice goes to the agent.
-      expect(messages).toHaveLength(1);
-      expect(messages[0]).toContain('cafe.pdf');
-      expect(messages[0]).not.toContain('relacion.xlsx');
-      await card.getByRole('button', { name: 'Ver 1 fila' }).click();
+    test('accounting finds the draft, what to look at and the invoices', async ({ page }) => {
+      const { card } = await openTask(page, [{ ...READ, amount: 15000, draft: DRAFT, warnings: ['CAFE DEMO CEM-1641: El asistente tiene dudas con el concepto, el impuesto o el centro de costo.'] }]);
+      await expect(card).toContainText('Número 794 · 1 línea · $ 11.900');
+      await expect(card).toContainText('Las facturas suman $ 11.900 y la solicitud pide $ 15.000.');
+      await expect(card).toContainText('El asistente tiene dudas');
+      await expect(card.getByRole('button', { name: /Leer|Corregir|Crear/ })).toHaveCount(0);
+      await card.scrollIntoViewIfNeeded();
+      await shotDetail(page, `agent-draft-${name}`);
+      // The complete table is there without asking for it.
       await expect(card.getByRole('cell', { name: 'CAFE DEMO' })).toBeVisible();
+      for (const { label } of COLUMNS) await expect(card.locator('thead th').filter({ hasText: label }).first()).toBeAttached();
+      const first = card.locator('thead th').first();
+      await first.scrollIntoViewIfNeeded();
+      const before = (await first.boundingBox())!.width;
+      const edge = (await first.getByRole('separator').boundingBox())!;
+      await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(edge.x + edge.width / 2 + 90, edge.y + edge.height / 2, { steps: 5 });
+      await page.mouse.up();
+      expect((await first.boundingBox())!.width).toBeGreaterThan(before + 70);
+      await shotDetail(page, `agent-table-${name}`);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
-      await shotDetail(page, `legalization-draft-${name}`);
     });
 
-    test('with doubts it waits for the person', async ({ page }) => {
-      const { posts, card } = await openTask(page, { read: invoice({ total: 20000 }) });
-      await expect(card).toContainText('Las líneas no suman el total de la factura.', { timeout: 15_000 });
-      expect(posts).toHaveLength(0);
-      await card.scrollIntoViewIfNeeded();
-      await shotDetail(page, `legalization-review-${name}`);
-      await card.getByRole('button', { name: 'Corregir la factura CEM-1641' }).click();
-      await card.getByLabel('Total de la factura').fill('11900');
-      await card.getByRole('button', { name: 'Guardar', exact: true }).click();
+    test('the rows are corrected by hand when something is missing', async ({ page }) => {
+      const { posts, card } = await openTask(page, [{ ...READ, problems: ['Fila 1: falta el centro de costo o no está activo en SAP.'] }], { ...READ, draft: DRAFT });
+      await expect(card).toContainText('Fila 1: falta el centro de costo');
+      await card.getByRole('button', { name: 'Corregir' }).click();
+      await card.locator('input[value="CAFE DEMO"]').fill('CAFE NUEVO');
       await card.getByRole('button', { name: 'Guardar y crear borrador' }).click();
       await expect(card).toContainText('Número 794');
-      expect(posts).toHaveLength(1);
-    });
-
-    test('a supplier that is not in SAP does not stop the reading, only the draft', async ({ page }) => {
-      const { posts, card } = await openTask(page, { registered: false, result: { suppliers: [{ nit: '900300400', name: 'CAFE DEMO' }] } });
-      await expect(card).toContainText('Falta crear un proveedor en SAP', { timeout: 15_000 });
-      await expect(card).toContainText('CAFE DEMO · NIT 900300400');
-      expect(posts).toHaveLength(1);
-      await card.scrollIntoViewIfNeeded();
-      await shotDetail(page, `legalization-suppliers-${name}`);
+      expect(posts).toEqual([{ requestId: REQUEST_ID, rows: [{ ...ROWS[0], col_3: 'CAFE NUEVO' }] }]);
     });
   });
 }
 
-test('it does not read again by itself, nor without the agent of accounting', async ({ page }) => {
-  const rows = [{ col_2: '900300400', col_6: 11900 }];
-  const { posts, messages, card } = await openTask(page, { view: { rows, invoicesTotal: 11900, amount: 15000, problems: ['Fila 1: falta la cuenta.'] } });
-  await expect(card).toContainText('Fila 1: falta la cuenta.');
-  await expect(card).toContainText('Las facturas suman $ 11.900 y la solicitud pide $ 15.000.');
-  expect(messages).toHaveLength(0);
-  await card.getByRole('button', { name: 'Crear borrador' }).click();
-  await expect(card).toContainText('Número 794');
-  expect(posts).toEqual([{ requestId: REQUEST_ID }]);
-
-  const other = await openTask(page, { view: { agentCode: 'accounting' } });
-  await expect(other.card).toContainText('No tienes asignado el asistente de Contabilidad');
-  expect(other.messages).toHaveLength(0);
+test('while the agent reads, the card follows it by itself', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { posts, card } = await openTask(page, [{ ...EMPTY, reader: 'Agente Tina' }, { ...EMPTY, reader: 'Agente Tina' }, { ...READ, suppliers: [{ nit: '900300400', name: 'CAFE DEMO' }] }]);
+  await expect(card).toContainText('Agente Tina está leyendo las facturas');
+  await expect(card.getByRole('button')).toHaveCount(0);
+  await shotDetail(page, 'agent-reading');
+  await expect(card).toContainText('Falta crear un proveedor en SAP', { timeout: 30_000 });
+  await expect(card).toContainText('CAFE DEMO · NIT 900300400');
+  expect(posts).toEqual([]);
 });
 
-test('who asks for the payment does not see the table that accounting fills', async ({ page }) => {
+test('the invoices can be given to the agent again', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { posts, card } = await openTask(page, [{ ...EMPTY, problems: ['La solicitud no tiene facturas adjuntas en PDF, Word o imagen.'] }], { ...EMPTY, reader: 'Agente Tina' });
+  await card.getByRole('button', { name: 'Leer facturas' }).click();
+  await expect(card).toContainText('Agente Tina está leyendo');
+  expect(posts).toEqual([{ requestId: REQUEST_ID, read: true }]);
+});
+
+test('who asks for the payment does not see the table that the agent fills', async ({ page }) => {
   await openForm(page);
   const field = (id: number, filledAtTask?: number) => ({ id, field_label: filledAtTask ? 'Tabla Legalizaciones' : 'Tabla de apoyo', field_type: 'table', required: true, conditions: [], options: [], config_json: JSON.stringify({ columns: COLUMNS, ...(filledAtTask ? { filledAtTask } : {}) }) });
   await page.route(/\/api\/requests-general\/process-fields/, (r) => r.fulfill({ json: [field(30, 249), field(31)] }));

@@ -8,7 +8,7 @@ import {
   ANY_TOPIC, cardHash, CLOSED_TOPICS, DEFAULT_PER_DAY, generalFor, limitsOf, questionHash, routeOf, TOPICS, validateAsk, validatePermission, withTopic, type Permission,
 } from '../rules';
 import phrases from './personal-data-phrases.json';
-import { talkSettings } from '../settings';
+import { followsReports, readersOf, receivers, reportersFor, talkSettings } from '../settings';
 
 const NOW = new Date('2030-01-10T12:00:00Z');
 const permission = (extra: Partial<Permission> = {}): Permission => ({ idTo: 2, blocked: false, allTopics: false, topics: [], maxPerDay: 5, endsAt: '2030-02-01T00:00:00.000Z', ...extra });
@@ -128,8 +128,8 @@ describe('hasPersonalData', () => {
   it('has the same rules and phrases as the runtime of the agents', () => {
     const hash = (file: string) => createHash('sha256').update(readFileSync(path.join(__dirname, file))).digest('hex');
     // Change these files in both repositories, together with these values.
-    expect(hash('../personal-data-rules.json')).toBe('cf279158facb1f66704d88a89baa049351ea28a042f951826819894747b9e305');
-    expect(hash('personal-data-phrases.json')).toBe('67e5a515333de71c71a518bbbd9c790938b920a2810c9100e5e367806592eab2');
+    expect(hash('../personal-data-rules.json')).toBe('92e9a50ba1181987a1cbe0656b660063e43886fe485850c97748371607804266');
+    expect(hash('personal-data-phrases.json')).toBe('7a95f07d5eddf263f3f8c3ad2b48dec73b530bfa5b771a931b3ca1f0de5f7622');
   });
   it.each(phrases.refuse)('refuses: %s', (text) => expect(hasPersonalData(text)).toBe(true));
   it.each(phrases.pass)('allows: %s', (text) => expect(hasPersonalData(text)).toBe(false));
@@ -151,7 +151,7 @@ describe('talkSettings', () => {
   });
   it('opens to nobody by default and keeps safe limits', () => {
     expect(talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'Boss', AGENT_TALKS_TEXT_DAYS: '9999' }))
-      .toEqual({ protectedAgents: ['boss'], people: [], readers: [], generalAgents: [], textDays: 90, cardHours: 24, timeoutSeconds: 180, generalPerMessage: 10, reports: {}, reportsPerDay: 10, reportLength: 2000, reportHour: 17 });
+      .toEqual({ protectedAgents: ['boss'], people: [], readers: [], generalAgents: [], textDays: 90, cardHours: 24, timeoutSeconds: 180, generalPerMessage: 10, reports: {}, reportReaders: {}, reportsPerDay: 10, reportLength: 2000, reportHour: 17, pushEveryReport: false, tellAnswers: false });
     const wide = { AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'none', AGENT_TALKS_TEXT_DAYS: '91', AGENT_TALKS_CARD_HOURS: '25' };
     expect(talkSettings({ ...wide, AGENT_TALKS_TEXT_READERS: 'a,b,c' })).toMatchObject({ readers: [], textDays: 90, cardHours: 24 });
     expect(talkSettings({ ...wide, AGENT_TALKS_TEXT_READERS: 'a,b' })?.readers).toEqual(['a', 'b']);
@@ -159,6 +159,31 @@ describe('talkSettings', () => {
   it('keeps the questions of one message between 3 and 20', () => {
     const read = (value: string) => talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'none', AGENT_TALKS_GENERAL_PER_MESSAGE: value })?.generalPerMessage;
     expect(['3', '20', '2', '21', 'x'].map(read)).toEqual([3, 20, 10, 10, 10]);
+  });
+  it('opens a directed pair and other readers only by configuration', () => {
+    const s = talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'boss', AGENT_TALKS_PEOPLE: 'p1', AGENT_TALKS_REPORTS: 'boss:u1; asker > other:u2', AGENT_TALKS_REPORT_READERS: 'other:u3' })!;
+    expect(reportersFor(s, 'any', 'Boss')).toEqual(['u1']);
+    expect(reportersFor(s, 'Asker', 'other')).toEqual(['u2']);
+    expect(reportersFor(s, 'any', 'other')).toEqual([]);
+    expect(reportersFor(s, 'other', 'asker')).toEqual([]);
+    expect(reportersFor(s, 'any', 'constructor')).toEqual([]);
+    expect(receivers(s)).toEqual(['boss', 'other']);
+    expect([readersOf(s, 'boss'), readersOf(s, 'OTHER')]).toEqual([[], ['u3']]);
+  });
+  it('gives the reports to nobody when the entry is not right', () => {
+    const read = (value: string) => readersOf(talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'boss', AGENT_TALKS_PEOPLE: 'p1', AGENT_TALKS_REPORT_READERS: value })!, 'boss');
+    expect(['Boss: u1, u2;', 'boss:u1;boss:u2', 'boss:u1,u1'].map(read)).toEqual([['u1', 'u2'], ['u1', 'u2'], ['u1']]);
+    expect(['', 'boss', 'boss:', 'boss:u1,', 'boss:u1,,u2', 'boss:u1 u2', 'boss:u1:u2', 'boss:u1,u2,u3', 'boss:u1,u2;boss:u3', 'boss:u1;boss:'].map(read)).toEqual(Array(10).fill([]));
+    // Two people in total, not two for each agent.
+    expect(['boss:u1;other:u2', 'boss:u1,u2;other:u2,u1', 'boss:u1;other:u2,u3', 'boss:u1,u2;other:u3', 'boss:u1;other:u2;third:u3'].map(read)).toEqual([['u1'], ['u1', 'u2'], [], [], []]);
+  });
+  it('makes only the chats of these people ask for notices', () => {
+    const s = talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'boss', AGENT_TALKS_REPORTS: 'boss:u1', AGENT_TALKS_REPORT_READERS: 'boss:u2' });
+    expect([followsReports(s, 'u1'), followsReports(s, 'u2'), followsReports(s, 'u3'), followsReports(null, 'u1')]).toEqual([true, true, false, false]);
+  });
+  it('sends every push and the line of the answers only with the exact word', () => {
+    const read = (push: string, answers: string) => { const s = talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'boss', AGENT_TALKS_REPORT_PUSH: push, AGENT_TALKS_ANSWERED_NOTICE: answers }); return [s?.pushEveryReport, s?.tellAnswers]; };
+    expect([read('all', 'on'), read('true', 'true')]).toEqual([[true, true], [false, false]]);
   });
   it('reads who can report to each agent, and ignores a bad part', () => {
     const base = { AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'boss' };

@@ -132,8 +132,10 @@ describe('agent request', () => {
     expect(agentContext({ ...catalog, habits: [] }, '').taxCodes).toHaveLength(3);
   });
   it('names the files and forbids any other action', () => {
-    const text = agentReadingInstruction('EMPRESA DEMO', ['a.pdf', 'b.jpg'], '8000');
+    const text = agentReadingInstruction(31, 'EMPRESA DEMO', ['a.pdf', 'b.jpg'], '8000');
     expect(text).toContain('a.pdf, b.jpg');
+    expect(text).toContain('{"dispatchId":31,"invoices":[{"fileName":"",');
+    expect(text).toContain('dispatchId es 31');
     expect(text).toContain('El centro de costo es 8000');
     expect(text).toContain('No consultes ni modifiques SAP');
   });

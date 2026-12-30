@@ -1,5 +1,6 @@
 import 'server-only';
 import { SapError, sapDelete, sapGet, sapGetAll, sapPost, type SapSession } from '../sap/serviceLayer';
+import { canWriteInSap, NOT_A_TEST_DATABASE } from '../sap/testDatabaseGuard';
 import { CANCELLED_STATE, hasDraftMark, draftMark, type LegalizationDraft } from './draft';
 import { codeKey, usualOf } from './invoiceReading';
 
@@ -102,6 +103,7 @@ async function undo(sap: SapSession, requestId: number, codes: string[]): Promis
 
 /** The whole draft or nothing. Returns its number. */
 export async function writeDraft(sap: SapSession, requestId: number, draft: LegalizationDraft): Promise<string> {
+  if (!canWriteInSap(sap.companyDB)) throw new Error(NOT_A_TEST_DATABASE);
   const tried: string[] = [];
   try {
     const code = await insertNumbered(sap, HEADER, draft.header, (c) => tried.push(c));
