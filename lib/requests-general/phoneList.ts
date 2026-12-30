@@ -1,5 +1,5 @@
 import { activeFilterCount, statusGroupOf, type ListFilters, type StatusGroup } from './listFilters';
-import type { RequestFlow } from './flowProgress';
+import { stepPeopleShort, type RequestFlow } from './flowProgress';
 
 /**
  * «Solicitudes» on phones (2026-12-26): what waits for the requester first, then what is in progress and
@@ -47,9 +47,8 @@ export function rowMarkOf(request: Pick<PhoneRequest, 'id_status_case' | 'status
 export function progressLine(request: Pick<PhoneRequest, 'user'>, flow: RequestFlow | undefined): string {
   const step = flow?.currentIndex ? flow.steps.find((s) => s.status === 'current') ?? flow.steps.find((s) => s.status === 'pending') : undefined;
   if (!step) return request.user?.trim() || 'Abierta';
-  const [first, ...others] = step.assignees;
-  if (!first) return step.name;
-  return `${step.name} · ${first}${others.length > 0 ? ` y ${others.length} más` : ''}`;
+  const people = stepPeopleShort(step);
+  return people ? `${step.name} · ${people}` : step.name;
 }
 
 /** «#4806» asks for that request only; any other text is a normal search. */

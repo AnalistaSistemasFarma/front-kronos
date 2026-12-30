@@ -23,6 +23,8 @@ export type FlowTaskInstance = {
   sapDetail?: string | null;
   /** State of the automatic notice when the task belongs to an AI agent (lib/agent-dispatch). */
   agentState?: AgentStepState | null;
+  /** Who may take an open authorization that belongs to nobody yet. Null for any other task. */
+  authorizers?: string[] | null;
 };
 
 export type AgentStepState = { label: string; tone: 'blue' | 'teal' | 'yellow' | 'red' | 'gray' };
@@ -45,6 +47,8 @@ export type FlowStep = {
   started?: boolean;
   /** 2026-12-22: notice state of the AI agent that has this open step. */
   agentState?: AgentStepState | null;
+  /** 2026-12-30: open authorization without assignee: any of these people may decide. Empty when nobody can. */
+  authorizers?: string[] | null;
 };
 
 export type RequestFlow = {
@@ -92,6 +96,25 @@ export function sapDetailOf(list: FlowTaskInstance[]): string | null {
   return last.replace(/^Ejecutada en SAP\s*·\s*/, '').trim().slice(0, 200) || null;
 }
 
+/** Who has the step, in full. An authorization of a group names everybody who may decide. */
+export function stepPeople(step: Pick<FlowStep, 'assignees' | 'authorizers' | 'status' | 'sequential'>): string {
+  if (step.assignees.length > 0) return step.assignees.join(', ');
+  const people = step.authorizers;
+  if (people?.length === 1) return `Autoriza ${people[0]}`;
+  if (people?.length) return `Puede autorizar ${people.slice(0, -1).join(', ')} o ${people[people.length - 1]}`;
+  if (people) return 'Nadie puede autorizarla todavía. Pida a Tecnología que asigne a quien autoriza.';
+  if (step.status !== 'pending') return 'Sin responsable';
+  return step.sequential ? 'Se asigna cuando termine el paso anterior' : 'Aún sin responsable';
+}
+
+/** Same people in one short line, for phones. Empty when nobody has the step. */
+export function stepPeopleShort(step: Pick<FlowStep, 'assignees' | 'authorizers'>): string {
+  const [first, ...others] = step.assignees.length > 0 ? step.assignees : (step.authorizers ?? []);
+  if (!first) return '';
+  if (step.assignees.length > 0) return `${first}${others.length > 0 ? ` y ${others.length} más` : ''}`;
+  return others.length > 0 ? `Autoriza ${first} o ${others.length === 1 ? others[0] : `${others.length} más`}` : `Autoriza ${first}`;
+}
+
 export function buildRequestFlow(template: FlowTemplateTask[], instances: FlowTaskInstance[]): RequestFlow {
   const byTask = new Map<number, FlowTaskInstance[]>();
   for (const inst of instances) {
@@ -113,6 +136,7 @@ export function buildRequestFlow(template: FlowTemplateTask[], instances: FlowTa
     detail: sapDetailOf(list),
     started: list.some((i) => i.idStatus === STATUS_IN_PROGRESS),
     agentState: list.find((i) => i.agentState)?.agentState ?? null,
+    authorizers: list.find((i) => i.authorizers)?.authorizers ?? null,
   });
 
   for (const t of template) {

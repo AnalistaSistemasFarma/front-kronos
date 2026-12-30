@@ -35,7 +35,7 @@ import {
   IconUsers,
 } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
-import type { FlowStep, RequestFlow } from '@/lib/requests-general/flowProgress';
+import { stepPeople, type FlowStep, type RequestFlow } from '@/lib/requests-general/flowProgress';
 import { flowStepKind, type FlowStepKind } from '@/lib/requests-general/flowStepKind';
 import { RequestProgressBar } from './RequestProgressBar';
 import styles from './requestFlow.module.css';
@@ -178,13 +178,7 @@ export function RequestFlowSteps({ flow, highlightTask }: { flow: RequestFlow; h
             }
           >
             <Text size='xs' c='dimmed'>
-              {step.assignees.length > 0
-                ? step.assignees.join(', ')
-                : step.status === 'pending'
-                  ? step.sequential
-                    ? 'Se asigna cuando termine el paso anterior'
-                    : 'Aún sin responsable'
-                  : 'Sin responsable'}
+              {stepPeople(step)}
             </Text>
             {step.detail && (
               <Text size='xs' fw={600}>
@@ -264,13 +258,7 @@ function FlowStepTip({ step, index, total, isMine }: { step: FlowStep; index: nu
         </Text>
       )}
       <Text size='xs' opacity={0.75}>
-        {step.assignees.length > 0
-          ? step.assignees.join(', ')
-          : step.status === 'pending'
-            ? step.sequential
-              ? 'Se asigna cuando termine el paso anterior'
-              : 'Aún sin responsable'
-            : 'Sin responsable'}
+        {stepPeople(step)}
       </Text>
     </Stack>
   );
