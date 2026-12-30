@@ -311,8 +311,12 @@ export async function pendingSuppliersBlock(taskRequestId: number): Promise<stri
 
 /** The suppliers are in SAP: the draft that was waiting for them. Nothing for any other task. */
 export async function createDraftAfterSuppliers(taskRequestId: number): Promise<void> {
-  const requestId = await requestOfSupplierTask(taskRequestId);
-  if (requestId !== null) await createLegalizationDraft(requestId, 'server');
+  try {
+    const requestId = await requestOfSupplierTask(taskRequestId);
+    if (requestId !== null) await createLegalizationDraft(requestId, 'server');
+  } catch (error) {
+    console.error(`Legalizations: could not go on after task ${taskRequestId}:`, error);
+  }
 }
 
 async function lastRun(requestId: number) {
