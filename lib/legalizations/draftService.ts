@@ -2,28 +2,31 @@ import 'server-only';
 import { sql, withMssqlPool } from '../mssqlPool';
 import { prisma } from '../prisma';
 import type { FieldValues, FormField } from '../requests-general/requestForm';
-import { filledAtTask, parseTableConfig, parseTableValue, serializeTableValue, TABLE_FIELD_TYPE, type TableColumn, type TableRow } from '../requests-general/tableField';
+import { filledAtTask, parseTableValue, serializeTableValue, TABLE_FIELD_TYPE, type TableColumn, type TableRow } from '../requests-general/tableField';
 import { sapGet, sapLogout, type SapSession } from '../sap/serviceLayer';
 import { finishStep, startStep, type TriggeredBy } from '../workflow-sap/executionLog';
 import { fireConditionalTasksForRequest } from '../workflow/fireConditionalTasks';
 import { buildDraft, CREATE_DRAFT_ACTION, DRAFT_STATES } from './draft';
 import { nitDigits } from './invoiceReading';
 import { parseSavedSuppliers, PENDING_SUPPLIERS_FIELD, PENDING_SUPPLIERS_OPTION, savedSuppliers, stillMissingText, suppliersOf, type PendingSupplier } from './pendingSuppliers';
+import { parseWarnings } from './readingWarnings';
 import { columnReader, creditorCode, legalizationFields, legalizationTotal } from './requestTable';
 import { loginLegalizationCompany, lookUpInvoices, readCatalog, readSupplier, type LegalizationCompany } from './sapCatalog';
 import { findDraft, readAccountingUse, writeDraft } from './sapDraft';
 
 /**
- * Legalization of a payment request, inside the task of accounting ("filledAtTask" in the configuration of the
- * table). The person who asks for the payment only attaches the invoices. Accounting gets the table and the SAP draft.
+ * Legalization of a payment request. The person who asks for the payment only attaches the invoices. After the
+ * authorization an AI agent reads them in its own task ("filledAtTask" in the configuration of the table, see
+ * readingTask.ts), and accounting gets the table and the SAP draft.
  */
 
 const CANCELLED_REQUEST = 3;
-const CLOSED_TASK = [2, 3];
+/** Step of the history with the result of a reading. */
+export const READ_ACTION = 'legalization.read';
 const MAX_ROWS = 200;
 const MAX_CELL = 500;
 
-async function companyOf(idCompany: number): Promise<LegalizationCompany | null> {
+export async function companyOf(idCompany: number): Promise<LegalizationCompany | null> {
   const company = await prisma.company.findUnique({ where: { id_company: idCompany }, include: { sap_endpoints: true } });
   const ep = company?.sap_endpoints.find((e) => e.is_active);
   if (!company || !ep?.base_url || !ep.client) return null;
@@ -34,24 +37,22 @@ async function companyOf(idCompany: number): Promise<LegalizationCompany | null>
   };
 }
 
-interface Legalization {
+export interface Legalization {
   requestId: number;
   idCompany: number;
   /** Closed or cancelled requests do not get new drafts. */
   status: number;
   fieldId: number;
-  /** Task of accounting where the table is filled. */
+  /** Task of the agent that reads the invoices. */
   taskTemplateId: number;
-  /** Agent that reads for everybody, when the process has one. */
-  agentCode: string | null;
   columns: TableColumn[];
   rows: TableRow[];
   creditor: string;
   amount: number;
 }
 
-/** Null when the request is not a legalization that accounting fills. */
-async function loadLegalization(requestId: number): Promise<Legalization | null> {
+/** Null when the request is not a legalization that an agent reads. */
+export async function loadLegalization(requestId: number): Promise<Legalization | null> {
   type Saved = { id: number; field_label: string; field_type: string; config_json: string | null; value_text: string | null; id_company: number; status_req: number };
   const saved = await withMssqlPool(async (pool) =>
     (await pool.request().input('r', sql.Int, requestId).query<Saved>(`
@@ -72,14 +73,12 @@ async function loadLegalization(requestId: number): Promise<Legalization | null>
   if (!found || taskTemplateId === null) return null;
   const values: FieldValues = {};
   for (const s of saved) if (s.value_text !== null && s.field_type !== TABLE_FIELD_TYPE) values[s.id] = s.value_text;
-  const agentCode = parseTableConfig(found.table.config_json).extra?.agentCode;
   return {
     requestId,
     idCompany: saved[0].id_company,
     status: Number(saved[0].status_req),
     fieldId: found.table.id,
     taskTemplateId,
-    agentCode: typeof agentCode === 'string' && agentCode ? agentCode : null,
     columns: found.columns,
     rows: parseTableValue(saved.find((s) => s.id === found.table.id)?.value_text).rows,
     creditor: creditorCode(fields, values),
@@ -92,17 +91,15 @@ export interface LegalizationAccess {
   canRead: boolean;
   /** Whoever has a task in the request, owns the process or administers. Who only asks for the payment may not. */
   canCreate: boolean;
-  /** The open task of accounting is assigned to this person: the reading starts by itself. */
-  isMine: boolean;
 }
 
-/** Null when the request is not a legalization, or the flow has not reached accounting. */
+/** Null when the request is not a legalization, or it is not authorized yet. */
 export async function legalizationAccess(requestId: number, userId: string): Promise<LegalizationAccess | null> {
   const legalization = await loadLegalization(requestId);
   if (!legalization) return null;
-  type Access = { is_requester: number; manages: number; task_status: number | null; task_user: string | null };
+  type Access = { is_requester: number; manages: number; authorized: number };
   const row = await withMssqlPool(async (pool) =>
-    (await pool.request().input('r', sql.Int, requestId).input('u', sql.NVarChar(50), userId).input('t', sql.Int, legalization.taskTemplateId).query<Access>(`
+    (await pool.request().input('r', sql.Int, requestId).input('u', sql.NVarChar(50), userId).query<Access>(`
       SELECT CASE WHEN rg.id_requester = @u THEN 1 ELSE 0 END AS is_requester,
         CASE WHEN EXISTS (
           SELECT 1 FROM task_request_general t WHERE t.id_request_general = rg.id AND (t.id_assigned = @u OR t.id_executor_final = @u)
@@ -111,27 +108,24 @@ export async function legalizationAccess(requestId: number, userId: string): Pro
           INNER JOIN user_process_category_request_general upc ON upc.id_process_category = pcrg.id_process_category
           WHERE pcrg.id_request_general = rg.id AND upc.id_user = @u
         ) OR EXISTS (SELECT 1 FROM [user] a WHERE a.id = @u AND a.role IN ('admin', 'super_user')) THEN 1 ELSE 0 END AS manages,
-        task.id_status AS task_status, task.id_assigned AS task_user
+        CASE WHEN EXISTS (
+          SELECT 1 FROM task_request_general t INNER JOIN task_process_category tpc ON tpc.id = t.id_task
+          WHERE t.id_request_general = rg.id AND tpc.is_authorization = 1 AND t.id_status = 2
+        ) AND NOT EXISTS (
+          SELECT 1 FROM task_request_general t INNER JOIN task_process_category tpc ON tpc.id = t.id_task
+          WHERE t.id_request_general = rg.id AND tpc.is_authorization = 1 AND t.id_status NOT IN (2, 3)
+        ) THEN 1 ELSE 0 END AS authorized
       FROM requests_general rg
-      OUTER APPLY (
-        SELECT TOP 1 t.id_status, t.id_assigned FROM task_request_general t
-        WHERE t.id_request_general = rg.id AND t.id_task = @t
-        ORDER BY CASE WHEN t.id_assigned = @u THEN 0 ELSE 1 END, t.id DESC
-      ) task
       WHERE rg.id = @r;`)).recordset[0]
   );
-  if (!row || row.task_status === null) return null;
+  if (Number(row?.authorized) !== 1) return null;
   const manages = Number(row.manages) === 1;
   return {
     legalization,
     canRead: manages || Number(row.is_requester) === 1,
     canCreate: manages && legalization.status !== CANCELLED_REQUEST,
-    isMine: row.task_user === userId && !CLOSED_TASK.includes(Number(row.task_status)),
   };
 }
-
-/** SAP company of a request that this person may work on. */
-export const legalizationCompany = (access: LegalizationAccess) => companyOf(access.legalization.idCompany);
 
 /** Keeps only the cells of the table, with values that fit. */
 export function cleanRows(raw: unknown, columns: TableColumn[]): TableRow[] | null {
@@ -319,13 +313,26 @@ export async function createDraftAfterSuppliers(taskRequestId: number): Promise<
   }
 }
 
-async function lastRun(requestId: number) {
-  type Run = { status: string; error: string | null; response_summary: string | null };
+type Run = { action_key: string; status: string; error: string | null; response_summary: string | null };
+
+/** Last reading and last attempt of the draft, newest first. */
+async function lastRuns(requestId: number): Promise<Run[]> {
   return withMssqlPool(async (pool) =>
-    (await pool.request().input('r', sql.Int, requestId).input('a', sql.NVarChar(50), CREATE_DRAFT_ACTION).query<Run>(`
-      SELECT TOP 1 status, error, response_summary FROM dbo.workflow_execution_log
-      WHERE id_request_general = @r AND action_key = @a AND step_kind = N'sap' ORDER BY id DESC;`)).recordset[0]
+    (await pool.request().input('r', sql.Int, requestId).input('a', sql.NVarChar(50), CREATE_DRAFT_ACTION).input('b', sql.NVarChar(50), READ_ACTION).query<Run>(`
+      SELECT l.action_key, l.status, l.error, l.response_summary FROM dbo.workflow_execution_log l
+      WHERE l.id IN (SELECT MAX(id) FROM dbo.workflow_execution_log WHERE id_request_general = @r AND action_key IN (@a, @b) GROUP BY action_key)
+      ORDER BY l.id DESC;`)).recordset
   );
+}
+
+/** Agent that has the reading open now. */
+async function openReader(requestId: number, taskTemplateId: number): Promise<string | null> {
+  const row = await withMssqlPool(async (pool) =>
+    (await pool.request().input('r', sql.Int, requestId).input('t', sql.Int, taskTemplateId).query<{ name: string | null }>(`
+      SELECT TOP 1 u.name FROM task_request_general t LEFT JOIN [user] u ON u.id = t.id_assigned
+      WHERE t.id_request_general = @r AND t.id_task = @t AND t.id_status NOT IN (2, 3);`)).recordset[0]
+  );
+  return row ? (row.name?.trim() || 'El asistente') : null;
 }
 
 async function savedCode(requestId: number): Promise<string | null> {
@@ -340,8 +347,10 @@ async function savedCode(requestId: number): Promise<string | null> {
 export interface LegalizationView {
   applies: true;
   canCreate: boolean;
-  isMine: boolean;
-  agentCode: string | null;
+  /** Name of the agent while it reads. */
+  reader: string | null;
+  /** What the agent had doubts about. */
+  warnings: string[];
   columns: TableColumn[];
   rows: TableRow[];
   /** Sum of the invoices, and what the person asked to be paid. */
@@ -354,11 +363,13 @@ export interface LegalizationView {
 }
 
 /** What the request shows: the draft as it is in SAP now, or why there is none. */
-export async function readLegalizationView({ legalization, canCreate, isMine }: LegalizationAccess): Promise<LegalizationView> {
-  const { requestId, columns, rows, amount, agentCode } = legalization;
-  const [last, code] = await Promise.all([lastRun(requestId), savedCode(requestId)]);
+export async function readLegalizationView({ legalization, canCreate }: LegalizationAccess): Promise<LegalizationView> {
+  const { requestId, columns, rows, amount } = legalization;
+  const [[last, previous], code, reader] = await Promise.all([lastRuns(requestId), savedCode(requestId), openReader(requestId, legalization.taskTemplateId)]);
+  const reading = [last, previous].find((run) => run?.action_key === READ_ACTION);
   const view: LegalizationView = {
-    applies: true, canCreate, isMine, agentCode, columns, rows, amount,
+    applies: true, canCreate, reader, columns, rows, amount,
+    warnings: reading?.status === 'ok' ? parseWarnings(reading.response_summary) : [],
     invoicesTotal: legalizationTotal(columns, rows),
     draft: null,
     problems: last?.status === 'error' ? (last.error ?? '').split('\n').filter(Boolean) : [],

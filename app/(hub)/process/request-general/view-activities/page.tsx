@@ -2958,7 +2958,7 @@ function ViewRequestPage() {
           <div className='w-full lg:w-150 order-1 lg:order-2'>
             {request?.id_request_general && (
               <div className='mb-6 empty:hidden'>
-                <LegalizationCard inTask requestId={request.id_request_general} />
+                <LegalizationCard requestId={request.id_request_general} />
               </div>
             )}
             <Card shadow='sm' p='xl' radius='md' withBorder>
