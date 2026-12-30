@@ -174,7 +174,11 @@ function ApprovalCardView({ node }: { node: Extract<ChatUiNode, { kind: 'approva
         <Text size='sm' fw={700}>
           {node.title}
         </Text>
-        {node.description && <Text size='sm'>{node.description}</Text>}
+        {node.description && (
+          <Text size='sm' style={{ whiteSpace: 'pre-line' }}>
+            {node.description}
+          </Text>
+        )}
         {sent ? (
           <Badge variant='light' color='teal'>
             Respuesta enviada: {sent}

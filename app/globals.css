@@ -5623,6 +5623,11 @@ html[data-font='gemini'] .chat-editor-mensaje textarea {
   padding: 0;
 }
 
+.chat-md__code-block--wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .chat-md__table-wrap {
   overflow-x: auto;
   margin-bottom: 6px;
