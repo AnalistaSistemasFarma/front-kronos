@@ -163,6 +163,15 @@ export function parseTableValue(valueText: string | null | undefined): TableValu
   return { rows: clean };
 }
 
+/**
+ * Task (task_process_category.id) where the table is filled, from its configuration. The person who creates the
+ * request does not see such a table. Null for the tables of the form.
+ */
+export function filledAtTask(configJson: string | null | undefined): number | null {
+  const id = Number(parseTableConfig(configJson).extra?.filledAtTask);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
 /** Serializa filas a value_text (string). */
 export function serializeTableValue(rows: TableRow[]): string {
   return JSON.stringify({ rows });

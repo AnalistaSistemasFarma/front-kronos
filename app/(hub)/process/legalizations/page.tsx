@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 
-/** Legalizations start in the payment request form; the permission of this module turns the invoice reader on there. */
+/** Legalizations live in the payment requests: accounting completes them in its task. */
 export default function LegalizationsPage() {
   redirect('/process/request-general/create-request');
 }

@@ -1,5 +1,5 @@
 import { ORION_SIGNATURE_FIELD_TYPE } from '../orion/fieldType';
-import { TABLE_FIELD_TYPE, isRowEmpty, parseTableConfig, serializeTableValue, validateTableRows, type TableRow } from './tableField';
+import { TABLE_FIELD_TYPE, filledAtTask, isRowEmpty, parseTableConfig, serializeTableValue, validateTableRows, type TableRow } from './tableField';
 
 /**
  * Rules of the form that creates a request, without React: what is visible, what is missing and what is
@@ -55,7 +55,7 @@ export function visibleFieldsOf(fields: FormField[], values: FieldValues): { vis
   const visibleFields: FormField[] = [];
   for (const field of fields) {
     const visible = field.conditions.length === 0 || field.conditions.some((c) => selectedOptionIds.has(c));
-    if (!visible) continue;
+    if (!visible || filledAtTask(field.config_json) !== null) continue;
     visibleFields.push(field);
     const value = values[field.id];
     if (field.field_type === 'select' && typeof value === 'number') selectedOptionIds.add(value);

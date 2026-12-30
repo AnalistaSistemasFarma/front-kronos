@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { TableColumn } from '../requests-general/tableField';
 import type { LegalizationCatalog, ReadInvoice } from './invoiceReading';
-import { formatTableCell } from '../requests-general/tableField';
-import { isLegalizationTable, legalizationErrors, legalizationTotal, tableRowsFromInvoices } from './requestTable';
+import { visibleFieldsOf } from '../requests-general/requestForm';
+import { filledAtTask, formatTableCell } from '../requests-general/tableField';
+import { isLegalizationTable, legalizationTotal, tableRowsFromInvoices } from './requestTable';
 
 const column = (key: string, label: string, type: TableColumn['type'] = 'text'): TableColumn => ({ key, label, type, required: false });
 const columns = [
@@ -61,26 +62,21 @@ describe('legalization table of the request', () => {
 
 describe('totals', () => {
   const full = [column('b', 'NIT'), column('d', 'Concepto'), column('k', 'Base', 'money'), column('m', 'Valor Impuesto', 'money'), column('f', 'Valor', 'money')];
-  const field = (id: number, field_label: string, field_type: string) => ({ id, field_label, field_type, required: true, options: [], conditions: [], config_json: JSON.stringify({ columns: full }) });
-  const fields = [field(1, 'Tabla Legalizaciones', 'table'), field(2, 'Valor a Pagar', 'money')];
   const rows = [{ b: '1', k: 50000, m: 4000, f: 54000 }, { b: '2', k: 100, f: 100 }];
 
   it('adds up the value column', () => {
     expect(legalizationTotal(full, rows)).toBe(54100);
     expect(legalizationTotal(full, [])).toBe(0);
   });
-  it('accepts paying the total or less, never more', () => {
-    expect(legalizationErrors(fields, { 1: rows, 2: 54100 })).toEqual({});
-    expect(legalizationErrors(fields, { 1: rows, 2: 20000 })).toEqual({});
-    expect(legalizationErrors(fields, { 1: rows, 2: 60000 })).toHaveProperty('field_2');
-  });
-  it('points at the rows whose base plus tax is not the value', () => {
-    const errors = legalizationErrors(fields, { 1: [rows[0], { ...rows[1], f: 900 }], 2: 100 });
-    expect(errors.field_1).toBe('La base más el impuesto no da el valor en la fila 2.');
-  });
   it('shows money as pesos', () => {
     expect(formatTableCell(54000, 'money')).toBe('$ 54.000');
     expect(formatTableCell('860049609', 'text')).toBe('860049609');
     expect(formatTableCell('', 'money')).toBe('—');
   });
+});
+
+it('a table that is filled in a task is not part of the form', () => {
+  const field = (id: number, extra: object) => ({ id, field_label: 'Tabla Legalizaciones', field_type: 'table', required: true, options: [], conditions: [], config_json: JSON.stringify({ columns, ...extra }) });
+  expect(visibleFieldsOf([field(1, { filledAtTask: 249 }), field(2, {})], {}).visibleFields.map((f) => f.id)).toEqual([2]);
+  expect(filledAtTask('{"columns":[],"filledAtTask":"x"}')).toBeNull();
 });

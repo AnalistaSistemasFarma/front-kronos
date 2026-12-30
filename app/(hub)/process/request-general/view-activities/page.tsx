@@ -3,7 +3,7 @@
 import TableFieldView from '../../../../../components/request-general/TableFieldView';
 import { Suspense, useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import LinkedRequestsList from '../../../../../components/request-general/LinkedRequestsList';
-import LegalizationDraftCard from '../../../../../components/legalizations/LegalizationDraftCard';
+import LegalizationCard from '../../../../../components/legalizations/LegalizationCard';
 import ExecutionHistoryCard from '../../../../../components/request-general/ExecutionHistoryCard';
 import NoteBody from '../../../../../components/request-general/NoteBody';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -2958,7 +2958,7 @@ function ViewRequestPage() {
           <div className='w-full lg:w-150 order-1 lg:order-2'>
             {request?.id_request_general && (
               <div className='mb-6 empty:hidden'>
-                <LegalizationDraftCard requestId={request.id_request_general} />
+                <LegalizationCard inTask requestId={request.id_request_general} />
               </div>
             )}
             <Card shadow='sm' p='xl' radius='md' withBorder>
