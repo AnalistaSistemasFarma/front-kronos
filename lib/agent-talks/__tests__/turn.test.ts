@@ -64,8 +64,9 @@ describe('textOfPerson', () => {
   });
   it('gives nothing for a shared mail, with the row of the share or without it', async () => {
     const mail = {
-      id: 'm1', conversationId: 'c1', internetMessageId: '<m1>', asunto: 'Entrega', de: { nombre: 'Example', correo: 'x@example.com' }, fecha: now.toISOString(), leido: true, conAdjuntos: false,
-      extracto: order, categorias: [], para: [], cc: [], html: `<p>${order}</p>`, adjuntos: [],
+      id: 'm1', conversationId: 'c1', internetMessageId: '<m1>', asunto: 'Entrega', de: { nombre: 'Example', correo: 'x@example.com' }, fecha: now.toISOString(), leido: true,
+      extracto: order, html: `<p>${order}</p>`,
+      para: [], cc: [], adjuntos: [], // english-check-ignore: fields of the existing mail type
     };
     const shared = mensajeContexto({ asunto: 'Entrega', mensajes: [mail], pregunta: '¿Qué opina?', token: 't'.repeat(32), venceEn: now } as unknown as Parameters<typeof mensajeContexto>[0]);
     expect(asksForReport(typeof shared === 'string' ? shared : JSON.stringify(shared), { code: 'boss', name: 'Boss' })).toBe(true);
