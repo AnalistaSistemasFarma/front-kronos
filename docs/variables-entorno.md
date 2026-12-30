@@ -50,6 +50,16 @@ El puente de hilos tiene sus propias variables (`HILOS_*`), que viven en el `.en
 
 Las reacciones y los stickers no necesitan variables, pero sí el SQL `prisma/manual/2026-10-20-chat-reacciones-stickers-{PRUEBAS,PROD}.sql`. Sin ese SQL el chat funciona igual y estas funciones responden «aún no están habilitadas».
 
+## Conversaciones entre agentes (2026-12-30)
+
+Todo está apagado si falta `AGENT_TALKS` o `AGENT_TALKS_PROTECTED`. Requiere el SQL `prisma/manual/2026-12-30-agent-talks-TEST.sql`.
+
+- `AGENT_TALKS`: `on` enciende la función.
+- `AGENT_TALKS_PROTECTED`: códigos de los agentes que nadie puede consultar, separados por comas. `none` indica que no hay ninguno.
+- `AGENT_TALKS_PEOPLE`: ids de los usuarios que pueden usar la función. Sin la variable, nadie.
+- `AGENT_TALKS_TEXT_READERS`: ids de los administradores que leen los textos en la auditoría. Sin la variable, nadie.
+- `AGENT_TALKS_TEXT_DAYS` (90), `AGENT_TALKS_CARD_HOURS` (24) y `AGENT_TALKS_TIMEOUT_SECONDS` (180): retención de los textos, vigencia de la autorización y plazo para responder.
+
 ## Otros
 
 - `FARMADOSIS_COMPANY_ID`
