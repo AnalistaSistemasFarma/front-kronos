@@ -1,0 +1,71 @@
+/* Emojis of the celebrations (2026-12-30): the chosen ones and the picker. */
+
+.places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.place,
+.grid button {
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+  line-height: 1;
+}
+
+.place {
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--app-border, var(--mantine-color-default-border));
+  font-size: 26px;
+}
+
+.place[data-empty] {
+  border-style: dashed;
+  color: var(--mantine-color-dimmed);
+}
+
+.place[aria-expanded='true'] {
+  border-color: var(--mantine-primary-color-filled);
+  box-shadow: inset 0 0 0 1px var(--mantine-primary-color-filled);
+}
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--app-border, var(--mantine-color-default-border));
+  border-radius: 8px;
+}
+
+.picker > button {
+  align-self: flex-start;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.grid button {
+  height: 44px;
+  font-size: 24px;
+}
+
+.place:hover,
+.grid button:hover {
+  background: color-mix(in srgb, var(--app-text, #000) 6%, transparent);
+}
+
+.place:focus-visible,
+.grid button:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}

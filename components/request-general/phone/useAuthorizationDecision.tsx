@@ -5,6 +5,8 @@ import { Alert } from '@mantine/core';
 import { IconAlertCircle } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import { AUTHORIZED, REJECTED, saveAuthorizationDecision, type DecisionStatus } from '../../../lib/authorization/decision';
+import { celebrate } from '../../../lib/ui/celebrate';
+import { StillCelebration } from '../../ui/StillCelebration';
 import { AuthorizeDialog, RejectDialog, type DecisionRow } from '../../authorization/AuthorizationDialogs';
 
 export type DecisionActions = { onAuthorize: () => void; onReject: () => void; busy: boolean };
@@ -40,8 +42,11 @@ export function useAuthorizationDecision({
     const result = await saveAuthorizationDecision({ taskId: row.id, status, userId, resolution });
     sendingRef.current = false;
     setBusy(false);
-    if (result.ok) {
-      toast.success(status === AUTHORIZED ? 'Solicitud autorizada' : 'Solicitud rechazada');
+    if (result.ok && status === AUTHORIZED) {
+      toast.success(<>Solicitud autorizada<StillCelebration action='authorization' /></>);
+      celebrate('authorization');
+    } else if (result.ok) {
+      toast.success('Solicitud rechazada');
     } else {
       setProblem({
         title: status === AUTHORIZED ? 'No se pudo autorizar' : 'No se pudo rechazar',

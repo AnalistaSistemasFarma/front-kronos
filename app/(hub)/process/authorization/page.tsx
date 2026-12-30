@@ -56,6 +56,7 @@ import AuthorizationDetailModal from './AuthorizationDetailModal';
 import InvoiceAuthorizationModal from './InvoiceAuthorizationModal';
 import { decideInvoice, runDecisions, useInvoiceAuthorizations } from './useInvoiceAuthorizations';
 import ActionFeedbackHud, { type ActionHudState } from './ActionFeedbackHud';
+import { celebrate } from '../../../../lib/ui/celebrate';
 import styles from './authorization.module.css';
 import {
   countByKind,
@@ -379,10 +380,12 @@ function AuthorizationBoard() {
         title: string,
         subtitle: string,
         meta?: string,
+        celebrated = false,
         autoCloseMs = 2100
     ) => {
         if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
-        setActionHud({ phase: 'done', tone, title, subtitle, meta, durationMs: autoCloseMs });
+        setActionHud({ phase: 'done', tone, title, subtitle, meta, durationMs: autoCloseMs, celebrated });
+        if (celebrated) celebrate('authorization');
         hudTimerRef.current = setTimeout(() => {
             setActionHud(null);
             hudTimerRef.current = null;
@@ -1313,7 +1316,9 @@ function AuthorizationBoard() {
                     fail > 0
                         ? `Se autorizaron ${okResults.length} y ${fail} no pudieron procesarse.`
                         : 'La autorización quedó registrada correctamente.',
-                    meta
+                    meta,
+                    // A signature opens a document: it is not celebrated.
+                    okResults.some((r) => !r.isFirma)
                 );
             } else {
                 setActionHud(null);

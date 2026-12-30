@@ -28,7 +28,16 @@ function loadAll(): Promise<Record<string, unknown>> {
   return loading;
 }
 
-export function useUiPreference<T>(key: string, fallback: T): [T, (value: T, opts?: { debounceMs?: number }) => void, boolean] {
+/** Reads a preference outside React. Never rejects: undefined when nothing is saved. */
+export const readUiPreference = (key: string): Promise<unknown> => loadAll().then((prefs) => prefs[key]);
+
+interface UpdateOptions {
+  debounceMs?: number;
+  /** The server did not save the value: it stays only until the page loads again. */
+  onError?: () => void;
+}
+
+export function useUiPreference<T>(key: string, fallback: T): [T, (value: T, opts?: UpdateOptions) => void, boolean] {
   const [value, setValue] = useState<T>(() => (cache && key in cache ? (cache[key] as T) : fallback));
   const [ready, setReady] = useState(Boolean(cache));
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -52,7 +61,7 @@ export function useUiPreference<T>(key: string, fallback: T): [T, (value: T, opt
   }, [key]);
 
   const update = useCallback(
-    (next: T, opts?: { debounceMs?: number }) => {
+    (next: T, opts?: UpdateOptions) => {
       setValue(next);
       cache = { ...(cache ?? {}), [key]: next };
       window.dispatchEvent(new CustomEvent(EVENT, { detail: { key, value: next } }));
@@ -62,7 +71,11 @@ export function useUiPreference<T>(key: string, fallback: T): [T, (value: T, opt
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ key, value: next }),
-        }).catch(() => undefined);
+        })
+          .then((response) => {
+            if (!response.ok) opts?.onError?.();
+          })
+          .catch(() => opts?.onError?.());
       }, opts?.debounceMs ?? 0);
     },
     [key]

@@ -1,5 +1,8 @@
 import toast from 'react-hot-toast';
 import { ClosureNotificationToast } from '../../components/ui/ClosureNotificationToast';
+import { StillCelebration } from '../../components/ui/StillCelebration';
+import { celebrate } from '../ui/celebrate';
+import type { CelebrationAction } from '../ui/celebration';
 
 export type ClosureEntityType = 'request' | 'ticket' | 'activity';
 
@@ -11,6 +14,8 @@ export interface ClosureNotificationOptions {
 }
 
 const CLOSURE_TOAST_DURATION = 5500;
+
+const CELEBRATED: Record<ClosureEntityType, CelebrationAction> = { request: 'request', ticket: 'ticket', activity: 'task' };
 
 const COPY: Record<
   ClosureEntityType,
@@ -71,6 +76,7 @@ function formatRef(id?: number | string) {
   return `#${id}`;
 }
 
+/** Call it only after the server confirms the close: a resolved one also throws the emojis of the person. */
 export function showClosureNotification({
   type = 'request',
   id,
@@ -87,7 +93,7 @@ export function showClosureNotification({
       <ClosureNotificationToast
         t={t}
         title={title}
-        message={message}
+        message={status === 'resolved' ? <>{message}<StillCelebration action={CELEBRATED[type]} /></> : message}
         duration={CLOSURE_TOAST_DURATION}
       />
     ),
@@ -96,6 +102,7 @@ export function showClosureNotification({
       position: 'top-right',
     }
   );
+  if (status === 'resolved') celebrate(CELEBRATED[type]);
 }
 
 export function isClosedStatusId(statusId: number) {
