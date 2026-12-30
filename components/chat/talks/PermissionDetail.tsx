@@ -75,7 +75,7 @@ export default function PermissionDetail({ permission: p, topics, now, count, un
   const companies = companiesText(p, topics, companyLabel);
   return (
     <>
-      {!active(p, now) && expired(p, now) && <p className={css.reason}>Este permiso venció. {p.toName} no responde hasta que usted elija otra fecha o el responsable autorice.</p>}
+      {!active(p, now) && expired(p, now) && <p className={css.reason}>Este permiso venció. {p.toName} no responde hasta que usted elija otra fecha.</p>}
       <h3 className={css.heading}>Temas que {p.toName} responde</h3>
       <p className={css.explain}>Un tema apagado pide autorización al responsable.</p>
       <ul className={css.topics}>

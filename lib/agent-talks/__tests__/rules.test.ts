@@ -38,13 +38,19 @@ describe('routeOf', () => {
   it('answers directly with the general permission, for every agent and topic', () => {
     for (const topic of [...TOPICS.map((t) => t.id), ANY_TOPIC]) expect(routeOf(everything, null, topic, 'GSS', NOW)).toBe('direct');
   });
-  it('asks the operator only when the permission is missing', () => {
+  it('asks the operator only about another topic of a live permission', () => {
     const sales = permission({ topics: [{ topic: 'sales', companies: ['RYAN'] }] });
     expect(routeOf(null, sales, 'sales', 'RYAN', NOW)).toBe('direct');
     expect(routeOf(null, sales, 'sales', 'FARMA', NOW)).toBe('card');
     expect(routeOf(null, sales, 'inventory', 'RYAN', NOW)).toBe('card');
-    expect(routeOf(null, null, 'sales', 'RYAN', NOW)).toBe('card');
-    expect(routeOf(null, { ...sales, endsAt: '2030-01-09T00:00:00.000Z' }, 'sales', 'RYAN', NOW)).toBe('card');
+  });
+  it('is closed without a live permission: no card, also after its end', () => {
+    const ended = permission({ topics: [{ topic: 'sales', companies: null }], endsAt: '2030-01-09T00:00:00.000Z' });
+    for (const topic of TOPICS.map((t) => t.id)) {
+      expect(routeOf(null, null, topic, 'RYAN', NOW)).toBe('blocked');
+      expect(routeOf(null, ended, topic, 'RYAN', NOW)).toBe('blocked');
+      expect(routeOf({ ...everything, endsAt: ended.endsAt }, ended, topic, 'RYAN', NOW)).toBe('blocked');
+    }
   });
   it('refuses a blocked pair without a card, also with the general permission', () => {
     expect(routeOf(everything, permission({ blocked: true }), 'sales', 'RYAN', NOW)).toBe('blocked');

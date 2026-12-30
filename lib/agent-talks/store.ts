@@ -488,7 +488,7 @@ export async function decideCard(email: string, idCard: number, hash: string, ch
     if (cardHash(idCard, await questionsOf(request, idCard)) !== hash) throw new TalkError('Llegaron más preguntas. Revíselas y decida de nuevo.', 409);
     const { general, pair, now } = await permissionsOf(request, card.id_from, card.id_to, settings);
     const closed = settings.protectedAgents.includes(String(card.to_code).toLowerCase());
-    if (choice !== 'no' && (closed || routeOf(general, pair, card.topic, card.company, now) === 'blocked')) throw new TalkError('Un administrador bloqueó estas preguntas.', 409);
+    if (choice !== 'no' && (closed || routeOf(general, pair, card.topic, card.company, now) === 'blocked')) throw new TalkError('Un administrador bloqueó estas preguntas o el permiso terminó.', 409);
     if (choice === 'always') await writePermission(request, card.id_from, card.id_to, withTopic(pair, card.topic, card.company, now), actor, idCard);
     await request().input('card', sql.BigInt, idCard).input('choice', sql.VarChar(10), choice).input('actor', sql.NVarChar(255), actor).input('timeout', sql.Int, settings.timeoutSeconds).query(`
       UPDATE dbo.agent_talk_card SET status = @choice, decided_by = @actor, decided_at = SYSUTCDATETIME() WHERE id_card = @card;

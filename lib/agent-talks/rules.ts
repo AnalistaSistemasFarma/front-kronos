@@ -50,12 +50,6 @@ export interface Permission {
   endsAt: string | null;
 }
 
-/**
- * What happens to a pair that no administrator has configured. 'card': the operator of the agent that answers decides.
- * 'blocked': refused without a card. This is the only place to change it.
- */
-export const UNCONFIGURED_PAIR: 'card' | 'blocked' = 'card';
-
 export type Route = 'direct' | 'card' | 'blocked' | 'topic';
 
 const live = (p: Permission | null, now: Date): p is Permission => p !== null && !p.blocked && (p.endsAt === null || new Date(p.endsAt) > now);
@@ -66,8 +60,8 @@ function allows(p: Permission, topic: string, company: string | null): boolean {
 }
 
 /**
- * The approval card appears only when the agent that asks has no permission. A block wins over everything. `topic`: nobody can
- * authorize it, so there is no card.
+ * Closed by default: without a live permission there is no question and no card, so an operator cannot open or renew a pair. The card
+ * is for another topic of a live permission. A block wins over everything. `topic`: nobody can authorize it, so there is no card.
  */
 export function routeOf(general: Permission | null, pair: Permission | null, topic: string, company: string | null, now: Date): Route {
   if (pair?.blocked || general?.blocked) return 'blocked';
@@ -75,7 +69,7 @@ export function routeOf(general: Permission | null, pair: Permission | null, top
   const known = TOPICS.find((t) => t.id === topic);
   if (!known) return 'topic';
   if ((live(general, now) && allows(general, topic, company)) || (live(pair, now) && allows(pair, topic, company))) return 'direct';
-  return pair === null ? UNCONFIGURED_PAIR : 'card';
+  return live(general, now) || live(pair, now) ? 'card' : 'blocked';
 }
 
 /** Whether an administrator let this agent ask that one about something. A pair that would only get a card does not count. */
