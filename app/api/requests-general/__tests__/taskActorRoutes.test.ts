@@ -118,6 +118,24 @@ describe('POST update-activities', () => {
   });
 });
 
+describe('POST update-activities: emojis', () => {
+  it.each([
+    ['a normal flow', [{ sgc_templates_only: false }], 2, true],
+    ['a flow of the SGC', [{ sgc_templates_only: true }], 2, false],
+    ['an unknown mark', [{ sgc_templates_only: null }], 2, false],
+    ['no process', [], 2, false],
+    ['a rejection', [{ sgc_templates_only: false }], 3, false],
+  ])('%s', async (_name, marks, status, expected) => {
+    taskRow.id_process_category = 12;
+    const base = m.query.getMockImplementation()!;
+    m.query.mockImplementation(async (text: string) => (/sgc_templates_only/.test(text) ? { recordset: marks } : base(text)));
+    const res = await taskPOST(post({ id: 8, id_status: status, resolution: 'ok' }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).celebrate).toBe(expected);
+    if (status === 2) expect(written('id_process')).toEqual([12]);
+  });
+});
+
 describe('POST update-form-values', () => {
   it('asks for the participant rule before reading the request', async () => {
     m.authorizeRequest.mockResolvedValue({ ok: false, status: 403, error: 'No tiene permiso' });

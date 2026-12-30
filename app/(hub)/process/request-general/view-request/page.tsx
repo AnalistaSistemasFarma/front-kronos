@@ -1904,6 +1904,7 @@ function ViewRequestPage() {
               id: request?.id,
               subject: request?.subject,
               status: chosenStatus === 3 ? 'cancelled' : 'resolved',
+              celebrated: result?.celebrate === true,
             });
           }
           await addSystemNote('Se ha cerrado la solicitud');

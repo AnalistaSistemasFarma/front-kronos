@@ -84,7 +84,7 @@ export default function CelebrationSection() {
           disabled={!ready}
           onChange={(e) => change({ on: e.currentTarget.checked })}
           label='Lanzar emojis al terminar'
-          description='Aparecen cuando SynerLink confirma la acción. No salen si hay un error o un rechazo.'
+          description='Aparecen cuando la acción queda confirmada. No salen si hay un error o un rechazo, ni en procesos del SGC.'
         />
 
         {notSaved && (

@@ -1211,7 +1211,8 @@ function AuthorizationBoard() {
             const results = await runDecisions(authorizedRows, async (row) => {
                     if (row.invoice) {
                         const decided = await decideInvoice(row.invoice, 'authorize', '');
-                        return { ...decided, row, isFirma: false, fileId: null };
+                        // A supplier invoice of SAP: it has no flow, so it never belongs to the SGC.
+                        return { ...decided, row, isFirma: false, fileId: null, celebrate: true };
                     }
                     if (isFirmaAuthorizationRow(row)) {
                         try {
@@ -1231,6 +1232,7 @@ function AuthorizationBoard() {
                                     ok: true as const,
                                     row,
                                     isFirma: true as const,
+                                    celebrate: false,
                                     fileId:
                                         consumeData.fileId ||
                                         parseOrionFileIdFromAuthResolution(row.resolution),
@@ -1246,6 +1248,7 @@ function AuthorizationBoard() {
                         ok: updated.ok,
                         error: updated.error,
                         row,
+                        celebrate: updated.celebrate === true && !isFirmaAuthorizationRow(row),
                         isFirma: isFirmaAuthorizationRow(row),
                         fileId: parseOrionFileIdFromAuthResolution(row.resolution),
                     };
@@ -1317,8 +1320,8 @@ function AuthorizationBoard() {
                         ? `Se autorizaron ${okResults.length} y ${fail} no pudieron procesarse.`
                         : 'La autorización quedó registrada correctamente.',
                     meta,
-                    // A signature opens a document: it is not celebrated.
-                    okResults.some((r) => !r.isFirma)
+                    // One signature, SGC item or unknown process in the group is enough to stay quiet.
+                    okResults.every((r) => r.celebrate)
                 );
             } else {
                 setActionHud(null);

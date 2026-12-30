@@ -43,8 +43,8 @@ export function useAuthorizationDecision({
     sendingRef.current = false;
     setBusy(false);
     if (result.ok && status === AUTHORIZED) {
-      toast.success(<>Solicitud autorizada<StillCelebration action='authorization' /></>);
-      celebrate('authorization');
+      toast.success(<>Solicitud autorizada{result.celebrate ? <StillCelebration action='authorization' /> : null}</>);
+      if (result.celebrate) celebrate('authorization');
     } else if (result.ok) {
       toast.success('Solicitud rechazada');
     } else {

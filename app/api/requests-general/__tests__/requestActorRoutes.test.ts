@@ -91,6 +91,40 @@ describe('POST update-request', () => {
   });
 });
 
+describe('POST update-request: emojis', () => {
+  const closing = async (marks: unknown[] | Error, status = 2) => {
+    const base = m.query.getMockImplementation()!;
+    m.query.mockImplementation(async (text: string) => {
+      if (!/sgc_templates_only/.test(text)) return base(text);
+      if (marks instanceof Error) throw marks;
+      return { recordset: marks };
+    });
+    const res = await updatePOST(post({ id: 5, status, process_category: 12, resolucion: 'ok' }));
+    expect(res.status).toBe(200);
+    return (await res.json()).celebrate;
+  };
+
+  it('says yes for a normal request and no for one of the SGC', async () => {
+    expect(await closing([{ sgc_templates_only: false }])).toBe(true);
+    expect(written('id_process')).toEqual([12]);
+    expect(await closing([{ sgc_templates_only: false }, { sgc_templates_only: true }])).toBe(false);
+  });
+
+  it('says no when the mark is unknown, and the close is saved', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    for (const marks of [[], [{ sgc_templates_only: null }], new Error("Invalid column name 'sgc_templates_only'")]) {
+      m.commit.mockClear();
+      expect(await closing(marks)).toBe(false);
+      expect(m.commit).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('does not ask when the request is cancelled or returned', async () => {
+    for (const status of [3, 7]) expect(await closing([{ sgc_templates_only: false }], status)).toBe(false);
+    expect(m.query.mock.calls.some(([text]) => /sgc_templates_only/.test(text))).toBe(false);
+  });
+});
+
 describe('POST notes', () => {
   it('records the session person as author', async () => {
     const res = await notesPOST(post({ id_request: 5, note: ' hi ', created_by: 'other' }));

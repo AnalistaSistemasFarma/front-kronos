@@ -1294,6 +1294,7 @@ function ViewRequestPage() {
             id: request?.id_request_general,
             subject: request?.task ?? request?.subject_request,
             status: 'resolved',
+            celebrated: result?.celebrate === true,
           });
         }
 

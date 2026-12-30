@@ -14,7 +14,7 @@ export async function saveAuthorizationDecision(decision: {
   userId: string | null;
   /** Reason of a rejection. */
   resolution: string | null;
-}): Promise<{ ok: boolean; error?: string; /** No answer came: the decision may be saved. */ lost?: boolean }> {
+}): Promise<{ ok: boolean; error?: string; /** No answer came: the decision may be saved. */ lost?: boolean; /** The server said yes: never for the SGC, nor when it is not known. */ celebrate?: boolean }> {
   try {
     const response = await fetch('/api/requests-general/update-activities', {
       method: 'POST',
@@ -23,7 +23,7 @@ export async function saveAuthorizationDecision(decision: {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) return { ok: false, error: typeof data.error === 'string' ? data.error : `Error ${response.status}` };
-    return { ok: true };
+    return { ok: true, celebrate: data.celebrate === true };
   } catch (e) {
     console.error('Error updating activity', decision.taskId, e);
     return { ok: false, error: 'Error de red al autorizar', lost: true };

@@ -18,6 +18,8 @@ export type DetailOptions = {
   shared?: boolean;
   /** Answer to the decision: refused by the server, or lost on the way (applied, but without an answer). */
   decisionFails?: 'refused' | 'lost';
+  /** What the server says about the emojis: false for an SGC process, 'unknown' when the field is missing. */
+  celebrate?: false | 'unknown';
   linked?: boolean;
   dark?: boolean;
   palette?: string;
@@ -70,6 +72,7 @@ export async function openDetail(page: Page, target: 'request' | 'task' | 'board
   const owner = role === 'owner' ? ME : OSCAR;
   const assignee = role === 'assignee' ? ME : OSCAR;
   const process = { plain: 'Contrato con proveedor', ai: 'Contrato con proveedor', payment: 'Solicitud de Pago', purchase: 'Compra de insumos', sales: 'Oferta de venta', prices: 'Actualización de precios' }[kind];
+  const celebrated = options.celebrate === 'unknown' ? {} : { celebrate: options.celebrate ?? true };
   const subject = options.subject ?? (kind === 'payment' ? 'Pago del servicio de aseo de diciembre' : 'Contrato con el proveedor de aseo');
   state.notes.push({ id_note: 1, note: 'Recibida. Empiezo la revisión.', createdBy: OSCAR.name, creation_date: '2026-12-22T08:40:00.000Z' });
   state.notes.push({ id_note: 2, note: 'Estoy revisando la cláusula de terminación. Mañana le confirmo.', createdBy: OSCAR.name, creation_date: '2026-12-23T16:20:00.000Z' });
@@ -257,7 +260,7 @@ export async function openDetail(page: Page, target: 'request' | 'task' | 'board
     }
     if (p.endsWith('/update-request')) {
       state.status = request.postDataJSON().status;
-      return json({ success: true });
+      return json({ success: true, ...celebrated });
     }
     if (p.endsWith('/update-activities')) {
       const decision = request.postDataJSON();
@@ -268,7 +271,7 @@ export async function openDetail(page: Page, target: 'request' | 'task' | 'board
         state.notes.push({ id_note: 90, note: `Solicitud Rechazada: ${decision.resolution}`, createdBy: assignee.name, creation_date: '2026-12-27T10:00:00.000Z' });
       }
       if (options.decisionFails === 'lost') return r.abort();
-      return json({ success: true });
+      return json({ success: true, ...celebrated });
     }
     if (p.endsWith('/consume-auth')) return json({ closed: 1, fileId: 'f-2' });
     if (p.endsWith('/upload-attachments')) return json({ uploaded: [{ id: 'f-9', name: 'soporte.pdf', size: 13 }] });

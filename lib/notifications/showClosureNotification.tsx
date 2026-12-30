@@ -11,6 +11,8 @@ export interface ClosureNotificationOptions {
   id?: number | string;
   subject?: string;
   status?: 'resolved' | 'cancelled';
+  /** The server said that it may be celebrated: false for the SGC and when it is not known. */
+  celebrated: boolean;
 }
 
 const CLOSURE_TOAST_DURATION = 5500;
@@ -76,13 +78,15 @@ function formatRef(id?: number | string) {
   return `#${id}`;
 }
 
-/** Call it only after the server confirms the close: a resolved one also throws the emojis of the person. */
+/** Call it only after the server confirms the close: a resolved one can also throw the emojis of the person. */
 export function showClosureNotification({
   type = 'request',
   id,
   subject,
   status = 'resolved',
+  celebrated,
 }: ClosureNotificationOptions) {
+  const party = celebrated && status === 'resolved';
   const ref = formatRef(id);
   const copy = COPY[type][status];
   const title = copy.title;
@@ -93,7 +97,7 @@ export function showClosureNotification({
       <ClosureNotificationToast
         t={t}
         title={title}
-        message={status === 'resolved' ? <>{message}<StillCelebration action={CELEBRATED[type]} /></> : message}
+        message={party ? <>{message}<StillCelebration action={CELEBRATED[type]} /></> : message}
         duration={CLOSURE_TOAST_DURATION}
       />
     ),
@@ -102,7 +106,7 @@ export function showClosureNotification({
       position: 'top-right',
     }
   );
-  if (status === 'resolved') celebrate(CELEBRATED[type]);
+  if (party) celebrate(CELEBRATED[type]);
 }
 
 export function isClosedStatusId(statusId: number) {

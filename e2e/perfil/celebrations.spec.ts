@@ -53,6 +53,14 @@ async function close(page: Page, state: 'Resuelto' | 'Cancelado' | 'Devolver') {
   await page.getByRole('button', { name: 'Guardar Cambios' }).click();
 }
 
+async function resolveTask(page: Page) {
+  await page.getByRole('button', { name: /^(Editar|Cerrar) (Actividad|Tarea)$/ }).first().click();
+  await page.getByLabel('Estado de la').first().click();
+  await page.getByRole('option', { name: 'Resuelto' }).click();
+  await page.getByLabel(/Descripción de la resolución/).fill('Revisado.');
+  await page.getByRole('button', { name: 'Guardar Cambios' }).last().click();
+}
+
 test.skip(!SECRET || REMOTO, 'Needs the local NEXTAUTH_SECRET to sign the session');
 // A service worker would answer before the simulated API in WebKit.
 test.use({ serviceWorkers: 'block' });
@@ -130,13 +138,28 @@ test.describe('computer', () => {
     }
   });
 
+  test('a request, task or authorization of the SGC, or of an unknown process, is not celebrated', async ({ page }) => {
+    for (const celebrate of [false, 'unknown'] as const) {
+      await openDetail(page, 'request', { role: 'owner', celebrate });
+      await close(page, 'Resuelto');
+      await expect(page.getByText('¡Solicitud cerrada!')).toBeVisible();
+      await never(page);
+
+      await openDetail(page, 'task', { role: 'assignee', celebrate });
+      await resolveTask(page);
+      await expect(page.getByText('¡Actividad completada!')).toBeVisible();
+      await never(page);
+
+      await openDetail(page, 'board', { ...PAYMENT, celebrate });
+      await authorize(page);
+      await expect(page.getByText('Solicitud autorizada').first()).toBeVisible();
+      await never(page);
+    }
+  });
+
   test('a resolved task is celebrated', async ({ page }) => {
     await openDetail(page, 'task', { role: 'assignee' });
-    await page.getByRole('button', { name: /^(Editar|Cerrar) (Actividad|Tarea)$/ }).first().click();
-    await page.getByLabel('Estado de la').first().click();
-    await page.getByRole('option', { name: 'Resuelto' }).click();
-    await page.getByLabel(/Descripción de la resolución/).fill('Revisado.');
-    await page.getByRole('button', { name: 'Guardar Cambios' }).last().click();
+    await resolveTask(page);
     await expect.poll(() => bursts(page)).toBe(1);
   });
 
@@ -181,6 +204,14 @@ test.describe('phone', () => {
     await shotDetail(page, 'celebration-detail-phone');
     await expect(layer(page)).toHaveCount(0);
     expect(await bursts(page)).toBe(1);
+  });
+
+  test('an authorization of the SGC in the detail is not celebrated', async ({ page }) => {
+    await openDetail(page, 'request', { ...PAYMENT, celebrate: false });
+    await page.getByTestId('detail-authorize').click();
+    await page.getByRole('dialog', { name: 'Confirmar autorización' }).getByRole('button', { name: 'Autorizar', exact: true }).click();
+    await expect(page.getByText('Solicitud autorizada').first()).toBeVisible();
+    await never(page);
   });
 });
 

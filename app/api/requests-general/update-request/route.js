@@ -16,6 +16,7 @@ import {
   closeSlaPause,
 } from '../../../../lib/requests-general/returnedTasks.js';
 import { authorizeRequestAction } from '../../../../lib/requests-general/requestActor';
+import { requestMayCelebrate } from '../../../../lib/workflow/celebrationMarker';
 
 export async function POST(req) {
   try {
@@ -82,6 +83,9 @@ export async function POST(req) {
         );
       }
     }
+
+    // Before the change: the category may move in this same call, and both processes count.
+    const celebrate = Number(status) === 2 && (await requestMayCelebrate(id, process_category));
 
     const { prevRow } = await withMssqlPool(async (pool) => {
       const transaction = new sql.Transaction(pool);
@@ -207,6 +211,7 @@ export async function POST(req) {
       JSON.stringify({
         message: 'Caso actualizado exitosamente',
         success: true,
+        celebrate,
       }),
       { status: 200 }
     );
