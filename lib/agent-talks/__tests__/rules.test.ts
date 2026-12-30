@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import catalog from '../../agent-access/function-catalog.json';
 import { hasPersonalData } from '../personal-data';
 import {
-  ANY_TOPIC, cardHash, CLOSED_TOPICS, DEFAULT_PER_DAY, generalFor, isExplicit, limitsOf, questionHash, routeOf, TOPICS, validateAsk, validatePermission, withTopic, type Permission,
+  ANY_TOPIC, canAlways, cardHash, CLOSED_TOPICS, DEFAULT_PER_DAY, generalFor, isExplicit, limitsOf, questionHash, routeOf, TOPICS, validateAsk, validatePermission, withTopic, type Permission,
 } from '../rules';
 import phrases from './personal-data-phrases.json';
 import { followsReports, readersOf, receivers, reportersFor, talkSettings } from '../settings';
@@ -111,14 +111,16 @@ describe('the work notes of an agent', () => {
 
 describe('withTopic', () => {
   it('adds one company to one topic and never widens another topic', () => {
-    const next = withTopic(permission({ topics: [{ topic: 'sales', companies: ['RYAN'] }] }), 'inventory', 'FARMA', NOW);
+    const next = withTopic(permission({ topics: [{ topic: 'sales', companies: ['RYAN'] }] }), 'inventory', 'FARMA');
     expect(routeOf(null, { ...next, idTo: 2 }, 'inventory', 'FARMA', NOW)).toBe('direct');
     expect(routeOf(null, { ...next, idTo: 2 }, 'sales', 'FARMA', NOW)).toBe('card');
   });
-  it('does not bring back the topics of an ended permission', () => {
-    const next = withTopic(permission({ endsAt: '2030-01-01T00:00:00.000Z', topics: [{ topic: 'treasury', companies: null }] }), 'sales', 'RYAN', NOW);
-    expect(next.topics).toEqual([{ topic: 'sales', companies: ['RYAN'] }]);
-    expect(next.endsAt).toBe('2031-01-10T12:00:00.000Z');
+  it('does not change the end or the daily limit', () => {
+    expect(withTopic(permission(), 'sales', 'RYAN')).toMatchObject({ topics: [{ topic: 'sales', companies: ['RYAN'] }], endsAt: permission().endsAt, maxPerDay: 5 });
+  });
+  it('is only for a pair that an administrator opened', () => {
+    expect(canAlways(permission(), NOW)).toBe(true);
+    for (const pair of [null, permission({ endsAt: '2030-01-01T00:00:00.000Z' }), permission({ blocked: true })]) expect(canAlways(pair, NOW)).toBe(false);
   });
 });
 

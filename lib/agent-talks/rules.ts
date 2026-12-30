@@ -143,15 +143,16 @@ export const cardHash = (idCard: number, questions: Array<{ id: number; hash: st
 export type Choice = 'once' | 'always' | 'no';
 export const isChoice = (value: unknown): value is Choice => value === 'once' || value === 'always' || value === 'no';
 
-/** "Always" adds one topic for one company. An ended permission starts again with only this topic: its old topics do not return. */
-export function withTopic(pair: Permission | null, topic: string, company: string | null, now: Date): Omit<Permission, 'idTo'> {
-  const base = live(pair, now) ? pair : null;
-  const grants = base?.topics ?? [];
-  const old = grants.find((g) => g.topic === topic);
+/** Only an administrator opens or renews a pair. So "always" needs a live permission of the pair, and the general permission is not enough. */
+export const canAlways = (pair: Permission | null, now: Date): pair is Permission => live(pair, now);
+
+/** "Always" adds one topic for one company to a live permission. It does not change its end or its daily limit. */
+export function withTopic(pair: Permission, topic: string, company: string | null): Omit<Permission, 'idTo'> {
+  const old = pair.topics.find((g) => g.topic === topic);
   const companies = old?.companies === null || company === null ? null : [...new Set([...(old?.companies ?? []), company])];
   return {
-    blocked: false, allTopics: base?.allTopics ?? false, topics: [...grants.filter((g) => g.topic !== topic), { topic, companies }],
-    maxPerDay: base?.maxPerDay ?? DEFAULT_PER_DAY, endsAt: base ? base.endsAt : new Date(now.getTime() + 365 * 86_400_000).toISOString(),
+    blocked: false, allTopics: pair.allTopics, topics: [...pair.topics.filter((g) => g.topic !== topic), { topic, companies }],
+    maxPerDay: pair.maxPerDay, endsAt: pair.endsAt,
   };
 }
 

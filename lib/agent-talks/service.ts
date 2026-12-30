@@ -56,7 +56,7 @@ export async function nextFor(agent: ChatAgentIdentity, key: string, settings: T
   if (!found) return null;
   const allowed = settings.people.includes(found.person.id) && (await mayUse(found.person.email, [agent.idAgent, found.idFrom], found.company));
   if (!allowed) {
-    await finishQuestion(agent.idAgent, found.id, found.token, { refused: 'person' });
+    await finishQuestion(agent.idAgent, found.id, found.token, { refused: 'person' }, settings);
     return null;
   }
   const payload = JSON.stringify(delivery(found));

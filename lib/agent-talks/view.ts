@@ -330,7 +330,7 @@ export function toldText(r: Pick<TalkReport, 'told' | 'toldAt' | 'seenAt' | 'at'
 
 // ── Card of the operator ───────────────────────────────────────────────────
 
-export interface TalkCardDto { id: number; from: string; fromName: string; to: string; toName: string; topic: string; topicLabel: string; company: string | null; expiresAt: string; questions: Array<{ id: number; text: string | null; person: string | null; at: string }>; hash: string }
+export interface TalkCardDto { id: number; from: string; fromName: string; to: string; toName: string; topic: string; topicLabel: string; company: string | null; expiresAt: string; questions: Array<{ id: number; text: string | null; person: string | null; at: string }>; canAlways: boolean; hash: string }
 export type CardChoice = 'once' | 'always' | 'no';
 export const cardResult: Record<CardChoice, string> = { once: 'Usted autorizó esta respuesta', always: 'Usted permitió este tema siempre', no: 'Usted no compartió la información' };
 export const cardsFor = (cards: TalkCardDto[] | undefined, agent: string) => (cards ?? []).filter((c) => c.to.toLowerCase() === agent.toLowerCase());
