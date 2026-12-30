@@ -1,5 +1,6 @@
 import 'server-only';
 import { sql, withMssqlPool } from '../mssqlPool';
+import { fireAndForgetNotification, notifyActivityAssigned } from '../notificationEvents.js';
 import { prisma } from '../prisma';
 import type { FieldValues, FormField } from '../requests-general/requestForm';
 import { filledAtTask, parseTableValue, serializeTableValue, TABLE_FIELD_TYPE, type TableColumn, type TableRow } from '../requests-general/tableField';
@@ -179,8 +180,26 @@ async function openSupplierTask(requestId: number): Promise<boolean> {
         INNER JOIN task_process_category t ON t.id = c.id_task AND t.active = 1
         WHERE v.id_request_general = @r;`);
     if (!Number(r.recordset[0]?.marked ?? 0)) return false;
-    // It creates the task only once for each request.
+    // It creates the task only once for each request. A later reading may find another supplier: the same task opens again.
     await fireConditionalTasksForRequest(pool, { requestId });
+    type Reopened = { id: number; id_assigned: string | null; subject_request: string | null; task: string };
+    const reopened = await pool.request().input('r', sql.Int, requestId).input('f', sql.NVarChar(200), PENDING_SUPPLIERS_FIELD).query<Reopened>(`
+      DECLARE @reopened TABLE (id INT);
+      UPDATE t SET id_status = 4, resolution = NULL, date_resolution = NULL, end_date = NULL, id_executor_final = NULL
+      OUTPUT INSERTED.id INTO @reopened
+      FROM task_request_general t
+      WHERE t.id_request_general = @r AND t.id_status IN (2, 3)
+        AND EXISTS (SELECT 1 FROM task_condition_option c
+                    INNER JOIN process_form_field_option o ON o.id = c.id_option
+                    INNER JOIN process_form_field f ON f.id = o.id_form_field AND f.field_label = @f
+                    WHERE c.id_task = t.id_task);
+      SELECT t.id, t.id_assigned, rg.subject_request, tpc.task
+      FROM @reopened x INNER JOIN task_request_general t ON t.id = x.id
+      INNER JOIN task_process_category tpc ON tpc.id = t.id_task
+      INNER JOIN requests_general rg ON rg.id = t.id_request_general;`);
+    for (const t of reopened.recordset) {
+      fireAndForgetNotification(notifyActivityAssigned({ taskId: t.id, userId: t.id_assigned, requestId, subject: t.subject_request, taskName: t.task }));
+    }
     return true;
   });
 }
@@ -282,7 +301,7 @@ async function requestOfSupplierTask(taskRequestId: number): Promise<number | nu
 }
 
 /** Why the task that creates suppliers cannot be resolved yet. Null for any other task, and when SAP does not answer. */
-export async function pendingSuppliersBlock(taskRequestId: number): Promise<string | null> {
+async function pendingSuppliersBlock(taskRequestId: number): Promise<string | null> {
   let sap: SapSession | null = null;
   try {
     // Inside the try: every task of every process comes through here, and a problem of this check must not stop them.
@@ -301,6 +320,39 @@ export async function pendingSuppliersBlock(taskRequestId: number): Promise<stri
   } finally {
     if (sap) await sapLogout(sap).catch(() => undefined);
   }
+}
+
+/**
+ * Why accounting cannot resolve its task yet ("draftBeforeTask" in the configuration of the table): the payment does
+ * not go on without the draft in SAP. Only in requests that the agent read: the older ones follow the flow as before.
+ * An administrator may close it, for a legalization that was made directly in SAP.
+ */
+async function missingDraftBlock(taskRequestId: number, userId: string): Promise<string | null> {
+  try {
+    const task = await withMssqlPool(async (pool) =>
+      (await pool.request().input('t', sql.Int, taskRequestId).input('u', sql.NVarChar(50), userId).query<{ id_request_general: number; is_admin: number }>(`
+        SELECT TOP 1 t.id_request_general,
+          CASE WHEN EXISTS (SELECT 1 FROM [user] a WHERE a.id = @u AND a.role IN ('admin', 'super_user')) THEN 1 ELSE 0 END AS is_admin
+        FROM task_request_general t
+        INNER JOIN task_process_category tpc ON tpc.id = t.id_task
+        INNER JOIN process_form_field f ON f.id_process_category = tpc.id_process_category AND f.active = 1 AND f.field_type = N'table'
+        WHERE t.id = @t
+          AND CASE WHEN ISJSON(f.config_json) = 1 THEN JSON_VALUE(f.config_json, '$.draftBeforeTask') END = CAST(t.id_task AS NVARCHAR(12))
+          AND EXISTS (SELECT 1 FROM task_request_general x WHERE x.id_request_general = t.id_request_general
+                      AND CAST(x.id_task AS NVARCHAR(12)) = JSON_VALUE(f.config_json, '$.filledAtTask'));`)).recordset[0]
+    );
+    if (!task || Number(task.is_admin) === 1) return null;
+    if (!(await loadLegalization(task.id_request_general)) || (await savedCode(task.id_request_general))) return null;
+    return 'La legalización todavía no tiene borrador en SAP. Revisa en la tarjeta Legalización en SAP qué falta. Si se hizo directamente en SAP, pídele a un administrador que cierre esta tarea.';
+  } catch (error) {
+    console.warn(`Legalizations: could not check the draft of task ${taskRequestId}.`, error);
+    return null;
+  }
+}
+
+/** Why this task cannot be resolved yet. Null for the tasks that have nothing to do with a legalization. */
+export async function legalizationTaskBlock(taskRequestId: number, userId: string): Promise<string | null> {
+  return (await missingDraftBlock(taskRequestId, userId)) ?? (await pendingSuppliersBlock(taskRequestId));
 }
 
 /** The suppliers are in SAP: the draft that was waiting for them. Nothing for any other task. */
