@@ -558,21 +558,23 @@ export async function permissionsFrom(idFrom: number, settings: TalkSettings): P
 export interface TalkAgent { code: string; name: string }
 
 /**
- * The codes that an agent needs: the ones that it may ask and the ones that receive its reports. Only agents that already use this function
- * are listed, and never a protected one as an agent to ask.
+ * The codes that an agent needs: the ones that it may ask and the ones that receive its reports. An agent to ask already uses this function
+ * and is never a protected one. A report waits for its reader, so its destination is listed also before its first connection.
  */
 export async function agentsFor(idFrom: number, permissions: Permission[], settings: TalkSettings): Promise<{ agents: Array<TalkAgent & { connected: boolean }>; reportTo: TalkAgent[] }> {
   return run(async (request) => {
-    const r = await request().input('from', sql.Int, idFrom).query<{ id: number; code: string; name: string; connected: number; now: string }>(`
+    const r = await request().input('from', sql.Int, idFrom).query<{ id: number; code: string; name: string; known: number; connected: number; now: string }>(`
       SELECT t.id_agent AS id, t.code, t.display_name AS name, ${iso('SYSUTCDATETIME()')} AS now,
-        CASE WHEN p.last_poll_at > DATEADD(SECOND, -${PRESENT_SECONDS}, SYSUTCDATETIME()) THEN 1 ELSE 0 END AS connected
-      FROM dbo.agent_talk_presence p JOIN dbo.agent t ON t.id_agent = p.id_agent
+        CASE WHEN p.id_agent IS NULL THEN 0 ELSE 1 END AS known,
+        CASE WHEN p.last_poll_at > DATEADD(SECOND, -${PRESENT_SECONDS}, SYSUTCDATETIME())
+          OR EXISTS (SELECT 1 FROM dbo.agent_talk_request WHERE id_to = t.id_agent AND ${IN_WORK}) THEN 1 ELSE 0 END AS connected
+      FROM dbo.agent t LEFT JOIN dbo.agent_talk_presence p ON p.id_agent = t.id_agent
       WHERE t.is_active = 1 AND t.id_agent <> @from ORDER BY t.code;`);
-    const known = r.recordset.map((x) => ({ ...x, key: x.code.toLowerCase() }));
+    const all = r.recordset.map((x) => ({ ...x, key: x.code.toLowerCase() }));
     return {
-      agents: known.filter((x) => !settings.protectedAgents.includes(x.key) && mayAsk(permissions, x.id, new Date(x.now)))
+      agents: all.filter((x) => x.known === 1 && !settings.protectedAgents.includes(x.key) && mayAsk(permissions, x.id, new Date(x.now)))
         .map(({ code, name, connected }) => ({ code, name, connected: connected === 1 })),
-      reportTo: known.filter((x) => Object.hasOwn(settings.reports, x.key)).map(({ code, name }) => ({ code, name })),
+      reportTo: all.filter((x) => Object.hasOwn(settings.reports, x.key)).map(({ code, name }) => ({ code, name })),
     };
   });
 }

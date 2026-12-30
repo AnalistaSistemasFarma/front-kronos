@@ -352,16 +352,26 @@ describe('reports', () => {
 });
 
 describe('agentsFor', () => {
-  const agent = (id: number, code: string, connected = 1) => ({ id, code, name: code.toUpperCase(), connected, now: NOW });
+  const agent = (id: number, code: string, connected = 1, known = 1) => ({ id, code, name: code.toUpperCase(), known, connected, now: NOW });
   const allowed = (extra: object = {}) => ({ idTo: null, blocked: false, allTopics: true, topics: [], maxPerDay: 5, endsAt: null, ...extra });
   const codes = async (permissions: ReturnType<typeof allowed>[]) => (await agentsFor(1, permissions, SETTINGS)).agents.map((a) => a.code);
-  beforeEach(() => script('FROM dbo.agent_talk_presence p JOIN', [agent(2, 'other'), agent(3, 'Boss'), agent(4, 'quiet', 0)]));
+  beforeEach(() => script('LEFT JOIN dbo.agent_talk_presence p', [agent(2, 'other'), agent(3, 'Boss'), agent(4, 'quiet', 0)]));
 
   it('gives the codes of a general permission, without a protected agent', async () => {
     expect(await agentsFor(1, [allowed()], SETTINGS)).toEqual({
       agents: [{ code: 'other', name: 'OTHER', connected: true }, { code: 'quiet', name: 'QUIET', connected: false }], reportTo: [{ code: 'Boss', name: 'BOSS' }],
     });
     expect(db.log.at(-1)?.input).toEqual({ from: 1 });
+  });
+  it('lists the destination of a report before its first connection, and never as an agent to ask', async () => {
+    script('LEFT JOIN dbo.agent_talk_presence p', [agent(2, 'other', 0, 0), agent(3, 'boss', 0, 0)]);
+    expect(await agentsFor(1, [allowed()], SETTINGS)).toEqual({ agents: [], reportTo: [{ code: 'boss', name: 'BOSS' }] });
+  });
+  it('leaves out the agent itself and an inactive one, and counts work as a connection', async () => {
+    await agentsFor(1, [allowed()], SETTINGS);
+    const text = db.log.at(-1)?.text ?? '';
+    expect(text).toContain('t.is_active = 1 AND t.id_agent <> @from');
+    expect(text).toMatch(/OR EXISTS \(SELECT 1 FROM dbo\.agent_talk_request WHERE id_to = t\.id_agent AND/);
   });
   it('gives nobody without a permission, and still says who receives reports', async () => {
     expect(await agentsFor(1, [], SETTINGS)).toEqual({ agents: [], reportTo: [{ code: 'Boss', name: 'BOSS' }] });
