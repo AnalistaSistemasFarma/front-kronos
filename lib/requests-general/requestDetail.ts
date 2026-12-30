@@ -1,4 +1,4 @@
-import type { RequestFlow } from './flowProgress';
+import { stepPeopleShort, type RequestFlow } from './flowProgress';
 
 /**
  * Detail of a request and of a task on phones (2026-12-28): what it is, where it is and what the person has
@@ -132,7 +132,6 @@ export function positionOf(input: {
   if (!step) return { kind: 'open', title: input.statusName || 'Abierta', detail: input.handler ? `La atiende ${input.handler}` : '', steps };
   const task = input.tasks.find((t) => isOpen(t) && t.task.trim() === step.name.trim());
   const since = task ? sinceText(arrivalOf(task, input.tasks, input.createdAt), now) : '';
-  const [first, ...others] = step.assignees;
-  const people = first ? `${first}${others.length > 0 ? ` y ${others.length} más` : ''}` : '';
+  const people = stepPeopleShort(step);
   return { kind: 'open', title: step.name, detail: people ? joined([people, since]) : since.replace('desde', 'Desde'), steps };
 }
