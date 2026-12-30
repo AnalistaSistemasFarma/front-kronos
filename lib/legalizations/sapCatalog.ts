@@ -1,5 +1,4 @@
 import 'server-only';
-import { prisma } from '../prisma';
 import type { CompanySapEndpoint } from '../invoices/access';
 import { sapGet, sapGetAll, sapLogin, sapPost, type SapSession } from '../sap/serviceLayer';
 import {
@@ -17,8 +16,6 @@ import {
   type LegalizationCatalog,
 } from './invoiceReading';
 
-export const LEGALIZATIONS_URL = '/process/legalizations';
-
 /** Lines of history that show how accounting treats each supplier (about one year in Farmalogica). */
 const HISTORY_LINES = 1200;
 const CANCELLED = 4;
@@ -27,26 +24,6 @@ export interface LegalizationCompany {
   idCompany: number;
   companyName: string;
   endpoint: CompanySapEndpoint;
-}
-
-/** Companies where the user has the module and SAP is configured. */
-export async function getLegalizationCompanies(userEmail: string): Promise<LegalizationCompany[]> {
-  const rows = await prisma.subprocessUserCompany.findMany({
-    where: { companyUser: { user: { email: userEmail } }, subprocess: { subprocess_url: LEGALIZATIONS_URL } },
-    include: { companyUser: { include: { company: { include: { sap_endpoints: true } } } } },
-  });
-  const companies = new Map<number, LegalizationCompany>();
-  for (const { companyUser } of rows) {
-    const company = companyUser.company;
-    const ep = company.sap_endpoints.find((e) => e.is_active);
-    if (!ep?.base_url || !ep.client) continue;
-    companies.set(company.id_company, {
-      idCompany: company.id_company,
-      companyName: company.company.trim(),
-      endpoint: { baseUrl: ep.base_url, username: ep.username ?? '', password: ep.password ?? '', companyDB: ep.client },
-    });
-  }
-  return [...companies.values()].sort((a, b) => a.companyName.localeCompare(b.companyName, 'es'));
 }
 
 export const loginLegalizationCompany = (company: LegalizationCompany): Promise<SapSession> => sapLogin(company.endpoint);
@@ -133,7 +110,7 @@ export interface InvoiceRef {
 }
 
 /** The supplier in SAP, if it exists, and its city. */
-async function readSupplier(sap: SapSession, nit: string): Promise<Pick<SupplierFacts, 'registered' | 'city' | 'cardCode' | 'cardName'>> {
+export async function readSupplier(sap: SapSession, nit: string): Promise<Pick<SupplierFacts, 'registered' | 'city' | 'cardCode' | 'cardName'>> {
   const rows = await sapGetAll<Row>(
     sap,
     `BusinessPartners?$select=CardCode,CardName,City&$filter=CardType eq 'cSupplier' and (CardCode eq '${nit}' or startswith(FederalTaxID,'${nit}'))&$orderby=CardCode asc`,

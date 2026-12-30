@@ -102,16 +102,6 @@ export function legalizationTotal(columns: TableColumn[], rows: TableRow[]): num
   return value ? (tableTotals([{ ...value, type: 'money' }], rows)[value.key] ?? 0) : 0;
 }
 
-/** Rows whose base plus tax is not their value: 1-based numbers. Rows without a base are not checked. */
-export function rowsThatDoNotAddUp(columns: TableColumn[], rows: TableRow[]): number[] {
-  const [base, tax, value] = ['base', 'valor impuesto', 'valor'].map((name) => findColumn(columns, name));
-  if (!base || !tax || !value) return [];
-  return rows.flatMap((row, i) => {
-    if (row[base.key] === undefined || row[base.key] === '') return [];
-    return Math.abs(Number(row[base.key]) + Number(row[tax.key] ?? 0) - Number(row[value.key] ?? 0)) > 1 ? [i + 1] : [];
-  });
-}
-
 /** The legalization table of the form, when the answers show it, and the field with the amount to pay. */
 export function legalizationFields(visibleFields: FormField[]) {
   const table = visibleFields.find((f) => f.field_type === TABLE_FIELD_TYPE && isLegalizationTable(f.field_label, parseTableConfig(f.config_json).columns));
@@ -125,20 +115,3 @@ export function creditorCode(visibleFields: FormField[], values: FieldValues): s
   return typeof value === 'string' ? value.split(' - ')[0].trim() : '';
 }
 
-/**
- * Problems between the table and the amount to pay. Paying less is allowed (a partial refund, or a card that is
- * only legalized); paying more than the invoices is not.
- */
-export function legalizationErrors(visibleFields: FormField[], values: FieldValues): Record<string, string> {
-  const found = legalizationFields(visibleFields);
-  const rows = found && values[found.table.id];
-  if (!found || !Array.isArray(rows)) return {};
-  const errors: Record<string, string> = {};
-  const wrong = rowsThatDoNotAddUp(found.columns, rows);
-  if (wrong.length) errors[`field_${found.table.id}`] = `La base más el impuesto no da el valor en ${wrong.length === 1 ? 'la fila' : 'las filas'} ${wrong.join(', ')}.`;
-  const total = legalizationTotal(found.columns, rows);
-  if (found.amount && total > 0 && Number(values[found.amount.id] ?? 0) > total) {
-    errors[`field_${found.amount.id}`] = `No puede ser mayor que el total de las facturas ($ ${total.toLocaleString('es-CO')}).`;
-  }
-  return errors;
-}
