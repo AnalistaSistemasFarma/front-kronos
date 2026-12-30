@@ -10,7 +10,7 @@ import { fechaCortaIso } from '../../../lib/proyectos/cronograma-rules';
 import { dateKey, statusGroupOf } from '../../../lib/requests-general/listFilters';
 import type { RequestFlow } from '../../../lib/requests-general/flowProgress';
 import { GROUP_PREVIEW, groupRequests, phoneGroupOf, progressLine, rowMarkOf, type PhoneGroupKey, type PhoneRequest } from '../../../lib/requests-general/phoneList';
-import { RequestProgressBar } from '../list/RequestListUi';
+import { RequestProgressBar } from '../RequestProgressBar';
 import StepMark from './StepMark';
 import css from './requestsPhone.module.css';
 
