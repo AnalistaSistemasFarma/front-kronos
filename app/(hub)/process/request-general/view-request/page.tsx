@@ -85,6 +85,7 @@ import {
   IconArrowBackUp,
   IconPencil,
   IconSitemap,
+  IconCalendarRepeat,
   IconExternalLink,
   IconDownload,
   IconMailForward,
@@ -117,6 +118,7 @@ import {
   type TableRow,
 } from '../../../../../lib/requests-general/tableField';
 import { ORION_SIGNATURE_FIELD_TYPE } from '../../../../../lib/orion/fieldType';
+import { CUSTOM_CRON_KEY, SCHEDULE_PRESETS, describeCron } from '../../../../../lib/scheduler/presets';
 import { allSlotsCompletedForEmail, getCurrentPendingSigner, isSignerCompleted } from '../../../../../lib/orion/signerStatus';
 import {
   parseOrionSignatureBagBag,
@@ -304,6 +306,29 @@ interface RelatedRequest {
   origin_task?: string | null;
 }
 
+interface FollowUpSchedule {
+  id: number;
+  subject: string;
+  preset: string | null;
+  cronExpression: string;
+  nextRunDate: string;
+  lastRunDate: string | null;
+  lastStatus: string | null;
+}
+
+const FOLLOW_UP_ONCE = 'once';
+const FOLLOW_UP_FREQUENCIES = [
+  { value: FOLLOW_UP_ONCE, label: 'Una sola vez' },
+  ...SCHEDULE_PRESETS.filter((p) => p.value !== CUSTOM_CRON_KEY && p.value !== 'daily'),
+];
+const EMPTY_FOLLOW_UP_FORM = {
+  enabled: false,
+  firstDate: '',
+  time: '07:00',
+  frequency: FOLLOW_UP_ONCE,
+  subject: '',
+};
+
 interface RelatedFilesState {
   loading: boolean;
   error: string | null;
@@ -429,6 +454,67 @@ function ViewRequestPage() {
   const [folderContents, setFolderContents] = useState<FolderFile[]>([]);
   const [originRequest, setOriginRequest] = useState<RelatedRequest | null>(null);
   const [derivedRequests, setDerivedRequests] = useState<RelatedRequest[]>([]);
+  const [sourceRequest, setSourceRequest] = useState<RelatedRequest | null>(null);
+  const [followUpRequests, setFollowUpRequests] = useState<RelatedRequest[]>([]);
+  const [allowsFollowUp, setAllowsFollowUp] = useState(false);
+  const [followUpSchedule, setFollowUpSchedule] = useState<FollowUpSchedule | null>(null);
+  const [followUpForm, setFollowUpForm] = useState(EMPTY_FOLLOW_UP_FORM);
+  const [cancellingFollowUp, setCancellingFollowUp] = useState(false);
+
+  async function fetchFollowUpSchedule(requestId: number) {
+    try {
+      const res = await fetch(`/api/requests-general/follow-up-schedule?id=${requestId}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      setFollowUpSchedule(data.schedule ?? null);
+    } catch {
+      setFollowUpSchedule(null);
+    }
+  }
+
+  async function cancelFollowUpSchedule() {
+    if (!request?.id) return;
+    setCancellingFollowUp(true);
+    try {
+      const res = await fetch(`/api/requests-general/follow-up-schedule?id=${request.id}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) throw new Error();
+      setFollowUpSchedule(null);
+      toast.success('Programación cancelada');
+    } catch {
+      toast.error('No se pudo cancelar la programación');
+    } finally {
+      setCancellingFollowUp(false);
+    }
+  }
+
+  async function saveFollowUpSchedule(requestId: number) {
+    try {
+      const res = await fetch('/api/requests-general/follow-up-schedule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestId,
+          firstDate: followUpForm.firstDate,
+          time: followUpForm.time || '07:00',
+          preset: followUpForm.frequency,
+          subject: followUpForm.subject.trim() || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'No se pudo programar la nueva solicitud');
+      toast.success('Nueva solicitud programada');
+      setFollowUpForm(EMPTY_FOLLOW_UP_FORM);
+      void fetchFollowUpSchedule(requestId);
+    } catch (err) {
+      toast.error(
+        `La solicitud quedó resuelta, pero no se programó la nueva: ${
+          err instanceof Error ? err.message : 'error desconocido'
+        }`
+      );
+    }
+  }
   const [relatedFiles, setRelatedFiles] = useState<Record<number, RelatedFilesState>>({});
   const [viewOnlyAttachments, setViewOnlyAttachments] = useState(false);
   const [canDeleteAttachments, setCanDeleteAttachments] = useState(false);
@@ -596,6 +682,10 @@ function ViewRequestPage() {
 
         setOriginRequest(data.originRequest ?? null);
         setDerivedRequests(Array.isArray(data.derivedRequests) ? data.derivedRequests : []);
+        setSourceRequest(data.sourceRequest ?? null);
+        setFollowUpRequests(Array.isArray(data.followUpRequests) ? data.followUpRequests : []);
+        setAllowsFollowUp(Boolean(data.allows_follow_up_schedule));
+        if (data.allows_follow_up_schedule) void fetchFollowUpSchedule(urlId);
         setRequest(merged);
         setOriginalRequest(merged);
         setLoading(false);
@@ -1693,6 +1783,16 @@ function ViewRequestPage() {
       return;
     }
 
+    const schedulesFollowUp =
+      allowsFollowUp && followUpForm.enabled && Number(resolutionData.estado) === 2;
+    if (schedulesFollowUp && !followUpForm.firstDate) {
+      setUpdateMessage({
+        type: 'error',
+        text: 'Indica la fecha de la nueva solicitud o desmarca «Programar una nueva solicitud».',
+      });
+      return;
+    }
+
     setIsUpdating(true);
     setUpdateMessage(null);
 
@@ -1734,6 +1834,10 @@ function ViewRequestPage() {
       }
 
       const result = await response.json();
+
+      if (schedulesFollowUp && request?.id) {
+        await saveFollowUpSchedule(request.id);
+      }
 
       let emailSent = true;
       if (resolutionData.notificarPorCorreo) {
@@ -2792,6 +2896,79 @@ function ViewRequestPage() {
         }
         error={formErrors.estado}
       />
+      {allowsFollowUp && resolutionData.estado === '2' && (
+        <Paper withBorder radius='md' p='sm'>
+          <Stack gap='xs'>
+            <Checkbox
+              label='Programar una nueva solicitud que se desprenda de esta'
+              description={
+                followUpSchedule
+                  ? 'Ya hay una programación activa; si la cambias, se reemplaza.'
+                  : 'Se creará automáticamente en la fecha indicada, una vez o de forma periódica.'
+              }
+              checked={followUpForm.enabled}
+              onChange={(e) => {
+                const enabled = e.currentTarget.checked;
+                setFollowUpForm((prev) => ({ ...prev, enabled }));
+              }}
+            />
+            {followUpForm.enabled && (
+              <Grid gutter='xs'>
+                <Grid.Col span={{ base: 12, sm: 4 }}>
+                  <TextInput
+                    type='date'
+                    label='Fecha de la nueva solicitud'
+                    required
+                    value={followUpForm.firstDate}
+                    min={new Date().toISOString().slice(0, 10)}
+                    onChange={(e) => {
+                      const firstDate = e.currentTarget.value;
+                      setFollowUpForm((prev) => ({ ...prev, firstDate }));
+                    }}
+                  />
+                </Grid.Col>
+                <Grid.Col span={{ base: 6, sm: 4 }}>
+                  <Select
+                    label='Frecuencia'
+                    data={FOLLOW_UP_FREQUENCIES}
+                    value={followUpForm.frequency}
+                    allowDeselect={false}
+                    onChange={(val) =>
+                      setFollowUpForm((prev) => ({
+                        ...prev,
+                        frequency: val || FOLLOW_UP_ONCE,
+                      }))
+                    }
+                  />
+                </Grid.Col>
+                <Grid.Col span={{ base: 6, sm: 4 }}>
+                  <TextInput
+                    type='time'
+                    label='Hora'
+                    value={followUpForm.time}
+                    onChange={(e) => {
+                      const time = e.currentTarget.value;
+                      setFollowUpForm((prev) => ({ ...prev, time }));
+                    }}
+                  />
+                </Grid.Col>
+                <Grid.Col span={12}>
+                  <TextInput
+                    label='Asunto de la nueva solicitud'
+                    placeholder={`Renovación – ${request?.subject_request ?? 'Solicitud'} (origen #${request?.id ?? ''})`}
+                    value={followUpForm.subject}
+                    maxLength={255}
+                    onChange={(e) => {
+                      const subject = e.currentTarget.value;
+                      setFollowUpForm((prev) => ({ ...prev, subject }));
+                    }}
+                  />
+                </Grid.Col>
+              </Grid>
+            )}
+          </Stack>
+        </Paper>
+      )}
       <Checkbox
         label='¿Notificar por correo electrónico a los usuarios?'
         checked={resolutionData.notificarPorCorreo}
@@ -2873,7 +3050,11 @@ function ViewRequestPage() {
     </>
   );
 
-  const relatedCard = (originRequest || derivedRequests.length > 0) && (
+  const relatedCard = (originRequest ||
+    derivedRequests.length > 0 ||
+    sourceRequest ||
+    followUpRequests.length > 0 ||
+    followUpSchedule) && (
     <Card shadow='sm' p='lg' radius='md' withBorder mt='6'>
       <Title order={3} className='flex items-center gap-2' mb='xs'>
         <IconSitemap size={20} />
@@ -2883,6 +3064,42 @@ function ViewRequestPage() {
         Despliega una solicitud para ver sus archivos. Solo se pueden ver o descargar; se
         gestionan desde su propia solicitud.
       </Text>
+      {followUpSchedule && (
+        <Alert
+          color='teal'
+          variant='light'
+          radius='md'
+          mb='md'
+          icon={<IconCalendarRepeat size={18} />}
+          title='Nueva solicitud programada'
+        >
+          <Group justify='space-between' wrap='wrap' gap='xs'>
+            <Stack gap={2}>
+              <Text size='sm'>{followUpSchedule.subject}</Text>
+              <Text size='xs' c='dimmed'>
+                {followUpSchedule.preset === FOLLOW_UP_ONCE
+                  ? 'Una sola vez'
+                  : describeCron(followUpSchedule.cronExpression)}
+                {' · Próxima: '}
+                {new Date(followUpSchedule.nextRunDate).toLocaleString('es-CO', {
+                  dateStyle: 'short',
+                  timeStyle: 'short',
+                  timeZone: 'America/Bogota',
+                })}
+              </Text>
+            </Stack>
+            <Button
+              size='xs'
+              variant='light'
+              color='red'
+              loading={cancellingFollowUp}
+              onClick={() => void cancelFollowUpSchedule()}
+            >
+              Cancelar programación
+            </Button>
+          </Group>
+        </Alert>
+      )}
       <Accordion
         variant='separated'
         radius='md'
@@ -2908,6 +3125,32 @@ function ViewRequestPage() {
             {derivedRequests.map((d) =>
               renderRelatedRequest(d, d.origin_task ? `Generada por la tarea «${d.origin_task}»` : '')
             )}
+          </>
+        )}
+        {sourceRequest && (
+          <>
+            <Text
+              size='sm'
+              fw={600}
+              mb={6}
+              mt={originRequest || derivedRequests.length > 0 ? 'md' : 0}
+            >
+              Se desprende de la solicitud #{sourceRequest.id}
+            </Text>
+            {renderRelatedRequest(sourceRequest, 'Programada al resolverla')}
+          </>
+        )}
+        {followUpRequests.length > 0 && (
+          <>
+            <Text
+              size='sm'
+              fw={600}
+              mb={6}
+              mt={originRequest || derivedRequests.length > 0 || sourceRequest ? 'md' : 0}
+            >
+              Solicitudes generadas por la programación ({followUpRequests.length})
+            </Text>
+            {followUpRequests.map((f) => renderRelatedRequest(f, 'Creada por la programación'))}
           </>
         )}
       </Accordion>
