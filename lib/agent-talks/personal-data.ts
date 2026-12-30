@@ -25,6 +25,10 @@ const [PARTIES, BUSINESS, LINKS, SKIP] = [rules.parties, rules.business, rules.l
 const [FULL_COMPANIES, COMPANY, SAINTS, PLAIN_WORDS] = [rules.full_companies, rules.companies, rules.saints, rules.plain_words].map(list);
 const [NOT_NAMES, FIRST_NAMES] = [rules.not_names, rules.first_names].map(list);
 
+const ARTICLES = new Set(['el', 'la', 'los', 'las', 'the']);
+/** What goes between a person and the company of this person. */
+const JOINS = new Set(['at', 'con', 'de', 'del', 'en', 'for', 'from', 'of', 'para', 'por']);
+
 /** How far a term looks, in words. */
 const FORWARD = 25;
 const BACKWARD = 10;
@@ -83,7 +87,8 @@ class Reading {
       const i = kinds.length;
       let end = i + 1;
       if (FULL_COMPANIES.has(words[i].plain)) {
-        kinds.push('company');
+        // Directly after the name of a person it is a surname.
+        kinds.push(i > 0 && kinds[i - 1] === 'name' && this.near(i - 1, i) ? 'name' : 'company');
         continue;
       }
       while (words[i].capital && end < words.length && words[end].capital && !FULL_COMPANIES.has(words[end].plain) && this.near(end - 1, end)) end += 1;
@@ -156,6 +161,13 @@ class Reading {
     return this.kinds[i] === 'name';
   }
 
+  /** The word before this one, without the articles. */
+  leading(at: number): string {
+    let i = at - 1;
+    while (i >= 0 && ARTICLES.has(this.words[i].plain)) i -= 1;
+    return i >= 0 ? this.words[i].plain : '';
+  }
+
   /** The name of a customer or of a supplier. */
   party(at: number) {
     let i = at;
@@ -186,7 +198,8 @@ function isLinked(text: Reading, m: Found): boolean {
   }
   const behind = text.before(m.index, everywhere);
   const received = behind.some((i) => RECEIVED.test(text.words[i].plain));
-  if ((received || !company) && behind.some((i) => text.name(i) && !text.party(i))) return true;
+  const together = everywhere && text.before(m.index).some((i) => text.name(i) && !text.party(i));
+  if (together || (received || !company) && behind.some((i) => text.name(i) && !text.party(i))) return true;
   if (received && behind.some((i) => text.job(i))) return true;
   return !company && ABOUT_ONE.test(text.slice(text.sentence(m.index)));
 }
@@ -214,13 +227,29 @@ function isPaid(text: Reading, m: Found): boolean {
   return ahead.some((i) => text.name(i)) && saysPay(text.folded.slice(endOf(m), text.words[ahead[ahead.length - 1]].end + 30));
 }
 
-/** A person goes just before the verb: "Juan gana ...". */
+/**
+ * A person goes just before the verb: "Juan gana ...". A company between them does not end the search: "Juan, de Bayer, gana ...".
+ * The company is the subject in "el gerente dice que Bayer gana ...".
+ */
 function personDoes(text: Reading, m: Found, sure: boolean): boolean {
   const paid = saysPay(text.folded.slice(endOf(m), endOf(m) + 60));
-  for (const i of text.before(m.index).slice(0, 3)) {
-    if (text.kinds[i] === 'company') return false;
-    if (text.name(i) || text.job(i)) return sure || paid;
-    if (text.words[i].capital) return paid;
+  const behind = text.before(m.index);
+  let company = false;
+  let joined = false;
+  let others = 0;
+  for (const i of behind) {
+    if (text.kinds[i] === 'company') {
+      const before = text.leading(i);
+      if (before === 'que' && !text.folded.slice(text.words[i].end, m.index).includes(',') && behind.slice(0, behind.indexOf(i)).every((j) => text.kinds[j] === 'company')) return false;
+      company = true;
+      joined = JOINS.has(before);
+      continue;
+    }
+    const close = others < 3;
+    if (text.name(i) || text.job(i)) return company ? (paid && (close || joined)) || (sure && close && joined) : sure || paid;
+    if (text.words[i].capital && close) return paid;
+    if (!company || !SKIP.has(text.words[i].plain)) others += 1;
+    if (others >= 3 && !joined) return false;
   }
   return false;
 }

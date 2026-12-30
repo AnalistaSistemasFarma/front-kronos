@@ -25,11 +25,11 @@ vi.mock('../../notifications', () => ({ createAndSendNotifications: m.push }));
 vi.mock('../../prisma', () => ({ prisma: {}, default: {} }));
 vi.mock('../service', () => ({ companiesFor: m.companies }));
 
-import { answeredText, deliveryText, looksLikeNotice, mentionsReports, noticeText } from '../notice-text';
-import { markSeen, noticesOf, sentReports, tellAllReaders, tellReaders } from '../notices';
+import { answeredText, deliveryText, looksLikeNotice, noticeText } from '../notice-text';
+import { isNotice, markSeen, noticeIds, noticesOf, sentReports, tellAllReaders, tellReaders } from '../notices';
 import { talkSettings } from '../settings';
 
-const settings = (more: Record<string, string> = {}) => talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'boss', AGENT_TALKS_PEOPLE: 'reader', AGENT_TALKS_REPORTS: 'boss:sender', ...more })!;
+const settings = (more: Record<string, string> = {}) => talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'boss', AGENT_TALKS_PEOPLE: 'reader', AGENT_TALKS_REPORTS: 'boss:sender', AGENT_TALKS_REPORT_READERS: 'boss:reader', ...more })!;
 const BOSS = { id: 3, code: 'boss', name: 'Boss' };
 const READER = { id: 'reader', email: 'reader@example.com' };
 const NOW = new Date('2030-01-10T23:00:00Z');
@@ -37,7 +37,7 @@ const report = (id: number, more: object = {}) => ({ id: String(id), fromName: '
 const script = (part: string, rows: unknown[]) => db.scripts.unshift([part, rows]);
 const messages = () => db.log.filter((q) => q.text.includes('INSERT INTO dbo.chat_message'));
 const records = () => db.log.filter((q) => q.text.includes('INSERT INTO dbo.agent_talk_report_notice')).map((q) => q.input);
-const NEW = "x.kind = 'told') ORDER BY";
+const NEW = "n.kind = 'new') ORDER BY";
 const SUMMARY = "n.kind = 'summary') ORDER BY";
 
 beforeEach(() => {
@@ -70,6 +70,20 @@ describe('tellReaders', () => {
     const at = (part: string) => db.log.findIndex((q) => q.text.includes(part));
     expect(db.log[at('sp_getapplock')].input.name).toBe('agent-talks:notice:3:reader');
     expect(at('sp_getapplock')).toBeLessThan(at(NEW));
+  });
+  it('takes the urgent ones first, names them in order, and does not ask what the agent told', async () => {
+    script(NEW, [report(31, { urgent: 1 }), report(12)]);
+    await tellReaders(BOSS, settings(), NOW);
+    expect(messages()[0].input.body).toContain('Reportes 12 y 31.');
+    const query = db.log.find((q) => q.text.includes(NEW))!.text;
+    expect(query).toContain('ORDER BY r.is_urgent DESC, r.id_report');
+    expect(query).not.toContain('agent_talk_report_reading');
+  });
+  it('tells nobody without a valid entry of readers', async () => {
+    script('MAX(c.id) AS idConversation', []);
+    for (const value of ['', 'boss:reader,', 'boss:a,b,c', 'other:reader']) await tellReaders(BOSS, settings({ AGENT_TALKS_REPORT_READERS: value }), NOW);
+    expect(messages()).toHaveLength(0);
+    expect(db.log.filter((q) => q.text.includes('MAX(c.id) AS idConversation')).every((q) => q.input.people === '[]')).toBe(true);
   });
   it('waits after a recent notice, and then sends the reports together', async () => {
     script('AS recent FROM dbo.agent_talk_report_notice', [{ recent: 1 }]);
@@ -171,33 +185,59 @@ describe('noticesOf and markSeen', () => {
     expect(query?.text).toContain('c.id_user = @reader');
   });
   it('gives nothing after the person leaves the readers, loses the agent or loses the company', async () => {
-    expect(await noticesOf(READER, [40], settings({ AGENT_TALKS_PEOPLE: 'another' }))).toEqual([]);
+    expect(await noticesOf(READER, [40], settings({ AGENT_TALKS_REPORT_READERS: 'boss:another' }))).toEqual([]);
     script('n.id_message AS idMessage', [row({ company: 'FARMA' })]);
     expect(await noticesOf(READER, [40], settings())).toEqual([]);
     m.companies.mockResolvedValue(null);
     script('n.id_message AS idMessage', [row()]);
     expect(await noticesOf(READER, [40], settings())).toEqual([]);
   });
+  const chatReadings = () => db.log.filter((q) => q.text.includes('INSERT INTO dbo.agent_talk_report_reading') && q.input.kind === 'chat').map((q) => q.input);
+  it('records the reading before the text comes out, and no text comes out without it', async () => {
+    await noticesOf(READER, [40], settings());
+    expect(chatReadings()).toEqual([{ ids: '[12]', reader: 'reader', kind: 'chat' }]);
+    script('n.id_message AS idMessage', [row({ text: null })]);
+    await noticesOf(READER, [40], settings());
+    expect(chatReadings()).toHaveLength(1);
+    script('n.id_message AS idMessage', [row()]);
+    db.fail = 'INSERT INTO dbo.agent_talk_report_reading';
+    await expect(noticesOf(READER, [40], settings())).rejects.toThrow('down');
+  });
+  it('knows a notice by its record', async () => {
+    script('AS id FROM dbo.agent_talk_report_notice n', [{ id: 40 }]);
+    expect(await noticeIds(READER, [40, 41])).toEqual([40]);
+    expect(db.log.at(-1)?.input).toEqual({ reader: 'reader', messages: '[40,41]' });
+    expect(await noticeIds(READER, [])).toEqual([]);
+    const tx = { $queryRaw: vi.fn().mockResolvedValueOnce([{ id: 40 }]).mockResolvedValueOnce([]) };
+    expect([await isNotice(tx, 40), await isNotice(tx, 41)]).toEqual([true, false]);
+  });
+  it('marks each report apart, and nothing outside the notice', async () => {
+    script('n.id_message AS idMessage', [row(), row({ id: '13' })]);
+    await markSeen(READER, [{ message: 40, report: 13 }, { message: 40, report: 99 }, { message: 41, report: 12 }], settings());
+    expect(seen().map((q) => q.input.seen)).toEqual(['[{"m":40,"r":13}]']);
+  });
   it('marks as seen only a text that the person can see', async () => {
-    await markSeen(READER, [40], settings());
+    await markSeen(READER, [{ message: 40, report: 12 }], settings());
     expect(seen()[0].input).toEqual({ reader: 'reader', seen: '[{"m":40,"r":12}]' });
     expect(seen()[0].text).toContain('n.id_reader = @reader AND n.seen_at IS NULL');
     script('n.id_message AS idMessage', [row({ text: null })]);
-    await markSeen(READER, [40], settings());
+    await markSeen(READER, [{ message: 40, report: 12 }], settings());
     script('n.id_message AS idMessage', [row({ text: 'salario de alguien' })]);
     expect((await noticesOf(READER, [40], settings()))[0].reports[0]).toMatchObject({ hidden: true, text: null });
-    await markSeen(READER, [40], settings());
+    await markSeen(READER, [{ message: 40, report: 12 }], settings());
     expect(seen()).toHaveLength(1);
   });
 });
 
 describe('sentReports', () => {
-  const row = (more: object = {}) => ({ id: '9', idMessage: 4, idTo: 3, to: 'boss', toName: 'Boss', topic: 'other', company: null, status: 'received', result: null, at: 'x', late: 0, told: 1, seenAt: null, ...more });
+  const row = (more: object = {}) => ({ id: '9', idMessage: 4, idTo: 3, to: 'boss', toName: 'Boss', topic: 'other', company: null, status: 'received', result: null, at: 'x', late: 0, expired: 0, told: 1, seenAt: null, ...more });
   const state = async (more: object) => { script('AS toName', [row(more)]); return (await sentReports({ person: 'sender', idConversation: 5 }, settings()))[0].state; };
   it('gives each state from the records', async () => {
     expect(await state({})).toBe('told');
     expect(await state({ told: 0 })).toBe('waiting');
     expect(await state({ told: 0, late: 1 })).toBe('late');
+    expect(await state({ told: 0, late: 1, expired: 1 })).toBe('expired');
+    expect(db.log.find((q) => q.text.includes('AS toName'))?.text).toContain("n.id_report = r.id_report AND n.kind = 'new'");
     expect(await state({ told: 0, company: 'FARMA' })).toBe('no-reader');
     expect(await state({ status: 'refused', result: 'personal-data' })).toBe('personal-data');
     expect(await state({ status: 'refused', result: 'person' })).toBe('refused');
@@ -218,14 +258,16 @@ describe('the texts', () => {
     const one = { id: 1, fromName: 'As*ker', person: '[x](http://y)\nz', urgent: true };
     expect(noticeText([one], 'new')).toBe('Reporte urgente de As\\*ker, enviado por \\[x\\](http://y) z. Reporte 1.');
     expect(noticeText([one, { ...one, id: 2, fromName: 'Other', urgent: false }], 'new')).toBe('2 reportes nuevos de As\\*ker y Other, 1 urgente. Reportes 1 y 2.');
-    for (const kind of ['new', 'summary'] as const) expect(mentionsReports(noticeText([one], kind))).toBe(true);
+    for (const kind of ['new', 'summary'] as const) expect(looksLikeNotice(noticeText([one], kind))).toBe(true);
   });
   it('does not take a normal message for a notice', () => {
     for (const body of ['Nuevo reporte de ventas listo.', 'Hola', 'Ella me preguntó por ventas.']) expect(looksLikeNotice(body)).toBe(false);
   });
   it('says that the operator knows only in that state', () => {
     expect(deliveryText({ toName: 'Boss', state: 'told' }).receipt).toContain('ya le avisó a su operador');
-    for (const state of ['waiting', 'late', 'no-reader', 'personal-data', 'refused'] as const) expect(deliveryText({ toName: 'Boss', state }).receipt).not.toContain('ya le avisó');
+    for (const state of ['waiting', 'late', 'expired', 'no-reader', 'personal-data', 'refused'] as const) expect(deliveryText({ toName: 'Boss', state }).receipt).not.toContain('ya le avisó');
+    expect(deliveryText({ toName: 'Boss', state: 'late' }).receipt).not.toContain('No se pudo');
+    expect(deliveryText({ toName: 'Boss', state: 'expired' }).receipt).not.toContain('de nuevo');
   });
   it('writes one line for each agent that asked', () => {
     expect(answeredText([{ fromName: 'A', topicLabel: 'Ventas' }, { fromName: 'B', topicLabel: 'Casos' }, { fromName: 'A', topicLabel: 'Ventas' }])).toBe('A me preguntó por Ventas y le respondí.\n\nB me preguntó por Casos y le respondí.');

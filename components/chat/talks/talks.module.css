@@ -447,7 +447,9 @@
 
 .talk :is(h3, p),
 .notice :is(h3, h4, p) {
+  min-width: 0;
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .talk h3,
@@ -503,6 +505,7 @@
 /* Below the bubble of the person that sent the report: words, not a new bubble. */
 .sent {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-self: flex-end;
   max-width: min(34rem, 88%);
   gap: 10px;
@@ -511,6 +514,7 @@
 
 .sent :is(h3, p) {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: 0.875rem;
   line-height: 1.4;
 }

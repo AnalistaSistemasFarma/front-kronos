@@ -8,7 +8,7 @@ import {
   ANY_TOPIC, cardHash, CLOSED_TOPICS, DEFAULT_PER_DAY, generalFor, limitsOf, questionHash, routeOf, TOPICS, validateAsk, validatePermission, withTopic, type Permission,
 } from '../rules';
 import phrases from './personal-data-phrases.json';
-import { readersOf, receivers, reportersFor, talkSettings } from '../settings';
+import { followsReports, readersOf, receivers, reportersFor, talkSettings } from '../settings';
 
 const NOW = new Date('2030-01-10T12:00:00Z');
 const permission = (extra: Partial<Permission> = {}): Permission => ({ idTo: 2, blocked: false, allTopics: false, topics: [], maxPerDay: 5, endsAt: '2030-02-01T00:00:00.000Z', ...extra });
@@ -121,8 +121,8 @@ describe('hasPersonalData', () => {
   it('has the same rules and phrases as the runtime of the agents', () => {
     const hash = (file: string) => createHash('sha256').update(readFileSync(path.join(__dirname, file))).digest('hex');
     // Change these files in both repositories, together with these values.
-    expect(hash('../personal-data-rules.json')).toBe('17ce08ff6d2a84ce4fd67b2e5c1925162e89343fc99eae63ff6c6adce836d185');
-    expect(hash('personal-data-phrases.json')).toBe('ca38991ab69307f623dd54f50182b6cb0df788a4685fe74b8417636e9c880102');
+    expect(hash('../personal-data-rules.json')).toBe('c253fecc6fe631eb790db664482762523a8cc8bf5129dff8ce8d0e880e618921');
+    expect(hash('personal-data-phrases.json')).toBe('a4bb2cb50bb1695576fd4445735eaca515476f5a1aa8020539b729b8d72b8af3');
   });
   it.each(phrases.refuse)('refuses: %s', (text) => expect(hasPersonalData(text)).toBe(true));
   it.each(phrases.pass)('allows: %s', (text) => expect(hasPersonalData(text)).toBe(false));
@@ -161,7 +161,16 @@ describe('talkSettings', () => {
     expect(reportersFor(s, 'other', 'asker')).toEqual([]);
     expect(reportersFor(s, 'any', 'constructor')).toEqual([]);
     expect(receivers(s)).toEqual(['boss', 'other']);
-    expect([readersOf(s, 'boss'), readersOf(s, 'OTHER')]).toEqual([['p1'], ['u3']]);
+    expect([readersOf(s, 'boss'), readersOf(s, 'OTHER')]).toEqual([[], ['u3']]);
+  });
+  it('gives the reports to nobody when the entry is not right', () => {
+    const read = (value: string) => readersOf(talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'boss', AGENT_TALKS_PEOPLE: 'p1', AGENT_TALKS_REPORT_READERS: value })!, 'boss');
+    expect(['Boss: u1, u2;', 'boss:u1;boss:u2', 'boss:u1,u1'].map(read)).toEqual([['u1', 'u2'], ['u1', 'u2'], ['u1']]);
+    expect(['', 'boss', 'boss:', 'boss:u1,', 'boss:u1,,u2', 'boss:u1 u2', 'boss:u1:u2', 'boss:u1,u2,u3', 'boss:u1,u2;boss:u3', 'boss:u1;boss:'].map(read)).toEqual(Array(10).fill([]));
+  });
+  it('makes only the chats of these people ask for notices', () => {
+    const s = talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'boss', AGENT_TALKS_REPORTS: 'boss:u1', AGENT_TALKS_REPORT_READERS: 'boss:u2' });
+    expect([followsReports(s, 'u1'), followsReports(s, 'u2'), followsReports(s, 'u3'), followsReports(null, 'u1')]).toEqual([true, true, false, false]);
   });
   it('sends every push and the line of the answers only with the exact word', () => {
     const read = (push: string, answers: string) => { const s = talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'boss', AGENT_TALKS_REPORT_PUSH: push, AGENT_TALKS_ANSWERED_NOTICE: answers }); return [s?.pushEveryReport, s?.tellAnswers]; };

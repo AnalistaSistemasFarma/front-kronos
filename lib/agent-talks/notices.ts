@@ -1,4 +1,5 @@
 import 'server-only';
+import type { Prisma } from '@prisma/client';
 import { sql, withMssqlPool } from '../mssqlPool';
 import { createAndSendNotifications } from '../notifications';
 import { answeredText, noticeText, type Delivery, type Noticed, type ReportNotice, type SentReport } from './notice-text';
@@ -31,8 +32,8 @@ export async function noticesInstalled(): Promise<boolean> {
 
 const noticed = (kind: 'new' | 'summary') => `EXISTS (SELECT 1 FROM dbo.agent_talk_report_notice n WHERE n.id_report = r.id_report AND n.id_reader = @reader AND n.kind = '${kind}')`;
 const FOR_READER = `r.id_to = @to AND ${HAS_TEXT} AND ${SAME_COMPANY} AND r.created_at > DATEADD(DAY, -${TELL_DAYS}, SYSUTCDATETIME())`;
-/** Not told in any way: a report that the agent told before this table exists does not come again. */
-const NEW = `${FOR_READER} AND NOT ${noticed('new')} AND NOT EXISTS (SELECT 1 FROM dbo.agent_talk_report_reading x WHERE x.id_report = r.id_report AND x.id_reader = @reader AND x.kind = 'told')`;
+/** Only the record of the notice counts. A report that the agent told just before the installation can come once more. */
+const NEW = `${FOR_READER} AND NOT ${noticed('new')}`;
 const FOR_SUMMARY = `${FOR_READER} AND r.created_at <= CONVERT(datetime2(3), @summary, 126) AND ${noticed('new')} AND NOT ${noticed('summary')}`;
 const COLUMNS = 'r.id_report AS id, f.display_name AS fromName, r.person_name AS person, r.is_urgent AS urgent';
 
@@ -42,10 +43,11 @@ interface Reader { idTo: number; listener: Listener; companies: string[]; summar
 const bound = (request: Requests, { idTo, listener, companies, summary }: Reader) => request().input('to', sql.Int, idTo).input('reader', sql.NVarChar(191), listener.id)
   .input('companies', sql.NVarChar(sql.MAX), JSON.stringify(companies)).input('summary', sql.VarChar(23), summary.toISOString().slice(0, 23));
 
+/** The urgent ones enter first when there are more than fit in one round. */
 async function select(request: Requests, reader: Reader, where: string): Promise<Noticed[]> {
   const r = await bound(request, reader).query(`
-    SELECT TOP (${MAX_IN_ONE}) ${COLUMNS} FROM dbo.agent_talk_report r JOIN dbo.agent f ON f.id_agent = r.id_from WHERE ${where} ORDER BY r.id_report;`);
-  return r.recordset.map((x) => ({ id: Number(x.id), fromName: x.fromName, person: x.person, urgent: Boolean(x.urgent) }));
+    SELECT TOP (${MAX_IN_ONE}) ${COLUMNS} FROM dbo.agent_talk_report r JOIN dbo.agent f ON f.id_agent = r.id_from WHERE ${where} ORDER BY r.is_urgent DESC, r.id_report;`);
+  return r.recordset.map((x) => ({ id: Number(x.id), fromName: x.fromName, person: x.person, urgent: Boolean(x.urgent) })).sort((a, b) => a.id - b.id);
 }
 
 /** An unread message of the agent. It does not touch the state of the agent: it can be working on an answer. */
@@ -170,6 +172,23 @@ export async function tellAnswers(settings: TalkSettings): Promise<void> {
 const MINE = `n.id_reader = @reader AND n.id_message IN (SELECT CAST(value AS INT) FROM OPENJSON(@messages))
   AND EXISTS (SELECT 1 FROM dbo.chat_message m JOIN dbo.chat_conversation c ON c.id = m.id_conversation WHERE m.id = n.id_message AND c.id_user = @reader)`;
 
+/** Which of these messages of the person are notices. The records decide it, not the words of a message. */
+export async function noticeIds(user: { id: string }, messages: number[]): Promise<number[]> {
+  if (messages.length === 0 || !(await noticesInstalled())) return [];
+  const rows = await run(async (request) => (await request().input('reader', sql.NVarChar(191), user.id).input('messages', sql.NVarChar(sql.MAX), JSON.stringify(messages)).query<{ id: number }>(`
+    SELECT n.id_message AS id FROM dbo.agent_talk_report_notice n WHERE ${MINE} UNION SELECT n.id_message FROM dbo.agent_talk_answer_notice n WHERE ${MINE};`)).recordset);
+  return rows.map((x) => x.id);
+}
+
+/** The same for one message, on the connection of the caller. */
+export async function isNotice(tx: Pick<Prisma.TransactionClient, '$queryRaw'>, idMessage: number): Promise<boolean> {
+  if (!(await noticesInstalled())) return false;
+  const rows = await tx.$queryRaw<Array<{ id: number }>>`
+    SELECT TOP (1) id_message AS id FROM dbo.agent_talk_report_notice WHERE id_message = ${idMessage}
+    UNION ALL SELECT TOP (1) id_message FROM dbo.agent_talk_answer_notice WHERE id_message = ${idMessage};`;
+  return rows.length > 0;
+}
+
 /** The texts of the notices in a chat, only for the person that got them and with the access that this person has now. */
 export async function noticesOf(user: { id: string; email: string }, messages: number[], settings: TalkSettings): Promise<ReportNotice[]> {
   if (messages.length === 0 || !(await noticesInstalled())) return [];
@@ -189,20 +208,26 @@ export async function noticesOf(user: { id: string; email: string }, messages: n
     notice.reports.push({ id: Number(x.id), fromName: x.fromName, person: x.person, urgent: Boolean(x.urgent), topicLabel: reportTopicLabel(x.topic), company: x.company, text: hidden ? null : x.text, hidden, at: x.at });
     notices.set(x.idMessage, notice);
   }
+  // If the record of the reading fails, no text comes out.
+  const read = [...notices.values()].flatMap((n) => n.reports.filter((r) => r.text !== null).map((r) => r.id));
+  if (read.length > 0) await inTransaction((request) => recordReadings(request, [...new Set(read)], user.id, 'chat'));
   return [...notices.values()];
 }
 
-/** The person had these messages in front, with the text. Only the browser of the person calls this: an agent has no session. */
-export async function markSeen(user: { id: string; email: string }, messages: number[], settings: TalkSettings): Promise<void> {
-  const visible = (await noticesOf(user, messages, settings)).filter((n) => n.reports.some((r) => r.text !== null));
+export interface Look { message: number; report: number }
+
+/** The person had the text of these reports in front. Only the browser of the person calls this: an agent has no session. */
+export async function markSeen(user: { id: string; email: string }, looks: Look[], settings: TalkSettings): Promise<void> {
+  const notices = await noticesOf(user, [...new Set(looks.map((x) => x.message))], settings);
+  const visible = looks.filter((x) => notices.some((n) => n.idMessage === x.message && n.reports.some((r) => r.id === x.report && r.text !== null)));
   if (visible.length === 0) return;
   await run(async (request) => request().input('reader', sql.NVarChar(191), user.id)
-    .input('seen', sql.NVarChar(sql.MAX), JSON.stringify(visible.flatMap((n) => n.reports.filter((r) => r.text !== null).map((r) => ({ m: n.idMessage, r: r.id }))))).query(`
+    .input('seen', sql.NVarChar(sql.MAX), JSON.stringify(visible.map((x) => ({ m: x.message, r: x.report })))).query(`
       UPDATE n SET seen_at = SYSUTCDATETIME() FROM dbo.agent_talk_report_notice n
       JOIN OPENJSON(@seen) WITH (m INT, r BIGINT) s ON s.m = n.id_message AND s.r = n.id_report WHERE n.id_reader = @reader AND n.seen_at IS NULL;`));
 }
 
-/** The group window and two rounds of the scheduler fit here. After it, something is wrong. */
+/** The group window and two rounds of the scheduler fit here. After it, the notice takes longer than usual. */
 const LATE_MINUTES = 5;
 
 /** What happened with the reports that this person sent: from one chat, or one report. */
@@ -212,13 +237,14 @@ export async function sentReports(by: { person: string } & ({ idConversation: nu
   const rows = await run(async (request) => (await request().input('person', sql.NVarChar(191), by.person).input('value', sql.BigInt, value).query(`
     SELECT TOP (50) r.id_report AS id, r.id_message AS idMessage, r.id_to AS idTo, t.code AS [to], t.display_name AS toName, r.topic, r.company, r.status, r.result, ${iso('r.created_at')} AS at,
       CASE WHEN r.created_at < DATEADD(MINUTE, -${LATE_MINUTES}, SYSUTCDATETIME()) THEN 1 ELSE 0 END AS late,
-      CASE WHEN EXISTS (SELECT 1 FROM dbo.agent_talk_report_reading x WHERE x.id_report = r.id_report AND x.kind = 'told') THEN 1 ELSE 0 END AS told,
+      CASE WHEN r.created_at < DATEADD(DAY, -${TELL_DAYS}, SYSUTCDATETIME()) THEN 1 ELSE 0 END AS expired,
+      CASE WHEN EXISTS (SELECT 1 FROM dbo.agent_talk_report_notice n WHERE n.id_report = r.id_report AND n.kind = 'new') THEN 1 ELSE 0 END AS told,
       (SELECT ${iso('MIN(n.seen_at)')} FROM dbo.agent_talk_report_notice n WHERE n.id_report = r.id_report) AS seenAt
     FROM dbo.agent_talk_report r JOIN dbo.agent t ON t.id_agent = r.id_to WHERE r.id_person = @person AND r.${column} = @value ORDER BY r.id_report DESC;`)).recordset);
   const sent: SentReport[] = [];
   for (const x of rows) {
     const state: Delivery = x.status === 'refused' ? (x.result === 'personal-data' ? 'personal-data' : 'refused')
-      : x.told === 1 ? 'told' : !(await hasReader(x.idTo, x.to, x.company, settings)) ? 'no-reader' : x.late === 1 ? 'late' : 'waiting';
+      : x.told === 1 ? 'told' : !(await hasReader(x.idTo, x.to, x.company, settings)) ? 'no-reader' : x.expired === 1 ? 'expired' : x.late === 1 ? 'late' : 'waiting';
     sent.push({ id: Number(x.id), idMessage: x.idMessage, toName: x.toName, topicLabel: reportTopicLabel(x.topic), at: x.at, state, seenAt: x.seenAt });
   }
   return sent;

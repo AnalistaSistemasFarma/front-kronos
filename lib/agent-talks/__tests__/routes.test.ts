@@ -5,7 +5,7 @@ const m = vi.hoisted(() => ({
   agent: vi.fn(), person: vi.fn(), access: vi.fn(), user: vi.fn(), admin: vi.fn(), create: vi.fn(), claim: vi.fn(), presence: vi.fn(), finish: vi.fn(), ack: vi.fn(), result: vi.fn(), late: vi.fn(), current: vi.fn(), told: vi.fn(),
   cards: vi.fn(), decide: vi.fn(), save: vi.fn(), texts: vi.fn(), agents: vi.fn(),
   written: vi.fn(), createReport: vi.fn(), readReports: vi.fn(), listeners: vi.fn(), untold: vi.fn(), reportsTold: vi.fn(), reportText: vi.fn(),
-  installed: vi.fn(), tell: vi.fn(), notices: vi.fn(), seen: vi.fn(), sent: vi.fn(),
+  installed: vi.fn(), tell: vi.fn(), notices: vi.fn(), known: vi.fn(), seen: vi.fn(), sent: vi.fn(),
 }));
 const PERMISSIONS = [{ to: null, allTopics: true }];
 vi.mock('../../chat/agent-auth', () => ({ authenticateAgent: m.agent }));
@@ -16,7 +16,7 @@ vi.mock('../report-store', () => ({
   createReport: m.createReport, readReports: m.readReports, listenersOf: m.listeners, untold: m.untold, markReportsTold: m.reportsTold, readReportText: m.reportText,
   listReports: async () => [{ id: 9, topic: 'other', status: 'received' }],
 }));
-vi.mock('../notices', () => ({ noticesInstalled: m.installed, tellReaders: m.tell, noticesOf: m.notices, markSeen: m.seen, sentReports: m.sent }));
+vi.mock('../notices', () => ({ noticesInstalled: m.installed, tellReaders: m.tell, noticesOf: m.notices, noticeIds: m.known, markSeen: m.seen, sentReports: m.sent }));
 vi.mock('../../agent-controls/access', () => ({ getAgentControlsAccess: m.admin }));
 vi.mock('../../chat/http', async () => {
   const { NextResponse } = await import('next/server');
@@ -61,6 +61,7 @@ beforeEach(() => {
   vi.stubEnv('AGENT_TALKS_PEOPLE', 'u1');
   vi.stubEnv('AGENT_TALKS_TEXT_READERS', '');
   vi.stubEnv('AGENT_TALKS_REPORTS', 'boss:u1');
+  vi.stubEnv('AGENT_TALKS_REPORT_READERS', 'boss:u1');
   vi.stubEnv('AGENT_COMPANIES', 'RYAN,FARMA');
   m.agent.mockResolvedValue({ idAgent: 1, code: 'asker', scope: 'channel' });
   m.person.mockResolvedValue(PERSON);
@@ -277,7 +278,7 @@ describe('reports', () => {
     asBoss();
     expect((await (await read()).json()).reports).toEqual([{ id: 9, topic: 'sales', topicLabel: 'Ventas', text: 't' }]);
     expect(m.readReports).toHaveBeenCalledWith(3, 'u1', ['RYAN'], null);
-    vi.stubEnv('AGENT_TALKS_PEOPLE', 'u2');
+    vi.stubEnv('AGENT_TALKS_REPORT_READERS', 'boss:u2');
     expect((await read()).status).toBe(403);
   });
   it('tells by conversation, urgent apart, and never to a person who lost the access', async () => {
@@ -299,6 +300,9 @@ describe('reports', () => {
     expect((await told(request({ idConversation: 5, told: [9, 'x'] }))).status).toBe(200);
     expect(m.reportsTold).toHaveBeenCalledWith(3, 5, [9]);
     expect((await told(request({ idConversation: 5, told: [] }))).status).toBe(404);
+    m.installed.mockResolvedValue(true);
+    expect((await told(request({ idConversation: 5, told: [9] }))).status).toBe(200);
+    expect(m.reportsTold).toHaveBeenCalledTimes(1);
   });
   it('shows them in the audit without text, and the text only to a reader', async () => {
     expect((await (await audit(request())).json()).reports).toEqual([{ id: 9, topic: 'other', topicLabel: 'Otro tema', status: 'received' }]);
@@ -334,7 +338,8 @@ describe('reports', () => {
 describe('notices in the chat', () => {
   it('gives texts and states only to the person of the session', async () => {
     m.notices.mockResolvedValue([{ idMessage: 10 }]);
-    expect(await (await notices(request(undefined, '?messages=10,x,-1,11&user=u2'))).json()).toEqual({ notices: [{ idMessage: 10 }] });
+    m.known.mockResolvedValue([10]);
+    expect(await (await notices(request(undefined, '?messages=10,x,-1,11&user=u2'))).json()).toEqual({ notices: [{ idMessage: 10 }], known: [10] });
     expect(m.notices).toHaveBeenCalledWith({ id: 'admin1', email: 'admin@example.com' }, [10, 11], expect.anything());
     m.sent.mockResolvedValue([{ id: 9 }]);
     expect(await (await notices(request(undefined, '?sent=5'))).json()).toEqual({ sent: [{ id: 9 }] });
@@ -343,8 +348,8 @@ describe('notices in the chat', () => {
     expect(m.sent).toHaveBeenCalledTimes(1);
   });
   it('marks as seen for the person of the session, and nothing for an agent or with the feature off', async () => {
-    expect((await seen(request({ seen: [10, 'x'] }))).status).toBe(200);
-    expect(m.seen).toHaveBeenCalledWith({ id: 'admin1', email: 'admin@example.com' }, [10], expect.anything());
+    expect((await seen(request({ seen: [{ message: 10, report: 9 }, 10, null, { message: 10, report: 'x' }] }))).status).toBe(200);
+    expect(m.seen).toHaveBeenCalledWith({ id: 'admin1', email: 'admin@example.com' }, [{ message: 10, report: 9 }], expect.anything());
     expect((await seen(request({ seen: 10 }))).status).toBe(400);
     m.user.mockResolvedValue(null);
     expect((await seen(request({ seen: [10] }))).status).toBe(401);

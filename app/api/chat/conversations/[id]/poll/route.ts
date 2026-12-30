@@ -9,6 +9,7 @@ import {
   parseNonNegativeInt,
   parsePositiveInt,
 } from '../../../../../../lib/chat/constants';
+import { followsReports, talkSettings } from '../../../../../../lib/agent-talks/settings';
 import { computeNextPollMs } from '../../../../../../lib/chat/polling';
 import { subagentesEnCurso } from '../../../../../../lib/chat/client';
 import { agentMetricsForViewer } from '../../../../../../lib/chat/agent-metrics-store';
@@ -202,6 +203,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       statuses,
       // undefined (no se manda) = este usuario no ve métricas; null = no hay.
       ...(metrics !== undefined ? { metrics } : {}),
+      ...(followsReports(talkSettings(), guard.user.id) ? { reportNotices: true } : {}),
       ...(reacciones ? { reactions: { cursor: reacciones.cursor, changes: reacciones.cambios } } : {}),
       ...(editChanges ? { edits: { cursor: editChanges.cursor, messages: changedMessages } } : {}),
       nextPollMs,

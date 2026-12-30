@@ -3,7 +3,8 @@
 -- dbo.agent_talk_report, so it ends there for every screen at the same time.
 -- agent_talk_answer_notice: the line that tells an operator that the agent answered an authorized question. A setting turns it on.
 -- Dates are UTC (datetime2). Additive and idempotent: two new tables, no change to an existing one. Without them the code tells the reports as before.
--- ORDER: after 2026-12-30-agent-talks. The code can go before or after this script.
+-- ORDER: after 2026-12-30-agent-talks. This script goes before the code that uses it.
+-- A report that the agent told just before this script can be told once more by the server.
 -- ROLLBACK: 2026-12-30-agent-report-notices-rollback.sql. It must run before 2026-12-30-agent-talks-rollback.sql.
 
 SET NOCOUNT ON;
@@ -43,6 +44,7 @@ BEGIN TRY
       created_at DATETIME2(3) NOT NULL CONSTRAINT DF_agent_talk_answer_notice_created_at DEFAULT (SYSUTCDATETIME())
     );
     CREATE INDEX IX_agent_talk_answer_notice_reader ON dbo.agent_talk_answer_notice (id_reader, created_at);
+    CREATE INDEX IX_agent_talk_answer_notice_message ON dbo.agent_talk_answer_notice (id_message);
   END;
 
   IF (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.agent_talk_report_notice')) <> 6

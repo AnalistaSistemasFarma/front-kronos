@@ -17,6 +17,20 @@ function peopleByAgent(value: string | undefined): Record<string, string[]> {
 
 const MAX_READERS = 2;
 
+/** The operators of each agent: "agent:user1,user2;other:user3". A badly written or a too long entry gives nobody for its agent. */
+function readersByAgent(value: string | undefined): Record<string, string[]> {
+  const found = new Map<string, string[]>();
+  const wrong = new Set<string>();
+  for (const part of (value ?? '').split(';').map((x) => x.trim()).filter(Boolean)) {
+    const [head, ...rest] = part.split(':');
+    const code = head.trim().toLowerCase();
+    const people = (rest[0] ?? '').split(',').map((x) => x.trim());
+    if (rest.length !== 1 || people.some((id) => id === '' || /\s/.test(id))) wrong.add(code);
+    found.set(code, [...new Set([...(found.get(code) ?? []), ...people])]);
+  }
+  return Object.fromEntries([...found].filter(([code, people]) => !wrong.has(code) && people.length <= MAX_READERS));
+}
+
 export interface TalkSettings {
   /** Agent codes that nobody can ask. */
   protectedAgents: string[];
@@ -33,7 +47,7 @@ export interface TalkSettings {
   generalPerMessage: number;
   /** Agents that receive reports, and the user ids that can send them. An agent outside this list receives none. */
   reports: Record<string, string[]>;
-  /** The people that get the reports of an agent. For an agent outside this list, `people`. */
+  /** The people that get the reports of an agent, two at most. For an agent outside this list, nobody. */
   reportReaders: Record<string, string[]>;
   /** For each person and day. */
   reportsPerDay: number;
@@ -51,7 +65,10 @@ const peopleOf = (all: Record<string, string[]>, key: string) => (Object.hasOwn(
 export const reportersFor = (s: TalkSettings, from: string, to: string) => [...peopleOf(s.reports, to.toLowerCase()), ...peopleOf(s.reports, `${from}>${to}`.toLowerCase())];
 /** The codes of the agents that receive reports. */
 export const receivers = (s: TalkSettings) => [...new Set(Object.keys(s.reports).map((key) => key.slice(key.indexOf('>') + 1)))];
-export const readersOf = (s: TalkSettings, to: string) => (Object.hasOwn(s.reportReaders, to.toLowerCase()) ? s.reportReaders[to.toLowerCase()] : s.people);
+export const readersOf = (s: TalkSettings, to: string) => peopleOf(s.reportReaders, to.toLowerCase());
+/** The chat of this person can have a notice or the state of a report. Only then the browser asks for them. */
+export const followsReports = (s: TalkSettings | null, person: string) =>
+  s !== null && (s.tellAnswers || [...Object.values(s.reports), ...Object.values(s.reportReaders)].some((people) => people.includes(person)));
 
 /** null: off. AGENT_TALKS_PROTECTED must exist, so that nobody turns the feature on and forgets the protected agents ("none" is explicit). */
 export function talkSettings(env: Record<string, string | undefined> = process.env): TalkSettings | null {
@@ -69,7 +86,7 @@ export function talkSettings(env: Record<string, string | undefined> = process.e
     timeoutSeconds: whole(env.AGENT_TALKS_TIMEOUT_SECONDS, 180, 30, 240),
     generalPerMessage: whole(env.AGENT_TALKS_GENERAL_PER_MESSAGE, 10, 3, 20),
     reports: peopleByAgent(env.AGENT_TALKS_REPORTS),
-    reportReaders: peopleByAgent(env.AGENT_TALKS_REPORT_READERS),
+    reportReaders: readersByAgent(env.AGENT_TALKS_REPORT_READERS),
     reportsPerDay: whole(env.AGENT_TALKS_REPORTS_PER_DAY, 10, 1, 50),
     reportLength: whole(env.AGENT_TALKS_REPORT_LENGTH, 2000, 100, 4000),
     reportHour: whole(env.AGENT_TALKS_REPORT_HOUR, 17, 0, 23),

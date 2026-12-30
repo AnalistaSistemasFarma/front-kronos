@@ -59,7 +59,7 @@ import { ChatImageThumb } from './ChatImageViewer';
 import IconoAdjunto from './IconoAdjunto';
 import ChatFileCard from './ChatFileCard';
 import type { AdjuntoVisor } from './ChatAttachmentViewer';
-import { lastTalkMessage, NoticeBody, ReportNoticesProvider, SentReports } from './talks/ReportNotices';
+import { NoticeBody, ReportNoticesProvider, SentReports, useLastTalkMessage } from './talks/ReportNotices';
 
 const NO_MESSAGES: ChatMessageDto[] = [];
 
@@ -667,15 +667,16 @@ MessageBubble.displayName = 'MessageBubble';
  */
 function SinRespuesta({
   agent,
-  ultimoMensaje,
+  messages,
   status,
 }: {
   agent: ChatAgentDto;
-  ultimoMensaje: ChatMessageDto | undefined;
+  messages: ChatMessageDto[];
   status: Parameters<typeof describeAgentStatus>[0];
 }) {
   // Un tic propio: si el aviso dependiera solo de que lleguen mensajes, en un
   // hilo callado nunca aparecería — que es exactamente el caso que importa.
+  const ultimoMensaje = useLastTalkMessage(messages);
   const [, setTic] = useState(0);
   useEffect(() => {
     const t = setInterval(() => setTic((n) => n + 1), 30_000);
@@ -1827,8 +1828,8 @@ export default function ChatThread({
             </Center>
           )}
 
+          <ReportNoticesProvider enabled={thread.reportNotices} idConversation={esHiloDirecto ? idHiloAbierto ?? null : null} messages={esHiloDirecto ? drawnMessages : NO_MESSAGES}>
           <ChatUiActionsProvider value={chatUiActions}>
-          <ReportNoticesProvider key={idHiloAbierto ?? 0} idConversation={esHiloDirecto ? idHiloAbierto ?? null : null} messages={esHiloDirecto ? drawnMessages : NO_MESSAGES}>
           {drawnMessages.map((message, index) => {
             const accion = message.role === 'agent' ? accionesCorreo.porMensaje.get(message.id) : undefined;
             if (accion) {
@@ -1865,7 +1866,6 @@ export default function ChatThread({
               </Fragment>
             );
           })}
-          </ReportNoticesProvider>
           </ChatUiActionsProvider>
 
           {/* What the agent is doing lives ONLY in the working panel above the composer
@@ -1877,10 +1877,11 @@ export default function ChatThread({
           {esHiloDirecto && agent && (
             <SinRespuesta
               agent={agent}
-              ultimoMensaje={lastTalkMessage(thread.messages)}
+              messages={thread.messages}
               status={thread.status}
             />
           )}
+          </ReportNoticesProvider>
           {/* Empty space under the last turn (see ajustarTurno). The negative
               margin cancels the Stack gap so it costs nothing when empty. */}
           <div

@@ -23,7 +23,7 @@ export function noticeText(reports: Noticed[], kind: 'new' | 'summary'): string 
 }
 
 /** What the person that sent a report sees. Each state comes from the stored records. */
-export type Delivery = 'told' | 'waiting' | 'late' | 'no-reader' | 'personal-data' | 'refused';
+export type Delivery = 'told' | 'waiting' | 'late' | 'expired' | 'no-reader' | 'personal-data' | 'refused';
 export interface SentReport { id: number; idMessage: number; toName: string; topicLabel: string; at: string; state: Delivery; seenAt: string | null }
 
 export function deliveryText({ toName: to, state }: Pick<SentReport, 'toName' | 'state'>): { title: string; detail: string | null; receipt: string } {
@@ -31,7 +31,9 @@ export function deliveryText({ toName: to, state }: Pick<SentReport, 'toName' | 
   switch (state) {
     case 'told': return of(`${to} recibió su reporte y ya le avisó a su operador`, null);
     case 'waiting': return of(`${to} recibió su reporte`, 'Falta el aviso a su operador. Sale en unos minutos.');
-    case 'late': return of('No se pudo entregar', `El aviso al operador de ${to} falló. El reporte está guardado y SynerLink lo intenta de nuevo.`);
+    case 'late': return of(`${to} recibió su reporte`, 'El aviso a su operador tarda más de lo normal. SynerLink lo intenta de nuevo.');
+    // The time of the notices ended: nothing tries again.
+    case 'expired': return of('No se pudo entregar', `El aviso al operador de ${to} no salió en 3 días. El reporte está guardado.`);
     case 'no-reader': return of('No se pudo entregar', `${to} no tiene un operador que pueda recibir este reporte.`);
     case 'personal-data': return of('No se pudo entregar', 'El reporte contiene datos personales protegidos.');
     default: return of('No se pudo entregar', 'Usted no tiene acceso a esa información.');
@@ -48,6 +50,5 @@ export function answeredText(answers: Array<{ fromName: string; topicLabel: stri
 const ANSWERED = /^[^\n]{1,160} me preguntó por [^\n]{1,400} y le respondí\.(?:\n\n|$)/;
 const START = /^(?:Nuevo reporte de |Reporte urgente de |\d+ reportes nuevos de |Resumen de reportes: \d)/;
 const END = /\bReportes? \d[\d, y]*\.$/;
-/** Only a hint: the server decides which messages are notices and who sees their text. */
-export const mentionsReports = (body: string) => START.test(body) && END.test(body);
-export const looksLikeNotice = (body: string) => mentionsReports(body) || ANSWERED.test(body);
+/** Only a hint to ask the server. The records say which messages are notices, because an agent can write the same words. */
+export const looksLikeNotice = (body: string) => (START.test(body) && END.test(body)) || ANSWERED.test(body);
