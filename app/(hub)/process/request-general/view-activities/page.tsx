@@ -3,6 +3,7 @@
 import TableFieldView from '../../../../../components/request-general/TableFieldView';
 import { Suspense, useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import LinkedRequestsList from '../../../../../components/request-general/LinkedRequestsList';
+import { isListedAnswer } from '../../../../../lib/requests-general/requestForm';
 import LegalizationCard from '../../../../../components/legalizations/LegalizationCard';
 import ExecutionHistoryCard from '../../../../../components/request-general/ExecutionHistoryCard';
 import NoteBody from '../../../../../components/request-general/NoteBody';
@@ -2697,7 +2698,7 @@ function ViewRequestPage() {
     </Stack>
   );
 
-  const answers = requestFormValues.filter((fv) => fv.field_type !== ORION_SIGNATURE_FIELD_TYPE);
+  const answers = requestFormValues.filter(isListedAnswer);
   const editedField = answers.find((fv) => fv.id_form_field != null && fv.id_form_field === editingFieldId);
   const authorization = pendingAuthorization?.taskId === Number(request.id) ? pendingAuthorization : null;
   const oneLinked = Boolean(request.id_linked_process) && !request.linked_multiple;
@@ -2925,6 +2926,13 @@ function ViewRequestPage() {
           <RequestListNavigator kind='task' id={Number(request.id)} />
         </Card>
 
+        {/* Full width: its table has many columns. */}
+        {request?.id_request_general && (
+          <div className='mb-6 empty:hidden'>
+            <LegalizationCard requestId={request.id_request_general} />
+          </div>
+        )}
+
         <div className='flex flex-col lg:flex-row gap-6'>
           <div className='flex-1 order-2 lg:order-1 min-w-0 space-y-5 lg:sticky lg:top-6 self-start'>
             <Card
@@ -2956,11 +2964,6 @@ function ViewRequestPage() {
           </div>
 
           <div className='w-full lg:w-150 order-1 lg:order-2'>
-            {request?.id_request_general && (
-              <div className='mb-6 empty:hidden'>
-                <LegalizationCard requestId={request.id_request_general} />
-              </div>
-            )}
             <Card shadow='sm' p='xl' radius='md' withBorder>
               <Title order={4} mb='md' className='flex items-center gap-2'>
                 <IconFileDescription size={18} />
@@ -3267,7 +3270,7 @@ function ViewRequestPage() {
           </div>
         </div>
 
-        {requestFormValues.filter((fv) => fv.field_type !== ORION_SIGNATURE_FIELD_TYPE).length > 0 && (
+        {requestFormValues.filter(isListedAnswer).length > 0 && (
           <Card shadow='sm' p='lg' radius='md' withBorder mt='6'>
             <Title order={3} mb='md' className='flex items-center gap-2'>
               <IconTag size={20} />
@@ -3275,7 +3278,7 @@ function ViewRequestPage() {
             </Title>
             <Grid>
               {requestFormValues
-                .filter((fv) => fv.field_type !== ORION_SIGNATURE_FIELD_TYPE)
+                .filter(isListedAnswer)
                 .map((fv, fvIndex) => {
                 const canEditField = Boolean(fv.editable) && !isRequestResolved() && !fv.locked;
                 const isEditingThis = editingFieldId === fv.id_form_field;

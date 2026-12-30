@@ -49,6 +49,10 @@ export function formLabels(process: string): { subject: string; description: str
     : { subject: 'Asunto', description: 'Descripción Detallada' };
 }
 
+/** Answers that the pages list as data of the request: not the signature, nor a table that has its own card. */
+export const isListedAnswer = (answer: { field_type?: string | null; config_json?: string | null }) =>
+  answer.field_type !== ORION_SIGNATURE_FIELD_TYPE && filledAtTask(answer.config_json) === null;
+
 /** Fields that apply to the answers so far. Only the lists decide on other fields and documents. */
 export function visibleFieldsOf(fields: FormField[], values: FieldValues): { visibleFields: FormField[]; selectedOptionIds: Set<number> } {
   const selectedOptionIds = new Set<number>();

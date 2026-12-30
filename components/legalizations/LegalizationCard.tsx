@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Badge, Button, Card, Collapse, Group, List, Loader, Text } from '@mantine/core';
+import { Alert, Badge, Button, Card, Group, List, Loader, Text } from '@mantine/core';
 import { IconAlertTriangle, IconFileInvoice, IconPencil, IconSparkles } from '@tabler/icons-react';
 import TableFieldInput from '../../app/(hub)/process/request-general/create-request/TableFieldInput';
 import { brandName } from '../../lib/brand/config';
@@ -17,13 +17,12 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 /**
  * Legalization of a payment request: the agent that reads the invoices, what it had doubts about, the suppliers that
- * SAP does not have and the draft. It shows nothing in other requests, nor before the authorization.
+ * SAP does not have, the draft and always the complete table. It shows nothing in other requests, nor before the authorization.
  */
 export default function LegalizationCard({ requestId, phone = false }: { requestId: number; phone?: boolean }) {
   const [view, setView] = useState<LegalizationView | null>(null);
   const [working, setWorking] = useState(false);
   const [failure, setFailure] = useState('');
-  const [open, setOpen] = useState(false);
   /** Rows being corrected by hand. */
   const [editing, setEditing] = useState<TableRow[] | null>(null);
   const reader = view?.reader ?? null;
@@ -131,17 +130,16 @@ export default function LegalizationCard({ requestId, phone = false }: { request
           </Group>
         </div>
       )}
-      {!editing && (rows.length > 0 || mayAct) && (
+      {!editing && rows.length > 0 && (
+        <div style={{ marginTop: 12 }}><TableFieldView label='Tabla Legalizaciones' columns={columns} rows={rows} /></div>
+      )}
+      {mayAct && (
         <Group mt='sm' gap='xs'>
-          {mayAct && rows.length > 0 && <Button loading={working} onClick={() => void send()}>Crear borrador</Button>}
-          {mayAct && rows.length > 0 && <Button variant='default' disabled={working} leftSection={<IconPencil size={16} />} onClick={() => setEditing(rows)}>Corregir</Button>}
-          {mayAct && <Button variant={rows.length ? 'default' : 'filled'} loading={working && !rows.length} disabled={working} leftSection={<IconSparkles size={16} />} onClick={() => void send({ read: true })}>{rows.length ? 'Leer de nuevo' : 'Leer facturas'}</Button>}
-          {rows.length > 0 && <Button variant='subtle' onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Ocultar facturas' : `Ver ${plural(rows.length, 'fila', 'filas')}`}</Button>}
+          {rows.length > 0 && <Button loading={working} onClick={() => void send()}>Crear borrador</Button>}
+          {rows.length > 0 && <Button variant='default' disabled={working} leftSection={<IconPencil size={16} />} onClick={() => setEditing(rows)}>Corregir</Button>}
+          <Button variant={rows.length ? 'default' : 'filled'} loading={working && !rows.length} disabled={working} leftSection={<IconSparkles size={16} />} onClick={() => void send({ read: true })}>{rows.length ? 'Leer de nuevo' : 'Leer facturas'}</Button>
         </Group>
       )}
-      <Collapse in={open && !editing}>
-        <div style={{ marginTop: 12 }}><TableFieldView label='Tabla Legalizaciones' columns={columns} rows={rows} /></div>
-      </Collapse>
       {failure && <Text mt='xs' size='sm' c='red' role='alert'>{failure}</Text>}
     </Card>
   );

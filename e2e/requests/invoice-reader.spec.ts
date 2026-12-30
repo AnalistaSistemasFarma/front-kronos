@@ -5,9 +5,9 @@ import { openForm } from './form-mock';
 
 /** Legalization of a payment request, read by an agent in its own task. Invented data: neither SAP nor an agent is called. */
 const VIEWPORTS = [['phone', { width: 390, height: 844 }], ['computer', { width: 1440, height: 900 }]] as const;
-const COLUMNS = [['Fecha', 'date'], ['NIT', 'text'], ['Nombre del Tercero', 'text'], ['Concepto', 'text'], ['Valor', 'money'], ['Número de Factura', 'text']]
+const COLUMNS = [['Fecha Factura', 'date'], ['NIT', 'text'], ['Nombre del Tercero', 'text'], ['Concepto', 'text'], ['Valor', 'money'], ['Número de Factura', 'text'], ['Base', 'money'], ['Impuesto', 'text'], ['Valor Impuesto', 'money'], ['Centro de Costo', 'text'], ['Observación', 'text']]
   .map(([label, type], i) => ({ key: `col_${i + 1}`, label, type, required: false }));
-const ROWS = [{ col_1: '2026-12-07', col_2: '900300400', col_3: 'CAFE DEMO', col_4: 'ALIMENTACION', col_5: 11900, col_6: 'CEM-1641' }];
+const ROWS = [{ col_1: '2026-12-07', col_2: '900300400', col_3: 'CAFE DEMO', col_4: 'ALIMENTACION', col_5: 11900, col_6: 'CEM-1641', col_7: 10000, col_8: 'IVA 19 %', col_9: 1900, col_10: '8000', col_11: 'Refrigerio de la visita al cliente' }];
 const EMPTY = { applies: true, canCreate: true, reader: null as string | null, columns: COLUMNS, rows: [] as object[], invoicesTotal: 0, amount: 11900, draft: null as object | null, problems: [] as string[], suppliers: [] as object[], warnings: [] as string[] };
 const READ = { ...EMPTY, rows: ROWS, invoicesTotal: 11900 };
 const DRAFT = { number: 794, state: 'Borrador', journal: '', total: 11900, lines: 1, complete: true };
@@ -42,8 +42,19 @@ for (const [name, viewport] of VIEWPORTS) {
       await expect(card.getByRole('button', { name: /Leer|Corregir|Crear/ })).toHaveCount(0);
       await card.scrollIntoViewIfNeeded();
       await shotDetail(page, `agent-draft-${name}`);
-      await card.getByRole('button', { name: 'Ver 1 fila' }).click();
+      // The complete table is there without asking for it.
       await expect(card.getByRole('cell', { name: 'CAFE DEMO' })).toBeVisible();
+      for (const { label } of COLUMNS) await expect(card.locator('thead th').filter({ hasText: label }).first()).toBeAttached();
+      const first = card.locator('thead th').first();
+      await first.scrollIntoViewIfNeeded();
+      const before = (await first.boundingBox())!.width;
+      const edge = (await first.getByRole('separator').boundingBox())!;
+      await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(edge.x + edge.width / 2 + 90, edge.y + edge.height / 2, { steps: 5 });
+      await page.mouse.up();
+      expect((await first.boundingBox())!.width).toBeGreaterThan(before + 70);
+      await shotDetail(page, `agent-table-${name}`);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     });
 
