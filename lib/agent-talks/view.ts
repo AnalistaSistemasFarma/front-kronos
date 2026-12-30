@@ -293,6 +293,7 @@ export function exchangeReason(e: Exchange, timeoutSeconds: number): string | nu
     'no-operator': `${e.toName} no tiene un responsable que pueda autorizar.`,
     'operator-no': `El responsable de ${e.toName} decidió no compartir.`,
     limit: `${e.fromName} llegó a su límite de preguntas.`,
+    stopped: `${e.toName} está apagado. La pregunta no se entregó.`,
     error: `${e.toName} no pudo terminar la respuesta.`,
     'card-expired': `El responsable de ${e.toName} no decidió a tiempo. La pregunta se cerró sin respuesta.`,
     'not-connected': `${e.toName} todavía no está conectado a esta función.`,

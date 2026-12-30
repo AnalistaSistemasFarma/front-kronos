@@ -79,7 +79,7 @@ export async function lateFor(agent: ChatAgentIdentity, settings: TalkSettings):
 }
 
 /** Codes that the agent that answers can give. The other ones belong to the server. */
-const REFUSALS = ['person', 'personal-data', 'topic', 'limit'];
+const REFUSALS = ['person', 'personal-data', 'topic', 'limit', 'stopped'];
 
 export function outcomeOf(body: Record<string, unknown> | null): Outcome {
   if (typeof body?.answer === 'string' && body.answer.trim()) {
