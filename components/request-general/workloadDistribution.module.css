@@ -85,6 +85,7 @@
 .memberPercent {
   font-size: 16px;
   font-weight: 700;
+  font-family: var(--font-amount, inherit);
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;

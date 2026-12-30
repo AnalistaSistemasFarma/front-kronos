@@ -145,6 +145,7 @@
 
 .listValue {
   font-weight: 700;
+  font-family: var(--font-amount, inherit);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -278,6 +279,7 @@
 .mobileBig {
   font-size: 22px;
   font-weight: 800;
+  font-family: var(--font-amount, inherit);
   font-variant-numeric: tabular-nums;
 }
 
@@ -297,6 +299,7 @@
   background: var(--pn-fill);
   color: var(--pn-text);
   font-size: 13px;
+  font-family: var(--font-amount, inherit);
   font-variant-numeric: tabular-nums;
 }
 

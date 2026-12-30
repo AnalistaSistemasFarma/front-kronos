@@ -1,0 +1,80 @@
+/*
+ * Weights of the interface font (2026-12-30).
+ *
+ * Active only while <html> has `data-fw` (lib/theme/fontPaint.ts): a person with the default font
+ * and the Normal weight sees exactly the same page as before. Loaded right after Mantine's
+ * stylesheet with the same specificity as a component class, so it wins over Mantine, and the
+ * modules of each screen and the `fw` prop still win over it.
+ */
+
+html[data-fw] {
+  /* Never fake a bold or a light: use the nearest weight the font really has. */
+  font-synthesis-weight: none;
+}
+
+html[data-fw] body {
+  font-weight: var(--fw-body);
+}
+
+:where(html[data-fw]) .mantine-Text-root:where(:not([data-inherit])),
+:where(html[data-fw]) .mantine-Modal-title,
+:where(html[data-fw]) .mantine-Accordion-label {
+  font-weight: var(--fw-body);
+}
+
+:where(html[data-fw]) .mantine-Text-root:where([data-size='xs']:not([data-inherit])),
+:where(html[data-fw]) .mantine-Input-description,
+:where(html[data-fw]) .mantine-Input-error {
+  font-weight: var(--fw-small);
+}
+
+/* Mantine 500 */
+:where(html[data-fw]) .mantine-Input-label,
+:where(html[data-fw]) .mantine-InputWrapper-label,
+:where(html[data-fw]) .mantine-Combobox-groupLabel,
+:where(html[data-fw]) .mantine-Menu-label,
+:where(html[data-fw]) .mantine-Notification-title,
+:where(html[data-fw]) .mantine-SegmentedControl-label,
+:where(html[data-fw]) .mantine-Stepper-stepLabel,
+:where(html[data-fw]) .mantine-Timeline-itemTitle {
+  font-weight: max(500, var(--fw-body));
+}
+
+/* Mantine 600 */
+:where(html[data-fw]) .mantine-Button-root,
+:where(html[data-fw]) .mantine-Button-groupSection,
+:where(html[data-fw]) .mantine-ActionIcon-groupSection,
+:where(html[data-fw]) .mantine-Switch-track {
+  font-weight: var(--fw-strong);
+}
+
+/* Mantine 700 */
+:where(html[data-fw]) .mantine-Alert-title,
+:where(html[data-fw]) .mantine-Avatar-placeholder,
+:where(html[data-fw]) .mantine-Badge-root,
+:where(html[data-fw]) .mantine-Kbd-root,
+:where(html[data-fw]) .mantine-Progress-label,
+:where(html[data-fw]) .mantine-Stepper-stepIcon,
+:where(html[data-fw]) .mantine-Table-th {
+  font-weight: var(--fw-title);
+}
+
+/* Code keeps its own font and weight. */
+html[data-fw] :is(pre, code, kbd, samp) {
+  font-weight: 400;
+}
+
+/* Printed pages and the PDF made from the browser do not carry the personal font. */
+@media print {
+  html[data-fw] {
+    --fw-body: 400 !important;
+    --fw-small: 400 !important;
+    --fw-strong: 600 !important;
+    --fw-title: 700 !important;
+    --font-amount: initial !important;
+  }
+
+  html[data-font='google'] {
+    --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+  }
+}

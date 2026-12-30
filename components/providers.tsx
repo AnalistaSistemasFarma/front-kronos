@@ -10,6 +10,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import {
@@ -48,10 +49,10 @@ import { runThemeTransition } from '../lib/theme/motion';
 import {
   DEFAULT_FONT_KEY,
   FONT_STORAGE_KEY,
-  applyFontToDocument,
   isValidFontKey,
   readStoredFont,
 } from '../lib/theme/fonts';
+import { PERSONAL_FONT_PATHS, prepareFont, showFont, storePaint, type FontDetails } from '../lib/theme/fontPaint';
 
 interface ThemeContextType {
   theme: AppTheme;
@@ -65,7 +66,11 @@ interface ThemeContextType {
   /** Clave de la tipografía activa */
   font: string;
   /** Cambia la tipografía activa */
-  setFont: (key: string) => void;
+  /**
+   * Loads a font and then applies it. Rejects, and keeps the current one, when it cannot be
+   * loaded. Returns null when a later choice replaced this one.
+   */
+  setFont: (key: string) => Promise<FontDetails | null>;
 }
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
@@ -90,6 +95,9 @@ function ThemeProvider({ children }: { children: ReactNode }) {
   const visualPalette = isLanding ? DEFAULT_PALETTE_KEY : palette;
   // La portada es pública y no debe heredar preferencias de nadie.
   const visualFont = isLanding ? DEFAULT_FONT_KEY : font;
+  // Google families and weights are personal: public pages keep the fonts they always had.
+  const personalFont = PERSONAL_FONT_PATHS.test(pathname ?? '');
+  const fontTurn = useRef(0);
 
   // Estado inicial desde localStorage (antes de que llegue la sesión)
   useEffect(() => {
@@ -147,8 +155,8 @@ function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!mounted) return;
     localStorage.setItem(FONT_STORAGE_KEY, font);
-    applyFontToDocument(visualFont);
-  }, [font, visualFont, mounted]);
+    return showFont(visualFont, personalFont);
+  }, [font, visualFont, personalFont, mounted]);
 
   /**
    * Persiste claro/oscuro en el perfil para que no se pierda al navegar. Sin update(): pone la
@@ -184,8 +192,13 @@ function ThemeProvider({ children }: { children: ReactNode }) {
   const setPalette = (key: string) => {
     if (isValidPaletteKey(key)) setPaletteState(key);
   };
-  const setFont = (key: string) => {
-    if (isValidFontKey(key)) setFontState(key);
+  const setFont = async (key: string) => {
+    const turn = ++fontTurn.current;
+    const details = await prepareFont(key);
+    if (turn !== fontTurn.current) return null;
+    storePaint(details.paint);
+    setFontState(key);
+    return details;
   };
 
   const primaryColor = resolvePrimaryColor(visualPalette);

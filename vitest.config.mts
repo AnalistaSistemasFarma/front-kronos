@@ -70,6 +70,8 @@ export default defineConfig({
       // `app/api/profile/**`: saving the account keeps the photo; `app/api/chat/access/**`: personal assistant (2026-12-26).
       'app/api/profile/**/*.test.ts',
       'app/api/chat/access/**/*.test.ts',
+      // `app/api/ui-fonts/**`: files of the interface fonts (session, closed list, cache headers, 2026-12-30).
+      'app/api/ui-fonts/**/*.test.ts',
       'components/sgc/**/*.test.ts',
       // Medidor del consumo de Anthropic en Proyectos (render del marcado, 2026-10-22).
       'components/proyectos/**/*.test.ts',

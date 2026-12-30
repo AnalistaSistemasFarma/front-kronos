@@ -38,7 +38,7 @@ export default function CompanyLogo({ name, height = 30 }: { name?: string | nul
     return (
       <Group gap={4} wrap="nowrap">
         <IconBuilding size={14} className="text-gray-400" />
-        <Text size="sm" fw={500}>
+        <Text size="sm" fw='max(500, var(--fw-body, 400))'>
           {label}
         </Text>
       </Group>
