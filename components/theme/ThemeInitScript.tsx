@@ -9,7 +9,15 @@ import {
 } from '../../lib/theme/palettes';
 import { instanceBrand } from '../../lib/brand/config';
 import { darkTokens, lightTokens } from '../../lib/theme/tokens';
-import { FONT_STACKS, FONT_STORAGE_KEY } from '../../lib/theme/fonts';
+import { FONT_STACKS, FONT_STORAGE_KEY, SYSTEM_STACK } from '../../lib/theme/fonts';
+import {
+  FONT_FILES_VERSION,
+  FONT_PAINT_STORAGE_KEY,
+  PERSONAL_FONT_PATHS,
+  WEIGHT_VARIABLES,
+  type FontPaint,
+} from '../../lib/theme/fontPaint';
+import { FONT_KEY_PATTERN } from '../../lib/theme/fontWeights';
 import {
   CHAT_RAIL_EXPANDIDA_KEY,
   CHAT_RAIL_RESERVA_CLASS,
@@ -17,7 +25,11 @@ import {
   CHAT_RAIL_RESERVA_KEY,
 } from '../../lib/chat/rail';
 
-export function buildInitScript(): string {
+/**
+ * `serverPaint`: font of the signed-in person when it is a Google family. It covers the first visit
+ * on a new device; afterwards the measured copy in localStorage is used.
+ */
+export function buildInitScript(serverPaint: FontPaint | null = null): string {
   const light = JSON.stringify(lightTokens);
   const dark = JSON.stringify(darkTokens);
   const paletteKeys = JSON.stringify(Array.from(PALETTE_KEY_SET));
@@ -100,8 +112,31 @@ if(pa){
   for(var m in pmap){if(pmap[m])r.style.setProperty(m,pmap[m]);}
 }
 var FS=${fontStacks};
-var fk=localStorage.getItem('${FONT_STORAGE_KEY}');
-if(typeof fk==='string'&&Object.prototype.hasOwnProperty.call(FS,fk)){r.style.setProperty('--font-sans',FS[fk]);r.setAttribute('data-font',fk);}
+var sp=${JSON.stringify(serverPaint).replace(/</g, '\\u003c')};
+var fk=sp?sp.key:localStorage.getItem('${FONT_STORAGE_KEY}');
+var fm=typeof fk==='string'?${String(FONT_KEY_PATTERN)}.exec(fk):null;
+if(fm&&fm[1]&&Object.prototype.hasOwnProperty.call(FS,fm[1])){r.style.setProperty('--font-sans',FS[fm[1]]);r.setAttribute('data-font',fm[1]);}
+// Google families and weights: only inside the application, and only values with the expected shape.
+if(fm&&(fm[2]||fm[3])&&${String(PERSONAL_FONT_PATHS)}.test(location.pathname)){
+  var fp=null;
+  try{fp=JSON.parse(localStorage.getItem('${FONT_PAINT_STORAGE_KEY}')||'null');}catch(e){}
+  if(!fp||fp.key!==fk)fp=sp;
+  var fw=fp&&fp.weights,ok=!!fw&&fw.length===4;
+  for(var wi=0;ok&&wi<4;wi++)ok=/^[3-9]00$/.test(String(fw[wi]));
+  if(ok&&fm[2]){
+    ok=fp.family===fm[2]&&/^(sans-serif|serif|monospace|cursive)$/.test(fp.generic)&&fp.faces.length>0;
+    for(var fi=0;ok&&fi<fp.faces.length;fi++)ok=/^(variable|[3-9]00)$/.test(fp.faces[fi][0])&&/^[3-9]00( [3-9]00)?$/.test(fp.faces[fi][1]);
+    if(ok){
+      var addFace=function(id,css){var st=document.createElement('style');st.setAttribute('data-ui-font',fm[2]+'/'+id);st.textContent=css;document.head.appendChild(st);};
+      fp.faces.forEach(function(f){addFace(f[0],'@font-face{font-family:"'+fm[2]+'";src:url("/api/ui-fonts/'+encodeURIComponent(fm[2])+'/'+f[0]+'?v=${FONT_FILES_VERSION}") format("woff2");font-weight:'+f[1]+';font-display:swap}');});
+      if(typeof fp.fallbackSize==='number')addFace('fallback','@font-face{font-family:"'+fm[2]+' fallback";src:local("Arial");size-adjust:'+fp.fallbackSize+'%}');
+      r.style.setProperty('--font-sans','"'+fm[2]+'", "'+fm[2]+' fallback", '+(fp.generic==='sans-serif'?'':fp.generic+', ')+'${SYSTEM_STACK}');
+      r.setAttribute('data-font','google');
+      if(fp.equalDigits===false)r.style.setProperty('--font-amount','${SYSTEM_STACK}');
+    }
+  }
+  if(ok){${JSON.stringify(WEIGHT_VARIABLES)}.forEach(function(n,i){r.style.setProperty(n,String(fw[i]));});r.setAttribute('data-fw',String(fw[0]));}
+}
 if(/^\\/(dashboard|process|profile)(\\/|$)/.test(location.pathname)&&localStorage.getItem('${CHAT_RAIL_RESERVA_KEY}')==='1'&&window.matchMedia('(min-width: 769px)').matches){r.classList.add('${CHAT_RAIL_RESERVA_CLASS}');if(localStorage.getItem('${CHAT_RAIL_EXPANDIDA_KEY}')==='1')r.classList.add('${CHAT_RAIL_RESERVA_EXPANDIDA_CLASS}');}
 }
 }catch(e){}
@@ -109,6 +144,6 @@ if(/^\\/(dashboard|process|profile)(\\/|$)/.test(location.pathname)&&localStorag
 }
 
 /** Aplica el tema guardado antes de hidratar React */
-export function ThemeInitScript() {
-  return <script dangerouslySetInnerHTML={{ __html: buildInitScript() }} />;
+export function ThemeInitScript({ fontPaint = null }: { fontPaint?: FontPaint | null }) {
+  return <script dangerouslySetInnerHTML={{ __html: buildInitScript(fontPaint) }} />;
 }

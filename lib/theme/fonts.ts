@@ -22,6 +22,7 @@
  * lib/theme/mantineTheme.ts, que la lee con `var()`).
  */
 import { brandText, instanceBrand } from '../brand/config';
+import { parseFontKey } from './fontWeights';
 
 export interface FontOption {
   /** Clave estable que se persiste en el perfil y en localStorage */
@@ -37,7 +38,7 @@ export interface FontOption {
 }
 
 /** Respaldo del sistema que va detrás de cualquier fuente web */
-const SYSTEM_STACK = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+export const SYSTEM_STACK = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 
 export const FONTS: FontOption[] = [
   {
@@ -107,8 +108,14 @@ export const FONT_STACKS: Record<string, string> = Object.fromEntries(
   FONTS.map((f) => [f.key, f.stack]),
 );
 
+/**
+ * A built-in key or `google:<Family>`, with an optional weight (`@300`, `@500`, `@600`). Only the
+ * shape of a Google family is checked here; the server also checks that it is in the allow list
+ * (`isAllowedFontKey` in ./fontCatalog.ts).
+ */
 export function isValidFontKey(key: unknown): key is string {
-  return typeof key === 'string' && FONT_KEY_SET.has(key);
+  const parsed = parseFontKey(key);
+  return parsed !== null && (parsed.family !== null || FONT_KEY_SET.has(parsed.base));
 }
 
 /** Resuelve una clave a su cadena CSS, con respaldo al default */

@@ -31,7 +31,7 @@ export default function LiveClock() {
   return (
     <Group gap={6} wrap="nowrap" aria-live="off" title="Hora actual (Bogotá)">
       <IconClock size={20} style={{ color: 'var(--mantine-color-dimmed)' }} />
-      <Text fw={600} size="lg" style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+      <Text fw={600} size="lg" style={{ fontFamily: 'var(--font-amount, inherit)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
         {TIME_FORMAT.format(now)}
       </Text>
     </Group>

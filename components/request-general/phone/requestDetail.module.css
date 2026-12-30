@@ -203,6 +203,7 @@
 
 .fact[data-amount] dd {
   font-size: 1.25rem;
+  font-family: var(--font-amount, inherit);
   font-variant-numeric: tabular-nums;
   font-weight: 700;
 }

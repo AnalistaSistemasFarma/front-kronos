@@ -946,7 +946,7 @@ function PaymentSchedulingBoard() {
                 </Group>
             </Table.Td>
             <Table.Td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                <Text size='sm' fw={600} style={{ fontVariantNumeric: 'tabular-nums' }}>
+                <Text size='sm' fw={600} style={{ fontFamily: 'var(--font-amount, inherit)', fontVariantNumeric: 'tabular-nums' }}>
                     {formatCurrency(req.valor_pagar)}
                 </Text>
             </Table.Td>
@@ -1091,7 +1091,7 @@ function PaymentSchedulingBoard() {
                 <Text size='xs' c='dimmed' fw={600} tt='uppercase'>
                     Valor a pagar
                 </Text>
-                <Text size='sm' fw={700} style={{ fontVariantNumeric: 'tabular-nums' }}>
+                <Text size='sm' fw={700} style={{ fontFamily: 'var(--font-amount, inherit)', fontVariantNumeric: 'tabular-nums' }}>
                     {formatCurrency(req.valor_pagar)}
                 </Text>
             </Group>

@@ -26,7 +26,7 @@
 
 .title {
   font-size: 1rem;
-  font-weight: 500;
+  font-weight: max(500, var(--fw-body, 400));
   overflow-wrap: anywhere;
 }
 
@@ -45,7 +45,7 @@
 .row[data-error] .hint,
 .error {
   color: var(--mantine-color-error);
-  font-weight: 500;
+  font-weight: max(500, var(--fw-body, 400));
 }
 
 .error {
@@ -64,7 +64,7 @@
   color: var(--phone-accent, var(--mantine-primary-color-filled));
   cursor: pointer;
   font-size: 0.9375rem;
-  font-weight: 600;
+  font-weight: var(--fw-strong, 600);
 }
 
 .remove {

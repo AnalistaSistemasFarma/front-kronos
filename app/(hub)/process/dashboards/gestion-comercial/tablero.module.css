@@ -78,7 +78,7 @@
 .t tbody tr:nth-child(odd) td { background: var(--mantine-color-default-hover); }
 .t tbody tr:hover td { background: var(--mantine-color-blue-light); }
 .t tfoot td { font-weight: 700; position: sticky; bottom: 0; background: var(--mantine-color-body); border-top: 1px solid var(--mantine-color-default-border); }
-.r { text-align: right !important; font-variant-numeric: tabular-nums; }
+.r { text-align: right !important; font-family: var(--font-amount, inherit); font-variant-numeric: tabular-nums; }
 .lnk { appearance: none; border: 0; background: none; padding: 0; font: inherit; color: var(--mantine-color-anchor); cursor: pointer; text-align: left; }
 .lnk:hover { text-decoration: underline; }
 .sortable { cursor: pointer; }
