@@ -15,7 +15,7 @@
  *      1 empresa   -> esa.
  *      >1          -> devuelve la lista para que el agente pregunte; solo se
  *                     acepta un companyId de ESA lista.
- *    GSS nunca es candidata.
+ *    GSS follows the same rules as any other company (2026-12-30; it was excluded before).
  *  - El proceso es el de la empresa: el proceso activo con nombre
  *    IA_ACCESS_PROCESS_NAME habilitado para la empresa (prod: UNIDOSSIS 249,
  *    OLP el duplicado). Se resuelve por nombre porque los ids difieren entre
@@ -41,8 +41,6 @@ export const IA_ACCESS_TOOL = 'kronos_request_ia_access';
 export const IA_ACCESS_PROCESS_NAME =
   process.env.MCP_IA_ACCESS_PROCESS_NAME?.trim() || 'Solicitud de conectores para agentes IA';
 export const IA_ACCESS_DAILY_LIMIT = 3;
-/** Empresa que nunca es candidata (comparación por nombre: el id difiere por entorno). */
-const EXCLUDED_COMPANY_NAMES = new Set(['GSS']);
 
 interface Ctx {
   scope: AuthScope;
@@ -199,9 +197,7 @@ export async function requestIaAccess(
     INNER JOIN agent_company ac ON ac.id_company = cu.id_company AND ac.id_agent = ${agent.id_agent}
     WHERE cu.id_user = ${user.id} AND suc.id_subprocess = ${agent.id_subprocess}
   `);
-  let candidates = grants
-    .map((g) => ({ id_company: Number(g.id_company), company: String(g.company ?? '').trim() }))
-    .filter((g) => !EXCLUDED_COMPANY_NAMES.has(g.company.toUpperCase()));
+  let candidates = grants.map((g) => ({ id_company: Number(g.id_company), company: String(g.company ?? '').trim() }));
   if (!scope.allCompanies) {
     const allowed = new Set(scope.companyIds);
     candidates = candidates.filter((g) => allowed.has(g.id_company));
