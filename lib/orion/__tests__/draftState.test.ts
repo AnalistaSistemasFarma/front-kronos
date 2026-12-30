@@ -7,6 +7,7 @@ import {
   applyDraftInternalDecision,
   applyDraftMarkAsCorrection,
   applyDraftNewVersion,
+  applyDraftResendInternal,
   applyDraftReviewerInvite,
   applyDraftSendClient,
   applyDraftSelfApproval,
@@ -199,23 +200,25 @@ describe('preparación Word: validación interna', () => {
     expect(dos.internalReview?.status).toBe('APROBADO');
   });
 
-  it('sin doble validación: subir la corrección deja el Word validado y Ana conserva su aprobación', () => {
+  it('after a correction only whoever asked for it reviews again; Ana keeps her approval', () => {
     const aprobado = applyDraftInternalDecision(enValidacion(), { actor: ana, decision: 'approve', baseVersion: 'v0.1' });
     const respondieron = applyDraftInternalDecision(aprobado, { actor: beto, decision: 'return', comment: 'Fecha' });
     const v2 = applyDraftNewVersion(respondieron, { actor: elaborador, version: version('b') });
     expect(v2.versionLabel).toBe('v0.2');
-    expect(v2.status).toBe('VALIDADO_INTERNO');
-    expect(v2.internalReview).toMatchObject({ status: 'APROBADO', versionLabel: 'v0.2' });
-    expect(v2.internalReview?.approvals.map((a) => [a.email, a.decision, a.approvedVersion, a.autoApprovedIn ?? null])).toEqual([
+    // Uploading the corrected version validates nothing.
+    expect(v2.status).toBe('EN_VALIDACION_INTERNA');
+    expect(draftReviewPhase(v2)).toBe('correccion');
+    const enviado = applyDraftResendInternal(v2, { actor: elaborador });
+    expect(pendingDraftValidators(enviado).map((a) => a.email)).toEqual(['beto@x.com']);
+    expect(enviado.internalReview?.approvals.map((a) => [a.email, a.decision, a.approvedVersion ?? null, a.correctedIn ?? null])).toEqual([
       ['ana@x.com', 'APROBADO', 'v0.1', null],
-      ['beto@x.com', 'APROBADO', 'v0.2', 'v0.2'],
+      ['beto@x.com', 'PENDIENTE', null, 'v0.2'],
     ]);
-    // Lo que pidió Beto queda como historial ("Había pedido").
-    expect(v2.internalReview?.approvals.find((a) => a.email === 'beto@x.com')?.comment).toBe('Fecha');
-    expect(pendingDraftValidators(v2)).toHaveLength(0);
-    // Nadie decide otra vez y el PDF hereda la validación de la versión corregida.
-    expect(() => applyDraftInternalDecision(v2, { actor: beto, decision: 'approve' })).toThrow(/Ya aprobó/);
-    expect(pdfReviewFromDraft(v2)).toMatchObject({ status: 'APROBADO', sourceVersionLabel: 'v0.2' });
+    // Ana does not decide again; Beto approves and then it is validated.
+    expect(() => applyDraftInternalDecision(enviado, { actor: ana, decision: 'approve' })).toThrow(/Ya aprobó/);
+    const validado = applyDraftInternalDecision(enviado, { actor: beto, decision: 'approve', baseVersion: 'v0.2' });
+    expect(validado.status).toBe('VALIDADO_INTERNO');
+    expect(pdfReviewFromDraft(validado)).toMatchObject({ status: 'APROBADO', sourceVersionLabel: 'v0.2' });
   });
 
   it('ya validado, una versión nueva arrastra la validación', () => {
@@ -248,9 +251,9 @@ describe('preparación Word: validación interna', () => {
     expect(() => applyDraftInternalDecision(betoAprueba, { actor: ana, decision: 'approve' })).toThrow(/Ya pidió corrección/);
   });
 
-  it('la corrección se sube cuando todos respondieron; al subirla queda validado (sin reenviar)', () => {
+  it('the correction is uploaded when everyone answered, sent, and approved by whoever asked for it', () => {
     let s = applyDraftInternalDecision(enValidacion(), { actor: ana, decision: 'return', comment: 'Cambiar fecha' });
-    // Beto aún revisa: no se sube todavía.
+    // Beto is still reviewing: not yet.
     expect(() => applyDraftNewVersion(s, { actor: elaborador, version: version('e') })).toThrow(/Espere a que todos/);
     s = applyDraftInternalDecision(s, { actor: beto, decision: 'approve' });
     expect(draftReviewPhase(s)).toBe('correccion');
@@ -259,16 +262,21 @@ describe('preparación Word: validación interna', () => {
     expect(antes).toMatchObject({ canUpload: true, canMarkFixed: false, canResendInternal: false });
 
     const v2 = applyDraftNewVersion(s, { actor: elaborador, version: version('f') });
-    expect(v2.status).toBe('VALIDADO_INTERNO');
-    expect(draftReviewPhase(v2)).toBeNull();
-    expect(v2.internalReview?.approvals.map((a) => [a.email, a.decision, a.correctedIn ?? null])).toEqual([
-      ['ana@x.com', 'APROBADO', 'v0.2'],
+    expect(v2.status).toBe('EN_VALIDACION_INTERNA');
+    expect(draftReviewPhase(v2)).toBe('correccion');
+    const despues = resolveDraftPermissions({ state: v2, actorEmail: 'ela@x.com', isElaborator: true });
+    expect(despues).toMatchObject({ canResendInternal: true, canSendClient: false, canConvertPdf: false });
+
+    const enviado = applyDraftResendInternal(v2, { actor: elaborador });
+    expect(draftReviewPhase(enviado)).toBe('revision');
+    expect(enviado.internalReview?.approvals.map((a) => [a.email, a.decision, a.correctedIn ?? null])).toEqual([
+      ['ana@x.com', 'PENDIENTE', 'v0.2'],
       ['beto@x.com', 'APROBADO', null],
     ]);
-    const despues = resolveDraftPermissions({ state: v2, actorEmail: 'ela@x.com', isElaborator: true });
-    expect(despues).toMatchObject({ canMarkFixed: false, canResendInternal: false, canSendClient: true, canConvertPdf: true });
-    // Otra subida después sigue validada.
-    const v3 = applyDraftNewVersion(v2, { actor: elaborador, version: version('g'), baseVersion: 'v0.2' });
+    const validado = applyDraftInternalDecision(enviado, { actor: ana, decision: 'approve' });
+    expect(validado.status).toBe('VALIDADO_INTERNO');
+    // Another upload after that stays validated.
+    const v3 = applyDraftNewVersion(validado, { actor: elaborador, version: version('g'), baseVersion: 'v0.2' });
     expect(v3.status).toBe('VALIDADO_INTERNO');
     expect(v3.internalReview?.versionLabel).toBe('v0.3');
   });

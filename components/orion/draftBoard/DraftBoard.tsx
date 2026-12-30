@@ -536,7 +536,7 @@ export default function DraftBoard({ requestId, fileId }: { requestId: number; f
             }
         : phase === 'correccion'
           ? {
-              text: 'La preparadora está corrigiendo. Cuando suba la versión corregida, el documento queda validado: no tendrá que validarlo otra vez.',
+              text: 'La preparadora está corrigiendo. Usted ya aprobó: no tendrá que validarlo otra vez. La versión corregida la revisa quien pidió la corrección.',
             }
           : null
       : permissions.canSubmitInternal
@@ -558,7 +558,7 @@ export default function DraftBoard({ requestId, fileId }: { requestId: number; f
               ? {
                   text: `Paso 2 de 2: ya subió la ${draft.versionLabel}. En cada marca use "Ya la corregí" o respóndala${
                     openMarksToFix > 0 ? ` (faltan ${openMarksToFix})` : ''
-                  } y envíe la corrección. Todos los validadores la revisan otra vez.`,
+                  } y envíe la corrección. La revisa solo quien pidió la corrección; quien ya aprobó conserva su aprobación.`,
                   action: {
                     label: 'Enviar corrección a los validadores',
                     icon: <IconSend size={14} />,
@@ -567,7 +567,7 @@ export default function DraftBoard({ requestId, fileId }: { requestId: number; f
                   },
                 }
               : {
-                  text: `Le toca corregir: descargue el Word con los comentarios, corríjalo y súbalo abajo. Al subirlo, el documento queda validado (nadie tiene que validarlo otra vez). ${corrections
+                  text: `Le toca corregir: descargue el Word con los comentarios, corríjalo, súbalo abajo y envíe la corrección. Quien pidió la corrección la revisa y la aprueba. ${corrections
                     .map((a) => a.name || a.email)
                     .join(', ')} ${corrections.length === 1 ? 'pidió' : 'pidieron'} cambios.`,
                 }
@@ -1129,7 +1129,7 @@ export default function DraftBoard({ requestId, fileId }: { requestId: number; f
                         ? `Ya subió la ${draft.versionLabel}. Marque "Ya la corregí" o responda cada marca y envíela: los validadores reciben un solo aviso.`
                         : draft.status === 'VALIDADO_INTERNO'
                           ? 'Ya está validado: la versión que suba conserva la validación (nadie vuelve a revisar).'
-                          : 'Al subir, Kronos compara con la versión anterior y marca solas las correcciones aplicadas. Si estaba en corrección, el documento queda validado sin volver a revisar.'}
+                          : 'Al subir, Kronos compara con la versión anterior y marca solas las correcciones aplicadas. Si estaba en corrección, después envíela: la revisa quien pidió la corrección.'}
                   </Text>
                 </Stack>
               </Paper>
@@ -1225,7 +1225,7 @@ export default function DraftBoard({ requestId, fileId }: { requestId: number; f
         <Stack gap='sm'>
           <Text size='sm' c='dimmed'>
             Quedará en <b>Pidió corrección</b> y la preparadora recibirá su pedido; los demás validadores siguen revisando.
-            Cuando ella suba la subversión corregida, todos vuelven a revisarla.
+            Cuando ella envíe la subversión corregida, usted la revisa y la aprueba; quien ya aprobó no vuelve a revisar.
           </Text>
           <Textarea
             label='¿Qué debe corregirse? (obligatorio)'
@@ -1378,8 +1378,8 @@ export default function DraftBoard({ requestId, fileId }: { requestId: number; f
                 ))}
               </Stack>
               <Text size='xs' c='dimmed'>
-                Al subir la versión corregida, el documento queda validado: cuenta como el visto bueno de quienes
-                pidieron la corrección y nadie tiene que validarlo otra vez.
+                Subir la versión corregida no la valida: después envíe la corrección y la revisan y aprueban quienes
+                la pidieron. Quien ya aprobó no vuelve a validar.
               </Text>
             </Paper>
           ) : null}

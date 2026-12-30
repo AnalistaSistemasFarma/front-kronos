@@ -5,6 +5,7 @@ import { createAndSendNotifications } from '../notifications.js';
 import { fireAndForgetOrionDocumentEvent, isMissingTableError } from './documentEvents';
 import { getOrionDocumentFromBag, setOrionDocumentInBag } from './formValue';
 import {
+  approvalsForCorrectedVersion,
   autoApproveSubmitter,
   buildPendingApprovals,
   completedApprovals,
@@ -756,8 +757,10 @@ export async function decideOrionReview(
 }
 
 /**
- * PDF corregido tras una devolución (de un validador o de un firmante):
- * subversión nueva y la validación arranca desde el primer validador.
+ * Corrected PDF after a return (by a validator or a signer): new subversion. Since 2026-12-16
+ * the validators who already approved keep their approval; the validator who asked for the
+ * correction reviews the new subversion, then anyone who had not decided yet. Nothing is
+ * approved by uploading the correction (see approvalsForCorrectedVersion).
  */
 export async function resubmitOrionReview(
   pool: SqlPool,
@@ -803,16 +806,19 @@ export async function resubmitOrionReview(
   });
   // PDF de un Word validado: conserva esa aprobación (una sola validación, en el Word).
   const fromWord = current.review.source === 'word';
+  // Validators who already approved keep it; whoever asked for the correction reviews again.
+  const approvals = fromWord ? [] : approvalsForCorrectedVersion(current.review, validators, versionLabel);
+  const stillPending = approvals.some((a) => a.decision === 'PENDIENTE');
   const review: OrionReviewState = fromWord
     ? keepWordApprovalForNewVersion(current.review, versionLabel)
     : autoApproveSubmitter(
         {
-          status: 'EN_VALIDACION',
-          approvals: buildPendingApprovals(validators),
+          status: stillPending ? 'EN_VALIDACION' : 'APROBADO',
+          approvals,
           versionLabel,
           submittedAt: now,
           submittedBy: normalizeEmail(params.actor.email),
-          approvedAt: null,
+          approvedAt: stillPending ? null : now,
           returnReason: null,
           returnedBy: null,
           returnedAt: null,
@@ -860,6 +866,22 @@ export async function resubmitOrionReview(
     review,
     actor: params.actor,
   });
+  // Nobody left to review (the preparer removed whoever asked for the correction): approved now.
+  const selfApproved = review.approvals.some((a) => a.comment === SELF_REVIEW_COMMENT && a.decidedAt === now);
+  if (review.status === 'APROBADO' && !selfApproved) {
+    fireAndForgetOrionDocumentEvent(pool, {
+      requestId: params.requestId,
+      fileId: params.fileId,
+      orionDocumentId: null,
+      versionLabel,
+      eventType: 'APROBADO_PARA_FIRMA',
+      actorEmail: params.actor.email,
+      actorName: params.actor.name ?? null,
+      detail: completedApprovals(review)
+        .map((a) => a.name || a.email)
+        .join(', '),
+    });
+  }
 
   const ctx = await getRequestOrionContext(pool, params.requestId);
   await openReviewTask(pool, {

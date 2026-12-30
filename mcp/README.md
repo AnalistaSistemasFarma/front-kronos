@@ -396,3 +396,16 @@ in a person's direct chat with that agent (e.g. Paco telling Mauricio Duque he n
 - Context: when the person replies, the agent inbox prepends the agent-initiated message(s) to the reply body
   (`lib/chat/agent-initiated.ts`), so no bridge needs changes.
 - DDL: `prisma/manual/2026-11-24-chat-mensaje-iniciado-agente-{PRUEBAS,PROD,reversa}.sql`.
+
+## Requester-scoped reads (2026-12-16)
+
+Source: `src/requesterScope.ts`. Off by default; enabled per agent key.
+
+- **Mode per key**: `company` (default, current behavior), `requester` (reads on behalf of the author of the chat message: `conversation_id` + `message_id`, verified like `dashboard_*`), `system` (explicit maintenance key, keeps the company scope).
+  - File keys: field `readScope` in `MCP_API_KEYS`.
+  - Database keys: table `dbo.agent_read_scope` by agent code (reloaded every 60 s, no restart).
+  - `MCP_READ_SCOPE_DEFAULT` sets the default; `MCP_REQUESTER_SCOPE_ENABLED=false` turns everything back to `company`.
+- **Covered tools**: `kronos_list_requests`, `kronos_get_request`, `kronos_list_request_notes`, `kronos_list_request_tasks`, `kronos_list_attachments`, `kronos_get_attachment`, `kronos_get_request_fields`, `kronos_list_tickets`, `kronos_get_ticket`, `kronos_search`, `kronos_list_users` (no ID numbers or phones). Project tools already read on behalf of the turn person.
+- **Effective access** = key companies ∩ agent role scope (`dbo.agent_read_scope_process`; without rows, sensitive processes are excluded: pharmacovigilance, `dbo.sensitive_process_category`, payroll/HR/health name patterns) ∩ what the person sees in SynerLink (requester, task assignee, process/category manager, viewer/preparer, "Solicitudes Generales" board by company, pharmacovigilance subprocess; cases: technician roster or own/assigned cases; restricted flows: documents only for participants, never links).
+- Rejections are in Spanish and audited as `denied` with `onBehalfOf` (user id only).
+- SQL: `prisma/manual/2026-12-16-agent-read-scope-{TEST,PROD,rollback}.sql`.

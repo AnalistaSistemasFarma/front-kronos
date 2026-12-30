@@ -625,40 +625,12 @@ export async function uploadOrionDraftVersion(
       .join(' '),
     params.actor
   );
-  // Sin doble validación: subir la corrección deja el Word validado. Quien pidió la corrección
-  // recibe un aviso informativo (no una tarea): su "lo valido" quedó con esta versión.
-  const validatedByCorrection =
-    fresh.draft.status === 'EN_VALIDACION_INTERNA' && draft.status === 'VALIDADO_INTERNO';
-  if (validatedByCorrection) {
-    const autoApproved = (draft.internalReview?.approvals ?? []).filter(
-      (a) => a.autoApprovedIn === draft.versionLabel
-    );
-    await note(
-      pool,
-      params.requestId,
-      `Con la versión corregida ${draft.versionLabel}, ${draft.fileName} quedó validado: ${autoApproved
-        .map((a) => a.name || a.email)
-        .join(', ')} no ${autoApproved.length === 1 ? 'necesita' : 'necesitan'} validar otra vez.`,
-      params.actor
-    );
-    notifyOthers(
-      params.actor,
-      autoApproved.map((a) => a.email),
-      {
-        title: `Corrección subida: ${draft.fileName}`,
-        body: `Solicitud #${params.requestId} · ${actorDisplay(params.actor)} subió la versión corregida ${draft.versionLabel}. Su corrección quedó atendida y el documento quedó validado: no tiene que validarlo otra vez.`,
-        requestId: params.requestId,
-        fileId: params.fileId,
-      }
-    );
-  }
+  // A corrected version does not validate the Word (2026-12-16): the preparer sends it with
+  // «Enviar corrección» and whoever asked for the correction reviews it (resendOrionDraftInternal).
   await publishDraftEvent(pool, params.requestId, params.fileId, 'version_added', {
     versionLabel: draft.versionLabel,
     detected,
   });
-  if (validatedByCorrection) {
-    await publishDraftEvent(pool, params.requestId, params.fileId, 'status_changed', { status: draft.status });
-  }
   return draft;
 }
 
@@ -767,9 +739,9 @@ export async function submitOrionDraftInternal(
 }
 
 /**
- * "Enviar corrección a los validadores": la preparadora ya subió la versión corregida y atendió
- * las marcas. Todos los validadores vuelven a revisar esa versión; cada uno recibe UN aviso y
- * se le reactiva su misma tarea (una por persona y documento).
+ * "Enviar corrección a los validadores": the preparer uploaded the corrected version and handled
+ * the marks. Only the validators who asked for a correction review it (2026-12-16); each one gets
+ * ONE notice and the same task is reopened (one per person and document). Approvals stay.
  */
 export async function resendOrionDraftInternal(
   pool: SqlPool,
@@ -800,7 +772,7 @@ export async function resendOrionDraftInternal(
   await note(
     pool,
     params.requestId,
-    `${actorDisplay(params.actor)} envió la corrección de ${draft.fileName} (versión ${draft.versionLabel}) a los validadores.${selfApprovalNote(draft, params.actor)}`,
+    `${actorDisplay(params.actor)} envió la corrección de ${draft.fileName} (versión ${draft.versionLabel}) a quien pidió la corrección.${selfApprovalNote(draft, params.actor)}`,
     params.actor
   );
   const everyone = new Set<string>();
@@ -929,7 +901,7 @@ export async function decideOrionDraftInternal(
   // Respondió el último y alguno pidió cambios: empieza el turno de la preparadora.
   const correctionTurn = draftReviewPhase(draft) === 'correccion';
   const turnText = correctionTurn
-    ? ' Ya respondieron todos: suba la versión corregida y el documento queda validado (no se vuelve a validar).'
+    ? ' Ya respondieron todos: suba la versión corregida y envíela; solo quien pidió la corrección la revisa y la aprueba.'
     : '';
   await safeCloseReviewTasks(pool, {
     requestId: params.requestId,

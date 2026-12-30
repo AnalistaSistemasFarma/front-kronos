@@ -101,11 +101,15 @@ export type OrionReviewApproval = {
   approvedVersion?: string | null;
   /** Tablero Word: subversión sobre la que pidió corrección (decision DEVUELTO). */
   correctionVersion?: string | null;
-  /** Tablero Word: subversión en la que la preparadora resolvió su pedido (vuelve a revisar). */
+  /**
+   * Version where the preparer addressed this validator's correction request (Word board and PDF).
+   * This validator reviews that version again and is never auto-approved (2026-12-16).
+   */
   correctedIn?: string | null;
   /**
-   * Tablero Word: subversión corregida con la que su pedido de corrección quedó aprobado solo
-   * (sin volver a revisar). Al subir la corrección, el documento queda validado.
+   * Word board: version where this validator's EARLIER approval was carried over without a new
+   * review (e.g. the Word came back from the client). Since 2026-12-16 a correction request is
+   * never approved by uploading the corrected version: whoever asked for it reviews it.
    */
   autoApprovedIn?: string | null;
 };

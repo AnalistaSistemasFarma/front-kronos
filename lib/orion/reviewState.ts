@@ -132,7 +132,8 @@ export function autoApproveSubmitter(
   if (review.status !== 'EN_VALIDACION') return review;
   let changed = false;
   const approvals = review.approvals.map((a) => {
-    if (a.decision !== 'PENDIENTE' || !isSameUser(a, submitter)) return a;
+    // Whoever asked for the correction always reviews the corrected version (never auto-approved).
+    if (a.decision !== 'PENDIENTE' || a.correctedIn || !isSameUser(a, submitter)) return a;
     changed = true;
     return {
       ...a,
@@ -147,6 +148,34 @@ export function autoApproveSubmitter(
   return stillPending
     ? { ...review, approvals }
     : { ...review, approvals, status: 'APROBADO', approvedAt: at };
+}
+
+/**
+ * Corrected version after a return (2026-12-16, Juan Fonseca): validators who already approved
+ * keep their approval and do not review again; whoever asked for the correction reviews the new
+ * version (marked with `correctedIn`), and anyone who had not decided yet still has to. The order
+ * of the chosen validators stays, so the next turn is the first one still pending.
+ */
+export function approvalsForCorrectedVersion(
+  previous: OrionReviewState,
+  validators: OrionReviewValidator[],
+  versionLabel: string
+): OrionReviewApproval[] {
+  return buildPendingApprovals(validators).map((a) => {
+    const user = { userId: a.userId, email: a.email };
+    const approved = previous.approvals.find((p) => p.decision === 'APROBADO' && isSameUser(p, user));
+    if (approved) {
+      return {
+        ...a,
+        decision: 'APROBADO' as const,
+        decidedAt: approved.decidedAt ?? null,
+        comment: approved.comment ?? null,
+        name: a.name || approved.name || null,
+      };
+    }
+    const returned = previous.approvals.some((p) => p.decision === 'DEVUELTO' && isSameUser(p, user));
+    return returned ? { ...a, correctedIn: versionLabel } : a;
+  });
 }
 
 export function completedApprovals(review?: OrionReviewState | null): OrionReviewApproval[] {
