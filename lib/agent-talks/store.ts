@@ -1,11 +1,11 @@
 import 'server-only';
 import { sql, withMssqlPool } from '../mssqlPool';
 import {
-  cardHash, generalFor, limitsOf, MAX_OPEN_CARDS, MAX_PER_MESSAGE, MAX_QUESTIONS_PER_CARD, questionHash, routeOf, withTopic,
+  cardHash, generalFor, limitsOf, MAX_OPEN_CARDS, MAX_PER_MESSAGE, MAX_QUESTIONS_PER_CARD, mayAsk, questionHash, routeOf, withTopic,
   type Ask, type Choice, type Permission, type PermissionInput, type TopicGrant,
 } from './rules';
 import { notifyCard } from './notify-card';
-import type { TalkSettings } from './settings';
+import { reportersFor, type TalkSettings } from './settings';
 
 /**
  * Questions between agents: every read and write. The database clock decides what expired. A question moves forward only:
@@ -552,6 +552,30 @@ export async function permissionsFrom(idFrom: number, settings: TalkSettings): P
       FROM dbo.agent_talk_permission p JOIN dbo.agent f ON f.id_agent = p.id_from LEFT JOIN dbo.agent t ON t.id_agent = p.id_to WHERE p.id_from = @from;`);
     return r.recordset.filter((x) => x.id_to !== null || generalFor(toPermission(x), x.from_code, settings.generalAgents))
       .map((x) => ({ ...toPermission(x), to: x.to as string | null }));
+  });
+}
+
+export interface TalkAgent { code: string; name: string }
+
+/**
+ * The codes that an agent needs: the ones that it may ask and the ones that receive its reports. An agent to ask already uses this function
+ * and is never a protected one. A report waits for its reader, so its destination is listed also before its first connection.
+ */
+export async function agentsFor(idFrom: number, permissions: Permission[], settings: TalkSettings): Promise<{ agents: Array<TalkAgent & { connected: boolean }>; reportTo: TalkAgent[] }> {
+  return run(async (request) => {
+    const r = await request().input('from', sql.Int, idFrom).query<{ id: number; code: string; name: string; sender: string; known: number; connected: number; now: string }>(`
+      SELECT t.id_agent AS id, t.code, t.display_name AS name, (SELECT code FROM dbo.agent WHERE id_agent = @from) AS sender, ${iso('SYSUTCDATETIME()')} AS now,
+        CASE WHEN p.id_agent IS NULL THEN 0 ELSE 1 END AS known,
+        CASE WHEN p.last_poll_at > DATEADD(SECOND, -${PRESENT_SECONDS}, SYSUTCDATETIME())
+          OR EXISTS (SELECT 1 FROM dbo.agent_talk_request WHERE id_to = t.id_agent AND ${IN_WORK}) THEN 1 ELSE 0 END AS connected
+      FROM dbo.agent t LEFT JOIN dbo.agent_talk_presence p ON p.id_agent = t.id_agent
+      WHERE t.is_active = 1 AND t.id_agent <> @from ORDER BY t.code;`);
+    const all = r.recordset.map((x) => ({ ...x, key: x.code.toLowerCase() }));
+    return {
+      agents: all.filter((x) => x.known === 1 && !settings.protectedAgents.includes(x.key) && mayAsk(permissions, x.id, new Date(x.now)))
+        .map(({ code, name, connected }) => ({ code, name, connected: connected === 1 })),
+      reportTo: all.filter((x) => reportersFor(settings, x.sender, x.key).length > 0).map(({ code, name }) => ({ code, name })),
+    };
   });
 }
 

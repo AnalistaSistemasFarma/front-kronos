@@ -3,10 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   agent: vi.fn(), person: vi.fn(), access: vi.fn(), user: vi.fn(), admin: vi.fn(), create: vi.fn(), claim: vi.fn(), presence: vi.fn(), finish: vi.fn(), ack: vi.fn(), result: vi.fn(), late: vi.fn(), current: vi.fn(), told: vi.fn(),
-  cards: vi.fn(), decide: vi.fn(), save: vi.fn(), texts: vi.fn(),
+  cards: vi.fn(), decide: vi.fn(), save: vi.fn(), texts: vi.fn(), agents: vi.fn(),
   written: vi.fn(), createReport: vi.fn(), readReports: vi.fn(), listeners: vi.fn(), untold: vi.fn(), reportsTold: vi.fn(), reportText: vi.fn(),
   installed: vi.fn(), tell: vi.fn(), notices: vi.fn(), seen: vi.fn(), sent: vi.fn(),
 }));
+const PERMISSIONS = [{ to: null, allTopics: true }];
 vi.mock('../../chat/agent-auth', () => ({ authenticateAgent: m.agent }));
 vi.mock('../../chat/person-context', () => ({ personOfTurn: m.person }));
 vi.mock('../../chat/access', () => ({ getChatAccess: m.access }));
@@ -30,7 +31,7 @@ vi.mock('../store', () => ({
   findAgent: async (code: string) => ({ asker: { id: 1, code: 'asker', name: 'Asker' }, other: { id: 2, code: 'other', name: 'Other' }, boss: { id: 3, code: 'boss', name: 'Boss' } })[code] ?? null,
   activeAgents: async () => [{ id: 1, code: 'asker', name: 'Asker' }, { id: 2, code: 'other', name: 'Other' }, { id: 3, code: 'boss', name: 'Boss' }],
   createQuestion: m.create, claimQuestion: m.claim, finishQuestion: m.finish, recordPresence: m.presence, acknowledgeQuestion: m.ack, readResult: m.result, lateResults: m.late, markTold: m.told,
-  cardsOf: m.cards, decideCard: m.decide, savePermission: m.save, readTexts: m.texts, listPermissions: async () => [], permissionsFrom: async () => [],
+  cardsOf: m.cards, decideCard: m.decide, savePermission: m.save, readTexts: m.texts, listPermissions: async () => [], permissionsFrom: async () => PERMISSIONS, agentsFor: m.agents,
   listQuestions: async () => [{ id: 1, topic: 'sales', status: 'answered' }],
 }));
 
@@ -119,6 +120,11 @@ describe('ask', () => {
   it('hides secrets before it stores the question', async () => {
     await postAsk(request({ ...question, question: 'password: hunter2345' }));
     expect(m.create.mock.calls[0][0].ask.question).not.toContain('hunter2345');
+  });
+  it('gives the topics with the codes of the other agents', async () => {
+    m.agents.mockResolvedValue({ agents: [{ code: 'other', name: 'Other', connected: true }], reportTo: [] });
+    expect(await (await readAsk(request(undefined))).json()).toMatchObject({ permissions: PERMISSIONS, agents: [{ code: 'other', connected: true }], reportTo: [] });
+    expect(m.agents.mock.calls[0].slice(0, 2)).toEqual([1, PERMISSIONS]);
   });
   it('reads a result only through the agent that asked', async () => {
     m.result.mockResolvedValue(null);
