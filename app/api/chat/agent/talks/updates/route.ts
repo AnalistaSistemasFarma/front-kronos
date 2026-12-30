@@ -1,6 +1,7 @@
 import { jsonNoStore } from '../../../../../../lib/chat/http';
 import { withAuthorizedAgent } from '../../../../../../lib/agent-talks/http';
-import { lateResults, markTold } from '../../../../../../lib/agent-talks/store';
+import { lateFor } from '../../../../../../lib/agent-talks/service';
+import { markTold } from '../../../../../../lib/agent-talks/store';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,7 +10,7 @@ export const dynamic = 'force-dynamic';
  * GET → { results[] }. POST { told: id } → the agent already told the person; until then the result comes again.
  */
 export async function GET(request: Request) {
-  return withAuthorizedAgent(request, async ({ agent }) => jsonNoStore({ results: await lateResults(agent.idAgent) }));
+  return withAuthorizedAgent(request, async ({ agent, settings }) => jsonNoStore({ results: await lateFor(agent, settings) }));
 }
 
 export async function POST(request: Request) {

@@ -6,6 +6,8 @@
 -- ORDER: before AGENT_TALKS=on. ROLLBACK: 2026-12-30-agent-talks-rollback.sql, after AGENT_TALKS is off.
 
 SET NOCOUNT ON;
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
 SET XACT_ABORT ON;
 SET LOCK_TIMEOUT 5000;
 BEGIN TRY
@@ -97,13 +99,14 @@ BEGIN TRY
       told_at DATETIME2(3) NULL,
       CONSTRAINT UQ_agent_talk_request_key UNIQUE (id_from, request_key),
       CONSTRAINT CK_agent_talk_request_status CHECK (status IN ('waiting', 'pending', 'claimed', 'working', 'answered', 'refused', 'expired', 'failed')),
+      CONSTRAINT CK_agent_talk_request_texts CHECK (answer IS NULL OR question IS NOT NULL),
       CONSTRAINT CK_agent_talk_request_route CHECK (route IN ('direct', 'card', 'none'))
     );
     CREATE INDEX IX_agent_talk_request_claim ON dbo.agent_talk_request (id_to, status, expires_at);
     CREATE INDEX IX_agent_talk_request_from ON dbo.agent_talk_request (id_from, created_at);
     CREATE INDEX IX_agent_talk_request_card ON dbo.agent_talk_request (id_card);
     CREATE INDEX IX_agent_talk_request_status ON dbo.agent_talk_request (status, expires_at);
-    CREATE INDEX IX_agent_talk_request_text ON dbo.agent_talk_request (text_until);
+    CREATE INDEX IX_agent_talk_request_text ON dbo.agent_talk_request (text_until) WHERE question IS NOT NULL;
   END;
 
   IF OBJECT_ID(N'dbo.agent_talk_text_access', N'U') IS NULL

@@ -16,10 +16,10 @@ const OPEN = ['pending', 'claimed', 'working'];
  * POST { to, topic, company?, question, idConversation, idMessage, idempotencyKey } → { id, status, result, answer }
  */
 export async function GET(request: Request) {
-  return withAuthorizedAgent(request, async ({ agent }) => {
+  return withAuthorizedAgent(request, async ({ agent, settings }) => {
     const raw = new URL(request.url).searchParams.get('id');
     if (raw === null) {
-      return jsonNoStore({ topics: TOPICS.map(({ id, label, byCompany }) => ({ id, label, byCompany })), permissions: await permissionsFrom(agent.idAgent) });
+      return jsonNoStore({ topics: TOPICS.map(({ id, label, byCompany }) => ({ id, label, byCompany })), permissions: await permissionsFrom(agent.idAgent, settings) });
     }
     const id = Number(raw);
     if (!Number.isSafeInteger(id) || id < 1) return notFound();

@@ -78,10 +78,22 @@ export function routeOf(general: Permission | null, pair: Permission | null, top
   return pair === null ? UNCONFIGURED_PAIR : 'card';
 }
 
-/** The permission whose daily limit counts, and if it counts all the questions of the agent or the ones of this pair. */
-export function limitOf(general: Permission | null, pair: Permission | null, now: Date): { perDay: number; scope: 'agent' | 'pair' } {
-  if (live(general, now)) return { perDay: general.maxPerDay, scope: 'agent' };
-  return { perDay: live(pair, now) ? pair.maxPerDay : DEFAULT_PER_DAY, scope: 'pair' };
+/** A general permission counts only for the agents of the setting. A general block always counts. */
+export const generalFor = (general: Permission | null, from: string, allowed: string[]): Permission | null =>
+  general === null || general.blocked || allowed.includes(from.toLowerCase()) ? general : null;
+
+export interface DayLimit {
+  perDay: number;
+  /** All the questions of the agent, or the ones of this pair. */
+  scope: 'agent' | 'pair';
+}
+
+/** Every daily limit that counts: the one of the permission that lets the question pass, and always the one of the pair. */
+export function limitsOf(general: Permission | null, pair: Permission | null, topic: string, company: string | null, now: Date): DayLimit[] {
+  const ofPair: DayLimit | null = live(pair, now) ? { perDay: pair.maxPerDay, scope: 'pair' } : null;
+  const byGeneral = live(general, now) && (topic === ANY_TOPIC ? general.allTopics : allows(general, topic, company));
+  if (byGeneral) return [{ perDay: general.maxPerDay, scope: 'agent' }, ...(ofPair ? [ofPair] : [])];
+  return [ofPair ?? { perDay: DEFAULT_PER_DAY, scope: 'pair' }];
 }
 
 export interface Ask {
@@ -144,7 +156,7 @@ export interface PermissionInput extends Omit<Permission, 'idTo'> {
   to: string | null;
 }
 
-export function validatePermission(body: Record<string, unknown>, agents: string[], guarded: string[], companies: string[], now: Date): { value: PermissionInput } | { error: string } {
+export function validatePermission(body: Record<string, unknown>, agents: string[], guarded: string[], general: string[], companies: string[], now: Date): { value: PermissionInput } | { error: string } {
   const from = agents.find((a) => a === body.from);
   const to = body.to === null ? null : agents.find((a) => a === body.to);
   if (!from) return { error: 'Escoja el agente que pregunta.' };
@@ -153,6 +165,7 @@ export function validatePermission(body: Record<string, unknown>, agents: string
   if (to !== null && guarded.includes(to.toLowerCase())) return { error: 'Ese agente no recibe preguntas de otros agentes.' };
   const blocked = body.blocked === true;
   const allTopics = body.allTopics === true;
+  if (to === null && !blocked && !general.includes(from.toLowerCase())) return { error: 'Ese agente no puede tener un permiso para todos los agentes.' };
   // One pair must name its topics. "All topics" is only for the general permission.
   if (allTopics && to !== null) return { error: 'Escoja los temas permitidos.' };
   const topics: TopicGrant[] = [];

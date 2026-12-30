@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** A fake driver: each query gets the first script whose text it contains. It proves the decisions, not the behavior of the database. */
-const db = vi.hoisted(() => ({ scripts: [] as Array<[string, unknown]>, log: [] as Array<{ text: string; input: Record<string, unknown> }>, commits: 0, rollbacks: 0 }));
+const db = vi.hoisted(() => ({ scripts: [] as Array<[string, unknown]>, log: [] as Array<{ text: string; input: Record<string, unknown> }>, commits: 0, rollbacks: 0, affected: (_text: string) => 1 }));
 vi.mock('../../mssqlPool', () => {
   class Request {
     values: Record<string, unknown> = {};
@@ -10,7 +10,7 @@ vi.mock('../../mssqlPool', () => {
       db.log.push({ text, input: this.values });
       const found = db.scripts.find(([part]) => text.includes(part))?.[1];
       const sets = (found ?? [[]]) as unknown[][];
-      return { recordset: sets[0], recordsets: sets, rowsAffected: [1] };
+      return { recordset: sets[0], recordsets: sets, rowsAffected: [db.affected(text)] };
     }
   }
   class Transaction { async begin() {} async commit() { db.commits += 1; } async rollback() { db.rollbacks += 1; } }
@@ -22,23 +22,24 @@ vi.mock('../../mssqlPool', () => {
 });
 
 import { cardHash, questionHash } from '../rules';
-import { claimQuestion, createQuestion, decideCard, readTexts } from '../store';
+import { claimQuestion, createQuestion, decideCard, finishQuestion, lateResults, maintainTalks, permissionsFrom, readTexts } from '../store';
 
-const SETTINGS = { protectedAgents: ['boss'], people: [], readers: [], textDays: 90, cardHours: 24, timeoutSeconds: 180 };
+const SETTINGS = { protectedAgents: ['boss'], people: [], readers: [], generalAgents: ['asker'], textDays: 90, cardHours: 24, timeoutSeconds: 180 };
 const ask = { to: 'other', topic: 'sales', company: 'RYAN', question: 'Open orders?', idConversation: 3, idMessage: 4, key: 'abcdefgh' };
 const input = { ask, from: 1, to: 2, person: { id: 'u1', name: 'P', email: 'p@example.com' }, refusal: null as string | null };
 const NOW = '2030-01-10T12:00:00.000Z';
-const row = (extra: object = {}) => ({ now: NOW, id_to: 2, is_blocked: false, all_topics: false, topics_json: '[]', max_per_day: 5, ends_at: null, ...extra });
+const row = (extra: object = {}) => ({ now: NOW, from_code: 'asker', id_to: 2, is_blocked: false, all_topics: false, topics_json: '[]', max_per_day: 5, ends_at: null, ...extra });
 const script = (part: string, ...sets: unknown[][]) => db.scripts.unshift([part, sets]);
 const inserted = () => db.log.find((q) => q.text.includes('INSERT INTO dbo.agent_talk_request'))?.input;
 const cardMade = () => db.log.some((q) => q.text.includes('INSERT INTO dbo.agent_talk_card'));
 
 beforeEach(() => {
-  db.scripts = []; db.log = []; db.commits = 0; db.rollbacks = 0;
+  db.scripts = []; db.log = []; db.commits = 0; db.rollbacks = 0; db.affected = () => 1;
   script('OBJECT_ID', [{ id: 1 }]);
   script('sp_getapplock', [{ held: 0 }]);
   script('LEFT JOIN dbo.agent_talk_permission', [row({ topics_json: null, id_to: null })]);
   script('AS agent, COALESCE', [{ agent: 0, pair: 0, message: 0 }]);
+  script('AS working', [{ working: 0 }]);
   script('FROM dbo.agent_profile p JOIN', [{ id: 'op' }]);
   script('SELECT c.id_card AS id', [], [{ total: 0 }]);
   script('INSERT INTO dbo.agent_talk_card', [{ id: '30' }]);
@@ -89,6 +90,73 @@ describe('createQuestion', () => {
     script('AS agent, COALESCE', [used]);
     await expect(createQuestion(input, SETTINGS)).rejects.toMatchObject({ status: 429 });
   });
+});
+
+describe('the fences of createQuestion', () => {
+  it('ignores a general permission of an agent outside the setting, and keeps a general block', async () => {
+    script('LEFT JOIN dbo.agent_talk_permission', [row({ id_to: null, all_topics: true, from_code: 'nobody' })]);
+    await createQuestion(input, SETTINGS);
+    expect(inserted()).toMatchObject({ status: 'waiting', route: 'card' });
+    script('LEFT JOIN dbo.agent_talk_permission', [row({ id_to: null, is_blocked: true, from_code: 'nobody' })]);
+    db.log = [];
+    await createQuestion(input, SETTINGS);
+    expect(inserted()).toMatchObject({ status: 'refused', result: 'blocked' });
+  });
+  it('keeps the limit of the pair under a general permission', async () => {
+    script('LEFT JOIN dbo.agent_talk_permission', [row({ id_to: null, all_topics: true, max_per_day: 200 }), row({ max_per_day: 2 })]);
+    script('AS agent, COALESCE', [{ agent: 2, pair: 2, message: 0 }]);
+    await expect(createQuestion(input, SETTINGS)).rejects.toMatchObject({ status: 429 });
+  });
+  it('refuses a second level: an agent that answers does not ask for the same person', async () => {
+    script('AS working', [{ working: 1 }]);
+    await expect(createQuestion(input, SETTINGS)).rejects.toMatchObject({ status: 403 });
+    expect(db.log.find((q) => q.text.includes('AS working'))?.input).toMatchObject({ from: 1, person: 'u1' });
+    expect(inserted()).toBeUndefined();
+  });
+});
+
+it('says what an agent may ask, without a general permission that does not count', async () => {
+  const both = [row({ id_to: null, all_topics: true, from_code: 'nobody' }), row({ from_code: 'nobody', to: 'other' })];
+  script('AS from_code, t.code AS [to]', both);
+  expect((await permissionsFrom(1, SETTINGS)).map((p) => p.to)).toEqual(['other']);
+  expect(await permissionsFrom(1, { ...SETTINGS, generalAgents: ['nobody'] })).toHaveLength(2);
+});
+
+describe('the end of the texts', () => {
+  const purges = () => db.log.filter((q) => q.text.includes('SET question = NULL'));
+  it('deletes in batches until nothing is left, with the feature on or off', async () => {
+    let left = 1200;
+    db.affected = (text) => {
+      if (!text.includes('SET question = NULL')) return 1;
+      const n = Math.min(left, 500);
+      left -= n;
+      return n;
+    };
+    expect(await maintainTalks()).toBe(1200);
+    expect(purges()).toHaveLength(3);
+    expect(purges().every((q) => q.text.includes('question IS NOT NULL AND text_until <= SYSUTCDATETIME()'))).toBe(true);
+  });
+  it('does nothing without the tables', async () => {
+    script('OBJECT_ID', [{ id: null }]);
+    expect(await maintainTalks()).toBe(0);
+    expect(purges()).toHaveLength(0);
+  });
+  it('stays out of the polls', async () => {
+    await claimQuestion(2, SETTINGS);
+    await lateResults(1);
+    expect(db.log.filter((q) => /TOP \((?:200|500)\)/.test(q.text))).toHaveLength(0);
+  });
+  it('deletes the question at once when the answer has personal data', async () => {
+    script('AS found FROM', [{ found: 1 }]);
+    await finishQuestion(2, 7, 't', { refused: 'personal-data' });
+    expect(db.log.at(-1)?.text).toContain("question = CASE WHEN @result = 'personal-data' THEN NULL");
+  });
+});
+
+it('gives a question after its time as expired, although nobody closed it yet', async () => {
+  await lateResults(1);
+  expect(db.log.at(-1)?.text).toContain("THEN 'expired'");
+  expect(db.log.at(-1)?.text).toMatch(/OR \(r\.status IN \('waiting'/);
 });
 
 describe('decideCard', () => {
@@ -142,23 +210,23 @@ describe('claimQuestion', () => {
     script('LEFT JOIN dbo.agent_talk_permission', [row({ topics_json: '[{"topic":"sales","companies":["RYAN"]}]' })]);
   });
   it('delivers a question that is still allowed', async () => {
-    expect(await claimQuestion(2)).toMatchObject({ id: 7, token: 't', from: 'asker' });
+    expect(await claimQuestion(2, SETTINGS)).toMatchObject({ id: 7, token: 't', from: 'asker' });
     expect(refused()).toBeUndefined();
   });
   it('refuses it when the permission ended or the person is not active', async () => {
     script('LEFT JOIN dbo.agent_talk_permission', [row()]);
-    expect(await claimQuestion(2)).toBeNull();
+    expect(await claimQuestion(2, SETTINGS)).toBeNull();
     expect(refused()).toMatchObject({ result: 'blocked' });
   });
   it('delivers a question that the operator authorized once, except after a block', async () => {
     script('WITH next AS', [{ ...taken, route: 'card' }]);
     script('LEFT JOIN dbo.agent_talk_permission', [row()]);
-    expect(await claimQuestion(2)).not.toBeNull();
+    expect(await claimQuestion(2, SETTINGS)).not.toBeNull();
     script('LEFT JOIN dbo.agent_talk_permission', [row({ is_blocked: true })]);
-    expect(await claimQuestion(2)).toBeNull();
+    expect(await claimQuestion(2, SETTINGS)).toBeNull();
   });
   it('never delivers after the time', async () => {
-    await claimQuestion(2);
+    await claimQuestion(2, SETTINGS);
     expect(db.log.find((q) => q.text.includes('WITH next AS'))?.text).toContain('expires_at > SYSUTCDATETIME()');
   });
 });

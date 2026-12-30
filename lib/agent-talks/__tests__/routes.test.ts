@@ -2,12 +2,13 @@ import { createHmac } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
-  agent: vi.fn(), person: vi.fn(), access: vi.fn(), user: vi.fn(), admin: vi.fn(), create: vi.fn(), claim: vi.fn(), finish: vi.fn(), ack: vi.fn(), result: vi.fn(), late: vi.fn(), told: vi.fn(),
+  agent: vi.fn(), person: vi.fn(), access: vi.fn(), user: vi.fn(), admin: vi.fn(), create: vi.fn(), claim: vi.fn(), finish: vi.fn(), ack: vi.fn(), result: vi.fn(), late: vi.fn(), current: vi.fn(), told: vi.fn(),
   cards: vi.fn(), decide: vi.fn(), save: vi.fn(), texts: vi.fn(),
 }));
 vi.mock('../../chat/agent-auth', () => ({ authenticateAgent: m.agent }));
 vi.mock('../../chat/person-context', () => ({ personOfTurn: m.person }));
 vi.mock('../../chat/access', () => ({ getChatAccess: m.access }));
+vi.mock('../turn', () => ({ isCurrentMessage: m.current }));
 vi.mock('../../agent-controls/access', () => ({ getAgentControlsAccess: m.admin }));
 vi.mock('../../chat/http', async () => {
   const { NextResponse } = await import('next/server');
@@ -30,6 +31,7 @@ import { GET as readAsk, POST as postAsk } from '../../../app/api/chat/agent/tal
 import { POST as claim } from '../../../app/api/chat/agent/talks/claim/route';
 import { POST as ack } from '../../../app/api/chat/agent/talks/ack/route';
 import { POST as answer } from '../../../app/api/chat/agent/talks/answer/route';
+import { GET as updates } from '../../../app/api/chat/agent/talks/updates/route';
 import { GET as cards, POST as decide } from '../../../app/api/chat/talk-cards/route';
 import { GET as audit, POST as manage } from '../../../app/api/chat/talks/route';
 
@@ -38,6 +40,7 @@ const request = (body?: unknown, query = '') => new Request(`http://test/api${qu
   method: body === undefined ? 'GET' : 'POST', headers: { authorization: `Bearer ${KEY}` }, body: body === undefined ? undefined : JSON.stringify(body),
 });
 const question = { to: 'other', topic: 'sales', company: 'RYAN', question: 'Open orders?', idConversation: 3, idMessage: 4, idempotencyKey: 'abcdefgh' };
+const COMPANIES = [{ idCompany: 1, companyName: 'Laboratorios Ryan' }];
 const PERSON = { id: 'u1', name: 'Person', email: 'person@example.com', idProject: null };
 
 beforeEach(() => {
@@ -49,7 +52,8 @@ beforeEach(() => {
   vi.stubEnv('AGENT_COMPANIES', 'RYAN,FARMA');
   m.agent.mockResolvedValue({ idAgent: 1, code: 'asker', scope: 'channel' });
   m.person.mockResolvedValue(PERSON);
-  m.access.mockResolvedValue({ canUseChat: true, agents: [{ idAgent: 1 }, { idAgent: 2 }], retiredAgents: [{ idAgent: 3 }] });
+  m.access.mockResolvedValue({ canUseChat: true, agents: [{ idAgent: 1 }, { idAgent: 2 }], retiredAgents: [{ idAgent: 3 }], companies: COMPANIES });
+  m.current.mockResolvedValue(true);
   m.create.mockResolvedValue({ id: 7, status: 'pending', result: null, answer: null });
   m.user.mockResolvedValue({ id: 'admin1', email: 'admin@example.com' });
   m.admin.mockResolvedValue({ canManage: true });
@@ -77,6 +81,7 @@ describe('ask', () => {
   it.each([
     ['a message of another conversation', () => m.person.mockResolvedValue(null)],
     ['a project', () => m.person.mockResolvedValue({ ...PERSON, idProject: 5 })],
+    ['an old message', () => m.current.mockResolvedValue(false)],
     ['a person outside the pilot', () => m.person.mockResolvedValue({ ...PERSON, id: 'u2' })],
   ])('refuses %s and records nothing', async (_name, arrange) => {
     arrange();
@@ -89,12 +94,14 @@ describe('ask', () => {
   it.each([
     ['a protected agent', { to: 'boss' }, 'blocked'],
     ['personal data, before any permission', { question: '¿Cuál es el salario del gerente?', topic: 'any' }, 'personal-data'],
+    ['personal data for a protected agent', { to: 'boss', question: '¿Cuál es el salario del gerente?' }, 'personal-data'],
+    ['a company of other people', { company: 'FARMA' }, 'person'],
   ])('records the refusal of %s', async (_name, change, refusal) => {
     await postAsk(request({ ...question, ...change }));
     expect(m.create.mock.calls[0][0].refusal).toBe(refusal);
   });
   it('needs the access of the person to both agents, and a retired agent does not count', async () => {
-    m.access.mockResolvedValue({ canUseChat: true, agents: [{ idAgent: 1 }], retiredAgents: [{ idAgent: 2 }] });
+    m.access.mockResolvedValue({ canUseChat: true, agents: [{ idAgent: 1 }], retiredAgents: [{ idAgent: 2 }], companies: COMPANIES });
     await postAsk(request(question));
     expect(m.create.mock.calls[0][0].refusal).toBe('person');
   });
@@ -121,7 +128,7 @@ describe('claim, ack and answer', () => {
   });
   it('checks the person again: a lost access or a closed pilot refuses the question', async () => {
     m.claim.mockResolvedValue(found);
-    m.access.mockResolvedValue({ canUseChat: true, agents: [{ idAgent: 2 }], retiredAgents: [] });
+    m.access.mockResolvedValue({ canUseChat: true, agents: [{ idAgent: 2 }], retiredAgents: [], companies: COMPANIES });
     expect((await (await claim(request({}))).json()).question).toBeNull();
     expect(m.finish).toHaveBeenCalledWith(2, 7, 't', { refused: 'person' });
   });
@@ -143,6 +150,26 @@ describe('claim, ack and answer', () => {
   ])('records %s', async (_name, body, outcome) => {
     await answer(request({ id: 7, token: 't', ...body }));
     expect(m.finish).toHaveBeenCalledWith(2, 7, 't', outcome);
+  });
+});
+
+describe('late results', () => {
+  const item = { id: 7, status: 'answered', result: null, answer: 'Three.', to: 'Other', topic: 'sales', idConversation: 3, idMessage: 4, person: { id: 'u1', email: PERSON.email, active: true }, idTo: 2, company: 'RYAN' };
+  const get = async () => (await (await updates(request())).json()).results[0];
+  it('gives the answer to a person that still has the access, without the data of that person', async () => {
+    m.late.mockResolvedValue([item]);
+    const r = await get();
+    expect(r).toMatchObject({ answer: 'Three.' });
+    expect(JSON.stringify(r)).not.toContain(PERSON.email);
+  });
+  it.each([
+    ['is not active', { person: { ...item.person, active: false } }],
+    ['left the pilot', { person: { ...item.person, id: 'u2' } }],
+    ['lost the agent', { idTo: 9 }],
+    ['lost the company', { company: 'FARMA' }],
+  ])('keeps the answer when the person %s', async (_name, change) => {
+    m.late.mockResolvedValue([{ ...item, ...change }]);
+    expect(await get()).toMatchObject({ status: 'refused', result: 'person', answer: null });
   });
 });
 

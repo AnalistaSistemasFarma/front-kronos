@@ -31,7 +31,7 @@ export async function GET(request: Request) {
   try {
     const [agents, permissions, questions] = await Promise.all([activeAgents(), listPermissions(), listQuestions(before)]);
     return jsonNoStore({
-      agents: agents.map(({ code, name }) => ({ code, name, canReceive: !who.settings.protectedAgents.includes(code.toLowerCase()) })),
+      agents: agents.map(({ code, name }) => ({ code, name, canReceive: !who.settings.protectedAgents.includes(code.toLowerCase()), canHoldGeneral: who.settings.generalAgents.includes(code.toLowerCase()) })),
       topics: TOPICS.map(({ id, label, byCompany }) => ({ id, label, byCompany })), companies: instanceCompanies(), permissions,
       questions: questions.map((q) => ({ ...q, topicLabel: topicLabel(q.topic) })), canReadTexts: who.settings.readers.includes(who.user.id),
     });
@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     }
     if (body?.action !== 'permission') return badRequest('Acción desconocida.');
     const agents = await activeAgents();
-    const input = validatePermission(body, agents.map((a) => a.code), who.settings.protectedAgents, instanceCompanies(), new Date());
+    const input = validatePermission(body, agents.map((a) => a.code), who.settings.protectedAgents, who.settings.generalAgents, instanceCompanies(), new Date());
     if ('error' in input) return badRequest(input.error);
     if (body.confirmed !== true) return jsonNoStore({ error: 'Confirme el cambio del permiso.', needsConfirmation: true }, { status: 409 });
     await savePermission(input.value, who.user.email);

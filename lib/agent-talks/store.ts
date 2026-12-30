@@ -1,7 +1,7 @@
 import 'server-only';
 import { sql, withMssqlPool } from '../mssqlPool';
 import {
-  cardHash, limitOf, MAX_OPEN_CARDS, MAX_PER_MESSAGE, MAX_QUESTIONS_PER_CARD, questionHash, routeOf, withTopic,
+  cardHash, generalFor, limitsOf, MAX_OPEN_CARDS, MAX_PER_MESSAGE, MAX_QUESTIONS_PER_CARD, questionHash, routeOf, withTopic,
   type Ask, type Choice, type Permission, type PermissionInput, type TopicGrant,
 } from './rules';
 import type { TalkSettings } from './settings';
@@ -18,6 +18,8 @@ export class TalkError extends Error {
 }
 
 const iso = (column: string) => `CONVERT(varchar(23), ${column}, 126) + 'Z'`;
+/** The start of today in Bogota, in UTC. */
+const TODAY = 'DATEADD(HOUR, 5, CAST(CAST(DATEADD(HOUR, -5, SYSUTCDATETIME()) AS DATE) AS DATETIME2(3)))';
 const LEASE_SECONDS = 20;
 const MAX_ATTEMPTS = 3;
 
@@ -76,24 +78,51 @@ function topicsOf(json: string): TopicGrant[] {
 const toPermission = (r: PermissionRow): Permission =>
   ({ idTo: r.id_to, blocked: r.is_blocked, allTopics: r.all_topics, topics: topicsOf(r.topics_json), maxPerDay: r.max_per_day, endsAt: r.ends_at });
 
-async function permissionsOf(request: Request, idFrom: number, idTo: number): Promise<{ general: Permission | null; pair: Permission | null; now: Date }> {
-  const r = await request().input('from', sql.Int, idFrom).input('to', sql.Int, idTo).query<PermissionRow & { now: string }>(`
-    SELECT n.now, p.id_to, p.is_blocked, p.all_topics, p.topics_json, p.max_per_day, ${iso('p.ends_at')} AS ends_at
+async function permissionsOf(request: Request, idFrom: number, idTo: number, settings: TalkSettings): Promise<{ general: Permission | null; pair: Permission | null; now: Date }> {
+  const r = await request().input('from', sql.Int, idFrom).input('to', sql.Int, idTo).query<PermissionRow & { now: string; from_code: string }>(`
+    SELECT n.now, (SELECT code FROM dbo.agent WHERE id_agent = @from) AS from_code, p.id_to, p.is_blocked, p.all_topics, p.topics_json, p.max_per_day, ${iso('p.ends_at')} AS ends_at
     FROM (SELECT ${iso('SYSUTCDATETIME()')} AS now) n
     LEFT JOIN dbo.agent_talk_permission p ON p.id_from = @from AND (p.id_to = @to OR p.id_to IS NULL);`);
   const rows = r.recordset.filter((x) => x.topics_json !== null).map(toPermission);
-  return { general: rows.find((p) => p.idTo === null) ?? null, pair: rows.find((p) => p.idTo === idTo) ?? null, now: new Date(r.recordset[0].now) };
+  return { general: generalFor(rows.find((p) => p.idTo === null) ?? null, r.recordset[0].from_code ?? '', settings.generalAgents), pair: rows.find((p) => p.idTo === idTo) ?? null, now: new Date(r.recordset[0].now) };
 }
 
-/** Closes what expired and deletes the texts after their time. Small batches: it runs with the normal traffic. */
-async function sweep(request: Request): Promise<void> {
+const OPEN_STATES = "('waiting', 'pending', 'claimed', 'working')";
+const CLOSED_STATES = "('answered', 'refused', 'expired', 'failed')";
+/** A question after its time counts as expired, also before `closeExpired` writes it. */
+const OVERDUE = `(r.status IN ${OPEN_STATES} AND r.expires_at <= SYSUTCDATETIME())`;
+
+/** Writes what expired. Small batches: it runs with the normal traffic. The reads do not depend on it. */
+async function closeExpired(request: Request): Promise<void> {
   await request().query(`
     UPDATE TOP (200) dbo.agent_talk_request WITH (READPAST) SET status = 'expired', result = CASE status WHEN 'waiting' THEN 'card-expired' ELSE 'timeout' END,
       lease_token = NULL, finished_at = SYSUTCDATETIME()
-    WHERE status IN ('waiting', 'pending', 'claimed', 'working') AND expires_at <= SYSUTCDATETIME();
-    UPDATE TOP (200) dbo.agent_talk_card WITH (READPAST) SET status = 'expired' WHERE status = 'open' AND expires_at <= SYSUTCDATETIME();
-    UPDATE TOP (200) dbo.agent_talk_request WITH (READPAST) SET question = NULL, answer = NULL
-    WHERE text_until <= SYSUTCDATETIME() AND (question IS NOT NULL OR answer IS NOT NULL);`);
+    WHERE status IN ${OPEN_STATES} AND expires_at <= SYSUTCDATETIME();
+    UPDATE TOP (200) dbo.agent_talk_card WITH (READPAST) SET status = 'expired' WHERE status = 'open' AND expires_at <= SYSUTCDATETIME();`);
+}
+
+const PURGE_BATCH = 500;
+const MAX_BATCHES = 200;
+
+/**
+ * The scheduler calls it every hour, also when the feature is off: a text never stays longer than its time. Returns the texts that
+ * it deleted. Without the tables it does nothing.
+ */
+export async function maintainTalks(): Promise<number> {
+  return withMssqlPool(async (pool) => {
+    const request: Request = () => pool.request();
+    const r = await request().query<{ id: number | null }>("SELECT OBJECT_ID(N'dbo.agent_talk_request', N'U') AS id");
+    if (!r.recordset[0]?.id) return 0;
+    await closeExpired(request);
+    let total = 0;
+    for (let i = 0; i < MAX_BATCHES; i += 1) {
+      const done = await request().query(`
+        UPDATE TOP (${PURGE_BATCH}) dbo.agent_talk_request WITH (READPAST) SET question = NULL, answer = NULL WHERE question IS NOT NULL AND text_until <= SYSUTCDATETIME();`);
+      total += done.rowsAffected[0];
+      if (done.rowsAffected[0] < PURGE_BATCH) break;
+    }
+    return total;
+  });
 }
 
 export interface TalkResult {
@@ -103,7 +132,8 @@ export interface TalkResult {
   answer: string | null;
 }
 
-const RESULT = `r.id_request AS id, r.status, r.result, CASE WHEN r.text_until > SYSUTCDATETIME() THEN r.answer END AS answer`;
+const RESULT = `r.id_request AS id, CASE WHEN ${OVERDUE} THEN 'expired' ELSE r.status END AS status,
+  CASE WHEN ${OVERDUE} THEN CASE r.status WHEN 'waiting' THEN 'card-expired' ELSE 'timeout' END ELSE r.result END AS result, CASE WHEN r.text_until > SYSUTCDATETIME() THEN r.answer END AS answer`;
 const toResult = (x: { id: number | string; status: string; result: string | null; answer: string | null }): TalkResult =>
   ({ id: Number(x.id), status: x.status, result: x.result, answer: x.status === 'answered' ? x.answer : null });
 
@@ -144,7 +174,7 @@ export async function createQuestion({ ask, from, to, person, refusal }: AskInpu
   const hash = questionHash(ask);
   return inTransaction(async (request) => {
     await lockAsker(request, from);
-    await sweep(request);
+    await closeExpired(request);
     const known = await request().input('from', sql.Int, from).input('key', sql.VarChar(64), ask.key)
       .query(`SELECT ${RESULT}, r.question_hash AS hash FROM dbo.agent_talk_request r WHERE r.id_from = @from AND r.request_key = @key;`);
     if (known.recordset[0]) {
@@ -153,16 +183,21 @@ export async function createQuestion({ ask, from, to, person, refusal }: AskInpu
       return toResult(known.recordset[0]);
     }
 
-    const { general, pair, now } = await permissionsOf(request, from, to);
-    const limit = limitOf(general, pair, now);
+    // Depth 1: an agent that works for this person on a question of another agent asks nobody.
+    const busy = await request().input('from', sql.Int, from).input('person', sql.NVarChar(191), person.id).query<{ working: number }>(`
+      SELECT COUNT(*) AS working FROM dbo.agent_talk_request WHERE id_to = @from AND id_person = @person AND status IN ('claimed', 'working') AND expires_at > SYSUTCDATETIME();`);
+    if (busy.recordset[0].working > 0) throw new TalkError('Este agente está respondiendo a otro agente. Intente después.', 403);
+
+    const { general, pair, now } = await permissionsOf(request, from, to, settings);
+    const limits = limitsOf(general, pair, ask.topic, ask.company, now);
     const used = await request().input('from', sql.Int, from).input('to', sql.Int, to).input('message', sql.Int, ask.idMessage)
       .query<{ agent: number; pair: number; message: number }>(`
         SELECT COUNT(*) AS agent, COALESCE(SUM(CASE WHEN id_to = @to THEN 1 ELSE 0 END), 0) AS pair,
           (SELECT COUNT(*) FROM dbo.agent_talk_request WHERE id_from = @from AND id_message = @message) AS message
         FROM dbo.agent_talk_request
-        WHERE id_from = @from AND created_at >= DATEADD(HOUR, 5, CAST(CAST(DATEADD(HOUR, -5, SYSUTCDATETIME()) AS DATE) AS DATETIME2(3)));`);
+        WHERE id_from = @from AND created_at >= ${TODAY};`);
     if (used.recordset[0].message >= MAX_PER_MESSAGE) throw new TalkError(`Un mensaje permite ${MAX_PER_MESSAGE} preguntas a otros agentes.`, 429);
-    if (used.recordset[0][limit.scope] >= limit.perDay) throw new TalkError('Se alcanzó el límite diario de preguntas.', 429);
+    if (limits.some((limit) => used.recordset[0][limit.scope] >= limit.perDay)) throw new TalkError('Se alcanzó el límite diario de preguntas.', 429);
 
     const route = refusal ? 'none' : routeOf(general, pair, ask.topic, ask.company, now);
     let status = 'pending';
@@ -222,8 +257,7 @@ async function openCard(request: Request, from: number, to: number, ask: Ask, ho
 export async function readResult(idFrom: number, id: number): Promise<TalkResult | null> {
   return run(async (request) => {
     const r = await request().input('from', sql.Int, idFrom).input('id', sql.BigInt, id).query(`
-      SELECT ${RESULT.replace('r.status', "CASE WHEN r.status IN ('waiting', 'pending', 'claimed', 'working') AND r.expires_at <= SYSUTCDATETIME() THEN 'expired' ELSE r.status END AS status")}
-      FROM dbo.agent_talk_request r WHERE r.id_request = @id AND r.id_from = @from;`);
+      SELECT ${RESULT} FROM dbo.agent_talk_request r WHERE r.id_request = @id AND r.id_from = @from;`);
     return r.recordset[0] ? toResult(r.recordset[0]) : null;
   });
 }
@@ -248,9 +282,8 @@ export interface Delivery {
  * Takes the oldest question of this agent. Nothing is lost if the agent stops before the acknowledgement: the lease ends and the
  * question comes again, at most three times and never after its time. The permission is checked again here.
  */
-export async function claimQuestion(idTo: number): Promise<Delivery | null> {
+export async function claimQuestion(idTo: number, settings: TalkSettings): Promise<Delivery | null> {
   return run(async (request) => {
-    await sweep(request);
     const taken = await request().input('to', sql.Int, idTo).input('lease', sql.Int, LEASE_SECONDS).input('attempts', sql.Int, MAX_ATTEMPTS).query(`
       WITH next AS (
         SELECT TOP (1) * FROM dbo.agent_talk_request WITH (UPDLOCK, READPAST, ROWLOCK)
@@ -264,7 +297,7 @@ export async function claimQuestion(idTo: number): Promise<Delivery | null> {
     const names = await request().input('from', sql.Int, x.id_from).input('to', sql.Int, idTo).input('person', sql.NVarChar(191), x.id_person).query<{ from: string; name: string; to: string; active: number }>(`
       SELECT f.code AS [from], f.display_name AS name, t.code AS [to], (SELECT COUNT(*) FROM dbo.[user] WHERE id = @person AND isActive = 1) AS active
       FROM dbo.agent f CROSS JOIN dbo.agent t WHERE f.id_agent = @from AND t.id_agent = @to AND f.is_active = 1;`);
-    const { general, pair, now } = await permissionsOf(request, x.id_from, idTo);
+    const { general, pair, now } = await permissionsOf(request, x.id_from, idTo, settings);
     const route = routeOf(general, pair, x.topic, x.company, now);
     const refused = route === 'blocked' || (x.route === 'direct' && route !== 'direct') ? 'blocked' : !names.recordset[0]?.active || !x.question ? 'person' : null;
     if (refused) {
@@ -299,7 +332,7 @@ export async function finishQuestion(idTo: number, id: number, token: string, ou
     const r = await request().input('to', sql.Int, idTo).input('id', sql.BigInt, id).input('token', sql.VarChar(36), token).input('status', sql.VarChar(10), status)
       .input('result', sql.VarChar(20), 'refused' in outcome ? outcome.refused : status === 'failed' ? 'error' : null)
       .input('answer', sql.NVarChar(sql.MAX), 'answer' in outcome ? outcome.answer : null).query<{ found: number }>(`
-        UPDATE r SET status = @status, result = @result, answer = @answer, finished_at = SYSUTCDATETIME(), lease_until = NULL
+        UPDATE r SET status = @status, result = @result, answer = @answer, question = CASE WHEN @result = 'personal-data' THEN NULL ELSE question END, finished_at = SYSUTCDATETIME(), lease_until = NULL
         FROM dbo.agent_talk_request r
         WHERE r.id_request = @id AND r.id_to = @to AND r.lease_token = @token AND r.expires_at > SYSUTCDATETIME()
           AND (r.status = 'working' OR (r.status = 'claimed' AND @status <> 'answered'))
@@ -316,24 +349,32 @@ export interface LateResult extends TalkResult {
   idMessage: number;
 }
 
+/** What the server needs to check the person again. It never leaves the server. */
+export interface LatePerson {
+  person: { id: string; email: string; active: boolean };
+  idTo: number;
+  company: string | null;
+}
+
 /** Results of the questions that waited for a card. They come until the agent confirms that it told the person. */
-export async function lateResults(idFrom: number): Promise<LateResult[]> {
+export async function lateResults(idFrom: number): Promise<Array<LateResult & LatePerson>> {
   return run(async (request) => {
-    await sweep(request);
     const r = await request().input('from', sql.Int, idFrom).query(`
-      SELECT TOP (10) ${RESULT}, t.display_name AS [to], r.topic, r.id_conversation AS idConversation, r.id_message AS idMessage
+      SELECT TOP (10) ${RESULT}, t.display_name AS [to], r.topic, r.id_conversation AS idConversation, r.id_message AS idMessage, r.id_to, r.company, r.id_person, r.person_email,
+        (SELECT COUNT(*) FROM dbo.[user] u WHERE u.id = r.id_person AND u.isActive = 1) AS active
       FROM dbo.agent_talk_request r JOIN dbo.agent t ON t.id_agent = r.id_to
-      WHERE r.id_from = @from AND r.route = 'card' AND r.told_at IS NULL AND r.status IN ('answered', 'refused', 'expired', 'failed') AND r.text_until > SYSUTCDATETIME()
+      WHERE r.id_from = @from AND r.route = 'card' AND r.told_at IS NULL AND (r.status IN ${CLOSED_STATES} OR ${OVERDUE}) AND r.text_until > SYSUTCDATETIME()
       ORDER BY r.id_request;`);
-    return r.recordset.map((x) => ({ ...toResult(x), to: x.to, topic: x.topic, idConversation: x.idConversation, idMessage: x.idMessage }));
+    return r.recordset.map((x) => ({ ...toResult(x), to: x.to, topic: x.topic, idConversation: x.idConversation, idMessage: x.idMessage,
+      person: { id: x.id_person, email: x.person_email, active: x.active === 1 }, idTo: x.id_to, company: x.company }));
   });
 }
 
 export async function markTold(idFrom: number, id: number): Promise<boolean> {
   return run(async (request) => {
     const r = await request().input('from', sql.Int, idFrom).input('id', sql.BigInt, id).query(`
-      UPDATE dbo.agent_talk_request SET told_at = COALESCE(told_at, SYSUTCDATETIME())
-      WHERE id_request = @id AND id_from = @from AND status IN ('answered', 'refused', 'expired', 'failed');`);
+      UPDATE r SET told_at = COALESCE(told_at, SYSUTCDATETIME()) FROM dbo.agent_talk_request r
+      WHERE r.id_request = @id AND r.id_from = @from AND (r.status IN ${CLOSED_STATES} OR ${OVERDUE});`);
     return r.rowsAffected[0] === 1;
   });
 }
@@ -342,6 +383,7 @@ export interface TalkCard {
   id: number;
   from: string;
   fromName: string;
+  to: string;
   toName: string;
   topic: string;
   company: string | null;
@@ -361,9 +403,8 @@ async function questionsOf(request: Request, idCard: number) {
 /** The open cards of the agents that this person answers for. */
 export async function cardsOf(email: string): Promise<TalkCard[]> {
   return run(async (request) => {
-    await sweep(request);
     const r = await request().input('email', sql.NVarChar(255), email.trim().toLowerCase()).query(`
-      SELECT TOP (50) c.id_card AS id, f.code AS [from], f.display_name AS fromName, t.display_name AS toName, c.topic, c.company, ${iso('c.expires_at')} AS expiresAt
+      SELECT TOP (50) c.id_card AS id, f.code AS [from], f.display_name AS fromName, t.code AS [to], t.display_name AS toName, c.topic, c.company, ${iso('c.expires_at')} AS expiresAt
       FROM dbo.agent_talk_card c JOIN dbo.agent f ON f.id_agent = c.id_from JOIN dbo.agent t ON t.id_agent = c.id_to
       JOIN dbo.agent_profile p ON p.id_agent = c.id_to
       WHERE LOWER(LTRIM(RTRIM(p.owner_email))) = @email AND c.status = 'open' AND c.expires_at > SYSUTCDATETIME() ORDER BY c.id_card;`);
@@ -372,7 +413,7 @@ export async function cardsOf(email: string): Promise<TalkCard[]> {
       const questions = await questionsOf(request, c.id);
       if (questions.length === 0) continue;
       cards.push({
-        id: Number(c.id), from: c.from, fromName: c.fromName, toName: c.toName, topic: c.topic, company: c.company, expiresAt: c.expiresAt,
+        id: Number(c.id), from: c.from, fromName: c.fromName, to: c.to, toName: c.toName, topic: c.topic, company: c.company, expiresAt: c.expiresAt,
         questions: questions.map(({ id, text, person, at }) => ({ id, text, person, at })), hash: cardHash(Number(c.id), questions),
       });
     }
@@ -396,7 +437,7 @@ export async function decideCard(email: string, idCard: number, hash: string, ch
     if (!card.is_open) throw new TalkError('Esta autorización ya se decidió o venció.', 409);
     // eslint-disable-next-line security/detect-possible-timing-attacks -- a public digest of the text, not a secret
     if (cardHash(idCard, await questionsOf(request, idCard)) !== hash) throw new TalkError('Llegaron más preguntas. Revíselas y decida de nuevo.', 409);
-    const { general, pair, now } = await permissionsOf(request, card.id_from, card.id_to);
+    const { general, pair, now } = await permissionsOf(request, card.id_from, card.id_to, settings);
     const closed = settings.protectedAgents.includes(String(card.to_code).toLowerCase());
     if (choice !== 'no' && (closed || routeOf(general, pair, card.topic, card.company, now) === 'blocked')) throw new TalkError('Un administrador bloqueó estas preguntas.', 409);
     if (choice === 'always') await writePermission(request, card.id_from, card.id_to, withTopic(pair, card.topic, card.company, now), actor, idCard);
@@ -442,31 +483,33 @@ export async function listPermissions() {
     const r = await request().query(`
       SELECT f.code AS [from], f.display_name AS fromName, t.code AS [to], t.display_name AS toName, p.id_to, p.is_blocked, p.all_topics, p.topics_json, p.max_per_day,
         ${iso('p.ends_at')} AS ends_at, p.changed_by AS changedBy, ${iso('p.changed_at')} AS changedAt,
-        (SELECT ${iso('MAX(r.created_at)')} FROM dbo.agent_talk_request r WHERE r.id_from = p.id_from AND (p.id_to IS NULL OR r.id_to = p.id_to)) AS lastUse
+        (SELECT ${iso('MAX(r.created_at)')} FROM dbo.agent_talk_request r WHERE r.id_from = p.id_from AND (p.id_to IS NULL OR r.id_to = p.id_to)) AS lastUse,
+        (SELECT COUNT(*) FROM dbo.agent_talk_request r WHERE r.id_from = p.id_from AND (p.id_to IS NULL OR r.id_to = p.id_to) AND r.created_at >= ${TODAY}) AS today
       FROM dbo.agent_talk_permission p JOIN dbo.agent f ON f.id_agent = p.id_from LEFT JOIN dbo.agent t ON t.id_agent = p.id_to ORDER BY f.display_name, t.display_name;`);
     return r.recordset.map((x) => {
       const { idTo: _omit, ...permission } = toPermission(x);
-      return { from: x.from as string, fromName: x.fromName as string, to: x.to as string | null, toName: x.toName as string | null, ...permission, changedBy: x.changedBy as string, changedAt: x.changedAt as string, lastUse: x.lastUse as string | null };
+      return { from: x.from as string, fromName: x.fromName as string, to: x.to as string | null, toName: x.toName as string | null, ...permission, changedBy: x.changedBy as string, changedAt: x.changedAt as string, lastUse: x.lastUse as string | null, today: x.today as number };
     });
   });
 }
 
 /** What an agent may ask on its own: the topics that need no card. */
-export async function permissionsFrom(idFrom: number): Promise<Array<Permission & { to: string | null }>> {
+export async function permissionsFrom(idFrom: number, settings: TalkSettings): Promise<Array<Permission & { to: string | null }>> {
   return run(async (request) => {
     const r = await request().input('from', sql.Int, idFrom).query(`
-      SELECT p.id_to, t.code AS [to], p.is_blocked, p.all_topics, p.topics_json, p.max_per_day, ${iso('p.ends_at')} AS ends_at
-      FROM dbo.agent_talk_permission p LEFT JOIN dbo.agent t ON t.id_agent = p.id_to WHERE p.id_from = @from;`);
-    return r.recordset.map((x) => ({ ...toPermission(x), to: x.to as string | null }));
+      SELECT p.id_to, f.code AS from_code, t.code AS [to], p.is_blocked, p.all_topics, p.topics_json, p.max_per_day, ${iso('p.ends_at')} AS ends_at
+      FROM dbo.agent_talk_permission p JOIN dbo.agent f ON f.id_agent = p.id_from LEFT JOIN dbo.agent t ON t.id_agent = p.id_to WHERE p.id_from = @from;`);
+    return r.recordset.filter((x) => x.id_to !== null || generalFor(toPermission(x), x.from_code, settings.generalAgents))
+      .map((x) => ({ ...toPermission(x), to: x.to as string | null }));
   });
 }
 
 /** The audit, without texts. */
 export async function listQuestions(before: number | null, take = 50) {
   return run(async (request) => {
-    await sweep(request);
+    await closeExpired(request);
     const r = await request().input('before', sql.BigInt, before).input('take', sql.Int, take).query(`
-      SELECT TOP (@take) r.id_request AS id, f.display_name AS fromName, t.display_name AS toName, r.person_name AS person, r.topic, r.company, r.status, r.result, r.route,
+      SELECT TOP (@take) r.id_request AS id, f.code AS [from], f.display_name AS fromName, t.code AS [to], t.display_name AS toName, r.person_name AS person, r.topic, r.company, r.status, r.result, r.route,
         ${iso('r.created_at')} AS at, DATEDIFF(SECOND, COALESCE(r.acked_at, r.created_at), r.finished_at) AS seconds, c.status AS decision, c.decided_by AS decidedBy, ${iso('c.decided_at')} AS decidedAt
       FROM dbo.agent_talk_request r JOIN dbo.agent f ON f.id_agent = r.id_from JOIN dbo.agent t ON t.id_agent = r.id_to LEFT JOIN dbo.agent_talk_card c ON c.id_card = r.id_card
       WHERE @before IS NULL OR r.id_request < @before ORDER BY r.id_request DESC;`);

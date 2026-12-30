@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import catalog from '../../agent-access/function-catalog.json';
 import { hasPersonalData } from '../personal-data';
 import {
-  ANY_TOPIC, cardHash, CLOSED_TOPICS, DEFAULT_PER_DAY, limitOf, questionHash, routeOf, TOPICS, validateAsk, validatePermission, withTopic, type Permission,
+  ANY_TOPIC, cardHash, CLOSED_TOPICS, DEFAULT_PER_DAY, generalFor, limitsOf, questionHash, routeOf, TOPICS, validateAsk, validatePermission, withTopic, type Permission,
 } from '../rules';
 import { talkSettings } from '../settings';
 
@@ -46,9 +46,13 @@ describe('routeOf', () => {
 });
 
 it('counts all the questions of an agent with the general permission, and each pair without it', () => {
-  expect(limitOf(everything, null, NOW)).toEqual({ perDay: 100, scope: 'agent' });
-  expect(limitOf(null, permission(), NOW)).toEqual({ perDay: 5, scope: 'pair' });
-  expect(limitOf(null, null, NOW)).toEqual({ perDay: DEFAULT_PER_DAY, scope: 'pair' });
+  const limits = (general: Permission | null, pair: Permission | null) => limitsOf(general, pair, 'sales', 'RYAN', NOW);
+  expect(limits(everything, null)).toEqual([{ perDay: 100, scope: 'agent' }]);
+  expect(limits(everything, permission())).toEqual([{ perDay: 100, scope: 'agent' }, { perDay: 5, scope: 'pair' }]);
+  expect(limits(null, permission())).toEqual([{ perDay: 5, scope: 'pair' }]);
+  expect(limits(null, null)).toEqual([{ perDay: DEFAULT_PER_DAY, scope: 'pair' }]);
+  // A general permission that does not cover the topic does not lend its limit.
+  expect(limits({ ...everything, allTopics: false, topics: [] }, permission())).toEqual([{ perDay: 5, scope: 'pair' }]);
 });
 
 describe('withTopic', () => {
@@ -76,9 +80,20 @@ describe('validateAsk', () => {
   ])('refuses a wrong %s', (_name, change) => expect(validateAsk({ ...body, ...change }, ['RYAN'])).toHaveProperty('error'));
 });
 
+it('keeps the permission for every agent only for the agents of the setting', () => {
+  const block = { ...everything, blocked: true };
+  expect(generalFor(everything, 'Chief', ['chief'])).toBe(everything);
+  expect(generalFor(everything, 'other', ['chief'])).toBeNull();
+  expect(generalFor(block, 'other', [])).toBe(block);
+  const save = (change: object) => validatePermission({ from: 'b', to: null, allTopics: true, topics: [], maxPerDay: 5, endsAt: null, ...change }, ['a', 'b'], [], ['a'], ['RYAN'], NOW);
+  expect(save({})).toHaveProperty('error');
+  expect(save({ blocked: true })).toHaveProperty('value');
+  expect(save({ from: 'a' })).toHaveProperty('value');
+});
+
 describe('validatePermission', () => {
   const body = { from: 'a', to: 'b', topics: [{ topic: 'sales', companies: ['RYAN'] }], maxPerDay: 10, endsAt: '2030-03-01' };
-  const check = (change: object) => validatePermission({ ...body, ...change }, ['a', 'b', 'boss'], ['boss'], ['RYAN'], NOW);
+  const check = (change: object) => validatePermission({ ...body, ...change }, ['a', 'b', 'boss'], ['boss'], ['a'], ['RYAN'], NOW);
   it('accepts one pair, and one general permission without an end', () => {
     expect(check({})).toHaveProperty('value');
     expect(check({ to: null, allTopics: true, topics: [], endsAt: null })).toHaveProperty('value');
@@ -103,10 +118,16 @@ describe('hasPersonalData', () => {
     '¿Cuánto gana el gerente?', 'Salario de Juana Example', 'sueldos del área', 'el desprendible de pago de enero', '¿Quién tiene incapacidad esta semana?', 'historia clínica de un paciente',
     'proceso disciplinario abierto', 'llamados de atención', 'número de cédula', 'dirección de residencia de un empleado', 'la nómina de cada empleado', 'bonificación de Juana Example',
     'comisiones por vendedor', 'cuenta bancaria del trabajador', 'What is her salary?', 'SALÁRIO básico',
+    'Comisión de JUAN PEREZ: 5.000.000', 'JUAN PEREZ, C.C. 79.123.456', 'Juan Pérez CC 79123456', '¿Cuánto le pagan a Juan Pérez?', '¿Cuánto le pagamos a Juan Pérez?', 'Ingreso mensual de Juan Pérez: 8.000.000',
+    'Número de cuenta de Juan Pérez en Bancolombia', 'Juan Pérez está incapacitado', 'Suspendieron a Juan Pérez por tres días', 'comision de juan perez', 'COMISIONES DE ENERO: JUAN PEREZ 5.000.000',
+    'Bonificación para Yurleidy Example', 'Embargo de María Example de la Cruz',
   ])('refuses: %s', (text) => expect(hasPersonalData(text)).toBe(true));
   it.each([
     '¿Qué órdenes de compra están abiertas?', '¿Cómo va el proyecto de nómina electrónica?', 'Existencias del lote 123', 'liquidación de aduana de la importación', 'Facturas vencidas del cliente',
     'dirección de entrega del pedido', 'Número de documento de la orden',
+    'Comisiones totales de la empresa en enero', 'COMISIONES TOTALES DE LA EMPRESA EN ENERO', 'Total de Comisiones de LABORATORIOS RYAN', 'Ventas al cliente JUAN PEREZ', '¿Cuánto le vendimos a Juan Pérez en diciembre?',
+    'Ingresos mensuales de la empresa', 'Bonificación comercial del cliente DROGUERIA ALEMANA LTDA', 'Comisiones de Banco Popular', '¿Cuánto le pagamos a Distribuidora Andina?', 'Número de cuenta contable 110505',
+    'CC 510100 Mercadeo', 'Suspendieron el pedido de la Clínica San Juan', 'Costo total de la nómina de la empresa',
   ])('allows: %s', (text) => expect(hasPersonalData(text)).toBe(false));
 });
 
@@ -118,6 +139,9 @@ describe('talkSettings', () => {
   });
   it('opens to nobody by default and keeps safe limits', () => {
     expect(talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'Boss', AGENT_TALKS_TEXT_DAYS: '9999' }))
-      .toEqual({ protectedAgents: ['boss'], people: [], readers: [], textDays: 90, cardHours: 24, timeoutSeconds: 180 });
+      .toEqual({ protectedAgents: ['boss'], people: [], readers: [], generalAgents: [], textDays: 90, cardHours: 24, timeoutSeconds: 180 });
+    const wide = { AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'none', AGENT_TALKS_TEXT_DAYS: '91', AGENT_TALKS_CARD_HOURS: '25' };
+    expect(talkSettings({ ...wide, AGENT_TALKS_TEXT_READERS: 'a,b,c' })).toMatchObject({ readers: [], textDays: 90, cardHours: 24 });
+    expect(talkSettings({ ...wide, AGENT_TALKS_TEXT_READERS: 'a,b' })?.readers).toEqual(['a', 'b']);
   });
 });

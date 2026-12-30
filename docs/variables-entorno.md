@@ -56,9 +56,12 @@ Todo está apagado si falta `AGENT_TALKS` o `AGENT_TALKS_PROTECTED`. Requiere el
 
 - `AGENT_TALKS`: `on` enciende la función.
 - `AGENT_TALKS_PROTECTED`: códigos de los agentes que nadie puede consultar, separados por comas. `none` indica que no hay ninguno.
+- `AGENT_TALKS_GENERAL`: códigos de los agentes que pueden tener un permiso para preguntar a todos. Sin la variable, ninguno.
 - `AGENT_TALKS_PEOPLE`: ids de los usuarios que pueden usar la función. Sin la variable, nadie.
-- `AGENT_TALKS_TEXT_READERS`: ids de los administradores que leen los textos en la auditoría. Sin la variable, nadie.
-- `AGENT_TALKS_TEXT_DAYS` (90), `AGENT_TALKS_CARD_HOURS` (24) y `AGENT_TALKS_TIMEOUT_SECONDS` (180): retención de los textos, vigencia de la autorización y plazo para responder.
+- `AGENT_TALKS_TEXT_READERS`: ids de los administradores que leen los textos en la auditoría. Máximo dos. Sin la variable, o con más de dos, nadie.
+- `AGENT_TALKS_TEXT_DAYS` (90), `AGENT_TALKS_CARD_HOURS` (24) y `AGENT_TALKS_TIMEOUT_SECONDS` (180): retención de los textos, vigencia de la autorización y plazo para responder. Máximos: 90 días, 24 horas y 240 segundos.
+
+El planificador borra cada hora los textos vencidos, también con la función apagada.
 
 ## Otros
 
