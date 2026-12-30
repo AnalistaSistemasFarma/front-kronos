@@ -255,7 +255,7 @@ export function agentContext(catalog: LegalizationCatalog, costCenter: string, p
   };
 }
 
-export function agentReadingInstruction(companyName: string, fileNames: string[], costCenter: string): string {
+export function agentReadingInstruction(idDispatch: number, companyName: string, fileNames: string[], costCenter: string): string {
   return [
     `Lectura automática de una Solicitud de Pago (legalizaciones) de ${brandName()} (${companyName}).`,
     `Adjunto ${fileNames.length === 1 ? 'una factura' : `${fileNames.length} archivos con facturas`} de gastos: ${fileNames.join(', ')}. Pueden ser PDF, Word o fotos. Léelos COMPLETOS, todas las hojas.`,
@@ -263,9 +263,11 @@ export function agentReadingInstruction(companyName: string, fileNames: string[]
     '',
     'Responde SOLO con un bloque ```json con este formato exacto, sin texto adicional:',
     '```json',
-    '{"invoices":[{"fileName":"","readable":true,"supplierNit":"","supplierName":"","documentNumber":"","issueDate":"AAAA-MM-DD","buyerNit":"","city":"","total":0,"note":"","lines":[{"description":"","conceptCode":"","taxCode":"","costCenter":"","base":0,"tax":0,"confidence":"high|medium|low","reason":""}]}]}',
+    `{"dispatchId":${idDispatch},` +
+      '"invoices":[{"fileName":"","readable":true,"supplierNit":"","supplierName":"","documentNumber":"","issueDate":"AAAA-MM-DD","buyerNit":"","city":"","total":0,"note":"","lines":[{"description":"","conceptCode":"","taxCode":"","costCenter":"","base":0,"tax":0,"confidence":"high|medium|low","reason":""}]}]}',
     '```',
     'Reglas:',
+    `0. dispatchId es ${idDispatch}: cópialo igual. fileName es el nombre exacto del archivo adjunto. Sin esos datos ${brandName()} no recibe la respuesta. Si hay varias lecturas pendientes, responde cada una por separado y con su propio dispatchId.`,
     '1. Copia el número de la factura carácter por carácter, con prefijo. Distingue la letra O del cero. No uses el número del tiquete POS si hay número de factura electrónica.',
     '2. supplierNit es quien vende y buyerNit es a quien se factura. Si se facturó a consumidor final, escribe el número que aparezca. city es la ciudad del establecimiento que vende.',
     '3. Una línea por cada impuesto distinto de la factura (IVA 19 %, consumo 8 %, excluido, bolsa plástica). No hagas una línea por producto.',

@@ -1,18 +1,21 @@
 import 'server-only';
 import { useGetMicrosoftToken as getMicrosoftToken } from '../../components/microsoft-365/useGetMicrosoftToken';
 import { downloadChatAttachment, uploadChatAttachments, type UploadedChatAttachment } from '../chat/attachmentStorage';
+import { dispatchTitle } from '../agent-dispatch/message';
 import { sql, withMssqlPool } from '../mssqlPool';
 import { listOneDriveFolderFiles } from '../onedrive/graphFolderUpload';
 import { oneDriveRoot } from '../onedrive/root';
-import { assembleAgentReply, isJsonAttachment } from '../sales/pdfOrder';
+import { filledAtTask, parseTableConfig } from '../requests-general/tableField';
 import { sapLogout, type SapSession } from '../sap/serviceLayer';
 import { finishStep, startStep } from '../workflow-sap/executionLog';
 import { advanceSequentialTask } from '../workflow/advanceSequentialTask.js';
-import { companyOf, createLegalizationDraft, loadLegalization, READ_ACTION, saveRows, type Legalization } from './draftService';
+import { companyOf, createLegalizationDraft, loadLegalization, READ_ACTION, savedCode, saveRows, type Legalization } from './draftService';
 import { agentContext, agentReadingInstruction, CONTEXT_FILE_NAME, fillGaps, isAcceptedInvoiceFile, parseReading } from './invoiceReading';
+import { answerFiles, matchingAnswer, readingWindow, type ConversationRow } from './readingAnswer';
 import { readingWarnings, savedWarnings } from './readingWarnings';
-import { legalizationTotal, tableRowsFromInvoices } from './requestTable';
+import { isLegalizationTable, legalizationTotal, tableRowsFromInvoices } from './requestTable';
 import { loginLegalizationCompany, lookUpInvoices, readCatalog, readPersonHistory } from './sapCatalog';
+import { findDraft } from './sapDraft';
 
 /**
  * Task of the AI agent that reads the invoices of a legalization. The agent task dispatch (lib/agent-dispatch) sends it
@@ -52,6 +55,18 @@ async function invoiceFiles(requestId: number): Promise<UploadedChatAttachment[]
     .map((f) => ({ file_name: f.name, content_type: null, size_bytes: f.size ?? 0, onedrive_item_id: f.id, web_url: f.webUrl ?? null }));
 }
 
+/** The configuration of the process says that this task reads the invoices of a legalization ("filledAtTask"). */
+export async function isReadingTask(idTask: number): Promise<boolean> {
+  const tables = await withMssqlPool(async (pool) =>
+    (await pool.request().input('t', sql.Int, idTask).query<{ field_label: string; config_json: string | null }>(`
+      SELECT f.field_label, f.config_json
+      FROM task_process_category tpc
+      INNER JOIN process_form_field f ON f.id_process_category = tpc.id_process_category AND f.active = 1 AND f.field_type = N'table'
+      WHERE tpc.id = @t;`)).recordset
+  );
+  return tables.some((t) => filledAtTask(t.config_json) === idTask && isLegalizationTable(t.field_label, parseTableConfig(t.config_json).columns));
+}
+
 /**
  * Message of the dispatch when the task reads invoices. Null for any other task: it gets the usual message. `closed`
  * when there is nothing to read: the task ends here and accounting sees why.
@@ -72,9 +87,9 @@ export async function readingMessage(info: { idDispatch: number; idRequest: numb
   const [uploaded] = await uploadChatAttachments(info.idConversation, [{ fileName: CONTEXT_FILE_NAME, contentType: 'application/json', size: context.size, blob: context }]);
   return {
     body: [
-      `**Despacho automático ${info.idDispatch}.** Lectura de facturas de la solicitud ${info.idRequest} (tarea ${info.idTaskRequest}).`,
+      `${dispatchTitle(info.idDispatch)} Lectura de facturas de la solicitud ${info.idRequest} (tarea ${info.idTaskRequest}).`,
       '',
-      agentReadingInstruction(catalog.companyName, files.map((f) => f.file_name), ''),
+      agentReadingInstruction(info.idDispatch, catalog.companyName, files.map((f) => f.file_name), ''),
     ].join('\n'),
     attachments: [...files, uploaded],
   };
@@ -114,7 +129,9 @@ export async function finishWithProblem(requestId: number, taskRequestId: number
 async function applyReading(requestId: number, taskRequestId: number, agentName: string, json: string): Promise<void> {
   const legalization = await loadLegalization(requestId);
   if (!legalization) return;
+  const knownDraft = await savedCode(requestId);
   const read = await withSap(legalization, async (sap, companyName) => {
+    if (await findDraft(sap, requestId, knownDraft)) return { hasDraft: true };
     const catalog = await readCatalog(sap, companyName);
     let invoices;
     try {
@@ -127,8 +144,11 @@ async function applyReading(requestId: number, taskRequestId: number, agentName:
     const complete = fillGaps(invoices, await readPersonHistory(sap, legalization.creditor), known.suppliers, catalog);
     return { rows: tableRowsFromInvoices(complete, legalization.columns, catalog), warnings: readingWarnings(complete, catalog, known.recorded), count: complete.length };
   });
+  const notSaved = () => finishTask(taskRequestId, 'La legalización ya tiene un borrador en SAP. No se cambió la tabla.');
+  if ('hasDraft' in read) return void (await notSaved());
   if ('problem' in read) return finishWithProblem(requestId, taskRequestId, read.problem ?? '');
-  await saveRows(legalization, read.rows);
+  // Somebody closed the task or made the draft while the agent was reading: that stays.
+  if (!(await saveRows(legalization, read.rows, { taskRequestId, knownDraft }))) return void (await notSaved());
   await finishStep(await logReading(requestId, taskRequestId), { status: 'ok', responseSummary: savedWarnings(read.warnings) });
   // Before closing: accounting receives its task with the draft already in SAP.
   await createLegalizationDraft(requestId, 'server');
@@ -139,8 +159,9 @@ async function applyReading(requestId: number, taskRequestId: number, agentName:
 interface OpenReading {
   id_dispatch: number;
   id_request_general: number;
+  id_task: number;
   id_task_request: number;
-  id_message: number;
+  created_at: Date;
   id_conversation: number;
   agent_name: string;
 }
@@ -155,42 +176,49 @@ export function countFailure(idDispatch: number, now = Date.now()): boolean {
   return count >= MAX_FAILURES;
 }
 
+/** Files of answers that did not belong to their reading: they are not downloaded in every round. */
+const reviewed = new Map<number, Set<string>>();
+
 async function collectOne(reading: OpenReading): Promise<void> {
-  type Reply = { id: number; body: string; file_name: string | null; content_type: string | null; onedrive_item_id: string | null };
-  const replies = await withMssqlPool(async (pool) =>
-    (await pool.request().input('c', sql.Int, reading.id_conversation).input('m', sql.Int, reading.id_message).query<Reply>(`
-      SELECT m.id, m.body, a.file_name, a.content_type, a.onedrive_item_id
+  const idDispatch = Number(reading.id_dispatch);
+  // Since the dispatch exists, not since its last message: a reminder does not hide an answer that was already there.
+  const rows = await withMssqlPool(async (pool) =>
+    (await pool.request().input('c', sql.Int, reading.id_conversation).input('since', sql.DateTime2(3), reading.created_at).query<ConversationRow>(`
+      SELECT m.id, m.role, m.body, a.file_name, a.content_type, a.onedrive_item_id
       FROM dbo.chat_message m LEFT JOIN dbo.chat_attachment a ON a.id_message = m.id
-      WHERE m.id_conversation = @c AND m.id > @m AND m.role = N'agent'
+      WHERE m.id_conversation = @c AND m.created_at >= @since AND m.role IN (N'agent', N'user')
       ORDER BY m.id, a.id;`)).recordset
   );
-  let json = '';
-  for (const file of replies.filter((r) => r.onedrive_item_id && isJsonAttachment({ fileName: r.file_name, contentType: r.content_type }))) {
-    const content = await downloadChatAttachment(file.onedrive_item_id!);
-    const attached = assembleAgentReply([content?.stream ? await new Response(content.stream).text() : '']);
-    if (attached.status === 'ok') json = attached.json;
+  const window = readingWindow(rows, idDispatch);
+  const known = reviewed.get(idDispatch) ?? new Set<string>();
+  reviewed.set(idDispatch, known);
+  let json: string | null = null;
+  for (const { onedrive_item_id: item } of answerFiles(window).reverse()) {
+    const key = `${item}:${window.files.size}`;
+    if (json || known.has(key)) continue;
+    const content = await downloadChatAttachment(item!);
+    json = matchingAnswer([content?.stream ? await new Response(content.stream).text() : ''], idDispatch, window.files);
+    if (!json && content?.stream) known.add(key);
   }
-  if (!json) {
-    const bodies = [...new Map(replies.map((r) => [r.id, r.body ?? ''])).values()];
-    const reply = assembleAgentReply(bodies);
-    if (reply.status !== 'ok') return; // Still working, or it only said what it is going to do.
-    json = reply.json;
-  }
+  json ??= matchingAnswer([...new Map(window.answers.map((r) => [r.id, r.body ?? ''])).values()], idDispatch, window.files);
+  // Still working, or the answer is of another reading: the task stays open and the dispatch raises its usual alert.
+  if (!json) return;
   await applyReading(reading.id_request_general, reading.id_task_request, reading.agent_name, json);
+  reviewed.delete(idDispatch);
 }
 
 /** Answers of the agents to their reading tasks. The dispatch loop calls it in every round; it never throws. */
 export async function collectReadings(): Promise<void> {
   const open = await withMssqlPool(async (pool) =>
     (await pool.request().query<OpenReading>(`
-      SELECT d.id_dispatch, d.id_request_general, d.id_task_request, d.id_message, m.id_conversation, a.display_name AS agent_name
+      SELECT d.id_dispatch, d.id_request_general, d.id_task, d.id_task_request, d.created_at, m.id_conversation, a.display_name AS agent_name
       FROM dbo.agent_task_dispatch d
       INNER JOIN dbo.chat_message m ON m.id = d.id_message
       INNER JOIN dbo.agent a ON a.id_agent = d.id_agent
       WHERE d.closed_at IS NULL
         AND EXISTS (SELECT 1 FROM process_form_field f WHERE f.id_process_category = d.id_process_category AND f.active = 1 AND f.field_type = N'table'
                     AND CASE WHEN ISJSON(f.config_json) = 1 THEN JSON_VALUE(f.config_json, '$.filledAtTask') END = CAST(d.id_task AS NVARCHAR(12)))
-        AND EXISTS (SELECT 1 FROM dbo.chat_message r WHERE r.id_conversation = m.id_conversation AND r.id > m.id AND r.role = N'agent');`)).recordset
+        AND EXISTS (SELECT 1 FROM dbo.chat_message r WHERE r.id_conversation = m.id_conversation AND r.created_at >= d.created_at AND r.role = N'agent');`)).recordset
   ).catch((error) => {
     console.error('Legalizations: could not look for the readings:', error);
     return [];
@@ -204,7 +232,7 @@ export async function collectReadings(): Promise<void> {
       failures.delete(id);
     } catch (error) {
       console.error(`Legalizations: could not apply the reading of request ${reading.id_request_general}:`, error);
-      if (countFailure(id)) await finishWithProblem(reading.id_request_general, reading.id_task_request, 'SAP no respondió al guardar la lectura.').catch(() => undefined);
+      if (countFailure(id) && (await isReadingTask(reading.id_task).catch(() => false))) await finishWithProblem(reading.id_request_general, reading.id_task_request, 'SAP no respondió al guardar la lectura.').catch(() => undefined);
     } finally {
       working.delete(id);
     }

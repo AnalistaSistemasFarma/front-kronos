@@ -12,6 +12,15 @@ export interface DispatchMessageInput {
   resend: boolean;
 }
 
+/** Every message of the dispatch begins with its number: it tells which task the next answers are about. */
+export const dispatchTitle = (idDispatch: number, note = '') => `**Despacho automático ${idDispatch}${note}.**`;
+
+/** Number of the dispatch that sent the message. Null for a message written by a person. */
+export function dispatchOfMessage(body: string | null): number | null {
+  const found = /^\*\*Despacho automático (\d+)(?: \(recordatorio\))?\.\*\*/.exec(body ?? '');
+  return found ? Number(found[1]) : null;
+}
+
 const oneLine = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().slice(0, max);
 
 /**
@@ -21,8 +30,8 @@ const oneLine = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().
 export function dispatchMessage(m: DispatchMessageInput): string {
   return [
     m.resend
-      ? `**Despacho automático ${m.idDispatch} (recordatorio).** Esta tarea sigue abierta. Si ya la está trabajando, continúe donde iba. No repita lo que ya hizo.`
-      : `**Despacho automático ${m.idDispatch}.** Se activó una tarea asignada a su usuario.`,
+      ? `${dispatchTitle(m.idDispatch, ' (recordatorio)')} Esta tarea sigue abierta. Si ya la está trabajando, continúe donde iba. No repita lo que ya hizo.`
+      : `${dispatchTitle(m.idDispatch)} Se activó una tarea asignada a su usuario.`,
     '',
     `- Entorno: ${m.environment}`,
     `- Solicitud: ${m.idRequest}`,
