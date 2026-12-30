@@ -32,6 +32,11 @@ export interface TaskMessage {
 /** Times that SAP or the files may fail before accounting goes on without the reading. */
 const MAX_FAILURES = 5;
 const RETRY_MS = 60_000;
+/**
+ * SQL dates the dispatch and the app dates the answers, and their clocks may differ by minutes. This margin only limits
+ * the search: the number of the dispatch and the order of the messages say which answer belongs to each reading.
+ */
+const CLOCK_MARGIN_MINUTES = 10;
 const NO_FILES = 'La solicitud no tiene facturas adjuntas en PDF, Word o imagen.';
 
 async function withSap<T>(legalization: Legalization, work: (sap: SapSession, companyName: string) => Promise<T>): Promise<T> {
@@ -186,7 +191,7 @@ async function collectOne(reading: OpenReading): Promise<void> {
     (await pool.request().input('c', sql.Int, reading.id_conversation).input('since', sql.DateTime2(3), reading.created_at).query<ConversationRow>(`
       SELECT m.id, m.role, m.body, a.file_name, a.content_type, a.onedrive_item_id
       FROM dbo.chat_message m LEFT JOIN dbo.chat_attachment a ON a.id_message = m.id
-      WHERE m.id_conversation = @c AND m.created_at >= @since AND m.role IN (N'agent', N'user')
+      WHERE m.id_conversation = @c AND m.created_at >= DATEADD(MINUTE, -${CLOCK_MARGIN_MINUTES}, @since) AND m.role IN (N'agent', N'user')
       ORDER BY m.id, a.id;`)).recordset
   );
   const window = readingWindow(rows, idDispatch);
@@ -218,7 +223,7 @@ export async function collectReadings(): Promise<void> {
       WHERE d.closed_at IS NULL
         AND EXISTS (SELECT 1 FROM process_form_field f WHERE f.id_process_category = d.id_process_category AND f.active = 1 AND f.field_type = N'table'
                     AND CASE WHEN ISJSON(f.config_json) = 1 THEN JSON_VALUE(f.config_json, '$.filledAtTask') END = CAST(d.id_task AS NVARCHAR(12)))
-        AND EXISTS (SELECT 1 FROM dbo.chat_message r WHERE r.id_conversation = m.id_conversation AND r.created_at >= d.created_at AND r.role = N'agent');`)).recordset
+        AND EXISTS (SELECT 1 FROM dbo.chat_message r WHERE r.id_conversation = m.id_conversation AND r.created_at >= DATEADD(MINUTE, -${CLOCK_MARGIN_MINUTES}, d.created_at) AND r.role = N'agent');`)).recordset
   ).catch((error) => {
     console.error('Legalizations: could not look for the readings:', error);
     return [];

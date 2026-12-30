@@ -19,6 +19,10 @@ import type {
  * The committed task_request_general row is the durable record of an activation: whatever created
  * or reopened it, the next read finds it. Every state change is conditional on the previous state,
  * and the message is inserted in the same transaction, so nothing is delivered twice.
+ *
+ * The clocks of the database and of this process may differ by minutes. The rules only see the clock
+ * of this process: loadWork converts the dates that SQL wrote (SYSUTCDATETIME). These columns already
+ * have it: next_attempt_at, started_at, last_activity_at, resume_at, and the chat indicators.
  */
 
 export interface StoredSettings extends DispatchSettings {
@@ -256,6 +260,7 @@ async function enqueue(settings: StoredSettings): Promise<{ created: number; ale
         .input('settle', sql.Int, settings.settleSeconds)
         .input('perRequest', sql.Int, settings.maxPerRequestDay)
         .input('perAgent', sql.Int, settings.maxPerAgentHour)
+        .input('now', sql.DateTime2(3), new Date())
         .query<{ id_dispatch: number; status: string; reason: AttentionReason | null }>(`
           INSERT INTO dbo.agent_task_dispatch
             (id_request_general, id_task_request, id_task, id_process_category, id_agent, activation_no, status, reason, attention_at, next_attempt_at)
@@ -265,7 +270,7 @@ async function enqueue(settings: StoredSettings): Promise<{ created: number; ale
                  CASE WHEN x.reason IS NULL THEN NULL ELSE SYSUTCDATETIME() END,
                  -- created_at is local server time, so the age is measured with GETDATE().
                  CASE WHEN x.request_age BETWEEN 0 AND @settle - 1
-                      THEN DATEADD(SECOND, @settle - x.request_age, SYSUTCDATETIME()) END
+                      THEN DATEADD(SECOND, @settle - x.request_age, @now) END
           FROM (
             SELECT t.id_request_general, t.id, t.id_task, tpc.id_process_category, da.id_agent,
               CASE WHEN rg.created_at > DATEADD(DAY, -1, GETDATE()) THEN DATEDIFF(SECOND, rg.created_at, GETDATE()) END AS request_age,
@@ -295,6 +300,17 @@ async function enqueue(settings: StoredSettings): Promise<{ created: number; ale
   return { created, alerts };
 }
 
+/** A smaller change is only the time of the query. A stable value keeps equal dates equal in every round. */
+const CLOCK_TOLERANCE_MS = 2_000;
+let clockOffsetMs = 0;
+
+/** Converts dates written by SQL to the clock of this process. `dbNow` was just read from SQL. */
+function fromDbClock(dbNow: Date): <T extends Date | null>(date: T) => T {
+  const measured = Date.now() - dbNow.getTime();
+  if (Math.abs(measured - clockOffsetMs) > CLOCK_TOLERANCE_MS) clockOffsetMs = measured;
+  return <T extends Date | null>(date: T) => (date && new Date(date.getTime() + clockOffsetMs)) as T;
+}
+
 async function loadWork(): Promise<AgentWork[]> {
   const pool = await getPool();
   const rows = await pool.request().query(`
@@ -308,8 +324,8 @@ async function loadWork(): Promise<AgentWork[]> {
     LEFT JOIN dbo.chat_message m ON m.id = d.id_message
     WHERE d.closed_at IS NULL`);
   if (rows.recordset.length === 0) return [];
-  const agents = await pool.request().query(`
-    SELECT da.id_agent, da.last_seen_at,
+  const agents = await pool.request().input('now', sql.DateTime2(3), new Date()).query(`
+    SELECT da.id_agent, da.last_seen_at, SYSUTCDATETIME() AS db_now,
       q.utilization_5h, q.reset_5h, q.utilization_7d, q.reset_7d, q.overage, q.measured_at,
       s.state, s.label, s.updated_at AS status_at, e.busy AS other_busy, e.updated_at AS other_at
     FROM dbo.agent_task_dispatch_agent da
@@ -318,11 +334,13 @@ async function loadWork(): Promise<AgentWork[]> {
     OUTER APPLY (
       -- Project threads run in another process (the bridge): they do not make the live session busy.
       SELECT MAX(o.updated_at) AS updated_at,
-             MAX(CASE WHEN o.state <> N'idle' AND o.updated_at > DATEADD(MINUTE, -10, SYSUTCDATETIME()) THEN 1 ELSE 0 END) AS busy
+             MAX(CASE WHEN o.state <> N'idle' AND o.updated_at > DATEADD(MINUTE, -10, @now) THEN 1 ELSE 0 END) AS busy
       FROM dbo.chat_agent_status o INNER JOIN dbo.chat_conversation c ON c.id = o.id_conversation
       WHERE o.id_agent = da.id_agent AND c.kind <> N'project' AND o.id_conversation <> ISNULL(da.id_conversation, 0)
     ) e
     WHERE da.enabled = 1`);
+  if (agents.recordset.length === 0) return [];
+  const local = fromDbClock(agents.recordset[0].db_now);
 
   const work = new Map<number, AgentWork>();
   for (const a of agents.recordset) {
@@ -330,7 +348,7 @@ async function loadWork(): Promise<AgentWork[]> {
       idAgent: a.id_agent,
       open: [],
       context: {
-        lastSeenAt: a.last_seen_at,
+        lastSeenAt: local(a.last_seen_at),
         quota: a.measured_at
           ? {
               utilization5h: a.utilization_5h,
@@ -351,8 +369,8 @@ async function loadWork(): Promise<AgentWork[]> {
       id: Number(d.id_dispatch),
       status: d.status as DispatchStatus,
       reason: d.reason,
-      createdAt: d.created_at,
-      notifiedAt: d.notified_at,
+      createdAt: local(d.created_at),
+      notifiedAt: local(d.notified_at),
       deliveredAt: d.delivered_at,
       startedAt: d.started_at,
       lastActivityAt: d.last_activity_at,
@@ -361,10 +379,10 @@ async function loadWork(): Promise<AgentWork[]> {
       resendCount: d.resend_count,
       quotaResetAt: d.quota_reset_at,
       resumeAt: d.resume_at,
-      resumedAt: d.resumed_at,
-      attentionAt: d.attention_at,
-      alertedAt: d.alerted_at,
-      requestActivityAt: d.request_activity_at,
+      resumedAt: local(d.resumed_at),
+      attentionAt: local(d.attention_at),
+      alertedAt: local(d.alerted_at),
+      requestActivityAt: local(d.request_activity_at),
       responseTimeoutMinutes: d.response_timeout_minutes,
     });
   }
@@ -468,8 +486,8 @@ async function ownMessage({ id: idDispatch, resend }: { id: number; resend: bool
     const stop = countFailure(Number(idDispatch));
     if (stop && !reading) return null; // Not confirmed as a reading: it is sent as usual and nobody closes it here.
     if (stop) await finishWithProblem(info.id_request_general, info.id_task_request, 'SAP no respondió al preparar la lectura.');
-    await (await getPool()).request().input('id', sql.BigInt, idDispatch)
-      .query('UPDATE dbo.agent_task_dispatch SET next_attempt_at = DATEADD(MINUTE, 1, SYSUTCDATETIME()) WHERE id_dispatch = @id AND closed_at IS NULL');
+    await (await getPool()).request().input('id', sql.BigInt, idDispatch).input('next', sql.DateTime2(3), new Date(Date.now() + 60_000))
+      .query('UPDATE dbo.agent_task_dispatch SET next_attempt_at = @next WHERE id_dispatch = @id AND closed_at IS NULL');
     return 'skip';
   }
 }
