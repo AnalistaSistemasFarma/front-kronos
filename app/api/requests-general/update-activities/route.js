@@ -14,6 +14,8 @@ import { advanceSequentialTask } from '../../../../lib/workflow/advanceSequentia
 import { closeRequestGeneral } from '../../../../lib/workflow/closeRequestGeneral.js';
 import { resolveSessionUser } from '../../../../lib/chat/http';
 import { authorizationDecisionBlock } from '../../../../lib/request-general/workload';
+import { requestMayCelebrate } from '../../../../lib/workflow/celebrationMarker';
+import { asksCelebration } from '../../../../lib/ui/celebration';
 import { orionInternalTaskSql } from '../../../../lib/orion/internalTasks';
 import { forgetPendingCounts } from '../../../../lib/home/pendingCountsCache';
 import { closeOpenTasksOnReturn, openSlaPause } from '../../../../lib/requests-general/returnedTasks.js';
@@ -411,12 +413,20 @@ export async function POST(req) {
         console.log(`${TAG} 5c) Tarea rechazada/cancelada (3): el flujo se detiene, no se crea la siguiente tarea.`);
       }
 
+      // A signature is never celebrated, also when its task is closed from the edit form.
+      const celebrate =
+        asksCelebration(req) &&
+        Number(nextStatus) === 2 &&
+        !isFirmaAuthorization &&
+        (await requestMayCelebrate(prevRow?.id_request_general, prevRow?.id_process_category));
+
       console.log(`${TAG} ✅ Respondiendo 200 (tarea ${id} actualizada).`);
       return new Response(
         JSON.stringify({
           success: true,
           message: 'Tarea actualizada correctamente',
           requestClosed,
+          celebrate,
         }),
         { status: 200 }
       );

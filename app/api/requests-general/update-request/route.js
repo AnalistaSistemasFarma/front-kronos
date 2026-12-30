@@ -15,6 +15,8 @@ import {
   openSlaPause,
   closeSlaPause,
 } from '../../../../lib/requests-general/returnedTasks.js';
+import { requestMayCelebrate } from '../../../../lib/workflow/celebrationMarker';
+import { asksCelebration } from '../../../../lib/ui/celebration';
 
 export async function POST(req) {
   try {
@@ -71,15 +73,22 @@ export async function POST(req) {
       }
     }
 
+    const mayAskCelebration = asksCelebration(req) && Number(status) === 2;
+    const movesProcess = mayAskCelebration && Boolean(process_category);
+
     const { prevRow } = await withMssqlPool(async (pool) => {
       const transaction = new sql.Transaction(pool);
       await transaction.begin();
 
       try {
+        // Only for the emojis, and only when this call writes that same row a few lines below: no new wait.
+        const previousProcessSql = movesProcess
+          ? ', (SELECT TOP 1 pcr.id_process_category FROM process_category_request_general pcr WHERE pcr.id_request_general = rg.id) AS previous_process'
+          : '';
         const prevResult = await new sql.Request(transaction)
           .input('id', sql.Int, id)
           .query(`
-          SELECT rg.status_req, rg.subject_request, rg.id_requester, rg.id_origin_task
+          SELECT rg.status_req, rg.subject_request, rg.id_requester, rg.id_origin_task${previousProcessSql}
           FROM requests_general rg
           WHERE rg.id = @id
         `);
@@ -191,10 +200,18 @@ export async function POST(req) {
       }
     }
 
+    // The close is already saved: this read only decides the emojis. The process may have moved in this same call,
+    // so the one it had before counts too; when that one is not known there is no celebration.
+    const celebrate =
+      mayAskCelebration &&
+      (!movesProcess || Boolean(prevRow?.previous_process)) &&
+      (await requestMayCelebrate(id, prevRow?.previous_process));
+
     return new Response(
       JSON.stringify({
         message: 'Caso actualizado exitosamente',
         success: true,
+        celebrate,
       }),
       { status: 200 }
     );

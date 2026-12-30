@@ -54,6 +54,8 @@ import {
 import toast from 'react-hot-toast';
 import AuthorizationDetailModal from './AuthorizationDetailModal';
 import ActionFeedbackHud, { type ActionHudState } from './ActionFeedbackHud';
+import { celebrate } from '../../../../lib/ui/celebrate';
+import { ASKS_CELEBRATION } from '../../../../lib/ui/celebration';
 import styles from './authorization.module.css';
 import {
   countByKind,
@@ -368,10 +370,12 @@ function AuthorizationBoard() {
         title: string,
         subtitle: string,
         meta?: string,
+        celebrated = false,
         autoCloseMs = 2100
     ) => {
         if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
-        setActionHud({ phase: 'done', tone, title, subtitle, meta, durationMs: autoCloseMs });
+        setActionHud({ phase: 'done', tone, title, subtitle, meta, durationMs: autoCloseMs, celebrated });
+        if (celebrated) celebrate('authorization');
         hudTimerRef.current = setTimeout(() => {
             setActionHud(null);
             hudTimerRef.current = null;
@@ -952,11 +956,11 @@ function AuthorizationBoard() {
         taskId: number,
         idStatus: number,
         resolution: string | null
-    ): Promise<{ ok: boolean; error?: string }> => {
+    ): Promise<{ ok: boolean; error?: string; celebrate?: boolean }> => {
         try {
             const response = await fetch('/api/requests-general/update-activities', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', ...ASKS_CELEBRATION },
                 body: JSON.stringify({
                     id: taskId,
                     id_status: idStatus,
@@ -971,7 +975,7 @@ function AuthorizationBoard() {
                     error: typeof data.error === 'string' ? data.error : `Error ${response.status}`,
                 };
             }
-            return { ok: true };
+            return { ok: true, celebrate: data.celebrate === true };
         } catch (e) {
             console.error('Error updating activity', taskId, e);
             return { ok: false, error: 'Error de red al autorizar' };
@@ -1232,6 +1236,7 @@ function AuthorizationBoard() {
                                     ok: true as const,
                                     row,
                                     isFirma: true as const,
+                                    celebrate: false,
                                     fileId:
                                         consumeData.fileId ||
                                         parseOrionFileIdFromAuthResolution(row.resolution),
@@ -1247,6 +1252,7 @@ function AuthorizationBoard() {
                         ok: updated.ok,
                         error: updated.error,
                         row,
+                        celebrate: updated.celebrate === true && !isFirmaAuthorizationRow(row),
                         isFirma: isFirmaAuthorizationRow(row),
                         fileId: parseOrionFileIdFromAuthResolution(row.resolution),
                     };
@@ -1315,7 +1321,9 @@ function AuthorizationBoard() {
                     fail > 0
                         ? `Se autorizaron ${okResults.length} y ${fail} no pudieron procesarse.`
                         : 'La autorización quedó registrada correctamente.',
-                    meta
+                    meta,
+                    // One failure, signature, SGC item or unknown process in the group is enough to stay quiet.
+                    fail === 0 && okResults.every((r) => r.celebrate)
                 );
             } else {
                 setActionHud(null);

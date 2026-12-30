@@ -37,6 +37,7 @@ import {
   IconSignature,
   IconHome,
   IconShieldLock,
+  IconConfetti,
 } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import { useUiPreference } from '../ui/useUiPreference';
@@ -46,6 +47,7 @@ import { useTheme } from '../providers';
 import FontSection from './FontSection';
 import StartPageSection from './StartPageSection';
 import PasskeysSection from './PasskeysSection';
+import CelebrationSection from './CelebrationSection';
 import { usePasswordPolicyRules } from '../auth/usePasswordPolicyRules';
 import { CustomColorPicker } from '../theme/CustomColorPicker';
 import { PALETTES } from '../../lib/theme/palettes';
@@ -79,7 +81,7 @@ interface PasswordFormData {
   confirmPassword: string;
 }
 
-export type ProfileSectionKey = 'cuenta' | 'seguridad' | 'apariencia' | 'avatar' | 'asistentes' | 'firma' | 'inicio';
+export type ProfileSectionKey = 'cuenta' | 'seguridad' | 'apariencia' | 'celebraciones' | 'avatar' | 'asistentes' | 'firma' | 'inicio';
 
 interface SectionDef {
   key: ProfileSectionKey;
@@ -97,6 +99,7 @@ const SECTION_GROUPS: SectionDef[][] = [
   ],
   [
     { key: 'apariencia', label: 'Apariencia', icon: IconPalette, keywords: 'tema color paleta oscuro claro fuente letra grosor google personalización compañías' },
+    { key: 'celebraciones', label: 'Celebraciones', icon: IconConfetti, keywords: 'personalización emoji emojis animación autorizar cerrar' },
     { key: 'avatar', label: 'Mi avatar', icon: IconMoodSmile, keywords: 'avatar notion foto personaje' },
     { key: 'asistentes', label: 'Asistentes', icon: IconRobot, keywords: 'agentes avatar muñequitos 3d chat' },
     { key: 'firma', label: 'Mi firma', icon: IconSignature, keywords: 'firma gss manuscrita documento' },
@@ -498,6 +501,9 @@ export default function ProfileSettingsPanel({
 
       case 'firma':
         return <MiFirmaGssSection onResultado={showResult} />;
+
+      case 'celebraciones':
+        return <CelebrationSection />;
 
       case 'inicio':
         return <StartPageSection onResultado={showResult} />;

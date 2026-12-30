@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Container, LoadingOverlay, Title } from '@mantine/core';
 import ProfileSettingsPanel, { type ProfileSectionKey } from '../../../components/profile/ProfileSettingsPanel';
 
-const SECTIONS: readonly ProfileSectionKey[] = ['cuenta', 'seguridad', 'apariencia', 'avatar', 'asistentes', 'firma', 'inicio'];
+const SECTIONS: readonly ProfileSectionKey[] = ['cuenta', 'seguridad', 'apariencia', 'celebraciones', 'avatar', 'asistentes', 'firma', 'inicio'];
 
 /**
  * Full-page version of the «Configuración» window (the header user menu opens it as a modal).
