@@ -17,7 +17,7 @@ function peopleByAgent(value: string | undefined): Record<string, string[]> {
 
 const MAX_READERS = 2;
 
-/** The operators of each agent: "agent:user1,user2;other:user3". A badly written or a too long entry gives nobody for its agent. */
+/** The operators of each agent: "agent:user1,user2;other:user3". A badly written entry gives nobody for its agent. More than two people in all the entries give nobody for every agent. */
 function readersByAgent(value: string | undefined): Record<string, string[]> {
   const found = new Map<string, string[]>();
   const wrong = new Set<string>();
@@ -28,7 +28,8 @@ function readersByAgent(value: string | undefined): Record<string, string[]> {
     if (rest.length !== 1 || people.some((id) => id === '' || /\s/.test(id))) wrong.add(code);
     found.set(code, [...new Set([...(found.get(code) ?? []), ...people])]);
   }
-  return Object.fromEntries([...found].filter(([code, people]) => !wrong.has(code) && people.length <= MAX_READERS));
+  if (new Set([...found.values()].flat().filter(Boolean)).size > MAX_READERS) return {};
+  return Object.fromEntries([...found].filter(([code]) => !wrong.has(code)));
 }
 
 export interface TalkSettings {
@@ -47,7 +48,7 @@ export interface TalkSettings {
   generalPerMessage: number;
   /** Agents that receive reports, and the user ids that can send them. An agent outside this list receives none. */
   reports: Record<string, string[]>;
-  /** The people that get the reports of an agent, two at most. For an agent outside this list, nobody. */
+  /** The people that get the reports of an agent, two at most in total. For an agent outside this list, nobody. */
   reportReaders: Record<string, string[]>;
   /** For each person and day. */
   reportsPerDay: number;

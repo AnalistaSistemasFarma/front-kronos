@@ -20,6 +20,7 @@ const NUMBERS = [every(rules.id_number), every(rules.tax_number)];
 const [LINKED, DIRECT, DONE_TO, HOW_MUCH] = [rules.linked, rules.direct, rules.done_to, rules.how_much].map(every);
 const [EARNS, RECEIVES, PAYS, LIVES] = [rules.earns, rules.receives, rules.pays, rules.lives].map(every);
 const [ONLY_NAMES, RECEIVED, ADDRESS, AMOUNT] = [rules.only_names, rules.received, rules.address, rules.amount].map((p) => pattern(p));
+const AREA = every(rules.area);
 const [MONTHLY, ABOUT_ONE, JOB] = [rules.monthly, rules.about_one, rules.job].map((p) => pattern(p));
 const [PARTIES, BUSINESS, LINKS, SKIP] = [rules.parties, rules.business, rules.links, rules.skip].map(list);
 const [FULL_COMPANIES, COMPANY, SAINTS, PLAIN_WORDS] = [rules.full_companies, rules.companies, rules.saints, rules.plain_words].map(list);
@@ -153,6 +154,14 @@ class Reading {
     return words.length ? this.folded.slice(this.words[Math.min(...words)].start, this.words[Math.max(...words)].end) : '';
   }
 
+  /** Which of these words, the nearest one first, say the area of a person: "del area comercial". */
+  areaWords(behind: number[]): Set<number> {
+    if (behind.length === 0) return new Set();
+    const start = this.words[behind[behind.length - 1]].start;
+    const areas = [...this.folded.slice(start, this.words[behind[0]].end).matchAll(AREA)].map((m) => [start + m.index, start + m.index + m[0].length]);
+    return new Set(behind.filter((i) => areas.some(([from, to]) => this.words[i].start >= from && this.words[i].end <= to)));
+  }
+
   job(i: number) {
     return JOB.test(this.words[i].plain);
   }
@@ -229,15 +238,18 @@ function isPaid(text: Reading, m: Found): boolean {
 
 /**
  * A person goes just before the verb: "Juan gana ...". A company between them does not end the search: "Juan, de Bayer, gana ...".
+ * With an amount, the area of the person does not count either: "Juan, del area comercial, gana 5 millones".
  * The company is the subject in "el gerente dice que Bayer gana ...".
  */
 function personDoes(text: Reading, m: Found, sure: boolean): boolean {
   const paid = saysPay(text.folded.slice(endOf(m), endOf(m) + 60));
   const behind = text.before(m.index);
+  const area = paid ? text.areaWords(behind) : new Set<number>();
   let company = false;
   let joined = false;
   let others = 0;
   for (const i of behind) {
+    if (area.has(i)) continue;
     if (text.kinds[i] === 'company') {
       const before = text.leading(i);
       if (before === 'que' && !text.folded.slice(text.words[i].end, m.index).includes(',') && behind.slice(0, behind.indexOf(i)).every((j) => text.kinds[j] === 'company')) return false;

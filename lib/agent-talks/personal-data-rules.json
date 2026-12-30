@@ -51,6 +51,7 @@
  "amount": "\\d{1,3}(?:[.,']\\d{3})+|\\d{5,}|\\d+(?:[.,]\\d+)? ?(?:millones|mill\\b|mm\\b)",
  "monthly": "\\bmensual(?:es|mente)?\\b|\\b(?:al|por|cada) (?:mes|quincena|ano)\\b",
  "about_one": "\\bcuanto (?:se )?les?\\b|\\b(?:cada|de) (?:uno|quien|el|ella|ellos|ellas)\\b",
+ "area": "\\bdel? (?:la |el |las |los )?(?:areas?|departamentos?)(?: (?:de (?:la )?)?(?:calidad|cartera|comercial|compras|contabilidad|contable|financier[ao]|finanzas|logistica|mercadeo|produccion|tesoreria|ventas))?\\b",
  "id_number": "\\bc\\.?\\s?c\\.?\\s*(?:n(?:o|ro|um)?[.°º]*|#|:)?\\s*(\\d{1,4}(?:[.,\\s']\\d{3}){2,3}|\\d{7,10})\\b",
  "tax_number": "\\bnit\\s*(?:n(?:o|ro|um)?[.°º]*|#|:)?\\s*(\\d{1,4}(?:[.,\\s']\\d{3}){2,3}|\\d{6,10})\\b",
  "job": "^(?:emplead|trabajador|colaborador|funcionari|persona|employee|jefe|gerente|director|vendedor|analista|asesor|coordinador|supervisor|auxiliar)",

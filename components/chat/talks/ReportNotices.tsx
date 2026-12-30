@@ -3,21 +3,22 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { UnstyledButton } from '@mantine/core';
 import { companyLabel } from '../../../lib/agent-controls/wording';
+import { needsRefresh, nextState, readAnswer, type NoticeState } from '../../../lib/agent-talks/notice-states';
 import { deliveryText, looksLikeNotice, type NoticeReport, type ReportNotice, type SentReport } from '../../../lib/agent-talks/notice-text';
 import { clock, moment } from '../../../lib/agent-talks/view';
 import type { ChatMessageDto } from '../../../lib/chat/client';
 import css from './talks.module.css';
 
-/** 'line': the server says that it is a notice, without a text for this person. 'none': a normal message with similar words. */
-type State = 'loading' | 'failed' | 'none' | 'line' | ReportNotice;
-interface Shared { of: Map<number, State>; sent: SentReport[]; retry: () => void; seen: (idMessage: number, report: number) => Promise<boolean> }
-const Notices = createContext<Shared>({ of: new Map(), sent: [], retry: () => {}, seen: async () => false });
+export interface Shared { of: Map<number, NoticeState>; sent: SentReport[]; retry: () => void; seen: (idMessage: number, report: number) => Promise<boolean> }
+export const Notices = createContext<Shared>({ of: new Map(), sent: [], retry: () => {}, seen: async () => false });
 const NO_REPORTS: SentReport[] = [];
-const NO_STATES = new Map<number, State>();
+const NO_STATES = new Map<number, NoticeState>();
 /** How often the sender's state is read again. Only while something can still change. */
 const EVERY = 15_000;
 /** How often the texts on the screen are read again, so a text that ended or a removed access leaves an open tab. */
 const REFRESH = 60_000;
+/** A request without an answer counts as failed. */
+const WAIT_MS = 15_000;
 /** The text is in front of the person for this time: then it counts as seen. */
 const LOOK_MS = 1_000;
 const PER_CALL = 100;
@@ -31,28 +32,31 @@ export function useLastTalkMessage(messages: ChatMessageDto[]): ChatMessageDto |
   const { of } = useContext(Notices);
   return messages.findLast((m) => {
     const state = of.get(m.id);
-    return state !== 'line' && typeof state !== 'object';
+    return state !== 'line' && state !== 'refused' && typeof state !== 'object';
   });
 }
 
 /** Loads the texts of the reports that this chat mentions, which are never in the messages, and the state of the reports sent from this chat. */
 export function ReportNoticesProvider({ enabled, idConversation, messages, children }: { enabled: boolean; idConversation: number | null; messages: ChatMessageDto[]; children: ReactNode }) {
-  const [of, setOf] = useState<Map<number, State>>(() => new Map());
+  const [of, setOf] = useState<Map<number, NoticeState>>(() => new Map());
   const asked = useRef(new Set<number>());
+  /** When the server last gave each message. */
+  const readAt = useRef(new Map<number, number>());
   const ids = enabled ? messages.filter(canBeNotice).map((m) => m.id).join(',') : '';
-  const shown = enabled ? [...of].filter(([, s]) => typeof s === 'object' && s.reports.some((r) => r.text !== null)).map(([id]) => id).join(',') : '';
+  const shown = enabled ? [...of].filter(([, s]) => needsRefresh(s)).map(([id]) => id).join(',') : '';
 
   const load = useCallback(async (wanted: number[], again = false) => {
     if (wanted.length === 0) return;
     wanted.forEach((id) => asked.current.add(id));
-    const put = (state: (id: number) => State) => setOf((all) => new Map([...all, ...wanted.map((id): [number, State] => [id, state(id)])]));
+    const put = (state: (id: number, before: NoticeState | undefined) => NoticeState) => setOf((all) => new Map([...all, ...wanted.map((id): [number, NoticeState] => [id, state(id, all.get(id))])]));
     if (!again) put(() => 'loading');
-    const res = await fetch(`/api/chat/report-notices?messages=${wanted.join(',')}`, { cache: 'no-store' }).catch(() => null);
-    const body = res?.ok ? ((await res.json().catch(() => null)) as { notices: ReportNotice[]; known: number[] } | null) : null;
-    if (body) return put((id) => body.notices.find((n) => n.idMessage === id) ?? (body.known.includes(id) ? 'line' : 'none'));
-    // The feature is off or the session ended: the message keeps its reference.
-    if (res && [401, 403, 404].includes(res.status)) return put(() => 'line');
-    if (!again) put(() => 'failed');
+    const start = Date.now();
+    const res = await fetch(`/api/chat/report-notices?messages=${wanted.join(',')}`, { cache: 'no-store', signal: AbortSignal.timeout(WAIT_MS) }).catch(() => null);
+    const answer = await readAnswer(res);
+    if (typeof answer === 'object') wanted.forEach((id) => readAt.current.set(id, start));
+    const now = Date.now();
+    const ages = new Map(wanted.map((id) => [id, now - (readAt.current.get(id) ?? 0)]));
+    put((id, before) => nextState(id, before, answer, ages.get(id)!));
   }, []);
 
   useEffect(() => {
@@ -169,7 +173,7 @@ function useLook(onLook: (() => Promise<boolean>) | null) {
 export function NoticeBody({ message, children }: { message: ChatMessageDto; children: ReactNode }) {
   const { of, retry } = useContext(Notices);
   const state = of.get(message.id);
-  if (state === undefined || state === 'none' || state === 'line') return children;
+  if (state === undefined || state === 'none' || state === 'line' || state === 'refused') return children;
   if (state === 'loading' || state === 'failed') {
     return (
       <div className={css.notice}>

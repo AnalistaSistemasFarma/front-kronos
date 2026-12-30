@@ -4,7 +4,8 @@
 -- agent_talk_answer_notice: the line that tells an operator that the agent answered an authorized question. A setting turns it on.
 -- Dates are UTC (datetime2). Additive and idempotent: two new tables, no change to an existing one. Without them the code tells the reports as before.
 -- ORDER: after 2026-12-30-agent-talks. This script goes before the code that uses it.
--- A report that the agent told just before this script can be told once more by the server.
+-- After the installation, the server tells each reader ONE more time every report of the last 3 days that still has its text, in groups up to 20,
+-- also when the agent already told it: only the records of the new table count.
 -- ROLLBACK: 2026-12-30-agent-report-notices-rollback.sql. It must run before 2026-12-30-agent-talks-rollback.sql.
 
 SET NOCOUNT ON;

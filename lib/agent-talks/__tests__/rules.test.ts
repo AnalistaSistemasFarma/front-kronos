@@ -128,8 +128,8 @@ describe('hasPersonalData', () => {
   it('has the same rules and phrases as the runtime of the agents', () => {
     const hash = (file: string) => createHash('sha256').update(readFileSync(path.join(__dirname, file))).digest('hex');
     // Change these files in both repositories, together with these values.
-    expect(hash('../personal-data-rules.json')).toBe('c253fecc6fe631eb790db664482762523a8cc8bf5129dff8ce8d0e880e618921');
-    expect(hash('personal-data-phrases.json')).toBe('a4bb2cb50bb1695576fd4445735eaca515476f5a1aa8020539b729b8d72b8af3');
+    expect(hash('../personal-data-rules.json')).toBe('92e9a50ba1181987a1cbe0656b660063e43886fe485850c97748371607804266');
+    expect(hash('personal-data-phrases.json')).toBe('7a95f07d5eddf263f3f8c3ad2b48dec73b530bfa5b771a931b3ca1f0de5f7622');
   });
   it.each(phrases.refuse)('refuses: %s', (text) => expect(hasPersonalData(text)).toBe(true));
   it.each(phrases.pass)('allows: %s', (text) => expect(hasPersonalData(text)).toBe(false));
@@ -174,6 +174,8 @@ describe('talkSettings', () => {
     const read = (value: string) => readersOf(talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'boss', AGENT_TALKS_PEOPLE: 'p1', AGENT_TALKS_REPORT_READERS: value })!, 'boss');
     expect(['Boss: u1, u2;', 'boss:u1;boss:u2', 'boss:u1,u1'].map(read)).toEqual([['u1', 'u2'], ['u1', 'u2'], ['u1']]);
     expect(['', 'boss', 'boss:', 'boss:u1,', 'boss:u1,,u2', 'boss:u1 u2', 'boss:u1:u2', 'boss:u1,u2,u3', 'boss:u1,u2;boss:u3', 'boss:u1;boss:'].map(read)).toEqual(Array(10).fill([]));
+    // Two people in total, not two for each agent.
+    expect(['boss:u1;other:u2', 'boss:u1,u2;other:u2,u1', 'boss:u1;other:u2,u3', 'boss:u1,u2;other:u3', 'boss:u1;other:u2;third:u3'].map(read)).toEqual([['u1'], ['u1', 'u2'], [], [], []]);
   });
   it('makes only the chats of these people ask for notices', () => {
     const s = talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'boss', AGENT_TALKS_REPORTS: 'boss:u1', AGENT_TALKS_REPORT_READERS: 'boss:u2' });

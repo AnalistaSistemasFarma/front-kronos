@@ -32,7 +32,7 @@ export async function noticesInstalled(): Promise<boolean> {
 
 const noticed = (kind: 'new' | 'summary') => `EXISTS (SELECT 1 FROM dbo.agent_talk_report_notice n WHERE n.id_report = r.id_report AND n.id_reader = @reader AND n.kind = '${kind}')`;
 const FOR_READER = `r.id_to = @to AND ${HAS_TEXT} AND ${SAME_COMPANY} AND r.created_at > DATEADD(DAY, -${TELL_DAYS}, SYSUTCDATETIME())`;
-/** Only the record of the notice counts. A report that the agent told just before the installation can come once more. */
+/** Only the record of the notice counts. After the installation, each report of the last days that still has its text comes once more. */
 const NEW = `${FOR_READER} AND NOT ${noticed('new')}`;
 const FOR_SUMMARY = `${FOR_READER} AND r.created_at <= CONVERT(datetime2(3), @summary, 126) AND ${noticed('new')} AND NOT ${noticed('summary')}`;
 const COLUMNS = 'r.id_report AS id, f.display_name AS fromName, r.person_name AS person, r.is_urgent AS urgent';
