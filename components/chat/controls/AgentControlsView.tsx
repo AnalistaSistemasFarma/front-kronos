@@ -20,12 +20,11 @@ import { SettingsCard } from './SettingsCard';
 import { TestPanel } from './TestPanel';
 import { postControls, type ControlsData, type StoredRule } from './types';
 import { useSwitches } from './useSwitches';
-import { brandText } from '../../../lib/brand/config';
 
 const REFRESH_MS = 10_000;
 const WAITING_MS = 1_500;
 
-/** «Controles del agente»: what an agent may do, and restrictions on top of it. Administrators change it; the assignable permission only looks (server check). */
+/** «Controles del agente»: what an agent may do, and restrictions on top of it. One permission changes it, another one only looks (server check). */
 export default function AgentControlsView() {
   const [agents, setAgents] = useState<Array<{ code: string; name: string }> | null>(null);
   const [code, setCode] = useState<string | null>(null);
@@ -109,8 +108,8 @@ export default function AgentControlsView() {
           <Alert color={data.canManage ? 'gray' : 'blue'} variant='light' p='xs' data-testid='agent-controls-role'>
             <Text size='sm'>
               {data.canManage
-                ? brandText('Solo un administrador de SynerLink cambia estas reglas. Quien tenga el permiso "Controles del agente" solo puede verlas.')
-                : brandText('Usted puede ver los controles. Solo un administrador de SynerLink puede cambiarlos.')}
+                ? 'Solo las personas con el permiso "Controles del agente (cambiar)" cambian estas reglas. Quien tenga el permiso "Controles del agente (solo ver)" solo puede verlas.'
+                : 'Usted puede ver los controles. Solo una persona con el permiso "Controles del agente (cambiar)" puede cambiarlos.'}
             </Text>
           </Alert>
         )}

@@ -44,8 +44,8 @@ export async function GET() {
           prisma.user
             .findUnique({ where: { email }, select: { id: true } })
             .then((yo) => (yo ? canStartPeopleChats(yo.id) : false)),
-          // Only paints the entry of the page; its API checks again.
-          getAgentControlsAccess(email).then((a) => a !== null),
+          // Only paints the entry of the page; its API checks again. A failure hides the entry and never breaks the list.
+          getAgentControlsAccess(email).then((a) => a !== null, () => false),
           // Shortcut of the phone bar; it grants nothing.
           readPersonalAgentIds(email, access.agents.map((a) => a.idAgent)),
         ])

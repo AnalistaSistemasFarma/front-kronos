@@ -118,7 +118,7 @@ export interface ChatAccessDto {
   /** Solo administradores: habilita el mensaje masivo. La reja real está en el
    *  endpoint; esto es únicamente para saber si pintar el botón. */
   canBroadcast?: boolean;
-  /** May open «Controles del agente» (to look, or to change if it is an administrator). */
+  /** May open «Controles del agente» (to look, or to change with the permission for it). */
   canViewAgentControls?: boolean;
   /** Solo administradores: habilita crear grupos. Igual que arriba, la reja
    *  real está en POST /api/chat/groups. */

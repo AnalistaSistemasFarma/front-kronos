@@ -1,4 +1,4 @@
--- ROLLBACK of 2026-12-23-agent-controls-permission (TEST or PROD). Administrators keep the page.
+-- ROLLBACK of 2026-12-23-agent-controls-permission (TEST or PROD). Nobody can only look any more.
 
 SET NOCOUNT ON;
 SET XACT_ABORT ON;

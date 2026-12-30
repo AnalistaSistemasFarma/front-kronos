@@ -1,6 +1,7 @@
 import { getServerSession } from 'next-auth';
 import { NextResponse } from 'next/server';
 import { getAgentControlsAccess, type AgentControlsAccess } from '../../../../lib/agent-controls/access';
+import { brandText } from '../../../../lib/brand/config';
 import { blockingRule, evaluate, SWITCH_REASON, switchRules, TURNS_MAX, validateRule } from '../../../../lib/agent-controls/engine';
 import { validateGrant } from '../../../../lib/agent-controls/grant-rules';
 import { createGrant, endGrant, readGrants } from '../../../../lib/agent-controls/grant-store';
@@ -11,8 +12,8 @@ import { createLoan, createSpace, endLoan, readMemory, setMember } from '../../.
 import {
   AgentControlsError, disableRules, findControls, listAuthors, listControls, listHistory, listPeople, listRules, readConnectionSnapshot, saveRule, saveSettings,
 } from '../../../../lib/agent-controls/store';
+import { personOfAlias, viewerScope } from '../../../../lib/agent-controls/viewer';
 import { authOptions } from '../../auth/[...nextauth]/route';
-import { brandText } from '../../../../lib/brand/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,15 +21,16 @@ const NO_STORE = { headers: { 'Cache-Control': 'no-store' } };
 const fail = (error: string, status: number, extra: object = {}) => NextResponse.json({ error, ...extra }, { status, ...NO_STORE });
 
 /**
- * «Controles del agente». An administrator sees and changes everything. A person with the assignable permission
- * only looks, and only at the agents of the companies where it was given.
+ * «Controles del agente». An administrator with the permission to change them sees and changes everything.
+ * A person with the permission to view only looks, and only at the agents of the companies where it was given.
  *
  * GET              → { agents[], canManage }
  * GET ?agent=CODE  → { agent, rules[], history[], blocks[], people[], canManage }
- * GET ?view=connections → { snapshot } what the other agents reach. Administrators only: it names mailboxes.
+ *                    Who only looks gets no e-mail, no connections and nothing of agents outside its companies.
+ * GET ?view=connections → { snapshot } what the other agents reach. Only who may change them: it names mailboxes.
  * POST { agent, action, ... }
  *   action "test"     { person, tool, company }        → the decision, with the engine of the runtime. Saves nothing.
- * Administrators only:
+ * Only who may change them:
  *   action "settings" { revision, enabled, turnsPerDay, deciderEnabled }
  *   action "switch"   { revision, target_kind, target, company, on, confirmed? }
  *   action "rule"     { revision, rule, replaces?, confirmed? }
@@ -90,15 +92,19 @@ export async function GET(request: Request) {
   try {
     const query = new URL(request.url).searchParams;
     if (query.get('view') === 'connections') {
-      if (!who.canManage) return fail(brandText('Solo un administrador de SynerLink ve las conexiones de los demás agentes.'), 403);
+      if (!who.canManage) return fail('Solo una persona con el permiso "Controles del agente (cambiar)" ve las conexiones de los demás agentes.', 403);
       return NextResponse.json({ snapshot: await readConnectionSnapshot() }, NO_STORE);
     }
     const code = query.get('agent');
     if (!code) return NextResponse.json({ agents: (await listControls(who.companyIds)).map(({ code, name, enabled }) => ({ code, name, enabled })), canManage: who.canManage }, NO_STORE);
     const agent = await findControls(code, who.companyIds);
     const [rules, history, people, memory, links, resources] = await Promise.all([listRules(agent.idAgent), listHistory(agent.idAgent), who.canManage ? listPeople() : [], readMemory(agent.idAgent), readLinks(agent.idAgent), readGrants(agent.idAgent)]);
-    const authors = await listAuthors([agent.updatedBy, ...rules.map((r) => r.created_by), ...history.history.map((h) => String((h as { changed_by?: string }).changed_by ?? ''))]);
-    return NextResponse.json({ agent, rules, ...history, authors, people, memory, links, resources, canManage: who.canManage }, NO_STORE);
+    const makers = who.canManage ? [] : [...(memory?.loans ?? []), ...(links?.links ?? []), ...(resources?.grants ?? [])].map((x) => x.createdBy);
+    const authors = await listAuthors([agent.updatedBy, ...rules.map((r) => r.created_by), ...history.history.map((h) => String((h as { changed_by?: string }).changed_by ?? '')), ...makers]);
+    const data = { agent, rules, ...history, authors, people, memory, links, resources, canManage: who.canManage };
+    if (who.canManage) return NextResponse.json(data, NO_STORE);
+    const visible = (await listControls(who.companyIds)).map((a) => a.code);
+    return NextResponse.json(viewerScope(data, visible), NO_STORE);
   } catch (error) {
     return failure(error);
   }
@@ -110,13 +116,13 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body.agent !== 'string') return fail('Solicitud no válida.', 400);
   try {
-    if (body.action !== 'test' && !who.canManage) return fail(brandText('Su permiso es solo para ver. Un administrador de SynerLink hace los cambios.'), 403);
+    if (body.action !== 'test' && !who.canManage) return fail('Su permiso es solo para ver. Los cambios los hace una persona con el permiso "Controles del agente (cambiar)".', 403);
     const actor = who.email;
     const agent = await findControls(body.agent, who.companyIds);
     if (!agent.catalog && body.action !== 'settings') return fail('El agente todavía no ha publicado su política base.', 409);
     if (body.action === 'test') {
       const company = body.company ? String(body.company) : null;
-      const answer = evaluate(agent.catalog!, await listRules(agent.idAgent), { person: String(body.person ?? ''), tool: String(body.tool ?? ''), company });
+      const answer = evaluate(agent.catalog!, await listRules(agent.idAgent), { person: who.canManage ? String(body.person ?? '') : personOfAlias(agent.catalog!, String(body.person ?? '')), tool: String(body.tool ?? ''), company });
       return NextResponse.json({ answer, enabled: agent.enabled }, NO_STORE);
     }
     if (typeof body.action === 'string' && body.action.startsWith('memory-')) {
