@@ -1,8 +1,8 @@
 import { runInNewContext } from 'node:vm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildInitScript } from '../../../components/theme/ThemeInitScript';
 import { GOOGLE_FONTS, findGoogleFont, googlePaint, isAllowedFontKey, isDecorative, searchGoogleFonts } from '../fontCatalog';
-import { faceCss, FONT_PAINT_STORAGE_KEY, paintStack, type FontPaint } from '../fontPaint';
+import { faceCss, FONT_PAINT_STORAGE_KEY, paintStack, readStoredPaint, type FontPaint } from '../fontPaint';
 import { FONT_STACKS, FONT_STORAGE_KEY, isValidFontKey } from '../fonts';
 import { fontKeyOf, levelsFor, nearestLevel, parseFontKey, scaleFor, weightsFromMask } from '../fontWeights';
 
@@ -146,6 +146,36 @@ describe('First paint', () => {
       const { styles, attrs } = run('/process', { key: 'google:Lato', stored: bad });
       expect(styles).toEqual([]);
       expect(attrs.has('data-fw')).toBe(false);
+    }
+  });
+
+  it('the page reads the stored copy with the same rules', () => {
+    const good = paint('google:Lato');
+    const builtIn = { ...good, key: 'sapsend@500', family: null, faces: [], weights: [500, 500, 700, 700] };
+    const read = (key: string, stored: unknown) => {
+      vi.stubGlobal('localStorage', { getItem: () => (typeof stored === 'string' ? stored : JSON.stringify(stored)) });
+      return readStoredPaint(key);
+    };
+    try {
+      expect(read('google:Lato', good)).toEqual(good);
+      expect(read('sapsend@500', builtIn)).toEqual(builtIn);
+      expect(read('google:Open Sans', good)).toBeNull();
+      for (const bad of [
+        '{', 'null', '7', '[]', {},
+        { ...good, weights: ['400;}', 400, 700, 700] },
+        { ...good, weights: null },
+        { ...good, faces: undefined },
+        { ...good, faces: [] },
+        { ...good, faces: [null] },
+        { ...good, faces: [['../../x', '400']] },
+        { ...good, family: 'Other' },
+        { ...good, generic: 'serif;}' },
+        { ...good, fallbackSize: '100%' },
+      ]) {
+        expect(read('google:Lato', bad)).toBeNull();
+      }
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 
