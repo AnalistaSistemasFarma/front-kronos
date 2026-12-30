@@ -3,6 +3,7 @@
 import { useEffect, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { IconCheck, IconThumbDown, IconThumbUp, IconX } from '@tabler/icons-react';
+import { StillCelebration } from '../../../../components/ui/StillCelebration';
 import styles from './authorization.module.css';
 
 export type ActionHudState =
@@ -20,6 +21,8 @@ export type ActionHudState =
       subtitle: string;
       meta?: string;
       durationMs?: number;
+      /** An authorization that throws the emojis of the person. */
+      celebrated?: boolean;
     };
 
 const SPARK_CONFIG = [
@@ -132,6 +135,7 @@ export default function ActionFeedbackHud({ hud, onDismiss }: Props) {
 
         <p className={styles.hudTitle}>{hud.title}</p>
         <p className={styles.hudSubtitle}>{hud.subtitle}</p>
+        {hud.phase === 'done' && hud.celebrated ? <StillCelebration action='authorization' /> : null}
         {hud.phase === 'done' && hud.meta ? (
           <span className={styles.hudMetaPill}>{hud.meta}</span>
         ) : null}

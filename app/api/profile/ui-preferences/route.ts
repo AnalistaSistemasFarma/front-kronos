@@ -30,7 +30,9 @@ export async function GET() {
     return NextResponse.json({ prefs }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('Preferencias de interfaz (GET):', error);
-    return NextResponse.json({ prefs: {} });
+    // Without the table (SQL 208) everybody has the defaults. Any other failure is not «nothing saved».
+    const noTable = (error as { number?: number } | null)?.number === 208;
+    return NextResponse.json({ prefs: {} }, { status: noTable ? 200 : 503 });
   }
 }
 

@@ -214,7 +214,7 @@ const REFUSALS: Record<RequestAction['kind'], string> = {
 };
 
 export type RequestActorResult =
-  | { ok: true; userId: string }
+  | { ok: true; userId: string; /** Process of the request before the action. It takes no part in the rule. */ processCategoryId?: number | null }
   | { ok: false; status: 400 | 401 | 403 | 404 | 409; error: string };
 
 /**
@@ -254,7 +254,7 @@ export async function authorizeRequestAction(
   if (allowed && action.kind === 'attachment' && !acceptsAttachments(context.minutesClosed)) {
     return { ok: false, status: 409, error: MSG_ATTACH_CLOSED };
   }
-  if (allowed) return { ok: true, userId: user.id };
+  if (allowed) return { ok: true, userId: user.id, processCategoryId: context.processCategoryId };
 
   console.warn('[request-actor] refused', {
     action: action.kind,

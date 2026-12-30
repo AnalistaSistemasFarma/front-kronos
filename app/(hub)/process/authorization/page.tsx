@@ -56,6 +56,7 @@ import AuthorizationDetailModal from './AuthorizationDetailModal';
 import InvoiceAuthorizationModal from './InvoiceAuthorizationModal';
 import { decideInvoice, runDecisions, useInvoiceAuthorizations } from './useInvoiceAuthorizations';
 import ActionFeedbackHud, { type ActionHudState } from './ActionFeedbackHud';
+import { celebrate } from '../../../../lib/ui/celebrate';
 import styles from './authorization.module.css';
 import {
   countByKind,
@@ -379,10 +380,12 @@ function AuthorizationBoard() {
         title: string,
         subtitle: string,
         meta?: string,
+        celebrated = false,
         autoCloseMs = 2100
     ) => {
         if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
-        setActionHud({ phase: 'done', tone, title, subtitle, meta, durationMs: autoCloseMs });
+        setActionHud({ phase: 'done', tone, title, subtitle, meta, durationMs: autoCloseMs, celebrated });
+        if (celebrated) celebrate('authorization');
         hudTimerRef.current = setTimeout(() => {
             setActionHud(null);
             hudTimerRef.current = null;
@@ -1208,7 +1211,8 @@ function AuthorizationBoard() {
             const results = await runDecisions(authorizedRows, async (row) => {
                     if (row.invoice) {
                         const decided = await decideInvoice(row.invoice, 'authorize', '');
-                        return { ...decided, row, isFirma: false, fileId: null };
+                        // A supplier invoice of SAP: it has no flow, so it never belongs to the SGC.
+                        return { ...decided, row, isFirma: false, fileId: null, celebrate: true };
                     }
                     if (isFirmaAuthorizationRow(row)) {
                         try {
@@ -1228,6 +1232,7 @@ function AuthorizationBoard() {
                                     ok: true as const,
                                     row,
                                     isFirma: true as const,
+                                    celebrate: false,
                                     fileId:
                                         consumeData.fileId ||
                                         parseOrionFileIdFromAuthResolution(row.resolution),
@@ -1243,6 +1248,7 @@ function AuthorizationBoard() {
                         ok: updated.ok,
                         error: updated.error,
                         row,
+                        celebrate: updated.celebrate === true && !isFirmaAuthorizationRow(row),
                         isFirma: isFirmaAuthorizationRow(row),
                         fileId: parseOrionFileIdFromAuthResolution(row.resolution),
                     };
@@ -1313,7 +1319,9 @@ function AuthorizationBoard() {
                     fail > 0
                         ? `Se autorizaron ${okResults.length} y ${fail} no pudieron procesarse.`
                         : 'La autorización quedó registrada correctamente.',
-                    meta
+                    meta,
+                    // One failure, signature, SGC item or unknown process in the group is enough to stay quiet.
+                    fail === 0 && okResults.every((r) => r.celebrate)
                 );
             } else {
                 setActionHud(null);

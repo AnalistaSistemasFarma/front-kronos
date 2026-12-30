@@ -33,6 +33,8 @@ import {
   IconUser,
 } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
+import { StillCelebration } from '../../../../components/ui/StillCelebration';
+import { celebrate } from '../../../../lib/ui/celebrate';
 import { INVOICE_COMMENT_MAX } from '../../../../lib/invoices/approval';
 import { ATTACHMENT_CLEARED } from '../../../../lib/invoices/assignment';
 import InvoiceTracePanel from './InvoiceTracePanel';
@@ -165,7 +167,12 @@ export default function InvoiceAuthorizationModal({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'No se pudo registrar la decisión');
-      toast.success(mode === 'authorize' ? 'Factura autorizada' : 'Factura no autorizada');
+      if (mode === 'authorize') {
+        toast.success(<>Factura autorizada<StillCelebration action='authorization' /></>);
+        celebrate('authorization');
+      } else {
+        toast.success('Factura no autorizada');
+      }
       if (data.attachmentCleared) toast(ATTACHMENT_CLEARED);
       onDecided(target, mode === 'authorize' ? 'autorizado' : 'rechazado');
     } catch (e) {

@@ -16,6 +16,7 @@ import toast from 'react-hot-toast';
 import {
   showClosureNotification,
 } from '../../../../../lib/notifications/showClosureNotification';
+import { ASKS_CELEBRATION } from '../../../../../lib/ui/celebration';
 import {
   Title,
   Paper,
@@ -1255,6 +1256,7 @@ function ViewRequestPage() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          ...ASKS_CELEBRATION,
         },
         body: JSON.stringify(updateData),
       });
@@ -1294,6 +1296,7 @@ function ViewRequestPage() {
             id: request?.id_request_general,
             subject: request?.task ?? request?.subject_request,
             status: 'resolved',
+            celebrated: result?.celebrate === true,
           });
         }
 
