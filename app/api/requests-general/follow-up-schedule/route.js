@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/route';
 import { sql, withMssqlPool } from '../../../../lib/mssqlPool';
+import { authorizeRequestAction } from '../../../../lib/requests-general/requestActor';
 import { buildCronFromPreset, SCHEDULE_PRESETS, CUSTOM_CRON_KEY } from '../../../../lib/scheduler/presets';
 
 export const dynamic = 'force-dynamic';
@@ -28,6 +29,15 @@ async function requireSession() {
 function parseRequestId(value) {
   const id = Number.parseInt(String(value ?? ''), 10);
   return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+// Reading needs a role on the request; scheduling and cancelling need the same permission as resolving it.
+const READ_ACTION = { kind: 'note' };
+const MANAGE_ACTION = { kind: 'update', status: RESOLVED_STATUS_ID, processCategory: null };
+
+async function refuseWithoutPermission(requestId, action) {
+  const actor = await withMssqlPool((pool) => authorizeRequestAction(pool, { requestId, action }));
+  return actor.ok ? null : NextResponse.json({ error: actor.error }, { status: actor.status });
 }
 
 async function findActiveJob(pool, requestId) {
@@ -71,6 +81,8 @@ export async function GET(req) {
     if (!requestId) {
       return NextResponse.json({ error: 'Solicitud inválida' }, { status: 400 });
     }
+    const refusal = await refuseWithoutPermission(requestId, READ_ACTION);
+    if (refusal) return refusal;
     const job = await withMssqlPool((pool) => findActiveJob(pool, requestId));
     return NextResponse.json({ schedule: toScheduleResponse(job) }, { status: 200 });
   } catch (err) {
@@ -101,6 +113,9 @@ export async function POST(req) {
     if (!ALLOWED_PRESETS.has(preset)) {
       return NextResponse.json({ error: 'Frecuencia inválida' }, { status: 400 });
     }
+
+    const refusal = await refuseWithoutPermission(requestId, MANAGE_ACTION);
+    if (refusal) return refusal;
 
     const firstRun = new Date(`${firstDate}T${time}:00${BOGOTA_OFFSET}`);
     if (Number.isNaN(firstRun.getTime())) {
@@ -215,6 +230,8 @@ export async function DELETE(req) {
     if (!requestId) {
       return NextResponse.json({ error: 'Solicitud inválida' }, { status: 400 });
     }
+    const refusal = await refuseWithoutPermission(requestId, MANAGE_ACTION);
+    if (refusal) return refusal;
     const result = await withMssqlPool((pool) =>
       pool
         .request()

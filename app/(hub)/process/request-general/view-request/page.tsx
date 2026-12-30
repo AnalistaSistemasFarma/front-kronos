@@ -2955,7 +2955,7 @@ function ViewRequestPage() {
                 <Grid.Col span={12}>
                   <TextInput
                     label='Asunto de la nueva solicitud'
-                    placeholder={`Renovación – ${request?.subject_request ?? 'Solicitud'} (origen #${request?.id ?? ''})`}
+                    placeholder={`Renovación – ${request?.subject ?? 'Solicitud'} (origen #${request?.id ?? ''})`}
                     value={followUpForm.subject}
                     maxLength={255}
                     onChange={(e) => {
