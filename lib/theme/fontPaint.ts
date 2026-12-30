@@ -97,10 +97,31 @@ export function applyFontPaint(paint: FontPaint): void {
   else root.removeAttribute('data-fw');
 }
 
+/** The stored copy can be old or changed by hand. Same rules as ThemeInitScript. */
+function hasPaintShape(value: unknown): value is FontPaint {
+  if (typeof value !== 'object' || value === null) return false;
+  const paint = value as FontPaint;
+  const { weights, faces } = paint;
+  const weightsAreRight =
+    weights === null || (Array.isArray(weights) && weights.length === 4 && weights.every((w) => /^[3-9]00$/.test(String(w))));
+  const facesAreRight =
+    Array.isArray(faces) &&
+    faces.every((f) => Array.isArray(f) && /^(variable|[3-9]00)$/.test(String(f[0])) && /^[3-9]00( [3-9]00)?$/.test(String(f[1])));
+  return (
+    weightsAreRight &&
+    facesAreRight &&
+    /^(sans-serif|serif|monospace|cursive)$/.test(String(paint.generic)) &&
+    typeof paint.equalDigits === 'boolean' &&
+    (paint.fallbackSize === null || typeof paint.fallbackSize === 'number') &&
+    paint.family === (parseFontKey(paint.key)?.family ?? null) &&
+    (paint.family === null || (faces.length > 0 && weights !== null))
+  );
+}
+
 export function readStoredPaint(key: string): FontPaint | null {
   try {
-    const paint = JSON.parse(localStorage.getItem(FONT_PAINT_STORAGE_KEY) ?? 'null') as FontPaint | null;
-    return paint?.key === key ? paint : null;
+    const paint = JSON.parse(localStorage.getItem(FONT_PAINT_STORAGE_KEY) ?? 'null') as unknown;
+    return hasPaintShape(paint) && paint.key === key ? paint : null;
   } catch {
     return null;
   }
