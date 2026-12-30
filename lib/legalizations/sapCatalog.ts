@@ -133,7 +133,7 @@ export interface InvoiceRef {
 }
 
 /** The supplier in SAP, if it exists, and its city. */
-async function readSupplier(sap: SapSession, nit: string): Promise<Pick<SupplierFacts, 'registered' | 'city' | 'cardCode' | 'cardName'>> {
+export async function readSupplier(sap: SapSession, nit: string): Promise<Pick<SupplierFacts, 'registered' | 'city' | 'cardCode' | 'cardName'>> {
   const rows = await sapGetAll<Row>(
     sap,
     `BusinessPartners?$select=CardCode,CardName,City&$filter=CardType eq 'cSupplier' and (CardCode eq '${nit}' or startswith(FederalTaxID,'${nit}'))&$orderby=CardCode asc`,

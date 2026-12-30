@@ -253,6 +253,19 @@ export const SAP_ACTIONS: SapActionDef[] = [
   },
   // ── Finance · expense legalizations (2026-12-29). Executor in lib/legalizations/draftService.ts ──
   {
+    key: 'legalization.check_suppliers',
+    label: 'Revisar proveedores de la legalización',
+    domain: 'Financiera · Legalizaciones',
+    endpoint: 'GET BusinessPartners',
+    triggers: ['on_execute'],
+    taskKinds: ['sap_executor'],
+    resultingState: null,
+    mapping: [
+      { source: 'Tabla Legalizaciones · NIT', target: 'BusinessPartners.CardCode / FederalTaxID', editable: false },
+      { source: 'Resultado (rama del flujo)', target: 'Campo Proveedores sin registrar en SAP al autorizar', editable: false },
+    ],
+  },
+  {
     key: 'legalization.create_draft',
     label: 'Crear borrador de legalización',
     domain: 'Financiera · Legalizaciones',

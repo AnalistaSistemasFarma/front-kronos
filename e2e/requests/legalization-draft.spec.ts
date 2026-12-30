@@ -36,6 +36,18 @@ for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['comput
       await shotDetail(page, `legalization-draft-${name}`);
     });
 
+    test('who creates suppliers sees which ones, and what to do', async ({ page }) => {
+      await openDetail(page, 'task', { role: 'assignee', kind: 'payment' });
+      await page.route(/\/api\/legalizations\/draft/, (r) =>
+        r.fulfill({ json: { applies: true, canCreate: false, draft: null, problems: [], suppliers: [{ nit: '901000111', name: 'CAFE DEMO S.A.S.' }] } }));
+      await page.reload();
+      await expect(card(page)).toContainText('Falta crear un proveedor en SAP');
+      await expect(card(page)).toContainText('CAFE DEMO S.A.S. · NIT 901000111');
+      await expect(card(page).getByRole('button')).toHaveCount(0);
+      await card(page).scrollIntoViewIfNeeded();
+      await shotDetail(page, `legalization-suppliers-${name}`);
+    });
+
     test('other requests show nothing', async ({ page }) => {
       await openDetail(page, 'request', { kind: 'payment' });
       await expect(page.getByText('Contrato con proveedor').or(page.getByText('Pago del servicio de aseo de diciembre')).first()).toBeVisible();

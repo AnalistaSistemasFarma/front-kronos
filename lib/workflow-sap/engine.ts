@@ -8,7 +8,7 @@ import { orionInternalTaskSql } from '../orion/internalTasks';
 import { getSapAction } from './catalog';
 import { createOrder, evaluateRules, moveToStage, reevaluateCredit, salesLinkOf } from '../sales/flow';
 import { applyPrices } from '../prices/service';
-import { createLegalizationDraft } from '../legalizations/draftService';
+import { checkLegalizationSuppliers, createLegalizationDraft } from '../legalizations/draftService';
 import { processActions } from './config';
 import { finishStep, startStep, type TriggeredBy } from './executionLog';
 
@@ -173,6 +173,8 @@ async function runAction(
     case 'prices.apply':
       return applyPrices(idRequest, triggeredBy);
     // ── Finance · expense legalizations (lib/legalizations/draftService.ts) ──
+    case 'legalization.check_suppliers':
+      return { ok: true, detail: await checkLegalizationSuppliers(idRequest, triggeredBy), notWritten: true };
     case 'legalization.create_draft': {
       // The payment does not wait for the draft: what is missing stays in the request and accounting tries again.
       const r = await createLegalizationDraft(idRequest, triggeredBy);

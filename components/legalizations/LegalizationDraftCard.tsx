@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Badge, Button, Card, Group, List, Text } from '@mantine/core';
 import { IconAlertTriangle, IconFileInvoice } from '@tabler/icons-react';
+import { brandName } from '../../lib/brand/config';
 import type { DraftView } from '../../lib/legalizations/draftService';
 
 type Answer = Partial<DraftView> & { applies?: boolean; canCreate?: boolean; error?: string };
@@ -45,7 +46,7 @@ export default function LegalizationDraftCard({ requestId }: { requestId: number
   };
 
   if (!answer?.applies) return null;
-  const { draft, problems = [], canCreate } = answer;
+  const { draft, problems = [], suppliers = [], canCreate } = answer;
   return (
     <Card withBorder radius='md' p='md' shadow='sm' style={{ background: 'var(--app-surface)', borderColor: 'var(--app-border)' }} data-testid='legalization-draft'>
       <Group justify='space-between' gap='xs'>
@@ -77,6 +78,19 @@ export default function LegalizationDraftCard({ requestId }: { requestId: number
             </Alert>
           )}
         </>
+      ) : suppliers.length > 0 ? (
+        <Alert mt='sm' color='orange' icon={<IconAlertTriangle size={18} />} title={suppliers.length === 1 ? 'Falta crear un proveedor en SAP' : `Falta crear ${suppliers.length} proveedores en SAP`}>
+          <List size='sm' spacing={4}>
+            {suppliers.map(({ nit, name }) => (
+              <List.Item key={nit}>
+                {name && <b>{name} · </b>}NIT {nit}
+              </List.Item>
+            ))}
+          </List>
+          <Text size='sm' mt='xs'>
+            Los datos están en las facturas adjuntas. Al resolver la tarea, {brandName()} crea el borrador de la legalización.
+          </Text>
+        </Alert>
       ) : (
         <>
           <Alert mt='sm' color='orange' icon={<IconAlertTriangle size={18} />} title={problems.length ? 'No se creó el borrador' : 'El borrador está pendiente'}>
@@ -87,7 +101,7 @@ export default function LegalizationDraftCard({ requestId }: { requestId: number
                 ))}
               </List>
             ) : (
-              'SynerLink lo crea después de la autorización.'
+              `${brandName()} lo crea después de la autorización.`
             )}
           </Alert>
           {canCreate && (
