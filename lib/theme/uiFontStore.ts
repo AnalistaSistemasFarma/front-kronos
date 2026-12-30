@@ -1,5 +1,5 @@
 import 'server-only';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { findGoogleFont } from './fontCatalog';
@@ -26,6 +26,8 @@ const MAX_CSS_BYTES = 256 * 1024;
 const MAX_FONT_BYTES = 512 * 1024;
 const TIMEOUT_MS = 8000;
 const MAX_DOWNLOADS = 6;
+/** Downloads in line. One page of the list asks for 30 samples. */
+const MAX_WAITING = 120;
 const RETRY_AFTER_MS = 10_000;
 
 export function fontCacheRoot(env: Record<string, string | undefined> = process.env): string {
@@ -77,7 +79,10 @@ const isWoff2 = (bytes: Buffer) => bytes.length > 48 && bytes.toString('latin1',
 
 let running = 0;
 const waiting: (() => void)[] = [];
+class QueueFull extends Error {}
+
 async function withSlot<T>(job: () => Promise<T>): Promise<T> {
+  if (waiting.length >= MAX_WAITING) throw new QueueFull('too many font downloads in line');
   if (running >= MAX_DOWNLOADS) await new Promise<void>((resolve) => waiting.push(resolve));
   else running += 1;
   try {
@@ -94,14 +99,15 @@ async function fetchAndStore(row: FontRow, file: string, target: string): Promis
   const css = await download(stylesheetUrl(row, file), /^text\/css/, MAX_CSS_BYTES);
   const bytes = await download(fontUrlFromStylesheet(css.toString('utf8'), file), /^font\/woff2/, MAX_FONT_BYTES);
   if (!isWoff2(bytes)) throw new Error('not a woff2 file');
+  const temporary = `${target}.${process.pid}.${Date.now()}.tmp`;
   try {
     await mkdir(path.dirname(target), { recursive: true });
-    const temporary = `${target}.${process.pid}.${Date.now()}.tmp`;
     await writeFile(temporary, bytes);
     await rename(temporary, target);
   } catch (error) {
     // A full disk must not leave the person without the font: serve it and try to keep it next time.
     console.error('[ui-fonts] could not store the file', error);
+    await rm(temporary, { force: true }).catch(() => undefined);
   }
   return bytes;
 }
@@ -128,7 +134,8 @@ export async function readUiFont(family: string, file: string): Promise<Buffer |
         return bytes;
       },
       (error) => {
-        failedAt.set(id, Date.now());
+        // A full line is not a failure of this font: it can be asked for again at once.
+        if (!(error instanceof QueueFull)) failedAt.set(id, Date.now());
         throw error;
       }
     )

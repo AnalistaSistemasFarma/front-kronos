@@ -51,6 +51,7 @@ import CelebrationSection from './CelebrationSection';
 import { usePasswordPolicyRules } from '../auth/usePasswordPolicyRules';
 import { CustomColorPicker } from '../theme/CustomColorPicker';
 import { PALETTES } from '../../lib/theme/palettes';
+import { saveAppearance, type AppearanceFields } from '../../lib/theme/appearanceSave';
 import { DUO_PALETTES } from '../../lib/theme/duoPalettes';
 import { AvataresAgentesSection, MiAvatarSection } from '../avatar/ProfileAvatarSections';
 import MiFirmaGssSection from '../firma-gss/MiFirmaGssSection';
@@ -305,51 +306,42 @@ export default function ProfileSettingsPanel({
   };
 
   // Appearance: color palette, light/dark mode and font
-  const { theme, setThemeMode, palette, setPalette, font } = useTheme();
+  const { theme, setThemeMode, palette, setPalette } = useTheme();
 
-  const persistAppearance = async (nextPalette: string, nextColorScheme: 'light' | 'dark', nextFont?: string) => {
-    try {
-      const submitData = new FormData();
-      submitData.append('name', formData.name);
-      submitData.append('email', formData.email);
-      submitData.append('themePalette', nextPalette);
-      submitData.append('colorScheme', nextColorScheme);
-      submitData.append('uiFont', nextFont ?? font);
-
-      const response = await fetch('/api/profile', { method: 'PUT', body: submitData });
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({}));
-        setErrorMessage(error.error || 'Error al guardar la apariencia');
-        return;
-      }
-      // Refresh the JWT so navigating/reloading does not bring back the old session theme.
-      await update();
+  const persistAppearance = async (fields: AppearanceFields) => {
+    // The JWT is read again so navigating/reloading does not bring back the old session theme.
+    const result = await saveAppearance(fields, update);
+    if (result.ok) {
       setErrorMessage('');
-      // A new font is already in sight, and a notice above would move the list under the finger.
-      setSuccessMessage(nextFont ? '' : 'Apariencia actualizada');
-    } catch {
-      setErrorMessage('Error al guardar la apariencia');
+      setSuccessMessage('Apariencia actualizada');
+    } else {
+      setErrorMessage(result.error ?? 'Error al guardar la apariencia');
     }
   };
 
   const handlePaletteSelect = (key: string) => {
     setPalette(key);
-    void persistAppearance(key, theme);
+    void persistAppearance({ themePalette: key });
   };
 
   const handlePalettePreview = (key: string) => {
     setPalette(key);
   };
 
-  /** The font is already loaded and applied (FontSection). */
-  const handleFontSave = (key: string) => {
-    void persistAppearance(palette, theme, key);
+  /** The font is already in sight. A notice above would move the list under the finger: FontSection tells a failure. */
+  const handleFontSave = async (key: string) => {
+    const { ok } = await saveAppearance({ uiFont: key }, update);
+    if (ok) {
+      setErrorMessage('');
+      setSuccessMessage('');
+    }
+    return ok;
   };
 
   const handleColorSchemeChange = (value: string) => {
     const mode: 'light' | 'dark' = value === 'dark' ? 'dark' : 'light';
     setThemeMode(mode);
-    void persistAppearance(palette, mode);
+    void persistAppearance({ colorScheme: mode });
   };
 
   const filteredGroups = useMemo(() => {
@@ -650,7 +642,7 @@ export default function ProfileSettingsPanel({
                 />
               </div>
 
-              <FontSection onSave={handleFontSave} />
+              <FontSection savedFont={session?.user?.uiFont ?? 'sistema'} onSave={handleFontSave} />
 
               <div>
                 <Text fw='var(--fw-strong, 600)' size='sm' mb={4}>

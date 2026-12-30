@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -97,6 +97,40 @@ describe('Font files kept by SynerLink', () => {
   it('serves the font when the disk cannot be written', async () => {
     await writeFile(path.join(folder, 'Lato'), 'a file where the folder should be');
     expect(await store.readUiFont('Lato', '400')).toHaveLength(200);
+  });
+
+  it('leaves no temporary file when the last step fails', async () => {
+    // A folder with the name of the font file: the write works and the rename does not.
+    await mkdir(path.join(folder, 'Lato', '400.woff2'), { recursive: true });
+    expect(await store.readUiFont('Lato', '400')).toHaveLength(200);
+    expect(await readdir(path.join(folder, 'Lato'))).toEqual(['400.woff2']);
+  });
+
+  it('refuses at once what does not fit in the line, and serves it later', async () => {
+    const { GOOGLE_FONTS } = await import('../fontCatalog');
+    const families = GOOGLE_FONTS.slice(0, 130).map(([family]) => family);
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    fetchMock.mockImplementation(async (url: string) => {
+      await gate;
+      return url.includes('css2') ? respond(css(), 'text/css') : respond(woff2(), 'font/woff2');
+    });
+    const refused: string[] = [];
+    const all = Promise.all(
+      families.map((family) =>
+        store.readUiFont(family, 'sample').catch((error: Error) => {
+          expect(error.message).toBe('too many font downloads in line');
+          refused.push(family);
+        })
+      )
+    );
+    // 6 downloads and 120 in line: the rest is refused before Google answers.
+    await vi.waitFor(() => expect(refused).toHaveLength(4));
+    open();
+    await all;
+    expect(refused).toHaveLength(4);
+    // It is not marked as a failed font, so it does not wait to be asked for again.
+    expect(await store.readUiFont(refused[0], 'sample')).toHaveLength(200);
   });
 
   it('ignores a relative folder', () => {
