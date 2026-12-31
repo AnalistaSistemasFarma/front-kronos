@@ -17,6 +17,8 @@ async function open(page: Page, value: unknown, status = 200) {
     saved.push(r.request().postDataJSON());
     return r.fulfill({ status, json: {} });
   });
+  // The router writes the history when it starts: in WebKit that write would interrupt the next navigation.
+  await page.waitForLoadState('networkidle');
   await page.goto('/profile?seccion=cursor');
   await expect(page.getByRole('radio', { name: /Original/ })).toBeVisible();
   return saved;

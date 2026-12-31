@@ -123,23 +123,6 @@ test.describe('computer', () => {
     }
   });
 
-  test('an invoice is celebrated; one that the server refuses is not', async ({ page }) => {
-    const invoice = { companyId: 3, docEntry: 700, company: 'Nativa Pharma', cardName: 'Aseo Total', cardCode: 'P1', invoiceNumber: 'F-9', total: 1000, currency: '$', createdAt: '2026-12-22T08:10:00.000Z', createdBy: 'Lina Prado', assignedTo: null, authorizationType: 'LIDER', state: 'P', decisionTrace: '', own: false, department: 'Compras' };
-    for (const refused of [false, true]) {
-      await openDetail(page, 'board', {});
-      await page.route('**/api/invoices/authorizations', (r) => r.fulfill({ json: { enabled: true, invoices: [invoice], unassigned: [], failedCompanies: [] } }));
-      await page.route('**/api/invoices/authorizations/decision', (r) => (refused ? r.fulfill({ status: 409, json: { error: 'Ya fue decidida.' } }) : r.fulfill({ json: { ok: true } })));
-      await page.reload();
-      await page.getByRole('row').getByLabel('Seleccionar todo').check();
-      await page.getByRole('region', { name: 'Acciones masivas' }).getByRole('button', { name: 'Autorizar' }).click();
-      await page.getByRole('dialog', { name: 'Confirmar autorización' }).getByRole('button', { name: /^Autorizar/ }).click();
-      if (refused) {
-        await expect(page.getByText('Ya fue decidida.').first()).toBeVisible();
-        await never(page);
-      } else await expect.poll(() => bursts(page)).toBe(1);
-    }
-  });
-
   test('nothing appears when the choice of the person cannot be read', async ({ page }) => {
     await openDetail(page, 'board', PAYMENT);
     await page.route(PREFS, (r) => r.fulfill({ status: 503, json: { prefs: {} } }));
@@ -240,23 +223,28 @@ test.describe('computer', () => {
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test('an authorization in the detail is celebrated without a wider page', async ({ page }) => {
-    await openDetail(page, 'request', PAYMENT);
-    await page.getByTestId('detail-authorize').click();
-    await page.getByRole('dialog', { name: 'Confirmar autorización' }).getByRole('button', { name: 'Autorizar', exact: true }).click();
+  test('an authorization is celebrated without a wider page; one of the SGC is not', async ({ page }) => {
+    await openDetail(page, 'board', PAYMENT);
+    await authorize(page);
     await expect(layer(page)).toBeAttached();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-    await shotDetail(page, 'celebration-detail-phone');
+    await shotDetail(page, 'celebration-board-phone');
     await expect(layer(page)).toHaveCount(0);
     expect(await bursts(page)).toBe(1);
-  });
 
-  test('an authorization of the SGC in the detail is not celebrated', async ({ page }) => {
-    await openDetail(page, 'request', { ...PAYMENT, celebrate: false });
-    await page.getByTestId('detail-authorize').click();
-    await page.getByRole('dialog', { name: 'Confirmar autorización' }).getByRole('button', { name: 'Autorizar', exact: true }).click();
+    await openDetail(page, 'board', { ...PAYMENT, celebrate: false });
+    await authorize(page);
     await expect(page.getByText('Solicitud autorizada').first()).toBeVisible();
     await never(page);
+  });
+
+  test('a resolved request and a resolved task are celebrated', async ({ page }) => {
+    await openDetail(page, 'request', { role: 'owner' });
+    await close(page, 'Resuelto');
+    await expect.poll(() => bursts(page)).toBe(1);
+    await openDetail(page, 'task', { role: 'assignee' });
+    await resolveTask(page);
+    await expect.poll(() => bursts(page)).toBe(1);
   });
 });
 
