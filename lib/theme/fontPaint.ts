@@ -39,7 +39,7 @@ export const FONT_PAINT_STORAGE_KEY = 'theme-font-paint';
 export const FONT_FILES_VERSION = 1;
 export const WEIGHT_VARIABLES = ['--fw-body', '--fw-small', '--fw-strong', '--fw-title'] as const;
 /** Pages that follow the personal font. Public pages and the supplier portal do not. */
-export const PERSONAL_FONT_PATHS = /^\/(home|dashboard|process|profile)(\/|$)/;
+export const PERSONAL_FONT_PATHS = /^\/(home|dashboard|process|profile|a)(\/|$)/;
 /** Same text in the list and in the file that Google cuts for it. */
 export const FONT_SAMPLE_TEXT = 'Solicitud #1234, año ágil $ 1.250.000';
 

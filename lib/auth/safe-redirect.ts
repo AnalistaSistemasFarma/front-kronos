@@ -49,8 +49,9 @@ function isSafeRaw(value: string): boolean {
 /**
  * Callback `redirect` de NextAuth. Igual que el de fábrica (ruta relativa → baseUrl + ruta;
  * URL del mismo origen → se respeta; lo demás → baseUrl), pero con la validación estricta.
+ * `agentOrigin`: second address of the installation (lib/agent-app/origin.ts); it must be the same, letter by letter.
  */
-export function resolveAuthRedirect(url: string, baseUrl: string): string {
+export function resolveAuthRedirect(url: string, baseUrl: string, agentOrigin: string | null = null): string {
   const base = baseUrl.replace(/\/$/, '');
   if (isSafeRelativePath(url)) return `${base}${url}`;
 
@@ -58,7 +59,8 @@ export function resolveAuthRedirect(url: string, baseUrl: string): string {
     const target = new URL(url);
     const origin = new URL(baseUrl).origin;
     const rest = `${target.pathname}${target.search}${target.hash}`;
-    if (target.origin === origin && isSafeRelativePath(rest)) return target.toString();
+    const known = target.origin === origin || (agentOrigin !== null && target.origin === agentOrigin);
+    if (known && !target.username && !target.password && isSafeRelativePath(rest)) return target.toString();
   } catch {
     /* URL inválida */
   }

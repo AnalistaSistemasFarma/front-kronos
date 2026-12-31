@@ -62,6 +62,8 @@ import {
 } from './genie';
 import { ChatNudgeButton, ChatNudgeMenu } from './ChatNudgeControls';
 import ChatSoundMenu from './ChatSoundMenu';
+import InstallAgentAppRow from '../agent-app/InstallAgentAppRow';
+import agentAppCss from '../agent-app/agentApp.module.css';
 import ChatPhoneActions from './ChatPhoneActions';
 import ChatPhoneList, { type ChatRowOptions } from './ChatPhoneList';
 import { useChatPins } from './useChatPins';
@@ -428,6 +430,7 @@ export default function ChatWorkspace({
   initialGroupId,
   initialPersonaId,
   abrirBuscadorPersonas = false,
+  agentApp,
 }: {
   initialAgentCode?: string;
   /** Grupo a abrir de entrada: es lo que usa /process/chat/grupo/[id]. */
@@ -439,6 +442,11 @@ export default function ChatWorkspace({
    * tarjeta del piloto en el hub (/process/chat/personas).
    */
   abrirBuscadorPersonas?: boolean;
+  /**
+   * Installed app of ONE agent (/a/<code>/chat): only the chat of `initialAgentCode`. The way back goes to
+   * the main app (`homeHref`) and the address stays inside the scope of the installed app.
+   */
+  agentApp?: { homeHref: string };
 }) {
   const overview = useChatOverview({ primeraCargaInmediata: true });
   const softAccent = useSoftAccentColor();
@@ -777,6 +785,7 @@ export default function ChatWorkspace({
    * recargar. Las rutas siguen existiendo y funcionando como enlace de entrada.
    */
   const verEnLaUrl = (url: string) => {
+    if (agentApp) return;
     if (typeof window !== 'undefined') window.history.replaceState(null, '', url);
   };
 
@@ -1535,7 +1544,7 @@ export default function ChatWorkspace({
       {/* Memoria del agente (2026-10-29): abre en otra pestaña lo que ESTE
           agente ha aprendido. La API decide si se puede ver (dueño, auditoría
           u operador del agente). */}
-      {selectedAgent && (
+      {selectedAgent && !agentApp && (
         <Tooltip label='Memoria del agente' withArrow>
           <ActionIcon
             variant='subtle'
@@ -1588,7 +1597,12 @@ export default function ChatWorkspace({
   // Si amplió el chat desde Solicitudes (u otra pantalla), este botón vuelve ahí;
   // si entró por el menú de chats, vuelve a la lista de carpetas.
   const backLabel = peekRouteBeforeChat() ? 'Volver a donde estaba' : 'Volver a las carpetas';
-  const botonVolver = (
+  const botonVolver = agentApp ? (
+    <a className={agentAppCss.home} href={agentApp.homeHref} aria-label={brandText('Abrir SynerLink')}>
+      <IconArrowLeft size={18} aria-hidden />
+      {brandName()}
+    </a>
+  ) : (
     <Tooltip label={backLabel} withArrow>
       <ActionIcon
         variant='subtle'
@@ -1760,6 +1774,17 @@ export default function ChatWorkspace({
     />
   ) : null;
 
+  const toolsRow = filaHerramientas(botonConsumo);
+  const agentToolsRow =
+    toolsRow && selectedAgent && !agentApp ? (
+      <Stack gap={8} align='center' maw='100%'>
+        {toolsRow}
+        <InstallAgentAppRow agent={selectedAgent} android={overview.androidAgentApps} />
+      </Stack>
+    ) : (
+      toolsRow
+    );
+
   const renderConversacion = (clase: string) =>
     selectedPersona ? (
       renderPersona(clase)
@@ -1791,7 +1816,7 @@ export default function ChatWorkspace({
           // no activity text either. The avatar animates while the agent works; WHAT it is doing is
           // shown only in the working panel above the composer (AgentWorkingPanel).
           left={botonVolver}
-          below={filaHerramientas(botonConsumo)}
+          below={agentToolsRow}
           right={
             <>
               {/* Agent Anthropic usage (2026-10-22) and session context (2026-10-29),

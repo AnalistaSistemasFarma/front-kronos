@@ -1,0 +1,239 @@
+/* Install page and notices of the app of one agent. Colors come from the theme of the person. */
+.page {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: max(20px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
+  color: var(--app-text, var(--foreground));
+}
+
+.notice {
+  justify-content: center;
+  gap: 12px;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--phone-fs-title);
+  font-weight: var(--fw-title, 700);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-right: -10px;
+  border-radius: 12px;
+  color: var(--app-text-muted, var(--foreground));
+}
+
+.preview {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 20px;
+}
+
+.app {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: 96px;
+}
+
+.icon {
+  width: 72px;
+  height: 72px;
+  border-radius: 16px;
+}
+
+.appName {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.text {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.steps {
+  margin: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--app-border, var(--border-subtle));
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 60px;
+  padding: 12px 0;
+  border-top: 1px solid var(--app-border, var(--border-subtle));
+}
+
+.stepNumber {
+  flex: none;
+  width: 16px;
+  color: var(--app-text-muted, var(--foreground));
+  font-weight: 700;
+}
+
+.stepText {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.0625rem;
+  line-height: 1.35;
+}
+
+.stepHint {
+  display: block;
+  margin-top: 2px;
+  color: var(--app-text-muted, var(--foreground));
+  font-size: 0.875rem;
+}
+
+.stepIcon {
+  display: inline-flex;
+  flex: none;
+  color: var(--phone-accent);
+}
+
+.note {
+  margin: 0;
+  padding-top: 16px;
+  color: var(--app-text-muted, var(--foreground));
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.note:empty {
+  display: none;
+}
+
+.primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 20px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background-color: var(--phone-accent);
+  color: var(--phone-on-accent);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 12px;
+  padding: 0 16px;
+  border: 1px solid var(--app-border, var(--border-subtle));
+  border-radius: 12px;
+  background-color: transparent;
+  color: var(--app-text, var(--foreground));
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.page a:focus-visible,
+.page button:focus-visible {
+  outline: 2px solid var(--phone-accent);
+  outline-offset: 2px;
+}
+
+/* ---- Row in the tools of the chat ---- */
+.menuRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 16px 0 8px;
+  border: 1px solid var(--chat-glass-border);
+  border-radius: 999px;
+  background-color: var(--chat-glass-bg);
+  box-shadow: var(--chat-glass-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+  color: var(--app-text, var(--foreground));
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.menuRow:focus-visible,
+.home:focus-visible {
+  outline: 2px solid var(--phone-accent);
+  outline-offset: 2px;
+}
+
+/* ---- Way back to the main app, in the header of the agent app ---- */
+.home {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px 0 10px;
+  border: 1px solid var(--chat-glass-border);
+  border-radius: 999px;
+  background-color: var(--chat-glass-bg);
+  box-shadow: var(--chat-glass-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+  color: var(--app-text, var(--foreground));
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .menuRow,
+  .home {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

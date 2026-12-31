@@ -29,4 +29,14 @@ describe('GET /api/chat/access: personal assistant', () => {
     expect(personal).not.toHaveBeenCalled();
     expect(body.agents[0].personal).toBe(false);
   });
+
+  it('says that Android can install an agent only when the second address is configured', async () => {
+    access.mockResolvedValue({ canUseChat: true, companies: [], agents: [] });
+    vi.stubEnv('NEXTAUTH_URL', 'https://main.example');
+    vi.stubEnv('AGENT_APP_BASE_URL', '');
+    expect((await (await GET()).json()).androidAgentApps).toBe(false);
+    vi.stubEnv('AGENT_APP_BASE_URL', 'https://apps.main.example');
+    expect((await (await GET()).json()).androidAgentApps).toBe(true);
+    vi.unstubAllEnvs();
+  });
 });

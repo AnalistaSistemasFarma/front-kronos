@@ -110,7 +110,7 @@ export async function sesion(context: BrowserContext, baseURL: string) {
 
 export async function simularChat(
   page: Page,
-  opciones: { gif?: boolean; largo?: boolean; oscuro?: boolean; misStickers?: boolean; admin?: boolean } = {}
+  opciones: { gif?: boolean; largo?: boolean; oscuro?: boolean; misStickers?: boolean; admin?: boolean; androidAgentApps?: boolean } = {}
 ) {
   const estado = {
     mediaEnviada: [] as Record<string, unknown>[],
@@ -132,6 +132,7 @@ export async function simularChat(
         canBroadcast: false,
         canCreateGroups: false,
         canMessagePeople: false,
+        androidAgentApps: opciones.androidAgentApps ?? false,
         companies: [{ idCompany: 3, companyName: 'ONE LATAM PHARMA', isPrimary: true }],
         agents: [AGENTE],
       },
