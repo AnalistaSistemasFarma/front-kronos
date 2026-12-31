@@ -122,11 +122,12 @@ describe('POST update-activities', () => {
 
 describe('POST update-activities: emojis', () => {
   it.each([
-    ['a normal flow', [{ sgc_templates_only: false }], 2, true],
-    ['a flow of the SGC', [{ sgc_templates_only: true }], 2, false],
-    ['an unknown mark', [{ sgc_templates_only: null }], 2, false],
+    ['a normal flow', [{ sgc_templates_only: false, has_signature: 0 }], 2, true],
+    ['a flow of the SGC', [{ sgc_templates_only: true, has_signature: 0 }], 2, false],
+    ['a flow with a signature', [{ sgc_templates_only: false, has_signature: 1 }], 2, false],
+    ['an unknown mark', [{ sgc_templates_only: null, has_signature: 0 }], 2, false],
     ['no process', [], 2, false],
-    ['a rejection', [{ sgc_templates_only: false }], 3, false],
+    ['a rejection', [{ sgc_templates_only: false, has_signature: 0 }], 3, false],
   ])('%s', async (_name, marks, status, expected) => {
     taskRow.id_process_category = 12;
     const base = m.query.getMockImplementation()!;
@@ -140,12 +141,13 @@ describe('POST update-activities: emojis', () => {
   it.each([
     ['a signature by its type', { type_authorization: 'FIRMA' }, ASKS_CELEBRATION],
     ['a signature by its name', { task: 'Autorizar firma' }, ASKS_CELEBRATION],
+    ['a task about a signature', { task: 'Solicitud de Firma' }, ASKS_CELEBRATION],
     ['a signature by its mark', { resolution: '[orionAuth] [orionFile:f-2]' }, ASKS_CELEBRATION],
     ['a page that does not ask', {}, {}],
   ])('does not read the mark for %s', async (_name, row, headers) => {
     Object.assign(taskRow, { id_process_category: 12 }, row);
     const base = m.query.getMockImplementation()!;
-    m.query.mockImplementation(async (text: string) => (/sgc_templates_only/.test(text) ? { recordset: [{ sgc_templates_only: false }] } : base(text)));
+    m.query.mockImplementation(async (text: string) => (/sgc_templates_only/.test(text) ? { recordset: [{ sgc_templates_only: false, has_signature: 0 }] } : base(text)));
     const res = await taskPOST(post({ id: 8, id_status: 2, resolution: 'ok' }, headers));
     expect(res.status).toBe(200);
     expect((await res.json()).celebrate).toBe(false);
